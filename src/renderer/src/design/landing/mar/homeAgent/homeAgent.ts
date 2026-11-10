@@ -135,11 +135,15 @@ watch(
 /** Agent state, read from (and written to) the prototype's shared data, so
  *  the sidebar, Run on and Builds all agree. */
 export const agentBlock = computed<AgentBlock>({
-  get: () => (!proto.signedIn ? 'signedOut' : proto.fresh ? 'noBuild' : 'ready'),
+  get: () =>
+    !proto.signedIn ? 'signedOut' : proto.fresh && !firstTime.value ? 'noBuild' : 'ready',
   set: (v) => {
     proto.signedIn = v !== 'signedOut'
-    proto.fresh = v === 'noBuild'
     homeAgent.picked = false
+    // A new user has no local build whatever this says (User › New owns
+    // that); only a returning user gains or loses theirs here.
+    if (firstTime.value) return
+    proto.fresh = v === 'noBuild'
     if (v === 'ready' && proto.activeInstanceId === 'cloud') proto.activeInstanceId = 'local-1'
   }
 })

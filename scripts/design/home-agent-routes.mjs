@@ -4,8 +4,8 @@ import { chromium } from 'playwright'
 
 /**
  * Milestone 12 · Homepage Agent (DES-1328): the four hand-off routes
- * (Prototype menu › Hand-off route), each as a returning user, a new user
- * and signed out, with a screenshot at each moment that matters.
+ * (Prototype menu › Hand-off route), each as a new user (H1 first), a new
+ * user signed out and a returning user, with a screenshot at each moment that matters.
  *
  *   node scripts/design/home-agent-routes.mjs [outDir] [baseUrl]
  *   (no Playwright browser installed: PW_CHANNEL=chrome node …)
@@ -100,38 +100,42 @@ async function play(page, route, shot) {
   }
 }
 
+// H1 first (Jo, on the PRD): a new Desktop user, nothing local, on Comfy
+// Cloud, then the same signed out; the returning user after.
 for (const [key, label] of ROUTES) {
-  // Returning, ready.
+  // 1 · New user: Comfy Cloud, nothing to start.
   {
     const { ctx, page } = await fresh()
-    const shot = shooter(`${key}-returning`)
+    const shot = shooter(`${key}-1-new`)
+    await tune(page, label, 'New')
+    await shot(page, 'home')
+    await send(page)
+    await play(page, key, shot)
+    await ctx.close()
+  }
+  // 2 · New user, signed out: the card first, in full screen; the route
+  // after sign-in.
+  {
+    const { ctx, page } = await fresh()
+    const shot = shooter(`${key}-2-new-signed-out`)
+    await tune(page, label, 'New', 'Signed out')
+    await send(page)
+    await page.getByText('Sign in to run this').waitFor()
+    await shot(page, 'setup-card')
+    await page.locator('.mar-card').getByRole('button', { name: 'Sign in' }).click()
+    await play(page, key, shot)
+    await ctx.close()
+  }
+  // 3 · Returning, ready, on My Local 1 (stopped: it has to start).
+  {
+    const { ctx, page } = await fresh()
+    const shot = shooter(`${key}-3-returning`)
     await tune(page, label)
     await send(page)
     await play(page, key, shot)
     // The way back: Home keeps the chat.
     await page.getByRole('button', { name: 'Back to Home' }).click()
     await shot(page, 'back-home-pick-up')
-    await ctx.close()
-  }
-  // New user: Comfy Cloud, nothing to start.
-  {
-    const { ctx, page } = await fresh()
-    const shot = shooter(`${key}-new`)
-    await tune(page, label, 'New')
-    await send(page)
-    await play(page, key, shot)
-    await ctx.close()
-  }
-  // Signed out: the card first, in full screen; the route after sign-in.
-  {
-    const { ctx, page } = await fresh()
-    const shot = shooter(`${key}-signed-out`)
-    await tune(page, label, 'Signed out')
-    await send(page)
-    await page.getByText('Sign in to run this').waitFor()
-    await shot(page, 'setup-card')
-    await page.locator('.mar-card').getByRole('button', { name: 'Sign in' }).click()
-    await play(page, key, shot)
     await ctx.close()
   }
 }

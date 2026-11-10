@@ -2,6 +2,7 @@
 import { nextTick, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
 import { ArrowUp, Bot, Check, House, LoaderCircle, Maximize2, X } from 'lucide-vue-next'
 import { thumb } from '../../mock'
+import MediaChip from '../MediaChip.vue'
 import { activeInstance } from '../../useProto'
 import { goModeHome } from '../modes/home'
 import { buildProgress, homeAgent, homeAgentFullScreen, replyHomeAgent } from './homeAgent'
@@ -41,8 +42,8 @@ function send(): void {
 }
 
 watch(
-  () => homeAgent.messages.map((m) => `${m.id}:${m.shown ?? 0}`).join(),
-  () => nextTick(() => list.value?.scrollTo({ top: list.value.scrollHeight })),
+  () => homeAgent.messages.map((m) => `${m.id}:${m.shown ?? 0}:${!!m.result}`).join(),
+  () => nextTick(() => list.value?.scrollTo({ top: list.value.scrollHeight, behavior: 'smooth' })),
   { immediate: true }
 )
 </script>
@@ -114,13 +115,21 @@ watch(
               {{ ranHere(m.steps) ? `tested on ${activeInstance.name}` : 'workflow built' }}
             </li>
           </ul>
-          <div v-if="!m.pending && m.result" class="ha-result">
-            <img :src="thumb(m.result.thumbId)" alt="" />
-            <span>
-              <b>{{ m.result.title }}</b>
-              <span>Loaded on the canvas · {{ m.result.nodes }} nodes</span>
+          <!-- The result itself, big, in the reply (H1: you see it worked
+               without reading the graph). -->
+          <figure v-if="!m.pending && m.result" class="ha-result">
+            <span class="ha-result-media">
+              <img :src="thumb(m.result.thumbId)" :alt="m.result.title" />
+              <MediaChip class="absolute right-2 bottom-2">{{ m.result.size }}</MediaChip>
             </span>
-          </div>
+            <figcaption>
+              <b>{{ m.result.title }}</b>
+              <span
+                >Made on {{ activeInstance.name }} · the workflow is on the canvas,
+                {{ m.result.nodes }} nodes</span
+              >
+            </figcaption>
+          </figure>
           <!-- The first result's "open it in ComfyUI" is moot here: you're in it. -->
           <p v-if="!m.pending && !m.setup && !m.fullScreenOnly" class="ha-text">{{ m.text }}</p>
         </template>
@@ -163,31 +172,48 @@ watch(
 }
 .ha-result {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 8px;
-  padding: 6px;
+  flex-direction: column;
+  margin: 8px 0 0;
+  overflow: hidden;
   border-radius: var(--mar-tab-radius);
   background: var(--mg-well);
+  animation: ha-in 320ms cubic-bezier(0.16, 1, 0.3, 1);
 }
-.ha-result img {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--mar-tab-item-radius);
+.ha-result-media {
+  position: relative;
+  display: block;
+  aspect-ratio: 4 / 3;
+}
+.ha-result-media img {
+  width: 100%;
+  height: 100%;
   object-fit: cover;
 }
-.ha-result > span {
+.ha-result figcaption {
   display: flex;
-  min-width: 0;
   flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px 9px;
   font-size: 12px;
+  line-height: 16px;
 }
 .ha-result b {
   color: var(--mg-text);
   font-weight: 500;
 }
-.ha-result span span {
+.ha-result figcaption span {
   color: var(--mg-dim);
+}
+@keyframes ha-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ha-result {
+    animation: none;
+  }
 }
 .ha-starting {
   position: absolute;
