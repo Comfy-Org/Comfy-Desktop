@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watchEffect } from 'vue'
 import {
   ArrowRight,
   ArrowUpRight,
@@ -30,6 +30,7 @@ import {
   costLine,
   homeAgent,
   homeAgentFullScreen,
+  needsPick,
   openHomeAgentInComfy,
   startHomeAgent
 } from './homeAgent'
@@ -76,9 +77,15 @@ const appsOpen = ref(false)
 const note = computed(() => {
   if (!proto.signedIn)
     return "You're not signed in. Send anyway: you'll sign in next and your prompt stays."
-  if (proto.fresh && !homeAgent.picked)
+  if (needsPick.value)
     return "Nothing to run on this computer yet. Send anyway: you'll pick Cloud or set it up next."
   return homeAgent.runs ? '' : costLine(activeInstance.value)
+})
+
+// Home is Create's: however you got here (the title bar's Home, the Agent
+// panel's), the sidebar leaves the chat list.
+watchEffect(() => {
+  if (proto.mode === 'agent') proto.mode = 'create'
 })
 
 const lastChat = computed(() => (homeAgent.messages.length ? homeAgent.title : ''))
@@ -107,7 +114,7 @@ function openCloud(): void {
           v-if="note"
           class="mx-auto mt-2.5 flex max-w-180 items-center gap-1.5 text-ui text-subtle-foreground"
         >
-          <component :is="proto.signedIn && !proto.fresh ? Coins : Info" :size="13" />{{ note }}
+          <component :is="proto.signedIn && !needsPick ? Coins : Info" :size="13" />{{ note }}
         </p>
 
         <!-- B · one row of starter prompts, apps one link away. -->

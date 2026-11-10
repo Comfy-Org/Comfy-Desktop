@@ -2,6 +2,7 @@ import { computed, reactive, watch } from 'vue'
 import { activeInstance, hostActions, proto, toast } from '../../useProto'
 import { shownCredits } from '../../account'
 import type { ProtoInstance } from '../../mock'
+import { firstTime } from '../userStates/userState'
 
 /**
  * DES-1328 Homepage Agent (milestone 12, Alex's prototype on Mar's New UI).
@@ -107,6 +108,11 @@ export const agentBlock = computed<AgentBlock>({
 
 export const isCloud = (i: ProtoInstance): boolean => i.kind === 'cloud'
 
+/** Nothing picked to run on yet: no local build (Agent state › No build).
+ *  A new user goes straight to Comfy Cloud, the fast path (H1), with the
+ *  cost note; only someone who's used Comfy before is asked. */
+export const needsPick = computed(() => proto.fresh && !homeAgent.picked && !firstTime.value)
+
 /** What a run costs, in one quiet line (placeholder numbers, see notes). */
 export function costLine(i: ProtoInstance): string {
   if (!isCloud(i)) return `Runs on ${i.name} · your GPU, no credits`
@@ -185,7 +191,7 @@ function next(): void {
     })
     return
   }
-  if (proto.fresh && !homeAgent.picked) {
+  if (needsPick.value) {
     say({
       role: 'agent',
       text: "Your prompt is ready. You don't have ComfyUI on this computer yet, so pick where to run it.",
