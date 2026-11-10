@@ -1,4 +1,7 @@
 import { computed, reactive, watch } from 'vue'
+import { can } from '../../milestones'
+import { INSTANCES } from '../../mock'
+import { asleep } from './asleep'
 import { activeInstance, hostActions, proto, toast } from '../../useProto'
 import { shownCredits } from '../../account'
 import type { ProtoInstance } from '../../mock'
@@ -105,6 +108,29 @@ export const agentBlock = computed<AgentBlock>({
     if (v === 'ready' && proto.activeInstanceId === 'cloud') proto.activeInstanceId = 'local-1'
   }
 })
+
+// Video Lab is asleep in this milestone (the wireframes' Builds and Runs
+// on agree); leaving the milestone gives it back its mock state.
+const SLEEPERS = ['local-video']
+const awakeState = new Map<string, ProtoInstance['state']>()
+watch(
+  () => can.value.homeAgent,
+  (on) => {
+    for (const id of SLEEPERS) {
+      const inst = INSTANCES.find((i) => i.id === id)
+      if (!inst) continue
+      if (on) {
+        if (!awakeState.has(id)) awakeState.set(id, inst.state)
+        inst.state = 'stopped'
+        asleep.add(id)
+      } else {
+        if (awakeState.has(id)) inst.state = awakeState.get(id)!
+        asleep.delete(id)
+      }
+    }
+  },
+  { immediate: true }
+)
 
 export const isCloud = (i: ProtoInstance): boolean => i.kind === 'cloud'
 

@@ -25,7 +25,7 @@ import '../setup/setup.css'
 import { onCloud } from '../shell/surface'
 import { shownName } from '../../account'
 import { INSTANCES } from '../../mock'
-import { activeInstance, go, hostActions, proto } from '../../useProto'
+import { activeInstance, go, hostActions, proto, toast } from '../../useProto'
 import {
   costLine,
   homeAgent,
@@ -88,6 +88,10 @@ watchEffect(() => {
   if (proto.mode === 'agent') proto.mode = 'create'
 })
 
+const OLDER_CHATS = [{ title: 'Relight a portrait', meta: 'Result ready · yesterday' }]
+// Placeholder count for option C's button.
+const APP_COUNT = 24
+
 const lastChat = computed(() => (homeAgent.messages.length ? homeAgent.title : ''))
 
 function openCloud(): void {
@@ -139,7 +143,7 @@ function openCloud(): void {
         <!-- C · apps collapsed behind one button. -->
         <div v-else-if="homeAgent.apps === 'collapsed'" class="mt-6 flex flex-col items-center">
           <Button variant="ghost" size="sm" :aria-expanded="appsOpen" @click="appsOpen = !appsOpen">
-            <LayoutGrid :size="14" />{{ appsOpen ? 'Hide apps' : 'See all apps' }}
+            <LayoutGrid :size="14" />{{ appsOpen ? 'Hide apps' : `See all apps (${APP_COUNT})` }}
           </Button>
           <ExampleArc v-if="appsOpen" class="mt-2 w-full" />
         </div>
@@ -174,23 +178,41 @@ function openCloud(): void {
     <!-- Back on Home: the chat you started is one click away (H3). -->
     <section v-if="lastChat" class="mx-auto mt-10 w-full max-w-210">
       <SectionHeader class="mar-sec" title="Pick up where you left off" />
-      <div class="mar-surface flex items-center gap-3 rounded-card p-2 pl-3">
-        <MessageSquare :size="16" class="text-muted-foreground" />
+      <div class="flex flex-col gap-2">
+        <!-- The latest chat: the row opens it full screen; only it offers
+             Open in ComfyUI (its workflow is the one on the canvas). -->
+        <div class="mar-surface flex items-center gap-3 rounded-card p-2 pl-3">
+          <MessageSquare :size="16" class="text-muted-foreground" />
+          <button
+            type="button"
+            class="min-w-0 flex-1 text-left outline-none"
+            @click="homeAgentFullScreen()"
+          >
+            <span class="block truncate text-ui font-medium">{{ lastChat }}</span>
+            <span class="block truncate text-ui text-subtle-foreground">
+              {{ homeAgent.handoff ? `In ComfyUI on ${activeInstance.name}` : 'Result ready' }} ·
+              just now
+            </span>
+          </button>
+          <Button variant="secondary" size="sm" @click="openHomeAgentInComfy()">
+            Open in ComfyUI<ArrowUpRight :size="13" />
+          </Button>
+        </div>
+        <!-- Older chats just open the chat. -->
         <button
+          v-for="c in OLDER_CHATS"
+          :key="c.title"
           type="button"
-          class="min-w-0 flex-1 text-left outline-none"
-          @click="homeAgentFullScreen()"
+          class="mar-surface flex items-center gap-3 rounded-card p-2 pl-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
+          @click="toast(`Open “${c.title}”`)"
         >
-          <span class="block truncate text-ui font-medium">{{ lastChat }}</span>
-          <span class="block truncate text-ui text-subtle-foreground">
-            {{ homeAgent.handoff ? `Open in ComfyUI on ${activeInstance.name}` : 'Agent chat' }} ·
-            just now
+          <MessageSquare :size="16" class="text-muted-foreground" />
+          <span class="min-w-0 flex-1">
+            <span class="block truncate text-ui font-medium">{{ c.title }}</span>
+            <span class="block truncate text-ui text-subtle-foreground">{{ c.meta }}</span>
           </span>
+          <span class="px-2 text-ui text-muted-foreground">Open chat</span>
         </button>
-        <Button variant="ghost" size="sm" @click="homeAgentFullScreen()">Full screen</Button>
-        <Button variant="secondary" size="sm" @click="openHomeAgentInComfy()">
-          Open in ComfyUI<ArrowUpRight :size="13" />
-        </Button>
       </div>
     </section>
 

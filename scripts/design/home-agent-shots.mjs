@@ -59,6 +59,12 @@ const firstResult = (page) => page.getByText('Here is your first result').first(
 {
   const { ctx, page } = await fresh()
   await shot(page, 'home-B-starter-chips')
+  await page
+    .getByRole('button', { name: /^Run on / })
+    .first()
+    .click()
+  await shot(page, 'home-runs-on-menu')
+  await page.keyboard.press('Escape')
   await tune(page, 'A · Small cards')
   await shot(page, 'home-A-small-cards')
   await tune(page, 'C · Collapsed')
