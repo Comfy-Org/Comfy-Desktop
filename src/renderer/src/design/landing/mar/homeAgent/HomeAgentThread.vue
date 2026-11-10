@@ -45,10 +45,19 @@ function send(): void {
 
 watch(
   () => homeAgent.messages.map((m) => `${m.id}:${m.shown ?? 0}:${m.pending ?? false}`).join(),
-  () => nextTick(() => scroller.value?.scrollTo({ top: 1e6, behavior: 'smooth' }))
+  () => nextTick(() => scroller.value?.scrollTo({ top: 1e6, behavior: 'smooth' })),
+  // Back from ComfyUI: open on the latest message.
+  { immediate: true }
 )
 
 const where = computed(() => activeInstance.value.name)
+// Under the title: where it runs, or what it's waiting for.
+const status = computed(() => {
+  const open = homeAgent.messages.find((m) => m.setup && !m.setupDone)
+  if (open?.setup === 'signin') return 'Waiting for sign-in'
+  if (open?.setup === 'pick') return 'Pick where to run'
+  return `Runs on ${where.value}`
+})
 
 function parts(t: string): { text: string; bold: boolean }[] {
   return t.split(/\*\*(.+?)\*\*/g).map((s, i) => ({ text: s, bold: i % 2 === 1 }))
@@ -60,7 +69,7 @@ function parts(t: string): { text: string; bold: boolean }[] {
     <header class="flex h-14 shrink-0 items-center gap-2 px-6">
       <AgentChat :size="16" class="text-muted-foreground" />
       <h1 class="text-ui font-semibold">{{ homeAgent.title || 'Agent' }}</h1>
-      <span class="text-ui text-subtle-foreground">· Runs on {{ where }}</span>
+      <span class="text-ui text-subtle-foreground">· {{ status }}</span>
       <Button
         v-if="latestResult"
         variant="ghost"
@@ -174,8 +183,12 @@ function parts(t: string): { text: string; bold: boolean }[] {
                       }}</span>
                       <span class="block text-ui text-subtle-foreground">{{
                         m.setup === 'signin'
-                          ? 'Your prompt is saved. Sign in and the agent starts right away.'
-                          : "ComfyUI isn't on this computer yet. Cloud works now; this computer takes a few minutes to set up."
+                          ? m.setupDone
+                            ? 'Back in. The agent picked up your prompt.'
+                            : 'Your prompt is saved. Sign in and the agent starts right away.'
+                          : m.setupDone
+                            ? 'You can change this anytime in Runs on.'
+                            : "ComfyUI isn't on this computer yet. Cloud works now; this computer takes a few minutes to set up."
                       }}</span>
                       <span v-if="!m.setupDone" class="mt-3 flex flex-wrap gap-2">
                         <template v-if="m.setup === 'signin'">

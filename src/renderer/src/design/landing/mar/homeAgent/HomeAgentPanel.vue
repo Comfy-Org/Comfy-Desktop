@@ -94,7 +94,8 @@ watch(
               <span>Loaded on the canvas · {{ m.result.nodes }} nodes</span>
             </span>
           </div>
-          <p v-if="!m.pending && !m.setup" class="ha-text">{{ m.result ? '' : m.text }}</p>
+          <!-- The first result's "open it in ComfyUI" is moot here: you're in it. -->
+          <p v-if="!m.pending && !m.setup && !m.intro" class="ha-text">{{ m.text }}</p>
         </template>
       </div>
     </div>
