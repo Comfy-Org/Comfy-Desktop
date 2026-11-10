@@ -2,19 +2,15 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { ArrowUp, ArrowUpRight, Check, ChevronDown, Cloud, Laptop, LogIn } from 'lucide-vue-next'
 import { AgentChat } from '../icons/agentChat'
-import { ComfyWorkflow } from '../icons/comfyIcons'
 import Button from '../../ui/Button.vue'
-import MediaChip from '../MediaChip.vue'
 import MarRunOn from '../runOn/MarRunOn.vue'
 import HomeAgentGraph from './HomeAgentGraph.vue'
-import { thumb } from '../../mock'
+import HomeAgentAsset from './HomeAgentAsset.vue'
 import { activeInstance, toast } from '../../useProto'
 import { goModeHome } from '../modes/home'
 import {
   costLine,
   homeAgent,
-  latestResult,
-  openHomeAgentInComfy,
   pickCloud,
   replyHomeAgent,
   setUpLocal,
@@ -75,15 +71,6 @@ function parts(t: string): { text: string; bold: boolean }[] {
       <AgentChat :size="16" class="text-muted-foreground" />
       <h1 class="text-ui font-semibold">{{ homeAgent.title || 'Agent' }}</h1>
       <span class="text-ui text-subtle-foreground">· {{ status }}</span>
-      <Button
-        v-if="latestResult && !split"
-        variant="ghost"
-        size="sm"
-        class="ml-auto"
-        @click="openHomeAgentInComfy()"
-      >
-        Open in ComfyUI<ArrowUpRight :size="13" />
-      </Button>
     </header>
 
     <div
@@ -131,41 +118,10 @@ function parts(t: string): { text: string; bold: boolean }[] {
                   </ol>
                 </template>
 
-                <!-- The result: one card, one next step. -->
-                <div v-if="!m.pending && m.result" class="mar-card">
-                  <div class="mar-card-media ha-media">
-                    <img :src="thumb(m.result.thumbId)" alt="" />
-                    <MediaChip :icon="ComfyWorkflow" class="absolute top-2.5 left-2.5"
-                      >Workflow</MediaChip
-                    >
-                    <MediaChip class="absolute right-2.5 bottom-2.5">{{ m.result.size }}</MediaChip>
-                  </div>
-                  <div class="flex items-center gap-3 p-3">
-                    <span class="min-w-0 flex-1">
-                      <span class="block truncate text-ui font-medium">{{ m.result.title }}</span>
-                      <span class="block text-ui text-subtle-foreground"
-                        >{{ m.result.nodes }} nodes · {{ m.result.model }} · tested on
-                        {{ where }}</span
-                      >
-                    </span>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      @click="replyHomeAgent('Try another version')"
-                    >
-                      Try another
-                    </Button>
-                    <!-- D: the graph beside it holds the one way in. -->
-                    <Button
-                      v-if="!split"
-                      variant="primary"
-                      size="sm"
-                      @click="openHomeAgentInComfy()"
-                    >
-                      Open in ComfyUI<ArrowUpRight :size="13" />
-                    </Button>
-                  </div>
-                </div>
+                <!-- The result is the asset itself (Alex 11-10): no workflow
+                     card and no Open in ComfyUI here. The viewer's Open
+                     workflow (or, in D, the graph's button) leads in. -->
+                <HomeAgentAsset v-if="!m.pending && m.result" :result="m.result" />
 
                 <p v-if="!m.pending && m.text" class="text-ui leading-relaxed">
                   <template v-for="(p, i) in parts(m.text)" :key="i">
@@ -313,9 +269,5 @@ function parts(t: string): { text: string; bold: boolean }[] {
 }
 .ha-move-enter-from {
   opacity: 0;
-}
-/* The first result is the point: a taller picture than a workflow card. */
-.ha-media {
-  height: 260px;
 }
 </style>

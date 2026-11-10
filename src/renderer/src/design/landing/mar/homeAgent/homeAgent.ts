@@ -2,6 +2,7 @@ import { computed, reactive, watch } from 'vue'
 import { can } from '../../milestones'
 import { INSTANCES } from '../../mock'
 import { asleep } from './asleep'
+import { assets, type MarAsset } from '../pages/assetsStore'
 import { activeInstance, hostActions, proto, toast } from '../../useProto'
 import { shownCredits } from '../../account'
 import type { ProtoInstance } from '../../mock'
@@ -67,12 +68,21 @@ export const AGENT_BLOCKS: { value: AgentBlock; label: string }[] = [
   { value: 'noBuild', label: 'No build' }
 ]
 
+/** A result is an asset (Alex 11-10): the picture, its variants from
+ *  Regenerate (same workflow, new seed), and where it was made. */
 export interface HomeAgentResult {
   title: string
-  thumbId: string
-  nodes: number
-  model: string
-  size: string
+  /** Pictures, oldest first; Regenerate adds one. */
+  variants: string[]
+  /** The one shown large. */
+  pick: number
+  regenerating: boolean
+  /** Variants saved to Assets (their indexes). */
+  saved: number[]
+  /** The build it ran on, by name and id. */
+  madeOn: string
+  envId: string
+  cloud: boolean
 }
 
 export interface HomeAgentMessage {
@@ -251,7 +261,7 @@ function goFullScreen(): void {
 
 /** The workflow the mock canvas shows (MarGraph's default): the step
  *  list, the result card and the graph agree on it. */
-const WORKFLOW = { nodes: 6, model: 'Nano Banana Pro' }
+const WORKFLOW = { nodes: 6, model: 'Nano Banana Pro' } as const
 export const WIRED_STEP = `Wired ${WORKFLOW.nodes} nodes`
 
 /** Home's composer: the agent takes it from here. Never blocked: what's
@@ -349,13 +359,7 @@ function run(): void {
     'Checked the result'
   ]
   const finish = (m: HomeAgentMessage): void => {
-    m.result = {
-      title: homeAgent.title,
-      thumbId: 'template_product_placement',
-      nodes: WORKFLOW.nodes,
-      model: WORKFLOW.model,
-      size: '1024 × 1024'
-    }
+    m.result = newResult('template_product_placement')
     homeAgent.runs++
   }
   const RESULT_HERE =
@@ -373,7 +377,7 @@ function run(): void {
         ? RESULT_HERE
         : splitStays
           ? 'Here is your first result. Its workflow is beside it: open it in ComfyUI to change anything there, or tell me what to change here.'
-          : 'Here is your first result. Open it in ComfyUI to see the workflow behind it and change anything. Or tell me what to change here.',
+          : 'Here is your first result. Click it to see it large, with the workflow that made it. Regenerate for another take, or tell me what to change.',
       fullScreenOnly: !inComfy,
       steps: [...build1, ...runSteps],
       pending: true
@@ -448,15 +452,93 @@ export function replyHomeAgent(text: string): void {
     pending: true
   })
   think(m, () => {
-    m.result = {
-      title: homeAgent.title,
-      thumbId: 'image_flux2',
-      nodes: WORKFLOW.nodes,
-      model: WORKFLOW.model,
-      size: '1024 × 1024'
-    }
+    m.result = newResult('image_flux2')
     homeAgent.runs++
   })
+}
+
+function newResult(first: string): HomeAgentResult {
+  const build = activeInstance.value
+  return {
+    title: homeAgent.title,
+    variants: [first],
+    pick: 0,
+    regenerating: false,
+    saved: [],
+    madeOn: build.name,
+    envId: build.id,
+    cloud: isCloud(build)
+  }
+}
+
+/** Pictures Regenerate draws from, after the first (mock). */
+const RERUNS = [
+  'image_flux2',
+  'image_z_image_turbo',
+  'image_krea2_turbo_t2i',
+  'template_product_placement'
+]
+
+/** Regenerate: the same workflow, a new seed. No agent turn, the workflow
+ *  doesn't change; the new picture joins the result as a variant. */
+export function regenerateResult(r: HomeAgentResult): void {
+  if (r.regenerating) return
+  r.regenerating = true
+  setTimeout(() => {
+    const next =
+      RERUNS.find((t) => !r.variants.includes(t)) ?? RERUNS[r.variants.length % RERUNS.length]!
+    r.variants.push(next)
+    r.pick = r.variants.length - 1
+    r.regenerating = false
+    homeAgent.runs++
+  }, 1600)
+}
+
+const slug = (t: string): string =>
+  t
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+
+/** Show a variant large. */
+export function pickVariant(r: HomeAgentResult, i: number): void {
+  if (i >= 0 && i < r.variants.length) r.pick = i
+}
+
+/** A variant as one of Mar's assets (pages/assetsStore), for her viewer. */
+export function resultAsset(r: HomeAgentResult, i = r.pick): MarAsset {
+  return {
+    id: `ha-${slug(r.title)}-${i + 1}`,
+    name: `${slug(r.title)}_${String(i + 1).padStart(5, '0')}.png`,
+    type: 'image',
+    source: r.cloud ? 'cloud' : 'local',
+    thumbId: r.variants[i],
+    size: '2.4 MB',
+    sizeMb: 2.4,
+    age: 0,
+    when: 'Just now',
+    envId: r.envId
+  }
+}
+export const resultAssets = (r: HomeAgentResult): MarAsset[] =>
+  r.variants.map((_, i) => resultAsset(r, i))
+
+/** Save to Assets: the variant joins Desktop's Assets. */
+export function saveResult(r: HomeAgentResult, i = r.pick): void {
+  if (r.saved.includes(i)) return
+  r.saved.push(i)
+  assets.items.unshift(resultAsset(r, i))
+  toast('Saved to Assets')
+}
+
+/** The asset viewer's Open workflow: the way into ComfyUI from a result
+ *  (D zooms its graph in). Already in ComfyUI, it's the canvas behind. */
+export function openResultWorkflow(): void {
+  if (homeAgent.handoff && proto.activeTab !== 'home') {
+    toast('Its workflow is the one on this canvas')
+    return
+  }
+  openHomeAgentInComfy()
 }
 
 /** Setup card › Sign in: the browser hand-off, then straight back. */
@@ -517,7 +599,3 @@ export const buildProgress = computed(() => {
   const wired = done >= at
   return { nodes: wired ? GRAPH_NODES : Math.floor((done / at) * GRAPH_NODES), wired, ran }
 })
-
-export const latestResult = computed(
-  () => [...homeAgent.messages].reverse().find((m) => m.result)?.result
-)

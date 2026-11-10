@@ -89,8 +89,11 @@ const firstResult = (page) => page.getByText('Here is your first result').first(
   await firstResult(page)
   await shot(page, 'agent-result')
 
-  // 3 · Open in ComfyUI: the graph, the panel on the Home chat.
-  await page.locator('.mar-card').getByRole('button', { name: 'Open in ComfyUI' }).click()
+  // 3 · Into ComfyUI from the result: the asset viewer's Open workflow
+  // (route B). The graph, the panel on the Home chat.
+  await page.locator('.ha-asset-main').click()
+  await page.locator('.mad-scrim').waitFor()
+  await page.locator('.mad-scrim').getByRole('button', { name: 'Open workflow' }).click()
   await page.locator('aside.ha-panel').waitFor()
   await shot(page, 'comfyui-agent-panel-from-home')
   await page.locator('aside.ha-panel input').fill('Make the light warmer')

@@ -80,7 +80,11 @@ async function play(page, route, shot) {
     await shot(page, 'full-screen-working', 0)
     await result(page)
     await shot(page, 'full-screen-result')
-    await page.locator('.mar-card').getByRole('button', { name: 'Open in ComfyUI' }).click()
+    // The way in from a result: the asset viewer's Open workflow.
+    await page.locator('.ha-asset-main').last().click()
+    await visible(page, '.mad-scrim')
+    await shot(page, 'asset-viewer-open-workflow', 500)
+    await page.locator('.mad-scrim').getByRole('button', { name: 'Open workflow' }).click()
     await visible(page, 'aside.ha-panel')
     await shot(page, 'comfyui-panel')
   } else if (route === 'C') {
@@ -156,6 +160,29 @@ for (const [key, label] of ROUTES) {
     await shot(page, 'back-home-pick-up')
     await ctx.close()
   }
+}
+
+// Regenerate (same workflow, new seed) and Mar's asset viewer, from the
+// chat: route B, new user on Cloud.
+if (!only || only.includes('assets')) {
+  const { ctx, page } = await fresh()
+  const shot = shooter('assets-new')
+  await tune(page, 'B · Hand off on result', 'New')
+  await send(page)
+  await result(page)
+  await page.getByRole('button', { name: /Regenerate/ }).click()
+  await page.waitForTimeout(400)
+  await shot(page, 'regenerating', 0)
+  await page.waitForTimeout(1500)
+  await page.getByRole('button', { name: /Regenerate/ }).click()
+  await page.waitForTimeout(1900)
+  await shot(page, 'regenerate-3-variants')
+  await page.getByRole('button', { name: 'Variant 1' }).click()
+  await shot(page, 'variant-1-picked')
+  await page.locator('.ha-asset-main').click()
+  await visible(page, '.mad-scrim')
+  await shot(page, 'asset-viewer-from-chat', 600)
+  await ctx.close()
 }
 
 // D (Auto) · Expand before the wiring: the zoom happens on demand.
