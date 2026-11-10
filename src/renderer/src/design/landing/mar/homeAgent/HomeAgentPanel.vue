@@ -16,6 +16,8 @@ import './reveal.css'
 const emit = defineEmits<{ close: [] }>()
 const draft = ref('')
 const root = ref<HTMLElement>()
+// A step list that ran something, or only built the workflow (C, D).
+const ranHere = (steps: string[]): boolean => steps.some((s) => /^(Test run|Ran) on/.test(s))
 
 // The graph this panel sits on shows the workflow as the agent builds it
 // (reveal.css): empty while the build starts, nodes, links, then pictures.
@@ -108,7 +110,8 @@ watch(
           </ul>
           <ul v-else-if="m.steps" class="ag-steps">
             <li class="is-done">
-              <Check :size="11" />{{ m.steps.length }} steps · tested on {{ activeInstance.name }}
+              <Check :size="11" />{{ m.steps.length }} steps ·
+              {{ ranHere(m.steps) ? `tested on ${activeInstance.name}` : 'workflow built' }}
             </li>
           </ul>
           <div v-if="!m.pending && m.result" class="ha-result">
