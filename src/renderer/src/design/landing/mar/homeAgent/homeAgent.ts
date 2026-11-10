@@ -24,11 +24,30 @@ import { firstTime } from '../userStates/userState'
  */
 
 /** Home · how loud the apps are (Prototype menu › Home apps). */
-export type HomeApps = 'cards' | 'chips' | 'collapsed'
+export type HomeApps = 'cards' | 'chips' | 'collapsed' | 'carousel'
 export const HOME_APPS: { value: HomeApps; label: string }[] = [
   { value: 'cards', label: 'A · Small cards' },
   { value: 'chips', label: 'B · Starter chips' },
-  { value: 'collapsed', label: 'C · Collapsed' }
+  { value: 'collapsed', label: 'C · Collapsed' },
+  { value: 'carousel', label: 'D · Carousel' }
+]
+
+/**
+ * Prototype menu › Hand-off route (`_notes/homepage-agent.md`). Under Jo's
+ * goal every route ends with the agent running in ComfyUI's Agent panel;
+ * they differ in when Home lets go.
+ *  - send:   ComfyUI opens on send; the panel holds the prompt and runs it.
+ *  - result: full screen until the result; Open in ComfyUI hands over.
+ *  - auto:   full screen while it builds; once wired, it moves itself.
+ *  - split:  full screen with the graph growing beside it; Expand (or the
+ *            run) zooms the graph into ComfyUI.
+ */
+export type HandoffRoute = 'send' | 'result' | 'auto' | 'split'
+export const HANDOFF_ROUTES: { value: HandoffRoute; label: string }[] = [
+  { value: 'send', label: 'A · Hand off on send' },
+  { value: 'result', label: 'B · Hand off on result' },
+  { value: 'auto', label: 'C · Auto hand-off' },
+  { value: 'split', label: 'D · Split, graph grows' }
 ]
 
 /** Prototype menu › Agent state: what's missing before the agent can run. */
@@ -57,23 +76,36 @@ export interface HomeAgentMessage {
   shown?: number
   pending?: boolean
   result?: HomeAgentResult
+  /** Says "Open it in ComfyUI": moot in ComfyUI's panel, so it hides there. */
+  fullScreenOnly?: boolean
   /** One setup card: sign in, or pick where to run. Done once resolved. */
   setup?: 'signin' | 'pick'
   setupDone?: boolean
 }
 
-const KEY = 'comfy.design.homeAgent.apps'
-function savedApps(): HomeApps {
+// v2: the carousel became the default (Alex, 11-10), so earlier picks
+// don't stick.
+const KEY = 'comfy.design.homeAgent.apps.v2'
+const ROUTE_KEY = 'comfy.design.homeAgent.route'
+function saved<T extends string>(key: string, options: { value: T }[], fallback: T): T {
   try {
-    const v = localStorage.getItem(KEY)
-    return HOME_APPS.some((a) => a.value === v) ? (v as HomeApps) : 'chips'
+    const v = localStorage.getItem(key)
+    return options.some((o) => o.value === v) ? (v as T) : fallback
   } catch {
-    return 'chips'
+    return fallback
+  }
+}
+function store(key: string, v: string): void {
+  try {
+    localStorage.setItem(key, v)
+  } catch {
+    // Storage blocked: the pick lasts for this window only.
   }
 }
 
 export const homeAgent = reactive({
-  apps: savedApps(),
+  apps: saved<HomeApps>(KEY, HOME_APPS, 'carousel'),
+  route: saved<HandoffRoute>(ROUTE_KEY, HANDOFF_ROUTES, 'result'),
   messages: [] as HomeAgentMessage[],
   /** The chat's name: in the sidebar, the header, ComfyUI's tab. */
   title: '',
@@ -83,18 +115,21 @@ export const homeAgent = reactive({
   /** The workflow went to ComfyUI: its Agent panel opens on this chat. */
   handoff: false,
   /** No build: where to run was picked in the thread. */
-  picked: false
+  picked: false,
+  /** Route A: the build is starting under ComfyUI's tab ("Starting …"). */
+  starting: '',
+  /** Routes C and D: Home is moving into ComfyUI (a fade, or the graph
+   *  preview zooming to fill the window). */
+  moving: null as null | 'fade' | 'zoom'
 })
 
 watch(
   () => homeAgent.apps,
-  (v) => {
-    try {
-      localStorage.setItem(KEY, v)
-    } catch {
-      // Storage blocked: the pick lasts for this window only.
-    }
-  }
+  (v) => store(KEY, v)
+)
+watch(
+  () => homeAgent.route,
+  (v) => store(ROUTE_KEY, v)
 )
 
 /** Agent state, read from (and written to) the prototype's shared data, so
@@ -185,6 +220,8 @@ export function resetHomeAgent(): void {
   homeAgent.title = ''
   homeAgent.busy = false
   homeAgent.handoff = false
+  homeAgent.starting = ''
+  homeAgent.moving = null
 }
 
 function goFullScreen(): void {
@@ -193,19 +230,29 @@ function goFullScreen(): void {
   proto.activeTab = 'home'
 }
 
-/** Home's composer: the agent takes it from here, full screen. Never
- *  blocked: what's missing becomes a card in the thread. */
+/** The workflow the mock canvas shows (MarGraph's default): the step
+ *  list, the result card and the graph agree on it. */
+const WORKFLOW = { nodes: 6, model: 'Nano Banana Pro' }
+export const WIRED_STEP = `Wired ${WORKFLOW.nodes} nodes`
+
+/** Home's composer: the agent takes it from here. Never blocked: what's
+ *  missing becomes a card in a full-screen thread, before any hand-off,
+ *  and the route carries on once it's sorted. */
 export function startHomeAgent(prompt: string): void {
   const t = prompt.trim()
   if (!t) return
   resetHomeAgent()
   homeAgent.title = titleFor(t)
-  goFullScreen()
   say({ role: 'user', text: t })
+  if (blocked()) goFullScreen()
   next()
 }
 
-/** What the agent does now: ask for what's missing, or run. */
+function blocked(): boolean {
+  return !proto.signedIn || needsPick.value
+}
+
+/** What the agent does now: ask for what's missing, or go by the route. */
 function next(): void {
   const open = homeAgent.messages.find((m) => m.setup && !m.setupDone)
   if (open) return
@@ -225,36 +272,130 @@ function next(): void {
     })
     return
   }
-  run()
+  if (homeAgent.route === 'send') handOffOnSend()
+  else {
+    goFullScreen()
+    run()
+  }
 }
 
+/** A build that has to start before it can take the job. */
+function needsStart(i: ProtoInstance): boolean {
+  return !isCloud(i) && i.state !== 'running'
+}
+const startWord = (i: ProtoInstance): string => (asleep.has(i.id) ? 'Woke' : 'Started')
+
+/** Open the build's ComfyUI tab with the Agent panel on this chat. */
+function handOffNow(): void {
+  homeAgent.handoff = true
+  homeAgent.moving = null
+  hostActions.launch(activeInstance.value, homeAgent.title)
+}
+
+/** Route A: ComfyUI first. A stopped build shows "Starting …" over the
+ *  canvas; the panel holds the prompt and the agent runs it there. */
+function handOffOnSend(): void {
+  const build = activeInstance.value
+  handOffNow()
+  if (!needsStart(build)) return run()
+  homeAgent.starting = build.name
+  homeAgent.busy = true
+  setTimeout(() => {
+    homeAgent.starting = ''
+    homeAgent.busy = false
+    run()
+  }, 2200)
+}
+
+/**
+ * The agent's turn. Routes C and D split it at the wiring: the build steps
+ * play on Home, then Home moves into ComfyUI and the test run plays in the
+ * panel. A and B play it in one go, where they are.
+ */
 function run(): void {
   const build = activeInstance.value
   const cloud = isCloud(build)
-  const m = say({
-    role: 'agent',
-    intro: `On it. I'll build a workflow for this and test it on ${build.name}.`,
-    text: 'Here is your first result. Open it in ComfyUI to see the workflow behind it and change anything. Or tell me what to change here.',
-    steps: [
-      'Read your prompt',
-      'Searched 214 templates and your workflows',
-      'Picked Flux 2 dev with the relight LoRA',
-      'Wired 9 nodes',
-      `Test run on ${build.name} · 14 s${cloud ? ' · 6 credits' : ''}`,
-      'Checked the result'
-    ],
-    pending: true
-  })
-  think(m, () => {
+  const route = homeAgent.route
+  const inComfy = homeAgent.handoff || route === 'send'
+  const build1 = [
+    'Read your prompt',
+    // Full screen covers the start-up (route A shows it on the canvas).
+    ...(!inComfy && needsStart(build) ? [`${startWord(build)} ${build.name}`] : []),
+    'Searched 214 templates and your workflows',
+    `Picked ${WORKFLOW.model} and a relight step`,
+    WIRED_STEP
+  ]
+  const runSteps = [
+    `Test run on ${build.name} · 14 s${cloud ? ' · 6 credits' : ''}`,
+    'Checked the result'
+  ]
+  const finish = (m: HomeAgentMessage): void => {
     m.result = {
       title: homeAgent.title,
       thumbId: 'template_product_placement',
-      nodes: 9,
-      model: 'Flux 2 dev',
+      nodes: WORKFLOW.nodes,
+      model: WORKFLOW.model,
       size: '1024 × 1024'
     }
     homeAgent.runs++
+  }
+  const RESULT_HERE =
+    "Here's your first result. The workflow is on the canvas: edit the Prompt node and press Run, or tell me what to change."
+
+  if (inComfy || route === 'result') {
+    const m = say({
+      role: 'agent',
+      intro: inComfy
+        ? "On it. I'll build the workflow right here on the canvas and test it."
+        : `On it. I'll build a workflow for this and test it on ${build.name}.`,
+      text: inComfy
+        ? RESULT_HERE
+        : 'Here is your first result. Open it in ComfyUI to see the workflow behind it and change anything. Or tell me what to change here.',
+      fullScreenOnly: !inComfy,
+      steps: [...build1, ...runSteps],
+      pending: true
+    })
+    think(m, () => finish(m))
+    return
+  }
+
+  // C and D: build on Home, then move.
+  const m1 = say({
+    role: 'agent',
+    intro: `On it. I'll build a workflow for this on ${build.name}, then run it in ComfyUI.`,
+    text: '',
+    steps: build1,
+    pending: true
   })
+  think(m1, () => {
+    const runInComfy = (): void => {
+      const m2 = say({ role: 'agent', text: RESULT_HERE, steps: runSteps, pending: true })
+      think(m2, () => finish(m2))
+    }
+    // D's Expand may already have taken it there.
+    if (homeAgent.handoff) return runInComfy()
+    say({ role: 'agent', text: 'Moving to ComfyUI to run it.' })
+    moveToComfy(route === 'split' ? 'zoom' : 'fade', runInComfy)
+  })
+}
+
+/** C and D: a short, deliberate move into ComfyUI, then the panel goes on. */
+function moveToComfy(how: 'fade' | 'zoom', then?: () => void): void {
+  homeAgent.moving = how
+  setTimeout(
+    () => {
+      handOffNow()
+      then?.()
+    },
+    how === 'zoom' ? 700 : 1300
+  )
+}
+
+/** Route D › Expand: zoom the growing graph into ComfyUI now; the steps
+ *  carry on in the panel. */
+export function expandHomeAgentGraph(): void {
+  if (homeAgent.handoff || homeAgent.moving) return
+  moveToComfy('zoom')
 }
 
 /** A follow-up, in full screen or in ComfyUI's panel: same chat. */
@@ -285,8 +426,8 @@ export function replyHomeAgent(text: string): void {
     m.result = {
       title: homeAgent.title,
       thumbId: 'image_flux2',
-      nodes: 9,
-      model: 'Flux 2 dev',
+      nodes: WORKFLOW.nodes,
+      model: WORKFLOW.model,
       size: '1024 × 1024'
     }
     homeAgent.runs++
@@ -334,6 +475,20 @@ export function openHomeAgentInComfy(): void {
 export function homeAgentFullScreen(): void {
   goFullScreen()
 }
+
+/** How far the agent's workflow is on the canvas (reveal.css): nodes as
+ *  it picks them, links once wired, pictures once it has run. Before the
+ *  build starts (route A's start-up) the canvas is empty. */
+export const GRAPH_NODES = WORKFLOW.nodes
+export const buildProgress = computed(() => {
+  const ran = homeAgent.messages.some((m) => m.result)
+  const m = homeAgent.messages.find((x) => x.steps?.includes(WIRED_STEP))
+  if (!m) return { nodes: ran ? GRAPH_NODES : 0, wired: ran, ran }
+  const done = m.pending ? (m.shown ?? 0) : m.steps!.length
+  const at = m.steps!.indexOf(WIRED_STEP) + 1
+  const wired = done >= at
+  return { nodes: wired ? GRAPH_NODES : Math.floor((done / at) * GRAPH_NODES), wired, ran }
+})
 
 export const latestResult = computed(
   () => [...homeAgent.messages].reverse().find((m) => m.result)?.result

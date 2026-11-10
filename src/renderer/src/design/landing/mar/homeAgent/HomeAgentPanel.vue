@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
-import { ArrowUp, Bot, Check, House, Maximize2, X } from 'lucide-vue-next'
+import { nextTick, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
+import { ArrowUp, Bot, Check, House, LoaderCircle, Maximize2, X } from 'lucide-vue-next'
 import { thumb } from '../../mock'
 import { activeInstance } from '../../useProto'
 import { goModeHome } from '../modes/home'
-import { homeAgent, homeAgentFullScreen, replyHomeAgent } from './homeAgent'
+import { buildProgress, homeAgent, homeAgentFullScreen, replyHomeAgent } from './homeAgent'
+import './reveal.css'
 
 /**
  * Milestone 12 · ComfyUI's Agent panel, opened on the Home chat ("From
@@ -14,6 +15,21 @@ import { homeAgent, homeAgentFullScreen, replyHomeAgent } from './homeAgent'
  */
 const emit = defineEmits<{ close: [] }>()
 const draft = ref('')
+const root = ref<HTMLElement>()
+
+// The graph this panel sits on shows the workflow as the agent builds it
+// (reveal.css): empty while the build starts, nodes, links, then pictures.
+watchEffect(() => {
+  const g = root.value?.closest<HTMLElement>('.mg')
+  if (!g) return
+  g.dataset.haNodes = String(buildProgress.value.nodes)
+  g.dataset.haWired = String(buildProgress.value.wired)
+  g.dataset.haRan = String(buildProgress.value.ran)
+})
+onBeforeUnmount(() => {
+  const g = root.value?.closest<HTMLElement>('.mg')
+  if (g) for (const k of ['haNodes', 'haWired', 'haRan']) delete g.dataset[k]
+})
 const list = ref<HTMLElement>()
 
 function send(): void {
@@ -30,7 +46,14 @@ watch(
 </script>
 
 <template>
-  <aside class="ag ha-panel" aria-label="Agent" @pointerdown.stop @wheel.stop>
+  <!-- Route A: the build starts under its tab; the agent waits with the
+       prompt, then builds on the canvas. -->
+  <div v-if="homeAgent.starting" class="ha-starting" role="status">
+    <LoaderCircle :size="18" class="animate-spin" />
+    <b>Starting {{ homeAgent.starting }}…</b>
+    <span>The agent has your prompt and starts as soon as it's up.</span>
+  </div>
+  <aside ref="root" class="ag ha-panel" aria-label="Agent" @pointerdown.stop @wheel.stop>
     <header class="ag-head">
       <Bot :size="15" />
       <span class="ag-title">Agent <span class="ha-from">From Home</span></span>
@@ -73,6 +96,7 @@ watch(
           ><p>{{ m.text }}</p></template
         >
         <template v-else>
+          <p v-if="m.intro" class="ha-text">{{ m.intro }}</p>
           <ul v-if="m.steps && m.pending" class="ag-steps">
             <li
               v-for="(s, j) in m.steps.slice(0, (m.shown ?? 0) + 1)"
@@ -95,7 +119,7 @@ watch(
             </span>
           </div>
           <!-- The first result's "open it in ComfyUI" is moot here: you're in it. -->
-          <p v-if="!m.pending && !m.setup && !m.intro" class="ha-text">{{ m.text }}</p>
+          <p v-if="!m.pending && !m.setup && !m.fullScreenOnly" class="ha-text">{{ m.text }}</p>
         </template>
       </div>
     </div>
@@ -161,6 +185,25 @@ watch(
 }
 .ha-result span span {
   color: var(--mg-dim);
+}
+.ha-starting {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: color-mix(in oklch, var(--color-content-background) 88%, transparent);
+  backdrop-filter: blur(6px);
+  color: var(--mg-muted);
+  font-size: 12.5px;
+}
+.ha-starting b {
+  color: var(--mg-text);
+  font-size: 14px;
+  font-weight: 500;
 }
 .ha-text:empty {
   display: none;

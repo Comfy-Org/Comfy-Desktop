@@ -1,0 +1,34 @@
+/* Milestone 12: the agent's workflow appearing in Mar's graph as it builds
+   it, in the route D preview and in ComfyUI's tab (route A, and C/D after
+   the move). An ancestor carries the progress (homeAgent.ts buildProgress):
+   data-ha-nodes = nodes shown, data-ha-wired = links on, data-ha-ran =
+   pictures in the nodes (nothing has run before the test run). */
+[data-ha-nodes] .sg-node {
+  transition:
+    opacity 380ms ease,
+    transform 380ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+[data-ha-nodes='0'] .sg-node:nth-of-type(n + 1),
+[data-ha-nodes='1'] .sg-node:nth-of-type(n + 2),
+[data-ha-nodes='2'] .sg-node:nth-of-type(n + 3),
+[data-ha-nodes='3'] .sg-node:nth-of-type(n + 4),
+[data-ha-nodes='4'] .sg-node:nth-of-type(n + 5),
+[data-ha-nodes='5'] .sg-node:nth-of-type(n + 6) {
+  opacity: 0;
+  transform: scale(0.94);
+}
+[data-ha-wired] .mg-links {
+  transition: opacity 500ms ease;
+}
+[data-ha-wired='false'] .mg-links {
+  opacity: 0;
+}
+[data-ha-ran='false'] .sg-node :is(img, video) {
+  visibility: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-ha-nodes] .sg-node,
+  [data-ha-wired] .mg-links {
+    transition: none;
+  }
+}

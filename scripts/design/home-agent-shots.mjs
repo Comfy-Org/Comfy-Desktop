@@ -45,20 +45,23 @@ async function tune(page, ...options) {
   await page.getByRole('button', { name: 'Prototype' }).click()
   for (const o of options) await page.getByRole('radio', { name: o, exact: true }).click()
   await page.keyboard.press('Escape')
-  await page.mouse.click(720, 880)
+  await page.mouse.click(700, 70)
 }
 
 const composer = (page) => page.locator('.mar-prompt textarea')
+// Typed, not from a chip: the default Home apps (D, the carousel) has none.
 async function sendStarter(page) {
-  await page.getByRole('button', { name: 'Put my product on a new background' }).click()
+  await composer(page).fill('Put my sneaker photo on a marble pedestal, soft daylight, studio look')
   await composer(page).press('Enter')
 }
 const firstResult = (page) => page.getByText('Here is your first result').first().waitFor()
 
-// 1 · Home, agent first: B (default), A, C, new user, typing.
+// 1 · Home, agent first: D carousel (default), A, C, B, new user, typing.
+// (Route B, the default: full screen, hand off on result. The routes have
+// their own script, home-agent-routes.mjs.)
 {
   const { ctx, page } = await fresh()
-  await shot(page, 'home-B-starter-chips')
+  await shot(page, 'home-D-carousel-default')
   await page
     .getByRole('button', { name: /^Run on / })
     .first()
@@ -71,7 +74,9 @@ const firstResult = (page) => page.getByText('Here is your first result').first(
   await shot(page, 'home-C-collapsed')
   await page.getByRole('button', { name: 'See all apps' }).click()
   await shot(page, 'home-C-expanded')
-  await tune(page, 'B · Starter chips', 'New')
+  await tune(page, 'B · Starter chips')
+  await shot(page, 'home-B-starter-chips')
+  await tune(page, 'New')
   await shot(page, 'home-new-user')
   await tune(page, 'Returning')
   await page.getByRole('button', { name: 'Put my product on a new background' }).click()

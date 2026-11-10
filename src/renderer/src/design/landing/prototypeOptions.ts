@@ -7,8 +7,10 @@ import { marUser, setUser } from './mar/userStates/userState'
 import {
   AGENT_BLOCKS,
   agentBlock,
+  HANDOFF_ROUTES,
   HOME_APPS,
   homeAgent,
+  type HandoffRoute,
   type HomeApps
 } from './mar/homeAgent/homeAgent'
 
@@ -41,6 +43,10 @@ const user = computed({
 const homeApps = computed({
   get: () => homeAgent.apps,
   set: (v) => (homeAgent.apps = v as HomeApps)
+})
+const handoffRoute = computed({
+  get: () => homeAgent.route as string,
+  set: (v) => (homeAgent.route = v as HandoffRoute)
 })
 const agentState = computed({
   get: () => agentBlock.value as string,
@@ -95,6 +101,12 @@ export const prototypeGroups = computed<PrototypeGroup[]>(() =>
       label: 'Home apps',
       model: homeApps,
       options: HOME_APPS
+    },
+    can.value.homeAgent && {
+      key: 'handoffRoute',
+      label: 'Hand-off route',
+      model: handoffRoute,
+      options: HANDOFF_ROUTES
     },
     can.value.homeAgent && {
       key: 'agentState',

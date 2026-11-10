@@ -38,7 +38,8 @@ import {
 /**
  * Milestone 12 · Homepage Agent (DES-1328): milestone 5's Home with the
  * agent first. The composer is the hero; the apps step back (Prototype
- * menu › Home apps: A small cards, B starter chips, C collapsed); Builds
+ * menu › Home apps: A small cards, B starter chips, C collapsed, D the
+ * carousel, the default); Builds
  * (returning) or For ComfyUI users (new) stay underneath, as in milestone 5.
  */
 const first = computed(() => (proto.signedIn ? shownName.value?.split(' ')[0] : '') ?? '')
@@ -139,6 +140,10 @@ function openCloud(): void {
             >See all apps<ArrowRight :size="13"
           /></Button>
         </div>
+
+        <!-- D · milestone 5's carousel under the composer, as in Mar's agent
+             milestone (the default, Alex 11-10). -->
+        <ExampleArc v-else-if="homeAgent.apps === 'carousel'" class="mt-6" />
 
         <!-- C · apps collapsed behind one button. -->
         <div v-else-if="homeAgent.apps === 'collapsed'" class="mt-6 flex flex-col items-center">

@@ -1,0 +1,154 @@
+import { mkdirSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { chromium } from 'playwright'
+
+/**
+ * Milestone 12 · Homepage Agent (DES-1328): the four hand-off routes
+ * (Prototype menu › Hand-off route), each as a returning user, a new user
+ * and signed out, with a screenshot at each moment that matters.
+ *
+ *   node scripts/design/home-agent-routes.mjs [outDir] [baseUrl]
+ *   (no Playwright browser installed: PW_CHANNEL=chrome node …)
+ */
+const out = resolve(process.argv[2] ?? 'design-shots/home-agent-routes')
+const base = process.argv[3] ?? 'http://localhost:5199'
+mkdirSync(out, { recursive: true })
+
+const browser = await chromium.launch(
+  process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {}
+)
+
+const ROUTES = [
+  ['A', 'A · Hand off on send'],
+  ['B', 'B · Hand off on result'],
+  ['C', 'C · Auto hand-off'],
+  ['D', 'D · Split, graph grows']
+]
+const FIRST = /Here('s| is) your first result/
+
+async function fresh() {
+  const ctx = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    deviceScaleFactor: 2
+  })
+  const page = await ctx.newPage()
+  await page.goto(`${base}/design-landing.html?view=overview`)
+  await page.getByText("Let's create!").first().waitFor()
+  return { ctx, page }
+}
+async function tune(page, ...options) {
+  await page.getByRole('button', { name: 'Prototype' }).click()
+  for (const o of options) await page.getByRole('radio', { name: o, exact: true }).click()
+  await page.keyboard.press('Escape')
+  await page.mouse.click(700, 70)
+}
+async function send(page) {
+  const box = page.locator('.mar-prompt textarea')
+  await box.fill('Put my sneaker photo on a marble pedestal, soft daylight, studio look')
+  await box.press('Enter')
+}
+const visible = (page, sel) => page.locator(sel).first().waitFor({ timeout: 15000 })
+const result = (page) => page.getByText(FIRST).last().waitFor({ timeout: 20000 })
+
+function shooter(prefix) {
+  let n = 0
+  return async (page, name, settle = 350) => {
+    await page.waitForTimeout(settle)
+    const file = `${prefix}-${String(++n).padStart(2, '0')}-${name}.png`
+    await page.screenshot({ path: resolve(out, file) })
+    console.log(file)
+  }
+}
+
+/** One route from send to the agent running in ComfyUI's panel. */
+async function play(page, route, shot) {
+  if (route === 'A') {
+    await visible(page, '.ha-starting').catch(() => {})
+    if (await page.locator('.ha-starting').count()) await shot(page, 'starting-build', 150)
+    await page.locator('aside.ha-panel .ag-steps').first().waitFor()
+    await page.waitForTimeout(1200)
+    await shot(page, 'agent-working-in-panel', 0)
+    await result(page)
+    await shot(page, 'result-in-comfyui')
+  } else if (route === 'B') {
+    await page.waitForTimeout(1600)
+    await shot(page, 'full-screen-working', 0)
+    await result(page)
+    await shot(page, 'full-screen-result')
+    await page.locator('.mar-card').getByRole('button', { name: 'Open in ComfyUI' }).click()
+    await visible(page, 'aside.ha-panel')
+    await shot(page, 'comfyui-panel')
+  } else if (route === 'C') {
+    await page.waitForTimeout(1600)
+    await shot(page, 'full-screen-building', 0)
+    await visible(page, '.ha-move')
+    await shot(page, 'moving-to-comfyui', 250)
+    await visible(page, 'aside.ha-panel')
+    await shot(page, 'panel-runs-it', 300)
+    await result(page)
+    await shot(page, 'result-in-comfyui')
+  } else {
+    await page.waitForTimeout(2100)
+    await shot(page, 'split-nodes-growing', 0)
+    await visible(page, '.ha-graph[data-ha-wired="true"]')
+    await shot(page, 'split-wired', 150)
+    await visible(page, '.ha-graph.is-zooming')
+    await shot(page, 'zooming-into-comfyui', 350)
+    await visible(page, 'aside.ha-panel')
+    await result(page)
+    await shot(page, 'result-in-comfyui')
+  }
+}
+
+for (const [key, label] of ROUTES) {
+  // Returning, ready.
+  {
+    const { ctx, page } = await fresh()
+    const shot = shooter(`${key}-returning`)
+    await tune(page, label)
+    await send(page)
+    await play(page, key, shot)
+    // The way back: Home keeps the chat.
+    await page.getByRole('button', { name: 'Back to Home' }).click()
+    await shot(page, 'back-home-pick-up')
+    await ctx.close()
+  }
+  // New user: Comfy Cloud, nothing to start.
+  {
+    const { ctx, page } = await fresh()
+    const shot = shooter(`${key}-new`)
+    await tune(page, label, 'New')
+    await send(page)
+    await play(page, key, shot)
+    await ctx.close()
+  }
+  // Signed out: the card first, in full screen; the route after sign-in.
+  {
+    const { ctx, page } = await fresh()
+    const shot = shooter(`${key}-signed-out`)
+    await tune(page, label, 'Signed out')
+    await send(page)
+    await page.getByText('Sign in to run this').waitFor()
+    await shot(page, 'setup-card')
+    await page.locator('.mar-card').getByRole('button', { name: 'Sign in' }).click()
+    await play(page, key, shot)
+    await ctx.close()
+  }
+}
+
+// D · Expand before the wiring: the zoom happens on demand.
+{
+  const { ctx, page } = await fresh()
+  const shot = shooter('D-expand-early')
+  await tune(page, 'D · Split, graph grows')
+  await send(page)
+  await page.waitForTimeout(2000)
+  await page.getByRole('button', { name: 'Expand' }).click()
+  await visible(page, 'aside.ha-panel')
+  await shot(page, 'panel-carries-on', 300)
+  await result(page)
+  await shot(page, 'result-in-comfyui')
+  await ctx.close()
+}
+
+await browser.close()

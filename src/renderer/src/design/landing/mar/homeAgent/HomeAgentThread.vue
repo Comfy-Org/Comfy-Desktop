@@ -6,6 +6,7 @@ import { ComfyWorkflow } from '../icons/comfyIcons'
 import Button from '../../ui/Button.vue'
 import MediaChip from '../MediaChip.vue'
 import MarRunOn from '../runOn/MarRunOn.vue'
+import HomeAgentGraph from './HomeAgentGraph.vue'
 import { thumb } from '../../mock'
 import { activeInstance, toast } from '../../useProto'
 import { goModeHome } from '../modes/home'
@@ -51,6 +52,10 @@ watch(
 )
 
 const where = computed(() => activeInstance.value.name)
+// Route D lays the chat beside the graph (once there's a chat to build).
+const split = computed(
+  () => homeAgent.route === 'split' && !homeAgent.messages.some((m) => m.setup && !m.setupDone)
+)
 // Under the title: where it runs, or what it's waiting for.
 const status = computed(() => {
   const open = homeAgent.messages.find((m) => m.setup && !m.setupDone)
@@ -65,7 +70,7 @@ function parts(t: string): { text: string; bold: boolean }[] {
 </script>
 
 <template>
-  <div class="mar-agent relative flex h-full flex-col">
+  <div class="mar-agent relative flex h-full flex-col" :class="split && 'is-split'">
     <header class="flex h-14 shrink-0 items-center gap-2 px-6">
       <AgentChat :size="16" class="text-muted-foreground" />
       <h1 class="text-ui font-semibold">{{ homeAgent.title || 'Agent' }}</h1>
@@ -156,7 +161,7 @@ function parts(t: string): { text: string; bold: boolean }[] {
                   </div>
                 </div>
 
-                <p v-if="!m.pending" class="text-ui leading-relaxed">
+                <p v-if="!m.pending && m.text" class="text-ui leading-relaxed">
                   <template v-for="(p, i) in parts(m.text)" :key="i">
                     <b v-if="p.bold" class="font-semibold">{{ p.text }}</b
                     ><template v-else>{{ p.text }}</template>
@@ -257,12 +262,52 @@ function parts(t: string): { text: string; bold: boolean }[] {
           </div>
         </form>
       </div>
+      <!-- Route D: the graph grows in beside the chat. -->
+      <HomeAgentGraph v-if="split" />
     </template>
+
+    <!-- Route C: Home moves into ComfyUI on its own, deliberately. -->
+    <Transition name="ha-move">
+      <div v-if="homeAgent.moving === 'fade'" class="ha-move" role="status">
+        <ArrowUpRight :size="18" />
+        <b>Moving to ComfyUI to run it</b>
+        <span>{{ homeAgent.title }} · {{ where }}</span>
+      </div>
+    </Transition>
   </div>
 </template>
 
 <style scoped src="../agent/agentThread.css"></style>
 <style scoped>
+/* Route D: the chat keeps the left side; the graph takes the right. */
+.is-split :deep(.max-w-180) {
+  margin-left: 0;
+  max-width: min(45rem, calc(54% - 3rem));
+}
+.ha-move {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--color-content-background);
+  color: var(--color-muted-foreground);
+  font-size: var(--text-ui);
+}
+.ha-move b {
+  color: var(--color-base-foreground);
+  font-size: 15px;
+  font-weight: 500;
+}
+.ha-move-enter-active {
+  transition: opacity 450ms ease;
+}
+.ha-move-enter-from {
+  opacity: 0;
+}
 /* The first result is the point: a taller picture than a workflow card. */
 .ha-media {
   height: 260px;
