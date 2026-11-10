@@ -6,10 +6,15 @@ import { agent, resetAgent } from '../../agent'
 import { flow, resetFlow } from '../../appFlow'
 import { go, toast } from '../../useProto'
 import { goModeHome } from '../../mar/modes/home'
+import { can } from '../../milestones'
+import { homeAgent, resetHomeAgent } from '../../mar/homeAgent/homeAgent'
 
 /** Sidebar in Agent mode: a new chat, and recent chats. */
-const current = computed(
-  () => (flow.messages.length ? flow.messages : agent.messages).find((m) => m.role === 'user')?.text
+const current = computed(() =>
+  // Milestone 12 (DES-1328): the Home chat, by its name.
+  can.value.homeAgent
+    ? homeAgent.title
+    : (flow.messages.length ? flow.messages : agent.messages).find((m) => m.role === 'user')?.text
 )
 const RECENT = [
   'Seasonal backgrounds for Nike',
@@ -17,6 +22,12 @@ const RECENT = [
   'Upscale Porsche renders to 4K'
 ]
 function newChat(): void {
+  // Milestone 12: a new chat starts on Home's composer.
+  if (can.value.homeAgent) {
+    resetHomeAgent()
+    goModeHome('create')
+    return
+  }
   resetAgent()
   resetFlow()
   go('agent')

@@ -4,6 +4,8 @@ import AppDetail from '../AppDetail.vue'
 import { libApp } from '../../appFlow'
 import AdminPages from './AdminPages.vue'
 import MarAgent from '../../mar/agent/MarAgent.vue'
+import HomeAgentHome from '../../mar/homeAgent/HomeAgentHome.vue'
+import HomeAgentThread from '../../mar/homeAgent/HomeAgentThread.vue'
 import MarBuildOverview from '../../mar/build/MarBuildOverview.vue'
 import MarBuildPage from '../../mar/build/MarBuildPage.vue'
 import MarBuildSettingsPage from '../../mar/build/MarBuildSettingsPage.vue'
@@ -45,6 +47,9 @@ const ADMIN = ['usage', 'billing', 'limits', 'people', 'provider-keys']
 
 <template>
   <MarPages v-if="marOwns(proto.page)" />
+  <!-- Milestone 12 (DES-1328): Home and its agent, full screen. -->
+  <HomeAgentHome v-else-if="proto.page === 'overview' && can.homeAgent" />
+  <HomeAgentThread v-else-if="proto.page === 'agent' && can.homeAgent" />
   <MarHomeV10 v-else-if="proto.page === 'overview' && can.home" />
   <AppDetail v-else-if="app && can.exploreApps" :id="app.id" :key="app.id" />
   <MarAgent v-else-if="proto.page === 'agent'" />

@@ -48,7 +48,11 @@ export const MILESTONES = [
   { value: '8.4', label: 'M2 · v1.2.3 (Nov 30)' },
   { value: '8.6', label: 'M3 · Next (Dec 7)' },
   { value: '8.7', label: 'M4 · Recents' },
-  { value: '10', label: 'Future vision' }
+  { value: '10', label: 'Future vision' },
+  // DES-1328 (Alex's prototype): old milestone 5's Home with the agent as
+  // its focus. 4.6 keeps every `m >= n` check at that milestone's; `homeAgent`
+  // below switches the agent pieces on. Open it with ?milestone=4.6.
+  { value: '4.6', label: 'Homepage Agent (DES-1328)' }
 ]
 
 const DEFAULT_MILESTONE = '8.6'
@@ -136,7 +140,10 @@ export const can = computed(() => {
     agent: m >= 10,
     futureVision: FUTURE_VISION(m),
     appAssets: APP_ASSETS(m),
-    assetsExtras: !APP_ASSETS(m)
+    assetsExtras: !APP_ASSETS(m),
+    /** DES-1328: Home leads with the agent (mar/homeAgent), on milestone
+     *  5's Home. Only this milestone. */
+    homeAgent: m === 4.6
   }
 })
 

@@ -11,7 +11,13 @@ import MarRunOn from '../mar/runOn/MarRunOn.vue'
 
 /** `chat`: inside the agent view - sends to the current chat instead of
  *  starting a new one, and shows a static placeholder. */
-const { target = false, chat = false } = defineProps<{ target?: boolean; chat?: boolean }>()
+/** `handoff`: who takes the prompt instead (milestone 12, mar/homeAgent).
+ *  It never asks for a login first: the agent asks in its thread. */
+const {
+  target = false,
+  chat = false,
+  handoff
+} = defineProps<{ target?: boolean; chat?: boolean; handoff?: (text: string) => void }>()
 const emit = defineEmits<{ send: [text: string] }>()
 
 const text = defineModel<string>({ default: '' })
@@ -48,6 +54,14 @@ watch(
 
 function submit(): void {
   if (!text.value.trim()) return
+  if (handoff) {
+    handoff(text.value)
+    text.value = ''
+    attachment.value = undefined
+    uploads.value = []
+    intent.value = null
+    return
+  }
   if (activeInstance.value.kind === 'cloud' && !proto.signedIn) {
     requireLogin('Log in to run this on Comfy Cloud')
     return

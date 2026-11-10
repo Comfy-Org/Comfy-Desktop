@@ -107,6 +107,9 @@ import { blankStart } from './blankStart'
 import type { Template } from '../../mock'
 import AgentPanel from './AgentPanel.vue'
 import McpSetupModal from '../mcp/McpSetupModal.vue'
+import HomeAgentPanel from '../homeAgent/HomeAgentPanel.vue'
+import { homeAgent } from '../homeAgent/homeAgent'
+import { can as milestoneCan } from '../../milestones'
 import {
   CANVAS_GEOMETRY,
   SOCKETS,
@@ -1208,7 +1211,9 @@ function onIssueDownload(act: 'pause' | 'resume' | 'cancel' | 'retry'): void {
   else retryDownload(id)
 }
 startFromScratch()
-const agent = ref(false)
+// Homepage Agent (DES-1328): opened from the Home chat, the Agent panel is open on it.
+const fromHome = computed(() => milestoneCan.value.homeAgent && homeAgent.handoff)
+const agent = ref(fromHome.value)
 const agentStart = ref<AgentStart | null>(null)
 const dockTop = ref(0)
 watch(agentStart, (s) => {
@@ -2035,15 +2040,21 @@ function addFromPanel(kind: NodeKind): void {
       :start="settingsAt"
       @close="dialog = ''"
     />
+    <HomeAgentPanel v-if="agent && fromHome" @close="agent = false" />
     <AgentPanel
-      v-if="agent"
+      v-else-if="agent"
       :start="agentStart"
       :dock-top="dockTop"
       @build="build"
       @step="placeStep"
       @close="((agent = false), (agentStart = null))"
     />
-    <button v-else-if="can.agent" type="button" class="mg-agent-btn" @click="agent = true">
+    <button
+      v-else-if="can.agent || milestoneCan.homeAgent"
+      type="button"
+      class="mg-agent-btn"
+      @click="agent = true"
+    >
       <Bot :size="15" />Agent
     </button>
 

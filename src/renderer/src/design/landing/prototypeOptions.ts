@@ -4,6 +4,13 @@ import { can, MILESTONES } from './milestones'
 import { DIRECTIONS, look as designLook, THEMES, type Theme } from './look'
 import { tuner } from './mar/uiTuner'
 import { marUser, setUser } from './mar/userStates/userState'
+import {
+  AGENT_BLOCKS,
+  agentBlock,
+  HOME_APPS,
+  homeAgent,
+  type HomeApps
+} from './mar/homeAgent/homeAgent'
 
 /**
  * The prototype's switches, shown in the Prototype panel (DevBar, browser
@@ -29,6 +36,17 @@ const user = computed({
   get: () => (marUser.user === 'first' ? 'new' : 'returning'),
   set: (v) => setUser(v === 'new' ? 'first' : 'returning')
 })
+// Milestone 12 (DES-1328): how loud Home's apps are, and what's missing
+// before the agent can run.
+const homeApps = computed({
+  get: () => homeAgent.apps,
+  set: (v) => (homeAgent.apps = v as HomeApps)
+})
+const agentState = computed({
+  get: () => agentBlock.value as string,
+  set: (v) => (agentBlock.value = v as typeof agentBlock.value)
+})
+
 const data = computed({
   get: () => (proto.live ? 'mine' : 'mock'),
   set: (v) => (proto.live = v === 'mine')
@@ -71,6 +89,18 @@ export const prototypeGroups = computed<PrototypeGroup[]>(() =>
         { value: 'new', label: 'New' },
         { value: 'returning', label: 'Returning' }
       ]
+    },
+    can.value.homeAgent && {
+      key: 'homeApps',
+      label: 'Home apps',
+      model: homeApps,
+      options: HOME_APPS
+    },
+    can.value.homeAgent && {
+      key: 'agentState',
+      label: 'Agent state',
+      model: agentState,
+      options: AGENT_BLOCKS
     },
     liveAvailable && {
       key: 'data',

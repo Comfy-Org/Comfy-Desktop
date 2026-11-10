@@ -1,0 +1,257 @@
+<script setup lang="ts">
+import { computed, nextTick, ref, watch } from 'vue'
+import { ArrowUp, ArrowUpRight, Check, ChevronDown, Cloud, Laptop, LogIn } from 'lucide-vue-next'
+import { AgentChat } from '../icons/agentChat'
+import { ComfyWorkflow } from '../icons/comfyIcons'
+import Button from '../../ui/Button.vue'
+import MediaChip from '../MediaChip.vue'
+import MarRunOn from '../runOn/MarRunOn.vue'
+import { thumb } from '../../mock'
+import { activeInstance, toast } from '../../useProto'
+import { goModeHome } from '../modes/home'
+import {
+  costLine,
+  homeAgent,
+  latestResult,
+  openHomeAgentInComfy,
+  pickCloud,
+  replyHomeAgent,
+  setUpLocal,
+  signInHomeAgent
+} from './homeAgent'
+
+/**
+ * Milestone 12 · the Home chat, full screen (Mar's Agent look, from
+ * MarAgent.vue and agentThread.css). Steps in plain words, one result card
+ * with one next step (Open in ComfyUI; Make an app is off for v1), one
+ * setup card when something's missing. The reply box says where it runs,
+ * and you can always type in it.
+ */
+const text = ref('')
+const scroller = ref<HTMLElement>()
+// Steps fold into one line once done; open it to see them again.
+const unfolded = ref<number[]>([])
+const fold = (id: number): void => {
+  unfolded.value = unfolded.value.includes(id)
+    ? unfolded.value.filter((x) => x !== id)
+    : [...unfolded.value, id]
+}
+
+function send(): void {
+  if (!text.value.trim() || homeAgent.busy) return
+  replyHomeAgent(text.value)
+  text.value = ''
+}
+
+watch(
+  () => homeAgent.messages.map((m) => `${m.id}:${m.shown ?? 0}:${m.pending ?? false}`).join(),
+  () => nextTick(() => scroller.value?.scrollTo({ top: 1e6, behavior: 'smooth' }))
+)
+
+const where = computed(() => activeInstance.value.name)
+
+function parts(t: string): { text: string; bold: boolean }[] {
+  return t.split(/\*\*(.+?)\*\*/g).map((s, i) => ({ text: s, bold: i % 2 === 1 }))
+}
+</script>
+
+<template>
+  <div class="mar-agent relative flex h-full flex-col">
+    <header class="flex h-14 shrink-0 items-center gap-2 px-6">
+      <AgentChat :size="16" class="text-muted-foreground" />
+      <h1 class="text-ui font-semibold">{{ homeAgent.title || 'Agent' }}</h1>
+      <span class="text-ui text-subtle-foreground">· Runs on {{ where }}</span>
+      <Button
+        v-if="latestResult"
+        variant="ghost"
+        size="sm"
+        class="ml-auto"
+        @click="openHomeAgentInComfy()"
+      >
+        Open in ComfyUI<ArrowUpRight :size="13" />
+      </Button>
+    </header>
+
+    <div
+      v-if="!homeAgent.messages.length"
+      class="flex flex-1 flex-col items-center justify-center gap-3"
+    >
+      <p class="text-ui text-muted-foreground">Start a chat from Home.</p>
+      <Button variant="secondary" size="sm" @click="goModeHome('create')">Go to Home</Button>
+    </div>
+
+    <template v-else>
+      <div ref="scroller" class="min-h-0 flex-1 overflow-y-auto px-6">
+        <div class="mx-auto flex w-full max-w-180 flex-col gap-6 pt-2 pb-40">
+          <template v-for="m in homeAgent.messages" :key="m.id">
+            <div v-if="m.role === 'user'" class="mar-bubble self-end">{{ m.text }}</div>
+
+            <div v-else class="flex gap-3">
+              <span class="mar-avatar"><AgentChat :size="14" /></span>
+              <div class="flex min-w-0 flex-1 flex-col gap-3 pt-1">
+                <p v-if="m.intro" class="text-ui leading-relaxed">{{ m.intro }}</p>
+
+                <!-- What the agent did, step by step; one line once done. -->
+                <template v-if="m.steps?.length">
+                  <button
+                    v-if="!m.pending && !unfolded.includes(m.id)"
+                    type="button"
+                    class="flex items-center gap-2 self-start text-ui text-subtle-foreground hover:text-base-foreground"
+                    @click="fold(m.id)"
+                  >
+                    <Check :size="12" class="text-status-running" />{{ m.steps.length }} steps ·
+                    {{ m.steps.find((s) => /run on|ran on/i.test(s)) ?? 'done' }}
+                    <ChevronDown :size="12" />
+                  </button>
+                  <ol v-else class="mar-steps" @click="!m.pending && fold(m.id)">
+                    <li
+                      v-for="(s, i) in m.steps"
+                      v-show="i <= (m.shown ?? 0)"
+                      :key="s"
+                      :class="i < (m.shown ?? 0) || !m.pending ? 'is-done' : 'is-active'"
+                    >
+                      <Check v-if="i < (m.shown ?? 0) || !m.pending" :size="12" />
+                      <span v-else class="mar-dot" />
+                      {{ s }}
+                    </li>
+                  </ol>
+                </template>
+
+                <!-- The result: one card, one next step. -->
+                <div v-if="!m.pending && m.result" class="mar-card">
+                  <div class="mar-card-media ha-media">
+                    <img :src="thumb(m.result.thumbId)" alt="" />
+                    <MediaChip :icon="ComfyWorkflow" class="absolute top-2.5 left-2.5"
+                      >Workflow</MediaChip
+                    >
+                    <MediaChip class="absolute right-2.5 bottom-2.5">{{ m.result.size }}</MediaChip>
+                  </div>
+                  <div class="flex items-center gap-3 p-3">
+                    <span class="min-w-0 flex-1">
+                      <span class="block truncate text-ui font-medium">{{ m.result.title }}</span>
+                      <span class="block text-ui text-subtle-foreground"
+                        >{{ m.result.nodes }} nodes · {{ m.result.model }} · tested on
+                        {{ where }}</span
+                      >
+                    </span>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      @click="replyHomeAgent('Try another version')"
+                    >
+                      Try another
+                    </Button>
+                    <Button variant="primary" size="sm" @click="openHomeAgentInComfy()">
+                      Open in ComfyUI<ArrowUpRight :size="13" />
+                    </Button>
+                  </div>
+                </div>
+
+                <p v-if="!m.pending" class="text-ui leading-relaxed">
+                  <template v-for="(p, i) in parts(m.text)" :key="i">
+                    <b v-if="p.bold" class="font-semibold">{{ p.text }}</b
+                    ><template v-else>{{ p.text }}</template>
+                  </template>
+                </p>
+
+                <!-- One setup card: what's missing, and the one way past it. -->
+                <div v-if="m.setup" class="mar-card">
+                  <div class="flex items-start gap-3 p-3">
+                    <span class="mar-avatar"
+                      ><component
+                        :is="m.setupDone ? Check : m.setup === 'signin' ? LogIn : Laptop"
+                        :size="14"
+                    /></span>
+                    <span class="min-w-0 flex-1">
+                      <span class="block text-ui font-medium">{{
+                        m.setup === 'signin'
+                          ? m.setupDone
+                            ? 'Signed in'
+                            : 'Sign in to run this'
+                          : m.setupDone
+                            ? 'Runs on Comfy Cloud'
+                            : 'Pick where to run it'
+                      }}</span>
+                      <span class="block text-ui text-subtle-foreground">{{
+                        m.setup === 'signin'
+                          ? 'Your prompt is saved. Sign in and the agent starts right away.'
+                          : "ComfyUI isn't on this computer yet. Cloud works now; this computer takes a few minutes to set up."
+                      }}</span>
+                      <span v-if="!m.setupDone" class="mt-3 flex flex-wrap gap-2">
+                        <template v-if="m.setup === 'signin'">
+                          <Button variant="primary" size="sm" @click="signInHomeAgent()"
+                            ><LogIn :size="13" />Sign in</Button
+                          >
+                          <Button variant="ghost" size="sm" @click="toast('Create account')"
+                            >Create account</Button
+                          >
+                        </template>
+                        <template v-else>
+                          <Button variant="primary" size="sm" @click="pickCloud()"
+                            ><Cloud :size="13" />Run on Comfy Cloud</Button
+                          >
+                          <Button variant="secondary" size="sm" @click="setUpLocal()"
+                            ><Laptop :size="13" />Set up this computer</Button
+                          >
+                        </template>
+                      </span>
+                      <span
+                        v-if="m.setup === 'pick' && !m.setupDone"
+                        class="mt-2 block text-ui text-subtle-foreground"
+                        >Comfy Cloud · about 6 credits per image · ready now</span
+                      >
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </template>
+        </div>
+      </div>
+
+      <div class="mar-dock">
+        <!-- Light cost note, before the first run only. -->
+        <p
+          v-if="!homeAgent.runs"
+          class="mx-auto mb-2 w-full max-w-180 px-1 text-ui text-subtle-foreground"
+        >
+          {{ costLine(activeInstance) }}
+        </p>
+        <form class="mar-composer mx-auto w-full max-w-180" @submit.prevent="send()">
+          <textarea
+            v-model="text"
+            rows="1"
+            :placeholder="
+              homeAgent.busy
+                ? 'The agent is working… you can type your next change'
+                : 'Ask for a change…'
+            "
+            class="w-full resize-none bg-transparent text-ui outline-none placeholder:text-subtle-foreground"
+            @keydown.enter.exact.prevent="send()"
+          />
+          <div class="flex items-center justify-between">
+            <span class="flex items-center gap-1.5 text-ui text-subtle-foreground"
+              >Runs on <MarRunOn
+            /></span>
+            <button
+              type="submit"
+              class="mar-send"
+              :disabled="!text.trim() || homeAgent.busy"
+              aria-label="Send"
+            >
+              <ArrowUp :size="15" />
+            </button>
+          </div>
+        </form>
+      </div>
+    </template>
+  </div>
+</template>
+
+<style scoped src="../agent/agentThread.css"></style>
+<style scoped>
+/* The first result is the point: a taller picture than a workflow card. */
+.ha-media {
+  height: 260px;
+}
+</style>
