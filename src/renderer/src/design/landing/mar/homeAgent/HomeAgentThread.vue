@@ -76,7 +76,7 @@ function parts(t: string): { text: string; bold: boolean }[] {
       <h1 class="text-ui font-semibold">{{ homeAgent.title || 'Agent' }}</h1>
       <span class="text-ui text-subtle-foreground">· {{ status }}</span>
       <Button
-        v-if="latestResult"
+        v-if="latestResult && !split"
         variant="ghost"
         size="sm"
         class="ml-auto"
@@ -155,7 +155,13 @@ function parts(t: string): { text: string; bold: boolean }[] {
                     >
                       Try another
                     </Button>
-                    <Button variant="primary" size="sm" @click="openHomeAgentInComfy()">
+                    <!-- D: the graph beside it holds the one way in. -->
+                    <Button
+                      v-if="!split"
+                      variant="primary"
+                      size="sm"
+                      @click="openHomeAgentInComfy()"
+                    >
                       Open in ComfyUI<ArrowUpRight :size="13" />
                     </Button>
                   </div>

@@ -18,12 +18,17 @@ const browser = await chromium.launch(
   process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {}
 )
 
-const ROUTES = [
-  ['A', 'A · Hand off on send'],
-  ['B', 'B · Hand off on result'],
-  ['C', 'C · Auto hand-off'],
-  ['D', 'D · Split, graph grows']
+// [key, tune options]. D's Expand: Manual (default) stays in the split and
+// runs there; Auto zooms into ComfyUI once wired. ONLY=D,D-auto picks some.
+const ALL_ROUTES = [
+  ['A', ['A · Hand off on send']],
+  ['B', ['B · Hand off on result']],
+  ['C', ['C · Auto hand-off']],
+  ['D', ['D · Split, graph grows', 'Manual']],
+  ['D-auto', ['D · Split, graph grows', 'Auto']]
 ]
+const only = process.env.ONLY?.split(',')
+const ROUTES = only ? ALL_ROUTES.filter(([k]) => only.includes(k)) : ALL_ROUTES
 const FIRST = /Here('s| is) your first result/
 
 async function fresh() {
@@ -87,6 +92,19 @@ async function play(page, route, shot) {
     await shot(page, 'panel-runs-it', 300)
     await result(page)
     await shot(page, 'result-in-comfyui')
+  } else if (route === 'D') {
+    // Manual: the split stays; it runs there; Open in ComfyUI zooms in.
+    await page.waitForTimeout(2100)
+    await shot(page, 'split-nodes-growing', 0)
+    await visible(page, '.ha-graph[data-ha-wired="true"]')
+    await shot(page, 'split-wired-open-in-comfyui', 150)
+    await result(page)
+    await shot(page, 'split-result-in-chat', 500)
+    await page.locator('.ha-graph-expand').click()
+    await visible(page, '.ha-graph.is-zooming')
+    await shot(page, 'zooming-into-comfyui', 350)
+    await visible(page, 'aside.ha-panel')
+    await shot(page, 'comfyui-panel', 400)
   } else {
     await page.waitForTimeout(2100)
     await shot(page, 'split-nodes-growing', 0)
@@ -107,7 +125,7 @@ for (const [key, label] of ROUTES) {
   {
     const { ctx, page } = await fresh()
     const shot = shooter(`${key}-1-new`)
-    await tune(page, label, 'New')
+    await tune(page, ...label, 'New')
     await shot(page, 'home')
     await send(page)
     await play(page, key, shot)
@@ -118,7 +136,7 @@ for (const [key, label] of ROUTES) {
   {
     const { ctx, page } = await fresh()
     const shot = shooter(`${key}-2-new-signed-out`)
-    await tune(page, label, 'New', 'Signed out')
+    await tune(page, ...label, 'New', 'Signed out')
     await send(page)
     await page.getByText('Sign in to run this').waitFor()
     await shot(page, 'setup-card')
@@ -130,7 +148,7 @@ for (const [key, label] of ROUTES) {
   {
     const { ctx, page } = await fresh()
     const shot = shooter(`${key}-3-returning`)
-    await tune(page, label)
+    await tune(page, ...label)
     await send(page)
     await play(page, key, shot)
     // The way back: Home keeps the chat.
@@ -140,14 +158,14 @@ for (const [key, label] of ROUTES) {
   }
 }
 
-// D · Expand before the wiring: the zoom happens on demand.
-{
+// D (Auto) · Expand before the wiring: the zoom happens on demand.
+if (!only || only.includes('D-auto')) {
   const { ctx, page } = await fresh()
   const shot = shooter('D-expand-early')
-  await tune(page, 'D · Split, graph grows')
+  await tune(page, 'D · Split, graph grows', 'Auto')
   await send(page)
   await page.waitForTimeout(2000)
-  await page.getByRole('button', { name: 'Expand' }).click()
+  await page.locator('.ha-graph-expand').click()
   await visible(page, 'aside.ha-panel')
   await shot(page, 'panel-carries-on', 300)
   await result(page)

@@ -16,6 +16,8 @@ import './reveal.css'
  */
 const shown = computed(() => buildProgress.value.nodes)
 const wired = computed(() => buildProgress.value.wired)
+// Manual: the split stays; Open in ComfyUI turns primary once it's wired.
+const manual = computed(() => homeAgent.splitExpand === 'manual')
 </script>
 
 <template>
@@ -32,20 +34,24 @@ const wired = computed(() => buildProgress.value.wired)
     <div class="ha-graph-bar">
       <span>
         {{
-          wired
-            ? `${GRAPH_NODES} nodes · ready to run on ${activeInstance.name}`
-            : shown
-              ? `Adding nodes… ${shown} of ${GRAPH_NODES}`
-              : 'The workflow appears here as the agent builds it'
+          buildProgress.ran
+            ? `${GRAPH_NODES} nodes · ran on ${activeInstance.name}`
+            : wired
+              ? `${GRAPH_NODES} nodes · ready to run on ${activeInstance.name}`
+              : shown
+                ? `Adding nodes… ${shown} of ${GRAPH_NODES}`
+                : 'The workflow appears here as the agent builds it'
         }}
       </span>
       <button
         type="button"
         class="ha-graph-expand"
+        :class="manual && !wired && 'is-quiet'"
         :disabled="!shown || !!homeAgent.moving"
         @click="expandHomeAgentGraph()"
       >
-        <Maximize2 :size="13" />Expand
+        <template v-if="manual">Open in ComfyUI<Maximize2 :size="13" /></template>
+        <template v-else><Maximize2 :size="13" />Expand</template>
       </button>
     </div>
   </div>
@@ -124,6 +130,10 @@ const wired = computed(() => buildProgress.value.wired)
   background: var(--color-inverted-background);
   color: var(--color-inverted-foreground);
   font-size: var(--text-ui);
+}
+:root .proto-ui.proto-ui.proto-ui .ha-graph-expand.is-quiet {
+  background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
+  color: var(--color-muted-foreground);
 }
 :root .proto-ui.proto-ui.proto-ui .ha-graph-expand:disabled {
   opacity: 0.35;

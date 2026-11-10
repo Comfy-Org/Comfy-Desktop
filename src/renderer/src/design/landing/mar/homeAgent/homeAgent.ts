@@ -43,6 +43,15 @@ export const HOME_APPS: { value: HomeApps; label: string }[] = [
  *            run) zooms the graph into ComfyUI.
  */
 export type HandoffRoute = 'send' | 'result' | 'auto' | 'split'
+
+/** Route D › Expand (Alex 11-10): Manual keeps the split after wiring and
+ *  runs there, Open in ComfyUI being the only way in; Auto zooms into
+ *  ComfyUI once wired and runs in the panel. */
+export type SplitExpand = 'manual' | 'auto'
+export const SPLIT_EXPANDS: { value: SplitExpand; label: string }[] = [
+  { value: 'manual', label: 'Manual' },
+  { value: 'auto', label: 'Auto' }
+]
 export const HANDOFF_ROUTES: { value: HandoffRoute; label: string }[] = [
   { value: 'send', label: 'A · Hand off on send' },
   { value: 'result', label: 'B · Hand off on result' },
@@ -87,6 +96,7 @@ export interface HomeAgentMessage {
 // don't stick.
 const KEY = 'comfy.design.homeAgent.apps.v2'
 const ROUTE_KEY = 'comfy.design.homeAgent.route'
+const EXPAND_KEY = 'comfy.design.homeAgent.splitExpand'
 function saved<T extends string>(key: string, options: { value: T }[], fallback: T): T {
   try {
     const v = localStorage.getItem(key)
@@ -106,6 +116,7 @@ function store(key: string, v: string): void {
 export const homeAgent = reactive({
   apps: saved<HomeApps>(KEY, HOME_APPS, 'carousel'),
   route: saved<HandoffRoute>(ROUTE_KEY, HANDOFF_ROUTES, 'result'),
+  splitExpand: saved<SplitExpand>(EXPAND_KEY, SPLIT_EXPANDS, 'manual'),
   messages: [] as HomeAgentMessage[],
   /** The chat's name: in the sidebar, the header, ComfyUI's tab. */
   title: '',
@@ -130,6 +141,10 @@ watch(
 watch(
   () => homeAgent.route,
   (v) => store(ROUTE_KEY, v)
+)
+watch(
+  () => homeAgent.splitExpand,
+  (v) => store(EXPAND_KEY, v)
 )
 
 /** Agent state, read from (and written to) the prototype's shared data, so
@@ -346,7 +361,9 @@ function run(): void {
   const RESULT_HERE =
     "Here's your first result. The workflow is on the canvas: edit the Prompt node and press Run, or tell me what to change."
 
-  if (inComfy || route === 'result') {
+  // D, Manual: it all plays in the split; Open in ComfyUI is the way in.
+  const splitStays = route === 'split' && homeAgent.splitExpand === 'manual'
+  if (inComfy || route === 'result' || splitStays) {
     const m = say({
       role: 'agent',
       intro: inComfy
@@ -354,7 +371,9 @@ function run(): void {
         : `On it. I'll build a workflow for this and test it on ${build.name}.`,
       text: inComfy
         ? RESULT_HERE
-        : 'Here is your first result. Open it in ComfyUI to see the workflow behind it and change anything. Or tell me what to change here.',
+        : splitStays
+          ? 'Here is your first result. Its workflow is beside it: open it in ComfyUI to change anything there, or tell me what to change here.'
+          : 'Here is your first result. Open it in ComfyUI to see the workflow behind it and change anything. Or tell me what to change here.',
       fullScreenOnly: !inComfy,
       steps: [...build1, ...runSteps],
       pending: true
@@ -399,6 +418,8 @@ function moveToComfy(how: 'fade' | 'zoom', then?: () => void): void {
  *  carry on in the panel. */
 export function expandHomeAgentGraph(): void {
   if (homeAgent.handoff || homeAgent.moving) return
+  // After the result, say what's there, as the result card's button does.
+  if (homeAgent.messages.some((m) => m.result)) return openHomeAgentInComfy()
   moveToComfy('zoom')
 }
 
@@ -471,6 +492,9 @@ export function openHomeAgentInComfy(): void {
       role: 'agent',
       text: 'This is the workflow that made your image. To change the look, edit the text in the Prompt node and press Run. Or ask me here.'
     })
+  // D: the graph beside the chat zooms into ComfyUI (the same thing, bigger).
+  if (homeAgent.route === 'split' && !homeAgent.handoff && proto.page === 'agent')
+    return moveToComfy('zoom')
   homeAgent.handoff = true
   hostActions.launch(activeInstance.value, homeAgent.title)
 }
