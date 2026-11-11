@@ -347,11 +347,25 @@ function goFullScreen(): void {
 }
 
 /** The workflow the mock canvas shows (MarGraph's default): the step
- *  list, the result card and the graph agree on it. A tree (an image, not
- *  a "build") gets its own three: Prompt → Generate → Output (treeCanvas). */
+ *  list, the result card and the graph agree on it. The tree and "build"
+ *  workflows get their own three nodes (agentCanvas). */
 const WORKFLOW = { nodes: 6, model: 'Nano Banana Pro' } as const
-const isTreeGraph = (): boolean => homeAgent.subject === 'tree' && homeAgent.kind === 'asset'
-export const graphNodes = computed(() => (isTreeGraph() ? 3 : WORKFLOW.nodes))
+/** The agent's own graph, when it has one (else Mar's portrait canvas):
+ *  the tree (an image), or a "build": an upscaler, or text to image. */
+type AgentGraph = 'tree' | 'upscale' | 'generate'
+const agentGraph = (): AgentGraph | null =>
+  homeAgent.kind === 'workflow'
+    ? /upscal/i.test(homeAgent.prompt)
+      ? 'upscale'
+      : 'generate'
+    : homeAgent.subject === 'tree'
+      ? 'tree'
+      : null
+export const graphNodes = computed(() => (agentGraph() ? 3 : WORKFLOW.nodes))
+/** What the result card and the steps name as its model. */
+export const graphModel = computed(() =>
+  agentGraph() === 'upscale' ? 'Upscale 2×' : WORKFLOW.model
+)
 const wiredStep = (): string => `Wired ${graphNodes.value} nodes`
 const isWiredStep = (s: string): boolean => /^Wired \d+ nodes$/.test(s)
 
@@ -447,7 +461,9 @@ function run(): void {
     ...(!inComfy && needsStart(build) ? [`${startWord(build)} ${build.name}`] : []),
     'Searched 214 templates and your workflows',
     homeAgent.kind === 'workflow'
-      ? `Picked ${WORKFLOW.model} and the nodes it needs`
+      ? agentGraph() === 'upscale'
+        ? 'Picked an upscaler and the nodes it needs'
+        : `Picked ${WORKFLOW.model} and the nodes it needs`
       : homeAgent.subject === 'tree'
         ? `Picked text-to-image with ${WORKFLOW.model}`
         : `Picked ${WORKFLOW.model} and a relight step`,
@@ -756,25 +772,13 @@ export function showResultWorkflow(): void {
 const TREE_PROMPT =
   'An old oak alone on a hillside at golden hour, low sun through the leaves, soft haze over the valley, wide landscape, natural colour'
 
-/** The tree's graph, for the agent's own MarGraph (the route D preview and
- *  ComfyUI's tab of this chat): the oak lands in Output once it has run.
- *  Undefined for anything else, which keeps Mar's canvas. */
-export function treeCanvas(workflow: string): ReturnType<typeof createCanvas> | undefined {
-  if (!isTreeGraph() || workflow !== homeAgent.title) return undefined
-  const prompt = createNode('prompt', 40, 60, 'prompt')
-  prompt.text = TREE_PROMPT
-  const gen = createNode('generate', 400, 60, 'gen')
-  gen.title = 'Generate'
-  // No picture of its own: the oak twice reads as a mistake (as in Mar's).
-  gen.image = undefined
-  const aspect = gen.controls.find((c) => c.kind === 'seg' && c.key === 'aspect')
-  if (aspect && aspect.kind === 'seg') aspect.value = '16:9'
-  gen.chip = '16:9 · 1K'
-  const out = createNode('output', 780, 60, 'out')
-  out.image = treeSrc
-  out.chip = 'Last run'
-  out.w = 380
-  out.body = 214
+/** The agent's graph, for its own MarGraph (the route D preview and
+ *  ComfyUI's tab of this chat) and the workflow card's cover: three nodes,
+ *  the picture in Output once it has run. Undefined for anything else,
+ *  which keeps Mar's canvas. */
+export function agentCanvas(workflow: string): ReturnType<typeof createCanvas> | undefined {
+  const kind = agentGraph()
+  if (!kind || workflow !== homeAgent.title) return undefined
   const link = (from: string, to: string): Link => ({
     id: `${from}>${to}:0`,
     from,
@@ -782,12 +786,65 @@ export function treeCanvas(workflow: string): ReturnType<typeof createCanvas> | 
     to,
     in: 0
   })
+  const out = createNode('output', 780, 60, 'out')
+  out.chip = 'Last run'
+  if (kind === 'upscale') {
+    const src = createNode('image', 40, 60, 'src')
+    src.image = PICTURES[0]
+    src.chip = 'product.png'
+    const up = createNode('upscale', 400, 60, 'up')
+    // No picture of its own (as in Mar's): Output shows the result.
+    up.image = undefined
+    out.image = PICTURES[0]
+    return {
+      nodes: [src, up, out],
+      links: [link('src', 'up'), link('up', 'out')],
+      groups: []
+    }
+  }
+  const prompt = createNode('prompt', 40, 60, 'prompt')
+  const gen = createNode('generate', 400, 60, 'gen')
+  gen.title = 'Generate'
+  // No picture of its own: the result twice reads as a mistake (as in Mar's).
+  gen.image = undefined
+  if (kind === 'tree') {
+    prompt.text = TREE_PROMPT
+    const aspect = gen.controls.find((c) => c.kind === 'seg' && c.key === 'aspect')
+    if (aspect && aspect.kind === 'seg') aspect.value = '16:9'
+    gen.chip = '16:9 · 1K'
+    out.image = treeSrc
+    out.w = 380
+    out.body = 214
+  } else {
+    prompt.text = homeAgent.prompt
+    out.image = PICTURES[0]
+  }
   return {
     nodes: [prompt, gen, out],
     links: [link('prompt', 'gen'), link('gen', 'out')],
     groups: []
   }
 }
+
+/** Make an app, from the workflow card (Mar's agent milestone had it on
+ *  her result card; her app builder isn't in this milestone): a short
+ *  turn in this chat. */
+export function makeAppFromResult(): void {
+  if (homeAgent.busy) return
+  say({ role: 'user', text: 'Make it an app' })
+  const m = say({
+    role: 'agent',
+    text: `Here's a first version of **${homeAgent.title}** as an app: people drop an image and get it back sharper. Nothing about the workflow changed. Find it in Apps to try it or share it.`,
+    steps: [
+      `Read ${graphNodes.value} nodes`,
+      'Chose what people can change: the image and the scale',
+      'Made a first version'
+    ],
+    pending: true
+  })
+  think(m, () => toast(`“${homeAgent.title}” is in Apps`))
+}
+
 /** Setup card › Sign in: the browser hand-off, then straight back. */
 export function signInHomeAgent(): void {
   proto.signedIn = true
@@ -836,8 +893,6 @@ export function homeAgentFullScreen(): void {
 /** How far the agent's workflow is on the canvas (reveal.css): nodes as
  *  it picks them, links once wired, pictures once it has run. Before the
  *  build starts (route A's start-up) the canvas is empty. */
-export const GRAPH_NODES = WORKFLOW.nodes
-export const GRAPH_MODEL = WORKFLOW.model
 export const buildProgress = computed(() => {
   const ran = homeAgent.messages.some((m) => m.result)
   const all = graphNodes.value

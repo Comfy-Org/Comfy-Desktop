@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { ArrowUpRight, Download, ImagePlus, RefreshCw, Workflow } from 'lucide-vue-next'
+import { AppWindow, ArrowUpRight, Download, ImagePlus, RefreshCw, Workflow } from 'lucide-vue-next'
 import Button from '../../ui/Button.vue'
 import MarItem from '../pages/MarItem.vue'
 import type { MenuLine } from '../pages/menu'
-import MiniGraph from '../userStates/MiniGraph.vue'
+import HomeAgentGraphThumb from './HomeAgentGraphThumb.vue'
 import AssetDetail from '../assets/AssetDetail.vue'
 import { saveFile } from '../assets/saveFile'
 import {
-  GRAPH_NODES,
-  GRAPH_MODEL,
+  graphModel,
+  graphNodes,
+  homeAgent,
+  makeAppFromResult,
   openResultWorkflow,
   pickVariant,
   regenerateResult,
@@ -27,9 +29,10 @@ import {
  *    chip while it runs; ⋯ holds Save to Assets and Open workflow, as on
  *    Assets; one row under it: the variants (from two on) left, Regenerate
  *    (its cost on Cloud) and Download right. A click opens Mar's AssetDetail viewer.
- *  - Workflow ("build …", Alex's demo): her Workflows card, a graph cover
- *    (MiniGraph); a click, or ⋯ › Open in ComfyUI, is the way in. No
- *    Regenerate or Download: those are an asset's.
+ *  - Workflow ("build …", Alex's demo): her Workflows card, this chat's
+ *    graph as its cover (HomeAgentGraphThumb); under it, Open in ComfyUI
+ *    and Make an app in the asset's row. A click, or ⋯ › Open in ComfyUI,
+ *    is a way in too. No Regenerate or Download: those are an asset's.
  * `compact`: ComfyUI's Agent panel.
  */
 const {
@@ -101,7 +104,7 @@ watch(showStrip, () => void nextTick(measure))
 
 const meta = computed(() =>
   isWorkflow.value
-    ? `${GRAPH_NODES} nodes · ${GRAPH_MODEL} · made on ${r.madeOn}`
+    ? `${graphNodes.value} nodes · ${graphModel.value} · made on ${r.madeOn}`
     : `Made on ${r.madeOn} · just now`
 )
 const statusLabel = computed(() =>
@@ -153,8 +156,27 @@ function openWorkflow(): void {
       :lines="lines"
       @open="open"
     >
-      <template v-if="isWorkflow" #media><MiniGraph /></template>
+      <!-- The same graph as beside it (route D) and in ComfyUI's tab. -->
+      <template v-if="isWorkflow" #media><HomeAgentGraphThumb /></template>
     </MarItem>
+
+    <!-- Workflow: the same row as the asset's, Open in ComfyUI first (as
+         a click on the card), then Mar's agent milestone's Make an app. -->
+    <div v-if="isWorkflow" class="ha-result-row">
+      <div class="ha-result-actions">
+        <Button variant="secondary" size="sm" :disabled="busy" @click="openResultWorkflow()">
+          <ArrowUpRight :size="13" />Open in ComfyUI
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          :disabled="busy || homeAgent.busy"
+          @click="makeAppFromResult()"
+        >
+          <AppWindow :size="13" />Make an app
+        </Button>
+      </div>
+    </div>
 
     <!-- One row under the card: variants left, Regenerate and Download
          right. The strip only once there's a second variant (or one is on
