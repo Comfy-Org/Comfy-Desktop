@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
 import { ArrowUp, Bot, Check, House, LoaderCircle, Maximize2, X } from 'lucide-vue-next'
-import HomeAgentAsset from './HomeAgentAsset.vue'
+import HomeAgentResult from './HomeAgentResult.vue'
 import { activeInstance } from '../../useProto'
 import { goModeHome } from '../modes/home'
 import { buildProgress, homeAgent, homeAgentFullScreen, replyHomeAgent } from './homeAgent'
@@ -116,9 +116,11 @@ watch(
           </ul>
           <!-- The result itself, big, in the reply (H1: you see it worked
                without reading the graph), as an asset. -->
-          <HomeAgentAsset v-if="!m.pending && m.result" :result="m.result" compact class="mt-2" />
+
           <!-- The first result's "open it in ComfyUI" is moot here: you're in it. -->
-          <p v-if="!m.pending && !m.setup && !m.fullScreenOnly" class="ha-text">{{ m.text }}</p>
+          <p v-if="!m.pending && !m.setup && m.text" class="ha-text">{{ m.text }}</p>
+          <!-- The card ends the reply (generating during the run). -->
+          <HomeAgentResult v-if="m.result" :result="m.result" compact class="mt-2" />
         </template>
       </div>
     </div>

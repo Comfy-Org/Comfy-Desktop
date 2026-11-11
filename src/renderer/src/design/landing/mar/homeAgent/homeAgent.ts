@@ -74,15 +74,21 @@ export const AGENT_BLOCKS: { value: AgentBlock; label: string }[] = [
  *  Regenerate (same workflow, new seed), and where it was made. */
 export interface HomeAgentResult {
   title: string
-  /** Pictures (their srcs), oldest first; Regenerate adds one. */
+  /** Demo (Alex 11-10): "build …" prompts get a workflow card, anything
+   *  else ("create …") an asset card. */
+  kind: 'asset' | 'workflow'
+  /** Pictures (their srcs), oldest first; Regenerate adds one. Empty
+   *  while the first one generates. */
   variants: string[]
+  /** Generating (or testing a workflow): how far, in %; null when done.
+   *  The card shows MarItem's own "Generating · NN%" chip. */
+  progress: number | null
   /** The prompt that made it, for the viewer's Generation details. */
   prompt: string
   /** Its real size, when known. */
   size?: [number, number]
   /** The one shown large. */
   pick: number
-  regenerating: boolean
   /** Variants saved to Assets (their indexes). */
   saved: number[]
   /** The build it ran on, by name and id. */
@@ -101,8 +107,6 @@ export interface HomeAgentMessage {
   shown?: number
   pending?: boolean
   result?: HomeAgentResult
-  /** Says "Open it in ComfyUI": moot in ComfyUI's panel, so it hides there. */
-  fullScreenOnly?: boolean
   /** One setup card: sign in, or pick where to run. Done once resolved. */
   setup?: 'signin' | 'pick'
   setupDone?: boolean
@@ -140,6 +144,7 @@ export const homeAgent = reactive({
    *  "Create an image of a tree") has its own pictures and steps. */
   prompt: '',
   subject: 'other' as 'tree' | 'other',
+  kind: 'asset' as 'asset' | 'workflow',
   busy: false,
   /** Runs finished: the cost note shows before the first one only. */
   runs: 0,
@@ -233,7 +238,12 @@ function think(m: HomeAgentMessage, done: () => void): void {
   const tick = (): void => {
     if ((m.shown ?? 0) < (m.steps?.length ?? 0)) {
       m.shown = (m.shown ?? 0) + 1
-      setTimeout(tick, 520)
+      // The run itself: the card appears, generating, and takes longer.
+      const active = m.steps?.[m.shown]
+      const running = !!active && RUN_STEP.test(active)
+      if (running && !m.result) m.result = newResult()
+      if (running) animate(m.result!)
+      setTimeout(tick, running ? 2400 : 520)
     } else {
       m.pending = false
       homeAgent.busy = false
@@ -243,10 +253,52 @@ function think(m: HomeAgentMessage, done: () => void): void {
   setTimeout(tick, 400)
 }
 
+const RUN_STEP = /^(Test run|Ran) on/
+
+/** Fill the card's progress chip until the picture lands. */
+const timers = new WeakMap<HomeAgentResult, ReturnType<typeof setInterval>>()
+function animate(r: HomeAgentResult): void {
+  r.progress = 0
+  clearInterval(timers.get(r))
+  timers.set(
+    r,
+    setInterval(() => {
+      if (r.progress === null) return clearInterval(timers.get(r))
+      r.progress = Math.min(96, r.progress + 3 + Math.round(Math.random() * 5))
+    }, 110)
+  )
+}
+/** The picture lands: the chip goes, the image fills in. */
+function land(r: HomeAgentResult, picture: string): void {
+  clearInterval(timers.get(r))
+  r.variants.push(picture)
+  r.pick = r.variants.length - 1
+  r.progress = null
+}
+
 /** A short chat name from the prompt. */
 const isTree = (prompt: string): boolean => /\b(trees?|oak|forest)\b/i.test(prompt)
 
+const isBuild = (prompt: string): boolean => /\bbuild\b/i.test(prompt)
+
+/** "Build me a workflow that upscales images" → "Upscale images". */
+function workflowTitle(prompt: string): string {
+  const what =
+    /\b(?:that|to|which|for)\s+(.+)$/i.exec(prompt)?.[1] ??
+    prompt.replace(/^\s*build\s+(me\s+)?(a\s+)?(workflow\s+)?/i, '')
+  const words = what
+    .replace(/[^\p{L}\p{N}\s'-]/gu, '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 4)
+  if (!words.length) return 'New workflow'
+  words[0] = words[0]!.replace(/(?<=\w{3})e?s$/i, (m) => (m.toLowerCase() === 'es' ? 'e' : ''))
+  const t = words.join(' ')
+  return t.charAt(0).toUpperCase() + t.slice(1)
+}
+
 function titleFor(prompt: string): string {
+  if (isBuild(prompt)) return workflowTitle(prompt)
   if (isTree(prompt)) return 'Oak at golden hour'
   if (/sneaker|shoe/i.test(prompt) && /marble/i.test(prompt)) return 'Sneaker on marble'
   const words = prompt
@@ -287,6 +339,7 @@ export function startHomeAgent(prompt: string): void {
   homeAgent.title = titleFor(t)
   homeAgent.prompt = t
   homeAgent.subject = isTree(t) ? 'tree' : 'other'
+  homeAgent.kind = isBuild(t) ? 'workflow' : 'asset'
   if (homeAgent.subject === 'tree') void treePictures()
   say({ role: 'user', text: t })
   if (blocked()) goFullScreen()
@@ -367,9 +420,11 @@ function run(): void {
     // Full screen covers the start-up (route A shows it on the canvas).
     ...(!inComfy && needsStart(build) ? [`${startWord(build)} ${build.name}`] : []),
     'Searched 214 templates and your workflows',
-    homeAgent.subject === 'tree'
-      ? `Picked text-to-image with ${WORKFLOW.model}`
-      : `Picked ${WORKFLOW.model} and a relight step`,
+    homeAgent.kind === 'workflow'
+      ? `Picked ${WORKFLOW.model} and the nodes it needs`
+      : homeAgent.subject === 'tree'
+        ? `Picked text-to-image with ${WORKFLOW.model}`
+        : `Picked ${WORKFLOW.model} and a relight step`,
     WIRED_STEP
   ]
   const runSteps = [
@@ -377,11 +432,26 @@ function run(): void {
     'Checked the result'
   ]
   const finish = (m: HomeAgentMessage): void => {
-    m.result = newResult(firstPicture())
+    if (!m.result) m.result = newResult()
+    land(m.result, firstPicture())
     homeAgent.runs++
   }
+  // Short, above the card; the card ends the reply.
+  const noun = homeAgent.subject === 'tree' ? 'tree' : 'image'
+  const splitStays0 = route === 'split' && homeAgent.splitExpand === 'manual'
   const RESULT_HERE =
-    "Here's your first result. The workflow is on the canvas: edit the Prompt node and press Run, or tell me what to change."
+    homeAgent.kind === 'workflow'
+      ? `Here's your workflow, tested on ${build.name}. ${
+          homeAgent.handoff ||
+          route === 'send' ||
+          route === 'auto' ||
+          (route === 'split' && !splitStays0)
+            ? "It's on the canvas, ready for your own inputs."
+            : splitStays0
+              ? 'Open it in ComfyUI from the graph beside it, or tell me what to change.'
+              : 'Open it in ComfyUI to use it, or tell me what to change.'
+        }`
+      : `Here's your ${noun}. Regenerate for another take, or tell me what to change.`
 
   // D, Manual: it all plays in the split; Open in ComfyUI is the way in.
   const splitStays = route === 'split' && homeAgent.splitExpand === 'manual'
@@ -391,12 +461,7 @@ function run(): void {
       intro: inComfy
         ? "On it. I'll build the workflow right here on the canvas and test it."
         : `On it. I'll build a workflow for this and test it on ${build.name}.`,
-      text: inComfy
-        ? RESULT_HERE
-        : splitStays
-          ? 'Here is your first result. Its workflow is beside it: open it in ComfyUI to change anything there, or tell me what to change here.'
-          : 'Here is your first result. Click it to see it large, with the workflow that made it. Regenerate for another take, or tell me what to change.',
-      fullScreenOnly: !inComfy,
+      text: RESULT_HERE,
       steps: [...build1, ...runSteps],
       pending: true
     })
@@ -460,30 +525,37 @@ export function replyHomeAgent(text: string): void {
   const build = activeInstance.value
   const m = say({
     role: 'agent',
-    text: homeAgent.handoff
-      ? 'Done. I changed the Prompt node on the canvas and ran it again.'
-      : "Here's the new version. The workflow is updated too.",
+    text:
+      homeAgent.kind === 'workflow'
+        ? 'Done. I changed the workflow and tested it again.'
+        : homeAgent.handoff
+          ? 'Done. I changed the Prompt node on the canvas and ran it again.'
+          : "Here's the new version. The workflow is updated too.",
     steps: [
       'Changed the prompt',
       `Ran on ${build.name} · 9 s${isCloud(build) ? ' · 6 credits' : ''}`
     ],
     pending: true
   })
+  // A picture the chat hasn't shown yet.
+  const before = homeAgent.messages.flatMap((x) => x.result?.variants ?? [])
   think(m, () => {
-    m.result = newResult(nextPicture([]))
+    if (!m.result) m.result = newResult()
+    land(m.result, nextPicture(before))
     homeAgent.runs++
   })
 }
 
-function newResult(first: string): HomeAgentResult {
+function newResult(first?: string): HomeAgentResult {
   const build = activeInstance.value
   return {
+    kind: homeAgent.kind,
     title: homeAgent.title,
-    variants: [first],
+    variants: first ? [first] : [],
+    progress: first ? null : 0,
     prompt: homeAgent.prompt,
     size: homeAgent.subject === 'tree' ? TREE_SIZE : undefined,
     pick: 0,
-    regenerating: false,
     saved: [],
     madeOn: build.name,
     envId: build.id,
@@ -553,14 +625,12 @@ function nextPicture(have: string[]): string {
 /** Regenerate: the same workflow, a new seed. No agent turn, the workflow
  *  doesn't change; the new picture joins the result as a variant. */
 export function regenerateResult(r: HomeAgentResult): void {
-  if (r.regenerating) return
-  r.regenerating = true
+  if (r.progress !== null) return
+  animate(r)
   setTimeout(() => {
-    r.variants.push(nextPicture(r.variants))
-    r.pick = r.variants.length - 1
-    r.regenerating = false
+    land(r, nextPicture(r.variants))
     homeAgent.runs++
-  }, 1600)
+  }, 1800)
 }
 
 const slug = (t: string): string =>
@@ -662,6 +732,7 @@ export function homeAgentFullScreen(): void {
  *  it picks them, links once wired, pictures once it has run. Before the
  *  build starts (route A's start-up) the canvas is empty. */
 export const GRAPH_NODES = WORKFLOW.nodes
+export const GRAPH_MODEL = WORKFLOW.model
 export const buildProgress = computed(() => {
   const ran = homeAgent.messages.some((m) => m.result)
   const m = homeAgent.messages.find((x) => x.steps?.includes(WIRED_STEP))

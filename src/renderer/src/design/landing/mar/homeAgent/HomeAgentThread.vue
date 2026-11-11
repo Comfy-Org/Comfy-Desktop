@@ -5,7 +5,7 @@ import { AgentChat } from '../icons/agentChat'
 import Button from '../../ui/Button.vue'
 import MarRunOn from '../runOn/MarRunOn.vue'
 import HomeAgentGraph from './HomeAgentGraph.vue'
-import HomeAgentAsset from './HomeAgentAsset.vue'
+import HomeAgentResult from './HomeAgentResult.vue'
 import { activeInstance, toast } from '../../useProto'
 import { goModeHome } from '../modes/home'
 import {
@@ -121,7 +121,6 @@ function parts(t: string): { text: string; bold: boolean }[] {
                 <!-- The result is the asset itself (Alex 11-10): no workflow
                      card and no Open in ComfyUI here. The viewer's Open
                      workflow (or, in D, the graph's button) leads in. -->
-                <HomeAgentAsset v-if="!m.pending && m.result" :result="m.result" />
 
                 <p v-if="!m.pending && m.text" class="text-ui leading-relaxed">
                   <template v-for="(p, i) in parts(m.text)" :key="i">
@@ -129,6 +128,10 @@ function parts(t: string): { text: string; bold: boolean }[] {
                     ><template v-else>{{ p.text }}</template>
                   </template>
                 </p>
+
+                <!-- The card ends the reply; it appears, generating, during the
+                     run (MarItem's chip), and the picture fills in. -->
+                <HomeAgentResult v-if="m.result" :result="m.result" />
 
                 <!-- One setup card: what's missing, and the one way past it. -->
                 <div v-if="m.setup" class="mar-card">

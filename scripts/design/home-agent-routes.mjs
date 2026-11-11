@@ -32,7 +32,8 @@ const ALL_ROUTES = [
 ]
 const only = process.env.ONLY?.split(',')
 const ROUTES = only ? ALL_ROUTES.filter(([k]) => only.includes(k)) : ALL_ROUTES
-const FIRST = /Here('s| is) your first result/
+// The reply above the result card (asset: tree or image; build: workflow).
+const FIRST = /Here's your (tree|image|workflow)/
 
 async function fresh() {
   const ctx = await browser.newContext({
@@ -50,9 +51,9 @@ async function tune(page, ...options) {
   await page.keyboard.press('Escape')
   await page.mouse.click(700, 70)
 }
-async function send(page) {
+async function send(page, prompt = PROMPT) {
   const box = page.locator('.mar-prompt textarea')
-  await box.fill(PROMPT)
+  await box.fill(prompt)
   await box.press('Enter')
 }
 const visible = (page, sel) => page.locator(sel).first().waitFor({ timeout: 15000 })
@@ -84,7 +85,7 @@ async function play(page, route, shot) {
     await result(page)
     await shot(page, 'full-screen-result')
     // The way in from a result: the asset viewer's Open workflow.
-    await page.locator('.ha-asset-main').last().click()
+    await page.locator('.ha-result .mar-item').last().click()
     await visible(page, '.mad-scrim')
     await shot(page, 'asset-viewer-open-workflow', 500)
     await page.locator('.mad-scrim').getByRole('button', { name: 'Open workflow' }).click()
@@ -172,7 +173,17 @@ if (!only || only.includes('assets')) {
   const shot = shooter('assets-new')
   await tune(page, 'B · Hand off on result', 'New')
   await send(page)
+  // The card appears during the run, MarItem's own chip on it.
+  await page
+    .getByText(/Generating · \d+%/)
+    .first()
+    .waitFor({ timeout: 15000 })
+  await shot(page, 'generating', 300)
   await result(page)
+  await shot(page, 'result-card')
+  await page.locator('.ha-result .mar-kebab').first().click()
+  await shot(page, 'card-menu', 250)
+  await page.keyboard.press('Escape')
   await page.getByRole('button', { name: /Regenerate/ }).click()
   await page.waitForTimeout(400)
   await shot(page, 'regenerating', 0)
@@ -182,9 +193,33 @@ if (!only || only.includes('assets')) {
   await shot(page, 'regenerate-3-variants')
   await page.getByRole('button', { name: 'Variant 1' }).click()
   await shot(page, 'variant-1-picked')
-  await page.locator('.ha-asset-main').click()
+  await page.locator('.ha-result .mar-item').click()
   await visible(page, '.mad-scrim')
   await shot(page, 'asset-viewer-from-chat', 600)
+  await ctx.close()
+}
+
+// Demo: "build …" gets a workflow card (Mar's Workflows card), new user,
+// each route. Its click (or ⋯ › Open in ComfyUI) is the way in; in D the
+// graph's button.
+const BUILD = 'Build me a workflow that upscales images'
+for (const [key, label] of ROUTES) {
+  if (only && !only.includes('build')) break
+  const { ctx, page } = await fresh()
+  const shot = shooter(`build-${key}-new`)
+  await tune(page, ...label, 'New')
+  await send(page, BUILD)
+  await result(page)
+  await shot(page, 'workflow-card', 500)
+  if (key === 'B') {
+    await page.locator('.ha-result .mar-item').last().click()
+    await visible(page, 'aside.ha-panel')
+    await shot(page, 'comfyui-from-card', 400)
+  } else if (key === 'D') {
+    await page.locator('.ha-graph-expand').click()
+    await visible(page, 'aside.ha-panel')
+    await shot(page, 'comfyui-from-graph', 400)
+  }
   await ctx.close()
 }
 

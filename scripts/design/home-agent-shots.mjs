@@ -57,7 +57,11 @@ async function sendStarter(page) {
   await composer(page).fill(PROMPT)
   await composer(page).press('Enter')
 }
-const firstResult = (page) => page.getByText('Here is your first result').first().waitFor()
+const firstResult = (page) =>
+  page
+    .getByText(/Here's your (tree|image|workflow)/)
+    .first()
+    .waitFor()
 
 // 1 · Home, agent first: D carousel (default), A, C, B, new user, typing.
 // (Route B, the default: full screen, hand off on result. The routes have
@@ -94,7 +98,7 @@ const firstResult = (page) => page.getByText('Here is your first result').first(
 
   // 3 · Into ComfyUI from the result: the asset viewer's Open workflow
   // (route B). The graph, the panel on the Home chat.
-  await page.locator('.ha-asset-main').click()
+  await page.locator('.ha-result .mar-item').click()
   await page.locator('.mad-scrim').waitFor()
   await page.locator('.mad-scrim').getByRole('button', { name: 'Open workflow' }).click()
   await page.locator('aside.ha-panel').waitFor()
