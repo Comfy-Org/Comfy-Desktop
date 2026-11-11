@@ -14,6 +14,9 @@ const out = resolve(process.argv[2] ?? 'design-shots/home-agent-routes')
 const base = process.argv[3] ?? 'http://localhost:5199'
 mkdirSync(out, { recursive: true })
 
+// Alex's test prompt (11-10): a tree, with its own picture and steps.
+const PROMPT = process.env.PROMPT ?? 'Create an image of a tree'
+
 const browser = await chromium.launch(
   process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {}
 )
@@ -49,7 +52,7 @@ async function tune(page, ...options) {
 }
 async function send(page) {
   const box = page.locator('.mar-prompt textarea')
-  await box.fill('Put my sneaker photo on a marble pedestal, soft daylight, studio look')
+  await box.fill(PROMPT)
   await box.press('Enter')
 }
 const visible = (page, sel) => page.locator(sel).first().waitFor({ timeout: 15000 })

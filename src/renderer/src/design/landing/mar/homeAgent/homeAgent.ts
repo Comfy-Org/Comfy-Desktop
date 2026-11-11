@@ -1,8 +1,10 @@
 import { computed, reactive, watch } from 'vue'
 import { can } from '../../milestones'
-import { INSTANCES } from '../../mock'
+import { INSTANCES, thumb } from '../../mock'
 import { asleep } from './asleep'
 import { assets, type MarAsset } from '../pages/assetsStore'
+import { knownFacts } from '../assets/assetFacts'
+import treeSrc from './tree.webp'
 import { activeInstance, hostActions, proto, toast } from '../../useProto'
 import { shownCredits } from '../../account'
 import type { ProtoInstance } from '../../mock'
@@ -72,8 +74,12 @@ export const AGENT_BLOCKS: { value: AgentBlock; label: string }[] = [
  *  Regenerate (same workflow, new seed), and where it was made. */
 export interface HomeAgentResult {
   title: string
-  /** Pictures, oldest first; Regenerate adds one. */
+  /** Pictures (their srcs), oldest first; Regenerate adds one. */
   variants: string[]
+  /** The prompt that made it, for the viewer's Generation details. */
+  prompt: string
+  /** Its real size, when known. */
+  size?: [number, number]
   /** The one shown large. */
   pick: number
   regenerating: boolean
@@ -130,6 +136,10 @@ export const homeAgent = reactive({
   messages: [] as HomeAgentMessage[],
   /** The chat's name: in the sidebar, the header, ComfyUI's tab. */
   title: '',
+  /** The first prompt, and what it asks for: a tree (Alex's test prompt,
+   *  "Create an image of a tree") has its own pictures and steps. */
+  prompt: '',
+  subject: 'other' as 'tree' | 'other',
   busy: false,
   /** Runs finished: the cost note shows before the first one only. */
   runs: 0,
@@ -234,7 +244,10 @@ function think(m: HomeAgentMessage, done: () => void): void {
 }
 
 /** A short chat name from the prompt. */
+const isTree = (prompt: string): boolean => /\b(trees?|oak|forest)\b/i.test(prompt)
+
 function titleFor(prompt: string): string {
+  if (isTree(prompt)) return 'Oak at golden hour'
   if (/sneaker|shoe/i.test(prompt) && /marble/i.test(prompt)) return 'Sneaker on marble'
   const words = prompt
     .replace(/[^\p{L}\p{N}\s'-]/gu, '')
@@ -272,6 +285,9 @@ export function startHomeAgent(prompt: string): void {
   if (!t) return
   resetHomeAgent()
   homeAgent.title = titleFor(t)
+  homeAgent.prompt = t
+  homeAgent.subject = isTree(t) ? 'tree' : 'other'
+  if (homeAgent.subject === 'tree') void treePictures()
   say({ role: 'user', text: t })
   if (blocked()) goFullScreen()
   next()
@@ -351,7 +367,9 @@ function run(): void {
     // Full screen covers the start-up (route A shows it on the canvas).
     ...(!inComfy && needsStart(build) ? [`${startWord(build)} ${build.name}`] : []),
     'Searched 214 templates and your workflows',
-    `Picked ${WORKFLOW.model} and a relight step`,
+    homeAgent.subject === 'tree'
+      ? `Picked text-to-image with ${WORKFLOW.model}`
+      : `Picked ${WORKFLOW.model} and a relight step`,
     WIRED_STEP
   ]
   const runSteps = [
@@ -359,7 +377,7 @@ function run(): void {
     'Checked the result'
   ]
   const finish = (m: HomeAgentMessage): void => {
-    m.result = newResult('template_product_placement')
+    m.result = newResult(firstPicture())
     homeAgent.runs++
   }
   const RESULT_HERE =
@@ -452,7 +470,7 @@ export function replyHomeAgent(text: string): void {
     pending: true
   })
   think(m, () => {
-    m.result = newResult('image_flux2')
+    m.result = newResult(nextPicture([]))
     homeAgent.runs++
   })
 }
@@ -462,6 +480,8 @@ function newResult(first: string): HomeAgentResult {
   return {
     title: homeAgent.title,
     variants: [first],
+    prompt: homeAgent.prompt,
+    size: homeAgent.subject === 'tree' ? TREE_SIZE : undefined,
     pick: 0,
     regenerating: false,
     saved: [],
@@ -471,13 +491,64 @@ function newResult(first: string): HomeAgentResult {
   }
 }
 
-/** Pictures Regenerate draws from, after the first (mock). */
-const RERUNS = [
+/** Mock pictures for other prompts: the first, then Regenerate's. */
+const PICTURES = [
+  'template_product_placement',
   'image_flux2',
   'image_z_image_turbo',
-  'image_krea2_turbo_t2i',
-  'template_product_placement'
-]
+  'image_krea2_turbo_t2i'
+].map((id) => thumb(id))
+
+/**
+ * The tree (tree.webp, 1080×607, an oak on a hillside at golden hour) and
+ * its "new seeds": the same picture flipped and cropped, drawn on a canvas
+ * so the viewer and Download get real files. Made once, on the first tree
+ * prompt.
+ */
+const TREE_SIZE: [number, number] = [1080, 607]
+let treeVariants: string[] = []
+let treeLoad: Promise<string[]> | undefined
+function treePictures(): Promise<string[]> {
+  treeLoad ??= new Promise((done) => {
+    const img = new Image()
+    img.onload = () => {
+      const [w, h] = TREE_SIZE
+      const draw = (flip: boolean, zoom: number, x: number, filter: string): string => {
+        const c = document.createElement('canvas')
+        c.width = w
+        c.height = h
+        const ctx = c.getContext('2d')!
+        ctx.filter = filter
+        if (flip) {
+          ctx.translate(w, 0)
+          ctx.scale(-1, 1)
+        }
+        const sw = w / zoom
+        const sh = h / zoom
+        ctx.drawImage(img, (w - sw) * x, (h - sh) * 0.55, sw, sh, 0, 0, w, h)
+        return c.toDataURL('image/webp', 0.9)
+      }
+      treeVariants = [
+        draw(true, 1, 0.5, 'none'),
+        draw(false, 1.35, 0.15, 'saturate(1.12) brightness(1.04)'),
+        draw(true, 1.25, 0.8, 'hue-rotate(-8deg) brightness(0.96)')
+      ]
+      done(treeVariants)
+    }
+    img.onerror = () => done([])
+    img.src = treeSrc
+  })
+  return treeLoad
+}
+
+function firstPicture(): string {
+  return homeAgent.subject === 'tree' ? treeSrc : PICTURES[0]!
+}
+/** The next "new seed": one the result doesn't have yet. */
+function nextPicture(have: string[]): string {
+  const pool = homeAgent.subject === 'tree' ? [treeSrc, ...treeVariants] : PICTURES
+  return pool.find((p) => !have.includes(p)) ?? pool[have.length % pool.length]!
+}
 
 /** Regenerate: the same workflow, a new seed. No agent turn, the workflow
  *  doesn't change; the new picture joins the result as a variant. */
@@ -485,9 +556,7 @@ export function regenerateResult(r: HomeAgentResult): void {
   if (r.regenerating) return
   r.regenerating = true
   setTimeout(() => {
-    const next =
-      RERUNS.find((t) => !r.variants.includes(t)) ?? RERUNS[r.variants.length % RERUNS.length]!
-    r.variants.push(next)
+    r.variants.push(nextPicture(r.variants))
     r.pick = r.variants.length - 1
     r.regenerating = false
     homeAgent.runs++
@@ -507,12 +576,15 @@ export function pickVariant(r: HomeAgentResult, i: number): void {
 
 /** A variant as one of Mar's assets (pages/assetsStore), for her viewer. */
 export function resultAsset(r: HomeAgentResult, i = r.pick): MarAsset {
+  const name = `${slug(r.title)}_${String(i + 1).padStart(5, '0')}.png`
+  // The viewer's Generation details show this chat's prompt (and size).
+  knownFacts.set(name, { prompt: r.prompt, size: r.size })
   return {
     id: `ha-${slug(r.title)}-${i + 1}`,
-    name: `${slug(r.title)}_${String(i + 1).padStart(5, '0')}.png`,
+    name,
     type: 'image',
     source: r.cloud ? 'cloud' : 'local',
-    thumbId: r.variants[i],
+    src: r.variants[i],
     size: '2.4 MB',
     sizeMb: 2.4,
     age: 0,

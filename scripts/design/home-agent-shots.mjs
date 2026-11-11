@@ -19,6 +19,9 @@ const base = process.argv[3] ?? 'http://localhost:5199'
 mkdirSync(out, { recursive: true })
 
 // Playwright's own Chromium, else the installed Chrome (PW_CHANNEL=chrome).
+// Alex's test prompt (11-10): a tree, with its own picture and steps.
+const PROMPT = process.env.PROMPT ?? 'Create an image of a tree'
+
 const browser = await chromium.launch(
   process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {}
 )
@@ -51,7 +54,7 @@ async function tune(page, ...options) {
 const composer = (page) => page.locator('.mar-prompt textarea')
 // Typed, not from a chip: the default Home apps (D, the carousel) has none.
 async function sendStarter(page) {
-  await composer(page).fill('Put my sneaker photo on a marble pedestal, soft daylight, studio look')
+  await composer(page).fill(PROMPT)
   await composer(page).press('Enter')
 }
 const firstResult = (page) => page.getByText('Here is your first result').first().waitFor()
@@ -79,7 +82,7 @@ const firstResult = (page) => page.getByText('Here is your first result').first(
   await tune(page, 'New')
   await shot(page, 'home-new-user')
   await tune(page, 'Returning')
-  await page.getByRole('button', { name: 'Put my product on a new background' }).click()
+  await composer(page).fill(PROMPT)
   await shot(page, 'home-typing')
 
   // 2 · Send: full screen, steps, result, reply box.

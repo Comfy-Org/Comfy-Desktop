@@ -89,6 +89,14 @@ watchEffect(() => {
   if (proto.mode === 'agent') proto.mode = 'create'
 })
 
+// The composer types these out; the first is Alex's test prompt.
+const PROMPT_EXAMPLES = [
+  'Create an image of a tree',
+  'Put my sneaker photo on a marble pedestal, soft daylight',
+  'Turn this photo into a 5 second video',
+  'Remove the background and save as PNG'
+]
+
 const OLDER_CHATS = [{ title: 'Relight a portrait', meta: 'Result ready · yesterday' }]
 // Placeholder count for option C's button.
 const APP_COUNT = 24
@@ -113,7 +121,12 @@ function openCloud(): void {
           Describe it in your own words. The agent builds a workflow and makes the first result.
         </p>
         <div class="mar-prompt-slot mx-auto w-full max-w-180">
-          <PromptBox target class="mar-prompt" :handoff="startHomeAgent" />
+          <PromptBox
+            target
+            class="mar-prompt"
+            :handoff="startHomeAgent"
+            :examples="PROMPT_EXAMPLES"
+          />
         </div>
         <p
           v-if="note"

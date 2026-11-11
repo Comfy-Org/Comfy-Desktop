@@ -195,7 +195,13 @@ export const modelsTotal = (files: string[]): string =>
 /** "12 min ago" and "Yesterday" kept their run; older runs lost it on a restart. */
 const recent = (when: string): boolean => /min|hour|now|yesterday/i.test(when)
 
+/** What is known for a file the mock can't infer from its name: its
+ *  prompt and size (milestone 12's agent results, by file name). Empty
+ *  unless something fills it. */
+export const knownFacts = new Map<string, { prompt?: string; size?: [number, number] }>()
+
 export function factsFor(a: MarAsset): AssetFacts {
+  const known = knownFacts.get(a.name)
   const h = hash(a.name)
   const imported = /-in-\d+$/.test(a.id)
   const template = (a.thumbId ?? '').split('~')[0]!
@@ -204,7 +210,8 @@ export function factsFor(a: MarAsset): AssetFacts {
   let width: number | undefined
   let height: number | undefined
   let duration: string | undefined
-  if (a.type === 'image') [width, height] = IMAGE_SIZES[h % IMAGE_SIZES.length]!
+  if (known?.size) [width, height] = known.size
+  else if (a.type === 'image') [width, height] = IMAGE_SIZES[h % IMAGE_SIZES.length]!
   else if (a.type === 'video') {
     ;[width, height] = VIDEO_SIZES[h % VIDEO_SIZES.length]!
     duration = `0:0${4 + (h % 6)}`
@@ -246,7 +253,7 @@ export function factsFor(a: MarAsset): AssetFacts {
   const workflow = a.noWorkflow ? 'missing' : 'available'
   // The template it came from, else the file's stem without its counter.
   const stem = a.name.replace(/\.[^.]+$/, '').replace(/_\d+$/, '')
-  const prompt = PROMPTS.find(([re]) => re.test(a.name))?.[1]
+  const prompt = known?.prompt ?? PROMPTS.find(([re]) => re.test(a.name))?.[1]
   const models = MODELS[template] ?? (prompt ? MODELS.image_z_image_turbo! : [])
   const seconds = 6 + (h % 70) / 2
   const node = a.type === 'video' ? 'WanImageToVideo' : 'CLIPTextEncode'

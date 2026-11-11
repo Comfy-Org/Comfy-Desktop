@@ -4,7 +4,6 @@ import { Check, Download, LoaderCircle, Plus, RefreshCw } from 'lucide-vue-next'
 import Button from '../../ui/Button.vue'
 import AssetDetail from '../assets/AssetDetail.vue'
 import { saveFile } from '../assets/saveFile'
-import { thumb } from '../../mock'
 import {
   openResultWorkflow,
   pickVariant,
@@ -30,7 +29,7 @@ const { result: r, compact = false } = defineProps<{
 }>()
 
 const viewing = ref(false)
-const shown = computed(() => thumb(r.variants[r.pick]!))
+const shown = computed(() => r.variants[r.pick]!)
 const asset = computed(() => resultAsset(r))
 const saved = computed(() => r.saved.includes(r.pick))
 
@@ -48,6 +47,7 @@ function openWorkflow(): void {
     <button
       type="button"
       class="ha-asset-main"
+      :style="r.size ? { aspectRatio: `${r.size[0]} / ${r.size[1]}` } : undefined"
       :aria-label="`Open ${asset.name}`"
       @click="viewing = true"
     >
@@ -68,7 +68,7 @@ function openWorkflow(): void {
         :class="i === r.pick && 'is-on'"
         @click="pickVariant(r, i)"
       >
-        <img :src="thumb(v)" alt="" />
+        <img :src="v" alt="" />
       </button>
     </div>
 

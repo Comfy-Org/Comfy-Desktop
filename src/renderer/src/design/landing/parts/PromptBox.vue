@@ -16,8 +16,15 @@ import MarRunOn from '../mar/runOn/MarRunOn.vue'
 const {
   target = false,
   chat = false,
-  handoff
-} = defineProps<{ target?: boolean; chat?: boolean; handoff?: (text: string) => void }>()
+  handoff,
+  examples
+} = defineProps<{
+  target?: boolean
+  chat?: boolean
+  handoff?: (text: string) => void
+  /** Placeholder examples to type out instead of the default ones. */
+  examples?: string[]
+}>()
 const emit = defineEmits<{ send: [text: string] }>()
 
 const text = defineModel<string>({ default: '' })
@@ -84,7 +91,7 @@ function submit(): void {
 
 // Typewriter placeholder cycling through example prompts, with a shimmer.
 // Tab accepts the example on screen. Reduced motion: first example, static.
-const EXAMPLES = [
+const EXAMPLES = examples ?? [
   "Put this product in a model's hand",
   'Turn this photo into a 5 second video',
   'Remove the background and save as PNG',
