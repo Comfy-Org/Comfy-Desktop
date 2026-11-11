@@ -4,8 +4,8 @@ import { chromium } from 'playwright'
 
 /**
  * Milestone 12 · the workflow card ("build …") with its action row (Open in
- * ComfyUI, Make an app) and its graph cover, in each hand-off route; then
- * Make an app in B. Files: build-actions-<route>.png.
+ * ComfyUI, Make an app) and its graph cover, in each hand-off route.
+ * Files: build-actions-<route>.png. Make an app: home-agent-make-app.mjs.
  *
  *   node scripts/design/home-agent-build-actions.mjs [outDir] [baseUrl]
  *   (no Playwright browser installed: PW_CHANNEL=chrome node …)
@@ -17,12 +17,14 @@ const browser = await chromium.launch(
   process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {}
 )
 const BUILD = 'Build me a workflow that upscales images'
-const ROUTES = [
+const ALL = [
   ['A', ['A · Hand off on send']],
   ['B', ['B · Hand off on result']],
   ['C', ['C · Auto hand-off']],
   ['D', ['D · Split, graph grows', 'Manual']]
 ]
+const only = process.env.ONLY?.split(',')
+const ROUTES = only ? ALL.filter(([k]) => only.includes(k)) : ALL
 for (const [key, opts] of ROUTES) {
   const ctx = await browser.newContext({
     viewport: { width: 1440, height: 900 },
@@ -47,13 +49,6 @@ for (const [key, opts] of ROUTES) {
   await page.locator('.ha-result').last().scrollIntoViewIfNeeded()
   await page.screenshot({ path: resolve(out, `build-actions-${key}.png`) })
   console.log(`build-actions-${key}.png`)
-  if (key === 'B') {
-    await page.getByRole('button', { name: 'Make an app' }).click()
-    await page.getByText(/as an app/).waitFor({ timeout: 10000 })
-    await page.waitForTimeout(600)
-    await page.screenshot({ path: resolve(out, 'build-actions-B-make-an-app.png') })
-    console.log('build-actions-B-make-an-app.png')
-  }
   await ctx.close()
 }
 await browser.close()

@@ -168,7 +168,7 @@ function openWorkflow(): void {
           <ArrowUpRight :size="13" />Open in ComfyUI
         </Button>
         <Button
-          variant="ghost"
+          variant="primary"
           size="sm"
           :disabled="busy || homeAgent.busy"
           @click="makeAppFromResult()"

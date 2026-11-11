@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { House, MessageSquare, Plus } from 'lucide-vue-next'
+import { AppWindow, House, MessageSquare, Plus } from 'lucide-vue-next'
 import Button from '../../ui/Button.vue'
 import { agent, resetAgent } from '../../agent'
 import { flow, resetFlow } from '../../appFlow'
 import { go, toast } from '../../useProto'
 import { goModeHome } from '../../mar/modes/home'
 import { can } from '../../milestones'
-import { homeAgent, resetHomeAgent } from '../../mar/homeAgent/homeAgent'
+import { homeAgent, leaveAppBuilder, resetHomeAgent } from '../../mar/homeAgent/homeAgent'
 
 /** Sidebar in Agent mode: a new chat, and recent chats. */
 const current = computed(() =>
@@ -57,11 +57,26 @@ function newChat(): void {
     >
       <span>Recent</span>
     </div>
+    <!-- Milestone 12 · Make an app: Mar's builder is the open chat; the
+         Home chat it came from stays one click away. -->
     <Button
-      v-if="current"
+      v-if="can.homeAgent && homeAgent.builder"
       variant="ghost"
       class="h-8 w-full justify-start gap-2.5 bg-secondary-background-hover px-3 text-sm font-normal text-base-foreground"
       @click="go('agent')"
+      ><AppWindow :size="14" /><span class="sidebar-label text-left"
+        >App from {{ homeAgent.title }}</span
+      ></Button
+    >
+    <Button
+      v-if="current"
+      variant="ghost"
+      class="h-8 w-full justify-start gap-2.5 px-3 text-ui font-normal"
+      :class="
+        !(can.homeAgent && homeAgent.builder) &&
+        'bg-secondary-background-hover text-base-foreground'
+      "
+      @click="can.homeAgent ? leaveAppBuilder() : go('agent')"
       ><MessageSquare :size="14" /><span class="sidebar-label text-left">{{
         current
       }}</span></Button

@@ -9,6 +9,7 @@ import { activeInstance, hostActions, proto, toast } from '../../useProto'
 import { creditsOut, shownCredits } from '../../account'
 import type { ProtoInstance } from '../../mock'
 import { firstTime } from '../userStates/userState'
+import { flow, startFrom } from '../../appFlow'
 import type { createCanvas } from '../graph/canvasData'
 import { createNode, type Link } from '../graph/canvasData'
 
@@ -165,7 +166,9 @@ export const homeAgent = reactive({
    *  asset card's ⋯ › Open workflow brings it back). */
   graphOpen: true,
   /** Bumped to pulse the graph when Open workflow finds it already open. */
-  graphPulse: 0
+  graphPulse: 0,
+  /** Make an app: Mar's app builder has the agent page (makeAppFromResult). */
+  builder: false
 })
 
 watch(
@@ -338,9 +341,11 @@ export function resetHomeAgent(): void {
   homeAgent.starting = ''
   homeAgent.moving = null
   homeAgent.graphOpen = true
+  homeAgent.builder = false
 }
 
 function goFullScreen(): void {
+  homeAgent.builder = false
   proto.mode = 'agent'
   proto.page = 'agent'
   proto.activeTab = 'home'
@@ -606,6 +611,10 @@ function newResult(first?: string): HomeAgentResult {
 }
 
 /** Mock pictures for other prompts: the first, then Regenerate's. */
+/** The picture the builder shows for this chat's workflow (a thumb id). */
+function graphThumbId(): string {
+  return agentGraph() === 'tree' ? 'image_flux2' : 'template_product_placement'
+}
 const PICTURES = [
   'template_product_placement',
   'image_flux2',
@@ -826,24 +835,35 @@ export function agentCanvas(workflow: string): ReturnType<typeof createCanvas> |
   }
 }
 
-/** Make an app, from the workflow card (Mar's agent milestone had it on
- *  her result card; her app builder isn't in this milestone): a short
- *  turn in this chat. */
+/** Make an app, from the workflow card: Mar's app builder (appFlow.ts,
+ *  her Agent milestone's `startFrom`) opens with this chat's workflow
+ *  already loaded. Page `agent` is this chat's in milestone 12, so
+ *  `builder` hands it to her MarAgent until you come back (the sidebar's
+ *  chat row, Home's "Pick up where you left off", or her New chat). */
 export function makeAppFromResult(): void {
   if (homeAgent.busy) return
-  say({ role: 'user', text: 'Make it an app' })
-  const m = say({
-    role: 'agent',
-    text: `Here's a first version of **${homeAgent.title}** as an app: people drop an image and get it back sharper. Nothing about the workflow changed. Find it in Apps to try it or share it.`,
-    steps: [
-      `Read ${graphNodes.value} nodes`,
-      'Chose what people can change: the image and the scale',
-      'Made a first version'
-    ],
-    pending: true
+  homeAgent.builder = true
+  startFrom({
+    name: homeAgent.title,
+    thumbId: graphThumbId(),
+    nodes: graphNodes.value,
+    settings: agentGraph() === 'upscale' ? 2 : 8,
+    model: graphModel.value,
+    lastRun: 'Just now'
   })
-  think(m, () => toast(`“${homeAgent.title}” is in Apps`))
 }
+/** Back to this chat from Mar's builder. */
+export function leaveAppBuilder(): void {
+  homeAgent.builder = false
+  goFullScreen()
+}
+// Her New chat empties the builder's chat: back to this one.
+watch(
+  () => flow.messages.length,
+  (n) => {
+    if (!n && homeAgent.builder) homeAgent.builder = false
+  }
+)
 
 /** Setup card › Sign in: the browser hand-off, then straight back. */
 export function signInHomeAgent(): void {

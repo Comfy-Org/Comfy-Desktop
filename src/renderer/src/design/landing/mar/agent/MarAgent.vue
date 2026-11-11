@@ -26,6 +26,7 @@ import {
 } from '../../appFlow'
 import { activeInstance, hostActions } from '../../useProto'
 import { thumb } from '../../mock'
+import { can } from '../../milestones'
 
 /**
  * Mar's Agent (Mar draft): one chat column over the page, translucent
@@ -42,6 +43,16 @@ const busy = computed(() => (useFlow.value ? flow.busy : agent.busy))
 const chips = computed(() => (useFlow.value ? flowSuggestions() : agentSuggestions()))
 const empty = computed(() => !messages.value.length)
 const lastAgent = computed(() => [...messages.value].reverse().find((m) => m.role === 'agent'))
+
+// Milestone 12 (DES-1328): Make an app from the Home chat loads its own
+// workflow; the card shows that one. Every other milestone as she drew it.
+const loaded = computed(() => (can.value.homeAgent ? flow.draft?.source : undefined))
+const workflowPicture = computed(() => thumb(loaded.value?.thumbId ?? 'image_flux2'))
+const workflowMeta = computed(() =>
+  loaded.value
+    ? `${loaded.value.nodes} nodes · ${loaded.value.model} · tested`
+    : '9 nodes · Flux 2 dev · tested'
+)
 
 const text = ref('')
 const scroller = ref<HTMLElement>()
@@ -175,7 +186,7 @@ const ARTIFACT_LABEL: Record<string, string> = {
                 <!-- The workflow it built. -->
                 <div v-if="!m.pending && m.artifact === 'workflow'" class="mar-card">
                   <div class="mar-card-media">
-                    <img :src="thumb('image_flux2')" alt="" />
+                    <img :src="workflowPicture" alt="" />
                     <MediaChip :icon="ComfyWorkflow" class="absolute top-2.5 left-2.5"
                       >Workflow</MediaChip
                     >
@@ -185,9 +196,9 @@ const ARTIFACT_LABEL: Record<string, string> = {
                       <span class="block truncate text-sm font-medium">{{
                         flow.draft?.source.name ?? agent.workflow?.name ?? 'product-lifestyle'
                       }}</span>
-                      <span class="block text-xs leading-5 text-subtle-foreground"
-                        >9 nodes · Flux 2 dev · tested</span
-                      >
+                      <span class="block text-xs leading-5 text-subtle-foreground">{{
+                        workflowMeta
+                      }}</span>
                     </span>
                     <Button
                       variant="secondary"
