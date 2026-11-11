@@ -282,10 +282,11 @@ function parts(t: string): { text: string; bold: boolean }[] {
 <style scoped src="../agent/agentThread.css"></style>
 <style scoped>
 /* Route D: the chat keeps the left side; the graph takes the right.
-   Closed, the chat widens back to the middle. Both as numbers (not auto),
-   so the change is a slide. */
+   The column centres in the left side once it's wider than the column
+   (Alex 11-11, wide screens). Closed, the chat widens back to the middle.
+   Both as numbers (not auto), so the change is a slide. */
 .is-split :deep(.max-w-180) {
-  margin-left: 0;
+  margin-left: max(0px, calc((54% - 48rem) / 2));
   max-width: min(45rem, calc(54% - 3rem));
   transition:
     margin-left 500ms cubic-bezier(0.65, 0, 0.35, 1),
