@@ -8,8 +8,6 @@ import {
   AGENT_BLOCKS,
   agentBlock,
   HANDOFF_ROUTES,
-  SPLIT_EXPANDS,
-  type SplitExpand,
   HOME_APPS,
   homeAgent,
   type HandoffRoute,
@@ -50,10 +48,6 @@ const homeApps = computed({
 const handoffRoute = computed({
   get: () => homeAgent.route as string,
   set: (v) => (homeAgent.route = v as HandoffRoute)
-})
-const splitExpand = computed({
-  get: () => homeAgent.splitExpand as string,
-  set: (v) => (homeAgent.splitExpand = v as SplitExpand)
 })
 const composer = computed({
   get: () => palette.composer as string,
@@ -119,13 +113,7 @@ export const prototypeGroups = computed<PrototypeGroup[]>(() =>
       model: handoffRoute,
       options: HANDOFF_ROUTES
     },
-    can.value.homeAgent &&
-      homeAgent.route === 'split' && {
-        key: 'splitExpand',
-        label: 'D · Expand',
-        model: splitExpand,
-        options: SPLIT_EXPANDS
-      },
+    // D · Expand (Manual / Auto) removed, Alex 11-11: Manual it is.
     can.value.homeAgent && {
       key: 'composer',
       label: 'Composer',
