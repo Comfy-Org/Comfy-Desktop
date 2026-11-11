@@ -6,7 +6,7 @@ import { assets, type MarAsset } from '../pages/assetsStore'
 import { knownFacts } from '../assets/assetFacts'
 import treeSrc from './tree.webp'
 import { activeInstance, hostActions, proto, toast } from '../../useProto'
-import { shownCredits } from '../../account'
+import { creditsOut, shownCredits } from '../../account'
 import type { ProtoInstance } from '../../mock'
 import { firstTime } from '../userStates/userState'
 import type { createCanvas } from '../graph/canvasData'
@@ -65,11 +65,13 @@ export const HANDOFF_ROUTES: { value: HandoffRoute; label: string }[] = [
 ]
 
 /** Prototype menu › Agent state: what's missing before the agent can run. */
-export type AgentBlock = 'ready' | 'signedOut' | 'noBuild'
+export type AgentBlock = 'ready' | 'signedOut' | 'noBuild' | 'noCredits'
 export const AGENT_BLOCKS: { value: AgentBlock; label: string }[] = [
   { value: 'ready', label: 'Ready' },
   { value: 'signedOut', label: 'Signed out' },
-  { value: 'noBuild', label: 'No build' }
+  { value: 'noBuild', label: 'No build' },
+  // The palette exploration (P3): what the router does at zero credits.
+  { value: 'noCredits', label: 'Out of credits' }
 ]
 
 /** A result is an asset (Alex 11-10): the picture, its variants from
@@ -119,7 +121,7 @@ export interface HomeAgentMessage {
 const KEY = 'comfy.design.homeAgent.apps.v2'
 const ROUTE_KEY = 'comfy.design.homeAgent.route'
 const EXPAND_KEY = 'comfy.design.homeAgent.splitExpand'
-function saved<T extends string>(key: string, options: { value: T }[], fallback: T): T {
+export function saved<T extends string>(key: string, options: { value: T }[], fallback: T): T {
   try {
     const v = localStorage.getItem(key)
     return options.some((o) => o.value === v) ? (v as T) : fallback
@@ -127,7 +129,7 @@ function saved<T extends string>(key: string, options: { value: T }[], fallback:
     return fallback
   }
 }
-function store(key: string, v: string): void {
+export function store(key: string, v: string): void {
   try {
     localStorage.setItem(key, v)
   } catch {
@@ -183,10 +185,22 @@ watch(
  *  the sidebar, Run on and Builds all agree. */
 export const agentBlock = computed<AgentBlock>({
   get: () =>
-    !proto.signedIn ? 'signedOut' : proto.fresh && !firstTime.value ? 'noBuild' : 'ready',
+    !proto.signedIn
+      ? 'signedOut'
+      : creditsOut.value
+        ? 'noCredits'
+        : proto.fresh && !firstTime.value
+          ? 'noBuild'
+          : 'ready',
   set: (v) => {
     proto.signedIn = v !== 'signedOut'
+    creditsOut.value = v === 'noCredits'
     homeAgent.picked = false
+    // Zero credits is a Cloud story: run there.
+    if (v === 'noCredits') {
+      proto.activeInstanceId = 'cloud'
+      return
+    }
     // A new user has no local build whatever this says (User › New owns
     // that); only a returning user gains or loses theirs here.
     if (firstTime.value) return
@@ -632,6 +646,36 @@ function firstPicture(): string {
 function nextPicture(have: string[]): string {
   const pool = homeAgent.subject === 'tree' ? [treeSrc, ...treeVariants] : PICTURES
   return pool.find((p) => !have.includes(p)) ?? pool[have.length % pool.length]!
+}
+
+/**
+ * The palette's quick run (P3, or an app row picked in P2): an app runs the
+ * prompt as it is, no agent turn. The same result card, made here.
+ */
+export function quickRunResult(prompt: string, app: string, build: ProtoInstance): HomeAgentResult {
+  const tree = isTree(prompt)
+  homeAgent.subject = tree ? 'tree' : 'other'
+  homeAgent.kind = 'asset'
+  if (tree) void treePictures()
+  const r = reactive<HomeAgentResult>({
+    kind: 'asset',
+    title: tree ? 'Oak at golden hour' : app,
+    variants: [],
+    progress: 0,
+    prompt,
+    size: tree ? TREE_SIZE : undefined,
+    pick: 0,
+    saved: [],
+    madeOn: build.name,
+    envId: build.id,
+    cloud: isCloud(build)
+  })
+  animate(r)
+  setTimeout(() => {
+    land(r, firstPicture())
+    homeAgent.runs++
+  }, 2600)
+  return r
 }
 
 /** Regenerate: the same workflow, a new seed. No agent turn, the workflow

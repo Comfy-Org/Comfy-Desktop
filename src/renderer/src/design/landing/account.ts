@@ -1,4 +1,4 @@
-import { computed, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import type { Workspace } from './mock'
 import { proto, toast, workspace } from './useProto'
 import { USER } from './mock'
@@ -103,8 +103,12 @@ export const shownWorkspace = computed<Workspace>(() =>
 )
 export const shownName = computed(() => (realAccount.value ? realName.value : USER.name))
 export const shownEmail = computed(() => (realAccount.value ? realEmail.value : USER.email))
+/** The prototype's Agent state › Out of credits (milestone 12). */
+export const creditsOut = ref(false)
 /** Credits aren't available to the app yet: null hides them. */
-export const shownCredits = computed(() => (realAccount.value ? null : USER.credits))
+export const shownCredits = computed(() =>
+  realAccount.value ? null : creditsOut.value ? '0' : USER.credits
+)
 
 export async function realSignIn(then?: () => void): Promise<void> {
   try {

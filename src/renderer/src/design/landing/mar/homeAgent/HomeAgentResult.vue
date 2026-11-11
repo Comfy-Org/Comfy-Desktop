@@ -32,10 +32,17 @@ import {
  *    Regenerate or Download: those are an asset's.
  * `compact`: ComfyUI's Agent panel.
  */
-const { result: r, compact = false } = defineProps<{
+const {
+  result: r,
+  compact = false,
+  onWorkflow
+} = defineProps<{
   result: HomeAgentResult
   compact?: boolean
+  /** Open workflow, when it isn't this chat's (the palette's quick run). */
+  onWorkflow?: () => void
 }>()
+const toWorkflow = (): void => (onWorkflow ? onWorkflow() : showResultWorkflow())
 
 const viewing = ref(false)
 const asset = computed(() => (r.variants.length ? resultAsset(r) : undefined))
@@ -112,7 +119,7 @@ const lines = computed<MenuLine[]>(() =>
           disabled: saved.value || busy.value,
           run: () => saveResult(r)
         },
-        { label: 'Open workflow', icon: Workflow, run: showResultWorkflow }
+        { label: 'Open workflow', icon: Workflow, run: toWorkflow }
       ]
 )
 
@@ -125,7 +132,7 @@ function download(): void {
 }
 function openWorkflow(): void {
   viewing.value = false
-  showResultWorkflow()
+  toWorkflow()
 }
 </script>
 

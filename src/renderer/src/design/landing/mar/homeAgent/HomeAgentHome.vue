@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watchEffect } from 'vue'
+import { computed, ref, watch, watchEffect } from 'vue'
 import {
   ArrowRight,
   ArrowUpRight,
@@ -34,6 +34,9 @@ import {
   openHomeAgentInComfy,
   startHomeAgent
 } from './homeAgent'
+import HomePalette from './HomePalette.vue'
+import HomeQuickRun from './HomeQuickRun.vue'
+import { palette, paletteOn } from './palette'
 
 /**
  * Milestone 12 · Homepage Agent (DES-1328): milestone 5's Home with the
@@ -103,6 +106,20 @@ const APP_COUNT = 24
 
 const lastChat = computed(() => (homeAgent.messages.length ? homeAgent.title : ''))
 
+// Composer › P2 / P3: the box opens a palette under it (palette.ts).
+const pal = ref<InstanceType<typeof HomePalette>>()
+const slot = ref<HTMLElement>()
+const intercept = (e: KeyboardEvent): boolean => pal.value?.onKey(e) ?? false
+function onBlur(e: FocusEvent): void {
+  if (!slot.value?.contains(e.relatedTarget as Node | null)) palette.open = false
+}
+watch(
+  () => palette.text,
+  () => {
+    if (paletteOn.value && slot.value?.contains(document.activeElement)) palette.open = true
+  }
+)
+
 function openCloud(): void {
   if (proto.signedIn) hostActions.launch(INSTANCES[0]!)
   else hostActions.signIn()
@@ -113,20 +130,35 @@ function openCloud(): void {
   <div class="mar-top-actions absolute top-3.5 right-4 z-10 flex items-center gap-2">
     <CreateMenu />
   </div>
-  <div class="mar-home mx-auto min-h-full w-full max-w-300 px-10 pb-16">
+  <!-- P3: an app running the prompt, in place of Home. -->
+  <div
+    v-if="paletteOn && palette.run"
+    class="mar-home mx-auto min-h-full w-full max-w-300 px-10 pb-16"
+  >
+    <HomeQuickRun />
+  </div>
+  <div v-else class="mar-home mx-auto min-h-full w-full max-w-300 px-10 pb-16">
     <section class="flex flex-col pt-12 pb-4">
       <div class="flex flex-1 flex-col justify-center pt-16">
         <Greeting :text="greeting" class="mar-greeting" />
         <p v-if="firstTime" class="-mt-3 mb-5 text-center text-ui text-muted-foreground">
           Describe it in your own words. The agent builds a workflow and makes the first result.
         </p>
-        <div class="mar-prompt-slot mx-auto w-full max-w-180">
+        <div
+          ref="slot"
+          class="mar-prompt-slot relative z-20 mx-auto w-full max-w-180"
+          @focusin="paletteOn && (palette.open = true)"
+          @focusout="onBlur"
+        >
           <PromptBox
+            v-model="palette.text"
             target
             class="mar-prompt"
             :handoff="startHomeAgent"
             :examples="PROMPT_EXAMPLES"
+            :intercept="paletteOn ? intercept : undefined"
           />
+          <HomePalette v-if="paletteOn" ref="pal" />
         </div>
         <p
           v-if="note"

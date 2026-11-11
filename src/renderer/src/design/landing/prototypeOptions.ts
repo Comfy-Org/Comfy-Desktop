@@ -15,6 +15,7 @@ import {
   type HandoffRoute,
   type HomeApps
 } from './mar/homeAgent/homeAgent'
+import { COMPOSERS, palette, type Composer } from './mar/homeAgent/palette'
 
 /**
  * The prototype's switches, shown in the Prototype panel (DevBar, browser
@@ -53,6 +54,10 @@ const handoffRoute = computed({
 const splitExpand = computed({
   get: () => homeAgent.splitExpand as string,
   set: (v) => (homeAgent.splitExpand = v as SplitExpand)
+})
+const composer = computed({
+  get: () => palette.composer as string,
+  set: (v) => (palette.composer = v as Composer)
 })
 const agentState = computed({
   get: () => agentBlock.value as string,
@@ -121,6 +126,12 @@ export const prototypeGroups = computed<PrototypeGroup[]>(() =>
         model: splitExpand,
         options: SPLIT_EXPANDS
       },
+    can.value.homeAgent && {
+      key: 'composer',
+      label: 'Composer',
+      model: composer,
+      options: COMPOSERS
+    },
     can.value.homeAgent && {
       key: 'agentState',
       label: 'Agent state',

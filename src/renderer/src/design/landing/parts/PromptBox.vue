@@ -17,13 +17,17 @@ const {
   target = false,
   chat = false,
   handoff,
-  examples
+  examples,
+  intercept
 } = defineProps<{
   target?: boolean
   chat?: boolean
   handoff?: (text: string) => void
   /** Placeholder examples to type out instead of the default ones. */
   examples?: string[]
+  /** Milestone 12's palette (mar/homeAgent/palette): sees each key first;
+   *  true means it took it (↑↓, Enter on a row, Tab, Esc). */
+  intercept?: (e: KeyboardEvent) => boolean
 }>()
 const emit = defineEmits<{ send: [text: string] }>()
 
@@ -124,6 +128,17 @@ onMounted(() => {
 })
 onBeforeUnmount(() => clearTimeout(timer))
 
+function onKeydown(e: KeyboardEvent): void {
+  if (intercept?.(e)) {
+    e.preventDefault()
+    return
+  }
+  if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
+    e.preventDefault()
+    submit()
+  } else if (e.key === 'Tab') accept(e)
+}
+
 function accept(e: KeyboardEvent): void {
   if (text.value || !typed.value) return
   e.preventDefault()
@@ -194,8 +209,7 @@ function accept(e: KeyboardEvent): void {
         :rows="chat ? 2 : 3"
         :aria-label="'Describe what to make, e.g. ' + EXAMPLES[0]"
         class="block w-full resize-none bg-transparent text-sm leading-normal text-base-foreground outline-none"
-        @keydown.enter.exact.prevent="submit"
-        @keydown.tab="accept"
+        @keydown="onKeydown"
       />
       <div
         v-if="!text"
