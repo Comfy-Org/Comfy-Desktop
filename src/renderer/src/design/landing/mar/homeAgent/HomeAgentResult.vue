@@ -6,7 +6,6 @@ import {
   Download,
   ImagePlus,
   RefreshCw,
-  SlidersHorizontal,
   Workflow
 } from 'lucide-vue-next'
 import Button from '../../ui/Button.vue'
@@ -264,7 +263,10 @@ function openWorkflow(): void {
             >~{{ cost }} credit{{ cost === 1 ? '' : 's' }}</span
           >
         </Button>
+        <!-- A labelled button like its neighbours (Alex 11-11); icon only
+             in ComfyUI's narrow Agent panel. -->
         <Button
+          v-if="compact"
           variant="ghost"
           size="icon-sm"
           aria-label="Download"
@@ -274,6 +276,15 @@ function openWorkflow(): void {
         >
           <Download :size="14" />
         </Button>
+        <Button
+          v-else
+          variant="secondary"
+          size="sm"
+          :disabled="busy || !shown"
+          @click="download"
+        >
+          <Download :size="13" />Download
+        </Button>
         <!-- B2: after Regenerate (the lead) and Download. -->
         <Button
           v-if="promote && tweak && !compact"
@@ -282,7 +293,7 @@ function openWorkflow(): void {
           :disabled="busy"
           @click="continueInComfy()"
         >
-          <SlidersHorizontal :size="13" />Open workflow in ComfyUI
+          Open workflow in ComfyUI<ArrowUpRight :size="13" />
         </Button>
       </div>
     </div>
