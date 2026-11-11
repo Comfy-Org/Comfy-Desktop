@@ -15,6 +15,7 @@ import {
   costLine,
   homeAgent,
   promoting,
+  sidePanel,
   pickCloud,
   replyHomeAgent,
   setUpLocal,
@@ -58,9 +59,10 @@ const showContinue = computed(() => promoting.value && buildProgress.value.wired
 const latestResult = computed(
   () => [...homeAgent.messages].reverse().find((m) => m.result)?.id ?? -1
 )
-// Route D lays the chat beside the graph (once there's a chat to build).
+// Routes B and D lay the chat beside the graph (once there's a chat to
+// build); in B it stays closed until Show workflow.
 const split = computed(
-  () => homeAgent.route === 'split' && !homeAgent.messages.some((m) => m.setup && !m.setupDone)
+  () => sidePanel.value && !homeAgent.messages.some((m) => m.setup && !m.setupDone)
 )
 // Under the title: where it runs, or what it's waiting for.
 const status = computed(() => {
@@ -155,6 +157,7 @@ function parts(t: string): { text: string; bold: boolean }[] {
                   v-if="m.result"
                   :result="m.result"
                   :promote="promoting && m.id === latestResult"
+                  :show-workflow="homeAgent.route === 'result' && m.id === latestResult"
                   :tweak="!m.nudge"
                 />
                 <!-- B2, once a chat: a one-setting change is yours to make. -->

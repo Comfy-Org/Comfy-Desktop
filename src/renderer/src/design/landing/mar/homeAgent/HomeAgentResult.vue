@@ -24,6 +24,7 @@ import {
   openResultWorkflow,
   pickVariant,
   regenerateResult,
+  toggleResultWorkflow,
   resultAsset,
   resultAssets,
   saveResult,
@@ -50,7 +51,8 @@ const {
   onWorkflow,
   cost = 6,
   promote = false,
-  tweak = true
+  tweak = true,
+  showWorkflow = false
 } = defineProps<{
   result: HomeAgentResult
   compact?: boolean
@@ -61,6 +63,8 @@ const {
   /** B2 (no preview, promote ComfyUI): Open workflow in ComfyUI
    *  and the nudge after the 3rd Regenerate, on the latest result. */
   promote?: boolean
+  /** B: Show workflow on the row, opening the graph beside the chat. */
+  showWorkflow?: boolean
   /** B2: Open workflow in ComfyUI on the row (off where a nudge already asks). */
   tweak?: boolean
 }>()
@@ -284,6 +288,17 @@ function openWorkflow(): void {
           @click="download"
         >
           <Download :size="13" />Download
+        </Button>
+        <!-- B: the graph beside the chat, on request (B2 sends to ComfyUI). -->
+        <Button
+          v-if="showWorkflow && !compact"
+          variant="secondary"
+          size="sm"
+          :disabled="busy"
+          :aria-pressed="homeAgent.graphOpen"
+          @click="toggleResultWorkflow()"
+        >
+          <Workflow :size="13" />{{ homeAgent.graphOpen ? 'Hide workflow' : 'Show workflow' }}
         </Button>
         <!-- B2: after Regenerate (the lead) and Download. -->
         <Button

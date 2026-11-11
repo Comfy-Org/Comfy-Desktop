@@ -161,8 +161,9 @@ export const homeAgent = reactive({
   /** Routes C and D: Home is moving into ComfyUI (a fade, or the graph
    *  preview zooming to fill the window). */
   moving: null as null | 'fade' | 'zoom',
-  /** Route D: the graph beside the chat is showing (its ✕ closes it; the
-   *  asset card's ⋯ › Open workflow brings it back). */
+  /** Routes B and D: the graph beside the chat is showing (its ✕ closes
+   *  it; Show workflow or the asset card's ⋯ › Open workflow brings it
+   *  back). D starts open, B closed. */
   graphOpen: true,
   /** Bumped to pulse the graph when Open workflow finds it already open. */
   graphPulse: 0,
@@ -180,7 +181,11 @@ watch(
 )
 watch(
   () => homeAgent.route,
-  (v) => store(ROUTE_KEY, v)
+  (v) => {
+    store(ROUTE_KEY, v)
+    homeAgent.graphOpen = v === 'split'
+  },
+  { immediate: true }
 )
 
 /** Agent state, read from (and written to) the prototype's shared data, so
@@ -339,7 +344,7 @@ export function resetHomeAgent(): void {
   homeAgent.handoff = false
   homeAgent.starting = ''
   homeAgent.moving = null
-  homeAgent.graphOpen = true
+  homeAgent.graphOpen = homeAgent.route === 'split'
   homeAgent.builder = false
   homeAgent.envId = ''
   homeAgent.nudged = []
@@ -787,13 +792,24 @@ export function openResultWorkflow(): void {
   openHomeAgentInComfy()
 }
 
+/** Routes with the graph beside the chat: D (there from the start) and
+ *  B (Alex 11-11: closed until Show workflow or ⋯ › Open workflow). */
+export const sidePanel = computed(
+  () => homeAgent.route === 'split' || homeAgent.route === 'result'
+)
+
+/** Route B's Show workflow / Hide workflow under the latest result. */
+export function toggleResultWorkflow(): void {
+  homeAgent.graphOpen = !homeAgent.graphOpen
+}
+
 /**
- * The asset card's ⋯ › Open workflow (and its viewer's). Route D, full
+ * The asset card's ⋯ › Open workflow (and its viewer's). Routes B and D, full
  * screen: the graph beside the chat is the workflow, so it comes back if
  * closed, or pulses if it's already there. Elsewhere, as before.
  */
 export function showResultWorkflow(): void {
-  if (homeAgent.route === 'split' && !homeAgent.handoff && proto.page === 'agent') {
+  if (sidePanel.value && !homeAgent.handoff && proto.page === 'agent') {
     if (homeAgent.graphOpen) homeAgent.graphPulse++
     else homeAgent.graphOpen = true
     return
@@ -998,7 +1014,7 @@ export function openHomeAgentInComfy(): void {
       text: 'This is the workflow that made your image. To change the look, edit the text in the Prompt node and press Run. Or ask me here.'
     })
   // D: the graph beside the chat zooms into ComfyUI (the same thing, bigger).
-  if (homeAgent.route === 'split' && !homeAgent.handoff && proto.page === 'agent')
+  if (sidePanel.value && homeAgent.graphOpen && !homeAgent.handoff && proto.page === 'agent')
     return moveToComfy('zoom')
   homeAgent.handoff = true
   hostActions.launch(activeInstance.value, homeAgent.title)
