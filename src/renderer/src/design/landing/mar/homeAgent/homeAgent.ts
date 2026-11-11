@@ -5,13 +5,12 @@ import { asleep } from './asleep'
 import { assets, type MarAsset } from '../pages/assetsStore'
 import { knownFacts } from '../assets/assetFacts'
 import treeSrc from './tree.webp'
-import { activeInstance, hostActions, proto, toast } from '../../useProto'
+import { activeInstance, hostActions, instances, proto, requireLogin, toast } from '../../useProto'
 import { creditsOut, shownCredits } from '../../account'
 import type { ProtoInstance } from '../../mock'
 import { firstTime } from '../userStates/userState'
 import { flow, startFrom, type Field, type HomeAppDraft } from '../../appFlow'
-import type { createCanvas } from '../graph/canvasData'
-import { createNode, type Link } from '../graph/canvasData'
+import { createCanvas, createNode, type Link } from '../graph/canvasData'
 
 /**
  * DES-1328 Homepage Agent (milestone 12, Alex's prototype on Mar's New UI).
@@ -48,7 +47,7 @@ export const HOME_APPS: { value: HomeApps; label: string }[] = [
  *  - split:  full screen with the graph growing beside it; Expand (or the
  *            run) zooms the graph into ComfyUI.
  */
-export type HandoffRoute = 'send' | 'result' | 'auto' | 'split'
+export type HandoffRoute = 'send' | 'result' | 'promote' | 'auto' | 'split'
 
 /** Route D › Expand (Alex 11-10): Manual keeps the split after wiring and
  *  runs there, Open in ComfyUI being the only way in; Auto zooms into
@@ -61,6 +60,8 @@ export const SPLIT_EXPANDS: { value: SplitExpand; label: string }[] = [
 export const HANDOFF_ROUTES: { value: HandoffRoute; label: string }[] = [
   { value: 'send', label: 'A · Hand off on send' },
   { value: 'result', label: 'B · Hand off on result' },
+  // Alex 11-10: no graph beside the chat; ComfyUI promoted instead.
+  { value: 'promote', label: 'B2 · No preview, promote ComfyUI' },
   { value: 'auto', label: 'C · Auto hand-off' },
   { value: 'split', label: 'D · Split, graph grows' }
 ]
@@ -115,6 +116,8 @@ export interface HomeAgentMessage {
   /** One setup card: sign in, or pick where to run. Done once resolved. */
   setup?: 'signin' | 'pick'
   setupDone?: boolean
+  /** B2: a one-off "You can also change this directly in ComfyUI". */
+  nudge?: boolean
 }
 
 // v2: the carousel became the default (Alex, 11-10), so earlier picks
@@ -168,7 +171,11 @@ export const homeAgent = reactive({
   /** Bumped to pulse the graph when Open workflow finds it already open. */
   graphPulse: 0,
   /** Make an app: Mar's app builder has the agent page (makeAppFromResult). */
-  builder: false
+  builder: false,
+  /** The build this chat runs on (its first run's). */
+  envId: '',
+  /** B2's nudges already shown in this chat (each once at most). */
+  nudged: [] as ('setting' | 'regen')[]
 })
 
 watch(
@@ -342,6 +349,8 @@ export function resetHomeAgent(): void {
   homeAgent.moving = null
   homeAgent.graphOpen = true
   homeAgent.builder = false
+  homeAgent.envId = ''
+  homeAgent.nudged = []
 }
 
 function goFullScreen(): void {
@@ -457,6 +466,7 @@ function handOffOnSend(): void {
  */
 function run(): void {
   const build = activeInstance.value
+  homeAgent.envId = build.id
   const cloud = isCloud(build)
   const route = homeAgent.route
   const inComfy = homeAgent.handoff || route === 'send'
@@ -496,13 +506,15 @@ function run(): void {
             ? "It's on the canvas, ready for your own inputs."
             : splitStays0
               ? 'Open it in ComfyUI from the graph beside it, or tell me what to change.'
-              : 'Open it in ComfyUI to use it, or tell me what to change.'
+              : route === 'promote'
+                ? 'Continue in ComfyUI to use it, or tell me what to change.'
+                : 'Open it in ComfyUI to use it, or tell me what to change.'
         }`
       : `Here's your ${noun}. Regenerate for another take, or tell me what to change.`
 
   // D, Manual: it all plays in the split; Open in ComfyUI is the way in.
   const splitStays = route === 'split' && homeAgent.splitExpand === 'manual'
-  if (inComfy || route === 'result' || splitStays) {
+  if (inComfy || route === 'result' || route === 'promote' || splitStays) {
     const m = say({
       role: 'agent',
       intro: inComfy
@@ -570,16 +582,23 @@ export function replyHomeAgent(text: string): void {
     return
   }
   const build = activeInstance.value
+  // B2: one setting ("make it 4:3"): the agent does it, and (once a chat)
+  // says it's a setting you can change in ComfyUI yourself.
+  const setting = homeAgent.route === 'promote' && !homeAgent.handoff ? settingIn(t) : null
+  const nudge = !!setting && !homeAgent.nudged.includes('setting')
+  if (nudge) homeAgent.nudged.push('setting')
   const m = say({
     role: 'agent',
-    text:
-      homeAgent.kind === 'workflow'
+    nudge,
+    text: setting
+      ? `Done: ${setting.done}. Same prompt, same workflow.`
+      : homeAgent.kind === 'workflow'
         ? 'Done. I changed the workflow and tested it again.'
         : homeAgent.handoff
           ? 'Done. I changed the Prompt node on the canvas and ran it again.'
           : "Here's the new version. The workflow is updated too.",
     steps: [
-      'Changed the prompt',
+      setting ? `Changed ${setting.what} on the Generate node` : 'Changed the prompt',
       `Ran on ${build.name} · 9 s${isCloud(build) ? ' · 6 credits' : ''}`
     ],
     pending: true
@@ -591,6 +610,18 @@ export function replyHomeAgent(text: string): void {
     land(m.result, nextPicture(before))
     homeAgent.runs++
   })
+}
+
+/** A follow-up that changes one setting, not the picture's idea. */
+function settingIn(t: string): { what: string; done: string } | null {
+  const ratio = /\b(\d{1,2}:\d{1,2})\b/.exec(t)?.[1]
+  if (ratio) return { what: 'the aspect', done: `it's ${ratio} now` }
+  if (/\bseed\b/i.test(t)) return { what: 'the seed', done: 'a new seed' }
+  if (/resolution|\b[24]k\b|sharper|bigger|larger/i.test(t))
+    return { what: 'the resolution', done: "it's 2K now" }
+  if (/\b(square|portrait|landscape|wide|wider|taller)\b/i.test(t))
+    return { what: 'the aspect', done: 'the new aspect is on' }
+  return null
 }
 
 function newResult(first?: string): HomeAgentResult {
@@ -903,6 +934,41 @@ function appDraft(): HomeAppDraft {
     changes
   }
 }
+// ── B2 · No preview, promote ComfyUI (Alex 11-10) ──
+
+export const promoting = computed(() => homeAgent.route === 'promote')
+
+/** The chat's build: where Continue in ComfyUI goes. */
+export const chatBuild = computed(
+  () => instances.value.find((i) => i.id === homeAgent.envId) ?? undefined
+)
+/** What Continue in ComfyUI says about that build: ready (Cloud, or a
+ *  running build: the pre-warm idea), how long it takes to start, set up,
+ *  or sign in first. */
+export const continueStatus = computed(() => {
+  if (!proto.signedIn) return 'Sign in first'
+  const b = chatBuild.value
+  if (!b) return 'Set up'
+  if (b.kind === 'cloud' || b.state === 'running') return `Ready on ${b.name}`
+  return `Starts ${b.name} · ~20 s`
+})
+export function continueInComfy(): void {
+  if (!proto.signedIn)
+    return requireLogin('Sign in to continue in ComfyUI', 'Your chat stays here.')
+  if (!chatBuild.value) return hostActions.newInstance()
+  openHomeAgentInComfy()
+}
+
+/** The chat's graph as a recipe: node names, the model, how many. */
+export const recipe = computed(() => {
+  const nodes = (agentCanvas(homeAgent.title) ?? createCanvas()).nodes
+  const parts = nodes.map((n) => {
+    const model = n.controls.find((c) => c.kind === 'model')
+    return model ? `${n.title} · ${model.value}` : n.title
+  })
+  return { parts, count: nodes.length }
+})
+
 /** Back to this chat from Mar's builder. */
 export function leaveAppBuilder(): void {
   homeAgent.builder = false

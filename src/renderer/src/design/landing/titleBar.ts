@@ -1,5 +1,14 @@
 import { computed, reactive, watch } from 'vue'
-import { closeTab, go, goIn, hostActions, instanceById, instances, proto } from './useProto'
+import {
+  activeInstance,
+  closeTab,
+  go,
+  goIn,
+  hostActions,
+  instanceById,
+  instances,
+  proto
+} from './useProto'
 import type { ProtoInstance } from './mock'
 import {
   TITLEBAR_COMMAND_KEY,
@@ -159,7 +168,9 @@ function startMarks(
  *  build in the tooltip; where Home runs next, and whether the agent is
  *  open. */
 function marTabs(): Pick<TitleBarState, 'tabs' | 'tabFront' | 'runsOn' | 'agent'> {
-  const runs = instanceById(proto.activeInstanceId)
+  // Homepage Agent (DES-1328): the build that actually runs (a new user's
+  // pick can't, so Home and its chat run on Cloud), not the last one picked.
+  const runs = can.value.homeAgent ? activeInstance.value : instanceById(proto.activeInstanceId)
   let untitled = 0
   const tabs: NonNullable<TitleBarState['tabs']> = proto.tabs.map((t) => ({
     id: t.id,

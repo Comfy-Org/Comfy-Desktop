@@ -9,8 +9,12 @@ import HomeAgentResult from './HomeAgentResult.vue'
 import { activeInstance, toast } from '../../useProto'
 import { goModeHome } from '../modes/home'
 import {
+  buildProgress,
+  continueInComfy,
+  continueStatus,
   costLine,
   homeAgent,
+  promoting,
   pickCloud,
   replyHomeAgent,
   setUpLocal,
@@ -48,6 +52,12 @@ watch(
 )
 
 const where = computed(() => activeInstance.value.name)
+// B2: Continue in ComfyUI in the header once there's a workflow; the
+// latest result carries the recipe and Tweak (not every message).
+const showContinue = computed(() => promoting.value && buildProgress.value.wired)
+const latestResult = computed(
+  () => [...homeAgent.messages].reverse().find((m) => m.result)?.id ?? -1
+)
 // Route D lays the chat beside the graph (once there's a chat to build).
 const split = computed(
   () => homeAgent.route === 'split' && !homeAgent.messages.some((m) => m.setup && !m.setupDone)
@@ -74,6 +84,13 @@ function parts(t: string): { text: string; bold: boolean }[] {
       <AgentChat :size="16" class="text-muted-foreground" />
       <h1 class="text-ui font-semibold">{{ homeAgent.title || 'Agent' }}</h1>
       <span class="text-ui text-subtle-foreground">· {{ status }}</span>
+      <!-- B2: the way to ComfyUI, where Mar had New chat; its build's state. -->
+      <span v-if="showContinue" class="ml-auto flex items-center gap-2.5">
+        <span class="ha-continue-status text-ui text-subtle-foreground">{{ continueStatus }}</span>
+        <Button variant="secondary" size="sm" @click="continueInComfy()">
+          Continue in ComfyUI<ArrowUpRight :size="13" />
+        </Button>
+      </span>
     </header>
 
     <div
@@ -134,7 +151,22 @@ function parts(t: string): { text: string; bold: boolean }[] {
 
                 <!-- The card ends the reply; it appears, generating, during the
                      run (MarItem's chip), and the picture fills in. -->
-                <HomeAgentResult v-if="m.result" :result="m.result" />
+                <HomeAgentResult
+                  v-if="m.result"
+                  :result="m.result"
+                  :promote="promoting && m.id === latestResult"
+                  :tweak="!m.nudge"
+                />
+                <!-- B2, once a chat: a one-setting change is yours to make. -->
+                <p
+                  v-if="m.nudge && !m.pending"
+                  class="flex flex-wrap items-center gap-2 text-ui text-muted-foreground"
+                >
+                  You can also change this directly in ComfyUI.
+                  <Button variant="secondary" size="sm" @click="continueInComfy()">
+                    Continue in ComfyUI<ArrowUpRight :size="13" />
+                  </Button>
+                </p>
 
                 <!-- One setup card: what's missing, and the one way past it. -->
                 <div v-if="m.setup" class="mar-card">

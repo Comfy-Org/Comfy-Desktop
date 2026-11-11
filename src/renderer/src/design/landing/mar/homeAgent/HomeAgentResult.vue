@@ -1,6 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { AppWindow, ArrowUpRight, Download, ImagePlus, RefreshCw, Workflow } from 'lucide-vue-next'
+import {
+  AppWindow,
+  ArrowUpRight,
+  Download,
+  ImagePlus,
+  RefreshCw,
+  SlidersHorizontal,
+  Workflow
+} from 'lucide-vue-next'
 import Button from '../../ui/Button.vue'
 import MarItem from '../pages/MarItem.vue'
 import type { MenuLine } from '../pages/menu'
@@ -8,9 +16,12 @@ import HomeAgentGraphThumb from './HomeAgentGraphThumb.vue'
 import AssetDetail from '../assets/AssetDetail.vue'
 import { saveFile } from '../assets/saveFile'
 import {
+  continueInComfy,
   graphModel,
   graphNodes,
   homeAgent,
+  promoting,
+  recipe,
   makeAppFromResult,
   openResultWorkflow,
   pickVariant,
@@ -39,7 +50,9 @@ const {
   result: r,
   compact = false,
   onWorkflow,
-  cost = 6
+  cost = 6,
+  promote = false,
+  tweak = true
 } = defineProps<{
   result: HomeAgentResult
   compact?: boolean
@@ -47,7 +60,22 @@ const {
   onWorkflow?: () => void
   /** Regenerate's Cloud credits: the agent's workflow ~6; an app's own. */
   cost?: number
+  /** B2 (no preview, promote ComfyUI): the recipe line, Tweak in ComfyUI
+   *  and the nudge after the 3rd Regenerate, on the latest result. */
+  promote?: boolean
+  /** B2: Tweak in ComfyUI on the row (off where a nudge already asks). */
+  tweak?: boolean
 }>()
+// B2, once a chat: after the 3rd Regenerate on one result, a quiet line.
+const regenNudge = ref(false)
+watch(
+  () => r.variants.length,
+  (n) => {
+    if (!promote || compact || n < 4 || homeAgent.nudged.includes('regen')) return
+    homeAgent.nudged.push('regen')
+    regenNudge.value = true
+  }
+)
 const toWorkflow = (): void => (onWorkflow ? onWorkflow() : showResultWorkflow())
 
 const viewing = ref(false)
@@ -164,8 +192,16 @@ function openWorkflow(): void {
          a click on the card), then Mar's agent milestone's Make an app. -->
     <div v-if="isWorkflow" class="ha-result-row">
       <div class="ha-result-actions">
-        <Button variant="secondary" size="sm" :disabled="busy" @click="openResultWorkflow()">
-          <ArrowUpRight :size="13" />Open in ComfyUI
+        <!-- B2 calls it as its header does. -->
+        <Button
+          variant="secondary"
+          size="sm"
+          :disabled="busy"
+          @click="promoting && !compact ? continueInComfy() : openResultWorkflow()"
+        >
+          <ArrowUpRight :size="13" />{{
+            promoting && !compact ? 'Continue in ComfyUI' : 'Open in ComfyUI'
+          }}
         </Button>
         <Button
           variant="primary"
@@ -177,6 +213,22 @@ function openWorkflow(): void {
         </Button>
       </div>
     </div>
+
+    <!-- B2: the workflow behind it, as a recipe (not a live graph); a
+         click continues in ComfyUI. -->
+    <button
+      v-if="promote && !isWorkflow && !compact && !busy"
+      type="button"
+      class="ha-recipe"
+      title="Continue in ComfyUI"
+      @click="continueInComfy()"
+    >
+      <template v-for="(p, i) in recipe.parts" :key="i">
+        <span v-if="i" class="ha-recipe-arrow" aria-hidden="true">→</span>
+        <span class="ha-recipe-node">{{ p }}</span>
+      </template>
+      <span class="ha-recipe-count">· {{ recipe.count }} nodes</span>
+    </button>
 
     <!-- One row under the card: variants left, Regenerate and Download
          right. The strip only once there's a second variant (or one is on
@@ -239,8 +291,24 @@ function openWorkflow(): void {
         >
           <Download :size="14" />
         </Button>
+        <!-- B2: after Regenerate (the lead) and Download. -->
+        <Button
+          v-if="promote && tweak && !compact"
+          variant="secondary"
+          size="sm"
+          :disabled="busy"
+          @click="continueInComfy()"
+        >
+          <SlidersHorizontal :size="13" />Tweak in ComfyUI
+        </Button>
       </div>
     </div>
+    <p v-if="regenNudge && !isWorkflow" class="ha-result-nudge">
+      Want more control?
+      <Button variant="link" size="sm" class="px-0" @click="continueInComfy()"
+        >Try settings in ComfyUI</Button
+      >
+    </p>
   </div>
 
   <!-- Mar's asset viewer; its Open workflow leads into ComfyUI. -->
@@ -379,6 +447,43 @@ function openWorkflow(): void {
   gap: 4px;
   margin-left: auto;
 }
+.ha-recipe {
+  display: flex;
+  max-width: 34rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 2px 0;
+  color: var(--color-subtle-foreground);
+  font-size: 12px;
+  text-align: left;
+}
+:root .proto-ui.proto-ui.proto-ui .ha-recipe {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+}
+.ha-recipe-node {
+  padding: 2px 8px;
+  border-radius: var(--radius-min);
+  background: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
+  color: var(--color-muted-foreground);
+}
+.ha-recipe:hover .ha-recipe-node {
+  background: color-mix(in oklch, var(--color-base-foreground) 10%, transparent);
+  color: var(--color-base-foreground);
+}
+.ha-recipe-arrow,
+.ha-recipe-count {
+  color: var(--color-subtle-foreground);
+}
+.ha-result-nudge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-subtle-foreground);
+  font-size: var(--text-ui);
+}
 .ha-result-cost {
   margin-left: 2px;
   color: var(--color-subtle-foreground);
@@ -387,7 +492,44 @@ function openWorkflow(): void {
   max-width: none;
 }
 /* The panel is narrow: the cost stays in Regenerate's tooltip. */
-.is-compact .ha-result-cost {
+.is-compact .ha-recipe {
+  display: flex;
+  max-width: 34rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 2px 0;
+  color: var(--color-subtle-foreground);
+  font-size: 12px;
+  text-align: left;
+}
+:root .proto-ui.proto-ui.proto-ui .ha-recipe {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+}
+.ha-recipe-node {
+  padding: 2px 8px;
+  border-radius: var(--radius-min);
+  background: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
+  color: var(--color-muted-foreground);
+}
+.ha-recipe:hover .ha-recipe-node {
+  background: color-mix(in oklch, var(--color-base-foreground) 10%, transparent);
+  color: var(--color-base-foreground);
+}
+.ha-recipe-arrow,
+.ha-recipe-count {
+  color: var(--color-subtle-foreground);
+}
+.ha-result-nudge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-subtle-foreground);
+  font-size: var(--text-ui);
+}
+.ha-result-cost {
   display: none;
 }
 .is-compact :deep(.mar-item) {
