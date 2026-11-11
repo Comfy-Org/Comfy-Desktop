@@ -959,16 +959,6 @@ export function continueInComfy(): void {
   openHomeAgentInComfy()
 }
 
-/** The chat's graph as a recipe: node names, the model, how many. */
-export const recipe = computed(() => {
-  const nodes = (agentCanvas(homeAgent.title) ?? createCanvas()).nodes
-  const parts = nodes.map((n) => {
-    const model = n.controls.find((c) => c.kind === 'model')
-    return model ? `${n.title} · ${model.value}` : n.title
-  })
-  return { parts, count: nodes.length }
-})
-
 /** Back to this chat from Mar's builder. */
 export function leaveAppBuilder(): void {
   homeAgent.builder = false

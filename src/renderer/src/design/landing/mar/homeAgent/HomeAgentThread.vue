@@ -53,7 +53,7 @@ watch(
 
 const where = computed(() => activeInstance.value.name)
 // B2: Continue in ComfyUI in the header once there's a workflow; the
-// latest result carries the recipe and Tweak (not every message).
+// latest result carries Open workflow in ComfyUI (not every message).
 const showContinue = computed(() => promoting.value && buildProgress.value.wired)
 const latestResult = computed(
   () => [...homeAgent.messages].reverse().find((m) => m.result)?.id ?? -1

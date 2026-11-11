@@ -21,7 +21,6 @@ import {
   graphNodes,
   homeAgent,
   promoting,
-  recipe,
   makeAppFromResult,
   openResultWorkflow,
   pickVariant,
@@ -60,10 +59,10 @@ const {
   onWorkflow?: () => void
   /** Regenerate's Cloud credits: the agent's workflow ~6; an app's own. */
   cost?: number
-  /** B2 (no preview, promote ComfyUI): the recipe line, Tweak in ComfyUI
+  /** B2 (no preview, promote ComfyUI): Open workflow in ComfyUI
    *  and the nudge after the 3rd Regenerate, on the latest result. */
   promote?: boolean
-  /** B2: Tweak in ComfyUI on the row (off where a nudge already asks). */
+  /** B2: Open workflow in ComfyUI on the row (off where a nudge already asks). */
   tweak?: boolean
 }>()
 // B2, once a chat: after the 3rd Regenerate on one result, a quiet line.
@@ -214,22 +213,6 @@ function openWorkflow(): void {
       </div>
     </div>
 
-    <!-- B2: the workflow behind it, as a recipe (not a live graph); a
-         click continues in ComfyUI. -->
-    <button
-      v-if="promote && !isWorkflow && !compact && !busy"
-      type="button"
-      class="ha-recipe"
-      title="Continue in ComfyUI"
-      @click="continueInComfy()"
-    >
-      <template v-for="(p, i) in recipe.parts" :key="i">
-        <span v-if="i" class="ha-recipe-arrow" aria-hidden="true">→</span>
-        <span class="ha-recipe-node">{{ p }}</span>
-      </template>
-      <span class="ha-recipe-count">· {{ recipe.count }} nodes</span>
-    </button>
-
     <!-- One row under the card: variants left, Regenerate and Download
          right. The strip only once there's a second variant (or one is on
          its way); a single result keeps just the actions. -->
@@ -299,7 +282,7 @@ function openWorkflow(): void {
           :disabled="busy"
           @click="continueInComfy()"
         >
-          <SlidersHorizontal :size="13" />Tweak in ComfyUI
+          <SlidersHorizontal :size="13" />Open workflow in ComfyUI
         </Button>
       </div>
     </div>
@@ -447,36 +430,6 @@ function openWorkflow(): void {
   gap: 4px;
   margin-left: auto;
 }
-.ha-recipe {
-  display: flex;
-  max-width: 34rem;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 6px;
-  padding: 2px 0;
-  color: var(--color-subtle-foreground);
-  font-size: 12px;
-  text-align: left;
-}
-:root .proto-ui.proto-ui.proto-ui .ha-recipe {
-  padding: 2px 0;
-  border: 0;
-  background: none;
-}
-.ha-recipe-node {
-  padding: 2px 8px;
-  border-radius: var(--radius-min);
-  background: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
-  color: var(--color-muted-foreground);
-}
-.ha-recipe:hover .ha-recipe-node {
-  background: color-mix(in oklch, var(--color-base-foreground) 10%, transparent);
-  color: var(--color-base-foreground);
-}
-.ha-recipe-arrow,
-.ha-recipe-count {
-  color: var(--color-subtle-foreground);
-}
 .ha-result-nudge {
   display: flex;
   align-items: center;
@@ -492,44 +445,7 @@ function openWorkflow(): void {
   max-width: none;
 }
 /* The panel is narrow: the cost stays in Regenerate's tooltip. */
-.is-compact .ha-recipe {
-  display: flex;
-  max-width: 34rem;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 6px;
-  padding: 2px 0;
-  color: var(--color-subtle-foreground);
-  font-size: 12px;
-  text-align: left;
-}
-:root .proto-ui.proto-ui.proto-ui .ha-recipe {
-  padding: 2px 0;
-  border: 0;
-  background: none;
-}
-.ha-recipe-node {
-  padding: 2px 8px;
-  border-radius: var(--radius-min);
-  background: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
-  color: var(--color-muted-foreground);
-}
-.ha-recipe:hover .ha-recipe-node {
-  background: color-mix(in oklch, var(--color-base-foreground) 10%, transparent);
-  color: var(--color-base-foreground);
-}
-.ha-recipe-arrow,
-.ha-recipe-count {
-  color: var(--color-subtle-foreground);
-}
-.ha-result-nudge {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--color-subtle-foreground);
-  font-size: var(--text-ui);
-}
-.ha-result-cost {
+.is-compact .ha-result-cost {
   display: none;
 }
 .is-compact :deep(.mar-item) {
