@@ -62,7 +62,7 @@ export const HANDOFF_ROUTES: { value: HandoffRoute; label: string }[] = [
   { value: 'result', label: 'B · Hand off on result' },
   // Alex 11-10: no graph beside the chat; ComfyUI promoted instead.
   { value: 'promote', label: 'B2 · No preview, promote ComfyUI' },
-  { value: 'auto', label: 'C · Auto hand-off' },
+  // Route C (auto hand-off) removed from the menu, Alex 11-11.
   { value: 'split', label: 'D · Split, graph grows' }
 ]
 
