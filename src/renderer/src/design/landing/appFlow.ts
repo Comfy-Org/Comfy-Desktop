@@ -1036,12 +1036,17 @@ export const flow = reactive({
   split: false,
   /** How many inputs the agent has added so far (the app on the right
    *  grows while the agent picks them). */
-  fieldsShown: 99
+  fieldsShown: 99,
+  /** Started from milestone 12's Home (its workflow card's Make an app):
+   *  the draft is that workflow's, not the relight mock. */
+  home: false
 })
 
 export const CHECKS = (d: Draft): string[] => [
   `${d.source.nodes} nodes are on Comfy Cloud`,
-  `${d.source.model} and the relight LoRA are on Comfy Cloud`,
+  flow.home
+    ? `${d.source.model} is on Comfy Cloud`
+    : `${d.source.model} and the relight LoRA are on Comfy Cloud`,
   'Example run passed · 18 s · $0.04'
 ]
 
@@ -1079,6 +1084,7 @@ export function resetFlow(): void {
   flow.split = false
   flow.describingLayout = false
   flow.fieldsShown = 99
+  flow.home = false
 }
 
 function open(): void {
@@ -1111,10 +1117,45 @@ export function startNew(prompt: string): void {
 }
 
 /** Start from a workflow you already trust. */
-export function startFrom(source: SourceWorkflow, opts: { skipCard?: boolean } = {}): void {
+/** Milestone 12's Home: its workflow's app (what people change, in its
+ *  own words), and no source card to click again. */
+export interface HomeAppDraft {
+  blurb: string
+  fields: Field[]
+  /** "the image and the scale". */
+  changes: string
+}
+
+export function startFrom(source: SourceWorkflow, opts: { home?: HomeAppDraft } = {}): void {
   resetFlow()
   open()
   say({ role: 'user', text: `Make an app from ${source.name}` })
+  const home = opts.home
+  if (home) {
+    // Home's Make an app was the click: one turn, straight to the layout,
+    // the app on the right from the start.
+    flow.split = true
+    const m = say({
+      role: 'agent',
+      text: `I read **${source.name}**. Your graph stays as it is. **Pick a layout.** The app on the right shows it. You can change it later.`,
+      steps: [
+        `Read ${source.nodes} nodes · found 1 output: Save Image`,
+        `Chose what people can change: ${home.changes}`,
+        'Made a first version'
+      ],
+      artifact: 'layout',
+      pending: true
+    })
+    flow.home = true
+    flow.draft = {
+      ...draftFrom(source, false),
+      name: source.name,
+      blurb: home.blurb,
+      fields: home.fields
+    }
+    think(m, () => (flow.stage = 'layout'))
+    return
+  }
   const m = say({
     role: 'agent',
     text: `I read **${source.name}**. Your graph stays as it is. I only choose what people can change.`,
@@ -1122,15 +1163,12 @@ export function startFrom(source: SourceWorkflow, opts: { skipCard?: boolean } =
       `Read ${source.nodes} nodes and ${source.settings} settings`,
       'Found 1 output: Save Image'
     ],
-    // Milestone 12's Home (its Make an app was the click): no card to
-    // click again; straight on to the layout, as her card's button does.
-    artifact: opts.skipCard ? undefined : 'workflow',
+    artifact: 'workflow',
     pending: true
   })
   think(m, () => {
     flow.draft = draftFrom(source, false)
     flow.stage = 'workflow'
-    if (opts.skipCard) next()
   })
 }
 
@@ -1241,21 +1279,37 @@ export function chooseLayout(id: AppLayout): void {
  *  They appear on the app one by one as the agent picks them. */
 function proposeInputs(): void {
   const d = flow.draft!
-  const m = say({
-    role: 'agent',
-    text: `People change **4 things**. The other ${d.source.settings - 4} settings stay locked. Check or uncheck any of them and watch the app.`,
-    steps: [
-      'Picked the settings people need',
-      'Named them in plain words',
-      'Set limits from each node’s range',
-      'Turned the LoRA strength into 3 light presets'
-    ],
-    artifact: 'inputs',
-    pending: true
-  })
+  const n = d.fields.filter((f) => f.on).length
+  const m = flow.home
+    ? say({
+        role: 'agent',
+        text: `People change **${n} things**: ${d.fields
+          .filter((f) => f.on)
+          .map((f) => f.label.toLowerCase())
+          .join(', ')}. The rest of the graph stays locked. Uncheck any of them and watch the app.`,
+        steps: [
+          'Picked the settings people need',
+          'Named them in plain words',
+          'Set limits from each node’s range'
+        ],
+        artifact: 'inputs',
+        pending: true
+      })
+    : say({
+        role: 'agent',
+        text: `People change **4 things**. The other ${d.source.settings - 4} settings stay locked. Check or uncheck any of them and watch the app.`,
+        steps: [
+          'Picked the settings people need',
+          'Named them in plain words',
+          'Set limits from each node’s range',
+          'Turned the LoRA strength into 3 light presets'
+        ],
+        artifact: 'inputs',
+        pending: true
+      })
   flow.fieldsShown = 0
   const grow = (): void => {
-    if (flow.fieldsShown >= 4) return
+    if (flow.fieldsShown >= (flow.home ? n : 4)) return
     flow.fieldsShown++
     setTimeout(grow, 450)
   }
@@ -1483,11 +1537,12 @@ export function send(text: string): void {
 export function suggestions(): string[] {
   switch (flow.stage) {
     case 'inputs':
-      return ['Also let people change the seed']
+      // Home's workflows have no seed to offer (milestone 12).
+      return flow.home ? [] : ['Also let people change the seed']
     case 'look':
       return ['Make it light and editorial', 'Use the Nike brand kit']
     case 'preview':
-      return ['Publish it', 'Rename it to Packshot light']
+      return flow.home ? ['Publish it'] : ['Publish it', 'Rename it to Packshot light']
     default:
       return []
   }

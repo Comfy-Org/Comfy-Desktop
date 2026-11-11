@@ -9,7 +9,7 @@ import { activeInstance, hostActions, proto, toast } from '../../useProto'
 import { creditsOut, shownCredits } from '../../account'
 import type { ProtoInstance } from '../../mock'
 import { firstTime } from '../userStates/userState'
-import { flow, startFrom } from '../../appFlow'
+import { flow, startFrom, type Field, type HomeAppDraft } from '../../appFlow'
 import type { createCanvas } from '../graph/canvasData'
 import { createNode, type Link } from '../graph/canvasData'
 
@@ -852,9 +852,56 @@ export function makeAppFromResult(): void {
       model: graphModel.value,
       lastRun: 'Just now'
     },
-    // Its Make an app was the click: her builder skips its own card.
-    { skipCard: true }
+    // Its Make an app was the click: her builder skips its own card, and
+    // the app is this workflow's.
+    { home: appDraft() }
   )
+}
+
+/** What people change in this chat's workflow, read off its nodes: an
+ *  image input, the prompt, and each node's choices (not the model, the
+ *  seed or the output's format). */
+function appDraft(): HomeAppDraft {
+  const nodes = agentCanvas(homeAgent.title)?.nodes ?? []
+  const fields: Field[] = []
+  nodes.forEach((n, i) => {
+    if (n.kind === 'output') return
+    const node = `${n.title} #${i + 1}`
+    if (n.kind === 'image')
+      fields.push({ id: 'image', label: 'Image', kind: 'image', node, on: true, accept: 'image' })
+    if (n.kind === 'prompt')
+      fields.push({
+        id: 'prompt',
+        label: 'Prompt',
+        kind: 'text',
+        node,
+        on: true,
+        placeholder: 'Describe the picture'
+      })
+    for (const c of n.controls)
+      if ((c.kind === 'seg' || c.kind === 'combo') && c.key !== 'seed')
+        fields.push({
+          id: c.key,
+          label: c.name,
+          kind: 'choice',
+          node,
+          on: true,
+          options: c.options,
+          value: c.value,
+          control: 'select'
+        })
+  })
+  const names = fields.map((f) => `the ${f.label.toLowerCase()}`)
+  const changes =
+    names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? '')
+  return {
+    blurb:
+      agentGraph() === 'upscale'
+        ? 'Drop an image, get it back sharper.'
+        : 'Describe a picture, get it in a few seconds.',
+    fields,
+    changes
+  }
 }
 /** Back to this chat from Mar's builder. */
 export function leaveAppBuilder(): void {

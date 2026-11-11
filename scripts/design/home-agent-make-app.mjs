@@ -5,7 +5,8 @@ import { chromium } from 'playwright'
 /**
  * Milestone 12 · Make an app from the Home workflow card: Mar's app builder
  * opens with this chat's workflow loaded; the sidebar's chat row brings
- * you back. Files: make-app-01-card, -02-builder, -03-back.
+ * you back. Files: make-app-01-card, -02-builder, -02b-layout-picked,
+ * -03-back.
  *
  *   node scripts/design/home-agent-make-app.mjs [outDir] [baseUrl]
  *   (no Playwright browser installed: PW_CHANNEL=chrome node …)
@@ -45,6 +46,12 @@ await page.getByText(/Pick a layout/).waitFor({ timeout: 10000 })
 await page.waitForTimeout(900)
 await page.screenshot({ path: resolve(out, 'make-app-02-builder.png') })
 console.log('make-app-02-builder.png')
+// Pick a layout: the app beside it keeps this workflow's name and inputs.
+await page.getByRole('button', { name: 'Inputs left' }).click()
+await page.getByText(/People change/).waitFor({ timeout: 10000 })
+await page.waitForTimeout(2600)
+await page.screenshot({ path: resolve(out, 'make-app-02b-layout-picked.png') })
+console.log('make-app-02b-layout-picked.png')
 await page.getByRole('button', { name: 'Upscale images', exact: true }).click()
 await page
   .getByText(/Here's your workflow/)
