@@ -843,14 +843,18 @@ export function agentCanvas(workflow: string): ReturnType<typeof createCanvas> |
 export function makeAppFromResult(): void {
   if (homeAgent.busy) return
   homeAgent.builder = true
-  startFrom({
-    name: homeAgent.title,
-    thumbId: graphThumbId(),
-    nodes: graphNodes.value,
-    settings: agentGraph() === 'upscale' ? 2 : 8,
-    model: graphModel.value,
-    lastRun: 'Just now'
-  })
+  startFrom(
+    {
+      name: homeAgent.title,
+      thumbId: graphThumbId(),
+      nodes: graphNodes.value,
+      settings: agentGraph() === 'upscale' ? 2 : 8,
+      model: graphModel.value,
+      lastRun: 'Just now'
+    },
+    // Its Make an app was the click: her builder skips its own card.
+    { skipCard: true }
+  )
 }
 /** Back to this chat from Mar's builder. */
 export function leaveAppBuilder(): void {

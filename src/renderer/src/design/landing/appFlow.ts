@@ -1111,7 +1111,7 @@ export function startNew(prompt: string): void {
 }
 
 /** Start from a workflow you already trust. */
-export function startFrom(source: SourceWorkflow): void {
+export function startFrom(source: SourceWorkflow, opts: { skipCard?: boolean } = {}): void {
   resetFlow()
   open()
   say({ role: 'user', text: `Make an app from ${source.name}` })
@@ -1122,12 +1122,15 @@ export function startFrom(source: SourceWorkflow): void {
       `Read ${source.nodes} nodes and ${source.settings} settings`,
       'Found 1 output: Save Image'
     ],
-    artifact: 'workflow',
+    // Milestone 12's Home (its Make an app was the click): no card to
+    // click again; straight on to the layout, as her card's button does.
+    artifact: opts.skipCard ? undefined : 'workflow',
     pending: true
   })
   think(m, () => {
     flow.draft = draftFrom(source, false)
     flow.stage = 'workflow'
+    if (opts.skipCard) next()
   })
 }
 
