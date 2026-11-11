@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { ArrowUpRight, Download, ImagePlus, RefreshCw, Workflow } from 'lucide-vue-next'
 import Button from '../../ui/Button.vue'
 import MarItem from '../pages/MarItem.vue'
@@ -24,8 +24,8 @@ import {
  * not selectable), larger than on her pages. It ends the agent's reply.
  *  - Asset ("create …"): the picture; MarItem's own "Generating · NN%"
  *    chip while it runs; ⋯ holds Save to Assets and Open workflow, as on
- *    Assets; Regenerate (with its cost on Cloud) and Download under it,
- *    variants as a strip between. A click opens Mar's AssetDetail viewer.
+ *    Assets; one row under it: the variants (from two on) left, Regenerate
+ *    (its cost on Cloud) and Download right. A click opens Mar's AssetDetail viewer.
  *  - Workflow ("build …", Alex's demo): her Workflows card, a graph cover
  *    (MiniGraph); a click, or ⋯ › Open in ComfyUI, is the way in. No
  *    Regenerate or Download: those are an asset's.
@@ -42,6 +42,51 @@ const shown = computed(() => r.variants[r.pick])
 const saved = computed(() => r.saved.includes(r.pick))
 const busy = computed(() => r.progress !== null)
 const isWorkflow = computed(() => r.kind === 'workflow')
+// A regenerate in flight (the first picture is the card's own chip).
+const pending = computed(() => busy.value && r.variants.length > 0)
+const showStrip = computed(() => r.variants.length + (pending.value ? 1 : 0) > 1)
+
+// Arrow keys move along the strip (roving tabindex) and pick as they go.
+const strip = ref<HTMLElement>()
+function onStripKey(e: KeyboardEvent): void {
+  const last = r.variants.length - 1
+  const to =
+    e.key === 'ArrowRight'
+      ? Math.min(last, r.pick + 1)
+      : e.key === 'ArrowLeft'
+        ? Math.max(0, r.pick - 1)
+        : e.key === 'Home'
+          ? 0
+          : e.key === 'End'
+            ? last
+            : -1
+  if (to < 0) return
+  e.preventDefault()
+  pickVariant(r, to)
+  void nextTick(() => strip.value?.querySelectorAll<HTMLElement>('button')[to]?.focus())
+}
+// More variants than room (the panel): a soft fade on the cut edge.
+const edge = ref({ start: false, end: false })
+function measure(): void {
+  const el = strip.value
+  if (!el) return
+  edge.value = {
+    start: el.scrollLeft > 1,
+    end: el.scrollLeft + el.clientWidth < el.scrollWidth - 1
+  }
+}
+// A new variant lands picked: keep it in view when the strip scrolls.
+watch(
+  () => [r.pick, r.variants.length, pending.value],
+  () =>
+    void nextTick(() => {
+      strip.value
+        ?.querySelector(pending.value ? '.is-pending' : '.is-on')
+        ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      measure()
+    })
+)
+watch(showStrip, () => void nextTick(measure))
 
 const meta = computed(() =>
   isWorkflow.value
@@ -100,20 +145,40 @@ function openWorkflow(): void {
       <template v-if="isWorkflow" #media><MiniGraph /></template>
     </MarItem>
 
-    <template v-if="!isWorkflow">
-      <!-- Variants: the same workflow, new seeds. A click shows one large. -->
-      <div v-if="r.variants.length > 1" class="ha-result-strip" aria-label="Variants">
+    <!-- One row under the card: variants left, Regenerate and Download
+         right. The strip only once there's a second variant (or one is on
+         its way); a single result keeps just the actions. -->
+    <div v-if="!isWorkflow" class="ha-result-row">
+      <div
+        v-if="showStrip"
+        ref="strip"
+        class="ha-result-strip"
+        role="group"
+        aria-label="Variants"
+        :class="[edge.start && 'is-cut-start', edge.end && 'is-cut-end']"
+        @keydown="onStripKey"
+        @scroll="measure"
+      >
         <button
           v-for="(v, i) in r.variants"
           :key="i"
           type="button"
+          class="ha-result-thumb"
+          :class="i === r.pick && 'is-on'"
+          :tabindex="i === r.pick ? 0 : -1"
           :aria-pressed="i === r.pick"
           :aria-label="`Variant ${i + 1}`"
-          :class="i === r.pick && 'is-on'"
           @click="pickVariant(r, i)"
         >
           <img :src="v" alt="" />
         </button>
+        <!-- The variant on its way: fills in, and is picked, when it lands. -->
+        <span
+          v-if="pending"
+          class="ha-result-thumb is-pending"
+          role="img"
+          :aria-label="`Variant ${r.variants.length + 1}, generating`"
+        />
       </div>
       <div class="ha-result-actions">
         <Button
@@ -123,9 +188,9 @@ function openWorkflow(): void {
           :title="r.cloud ? 'Same workflow, new seed · about 6 credits' : 'Same workflow, new seed'"
           @click="regenerateResult(r)"
         >
-          <RefreshCw :size="13" />Regenerate<span v-if="r.cloud" class="ha-result-cost"
-            >~6 credits</span
-          >
+          <RefreshCw :size="13" :class="pending && 'ha-spin'" />{{
+            pending ? 'Regenerating' : 'Regenerate'
+          }}<span v-if="r.cloud && !pending" class="ha-result-cost">~6 credits</span>
         </Button>
         <Button
           variant="ghost"
@@ -138,7 +203,7 @@ function openWorkflow(): void {
           <Download :size="14" />
         </Button>
       </div>
-    </template>
+    </div>
   </div>
 
   <!-- Mar's asset viewer; its Open workflow leads into ComfyUI. -->
@@ -174,48 +239,121 @@ function openWorkflow(): void {
 .ha-result :deep(.mar-item .mar-item-name) {
   font-size: var(--text-body, 14px);
 }
+.ha-result-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: 34rem;
+}
+/* Variants: small, so they read as takes on this result, not more results. */
 .ha-result-strip {
   display: flex;
-  gap: 6px;
+  min-width: 0;
+  gap: 8px;
+  padding: 4px; /* room for the selected ring */
+  margin: -4px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
-.ha-result-strip button {
-  width: 52px;
+.ha-result-strip.is-cut-start {
+  mask-image: linear-gradient(to right, transparent, #000 24px);
+}
+.ha-result-strip.is-cut-end {
+  mask-image: linear-gradient(to left, transparent, #000 24px);
+}
+.ha-result-strip.is-cut-start.is-cut-end {
+  mask-image: linear-gradient(to right, transparent, #000 24px calc(100% - 24px), transparent);
+}
+/* Mar's prefix: the shell's button reset otherwise wins (size, radius). */
+:root .proto-ui.proto-ui.proto-ui .ha-result-thumb,
+.ha-result-thumb {
+  flex: none;
+  width: 64px;
   height: 40px;
+  padding: 0;
+  border: 0;
   overflow: hidden;
-  border-radius: 8px;
+  /* A step under the card's picture (--radius-card). */
+  border-radius: calc(var(--radius-control) - 2px);
   opacity: 0.6;
   outline: none;
-  transition: opacity 150ms ease;
+  transition:
+    opacity 150ms ease,
+    box-shadow 150ms ease;
 }
-.ha-result-strip button:hover,
-.ha-result-strip button.is-on {
+.ha-result-thumb:hover,
+.ha-result-thumb:focus-visible,
+.ha-result-thumb.is-on {
   opacity: 1;
 }
-.ha-result-strip button.is-on {
-  box-shadow: 0 0 0 2px var(--color-base-foreground);
+/* Selected: a ring off the image, the gap in the page colour. */
+.ha-result-thumb.is-on {
+  box-shadow:
+    0 0 0 2px var(--color-content-background),
+    0 0 0 4px var(--color-base-foreground);
 }
-.ha-result-strip button:focus-visible {
-  box-shadow: 0 0 0 2px var(--color-border-focus);
+.ha-result-thumb:focus-visible {
+  box-shadow:
+    0 0 0 2px var(--color-content-background),
+    0 0 0 4px var(--color-border-focus);
 }
-.ha-result-strip img {
+.ha-result-thumb img {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
+/* On its way: Mar's skeleton sheen (pages/MarPage .mar-sk). */
+.ha-result-thumb.is-pending {
+  opacity: 1;
+  background: linear-gradient(
+      100deg,
+      transparent 30%,
+      color-mix(in oklch, var(--color-base-foreground) 6%, transparent) 50%,
+      transparent 70%
+    )
+    color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
+  background-size: 250% 100%;
+  animation: ha-shimmer 1.4s linear infinite;
+}
+@keyframes ha-shimmer {
+  to {
+    background-position: -150% 0;
+  }
+}
+.ha-spin {
+  animation: ha-spin 1s linear infinite;
+}
+@keyframes ha-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ha-result-thumb.is-pending,
+  .ha-spin {
+    animation: none;
+  }
+}
 .ha-result-actions {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 4px;
+  margin-left: auto;
 }
 .ha-result-cost {
   margin-left: 2px;
   color: var(--color-subtle-foreground);
 }
-.is-compact :deep(.mar-item) {
+.is-compact .ha-result-row {
   max-width: none;
 }
-.is-compact .ha-result-strip button {
-  width: 44px;
-  height: 34px;
+/* The panel is narrow: the cost stays in Regenerate's tooltip. */
+.is-compact .ha-result-cost {
+  display: none;
+}
+.is-compact :deep(.mar-item) {
+  max-width: none;
 }
 </style>
