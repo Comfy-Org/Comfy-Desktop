@@ -54,6 +54,15 @@ const greeting = computed(() => {
   return first.value ? `Welcome back, ${first.value}. Let's create!` : "Let's create!"
 })
 
+// Composer: each variant says what the box does.
+const subtitle = computed(() =>
+  !paletteOn.value || palette.composer === 'agent'
+    ? 'Describe it in your own words. The agent builds a workflow and makes the first result.'
+    : palette.composer === 'hybrid'
+      ? 'Describe it and the agent makes it. Use ↑↓ to reach apps and your work.'
+      : 'Describe it, or search apps, your work and help.'
+)
+
 // B · starter prompts: a click fills the composer, it never sends.
 const STARTERS = [
   {
@@ -142,7 +151,7 @@ function openCloud(): void {
       <div class="flex flex-1 flex-col justify-center pt-16">
         <Greeting :text="greeting" class="mar-greeting" />
         <p v-if="firstTime" class="-mt-3 mb-5 text-center text-ui text-muted-foreground">
-          Describe it in your own words. The agent builds a workflow and makes the first result.
+          {{ subtitle }}
         </p>
         <div
           ref="slot"

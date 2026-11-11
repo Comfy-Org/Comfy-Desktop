@@ -94,6 +94,15 @@ for (const [tag, label] of [
     await shot(page, 'row-build-changed')
     await ctx.close()
   }
+  // P3 on My Local 1 (returning): the app's run, no credits on Regenerate.
+  if (tag === 'p3') {
+    const { ctx, page } = await fresh([label, 'Returning'])
+    await type(page, TREE)
+    await page.keyboard.press('Enter')
+    await page.getByText(/Ran Text to image/).waitFor({ timeout: 10000 })
+    await shot(page, 'router-result-local', 500)
+    await ctx.close()
+  }
   // Out of credits (Agent state): P3's best match is Top up.
   {
     const { ctx, page } = await fresh([label, 'New', 'Out of credits'])

@@ -35,12 +35,15 @@ import {
 const {
   result: r,
   compact = false,
-  onWorkflow
+  onWorkflow,
+  cost = 6
 } = defineProps<{
   result: HomeAgentResult
   compact?: boolean
   /** Open workflow, when it isn't this chat's (the palette's quick run). */
   onWorkflow?: () => void
+  /** Regenerate's Cloud credits: the agent's workflow ~6; an app's own. */
+  cost?: number
 }>()
 const toWorkflow = (): void => (onWorkflow ? onWorkflow() : showResultWorkflow())
 
@@ -193,12 +196,16 @@ function openWorkflow(): void {
           variant="secondary"
           size="sm"
           :disabled="busy"
-          :title="r.cloud ? 'Same workflow, new seed · about 6 credits' : 'Same workflow, new seed'"
+          :title="
+            r.cloud ? `Same workflow, new seed · about ${cost} credits` : 'Same workflow, new seed'
+          "
           @click="regenerateResult(r)"
         >
           <RefreshCw :size="13" :class="pending && 'ha-spin'" />{{
             pending ? 'Regenerating' : 'Regenerate'
-          }}<span v-if="r.cloud && !pending" class="ha-result-cost">~6 credits</span>
+          }}<span v-if="r.cloud && !pending" class="ha-result-cost"
+            >~{{ cost }} credit{{ cost === 1 ? '' : 's' }}</span
+          >
         </Button>
         <Button
           variant="ghost"

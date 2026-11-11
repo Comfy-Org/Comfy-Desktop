@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowDown, ArrowUp, CornerDownLeft } from 'lucide-vue-next'
 import '../search/search.css'
 import { buildFor, cycleBuild, palette, rowsFor, whereText, type Row } from './palette'
@@ -30,6 +30,19 @@ watch(
   () => (palette.active = router.value && typing.value ? 0 : -1),
   { immediate: true }
 )
+
+// Under the box's full height: Mar's box (marShell.css) opens to three
+// lines, up to six, over what's below, so the slot's height isn't its own.
+const root = ref<HTMLElement>()
+const top = ref(60)
+let seen: ResizeObserver | undefined
+onMounted(() => {
+  const box = root.value?.parentElement?.querySelector<HTMLElement>('.mar-prompt')
+  if (!box) return
+  seen = new ResizeObserver(() => (top.value = box.offsetHeight + 6))
+  seen.observe(box)
+})
+onBeforeUnmount(() => seen?.disconnect())
 
 const list = ref<HTMLElement>()
 watch(
@@ -79,7 +92,13 @@ const optionId = (i: number): string => `ha-pal-opt-${i}`
 </script>
 
 <template>
-  <div v-if="palette.open" class="mar-search ha-pal" @mousedown.prevent>
+  <span ref="root" hidden />
+  <div
+    v-if="palette.open"
+    class="mar-search ha-pal"
+    :style="{ top: `${top}px` }"
+    @mousedown.prevent
+  >
     <div
       id="ha-pal-list"
       ref="list"
@@ -149,7 +168,6 @@ const optionId = (i: number): string => `ha-pal-opt-${i}`
 /* Under the prompt box, its width; Mar's search palette's surface. */
 .mar-search.ha-pal {
   position: absolute;
-  top: calc(100% + 6px);
   right: 0;
   left: 0;
   z-index: 30;

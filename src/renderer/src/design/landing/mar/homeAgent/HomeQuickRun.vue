@@ -60,6 +60,7 @@ function back(): void {
     <div v-if="run.result" class="mt-5">
       <HomeAgentResult
         :result="run.result"
+        :cost="run.credits"
         :on-workflow="() => hostActions.launch(run.build, run.result!.title)"
       />
     </div>
