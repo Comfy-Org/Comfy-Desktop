@@ -108,7 +108,7 @@ import type { Template } from '../../mock'
 import AgentPanel from './AgentPanel.vue'
 import McpSetupModal from '../mcp/McpSetupModal.vue'
 import HomeAgentPanel from '../homeAgent/HomeAgentPanel.vue'
-import { homeAgent } from '../homeAgent/homeAgent'
+import { homeAgent, treeCanvas } from '../homeAgent/homeAgent'
 import { can as milestoneCan } from '../../milestones'
 import {
   CANVAS_GEOMETRY,
@@ -156,7 +156,11 @@ const { workflow = 'portrait-sun' } = defineProps<{ workflow?: string }>()
 
 const current = computed(() => graphStyle.id === 'current')
 const cg = computed(() => CANVAS_GEOMETRY[graphStyle.id])
-const start = createCanvas()
+// Milestone 12: the Home agent's tree gets its own graph (in its preview
+// and its tab); everything else opens Mar's portrait canvas.
+const seed = (w: string): ReturnType<typeof createCanvas> =>
+  (milestoneCan.value.homeAgent && treeCanvas(w)) || createCanvas()
+const start = seed(workflow)
 const sNodes = reactive<SNode[]>(start.nodes)
 const links = reactive<Link[]>(start.links)
 const groups = reactive<Group[]>(start.groups)
@@ -1590,7 +1594,9 @@ watch(shownWorkflow, () => {
   appEdited.value = false
   delete copiedTabs[proto.activeTab]
   engine.cancelAll()
-  const fresh = scratch.value ? { nodes: [], links: [], groups: [] } : createCanvas()
+  const fresh = scratch.value
+    ? { nodes: [], links: [], groups: [] }
+    : seed(shownWorkflow.value)
   sNodes.splice(0, sNodes.length, ...fresh.nodes)
   links.splice(0, links.length, ...fresh.links)
   groups.splice(0, groups.length, ...fresh.groups)

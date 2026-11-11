@@ -66,7 +66,10 @@ function parts(t: string): { text: string; bold: boolean }[] {
 </script>
 
 <template>
-  <div class="mar-agent relative flex h-full flex-col" :class="split && 'is-split'">
+  <div
+    class="mar-agent relative flex h-full flex-col"
+    :class="[split && 'is-split', split && !homeAgent.graphOpen && 'is-graph-closed']"
+  >
     <header class="flex h-14 shrink-0 items-center gap-2 px-6">
       <AgentChat :size="16" class="text-muted-foreground" />
       <h1 class="text-ui font-semibold">{{ homeAgent.title || 'Agent' }}</h1>
@@ -227,8 +230,10 @@ function parts(t: string): { text: string; bold: boolean }[] {
           </div>
         </form>
       </div>
-      <!-- Route D: the graph grows in beside the chat. -->
-      <HomeAgentGraph v-if="split" />
+      <!-- Route D: the graph grows in beside the chat; its ✕ closes it. -->
+      <Transition name="ha-graph">
+        <HomeAgentGraph v-if="split && homeAgent.graphOpen" />
+      </Transition>
     </template>
 
     <!-- Route C: Home moves into ComfyUI on its own, deliberately. -->
@@ -244,10 +249,37 @@ function parts(t: string): { text: string; bold: boolean }[] {
 
 <style scoped src="../agent/agentThread.css"></style>
 <style scoped>
-/* Route D: the chat keeps the left side; the graph takes the right. */
+/* Route D: the chat keeps the left side; the graph takes the right.
+   Closed, the chat widens back to the middle. Both as numbers (not auto),
+   so the change is a slide. */
 .is-split :deep(.max-w-180) {
   margin-left: 0;
   max-width: min(45rem, calc(54% - 3rem));
+  transition:
+    margin-left 500ms cubic-bezier(0.65, 0, 0.35, 1),
+    max-width 500ms cubic-bezier(0.65, 0, 0.35, 1);
+}
+.is-split.is-graph-closed :deep(.max-w-180) {
+  margin-left: calc((100% - min(45rem, 100%)) / 2);
+  max-width: 45rem;
+}
+.ha-graph-enter-active,
+.ha-graph-leave-active {
+  transition:
+    opacity 350ms ease,
+    translate 500ms cubic-bezier(0.65, 0, 0.35, 1);
+}
+.ha-graph-enter-from,
+.ha-graph-leave-to {
+  opacity: 0;
+  translate: 32px 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .is-split :deep(.max-w-180),
+  .ha-graph-enter-active,
+  .ha-graph-leave-active {
+    transition: none;
+  }
 }
 .ha-move {
   position: absolute;

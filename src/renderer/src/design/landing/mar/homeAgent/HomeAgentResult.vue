@@ -16,6 +16,7 @@ import {
   resultAsset,
   resultAssets,
   saveResult,
+  showResultWorkflow,
   type HomeAgentResult
 } from './homeAgent'
 
@@ -111,7 +112,7 @@ const lines = computed<MenuLine[]>(() =>
           disabled: saved.value || busy.value,
           run: () => saveResult(r)
         },
-        { label: 'Open workflow', icon: Workflow, run: openResultWorkflow }
+        { label: 'Open workflow', icon: Workflow, run: showResultWorkflow }
       ]
 )
 
@@ -124,7 +125,7 @@ function download(): void {
 }
 function openWorkflow(): void {
   viewing.value = false
-  openResultWorkflow()
+  showResultWorkflow()
 }
 </script>
 

@@ -9,6 +9,8 @@ import { activeInstance, hostActions, proto, toast } from '../../useProto'
 import { shownCredits } from '../../account'
 import type { ProtoInstance } from '../../mock'
 import { firstTime } from '../userStates/userState'
+import type { createCanvas } from '../graph/canvasData'
+import { createNode, type Link } from '../graph/canvasData'
 
 /**
  * DES-1328 Homepage Agent (milestone 12, Alex's prototype on Mar's New UI).
@@ -156,7 +158,12 @@ export const homeAgent = reactive({
   starting: '',
   /** Routes C and D: Home is moving into ComfyUI (a fade, or the graph
    *  preview zooming to fill the window). */
-  moving: null as null | 'fade' | 'zoom'
+  moving: null as null | 'fade' | 'zoom',
+  /** Route D: the graph beside the chat is showing (its ✕ closes it; the
+   *  asset card's ⋯ › Open workflow brings it back). */
+  graphOpen: true,
+  /** Bumped to pulse the graph when Open workflow finds it already open. */
+  graphPulse: 0
 })
 
 watch(
@@ -316,6 +323,7 @@ export function resetHomeAgent(): void {
   homeAgent.handoff = false
   homeAgent.starting = ''
   homeAgent.moving = null
+  homeAgent.graphOpen = true
 }
 
 function goFullScreen(): void {
@@ -325,9 +333,13 @@ function goFullScreen(): void {
 }
 
 /** The workflow the mock canvas shows (MarGraph's default): the step
- *  list, the result card and the graph agree on it. */
+ *  list, the result card and the graph agree on it. A tree (an image, not
+ *  a "build") gets its own three: Prompt → Generate → Output (treeCanvas). */
 const WORKFLOW = { nodes: 6, model: 'Nano Banana Pro' } as const
-export const WIRED_STEP = `Wired ${WORKFLOW.nodes} nodes`
+const isTreeGraph = (): boolean => homeAgent.subject === 'tree' && homeAgent.kind === 'asset'
+export const graphNodes = computed(() => (isTreeGraph() ? 3 : WORKFLOW.nodes))
+const wiredStep = (): string => `Wired ${graphNodes.value} nodes`
+const isWiredStep = (s: string): boolean => /^Wired \d+ nodes$/.test(s)
 
 /** Home's composer: the agent takes it from here. Never blocked: what's
  *  missing becomes a card in a full-screen thread, before any hand-off,
@@ -425,7 +437,7 @@ function run(): void {
       : homeAgent.subject === 'tree'
         ? `Picked text-to-image with ${WORKFLOW.model}`
         : `Picked ${WORKFLOW.model} and a relight step`,
-    WIRED_STEP
+    wiredStep()
   ]
   const runSteps = [
     `Test run on ${build.name} · 14 s${cloud ? ' · 6 credits' : ''}`,
@@ -683,6 +695,55 @@ export function openResultWorkflow(): void {
   openHomeAgentInComfy()
 }
 
+/**
+ * The asset card's ⋯ › Open workflow (and its viewer's). Route D, full
+ * screen: the graph beside the chat is the workflow, so it comes back if
+ * closed, or pulses if it's already there. Elsewhere, as before.
+ */
+export function showResultWorkflow(): void {
+  if (homeAgent.route === 'split' && !homeAgent.handoff && proto.page === 'agent') {
+    if (homeAgent.graphOpen) homeAgent.graphPulse++
+    else homeAgent.graphOpen = true
+    return
+  }
+  openResultWorkflow()
+}
+
+const TREE_PROMPT =
+  'An old oak alone on a hillside at golden hour, low sun through the leaves, soft haze over the valley, wide landscape, natural colour'
+
+/** The tree's graph, for the agent's own MarGraph (the route D preview and
+ *  ComfyUI's tab of this chat): the oak lands in Output once it has run.
+ *  Undefined for anything else, which keeps Mar's canvas. */
+export function treeCanvas(workflow: string): ReturnType<typeof createCanvas> | undefined {
+  if (!isTreeGraph() || workflow !== homeAgent.title) return undefined
+  const prompt = createNode('prompt', 40, 60, 'prompt')
+  prompt.text = TREE_PROMPT
+  const gen = createNode('generate', 400, 60, 'gen')
+  gen.title = 'Generate'
+  // No picture of its own: the oak twice reads as a mistake (as in Mar's).
+  gen.image = undefined
+  const aspect = gen.controls.find((c) => c.kind === 'seg' && c.key === 'aspect')
+  if (aspect && aspect.kind === 'seg') aspect.value = '16:9'
+  gen.chip = '16:9 · 1K'
+  const out = createNode('output', 780, 60, 'out')
+  out.image = treeSrc
+  out.chip = 'Last run'
+  out.w = 380
+  out.body = 214
+  const link = (from: string, to: string): Link => ({
+    id: `${from}>${to}:0`,
+    from,
+    out: 0,
+    to,
+    in: 0
+  })
+  return {
+    nodes: [prompt, gen, out],
+    links: [link('prompt', 'gen'), link('gen', 'out')],
+    groups: []
+  }
+}
 /** Setup card › Sign in: the browser hand-off, then straight back. */
 export function signInHomeAgent(): void {
   proto.signedIn = true
@@ -735,10 +796,11 @@ export const GRAPH_NODES = WORKFLOW.nodes
 export const GRAPH_MODEL = WORKFLOW.model
 export const buildProgress = computed(() => {
   const ran = homeAgent.messages.some((m) => m.result)
-  const m = homeAgent.messages.find((x) => x.steps?.includes(WIRED_STEP))
-  if (!m) return { nodes: ran ? GRAPH_NODES : 0, wired: ran, ran }
+  const all = graphNodes.value
+  const m = homeAgent.messages.find((x) => x.steps?.some(isWiredStep))
+  if (!m) return { nodes: ran ? all : 0, wired: ran, ran }
   const done = m.pending ? (m.shown ?? 0) : m.steps!.length
-  const at = m.steps!.indexOf(WIRED_STEP) + 1
+  const at = m.steps!.findIndex(isWiredStep) + 1
   const wired = done >= at
-  return { nodes: wired ? GRAPH_NODES : Math.floor((done / at) * GRAPH_NODES), wired, ran }
+  return { nodes: wired ? all : Math.floor((done / at) * all), wired, ran }
 })
