@@ -7,7 +7,6 @@ import MarRunOn from '../runOn/MarRunOn.vue'
 import HomeAgentGraph from './HomeAgentGraph.vue'
 import HomeAgentResult from './HomeAgentResult.vue'
 import { activeInstance, toast } from '../../useProto'
-import { goModeHome } from '../modes/home'
 import {
   buildProgress,
   continueInComfy,
@@ -20,7 +19,8 @@ import {
   pickCloud,
   replyHomeAgent,
   setUpLocal,
-  signInHomeAgent
+  signInHomeAgent,
+  startHomeAgent
 } from './homeAgent'
 
 /**
@@ -38,6 +38,15 @@ const fold = (id: number): void => {
   unfolded.value = unfolded.value.includes(id)
     ? unfolded.value.filter((x) => x !== id)
     : [...unfolded.value, id]
+}
+
+const startBox = ref<HTMLTextAreaElement | null>(null)
+// A new chat opens ready to type.
+watch(startBox, (el) => el?.focus())
+function start(): void {
+  if (!text.value.trim()) return
+  startHomeAgent(text.value)
+  text.value = ''
 }
 
 function send(): void {
@@ -96,12 +105,36 @@ function parts(t: string): { text: string; bold: boolean }[] {
       </span>
     </header>
 
+    <!-- New chat (sidebar): Mar's agent start, in her words, with this
+         chat's composer; sending starts the chat here. -->
     <div
       v-if="!homeAgent.messages.length"
-      class="flex flex-1 flex-col items-center justify-center gap-3"
+      class="flex flex-1 flex-col items-center justify-center px-6 pb-24"
     >
-      <p class="text-ui text-muted-foreground">Start a chat from Home.</p>
-      <Button variant="secondary" size="sm" @click="goModeHome('create')">Go to Home</Button>
+      <h2 class="mb-6 text-center text-display font-semibold tracking-[-0.02em]">
+        What do you want to make?
+      </h2>
+      <!-- max-w-180's width, without the split's margin rule (it would
+           push this centred box off the heading). -->
+      <form class="mar-composer w-full max-w-[45rem]" @submit.prevent="start()">
+        <textarea
+          ref="startBox"
+          v-model="text"
+          rows="2"
+          placeholder="Describe an image, or a workflow to build…"
+          class="w-full resize-none bg-transparent text-ui outline-none placeholder:text-subtle-foreground"
+          @keydown.enter.exact.prevent="start()"
+        />
+        <div class="flex items-center justify-between">
+          <span class="flex items-center gap-1.5 text-ui text-subtle-foreground"
+            >Runs on <MarRunOn
+          /></span>
+          <button type="submit" class="mar-send" :disabled="!text.trim()" aria-label="Send">
+            <ArrowUp :size="15" />
+          </button>
+        </div>
+      </form>
+      <p class="mt-2.5 text-ui text-subtle-foreground">{{ costLine(activeInstance) }}</p>
     </div>
 
     <template v-else>

@@ -38,6 +38,7 @@ import {
 } from '../../useProto'
 import { agent, resetAgent } from '../../agent'
 import { flow, resetFlow } from '../../appFlow'
+import { newHomeAgentChat } from '../homeAgent/homeAgent'
 import { can, landingPage } from '../../milestones'
 import { PROJECTS, TEMPLATES, thumb } from '../../mock'
 import { FAVORITES_ON, favorites } from '../favorites'
@@ -176,6 +177,8 @@ const RECENT_CHATS = [
 function newChat(): void {
   resetAgent()
   resetFlow()
+  // Milestone 12: a fresh Home agent chat, its empty state (Alex 11-11).
+  if (can.value.homeAgent) newHomeAgentChat()
   go('agent')
 }
 </script>

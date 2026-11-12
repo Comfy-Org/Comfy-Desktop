@@ -12,6 +12,7 @@ import {
   ZoomIn
 } from 'lucide-vue-next'
 import { ComfyAssets, ComfyTemplate, ComfyWorkflow } from '../icons/comfyIcons'
+import { AgentChat } from '../icons/agentChat'
 import { can } from '../../milestones'
 import { creditsOut } from '../../account'
 import { CLOUD_ASSETS, WORKFLOWS, thumb, type ProtoInstance } from '../../mock'
@@ -29,6 +30,7 @@ import { goModeHome } from '../modes/home'
 import {
   homeAgent,
   homeAgentFullScreen,
+  newHomeAgentChat,
   quickRunResult,
   saved,
   startHomeAgent,
@@ -216,6 +218,19 @@ const RECENT_ASSET = CLOUD_ASSETS[0]!
 /** Empty focus: quick actions, then your recent things. */
 function emptyRows(): Row[] {
   return [
+    // Alex 11-11: the agent is one of the quick actions too, first (Jo's
+    // goal is agent activation). It opens a new, empty agent chat.
+    {
+      key: 'qa-agent',
+      group: 'Quick actions',
+      label: 'Chat with the agent',
+      sub: 'Builds and runs workflows for you',
+      icon: AgentChat,
+      run: () => {
+        newHomeAgentChat()
+        homeAgentFullScreen()
+      }
+    },
     {
       key: 'qa-image',
       group: 'Quick actions',

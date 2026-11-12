@@ -99,7 +99,14 @@ const ARTIFACT_LABEL: Record<string, string> = {
     <header class="flex h-14 shrink-0 items-center gap-2 px-6">
       <AgentChat :size="16" class="text-muted-foreground" />
       <h1 class="text-sm font-semibold">Agent</h1>
-      <Button v-if="!empty" variant="ghost" size="sm" class="ml-auto" @click="newChat">
+      <!-- Milestone 12: New chat lives in the sidebar only (Alex 11-11). -->
+      <Button
+        v-if="!empty && !can.homeAgent"
+        variant="ghost"
+        size="sm"
+        class="ml-auto"
+        @click="newChat"
+      >
         <Plus :size="14" />New chat
       </Button>
     </header>

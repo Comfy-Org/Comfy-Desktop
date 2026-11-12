@@ -73,9 +73,15 @@ const fields = computed(() =>
   font-size: var(--text-ui);
 }
 .ha-ab-frame {
+  display: flex;
   min-height: 0;
   flex: 1;
+  flex-direction: column;
   overflow: auto;
+}
+/* The app page reaches the panel's bottom (Alex 11-11: no blank band). */
+.ha-ab-frame > :deep(.mar-app-page) {
+  flex: 1 0 auto;
 }
 .ha-ab-enter-active {
   transition:

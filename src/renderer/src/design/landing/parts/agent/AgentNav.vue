@@ -7,7 +7,12 @@ import { flow, resetFlow } from '../../appFlow'
 import { go, toast } from '../../useProto'
 import { goModeHome } from '../../mar/modes/home'
 import { can } from '../../milestones'
-import { homeAgent, leaveAppBuilder, resetHomeAgent } from '../../mar/homeAgent/homeAgent'
+import {
+  homeAgent,
+  homeAgentFullScreen,
+  leaveAppBuilder,
+  newHomeAgentChat
+} from '../../mar/homeAgent/homeAgent'
 
 /** Sidebar in Agent mode: a new chat, and recent chats. */
 const current = computed(() =>
@@ -22,10 +27,11 @@ const RECENT = [
   'Upscale Porsche renders to 4K'
 ]
 function newChat(): void {
-  // Milestone 12: a new chat starts on Home's composer.
+  // Milestone 12: an empty agent chat, its composer ready (Alex 11-11;
+  // it used to land on Home).
   if (can.value.homeAgent) {
-    resetHomeAgent()
-    goModeHome('create')
+    newHomeAgentChat()
+    homeAgentFullScreen()
     return
   }
   resetAgent()

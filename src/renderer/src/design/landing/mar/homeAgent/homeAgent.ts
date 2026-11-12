@@ -327,6 +327,11 @@ function titleFor(prompt: string): string {
   return t.charAt(0).toUpperCase() + t.slice(1)
 }
 
+/** Sidebar › New chat: an empty chat, full screen, its composer ready. */
+export function newHomeAgentChat(): void {
+  resetHomeAgent()
+}
+
 export function resetHomeAgent(): void {
   homeAgent.messages = []
   homeAgent.title = ''
@@ -784,9 +789,7 @@ export function openResultWorkflow(): void {
 
 /** Routes with the graph beside the chat: D (there from the start) and
  *  B (Alex 11-11: closed until Show workflow or ⋯ › Open workflow). */
-export const sidePanel = computed(
-  () => homeAgent.route === 'split' || homeAgent.route === 'result'
-)
+export const sidePanel = computed(() => homeAgent.route === 'split' || homeAgent.route === 'result')
 
 /** Route B's Show workflow / Hide workflow under the latest result. */
 export function toggleResultWorkflow(): void {
