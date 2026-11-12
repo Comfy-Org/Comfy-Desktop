@@ -11,7 +11,7 @@ import {
 import Button from '../../ui/Button.vue'
 import MarItem from '../pages/MarItem.vue'
 import type { MenuLine } from '../pages/menu'
-import HomeAgentGraphThumb from './HomeAgentGraphThumb.vue'
+import WorkflowCover from '../brand/WorkflowCover.vue'
 import AssetDetail from '../assets/AssetDetail.vue'
 import { saveFile } from '../assets/saveFile'
 import {
@@ -39,8 +39,8 @@ import {
  *    chip while it runs; ⋯ holds Save to Assets and Open workflow, as on
  *    Assets; one row under it: the variants (from two on) left, Regenerate
  *    (its cost on Cloud) and Download right. A click opens Mar's AssetDetail viewer.
- *  - Workflow ("build …", Alex's demo): her Workflows card, this chat's
- *    graph as its cover (HomeAgentGraphThumb); under it, Open in ComfyUI
+ *  - Workflow ("build …", Alex's demo): her Workflows card, with Mar's
+ *    tilted-canvas WorkflowCover (as on Recently used); under it, Open in ComfyUI
  *    and Make an app in the asset's row. A click, or ⋯ › Open in ComfyUI,
  *    is a way in too. No Regenerate or Download: those are an asset's.
  * `compact`: ComfyUI's Agent panel.
@@ -186,8 +186,8 @@ function openWorkflow(): void {
       :lines="lines"
       @open="open"
     >
-      <!-- The same graph as beside it (route D) and in ComfyUI's tab. -->
-      <template v-if="isWorkflow" #media><HomeAgentGraphThumb /></template>
+      <!-- Mar's workflow cover, as on Home's Recently used (Alex 11-11). -->
+      <template v-if="isWorkflow" #media><WorkflowCover :name="r.title" /></template>
     </MarItem>
 
     <!-- Workflow: the same row as the asset's, Open in ComfyUI first (as
