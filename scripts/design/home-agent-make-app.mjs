@@ -89,6 +89,29 @@ async function build(page, route) {
     (await page.getByRole('button', { name: 'Workflows · 2 · Apps · 1' }).count()) === 1
   )
   await shot(page, `${route}-layout`)
+  // A message the builder doesn't act on is answered, and a look request
+  // is remembered for the Look step (reviewer and driver, 6d85ad15).
+  const c = page.locator('.mar-composer textarea').last()
+  await c.fill('use a dark theme')
+  await c.press('Enter')
+  await page
+    .getByText(/Noted: “use a dark theme”/)
+    .waitFor({ timeout: 5000 })
+    .catch(() => {})
+  check(
+    `${route}: a look request at the layout step is noted`,
+    (await page.getByText(/Noted: “use a dark theme”/).count()) === 1
+  )
+  await c.fill('make it faster')
+  await c.press('Enter')
+  await page
+    .getByText(/I can’t change that here yet/)
+    .waitFor({ timeout: 5000 })
+    .catch(() => {})
+  check(
+    `${route}: anything else gets a way forward`,
+    (await page.getByText(/I can’t change that here yet/).count()) === 1
+  )
   await card(page).getByRole('button', { name: 'Prompt bar' }).click()
   await page.getByText(/People change/).waitFor({ timeout: 10000 })
   await idle(page)
@@ -101,6 +124,10 @@ async function build(page, route) {
   await card(page).getByRole('button', { name: 'Continue' }).click()
   await page.getByText(/Now the look/).waitFor({ timeout: 10000 })
   await idle(page)
+  check(
+    `${route}: the noted look lands at the Look step`,
+    (await page.getByText(/I used “use a dark theme”/).count()) === 1
+  )
   await card(page).getByRole('button', { name: 'Keep the default look' }).click()
   await page.getByText(/I ran the example on Comfy Cloud/).waitFor({ timeout: 10000 })
   await idle(page)

@@ -677,6 +677,7 @@ const FLOW_KEYS = [
   'fieldsShown',
   'home',
   'homeRun',
+  'homeNote',
   'describingLayout'
 ] as const
 type FlowSnapshot = Pick<typeof flow, (typeof FLOW_KEYS)[number]>

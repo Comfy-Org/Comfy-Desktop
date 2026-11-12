@@ -8,8 +8,7 @@ import { shownName } from '../../account'
  * Milestone 12 · the app this chat is making, in the side panel (Alex
  * 11-12, "Yes, merge them"): Mar's app page (AppThemeFrame) for the draft,
  * in the layout picked so far, its inputs appearing as the agent adds
- * them, as her builder's "The app on the right shows it" promises. Was
- * HomeAppBuilder's preview, beside her own chat.
+ * them, as her builder's "The app on the right shows it" promises.
  */
 const d = computed(() => flow.draft)
 const fields = computed(() =>

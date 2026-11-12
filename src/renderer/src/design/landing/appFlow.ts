@@ -1042,7 +1042,9 @@ export const flow = reactive({
   home: false,
   /** Milestone 12: the try and publish steps say this workflow's facts
    *  (its nodes, the chat's build, credits), not the relight mock's. */
-  homeRun: null as null | { nodes: number; build: string; cost: string }
+  homeRun: null as null | { nodes: number; build: string; cost: string },
+  /** Milestone 12: a look asked for before the Look step, applied there. */
+  homeNote: ''
 })
 
 export const CHECKS = (d: Draft): string[] =>
@@ -1096,6 +1098,7 @@ export function resetFlow(): void {
   flow.fieldsShown = 99
   flow.home = false
   flow.homeRun = null
+  flow.homeNote = ''
 }
 
 function open(): void {
@@ -1341,7 +1344,25 @@ function askLook(): void {
     pending: true,
     steps: []
   })
-  think(m, () => (flow.stage = 'look'), 200)
+  think(
+    m,
+    () => {
+      flow.stage = 'look'
+      // Milestone 12: a look asked for earlier ("Noted: …") lands now,
+      // said in this step's own message (its card stays the latest).
+      const note = flow.homeNote
+      const d = flow.draft
+      flow.homeNote = ''
+      if (note && d) {
+        const { theme, layout } = themeFromWords(note, d.theme)
+        d.theme = theme
+        if (layout) d.layout = layout
+        d.described = note
+        m.text = `**Now the look.** I used “${note}”, as you asked. See the app on the right. Change anything here or by asking me, or keep it.`
+      }
+    },
+    200
+  )
 }
 
 /** "Describe it": anything goes in the words; the look always lands
@@ -1551,6 +1572,28 @@ export function send(text: string): void {
   if (/publish|share|ship|live/.test(low) && ['inputs', 'look', 'preview'].includes(flow.stage))
     return askPublish()
   if (flow.stage === 'look') return finishLook()
+  // Milestone 12 (in the Home chat, driver 11-12): a message is always
+  // answered, and keeps the build moving. A later step's request (the look,
+  // publishing) is remembered for that step; anything else says what to do.
+  if (flow.homeRun && (flow.stage === 'layout' || flow.stage === 'publish')) {
+    const later =
+      flow.stage === 'layout' &&
+      /\b(brand|kit|theme|light|dark|colou?rs?|font|type|serif|bold|rounded|sharp|playful|editorial|cover|look|style)\b/.test(
+        low
+      )
+    if (later) flow.homeNote = t
+    say({
+      role: 'agent',
+      text: later
+        ? `Noted: “${t}”. I’ll use it at the **Look** step.`
+        : flow.stage === 'layout' && /publish|share|ship|live/.test(low)
+          ? 'Noted. I’ll ask who can use it at the **Publish** step. **Pick a layout** to continue.'
+          : flow.stage === 'layout'
+            ? 'I can’t change that here yet. **Pick a layout** to continue, or tell me what to change about the inputs.'
+            : 'I can’t change that here yet. **Publish** it from the card when you’re ready, or tell me what to change.'
+    })
+    return
+  }
   next()
 }
 

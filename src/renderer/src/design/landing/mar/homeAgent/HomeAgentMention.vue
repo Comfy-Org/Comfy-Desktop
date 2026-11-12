@@ -56,7 +56,11 @@ function onInput(): void {
   if (!el) return
   const caret = el.selectionStart ?? text.value.length
   const m = /(?:^|\s)@([^\s@]*)$/.exec(text.value.slice(0, caret))
-  if (!m) return close()
+  // No "@" token here any more: a new one opens the list again (reviewer).
+  if (!m) {
+    dismissed = -1
+    return close()
+  }
   const start = caret - m[1]!.length - 1
   if (start === dismissed) return
   dismissed = -1

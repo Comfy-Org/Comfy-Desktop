@@ -142,6 +142,14 @@ const heads = async (page) =>
     'Esc closes, leaves the text',
     (await list(page).count()) === 0 && (await box.inputValue()) === '@zzzz'
   )
+  // Reviewer: after Esc, a new "@" opens it again.
+  await box.fill('')
+  await page.keyboard.type('@')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.type('@')
+  check('after Esc, a new "@" reopens the list', (await list(page).count()) === 1)
+  await page.keyboard.press('Escape')
   await box.fill('')
   await page.keyboard.type('@Oak')
   await page.keyboard.press('Enter')

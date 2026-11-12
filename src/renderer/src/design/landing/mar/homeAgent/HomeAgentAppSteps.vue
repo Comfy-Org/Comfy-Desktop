@@ -25,7 +25,11 @@ import { thumb } from '../../mock'
  * look, Publish), and her suggestions. Her rule stays: agents prepare,
  * people publish. Copied from her template, so her milestones are untouched.
  */
-const lastAgent = computed(() => [...flow.messages].reverse().find((m) => m.role === 'agent'))
+// Her card on the latest turn that has one (hers: the latest turn). Here a
+// short reply after it ("Noted: …") keeps the card and its next step.
+const lastAgent = computed(() =>
+  [...flow.messages].reverse().find((m) => m.role === 'agent' && m.artifact)
+)
 const chips = computed(() => flowSuggestions())
 
 // "Make an app from <workflow>": the card above says which one.
@@ -72,7 +76,7 @@ const ARTIFACT_LABEL: Record<string, string> = {
           </template>
         </p>
 
-        <!-- The app taking shape (her card): the latest turn only. -->
+        <!-- The app taking shape (her card): the latest one only. -->
         <div
           v-if="!m.pending && m.artifact && m === lastAgent && flow.draft"
           class="mar-card ha-app-card"
