@@ -12,7 +12,8 @@ import { creditBalance, creditsOut } from '../../account'
 import type { ProtoInstance } from '../../mock'
 import { firstTime } from '../userStates/userState'
 import { flow, startFrom, type Field, type HomeAppDraft } from '../../appFlow'
-import { createNode, type createCanvas, type Link } from '../graph/canvasData'
+import { createCanvas, createNode, type Link } from '../graph/canvasData'
+import { mock } from '../assets/mock'
 
 /**
  * DES-1328 Homepage Agent (milestone 12, Alex's prototype on Mar's New UI).
@@ -641,7 +642,10 @@ function goFullScreen(): void {
 const WORKFLOW = { nodes: 6, model: 'Nano Banana Pro' } as const
 /** The agent's own graph, when it has one (else Mar's portrait canvas):
  *  the tree (an image), or a "build": an upscaler, or text to image. */
-type AgentGraph = 'tree' | 'upscale' | 'generate'
+type AgentGraph = 'tree' | 'upscale' | 'generate' | 'photo' | 'text'
+/** Alex 11-11 ("that middle ground is fine too"): every image chat's graph
+ *  is its own. A prompt that works on a photo gets Mar's 6-node shape,
+ *  filled with this chat; a text-only one the 3-node text-to-image. */
 const agentGraph = (): AgentGraph | null =>
   homeAgent.kind === 'workflow'
     ? /upscal/i.test(homeAgent.prompt)
@@ -649,8 +653,14 @@ const agentGraph = (): AgentGraph | null =>
       : 'generate'
     : homeAgent.subject === 'tree'
       ? 'tree'
-      : null
-export const graphNodes = computed(() => (agentGraph() ? 3 : WORKFLOW.nodes))
+      : homeAgent.prompt
+        ? usesPhoto(homeAgent.prompt)
+          ? 'photo'
+          : 'text'
+        : null
+export const graphNodes = computed(() =>
+  agentGraph() === 'photo' || !agentGraph() ? WORKFLOW.nodes : 3
+)
 /** What the result card and the steps name as its model. */
 export const graphModel = computed(() =>
   agentGraph() === 'upscale' ? 'Upscale 2×' : WORKFLOW.model
@@ -774,9 +784,9 @@ function run(): void {
       ? agentGraph() === 'upscale'
         ? 'Picked an upscaler and the nodes it needs'
         : `Picked ${WORKFLOW.model} and the nodes it needs`
-      : homeAgent.subject === 'tree'
-        ? `Picked text-to-image with ${WORKFLOW.model}`
-        : `Picked ${WORKFLOW.model} and a relight step`,
+      : agentGraph() === 'photo'
+        ? `Picked ${WORKFLOW.model} and a relight step`
+        : `Picked text-to-image with ${WORKFLOW.model}`,
     wiredStep()
   ]
   const runSteps = [
@@ -785,7 +795,7 @@ function run(): void {
   ]
   const finish = (m: HomeAgentMessage): void => {
     if (!m.result) m.result = newResult(undefined, c)
-    land(m.result, firstPicture(c.subject))
+    land(m.result, firstPicture(c.subject, c.prompt))
     ranIn(c)
   }
   // Short, above the card; the card ends the reply.
@@ -991,7 +1001,10 @@ function replyTurn(t: string): void {
     m,
     () => {
       if (!m.result) m.result = newResult(undefined, c)
-      land(m.result, named ? firstPicture(c.subject) : nextPicture(before, c.subject))
+      land(
+        m.result,
+        named ? firstPicture(c.subject, c.prompt) : nextPicture(before, c.subject, c.prompt)
+      )
       ranIn(c)
     },
     c
@@ -1081,12 +1094,70 @@ function treePictures(): Promise<string[]> {
   return treeLoad
 }
 
-function firstPicture(subject = homeAgent.subject): string {
-  return subject === 'tree' ? treeSrc : PICTURES[0]!
+/** A prompt that works on your photo: "my / this …", "put my … on …",
+ *  edit, a background, relight. */
+export const usesPhoto = (p: string): boolean =>
+  /\b(my|this)\s+\w+|\bput\s+my\b|\bedit\b|\bbackground\b|\brelight/i.test(p)
+const PORTRAIT = /\b(portrait|woman|man|face|selfie|headshot)\b/i
+/** What a chat's pictures are (mock, mar/assets/mock): the photo it works
+ *  on (photo chats), and its results, first then Regenerate's. Portrait
+ *  pictures only for portrait prompts. */
+interface Look {
+  ref?: string
+  pool: string[]
+}
+const LOOKS: [RegExp, Look][] = [
+  [
+    /sneaker|shoe/i,
+    { ref: 'ex-reshoot-sneaker', pool: ['ex-reshoot-sneaker-after', 'asset-sneaker-dust'] }
+  ],
+  [
+    /perfume|fragrance|bottle/i,
+    { ref: 'ex-reshoot-perfume', pool: ['ex-reshoot-perfume-after', 'asset-perfume-stone'] }
+  ],
+  [
+    /\b(room|interior|living|bedroom|kitchen)\b/i,
+    { ref: 'ex-relight-room', pool: ['ex-relight-room-after'] }
+  ],
+  [/\b(cafe|café|restaurant)\b/i, { ref: 'ex-relight-cafe', pool: ['ex-relight-cafe-after'] }],
+  [/lighthouse/i, { pool: ['asset-lighthouse-storm'] }],
+  [/\b(mug|coffee|tea)\b/i, { pool: ['asset-mug-morning'] }],
+  [/\b(deer|forest|woods)\b/i, { pool: ['asset-forest-deer'] }],
+  [/\b(lake|mountain|alps|fjord|hike)\b/i, { pool: ['asset-alpine-lake', 'asset-fjord-hiker'] }],
+  [/astronaut|space/i, { pool: ['asset-astronaut-sunflowers'] }],
+  [
+    /\b(city|street|neon|night|market)\b/i,
+    { pool: ['asset-neon-alley', 'asset-night-market', 'krea-street-00006'] }
+  ],
+  [/desert|dune/i, { pool: ['asset-desert-drone', 'asset-desert-motel'] }],
+  [/\b(harbor|harbour|sea|boat|ocean|beach)\b/i, { pool: ['asset-harbor-dawn'] }],
+  [
+    /\b(food|dish|wok|plate|citrus|fruit)\b/i,
+    { pool: ['asset-wok-fire', 'asset-rooftop-plate', 'asset-citrus-flatlay'] }
+  ],
+  [PORTRAIT, { ref: 'asset-actor-ref', pool: ['flux-portrait-00004'] }]
+]
+function lookFor(prompt: string): { ref: string; pool: string[] } {
+  const hit = LOOKS.find(([re]) => re.test(prompt))?.[1]
+  const photo = usesPhoto(prompt)
+  const pool =
+    hit?.pool ??
+    (photo
+      ? ['product-place-00009']
+      : ['asset-alpine-lake', 'asset-harbor-dawn', 'asset-desert-drone'])
+  return { ref: mock(hit?.ref ?? 'packshot-clean'), pool: pool.map(mock) }
+}
+
+function firstPicture(subject = homeAgent.subject, prompt = homeAgent.prompt): string {
+  return subject === 'tree' ? treeSrc : lookFor(prompt).pool[0]!
 }
 /** The next "new seed": one the result doesn't have yet. */
-function nextPicture(have: string[], subject = homeAgent.subject): string {
-  const pool = subject === 'tree' ? [treeSrc, ...treeVariants] : PICTURES
+function nextPicture(
+  have: string[],
+  subject = homeAgent.subject,
+  prompt = homeAgent.prompt
+): string {
+  const pool = subject === 'tree' ? [treeSrc, ...treeVariants] : lookFor(prompt).pool
   return pool.find((p) => !have.includes(p)) ?? pool[have.length % pool.length]!
 }
 
@@ -1114,7 +1185,7 @@ export function quickRunResult(prompt: string, app: string, build: ProtoInstance
   })
   animate(r)
   setTimeout(() => {
-    land(r, firstPicture())
+    land(r, firstPicture(tree ? 'tree' : 'other', prompt))
     homeAgent.runs++
   }, 2600)
   return r
@@ -1127,7 +1198,7 @@ export function regenerateResult(r: HomeAgentResult): void {
   animate(r)
   setTimeout(() => {
     // The result's own subject (a tree has its size), whatever chat is open.
-    land(r, nextPicture(r.variants, r.size ? 'tree' : 'other'))
+    land(r, nextPicture(r.variants, r.size ? 'tree' : 'other', r.prompt))
     homeAgent.runs++
   }, 1800)
 }
@@ -1238,6 +1309,23 @@ export function agentCanvas(workflow: string): ReturnType<typeof createCanvas> |
       groups: []
     }
   }
+  // A photo chat: Mar's 6 nodes, filled with this chat (its prompt, its
+  // photo, its picture); her Relight settings stay.
+  if (kind === 'photo') {
+    const g = createCanvas()
+    const look = lookFor(homeAgent.prompt)
+    for (const n of g.nodes) {
+      if (n.id === 'prompt') n.text = homeAgent.prompt
+      if (n.id === 'ref') {
+        n.image = look.ref
+        n.chip = 'your photo'
+      }
+      // No picture of its own (Output shows the result), as elsewhere.
+      if (n.id === 'gen') n.image = undefined
+      if (n.id === 'out') n.image = agentOutput.value ?? look.pool[0]
+    }
+    return g
+  }
   const prompt = createNode('prompt', 40, 60, 'prompt')
   const gen = createNode('generate', 400, 60, 'gen')
   gen.title = 'Generate'
@@ -1253,7 +1341,8 @@ export function agentCanvas(workflow: string): ReturnType<typeof createCanvas> |
     out.body = 214
   } else {
     prompt.text = homeAgent.prompt
-    out.image = PICTURES[0]
+    out.image =
+      kind === 'text' ? (agentOutput.value ?? lookFor(homeAgent.prompt).pool[0]) : PICTURES[0]
   }
   return {
     nodes: [prompt, gen, out],
@@ -1261,6 +1350,13 @@ export function agentCanvas(workflow: string): ReturnType<typeof createCanvas> |
     groups: []
   }
 }
+
+/** The picture the open chat's graph shows on Output: its latest picture's
+ *  chosen variant (Regenerate moves it). */
+export const agentOutput = computed<string | undefined>(() => {
+  const r = [...homeAgent.messages].reverse().find((m) => m.result?.kind === 'asset')?.result
+  return r ? r.variants[r.pick] : undefined
+})
 
 /** Make an app, from the workflow card: Mar's app builder (appFlow.ts,
  *  her Agent milestone's `startFrom`) opens with this chat's workflow

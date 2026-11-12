@@ -108,7 +108,7 @@ import type { Template } from '../../mock'
 import AgentPanel from './AgentPanel.vue'
 import McpSetupModal from '../mcp/McpSetupModal.vue'
 import HomeAgentPanel from '../homeAgent/HomeAgentPanel.vue'
-import { agentCanvas, homeAgent } from '../homeAgent/homeAgent'
+import { agentCanvas, agentOutput, homeAgent } from '../homeAgent/homeAgent'
 import { can as milestoneCan } from '../../milestones'
 import {
   CANVAS_GEOMETRY,
@@ -163,6 +163,13 @@ const seed = (w: string): ReturnType<typeof createCanvas> =>
   (milestoneCan.value.homeAgent && agentCanvas(w)) || createCanvas()
 const start = seed(workflow)
 const sNodes = reactive<SNode[]>(start.nodes)
+// Milestone 12: the chat's picture moves (Regenerate, a variant picked);
+// its graph's Output shows it.
+watch(agentOutput, (src) => {
+  if (!src || !milestoneCan.value.homeAgent || workflow !== homeAgent.title) return
+  const out = sNodes.find((n) => n.id === 'out')
+  if (out && out.image !== src) out.image = src
+})
 const links = reactive<Link[]>(start.links)
 const groups = reactive<Group[]>(start.groups)
 const sById = computed(() => Object.fromEntries(sNodes.map((n) => [n.id, n])))
