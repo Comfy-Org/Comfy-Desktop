@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
 import {
+  AppWindow,
   ArrowUp,
   AtSign,
   Bot,
@@ -31,11 +32,13 @@ import {
   homeAgent,
   homeAgentFullScreen,
   newPanelChat,
+  showApp,
   replyHomeAgent,
   spentLine,
   startHomeAgent
 } from './homeAgent'
 import './reveal.css'
+import { flow } from '../../appFlow'
 
 /**
  * Milestone 12 · ComfyUI's Agent panel on the Home chat: the same
@@ -232,6 +235,26 @@ watch(
         <template v-if="m.role === 'user'"
           ><p>{{ m.text }}</p></template
         >
+        <!-- The app this chat makes: built full screen, where its preview
+             fits (Alex 11-12, "Yes, merge them"). -->
+        <template v-else-if="m.app">
+          <p class="ha-text">
+            {{
+              flow.stage === 'live'
+                ? `${flow.draft?.name ?? 'The app'} is live.`
+                : `Making ${flow.draft?.name ?? 'an app'} from this workflow.`
+            }}
+          </p>
+          <Button
+            variant="secondary"
+            size="sm"
+            class="mt-1.5 self-start"
+            @click="(homeAgentFullScreen(), showApp())"
+            ><AppWindow :size="13" />{{
+              flow.stage === 'live' ? 'Show the app' : 'Continue the app'
+            }}</Button
+          >
+        </template>
         <template v-else>
           <p v-if="m.intro" class="ha-text">{{ m.intro }}</p>
           <ul v-if="m.steps && m.pending" class="ag-steps">

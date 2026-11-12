@@ -10,7 +10,11 @@ const TPL = 'https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main
  *  proposal gives that slot its own picture (Mar's: mar/assets/mock). */
 export const thumbSource: { pick?: (id: string) => string | undefined } = {}
 export const thumb = (id: string): string =>
-  thumbSource.pick?.(id) ?? `${TPL}/${id.split('~')[0]}-1.webp`
+  // A picture's own URL passes through (milestone 12: an app made from a
+  // chat's workflow shows that chat's picture).
+  /^(\/|data:|blob:|https?:)/.test(id)
+    ? id
+    : (thumbSource.pick?.(id) ?? `${TPL}/${id.split('~')[0]}-1.webp`)
 
 export type InstanceKind = 'local' | 'cloud'
 export type InstanceState = 'running' | 'stopped' | 'launching' | 'update' | 'error'

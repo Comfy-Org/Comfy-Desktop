@@ -175,10 +175,11 @@ const RECENT_CHATS = [
   'Upscale Porsche renders to 4K'
 ]
 function newChat(): void {
+  // Milestone 12: a fresh Home agent chat, its empty state (Alex 11-11);
+  // first, so the open chat is kept with its app's builder (Alex 11-12).
+  if (can.value.homeAgent) newHomeAgentChat()
   resetAgent()
   resetFlow()
-  // Milestone 12: a fresh Home agent chat, its empty state (Alex 11-11).
-  if (can.value.homeAgent) newHomeAgentChat()
   go('agent')
 }
 </script>

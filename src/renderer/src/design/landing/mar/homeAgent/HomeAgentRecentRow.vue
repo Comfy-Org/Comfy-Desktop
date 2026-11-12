@@ -6,7 +6,7 @@ import Input from '../../ui/Input.vue'
 import MarItemMenu from '../pages/MarItemMenu.vue'
 import type { MenuLine } from '../pages/menu'
 import { toast } from '../../useProto'
-import { homeAgent, leaveAppBuilder, openSavedChat } from './homeAgent'
+import { homeAgentFullScreen, openSavedChat } from './homeAgent'
 import { archiveChat, deleteChat, renameChat, togglePin, type RecentRow } from './recentChats'
 
 /**
@@ -20,9 +20,9 @@ const editing = ref(false)
 const draft = ref('')
 const field = ref<InstanceType<typeof Input>>()
 
-const on = computed(() => row.kind === 'open' && !homeAgent.builder)
+const on = computed(() => row.kind === 'open')
 function openChat(): void {
-  if (row.kind === 'open') leaveAppBuilder()
+  if (row.kind === 'open') homeAgentFullScreen()
   else if (row.kind === 'kept') openSavedChat()
   else toast(`Open “${row.title}”`)
 }

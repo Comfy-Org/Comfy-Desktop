@@ -89,8 +89,13 @@ const check = (what, ok) => console.log(`${ok ? 'OK  ' : 'FAIL'} ${what}`)
   check('oak now in recent', (await recentRow(page, 'Oak at golden hour').count()) > 0)
   await shot(page, 'workflow-restored-panel', 600)
   await page.getByRole('button', { name: 'Make an app' }).first().click()
-  await page.waitForTimeout(1500)
-  check('app builder opened', (await page.getByText('App from Upscale images').count()) > 0)
+  await page.getByText(/Pick a layout/).waitFor({ timeout: 10000 })
+  // Alex 11-12, "Yes, merge them": the builder continues in this chat.
+  check(
+    'app builder in the restored chat',
+    (await page.getByText(/Pick a layout/).count()) > 0 &&
+      (await page.getByText(/^App from/).count()) === 0
+  )
   await shot(page, 'make-an-app-from-restored', 600)
   await ctx.close()
 }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { AppWindow, House, MessageSquare, Plus } from 'lucide-vue-next'
+import { House, MessageSquare, Plus } from 'lucide-vue-next'
 import Button from '../../ui/Button.vue'
 import { agent, resetAgent } from '../../agent'
 import { flow, resetFlow } from '../../appFlow'
@@ -10,7 +10,6 @@ import { can } from '../../milestones'
 import {
   homeAgent,
   homeAgentFullScreen,
-  leaveAppBuilder,
   newHomeAgentChat,
   openSavedChat,
   savedChat
@@ -79,17 +78,6 @@ function newChat(): void {
     >
       <span>Recent</span>
     </div>
-    <!-- Milestone 12 · Make an app: Mar's builder is the open chat; the
-         Home chat it came from stays one click away. -->
-    <Button
-      v-if="can.homeAgent && homeAgent.builder"
-      variant="ghost"
-      class="h-8 w-full justify-start gap-2.5 bg-secondary-background-hover px-3 text-sm font-normal text-base-foreground"
-      @click="go('agent')"
-      ><AppWindow :size="14" /><span class="sidebar-label text-left"
-        >App from {{ homeAgent.title }}</span
-      ></Button
-    >
     <!-- Milestone 12: the open chat, the kept one and the demos, each with
          a ⋯ (Rename, Pin, Archive, Delete). -->
     <template v-if="can.homeAgent">
@@ -99,12 +87,8 @@ function newChat(): void {
       <Button
         v-if="current"
         variant="ghost"
-        class="h-8 w-full justify-start gap-2.5 px-3 text-ui font-normal"
-        :class="
-          !(can.homeAgent && homeAgent.builder) &&
-          'bg-secondary-background-hover text-base-foreground'
-        "
-        @click="can.homeAgent ? leaveAppBuilder() : go('agent')"
+        class="h-8 w-full justify-start gap-2.5 bg-secondary-background-hover px-3 text-ui font-normal text-base-foreground"
+        @click="go('agent')"
         ><MessageSquare :size="14" /><span class="sidebar-label text-left">{{
           current
         }}</span></Button

@@ -1039,16 +1039,26 @@ export const flow = reactive({
   fieldsShown: 99,
   /** Started from milestone 12's Home (its workflow card's Make an app):
    *  the draft is that workflow's, not the relight mock. */
-  home: false
+  home: false,
+  /** Milestone 12: the try and publish steps say this workflow's facts
+   *  (its nodes, the chat's build, credits), not the relight mock's. */
+  homeRun: null as null | { nodes: number; build: string; cost: string }
 })
 
-export const CHECKS = (d: Draft): string[] => [
-  `${d.source.nodes} nodes are on Comfy Cloud`,
-  flow.home
-    ? `${d.source.model} is on Comfy Cloud`
-    : `${d.source.model} and the relight LoRA are on Comfy Cloud`,
-  'Example run passed · 18 s · $0.04'
-]
+export const CHECKS = (d: Draft): string[] =>
+  flow.homeRun
+    ? [
+        `${flow.homeRun.nodes} nodes are on Comfy Cloud`,
+        `${d.source.model} is on Comfy Cloud`,
+        `Example run passed · 9 s · ${flow.homeRun.cost}`
+      ]
+    : [
+        `${d.source.nodes} nodes are on Comfy Cloud`,
+        flow.home
+          ? `${d.source.model} is on Comfy Cloud`
+          : `${d.source.model} and the relight LoRA are on Comfy Cloud`,
+        'Example run passed · 18 s · $0.04'
+      ]
 
 let nextId = 1
 const say = (m: Omit<Msg, 'id'>): Msg => {
@@ -1085,6 +1095,7 @@ export function resetFlow(): void {
   flow.describingLayout = false
   flow.fieldsShown = 99
   flow.home = false
+  flow.homeRun = null
 }
 
 function open(): void {
@@ -1361,17 +1372,26 @@ export function finishLook(skipped = false): void {
 
 /** Try it: Cloud checks and one example run. */
 function tryIt(): void {
-  const m = say({
-    role: 'agent',
-    text: 'I ran the example on Comfy Cloud. Try it on the right. Each run costs about **$0.04**.',
-    steps: [
-      'All 9 nodes are on Comfy Cloud',
-      'Uploaded the relight LoRA from My Local 1',
-      'Example run · 18 s · $0.04'
-    ],
-    artifact: 'preview',
-    pending: true
-  })
+  const run = flow.homeRun
+  const m = run
+    ? say({
+        role: 'agent',
+        text: `I ran the example on ${run.build}. Try it on the right. Each run costs about **${run.cost}**.`,
+        steps: [`All ${run.nodes} nodes are on ${run.build}`, `Example run · 9 s · ${run.cost}`],
+        artifact: 'preview',
+        pending: true
+      })
+    : say({
+        role: 'agent',
+        text: 'I ran the example on Comfy Cloud. Try it on the right. Each run costs about **$0.04**.',
+        steps: [
+          'All 9 nodes are on Comfy Cloud',
+          'Uploaded the relight LoRA from My Local 1',
+          'Example run · 18 s · $0.04'
+        ],
+        artifact: 'preview',
+        pending: true
+      })
   think(m, () => (flow.stage = 'preview'))
 }
 

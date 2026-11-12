@@ -11,7 +11,7 @@ import { activeInstance, hostActions, instances, proto, requireLogin, toast } fr
 import { creditBalance, creditsOut } from '../../account'
 import type { ProtoInstance } from '../../mock'
 import { firstTime } from '../userStates/userState'
-import { flow, startFrom, type Field, type HomeAppDraft } from '../../appFlow'
+import { flow, resetFlow, startFrom, type Field, type HomeAppDraft } from '../../appFlow'
 import { createCanvas, createNode, type Link } from '../graph/canvasData'
 import { mock } from '../assets/mock'
 
@@ -119,6 +119,9 @@ export interface HomeAgentMessage {
   text: string
   /** Said before the steps ("On it. …"); `text` comes after them. */
   intro?: string
+  /** Make an app (Alex 11-12, "Yes, merge them"): Mar's app builder's turns
+   *  (appFlow's `flow.messages`) go here, in this chat. */
+  app?: boolean
   steps?: string[]
   shown?: number
   pending?: boolean
@@ -189,8 +192,11 @@ export const homeAgent = reactive({
   graphOpen: true,
   /** Bumped to pulse the graph when Open workflow finds it already open. */
   graphPulse: 0,
-  /** Make an app: Mar's app builder has the agent page (makeAppFromResult). */
-  builder: false,
+  /** Make an app (Alex 11-12, "Yes, merge them"): the app this chat is
+   *  making (Mar's builder, appFlow.ts), from which workflow; one per chat. */
+  app: null as null | { wf: number },
+  /** The side panel shows the app's preview (not a workflow's graph). */
+  showApp: false,
   /** The build this chat runs on (its first run's). */
   envId: '',
   /** B2's nudges already shown in this chat (each once at most). */
@@ -635,15 +641,45 @@ const CHAT_KEYS = [
   'nudged',
   'workflows',
   'wf',
-  'spent'
+  'spent',
+  'app',
+  'showApp'
 ] as const
-type ChatSnapshot = Pick<typeof homeAgent, (typeof CHAT_KEYS)[number]>
+// Its app's builder (Mar's `flow`, one at a time): kept with the chat.
+const FLOW_KEYS = [
+  'stage',
+  'messages',
+  'draft',
+  'access',
+  'checks',
+  'appId',
+  'split',
+  'fieldsShown',
+  'home',
+  'homeRun',
+  'describingLayout'
+] as const
+type FlowSnapshot = Pick<typeof flow, (typeof FLOW_KEYS)[number]>
+type ChatSnapshot = Pick<typeof homeAgent, (typeof CHAT_KEYS)[number]> & {
+  appFlow?: FlowSnapshot
+}
 export const savedChat = shallowRef<ChatSnapshot | null>(null)
 function snapshot(): ChatSnapshot | null {
   if (!homeAgent.messages.length) return null
   const s = {} as Record<string, unknown>
   for (const k of CHAT_KEYS) s[k] = homeAgent[k]
+  if (homeAgent.app) {
+    const f = {} as Record<string, unknown>
+    for (const k of FLOW_KEYS) f[k] = flow[k]
+    s.appFlow = f
+  }
   return s as ChatSnapshot
+}
+/** A chat back: its app's builder with it (or none). */
+function restore(s: ChatSnapshot): void {
+  const { appFlow, ...chat } = s
+  Object.assign(homeAgent, chat)
+  if (appFlow) Object.assign(flow, appFlow)
 }
 
 /** Every new chat goes through here (sidebar New chat, the palette's Chat
@@ -675,7 +711,7 @@ export function restoreChat(s: ChatSnapshot): void {
   const kept = snapshot()
   if (kept) savedChat.value = kept
   resetHomeAgent()
-  Object.assign(homeAgent, s)
+  restore(s)
   homeAgent.busy = homeAgent.messages.some((m) => m.pending)
   inComfyStill()
   goFullScreen()
@@ -696,7 +732,7 @@ export function openSavedChat(): void {
   if (!s) return
   savedChat.value = snapshot()
   resetHomeAgent()
-  Object.assign(homeAgent, s)
+  restore(s)
   // Set aside mid-run: it's still running.
   homeAgent.busy = homeAgent.messages.some((m) => m.pending)
   inComfyStill()
@@ -712,7 +748,10 @@ export function resetHomeAgent(): void {
   homeAgent.starting = ''
   homeAgent.moving = null
   homeAgent.graphOpen = homeAgent.route === 'split'
-  homeAgent.builder = false
+  homeAgent.app = null
+  homeAgent.showApp = false
+  // The app builder is this chat's: a new chat starts without one.
+  if (flow.home) resetFlow()
   homeAgent.envId = ''
   homeAgent.nudged = []
   homeAgent.workflows = []
@@ -721,7 +760,6 @@ export function resetHomeAgent(): void {
 }
 
 function goFullScreen(): void {
-  homeAgent.builder = false
   proto.mode = 'agent'
   proto.page = 'agent'
   proto.activeTab = 'home'
@@ -1017,11 +1055,8 @@ export function replyHomeAgent(text: string): void {
     return
   }
   // "Make an app": the result card's Make an app.
-  if (/\bmake (an? )?app\b/i.test(t) && homeAgent.messages.some((m) => m.result)) {
-    say({ role: 'agent', text: 'Opening the app builder with this workflow.' })
-    setTimeout(makeAppFromResult, 500)
-    return
-  }
+  if (/\bmake (an? |it an? )?app\b/i.test(t) && homeAgent.messages.some((m) => m.result))
+    return makeAppFromResult()
   if (homeAgent.messages.some((m) => m.setup && !m.setupDone)) {
     say({
       role: 'agent',
@@ -1482,7 +1517,9 @@ export const sidePanel = computed(() => homeAgent.route === 'split' || homeAgent
 
 /** Route B's Show workflow / Hide workflow under the latest result. */
 export function toggleResultWorkflow(): void {
-  homeAgent.graphOpen = !homeAgent.graphOpen
+  // The app showing: Show workflow brings the graph back, open.
+  if (homeAgent.showApp && homeAgent.graphOpen) homeAgent.showApp = false
+  else homeAgent.graphOpen = !homeAgent.graphOpen
 }
 
 /**
@@ -1491,6 +1528,7 @@ export function toggleResultWorkflow(): void {
  * closed, or pulses if it's already there. Elsewhere, as before.
  */
 export function showResultWorkflow(): void {
+  homeAgent.showApp = false
   if (sidePanel.value && !homeAgent.handoff && proto.page === 'agent') {
     if (homeAgent.graphOpen) homeAgent.graphPulse++
     else homeAgent.graphOpen = true
@@ -1626,6 +1664,7 @@ export function workflowMeta(id?: number): string {
 /** The switcher (header, side panel): show this workflow. */
 export function selectWorkflow(id: number): void {
   homeAgent.wf = id
+  homeAgent.showApp = false
 }
 let nextWf = 1
 /** A new entry, shown at once. */
@@ -1636,18 +1675,31 @@ function addWorkflow(w: Omit<ChatWorkflow, 'id'>): ChatWorkflow {
   return e
 }
 
-/** Make an app, from the workflow card: Mar's app builder (appFlow.ts,
- *  her Agent milestone's `startFrom`) opens with this chat's workflow
- *  already loaded. Page `agent` is this chat's in milestone 12, so
- *  `builder` hands it to her MarAgent until you come back (the sidebar's
- *  chat row, Home's "Pick up where you left off", or her New chat). */
-export function makeAppFromResult(): void {
-  if (homeAgent.busy) return
-  homeAgent.builder = true
+/** Make an app (the workflow card's button, "make an app" in the chat):
+ *  Mar's app builder (appFlow.ts, her `startFrom`), in this chat (Alex
+ *  11-12, "Yes, merge them"). Her turns land in one message here (`app`),
+ *  her card and steps as she has them, and the side panel shows the app
+ *  as it's built. One app per chat: asked again, the agent shows it. */
+export function makeAppFromResult(wf?: number): void {
+  if (homeAgent.busy || flow.busy) return
+  // From ComfyUI's Agent panel: the builder needs the side preview.
+  if (proto.page !== 'agent') goFullScreen()
+  if (homeAgent.app) {
+    showApp()
+    const name = flow.draft?.name ?? 'the app'
+    say({
+      role: 'agent',
+      text: `This chat already makes an app: **${name}**. It's in the panel beside us.`
+    })
+    return
+  }
+  if (wf !== undefined && homeAgent.workflows.some((w) => w.id === wf)) selectWorkflow(wf)
+  const w = currentWorkflow.value
   startFrom(
     {
-      name: homeAgent.title,
-      thumbId: graphThumbId(),
+      name: w.title,
+      // The chat's own picture: this workflow's last result, or what it works on.
+      thumbId: outputOf(w) ?? w.input ?? graphThumbId(),
       nodes: graphNodes.value,
       settings: agentGraph() === 'upscale' ? 2 : 8,
       model: graphModel.value,
@@ -1657,13 +1709,32 @@ export function makeAppFromResult(): void {
     // the app is this workflow's.
     { home: appDraft() }
   )
+  // Named after its workflow, so the switcher tells them apart.
+  if (flow.draft) flow.draft.name = `${w.title} app`
+  // Her try and publish steps, about this workflow (not her relight mock).
+  // An app runs on Comfy Cloud (her publish checks), whatever the chat's build.
+  flow.homeRun = { nodes: graphNodes.value, build: 'Comfy Cloud', cost: '6 credits' }
+  homeAgent.app = { wf: w.id }
+  say({ role: 'agent', text: '', app: true })
+  showApp()
 }
+/** The switcher (and Make an app): the side panel shows the app. B2 has
+ *  no side panel but opens one for the app (driver 11-12). */
+export function showApp(): void {
+  if (!homeAgent.app) return
+  homeAgent.showApp = true
+  homeAgent.graphOpen = true
+}
+/** The app is being built (not live yet): the composer talks to it. */
+export const appBuilding = computed(
+  () => !!homeAgent.app && flow.home && flow.stage !== 'live' && flow.messages.length > 0
+)
 
 /** What people change in this chat's workflow, read off its nodes: an
  *  image input, the prompt, and each node's choices (not the model, the
  *  seed or the output's format). */
 function appDraft(): HomeAppDraft {
-  const nodes = agentCanvas(homeAgent.title)?.nodes ?? []
+  const nodes = agentCanvas(currentWorkflow.value.title)?.nodes ?? []
   const fields: Field[] = []
   nodes.forEach((n, i) => {
     if (n.kind === 'output') return
@@ -1738,19 +1809,6 @@ export function continueInComfy(): void {
   if (!chatBuild.value) return hostActions.newInstance()
   openHomeAgentInComfy()
 }
-
-/** Back to this chat from Mar's builder. */
-export function leaveAppBuilder(): void {
-  homeAgent.builder = false
-  goFullScreen()
-}
-// Emptying the builder's chat (the sidebar's resetFlow): back to this one.
-watch(
-  () => flow.messages.length,
-  (n) => {
-    if (!n && homeAgent.builder) homeAgent.builder = false
-  }
-)
 
 /** Setup card › Sign in: the browser hand-off, then straight back. */
 export function signInHomeAgent(): void {

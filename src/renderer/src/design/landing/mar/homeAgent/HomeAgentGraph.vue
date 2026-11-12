@@ -4,6 +4,7 @@ import { Maximize2, X } from 'lucide-vue-next'
 import Button from '../../ui/Button.vue'
 import MarGraph from '../graph/MarGraph.vue'
 import HomeAgentWorkflowList from './HomeAgentWorkflowList.vue'
+import HomeAgentAppPreview from './HomeAgentAppPreview.vue'
 import {
   buildProgress,
   comfyArrow,
@@ -58,7 +59,10 @@ watch(
     <header class="ha-graph-head">
       <!-- Alex 11-11, in-chat switcher: once there's a workflow, which one
            this is (and the others); while it builds, its progress. -->
-      <span v-if="wired && homeAgent.workflows.length" class="ha-graph-status min-w-0">
+      <span
+        v-if="(wired && homeAgent.workflows.length) || homeAgent.showApp"
+        class="ha-graph-status min-w-0"
+      >
         <HomeAgentWorkflowList mode="switch" />
       </span>
       <span v-else class="ha-graph-status">
@@ -68,7 +72,9 @@ watch(
             : 'The workflow appears here as the agent builds it'
         }}
       </span>
+      <!-- The app: its preview has no ComfyUI to open. -->
       <button
+        v-if="!homeAgent.showApp"
         type="button"
         class="ha-graph-expand"
         :class="manual && !wired && 'is-quiet'"
@@ -89,7 +95,12 @@ watch(
         <X :size="15" />
       </Button>
     </header>
-    <div class="ha-graph-body">
+    <!-- Alex 11-12, "Yes, merge them": the app this chat makes, in place
+         of the graph while it's picked. -->
+    <div v-if="homeAgent.showApp" class="ha-graph-body" aria-label="App preview">
+      <HomeAgentAppPreview />
+    </div>
+    <div v-else class="ha-graph-body">
       <div class="ha-graph-canvas" aria-hidden="true">
         <MarGraph :key="currentWorkflow.title" :workflow="currentWorkflow.title" />
       </div>

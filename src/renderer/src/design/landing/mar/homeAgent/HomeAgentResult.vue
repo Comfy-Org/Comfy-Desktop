@@ -28,6 +28,7 @@ import {
   type HomeAgentResult
 } from './homeAgent'
 import { ComfyWorkflow } from '../icons/comfyIcons'
+import { flow } from '../../appFlow'
 
 /**
  * Milestone 12 · the result, as Mar's library card (pages/MarItem, grid,
@@ -233,8 +234,8 @@ function openWorkflow(): void {
         <Button
           variant="primary"
           size="sm"
-          :disabled="busy || homeAgent.busy"
-          @click="makeAppFromResult()"
+          :disabled="busy || homeAgent.busy || flow.busy"
+          @click="makeAppFromResult(r.wf)"
         >
           <AppWindow :size="13" />Make an app
         </Button>

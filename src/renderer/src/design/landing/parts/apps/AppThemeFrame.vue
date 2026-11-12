@@ -27,7 +27,8 @@ const {
   theme,
   gate,
   output,
-  compact = false
+  compact = false,
+  costUnit
 } = defineProps<{
   name: string
   blurb: string
@@ -36,6 +37,8 @@ const {
   fields: Field[]
   cost: number
   payer: string
+  /** Milestone 12's Home chat counts in credits. */
+  costUnit?: 'usd' | 'credits'
   layout: AppLayout
   theme: AppTheme
   gate?: () => boolean
@@ -115,6 +118,7 @@ const MAR_STYLE = { '--app-title-weight': '600', '--app-title-spacing': '-0.02em
           :fields
           :thumb-id="thumbId"
           :cost
+          :cost-unit="costUnit"
           :payer
           :gate
           :compact

@@ -6,8 +6,6 @@ import AdminPages from './AdminPages.vue'
 import MarAgent from '../../mar/agent/MarAgent.vue'
 import HomeAgentHome from '../../mar/homeAgent/HomeAgentHome.vue'
 import HomeAgentThread from '../../mar/homeAgent/HomeAgentThread.vue'
-import HomeAppBuilder from '../../mar/homeAgent/HomeAppBuilder.vue'
-import { homeAgent } from '../../mar/homeAgent/homeAgent'
 import MarBuildOverview from '../../mar/build/MarBuildOverview.vue'
 import MarBuildPage from '../../mar/build/MarBuildPage.vue'
 import MarBuildSettingsPage from '../../mar/build/MarBuildSettingsPage.vue'
@@ -51,10 +49,9 @@ const ADMIN = ['usage', 'billing', 'limits', 'people', 'provider-keys']
   <MarPages v-if="marOwns(proto.page)" />
   <!-- Milestone 12 (DES-1328): Home and its agent, full screen. -->
   <HomeAgentHome v-else-if="proto.page === 'overview' && can.homeAgent" />
-  <!-- Its Make an app hands the agent page to Mar's builder (MarAgent),
-       with the app beside it (HomeAppBuilder). -->
-  <HomeAgentThread v-else-if="proto.page === 'agent' && can.homeAgent && !homeAgent.builder" />
-  <HomeAppBuilder v-else-if="proto.page === 'agent' && can.homeAgent" />
+  <!-- Its Make an app continues in the same chat (Alex 11-12, "Yes,
+       merge them"): Mar's builder's turns, the app in the side panel. -->
+  <HomeAgentThread v-else-if="proto.page === 'agent' && can.homeAgent" />
   <MarHomeV10 v-else-if="proto.page === 'overview' && can.home" />
   <AppDetail v-else-if="app && can.exploreApps" :id="app.id" :key="app.id" />
   <MarAgent v-else-if="proto.page === 'agent'" />

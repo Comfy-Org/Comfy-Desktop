@@ -36,13 +36,16 @@ const {
   compact = false,
   layout = 'left',
   runLabel = 'Run',
-  output = 'image'
+  output = 'image',
+  costUnit = 'usd'
 } = defineProps<{
   fields: Field[]
   thumbId: string
   cost: number
   /** The line under Run: who pays for this run. */
   payer: string
+  /** Milestone 12's Home chat counts in credits (its agent does). */
+  costUnit?: 'usd' | 'credits'
   /** Return false to stop the run (for example, to sign in first). */
   gate?: () => boolean
   compact?: boolean
@@ -53,6 +56,8 @@ const {
   /** What a run makes, in the line under the result. */
   output?: string
 }>()
+const price = (n: number): string =>
+  costUnit === 'credits' ? `${Math.round(n)} credit${Math.round(n) === 1 ? '' : 's'}` : usd(n)
 const emit = defineEmits<{ done: [] }>()
 
 const shown = computed(() => fields.filter((f) => f.on))
@@ -206,7 +211,7 @@ defineExpose({ run })
             :disabled="state === 'running'"
             @click="run"
           >
-            {{ runLabel }} <span class="font-normal opacity-60">· {{ usd(cost * count) }}</span>
+            {{ runLabel }} <span class="font-normal opacity-60">· {{ price(cost * count) }}</span>
             <span
               class="inline-flex size-6 items-center justify-center rounded-full bg-inverted-foreground/10"
             >
@@ -259,7 +264,7 @@ defineExpose({ run })
         <Button variant="primary" size="lg" block :disabled="state === 'running'" @click="run">
           <Loader2 v-if="state === 'running'" :size="14" class="animate-spin" />
           {{ state === 'running' ? 'Running' : runLabel }}
-          <span v-if="cost" class="font-normal opacity-60">· about {{ usd(cost * count) }}</span>
+          <span v-if="cost" class="font-normal opacity-60">· about {{ price(cost * count) }}</span>
         </Button>
         <p class="text-center text-xs leading-5 text-subtle-foreground">{{ payer }}</p>
       </div>
@@ -327,7 +332,7 @@ defineExpose({ run })
       <div v-if="state === 'done'" class="flex items-center gap-2">
         <span class="flex-1 text-xs leading-5 text-subtle-foreground"
           >{{ results.length }} {{ results.length === 1 ? output : `${output}s` }} · 18 s ·
-          {{ usd(cost * count) }}</span
+          {{ price(cost * count) }}</span
         >
         <slot name="saved" />
         <Button size="sm" variant="ghost" @click="state = 'idle'">Run again</Button>

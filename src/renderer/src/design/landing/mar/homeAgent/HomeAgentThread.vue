@@ -7,6 +7,9 @@ import MarRunOn from '../runOn/MarRunOn.vue'
 import LocationIcon from '../../ui/LocationIcon.vue'
 import HomeAgentGraph from './HomeAgentGraph.vue'
 import HomeAgentWorkflowList from './HomeAgentWorkflowList.vue'
+import HomeAgentAppSteps from './HomeAgentAppSteps.vue'
+import { AppWindow } from 'lucide-vue-next'
+import { flow, send as flowSend } from '../../appFlow'
 import { ComfyWorkflow } from '../icons/comfyIcons'
 import HomeAgentResult from './HomeAgentResult.vue'
 import HomeAgentPaidCard from './HomeAgentPaidCard.vue'
@@ -29,7 +32,8 @@ import {
   signInHomeAgent,
   startHomeAgent,
   needsPick,
-  pickedBuild
+  pickedBuild,
+  appBuilding
 } from './homeAgent'
 
 /**
@@ -60,14 +64,20 @@ function start(): void {
   text.value = ''
 }
 
+// While the app is being built, the composer talks to Mar's builder.
+const busy = computed(() => homeAgent.busy || flow.busy)
 function send(): void {
-  if (!text.value.trim() || homeAgent.busy) return
-  replyHomeAgent(text.value)
+  if (!text.value.trim() || busy.value) return
+  if (appBuilding.value) flowSend(text.value)
+  else replyHomeAgent(text.value)
   text.value = ''
 }
 
 watch(
-  () => homeAgent.messages.map((m) => `${m.id}:${m.shown ?? 0}:${m.pending ?? false}`).join(),
+  () =>
+    [...homeAgent.messages, ...flow.messages]
+      .map((m) => `${m.id}:${m.shown ?? 0}:${m.pending ?? false}`)
+      .join(),
   () => nextTick(() => scroller.value?.scrollTo({ top: 1e6, behavior: 'smooth' })),
   // Back from ComfyUI: open on the latest message.
   { immediate: true }
@@ -88,13 +98,17 @@ const showWorkflows = computed(
     buildProgress.value.wired &&
     (sidePanel.value || promoting.value)
 )
+const apps = computed(() => (homeAgent.app ? 1 : 0))
 const latestResult = computed(
   () => [...homeAgent.messages].reverse().find((m) => m.result)?.id ?? -1
 )
 // Routes B and D lay the chat beside the graph (once there's a chat to
 // build); in B it stays closed until Show workflow.
+// B2 has no side panel, except for the app (driver 11-12).
 const split = computed(
-  () => sidePanel.value && !homeAgent.messages.some((m) => m.setup && !m.setupDone)
+  () =>
+    (sidePanel.value || (promoting.value && !!homeAgent.app && homeAgent.showApp)) &&
+    !homeAgent.messages.some((m) => m.setup && !m.setupDone)
 )
 // Under the title: where it runs, or what it's waiting for.
 const status = computed(() => {
@@ -136,9 +150,13 @@ function parts(t: string): { text: string; bold: boolean }[] {
           size="sm"
           class="gap-1.5"
           :aria-pressed="homeAgent.graphOpen"
+          :aria-label="`Workflows · ${homeAgent.workflows.length}${apps ? ` · Apps · ${apps}` : ''}`"
           :class="homeAgent.graphOpen && 'bg-secondary-background text-base-foreground'"
           @click="homeAgent.graphOpen = !homeAgent.graphOpen"
-          ><ComfyWorkflow :size="14" />Workflows · {{ homeAgent.workflows.length }}</Button
+          ><ComfyWorkflow :size="14" /><template v-if="apps"
+            >{{ homeAgent.workflows.length }}<span class="text-subtle-foreground">·</span
+            ><AppWindow :size="14" />{{ apps }}</template
+          ><template v-else>Workflows · {{ homeAgent.workflows.length }}</template></Button
         >
       </span>
       <!-- B2: the way to ComfyUI, where Mar had New chat; its build's state. -->
@@ -190,7 +208,10 @@ function parts(t: string): { text: string; bold: boolean }[] {
       <div ref="scroller" class="min-h-0 flex-1 overflow-y-auto px-6">
         <div class="mx-auto flex w-full max-w-180 flex-col gap-6 pt-2 pb-40">
           <template v-for="m in homeAgent.messages" :key="m.id">
-            <div v-if="m.role === 'user'" class="mar-bubble self-end">{{ m.text }}</div>
+            <!-- Make an app (Alex 11-12, "Yes, merge them"): Mar's builder's
+                 turns, here in this chat. -->
+            <HomeAgentAppSteps v-if="m.app" />
+            <div v-else-if="m.role === 'user'" class="mar-bubble self-end">{{ m.text }}</div>
 
             <div v-else class="flex gap-3">
               <span class="mar-avatar"><AgentChat :size="14" /></span>
@@ -337,9 +358,11 @@ function parts(t: string): { text: string; bold: boolean }[] {
             :placeholder="
               homeAgent.messages.some((m) => m.setup === 'paid' && !m.setupDone)
                 ? 'Waiting for your OK…'
-                : homeAgent.busy
+                : busy
                   ? 'The agent is working… you can type your next change'
-                  : 'Ask for a change…'
+                  : appBuilding
+                    ? 'Ask for a change to the app…'
+                    : 'Ask for a change…'
             "
             class="w-full resize-none bg-transparent text-ui outline-none placeholder:text-subtle-foreground"
             @keydown.enter.exact.prevent="send()"
@@ -363,7 +386,7 @@ function parts(t: string): { text: string; bold: boolean }[] {
               <button
                 type="submit"
                 class="mar-send"
-                :disabled="!text.trim() || homeAgent.busy"
+                :disabled="!text.trim() || busy"
                 aria-label="Send"
               >
                 <ArrowUp :size="15" />
