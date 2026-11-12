@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { ArrowRight, Coins } from 'lucide-vue-next'
+import { ArrowRight, Coins, Sparkles } from 'lucide-vue-next'
 import { PopoverRoot, PopoverTrigger } from 'reka-ui'
 import Button from '../../ui/Button.vue'
 import Meter from '../../ui/Meter.vue'
@@ -12,7 +12,8 @@ import { agentFree, ALMOST, onFree } from './homeAgent'
 
 /**
  * Free agent credits (Alex 11-11): one word beside the build picker, inside
- * the box. "Free" with a ring that fills as the free pot is used (warning
+ * the box. "Free" with ✦, or, once the free pot runs low (≥75%), a ring
+ * that fills as it's used (warning
  * tone when almost used), or "Using credits". No counts: the grant is
  * credits, not turns. Hover or focus opens the detail, like Claude's usage
  * popover. Signed out: "Sign in to run".
@@ -61,10 +62,13 @@ onBeforeUnmount(() => clearTimeout(t))
           @focus="show"
           @blur="hide"
         >
-          <svg v-if="onFree" class="ha-ring" :class="almost && 'is-almost'" viewBox="0 0 14 14">
+          <!-- ✦ while there's plenty; the ring only when it runs low (Alex
+               11-11: "Ring only when low"), in the warning tone. -->
+          <svg v-if="onFree && almost" class="ha-ring is-almost" viewBox="0 0 14 14">
             <circle cx="7" cy="7" :r="R" class="ha-ring-track" />
             <circle cx="7" cy="7" :r="R" class="ha-ring-fill" :stroke-dasharray="dash" />
           </svg>
+          <Sparkles v-else-if="onFree" :size="13" />
           <Coins v-else :size="13" />
           {{ onFree ? 'Free' : 'Using credits' }}
         </button>

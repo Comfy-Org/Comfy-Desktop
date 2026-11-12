@@ -255,28 +255,9 @@ function open(i: Item): void {
   </div>
   <nav class="flex flex-col gap-px" :aria-label="mode === 'create' ? 'Create' : 'Build'">
     <template v-for="(i, idx) in NAV[mode].filter((n) => !omit.includes(n.label))" :key="i.label">
-      <!-- The global search (⌘K) right under the first place (Home), by
-           default. Search finds Create things: not in Build, and not before
-           Learn (Milestones 2 and 3 ship without it). -->
+      <!-- Homepage Agent · Agent entry: under Home, or before Assets (below Learn). -->
       <Tooltip
-        v-if="idx === 1 && mode !== 'build' && can.search && !can.onboarding"
-        content="Search"
-        side="right"
-        :delay="RAIL_TOOLTIP_DELAY_MS"
-        :disabled="!railOn"
-      >
-        <Button
-          variant="ghost"
-          class="h-8 w-full justify-start gap-2.5 px-3 text-sm font-normal"
-          @click="search.open = true"
-        >
-          <Search :size="15" />
-          <span class="sidebar-label text-left">Search</span>
-        </Button>
-      </Tooltip>
-      <!-- Homepage Agent · Agent entry › Sidebar, below Learn: before Assets. -->
-      <Tooltip
-        v-if="agentRow === 'low' && i.label === 'Assets'"
+        v-if="(agentRow === 'top' && idx === 1) || (agentRow === 'low' && i.label === 'Assets')"
         content="Agent"
         side="right"
         :delay="RAIL_TOOLTIP_DELAY_MS"
@@ -295,6 +276,25 @@ function open(i: Item): void {
         >
           <AgentChat :size="15" />
           <span class="sidebar-label text-left">Agent</span>
+        </Button>
+      </Tooltip>
+      <!-- The global search (⌘K) right under the first place (Home), by
+           default. Search finds Create things: not in Build, and not before
+           Learn (Milestones 2 and 3 ship without it). -->
+      <Tooltip
+        v-if="idx === 1 && mode !== 'build' && can.search && !can.onboarding"
+        content="Search"
+        side="right"
+        :delay="RAIL_TOOLTIP_DELAY_MS"
+        :disabled="!railOn"
+      >
+        <Button
+          variant="ghost"
+          class="h-8 w-full justify-start gap-2.5 px-3 text-ui font-normal"
+          @click="search.open = true"
+        >
+          <Search :size="15" />
+          <span class="sidebar-label text-left">Search</span>
         </Button>
       </Tooltip>
       <div
@@ -335,29 +335,6 @@ function open(i: Item): void {
           <component :is="i.icon" :size="15" />
           <span class="sidebar-label text-left">{{ i.label }}</span>
           <SquareArrowOutUpRight v-if="i.href" :size="12" class="text-subtle-foreground" />
-        </Button>
-      </Tooltip>
-      <!-- Homepage Agent · Agent entry › Sidebar row (default): under Home. -->
-      <Tooltip
-        v-if="agentRow === 'top' && idx === 0"
-        content="Agent"
-        side="right"
-        :delay="RAIL_TOOLTIP_DELAY_MS"
-        :disabled="!railOn"
-      >
-        <Button
-          variant="ghost"
-          :aria-current="proto.mode === 'agent' ? 'page' : undefined"
-          :class="
-            cn(
-              'h-8 w-full justify-start gap-2.5 px-3 text-ui font-normal',
-              proto.mode === 'agent' && 'bg-secondary-background-hover text-base-foreground'
-            )
-          "
-          @click="openAgent()"
-        >
-          <AgentChat :size="15" />
-          <span class="sidebar-label text-left">Agent</span>
         </Button>
       </Tooltip>
     </template>

@@ -139,7 +139,32 @@ function toList(e: KeyboardEvent): void {
       </button>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="start" class="mar-ro-menu w-[340px]">
-      <div class="mar-ro-current mar-menu-panel">
+      <!-- Milestone 12: nothing picked yet, so the current build is a choice
+           too (its row picks it). -->
+      <DropdownMenuItem
+        v-if="unpicked"
+        class="mar-ro-current mar-menu-panel"
+        @select="choose(activeInstance)"
+      >
+        <span class="mar-ro-tile">
+          <LocationIcon v-if="activeInstance.kind === 'local'" kind="local" :size="18" />
+          <LocationIcon v-else-if="activeInstance.deployment" kind="cloud" :size="18" />
+          <ComfyCLogo v-else :size="16" />
+        </span>
+        <span class="mar-ro-text">
+          <span class="mar-ro-name">{{ activeInstance.name }}</span>
+          <span class="mar-ro-meta"
+            ><span
+              v-if="activeInstance.kind === 'local' || activeInstance.deployment"
+              :class="[
+                'mar-ro-dot',
+                activeInstance.state === 'running' ? 'is-running' : 'is-stopped'
+              ]"
+            />{{ runOnMeta(activeInstance) }}</span
+          >
+        </span>
+      </DropdownMenuItem>
+      <div v-else class="mar-ro-current mar-menu-panel">
         <span class="mar-ro-tile">
           <LocationIcon v-if="activeInstance.kind === 'local'" kind="local" :size="18" />
           <LocationIcon v-else-if="activeInstance.deployment" kind="cloud" :size="18" />

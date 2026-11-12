@@ -209,4 +209,32 @@ for (const [k, state] of [
   await ctx.close()
 }
 
+// 9 · Reviewer: No build › "Choose where" picks Comfy Cloud and resolves
+// the pick card; a reply at "almost" pauses before anything generates.
+{
+  const { ctx, page } = await fresh([B, 'Agent box', 'Returning', 'No build', 'Free'])
+  await homeSend(page, 'Create an image of a tree')
+  await page.getByText('Pick where to run it').first().waitFor()
+  await page.getByRole('button', { name: 'Choose where' }).last().click()
+  await page
+    .getByRole('menuitem', { name: /Comfy Cloud/ })
+    .first()
+    .click()
+  await done(page)
+  check('Choose where resolves the pick card', true)
+  await tune(page, ['Free, almost used'])
+  await reply(page, 'Make it autumn')
+  await page.getByText('Your free agent credits are used up').waitFor({ timeout: 15000 })
+  const cards = await page.locator('.ha-result').count()
+  check('reply paused before generating (still 1 card)', cards === 1)
+  await shot(page, 'reply-paused-before-run')
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page
+    .getByText(/Here's (a new one|the new version)/)
+    .last()
+    .waitFor({ timeout: 20000 })
+  check('resumed into a new card', (await page.locator('.ha-result').count()) === 2)
+  await ctx.close()
+}
+
 await browser.close()

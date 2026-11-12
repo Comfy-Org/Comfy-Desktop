@@ -123,7 +123,8 @@ watch(
           <!-- The first result's "open it in ComfyUI" is moot here: you're in it. -->
           <p v-if="!m.pending && !m.setup && m.text" class="ha-text">{{ m.text }}</p>
           <!-- The card ends the reply (generating during the run). -->
-          <HomeAgentResult v-if="m.result" :result="m.result" compact class="mt-2" />
+          <!-- A wrapper takes the margin: the result has two roots (its viewer). -->
+          <div v-if="m.result" class="mt-2"><HomeAgentResult :result="m.result" compact /></div>
           <HomeAgentPaidCard v-if="m.setup === 'paid'" :m="m" compact class="mt-1.5" />
         </template>
       </div>

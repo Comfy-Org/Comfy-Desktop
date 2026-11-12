@@ -292,8 +292,9 @@ export const agentCredits = computed<AgentCredits>({
     agentFree.paidOk = false
   }
 })
-/** The ring turns the warning tone from here (≈85%). */
-export const ALMOST = 85
+/** Alex 11-11, "Ring only when low": from here the ✦ becomes the ring, in
+ *  the warning tone. */
+export const ALMOST = 75
 /** On the free grant still. */
 export const onFree = computed(() => agentFree.used < 100)
 /** What one turn takes from the free pot (mock). */
@@ -324,9 +325,11 @@ function takeTurn(go: () => void): void {
 }
 /** The pot ran out partway (think): stop here and ask; Continue goes on. */
 let pausedMsg: HomeAgentMessage | null = null
+let pausedCtx: ChatCtx | null = null
 function pauseTurn(m: HomeAgentMessage, resume: () => void, c: ChatCtx): void {
   agentFree.used = 100
   pausedMsg = m
+  pausedCtx = c
   pendingTurn = resume
   say({ role: 'agent', text: '', setup: 'paid', midTurn: true, needCredits: creditsOut.value }, c)
 }
@@ -376,7 +379,7 @@ export function cancelPaidTurn(): void {
     pausedMsg.text = ''
     pausedMsg.pending = false
     pausedMsg = null
-    homeAgent.busy = false
+    if (!pausedCtx || isOpen(pausedCtx)) homeAgent.busy = false
   }
   say({
     role: 'agent',
@@ -424,23 +427,30 @@ function ranIn(c: ChatCtx): void {
 function think(m: HomeAgentMessage, done: () => void, c: ChatCtx = chatCtx()): void {
   homeAgent.busy = true
   m.shown = 0
+  // Pause before the run step (before anything generates), else at 2.
   if (pauseNext) {
     pauseNext = false
-    m.pauseAt = 2
+    const run = m.steps?.findIndex((s) => RUN_STEP.test(s)) ?? -1
+    m.pauseAt = run > 0 ? run : 2
+  }
+  // The step now active: the run itself makes the card appear, generating,
+  // and takes longer.
+  const act = (): void => {
+    const active = m.steps?.[m.shown ?? 0]
+    const running = !!active && RUN_STEP.test(active)
+    if (running && !m.result) m.result = newResult(undefined, c)
+    if (running) animate(m.result!)
+    setTimeout(tick, running ? 2400 : 520)
   }
   const tick = (): void => {
     if ((m.shown ?? 0) < (m.steps?.length ?? 0)) {
       m.shown = (m.shown ?? 0) + 1
+      // The free pot runs out here: stop before this step, ask, go on.
       if (m.shown === m.pauseAt) {
         m.pauseAt = undefined
-        return pauseTurn(m, () => setTimeout(tick, 400), c)
+        return pauseTurn(m, act, c)
       }
-      // The run itself: the card appears, generating, and takes longer.
-      const active = m.steps?.[m.shown]
-      const running = !!active && RUN_STEP.test(active)
-      if (running && !m.result) m.result = newResult(undefined, c)
-      if (running) animate(m.result!)
-      setTimeout(tick, running ? 2400 : 520)
+      act()
     } else {
       m.pending = false
       // Only the open chat's composer: a kept chat's run doesn't unlock it.

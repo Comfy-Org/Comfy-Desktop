@@ -65,6 +65,21 @@ const { m, compact = false } = defineProps<{ m: HomeAgentMessage; compact?: bool
   overflow: hidden;
   border-radius: 14px;
   background: color-mix(in oklch, var(--color-base-foreground) 5%, transparent);
+  backdrop-filter: blur(24px);
+  animation: ha-paid-in 320ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+/* .mar-card's entrance (agentThread.css mar-in), so it arrives like the
+   sign-in and pick cards. */
+@keyframes ha-paid-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ha-paid {
+    animation: none;
+  }
 }
 .ha-paid.is-compact {
   border-radius: 10px;
