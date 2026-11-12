@@ -394,6 +394,11 @@ function openWorkflow(): void {
 .is-row:not(.is-busy) :deep(.mar-item-col.is-status) {
   display: none;
 }
+/* While it tests, the chip takes only its own width; the name stays
+   readable (reviewer nit). */
+.is-row.is-busy :deep(.mar-item-col.is-status) {
+  width: auto;
+}
 /* Variants: small, so they read as takes on this result, not more results. */
 .ha-result-strip {
   display: flex;
