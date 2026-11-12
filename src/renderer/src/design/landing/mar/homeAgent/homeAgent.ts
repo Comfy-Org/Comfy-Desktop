@@ -107,6 +107,8 @@ export interface ChatWorkflow {
   kind: 'asset' | 'workflow'
   prompt: string
   subject: 'tree' | 'other'
+  /** Built "for this": the entry it was made from (same graph, same picture). */
+  from?: number
   /** Node settings changed in place ("make it 4x": scale → 4×). */
   controls?: Record<string, string>
 }
@@ -750,18 +752,22 @@ export const currentWorkflow = computed<ChatWorkflow>(
 /** A tab's or graph's workflow name belongs to this chat. */
 export const isChatWorkflow = (name: string | undefined): boolean =>
   !!name && (name === homeAgent.title || homeAgent.workflows.some((w) => w.title === name))
+const sourceOf = (w: ChatWorkflow): ChatWorkflow | undefined =>
+  w.from === undefined ? undefined : homeAgent.workflows.find((x) => x.id === w.from)
 const agentGraph = (w: ChatWorkflow = currentWorkflow.value): AgentGraph | null =>
-  w.kind === 'workflow'
-    ? /upscal/i.test(w.prompt)
-      ? 'upscale'
-      : 'generate'
-    : w.subject === 'tree'
-      ? 'tree'
-      : w.prompt
-        ? usesPhoto(w.prompt)
-          ? 'photo'
-          : 'text'
-        : null
+  sourceOf(w)
+    ? agentGraph(sourceOf(w))
+    : w.kind === 'workflow'
+      ? /upscal/i.test(w.prompt)
+        ? 'upscale'
+        : 'generate'
+      : w.subject === 'tree'
+        ? 'tree'
+        : w.prompt
+          ? usesPhoto(w.prompt)
+            ? 'photo'
+            : 'text'
+          : null
 export const graphNodes = computed(() =>
   agentGraph() === 'photo' || !agentGraph() ? WORKFLOW.nodes : 3
 )
@@ -1113,7 +1119,8 @@ function replyTurn(t: string): void {
       title: fromShown ? `${cur.title} workflow` : workflowTitle(t),
       kind: 'workflow',
       prompt: fromShown ? cur.prompt : t,
-      subject: cur.subject
+      subject: cur.subject,
+      ...(fromShown ? { from: cur.id, controls: cur.controls && { ...cur.controls } } : {})
     })
   else if (
     intent === 'asset' &&
@@ -1565,7 +1572,10 @@ function outputOf(w: ChatWorkflow): string | undefined {
   const r = [...homeAgent.messages]
     .reverse()
     .find((m) => m.result?.kind === 'asset' && (m.result.wf ?? 0) === w.id)?.result
-  return r ? r.variants[r.pick] : undefined
+  if (r) return r.variants[r.pick]
+  // "A workflow for this": the picture of the entry it was made from.
+  const src = sourceOf(w)
+  return src ? outputOf(src) : undefined
 }
 /** The shown workflow's picture (Regenerate, a variant picked move it). */
 export const agentOutput = computed<string | undefined>(() => outputOf(currentWorkflow.value))

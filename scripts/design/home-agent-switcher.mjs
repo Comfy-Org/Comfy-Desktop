@@ -104,6 +104,29 @@ const workflowsBtn = (page) => page.getByRole('button', { name: /^Workflows · \
     prompts.some((v) => /old oak/.test(v))
   )
   await shot(page, 'b-switched-to-tree')
+  // The "for this" entry is the same graph: its Output is the oak too.
+  const outSrc = () => page.locator('.ha-graph [data-node="out"] img').first().getAttribute('src')
+  const treeOut = await outSrc()
+  await page
+    .locator('.ha-graph-head')
+    .getByRole('button', { name: /Switch workflow/ })
+    .click()
+  await page.getByRole('menuitem', { name: /^Oak at golden hour workflow/ }).click()
+  await page.waitForTimeout(500)
+  const wfPrompts = await page
+    .locator('.ha-graph textarea')
+    .evaluateAll((els) => els.map((e) => e.value))
+  check(
+    'B: "for this" entry is the oak graph, oak on Output',
+    wfPrompts.some((v) => /old oak/.test(v)) && !!treeOut && (await outSrc()) === treeOut
+  )
+  await shot(page, 'b-for-this-workflow')
+  await page
+    .locator('.ha-graph-head')
+    .getByRole('button', { name: /Switch workflow/ })
+    .click()
+  await page.getByRole('menuitem', { name: /^Oak at golden hour 3 nodes/ }).click()
+  await page.waitForTimeout(300)
   // The workflow row opens its own workflow.
   await page.locator('.ha-result.is-workflow .mar-item').first().click()
   await page.waitForTimeout(400)
