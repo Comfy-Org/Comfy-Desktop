@@ -57,7 +57,7 @@ async function reply(page, text, wait) {
 
 const lefts = (page, scope = '') =>
   page.evaluate((scope) => {
-    const r = [...document.querySelectorAll(`${scope} .ha-result`)].at(-1)
+    const r = [...globalThis.document.querySelectorAll(`${scope} .ha-result`)].at(-1)
     const x = (el) => (el ? Math.round(el.getBoundingClientRect().left) : null)
     const text = r?.closest('.ha-msg, li, article')?.querySelector('p')
     return {
@@ -84,7 +84,7 @@ const lefts = (page, scope = '') =>
     .last()
     .click()
   await page.waitForFunction(
-    () => document.querySelectorAll('.ha-result-thumb:not(.is-pending)').length >= 2,
+    () => globalThis.document.querySelectorAll('.ha-result-thumb:not(.is-pending)').length >= 2,
     null,
     { timeout: 25000 }
   )

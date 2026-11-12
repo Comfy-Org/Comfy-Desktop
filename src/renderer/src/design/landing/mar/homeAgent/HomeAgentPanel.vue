@@ -126,6 +126,12 @@ function dragOver(e: DragEvent): void {
   e.preventDefault()
   overBox.value = true
 }
+// Over the composer's own children: still over it (no flicker).
+function dragLeave(e: DragEvent): void {
+  const to = e.relatedTarget as Node | null
+  if (to && (e.currentTarget as HTMLElement).contains(to)) return
+  overBox.value = false
+}
 function drop(e: DragEvent): void {
   overBox.value = false
   if (!dropKind(e)) return
@@ -352,7 +358,7 @@ watch(
         class="relative mx-3 flex flex-col gap-2 rounded-card border border-border-default bg-secondary-background p-2.5"
         :class="overBox && 'border-border-focus'"
         @dragover="dragOver"
-        @dragleave="overBox = false"
+        @dragleave="dragLeave"
         @drop="drop"
         @submit.prevent="send()"
       >
@@ -429,7 +435,7 @@ watch(
         class="ag-compose relative"
         :class="overBox && 'ring-1 ring-border-focus'"
         @dragover="dragOver"
-        @dragleave="overBox = false"
+        @dragleave="dragLeave"
         @drop="drop"
         @submit.prevent="send()"
       >

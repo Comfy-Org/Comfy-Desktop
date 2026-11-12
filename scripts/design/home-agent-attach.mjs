@@ -65,12 +65,14 @@ const PNG =
 async function dragFiles(page, selector, type) {
   await page.evaluate(
     ({ selector, type, PNG }) => {
-      const dt = new DataTransfer()
-      const bin = Uint8Array.from(atob(PNG), (c) => c.charCodeAt(0))
-      dt.items.add(new File([bin], 'product-photo.png', { type: 'image/png' }))
-      dt.items.add(new File(['%PDF'], 'brief.pdf', { type: 'application/pdf' }))
-      const el = document.querySelector(selector)
-      el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }))
+      const dt = new globalThis.DataTransfer()
+      const bin = Uint8Array.from(globalThis.atob(PNG), (c) => c.charCodeAt(0))
+      dt.items.add(new globalThis.File([bin], 'product-photo.png', { type: 'image/png' }))
+      dt.items.add(new globalThis.File(['%PDF'], 'brief.pdf', { type: 'application/pdf' }))
+      const el = globalThis.document.querySelector(selector)
+      el.dispatchEvent(
+        new globalThis.DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt })
+      )
     },
     { selector, type, PNG }
   )
@@ -101,12 +103,12 @@ const chips = (page) => page.locator('.mar-dock [data-ref]')
     .click()
   // 2 · From the chat: the oak card into the composer.
   await page.evaluate(() => {
-    const dt = new DataTransfer()
+    const dt = new globalThis.DataTransfer()
     dt.setData('application/x-comfy-ref', '{}')
-    document
+    globalThis.document
       .querySelector('.mar-dock form')
       .dispatchEvent(
-        new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt })
+        new globalThis.DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt })
       )
   })
   check(
