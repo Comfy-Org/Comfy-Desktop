@@ -5,7 +5,7 @@ import { chromium } from 'playwright'
 /**
  * Milestone 12 · free agent turns (Alex 11-11): the note in the box (Home
  * with P2's palette open, the chat, New chat), the last free turn, the
- * one-time switch card, a paid turn's cost, and the palette's Ask agent row
+ * one-time switch card, its Cancel, and the palette's Ask agent row
  * free vs paid. Prototype menu › Agent turns sets each moment.
  * Files: turns-NN-<moment>.png.
  *
@@ -80,7 +80,7 @@ async function reply(page, text) {
   await page.getByText('Your free agent turns are used up').waitFor()
   await shot(page, 'switch-card')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
-  await page.getByText(/this turn: \d+ credits/).waitFor({ timeout: 20000 })
+  await page.getByText("Here's the new version").waitFor({ timeout: 20000 })
   await page.waitForTimeout(800)
   await page.locator('.mar-dock').scrollIntoViewIfNeeded()
   await shot(page, 'paid-turn-chat-composer')

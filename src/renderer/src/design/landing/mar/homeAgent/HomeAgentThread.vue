@@ -27,7 +27,6 @@ import {
   cancelPaidTurn,
   homeAgent,
   comfyArrow,
-  PAID_TURN_CREDITS,
   payForTurn,
   promoting,
   sidePanel,
@@ -178,10 +177,7 @@ function parts(t: string): { text: string; bold: boolean }[] {
                     @click="fold(m.id)"
                   >
                     <Check :size="12" class="text-status-running" />{{ m.steps.length }} steps ·
-                    {{ m.steps.find((s) => /run on|ran on/i.test(s)) ?? 'done'
-                    }}<template v-if="m.turn === 'paid'">
-                      · this turn: {{ PAID_TURN_CREDITS }} credits</template
-                    >
+                    {{ m.steps.find((s) => /run on|ran on/i.test(s)) ?? 'done' }}
                     <ChevronDown :size="12" />
                   </button>
                   <ol v-else class="mar-steps" @click="!m.pending && fold(m.id)">

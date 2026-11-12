@@ -111,8 +111,8 @@ export interface HomeAgentMessage {
   setupDone?: boolean
   /** The paid-turn card's Cancel: the turn didn't run. */
   cancelled?: boolean
-  /** This agent turn was the last free one, or a paid one. */
-  turn?: 'last' | 'paid'
+  /** This agent turn was the last free one. */
+  turn?: 'last'
   /** B2: a one-off "You can also change this directly in ComfyUI". */
   nudge?: boolean
 }
@@ -264,8 +264,6 @@ export const turnNote = computed(() =>
 )
 /** The palette's Ask agent row: free or paid, never a price. */
 export const turnWord = computed(() => (agentTurns.free > 0 ? 'free turn' : 'uses credits'))
-/** Mocked: what a paid turn cost, shown after it (needs the backend). */
-export const PAID_TURN_CREDITS = 31
 
 let pendingTurn: (() => void) | null = null
 let turnTag: HomeAgentMessage['turn']
@@ -277,7 +275,7 @@ function takeTurn(go: () => void): void {
     say({ role: 'agent', text: '', setup: 'paid' })
     return
   }
-  turnTag = agentTurns.free === 1 ? 'last' : agentTurns.free === 0 ? 'paid' : undefined
+  turnTag = agentTurns.free === 1 ? 'last' : undefined
   if (agentTurns.free > 0) agentTurns.free--
   go()
 }
@@ -1050,7 +1048,7 @@ export function leaveAppBuilder(): void {
   homeAgent.builder = false
   goFullScreen()
 }
-// Her New chat empties the builder's chat: back to this one.
+// Emptying the builder's chat (the sidebar's resetFlow): back to this one.
 watch(
   () => flow.messages.length,
   (n) => {
