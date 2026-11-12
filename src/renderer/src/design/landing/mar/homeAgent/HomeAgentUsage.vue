@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { ArrowRight, Coins, Sparkles } from 'lucide-vue-next'
+import { ArrowRight, Coins } from 'lucide-vue-next'
+import { Astroid } from '../icons/comfyIcons'
 import { PopoverRoot, PopoverTrigger } from 'reka-ui'
 import Button from '../../ui/Button.vue'
 import Meter from '../../ui/Meter.vue'
@@ -62,13 +63,13 @@ onBeforeUnmount(() => clearTimeout(t))
           @focus="show"
           @blur="hide"
         >
-          <!-- ✦ while there's plenty; the ring only when it runs low (Alex
+          <!-- ✦ (Mar's Astroid; she hides lucide's sparkles) while there's plenty; the ring only when it runs low (Alex
                11-11: "Ring only when low"), in the warning tone. -->
           <svg v-if="onFree && almost" class="ha-ring is-almost" viewBox="0 0 14 14">
             <circle cx="7" cy="7" :r="R" class="ha-ring-track" />
             <circle cx="7" cy="7" :r="R" class="ha-ring-fill" :stroke-dasharray="dash" />
           </svg>
-          <Sparkles v-else-if="onFree" :size="13" />
+          <Astroid v-else-if="onFree" :size="13" />
           <Coins v-else :size="13" />
           {{ onFree ? 'Free' : 'Using credits' }}
         </button>

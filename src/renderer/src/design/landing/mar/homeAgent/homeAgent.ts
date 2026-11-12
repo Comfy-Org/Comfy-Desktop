@@ -200,6 +200,15 @@ export const AGENT_ENTRIES: { value: AgentEntry; label: string }[] = [
 ]
 export const agentEntry = reactive({ at: 'row' as AgentEntry })
 
+/** Prototype menu › Agent panel (Alex 11-11): ComfyUI's Agent panel as
+ *  today's prod lays it out (docked right, default), or Mar's floating box. */
+export type AgentPanelLayout = 'prod' | 'mar'
+export const AGENT_PANELS: { value: AgentPanelLayout; label: string }[] = [
+  { value: 'mar', label: 'Mar' },
+  { value: 'prod', label: 'Prod layout' }
+]
+export const agentPanel = reactive({ layout: 'prod' as AgentPanelLayout })
+
 /** Agent state, read from (and written to) the prototype's shared data, so
  *  the sidebar, Run on and Builds all agree. */
 export const agentBlock = computed<AgentBlock>({
@@ -638,7 +647,7 @@ const isWiredStep = (s: string): boolean => /^Wired \d+ nodes$/.test(s)
 /** Home's composer: the agent takes it from here. Never blocked: what's
  *  missing becomes a card in a full-screen thread, before any hand-off,
  *  and the route carries on once it's sorted. */
-export function startHomeAgent(prompt: string): void {
+export function startHomeAgent(prompt: string, inPanel = false): void {
   const t = prompt.trim()
   if (!t) return
   // Alex 11-11 ("Yes, keep it too"): a new prompt from Home (any composer,
@@ -649,9 +658,17 @@ export function startHomeAgent(prompt: string): void {
   homeAgent.subject = isTree(t) ? 'tree' : 'other'
   homeAgent.kind = isBuild(t) ? 'workflow' : 'asset'
   if (homeAgent.subject === 'tree') void treePictures()
+  // From ComfyUI's Agent panel (its empty state): the chat stays there.
+  if (inPanel) homeAgent.handoff = true
   say({ role: 'user', text: t })
-  if (blocked()) goFullScreen()
+  if (blocked() && !inPanel) goFullScreen()
   next()
+}
+
+/** ComfyUI's Agent panel › + (new chat): an empty chat, still in the panel. */
+export function newPanelChat(): void {
+  newHomeAgentChat()
+  homeAgent.handoff = true
 }
 
 function blocked(): boolean {
@@ -679,7 +696,9 @@ function next(): void {
     return
   }
   takeTurn(() => {
-    if (homeAgent.route === 'send') handOffOnSend()
+    // Already in ComfyUI's panel: it runs there.
+    if (homeAgent.handoff) run()
+    else if (homeAgent.route === 'send') handOffOnSend()
     else {
       goFullScreen()
       run()

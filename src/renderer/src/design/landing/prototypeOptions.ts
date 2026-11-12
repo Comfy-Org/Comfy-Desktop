@@ -8,6 +8,8 @@ import {
   AGENT_BLOCKS,
   AGENT_CREDITS,
   AGENT_ENTRIES,
+  AGENT_PANELS,
+  agentPanel,
   agentEntry,
   agentBlock,
   agentCredits,
@@ -59,6 +61,10 @@ const agentCreditsState = computed({
 const agentEntryAt = computed({
   get: () => agentEntry.at as string,
   set: (v) => (agentEntry.at = v as typeof agentEntry.at)
+})
+const agentPanelLayout = computed({
+  get: () => agentPanel.layout as string,
+  set: (v) => (agentPanel.layout = v as typeof agentPanel.layout)
 })
 const agentState = computed({
   get: () => agentBlock.value as string,
@@ -128,6 +134,13 @@ export const prototypeGroups = computed<PrototypeGroup[]>(() =>
       label: 'Agent entry',
       model: agentEntryAt,
       options: AGENT_ENTRIES
+    },
+    // Alex 11-11: ComfyUI's Agent panel, prod's layout or Mar's box.
+    can.value.homeAgent && {
+      key: 'agentPanel',
+      label: 'Agent panel',
+      model: agentPanelLayout,
+      options: AGENT_PANELS
     },
     can.value.homeAgent && {
       key: 'agentState',

@@ -69,6 +69,8 @@ export interface TitleBarState {
   runsOn?: { name: string; kind: 'local' | 'cloud' }
   buildName?: { name: string; kind: 'local' | 'cloud' }
   agent?: boolean
+  /** Milestone 12: the Agent button reads "✦ Agent", as prod's. */
+  agentLabel?: boolean
   /** Mar's proposal (mar/build/buildNav.ts): where the page on view sits,
    *  after Home - each step a page to go back to, the last one current. */
   trail?: { label: string; page?: string; kind?: 'local' | 'cloud' }[]

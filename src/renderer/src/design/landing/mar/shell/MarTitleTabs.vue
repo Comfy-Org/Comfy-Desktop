@@ -9,7 +9,7 @@ import {
   X
 } from 'lucide-vue-next'
 import { AgentChat } from '../icons/agentChat'
-import { ComfyAssets } from '../icons/comfyIcons'
+import { Astroid, ComfyAssets } from '../icons/comfyIcons'
 import LocationIcon from '../../ui/LocationIcon.vue'
 import DownloadRing from '../downloads/DownloadRing.vue'
 import type { TitleBarCommand, TitleBarState } from '../../titleBarBridge'
@@ -204,13 +204,18 @@ const close = (active: boolean): string =>
     <button
       v-if="state.agent !== undefined"
       type="button"
-      :class="[tab(state.agent), 'w-8 shrink-0 justify-center']"
+      :class="[
+        tab(state.agent),
+        state.agentLabel ? 'shrink-0 gap-1.5 px-2.5' : 'w-8 shrink-0 justify-center'
+      ]"
       title="Agent"
       aria-label="Agent"
       :aria-pressed="state.agent"
       @click="emit('command', { type: 'agent' })"
     >
-      <AgentChat :size="15" />
+      <!-- Milestone 12: "✦ Agent", as prod's top-bar button. -->
+      <template v-if="state.agentLabel"><Astroid :size="14" />Agent</template>
+      <AgentChat v-else :size="15" />
     </button>
   </nav>
 </template>

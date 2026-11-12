@@ -168,7 +168,7 @@ function startMarks(
  *  runs). New ones are "Untitled workflow", numbered from the second, its
  *  build in the tooltip; where Home runs next, and whether the agent is
  *  open. */
-function marTabs(): Pick<TitleBarState, 'tabs' | 'tabFront' | 'runsOn' | 'agent'> {
+function marTabs(): Pick<TitleBarState, 'tabs' | 'tabFront' | 'runsOn' | 'agent' | 'agentLabel'> {
   // Homepage Agent (DES-1328): the build that actually runs (a new user's
   // pick can't, so Home and its chat run on Cloud), not the last one picked.
   const runs = can.value.homeAgent ? activeInstance.value : instanceById(proto.activeInstanceId)
@@ -207,7 +207,8 @@ function marTabs(): Pick<TitleBarState, 'tabs' | 'tabFront' | 'runsOn' | 'agent'
     agent:
       can.value.agent || can.value.homeAgent
         ? proto.mode === 'agent' && proto.activeTab === 'home'
-        : undefined
+        : undefined,
+    agentLabel: can.value.homeAgent
   }
 }
 

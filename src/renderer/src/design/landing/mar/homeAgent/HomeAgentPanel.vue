@@ -1,45 +1,91 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
-import { ArrowUp, Bot, Check, House, LoaderCircle, Maximize2, X } from 'lucide-vue-next'
+import { computed, nextTick, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
+import {
+  ArrowUp,
+  AtSign,
+  Bot,
+  Check,
+  ChevronDown,
+  History,
+  Image,
+  Info,
+  LoaderCircle,
+  Maximize2,
+  MessageCircleQuestion,
+  Plus,
+  Video,
+  X
+} from 'lucide-vue-next'
+import Badge from '../../ui/Badge.vue'
+import Button from '../../ui/Button.vue'
 import HomeAgentPaidCard from './HomeAgentPaidCard.vue'
 import HomeAgentResult from './HomeAgentResult.vue'
 import HomeAddCreditsDialog from './HomeAddCreditsDialog.vue'
 import HomeAgentUsage from './HomeAgentUsage.vue'
-import { activeInstance } from '../../useProto'
-import { goModeHome } from '../modes/home'
-import { buildProgress, homeAgent, homeAgentFullScreen, replyHomeAgent } from './homeAgent'
+import { activeInstance, toast } from '../../useProto'
+import { shownName } from '../../account'
+import {
+  agentPanel,
+  buildProgress,
+  homeAgent,
+  homeAgentFullScreen,
+  newPanelChat,
+  replyHomeAgent,
+  startHomeAgent
+} from './homeAgent'
 import './reveal.css'
 
 /**
- * Milestone 12 · ComfyUI's Agent panel, opened on the Home chat ("From
- * Home"): the same conversation, nothing starts over (H3, Path A). Drawn
- * with the graph's own Agent panel (AgentPanel.vue's .ag styles). The
- * header leads back: Home, full screen, or close the panel only.
+ * Milestone 12 · ComfyUI's Agent panel on the Home chat: the same
+ * conversation, nothing starts over. Prototype menu › Agent panel (Alex
+ * 11-11): "Prod layout" (default) follows today's prod panel, docked right
+ * at full height and floating (layout from ComfyUI_frontend's
+ * DockedAgentPanel / AgentPanel / PanelHeader / EmptyState; Mar's DS look);
+ * "Mar" keeps the floating box. Both stand off the canvas on Mar's card
+ * surface, border and popover shadow, and drop the Home icon and badge.
  */
 const emit = defineEmits<{ close: [] }>()
+const prod = computed(() => agentPanel.layout === 'prod')
 const draft = ref('')
 const root = ref<HTMLElement>()
 // A step list that ran something, or only built the workflow (C, D).
 const ranHere = (steps: string[]): boolean => steps.some((s) => /^(Test run|Ran) on/.test(s))
 
+// Prod's starters (main.json agent.suggestedPrompts.treatment.cloud, the
+// first three), with its icons.
+const STARTERS = [
+  { text: 'Create a product image from a text prompt', icon: Image },
+  { text: 'Build an image-to-video workflow', icon: Video },
+  { text: 'Explain how a ComfyUI workflow works', icon: MessageCircleQuestion }
+]
+const PANEL_WIDTH = 420 // prod's PANEL_MIN_WIDTH, its default
+
 // The graph this panel sits on shows the workflow as the agent builds it
 // (reveal.css): empty while the build starts, nodes, links, then pictures.
+// Docked, the canvas's right-side controls move clear of it.
 watchEffect(() => {
   const g = root.value?.closest<HTMLElement>('.mg')
   if (!g) return
   g.dataset.haNodes = String(buildProgress.value.nodes)
   g.dataset.haWired = String(buildProgress.value.wired)
   g.dataset.haRan = String(buildProgress.value.ran)
+  if (prod.value) g.style.setProperty('--ha-dock', `${PANEL_WIDTH + 8}px`)
+  else g.style.removeProperty('--ha-dock')
 })
 onBeforeUnmount(() => {
   const g = root.value?.closest<HTMLElement>('.mg')
-  if (g) for (const k of ['haNodes', 'haWired', 'haRan']) delete g.dataset[k]
+  if (!g) return
+  for (const k of ['haNodes', 'haWired', 'haRan']) delete g.dataset[k]
+  g.style.removeProperty('--ha-dock')
 })
 const list = ref<HTMLElement>()
 
 function send(): void {
-  if (!draft.value.trim() || homeAgent.busy) return
-  replyHomeAgent(draft.value)
+  const t = draft.value.trim()
+  if (!t || homeAgent.busy) return
+  // The empty panel (prod's + or a fresh start): a chat that stays here.
+  if (!homeAgent.messages.length) startHomeAgent(t, true)
+  else replyHomeAgent(t)
   draft.value = ''
 }
 
@@ -58,19 +104,55 @@ watch(
     <b>Starting {{ homeAgent.starting }}…</b>
     <span>The agent has your prompt and starts as soon as it's up.</span>
   </div>
-  <aside ref="root" class="ag ha-panel" aria-label="Agent" @pointerdown.stop @wheel.stop>
-    <header class="ag-head">
+  <aside
+    ref="root"
+    class="ag ha-panel"
+    :class="prod && 'is-prod'"
+    aria-label="Agent"
+    @pointerdown.stop
+    @wheel.stop
+  >
+    <!-- Prod: "Comfy Agent", info, BETA; new chat, full screen, close. -->
+    <header
+      v-if="prod"
+      class="flex h-12 shrink-0 items-center gap-2 border-b border-border-default px-4"
+    >
+      <h2 class="text-ui font-normal whitespace-nowrap">Comfy Agent</h2>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        aria-label="Take the tour"
+        title="Take the tour"
+        @click="toast('Agent tour')"
+        ><Info :size="13"
+      /></Button>
+      <Badge variant="outline">BETA</Badge>
+      <span class="ml-auto flex items-center gap-1">
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="New chat"
+          title="New chat"
+          @click="newPanelChat()"
+          ><Plus :size="15"
+        /></Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Full screen"
+          title="Full screen"
+          @click="homeAgentFullScreen()"
+          ><Maximize2 :size="14"
+        /></Button>
+        <Button variant="ghost" size="icon" aria-label="Close" title="Close" @click="emit('close')"
+          ><X :size="15"
+        /></Button>
+      </span>
+    </header>
+    <!-- Mar: her header, without the Home icon and the From Home badge. -->
+    <header v-else class="ag-head">
       <Bot :size="15" />
-      <span class="ag-title">Agent <span class="ha-from">From Home</span></span>
-      <button
-        type="button"
-        class="ag-close"
-        aria-label="Back to Home"
-        title="Back to Home"
-        @click="goModeHome('create')"
-      >
-        <House :size="14" />
-      </button>
+      <span class="ag-title">Agent</span>
       <button
         type="button"
         class="ag-close"
@@ -90,7 +172,45 @@ watch(
         <X :size="14" />
       </button>
     </header>
-    <div ref="list" class="ag-list">
+
+    <!-- Prod: history, then the chat's title. -->
+    <div v-if="prod" class="flex h-10 shrink-0 items-center gap-1.5 px-2">
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        aria-label="Show chat history"
+        title="Show chat history"
+        @click="toast('Chat history')"
+        ><History :size="13"
+      /></Button>
+      <span class="truncate text-ui text-muted-foreground">{{
+        homeAgent.title || 'Untitled'
+      }}</span>
+    </div>
+
+    <!-- Prod's empty state: a greeting and three starters. -->
+    <div
+      v-if="prod && !homeAgent.messages.length"
+      class="flex min-h-0 flex-1 flex-col items-center justify-center gap-5 px-6 text-center"
+    >
+      <p class="text-heading font-semibold">
+        Hello {{ shownName || 'there' }},<br />What do you want to make?
+      </p>
+      <div class="flex w-full flex-col gap-2">
+        <Button
+          v-for="s in STARTERS"
+          :key="s.text"
+          variant="secondary"
+          class="h-auto w-full justify-start gap-2.5 py-2 text-left font-normal"
+          @click="draft = s.text"
+          ><component :is="s.icon" :size="14" class="shrink-0 text-muted-foreground" />{{
+            s.text
+          }}</Button
+        >
+      </div>
+    </div>
+
+    <div v-else ref="list" class="ag-list">
       <div
         v-for="m in homeAgent.messages"
         :key="m.id"
@@ -117,34 +237,82 @@ watch(
               {{ ranHere(m.steps) ? `tested on ${activeInstance.name}` : 'workflow built' }}
             </li>
           </ul>
-          <!-- The result itself, big, in the reply (H1: you see it worked
-               without reading the graph), as an asset. -->
-
           <!-- The first result's "open it in ComfyUI" is moot here: you're in it. -->
           <p v-if="!m.pending && !m.setup && m.text" class="ha-text">{{ m.text }}</p>
-          <!-- The card ends the reply (generating during the run). -->
-          <!-- A wrapper takes the margin: the result has two roots (its viewer). -->
+          <!-- The card ends the reply (generating during the run). A wrapper
+               takes the margin: the result has two roots (its viewer). -->
           <div v-if="m.result" class="mt-2"><HomeAgentResult :result="m.result" compact /></div>
           <HomeAgentPaidCard v-if="m.setup === 'paid'" :m="m" compact class="mt-1.5" />
         </template>
       </div>
     </div>
-    <form class="ag-compose" @submit.prevent="send()">
-      <input v-model="draft" type="text" placeholder="Ask for a change" />
-      <button
-        type="submit"
-        class="ag-send"
-        aria-label="Send"
-        :disabled="!draft.trim() || homeAgent.busy"
+
+    <!-- Prod's composer: the workflow it works on, the box, its tools. -->
+    <template v-if="prod">
+      <div class="px-3 pb-1.5">
+        <span
+          class="inline-flex h-6 items-center gap-1.5 rounded-control bg-secondary-background px-2 text-ui text-muted-foreground"
+          ><i class="size-1.5 rounded-full bg-base-foreground" aria-label="Unsaved" />Unsaved
+          Workflow</span
+        >
+      </div>
+      <form
+        class="mx-3 flex flex-col gap-2 rounded-card border border-border-default bg-secondary-background p-2.5"
+        @submit.prevent="send()"
       >
-        <ArrowUp :size="14" />
-      </button>
-    </form>
-    <!-- Free / Using credits at the row's right end (Alex 11-11). -->
-    <p class="ha-where">
-      <span>Runs on {{ activeInstance.name }}</span>
-      <HomeAgentUsage />
-    </p>
+        <textarea
+          v-model="draft"
+          rows="2"
+          placeholder="Describe what you want to create"
+          class="w-full resize-none bg-transparent text-ui outline-none placeholder:text-subtle-foreground"
+          @keydown.enter.exact.prevent="send()"
+        />
+        <div class="flex items-center gap-1">
+          <Button variant="ghost" size="icon-sm" aria-label="Attach" title="Attach"
+            ><Plus :size="14"
+          /></Button>
+          <Button variant="ghost" size="icon-sm" aria-label="Reference" title="Reference"
+            ><AtSign :size="14"
+          /></Button>
+          <span class="ml-auto flex items-center gap-2">
+            <HomeAgentUsage />
+            <Button variant="ghost" size="sm" class="gap-1" title="Mode"
+              >Ask<ChevronDown :size="12"
+            /></Button>
+            <Button
+              type="submit"
+              variant="primary"
+              size="icon-sm"
+              class="rounded-full"
+              aria-label="Send"
+              :disabled="!draft.trim() || homeAgent.busy"
+              ><ArrowUp :size="14"
+            /></Button>
+          </span>
+        </div>
+      </form>
+      <Button variant="link" size="sm" class="mx-auto my-2" @click="toast('Share feedback')"
+        >Share feedback</Button
+      >
+    </template>
+    <template v-else>
+      <form class="ag-compose" @submit.prevent="send()">
+        <input v-model="draft" type="text" placeholder="Ask for a change" />
+        <button
+          type="submit"
+          class="ag-send"
+          aria-label="Send"
+          :disabled="!draft.trim() || homeAgent.busy"
+        >
+          <ArrowUp :size="14" />
+        </button>
+      </form>
+      <!-- Free / Using credits at the row's right end (Alex 11-11). -->
+      <p class="ha-where">
+        <span>Runs on {{ activeInstance.name }}</span>
+        <HomeAgentUsage />
+      </p>
+    </template>
     <HomeAddCreditsDialog />
   </aside>
 </template>
@@ -158,16 +326,34 @@ watch(
   /* Over the nodes and near solid: it holds a whole chat, so the canvas
      must not show through the text. */
   z-index: 20;
-  background: color-mix(in oklch, var(--color-content-background) 96%, transparent);
+  /* Alex 11-11: it must stand off the canvas. Mar's floating surface (her
+     menus and popovers: card background, default border, popover shadow),
+     in both themes. */
+  border: 1px solid var(--color-border-default);
+  background: var(--color-card-background);
+  box-shadow: var(--shadow-popover);
+  backdrop-filter: none;
 }
-.ha-from {
-  margin-left: 6px;
-  padding: 2px 6px;
-  border-radius: 999px;
-  background: var(--mg-well);
-  color: var(--mg-muted);
-  font-size: 11px;
-  font-weight: 400;
+/* Prod layout: docked right, full height, floating 8px in (prod's shell
+   p-2), its default width. */
+.ha-panel.is-prod {
+  top: calc(var(--mg-top, 56px) + 8px);
+  right: 8px;
+  bottom: 8px;
+  left: auto;
+  width: 420px;
+  max-height: none;
+  min-height: 0;
+}
+/* Docked: the canvas's right-side controls (Run, the corner tools) move
+   clear of the panel. */
+:global(.mg .mg-runblock),
+:global(.mg .mg-corner) {
+  transition: right 200ms ease;
+}
+:global(.mg[style*='--ha-dock'] .mg-runblock),
+:global(.mg[style*='--ha-dock'] .mg-corner) {
+  right: calc(var(--ha-dock) + 16px);
 }
 .ha-starting {
   position: absolute;
