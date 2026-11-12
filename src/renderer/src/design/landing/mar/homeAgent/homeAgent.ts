@@ -529,6 +529,26 @@ export function newHomeAgentChat(): void {
   resetHomeAgent()
 }
 
+/** Recent › ⋯ › Archive or Delete on the open chat: it goes (not to
+ *  Recent); the empty New chat state takes its place. */
+export function dropOpenChat(): ChatSnapshot | null {
+  const s = snapshot()
+  resetHomeAgent()
+  goFullScreen()
+  return s
+}
+/** Undo an archive: the chat comes back as the open one (the open one, if
+ *  any, is kept in Recent). */
+export function restoreChat(s: ChatSnapshot): void {
+  const kept = snapshot()
+  if (kept) savedChat.value = kept
+  resetHomeAgent()
+  Object.assign(homeAgent, s)
+  homeAgent.busy = homeAgent.messages.some((m) => m.pending)
+  goFullScreen()
+}
+export type { ChatSnapshot }
+
 /** Recent › the kept chat: back exactly as it was, full screen. The open
  *  chat (if any) takes its place in Recent. */
 export function openSavedChat(): void {

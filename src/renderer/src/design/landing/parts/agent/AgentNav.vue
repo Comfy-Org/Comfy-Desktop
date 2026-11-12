@@ -15,6 +15,11 @@ import {
   openSavedChat,
   savedChat
 } from '../../mar/homeAgent/homeAgent'
+import HomeAgentRecentRow from '../../mar/homeAgent/HomeAgentRecentRow.vue'
+import { recentRows } from '../../mar/homeAgent/recentChats'
+
+const pinnedRows = computed(() => recentRows.value.filter((r) => r.pinned))
+const unpinnedRows = computed(() => recentRows.value.filter((r) => !r.pinned))
 
 /** Sidebar in Agent mode: a new chat, and recent chats. */
 const current = computed(() =>
@@ -59,6 +64,15 @@ function newChat(): void {
       ><Plus :size="15" /><span class="sidebar-label text-left">New chat</span></Button
     >
   </nav>
+  <!-- Milestone 12: pinned chats above Recent (Alex 11-11, the ⋯ menu). -->
+  <div v-if="can.homeAgent && pinnedRows.length" class="mt-5.5 flex flex-col">
+    <div
+      class="flex h-6.5 items-center px-3 text-ui font-medium tracking-wider text-subtle-foreground uppercase"
+    >
+      <span>Pinned</span>
+    </div>
+    <HomeAgentRecentRow v-for="r in pinnedRows" :key="r.key" :row="r" />
+  </div>
   <div class="mt-5.5 flex flex-col">
     <div
       class="flex h-6.5 items-center px-3 text-xs leading-5 font-medium tracking-wider text-subtle-foreground uppercase"
@@ -76,37 +90,44 @@ function newChat(): void {
         >App from {{ homeAgent.title }}</span
       ></Button
     >
-    <Button
-      v-if="current"
-      variant="ghost"
-      class="h-8 w-full justify-start gap-2.5 px-3 text-ui font-normal"
-      :class="
-        !(can.homeAgent && homeAgent.builder) &&
-        'bg-secondary-background-hover text-base-foreground'
-      "
-      @click="can.homeAgent ? leaveAppBuilder() : go('agent')"
-      ><MessageSquare :size="14" /><span class="sidebar-label text-left">{{
-        current
-      }}</span></Button
-    >
+    <!-- Milestone 12: the open chat, the kept one and the demos, each with
+         a ⋯ (Rename, Pin, Archive, Delete). -->
+    <template v-if="can.homeAgent">
+      <HomeAgentRecentRow v-for="r in unpinnedRows" :key="r.key" :row="r" />
+    </template>
+    <template v-else>
+      <Button
+        v-if="current"
+        variant="ghost"
+        class="h-8 w-full justify-start gap-2.5 px-3 text-ui font-normal"
+        :class="
+          !(can.homeAgent && homeAgent.builder) &&
+          'bg-secondary-background-hover text-base-foreground'
+        "
+        @click="can.homeAgent ? leaveAppBuilder() : go('agent')"
+        ><MessageSquare :size="14" /><span class="sidebar-label text-left">{{
+          current
+        }}</span></Button
+      >
 
-    <!-- The chat New chat set aside (milestone 12), above the demo ones. -->
-    <Button
-      v-if="can.homeAgent && savedChat"
-      variant="ghost"
-      class="h-8 w-full justify-start gap-2.5 px-3 text-ui font-normal"
-      @click="openSavedChat()"
-      ><MessageSquare :size="14" /><span class="sidebar-label text-left">{{
-        savedChat.title
-      }}</span></Button
-    >
-    <Button
-      v-for="r in RECENT"
-      :key="r"
-      variant="ghost"
-      class="h-8 w-full justify-start gap-2.5 px-3 text-sm font-normal"
-      @click="toast(`Open “${r}”`)"
-      ><MessageSquare :size="14" /><span class="sidebar-label text-left">{{ r }}</span></Button
-    >
+      <!-- The chat New chat set aside (milestone 12), above the demo ones. -->
+      <Button
+        v-if="can.homeAgent && savedChat"
+        variant="ghost"
+        class="h-8 w-full justify-start gap-2.5 px-3 text-sm font-normal"
+        @click="openSavedChat()"
+        ><MessageSquare :size="14" /><span class="sidebar-label text-left">{{
+          savedChat.title
+        }}</span></Button
+      >
+      <Button
+        v-for="r in RECENT"
+        :key="r"
+        variant="ghost"
+        class="h-8 w-full justify-start gap-2.5 px-3 text-sm font-normal"
+        @click="toast(`Open “${r}”`)"
+        ><MessageSquare :size="14" /><span class="sidebar-label text-left">{{ r }}</span></Button
+      >
+    </template>
   </div>
 </template>
