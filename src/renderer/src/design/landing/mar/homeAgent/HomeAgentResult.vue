@@ -29,8 +29,10 @@ import {
   resultAssets,
   saveResult,
   showResultWorkflow,
+  workflowCard,
   type HomeAgentResult
 } from './homeAgent'
+import { ComfyWorkflow } from '../icons/comfyIcons'
 
 /**
  * Milestone 12 · the result, as Mar's library card (pages/MarItem, grid,
@@ -86,6 +88,8 @@ const shown = computed(() => r.variants[r.pick])
 const saved = computed(() => r.saved.includes(r.pick))
 const busy = computed(() => r.progress !== null)
 const isWorkflow = computed(() => r.kind === 'workflow')
+// Prototype menu › Workflow card › Row: Mar's list item, her workflow icon.
+const asRow = computed(() => isWorkflow.value && workflowCard.style === 'row')
 // A regenerate in flight (the first picture is the card's own chip).
 const pending = computed(() => busy.value && r.variants.length > 0)
 const showStrip = computed(() => r.variants.length + (pending.value ? 1 : 0) > 1)
@@ -173,8 +177,18 @@ function openWorkflow(): void {
 </script>
 
 <template>
-  <div class="ha-result" :class="[compact && 'is-compact', isWorkflow && 'is-workflow']">
+  <div
+    class="ha-result"
+    :class="[
+      compact && 'is-compact',
+      isWorkflow && 'is-workflow',
+      asRow && 'is-row',
+      busy && 'is-busy'
+    ]"
+  >
     <MarItem
+      :layout="asRow ? 'list' : 'grid'"
+      :icon="asRow ? ComfyWorkflow : undefined"
       :name="r.title"
       :thumb="isWorkflow ? undefined : shown"
       :cover="isWorkflow || shown ? undefined : { name: `${r.title}.png`, type: 'image' }"
@@ -187,7 +201,7 @@ function openWorkflow(): void {
       @open="open"
     >
       <!-- Mar's workflow cover, as on Home's Recently used (Alex 11-11). -->
-      <template v-if="isWorkflow" #media><WorkflowCover :name="r.title" /></template>
+      <template v-if="isWorkflow && !asRow" #media><WorkflowCover :name="r.title" /></template>
     </MarItem>
 
     <!-- Workflow: the same row as the asset's, Open in ComfyUI first (as
@@ -360,10 +374,25 @@ function openWorkflow(): void {
   max-width: 34rem;
 }
 /* A workflow's cover is a stock canvas, not its own picture: a smaller
-   card (Alex 11-11, ~20% under the asset's 544px: 448px). */
+   card (Alex 11-11: 384px, was 448px). The row is as wide. */
 .is-workflow :deep(.mar-item),
 .is-workflow .ha-result-row {
-  max-width: 28rem;
+  max-width: 24rem;
+}
+/* Row: Mar's list item on .mar-card's tint, so it reads as a result (not
+   a line in a list) on the chat and in ComfyUI's panel alike. */
+.is-row :deep(.mar-item.is-list) {
+  width: 100%;
+  background: color-mix(in oklch, var(--color-base-foreground) 5%, transparent);
+}
+.is-row :deep(.mar-item.is-list:hover),
+.is-row :deep(.mar-item.is-list.is-menu) {
+  background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
+}
+/* Its status column only while it tests (the chip); else the name and
+   meta take the room. */
+.is-row:not(.is-busy) :deep(.mar-item-col.is-status) {
+  display: none;
 }
 /* Variants: small, so they read as takes on this result, not more results. */
 .ha-result-strip {

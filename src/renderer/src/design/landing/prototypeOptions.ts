@@ -9,6 +9,8 @@ import {
   AGENT_CREDITS,
   AGENT_ENTRIES,
   AGENT_PANELS,
+  WORKFLOW_CARDS,
+  workflowCard,
   agentPanel,
   agentEntry,
   agentBlock,
@@ -65,6 +67,10 @@ const agentEntryAt = computed({
 const agentPanelLayout = computed({
   get: () => agentPanel.layout as string,
   set: (v) => (agentPanel.layout = v as typeof agentPanel.layout)
+})
+const workflowCardStyle = computed({
+  get: () => workflowCard.style as string,
+  set: (v) => (workflowCard.style = v as typeof workflowCard.style)
 })
 const agentState = computed({
   get: () => agentBlock.value as string,
@@ -134,6 +140,13 @@ export const prototypeGroups = computed<PrototypeGroup[]>(() =>
       label: 'Agent entry',
       model: agentEntryAt,
       options: AGENT_ENTRIES
+    },
+    // Alex 11-11: a "build" chat's result, as a row or a card.
+    can.value.homeAgent && {
+      key: 'workflowCard',
+      label: 'Workflow card',
+      model: workflowCardStyle,
+      options: WORKFLOW_CARDS
     },
     // Alex 11-11: ComfyUI's Agent panel, prod's layout or Mar's box.
     can.value.homeAgent && {

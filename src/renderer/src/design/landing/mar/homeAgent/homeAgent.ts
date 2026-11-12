@@ -210,6 +210,16 @@ export const AGENT_PANELS: { value: AgentPanelLayout; label: string }[] = [
 ]
 export const agentPanel = reactive({ layout: 'prod' as AgentPanelLayout })
 
+/** Prototype menu › Workflow card (Alex 11-11): a "build" chat's result as
+ *  a row (default: Mar's list item, her workflow icon on its tile) or the
+ *  card with her WorkflowCover. */
+export type WorkflowCardStyle = 'row' | 'card'
+export const WORKFLOW_CARDS: { value: WorkflowCardStyle; label: string }[] = [
+  { value: 'card', label: 'Card' },
+  { value: 'row', label: 'Row' }
+]
+export const workflowCard = reactive({ style: 'row' as WorkflowCardStyle })
+
 /** Agent state, read from (and written to) the prototype's shared data, so
  *  the sidebar, Run on and Builds all agree. */
 export const agentBlock = computed<AgentBlock>({
