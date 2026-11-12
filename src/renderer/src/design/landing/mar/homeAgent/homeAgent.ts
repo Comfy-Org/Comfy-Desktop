@@ -30,12 +30,6 @@ import { createCanvas, createNode, type Link } from '../graph/canvasData'
 
 /** Home · how loud the apps are (Prototype menu › Home apps). */
 export type HomeApps = 'cards' | 'chips' | 'collapsed' | 'carousel'
-export const HOME_APPS: { value: HomeApps; label: string }[] = [
-  { value: 'cards', label: 'A · Small cards' },
-  { value: 'chips', label: 'B · Starter chips' },
-  { value: 'collapsed', label: 'C · Collapsed' },
-  { value: 'carousel', label: 'D · Carousel' }
-]
 
 /**
  * Prototype menu › Hand-off route (`_notes/homepage-agent.md`). Under Jo's
@@ -116,9 +110,6 @@ export interface HomeAgentMessage {
   nudge?: boolean
 }
 
-// v2: the carousel became the default (Alex, 11-10), so earlier picks
-// don't stick.
-const KEY = 'comfy.design.homeAgent.apps.v2'
 const ROUTE_KEY = 'comfy.design.homeAgent.route'
 export function saved<T extends string>(key: string, options: { value: T }[], fallback: T): T {
   try {
@@ -137,7 +128,8 @@ export function store(key: string, v: string): void {
 }
 
 export const homeAgent = reactive({
-  apps: saved<HomeApps>(KEY, HOME_APPS, 'carousel'),
+  // Alex 11-11: carousel only; the other layouts stay in code, off the menu.
+  apps: 'carousel' as HomeApps,
   route: saved<HandoffRoute>(ROUTE_KEY, HANDOFF_ROUTES, 'result'),
   // Alex 11-11: Manual only; the Auto path stays in code, off the menu.
   splitExpand: 'manual' as SplitExpand,
@@ -175,10 +167,6 @@ export const homeAgent = reactive({
   nudged: [] as ('setting' | 'regen')[]
 })
 
-watch(
-  () => homeAgent.apps,
-  (v) => store(KEY, v)
-)
 watch(
   () => homeAgent.route,
   (v) => {

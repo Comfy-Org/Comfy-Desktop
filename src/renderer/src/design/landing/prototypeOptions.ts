@@ -8,10 +8,8 @@ import {
   AGENT_BLOCKS,
   agentBlock,
   HANDOFF_ROUTES,
-  HOME_APPS,
   homeAgent,
-  type HandoffRoute,
-  type HomeApps
+  type HandoffRoute
 } from './mar/homeAgent/homeAgent'
 import { COMPOSERS, palette, type Composer } from './mar/homeAgent/palette'
 
@@ -39,12 +37,8 @@ const user = computed({
   get: () => (marUser.user === 'first' ? 'new' : 'returning'),
   set: (v) => setUser(v === 'new' ? 'first' : 'returning')
 })
-// Milestone 12 (DES-1328): how loud Home's apps are, and what's missing
+// Milestone 12 (DES-1328): the hand-off route, and what's missing
 // before the agent can run.
-const homeApps = computed({
-  get: () => homeAgent.apps,
-  set: (v) => (homeAgent.apps = v as HomeApps)
-})
 const handoffRoute = computed({
   get: () => homeAgent.route as string,
   set: (v) => (homeAgent.route = v as HandoffRoute)
@@ -101,12 +95,7 @@ export const prototypeGroups = computed<PrototypeGroup[]>(() =>
         { value: 'returning', label: 'Returning' }
       ]
     },
-    can.value.homeAgent && {
-      key: 'homeApps',
-      label: 'Home apps',
-      model: homeApps,
-      options: HOME_APPS
-    },
+    // Home apps (A–D) removed, Alex 11-11: the carousel it is.
     can.value.homeAgent && {
       key: 'handoffRoute',
       label: 'Hand-off route',
