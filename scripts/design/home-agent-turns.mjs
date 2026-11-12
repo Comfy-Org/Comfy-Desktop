@@ -188,4 +188,54 @@ const credits = (page) => page.locator('aside.ha-panel .ha-turns').first().textC
   await ctx.close()
 }
 
+// 8 · Out of credits › Add credits: the dialog (ported from the frontend),
+// Continue ↗ › Opening… › checkout opened › lands: the balance goes up, the
+// dialog closes, the held prompt resumes. Then ✕ on a second card keeps it.
+{
+  const { ctx, page } = await fresh([
+    'B · Hand off on result',
+    'Agent box',
+    'New',
+    '0 free',
+    'Out of credits'
+  ])
+  const box = page.locator('.mar-prompt textarea')
+  await box.fill('Create an image of a tree')
+  await box.press('Enter')
+  await page.getByText("You're out of credits").waitFor()
+  await page.getByRole('button', { name: 'Add credits' }).click()
+  await page.getByRole('dialog').waitFor()
+  await shot(page, 'add-credits-dialog')
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: /Continue/ })
+    .click()
+  await shot(page, 'add-credits-opening', 150)
+  await page.getByText('Checkout opened in your browser').first().waitFor()
+  await shot(page, 'add-credits-checkout-opened', 200)
+  await page.getByRole('dialog').waitFor({ state: 'detached', timeout: 8000 })
+  await done(page)
+  check('resumed after Add credits', (await page.getByText('Using your credits').count()) > 0)
+  await shot(page, 'add-credits-resumed', 600)
+  await ctx.close()
+}
+{
+  const { ctx, page } = await fresh([
+    'B · Hand off on result',
+    'Agent box',
+    'New',
+    '0 free',
+    'Out of credits'
+  ])
+  const box = page.locator('.mar-prompt textarea')
+  await box.fill('Create an image of a tree')
+  await box.press('Enter')
+  await page.getByText("You're out of credits").waitFor()
+  await page.getByRole('button', { name: 'Add credits' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+  await page.waitForTimeout(400)
+  check('✕ keeps the card', (await page.getByText("You're out of credits").count()) > 0)
+  await ctx.close()
+}
+
 await browser.close()

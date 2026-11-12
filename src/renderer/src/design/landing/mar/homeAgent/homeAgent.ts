@@ -2,7 +2,7 @@ import { computed, reactive, shallowRef, watch } from 'vue'
 import { ArrowRight, ArrowUpRight } from 'lucide-vue-next'
 import { onCloud } from '../shell/surface'
 import { can } from '../../milestones'
-import { INSTANCES, thumb } from '../../mock'
+import { INSTANCES, thumb, USER } from '../../mock'
 import { asleep } from './asleep'
 import { assets, type MarAsset } from '../pages/assetsStore'
 import { knownFacts } from '../assets/assetFacts'
@@ -199,6 +199,11 @@ export const agentBlock = computed<AgentBlock>({
           : 'ready',
   set: (v) => {
     proto.signedIn = v !== 'signedOut'
+    // Out of credits is a zero balance (Add credits lands on 0); back to
+    // Ready from it, the starting balance.
+    if (v === 'noCredits') creditBalance.value = 0
+    else if (creditsOut.value && creditBalance.value === 0)
+      creditBalance.value = Number(USER.credits.replace(/,/g, ''))
     creditsOut.value = v === 'noCredits'
     homeAgent.picked = false
     // Zero credits is a Cloud story: run there.

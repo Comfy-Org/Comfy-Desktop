@@ -2,7 +2,8 @@
 import { Check, Coins, X } from 'lucide-vue-next'
 import Button from '../../ui/Button.vue'
 import { creditsOut, shownCredits } from '../../account'
-import { go } from '../../useProto'
+import HomeAddCreditsDialog from './HomeAddCreditsDialog.vue'
+import { openAddCredits } from './addCredits'
 import { cancelPaidTurn, payForTurn, type HomeAgentMessage } from './homeAgent'
 
 /**
@@ -39,7 +40,7 @@ const { m, compact = false } = defineProps<{ m: HomeAgentMessage; compact?: bool
                 : `This one uses your credits. You have ${shownCredits ?? '0'}.`
         }}</span>
         <span v-if="!m.setupDone" class="mt-3 flex flex-wrap gap-2">
-          <Button v-if="creditsOut" variant="primary" size="sm" @click="go('billing')"
+          <Button v-if="creditsOut" variant="primary" size="sm" @click="openAddCredits()"
             ><Coins :size="13" />Add credits</Button
           >
           <Button v-else variant="primary" size="sm" @click="payForTurn()">Continue</Button>
@@ -47,5 +48,7 @@ const { m, compact = false } = defineProps<{ m: HomeAgentMessage; compact?: bool
         </span>
       </span>
     </div>
+    <!-- Add credits: a dialog over the chat or the panel (Alex 11-11). -->
+    <HomeAddCreditsDialog v-if="!m.setupDone" />
   </div>
 </template>
