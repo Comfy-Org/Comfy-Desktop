@@ -9,6 +9,7 @@ import {
   type ChatSnapshot,
   type HomeAgentMessage
 } from './homeAgent'
+import { chatTitles } from './names'
 
 /**
  * Milestone 12 · the agent sidebar's Recent, with a ⋯ on each row (Alex
@@ -49,6 +50,9 @@ export const recentRows = computed<RecentRow[]>(() => {
     if (!d.gone) rows.push({ key: d.key, title: d.title, kind: 'demo', pinned: d.pinned })
   return rows
 })
+
+// A new chat's title is numbered against the others in Recent.
+chatTitles.taken = () => recentRows.value.filter((r) => r.kind !== 'open').map((r) => r.title)
 
 const demo = (key: string): (typeof demos)[number] | undefined => demos.find((d) => d.key === key)
 const listOf = (r: RecentRow): HomeAgentMessage[] | undefined =>

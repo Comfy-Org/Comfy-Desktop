@@ -11,7 +11,8 @@ import { activeInstance, hostActions, instances, proto, requireLogin, toast } fr
 import { creditBalance, creditsOut } from '../../account'
 import type { ProtoInstance } from '../../mock'
 import { firstTime } from '../userStates/userState'
-import { flow, resetFlow, startFrom, type Field, type HomeAppDraft } from '../../appFlow'
+import { chatTitles, numbered } from './names'
+import { LIB, flow, resetFlow, startFrom, type Field, type HomeAppDraft } from '../../appFlow'
 import { createCanvas, createNode, type Link } from '../graph/canvasData'
 import { mock } from '../assets/mock'
 
@@ -821,7 +822,7 @@ export function startHomeAgent(prompt: string, inPanel = false): void {
   // Alex 11-11 ("Yes, keep it too"): a new prompt from Home (any composer,
   // the palette's Ask agent too) keeps the open chat in Recent, as New chat.
   newHomeAgentChat()
-  homeAgent.title = titleFor(t)
+  homeAgent.title = numbered(titleFor(t), chatTitles.taken())
   homeAgent.prompt = t
   homeAgent.subject = isTree(t) ? 'tree' : 'other'
   homeAgent.kind = isBuild(t) ? 'workflow' : 'asset'
@@ -1669,7 +1670,14 @@ export function selectWorkflow(id: number): void {
 let nextWf = 1
 /** A new entry, shown at once. */
 function addWorkflow(w: Omit<ChatWorkflow, 'id'>): ChatWorkflow {
-  const e = { id: nextWf++, ...w }
+  const e = {
+    id: nextWf++,
+    ...w,
+    title: numbered(
+      w.title,
+      homeAgent.workflows.map((x) => x.title)
+    )
+  }
   homeAgent.workflows.push(e)
   homeAgent.wf = e.id
   return e
@@ -1710,7 +1718,11 @@ export function makeAppFromResult(wf?: number): void {
     { home: appDraft() }
   )
   // Named after its workflow, so the switcher tells them apart.
-  if (flow.draft) flow.draft.name = `${w.title} app`
+  if (flow.draft)
+    flow.draft.name = numbered(
+      `${w.title} app`,
+      LIB.map((a) => a.name)
+    )
   // Her try and publish steps, about this workflow (not her relight mock).
   // An app runs on Comfy Cloud (her publish checks), whatever the chat's build.
   flow.homeRun = { nodes: graphNodes.value, build: 'Comfy Cloud', cost: '6 credits' }
