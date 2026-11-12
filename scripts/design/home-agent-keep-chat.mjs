@@ -56,7 +56,7 @@ const check = (what, ok) => console.log(`${ok ? 'OK  ' : 'FAIL'} ${what}`)
 
 // 1 · Route B: a tree with a variant → New chat → back from Recent.
 {
-  const { ctx, page } = await fresh(['B · Hand off on result', 'Agent box', 'New', '2 free'])
+  const { ctx, page } = await fresh(['B · Hand off on result', 'Agent box', 'New', 'Free'])
   await homeSend(page, 'Create an image of a tree')
   await result(page)
   await page.getByRole('button', { name: /^Regenerate/ }).click()
@@ -74,7 +74,7 @@ const check = (what, ok) => console.log(`${ok ? 'OK  ' : 'FAIL'} ${what}`)
 // 2 · Route D, a workflow: kept, then swapped back; its panel, card and
 // Make an app still work.
 {
-  const { ctx, page } = await fresh(['D · Split, graph grows', 'Agent box', 'New', '2 free'])
+  const { ctx, page } = await fresh(['D · Split, graph grows', 'Agent box', 'New', 'Free'])
   await homeSend(page, 'Build me a workflow that upscales images')
   await result(page)
   await newChat(page)
@@ -101,7 +101,7 @@ const check = (what, ok) => console.log(`${ok ? 'OK  ' : 'FAIL'} ${what}`)
     'B · Hand off on result',
     'P2 · Hybrid typeahead',
     'New',
-    '2 free'
+    'Free'
   ])
   await homeSend(page, 'Create an image of a tree')
   await result(page)
@@ -121,7 +121,7 @@ for (const [k, route] of [
   ['B', 'B · Hand off on result'],
   ['D', 'D · Split, graph grows']
 ]) {
-  const { ctx, page } = await fresh([route, 'Agent box', 'New', '2 free'])
+  const { ctx, page } = await fresh([route, 'Agent box', 'New', 'Free'])
   await homeSend(page, 'Create an image of a tree')
   await page.waitForTimeout(1500)
   await newChat(page)
@@ -142,7 +142,7 @@ for (const [k, route] of [
 
 // 5 · A prompt from Home keeps the open chat too (Alex: "Yes, keep it too").
 {
-  const { ctx, page } = await fresh(['B · Hand off on result', 'Agent box', 'New', '2 free'])
+  const { ctx, page } = await fresh(['B · Hand off on result', 'Agent box', 'New', 'Free'])
   await homeSend(page, 'Create an image of a tree')
   await result(page)
   await page.getByRole('button', { name: 'Home', exact: true }).first().click()

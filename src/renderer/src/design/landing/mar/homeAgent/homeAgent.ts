@@ -73,6 +73,8 @@ export const AGENT_BLOCKS: { value: AgentBlock; label: string }[] = [
 /** A result is an asset (Alex 11-10): the picture, its variants from
  *  Regenerate (same workflow, new seed), and where it was made. */
 export interface HomeAgentResult {
+  /** The chat workflow that made it (its graph). */
+  wf?: number
   title: string
   /** Demo (Alex 11-10): "build …" prompts get a workflow card, anything
    *  else ("create …") an asset card. */
@@ -95,6 +97,16 @@ export interface HomeAgentResult {
   madeOn: string
   envId: string
   cloud: boolean
+}
+
+/** One workflow this chat built: a change updates it in place; a
+ *  different one (a "build", a new subject, photo vs text) is a new entry. */
+export interface ChatWorkflow {
+  id: number
+  title: string
+  kind: 'asset' | 'workflow'
+  prompt: string
+  subject: 'tree' | 'other'
 }
 
 export interface HomeAgentMessage {
@@ -178,7 +190,11 @@ export const homeAgent = reactive({
   /** The build this chat runs on (its first run's). */
   envId: '',
   /** B2's nudges already shown in this chat (each once at most). */
-  nudged: [] as ('setting' | 'regen')[]
+  nudged: [] as ('setting' | 'regen')[],
+  /** The workflows built in this chat (Alex 11-11, "In-chat switcher"),
+   *  oldest first, and the one shown (side panel, Open in ComfyUI). */
+  workflows: [] as ChatWorkflow[],
+  wf: 0
 })
 
 watch(
@@ -238,7 +254,7 @@ export function toggleComfyAgent(): void {
     return
   }
   const tab = proto.tabs.find((t) => t.id === proto.activeTab)
-  const ours = homeAgent.handoff && !!tab && tab.workflow === homeAgent.title
+  const ours = homeAgent.handoff && !!tab && isChatWorkflow(tab.workflow)
   if (!ours) newPanelChat()
   comfyAgent.tab = proto.activeTab
 }
@@ -449,6 +465,8 @@ interface ChatCtx {
   prompt: string
   subject: typeof homeAgent.subject
   build: ProtoInstance
+  /** The chat workflow this run makes or updates. */
+  wf: number
 }
 function chatCtx(): ChatCtx {
   return {
@@ -457,7 +475,8 @@ function chatCtx(): ChatCtx {
     title: homeAgent.title,
     prompt: homeAgent.prompt,
     subject: homeAgent.subject,
-    build: chatInst()
+    build: chatInst(),
+    wf: homeAgent.wf
   }
 }
 const isOpen = (c: ChatCtx): boolean => homeAgent.messages === c.messages
@@ -580,7 +599,9 @@ const CHAT_KEYS = [
   'picked',
   'graphOpen',
   'envId',
-  'nudged'
+  'nudged',
+  'workflows',
+  'wf'
 ] as const
 type ChatSnapshot = Pick<typeof homeAgent, (typeof CHAT_KEYS)[number]>
 export const savedChat = shallowRef<ChatSnapshot | null>(null)
@@ -629,7 +650,7 @@ export function restoreChat(s: ChatSnapshot): void {
  *  another chat now (the panel's + gave it a new one): then it isn't in
  *  ComfyUI any more, so Open in ComfyUI takes it there again. */
 function inComfyStill(): void {
-  if (homeAgent.handoff && !proto.tabs.some((t) => t.workflow === homeAgent.title))
+  if (homeAgent.handoff && !proto.tabs.some((t) => isChatWorkflow(t.workflow)))
     homeAgent.handoff = false
 }
 export type { ChatSnapshot }
@@ -660,6 +681,8 @@ export function resetHomeAgent(): void {
   homeAgent.builder = false
   homeAgent.envId = ''
   homeAgent.nudged = []
+  homeAgent.workflows = []
+  homeAgent.wf = 0
 }
 
 function goFullScreen(): void {
@@ -679,15 +702,30 @@ type AgentGraph = 'tree' | 'upscale' | 'generate' | 'photo' | 'text'
 /** Alex 11-11 ("that middle ground is fine too"): every image chat's graph
  *  is its own. A prompt that works on a photo gets Mar's 6-node shape,
  *  filled with this chat; a text-only one the 3-node text-to-image. */
-const agentGraph = (): AgentGraph | null =>
-  homeAgent.kind === 'workflow'
-    ? /upscal/i.test(homeAgent.prompt)
+/** The workflow shown: the selected entry, else (before the first run)
+ *  the chat itself. */
+export const currentWorkflow = computed<ChatWorkflow>(
+  () =>
+    homeAgent.workflows.find((w) => w.id === homeAgent.wf) ?? {
+      id: 0,
+      title: homeAgent.title,
+      kind: homeAgent.kind,
+      prompt: homeAgent.prompt,
+      subject: homeAgent.subject
+    }
+)
+/** A tab's or graph's workflow name belongs to this chat. */
+export const isChatWorkflow = (name: string | undefined): boolean =>
+  !!name && (name === homeAgent.title || homeAgent.workflows.some((w) => w.title === name))
+const agentGraph = (w: ChatWorkflow = currentWorkflow.value): AgentGraph | null =>
+  w.kind === 'workflow'
+    ? /upscal/i.test(w.prompt)
       ? 'upscale'
       : 'generate'
-    : homeAgent.subject === 'tree'
+    : w.subject === 'tree'
       ? 'tree'
-      : homeAgent.prompt
-        ? usesPhoto(homeAgent.prompt)
+      : w.prompt
+        ? usesPhoto(w.prompt)
           ? 'photo'
           : 'text'
         : null
@@ -805,6 +843,14 @@ function handOffOnSend(): void {
  * panel. A and B play it in one go, where they are.
  */
 function run(): void {
+  // The chat's first workflow (a later run, after a pause or sign-in, reuses it).
+  if (!homeAgent.workflows.length)
+    addWorkflow({
+      title: homeAgent.title,
+      kind: homeAgent.kind,
+      prompt: homeAgent.prompt,
+      subject: homeAgent.subject
+    })
   const c = chatCtx()
   const build = chatInst()
   homeAgent.envId = build.id
@@ -997,20 +1043,41 @@ function replyTurn(t: string): void {
     !homeAgent.handoff &&
     !homeAgent.nudged.includes('setting')
   if (nudge) homeAgent.nudged.push('setting')
+  // A different workflow is a new entry (a "build", a new subject, photo vs
+  // text); a change updates the one shown.
+  const cur = currentWorkflow.value
+  const photoNow = usesPhoto(t)
+  if (intent === 'workflow')
+    addWorkflow({
+      // "Build a workflow from this": the shown one's, as a workflow.
+      title: /\b(from|of)\s+(this|it|that)\b/i.test(t) ? `${cur.title} workflow` : workflowTitle(t),
+      kind: 'workflow',
+      prompt: /\b(from|of)\s+(this|it|that)\b/i.test(t) ? cur.prompt : t,
+      subject: cur.subject
+    })
+  else if (
+    intent === 'asset' &&
+    (/\b(of|about)\s+(an?\s+)?\w+/i.test(t) || photoNow !== usesPhoto(cur.prompt))
+  )
+    addWorkflow({
+      title: subjectTitle(t),
+      kind: 'asset',
+      prompt: t,
+      subject: isTree(t) ? 'tree' : 'other'
+    })
   // What this turn's card is: a workflow, or a picture (a new subject when
   // the text names one).
-  const base = chatCtx()
+  // This turn works on the workflow shown (new or not): its prompt,
+  // subject and title, not the chat's first.
+  const shownW = currentWorkflow.value
+  const base: ChatCtx = {
+    ...chatCtx(),
+    title: shownW.title,
+    prompt: shownW.prompt,
+    subject: shownW.subject
+  }
   const named = intent === 'asset' && /\b(of|about)\s+(an?\s+)?\w+/i.test(t)
-  const c: ChatCtx =
-    intent === 'workflow'
-      ? { ...base, kind: 'workflow' }
-      : {
-          ...base,
-          kind: 'asset',
-          ...(named
-            ? { subject: isTree(t) ? 'tree' : 'other', title: subjectTitle(t), prompt: t }
-            : {})
-        }
+  const c: ChatCtx = { ...base, kind: intent === 'workflow' ? 'workflow' : 'asset' }
   const REPLY: Record<Intent, string> = {
     setting: setting ? `Done: ${setting.done}. Same prompt, same workflow.` : '',
     workflow: `Here's the workflow, tested on ${build.name}. Open it in ComfyUI, or make an app from it.`,
@@ -1062,6 +1129,7 @@ function settingIn(t: string): { what: string; done: string } | null {
 function newResult(first?: string, c: ChatCtx = chatCtx()): HomeAgentResult {
   const build = c.build
   return {
+    wf: c.wf,
     kind: c.kind,
     title: c.title,
     variants: first ? [first] : [],
@@ -1320,8 +1388,14 @@ const TREE_PROMPT =
  *  the picture in Output once it has run. Undefined for anything else,
  *  which keeps Mar's canvas. */
 export function agentCanvas(workflow: string): ReturnType<typeof createCanvas> | undefined {
-  const kind = agentGraph()
-  if (!kind || workflow !== homeAgent.title) return undefined
+  // The entry this graph is (the panel's or a tab's), else the chat's.
+  const w =
+    homeAgent.workflows.find((x) => x.title === workflow) ??
+    (workflow === homeAgent.title ? currentWorkflow.value : undefined)
+  if (!w) return undefined
+  const kind = agentGraph(w)
+  if (!kind) return undefined
+  const output = outputOf(w)
   const link = (from: string, to: string): Link => ({
     id: `${from}>${to}:0`,
     from,
@@ -1349,16 +1423,16 @@ export function agentCanvas(workflow: string): ReturnType<typeof createCanvas> |
   // photo, its picture); her Relight settings stay.
   if (kind === 'photo') {
     const g = createCanvas()
-    const look = lookFor(homeAgent.prompt)
+    const look = lookFor(w.prompt)
     for (const n of g.nodes) {
-      if (n.id === 'prompt') n.text = homeAgent.prompt
+      if (n.id === 'prompt') n.text = w.prompt
       if (n.id === 'ref') {
         n.image = look.ref
         n.chip = 'your photo'
       }
       // No picture of its own (Output shows the result), as elsewhere.
       if (n.id === 'gen') n.image = undefined
-      if (n.id === 'out') n.image = agentOutput.value ?? look.pool[0]
+      if (n.id === 'out') n.image = output ?? look.pool[0]
     }
     return g
   }
@@ -1376,9 +1450,8 @@ export function agentCanvas(workflow: string): ReturnType<typeof createCanvas> |
     out.w = 380
     out.body = 214
   } else {
-    prompt.text = homeAgent.prompt
-    out.image =
-      kind === 'text' ? (agentOutput.value ?? lookFor(homeAgent.prompt).pool[0]) : PICTURES[0]
+    prompt.text = w.prompt
+    out.image = kind === 'text' ? (output ?? lookFor(w.prompt).pool[0]) : PICTURES[0]
   }
   return {
     nodes: [prompt, gen, out],
@@ -1389,10 +1462,37 @@ export function agentCanvas(workflow: string): ReturnType<typeof createCanvas> |
 
 /** The picture the open chat's graph shows on Output: its latest picture's
  *  chosen variant (Regenerate moves it). */
-export const agentOutput = computed<string | undefined>(() => {
-  const r = [...homeAgent.messages].reverse().find((m) => m.result?.kind === 'asset')?.result
+/** A workflow's latest picture (its chosen variant): its Output node. */
+function outputOf(w: ChatWorkflow): string | undefined {
+  const r = [...homeAgent.messages]
+    .reverse()
+    .find((m) => m.result?.kind === 'asset' && (m.result.wf ?? 0) === w.id)?.result
   return r ? r.variants[r.pick] : undefined
-})
+}
+/** The shown workflow's picture (Regenerate, a variant picked move it). */
+export const agentOutput = computed<string | undefined>(() => outputOf(currentWorkflow.value))
+
+/** "3 nodes · Upscale 2×": a workflow's size and what it does. */
+export function workflowMeta(id?: number): string {
+  const w = homeAgent.workflows.find((x) => x.id === id) ?? currentWorkflow.value
+  const g = agentGraph(w)
+  const does =
+    g === 'upscale' ? 'Upscale 2×' : g === 'photo' ? 'Edit with relight' : 'Text to image'
+  return `${g === 'photo' || !g ? WORKFLOW.nodes : 3} nodes · ${does}`
+}
+
+/** The switcher (header, side panel): show this workflow. */
+export function selectWorkflow(id: number): void {
+  homeAgent.wf = id
+}
+let nextWf = 1
+/** A new entry, shown at once. */
+function addWorkflow(w: Omit<ChatWorkflow, 'id'>): ChatWorkflow {
+  const e = { id: nextWf++, ...w }
+  homeAgent.workflows.push(e)
+  homeAgent.wf = e.id
+  return e
+}
 
 /** Make an app, from the workflow card: Mar's app builder (appFlow.ts,
  *  her Agent milestone's `startFrom`) opens with this chat's workflow
@@ -1564,7 +1664,7 @@ export function openHomeAgentInComfy(): void {
   if (sidePanel.value && homeAgent.graphOpen && !homeAgent.handoff && proto.page === 'agent')
     return moveToComfy('zoom')
   homeAgent.handoff = true
-  hostActions.launch(chatInst(), homeAgent.title)
+  hostActions.launch(chatInst(), currentWorkflow.value.title)
 }
 
 /** ComfyUI's Agent panel › expand: back to this chat, full screen. */

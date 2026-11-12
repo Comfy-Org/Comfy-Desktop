@@ -6,6 +6,8 @@ import Button from '../../ui/Button.vue'
 import MarRunOn from '../runOn/MarRunOn.vue'
 import LocationIcon from '../../ui/LocationIcon.vue'
 import HomeAgentGraph from './HomeAgentGraph.vue'
+import HomeAgentWorkflowList from './HomeAgentWorkflowList.vue'
+import { ComfyWorkflow } from '../icons/comfyIcons'
 import HomeAgentResult from './HomeAgentResult.vue'
 import HomeAgentPaidCard from './HomeAgentPaidCard.vue'
 import HomeAddCreditsDialog from './HomeAddCreditsDialog.vue'
@@ -74,6 +76,14 @@ const where = computed(() => activeInstance.value.name)
 // B2: Continue in ComfyUI in the header once there's a workflow; the
 // latest result carries Open workflow in ComfyUI (not every message).
 const showContinue = computed(() => promoting.value && buildProgress.value.wired)
+// The switcher's button: once the chat has a wired workflow, in a route
+// with somewhere to show it (B, D: the side panel; B2: its list).
+const showWorkflows = computed(
+  () =>
+    !!homeAgent.workflows.length &&
+    buildProgress.value.wired &&
+    (sidePanel.value || promoting.value)
+)
 const latestResult = computed(
   () => [...homeAgent.messages].reverse().find((m) => m.result)?.id ?? -1
 )
@@ -104,12 +114,32 @@ function parts(t: string): { text: string; bold: boolean }[] {
     class="mar-agent relative flex h-full flex-col"
     :class="[split && 'is-split', split && !homeAgent.graphOpen && 'is-graph-closed']"
   >
-    <header class="flex h-14 shrink-0 items-center gap-2 px-6">
+    <!-- With the side panel open, the header ends at its left edge (54%),
+         so its right end (Workflows · N) stays in view. -->
+    <header
+      class="flex h-14 shrink-0 items-center gap-2 px-6"
+      :class="split && homeAgent.graphOpen && 'ha-head-split'"
+    >
       <AgentChat :size="16" class="text-muted-foreground" />
       <h1 class="text-ui font-semibold">{{ homeAgent.title || 'Agent' }}</h1>
       <span v-if="status" class="text-ui text-subtle-foreground">· {{ status }}</span>
+      <!-- Alex 11-11, in-chat switcher: this chat's workflows, once one is
+           wired. B and D: the side panel (pressed while open); B2 (no side
+           panel): a list that continues in ComfyUI. -->
+      <span v-if="showWorkflows && !promoting" class="ml-auto">
+        <Button
+          variant="ghost"
+          size="sm"
+          class="gap-1.5"
+          :aria-pressed="homeAgent.graphOpen"
+          :class="homeAgent.graphOpen && 'bg-secondary-background text-base-foreground'"
+          @click="homeAgent.graphOpen = !homeAgent.graphOpen"
+          ><ComfyWorkflow :size="14" />Workflows · {{ homeAgent.workflows.length }}</Button
+        >
+      </span>
       <!-- B2: the way to ComfyUI, where Mar had New chat; its build's state. -->
       <span v-if="showContinue" class="ml-auto flex items-center gap-2.5">
+        <HomeAgentWorkflowList v-if="showWorkflows" mode="header" />
         <span class="ha-continue-status text-ui text-subtle-foreground">{{ continueStatus }}</span>
         <Button variant="secondary" size="sm" @click="continueInComfy()">
           Continue in ComfyUI<component :is="comfyArrow" :size="13" />
@@ -347,6 +377,9 @@ function parts(t: string): { text: string; bold: boolean }[] {
 
 <style scoped src="../agent/agentThread.css"></style>
 <style scoped>
+.ha-head-split {
+  padding-right: calc(46% + 16px);
+}
 /* Route D: the chat keeps the left side; the graph takes the right.
    The column centres in the left side once it's wider than the column
    (Alex 11-11, wide screens). Closed, the chat widens back to the middle.

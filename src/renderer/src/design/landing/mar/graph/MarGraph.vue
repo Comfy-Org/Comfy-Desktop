@@ -113,7 +113,9 @@ import {
   agentOutput,
   comfyAgent,
   comfyAgentOpen,
-  homeAgent
+  currentWorkflow,
+  homeAgent,
+  isChatWorkflow
 } from '../homeAgent/homeAgent'
 import { can as milestoneCan } from '../../milestones'
 import {
@@ -172,7 +174,7 @@ const sNodes = reactive<SNode[]>(start.nodes)
 // Milestone 12: the chat's picture moves (Regenerate, a variant picked);
 // its graph's Output shows it.
 watch(agentOutput, (src) => {
-  if (!src || !milestoneCan.value.homeAgent || workflow !== homeAgent.title) return
+  if (!src || !milestoneCan.value.homeAgent || workflow !== currentWorkflow.value.title) return
   const out = sNodes.find((n) => n.id === 'out')
   if (out && out.image !== src) out.image = src
 })
@@ -1237,7 +1239,7 @@ const agent = ref(fromHome.value)
 if (milestoneCan.value.homeAgent) {
   // Opened on this tab (Home's chat handed off to it), or not.
   // (only the tab with this chat's workflow: another build's tab isn't it).
-  if (fromHome.value && workflow === homeAgent.title) comfyAgent.tab = proto.activeTab
+  if (fromHome.value && isChatWorkflow(workflow)) comfyAgent.tab = proto.activeTab
   agent.value = comfyAgent.tab === proto.activeTab
   watch(comfyAgentOpen, (v) => (agent.value = v))
   watch(agent, (v) => {

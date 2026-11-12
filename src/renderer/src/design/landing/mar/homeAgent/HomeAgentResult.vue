@@ -10,8 +10,6 @@ import { saveFile } from '../assets/saveFile'
 import {
   comfyArrow,
   continueInComfy,
-  graphModel,
-  graphNodes,
   homeAgent,
   promoting,
   makeAppFromResult,
@@ -24,6 +22,9 @@ import {
   saveResult,
   showResultWorkflow,
   workflowCard,
+  selectWorkflow,
+  sidePanel,
+  workflowMeta,
   type HomeAgentResult
 } from './homeAgent'
 import { ComfyWorkflow } from '../icons/comfyIcons'
@@ -74,7 +75,13 @@ watch(
     regenNudge.value = true
   }
 )
-const toWorkflow = (): void => (onWorkflow ? onWorkflow() : showResultWorkflow())
+// Open workflow: this result's own (the in-chat switcher picks it), in the
+// side panel (B, D) or ComfyUI.
+const toWorkflow = (): void => {
+  if (onWorkflow) return onWorkflow()
+  if (r.wf) selectWorkflow(r.wf)
+  showResultWorkflow()
+}
 
 const viewing = ref(false)
 const asset = computed(() => (r.variants.length ? resultAsset(r) : undefined))
@@ -135,7 +142,7 @@ watch(showStrip, () => void nextTick(measure))
 // a picture: when (and which take, once there are several).
 const meta = computed(() =>
   isWorkflow.value
-    ? `${graphNodes.value} nodes · ${graphModel.value === 'Upscale 2×' ? 'Upscale 2×' : 'Text to image'}`
+    ? workflowMeta(r.wf)
     : r.variants.length > 1
       ? `Take ${r.pick + 1} of ${r.variants.length} · just now`
       : 'just now'
@@ -163,7 +170,13 @@ const lines = computed<MenuLine[]>(() =>
 )
 
 function open(): void {
-  if (isWorkflow.value) return openResultWorkflow()
+  if (isWorkflow.value) {
+    if (r.wf) selectWorkflow(r.wf)
+    // B and D: the side panel with it; B2: Continue in ComfyUI; else ComfyUI.
+    if (sidePanel.value && !homeAgent.handoff) return showResultWorkflow()
+    if (promoting.value && !compact) return continueInComfy()
+    return openResultWorkflow()
+  }
   if (asset.value) viewing.value = true
 }
 function download(): void {

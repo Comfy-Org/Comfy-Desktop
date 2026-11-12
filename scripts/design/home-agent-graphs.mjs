@@ -62,10 +62,8 @@ for (const [k, prompt, nodes, ref, pic] of [
     .last()
     .waitFor({ timeout: 25000 })
   const graph = page.locator('.ha-graph')
-  check(
-    `${k}: ${nodes} nodes in the panel header`,
-    (await graph.getByText(`${nodes} nodes`).count()) > 0
-  )
+  // The panel's header is the switcher now: count the graph's nodes.
+  check(`${k}: ${nodes} nodes in the graph`, (await graph.locator('[data-node]').count()) === nodes)
   const texts = await graph
     .locator('textarea, p, div')
     .evaluateAll((els) => els.map((e) => (e.value ?? e.textContent ?? '').trim()))

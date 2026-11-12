@@ -3,13 +3,14 @@ import { computed, ref, watch } from 'vue'
 import { Maximize2, X } from 'lucide-vue-next'
 import Button from '../../ui/Button.vue'
 import MarGraph from '../graph/MarGraph.vue'
-import { activeInstance } from '../../useProto'
+import HomeAgentWorkflowList from './HomeAgentWorkflowList.vue'
 import {
   buildProgress,
   comfyArrow,
   expandHomeAgentGraph,
   graphNodes,
-  homeAgent
+  homeAgent,
+  currentWorkflow
 } from './homeAgent'
 import './reveal.css'
 
@@ -55,15 +56,16 @@ watch(
     :data-ha-ran="buildProgress.ran"
   >
     <header class="ha-graph-head">
-      <span class="ha-graph-status">
+      <!-- Alex 11-11, in-chat switcher: once there's a workflow, which one
+           this is (and the others); while it builds, its progress. -->
+      <span v-if="wired && homeAgent.workflows.length" class="ha-graph-status min-w-0">
+        <HomeAgentWorkflowList mode="switch" />
+      </span>
+      <span v-else class="ha-graph-status">
         {{
-          buildProgress.ran
-            ? `${all} nodes · ran on ${activeInstance.name}`
-            : wired
-              ? `${all} nodes · ready to run on ${activeInstance.name}`
-              : shown
-                ? `Adding nodes… ${shown} of ${all}`
-                : 'The workflow appears here as the agent builds it'
+          shown
+            ? `Adding nodes… ${shown} of ${all}`
+            : 'The workflow appears here as the agent builds it'
         }}
       </span>
       <button
@@ -89,7 +91,7 @@ watch(
     </header>
     <div class="ha-graph-body">
       <div class="ha-graph-canvas" aria-hidden="true">
-        <MarGraph :workflow="homeAgent.title" />
+        <MarGraph :key="currentWorkflow.title" :workflow="currentWorkflow.title" />
       </div>
     </div>
   </section>
