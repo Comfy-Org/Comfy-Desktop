@@ -3,8 +3,9 @@ import { nextTick, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
 import { ArrowUp, Bot, Check, House, LoaderCircle, Maximize2, X } from 'lucide-vue-next'
 import HomeAgentPaidCard from './HomeAgentPaidCard.vue'
 import HomeAgentResult from './HomeAgentResult.vue'
-import HomeAgentTurns from './HomeAgentTurns.vue'
-import { activeInstance, proto } from '../../useProto'
+import HomeAddCreditsDialog from './HomeAddCreditsDialog.vue'
+import HomeAgentUsage from './HomeAgentUsage.vue'
+import { activeInstance } from '../../useProto'
 import { goModeHome } from '../modes/home'
 import { buildProgress, homeAgent, homeAgentFullScreen, replyHomeAgent } from './homeAgent'
 import './reveal.css'
@@ -100,10 +101,6 @@ watch(
           ><p>{{ m.text }}</p></template
         >
         <template v-else>
-          <!-- Free agent turns (Alex 11-11): the same signals as full screen. -->
-          <p v-if="m.turn === 'last'" class="ha-text ha-turn-note">
-            This is your last free agent turn. After this one, agent turns use your credits.
-          </p>
           <p v-if="m.intro" class="ha-text">{{ m.intro }}</p>
           <ul v-if="m.steps && m.pending" class="ag-steps">
             <li
@@ -142,10 +139,12 @@ watch(
         <ArrowUp :size="14" />
       </button>
     </form>
+    <!-- Free / Using credits at the row's right end (Alex 11-11). -->
     <p class="ha-where">
-      Runs on {{ activeInstance.name
-      }}<template v-if="proto.signedIn"> · <HomeAgentTurns /></template>
+      <span>Runs on {{ activeInstance.name }}</span>
+      <HomeAgentUsage />
     </p>
+    <HomeAddCreditsDialog />
   </aside>
 </template>
 
@@ -194,14 +193,9 @@ watch(
 .ha-text {
   margin-top: 6px !important;
 }
-.ha-turn-note {
-  color: var(--mg-dim);
-}
-.ha-where :deep(.ha-turns) {
-  font-size: inherit;
-  color: inherit;
-}
 .ha-where {
+  display: flex;
+  justify-content: space-between;
   margin: -2px 12px 10px;
   color: var(--mg-dim);
   font-size: 11.5px;

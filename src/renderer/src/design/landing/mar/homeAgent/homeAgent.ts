@@ -8,7 +8,7 @@ import { assets, type MarAsset } from '../pages/assetsStore'
 import { knownFacts } from '../assets/assetFacts'
 import treeSrc from './tree.webp'
 import { activeInstance, hostActions, instances, proto, requireLogin, toast } from '../../useProto'
-import { creditBalance, creditsOut, shownCredits } from '../../account'
+import { creditBalance, creditsOut } from '../../account'
 import type { ProtoInstance } from '../../mock'
 import { firstTime } from '../userStates/userState'
 import { flow, startFrom, type Field, type HomeAppDraft } from '../../appFlow'
@@ -114,8 +114,10 @@ export interface HomeAgentMessage {
   /** The paid-turn card was shown out of credits: adding credits resumes
    *  the held turn by itself (Alex 11-11: "Yes, auto-resume"). */
   needCredits?: boolean
-  /** This agent turn was the last free one. */
-  turn?: 'last'
+  /** The paid card shown partway through a turn (the free pot ran out). */
+  midTurn?: boolean
+  /** Where this turn pauses (the free pot runs out partway). */
+  pauseAt?: number
   /** B2: a one-off "You can also change this directly in ComfyUI". */
   nudge?: boolean
 }
@@ -249,66 +251,89 @@ export const isCloud = (i: ProtoInstance): boolean => i.kind === 'cloud'
  *  cost note; only someone who's used Comfy before is asked. */
 export const needsPick = computed(() => proto.fresh && !homeAgent.picked && !firstTime.value)
 
-// ── Free agent turns (Alex 11-11) ──
-// An agent turn's price isn't known before it runs; whether it's free is
-// (the backend tracks the free grant, about 2 turns). So the composer says
-// how many free turns are left, then the balance; the agent says so once
-// at the switch. Mocked: Prototype menu › Agent turns.
-export const AGENT_TURNS = [
-  { value: '2', label: '2 free' },
-  { value: '1', label: '1 free' },
-  { value: '0', label: '0 free' }
+// ── Free agent credits (Alex 11-11) ──
+// The free grant is an agent-scoped pot of credits, not a number of turns
+// (repos/cloud common/analytics/agent_gratis_events.go), and a turn's price
+// isn't known before it runs. So no counts anywhere: the composer says
+// "Free" (a ring fills as the pot is used) or "Using credits". When the pot
+// empties, the agent asks once, before the turn or, if it runs out partway,
+// by pausing there (heard, unconfirmed: see notes). Mocked: Prototype menu
+// › Agent credits.
+export type AgentCredits = 'free' | 'almost' | 'paid'
+export const AGENT_CREDITS: { value: AgentCredits; label: string }[] = [
+  { value: 'free', label: 'Free' },
+  { value: 'almost', label: 'Free, almost used' },
+  { value: 'paid', label: 'Using credits' }
 ]
-export const agentTurns = reactive({
-  free: 2,
-  /** The one-time "this one uses your credits" was OK'd. */
+/** The free pot, as % used (internal; never shown as a number of turns). */
+export const agentFree = reactive({
+  used: 20,
+  /** The one-time "this uses your credits" was OK'd. */
   paidOk: false
 })
-/** The composer's quiet note, beside the build picker. */
-export const turnNote = computed(() =>
-  agentTurns.free > 0
-    ? `${agentTurns.free} free turn${agentTurns.free === 1 ? '' : 's'} left`
-    : `${shownCredits.value ?? '0'} credits`
-)
+const USED: Record<AgentCredits, number> = { free: 20, almost: 90, paid: 100 }
+/** Prototype menu › Agent credits. */
+export const agentCredits = computed<AgentCredits>({
+  get: () => (agentFree.used >= 100 ? 'paid' : agentFree.used >= ALMOST ? 'almost' : 'free'),
+  set: (v) => {
+    agentFree.used = USED[v]
+    agentFree.paidOk = false
+  }
+})
+/** The ring turns the warning tone from here (≈85%). */
+export const ALMOST = 85
+/** On the free grant still. */
+export const onFree = computed(() => agentFree.used < 100)
+/** What one turn takes from the free pot (mock). */
+const FREE_PER_TURN = 30
 /** Mocked: what a paid agent turn takes off the balance (Alex 11-11: "Yes,
  *  deduct it"). Never shown as a per-turn cost; the balance just goes down. */
 const PAID_TURN = 31
 /** The palette's Ask agent row: free or paid, never a price. */
-export const turnWord = computed(() => (agentTurns.free > 0 ? 'free turn' : 'uses credits'))
+export const turnWord = computed(() => (onFree.value ? 'free' : 'uses credits'))
 
 let pendingTurn: (() => void) | null = null
-let turnTag: HomeAgentMessage['turn']
-/** One agent turn: spends a free one, or (once, at the switch) asks first. */
+/** The pot runs out during the turn about to start: it pauses partway. */
+let pauseNext = false
+/** One agent turn: free, paid, or (once, at the switch) asks first. */
 function takeTurn(go: () => void): void {
-  if (agentTurns.free === 0 && (!agentTurns.paidOk || creditsOut.value)) {
+  if (!onFree.value && (!agentFree.paidOk || creditsOut.value)) {
     pendingTurn = go
     // In ComfyUI's panel the card shows there: don't pull you out.
     if (!homeAgent.handoff) goFullScreen()
     say({ role: 'agent', text: '', setup: 'paid', needCredits: creditsOut.value })
     return
   }
-  turnTag = agentTurns.free === 1 ? 'last' : undefined
-  if (agentTurns.free > 0) agentTurns.free--
-  else creditBalance.value = Math.max(0, creditBalance.value - PAID_TURN)
+  if (onFree.value) {
+    if (agentFree.used + FREE_PER_TURN >= 100) pauseNext = true
+    else agentFree.used += FREE_PER_TURN
+  } else creditBalance.value = Math.max(0, creditBalance.value - PAID_TURN)
   go()
 }
-/** The first agent message of a turn wears its tag. */
-function takeTag(): HomeAgentMessage['turn'] {
-  const t = turnTag
-  turnTag = undefined
-  return t
+/** The pot ran out partway (think): stop here and ask; Continue goes on. */
+let pausedMsg: HomeAgentMessage | null = null
+function pauseTurn(m: HomeAgentMessage, resume: () => void, c: ChatCtx): void {
+  agentFree.used = 100
+  pausedMsg = m
+  pendingTurn = resume
+  say({ role: 'agent', text: '', setup: 'paid', midTurn: true, needCredits: creditsOut.value }, c)
 }
 function paidCard(): HomeAgentMessage | undefined {
   return homeAgent.messages.find((m) => m.setup === 'paid' && !m.setupDone)
 }
-/** Paid-turn card › Continue: OK'd once; the turn runs. */
+/** Paid card › Continue: OK'd once; the turn runs (or goes on). */
 export function payForTurn(): void {
   const card = paidCard()
   if (card) card.setupDone = true
-  agentTurns.paidOk = true
+  agentFree.paidOk = true
   const go = pendingTurn
   pendingTurn = null
-  if (go) takeTurn(go)
+  if (!go) return
+  if (card?.midTurn) {
+    creditBalance.value = Math.max(0, creditBalance.value - PAID_TURN)
+    pausedMsg = null
+    go()
+  } else takeTurn(go)
 }
 // Out of credits, the card held the turn: once credits are back (Add
 // credits, or Agent state off Out of credits) it runs by itself, as soon
@@ -325,7 +350,7 @@ watch(
   }
 )
 
-/** Paid-turn card › Cancel: nothing runs, nothing is spent. */
+/** Paid card › Cancel: nothing (more) runs, nothing (more) is spent. */
 export function cancelPaidTurn(): void {
   const card = paidCard()
   if (card) {
@@ -333,9 +358,19 @@ export function cancelPaidTurn(): void {
     card.cancelled = true
   }
   pendingTurn = null
+  // Paused partway: the turn stops where it was.
+  if (card?.midTurn && pausedMsg) {
+    pausedMsg.steps = pausedMsg.steps?.slice(0, pausedMsg.shown ?? 0)
+    pausedMsg.text = ''
+    pausedMsg.pending = false
+    pausedMsg = null
+    homeAgent.busy = false
+  }
   say({
     role: 'agent',
-    text: "OK, I didn't run it. Send it again whenever you're ready."
+    text: card?.midTurn
+      ? "OK, I stopped there. Send it again whenever you're ready."
+      : "OK, I didn't run it. Send it again whenever you're ready."
   })
 }
 
@@ -377,9 +412,17 @@ function ranIn(c: ChatCtx): void {
 function think(m: HomeAgentMessage, done: () => void, c: ChatCtx = chatCtx()): void {
   homeAgent.busy = true
   m.shown = 0
+  if (pauseNext) {
+    pauseNext = false
+    m.pauseAt = 2
+  }
   const tick = (): void => {
     if ((m.shown ?? 0) < (m.steps?.length ?? 0)) {
       m.shown = (m.shown ?? 0) + 1
+      if (m.shown === m.pauseAt) {
+        m.pauseAt = undefined
+        return pauseTurn(m, () => setTimeout(tick, 400), c)
+      }
       // The run itself: the card appears, generating, and takes longer.
       const active = m.steps?.[m.shown]
       const running = !!active && RUN_STEP.test(active)
@@ -682,7 +725,6 @@ function run(): void {
   if (inComfy || route === 'result' || route === 'promote' || splitStays) {
     const m = say({
       role: 'agent',
-      turn: takeTag(),
       intro: inComfy
         ? "On it. I'll build the workflow right here on the canvas and test it."
         : `On it. I'll build a workflow for this and test it on ${build.name}.`,
@@ -697,7 +739,6 @@ function run(): void {
   // C and D: build on Home, then move.
   const m1 = say({
     role: 'agent',
-    turn: takeTag(),
     intro: `On it. I'll build a workflow for this on ${build.name}, then run it in ComfyUI.`,
     text: '',
     steps: build1,
@@ -771,7 +812,6 @@ function replyTurn(t: string): void {
   if (nudge) homeAgent.nudged.push('setting')
   const m = say({
     role: 'agent',
-    turn: takeTag(),
     nudge,
     text: setting
       ? `Done: ${setting.done}. Same prompt, same workflow.`
@@ -1186,6 +1226,16 @@ export function pickCloud(): void {
   const card = homeAgent.messages.find((m) => m.setup === 'pick' && !m.setupDone)
   if (card) card.setupDone = true
   say({ role: 'user', text: 'Run it on Comfy Cloud' })
+  setTimeout(next, 300)
+}
+
+/** A build picked in Runs on ("Choose where ▾"): picked; an open "Pick
+ *  where to run" card resolves and the agent goes on. */
+export function pickedBuild(): void {
+  homeAgent.picked = true
+  const card = homeAgent.messages.find((m) => m.setup === 'pick' && !m.setupDone)
+  if (!card) return
+  card.setupDone = true
   setTimeout(next, 300)
 }
 

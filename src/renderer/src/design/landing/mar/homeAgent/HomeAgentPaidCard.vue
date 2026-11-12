@@ -2,7 +2,6 @@
 import { Check, Coins, X } from 'lucide-vue-next'
 import Button from '../../ui/Button.vue'
 import { creditsOut, shownCredits } from '../../account'
-import HomeAddCreditsDialog from './HomeAddCreditsDialog.vue'
 import { openAddCredits } from './addCredits'
 import { cancelPaidTurn, payForTurn, type HomeAgentMessage } from './homeAgent'
 
@@ -23,21 +22,29 @@ const { m, compact = false } = defineProps<{ m: HomeAgentMessage; compact?: bool
       <span class="min-w-0 flex-1">
         <span class="block text-ui font-medium">{{
           m.cancelled
-            ? 'Not run'
+            ? m.midTurn
+              ? 'Stopped'
+              : 'Not run'
             : m.setupDone
               ? 'Using your credits'
               : creditsOut
                 ? "You're out of credits"
-                : 'Your free agent turns are used up'
+                : 'Your free agent credits are used up'
         }}</span>
         <span class="block text-ui text-subtle-foreground">{{
           m.cancelled
-            ? 'Nothing was spent.'
+            ? m.midTurn
+              ? 'Nothing more was spent.'
+              : 'Nothing was spent.'
             : m.setupDone
               ? 'Agent turns use credits from now on.'
               : creditsOut
-                ? 'Add credits to run this.'
-                : `This one uses your credits. You have ${shownCredits ?? '0'}.`
+                ? m.midTurn
+                  ? 'Add credits to finish this.'
+                  : 'Add credits to run this.'
+                : m.midTurn
+                  ? `Continue to finish this on your credits. You have ${shownCredits ?? '0'}.`
+                  : `This one uses your credits. You have ${shownCredits ?? '0'}.`
         }}</span>
         <span v-if="!m.setupDone" class="mt-3 flex flex-wrap gap-2">
           <Button v-if="creditsOut" variant="primary" size="sm" @click="openAddCredits()"
@@ -48,8 +55,6 @@ const { m, compact = false } = defineProps<{ m: HomeAgentMessage; compact?: bool
         </span>
       </span>
     </div>
-    <!-- Add credits: a dialog over the chat or the panel (Alex 11-11). -->
-    <HomeAddCreditsDialog v-if="!m.setupDone" />
   </div>
 </template>
 

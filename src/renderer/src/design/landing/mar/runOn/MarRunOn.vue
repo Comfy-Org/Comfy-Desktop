@@ -30,6 +30,10 @@ import { runOnBlocked, runOnHint, runOnMeta, runOnShort } from './runOn'
  * six builds: type to filter. Laid out like the account menu: the build
  * you're on is the raised panel up top; the list holds the others.
  */
+// Milestone 12: nothing picked yet (no build): the trigger asks instead
+// of naming one, and the menu opens even with only Cloud in it.
+const { unpicked } = defineProps<{ unpicked?: string }>()
+const emit = defineEmits<{ picked: [i: ProtoInstance] }>()
 const open = ref(false)
 const query = ref('')
 const filterInput = ref<HTMLInputElement>()
@@ -63,7 +67,10 @@ const showSetup = computed(() => !local.value.length && !q.value)
 
 function choose(i: ProtoInstance): void {
   if (i.kind === 'cloud' && !proto.signedIn) requireLogin()
-  else proto.activeInstanceId = i.id
+  else {
+    proto.activeInstanceId = i.id
+    emit('picked', i)
+  }
 }
 
 function onOpen(v: boolean): void {
@@ -99,7 +106,7 @@ function toList(e: KeyboardEvent): void {
   <!-- One build: nothing to pick, so no menu, just where this runs. -->
   <component
     :is="needsLogin ? 'button' : 'span'"
-    v-if="only"
+    v-if="only && !unpicked"
     :type="needsLogin ? 'button' : undefined"
     class="mar-ro-trigger is-static"
     @click="needsLogin && requireLogin()"
@@ -113,8 +120,12 @@ function toList(e: KeyboardEvent): void {
   </component>
   <DropdownMenuRoot v-else :open="open" :modal="false" @update:open="onOpen">
     <DropdownMenuTrigger as-child>
-      <button type="button" class="mar-ro-trigger" :aria-label="`Run on ${activeInstance.name}`">
-        <span class="mar-ro-glyph">
+      <button
+        type="button"
+        class="mar-ro-trigger"
+        :aria-label="unpicked ?? `Run on ${activeInstance.name}`"
+      >
+        <span v-if="!unpicked" class="mar-ro-glyph">
           <LocationIcon :kind="activeInstance.kind" :size="15" />
           <span
             v-if="activeInstance.state === 'running'"
@@ -122,7 +133,7 @@ function toList(e: KeyboardEvent): void {
             aria-hidden="true"
           />
         </span>
-        <span class="mar-ro-trigger-name">{{ runOnShort(activeInstance) }}</span>
+        <span class="mar-ro-trigger-name">{{ unpicked ?? runOnShort(activeInstance) }}</span>
         <span v-if="needsLogin" class="mar-ro-quiet">Log in</span>
         <ChevronDown :size="12" class="mar-ro-quiet" />
       </button>

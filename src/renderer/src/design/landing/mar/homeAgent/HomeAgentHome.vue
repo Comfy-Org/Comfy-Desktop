@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch, watchEffect } from 'vue'
-import { ArrowRight, Info, LayoutGrid, MessageSquare, Sparkles } from 'lucide-vue-next'
+import { ArrowRight, LayoutGrid, MessageSquare, Sparkles } from 'lucide-vue-next'
 import Greeting from '../../parts/Greeting.vue'
 import PromptBox from '../../parts/PromptBox.vue'
 import Button from '../../ui/Button.vue'
@@ -23,10 +23,12 @@ import {
   homeAgent,
   homeAgentFullScreen,
   needsPick,
+  pickedBuild,
   openHomeAgentInComfy,
   startHomeAgent
 } from './homeAgent'
-import HomeAgentTurns from './HomeAgentTurns.vue'
+import HomeAddCreditsDialog from './HomeAddCreditsDialog.vue'
+import HomeAgentUsage from './HomeAgentUsage.vue'
 import HomePalette from './HomePalette.vue'
 import HomeQuickRun from './HomeQuickRun.vue'
 import { palette, paletteOn } from './palette'
@@ -79,16 +81,8 @@ function fill(text: string): void {
 // C · the apps wait behind one button.
 const appsOpen = ref(false)
 
-// What's missing before a run, if anything. The cost line is gone (Alex
-// 11-11): an agent turn's price isn't known before it runs; whether it's
-// free is, and the box says so (HomeAgentTurns).
-const note = computed(() => {
-  if (!proto.signedIn)
-    return "You're not signed in. Send anyway: you'll sign in next and your prompt stays."
-  if (needsPick.value)
-    return "Nothing to run on this computer yet. Send anyway: you'll pick Cloud or set it up next."
-  return ''
-})
+// Nothing sits under the box (Alex 11-11, "Yes, remove it"): signed out
+// and no build show in the box (HomeAgentUsage, Runs on's "Choose where").
 
 // Home is Create's: however you got here (the title bar's Home, the Agent
 // panel's), the sidebar leaves the chat list.
@@ -161,17 +155,16 @@ function openCloud(): void {
             :handoff="startHomeAgent"
             :examples="PROMPT_EXAMPLES"
             :intercept="paletteOn ? intercept : undefined"
+            :unpicked="needsPick ? 'Choose where' : undefined"
+            @picked="pickedBuild()"
           >
-            <template #meta><HomeAgentTurns /></template>
+            <!-- Free / Using credits / Sign in to run, ~12px before the
+                 build picker (Alex 11-11). -->
+            <template #meta><HomeAgentUsage class="mr-1.5" /></template>
           </PromptBox>
+          <HomeAddCreditsDialog />
           <HomePalette v-if="paletteOn" ref="pal" />
         </div>
-        <p
-          v-if="note"
-          class="mx-auto mt-2.5 flex max-w-180 items-center gap-1.5 text-ui text-subtle-foreground"
-        >
-          <Info :size="13" />{{ note }}
-        </p>
 
         <!-- B · one row of starter prompts, apps one link away. -->
         <div

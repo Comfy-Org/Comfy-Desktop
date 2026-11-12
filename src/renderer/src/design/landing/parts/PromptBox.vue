@@ -18,7 +18,8 @@ const {
   chat = false,
   handoff,
   examples,
-  intercept
+  intercept,
+  unpicked
 } = defineProps<{
   target?: boolean
   chat?: boolean
@@ -28,8 +29,10 @@ const {
   /** Milestone 12's palette (mar/homeAgent/palette): sees each key first;
    *  true means it took it (↑↓, Enter on a row, Tab, Esc). */
   intercept?: (e: KeyboardEvent) => boolean
+  /** Milestone 12: no build picked yet; the picker says so (MarRunOn). */
+  unpicked?: string
 }>()
-const emit = defineEmits<{ send: [text: string] }>()
+const emit = defineEmits<{ send: [text: string]; picked: [] }>()
 
 const text = defineModel<string>({ default: '' })
 const textarea = ref<HTMLTextAreaElement>()
@@ -226,7 +229,7 @@ function accept(e: KeyboardEvent): void {
     <div class="mt-1.5 flex items-center justify-between">
       <!-- Milestone 12: a quiet note beside the build picker (free agent turns). -->
       <slot name="meta" />
-      <MarRunOn v-if="target" />
+      <MarRunOn v-if="target" :unpicked @picked="emit('picked')" />
       <Button v-else variant="ghost" size="icon-sm" aria-label="Attach"><Plus :size="14" /></Button>
       <div class="flex items-center gap-1.5">
         <Button variant="ghost" size="icon-sm" aria-label="Dictate"><Mic :size="14" /></Button>

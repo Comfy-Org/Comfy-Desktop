@@ -1,23 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import {
-  ArrowUp,
-  ArrowUpRight,
-  Check,
-  ChevronDown,
-  Cloud,
-  Info,
-  Laptop,
-  LogIn
-} from 'lucide-vue-next'
+import { ArrowUp, ArrowUpRight, Check, ChevronDown, Cloud, Laptop, LogIn } from 'lucide-vue-next'
 import { AgentChat } from '../icons/agentChat'
 import Button from '../../ui/Button.vue'
 import MarRunOn from '../runOn/MarRunOn.vue'
 import HomeAgentGraph from './HomeAgentGraph.vue'
 import HomeAgentResult from './HomeAgentResult.vue'
 import HomeAgentPaidCard from './HomeAgentPaidCard.vue'
-import HomeAgentTurns from './HomeAgentTurns.vue'
-import { activeInstance, proto, toast } from '../../useProto'
+import HomeAddCreditsDialog from './HomeAddCreditsDialog.vue'
+import HomeAgentUsage from './HomeAgentUsage.vue'
+import { activeInstance, toast } from '../../useProto'
 import {
   buildProgress,
   continueInComfy,
@@ -30,7 +22,9 @@ import {
   replyHomeAgent,
   setUpLocal,
   signInHomeAgent,
-  startHomeAgent
+  startHomeAgent,
+  needsPick,
+  pickedBuild
 } from './homeAgent'
 
 /**
@@ -50,6 +44,8 @@ const fold = (id: number): void => {
     : [...unfolded.value, id]
 }
 
+// No build yet: the picker asks (Alex 11-11: no line under the box).
+const unpicked = computed(() => (needsPick.value ? 'Choose where' : undefined))
 const startBox = ref<HTMLTextAreaElement | null>(null)
 // A new chat opens ready to type.
 watch(startBox, (el) => el?.focus())
@@ -138,12 +134,15 @@ function parts(t: string): { text: string; bold: boolean }[] {
         />
         <div class="flex items-center justify-between">
           <span class="flex items-center gap-1.5 text-ui text-subtle-foreground"
-            >Runs on <MarRunOn /><template v-if="proto.signedIn"
-              ><span class="-ml-1" aria-hidden="true">·</span><HomeAgentTurns /></template
-          ></span>
-          <button type="submit" class="mar-send" :disabled="!text.trim()" aria-label="Send">
-            <ArrowUp :size="15" />
-          </button>
+            >Runs on <MarRunOn :unpicked @picked="pickedBuild()"
+          /></span>
+          <!-- Free / Using credits, at the right end before send (Alex 11-11). -->
+          <span class="flex items-center gap-3">
+            <HomeAgentUsage />
+            <button type="submit" class="mar-send" :disabled="!text.trim()" aria-label="Send">
+              <ArrowUp :size="15" />
+            </button>
+          </span>
         </div>
       </form>
     </div>
@@ -157,11 +156,6 @@ function parts(t: string): { text: string; bold: boolean }[] {
             <div v-else class="flex gap-3">
               <span class="mar-avatar"><AgentChat :size="14" /></span>
               <div class="flex min-w-0 flex-1 flex-col gap-3 pt-1">
-                <!-- Free agent turns: one turn before the switch, quietly. -->
-                <p v-if="m.turn === 'last'" class="ha-turn-note">
-                  <Info :size="13" />This is your last free agent turn. After this one, agent turns
-                  use your credits.
-                </p>
                 <p v-if="m.intro" class="text-ui leading-relaxed">{{ m.intro }}</p>
 
                 <!-- What the agent did, step by step; one line once done. -->
@@ -299,17 +293,19 @@ function parts(t: string): { text: string; bold: boolean }[] {
           />
           <div class="flex items-center justify-between">
             <span class="flex items-center gap-1.5 text-ui text-subtle-foreground"
-              >Runs on <MarRunOn /><template v-if="proto.signedIn"
-                ><span class="-ml-1" aria-hidden="true">·</span><HomeAgentTurns /></template
-            ></span>
-            <button
-              type="submit"
-              class="mar-send"
-              :disabled="!text.trim() || homeAgent.busy"
-              aria-label="Send"
-            >
-              <ArrowUp :size="15" />
-            </button>
+              >Runs on <MarRunOn :unpicked @picked="pickedBuild()"
+            /></span>
+            <span class="flex items-center gap-3">
+              <HomeAgentUsage />
+              <button
+                type="submit"
+                class="mar-send"
+                :disabled="!text.trim() || homeAgent.busy"
+                aria-label="Send"
+              >
+                <ArrowUp :size="15" />
+              </button>
+            </span>
           </div>
         </form>
       </div>
@@ -327,19 +323,13 @@ function parts(t: string): { text: string; bold: boolean }[] {
         <span>{{ homeAgent.title }} · {{ where }}</span>
       </div>
     </Transition>
+    <!-- Add credits (the paid card, Using credits): one dialog. -->
+    <HomeAddCreditsDialog />
   </div>
 </template>
 
 <style scoped src="../agent/agentThread.css"></style>
 <style scoped>
-/* Free agent turns: the last free one, said quietly above the reply. */
-.ha-turn-note {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--text-ui);
-  color: var(--color-subtle-foreground);
-}
 /* Route D: the chat keeps the left side; the graph takes the right.
    The column centres in the left side once it's wider than the column
    (Alex 11-11, wide screens). Closed, the chat widens back to the middle.

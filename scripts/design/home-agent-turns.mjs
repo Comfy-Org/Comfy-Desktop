@@ -3,11 +3,12 @@ import { resolve } from 'node:path'
 import { chromium } from 'playwright'
 
 /**
- * Milestone 12 · free agent turns (Alex 11-11): the note in the box (Home
- * with P2's palette open, the chat, New chat), the last free turn, the
- * one-time switch card, its Cancel, and the palette's Ask agent row
- * free vs paid. Prototype menu › Agent turns sets each moment.
- * Files: turns-NN-<moment>.png.
+ * Milestone 12 · free agent credits (Alex 11-11): "Free" with a usage ring
+ * or "Using credits" in the box (Home's three composers, the chat, New
+ * chat, ComfyUI's panel) and their hover popovers; signed out and no build
+ * in the box (nothing under it); the switch card before a turn and the
+ * pause partway through one; Add credits; the palette's Ask agent row.
+ * Prototype menu › Agent credits sets each moment. Files: turns-NN-*.png.
  *
  *   node scripts/design/home-agent-turns.mjs [outDir] [baseUrl]
  *   (no Playwright browser installed: PW_CHANNEL=chrome node …)
@@ -25,6 +26,7 @@ async function shot(page, name, settle = 400) {
   await page.screenshot({ path: resolve(out, file) })
   console.log(file)
 }
+const check = (what, ok) => console.log(`${ok ? 'OK  ' : 'FAIL'} ${what}`)
 async function tune(page, opts) {
   await page.getByRole('button', { name: 'Prototype' }).click()
   for (const o of opts) await page.getByRole('radio', { name: o, exact: true }).click()
@@ -47,194 +49,157 @@ const done = (page) =>
   page
     .getByText(/Here's (your|the new)/)
     .last()
-    .waitFor({ timeout: 20000 })
+    .waitFor({ timeout: 25000 })
+async function homeSend(page, text) {
+  const box = page.locator('.mar-prompt textarea')
+  await box.fill(text)
+  await box.press('Enter')
+}
 async function reply(page, text) {
   const box = page.locator('.mar-composer textarea').last()
   await box.fill(text)
   await box.press('Enter')
 }
+const usage = (page) => page.locator('.ha-usage').first()
+const B = 'B · Hand off on result'
 
-// 1 · Home with P2's palette open: the note stays in the box; Ask agent
-// says "free turn". Then the Agent box, no palette.
+// 1 · Home, P2's palette open: "Free" stays in the box; Ask agent · free.
 {
-  const { ctx, page } = await fresh(['P2 · Hybrid typeahead', 'New', '2 free'])
+  const { ctx, page } = await fresh(['P2 · Hybrid typeahead', 'New', 'Free'])
   const box = page.locator('.mar-prompt textarea')
   await box.click()
   await box.fill('Create an image of a tree')
-  await shot(page, 'home-p2-palette-free')
-  await tune(page, ['Agent box'])
-  await shot(page, 'home-agent-box')
+  check('palette Ask agent · free', (await page.getByText('on Cloud · free').count()) > 0)
+  await shot(page, 'home-p2-free')
   await ctx.close()
 }
 
-// 2 · One free turn left: the last-free note; the reply hits the switch
-// card; Continue; the paid turn's cost; the chat composer shows credits.
-{
-  const { ctx, page } = await fresh(['B · Hand off on result', 'Agent box', 'New', '1 free'])
-  const box = page.locator('.mar-prompt textarea')
-  await box.fill('Create an image of a tree')
-  await box.press('Enter')
-  await done(page)
-  await shot(page, 'last-free-turn', 600)
-  await reply(page, 'Make it autumn')
-  await page.getByText('Your free agent turns are used up').waitFor()
-  await shot(page, 'switch-card')
-  await page.getByRole('button', { name: 'Continue', exact: true }).click()
-  await page.getByText("Here's the new version").waitFor({ timeout: 20000 })
-  await page.waitForTimeout(800)
-  await page.locator('.mar-dock').scrollIntoViewIfNeeded()
-  await shot(page, 'paid-turn-chat-composer')
-  await ctx.close()
-}
-
-// 3 · The switch card's Cancel.
-{
-  const { ctx, page } = await fresh(['B · Hand off on result', 'Agent box', 'New', '0 free'])
-  const box = page.locator('.mar-prompt textarea')
-  await box.fill('Create an image of a tree')
-  await box.press('Enter')
-  await page.getByText('Your free agent turns are used up').waitFor()
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
-  await shot(page, 'switch-cancelled')
-  await ctx.close()
-}
-
-// 4 · No free turns: the palette's Ask agent row (P2, P3) says credits.
-for (const [p, opt] of [
-  ['p2', 'P2 · Hybrid typeahead'],
-  ['p3', 'P3 · Router decides']
+// 2 · The ring low and almost used, and its popover; Using credits and its.
+for (const [k, state] of [
+  ['low', 'Free'],
+  ['almost', 'Free, almost used'],
+  ['using-credits', 'Using credits']
 ]) {
-  const { ctx, page } = await fresh([opt, 'New', '0 free'])
-  const box = page.locator('.mar-prompt textarea')
-  await box.click()
-  await box.fill('Build me a workflow that upscales images')
-  if (p === 'p2') await page.keyboard.press('ArrowDown')
-  await shot(page, `${p}-ask-agent-uses-credits`)
+  const { ctx, page } = await fresh(['Agent box', 'New', state])
+  await usage(page).hover()
+  await page.waitForTimeout(500)
+  await shot(page, `home-${k}-popover`, 100)
   await ctx.close()
 }
 
-// 5 · New chat's empty state.
-{
-  const { ctx, page } = await fresh(['Agent box', 'New', '2 free'])
-  const box = page.locator('.mar-prompt textarea')
-  await box.fill('Build me a workflow that upscales images')
-  await box.press('Enter')
-  await done(page).catch(() => {})
-  await page.getByRole('button', { name: 'New chat' }).first().click()
-  await page.getByText('What do you want to make?', { exact: true }).waitFor()
-  await shot(page, 'new-chat-1-free-left')
+// 3 · Signed out and No build: in the box, nothing under it.
+for (const [k, state] of [
+  ['signed-out', 'Signed out'],
+  ['no-build', 'No build']
+]) {
+  const { ctx, page } = await fresh(['Agent box', 'Returning', state])
+  const line = await page.getByText(/Send anyway/).count()
+  check(`${k}: nothing under the box`, line === 0)
+  await shot(page, `home-${k}`)
+  if (k === 'no-build') {
+    await page.getByRole('button', { name: 'Choose where' }).click()
+    await shot(page, 'no-build-choose-where-open')
+    await page.keyboard.press('Escape')
+  }
   await ctx.close()
 }
 
-const check = (what, ok) => console.log(`${ok ? 'OK  ' : 'FAIL'} ${what}`)
-// The balance as the panel's turns note shows it ("13,853 credits").
-const credits = (page) => page.locator('aside.ha-panel .ha-turns').first().textContent()
-
-// 6 · Route A, ComfyUI's panel: the count and the last-free note there;
-// at 0 the paid card shows in the panel (no jump to full screen); Continue
-// runs it and the balance goes down.
+// 4 · Almost used: the next run pauses partway; Continue finishes it on
+// credits (13,853 → 13,822); the chat composer then says Using credits.
 {
-  const { ctx, page } = await fresh(['A · Hand off on send', 'Agent box', 'New', '1 free'])
-  const box = page.locator('.mar-prompt textarea')
-  await box.fill('Create an image of a tree')
-  await box.press('Enter')
-  await page.locator('aside.ha-panel').waitFor({ timeout: 15000 })
+  const { ctx, page } = await fresh([B, 'Agent box', 'New', 'Free, almost used'])
+  await homeSend(page, 'Create an image of a tree')
+  await page.getByText('Your free agent credits are used up').waitFor({ timeout: 15000 })
+  await shot(page, 'paused-mid-turn')
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await done(page)
-  check('panel last-free note', (await page.locator('aside.ha-panel .ha-turn-note').count()) > 0)
-  await shot(page, 'panel-last-free-turn', 600)
-  const input = page.locator('aside.ha-panel input')
-  await input.fill('Make it autumn')
-  await input.press('Enter')
-  await page.locator('aside.ha-panel').getByText('Your free agent turns are used up').waitFor()
+  check('composer says Using credits', (await page.getByText('Using credits').count()) > 0)
+  await page.locator('.mar-dock .ha-usage').hover()
+  await page.waitForTimeout(500)
+  check('balance 13,822', (await page.getByText('13,822 credits left').count()) > 0)
+  await shot(page, 'resumed-chat-using-credits-popover', 100)
+  await ctx.close()
+}
+
+// 5 · Using credits, not yet OK'd: the card before the turn; Cancel.
+{
+  const { ctx, page } = await fresh([B, 'Agent box', 'New', 'Using credits'])
+  await homeSend(page, 'Create an image of a tree')
+  await page.getByText('Your free agent credits are used up').waitFor()
+  await shot(page, 'before-turn-card')
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await shot(page, 'before-turn-cancelled')
+  await ctx.close()
+}
+
+// 6 · Route A, almost used: the pause shows in ComfyUI's panel.
+{
+  const { ctx, page } = await fresh([
+    'A · Hand off on send',
+    'Agent box',
+    'New',
+    'Free, almost used'
+  ])
+  await homeSend(page, 'Create an image of a tree')
+  await page.locator('aside.ha-panel').waitFor({ timeout: 15000 })
+  await page
+    .locator('aside.ha-panel')
+    .getByText('Your free agent credits are used up')
+    .waitFor({ timeout: 15000 })
   check('still in ComfyUI', (await page.locator('aside.ha-panel').count()) > 0)
-  await shot(page, 'panel-switch-card')
-  const before = await credits(page)
+  await shot(page, 'panel-paused')
   await page
     .locator('aside.ha-panel')
     .getByRole('button', { name: 'Continue', exact: true })
     .click()
-  await page
-    .getByText(/Here's the new version|Done\./)
-    .last()
-    .waitFor({ timeout: 20000 })
-  const after = await credits(page)
-  check(`balance ${before} → ${after}`, before !== after)
-  await shot(page, 'panel-paid-turn-ran', 600)
-  await ctx.close()
-}
-
-// 7 · Out of credits, 0 free: the card asks for credits; credits come
-// back (Agent state › Ready) and the held prompt runs by itself.
-{
-  const { ctx, page } = await fresh([
-    'B · Hand off on result',
-    'Agent box',
-    'New',
-    '0 free',
-    'Out of credits'
-  ])
-  const box = page.locator('.mar-prompt textarea')
-  await box.fill('Create an image of a tree')
-  await box.press('Enter')
-  await page.getByText("You're out of credits").waitFor()
-  await shot(page, 'out-of-credits-card')
-  await page.getByRole('button', { name: 'Prototype' }).click()
-  await page.getByRole('radio', { name: 'Ready', exact: true }).click()
-  await page.keyboard.press('Escape')
-  await page.mouse.click(700, 70)
   await done(page)
-  check('auto-resumed', (await page.getByText('Using your credits').count()) > 0)
-  await shot(page, 'auto-resumed', 600)
+  await shot(page, 'panel-resumed', 600)
   await ctx.close()
 }
 
-// 8 · Out of credits › Add credits: the dialog (ported from the frontend),
-// Continue ↗ › Opening… › checkout opened › lands: the balance goes up, the
-// dialog closes, the held prompt resumes. Then ✕ on a second card keeps it.
+// 7 · Out of credits and almost used: the pause asks for credits; Add
+// credits › dialog › lands › it finishes by itself.
 {
-  const { ctx, page } = await fresh([
-    'B · Hand off on result',
-    'Agent box',
-    'New',
-    '0 free',
-    'Out of credits'
-  ])
-  const box = page.locator('.mar-prompt textarea')
-  await box.fill('Create an image of a tree')
-  await box.press('Enter')
-  await page.getByText("You're out of credits").waitFor()
-  await page.getByRole('button', { name: 'Add credits' }).click()
+  const { ctx, page } = await fresh([B, 'Agent box', 'New', 'Free, almost used', 'Out of credits'])
+  await homeSend(page, 'Create an image of a tree')
+  await page.getByText("You're out of credits").waitFor({ timeout: 15000 })
+  await shot(page, 'paused-out-of-credits')
+  await page.getByRole('button', { name: 'Add credits' }).last().click()
   await page.getByRole('dialog').waitFor()
   await shot(page, 'add-credits-dialog')
   await page
     .getByRole('dialog')
     .getByRole('button', { name: /Continue/ })
     .click()
-  await shot(page, 'add-credits-opening', 150)
   await page.getByText('Checkout opened in your browser').first().waitFor()
-  await shot(page, 'add-credits-checkout-opened', 200)
+  await shot(page, 'add-credits-opened', 200)
   await page.getByRole('dialog').waitFor({ state: 'detached', timeout: 8000 })
   await done(page)
-  check('resumed after Add credits', (await page.getByText('Using your credits').count()) > 0)
-  await shot(page, 'add-credits-resumed', 600)
+  check('finished after Add credits', (await page.getByText('Using your credits').count()) > 0)
+  await shot(page, 'add-credits-finished', 600)
+  await ctx.close()
+}
+
+// 8 · P3, Using credits: Ask agent · uses credits. New chat: Free in its box.
+{
+  const { ctx, page } = await fresh(['P3 · Router decides', 'New', 'Using credits'])
+  const box = page.locator('.mar-prompt textarea')
+  await box.click()
+  await box.fill('Build me a workflow that upscales images')
+  check(
+    'P3 Ask agent · uses credits',
+    (await page.getByText('on Cloud · uses credits').count()) > 0
+  )
+  await shot(page, 'p3-uses-credits')
   await ctx.close()
 }
 {
-  const { ctx, page } = await fresh([
-    'B · Hand off on result',
-    'Agent box',
-    'New',
-    '0 free',
-    'Out of credits'
-  ])
-  const box = page.locator('.mar-prompt textarea')
-  await box.fill('Create an image of a tree')
-  await box.press('Enter')
-  await page.getByText("You're out of credits").waitFor()
-  await page.getByRole('button', { name: 'Add credits' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
-  await page.waitForTimeout(400)
-  check('✕ keeps the card', (await page.getByText("You're out of credits").count()) > 0)
+  const { ctx, page } = await fresh([B, 'Agent box', 'New', 'Free'])
+  await homeSend(page, 'Create an image of a tree')
+  await done(page)
+  await page.getByRole('button', { name: 'New chat' }).first().click()
+  await page.getByText('What do you want to make?', { exact: true }).waitFor()
+  await shot(page, 'new-chat-free')
   await ctx.close()
 }
 
