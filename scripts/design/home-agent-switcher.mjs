@@ -60,7 +60,13 @@ const workflowsBtn = (page) => page.getByRole('button', { name: /^Workflows · \
 // in place.
 {
   const { ctx, page } = await chat('B · Hand off on result')
-  await reply(page, 'Build a workflow from this', /Here's the workflow, tested/)
+  // The reviewer's wording: "for this" is the shown one, not a subject.
+  await reply(page, 'Build me a workflow for this', /Here's the workflow, tested/)
+  check(
+    'B: "for this" names it after the shown one',
+    (await page.getByText('Oak at golden hour workflow').count()) > 0 &&
+      (await page.getByText(/^Thi\b/).count()) === 0
+  )
   await reply(page, 'Create an image of a lighthouse at dusk', /Here's a new one/)
   await reply(page, 'make it warmer', /Here's the new version/)
   check(

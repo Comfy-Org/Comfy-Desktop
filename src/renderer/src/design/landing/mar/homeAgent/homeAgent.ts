@@ -586,7 +586,13 @@ function workflowTitle(prompt: string): string {
     .split(/\s+/)
     .filter(Boolean)
     .slice(0, 4)
-  if (!words.length) return 'New workflow'
+  // A pronoun or a stub ("for this") names nothing.
+  if (
+    !words.length ||
+    /^(this|it|that|these|those|them)$/i.test(words.join(' ')) ||
+    words.join('').length < 3
+  )
+    return 'New workflow'
   words[0] = words[0]!.replace(/(?<=\w{3})e?s$/i, (m) => (m.toLowerCase() === 'es' ? 'e' : ''))
   const t = words.join(' ')
   return t.charAt(0).toUpperCase() + t.slice(1)
@@ -1099,12 +1105,14 @@ function replyTurn(t: string): void {
     return
   }
   const photoNow = usesPhoto(t)
-  if (intent === 'workflow')
+  // "Build a workflow for / from / of this": the shown one's, as a workflow
+  // (already a workflow: no duplicate entry).
+  const fromShown = /\b(for|from|of)\s+(this|it|that)\b/i.test(t)
+  if (intent === 'workflow' && !(fromShown && cur.kind === 'workflow'))
     addWorkflow({
-      // "Build a workflow from this": the shown one's, as a workflow.
-      title: /\b(from|of)\s+(this|it|that)\b/i.test(t) ? `${cur.title} workflow` : workflowTitle(t),
+      title: fromShown ? `${cur.title} workflow` : workflowTitle(t),
       kind: 'workflow',
-      prompt: /\b(from|of)\s+(this|it|that)\b/i.test(t) ? cur.prompt : t,
+      prompt: fromShown ? cur.prompt : t,
       subject: cur.subject
     })
   else if (
