@@ -115,13 +115,15 @@ export const can = computed(() => {
     /** The person's own workflows: the library and Recently used. */
     workflows: m >= 5,
     recents: M4(m) || FUTURE_VISION(m),
-    /** Explore (Milestone 3), with the Hub's apps and workflows; Learn two after. */
-    explore: m >= 4.7,
+    /** Explore (Milestone 3), with the Hub's apps and workflows; Learn two after.
+     *  Homepage Agent (4.6) has Search, Explore and Learn too (Alex 11-11: its
+     *  sidebar is old milestone 6's). */
+    explore: m >= 4.7 || m === 4.6,
     /** A build's page: About and Update as one Overview tab, then Assets & Models. */
     buildOverview: m >= 4.7,
-    learn: m >= 6,
+    learn: m >= 6 || m === 4.6,
     /** Search (⌘K) comes with Learn, not with Explore. */
-    search: m >= 6,
+    search: m >= 6 || m === 4.6,
     builder: m >= 6,
     /** The Create / Build switch: Latest & Onboarding drops it for one sidebar. */
     lensSwitch: m >= 6 && !ONBOARDING(m) && !FUTURE_VISION(m),
