@@ -42,8 +42,11 @@ const starting = computed(
   <!-- A mock of ComfyUI's graph editor (mar/graph). -->
   <PreparingTab v-if="prep && !prep.ready" :prep="prep" />
   <StartingTab v-else-if="starting && inst" :inst="inst" />
+  <!-- Keyed by its workflow: a new one (the Homepage Agent's panel can
+       start one in this tab) gets its own canvas. -->
   <MarGraph
     v-else-if="tab && inst && !real && state?.kind !== 'error'"
+    :key="tab.workflow"
     :workflow="tab.workflow === 'Untitled workflow' ? undefined : tab.workflow"
   />
   <div

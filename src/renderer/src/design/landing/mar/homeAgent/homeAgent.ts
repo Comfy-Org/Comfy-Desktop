@@ -518,7 +518,12 @@ function titleFor(prompt: string): string {
   if (isBuild(prompt)) return workflowTitle(prompt)
   if (isTree(prompt)) return 'Oak at golden hour'
   if (/sneaker|shoe/i.test(prompt) && /marble/i.test(prompt)) return 'Sneaker on marble'
-  const words = prompt
+  // "Create an image of a lighthouse at dusk" → "Lighthouse at dusk".
+  const subject = prompt.replace(
+    /^\s*(please\s+)?(create|make|generate|draw|render|show me)\s+(me\s+)?(an?\s+|the\s+)?((image|picture|photo|video)\s+)?(of\s+|about\s+)?(an?\s+|the\s+)?/i,
+    ''
+  )
+  const words = (subject.trim() || prompt)
     .replace(/[^\p{L}\p{N}\s'-]/gu, '')
     .split(/\s+/)
     .filter(Boolean)
@@ -658,8 +663,13 @@ export function startHomeAgent(prompt: string, inPanel = false): void {
   homeAgent.subject = isTree(t) ? 'tree' : 'other'
   homeAgent.kind = isBuild(t) ? 'workflow' : 'asset'
   if (homeAgent.subject === 'tree') void treePictures()
-  // From ComfyUI's Agent panel (its empty state): the chat stays there.
-  if (inPanel) homeAgent.handoff = true
+  // From ComfyUI's Agent panel (its empty state): the chat stays there, and
+  // the open tab becomes this chat's workflow (its canvas rebuilds).
+  if (inPanel) {
+    homeAgent.handoff = true
+    const tab = proto.tabs.find((x) => x.id === proto.activeTab)
+    if (tab) tab.workflow = homeAgent.title
+  }
   say({ role: 'user', text: t })
   if (blocked() && !inPanel) goFullScreen()
   next()

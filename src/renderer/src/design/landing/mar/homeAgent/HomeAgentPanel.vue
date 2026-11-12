@@ -329,7 +329,7 @@ watch(
   /* Alex 11-11: it must stand off the canvas. Mar's floating surface (her
      menus and popovers: card background, default border, popover shadow),
      in both themes. */
-  border: 1px solid var(--color-border-default);
+  border: 1px solid var(--color-border-strong);
   background: var(--color-card-background);
   box-shadow: var(--shadow-popover);
   backdrop-filter: none;
@@ -350,6 +350,10 @@ watch(
 :global(.mg .mg-runblock),
 :global(.mg .mg-corner) {
   transition: right 200ms ease;
+}
+:global(.mg[style*='--ha-dock'] .mg-canvas) {
+  /* The canvas narrows to the space left of the panel, as prod's. */
+  right: var(--ha-dock);
 }
 :global(.mg[style*='--ha-dock'] .mg-runblock),
 :global(.mg[style*='--ha-dock'] .mg-corner) {

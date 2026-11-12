@@ -82,6 +82,12 @@ async function intoComfy(opts) {
   await panel.getByRole('button', { name: 'Send' }).click()
   await page.getByText(/Here's your workflow/).waitFor({ timeout: 25000 })
   check('Prod: ran in the panel', (await page.locator('aside.ha-panel').count()) > 0)
+  // Reviewer: the tab and the canvas follow the new chat.
+  check(
+    'tab renamed to the new chat',
+    (await page.getByText(/^An image-to-video w/).count()) > 0 &&
+      (await page.getByText('Oak at golden hour', { exact: true }).count()) === 0
+  )
   await shot(page, 'prod-started-here', 800)
   await ctx.close()
 }
