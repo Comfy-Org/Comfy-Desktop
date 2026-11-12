@@ -201,9 +201,8 @@ function openWorkflow(): void {
           :disabled="busy"
           @click="promoting && !compact ? continueInComfy() : openResultWorkflow()"
         >
-          <ArrowUpRight :size="13" />{{
-            promoting && !compact ? 'Continue in ComfyUI' : 'Open in ComfyUI'
-          }}
+          {{ promoting && !compact ? 'Continue in ComfyUI' : 'Open in ComfyUI'
+          }}<ArrowUpRight :size="13" />
         </Button>
         <Button
           variant="primary"
