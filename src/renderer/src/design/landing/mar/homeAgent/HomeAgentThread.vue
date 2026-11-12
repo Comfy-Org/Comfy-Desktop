@@ -11,6 +11,8 @@ import HomeAgentAppSteps from './HomeAgentAppSteps.vue'
 import { AppWindow, AtSign } from 'lucide-vue-next'
 import HomeAgentMention from './HomeAgentMention.vue'
 import HomeAgentRefChip from './HomeAgentRefChip.vue'
+import HomeAgentAttach from './HomeAgentAttach.vue'
+import { dropKind, readDrop, withRefs } from './attach'
 import type { AgentRef } from './homeAgent'
 import { flow, send as flowSend } from '../../appFlow'
 import { ComfyWorkflow } from '../icons/comfyIcons'
@@ -71,6 +73,42 @@ function onKey(e: KeyboardEvent, go: () => void): void {
     e.preventDefault()
     go()
   }
+}
+// Attachments (Alex 11-12, "Yes, all three"): files dropped anywhere on
+// the chat (an overlay says so), pictures dragged from the thread or the
+// asset picker onto the composer (it lights up), the + menu.
+const dropping = ref(false)
+const overBox = ref(false)
+const note = ref('')
+let noteTimer: ReturnType<typeof setTimeout> | undefined
+function say(t: string): void {
+  note.value = t
+  clearTimeout(noteTimer)
+  noteTimer = setTimeout(() => (note.value = ''), 5000)
+}
+function drop(e: DragEvent): void {
+  dropping.value = false
+  overBox.value = false
+  if (!dropKind(e)) return
+  e.preventDefault()
+  const { refs: add, note: n } = readDrop(e)
+  refs.value = withRefs(refs.value, add)
+  if (n) say(n)
+}
+function dragOver(e: DragEvent, box = false): void {
+  const k = dropKind(e)
+  if (!k) return
+  e.preventDefault()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+  if (box) overBox.value = true
+  // Files from the computer: the whole chat takes them.
+  else if (k === 'files') dropping.value = true
+}
+function dragLeave(e: DragEvent, box = false): void {
+  const to = e.relatedTarget as Node | null
+  if (to && (e.currentTarget as HTMLElement).contains(to)) return
+  if (box) overBox.value = false
+  else dropping.value = false
 }
 function start(): void {
   if (!text.value.trim()) return
@@ -147,7 +185,15 @@ function parts(t: string): { text: string; bold: boolean }[] {
   <div
     class="mar-agent relative flex h-full flex-col"
     :class="[split && 'is-split', split && !homeAgent.graphOpen && 'is-graph-closed']"
+    @dragover="dragOver($event)"
+    @dragleave="dragLeave($event)"
+    @drop="drop"
   >
+    <!-- Files from the computer: "Drop to add", over the thread. -->
+    <div v-if="dropping" class="ha-drop" aria-hidden="true">
+      <span>Drop to add</span>
+      <small>Images and videos</small>
+    </div>
     <!-- With the side panel open, the header ends at its left edge (54%),
          so its right end (Workflows · N) stays in view. -->
     <header
@@ -196,13 +242,21 @@ function parts(t: string): { text: string; bold: boolean }[] {
       </h2>
       <!-- max-w-180's width, without the split's margin rule (it would
            push this centred box off the heading). -->
-      <form class="mar-composer relative w-full max-w-[45rem]" @submit.prevent="start()">
+      <form
+        class="mar-composer relative w-full max-w-[45rem]"
+        :class="overBox && 'ha-drop-box'"
+        @dragover.stop="dragOver($event, true)"
+        @dragleave="dragLeave($event, true)"
+        @drop.stop="drop"
+        @submit.prevent="start()"
+      >
         <HomeAgentMention
           ref="mention"
           v-model:text="text"
           v-model:refs="refs"
           :field="() => startBox"
         />
+        <p v-if="note" class="text-ui text-subtle-foreground" role="status">{{ note }}</p>
         <div v-if="refs.length" class="flex flex-wrap gap-1.5">
           <HomeAgentRefChip
             v-for="r in refs"
@@ -224,10 +278,9 @@ function parts(t: string): { text: string; bold: boolean }[] {
         />
         <div class="flex items-center justify-between">
           <span class="flex items-center gap-1.5 text-ui text-subtle-foreground"
-            ><Button
+            ><HomeAgentAttach v-model:refs="refs" @note="say" /><Button
               variant="ghost"
               size="icon-sm"
-              class="-ml-1.5"
               aria-label="Reference"
               title="Reference (@)"
               @click="mention?.openAt()"
@@ -397,13 +450,21 @@ function parts(t: string): { text: string; bold: boolean }[] {
       </div>
 
       <div class="mar-dock">
-        <form class="mar-composer relative mx-auto w-full max-w-180" @submit.prevent="send()">
+        <form
+          class="mar-composer relative mx-auto w-full max-w-180"
+          :class="overBox && 'ha-drop-box'"
+          @dragover.stop="dragOver($event, true)"
+          @dragleave="dragLeave($event, true)"
+          @drop.stop="drop"
+          @submit.prevent="send()"
+        >
           <HomeAgentMention
             ref="mention"
             v-model:text="text"
             v-model:refs="refs"
             :field="() => field"
           />
+          <p v-if="note" class="text-ui text-subtle-foreground" role="status">{{ note }}</p>
           <div v-if="refs.length" class="flex flex-wrap gap-1.5">
             <HomeAgentRefChip
               v-for="r in refs"
@@ -437,10 +498,9 @@ function parts(t: string): { text: string; bold: boolean }[] {
             <span
               v-if="locked && chatBuild"
               class="flex items-center gap-1.5 text-ui text-subtle-foreground"
-              ><Button
+              ><HomeAgentAttach v-model:refs="refs" @note="say" /><Button
                 variant="ghost"
                 size="icon-sm"
-                class="-ml-1.5"
                 aria-label="Reference"
                 title="Reference (@)"
                 @click="mention?.openAt()"
@@ -451,10 +511,9 @@ function parts(t: string): { text: string; bold: boolean }[] {
               ></span
             >
             <span v-else class="flex items-center gap-1.5 text-ui text-subtle-foreground"
-              ><Button
+              ><HomeAgentAttach v-model:refs="refs" @note="say" /><Button
                 variant="ghost"
                 size="icon-sm"
-                class="-ml-1.5"
                 aria-label="Reference"
                 title="Reference (@)"
                 @click="mention?.openAt()"
@@ -496,6 +555,36 @@ function parts(t: string): { text: string; bold: boolean }[] {
 
 <style scoped src="../agent/agentThread.css"></style>
 <style scoped>
+/* Drop to add: a soft fill and a dashed outline over the chat (Mar's tokens). */
+.ha-drop {
+  position: absolute;
+  inset: 8px;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 1.5px dashed color-mix(in oklch, var(--color-base-foreground) 30%, transparent);
+  border-radius: var(--radius-panel, 16px);
+  background: color-mix(in oklch, var(--color-content-background) 80%, transparent);
+  backdrop-filter: blur(6px);
+  color: var(--color-base-foreground);
+  font-size: 15px;
+  font-weight: 500;
+  pointer-events: none;
+}
+.ha-drop small {
+  color: var(--color-subtle-foreground);
+  font-size: var(--text-ui);
+  font-weight: 400;
+}
+/* The composer, as a drop target. */
+.ha-drop-box {
+  box-shadow:
+    0 0 0 1.5px color-mix(in oklch, var(--color-border-focus) 70%, transparent),
+    0 18px 48px -20px rgb(0 0 0 / 0.7);
+}
 .ha-head-split {
   padding-right: calc(46% + 16px);
 }

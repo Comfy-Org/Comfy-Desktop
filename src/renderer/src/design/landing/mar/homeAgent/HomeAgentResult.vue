@@ -29,6 +29,7 @@ import {
 } from './homeAgent'
 import { ComfyWorkflow } from '../icons/comfyIcons'
 import { flow } from '../../appFlow'
+import { dragRef } from './attach'
 
 /**
  * Milestone 12 · the result, as Mar's library card (pages/MarItem, grid,
@@ -87,6 +88,16 @@ const toWorkflow = (): void => {
 const viewing = ref(false)
 const asset = computed(() => (r.variants.length ? resultAsset(r) : undefined))
 const shown = computed(() => r.variants[r.pick])
+// Alex 11-12 ("Yes, all three"): a picture drags into the composer as a chip.
+function dragPicture(e: DragEvent, src = shown.value, take = r.pick): void {
+  if (!src) return
+  dragRef(e, {
+    kind: 'asset',
+    key: `res-${src}`,
+    label: r.variants.length > 1 ? `${r.title} · take ${take + 1}` : r.title,
+    image: src
+  })
+}
 const saved = computed(() => r.saved.includes(r.pick))
 const busy = computed(() => r.progress !== null)
 const isWorkflow = computed(() => r.kind === 'workflow')
@@ -199,23 +210,29 @@ function openWorkflow(): void {
       busy && 'is-busy'
     ]"
   >
-    <MarItem
-      :layout="asRow ? 'list' : 'grid'"
-      :icon="asRow ? ComfyWorkflow : undefined"
-      :name="r.title"
-      :thumb="isWorkflow ? undefined : shown"
-      :cover="isWorkflow || shown ? undefined : { name: `${r.title}.png`, type: 'image' }"
-      :meta="meta"
-      :status="busy ? 'running' : undefined"
-      :status-label="statusLabel"
-      :ratio="ratio"
-      :selectable="false"
-      :lines="lines"
-      @open="open"
+    <div
+      class="ha-result-drag"
+      :draggable="!isWorkflow && !!shown"
+      @dragstart="(e) => (!isWorkflow ? dragPicture(e) : undefined)"
     >
-      <!-- Mar's workflow cover, as on Home's Recently used (Alex 11-11). -->
-      <template v-if="isWorkflow && !asRow" #media><WorkflowCover :name="r.title" /></template>
-    </MarItem>
+      <MarItem
+        :layout="asRow ? 'list' : 'grid'"
+        :icon="asRow ? ComfyWorkflow : undefined"
+        :name="r.title"
+        :thumb="isWorkflow ? undefined : shown"
+        :cover="isWorkflow || shown ? undefined : { name: `${r.title}.png`, type: 'image' }"
+        :meta="meta"
+        :status="busy ? 'running' : undefined"
+        :status-label="statusLabel"
+        :ratio="ratio"
+        :selectable="false"
+        :lines="lines"
+        @open="open"
+      >
+        <!-- Mar's workflow cover, as on Home's Recently used (Alex 11-11). -->
+        <template v-if="isWorkflow && !asRow" #media><WorkflowCover :name="r.title" /></template>
+      </MarItem>
+    </div>
 
     <!-- Workflow: the same row as the asset's, Open in ComfyUI first (as
          a click on the card), then Mar's agent milestone's Make an app. -->
@@ -320,7 +337,9 @@ function openWorkflow(): void {
           :tabindex="i === r.pick ? 0 : -1"
           :aria-pressed="i === r.pick"
           :aria-label="`Variant ${i + 1}`"
+          draggable="true"
           @click="pickVariant(r, i)"
+          @dragstart="dragPicture($event, v, i)"
         >
           <img :src="v" alt="" />
         </button>

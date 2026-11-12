@@ -88,7 +88,7 @@ function appItems(): RefItem[] {
   return uniq([...here, ...lib])
 }
 
-function assetItems(): RefItem[] {
+export function assetItems(): RefItem[] {
   const here = homeAgent.messages
     .filter((m) => m.result?.kind === 'asset' && m.result.variants.length)
     .reverse()

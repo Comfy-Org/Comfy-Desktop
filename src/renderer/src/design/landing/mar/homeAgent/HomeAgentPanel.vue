@@ -41,6 +41,8 @@ import './reveal.css'
 import { flow } from '../../appFlow'
 import HomeAgentMention from './HomeAgentMention.vue'
 import HomeAgentRefChip from './HomeAgentRefChip.vue'
+import HomeAgentAttach from './HomeAgentAttach.vue'
+import { dropKind, readDrop, withRefs } from './attach'
 import type { AgentRef } from './homeAgent'
 
 /**
@@ -108,6 +110,29 @@ function onKey(e: KeyboardEvent): void {
     e.preventDefault()
     send()
   }
+}
+// Attachments (Alex 11-12): drops on the composer (files, chat pictures);
+// Prod's + has the same menu as full screen.
+const overBox = ref(false)
+const note = ref('')
+let noteTimer: ReturnType<typeof setTimeout> | undefined
+function sayNote(t: string): void {
+  note.value = t
+  clearTimeout(noteTimer)
+  noteTimer = setTimeout(() => (note.value = ''), 5000)
+}
+function dragOver(e: DragEvent): void {
+  if (!dropKind(e)) return
+  e.preventDefault()
+  overBox.value = true
+}
+function drop(e: DragEvent): void {
+  overBox.value = false
+  if (!dropKind(e)) return
+  e.preventDefault()
+  const { refs: add, note: n } = readDrop(e)
+  refs.value = withRefs(refs.value, add)
+  if (n) sayNote(n)
 }
 function send(): void {
   const t = draft.value.trim()
@@ -325,8 +350,13 @@ watch(
       </div>
       <form
         class="relative mx-3 flex flex-col gap-2 rounded-card border border-border-default bg-secondary-background p-2.5"
+        :class="overBox && 'border-border-focus'"
+        @dragover="dragOver"
+        @dragleave="overBox = false"
+        @drop="drop"
         @submit.prevent="send()"
       >
+        <p v-if="note" class="text-ui text-subtle-foreground" role="status">{{ note }}</p>
         <HomeAgentMention
           ref="mention"
           v-model:text="draft"
@@ -354,9 +384,7 @@ watch(
           @keydown="onKey"
         />
         <div class="flex items-center gap-1">
-          <Button variant="ghost" size="icon-sm" aria-label="Attach" title="Attach"
-            ><Plus :size="14"
-          /></Button>
+          <HomeAgentAttach v-model:refs="refs" @note="sayNote" />
           <Button
             variant="ghost"
             size="icon-sm"
@@ -396,7 +424,15 @@ watch(
           @remove="refs = refs.filter((x) => x.key !== r.key)"
         />
       </div>
-      <form class="ag-compose relative" @submit.prevent="send()">
+      <p v-if="note" class="px-3 pb-1.5 text-ui text-subtle-foreground" role="status">{{ note }}</p>
+      <form
+        class="ag-compose relative"
+        :class="overBox && 'ring-1 ring-border-focus'"
+        @dragover="dragOver"
+        @dragleave="overBox = false"
+        @drop="drop"
+        @submit.prevent="send()"
+      >
         <HomeAgentMention
           ref="mention"
           v-model:text="draft"
