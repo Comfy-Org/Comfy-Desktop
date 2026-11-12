@@ -34,8 +34,8 @@ import { ComfyWorkflow } from '../icons/comfyIcons'
  * not selectable), larger than on her pages. It ends the agent's reply.
  *  - Asset ("create …"): the picture; MarItem's own "Generating · NN%"
  *    chip while it runs; ⋯ holds Save to Assets and Open workflow, as on
- *    Assets; one row under it: the variants (from two on) left, Regenerate
- *    (its cost on Cloud) and Download right. A click opens Mar's AssetDetail viewer.
+ *    Assets; one row under it: Regenerate (its cost on Cloud) and
+ *    Download left, the variants (from two on) at its right end. A click opens Mar's AssetDetail viewer.
  *  - Workflow ("build …", Alex's demo): her Workflows card, with Mar's
  *    tilted-canvas WorkflowCover (as on Recently used); under it, Open in ComfyUI
  *    and Make an app in the asset's row. A click, or ⋯ › Open in ComfyUI,
@@ -241,41 +241,11 @@ function openWorkflow(): void {
       </div>
     </div>
 
-    <!-- One row under the card: variants left, Regenerate and Download
-         right. The strip only once there's a second variant (or one is on
-         its way); a single result keeps just the actions. -->
+    <!-- One row under the card: Regenerate and Download on the left, at
+         the reply's edge (Alex 11-12: "Yes, left-align"); the variants at
+         the right end, so the buttons don't move when they appear. The
+         strip only once there's a second variant (or one is on its way). -->
     <div v-if="!isWorkflow" class="ha-result-row">
-      <div
-        v-if="showStrip"
-        ref="strip"
-        class="ha-result-strip"
-        role="group"
-        aria-label="Variants"
-        :class="[edge.start && 'is-cut-start', edge.end && 'is-cut-end']"
-        @keydown="onStripKey"
-        @scroll="measure"
-      >
-        <button
-          v-for="(v, i) in r.variants"
-          :key="i"
-          type="button"
-          class="ha-result-thumb"
-          :class="i === r.pick && 'is-on'"
-          :tabindex="i === r.pick ? 0 : -1"
-          :aria-pressed="i === r.pick"
-          :aria-label="`Variant ${i + 1}`"
-          @click="pickVariant(r, i)"
-        >
-          <img :src="v" alt="" />
-        </button>
-        <!-- The variant on its way: fills in, and is picked, when it lands. -->
-        <span
-          v-if="pending"
-          class="ha-result-thumb is-pending"
-          role="img"
-          :aria-label="`Variant ${r.variants.length + 1}, generating`"
-        />
-      </div>
       <div class="ha-result-actions">
         <Button
           variant="secondary"
@@ -329,6 +299,37 @@ function openWorkflow(): void {
         >
           Open workflow in ComfyUI<component :is="comfyArrow" :size="13" />
         </Button>
+      </div>
+      <div
+        v-if="showStrip"
+        ref="strip"
+        class="ha-result-strip"
+        role="group"
+        aria-label="Variants"
+        :class="[edge.start && 'is-cut-start', edge.end && 'is-cut-end']"
+        @keydown="onStripKey"
+        @scroll="measure"
+      >
+        <button
+          v-for="(v, i) in r.variants"
+          :key="i"
+          type="button"
+          class="ha-result-thumb"
+          :class="i === r.pick && 'is-on'"
+          :tabindex="i === r.pick ? 0 : -1"
+          :aria-pressed="i === r.pick"
+          :aria-label="`Variant ${i + 1}`"
+          @click="pickVariant(r, i)"
+        >
+          <img :src="v" alt="" />
+        </button>
+        <!-- The variant on its way: fills in, and is picked, when it lands. -->
+        <span
+          v-if="pending"
+          class="ha-result-thumb is-pending"
+          role="img"
+          :aria-label="`Variant ${r.variants.length + 1}, generating`"
+        />
       </div>
     </div>
     <p v-if="regenNudge && !isWorkflow" class="ha-result-nudge">
@@ -411,7 +412,7 @@ function openWorkflow(): void {
   min-width: 0;
   gap: 8px;
   padding: 4px; /* room for the selected ring */
-  margin: -4px;
+  margin: -4px -4px -4px auto;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -499,7 +500,6 @@ function openWorkflow(): void {
   flex: none;
   align-items: center;
   gap: 4px;
-  margin-left: auto;
 }
 .ha-result-nudge {
   display: flex;
