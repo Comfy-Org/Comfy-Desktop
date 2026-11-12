@@ -2,7 +2,6 @@
 import { computed, ref, watch, watchEffect } from 'vue'
 import {
   ArrowRight,
-  ArrowUpRight,
   Coins,
   Info,
   LayoutGrid,
@@ -27,6 +26,7 @@ import { shownName } from '../../account'
 import { INSTANCES } from '../../mock'
 import { activeInstance, go, hostActions, proto, toast } from '../../useProto'
 import {
+  comfyArrow,
   costLine,
   homeAgent,
   homeAgentFullScreen,
@@ -254,7 +254,7 @@ function openCloud(): void {
             </span>
           </button>
           <Button variant="secondary" size="sm" @click="openHomeAgentInComfy()">
-            Open in ComfyUI<ArrowUpRight :size="13" />
+            Open in ComfyUI<component :is="comfyArrow" :size="13" />
           </Button>
         </div>
         <!-- Older chats just open the chat. -->

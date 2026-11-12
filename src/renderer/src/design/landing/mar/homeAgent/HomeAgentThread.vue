@@ -14,6 +14,7 @@ import {
   continueStatus,
   costLine,
   homeAgent,
+  comfyArrow,
   promoting,
   sidePanel,
   pickCloud,
@@ -90,7 +91,7 @@ function parts(t: string): { text: string; bold: boolean }[] {
       <span v-if="showContinue" class="ml-auto flex items-center gap-2.5">
         <span class="ha-continue-status text-ui text-subtle-foreground">{{ continueStatus }}</span>
         <Button variant="secondary" size="sm" @click="continueInComfy()">
-          Continue in ComfyUI<ArrowUpRight :size="13" />
+          Continue in ComfyUI<component :is="comfyArrow" :size="13" />
         </Button>
       </span>
     </header>
@@ -167,7 +168,7 @@ function parts(t: string): { text: string; bold: boolean }[] {
                 >
                   You can also change this directly in ComfyUI.
                   <Button variant="secondary" size="sm" @click="continueInComfy()">
-                    Continue in ComfyUI<ArrowUpRight :size="13" />
+                    Continue in ComfyUI<component :is="comfyArrow" :size="13" />
                   </Button>
                 </p>
 

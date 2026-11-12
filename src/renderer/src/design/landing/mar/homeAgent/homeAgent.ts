@@ -1,4 +1,6 @@
 import { computed, reactive, watch } from 'vue'
+import { ArrowRight, ArrowUpRight } from 'lucide-vue-next'
+import { onCloud } from '../shell/surface'
 import { can } from '../../milestones'
 import { INSTANCES, thumb } from '../../mock'
 import { asleep } from './asleep'
@@ -10,7 +12,7 @@ import { creditsOut, shownCredits } from '../../account'
 import type { ProtoInstance } from '../../mock'
 import { firstTime } from '../userStates/userState'
 import { flow, startFrom, type Field, type HomeAppDraft } from '../../appFlow'
-import { createCanvas, createNode, type Link } from '../graph/canvasData'
+import { createNode, type createCanvas, type Link } from '../graph/canvasData'
 
 /**
  * DES-1328 Homepage Agent (milestone 12, Alex's prototype on Mar's New UI).
@@ -933,6 +935,11 @@ function appDraft(): HomeAppDraft {
 // ── B2 · No preview, promote ComfyUI (Alex 11-10) ──
 
 export const promoting = computed(() => homeAgent.route === 'promote')
+
+/** Every way into ComfyUI ends with one arrow, by Mar's rule (CreateMenu's
+ *  Open ComfyUI): → in the Desktop app, where ComfyUI opens as a tab of
+ *  the same window; ↗ only in a browser, where it leaves for a new tab. */
+export const comfyArrow = computed(() => (onCloud.value ? ArrowUpRight : ArrowRight))
 
 /** The chat's build: where Continue in ComfyUI goes. */
 export const chatBuild = computed(

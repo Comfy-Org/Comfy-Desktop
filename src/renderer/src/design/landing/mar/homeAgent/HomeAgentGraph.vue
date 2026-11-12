@@ -4,7 +4,13 @@ import { Maximize2, X } from 'lucide-vue-next'
 import Button from '../../ui/Button.vue'
 import MarGraph from '../graph/MarGraph.vue'
 import { activeInstance } from '../../useProto'
-import { buildProgress, expandHomeAgentGraph, graphNodes, homeAgent } from './homeAgent'
+import {
+  buildProgress,
+  comfyArrow,
+  expandHomeAgentGraph,
+  graphNodes,
+  homeAgent
+} from './homeAgent'
 import './reveal.css'
 
 /**
@@ -67,7 +73,7 @@ watch(
         :disabled="!shown || !!homeAgent.moving"
         @click="expandHomeAgentGraph()"
       >
-        <template v-if="manual">Open in ComfyUI<Maximize2 :size="13" /></template>
+        <template v-if="manual">Open in ComfyUI<component :is="comfyArrow" :size="13" /></template>
         <template v-else><Maximize2 :size="13" />Expand</template>
       </button>
       <Button

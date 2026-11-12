@@ -2,7 +2,6 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import {
   AppWindow,
-  ArrowUpRight,
   Download,
   ImagePlus,
   RefreshCw,
@@ -15,6 +14,7 @@ import WorkflowCover from '../brand/WorkflowCover.vue'
 import AssetDetail from '../assets/AssetDetail.vue'
 import { saveFile } from '../assets/saveFile'
 import {
+  comfyArrow,
   continueInComfy,
   graphModel,
   graphNodes,
@@ -147,7 +147,7 @@ const ratio = computed(() =>
 )
 const lines = computed<MenuLine[]>(() =>
   isWorkflow.value
-    ? [{ label: 'Open in ComfyUI', icon: ArrowUpRight, run: openResultWorkflow }]
+    ? [{ label: 'Open in ComfyUI', icon: comfyArrow.value, run: openResultWorkflow }]
     : [
         {
           label: saved.value ? 'Saved to Assets' : 'Save to Assets',
@@ -202,7 +202,7 @@ function openWorkflow(): void {
           @click="promoting && !compact ? continueInComfy() : openResultWorkflow()"
         >
           {{ promoting && !compact ? 'Continue in ComfyUI' : 'Open in ComfyUI'
-          }}<ArrowUpRight :size="13" />
+          }}<component :is="comfyArrow" :size="13" />
         </Button>
         <Button
           variant="primary"
@@ -307,7 +307,7 @@ function openWorkflow(): void {
           :disabled="busy"
           @click="continueInComfy()"
         >
-          Open workflow in ComfyUI<ArrowUpRight :size="13" />
+          Open workflow in ComfyUI<component :is="comfyArrow" :size="13" />
         </Button>
       </div>
     </div>
