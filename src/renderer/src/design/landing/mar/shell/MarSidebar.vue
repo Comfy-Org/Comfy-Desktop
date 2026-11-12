@@ -38,7 +38,7 @@ import {
 } from '../../useProto'
 import { agent, resetAgent } from '../../agent'
 import { flow, resetFlow } from '../../appFlow'
-import { newHomeAgentChat } from '../homeAgent/homeAgent'
+import { newHomeAgentChat, openSavedChat, savedChat } from '../homeAgent/homeAgent'
 import { can, landingPage } from '../../milestones'
 import { PROJECTS, TEMPLATES, thumb } from '../../mock'
 import { FAVORITES_ON, favorites } from '../favorites'
@@ -280,6 +280,18 @@ function newChat(): void {
         >
           <MessageSquare :size="16" /><span v-if="open" class="flex-1 truncate">{{
             currentChat
+          }}</span>
+        </button>
+        <!-- The chat New chat set aside (milestone 12), above the demo ones. -->
+        <button
+          v-if="can.homeAgent && savedChat"
+          type="button"
+          class="mar-side-row"
+          :title="open ? undefined : savedChat.title"
+          @click="openSavedChat()"
+        >
+          <MessageSquare :size="16" /><span v-if="open" class="flex-1 truncate">{{
+            savedChat.title
           }}</span>
         </button>
         <button

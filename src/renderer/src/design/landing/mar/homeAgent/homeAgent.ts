@@ -1,4 +1,4 @@
-import { computed, reactive, watch } from 'vue'
+import { computed, reactive, shallowRef, watch } from 'vue'
 import { ArrowRight, ArrowUpRight } from 'lucide-vue-next'
 import { onCloud } from '../shell/surface'
 import { can } from '../../milestones'
@@ -395,9 +395,51 @@ function titleFor(prompt: string): string {
   return t.charAt(0).toUpperCase() + t.slice(1)
 }
 
-/** Sidebar › New chat: an empty chat, full screen, its composer ready. */
+// ── The previous chat, kept (Alex 11-11: "Yes, keep it") ──
+// New chat used to discard the open chat with no way back. Now it's kept,
+// one deep: a second New chat replaces it. Its messages are kept by
+// reference, so a run still going lands in the kept chat, not the new one.
+const CHAT_KEYS = [
+  'messages',
+  'title',
+  'prompt',
+  'subject',
+  'kind',
+  'runs',
+  'handoff',
+  'picked',
+  'graphOpen',
+  'envId',
+  'nudged'
+] as const
+type ChatSnapshot = Pick<typeof homeAgent, (typeof CHAT_KEYS)[number]>
+export const savedChat = shallowRef<ChatSnapshot | null>(null)
+function snapshot(): ChatSnapshot | null {
+  if (!homeAgent.messages.length) return null
+  const s = {} as Record<string, unknown>
+  for (const k of CHAT_KEYS) s[k] = homeAgent[k]
+  return s as ChatSnapshot
+}
+
+/** Sidebar › New chat (and the palette's Chat with the agent): an empty
+ *  chat, full screen, its composer ready; the open one goes to Recent. */
 export function newHomeAgentChat(): void {
+  const kept = snapshot()
+  if (kept) savedChat.value = kept
   resetHomeAgent()
+}
+
+/** Recent › the kept chat: back exactly as it was, full screen. The open
+ *  chat (if any) takes its place in Recent. */
+export function openSavedChat(): void {
+  const s = savedChat.value
+  if (!s) return
+  savedChat.value = snapshot()
+  resetHomeAgent()
+  Object.assign(homeAgent, s)
+  // Set aside mid-run: it's still running.
+  homeAgent.busy = homeAgent.messages.some((m) => m.pending)
+  goFullScreen()
 }
 
 export function resetHomeAgent(): void {

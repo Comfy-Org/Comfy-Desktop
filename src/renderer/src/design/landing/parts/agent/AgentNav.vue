@@ -11,7 +11,9 @@ import {
   homeAgent,
   homeAgentFullScreen,
   leaveAppBuilder,
-  newHomeAgentChat
+  newHomeAgentChat,
+  openSavedChat,
+  savedChat
 } from '../../mar/homeAgent/homeAgent'
 
 /** Sidebar in Agent mode: a new chat, and recent chats. */
@@ -88,6 +90,16 @@ function newChat(): void {
       }}</span></Button
     >
 
+    <!-- The chat New chat set aside (milestone 12), above the demo ones. -->
+    <Button
+      v-if="can.homeAgent && savedChat"
+      variant="ghost"
+      class="h-8 w-full justify-start gap-2.5 px-3 text-ui font-normal"
+      @click="openSavedChat()"
+      ><MessageSquare :size="14" /><span class="sidebar-label text-left">{{
+        savedChat.title
+      }}</span></Button
+    >
     <Button
       v-for="r in RECENT"
       :key="r"
