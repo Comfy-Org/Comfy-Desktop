@@ -830,6 +830,20 @@ export function replyHomeAgent(text: string): void {
     say({ role: 'agent', text: "Got it. I'll include that once you OK this turn." })
     return
   }
+  // A question: a short answer, no run, no credits.
+  if (/^(how|what|why|can|does)\b/i.test(t) || /\?\s*$/.test(t)) {
+    say({
+      role: 'agent',
+      text: 'Short answer: everything I made is a workflow you can open in ComfyUI, and I can change any part of it for you.'
+    })
+    return
+  }
+  // "Make an app": the result card's Make an app.
+  if (/\bmake (an? )?app\b/i.test(t) && homeAgent.messages.some((m) => m.result)) {
+    say({ role: 'agent', text: 'Opening the app builder with this workflow.' })
+    setTimeout(makeAppFromResult, 500)
+    return
+  }
   if (homeAgent.messages.some((m) => m.setup && !m.setupDone)) {
     say({
       role: 'agent',
@@ -840,37 +854,84 @@ export function replyHomeAgent(text: string): void {
   takeTurn(() => replyTurn(t))
 }
 
+/** Each follow-up picks its own intent (Alex 11-11: "I can't have the chat
+ *  create a generation and build a workflow"). Keyword rules, as the first
+ *  prompt's: a setting, a workflow, run the workflow, a new picture, or
+ *  (anything else) a changed prompt. */
+type Intent = 'setting' | 'workflow' | 'run' | 'asset' | 'change'
+const hasWorkflow = (): boolean =>
+  homeAgent.kind === 'workflow' || homeAgent.messages.some((m) => m.result?.kind === 'workflow')
+function intentOf(t: string): Intent {
+  if (settingIn(t)) return 'setting'
+  if (/\b(build|workflow|reusable)\b/i.test(t)) return 'workflow'
+  if (hasWorkflow() && /\b(run|try|test)\b/i.test(t)) return 'run'
+  if (/\b(create|make|generate|another)\b|\bshow me\b/i.test(t)) return 'asset'
+  return 'change'
+}
+
+/** "Create an image of a lighthouse at dusk" → "Lighthouse at dusk". */
+function subjectTitle(t: string): string {
+  const what = (/\bof\s+(?:an?\s+|the\s+)?(.+)$/i.exec(t)?.[1] ?? t).replace(/[.!?]+$/, '').trim()
+  return what.charAt(0).toUpperCase() + what.slice(1)
+}
+
 function replyTurn(t: string): void {
-  const c = chatCtx()
   const build = activeInstance.value
-  // B2: one setting ("make it 4:3"): the agent does it, and (once a chat)
-  // says it's a setting you can change in ComfyUI yourself.
-  const setting = homeAgent.route === 'promote' && !homeAgent.handoff ? settingIn(t) : null
-  const nudge = !!setting && !homeAgent.nudged.includes('setting')
+  const ran = `Ran on ${build.name} · 9 s${isCloud(build) ? ' · 6 credits' : ''}`
+  const intent = intentOf(t)
+  // B2's nudge (one setting is yours to change in ComfyUI), once a chat.
+  const setting = intent === 'setting' ? settingIn(t) : null
+  const nudge =
+    !!setting &&
+    homeAgent.route === 'promote' &&
+    !homeAgent.handoff &&
+    !homeAgent.nudged.includes('setting')
   if (nudge) homeAgent.nudged.push('setting')
-  const m = say({
-    role: 'agent',
-    nudge,
-    text: setting
-      ? `Done: ${setting.done}. Same prompt, same workflow.`
-      : homeAgent.kind === 'workflow'
-        ? 'Done. I changed the workflow and tested it again.'
-        : homeAgent.handoff
-          ? 'Done. I changed the Prompt node on the canvas and ran it again.'
-          : "Here's the new version. The workflow is updated too.",
-    steps: [
-      setting ? `Changed ${setting.what} on the Generate node` : 'Changed the prompt',
-      `Ran on ${build.name} · 9 s${isCloud(build) ? ' · 6 credits' : ''}`
-    ],
-    pending: true
-  })
+  // What this turn's card is: a workflow, or a picture (a new subject when
+  // the text names one).
+  const base = chatCtx()
+  const named = intent === 'asset' && /\bof\s+(an?\s+)?\w+/i.test(t)
+  const c: ChatCtx =
+    intent === 'workflow'
+      ? { ...base, kind: 'workflow' }
+      : {
+          ...base,
+          kind: 'asset',
+          ...(named
+            ? { subject: isTree(t) ? 'tree' : 'other', title: subjectTitle(t), prompt: t }
+            : {})
+        }
+  const REPLY: Record<Intent, string> = {
+    setting: setting ? `Done: ${setting.done}. Same prompt, same workflow.` : '',
+    workflow: `Here's the workflow, tested on ${build.name}. Open it in ComfyUI, or make an app from it.`,
+    run: "Here's what the workflow made.",
+    asset: "Here's a new one.",
+    change: homeAgent.handoff
+      ? 'Done. I changed the Prompt node on the canvas and ran it again.'
+      : "Here's the new version. The workflow is updated too."
+  }
+  const STEPS: Record<Intent, string[]> = {
+    setting: [`Changed ${setting?.what ?? 'a setting'} on the Generate node`, ran],
+    workflow: ['Turned this into a workflow', wiredStep(), `Test run on ${build.name} · 14 s`],
+    run: ['Ran the workflow with your inputs', ran],
+    asset: [named ? 'Changed the prompt to your new subject' : 'Kept the prompt, new seed', ran],
+    change: ['Changed the prompt', ran]
+  }
+  const m = say(
+    { role: 'agent', nudge, text: REPLY[intent], steps: STEPS[intent], pending: true },
+    c
+  )
   // A picture the chat hasn't shown yet.
   const before = homeAgent.messages.flatMap((x) => x.result?.variants ?? [])
-  think(m, () => {
-    if (!m.result) m.result = newResult(undefined, c)
-    land(m.result, nextPicture(before, c.subject))
-    ranIn(c)
-  })
+  think(
+    m,
+    () => {
+      if (!m.result) m.result = newResult(undefined, c)
+      land(m.result, named ? firstPicture(c.subject) : nextPicture(before, c.subject))
+      ranIn(c)
+    },
+    c
+  )
 }
 
 /** A follow-up that changes one setting, not the picture's idea. */
