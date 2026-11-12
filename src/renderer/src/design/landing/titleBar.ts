@@ -19,7 +19,7 @@ import {
 import { prototypeGroups, setPrototypeOption } from './prototypeOptions'
 import { buildState, openInNewWindow } from './buildTabs'
 import { can, landingPage } from './milestones'
-import { openAgent } from './mar/homeAgent/homeAgent'
+import { comfyAgent, openAgent, toggleComfyAgent } from './mar/homeAgent/homeAgent'
 import { appsProto, closeAppTab, libApp } from './appFlow'
 import { thumb } from './mock'
 import { marTabsOn, titleBarPicksBuild } from './mar/shell/titleTabs'
@@ -204,10 +204,13 @@ function marTabs(): Pick<TitleBarState, 'tabs' | 'tabFront' | 'runsOn' | 'agent'
         ? { name: stateOf(runs).name, kind: kindOf(runs.id) }
         : undefined,
     // Homepage Agent has Mar's Future vision agent button too (Agent entry).
+    // Homepage Agent: in a ComfyUI tab, pressed while its Agent panel is open.
     agent:
-      can.value.agent || can.value.homeAgent
-        ? proto.mode === 'agent' && proto.activeTab === 'home'
-        : undefined,
+      can.value.homeAgent && proto.activeTab !== 'home' && !appsProto.front
+        ? comfyAgent.open
+        : can.value.agent || can.value.homeAgent
+          ? proto.mode === 'agent' && proto.activeTab === 'home'
+          : undefined,
     agentLabel: can.value.homeAgent
   }
 }
@@ -276,6 +279,11 @@ export function runTitleBarCommand(cmd: TitleBarCommand): void {
       else closeTab(cmd.id)
       break
     case 'agent':
+      // Homepage Agent, in a ComfyUI tab: toggle its Agent panel, staying there.
+      if (can.value.homeAgent && proto.activeTab !== 'home' && !appsProto.front) {
+        toggleComfyAgent()
+        break
+      }
       appsProto.front = ''
       if (proto.mode === 'agent' && proto.activeTab === 'home') goIn('create', landingPage())
       else if (can.value.homeAgent) openAgent()

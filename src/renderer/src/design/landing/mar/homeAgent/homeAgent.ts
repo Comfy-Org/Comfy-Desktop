@@ -220,6 +220,23 @@ export const WORKFLOW_CARDS: { value: WorkflowCardStyle; label: string }[] = [
 ]
 export const workflowCard = reactive({ style: 'row' as WorkflowCardStyle })
 
+/** ComfyUI's Agent panel is open (shared, so the title bar's ✦ Agent can
+ *  toggle it; Alex 11-11: "let's have this button toggle the agent
+ *  sidepanel" in a ComfyUI tab). */
+export const comfyAgent = reactive({ open: false })
+/** Title bar › ✦ Agent, in a ComfyUI tab: open or close the panel there,
+ *  on this tab's chat if it has one, else a new one. */
+export function toggleComfyAgent(): void {
+  if (comfyAgent.open) {
+    comfyAgent.open = false
+    return
+  }
+  const tab = proto.tabs.find((t) => t.id === proto.activeTab)
+  const ours = homeAgent.handoff && !!tab && tab.workflow === homeAgent.title
+  if (!ours) newPanelChat()
+  comfyAgent.open = true
+}
+
 /** Agent state, read from (and written to) the prototype's shared data, so
  *  the sidebar, Run on and Builds all agree. */
 export const agentBlock = computed<AgentBlock>({
@@ -754,6 +771,7 @@ const startWord = (i: ProtoInstance): string => (asleep.has(i.id) ? 'Woke' : 'St
 /** Open the build's ComfyUI tab with the Agent panel on this chat. */
 function handOffNow(): void {
   homeAgent.handoff = true
+  comfyAgent.open = true
   homeAgent.moving = null
   hostActions.launch(activeInstance.value, homeAgent.title)
 }
@@ -1520,7 +1538,10 @@ export function openHomeAgentInComfy(): void {
   if (!homeAgent.handoff)
     say({
       role: 'agent',
-      text: 'This is the workflow that made your image. To change the look, edit the text in the Prompt node and press Run. Or ask me here.'
+      text:
+        homeAgent.kind === 'workflow'
+          ? 'This is your workflow on the canvas. Press Run to try it, or ask me here.'
+          : 'This is the workflow that made your image. To change the look, edit the text in the Prompt node and press Run. Or ask me here.'
     })
   // D: the graph beside the chat zooms into ComfyUI (the same thing, bigger).
   if (sidePanel.value && homeAgent.graphOpen && !homeAgent.handoff && proto.page === 'agent')

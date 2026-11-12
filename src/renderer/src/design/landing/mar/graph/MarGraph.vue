@@ -108,7 +108,7 @@ import type { Template } from '../../mock'
 import AgentPanel from './AgentPanel.vue'
 import McpSetupModal from '../mcp/McpSetupModal.vue'
 import HomeAgentPanel from '../homeAgent/HomeAgentPanel.vue'
-import { agentCanvas, agentOutput, homeAgent } from '../homeAgent/homeAgent'
+import { agentCanvas, agentOutput, comfyAgent, homeAgent } from '../homeAgent/homeAgent'
 import { can as milestoneCan } from '../../milestones'
 import {
   CANVAS_GEOMETRY,
@@ -1226,6 +1226,17 @@ startFromScratch()
 // Homepage Agent (DES-1328): opened from the Home chat, the Agent panel is open on it.
 const fromHome = computed(() => milestoneCan.value.homeAgent && homeAgent.handoff)
 const agent = ref(fromHome.value)
+// Homepage Agent: the panel's open state is shared with the title bar's
+// ✦ Agent, which toggles it in a ComfyUI tab.
+if (milestoneCan.value.homeAgent) {
+  if (fromHome.value) comfyAgent.open = true
+  agent.value = comfyAgent.open
+  watch(
+    () => comfyAgent.open,
+    (v) => (agent.value = v)
+  )
+  watch(agent, (v) => (comfyAgent.open = v))
+}
 const agentStart = ref<AgentStart | null>(null)
 const dockTop = ref(0)
 watch(agentStart, (s) => {

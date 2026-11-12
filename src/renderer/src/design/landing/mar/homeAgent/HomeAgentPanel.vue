@@ -69,7 +69,7 @@ watchEffect(() => {
   g.dataset.haNodes = String(buildProgress.value.nodes)
   g.dataset.haWired = String(buildProgress.value.wired)
   g.dataset.haRan = String(buildProgress.value.ran)
-  if (prod.value) g.style.setProperty('--ha-dock', `${PANEL_WIDTH + 8}px`)
+  if (prod.value) g.style.setProperty('--ha-dock', `${PANEL_WIDTH + 16}px`)
   else g.style.removeProperty('--ha-dock')
 })
 onBeforeUnmount(() => {
@@ -79,6 +79,13 @@ onBeforeUnmount(() => {
   g.style.removeProperty('--ha-dock')
 })
 const list = ref<HTMLElement>()
+// Said outside ComfyUI, read in it: "open it in ComfyUI" means nothing
+// here (Alex 11-11). The workflow is on the canvas.
+const hereText = (t: string): string =>
+  t.replace(
+    /\s(Open it in ComfyUI from the graph beside it|Open it in ComfyUI to use it|Continue in ComfyUI to use it), or tell me what to change\./,
+    " It's on the canvas now, or tell me what to change."
+  )
 
 function send(): void {
   const t = draft.value.trim()
@@ -238,7 +245,7 @@ watch(
             </li>
           </ul>
           <!-- The first result's "open it in ComfyUI" is moot here: you're in it. -->
-          <p v-if="!m.pending && !m.setup && m.text" class="ha-text">{{ m.text }}</p>
+          <p v-if="!m.pending && !m.setup && m.text" class="ha-text">{{ hereText(m.text) }}</p>
           <!-- The card ends the reply (generating during the run). A wrapper
                takes the margin: the result has two roots (its viewer). -->
           <div v-if="m.result" class="mt-2"><HomeAgentResult :result="m.result" compact /></div>
@@ -337,9 +344,18 @@ watch(
 /* Prod layout: docked right, full height, floating 8px in (prod's shell
    p-2), its default width. */
 .ha-panel.is-prod {
-  top: calc(var(--mg-top, 56px) + 8px);
-  right: 8px;
-  bottom: 8px;
+  /* Alex 11-11: its edges line up with the canvas toolbars (the Run block
+     and the corner tools: top --mg-top + 16px, right and bottom 16px), on
+     the Run toolbar's surface (--mg-float and its blur, no border or
+     shadow). */
+  top: calc(var(--mg-top, 56px) + 16px);
+  right: 16px;
+  bottom: 16px;
+  border: 0;
+  border-radius: var(--mar-tab-radius);
+  background: var(--mg-float);
+  backdrop-filter: blur(24px) saturate(1.2);
+  box-shadow: none;
   left: auto;
   width: 420px;
   max-height: none;
