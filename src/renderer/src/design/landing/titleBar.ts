@@ -19,7 +19,7 @@ import {
 import { prototypeGroups, setPrototypeOption } from './prototypeOptions'
 import { buildState, openInNewWindow } from './buildTabs'
 import { can, landingPage } from './milestones'
-import { comfyAgent, openAgent, toggleComfyAgent } from './mar/homeAgent/homeAgent'
+import { comfyAgentOpen, openAgent, toggleComfyAgent } from './mar/homeAgent/homeAgent'
 import { appsProto, closeAppTab, libApp } from './appFlow'
 import { thumb } from './mock'
 import { marTabsOn, titleBarPicksBuild } from './mar/shell/titleTabs'
@@ -207,7 +207,7 @@ function marTabs(): Pick<TitleBarState, 'tabs' | 'tabFront' | 'runsOn' | 'agent'
     // Homepage Agent: in a ComfyUI tab, pressed while its Agent panel is open.
     agent:
       can.value.homeAgent && proto.activeTab !== 'home' && !appsProto.front
-        ? comfyAgent.open
+        ? comfyAgentOpen.value
         : can.value.agent || can.value.homeAgent
           ? proto.mode === 'agent' && proto.activeTab === 'home'
           : undefined,

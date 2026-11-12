@@ -338,13 +338,12 @@ watch(
   /* Over the nodes and near solid: it holds a whole chat, so the canvas
      must not show through the text. */
   z-index: 20;
-  /* Alex 11-11: it must stand off the canvas. Mar's floating surface (her
-     menus and popovers: card background, default border, popover shadow),
-     in both themes. */
-  border: 1px solid var(--color-border-strong);
-  background: var(--color-card-background);
-  box-shadow: var(--shadow-popover);
-  backdrop-filter: none;
+  /* Alex 11-11: the Run toolbar's surface (--mg-float and its blur, no
+     border or shadow), in both layouts: they differ in layout only. */
+  border: 0;
+  background: var(--mg-float);
+  backdrop-filter: blur(24px) saturate(1.2);
+  box-shadow: none;
 }
 /* Prod layout: docked right, full height, floating 8px in (prod's shell
    p-2), its default width. */

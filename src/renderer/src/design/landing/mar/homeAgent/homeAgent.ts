@@ -223,18 +223,24 @@ export const workflowCard = reactive({ style: 'row' as WorkflowCardStyle })
 /** ComfyUI's Agent panel is open (shared, so the title bar's ✦ Agent can
  *  toggle it; Alex 11-11: "let's have this button toggle the agent
  *  sidepanel" in a ComfyUI tab). */
-export const comfyAgent = reactive({ open: false })
+export const comfyAgent = reactive({
+  /** The ComfyUI tab whose panel is open (one tab's; the reviewer: one
+   *  flag for all tabs opened it in every build's tab). */
+  tab: ''
+})
+/** Its panel is open in the tab on screen. */
+export const comfyAgentOpen = computed(() => !!comfyAgent.tab && comfyAgent.tab === proto.activeTab)
 /** Title bar › ✦ Agent, in a ComfyUI tab: open or close the panel there,
  *  on this tab's chat if it has one, else a new one. */
 export function toggleComfyAgent(): void {
-  if (comfyAgent.open) {
-    comfyAgent.open = false
+  if (comfyAgentOpen.value) {
+    comfyAgent.tab = ''
     return
   }
   const tab = proto.tabs.find((t) => t.id === proto.activeTab)
   const ours = homeAgent.handoff && !!tab && tab.workflow === homeAgent.title
   if (!ours) newPanelChat()
-  comfyAgent.open = true
+  comfyAgent.tab = proto.activeTab
 }
 
 /** Agent state, read from (and written to) the prototype's shared data, so
@@ -774,7 +780,6 @@ const startWord = (i: ProtoInstance): string => (asleep.has(i.id) ? 'Woke' : 'St
 /** Open the build's ComfyUI tab with the Agent panel on this chat. */
 function handOffNow(): void {
   homeAgent.handoff = true
-  comfyAgent.open = true
   homeAgent.moving = null
   hostActions.launch(chatInst(), homeAgent.title)
 }

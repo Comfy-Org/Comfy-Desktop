@@ -108,7 +108,13 @@ import type { Template } from '../../mock'
 import AgentPanel from './AgentPanel.vue'
 import McpSetupModal from '../mcp/McpSetupModal.vue'
 import HomeAgentPanel from '../homeAgent/HomeAgentPanel.vue'
-import { agentCanvas, agentOutput, comfyAgent, homeAgent } from '../homeAgent/homeAgent'
+import {
+  agentCanvas,
+  agentOutput,
+  comfyAgent,
+  comfyAgentOpen,
+  homeAgent
+} from '../homeAgent/homeAgent'
 import { can as milestoneCan } from '../../milestones'
 import {
   CANVAS_GEOMETRY,
@@ -1229,13 +1235,15 @@ const agent = ref(fromHome.value)
 // Homepage Agent: the panel's open state is shared with the title bar's
 // ✦ Agent, which toggles it in a ComfyUI tab.
 if (milestoneCan.value.homeAgent) {
-  if (fromHome.value) comfyAgent.open = true
-  agent.value = comfyAgent.open
-  watch(
-    () => comfyAgent.open,
-    (v) => (agent.value = v)
-  )
-  watch(agent, (v) => (comfyAgent.open = v))
+  // Opened on this tab (Home's chat handed off to it), or not.
+  // (only the tab with this chat's workflow: another build's tab isn't it).
+  if (fromHome.value && workflow === homeAgent.title) comfyAgent.tab = proto.activeTab
+  agent.value = comfyAgent.tab === proto.activeTab
+  watch(comfyAgentOpen, (v) => (agent.value = v))
+  watch(agent, (v) => {
+    if (v) comfyAgent.tab = proto.activeTab
+    else if (comfyAgent.tab === proto.activeTab) comfyAgent.tab = ''
+  })
 }
 const agentStart = ref<AgentStart | null>(null)
 const dockTop = ref(0)
