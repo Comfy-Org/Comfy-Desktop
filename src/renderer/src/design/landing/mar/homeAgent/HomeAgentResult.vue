@@ -413,7 +413,8 @@ function openWorkflow(): void {
   min-width: 0;
   gap: 8px;
   padding: 4px; /* room for the selected ring */
-  margin: -4px -4px -4px auto;
+  /* Ends at the card's right edge (reviewer nit): the ring stays inside. */
+  margin: -4px 0 -4px auto;
   overflow-x: auto;
   scrollbar-width: none;
 }
