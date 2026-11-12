@@ -50,8 +50,24 @@ async function reply(text, waitFor) {
   const before = await cards()
   const c = page.locator('.mar-composer textarea').last()
   await c.fill(text)
+  const said = await page.getByText(waitFor).count()
   await c.press('Enter')
-  await page.getByText(waitFor).last().waitFor({ timeout: 25000 })
+  // This turn's reply (a new one, not an earlier match), once it's done.
+  await page.waitForFunction(
+    ([re, n]) =>
+      [...globalThis.document.querySelectorAll('p')].filter((p) =>
+        new RegExp(re).test(p.textContent ?? '')
+      ).length > n,
+    [waitFor.source, said],
+    { timeout: 25000 }
+  )
+  await page.waitForFunction(
+    () => !globalThis.document.querySelector('.mar-steps .is-active'),
+    null,
+    {
+      timeout: 25000
+    }
+  )
   await page.waitForTimeout(400)
   return (await cards()) - before
 }
@@ -68,6 +84,23 @@ check('setting', (await reply('Make it 4:3', /Done: it's 4:3 now/)) === 1)
 check('new subject', (await reply('Create an image of a lighthouse', /Here's a new one/)) === 1)
 await shot(page, 'new-subject')
 check('question: no card', (await reply('How does this work?', /Short answer/)) === 0)
+// Reviewer: requests phrased as questions still act; "make it …" changes.
+check(
+  '"Can you make it 4:3?" → setting',
+  (await reply('Can you make it 4:3?', /Done: it's 4:3 now/)) === 1
+)
+check(
+  '"What about a lighthouse at dusk" → picture',
+  (await reply('What about a lighthouse at dusk', /Here's a new one/)) === 1
+)
+check(
+  'title "Lighthouse at dusk"',
+  (await page.getByText('Lighthouse at dusk', { exact: true }).count()) > 0
+)
+check(
+  '"make it warmer" → changed prompt',
+  (await reply('make it warmer', /Here's the new version/)) === 1
+)
 await shot(page, 'question-answer')
 const c = page.locator('.mar-composer textarea').last()
 await c.fill('make an app')

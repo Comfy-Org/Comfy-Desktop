@@ -307,7 +307,7 @@ export const ALMOST = 75
 /** On the free grant still. */
 export const onFree = computed(() => agentFree.used < 100)
 /** What one turn takes from the free pot (mock). */
-const FREE_PER_TURN = 30
+const FREE_PER_TURN = 20
 /** Mocked: what a paid agent turn takes off the balance (Alex 11-11: "Yes,
  *  deduct it"). Never shown as a per-turn cost; the balance just goes down. */
 const PAID_TURN = 31
@@ -860,8 +860,9 @@ export function replyHomeAgent(text: string): void {
     say({ role: 'agent', text: "Got it. I'll include that once you OK this turn." })
     return
   }
-  // A question: a short answer, no run, no credits.
-  if (/^(how|what|why|can|does)\b/i.test(t) || /\?\s*$/.test(t)) {
+  // A question: a short answer, no run, no credits. Only when nothing in
+  // it asks for a change ("Can you make it 4:3?" is a request).
+  if (isQuestion(t) && intentOf(t) === 'change') {
     say({
       role: 'agent',
       text: 'Short answer: everything I made is a workflow you can open in ComfyUI, and I can change any part of it for you.'
@@ -895,13 +896,27 @@ function intentOf(t: string): Intent {
   if (settingIn(t)) return 'setting'
   if (/\b(build|workflow|reusable)\b/i.test(t)) return 'workflow'
   if (hasWorkflow() && /\b(run|try|test)\b/i.test(t)) return 'run'
-  if (/\b(create|make|generate|another)\b|\bshow me\b/i.test(t)) return 'asset'
+  // A new picture: "make/create/generate a …", "another", "show me",
+  // "what about …"; "make it warmer" changes this one.
+  if (
+    /\b(create|make|generate)\s+(me\s+)?(a|an|another|one|new|more|some|image|picture)\b/i.test(
+      t
+    ) ||
+    /\banother\b|\bshow me\b|^what about\b/i.test(t)
+  )
+    return 'asset'
   return 'change'
 }
+/** A question, not a request: "can/could/would you …" asks for something. */
+const isQuestion = (t: string): boolean =>
+  !/^(can|could|would|will)\s+you\b/i.test(t.trim()) &&
+  (/^(how|what|why|does|is|are)\b/i.test(t.trim()) || /\?\s*$/.test(t))
 
 /** "Create an image of a lighthouse at dusk" → "Lighthouse at dusk". */
 function subjectTitle(t: string): string {
-  const what = (/\bof\s+(?:an?\s+|the\s+)?(.+)$/i.exec(t)?.[1] ?? t).replace(/[.!?]+$/, '').trim()
+  const what = (/\b(?:of|about)\s+(?:an?\s+|the\s+)?(.+)$/i.exec(t)?.[1] ?? t)
+    .replace(/[.!?]+$/, '')
+    .trim()
   return what.charAt(0).toUpperCase() + what.slice(1)
 }
 
@@ -920,7 +935,7 @@ function replyTurn(t: string): void {
   // What this turn's card is: a workflow, or a picture (a new subject when
   // the text names one).
   const base = chatCtx()
-  const named = intent === 'asset' && /\bof\s+(an?\s+)?\w+/i.test(t)
+  const named = intent === 'asset' && /\b(of|about)\s+(an?\s+)?\w+/i.test(t)
   const c: ChatCtx =
     intent === 'workflow'
       ? { ...base, kind: 'workflow' }
