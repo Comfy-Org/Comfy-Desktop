@@ -107,6 +107,8 @@ export interface ChatWorkflow {
   kind: 'asset' | 'workflow'
   prompt: string
   subject: 'tree' | 'other'
+  /** Node settings changed in place ("make it 4x": scale → 4×). */
+  controls?: Record<string, string>
 }
 
 export interface HomeAgentMessage {
@@ -194,7 +196,10 @@ export const homeAgent = reactive({
   /** The workflows built in this chat (Alex 11-11, "In-chat switcher"),
    *  oldest first, and the one shown (side panel, Open in ComfyUI). */
   workflows: [] as ChatWorkflow[],
-  wf: 0
+  wf: 0,
+  /** Credits this chat spent from the balance (paid turns, Cloud runs on
+   *  paid credits); free use doesn't count (Alex 11-11, "Yes, brief it"). */
+  spent: 0
 })
 
 watch(
@@ -379,9 +384,29 @@ function takeTurn(go: () => void): void {
   if (onFree.value) {
     if (agentFree.used + FREE_PER_TURN >= 100) pauseNext = true
     else agentFree.used += FREE_PER_TURN
-  } else creditBalance.value = Math.max(0, creditBalance.value - PAID_TURN)
+  } else spend(PAID_TURN)
   go()
 }
+/** What a Cloud run costs on paid credits (mock; the steps say ~6). */
+const CLOUD_RUN = 6
+/** Credits off the balance, on a chat's total (the open one, or the kept
+ *  one a run set aside belongs to). */
+function spend(n: number, c?: ChatCtx): void {
+  creditBalance.value = Math.max(0, creditBalance.value - n)
+  if (!c || isOpen(c)) homeAgent.spent += n
+  else if (savedChat.value?.messages === c.messages)
+    savedChat.value = { ...savedChat.value, spent: savedChat.value.spent + n }
+}
+/** A Cloud run, once agent use is on paid credits. */
+function spendRun(cloud: boolean, c?: ChatCtx): void {
+  if (cloud && !onFree.value) spend(CLOUD_RUN, c)
+}
+/** "1,234 credits used in this chat" (none: hidden). */
+export const spentLine = computed(() =>
+  homeAgent.spent
+    ? `${homeAgent.spent.toLocaleString('en-US')} credit${homeAgent.spent === 1 ? '' : 's'} used in this chat`
+    : ''
+)
 /** The pot ran out partway (think): stop here and ask; Continue goes on. */
 let pausedMsg: HomeAgentMessage | null = null
 let pausedCtx: ChatCtx | null = null
@@ -404,7 +429,7 @@ export function payForTurn(): void {
   pendingTurn = null
   if (!go) return
   if (card?.midTurn) {
-    creditBalance.value = Math.max(0, creditBalance.value - PAID_TURN)
+    spend(PAID_TURN)
     pausedMsg = null
     go()
   } else takeTurn(go)
@@ -601,7 +626,8 @@ const CHAT_KEYS = [
   'envId',
   'nudged',
   'workflows',
-  'wf'
+  'wf',
+  'spent'
 ] as const
 type ChatSnapshot = Pick<typeof homeAgent, (typeof CHAT_KEYS)[number]>
 export const savedChat = shallowRef<ChatSnapshot | null>(null)
@@ -683,6 +709,7 @@ export function resetHomeAgent(): void {
   homeAgent.nudged = []
   homeAgent.workflows = []
   homeAgent.wf = 0
+  homeAgent.spent = 0
 }
 
 function goFullScreen(): void {
@@ -878,6 +905,7 @@ function run(): void {
   const finish = (m: HomeAgentMessage): void => {
     if (!m.result) m.result = newResult(undefined, c)
     land(m.result, firstPicture(c.subject, c.prompt))
+    spendRun(isCloud(c.build), c)
     ranIn(c)
   }
   // Short, above the card; the card ends the reply.
@@ -1046,6 +1074,30 @@ function replyTurn(t: string): void {
   // A different workflow is a new entry (a "build", a new subject, photo vs
   // text); a change updates the one shown.
   const cur = currentWorkflow.value
+  // A workflow's setting ("make it 4x"): the workflow changes in place, no
+  // new picture (graph, side panel, the row's meta follow).
+  if (setting && cur.kind === 'workflow') {
+    const wc = chatCtx()
+    if (setting.key && setting.value) {
+      const w = homeAgent.workflows.find((x) => x.id === cur.id)
+      if (w) w.controls = { ...w.controls, [setting.key]: setting.value }
+    }
+    const m = say(
+      {
+        role: 'agent',
+        text: `Done: ${setting.done}. Same workflow.`,
+        steps: [
+          `Changed ${setting.what} on the ${setting.node ?? 'Generate'} node`,
+          // Not a run step (that makes a result card): the workflow changes in place.
+          `Tested on ${build.name} · 9 s${isCloud(build) ? ' · 6 credits' : ''}`
+        ],
+        pending: true
+      },
+      wc
+    )
+    think(m, () => (spendRun(isCloud(build), wc), ranIn(wc)), wc)
+    return
+  }
   const photoNow = usesPhoto(t)
   if (intent === 'workflow')
     addWorkflow({
@@ -1108,6 +1160,7 @@ function replyTurn(t: string): void {
         m.result,
         named ? firstPicture(c.subject, c.prompt) : nextPicture(before, c.subject, c.prompt)
       )
+      spendRun(isCloud(c.build), c)
       ranIn(c)
     },
     c
@@ -1115,9 +1168,28 @@ function replyTurn(t: string): void {
 }
 
 /** A follow-up that changes one setting, not the picture's idea. */
-function settingIn(t: string): { what: string; done: string } | null {
+function settingIn(
+  t: string
+): { what: string; done: string; key?: string; value?: string; node?: string } | null {
+  // An upscaler's scale ("4x", "make it 2×", "upscale more").
+  const scale = /\b([24])\s*[x×]\b/i.exec(t)?.[1] ?? (/upscale more/i.test(t) ? '4' : undefined)
+  if (scale)
+    return {
+      what: 'the scale',
+      done: `it's ${scale}× now`,
+      key: 'scale',
+      value: `${scale}×`,
+      node: 'Upscale'
+    }
   const ratio = /\b(\d{1,2}:\d{1,2})\b/.exec(t)?.[1]
-  if (ratio) return { what: 'the aspect', done: `it's ${ratio} now` }
+  if (ratio)
+    return {
+      what: 'the aspect',
+      done: `it's ${ratio} now`,
+      key: 'aspect',
+      value: ratio,
+      node: 'Generate'
+    }
   if (/\bseed\b/i.test(t)) return { what: 'the seed', done: 'a new seed' }
   if (/resolution|\b[24]k\b|sharper|bigger|larger/i.test(t))
     return { what: 'the resolution', done: "it's 2K now" }
@@ -1303,6 +1375,8 @@ export function regenerateResult(r: HomeAgentResult): void {
   setTimeout(() => {
     // The result's own subject (a tree has its size), whatever chat is open.
     land(r, nextPicture(r.variants, r.size ? 'tree' : 'other', r.prompt))
+    // This chat's (an open chat's result) Cloud run on paid credits.
+    if (homeAgent.messages.some((m) => m.result === r)) spendRun(r.cloud)
     homeAgent.runs++
   }, 1800)
 }
@@ -1396,6 +1470,22 @@ export function agentCanvas(workflow: string): ReturnType<typeof createCanvas> |
   const kind = agentGraph(w)
   if (!kind) return undefined
   const output = outputOf(w)
+  const g = canvasFor(w, kind, output)
+  if (g) applyControls(g.nodes, w)
+  return g
+}
+/** A chat workflow's settings, on its nodes. */
+export function applyControls(nodes: { controls: unknown[] }[], w: ChatWorkflow): void {
+  for (const n of nodes)
+    for (const c of n.controls as { key?: string; value?: unknown; options?: string[] }[])
+      if (c.key && w.controls?.[c.key] && (!c.options || c.options.includes(w.controls[c.key]!)))
+        c.value = w.controls[c.key]
+}
+function canvasFor(
+  w: ChatWorkflow,
+  kind: AgentGraph,
+  output: string | undefined
+): ReturnType<typeof createCanvas> | undefined {
   const link = (from: string, to: string): Link => ({
     id: `${from}>${to}:0`,
     from,
@@ -1477,7 +1567,11 @@ export function workflowMeta(id?: number): string {
   const w = homeAgent.workflows.find((x) => x.id === id) ?? currentWorkflow.value
   const g = agentGraph(w)
   const does =
-    g === 'upscale' ? 'Upscale 2×' : g === 'photo' ? 'Edit with relight' : 'Text to image'
+    g === 'upscale'
+      ? `Upscale ${w.controls?.scale ?? '2×'}`
+      : g === 'photo'
+        ? 'Edit with relight'
+        : 'Text to image'
   return `${g === 'photo' || !g ? WORKFLOW.nodes : 3} nodes · ${does}`
 }
 

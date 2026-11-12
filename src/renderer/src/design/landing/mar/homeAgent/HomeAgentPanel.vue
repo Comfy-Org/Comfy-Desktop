@@ -32,6 +32,7 @@ import {
   homeAgentFullScreen,
   newPanelChat,
   replyHomeAgent,
+  spentLine,
   startHomeAgent
 } from './homeAgent'
 import './reveal.css'
@@ -80,6 +81,9 @@ onBeforeUnmount(() => {
   g.style.removeProperty('--ha-dock')
 })
 const list = ref<HTMLElement>()
+const latestAgent = computed(
+  () => [...homeAgent.messages].reverse().find((m) => m.role === 'agent')?.id
+)
 // Said outside ComfyUI, read in it: "open it in ComfyUI" means nothing
 // here (Alex 11-11). The workflow is on the canvas.
 const hereText = (t: string): string =>
@@ -255,6 +259,10 @@ watch(
                takes the margin: the result has two roots (its viewer). -->
           <div v-if="m.result" class="mt-2"><HomeAgentResult :result="m.result" compact /></div>
           <HomeAgentPaidCard v-if="m.setup === 'paid'" :m="m" compact class="mt-1.5" />
+          <!-- What this chat spent of your credits, under the latest reply. -->
+          <p v-if="spentLine && m.id === latestAgent && !m.pending" class="ha-text ha-spent">
+            {{ spentLine }}
+          </p>
         </template>
       </div>
     </div>
@@ -403,6 +411,11 @@ watch(
 }
 .ha-text {
   margin-top: 6px !important;
+}
+.ha-spent {
+  color: var(--mg-dim);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
 }
 .ha-where {
   display: flex;

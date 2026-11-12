@@ -17,6 +17,7 @@ import {
   buildProgress,
   continueInComfy,
   chatBuild,
+  spentLine,
   continueStatus,
   homeAgent,
   comfyArrow,
@@ -75,6 +76,9 @@ watch(
 const where = computed(() => activeInstance.value.name)
 // B2: Continue in ComfyUI in the header once there's a workflow; the
 // latest result carries Open workflow in ComfyUI (not every message).
+const latestAgent = computed(
+  () => [...homeAgent.messages].reverse().find((m) => m.role === 'agent')?.id
+)
 const showContinue = computed(() => promoting.value && buildProgress.value.wired)
 // The switcher's button: once the chat has a wired workflow, in a route
 // with somewhere to show it (B, D: the side panel; B2: its list).
@@ -254,6 +258,14 @@ function parts(t: string): { text: string; bold: boolean }[] {
                      turn, the agent asks (Alex 11-11). -->
                 <HomeAgentPaidCard v-if="m.setup === 'paid'" :m="m" />
 
+                <!-- Alex 11-11 ("Yes, brief it"): what this chat spent of your
+                     credits, under the latest reply only. -->
+                <p
+                  v-if="spentLine && m.id === latestAgent && !m.pending"
+                  class="text-ui text-subtle-foreground tabular-nums"
+                >
+                  {{ spentLine }}
+                </p>
                 <!-- One setup card: what's missing, and the one way past it. -->
                 <div v-else-if="m.setup" class="mar-card">
                   <div class="flex items-start gap-3 p-3">

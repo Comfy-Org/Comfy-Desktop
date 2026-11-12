@@ -9,7 +9,7 @@ import PopoverContent from '../../ui/PopoverContent.vue'
 import { shownCredits } from '../../account'
 import { go, hostActions, proto } from '../../useProto'
 import { openAddCredits } from './addCredits'
-import { agentFree, ALMOST, onFree } from './homeAgent'
+import { agentFree, ALMOST, homeAgent, onFree } from './homeAgent'
 
 /**
  * Free agent credits (Alex 11-11): one word beside the build picker, inside
@@ -98,6 +98,11 @@ onBeforeUnmount(() => clearTimeout(t))
             <p class="text-ui font-medium">Agent turns use your credits</p>
             <p class="mt-1 text-ui text-muted-foreground tabular-nums">
               {{ shownCredits ?? '0' }} credits left
+            </p>
+            <p v-if="homeAgent.spent" class="mt-0.5 text-ui text-muted-foreground tabular-nums">
+              This chat: {{ homeAgent.spent.toLocaleString('en-US') }} credit{{
+                homeAgent.spent === 1 ? '' : 's'
+              }}
             </p>
             <Button variant="secondary" size="sm" class="mt-3" @click="openAddCredits()"
               ><Coins :size="13" />Add credits</Button

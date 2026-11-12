@@ -111,6 +111,7 @@ import HomeAgentPanel from '../homeAgent/HomeAgentPanel.vue'
 import {
   agentCanvas,
   agentOutput,
+  applyControls,
   comfyAgent,
   comfyAgentOpen,
   currentWorkflow,
@@ -173,6 +174,14 @@ const start = seed(workflow)
 const sNodes = reactive<SNode[]>(start.nodes)
 // Milestone 12: the chat's picture moves (Regenerate, a variant picked);
 // its graph's Output shows it.
+// …and its settings ("make it 4x": Scale 4× on the Upscale node).
+watch(
+  () => JSON.stringify(currentWorkflow.value.controls ?? {}),
+  () => {
+    if (milestoneCan.value.homeAgent && workflow === currentWorkflow.value.title)
+      applyControls(sNodes, currentWorkflow.value)
+  }
+)
 watch(agentOutput, (src) => {
   if (!src || !milestoneCan.value.homeAgent || workflow !== currentWorkflow.value.title) return
   const out = sNodes.find((n) => n.id === 'out')
