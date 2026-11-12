@@ -173,7 +173,7 @@ function openWorkflow(): void {
 </script>
 
 <template>
-  <div class="ha-result" :class="compact && 'is-compact'">
+  <div class="ha-result" :class="[compact && 'is-compact', isWorkflow && 'is-workflow']">
     <MarItem
       :name="r.title"
       :thumb="isWorkflow ? undefined : shown"
@@ -358,6 +358,12 @@ function openWorkflow(): void {
   justify-content: space-between;
   gap: 12px;
   max-width: 34rem;
+}
+/* A workflow's cover is a stock canvas, not its own picture: a smaller
+   card (Alex 11-11, ~20% under the asset's 544px: 448px). */
+.is-workflow :deep(.mar-item),
+.is-workflow .ha-result-row {
+  max-width: 28rem;
 }
 /* Variants: small, so they read as takes on this result, not more results. */
 .ha-result-strip {
