@@ -92,7 +92,9 @@ watch(
 <style scoped>
 .ha-graph {
   position: absolute;
-  top: 56px;
+  /* Up to the top (Alex 11-11): its 40px header centres on the chat's
+     56px title row, so the two read as one row. */
+  top: 8px;
   right: 16px;
   bottom: 16px;
   left: 54%;
@@ -158,7 +160,8 @@ watch(
   flex: none;
   align-items: center;
   gap: 6px;
-  padding: 8px 8px 8px 16px;
+  height: 40px;
+  padding: 0 8px 0 16px;
   border-bottom: 1px solid color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
   color: var(--color-muted-foreground);
   font-size: var(--text-ui);

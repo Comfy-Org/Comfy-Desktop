@@ -54,7 +54,8 @@ const fields = computed(() =>
   width: 46%;
   min-width: 0;
   flex-direction: column;
-  margin: 56px 16px 16px 0;
+  /* Up to the top, as route D's graph (Alex 11-11). */
+  margin: 8px 16px 16px 0;
   overflow: hidden;
   border-radius: var(--radius-panel, 16px);
   background: var(--color-content-background);
@@ -62,9 +63,11 @@ const fields = computed(() =>
 }
 .ha-ab-head {
   display: flex;
+  height: 40px;
   flex: none;
+  align-items: center;
   gap: 6px;
-  padding: 12px 16px;
+  padding: 0 16px;
   border-bottom: 1px solid color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
   color: var(--color-base-foreground);
   font-size: var(--text-ui);
