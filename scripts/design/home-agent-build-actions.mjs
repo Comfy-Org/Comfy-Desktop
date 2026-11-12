@@ -18,7 +18,6 @@ const browser = await chromium.launch(
 )
 const BUILD = 'Build me a workflow that upscales images'
 const ALL = [
-  ['A', ['A · Hand off on send']],
   ['B', ['B · Hand off on result']],
   ['C', ['C · Auto hand-off']],
   ['D', ['D · Split, graph grows', 'Manual']]

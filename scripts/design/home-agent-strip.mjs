@@ -18,7 +18,6 @@ mkdirSync(out, { recursive: true })
 const ROUTES = [
   ['B', ['B · Hand off on result']],
   ['D', ['D · Split, graph grows', 'Manual']],
-  ['A', ['A · Hand off on send']],
   ['C', ['C · Auto hand-off']],
   ['D-auto', ['D · Split, graph grows', 'Auto']]
 ]

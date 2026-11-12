@@ -132,16 +132,22 @@ for (const [k, state] of [
   await ctx.close()
 }
 
-// 6 · Route A, almost used: the pause shows in ComfyUI's panel.
+// 6 · ComfyUI's panel (route A is gone: B › Show workflow › Open in
+// ComfyUI): almost used, a reply in the panel pauses there.
 {
-  const { ctx, page } = await fresh([
-    'A · Hand off on send',
-    'Agent box',
-    'New',
-    'Free, almost used'
-  ])
+  const { ctx, page } = await fresh([B, 'Agent box', 'New', 'Free'])
   await homeSend(page, 'Create an image of a tree')
+  await done(page)
+  await page.getByRole('button', { name: 'Show workflow' }).click()
+  await page
+    .getByRole('button', { name: /Open in ComfyUI/ })
+    .first()
+    .click()
   await page.locator('aside.ha-panel').waitFor({ timeout: 15000 })
+  await tune(page, ['Free, almost used'])
+  const input = page.locator('aside.ha-panel input, aside.ha-panel textarea').first()
+  await input.fill('Make it autumn')
+  await input.press('Enter')
   await page
     .locator('aside.ha-panel')
     .getByText('Your free agent credits are used up')

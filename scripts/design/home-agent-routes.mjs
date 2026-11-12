@@ -24,7 +24,6 @@ const browser = await chromium.launch(
 // [key, tune options]. D's Expand: Manual (default) stays in the split and
 // runs there; Auto zooms into ComfyUI once wired. ONLY=D,D-auto picks some.
 const ALL_ROUTES = [
-  ['A', ['A · Hand off on send']],
   ['B', ['B · Hand off on result']],
   ['C', ['C · Auto hand-off']],
   ['D', ['D · Split, graph grows', 'Manual']],
