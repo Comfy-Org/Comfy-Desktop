@@ -1,4 +1,6 @@
 import { computed, reactive, watch } from 'vue'
+import { shownCredits } from '../account'
+import { can } from '../milestones'
 
 /** Where credits show in Mar's sidebar (UI Playground › Credits). */
 export type CreditsStyle = 'row' | 'meter' | 'chip'
@@ -112,6 +114,9 @@ export const CREDITS_POOLS: Record<CreditsState, Pools> = {
 
 /** The signed total the Credits row carries: pools stop at 0, runs that finish past it go negative. */
 export const creditsTotal = computed(() => {
+  // Milestone 12 (DES-1328): the agent spends and adds credits (paid
+  // turns, Add credits), so the sidebar shows the account's balance.
+  if (can.value.homeAgent && shownCredits.value) return shownCredits.value
   const id = creditsState.id
   if (id === 'unavailable' || id === 'loading') return '—'
   if (id === 'negative') return '−120'

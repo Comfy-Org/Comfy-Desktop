@@ -105,9 +105,12 @@ export const shownName = computed(() => (realAccount.value ? realName.value : US
 export const shownEmail = computed(() => (realAccount.value ? realEmail.value : USER.email))
 /** The prototype's Agent state › Out of credits (milestone 12). */
 export const creditsOut = ref(false)
+/** The mock balance (milestone 12 spends and adds to it: paid agent
+ *  turns, Add credits). Starts at USER.credits. */
+export const creditBalance = ref(Number(USER.credits.replace(/,/g, '')))
 /** Credits aren't available to the app yet: null hides them. */
 export const shownCredits = computed(() =>
-  realAccount.value ? null : creditsOut.value ? '0' : USER.credits
+  realAccount.value ? null : creditsOut.value ? '0' : creditBalance.value.toLocaleString('en-US')
 )
 
 export async function realSignIn(then?: () => void): Promise<void> {

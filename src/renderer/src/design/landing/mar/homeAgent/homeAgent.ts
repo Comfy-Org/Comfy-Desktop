@@ -8,7 +8,7 @@ import { assets, type MarAsset } from '../pages/assetsStore'
 import { knownFacts } from '../assets/assetFacts'
 import treeSrc from './tree.webp'
 import { activeInstance, hostActions, instances, proto, requireLogin, toast } from '../../useProto'
-import { creditsOut, shownCredits } from '../../account'
+import { creditBalance, creditsOut, shownCredits } from '../../account'
 import type { ProtoInstance } from '../../mock'
 import { firstTime } from '../userStates/userState'
 import { flow, startFrom, type Field, type HomeAppDraft } from '../../appFlow'
@@ -111,6 +111,9 @@ export interface HomeAgentMessage {
   setupDone?: boolean
   /** The paid-turn card's Cancel: the turn didn't run. */
   cancelled?: boolean
+  /** The paid-turn card was shown out of credits: adding credits resumes
+   *  the held turn by itself (Alex 11-11: "Yes, auto-resume"). */
+  needCredits?: boolean
   /** This agent turn was the last free one. */
   turn?: 'last'
   /** B2: a one-off "You can also change this directly in ComfyUI". */
@@ -262,6 +265,9 @@ export const turnNote = computed(() =>
     ? `${agentTurns.free} free turn${agentTurns.free === 1 ? '' : 's'} left`
     : `${shownCredits.value ?? '0'} credits`
 )
+/** Mocked: what a paid agent turn takes off the balance (Alex 11-11: "Yes,
+ *  deduct it"). Never shown as a per-turn cost; the balance just goes down. */
+const PAID_TURN = 31
 /** The palette's Ask agent row: free or paid, never a price. */
 export const turnWord = computed(() => (agentTurns.free > 0 ? 'free turn' : 'uses credits'))
 
@@ -269,14 +275,16 @@ let pendingTurn: (() => void) | null = null
 let turnTag: HomeAgentMessage['turn']
 /** One agent turn: spends a free one, or (once, at the switch) asks first. */
 function takeTurn(go: () => void): void {
-  if (agentTurns.free === 0 && !agentTurns.paidOk) {
+  if (agentTurns.free === 0 && (!agentTurns.paidOk || creditsOut.value)) {
     pendingTurn = go
-    goFullScreen()
-    say({ role: 'agent', text: '', setup: 'paid' })
+    // In ComfyUI's panel the card shows there: don't pull you out.
+    if (!homeAgent.handoff) goFullScreen()
+    say({ role: 'agent', text: '', setup: 'paid', needCredits: creditsOut.value })
     return
   }
   turnTag = agentTurns.free === 1 ? 'last' : undefined
   if (agentTurns.free > 0) agentTurns.free--
+  else creditBalance.value = Math.max(0, creditBalance.value - PAID_TURN)
   go()
 }
 /** The first agent message of a turn wears its tag. */
@@ -297,6 +305,21 @@ export function payForTurn(): void {
   pendingTurn = null
   if (go) takeTurn(go)
 }
+// Out of credits, the card held the turn: once credits are back (Add
+// credits, or Agent state off Out of credits) it runs by itself, as soon
+// as you're back in the chat (full screen or ComfyUI's panel).
+watch(creditsOut, (out) => {
+  const card = paidCard()
+  if (out && card) card.needCredits = true
+})
+watch(
+  () => [creditsOut.value, proto.page, homeAgent.handoff] as const,
+  ([out, page, inComfy]) => {
+    const card = paidCard()
+    if (!out && card?.needCredits && pendingTurn && (page === 'agent' || inComfy)) payForTurn()
+  }
+)
+
 /** Paid-turn card › Cancel: nothing runs, nothing is spent. */
 export function cancelPaidTurn(): void {
   const card = paidCard()
@@ -681,6 +704,10 @@ export function replyHomeAgent(text: string): void {
   const t = text.trim()
   if (!t || homeAgent.busy) return
   say({ role: 'user', text: t })
+  if (paidCard()) {
+    say({ role: 'agent', text: "Got it. I'll include that once you OK this turn." })
+    return
+  }
   if (homeAgent.messages.some((m) => m.setup && !m.setupDone)) {
     say({
       role: 'agent',

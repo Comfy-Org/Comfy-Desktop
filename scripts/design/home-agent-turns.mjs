@@ -126,4 +126,66 @@ for (const [p, opt] of [
   await ctx.close()
 }
 
+const check = (what, ok) => console.log(`${ok ? 'OK  ' : 'FAIL'} ${what}`)
+// The balance as the panel's turns note shows it ("13,853 credits").
+const credits = (page) => page.locator('aside.ha-panel .ha-turns').first().textContent()
+
+// 6 · Route A, ComfyUI's panel: the count and the last-free note there;
+// at 0 the paid card shows in the panel (no jump to full screen); Continue
+// runs it and the balance goes down.
+{
+  const { ctx, page } = await fresh(['A · Hand off on send', 'Agent box', 'New', '1 free'])
+  const box = page.locator('.mar-prompt textarea')
+  await box.fill('Create an image of a tree')
+  await box.press('Enter')
+  await page.locator('aside.ha-panel').waitFor({ timeout: 15000 })
+  await done(page)
+  check('panel last-free note', (await page.locator('aside.ha-panel .ha-turn-note').count()) > 0)
+  await shot(page, 'panel-last-free-turn', 600)
+  const input = page.locator('aside.ha-panel input')
+  await input.fill('Make it autumn')
+  await input.press('Enter')
+  await page.locator('aside.ha-panel').getByText('Your free agent turns are used up').waitFor()
+  check('still in ComfyUI', (await page.locator('aside.ha-panel').count()) > 0)
+  await shot(page, 'panel-switch-card')
+  const before = await credits(page)
+  await page
+    .locator('aside.ha-panel')
+    .getByRole('button', { name: 'Continue', exact: true })
+    .click()
+  await page
+    .getByText(/Here's the new version|Done\./)
+    .last()
+    .waitFor({ timeout: 20000 })
+  const after = await credits(page)
+  check(`balance ${before} → ${after}`, before !== after)
+  await shot(page, 'panel-paid-turn-ran', 600)
+  await ctx.close()
+}
+
+// 7 · Out of credits, 0 free: the card asks for credits; credits come
+// back (Agent state › Ready) and the held prompt runs by itself.
+{
+  const { ctx, page } = await fresh([
+    'B · Hand off on result',
+    'Agent box',
+    'New',
+    '0 free',
+    'Out of credits'
+  ])
+  const box = page.locator('.mar-prompt textarea')
+  await box.fill('Create an image of a tree')
+  await box.press('Enter')
+  await page.getByText("You're out of credits").waitFor()
+  await shot(page, 'out-of-credits-card')
+  await page.getByRole('button', { name: 'Prototype' }).click()
+  await page.getByRole('radio', { name: 'Ready', exact: true }).click()
+  await page.keyboard.press('Escape')
+  await page.mouse.click(700, 70)
+  await done(page)
+  check('auto-resumed', (await page.getByText('Using your credits').count()) > 0)
+  await shot(page, 'auto-resumed', 600)
+  await ctx.close()
+}
+
 await browser.close()

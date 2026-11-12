@@ -6,28 +6,24 @@ import {
   Check,
   ChevronDown,
   Cloud,
-  Coins,
   Info,
   Laptop,
-  LogIn,
-  X
+  LogIn
 } from 'lucide-vue-next'
 import { AgentChat } from '../icons/agentChat'
 import Button from '../../ui/Button.vue'
 import MarRunOn from '../runOn/MarRunOn.vue'
 import HomeAgentGraph from './HomeAgentGraph.vue'
 import HomeAgentResult from './HomeAgentResult.vue'
+import HomeAgentPaidCard from './HomeAgentPaidCard.vue'
 import HomeAgentTurns from './HomeAgentTurns.vue'
-import { activeInstance, go, proto, toast } from '../../useProto'
-import { creditsOut, shownCredits } from '../../account'
+import { activeInstance, proto, toast } from '../../useProto'
 import {
   buildProgress,
   continueInComfy,
   continueStatus,
-  cancelPaidTurn,
   homeAgent,
   comfyArrow,
-  payForTurn,
   promoting,
   sidePanel,
   pickCloud,
@@ -227,40 +223,7 @@ function parts(t: string): { text: string; bold: boolean }[] {
 
                 <!-- Free agent turns used up: once, before the first paid
                      turn, the agent asks (Alex 11-11). -->
-                <div v-if="m.setup === 'paid'" class="mar-card">
-                  <div class="flex items-start gap-3 p-3">
-                    <span class="mar-avatar"
-                      ><component :is="m.cancelled ? X : m.setupDone ? Check : Coins" :size="14"
-                    /></span>
-                    <span class="min-w-0 flex-1">
-                      <span class="block text-ui font-medium">{{
-                        m.cancelled
-                          ? 'Not run'
-                          : m.setupDone
-                            ? 'Using your credits'
-                            : 'Your free agent turns are used up'
-                      }}</span>
-                      <span class="block text-ui text-subtle-foreground">{{
-                        m.cancelled
-                          ? 'Nothing was spent.'
-                          : m.setupDone
-                            ? 'Agent turns use credits from now on.'
-                            : creditsOut
-                              ? "This one needs credits, and you're out. Your prompt stays."
-                              : `This one uses your credits (${shownCredits ?? '0'} left).`
-                      }}</span>
-                      <span v-if="!m.setupDone" class="mt-3 flex flex-wrap gap-2">
-                        <Button v-if="creditsOut" variant="primary" size="sm" @click="go('billing')"
-                          ><Coins :size="13" />Add credits</Button
-                        >
-                        <Button v-else variant="primary" size="sm" @click="payForTurn()"
-                          >Continue</Button
-                        >
-                        <Button variant="ghost" size="sm" @click="cancelPaidTurn()">Cancel</Button>
-                      </span>
-                    </span>
-                  </div>
-                </div>
+                <HomeAgentPaidCard v-if="m.setup === 'paid'" :m="m" />
 
                 <!-- One setup card: what's missing, and the one way past it. -->
                 <div v-else-if="m.setup" class="mar-card">

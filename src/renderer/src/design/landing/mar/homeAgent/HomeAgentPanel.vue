@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
 import { ArrowUp, Bot, Check, House, LoaderCircle, Maximize2, X } from 'lucide-vue-next'
+import HomeAgentPaidCard from './HomeAgentPaidCard.vue'
 import HomeAgentResult from './HomeAgentResult.vue'
-import { activeInstance } from '../../useProto'
+import HomeAgentTurns from './HomeAgentTurns.vue'
+import { activeInstance, proto } from '../../useProto'
 import { goModeHome } from '../modes/home'
 import { buildProgress, homeAgent, homeAgentFullScreen, replyHomeAgent } from './homeAgent'
 import './reveal.css'
@@ -98,6 +100,10 @@ watch(
           ><p>{{ m.text }}</p></template
         >
         <template v-else>
+          <!-- Free agent turns (Alex 11-11): the same signals as full screen. -->
+          <p v-if="m.turn === 'last'" class="ha-text ha-turn-note">
+            This is your last free agent turn. After this one, agent turns use your credits.
+          </p>
           <p v-if="m.intro" class="ha-text">{{ m.intro }}</p>
           <ul v-if="m.steps && m.pending" class="ag-steps">
             <li
@@ -121,6 +127,7 @@ watch(
           <p v-if="!m.pending && !m.setup && m.text" class="ha-text">{{ m.text }}</p>
           <!-- The card ends the reply (generating during the run). -->
           <HomeAgentResult v-if="m.result" :result="m.result" compact class="mt-2" />
+          <HomeAgentPaidCard v-if="m.setup === 'paid'" :m="m" compact class="mt-1.5" />
         </template>
       </div>
     </div>
@@ -135,7 +142,10 @@ watch(
         <ArrowUp :size="14" />
       </button>
     </form>
-    <p class="ha-where">Runs on {{ activeInstance.name }}</p>
+    <p class="ha-where">
+      Runs on {{ activeInstance.name
+      }}<template v-if="proto.signedIn"> · <HomeAgentTurns /></template>
+    </p>
   </aside>
 </template>
 
@@ -183,6 +193,13 @@ watch(
 }
 .ha-text {
   margin-top: 6px !important;
+}
+.ha-turn-note {
+  color: var(--mg-dim);
+}
+.ha-where :deep(.ha-turns) {
+  font-size: inherit;
+  color: inherit;
 }
 .ha-where {
   margin: -2px 12px 10px;
