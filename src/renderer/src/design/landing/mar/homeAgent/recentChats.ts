@@ -1,5 +1,5 @@
 import { computed, reactive } from 'vue'
-import { toast } from '../../useProto'
+import { proto, toast } from '../../useProto'
 import { notify } from '../pages/undo'
 import {
   dropOpenChat,
@@ -57,8 +57,13 @@ const listOf = (r: RecentRow): HomeAgentMessage[] | undefined =>
 export function renameChat(r: RecentRow, title: string): void {
   const t = title.trim()
   if (!t || t === r.title) return
-  if (r.kind === 'open') homeAgent.title = t
-  else if (r.kind === 'kept' && savedChat.value) savedChat.value = { ...savedChat.value, title: t }
+  if (r.kind === 'open') {
+    // Its ComfyUI tab carries its name too (the graph and Open in ComfyUI
+    // find the chat by it).
+    for (const tab of proto.tabs) if (tab.workflow === homeAgent.title) tab.workflow = t
+    homeAgent.title = t
+  } else if (r.kind === 'kept' && savedChat.value)
+    savedChat.value = { ...savedChat.value, title: t }
   else {
     const d = demo(r.key)
     if (d) d.title = t
