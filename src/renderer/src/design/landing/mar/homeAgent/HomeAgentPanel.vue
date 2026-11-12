@@ -245,11 +245,14 @@ watch(
           </ul>
           <ul v-else-if="m.steps" class="ag-steps">
             <li class="is-done">
-              <Check :size="11" />{{ m.steps.length }} steps ·
+              <Check :size="11" />{{ m.steps.length }}
+              {{ m.steps.length === 1 ? 'step' : 'steps' }} ·
               {{
                 ranHere(m.steps)
                   ? `tested on ${(chatBuild ?? activeInstance).name}`
-                  : 'workflow built'
+                  : m.steps.length === 1
+                    ? m.steps[0]
+                    : 'workflow built'
               }}
             </li>
           </ul>

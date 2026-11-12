@@ -107,8 +107,8 @@ export interface ChatWorkflow {
   kind: 'asset' | 'workflow'
   prompt: string
   subject: 'tree' | 'other'
-  /** Built "for this": the entry it was made from (same graph, same picture). */
-  from?: number
+  /** The picture it works on (a workflow built mid-chat: the chat's). */
+  input?: string
   /** Node settings changed in place ("make it 4x": scale → 4×). */
   controls?: Record<string, string>
 }
@@ -752,22 +752,18 @@ export const currentWorkflow = computed<ChatWorkflow>(
 /** A tab's or graph's workflow name belongs to this chat. */
 export const isChatWorkflow = (name: string | undefined): boolean =>
   !!name && (name === homeAgent.title || homeAgent.workflows.some((w) => w.title === name))
-const sourceOf = (w: ChatWorkflow): ChatWorkflow | undefined =>
-  w.from === undefined ? undefined : homeAgent.workflows.find((x) => x.id === w.from)
 const agentGraph = (w: ChatWorkflow = currentWorkflow.value): AgentGraph | null =>
-  sourceOf(w)
-    ? agentGraph(sourceOf(w))
-    : w.kind === 'workflow'
-      ? /upscal/i.test(w.prompt)
-        ? 'upscale'
-        : 'generate'
-      : w.subject === 'tree'
-        ? 'tree'
-        : w.prompt
-          ? usesPhoto(w.prompt)
-            ? 'photo'
-            : 'text'
-          : null
+  w.kind === 'workflow'
+    ? /upscal/i.test(w.prompt)
+      ? 'upscale'
+      : 'generate'
+    : w.subject === 'tree'
+      ? 'tree'
+      : w.prompt
+        ? usesPhoto(w.prompt)
+          ? 'photo'
+          : 'text'
+        : null
 export const graphNodes = computed(() =>
   agentGraph() === 'photo' || !agentGraph() ? WORKFLOW.nodes : 3
 )
@@ -1111,16 +1107,50 @@ function replyTurn(t: string): void {
     return
   }
   const photoNow = usesPhoto(t)
-  // "Build a workflow for / from / of this": the shown one's, as a workflow
-  // (already a workflow: no duplicate entry).
-  const fromShown = /\b(for|from|of)\s+(this|it|that)\b/i.test(t)
-  if (intent === 'workflow' && !(fromShown && cur.kind === 'workflow'))
-    addWorkflow({
-      title: fromShown ? `${cur.title} workflow` : workflowTitle(t),
+  // "Build me a workflow for / from / of this" (driver 11-12): the picture
+  // already came from a workflow, and that's the workflow for it. Show it:
+  // no new entry, no new count, no run. Only a different workflow ("one
+  // that upscales these") is a new entry.
+  if (intent === 'workflow' && /\b(for|from|of)\s+(this|it|that)\b/i.test(t)) {
+    const beside = homeAgent.handoff || (sidePanel.value && proto.page === 'agent')
+    if (beside && !homeAgent.handoff) homeAgent.graphOpen = true
+    const nodes = workflowMeta(cur.id).split(' · ')[0]
+    const wc: ChatCtx = {
+      ...chatCtx(),
       kind: 'workflow',
-      prompt: fromShown ? cur.prompt : t,
+      title: cur.title,
+      prompt: cur.prompt,
+      subject: cur.subject
+    }
+    const m = say(
+      {
+        role: 'agent',
+        text: beside
+          ? `This is the workflow that made it: ${nodes}, on the canvas beside us.`
+          : `This is the workflow that made it: ${nodes}. Open it in ComfyUI, or make an app from it.`,
+        steps: ['Found the workflow that made this'],
+        pending: true
+      },
+      wc
+    )
+    think(
+      m,
+      () => {
+        // The picture it made; none yet: the card shows the workflow alone.
+        m.result = newResult(outputOf(cur), wc)
+        m.result.progress = null
+      },
+      wc
+    )
+    return
+  }
+  if (intent === 'workflow')
+    addWorkflow({
+      title: workflowTitle(t),
+      kind: 'workflow',
+      prompt: t,
       subject: cur.subject,
-      ...(fromShown ? { from: cur.id, controls: cur.controls && { ...cur.controls } } : {})
+      input: outputOf(cur)
     })
   else if (
     intent === 'asset' &&
@@ -1512,12 +1542,13 @@ function canvasFor(
   out.chip = 'Last run'
   if (kind === 'upscale') {
     const src = createNode('image', 40, 60, 'src')
-    src.image = PICTURES[0]
-    src.chip = 'product.png'
+    src.image = w.input ?? PICTURES[0]
+    src.chip = w.input ? 'your picture' : 'product.png'
     const up = createNode('upscale', 400, 60, 'up')
     // No picture of its own (as in Mar's): Output shows the result.
     up.image = undefined
-    out.image = PICTURES[0]
+    // Its own result, or empty before it runs (never another chat's).
+    out.image = output
     return {
       nodes: [src, up, out],
       links: [link('src', 'up'), link('up', 'out')],
@@ -1556,7 +1587,9 @@ function canvasFor(
     out.body = 214
   } else {
     prompt.text = w.prompt
-    out.image = kind === 'text' ? (output ?? lookFor(w.prompt).pool[0]) : PICTURES[0]
+    // Never another chat's picture: a new workflow's Output is its own test
+    // run's, or empty before it runs.
+    out.image = kind === 'text' ? (output ?? lookFor(w.prompt).pool[0]) : output
   }
   return {
     nodes: [prompt, gen, out],
@@ -1571,11 +1604,8 @@ function canvasFor(
 function outputOf(w: ChatWorkflow): string | undefined {
   const r = [...homeAgent.messages]
     .reverse()
-    .find((m) => m.result?.kind === 'asset' && (m.result.wf ?? 0) === w.id)?.result
-  if (r) return r.variants[r.pick]
-  // "A workflow for this": the picture of the entry it was made from.
-  const src = sourceOf(w)
-  return src ? outputOf(src) : undefined
+    .find((m) => !!m.result?.variants.length && (m.result.wf ?? 0) === w.id)?.result
+  return r ? r.variants[r.pick] : undefined
 }
 /** The shown workflow's picture (Regenerate, a variant picked move it). */
 export const agentOutput = computed<string | undefined>(() => outputOf(currentWorkflow.value))

@@ -60,13 +60,56 @@ const workflowsBtn = (page) => page.getByRole('button', { name: /^Workflows · \
 // in place.
 {
   const { ctx, page } = await chat('B · Hand off on result')
-  // The reviewer's wording: "for this" is the shown one, not a subject.
-  await reply(page, 'Build me a workflow for this', /Here's the workflow, tested/)
+  // Driver 11-12: "for this" is the workflow that made the picture: shown,
+  // no new entry, no new count.
+  await reply(page, 'Build me a workflow for this', /This is the workflow that made it/)
   check(
-    'B: "for this" names it after the shown one',
-    (await page.getByText('Oak at golden hour workflow').count()) > 0 &&
-      (await page.getByText(/^Thi\b/).count()) === 0
+    'B: "for this" adds no entry',
+    (await workflowsBtn(page).count()) === 0 ||
+      (await page.getByRole('button', { name: /Workflows · [2-9]/ }).count()) === 0
   )
+  check(
+    'B: "for this" opens the canvas on it',
+    (await page
+      .locator('.ha-graph-head')
+      .getByText(/^Oak at golden hour$/)
+      .count()) > 0
+  )
+  check('B: no "Thi"', (await page.getByText(/^Thi\b/).count()) === 0)
+  check(
+    'B: its card has Open in ComfyUI',
+    (await page
+      .locator('.ha-result')
+      .last()
+      .getByRole('button', { name: /Open in ComfyUI/ })
+      .count()) > 0
+  )
+  await shot(page, 'b-for-this')
+  // A different workflow is a new entry: its Output is its own run, never
+  // another chat's picture.
+  await reply(page, 'Build a workflow that upscales these', /Here's the workflow, tested/)
+  const outSrc = () =>
+    page
+      .locator('.ha-graph [data-node="out"] img')
+      .first()
+      .getAttribute('src', { timeout: 2000 })
+      .catch(() => null)
+  const srcSrc = () =>
+    page
+      .locator('.ha-graph [data-node="src"] img')
+      .first()
+      .getAttribute('src', { timeout: 2000 })
+      .catch(() => null)
+  await page.waitForTimeout(500)
+  const out = await outSrc()
+  const treeIn = await srcSrc()
+  check(
+    'B: new workflow shown; Output its own run or empty, never the product shot',
+    (await page.locator('.ha-graph-head').getByText('Upscale these').count()) > 0 &&
+      !/product_placement/.test(out ?? '')
+  )
+  check("B: its input is this chat's picture", !!treeIn && !/product_placement/.test(treeIn))
+  await shot(page, 'b-new-workflow')
   await reply(page, 'Create an image of a lighthouse at dusk', /Here's a new one/)
   await reply(page, 'make it warmer', /Here's the new version/)
   check(
@@ -77,22 +120,33 @@ const workflowsBtn = (page) => page.getByRole('button', { name: /^Workflows · \
     'B: "Workflows · 3"',
     (await page.getByRole('button', { name: 'Workflows · 3' }).count()) === 1
   )
-  await workflowsBtn(page).click()
-  await page.locator('.ha-graph').waitFor()
-  check(
-    'B: the button shows the panel, pressed',
-    (await workflowsBtn(page).getAttribute('aria-pressed')) === 'true'
-  )
   check(
     'B: shows the newest',
     (await page.locator('.ha-graph-head').getByText('Lighthouse at dusk').count()) > 0
   )
+  await workflowsBtn(page).click()
+  check(
+    'B: the button hides the panel',
+    (await workflowsBtn(page).getAttribute('aria-pressed')) === 'false'
+  )
+  await workflowsBtn(page).click()
+  await page.locator('.ha-graph').waitFor()
+  check(
+    'B: and shows it, pressed',
+    (await workflowsBtn(page).getAttribute('aria-pressed')) === 'true'
+  )
   await shot(page, 'b-three-workflows')
-  await page
-    .locator('.ha-graph-head')
-    .getByRole('button', { name: /Switch workflow/ })
-    .click()
-  check('B: switcher lists 3', (await page.getByRole('menuitem').count()) === 3)
+  const sw = () =>
+    page
+      .locator('.ha-graph-head')
+      .getByRole('button', { name: /Switch workflow/ })
+      .click()
+  await sw()
+  const items = await page.getByRole('menuitem').allInnerTexts()
+  check(
+    'B: switcher lists 3, no duplicate Oak',
+    items.length === 3 && items.filter((x) => /Oak/.test(x)).length === 1
+  )
   await shot(page, 'b-switcher-open', 300)
   await page.getByRole('menuitem', { name: /^Oak at golden hour 3 nodes/ }).click()
   await page.waitForTimeout(500)
@@ -104,35 +158,18 @@ const workflowsBtn = (page) => page.getByRole('button', { name: /^Workflows · \
     prompts.some((v) => /old oak/.test(v))
   )
   await shot(page, 'b-switched-to-tree')
-  // The "for this" entry is the same graph: its Output is the oak too.
-  const outSrc = () => page.locator('.ha-graph [data-node="out"] img').first().getAttribute('src')
-  const treeOut = await outSrc()
-  await page
-    .locator('.ha-graph-head')
-    .getByRole('button', { name: /Switch workflow/ })
-    .click()
-  await page.getByRole('menuitem', { name: /^Oak at golden hour workflow/ }).click()
-  await page.waitForTimeout(500)
-  const wfPrompts = await page
-    .locator('.ha-graph textarea')
-    .evaluateAll((els) => els.map((e) => e.value))
-  check(
-    'B: "for this" entry is the oak graph, oak on Output',
-    wfPrompts.some((v) => /old oak/.test(v)) && !!treeOut && (await outSrc()) === treeOut
-  )
-  await shot(page, 'b-for-this-workflow')
-  await page
-    .locator('.ha-graph-head')
-    .getByRole('button', { name: /Switch workflow/ })
-    .click()
-  await page.getByRole('menuitem', { name: /^Oak at golden hour 3 nodes/ }).click()
+  // The "for this" card is the Oak workflow's row: it selects it.
+  await sw()
+  await page.getByRole('menuitem', { name: /^Lighthouse/ }).click()
   await page.waitForTimeout(300)
-  // The workflow row opens its own workflow.
   await page.locator('.ha-result.is-workflow .mar-item').first().click()
   await page.waitForTimeout(400)
   check(
-    'B: the row selects its workflow',
-    (await page.locator('.ha-graph-head').getByText('Oak at golden hour workflow').count()) > 0
+    'B: the "for this" row selects the Oak workflow',
+    (await page
+      .locator('.ha-graph-head')
+      .getByText(/^Oak at golden hour$/)
+      .count()) > 0
   )
   await ctx.close()
 }
@@ -157,7 +194,16 @@ const workflowsBtn = (page) => page.getByRole('button', { name: /^Workflows · \
 // B2: no side panel; the header's list continues in ComfyUI.
 {
   const { ctx, page } = await chat('B2 · No preview, promote ComfyUI')
-  await reply(page, 'Build a workflow from this', /Here's the workflow, tested/)
+  await reply(
+    page,
+    'Build a workflow from this',
+    /This is the workflow that made it.*Open it in ComfyUI/
+  )
+  check(
+    'B2: "from this" adds no entry',
+    (await page.getByRole('button', { name: /Workflows · [2-9]/ }).count()) === 0
+  )
+  await reply(page, 'Build a workflow that upscales these', /Here's the workflow, tested/)
   await workflowsBtn(page).click()
   check('B2: list of 2', (await page.getByRole('menuitem').count()) === 2)
   await page.getByRole('menuitem').first().hover()
