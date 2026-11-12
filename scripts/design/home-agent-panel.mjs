@@ -102,4 +102,31 @@ async function intoComfy(opts) {
   await ctx.close()
 }
 
+// 4 · Reviewer: after a panel new chat, the kept chat gets back into
+// ComfyUI (full screen › Recent › its graph's Open in ComfyUI).
+{
+  const { ctx, page } = await intoComfy(['Prod layout'])
+  const panel = page.locator('aside.ha-panel')
+  await panel.getByRole('button', { name: 'New chat' }).click()
+  await panel.locator('textarea').fill('Create an image of a lighthouse at dusk')
+  await panel.getByRole('button', { name: 'Send' }).click()
+  await page.getByText(/Here's your image/).waitFor({ timeout: 25000 })
+  await panel.getByRole('button', { name: 'Full screen' }).click()
+  await page.getByRole('button', { name: 'Oak at golden hour', exact: true }).first().click()
+  await page.getByText(/Here's your tree/).waitFor()
+  const show = page.getByRole('button', { name: 'Show workflow' })
+  if (await show.count()) await show.click()
+  await page
+    .getByRole('button', { name: /Open in ComfyUI/ })
+    .first()
+    .click()
+  await page.locator('aside.ha-panel').waitFor({ timeout: 15000 })
+  check(
+    'kept chat back in ComfyUI',
+    (await page.locator('aside.ha-panel').getByText('Oak at golden hour').count()) > 0
+  )
+  await shot(page, 'kept-chat-back-in-comfyui')
+  await ctx.close()
+}
+
 await browser.close()

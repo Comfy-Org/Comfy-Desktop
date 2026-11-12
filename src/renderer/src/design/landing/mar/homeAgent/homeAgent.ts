@@ -588,7 +588,15 @@ export function restoreChat(s: ChatSnapshot): void {
   resetHomeAgent()
   Object.assign(homeAgent, s)
   homeAgent.busy = homeAgent.messages.some((m) => m.pending)
+  inComfyStill()
   goFullScreen()
+}
+/** A chat back from Recent was handed off, but its tab may belong to
+ *  another chat now (the panel's + gave it a new one): then it isn't in
+ *  ComfyUI any more, so Open in ComfyUI takes it there again. */
+function inComfyStill(): void {
+  if (homeAgent.handoff && !proto.tabs.some((t) => t.workflow === homeAgent.title))
+    homeAgent.handoff = false
 }
 export type { ChatSnapshot }
 
@@ -602,6 +610,7 @@ export function openSavedChat(): void {
   Object.assign(homeAgent, s)
   // Set aside mid-run: it's still running.
   homeAgent.busy = homeAgent.messages.some((m) => m.pending)
+  inComfyStill()
   goFullScreen()
 }
 
