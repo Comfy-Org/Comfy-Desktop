@@ -115,4 +115,42 @@ const check = (what, ok) => console.log(`${ok ? 'OK  ' : 'FAIL'} ${what}`)
   await ctx.close()
 }
 
+// 4 · The reviewer's race (B and D): New chat ~1.5 s into a tree run, a
+// workflow in the new chat; the kept chat finishes as a tree, not a card.
+for (const [k, route] of [
+  ['B', 'B · Hand off on result'],
+  ['D', 'D · Split, graph grows']
+]) {
+  const { ctx, page } = await fresh([route, 'Agent box', 'New', '2 free'])
+  await homeSend(page, 'Create an image of a tree')
+  await page.waitForTimeout(1500)
+  await newChat(page)
+  const box = page.locator('.mar-composer textarea').first()
+  await box.fill('Build me a workflow that upscales images')
+  await box.press('Enter')
+  await result(page)
+  check(`${k} new chat is the workflow`, (await page.getByText(/Here's your workflow/).count()) > 0)
+  await page.waitForTimeout(5000)
+  await recentRow(page, 'Oak at golden hour').click()
+  await result(page)
+  const tree = await page.locator('.ha-result img[src*="tree"]').count()
+  const card = await page.getByRole('button', { name: 'Make an app' }).count()
+  check(`${k} kept chat finished as a tree (no workflow card)`, tree > 0 && card === 0)
+  await shot(page, `race-${k}-kept-tree`, 600)
+  await ctx.close()
+}
+
+// 5 · A prompt from Home keeps the open chat too (Alex: "Yes, keep it too").
+{
+  const { ctx, page } = await fresh(['B · Hand off on result', 'Agent box', 'New', '2 free'])
+  await homeSend(page, 'Create an image of a tree')
+  await result(page)
+  await page.getByRole('button', { name: 'Home', exact: true }).first().click()
+  await homeSend(page, 'Build me a workflow that upscales images')
+  await result(page)
+  check('Home send keeps oak', (await recentRow(page, 'Oak at golden hour').count()) > 0)
+  await shot(page, 'home-send-keeps-oak', 600)
+  await ctx.close()
+}
+
 await browser.close()

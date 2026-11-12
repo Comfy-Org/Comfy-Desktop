@@ -340,13 +340,41 @@ export function cancelPaidTurn(): void {
 }
 
 let nextId = 1
-function say(m: Omit<HomeAgentMessage, 'id'>): HomeAgentMessage {
-  homeAgent.messages.push({ id: nextId++, ...m })
-  return homeAgent.messages[homeAgent.messages.length - 1]!
+function say(m: Omit<HomeAgentMessage, 'id'>, c?: ChatCtx): HomeAgentMessage {
+  const into = c?.messages ?? homeAgent.messages
+  into.push({ id: nextId++, ...m })
+  return into[into.length - 1]!
 }
 
 /** Reveal steps one by one, as Mar's agent does (agent.ts). */
-function think(m: HomeAgentMessage, done: () => void): void {
+/** The chat a run belongs to, taken when it starts: a chat set aside
+ *  mid-run (New chat, Home send) finishes into itself, not the open one. */
+interface ChatCtx {
+  messages: HomeAgentMessage[]
+  kind: typeof homeAgent.kind
+  title: string
+  prompt: string
+  subject: typeof homeAgent.subject
+  build: ProtoInstance
+}
+function chatCtx(): ChatCtx {
+  return {
+    messages: homeAgent.messages,
+    kind: homeAgent.kind,
+    title: homeAgent.title,
+    prompt: homeAgent.prompt,
+    subject: homeAgent.subject,
+    build: activeInstance.value
+  }
+}
+const isOpen = (c: ChatCtx): boolean => homeAgent.messages === c.messages
+/** A run landed: count it on its own chat, open or kept. */
+function ranIn(c: ChatCtx): void {
+  if (isOpen(c)) homeAgent.runs++
+  else if (savedChat.value?.messages === c.messages) savedChat.value.runs++
+}
+
+function think(m: HomeAgentMessage, done: () => void, c: ChatCtx = chatCtx()): void {
   homeAgent.busy = true
   m.shown = 0
   const tick = (): void => {
@@ -355,12 +383,13 @@ function think(m: HomeAgentMessage, done: () => void): void {
       // The run itself: the card appears, generating, and takes longer.
       const active = m.steps?.[m.shown]
       const running = !!active && RUN_STEP.test(active)
-      if (running && !m.result) m.result = newResult()
+      if (running && !m.result) m.result = newResult(undefined, c)
       if (running) animate(m.result!)
       setTimeout(tick, running ? 2400 : 520)
     } else {
       m.pending = false
-      homeAgent.busy = false
+      // Only the open chat's composer: a kept chat's run doesn't unlock it.
+      if (isOpen(c)) homeAgent.busy = false
       done()
     }
   }
@@ -449,8 +478,8 @@ function snapshot(): ChatSnapshot | null {
   return s as ChatSnapshot
 }
 
-/** Sidebar › New chat (and the palette's Chat with the agent): an empty
- *  chat, full screen, its composer ready; the open one goes to Recent. */
+/** Every new chat goes through here (sidebar New chat, the palette's Chat
+ *  with the agent, a prompt from Home): the open one goes to Recent. */
 export function newHomeAgentChat(): void {
   const kept = snapshot()
   if (kept) savedChat.value = kept
@@ -520,7 +549,9 @@ const isWiredStep = (s: string): boolean => /^Wired \d+ nodes$/.test(s)
 export function startHomeAgent(prompt: string): void {
   const t = prompt.trim()
   if (!t) return
-  resetHomeAgent()
+  // Alex 11-11 ("Yes, keep it too"): a new prompt from Home (any composer,
+  // the palette's Ask agent too) keeps the open chat in Recent, as New chat.
+  newHomeAgentChat()
   homeAgent.title = titleFor(t)
   homeAgent.prompt = t
   homeAgent.subject = isTree(t) ? 'tree' : 'other'
@@ -598,6 +629,7 @@ function handOffOnSend(): void {
  * panel. A and B play it in one go, where they are.
  */
 function run(): void {
+  const c = chatCtx()
   const build = activeInstance.value
   homeAgent.envId = build.id
   const cloud = isCloud(build)
@@ -622,9 +654,9 @@ function run(): void {
     'Checked the result'
   ]
   const finish = (m: HomeAgentMessage): void => {
-    if (!m.result) m.result = newResult()
-    land(m.result, firstPicture())
-    homeAgent.runs++
+    if (!m.result) m.result = newResult(undefined, c)
+    land(m.result, firstPicture(c.subject))
+    ranIn(c)
   }
   // Short, above the card; the card ends the reply.
   const noun = homeAgent.subject === 'tree' ? 'tree' : 'image'
@@ -658,7 +690,7 @@ function run(): void {
       steps: [...build1, ...runSteps],
       pending: true
     })
-    think(m, () => finish(m))
+    think(m, () => finish(m), c)
     return
   }
 
@@ -671,16 +703,22 @@ function run(): void {
     steps: build1,
     pending: true
   })
-  think(m1, () => {
-    const runInComfy = (): void => {
-      const m2 = say({ role: 'agent', text: RESULT_HERE, steps: runSteps, pending: true })
-      think(m2, () => finish(m2))
-    }
-    // D's Expand may already have taken it there.
-    if (homeAgent.handoff) return runInComfy()
-    say({ role: 'agent', text: 'Moving to ComfyUI to run it.' })
-    moveToComfy(route === 'split' ? 'zoom' : 'fade', runInComfy)
-  })
+  think(
+    m1,
+    () => {
+      const runInComfy = (): void => {
+        const m2 = say({ role: 'agent', text: RESULT_HERE, steps: runSteps, pending: true }, c)
+        think(m2, () => finish(m2), c)
+      }
+      // Set aside before the move: it finishes where it is.
+      if (!isOpen(c)) return runInComfy()
+      // D's Expand may already have taken it there.
+      if (homeAgent.handoff) return runInComfy()
+      say({ role: 'agent', text: 'Moving to ComfyUI to run it.' })
+      moveToComfy(route === 'split' ? 'zoom' : 'fade', runInComfy)
+    },
+    c
+  )
 }
 
 /** C and D: a short, deliberate move into ComfyUI, then the panel goes on. */
@@ -724,6 +762,7 @@ export function replyHomeAgent(text: string): void {
 }
 
 function replyTurn(t: string): void {
+  const c = chatCtx()
   const build = activeInstance.value
   // B2: one setting ("make it 4:3"): the agent does it, and (once a chat)
   // says it's a setting you can change in ComfyUI yourself.
@@ -750,9 +789,9 @@ function replyTurn(t: string): void {
   // A picture the chat hasn't shown yet.
   const before = homeAgent.messages.flatMap((x) => x.result?.variants ?? [])
   think(m, () => {
-    if (!m.result) m.result = newResult()
-    land(m.result, nextPicture(before))
-    homeAgent.runs++
+    if (!m.result) m.result = newResult(undefined, c)
+    land(m.result, nextPicture(before, c.subject))
+    ranIn(c)
   })
 }
 
@@ -768,15 +807,15 @@ function settingIn(t: string): { what: string; done: string } | null {
   return null
 }
 
-function newResult(first?: string): HomeAgentResult {
-  const build = activeInstance.value
+function newResult(first?: string, c: ChatCtx = chatCtx()): HomeAgentResult {
+  const build = c.build
   return {
-    kind: homeAgent.kind,
-    title: homeAgent.title,
+    kind: c.kind,
+    title: c.title,
     variants: first ? [first] : [],
     progress: first ? null : 0,
-    prompt: homeAgent.prompt,
-    size: homeAgent.subject === 'tree' ? TREE_SIZE : undefined,
+    prompt: c.prompt,
+    size: c.subject === 'tree' ? TREE_SIZE : undefined,
     pick: 0,
     saved: [],
     madeOn: build.name,
@@ -839,12 +878,12 @@ function treePictures(): Promise<string[]> {
   return treeLoad
 }
 
-function firstPicture(): string {
-  return homeAgent.subject === 'tree' ? treeSrc : PICTURES[0]!
+function firstPicture(subject = homeAgent.subject): string {
+  return subject === 'tree' ? treeSrc : PICTURES[0]!
 }
 /** The next "new seed": one the result doesn't have yet. */
-function nextPicture(have: string[]): string {
-  const pool = homeAgent.subject === 'tree' ? [treeSrc, ...treeVariants] : PICTURES
+function nextPicture(have: string[], subject = homeAgent.subject): string {
+  const pool = subject === 'tree' ? [treeSrc, ...treeVariants] : PICTURES
   return pool.find((p) => !have.includes(p)) ?? pool[have.length % pool.length]!
 }
 
@@ -884,7 +923,8 @@ export function regenerateResult(r: HomeAgentResult): void {
   if (r.progress !== null) return
   animate(r)
   setTimeout(() => {
-    land(r, nextPicture(r.variants))
+    // The result's own subject (a tree has its size), whatever chat is open.
+    land(r, nextPicture(r.variants, r.size ? 'tree' : 'other'))
     homeAgent.runs++
   }, 1800)
 }
