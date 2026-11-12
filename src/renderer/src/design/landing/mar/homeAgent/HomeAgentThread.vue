@@ -284,9 +284,11 @@ function parts(t: string): { text: string; bold: boolean }[] {
             v-model="text"
             rows="1"
             :placeholder="
-              homeAgent.busy
-                ? 'The agent is working… you can type your next change'
-                : 'Ask for a change…'
+              homeAgent.messages.some((m) => m.setup === 'paid' && !m.setupDone)
+                ? 'Waiting for your OK…'
+                : homeAgent.busy
+                  ? 'The agent is working… you can type your next change'
+                  : 'Ask for a change…'
             "
             class="w-full resize-none bg-transparent text-ui outline-none placeholder:text-subtle-foreground"
             @keydown.enter.exact.prevent="send()"

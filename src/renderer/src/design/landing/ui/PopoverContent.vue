@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import { PopoverContent, PopoverPortal, type PopoverContentProps, useForwardProps } from 'reka-ui'
+import {
+  PopoverContent,
+  PopoverPortal,
+  type PopoverContentEmits,
+  type PopoverContentProps,
+  useForwardPropsEmits
+} from 'reka-ui'
 import type { HTMLAttributes } from 'vue'
 import { cn } from './cn'
 import { floatingSurface } from './menu.styles'
@@ -10,7 +16,9 @@ const {
   sideOffset = 6,
   ...rest
 } = defineProps<PopoverContentProps & { class?: HTMLAttributes['class'] }>()
-const forwarded = useForwardProps(rest)
+// Emits too (open-auto-focus, …), so a caller can keep focus where it is.
+const emits = defineEmits<PopoverContentEmits>()
+const forwarded = useForwardPropsEmits(rest, emits)
 </script>
 
 <template>

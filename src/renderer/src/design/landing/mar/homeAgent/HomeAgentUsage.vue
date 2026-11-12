@@ -77,31 +77,33 @@ onBeforeUnmount(() => clearTimeout(t))
       <PopoverContent
         side="top"
         align="end"
-        class="w-64 p-3"
-        @mouseenter="show"
-        @mouseleave="hide"
+        class="w-64 p-0"
         @open-auto-focus.prevent
+        @close-auto-focus.prevent
       >
-        <template v-if="onFree">
-          <p class="text-ui font-medium">Free agent credits</p>
-          <Meter :value="used" :max="100" :class="almost ? 'mt-2.5 ha-meter-almost' : 'mt-2.5'" />
-          <p class="mt-1.5 text-ui text-muted-foreground tabular-nums">{{ used }}% used</p>
-          <p class="mt-2 text-ui text-muted-foreground">
-            After that, agent turns use your credits ({{ shownCredits ?? '0' }}).
-          </p>
-          <Button variant="link" size="sm" class="mt-2" @click="go('billing')"
-            >See credits<ArrowRight :size="12"
-          /></Button>
-        </template>
-        <template v-else>
-          <p class="text-ui font-medium">Agent turns use your credits</p>
-          <p class="mt-1 text-ui text-muted-foreground tabular-nums">
-            {{ shownCredits ?? '0' }} credits left
-          </p>
-          <Button variant="secondary" size="sm" class="mt-3" @click="openAddCredits()"
-            ><Coins :size="13" />Add credits</Button
-          >
-        </template>
+        <!-- Hover keeps it open (the listeners on a real element). -->
+        <div class="p-3" @mouseenter="show" @mouseleave="hide">
+          <template v-if="onFree">
+            <p class="text-ui font-medium">Free agent credits</p>
+            <Meter :value="used" :max="100" :class="almost ? 'mt-2.5 ha-meter-almost' : 'mt-2.5'" />
+            <p class="mt-1.5 text-ui text-muted-foreground tabular-nums">{{ used }}% used</p>
+            <p class="mt-2 text-ui text-muted-foreground">
+              After that, agent turns use your credits ({{ shownCredits ?? '0' }}).
+            </p>
+            <Button variant="link" size="sm" class="mt-2" @click="go('billing')"
+              >See credits<ArrowRight :size="12"
+            /></Button>
+          </template>
+          <template v-else>
+            <p class="text-ui font-medium">Agent turns use your credits</p>
+            <p class="mt-1 text-ui text-muted-foreground tabular-nums">
+              {{ shownCredits ?? '0' }} credits left
+            </p>
+            <Button variant="secondary" size="sm" class="mt-3" @click="openAddCredits()"
+              ><Coins :size="13" />Add credits</Button
+            >
+          </template>
+        </div>
       </PopoverContent>
     </PopoverRoot>
   </span>
