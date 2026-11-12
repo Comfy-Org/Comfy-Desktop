@@ -27,6 +27,7 @@ import { shownName } from '../../account'
 import {
   agentPanel,
   buildProgress,
+  chatBuild,
   homeAgent,
   homeAgentFullScreen,
   newPanelChat,
@@ -241,7 +242,11 @@ watch(
           <ul v-else-if="m.steps" class="ag-steps">
             <li class="is-done">
               <Check :size="11" />{{ m.steps.length }} steps ·
-              {{ ranHere(m.steps) ? `tested on ${activeInstance.name}` : 'workflow built' }}
+              {{
+                ranHere(m.steps)
+                  ? `tested on ${(chatBuild ?? activeInstance).name}`
+                  : 'workflow built'
+              }}
             </li>
           </ul>
           <!-- The first result's "open it in ComfyUI" is moot here: you're in it. -->
@@ -316,7 +321,7 @@ watch(
       </form>
       <!-- Free / Using credits at the row's right end (Alex 11-11). -->
       <p class="ha-where">
-        <span>Runs on {{ activeInstance.name }}</span>
+        <span>Runs on {{ (chatBuild ?? activeInstance).name }}</span>
         <HomeAgentUsage />
       </p>
     </template>

@@ -1,12 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import {
-  AppWindow,
-  Download,
-  ImagePlus,
-  RefreshCw,
-  Workflow
-} from 'lucide-vue-next'
+import { AppWindow, Download, ImagePlus, RefreshCw, Workflow } from 'lucide-vue-next'
 import Button from '../../ui/Button.vue'
 import MarItem from '../pages/MarItem.vue'
 import type { MenuLine } from '../pages/menu'
@@ -136,10 +130,15 @@ watch(
 )
 watch(showStrip, () => void nextTick(measure))
 
+// Alex 11-11 ("lock and trim"): where it ran is the composer's to say,
+// and the model isn't what a workflow does. Workflow: its size and job;
+// a picture: when (and which take, once there are several).
 const meta = computed(() =>
   isWorkflow.value
-    ? `${graphNodes.value} nodes · ${graphModel.value} · made on ${r.madeOn}`
-    : `Made on ${r.madeOn} · just now`
+    ? `${graphNodes.value} nodes · ${graphModel.value === 'Upscale 2×' ? 'Upscale 2×' : 'Text to image'}`
+    : r.variants.length > 1
+      ? `Take ${r.pick + 1} of ${r.variants.length} · just now`
+      : 'just now'
 )
 const statusLabel = computed(() =>
   r.progress === null
@@ -293,13 +292,7 @@ function openWorkflow(): void {
         >
           <Download :size="14" />
         </Button>
-        <Button
-          v-else
-          variant="secondary"
-          size="sm"
-          :disabled="busy || !shown"
-          @click="download"
-        >
+        <Button v-else variant="secondary" size="sm" :disabled="busy || !shown" @click="download">
           <Download :size="13" />Download
         </Button>
         <!-- B: the graph beside the chat, on request (B2 sends to ComfyUI). -->

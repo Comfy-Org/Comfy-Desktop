@@ -4,6 +4,7 @@ import { ArrowUp, ArrowUpRight, Check, ChevronDown, Cloud, Laptop, LogIn } from 
 import { AgentChat } from '../icons/agentChat'
 import Button from '../../ui/Button.vue'
 import MarRunOn from '../runOn/MarRunOn.vue'
+import LocationIcon from '../../ui/LocationIcon.vue'
 import HomeAgentGraph from './HomeAgentGraph.vue'
 import HomeAgentResult from './HomeAgentResult.vue'
 import HomeAgentPaidCard from './HomeAgentPaidCard.vue'
@@ -13,6 +14,7 @@ import { activeInstance, toast } from '../../useProto'
 import {
   buildProgress,
   continueInComfy,
+  chatBuild,
   continueStatus,
   homeAgent,
   comfyArrow,
@@ -86,8 +88,11 @@ const status = computed(() => {
   if (open?.setup === 'signin') return 'Waiting for sign-in'
   if (open?.setup === 'pick') return 'Pick where to run'
   if (open?.setup === 'paid') return 'Waiting for your OK'
-  return `Runs on ${where.value}`
+  // Alex 11-11: where it runs is said once, in the composer.
+  return ''
 })
+// The chat's build, locked when it started: plain text, not a picker.
+const locked = computed(() => !!homeAgent.messages.length && !!chatBuild.value)
 
 function parts(t: string): { text: string; bold: boolean }[] {
   return t.split(/\*\*(.+?)\*\*/g).map((s, i) => ({ text: s, bold: i % 2 === 1 }))
@@ -102,7 +107,7 @@ function parts(t: string): { text: string; bold: boolean }[] {
     <header class="flex h-14 shrink-0 items-center gap-2 px-6">
       <AgentChat :size="16" class="text-muted-foreground" />
       <h1 class="text-ui font-semibold">{{ homeAgent.title || 'Agent' }}</h1>
-      <span class="text-ui text-subtle-foreground">· {{ status }}</span>
+      <span v-if="status" class="text-ui text-subtle-foreground">· {{ status }}</span>
       <!-- B2: the way to ComfyUI, where Mar had New chat; its build's state. -->
       <span v-if="showContinue" class="ml-auto flex items-center gap-2.5">
         <span class="ha-continue-status text-ui text-subtle-foreground">{{ continueStatus }}</span>
@@ -294,7 +299,17 @@ function parts(t: string): { text: string; bold: boolean }[] {
             @keydown.enter.exact.prevent="send()"
           />
           <div class="flex items-center justify-between">
-            <span class="flex items-center gap-1.5 text-ui text-subtle-foreground"
+            <!-- Locked to the build it started on (Alex 11-11): said, not
+                 picked. Another build is a new chat from Home. -->
+            <span
+              v-if="locked && chatBuild"
+              class="flex items-center gap-1.5 text-ui text-subtle-foreground"
+              >Runs on
+              <span class="flex items-center gap-1 text-muted-foreground"
+                ><LocationIcon :kind="chatBuild.kind" :size="14" />{{ chatBuild.name }}</span
+              ></span
+            >
+            <span v-else class="flex items-center gap-1.5 text-ui text-subtle-foreground"
               >Runs on <MarRunOn :unpicked @picked="pickedBuild()"
             /></span>
             <span class="flex items-center gap-3">

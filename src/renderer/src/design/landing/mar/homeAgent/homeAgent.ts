@@ -451,7 +451,7 @@ function chatCtx(): ChatCtx {
     title: homeAgent.title,
     prompt: homeAgent.prompt,
     subject: homeAgent.subject,
-    build: activeInstance.value
+    build: chatInst()
   }
 }
 const isOpen = (c: ChatCtx): boolean => homeAgent.messages === c.messages
@@ -709,6 +709,9 @@ export function startHomeAgent(prompt: string, inPanel = false): void {
   homeAgent.subject = isTree(t) ? 'tree' : 'other'
   homeAgent.kind = isBuild(t) ? 'workflow' : 'asset'
   if (homeAgent.subject === 'tree') void treePictures()
+  // Alex 11-11 ("lock and trim"): the chat runs on the build picked when
+  // it starts (no build yet: once one is picked).
+  if (!needsPick.value) homeAgent.envId = activeInstance.value.id
   // From ComfyUI's Agent panel (its empty state): the chat stays there, and
   // the open tab becomes this chat's workflow (its canvas rebuilds).
   if (inPanel) {
@@ -773,13 +776,13 @@ function handOffNow(): void {
   homeAgent.handoff = true
   comfyAgent.open = true
   homeAgent.moving = null
-  hostActions.launch(activeInstance.value, homeAgent.title)
+  hostActions.launch(chatInst(), homeAgent.title)
 }
 
 /** Route A: ComfyUI first. A stopped build shows "Starting …" over the
  *  canvas; the panel holds the prompt and the agent runs it there. */
 function handOffOnSend(): void {
-  const build = activeInstance.value
+  const build = chatInst()
   handOffNow()
   if (!needsStart(build)) return run()
   homeAgent.starting = build.name
@@ -798,7 +801,7 @@ function handOffOnSend(): void {
  */
 function run(): void {
   const c = chatCtx()
-  const build = activeInstance.value
+  const build = chatInst()
   homeAgent.envId = build.id
   const cloud = isCloud(build)
   const route = homeAgent.route
@@ -978,7 +981,7 @@ function subjectTitle(t: string): string {
 }
 
 function replyTurn(t: string): void {
-  const build = activeInstance.value
+  const build = chatInst()
   const ran = `Ran on ${build.name} · 9 s${isCloud(build) ? ' · 6 credits' : ''}`
   const intent = intentOf(t)
   // B2's nudge (one setting is yours to change in ComfyUI), once a chat.
@@ -1467,6 +1470,11 @@ export const comfyArrow = computed(() => (onCloud.value ? ArrowUpRight : ArrowRi
 export const chatBuild = computed(
   () => instances.value.find((i) => i.id === homeAgent.envId) ?? undefined
 )
+/** The build this chat runs on: locked when it started (Alex 11-11, "lock
+ *  and trim"); before that, the picker's. Switching mid-chat: later. */
+function chatInst(): ProtoInstance {
+  return chatBuild.value ?? activeInstance.value
+}
 /** What Continue in ComfyUI says about that build: ready (Cloud, or a
  *  running build: the pre-warm idea), how long it takes to start, set up,
  *  or sign in first. */
@@ -1510,6 +1518,7 @@ export function signInHomeAgent(): void {
 export function pickCloud(): void {
   proto.activeInstanceId = 'cloud'
   homeAgent.picked = true
+  homeAgent.envId = 'cloud'
   const card = homeAgent.messages.find((m) => m.setup === 'pick' && !m.setupDone)
   if (card) card.setupDone = true
   say({ role: 'user', text: 'Run it on Comfy Cloud' })
@@ -1522,6 +1531,9 @@ export function pickedBuild(): void {
   homeAgent.picked = true
   const card = homeAgent.messages.find((m) => m.setup === 'pick' && !m.setupDone)
   if (!card) return
+  // Only a chat waiting on its pick takes it: a started chat stays locked
+  // (Home's picker is for the next chat).
+  homeAgent.envId = activeInstance.value.id
   card.setupDone = true
   setTimeout(next, 300)
 }
@@ -1547,7 +1559,7 @@ export function openHomeAgentInComfy(): void {
   if (sidePanel.value && homeAgent.graphOpen && !homeAgent.handoff && proto.page === 'agent')
     return moveToComfy('zoom')
   homeAgent.handoff = true
-  hostActions.launch(activeInstance.value, homeAgent.title)
+  hostActions.launch(chatInst(), homeAgent.title)
 }
 
 /** ComfyUI's Agent panel › expand: back to this chat, full screen. */
