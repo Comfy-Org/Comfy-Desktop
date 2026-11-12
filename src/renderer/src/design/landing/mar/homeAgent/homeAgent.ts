@@ -73,6 +73,19 @@ export const AGENT_BLOCKS: { value: AgentBlock; label: string }[] = [
 
 /** A result is an asset (Alex 11-10): the picture, its variants from
  *  Regenerate (same workflow, new seed), and where it was made. */
+/** Something the message points at (Alex 11-12, @ references and
+ *  attachments): a workflow or app (this chat's, or the library's), an
+ *  asset, a canvas node (ComfyUI's panel), or a file from the computer. */
+export interface AgentRef {
+  kind: 'workflow' | 'app' | 'asset' | 'node' | 'file'
+  key: string
+  label: string
+  /** A picture: an asset's or file's thumbnail. */
+  image?: string
+  /** This chat's workflow entry, when it's one. */
+  wf?: number
+}
+
 export interface HomeAgentResult {
   /** The chat workflow that made it (its graph). */
   wf?: number
@@ -90,6 +103,8 @@ export interface HomeAgentResult {
   prompt: string
   /** Its real size, when known. */
   size?: [number, number]
+  /** What it ran on (an @ or attached picture): "On Lighthouse at dusk". */
+  on?: string
   /** The one shown large. */
   pick: number
   /** Variants saved to Assets (their indexes). */
@@ -123,6 +138,8 @@ export interface HomeAgentMessage {
   /** Make an app (Alex 11-12, "Yes, merge them"): Mar's app builder's turns
    *  (appFlow's `flow.messages`) go here, in this chat. */
   app?: boolean
+  /** The user's @ references and attachments, as chips. */
+  refs?: AgentRef[]
   steps?: string[]
   shown?: number
   pending?: boolean
@@ -198,6 +215,8 @@ export const homeAgent = reactive({
   app: null as null | { wf: number },
   /** The side panel shows the app's preview (not a workflow's graph). */
   showApp: false,
+  /** A picture attached to the chat's first prompt: its Reference node. */
+  startInput: '',
   /** The build this chat runs on (its first run's). */
   envId: '',
   /** B2's nudges already shown in this chat (each once at most). */
@@ -751,6 +770,7 @@ export function resetHomeAgent(): void {
   homeAgent.graphOpen = homeAgent.route === 'split'
   homeAgent.app = null
   homeAgent.showApp = false
+  homeAgent.startInput = ''
   // The app builder is this chat's: a new chat starts without one.
   if (flow.home) resetFlow()
   homeAgent.envId = ''
@@ -796,13 +816,15 @@ const agentGraph = (w: ChatWorkflow = currentWorkflow.value): AgentGraph | null 
     ? /upscal/i.test(w.prompt)
       ? 'upscale'
       : 'generate'
-    : w.subject === 'tree'
-      ? 'tree'
-      : w.prompt
-        ? usesPhoto(w.prompt)
-          ? 'photo'
-          : 'text'
-        : null
+    : w.input
+      ? 'photo'
+      : w.subject === 'tree'
+        ? 'tree'
+        : w.prompt
+          ? usesPhoto(w.prompt)
+            ? 'photo'
+            : 'text'
+          : null
 export const graphNodes = computed(() =>
   agentGraph() === 'photo' || !agentGraph() ? WORKFLOW.nodes : 3
 )
@@ -816,7 +838,7 @@ const isWiredStep = (s: string): boolean => /^Wired \d+ nodes$/.test(s)
 /** Home's composer: the agent takes it from here. Never blocked: what's
  *  missing becomes a card in a full-screen thread, before any hand-off,
  *  and the route carries on once it's sorted. */
-export function startHomeAgent(prompt: string, inPanel = false): void {
+export function startHomeAgent(prompt: string, inPanel = false, refs: AgentRef[] = []): void {
   const t = prompt.trim()
   if (!t) return
   // Alex 11-11 ("Yes, keep it too"): a new prompt from Home (any composer,
@@ -837,7 +859,9 @@ export function startHomeAgent(prompt: string, inPanel = false): void {
     const tab = proto.tabs.find((x) => x.id === proto.activeTab)
     if (tab) tab.workflow = homeAgent.title
   }
-  say({ role: 'user', text: t })
+  // An attached or @ picture: the graph's Reference (Mar's 6-node shape).
+  homeAgent.startInput = refs.find((r) => r.image && r.kind !== 'node')?.image ?? ''
+  say({ role: 'user', text: t, refs: refs.length ? refs : undefined })
   if (blocked() && !inPanel) goFullScreen()
   next()
 }
@@ -923,7 +947,8 @@ function run(): void {
       title: homeAgent.title,
       kind: homeAgent.kind,
       prompt: homeAgent.prompt,
-      subject: homeAgent.subject
+      subject: homeAgent.subject,
+      input: homeAgent.startInput || undefined
     })
   const c = chatCtx()
   const build = chatInst()
@@ -1038,10 +1063,10 @@ export function expandHomeAgentGraph(): void {
 }
 
 /** A follow-up, in full screen or in ComfyUI's panel: same chat. */
-export function replyHomeAgent(text: string): void {
+export function replyHomeAgent(text: string, refs: AgentRef[] = []): void {
   const t = text.trim()
-  if (!t || homeAgent.busy) return
-  say({ role: 'user', text: t })
+  if ((!t && !refs.length) || homeAgent.busy) return
+  say({ role: 'user', text: t, refs: refs.length ? refs : undefined })
   if (paidCard()) {
     say({ role: 'agent', text: "Got it. I'll include that once you OK this turn." })
     return
@@ -1065,7 +1090,88 @@ export function replyHomeAgent(text: string): void {
     })
     return
   }
-  takeTurn(() => replyTurn(t))
+  takeTurn(() => (refs.some(usable) ? refTurn(t, refs) : replyTurn(t)))
+}
+
+// ── @ references and attachments (Alex 11-12) ──
+// A workflow (or app) and a picture: it runs that workflow on it. A
+// picture alone with words ("put this on a marble pedestal"): Mar's 6-node
+// shape with it as the Reference. Nodes are context only (no run).
+const usable = (r: AgentRef): boolean =>
+  r.kind === 'workflow' || r.kind === 'app' || (r.kind !== 'node' && !!r.image)
+function refTurn(t: string, refs: AgentRef[]): void {
+  const build = chatInst()
+  const ran = `Ran on ${build.name} · 9 s${isCloud(build) ? ' · 6 credits' : ''}`
+  const wfRef = refs.find((r) => r.kind === 'workflow' || r.kind === 'app')
+  const pic = refs.find(
+    (r) => r.kind !== 'node' && r.kind !== 'workflow' && r.kind !== 'app' && r.image
+  )
+  let w: ChatWorkflow
+  if (wfRef) {
+    const id = wfRef.kind === 'app' ? homeAgent.app?.wf : wfRef.wf
+    const found = homeAgent.workflows.find((x) => x.id === id)
+    if (found) {
+      selectWorkflow(found.id)
+      if (pic) found.input = pic.image
+      w = found
+    } else
+      // The library's: it joins this chat.
+      w = addWorkflow({
+        title: wfRef.label,
+        kind: 'workflow',
+        prompt: wfRef.label,
+        subject: homeAgent.subject,
+        input: pic?.image
+      })
+  } else
+    w = addWorkflow({
+      title: subjectTitle(t || 'Your picture'),
+      kind: 'asset',
+      prompt: t,
+      subject: 'other',
+      input: pic!.image
+    })
+  const g = agentGraph(w)
+  const node = g === 'upscale' ? 'Image' : 'Reference'
+  const c: ChatCtx = {
+    ...chatCtx(),
+    kind: 'asset',
+    title: w.title,
+    prompt: w.prompt,
+    subject: w.subject,
+    wf: w.id
+  }
+  const m = say(
+    {
+      role: 'agent',
+      text: wfRef
+        ? pic
+          ? `Ran **${w.title}** on **${pic.label}**.`
+          : `Ran **${w.title}**.`
+        : `Here it is, with **${pic!.label}** as the reference.`,
+      steps: wfRef
+        ? [pic ? `Put ${pic.label} in the ${node} node` : `Opened ${w.title}`, ran]
+        : [`Used ${pic!.label} as the Reference`, 'Wired 6 nodes', ran],
+      pending: true
+    },
+    c
+  )
+  const before = homeAgent.messages.flatMap((x) => x.result?.variants ?? [])
+  think(
+    m,
+    () => {
+      if (!m.result) m.result = newResult(undefined, c)
+      m.result.on = pic?.label
+      // An upscaler gives the same picture back, sharper.
+      land(
+        m.result,
+        g === 'upscale' && pic?.image ? pic.image : nextPicture(before, w.subject, w.prompt)
+      )
+      spendRun(isCloud(c.build), c)
+      ranIn(c)
+    },
+    c
+  )
 }
 
 /** Each follow-up picks its own intent (Alex 11-11: "I can't have the chat
@@ -1602,7 +1708,8 @@ function canvasFor(
     for (const n of g.nodes) {
       if (n.id === 'prompt') n.text = w.prompt
       if (n.id === 'ref') {
-        n.image = look.ref
+        // The user's own picture (@ or attached), else the mock's.
+        n.image = w.input ?? look.ref
         n.chip = 'your photo'
       }
       // No picture of its own (Output shows the result), as elsewhere.

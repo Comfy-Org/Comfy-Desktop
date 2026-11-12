@@ -8,7 +8,10 @@ import LocationIcon from '../../ui/LocationIcon.vue'
 import HomeAgentGraph from './HomeAgentGraph.vue'
 import HomeAgentWorkflowList from './HomeAgentWorkflowList.vue'
 import HomeAgentAppSteps from './HomeAgentAppSteps.vue'
-import { AppWindow } from 'lucide-vue-next'
+import { AppWindow, AtSign } from 'lucide-vue-next'
+import HomeAgentMention from './HomeAgentMention.vue'
+import HomeAgentRefChip from './HomeAgentRefChip.vue'
+import type { AgentRef } from './homeAgent'
 import { flow, send as flowSend } from '../../appFlow'
 import { ComfyWorkflow } from '../icons/comfyIcons'
 import HomeAgentResult from './HomeAgentResult.vue'
@@ -58,19 +61,32 @@ const unpicked = computed(() => (needsPick.value ? 'Choose where' : undefined))
 const startBox = ref<HTMLTextAreaElement | null>(null)
 // A new chat opens ready to type.
 watch(startBox, (el) => el?.focus())
+// @ references (Alex 11-12): chips in the composer, sent with the text.
+const refs = ref<AgentRef[]>([])
+const field = ref<HTMLTextAreaElement | null>(null)
+const mention = ref<InstanceType<typeof HomeAgentMention>>()
+function onKey(e: KeyboardEvent, go: () => void): void {
+  if (mention.value?.onKey(e)) return e.preventDefault()
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    e.preventDefault()
+    go()
+  }
+}
 function start(): void {
   if (!text.value.trim()) return
-  startHomeAgent(text.value)
+  startHomeAgent(text.value, false, refs.value)
   text.value = ''
+  refs.value = []
 }
 
 // While the app is being built, the composer talks to Mar's builder.
 const busy = computed(() => homeAgent.busy || flow.busy)
 function send(): void {
-  if (!text.value.trim() || busy.value) return
+  if ((!text.value.trim() && !refs.value.length) || busy.value) return
   if (appBuilding.value) flowSend(text.value)
-  else replyHomeAgent(text.value)
+  else replyHomeAgent(text.value, refs.value)
   text.value = ''
+  refs.value = []
 }
 
 watch(
@@ -180,17 +196,42 @@ function parts(t: string): { text: string; bold: boolean }[] {
       </h2>
       <!-- max-w-180's width, without the split's margin rule (it would
            push this centred box off the heading). -->
-      <form class="mar-composer w-full max-w-[45rem]" @submit.prevent="start()">
+      <form class="mar-composer relative w-full max-w-[45rem]" @submit.prevent="start()">
+        <HomeAgentMention
+          ref="mention"
+          v-model:text="text"
+          v-model:refs="refs"
+          :field="() => startBox"
+        />
+        <div v-if="refs.length" class="flex flex-wrap gap-1.5">
+          <HomeAgentRefChip
+            v-for="r in refs"
+            :key="r.key"
+            :r
+            removable
+            @remove="refs = refs.filter((x) => x.key !== r.key)"
+          />
+        </div>
         <textarea
           ref="startBox"
           v-model="text"
           rows="2"
           placeholder="Describe an image, or a workflow to build…"
           class="w-full resize-none bg-transparent text-ui outline-none placeholder:text-subtle-foreground"
-          @keydown.enter.exact.prevent="start()"
+          @input="mention?.onInput()"
+          @click="mention?.onInput()"
+          @keydown="onKey($event, start)"
         />
         <div class="flex items-center justify-between">
           <span class="flex items-center gap-1.5 text-ui text-subtle-foreground"
+            ><Button
+              variant="ghost"
+              size="icon-sm"
+              class="-ml-1.5"
+              aria-label="Reference"
+              title="Reference (@)"
+              @click="mention?.openAt()"
+              ><AtSign :size="14" /></Button
             >Runs on <MarRunOn :unpicked @picked="pickedBuild()"
           /></span>
           <!-- Free / Using credits, at the right end before send (Alex 11-11). -->
@@ -211,7 +252,12 @@ function parts(t: string): { text: string; bold: boolean }[] {
             <!-- Make an app (Alex 11-12, "Yes, merge them"): Mar's builder's
                  turns, here in this chat. -->
             <HomeAgentAppSteps v-if="m.app" />
-            <div v-else-if="m.role === 'user'" class="mar-bubble self-end">{{ m.text }}</div>
+            <div v-else-if="m.role === 'user'" class="mar-bubble self-end">
+              <span v-if="m.refs?.length" class="flex flex-wrap gap-1.5" :class="m.text && 'mb-1.5'"
+                ><HomeAgentRefChip v-for="r in m.refs" :key="r.key" :r
+              /></span>
+              {{ m.text }}
+            </div>
 
             <div v-else class="flex gap-3">
               <span class="mar-avatar"><AgentChat :size="14" /></span>
@@ -351,8 +397,24 @@ function parts(t: string): { text: string; bold: boolean }[] {
       </div>
 
       <div class="mar-dock">
-        <form class="mar-composer mx-auto w-full max-w-180" @submit.prevent="send()">
+        <form class="mar-composer relative mx-auto w-full max-w-180" @submit.prevent="send()">
+          <HomeAgentMention
+            ref="mention"
+            v-model:text="text"
+            v-model:refs="refs"
+            :field="() => field"
+          />
+          <div v-if="refs.length" class="flex flex-wrap gap-1.5">
+            <HomeAgentRefChip
+              v-for="r in refs"
+              :key="r.key"
+              :r
+              removable
+              @remove="refs = refs.filter((x) => x.key !== r.key)"
+            />
+          </div>
           <textarea
+            ref="field"
             v-model="text"
             rows="1"
             :placeholder="
@@ -365,7 +427,9 @@ function parts(t: string): { text: string; bold: boolean }[] {
                     : 'Ask for a change…'
             "
             class="w-full resize-none bg-transparent text-ui outline-none placeholder:text-subtle-foreground"
-            @keydown.enter.exact.prevent="send()"
+            @input="mention?.onInput()"
+            @click="mention?.onInput()"
+            @keydown="onKey($event, send)"
           />
           <div class="flex items-center justify-between">
             <!-- Locked to the build it started on (Alex 11-11): said, not
@@ -373,12 +437,28 @@ function parts(t: string): { text: string; bold: boolean }[] {
             <span
               v-if="locked && chatBuild"
               class="flex items-center gap-1.5 text-ui text-subtle-foreground"
+              ><Button
+                variant="ghost"
+                size="icon-sm"
+                class="-ml-1.5"
+                aria-label="Reference"
+                title="Reference (@)"
+                @click="mention?.openAt()"
+                ><AtSign :size="14" /></Button
               >Runs on
               <span class="flex items-center gap-1 text-muted-foreground"
                 ><LocationIcon :kind="chatBuild.kind" :size="14" />{{ chatBuild.name }}</span
               ></span
             >
             <span v-else class="flex items-center gap-1.5 text-ui text-subtle-foreground"
+              ><Button
+                variant="ghost"
+                size="icon-sm"
+                class="-ml-1.5"
+                aria-label="Reference"
+                title="Reference (@)"
+                @click="mention?.openAt()"
+                ><AtSign :size="14" /></Button
               >Runs on <MarRunOn :unpicked @picked="pickedBuild()"
             /></span>
             <span class="flex items-center gap-3">
@@ -386,7 +466,7 @@ function parts(t: string): { text: string; bold: boolean }[] {
               <button
                 type="submit"
                 class="mar-send"
-                :disabled="!text.trim() || busy"
+                :disabled="(!text.trim() && !refs.length) || busy"
                 aria-label="Send"
               >
                 <ArrowUp :size="15" />

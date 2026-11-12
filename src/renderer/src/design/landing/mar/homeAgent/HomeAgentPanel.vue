@@ -39,6 +39,9 @@ import {
 } from './homeAgent'
 import './reveal.css'
 import { flow } from '../../appFlow'
+import HomeAgentMention from './HomeAgentMention.vue'
+import HomeAgentRefChip from './HomeAgentRefChip.vue'
+import type { AgentRef } from './homeAgent'
 
 /**
  * Milestone 12 · ComfyUI's Agent panel on the Home chat: the same
@@ -95,13 +98,27 @@ const hereText = (t: string): string =>
     " It's on the canvas now, or tell me what to change."
   )
 
+// @ references (Alex 11-12), with a Nodes section here, as prod has.
+const refs = ref<AgentRef[]>([])
+const field = ref<HTMLTextAreaElement | HTMLInputElement | null>(null)
+const mention = ref<InstanceType<typeof HomeAgentMention>>()
+function onKey(e: KeyboardEvent): void {
+  if (mention.value?.onKey(e)) return e.preventDefault()
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    e.preventDefault()
+    send()
+  }
+}
 function send(): void {
   const t = draft.value.trim()
-  if (!t || homeAgent.busy) return
+  if ((!t && !refs.value.length) || homeAgent.busy) return
   // The empty panel (prod's + or a fresh start): a chat that stays here.
-  if (!homeAgent.messages.length) startHomeAgent(t, true)
-  else replyHomeAgent(t)
+  if (!homeAgent.messages.length) {
+    if (!t) return
+    startHomeAgent(t, true, refs.value)
+  } else replyHomeAgent(t, refs.value)
   draft.value = ''
+  refs.value = []
 }
 
 watch(
@@ -233,7 +250,11 @@ watch(
         :class="`is-${m.role === 'user' ? 'you' : 'agent'}`"
       >
         <template v-if="m.role === 'user'"
-          ><p>{{ m.text }}</p></template
+          ><p>
+            <span v-if="m.refs?.length" class="flex flex-wrap gap-1.5" :class="m.text && 'mb-1'"
+              ><HomeAgentRefChip v-for="r in m.refs" :key="r.key" :r /></span
+            >{{ m.text }}
+          </p></template
         >
         <!-- The app this chat makes: built full screen, where its preview
              fits (Alex 11-12, "Yes, merge them"). -->
@@ -303,21 +324,45 @@ watch(
         >
       </div>
       <form
-        class="mx-3 flex flex-col gap-2 rounded-card border border-border-default bg-secondary-background p-2.5"
+        class="relative mx-3 flex flex-col gap-2 rounded-card border border-border-default bg-secondary-background p-2.5"
         @submit.prevent="send()"
       >
+        <HomeAgentMention
+          ref="mention"
+          v-model:text="draft"
+          v-model:refs="refs"
+          :field="() => field"
+          panel
+        />
+        <div v-if="refs.length" class="flex flex-wrap gap-1.5">
+          <HomeAgentRefChip
+            v-for="r in refs"
+            :key="r.key"
+            :r
+            removable
+            @remove="refs = refs.filter((x) => x.key !== r.key)"
+          />
+        </div>
         <textarea
+          ref="field"
           v-model="draft"
           rows="2"
           placeholder="Describe what you want to create"
           class="w-full resize-none bg-transparent text-ui outline-none placeholder:text-subtle-foreground"
-          @keydown.enter.exact.prevent="send()"
+          @input="mention?.onInput()"
+          @click="mention?.onInput()"
+          @keydown="onKey"
         />
         <div class="flex items-center gap-1">
           <Button variant="ghost" size="icon-sm" aria-label="Attach" title="Attach"
             ><Plus :size="14"
           /></Button>
-          <Button variant="ghost" size="icon-sm" aria-label="Reference" title="Reference"
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Reference"
+            title="Reference (@)"
+            @click="mention?.openAt()"
             ><AtSign :size="14"
           /></Button>
           <span class="ml-auto flex items-center gap-2">
@@ -331,7 +376,7 @@ watch(
               size="icon-sm"
               class="rounded-full"
               aria-label="Send"
-              :disabled="!draft.trim() || homeAgent.busy"
+              :disabled="(!draft.trim() && !refs.length) || homeAgent.busy"
               ><ArrowUp :size="14"
             /></Button>
           </span>
@@ -342,13 +387,37 @@ watch(
       >
     </template>
     <template v-else>
-      <form class="ag-compose" @submit.prevent="send()">
-        <input v-model="draft" type="text" placeholder="Ask for a change" />
+      <div v-if="refs.length" class="flex flex-wrap gap-1.5 px-3 pb-1.5">
+        <HomeAgentRefChip
+          v-for="r in refs"
+          :key="r.key"
+          :r
+          removable
+          @remove="refs = refs.filter((x) => x.key !== r.key)"
+        />
+      </div>
+      <form class="ag-compose relative" @submit.prevent="send()">
+        <HomeAgentMention
+          ref="mention"
+          v-model:text="draft"
+          v-model:refs="refs"
+          :field="() => field"
+          panel
+        />
+        <input
+          ref="field"
+          v-model="draft"
+          type="text"
+          placeholder="Ask for a change (@ to reference)"
+          @input="mention?.onInput()"
+          @click="mention?.onInput()"
+          @keydown="onKey"
+        />
         <button
           type="submit"
           class="ag-send"
           aria-label="Send"
-          :disabled="!draft.trim() || homeAgent.busy"
+          :disabled="(!draft.trim() && !refs.length) || homeAgent.busy"
         >
           <ArrowUp :size="14" />
         </button>

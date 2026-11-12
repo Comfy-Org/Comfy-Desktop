@@ -144,9 +144,9 @@ watch(showStrip, () => void nextTick(measure))
 const meta = computed(() =>
   isWorkflow.value
     ? workflowMeta(r.wf)
-    : r.variants.length > 1
-      ? `Take ${r.pick + 1} of ${r.variants.length} · just now`
-      : 'just now'
+    : `${r.on ? `On ${r.on} · ` : ''}${
+        r.variants.length > 1 ? `Take ${r.pick + 1} of ${r.variants.length} · just now` : 'just now'
+      }`
 )
 const statusLabel = computed(() =>
   r.progress === null
