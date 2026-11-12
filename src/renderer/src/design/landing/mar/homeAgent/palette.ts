@@ -28,12 +28,14 @@ import {
 import { asleep } from './asleep'
 import { goModeHome } from '../modes/home'
 import {
+  agentTurns,
   homeAgent,
   homeAgentFullScreen,
   newHomeAgentChat,
   quickRunResult,
   saved,
   startHomeAgent,
+  turnWord,
   store,
   type HomeAgentResult
 } from './homeAgent'
@@ -124,6 +126,12 @@ const short = (i: ProtoInstance): string => (i.id === 'cloud' ? 'Cloud' : i.name
 /** "on Cloud · ~2 credits", "on My Local 1 · starts in ~20 s". */
 export function whereText(row: Row): string {
   const b = buildFor(row)
+  // Ask agent (Alex 11-11): an agent turn's price isn't known before it
+  // runs; whether it's free is. Out of credits with no free turns left says so.
+  if (row.key === 'agent' && proto.signedIn) {
+    if (agentTurns.free === 0 && creditsOut.value) return `on ${short(b)} · 0 credits left`
+    return `on ${short(b)} · ${turnWord.value}`
+  }
   if (b.kind === 'cloud') {
     if (!proto.signedIn) return 'on Cloud · sign in'
     if (creditsOut.value) return 'on Cloud · 0 credits left'

@@ -105,9 +105,14 @@ export interface HomeAgentMessage {
   shown?: number
   pending?: boolean
   result?: HomeAgentResult
-  /** One setup card: sign in, or pick where to run. Done once resolved. */
-  setup?: 'signin' | 'pick'
+  /** One setup card: sign in, pick where to run, or (free agent turns
+   *  used up) OK the first paid turn. Done once resolved. */
+  setup?: 'signin' | 'pick' | 'paid'
   setupDone?: boolean
+  /** The paid-turn card's Cancel: the turn didn't run. */
+  cancelled?: boolean
+  /** This agent turn was the last free one, or a paid one. */
+  turn?: 'last' | 'paid'
   /** B2: a one-off "You can also change this directly in ComfyUI". */
   nudge?: boolean
 }
@@ -236,11 +241,76 @@ export const isCloud = (i: ProtoInstance): boolean => i.kind === 'cloud'
  *  cost note; only someone who's used Comfy before is asked. */
 export const needsPick = computed(() => proto.fresh && !homeAgent.picked && !firstTime.value)
 
-/** What a run costs, in one quiet line (placeholder numbers, see notes). */
-export function costLine(i: ProtoInstance): string {
-  if (!isCloud(i)) return `Runs on ${i.name} · your GPU, no credits`
-  const have = shownCredits.value
-  return `Runs on Comfy Cloud · about 6 credits per image${have ? ` · you have ${have}` : ''}`
+// ── Free agent turns (Alex 11-11) ──
+// An agent turn's price isn't known before it runs; whether it's free is
+// (the backend tracks the free grant, about 2 turns). So the composer says
+// how many free turns are left, then the balance; the agent says so once
+// at the switch. Mocked: Prototype menu › Agent turns.
+export const AGENT_TURNS = [
+  { value: '2', label: '2 free' },
+  { value: '1', label: '1 free' },
+  { value: '0', label: '0 free' }
+]
+export const agentTurns = reactive({
+  free: 2,
+  /** The one-time "this one uses your credits" was OK'd. */
+  paidOk: false
+})
+/** The composer's quiet note, beside the build picker. */
+export const turnNote = computed(() =>
+  agentTurns.free > 0
+    ? `${agentTurns.free} free turn${agentTurns.free === 1 ? '' : 's'} left`
+    : `${shownCredits.value ?? '0'} credits`
+)
+/** The palette's Ask agent row: free or paid, never a price. */
+export const turnWord = computed(() => (agentTurns.free > 0 ? 'free turn' : 'uses credits'))
+/** Mocked: what a paid turn cost, shown after it (needs the backend). */
+export const PAID_TURN_CREDITS = 31
+
+let pendingTurn: (() => void) | null = null
+let turnTag: HomeAgentMessage['turn']
+/** One agent turn: spends a free one, or (once, at the switch) asks first. */
+function takeTurn(go: () => void): void {
+  if (agentTurns.free === 0 && !agentTurns.paidOk) {
+    pendingTurn = go
+    goFullScreen()
+    say({ role: 'agent', text: '', setup: 'paid' })
+    return
+  }
+  turnTag = agentTurns.free === 1 ? 'last' : agentTurns.free === 0 ? 'paid' : undefined
+  if (agentTurns.free > 0) agentTurns.free--
+  go()
+}
+/** The first agent message of a turn wears its tag. */
+function takeTag(): HomeAgentMessage['turn'] {
+  const t = turnTag
+  turnTag = undefined
+  return t
+}
+function paidCard(): HomeAgentMessage | undefined {
+  return homeAgent.messages.find((m) => m.setup === 'paid' && !m.setupDone)
+}
+/** Paid-turn card › Continue: OK'd once; the turn runs. */
+export function payForTurn(): void {
+  const card = paidCard()
+  if (card) card.setupDone = true
+  agentTurns.paidOk = true
+  const go = pendingTurn
+  pendingTurn = null
+  if (go) takeTurn(go)
+}
+/** Paid-turn card › Cancel: nothing runs, nothing is spent. */
+export function cancelPaidTurn(): void {
+  const card = paidCard()
+  if (card) {
+    card.setupDone = true
+    card.cancelled = true
+  }
+  pendingTurn = null
+  say({
+    role: 'agent',
+    text: "OK, I didn't run it. Send it again whenever you're ready."
+  })
 }
 
 let nextId = 1
@@ -333,6 +403,7 @@ export function newHomeAgentChat(): void {
 }
 
 export function resetHomeAgent(): void {
+  pendingTurn = null
   homeAgent.messages = []
   homeAgent.title = ''
   homeAgent.busy = false
@@ -416,11 +487,13 @@ function next(): void {
     })
     return
   }
-  if (homeAgent.route === 'send') handOffOnSend()
-  else {
-    goFullScreen()
-    run()
-  }
+  takeTurn(() => {
+    if (homeAgent.route === 'send') handOffOnSend()
+    else {
+      goFullScreen()
+      run()
+    }
+  })
 }
 
 /** A build that has to start before it can take the job. */
@@ -509,6 +582,7 @@ function run(): void {
   if (inComfy || route === 'result' || route === 'promote' || splitStays) {
     const m = say({
       role: 'agent',
+      turn: takeTag(),
       intro: inComfy
         ? "On it. I'll build the workflow right here on the canvas and test it."
         : `On it. I'll build a workflow for this and test it on ${build.name}.`,
@@ -523,6 +597,7 @@ function run(): void {
   // C and D: build on Home, then move.
   const m1 = say({
     role: 'agent',
+    turn: takeTag(),
     intro: `On it. I'll build a workflow for this on ${build.name}, then run it in ComfyUI.`,
     text: '',
     steps: build1,
@@ -573,6 +648,10 @@ export function replyHomeAgent(text: string): void {
     })
     return
   }
+  takeTurn(() => replyTurn(t))
+}
+
+function replyTurn(t: string): void {
   const build = activeInstance.value
   // B2: one setting ("make it 4:3"): the agent does it, and (once a chat)
   // says it's a setting you can change in ComfyUI yourself.
@@ -581,6 +660,7 @@ export function replyHomeAgent(text: string): void {
   if (nudge) homeAgent.nudged.push('setting')
   const m = say({
     role: 'agent',
+    turn: takeTag(),
     nudge,
     text: setting
       ? `Done: ${setting.done}. Same prompt, same workflow.`

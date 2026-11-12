@@ -224,6 +224,8 @@ function accept(e: KeyboardEvent): void {
       </div>
     </div>
     <div class="mt-1.5 flex items-center justify-between">
+      <!-- Milestone 12: a quiet note beside the build picker (free agent turns). -->
+      <slot name="meta" />
       <MarRunOn v-if="target" />
       <Button v-else variant="ghost" size="icon-sm" aria-label="Attach"><Plus :size="14" /></Button>
       <div class="flex items-center gap-1.5">

@@ -6,7 +6,9 @@ import { tuner } from './mar/uiTuner'
 import { marUser, setUser } from './mar/userStates/userState'
 import {
   AGENT_BLOCKS,
+  AGENT_TURNS,
   agentBlock,
+  agentTurns,
   HANDOFF_ROUTES,
   homeAgent,
   type HandoffRoute
@@ -46,6 +48,14 @@ const handoffRoute = computed({
 const composer = computed({
   get: () => palette.composer as string,
   set: (v) => (palette.composer = v as Composer)
+})
+// Free agent turns left (Alex 11-11): each moment without sending prompts.
+const agentTurnsLeft = computed({
+  get: () => String(agentTurns.free),
+  set: (v) => {
+    agentTurns.free = Number(v)
+    agentTurns.paidOk = false
+  }
 })
 const agentState = computed({
   get: () => agentBlock.value as string,
@@ -114,6 +124,12 @@ export const prototypeGroups = computed<PrototypeGroup[]>(() =>
       label: 'Agent state',
       model: agentState,
       options: AGENT_BLOCKS
+    },
+    can.value.homeAgent && {
+      key: 'agentTurns',
+      label: 'Agent turns',
+      model: agentTurnsLeft,
+      options: AGENT_TURNS
     },
     liveAvailable && {
       key: 'data',

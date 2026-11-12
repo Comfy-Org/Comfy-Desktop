@@ -1,19 +1,34 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { ArrowUp, ArrowUpRight, Check, ChevronDown, Cloud, Laptop, LogIn } from 'lucide-vue-next'
+import {
+  ArrowUp,
+  ArrowUpRight,
+  Check,
+  ChevronDown,
+  Cloud,
+  Coins,
+  Info,
+  Laptop,
+  LogIn,
+  X
+} from 'lucide-vue-next'
 import { AgentChat } from '../icons/agentChat'
 import Button from '../../ui/Button.vue'
 import MarRunOn from '../runOn/MarRunOn.vue'
 import HomeAgentGraph from './HomeAgentGraph.vue'
 import HomeAgentResult from './HomeAgentResult.vue'
-import { activeInstance, toast } from '../../useProto'
+import HomeAgentTurns from './HomeAgentTurns.vue'
+import { activeInstance, go, proto, toast } from '../../useProto'
+import { creditsOut, shownCredits } from '../../account'
 import {
   buildProgress,
   continueInComfy,
   continueStatus,
-  costLine,
+  cancelPaidTurn,
   homeAgent,
   comfyArrow,
+  PAID_TURN_CREDITS,
+  payForTurn,
   promoting,
   sidePanel,
   pickCloud,
@@ -79,6 +94,7 @@ const status = computed(() => {
   const open = homeAgent.messages.find((m) => m.setup && !m.setupDone)
   if (open?.setup === 'signin') return 'Waiting for sign-in'
   if (open?.setup === 'pick') return 'Pick where to run'
+  if (open?.setup === 'paid') return 'Waiting for your OK'
   return `Runs on ${where.value}`
 })
 
@@ -127,14 +143,14 @@ function parts(t: string): { text: string; bold: boolean }[] {
         />
         <div class="flex items-center justify-between">
           <span class="flex items-center gap-1.5 text-ui text-subtle-foreground"
-            >Runs on <MarRunOn
-          /></span>
+            >Runs on <MarRunOn /><template v-if="proto.signedIn"
+              ><span class="-ml-1" aria-hidden="true">·</span><HomeAgentTurns /></template
+          ></span>
           <button type="submit" class="mar-send" :disabled="!text.trim()" aria-label="Send">
             <ArrowUp :size="15" />
           </button>
         </div>
       </form>
-      <p class="mt-2.5 text-ui text-subtle-foreground">{{ costLine(activeInstance) }}</p>
     </div>
 
     <template v-else>
@@ -146,6 +162,11 @@ function parts(t: string): { text: string; bold: boolean }[] {
             <div v-else class="flex gap-3">
               <span class="mar-avatar"><AgentChat :size="14" /></span>
               <div class="flex min-w-0 flex-1 flex-col gap-3 pt-1">
+                <!-- Free agent turns: one turn before the switch, quietly. -->
+                <p v-if="m.turn === 'last'" class="ha-turn-note">
+                  <Info :size="13" />This is your last free agent turn. After this one, agent turns
+                  use your credits.
+                </p>
                 <p v-if="m.intro" class="text-ui leading-relaxed">{{ m.intro }}</p>
 
                 <!-- What the agent did, step by step; one line once done. -->
@@ -157,7 +178,10 @@ function parts(t: string): { text: string; bold: boolean }[] {
                     @click="fold(m.id)"
                   >
                     <Check :size="12" class="text-status-running" />{{ m.steps.length }} steps ·
-                    {{ m.steps.find((s) => /run on|ran on/i.test(s)) ?? 'done' }}
+                    {{ m.steps.find((s) => /run on|ran on/i.test(s)) ?? 'done'
+                    }}<template v-if="m.turn === 'paid'">
+                      · this turn: {{ PAID_TURN_CREDITS }} credits</template
+                    >
                     <ChevronDown :size="12" />
                   </button>
                   <ol v-else class="mar-steps" @click="!m.pending && fold(m.id)">
@@ -205,8 +229,45 @@ function parts(t: string): { text: string; bold: boolean }[] {
                   </Button>
                 </p>
 
+                <!-- Free agent turns used up: once, before the first paid
+                     turn, the agent asks (Alex 11-11). -->
+                <div v-if="m.setup === 'paid'" class="mar-card">
+                  <div class="flex items-start gap-3 p-3">
+                    <span class="mar-avatar"
+                      ><component :is="m.cancelled ? X : m.setupDone ? Check : Coins" :size="14"
+                    /></span>
+                    <span class="min-w-0 flex-1">
+                      <span class="block text-ui font-medium">{{
+                        m.cancelled
+                          ? 'Not run'
+                          : m.setupDone
+                            ? 'Using your credits'
+                            : 'Your free agent turns are used up'
+                      }}</span>
+                      <span class="block text-ui text-subtle-foreground">{{
+                        m.cancelled
+                          ? 'Nothing was spent.'
+                          : m.setupDone
+                            ? 'Agent turns use credits from now on.'
+                            : creditsOut
+                              ? "This one needs credits, and you're out. Your prompt stays."
+                              : `This one uses your credits (${shownCredits ?? '0'} left).`
+                      }}</span>
+                      <span v-if="!m.setupDone" class="mt-3 flex flex-wrap gap-2">
+                        <Button v-if="creditsOut" variant="primary" size="sm" @click="go('billing')"
+                          ><Coins :size="13" />Add credits</Button
+                        >
+                        <Button v-else variant="primary" size="sm" @click="payForTurn()"
+                          >Continue</Button
+                        >
+                        <Button variant="ghost" size="sm" @click="cancelPaidTurn()">Cancel</Button>
+                      </span>
+                    </span>
+                  </div>
+                </div>
+
                 <!-- One setup card: what's missing, and the one way past it. -->
-                <div v-if="m.setup" class="mar-card">
+                <div v-else-if="m.setup" class="mar-card">
                   <div class="flex items-start gap-3 p-3">
                     <span class="mar-avatar"
                       ><component
@@ -265,13 +326,6 @@ function parts(t: string): { text: string; bold: boolean }[] {
       </div>
 
       <div class="mar-dock">
-        <!-- Light cost note, before the first run only. -->
-        <p
-          v-if="!homeAgent.runs"
-          class="mx-auto mb-2 w-full max-w-180 px-1 text-ui text-subtle-foreground"
-        >
-          {{ costLine(activeInstance) }}
-        </p>
         <form class="mar-composer mx-auto w-full max-w-180" @submit.prevent="send()">
           <textarea
             v-model="text"
@@ -286,8 +340,9 @@ function parts(t: string): { text: string; bold: boolean }[] {
           />
           <div class="flex items-center justify-between">
             <span class="flex items-center gap-1.5 text-ui text-subtle-foreground"
-              >Runs on <MarRunOn
-            /></span>
+              >Runs on <MarRunOn /><template v-if="proto.signedIn"
+                ><span class="-ml-1" aria-hidden="true">·</span><HomeAgentTurns /></template
+            ></span>
             <button
               type="submit"
               class="mar-send"
@@ -318,6 +373,14 @@ function parts(t: string): { text: string; bold: boolean }[] {
 
 <style scoped src="../agent/agentThread.css"></style>
 <style scoped>
+/* Free agent turns: the last free one, said quietly above the reply. */
+.ha-turn-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-ui);
+  color: var(--color-subtle-foreground);
+}
 /* Route D: the chat keeps the left side; the graph takes the right.
    The column centres in the left side once it's wider than the column
    (Alex 11-11, wide screens). Closed, the chat widens back to the middle.
