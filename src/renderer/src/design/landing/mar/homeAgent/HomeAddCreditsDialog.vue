@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { ArrowUpRight } from 'lucide-vue-next'
-import { DialogDescription, DialogRoot, DialogTitle, RadioGroupItem, RadioGroupRoot } from 'reka-ui'
+import { DialogDescription, DialogRoot, DialogTitle } from 'reka-ui'
 import Button from '../../ui/Button.vue'
 import DialogContent from '../../ui/DialogContent.vue'
-import { buttonVariants } from '../../ui/button.variants'
-import { cn } from '../../ui/cn'
+import Input from '../../ui/Input.vue'
+import SegmentedControl from '../../ui/SegmentedControl.vue'
 import { toast } from '../../useProto'
 import {
   addCredits,
@@ -24,10 +24,12 @@ import {
 
 /**
  * Add credits (Alex 11-11: "adding credits is just a dialog that pops up").
- * Ported from ComfyUI_frontend main, packages/account-ui/src/billing/
- * addCredits/ (AddCreditsDialog, AmountStep, AmountField, AmountFooter,
- * OpenedStep), on Mar's DialogContent and Button. Strings from main.json
- * "addCreditsDialog"; on Desktop checkout opens in the browser.
+ * Layout, steps, behaviour and copy from ComfyUI_frontend main (packages/
+ * account-ui/src/billing/addCredits/: Dialog, AmountStep, AmountField,
+ * AmountFooter, OpenedStep; main.json "addCreditsDialog"). The look is
+ * Mar's (Alex 11-11: "have the prototype's style take over"): her
+ * DialogContent, SegmentedControl (the presets), Input, Button and tokens,
+ * laid out like her other dialogs. On Desktop checkout opens in the browser.
  */
 const open = computed({
   get: () => addCredits.open,
@@ -35,18 +37,21 @@ const open = computed({
     if (!v) closeAddCredits()
   }
 })
-const selected = computed(() =>
-  addCredits.amount.kind === 'preset' ? String(addCredits.amount.cents) : undefined
-)
-const custom = computed(() => (addCredits.amount.kind === 'custom' ? addCredits.amount.input : ''))
+// Presets: Mar's SegmentedControl; typing an amount clears the pick.
+const PRESETS = PRESETS_CENTS.map((c) => ({ value: String(c), label: dollars(c) }))
+const selected = computed({
+  get: () => (addCredits.amount.kind === 'preset' ? String(addCredits.amount.cents) : ''),
+  set: (v: string) => pickPreset(Number(v))
+})
+const custom = computed({
+  get: () => (addCredits.amount.kind === 'custom' ? addCredits.amount.input : ''),
+  set: (v: string) => typeAmount(v)
+})
 const credits = computed(() =>
   pickedCents.value === undefined
     ? '— credits'
     : `${centsToCredits(pickedCents.value).toLocaleString('en-US')} credits`
 )
-function pick(v: unknown): void {
-  if (typeof v === 'string') pickPreset(Number(v))
-}
 function reopen(): void {
   reopenCheckout()
   toast('Checkout opened in your browser')
@@ -55,164 +60,85 @@ function reopen(): void {
 
 <template>
   <DialogRoot v-model:open="open">
-    <DialogContent size="sm" class="ha-ac">
-      <div class="flex items-center px-4 pt-4 pr-12">
-        <DialogTitle class="text-ui font-medium">{{
-          addCredits.step === 'opened' ? 'Checkout opened in your browser' : 'Add credits'
-        }}</DialogTitle>
-      </div>
+    <DialogContent size="sm" class="px-6 pt-6 pb-5">
+      <DialogTitle class="pr-8 text-heading font-semibold">{{
+        addCredits.step === 'opened' ? 'Checkout opened in your browser' : 'Add credits'
+      }}</DialogTitle>
 
-      <!-- Amount (AddCreditsAmountStep + AmountField). -->
+      <!-- Amount: presets, or an amount of your own; what you get; Continue ↗. -->
       <template v-if="addCredits.step === 'amount'">
-        <div class="flex flex-col gap-4 p-4">
-          <DialogDescription class="sr-only">Pick how much to add.</DialogDescription>
-          <RadioGroupRoot
-            :model-value="selected"
-            :disabled="addCredits.opening"
-            orientation="horizontal"
-            class="grid grid-cols-4 gap-2"
-            aria-label="Add credits"
-            @update:model-value="pick"
-          >
-            <RadioGroupItem
-              v-for="c in PRESETS_CENTS"
-              :key="c"
-              :value="String(c)"
-              :class="cn(buttonVariants({ variant: 'subtle', size: 'lg' }), 'ha-ac-preset')"
-            >
-              {{ dollars(c) }}
-            </RadioGroupItem>
-          </RadioGroupRoot>
-          <div class="flex flex-col gap-2">
-            <label for="ha-ac-amount" class="text-ui text-muted-foreground"
-              >Or enter an amount</label
-            >
-            <div class="ha-ac-field" :class="amountError && 'is-error'">
-              <span class="text-muted-foreground" aria-hidden="true">$</span>
-              <input
-                id="ha-ac-amount"
-                :value="custom"
-                type="text"
-                inputmode="decimal"
-                autocomplete="off"
-                :disabled="addCredits.opening"
-                :aria-invalid="amountError ? true : undefined"
-                @input="typeAmount(($event.target as HTMLInputElement).value)"
-              />
-            </div>
-            <p class="ha-ac-error" aria-live="polite">{{ amountError }}</p>
-          </div>
-        </div>
-        <!-- AddCreditsAmountFooter: what you get, what you pay, Continue ↗. -->
-        <div class="ha-ac-foot justify-between">
+        <DialogDescription class="sr-only">Pick how much to add.</DialogDescription>
+        <SegmentedControl
+          v-model="selected"
+          :options="PRESETS"
+          variant="contained"
+          class="mt-4 grid w-full grid-cols-4 [&>*]:w-full"
+          aria-label="Amount"
+        />
+        <label class="mt-4 block text-ui text-muted-foreground" for="ha-ac-amount"
+          >Or enter an amount</label
+        >
+        <Input
+          id="ha-ac-amount"
+          v-model="custom"
+          size="lg"
+          inputmode="decimal"
+          autocomplete="off"
+          class="mt-1.5"
+          :disabled="addCredits.opening"
+          :aria-invalid="amountError ? true : undefined"
+        >
+          <template #leading><span class="text-muted-foreground">$</span></template>
+        </Input>
+        <p class="mt-1.5 min-h-5 text-ui text-status-danger" aria-live="polite">
+          {{ amountError }}
+        </p>
+        <div class="mt-3 flex items-center justify-between gap-4">
           <div class="flex min-w-0 flex-col">
-            <span class="font-semibold tabular-nums">{{ credits }}</span>
+            <span class="text-ui font-semibold tabular-nums">{{ credits }}</span>
             <span class="text-ui text-muted-foreground tabular-nums">{{
               pickedCents === undefined ? '' : `${money(pickedCents)}, paid at checkout`
             }}</span>
           </div>
           <Button
             variant="primary"
-            size="lg"
             :disabled="pickedCents === undefined"
             :aria-busy="addCredits.opening || undefined"
             @click="continueToCheckout()"
           >
-            {{ addCredits.opening ? 'Opening…' : 'Continue' }}<ArrowUpRight :size="14" />
+            {{ addCredits.opening ? 'Opening…' : 'Continue' }}<ArrowUpRight :size="13" />
           </Button>
         </div>
       </template>
 
-      <!-- Checkout open in the browser (AddCreditsOpenedStep). -->
+      <!-- Checkout is open in the browser; credits land when it's paid. -->
       <template v-else>
-        <div class="flex flex-col gap-4 p-4">
-          <DialogDescription class="text-ui text-muted-foreground">
-            Credits are added to this workspace as soon as your payment goes through.
-          </DialogDescription>
-          <dl class="ha-ac-summary">
-            <div class="flex justify-between">
-              <dt class="text-muted-foreground">Credits</dt>
-              <dd class="tabular-nums">
-                {{
-                  pickedCents === undefined
-                    ? '—'
-                    : centsToCredits(pickedCents).toLocaleString('en-US')
-                }}
-              </dd>
-            </div>
-            <div class="flex justify-between">
-              <dt class="text-muted-foreground">Amount</dt>
-              <dd class="tabular-nums">
-                {{ pickedCents === undefined ? '' : money(pickedCents) }}
-              </dd>
-            </div>
-          </dl>
-        </div>
-        <div class="ha-ac-foot justify-end">
-          <Button variant="ghost" size="lg" @click="reopen()"
-            >Reopen checkout<ArrowUpRight :size="14"
+        <DialogDescription class="mt-2 text-ui leading-relaxed text-muted-foreground">
+          Credits are added to this workspace as soon as your payment goes through.
+        </DialogDescription>
+        <dl class="mt-4 flex flex-col gap-1 rounded-control bg-secondary-background p-3 text-ui">
+          <div class="flex justify-between">
+            <dt class="text-muted-foreground">Credits</dt>
+            <dd class="tabular-nums">
+              {{
+                pickedCents === undefined
+                  ? '—'
+                  : centsToCredits(pickedCents).toLocaleString('en-US')
+              }}
+            </dd>
+          </div>
+          <div class="flex justify-between">
+            <dt class="text-muted-foreground">Amount</dt>
+            <dd class="tabular-nums">{{ pickedCents === undefined ? '' : money(pickedCents) }}</dd>
+          </div>
+        </dl>
+        <div class="mt-5 flex justify-end gap-2">
+          <Button variant="ghost" @click="reopen()"
+            >Reopen checkout<ArrowUpRight :size="13"
           /></Button>
-          <Button variant="secondary" size="lg" @click="closeAddCredits()">Close</Button>
+          <Button variant="secondary" @click="closeAddCredits()">Close</Button>
         </div>
       </template>
     </DialogContent>
   </DialogRoot>
 </template>
-
-<style scoped>
-/* The frontend's 400px dialog, in Mar's surface (DialogContent sm). */
-:global(.ha-ac) {
-  width: min(400px, 95vw) !important;
-}
-.ha-ac-preset {
-  font-size: 14px;
-  border: 1px solid transparent;
-}
-.ha-ac-preset[data-state='checked'] {
-  border-color: var(--color-base-foreground);
-}
-.ha-ac-field {
-  display: flex;
-  height: 40px;
-  align-items: center;
-  gap: 8px;
-  padding: 0 16px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-control);
-  background: var(--color-secondary-background);
-}
-.ha-ac-field:focus-within {
-  border-color: var(--color-base-foreground);
-}
-.ha-ac-field.is-error {
-  border-color: var(--color-status-danger);
-}
-.ha-ac-field input {
-  min-width: 0;
-  flex: 1;
-  background: transparent;
-  font-size: 14px;
-  outline: none;
-}
-.ha-ac-error {
-  min-height: 20px;
-  font-size: var(--text-ui);
-  color: var(--color-status-danger);
-}
-.ha-ac-foot {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 16px;
-  border-top: 1px solid var(--color-border-default);
-}
-.ha-ac-summary {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 12px;
-  border-radius: var(--radius-control);
-  background: var(--color-secondary-background);
-  font-size: var(--text-ui);
-}
-</style>

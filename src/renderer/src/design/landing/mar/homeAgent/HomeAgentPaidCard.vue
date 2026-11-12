@@ -15,7 +15,7 @@ const { m, compact = false } = defineProps<{ m: HomeAgentMessage; compact?: bool
 </script>
 
 <template>
-  <div class="mar-card" :class="compact && 'is-compact'">
+  <div class="ha-paid" :class="compact && 'is-compact'">
     <div class="flex items-start gap-3" :class="compact ? 'p-2.5' : 'p-3'">
       <span v-if="!compact" class="mar-avatar"
         ><component :is="m.cancelled ? X : m.setupDone ? Check : Coins" :size="14"
@@ -52,3 +52,16 @@ const { m, compact = false } = defineProps<{ m: HomeAgentMessage; compact?: bool
     <HomeAddCreditsDialog v-if="!m.setupDone" />
   </div>
 </template>
+
+<style scoped>
+/* Its own surface (the reviewer: in ComfyUI's panel the thread's
+   .mar-card styles don't reach it). Same look as .mar-card. */
+.ha-paid {
+  overflow: hidden;
+  border-radius: 14px;
+  background: color-mix(in oklch, var(--color-base-foreground) 5%, transparent);
+}
+.ha-paid.is-compact {
+  border-radius: 10px;
+}
+</style>
