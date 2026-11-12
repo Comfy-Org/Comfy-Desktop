@@ -62,9 +62,12 @@ export function renameChat(r: RecentRow, title: string): void {
     // find the chat by it).
     for (const tab of proto.tabs) if (tab.workflow === homeAgent.title) tab.workflow = t
     homeAgent.title = t
-  } else if (r.kind === 'kept' && savedChat.value)
+  } else if (r.kind === 'kept' && savedChat.value) {
+    // A tab it still owns follows too.
+    const old = savedChat.value.title
+    for (const tab of proto.tabs) if (tab.workflow === old) tab.workflow = t
     savedChat.value = { ...savedChat.value, title: t }
-  else {
+  } else {
     const d = demo(r.key)
     if (d) d.title = t
   }
