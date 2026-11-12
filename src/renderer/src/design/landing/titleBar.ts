@@ -19,6 +19,7 @@ import {
 import { prototypeGroups, setPrototypeOption } from './prototypeOptions'
 import { buildState, openInNewWindow } from './buildTabs'
 import { can, landingPage } from './milestones'
+import { openAgent } from './mar/homeAgent/homeAgent'
 import { appsProto, closeAppTab, libApp } from './appFlow'
 import { thumb } from './mock'
 import { marTabsOn, titleBarPicksBuild } from './mar/shell/titleTabs'
@@ -202,7 +203,11 @@ function marTabs(): Pick<TitleBarState, 'tabs' | 'tabFront' | 'runsOn' | 'agent'
       runs && titleBarPicksBuild.value
         ? { name: stateOf(runs).name, kind: kindOf(runs.id) }
         : undefined,
-    agent: can.value.agent ? proto.mode === 'agent' && proto.activeTab === 'home' : undefined
+    // Homepage Agent has Mar's Future vision agent button too (Agent entry).
+    agent:
+      can.value.agent || can.value.homeAgent
+        ? proto.mode === 'agent' && proto.activeTab === 'home'
+        : undefined
   }
 }
 
@@ -272,6 +277,7 @@ export function runTitleBarCommand(cmd: TitleBarCommand): void {
     case 'agent':
       appsProto.front = ''
       if (proto.mode === 'agent' && proto.activeTab === 'home') goIn('create', landingPage())
+      else if (can.value.homeAgent) openAgent()
       else goIn('agent', 'agent')
       proto.activeTab = 'home'
       break

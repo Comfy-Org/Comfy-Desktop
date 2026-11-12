@@ -7,6 +7,8 @@ import { marUser, setUser } from './mar/userStates/userState'
 import {
   AGENT_BLOCKS,
   AGENT_CREDITS,
+  AGENT_ENTRIES,
+  agentEntry,
   agentBlock,
   agentCredits,
   HANDOFF_ROUTES,
@@ -53,6 +55,10 @@ const composer = computed({
 const agentCreditsState = computed({
   get: () => agentCredits.value as string,
   set: (v) => (agentCredits.value = v as typeof agentCredits.value)
+})
+const agentEntryAt = computed({
+  get: () => agentEntry.at as string,
+  set: (v) => (agentEntry.at = v as typeof agentEntry.at)
 })
 const agentState = computed({
   get: () => agentBlock.value as string,
@@ -115,6 +121,13 @@ export const prototypeGroups = computed<PrototypeGroup[]>(() =>
       label: 'Composer',
       model: composer,
       options: COMPOSERS
+    },
+    // Alex 11-11: where the way into the agent sits.
+    can.value.homeAgent && {
+      key: 'agentEntry',
+      label: 'Agent entry',
+      model: agentEntryAt,
+      options: AGENT_ENTRIES
     },
     can.value.homeAgent && {
       key: 'agentState',

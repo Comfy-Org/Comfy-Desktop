@@ -53,6 +53,8 @@ import { can, hidesRecents } from '../../milestones'
 import { search } from '../../mar/search/search'
 import { openPageMenu } from '../../mar/shell/pageMenu'
 import { marNav, marPanelsOn } from '../../mar/shell/marShell'
+import { AgentChat } from '../../mar/icons/agentChat'
+import { agentEntry, openAgent } from '../../mar/homeAgent/homeAgent'
 
 /**
  * Navigation for one lens. Create: make things. Build: ship them as an API.
@@ -221,6 +223,16 @@ const buildRowActive = (page: Page): boolean => proto.activeTab === 'home' && pr
 const railOn = computed(() => marPanelsOn.value && marNav.collapsed)
 const RAIL_TOOLTIP_DELAY_MS = 100
 
+// Milestone 12 · Prototype menu › Agent entry: an Agent row in Create.
+const agentRow = computed(() =>
+  mode !== 'create' || !can.value.homeAgent
+    ? null
+    : agentEntry.at === 'row'
+      ? 'top'
+      : agentEntry.at === 'rowLow'
+        ? 'low'
+        : null
+)
 // In a workflow (Sidebar navigation) no launcher page is current.
 const active = (i: Item): boolean =>
   proto.activeTab === 'home' &&
@@ -262,6 +274,29 @@ function open(i: Item): void {
           <span class="sidebar-label text-left">Search</span>
         </Button>
       </Tooltip>
+      <!-- Homepage Agent · Agent entry › Sidebar, below Learn: before Assets. -->
+      <Tooltip
+        v-if="agentRow === 'low' && i.label === 'Assets'"
+        content="Agent"
+        side="right"
+        :delay="RAIL_TOOLTIP_DELAY_MS"
+        :disabled="!railOn"
+      >
+        <Button
+          variant="ghost"
+          :aria-current="proto.mode === 'agent' ? 'page' : undefined"
+          :class="
+            cn(
+              'h-8 w-full justify-start gap-2.5 px-3 text-ui font-normal',
+              proto.mode === 'agent' && 'bg-secondary-background-hover text-base-foreground'
+            )
+          "
+          @click="openAgent()"
+        >
+          <AgentChat :size="15" />
+          <span class="sidebar-label text-left">Agent</span>
+        </Button>
+      </Tooltip>
       <div
         v-if="i.section && railOn"
         role="separator"
@@ -300,6 +335,29 @@ function open(i: Item): void {
           <component :is="i.icon" :size="15" />
           <span class="sidebar-label text-left">{{ i.label }}</span>
           <SquareArrowOutUpRight v-if="i.href" :size="12" class="text-subtle-foreground" />
+        </Button>
+      </Tooltip>
+      <!-- Homepage Agent · Agent entry › Sidebar row (default): under Home. -->
+      <Tooltip
+        v-if="agentRow === 'top' && idx === 0"
+        content="Agent"
+        side="right"
+        :delay="RAIL_TOOLTIP_DELAY_MS"
+        :disabled="!railOn"
+      >
+        <Button
+          variant="ghost"
+          :aria-current="proto.mode === 'agent' ? 'page' : undefined"
+          :class="
+            cn(
+              'h-8 w-full justify-start gap-2.5 px-3 text-ui font-normal',
+              proto.mode === 'agent' && 'bg-secondary-background-hover text-base-foreground'
+            )
+          "
+          @click="openAgent()"
+        >
+          <AgentChat :size="15" />
+          <span class="sidebar-label text-left">Agent</span>
         </Button>
       </Tooltip>
     </template>

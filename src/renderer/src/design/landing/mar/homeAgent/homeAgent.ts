@@ -188,6 +188,17 @@ watch(
   { immediate: true }
 )
 
+/** Prototype menu › Agent entry (Alex 11-11): where the way into the agent
+ *  sits. Mar's milestone 11 top-bar button always; a sidebar row under Home
+ *  (default) or after Learn. */
+export type AgentEntry = 'top' | 'row' | 'rowLow'
+export const AGENT_ENTRIES: { value: AgentEntry; label: string }[] = [
+  { value: 'top', label: 'Top bar' },
+  { value: 'row', label: 'Sidebar row' },
+  { value: 'rowLow', label: 'Sidebar, below Learn' }
+]
+export const agentEntry = reactive({ at: 'row' as AgentEntry })
+
 /** Agent state, read from (and written to) the prototype's shared data, so
  *  the sidebar, Run on and Builds all agree. */
 export const agentBlock = computed<AgentBlock>({
@@ -527,6 +538,13 @@ export function newHomeAgentChat(): void {
   const kept = snapshot()
   if (kept) savedChat.value = kept
   resetHomeAgent()
+}
+
+/** The Agent entry (sidebar row or top bar): the latest chat (the open
+ *  one, else the kept one), else the empty New chat state. */
+export function openAgent(): void {
+  if (!homeAgent.messages.length && savedChat.value) return openSavedChat()
+  goFullScreen()
 }
 
 /** Recent › ⋯ › Archive or Delete on the open chat: it goes (not to
