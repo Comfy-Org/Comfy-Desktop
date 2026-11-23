@@ -37,7 +37,7 @@ function handler(channel: string): IpcHandler {
 
 function register(settled: Promise<unknown> = new Promise(() => {})) {
   const process = {
-    decide: vi.fn(),
+    search: vi.fn(),
     prepare: vi.fn(async () => undefined),
     download: vi.fn(async () => undefined),
     downloadInBackground: vi.fn(async () => true),

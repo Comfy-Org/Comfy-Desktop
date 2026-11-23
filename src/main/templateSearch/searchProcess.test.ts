@@ -134,15 +134,16 @@ describe('rememberOnceFound', () => {
 describe('parseSupports', () => {
   const line = JSON.stringify({
     event: 'supports',
-    sidecar: '0.1.0',
-    protocol: 1,
-    accepts: { major: 1, min_minor: 0 }
+    sidecar: '0.4.0',
+    protocol: 2,
+    accepts: { major: 2, min_minor: 0 },
+    routes: ['/api/search']
   })
 
-  it('reads the sidecar version and the bundle versions it accepts from its last line', () => {
+  it('reads the program version and the search data versions it accepts from its last line', () => {
     expect(parseSupports(`a warning\n${line}\n`)).toEqual({
-      sidecar: '0.1.0',
-      major: 1,
+      sidecar: '0.4.0',
+      major: 2,
       minMinor: 0
     })
   })

@@ -2,19 +2,19 @@ import { spawn, type ChildProcess, type SpawnOptions } from 'child_process'
 import { killProcessTree } from '../lib/process'
 import { asRecord } from './json'
 
-export const SIDECAR_PROTOCOL = 1
+export const SIDECAR_PROTOCOL = 2
 const READY_TIMEOUT_MS = 60_000
 const STOP_GRACE_MS = 3_000
 const MAX_LINE_BYTES = 64 * 1024
 
 export type SidecarProblem =
-  'runtime_unsupported' | 'bundle_incompatible' | 'bundle_invalid' | 'failed'
+  'runtime_unsupported' | 'incompatible' | 'bundle_invalid' | 'failed'
 
 export const RUNTIME_UNSUPPORTED_EXIT = 3
 
 const PROBLEM_BY_EXIT_CODE: Record<number, SidecarProblem> = {
   [RUNTIME_UNSUPPORTED_EXIT]: 'runtime_unsupported',
-  4: 'bundle_incompatible',
+  4: 'incompatible',
   5: 'bundle_invalid'
 }
 
@@ -42,18 +42,18 @@ export type SpawnSidecar = (
 export interface SidecarLaunch {
   python: string
   pyz: string
-  bundleDir: string
+  dataDir: string
   cacheDir: string
   verify: boolean
 }
 
-export function sidecarArgs({ pyz, bundleDir, cacheDir, verify }: SidecarLaunch): string[] {
+export function sidecarArgs({ pyz, dataDir, cacheDir, verify }: SidecarLaunch): string[] {
   return [
     '-I',
     '-B',
     pyz,
-    '--bundle',
-    bundleDir,
+    '--data',
+    dataDir,
     '--cache-dir',
     cacheDir,
     ...(verify ? ['--verify'] : [])
@@ -64,14 +64,17 @@ export function problemForExit(code: number | null): SidecarProblem {
   return (code !== null && PROBLEM_BY_EXIT_CODE[code]) || 'failed'
 }
 
-export function parseReadyLine(line: string): SidecarReady | null {
+export const OTHER_PROTOCOL = 'other_protocol'
+
+export function parseReadyLine(line: string): SidecarReady | typeof OTHER_PROTOCOL | null {
   let event: Record<string, unknown> | null
   try {
     event = asRecord(JSON.parse(line))
   } catch {
     return null
   }
-  if (event?.event !== 'ready' || event.protocol !== SIDECAR_PROTOCOL) return null
+  if (event?.event !== 'ready') return null
+  if (event.protocol !== SIDECAR_PROTOCOL) return OTHER_PROTOCOL
   const { port, token } = event
   if (typeof port !== 'number' || !Number.isInteger(port) || port <= 0 || port > 65535) return null
   if (typeof token !== 'string' || token.length < 32) return null
@@ -156,9 +159,13 @@ export async function startSidecar(
   signal?.addEventListener('abort', onAbort, { once: true })
   const ready = parseReadyLine((await firstLine(proc, readyTimeoutMs)) ?? '')
   signal?.removeEventListener('abort', onAbort)
-  if (!ready || signal?.aborted) {
+  if (!ready || ready === OTHER_PROTOCOL || signal?.aborted) {
     await stop()
-    return { ok: false, problem: signal?.aborted ? 'failed' : problemForExit(proc.exitCode) }
+    if (signal?.aborted) return { ok: false, problem: 'failed' }
+    return {
+      ok: false,
+      problem: ready === OTHER_PROTOCOL ? 'incompatible' : problemForExit(proc.exitCode)
+    }
   }
   proc.stdout?.resume()
   return {
