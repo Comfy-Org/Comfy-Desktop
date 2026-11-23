@@ -82,7 +82,7 @@ function fakes(
 ) {
   return {
     process: {
-      decide: vi.fn(),
+      search: vi.fn(),
       prepare: vi.fn(async () => undefined),
       download: vi.fn(async () => undefined),
       downloadInBackground: vi.fn(async () => true),
