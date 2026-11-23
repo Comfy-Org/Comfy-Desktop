@@ -50,7 +50,9 @@ describe('parseReadyLine', () => {
   })
 
   it('reads whether its search data lists the partner templates', () => {
-    expect(parseReadyLine(JSON.stringify({ ...READY, partner: true }))?.partner).toBe(true)
+    expect(parseReadyLine(JSON.stringify({ ...READY, partner: true }))).toMatchObject({
+      partner: true
+    })
   })
 
   it.each([
