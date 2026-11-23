@@ -1259,6 +1259,7 @@ function posterAnswer(): TemplateSearchResponse {
           templateId: 'poster_template',
           title: 'Poster',
           thumbnailUrl: null,
+          category: null,
           partner: false,
           needsDownload: false,
           needsAgreement: false,

@@ -23,20 +23,25 @@ interface IndexedTemplate {
   name: string
   title: string
   mediaSubtype: string
+  category: string | null
 }
 
 export function indexedTemplates(index: unknown): IndexedTemplate[] {
   const found: IndexedTemplate[] = []
-  for (const category of Array.isArray(index) ? index : []) {
-    const templates = asRecord(category)?.templates
-    for (const item of Array.isArray(templates) ? templates : []) {
-      const template = asRecord(item)
+  for (const item of Array.isArray(index) ? index : []) {
+    const category = asRecord(item)
+    const categoryTitle =
+      typeof category?.title === 'string' && category.title ? category.title : null
+    const templates = category?.templates
+    for (const entry of Array.isArray(templates) ? templates : []) {
+      const template = asRecord(entry)
       if (typeof template?.name !== 'string' || !template.name) continue
       found.push({
         name: template.name,
         title:
           typeof template.title === 'string' && template.title ? template.title : template.name,
-        mediaSubtype: typeof template.mediaSubtype === 'string' ? template.mediaSubtype : 'webp'
+        mediaSubtype: typeof template.mediaSubtype === 'string' ? template.mediaSubtype : 'webp',
+        category: categoryTitle
       })
     }
   }
@@ -100,7 +105,8 @@ export async function readBuildTemplates(
   for (const template of templates) {
     labels.set(template.name, {
       title: template.title,
-      thumbnailUrl: thumbnailUrlFor(template.name, template.mediaSubtype)
+      thumbnailUrl: thumbnailUrlFor(template.name, template.mediaSubtype),
+      category: template.category
     })
   }
   return {

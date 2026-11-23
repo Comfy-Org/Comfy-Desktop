@@ -87,7 +87,10 @@ function setup(
       templatesDir: '/sp/local-1/comfyui_workflow_templates/templates',
       models: [MODEL],
       labels: new Map([
-        ['poster_template', { title: 'Bake sale poster', thumbnailUrl: 'https://t/p.webp' }]
+        [
+          'poster_template',
+          { title: 'Bake sale poster', thumbnailUrl: 'https://t/p.webp', category: 'Image' }
+        ]
       ])
     })
   )
@@ -131,6 +134,7 @@ describe('createDesktopSearch', () => {
             templateId: 'poster_template',
             title: 'Bake sale poster',
             thumbnailUrl: 'https://t/p.webp',
+            category: 'Image',
             best: true
           },
           { templateId: 'mural_template', needsDownload: true, downloadBytes: 18_000_000_000 }
