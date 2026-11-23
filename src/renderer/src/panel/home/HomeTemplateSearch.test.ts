@@ -39,19 +39,19 @@ function candidate(
     templateId,
     title: `${templateId} title`,
     thumbnailUrl: null,
-    family: null,
     partner: false,
     needsDownload: false,
-    score: 0.92,
-    calibrated: null,
-    belowThreshold: false,
+    needsAgreement: false,
     needs: [],
+    fit: 0.92,
+    best: false,
+    nearMatch: false,
     downloadBytes: null,
     ...over
   }
 }
 
-const POSTER = candidate('poster_template')
+const POSTER = candidate('poster_template', { best: true })
 const BANNER = candidate('banner_template')
 const MURAL = candidate('mural_template', { needsDownload: true })
 const PARTNER_POSTER = candidate('api_poster_template', { partner: true })
@@ -60,14 +60,12 @@ function answer(result: Partial<TemplateSearchResult>): TemplateSearchResponse {
   return {
     kind: 'result',
     result: {
-      outcome: 'template',
-      reply: null,
-      run: [],
-      download: [],
+      answer: 'templates',
+      results: [],
       alsoTry: [],
-      more: [],
+      lookup: false,
+      dataVersion: '2.3.0',
       partnerSwitch: false,
-      matched: null,
       partnersShown: true,
       ...result
     }
@@ -82,7 +80,7 @@ beforeAll(() => browserPage.viewport(1440, 900))
 
 beforeEach(() => {
   vi.clearAllMocks()
-  searchTemplates.mockResolvedValue(answer({ run: [POSTER, BANNER], download: [MURAL] }))
+  searchTemplates.mockResolvedValue(answer({ results: [POSTER, BANNER, MURAL] }))
   openTemplateInBuild.mockResolvedValue('launch')
   prepare.mockResolvedValue()
   download.mockResolvedValue()
@@ -171,9 +169,9 @@ function page(wrapper: Wrapper): HTMLElement {
 }
 
 describe('HomeTemplateSearch results', () => {
-  it('lists the templates to run, then the ones to download, then Also try', async () => {
+  it("lists the results in the search's order, then Also try", async () => {
     searchTemplates.mockResolvedValue(
-      answer({ run: [POSTER], download: [MURAL], alsoTry: [candidate('card_template')] })
+      answer({ results: [POSTER, MURAL], alsoTry: [candidate('card_template')] })
     )
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a poster for a bake sale')
@@ -184,15 +182,15 @@ describe('HomeTemplateSearch results', () => {
       'card_template title'
     ])
     expect(wrapper.findAll('[role="option"]').map((row) => row.attributes('data-testid'))).toEqual([
-      'home-template-search-row-run',
-      'home-template-search-row-download',
+      'home-template-search-row-result',
+      'home-template-search-row-result',
       'home-template-search-row-also'
     ])
   })
 
   it('labels partner templates, and marks a template that needs a download', async () => {
     searchTemplates.mockResolvedValue(
-      answer({ run: [candidate('api_poster', { partner: true })], download: [MURAL] })
+      answer({ results: [candidate('api_poster', { partner: true }), MURAL] })
     )
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a poster')
@@ -207,68 +205,52 @@ describe('HomeTemplateSearch results', () => {
     )
   })
 
-  it('shows the calibrated match as a percentage, and the level word alone without one', async () => {
+  it('shows the fit as a percentage, and no match figure for a result without one', async () => {
     searchTemplates.mockResolvedValue(
       answer({
-        run: [candidate('calibrated', { calibrated: 0.734 }), candidate('raw', { score: 0.6 })]
+        results: [candidate('scored', { fit: 0.734 }), candidate('titled', { fit: null })]
       })
     )
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a poster')
 
-    const matches = wrapper
-      .findAll('[data-testid="home-template-search-match"]')
-      .map((b) => b.text())
-    expect(matches).toEqual(['73% match', 'Good match'])
+    const [scored, titled] = wrapper.findAll('[role="option"]')
+    expect(scored!.get('[data-testid="home-template-search-match"]').text()).toBe('73% match')
+    expect(titled!.find('[data-testid="home-template-search-match"]').exists()).toBe(false)
   })
 
-  it('greys out a template below the bar and calls it a weaker match', async () => {
+  it('greys out a near match', async () => {
     searchTemplates.mockResolvedValue(
-      answer({ run: [POSTER], alsoTry: [candidate('weak', { belowThreshold: true, score: 0.3 })] })
+      answer({ results: [POSTER], alsoTry: [candidate('weak', { nearMatch: true, fit: 0.3 })] })
     )
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a poster')
 
     const weak = wrapper.findAll('[role="option"]')[1]!
     expect(weak.attributes('data-weak')).toBe('true')
-    expect(weak.get('[data-testid="home-template-search-match"]').text()).toBe('Weaker match')
+    expect(weak.get('[data-testid="home-template-search-match"]').text()).toBe('30% match')
   })
 
-  it('leaves out matches below the bar under 5%, judged on the calibrated value when there is one', async () => {
+  it('leaves out near matches under 5%', async () => {
     searchTemplates.mockResolvedValue(
       answer({
-        run: [POSTER],
+        results: [POSTER],
         alsoTry: [
-          candidate('raw_high_calibrated_low', {
-            belowThreshold: true,
-            score: 0.3,
-            calibrated: 0.02
-          }),
-          candidate('raw_low', { belowThreshold: true, score: 0.02 }),
-          candidate('raw_low_calibrated_high', {
-            belowThreshold: true,
-            score: 0.02,
-            calibrated: 0.3
-          }),
-          candidate('clears_with_low_score', { score: 0.01 })
+          candidate('near_low', { nearMatch: true, fit: 0.02 }),
+          candidate('near_ok', { nearMatch: true, fit: 0.3 })
         ]
       })
     )
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a poster')
 
-    expect(rowTitles(wrapper)).toEqual([
-      'poster_template title',
-      'raw_low_calibrated_high title',
-      'clears_with_low_score title'
-    ])
+    expect(rowTitles(wrapper)).toEqual(['poster_template title', 'near_ok title'])
   })
 
-  it('shows run and download cards in one grid, with only Also try set apart, and marks only partner templates as partner', async () => {
+  it('shows every result in one grid, with only Also try set apart, and marks only partner templates as partner', async () => {
     searchTemplates.mockResolvedValue(
       answer({
-        run: [POSTER, candidate('api_poster', { partner: true })],
-        download: [MURAL],
+        results: [POSTER, candidate('api_poster', { partner: true }), MURAL],
         alsoTry: [candidate('card_template'), candidate('flyer_template')]
       })
     )
@@ -285,17 +267,6 @@ describe('HomeTemplateSearch results', () => {
     expect(partnerRows.map((row) => row.find('.font-medium').text())).toEqual(['api_poster title'])
   })
 
-  it('calls a strong uncalibrated match strong, and shows no match for a result without a score', async () => {
-    searchTemplates.mockResolvedValue(
-      answer({ run: [candidate('strong', { score: 0.9 }), candidate('unscored', { score: null })] })
-    )
-    const wrapper = mountSearch()
-    await searchFor(wrapper, 'a poster')
-    const [strong, unscored] = wrapper.findAll('[role="option"]')
-    expect(strong!.get('[data-testid="home-template-search-match"]').text()).toBe('Strong match')
-    expect(unscored!.find('[data-testid="home-template-search-match"]').exists()).toBe(false)
-  })
-
   it('says it is finding templates while a search runs', async () => {
     searchTemplates.mockReturnValueOnce(new Promise(() => {}))
     const wrapper = mountSearch()
@@ -305,14 +276,10 @@ describe('HomeTemplateSearch results', () => {
     expect(notice(wrapper)).toContain('Finding templates')
   })
 
-  it('shows the template family under its title', async () => {
-    searchTemplates.mockResolvedValue(answer({ run: [candidate('poster', { family: 'Image' })] }))
-    const wrapper = mountSearch()
-    await searchFor(wrapper, 'a poster')
-    expect(wrapper.get('[role="option"]').text()).toContain('Image')
-  })
-
-  it('marks the first template the search chose as the best match', async () => {
+  it('marks the result the search tags as the best match', async () => {
+    searchTemplates.mockResolvedValue(
+      answer({ results: [candidate('poster', { best: true }), BANNER] })
+    )
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a poster')
     const best = wrapper.findAll('[data-testid="home-template-search-best"]')
@@ -325,84 +292,36 @@ describe('HomeTemplateSearch results', () => {
     ).toBe(true)
   })
 
-  it('marks the first download as the best match when the answer is to download one', async () => {
-    searchTemplates.mockResolvedValue(
-      answer({ outcome: 'download', run: [BANNER], download: [MURAL] })
-    )
-    const wrapper = mountSearch()
-    await searchFor(wrapper, 'a mural')
-    const [mural, banner] = wrapper.findAll('[role="option"]')
-    expect(mural!.find('[data-testid="home-template-search-best"]').exists()).toBe(true)
-    expect(banner!.find('[data-testid="home-template-search-best"]').exists()).toBe(false)
-  })
-
-  it('shows every card of a model-name lookup under the names it matched, with no match figure or best match', async () => {
-    const unscored = (id: string, over: Partial<TemplateSearchCandidate> = {}) =>
-      candidate(id, { score: null, ...over })
+  it('shows a model-name lookup under the words typed, with no match figure or best match', async () => {
     searchTemplates.mockResolvedValue(
       answer({
-        matched: ['qwen 2.1', 'kling'],
-        reply: 'This needs Qwen 2.1, which is not installed here.',
-        run: [unscored('qwen_a'), unscored('qwen_b')],
-        download: [unscored('kling_a', { needsDownload: true })]
-      })
-    )
-    const wrapper = mountSearch()
-    await searchFor(wrapper, 'qwen 2.1 kling')
-    expect(wrapper.get('h2').text()).toBe('Templates for qwen 2.1 and kling')
-    expect(rowTitles(wrapper)).toEqual(['qwen_a title', 'qwen_b title', 'kling_a title'])
-    expect(wrapper.find('[data-testid="home-template-search-match"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="home-template-search-best"]').exists()).toBe(false)
-    expect(wrapper.get('[role="option"][aria-selected="true"]').text()).toContain('qwen_a title')
-    expect(wrapper.find('[data-testid="home-template-search-reply"]').exists()).toBe(false)
-  })
-
-  it('shows the reply of a model-name lookup that lists nothing', async () => {
-    searchTemplates.mockResolvedValue(
-      answer({
-        outcome: 'unsat',
-        matched: ['kling 9'],
-        reply: "kling 9 isn't one of the templates here."
-      })
-    )
-    const wrapper = mountSearch()
-    await searchFor(wrapper, 'kling 9')
-    expect(wrapper.get('[data-testid="home-template-search-reply"]').text()).toBe(
-      "kling 9 isn't one of the templates here."
-    )
-  })
-
-  it('leads a model-name lookup with the card the search puts first, even a download, with no best match', async () => {
-    searchTemplates.mockResolvedValue(
-      answer({
-        outcome: 'download',
-        matched: ['wan 2.2'],
-        reply: 'This needs Wan 2.2, which is not installed here.',
-        run: [candidate('wan_installed', { score: null })],
-        download: [candidate('wan_lead', { score: null, needsDownload: true })]
+        lookup: true,
+        results: [
+          candidate('wan_a', { fit: null }),
+          candidate('wan_b', { fit: null, needsDownload: true })
+        ]
       })
     )
     const wrapper = mountSearch()
     await searchFor(wrapper, 'wan 2.2')
-    expect(rowTitles(wrapper)).toEqual(['wan_lead title', 'wan_installed title'])
+    expect(wrapper.get('h2').text()).toBe('Templates for wan 2.2')
+    expect(rowTitles(wrapper)).toEqual(['wan_a title', 'wan_b title'])
+    expect(wrapper.find('[data-testid="home-template-search-match"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="home-template-search-best"]').exists()).toBe(false)
+    expect(wrapper.get('[role="option"][aria-selected="true"]').text()).toContain('wan_a title')
     expect(wrapper.find('[data-testid="home-template-search-reply"]').exists()).toBe(false)
   })
 
-  it('lets the heading row grow with a long list of names instead of running into the cards', async () => {
+  it('lets the heading row grow with a long lookup instead of running into the cards', async () => {
     searchTemplates.mockResolvedValue(
-      answer({
-        matched: ['qwen 2.1', 'kling', 'wan 2.2', 'flux 2 klein', 'ltx 2', 'hunyuan 3', 'seedance'],
-        run: [candidate('qwen_a', { score: null })],
-        partnerSwitch: true
-      })
+      answer({ lookup: true, results: [candidate('qwen_a', { fit: null })], partnerSwitch: true })
     )
     const wrapper = mountSearch()
     page(wrapper).style.width = '400px'
-    await searchFor(wrapper, 'qwen 2.1 kling')
+    await searchFor(wrapper, 'qwen 2.1 kling wan 2.2 flux 2 klein ltx 2 hunyuan 3 seedance')
     const heading = wrapper.get('h2').element.getBoundingClientRect()
     const row = wrapper.get('h2').element.parentElement!.getBoundingClientRect()
-    expect(heading.height, 'the names wrap').toBeGreaterThan(24)
+    expect(heading.height, 'the words wrap').toBeGreaterThan(24)
     expect(heading.top, 'the heading starts inside its row').toBeGreaterThanOrEqual(row.top - 0.5)
     expect(heading.bottom, 'the heading ends inside its row').toBeLessThanOrEqual(row.bottom + 0.5)
     expect(
@@ -410,19 +329,18 @@ describe('HomeTemplateSearch results', () => {
     ).toBeGreaterThanOrEqual(heading.bottom)
   })
 
-  it('says which files a template needs, one chip per kind', async () => {
+  it('says which kinds of file a template needs, one chip per kind', async () => {
     searchTemplates.mockResolvedValue(
       answer({
-        matched: ['wan 2.2'],
-        run: [
-          candidate('flf', { score: null, needs: ['image', 'image'] }),
-          candidate('v2v', { score: null, needs: ['video', 'audio'] }),
-          candidate('t2v', { score: null })
+        results: [
+          candidate('flf', { needs: ['image'] }),
+          candidate('v2v', { needs: ['video', 'audio'] }),
+          candidate('t2v')
         ]
       })
     )
     const wrapper = mountSearch()
-    await searchFor(wrapper, 'wan 2.2')
+    await searchFor(wrapper, 'a video from my photo')
     expect(
       wrapper
         .findAll('[role="option"]')
@@ -431,141 +349,103 @@ describe('HomeTemplateSearch results', () => {
             .findAll('[data-testid="home-template-search-needs-input"]')
             .map((chip) => chip.text())
         )
-    ).toEqual([['Needs 2 images'], ['Needs a video', 'Needs audio'], []])
+    ).toEqual([['Needs an image'], ['Needs a video', 'Needs audio'], []])
   })
 
-  it("puts the best match's whole family first when the answer is to download it", async () => {
+  it('says when a download needs a sign-in, beside the download tag', async () => {
     searchTemplates.mockResolvedValue(
       answer({
-        outcome: 'download',
-        run: [candidate('poster', { family: 'poster' })],
-        download: [candidate('mural', { family: 'mural', needsDownload: true })],
-        more: [
-          candidate('poster_b', { family: 'poster' }),
-          candidate('mural_b', { family: 'mural' })
-        ]
-      })
-    )
-    const wrapper = mountSearch()
-    await searchFor(wrapper, 'a mural')
-    expect(rowTitles(wrapper)).toEqual([
-      'mural title',
-      'mural_b title',
-      'poster title',
-      'poster_b title'
-    ])
-    expect(wrapper.get('[role="option"][aria-selected="true"]').text()).toContain('mural title')
-  })
-
-  it("follows each family's cards with its further templates, marking the ones that need a download", async () => {
-    searchTemplates.mockResolvedValue(
-      answer({
-        run: [candidate('poster', { family: 'poster' }), candidate('banner', { family: 'banner' })],
-        download: [candidate('mural', { family: 'mural', needsDownload: true })],
-        more: [
-          candidate('poster_b', { family: 'poster' }),
-          candidate('banner_b', { family: 'banner', needsDownload: true }),
-          candidate('mural_b', { family: 'mural' })
+        results: [
+          candidate('gated', { needsDownload: true, needsAgreement: true }),
+          candidate('open', { needsDownload: true })
         ]
       })
     )
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a poster')
-    expect(rowTitles(wrapper)).toEqual([
-      'poster title',
-      'poster_b title',
-      'banner title',
-      'banner_b title',
-      'mural title',
-      'mural_b title'
-    ])
-    const cards = wrapper.findAll('[role="option"]')
-    expect(cards[3]!.find('[data-testid="home-template-search-needs-download"]').exists()).toBe(
-      true
-    )
-    const matchShown = cards.map((card) =>
-      card.find('[data-testid="home-template-search-match"]').exists()
-    )
-    expect(matchShown, 'the search scores families, so only the family pick shows it').toEqual([
-      true,
-      false,
-      true,
-      false,
-      true,
-      false
-    ])
+    expect(
+      wrapper
+        .findAll('[role="option"]')
+        .map((card) =>
+          card.find('[data-testid="home-template-search-needs-agreement"]').exists()
+            ? card.get('[data-testid="home-template-search-needs-agreement"]').text()
+            : null
+        )
+    ).toEqual(['Needs sign-in to download', null])
   })
 
-  it("keeps a family's open template right after its pick, ahead of the next family, with the match figure on the pick only", async () => {
+  it('shows the match figure only where it changes from the card before', async () => {
     searchTemplates.mockResolvedValue(
       answer({
-        run: [
-          candidate('api_gpt', { partner: true, family: 'graphic' }),
-          candidate('api_nano', { partner: true, family: 'stylised' })
-        ],
-        download: [
-          candidate('mural', { needsDownload: true }),
-          candidate('qwen', { family: 'graphic', needsDownload: true }),
-          candidate('krea', { family: 'stylised', needsDownload: true }),
-          candidate('flyer', { family: 'flyer', needsDownload: true }),
-          candidate('zine', { needsDownload: true })
+        results: [
+          candidate('api_gpt', { partner: true, fit: 0.96, best: true }),
+          candidate('qwen', { fit: 0.96, needsDownload: true }),
+          candidate('poster_b', { fit: 0.96 }),
+          candidate('banner', { fit: 0.7 }),
+          candidate('banner_b', { fit: 0.7 }),
+          candidate('titled', { fit: null })
         ]
       })
     )
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a poster')
-    expect(rowTitles(wrapper), 'cards with no family keep their place').toEqual([
-      'api_gpt title',
-      'qwen title',
-      'api_nano title',
-      'krea title',
-      'mural title',
-      'flyer title',
-      'zine title'
-    ])
     expect(
       wrapper
         .findAll('[role="option"]')
         .map((card) => card.find('[data-testid="home-template-search-match"]').exists())
-    ).toEqual([true, false, true, false, true, true, true])
+    ).toEqual([true, false, false, true, false, false])
   })
 
-  it('shows the reply and suggestions, with nothing marked best, when the request needs the agent', async () => {
-    searchTemplates.mockResolvedValue(
-      answer({ outcome: 'agent', reply: 'This needs the agent.', run: [BANNER], alsoTry: [POSTER] })
-    )
-    const wrapper = mountSearch()
-    await searchFor(wrapper, 'edit my last video')
-    expect(wrapper.get('[data-testid="home-template-search-reply"]').text()).toBe(
-      'This needs the agent.'
-    )
-    expect(rowTitles(wrapper)).toEqual(['banner_template title', 'poster_template title'])
-    expect(wrapper.find('[data-testid="home-template-search-best"]').exists()).toBe(false)
+  it.each([
+    ['agent', 'No single template does all of this.'],
+    ['not_a_request', 'Describe what you want to make, like a poster or a short video.'],
+    ['nothing_fits', 'No template fits this closely.']
+  ] as const)(
+    'says what the %s answer means, and shows its near matches in the main grid',
+    async (kind, text) => {
+      searchTemplates.mockResolvedValue(
+        answer({
+          answer: kind,
+          results: [
+            candidate('banner_template', { nearMatch: true, fit: 0.4 }),
+            candidate('poster_template', { nearMatch: true, fit: 0.3 })
+          ]
+        })
+      )
+      const wrapper = mountSearch()
+      await searchFor(wrapper, 'edit my last video')
+      expect(wrapper.get('[data-testid="home-template-search-reply"]').text()).toBe(text)
+      expect(rowTitles(wrapper)).toEqual(['banner_template title', 'poster_template title'])
+      expect(
+        wrapper.findAll('[role="option"]').map((row) => row.attributes('data-testid'))
+      ).toEqual(['home-template-search-row-result', 'home-template-search-row-result'])
+      expect(wrapper.find('[data-testid="home-template-search-best"]').exists()).toBe(false)
 
-    await input(wrapper).trigger('keydown', { key: 'Enter' })
-    await flushPromises()
-    expect(opened()).toEqual(['banner_template'])
-  })
+      await input(wrapper).trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+      expect(opened()).toEqual(['banner_template'])
+    }
+  )
 
-  it('shows only the reply for input the search cannot use', async () => {
-    searchTemplates.mockResolvedValue(
-      answer({ outcome: 'bad_input', reply: 'Say what you want to make.', alsoTry: [POSTER] })
-    )
+  it('says what an answer means even when it lists nothing', async () => {
+    searchTemplates.mockResolvedValue(answer({ answer: 'not_a_request' }))
     const wrapper = mountSearch()
     await searchFor(wrapper, 'asdf')
     expect(wrapper.get('[data-testid="home-template-search-reply"]').text()).toBe(
-      'Say what you want to make.'
+      'Describe what you want to make, like a poster or a short video.'
     )
     expect(wrapper.findAll('[role="option"]')).toHaveLength(0)
+    expect(wrapper.find('[data-testid="home-template-search-no-match"]').exists()).toBe(false)
   })
 
-  it('says nothing fits when the search finds nothing and has no reply', async () => {
-    searchTemplates.mockResolvedValue(answer({ outcome: 'unsat' }))
+  it('says nothing fits when a templates answer lists nothing', async () => {
+    searchTemplates.mockResolvedValue(answer({ results: [] }))
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a sculpture made of fog')
     expect(wrapper.get('[data-testid="home-template-search-no-match"]').text()).toBe(
       'No template fits this yet.'
     )
+    expect(wrapper.find('[data-testid="home-template-search-reply"]').exists()).toBe(false)
   })
 
   it('says the search is not answering when it fails', async () => {
@@ -639,20 +519,9 @@ describe('HomeTemplateSearch opening a template', () => {
     expect(opened()).toEqual(['poster_template'])
   })
 
-  it('starts on the best match when the answer is to download one', async () => {
-    searchTemplates.mockResolvedValue(
-      answer({ outcome: 'download', run: [BANNER], download: [MURAL] })
-    )
-    const wrapper = mountSearch()
-    await searchFor(wrapper, 'a mural')
-    await input(wrapper).trigger('keydown', { key: 'Enter' })
-    await flushPromises()
-    expect(opened()).toEqual(['mural_template'])
-  })
-
   it('moves the highlight up from the first row of cards to the nearest card of the last', async () => {
     const five = ['a', 'b', 'c', 'd', 'e'].map((letter) => candidate(`card_${letter}`))
-    searchTemplates.mockResolvedValue(answer({ run: five }))
+    searchTemplates.mockResolvedValue(answer({ results: five }))
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a birthday card')
     await input(wrapper).trigger('keydown', { key: 'ArrowUp' })
@@ -697,7 +566,7 @@ describe('HomeTemplateSearch opening a template', () => {
     await searchFor(wrapper, 'a banner')
     await wrapper.get('[data-testid="home-template-search"]').trigger('keydown', { key: 'Escape' })
     await wrapper.setProps({ buildId: 'build-2' })
-    answerOld(answer({ run: [BANNER] }))
+    answerOld(answer({ results: [BANNER] }))
     await flushPromises()
     searchTemplates.mockClear()
 
@@ -738,7 +607,7 @@ describe('HomeTemplateSearch opening a template', () => {
     await searchFor(wrapper, 'a poster')
     await input(wrapper).trigger('keydown', { key: 'ArrowDown' })
     searchTemplates.mockResolvedValue(
-      answer({ outcome: 'agent', reply: 'This needs the agent.', run: [BANNER], alsoTry: [POSTER] })
+      answer({ answer: 'agent', results: [BANNER], alsoTry: [POSTER] })
     )
     await searchFor(wrapper, 'edit my last video')
 
@@ -850,14 +719,14 @@ describe('HomeTemplateSearch cards', () => {
   }
 
   async function searchCards(wrapper: Wrapper): Promise<void> {
-    searchTemplates.mockResolvedValue(answer({ run: CARDS, download: [MURAL] }))
+    searchTemplates.mockResolvedValue(answer({ results: [...CARDS, MURAL] }))
     await searchFor(wrapper, 'a birthday card')
   }
 
   const MANY = Array.from({ length: 15 }, (_, i) => candidate(`card_${i}`))
 
   async function searchMany(wrapper: Wrapper): Promise<void> {
-    searchTemplates.mockResolvedValue(answer({ run: MANY }))
+    searchTemplates.mockResolvedValue(answer({ results: MANY }))
     await searchFor(wrapper, 'a birthday card')
   }
 
@@ -893,7 +762,7 @@ describe('HomeTemplateSearch cards', () => {
 
   it('moves Down from the last column to the nearest card of a shorter row', async () => {
     const wrapper = mountSearch()
-    searchTemplates.mockResolvedValue(answer({ run: CARDS }))
+    searchTemplates.mockResolvedValue(answer({ results: CARDS }))
     await searchFor(wrapper, 'a birthday card')
     await press(wrapper, 'ArrowDown')
     await press(wrapper, 'ArrowUp')
@@ -938,7 +807,7 @@ describe('HomeTemplateSearch cards', () => {
   })
 
   it('moves Up and Down one card at a time when every card is in one row', async () => {
-    searchTemplates.mockResolvedValue(answer({ run: [POSTER, BANNER] }))
+    searchTemplates.mockResolvedValue(answer({ results: [POSTER, BANNER] }))
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a poster')
     await press(wrapper, 'ArrowDown')
@@ -1086,15 +955,6 @@ describe('HomeTemplateSearch cards', () => {
     }
   })
 
-  it('puts the best match first, highlighted, even when the search lists it after other cards', async () => {
-    searchTemplates.mockResolvedValue(answer({ outcome: 'download', run: MANY, download: [MURAL] }))
-    const wrapper = mountSearch()
-    await searchFor(wrapper, 'a mural')
-    expect(rowTitles(wrapper)[0]).toBe('mural_template title')
-    expect(highlighted(wrapper)).toBe('mural_template title')
-    expect(inView(wrapper, SELECTED)).toBe(true)
-  })
-
   it('brings the highlighted card back into view when the results reopen', async () => {
     const wrapper = mountSearch()
     await searchMany(wrapper)
@@ -1115,8 +975,7 @@ describe('HomeTemplateSearch cards', () => {
     page(wrapper).style.width = '1120px'
     searchTemplates.mockResolvedValue(
       answer({
-        run: CARDS,
-        download: [candidate('mural', { needsDownload: true, downloadBytes: 512_000_000 })]
+        results: [...CARDS, candidate('mural', { needsDownload: true, downloadBytes: 512_000_000 })]
       })
     )
     await searchFor(wrapper, 'a mural')
@@ -1172,7 +1031,7 @@ describe('HomeTemplateSearch partner templates', () => {
   it('asks a signed-out user to sign in from a partner card, and opens nothing', async () => {
     getAuthStatus.mockResolvedValue({ signedIn: false })
     signIn.mockReturnValue(new Promise(() => {}))
-    searchTemplates.mockResolvedValue(answer({ run: [PARTNER_POSTER, POSTER] }))
+    searchTemplates.mockResolvedValue(answer({ results: [PARTNER_POSTER, POSTER] }))
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a poster')
 
@@ -1187,7 +1046,7 @@ describe('HomeTemplateSearch partner templates', () => {
   it('signs in from the keyboard too, when Enter picks a partner card', async () => {
     getAuthStatus.mockResolvedValue({ signedIn: false })
     signIn.mockReturnValue(new Promise(() => {}))
-    searchTemplates.mockResolvedValue(answer({ run: [PARTNER_POSTER] }))
+    searchTemplates.mockResolvedValue(answer({ results: [PARTNER_POSTER] }))
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a poster')
     await input(wrapper).trigger('keydown', { key: 'Enter' })
@@ -1199,7 +1058,7 @@ describe('HomeTemplateSearch partner templates', () => {
   it('asks to sign in once for a double-click or a held Enter', async () => {
     getAuthStatus.mockResolvedValue({ signedIn: false })
     signIn.mockReturnValue(new Promise(() => {}))
-    searchTemplates.mockResolvedValue(answer({ run: [PARTNER_POSTER] }))
+    searchTemplates.mockResolvedValue(answer({ results: [PARTNER_POSTER] }))
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a poster')
     const card = wrapper.findAll('[role="option"]')[0]!.element
@@ -1214,7 +1073,7 @@ describe('HomeTemplateSearch partner templates', () => {
 
   it('drops Sign in to use once signed in, and leaves the pick to the user', async () => {
     getAuthStatus.mockResolvedValue({ signedIn: false })
-    searchTemplates.mockResolvedValue(answer({ run: [PARTNER_POSTER] }))
+    searchTemplates.mockResolvedValue(answer({ results: [PARTNER_POSTER] }))
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a poster')
     await wrapper.findAll('[role="option"]')[0]!.trigger('click')
@@ -1230,7 +1089,7 @@ describe('HomeTemplateSearch partner templates', () => {
   it('asks for the sign-in again when a partner card is picked again before it finishes, so a closed browser page comes back', async () => {
     getAuthStatus.mockResolvedValue({ signedIn: false })
     signIn.mockReturnValue(new Promise(() => {}))
-    searchTemplates.mockResolvedValue(answer({ run: [PARTNER_POSTER] }))
+    searchTemplates.mockResolvedValue(answer({ results: [PARTNER_POSTER] }))
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a poster')
     await wrapper.findAll('[role="option"]')[0]!.trigger('click')
@@ -1243,7 +1102,7 @@ describe('HomeTemplateSearch partner templates', () => {
   it('keeps the card as Sign in to use when sign-in is cancelled, and lets the user try again', async () => {
     getAuthStatus.mockResolvedValue({ signedIn: false })
     signIn.mockRejectedValueOnce(new Error('closed the browser'))
-    searchTemplates.mockResolvedValue(answer({ run: [PARTNER_POSTER] }))
+    searchTemplates.mockResolvedValue(answer({ results: [PARTNER_POSTER] }))
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a poster')
     await wrapper.findAll('[role="option"]')[0]!.trigger('click')
@@ -1258,14 +1117,14 @@ describe('HomeTemplateSearch partner templates', () => {
 
   it('shows no Sign in to use on a partner card while the sign-in state is still loading', async () => {
     getAuthStatus.mockReturnValue(new Promise(() => {}))
-    searchTemplates.mockResolvedValue(answer({ run: [PARTNER_POSTER] }))
+    searchTemplates.mockResolvedValue(answer({ results: [PARTNER_POSTER] }))
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a poster')
     expect(cardAction(wrapper, 0)).toBe('')
   })
 
   it('opens a partner card for a signed-in user as before', async () => {
-    searchTemplates.mockResolvedValue(answer({ run: [PARTNER_POSTER] }))
+    searchTemplates.mockResolvedValue(answer({ results: [PARTNER_POSTER] }))
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a poster')
     expect(cardAction(wrapper, 0)).toBe('')
@@ -1286,7 +1145,7 @@ describe('HomeTemplateSearch open templates and the partner switch', () => {
       needsDownload: true,
       downloadBytes: 19_460_000_000
     })
-    searchTemplates.mockResolvedValue(answer({ run: [POSTER], download: [open] }))
+    searchTemplates.mockResolvedValue(answer({ results: [POSTER, open] }))
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a poster')
     const card = wrapper.findAll('[role="option"]')[1]!
@@ -1303,7 +1162,7 @@ describe('HomeTemplateSearch open templates and the partner switch', () => {
     await searchFor(wrapper, 'a poster')
     expect(wrapper.find('[data-testid="home-template-search-partner-switch"]').exists()).toBe(false)
 
-    searchTemplates.mockResolvedValue(answer({ run: [POSTER], partnerSwitch: true }))
+    searchTemplates.mockResolvedValue(answer({ results: [POSTER], partnerSwitch: true }))
     await searchFor(wrapper, 'a poster again')
     const partnerSwitch = wrapper.get('[data-testid="home-template-search-partner-switch"]')
     expect(partnerSwitch.element.parentElement!.contains(wrapper.get('h2').element)).toBe(true)
@@ -1312,7 +1171,7 @@ describe('HomeTemplateSearch open templates and the partner switch', () => {
   it('saves turning partner templates off from the switch, and shows the answer searched with it', async () => {
     searchTemplates.mockImplementation(async () =>
       answer({
-        run: [POSTER],
+        results: [POSTER],
         partnerSwitch: true,
         partnersShown: settingsStore.get('templateSearchPartners') !== false
       })
@@ -1330,7 +1189,7 @@ describe('HomeTemplateSearch open templates and the partner switch', () => {
 
   it('shows the switch as the search ran', async () => {
     searchTemplates.mockResolvedValue(
-      answer({ run: [POSTER], partnerSwitch: true, partnersShown: false })
+      answer({ results: [POSTER], partnerSwitch: true, partnersShown: false })
     )
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a poster')
@@ -1338,7 +1197,7 @@ describe('HomeTemplateSearch open templates and the partner switch', () => {
   })
 
   it('searches again when the setting changes in Desktop Settings while the results are open', async () => {
-    searchTemplates.mockResolvedValue(answer({ run: [POSTER], partnerSwitch: true }))
+    searchTemplates.mockResolvedValue(answer({ results: [POSTER], partnerSwitch: true }))
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a poster')
     const calls = searchTemplates.mock.calls.length
@@ -1353,7 +1212,7 @@ describe('HomeTemplateSearch open templates and the partner switch', () => {
   })
 
   it('drops a closed answer when the setting changes, and searches again once the results open', async () => {
-    searchTemplates.mockResolvedValue(answer({ run: [POSTER], partnerSwitch: true }))
+    searchTemplates.mockResolvedValue(answer({ results: [POSTER], partnerSwitch: true }))
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a poster')
     await wrapper.get('[data-testid="home-template-search"]').trigger('keydown', { key: 'Escape' })
@@ -1380,7 +1239,7 @@ describe('HomeTemplateSearch open templates and the partner switch', () => {
   })
 
   it('puts focus back in the bar after the switch is turned from the keyboard', async () => {
-    searchTemplates.mockResolvedValue(answer({ run: [POSTER], partnerSwitch: true }))
+    searchTemplates.mockResolvedValue(answer({ results: [POSTER], partnerSwitch: true }))
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a poster')
     ;(switchButton(wrapper).element as HTMLElement).focus()
@@ -1390,7 +1249,7 @@ describe('HomeTemplateSearch open templates and the partner switch', () => {
   })
 
   it('puts focus back in the bar when Escape on the switch closes the results', async () => {
-    searchTemplates.mockResolvedValue(answer({ run: [POSTER], partnerSwitch: true }))
+    searchTemplates.mockResolvedValue(answer({ results: [POSTER], partnerSwitch: true }))
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a poster')
     ;(switchButton(wrapper).element as HTMLElement).focus()
@@ -1413,7 +1272,7 @@ describe('HomeTemplateSearch open templates and the partner switch', () => {
   })
 
   it('leaves the switch and the answer as they were when saving the setting fails', async () => {
-    searchTemplates.mockResolvedValue(answer({ run: [POSTER], partnerSwitch: true }))
+    searchTemplates.mockResolvedValue(answer({ results: [POSTER], partnerSwitch: true }))
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a poster')
     const calls = searchTemplates.mock.calls.length
@@ -1434,7 +1293,7 @@ describe('HomeTemplateSearch open templates and the partner switch', () => {
       [999_999, false],
       [1_000_000, true]
     ] as const) {
-      searchTemplates.mockResolvedValue(answer({ run: [POSTER], download: [krea(bytes)] }))
+      searchTemplates.mockResolvedValue(answer({ results: [POSTER, krea(bytes)] }))
       const wrapper = mountSearch()
       await searchFor(wrapper, `a poster ${bytes}`)
       expect(wrapper.findAll('[role="option"]')[1]!.text().includes('about'), String(bytes)).toBe(
@@ -1448,7 +1307,7 @@ describe('HomeTemplateSearch open templates and the partner switch', () => {
       needsDownload: true,
       downloadBytes: 300_000
     })
-    searchTemplates.mockResolvedValue(answer({ run: [POSTER], download: [open] }))
+    searchTemplates.mockResolvedValue(answer({ results: [POSTER, open] }))
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a poster')
     const card = wrapper.findAll('[role="option"]')[1]!
@@ -1488,11 +1347,11 @@ describe('HomeTemplateSearch typing', () => {
   it('shows only the answer to the latest request when an older one arrives late', async () => {
     let finishOld!: (value: TemplateSearchResponse) => void
     searchTemplates.mockReturnValueOnce(new Promise((resolve) => (finishOld = resolve)))
-    searchTemplates.mockResolvedValueOnce(answer({ run: [BANNER] }))
+    searchTemplates.mockResolvedValueOnce(answer({ results: [BANNER] }))
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a poster')
     await searchFor(wrapper, 'a banner')
-    finishOld(answer({ run: [POSTER] }))
+    finishOld(answer({ results: [POSTER] }))
     await flushPromises()
     expect(rowTitles(wrapper)).toEqual(['banner_template title'])
   })

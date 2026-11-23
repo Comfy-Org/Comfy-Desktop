@@ -6,6 +6,7 @@ import Switch from '@comfyorg/design-system/switch/Switch'
 import { formatSize } from '../../lib/formatting'
 import TemplateSearchBadge from './TemplateSearchBadge.vue'
 import type {
+  TemplateSearchAnswer,
   TemplateSearchAvailability,
   TemplateSearchCandidate,
   TemplateSearchInput
@@ -20,7 +21,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ refocus: [] }>()
 
-const { t, locale } = useI18n()
+const { t } = useI18n()
 
 const SMALLEST_SHOWN_SIZE = 1_000_000
 
@@ -36,10 +37,10 @@ const INPUT_KEYS: Record<TemplateSearchInput, string> = {
   audio: 'home.search.needsAudio'
 }
 
-function inputCounts(needs: TemplateSearchInput[]): [TemplateSearchInput, number][] {
-  const counts = new Map<TemplateSearchInput, number>()
-  for (const kind of needs) counts.set(kind, (counts.get(kind) ?? 0) + 1)
-  return [...counts]
+const ANSWER_KEYS: Record<Exclude<TemplateSearchAnswer, 'templates'>, string> = {
+  agent: 'home.search.answerAgent',
+  not_a_request: 'home.search.answerNotARequest',
+  nothing_fits: 'home.search.answerNothingFits'
 }
 
 const UNAVAILABLE_KEYS = {
@@ -93,22 +94,22 @@ function availabilityNotice(availability: TemplateSearchAvailability): Notice {
   }
 }
 
-const matchedNames = computed(() => {
+const lookupQuery = computed(() => {
   const state = props.controller.state.value
-  return state.kind === 'result' ? state.result.matched : null
+  return state.kind === 'result' && state.result.lookup ? state.query : null
 })
 
-const replyShown = computed(
-  () =>
-    !!props.controller.reply.value && !(matchedNames.value && props.controller.rows.value.length)
-)
+const answerText = computed(() => {
+  const state = props.controller.state.value
+  if (state.kind !== 'result' || state.result.answer === 'templates') return null
+  return t(ANSWER_KEYS[state.result.answer])
+})
 
-const resultsTitle = computed(() => {
-  const names = matchedNames.value
-  return names
-    ? t('home.search.resultsFor', { names: new Intl.ListFormat(locale.value).format(names) })
+const resultsTitle = computed(() =>
+  lookupQuery.value
+    ? t('home.search.resultsFor', { names: lookupQuery.value })
     : t('home.search.resultsTitle')
-})
+)
 
 const notice = computed<Notice | null>(() => {
   const state = props.controller.state.value
@@ -124,9 +125,9 @@ function matchBadge(candidate: TemplateSearchCandidate): Badge | null {
   return {
     tone: level,
     label:
-      candidate.calibrated === null
+      candidate.fit === null
         ? t(MATCH_LEVEL_KEYS[level])
-        : t('home.search.matchPercent', { percent: Math.round(candidate.calibrated * 100) }),
+        : t('home.search.matchPercent', { percent: Math.round(candidate.fit * 100) }),
     testId: 'home-template-search-match'
   }
 }
@@ -134,13 +135,13 @@ function matchBadge(candidate: TemplateSearchCandidate): Badge | null {
 function badges(row: SearchRow): Badge[] {
   const candidate = row.candidate
   const list: Badge[] = []
-  if (row.best)
+  if (candidate.best)
     list.push({
       tone: 'best',
       label: t('home.search.bestMatch'),
       testId: 'home-template-search-best'
     })
-  const match = row.familyPick ? matchBadge(candidate) : null
+  const match = row.showsFit ? matchBadge(candidate) : null
   if (match) list.push(match)
   if (candidate.needsDownload) {
     list.push({
@@ -151,10 +152,16 @@ function badges(row: SearchRow): Badge[] {
     const size = sizeLabel(candidate)
     if (size) list.push({ tone: 'size', label: size, testId: 'home-template-search-download-size' })
   }
-  for (const [kind, count] of inputCounts(candidate.needs))
+  if (candidate.needsAgreement)
+    list.push({
+      tone: 'terms',
+      label: t('home.search.needsAgreement'),
+      testId: 'home-template-search-needs-agreement'
+    })
+  for (const kind of candidate.needs)
     list.push({
       tone: 'input',
-      label: t(INPUT_KEYS[kind], count),
+      label: t(INPUT_KEYS[kind]),
       testId: 'home-template-search-needs-input'
     })
   if (candidate.partner)
@@ -167,7 +174,7 @@ function badges(row: SearchRow): Badge[] {
 }
 
 function isWeak(row: SearchRow): boolean {
-  return row.candidate.belowThreshold
+  return row.candidate.nearMatch
 }
 
 function sizeLabel(candidate: TemplateSearchCandidate): string | null {
@@ -263,11 +270,11 @@ defineExpose({ verticalTarget, revealActive })
     </div>
     <template v-else-if="controller.state.value.kind === 'result'">
       <p
-        v-if="replyShown"
+        v-if="answerText"
         class="m-0 px-2.5 py-2 text-[13px]/5 text-foreground"
         data-testid="home-template-search-reply"
       >
-        {{ controller.reply.value }}
+        {{ answerText }}
       </p>
       <p
         v-else-if="!controller.rows.value.length"
@@ -334,7 +341,7 @@ defineExpose({ verticalTarget, revealActive })
                 {{ row.candidate.title }}
               </span>
               <span class="truncate text-xs/4 text-subtle-foreground">{{
-                row.candidate.family ?? t('home.search.template')
+                t('home.search.template')
               }}</span>
             </span>
             <span class="flex flex-wrap gap-1.5">
