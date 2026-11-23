@@ -50,7 +50,7 @@ type Started = { ok: true; running: Running } | { ok: false; problem: SidecarPro
 
 export type SidecarRequest = (ready: SidecarReady) => unknown
 
-export type SidecarDecision =
+export type SidecarAnswer =
   | { kind: 'answer'; body: unknown; partnerSwitch: boolean }
   | { kind: 'unavailable'; availability: TemplateSearchAvailability }
 
@@ -61,7 +61,7 @@ const UNSUPPORTED: TemplateSearchAvailability = {
 
 function availabilityFor(problem: SidecarProblem): TemplateSearchAvailability {
   if (problem === 'runtime_unsupported') return UNSUPPORTED
-  if (problem === 'bundle_incompatible') return { kind: 'unavailable', reason: 'update_desktop' }
+  if (problem === 'incompatible') return { kind: 'unavailable', reason: 'update_desktop' }
   return { kind: 'unavailable', reason: 'failed' }
 }
 
@@ -133,7 +133,7 @@ export function createSearchService(deps: SearchServiceDeps) {
         {
           python: candidate.python,
           pyz,
-          bundleDir: bundle.dir,
+          dataDir: bundle.dir,
           cacheDir: deps.cacheDir,
           verify: verifyNext
         },
@@ -229,7 +229,7 @@ export function createSearchService(deps: SearchServiceDeps) {
     return { ok: true, running }
   }
 
-  async function decide(request: SidecarRequest): Promise<SidecarDecision> {
+  async function search(request: SidecarRequest): Promise<SidecarAnswer> {
     for (let attempt = 0; attempt < 2; attempt++) {
       const ensured = await ensureRunning()
       if (!ensured.ok) return { kind: 'unavailable', availability: ensured.availability }
@@ -269,7 +269,7 @@ export function createSearchService(deps: SearchServiceDeps) {
   }
 
   return {
-    decide,
+    search,
     prepare,
     onBuildAction,
     onBuildActionEnd,

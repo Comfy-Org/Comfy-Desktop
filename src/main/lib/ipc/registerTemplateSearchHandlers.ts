@@ -31,7 +31,7 @@ import { setSessionActionObserver } from './sessionActions'
 
 type SearchProcessApi = Pick<
   SearchProcess,
-  'decide' | 'prepare' | 'download' | 'downloadInBackground' | 'onBuildAction' | 'onBuildActionEnd'
+  'search' | 'prepare' | 'download' | 'downloadInBackground' | 'onBuildAction' | 'onBuildActionEnd'
 >
 type SearchApi = Pick<DesktopSearch, 'search' | 'forget'>
 

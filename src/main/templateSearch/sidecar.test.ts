@@ -4,28 +4,34 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('electron', () => ({ app: { getPath: () => os.tmpdir() } }))
 
-import { parseReadyLine, sidecarArgs, startSidecar, type SidecarLaunch } from './sidecar'
+import {
+  OTHER_PROTOCOL,
+  parseReadyLine,
+  sidecarArgs,
+  startSidecar,
+  type SidecarLaunch
+} from './sidecar'
 import { FAKE_TOKEN, spawnFakeSidecar } from './testing/fakeSidecar'
 
 function launch(behaviour: string, verify = false): SidecarLaunch {
-  return { python: 'python', pyz: 'search.pyz', bundleDir: behaviour, cacheDir: 'cache', verify }
+  return { python: 'python', pyz: 'search.pyz', dataDir: behaviour, cacheDir: 'cache', verify }
 }
 
 const READY = {
   event: 'ready',
-  protocol: 1,
+  protocol: 2,
   port: 41234,
   token: FAKE_TOKEN,
-  bundle: { version: '1.0.0' }
+  bundle: { version: '2.3.0' }
 }
 
 describe('sidecarArgs', () => {
-  it('runs the zipapp isolated, with the bundle and cache, and verifies only when asked', () => {
+  it('runs the zipapp isolated, with the search data and cache, and verifies only when asked', () => {
     expect(sidecarArgs(launch('b'))).toEqual([
       '-I',
       '-B',
       'search.pyz',
-      '--bundle',
+      '--data',
       'b',
       '--cache-dir',
       'cache'
@@ -43,17 +49,22 @@ describe('parseReadyLine', () => {
     })
   })
 
-  it('reads whether its bundle lists the partner templates', () => {
-    expect(parseReadyLine(JSON.stringify({ ...READY, partner: true }))?.partner).toBe(true)
+  it('reads whether its search data lists the partner templates', () => {
+    expect(parseReadyLine(JSON.stringify({ ...READY, partner: true }))).toMatchObject({
+      partner: true
+    })
   })
 
   it.each([
     ['a fatal line', { ...READY, event: 'fatal' }],
-    ['another protocol', { ...READY, protocol: 2 }],
     ['a port out of range', { ...READY, port: 70000 }],
     ['a short token', { ...READY, token: 'abc' }]
   ])('refuses %s', (_name, event) => {
     expect(parseReadyLine(JSON.stringify(event))).toBeNull()
+  })
+
+  it.each([1, 3])('tells a program on protocol %i apart from a broken one', (protocol) => {
+    expect(parseReadyLine(JSON.stringify({ ...READY, protocol }))).toBe(OTHER_PROTOCOL)
   })
 
   it('refuses a line that is not JSON', () => {
@@ -79,7 +90,7 @@ describe('startSidecar', () => {
 
   it.each([
     [3, 'runtime_unsupported'],
-    [4, 'bundle_incompatible'],
+    [4, 'incompatible'],
     [5, 'bundle_invalid'],
     [6, 'failed'],
     [1, 'failed']
@@ -88,6 +99,16 @@ describe('startSidecar', () => {
       { ok: false, problem }
     )
   })
+
+  it.each(['protocol-1', 'protocol-3'])(
+    'stops a program that is ready on another protocol (%s) as incompatible',
+    async (behaviour) => {
+      expect(await startSidecar(launch(behaviour), { spawnSidecar: spawnFakeSidecar })).toEqual({
+        ok: false,
+        problem: 'incompatible'
+      })
+    }
+  )
 
   it('stops a sidecar whose first line is not a ready line', async () => {
     expect(await startSidecar(launch('garbage'), { spawnSidecar: spawnFakeSidecar })).toEqual({
