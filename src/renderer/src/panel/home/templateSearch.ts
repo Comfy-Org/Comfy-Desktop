@@ -17,7 +17,7 @@ export interface SearchRow {
 }
 
 export function matchLevel(candidate: TemplateSearchCandidate): MatchLevel | null {
-  if (candidate.fit === null) return null
+  if (candidate.fit === null || candidate.fit < WEAK_MATCH_FLOOR) return null
   if (candidate.nearMatch) return 'weak'
   return candidate.fit >= STRONG_MATCH ? 'strong' : 'good'
 }

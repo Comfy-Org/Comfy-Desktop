@@ -340,9 +340,12 @@ defineExpose({ verticalTarget, revealActive })
               <span class="line-clamp-2 text-[13px]/5 font-medium text-foreground">
                 {{ row.candidate.title }}
               </span>
-              <span class="truncate text-xs/4 text-subtle-foreground">{{
-                t('home.search.template')
-              }}</span>
+              <span
+                v-if="row.candidate.category"
+                class="truncate text-xs/4 text-subtle-foreground"
+                data-testid="home-template-search-category"
+                >{{ row.candidate.category }}</span
+              >
             </span>
             <span class="flex flex-wrap gap-1.5">
               <TemplateSearchBadge

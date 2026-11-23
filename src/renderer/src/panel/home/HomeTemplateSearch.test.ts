@@ -39,6 +39,7 @@ function candidate(
     templateId,
     title: `${templateId} title`,
     thumbnailUrl: null,
+    category: null,
     partner: false,
     needsDownload: false,
     needsAgreement: false,
@@ -217,6 +218,36 @@ describe('HomeTemplateSearch results', () => {
     const [scored, titled] = wrapper.findAll('[role="option"]')
     expect(scored!.get('[data-testid="home-template-search-match"]').text()).toBe('73% match')
     expect(titled!.find('[data-testid="home-template-search-match"]').exists()).toBe(false)
+  })
+
+  it('draws no match figure under 5%, so a near-zero fit never reads as 0% match', async () => {
+    searchTemplates.mockResolvedValue(
+      answer({ results: [candidate('faint', { fit: 0.0037 }), candidate('fair', { fit: 0.05 })] })
+    )
+    const wrapper = mountSearch()
+    await searchFor(wrapper, 'a poster')
+    expect(
+      wrapper
+        .findAll('[role="option"]')
+        .map((card) => card.find('[data-testid="home-template-search-match"]').exists())
+    ).toEqual([false, true])
+  })
+
+  it("shows the template's category under its title only when the build's index gives one", async () => {
+    searchTemplates.mockResolvedValue(
+      answer({ results: [candidate('poster', { category: 'Image' }), candidate('untold')] })
+    )
+    const wrapper = mountSearch()
+    await searchFor(wrapper, 'a poster')
+    expect(
+      wrapper
+        .findAll('[role="option"]')
+        .map((card) =>
+          card.find('[data-testid="home-template-search-category"]').exists()
+            ? card.get('[data-testid="home-template-search-category"]').text()
+            : null
+        )
+    ).toEqual(['Image', null])
   })
 
   it('greys out a near match', async () => {
