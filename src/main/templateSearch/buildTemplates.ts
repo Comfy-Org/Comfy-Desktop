@@ -4,31 +4,25 @@ import {
   resolveTemplateModelsFromJson,
   TEMPLATE_PACKAGE_DIRS
 } from '../sources/standalone/templateModels'
-import type { TemplateLabel } from './decisionApi'
+import type { HostContext, ModelFile, TemplateLabel } from './searchApi'
 import { asRecord, readJson } from './json'
 
-export interface BuildTemplates {
-  installed: string[]
+export interface BuildTemplates extends HostContext {
   labels: ReadonlyMap<string, TemplateLabel>
-  downloadBytes: (templateId: string) => Promise<number | null>
 }
 
-export type ModelBytes = (directory: string, filename: string) => Promise<number | null>
+export type ModelOnDisk = (directory: string, filename: string) => Promise<boolean>
 
-const SMALLEST_BYTE_SIZE = 1_000_000
+const CANONICAL_FOLDERS: Readonly<Record<string, string>> = {
+  clip: 'text_encoders',
+  unet: 'diffusion_models',
+  t2i_adapter: 'controlnet'
+}
 
 interface IndexedTemplate {
   name: string
   title: string
   mediaSubtype: string
-  partner: boolean
-  size: number | null
-}
-
-function sizeInBytes(value: unknown): number | null {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= SMALLEST_BYTE_SIZE
-    ? value
-    : null
 }
 
 export function indexedTemplates(index: unknown): IndexedTemplate[] {
@@ -42,19 +36,25 @@ export function indexedTemplates(index: unknown): IndexedTemplate[] {
         name: template.name,
         title:
           typeof template.title === 'string' && template.title ? template.title : template.name,
-        mediaSubtype: typeof template.mediaSubtype === 'string' ? template.mediaSubtype : 'webp',
-        partner: template.openSource === false,
-        size: sizeInBytes(template.size)
+        mediaSubtype: typeof template.mediaSubtype === 'string' ? template.mediaSubtype : 'webp'
       })
     }
   }
   return found
 }
 
-async function firstIndex(templateDirs: string[]): Promise<unknown> {
+export function modelFolder(directory: string): string | null {
+  const segments = directory.split('/').filter(Boolean)
+  if (segments.length !== 1) return null
+  return CANONICAL_FOLDERS[segments[0]!] ?? segments[0]!
+}
+
+async function firstIndex(
+  templateDirs: string[]
+): Promise<{ dir: string; index: unknown[] } | null> {
   for (const dir of templateDirs) {
     const index = await readJson(path.join(dir, 'index.json'))
-    if (Array.isArray(index)) return index
+    if (Array.isArray(index)) return { dir, index }
   }
   return null
 }
@@ -67,45 +67,45 @@ async function templateJson(templateDirs: string[], name: string): Promise<unkno
   return null
 }
 
-async function hasEveryModel(json: unknown, modelBytes: ModelBytes): Promise<boolean> {
-  for (const model of resolveTemplateModelsFromJson(json)) {
-    if ((await modelBytes(model.directory, model.filename)) === null) return false
+async function modelsOnDisk(
+  templateDirs: string[],
+  templates: IndexedTemplate[],
+  modelOnDisk: ModelOnDisk
+): Promise<ModelFile[]> {
+  const checked = new Set<string>()
+  const models: ModelFile[] = []
+  for (const template of templates) {
+    for (const model of resolveTemplateModelsFromJson(
+      await templateJson(templateDirs, template.name)
+    )) {
+      const folder = modelFolder(model.directory)
+      const key = `${folder}/${model.filename}`
+      if (!folder || checked.has(key)) continue
+      checked.add(key)
+      if (await modelOnDisk(model.directory, model.filename))
+        models.push({ tags: [`model_type:${folder}`], loader_path: model.filename })
+    }
   }
-  return true
-}
-
-async function bytesOnDisk(json: unknown, modelBytes: ModelBytes): Promise<number> {
-  let total = 0
-  for (const model of resolveTemplateModelsFromJson(json)) {
-    total += (await modelBytes(model.directory, model.filename)) ?? 0
-  }
-  return total
+  return models
 }
 
 export async function readBuildTemplates(
   sitePackages: string,
-  modelBytes: ModelBytes
+  modelOnDisk: ModelOnDisk
 ): Promise<BuildTemplates> {
   const templateDirs = TEMPLATE_PACKAGE_DIRS.map((pkg) => path.join(sitePackages, pkg, 'templates'))
+  const found = await firstIndex(templateDirs)
+  const templates = indexedTemplates(found?.index)
   const labels = new Map<string, TemplateLabel>()
-  const sizes = new Map<string, number>()
-  const installed: string[] = []
-  for (const template of indexedTemplates(await firstIndex(templateDirs))) {
+  for (const template of templates) {
     labels.set(template.name, {
       title: template.title,
-      thumbnailUrl: thumbnailUrlFor(template.name, template.mediaSubtype),
-      partner: template.partner
+      thumbnailUrl: thumbnailUrlFor(template.name, template.mediaSubtype)
     })
-    if (template.size !== null) sizes.set(template.name, template.size)
-    const json = await templateJson(templateDirs, template.name)
-    if (json && (await hasEveryModel(json, modelBytes))) installed.push(template.name)
   }
-  async function downloadBytes(templateId: string): Promise<number | null> {
-    const size = sizes.get(templateId) ?? null
-    const json = size === null ? null : await templateJson(templateDirs, templateId)
-    if (size === null || !json) return null
-    return Math.max(0, size - (await bytesOnDisk(json, modelBytes)))
+  return {
+    templatesDir: found?.dir ?? null,
+    labels,
+    models: found ? await modelsOnDisk(templateDirs, templates, modelOnDisk) : null
   }
-
-  return { installed, labels, downloadBytes }
 }

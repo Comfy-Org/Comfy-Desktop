@@ -7,7 +7,7 @@ vi.mock('electron', () => ({
   app: { getPath: () => path.join(os.tmpdir(), 'comfyui-desktop-2-test') }
 }))
 
-import { modelBytesOnDisk, resolveModelsPresence } from './modelDownloadPaths'
+import { modelOnDisk, resolveModelsPresence } from './modelDownloadPaths'
 
 describe('resolveModelsPresence', () => {
   it('reads unresolvable or model-free templates as not downloaded', async () => {
@@ -58,9 +58,9 @@ describe('resolveModelsPresence', () => {
   })
 })
 
-describe('modelBytesOnDisk', () => {
-  it("measures a model file where the build would find it, and nothing that isn't a file", async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'model-bytes-'))
+describe('modelOnDisk', () => {
+  it("finds a model file where the build would find it, and nothing that isn't a file", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'model-on-disk-'))
     try {
       const shared = path.join(root, 'shared')
       fs.mkdirSync(path.join(shared, 'unet'), { recursive: true })
@@ -69,9 +69,9 @@ describe('modelBytesOnDisk', () => {
       const base = path.join(root, 'base')
       const ctx = { downloadBaseDir: base, modelRoots: [shared], extraPaths: [] }
 
-      expect(await modelBytesOnDisk(ctx, base, 'diffusion_models', 'wan.safetensors')).toBe(42)
-      expect(await modelBytesOnDisk(ctx, base, 'vae', 'folder.safetensors')).toBeNull()
-      expect(await modelBytesOnDisk(ctx, base, 'vae', 'missing.safetensors')).toBeNull()
+      expect(await modelOnDisk(ctx, base, 'diffusion_models', 'wan.safetensors')).toBe(true)
+      expect(await modelOnDisk(ctx, base, 'vae', 'folder.safetensors')).toBe(false)
+      expect(await modelOnDisk(ctx, base, 'vae', 'missing.safetensors')).toBe(false)
     } finally {
       fs.rmSync(root, { recursive: true, force: true })
     }

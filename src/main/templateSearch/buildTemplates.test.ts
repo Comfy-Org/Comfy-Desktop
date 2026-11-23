@@ -8,11 +8,11 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../lib/fetch', () => ({ fetchJSON: vi.fn() }))
 
-import { readBuildTemplates, type ModelBytes } from './buildTemplates'
+import { modelFolder, readBuildTemplates, type ModelOnDisk } from './buildTemplates'
 
-function bytesIn(root: string): ModelBytes {
+function filesIn(root: string): ModelOnDisk {
   return async (directory, filename) =>
-    fs.statSync(path.join(root, directory, filename), { throwIfNoEntry: false })?.size ?? null
+    fs.statSync(path.join(root, directory, filename), { throwIfNoEntry: false })?.isFile() ?? false
 }
 
 let root: string
@@ -28,16 +28,12 @@ function model(name: string, directory = 'checkpoints') {
   return { name, url: `https://huggingface.co/org/repo/resolve/main/${name}`, directory }
 }
 
-function index(
-  ...templates: {
-    name: string
-    title?: string
-    mediaSubtype?: string
-    openSource?: boolean
-    size?: unknown
-  }[]
-) {
+function index(...templates: { name: string; title?: string; mediaSubtype?: string }[]) {
   return [{ moduleName: 'default', title: 'Image', templates }]
+}
+
+function templatesDir(pkg = 'comfyui_workflow_templates_json'): string {
+  return path.join(sitePackages, pkg, 'templates')
 }
 
 beforeEach(() => {
@@ -50,151 +46,108 @@ afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true })
 })
 
+describe('modelFolder', () => {
+  it.each([
+    ['checkpoints', 'checkpoints'],
+    ['clip', 'text_encoders'],
+    ['unet', 'diffusion_models'],
+    ['t2i_adapter', 'controlnet'],
+    ['text_encoders/', 'text_encoders']
+  ])('names %s by its canonical folder, %s', (directory, folder) => {
+    expect(modelFolder(directory)).toBe(folder)
+  })
+
+  it('names no folder for a model in a subfolder, which the search does not count', () => {
+    expect(modelFolder('loras/wan')).toBeNull()
+  })
+})
+
 describe('readBuildTemplates', () => {
-  it('counts a template as installed only when every model it lists is on disk', async () => {
-    const dir = path.join(sitePackages, 'comfyui_workflow_templates_json', 'templates')
-    write(path.join(dir, 'index.json'), index({ name: 'poster' }, { name: 'video' }))
-    write(path.join(dir, 'poster.json'), { models: [model('sdxl.safetensors')] })
-    write(path.join(dir, 'video.json'), { models: [model('wan.safetensors', 'diffusion_models')] })
+  it("lists the model files the build's templates declare that are on disk, once each", async () => {
+    write(path.join(templatesDir(), 'index.json'), index({ name: 'poster' }, { name: 'video' }))
+    write(path.join(templatesDir(), 'poster.json'), {
+      models: [model('sdxl.safetensors'), model('vae.safetensors', 'vae')]
+    })
+    write(path.join(templatesDir(), 'video.json'), {
+      models: [model('wan.safetensors', 'diffusion_models'), model('vae.safetensors', 'vae')]
+    })
     write(path.join(models, 'checkpoints', 'sdxl.safetensors'), 'x')
-
-    expect((await readBuildTemplates(sitePackages, bytesIn(models))).installed).toEqual(['poster'])
-  })
-
-  it('needs every model a template lists, not just one of them', async () => {
-    const dir = path.join(sitePackages, 'comfyui_workflow_templates_json', 'templates')
-    write(path.join(dir, 'index.json'), index({ name: 'video' }))
-    write(path.join(dir, 'video.json'), {
-      models: [model('wan.safetensors', 'diffusion_models'), model('vae.safetensors', 'vae')]
-    })
-    write(path.join(models, 'diffusion_models', 'wan.safetensors'), 'x')
-    expect((await readBuildTemplates(sitePackages, bytesIn(models))).installed).toEqual([])
-
     write(path.join(models, 'vae', 'vae.safetensors'), 'x')
-    expect((await readBuildTemplates(sitePackages, bytesIn(models))).installed).toEqual(['video'])
+
+    expect((await readBuildTemplates(sitePackages, filesIn(models))).models).toEqual([
+      { tags: ['model_type:checkpoints'], loader_path: 'sdxl.safetensors' },
+      { tags: ['model_type:vae'], loader_path: 'vae.safetensors' }
+    ])
   })
 
-  it('asks the model check about each model by its folder and file name', async () => {
-    const dir = path.join(sitePackages, 'comfyui_workflow_templates_json', 'templates')
-    write(path.join(dir, 'index.json'), index({ name: 'video' }))
-    write(path.join(dir, 'video.json'), {
-      models: [model('wan.safetensors', 'diffusion_models'), model('vae.safetensors', 'vae')]
+  it('tags a file found under an older folder name with the canonical one', async () => {
+    write(path.join(templatesDir(), 'index.json'), index({ name: 'video' }))
+    write(path.join(templatesDir(), 'video.json'), {
+      models: [model('umt5.safetensors', 'clip'), model('wan.safetensors', 'unet')]
     })
-    const modelBytes = vi.fn<ModelBytes>(async () => 0)
-    expect((await readBuildTemplates(sitePackages, modelBytes)).installed).toEqual(['video'])
-    expect(modelBytes.mock.calls).toEqual([
-      ['diffusion_models', 'wan.safetensors'],
-      ['vae', 'vae.safetensors']
+    write(path.join(models, 'clip', 'umt5.safetensors'), 'x')
+    write(path.join(models, 'unet', 'wan.safetensors'), 'x')
+
+    expect((await readBuildTemplates(sitePackages, filesIn(models))).models).toEqual([
+      { tags: ['model_type:text_encoders'], loader_path: 'umt5.safetensors' },
+      { tags: ['model_type:diffusion_models'], loader_path: 'wan.safetensors' }
     ])
   })
 
-  it('counts a template that needs no local model as installed, and one with no workflow file as not', async () => {
-    const dir = path.join(sitePackages, 'comfyui_workflow_templates_json', 'templates')
-    write(path.join(dir, 'index.json'), index({ name: 'api_partner' }, { name: 'missing' }))
-    write(path.join(dir, 'api_partner.json'), { nodes: [] })
+  it('leaves out a model its template declares in a subfolder, even when it is on disk', async () => {
+    write(path.join(templatesDir(), 'index.json'), index({ name: 'video' }))
+    write(path.join(templatesDir(), 'video.json'), {
+      models: [model('style.safetensors', 'loras/wan')]
+    })
+    write(path.join(models, 'loras', 'wan', 'style.safetensors'), 'x')
+    const onDisk = vi.fn(filesIn(models))
 
-    expect((await readBuildTemplates(sitePackages, bytesIn(models))).installed).toEqual([
-      'api_partner'
-    ])
+    expect((await readBuildTemplates(sitePackages, onDisk)).models).toEqual([])
+    expect(onDisk).not.toHaveBeenCalled()
+  })
+
+  it('sends the folder that holds the index, so the search reads the templates itself', async () => {
+    write(path.join(templatesDir(), 'index.json'), index({ name: 'poster' }))
+    expect((await readBuildTemplates(sitePackages, filesIn(models))).templatesDir).toBe(
+      templatesDir()
+    )
   })
 
   it('labels each template with its title and a picture thumbnail, none for audio', async () => {
-    const dir = path.join(sitePackages, 'comfyui_workflow_templates_json', 'templates')
     write(
-      path.join(dir, 'index.json'),
+      path.join(templatesDir(), 'index.json'),
       index(
         { name: 'poster', title: 'Bake sale poster', mediaSubtype: 'png' },
         { name: 'song', title: 'A song', mediaSubtype: 'mp3' },
         { name: 'untitled' }
       )
     )
-    const { labels } = await readBuildTemplates(sitePackages, bytesIn(models))
+    const { labels } = await readBuildTemplates(sitePackages, filesIn(models))
     expect(labels.get('poster')).toEqual({
       title: 'Bake sale poster',
-      thumbnailUrl: expect.stringMatching(/\/poster-1\.png$/),
-      partner: false
+      thumbnailUrl: expect.stringMatching(/\/poster-1\.png$/)
     })
-    expect(labels.get('song')).toEqual({
-      title: 'A song',
-      thumbnailUrl: null,
-      partner: false
-    })
+    expect(labels.get('song')).toEqual({ title: 'A song', thumbnailUrl: null })
     expect(labels.get('untitled')?.title).toBe('untitled')
   })
 
-  it('marks the templates its index says are not open source as partner templates, whatever their name', async () => {
-    const dir = path.join(sitePackages, 'comfyui_workflow_templates_json', 'templates')
-    write(
-      path.join(dir, 'index.json'),
-      index(
-        { name: 'templates-character_sheet', openSource: false },
-        { name: 'api_poster', openSource: false },
-        { name: 'open_poster', openSource: true },
-        { name: 'unmarked_poster' }
-      )
-    )
-    const { labels } = await readBuildTemplates(sitePackages, bytesIn(models))
-    expect([...labels].map(([name, label]) => [name, label.partner])).toEqual([
-      ['templates-character_sheet', true],
-      ['api_poster', true],
-      ['open_poster', false],
-      ['unmarked_poster', false]
-    ])
-  })
-
   it('reads the older layout, with the index and workflows in the main template package', async () => {
-    const dir = path.join(sitePackages, 'comfyui_workflow_templates', 'templates')
+    const dir = templatesDir('comfyui_workflow_templates')
     write(path.join(dir, 'index.json'), index({ name: 'poster' }))
-    write(path.join(dir, 'poster.json'), { nodes: [] })
+    write(path.join(dir, 'poster.json'), { models: [model('sdxl.safetensors')] })
+    write(path.join(models, 'checkpoints', 'sdxl.safetensors'), 'x')
 
-    expect((await readBuildTemplates(sitePackages, bytesIn(models))).installed).toEqual(['poster'])
-  })
-
-  it("estimates a template's download as the byte size its index gives, less the model files already on disk", async () => {
-    const dir = path.join(sitePackages, 'comfyui_workflow_templates_json', 'templates')
-    write(
-      path.join(dir, 'index.json'),
-      index(
-        { name: 'video', size: 3_000_000 },
-        { name: 'small', size: 1_000_000 },
-        { name: 'unsized' },
-        { name: 'zero', size: 0 },
-        { name: 'text', size: '3000000' },
-        { name: 'gigabytes', size: 21.69 },
-        { name: 'whole_gigabytes', size: 5 },
-        { name: 'fraction', size: 1_500_000.5 },
-        { name: 'no_workflow', size: 5_000_000 }
-      )
-    )
-    write(path.join(dir, 'video.json'), {
-      models: [model('wan.safetensors', 'diffusion_models'), model('vae.safetensors', 'vae')]
+    expect(await readBuildTemplates(sitePackages, filesIn(models))).toMatchObject({
+      templatesDir: dir,
+      models: [{ tags: ['model_type:checkpoints'], loader_path: 'sdxl.safetensors' }]
     })
-    write(path.join(dir, 'small.json'), { models: [model('wan.safetensors', 'diffusion_models')] })
-    for (const name of ['unsized', 'zero', 'text', 'gigabytes', 'whole_gigabytes', 'fraction'])
-      write(path.join(dir, `${name}.json`), { nodes: [] })
-    write(path.join(models, 'diffusion_models', 'wan.safetensors'), 'x'.repeat(1_200_000))
-
-    const { downloadBytes } = await readBuildTemplates(sitePackages, bytesIn(models))
-    expect(await downloadBytes('video')).toBe(1_800_000)
-    expect(await downloadBytes('small')).toBe(0)
-    const unsized = [
-      'unsized',
-      'zero',
-      'text',
-      'gigabytes',
-      'whole_gigabytes',
-      'fraction',
-      'no_workflow'
-    ]
-    for (const name of [...unsized, 'not_listed']) {
-      expect(await downloadBytes(name), name).toBeNull()
-    }
   })
 
-  it('knows no templates in a build without a template package', async () => {
-    expect(await readBuildTemplates(sitePackages, bytesIn(models))).toMatchObject({
-      installed: [],
-      labels: new Map()
+  it('knows no templates, and leaves the install state unknown, in a build without a template package', async () => {
+    expect(await readBuildTemplates(sitePackages, filesIn(models))).toEqual({
+      templatesDir: null,
+      labels: new Map(),
+      models: null
     })
   })
 })

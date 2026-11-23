@@ -305,7 +305,7 @@ export interface LocalAssetListing {
   counts: Record<'all' | AssetKind, number>
 }
 
-export type TemplateSearchOutcome = 'template' | 'agent' | 'bad_input' | 'unsat' | 'download'
+export type TemplateSearchAnswer = 'templates' | 'agent' | 'not_a_request' | 'nothing_fits'
 
 export type TemplateSearchInput = 'image' | 'video' | 'audio'
 
@@ -313,24 +313,22 @@ export interface TemplateSearchCandidate {
   templateId: string
   title: string
   thumbnailUrl: string | null
-  family: string | null
   partner: boolean
   needsDownload: boolean
-  score: number | null
-  calibrated: number | null
-  belowThreshold: boolean
+  needsAgreement: boolean
   needs: TemplateSearchInput[]
+  fit: number | null
+  best: boolean
+  nearMatch: boolean
   downloadBytes: number | null
 }
 
 export interface TemplateSearchResult {
-  outcome: TemplateSearchOutcome
-  reply: string | null
-  run: TemplateSearchCandidate[]
-  download: TemplateSearchCandidate[]
-  more: TemplateSearchCandidate[]
+  answer: TemplateSearchAnswer
+  results: TemplateSearchCandidate[]
   alsoTry: TemplateSearchCandidate[]
-  matched: string[] | null
+  lookup: boolean
+  dataVersion: string | null
   partnerSwitch: boolean
   partnersShown: boolean
 }
