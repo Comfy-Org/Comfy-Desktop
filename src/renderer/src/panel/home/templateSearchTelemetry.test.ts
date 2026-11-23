@@ -21,6 +21,7 @@ function candidate(
     templateId,
     title: `${templateId} title`,
     thumbnailUrl: null,
+    category: null,
     partner: false,
     needsDownload: false,
     needsAgreement: false,
