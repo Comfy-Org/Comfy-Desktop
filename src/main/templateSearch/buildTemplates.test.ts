@@ -125,10 +125,19 @@ describe('readBuildTemplates', () => {
     const { labels } = await readBuildTemplates(sitePackages, filesIn(models))
     expect(labels.get('poster')).toEqual({
       title: 'Bake sale poster',
-      thumbnailUrl: expect.stringMatching(/\/poster-1\.png$/)
+      thumbnailUrl: expect.stringMatching(/\/poster-1\.png$/),
+      category: 'Image'
     })
-    expect(labels.get('song')).toEqual({ title: 'A song', thumbnailUrl: null })
+    expect(labels.get('song')).toEqual({ title: 'A song', thumbnailUrl: null, category: 'Image' })
     expect(labels.get('untitled')?.title).toBe('untitled')
+  })
+
+  it('labels a template with no category title in its index with no category', async () => {
+    write(path.join(templatesDir(), 'index.json'), [
+      { moduleName: 'default', templates: [{ name: 'poster' }] }
+    ])
+    const { labels } = await readBuildTemplates(sitePackages, filesIn(models))
+    expect(labels.get('poster')?.category).toBeNull()
   })
 
   it('reads the older layout, with the index and workflows in the main template package', async () => {

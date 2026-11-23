@@ -313,6 +313,7 @@ export interface TemplateSearchCandidate {
   templateId: string
   title: string
   thumbnailUrl: string | null
+  category: string | null
   partner: boolean
   needsDownload: boolean
   needsAgreement: boolean

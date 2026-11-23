@@ -9,6 +9,7 @@ import { asRecord } from './json'
 
 export const RESULT_LIMIT = 24
 export const ALSO_TRY_LIMIT = 3
+const LOOKUP_FIT_CEILING = 0.05
 
 const ANSWERS: ReadonlySet<string> = new Set<TemplateSearchAnswer>([
   'templates',
@@ -26,6 +27,7 @@ const INPUT_TAGS: readonly [string, TemplateSearchInput][] = [
 export interface TemplateLabel {
   title: string
   thumbnailUrl: string | null
+  category: string | null
 }
 
 export type DescribeTemplate = (templateId: string) => TemplateLabel | null
@@ -89,6 +91,7 @@ function rankedFrom(value: unknown, describe: DescribeTemplate): Ranked | null {
       templateId,
       title: label?.title ?? templateId,
       thumbnailUrl: label?.thumbnailUrl ?? null,
+      category: label?.category ?? null,
       partner: tags.has('partner'),
       needsDownload,
       needsAgreement: needsDownload && tags.has('needs_agreement'),
@@ -109,10 +112,12 @@ function answerOf(value: unknown): TemplateSearchAnswer {
 
 function isModelLookup(answer: TemplateSearchAnswer, ranked: Ranked[]): boolean {
   const scored = ranked.filter(({ why }) => !why.has('name_match'))
+  if (answer !== 'templates' || scored.length === 0) return false
+  if (scored.some(({ why }) => why.has('near_match'))) return false
+  const lead = scored[0]!.candidate.fit
   return (
-    answer === 'templates' &&
-    scored.length > 0 &&
-    scored.every(({ why }) => why.has('named_model') && !why.has('near_match'))
+    (lead !== null && lead < LOOKUP_FIT_CEILING) ||
+    scored.every(({ why }) => why.has('named_model'))
   )
 }
 

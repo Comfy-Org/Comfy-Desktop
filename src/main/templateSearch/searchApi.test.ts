@@ -88,7 +88,9 @@ describe('parseSearchReply', () => {
         result('edit_poster', { tags: ['needs_image', 'needs_audio'], fit: 0.7 })
       ]),
       (id) =>
-        id === 'gpt_poster' ? { title: 'GPT poster', thumbnailUrl: 'https://t/g.webp' } : null
+        id === 'gpt_poster'
+          ? { title: 'GPT poster', thumbnailUrl: 'https://t/g.webp', category: 'Image' }
+          : null
     )!
 
     expect(parsed.answer).toBe('templates')
@@ -98,6 +100,7 @@ describe('parseSearchReply', () => {
         templateId: 'gpt_poster',
         title: 'GPT poster',
         thumbnailUrl: 'https://t/g.webp',
+        category: 'Image',
         partner: true,
         needsDownload: false,
         needsAgreement: false,
@@ -111,6 +114,7 @@ describe('parseSearchReply', () => {
         templateId: 'qwen_poster',
         title: 'qwen_poster',
         thumbnailUrl: null,
+        category: null,
         partner: false,
         needsDownload: true,
         needsAgreement: true,
@@ -201,6 +205,41 @@ describe('parseSearchReply', () => {
     expect(parsed.lookup).toBe(true)
     expect(ids(parsed.results)).toEqual(['wan_t2v', 'wan_i2v', 'wan_titled'])
     expect(parsed.results.every((card) => card.fit === null && !card.best)).toBe(true)
+  })
+
+  it.each([
+    [
+      'wan',
+      [
+        result('wan_t2v', { why: ['best_match'], fit: 0.0037 }),
+        result('wan_partner_t2v', { tags: ['partner'], fit: 0.0037 }),
+        result('wan_i2v', { tags: ['needs_download', 'needs_image'], fit: 0 }),
+        result('wan_titled', { why: ['name_match'], fit: undefined })
+      ]
+    ],
+    [
+      'qwen 2.1',
+      [
+        result('qwen_t2i', { why: ['best_match'], tags: ['needs_download'], fit: 0.0041 }),
+        result('qwen_edit', { tags: ['needs_download', 'needs_image'], fit: 0 }),
+        result('qwen_titled', { why: ['name_match'], tags: ['partner'], fit: undefined })
+      ]
+    ]
+  ])(
+    'reads the search for %s, led by a near-zero fit and with no named_model, as a lookup',
+    (_query, results) => {
+      const parsed = parseSearchReply(reply(results))!
+      expect(parsed.lookup).toBe(true)
+      expect(parsed.results).toHaveLength(results.length)
+      expect(parsed.results.every((card) => card.fit === null && !card.best)).toBe(true)
+    }
+  )
+
+  it('reads a templates answer led by a real fit as no lookup, even without named_model', () => {
+    const parsed = parseSearchReply(
+      reply([result('poster', { why: ['best_match'], fit: 0.05 }), result('banner', { fit: 0 })])
+    )!
+    expect(parsed.lookup).toBe(false)
   })
 
   it.each([
