@@ -1359,8 +1359,8 @@ describe('HomeTemplateSearch telemetry', () => {
     const [searched] = named('searched')
     const searchId = searched!.context!.search_id
     expect(searched!.context).toMatchObject({
-      outcome: 'template',
-      run_count: 2,
+      outcome: 'templates',
+      result_count: 3,
       download_count: 1
     })
     expect(named('picked')[0]!.context).toMatchObject({
@@ -1379,7 +1379,7 @@ describe('HomeTemplateSearch telemetry', () => {
   it('sends a sign_in pick, and no open result, when a signed-out user picks a partner card', async () => {
     getAuthStatus.mockResolvedValue({ signedIn: false })
     signIn.mockReturnValue(new Promise(() => {}))
-    searchTemplates.mockResolvedValue(answer({ run: [POSTER, PARTNER_POSTER] }))
+    searchTemplates.mockResolvedValue(answer({ results: [POSTER, PARTNER_POSTER] }))
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a poster')
     await wrapper.findAll('[role="option"]')[1]!.trigger('click')
@@ -1388,7 +1388,7 @@ describe('HomeTemplateSearch telemetry', () => {
     expect(named('picked')[0]!.context).toMatchObject({
       search_id: named('searched')[0]!.context!.search_id,
       template_id: 'api_poster_template',
-      list: 'run',
+      list: 'results',
       list_position: 1,
       position: 1,
       input_method: 'pointer',
@@ -1401,7 +1401,7 @@ describe('HomeTemplateSearch telemetry', () => {
   it('sends the partner switch state with each search, and a change of the switch', async () => {
     searchTemplates.mockImplementation(async () =>
       answer({
-        run: [POSTER],
+        results: [POSTER],
         partnerSwitch: true,
         partnersShown: settingsStore.get('templateSearchPartners') !== false
       })
@@ -1426,7 +1426,7 @@ describe('HomeTemplateSearch telemetry', () => {
   })
 
   it('sends the switch change even when saving it fails, and no new search', async () => {
-    searchTemplates.mockResolvedValue(answer({ run: [POSTER], partnerSwitch: true }))
+    searchTemplates.mockResolvedValue(answer({ results: [POSTER], partnerSwitch: true }))
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a poster')
     setSetting.mockRejectedValueOnce(new Error('the disk is full'))
@@ -1458,7 +1458,7 @@ describe('HomeTemplateSearch telemetry', () => {
     await flushPromises()
     expect(named('picked')[0]!.context).toMatchObject({
       template_id: 'mural_template',
-      list: 'download',
+      list: 'results',
       input_method: 'pointer',
       action: 'download'
     })
@@ -1602,7 +1602,7 @@ describe('HomeTemplateSearch telemetry', () => {
       reason: 'left',
       session_ms: 65_000,
       last_results_shown_ms: 5000,
-      last_outcome: 'template'
+      last_outcome: 'templates'
     })
   })
 
@@ -1613,7 +1613,7 @@ describe('HomeTemplateSearch telemetry', () => {
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a poster')
     window.dispatchEvent(new Event('blur'))
-    answerLater(answer({ run: [POSTER] }))
+    answerLater(answer({ results: [POSTER] }))
     await flushPromises()
     later(60_000)
     window.dispatchEvent(new Event('focus'))
@@ -1630,14 +1630,14 @@ describe('HomeTemplateSearch telemetry', () => {
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a poster')
     window.dispatchEvent(new Event('blur'))
-    answerLater(answer({ run: [POSTER] }))
+    answerLater(answer({ results: [POSTER] }))
     await flushPromises()
     later(2000)
     wrapper.unmount()
     expect(named('abandoned')[0]!.context).toMatchObject({
       reason: 'left',
       last_results_shown_ms: 0,
-      last_outcome: 'template'
+      last_outcome: 'templates'
     })
   })
 
@@ -1726,7 +1726,7 @@ describe('HomeTemplateSearch telemetry', () => {
     const wrapper = mountSearch()
     await searchFor(wrapper, 'a poster')
     wrapper.unmount()
-    answerLater(answer({ run: [POSTER] }))
+    answerLater(answer({ results: [POSTER] }))
     await flushPromises()
     expect(named('searched')).toEqual([])
     expect(named('abandoned')).toHaveLength(1)
@@ -1765,7 +1765,7 @@ describe('HomeTemplateSearch telemetry', () => {
     await input(wrapper).setValue('a poster')
     await input(wrapper).trigger('keydown', { key: 'Enter' })
     await wrapper.get('[data-testid="home-template-search"]').trigger('keydown', { key: 'Escape' })
-    answerLater(answer({ run: [POSTER, BANNER], download: [MURAL] }))
+    answerLater(answer({ results: [POSTER, BANNER, MURAL] }))
     await vi.advanceTimersByTimeAsync(60_000)
     await input(wrapper).trigger('focus')
     await vi.advanceTimersByTimeAsync(700)

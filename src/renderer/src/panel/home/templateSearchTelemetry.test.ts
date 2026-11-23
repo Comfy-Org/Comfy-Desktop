@@ -21,26 +21,29 @@ function candidate(
     templateId,
     title: `${templateId} title`,
     thumbnailUrl: null,
-    family: null,
     partner: false,
     needsDownload: false,
-    score: 0.9,
-    calibrated: null,
-    belowThreshold: false,
+    needsAgreement: false,
     needs: [],
+    fit: 0.874,
+    best: false,
+    nearMatch: false,
     downloadBytes: null,
     ...over
   }
 }
 
 const RESULT: TemplateSearchResult = {
-  outcome: 'template',
-  reply: null,
-  run: [candidate('poster_template', { calibrated: 0.874 }), candidate('banner_template')],
-  download: [candidate('mural_template', { family: 'mural', needsDownload: true })],
-  more: [candidate('zine_template', { family: 'mural', calibrated: 0.5 })],
-  alsoTry: [candidate('sticker_template')],
-  matched: null,
+  answer: 'templates',
+  results: [
+    candidate('poster_template', { best: true }),
+    candidate('banner_template'),
+    candidate('mural_template', { needsDownload: true, fit: 0.6 }),
+    candidate('zine_template', { fit: 0.6 })
+  ],
+  alsoTry: [candidate('sticker_template', { nearMatch: true, fit: 0.3 })],
+  lookup: false,
+  dataVersion: '2.3.0',
   partnerSwitch: true,
   partnersShown: true
 }
@@ -48,7 +51,7 @@ const RESULT: TemplateSearchResult = {
 const ANSWER: TemplateSearchResponse = {
   kind: 'result',
   result: RESULT,
-  metrics: { processMs: 38, bundleVersion: '2.3.0', coldStart: true }
+  metrics: { processMs: 38, coldStart: true }
 }
 
 const ROWS = searchRows(RESULT)
@@ -122,17 +125,14 @@ describe('createSearchTelemetry', () => {
           request_script: 'latin',
           edit_chars_count: null,
           partners_shown: true,
-          outcome: 'template',
-          run_count: 2,
+          outcome: 'templates',
+          result_count: 4,
           download_count: 1,
-          more_count: 1,
           also_try_count: 1,
           top_match_pct: 87,
           top_match_level: 'strong',
           has_best_match: true,
           matched: null,
-          matched_names: null,
-          matched_names_count: 0,
           has_partner_switch: true,
           process_ms: 38,
           is_cold_start: true,
@@ -183,13 +183,13 @@ describe('createSearchTelemetry', () => {
     expect(sent).toEqual([])
   })
 
-  it("names a family's further template's list as more, with no match figure of its own", () => {
+  it('sends no match figure for a pick that shares the fit of the card before it', () => {
     const { telemetry, last, at } = harness()
     telemetry.answered('a poster', ANSWER, ANSWER_AT(at), true)
     telemetry.picked(ROWS, ROWS[3]!, 'pointer')
     expect(last().context).toMatchObject({
-      list: 'more',
-      list_position: 0,
+      list: 'results',
+      list_position: 3,
       position: 3,
       template_id: 'zine_template',
       match_pct: null,
@@ -207,12 +207,12 @@ describe('createSearchTelemetry', () => {
       event: 'comfy.desktop.template_search.picked',
       context: {
         search_id: 'search-1',
-        list: 'download',
-        list_position: 0,
+        list: 'results',
+        list_position: 2,
         position: 2,
         template_id: 'mural_template',
-        match_pct: null,
-        match_level: 'strong',
+        match_pct: 60,
+        match_level: 'good',
         is_best_match: false,
         input_method: 'pointer',
         action: 'download',
@@ -263,7 +263,7 @@ describe('createSearchTelemetry', () => {
         session_ms: 4000,
         session_search_count: 1,
         last_results_shown_ms: 4000,
-        last_outcome: 'template'
+        last_outcome: 'templates'
       }
     ])
   })
@@ -338,7 +338,7 @@ describe('createSearchTelemetry', () => {
     expect(last().context).toMatchObject({
       session_search_count: 1,
       last_results_shown_ms: 0,
-      last_outcome: 'template'
+      last_outcome: 'templates'
     })
   })
 
@@ -390,69 +390,54 @@ describe('createSearchTelemetry', () => {
     expect(last().context).toMatchObject({
       session_ms: 61_000,
       last_results_shown_ms: 1000,
-      last_outcome: 'template'
+      last_outcome: 'templates'
     })
   })
 
-  it('names a model-name lookup and what it matched, with no best match or match figure', () => {
-    const unscored = (id: string) => candidate(id, { score: null })
+  it('names a model-name lookup, with no best match or match figure', () => {
     const result: TemplateSearchResult = {
       ...RESULT,
-      run: [unscored('qwen_a'), unscored('qwen_b')],
-      download: [],
-      more: [],
+      results: [candidate('wan_a', { fit: null }), candidate('wan_b', { fit: null })],
       alsoTry: [],
-      matched: ['qwen 2.1', 'kling']
+      lookup: true
     }
     const { telemetry, sent, at } = harness()
-    telemetry.answered('qwen 2.1 kling', { ...ANSWER, result }, ANSWER_AT(at), true)
+    telemetry.answered('wan 2.2', { ...ANSWER, result }, ANSWER_AT(at), true)
     expect(sent[0]!.context).toMatchObject({
       matched: 'model',
-      matched_names: ['qwen 2.1', 'kling'],
-      matched_names_count: 2,
       has_best_match: false,
       top_match_pct: null,
       top_match_level: 'none',
-      run_count: 2
+      result_count: 2
     })
   })
 
-  it('describes a download answer by the card shown first, and places each pick where it is shown', () => {
-    const result: TemplateSearchResult = {
-      ...RESULT,
-      outcome: 'download',
-      run: [
-        candidate('poster', { family: 'poster', calibrated: 0.6 }),
-        candidate('open_poster', { family: 'poster', calibrated: 0.6 })
-      ],
-      download: [candidate('mural', { family: 'mural', needsDownload: true, calibrated: 0.874 })],
-      more: [candidate('mural_b', { family: 'mural', calibrated: 0.874 })],
-      alsoTry: []
-    }
-    const rows = searchRows(result)
-    const { telemetry, sent, at } = harness()
-    telemetry.answered('a mural', { ...ANSWER, result }, ANSWER_AT(at), true)
-    expect(sent[0]!.context).toMatchObject({
-      top_match_pct: 87,
-      top_match_level: 'strong',
-      has_best_match: true
-    })
-    for (const id of ['mural_b', 'open_poster', 'poster'])
-      telemetry.picked(
-        rows,
-        rows.find((row) => row.candidate.templateId === id)!,
-        'pointer'
+  it.each(['agent', 'not_a_request', 'nothing_fits'] as const)(
+    'sends the %s answer as the outcome',
+    (answer) => {
+      const { telemetry, sent, at } = harness()
+      telemetry.answered(
+        'edit my video',
+        { ...ANSWER, result: { ...RESULT, answer } },
+        ANSWER_AT(at),
+        true
       )
-    expect(sent.slice(1).map((event) => event.context)).toMatchObject([
-      { template_id: 'mural_b', list: 'more', list_position: 0, position: 1, match_pct: null },
-      { template_id: 'open_poster', list: 'run', list_position: 1, position: 3, match_pct: null },
-      { template_id: 'poster', list: 'run', list_position: 0, position: 2, match_pct: 60 }
-    ])
-    expect(sent.slice(1).map((event) => event.context!.match_level)).toEqual([
-      'none',
-      'none',
-      'good'
-    ])
+      expect(sent[0]!.context).toMatchObject({ outcome: answer })
+    }
+  )
+
+  it('places a pick from Also try in its own list, with its weaker match', () => {
+    const { telemetry, last, at } = harness()
+    telemetry.answered('a poster', ANSWER, ANSWER_AT(at), true)
+    telemetry.picked(ROWS, ROWS[4]!, 'pointer')
+    expect(last().context).toMatchObject({
+      list: 'also_try',
+      list_position: 0,
+      position: 4,
+      template_id: 'sticker_template',
+      match_pct: 30,
+      match_level: 'weak'
+    })
   })
 
   it('does not reopen anything after search answered that it is switched off', () => {

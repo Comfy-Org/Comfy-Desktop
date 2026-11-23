@@ -7,9 +7,7 @@ export type InputMethod = 'keyboard' | 'pointer'
 export type AbandonReason = 'closed' | 'cleared' | 'left'
 
 const LIST_NAMES: Record<SearchRowKind, string> = {
-  run: 'run',
-  download: 'download',
-  more: 'more',
+  result: 'results',
   also: 'also_try'
 }
 
@@ -64,8 +62,8 @@ export function requestProperties(request: string): TelemetryContext {
 }
 
 function matchPct(row: SearchRow | undefined): number | null {
-  const calibrated = row?.candidate.calibrated
-  return calibrated === null || calibrated === undefined ? null : Math.round(calibrated * 100)
+  const fit = row?.candidate.fit
+  return fit === null || fit === undefined ? null : Math.round(fit * 100)
 }
 
 function answerProperties(response: TemplateSearchResponse): TelemetryContext {
@@ -82,22 +80,19 @@ function answerProperties(response: TemplateSearchResponse): TelemetryContext {
   const count = (kind: SearchRowKind): number => rows.filter((row) => row.kind === kind).length
   const metrics = response.metrics
   return {
-    outcome: response.result.outcome,
-    run_count: count('run'),
-    download_count: count('download'),
-    more_count: count('more'),
+    outcome: response.result.answer,
+    result_count: count('result'),
+    download_count: rows.filter((row) => row.candidate.needsDownload).length,
     also_try_count: count('also'),
     top_match_pct: matchPct(rows[0]),
     top_match_level: (rows[0] && matchLevel(rows[0].candidate)) ?? 'none',
-    has_best_match: rows.some((row) => row.best),
-    matched: response.result.matched ? 'model' : null,
-    matched_names: response.result.matched,
-    matched_names_count: response.result.matched?.length ?? 0,
+    has_best_match: rows.some((row) => row.candidate.best),
+    matched: response.result.lookup ? 'model' : null,
     partners_shown: response.result.partnersShown,
     has_partner_switch: response.result.partnerSwitch,
     process_ms: metrics?.processMs ?? null,
     is_cold_start: metrics?.coldStart ?? null,
-    bundle_version: metrics?.bundleVersion ?? null
+    bundle_version: response.result.dataVersion
   }
 }
 
@@ -231,9 +226,9 @@ export function createSearchTelemetry({
       list_position: sameList.indexOf(row),
       position: rows.indexOf(row),
       template_id: row.candidate.templateId,
-      match_pct: row.familyPick ? matchPct(row) : null,
-      match_level: (row.familyPick && matchLevel(row.candidate)) || 'none',
-      is_best_match: row.best,
+      match_pct: row.showsFit ? matchPct(row) : null,
+      match_level: (row.showsFit && matchLevel(row.candidate)) || 'none',
+      is_best_match: row.candidate.best,
       input_method: inputMethod,
       action,
       results_to_pick_ms: shownFor(current, pickedAt),

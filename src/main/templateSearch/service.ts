@@ -60,7 +60,13 @@ type Started = { ok: true; running: Running } | { ok: false; problem: SidecarPro
 export type SidecarRequest = (ready: SidecarReady) => unknown
 
 export type SidecarAnswer =
-  | { kind: 'answer'; body: unknown; coldStart: boolean; roundTripMs: number; partnerSwitch: boolean }
+  | {
+      kind: 'answer'
+      body: unknown
+      coldStart: boolean
+      roundTripMs: number
+      partnerSwitch: boolean
+    }
   | { kind: 'unavailable'; availability: TemplateSearchAvailability }
 
 const UNSUPPORTED: TemplateSearchAvailability = {
