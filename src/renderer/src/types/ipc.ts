@@ -22,6 +22,7 @@ export type {
   LocalAssetPageRequest,
   OutputFolderPaths,
   CatalogWorkflow,
+  TemplateSearchAnswer,
   TemplateSearchCandidate,
   TemplateSearchInput,
   TemplateSearchResponse,

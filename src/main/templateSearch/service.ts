@@ -59,8 +59,8 @@ type Started = { ok: true; running: Running } | { ok: false; problem: SidecarPro
 
 export type SidecarRequest = (ready: SidecarReady) => unknown
 
-export type SidecarDecision =
-  | { kind: 'answer'; body: unknown; coldStart: boolean; partnerSwitch: boolean }
+export type SidecarAnswer =
+  | { kind: 'answer'; body: unknown; coldStart: boolean; roundTripMs: number; partnerSwitch: boolean }
   | { kind: 'unavailable'; availability: TemplateSearchAvailability }
 
 const UNSUPPORTED: TemplateSearchAvailability = {
@@ -70,7 +70,7 @@ const UNSUPPORTED: TemplateSearchAvailability = {
 
 function availabilityFor(problem: SidecarProblem): TemplateSearchAvailability {
   if (problem === 'runtime_unsupported') return UNSUPPORTED
-  if (problem === 'bundle_incompatible') return { kind: 'unavailable', reason: 'update_desktop' }
+  if (problem === 'incompatible') return { kind: 'unavailable', reason: 'update_desktop' }
   return { kind: 'unavailable', reason: 'failed' }
 }
 
@@ -145,7 +145,7 @@ export function createSearchService(deps: SearchServiceDeps) {
         {
           python: candidate.python,
           pyz,
-          bundleDir: bundle.dir,
+          dataDir: bundle.dir,
           cacheDir: deps.cacheDir,
           verify
         },
@@ -247,16 +247,23 @@ export function createSearchService(deps: SearchServiceDeps) {
     return { ok: true, running }
   }
 
-  async function decide(request: SidecarRequest): Promise<SidecarDecision> {
+  async function search(request: SidecarRequest): Promise<SidecarAnswer> {
     let coldStart = running === null
     for (let attempt = 0; attempt < 2; attempt++) {
       const ensured = await ensureRunning()
       if (!ensured.ok) return { kind: 'unavailable', availability: ensured.availability }
       const { sidecar } = ensured.running
       try {
+        const postedAt = now()
         const answer = await deps.post(sidecar, request(sidecar.ready))
         armIdleStop()
-        return { kind: 'answer', body: answer, coldStart, partnerSwitch: sidecar.ready.partner }
+        return {
+          kind: 'answer',
+          body: answer,
+          coldStart,
+          roundTripMs: Math.round(now() - postedAt),
+          partnerSwitch: sidecar.ready.partner
+        }
       } catch (err) {
         if (!(err instanceof SidecarRequestError) || !err.unreachable) throw err
         coldStart = true
@@ -289,7 +296,7 @@ export function createSearchService(deps: SearchServiceDeps) {
   }
 
   return {
-    decide,
+    search,
     prepare,
     onBuildAction,
     onBuildActionEnd,

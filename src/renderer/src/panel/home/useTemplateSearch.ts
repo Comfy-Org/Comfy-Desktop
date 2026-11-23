@@ -48,7 +48,6 @@ export function useTemplateSearch(options: TemplateSearchOptions) {
   const rows = computed<SearchRow[]>(() =>
     state.value.kind === 'result' ? searchRows(state.value.result) : []
   )
-  const reply = computed(() => (state.value.kind === 'result' ? state.value.result.reply : null))
   const activeRow = computed(() => rows.value[activeIndex.value] ?? null)
 
   function cancelPendingSearch(): void {
@@ -259,7 +258,6 @@ export function useTemplateSearch(options: TemplateSearchOptions) {
     query,
     state,
     rows,
-    reply,
     panelOpen,
     activeIndex,
     activeRow,

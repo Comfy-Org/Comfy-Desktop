@@ -64,13 +64,11 @@ function handler(channel: string): IpcHandler {
 }
 
 const RESULT: TemplateSearchResult = {
-  outcome: 'agent',
-  reply: null,
-  run: [],
-  download: [],
-  more: [],
+  answer: 'agent',
+  results: [],
   alsoTry: [],
-  matched: null,
+  lookup: false,
+  dataVersion: '2.3.0',
   partnerSwitch: false,
   partnersShown: true
 }
@@ -85,7 +83,7 @@ function fakes(
 ) {
   return {
     process: {
-      decide: vi.fn(),
+      search: vi.fn(),
       prepare: vi.fn(async () => undefined),
       download: vi.fn(async () => undefined),
       downloadInBackground: vi.fn<(trigger: BackgroundTrigger) => Promise<boolean>>(

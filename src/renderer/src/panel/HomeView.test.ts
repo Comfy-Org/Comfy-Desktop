@@ -1253,28 +1253,26 @@ function posterAnswer(): TemplateSearchResponse {
   return {
     kind: 'result',
     result: {
-      outcome: 'template',
-      reply: null,
-      run: [
+      answer: 'templates',
+      results: [
         {
           templateId: 'poster_template',
           title: 'Poster',
           thumbnailUrl: null,
-          family: null,
           partner: false,
           needsDownload: false,
-          score: 0.9,
-          calibrated: null,
-          belowThreshold: false,
+          needsAgreement: false,
           needs: [],
+          fit: 0.9,
+          best: true,
+          nearMatch: false,
           downloadBytes: null
         }
       ],
-      download: [],
-      more: [],
       alsoTry: [],
+      lookup: false,
+      dataVersion: '2.3.0',
       partnerSwitch: false,
-      matched: null,
       partnersShown: true
     }
   }

@@ -21,7 +21,7 @@ import {
 import { buildRuntime } from './buildRuntime'
 import {
   createSearchService,
-  type SidecarDecision,
+  type SidecarAnswer,
   type SidecarPython,
   type SidecarRequest
 } from './service'
@@ -263,7 +263,7 @@ export function createSearchProcess({
     isBusy: isBuildBusy,
     bundles: store,
     start: (launch, signal) => startSidecar(launch, { signal }),
-    post: (sidecar, body) => postToSidecar(sidecar.ready, '/api/decide', body, SEARCH_TIMEOUT_MS),
+    post: (sidecar, body) => postToSidecar(sidecar.ready, '/api/search', body, SEARCH_TIMEOUT_MS),
     onAvailability: broadcast,
     onStartAttempt: reportStartAttempt
   })
@@ -285,7 +285,7 @@ export function createSearchProcess({
   }
 
   return {
-    decide: (request: SidecarRequest): Promise<SidecarDecision> => service.decide(request),
+    search: (request: SidecarRequest): Promise<SidecarAnswer> => service.search(request),
     prepare: (): Promise<void> => service.prepare(),
     download: (): Promise<void> => (pyz() ? store.download() : Promise.resolve()),
     downloadInBackground,

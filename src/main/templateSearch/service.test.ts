@@ -77,10 +77,11 @@ describe('search service', () => {
     const { service } = setup({ start, post })
     const request = vi.fn((ready: SidecarReady) => ({ partner_on: !ready.partner }))
 
-    expect(await service.decide(request)).toEqual({
+    expect(await service.search(request)).toEqual({
       kind: 'answer',
       body: { ok: 1 },
       coldStart: true,
+      roundTripMs: expect.any(Number),
       partnerSwitch: true
     })
     expect(request.mock.calls.map(([ready]) => ready.partner)).toEqual([false, true])
@@ -104,7 +105,7 @@ describe('search service', () => {
       start: vi.fn<Start>(async () => ({ ok: true, sidecar: answering.sidecar })),
       post
     })
-    const searching = service.decide(() => ({ text: 'x' }))
+    const searching = service.search(() => ({ text: 'x' }))
     await waitingForAnswer
     await service.onBuildAction(BUILD_A.installationId)
     expect(answering.sidecar.stop).toHaveBeenCalled()
@@ -114,7 +115,7 @@ describe('search service', () => {
 
   it('stays off without a sidecar to run, and starts nothing', async () => {
     const { service, start } = setup({ pyz: () => null })
-    expect(await service.decide(() => ({ text: 'x' }))).toEqual({
+    expect(await service.search(() => ({ text: 'x' }))).toEqual({
       kind: 'unavailable',
       availability: { kind: 'off' }
     })
@@ -123,7 +124,7 @@ describe('search service', () => {
 
   it('says a local build is needed when there is none', async () => {
     const { service } = setup({ pythons: async () => [] })
-    expect(await service.decide(() => ({ text: 'x' }))).toEqual({
+    expect(await service.search(() => ({ text: 'x' }))).toEqual({
       kind: 'unavailable',
       availability: { kind: 'no_local_build' }
     })
@@ -132,20 +133,22 @@ describe('search service', () => {
   it('starts one sidecar for searches that arrive together, and answers both', async () => {
     const { service, start, announced } = setup()
     const [first, second] = await Promise.all([
-      service.decide(() => ({ text: 'one' })),
-      service.decide(() => ({ text: 'two' }))
+      service.search(() => ({ text: 'one' })),
+      service.search(() => ({ text: 'two' }))
     ])
     expect(start).toHaveBeenCalledTimes(1)
     expect(first).toEqual({
       kind: 'answer',
       body: { echo: { text: 'one' } },
       coldStart: true,
+      roundTripMs: expect.any(Number),
       partnerSwitch: false
     })
     expect(second).toEqual({
       kind: 'answer',
       body: { echo: { text: 'two' } },
       coldStart: true,
+      roundTripMs: expect.any(Number),
       partnerSwitch: false
     })
     expect(announced).toEqual([{ kind: 'starting' }, { kind: 'ready' }])
@@ -153,11 +156,11 @@ describe('search service', () => {
 
   it('starts with the first Python it is given, the bundle, the cache and no verify', async () => {
     const { service, start } = setup()
-    await service.decide(() => ({ text: 'x' }))
+    await service.search(() => ({ text: 'x' }))
     expect(start.mock.calls[0]![0]).toEqual({
       python: '/a/python',
       pyz: '/search.pyz',
-      bundleDir: '/bundles/1.0.0',
+      dataDir: '/bundles/1.0.0',
       cacheDir: '/cache',
       verify: false
     })
@@ -176,7 +179,7 @@ describe('search service', () => {
     vi.useFakeTimers()
     const post = vi.fn().mockRejectedValue(new SidecarRequestError('400', false))
     const { service, started } = setup({ post })
-    await expect(service.decide(() => ({ text: 'x' }))).rejects.toThrow('400')
+    await expect(service.search(() => ({ text: 'x' }))).rejects.toThrow('400')
     await vi.advanceTimersByTimeAsync(IDLE_STOP_MS)
     expect(started[0]!.sidecar.stop).toHaveBeenCalled()
   })
@@ -184,9 +187,9 @@ describe('search service', () => {
   it('stops a running sidecar once search is switched off', async () => {
     let zipapp: string | null = '/search.pyz'
     const { service, started } = setup({ pyz: () => zipapp })
-    await service.decide(() => ({ text: 'x' }))
+    await service.search(() => ({ text: 'x' }))
     zipapp = null
-    expect(await service.decide(() => ({ text: 'x' }))).toEqual({
+    expect(await service.search(() => ({ text: 'x' }))).toEqual({
       kind: 'unavailable',
       availability: { kind: 'off' }
     })
@@ -202,7 +205,7 @@ describe('search service', () => {
     )
     let busy = false
     const { service } = setup({ start, isBusy: () => busy, pythons: async () => [BUILD_A] })
-    const searching = service.decide(() => ({ text: 'x' }))
+    const searching = service.search(() => ({ text: 'x' }))
     await vi.waitFor(() => expect(start).toHaveBeenCalled())
     busy = true
     await service.onBuildAction('a')
@@ -220,7 +223,7 @@ describe('search service', () => {
       return { kind: 'unavailable', reason: 'update_desktop' }
     })
     probe.service = setup({ bundles: bundles({ prepare }) }).service
-    expect(await probe.service.decide(() => ({ text: 'x' }))).toEqual({
+    expect(await probe.service.search(() => ({ text: 'x' }))).toEqual({
       kind: 'unavailable',
       availability: { kind: 'unavailable', reason: 'runtime_unsupported' }
     })
@@ -234,7 +237,7 @@ describe('search service', () => {
       return { kind: 'ready' }
     })
     probe.service = setup({ bundles: bundles({ prepare }) }).service
-    expect(await probe.service.decide(() => ({ text: 'x' }))).toEqual({
+    expect(await probe.service.search(() => ({ text: 'x' }))).toEqual({
       kind: 'unavailable',
       availability: { kind: 'unavailable', reason: 'runtime_unsupported' }
     })
@@ -242,14 +245,14 @@ describe('search service', () => {
 
   it("uses another build's Python while the first build is busy", async () => {
     const { service, start } = setup({ isBusy: (id) => id === 'a' })
-    await service.decide(() => ({ text: 'x' }))
+    await service.search(() => ({ text: 'x' }))
     expect(start.mock.calls[0]![0].python).toBe('/b/python')
   })
 
   it('waits while every build is busy, and says so again when an operation ends', async () => {
     let busy = true
     const { service, start, announced } = setup({ isBusy: () => busy })
-    expect(await service.decide(() => ({ text: 'x' }))).toEqual({
+    expect(await service.search(() => ({ text: 'x' }))).toEqual({
       kind: 'unavailable',
       availability: { kind: 'waiting_for_build' }
     })
@@ -258,12 +261,12 @@ describe('search service', () => {
     busy = false
     service.onBuildActionEnd()
     expect(announced.at(-1)).toEqual({ kind: 'idle' })
-    expect((await service.decide(() => ({ text: 'x' }))).kind).toBe('answer')
+    expect((await service.search(() => ({ text: 'x' }))).kind).toBe('answer')
   })
 
   it("stops the sidecar before an operation on its build, and not for another build's", async () => {
     const { service, started } = setup()
-    await service.decide(() => ({ text: 'x' }))
+    await service.search(() => ({ text: 'x' }))
     await service.onBuildAction('b')
     expect(started[0]!.sidecar.stop).not.toHaveBeenCalled()
     await service.onBuildAction('a')
@@ -273,7 +276,7 @@ describe('search service', () => {
   it('does not hold up an operation on another build while search is starting', async () => {
     const start = vi.fn<Start>(() => new Promise<SidecarStart>(() => {}))
     const { service } = setup({ start })
-    void service.decide(() => ({ text: 'x' }))
+    void service.search(() => ({ text: 'x' }))
     await vi.waitFor(() => expect(start).toHaveBeenCalled())
     await expect(service.onBuildAction('b')).resolves.toBeUndefined()
   })
@@ -290,7 +293,7 @@ describe('search service', () => {
         })
     )
     const { service } = setup({ start, isBusy: (id) => busy.has(id) })
-    const searching = service.decide(() => ({ text: 'x' }))
+    const searching = service.search(() => ({ text: 'x' }))
     await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(1))
 
     busy = new Set(['a'])
@@ -309,7 +312,7 @@ describe('search service', () => {
       start: () => new Promise((resolve) => (finishStart = resolve)),
       isBusy: () => busy
     })
-    const searching = service.decide(() => ({ text: 'x' }))
+    const searching = service.search(() => ({ text: 'x' }))
     await vi.waitFor(() => expect(finishStart).toBeDefined())
     busy = true
     finishStart({ ok: true, sidecar: pending.sidecar })
@@ -329,7 +332,7 @@ describe('search service', () => {
       return { kind: 'unavailable', reason: 'update_desktop' }
     })
     const { service, announced } = setup({ isBusy: () => busy, bundles: bundles({ prepare }) })
-    expect(await service.decide(() => ({ text: 'x' }))).toEqual({
+    expect(await service.search(() => ({ text: 'x' }))).toEqual({
       kind: 'unavailable',
       availability: { kind: 'waiting_for_build' }
     })
@@ -345,9 +348,9 @@ describe('search service', () => {
         : { ok: true, sidecar: fakeSidecar().sidecar }
     )
     const { service } = setup({ start })
-    await service.decide(() => ({ text: 'x' }))
+    await service.search(() => ({ text: 'x' }))
     await service.onBuildAction('b')
-    await service.decide(() => ({ text: 'x' }))
+    await service.search(() => ({ text: 'x' }))
     expect(start.mock.calls.map(([l]) => l.python)).toEqual(['/a/python', '/b/python', '/b/python'])
     expect((await service.freePythons()).map((p) => p.python)).toEqual(['/b/python'])
   })
@@ -356,7 +359,7 @@ describe('search service', () => {
     const { service } = setup({
       start: async () => ({ ok: false, problem: 'runtime_unsupported' })
     })
-    expect(await service.decide(() => ({ text: 'x' }))).toEqual({
+    expect(await service.search(() => ({ text: 'x' }))).toEqual({
       kind: 'unavailable',
       availability: { kind: 'unavailable', reason: 'runtime_unsupported' }
     })
@@ -372,7 +375,7 @@ describe('search service', () => {
       bundles: store,
       start: async () => ({ ok: false, problem: 'bundle_invalid' })
     })
-    expect(await service.decide(() => ({ text: 'x' }))).toEqual({
+    expect(await service.search(() => ({ text: 'x' }))).toEqual({
       kind: 'unavailable',
       availability: { kind: 'unavailable', reason: 'download_failed' }
     })
@@ -381,9 +384,9 @@ describe('search service', () => {
 
   it('asks for a Desktop update when the bundle is too new for this sidecar', async () => {
     const { service } = setup({
-      start: async () => ({ ok: false, problem: 'bundle_incompatible' })
+      start: async () => ({ ok: false, problem: 'incompatible' })
     })
-    expect(await service.decide(() => ({ text: 'x' }))).toEqual({
+    expect(await service.search(() => ({ text: 'x' }))).toEqual({
       kind: 'unavailable',
       availability: { kind: 'unavailable', reason: 'update_desktop' }
     })
@@ -395,7 +398,7 @@ describe('search service', () => {
         prepare: async () => ({ kind: 'downloading', received: 0, total: 179_000_000 })
       })
     })
-    expect(await service.decide(() => ({ text: 'x' }))).toEqual({
+    expect(await service.search(() => ({ text: 'x' }))).toEqual({
       kind: 'unavailable',
       availability: { kind: 'downloading', received: 0, total: 179_000_000 }
     })
@@ -405,21 +408,21 @@ describe('search service', () => {
   it('stops after a quiet spell counted from the last search, and starts again on the next', async () => {
     vi.useFakeTimers()
     const { service, start, started } = setup()
-    await service.decide(() => ({ text: 'x' }))
+    await service.search(() => ({ text: 'x' }))
     await vi.advanceTimersByTimeAsync(IDLE_STOP_MS - 1000)
-    await service.decide(() => ({ text: 'x' }))
+    await service.search(() => ({ text: 'x' }))
     await vi.advanceTimersByTimeAsync(IDLE_STOP_MS - 1000)
     expect(started[0]!.sidecar.stop).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1000)
     expect(started[0]!.sidecar.stop).toHaveBeenCalled()
-    await service.decide(() => ({ text: 'x' }))
+    await service.search(() => ({ text: 'x' }))
     expect(start).toHaveBeenCalledTimes(2)
   })
 
   it('counts getting ready as use of a sidecar that is already running', async () => {
     vi.useFakeTimers()
     const { service, started } = setup()
-    await service.decide(() => ({ text: 'x' }))
+    await service.search(() => ({ text: 'x' }))
     await vi.advanceTimersByTimeAsync(IDLE_STOP_MS - 1000)
     await service.prepare()
     await vi.advanceTimersByTimeAsync(IDLE_STOP_MS - 1000)
@@ -428,10 +431,10 @@ describe('search service', () => {
 
   it('verifies the bundle on the next start after the sidecar dies', async () => {
     const { service, start, started, announced } = setup()
-    await service.decide(() => ({ text: 'x' }))
+    await service.search(() => ({ text: 'x' }))
     started[0]!.crash()
     await vi.waitFor(() => expect(announced.at(-1)).toEqual({ kind: 'idle' }))
-    await service.decide(() => ({ text: 'x' }))
+    await service.search(() => ({ text: 'x' }))
     expect(start.mock.calls[1]![0].verify).toBe(true)
   })
 
@@ -441,10 +444,11 @@ describe('search service', () => {
       .mockRejectedValueOnce(new SidecarRequestError('ECONNREFUSED', true))
       .mockResolvedValueOnce({ ok: 1 })
     const { service, start } = setup({ post })
-    expect(await service.decide(() => ({ text: 'x' }))).toEqual({
+    expect(await service.search(() => ({ text: 'x' }))).toEqual({
       kind: 'answer',
       body: { ok: 1 },
       coldStart: true,
+      roundTripMs: expect.any(Number),
       partnerSwitch: false
     })
     expect(start).toHaveBeenCalledTimes(2)
@@ -454,7 +458,7 @@ describe('search service', () => {
   it('reports a search the sidecar refused without restarting it', async () => {
     const post = vi.fn().mockRejectedValue(new SidecarRequestError('400', false))
     const { service, start } = setup({ post })
-    await expect(service.decide(() => ({ text: 'x' }))).rejects.toThrow('400')
+    await expect(service.search(() => ({ text: 'x' }))).rejects.toThrow('400')
     expect(start).toHaveBeenCalledTimes(1)
   })
 })
@@ -462,8 +466,8 @@ describe('search service', () => {
 describe('search service telemetry', () => {
   it('says a search waited for a start only when the sidecar was not already running', async () => {
     const { service } = setup()
-    const first = await service.decide(() => ({ text: 'one' }))
-    const second = await service.decide(() => ({ text: 'two' }))
+    const first = await service.search(() => ({ text: 'one' }))
+    const second = await service.search(() => ({ text: 'two' }))
     expect([first, second].map((answer) => answer.kind === 'answer' && answer.coldStart)).toEqual([
       true,
       false
@@ -482,7 +486,7 @@ describe('search service telemetry', () => {
       return { ok: false, problem: 'runtime_unsupported' }
     })
     const { service } = setup({ start, now: () => clock, onStartAttempt: (a) => attempts.push(a) })
-    await service.decide(() => ({ text: 'x' }))
+    await service.search(() => ({ text: 'x' }))
     expect(attempts).toEqual([
       { result: 'runtime_unsupported', startMs: 400, bundleVersion: '1.0.0', verified: false },
       { result: 'runtime_unsupported', startMs: 250, bundleVersion: '1.0.0', verified: false }
@@ -496,29 +500,44 @@ describe('search service telemetry', () => {
       .mockRejectedValueOnce(new SidecarRequestError('ECONNREFUSED', true))
       .mockResolvedValueOnce({ ok: 2 })
     const { service } = setup({ post })
-    await service.decide(() => ({ text: 'warm' }))
-    expect(await service.decide(() => ({ text: 'x' }))).toEqual({
+    await service.search(() => ({ text: 'warm' }))
+    expect(await service.search(() => ({ text: 'x' }))).toEqual({
       kind: 'answer',
       body: { ok: 2 },
       coldStart: true,
+      roundTripMs: expect.any(Number),
       partnerSwitch: false
     })
+  })
+
+  it('times the search round trip alone, not the start before it', async () => {
+    let clock = 1000
+    const start = vi.fn<Start>(async () => {
+      clock += 5000
+      return { ok: true, sidecar: fakeSidecar().sidecar }
+    })
+    const post = vi.fn(async () => {
+      clock += 37
+      return { ok: 1 }
+    })
+    const { service } = setup({ start, post, now: () => clock })
+    expect(await service.search(() => ({ query: 'x' }))).toMatchObject({ roundTripMs: 37 })
   })
 
   it('reports the start after a crash as verified', async () => {
     const attempts: StartAttempt[] = []
     const { service, started, announced } = setup({ onStartAttempt: (a) => attempts.push(a) })
-    await service.decide(() => ({ text: 'x' }))
+    await service.search(() => ({ text: 'x' }))
     started[0]!.crash()
     await vi.waitFor(() => expect(announced.at(-1)).toEqual({ kind: 'idle' }))
-    await service.decide(() => ({ text: 'x' }))
+    await service.search(() => ({ text: 'x' }))
     expect(attempts.map((a) => a.verified)).toEqual([false, true])
   })
 
   it('starts nothing and reports no start while search is switched off', async () => {
     const attempts: StartAttempt[] = []
     const { service, start } = setup({ pyz: () => null, onStartAttempt: (a) => attempts.push(a) })
-    expect(await service.decide(() => ({ text: 'x' }))).toEqual({
+    expect(await service.search(() => ({ text: 'x' }))).toEqual({
       kind: 'unavailable',
       availability: { kind: 'off' }
     })
@@ -529,7 +548,7 @@ describe('search service telemetry', () => {
   it('reports a start that came up as ready, and one stopped by a build action as aborted', async () => {
     const attempts: StartAttempt[] = []
     const { service } = setup({ onStartAttempt: (a) => attempts.push(a) })
-    await service.decide(() => ({ text: 'x' }))
+    await service.search(() => ({ text: 'x' }))
     expect(attempts.map((a) => a.result)).toEqual(['ready'])
 
     let finish!: (start: SidecarStart) => void
@@ -537,7 +556,7 @@ describe('search service telemetry', () => {
     slow.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)))
     const stopped: StartAttempt[] = []
     const second = setup({ start: slow, onStartAttempt: (a) => stopped.push(a) })
-    const pending = second.service.decide(() => ({ text: 'x' }))
+    const pending = second.service.search(() => ({ text: 'x' }))
     await vi.waitFor(() => expect(slow).toHaveBeenCalled())
     const action = second.service.onBuildAction('a')
     finish({ ok: false, problem: 'failed' })

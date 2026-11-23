@@ -40,7 +40,7 @@ import {
 } from './searchProcess'
 
 const BASE = 'https://b.example.test/'
-const SUPPORTS = JSON.stringify({ sidecar: '0.1.0', accepts: { major: 1, min_minor: 0 } })
+const SUPPORTS = JSON.stringify({ sidecar: '0.4.0', accepts: { major: 2, min_minor: 0 } })
 const PRINT_SUPPORTS = `process.stdout.write(${JSON.stringify(SUPPORTS + '\n')})`
 const STUCK = 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000)'
 const SCRIPTS: Record<string, string> = {
@@ -73,14 +73,14 @@ function serveBundle(files: Record<string, string>): void {
     size: Buffer.byteLength(text),
     sha256: sha(text)
   }))
-  const manifest = JSON.stringify({ version: '1.0.0', min_sidecar: null, files: listed })
+  const manifest = JSON.stringify({ version: '2.3.0', min_sidecar: null, files: listed })
   const small: Record<string, string> = {
     [`${BASE}index.json`]: JSON.stringify({
       bundles: [
-        { version: '1.0.0', manifest: 'manifests/1.0.0.json', manifest_sha256: sha(manifest) }
+        { version: '2.3.0', manifest: 'manifests/2.3.0.json', manifest_sha256: sha(manifest) }
       ]
     }),
-    [`${BASE}manifests/1.0.0.json`]: manifest
+    [`${BASE}manifests/2.3.0.json`]: manifest
   }
   mocks.fetch.mockImplementation(async (url: string) =>
     small[url] ? new Response(small[url]) : new Response('', { status: 404 })
@@ -178,12 +178,12 @@ describe('createSearchProcess', () => {
     const { search } = setup()
     await search.download()
     expect(reportBundleDownload).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ result: 'completed', version: '1.0.0', trigger: 'retry' })
+      expect.objectContaining({ result: 'completed', version: '2.3.0', trigger: 'retry' })
     )
 
     await search.prepare()
     expect(reportStartAttempt).toHaveBeenCalledWith(
-      expect.objectContaining({ bundleVersion: '1.0.0', verified: false })
+      expect.objectContaining({ bundleVersion: '2.3.0', verified: false })
     )
     await search.download()
   })
@@ -255,7 +255,7 @@ describe('createSearchProcess', () => {
     await downloading
 
     expect(announced.at(-1)).toEqual({ kind: 'idle' })
-    expect(bundlesOnDisk()).toEqual(['1.0.0'])
+    expect(bundlesOnDisk()).toEqual(['2.3.0'])
   })
 
   it('downloads the model in the background, showing no progress, once a free local build can tell which version it reads', async () => {
@@ -263,7 +263,7 @@ describe('createSearchProcess', () => {
     serveBundle({ 'catalog.json': '{}' })
     const { search, announced } = setup({ online: true })
     expect(await search.downloadInBackground('launch')).toBe(true)
-    expect(bundlesOnDisk()).toEqual(['1.0.0'])
+    expect(bundlesOnDisk()).toEqual(['2.3.0'])
     expect(reportBundleDownload).toHaveBeenCalledWith(
       expect.objectContaining({ result: 'completed', trigger: 'launch' })
     )
