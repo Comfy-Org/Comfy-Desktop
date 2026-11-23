@@ -74,7 +74,9 @@ describe('search service', () => {
       .mockRejectedValueOnce(new SidecarRequestError('connect ECONNREFUSED', true))
       .mockResolvedValue({ ok: 1 })
     const { service } = setup({ start, post })
-    const request = vi.fn((ready: SidecarReady) => ({ partner_on: !ready.partner }))
+    const request = vi.fn((ready: SidecarReady) => ({
+      exclude: ready.partner ? ['partner'] : []
+    }))
 
     expect(await service.search(request)).toEqual({
       kind: 'answer',
@@ -83,8 +85,8 @@ describe('search service', () => {
     })
     expect(request.mock.calls.map(([ready]) => ready.partner)).toEqual([false, true])
     expect(post.mock.calls.map(([, body]) => body)).toEqual([
-      { partner_on: true },
-      { partner_on: false }
+      { exclude: [] },
+      { exclude: ['partner'] }
     ])
     expect(post.mock.calls.map(([sidecar]) => sidecar)).toEqual([older.sidecar, newer.sidecar])
   })
