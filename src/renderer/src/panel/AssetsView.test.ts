@@ -9,15 +9,28 @@ import { useAuthStore } from '../stores/authStore'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
 import { useInstallationStore } from '../stores/installationStore'
 import { useSessionStore } from '../stores/sessionStore'
-import type { AssetSummary, Installation, RunningInstance } from '../types/ipc'
+import type {
+  AssetSummary,
+  CloudAssetLookup,
+  CloudAssetPage,
+  Installation,
+  LocalAssetListing,
+  LocalAssetPageRequest,
+  RunningInstance,
+  Workspace
+} from '../types/ipc'
 
 const listAssets = vi.fn()
 const findCloudAsset = vi.fn()
 const listLocalAssets = vi.fn()
-let localListCut = false
 const downloadAsset = vi.fn()
 const revealAsset = vi.fn()
+const openAsset = vi.fn()
+const openOutputFolder = vi.fn()
 const copyAsset = vi.fn()
+const readAssetModel = vi.fn()
+const hasAssetWorkflow = vi.fn()
+const openAssetWorkflow = vi.fn()
 const trashAsset = vi.fn()
 const alert = vi.fn()
 const confirm = vi.fn()
@@ -29,8 +42,10 @@ const getSetting = vi.fn()
 const MASONRY_GAP = 14
 const FOUR_COLUMN_PAGE_WIDTH = 1100
 const TALL_PAGE_HEIGHT = 3000
+const FIRST_PAGE = { offset: 0, limit: 100, order: 'newest' }
 
 let page: HTMLElement
+const localPages: LocalAssetPageRequest[] = []
 
 const panelLayout = document.createElement('style')
 panelLayout.textContent = '[data-panel-page] > div { display: flex; height: 100%; }'
@@ -48,6 +63,28 @@ function picture(id: string, height: number): AssetSummary {
 vi.mock('../composables/useModal', () => ({
   useModal: () => ({ alert, confirm })
 }))
+
+function localListing(
+  all: AssetSummary[],
+  page: LocalAssetPageRequest = { offset: 0, limit: 500, order: 'newest' }
+): LocalAssetListing {
+  localPages.push(page)
+  const term = page.search?.toLowerCase()
+  const named = term ? all.filter((item) => item.name.toLowerCase().includes(term)) : all
+  const count = (kind: AssetSummary['kind']) => named.filter((item) => item.kind === kind).length
+  const matching = page.kind ? named.filter((item) => item.kind === page.kind) : named
+  return {
+    assets: matching.slice(page.offset, page.offset + page.limit),
+    total: matching.length,
+    counts: {
+      all: named.length,
+      image: count('image'),
+      video: count('video'),
+      audio: count('audio'),
+      '3d': count('3d')
+    }
+  }
+}
 
 function asset(
   id: string,
@@ -136,7 +173,11 @@ function buildRows(): string[] {
     ...document.querySelectorAll(
       '[data-testid^="assets-build-"]:not([data-testid="assets-build-picker"])'
     )
-  ].map((row) => row.textContent?.replace(/\s+/g, ' ').trim() ?? '')
+  ].map((row) =>
+    [...row.querySelectorAll('.truncate')]
+      .map((part) => part.textContent?.replace(/\s+/g, ' ').trim())
+      .join(' ')
+  )
 }
 
 async function pickBuild(id: string): Promise<void> {
@@ -201,8 +242,12 @@ beforeEach(() => {
   page.style.cssText = `width: ${FOUR_COLUMN_PAGE_WIDTH}px; height: ${TALL_PAGE_HEIGHT}px`
   document.body.append(page)
   vi.clearAllMocks()
+  localPages.length = 0
   window.localStorage.clear()
   listLocalAssets.mockResolvedValue([])
+  openAsset.mockResolvedValue(true)
+  revealAsset.mockResolvedValue(true)
+  openOutputFolder.mockResolvedValue(true)
   listWorkspaces.mockResolvedValue([
     { id: 'me', name: 'Personal Workspace', type: 'personal' },
     { id: 'team-b', name: 'Team B', type: 'team' }
@@ -213,18 +258,33 @@ beforeEach(() => {
   }))
   getAuthStatus.mockResolvedValue({ signedIn: false })
   getSetting.mockResolvedValue(undefined)
-  localListCut = false
   findCloudAsset.mockResolvedValue({ status: 'absent' })
+  hasAssetWorkflow.mockResolvedValue(false)
+  openAssetWorkflow.mockResolvedValue({ opened: true })
   ;(window as unknown as { api: unknown }).api = {
-    listAssets,
+    listAssets: async (installationId: string, request: unknown) => {
+      const listed: AssetSummary[] | CloudAssetPage | null = await listAssets(
+        installationId,
+        request
+      )
+      return Array.isArray(listed) ? { assets: listed, total: listed.length } : listed
+    },
     findCloudAsset,
-    listLocalAssets: async (installationId?: string) => ({
-      assets: await listLocalAssets(installationId),
-      truncated: localListCut
-    }),
+    listLocalAssets: async (installationId?: string, page?: LocalAssetPageRequest) =>
+      localListing(await listLocalAssets(installationId), page),
     downloadAsset,
     revealAsset,
+    openAsset,
+    openOutputFolder,
+    listOutputFolders: async () => ({
+      home: '/Users/me',
+      shared: '/Users/me/ComfyUI/output',
+      ofBuild: { lab: '/Volumes/Work/Video Lab/output', mine: '/Users/me/My Local 1/output' }
+    }),
     copyAsset,
+    readAssetModel,
+    hasAssetWorkflow,
+    openAssetWorkflow,
     trashAsset,
     platform: 'darwin',
     getSetting,
@@ -245,12 +305,91 @@ beforeEach(() => {
 
 afterEach(() => page.remove())
 
+function clickTwice(element: Element): void {
+  element.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+  element.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }))
+}
+
 describe('AssetsView', () => {
   it('shows each file name and its details under the card by default', async () => {
     const wrapper = await mountAssets([asset('a', 'forest.png', 'image', { sizeBytes: 2048 })])
 
     expect(wrapper.get('[data-testid="asset-a"]').text()).toContain('forest.png')
     expect(wrapper.get('[data-testid="asset-a"]').text()).toContain('2 KB')
+  })
+
+  it('marks a video with a play button and leaves pictures plain', async () => {
+    const wrapper = await mountAssets([
+      asset('clip', 'clip.mp4', 'video', { previewUrl: 'data:video/mp4,' }),
+      asset('still', 'still.png', 'image', { previewUrl: picture('x', 300).previewUrl })
+    ])
+
+    expect(wrapper.find('[data-testid="asset-clip"] [data-testid="asset-play"]').exists()).toBe(
+      true
+    )
+    expect(wrapper.find('[data-testid="asset-still"] [data-testid="asset-play"]').exists()).toBe(
+      false
+    )
+  })
+
+  it('shows how long a video runs once its card has read the start of the video', async () => {
+    const wrapper = await mountAssets([
+      asset('clip', 'clip.mp4', 'video', { previewUrl: 'data:video/mp4,' })
+    ])
+    const video = wrapper.get('[data-testid="asset-clip"] video').element
+    expect(wrapper.find('[data-testid="asset-clip"] [data-testid="asset-duration"]').exists()).toBe(
+      false
+    )
+
+    Object.defineProperty(video, 'duration', { value: 61.2 })
+    video.dispatchEvent(new Event('loadedmetadata'))
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="asset-clip"] [data-testid="asset-duration"]').text()).toBe(
+      '1:01'
+    )
+  })
+
+  it('shows how long a sound runs on its card', async () => {
+    const wrapper = await mountAssets([
+      asset('song', 'song.flac', 'audio', { durationSeconds: 69.4 }),
+      asset('blip', 'blip.wav', 'audio')
+    ])
+
+    expect(wrapper.get('[data-testid="asset-song"] [data-testid="asset-duration"]').text()).toBe(
+      '1:09'
+    )
+    expect(wrapper.find('[data-testid="asset-blip"] [data-testid="asset-duration"]').exists()).toBe(
+      false
+    )
+  })
+
+  it('shows the picture of a 3D file whole, and its box when it has none', async () => {
+    const thumb = picture('t', 200).previewUrl!
+    const wrapper = await mountAssets([
+      asset('fox', 'fox.glb', '3d', { thumbnailUrl: thumb }),
+      asset('robot', 'robot.glb', '3d')
+    ])
+
+    const shown = wrapper.get('[data-testid="asset-fox"] img')
+    expect(shown.attributes('src')).toBe(thumb)
+    expect(shown.classes()).toContain('object-contain')
+    expect(wrapper.find('[data-testid="asset-robot"] img').exists()).toBe(false)
+  })
+
+  it('opens a 3D file in a 3D view that reads the file through Desktop', async () => {
+    readAssetModel.mockResolvedValue(null)
+    const wrapper = await mountAssets([asset('/out/fox.glb', 'fox.glb', '3d')])
+
+    await wrapper.get('[data-testid="asset-open-/out/fox.glb"]').trigger('click')
+    await vi.waitFor(
+      () =>
+        expect(document.querySelector('[data-testid="output-detail-model-failed"]')).not.toBeNull(),
+      { timeout: 5000 }
+    )
+
+    expect(readAssetModel).toHaveBeenCalledExactlyOnceWith('local', '/out/fox.glb')
+    wrapper.unmount()
   })
 
   it('shows a video in its own shape with how long it runs, and a picture without a size as a square', async () => {
@@ -324,7 +463,7 @@ describe('AssetsView', () => {
   it('puts only the cards on screen on the page, and the rest as the user scrolls', async () => {
     page.style.height = '600px'
     const wrapper = await mountAssets(
-      Array.from({ length: 300 }, (_, i) => picture(`card-${i}`, 300))
+      Array.from({ length: 100 }, (_, i) => picture(`card-${i}`, 300))
     )
     const cardCount = () => wrapper.findAll('[data-testid="assets-grid"] > li').length
 
@@ -335,7 +474,7 @@ describe('AssetsView', () => {
     view.scrollTop = view.scrollHeight
     await vi.waitFor(() =>
       expect(
-        wrapper.find('[data-testid="asset-card-299"]').exists(),
+        wrapper.find('[data-testid="asset-card-99"]').exists(),
         'the oldest card shows at the end'
       ).toBe(true)
     )
@@ -404,16 +543,25 @@ describe('AssetsView', () => {
     expect(assetNames(wrapper)).toEqual(['mine.png'])
 
     await openBuildPicker(wrapper)
-    expect(document.body.textContent).toContain('Browse the assets of')
+    expect(
+      [...document.querySelectorAll('[data-testid^="assets-place-group-"]')].map((header) =>
+        header.textContent?.trim()
+      ),
+      'Cloud and this computer are grouped apart'
+    ).toEqual(['Comfy Cloud', 'This computer'])
+    expect(
+      document.querySelector('[data-testid="assets-place-subtitle-cloud"] .bg-success'),
+      'Cloud runs nowhere on this computer, so it has no green dot'
+    ).toBe(null)
     expect(buildRows(), 'no Shared folder when no build saves there').toEqual([
-      'Comfy Cloud Cloud · Running',
-      'My Local 1 Local · Stopped',
-      'Video Lab Local · Running'
+      'Comfy Cloud Personal',
+      'My Local 1 ~/My Local 1/output',
+      'Video Lab /Volumes/Work/Video Lab/output'
     ])
 
     await pickBuild('cloud')
 
-    expect(listAssets).toHaveBeenCalledExactlyOnceWith('cloud')
+    expect(listAssets).toHaveBeenCalledExactlyOnceWith('cloud', FIRST_PAGE)
     expect(wrapper.get('[data-testid="assets-build-picker"]').text()).toBe('Comfy Cloud')
     expect(assetNames(wrapper), "only the picked build's files show").toEqual(['cloud.png'])
   })
@@ -444,7 +592,78 @@ describe('AssetsView', () => {
 
     await openBuildPicker(wrapper)
 
-    expect(buildRows()).toEqual(['Comfy Cloud Cloud · Running', 'My Local 1 Local · Stopped'])
+    expect(buildRows()).toEqual([
+      'Comfy Cloud Log in to see your assets',
+      'My Local 1 ~/My Local 1/output'
+    ])
+  })
+
+  describe('the line under Comfy Cloud in the place picker', () => {
+    function cloudSubtitle(): string {
+      return shownText(document.querySelector('[data-testid="assets-place-subtitle-cloud"]'))
+    }
+
+    it('names the workspace you browse: the team picked in the sidebar, then Personal', async () => {
+      signedInToPersonalWithTeamDashboard()
+      const wrapper = await mountAssets([], { builds: [localBuild('lab'), cloudBuild('cloud')] })
+
+      await openBuildPicker(wrapper)
+      expect(cloudSubtitle()).toBe('Team B')
+      await press('Escape')
+
+      useDashboardScopeStore().selectWorkspace('personal')
+      await flushPromises()
+      await openBuildPicker(wrapper)
+      expect(cloudSubtitle()).toBe('Personal')
+    })
+
+    it('shows a loading bar while the team name loads, then the team name', async () => {
+      let answer: (workspaces: Workspace[]) => void = () => {}
+      listWorkspaces.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+      signedInToPersonalWithTeamDashboard()
+      const wrapper = await mountAssets([], { builds: [localBuild('lab'), cloudBuild('cloud')] })
+
+      await openBuildPicker(wrapper)
+      expect(
+        document.querySelector('[data-testid="assets-place-subtitle-loading-cloud"]'),
+        'a loading bar, not a guess'
+      ).not.toBe(null)
+
+      answer([
+        { id: 'me', name: 'Personal Workspace', type: 'personal', role: 'owner' },
+        { id: 'team-b', name: 'Team B', type: 'team', role: 'member' }
+      ])
+      await flushPromises()
+
+      expect(cloudSubtitle()).toBe('Team B')
+    })
+
+    it('asks a logged-out user to log in', async () => {
+      const wrapper = await mountAssets([], { builds: [localBuild('lab'), cloudBuild('cloud')] })
+
+      await openBuildPicker(wrapper)
+
+      expect(cloudSubtitle()).toBe('Log in to see your assets')
+    })
+
+    it('shows the account email when the workspace list fails to load', async () => {
+      listWorkspaces.mockRejectedValue(new Error('offline'))
+      getAuthStatus.mockResolvedValue({
+        signedIn: true,
+        email: 'me@example.com',
+        workspaceId: 'team-b',
+        workspaceType: 'team'
+      })
+      getSetting.mockImplementation(async (key: string) =>
+        key === 'dashboardWorkspaceId' ? 'team-b' : undefined
+      )
+      const wrapper = await mountAssets([], { builds: [localBuild('lab'), cloudBuild('cloud')] })
+
+      await openBuildPicker(wrapper)
+
+      expect(useAuthStore().workspacesError).toBe(true)
+      expect(cloudSubtitle()).toBe('me@example.com')
+    })
   })
 
   it('opens on a build it can list, not on a running build that keeps its files to itself', async () => {
@@ -495,7 +714,7 @@ describe('AssetsView', () => {
     expect(shown('assets-search-toggle')).toBe(false)
     expect(shown('assets-kind-menu')).toBe(false)
 
-    page.style.width = '520px'
+    page.style.width = '420px'
     await vi.waitFor(() => expect(shown('assets-kind-menu')).toBe(true))
     expect(shown('assets-kind-all')).toBe(false)
     expect(shown('assets-search-toggle')).toBe(true)
@@ -506,8 +725,8 @@ describe('AssetsView', () => {
     expect(shown('assets-search-toggle')).toBe(false)
   })
 
-  it('keeps the compact search open while a query changes the counts', async () => {
-    page.style.width = '640px'
+  it('keeps the compact search open while a query changes the results', async () => {
+    page.style.width = '560px'
     const wrapper = await mountAssets([
       asset('a', 'surfer.mp4', 'video'),
       asset('b', 'forest.png', 'image')
@@ -522,9 +741,8 @@ describe('AssetsView', () => {
 
     typedInto.value = 'forest'
     typedInto.dispatchEvent(new Event('input'))
-    await flushPromises()
 
-    expect(assetNames(wrapper)).toEqual(['forest.png'])
+    await vi.waitFor(() => expect(assetNames(wrapper)).toEqual(['forest.png']))
     expect(input(), 'the same input stays on the page').toBe(typedInto)
   })
 
@@ -536,26 +754,184 @@ describe('AssetsView', () => {
     ])
 
     const tabs = () => wrapper.findAll('[data-testid^="assets-kind-"]').map((tab) => tab.text())
-    expect(tabs(), 'each type tab counts its files').toEqual([
-      'All3',
-      'Images2',
-      'Videos1',
-      '3D0',
-      'Audio0'
+    expect(tabs(), 'the type tabs show no counts').toEqual([
+      'All',
+      'Images',
+      'Videos',
+      '3D',
+      'Audio'
     ])
 
     await wrapper.get('[data-testid="assets-kind-image"]').trigger('click')
-    expect(assetNames(wrapper)).toEqual(['forest.png', 'terraces.png'])
+    await vi.waitFor(() => expect(assetNames(wrapper)).toEqual(['forest.png', 'terraces.png']))
+    expect(listLocalAssets, 'the type is read from the folder').toHaveBeenCalledTimes(2)
 
     await wrapper.get('input').setValue('terr')
-    expect(assetNames(wrapper)).toEqual(['terraces.png'])
-    expect(tabs(), 'the counts follow the search').toEqual([
-      'All1',
-      'Images1',
-      'Videos0',
-      '3D0',
-      'Audio0'
+    await vi.waitFor(() => expect(assetNames(wrapper)).toEqual(['terraces.png']))
+    expect(localPages.at(-1), 'the folder is searched, not only the open page').toEqual({
+      offset: 0,
+      limit: 100,
+      order: 'newest',
+      kind: 'image',
+      search: 'terr'
+    })
+    expect(tabs(), 'a search adds no counts to the type tabs').toEqual([
+      'All',
+      'Images',
+      'Videos',
+      '3D',
+      'Audio'
     ])
+  })
+
+  it('searches the whole folder once the typing stops, from page 1', async () => {
+    const wrapper = await mountAssets(
+      Array.from({ length: 150 }, (_, i) =>
+        asset(`f${i}`, i === 140 ? 'lighthouse.png' : `frame-${i}.png`, 'image')
+      )
+    )
+    await wrapper.get('[data-testid="assets-page-2"]').trigger('click')
+    await flushPromises()
+    const readsBefore = localPages.length
+
+    const input = wrapper.get('input')
+    for (const typed of ['l', 'li', 'lig', 'light']) await input.setValue(typed)
+    await vi.waitFor(() => expect(assetNames(wrapper)).toEqual(['lighthouse.png']))
+
+    expect(
+      localPages.slice(readsBefore),
+      'one read for the finished word, not one per key'
+    ).toEqual([{ offset: 0, limit: 100, order: 'newest', search: 'light' }])
+    expect(wrapper.find('[data-testid="assets-pagination"]').text()).toContain('1–1 of 1')
+  })
+
+  it('lists every output again from page 1 when the search is cleared', async () => {
+    const wrapper = await mountAssets(
+      Array.from({ length: 150 }, (_, i) =>
+        asset(`f${i}`, i === 140 ? 'lighthouse.png' : `frame-${i}.png`, 'image')
+      )
+    )
+    const input = wrapper.get('input')
+    await input.setValue('light')
+    await vi.waitFor(() => expect(assetNames(wrapper)).toEqual(['lighthouse.png']))
+    const readsBefore = localPages.length
+
+    await input.setValue('')
+    await vi.waitFor(() =>
+      expect(wrapper.find('[data-testid="assets-pagination"]').text()).toContain('1–100 of 150')
+    )
+
+    expect(localPages.slice(readsBefore)).toEqual([{ offset: 0, limit: 100, order: 'newest' }])
+    expect(assetNames(wrapper)).toContain('frame-0.png')
+  })
+
+  it('sends at most the first 200 characters of a long search', async () => {
+    const wrapper = await mountAssets([asset('a', 'lighthouse.png', 'image')])
+    const readsBefore = localPages.length
+
+    await wrapper.get('input').setValue('l'.repeat(250))
+    await vi.waitFor(() => expect(localPages.length).toBeGreaterThan(readsBefore))
+
+    expect(localPages.at(-1)?.search).toBe('l'.repeat(200))
+  })
+
+  it('never cuts a character in half when it shortens a long search', async () => {
+    const wrapper = await mountAssets([asset('a', 'lighthouse.png', 'image')])
+    const readsBefore = localPages.length
+
+    await wrapper.get('input').setValue(`${'l'.repeat(199)}🌲🌲`)
+    await vi.waitFor(() => expect(localPages.length).toBeGreaterThan(readsBefore))
+
+    expect(localPages.at(-1)?.search).toBe(`${'l'.repeat(199)}🌲`)
+  })
+
+  it('shows each folder in its file manager from the picker', async () => {
+    const wrapper = await mountAssets([], {
+      builds: [sharedBuild('a', 'Shared A'), localBuild('lab', 'Video Lab')]
+    })
+    await openBuildPicker(wrapper)
+
+    document.querySelector<HTMLElement>('[data-testid="assets-place-reveal-shared"]')!.click()
+    document.querySelector<HTMLElement>('[data-testid="assets-place-reveal-lab"]')!.click()
+
+    expect(openOutputFolder.mock.calls).toEqual([[undefined], ['lab']])
+    expect(
+      wrapper
+        .findAllComponents(Tooltip)
+        .some((tip) => tip.props('text') === '/Volumes/Work/Video Lab/output'),
+      'the full path shows in a tooltip'
+    ).toBe(true)
+  })
+
+  it('moves between rows with the arrow keys and never stops on Show in Finder', async () => {
+    const wrapper = await mountAssets([], {
+      builds: [localBuild('lab', 'Video Lab'), localBuild('art', 'Art Lab')]
+    })
+    await openBuildPicker(wrapper)
+    const press = async (key: string) => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+      await flushPromises()
+    }
+    const focused = () => document.activeElement?.getAttribute('data-testid') ?? undefined
+    expect(buildRows().length, 'more than one row').toBeGreaterThan(1)
+
+    document.querySelector<HTMLElement>('[data-testid="assets-build-lab"]')!.focus()
+    const visited: (string | undefined)[] = []
+    for (let step = 0; step < 4; step++) {
+      await press('ArrowDown')
+      visited.push(focused())
+    }
+    await press('ArrowUp')
+    visited.push(focused())
+
+    expect(visited, 'focus moves to the next row').toContain('assets-build-art')
+    expect(visited.every((id) => id?.startsWith('assets-build-'))).toBe(true)
+  })
+
+  it('opens the picker closed again after it leaves and comes back', async () => {
+    const wrapper = await mountAssets([], { builds: [localBuild('lab', 'Video Lab')] })
+    await openBuildPicker(wrapper)
+    const installationStore = useInstallationStore()
+
+    installationStore.loading = true
+    installationStore.installations = []
+    await flushPromises()
+    expect(wrapper.find('[data-testid="assets-build-picker"]').exists()).toBe(false)
+    installationStore.installations = [localBuild('lab', 'Video Lab')]
+    installationStore.loading = false
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="assets-build-picker"]').attributes('aria-expanded')).toBe(
+      'false'
+    )
+  })
+
+  it('closes the picker when Show in Finder is clicked', async () => {
+    const wrapper = await mountAssets([], { builds: [localBuild('lab', 'Video Lab')] })
+    await openBuildPicker(wrapper)
+
+    document.querySelector<HTMLElement>('[data-testid="assets-place-reveal-lab"]')!.click()
+    await flushPromises()
+
+    expect(openOutputFolder).toHaveBeenCalledExactlyOnceWith('lab')
+    expect(wrapper.get('[data-testid="assets-build-picker"]').attributes('aria-expanded')).toBe(
+      'false'
+    )
+    expect(document.querySelector('[data-testid="assets-place-reveal-lab"]')).toBeNull()
+  })
+
+  it('says when a folder does not open', async () => {
+    openOutputFolder.mockResolvedValue(false)
+    const wrapper = await mountAssets([], { builds: [localBuild('lab', 'Video Lab')] })
+    await openBuildPicker(wrapper)
+
+    document.querySelector<HTMLElement>('[data-testid="assets-place-reveal-lab"]')!.click()
+    await flushPromises()
+
+    expect(alert).toHaveBeenCalledExactlyOnceWith({
+      title: "Couldn't open folder",
+      message: '/Volumes/Work/Video Lab/output'
+    })
   })
 
   it('lists Shared folder after Comfy Cloud when a build saves there, and opens on it', async () => {
@@ -571,9 +947,9 @@ describe('AssetsView', () => {
     expect(assetNames(wrapper)).toEqual(['forest.png'])
     await openBuildPicker(wrapper)
     expect(buildRows()).toEqual([
-      'Comfy Cloud Cloud · Running',
-      'Shared folder Output folder',
-      'Video Lab Local · Stopped'
+      'Comfy Cloud Log in to see your assets',
+      'Shared folder ~/ComfyUI/output',
+      'Video Lab /Volumes/Work/Video Lab/output'
     ])
   })
 
@@ -636,13 +1012,18 @@ describe('AssetsView', () => {
     )
   })
 
-  it('says when the list keeps only the newest files', async () => {
-    localListCut = true
-    const wrapper = await mountAssets([asset('/out/a.png', 'a.png', 'image')])
-
-    expect(wrapper.get('[data-testid="assets-truncated"]').text()).toBe(
-      'Showing the newest file only.'
+  it('pages a large local folder with the same page bar as Comfy Cloud', async () => {
+    const files = Array.from({ length: 130 }, (_, i) =>
+      asset(`/out/f${i}.png`, `f${i}.png`, 'image')
     )
+    const wrapper = await mountAssets(files)
+
+    await vi.waitFor(() => expect(assetNames(wrapper)[0]).toBe('f0.png'))
+    expect(wrapper.get('[data-testid="assets-pagination"]').text()).toContain('130')
+
+    await wrapper.get('[data-testid="assets-page-2"]').trigger('click')
+    await vi.waitFor(() => expect(assetNames(wrapper)[0]).toBe('f100.png'))
+    expect(assetNames(wrapper)).not.toContain('f0.png')
   })
 
   it('asks a signed-out user who picked Comfy Cloud to log in', async () => {
@@ -675,6 +1056,34 @@ describe('AssetsView', () => {
     ).toBeUndefined()
   })
 
+  it('keeps Log in clickable during an open sign-in and restarts it on a second click', async () => {
+    signIn.mockReturnValueOnce(new Promise(() => {}))
+    const wrapper = await mountAssets([], { builds: [cloudBuild('cloud')] })
+    await openBuildPicker(wrapper)
+    await pickBuild('cloud')
+
+    void useAuthStore().signIn()
+    await flushPromises()
+    const action = wrapper.get('[data-testid="assets-empty-action"]')
+    expect(action.attributes('disabled')).toBeUndefined()
+
+    signIn.mockReturnValueOnce(new Promise(() => {}))
+    await action.trigger('click')
+    expect(signIn).toHaveBeenCalledTimes(2)
+  })
+
+  it('opens one sign-in for a double click on Log in', async () => {
+    signIn.mockReturnValue(new Promise(() => {}))
+    const wrapper = await mountAssets([], { builds: [cloudBuild('cloud')] })
+    await openBuildPicker(wrapper)
+    await pickBuild('cloud')
+    const action = wrapper.get('[data-testid="assets-empty-action"]')
+
+    clickTwice(action.element)
+
+    expect(signIn).toHaveBeenCalledOnce()
+  })
+
   it('tells a signed-in user with no assets where they come from', async () => {
     const wrapper = await mountAssets()
     await signInWith([])
@@ -690,15 +1099,51 @@ describe('AssetsView', () => {
     expect(wrapper.findAll('[data-testid="assets-skeleton"] > li')).toHaveLength(8)
   })
 
-  it('downloads a file on this computer from its card', async () => {
+  it('opens a file on this computer in its default app from its card', async () => {
+    openAsset.mockResolvedValue(true)
     const wrapper = await mountAssets([
       asset('a', 'surfer.mp4', 'video'),
       asset('b', 'forest.png', 'image')
     ])
 
-    await wrapper.get('[data-testid="asset-download-b"]').trigger('click')
+    expect(wrapper.find('[data-testid="asset-download-b"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="asset-open-file-b"]').trigger('click')
 
-    expect(downloadAsset).toHaveBeenCalledExactlyOnceWith('local', 'b', 'forest.png')
+    expect(openAsset).toHaveBeenCalledExactlyOnceWith('local', 'b')
+    expect(downloadAsset).not.toHaveBeenCalled()
+  })
+
+  it('shows a 3D file on this computer in its folder from its card', async () => {
+    const wrapper = await mountAssets([asset('m', 'mesh.glb', '3d')])
+
+    expect(wrapper.find('[data-testid="asset-open-file-m"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="asset-reveal-m"]').trigger('click')
+
+    expect(revealAsset).toHaveBeenCalledExactlyOnceWith('local', 'm')
+  })
+
+  it('shows an SVG or a file of no media kind in its folder instead of opening it', async () => {
+    const wrapper = await mountAssets([
+      asset('/out/logo.svg', 'logo.svg', 'image'),
+      asset('/out/notes.txt', 'notes.txt', null)
+    ])
+
+    expect(wrapper.find('[data-testid="asset-open-file-/out/logo.svg"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="asset-reveal-/out/logo.svg"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="asset-reveal-/out/notes.txt"]').exists()).toBe(true)
+  })
+
+  it('tells the user when a file on this computer does not open', async () => {
+    openAsset.mockResolvedValue(false)
+    const wrapper = await mountAssets([asset('a', 'forest.png', 'image')])
+
+    await wrapper.get('[data-testid="asset-open-file-a"]').trigger('click')
+    await flushPromises()
+
+    expect(alert).toHaveBeenCalledExactlyOnceWith({
+      title: "Couldn't open asset",
+      message: 'forest.png'
+    })
   })
 
   it('downloads a Cloud file through the Cloud build', async () => {
@@ -713,7 +1158,8 @@ describe('AssetsView', () => {
   it('starts one download at a time for a file', async () => {
     let finish: () => void = () => {}
     downloadAsset.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)))
-    const wrapper = await mountAssets([asset('a', 'forest.png', 'image')])
+    const wrapper = await mountAssets()
+    await signInWith([asset('a', 'forest.png', 'image')])
     const button = wrapper.get('[data-testid="asset-download-a"]')
 
     await button.trigger('click')
@@ -728,7 +1174,8 @@ describe('AssetsView', () => {
 
   it('tells the user when a download fails', async () => {
     downloadAsset.mockRejectedValue(new Error('offline'))
-    const wrapper = await mountAssets([asset('a', 'forest.png', 'image')])
+    const wrapper = await mountAssets()
+    await signInWith([asset('a', 'forest.png', 'image')])
 
     await wrapper.get('[data-testid="asset-download-a"]').trigger('click')
     await flushPromises()
@@ -791,7 +1238,7 @@ describe('AssetsView', () => {
   })
 
   describe('a file an app asks to see', () => {
-    async function mountWithFocus(files: AssetSummary[]) {
+    async function mountWithFocus(files: AssetSummary[] | CloudAssetPage) {
       window.localStorage.setItem('comfy.desktop.assets.place', 'lab')
       getAuthStatus.mockResolvedValue({ signedIn: true })
       listAssets.mockResolvedValue(files)
@@ -817,7 +1264,7 @@ describe('AssetsView', () => {
 
       expect(wrapper.emitted('focus-used')).toHaveLength(1)
       expect(wrapper.get('[data-testid="assets-build-picker"]').text()).toBe('Comfy Cloud')
-      expect(listAssets).toHaveBeenCalledWith('cloud')
+      expect(listAssets).toHaveBeenCalledWith('cloud', FIRST_PAGE)
       expect(findCloudAsset).toHaveBeenCalledWith('cloud', 'cutout.png')
       expect(listLocalAssets).not.toHaveBeenCalled()
       expect(viewerTitle()).toBe('cutout.png')
@@ -855,9 +1302,28 @@ describe('AssetsView', () => {
       await flushPromises()
 
       expect(findCloudAsset).toHaveBeenLastCalledWith('cloud', 'older.png')
-      expect(assetNames(wrapper)).toEqual(['other.png', 'older.png'])
+      expect(assetNames(wrapper)).toEqual(['other.png'])
       expect(viewerTitle()).toBe('older.png')
       expect(wrapper.find('[data-testid="assets-not-found"]').exists()).toBe(false)
+    })
+
+    it('opens the latest requested result when a saved-result lookup is already in flight', async () => {
+      const previous = Promise.withResolvers<CloudAssetLookup>()
+      findCloudAsset.mockImplementation((_cloudId, name) =>
+        name === 'cutout.png'
+          ? previous.promise
+          : Promise.resolve({ status: 'found', asset: asset('new', 'new.png', 'image') })
+      )
+      const wrapper = await mountWithFocus([asset('other', 'other.png', 'image')])
+
+      expect(findCloudAsset).toHaveBeenCalledWith('cloud', 'cutout.png')
+      await wrapper.setProps({ focusName: 'new.png' })
+      previous.resolve({ status: 'found', asset: asset('old', 'cutout.png', 'image') })
+      await flushPromises()
+
+      expect(findCloudAsset).toHaveBeenLastCalledWith('cloud', 'new.png')
+      expect(viewerTitle()).toBe('new.png')
+      expect(listAssets).toHaveBeenCalledTimes(1)
     })
 
     it('drops the note when Refresh finds the file', async () => {
@@ -876,16 +1342,25 @@ describe('AssetsView', () => {
       expect(wrapper.find('[data-testid="assets-not-found"]').exists()).toBe(false)
     })
 
-    it('opens a file Comfy Cloud found past the gallery, once', async () => {
+    it('opens and downloads an older result without putting it on the first page', async () => {
       findCloudAsset.mockResolvedValue({
         status: 'found',
         asset: asset('old', 'cutout.png', 'image')
       })
-      const wrapper = await mountWithFocus([asset('other', 'other.png', 'image')])
+      const wrapper = await mountWithFocus({
+        assets: Array.from({ length: 100 }, (_, index) =>
+          asset(`new-${index}`, `new-${index}.png`, 'image')
+        ),
+        total: 101
+      })
 
-      expect(assetNames(wrapper)).toEqual(['other.png', 'cutout.png'])
+      expect(assetNames(wrapper)).toContain('new-0.png')
+      expect(assetNames(wrapper)).not.toContain('cutout.png')
+      expect(wrapper.get('[data-testid="assets-pagination"]').text()).toContain('1–100 of 101')
       expect(viewerTitle()).toBe('cutout.png')
       expect(wrapper.find('[data-testid="assets-not-found"]').exists()).toBe(false)
+      viewer()!.querySelector<HTMLElement>('[data-testid="output-detail-download"]')!.click()
+      expect(downloadAsset).toHaveBeenCalledWith('cloud', 'old', 'cutout.png')
     })
 
     it('says it could not check, not that the file is missing, when the search did not finish', async () => {
@@ -984,7 +1459,7 @@ describe('AssetsView', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="assets-build-picker"]').text()).toBe('Comfy Cloud')
-    expect(listAssets).toHaveBeenCalledExactlyOnceWith('team-cloud')
+    expect(listAssets).toHaveBeenCalledExactlyOnceWith('team-cloud', FIRST_PAGE)
     expect(assetNames(wrapper)).toEqual(['team.png'])
   })
 
@@ -1025,7 +1500,7 @@ describe('AssetsView', () => {
 
     expect(switchWorkspace).toHaveBeenLastCalledWith('me', 'chosen')
     expect(assetNames(wrapper)).toEqual(['me.png'])
-    expect(listAssets).toHaveBeenLastCalledWith('cloud')
+    expect(listAssets).toHaveBeenLastCalledWith('cloud', FIRST_PAGE)
   })
 
   it("says the load failed instead of showing another workspace's files when the personal workspace is unknown", async () => {
@@ -1129,7 +1604,9 @@ describe('AssetsView', () => {
 
     await wrapper.get('input').setValue('zzz')
 
-    expect(wrapper.get('[data-testid="assets-empty"]').text()).toContain('No matching assets')
+    await vi.waitFor(() =>
+      expect(wrapper.get('[data-testid="assets-empty"]').text()).toContain('No matching assets')
+    )
   })
 
   it('reports a failed load', async () => {
@@ -1139,14 +1616,17 @@ describe('AssetsView', () => {
   })
 
   it('opens the asset menu on right-click instead of the browser menu, with actions for a file on this computer', async () => {
-    const wrapper = await mountAssets([picture('b', 300)])
+    const wrapper = await mountAssets([{ ...picture('b', 300), name: 'b.png' }])
 
     const event = await rightClick(wrapper.get('[data-testid="asset-b"]').element)
 
     expect(event.defaultPrevented, 'the browser menu with Save Image does not open').toBe(true)
-    expect(menuLabels()).toEqual(['Download', 'Show in Finder', 'Copy', 'Delete'])
+    expect(menuLabels()).toEqual(['Open', 'Show in Finder', 'Copy', 'Delete'])
     await pickMenuItem('reveal')
     expect(revealAsset).toHaveBeenCalledExactlyOnceWith('local', 'b')
+    await rightClick(wrapper.get('[data-testid="asset-b"]').element)
+    await pickMenuItem('open')
+    expect(openAsset).toHaveBeenCalledExactlyOnceWith('local', 'b')
   })
 
   it('offers only Download and Copy for a Cloud file, from the more actions button', async () => {
@@ -1171,15 +1651,20 @@ describe('AssetsView', () => {
     expect(trashAsset, 'nothing is deleted when the user cancels').not.toHaveBeenCalled()
 
     confirm.mockResolvedValueOnce(true)
+    listLocalAssets.mockResolvedValue([picture('keep', 300)])
     await rightClick(wrapper.get('[data-testid="asset-gone"]').element)
     await pickMenuItem('delete')
 
     expect(confirm.mock.calls[1]![0]).toMatchObject({
       title: 'Delete gone.svg?',
-      message: 'It moves to the Trash.'
+      message: 'It moves to the Trash.',
+      confirmStyle: 'danger'
     })
     expect(trashAsset).toHaveBeenCalledExactlyOnceWith('local', 'gone')
     expect(assetNames(wrapper)).toEqual(['keep.svg'])
+    await vi.waitFor(() =>
+      expect(listLocalAssets, 'the folder is read again').toHaveBeenCalledTimes(2)
+    )
   })
 
   it('tells the user when a picture could not be copied', async () => {
@@ -1287,18 +1772,938 @@ describe('AssetsView', () => {
     expect(viewer()!.querySelector('[data-testid="output-detail-show-in-folder"]')).toBeNull()
   })
 
-  it('downloads the file the viewer is showing', async () => {
+  it('gives a file on this computer only Show in Finder in the viewer, for the file it is showing', async () => {
     const wrapper = await mountAssets([
-      asset('a', 'surfer.mp4', 'video', { createdAt: '2026-11-02T00:00:00Z' }),
-      asset('b', 'forest.png', 'image', { createdAt: '2026-11-01T00:00:00Z' })
+      asset('/out/surfer.mp4', 'surfer.mp4', 'video', { createdAt: '2026-11-02T00:00:00Z' }),
+      asset('/out/forest.png', 'forest.png', 'image', { createdAt: '2026-11-01T00:00:00Z' })
     ])
 
-    await wrapper.get('[data-testid="asset-open-a"]').trigger('click')
+    await wrapper.get('[data-testid="asset-open-/out/surfer.mp4"]').trigger('click')
     await flushPromises()
     await press('ArrowRight')
-    document.querySelector<HTMLElement>('[data-testid="output-detail-download"]')!.click()
+    expect(document.querySelector('[data-testid="output-detail-download"]')).toBeNull()
+    document.querySelector<HTMLElement>('[data-testid="output-detail-show-in-folder"]')!.click()
     await flushPromises()
 
-    expect(downloadAsset).toHaveBeenCalledExactlyOnceWith('local', 'b', 'forest.png')
+    expect(revealAsset).toHaveBeenCalledExactlyOnceWith('local', '/out/forest.png')
+    expect(openAsset).not.toHaveBeenCalled()
+  })
+
+  it('gives a file at the top of the disk Show in Finder in the viewer, even with no folder to show', async () => {
+    const wrapper = await mountAssets([asset('/forest.png', 'forest.png', 'image')])
+
+    await wrapper.get('[data-testid="asset-open-/forest.png"]').trigger('click')
+    await flushPromises()
+
+    expect(viewer()!.querySelector('[data-testid="output-detail-download"]')).toBeNull()
+    viewer()!.querySelector<HTMLElement>('[data-testid="output-detail-show-in-folder"]')!.click()
+    expect(revealAsset).toHaveBeenCalledExactlyOnceWith('local', '/forest.png')
+  })
+
+  it('tells the user when Show in Finder cannot find the file', async () => {
+    revealAsset.mockResolvedValue(false)
+    const wrapper = await mountAssets([asset('/out/forest.png', 'forest.png', 'image')])
+
+    await wrapper.get('[data-testid="asset-open-/out/forest.png"]').trigger('click')
+    await flushPromises()
+    viewer()!.querySelector<HTMLElement>('[data-testid="output-detail-show-in-folder"]')!.click()
+    await flushPromises()
+
+    expect(alert).toHaveBeenCalledExactlyOnceWith({
+      title: "Couldn't open asset",
+      message: 'forest.png'
+    })
+  })
+
+  it('gives a 3D file on this computer only Show in Finder in the viewer', async () => {
+    const wrapper = await mountAssets([asset('/out/mesh.glb', 'mesh.glb', '3d')])
+
+    await wrapper.get('[data-testid="asset-open-/out/mesh.glb"]').trigger('click')
+    await flushPromises()
+
+    expect(document.querySelector('[data-testid="output-detail-download"]')).toBeNull()
+    expect(document.querySelector('[data-testid="output-detail-show-in-folder"]')).not.toBeNull()
+  })
+})
+
+describe('AssetsView Open workflow', () => {
+  function workflowButton(): HTMLElement | null {
+    return document.querySelector<HTMLElement>('[data-testid="output-detail-workflow"]')
+  }
+
+  async function openViewer(
+    wrapper: Awaited<ReturnType<typeof mountAssets>>,
+    id: string
+  ): Promise<void> {
+    const checksBefore = hasAssetWorkflow.mock.calls.length
+    await wrapper.get(`[data-testid="asset-open-${id}"]`).trigger('click')
+    await flushPromises()
+    await vi.waitFor(() => {
+      const waitsForCheck = workflowButton()?.classList.contains('invisible') === true
+      if (waitsForCheck && hasAssetWorkflow.mock.calls.length === checksBefore) {
+        throw new Error('the shown file has not been checked yet')
+      }
+    })
+    await flushPromises()
+  }
+
+  it('opens the workflow of a file in a build folder in that build, and closes the viewer', async () => {
+    hasAssetWorkflow.mockResolvedValue(true)
+    const wrapper = await mountAssets([asset('/out/forest.png', 'forest.png', 'image')])
+
+    await openViewer(wrapper, '/out/forest.png')
+    expect(hasAssetWorkflow).toHaveBeenCalledExactlyOnceWith('local', '/out/forest.png')
+    expect(workflowButton()?.textContent?.trim()).toBe('Open workflow')
+    workflowButton()!.click()
+    await flushPromises()
+
+    expect(openAssetWorkflow).toHaveBeenCalledExactlyOnceWith(
+      'local',
+      '/out/forest.png',
+      'forest.png',
+      'lab'
+    )
+    expect(viewer()).toBeNull()
+  })
+
+  function statusText(): string {
+    return (
+      document
+        .querySelector('[data-testid="output-detail-workflow-status"]')
+        ?.textContent?.trim() ?? ''
+    )
+  }
+
+  it('turns Open workflow off at once, and says what it waits for only after 300 ms', async () => {
+    hasAssetWorkflow.mockResolvedValue(true)
+    let finish: (result: { opened: boolean }) => void = () => {}
+    openAssetWorkflow.mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    const wrapper = await mountAssets([asset('/out/forest.png', 'forest.png', 'image')], {
+      builds: [localBuild('lab', 'Lab')]
+    })
+    await openViewer(wrapper, '/out/forest.png')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      workflowButton()!.focus()
+      workflowButton()!.click()
+      await flushPromises()
+
+      expect(workflowButton()?.getAttribute('aria-disabled')).toBe('true')
+      expect(getComputedStyle(workflowButton()!).opacity, 'looks like a disabled button').toBe(
+        '0.5'
+      )
+      expect(workflowButton()?.textContent?.trim()).toBe('Open workflow')
+      expect(workflowButton()?.hasAttribute('aria-busy')).toBe(false)
+      workflowButton()!.click()
+      expect(openAssetWorkflow).toHaveBeenCalledOnce()
+
+      await vi.advanceTimersByTimeAsync(299)
+      expect(workflowButton()?.textContent?.trim()).toBe('Open workflow')
+      await vi.advanceTimersByTimeAsync(1)
+      expect(workflowButton()?.textContent?.trim()).toBe('Starting Lab…')
+      expect(workflowButton()?.getAttribute('aria-busy')).toBe('true')
+      expect(statusText()).toBe('Starting Lab…')
+      expect(document.activeElement, 'focus stays on the busy button').toBe(workflowButton())
+
+      useSessionStore().runningInstances.set('lab', {} as never)
+      await flushPromises()
+      expect(workflowButton()?.textContent?.trim()).toBe('Opening…')
+      expect(viewer()).not.toBeNull()
+
+      finish({ opened: true })
+      await flushPromises()
+      expect(viewer()).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('never shows the busy label when the workflow opens within 300 ms', async () => {
+    hasAssetWorkflow.mockResolvedValue(true)
+    let finish: (result: { opened: boolean }) => void = () => {}
+    openAssetWorkflow.mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    const wrapper = await mountAssets([asset('/out/forest.png', 'forest.png', 'image')])
+    await openViewer(wrapper, '/out/forest.png')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      workflowButton()!.click()
+      await vi.advanceTimersByTimeAsync(200)
+      expect(workflowButton()?.textContent?.trim()).toBe('Open workflow')
+      expect(statusText()).toBe('')
+      finish({ opened: true })
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(200)
+
+      expect(viewer()).toBeNull()
+      expect(statusText()).toBe('')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('says it opens in Comfy Cloud for a Cloud file', async () => {
+    hasAssetWorkflow.mockResolvedValue(true)
+    openAssetWorkflow.mockReturnValue(new Promise(() => {}))
+    window.localStorage.setItem('comfy.desktop.assets.place', 'cloud')
+    const wrapper = await mountAssets([], { builds: [cloudBuild('cloud')] })
+    await signInWith([asset('c', 'cloud.png', 'image')])
+    await openViewer(wrapper, 'c')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      workflowButton()!.click()
+      await vi.advanceTimersByTimeAsync(300)
+
+      expect(workflowButton()?.textContent?.trim()).toBe('Opening in Comfy Cloud…')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('never opens a file twice, closes the viewer only for the shown file, and tells about every failed open', async () => {
+    hasAssetWorkflow.mockResolvedValue(true)
+    const finishes: ((result: { opened: boolean; error?: string }) => void)[] = []
+    openAssetWorkflow.mockImplementation(() => new Promise((resolve) => finishes.push(resolve)))
+    const wrapper = await mountAssets([
+      asset('/out/a.png', 'a.png', 'image', { createdAt: '2026-11-02T00:00:00Z' }),
+      asset('/out/b.png', 'b.png', 'image', { createdAt: '2026-11-01T00:00:00Z' })
+    ])
+    await openViewer(wrapper, '/out/a.png')
+    workflowButton()!.click()
+    await flushPromises()
+
+    await press('ArrowRight')
+    await vi.waitFor(() => expect(hasAssetWorkflow).toHaveBeenCalledTimes(2))
+    await flushPromises()
+    workflowButton()!.click()
+    await flushPromises()
+    await press('ArrowLeft')
+    workflowButton()!.click()
+    await flushPromises()
+    expect(openAssetWorkflow).toHaveBeenCalledTimes(2)
+
+    finishes[1]!({ opened: true })
+    await flushPromises()
+    expect(viewer(), 'b opened while a is shown, so the viewer stays').not.toBeNull()
+    expect(alert).not.toHaveBeenCalled()
+
+    finishes[0]!({ opened: false, error: 'Lab did not start.' })
+    await flushPromises()
+    expect(alert).toHaveBeenCalledExactlyOnceWith({
+      title: expect.any(String),
+      message: 'Lab did not start.'
+    })
+    expect(viewer()).not.toBeNull()
+  })
+
+  it('brings Open workflow back and keeps the viewer open when the workflow does not open', async () => {
+    hasAssetWorkflow.mockResolvedValue(true)
+    openAssetWorkflow.mockResolvedValueOnce({ opened: false, error: 'Lab did not start.' })
+    const wrapper = await mountAssets([asset('/out/forest.png', 'forest.png', 'image')])
+
+    await openViewer(wrapper, '/out/forest.png')
+    workflowButton()!.click()
+    await flushPromises()
+
+    expect(alert).toHaveBeenCalledOnce()
+    expect(viewer()).not.toBeNull()
+    expect(workflowButton()?.textContent?.trim()).toBe('Open workflow')
+    expect(workflowButton()?.hasAttribute('aria-disabled')).toBe(false)
+    expect(
+      document.querySelector('[data-testid="output-detail-workflow-status"]')?.textContent?.trim()
+    ).toBe('')
+  })
+
+  it('turns the build menu into the busy button after you pick a build, and keeps focus on it', async () => {
+    hasAssetWorkflow.mockResolvedValue(true)
+    openAssetWorkflow.mockReturnValue(new Promise(() => {}))
+    const wrapper = await mountAssets([asset('/out/forest.png', 'forest.png', 'image')], {
+      builds: [sharedBuild('studio', 'Studio'), sharedBuild('lab', 'Lab')]
+    })
+
+    await openViewer(wrapper, '/out/forest.png')
+    workflowButton()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flushPromises()
+    document.querySelectorAll<HTMLElement>('[role="menuitem"]')[1]!.click()
+    await flushPromises()
+
+    expect(workflowButton()?.getAttribute('aria-disabled')).toBe('true')
+    expect(document.activeElement, 'focus moves to the busy button, not out of the viewer').toBe(
+      workflowButton()
+    )
+    await vi.waitFor(() => expect(workflowButton()?.textContent?.trim()).toBe('Starting Lab…'))
+  })
+
+  it('keeps the place of Open workflow while it checks the file, so the buttons do not move', async () => {
+    let answer: (found: boolean) => void = () => {}
+    hasAssetWorkflow.mockReturnValue(new Promise<boolean>((resolve) => (answer = resolve)))
+    const wrapper = await mountAssets([asset('/out/forest.png', 'forest.png', 'image')])
+
+    await openViewer(wrapper, '/out/forest.png')
+    expect(workflowButton()?.classList.contains('invisible')).toBe(true)
+    expect(workflowButton()?.getAttribute('aria-hidden')).toBe('true')
+    answer(true)
+    await flushPromises()
+
+    expect(workflowButton()?.classList.contains('invisible')).toBe(false)
+    expect(workflowButton()?.hasAttribute('disabled')).toBe(false)
+  })
+
+  it('does not check a 3D file, and keeps no place for Open workflow', async () => {
+    const wrapper = await mountAssets([asset('/out/mesh.glb', 'mesh.glb', '3d')])
+
+    await openViewer(wrapper, '/out/mesh.glb')
+
+    expect(hasAssetWorkflow).not.toHaveBeenCalled()
+    expect(workflowButton()).toBeNull()
+  })
+
+  it('opens a shared-folder file in the one build that saves there, with no menu', async () => {
+    hasAssetWorkflow.mockResolvedValue(true)
+    const wrapper = await mountAssets([asset('/out/forest.png', 'forest.png', 'image')], {
+      builds: [sharedBuild('studio', 'Studio')]
+    })
+
+    await openViewer(wrapper, '/out/forest.png')
+    workflowButton()!.click()
+    await flushPromises()
+
+    expect(document.querySelector('[role="menuitem"]')).toBeNull()
+    expect(openAssetWorkflow).toHaveBeenCalledExactlyOnceWith(
+      'local',
+      '/out/forest.png',
+      'forest.png',
+      'studio'
+    )
+  })
+
+  it('does not check a shared-folder file when no build can open it', async () => {
+    hasAssetWorkflow.mockResolvedValue(true)
+    const wrapper = await mountAssets([asset('/out/forest.png', 'forest.png', 'image')], {
+      builds: []
+    })
+
+    await openViewer(wrapper, '/out/forest.png')
+
+    expect(hasAssetWorkflow).not.toHaveBeenCalled()
+    expect(workflowButton()).toBeNull()
+  })
+
+  it('keeps the answer when the list reloads, so Open workflow does not flicker', async () => {
+    hasAssetWorkflow.mockResolvedValue(true)
+    const wrapper = await mountAssets([asset('/out/forest.png', 'forest.png', 'image')])
+    await openViewer(wrapper, '/out/forest.png')
+
+    await wrapper.get('[data-testid="assets-refresh"]').trigger('click')
+    await flushPromises()
+
+    expect(workflowButton()?.classList.contains('invisible')).toBe(false)
+    expect(hasAssetWorkflow).toHaveBeenCalledOnce()
+  })
+
+  it('checks a file on this computer again when it was replaced at the same path', async () => {
+    hasAssetWorkflow.mockResolvedValueOnce(false).mockResolvedValue(true)
+    const wrapper = await mountAssets([
+      asset('/out/forest.png', 'forest.png', 'image', {
+        createdAt: '2026-11-01T00:00:00Z',
+        sizeBytes: 1024
+      })
+    ])
+    await openViewer(wrapper, '/out/forest.png')
+    expect(workflowButton()?.classList.contains('invisible')).toBe(true)
+    await press('Escape')
+
+    listLocalAssets.mockReturnValue(
+      Promise.resolve([
+        asset('/out/forest.png', 'forest.png', 'image', {
+          createdAt: '2026-11-02T00:00:00Z',
+          sizeBytes: 2048
+        })
+      ])
+    )
+    await wrapper.get('[data-testid="assets-refresh"]').trigger('click')
+    await flushPromises()
+    await openViewer(wrapper, '/out/forest.png')
+
+    expect(hasAssetWorkflow).toHaveBeenCalledTimes(2)
+    expect(workflowButton()?.classList.contains('invisible')).toBe(false)
+  })
+
+  it('drops an answer that comes back after the place changed, and checks again there', async () => {
+    const answers: ((found: boolean) => void)[] = []
+    hasAssetWorkflow.mockImplementation(
+      () => new Promise<boolean>((resolve) => answers.push(resolve))
+    )
+    const wrapper = await mountAssets([asset('/out/forest.png', 'forest.png', 'image')], {
+      builds: [localBuild('lab'), localBuild('mine', 'My Local 1')]
+    })
+    await openViewer(wrapper, '/out/forest.png')
+    await press('Escape')
+
+    await openBuildPicker(wrapper)
+    await pickBuild('mine')
+    answers[0]!(false)
+    await flushPromises()
+    await openBuildPicker(wrapper)
+    await pickBuild('lab')
+    await openViewer(wrapper, '/out/forest.png')
+    answers[1]!(true)
+    await flushPromises()
+
+    expect(hasAssetWorkflow).toHaveBeenCalledTimes(2)
+    expect(workflowButton()?.classList.contains('invisible')).toBe(false)
+  })
+
+  it('checks only the file you stop on when you arrow through files', async () => {
+    const wrapper = await mountAssets([
+      asset('/out/a.png', 'a.png', 'image', { createdAt: '2026-11-03T00:00:00Z' }),
+      asset('/out/b.png', 'b.png', 'image', { createdAt: '2026-11-02T00:00:00Z' }),
+      asset('/out/c.png', 'c.png', 'image', { createdAt: '2026-11-01T00:00:00Z' })
+    ])
+    await wrapper.get('[data-testid="asset-open-/out/a.png"]').trigger('click')
+    await flushPromises()
+
+    await press('ArrowRight')
+    await press('ArrowRight')
+    await vi.waitFor(() => expect(hasAssetWorkflow).toHaveBeenCalled())
+
+    expect(hasAssetWorkflow).toHaveBeenCalledExactlyOnceWith('local', '/out/c.png')
+  })
+
+  it('keeps an invisible place for Open workflow when the file holds no workflow, so the buttons do not move', async () => {
+    const wrapper = await mountAssets([asset('/out/forest.png', 'forest.png', 'image')])
+
+    await openViewer(wrapper, '/out/forest.png')
+
+    expect(hasAssetWorkflow).toHaveBeenCalledOnce()
+    expect(workflowButton()?.classList.contains('invisible')).toBe(true)
+    expect(workflowButton()?.hasAttribute('disabled')).toBe(true)
+  })
+
+  it('checks the file again on the next open when the check failed', async () => {
+    for (const failure of ['call', 'read'] as const) {
+      hasAssetWorkflow.mockReset()
+      if (failure === 'call') hasAssetWorkflow.mockRejectedValueOnce(new Error('token refresh'))
+      else hasAssetWorkflow.mockResolvedValueOnce(null)
+      hasAssetWorkflow.mockResolvedValue(true)
+      const wrapper = await mountAssets([asset('/out/forest.png', 'forest.png', 'image')])
+
+      await openViewer(wrapper, '/out/forest.png')
+      expect(workflowButton()?.classList.contains('invisible'), failure).toBe(true)
+      await press('Escape')
+      expect(viewer()).toBeNull()
+      await openViewer(wrapper, '/out/forest.png')
+
+      expect(hasAssetWorkflow, failure).toHaveBeenCalledTimes(2)
+      expect(workflowButton()?.classList.contains('invisible'), failure).toBe(false)
+      await press('Escape')
+      wrapper.unmount()
+    }
+  })
+
+  it('asks which build to open a file in the shared folder in', async () => {
+    hasAssetWorkflow.mockResolvedValue(true)
+    const wrapper = await mountAssets([asset('/out/forest.png', 'forest.png', 'image')], {
+      builds: [sharedBuild('studio', 'Studio'), sharedBuild('lab', 'Lab')]
+    })
+
+    await openViewer(wrapper, '/out/forest.png')
+    workflowButton()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flushPromises()
+    const choices = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+    expect(choices.map((choice) => choice.textContent?.trim())).toEqual(['Studio', 'Lab'])
+    expect(openAssetWorkflow).not.toHaveBeenCalled()
+    choices[1]!.click()
+    await flushPromises()
+
+    expect(openAssetWorkflow).toHaveBeenCalledExactlyOnceWith(
+      'local',
+      '/out/forest.png',
+      'forest.png',
+      'lab'
+    )
+  })
+
+  it('opens the workflow of a Cloud file in Comfy Cloud', async () => {
+    hasAssetWorkflow.mockResolvedValue(true)
+    window.localStorage.setItem('comfy.desktop.assets.place', 'cloud')
+    const wrapper = await mountAssets([], { builds: [cloudBuild('cloud')] })
+    await signInWith([asset('c', 'cloud.png', 'image')])
+
+    await openViewer(wrapper, 'c')
+    workflowButton()!.click()
+    await flushPromises()
+
+    expect(openAssetWorkflow).toHaveBeenCalledExactlyOnceWith('cloud', 'c', 'cloud.png', undefined)
+  })
+
+  it('says why the workflow did not open', async () => {
+    hasAssetWorkflow.mockResolvedValue(true)
+    openAssetWorkflow.mockResolvedValueOnce({ opened: false, error: 'Lab did not start.' })
+    const wrapper = await mountAssets([asset('/out/forest.png', 'forest.png', 'image')])
+
+    await openViewer(wrapper, '/out/forest.png')
+    workflowButton()!.click()
+    await flushPromises()
+
+    expect(alert).toHaveBeenCalledExactlyOnceWith({
+      title: "Couldn't open workflow",
+      message: 'Lab did not start.'
+    })
+  })
+})
+
+describe('AssetsView Comfy Cloud pages', () => {
+  interface PageRequest {
+    offset: number
+    after?: string
+    limit: number
+    order: string
+    kind?: string
+    search?: string
+  }
+
+  function output(index: number): AssetSummary {
+    return index % 50 === 7
+      ? asset(`c${index}`, `mesh-${index}.glb`, '3d')
+      : asset(`c${index}`, `out-${index}.png`, 'image')
+  }
+
+  function outputPage(total: number, request: PageRequest): CloudAssetPage {
+    const { offset, limit, kind, search } = request
+    if (search) {
+      const matches = Array.from({ length: total }, (_, i) => output(i)).filter(
+        (candidate) =>
+          candidate.name.toLowerCase().includes(search.toLowerCase()) &&
+          (!kind || candidate.kind === kind)
+      )
+      return { assets: matches.slice(offset, offset + limit), total: matches.length }
+    }
+    if (kind) {
+      const matches = Array.from({ length: total }, (_, i) => output(i)).filter(
+        (candidate) => candidate.kind === kind
+      )
+      return { assets: matches.slice(offset, offset + limit), total: matches.length }
+    }
+    const length = Math.max(0, Math.min(limit, total - offset))
+    const assets = Array.from({ length }, (_, i) => output(offset + i))
+    const end = offset + length
+    if (offset >= total && offset > 0) return { assets, total: null }
+    if (end >= total) return { assets, total: end }
+    return {
+      assets,
+      total: offset === 0 ? Math.min(total, 10_000) : null,
+      ...(offset === 0 && total >= 10_000 && { totalIsLowerBound: true }),
+      nextCursor: `cursor-${end}`
+    }
+  }
+
+  function cloudOutputs(total: number): void {
+    listAssets.mockImplementation(async (_id: string, request: PageRequest) =>
+      outputPage(total, request)
+    )
+  }
+
+  function asked(): PageRequest[] {
+    return listAssets.mock.calls.map(([, request]) => request as PageRequest)
+  }
+
+  function timesAskedFor(offset: number): number {
+    return asked().filter((request) => request.offset === offset).length
+  }
+
+  async function mountCloud(builds: Installation[] = [cloudBuild('cloud', 'Comfy Cloud')]) {
+    const wrapper = await mountAssets([], { builds })
+    useAuthStore().status = { signedIn: true, workspaceId: 'me', workspaceType: 'personal' }
+    await flushPromises()
+    return wrapper
+  }
+
+  async function goToPage(wrapper: Awaited<ReturnType<typeof mountAssets>>, page: number) {
+    await wrapper.get(`[data-testid="assets-page-${page}"]`).trigger('click')
+    await flushPromises()
+  }
+
+  async function nextPagePrefetched(offset: number): Promise<void> {
+    await vi.waitFor(() => expect(timesAskedFor(offset)).toBe(1), { timeout: 3000 })
+    await flushPromises()
+  }
+
+  it('asks Cloud for the first page and shows the pages under the gallery', async () => {
+    cloudOutputs(1561)
+    const wrapper = await mountCloud()
+
+    expect(asked()[0]).toEqual(FIRST_PAGE)
+    expect(assetNames(wrapper)[0]).toBe('out-0.png')
+    const pages = wrapper.get('[data-testid="assets-pagination"]')
+    expect(shownText(pages.element)).toContain('1–100 of 1561')
+    expect(pages.get('[data-testid="assets-page-1"]').attributes('aria-label')).toBe('Page 1')
+    expect(pages.find('[data-testid="assets-page-16"]').exists(), 'the last page').toBe(true)
+  })
+
+  it('keeps the page bar when every Cloud output fits on one page', async () => {
+    cloudOutputs(30)
+    const wrapper = await mountCloud()
+
+    expect(assetNames(wrapper)).toHaveLength(30)
+    expect(shownText(wrapper.get('[data-testid="assets-pagination"]').element)).toContain(
+      '1–30 of 30'
+    )
+  })
+
+  it('continues past a capped Cloud total using cursors and shows an exact count at the end', async () => {
+    cloudOutputs(10_137)
+    const wrapper = await mountCloud()
+    const pager = wrapper.get('[data-testid="assets-pagination"]')
+
+    expect(shownText(pager.element)).toContain('1–100 of 10000+')
+    expect(pager.find('[data-testid="assets-page-101"]').exists()).toBe(false)
+
+    await goToPage(wrapper, 100)
+    expect(asked()).toContainEqual({ ...FIRST_PAGE, offset: 9900 })
+    expect(shownText(pager.element)).toContain('9901–10000 of 10001+')
+    await nextPagePrefetched(10_000)
+    expect(asked()).toContainEqual({ ...FIRST_PAGE, offset: 10_000, after: 'cursor-10000' })
+
+    await goToPage(wrapper, 101)
+    expect(assetNames(wrapper)[0]).toBe('out-10000.png')
+    expect(shownText(pager.element)).toContain('10001–10100 of 10101+')
+    await goToPage(wrapper, 102)
+    expect(shownText(pager.element)).toContain('10101–10137 of 10137')
+
+    await goToPage(wrapper, 1)
+    expect(shownText(pager.element)).toContain('1–100 of 10137')
+    expect(pager.find('[data-testid="assets-page-102"]').exists()).toBe(true)
+  })
+
+  it('shows an exact count when the page at the cap really is the last page', async () => {
+    cloudOutputs(10_000)
+    const wrapper = await mountCloud()
+    const pager = wrapper.get('[data-testid="assets-pagination"]')
+
+    await goToPage(wrapper, 100)
+
+    expect(shownText(pager.element)).toContain('9901–10000 of 10000')
+    expect(pager.find('[data-testid="assets-page-101"]').exists()).toBe(false)
+    expect(timesAskedFor(10_000)).toBe(0)
+  })
+
+  it('opens the next page from Cloud and goes back to a seen page without asking again', async () => {
+    cloudOutputs(250)
+    const wrapper = await mountCloud()
+    await nextPagePrefetched(100)
+
+    await goToPage(wrapper, 2)
+    expect(assetNames(wrapper)[0]).toBe('out-100.png')
+    expect(shownText(wrapper.get('[data-testid="assets-pagination"]').element)).toContain(
+      '101–200 of 250'
+    )
+
+    await goToPage(wrapper, 1)
+
+    expect(assetNames(wrapper)[0]).toBe('out-0.png')
+    expect(timesAskedFor(0), 'page 1 comes from the cache').toBe(1)
+    expect(timesAskedFor(100), 'page 2 was asked for only once').toBe(1)
+  })
+
+  it('gets the next page ready while the user looks at this one', async () => {
+    cloudOutputs(250)
+    const wrapper = await mountCloud()
+
+    await nextPagePrefetched(100)
+    expect(asked()).toEqual([FIRST_PAGE, { ...FIRST_PAGE, offset: 100, after: 'cursor-100' }])
+
+    await goToPage(wrapper, 2)
+    expect(assetNames(wrapper)[0]).toBe('out-100.png')
+    expect(timesAskedFor(100), 'the ready page is used').toBe(1)
+  })
+
+  it('scrolls to the top when another page opens', async () => {
+    cloudOutputs(250)
+    const wrapper = await mountCloud()
+    await nextPagePrefetched(100)
+    const scroller = wrapper.get('[data-testid="assets-view"]').element
+    const scrolled = new Promise((resolve) =>
+      scroller.addEventListener('scroll', resolve, { once: true })
+    )
+    scroller.scrollTop = scroller.scrollHeight
+    await scrolled
+
+    await goToPage(wrapper, 2)
+    await new Promise(requestAnimationFrame)
+
+    expect(scroller.scrollTop).toBe(0)
+  })
+
+  it('shows the last page clicked when an earlier page arrives late, and asks again for a page that a newer one replaced', async () => {
+    let finishPageTwo: (page: CloudAssetPage | null) => void = () => {}
+    listAssets.mockImplementation((_id: string, request: PageRequest) =>
+      request.offset === 100
+        ? new Promise((resolve) => (finishPageTwo = resolve))
+        : Promise.resolve(outputPage(400, request))
+    )
+    const wrapper = await mountCloud()
+    await nextPagePrefetched(100)
+
+    await goToPage(wrapper, 2)
+    await goToPage(wrapper, 3)
+    expect(assetNames(wrapper)[0]).toBe('out-200.png')
+
+    finishPageTwo(null)
+    await flushPromises()
+
+    expect(assetNames(wrapper)[0], 'the late page does not replace page 3').toBe('out-200.png')
+    expect(wrapper.find('[data-testid="assets-empty"]').exists()).toBe(false)
+
+    listAssets.mockImplementation(async (_id: string, request: PageRequest) =>
+      outputPage(400, request)
+    )
+    await goToPage(wrapper, 2)
+
+    expect(assetNames(wrapper)[0]).toBe('out-100.png')
+    expect(timesAskedFor(100)).toBe(2)
+  })
+
+  it('recounts from the first page when a stale jump comes back empty', async () => {
+    let total = 250
+    listAssets.mockImplementation(async (_id: string, request: PageRequest) =>
+      outputPage(total, request)
+    )
+    const wrapper = await mountCloud()
+    await nextPagePrefetched(100)
+    total = 150
+
+    await goToPage(wrapper, 3)
+
+    expect(timesAskedFor(0)).toBe(2)
+    expect(assetNames(wrapper)[0]).toBe('out-0.png')
+    expect(shownText(wrapper.get('[data-testid="assets-pagination"]').element)).toContain(
+      '1–100 of 150'
+    )
+  })
+
+  it('asks again for a page that a newer page replaced while it loaded', async () => {
+    let finishFirstPageTwo: (page: CloudAssetPage | null) => void = () => {}
+    listAssets.mockImplementation((_id: string, request: PageRequest) =>
+      request.offset === 100 && timesAskedFor(100) === 1
+        ? new Promise((resolve) => (finishFirstPageTwo = resolve))
+        : Promise.resolve(outputPage(400, request))
+    )
+    const wrapper = await mountCloud()
+    await nextPagePrefetched(100)
+
+    await goToPage(wrapper, 3)
+    await goToPage(wrapper, 2)
+    finishFirstPageTwo(null)
+    await flushPromises()
+
+    expect(timesAskedFor(100)).toBe(2)
+    expect(assetNames(wrapper)[0]).toBe('out-100.png')
+    expect(wrapper.find('[data-testid="assets-empty"]').exists()).toBe(false)
+  })
+
+  it('asks Cloud for nothing more once the page is closed', async () => {
+    let finishFirstPage: (page: CloudAssetPage) => void = () => {}
+    listAssets.mockImplementation((_id: string, request: PageRequest) =>
+      request.offset === 0
+        ? new Promise((resolve) => (finishFirstPage = resolve))
+        : Promise.resolve(outputPage(250, request))
+    )
+    const wrapper = await mountCloud()
+
+    wrapper.unmount()
+    finishFirstPage(outputPage(250, FIRST_PAGE))
+    await flushPromises()
+    await new Promise((resolve) => setTimeout(resolve, 300))
+
+    expect(timesAskedFor(100), 'no next page is fetched for a closed page').toBe(0)
+  })
+
+  it('asks Cloud again from page 1 after Refresh', async () => {
+    cloudOutputs(250)
+    const wrapper = await mountCloud()
+    await nextPagePrefetched(100)
+    await goToPage(wrapper, 2)
+
+    await wrapper.get('[data-testid="assets-refresh"]').trigger('click')
+    await flushPromises()
+
+    expect(timesAskedFor(0)).toBe(2)
+    expect(assetNames(wrapper)[0]).toBe('out-0.png')
+  })
+
+  it('starts again from page 1 with fresh pages when the user leaves Comfy Cloud and comes back', async () => {
+    cloudOutputs(250)
+    const wrapper = await mountCloud([
+      localBuild('lab', 'Video Lab'),
+      cloudBuild('cloud', 'Comfy Cloud')
+    ])
+    await openBuildPicker(wrapper)
+    await pickBuild('cloud')
+    await nextPagePrefetched(100)
+    await goToPage(wrapper, 2)
+
+    await openBuildPicker(wrapper)
+    await pickBuild('lab')
+    await openBuildPicker(wrapper)
+    await pickBuild('cloud')
+
+    expect(assetNames(wrapper)[0]).toBe('out-0.png')
+    expect(timesAskedFor(0)).toBe(2)
+  })
+
+  it('starts again from page 1 with fresh pages when the user moves to another workspace', async () => {
+    cloudOutputs(250)
+    const wrapper = await mountCloud([{ ...cloudBuild('cloud', 'Comfy Cloud'), sourceId: 'cloud' }])
+    await nextPagePrefetched(100)
+    await goToPage(wrapper, 2)
+
+    useDashboardScopeStore().selectWorkspace('team-b')
+    await flushPromises()
+
+    expect(switchWorkspace).toHaveBeenLastCalledWith('team-b', 'chosen')
+    expect(timesAskedFor(0)).toBe(2)
+    expect(assetNames(wrapper)[0]).toBe('out-0.png')
+    expect(shownText(wrapper.get('[data-testid="assets-pagination"]').element)).toContain(
+      '1–100 of 250'
+    )
+  })
+
+  it('shows no type counts for Comfy Cloud, because Cloud cannot count by type', async () => {
+    cloudOutputs(30)
+    const wrapper = await mountCloud()
+
+    expect(wrapper.get('[data-testid="assets-kind-all"]').text()).toBe('All')
+    expect(wrapper.get('[data-testid="assets-kind-3d"]').text()).toBe('3D')
+  })
+
+  it('asks Cloud for every output of the picked type, not only those on the open page', async () => {
+    cloudOutputs(250)
+    const wrapper = await mountCloud()
+    await nextPagePrefetched(100)
+
+    await wrapper.get('[data-testid="assets-kind-3d"]').trigger('click')
+    await flushPromises()
+
+    expect(asked()).toContainEqual({ ...FIRST_PAGE, kind: '3d' })
+    expect(assetNames(wrapper)).toEqual([
+      'mesh-7.glb',
+      'mesh-57.glb',
+      'mesh-107.glb',
+      'mesh-157.glb',
+      'mesh-207.glb'
+    ])
+    expect(shownText(wrapper.get('[data-testid="assets-pagination"]').element)).toContain(
+      '1–5 of 5'
+    )
+
+    await wrapper.get('[data-testid="assets-kind-all"]').trigger('click')
+    await flushPromises()
+
+    expect(assetNames(wrapper)[0]).toBe('out-0.png')
+    expect(timesAskedFor(0), 'All comes back from the cache').toBe(2)
+  })
+
+  it("hides the old query's pages while the picked type loads", async () => {
+    let finishThreeD: (page: CloudAssetPage) => void = () => {}
+    listAssets.mockImplementation((_id: string, request: PageRequest) =>
+      request.kind === '3d'
+        ? new Promise((resolve) => (finishThreeD = resolve))
+        : Promise.resolve(outputPage(250, request))
+    )
+    const wrapper = await mountCloud()
+    expect(wrapper.find('[data-testid="assets-pagination"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="assets-kind-3d"]').trigger('click')
+    await flushPromises()
+
+    expect(
+      wrapper.find('[data-testid="assets-pagination"]').exists(),
+      'no page of the old query can be clicked'
+    ).toBe(false)
+
+    finishThreeD(outputPage(250, { ...FIRST_PAGE, kind: '3d' }))
+    await flushPromises()
+
+    expect(shownText(wrapper.get('[data-testid="assets-pagination"]').element)).toContain(
+      '1–5 of 5'
+    )
+  })
+
+  it('searches every Comfy Cloud output by name, with or without a type', async () => {
+    cloudOutputs(250)
+    const wrapper = await mountCloud()
+    await goToPage(wrapper, 2)
+
+    await wrapper.get('input').setValue('mesh')
+    await vi.waitFor(() => expect(asked()).toContainEqual({ ...FIRST_PAGE, search: 'mesh' }))
+    await flushPromises()
+
+    expect(assetNames(wrapper)).toEqual([
+      'mesh-7.glb',
+      'mesh-57.glb',
+      'mesh-107.glb',
+      'mesh-157.glb',
+      'mesh-207.glb'
+    ])
+    expect(shownText(wrapper.get('[data-testid="assets-pagination"]').element)).toContain(
+      '1–5 of 5'
+    )
+
+    await wrapper.get('[data-testid="assets-kind-3d"]').trigger('click')
+    await flushPromises()
+
+    expect(asked().at(-1)).toEqual({ ...FIRST_PAGE, kind: '3d', search: 'mesh' })
+    expect(
+      wrapper.findAll('[data-testid^="assets-kind-"]').map((tab) => tab.text()),
+      'Cloud tabs show no counts, with or without a search'
+    ).toEqual(['All', 'Images', 'Videos', '3D', 'Audio'])
+  })
+
+  it('says nothing matches when Comfy Cloud has no outputs of the picked type', async () => {
+    cloudOutputs(250)
+    const wrapper = await mountCloud()
+
+    await wrapper.get('[data-testid="assets-kind-audio"]').trigger('click')
+    await flushPromises()
+
+    expect(asked()).toContainEqual({ ...FIRST_PAGE, kind: 'audio' })
+    expect(shownText(wrapper.get('[data-testid="assets-empty"]').element)).toBe(
+      'No matching assets Try another type or search.'
+    )
+  })
+
+  it('explains the scan limit even when a type did not match any of the scanned Cloud outputs', async () => {
+    listAssets.mockImplementation(async (_id: string, request: PageRequest) =>
+      request.kind ? { assets: [], total: 0, scanLimit: 50_000 } : outputPage(65_000, request)
+    )
+    const wrapper = await mountCloud()
+
+    await wrapper.get('[data-testid="assets-kind-3d"]').trigger('click')
+    await flushPromises()
+
+    expect(shownText(wrapper.get('[data-testid="assets-scan-limit"]').element)).toBe(
+      'Type filters cover the first 50000 Cloud outputs in this sort order.'
+    )
+  })
+
+  it('asks Cloud for bigger pages from page 1 when the user picks another page size', async () => {
+    cloudOutputs(500)
+    const wrapper = await mountCloud()
+    await nextPagePrefetched(100)
+    await goToPage(wrapper, 2)
+
+    await wrapper.get('[data-testid="assets-page-size"]').trigger('keydown', { key: 'ArrowDown' })
+    await flushPromises()
+    const twoHundred = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (option) => option.textContent?.trim() === '200'
+    )!
+    twoHundred.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flushPromises()
+
+    expect(asked()).toContainEqual({ offset: 0, limit: 200, order: 'newest' })
+    expect(assetNames(wrapper)[0]).toBe('out-0.png')
+    expect(shownText(wrapper.get('[data-testid="assets-pagination"]').element)).toContain(
+      '1–200 of 500'
+    )
   })
 })
