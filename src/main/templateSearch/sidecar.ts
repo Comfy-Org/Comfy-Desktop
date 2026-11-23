@@ -7,8 +7,7 @@ const READY_TIMEOUT_MS = 60_000
 const STOP_GRACE_MS = 3_000
 const MAX_LINE_BYTES = 64 * 1024
 
-export type SidecarProblem =
-  'runtime_unsupported' | 'incompatible' | 'bundle_invalid' | 'failed'
+export type SidecarProblem = 'runtime_unsupported' | 'incompatible' | 'bundle_invalid' | 'failed'
 
 export const RUNTIME_UNSUPPORTED_EXIT = 3
 
