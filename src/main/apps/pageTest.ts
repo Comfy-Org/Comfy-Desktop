@@ -101,7 +101,3 @@ export function pageTestGroup(test: PageTest, installationId: string): PageTestG
 export function pageTestPropertiesOf(group: PageTestGroup | null): TelemetryContext {
   return group ? { page_test_key: group.key, page_test_variant: group.variant } : {}
 }
-
-export function controlGroupOf(group: PageTestGroup): PageTestGroup {
-  return { key: group.key, variant: CONTROL_VARIANT, pageUrl: null }
-}

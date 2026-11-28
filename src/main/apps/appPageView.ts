@@ -26,17 +26,13 @@ import { COMFY_BG } from '../lib/theme'
 import { createWebContentsView } from '../lib/webContentsViewLifetime'
 import { pageTestGroupForListedApp, pageUrlForListedApp, titleForListedApp } from './appsCatalog'
 import { currentAppsLocation } from './appsConfig'
-import {
-  hasKeptCopy,
-  startAnsweringFromKeptCopies,
-  stopAnsweringFromKeptCopies
-} from './appsOffline'
+import { startAnsweringFromKeptCopies, stopAnsweringFromKeptCopies } from './appsOffline'
 import { registerAppsPage } from './appsPages'
 import { draftOf, draftPageUrl, draftSession, forgetDrafts, revokeDraft } from './draftApps'
 import { pageUrlForHiddenApp, titleForHiddenApp } from './hiddenApps'
 import type { DraftApp } from './draftApps'
 import { cloudIdentity, isDraftStillAllowed } from './draftLinks'
-import { controlGroupOf, pageTestPropertiesOf } from './pageTest'
+import { pageTestPropertiesOf } from './pageTest'
 import type { PageTestGroup } from './pageTest'
 
 export const APPS_PARTITION = 'persist:comfy-apps'
@@ -294,17 +290,6 @@ function pageChoiceForApp(appId: string): PageChoice | null {
   const pageTest = pageTestGroupForListedApp(appId)
   const url = pageTest?.pageUrl ?? pageUrlForListedApp(appId) ?? pageUrlForHiddenApp(appId)
   return url ? { url, pageTest } : null
-}
-
-function needsKeptCopyCheck(choice: PageChoice | null): choice is PageChoice {
-  return typeof choice?.pageTest?.pageUrl === 'string' && !net.isOnline()
-}
-
-async function servedPageChoice(appId: string, choice: PageChoice): Promise<PageChoice> {
-  const ownPage = pageUrlForListedApp(appId)
-  if (!choice.pageTest || !ownPage || ownPage === choice.url) return choice
-  if (await hasKeptCopy(sessionForApp(appId), choice.url)) return choice
-  return { url: ownPage, pageTest: controlGroupOf(choice.pageTest) }
 }
 
 function pageUrlForApp(appId: string): string | null {
@@ -775,12 +760,6 @@ export function loadedAppPage(contents: WebContents): LoadedAppPage | null {
   return everyPage().find((hosted) => hosted.view.webContents === contents)?.loaded ?? null
 }
 
-function isAlreadyShowing(panel: WebContents, appId: string): boolean {
-  const host = hostOf(panel)
-  const current = host && hostedFor(host)
-  return current?.appId === appId && current.status !== 'failed'
-}
-
 export async function showAppPage(
   panel: WebContents,
   appId: unknown,
@@ -788,11 +767,7 @@ export async function showAppPage(
 ): Promise<AppPageStatus> {
   const placement = parsePlacement(rawPlacement)
   if (typeof appId !== 'string' || !placement) return 'failed'
-  const chosen = pageChoiceForApp(appId)
-  const choice =
-    needsKeptCopyCheck(chosen) && !isAlreadyShowing(panel, appId)
-      ? await servedPageChoice(appId, chosen)
-      : chosen
+  const choice = pageChoiceForApp(appId)
   const host = hostOf(panel)
   if (!choice || !host) return 'failed'
   const { url: pageUrl, pageTest } = choice

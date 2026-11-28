@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  controlGroupOf,
   pageTestBucket,
   pageTestGroup,
   pageTestPropertiesOf,
@@ -224,11 +223,5 @@ describe('the page_test properties on apps events', () => {
 
   it('are empty with no group', () => {
     expect(pageTestPropertiesOf(null)).toEqual({})
-  })
-
-  it("name control for the card's own page, under the same key", () => {
-    expect(
-      pageTestPropertiesOf(controlGroupOf({ key: KEY, variant: 'comfy', pageUrl: COMFY_PAGE }))
-    ).toEqual({ page_test_key: KEY, page_test_variant: 'control' })
   })
 })

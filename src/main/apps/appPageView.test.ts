@@ -25,8 +25,6 @@ const mocks = vi.hoisted(() => ({
   answering: new Set<unknown>(),
   startAnswering: vi.fn(),
   stopAnswering: vi.fn(),
-  keptCopies: new Set<string>(),
-  hasKeptCopy: vi.fn(),
   capture: vi.fn(),
   recordExposure: vi.fn(),
   pageTests: new Map<string, PageTestGroup>(),
@@ -92,10 +90,6 @@ vi.mock('./draftApps', () => ({
   }
 }))
 vi.mock('./appsOffline', () => ({
-  hasKeptCopy: async (appsSession: unknown, url: string) => {
-    mocks.hasKeptCopy(appsSession, url)
-    return mocks.keptCopies.has(url)
-  },
   startAnsweringFromKeptCopies: (appsSession: unknown, location: unknown) => {
     mocks.answering.add(appsSession)
     mocks.startAnswering(appsSession, location)
@@ -326,7 +320,6 @@ beforeEach(() => {
   mocks.session = appsSession
   mocks.online = true
   mocks.answering = new Set()
-  mocks.keptCopies = new Set()
   mocks.drafts = new Map()
   mocks.draftSession = fakeSession()
   mocks.draftAccountAllowed = true
@@ -2318,124 +2311,87 @@ describe('an app with a page_test', () => {
     })
   })
 
-  describe('opened offline', () => {
-    const inControl = [
-      APP_OPENED_EVENT,
-      { app_id: CUTOUT, page_test_key: KEY, page_test_variant: 'control' }
-    ]
+  describe('when the variant page cannot load', () => {
+    const inVariant = { app_id: CUTOUT, page_test_key: KEY, page_test_variant: 'comfy' }
 
     function loadedUrls(): unknown[] {
       return hostedPage().webContents.loadURL.mock.calls.map(([url]) => url)
     }
 
     beforeEach(() => {
-      mocks.online = false
       mocks.pageTests.set(CUTOUT, IN_VARIANT)
     })
 
-    it("opens the card's own page, labelled control from the start, when the variant page has no kept copy", async () => {
-      await openCutoutFresh()
-
-      expect(mocks.hasKeptCopy).toHaveBeenCalledWith(appsSession, VARIANT_URL)
-      expect(loadedUrls()).toEqual([CUTOUT_URL])
-      expect(openedEvents()).toEqual([inControl])
-
-      finishLoading(CUTOUT_URL)
-
-      expect(openedEvents()).toEqual([inControl])
-      expect(loadedAppPage(hostedPage().webContents as unknown as WebContents)).toEqual({
-        appId: CUTOUT,
-        document: 1,
-        pageTest: IN_CONTROL
-      })
-      expect(mocks.recordExposure.mock.calls).toEqual([[KEY, 'control', 'shard']])
-      mocks.capture.mockClear()
-      await trackFromAppsPage(eventFrom(hostedPage().webContents), RUN)
-      expect(runsSent()).toEqual([
-        [
-          'comfy.desktop.apps.run_started',
-          { where: 'cloud', app_id: CUTOUT, page_test_key: KEY, page_test_variant: 'control' }
-        ]
-      ])
-    })
-
-    it('opens the variant page, labelled with the variant, when it has a kept copy', async () => {
-      mocks.keptCopies.add(VARIANT_URL)
+    it('fails offline under the variant, with app_opened and app_page_failed on the same label and no exposure', async () => {
+      mocks.online = false
 
       await openCutoutFresh()
-      finishLoading(VARIANT_URL)
-
-      expect(loadedUrls()).toEqual([VARIANT_URL])
-      expect(openedEvents()).toEqual([
-        [APP_OPENED_EVENT, { app_id: CUTOUT, page_test_key: KEY, page_test_variant: 'comfy' }]
-      ])
-      expect(mocks.recordExposure.mock.calls).toEqual([[KEY, 'comfy', 'shard']])
-    })
-
-    it("says the page didn't load, labelled control, when the own page has no kept copy either", async () => {
-      await openCutoutFresh()
-
       dropConnection()
       dropConnection()
 
-      expect(loadedUrls()).toEqual([CUTOUT_URL, CUTOUT_URL])
+      expect(loadedUrls()).toEqual([VARIANT_URL, VARIANT_URL])
       expect(lastStatusSentToPanel()).toBe('failed')
-      expect(openedEvents()).toEqual([inControl])
+      expect(openedEvents()).toEqual([[APP_OPENED_EVENT, inVariant]])
       expect(mocks.capture).toHaveBeenCalledWith(APP_PAGE_FAILED_EVENT, {
-        app_id: CUTOUT,
-        page_test_key: KEY,
-        page_test_variant: 'control',
+        ...inVariant,
         reason: 'network'
       })
       expect(mocks.recordExposure).not.toHaveBeenCalled()
     })
 
-    it('does not look for a kept copy for an install in control, or for a page already shown', async () => {
-      mocks.pageTests.set(CUTOUT, IN_CONTROL)
-
+    it('loads the same variant again, on the same label, when the person retries', async () => {
+      mocks.online = false
       await openCutoutFresh()
-      finishLoading(CUTOUT_URL)
-      mocks.pageTests.set(CUTOUT, IN_VARIANT)
-      await openCutoutFresh()
-      await openCutout()
-
-      expect(mocks.hasKeptCopy).not.toHaveBeenCalled()
-      expect(loadedUrls()).toEqual([CUTOUT_URL])
-      expect(openedEvents()).toEqual([inControl, inControl])
-    })
-  })
-
-  describe('opened online', () => {
-    beforeEach(() => {
-      mocks.pageTests.set(CUTOUT, IN_VARIANT)
-    })
-
-    it('loads the variant page without looking for a kept copy', async () => {
-      await openCutoutFresh()
-
-      expect(mocks.hasKeptCopy).not.toHaveBeenCalled()
-      expect(hostedPage().webContents.loadURL).toHaveBeenCalledWith(VARIANT_URL)
-    })
-
-    it('keeps the variant when the network drops during its load, and fails it under the variant', async () => {
-      await openCutoutFresh()
-
       dropConnection()
       dropConnection()
+      mocks.online = true
 
-      expect(hostedPage().webContents.loadURL.mock.calls.map(([url]) => url)).toEqual([
-        VARIANT_URL,
-        VARIANT_URL
-      ])
+      await openCutout({ ...PLACEMENT, justOpened: true, retry: true })
+      finishLoading(VARIANT_URL)
+
+      expect(loadedUrls()).toEqual([VARIANT_URL, VARIANT_URL, VARIANT_URL])
       expect(openedEvents()).toEqual([
-        [APP_OPENED_EVENT, { app_id: CUTOUT, page_test_key: KEY, page_test_variant: 'comfy' }]
+        [APP_OPENED_EVENT, inVariant],
+        [APP_OPENED_EVENT, inVariant]
       ])
+      expect(mocks.recordExposure.mock.calls).toEqual([[KEY, 'comfy', 'shard']])
+    })
+
+    it('fails under the variant when the network drops while it loads online', async () => {
+      await openCutoutFresh()
+
+      dropConnection()
+      dropConnection()
+
+      expect(loadedUrls()).toEqual([VARIANT_URL, VARIANT_URL])
+      expect(openedEvents()).toEqual([[APP_OPENED_EVENT, inVariant]])
       expect(mocks.capture).toHaveBeenCalledWith(APP_PAGE_FAILED_EVENT, {
-        app_id: CUTOUT,
-        page_test_key: KEY,
-        page_test_variant: 'comfy',
+        ...inVariant,
         reason: 'network'
       })
     })
+  })
+
+  it('lets a later selection win while the variant page is still loading', async () => {
+    mocks.pageTests.set(CUTOUT, IN_VARIANT)
+    await openCutoutFresh()
+
+    expect(await showAppPage(panelContents(), UPSCALE, { ...PLACEMENT, justOpened: true })).toBe(
+      'loading'
+    )
+    finishLoading(UPSCALE_URL)
+
+    expect(created).toHaveLength(1)
+    expect(hostedPage().webContents.loadURL).toHaveBeenLastCalledWith(UPSCALE_URL)
+    expect(loadedAppPage(hostedPage().webContents as unknown as WebContents)).toEqual({
+      appId: UPSCALE,
+      document: 1
+    })
+    expect(hostedPage().visible).toBe(true)
+    expect(mocks.recordExposure).not.toHaveBeenCalled()
+    expect(openedEvents()).toEqual([
+      [APP_OPENED_EVENT, { app_id: CUTOUT, page_test_key: KEY, page_test_variant: 'comfy' }],
+      [APP_OPENED_EVENT, { app_id: UPSCALE }]
+    ])
   })
 })
