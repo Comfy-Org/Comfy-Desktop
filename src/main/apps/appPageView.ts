@@ -26,7 +26,11 @@ import { COMFY_BG } from '../lib/theme'
 import { createWebContentsView } from '../lib/webContentsViewLifetime'
 import { pageTestGroupForListedApp, pageUrlForListedApp, titleForListedApp } from './appsCatalog'
 import { currentAppsLocation } from './appsConfig'
-import { startAnsweringFromKeptCopies, stopAnsweringFromKeptCopies } from './appsOffline'
+import {
+  hasKeptCopy,
+  startAnsweringFromKeptCopies,
+  stopAnsweringFromKeptCopies
+} from './appsOffline'
 import { registerAppsPage } from './appsPages'
 import { draftOf, draftPageUrl, draftSession, forgetDrafts, revokeDraft } from './draftApps'
 import { pageUrlForHiddenApp, titleForHiddenApp } from './hiddenApps'
@@ -66,11 +70,6 @@ interface ShownOutputs {
   files: readonly (string | null)[]
 }
 
-interface PendingOpening {
-  appId: string
-  count: number
-}
-
 interface HostedPage {
   windowKey: number
   view: WebContentsView
@@ -82,7 +81,6 @@ interface HostedPage {
   loadingUrl: string | null
   loadingPageTest: PageTestGroup | null
   pageTest: PageTestGroup | null
-  opening: PendingOpening | null
   startUrl: string | null
   routeBase: string | null
   documents: number
@@ -236,7 +234,6 @@ function setRunning(hosted: HostedPage, running: boolean): void {
 }
 
 function closePage(hosted: HostedPage): void {
-  settleOpening(hosted, pageTestOfPage(hosted))
   hosted.forget()
   if (hosted.view.webContents.isDestroyed()) return
   comfyWindows.get(hosted.windowKey)?.window.contentView.removeChildView(hosted.view)
@@ -251,7 +248,6 @@ function setStatus(windowKey: number, hosted: HostedPage, status: AppPageStatus)
 }
 
 function fail(windowKey: number, hosted: HostedPage, reason: PageFailure): void {
-  settleOpening(hosted, pageTestOfPage(hosted))
   if (hosted.status !== 'failed') {
     mainTelemetry.capture(APP_PAGE_FAILED_EVENT, {
       app_id: hosted.appId,
@@ -300,6 +296,17 @@ function pageChoiceForApp(appId: string): PageChoice | null {
   return url ? { url, pageTest } : null
 }
 
+function needsKeptCopyCheck(choice: PageChoice | null): choice is PageChoice {
+  return typeof choice?.pageTest?.pageUrl === 'string' && !net.isOnline()
+}
+
+async function servedPageChoice(appId: string, choice: PageChoice): Promise<PageChoice> {
+  const ownPage = pageUrlForListedApp(appId)
+  if (!choice.pageTest || !ownPage || ownPage === choice.url) return choice
+  if (await hasKeptCopy(sessionForApp(appId), choice.url)) return choice
+  return { url: ownPage, pageTest: controlGroupOf(choice.pageTest) }
+}
+
 function pageUrlForApp(appId: string): string | null {
   return pageChoiceForApp(appId)?.url ?? null
 }
@@ -308,24 +315,11 @@ function pageTestOfPage(hosted: HostedPage): PageTestGroup | null {
   return hosted.loadStarted ? hosted.loadingPageTest : (hosted.loaded?.pageTest ?? null)
 }
 
-function sendAppOpened(appId: string, pageTest: PageTestGroup | null): void {
-  mainTelemetry.capture(APP_OPENED_EVENT, { app_id: appId, ...pageTestPropertiesOf(pageTest) })
-}
-
-function settleOpening(hosted: HostedPage, pageTest: PageTestGroup | null): void {
-  const opening = hosted.opening
-  hosted.opening = null
-  if (!opening) return
-  for (let sent = 0; sent < opening.count; sent++) sendAppOpened(opening.appId, pageTest)
-}
-
 function noteAppOpened(appId: string, hosted: HostedPage): void {
-  if (!hosted.loadStarted || hosted.loadingPageTest === null) {
-    sendAppOpened(appId, pageTestOfPage(hosted))
-    return
-  }
-  const earlier = hosted.opening?.appId === appId ? hosted.opening.count : 0
-  hosted.opening = { appId, count: earlier + 1 }
+  mainTelemetry.capture(APP_OPENED_EVENT, {
+    app_id: appId,
+    ...pageTestPropertiesOf(pageTestOfPage(hosted))
+  })
 }
 
 function recordShownExposure(hosted: HostedPage): void {
@@ -356,7 +350,6 @@ function loadedPageOf(hosted: HostedPage, appId: string): LoadedAppPage {
 function finishStartedLoad(hosted: HostedPage, url: string): void {
   hosted.routeBase = url
   hosted.pageTest = hosted.loadingPageTest
-  settleOpening(hosted, hosted.pageTest)
 }
 
 function commitDocument(hosted: HostedPage, url: string): boolean {
@@ -406,21 +399,6 @@ function retriedFromKeptCopies(hosted: HostedPage, failedUrl: string): boolean {
   hosted.retriedFromKeptCopies = true
   startAnsweringFromKeptCopies(hosted.session, currentAppsLocation())
   void hosted.view.webContents.loadURL(url).catch(() => {})
-  return true
-}
-
-function ownPageInsteadOf(hosted: HostedPage): string | null {
-  const variantUrl = hosted.loadStarted ? hosted.loadingPageTest?.pageUrl : null
-  if (!variantUrl || hosted.appId === null || hosted.startUrl !== variantUrl) return null
-  const ownPage = pageUrlForListedApp(hosted.appId)
-  return ownPage !== variantUrl ? ownPage : null
-}
-
-function fellBackToOwnPage(windowKey: number, hosted: HostedPage): boolean {
-  const ownPage = ownPageInsteadOf(hosted)
-  const pageTest = hosted.loadingPageTest
-  if (ownPage === null || pageTest === null) return false
-  load(windowKey, hosted, ownPage, controlGroupOf(pageTest))
   return true
 }
 
@@ -535,7 +513,6 @@ function disposeWindowPages(windowKey: number): void {
   hostedByWindow.delete(windowKey)
   backgroundByWindow.delete(windowKey)
   for (const hosted of pages) {
-    settleOpening(hosted, pageTestOfPage(hosted))
     hosted.forget()
     if (!hosted.view.webContents.isDestroyed()) hosted.view.webContents.close()
   }
@@ -582,7 +559,6 @@ function createHostedPage(
     loadingUrl: null,
     loadingPageTest: null,
     pageTest: null,
-    opening: null,
     startUrl: null,
     routeBase: null,
     documents: 0,
@@ -644,7 +620,6 @@ function createHostedPage(
   contents.on('did-fail-load', (_event, errorCode, _description, url, isMainFrame) => {
     if (!isMainFrame || errorCode === NAVIGATION_ABORTED) return
     if (retriedFromKeptCopies(hosted, url)) return
-    if (fellBackToOwnPage(windowKey, hosted)) return
     fail(windowKey, hosted, 'network')
   })
   contents.on('render-process-gone', () => {
@@ -673,7 +648,6 @@ function hostedFor(host: PageHost): HostedPage | null {
   if (!hosted) return null
   if (!hosted.view.webContents.isDestroyed()) return hosted
   hostedByWindow.delete(host.windowKey)
-  settleOpening(hosted, pageTestOfPage(hosted))
   hosted.forget()
   return null
 }
@@ -801,6 +775,12 @@ export function loadedAppPage(contents: WebContents): LoadedAppPage | null {
   return everyPage().find((hosted) => hosted.view.webContents === contents)?.loaded ?? null
 }
 
+function isAlreadyShowing(panel: WebContents, appId: string): boolean {
+  const host = hostOf(panel)
+  const current = host && hostedFor(host)
+  return current?.appId === appId && current.status !== 'failed'
+}
+
 export async function showAppPage(
   panel: WebContents,
   appId: unknown,
@@ -808,7 +788,11 @@ export async function showAppPage(
 ): Promise<AppPageStatus> {
   const placement = parsePlacement(rawPlacement)
   if (typeof appId !== 'string' || !placement) return 'failed'
-  const choice = pageChoiceForApp(appId)
+  const chosen = pageChoiceForApp(appId)
+  const choice =
+    needsKeptCopyCheck(chosen) && !isAlreadyShowing(panel, appId)
+      ? await servedPageChoice(appId, chosen)
+      : chosen
   const host = hostOf(panel)
   if (!choice || !host) return 'failed'
   const { url: pageUrl, pageTest } = choice
@@ -825,7 +809,6 @@ export async function showAppPage(
     hosted.fromStaffList = isOnStaffListOnly(appId)
     hosted.staffTitle = hosted.fromStaffList ? titleForHiddenApp(appId) : null
     hosted.openedBy = cloudIdentity()
-    settleOpening(hosted, pageTestOfPage(hosted))
     load(host.windowKey, hosted, pageUrl, pageTest)
   }
   if (placement.justOpened) noteAppOpened(appId, hosted)

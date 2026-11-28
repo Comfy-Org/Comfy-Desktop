@@ -21,6 +21,7 @@ vi.mock('./appsConfig', () => ({
 import {
   answerFromKeptCopy,
   answersFromKeptCopies,
+  hasKeptCopy,
   startAnsweringFromKeptCopies,
   stopAnsweringFromKeptCopies
 } from './appsOffline'
@@ -117,6 +118,31 @@ describe('a page file from the apps site', () => {
     appsSession.fetch.mockRejectedValue(new Error('net::ERR_INTERNET_DISCONNECTED'))
 
     await expect(answer(new Request(PAGE_URL))).rejects.toThrow('ERR_INTERNET_DISCONNECTED')
+  })
+})
+
+describe('whether a page has a kept copy, before Desktop loads it', () => {
+  it('asks Chromium the same way a load from the kept copies does', async () => {
+    appsSession.fetch.mockResolvedValue(new Response('<p>kept</p>'))
+
+    expect(await hasKeptCopy(asSession(appsSession), PAGE_URL)).toBe(true)
+    expect(appsSession.fetch).toHaveBeenCalledWith(PAGE_URL, {
+      cache: 'force-cache',
+      redirect: 'error',
+      bypassCustomProtocolHandlers: true
+    })
+  })
+
+  it('says no when no copy was kept and the network fails', async () => {
+    appsSession.fetch.mockRejectedValue(new Error('net::ERR_INTERNET_DISCONNECTED'))
+
+    expect(await hasKeptCopy(asSession(appsSession), PAGE_URL)).toBe(false)
+  })
+
+  it('says no when the answer is an error page', async () => {
+    appsSession.fetch.mockResolvedValue(new Response('missing', { status: 404 }))
+
+    expect(await hasKeptCopy(asSession(appsSession), PAGE_URL)).toBe(false)
   })
 })
 

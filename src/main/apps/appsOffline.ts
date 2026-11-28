@@ -42,11 +42,25 @@ export async function answerFromKeptCopy(
       return new Response(saved, { headers: { 'content-type': 'application/json; charset=utf-8' } })
     }
   }
-  return appsSession.fetch(request.url, {
+  return keptCopyOf(appsSession, request.url)
+}
+
+function keptCopyOf(appsSession: Session, url: string): Promise<Response> {
+  return appsSession.fetch(url, {
     cache: 'force-cache',
     redirect: 'error',
     bypassCustomProtocolHandlers: true
   })
+}
+
+export async function hasKeptCopy(appsSession: Session, url: string): Promise<boolean> {
+  try {
+    const response = await keptCopyOf(appsSession, url)
+    await response.body?.cancel()
+    return response.ok
+  } catch {
+    return false
+  }
 }
 
 export function answersFromKeptCopies(appsSession: Session): boolean {
