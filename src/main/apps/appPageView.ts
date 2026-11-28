@@ -66,6 +66,11 @@ interface ShownOutputs {
   files: readonly (string | null)[]
 }
 
+interface PendingOpening {
+  appId: string
+  count: number
+}
+
 interface HostedPage {
   windowKey: number
   view: WebContentsView
@@ -77,6 +82,7 @@ interface HostedPage {
   loadingUrl: string | null
   loadingPageTest: PageTestGroup | null
   pageTest: PageTestGroup | null
+  opening: PendingOpening | null
   startUrl: string | null
   routeBase: string | null
   documents: number
@@ -230,6 +236,7 @@ function setRunning(hosted: HostedPage, running: boolean): void {
 }
 
 function closePage(hosted: HostedPage): void {
+  settleOpening(hosted, pageTestOfPage(hosted))
   hosted.forget()
   if (hosted.view.webContents.isDestroyed()) return
   comfyWindows.get(hosted.windowKey)?.window.contentView.removeChildView(hosted.view)
@@ -244,6 +251,7 @@ function setStatus(windowKey: number, hosted: HostedPage, status: AppPageStatus)
 }
 
 function fail(windowKey: number, hosted: HostedPage, reason: PageFailure): void {
+  settleOpening(hosted, pageTestOfPage(hosted))
   if (hosted.status !== 'failed') {
     mainTelemetry.capture(APP_PAGE_FAILED_EVENT, {
       app_id: hosted.appId,
@@ -300,11 +308,24 @@ function pageTestOfPage(hosted: HostedPage): PageTestGroup | null {
   return hosted.loadStarted ? hosted.loadingPageTest : (hosted.loaded?.pageTest ?? null)
 }
 
+function sendAppOpened(appId: string, pageTest: PageTestGroup | null): void {
+  mainTelemetry.capture(APP_OPENED_EVENT, { app_id: appId, ...pageTestPropertiesOf(pageTest) })
+}
+
+function settleOpening(hosted: HostedPage, pageTest: PageTestGroup | null): void {
+  const opening = hosted.opening
+  hosted.opening = null
+  if (!opening) return
+  for (let sent = 0; sent < opening.count; sent++) sendAppOpened(opening.appId, pageTest)
+}
+
 function noteAppOpened(appId: string, hosted: HostedPage): void {
-  mainTelemetry.capture(APP_OPENED_EVENT, {
-    app_id: appId,
-    ...pageTestPropertiesOf(pageTestOfPage(hosted))
-  })
+  if (!hosted.loadStarted || hosted.loadingPageTest === null) {
+    sendAppOpened(appId, pageTestOfPage(hosted))
+    return
+  }
+  const earlier = hosted.opening?.appId === appId ? hosted.opening.count : 0
+  hosted.opening = { appId, count: earlier + 1 }
 }
 
 function recordShownExposure(hosted: HostedPage): void {
@@ -335,6 +356,7 @@ function loadedPageOf(hosted: HostedPage, appId: string): LoadedAppPage {
 function finishStartedLoad(hosted: HostedPage, url: string): void {
   hosted.routeBase = url
   hosted.pageTest = hosted.loadingPageTest
+  settleOpening(hosted, hosted.pageTest)
 }
 
 function commitDocument(hosted: HostedPage, url: string): boolean {
@@ -513,6 +535,7 @@ function disposeWindowPages(windowKey: number): void {
   hostedByWindow.delete(windowKey)
   backgroundByWindow.delete(windowKey)
   for (const hosted of pages) {
+    settleOpening(hosted, pageTestOfPage(hosted))
     hosted.forget()
     if (!hosted.view.webContents.isDestroyed()) hosted.view.webContents.close()
   }
@@ -559,6 +582,7 @@ function createHostedPage(
     loadingUrl: null,
     loadingPageTest: null,
     pageTest: null,
+    opening: null,
     startUrl: null,
     routeBase: null,
     documents: 0,
@@ -649,6 +673,7 @@ function hostedFor(host: PageHost): HostedPage | null {
   if (!hosted) return null
   if (!hosted.view.webContents.isDestroyed()) return hosted
   hostedByWindow.delete(host.windowKey)
+  settleOpening(hosted, pageTestOfPage(hosted))
   hosted.forget()
   return null
 }
@@ -800,6 +825,7 @@ export async function showAppPage(
     hosted.fromStaffList = isOnStaffListOnly(appId)
     hosted.staffTitle = hosted.fromStaffList ? titleForHiddenApp(appId) : null
     hosted.openedBy = cloudIdentity()
+    settleOpening(hosted, pageTestOfPage(hosted))
     load(host.windowKey, hosted, pageUrl, pageTest)
   }
   if (placement.justOpened) noteAppOpened(appId, hosted)

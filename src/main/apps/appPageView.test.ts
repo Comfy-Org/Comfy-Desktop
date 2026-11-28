@@ -2046,9 +2046,44 @@ describe('an app with a page_test', () => {
 
     expect(hostedPage().webContents.loadURL).toHaveBeenCalledWith(VARIANT_URL)
     expect(hostedPage().webContents.loadURL).not.toHaveBeenCalledWith(CUTOUT_URL)
+  })
+
+  it('sends one app_opened with the variant once the variant page is served', async () => {
+    mocks.pageTests.set(CUTOUT, IN_VARIANT)
+
+    await openCutoutFresh()
+    expect(openedEvents()).toEqual([])
+    finishLoading(VARIANT_URL)
+    await openCutout()
+
     expect(openedEvents()).toEqual([
       [APP_OPENED_EVENT, { app_id: CUTOUT, page_test_key: KEY, page_test_variant: 'comfy' }]
     ])
+  })
+
+  it('counts every opening of a page_test page, whether it is still loading or already shown', async () => {
+    mocks.pageTests.set(CUTOUT, IN_VARIANT)
+    const inVariant = [
+      APP_OPENED_EVENT,
+      { app_id: CUTOUT, page_test_key: KEY, page_test_variant: 'comfy' }
+    ]
+
+    await openCutoutFresh()
+    await openCutoutFresh()
+    finishLoading(VARIANT_URL)
+    expect(openedEvents()).toEqual([inVariant, inVariant])
+
+    hideAppPage(panelContents())
+    await openCutoutFresh()
+    expect(openedEvents()).toEqual([inVariant, inVariant, inVariant])
+  })
+
+  it('sends app_opened for an app with no page_test as soon as it is opened, before its page loads', async () => {
+    await openCutoutFresh()
+    expect(openedEvents()).toEqual([[APP_OPENED_EVENT, { app_id: CUTOUT }]])
+
+    finishLoading(CUTOUT_URL)
+    expect(openedEvents()).toEqual([[APP_OPENED_EVENT, { app_id: CUTOUT }]])
   })
 
   it('records the exposure once the page loads, with source shard, and not on a resize', async () => {
@@ -2310,6 +2345,7 @@ describe('an app with a page_test', () => {
       dropConnection()
       dropConnection()
 
+      expect(openedEvents()).toEqual([])
       expect(loadedUrls()).toEqual([VARIANT_URL, VARIANT_URL, CUTOUT_URL])
       expect(mocks.answering.has(appsSession)).toBe(true)
       expect(lastStatusSentToPanel()).not.toBe('failed')
@@ -2318,6 +2354,9 @@ describe('an app with a page_test', () => {
       finishLoading(CUTOUT_URL)
 
       expect(lastStatusSentToPanel()).toBe('ready')
+      expect(openedEvents()).toEqual([
+        [APP_OPENED_EVENT, { app_id: CUTOUT, page_test_key: KEY, page_test_variant: 'control' }]
+      ])
       expect(loadedAppPage(hostedPage().webContents as unknown as WebContents)).toEqual({
         appId: CUTOUT,
         document: 1,
@@ -2344,6 +2383,9 @@ describe('an app with a page_test', () => {
 
       expect(loadedUrls()).toEqual([VARIANT_URL, VARIANT_URL, CUTOUT_URL, CUTOUT_URL])
       expect(lastStatusSentToPanel()).toBe('failed')
+      expect(openedEvents()).toEqual([
+        [APP_OPENED_EVENT, { app_id: CUTOUT, page_test_key: KEY, page_test_variant: 'control' }]
+      ])
       expect(mocks.capture).toHaveBeenCalledWith(APP_PAGE_FAILED_EVENT, {
         app_id: CUTOUT,
         page_test_key: KEY,
