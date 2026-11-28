@@ -102,17 +102,6 @@ export function pageTestPropertiesOf(group: PageTestGroup | null): TelemetryCont
   return group ? { page_test_key: group.key, page_test_variant: group.variant } : {}
 }
 
-const shownGroups = new Map<string, PageTestGroup>()
-
-export function rememberPageTestGroup(appId: string, group: PageTestGroup | null): void {
-  if (group) shownGroups.set(appId, group)
-  else shownGroups.delete(appId)
-}
-
-export function pageTestPropertiesFor(appId: string | null): TelemetryContext {
-  return appId === null ? {} : pageTestPropertiesOf(shownGroups.get(appId) ?? null)
-}
-
-export function _resetPageTestsForTest(): void {
-  shownGroups.clear()
+export function controlGroupOf(group: PageTestGroup): PageTestGroup {
+  return { key: group.key, variant: CONTROL_VARIANT, pageUrl: null }
 }

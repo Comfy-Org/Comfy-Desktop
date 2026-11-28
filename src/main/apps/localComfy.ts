@@ -68,6 +68,7 @@ import { readModelRequest } from './localModelRequest'
 import type { ModelRequest } from './localModelRequest'
 import { createLocalRelay } from './localRelay'
 import type { LocalRelay } from './localRelay'
+import type { PageTestGroup } from './pageTest'
 
 export const LOCAL_EVENT_CHANNEL = 'apps-local:event'
 export const LOCAL_IDLE_STOP_MS = 10 * 60_000
@@ -107,6 +108,7 @@ interface ChosenBuild extends LocalBuild {
 
 interface ForApp {
   appId: string | null
+  pageTest: PageTestGroup | null
 }
 
 let idleTimer: ReturnType<typeof setTimeout> | null = null
@@ -340,10 +342,14 @@ async function endInstallStep(installationId: string, step: SetupStep): Promise<
   step.cancelled()
 }
 
-function waitForInstall(installationId: string, appId: string | null): Promise<void> {
+function waitForInstall(
+  installationId: string,
+  appId: string | null,
+  pageTest: PageTestGroup | null
+): Promise<void> {
   const waiting = installWaits.get(installationId)
   if (waiting) return waiting
-  const step = setupStarted('install', appId)
+  const step = setupStarted('install', appId, pageTest)
   const wait = installSettled(installationId)
     .then(() => endInstallStep(installationId, step).catch(() => {}))
     .finally(() => installWaits.delete(installationId))
@@ -380,7 +386,7 @@ async function launchWithoutWindow(
   if (_hasActiveLaunch(installationId)) return waitForOtherLaunch(installationId)
   const inst = await installations.get(installationId)
   if (!inst) return { ok: false }
-  const step = forApp ? setupStarted('start', forApp.appId) : null
+  const step = forApp ? setupStarted('start', forApp.appId, forApp.pageTest) : null
   let result: ActionResult
   try {
     result = await launchQuietly(inst, {
@@ -484,11 +490,12 @@ export async function startWithDesktop(inst: InstallationRecord): Promise<boolea
 async function chooseInstalledTarget(
   page: WebContents,
   want: unknown,
-  appId: string | null
+  appId: string | null,
+  pageTest: PageTestGroup | null
 ): Promise<ChosenBuild | string> {
   const build = await chooseTarget(page, want)
   if (typeof build === 'string' || !build.installing) return build
-  await waitForInstall(build.id, appId)
+  await waitForInstall(build.id, appId, pageTest)
   const installed = await chooseTarget(page, want)
   if (typeof installed !== 'string' && !installed.installing) {
     sendToPage(page, { type: 'setup', data: { state: 'done' } })
@@ -499,15 +506,17 @@ async function chooseInstalledTarget(
 export async function startLocal(
   page: WebContents,
   want: unknown,
-  appId: string | null = null
+  appId: string | null = null,
+  pageTest: PageTestGroup | null = null
 ): Promise<ComfyDesktopLocalComfy> {
-  const build = await chooseInstalledTarget(page, want, appId)
+  const build = await chooseInstalledTarget(page, want, appId, pageTest)
   if (typeof build === 'string') return { state: 'unsupported', error: build }
   if (build.installing) {
     return { ...describe(build), error: i18n.t('apps.local.stillInstalling', { name: build.name }) }
   }
   watchSessions()
-  const launched = build.port === null ? await launchOnce(build.id, false, { appId }) : null
+  const launched =
+    build.port === null ? await launchOnce(build.id, false, { appId, pageTest }) : null
   const port = runningPortOf(build.id)
   if (port === null) {
     return {
@@ -599,7 +608,8 @@ async function sendRun(
   port: number,
   relay: LocalRelay,
   call: Extract<LocalCall, { kind: 'prompt' }>,
-  appId: string | null
+  appId: string | null,
+  pageTest: PageTestGroup | null
 ): Promise<ComfyDesktopLocalAnswer> {
   await relay.whenOpen(RELAY_READY_MS)
   const submittedAt = Date.now()
@@ -611,7 +621,7 @@ async function sendRun(
   if (isRecord(started) && typeof started['prompt_id'] === 'string') {
     rememberBounded(ownRuns, started['prompt_id'], buildId, MAX_RUNS_REMEMBERED)
     const queueNumber = typeof started['number'] === 'number' ? started['number'] : undefined
-    runAccepted(started['prompt_id'], buildId, appId, submittedAt, queueNumber)
+    runAccepted(started['prompt_id'], buildId, appId, submittedAt, queueNumber, pageTest)
   }
   return answer
 }
@@ -723,7 +733,8 @@ async function answerCall(
   port: number,
   relay: LocalRelay,
   call: LocalCall,
-  appId: string | null
+  appId: string | null,
+  pageTest: PageTestGroup | null
 ): Promise<ComfyDesktopLocalAnswer> {
   switch (call.kind) {
     case 'queue':
@@ -736,7 +747,7 @@ async function answerCall(
     case 'upload':
       return forward(port, '/upload/image', { method: 'POST', form: uploadForm(call) })
     case 'prompt':
-      return sendRun(buildId, port, relay, call, appId)
+      return sendRun(buildId, port, relay, call, appId, pageTest)
     case 'history':
       return ownRuns.has(call.promptId) ? readRun(buildId, port, call.promptId) : refusal()
     case 'view':
@@ -783,7 +794,8 @@ function runBuildOf(call: LocalCall, targetId: string | undefined): string | und
 export async function localFetch(
   page: WebContents,
   raw: unknown,
-  appId: string | null = null
+  appId: string | null = null,
+  pageTest: PageTestGroup | null = null
 ): Promise<ComfyDesktopLocalAnswer> {
   const call = readLocalCall(raw)
   if (!call) return refusal()
@@ -792,7 +804,7 @@ export async function localFetch(
   const port = buildId ? runningPortOf(buildId) : null
   if (!buildId || port === null) throw new Error(i18n.t('apps.local.notRunning'))
   noteUse()
-  return answerCall(buildId, port, relayFor(buildId, port), call, appId)
+  return answerCall(buildId, port, relayFor(buildId, port), call, appId, pageTest)
 }
 
 function downloadProgress(name: string): (done: number, total: number) => void {
@@ -829,10 +841,14 @@ async function downloadInto(
   }
 }
 
-async function readyForModels(installationId: string, appId: string | null): Promise<boolean> {
+async function readyForModels(
+  installationId: string,
+  appId: string | null,
+  pageTest: PageTestGroup | null
+): Promise<boolean> {
   const target = await modelTargetOf(installationId)
   if (!target?.installing || !target.modelsInsideBuild) return target !== null
-  await waitForInstall(installationId, appId)
+  await waitForInstall(installationId, appId, pageTest)
   const after = await modelTargetOf(installationId)
   return after !== null && !after.installing
 }
@@ -840,12 +856,13 @@ async function readyForModels(installationId: string, appId: string | null): Pro
 export async function localDownload(
   page: WebContents,
   raw: unknown,
-  appId: string | null = null
+  appId: string | null = null,
+  pageTest: PageTestGroup | null = null
 ): Promise<ComfyDesktopLocalDownload> {
   const model = readModelRequest(raw)
   if (!model) return { state: 'failed', error: i18n.t('apps.local.modelRefused') }
   const target = targetByPage.get(page)
-  if (!target || !(await readyForModels(target.id, appId))) {
+  if (!target || !(await readyForModels(target.id, appId, pageTest))) {
     return { state: 'failed', error: i18n.t('apps.local.noBuilds') }
   }
   downloadsUnderWay += 1

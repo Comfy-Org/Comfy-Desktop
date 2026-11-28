@@ -34,7 +34,7 @@ vi.mock('posthog-node', () => ({
 }))
 
 import * as telemetry from '../lib/telemetry'
-import { _resetPageTestsForTest, rememberPageTestGroup } from './pageTest'
+import type { PageTestGroup } from './pageTest'
 import {
   _resetForTest,
   buildsWithRuns,
@@ -102,7 +102,6 @@ beforeEach(() => {
   telemetry._test_resetVolumeGuards()
   telemetry.initTelemetry({ appVersion: '0.0.0', appEnv: 'test', isPackaged: true })
   _resetForTest()
-  _resetPageTestsForTest()
   sdkCaptures.length = 0
 })
 
@@ -931,20 +930,28 @@ describe('which app a build is busy with', () => {
 
 describe('run_finished and setup for an app with a page_test', () => {
   const KEY = 't2i-2026-12'
+  const IN_VARIANT: PageTestGroup = {
+    key: KEY,
+    variant: 'comfy',
+    pageUrl: 'https://comfy.org/apps/x/'
+  }
+  const IN_CONTROL: PageTestGroup = { key: KEY, variant: 'control', pageUrl: null }
 
   beforeEach(allowTelemetry)
 
-  function finishOneRun(appId: string | null): void {
-    runAccepted(RUN, BUILD, appId, T0)
-    noteRunMessage(message('execution_start', { timestamp: T0 }))
-    noteRunMessage(message('execution_success', { timestamp: T0 + 1_000 }))
+  function acceptRun(promptId: string, pageTest: PageTestGroup | null, appId = APP): void {
+    runAccepted(promptId, BUILD, appId, T0, undefined, pageTest)
+    noteRunMessage(message('execution_start', { timestamp: T0 }, promptId))
+  }
+
+  function endRun(promptId: string): void {
+    noteRunMessage(message('execution_success', { timestamp: T0 + 1_000 }, promptId))
   }
 
   it("carry the card's id with the page_test key and the variant shown", () => {
-    rememberPageTestGroup(APP, { key: KEY, variant: 'comfy', pageUrl: 'https://comfy.org/apps/x/' })
-
-    finishOneRun(APP)
-    setupStarted('start', APP).finished()
+    acceptRun(RUN, IN_VARIANT)
+    endRun(RUN)
+    setupStarted('start', APP, IN_VARIANT).finished()
 
     const tags = { app_id: APP, page_test_key: KEY, page_test_variant: 'comfy' }
     expect(sent(RUN_FINISHED_EVENT)).toEqual([expect.objectContaining(tags)])
@@ -955,9 +962,8 @@ describe('run_finished and setup for an app with a page_test', () => {
   })
 
   it("carry control for an install on the card's own page", () => {
-    rememberPageTestGroup(APP, { key: KEY, variant: 'control', pageUrl: null })
-
-    finishOneRun(APP)
+    acceptRun(RUN, IN_CONTROL)
+    endRun(RUN)
 
     expect(sent(RUN_FINISHED_EVENT)).toEqual([
       expect.objectContaining({ app_id: APP, page_test_key: KEY, page_test_variant: 'control' })
@@ -965,14 +971,49 @@ describe('run_finished and setup for an app with a page_test', () => {
   })
 
   it('carry no page_test properties for an app with no page_test, or a run no app asked for', () => {
-    rememberPageTestGroup('other-app', { key: KEY, variant: 'comfy', pageUrl: null })
-
-    finishOneRun(APP)
-    setupStarted('start', null).finished()
+    acceptRun(RUN, null)
+    endRun(RUN)
+    setupStarted('start', null, IN_VARIANT).finished()
 
     for (const event of [...sent(RUN_FINISHED_EVENT), ...sent(SETUP_EVENT)]) {
       expect(event).not.toHaveProperty('page_test_key')
       expect(event).not.toHaveProperty('page_test_variant')
     }
+  })
+
+  it('give each run of the same app the labels of the page that sent it, whatever finishes first', () => {
+    acceptRun(RUN, IN_CONTROL)
+    acceptRun(OTHER_RUN, IN_VARIANT)
+
+    endRun(OTHER_RUN)
+    endRun(RUN)
+
+    expect(
+      sent(RUN_FINISHED_EVENT).map((event) => [event['app_id'], event['page_test_variant']])
+    ).toEqual([
+      [APP, 'comfy'],
+      [APP, 'control']
+    ])
+  })
+
+  it('end a setup attempt with the labels it started with, while another page of the app starts its own', () => {
+    const fromControl = setupStarted('install', APP, IN_CONTROL)
+    const fromVariant = setupStarted('start', APP, IN_VARIANT)
+
+    fromVariant.finished()
+    fromControl.failed('install_failed')
+
+    expect(
+      sent(SETUP_EVENT).map((event) => [
+        event['stage'],
+        event['outcome'],
+        event['page_test_variant']
+      ])
+    ).toEqual([
+      ['install', 'started', 'control'],
+      ['start', 'started', 'comfy'],
+      ['start', 'finished', 'comfy'],
+      ['install', 'failed', 'control']
+    ])
   })
 })

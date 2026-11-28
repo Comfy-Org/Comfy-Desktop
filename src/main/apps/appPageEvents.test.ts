@@ -43,7 +43,7 @@ import {
   checkAppPageEvent,
   trackAppPageEvent
 } from './appPageEvents'
-import { _resetPageTestsForTest, rememberPageTestGroup } from './pageTest'
+import type { PageTestGroup } from './pageTest'
 
 const APP = 'remove-background'
 
@@ -240,15 +240,13 @@ describe('trackAppPageEvent through Desktop telemetry', () => {
 
 describe('page events from an app with a page_test', () => {
   const KEY = 't2i-2026-12'
+  const IN_VARIANT: PageTestGroup = { key: KEY, variant: 'comfy', pageUrl: null }
+  const IN_CONTROL: PageTestGroup = { key: KEY, variant: 'control', pageUrl: null }
 
-  beforeEach(() => {
-    _resetPageTestsForTest()
-  })
-
-  it('carry the page_test key and variant Desktop chose, beside the app id', () => {
-    rememberPageTestGroup(APP, { key: KEY, variant: 'comfy', pageUrl: null })
-
-    expect(checkAppPageEvent('run_started', { where: 'cloud' }, APP)?.properties).toEqual({
+  it('carry the page_test key and variant of the document that sent them, beside the app id', () => {
+    expect(
+      checkAppPageEvent('run_started', { where: 'cloud' }, APP, IN_VARIANT)?.properties
+    ).toEqual({
       where: 'cloud',
       app_id: APP,
       page_test_key: KEY,
@@ -257,13 +255,12 @@ describe('page events from an app with a page_test', () => {
   })
 
   it('ignore the page_test properties a page names for itself', () => {
-    rememberPageTestGroup(APP, { key: KEY, variant: 'control', pageUrl: null })
-
     expect(
       checkAppPageEvent(
         'click',
         { page_test_key: 'made-up', page_test_variant: 'comfy', target: 'run' },
-        APP
+        APP,
+        IN_CONTROL
       )?.properties
     ).toEqual({ target: 'run', app_id: APP, page_test_key: KEY, page_test_variant: 'control' })
   })
@@ -273,5 +270,16 @@ describe('page events from an app with a page_test', () => {
       checkAppPageEvent('click', { page_test_key: 'made-up', page_test_variant: 'comfy' }, APP)
         ?.properties
     ).toEqual({ app_id: APP })
+  })
+
+  it('carry the labels of the document that sent each one, with nothing kept between them', () => {
+    const labelsOf = (pageTest?: PageTestGroup): unknown =>
+      checkAppPageEvent('click', {}, APP, pageTest)?.properties
+
+    expect([labelsOf(IN_VARIANT), labelsOf(IN_CONTROL), labelsOf()]).toEqual([
+      { app_id: APP, page_test_key: KEY, page_test_variant: 'comfy' },
+      { app_id: APP, page_test_key: KEY, page_test_variant: 'control' },
+      { app_id: APP }
+    ])
   })
 })

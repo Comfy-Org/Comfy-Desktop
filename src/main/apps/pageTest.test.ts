@@ -1,13 +1,11 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import {
-  _resetPageTestsForTest,
+  controlGroupOf,
   pageTestBucket,
   pageTestGroup,
-  pageTestPropertiesFor,
   pageTestPropertiesOf,
   parsePageTest,
-  rememberPageTestGroup,
   variantForBucket
 } from './pageTest'
 import type { PageTest } from './pageTest'
@@ -41,10 +39,6 @@ const THREE_WAYS: PageTest = {
 function madeUpIds(count: number): string[] {
   return Array.from({ length: count }, (_unused, index) => `install-${index}`)
 }
-
-beforeEach(() => {
-  _resetPageTestsForTest()
-})
 
 describe("an app's page_test", () => {
   it('is kept with each page resolved, its key and each share', () => {
@@ -232,17 +226,9 @@ describe('the page_test properties on apps events', () => {
     expect(pageTestPropertiesOf(null)).toEqual({})
   })
 
-  it('follow the group last shown for an app, and nothing else', () => {
-    rememberPageTestGroup('prompt-to-image', { key: KEY, variant: 'comfy', pageUrl: COMFY_PAGE })
-
-    expect(pageTestPropertiesFor('prompt-to-image')).toEqual({
-      page_test_key: KEY,
-      page_test_variant: 'comfy'
-    })
-    expect(pageTestPropertiesFor('remove-background')).toEqual({})
-    expect(pageTestPropertiesFor(null)).toEqual({})
-
-    rememberPageTestGroup('prompt-to-image', null)
-    expect(pageTestPropertiesFor('prompt-to-image')).toEqual({})
+  it("name control for the card's own page, under the same key", () => {
+    expect(
+      pageTestPropertiesOf(controlGroupOf({ key: KEY, variant: 'comfy', pageUrl: COMFY_PAGE }))
+    ).toEqual({ page_test_key: KEY, page_test_variant: 'control' })
   })
 })
