@@ -1766,6 +1766,7 @@
     "deleteErrorTitle": "Couldn't delete snapshot",
     "restoreConfirmTitle": "Restore this snapshot?",
     "restoreConfirmMessage": "Replace the current build state with this snapshot? A backup is made first.",
+    "restoreDiffChecking": "Checking what this restore will change…",
     "importConfirmTitle": "Import snapshot?",
     "importConfirmMessage": "The newest snapshot in the file will be applied. If it can be reproduced exactly it is added to this build's history; otherwise a snapshot of the resulting state is saved instead. Older snapshots in the file are not imported.",
     "importConfirmLabel": "Import",

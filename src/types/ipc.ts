@@ -534,7 +534,7 @@ export interface ConfirmDef {
   confirmLabel?: string
   options?: ConfirmOption[]
   messageDetails?: ModalDetailGroup[]
-  restoreDiff?: SnapshotDiffResult | null
+  restoreDiff?: SnapshotDiffResult | null | Promise<SnapshotDiffResult | null>
 }
 
 export interface ConfirmOption {
