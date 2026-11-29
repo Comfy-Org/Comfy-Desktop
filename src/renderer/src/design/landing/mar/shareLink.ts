@@ -19,6 +19,7 @@ import { HOME_LAYOUTS, homeLayout } from './home/homeLayout'
 import { BUILDS_AT, buildsAt } from './home/buildsAt'
 import { TPL_DETAILS, tplDetails } from './templateModal/tplDetails'
 import { TPL_FEEDS, tplFeed } from './templateModal/tplFeed'
+import { COMFY_TPL_LOOKS, comfyTplLook } from './graph/comfyTplLook'
 import { BLANK_STARTS, blankStart } from './graph/blankStart'
 import { SIDEBAR_MOTIONS, sidebarMotion } from './shell/sidebarMotion'
 import { EDITOR_ENTRIES, editorEntry } from './userStates/editorEntry'
@@ -171,6 +172,7 @@ const PARTS: Part[] = [
   one('buildsAt', buildsAt, 'bottom', BUILDS_AT),
   one('tplDetails', tplDetails, 'checklist', TPL_DETAILS),
   one('tplFeed', tplFeed, 'off', TPL_FEEDS),
+  one('comfyTplLook', comfyTplLook, 'lines', COMFY_TPL_LOOKS),
   one('blankStart', blankStart, 'empty', BLANK_STARTS),
   one('sidebarMotion', sidebarMotion, 'desktop', SIDEBAR_MOTIONS),
   one('editorEntry', editorEntry, 'rows', EDITOR_ENTRIES),

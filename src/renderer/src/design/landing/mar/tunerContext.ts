@@ -61,6 +61,8 @@ import { homeLayout, homeVersion } from './home/homeLayout'
 import { buildsAt } from './home/buildsAt'
 import { tplDetails } from './templateModal/tplDetails'
 import { tplFeed } from './templateModal/tplFeed'
+import { comfyTplLook } from './graph/comfyTplLook'
+import { comfyTemplates } from './graph/graphOpen'
 
 /**
  * UI Playground: when each tweak changes what's on screen, so the panel
@@ -192,6 +194,7 @@ export const when = {
     () => proto.detail?.kind === 'template' || proto.detail?.kind === 'workflow'
   ),
   tplFeed: computed(() => proto.detail?.kind === 'template'),
+  comfyTplLook: computed(() => comfyTemplates.open && !!comfyTemplates.id),
   downloadScenario: computed(
     () =>
       can.value.onboarding &&
@@ -310,6 +313,7 @@ export const TWEAKS = {
   buildsAt: one(buildsAt, 'bottom'),
   tplDetails: one(tplDetails, 'checklist'),
   tplFeed: one(tplFeed, 'off'),
+  comfyTplLook: one(comfyTplLook, 'lines'),
   sidebarMotion: one(sidebarMotion, 'desktop'),
   editorEntry: one(editorEntry, 'rows'),
   templates: one(templateStyle, 'photo'),

@@ -18,6 +18,7 @@ import {
   startDownload
 } from '../../downloads/templateDownloads'
 import { openWithExample } from '../../templateOpen/openTemplate'
+import { comfyTplLook } from '../comfyTplLook'
 import { PICTURES } from './panelData'
 import { modelRowsFor, remainingGb, summarizeModels, type ModelRow } from './templateChecklist'
 
@@ -115,7 +116,12 @@ function fallback(e: Event): void {
 </script>
 
 <template>
-  <article class="ctd" :aria-label="template.title" data-comfy-tpl-detail>
+  <article
+    class="ctd"
+    :data-look="comfyTplLook.id"
+    :aria-label="template.title"
+    data-comfy-tpl-detail
+  >
     <div class="ctd-main">
       <aside class="ctd-preview">
         <img :src="thumb(template.id)" alt="" @error="fallback" />
@@ -286,6 +292,22 @@ function fallback(e: Event): void {
   flex-direction: column;
   gap: 24px;
   padding: 8px 32px 32px 16px;
+}
+.ctd[data-look='lines'] .ctd-main {
+  box-shadow: inset 0 1px 0 var(--rp-line);
+}
+.ctd[data-look='lines'] .ctd-preview {
+  padding: 32px;
+  box-shadow: inset -1px 0 0 var(--rp-line);
+}
+.ctd[data-look='lines'] .ctd-side {
+  padding: 32px;
+}
+.ctd[data-look='panel'] .ctd-side {
+  margin: 8px 24px 24px 8px;
+  padding: 20px 16px 16px 20px;
+  border-radius: 14px;
+  background: color-mix(in oklch, var(--color-base-foreground) 6%, var(--color-card-background));
 }
 .ctd-what {
   display: flex;
