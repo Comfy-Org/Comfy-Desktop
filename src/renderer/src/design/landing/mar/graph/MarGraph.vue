@@ -48,7 +48,7 @@ import {
 import { onCloud } from '../shell/surface'
 import ComfyCLogo from '../../../../components/icons/ComfyCLogo.vue'
 import Tooltip from '../../ui/Tooltip.vue'
-import { proto } from '../../useProto'
+import { instanceById, proto } from '../../useProto'
 import { graphStyle } from './graphStyle'
 import { assetTab, assetsTab, comfyLook } from './comfyLook'
 import MarAssetsPage from '../pages/MarAssetsPage.vue'
@@ -57,7 +57,8 @@ import AssetDetail from '../assets/AssetDetail.vue'
 import { brandMotif } from '../brand/brandMotif'
 import MarTrio from '../brand/MarTrio.vue'
 import CanvasNode from './CanvasNode.vue'
-import { graphOpen, type AgentStart, type GraphTemplate } from './graphOpen'
+import { comfyTemplates, graphOpen, type AgentStart, type GraphTemplate } from './graphOpen'
+import { graphTemplateOf } from '../templateOpen/openTemplate'
 import { exampleCanvas } from '../templateOpen/templateCanvas'
 import { appCanvas } from '../apps/appCanvas'
 import { copiedTabs, copyName, extrasOn } from '../apps/appToComfy'
@@ -1012,6 +1013,33 @@ watch([panel, () => !!assetTab.asset && assetTab.on], async () => {
 })
 onBeforeUnmount(() => panelSize?.disconnect())
 const dialog = ref<'' | 'templates' | 'settings' | 'models'>('')
+function takeTemplates(): void {
+  const id = graphOpen.templates
+  if (id === null) return
+  graphOpen.templates = null
+  comfyTemplates.id = id
+  dialog.value = 'templates'
+}
+takeTemplates()
+watch(() => graphOpen.templates, takeTemplates)
+watch(
+  () => dialog.value === 'templates',
+  (on) => {
+    comfyTemplates.open = on
+    if (!on) comfyTemplates.id = ''
+  },
+  { immediate: true }
+)
+onBeforeUnmount(() => (comfyTemplates.open = false))
+const graphInst = computed(() => {
+  const tab = proto.tabs.find((t) => t.id === proto.activeTab)
+  return tab ? instanceById(tab.instanceId) : undefined
+})
+function openTemplateHere(t: Template): void {
+  dialog.value = ''
+  graphOpen.template = graphTemplateOf(t, proto.activeTab)
+  shownWorkflow.value = t.title
+}
 const settingsAt = ref<string>()
 const shortcuts = ref(false)
 const assets = computed({
@@ -1887,8 +1915,9 @@ function addFromPanel(kind: NodeKind): void {
     />
     <TemplatesDialog
       v-if="dialog === 'templates'"
+      :inst="graphInst"
       @close="dialog = ''"
-      @pick="(t) => ((dialog = ''), (shownWorkflow = t.title))"
+      @pick="openTemplateHere"
     />
     <ModelBrowser v-else-if="dialog === 'models'" @close="dialog = ''" />
     <MissingModelsDialog

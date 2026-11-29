@@ -7,7 +7,7 @@ import { X } from 'lucide-vue-next'
  * its icon, title and nav; a header (search, actions); the content; and,
  * when given, an info panel on the right. Escape or the scrim closes it.
  */
-defineProps<{ title: string; size?: 'md' | 'lg' }>()
+defineProps<{ title: string; size?: 'md' | 'lg'; flush?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 
 function onKey(e: KeyboardEvent): void {
@@ -33,7 +33,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
             <X :size="16" />
           </button>
         </header>
-        <div class="rp-dialog-body"><slot /></div>
+        <div class="rp-dialog-body" :class="flush && 'is-flush'"><slot /></div>
         <slot name="footer" />
       </div>
       <aside v-if="$slots.info" class="rp-dialog-info"><slot name="info" /></aside>
@@ -133,6 +133,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
   flex: 1;
   overflow: auto;
   padding: 0 24px 24px;
+}
+.rp-dialog-body.is-flush {
+  display: flex;
+  overflow: hidden;
+  padding: 0;
 }
 .rp-dialog-info {
   display: flex;

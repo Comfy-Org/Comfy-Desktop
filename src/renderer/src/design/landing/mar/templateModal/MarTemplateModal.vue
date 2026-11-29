@@ -9,16 +9,12 @@ import {
   BookOpen,
   Check,
   ChevronDown,
-  CircleCheck,
-  CircleX,
-  Clock,
   Coins,
   Copy,
   Cpu,
   CreditCard,
   Film,
   HardDrive,
-  Image as ImageIcon,
   ImageOff,
   KeyRound,
   Link2,
@@ -27,7 +23,6 @@ import {
   RefreshCw,
   Timer,
   TriangleAlert,
-  Type,
   UserRound,
   WifiOff,
   Wrench,
@@ -83,9 +78,12 @@ import {
 import { bestTarget, targetsFor } from './runReadiness'
 import { graphFor } from './graphSpec'
 import { examplesFor } from './tplExamples'
-import { inputsFor, type InputKind } from './tplInputs'
+import { INPUT_ICONS, inputsFor } from './tplInputs'
+import TplNeedsChips from './TplNeedsChips.vue'
 import { firstResultFor, fmtDuration } from './firstResult'
 import TplGraph from './TplGraph.vue'
+import TplCheckRow from './TplCheckRow.vue'
+import { CHECK_ICONS, type CheckTone } from './checkTone'
 import Tooltip from '../../ui/Tooltip.vue'
 import ZoomControl from '../assets/ZoomControl.vue'
 import MarSeg from '../pages/MarSeg.vue'
@@ -264,12 +262,6 @@ function measureClip(e: Event): void {
   natural.value = v.videoWidth
 }
 const inputs = computed(() => (template.value && !saved.value ? inputsFor(template.value) : []))
-const INPUT_ICONS: Record<InputKind, typeof Coins> = {
-  image: ImageIcon,
-  text: Type,
-  video: Film,
-  audio: AudioLines
-}
 
 const targets = computed<Target[]>(() => {
   const t = template.value
@@ -361,9 +353,6 @@ const metaLine = computed(() =>
       )
     : []
 )
-const lowerFirst = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1)
-const inputTag = (x: { label: string; optional?: boolean }): string =>
-  x.optional ? `${lowerFirst(x.label)}, optional` : lowerFirst(x.label)
 const primaryLabel = computed(() => {
   const s = shown.value
   if (!s) return 'Open'
@@ -430,7 +419,7 @@ watch(
 )
 const showAbout = computed(() => !tabbed.value || panelTab.value === 'about')
 
-type IssueTone = 'ok' | 'info' | 'warn' | 'block'
+type IssueTone = CheckTone
 type IssueFix = 'retry' | 'cloud' | 'pick'
 type IssueAt = 'build' | 'models'
 interface RunIssue {
@@ -440,12 +429,7 @@ interface RunIssue {
   hint?: string
   fix?: IssueFix
 }
-const ISSUE_ICONS: Record<IssueTone, typeof Coins> = {
-  ok: CircleCheck,
-  info: Clock,
-  warn: TriangleAlert,
-  block: CircleX
-}
+const ISSUE_ICONS = CHECK_ICONS
 const FIX_LABEL: Record<IssueFix, string> = {
   retry: 'Try again',
   cloud: 'Use Comfy Cloud',
@@ -1141,77 +1125,64 @@ const full = computed(() => can.value.onboarding)
             :data-busy="Boolean(bgDownload) || undefined"
             data-tpl-runcard
           >
-            <div class="mar-tpl-check-row" :data-tone="buildTone" data-tpl-check="build">
-              <component :is="ISSUE_ICONS[buildTone]" :size="15" class="mar-tpl-check-icon" />
-              <span class="mar-tpl-check-text">
-                <span class="mar-tpl-check-title"
-                  >Runs on
-                  <span v-if="shown" ref="buildBox" class="mad-pick mar-tpl-check-pick">
-                    <button
-                      type="button"
-                      class="mar-tpl-check-build"
-                      :aria-label="`Runs on ${shown.inst.name}. Change build`"
-                      aria-haspopup="menu"
-                      :aria-expanded="buildMenu"
-                      :disabled="
-                        phase === 'busy' || (downloadBusy && !failedDownload) || targets.length < 2
-                      "
-                      @click="buildMenu = !buildMenu"
-                    >
-                      <LocationIcon
-                        :kind="shown.inst.kind === 'cloud' ? 'cloud' : 'local'"
-                        :size="13"
-                      />{{ shown.inst.name
-                      }}<ChevronDown v-if="targets.length > 1" :size="13" class="mar-tpl-chev" />
-                    </button>
-                    <BuildMenu v-if="buildMenu" :up="true" />
-                  </span>
-                  <span v-if="cardCost(shown!)" class="mar-tpl-check-cost">{{
-                    cardCost(shown!)
-                  }}</span>
-                </span>
+            <TplCheckRow :tone="buildTone" data-tpl-check="build">
+              Runs on
+              <span v-if="shown" ref="buildBox" class="mad-pick mar-tpl-check-pick">
+                <button
+                  type="button"
+                  class="mar-tpl-check-build"
+                  :aria-label="`Runs on ${shown.inst.name}. Change build`"
+                  aria-haspopup="menu"
+                  :aria-expanded="buildMenu"
+                  :disabled="
+                    phase === 'busy' || (downloadBusy && !failedDownload) || targets.length < 2
+                  "
+                  @click="buildMenu = !buildMenu"
+                >
+                  <LocationIcon
+                    :kind="shown.inst.kind === 'cloud' ? 'cloud' : 'local'"
+                    :size="13"
+                  />{{ shown.inst.name
+                  }}<ChevronDown v-if="targets.length > 1" :size="13" class="mar-tpl-chev" />
+                </button>
+                <BuildMenu v-if="buildMenu" :up="true" />
+              </span>
+              <span v-if="cardCost(shown!)" class="mar-tpl-check-cost">{{ cardCost(shown!) }}</span>
+              <template #sub>
                 <span
                   v-if="runIssue?.at === 'build' && !bgDownload"
                   class="mar-tpl-check-sub"
                   data-tpl-status
                   >{{ runIssue.hint ?? runIssue.text }}</span
                 >
-              </span>
-              <button
-                v-if="cardFix && runIssue?.at === 'build' && !bgDownload"
-                type="button"
-                class="mar-tpl-fix"
-                data-tpl-fix
-                @click="runFix(cardFix)"
+              </template>
+              <template #action>
+                <button
+                  v-if="cardFix && runIssue?.at === 'build' && !bgDownload"
+                  type="button"
+                  class="mar-tpl-fix"
+                  data-tpl-fix
+                  @click="runFix(cardFix)"
+                >
+                  {{ FIX_LABEL[cardFix] }}
+                </button>
+              </template>
+            </TplCheckRow>
+            <TplCheckRow fold :tone="modelsRow.tone" data-tpl-check="models">
+              <span class="mar-tpl-total">{{ modelsRow.title }}</span><span
+                v-if="modelsRow.word"
+                class="mar-tpl-check-word"
+                >· {{ modelsRow.word }}</span
               >
-                {{ FIX_LABEL[cardFix] }}
-              </button>
-            </div>
-            <details
-              class="mar-tpl-check-row is-fold"
-              :data-tone="modelsRow.tone"
-              data-tpl-check="models"
-            >
-              <summary>
-                <component
-                  :is="ISSUE_ICONS[modelsRow.tone]"
-                  :size="15"
-                  class="mar-tpl-check-icon"
-                />
-                <span class="mar-tpl-check-text">
-                  <span class="mar-tpl-check-title"
-                    ><span class="mar-tpl-total">{{ modelsRow.title }}</span
-                    ><span v-if="modelsRow.word" class="mar-tpl-check-word"
-                      >· {{ modelsRow.word }}</span
-                    ></span
-                  >
-                  <span
-                    v-if="runIssue?.at === 'models' && !bgDownload"
-                    class="mar-tpl-check-sub"
-                    data-tpl-status
-                    >{{ runIssue.hint ?? runIssue.text }}</span
-                  >
-                </span>
+              <template #sub>
+                <span
+                  v-if="runIssue?.at === 'models' && !bgDownload"
+                  class="mar-tpl-check-sub"
+                  data-tpl-status
+                  >{{ runIssue.hint ?? runIssue.text }}</span
+                >
+              </template>
+              <template #action>
                 <button
                   v-if="cardFix && runIssue?.at === 'models' && !bgDownload"
                   type="button"
@@ -1221,19 +1192,17 @@ const full = computed(() => can.value.onboarding)
                 >
                   {{ FIX_LABEL[cardFix] }}
                 </button>
-                <ChevronDown :size="14" class="mar-tpl-fold" />
-              </summary>
-              <NeedsList />
-            </details>
-            <div class="mar-tpl-check-row" data-tone="info" data-tpl-check="eta">
-              <Clock :size="15" class="mar-tpl-check-icon" />
-              <span class="mar-tpl-check-text">
-                <span class="mar-tpl-check-title">{{ etaTitle }}</span>
+              </template>
+              <template #body><NeedsList /></template>
+            </TplCheckRow>
+            <TplCheckRow tone="info" data-tpl-check="eta">
+              {{ etaTitle }}
+              <template #sub>
                 <span v-if="firstResultParts" class="mar-tpl-check-sub">{{
                   firstResultParts
                 }}</span>
-              </span>
-            </div>
+              </template>
+            </TplCheckRow>
           </div>
           <div v-else class="mar-tpl-runcard" data-tpl-runcard>
             <div v-if="shown" ref="buildBox" class="mad-pick">
@@ -1623,8 +1592,9 @@ const full = computed(() => can.value.onboarding)
                 </Tooltip>
               </div>
               <p class="mar-tpl-by mar-tpl-feed-credit">
-                <Avatar size="sm">{{ initialOf(feedPick.creator) }}</Avatar
-                ><span class="mar-tpl-feed-credit-name">by @{{ feedPick.creator.handle }}</span
+                <Avatar size="sm">{{ initialOf(feedPick.creator) }}</Avatar><span
+                  class="mar-tpl-feed-credit-name"
+                  >by @{{ feedPick.creator.handle }}</span
                 ><i />{{ fmtAgo(feedPick.minutesAgo) }}<i />{{ feedReused }}
               </p>
               <div class="mad-prompt">
@@ -1674,17 +1644,7 @@ const full = computed(() => can.value.onboarding)
                   {{ aboutOpen ? 'Less' : 'More' }}
                 </button>
               </div>
-              <div
-                v-if="leanInputs && inputs.length"
-                class="mad-tags mar-tpl-gives"
-                data-tpl-inputs
-              >
-                <span class="mar-tpl-gives-lead">Needs</span>
-                <span v-for="x in inputs" :key="x.label" class="mad-tag" :title="x.label">
-                  <component :is="INPUT_ICONS[x.kind]" :size="12" />
-                  <span class="mad-tag-t">{{ inputTag(x) }}</span>
-                </span>
-              </div>
+              <TplNeedsChips v-if="leanInputs && inputs.length" :inputs="inputs" />
             </section>
 
             <!-- Open in, with What it needs right under it (it follows the pick): the build it opens on, as one filled row that is

@@ -1,3 +1,5 @@
+import type { Component } from 'vue'
+import { AudioLines, Film, Image as ImageIcon, Type } from 'lucide-vue-next'
 import type { Template } from '../../mock'
 import { hubById, type HubWorkflow } from '../explore/hubWorkflows'
 
@@ -111,3 +113,15 @@ export function inputsFor(t: Template): TplInput[] {
   if (w) return fromCatalog(w)
   return CATEGORY_INPUTS[t.category]
 }
+
+export const INPUT_ICONS: Record<InputKind, Component> = {
+  image: ImageIcon,
+  text: Type,
+  video: Film,
+  audio: AudioLines
+}
+
+const lowerFirst = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1)
+
+export const inputTag = (x: { label: string; optional?: boolean }): string =>
+  x.optional ? `${lowerFirst(x.label)}, optional` : lowerFirst(x.label)

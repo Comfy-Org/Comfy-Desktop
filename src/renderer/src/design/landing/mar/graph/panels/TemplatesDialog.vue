@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { AppWindow, ChevronDown, Flame, Handshake, Info, SearchX } from 'lucide-vue-next'
+import { AppWindow, ArrowLeft, ChevronDown, Flame, Handshake, Info, SearchX } from 'lucide-vue-next'
 import GraphDialog from './GraphDialog.vue'
 import MarEmpty from '../../pages/MarEmpty.vue'
 import MarSeg from '../../pages/MarSeg.vue'
 import MarSearchField from '../../pages/MarSearchField.vue'
-import { TEMPLATES, thumb, type Template } from '../../../mock'
+import { TEMPLATES, thumb, type ProtoInstance, type Template } from '../../../mock'
+import TemplateDetail from './TemplateDetail.vue'
+import { comfyTemplates } from '../graphOpen'
 import { ComfyTemplate, ComfyWorkflow } from '../../icons/comfyIcons'
 import { PICTURES } from './panelData'
 import MediaChip from '../../MediaChip.vue'
@@ -15,7 +17,24 @@ import MediaChip from '../../MediaChip.vue'
  * Templates button): categories on the left; search; All, Node graph or
  * App, with the model, task and runs-on filters and a sort; the cards.
  */
+const { inst } = defineProps<{ inst?: ProtoInstance }>()
 const emit = defineEmits<{ close: []; pick: [t: Template] }>()
+
+const detail = computed(() =>
+  comfyTemplates.id ? TEMPLATES.find((t) => t.id === comfyTemplates.id) : undefined
+)
+function pick(t: Template): void {
+  if (inst) comfyTemplates.id = t.id
+  else emit('pick', t)
+}
+function close(): void {
+  comfyTemplates.id = ''
+  emit('close')
+}
+function open(t: Template): void {
+  comfyTemplates.id = ''
+  emit('pick', t)
+}
 
 const GROUPS: { title: string; items: { label: string; category?: Template['category'] }[] }[] = [
   { title: 'Basics', items: [{ label: 'Getting Started' }] },
@@ -61,7 +80,7 @@ const CAT: Record<Template['category'], string> = {
 </script>
 
 <template>
-  <GraphDialog title="Templates" @close="emit('close')">
+  <GraphDialog title="Templates" :flush="Boolean(detail && inst)" @close="close">
     <template #icon><ComfyTemplate :size="16" /></template>
     <template #nav>
       <button
@@ -104,56 +123,79 @@ const CAT: Record<Template['category'], string> = {
       </button>
     </template>
     <template #header>
-      <MarSearchField v-model="query" placeholder="Search ..." />
+      <button v-if="detail" type="button" class="rp-row td-back" @click="comfyTemplates.id = ''">
+        <ArrowLeft :size="15" />Templates
+      </button>
+      <MarSearchField v-else v-model="query" placeholder="Search ..." />
     </template>
 
-    <h2 class="rp-title-lg">Get Started with a Template</h2>
-    <div class="rp-filters">
-      <MarSeg v-model="type" :options="TYPES" label="Template type" />
-      <span class="rp-spacer" />
-      <button type="button" class="rp-btn">Model Filter<ChevronDown :size="13" /></button>
-      <button type="button" class="rp-btn">Tasks<ChevronDown :size="13" /></button>
-      <button type="button" class="rp-btn">Runs on<ChevronDown :size="13" /></button>
-      <button type="button" class="rp-btn">Sort by: Default<ChevronDown :size="13" /></button>
-    </div>
-
-    <div v-if="shown.length" class="td-grid">
-      <article v-for="(t, i) in shown" :key="t.id" class="td-card" @click="emit('pick', t)">
-        <span class="td-media">
-          <img :src="thumb(t.id)" alt="" loading="lazy" @error="fallback($event, i)" />
-          <span class="td-chip"
-            ><MediaChip :icon="t.kind === 'app' ? AppWindow : ComfyWorkflow">{{
-              t.kind === 'app' ? 'App' : 'Node graph'
-            }}</MediaChip></span
-          >
-          <button type="button" class="rp-icon td-info" aria-label="See a tutorial" @click.stop>
-            <Info :size="14" />
-          </button>
-        </span>
-        <p class="td-title">{{ t.title }}</p>
-        <span class="td-tags">
-          <span class="td-tag">{{ CAT[t.category] }}</span>
-          <span v-if="t.runs === 'cloud'" class="td-tag">API</span>
-          <span v-if="t.vram" class="td-tag">{{ t.vram }}</span>
-        </span>
-      </article>
-    </div>
-    <MarEmpty
-      v-else
-      compact
-      :icon="SearchX"
-      title="No templates found"
-      text="Try adjusting your search or filters"
-      action="Clear filters"
-      @action="((query = ''), (type = 'All'), (nav = 'All Templates'))"
+    <TemplateDetail
+      v-if="detail && inst"
+      :key="detail.id"
+      :template="detail"
+      :inst="inst"
+      @open="open"
+      @close="close"
     />
-    <template #footer>
+    <template v-else>
+      <h2 class="rp-title-lg">Get Started with a Template</h2>
+      <div class="rp-filters">
+        <MarSeg v-model="type" :options="TYPES" label="Template type" />
+        <span class="rp-spacer" />
+        <button type="button" class="rp-btn">Model Filter<ChevronDown :size="13" /></button>
+        <button type="button" class="rp-btn">Tasks<ChevronDown :size="13" /></button>
+        <button type="button" class="rp-btn">Runs on<ChevronDown :size="13" /></button>
+        <button type="button" class="rp-btn">Sort by: Default<ChevronDown :size="13" /></button>
+      </div>
+
+      <div v-if="shown.length" class="td-grid">
+        <article v-for="(t, i) in shown" :key="t.id" class="td-card" @click="pick(t)">
+          <span class="td-media">
+            <img :src="thumb(t.id)" alt="" loading="lazy" @error="fallback($event, i)" />
+            <span class="td-chip"
+              ><MediaChip :icon="t.kind === 'app' ? AppWindow : ComfyWorkflow">{{
+                t.kind === 'app' ? 'App' : 'Node graph'
+              }}</MediaChip></span
+            >
+            <button type="button" class="rp-icon td-info" aria-label="See a tutorial" @click.stop>
+              <Info :size="14" />
+            </button>
+          </span>
+          <p class="td-title">{{ t.title }}</p>
+          <span class="td-tags">
+            <span class="td-tag">{{ CAT[t.category] }}</span>
+            <span v-if="t.runs === 'cloud'" class="td-tag">API</span>
+            <span v-if="t.vram" class="td-tag">{{ t.vram }}</span>
+          </span>
+        </article>
+      </div>
+      <MarEmpty
+        v-else
+        compact
+        :icon="SearchX"
+        title="No templates found"
+        text="Try adjusting your search or filters"
+        action="Clear filters"
+        @action="((query = ''), (type = 'All'), (nav = 'All Templates'))"
+      />
+    </template>
+    <template v-if="!detail" #footer>
       <p class="rp-dialog-foot">Showing {{ shown.length }} of {{ TEMPLATES.length }} templates</p>
     </template>
   </GraphDialog>
 </template>
 
 <style>
+:root .proto-ui.proto-ui.proto-ui .td-back {
+  width: auto;
+  margin-right: auto;
+  gap: 8px;
+  padding: 0 10px 0 6px;
+  color: var(--rp-meta);
+}
+:root .proto-ui.proto-ui.proto-ui .td-back:hover {
+  color: var(--rp-text);
+}
 .td-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));

@@ -3,7 +3,7 @@ import { appsProto, openAppUrl } from '../appFlow'
 import { look } from '../look'
 import { MILESTONES } from '../milestones'
 import { go, hostActions, instanceById, instances, proto, type Page } from '../useProto'
-import { graphOpen } from './graph/graphOpen'
+import { comfyTemplates, graphOpen } from './graph/graphOpen'
 import { TWEAKS, type TweakId } from './tunerContext'
 import { tuning, KNOBS } from './uiTuner'
 import { SURFACES, surface } from './shell/surface'
@@ -263,9 +263,12 @@ const OWN = new Set([...SCREEN_KEYS, ...PARTS.map((p) => p.key)])
  *   comfy.<build>                                ComfyUI on a build
  *   comfy.<build>.assets[.<asset>]               its Media Assets panel
  *   comfy.<build>.assets-tab[.<asset>]           Assets expanded to a tab
+ *   comfy.<build>.templates[.<template>]         its Templates, a template's detail open
  */
 export function viewCode(): string {
   const tab = proto.tabs.find((t) => t.id === proto.activeTab)
+  if (tab && comfyTemplates.open)
+    return ['comfy', tab.instanceId, 'templates', comfyTemplates.id].filter(Boolean).join('.')
   if (tab) {
     const at = assetLink.at === 'panel' ? 'assets' : assetLink.at === 'tab' ? 'assets-tab' : ''
     return ['comfy', tab.instanceId, at, at && assetLink.id].filter(Boolean).join('.')
@@ -294,6 +297,7 @@ function openView(code: string): void {
       graphOpen.assets = true
       graphOpen.tab = b === 'assets-tab'
     }
+    if (b === 'templates') graphOpen.templates = c
     markRunning(inst)
     hostActions.launch(inst, 'hero-shot-v4')
   } else if (head) go(code as Page)

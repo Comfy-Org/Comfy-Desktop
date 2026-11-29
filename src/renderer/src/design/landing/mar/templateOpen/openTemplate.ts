@@ -3,7 +3,7 @@ import type { ProtoInstance, Template } from '../../mock'
 import { hostActions, instanceById, proto } from '../../useProto'
 import { dismiss, notify, undoToast } from '../pages/undo'
 import { downloadFor, remove } from '../downloads/templateDownloads'
-import { graphOpen } from '../graph/graphOpen'
+import { graphOpen, type GraphTemplate } from '../graph/graphOpen'
 import { hubById } from '../explore/hubWorkflows'
 import { infoFor, mediaFor, tplById, type Target } from '../templateModal/templateData'
 import { markDownloaded } from './installed'
@@ -69,22 +69,25 @@ export const opensTemplate = (s: Target | undefined): boolean =>
 const readyMessage = (t: Template, inst: ProtoInstance): string =>
   `${shortName(t)} is ready on ${inst.name}`
 
-export function openWithExample(t: Template, inst: ProtoInstance): void {
+export function graphTemplateOf(t: Template, tabId?: string): GraphTemplate {
   const media = mediaFor(t)
+  return {
+    title: t.title,
+    model: infoFor(t).model ?? shortName(t),
+    prompt: examplePrompt(t),
+    output: media.output,
+    input: takesImage(t) ? (media.input ?? '') : undefined,
+    video: t.category === 'video',
+    tabId
+  }
+}
+
+export function openWithExample(t: Template, inst: ProtoInstance): void {
   const prep = prepOfTemplate(t.id)
   const inTab = prep && prep.instId === inst.id ? prep : undefined
   const app = takeHeld(t.id)
   if (app) graphOpen.app = app
-  else
-    graphOpen.template = {
-      title: t.title,
-      model: infoFor(t).model ?? shortName(t),
-      prompt: examplePrompt(t),
-      output: media.output,
-      input: takesImage(t) ? (media.input ?? '') : undefined,
-      video: t.category === 'video',
-      tabId: inTab?.tabId
-    }
+  else graphOpen.template = graphTemplateOf(t, inTab?.tabId)
   if (downloadFor(t.id)?.status === 'done') remove(t.id)
   if (undoToast.message === readyMessage(t, inst)) dismiss()
   if (!inTab) {

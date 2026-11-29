@@ -34,6 +34,7 @@ export const graphOpen = reactive({
   agentAsk: null as null | AgentStart,
   nodeSearch: false,
   template: null as null | GraphTemplate,
+  templates: null as null | string,
   app: null as null | AppGraph,
   /** Assets › Open workflow: ComfyUI opens with this one on the canvas,
    *  on the workflow's output (MarGraph's landAsset). */
@@ -45,3 +46,5 @@ export const graphOpen = reactive({
     type: string
   }
 })
+
+export const comfyTemplates = reactive({ open: false, id: '' })

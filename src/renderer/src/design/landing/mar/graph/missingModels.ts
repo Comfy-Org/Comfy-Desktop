@@ -37,6 +37,11 @@ const MANUAL: Record<string, ModelReq[]> = {
 export const manualFor = (workflow: string): ModelReq[] =>
   manualModels.on ? (MANUAL[workflow] ?? []) : []
 
+export const manualForTemplate = (templateId: string): ModelReq[] =>
+  Object.entries(SAVED_MISSING_FROM)
+    .filter(([, from]) => from === templateId)
+    .flatMap(([workflow]) => manualFor(workflow))
+
 export const unresolvedManual = (workflow: string): ModelReq[] =>
   manualFor(workflow).filter((m) => !manualModels.imported.has(m.name))
 
