@@ -580,7 +580,7 @@ describe('Home builds', () => {
       }
     ]
   ])(
-    "opens the build's Update tab from Update available with %s, without starting the build",
+    'opens the build page from Update available with %s, without starting the build',
     async (_how, activate) => {
       const openInstancePicker = vi.fn()
       Object.assign(window.api, { openInstancePicker })
@@ -589,17 +589,14 @@ describe('Home builds', () => {
 
       const link = wrapper.get<HTMLButtonElement>('[data-testid="build-update-open"]')
       expect(link.attributes('type')).toBe('button')
-      expect(link.attributes('aria-label')).toBe('Update available: open Update for My Local 1')
+      expect(link.attributes('aria-label')).toBe('Update available: open My Local 1')
       expect(link.text()).toBe('Update available')
       expect(link.find('svg').exists()).toBe(false)
       await activate(link.element)
       await flushPromises()
 
-      expect(openInstancePicker).toHaveBeenCalledExactlyOnceWith({
-        installationId: NEWEST.id,
-        initialTab: 'update',
-        autoAction: null
-      })
+      expect(wrapper.emitted('open-build')).toEqual([[expect.objectContaining({ id: NEWEST.id })]])
+      expect(openInstancePicker).not.toHaveBeenCalled()
       expect(wrapper.emitted('pick')).toBeUndefined()
     }
   )

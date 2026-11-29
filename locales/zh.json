@@ -469,7 +469,7 @@
     "filterLocal": "本地",
     "filterCloud": "云端",
     "filterRemote": "远程",
-    "updateAvailableOpen": "有可用更新：打开 {name} 的更新",
+    "updateAvailableOpen": "有可用更新：打开 {name}",
     "updateShort": "更新",
     "migratePill": "迁移",
     "openInstall": "打开",
