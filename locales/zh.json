@@ -1765,6 +1765,7 @@
     "deleteErrorTitle": "无法删除快照",
     "restoreConfirmTitle": "恢复此快照？",
     "restoreConfirmMessage": "用此快照替换当前构建状态？将先创建备份。",
+    "restoreDiffChecking": "正在检查此次恢复将更改的内容…",
     "importConfirmTitle": "导入快照？",
     "importConfirmMessage": "文件中最新的快照将被应用。若能完全复现，则将其添加到此构建的历史记录中；否则将保存实际结果状态的快照。文件中较早的快照不会被导入。",
     "importConfirmLabel": "导入",
