@@ -75,8 +75,11 @@ const whereLabel = computed(() => {
   if (installation.sourceCategory === 'remote') return t('chooser.filterRemote')
   return t('chooser.filterThisComputer')
 })
+const typeLabel = computed(() =>
+  typeMeta.value.key === 'standalone' ? '' : t(typeMeta.value.labelKey)
+)
 const metaLine = computed(() =>
-  joinDistinctFacts([whereLabel.value, t(typeMeta.value.labelKey), installation.version])
+  joinDistinctFacts([whereLabel.value, typeLabel.value, installation.version])
 )
 
 const failure = computed(() => buildFailure(installation, sessionStore, progressStore, t))

@@ -275,14 +275,14 @@ describe('BuildOverview — facts', () => {
     ])
   })
 
-  it('shows the size on disk with the free space, and Python with its source', () => {
+  it('shows the size on disk with the free space, and the Python version without an install type', () => {
     const w = mountOverview()
     const disk = w.get('[data-testid="build-overview-disk"]').text()
     expect(disk).toContain('6.20 GB')
     expect(disk).toContain('412.00 GB free')
     const python = w.get('[data-testid="build-overview-python"]').text()
     expect(python).toContain('3.12.9')
-    expect(python).toContain('Standalone')
+    expect(python).not.toContain('Standalone')
   })
 
   it('opens the build folder from the Location row', async () => {
