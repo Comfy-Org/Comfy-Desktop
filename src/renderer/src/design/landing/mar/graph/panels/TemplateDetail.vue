@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { ArrowDownToLine, ArrowUpRight, CircleCheck, Cloud, LoaderCircle } from 'lucide-vue-next'
+import { ArrowDownToLine, ArrowUpRight, CircleCheck, Cloud } from 'lucide-vue-next'
 import type { ProtoInstance, Template } from '../../../mock'
 import { thumb } from '../../../mock'
 import { hostActions } from '../../../useProto'
@@ -20,6 +20,7 @@ import {
 import { openWithExample } from '../../templateOpen/openTemplate'
 import { comfyTplLook } from '../comfyTplLook'
 import { PICTURES } from './panelData'
+import TemplateDetailActions from './TemplateDetailActions.vue'
 import { modelRowsFor, remainingGb, summarizeModels, type ModelRow } from './templateChecklist'
 
 const { template, inst } = defineProps<{ template: Template; inst: ProtoInstance }>()
@@ -78,6 +79,14 @@ const busy = computed(
 const downloadLabel = computed(() =>
   remaining.value > 0 ? `${COPY.download} (${fmtGb(remaining.value)})` : COPY.download
 )
+const primaryLabel = computed(() =>
+  offerDownload.value || busy.value ? downloadLabel.value : COPY.open
+)
+const inPanel = computed(() => comfyTplLook.id === 'panel')
+function primary(): void {
+  if (offerDownload.value) downloadAndOpen()
+  else emit('open', template)
+}
 
 watch(
   () => download.value?.status,
@@ -123,10 +132,10 @@ function fallback(e: Event): void {
     data-comfy-tpl-detail
   >
     <div class="ctd-main">
-      <aside class="ctd-preview">
+      <aside class="ctd-preview" data-comfy-tpl-preview>
         <img :src="thumb(template.id)" alt="" @error="fallback" />
       </aside>
-      <div class="ctd-side">
+      <div class="ctd-side" data-comfy-tpl-side>
         <div class="ctd-what">
           <h2 class="ctd-title">{{ template.title }}</h2>
           <p v-if="about" class="ctd-about">{{ about }}</p>
@@ -229,29 +238,26 @@ function fallback(e: Event): void {
             </template>
           </TplCheckRow>
         </div>
+        <TemplateDetailActions
+          v-if="inPanel"
+          :offer-download="offerDownload"
+          :busy="busy"
+          :primary-label="primaryLabel"
+          :just-open-label="COPY.justOpen"
+          @primary="primary"
+          @just-open="emit('open', template)"
+        />
       </div>
     </div>
-    <footer class="ctd-foot">
-      <button
-        v-if="offerDownload || busy"
-        type="button"
-        class="rp-btn ctd-btn"
-        :aria-disabled="busy"
-        @click="emit('open', template)"
-      >
-        {{ COPY.justOpen }}
-      </button>
-      <button
-        type="button"
-        class="rp-btn is-inverted ctd-btn"
-        :disabled="busy"
-        data-comfy-tpl-primary
-        @click="offerDownload ? downloadAndOpen() : emit('open', template)"
-      >
-        <LoaderCircle v-if="busy" :size="15" class="ctd-spin" />{{
-          offerDownload || busy ? downloadLabel : COPY.open
-        }}
-      </button>
+    <footer v-if="!inPanel" class="ctd-foot">
+      <TemplateDetailActions
+        :offer-download="offerDownload"
+        :busy="busy"
+        :primary-label="primaryLabel"
+        :just-open-label="COPY.justOpen"
+        @primary="primary"
+        @just-open="emit('open', template)"
+      />
     </footer>
   </article>
 </template>
@@ -278,7 +284,6 @@ function fallback(e: Event): void {
 .ctd-preview {
   min-height: 0;
   overflow-y: auto;
-  padding: 8px 16px 32px 32px;
 }
 .ctd-preview img {
   display: block;
@@ -291,23 +296,57 @@ function fallback(e: Event): void {
   min-height: 0;
   flex-direction: column;
   gap: 24px;
-  padding: 8px 32px 32px 16px;
 }
 .ctd[data-look='lines'] .ctd-main {
   box-shadow: inset 0 1px 0 var(--rp-line);
 }
 .ctd[data-look='lines'] .ctd-preview {
-  padding: 32px;
+  padding: 24px;
   box-shadow: inset -1px 0 0 var(--rp-line);
 }
 .ctd[data-look='lines'] .ctd-side {
-  padding: 32px;
+  padding: 24px;
+}
+.ctd[data-look='lines'] .ctd-title {
+  text-box-trim: trim-start;
+  text-box-edge: cap alphabetic;
+}
+.ctd[data-look='panel'] .ctd-main {
+  grid-template-columns: minmax(0, 1fr) clamp(320px, 40%, 380px);
+  gap: 16px;
+  padding: 0 24px 24px;
+}
+.ctd[data-look='panel'] .ctd-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 24px;
+  border-radius: 14px;
+  background: var(--color-content-background);
+}
+.ctd[data-look='panel'] .ctd-preview img {
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 100%;
+  object-fit: contain;
 }
 .ctd[data-look='panel'] .ctd-side {
-  margin: 8px 24px 24px 8px;
-  padding: 20px 16px 16px 20px;
+  gap: 10px;
+  padding: 20px 20px 16px;
   border-radius: 14px;
   background: color-mix(in oklch, var(--color-base-foreground) 6%, var(--color-card-background));
+}
+.rp-dialog-main:has(> .rp-dialog-body > .ctd) > .rp-dialog-head {
+  padding-right: 24px;
+}
+:root
+  .proto-ui.proto-ui.proto-ui
+  .rp-dialog-main:has(> .rp-dialog-body > .ctd)
+  > .rp-dialog-head
+  > .rp-icon:last-child {
+  margin-right: -7px;
 }
 .ctd-what {
   display: flex;
@@ -319,8 +358,9 @@ function fallback(e: Event): void {
 }
 .ctd-title {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--text-heading);
   font-weight: 600;
+  line-height: var(--text-heading--line-height);
 }
 .ctd-about {
   margin: 0;
@@ -471,9 +511,13 @@ function fallback(e: Event): void {
   flex: none;
   align-items: center;
   justify-content: flex-end;
-  gap: 12px;
-  padding: 14px 24px;
+  padding: 12px 24px;
   box-shadow: inset 0 1px 0 var(--rp-line);
+}
+.ctd-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 :root .proto-ui.proto-ui.proto-ui .ctd-btn {
   height: 36px;
@@ -486,6 +530,26 @@ function fallback(e: Event): void {
 }
 :root .proto-ui.proto-ui.proto-ui .ctd-btn:disabled {
   opacity: 0.7;
+}
+.ctd[data-look='panel'] .ctd-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+:root .proto-ui.proto-ui.proto-ui .ctd[data-look='panel'] .ctd-btn {
+  justify-content: center;
+  padding: 0 12px;
+  border-radius: 10px;
+}
+:root .proto-ui.proto-ui.proto-ui .ctd[data-look='panel'] .ctd-btn.is-primary {
+  order: -1;
+}
+:root .proto-ui.proto-ui.proto-ui .ctd[data-look='panel'] .ctd-btn:not(.is-inverted) {
+  background: color-mix(in oklch, var(--color-base-foreground) 7%, transparent);
+  box-shadow: none;
+}
+:root .proto-ui.proto-ui.proto-ui .ctd[data-look='panel'] .ctd-btn:not(.is-inverted):hover {
+  background: color-mix(in oklch, var(--color-base-foreground) 11%, transparent);
 }
 .ctd-spin {
   animation: ctd-spin 0.9s linear infinite;

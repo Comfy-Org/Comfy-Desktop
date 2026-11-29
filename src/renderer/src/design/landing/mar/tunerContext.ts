@@ -313,7 +313,7 @@ export const TWEAKS = {
   buildsAt: one(buildsAt, 'bottom'),
   tplDetails: one(tplDetails, 'checklist'),
   tplFeed: one(tplFeed, 'off'),
-  comfyTplLook: one(comfyTplLook, 'lines'),
+  comfyTplLook: one(comfyTplLook, 'panel'),
   sidebarMotion: one(sidebarMotion, 'desktop'),
   editorEntry: one(editorEntry, 'rows'),
   templates: one(templateStyle, 'photo'),

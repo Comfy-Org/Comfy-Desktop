@@ -172,7 +172,7 @@ const PARTS: Part[] = [
   one('buildsAt', buildsAt, 'bottom', BUILDS_AT),
   one('tplDetails', tplDetails, 'checklist', TPL_DETAILS),
   one('tplFeed', tplFeed, 'off', TPL_FEEDS),
-  one('comfyTplLook', comfyTplLook, 'lines', COMFY_TPL_LOOKS),
+  one('comfyTplLook', comfyTplLook, 'panel', COMFY_TPL_LOOKS),
   one('blankStart', blankStart, 'empty', BLANK_STARTS),
   one('sidebarMotion', sidebarMotion, 'desktop', SIDEBAR_MOTIONS),
   one('editorEntry', editorEntry, 'rows', EDITOR_ENTRIES),

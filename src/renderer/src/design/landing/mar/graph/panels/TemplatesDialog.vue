@@ -189,6 +189,7 @@ const CAT: Record<Template['category'], string> = {
 :root .proto-ui.proto-ui.proto-ui .td-back {
   width: auto;
   margin-right: auto;
+  margin-left: -6px;
   gap: 8px;
   padding: 0 10px 0 6px;
   color: var(--rp-meta);

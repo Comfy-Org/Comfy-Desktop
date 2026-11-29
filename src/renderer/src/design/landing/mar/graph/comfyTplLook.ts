@@ -3,8 +3,8 @@ import { reactive } from 'vue'
 export type ComfyTplLook = 'lines' | 'panel'
 
 export const COMFY_TPL_LOOKS: { value: ComfyTplLook; label: string }[] = [
-  { value: 'lines', label: 'Lines' },
-  { value: 'panel', label: 'Panel' }
+  { value: 'panel', label: 'Panel' },
+  { value: 'lines', label: 'Lines' }
 ]
 
-export const comfyTplLook = reactive<{ id: ComfyTplLook }>({ id: 'lines' })
+export const comfyTplLook = reactive<{ id: ComfyTplLook }>({ id: 'panel' })
