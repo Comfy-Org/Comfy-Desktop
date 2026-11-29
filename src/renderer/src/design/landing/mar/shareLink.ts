@@ -169,7 +169,7 @@ const PARTS: Part[] = [
   one('arcMix', homeArcMix, 'tabs', HOME_ARC_MIXES),
   one('homeLayout', homeLayout, 'recents', HOME_LAYOUTS),
   one('buildsAt', buildsAt, 'bottom', BUILDS_AT),
-  one('tplDetails', tplDetails, 'current', TPL_DETAILS),
+  one('tplDetails', tplDetails, 'checklist', TPL_DETAILS),
   one('tplFeed', tplFeed, 'off', TPL_FEEDS),
   one('blankStart', blankStart, 'empty', BLANK_STARTS),
   one('sidebarMotion', sidebarMotion, 'desktop', SIDEBAR_MOTIONS),

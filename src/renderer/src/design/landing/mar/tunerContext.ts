@@ -308,7 +308,7 @@ export const TWEAKS = {
   homeArcMix: one(homeArcMix, 'tabs'),
   homeLayout: one(homeLayout, 'recents'),
   buildsAt: one(buildsAt, 'bottom'),
-  tplDetails: one(tplDetails, 'current'),
+  tplDetails: one(tplDetails, 'checklist'),
   tplFeed: one(tplFeed, 'off'),
   sidebarMotion: one(sidebarMotion, 'desktop'),
   editorEntry: one(editorEntry, 'rows'),
