@@ -1,11 +1,20 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import type * as FsModule from 'fs'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
 
+const isolatedDataHome = await vi.hoisted(async () => {
+  const nodeFs = await import('node:fs')
+  const nodeOs = await import('node:os')
+  const nodePath = await import('node:path')
+  const dir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), 'release-cache-data-'))
+  process.env.XDG_DATA_HOME = dir
+  return dir
+})
+
 vi.mock('electron', () => ({
-  app: { getPath: () => '' },
+  app: { getPath: () => isolatedDataHome },
   net: { fetch: vi.fn() }
 }))
 
@@ -32,6 +41,10 @@ import { isUpdateAvailable, set, enrichCommitsAhead, onEnriched, get } from './r
 import type { ReleaseCacheEntry } from './release-cache'
 import * as gitMock from './git'
 import * as releasesMock from './comfyui-releases'
+
+afterAll(() => {
+  fs.rmSync(isolatedDataHome, { recursive: true, force: true })
+})
 
 describe('release-cache persistence', () => {
   it('treats a missing cache file as an empty cache even after a prior load', () => {
