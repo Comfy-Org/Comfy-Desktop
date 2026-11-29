@@ -1221,14 +1221,7 @@ function findStackSnapshot(
   )
 }
 
-async function restoreSnapshotViaPicker(filename: string): Promise<void> {
-  await waitForOperationDrain(_updateInstallId)
-  const beforeSession = await getRunningSessionSnapshot(ctx.app, _updateInstallId)
-  const popup = await openPickerInWindow(ctx.app, ctx.titleBar, 'snapshots')
-  await popup.waitForSelector(byTestId(TID.snapshotRow(filename)), { timeout: 30_000 })
-  // Reopening the picker resets it to its overview tab, so the previous Snapshots pane can still
-  // be fading out (already unmounted) when the row first matches. A click there is dropped, and
-  // no confirm opens. Wait until the one live pane has finished its tab transition.
+async function waitForLiveSnapshotsPane(popup: WebContentsPage, filename: string): Promise<void> {
   await expect
     .poll(
       () =>
@@ -1241,6 +1234,14 @@ async function restoreSnapshotViaPicker(filename: string): Promise<void> {
       { timeout: 15_000, intervals: [50, 100, 250] }
     )
     .toBe(true)
+}
+
+async function restoreSnapshotViaPicker(filename: string): Promise<void> {
+  await waitForOperationDrain(_updateInstallId)
+  const beforeSession = await getRunningSessionSnapshot(ctx.app, _updateInstallId)
+  const popup = await openPickerInWindow(ctx.app, ctx.titleBar, 'snapshots')
+  await popup.waitForSelector(byTestId(TID.snapshotRow(filename)), { timeout: 30_000 })
+  await waitForLiveSnapshotsPane(popup, filename)
   await popup.clickUntilVisible(
     byTestId(TID.snapshotRow(filename)),
     byTestId(TID.snapshotRowRestore(filename)),
