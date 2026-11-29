@@ -47,25 +47,47 @@ afterAll(() => {
 })
 
 describe('release-cache persistence', () => {
-  it('treats a missing cache file as an empty cache even after a prior load', () => {
-    const repo = 'Comfy-Org/ComfyUI'
-    const channel = 'stable'
-    const cachePath = path.join(dataDir(), 'release-cache.json')
-    let cacheExists = true
-    const existsSpy = vi.spyOn(fs, 'existsSync').mockImplementation((filePath) => {
-      const target = String(filePath)
-      return target === cachePath ? cacheExists : true
+  const repo = 'Comfy-Org/ComfyUI'
+  const channel = 'stable'
+  const cachePath = (): string => path.join(dataDir(), 'release-cache.json')
+
+  it('writes the cache inside the isolated data directory', () => {
+    expect(cachePath().startsWith(isolatedDataHome + path.sep)).toBe(true)
+  })
+
+  it('treats a cache file deleted after a prior load as an empty cache', () => {
+    set(repo, channel, { latestTag: 'v1.2.3', installedTag: 'v1.2.2' })
+    expect(fs.existsSync(cachePath())).toBe(true)
+    expect(get(repo, channel)?.latestTag).toBe('v1.2.3')
+
+    fs.rmSync(cachePath(), { force: true })
+    expect(get(repo, channel)).toBeNull()
+  })
+
+  it('keeps entries in memory when the cache file cannot be written', () => {
+    fs.rmSync(cachePath(), { force: true })
+    get(repo, channel)
+    const renameSpy = vi.spyOn(fs, 'renameSync').mockImplementation(() => {
+      throw Object.assign(new Error('read-only'), { code: 'EROFS' })
     })
-
     try {
-      set(repo, channel, { latestTag: 'v1.2.3', installedTag: 'v1.2.2' })
-      expect(get(repo, channel)?.latestTag).toBe('v1.2.3')
-
-      cacheExists = false
-      fs.rmSync(cachePath, { force: true })
-      expect(get(repo, channel)).toBeNull()
+      set(repo, channel, { latestTag: 'v9.9.9' })
+      expect(get(repo, channel)?.latestTag).toBe('v9.9.9')
+      expect(get(repo, channel)?.latestTag).toBe('v9.9.9')
     } finally {
-      existsSpy.mockRestore()
+      renameSpy.mockRestore()
+    }
+  })
+
+  it('keeps loaded entries when the cache file becomes inaccessible', () => {
+    set(repo, channel, { latestTag: 'v1.0.0' })
+    const statSpy = vi.spyOn(fs, 'statSync').mockImplementation(() => {
+      throw Object.assign(new Error('denied'), { code: 'EACCES' })
+    })
+    try {
+      expect(get(repo, channel)?.latestTag).toBe('v1.0.0')
+    } finally {
+      statSpy.mockRestore()
     }
   })
 })
