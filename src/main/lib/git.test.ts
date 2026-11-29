@@ -1145,6 +1145,45 @@ describe('system git fallback on pygit2 auth failure', () => {
       expect(result.exitCode).toBe(1)
       expect(mockedSpawn.mock.calls).toHaveLength(1)
     })
+
+    it('does NOT fall back when only the echoed URL or destination looks like a TLS error', async () => {
+      mockExecFile((_cmd, _args, _opts, cb) => {
+        cb(null, 'git version 2.43.0\n', '')
+      })
+      const url = 'https://github.com/test/comfyui-ssl-certificate-nodes'
+      const dest = '/home/u/tls/custom_nodes/ssl-nodes'
+      mockSpawnSequence([
+        {
+          exitCode: 1,
+          stderr:
+            `Downloading ComfyUI source from ${url} into ${dest} ...\n` +
+            `Error: clone failed: '${dest}' exists and is not an empty directory\n`
+        }
+      ])
+      const result = await gitClone(url, dest, () => {})
+      expect(result.exitCode).toBe(1)
+      expect(mockedSpawn.mock.calls).toHaveLength(1)
+    })
+
+    it('keeps a destination that existed before the clone when falling back', async () => {
+      mockExecFile((_cmd, _args, _opts, cb) => {
+        cb(null, 'git version 2.43.0\n', '')
+      })
+      const dest = fs.mkdtempSync(path.join(os.tmpdir(), 'git-clone-dest-'))
+      const keep = path.join(dest, 'keep.txt')
+      fs.writeFileSync(keep, 'mine')
+      try {
+        mockSpawnSequence([
+          { exitCode: 1, stderr: 'authentication required but no callback set\n' },
+          { exitCode: 1, stderr: 'fatal: destination path already exists\n' }
+        ])
+        await gitClone('https://github.com/test/repo', dest, () => {})
+        expect(mockedSpawn.mock.calls[1]![0]).toBe('git')
+        expect(fs.readFileSync(keep, 'utf-8')).toBe('mine')
+      } finally {
+        fs.rmSync(dest, { recursive: true, force: true })
+      }
+    })
   })
 
   describe('gitFetchAndCheckout', () => {

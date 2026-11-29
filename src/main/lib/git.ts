@@ -382,13 +382,17 @@ function spawnStreamed(
   })
 }
 
-export function gitDirPresence(repoPath: string): 'absent' | 'present' | 'indeterminate' {
+function pathPresence(target: string): 'absent' | 'present' | 'indeterminate' {
   try {
-    fs.lstatSync(path.join(repoPath, '.git'))
+    fs.lstatSync(target)
     return 'present'
   } catch (err) {
     return (err as NodeJS.ErrnoException)?.code === 'ENOENT' ? 'absent' : 'indeterminate'
   }
+}
+
+export function gitDirPresence(repoPath: string): 'absent' | 'present' | 'indeterminate' {
+  return pathPresence(path.join(repoPath, '.git'))
 }
 
 export function resolveGitDir(repoPath: string): string | null {
@@ -971,9 +975,22 @@ export function isForcePygit2(): boolean {
   return process.env.COMFY_FORCE_PYGIT2 === '1'
 }
 
-export function isPygit2AuthFailure(result: ProcessResult): boolean {
+const PYGIT2_PROGRESS_LINE = /^\s*download(ing\b|\s+complete\b)/i
+
+function pygit2ErrorText(stderr: string, echoedArgs: string[]): string {
+  let text = stderr
+    .split('\n')
+    .filter((line) => !PYGIT2_PROGRESS_LINE.test(line))
+    .join('\n')
+  for (const arg of echoedArgs) {
+    if (arg) text = text.split(arg).join(' ')
+  }
+  return text.toLowerCase()
+}
+
+export function isPygit2AuthFailure(result: ProcessResult, echoedArgs: string[] = []): boolean {
   if (result.exitCode === 0) return false
-  const s = `${result.stdout}\n${result.stderr}`.toLowerCase()
+  const s = pygit2ErrorText(result.stderr, echoedArgs)
   return (
     s.includes('no callback set') ||
     s.includes('authentication required') ||
@@ -992,10 +1009,11 @@ async function withSystemGitFallback(
   op: string,
   pygit2Op: () => Promise<ProcessResult>,
   systemGitOp: () => Promise<ProcessResult>,
-  sendOutput: (text: string) => void
+  sendOutput: (text: string) => void,
+  echoedArgs: string[] = []
 ): Promise<ProcessResult> {
   const result = await pygit2Op()
-  if (!isPygit2AuthFailure(result) || isForcePygit2()) return result
+  if (!isPygit2AuthFailure(result, echoedArgs) || isForcePygit2()) return result
   if (!(await isSystemGitAvailable())) return result
   telemetry.emit('comfy.desktop.git.system_fallback', {
     op,
@@ -1016,8 +1034,11 @@ export function gitClone(
   signal?: AbortSignal
 ): Promise<ProcessResult> {
   if (signal?.aborted) return Promise.resolve({ exitCode: 1, stderr: '', stdout: '' })
+  const destExistedBeforeClone = pathPresence(dest) !== 'absent'
   const systemGitClone = async (): Promise<ProcessResult> => {
-    await fs.promises.rm(dest, { recursive: true, force: true }).catch(() => {})
+    if (!destExistedBeforeClone) {
+      await fs.promises.rm(dest, { recursive: true, force: true }).catch(() => {})
+    }
     return spawnStreamed('git', ['clone', url, dest], sendOutput, { signal })
   }
   if (isPygit2Configured()) {
@@ -1026,7 +1047,8 @@ export function gitClone(
       'clone',
       () => runPygit2Spawn(['clone', url, dest]),
       systemGitClone,
-      sendOutput
+      sendOutput,
+      [url, dest]
     )
   }
   return spawnStreamed('git', ['clone', url, dest], sendOutput, { signal })
