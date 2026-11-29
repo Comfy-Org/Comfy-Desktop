@@ -203,6 +203,9 @@ class UpdateComfyUITest(unittest.TestCase):
         spec = spec_from_file_location("update_comfyui_test", UPDATE)
         module = module_from_spec(spec)
         assert spec is not None and spec.loader is not None
+        original_path = list(sys.path)
+        self.addCleanup(setattr, sys, "path", original_path)
+        sys.path.insert(0, os.path.abspath(LIB))
         spec.loader.exec_module(module)
         self.assertTrue(module.is_auth_error(Exception("user rejected certificate for github.com")))
 
