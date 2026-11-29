@@ -1226,6 +1226,21 @@ async function restoreSnapshotViaPicker(filename: string): Promise<void> {
   const beforeSession = await getRunningSessionSnapshot(ctx.app, _updateInstallId)
   const popup = await openPickerInWindow(ctx.app, ctx.titleBar, 'snapshots')
   await popup.waitForSelector(byTestId(TID.snapshotRow(filename)), { timeout: 30_000 })
+  // Reopening the picker resets it to its overview tab, so the previous Snapshots pane can still
+  // be fading out (already unmounted) when the row first matches. A click there is dropped, and
+  // no confirm opens. Wait until the one live pane has finished its tab transition.
+  await expect
+    .poll(
+      () =>
+        popup.evaluate<boolean>(`(() => {
+          const panes = document.querySelectorAll('.settings-v2-tab-pane')
+          return panes.length === 1 &&
+            !/-(enter|leave)-(active|from|to)/.test(panes[0].className) &&
+            !!panes[0].querySelector(${JSON.stringify(byTestId(TID.snapshotRow(filename)))})
+        })()`),
+      { timeout: 15_000, intervals: [50, 100, 250] }
+    )
+    .toBe(true)
   await popup.clickUntilVisible(
     byTestId(TID.snapshotRow(filename)),
     byTestId(TID.snapshotRowRestore(filename)),
