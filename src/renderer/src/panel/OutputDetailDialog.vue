@@ -194,7 +194,7 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
     open
     :aria-label="item.name"
     overlay-class="fixed inset-0 z-60 flex bg-media-overlay p-2 backdrop-blur-md"
-    content-class="flex size-full max-h-none max-w-none flex-row gap-3 rounded-shell border border-solid border-border bg-window-background p-3"
+    content-class="flex size-full max-h-none max-w-none flex-row gap-2 rounded-shell bg-content-background p-2 shadow-2xl ring-1 ring-white/10"
     data-testid="output-detail"
     @close="emit('close')"
   >
@@ -302,7 +302,7 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
 
     <aside
       ref="panel"
-      class="flex w-[clamp(280px,30%,360px)] shrink-0 flex-col gap-6 overflow-y-auto rounded-xl bg-card p-5"
+      class="flex w-[clamp(280px,30%,380px)] shrink-0 flex-col gap-6 overflow-y-auto rounded-shell bg-sidebar-background p-5"
       data-testid="output-detail-panel"
     >
       <div class="flex flex-col gap-3">
