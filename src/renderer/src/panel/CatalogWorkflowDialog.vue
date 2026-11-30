@@ -463,7 +463,9 @@ onBeforeUnmount(() => {
         class="m-2 ml-0 flex w-[380px] shrink-0 flex-col overflow-hidden rounded-[14px] bg-[rgb(20_20_20)]"
       >
         <div class="min-h-0 flex-1 overflow-y-auto">
-          <header class="flex items-start gap-2 px-5 pt-[19px] pb-1.5">
+          <header
+            class="sticky top-0 z-1 flex items-start gap-2 bg-[rgb(20_20_20)] px-5 pt-[19px] pb-1.5"
+          >
             <div class="min-w-0 flex-1">
               <h2
                 class="m-0 truncate text-[15px]/[21px] font-semibold"
