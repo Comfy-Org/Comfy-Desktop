@@ -173,6 +173,7 @@ import { en } from '../lib/i18nMessages'
 import { __resetLauncherPrefsForTest } from '../composables/useLauncherPrefs'
 import { useOverlay } from '../composables/useOverlay'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
+import { useProgressStore } from '../stores/progressStore'
 import { PERSONAL_WORKSPACE_ID } from '../../../shared/workspaces'
 import { TELEMETRY_ACTION_EVENT_NAME, type TelemetryActionEventDetail } from '../lib/telemetry'
 
@@ -1467,6 +1468,31 @@ describe('PanelApp', () => {
 
     expect(api.runAction).toHaveBeenCalledWith('test-id', 'launch')
     expect(api.claimAttachHost).toHaveBeenCalledWith('test-id')
+  })
+
+  it('with Open ComfyUI in a new window off, Start opens a new window while another build is still updating here', async () => {
+    mockState.installations = [SAMPLE_INSTALL]
+    mockState.settings.openComfyInNewWindow = false
+    const api = (window as unknown as { api: Record<string, ReturnType<typeof vi.fn>> }).api
+    api.getListActions.mockResolvedValue([
+      { id: 'launch', label: 'Start', style: 'primary', showProgress: true }
+    ])
+    api.runAction.mockReturnValueOnce(new Promise(() => {}))
+    Object.assign(api, { onInstallProgress: vi.fn(() => () => {}) })
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    const wrapper = mountPanel()
+    await flushPromises()
+    useProgressStore(wrapper.vm.$pinia).startOperation({
+      installationId: 'updating-build',
+      title: 'Updating',
+      apiCall: () => new Promise(() => {})
+    })
+
+    await wrapper.get('[data-testid="home-build"][data-build-id="test-id"]').trigger('click')
+    await flushPromises()
+
+    expect(api.runAction).toHaveBeenCalledWith('test-id', 'launch')
+    expect(api.claimAttachHost).not.toHaveBeenCalled()
   })
 
   it('opens ComfyUI from Create in the sidebar from any page, once its build is ready', async () => {

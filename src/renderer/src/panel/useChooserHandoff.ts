@@ -1,5 +1,6 @@
 import { onUnmounted } from 'vue'
 import { useListAction } from '../composables/useListAction'
+import { useProgressStore } from '../stores/progressStore'
 import { useSessionStore } from '../stores/sessionStore'
 import type { Installation, ShowProgressOpts } from '../types/ipc'
 import type { PanelKey } from './usePanelOverlays'
@@ -46,6 +47,7 @@ async function opensComfyInNewWindow(): Promise<boolean> {
 
 export function useChooserHandoff(opts: ChooserHandoffOpts): ChooserHandoffApi {
   const sessionStore = useSessionStore()
+  const progressStore = useProgressStore()
   const { executeAction: executeChooserAction } = useListAction('chooser', {
     showProgress: opts.showProgress
   })
@@ -114,6 +116,10 @@ export function useChooserHandoff(opts: ChooserHandoffOpts): ChooserHandoffApi {
     return 'launched'
   }
 
+  function windowHasWorkInProgress(): boolean {
+    return [...progressStore.operations.values()].some((op) => !op.finished)
+  }
+
   function launchesInPlace(installationId: string): boolean {
     return inPlaceLaunches.has(installationId)
   }
@@ -127,7 +133,10 @@ export function useChooserHandoff(opts: ChooserHandoffOpts): ChooserHandoffApi {
       () => {
         void opts.switchPanel('new-install', 'chooser_pick')
       },
-      { ...launchOpts, inPlace: !(await opensComfyInNewWindow()) }
+      {
+        ...launchOpts,
+        inPlace: !windowHasWorkInProgress() && !(await opensComfyInNewWindow())
+      }
     )
   }
 
