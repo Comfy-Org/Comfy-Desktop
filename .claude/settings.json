@@ -1,5 +1,5 @@
 {
   "permissions": {
-    "allow": ["mcp__Linear", "mcp__Figma"]
+    "allow": ["mcp__Linear", "mcp__Figma", "mcp__Slack"]
   }
 }
