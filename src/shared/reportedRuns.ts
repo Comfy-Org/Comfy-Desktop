@@ -5,7 +5,7 @@ const MAX_ID_LENGTH = 128
 const MAX_STEP_LENGTH = 120
 
 const WHERE = new Set<ComfyDesktopRun['where']>(['cloud', 'local'])
-const STATES = new Set<ComfyDesktopRun['state']>(['queued', 'running', 'done', 'failed'])
+const STATES = new Set<ComfyDesktopRun['state']>(['queued', 'running', 'done', 'failed', 'stopped'])
 
 function text(value: unknown, max: number): string | undefined {
   if (typeof value !== 'string') return undefined

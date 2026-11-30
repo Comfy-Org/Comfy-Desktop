@@ -404,7 +404,11 @@ export interface ComfyDesktopRun {
   id: string
   /** `cloud` for Comfy Cloud, `local` for the page's ComfyUI build on this computer. */
   where: 'cloud' | 'local'
-  state: 'queued' | 'running' | 'done' | 'failed'
+  /**
+   * `stopped` for a run the person stopped, from Desktop or on the page.
+   * Desktop shows it as Stopped, not as failed, and ignores its `step`.
+   */
+  state: 'queued' | 'running' | 'done' | 'failed' | 'stopped'
   /**
    * What the run does now, short and in the page's language, such as
    * `Swapping the face`. For `failed`, why it failed, such as `Not enough GPU memory`.
@@ -423,7 +427,7 @@ export interface ComfyDesktopRun {
   ahead?: number
   /** When it started, in milliseconds since the epoch. */
   startedAt?: number
-  /** When it ended, in milliseconds since the epoch, once `done` or `failed`. */
+  /** When it ended, in milliseconds since the epoch, once `done`, `failed` or `stopped`. */
   endedAt?: number
   /**
    * True while the page can stop it, `queued` or `running`. Desktop shows Stop
@@ -468,7 +472,8 @@ export interface ComfyDesktopHostedRunsBridge {
    * Desktop's run overview. Stop it as the page's own Stop does, then report
    * again. Desktop asks only for runs reported with `canStop: true`, and shows
    * the run as stopping until it ends or leaves the list. Once the stop is
-   * under way, report the run without `canStop`. If the run still has
+   * under way, report the run without `canStop`, and once it has ended, with
+   * `state: 'stopped'`. If the run still has
    * `canStop` 5 seconds after the press, or gets it back later, Desktop says
    * it did not stop and offers Stop again. Returns a function that stops the
    * callbacks. Absent on Desktop builds before it.

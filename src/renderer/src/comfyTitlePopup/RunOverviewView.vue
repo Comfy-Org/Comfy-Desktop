@@ -7,6 +7,7 @@ import {
   ChevronRight,
   CircleAlert,
   CircleCheck,
+  CircleStop,
   Cloud,
   Laptop,
   LoaderCircle,
@@ -143,6 +144,7 @@ function statusLine(run: TitleBarRun): string {
   }
   if (run.state === 'running') return run.step ?? t('runOverview.running')
   if (run.state === 'failed') return run.step ?? t('runOverview.failed')
+  if (run.state === 'stopped') return t('runOverview.stopped')
   return run.step ?? t('runOverview.done')
 }
 
@@ -331,6 +333,13 @@ function progressWidth(run: TitleBarRun): string {
                   :size="12"
                   class="shrink-0 text-destructive"
                   aria-hidden="true"
+                />
+                <CircleStop
+                  v-else-if="run.state === 'stopped'"
+                  :size="12"
+                  class="shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                  data-testid="run-overview-stopped-icon"
                 />
                 <CircleCheck v-else :size="12" class="shrink-0" aria-hidden="true" />
               </template>
