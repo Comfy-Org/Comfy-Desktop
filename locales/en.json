@@ -316,7 +316,7 @@
     "needs": {
       "partner": "Partner API on Comfy Cloud",
       "checking": "Checking models…",
-      "none": "No model downloads",
+      "none": "Nothing to download",
       "models": "{count} model | {count} models",
       "state": {
         "installed": "Installed",
