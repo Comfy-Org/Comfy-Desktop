@@ -40,8 +40,8 @@ defineEmits<{ retry: [] }>()
   min-width: 0;
   align-items: center;
   gap: 12px;
-  padding: 6px 6px 6px 14px;
-  border-radius: 12px;
+  padding: 8px 8px 8px 16px;
+  border-radius: 14px;
   background: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
   animation: mss-tray-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
