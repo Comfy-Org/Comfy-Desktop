@@ -77,6 +77,38 @@ describe('detectDesktopInstall', () => {
     expect(detectDesktopInstall()).toBeNull()
   })
 
+  it('returns null when basePath and its parent are missing', () => {
+    stubProcess('win32', { APPDATA: '/mock/AppData/Roaming' })
+    readFileSyncSpy.mockReturnValue(JSON.stringify({ basePath: '/mock/Documents/gone/ComfyUI' }))
+    existsSyncSpy.mockReturnValue(false)
+    accessSyncSpy.mockImplementation(() => {
+      throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+    })
+    expect(detectDesktopInstall()).toBeNull()
+  })
+
+  it('returns null when a parent of basePath is a file', () => {
+    stubProcess('win32', { APPDATA: '/mock/AppData/Roaming' })
+    readFileSyncSpy.mockReturnValue(
+      JSON.stringify({ basePath: '/mock/Documents/file.txt/ComfyUI' })
+    )
+    existsSyncSpy.mockReturnValue(false)
+    accessSyncSpy.mockImplementation(() => {
+      throw Object.assign(new Error('ENOTDIR'), { code: 'ENOTDIR' })
+    })
+    expect(detectDesktopInstall()).toBeNull()
+  })
+
+  it('throws a permission error when basePath is missing and its parent is EPERM', () => {
+    stubProcess('win32', { APPDATA: '/mock/AppData/Roaming' })
+    readFileSyncSpy.mockReturnValue(JSON.stringify({ basePath: '/mock/Documents/ComfyUI' }))
+    existsSyncSpy.mockReturnValue(false)
+    accessSyncSpy.mockImplementation(() => {
+      throw Object.assign(new Error('EPERM'), { code: 'EPERM' })
+    })
+    expect(() => detectDesktopInstall()).toThrow(/folderPermissionDenied|denied access/)
+  })
+
   it('throws a permission error when basePath is EACCES', () => {
     stubProcess('win32', { APPDATA: '/mock/AppData/Roaming' })
     readFileSyncSpy.mockReturnValue(JSON.stringify({ basePath: '/mock/Documents/ComfyUI' }))
