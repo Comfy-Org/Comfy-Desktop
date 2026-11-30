@@ -121,11 +121,11 @@ describe('the ComfyUI on this computer, for the hosted Apps page', () => {
     expect(await call(APPS_LOCAL_CHANNELS.download, model)).toEqual({ state: 'done' })
     expect(await call(APPS_LOCAL_CHANNELS.cancelDownload, model)).toBe(true)
 
-    expect(mocks.cancelLocalDownload).toHaveBeenCalledWith(EVENT.sender, model)
+    expect(mocks.cancelLocalDownload).toHaveBeenCalledWith(EVENT.sender, model, 1)
     expect(mocks.localState).toHaveBeenCalledWith(EVENT.sender, WANT)
     expect(mocks.startLocal).toHaveBeenCalledWith(EVENT.sender, WANT, 'product-ads', null)
     expect(mocks.localFetch).toHaveBeenCalledWith(EVENT.sender, request, 'product-ads', null)
-    expect(mocks.localDownload).toHaveBeenCalledWith(EVENT.sender, model, 'product-ads', null)
+    expect(mocks.localDownload).toHaveBeenCalledWith(EVENT.sender, model, 'product-ads', null, 1)
   })
 
   it('hands on the page_test group of the document that called, for its runs and setup', async () => {
@@ -140,7 +140,7 @@ describe('the ComfyUI on this computer, for the hosted Apps page', () => {
 
     expect(mocks.startLocal).toHaveBeenCalledWith(EVENT.sender, WANT, 'product-ads', shown)
     expect(mocks.localFetch).toHaveBeenCalledWith(EVENT.sender, request, 'product-ads', shown)
-    expect(mocks.localDownload).toHaveBeenCalledWith(EVENT.sender, model, 'product-ads', shown)
+    expect(mocks.localDownload).toHaveBeenCalledWith(EVENT.sender, model, 'product-ads', shown, 1)
   })
 
   it('names no app when the view has no app page loaded', async () => {
@@ -175,6 +175,11 @@ describe('the ComfyUI on this computer, for the hosted Apps page', () => {
     it('refuses to download a model for either app', async () => {
       expect(await call(APPS_LOCAL_CHANNELS.download, {})).toMatchObject({ state: 'failed' })
       expect(mocks.localDownload).not.toHaveBeenCalled()
+    })
+
+    it('refuses to give up a model download for either app', async () => {
+      expect(await call(APPS_LOCAL_CHANNELS.cancelDownload, {})).toBe(false)
+      expect(mocks.cancelLocalDownload).not.toHaveBeenCalled()
     })
   })
 

@@ -64,6 +64,7 @@ async function isFromAppsPage(event: IpcMainInvokeEvent): Promise<boolean> {
 interface Caller {
   appId: string | null
   pageTest: PageTestGroup | null
+  document: number | null
 }
 
 function isSamePage(now: LoadedAppPage | null, sent: LoadedAppPage | null): boolean {
@@ -74,7 +75,11 @@ async function callerUnchanged(event: IpcMainInvokeEvent): Promise<Caller | null
   const sentFrom = loadedAppPage(event.sender)
   if (!(await isFromAppsPage(event))) return null
   if (!isSamePage(loadedAppPage(event.sender), sentFrom)) return null
-  return { appId: sentFrom?.appId ?? null, pageTest: sentFrom?.pageTest ?? null }
+  return {
+    appId: sentFrom?.appId ?? null,
+    pageTest: sentFrom?.pageTest ?? null,
+    document: sentFrom?.document ?? null
+  }
 }
 
 function notOffered(): ComfyDesktopLocalComfy {
@@ -102,15 +107,17 @@ export function registerAppsLocalHandlers(): void {
     async (event, model: unknown): Promise<ComfyDesktopLocalDownload> => {
       const caller = await callerUnchanged(event)
       return caller
-        ? localDownload(event.sender, model, caller.appId, caller.pageTest)
+        ? localDownload(event.sender, model, caller.appId, caller.pageTest, caller.document)
         : { state: 'failed', error: i18n.t('apps.local.notRunning') }
     }
   )
 
   ipcMain.handle(
     APPS_LOCAL_CHANNELS.cancelDownload,
-    async (event, model: unknown): Promise<boolean> =>
-      (await isFromAppsPage(event)) ? cancelLocalDownload(event.sender, model) : false
+    async (event, model: unknown): Promise<boolean> => {
+      const caller = await callerUnchanged(event)
+      return caller ? cancelLocalDownload(event.sender, model, caller.document) : false
+    }
   )
 
   ipcMain.handle(

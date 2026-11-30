@@ -248,6 +248,12 @@ export interface ComfyDesktopLocalModel {
   url: string
   folder: string
   name: string
+  /**
+   * The page's own key for the run that asks, up to 100 letters, digits,
+   * `.`, `_`, `:` or `-`. `cancelLocalDownload` gives up only the downloads
+   * asked with the same key. A download asked without one cannot be given up.
+   */
+  run?: string
 }
 export interface ComfyDesktopLocalDownload {
   state: 'done' | 'failed' | 'cancelled'
@@ -364,12 +370,16 @@ export interface ComfyDesktopHostedLocalBridge {
   /** Downloads into the models folder of the build `getLocal` named, running, stopped or still installing, and resolves when the file is there. A build that keeps its models inside its own folder gets them once its install finishes. */
   localDownload(model: ComfyDesktopLocalModel): Promise<ComfyDesktopLocalDownload>
   /**
-   * Gives up the page's latest `localDownload` of `model` that has not ended,
-   * as when the person cancels the run that asked for it. That call resolves
-   * at once as `cancelled`. Desktop stops the download and deletes the part
-   * already saved, unless another run or window still waits for the same
-   * file. Resolves false when the page has no such download. Absent on
-   * Desktop builds that predate it.
+   * Gives up the `localDownload` calls of `model` that the page asked with the
+   * same `run` key and that have not ended, as when the person cancels that
+   * run. Only calls from the page now loaded count, not those of an earlier
+   * page in the same view. Each such call resolves at once as `cancelled`,
+   * also while it waits for the first build's install. Desktop pauses the
+   * download and keeps the part already saved, unless another run or window
+   * still waits for the same file; a later `localDownload` of it resumes it,
+   * and the person can remove it in Downloads. Resolves false when there is
+   * no such call or `model` has no `run`. Absent on Desktop builds that
+   * predate it.
    */
   cancelLocalDownload?(model: ComfyDesktopLocalModel): Promise<boolean>
   onLocalEvent(callback: (event: ComfyDesktopLocalEvent) => void): () => void

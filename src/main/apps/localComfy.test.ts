@@ -123,6 +123,8 @@ const BIREFNET = {
   folder: 'background_removal',
   name: 'birefnet.safetensors'
 }
+const FIRST_RUN = { ...BIREFNET, run: 'take-1' }
+const SECOND_RUN = { ...BIREFNET, run: 'take-2' }
 
 interface Asked {
   port: number
@@ -216,10 +218,14 @@ const localState = (want: unknown, from: FakePage = page) =>
 const startLocal = (want: unknown, from: FakePage = page) =>
   local.startLocal(asContents(from), want)
 const localFetch = (raw: unknown, from: FakePage = page) => local.localFetch(asContents(from), raw)
-const localDownload = (raw: unknown, from: FakePage = page) =>
-  local.localDownload(asContents(from), raw)
-const cancelLocalDownload = (raw: unknown, from: FakePage = page) =>
-  local.cancelLocalDownload(asContents(from), raw)
+const LOADED = 1
+const localDownload = (raw: unknown, from: FakePage = page, document: number | null = LOADED) =>
+  local.localDownload(asContents(from), raw, null, null, document)
+const cancelLocalDownload = (
+  raw: unknown,
+  from: FakePage = page,
+  document: number | null = LOADED
+) => local.cancelLocalDownload(asContents(from), raw, document)
 
 function fakePage(): FakePage {
   return { send: vi.fn<(channel: string, event: unknown) => void>(), isDestroyed: () => false }
@@ -1009,46 +1015,60 @@ describe('downloading a model for an app', () => {
     expect(await localDownload(BIREFNET)).toEqual({ state: 'cancelled' })
   })
 
-  it('gives up a download the page cancels, and tells Desktop no one waits for it', async () => {
+  it('gives up a download the page cancels, and pauses it so the part already saved stays', async () => {
     const job = modelJob(new Promise(() => {}))
-    const asked = localDownload(BIREFNET)
+    const asked = localDownload(FIRST_RUN)
     await vi.advanceTimersByTimeAsync(0)
 
-    expect(cancelLocalDownload(BIREFNET)).toBe(true)
+    expect(cancelLocalDownload(FIRST_RUN)).toBe(true)
 
     expect(await asked).toEqual({ state: 'cancelled' })
-    expect(job.release).toHaveBeenCalledWith('cancel')
-    expect(cancelLocalDownload(BIREFNET)).toBe(false)
+    expect(job.release).toHaveBeenCalledWith('pause')
+    expect(job.release).not.toHaveBeenCalledWith('cancel')
+    expect(cancelLocalDownload(FIRST_RUN)).toBe(false)
   })
 
-  it('gives up only the latest of two downloads of one file', async () => {
+  it('gives up only the download of the run the page cancels, whichever asked first', async () => {
     const job = modelJob(new Promise(() => {}))
-    const first = vi.fn()
-    void localDownload(BIREFNET).then(first)
-    const second = localDownload(BIREFNET)
+    const second = vi.fn()
+    const first = localDownload(FIRST_RUN)
+    void localDownload(SECOND_RUN).then(second)
     await vi.advanceTimersByTimeAsync(0)
 
-    cancelLocalDownload(BIREFNET)
+    expect(cancelLocalDownload(FIRST_RUN)).toBe(true)
 
-    expect(await second).toEqual({ state: 'cancelled' })
-    expect(first).not.toHaveBeenCalled()
-    expect(job.release.mock.calls.filter(([intent]) => intent === 'cancel')).toHaveLength(1)
+    expect(await first).toEqual({ state: 'cancelled' })
+    expect(second).not.toHaveBeenCalled()
+    expect(job.release.mock.calls.filter(([intent]) => intent === 'pause')).toHaveLength(1)
   })
 
-  it('cancels nothing for another page, or for a file the page is not downloading', async () => {
+  it('cancels nothing for another page, another file, another run or a download asked without a run', async () => {
     const job = modelJob(new Promise(() => {}))
+    void localDownload(FIRST_RUN)
     void localDownload(BIREFNET)
     await vi.advanceTimersByTimeAsync(0)
 
-    expect(cancelLocalDownload(BIREFNET, fakePage())).toBe(false)
+    expect(cancelLocalDownload(FIRST_RUN, fakePage())).toBe(false)
     expect(
       cancelLocalDownload({
-        ...BIREFNET,
+        ...FIRST_RUN,
         name: 'other.safetensors',
-        url: BIREFNET.url.replace('birefnet', 'other')
+        url: FIRST_RUN.url.replace('birefnet', 'other')
       })
     ).toBe(false)
+    expect(cancelLocalDownload(SECOND_RUN)).toBe(false)
+    expect(cancelLocalDownload(BIREFNET)).toBe(false)
+    expect(cancelLocalDownload({ ...BIREFNET, run: '../take-1' })).toBe(false)
     expect(cancelLocalDownload({})).toBe(false)
+    expect(job.release).not.toHaveBeenCalled()
+  })
+
+  it('cancels nothing a page loaded earlier in the same view asked for', async () => {
+    const job = modelJob(new Promise(() => {}))
+    void localDownload(FIRST_RUN, page, LOADED)
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(cancelLocalDownload(FIRST_RUN, page, LOADED + 1)).toBe(false)
     expect(job.release).not.toHaveBeenCalled()
   })
 
@@ -1201,15 +1221,28 @@ describe('an app opened while the first build is still installing', () => {
     }
     mocks.ownModels.add(NEW_BUILD)
     await localState(WANT)
-    const downloading = localDownload(BIREFNET)
+    const downloading = localDownload(FIRST_RUN)
     await vi.advanceTimersByTimeAsync(2_000)
 
-    expect(cancelLocalDownload(BIREFNET)).toBe(true)
+    expect(cancelLocalDownload(FIRST_RUN)).toBe(true)
+    expect(await downloading).toEqual({ state: 'cancelled' })
+
     finishInstall()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(started).toEqual([])
+  })
+
+  it('answers cancelled for a download given up while the install waits, even if the install then fails', async () => {
+    mocks.ownModels.add(NEW_BUILD)
+    await localState(WANT)
+    const downloading = localDownload(FIRST_RUN)
+    await vi.advanceTimersByTimeAsync(2_000)
+
+    cancelLocalDownload(FIRST_RUN)
+    finishInstall('failed')
     await vi.advanceTimersByTimeAsync(1_000)
 
     expect(await downloading).toEqual({ state: 'cancelled' })
-    expect(started).toEqual([])
   })
 
   it('downloads nothing into a build that keeps its models inside it when its install fails', async () => {
