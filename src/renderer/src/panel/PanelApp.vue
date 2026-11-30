@@ -469,17 +469,6 @@ function handleSidebarClick(page: DashboardPage): void {
   handleSidebarNavigate(page)
 }
 
-function returnToApp(app: AppCard): void {
-  emitTelemetryAction(SIDEBAR_PAGE_OPENED_EVENT, {
-    page: 'apps',
-    from_page: sidebarPage.value,
-    to_app_in_progress: true
-  })
-  closeBuildDetails()
-  assetsFocusName.value = null
-  void openAppFromHome(app, returnPageOf(app))
-}
-
 function viewInAssets(name: string): void {
   handleSidebarNavigate('assets')
   assetsFocusName.value = name
@@ -803,11 +792,8 @@ onUnmounted(() => {
         :active-page="sidebarPage"
         :active-build-id="sidebarBuildId"
         :make-room="appIsOpen"
-        :app-in-progress="appInProgress"
-        :app-home="appHome"
         :show-staff-apps="staffApps.shown.value"
         @navigate="handleSidebarClick"
-        @open-app="returnToApp"
         @open-build="openBuildFromSidebar"
         @create="handleChooserPick"
         @new-build="handleChooserShowNewInstall"
