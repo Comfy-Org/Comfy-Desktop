@@ -19,6 +19,7 @@ import BaseSelect from '../components/ui/BaseSelect.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import SplitButton from '../components/ui/SplitButton.vue'
+import PlatformLinkExplore from '../panel/__explore__/platform-link/PlatformLinkExplore.vue'
 import ChooserFamilyGrid from './chooser/ChooserFamilyGrid.vue'
 import { focusRunningBuild } from '../lib/focusRunningBuild'
 import { PAGE_SPOTLIGHT_CLASS } from '../lib/pageSpotlight'
@@ -237,6 +238,7 @@ const gridHandlers = {
         <h1 class="m-0 text-display font-semibold tracking-[-0.055em] text-foreground">
           {{ t('chooser.buildsTitle') }}
         </h1>
+        <PlatformLinkExplore place="builds" />
         <SplitButton
           v-model:open="buildMenuOpen"
           class="shrink-0"
