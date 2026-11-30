@@ -879,39 +879,39 @@ onBeforeUnmount(() => {
             />
             <template v-else>
               <section v-if="full && embedded.prompts.length" class="mad-sec" aria-label="Prompts">
-                <h3 class="mad-label">Prompts</h3>
-                <div class="mad-prompts">
-                  <div
-                    v-for="(text, i) in embedded.prompts"
-                    :key="i"
-                    class="mad-prompt"
-                    :class="{
-                      'is-long': text.length > LONG_PROMPT,
-                      'is-clamped': text.length > LONG_PROMPT && !openPrompts.has(i)
-                    }"
-                  >
-                    <span v-if="embedded.negative" class="mad-prompt-kind">{{
-                      isNegative(text) ? 'Negative' : 'Positive'
-                    }}</span>
-                    <p>{{ text }}</p>
-                    <button
-                      v-if="text.length > LONG_PROMPT"
-                      type="button"
-                      class="mad-prompt-more"
-                      @click="togglePrompt(i)"
+                <h3 v-if="!embedded.negative" class="mad-label">Prompts</h3>
+                <div class="mad-prompts" :class="{ 'has-roles': embedded.negative }">
+                  <template v-for="(text, i) in embedded.prompts" :key="i">
+                    <h3 v-if="embedded.negative" class="mad-label">
+                      {{ isNegative(text) ? 'Negative prompt' : 'Positive prompt' }}
+                    </h3>
+                    <div
+                      class="mad-prompt"
+                      :class="{
+                        'is-long': text.length > LONG_PROMPT,
+                        'is-clamped': text.length > LONG_PROMPT && !openPrompts.has(i)
+                      }"
                     >
-                      {{ openPrompts.has(i) ? 'Show less' : 'Show more' }}
-                    </button>
-                    <button
-                      type="button"
-                      class="mad-prompt-copy"
-                      :aria-label="copiedPrompt === i ? 'Copied' : 'Copy prompt'"
-                      :title="copiedPrompt === i ? 'Copied' : 'Copy prompt'"
-                      @click="copyPrompt(text, i)"
-                    >
-                      <Check v-if="copiedPrompt === i" :size="13" /><Copy v-else :size="13" />
-                    </button>
-                  </div>
+                      <p>{{ text }}</p>
+                      <button
+                        v-if="text.length > LONG_PROMPT"
+                        type="button"
+                        class="mad-prompt-more"
+                        @click="togglePrompt(i)"
+                      >
+                        {{ openPrompts.has(i) ? 'Show less' : 'Show more' }}
+                      </button>
+                      <button
+                        type="button"
+                        class="mad-prompt-copy"
+                        :aria-label="copiedPrompt === i ? 'Copied' : 'Copy prompt'"
+                        :title="copiedPrompt === i ? 'Copied' : 'Copy prompt'"
+                        @click="copyPrompt(text, i)"
+                      >
+                        <Check v-if="copiedPrompt === i" :size="13" /><Copy v-else :size="13" />
+                      </button>
+                    </div>
+                  </template>
                 </div>
               </section>
 
@@ -2213,14 +2213,8 @@ onBeforeUnmount(() => {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
 }
-.mad-prompt-kind {
-  display: block;
-  margin-bottom: 2px;
-  color: var(--color-muted-foreground);
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+.mad-prompts.has-roles .mad-prompt + .mad-label {
+  margin-top: 10px;
 }
 :root .proto-ui.proto-ui.proto-ui .mad-prompt-more {
   margin-top: 4px;
