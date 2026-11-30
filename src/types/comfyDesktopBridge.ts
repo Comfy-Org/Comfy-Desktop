@@ -389,7 +389,10 @@ export interface ComfyDesktopHostedLocalBridge {
  * build on this computer.
  */
 export interface ComfyDesktopRun {
-  /** Stays the same for the life of the run on that page. */
+  /**
+   * Stays the same for the life of the run on that page. At most 128
+   * characters: Desktop skips a run with a longer id.
+   */
   id: string
   /** `cloud` for Comfy Cloud, `local` for the page's ComfyUI build on this computer. */
   where: 'cloud' | 'local'
