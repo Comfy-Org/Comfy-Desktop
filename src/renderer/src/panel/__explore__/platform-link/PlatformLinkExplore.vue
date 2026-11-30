@@ -9,10 +9,12 @@ const { place, collapsed = false } = defineProps<{
   place: 'sidebar' | 'account' | 'builds'
   collapsed?: boolean
 }>()
+
+const switcherShown = import.meta.env.DEV
 </script>
 
 <template>
-  <PlatformLinkSwitcher v-if="place === 'sidebar'" />
+  <PlatformLinkSwitcher v-if="switcherShown && place === 'sidebar'" />
   <OptionSidebarRow
     v-if="place === 'sidebar' && platformVariant === 'sidebar'"
     :collapsed="collapsed"
