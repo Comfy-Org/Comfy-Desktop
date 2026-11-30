@@ -41,6 +41,7 @@ export interface AssetFacts {
 
 export interface EmbeddedSummary {
   prompts: string[]
+  negative?: string
   models: string[]
 }
 
@@ -48,9 +49,14 @@ const NO_EMBEDDED: EmbeddedSummary = { prompts: [], models: [] }
 const MAX_EMBEDDED_PROMPTS = 6
 const MAX_EMBEDDED_MODELS = 10
 
-function embeddedSummary(prompts: (string | undefined)[], models: string[]): EmbeddedSummary {
+function embeddedSummary(
+  prompts: (string | undefined)[],
+  models: string[],
+  negative?: string
+): EmbeddedSummary {
   return {
     prompts: [...new Set(prompts.filter((p): p is string => !!p))].slice(0, MAX_EMBEDDED_PROMPTS),
+    negative,
     models: [...new Set(models)].slice(0, MAX_EMBEDDED_MODELS)
   }
 }
@@ -71,7 +77,10 @@ const EMBEDDED_PROMPTS: [RegExp, string][] = [
   ],
   [/desert_drone/, 'aerial drone pass over red desert dunes at golden hour, long shadows'],
   [/keyframe_astronaut/, 'astronaut standing on a pale moon ridge, earth low on the horizon'],
-  [/keyframe_forest/, 'path through a misty pine forest, shafts of morning light'],
+  [
+    /keyframe_forest/,
+    'wide establishing shot of a narrow dirt path winding through a misty pine forest at dawn, soft shafts of golden morning light cutting through the fog between tall trunks, dew on the ferns and moss, a lone hiker in a red jacket far in the distance, cinematic composition, shallow depth of field, 35mm film grain, muted greens with warm highlights, ultra detailed, photorealistic'
+  ],
   [/krea_street/, 'busy city street after rain, reflections on the asphalt, 35mm film grain'],
   [/lighthouse_storm/, 'lighthouse on a cliff in a storm, waves breaking, lightning in the clouds'],
   [/minimax_eye/, 'extreme close-up of an eye opening, iris in sharp detail'],
@@ -198,8 +207,11 @@ export function factsFor(a: MarAsset): AssetFacts {
   const models = MODELS[template] ?? (prompt ? MODELS.image_z_image_turbo! : [])
   const seconds = 6 + (h % 70) / 2
   const node = a.type === 'video' ? 'WanImageToVideo' : 'CLIPTextEncode'
-  const negative =
-    prompt && h % 3 === 0 ? 'blurry, low quality, watermark, extra fingers' : undefined
+  const negative = /keyframe_forest/.test(a.name)
+    ? 'blurry, low quality, oversaturated, watermark, text, logo, extra limbs, deformed hands, cartoon, painting'
+    : prompt && h % 3 === 0
+      ? 'blurry, low quality, watermark, extra fingers'
+      : undefined
   const params =
     prompt && (a.type === 'image' || a.type === 'video')
       ? {
@@ -250,7 +262,8 @@ export function factsFor(a: MarAsset): AssetFacts {
       workflow === 'available'
         ? embeddedSummary(
             [prompt ?? promptFromName(a.name, stem), negative],
-            models.length ? models : MODELS.image_z_image_turbo!
+            models.length ? models : MODELS.image_z_image_turbo!,
+            negative
           )
         : NO_EMBEDDED
   }

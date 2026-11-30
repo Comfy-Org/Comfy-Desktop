@@ -108,7 +108,7 @@ function togglePrompt(index: number): void {
   openPrompts.value = next
 }
 const isNegative = (text: string): boolean =>
-  !!facts.value.negative && text === facts.value.negative
+  !!embedded.value.negative && text === embedded.value.negative
 const HUB_MODELS: [RegExp, string][] = [
   [/^flux2_dev/i, 'https://comfy.org/hub/models/flux-2-dev'],
   [/^wan2\.2_i2v/i, 'https://comfy.org/hub/models/wan-2-2-i2v']
@@ -885,7 +885,10 @@ onBeforeUnmount(() => {
                     v-for="(text, i) in embedded.prompts"
                     :key="i"
                     class="mad-prompt"
-                    :class="text.length > LONG_PROMPT && !openPrompts.has(i) && 'is-clamped'"
+                    :class="{
+                      'is-long': text.length > LONG_PROMPT,
+                      'is-clamped': text.length > LONG_PROMPT && !openPrompts.has(i)
+                    }"
                   >
                     <span v-if="isNegative(text)" class="mad-prompt-kind">Negative</span>
                     <p>{{ text }}</p>
@@ -2196,8 +2199,10 @@ onBeforeUnmount(() => {
   background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
   color: var(--color-base-foreground);
 }
-.mad-prompt.is-clamped {
+.mad-prompt.is-long {
   max-height: none;
+}
+.mad-prompt.is-clamped {
   overflow: hidden;
 }
 .mad-prompt.is-clamped p {
