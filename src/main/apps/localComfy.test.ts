@@ -1028,6 +1028,41 @@ describe('downloading a model for an app', () => {
     expect(cancelLocalDownload(FIRST_RUN)).toBe(false)
   })
 
+  it.each([
+    ['a file that is already there', 'done'],
+    ['a download that fails to start', 'fails']
+  ])(
+    'answers cancelled at once when the page cancels while Desktop still prepares %s',
+    async (_, ending) => {
+      const release = vi.fn()
+      let handOver: (job: unknown) => void = () => {}
+      let refuse: (error: Error) => void = () => {}
+      mocks.startModelJob = () =>
+        new Promise((resolve, reject) => {
+          handOver = resolve
+          refuse = reject
+        })
+      const asked = localDownload(FIRST_RUN)
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(cancelLocalDownload(FIRST_RUN)).toBe(true)
+      expect(await asked).toEqual({ state: 'cancelled' })
+
+      if (ending === 'done')
+        handOver({
+          id: 'job',
+          url: BIREFNET.url,
+          savePath: '/models/x',
+          release,
+          completion: Promise.resolve({ status: 'completed' })
+        })
+      else refuse(new Error('Disk is full.'))
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(release.mock.calls).toEqual(ending === 'done' ? [['pause']] : [])
+    }
+  )
+
   it('gives up only the download of the run the page cancels, whichever asked first', async () => {
     const job = modelJob(new Promise(() => {}))
     const second = vi.fn()

@@ -866,7 +866,7 @@ async function downloadInto(
   appId: string | null,
   download: PageDownload
 ): Promise<ComfyDesktopLocalDownload> {
-  const job = await startManagedModelJob({
+  const starting = startManagedModelJob({
     url: model.url,
     filename: model.name,
     directory: model.folder,
@@ -875,15 +875,22 @@ async function downloadInto(
     appId,
     onProgress: downloadProgress(model.name)
   })
+  const job = await Promise.race([starting, download.whenGivenUp.then(() => null)])
+  if (!job || download.givenUp) {
+    starting.then(
+      (late) => late.release('pause'),
+      () => {}
+    )
+    return { state: 'cancelled' }
+  }
   download.job = job
-  if (download.givenUp) job.release('pause')
   try {
     const outcome = await Promise.race([
       job.completion,
       download.whenGivenUp.then(() => ({ status: 'cancelled' as const }))
     ])
+    if (download.givenUp || outcome.status === 'cancelled') return { state: 'cancelled' }
     if (outcome.status === 'completed') return { state: 'done' }
-    if (outcome.status === 'cancelled') return { state: 'cancelled' }
     return { state: 'failed', error: outcome.error }
   } finally {
     job.release()
