@@ -12,6 +12,16 @@ const createFeedbackWidget = vi.hoisted(() =>
   vi.fn(() => ({ unmount: vi.fn(), refresh: vi.fn(), focus: vi.fn() }))
 )
 vi.mock('@typeform/embed', () => ({ createWidget: createFeedbackWidget }))
+
+const catalogWorkflows = vi.hoisted(() => ({ enabled: true }))
+vi.mock('../../../shared/catalogWorkflows', () => ({
+  get CATALOG_WORKFLOWS_ENABLED() {
+    return catalogWorkflows.enabled
+  }
+}))
+beforeEach(() => {
+  catalogWorkflows.enabled = true
+})
 const createResultsPngMock = vi.hoisted(() =>
   vi.fn(async () => new Uint8Array([0x89, 0x50, 0x4e, 0x47]).buffer)
 )
@@ -1316,6 +1326,23 @@ describe('PanelApp', () => {
     expect(wrapper.get(`[data-testid="app-sidebar-${shown}"]`).attributes('aria-current')).toBe(
       'page'
     )
+  })
+
+  it('opens a new window asked for Workflows on Home while catalog workflows are turned off', async () => {
+    catalogWorkflows.enabled = false
+    window.history.replaceState(
+      {},
+      '',
+      '/?panel=chooser&firstUseCompleted=true&dashboardPage=workflows'
+    )
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="app-sidebar-home"]').attributes('aria-current')).toBe('page')
+    expect(wrapper.find('[data-testid="app-sidebar-workflows"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="workflows-view"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="home-workflows-tab"]').exists()).toBe(false)
+    expect(window.api.listHomeWorkflows).not.toHaveBeenCalled()
   })
 
   it('opens the new-install takeover above the chooser body when show-new-install fires', async () => {

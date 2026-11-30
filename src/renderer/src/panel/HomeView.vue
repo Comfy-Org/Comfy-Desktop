@@ -11,6 +11,7 @@ import HomeNewBuildTile from './home/HomeNewBuildTile.vue'
 import HomeCarousel from './home/HomeCarousel.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import { isCloudBuild } from './home/homeBuild'
+import { CATALOG_WORKFLOWS_ENABLED } from '../../../shared/catalogWorkflows'
 import { useHomeApps } from './home/useHomeApps'
 import { useOpenComfyUI } from './home/useOpenComfyUI'
 import { useHomeTour } from './home/useHomeTour'
@@ -112,7 +113,8 @@ function openBuild(build: Installation): void {
 
 const { state: appsState, apps, loadApps } = useHomeApps()
 const { done: homeTourDone } = useHomeTour()
-const tabDuringTour = (tourDone: boolean): HomeTab => (tourDone ? 'workflows' : 'apps')
+const tabDuringTour = (tourDone: boolean): HomeTab =>
+  tourDone && CATALOG_WORKFLOWS_ENABLED ? 'workflows' : 'apps'
 const tab = ref<HomeTab>(tabDuringTour(homeTourDone.value))
 watch(homeTourDone, (tourDone) => {
   tab.value = tabDuringTour(tourDone)
@@ -150,7 +152,7 @@ async function loadWorkflows(): Promise<void> {
 }
 
 onMounted(() => {
-  void loadWorkflows()
+  if (CATALOG_WORKFLOWS_ENABLED) void loadWorkflows()
   if (installationStore.installations.length === 0) void installationStore.fetchInstallations()
 })
 </script>
@@ -173,7 +175,7 @@ onMounted(() => {
         :aria-label="showWorkflows ? t('home.exampleWorkflows') : t('sidebar.apps')"
         data-testid="home-featured"
       >
-        <div class="mb-5 flex justify-center">
+        <div v-if="CATALOG_WORKFLOWS_ENABLED" class="mb-5 flex justify-center">
           <SegmentedControl v-model="tab" :options="tabs" :label="t('home.carouselTabs')" />
         </div>
         <div

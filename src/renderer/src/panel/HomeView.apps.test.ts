@@ -6,6 +6,13 @@ import HomeView from './HomeView.vue'
 import { __resetHomeTourForTest, useHomeTour } from './home/useHomeTour'
 import type { AppCard, AppCover, CatalogWorkflow } from '../types/ipc'
 
+const catalogWorkflows = vi.hoisted(() => ({ enabled: true }))
+vi.mock('../../../shared/catalogWorkflows', () => ({
+  get CATALOG_WORKFLOWS_ENABLED() {
+    return catalogWorkflows.enabled
+  }
+}))
+
 const listApps = vi.fn<() => Promise<AppCard[]>>()
 const listHomeWorkflows = vi.fn<() => Promise<CatalogWorkflow[]>>()
 
@@ -62,6 +69,7 @@ const UPSCALE_WORKFLOW: CatalogWorkflow = {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  catalogWorkflows.enabled = true
   listApps.mockResolvedValue(PUBLISHED_APPS)
   listHomeWorkflows.mockResolvedValue([UPSCALE_WORKFLOW])
   ;(window as unknown as { api: unknown }).api = {
@@ -414,5 +422,51 @@ describe('Home on the Workflows tab', () => {
 
     expect(wrapper.find('[data-testid="home-workflows-unavailable"]').exists()).toBe(false)
     expect(cardAt(wrapper, 0).text()).toContain('Genjutsu')
+  })
+})
+
+describe('Home with catalog workflows turned off', () => {
+  beforeEach(() => {
+    catalogWorkflows.enabled = false
+  })
+
+  it('shows the apps carousel with no Workflows | Apps switch and never asks for workflows', async () => {
+    const wrapper = await openHome()
+
+    expect(tabs(wrapper)).toHaveLength(0)
+    expect(wrapper.find('[data-testid="home-workflows-tab"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="home-featured"]').attributes('aria-label')).toBe('Apps')
+    expect(cardAt(wrapper, 0).text()).toContain('Genjutsu')
+    expect(listApps).toHaveBeenCalledOnce()
+    expect(listHomeWorkflows).not.toHaveBeenCalled()
+  })
+
+  it('sends See all to Apps', async () => {
+    const wrapper = await openHome()
+    const seeAll = wrapper.findAll('[data-testid^="home-see-all-"]')
+
+    expect(seeAll.map((link) => link.text())).toEqual(['See all apps'])
+    await seeAll[0]!.trigger('click')
+    expect(wrapper.emitted('show-apps')).toEqual([[]])
+    expect(wrapper.emitted('show-workflows')).toBeUndefined()
+  })
+
+  it('stays on Apps when the Home tour ends', async () => {
+    const settings: Record<string, unknown> = { homeTourAudience: 'new', homeTourDone: false }
+    const api = window.api as unknown as Record<string, unknown>
+    api.getSetting = vi.fn((key: string) => Promise.resolve(settings[key]))
+    api.getHomeTourReplay = vi.fn().mockResolvedValue({ id: 0, pending: false })
+    api.onHomeTourReplayChanged = vi.fn(() => () => {})
+    api.finishHomeTour = vi.fn().mockResolvedValue(undefined)
+    const tour = useHomeTour()
+    await flushPromises()
+
+    const wrapper = await openHome()
+    await tour.finish()
+    await flushPromises()
+
+    expect(tabs(wrapper)).toHaveLength(0)
+    expect(cardAt(wrapper, 0).text()).toContain('Genjutsu')
+    expect(listHomeWorkflows).not.toHaveBeenCalled()
   })
 })

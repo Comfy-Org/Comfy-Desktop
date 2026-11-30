@@ -102,7 +102,7 @@ describe('buildSettingsSections', () => {
     expect(fields.map((f) => f.id)).not.toContain('managerSecurityLevel')
   })
 
-  it('offers the page Desktop opens on, Home until another page is picked', () => {
+  it('offers the page Desktop opens on, Home until another page is picked, without Workflows while catalog workflows are turned off', () => {
     const field = (): unknown =>
       buildSettingsSections()
         .flatMap((s) => (s.fields as { id?: string }[] | undefined) ?? [])
@@ -116,7 +116,6 @@ describe('buildSettingsSections', () => {
       options: [
         { value: 'home', label: 'Home' },
         { value: 'chooser', label: 'Builds' },
-        { value: 'workflows', label: 'Workflows' },
         { value: 'apps', label: 'Apps' },
         { value: 'assets', label: 'Assets' }
       ],
@@ -127,6 +126,9 @@ describe('buildSettingsSections', () => {
     expect(field()).toMatchObject({ value: 'chooser' })
 
     mockSettings.startPage = 'library'
+    expect(field()).toMatchObject({ value: 'home' })
+
+    mockSettings.startPage = 'workflows'
     expect(field()).toMatchObject({ value: 'home' })
   })
 

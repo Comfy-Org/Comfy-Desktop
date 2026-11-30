@@ -15,6 +15,13 @@ import { __resetHomeTourForTest } from './home/useHomeTour'
 import { TELEMETRY_ACTION_EVENT_NAME, type TelemetryActionEventDetail } from '../lib/telemetry'
 import type { CreditBalanceState, DashboardPage, Installation } from '../types/ipc'
 
+const catalogWorkflows = vi.hoisted(() => ({ enabled: true }))
+vi.mock('../../../shared/catalogWorkflows', () => ({
+  get CATALOG_WORKFLOWS_ENABLED() {
+    return catalogWorkflows.enabled
+  }
+}))
+
 function build(over: Partial<Installation> & { id: string; name: string }): Installation {
   return { sourceLabel: 'Standalone', sourceCategory: 'local', ...over }
 }
@@ -37,6 +44,7 @@ const openPageInNewWindow = vi.fn()
 const refreshCreditBalance = vi.fn<() => Promise<CreditBalanceState>>()
 
 beforeEach(() => {
+  catalogWorkflows.enabled = true
   vi.clearAllMocks()
   window.localStorage.clear()
   refreshCreditBalance.mockResolvedValue({ status: 'signed_out' })
@@ -115,6 +123,20 @@ describe('AppSidebar', () => {
     expect(wrapper.get('[data-testid="app-sidebar-new-build"]').attributes('aria-label')).toBe(
       'New build'
     )
+  })
+
+  it('leaves out the Workflows row while catalog workflows are turned off', async () => {
+    catalogWorkflows.enabled = false
+    const wrapper = await mountSidebar()
+
+    expect(wrapper.findAll('nav button').map((row) => row.text())).toEqual([
+      'Home',
+      'Apps',
+      'Assets',
+      'Builds',
+      ''
+    ])
+    expect(wrapper.find('[data-testid="app-sidebar-workflows"]').exists()).toBe(false)
   })
 
   it('marks Apps as the current page and opens it from its row', async () => {

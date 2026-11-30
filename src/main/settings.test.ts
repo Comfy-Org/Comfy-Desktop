@@ -698,6 +698,12 @@ describe('startPage', () => {
     expect(settings.startPage()).toBe('home')
   })
 
+  it('opens on Home while catalog workflows are turned off, and keeps Workflows saved', () => {
+    settings.set('startPage', 'workflows')
+    expect(settings.startPage()).toBe('home')
+    expect(settings.get('startPage')).toBe('workflows')
+  })
+
   it('stores nothing when Home is picked again', () => {
     settings.set('startPage', 'chooser')
     settings.set('startPage', 'home')

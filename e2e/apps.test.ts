@@ -7,13 +7,13 @@ import { expect, test, type ElectronApplication } from '@playwright/test'
 import { launchApp, type AppContext } from './launchApp'
 import { WebContentsPage } from './support/cdpPages'
 import { getShellOpenExternalCalls } from './support/devHooks'
+import { CATALOG_WORKFLOWS_ENABLED } from '../src/shared/catalogWorkflows'
 import { claimsOf, FakeCloud, reply, type BearerClaims } from './support/fakeCloud'
 
 const SIDEBAR_APPS = '[data-testid="app-sidebar-apps"]'
 const SIDEBAR_HOME = '[data-testid="app-sidebar-home"]'
 const HOME_VIEW = '[data-testid="home-view"]'
 const HOME_APPS_TAB = '[data-testid="home-apps-tab"]'
-const HOME_TABS = '[data-testid="home-workflows-tab"], [data-testid="home-apps-tab"]'
 const HOME_CAROUSEL_TITLES = '[data-testid="home-carousel-name"] > span:first-child'
 const HOME_CARD_IN_FRONT = '[data-testid="home-carousel-card"][aria-current="true"]'
 const APPS_GRID = '[data-testid="apps-grid"]'
@@ -414,13 +414,8 @@ test("Home shows the website's apps, and the one in front opens inside Desktop, 
   await ctx.panel.waitForVisible(SIDEBAR_HOME)
   expect(await ctx.panel.click(SIDEBAR_HOME)).toBe(true)
   await ctx.panel.waitForVisible(HOME_VIEW)
-  expect(await ctx.panel.allText(HOME_TABS)).toEqual(['Workflows', 'Apps'])
-  expect(
-    await ctx.panel.evaluate<string | null>(
-      `document.querySelector('[data-testid="home-workflows-tab"]')?.getAttribute('aria-pressed') ?? null`
-    )
-  ).toBe('true')
-  expect(await ctx.panel.click(HOME_APPS_TAB)).toBe(true)
+  expect(await ctx.panel.exists(HOME_APPS_TAB)).toBe(false)
+  expect(await ctx.panel.exists('[data-testid="app-sidebar-workflows"]')).toBe(false)
   await expect
     .poll(() => ctx.panel.allText(HOME_CAROUSEL_TITLES), LONG_WAIT)
     .toEqual(['Remove Background', 'Down For Now'])
@@ -453,6 +448,7 @@ test("Home shows the website's apps, and the one in front opens inside Desktop, 
 })
 
 test('Signed out, See all workflows on Home opens the full catalog, and a workflow logs in and loads into Comfy Cloud @macos @windows @linux', async () => {
+  test.skip(!CATALOG_WORKFLOWS_ENABLED, 'catalog workflows are turned off')
   expect(await cutoutPage().click('#back')).toBe(true)
   await ctx.panel.waitForVisible(SIDEBAR_HOME)
   expect(await ctx.panel.click(SIDEBAR_HOME)).toBe(true)
