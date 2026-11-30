@@ -134,7 +134,7 @@ type PopupConfig =
 
 interface Bridge {
   activate(id: string): void
-  stopRun(appId: string, runId: string): void
+  stopRun(listId: number, runId: string): void
   close(): void
   ready(): void
   notifyRendered(): void
@@ -211,8 +211,8 @@ function openRunApp(appId: string): void {
   bridge?.activate(`${RUNNING_APP_ITEM}${appId}`)
 }
 
-function stopRun(appId: string, runId: string): void {
-  bridge?.stopRun(appId, runId)
+function stopRun(listId: number, runId: string): void {
+  bridge?.stopRun(listId, runId)
 }
 
 const { state: modalState } = useModal()

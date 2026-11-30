@@ -7,9 +7,14 @@ import RunOverviewView from './RunOverviewView.vue'
 import { forgetStopRequests } from './runStopRequests'
 import type { TitleBarOpenApp, TitleBarRun } from '../types/ipc'
 
-const SWAP = { appId: 'character-swap', appTitle: 'Character Swap', picture: null }
-const CUTOUT = { appId: 'remove-background', appTitle: 'Remove Background', picture: null }
-const EXTEND = { appId: 'extend-picture', appTitle: 'Extend the Picture', picture: null }
+const SWAP = { listId: 1, appId: 'character-swap', appTitle: 'Character Swap', picture: null }
+const CUTOUT = {
+  listId: 2,
+  appId: 'remove-background',
+  appTitle: 'Remove Background',
+  picture: null
+}
+const EXTEND = { listId: 3, appId: 'extend-picture', appTitle: 'Extend the Picture', picture: null }
 const CLOUD = { where: 'cloud' as const, buildId: null, buildName: null }
 const MY_COMFY = { where: 'local' as const, buildId: 'b1', buildName: 'My ComfyUI' }
 
@@ -213,7 +218,7 @@ describe('RunOverviewView', () => {
     await stops[0]?.trigger('click')
     await stops[0]?.trigger('click')
 
-    expect(view.emitted('stop')).toEqual([[SWAP.appId, 's1']])
+    expect(view.emitted('stop')).toEqual([[SWAP.listId, 's1']])
     expect(view.emitted('open')).toBeUndefined()
     expect(stops[0]?.attributes('disabled')).toBeDefined()
     expect(status()).toBe('Stopping…')
@@ -392,6 +397,34 @@ describe('RunOverviewView', () => {
       expect(statusOf(again.get('[data-testid="run-overview-run"]'))).toBe(
         "Didn't stop. Try again."
       )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not carry a Stop over to a run with the same id in a new run list', async () => {
+    vi.useFakeTimers()
+    try {
+      const stoppable: TitleBarRun = {
+        ...SWAP,
+        ...CLOUD,
+        id: 's1',
+        state: 'running',
+        canStop: true
+      }
+      const first = mountOverview([stoppable])
+      await first.get('[data-testid="run-overview-stop"]').trigger('click')
+      first.unmount()
+
+      const replaced = mountOverview([{ ...stoppable, listId: 9 }])
+      const status = (): string => statusOf(replaced.get('[data-testid="run-overview-run"]'))
+      expect(status()).toBe('Running')
+      expect(
+        replaced.get('[data-testid="run-overview-stop"]').attributes('disabled')
+      ).toBeUndefined()
+
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(status()).toBe('Running')
     } finally {
       vi.useRealTimers()
     }

@@ -89,6 +89,7 @@ interface HostedPage {
   running: boolean
   finished: boolean
   runs: ComfyDesktopRun[] | null
+  runListId: number
   staffTitle: string | null
   fromStaffList: boolean
   openedBy: string | null
@@ -218,8 +219,11 @@ export interface ReportedRunPage {
   appId: string
   title: string
   page: WebContents
+  listId: number
   runs: ComfyDesktopRun[]
 }
+
+let runListsStarted = 0
 
 const reportedRunsListeners = new Set<(windowKey: number) => void>()
 
@@ -239,7 +243,15 @@ export function reportedRunPages(windowKey: number): ReportedRunPage[] {
     ) {
       return []
     }
-    return [{ appId, title: titleOf(hosted, appId), page: hosted.view.webContents, runs }]
+    return [
+      {
+        appId,
+        title: titleOf(hosted, appId),
+        page: hosted.view.webContents,
+        listId: hosted.runListId,
+        runs
+      }
+    ]
   })
 }
 
@@ -605,6 +617,7 @@ function createHostedPage(
     running: false,
     finished: false,
     runs: null,
+    runListId: 0,
     staffTitle: null,
     fromStaffList: false,
     openedBy: null,
@@ -912,14 +925,15 @@ export function noteAppPageRuns(contents: WebContents, runs: unknown): void {
   if (!hosted) return
   const next = hosted.loaded ? readReportedRuns(runs) : null
   if (JSON.stringify(next) === JSON.stringify(hosted.runs)) return
+  if (next !== null && hosted.runs === null) hosted.runListId = ++runListsStarted
   hosted.runs = next
   announceRunLists(hosted.windowKey)
 }
 
-export function askPageToStopRun(windowKey: number, appId: unknown, runId: unknown): void {
+export function askPageToStopRun(windowKey: number, listId: unknown, runId: unknown): void {
   const hosted = pagesOf(windowKey).find(
     (page) =>
-      page.appId === appId &&
+      page.runListId === listId &&
       page.runs?.some((run) => run.id === runId && run.canStop === true) === true
   )
   if (!hosted || hosted.view.webContents.isDestroyed()) return

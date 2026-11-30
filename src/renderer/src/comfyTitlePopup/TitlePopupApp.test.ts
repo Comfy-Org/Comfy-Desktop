@@ -47,7 +47,7 @@ interface MockBridgeState {
   didHideCallbacks: (() => void)[]
   dismissModalsCallbacks: (() => void)[]
   activateCalls: string[]
-  stopRunCalls: [string, string][]
+  stopRunCalls: [number, string][]
   closeCalls: number
   readyCalls: number
   notifyRenderedCalls: number
@@ -89,7 +89,7 @@ function installMockBridge(): MockBridgeState {
   }
   const bridge = {
     activate: (id: string) => state.activateCalls.push(id),
-    stopRun: (appId: string, runId: string) => state.stopRunCalls.push([appId, runId]),
+    stopRun: (listId: number, runId: string) => state.stopRunCalls.push([listId, runId]),
     close: () => {
       state.closeCalls += 1
     },
@@ -170,6 +170,7 @@ function showStoppableRun(state: MockBridgeState, canStop: boolean): void {
         runs: [
           {
             appId: 'character-swap',
+            listId: 1,
             appTitle: 'Character Swap',
             picture: null,
             where: 'cloud',
@@ -290,7 +291,7 @@ describe('TitlePopupApp', { timeout: 20_000 }, () => {
     showStoppableRun(bridgeState, true)
     await flushPromises()
     await stopButton().trigger('click')
-    expect(bridgeState.stopRunCalls).toEqual([['character-swap', 's1']])
+    expect(bridgeState.stopRunCalls).toEqual([[1, 's1']])
 
     bridgeState.configCallbacks.forEach((cb) => cb({ kind: 'downloads', theme: POPUP_THEME }))
     await flushPromises()
