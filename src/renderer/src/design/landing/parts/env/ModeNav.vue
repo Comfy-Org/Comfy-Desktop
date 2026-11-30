@@ -9,6 +9,8 @@ import {
   Home,
   KeyRound,
   LayoutDashboard,
+  LayoutGrid,
+  LayoutTemplate,
   Rocket,
   ScrollText,
   Search,
@@ -26,6 +28,12 @@ import { search } from '../../mar/search/search'
 import { openPageMenu } from '../../mar/shell/pageMenu'
 import { RAIL_TOOLTIP_DELAY_MS, railTooltips } from '../../mar/shell/sidebarMotion'
 import { marNav, marPanelsOn } from '../../mar/shell/marShell'
+import {
+  EXPLORE_SIDE_TITLES,
+  exploreSide,
+  exploreSplit,
+  type ExploreSide
+} from '../../mar/home/exploreRows'
 
 /**
  * Navigation for one lens. Create: make things. Build: ship them as an API.
@@ -43,6 +51,7 @@ interface Item {
   href?: string
   /** Group heading shown above the first item of a group. */
   section?: string
+  side?: ExploreSide
 }
 const NAV = computed<Record<Mode, Item[]>>(() => ({
   agent: [],
@@ -52,17 +61,32 @@ const NAV = computed<Record<Mode, Item[]>>(() => ({
   create: [
     { page: 'overview', label: 'Home', icon: Home },
     // Explore comes with Milestone 3; at Milestone 2 apps live in Apps.
-    ...(can.value.explore
+    ...(can.value.explore && exploreSplit.value
       ? [
           {
             page: 'explore' as Page,
-            label: 'Explore',
-            icon: Compass,
-            // An app's page sits under Explore when there is no Apps library.
-            ...(proto.signedIn ? {} : { prefix: 'app:' })
+            label: EXPLORE_SIDE_TITLES.templates,
+            icon: LayoutTemplate,
+            side: 'templates' as const
+          },
+          {
+            page: 'explore' as Page,
+            label: EXPLORE_SIDE_TITLES.apps,
+            icon: LayoutGrid,
+            side: 'apps' as const
           }
         ]
-      : []),
+      : can.value.explore
+        ? [
+            {
+              page: 'explore' as Page,
+              label: 'Explore',
+              icon: Compass,
+              // An app's page sits under Explore when there is no Apps library.
+              ...(proto.signedIn ? {} : { prefix: 'app:' })
+            }
+          ]
+        : []),
     // Workflows (with Learn) and the apps (Milestone 2 only: from Explore
     // on they live inside it), before Projects brings the Libraries group.
     ...(can.value.workflows && !can.value.projects
@@ -152,11 +176,13 @@ const railOn = computed(() => marPanelsOn.value && marNav.collapsed)
 // In a workflow (Sidebar navigation) no launcher page is current.
 const active = (i: Item): boolean =>
   proto.activeTab === 'home' &&
-  Boolean(i.page && (proto.page === i.page || (i.prefix && proto.page.startsWith(i.prefix))))
+  Boolean(i.page && (proto.page === i.page || (i.prefix && proto.page.startsWith(i.prefix)))) &&
+  (!i.side || exploreSide.value === i.side)
 function open(i: Item): void {
   if (i.href) toast('Opening docs.comfy.org ↗')
   else if (i.page) {
     proto.mode = mode
+    if (i.side) exploreSide.value = i.side
     go(i.page)
   }
 }
