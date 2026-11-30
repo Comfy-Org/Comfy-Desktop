@@ -27,7 +27,8 @@ const { template, inst } = defineProps<{ template: Template; inst: ProtoInstance
 const emit = defineEmits<{ open: [t: Template]; close: [] }>()
 
 const COPY = {
-  cloudAlternative: 'Or run it on Comfy Cloud, no downloads',
+  cloudAlternative: 'Or run it on Comfy Cloud',
+  cloudNoDownloads: 'Nothing to download',
   partnerTitle: 'This workflow uses Partner Nodes',
   partnerText: 'Choose whether to run this workflow locally or in Comfy Cloud.',
   openInCloud: 'Open in Cloud',
@@ -221,7 +222,7 @@ function fallback(e: Event): void {
             </template>
           </TplCheckRow>
           <TplCheckRow
-            v-if="cloud"
+            v-if="cloud && (partner || offerDownload)"
             tone="info"
             :icon="Cloud"
             class="ctd-cloud"
@@ -229,7 +230,9 @@ function fallback(e: Event): void {
           >
             {{ partner ? COPY.partnerTitle : COPY.cloudAlternative }}
             <template #sub>
-              <span v-if="partner" class="mar-tpl-check-sub">{{ COPY.partnerText }}</span>
+              <span class="mar-tpl-check-sub">{{
+                partner ? COPY.partnerText : COPY.cloudNoDownloads
+              }}</span>
             </template>
             <template #action>
               <button type="button" class="rp-btn ctd-cloud-btn" @click="openInCloud">
