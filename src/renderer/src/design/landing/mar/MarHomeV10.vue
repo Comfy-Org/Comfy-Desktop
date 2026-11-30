@@ -74,15 +74,10 @@ import { homeAgentInput } from './home/agentInput'
 import { agentStart, type AgentAnswer } from './create/looks/v07Agent'
 import { onHome } from './tunerContext'
 import { search } from './search/search'
-import { homeLayout, homeVersion } from './home/homeLayout'
-import HomeFeatured from './home/HomeFeatured.vue'
-import HomeEditorial from './home/HomeEditorial.vue'
-import HomeBento from './home/HomeBento.vue'
-import HomeMasonry from './home/HomeMasonry.vue'
-import HomeRecents from './home/HomeRecents.vue'
+import { homeLayout } from './home/homeLayout'
+import { homeRecents } from './home/homeRecents'
 import { buildsAt } from './home/buildsAt'
-import type { RecentListRow } from './RecentList.vue'
-import { edited, lastOutput } from './create/smartSearch'
+import { lastOutput } from './create/smartSearch'
 
 /**
  * Home: which version of each section shows is picked in marParts.ts. What
@@ -232,30 +227,9 @@ const homeStyle = computed(() =>
   recentsFirst.value && paneWidth.value ? { '--mar-pane': `${paneWidth.value}px` } : undefined
 )
 const RECENT_COLUMNS = 5
-const COMPACT_RECENTS = 5
 const buildsTop = computed(() => recentsFirst.value && buildsAt.id === 'top')
-const version = computed(() => (can.value.exploreApps ? homeVersion(homeLayout.id) : null))
-const VERSION_RECENTS = 4
-const ideaSmallGreeting = computed(() => !!version.value)
 const recentHasRoom = computed(() => recent.value.length < RECENT_COLUMNS)
-const compactRows = computed<RecentListRow[]>(() =>
-  recent.value.slice(0, COMPACT_RECENTS).map((r) => ({
-    id: r.id,
-    name: r.title,
-    build: r.meta,
-    edited: r.app ? r.when : edited(r.when),
-    src: r.app ? r.src : r.output
-  }))
-)
-const versionRows = computed(() =>
-  recent.value.length && (can.value.workflows || !can.value.exploreApps)
-    ? compactRows.value.slice(0, VERSION_RECENTS)
-    : []
-)
-const compactActive = ref<string>()
-function openRecent(id: string): void {
-  recent.value.find((r) => r.id === id)?.open()
-}
+const recentsHidden = computed(() => homeRecents.id === 'hide')
 </script>
 
 <template>
@@ -272,26 +246,9 @@ function openRecent(id: string): void {
   >
     <!-- First run or not, the top is the same: the greeting and the prompt
          sit where a returning user finds them. -->
-    <section
-      :class="[
-        'flex flex-col',
-        ideaSmallGreeting ? 'pt-10 pb-2' : tight ? 'pt-14 pb-4' : 'pt-12 pb-4'
-      ]"
-    >
-      <div
-        :class="[
-          'flex flex-1 flex-col',
-          !tight && !ideaSmallGreeting ? 'justify-center pt-10' : ''
-        ]"
-      >
-        <Greeting
-          :text="greeting"
-          :class="[
-            'mar-greeting',
-            ideaSmallGreeting && 'mar-greeting-small',
-            tight ? 'mb-4! pt-0!' : ''
-          ]"
-        />
+    <section :class="['flex flex-col', tight ? 'pt-14 pb-4' : 'pt-12 pb-4']">
+      <div :class="['flex flex-1 flex-col', !tight ? 'justify-center pt-10' : '']">
+        <Greeting :text="greeting" :class="['mar-greeting', tight ? 'mb-4! pt-0!' : '']" />
         <!-- One line tall; while you type it grows over what's below. -->
         <div v-if="can.agent && !gated" class="mar-prompt-slot">
           <PromptBox target class="mar-prompt" />
@@ -327,34 +284,6 @@ function openRecent(id: string): void {
     <HomeInstall v-if="(installPending || flow.ready) && !cardInBuilds" />
     <template v-if="gated"></template>
     <MarStart v-else-if="firstRun && !cardInBuilds" />
-    <div v-else-if="version" class="mar-home-version mt-6">
-      <template v-if="version === 'featured'">
-        <HomeFeatured />
-        <HomeRecents
-          v-if="versionRows.length"
-          class="mt-9"
-          :rows="versionRows"
-          @open="openRecent"
-        />
-      </template>
-      <HomeEditorial
-        v-else-if="version === 'editorial'"
-        :rows="versionRows"
-        @open-recent="openRecent"
-      />
-      <HomeBento v-else-if="version === 'bento'" :rows="versionRows" @open-recent="openRecent" />
-      <template v-else>
-        <MarBuildsRow v-if="!onCloud" class="mar-home-builds-top" />
-        <HomeRecents
-          v-if="versionRows.length"
-          class="mt-9"
-          :rows="versionRows"
-          @open="openRecent"
-        />
-        <HomeMasonry class="mt-9" />
-      </template>
-      <MarBuildsRow v-if="version !== 'masonry' && !onCloud" />
-    </div>
     <div v-else>
       <!-- The Apps stage: the apps arc leads for everyone from Milestone 2
            on; from Milestone 3 Apps | Workflows tabs sit over it (layout in
@@ -405,7 +334,7 @@ function openRecent(id: string): void {
       <!-- Milestone 2 is apps only: Recently used comes back with Workflows
            (Recents & Assets), apps and workflows together. -->
       <section
-        v-if="recent.length && (can.workflows || !can.exploreApps)"
+        v-if="!recentsHidden && recent.length && (can.workflows || !can.exploreApps)"
         :class="recentsFirst ? 'mt-6' : 'mt-10'"
       >
         <HomeSectionHeader
@@ -445,7 +374,7 @@ function openRecent(id: string): void {
       <MarBuildsRow v-if="buildsTop && !onCloud" />
 
       <template v-if="recentsFirst">
-        <div class="mt-10">
+        <div :class="recentsHidden ? 'mt-6' : 'mt-10'">
           <HomeArcMix v-if="can.explore" full />
           <HomeLoadFailed v-else-if="offline" />
           <AppStrip v-else :items="arcApps()" data-home-tour="apps-carousel" @all="go('apps')" />
@@ -521,16 +450,5 @@ function openRecent(id: string): void {
 }
 :root .proto-ui.proto-ui.proto-ui .mar-home.is-searching > :not(section:first-child) {
   display: none;
-}
-:root .proto-ui.proto-ui.proto-ui .mar-home .mar-home-builds-top {
-  margin-top: 0;
-}
-:root .proto-ui.proto-ui.proto-ui .mar-home h1.mar-greeting-small {
-  margin-bottom: 20px;
-  padding-top: 0;
-  font-size: var(--text-title, 24px);
-  letter-spacing: -0.01em;
-  line-height: 1.25;
-  text-align: left;
 }
 </style>

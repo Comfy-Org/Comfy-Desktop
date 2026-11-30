@@ -66,6 +66,7 @@ import { HOME_LAYOUTS, homeLayout } from './home/homeLayout'
 import { BUILDS_AT, buildsAt } from './home/buildsAt'
 import { EXPLORE_ROWS, exploreRows } from './home/exploreRows'
 import { HOME_AGENT_INPUTS, homeAgentInput } from './home/agentInput'
+import { HOME_RECENTS, homeRecents } from './home/homeRecents'
 import { TPL_DETAILS, tplDetails } from './templateModal/tplDetails'
 import { TPL_FEEDS, tplFeed } from './templateModal/tplFeed'
 import { COMFY_TPL_LOOKS, comfyTplLook } from './graph/comfyTplLook'
@@ -197,6 +198,7 @@ const PAGE: { id: TweakId; show: () => boolean }[] = [
   { id: 'homeArcMix', show: () => when.homeArcMix.value },
   { id: 'homeLayout', show: () => when.homeLayout.value },
   { id: 'homeAgentInput', show: () => when.homeAgentInput.value },
+  { id: 'homeRecents', show: () => when.homeRecents.value },
   { id: 'exploreRows', show: () => when.exploreRows.value },
   { id: 'buildsAt', show: () => when.buildsAt.value },
   { id: 'blankStart', show: () => when.blankStart.value },
@@ -517,6 +519,9 @@ const linkSays = computed(() => {
           </Row>
           <Row :show="shows('homeAgentInput')" label="Agent input">
             <Select v-model="homeAgentInput.id" :options="HOME_AGENT_INPUTS" class="w-full" />
+          </Row>
+          <Row :show="shows('homeRecents')" label="Recently used">
+            <Select v-model="homeRecents.id" :options="HOME_RECENTS" class="w-full" />
           </Row>
           <Row :show="shows('exploreRows')" label="Explore">
             <Select v-model="exploreRows.id" :options="EXPLORE_ROWS" class="w-full" />

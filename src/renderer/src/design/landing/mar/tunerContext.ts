@@ -57,10 +57,11 @@ import { connection } from './offline/connection'
 import { buildStart } from './build/comfyStart'
 import { edgeCase } from './edge/edgeStore'
 import { dlFooter } from './downloads/dlFooter'
-import { homeLayout, homeVersion } from './home/homeLayout'
+import { homeLayout } from './home/homeLayout'
 import { buildsAt } from './home/buildsAt'
 import { exploreRows } from './home/exploreRows'
 import { homeAgentInput } from './home/agentInput'
+import { homeRecents } from './home/homeRecents'
 import { tplDetails } from './templateModal/tplDetails'
 import { tplFeed } from './templateModal/tplFeed'
 import { comfyTplLook } from './graph/comfyTplLook'
@@ -125,6 +126,9 @@ export const when = {
       homeArcMix.id === 'tabs'
   ),
   homeAgentInput: computed(() => onHome.value && can.value.onboarding && !can.value.agent),
+  homeRecents: computed(
+    () => onHome.value && !onFirstRun.value && (can.value.workflows || !can.value.exploreApps)
+  ),
   sidebarMotion: computed(() => sidebarShown.value && marPanelsOn.value),
   buildsAt: computed(
     () =>
@@ -162,9 +166,7 @@ export const when = {
         (proto.page === 'overview' && !can.value.onboarding))
   ),
   recentsCover: computed(
-    () =>
-      (onHome.value && (can.value.onboarding || !!homeVersion(homeLayout.id))) ||
-      (createScreen.open && createLook.id === 'V15')
+    () => (onHome.value && can.value.onboarding) || (createScreen.open && createLook.id === 'V15')
   ),
   homeTour: computed(() => onHome.value && can.value.onboarding),
   createLook: computed(() => can.value.onboarding && createScreen.open),
@@ -337,6 +339,7 @@ export const TWEAKS = {
   buildsAt: one(buildsAt, 'bottom'),
   exploreRows: one(exploreRows, 'switch'),
   homeAgentInput: one(homeAgentInput, 'show'),
+  homeRecents: one(homeRecents, 'show'),
   tplDetails: one(tplDetails, 'checklist'),
   tplFeed: one(tplFeed, 'off'),
   comfyTpl: one(comfyTpl, 'home'),
