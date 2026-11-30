@@ -398,7 +398,7 @@
   "homeTour": {
     "buildsIntro": {
       "title": "构建用于运行 ComfyUI",
-      "body": "构建是一份可以打开的 ComfyUI。大多数人只需要一个。"
+      "body": "构建是一个 ComfyUI 安装。你可以从官方版本创建多个构建、添加已有的本地安装，或从企业工作区下载托管构建。"
     },
     "buildsRenamed": {
       "title": "实例现在叫作构建",
@@ -1048,7 +1048,7 @@
     "title": "设置",
     "tabComfy": "ComfyUI 设置",
     "tabDirectories": "共享目录",
-    "tabGlobal": "桌面端设置",
+    "tabGlobal": "设置",
     "tabDownloads": "下载"
   },
   "settings": {
@@ -1071,7 +1071,7 @@
     "autoInstallUpdates": "自动安装桌面端更新",
     "appBehavior": "应用行为",
     "generalSection": "常规",
-    "startPage": "Desktop 打开时显示",
+    "startPage": "起始页",
     "startPageDescription": "新的 Desktop 窗口打开时显示的页面。",
     "confirmBeforeClosingWindow": "关闭窗口前确认",
     "confirmBeforeClosingWindowDescription": "关闭窗口会停止 ComfyUI 或退出 Comfy Desktop 时，先请求确认。",
