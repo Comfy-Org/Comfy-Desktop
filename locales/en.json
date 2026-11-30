@@ -571,6 +571,7 @@
     "stepOf": "Step {index} of {count}",
     "done": "Done",
     "failed": "Failed",
+    "stopped": "Stopped",
     "otherApps": "Other apps",
     "finished": "Finished · {count}",
     "stopRun": "Stop the {app} run",

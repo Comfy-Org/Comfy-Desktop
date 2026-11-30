@@ -100,6 +100,21 @@ describe('RunOverviewView', () => {
     expect(placeLines(view, 'local')).toEqual(['This computer', 'Open Remove Background: Waiting'])
   })
 
+  it('shows a stopped run as Stopped in gray, not as failed', async () => {
+    const view = mountOverview([
+      { ...SWAP, ...CLOUD, id: 's9', state: 'stopped', step: 'You stopped it.', endedAt: 5 }
+    ])
+
+    await view.get('[data-testid="run-overview-finished-toggle"]').trigger('click')
+
+    const row = view.get('[data-testid="run-overview-finished-run"]')
+    expect(statusOf(row)).toBe('Stopped')
+    expect(row.get('[data-testid="run-overview-stopped-icon"]').classes()).toContain(
+      'text-muted-foreground'
+    )
+    expect(row.find('.text-destructive').exists()).toBe(false)
+  })
+
   it('folds finished runs into one line, newest first, and opens them on click', async () => {
     const view = mountOverview()
     const toggle = view.get('[data-testid="run-overview-finished-toggle"]')

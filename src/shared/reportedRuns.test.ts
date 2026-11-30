@@ -8,6 +8,12 @@ describe('readReportedRuns', () => {
     expect(readReportedRuns({ id: 'a' })).toBeNull()
   })
 
+  it('keeps a stopped run', () => {
+    expect(readReportedRuns([{ id: 'a', where: 'cloud', state: 'stopped', endedAt: 9 }])).toEqual([
+      { id: 'a', where: 'cloud', state: 'stopped', endedAt: 9 }
+    ])
+  })
+
   it('keeps the known fields of each run and drops the rest', () => {
     expect(
       readReportedRuns([

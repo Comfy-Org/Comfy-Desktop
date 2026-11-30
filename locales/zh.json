@@ -571,6 +571,7 @@
     "stepOf": "第 {index} 步，共 {count} 步",
     "done": "已完成",
     "failed": "失败",
+    "stopped": "已停止",
     "otherApps": "其他应用",
     "finished": "已结束 · {count}",
     "stopRun": "停止 {app} 的任务",
