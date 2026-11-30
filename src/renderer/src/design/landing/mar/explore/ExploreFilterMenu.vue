@@ -229,10 +229,6 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
   );
   box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--color-base-foreground) 7%, transparent);
   color: var(--color-subtle-foreground);
-  transition: box-shadow 140ms ease;
-}
-:root .proto-ui.proto-ui.proto-ui .mar-ex-filter-find:focus-within {
-  box-shadow: inset 0 0 0 1px var(--color-border-focus);
 }
 :root .proto-ui.proto-ui.proto-ui .mar-ex-filter-find input,
 .mar-ex-filter-find input {
