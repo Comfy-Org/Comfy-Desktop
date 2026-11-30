@@ -303,7 +303,7 @@ describe('Deploy to Cloud dialog', () => {
     ;(await shown('deploy-to-cloud-docs')).click()
 
     expect(apiMock.openExternal).toHaveBeenCalledExactlyOnceWith(
-      'https://docs.comfy.org/development/overview'
+      'https://docs.comfy.org/development/overview?utm_source=comfy_desktop&utm_medium=product&utm_campaign=deploy_to_cloud_dialog'
     )
   })
 

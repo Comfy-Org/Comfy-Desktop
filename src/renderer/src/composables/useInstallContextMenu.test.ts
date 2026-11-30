@@ -612,7 +612,8 @@ describe('useInstallContextMenu - promote to workspace', () => {
     expect(findItem(eligible.menu.ctxMenuItems.value, 'promote-to-workspace')).toMatchObject({
       label: 'Deploy to Cloud',
       hint: 'Run this build on Comfy Cloud.',
-      hintUrl: 'https://platform.comfy.org/profile/deploy',
+      hintUrl:
+        'https://platform.comfy.org/profile/deploy?utm_source=comfy_desktop&utm_medium=product&utm_campaign=promote_to_workspace_hint',
       hintLinkLabel: 'Read more'
     })
 

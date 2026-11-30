@@ -22,6 +22,7 @@ import { MODAL_TITLE_CLASS } from '../../lib/modalTitle'
 import { useDeployToCloud, type HandoffOutcome } from '../../composables/useDeployToCloud'
 import { useModal } from '../../composables/useModal'
 import type { AgentApp, Installation } from '../../types/ipc'
+import { productLink } from '../../../../shared/productLink'
 
 const MEDIA_BASE = 'https://media.comfy.org/website/cloud-deploy'
 const VIDEO_SOURCES = [
@@ -29,7 +30,10 @@ const VIDEO_SOURCES = [
   { src: `${MEDIA_BASE}/cloud-deploy-1280.mp4`, type: 'video/mp4' }
 ]
 const VIDEO_POSTER_SRC = `${MEDIA_BASE}/cloud-deploy-poster.jpg`
-const DOCS_URL = 'https://docs.comfy.org/development/overview'
+const DOCS_URL = productLink(
+  'https://docs.comfy.org/development/overview',
+  'deploy_to_cloud_dialog'
+)
 const COPIED_FOR_MS = 2000
 
 const { t, tm } = useI18n()
