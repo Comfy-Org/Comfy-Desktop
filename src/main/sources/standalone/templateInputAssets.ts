@@ -190,7 +190,7 @@ export async function resolveTemplateInputAssetAvailability(
 export async function missingInputFiles<T extends { filename: string }>(
   buildId: string,
   files: readonly T[]
-): Promise<T[]> {
+): Promise<T[] | null> {
   if (files.length === 0) return []
   const installation = await installations.get(buildId)
   if (!installation) return [...files]
@@ -198,6 +198,7 @@ export async function missingInputFiles<T extends { filename: string }>(
     installation,
     files.map(({ filename }) => filename)
   )
+  if (availability.some(({ status }) => status === 'unknown')) return null
   const missing = new Set(
     availability.filter(({ status }) => status === 'missing').map(({ filename }) => filename)
   )
@@ -213,6 +214,44 @@ function isNotFound(error: unknown): boolean {
   return /HTTP 404$/.test((error as Error | undefined)?.message ?? '')
 }
 
+type InputFetch =
+  | { result: 'present' }
+  | { result: 'downloaded' }
+  | { result: 'not-found' | 'failed'; error: Error }
+  | { result: 'cancelled' }
+
+const inputTransfers = new Map<string, Promise<InputFetch>>()
+
+function fetchInputAsset(url: string, destPath: string, signal?: AbortSignal): Promise<InputFetch> {
+  const active = inputTransfers.get(destPath)
+  if (active) return active
+  if (isDownloadComplete(destPath)) return Promise.resolve<InputFetch>({ result: 'present' })
+  const transfer = download(url, destPath, null, { signal })
+    .then(
+      (): InputFetch => ({ result: 'downloaded' }),
+      (err: Error): InputFetch => {
+        if (signal?.aborted || err?.message === 'Download cancelled') return { result: 'cancelled' }
+        return { result: isNotFound(err) ? 'not-found' : 'failed', error: err }
+      }
+    )
+    .finally(() => {
+      if (inputTransfers.get(destPath) === transfer) inputTransfers.delete(destPath)
+    })
+  inputTransfers.set(destPath, transfer)
+  return transfer
+}
+
+async function placeInputAsset(
+  url: string,
+  destPath: string,
+  signal?: AbortSignal
+): Promise<InputFetch> {
+  for (;;) {
+    const fetched = await fetchInputAsset(url, destPath, signal)
+    if (fetched.result !== 'cancelled' || signal?.aborted) return fetched
+  }
+}
+
 export async function downloadInputAssets(
   installation: InstallationRecord,
   assets: readonly TemplateInputAsset[],
@@ -223,7 +262,7 @@ export async function downloadInputAssets(
 
   let destDir: string
   try {
-    destDir = resolveInputDir(installation)
+    destDir = path.resolve(resolveInputDir(installation))
     await fs.promises.mkdir(destDir, { recursive: true })
   } catch (err) {
     log(`[templates] Could not prepare the input dir: ${(err as Error).message}\n`)
@@ -233,20 +272,15 @@ export async function downloadInputAssets(
   const results: PlacedInputAsset[] = []
   for (const asset of assets) {
     if (signal?.aborted) break
-    const destPath = path.join(destDir, asset.filename)
-    if (isDownloadComplete(destPath)) {
-      results.push({ filename: asset.filename, result: 'present' })
+    const placed = await placeInputAsset(asset.url, path.join(destDir, asset.filename), signal)
+    if (placed.result === 'cancelled') break
+    results.push({ filename: asset.filename, result: placed.result })
+    if (placed.result === 'present') {
       log(`[templates] Input asset ${asset.filename} already present, skipping.\n`)
-      continue
-    }
-    try {
-      await download(asset.url, destPath, null, { signal })
-      results.push({ filename: asset.filename, result: 'downloaded' })
+    } else if (placed.result === 'downloaded') {
       log(`[templates] Downloaded input asset ${asset.filename}.\n`)
-    } catch (err) {
-      if (signal?.aborted || (err as Error)?.message === 'Download cancelled') break
-      results.push({ filename: asset.filename, result: isNotFound(err) ? 'not-found' : 'failed' })
-      log(`[templates] Could not fetch input asset ${asset.filename}: ${(err as Error).message}\n`)
+    } else {
+      log(`[templates] Could not fetch input asset ${asset.filename}: ${placed.error.message}\n`)
     }
   }
   return results

@@ -186,6 +186,22 @@ describe('where a catalog workflow can open', () => {
     expect(choices[0]).toMatchObject({ key: 'local:late', state: 'unchecked' })
   })
 
+  it('does not call a build ready when its input folder could not be read', () => {
+    const choices = targetChoices(
+      context({
+        needs: {
+          ...NEEDS,
+          inputs: [{ filename: 'leather_sofa.png', sizeBytes: 800_000 }],
+          missingInputsByBuild: { sandbox: [], old: [] }
+        }
+      })
+    )
+    const lab = choices.find(({ key }) => key === 'local:lab')!
+
+    expect(lab.state).toBe('unchecked')
+    expect(bestChoice(choices)?.key).not.toBe('local:lab')
+  })
+
   it('waits for the model check before saying a build is ready', () => {
     expect(targetChoices(context({ needs: undefined }))[1]?.state).toBe('checking')
   })

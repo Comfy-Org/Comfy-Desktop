@@ -193,13 +193,15 @@ async function missingByBuild(
       return {
         id: build.id,
         models: lackedModels.map(modelKey),
-        inputs: lackedInputs.map(({ filename }) => filename)
+        inputs: lackedInputs?.map(({ filename }) => filename)
       }
     })
   )
   return {
     models: Object.fromEntries(entries.map(({ id, models }) => [id, models])),
-    inputs: Object.fromEntries(entries.map(({ id, inputs }) => [id, inputs]))
+    inputs: Object.fromEntries(
+      entries.flatMap(({ id, inputs }) => (inputs ? [[id, inputs] as const] : []))
+    )
   }
 }
 

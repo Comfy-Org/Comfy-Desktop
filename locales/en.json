@@ -318,7 +318,7 @@
       "inputs": "{count} input file | {count} input files",
       "state": {
         "installed": "Installed",
-        "downloads": "Downloads first",
+        "downloads": "Needs download",
         "cloud": "On Comfy Cloud"
       },
       "failed": "Couldn't check the files",
@@ -334,8 +334,8 @@
     "note": {
       "freeCredits": "New accounts get free credits.",
       "offline": "Comfy Cloud needs a connection.",
-      "downloadFiles": "Downloads {count} file once, then launches {name}. | Downloads {count} files once, then launches {name}.",
-      "downloadBytes": "Downloads {size} once, then launches {name}."
+      "downloadFiles": "Downloads {count} file and opens it in {name}. Models can finish after it opens. | Downloads {count} files and opens it in {name}. Models can finish after it opens.",
+      "downloadBytes": "Downloads {size} and opens it in {name}. Models can finish after it opens."
     },
     "detail": {
       "author": "Author",

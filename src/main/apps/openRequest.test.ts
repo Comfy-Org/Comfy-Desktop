@@ -387,6 +387,38 @@ describe('refreshing the model lists of an open ComfyUI page', () => {
     expect(refresh).toHaveBeenCalledOnce()
   })
 
+  it('checks the open workflow for missing models again once the lists are fresh', async () => {
+    const calls: string[] = []
+    const rescan = vi.fn(async () => {
+      calls.push('rescan')
+    })
+    const context = page({
+      graph: {},
+      canvas: {},
+      loadApiJson: () => undefined,
+      refreshComboInNodes: async () => {
+        calls.push('lists')
+      },
+      refreshMissingModels: rescan
+    })
+
+    expect(await runInNewContext(REFRESH_MODEL_LISTS_SCRIPT, context)).toBe(true)
+    expect(calls).toEqual(['lists', 'rescan'])
+    expect(rescan).toHaveBeenCalledWith({ silent: true, reloadDefs: false })
+  })
+
+  it('says it did not refresh when the missing-model check fails', async () => {
+    const context = page({
+      graph: {},
+      canvas: {},
+      loadApiJson: () => undefined,
+      refreshComboInNodes: async () => undefined,
+      refreshMissingModels: () => Promise.reject(new Error('offline'))
+    })
+
+    expect(await runInNewContext(REFRESH_MODEL_LISTS_SCRIPT, context)).toBe(false)
+  })
+
   it('says it did not refresh when the page fails, cannot refresh, or is not ComfyUI yet', async () => {
     const failing = page({
       graph: {},

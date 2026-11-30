@@ -1,3 +1,4 @@
+import fs from 'fs'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 
 vi.mock('electron', () => ({
@@ -10,7 +11,13 @@ vi.mock('./templateModels', () => ({
   loadTemplateJson: (...a: unknown[]) => loadTemplateJson(...a)
 }))
 
+const getInstallation = vi.fn()
+vi.mock('../../installations', () => ({
+  get: (...a: unknown[]) => getInstallation(...a)
+}))
+
 import {
+  missingInputFiles,
   resolveInputDir,
   resolveTemplateInputAssetAvailability,
   resolveTemplateInputAssetSnapshot,
@@ -284,5 +291,20 @@ describe('resolveTemplateInputAssetAvailability', () => {
         { access }
       )
     ).resolves.toEqual([{ filename: 'private.png', status: 'unknown' }])
+  })
+})
+
+describe('missingInputFiles', () => {
+  it('cannot say what a build lacks when its input folder cannot be read', async () => {
+    getInstallation.mockResolvedValue({ id: 'i1', useSharedInput: false, inputDir: '/inputs' })
+    const access = vi
+      .spyOn(fs.promises, 'access')
+      .mockRejectedValue(Object.assign(new Error('permission denied'), { code: 'EACCES' }))
+
+    try {
+      await expect(missingInputFiles('i1', [{ filename: 'private.png' }])).resolves.toBeNull()
+    } finally {
+      access.mockRestore()
+    }
   })
 })

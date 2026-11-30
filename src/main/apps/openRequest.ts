@@ -157,6 +157,8 @@ export const REFRESH_MODEL_LISTS_SCRIPT =
   `(function(){${FIND_COMFY_APP}` +
   `if(!usable||typeof app.refreshComboInNodes!=='function')return false;` +
   `return Promise.resolve(app.refreshComboInNodes())` +
+  `.then(function(){if(typeof app.refreshMissingModels==='function')` +
+  `return app.refreshMissingModels({silent:true,reloadDefs:false})})` +
   `.then(function(){return true},function(){return false})})()`
 
 export function openGraphScript(graph: Record<string, unknown>, name: string): string {

@@ -177,6 +177,20 @@ describe('what a catalog workflow needs', () => {
     ).toEqual(['leather_sofa.png', 'texture_fur.png'])
   })
 
+  it('leaves out a build whose input folder could not be read, so it is not counted as having every file', async () => {
+    const material = {
+      nodes: [{ id: 1, type: 'LoadImage', mode: 0, widgets_values: ['leather_sofa.png', 'image'] }],
+      links: []
+    }
+    mocks.fetch.mockImplementation(async () => Response.json(material))
+    answers = { [SOFA]: { status: 200, headers: { 'content-length': ['812345'] } } }
+    mocks.missingInputs.mockImplementation(async (build: string) => (build === 'lab' ? null : []))
+
+    const needs = await catalogWorkflowNeeds('ltx')
+
+    expect(needs?.missingInputsByBuild).toEqual({ sandbox: [] })
+  })
+
   it('needs only the models the loaders select, as ComfyUI reads them', async () => {
     const turbo = 'https://huggingface.co/Comfy-Org/z_image/resolve/main/z_image_bf16.safetensors'
     const enhancer = {

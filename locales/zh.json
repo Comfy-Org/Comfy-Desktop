@@ -318,7 +318,7 @@
       "inputs": "{count} 个输入文件 | {count} 个输入文件",
       "state": {
         "installed": "已安装",
-        "downloads": "需先下载",
+        "downloads": "需要下载",
         "cloud": "在 Comfy Cloud 上"
       },
       "failed": "无法检查文件",
@@ -334,8 +334,8 @@
     "note": {
       "freeCredits": "新账号可获得免费积分。",
       "offline": "Comfy Cloud 需要网络连接。",
-      "downloadFiles": "先下载 {count} 个文件，然后启动 {name}。 | 先下载 {count} 个文件，然后启动 {name}。",
-      "downloadBytes": "先下载 {size}，然后启动 {name}。"
+      "downloadFiles": "下载 {count} 个文件并在 {name} 中打开。模型可能在打开后才下载完。 | 下载 {count} 个文件并在 {name} 中打开。模型可能在打开后才下载完。",
+      "downloadBytes": "下载 {size} 并在 {name} 中打开。模型可能在打开后才下载完。"
     },
     "detail": {
       "author": "作者",

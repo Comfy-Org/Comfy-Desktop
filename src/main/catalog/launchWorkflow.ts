@@ -137,11 +137,12 @@ async function fetchMissingFiles(
 ): Promise<MissingFiles> {
   const installation = await installations.get(build)
   if (!installation) return { failure: t('workflowLaunch.openFailed') }
+  const wantedInputs = catalogWorkflowInputs(graph)
   const [models, inputs] = await Promise.all([
     missingModelFiles(build, catalogWorkflowModels(graph)),
-    missingInputFiles(build, catalogWorkflowInputs(graph))
+    missingInputFiles(build, wantedInputs)
   ])
-  const placed = await downloadInputs(installation, inputs)
+  const placed = await downloadInputs(installation, inputs ?? wantedInputs)
   if ('failure' in placed) return placed
   if (!isCurrent()) return { failure: t('workflowLaunch.openFailed') }
   const started = await startMissingModels(installation, id, build, graph, models)

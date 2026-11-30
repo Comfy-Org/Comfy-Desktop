@@ -17,6 +17,7 @@ vi.mock('electron', () => ({
 const download = vi.fn(async (_url: string, destPath: string) => {
   await fs.promises.mkdir(path.dirname(destPath), { recursive: true })
   await fs.promises.writeFile(destPath, 'bytes')
+  await fs.promises.rm(`${destPath}.dl-meta`, { force: true })
 })
 
 vi.mock('../../lib/download', async (importOriginal) => ({
@@ -88,6 +89,56 @@ describe('a downloaded template input asset', () => {
 
     expect(placed).toEqual([{ filename: ASSET, result: 'downloaded' }])
     expect(download).toHaveBeenCalledOnce()
+  })
+
+  it('is fetched once when two launches ask for the same file at the same time', async () => {
+    let finish: () => void = () => {}
+    const finished = new Promise<void>((resolve) => (finish = resolve))
+    download.mockImplementationOnce(async (_url: string, destPath: string) => {
+      await fs.promises.writeFile(destPath, 'by')
+      await fs.promises.writeFile(`${destPath}.dl-meta`, '{}')
+      await finished
+      await fs.promises.writeFile(destPath, 'bytes')
+      await fs.promises.rm(`${destPath}.dl-meta`)
+    })
+
+    const first = downloadTemplateInputAssets(installation(), workflow, log)
+    await vi.waitFor(() => expect(download).toHaveBeenCalledOnce())
+    const second = downloadTemplateInputAssets(installation(), workflow, log)
+    finish()
+
+    expect(await Promise.all([first, second])).toEqual([
+      [{ filename: ASSET, result: 'downloaded' }],
+      [{ filename: ASSET, result: 'downloaded' }]
+    ])
+    expect(download).toHaveBeenCalledOnce()
+    expect(
+      await fs.promises.readFile(path.join(resolveInputDir(installation()), ASSET), 'utf8')
+    ).toBe('bytes')
+    expect(await availability(ASSET)).toEqual({ filename: ASSET, status: 'present' })
+  })
+
+  it('is fetched by the second launch when the first one is cancelled', async () => {
+    let cancelled: () => void = () => {}
+    const cancelling = new Promise<void>((resolve) => (cancelled = resolve))
+    download.mockImplementationOnce(async (_url: string, destPath: string) => {
+      await fs.promises.writeFile(destPath, 'by')
+      await fs.promises.writeFile(`${destPath}.dl-meta`, '{}')
+      await cancelling
+      throw new Error('Download cancelled')
+    })
+    const controller = new AbortController()
+
+    const first = downloadTemplateInputAssets(installation(), workflow, log, controller.signal)
+    await vi.waitFor(() => expect(download).toHaveBeenCalledOnce())
+    const second = downloadTemplateInputAssets(installation(), workflow, log)
+    controller.abort()
+    cancelled()
+
+    expect(await first).toEqual([])
+    expect(await second).toEqual([{ filename: ASSET, result: 'downloaded' }])
+    expect(download).toHaveBeenCalledTimes(2)
+    expect(await availability(ASSET)).toEqual({ filename: ASSET, status: 'present' })
   })
 
   it('says which files could not be fetched, telling a file the repository lacks from a failed fetch', async () => {

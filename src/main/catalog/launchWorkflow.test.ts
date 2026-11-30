@@ -176,7 +176,7 @@ function downloadsInputs(): void {
 
 async function inputsMissing(): Promise<string[]> {
   const missing = await missingInputFiles('inst-local', [{ filename: SOFA }])
-  return missing.map(({ filename }) => filename)
+  return (missing ?? []).map(({ filename }) => filename)
 }
 
 async function buildIsMissing(): Promise<string[]> {

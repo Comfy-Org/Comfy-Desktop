@@ -67,12 +67,17 @@ function localChoice(build: Installation, context: TargetContext): TargetChoice 
   }
   if (needs === undefined) return { ...base, state: 'checking', disabled: false }
   const checked = needs?.missingByBuild[build.id]
-  if (!needs || (needs.graph !== null && checked === undefined)) {
+  const checkedInputs = needs?.missingInputsByBuild[build.id]
+  if (
+    !needs ||
+    (needs.graph !== null && checked === undefined) ||
+    (needs.inputs.length > 0 && checkedInputs === undefined)
+  ) {
     return { ...base, state: 'unchecked', disabled: false }
   }
   const missingKeys = new Set(checked ?? [])
   const missing = needs.models.filter((model) => missingKeys.has(modelKey(model)))
-  const missingInputNames = new Set(needs.missingInputsByBuild[build.id] ?? [])
+  const missingInputNames = new Set(checkedInputs ?? [])
   const missingInputs = needs.inputs.filter(({ filename }) => missingInputNames.has(filename))
   const lacksFiles = missing.length > 0 || missingInputs.length > 0
   return {

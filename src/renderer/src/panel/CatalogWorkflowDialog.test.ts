@@ -226,9 +226,9 @@ describe('opening a catalog workflow', () => {
     expect(dialog.get('[data-testid="workflow-needs-summary"]').text()).toBe(
       '2 models · 2 input files · 34.0 GB'
     )
-    expect(dialog.get('[data-testid="workflow-needs-state"]').text()).toBe('Downloads first')
+    expect(dialog.get('[data-testid="workflow-needs-state"]').text()).toBe('Needs download')
     expect(dialog.get('[data-testid="catalog-workflow-note"]').text()).toBe(
-      'Downloads 2 MB once, then launches Video Lab.'
+      'Downloads 2 MB and opens it in Video Lab. Models can finish after it opens.'
     )
     expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain(
       'Download and launch'
@@ -531,8 +531,8 @@ describe('the workflow page', () => {
     const sofa = dialog.get('[data-testid="workflow-needs-input-leather_sofa.png"]')
     const fur = dialog.get('[data-testid="workflow-needs-input-texture_fur.png"]')
     expect(sofa.text()).toContain('800 KB')
-    expect(sofa.find('[aria-label="Downloads first"]').exists()).toBe(false)
-    expect(fur.find('[aria-label="Downloads first"]').exists()).toBe(true)
+    expect(sofa.find('[aria-label="Needs download"]').exists()).toBe(false)
+    expect(fur.find('[aria-label="Needs download"]').exists()).toBe(true)
   })
 
   it('opens the tutorial in the browser, not in a window of its own', async () => {
