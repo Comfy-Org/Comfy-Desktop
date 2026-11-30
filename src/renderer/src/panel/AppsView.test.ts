@@ -1056,6 +1056,29 @@ describe('Explore Workflows', () => {
     wrapper.unmount()
   })
 
+  it('shows a placeholder while a cover loads, and the icon only after a retry also fails', async () => {
+    window.localStorage.clear()
+    listCatalogWorkflows.mockResolvedValue([
+      catalogWorkflow({ id: 'loads' }),
+      catalogWorkflow({ id: 'broken', thumbnailUrl: 'data:image/png;base64,broken' })
+    ])
+    const wrapper = await mountWorkflows()
+    const card = (id: string) => wrapper.get(`[data-testid="workflow-card-${id}"]`)
+
+    await expect
+      .poll(() => card('loads').find('[data-testid="workflow-cover-loading"]').exists())
+      .toBe(false)
+    expect(card('loads').get('img').classes()).toContain('opacity-100')
+    expect(card('broken').find('[data-testid="workflow-cover-loading"]').exists()).toBe(true)
+    await expect
+      .poll(() => card('broken').find('[data-testid="workflow-card-no-cover"]').exists(), {
+        timeout: 5000
+      })
+      .toBe(true)
+    expect(card('broken').find('[data-testid="workflow-cover-loading"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('finds a model by typing in the Model menu and picks it', async () => {
     window.localStorage.clear()
     const models = [
