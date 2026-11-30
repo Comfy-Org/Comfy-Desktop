@@ -77,7 +77,7 @@ describe('buildSettingsSections', () => {
     expect(fields).toContainEqual(
       expect.objectContaining({
         id: 'betaFeaturesEnabled',
-        label: 'Opt in to beta features',
+        label: 'Opt-in to beta features',
         type: 'boolean',
         value: true
       })
@@ -110,7 +110,7 @@ describe('buildSettingsSections', () => {
 
     expect(field()).toEqual({
       id: 'startPage',
-      label: 'Open Desktop on',
+      label: 'Start page',
       type: 'select',
       value: 'home',
       options: [

@@ -80,3 +80,26 @@ describe('DialogHost update confirm', () => {
     await expect(shown).resolves.toBe(false)
   })
 })
+
+describe('DialogHost restore confirm', () => {
+  it('shows that it is checking the changes until the restore diff arrives', async () => {
+    let deliver!: (diff: null) => void
+    const diff = new Promise<null>((resolve) => {
+      deliver = resolve
+    })
+    const shown = dialogs.confirm({ title: 'Restore this snapshot?', restoreDiff: diff })
+    await actionButton()
+
+    expect(document.querySelector('[data-testid="restore-diff-pending"]')?.textContent).toContain(
+      'Checking what this restore will change'
+    )
+
+    deliver(null)
+    await flushPromises()
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-testid="restore-diff-pending"]')).toBeNull()
+    )
+    dialogs.cancel()
+    await expect(shown).resolves.toBe(false)
+  })
+})

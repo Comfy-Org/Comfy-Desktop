@@ -19,11 +19,12 @@ import { comfyWindows } from '../host/registry'
 import type { ComfyWindowEntry } from '../host/registry'
 import { attachSessionDownloadHandler } from '../lib/comfyDownloadManager'
 import { attachContextMenu } from '../lib/contextMenu'
+import { recordExposure } from '../lib/experiments'
 import { tryOpenExternalUrl } from '../lib/openExternal'
 import * as mainTelemetry from '../lib/telemetry'
 import { COMFY_BG } from '../lib/theme'
 import { createWebContentsView } from '../lib/webContentsViewLifetime'
-import { pageUrlForListedApp, titleForListedApp } from './appsCatalog'
+import { pageTestGroupForListedApp, pageUrlForListedApp, titleForListedApp } from './appsCatalog'
 import { currentAppsLocation } from './appsConfig'
 import { startAnsweringFromKeptCopies, stopAnsweringFromKeptCopies } from './appsOffline'
 import { registerAppsPage } from './appsPages'
@@ -31,6 +32,8 @@ import { draftOf, draftPageUrl, draftSession, forgetDrafts, revokeDraft } from '
 import { pageUrlForHiddenApp, titleForHiddenApp } from './hiddenApps'
 import type { DraftApp } from './draftApps'
 import { cloudIdentity, isDraftStillAllowed } from './draftLinks'
+import { pageTestPropertiesOf } from './pageTest'
+import type { PageTestGroup } from './pageTest'
 
 export const APPS_PARTITION = 'persist:comfy-apps'
 export const APP_PAGE_STATUS_CHANNEL = 'apps:page-status-changed'
@@ -54,6 +57,7 @@ type PageFailure = 'http_status' | 'network' | 'crashed' | 'redirected'
 export interface LoadedAppPage {
   appId: string
   document: number
+  pageTest?: PageTestGroup
 }
 
 interface ShownOutputs {
@@ -71,6 +75,8 @@ interface HostedPage {
   loadStarted: boolean
   retriedFromKeptCopies: boolean
   loadingUrl: string | null
+  loadingPageTest: PageTestGroup | null
+  pageTest: PageTestGroup | null
   startUrl: string | null
   routeBase: string | null
   documents: number
@@ -239,7 +245,11 @@ function setStatus(windowKey: number, hosted: HostedPage, status: AppPageStatus)
 
 function fail(windowKey: number, hosted: HostedPage, reason: PageFailure): void {
   if (hosted.status !== 'failed') {
-    mainTelemetry.capture(APP_PAGE_FAILED_EVENT, { app_id: hosted.appId, reason })
+    mainTelemetry.capture(APP_PAGE_FAILED_EVENT, {
+      app_id: hosted.appId,
+      ...pageTestPropertiesOf(pageTestOfPage(hosted)),
+      reason
+    })
   }
   setStatus(windowKey, hosted, 'failed')
 }
@@ -269,8 +279,37 @@ function isInAppRoute(base: string, url: string): boolean {
   return at === route || at.startsWith(`${route}/`)
 }
 
+interface PageChoice {
+  url: string
+  pageTest: PageTestGroup | null
+}
+
+function pageChoiceForApp(appId: string): PageChoice | null {
+  const draftUrl = draftPageUrl(appId)
+  if (draftUrl !== null) return { url: draftUrl, pageTest: null }
+  const pageTest = pageTestGroupForListedApp(appId)
+  const url = pageTest?.pageUrl ?? pageUrlForListedApp(appId) ?? pageUrlForHiddenApp(appId)
+  return url ? { url, pageTest } : null
+}
+
 function pageUrlForApp(appId: string): string | null {
-  return draftPageUrl(appId) ?? pageUrlForListedApp(appId) ?? pageUrlForHiddenApp(appId)
+  return pageChoiceForApp(appId)?.url ?? null
+}
+
+function pageTestOfPage(hosted: HostedPage): PageTestGroup | null {
+  return hosted.loadStarted ? hosted.loadingPageTest : (hosted.loaded?.pageTest ?? null)
+}
+
+function noteAppOpened(appId: string, hosted: HostedPage): void {
+  mainTelemetry.capture(APP_OPENED_EVENT, {
+    app_id: appId,
+    ...pageTestPropertiesOf(pageTestOfPage(hosted))
+  })
+}
+
+function recordShownExposure(hosted: HostedPage): void {
+  const pageTest = hosted.loaded?.pageTest
+  if (pageTest) recordExposure(pageTest.key, pageTest.variant, 'shard')
 }
 
 function sessionForApp(appId: string): Session {
@@ -288,17 +327,26 @@ function isInLoadedRoute(hosted: HostedPage, url: string): boolean {
   return base !== null && isInAppRoute(base, url)
 }
 
-function commitDocument(hosted: HostedPage, url: string): void {
+function loadedPageOf(hosted: HostedPage, appId: string): LoadedAppPage {
+  const { documents: document, pageTest } = hosted
+  return pageTest ? { appId, document, pageTest } : { appId, document }
+}
+
+function finishStartedLoad(hosted: HostedPage, url: string): void {
+  hosted.routeBase = url
+  hosted.pageTest = hosted.loadingPageTest
+}
+
+function commitDocument(hosted: HostedPage, url: string): boolean {
   hosted.documents += 1
   const appId = hosted.appId
   const started = hosted.loadStarted
   hosted.loadStarted = false
   hosted.loadingUrl = null
-  if (started) hosted.routeBase = url
+  if (started) finishStartedLoad(hosted, url)
   hosted.loaded =
-    appId !== null && (started || isInLoadedRoute(hosted, url))
-      ? { appId, document: hosted.documents }
-      : null
+    appId !== null && (started || isInLoadedRoute(hosted, url)) ? loadedPageOf(hosted, appId) : null
+  return started
 }
 
 function moveWithinDocument(hosted: HostedPage, url: string): void {
@@ -307,12 +355,13 @@ function moveWithinDocument(hosted: HostedPage, url: string): void {
     if (appId === null || url !== hosted.loadingUrl) return
     hosted.loadStarted = false
     hosted.loadingUrl = null
-    hosted.routeBase = url
-    hosted.loaded = { appId, document: hosted.documents }
+    finishStartedLoad(hosted, url)
+    hosted.loaded = loadedPageOf(hosted, appId)
+    recordShownExposure(hosted)
     return
   }
   hosted.loaded =
-    appId !== null && isInLoadedRoute(hosted, url) ? { appId, document: hosted.documents } : null
+    appId !== null && isInLoadedRoute(hosted, url) ? loadedPageOf(hosted, appId) : null
 }
 
 function dismissStaleOutputs(windowKey: number, hosted: HostedPage): void {
@@ -338,12 +387,18 @@ function retriedFromKeptCopies(hosted: HostedPage, failedUrl: string): boolean {
   return true
 }
 
-function load(windowKey: number, hosted: HostedPage, url: string): void {
+function load(
+  windowKey: number,
+  hosted: HostedPage,
+  url: string,
+  pageTest: PageTestGroup | null
+): void {
   choosePageSource(hosted)
   hosted.retriedFromKeptCopies = false
   hosted.loaded = null
   hosted.loadStarted = true
   hosted.loadingUrl = url
+  hosted.loadingPageTest = pageTest
   hosted.startUrl = url
   hosted.routeBase = null
   setStatus(windowKey, hosted, 'loading')
@@ -487,6 +542,8 @@ function createHostedPage(
     loadStarted: false,
     retriedFromKeptCopies: false,
     loadingUrl: null,
+    loadingPageTest: null,
+    pageTest: null,
     startUrl: null,
     routeBase: null,
     documents: 0,
@@ -529,10 +586,11 @@ function createHostedPage(
   })
   contents.on('did-navigate', (_event, url, httpResponseCode) => {
     forgetRun(hosted)
-    commitDocument(hosted, url)
+    const loadedNow = commitDocument(hosted, url)
     dismissStaleOutputs(windowKey, hosted)
     if (isAppsListUrl(location, url)) closeForList(windowKey, hosted, false)
     else if (httpResponseCode >= FIRST_HTTP_ERROR_STATUS) fail(windowKey, hosted, 'http_status')
+    else if (loadedNow) recordShownExposure(hosted)
   })
   contents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
     if (!isMainFrame) return
@@ -709,9 +767,10 @@ export async function showAppPage(
 ): Promise<AppPageStatus> {
   const placement = parsePlacement(rawPlacement)
   if (typeof appId !== 'string' || !placement) return 'failed'
-  const pageUrl = pageUrlForApp(appId)
+  const choice = pageChoiceForApp(appId)
   const host = hostOf(panel)
-  if (!pageUrl || !host) return 'failed'
+  if (!choice || !host) return 'failed'
+  const { url: pageUrl, pageTest } = choice
   const appsSession = sessionForApp(appId)
   const shown = hostedFor(host)?.appId ?? null
   if (shown !== appId) dropDraft(host.windowKey, shown)
@@ -725,9 +784,9 @@ export async function showAppPage(
     hosted.fromStaffList = isOnStaffListOnly(appId)
     hosted.staffTitle = hosted.fromStaffList ? titleForHiddenApp(appId) : null
     hosted.openedBy = cloudIdentity()
-    load(host.windowKey, hosted, pageUrl)
+    load(host.windowKey, hosted, pageUrl, pageTest)
   }
-  if (placement.justOpened) mainTelemetry.capture(APP_OPENED_EVENT, { app_id: appId })
+  if (placement.justOpened) noteAppOpened(appId, hosted)
   hosted.wanted = !placement.hidden
   hosted.focusWhenReady = hosted.focusWhenReady || askedFresh || placement.focus === true
   place(host.entry, hosted.view, placement)

@@ -1,7 +1,11 @@
+import path from 'path'
 import semver from 'semver'
 import { readOpenRequest } from '../apps/openRequest'
 import { CLOUD_CONFIG } from '../cloud/config'
-import { fetchJSON } from '../lib/fetch'
+import { fetchJSON, forgetCachedResponses } from '../lib/fetch'
+import { getAvailableLocales } from '../lib/i18n'
+import { cacheDir } from '../lib/paths'
+import { readFileSafeAsync, writeFileSafeAsync } from '../lib/safe-file'
 import { isTrustedCloudUrl } from '../lib/trustedCloudUrl'
 import type { CatalogWorkflow, CatalogWorkflowLicense, CatalogWorkflowMedia } from '../../types/ipc'
 
@@ -12,11 +16,37 @@ export const HOME_WORKFLOW_LIMIT = 12
 const HUB_WORKFLOW_PATH_PREFIX = '/hub/workflows/'
 const CATALOG_PAGE_SIZE = 100
 const MAX_CATALOG_PAGES = 100
+const MAX_HOME_CATALOG_PAGES = 3
+const TEMPLATE_INDEX_PATH = '/templates/index.json'
 const WORKFLOW_FILE_KEYS = ['$.workflow_files[0].file', '$.workflow_versions[0].download'] as const
 const CATALOG_MEDIA_PATH_PREFIX = '/catalog-media/'
+const CATALOG_ITEMS_PATH = '/api/v1/catalog/items'
 const DESKTOP_SURFACE = 'desktop_starters'
 const FETCH_TIMEOUT_MS = 8000
 const CACHE_TTL_MS = 10 * 60 * 1000
+const SAVED_CATALOG_FILE = 'catalog-workflows.json'
+const SAVED_CATALOG_VERSION = 1
+const SAVED_ITEM_FIELDS = ['uid', 'slug', 'deleted', 'enabled'] as const
+const SAVED_DATA_FIELDS = [
+  'title',
+  'description',
+  'long_description',
+  'min_comfyui_version',
+  'generation_type',
+  'usage',
+  'open_source',
+  'tags',
+  'model_labels',
+  'date',
+  'documentation_url',
+  'website_author',
+  'website_media',
+  'website_media_types',
+  'website_media_sizes',
+  'works_on_cloud',
+  'cloud_share_url'
+] as const
+const SAVED_TRANSLATION_FIELDS = ['title', 'description', 'long_description'] as const
 const MAX_TEXT_LENGTH = 4096
 const THUMBNAIL_KEYS = ['$.static_thumb', '$.thumbnail', '$.hero'] as const
 const IMAGE_TYPE_PREFIX = 'image/'
@@ -48,12 +78,62 @@ export function catalogWorkflowsUrl(
   limit = HOME_WORKFLOW_LIMIT,
   cursor?: string
 ): string {
-  const url = new URL('/api/v1/catalog/items', CLOUD_CONFIG.issuer)
+  const url = new URL(CATALOG_ITEMS_PATH, CLOUD_CONFIG.issuer)
   url.searchParams.set('type', 'workflow')
   if (surface) url.searchParams.set('surface', surface)
   url.searchParams.set('limit', String(limit))
   if (cursor) url.searchParams.set('cursor', cursor)
   return url.toString()
+}
+
+function templateIndexUrl(): string {
+  return new URL(TEMPLATE_INDEX_PATH, CLOUD_CONFIG.issuer).toString()
+}
+
+interface TemplateIndex {
+  nativeByName: Map<string, boolean>
+  nativeByTitle: Map<string, boolean>
+}
+
+function listsCustomNodes(value: unknown): boolean {
+  if (value === undefined || value === null || value === false) return false
+  return !Array.isArray(value) || value.length > 0
+}
+
+function titleKey(title: string): string {
+  return title.toLowerCase()
+}
+
+function noteTemplate(byKey: Map<string, boolean>, key: string, native: boolean): void {
+  byKey.set(key, (byKey.get(key) ?? true) && native)
+}
+
+function parseTemplateIndex(raw: unknown): TemplateIndex {
+  if (!Array.isArray(raw)) throw new Error('Template index is not a list of categories')
+  const index: TemplateIndex = { nativeByName: new Map(), nativeByTitle: new Map() }
+  for (const category of raw) {
+    const templates = asRecord(category)?.templates
+    if (!Array.isArray(templates)) continue
+    for (const entry of templates) {
+      const template = asRecord(entry)
+      if (!template) continue
+      const native = !listsCustomNodes(template.requiresCustomNodes)
+      const name = text(template.name)
+      const title = text(template.title)
+      if (name) noteTemplate(index.nativeByName, name, native)
+      if (title) noteTemplate(index.nativeByTitle, titleKey(title), native)
+    }
+  }
+  return index
+}
+
+function isNativeTemplate(item: unknown, index: TemplateIndex): boolean {
+  const data = asRecord(asRecord(item)?.data)
+  if (!data || listsCustomNodes(data.requires_custom_nodes)) return false
+  const name = text(data.template_name)
+  if (name) return index.nativeByName.get(name) === true
+  const title = text(data.title)
+  return title !== null && index.nativeByTitle.get(titleKey(title)) === true
 }
 
 function translationFor(data: JsonRecord, locale: string): JsonRecord | null {
@@ -252,21 +332,78 @@ export function toCatalogWorkflow(item: unknown, locale: string): ResolvedWorkfl
   }
 }
 
-function parseCatalogPage(
-  raw: unknown,
-  locale: string
-): { workflows: ResolvedWorkflow[]; nextCursor: string | null } {
+function picked(record: JsonRecord, fields: readonly string[]): JsonRecord {
+  return Object.fromEntries(
+    fields.filter((field) => field in record).map((field) => [field, record[field]])
+  )
+}
+
+function languageOf(locale: string): string {
+  return locale.split('-')[0]!
+}
+
+function shownLanguages(): Set<string> {
+  return new Set(getAvailableLocales().map(({ value }) => languageOf(value)))
+}
+
+function savedTranslations(value: unknown, languages: Set<string>): JsonRecord | null {
+  const translations = asRecord(value)
+  if (!translations) return null
+  return Object.fromEntries(
+    Object.entries(translations)
+      .filter(([locale]) => languages.has(languageOf(locale)))
+      .map(([locale, translation]) => {
+        const record = asRecord(translation)
+        return [locale, record ? picked(record, SAVED_TRANSLATION_FIELDS) : null]
+      })
+  )
+}
+
+function savedFieldsOf(item: unknown, languages: Set<string>): JsonRecord | null {
+  const record = asRecord(item)
+  const data = asRecord(record?.data)
+  if (!record || !data) return null
+  const translations = savedTranslations(data.translations, languages)
+  const website = asRecord(asRecord(data.compatibility)?.website)
+  return {
+    ...picked(record, SAVED_ITEM_FIELDS),
+    data: {
+      ...picked(data, SAVED_DATA_FIELDS),
+      ...(translations && { translations }),
+      ...(website && { compatibility: { website } })
+    }
+  }
+}
+
+function catalogPage(raw: unknown): { items: unknown[]; nextCursor: string | null } {
   const page = asRecord(raw)
   if (!page || !Array.isArray(page.items)) throw new Error('Catalog response has no items list')
-  const workflows = page.items.flatMap((item) => {
-    const workflow = toCatalogWorkflow(item, locale)
-    return workflow === null ? [] : [workflow]
-  })
   const nextCursor = page.has_more === true ? text(page.next_cursor) : null
   if (page.has_more === true && nextCursor === null) {
     throw new Error('Catalog response is missing the next cursor')
   }
-  return { workflows, nextCursor }
+  return { items: page.items, nextCursor }
+}
+
+function workflowsFrom(
+  items: unknown[],
+  locale: string,
+  keep: (item: unknown) => boolean = () => true
+): ResolvedWorkflow[] {
+  return items.flatMap((item) => {
+    if (!keep(item)) return []
+    const workflow = toCatalogWorkflow(item, locale)
+    return workflow === null ? [] : [workflow]
+  })
+}
+
+function parseCatalogPage(
+  raw: unknown,
+  locale: string,
+  keep: (item: unknown) => boolean = () => true
+): { workflows: ResolvedWorkflow[]; nextCursor: string | null } {
+  const { items, nextCursor } = catalogPage(raw)
+  return { workflows: workflowsFrom(items, locale, keep), nextCursor }
 }
 
 function uniqueWorkflows(workflows: ResolvedWorkflow[]): ResolvedWorkflow[] {
@@ -278,16 +415,13 @@ function uniqueWorkflows(workflows: ResolvedWorkflow[]): ResolvedWorkflow[] {
   })
 }
 
-async function fetchPage(url: string): Promise<unknown> {
+async function withinTimeout<T>(request: Promise<T>, what: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     return await Promise.race([
-      fetchJSON(url, { refresh: true }),
+      request,
       new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(
-          () => reject(new Error('Catalog workflows request timed out')),
-          FETCH_TIMEOUT_MS
-        )
+        timer = setTimeout(() => reject(new Error(`${what} request timed out`)), FETCH_TIMEOUT_MS)
         timer.unref?.()
       })
     ])
@@ -296,24 +430,56 @@ async function fetchPage(url: string): Promise<unknown> {
   }
 }
 
-async function homePage(surface: string | null, locale: string): Promise<ResolvedWorkflow[]> {
-  const { workflows } = parseCatalogPage(await fetchPage(catalogWorkflowsUrl(surface)), locale)
-  return uniqueWorkflows(workflows).slice(0, HOME_WORKFLOW_LIMIT)
+let catalogPagesForgotten = false
+
+function isCatalogItemsUrl(url: string): boolean {
+  return URL.canParse(url) && new URL(url).pathname === CATALOG_ITEMS_PATH
+}
+
+function fetchPage(url: string): Promise<unknown> {
+  if (!catalogPagesForgotten) {
+    catalogPagesForgotten = true
+    forgetCachedResponses(isCatalogItemsUrl)
+  }
+  return withinTimeout(fetchJSON(url, { refresh: true, remember: false }), 'Catalog workflows')
+}
+
+async function fetchTemplateIndex(): Promise<TemplateIndex> {
+  return parseTemplateIndex(await withinTimeout(fetchJSON(templateIndexUrl()), 'Template index'))
+}
+
+async function homeTemplates(
+  surface: string | null,
+  locale: string,
+  templates: TemplateIndex
+): Promise<ResolvedWorkflow[]> {
+  const found: ResolvedWorkflow[] = []
+  let cursor: string | undefined
+  for (let pages = 0; pages < MAX_HOME_CATALOG_PAGES; pages++) {
+    const url = catalogWorkflowsUrl(surface, CATALOG_PAGE_SIZE, cursor)
+    const page = parseCatalogPage(await fetchPage(url), locale, (item) =>
+      isNativeTemplate(item, templates)
+    )
+    found.push(...page.workflows)
+    if (page.nextCursor === null || uniqueWorkflows(found).length >= HOME_WORKFLOW_LIMIT) break
+    cursor = page.nextCursor
+  }
+  return uniqueWorkflows(found).slice(0, HOME_WORKFLOW_LIMIT)
 }
 
 async function fetchHomeWorkflows(locale: string): Promise<ResolvedWorkflow[]> {
-  const forDesktop = await homePage(DESKTOP_SURFACE, locale)
-  return forDesktop.length > 0 ? forDesktop : homePage(null, locale)
+  const templates = await fetchTemplateIndex()
+  const forDesktop = await homeTemplates(DESKTOP_SURFACE, locale, templates)
+  return forDesktop.length > 0 ? forDesktop : homeTemplates(null, locale, templates)
 }
 
-async function fetchCatalogWorkflows(locale: string): Promise<ResolvedWorkflow[]> {
-  const workflows: ResolvedWorkflow[] = []
+async function fetchCatalogItems(): Promise<unknown[]> {
+  const items: unknown[] = []
   const seen = new Set<string>()
   let cursor: string | undefined
   do {
-    const url = catalogWorkflowsUrl(null, CATALOG_PAGE_SIZE, cursor)
-    const page = parseCatalogPage(await fetchPage(url), locale)
-    workflows.push(...page.workflows)
+    const page = catalogPage(await fetchPage(catalogWorkflowsUrl(null, CATALOG_PAGE_SIZE, cursor)))
+    items.push(...page.items)
     cursor = page.nextCursor ?? undefined
     if (cursor) {
       if (seen.size >= MAX_CATALOG_PAGES || seen.has(cursor)) {
@@ -322,7 +488,71 @@ async function fetchCatalogWorkflows(locale: string): Promise<ResolvedWorkflow[]
       seen.add(cursor)
     }
   } while (cursor)
-  return uniqueWorkflows(workflows)
+  return items
+}
+
+interface SavedCatalog {
+  issuer: string
+  items: unknown[]
+}
+
+let savedCatalog: Promise<SavedCatalog | null> | null = null
+
+function savedCatalogPath(): string {
+  return path.join(cacheDir(), SAVED_CATALOG_FILE)
+}
+
+async function readSavedCatalogFile(): Promise<SavedCatalog | null> {
+  try {
+    const outcome = await readFileSafeAsync(savedCatalogPath())
+    if (outcome.kind !== 'data') return null
+    const saved = asRecord(JSON.parse(outcome.data))
+    if (
+      saved?.version !== SAVED_CATALOG_VERSION ||
+      typeof saved.issuer !== 'string' ||
+      !Array.isArray(saved.items)
+    ) {
+      return null
+    }
+    return { issuer: saved.issuer, items: saved.items }
+  } catch {
+    return null
+  }
+}
+
+let catalogWrites: Promise<void> = Promise.resolve()
+
+async function writeSavedCatalog(contents: string): Promise<void> {
+  try {
+    await writeFileSafeAsync(savedCatalogPath(), contents)
+  } catch (err) {
+    console.warn('[catalog] could not save the workflow list:', err)
+  }
+}
+
+function saveCatalog(fetched: unknown[]): Promise<void> {
+  const languages = shownLanguages()
+  const items = fetched.flatMap((item) => savedFieldsOf(item, languages) ?? [])
+  const saved = { issuer: CLOUD_CONFIG.issuer, items }
+  savedCatalog = Promise.resolve(saved)
+  const contents = JSON.stringify({ version: SAVED_CATALOG_VERSION, ...saved })
+  catalogWrites = catalogWrites.then(() => writeSavedCatalog(contents))
+  return catalogWrites
+}
+
+async function savedCatalogFor(locale: string): Promise<ResolvedWorkflow[] | null> {
+  savedCatalog ??= readSavedCatalogFile()
+  const saved = await savedCatalog
+  if (saved?.issuer !== CLOUD_CONFIG.issuer) return null
+  const workflows = uniqueWorkflows(workflowsFrom(saved.items, locale))
+  return workflows.length > 0 ? workflows : null
+}
+
+async function fetchCatalogWorkflows(locale: string): Promise<ResolvedWorkflow[]> {
+  const items = await fetchCatalogItems()
+  const workflows = uniqueWorkflows(workflowsFrom(items, locale))
+  if (workflows.length > 0) void saveCatalog(items)
+  return workflows
 }
 
 interface CacheEntry {
@@ -337,10 +567,25 @@ function rememberListed(workflows: ResolvedWorkflow[]): void {
   for (const workflow of workflows) listedById.set(workflow.card.id, workflow)
 }
 
-function workflowCache(fetchWorkflows: (locale: string) => Promise<ResolvedWorkflow[]>) {
+function cardsOf(workflows: ResolvedWorkflow[]): CatalogWorkflow[] {
+  return workflows.map(({ card }) => card)
+}
+
+function workflowCache(
+  fetchWorkflows: (locale: string) => Promise<ResolvedWorkflow[]>,
+  savedWorkflows: (locale: string) => Promise<ResolvedWorkflow[] | null> = async () => null
+) {
   let cache: CacheEntry | null = null
   let inFlight: { locale: string; request: Promise<ResolvedWorkflow[]> } | null = null
   return {
+    async savedCards(locale: string): Promise<CatalogWorkflow[] | null> {
+      if (cache?.locale === locale) return cardsOf(cache.workflows)
+      const saved = await savedWorkflows(locale)
+      if (cache?.locale === locale) return cardsOf(cache.workflows)
+      if (!saved) return null
+      rememberListed(saved)
+      return cardsOf(saved)
+    },
     async cards(locale: string): Promise<CatalogWorkflow[]> {
       if (cache?.locale === locale && Date.now() - cache.loadedAt < CACHE_TTL_MS) {
         return cache.workflows.map(({ card }) => card)
@@ -354,9 +599,12 @@ function workflowCache(fetchWorkflows: (locale: string) => Promise<ResolvedWorkf
           if (inFlight?.request === request) cache = { locale, loadedAt: Date.now(), workflows }
           return workflows
         })
-        .catch((err: unknown) => {
+        .catch(async (err: unknown) => {
           if (cache?.locale === locale) return cache.workflows
-          throw err
+          const saved = await savedWorkflows(locale)
+          if (!saved) throw err
+          rememberListed(saved)
+          return saved
         })
         .finally(() => {
           if (inFlight?.request === request) inFlight = null
@@ -372,7 +620,7 @@ function workflowCache(fetchWorkflows: (locale: string) => Promise<ResolvedWorkf
 }
 
 const home = workflowCache(fetchHomeWorkflows)
-const catalog = workflowCache(fetchCatalogWorkflows)
+const catalog = workflowCache(fetchCatalogWorkflows, savedCatalogFor)
 
 export function listHomeWorkflows(locale: string): Promise<CatalogWorkflow[]> {
   return home.cards(locale)
@@ -380,6 +628,10 @@ export function listHomeWorkflows(locale: string): Promise<CatalogWorkflow[]> {
 
 export function listCatalogWorkflows(locale: string): Promise<CatalogWorkflow[]> {
   return catalog.cards(locale)
+}
+
+export function savedCatalogWorkflows(locale: string): Promise<CatalogWorkflow[] | null> {
+  return catalog.savedCards(locale)
 }
 
 export function listedWorkflow(id: string): ResolvedWorkflow | undefined {
@@ -394,4 +646,7 @@ export function _resetCatalogWorkflowsForTest(): void {
   home.reset()
   catalog.reset()
   listedById.clear()
+  savedCatalog = null
+  catalogWrites = Promise.resolve()
+  catalogPagesForgotten = false
 }
