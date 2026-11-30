@@ -9,7 +9,10 @@ DS's Motion page (`ds/motion.ts`).
 
 - **No lines.** No borders, strokes or dividers to separate things. Space
   and a fill do it. Exceptions: the title bar divider, the line above a
-  modal footer, and the divider between rows of one list card.
+  modal footer, the divider between rows of one list card, and the
+  Milestone 13 sidebar's hairline over the Builds group: 1px, the
+  foreground at 8%, inset to the rows' 12px padding, centred in main's
+  18px gap.
 - **Panels a step lighter.** A panel beside content (a sidebar, the asset
   view's details) is a fill a step lighter than what's behind it:
   `color-mix(in oklch, var(--color-base-foreground) 6%, var(--color-content-background))`,

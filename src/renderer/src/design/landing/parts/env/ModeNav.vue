@@ -4,10 +4,12 @@ import {
   AppWindow,
   BookOpen,
   Boxes,
+  Cloud,
   Compass,
   GraduationCap,
   Home,
   KeyRound,
+  Laptop,
   LayoutDashboard,
   Rocket,
   ScrollText,
@@ -20,7 +22,10 @@ import { ComfyAssets } from '../../mar/icons/comfyIcons'
 import Button from '../../ui/Button.vue'
 import Tooltip from '../../ui/Tooltip.vue'
 import { cn } from '../../ui/cn'
-import { go, isNewUser, proto, toast, type Mode, type Page } from '../../useProto'
+import { go, isNewUser, proto, recentInstances, toast, type Mode, type Page } from '../../useProto'
+import { envStatus } from './env'
+import { stateOf } from '../../mar/build/buildFacts'
+import { uninstalled } from '../../mar/build/homeRun'
 import { can } from '../../milestones'
 import { search } from '../../mar/search/search'
 import { openPageMenu } from '../../mar/shell/pageMenu'
@@ -92,7 +97,7 @@ const NAV = computed<Record<Mode, Item[]>>(() => ({
             : []),
           { page: 'assets' as Page, label: 'Assets', icon: ComfyAssets },
           // No builds to list: a new user before any install, or logged out.
-          ...((isNewUser.value && proto.fresh) || !proto.signedIn
+          ...(can.value.onboarding || (isNewUser.value && proto.fresh) || !proto.signedIn
             ? []
             : [
                 {
@@ -146,6 +151,22 @@ const TOUR_ANCHORS: Partial<Record<Page, string>> = {
 }
 const tourAnchor = (i: Item): string | undefined =>
   mode === 'create' && i.page ? TOUR_ANCHORS[i.page] : undefined
+
+const buildsGroupOn = computed(
+  () => mode === 'create' && can.value.onboarding && !omit.includes('Builds')
+)
+const buildRows = computed(() =>
+  recentInstances.value
+    .filter((i) => !i.deployment && !uninstalled.has(i.id))
+    .map((i) => ({
+      page: `environment:${i.id}` as Page,
+      label: stateOf(i).name,
+      icon: i.kind === 'cloud' ? Cloud : Laptop,
+      live: envStatus(i).live
+    }))
+)
+const buildsActive = computed(() => proto.activeTab === 'home' && proto.page === 'environments')
+const buildRowActive = (page: Page): boolean => proto.activeTab === 'home' && proto.page === page
 
 const railOn = computed(() => marPanelsOn.value && marNav.collapsed)
 
@@ -228,6 +249,67 @@ function open(i: Item): void {
           <SquareArrowOutUpRight v-if="i.href" :size="12" class="text-subtle-foreground" />
         </Button>
       </Tooltip>
+    </template>
+    <template v-if="buildsGroupOn">
+      <div
+        role="separator"
+        aria-orientation="horizontal"
+        class="mx-3 mt-2 mb-1.75 h-px shrink-0 bg-[color-mix(in_oklch,var(--color-base-foreground)_8%,transparent)]"
+      />
+      <div class="flex flex-col gap-1" data-testid="sidebar-builds-group">
+        <Tooltip
+          content="Builds"
+          side="right"
+          :delay="RAIL_TOOLTIP_DELAY_MS"
+          :disabled="!railTooltips"
+        >
+          <Button
+            variant="ghost"
+            :aria-current="buildsActive ? 'page' : undefined"
+            data-home-tour="all-builds"
+            :class="
+              cn(
+                'h-8 w-full justify-start gap-2.5 px-3 text-ui font-normal',
+                buildsActive && 'bg-secondary-background-hover text-base-foreground'
+              )
+            "
+            @click="open({ page: 'environments', label: 'Builds', icon: Server })"
+            @contextmenu="openPageMenu($event, 'Builds')"
+          >
+            <Server :size="15" />
+            <span class="sidebar-label text-left">Builds</span>
+          </Button>
+        </Tooltip>
+        <Tooltip
+          v-for="b in buildRows"
+          :key="b.page"
+          :content="b.label"
+          side="right"
+          :delay="RAIL_TOOLTIP_DELAY_MS"
+          :disabled="!railTooltips"
+        >
+          <Button
+            variant="ghost"
+            :aria-current="buildRowActive(b.page) ? 'page' : undefined"
+            :class="
+              cn(
+                'h-7 w-full justify-start gap-2.5 px-3 text-[12.5px]/5 font-normal text-subtle-foreground',
+                buildRowActive(b.page) && 'bg-secondary-background-hover text-base-foreground'
+              )
+            "
+            @click="open({ page: b.page, label: b.label, icon: b.icon })"
+          >
+            <span class="relative flex shrink-0">
+              <component :is="b.icon" :size="16" />
+              <span
+                v-if="b.live"
+                class="absolute -right-0.5 -bottom-0.5 size-2 rounded-full border-2 border-(--glyph-ring,var(--color-card-background)) bg-status-running"
+              />
+            </span>
+            <span class="sidebar-label truncate text-left">{{ b.label }}</span>
+          </Button>
+        </Tooltip>
+      </div>
     </template>
   </nav>
 </template>
