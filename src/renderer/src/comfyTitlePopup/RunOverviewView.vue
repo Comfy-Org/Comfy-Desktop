@@ -65,9 +65,15 @@ async function toggleFinished(): Promise<void> {
   finishedList.value?.scrollIntoView({ block: 'nearest' })
 }
 
+const ELAPSED_TICK_MS = 1000
+const ENDED_TICK_MS = 30_000
+
 const now = ref(Date.now())
 let ticker: ReturnType<typeof setInterval> | null = null
-const hasRunning = computed(() => props.overview.runs.some((run) => run.state === 'running'))
+const tickMs = computed<number | null>(() => {
+  if (props.overview.runs.some((run) => run.state === 'running')) return ELAPSED_TICK_MS
+  return finished.value.some((run) => run.endedAt) ? ENDED_TICK_MS : null
+})
 
 function stopTicker(): void {
   if (ticker) clearInterval(ticker)
@@ -75,11 +81,11 @@ function stopTicker(): void {
 }
 
 watch(
-  hasRunning,
-  (running) => {
+  tickMs,
+  (ms) => {
     stopTicker()
     now.value = Date.now()
-    if (running) ticker = setInterval(() => (now.value = Date.now()), 1000)
+    if (ms !== null) ticker = setInterval(() => (now.value = Date.now()), ms)
   },
   { immediate: true }
 )
