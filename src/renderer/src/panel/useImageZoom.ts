@@ -24,6 +24,7 @@ interface Drag {
 }
 
 const MAX_ZOOM = 8
+const MIN_ZOOM = 0.5
 const WHEEL_SPEED = 0.002
 const PINCH_SPEED = 0.01
 const KEY_FACTOR = 1.25
@@ -103,6 +104,7 @@ export function useImageZoom(
   function fit(smooth = false): void {
     animate.value = smooth
     chosen.value = null
+    drag.value = null
   }
 
   function zoomTo(next: number, at: Point = center(), smooth = false): void {
@@ -112,17 +114,20 @@ export function useImageZoom(
     const imageY = (at.y - current.y) / current.scale
     animate.value = smooth
     chosen.value = placed(next, at.x - imageX * next, at.y - imageY * next)
+    drag.value = null
   }
 
   function zoomBy(factor: number, at: Point = center(), smooth = false): void {
     const current = view.value
     if (!current) return
     const next = current.scale * factor
-    if (factor < 1 && next <= fitScale.value + FIT_TOLERANCE) {
+    const atOrAboveFit = current.scale >= fitScale.value - FIT_TOLERANCE
+    if (factor < 1 && atOrAboveFit && next <= fitScale.value + FIT_TOLERANCE) {
       fit(smooth)
       return
     }
-    zoomTo(clamp(next, fitScale.value, Math.max(MAX_ZOOM, fitScale.value)), at, smooth)
+    const floor = Math.min(fitScale.value, MIN_ZOOM)
+    zoomTo(clamp(next, floor, Math.max(MAX_ZOOM, fitScale.value)), at, smooth)
   }
 
   function onWheel(event: WheelEvent): void {

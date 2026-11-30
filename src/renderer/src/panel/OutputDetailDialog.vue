@@ -337,6 +337,7 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
               type="button"
               variant="secondary"
               size="md"
+              :disabled="!zoomer.view.value"
               class="min-w-20 justify-between gap-1.5 px-3 text-[13px]/5 tabular-nums"
               :aria-label="t('assets.detail.zoomLevel', { level: zoomLabel })"
               data-testid="output-detail-zoom"

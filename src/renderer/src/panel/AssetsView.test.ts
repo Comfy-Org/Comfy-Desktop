@@ -2331,6 +2331,63 @@ describe('AssetsView image zoom', () => {
     expect(viewer()).toBeNull()
   })
 
+  async function chooseZoom(label: string): Promise<void> {
+    viewer()!
+      .querySelector<HTMLElement>('[data-testid="output-detail-zoom"]')!
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flushPromises()
+    const choice = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(
+      (item) => item.textContent?.trim() === label
+    )
+    expect(choice, `the zoom menu offers ${label}`).toBeDefined()
+    choice!.click()
+    await flushPromises()
+  }
+
+  it('keeps a small picture at the 50% chosen in the menu when zooming out with minus or the wheel', async () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"/>'
+    const wrapper = await mountAssets([
+      asset('small', 'small.svg', 'image', {
+        previewUrl: `data:image/svg+xml,${encodeURIComponent(svg)}`
+      })
+    ])
+    await wrapper.get('[data-testid="asset-open-small"]').trigger('click')
+    await flushPromises()
+    await vi.waitFor(() => expect(image().style.transform).toContain('scale(1)'))
+
+    await chooseZoom('50%')
+    expect(zoomLabel()).toBe('50%')
+
+    await press('-')
+    expect(zoomLabel(), 'minus does not jump the picture up to Fit').toBe('50%')
+    const middle = spotOnStage(0.5, 0.5)
+    await wheel(middle.x, middle.y, 400)
+    expect(zoomLabel(), 'the wheel does not jump the picture up to Fit').toBe('50%')
+  })
+
+  it('keeps Fit when zero is pressed in the middle of a drag', async () => {
+    const wrapper = await mountAssets([bigPicture('big')])
+    await openBig(wrapper)
+    const middle = spotOnStage(0.5, 0.5)
+    await doubleClick(middle.x, middle.y)
+    expect(zoomLabel()).toBe('100%')
+
+    const pointer = { pointerId: 1, button: 0, bubbles: true, cancelable: true }
+    stage().dispatchEvent(
+      new PointerEvent('pointerdown', { ...pointer, clientX: middle.x, clientY: middle.y })
+    )
+    await press('0')
+    expect(zoomLabel()).toBe('Fit')
+    stage().dispatchEvent(
+      new PointerEvent('pointermove', { ...pointer, clientX: middle.x - 40, clientY: middle.y })
+    )
+    await flushPromises()
+    expect(zoomLabel(), 'moving the pointer does not bring the old zoom back').toBe('Fit')
+    stage().dispatchEvent(
+      new PointerEvent('pointerup', { ...pointer, clientX: middle.x - 40, clientY: middle.y })
+    )
+  })
+
   it('leaves a video, a sound and a 3D file alone on wheel, drag, double-click and zoom keys', async () => {
     const wrapper = await mountAssets([
       asset('/out/surfer.mp4', 'surfer.mp4', 'video', { previewUrl: 'comfy-output://surfer' }),
