@@ -183,7 +183,7 @@ internal `m=8.5`. "Tweak" means it is in the UI Playground to compare.
 
 Each problem is stated once, with one way out.
 
-- **E1 · Offline at first launch:** the offline note sits in a tray that slides out from behind Try again, and the install retries on its own once back online.
+- **E1 · Offline at first launch:** one grey bar with the offline note and Try again inside it, with padding around the button; the install retries on its own once back online.
 - **E2 · Download fails:** Try again. The Cloud button says what happens next: Log in to run on Cloud, Get credits, or Pick another build.
 - **E3 · Disk full:** one warning card, "Not enough space · Needs N GB more".
   - Choose another drive is the primary; Free up space opens the list of models to remove inside the card.
