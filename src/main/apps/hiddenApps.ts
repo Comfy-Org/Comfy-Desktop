@@ -32,6 +32,7 @@ const REFUSED_STATUSES: ReadonlySet<number> = new Set([401, 403])
 const NO_ROUTE_STATUS = 404
 const MISSING_PAGE_STATUSES: ReadonlySet<number> = new Set([404, 410])
 const PICTURE_PATH = /^\/staff-apps\/[0-9a-f-]{36}\/picture\/[0-9a-f-]{36}$/i
+// eslint-disable-next-line desktop/product-link-utm
 const HUB_ORIGIN = 'https://comfy.org'
 const HUB_PAGE_PATH = /^\/hub(?:\/[A-Za-z0-9_-][A-Za-z0-9._-]*)+\/?$/
 const MAX_HUB_PAGE_LENGTH = 300

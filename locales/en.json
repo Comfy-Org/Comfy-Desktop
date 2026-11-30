@@ -1087,6 +1087,8 @@
     "generalSection": "General",
     "startPage": "Start page",
     "startPageDescription": "The page a new Desktop window opens on.",
+    "openComfyInNewWindow": "Open ComfyUI in a new window",
+    "openComfyInNewWindowDescription": "When off, ComfyUI opens in this window instead.",
     "confirmBeforeClosingWindow": "Confirm before closing a window",
     "confirmBeforeClosingWindowDescription": "Ask before closing a window when that stops ComfyUI or quits Comfy Desktop.",
     "warnBeforeRunningMultipleInstances": "Warn before running multiple builds",
@@ -1930,11 +1932,11 @@
       "instanceCountLabel": "INSTANCES",
       "loadError": "Couldn't load workspaces. Retry",
       "refresh": "Refresh workspaces",
-      "promoteToWorkspace": "Upload build",
-      "promoteToWorkspaceHint": "Upload this build to Comfy Developer Platform.",
+      "promoteToWorkspace": "Deploy to Cloud",
+      "promoteToWorkspaceHint": "Run this build on Comfy Cloud.",
       "readMore": "Read more",
       "promoting": "Creating…",
-      "promoteFailedTitle": "Could not upload build",
+      "promoteFailedTitle": "Could not deploy to Cloud",
       "promoteFailedMessage": "Could not create a draft in Comfy Developer Platform."
     },
     "workspaceMenu": {
@@ -1955,6 +1957,32 @@
     "build": {
       "version": "Build v{version}",
       "loadError": "Couldn't load builds. Retry"
+    },
+    "deployToCloud": {
+      "title": "Run this build on Comfy Cloud",
+      "body": "Deploy your local setup to Comfy Cloud with your custom nodes and models.",
+      "points": [
+        "Bring your custom nodes and models",
+        "Run on powerful cloud GPUs",
+        "Pay only while your GPU workers are up, plus storage"
+      ],
+      "note": "Your custom node and model names are shared with Comfy Cloud to set this up.",
+      "readDocs": "Read the docs",
+      "setUpManually": "Set up manually",
+      "useAgent": "Use your agent",
+      "openInClaude": "Open in Claude",
+      "openInCodex": "Open in Codex",
+      "copyPrompt": "Copy prompt",
+      "copied": "Copied",
+      "agentFailedTitle": "Could not open your agent",
+      "agentFailedMessage": "Copy the prompt instead, and paste it into your coding agent.",
+      "copyFailedTitle": "Could not copy the prompt",
+      "copyFailedMessage": "Try again, or set up manually.",
+      "prepareFailedTitle": "Could not get the build ready",
+      "prepareFailedMessage": "Desktop could not take a snapshot of this build. Try again, or set up manually.",
+      "preparing": "Taking a snapshot…",
+      "play": "Play",
+      "pause": "Pause"
     }
   },
   "errors": {

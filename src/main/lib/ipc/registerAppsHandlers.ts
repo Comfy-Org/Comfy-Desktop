@@ -55,6 +55,7 @@ import type {
 } from '../../../types/ipc'
 import { cloudAuthEvents } from '../cloudAuthEvents'
 import { tryOpenExternalUrl } from '../openExternal'
+import { productLink } from '../../../shared/productLink'
 import { sendSurveyResponse } from '../telemetry'
 
 const APP_REQUEST_SURVEY_ID = '01a1f22e-d672-0000-a5ce-85d8a1d81406'
@@ -78,7 +79,7 @@ async function openHiddenAppDraft(appId: unknown): Promise<DraftAppRequest | nul
 
 async function openHiddenAppHubPage(appId: unknown): Promise<boolean> {
   const hubPage = await hubPageForHiddenApp(appId).catch(() => null)
-  return hubPage ? tryOpenExternalUrl(hubPage) : false
+  return hubPage ? tryOpenExternalUrl(productLink(hubPage, 'hidden_apps_hub_page')) : false
 }
 
 function dropHiddenApps(): void {
