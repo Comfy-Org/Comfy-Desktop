@@ -293,22 +293,6 @@ describe('RunOverviewView', () => {
     }
   })
 
-  it('keeps the time of rows without Stop in line with rows that have it', () => {
-    const view = mountOverview([
-      { ...SWAP, ...CLOUD, id: 's1', state: 'running', canStop: true, startedAt: 1 },
-      { ...CUTOUT, ...MY_COMFY, id: 'c1', state: 'running', startedAt: 1 }
-    ])
-
-    expect(view.findAll('[data-testid="run-overview-stop"]')).toHaveLength(1)
-    expect(view.findAll('[data-testid="run-overview-stop-space"]')).toHaveLength(1)
-  })
-
-  it('leaves no Stop space when no run can stop', () => {
-    const view = mountOverview()
-
-    expect(view.findAll('[data-testid="run-overview-stop-space"]')).toHaveLength(0)
-  })
-
   it('speaks Chinese when Desktop does', () => {
     const view = mountOverview(runs, 'zh')
 

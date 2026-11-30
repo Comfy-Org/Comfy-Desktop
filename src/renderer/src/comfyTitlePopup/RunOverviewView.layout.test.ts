@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 
@@ -77,5 +77,52 @@ describe('RunOverviewView layout', () => {
 
     expect(timeRights).toHaveLength(2)
     expect(Math.abs((timeRights[0] ?? 0) - (timeRights[1] ?? 0))).toBeLessThan(1)
+  })
+
+  function mountStoppable(): VueWrapper {
+    const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
+    wrapper = mount(RunOverviewView, {
+      props: {
+        overview: {
+          runs: [{ ...SWAP, ...CLOUD, id: 's1', state: 'running', canStop: true, startedAt: 1 }],
+          apps: []
+        }
+      },
+      attachTo: document.body,
+      global: { plugins: [i18n] }
+    })
+    return wrapper
+  }
+
+  const stopShown = (view: VueWrapper): boolean =>
+    getComputedStyle(view.get('[data-testid="run-overview-stop-action"]').element).display !==
+    'none'
+
+  it('hides Stop until the row has focus, like the downloads pop-up', async () => {
+    const view = mountStoppable()
+
+    expect(stopShown(view)).toBe(false)
+
+    view.get<HTMLElement>('[data-testid="run-overview-run"]').element.focus()
+    await nextFrames()
+
+    expect(stopShown(view)).toBe(true)
+    expect(
+      getComputedStyle(view.get('[data-testid="run-overview-stop"]').element).backgroundColor
+    ).not.toBe('rgba(0, 0, 0, 0)')
+  })
+
+  it('keeps Stop in view while the row says the run did not stop', async () => {
+    vi.useFakeTimers()
+    try {
+      const view = mountStoppable()
+      await view.get('[data-testid="run-overview-stop"]').trigger('click')
+      await vi.advanceTimersByTimeAsync(5000)
+      view.get<HTMLElement>('[data-testid="run-overview-stop"]').element.blur()
+
+      expect(stopShown(view)).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

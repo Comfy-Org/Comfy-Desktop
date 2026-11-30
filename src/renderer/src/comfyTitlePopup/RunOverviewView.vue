@@ -125,9 +125,6 @@ function stop(run: TitleBarRun): void {
 
 const isStopping = (run: TitleBarRun): boolean => stopping.value.has(runKey(run))
 const didNotStop = (run: TitleBarRun): boolean => stopFailed.value.has(runKey(run))
-const reserveStopSpace = computed(() =>
-  places.value.some(({ runs }) => runs.some((run) => run.canStop))
-)
 const finishedList = useTemplateRef<HTMLElement>('finishedList')
 
 async function toggleFinished(): Promise<void> {
@@ -228,7 +225,7 @@ function progressWidth(run: TitleBarRun): string {
           <li
             v-for="run in place.runs"
             :key="runKey(run)"
-            class="relative flex items-center border-t border-solid border-border first:border-t-0 hover:bg-card-hover/80"
+            class="group relative flex items-center border-t border-solid border-border first:border-t-0 focus-within:bg-card-hover/80 hover:bg-card-hover/80"
           >
             <RunOverviewRow
               :app-title="run.appTitle"
@@ -261,25 +258,24 @@ function progressWidth(run: TitleBarRun): string {
                 }}</span>
               </template>
             </RunOverviewRow>
-            <Button
+            <div
               v-if="run.canStop"
-              variant="muted-textonly"
-              size="icon"
-              class="mr-1.5 shrink-0"
-              :disabled="isStopping(run)"
-              :aria-label="t('runOverview.stopRun', { app: run.appTitle })"
-              :title="t('runOverview.stopRun', { app: run.appTitle })"
-              data-testid="run-overview-stop"
-              @click="stop(run)"
+              class="mr-2.5 shrink-0 items-center"
+              :class="didNotStop(run) ? 'flex' : 'hidden group-focus-within:flex group-hover:flex'"
+              data-testid="run-overview-stop-action"
             >
-              <Square :size="12" fill="currentColor" aria-hidden="true" />
-            </Button>
-            <span
-              v-else-if="reserveStopSpace"
-              class="mr-1.5 size-8 shrink-0"
-              aria-hidden="true"
-              data-testid="run-overview-stop-space"
-            />
+              <Button
+                variant="secondary"
+                size="icon"
+                :disabled="isStopping(run)"
+                :aria-label="t('runOverview.stopRun', { app: run.appTitle })"
+                :title="t('runOverview.stopRun', { app: run.appTitle })"
+                data-testid="run-overview-stop"
+                @click="stop(run)"
+              >
+                <Square :size="16" fill="currentColor" aria-hidden="true" />
+              </Button>
+            </div>
             <span
               v-if="run.state === 'running' && run.progress !== undefined"
               class="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-secondary"
