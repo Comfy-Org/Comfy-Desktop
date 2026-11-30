@@ -160,9 +160,7 @@ describe('Use your agent', () => {
       expect(prompt).toContain('comfy skills show comfy-build')
       expect(prompt).toContain('Build name: "My \\"Flux\\" build"')
       expect(prompt).toContain('Install folder: "/Users/me/ComfyUI-Installs/My Flux build"')
-      expect(prompt).toContain(
-        'Snapshot: "/Users/me/ComfyUI-Installs/My Flux build/.launcher/snapshots/s.json"'
-      )
+      expect(prompt).toContain('Snapshot, inside the install folder: ".launcher/snapshots/s.json"')
       expect(prompt).toContain('Comfy Cloud workspace: "Studio Team" (id "ws-team")')
     }
   )

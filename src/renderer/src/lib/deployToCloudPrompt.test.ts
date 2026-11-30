@@ -91,6 +91,14 @@ describe('deployToCloudPrompt', () => {
 
     expect(prompt).toContain('run comfy cloud status and check the CLI is using that workspace')
     expect(prompt).toContain('stop and tell me')
+    for (const override of [
+      'COMFY_BUILDER_TOKEN',
+      'COMFY_BUILDER_URL',
+      'COMFY_CLOUD_API_KEY',
+      'COMFY_API_KEY'
+    ]) {
+      expect(prompt).toContain(override)
+    }
   })
 
   it('keeps a workspace name on one line', () => {
@@ -115,5 +123,27 @@ describe('deployToCloudPrompt', () => {
     )
 
     expect(`claude://code/new?q=${encodeURIComponent(prompt)}`.length).toBeLessThanOrEqual(2048)
+  })
+
+  it('names the snapshot inside the install folder by its place there', () => {
+    const prompt = deployToCloudPrompt(
+      { name: 'b', installPath: 'C:\\Comfy\\Flux' },
+      { ...handoff, snapshotPath: 'C:\\Comfy\\Flux\\.launcher\\snapshots\\s.json' }
+    )
+
+    expect(lineStarting(prompt, 'Snapshot')).toBe(
+      'Snapshot, inside the install folder: ".launcher\\\\snapshots\\\\s.json"'
+    )
+  })
+
+  it('names the whole snapshot path when it is only beside a folder with a similar name', () => {
+    const prompt = deployToCloudPrompt(
+      { name: 'b', installPath: '/Users/me/Flux' },
+      { ...handoff, snapshotPath: '/Users/me/Flux2/.launcher/snapshots/s.json' }
+    )
+
+    expect(lineStarting(prompt, 'Snapshot')).toBe(
+      'Snapshot: "/Users/me/Flux2/.launcher/snapshots/s.json"'
+    )
   })
 })
