@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { ArrowUpRight, ChevronRight } from 'lucide-vue-next'
+import { ArrowUpRight, ChevronRight, Plus } from 'lucide-vue-next'
 import { useResizeObserver } from '@vueuse/core'
 import MarSeg from '../pages/MarSeg.vue'
 import { reducedMotion } from '../userStates/examples'
@@ -13,7 +13,9 @@ const {
   tabs = [],
   leaving = false,
   heading = '',
-  corner = false
+  corner = false,
+  active = '',
+  addCard
 } = defineProps<{
   items: ArcItem[]
   allLabel?: string
@@ -22,8 +24,10 @@ const {
   leaving?: boolean
   heading?: string
   corner?: boolean
+  active?: string
+  addCard?: { id: string; label: string; does?: string }
 }>()
-const emit = defineEmits<{ all: []; heading: [] }>()
+const emit = defineEmits<{ all: []; heading: []; hover: [id: string]; add: [] }>()
 const tab = defineModel<string>('tab', { default: '' })
 
 const DRAG_THRESHOLD = 6
@@ -31,6 +35,9 @@ const isClip = (src: string): boolean => /^data:video|\.(mp4|webm|mov)(\?|#|$)/i
 
 const track = ref<HTMLElement>()
 const slides = ref<HTMLElement[]>([])
+const addSlide = ref<HTMLElement>()
+const cards = (): HTMLElement[] =>
+  addSlide.value ? [...slides.value, addSlide.value] : slides.value
 const atStart = ref(true)
 const atEnd = ref(false)
 const hovered = ref<string>()
@@ -50,7 +57,7 @@ function slideStarts(): number[] {
   const el = track.value
   if (!el) return []
   const origin = el.getBoundingClientRect().left - el.scrollLeft
-  return slides.value.map((s) => s.getBoundingClientRect().left - origin)
+  return cards().map((s) => s.getBoundingClientRect().left - origin)
 }
 
 function page(dir: 1 | -1): void {
@@ -61,15 +68,16 @@ function page(dir: 1 | -1): void {
   const right = left + el.clientWidth
   const to =
     dir === 1
-      ? (starts.find((x, i) => x > left + 2 && x + (slides.value[i]?.offsetWidth ?? 0) > right) ??
+      ? (starts.find((x, i) => x > left + 2 && x + (cards()[i]?.offsetWidth ?? 0) > right) ??
         el.scrollWidth)
       : (starts.find((x) => x >= left - el.clientWidth - 2) ?? 0)
   el.scrollTo({ left: to, behavior: behavior() })
 }
 
 function step(from: number, dir: 1 | -1): void {
-  const i = Math.max(0, Math.min(items.length - 1, from + dir))
-  const target = slides.value[i]
+  const all = cards()
+  const i = Math.max(0, Math.min(all.length - 1, from + dir))
+  const target = all[i]
   if (!target) return
   target.focus({ preventScroll: true })
   target.scrollIntoView({ behavior: behavior(), block: 'nearest', inline: 'nearest' })
@@ -79,7 +87,7 @@ function onKey(e: KeyboardEvent): void {
   if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
   e.preventDefault()
   const dir = e.key === 'ArrowRight' ? 1 : -1
-  const at = slides.value.indexOf(e.target as HTMLElement)
+  const at = cards().indexOf(e.target as HTMLElement)
   if (at >= 0) step(at, dir)
   else page(dir)
 }
@@ -124,6 +132,10 @@ function open(x: ArcItem): void {
   if (moved) return
   x.open()
 }
+function add(): void {
+  if (moved) return
+  emit('add')
+}
 
 function setPlaying(slide: HTMLElement, on: boolean): void {
   const video = slide.querySelector('video')
@@ -136,12 +148,22 @@ function setPlaying(slide: HTMLElement, on: boolean): void {
 }
 function enter(x: ArcItem, e: Event): void {
   hovered.value = x.id
+  emit('hover', x.id)
   setPlaying(e.currentTarget as HTMLElement, true)
 }
 function leave(x: ArcItem, e: Event): void {
   if (hovered.value === x.id) hovered.value = undefined
   setPlaying(e.currentTarget as HTMLElement, false)
 }
+
+watch(
+  () => active,
+  (id) => {
+    const at = items.findIndex((x) => x.id === id)
+    const target = at >= 0 ? slides.value[at] : id && id === addCard?.id ? addSlide.value : null
+    target?.scrollIntoView({ behavior: behavior(), block: 'nearest', inline: 'nearest' })
+  }
+)
 
 const ids = computed(() => items.map((x) => x.id).join('|'))
 watch(ids, async () => {
@@ -196,6 +218,7 @@ watch(ids, async () => {
         ref="slides"
         type="button"
         class="mar-strip-slide"
+        :class="active === x.id && 'is-active'"
         :aria-label="`Open ${x.label}: ${x.does}`"
         @click="open(x)"
         @pointerenter="enter(x, $event)"
@@ -242,6 +265,25 @@ watch(ids, async () => {
         <span v-else class="mar-strip-text">
           <span class="mar-strip-title">{{ x.label }}</span>
           <span v-if="x.does" class="mar-strip-does">{{ x.does }}</span>
+        </span>
+      </button>
+      <button
+        v-if="addCard"
+        ref="addSlide"
+        type="button"
+        class="mar-strip-slide mar-strip-add"
+        :class="active === addCard.id && 'is-active'"
+        :aria-label="addCard.does ? `${addCard.label}: ${addCard.does}` : addCard.label"
+        @click="add"
+        @pointerenter="emit('hover', addCard.id)"
+        @focus="emit('hover', addCard.id)"
+      >
+        <Plus :size="22" class="mar-strip-add-plus" aria-hidden="true" />
+        <span class="mar-strip-name">
+          <span class="mar-strip-name-title" :class="addCard.does && 'has-does'">{{
+            addCard.label
+          }}</span>
+          <span v-if="addCard.does" class="mar-strip-name-does">{{ addCard.does }}</span>
         </span>
       </button>
     </div>
@@ -291,7 +333,7 @@ watch(ids, async () => {
   pointer-events: none;
   transition: scale 500ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.mar-strip-slide:is(:hover, :focus-visible) :is(img, video) {
+.mar-strip-slide:is(:hover, :focus-visible, .is-active) :is(img, video) {
   scale: 1.03;
 }
 @property --strip-sweep {
@@ -374,7 +416,7 @@ watch(ids, async () => {
   .mar-strip-slide .mar-strip-after {
     transition: none;
   }
-  .mar-strip-slide:is(:hover, :focus-visible) :is(img, video) {
+  .mar-strip-slide:is(:hover, :focus-visible, .is-active) :is(img, video) {
     scale: 1;
   }
   .mar-strip-track {
@@ -411,7 +453,7 @@ watch(ids, async () => {
     opacity 300ms cubic-bezier(0.22, 1, 0.36, 1),
     scale 300ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.mar-strip-slide:is(:hover, :focus-visible) .mar-strip-cta {
+.mar-strip-slide:is(:hover, :focus-visible, .is-active) .mar-strip-cta {
   opacity: 1;
   scale: 1;
   transition-delay: 100ms;
@@ -449,12 +491,29 @@ watch(ids, async () => {
     opacity 300ms cubic-bezier(0.22, 1, 0.36, 1),
     translate 300ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.mar-strip-slide:is(:hover, :focus-visible) .mar-strip-name-title.has-does {
+.mar-strip-slide:is(:hover, :focus-visible, .is-active) .mar-strip-name-title.has-does {
   translate: 0 -18px;
 }
-.mar-strip-slide:is(:hover, :focus-visible) .mar-strip-name-does {
+.mar-strip-slide:is(:hover, :focus-visible, .is-active) .mar-strip-name-does {
   opacity: 1;
   translate: 0 0;
+}
+.mar-strip-add-plus {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  color: var(--color-muted-foreground);
+  translate: -50% -50%;
+  transition: color 160ms ease;
+}
+.mar-strip-add:is(:hover, :focus-visible, .is-active) .mar-strip-add-plus {
+  color: var(--color-base-foreground);
+}
+.mar-strip-add .mar-strip-name {
+  color: var(--color-base-foreground);
+}
+.mar-strip-add .mar-strip-name-does {
+  color: var(--color-muted-foreground);
 }
 @media (prefers-reduced-motion: reduce) {
   .mar-strip-cta,
@@ -477,6 +536,14 @@ watch(ids, async () => {
   outline: none;
   cursor: pointer;
   scroll-snap-align: start;
+}
+:root .proto-ui.proto-ui.proto-ui .mar-strip-slide.mar-strip-add {
+  border: 1px dashed color-mix(in oklch, var(--color-base-foreground) 22%, transparent);
+  background: transparent;
+  transition: border-color 160ms ease;
+}
+:root .proto-ui.proto-ui.proto-ui .mar-strip-slide.mar-strip-add:is(:hover, .is-active) {
+  border-color: color-mix(in oklch, var(--color-base-foreground) 40%, transparent);
 }
 :root .proto-ui.proto-ui.proto-ui .mar-strip-track.is-dragging .mar-strip-slide {
   cursor: grabbing;

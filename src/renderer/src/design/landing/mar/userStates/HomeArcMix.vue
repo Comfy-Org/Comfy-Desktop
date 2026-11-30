@@ -10,7 +10,14 @@ import ScrollRow from '../../ui/ScrollRow.vue'
 import SectionHeader from '../../ui/SectionHeader.vue'
 import WorkflowCard from '../WorkflowCard.vue'
 import MarSeg from '../pages/MarSeg.vue'
-import { ARC_TEMPLATES, arcApps, interleave, type ArcItem } from './arcItems'
+import {
+  ARC_TEMPLATES,
+  FEATURED,
+  FEATURED_TEMPLATES,
+  arcApps,
+  interleave,
+  type ArcItem
+} from './arcItems'
 import { homeArcMix } from './homeArcMix'
 import { exploreStart } from '../explore/exploreStart'
 import { exploreRows } from '../home/exploreRows'
@@ -24,8 +31,6 @@ const { full = false } = defineProps<{ full?: boolean }>()
  * layout picked in UI Playground › Apps and templates. The arc keeps a featured
  * set (about ten); everything else is one click away in Explore.
  */
-const FEATURED = 12
-
 const kind = ref<'apps' | 'templates'>('templates')
 const KINDS: { value: 'apps' | 'templates'; label: string }[] = [
   { value: 'templates', label: 'Workflows' },
@@ -73,7 +78,6 @@ const exploreTabs = computed(() => full && mix.value === 'tabs')
 const twoRows = computed(
   () => exploreTabs.value && can.value.onboarding && exploreRows.id === 'rows'
 )
-const FEATURED_TEMPLATES = ARC_TEMPLATES.slice(0, FEATURED)
 const FEATURED_APPS = ARC_APPS.slice(0, FEATURED)
 
 const allLabel = computed(() => {
