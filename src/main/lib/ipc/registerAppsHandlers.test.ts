@@ -29,7 +29,14 @@ const mocks = vi.hoisted(() => ({
   ready: [] as { id: string; title: string }[],
   noteAppPageRunning: vi.fn(),
   noteAppPageRuns: vi.fn(),
-  reportedRunPages: [] as { appId: string; title: string; page: unknown; runs: unknown[] }[],
+  askPageToStopRun: vi.fn(),
+  runsPopupWindowKey: null as number | null,
+  reportedRunPages: [] as {
+    appId: string
+    title: string
+    page: unknown
+    runs: unknown[]
+  }[],
   reportedRunsListeners: [] as ((windowKey: number) => void)[],
   pageBuildId: vi.fn((_page: unknown): string | null => 'build-1'),
   usableLocalBuilds: vi.fn(async () => [{ id: 'build-1', name: 'My ComfyUI' }]),
@@ -63,6 +70,7 @@ vi.mock('../../apps/appPageView', () => ({
   hideAppPage: vi.fn(),
   noteAppPageRunning: mocks.noteAppPageRunning,
   noteAppPageRuns: mocks.noteAppPageRuns,
+  askPageToStopRun: mocks.askPageToStopRun,
   onReportedRunsChanged: (listener: (windowKey: number) => void) => {
     mocks.reportedRunsListeners.push(listener)
     return () => {}
@@ -100,6 +108,7 @@ vi.mock('../../popups/titlePopup', () => ({
   openRunningAppsMenu: mocks.openRunningAppsMenu,
   openRunsPopup: mocks.openRunsPopup,
   refreshRunsPopup: mocks.refreshRunsPopup,
+  runsPopupWindowKey: () => mocks.runsPopupWindowKey,
   titlePopupOpens: (windowKey: number) => mocks.popupOpens.get(windowKey) ?? 0
 }))
 vi.mock('../../apps/draftApps', () => ({
@@ -512,6 +521,7 @@ describe('runs of apps kept open', () => {
     mocks.reportedRunPages = []
     mocks.reportedRunsListeners = []
     mocks.runsPopupOpen = false
+    mocks.runsPopupWindowKey = null
     mocks.popupOpens.clear()
     mocks.titleBarEntry = {
       id: 7,
@@ -620,6 +630,16 @@ describe('runs of apps kept open', () => {
     ])
   })
 
+  it('passes Stop on to the app page only from an open run overview', () => {
+    listener('comfy-titlepopup:stop-run')({ sender: {} }, 4, 'r1')
+    expect(mocks.askPageToStopRun).not.toHaveBeenCalled()
+
+    mocks.runsPopupWindowKey = 7
+    listener('comfy-titlepopup:stop-run')({ sender: {} }, 4, 'r1')
+
+    expect(mocks.askPageToStopRun).toHaveBeenCalledExactlyOnceWith(7, 4, 'r1')
+  })
+
   it('takes a run list only from an app page', () => {
     const sender = {}
     const runs = [{ id: 'a', where: 'cloud', state: 'running' }]
@@ -632,8 +652,14 @@ describe('runs of apps kept open', () => {
   })
 
   describe('when app pages report their runs', () => {
-    const CLOUD_RUN = { id: 'c1', where: 'cloud', state: 'running', step: 'Swapping the face' }
-    const LOCAL_RUN = { id: 'l1', where: 'local', state: 'queued', ahead: 1 }
+    const CLOUD_RUN = {
+      id: 'c1',
+      lifeId: 4,
+      where: 'cloud',
+      state: 'running',
+      step: 'Swapping the face'
+    }
+    const LOCAL_RUN = { id: 'l1', lifeId: 5, where: 'local', state: 'queued', ahead: 1 }
 
     beforeEach(() => {
       mocks.running = [REMOVE_BACKGROUND, HDR]
