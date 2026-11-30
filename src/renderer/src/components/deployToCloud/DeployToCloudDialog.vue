@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Check, ChevronDown, Copy, Info, Play, SquareArrowOutUpRight, X } from '@lucide/vue'
+import {
+  Check,
+  ChevronDown,
+  Copy,
+  Info,
+  Loader2,
+  Play,
+  SquareArrowOutUpRight,
+  X
+} from '@lucide/vue'
 import Button from '@comfyorg/design-system/button/Button'
 import Menu from '@comfyorg/design-system/menu/Menu'
 import MenuItem from '@comfyorg/design-system/menu/MenuItem'
@@ -10,7 +19,7 @@ import DesktopDialogSurface from '../ui/DesktopDialogSurface.vue'
 import AgentMark from './AgentMark.vue'
 import AgentMarks from './AgentMarks.vue'
 import { MODAL_TITLE_CLASS } from '../../lib/modalTitle'
-import { useDeployToCloud } from '../../composables/useDeployToCloud'
+import { useDeployToCloud, type HandoffOutcome } from '../../composables/useDeployToCloud'
 import { useModal } from '../../composables/useModal'
 import type { AgentApp, Installation } from '../../types/ipc'
 
@@ -33,6 +42,7 @@ const points = computed<string[]>(() => {
 })
 
 const copied = ref(false)
+const preparing = ref(false)
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
 
 function clearCopied(): void {
@@ -46,6 +56,7 @@ watch(
   target,
   () => {
     opening += 1
+    preparing.value = false
     clearCopied()
   },
   { flush: 'sync' }
@@ -67,13 +78,29 @@ function pickSetUpManually(): void {
   void setUpManually(inst)
 }
 
-async function pickAgent(app: AgentApp): Promise<void> {
+async function runHandoff(
+  deliver: (inst: Installation) => Promise<HandoffOutcome>
+): Promise<HandoffOutcome | null> {
   const inst = target.value
-  if (!inst) return
+  if (!inst || preparing.value) return null
   const openedAt = opening
-  const opened = await openAgent(app, inst)
-  if (!stillShowing(inst, openedAt)) return
-  if (opened) return close()
+  preparing.value = true
+  const outcome = await deliver(inst)
+  if (!stillShowing(inst, openedAt)) return null
+  preparing.value = false
+  if (outcome.kind === 'not-prepared') {
+    await modal.alert({
+      title: t('devPlatform.deployToCloud.prepareFailedTitle'),
+      message: outcome.message
+    })
+  }
+  return outcome
+}
+
+async function pickAgent(app: AgentApp): Promise<void> {
+  const outcome = await runHandoff((inst) => openAgent(app, inst))
+  if (outcome?.kind === 'done') return close()
+  if (outcome?.kind !== 'failed') return
   await modal.alert({
     title: t('devPlatform.deployToCloud.agentFailedTitle'),
     message: t('devPlatform.deployToCloud.agentFailedMessage')
@@ -81,18 +108,15 @@ async function pickAgent(app: AgentApp): Promise<void> {
 }
 
 async function pickCopyPrompt(): Promise<void> {
-  const inst = target.value
-  if (!inst) return
-  const openedAt = opening
-  const copiedPrompt = await copyPrompt(inst)
-  if (!stillShowing(inst, openedAt)) return
-  if (!copiedPrompt) {
+  const outcome = await runHandoff(copyPrompt)
+  if (outcome?.kind === 'failed') {
     await modal.alert({
       title: t('devPlatform.deployToCloud.copyFailedTitle'),
       message: t('devPlatform.deployToCloud.copyFailedMessage')
     })
     return
   }
+  if (outcome?.kind !== 'done') return
   clearCopied()
   copied.value = true
   copiedTimer = setTimeout(() => {
@@ -205,8 +229,13 @@ async function pickCopyPrompt(): Promise<void> {
             class="gap-2.5"
             data-initial-focus
             data-testid="deploy-to-cloud-agent"
+            :disabled="preparing"
           >
-            <template v-if="copied">
+            <template v-if="preparing">
+              <Loader2 :size="15" class="animate-spin" aria-hidden="true" />
+              {{ t('devPlatform.deployToCloud.preparing') }}
+            </template>
+            <template v-else-if="copied">
               <Check :size="15" aria-hidden="true" />
               {{ t('devPlatform.deployToCloud.copied') }}
             </template>

@@ -21,7 +21,8 @@ const apiMock = {
   platform: 'darwin' as const,
   comfybuilder: {
     promoteLocalInstance: vi.fn(),
-    openAgentApp: vi.fn()
+    openAgentApp: vi.fn(),
+    prepareDeployHandoff: vi.fn()
   }
 }
 stubWindowApi(apiMock)
@@ -59,6 +60,11 @@ beforeEach(() => {
   vi.clearAllMocks()
   apiMock.comfybuilder.promoteLocalInstance.mockResolvedValue({ ok: true })
   apiMock.comfybuilder.openAgentApp.mockResolvedValue(true)
+  apiMock.comfybuilder.prepareDeployHandoff.mockResolvedValue({
+    ok: true,
+    workspace: { id: 'ws-team', name: 'Studio Team' },
+    snapshotPath: '/Users/me/ComfyUI-Installs/My Flux build/.launcher/snapshots/s.json'
+  })
   closeDeployToCloud()
 })
 
@@ -145,13 +151,19 @@ describe('Use your agent', () => {
       const inst = makeInstall()
       const { deploy } = mountDeploy()
 
-      await expect(deploy.openAgent(app, inst)).resolves.toBe(true)
+      await expect(deploy.openAgent(app, inst)).resolves.toEqual({ kind: 'done' })
+
+      expect(apiMock.comfybuilder.prepareDeployHandoff).toHaveBeenCalledExactlyOnceWith(inst.id)
 
       const [askedApp, prompt] = apiMock.comfybuilder.openAgentApp.mock.calls[0]!
       expect(askedApp).toBe(app)
       expect(prompt).toContain('comfy skills show comfy-build')
       expect(prompt).toContain('Build name: "My \\"Flux\\" build"')
       expect(prompt).toContain('Install folder: "/Users/me/ComfyUI-Installs/My Flux build"')
+      expect(prompt).toContain(
+        'Snapshot: "/Users/me/ComfyUI-Installs/My Flux build/.launcher/snapshots/s.json"'
+      )
+      expect(prompt).toContain('Comfy Cloud workspace: "Studio Team" (id "ws-team")')
     }
   )
 
@@ -159,7 +171,33 @@ describe('Use your agent', () => {
     apiMock.comfybuilder.openAgentApp.mockRejectedValue(new Error('IPC gone'))
     const { deploy } = mountDeploy()
 
-    await expect(deploy.openAgent('claude', makeInstall())).resolves.toBe(false)
+    await expect(deploy.openAgent('claude', makeInstall())).resolves.toEqual({ kind: 'failed' })
+  })
+
+  it('opens no agent app when Desktop could not get the build ready', async () => {
+    apiMock.comfybuilder.prepareDeployHandoff.mockResolvedValue({
+      ok: false,
+      message: 'Sign in to Comfy Cloud first.'
+    })
+    const { deploy } = mountDeploy()
+
+    await expect(deploy.openAgent('claude', makeInstall())).resolves.toEqual({
+      kind: 'not-prepared',
+      message: 'Sign in to Comfy Cloud first.'
+    })
+    expect(apiMock.comfybuilder.openAgentApp).not.toHaveBeenCalled()
+  })
+
+  it('copies nothing when getting the build ready throws', async () => {
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
+    apiMock.comfybuilder.prepareDeployHandoff.mockRejectedValue(new Error('IPC gone'))
+    const { deploy } = mountDeploy()
+
+    await expect(deploy.copyPrompt(makeInstall())).resolves.toEqual({
+      kind: 'not-prepared',
+      message: 'IPC gone'
+    })
+    expect(writeText).not.toHaveBeenCalled()
   })
 
   it('copies the same prompt it would hand an agent app', async () => {
@@ -167,7 +205,7 @@ describe('Use your agent', () => {
     const inst = makeInstall()
     const { deploy } = mountDeploy()
 
-    await expect(deploy.copyPrompt(inst)).resolves.toBe(true)
+    await expect(deploy.copyPrompt(inst)).resolves.toEqual({ kind: 'done' })
     await deploy.openAgent('codex', inst)
 
     expect(writeText).toHaveBeenCalledExactlyOnceWith(
@@ -179,6 +217,6 @@ describe('Use your agent', () => {
     vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'))
     const { deploy } = mountDeploy()
 
-    await expect(deploy.copyPrompt(makeInstall())).resolves.toBe(false)
+    await expect(deploy.copyPrompt(makeInstall())).resolves.toEqual({ kind: 'failed' })
   })
 })

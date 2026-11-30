@@ -139,6 +139,7 @@ vi.mock('./shared', () => ({
     cloud: { category: 'cloud' }
   },
   saveSnapshot: mocks.saveSnapshot,
+  snapshotsDir: (installPath: string) => `${installPath}/.launcher/snapshots`,
   loadSnapshot: mocks.loadSnapshot,
   getSnapshotCount: mocks.getSnapshotCount,
   buildUploadEnvelope: mocks.buildUploadEnvelope,
@@ -731,6 +732,90 @@ describe('registerDevPlatformHandlers', () => {
     expect(mocks.allowDesktopWorkspace).toHaveBeenLastCalledWith('w1')
     expect(mocks.clearVersionCache).toHaveBeenCalledOnce()
     expect(win.webContents.send).toHaveBeenCalledExactlyOnceWith('comfybuilder:authChanged', status)
+  })
+
+  describe('getting a build ready for an agent', () => {
+    it('takes a fresh snapshot and names it with the personal workspace', async () => {
+      await expect(
+        handler('comfybuilder:prepareDeployHandoff')(panelEvent(), 'local-1')
+      ).resolves.toEqual({
+        ok: true,
+        workspace: { id: 'w1', name: 'Personal' },
+        snapshotPath: '/installs/local-1/.launcher/snapshots/fresh.json'
+      })
+
+      expect(mocks.saveSnapshot).toHaveBeenCalledExactlyOnceWith(
+        '/installs/local-1',
+        expect.objectContaining({ id: 'local-1' }),
+        'manual'
+      )
+      expect(mocks.update).toHaveBeenCalledWith('local-1', {
+        lastSnapshot: 'fresh.json',
+        snapshotCount: 3
+      })
+      expect(mocks.switchWorkspace).not.toHaveBeenCalled()
+      expect(mocks.createBuildDraft).not.toHaveBeenCalled()
+    })
+
+    it('names the team workspace the build belongs to, not the one Desktop is on', async () => {
+      mocks.get.mockResolvedValue({
+        id: 'local-1',
+        name: 'Local One',
+        sourceId: 'standalone',
+        workspaceId: 'w2',
+        status: 'installed',
+        installPath: '/installs/local-1'
+      })
+      mocks.listWorkspaces.mockResolvedValue([
+        { id: 'w1', name: 'Personal', type: 'personal', role: 'owner' },
+        { id: 'w2', name: 'Studio Team', type: 'team', role: 'member' }
+      ])
+
+      await expect(
+        handler('comfybuilder:prepareDeployHandoff')(panelEvent(), 'local-1')
+      ).resolves.toMatchObject({ ok: true, workspace: { id: 'w2', name: 'Studio Team' } })
+      expect(mocks.switchWorkspace).not.toHaveBeenCalled()
+    })
+
+    it('takes no snapshot when the ask comes from outside a panel', async () => {
+      const stranger = { mainFrame: {} }
+
+      await expect(
+        handler('comfybuilder:prepareDeployHandoff')(
+          { sender: stranger, senderFrame: stranger.mainFrame },
+          'local-1'
+        )
+      ).resolves.toEqual({ ok: false, message: 'Not allowed.' })
+      expect(mocks.saveSnapshot).not.toHaveBeenCalled()
+    })
+
+    it('takes no snapshot when signed out', async () => {
+      mocks.status.mockReturnValue({ signedIn: false })
+
+      await expect(
+        handler('comfybuilder:prepareDeployHandoff')(panelEvent(), 'local-1')
+      ).resolves.toEqual({ ok: false, message: 'Not signed in.' })
+      expect(mocks.saveSnapshot).not.toHaveBeenCalled()
+    })
+
+    it('takes no snapshot while another action holds the build', async () => {
+      mocks.operationAborts.set('local-1', new AbortController())
+
+      await expect(
+        handler('comfybuilder:prepareDeployHandoff')(panelEvent(), 'local-1')
+      ).resolves.toEqual({ ok: false, message: 'chooser.busyActionGatedReason' })
+      expect(mocks.saveSnapshot).not.toHaveBeenCalled()
+    })
+
+    it('says why when the snapshot fails', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      mocks.saveSnapshot.mockRejectedValue(new Error('Could not inspect the Python environment.'))
+
+      await expect(
+        handler('comfybuilder:prepareDeployHandoff')(panelEvent(), 'local-1')
+      ).resolves.toEqual({ ok: false, message: 'Could not inspect the Python environment.' })
+      expect(mocks.update).not.toHaveBeenCalled()
+    })
   })
 
   describe('promotion that moves to another workspace', () => {

@@ -1962,6 +1962,9 @@
       "agentFailedMessage": "请改为复制提示词，并粘贴到你的编程智能体中。",
       "copyFailedTitle": "无法复制提示词",
       "copyFailedMessage": "请重试，或手动设置。",
+      "prepareFailedTitle": "无法准备构建",
+      "prepareFailedMessage": "Desktop 无法为此构建创建快照。请重试，或手动设置。",
+      "preparing": "正在创建快照…",
       "play": "播放",
       "pause": "暂停"
     }

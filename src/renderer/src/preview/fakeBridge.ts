@@ -467,6 +467,7 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     installBuild: async () => ({ ok: false }),
     promoteLocalInstance: async () => ({ ok: false }),
     openAgentApp: async () => false,
+    prepareDeployHandoff: async () => ({ ok: false, message: 'Not available in the preview.' }),
     ...seed.cloud
   }
 

@@ -359,7 +359,9 @@ export function buildElectronApi(): ElectronApi {
       installBuild: (request) => ipcRenderer.invoke('comfybuilder:installBuild', request),
       promoteLocalInstance: (installationId) =>
         ipcRenderer.invoke('comfybuilder:promoteLocalInstance', installationId),
-      openAgentApp: (app, prompt) => ipcRenderer.invoke('comfybuilder:openAgentApp', app, prompt)
+      openAgentApp: (app, prompt) => ipcRenderer.invoke('comfybuilder:openAgentApp', app, prompt),
+      prepareDeployHandoff: (installationId) =>
+        ipcRenderer.invoke('comfybuilder:prepareDeployHandoff', installationId)
     },
 
     listModelDownloads: () => ipcRenderer.invoke('model-download-list'),

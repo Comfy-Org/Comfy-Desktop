@@ -20,7 +20,8 @@ const apiMock = {
   openExternal: vi.fn(),
   comfybuilder: {
     promoteLocalInstance: vi.fn(),
-    openAgentApp: vi.fn()
+    openAgentApp: vi.fn(),
+    prepareDeployHandoff: vi.fn()
   }
 }
 stubWindowApi(apiMock)
@@ -58,6 +59,11 @@ beforeEach(() => {
   vi.clearAllMocks()
   apiMock.comfybuilder.promoteLocalInstance.mockResolvedValue({ ok: true })
   apiMock.comfybuilder.openAgentApp.mockResolvedValue(true)
+  apiMock.comfybuilder.prepareDeployHandoff.mockResolvedValue({
+    ok: true,
+    workspace: { id: 'ws-team', name: 'Studio Team' },
+    snapshotPath: '/Users/me/ComfyUI-Installs/ComfyUI/.launcher/snapshots/s.json'
+  })
   apiMock.openExternal.mockResolvedValue(undefined)
 })
 
@@ -151,6 +157,61 @@ describe('Deploy to Cloud dialog', () => {
       message: 'Copy the prompt instead, and paste it into your coding agent.'
     })
     expect(deployToCloudTarget.value).toEqual(BUILD)
+  })
+
+  it('takes a snapshot first and holds the button while it does', async () => {
+    let finishPrepare: (result: unknown) => void = () => {}
+    apiMock.comfybuilder.prepareDeployHandoff.mockReturnValue(
+      new Promise((resolve) => {
+        finishPrepare = resolve
+      })
+    )
+    mountDialog()
+    openDeployToCloud(BUILD)
+
+    await openAgentMenu()
+    ;(await shown('deploy-to-cloud-agent-claude')).click()
+
+    await vi.waitFor(() =>
+      expect(byTestId('deploy-to-cloud-agent')!.textContent?.trim()).toBe('Taking a snapshot…')
+    )
+    expect(byTestId('deploy-to-cloud-agent')!.hasAttribute('disabled')).toBe(true)
+    expect(apiMock.comfybuilder.prepareDeployHandoff).toHaveBeenCalledExactlyOnceWith('local-1')
+    expect(apiMock.comfybuilder.openAgentApp).not.toHaveBeenCalled()
+
+    finishPrepare({
+      ok: true,
+      workspace: { id: 'ws-team', name: 'Studio Team' },
+      snapshotPath: '/s.json'
+    })
+    await flushPromises()
+
+    expect(apiMock.comfybuilder.openAgentApp).toHaveBeenCalledExactlyOnceWith(
+      'claude',
+      expect.stringContaining('Comfy Cloud workspace: "Studio Team" (id "ws-team")')
+    )
+    expect(deployToCloudTarget.value).toBeNull()
+  })
+
+  it('stays open and says why when Desktop could not get the build ready', async () => {
+    apiMock.comfybuilder.prepareDeployHandoff.mockResolvedValue({
+      ok: false,
+      message: 'Sign in to Comfy Cloud first.'
+    })
+    mountDialog()
+    openDeployToCloud(BUILD)
+
+    await openAgentMenu()
+    ;(await shown('deploy-to-cloud-agent-claude')).click()
+    await flushPromises()
+
+    expect(modalMock.alert).toHaveBeenCalledExactlyOnceWith({
+      title: 'Could not get the build ready',
+      message: 'Sign in to Comfy Cloud first.'
+    })
+    expect(apiMock.comfybuilder.openAgentApp).not.toHaveBeenCalled()
+    expect(deployToCloudTarget.value).toEqual(BUILD)
+    expect(byTestId('deploy-to-cloud-agent')!.hasAttribute('disabled')).toBe(false)
   })
 
   it('copies the prompt and says so on the button', async () => {

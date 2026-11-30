@@ -89,6 +89,13 @@ export interface InstallBuildRequest {
 
 export type AgentApp = 'claude' | 'codex'
 
+export interface DeployHandoff {
+  workspace: { id: string; name: string }
+  snapshotPath: string
+}
+
+export type DeployHandoffResult = ({ ok: true } & DeployHandoff) | { ok: false; message: string }
+
 export interface PromoteLocalInstanceResult {
   ok: boolean
   message?: string
@@ -1586,6 +1593,7 @@ export interface ElectronApi {
     installBuild(request: InstallBuildRequest): Promise<InstallBuildResult>
     promoteLocalInstance(installationId: string): Promise<PromoteLocalInstanceResult>
     openAgentApp(app: AgentApp, prompt: string): Promise<boolean>
+    prepareDeployHandoff(installationId: string): Promise<DeployHandoffResult>
   }
 
   checkForUpdate(): Promise<{ available: boolean; version?: string; error?: string }>

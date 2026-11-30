@@ -2,7 +2,10 @@ import { readonly, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useModal } from './useModal'
 import { deployToCloudPrompt } from '../lib/deployToCloudPrompt'
-import type { AgentApp, Installation } from '../types/ipc'
+import type { AgentApp, DeployHandoff, Installation } from '../types/ipc'
+
+export type HandoffOutcome =
+  { kind: 'done' } | { kind: 'not-prepared'; message: string } | { kind: 'failed' }
 
 const promotingInstallationIds = ref<ReadonlySet<string>>(new Set())
 const deployTarget = ref<Installation | null>(null)
@@ -55,21 +58,40 @@ export function useDeployToCloud() {
     return failureMessage === null
   }
 
-  async function openAgent(app: AgentApp, inst: Installation): Promise<boolean> {
+  async function prepare(inst: Installation): Promise<DeployHandoff | string> {
     try {
-      return await window.api.comfybuilder.openAgentApp(app, deployToCloudPrompt(inst))
-    } catch {
-      return false
+      const result = await window.api.comfybuilder.prepareDeployHandoff(inst.id)
+      if (result.ok) return { workspace: result.workspace, snapshotPath: result.snapshotPath }
+      return result.message || t('devPlatform.deployToCloud.prepareFailedMessage')
+    } catch (err) {
+      return (err as Error)?.message || t('devPlatform.deployToCloud.prepareFailedMessage')
     }
   }
 
-  async function copyPrompt(inst: Installation): Promise<boolean> {
+  async function handOff(
+    inst: Installation,
+    deliver: (prompt: string) => Promise<boolean>
+  ): Promise<HandoffOutcome> {
+    const handoff = await prepare(inst)
+    if (typeof handoff === 'string') return { kind: 'not-prepared', message: handoff }
     try {
-      await navigator.clipboard.writeText(deployToCloudPrompt(inst))
-      return true
+      return (await deliver(deployToCloudPrompt(inst, handoff)))
+        ? { kind: 'done' }
+        : { kind: 'failed' }
     } catch {
-      return false
+      return { kind: 'failed' }
     }
+  }
+
+  function openAgent(app: AgentApp, inst: Installation): Promise<HandoffOutcome> {
+    return handOff(inst, (prompt) => window.api.comfybuilder.openAgentApp(app, prompt))
+  }
+
+  function copyPrompt(inst: Installation): Promise<HandoffOutcome> {
+    return handOff(inst, async (prompt) => {
+      await navigator.clipboard.writeText(prompt)
+      return true
+    })
   }
 
   return {

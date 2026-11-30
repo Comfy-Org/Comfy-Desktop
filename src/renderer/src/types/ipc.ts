@@ -40,6 +40,8 @@ export type {
   CoreBetaArgs,
   HomeTourReplayState,
   AgentApp,
+  DeployHandoff,
+  DeployHandoffResult,
   Installation,
   RunningInstance,
   PerformanceTestBenchmark,

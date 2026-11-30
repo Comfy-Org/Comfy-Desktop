@@ -1962,6 +1962,9 @@
       "agentFailedMessage": "Copy the prompt instead, and paste it into your coding agent.",
       "copyFailedTitle": "Could not copy the prompt",
       "copyFailedMessage": "Try again, or set up manually.",
+      "prepareFailedTitle": "Could not get the build ready",
+      "prepareFailedMessage": "Desktop could not take a snapshot of this build. Try again, or set up manually.",
+      "preparing": "Taking a snapshot…",
       "play": "Play",
       "pause": "Pause"
     }
