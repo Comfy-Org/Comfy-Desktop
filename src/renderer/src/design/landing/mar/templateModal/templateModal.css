@@ -807,12 +807,16 @@
 .mar-tpl-gives {
   gap: 6px;
 }
-.mar-tpl-gives-lead {
-  color: var(--color-muted-foreground);
-  font-size: 12px;
+.mar-tpl-needs-in {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 .mar-tpl-gives .mad-tag {
-  gap: 5px;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
 }
 .mar-tpl-gives .mad-tag > svg {
   flex: none;
