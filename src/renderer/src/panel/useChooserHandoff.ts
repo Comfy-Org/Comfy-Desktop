@@ -145,8 +145,7 @@ export function useChooserHandoff(opts: ChooserHandoffOpts): ChooserHandoffApi {
       },
       {
         ...launchOpts,
-        inPlace:
-          !windowHasWorkInProgress(installation.id) && !(await opensComfyInNewWindow())
+        inPlace: !windowHasWorkInProgress(installation.id) && !(await opensComfyInNewWindow())
       }
     )
   }

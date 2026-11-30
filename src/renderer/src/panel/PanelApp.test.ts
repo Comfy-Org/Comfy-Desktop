@@ -1524,6 +1524,7 @@ describe('PanelApp', () => {
     const RESTARTING = { ...SAMPLE_INSTALL, id: 'restarting-id', name: 'Restarting Install' }
     mockState.installations = [SAMPLE_INSTALL, RESTARTING]
     mockState.settings.openComfyInNewWindow = false
+    mockState.settings.warnBeforeRunningMultipleInstances = false
     const api = (window as unknown as { api: Record<string, ReturnType<typeof vi.fn>> }).api
     api.getListActions.mockResolvedValue([
       { id: 'launch', label: 'Start', style: 'primary', showProgress: true }
@@ -1545,7 +1546,9 @@ describe('PanelApp', () => {
     await flushPromises()
 
     await wrapper
-      .get('[data-testid="home-build"][data-build-id="restarting-id"] [data-testid="home-build-more"]')
+      .get(
+        '[data-testid="home-build"][data-build-id="restarting-id"] [data-testid="home-build-more"]'
+      )
       .trigger('click')
     await vi.waitFor(() =>
       expect(document.querySelector('[data-testid="build-menu-restart"]')).not.toBeNull()
