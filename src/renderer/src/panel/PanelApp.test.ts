@@ -2164,6 +2164,26 @@ describe('PanelApp', () => {
     wrapper.unmount()
   })
 
+  it('keeps Development when the person returns to a draft opened from it from the run list', async () => {
+    const wrapper = await openTheRelightDraftFromDevelopment()
+    await wrapper.get('[data-testid="app-sidebar-home"]').trigger('click')
+    await flushPromises()
+
+    mockState.openRunningAppCallbacks.forEach((cb) => cb(RELIGHT_DRAFT_CARD.id))
+    await vi.waitFor(() =>
+      expect(wrapper.get('[data-testid="app-page-host"]').attributes('aria-label')).toBe('Relight')
+    )
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="app-sidebar-staff-apps"]').attributes('aria-current')).toBe(
+      'page'
+    )
+    await goBackToAllAppsFromThePage()
+    expect(wrapper.find('[data-testid="staff-apps-view"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="apps-view"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('shows why when Desktop refuses to open the draft, and opens nothing', async () => {
     window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
     vi.mocked(window.api.listHiddenApps).mockResolvedValue({
