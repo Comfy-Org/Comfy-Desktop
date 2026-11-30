@@ -1,7 +1,8 @@
 import fs from 'fs'
 import path from 'path'
+import * as installations from '../../installations'
 import * as settings from '../../settings'
-import { download } from '../../lib/download'
+import { download, downloadMetaPath, isDownloadComplete } from '../../lib/download'
 import { stripQueryParams } from '../../lib/downloadFilename'
 import { installInputDir } from '../../lib/models'
 import { effectiveFolder } from '../../lib/outputFolders'
@@ -54,11 +55,14 @@ function isSafeInputAsset(name: string): boolean {
   return mediaTypeForFilename(name) !== undefined
 }
 
+export const INACTIVE_NODE_MODES: ReadonlySet<unknown> = new Set([2, 4])
+
 function walkLoadNodes(nodes: unknown, out: string[]): void {
   if (!Array.isArray(nodes)) return
   for (const node of nodes) {
     if (!node || typeof node !== 'object') continue
-    const n = node as { type?: unknown; widgets_values?: unknown; nodes?: unknown }
+    const n = node as { type?: unknown; mode?: unknown; widgets_values?: unknown; nodes?: unknown }
+    if (INACTIVE_NODE_MODES.has(n.mode)) continue
     if (
       typeof n.type === 'string' &&
       LOAD_NODE_TYPES.has(n.type) &&
@@ -98,7 +102,7 @@ export async function resolveTemplateInputAssetSnapshot(
   return snapshot
 }
 
-function resolveTemplateInputAssetsFromJson(json: unknown): TemplateInputAsset[] {
+export function resolveTemplateInputAssetsFromJson(json: unknown): TemplateInputAsset[] {
   if (!json || typeof json !== 'object') return []
 
   const doc = json as { nodes?: unknown; definitions?: { subgraphs?: unknown } }
@@ -162,9 +166,9 @@ export async function resolveTemplateInputAssetAvailability(
 
   return Promise.all(
     candidates.map(async (filename) => {
+      const filePath = path.join(inputDir, filename)
       try {
-        await access(path.join(inputDir, filename))
-        return { filename, status: 'present' as const }
+        await access(filePath)
       } catch (error) {
         return {
           filename,
@@ -174,22 +178,47 @@ export async function resolveTemplateInputAssetAvailability(
               : ('unknown' as const)
         }
       }
+      const finished = await access(downloadMetaPath(filePath)).then(
+        () => false,
+        () => true
+      )
+      return { filename, status: finished ? ('present' as const) : ('missing' as const) }
     })
   )
 }
 
-export interface PlacedInputAsset {
-  filename: string
-  downloaded: boolean
+export async function missingInputFiles<T extends { filename: string }>(
+  buildId: string,
+  files: readonly T[]
+): Promise<T[]> {
+  if (files.length === 0) return []
+  const installation = await installations.get(buildId)
+  if (!installation) return [...files]
+  const availability = await resolveTemplateInputAssetAvailability(
+    installation,
+    files.map(({ filename }) => filename)
+  )
+  const missing = new Set(
+    availability.filter(({ status }) => status === 'missing').map(({ filename }) => filename)
+  )
+  return files.filter(({ filename }) => missing.has(filename))
 }
 
-export async function downloadTemplateInputAssets(
+export interface PlacedInputAsset {
+  filename: string
+  result: 'present' | 'downloaded' | 'not-found' | 'failed'
+}
+
+function isNotFound(error: unknown): boolean {
+  return /HTTP 404$/.test((error as Error | undefined)?.message ?? '')
+}
+
+export async function downloadInputAssets(
   installation: InstallationRecord,
-  workflowJson: unknown,
+  assets: readonly TemplateInputAsset[],
   log: (text: string) => void,
   signal?: AbortSignal
 ): Promise<PlacedInputAsset[]> {
-  const assets = resolveTemplateInputAssetsFromJson(workflowJson)
   if (assets.length === 0) return []
 
   let destDir: string
@@ -197,30 +226,42 @@ export async function downloadTemplateInputAssets(
     destDir = resolveInputDir(installation)
     await fs.promises.mkdir(destDir, { recursive: true })
   } catch (err) {
-    log(
-      `[templates] Could not prepare the input dir; skipping input assets: ${(err as Error).message}\n`
-    )
-    return []
+    log(`[templates] Could not prepare the input dir: ${(err as Error).message}\n`)
+    return assets.map(({ filename }) => ({ filename, result: 'failed' }))
   }
 
   const results: PlacedInputAsset[] = []
   for (const asset of assets) {
     if (signal?.aborted) break
     const destPath = path.join(destDir, asset.filename)
-    try {
-      await fs.promises.access(destPath)
-      results.push({ filename: asset.filename, downloaded: false })
+    if (isDownloadComplete(destPath)) {
+      results.push({ filename: asset.filename, result: 'present' })
       log(`[templates] Input asset ${asset.filename} already present, skipping.\n`)
       continue
-    } catch {}
+    }
     try {
       await download(asset.url, destPath, null, { signal })
-      results.push({ filename: asset.filename, downloaded: true })
+      results.push({ filename: asset.filename, result: 'downloaded' })
       log(`[templates] Downloaded input asset ${asset.filename}.\n`)
     } catch (err) {
       if (signal?.aborted || (err as Error)?.message === 'Download cancelled') break
+      results.push({ filename: asset.filename, result: isNotFound(err) ? 'not-found' : 'failed' })
       log(`[templates] Could not fetch input asset ${asset.filename}: ${(err as Error).message}\n`)
     }
   }
   return results
+}
+
+export function downloadTemplateInputAssets(
+  installation: InstallationRecord,
+  workflowJson: unknown,
+  log: (text: string) => void,
+  signal?: AbortSignal
+): Promise<PlacedInputAsset[]> {
+  return downloadInputAssets(
+    installation,
+    resolveTemplateInputAssetsFromJson(workflowJson),
+    log,
+    signal
+  )
 }

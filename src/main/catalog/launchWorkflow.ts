@@ -20,8 +20,15 @@ import {
   startTemplateDownloadTask,
   subscribeTemplateDownload
 } from '../sources/standalone/templateDownloadTask'
+import {
+  downloadInputAssets,
+  missingInputFiles,
+  type TemplateInputAsset
+} from '../sources/standalone/templateInputAssets'
+import type { TemplateModelDownload } from '../sources/standalone/templateModels'
+import type { InstallationRecord } from '../installations'
 import { fetchEditorGraph } from './editorGraph'
-import { catalogWorkflowModels, knownDownloadBytes } from './workflowNeeds'
+import { catalogWorkflowInputs, catalogWorkflowModels, knownDownloadBytes } from './workflowNeeds'
 import { listedWorkflow } from './workflows'
 
 function readTarget(value: unknown): CatalogWorkflowTarget | null {
@@ -69,22 +76,36 @@ function failureOf(summary: TemplateDownloadSummary): string {
     : t('workflowLaunch.downloadFailed')
 }
 
+type InputsPlaced = { failure: string } | { downloaded: boolean }
+
+async function downloadInputs(
+  installation: InstallationRecord,
+  inputs: TemplateInputAsset[]
+): Promise<InputsPlaced> {
+  if (inputs.length === 0) return { downloaded: false }
+  const placed = await downloadInputAssets(installation, inputs, () => {})
+  const failed = placed.find(({ result }) => result === 'failed')
+  if (failed) return { failure: t('workflowLaunch.inputDownloadFailed', { name: failed.filename }) }
+  return { downloaded: placed.some(({ result }) => result === 'downloaded') }
+}
+
+type DownloadStart = { failure: string } | { finished: Promise<boolean> }
+
 async function startMissingModels(
+  installation: InstallationRecord,
   id: string,
   build: string,
-  graph: Record<string, unknown>
+  graph: Record<string, unknown>,
+  models: TemplateModelDownload[]
 ): Promise<DownloadStart> {
-  const installation = await installations.get(build)
-  if (!installation) return { failure: t('workflowLaunch.openFailed') }
-  const missing = await missingModelFiles(build, catalogWorkflowModels(graph))
-  if (missing.length === 0) return { finished: Promise.resolve(false) }
+  if (models.length === 0) return { finished: Promise.resolve(false) }
   const taskId = downloadTaskId(id, build)
   startTemplateDownloadTask(
     taskId,
     installation,
     id,
-    await knownDownloadBytes(missing),
-    { sendOutput: () => {}, models: missing, skipInputAssets: true },
+    await knownDownloadBytes(models),
+    { sendOutput: () => {}, models, skipInputAssets: true },
     graph
   )
   return new Promise((resolveStart) => {
@@ -105,6 +126,30 @@ async function startMissingModels(
       resolveFinished(summary.status === 'done')
     })
   })
+}
+
+type MissingFiles =
+  | { failure: string }
+  | { inputsDownloaded: boolean; modelsFinished: Promise<boolean> }
+
+async function fetchMissingFiles(
+  id: string,
+  build: string,
+  graph: Record<string, unknown>,
+  isCurrent: () => boolean
+): Promise<MissingFiles> {
+  const installation = await installations.get(build)
+  if (!installation) return { failure: t('workflowLaunch.openFailed') }
+  const [models, inputs] = await Promise.all([
+    missingModelFiles(build, catalogWorkflowModels(graph)),
+    missingInputFiles(build, catalogWorkflowInputs(graph))
+  ])
+  const placed = await downloadInputs(installation, inputs)
+  if ('failure' in placed) return placed
+  if (!isCurrent()) return { failure: t('workflowLaunch.openFailed') }
+  const started = await startMissingModels(installation, id, build, graph, models)
+  if ('failure' in started) return started
+  return { inputsDownloaded: placed.downloaded, modelsFinished: started.finished }
 }
 
 interface CatalogLaunch {
@@ -183,13 +228,14 @@ async function openListedWorkflow(
     if (graph && target.where === 'local' && downloadMissing) {
       const refusal = await refuseModelsInto(target.build, scope)
       if (refusal) return { opened: false, error: refusal }
-      const download = await startMissingModels(workflow.card.id, target.build, graph)
-      if ('failure' in download) return { opened: false, error: download.failure }
+      const files = await fetchMissingFiles(workflow.card.id, target.build, graph, scope.isCurrent)
+      if ('failure' in files) return { opened: false, error: files.failure }
       if (!scope.isCurrent()) return { opened: false, error: t('workflowLaunch.openFailed') }
+      const build = target.build
+      if (files.inputsDownloaded) await refreshModelListsIn(build)
       const opened = await openCatalogInComfy(page, { ...target, graph, name }, scope)
       if (opened.opened) {
-        const build = target.build
-        void download.finished.then((downloaded) => {
+        void files.modelsFinished.then((downloaded) => {
           if (downloaded) return refreshModelListsIn(build)
         })
       }

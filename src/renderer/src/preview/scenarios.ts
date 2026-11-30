@@ -215,6 +215,7 @@ function launchLikeDesktop(bridge: FakeBridge): void {
       await pause(OPEN_MS)
       if (target.where === 'local' && options?.downloadMissing) {
         needs.missingByBuild[target.build] = []
+        needs.missingInputsByBuild[target.build] = []
       }
       return { opened: true }
     }

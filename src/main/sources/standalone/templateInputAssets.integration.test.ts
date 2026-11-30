@@ -19,11 +19,12 @@ const download = vi.fn(async (_url: string, destPath: string) => {
   await fs.promises.writeFile(destPath, 'bytes')
 })
 
-vi.mock('../../lib/download', () => ({
+vi.mock('../../lib/download', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   download: (...args: unknown[]) => download(...(args as [string, string]))
 }))
 
-const { downloadTemplateInputAssets, resolveTemplateInputAssetAvailability } =
+const { downloadTemplateInputAssets, resolveInputDir, resolveTemplateInputAssetAvailability } =
   await import('./templateInputAssets')
 
 const ASSET = 'subject.png'
@@ -58,7 +59,7 @@ describe('a downloaded template input asset', () => {
 
     const placed = await downloadTemplateInputAssets(installation(), workflow, log)
 
-    expect(placed).toEqual([{ filename: ASSET, downloaded: true }])
+    expect(placed).toEqual([{ filename: ASSET, result: 'downloaded' }])
     expect(await availability(ASSET)).toEqual({
       filename: ASSET,
       status: 'present'
@@ -71,8 +72,39 @@ describe('a downloaded template input asset', () => {
 
     const placed = await downloadTemplateInputAssets(installation(), workflow, log)
 
-    expect(placed).toEqual([{ filename: ASSET, downloaded: false }])
+    expect(placed).toEqual([{ filename: ASSET, result: 'present' }])
     expect(download).not.toHaveBeenCalled()
+  })
+
+  it('counts a download that was cut off as missing, and fetches it again', async () => {
+    const inputDir = resolveInputDir(installation())
+    await fs.promises.mkdir(inputDir, { recursive: true })
+    await fs.promises.writeFile(path.join(inputDir, ASSET), 'by')
+    await fs.promises.writeFile(path.join(inputDir, `${ASSET}.dl-meta`), '{}')
+
+    expect(await availability(ASSET)).toEqual({ filename: ASSET, status: 'missing' })
+
+    const placed = await downloadTemplateInputAssets(installation(), workflow, log)
+
+    expect(placed).toEqual([{ filename: ASSET, result: 'downloaded' }])
+    expect(download).toHaveBeenCalledOnce()
+  })
+
+  it('says which files could not be fetched, telling a file the repository lacks from a failed fetch', async () => {
+    download
+      .mockRejectedValueOnce(new Error('Download failed: HTTP 404'))
+      .mockRejectedValueOnce(new Error('Download failed: HTTP 503'))
+    const both = {
+      nodes: [
+        { type: 'LoadImage', widgets_values: ['gone.png'] },
+        { type: 'LoadImage', widgets_values: [ASSET] }
+      ]
+    }
+
+    expect(await downloadTemplateInputAssets(installation(), both, log)).toEqual([
+      { filename: 'gone.png', result: 'not-found' },
+      { filename: ASSET, result: 'failed' }
+    ])
   })
 
   it('answers nothing for a name that escapes the input directory', async () => {
