@@ -31,7 +31,13 @@ const mocks = vi.hoisted(() => ({
   noteAppPageRuns: vi.fn(),
   askPageToStopRun: vi.fn(),
   runsPopupWindowKey: null as number | null,
-  reportedRunPages: [] as { appId: string; title: string; page: unknown; runs: unknown[] }[],
+  reportedRunPages: [] as {
+    appId: string
+    title: string
+    page: unknown
+    listId: number
+    runs: unknown[]
+  }[],
   reportedRunsListeners: [] as ((windowKey: number) => void)[],
   pageBuildId: vi.fn((_page: unknown): string | null => 'build-1'),
   usableLocalBuilds: vi.fn(async () => [{ id: 'build-1', name: 'My ComfyUI' }]),
@@ -626,13 +632,13 @@ describe('runs of apps kept open', () => {
   })
 
   it('passes Stop on to the app page only from an open run overview', () => {
-    listener('comfy-titlepopup:stop-run')({ sender: {} }, REMOVE_BACKGROUND.id, 'r1')
+    listener('comfy-titlepopup:stop-run')({ sender: {} }, 4, 'r1')
     expect(mocks.askPageToStopRun).not.toHaveBeenCalled()
 
     mocks.runsPopupWindowKey = 7
-    listener('comfy-titlepopup:stop-run')({ sender: {} }, REMOVE_BACKGROUND.id, 'r1')
+    listener('comfy-titlepopup:stop-run')({ sender: {} }, 4, 'r1')
 
-    expect(mocks.askPageToStopRun).toHaveBeenCalledExactlyOnceWith(7, REMOVE_BACKGROUND.id, 'r1')
+    expect(mocks.askPageToStopRun).toHaveBeenCalledExactlyOnceWith(7, 4, 'r1')
   })
 
   it('takes a run list only from an app page', () => {
@@ -657,9 +663,10 @@ describe('runs of apps kept open', () => {
           ...REMOVE_BACKGROUND,
           appId: REMOVE_BACKGROUND.id,
           page: {},
+          listId: 4,
           runs: [CLOUD_RUN, LOCAL_RUN]
         },
-        { ...HDR, appId: HDR.id, page: {}, runs: [] }
+        { ...HDR, appId: HDR.id, page: {}, listId: 5, runs: [] }
       ]
     })
 
@@ -669,6 +676,7 @@ describe('runs of apps kept open', () => {
       await vi.waitFor(() => expect(mocks.openRunsPopup).toHaveBeenCalledTimes(1))
       const app = {
         appId: REMOVE_BACKGROUND.id,
+        listId: 4,
         appTitle: REMOVE_BACKGROUND.title,
         picture: 'https://comfy.org/rb.webp'
       }
@@ -750,7 +758,7 @@ describe('runs of apps kept open', () => {
     })
 
     it('keeps the apps menu while no page has a run in its list', () => {
-      mocks.reportedRunPages = [{ ...HDR, appId: HDR.id, page: {}, runs: [] }]
+      mocks.reportedRunPages = [{ ...HDR, appId: HDR.id, page: {}, listId: 5, runs: [] }]
 
       clickRunningApps()
 
@@ -779,7 +787,7 @@ describe('runs of apps kept open', () => {
       const [changed] = mocks.reportedRunsListeners
       mocks.runsPopupOpen = true
       mocks.running = []
-      mocks.reportedRunPages = [{ ...HDR, appId: HDR.id, page: {}, runs: [] }]
+      mocks.reportedRunPages = [{ ...HDR, appId: HDR.id, page: {}, listId: 5, runs: [] }]
 
       changed?.(7)
 

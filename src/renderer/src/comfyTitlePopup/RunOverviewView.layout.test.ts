@@ -8,8 +8,13 @@ import RunOverviewView from './RunOverviewView.vue'
 import type { TitleBarRun } from '../types/ipc'
 
 const CLOUD = { where: 'cloud' as const, buildId: null, buildName: null }
-const SWAP = { appId: 'character-swap', appTitle: 'Character Swap', picture: null }
-const CUTOUT = { appId: 'remove-background', appTitle: 'Remove Background', picture: null }
+const SWAP = { listId: 1, appId: 'character-swap', appTitle: 'Character Swap', picture: null }
+const CUTOUT = {
+  listId: 2,
+  appId: 'remove-background',
+  appTitle: 'Remove Background',
+  picture: null
+}
 const MY_COMFY = { where: 'local' as const, buildId: 'b1', buildName: 'My ComfyUI' }
 
 const runs: TitleBarRun[] = [

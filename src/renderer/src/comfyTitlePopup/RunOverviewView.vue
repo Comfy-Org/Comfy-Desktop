@@ -28,7 +28,7 @@ import {
 const props = defineProps<{ overview: TitleBarRunOverview }>()
 const emit = defineEmits<{
   open: [appId: string]
-  stop: [appId: string, runId: string]
+  stop: [listId: number, runId: string]
   resize: [height: number]
 }>()
 
@@ -76,7 +76,7 @@ watch(
 )
 
 function stop(run: TitleBarRun): void {
-  if (requestStop(run)) emit('stop', run.appId, run.id)
+  if (requestStop(run)) emit('stop', run.listId, run.id)
 }
 
 function timeSlotClass(run: TitleBarRun): string {

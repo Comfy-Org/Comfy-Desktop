@@ -129,13 +129,14 @@ function openApps(windowKey: number): TitleBarOpenApp[] {
 function runOverview(windowKey: number, buildNames: Map<string, string>): TitleBarRunOverview {
   const pages = reportedRunPages(windowKey)
   const listing = new Set(pages.filter(({ runs }) => runs.length > 0).map(({ appId }) => appId))
-  const runs = pages.flatMap(({ appId, title, page, runs }) => {
+  const runs = pages.flatMap(({ appId, title, page, listId, runs }) => {
     const pageBuild = pageBuildId(page)
     return runs.map((run) => {
       const buildId = run.where === 'local' ? pageBuild : null
       return {
         ...run,
         appId,
+        listId,
         appTitle: title,
         picture: pictureOf(appId),
         buildId,
@@ -247,9 +248,9 @@ export function registerAppsHandlers(): void {
 
   onReportedRunsChanged(refreshOpenRunsPopup)
 
-  ipcMain.on('comfy-titlepopup:stop-run', (event, appId: unknown, runId: unknown) => {
+  ipcMain.on('comfy-titlepopup:stop-run', (event, listId: unknown, runId: unknown) => {
     const windowKey = runsPopupWindowKey(event.sender)
-    if (windowKey !== null) askPageToStopRun(windowKey, appId, runId)
+    if (windowKey !== null) askPageToStopRun(windowKey, listId, runId)
   })
 
   ipcMain.on('comfy-titlebar:click-running-apps', (event, payload: { anchor?: MenuAnchor }) =>

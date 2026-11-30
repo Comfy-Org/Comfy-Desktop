@@ -1516,6 +1516,7 @@ describe('keeping apps running in the background', () => {
         appId: CUTOUT,
         title: 'Remove Background',
         page: cutout.webContents,
+        listId: expect.any(Number),
         runs: [{ id: 'r1', where: 'cloud', state: 'running', step: 'Removing the background' }]
       }
     ])
@@ -1600,13 +1601,39 @@ describe('keeping apps running in the background', () => {
     ])
     const stopsSent = (): unknown[] =>
       cutout.webContents.send.mock.calls.filter(([channel]) => channel === 'apps-page:stop-run')
+    const listId = reportedRunPages(WINDOW_KEY)[0]?.listId
 
-    askPageToStopRun(WINDOW_KEY, CUTOUT, 'r2')
-    askPageToStopRun(WINDOW_KEY, HDR, 'r1')
-    askPageToStopRun(WINDOW_KEY + 1, CUTOUT, 'r1')
+    askPageToStopRun(WINDOW_KEY, listId, 'r2')
+    askPageToStopRun(WINDOW_KEY, CUTOUT, 'r1')
+    askPageToStopRun(WINDOW_KEY + 1, listId, 'r1')
     expect(stopsSent()).toEqual([])
 
-    askPageToStopRun(WINDOW_KEY, CUTOUT, 'r1')
+    askPageToStopRun(WINDOW_KEY, listId, 'r1')
+    expect(stopsSent()).toEqual([['apps-page:stop-run', 'r1']])
+  })
+
+  it('starts a new run list when a page reports again after its list was dropped, so Stop for the old list reaches nothing', async () => {
+    await showAppPage(panelContents(), UPSCALE, PLACEMENT)
+    finishLoading(UPSCALE_URL)
+    const page = hostedPage().webContents as unknown as WebContents
+    const stopsSent = (): unknown[] =>
+      hostedPage().webContents.send.mock.calls.filter(
+        ([channel]) => channel === 'apps-page:stop-run'
+      )
+    const stoppable = [{ id: 'r1', where: 'cloud', state: 'running', canStop: true }]
+    noteAppPageRuns(page, stoppable)
+    const firstList = reportedRunPages(WINDOW_KEY)[0]?.listId
+    noteAppPageRuns(page, [{ ...stoppable[0], progress: 0.5 }])
+    expect(reportedRunPages(WINDOW_KEY)[0]?.listId).toBe(firstList)
+
+    finishLoading(UPSCALE_URL)
+    noteAppPageRuns(page, stoppable)
+    const secondList = reportedRunPages(WINDOW_KEY)[0]?.listId
+
+    expect(secondList).not.toBe(firstList)
+    askPageToStopRun(WINDOW_KEY, firstList, 'r1')
+    expect(stopsSent()).toEqual([])
+    askPageToStopRun(WINDOW_KEY, secondList, 'r1')
     expect(stopsSent()).toEqual([['apps-page:stop-run', 'r1']])
   })
 

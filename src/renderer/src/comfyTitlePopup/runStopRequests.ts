@@ -10,7 +10,7 @@ const stopFailed = ref(new Set<string>())
 const answerTimers = new Map<string, ReturnType<typeof setTimeout>>()
 let reportedRuns: readonly TitleBarRun[] | null = null
 
-export const runKey = (run: TitleBarRun): string => `${run.appId}:${run.id}`
+export const runKey = (run: TitleBarRun): string => `${run.listId}:${run.id}`
 
 export const isGoing = (run: TitleBarRun): boolean =>
   run.state === 'running' || run.state === 'queued'
