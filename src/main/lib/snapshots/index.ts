@@ -31,7 +31,8 @@ export {
   statesMatch,
   ensureCurrentSnapshotOnTop,
   deduplicatePreUpdateSnapshot,
-  pruneAutoSnapshots
+  pruneAutoSnapshots,
+  snapshotsDir
 } from './store'
 
 export {

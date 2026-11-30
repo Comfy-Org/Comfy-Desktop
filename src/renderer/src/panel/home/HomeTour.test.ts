@@ -212,6 +212,20 @@ describe('HomeTour', () => {
     expect(document.activeElement).toBe(button('next'))
   })
 
+  it('scrolls the highlighted area back into view when the page moves it off screen', async () => {
+    placeAnchors()
+    const builds = anchors[0]!
+    const scrolled = vi.spyOn(builds, 'scrollIntoView')
+    mountTour()
+    await waitForCard()
+    scrolled.mockClear()
+
+    builds.style.top = `${window.innerHeight + 200}px`
+
+    await expect.poll(() => scrolled.mock.calls.length).toBeGreaterThan(0)
+    expect(scrolled).toHaveBeenCalledWith({ block: 'nearest' })
+  })
+
   it('starts an updated user on the renamed builds', async () => {
     saved.set('homeTourAudience', 'updated')
     placeAnchors()
