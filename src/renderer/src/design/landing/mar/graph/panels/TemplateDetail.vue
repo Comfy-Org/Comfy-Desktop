@@ -580,6 +580,45 @@ function fallback(e: Event): void {
 .ctd-desk .mar-tpl-runcard {
   padding: 4px 0 6px;
 }
+.ctd-desk .ctd-pick {
+  position: relative;
+}
+.ctd-desk .ctd-pick::after {
+  position: absolute;
+  right: 12px;
+  bottom: 0;
+  left: 12px;
+  height: 1px;
+  background: color-mix(in oklch, var(--color-base-foreground) 7%, transparent);
+  content: '';
+}
+:root .proto-ui.proto-ui.proto-ui .ctd-desk [data-tpl-check='models'] > summary {
+  padding-right: 10px;
+  padding-left: 8px;
+  column-gap: 12px;
+}
+:root .proto-ui.proto-ui.proto-ui .ctd-desk [data-tpl-check='models'] .mar-tpl-check-text {
+  padding-left: 14px;
+}
+:root .proto-ui.proto-ui.proto-ui .ctd-desk [data-tpl-check='models'] .mar-tpl-fold {
+  margin-right: -12px;
+}
+:root[data-mar-ui='on'] .proto-ui.proto-ui.proto-ui .mad-bar .ctd-desk-back.mar-pseg,
+:root[data-mar-ui='on'][data-ds-theme='light']
+  .proto-ui.proto-ui.proto-ui
+  .mad-bar
+  .ctd-desk-back.mar-pseg,
+:root .proto-ui.proto-ui.proto-ui .ctd-desk-back.mar-pseg {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+:root .proto-ui.proto-ui.proto-ui .ctd-desk [data-tpl-check='models'] .mar-tpl-check-icon {
+  box-sizing: content-box;
+  padding: 0 8.5px;
+  margin: 0;
+}
 :root .proto-ui.proto-ui.proto-ui .ctd-desk .mar-tpl-check-row > summary {
   padding-top: 12px;
   padding-bottom: 12px;
