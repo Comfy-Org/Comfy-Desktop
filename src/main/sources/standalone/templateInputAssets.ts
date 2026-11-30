@@ -222,9 +222,25 @@ type InputFetch =
 
 const inputTransfers = new Map<string, Promise<InputFetch>>()
 
+function raceTransferWithAbort(
+  transfer: Promise<InputFetch>,
+  signal?: AbortSignal
+): Promise<InputFetch> {
+  if (!signal) return transfer
+  if (signal.aborted) return Promise.resolve<InputFetch>({ result: 'cancelled' })
+  return new Promise((resolve) => {
+    const onAbort = (): void => resolve({ result: 'cancelled' })
+    signal.addEventListener('abort', onAbort, { once: true })
+    void transfer.then((outcome) => {
+      signal.removeEventListener('abort', onAbort)
+      resolve(outcome)
+    })
+  })
+}
+
 function fetchInputAsset(url: string, destPath: string, signal?: AbortSignal): Promise<InputFetch> {
   const active = inputTransfers.get(destPath)
-  if (active) return active
+  if (active) return raceTransferWithAbort(active, signal)
   if (isDownloadComplete(destPath)) return Promise.resolve<InputFetch>({ result: 'present' })
   const transfer = download(url, destPath, null, { signal })
     .then(

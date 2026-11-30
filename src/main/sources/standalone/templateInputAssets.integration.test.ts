@@ -141,6 +141,35 @@ describe('a downloaded template input asset', () => {
     expect(await availability(ASSET)).toEqual({ filename: ASSET, status: 'present' })
   })
 
+  it('lets a cancelled launch stop at once while the launch it joined keeps downloading', async () => {
+    let finish: () => void = () => {}
+    const finished = new Promise<void>((resolve) => (finish = resolve))
+    download.mockImplementationOnce(async (_url: string, destPath: string) => {
+      await fs.promises.writeFile(destPath, 'by')
+      await fs.promises.writeFile(`${destPath}.dl-meta`, '{}')
+      await finished
+      await fs.promises.writeFile(destPath, 'bytes')
+      await fs.promises.rm(`${destPath}.dl-meta`)
+    })
+    const controller = new AbortController()
+    const secondChecked = vi.spyOn(controller.signal, 'aborted', 'get')
+
+    const first = downloadTemplateInputAssets(installation(), workflow, log)
+    await vi.waitFor(() => expect(download).toHaveBeenCalledOnce())
+    const second = downloadTemplateInputAssets(installation(), workflow, log, controller.signal)
+    await vi.waitFor(() => expect(secondChecked).toHaveBeenCalled())
+    controller.abort()
+
+    expect(await second).toEqual([])
+    finish()
+    expect(await first).toEqual([{ filename: ASSET, result: 'downloaded' }])
+    expect(download).toHaveBeenCalledOnce()
+    expect(
+      await fs.promises.readFile(path.join(resolveInputDir(installation()), ASSET), 'utf8')
+    ).toBe('bytes')
+    expect(await availability(ASSET)).toEqual({ filename: ASSET, status: 'present' })
+  })
+
   it('says which files could not be fetched, telling a file the repository lacks from a failed fetch', async () => {
     download
       .mockRejectedValueOnce(new Error('Download failed: HTTP 404'))
