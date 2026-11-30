@@ -18,7 +18,6 @@ export interface EditorWorkflowRequest {
   where: 'local' | 'cloud'
   name: string
   build?: string
-  refreshModels?: boolean
 }
 
 export type WorkflowRequest = OpenRequest | EditorWorkflowRequest
@@ -154,19 +153,14 @@ export function openWorkflowScript(request: OpenRequest): string {
 
 const LOAD_GRAPH = `typeof app.loadGraphData==='function'?app.loadGraphData(data,true,true,name):false`
 
-const REFRESH_MODEL_LISTS =
-  `Promise.resolve(typeof app.refreshComboInNodes==='function'?app.refreshComboInNodes():null)` +
-  `.catch(function(){})`
+export const REFRESH_MODEL_LISTS_SCRIPT =
+  `(function(){${FIND_COMFY_APP}` +
+  `if(!usable||typeof app.refreshComboInNodes!=='function')return false;` +
+  `return Promise.resolve(app.refreshComboInNodes())` +
+  `.then(function(){return true},function(){return false})})()`
 
-export function openGraphScript(
-  graph: Record<string, unknown>,
-  name: string,
-  { refreshModels = false }: { refreshModels?: boolean } = {}
-): string {
-  const call = refreshModels
-    ? `${REFRESH_MODEL_LISTS}.then(function(){return ${LOAD_GRAPH}})`
-    : LOAD_GRAPH
-  return loadScript(call, graph, name)
+export function openGraphScript(graph: Record<string, unknown>, name: string): string {
+  return loadScript(LOAD_GRAPH, graph, name)
 }
 
 export function isComfyPage(pageUrl: string, comfyUrl: string): boolean {

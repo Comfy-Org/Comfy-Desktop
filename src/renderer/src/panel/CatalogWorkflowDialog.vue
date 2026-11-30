@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useEventListener, useOnline, useResizeObserver } from '@vueuse/core'
 import {
@@ -26,7 +26,6 @@ import { useAuthStore } from '../stores/authStore'
 import { useSessionStore } from '../stores/sessionStore'
 import type {
   CatalogWorkflow,
-  CatalogWorkflowDownload,
   CatalogWorkflowModel,
   CatalogWorkflowNeeds,
   Installation
@@ -70,12 +69,8 @@ const needs = ref<CatalogWorkflowNeeds | null | undefined>(undefined)
 const pickedKey = ref<string | null>(null)
 const pending = ref(false)
 const error = ref('')
-const progress = ref<CatalogWorkflowDownload | null>(null)
-const downloadingInto = ref<string | null>(null)
-const cancelling = ref(false)
 const aboutOpen = ref(false)
 const needsOpen = ref(false)
-let stopProgress: (() => void) | null = null
 
 const tabs = computed(() => [
   { value: 'result' as const, label: t('workflowLaunch.result'), testId: 'workflow-tab-result' },
@@ -240,21 +235,6 @@ const note = computed(() => {
   return ''
 })
 
-const progressLabel = computed(() => {
-  const current = progress.value
-  if (!current || current.totalBytes <= 0) return t('workflowLaunch.action.downloading')
-  return t('workflowLaunch.action.downloadingBytes', {
-    done: formatBytes(current.receivedBytes),
-    total: formatBytes(current.totalBytes)
-  })
-})
-const progressPercent = computed(() => {
-  const current = progress.value
-  return current && current.totalBytes > 0
-    ? Math.min(100, (current.receivedBytes / current.totalBytes) * 100)
-    : 0
-})
-
 async function loadNeeds(): Promise<void> {
   needs.value = undefined
   needs.value = await window.api.catalogWorkflowNeeds(props.workflow.id).catch(() => null)
@@ -265,10 +245,6 @@ async function launch(choice: TargetChoice): Promise<void> {
   pickedKey.value = choice.key
   pending.value = true
   error.value = ''
-  progress.value = null
-  cancelling.value = false
-  downloadingInto.value =
-    choice.where === 'local' && choice.state === 'missing' ? choice.build.id : null
   try {
     const target =
       choice.where === 'cloud'
@@ -282,34 +258,14 @@ async function launch(choice: TargetChoice): Promise<void> {
     )
     if (result.opened) emit('close')
     else {
-      if (!cancelling.value) error.value = result.error || t('workflowLaunch.openFailed')
+      error.value = result.error || t('workflowLaunch.openFailed')
       if (choice.state === 'missing') void loadNeeds()
     }
   } catch {
     error.value = t('workflowLaunch.openFailed')
   } finally {
     pending.value = false
-    progress.value = null
-    downloadingInto.value = null
-    cancelling.value = false
   }
-}
-
-function rejoinDownloadInto(build: string): void {
-  const downloading = choices.value.find(
-    (choice) => choice.where === 'local' && choice.build.id === build && choice.state === 'missing'
-  )
-  if (downloading) void launch(downloading)
-}
-
-async function cancelDownload(): Promise<void> {
-  const build = downloadingInto.value
-  if (!build || cancelling.value) return
-  cancelling.value = true
-  const stopped = await window.api
-    .cancelCatalogWorkflowDownload(props.workflow.id, build)
-    .catch(() => false)
-  if (!stopped && downloadingInto.value === build) cancelling.value = false
 }
 
 function openTutorial(): void {
@@ -360,17 +316,8 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
 })
 
 onMounted(async () => {
-  stopProgress = window.api.onCatalogWorkflowDownload((update) => {
-    if (update.id !== props.workflow.id) return
-    if (!pending.value) rejoinDownloadInto(update.build)
-    if (downloadingInto.value === update.build) progress.value = update
-  })
   void loadNeeds()
   versions.value = await window.api.catalogLocalBuildVersions().catch(() => ({}))
-})
-
-onBeforeUnmount(() => {
-  stopProgress?.()
 })
 </script>
 
@@ -763,40 +710,7 @@ onBeforeUnmount(() => {
           >
             {{ note }}
           </p>
-          <div v-if="pending && progress" class="relative">
-            <div
-              class="relative h-9 overflow-hidden rounded-[10px] bg-[rgb(120_120_120)]"
-              role="progressbar"
-              :aria-valuenow="Math.round(progressPercent)"
-              aria-valuemin="0"
-              aria-valuemax="100"
-              data-testid="catalog-workflow-progress"
-            >
-              <span
-                class="absolute inset-y-0 left-0 bg-[rgb(220_220_220)]"
-                :style="{ width: `${progressPercent}%` }"
-              />
-              <span
-                class="relative grid h-full place-items-center text-[13px] font-medium text-[rgb(20_20_20)]"
-              >
-                {{ progressLabel }}
-              </span>
-            </div>
-            <button
-              v-if="downloadingInto"
-              type="button"
-              class="absolute top-1 right-1 grid size-7 place-items-center rounded-lg border-0 bg-transparent p-0 text-[rgb(20_20_20)] outline-none hover:bg-black/12 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 disabled:hover:bg-transparent"
-              :aria-label="t('workflowLaunch.action.cancelDownload')"
-              :title="t('workflowLaunch.action.cancelDownload')"
-              :disabled="cancelling"
-              data-testid="catalog-workflow-cancel"
-              @click="cancelDownload"
-            >
-              <X :size="15" aria-hidden="true" />
-            </button>
-          </div>
           <button
-            v-else
             type="button"
             class="flex h-9 w-full items-center justify-center gap-2 rounded-[10px] border-0 bg-[rgb(240_240_240)] text-[13px] font-medium text-[rgb(20_20_20)] outline-none hover:bg-white focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:bg-[rgb(120_120_120)] disabled:text-[rgb(40_40_40)]"
             :disabled="action.disabled || pending"

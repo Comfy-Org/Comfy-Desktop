@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   fetch: vi.fn(),
   request: vi.fn(),
   open: vi.fn(),
+  refresh: vi.fn(),
   listed: vi.fn(),
   subject: null as string | null,
   workspaceId: null as string | null,
@@ -23,7 +24,10 @@ vi.mock('electron', () => ({
   app: { getPath: () => '/nonexistent' },
   net: { fetch: mocks.fetch, request: mocks.request }
 }))
-vi.mock('../apps/openInComfy', () => ({ openCatalogInComfy: mocks.open }))
+vi.mock('../apps/openInComfy', () => ({
+  openCatalogInComfy: mocks.open,
+  refreshModelListsIn: mocks.refresh
+}))
 vi.mock('../devplatform/session', () => ({
   getCloudSession: () => ({
     status: () => ({ signedIn: mocks.subject !== null, workspaceId: mocks.workspaceId }),
@@ -50,7 +54,7 @@ vi.mock('../sources/standalone/curatedTemplates', () => ({
 vi.mock('../lib/fetch', () => ({ fetchJSON: vi.fn() }))
 
 import { _forgetEditorGraphsForTest } from './editorGraph'
-import { cancelCatalogWorkflowDownload, launchCatalogWorkflow } from './launchWorkflow'
+import { launchCatalogWorkflow } from './launchWorkflow'
 import { _forgetModelSizesForTest } from './workflowNeeds'
 import { missingModelFiles, resolveDownloadContextById } from '../lib/modelDownloadPaths'
 import {
@@ -58,11 +62,7 @@ import {
   hasActiveTemplateDownloads
 } from '../sources/standalone/templateDownloadTask'
 
-const sent: unknown[] = []
-const PAGE = {
-  isDestroyed: () => false,
-  send: (_channel: string, progress: unknown) => sent.push(progress)
-} as unknown as WebContents
+const PAGE = { isDestroyed: () => false } as unknown as WebContents
 const URL = 'https://cloud.comfy.org/api/v1/catalog/media/graph/version'
 const PROMPT = { '1': { class_type: 'SaveImage', inputs: {} } }
 const MODEL_URL = 'https://huggingface.co/Comfy-Org/repo/resolve/main/model.safetensors'
@@ -164,7 +164,6 @@ beforeEach(() => {
   vi.resetAllMocks()
   _forgetEditorGraphsForTest()
   _forgetModelSizesForTest()
-  sent.length = 0
   buildDir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-launch-build-'))
   mocks.installation.mockResolvedValue({
     id: 'inst-local',
@@ -195,6 +194,7 @@ beforeEach(() => {
   )
   mocks.fetch.mockImplementation(async () => Response.json(GRAPH))
   mocks.open.mockResolvedValue({ opened: true })
+  mocks.refresh.mockResolvedValue(true)
 })
 
 afterEach(() => {
@@ -213,7 +213,7 @@ describe('launching workflows from the published catalog', () => {
     )
     expect(mocks.open).toHaveBeenCalledWith(
       PAGE,
-      { ...LOCAL, name: 'Example', graph: GRAPH, refreshModels: false },
+      { ...LOCAL, name: 'Example', graph: GRAPH },
       expect.objectContaining({ workspaceId: 'personal', minComfyUIVersion: '0.3.66' })
     )
   })
@@ -302,33 +302,40 @@ describe('launching workflows from the published catalog', () => {
     expect(mocks.open).not.toHaveBeenCalled()
   })
 
-  it('downloads the models a local build is missing into it, reports progress, then opens the graph', async () => {
+  it('opens the graph while the missing models download, then refreshes the model lists', async () => {
     expect(await buildIsMissing()).toEqual([MODEL.filename])
 
     expect(
       await launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal', { downloadMissing: true })
     ).toEqual({ opened: true })
 
-    expect(await buildIsMissing()).toEqual([])
+    expect(mocks.open).toHaveBeenCalledWith(
+      PAGE,
+      { ...LOCAL, name: 'Example', graph: GRAPH },
+      expect.anything()
+    )
     expect(
       mocks.transfer.mock.calls.map(([job]) => (job as TransferRequest).filename),
       'a download the loader does not select is never fetched'
     ).toEqual([MODEL.filename])
-    expect(sent.at(-1)).toEqual({
-      id: 'catalog-id',
-      build: 'inst-local',
-      receivedBytes: MODEL_BYTES.length,
-      totalBytes: MODEL_BYTES.length
-    })
-    expect(mocks.open).toHaveBeenCalledWith(
-      PAGE,
-      { ...LOCAL, name: 'Example', graph: GRAPH, refreshModels: true },
-      expect.anything()
-    )
+    await vi.waitFor(() => expect(mocks.refresh).toHaveBeenCalledExactlyOnceWith('inst-local'))
+    expect(await buildIsMissing()).toEqual([])
     expect(hasActiveTemplateDownloads()).toBe(false)
   })
 
-  it('does not open the graph when the model download fails', async () => {
+  it('does not wait for a running download before opening the graph', async () => {
+    transfersModels('hangs')
+
+    expect(
+      await launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal', { downloadMissing: true })
+    ).toEqual({ opened: true })
+
+    expect(mocks.open).toHaveBeenCalledOnce()
+    expect(hasActiveTemplateDownloads(), 'the download keeps going after the open').toBe(true)
+    expect(mocks.refresh).not.toHaveBeenCalled()
+  })
+
+  it('does not open the graph when the model download fails before it starts transferring', async () => {
     transfersModels('fails')
 
     expect(
@@ -337,34 +344,8 @@ describe('launching workflows from the published catalog', () => {
 
     expect(await buildIsMissing()).toEqual([MODEL.filename])
     expect(mocks.open).not.toHaveBeenCalled()
+    expect(mocks.refresh).not.toHaveBeenCalled()
     expect(hasActiveTemplateDownloads()).toBe(false)
-    expect(
-      sent,
-      'the failure is the launch’s answer, not one more progress report a reopened page would pick up'
-    ).toHaveLength(1)
-  })
-
-  it('stops the transfer when the download is cancelled, and does not open the graph', async () => {
-    transfersModels('hangs')
-    expect(cancelCatalogWorkflowDownload('catalog-id', 'inst-local')).toBe(false)
-
-    const launching = launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal', {
-      downloadMissing: true
-    })
-    await vi.waitFor(() => expect(mocks.transfer).toHaveBeenCalledOnce())
-    expect(hasActiveTemplateDownloads()).toBe(true)
-
-    expect(cancelCatalogWorkflowDownload('catalog-id', 'inst-local')).toBe(true)
-
-    expect(await launching).toEqual({ opened: false, error: 'workflowLaunch.downloadCancelled' })
-    expect(
-      transferStopped,
-      'the partial download is cancelled, not left paused'
-    ).toHaveBeenCalledWith('cancel')
-    expect(hasActiveTemplateDownloads()).toBe(false)
-    expect(await buildIsMissing()).toEqual([MODEL.filename])
-    expect(mocks.open).not.toHaveBeenCalled()
-    expect(cancelCatalogWorkflowDownload('catalog-id', 'inst-local')).toBe(false)
   })
 
   it('opens the workflow once when the same launch is asked for again while it is under way', async () => {
@@ -418,11 +399,8 @@ describe('launching workflows from the published catalog', () => {
       await launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal', { downloadMissing: true })
     ).toEqual({ opened: true })
     expect(mocks.transfer).not.toHaveBeenCalled()
-    expect(mocks.open).toHaveBeenCalledWith(
-      PAGE,
-      expect.objectContaining({ refreshModels: false }),
-      expect.anything()
-    )
+    expect(mocks.open).toHaveBeenCalledOnce()
+    expect(mocks.refresh).not.toHaveBeenCalled()
   })
 
   it('downloads nothing into a build from another workspace or one below the workflow’s minimum', async () => {

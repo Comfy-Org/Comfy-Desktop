@@ -316,13 +316,6 @@ export interface CatalogWorkflowNeeds {
   missingByBuild: Record<string, string[]>
 }
 
-export interface CatalogWorkflowDownload {
-  id: string
-  build: string
-  receivedBytes: number
-  totalBytes: number
-}
-
 export type CatalogWorkflowTarget = { where: 'cloud' } | { where: 'local'; build: string }
 
 export type AssetKind = 'image' | 'video' | 'audio' | '3d'
@@ -1434,8 +1427,6 @@ export interface ElectronApi {
     workspaceId: string,
     options?: { downloadMissing?: boolean }
   ): Promise<ComfyDesktopOpenInComfy>
-  cancelCatalogWorkflowDownload(id: string, build: string): Promise<boolean>
-  onCatalogWorkflowDownload(callback: (progress: CatalogWorkflowDownload) => void): () => void
   listApps(): Promise<AppCard[]>
   listHiddenApps(): Promise<HiddenAppsList>
   openHiddenAppDraft(appId: string): Promise<DraftAppRequest | null>

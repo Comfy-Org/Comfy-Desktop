@@ -4,12 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ElectronApi } from '../../../types/ipc'
 import { useAuthStore } from '../stores/authStore'
 import { useSessionStore } from '../stores/sessionStore'
-import type {
-  CatalogWorkflow,
-  CatalogWorkflowDownload,
-  CatalogWorkflowNeeds,
-  Installation
-} from '../types/ipc'
+import type { CatalogWorkflow, CatalogWorkflowNeeds, Installation } from '../types/ipc'
 import '../assets/main.css'
 import CatalogWorkflowDialog from './CatalogWorkflowDialog.vue'
 
@@ -19,8 +14,6 @@ const catalogLocalBuildVersions = vi.fn<ElectronApi['catalogLocalBuildVersions']
 const catalogWorkflowNeeds = vi.fn<ElectronApi['catalogWorkflowNeeds']>()
 const signIn = vi.fn()
 const openExternal = vi.fn<ElectronApi['openExternal']>()
-const cancelCatalogWorkflowDownload = vi.fn<ElectronApi['cancelCatalogWorkflowDownload']>()
-let sendProgress: (progress: CatalogWorkflowDownload) => void = () => {}
 
 const WORKFLOW: CatalogWorkflow = {
   id: 'ltx',
@@ -131,7 +124,6 @@ beforeEach(() => {
   catalogWorkflowNeeds.mockReset().mockResolvedValue(NEEDS)
   signIn.mockReset().mockResolvedValue({ signedIn: true })
   openExternal.mockReset().mockResolvedValue()
-  cancelCatalogWorkflowDownload.mockReset().mockResolvedValue(true)
   vi.stubGlobal(
     'api',
     bridge({
@@ -140,11 +132,6 @@ beforeEach(() => {
       catalogLocalBuildVersions,
       catalogWorkflowNeeds,
       openExternal,
-      cancelCatalogWorkflowDownload,
-      onCatalogWorkflowDownload: (listener: typeof sendProgress) => {
-        sendProgress = listener
-        return () => {}
-      },
       getRunningInstances: async () => [],
       comfybuilder: bridge({ signIn, getAuthStatus: async () => ({ signedIn: true }) })
     })
@@ -189,7 +176,7 @@ describe('opening a catalog workflow', () => {
     expect(dialog.emitted('close')).toEqual([[]])
   })
 
-  it('downloads what a build is missing before launching it, showing progress', async () => {
+  it('asks for the missing models and closes as soon as the workflow opens', async () => {
     let finish: (value: { opened: boolean }) => void = () => {}
     launchCatalogWorkflow.mockImplementation(() => new Promise((resolve) => (finish = resolve)))
     const dialog = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
@@ -199,17 +186,7 @@ describe('opening a catalog workflow', () => {
     expect(dialog.get('[data-testid="catalog-workflow-target-status"]').text()).toBe(
       'Stopped · 2 models missing'
     )
-    expect(dialog.get('[data-testid="workflow-needs-state"]').text()).toBe('Downloads first')
-    expect(dialog.get('[data-testid="catalog-workflow-note"]').text()).toBe(
-      'Downloads 34.0 GB once, then launches Flux Sandbox.'
-    )
     await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
-    sendProgress({
-      id: 'ltx',
-      build: 'sandbox',
-      receivedBytes: 4_100_000_000,
-      totalBytes: 34_000_000_000
-    })
     await flushPromises()
 
     expect(launchCatalogWorkflow).toHaveBeenCalledWith(
@@ -218,72 +195,29 @@ describe('opening a catalog workflow', () => {
       'selected-workspace',
       { downloadMissing: true }
     )
-    expect(dialog.get('[data-testid="catalog-workflow-progress"]').text()).toBe(
-      'Downloading 4.1 GB of 34.0 GB'
-    )
+    expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain('Opening')
 
     finish({ opened: true })
     await flushPromises()
     expect(dialog.emitted('close')).toEqual([[]])
   })
 
-  it('cancels a model download from the progress bar and stays on the page without an error', async () => {
-    let endLaunch: (result: { opened: false; error: string }) => void = () => {}
-    launchCatalogWorkflow.mockReturnValue(new Promise((resolve) => (endLaunch = resolve)))
-    cancelCatalogWorkflowDownload.mockImplementation(async () => {
-      endLaunch({ opened: false, error: 'Download cancelled.' })
-      return true
+  it('stays open with the reason when the models cannot start downloading', async () => {
+    launchCatalogWorkflow.mockResolvedValue({
+      opened: false,
+      error: "There is not enough disk space for this workflow's models."
     })
     const dialog = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
     await pickTarget(dialog, 'local:sandbox')
+
     await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
-    sendProgress({ id: 'ltx', build: 'sandbox', receivedBytes: 4_100_000_000, totalBytes: 34e9 })
     await flushPromises()
 
-    await dialog.get('[data-testid="catalog-workflow-cancel"]').trigger('click')
-    await flushPromises()
-
-    expect(cancelCatalogWorkflowDownload).toHaveBeenCalledExactlyOnceWith('ltx', 'sandbox')
-    expect(dialog.find('[data-testid="catalog-workflow-progress"]').exists()).toBe(false)
-    expect(dialog.find('[data-testid="catalog-workflow-error"]').exists()).toBe(false)
-    expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain(
-      'Download and launch'
+    expect(dialog.get('[data-testid="catalog-workflow-error"]').text()).toBe(
+      "There is not enough disk space for this workflow's models."
     )
+    expect(catalogWorkflowNeeds, 'the models are checked again').toHaveBeenCalledTimes(2)
     expect(dialog.emitted('close')).toBeUndefined()
-  })
-
-  it('shows a download that is still running when the page is opened again, with its cancel', async () => {
-    launchCatalogWorkflow.mockReturnValue(new Promise(() => {}))
-    const dialog = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
-    expect(dialog.find('[data-testid="catalog-workflow-progress"]').exists()).toBe(false)
-
-    sendProgress({ id: 'another', build: 'sandbox', receivedBytes: 1, totalBytes: 2 })
-    sendProgress({ id: 'ltx', build: 'lab', receivedBytes: 1, totalBytes: 2 })
-    await flushPromises()
-    expect(
-      launchCatalogWorkflow,
-      'only a download of this workflow into a build still missing models is picked up'
-    ).not.toHaveBeenCalled()
-
-    sendProgress({
-      id: 'ltx',
-      build: 'sandbox',
-      receivedBytes: 4_100_000_000,
-      totalBytes: 34_000_000_000
-    })
-    await flushPromises()
-
-    expect(launchCatalogWorkflow).toHaveBeenCalledExactlyOnceWith(
-      'ltx',
-      { where: 'local', build: 'sandbox' },
-      'selected-workspace',
-      { downloadMissing: true }
-    )
-    expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Flux Sandbox')
-    expect(dialog.get('[data-testid="catalog-workflow-progress"]').text()).toBe(
-      'Downloading 4.1 GB of 34.0 GB'
-    )
-    expect(dialog.find('[data-testid="catalog-workflow-cancel"]').exists()).toBe(true)
   })
 
   it('names the close button in the reader’s language', async () => {

@@ -296,7 +296,6 @@
     "noTarget": "Add a build to open this workflow, or view it on Comfy Hub.",
     "downloadFailed": "Some models didn't download. Check Downloads, then try again.",
     "noDiskSpace": "There is not enough disk space for this workflow's models. Free up space, then try again.",
-    "downloadCancelled": "Download cancelled.",
     "status": {
       "outdated": "Needs ComfyUI {version} or newer",
       "notOnCloud": "Not on Cloud yet",
@@ -328,10 +327,7 @@
       "runOnCloud": "Run on Comfy Cloud",
       "downloadAndLaunch": "Download and launch",
       "openIn": "Open in {name}",
-      "launch": "Launch {name}",
-      "downloading": "Downloading…",
-      "downloadingBytes": "Downloading {done} of {total}",
-      "cancelDownload": "Cancel download"
+      "launch": "Launch {name}"
     },
     "note": {
       "freeCredits": "New accounts get free credits.",

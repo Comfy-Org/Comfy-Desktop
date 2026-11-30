@@ -30,6 +30,7 @@ import {
   openGraphScript,
   openWorkflowScript,
   readOpenRequest,
+  REFRESH_MODEL_LISTS_SCRIPT,
   workflowName
 } from './openRequest'
 import type { ComfyPageState, OpenRefusal, OpenRequest, WorkflowRequest } from './openRequest'
@@ -365,7 +366,7 @@ export async function openEmbeddedWorkflow(
 
 function catalogScript(request: WorkflowRequest): string {
   return 'graph' in request
-    ? openGraphScript(request.graph, request.name, { refreshModels: request.refreshModels })
+    ? openGraphScript(request.graph, request.name)
     : openWorkflowScript(request)
 }
 
@@ -383,6 +384,19 @@ export async function openCatalogInComfy(
   } catch {
     return { opened: false, error: i18n.t('workflowLaunch.openFailed') }
   }
+}
+
+export async function refreshModelListsIn(installationId: string): Promise<boolean> {
+  const entry = liveEntry(installationId)
+  if (!entry) return false
+  const contents = entry.comfyView.webContents
+  if (contents.isDestroyed() || !isComfyPage(contents.getURL(), entry.comfyUrl)) return false
+  const refreshed: unknown = await settledWithin<unknown>(
+    contents.executeJavaScript(REFRESH_MODEL_LISTS_SCRIPT, true),
+    LOAD_TIMEOUT_MS,
+    false
+  )
+  return refreshed === true
 }
 
 export async function openInComfy(
