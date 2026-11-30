@@ -5,6 +5,7 @@ import { cn } from '../../ui/cn'
 import Select from '../../ui/Select.vue'
 import { ROUTER_MODELS, TUTORIALS, thumb } from '../../mock'
 import { exploreStart } from './exploreStart'
+import { EXPLORE_SIDE_TITLES, exploreSide, exploreSplit } from '../home/exploreRows'
 import { HUB_WORKFLOWS } from './hubWorkflows'
 import {
   hubSearched,
@@ -46,8 +47,13 @@ import AssetLayoutMenu, { type AssetView } from '../assets/AssetLayoutMenu.vue'
  *  third tab, My apps. */
 const { asApps = false, library = false } = defineProps<{ asApps?: boolean; library?: boolean }>()
 type Tab = 'examples' | 'apps' | 'mine' | 'templates' | 'models' | 'tutorials'
-const tab = ref<Tab>(asApps ? 'examples' : (exploreStart.value ?? 'apps'))
+const split = !asApps && exploreSplit.value
+if (split && exploreStart.value) exploreSide.value = exploreStart.value
+const tab = ref<Tab>(
+  asApps ? 'examples' : split ? exploreSide.value : (exploreStart.value ?? 'apps')
+)
 exploreStart.value = null
+if (split) watch(exploreSide, (side) => (tab.value = side))
 const type = ref('all')
 const query = ref('')
 
@@ -242,16 +248,19 @@ const empty = computed(
       tutorials: tutorials.value
     })[tab.value].length === 0
 )
-const tabbed = computed(() => asApps || can.value.explore)
+const tabbed = computed(() => !split && (asApps || can.value.explore))
+const title = computed(() =>
+  split ? EXPLORE_SIDE_TITLES[exploreSide.value] : asApps ? 'Apps' : 'Explore'
+)
 const toolsAt = computed(() => (tabbed.value ? 'toolbar' : 'actions'))
 </script>
 
 <template>
   <MarPage
-    :title="asApps ? 'Apps' : 'Explore'"
+    :title="title"
     :no-results="empty"
     :state="offline ? 'error' : undefined"
-    :error-title="asApps ? OFFLINE_COPY.appsTitle : `Can't load Explore`"
+    :error-title="asApps ? OFFLINE_COPY.appsTitle : `Can't load ${title}`"
     :error-text="
       asApps
         ? OFFLINE_COPY.appsBody
