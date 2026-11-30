@@ -62,6 +62,10 @@ function withoutPageItems(items: BuildMenuEntry[]): BuildMenuEntry[] {
 
 const restartsInFlight = new Set<string>()
 
+export function isRestartingOtherThan(installationId: string): boolean {
+  return [...restartsInFlight].some((id) => id !== installationId)
+}
+
 export function useRestartBuild(): (inst: Installation) => Promise<void> {
   const { t } = useI18n()
   const host = inject(BUILD_MENU_HOST, NO_HOST)
