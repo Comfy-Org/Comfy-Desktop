@@ -1533,7 +1533,7 @@ describe('asset download item ownership', () => {
     const outputDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'comfy-output-'))
     const first = 'http://127.0.0.1:8188/api/view?filename=first.png'
     const shared = 'http://127.0.0.1:8188/view/shared.png'
-    resolveRedirectsMock.mockResolvedValueOnce({ ok: true, url: shared })
+    resolveRedirectsMock.mockResolvedValueOnce({ ok: true, url: shared, sendCredentials: true })
     resolveRedirectsMock.mockImplementationOnce(() => new Promise(() => {}))
     try {
       await mod.startAssetDownload(win, first, 'first.png', outputDir)
