@@ -7,7 +7,6 @@ import { comfyTemplates, graphOpen } from './graph/graphOpen'
 import { TWEAKS, type TweakId } from './tunerContext'
 import { tuning, KNOBS } from './uiTuner'
 import { SURFACES, surface } from './shell/surface'
-import { BRAND_MOTIFS, brandMotif } from './brand/brandMotif'
 import { APPS_STAGES, appsStage } from './apps/appsStage'
 import { APP_EXAMPLES_AT, APP_PAGE_LOOKS, appExamplesAt, appPage } from './apps/appPage'
 import { APP_TO_COMFY_EXTRAS, OPEN_ANSWERS, appToComfy, openAnswer } from './apps/appToComfy'
@@ -25,8 +24,7 @@ import { TPL_FEEDS, tplFeed } from './templateModal/tplFeed'
 import { COMFY_TPL_LOOKS, comfyTplLook } from './graph/comfyTplLook'
 import { COMFY_TPLS, comfyTpl } from './graph/comfyTpl'
 import { BLANK_STARTS, blankStart } from './graph/blankStart'
-import { SIDEBAR_MOTIONS, sidebarMotion } from './shell/sidebarMotion'
-import { SIDEBAR_LAYOUTS, sidebarLayout } from './shell/sidebarLayout'
+import { SIDEBAR_LAYOUT_PARAMS, setSidebarLayout, sidebarLayout } from './shell/sidebarLayout'
 import { EDITOR_ENTRIES, editorEntry } from './userStates/editorEntry'
 import { TEMPLATE_STYLES, templateStyle } from './brand/templateStyle'
 import { COVERS, RECENTS_COVERS, cover, defaultCover, recentsCover } from './cover'
@@ -165,7 +163,6 @@ const PARTS: Part[] = [
     ok: ['in', 'out']
   },
   one('surface', surface, 'desktop', SURFACES),
-  one('brandMotif', brandMotif, 'off', BRAND_MOTIFS),
   one('appsStage', appsStage, 'm1', APPS_STAGES),
   one('appPage', appPage, 'hub', APP_PAGE_LOOKS),
   one('appExamplesAt', appExamplesAt, 'tabs', APP_EXAMPLES_AT),
@@ -185,8 +182,13 @@ const PARTS: Part[] = [
   one('comfyTpl', comfyTpl, 'home', COMFY_TPLS),
   one('comfyTplLook', comfyTplLook, 'desktop', COMFY_TPL_LOOKS),
   one('blankStart', blankStart, 'empty', BLANK_STARTS),
-  one('sidebarMotion', sidebarMotion, 'desktop', SIDEBAR_MOTIONS),
-  one('sidebar', sidebarLayout, 'flat', SIDEBAR_LAYOUTS),
+  {
+    key: 'sidebar',
+    get: () => sidebarLayout.id,
+    set: setSidebarLayout,
+    def: 'flat',
+    ok: SIDEBAR_LAYOUT_PARAMS
+  },
   one('editorEntry', editorEntry, 'rows', EDITOR_ENTRIES),
   one('templates', templateStyle, 'photo', TEMPLATE_STYLES),
   // The cover's default follows the milestone (cover.ts).
@@ -268,7 +270,8 @@ function onboardingStep(): Screen | '' {
 
 // Parameters that aren't the link's own: kept as they are.
 const SCREEN_KEYS = ['share', 'm', 'view', 'page', 'app', 'step', 'theme', 'comfy']
-const OWN = new Set([...SCREEN_KEYS, ...PARTS.map((p) => p.key)])
+const RETIRED_KEYS = ['brandMotif', 'sidebarMotion']
+const OWN = new Set([...SCREEN_KEYS, ...RETIRED_KEYS, ...PARTS.map((p) => p.key)])
 
 /**
  * The screen, as a code of its own:

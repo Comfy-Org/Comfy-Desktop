@@ -54,8 +54,6 @@ import { assetTab, assetsTab, comfyLook } from './comfyLook'
 import MarAssetsPage from '../pages/MarAssetsPage.vue'
 import type { MarAsset } from '../pages/assetsStore'
 import AssetDetail from '../assets/AssetDetail.vue'
-import { brandMotif } from '../brand/brandMotif'
-import MarTrio from '../brand/MarTrio.vue'
 import CanvasNode from './CanvasNode.vue'
 import { comfyTemplates, graphOpen, type AgentStart, type GraphTemplate } from './graphOpen'
 import { graphTemplateOf } from '../templateOpen/openTemplate'
@@ -777,15 +775,6 @@ function onKey(e: KeyboardEvent): void {
 }
 
 // ── Files and assets dropped on the canvas become Image nodes. ──
-// While one is over the canvas, `dropping` lights the target (brand motif).
-const dropping = ref(false)
-function onDragOver(e: DragEvent): void {
-  const types = e.dataTransfer?.types ?? []
-  dropping.value = types.includes('Files') || types.includes('text/x-mg-asset')
-}
-function onDragLeave(e: DragEvent): void {
-  if (!canvas.value?.contains(e.relatedTarget as Node | null)) dropping.value = false
-}
 /** The dot grid stays calm at any zoom: zoomed out, every other dot
  *  drops so the spacing on screen never closes under 16px, and the dots
  *  dim with the zoom instead of piling up into a texture. */
@@ -812,7 +801,6 @@ function insertAsset(a: { src: string; name: string }): void {
 }
 
 function onDrop(e: DragEvent): void {
-  dropping.value = false
   const dt = e.dataTransfer
   if (!dt) return
   const at = toWorld(local(e))
@@ -1666,15 +1654,9 @@ function addFromPanel(kind: NodeKind): void {
       @pointerup="onUp"
       @pointercancel="onUp"
       @dblclick="onDouble"
-      @dragover.prevent="onDragOver"
-      @dragleave="onDragLeave"
+      @dragover.prevent
       @drop="onDrop"
     >
-      <!-- Brand motif on: a file over the canvas lights it like the slot. -->
-      <div v-if="dropping && brandMotif.id === 'trio'" class="mg-drop mar-trio-host">
-        <MarTrio :u="20" :icon="Plus" :icon-size="10" />
-        <span>Drop to add as an Image node</span>
-      </div>
       <div
         class="mg-world"
         :style="{
@@ -2326,26 +2308,6 @@ function addFromPanel(kind: NodeKind): void {
 }
 .is-current .mg-canvas::after {
   content: none;
-}
-.mg-drop {
-  position: absolute;
-  inset: 10px;
-  z-index: 5;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  border-radius: var(--radius-panel, 16px);
-  background: linear-gradient(
-    180deg,
-    color-mix(in oklch, var(--color-base-foreground) 5%, transparent),
-    transparent 60%
-  );
-  box-shadow: inset 0 0 0 1.25px var(--color-base-foreground);
-  color: var(--color-muted-foreground);
-  font-size: 12px;
-  pointer-events: none;
 }
 .mg-canvas.is-hand {
   cursor: grab;

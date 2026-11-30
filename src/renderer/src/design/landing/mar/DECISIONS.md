@@ -207,5 +207,5 @@ Each problem is stated once, with one way out.
 - **Modals:** the round × sits outside the card. A modal footer keeps its line.
 - **Asset details:** the × stays beside More, as it was.
 - **Modal titles** are 18px semibold (`text-subtitle`, a new step in the type scale: 13 · 16 · 18 · 22 · 34). shadcn is the reference for components, but type sizes always come from our scale.
-- **Sidebar motion** follows Desktop's main; Snap is a tweak.
+- **Sidebar motion** follows Desktop's main.
 - **Version shown:** the starting screen shows the ComfyUI version setup installed (v0.42.4).

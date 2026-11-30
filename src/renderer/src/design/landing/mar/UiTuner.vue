@@ -33,7 +33,6 @@ import { APP_EXAMPLES_AT, APP_PAGE_LOOKS, appExamplesAt, appPage } from './apps/
 import { APP_TO_COMFY_EXTRAS, OPEN_ANSWERS, appToComfy, openAnswer } from './apps/appToComfy'
 import { APP_RUNS_ON, appRunsOn } from './apps/openAppInComfy'
 import { TEMPLATE_STYLES, templateStyle } from './brand/templateStyle'
-import { BRAND_MOTIFS, brandMotif } from './brand/brandMotif'
 import { CREDITS_STATES, creditsState } from './credits'
 import { WF_CASES, tplCase } from './templateModal/templateData'
 import { DOWNLOAD_SCENARIOS, downloadScenario } from './downloads/templateDownloads'
@@ -73,7 +72,6 @@ import { TPL_FEEDS, tplFeed } from './templateModal/tplFeed'
 import { COMFY_TPL_LOOKS, comfyTplLook } from './graph/comfyTplLook'
 import { COMFY_TPLS, comfyTpl } from './graph/comfyTpl'
 import { BLANK_STARTS, blankStart } from './graph/blankStart'
-import { SIDEBAR_MOTIONS, sidebarMotion } from './shell/sidebarMotion'
 import { SIDEBAR_LAYOUTS, sidebarLayout } from './shell/sidebarLayout'
 import { EDITOR_ENTRIES, editorEntry } from './userStates/editorEntry'
 import { MAR_USERS, marUser, setUser } from './userStates/userState'
@@ -95,7 +93,7 @@ import Row from './tuner/TunerRow.vue'
 import GroupHead from './tuner/TunerGroupHead.vue'
 
 /** The UI tuner panel (Prototype menu › UI Playground, ⌘.). Global
- *  (where, the brand motif), States (the situation being
+ *  (the sidebar, the title bar), States (the situation being
  *  simulated), This page (design options for the screen you're on),
  *  and More, folded (rare and exploratory). States and
  *  This page list only what changes the screen now (tunerContext.ts says
@@ -172,7 +170,7 @@ function set(key: keyof Tuning, value: string): void {
 
 // Which tweaks each group holds. This page lists only the ones whose
 // predicate holds now; Reset and the dot follow what's listed.
-const GLOBAL: TweakId[] = ['brandMotif', 'sidebarMotion', 'sidebarLayout']
+const GLOBAL: TweakId[] = ['sidebarLayout']
 // States: the situation being simulated (who, what's installed, signed in,
 // how a page or the credits are doing), apart from the design options.
 const STATES: { id: TweakId; show: () => boolean }[] = [
@@ -392,16 +390,9 @@ const linkSays = computed(() => {
           </template>
         </section>
 
-        <!-- Global: the brand motif. Applies everywhere. -->
+        <!-- Global: applies everywhere. -->
         <section aria-label="Global" class="mb-6 flex flex-col">
           <GroupHead title="Global" :changed="dirty(GLOBAL)" @reset="resetGroup(GLOBAL)" />
-          <!-- The trio in empty states, step progress and loaders. -->
-          <Row label="Brand motif">
-            <Seg v-model="brandMotif.id" label="Brand motif" :options="BRAND_MOTIFS" />
-          </Row>
-          <Row :show="when.sidebarMotion.value" label="Sidebar motion">
-            <Seg v-model="sidebarMotion.id" label="Sidebar motion" :options="SIDEBAR_MOTIONS" />
-          </Row>
           <Row :show="when.sidebarLayout.value" label="Sidebar">
             <Seg v-model="sidebarLayout.id" label="Sidebar" :options="SIDEBAR_LAYOUTS" />
           </Row>

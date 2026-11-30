@@ -15,7 +15,6 @@ import {
   SlidersHorizontal,
   Upload
 } from 'lucide-vue-next'
-import MarSpin from '../brand/MarSpin.vue'
 import { NODE_ICONS } from './nodeIcons'
 import {
   SOCKETS,
@@ -258,8 +257,7 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
               :data-socket-index="i"
               :style="{ height: `${g.slot}px`, '--sg-socket': SOCKETS[s.type] }"
             >
-              <span class="sg-slot-label">{{ typeName(s.type) }}</span
-              ><i class="sg-dot" />
+              <span class="sg-slot-label">{{ typeName(s.type) }}</span><i class="sg-dot" />
             </div>
           </div>
         </div>
@@ -417,8 +415,7 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
             <!-- Running: the progress sits on the preview it is making. -->
             <span v-if="running" class="sg-run" aria-live="polite">
               <span class="sg-run-label"
-                ><MarSpin :icon="LoaderCircle" :size="12" spin="sg-spin" />{{
-                  node.verb ?? 'Running'
+                ><LoaderCircle :size="12" class="sg-spin" />{{ node.verb ?? 'Running'
                 }}<template v-if="showProgress">
                   · {{ Math.round(progress * 100) }}%</template
                 ></span
@@ -572,8 +569,7 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
                       class="sg-menu-item"
                       @click="choose(c, o.value)"
                     >
-                      <span>{{ o.value }}</span
-                      ><span class="sg-menu-note">{{ o.provider }}</span>
+                      <span>{{ o.value }}</span><span class="sg-menu-note">{{ o.provider }}</span>
                       <Check v-if="o.value === c.value" :size="12" />
                     </button>
                   </template>
@@ -587,8 +583,7 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
                       class="sg-menu-item"
                       @click="choose(c, o)"
                     >
-                      <span>{{ o }}</span
-                      ><Check v-if="o === c.value" :size="12" />
+                      <span>{{ o }}</span><Check v-if="o === c.value" :size="12" />
                     </button>
                   </template>
                 </div>

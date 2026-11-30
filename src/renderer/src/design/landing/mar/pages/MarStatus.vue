@@ -9,7 +9,6 @@ import {
   OctagonAlert,
   Users
 } from 'lucide-vue-next'
-import MarSpin from '../brand/MarSpin.vue'
 
 /**
  * One item's state, as a small pill (Mar's pages). Running and Live
@@ -71,15 +70,10 @@ const tone = computed(() =>
 <template>
   <span class="mar-status" :class="[tone, onMedia && 'on-media']">
     <component :is="icon" v-if="icon" :size="11" aria-hidden="true" />
-    <MarSpin
-      v-else-if="status === 'executing'"
-      :icon="LoaderCircle"
-      :size="11"
-      spin="motion-safe:animate-spin"
-    />
+    <LoaderCircle v-else-if="status === 'executing'" :size="11" class="motion-safe:animate-spin" />
     <CircleCheck v-else-if="status === 'completed'" :size="11" />
     <OctagonAlert v-else-if="status === 'failed'" :size="11" />
-    <MarSpin v-else-if="status === 'launching'" :icon="Loader2" :size="11" spin="animate-spin" />
+    <Loader2 v-else-if="status === 'launching'" :size="11" class="animate-spin" />
     <Clock v-else-if="status === 'queued'" :size="11" />
     <Users v-else-if="status === 'shared'" :size="11" />
     <ArrowUpCircle v-else-if="status === 'update'" :size="11" />

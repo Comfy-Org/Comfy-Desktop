@@ -29,7 +29,6 @@ import { uninstalled } from '../../mar/build/homeRun'
 import { can } from '../../milestones'
 import { search } from '../../mar/search/search'
 import { openPageMenu } from '../../mar/shell/pageMenu'
-import { RAIL_TOOLTIP_DELAY_MS, railTooltips } from '../../mar/shell/sidebarMotion'
 import { marNav, marPanelsOn } from '../../mar/shell/marShell'
 import { libraryNav } from '../../mar/shell/sidebarLayout'
 
@@ -100,17 +99,17 @@ const NAV = computed<Record<Mode, Item[]>>(() => ({
             ? [{ page: 'apps' as Page, label: 'Apps', icon: AppWindow, prefix: 'app:' }]
             : []),
           { page: 'assets' as Page, label: 'Assets', icon: ComfyAssets },
-          // No builds to list: a new user before any install, or logged out.
-          ...(can.value.onboarding || (isNewUser.value && proto.fresh) || !proto.signedIn
-            ? []
-            : [
+          ...(libraryNav.value ||
+          (!can.value.onboarding && !(isNewUser.value && proto.fresh) && proto.signedIn)
+            ? [
                 {
                   page: 'environments' as Page,
                   label: 'Builds',
                   icon: Server,
                   prefix: 'environment:'
                 }
-              ])
+              ]
+            : [])
         ]
       : [])
   ],
@@ -157,7 +156,7 @@ const tourAnchor = (i: Item): string | undefined =>
   mode === 'create' && i.page ? TOUR_ANCHORS[i.page] : undefined
 
 const buildsGroupOn = computed(
-  () => mode === 'create' && can.value.onboarding && !omit.includes('Builds')
+  () => mode === 'create' && can.value.onboarding && !libraryNav.value && !omit.includes('Builds')
 )
 const buildRows = computed(() =>
   recentInstances.value
@@ -173,6 +172,7 @@ const buildsActive = computed(() => proto.activeTab === 'home' && proto.page ===
 const buildRowActive = (page: Page): boolean => proto.activeTab === 'home' && proto.page === page
 
 const railOn = computed(() => marPanelsOn.value && marNav.collapsed)
+const RAIL_TOOLTIP_DELAY_MS = 100
 
 // In a workflow (Sidebar navigation) no launcher page is current.
 const active = (i: Item): boolean =>
@@ -204,7 +204,7 @@ function open(i: Item): void {
         content="Search"
         side="right"
         :delay="RAIL_TOOLTIP_DELAY_MS"
-        :disabled="!railTooltips"
+        :disabled="!railOn"
       >
         <Button
           variant="ghost"
@@ -229,12 +229,7 @@ function open(i: Item): void {
         </Tooltip>
         <span v-else>{{ i.section }}</span>
       </div>
-      <Tooltip
-        :content="i.label"
-        side="right"
-        :delay="RAIL_TOOLTIP_DELAY_MS"
-        :disabled="!railTooltips"
-      >
+      <Tooltip :content="i.label" side="right" :delay="RAIL_TOOLTIP_DELAY_MS" :disabled="!railOn">
         <Button
           variant="ghost"
           :aria-current="active(i) ? 'page' : undefined"
@@ -261,12 +256,7 @@ function open(i: Item): void {
         class="mx-3 mt-2 mb-1.75 h-px shrink-0 bg-[color-mix(in_oklch,var(--color-base-foreground)_8%,transparent)]"
       />
       <div class="flex flex-col gap-1" data-testid="sidebar-builds-group">
-        <Tooltip
-          content="Builds"
-          side="right"
-          :delay="RAIL_TOOLTIP_DELAY_MS"
-          :disabled="!railTooltips"
-        >
+        <Tooltip content="Builds" side="right" :delay="RAIL_TOOLTIP_DELAY_MS" :disabled="!railOn">
           <Button
             variant="ghost"
             :aria-current="buildsActive ? 'page' : undefined"
@@ -290,7 +280,7 @@ function open(i: Item): void {
           :content="b.label"
           side="right"
           :delay="RAIL_TOOLTIP_DELAY_MS"
-          :disabled="!railTooltips"
+          :disabled="!railOn"
         >
           <Button
             variant="ghost"

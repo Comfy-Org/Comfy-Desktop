@@ -4,8 +4,7 @@ import { shownCredits } from '../account'
 import { instances, isNewUser, proto } from '../useProto'
 import { resetTuning, tuning } from './uiTuner'
 import { surface } from './shell/surface'
-import { marNav, marPanelsOn, marSideOn, marSidebarClosed } from './shell/marShell'
-import { sidebarMotion } from './shell/sidebarMotion'
+import { marNav, marSideOn, marSidebarClosed } from './shell/marShell'
 import { sidebarLayout } from './shell/sidebarLayout'
 import { screen } from './screen'
 // Graphite is applied on load.
@@ -28,7 +27,6 @@ import { can } from '../milestones'
 import { appsStage } from './apps/appsStage'
 import { appExamplesAt, appPage } from './apps/appPage'
 import { templateStyle } from './brand/templateStyle'
-import { brandMotif } from './brand/brandMotif'
 import { creditsState } from './credits'
 import { p20 } from './p20/p20'
 import { assetsTab, comfyLook } from './graph/comfyLook'
@@ -131,7 +129,6 @@ export const when = {
   homeRecents: computed(
     () => onHome.value && !onFirstRun.value && (can.value.workflows || !can.value.exploreApps)
   ),
-  sidebarMotion: computed(() => sidebarShown.value && marPanelsOn.value),
   sidebarLayout: computed(() => sidebarShown.value && can.value.onboarding),
   buildsAt: computed(
     () =>
@@ -334,7 +331,6 @@ export const TWEAKS = {
     reset: () => (proto.signedIn = true)
   },
   surface: one(surface, 'desktop'),
-  brandMotif: one(brandMotif, 'off'),
   appsStage: one(appsStage, 'm1'),
   appPage: one(appPage, 'hub'),
   appExamplesAt: one(appExamplesAt, 'tabs'),
@@ -353,7 +349,6 @@ export const TWEAKS = {
   tplFeed: one(tplFeed, 'off'),
   comfyTpl: one(comfyTpl, 'home'),
   comfyTplLook: one(comfyTplLook, 'desktop'),
-  sidebarMotion: one(sidebarMotion, 'desktop'),
   sidebarLayout: one(sidebarLayout, 'flat'),
   editorEntry: one(editorEntry, 'rows'),
   templates: one(templateStyle, 'photo'),

@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import ComfyWordmark from '../../../../components/icons/ComfyWordmark.vue'
 import ComfyCLogo from '../../../../components/icons/ComfyCLogo.vue'
 import PanelToggleIcon from './PanelToggleIcon.vue'
 import { marNav, marPanelsOn } from './marShell'
-import { sidebarMotion } from './sidebarMotion'
 import { goModeHome } from '../modes/home'
 
 /**
@@ -16,15 +15,10 @@ import { goModeHome } from '../modes/home'
  * mode.
  */
 const hover = ref(false)
-const desktop = computed(() => sidebarMotion.id === 'desktop')
 </script>
 
 <template>
-  <div
-    v-if="marPanelsOn && desktop"
-    class="mar-panels-head is-desktop"
-    data-testid="mar-panels-head"
-  >
+  <div v-if="marPanelsOn" class="mar-panels-head" data-testid="mar-panels-head">
     <Transition name="mar-panels-wordmark">
       <button
         v-if="!marNav.collapsed"
@@ -67,54 +61,18 @@ const desktop = computed(() => sidebarMotion.id === 'desktop')
       </button>
     </Transition>
   </div>
-  <div v-else-if="marPanelsOn" :class="['mar-panels-head', marNav.collapsed && 'is-rail']">
-    <button
-      v-if="!marNav.collapsed"
-      type="button"
-      class="mar-panels-brand"
-      aria-label="Home"
-      title="Home"
-      @click="goModeHome()"
-    >
-      <ComfyWordmark />
-    </button>
-    <button
-      type="button"
-      class="mar-panels-toggle"
-      :aria-label="marNav.collapsed ? 'Expand sidebar' : 'Collapse sidebar'"
-      :title="marNav.collapsed ? 'Expand sidebar' : 'Collapse sidebar'"
-      @mouseenter="hover = true"
-      @mouseleave="hover = false"
-      @click="marNav.collapsed = !marNav.collapsed"
-    >
-      <PanelToggleIcon :filled="hover" />
-    </button>
-  </div>
 </template>
 
 <style scoped>
 .mar-panels-head {
-  display: flex;
+  position: relative;
+  width: 100%;
   height: 36px;
   flex-shrink: 0;
-  align-items: center;
-  justify-content: space-between;
-  /* Magnific's air above the wordmark. */
   margin-top: 8px;
   margin-bottom: 14px;
-  padding-left: 6px;
 }
-.mar-panels-head.is-rail {
-  justify-content: center;
-  padding-left: 0;
-}
-.mar-panels-head.is-desktop {
-  position: relative;
-  display: block;
-  width: 100%;
-  padding-left: 0;
-}
-.is-desktop .mar-panels-brand {
+.mar-panels-brand {
   position: absolute;
   top: 0;
   bottom: 0;
@@ -123,16 +81,16 @@ const desktop = computed(() => sidebarMotion.id === 'desktop')
   margin: auto 0;
   transform-origin: left center;
 }
-.is-desktop .mar-panels-toggle {
+.mar-panels-toggle {
   position: absolute;
   top: 0;
   bottom: 0;
   margin: auto 0;
 }
-.is-desktop .mar-panels-toggle.is-collapse {
+.mar-panels-toggle.is-collapse {
   right: 0;
 }
-.is-desktop .mar-panels-toggle.is-expand {
+.mar-panels-toggle.is-expand {
   left: 5px;
 }
 .mar-panels-logo-face,
