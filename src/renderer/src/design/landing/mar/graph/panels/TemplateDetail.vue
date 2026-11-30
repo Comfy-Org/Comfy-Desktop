@@ -4,6 +4,7 @@ import {
   ArrowDownToLine,
   ArrowLeft,
   ArrowUpRight,
+  ChevronDown,
   CircleCheck,
   Cloud,
   Link2,
@@ -16,7 +17,7 @@ import { ComfyModel } from '../../icons/comfyIcons'
 import '../../assets/AssetDetail.vue'
 import TplCheckRow from '../../templateModal/TplCheckRow.vue'
 import TplNeedsChips from '../../templateModal/TplNeedsChips.vue'
-import { aboutFor, fmtGb } from '../../templateModal/templateData'
+import { aboutFor, fmtGb, type Target } from '../../templateModal/templateData'
 import { inputsFor } from '../../templateModal/tplInputs'
 import { targetsFor } from '../../templateModal/runReadiness'
 import {
@@ -30,7 +31,8 @@ import { openWithExample } from '../../templateOpen/openTemplate'
 import { comfyTplLook } from '../comfyTplLook'
 import { PICTURES } from './panelData'
 import TemplateDetailActions from './TemplateDetailActions.vue'
-import { createReusableTemplate } from '@vueuse/core'
+import { createReusableTemplate, onClickOutside } from '@vueuse/core'
+import LocationIcon from '../../../ui/LocationIcon.vue'
 import { modelRowsFor, remainingGb, summarizeModels, type ModelRow } from './templateChecklist'
 
 const { template, inst } = defineProps<{ template: Template; inst: ProtoInstance }>()
@@ -42,6 +44,8 @@ const COPY = {
   partnerTitle: 'This workflow uses Partner Nodes',
   partnerText: 'Choose whether to run this workflow locally or in Comfy Cloud.',
   openInCloud: 'Open in Cloud',
+  nothingToDownload: 'Nothing to download',
+  downloadShort: 'Download & open',
   justOpen: 'Just open',
   open: 'Open',
   download: 'Download assets & open',
@@ -52,16 +56,47 @@ const COPY = {
   retry: 'Retry'
 }
 
-const [DefineChecklist, ChecklistCard] = createReusableTemplate()
+const [DefineChecklist, ChecklistCard] = createReusableTemplate<{ desk?: boolean }>()
 
 const targets = computed(() => targetsFor(template, { prefer: null }))
-const target = computed(() => targets.value.find((x) => x.inst.id === inst.id))
+const desktop = computed(() => comfyTplLook.id === 'desktop')
+const pickedId = ref(inst.id)
+const builds = computed(() =>
+  targets.value.filter((x) => x.inst.kind === 'local' || !x.inst.deployment)
+)
+const active = computed<ProtoInstance>(() =>
+  desktop.value ? (builds.value.find((x) => x.inst.id === pickedId.value)?.inst ?? inst) : inst
+)
+const target = computed(() => targets.value.find((x) => x.inst.id === active.value.id))
+const onCloud = computed(() => active.value.kind === 'cloud')
+const buildMenu = ref(false)
+const buildBox = ref<HTMLElement>()
+onClickOutside(buildBox, () => (buildMenu.value = false))
+function pickBuild(x: Target): void {
+  if (x.disabled) return
+  pickedId.value = x.inst.id
+  buildMenu.value = false
+}
+const buildSub = (x: Target): string =>
+  x.disabled ? x.status : x.inst.kind === 'cloud' ? 'Cloud GPUs' : 'This Mac'
 const download = computed(() => {
   const d = downloadFor(template.id)
   return d && d.status !== 'cancelled' ? d : undefined
 })
-const rows = computed(() => modelRowsFor(template, inst, target.value, download.value))
+const rows = computed(() => modelRowsFor(template, active.value, target.value, download.value))
 const summary = computed(() => summarizeModels(rows.value, target.value))
+const onlyToDownload = computed(
+  () => summary.value.parts.length === 1 && summary.value.parts[0]?.id === 'toDownload'
+)
+const deskModelsLine = computed(() => {
+  if (onCloud.value) return COPY.nothingToDownload
+  return onlyToDownload.value ? `${summary.value.title} to download` : summary.value.title
+})
+const deskParts = computed(() => (onCloud.value || onlyToDownload.value ? [] : summary.value.parts))
+const deskTone = computed(() => (onCloud.value ? 'ok' : summary.value.tone))
+const modelsIcon = computed(() =>
+  desktop.value && deskTone.value === 'info' ? ArrowDownToLine : undefined
+)
 const inputs = computed(() => inputsFor(template).filter((x) => x.kind !== 'text'))
 const about = computed(() => aboutFor(template)[0] ?? '')
 
@@ -73,7 +108,7 @@ function onToggle(e: Event): void {
 }
 
 const cloud = computed(() => {
-  if (inst.kind === 'cloud') return undefined
+  if (active.value.kind === 'cloud') return undefined
   const c = targets.value.find((x) => x.inst.kind === 'cloud' && !x.inst.deployment)
   return c && c.state !== 'blocked' && c.state !== 'offline' ? c : undefined
 })
@@ -82,7 +117,7 @@ const partner = computed(() => template.runs === 'cloud')
 const remaining = computed(() => remainingGb(rows.value))
 const offerDownload = computed(
   () =>
-    inst.kind === 'local' &&
+    active.value.kind === 'local' &&
     rows.value.some((r) => r.state === 'toDownload' || r.state === 'failed')
 )
 const pending = ref(false)
@@ -95,8 +130,28 @@ const downloadLabel = computed(() =>
 const primaryLabel = computed(() =>
   offerDownload.value || busy.value ? downloadLabel.value : COPY.open
 )
+const deskPrimaryLabel = computed(() => {
+  if (onCloud.value) return COPY.openInCloud
+  if (!offerDownload.value && !busy.value) return COPY.open
+  return remaining.value > 0
+    ? `${COPY.downloadShort} · ${fmtGb(remaining.value)}`
+    : COPY.downloadShort
+})
+function deskPrimary(): void {
+  if (onCloud.value) openOn(active.value)
+  else if (offerDownload.value) downloadAndOpen()
+  else openHere()
+}
+function openHere(): void {
+  if (active.value.id === inst.id) emit('open', template)
+  else openOn(active.value)
+}
+function openOn(i: ProtoInstance): void {
+  emit('close')
+  if (target.value?.state === 'login') hostActions.signIn(() => openWithExample(template, i))
+  else openWithExample(template, i)
+}
 const inPanel = computed(() => comfyTplLook.id !== 'lines')
-const desktop = computed(() => comfyTplLook.id === 'desktop')
 const ratio = ref(1)
 const natural = ref(0)
 function measure(e: Event): void {
@@ -122,14 +177,14 @@ watch(
   (s) => {
     if (s !== 'done' || !pending.value) return
     pending.value = false
-    emit('open', template)
+    openHere()
   }
 )
 
 function getModels(): void {
   const d = download.value
   if (d?.status === 'failed') retry(d.id)
-  else startDownload(template, inst, { opens: false })
+  else startDownload(template, active.value, { opens: false })
 }
 function downloadAndOpen(): void {
   pending.value = true
@@ -154,23 +209,65 @@ function fallback(e: Event): void {
 </script>
 
 <template>
-  <DefineChecklist>
+  <DefineChecklist v-slot="{ desk }">
     <div
       class="mar-tpl-runcard mar-tpl-check"
       role="region"
       aria-label="Template requirements"
       data-comfy-tpl-checklist
     >
+      <div v-if="desk" ref="buildBox" class="mad-pick ctd-pick" data-comfy-tpl-build>
+        <button
+          type="button"
+          class="mar-tpl-on"
+          :data-s="target?.state"
+          :aria-label="`Open in ${active.name}. Change build`"
+          aria-haspopup="menu"
+          :aria-expanded="buildMenu"
+          :disabled="busy || builds.length < 2"
+          @click="buildMenu = !buildMenu"
+        >
+          <span class="mar-tpl-glyph">
+            <LocationIcon :kind="active.kind === 'cloud' ? 'cloud' : 'local'" :size="18" />
+            <i v-if="active.state === 'running'" />
+          </span>
+          <span class="mar-tpl-row-text">
+            <span class="mar-tpl-row-name">{{ active.name }}</span>
+            <span class="mar-tpl-row-status">{{ target ? buildSub(target) : '' }}</span>
+          </span>
+          <ChevronDown v-if="builds.length > 1" :size="14" class="mar-tpl-chev" />
+        </button>
+        <div v-if="buildMenu" class="mad-menu mar-tpl-builds is-up" role="menu">
+          <button
+            v-for="x in builds"
+            :key="x.inst.id"
+            type="button"
+            role="menuitemradio"
+            :aria-checked="x.inst.id === active.id"
+            :class="x.inst.id === active.id && 'is-on'"
+            :disabled="x.disabled"
+            :data-s="x.state"
+            @click="pickBuild(x)"
+          >
+            <LocationIcon :kind="x.inst.kind === 'cloud' ? 'cloud' : 'local'" :size="15" />
+            <span class="mar-tpl-row-text">
+              <span class="mar-tpl-row-name">{{ x.inst.name }}</span>
+              <span class="mar-tpl-row-status">{{ buildSub(x) }}</span>
+            </span>
+          </button>
+        </div>
+      </div>
       <TplCheckRow
         v-if="rows.length"
         fold
-        :tone="summary.tone"
+        :tone="desk ? deskTone : summary.tone"
+        :icon="desk ? modelsIcon : undefined"
         :open="expanded"
         data-tpl-check="models"
         @toggle="onToggle"
       >
-        <span class="mar-tpl-total">{{ summary.title }}</span><span
-          v-for="p in summary.parts"
+        <span class="mar-tpl-total">{{ desk ? deskModelsLine : summary.title }}</span><span
+          v-for="p in desk ? deskParts : summary.parts"
           :key="p.id"
           class="mar-tpl-check-word ctd-word"
           :data-tone="p.tone"
@@ -233,7 +330,7 @@ function fallback(e: Event): void {
         </template>
       </TplCheckRow>
       <TplCheckRow
-        v-if="cloud && (partner || offerDownload)"
+        v-if="!desk && cloud && (partner || offerDownload)"
         tone="info"
         :icon="Cloud"
         class="ctd-cloud"
@@ -308,15 +405,15 @@ function fallback(e: Event): void {
         </section>
       </div>
       <footer class="mad-actions">
-        <ChecklistCard />
+        <ChecklistCard :desk="true" />
         <button
           type="button"
           class="mad-btn is-primary mar-tpl-go"
           :disabled="busy"
           data-comfy-tpl-primary
-          @click="primary"
+          @click="deskPrimary"
         >
-          <span>{{ primaryLabel }}</span>
+          <span>{{ deskPrimaryLabel }}</span>
         </button>
         <button
           v-if="offerDownload || busy"
@@ -469,12 +566,23 @@ function fallback(e: Event): void {
   width: 100%;
   min-height: 0;
   flex: 1;
-  grid-template-columns: minmax(0, 1fr) clamp(340px, 27vw, 420px);
+  grid-template-columns: minmax(0, 1fr) clamp(380px, 32vw, 440px);
   gap: 8px;
   padding: 8px;
 }
 .ctd-desk .mad-stage {
   margin: -8px 0 -8px -8px;
+}
+.ctd-desk .mad-actions {
+  gap: 12px;
+  padding-top: 16px;
+}
+.ctd-desk .mar-tpl-runcard {
+  padding: 4px 0 6px;
+}
+:root .proto-ui.proto-ui.proto-ui .ctd-desk .mar-tpl-check-row > summary {
+  padding-top: 12px;
+  padding-bottom: 12px;
 }
 .ctd-desk .mad-view {
   inset: 64px 32px 72px;

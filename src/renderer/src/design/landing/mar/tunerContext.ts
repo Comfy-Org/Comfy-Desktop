@@ -316,7 +316,7 @@ export const TWEAKS = {
   tplDetails: one(tplDetails, 'checklist'),
   tplFeed: one(tplFeed, 'off'),
   comfyTpl: one(comfyTpl, 'home'),
-  comfyTplLook: one(comfyTplLook, 'panel'),
+  comfyTplLook: one(comfyTplLook, 'desktop'),
   sidebarMotion: one(sidebarMotion, 'desktop'),
   editorEntry: one(editorEntry, 'rows'),
   templates: one(templateStyle, 'photo'),
