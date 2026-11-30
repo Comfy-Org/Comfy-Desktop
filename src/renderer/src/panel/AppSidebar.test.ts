@@ -1348,7 +1348,7 @@ describe('AppSidebar', () => {
       expect(wrapper.emitted('create')).toEqual([[OLD]])
     })
 
-    it('fills the picked build in the menu, with no check mark', async () => {
+    it('fills and checks the picked build in the menu', async () => {
       const wrapper = await mountSidebar('home', [OLD, CLOUD, NEW])
       await openCreateMenu(wrapper)
       buildOptions()[2]!.dispatchEvent(
@@ -1364,7 +1364,12 @@ describe('AppSidebar', () => {
         'true'
       ])
       expect(buildOptions()[2]!.className).toContain('data-[state=checked]:bg-muted')
-      expect(document.querySelector('[data-testid="menu-radio-item-check"]')).toBeNull()
+      expect(
+        buildOptions().map(
+          (option) => !!option.querySelector('[data-testid="menu-radio-item-check"]')
+        ),
+        'only the picked build shows the check'
+      ).toEqual([false, false, true])
     })
 
     it('opens its build once it is ready when pressed while it starts, and only once', async () => {
