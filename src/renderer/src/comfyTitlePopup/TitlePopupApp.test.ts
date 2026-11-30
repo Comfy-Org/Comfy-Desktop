@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
+import { forgetStopRequests } from './runStopRequests'
 
 interface MockMenuItem {
   id?: string
@@ -89,7 +90,7 @@ function installMockBridge(): MockBridgeState {
   }
   const bridge = {
     activate: (id: string) => state.activateCalls.push(id),
-    stopRun: (listId: number, runId: string) => state.stopRunCalls.push([listId, runId]),
+    stopRun: (lifeId: number, runId: string) => state.stopRunCalls.push([lifeId, runId]),
     close: () => {
       state.closeCalls += 1
     },
@@ -162,7 +163,7 @@ function installMockBridge(): MockBridgeState {
 
 const POPUP_THEME = { bg: '#262729', text: '#dddddd' }
 
-function showStoppableRun(state: MockBridgeState, canStop: boolean): void {
+function showStoppableRun(state: MockBridgeState, canStop: boolean, lifeId = 1): void {
   state.configCallbacks.forEach((cb) =>
     cb({
       kind: 'runs',
@@ -170,7 +171,7 @@ function showStoppableRun(state: MockBridgeState, canStop: boolean): void {
         runs: [
           {
             appId: 'character-swap',
-            listId: 1,
+            lifeId,
             appTitle: 'Character Swap',
             picture: null,
             where: 'cloud',
@@ -206,6 +207,10 @@ describe('TitlePopupApp', { timeout: 20_000 }, () => {
   beforeEach(() => {
     bridgeState = installMockBridge()
     vi.resetModules()
+  })
+
+  afterEach(() => {
+    forgetStopRequests()
   })
 
   it('signals readiness on mount so main can flush queued config', async () => {
@@ -304,6 +309,30 @@ describe('TitlePopupApp', { timeout: 20_000 }, () => {
 
     await stopButton().trigger('click')
     expect(bridgeState.stopRunCalls).toHaveLength(1)
+  })
+
+  it('offers Stop again for a later run that reuses the id after the stopped one ended while Downloads showed', async () => {
+    const { default: TitlePopupApp } = await import('./TitlePopupApp.vue')
+    const wrapper = mount(TitlePopupApp)
+    await flushPromises()
+    const stopButton = () => wrapper.get('[data-testid="run-overview-stop"]')
+
+    showStoppableRun(bridgeState, true)
+    await flushPromises()
+    await stopButton().trigger('click')
+    bridgeState.configCallbacks.forEach((cb) => cb({ kind: 'downloads', theme: POPUP_THEME }))
+    await flushPromises()
+
+    showStoppableRun(bridgeState, true, 2)
+    await flushPromises()
+    expect(wrapper.get('[data-testid="run-overview-status"]').text()).toBe('Running')
+    expect(stopButton().attributes('disabled')).toBeUndefined()
+
+    await stopButton().trigger('click')
+    expect(bridgeState.stopRunCalls).toEqual([
+      [1, 's1'],
+      [2, 's1']
+    ])
   })
 
   it('judges a Stop that came due while the pop-up was hidden by the report it gets on reopening', async () => {

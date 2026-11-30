@@ -1516,8 +1516,15 @@ describe('keeping apps running in the background', () => {
         appId: CUTOUT,
         title: 'Remove Background',
         page: cutout.webContents,
-        listId: expect.any(Number),
-        runs: [{ id: 'r1', where: 'cloud', state: 'running', step: 'Removing the background' }]
+        runs: [
+          {
+            id: 'r1',
+            lifeId: expect.any(Number),
+            where: 'cloud',
+            state: 'running',
+            step: 'Removing the background'
+          }
+        ]
       }
     ])
     stop()
@@ -1601,40 +1608,74 @@ describe('keeping apps running in the background', () => {
     ])
     const stopsSent = (): unknown[] =>
       cutout.webContents.send.mock.calls.filter(([channel]) => channel === 'apps-page:stop-run')
-    const listId = reportedRunPages(WINDOW_KEY)[0]?.listId
+    const [r1, r2] = reportedRunPages(WINDOW_KEY)[0]?.runs ?? []
 
-    askPageToStopRun(WINDOW_KEY, listId, 'r2')
+    askPageToStopRun(WINDOW_KEY, r2?.lifeId, 'r2')
+    askPageToStopRun(WINDOW_KEY, r2?.lifeId, 'r1')
     askPageToStopRun(WINDOW_KEY, CUTOUT, 'r1')
-    askPageToStopRun(WINDOW_KEY + 1, listId, 'r1')
+    askPageToStopRun(WINDOW_KEY + 1, r1?.lifeId, 'r1')
     expect(stopsSent()).toEqual([])
 
-    askPageToStopRun(WINDOW_KEY, listId, 'r1')
+    askPageToStopRun(WINDOW_KEY, r1?.lifeId, 'r1')
     expect(stopsSent()).toEqual([['apps-page:stop-run', 'r1']])
   })
 
-  it('starts a new run list when a page reports again after its list was dropped, so Stop for the old list reaches nothing', async () => {
-    await showAppPage(panelContents(), UPSCALE, PLACEMENT)
-    finishLoading(UPSCALE_URL)
-    const page = hostedPage().webContents as unknown as WebContents
+  describe('run lifetimes', () => {
+    const STOPPABLE = { id: 'r1', where: 'cloud', state: 'running', canStop: true } as const
+    let page: WebContents
+    const lifeOfR1 = (): number | undefined =>
+      reportedRunPages(WINDOW_KEY)[0]?.runs.find(({ id }) => id === 'r1')?.lifeId
     const stopsSent = (): unknown[] =>
       hostedPage().webContents.send.mock.calls.filter(
         ([channel]) => channel === 'apps-page:stop-run'
       )
-    const stoppable = [{ id: 'r1', where: 'cloud', state: 'running', canStop: true }]
-    noteAppPageRuns(page, stoppable)
-    const firstList = reportedRunPages(WINDOW_KEY)[0]?.listId
-    noteAppPageRuns(page, [{ ...stoppable[0], progress: 0.5 }])
-    expect(reportedRunPages(WINDOW_KEY)[0]?.listId).toBe(firstList)
 
-    finishLoading(UPSCALE_URL)
-    noteAppPageRuns(page, stoppable)
-    const secondList = reportedRunPages(WINDOW_KEY)[0]?.listId
+    beforeEach(async () => {
+      await showAppPage(panelContents(), UPSCALE, PLACEMENT)
+      finishLoading(UPSCALE_URL)
+      page = hostedPage().webContents as unknown as WebContents
+      noteAppPageRuns(page, [STOPPABLE])
+    })
 
-    expect(secondList).not.toBe(firstList)
-    askPageToStopRun(WINDOW_KEY, firstList, 'r1')
-    expect(stopsSent()).toEqual([])
-    askPageToStopRun(WINDOW_KEY, secondList, 'r1')
-    expect(stopsSent()).toEqual([['apps-page:stop-run', 'r1']])
+    it('keeps the same life while a run goes on and after it ends', () => {
+      const life = lifeOfR1()
+      noteAppPageRuns(page, [{ ...STOPPABLE, progress: 0.5 }])
+      expect(lifeOfR1()).toBe(life)
+      noteAppPageRuns(page, [{ id: 'r1', where: 'cloud', state: 'done' }])
+      expect(lifeOfR1()).toBe(life)
+    })
+
+    it.each([
+      ['ended', [{ id: 'r1', where: 'cloud', state: 'done' }]],
+      ['left the list', []]
+    ])(
+      'starts a new life when a run that %s comes back with the same id, so Stop for the old run reaches nothing',
+      (_, between) => {
+        const oldLife = lifeOfR1()
+        noteAppPageRuns(page, between)
+        noteAppPageRuns(page, [STOPPABLE])
+        const newLife = lifeOfR1()
+
+        expect(newLife).not.toBe(oldLife)
+        askPageToStopRun(WINDOW_KEY, oldLife, 'r1')
+        expect(stopsSent()).toEqual([])
+        askPageToStopRun(WINDOW_KEY, newLife, 'r1')
+        expect(stopsSent()).toEqual([['apps-page:stop-run', 'r1']])
+      }
+    )
+
+    it('starts new lives when a page reports again after it reloaded', () => {
+      const oldLife = lifeOfR1()
+      finishLoading(UPSCALE_URL)
+      noteAppPageRuns(page, [STOPPABLE])
+      const newLife = lifeOfR1()
+
+      expect(newLife).not.toBe(oldLife)
+      askPageToStopRun(WINDOW_KEY, oldLife, 'r1')
+      expect(stopsSent()).toEqual([])
+      askPageToStopRun(WINDOW_KEY, newLife, 'r1')
+      expect(stopsSent()).toEqual([['apps-page:stop-run', 'r1']])
+    })
   })
 
   it('ignores a run list from a page with no app loaded', async () => {
