@@ -1286,6 +1286,16 @@
     "cancelMessage": "{name} 将停止安装，已下载的文件会被删除。",
     "cancelConfirm": "取消安装",
     "failedTitle": "ComfyUI 未能安装",
+    "failedReason": {
+      "network": "安装过程中网络连接中断，安装已停止。此电脑上的其他内容没有改变。",
+      "disk": "安装过程中此电脑的磁盘空间不足，安装已停止。请释放一些空间后重试。",
+      "permission": "Comfy Desktop 无法写入安装文件夹，安装已停止。此电脑上的其他内容没有改变。",
+      "locked": "安装文件夹中的某个文件正在使用中，安装无法继续。请关闭所有 ComfyUI 或 Python 窗口后重试。",
+      "unknown": "安装过程中出现问题，安装已停止。下方日志显示了具体情况。",
+      "noLogs": "此构建的安装未完成，且没有保存日志。"
+    },
+    "noLogsSaved": "此安装没有保存日志。",
+    "useCloudInstead": "改用云端",
     "launchFailedTitle": "ComfyUI 未能启动",
     "startAgain": "重试",
     "stepName": {
@@ -1948,6 +1958,11 @@
     "installNotReady": "此构建尚未准备好启动。它可能仍在安装，或安装已失败。",
     "installFailed": "安装失败",
     "installFailedDetail": "此构建的安装未完成。请删除后重新安装。",
+    "installFailedRetryDetail": "此构建的安装未完成。打开它查看原因并重试。",
+    "retryInstallUnavailable": "无法在此处重试此构建。请卸载后重新安装。",
+    "retryInstallFolderNotOwned": "{path} 处的文件夹不是 Comfy Desktop 创建的，因此不会替换它。请卸载此构建并在新文件夹中重新安装。",
+    "retryInstallMoveFailed": "Comfy Desktop 无法移开安装失败的文件，因此没有重试。{message}",
+    "retryInstallRestoreFailed": "Comfy Desktop 无法恢复之前安装失败的文件，它们仍在 {path}。{message}",
     "deleteInterrupted": "删除中断",
     "deleteInterruptedDetail": "此构建的上一次删除被中断。请打开它以继续或重试删除。",
     "deleteLocked": "文件无法删除，因为它正被另一个程序使用。请关闭可能正在打开此目录中文件的应用程序，然后重试。\n{path}",

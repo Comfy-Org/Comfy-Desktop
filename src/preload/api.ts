@@ -83,6 +83,9 @@ export function buildElectronApi(): ElectronApi {
     trackInstallation: (data) => ipcRenderer.invoke('track-installation', data),
     installInstance: (installationId, express) =>
       ipcRenderer.invoke('install-instance', installationId, express),
+    reinstallBuild: (installationId) => ipcRenderer.invoke('reinstall-build', installationId),
+    getInstallFailure: (installationId) =>
+      ipcRenderer.invoke('get-install-failure', installationId),
     updateInstallation: (installationId, data) =>
       ipcRenderer.invoke('update-installation', installationId, data),
 

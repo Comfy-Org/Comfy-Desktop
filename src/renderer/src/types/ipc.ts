@@ -84,6 +84,7 @@ export type {
   ProbeResult,
   ProgressData,
   ProgressStep,
+  InstallFailure,
   AdoptPromptRequest,
   AdoptPromptAck,
   AdoptPromptResponse,

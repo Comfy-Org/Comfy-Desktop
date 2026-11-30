@@ -51,6 +51,8 @@ import {
   SUCCESS_ACTION_OPEN_INSTANCE
 } from '../lib/progressTerminalPresets'
 import { provideBuildLogs } from '../composables/useBuildProgress'
+import { useCloudGate } from '../composables/useCloudGate'
+import { progressTitle } from '../lib/progressTitle'
 import { provideBuildMenuHost } from './home/useBuildMenu'
 import HomeTour from './home/HomeTour.vue'
 import { useDialogs } from '../composables/useDialogs'
@@ -500,6 +502,25 @@ function handleSidebarNavigate(page: DashboardPage): void {
     dashboardHomePage.value = page
 }
 
+const cloudGate = useCloudGate({ immediate: false })
+
+function reinstallFailedBuild(id: string): void {
+  const inst = installationStore.getById(id)
+  if (!inst) return
+  void handleShowProgress({
+    installationId: id,
+    title: progressTitle(t('newInstall.installing'), inst.name),
+    apiCall: () => window.api.reinstallBuild(id),
+    autoLaunchOnFinish: true,
+    opKind: 'install'
+  })
+}
+
+function useCloudInsteadOfFailedBuild(): void {
+  buildProgressId.value = null
+  void cloudGate.openCloud()
+}
+
 function retryLaunch(id: string): void {
   buildProgressId.value = null
   const inst = installationStore.getById(id)
@@ -928,6 +949,8 @@ onUnmounted(() => {
       :installation-id="buildProgressId"
       @close="buildProgressId = null"
       @retry="retryLaunch(buildProgressId)"
+      @reinstall="reinstallFailedBuild(buildProgressId)"
+      @use-cloud="useCloudInsteadOfFailedBuild"
     />
     <FeedbackModal
       :open="feedbackOpen"

@@ -229,6 +229,8 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     probeInstallation: async () => [],
     trackInstallation: async () => ({ ok: true }),
     installInstance: async () => {},
+    reinstallBuild: async () => ({ ok: true }),
+    getInstallFailure: async () => null,
     updateInstallation: async (installationId, data) => {
       const target = installations.find((inst) => inst.id === installationId)
       if (target) Object.assign(target, data)
