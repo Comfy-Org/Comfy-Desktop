@@ -1,5 +1,6 @@
 import { onUnmounted } from 'vue'
 import { useListAction } from '../composables/useListAction'
+import { isRestartingOtherThan } from './home/useBuildMenu'
 import { useProgressStore } from '../stores/progressStore'
 import { useSessionStore } from '../stores/sessionStore'
 import type { Installation, ShowProgressOpts } from '../types/ipc'
@@ -109,7 +110,7 @@ export function useChooserHandoff(opts: ChooserHandoffOpts): ChooserHandoffApi {
       await executeChooserAction(installation, launchAction, {
         ...launchHooks,
         onGuardsPassed: async () => {
-          if (windowHasWorkInProgress()) {
+          if (windowHasWorkInProgress(installation.id)) {
             inPlaceLaunches.delete(installation.id)
             return
           }
@@ -122,8 +123,11 @@ export function useChooserHandoff(opts: ChooserHandoffOpts): ChooserHandoffApi {
     return 'launched'
   }
 
-  function windowHasWorkInProgress(): boolean {
-    return [...progressStore.operations.values()].some((op) => !op.finished)
+  function windowHasWorkInProgress(installationId: string): boolean {
+    return (
+      [...progressStore.operations.values()].some((op) => !op.finished) ||
+      isRestartingOtherThan(installationId)
+    )
   }
 
   function launchesInPlace(installationId: string): boolean {
@@ -141,7 +145,8 @@ export function useChooserHandoff(opts: ChooserHandoffOpts): ChooserHandoffApi {
       },
       {
         ...launchOpts,
-        inPlace: !windowHasWorkInProgress() && !(await opensComfyInNewWindow())
+        inPlace:
+          !windowHasWorkInProgress(installation.id) && !(await opensComfyInNewWindow())
       }
     )
   }

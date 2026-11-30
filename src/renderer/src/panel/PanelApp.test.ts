@@ -1520,6 +1520,49 @@ describe('PanelApp', () => {
     expect(api.claimAttachHost).not.toHaveBeenCalled()
   })
 
+  it('with Open ComfyUI in a new window off, Start opens a new window while another build is restarting here', async () => {
+    const RESTARTING = { ...SAMPLE_INSTALL, id: 'restarting-id', name: 'Restarting Install' }
+    mockState.installations = [SAMPLE_INSTALL, RESTARTING]
+    mockState.settings.openComfyInNewWindow = false
+    const api = (window as unknown as { api: Record<string, ReturnType<typeof vi.fn>> }).api
+    api.getListActions.mockResolvedValue([
+      { id: 'launch', label: 'Start', style: 'primary', showProgress: true }
+    ])
+    api.runAction.mockReturnValueOnce(new Promise(() => {}))
+    api.getRunningInstances.mockResolvedValueOnce([
+      { installationId: 'restarting-id', installationName: 'Restarting Install', mode: 'window' }
+    ])
+    let failStop!: (err: Error) => void
+    api.stopComfyUI.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        failStop = reject
+      })
+    )
+    mockModal.confirm.mockResolvedValueOnce(true)
+    Object.assign(api, { onInstallProgress: vi.fn(() => () => {}) })
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    await wrapper
+      .get('[data-testid="home-build"][data-build-id="restarting-id"] [data-testid="home-build-more"]')
+      .trigger('click')
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-testid="build-menu-restart"]')).not.toBeNull()
+    )
+    document.querySelector<HTMLElement>('[data-testid="build-menu-restart"]')!.click()
+    await flushPromises()
+    expect(api.stopComfyUI).toHaveBeenCalledWith('restarting-id')
+
+    await wrapper.get('[data-testid="home-build"][data-build-id="test-id"]').trigger('click')
+    await flushPromises()
+
+    expect(api.runAction).toHaveBeenCalledWith('test-id', 'launch')
+    expect(api.claimAttachHost).not.toHaveBeenCalled()
+    failStop(new Error('stop failed'))
+    await flushPromises()
+  })
+
   it('opens ComfyUI from Create in the sidebar from any page, once its build is ready', async () => {
     mockState.installations = [SAMPLE_INSTALL]
     const api = (window as unknown as { api: Record<string, ReturnType<typeof vi.fn>> }).api
