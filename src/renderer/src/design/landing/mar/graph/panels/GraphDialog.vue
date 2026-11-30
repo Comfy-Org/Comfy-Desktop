@@ -7,26 +7,41 @@ import { X } from 'lucide-vue-next'
  * its icon, title and nav; a header (search, actions); the content; and,
  * when given, an info panel on the right. Escape or the scrim closes it.
  */
-const { closeOutside = false } = defineProps<{
+const {
+  closeOutside = false,
+  desktop = false,
+  escapeBack = false
+} = defineProps<{
   title: string
   size?: 'md' | 'lg'
   flush?: boolean
   closeOutside?: boolean
+  desktop?: boolean
+  escapeBack?: boolean
 }>()
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: []; back: [] }>()
 
 function onKey(e: KeyboardEvent): void {
   if (e.key !== 'Escape' || document.querySelector('[role="menu"]')) return
   e.stopPropagation()
-  emit('close')
+  if (escapeBack) emit('back')
+  else emit('close')
 }
 onMounted(() => window.addEventListener('keydown', onKey, true))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
 </script>
 
 <template>
-  <div class="rp-scrim" @pointerdown.self="emit('close')" @wheel.stop>
-    <div class="rp-dialog-frame" :class="closeOutside && ['is-close-out', `is-${size ?? 'lg'}`]">
+  <div
+    class="rp-scrim"
+    :class="desktop && 'is-desktop'"
+    @pointerdown.self="emit('close')"
+    @wheel.stop
+  >
+    <div
+      class="rp-dialog-frame"
+      :class="[closeOutside && ['is-close-out', `is-${size ?? 'lg'}`], desktop && 'is-desktop']"
+    >
       <section class="rp-dialog" :class="`is-${size ?? 'lg'}`" role="dialog" :aria-label="title">
         <nav v-if="$slots.nav" class="rp-dialog-nav">
           <p class="rp-dialog-brand"><slot name="icon" />{{ title }}</p>
@@ -227,6 +242,32 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
 .mg.is-current .rp-dialog {
   background: var(--mg-chrome);
   backdrop-filter: none;
+}
+.rp-scrim.is-desktop {
+  --rp-inset: clamp(32px, 3.6vw, 56px);
+  padding: calc(var(--mg-top) + var(--rp-inset)) var(--rp-inset) var(--rp-inset);
+  background: rgb(0 0 0 / 0.62);
+  backdrop-filter: blur(20px) saturate(0.45);
+}
+.rp-dialog-frame.is-desktop {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 100%;
+}
+.rp-dialog-frame.is-desktop > .rp-dialog,
+.mg.is-current .rp-dialog-frame.is-desktop > .rp-dialog {
+  width: 100%;
+  height: 100%;
+  border-radius: 20px;
+  background: var(--color-content-background);
+  backdrop-filter: none;
+  box-shadow:
+    0 0 0 1px color-mix(in oklch, var(--color-base-foreground) 7%, transparent),
+    0 30px 80px -20px rgb(0 0 0 / 0.6);
+}
+.rp-dialog-frame.is-desktop .rp-dialog-main:has(> .rp-dialog-body > .ctd-desk) > .rp-dialog-head {
+  display: none;
 }
 @media (prefers-reduced-motion: reduce) {
   .rp-scrim {

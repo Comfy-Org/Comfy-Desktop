@@ -196,7 +196,7 @@ export const when = {
   ),
   tplFeed: computed(() => proto.detail?.kind === 'template'),
   comfyTpl: computed(() => comfyTemplates.open),
-  comfyTplLook: computed(() => comfyTemplates.open && !!comfyTemplates.id),
+  comfyTplLook: computed(() => comfyTemplates.open),
   downloadScenario: computed(
     () =>
       can.value.onboarding &&
