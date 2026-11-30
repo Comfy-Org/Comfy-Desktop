@@ -89,8 +89,6 @@ async function downloadInputs(
   return { downloaded: placed.some(({ result }) => result === 'downloaded') }
 }
 
-type DownloadStart = { failure: string } | { finished: Promise<boolean> }
-
 async function startMissingModels(
   installation: InstallationRecord,
   id: string,
@@ -129,8 +127,7 @@ async function startMissingModels(
 }
 
 type MissingFiles =
-  | { failure: string }
-  | { inputsDownloaded: boolean; modelsFinished: Promise<boolean> }
+  { failure: string } | { inputsDownloaded: boolean; modelsFinished: Promise<boolean> }
 
 async function fetchMissingFiles(
   id: string,
