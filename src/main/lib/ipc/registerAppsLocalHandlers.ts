@@ -6,7 +6,13 @@ import type { LoadedAppPage } from '../../apps/appPageView'
 import type { PageTestGroup } from '../../apps/pageTest'
 import { appsPageAdmits, isAppsPageSender, liveAppsPages } from '../../apps/appsPages'
 import { onRunsChanged } from '../../apps/localAppEvents'
-import { localDownload, localFetch, localState, startLocal } from '../../apps/localComfy'
+import {
+  cancelLocalDownload,
+  localDownload,
+  localFetch,
+  localState,
+  startLocal
+} from '../../apps/localComfy'
 import { machine } from '../../apps/machine'
 import { localBuilds, localBuildsForEach, openInComfy } from '../../apps/openInComfy'
 import type {
@@ -23,6 +29,7 @@ export const APPS_LOCAL_CHANNELS = {
   start: 'apps-local:start',
   fetch: 'apps-local:fetch',
   download: 'apps-local:download',
+  cancelDownload: 'apps-local:cancel-download',
   openInComfy: 'apps-local:open-in-comfy',
   builds: 'apps-local:builds',
   buildsChanged: 'apps-local:builds-changed',
@@ -98,6 +105,12 @@ export function registerAppsLocalHandlers(): void {
         ? localDownload(event.sender, model, caller.appId, caller.pageTest)
         : { state: 'failed', error: i18n.t('apps.local.notRunning') }
     }
+  )
+
+  ipcMain.handle(
+    APPS_LOCAL_CHANNELS.cancelDownload,
+    async (event, model: unknown): Promise<boolean> =>
+      (await isFromAppsPage(event)) ? cancelLocalDownload(event.sender, model) : false
   )
 
   ipcMain.handle(

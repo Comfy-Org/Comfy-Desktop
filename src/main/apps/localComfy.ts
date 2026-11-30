@@ -10,6 +10,7 @@ import { getEntryByInstallationId } from '../host/registry'
 import * as installations from '../installations'
 import type { InstallationRecord } from '../installations'
 import { startManagedModelJob } from '../lib/comfyDownloadManager'
+import type { ModelJobHandle } from '../lib/comfyDownloadManager'
 import { probeQueue } from '../lib/comfyProcessRecord'
 import type { QueueAnswer } from '../lib/comfyProcessRecord'
 import { recordCrash } from '../lib/crashBuffer'
@@ -106,6 +107,13 @@ interface ChosenBuild extends LocalBuild {
   installing: boolean
 }
 
+interface PageDownload {
+  job: ModelJobHandle | null
+  givenUp: boolean
+  giveUp: () => void
+  whenGivenUp: Promise<void>
+}
+
 interface ForApp {
   appId: string | null
   pageTest: PageTestGroup | null
@@ -115,6 +123,7 @@ let idleTimer: ReturnType<typeof setTimeout> | null = null
 let watchingSessions = false
 let downloadsUnderWay = 0
 const targetByPage = new WeakMap<WebContents, Target>()
+const downloadsByPage = new WeakMap<WebContents, Map<string, PageDownload[]>>()
 const pageSends = new WeakMap<WebContents, ComfyDesktopLocalEvent[]>()
 const relayByBuild = new Map<string, LocalRelay>()
 const startedHere = new Set<string>()
@@ -817,10 +826,37 @@ function downloadProgress(name: string): (done: number, total: number) => void {
   }
 }
 
+function trackDownload(page: WebContents, url: string): PageDownload {
+  let giveUp = (): void => {}
+  const whenGivenUp = new Promise<void>((resolve) => (giveUp = resolve))
+  const download: PageDownload = {
+    job: null,
+    givenUp: false,
+    whenGivenUp,
+    giveUp: () => {
+      download.givenUp = true
+      download.job?.release('cancel')
+      giveUp()
+    }
+  }
+  const byUrl = downloadsByPage.get(page) ?? new Map<string, PageDownload[]>()
+  downloadsByPage.set(page, byUrl)
+  byUrl.set(url, [...(byUrl.get(url) ?? []), download])
+  return download
+}
+
+function untrackDownload(page: WebContents, url: string, download: PageDownload): void {
+  const byUrl = downloadsByPage.get(page)
+  const left = (byUrl?.get(url) ?? []).filter((other) => other !== download)
+  if (left.length > 0) byUrl?.set(url, left)
+  else byUrl?.delete(url)
+}
+
 async function downloadInto(
   installationId: string,
   model: ModelRequest,
-  appId: string | null
+  appId: string | null,
+  download: PageDownload
 ): Promise<ComfyDesktopLocalDownload> {
   const job = await startManagedModelJob({
     url: model.url,
@@ -831,8 +867,13 @@ async function downloadInto(
     appId,
     onProgress: downloadProgress(model.name)
   })
+  download.job = job
+  if (download.givenUp) job.release('cancel')
   try {
-    const outcome = await job.completion
+    const outcome = await Promise.race([
+      job.completion,
+      download.whenGivenUp.then(() => ({ status: 'cancelled' as const }))
+    ])
     if (outcome.status === 'completed') return { state: 'done' }
     if (outcome.status === 'cancelled') return { state: 'cancelled' }
     return { state: 'failed', error: outcome.error }
@@ -862,16 +903,32 @@ export async function localDownload(
   const model = readModelRequest(raw)
   if (!model) return { state: 'failed', error: i18n.t('apps.local.modelRefused') }
   const target = targetByPage.get(page)
-  if (!target || !(await readyForModels(target.id, appId, pageTest))) {
-    return { state: 'failed', error: i18n.t('apps.local.noBuilds') }
-  }
-  downloadsUnderWay += 1
+  if (!target) return { state: 'failed', error: i18n.t('apps.local.noBuilds') }
+  const download = trackDownload(page, model.url)
   try {
-    return await downloadInto(target.id, model, appId)
+    if (!(await readyForModels(target.id, appId, pageTest))) {
+      return { state: 'failed', error: i18n.t('apps.local.noBuilds') }
+    }
+    if (download.givenUp) return { state: 'cancelled' }
+    downloadsUnderWay += 1
+    try {
+      return await downloadInto(target.id, model, appId, download)
+    } finally {
+      downloadsUnderWay -= 1
+      noteUse()
+    }
   } finally {
-    downloadsUnderWay -= 1
-    noteUse()
+    untrackDownload(page, model.url, download)
   }
+}
+
+export function cancelLocalDownload(page: WebContents, raw: unknown): boolean {
+  const model = readModelRequest(raw)
+  const waiting = model ? downloadsByPage.get(page)?.get(model.url) : undefined
+  const latest = waiting?.filter((download) => !download.givenUp).at(-1)
+  if (!latest) return false
+  latest.giveUp()
+  return true
 }
 
 export function _resetForTest(): void {

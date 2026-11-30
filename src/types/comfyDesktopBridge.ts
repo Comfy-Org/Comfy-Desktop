@@ -355,6 +355,15 @@ export interface ComfyDesktopHostedLocalBridge {
   localFetch(request: ComfyDesktopLocalRequest): Promise<ComfyDesktopLocalAnswer>
   /** Downloads into the models folder of the build `getLocal` named, running, stopped or still installing, and resolves when the file is there. A build that keeps its models inside its own folder gets them once its install finishes. */
   localDownload(model: ComfyDesktopLocalModel): Promise<ComfyDesktopLocalDownload>
+  /**
+   * Gives up the page's latest `localDownload` of `model` that has not ended,
+   * as when the person cancels the run that asked for it. That call resolves
+   * at once as `cancelled`. Desktop stops the download and deletes the part
+   * already saved, unless another run or window still waits for the same
+   * file. Resolves false when the page has no such download. Absent on
+   * Desktop builds that predate it.
+   */
+  cancelLocalDownload?(model: ComfyDesktopLocalModel): Promise<boolean>
   onLocalEvent(callback: (event: ComfyDesktopLocalEvent) => void): () => void
   /**
    * Opens the workflow in a ComfyUI window in Desktop, starting the build or

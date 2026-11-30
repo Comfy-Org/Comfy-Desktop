@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   startLocal: vi.fn(),
   localFetch: vi.fn(),
   localDownload: vi.fn(),
+  cancelLocalDownload: vi.fn(),
   openInComfy: vi.fn(),
   localBuilds: vi.fn(),
   localBuildsForEach: vi.fn(),
@@ -57,7 +58,8 @@ vi.mock('../../apps/localComfy', () => ({
   localState: mocks.localState,
   startLocal: mocks.startLocal,
   localFetch: mocks.localFetch,
-  localDownload: mocks.localDownload
+  localDownload: mocks.localDownload,
+  cancelLocalDownload: mocks.cancelLocalDownload
 }))
 vi.mock('../../apps/openInComfy', () => ({
   openInComfy: mocks.openInComfy,
@@ -100,6 +102,7 @@ beforeEach(() => {
   mocks.startLocal.mockResolvedValue(RUNNING)
   mocks.localFetch.mockResolvedValue({ status: 200, contentType: 'application/json', body: null })
   mocks.localDownload.mockResolvedValue({ state: 'done' })
+  mocks.cancelLocalDownload.mockReturnValue(true)
   mocks.openInComfy.mockResolvedValue({ opened: true })
   mocks.localBuilds.mockResolvedValue(BUILDS)
   mocks.localBuildsForEach.mockImplementation(async (askers: unknown[]) => askers.map(() => BUILDS))
@@ -116,7 +119,9 @@ describe('the ComfyUI on this computer, for the hosted Apps page', () => {
     expect(await call(APPS_LOCAL_CHANNELS.start, WANT)).toEqual(RUNNING)
     expect(await call(APPS_LOCAL_CHANNELS.fetch, request)).toMatchObject({ status: 200 })
     expect(await call(APPS_LOCAL_CHANNELS.download, model)).toEqual({ state: 'done' })
+    expect(await call(APPS_LOCAL_CHANNELS.cancelDownload, model)).toBe(true)
 
+    expect(mocks.cancelLocalDownload).toHaveBeenCalledWith(EVENT.sender, model)
     expect(mocks.localState).toHaveBeenCalledWith(EVENT.sender, WANT)
     expect(mocks.startLocal).toHaveBeenCalledWith(EVENT.sender, WANT, 'product-ads', null)
     expect(mocks.localFetch).toHaveBeenCalledWith(EVENT.sender, request, 'product-ads', null)
@@ -191,6 +196,8 @@ describe('the ComfyUI on this computer, for the hosted Apps page', () => {
     expect(await call(APPS_LOCAL_CHANNELS.start, WANT)).toMatchObject({ state: 'unsupported' })
     await expect(call(APPS_LOCAL_CHANNELS.fetch, { path: '/queue' })).rejects.toThrow()
     expect(await call(APPS_LOCAL_CHANNELS.download, {})).toMatchObject({ state: 'failed' })
+    expect(await call(APPS_LOCAL_CHANNELS.cancelDownload, {})).toBe(false)
+    expect(mocks.cancelLocalDownload).not.toHaveBeenCalled()
     expect(await call(APPS_LOCAL_CHANNELS.openInComfy, OPEN)).toEqual({
       opened: false,
       error: 'apps.local.notRunning'
