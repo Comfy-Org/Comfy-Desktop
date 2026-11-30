@@ -72,6 +72,7 @@ function placeLines(view: VueWrapper, where: 'cloud' | 'local'): string[] {
 afterEach(() => {
   wrapper?.unmount()
   wrapper = undefined
+  vi.useRealTimers()
 })
 
 describe('RunOverviewView', () => {
@@ -291,6 +292,30 @@ describe('RunOverviewView', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('gives screen readers each row its status and step as a description', () => {
+    const view = mountOverview()
+    const running = view.findAll('[data-testid="run-overview-run"]')[0]
+    const describedBy = running?.attributes('aria-describedby') ?? ''
+
+    expect(document.getElementById(describedBy)?.textContent).toBe(
+      'Swapping the face · Step 3 of 4'
+    )
+  })
+
+  it('keeps finished times current after the last run ends', async () => {
+    vi.useFakeTimers()
+    const view = mountOverview([
+      { ...SWAP, ...CLOUD, id: 's0', state: 'done', endedAt: Date.now() }
+    ])
+    await view.get('[data-testid="run-overview-finished-toggle"]').trigger('click')
+    const ended = (): string => view.get('[data-testid="run-overview-finished-run"]').text()
+    expect(ended()).toContain('Just now')
+
+    await vi.advanceTimersByTimeAsync(3 * 60_000)
+
+    expect(ended()).toContain('3m ago')
   })
 
   it('speaks Chinese when Desktop does', () => {

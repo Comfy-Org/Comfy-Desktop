@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { AppWindow } from '@lucide/vue'
 
@@ -21,6 +21,7 @@ watch(
 )
 const shownPicture = computed(() => (pictureBroke.value ? null : props.picture))
 const fullStatus = computed(() => [props.status, props.stepCount].filter(Boolean).join(' · '))
+const statusId = `run-overview-status-${useId()}`
 </script>
 
 <template>
@@ -28,6 +29,7 @@ const fullStatus = computed(() => [props.status, props.stepCount].filter(Boolean
     type="button"
     class="flex w-full cursor-pointer items-center gap-3 border-none bg-transparent px-3 py-2.5 text-left [font:inherit] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
     :aria-label="t('runOverview.openApp', { app: appTitle })"
+    :aria-describedby="statusId"
     @click="emit('open')"
   >
     <span
@@ -58,6 +60,7 @@ const fullStatus = computed(() => [props.status, props.stepCount].filter(Boolean
         </span>
       </span>
     </span>
+    <span :id="statusId" class="sr-only">{{ fullStatus }}</span>
     <slot name="end" />
   </button>
 </template>
