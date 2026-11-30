@@ -39,6 +39,7 @@ import { assetLink, holdAssetLink } from './assets/assetLink'
 import { FOLDER_DEPTHS, folderDepth } from './assets/folderDepth'
 import { assetFoldersShown } from './assets/assetFolderSwitch'
 import { createLook, DEFAULT_CREATE_LOOK } from './create/createLook'
+import { createOverHome, createTabFront, openCreate } from './create/createScreen'
 import { CREATE_LOOKS } from './create/looks'
 import { CREATE_INPUTS, createInput } from './create/createInput'
 import { COMPOSER_SEARCHES, composerSearch } from './create/composerSearch'
@@ -286,6 +287,7 @@ export function viewCode(): string {
     return ['comfy', tab.instanceId, at, at && assetLink.id].filter(Boolean).join('.')
   }
   if (appsProto.front) return `app.${appsProto.front}`
+  if (createTabFront.value || createOverHome.value) return 'create'
   if (proto.page === 'assets' && assetLink.at === 'desktop')
     return ['assets', assetLink.build, assetLink.id].filter(Boolean).join('.')
   return proto.page
@@ -312,7 +314,8 @@ function openView(code: string): void {
     if (b === 'templates') graphOpen.templates = c
     markRunning(inst)
     hostActions.launch(inst, 'hero-shot-v4')
-  } else if (head) go(code as Page)
+  } else if (head === 'create') openCreate()
+  else if (head) go(code as Page)
 }
 
 /** The link to what's on screen now. */
