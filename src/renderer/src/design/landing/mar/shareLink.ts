@@ -26,6 +26,7 @@ import { COMFY_TPL_LOOKS, comfyTplLook } from './graph/comfyTplLook'
 import { COMFY_TPLS, comfyTpl } from './graph/comfyTpl'
 import { BLANK_STARTS, blankStart } from './graph/blankStart'
 import { SIDEBAR_MOTIONS, sidebarMotion } from './shell/sidebarMotion'
+import { SIDEBAR_LAYOUTS, sidebarLayout } from './shell/sidebarLayout'
 import { EDITOR_ENTRIES, editorEntry } from './userStates/editorEntry'
 import { TEMPLATE_STYLES, templateStyle } from './brand/templateStyle'
 import { COVERS, RECENTS_COVERS, cover, defaultCover, recentsCover } from './cover'
@@ -183,6 +184,7 @@ const PARTS: Part[] = [
   one('comfyTplLook', comfyTplLook, 'desktop', COMFY_TPL_LOOKS),
   one('blankStart', blankStart, 'empty', BLANK_STARTS),
   one('sidebarMotion', sidebarMotion, 'desktop', SIDEBAR_MOTIONS),
+  one('sidebar', sidebarLayout, 'flat', SIDEBAR_LAYOUTS),
   one('editorEntry', editorEntry, 'rows', EDITOR_ENTRIES),
   one('templates', templateStyle, 'photo', TEMPLATE_STYLES),
   // The cover's default follows the milestone (cover.ts).

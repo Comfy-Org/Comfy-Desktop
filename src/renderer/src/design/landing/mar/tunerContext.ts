@@ -6,6 +6,7 @@ import { resetTuning, tuning } from './uiTuner'
 import { surface } from './shell/surface'
 import { marNav, marPanelsOn, marSideOn, marSidebarClosed } from './shell/marShell'
 import { sidebarMotion } from './shell/sidebarMotion'
+import { sidebarLayout } from './shell/sidebarLayout'
 import { screen } from './screen'
 // Graphite is applied on load.
 import './palette'
@@ -130,6 +131,7 @@ export const when = {
     () => onHome.value && !onFirstRun.value && (can.value.workflows || !can.value.exploreApps)
   ),
   sidebarMotion: computed(() => sidebarShown.value && marPanelsOn.value),
+  sidebarLayout: computed(() => sidebarShown.value && can.value.onboarding),
   buildsAt: computed(
     () =>
       onHome.value &&
@@ -345,6 +347,7 @@ export const TWEAKS = {
   comfyTpl: one(comfyTpl, 'home'),
   comfyTplLook: one(comfyTplLook, 'desktop'),
   sidebarMotion: one(sidebarMotion, 'desktop'),
+  sidebarLayout: one(sidebarLayout, 'flat'),
   editorEntry: one(editorEntry, 'rows'),
   templates: one(templateStyle, 'photo'),
   // The milestone picks the cover (cover.ts): the canvas, then the image.

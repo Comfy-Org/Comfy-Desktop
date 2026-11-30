@@ -73,6 +73,7 @@ import { COMFY_TPL_LOOKS, comfyTplLook } from './graph/comfyTplLook'
 import { COMFY_TPLS, comfyTpl } from './graph/comfyTpl'
 import { BLANK_STARTS, blankStart } from './graph/blankStart'
 import { SIDEBAR_MOTIONS, sidebarMotion } from './shell/sidebarMotion'
+import { SIDEBAR_LAYOUTS, sidebarLayout } from './shell/sidebarLayout'
 import { EDITOR_ENTRIES, editorEntry } from './userStates/editorEntry'
 import { MAR_USERS, marUser, setUser } from './userStates/userState'
 import { PAGE_STATES, pageState } from './pages/pageState'
@@ -170,7 +171,7 @@ function set(key: keyof Tuning, value: string): void {
 
 // Which tweaks each group holds. This page lists only the ones whose
 // predicate holds now; Reset and the dot follow what's listed.
-const GLOBAL: TweakId[] = ['brandMotif', 'sidebarMotion']
+const GLOBAL: TweakId[] = ['brandMotif', 'sidebarMotion', 'sidebarLayout']
 // States: the situation being simulated (who, what's installed, signed in,
 // how a page or the credits are doing), apart from the design options.
 const STATES: { id: TweakId; show: () => boolean }[] = [
@@ -398,6 +399,9 @@ const linkSays = computed(() => {
           </Row>
           <Row :show="when.sidebarMotion.value" label="Sidebar motion">
             <Seg v-model="sidebarMotion.id" label="Sidebar motion" :options="SIDEBAR_MOTIONS" />
+          </Row>
+          <Row :show="when.sidebarLayout.value" label="Sidebar">
+            <Seg v-model="sidebarLayout.id" label="Sidebar" :options="SIDEBAR_LAYOUTS" />
           </Row>
           <Row v-if="can.breadcrumb" label="Title bar">
             <Seg v-model="titleTabs.style" label="Title bar" :options="TITLE_BARS" />

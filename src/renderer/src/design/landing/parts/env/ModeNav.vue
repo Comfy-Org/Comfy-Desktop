@@ -31,6 +31,7 @@ import { search } from '../../mar/search/search'
 import { openPageMenu } from '../../mar/shell/pageMenu'
 import { RAIL_TOOLTIP_DELAY_MS, railTooltips } from '../../mar/shell/sidebarMotion'
 import { marNav, marPanelsOn } from '../../mar/shell/marShell'
+import { libraryNav } from '../../mar/shell/sidebarLayout'
 
 /**
  * Navigation for one lens. Create: make things. Build: ship them as an API.
@@ -57,14 +58,13 @@ const NAV = computed<Record<Mode, Item[]>>(() => ({
   create: [
     { page: 'overview', label: 'Home', icon: Home },
     // Explore comes with Milestone 3; at Milestone 2 apps live in Apps.
-    ...(can.value.explore && !can.value.onboarding
+    ...(can.value.explore && (!can.value.onboarding || libraryNav.value)
       ? [
           {
             page: 'explore' as Page,
             label: 'Explore',
             icon: Compass,
-            // An app's page sits under Explore when there is no Apps library.
-            ...(proto.signedIn ? {} : { prefix: 'app:' })
+            ...(proto.signedIn && !libraryNav.value ? {} : { prefix: 'app:' })
           }
         ]
       : []),
@@ -89,10 +89,14 @@ const NAV = computed<Record<Mode, Item[]>>(() => ({
             page: 'workflows' as Page,
             label: 'Workflows',
             icon: Workflow,
-            ...(can.value.onboarding ? {} : { section: 'Libraries' })
+            ...(libraryNav.value
+              ? { section: 'Library' }
+              : can.value.onboarding
+                ? {}
+                : { section: 'Libraries' })
           },
           // Apps and Builds need an account: logged out, they are not there.
-          ...(proto.signedIn
+          ...(proto.signedIn && !libraryNav.value
             ? [{ page: 'apps' as Page, label: 'Apps', icon: AppWindow, prefix: 'app:' }]
             : []),
           { page: 'assets' as Page, label: 'Assets', icon: ComfyAssets },
@@ -216,7 +220,7 @@ function open(i: Item): void {
         class="mt-5.5 flex h-6.5 items-center px-3 text-ui font-medium tracking-wider text-subtle-foreground uppercase"
       >
         <Tooltip
-          v-if="i.section === 'Libraries'"
+          v-if="i.section === 'Libraries' || i.section === 'Library'"
           content="Everything that's yours"
           side="right"
           :disabled="railOn"

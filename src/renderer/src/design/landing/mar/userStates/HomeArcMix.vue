@@ -14,6 +14,7 @@ import { ARC_TEMPLATES, arcApps, interleave, type ArcItem } from './arcItems'
 import { homeArcMix } from './homeArcMix'
 import { exploreStart } from '../explore/exploreStart'
 import { exploreRows } from '../home/exploreRows'
+import { libraryNav } from '../shell/sidebarLayout'
 import { can } from '../../milestones'
 
 const { full = false } = defineProps<{ full?: boolean }>()
@@ -90,10 +91,10 @@ const listsApps = computed(
 
 function seeAll(on: 'apps' | 'templates'): void {
   exploreStart.value = on
-  go(can.value.onboarding && on === 'apps' ? 'apps' : 'explore')
+  go(can.value.onboarding && on === 'apps' && !libraryNav.value ? 'apps' : 'explore')
 }
 function openExplore(): void {
-  exploreStart.value = null
+  exploreStart.value = libraryNav.value && mix.value === 'tabs' ? kind.value : null
   go('explore')
 }
 const allOn = computed<'apps' | 'templates'>(() =>
