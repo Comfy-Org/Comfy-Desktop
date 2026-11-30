@@ -405,6 +405,13 @@ function moveWithinDocument(hosted: HostedPage, url: string): void {
   }
   hosted.loaded =
     appId !== null && isInLoadedRoute(hosted, url) ? loadedPageOf(hosted, appId) : null
+  if (!hosted.loaded) dropRunList(hosted)
+}
+
+function dropRunList(hosted: HostedPage): void {
+  if (hosted.runs === null) return
+  hosted.runs = null
+  announceRunLists(hosted.windowKey)
 }
 
 function dismissStaleOutputs(windowKey: number, hosted: HostedPage): void {
@@ -523,6 +530,7 @@ function closeForList(windowKey: number, hosted: HostedPage, pageStillShowsApp: 
     hosted.appId = null
     hosted.loaded = null
     hosted.routeBase = null
+    dropRunList(hosted)
   }
   conceal(hosted)
   panelOf(windowKey)?.send(APP_PAGE_CLOSED_CHANNEL)

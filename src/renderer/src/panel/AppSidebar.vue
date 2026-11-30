@@ -118,6 +118,8 @@ const labelTransition = {
   leaveToClass: 'opacity-0'
 }
 
+const EDGE_CURSOR = `url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2724%27%20height=%2724%27%20viewBox=%270%200%2024%2024%27%3E%3Cpath%20d=%27M9.5%207.5%204%2012l5.5%204.5z%20M14.5%207.5%2020%2012l-5.5%204.5z%27%20fill=%27white%27%20stroke=%27black%27%20stroke-width=%271.2%27%20stroke-linejoin=%27round%27/%3E%3C/svg%3E") 12 12, col-resize`
+
 const header = ref<HTMLElement | null>(null)
 
 function toggleCollapsed(): void {
@@ -299,7 +301,7 @@ function openSettings(): void {
 
 <template>
   <aside
-    class="app-sidebar flex shrink-0 flex-col overflow-hidden rounded-shell bg-sidebar-background px-3 py-2 transition-[width] ease-[cubic-bezier(0.4,0,0.2,1)] motion-reduce:transition-none"
+    class="app-sidebar relative flex shrink-0 flex-col overflow-hidden rounded-shell bg-sidebar-background px-3 py-2 transition-[width] ease-[cubic-bezier(0.4,0,0.2,1)] motion-reduce:transition-none"
     :class="collapsed ? 'w-16 duration-300' : 'w-[244px] duration-260'"
     :aria-label="t('sidebar.navigation')"
     data-testid="app-sidebar"
@@ -451,184 +453,195 @@ function openSettings(): void {
             </Button>
           </Tooltip>
         </template>
-        <div v-if="group.key === 'main'" class="grid shrink-0">
-          <Transition v-bind="labelTransition">
-            <div
-              v-if="collapsed"
-              class="col-start-1 row-start-1 flex shrink-0 self-start transition-[width,margin] ease-[cubic-bezier(0.4,0,0.2,1)] motion-reduce:transition-none"
-              :class="railRowSize"
-            >
-              <Tooltip
-                :text="collapsed ? railBuildsRow.label : undefined"
-                side="right"
-                class="w-full"
+        <div v-if="group.key === 'main'" class="flex shrink-0 flex-col">
+          <div
+            class="mx-3 my-3 h-px shrink-0 bg-white/6"
+            role="separator"
+            data-testid="app-sidebar-builds-divider"
+          />
+          <div class="grid shrink-0">
+            <Transition v-bind="labelTransition">
+              <div
+                v-if="collapsed"
+                class="col-start-1 row-start-1 flex shrink-0 self-start transition-[width,margin] ease-[cubic-bezier(0.4,0,0.2,1)] motion-reduce:transition-none"
+                :class="railRowSize"
               >
-                <Button
-                  variant="muted-textonly"
-                  size="unset"
-                  class="h-8 w-full justify-start rounded-lg px-0 text-[13px]/5 font-normal hover:bg-secondary hover:text-foreground transition-[background-color,color] ease-[cubic-bezier(0.4,0,0.2,1)] motion-reduce:transition-none"
-                  :class="activePage === 'chooser' && 'bg-accent text-foreground hover:bg-accent'"
-                  :aria-current="activePage === 'chooser' ? 'page' : undefined"
-                  :aria-label="railBuildsRow.label"
-                  data-testid="app-sidebar-chooser"
-                  @click="navigate('chooser')"
-                  @contextmenu.prevent="openPageMenu($event, 'chooser')"
+                <Tooltip
+                  :text="collapsed ? railBuildsRow.label : undefined"
+                  side="right"
+                  class="w-full"
                 >
-                  <span
-                    class="flex size-full items-center gap-2.5 transition-[padding] ease-[cubic-bezier(0.4,0,0.2,1)] motion-reduce:transition-none"
-                    :class="railRowInset"
+                  <Button
+                    variant="muted-textonly"
+                    size="unset"
+                    class="h-8 w-full justify-start rounded-lg px-0 text-[13px]/5 font-normal hover:bg-secondary hover:text-foreground transition-[background-color,color] ease-[cubic-bezier(0.4,0,0.2,1)] motion-reduce:transition-none"
+                    :class="activePage === 'chooser' && 'bg-accent text-foreground hover:bg-accent'"
+                    :aria-current="activePage === 'chooser' ? 'page' : undefined"
+                    :aria-label="railBuildsRow.label"
+                    data-testid="app-sidebar-chooser"
+                    @click="navigate('chooser')"
+                    @contextmenu.prevent="openPageMenu($event, 'chooser')"
                   >
-                    <span class="relative flex shrink-0">
-                      <component :is="railBuildsRow.icon" :size="15" aria-hidden="true" />
+                    <span
+                      class="flex size-full items-center gap-2.5 transition-[padding] ease-[cubic-bezier(0.4,0,0.2,1)] motion-reduce:transition-none"
+                      :class="railRowInset"
+                    >
+                      <span class="relative flex shrink-0">
+                        <component :is="railBuildsRow.icon" :size="15" aria-hidden="true" />
+                        <span
+                          v-if="anyBuildStarting"
+                          class="absolute -right-0.5 -bottom-0.5 size-2 animate-status-starting rounded-full bg-status-starting ring-2 motion-reduce:animate-none"
+                          :class="
+                            activePage === 'chooser'
+                              ? 'ring-[oklch(0.27_0_0)]'
+                              : 'ring-sidebar-background'
+                          "
+                          data-testid="app-sidebar-rail-starting"
+                          aria-hidden="true"
+                        />
+                      </span>
+                    </span>
+                  </Button>
+                </Tooltip>
+              </div>
+            </Transition>
+            <div
+              class="col-start-1 row-start-1 grid shrink-0 transition-[grid-template-rows,opacity] ease-[cubic-bezier(0.4,0,0.2,1)] motion-reduce:transition-opacity"
+              :class="
+                collapsed
+                  ? 'grid-rows-[0fr] opacity-0 duration-300'
+                  : 'grid-rows-[1fr] duration-260'
+              "
+              :inert="collapsed"
+            >
+              <div
+                class="flex min-h-0 w-[220px] flex-col gap-1 overflow-hidden text-nowrap"
+                :data-testid="collapsed ? undefined : 'app-sidebar-builds'"
+              >
+                <div
+                  class="group/builds flex h-8 shrink-0 items-center rounded-lg pr-1"
+                  :class="
+                    buildsPageActive
+                      ? 'bg-accent text-foreground'
+                      : 'text-muted-foreground hover:bg-secondary hover:text-foreground'
+                  "
+                >
+                  <Button
+                    variant="textonly"
+                    size="unset"
+                    class="h-8 flex-1 justify-start gap-2.5 px-3 text-[13px]/5 font-normal text-inherit hover:bg-transparent hover:text-inherit"
+                    :aria-current="buildsPageActive ? 'page' : undefined"
+                    :data-testid="collapsed ? undefined : 'app-sidebar-chooser'"
+                    data-home-tour="all-builds"
+                    @click="navigate('chooser')"
+                    @contextmenu.prevent="openPageMenu($event, 'chooser')"
+                  >
+                    <Server :size="15" class="shrink-0" aria-hidden="true" />
+                    {{ t('sidebar.builds') }}
+                  </Button>
+                  <Button
+                    variant="muted-textonly"
+                    size="unset"
+                    class="size-6 rounded-md p-0 group-hover/builds:opacity-100 focus-visible:opacity-100 hover:bg-accent hover:text-foreground"
+                    :class="newBuildAlwaysShown ? 'opacity-100' : 'opacity-0'"
+                    :aria-label="t('sidebar.newBuild')"
+                    :data-testid="collapsed ? undefined : 'app-sidebar-new-build'"
+                    data-home-tour="new-build"
+                    @click="emit('new-build')"
+                  >
+                    <Tooltip
+                      :text="t('sidebar.newBuild')"
+                      side="right"
+                      class="size-full items-center justify-center"
+                    >
+                      <Plus :size="13" aria-hidden="true" />
+                    </Tooltip>
+                  </Button>
+                </div>
+                <p
+                  v-if="!buildRows.length"
+                  class="m-0 flex h-8 shrink-0 items-center gap-2.5 px-3 text-[13px]/5 text-subtle-foreground"
+                  :data-testid="collapsed ? undefined : 'app-sidebar-no-builds'"
+                >
+                  <Server :size="15" aria-hidden="true" />{{ t('sidebar.noBuilds') }}
+                </p>
+                <template v-if="buildRowsMounted">
+                  <Button
+                    v-for="{ build, install, starting, failure, live } in buildRows"
+                    :key="build.id"
+                    variant="muted-textonly"
+                    size="unset"
+                    class="h-7 w-full shrink-0 justify-start gap-2.5 rounded-lg px-3 text-[12.5px]/5 font-normal text-subtle-foreground hover:bg-secondary hover:text-foreground"
+                    :class="
+                      build.id === activeBuildId && 'bg-accent text-foreground hover:bg-accent'
+                    "
+                    :aria-current="build.id === activeBuildId ? 'page' : undefined"
+                    :data-testid="`app-sidebar-build-${build.id}`"
+                    @click="emit('open-build', build)"
+                    @contextmenu.prevent="openBuildMenu($event, build)"
+                  >
+                    <LoaderCircle
+                      v-if="install"
+                      :size="16"
+                      class="shrink-0 animate-spin [animation-duration:900ms] motion-reduce:animate-none"
+                      aria-hidden="true"
+                      data-testid="app-sidebar-build-installing"
+                    />
+                    <span v-else class="relative flex shrink-0">
+                      <component
+                        :is="isCloudBuild(build) ? Cloud : Laptop"
+                        :size="16"
+                        aria-hidden="true"
+                      />
                       <span
-                        v-if="anyBuildStarting"
+                        v-if="starting"
                         class="absolute -right-0.5 -bottom-0.5 size-2 animate-status-starting rounded-full bg-status-starting ring-2 motion-reduce:animate-none"
                         :class="
-                          activePage === 'chooser'
+                          build.id === activeBuildId
                             ? 'ring-[oklch(0.27_0_0)]'
                             : 'ring-sidebar-background'
                         "
-                        data-testid="app-sidebar-rail-starting"
+                        data-testid="app-sidebar-dot-starting"
+                        aria-hidden="true"
+                      />
+                      <span
+                        v-else-if="failure || live"
+                        class="absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2"
+                        :class="[
+                          failure ? 'bg-destructive' : 'bg-success',
+                          build.id === activeBuildId
+                            ? 'ring-[oklch(0.27_0_0)]'
+                            : 'ring-sidebar-background'
+                        ]"
+                        :data-testid="failure ? 'app-sidebar-dot-failed' : 'app-sidebar-dot-live'"
                         aria-hidden="true"
                       />
                     </span>
-                  </span>
-                </Button>
-              </Tooltip>
-            </div>
-          </Transition>
-          <div
-            class="col-start-1 row-start-1 grid shrink-0 transition-[grid-template-rows,opacity] ease-[cubic-bezier(0.4,0,0.2,1)] motion-reduce:transition-opacity"
-            :class="
-              collapsed ? 'grid-rows-[0fr] opacity-0 duration-300' : 'grid-rows-[1fr] duration-260'
-            "
-            :inert="collapsed"
-          >
-            <div
-              class="flex min-h-0 w-[220px] flex-col gap-1 overflow-hidden text-nowrap"
-              :data-testid="collapsed ? undefined : 'app-sidebar-builds'"
-            >
-              <div
-                class="group/builds mt-3.5 flex h-8 shrink-0 items-center rounded-lg pr-1"
-                :class="
-                  buildsPageActive
-                    ? 'bg-accent text-foreground'
-                    : 'text-muted-foreground hover:bg-secondary hover:text-foreground'
-                "
-              >
-                <Button
-                  variant="textonly"
-                  size="unset"
-                  class="h-8 flex-1 justify-start gap-2.5 px-3 text-[13px]/5 font-normal text-inherit hover:bg-transparent hover:text-inherit"
-                  :aria-current="buildsPageActive ? 'page' : undefined"
-                  :data-testid="collapsed ? undefined : 'app-sidebar-chooser'"
-                  data-home-tour="all-builds"
-                  @click="navigate('chooser')"
-                  @contextmenu.prevent="openPageMenu($event, 'chooser')"
-                >
-                  <Server :size="15" class="shrink-0" aria-hidden="true" />
-                  {{ t('sidebar.builds') }}
-                </Button>
-                <Button
-                  variant="muted-textonly"
-                  size="unset"
-                  class="size-6 rounded-md p-0 group-hover/builds:opacity-100 focus-visible:opacity-100 hover:bg-accent hover:text-foreground"
-                  :class="newBuildAlwaysShown ? 'opacity-100' : 'opacity-0'"
-                  :aria-label="t('sidebar.newBuild')"
-                  :data-testid="collapsed ? undefined : 'app-sidebar-new-build'"
-                  data-home-tour="new-build"
-                  @click="emit('new-build')"
-                >
-                  <Tooltip
-                    :text="t('sidebar.newBuild')"
-                    side="right"
-                    class="size-full items-center justify-center"
-                  >
-                    <Plus :size="13" aria-hidden="true" />
-                  </Tooltip>
-                </Button>
-              </div>
-              <p
-                v-if="!buildRows.length"
-                class="m-0 flex h-8 shrink-0 items-center gap-2.5 px-3 text-[13px]/5 text-subtle-foreground"
-                :data-testid="collapsed ? undefined : 'app-sidebar-no-builds'"
-              >
-                <Server :size="15" aria-hidden="true" />{{ t('sidebar.noBuilds') }}
-              </p>
-              <template v-if="buildRowsMounted">
-                <Button
-                  v-for="{ build, install, starting, failure, live } in buildRows"
-                  :key="build.id"
-                  variant="muted-textonly"
-                  size="unset"
-                  class="h-7 w-full shrink-0 justify-start gap-2.5 rounded-lg px-3 text-[12.5px]/5 font-normal text-subtle-foreground hover:bg-secondary hover:text-foreground"
-                  :class="build.id === activeBuildId && 'bg-accent text-foreground hover:bg-accent'"
-                  :aria-current="build.id === activeBuildId ? 'page' : undefined"
-                  :data-testid="`app-sidebar-build-${build.id}`"
-                  @click="emit('open-build', build)"
-                  @contextmenu.prevent="openBuildMenu($event, build)"
-                >
-                  <LoaderCircle
-                    v-if="install"
-                    :size="16"
-                    class="shrink-0 animate-spin [animation-duration:900ms] motion-reduce:animate-none"
-                    aria-hidden="true"
-                    data-testid="app-sidebar-build-installing"
-                  />
-                  <span v-else class="relative flex shrink-0">
-                    <component
-                      :is="isCloudBuild(build) ? Cloud : Laptop"
-                      :size="16"
-                      aria-hidden="true"
-                    />
-                    <span
-                      v-if="starting"
-                      class="absolute -right-0.5 -bottom-0.5 size-2 animate-status-starting rounded-full bg-status-starting ring-2 motion-reduce:animate-none"
-                      :class="
-                        build.id === activeBuildId
-                          ? 'ring-[oklch(0.27_0_0)]'
-                          : 'ring-sidebar-background'
-                      "
-                      data-testid="app-sidebar-dot-starting"
-                      aria-hidden="true"
-                    />
-                    <span
-                      v-else-if="failure || live"
-                      class="absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2"
-                      :class="[
-                        failure ? 'bg-destructive' : 'bg-success',
-                        build.id === activeBuildId
-                          ? 'ring-[oklch(0.27_0_0)]'
-                          : 'ring-sidebar-background'
-                      ]"
-                      :data-testid="failure ? 'app-sidebar-dot-failed' : 'app-sidebar-dot-live'"
-                      aria-hidden="true"
-                    />
-                  </span>
-                  <Tooltip
-                    :text="failure ? `${build.name} · ${failure}` : build.name"
-                    :should-open="() => !!failure || buildNameClipped(build.id)"
-                    side="right"
-                    class="min-w-0 flex-1 items-center self-stretch"
-                  >
-                    <span
-                      :ref="(el) => rememberBuildName(build.id, el)"
-                      class="min-w-0 truncate text-left"
-                      >{{ build.name }}</span
+                    <Tooltip
+                      :text="failure ? `${build.name} · ${failure}` : build.name"
+                      :should-open="() => !!failure || buildNameClipped(build.id)"
+                      side="right"
+                      class="min-w-0 flex-1 items-center self-stretch"
                     >
-                    <span v-if="failure" class="sr-only">· {{ failure }}</span>
-                  </Tooltip>
-                  <span v-if="starting" class="sr-only" role="status" aria-live="polite"
-                    >· {{ t('home.buildStarting') }}</span
-                  >
-                  <span
-                    v-else-if="install && install.percent !== null"
-                    class="shrink-0 text-xs/5 text-subtle-foreground tabular-nums"
-                    data-testid="app-sidebar-build-percent"
-                    >{{ t('installProgress.percent', { percent: install.percent }) }}</span
-                  >
-                </Button>
-              </template>
+                      <span
+                        :ref="(el) => rememberBuildName(build.id, el)"
+                        class="min-w-0 truncate text-left"
+                        >{{ build.name }}</span
+                      >
+                      <span v-if="failure" class="sr-only">· {{ failure }}</span>
+                    </Tooltip>
+                    <span v-if="starting" class="sr-only" role="status" aria-live="polite"
+                      >· {{ t('home.buildStarting') }}</span
+                    >
+                    <span
+                      v-else-if="install && install.percent !== null"
+                      class="shrink-0 text-xs/5 text-subtle-foreground tabular-nums"
+                      data-testid="app-sidebar-build-percent"
+                      >{{ t('installProgress.percent', { percent: install.percent }) }}</span
+                    >
+                  </Button>
+                </template>
+              </div>
             </div>
           </div>
         </div>
@@ -684,6 +697,13 @@ function openSettings(): void {
       :page="pageMenuTarget.page"
       :anchor="pageMenuProps.reference"
       :return-focus="pageMenuTarget.returnFocus"
+    />
+    <div
+      class="absolute top-14 right-0 bottom-0 w-1.5"
+      :style="{ cursor: EDGE_CURSOR }"
+      aria-hidden="true"
+      data-testid="app-sidebar-edge"
+      @click="toggleCollapsed"
     />
   </aside>
 </template>

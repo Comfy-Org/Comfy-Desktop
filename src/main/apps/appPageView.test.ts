@@ -1539,7 +1539,7 @@ describe('keeping apps running in the background', () => {
     stop()
   })
 
-  it('drops the runs of a page that moves outside its app, and takes its clearing report there', async () => {
+  it('drops the runs of a page that moves outside its app, and tells run list listeners', async () => {
     const changed = vi.fn()
     const stop = onReportedRunsChanged(changed)
     await showAppPage(panelContents(), UPSCALE, PLACEMENT)
@@ -1547,16 +1547,35 @@ describe('keeping apps running in the background', () => {
     const page = hostedPage().webContents as unknown as WebContents
     noteAppPageRuns(page, [{ id: 'r1', where: 'cloud', state: 'running' }])
     expect(reportedRunPages(WINDOW_KEY)).toHaveLength(1)
-
-    hostedPage().webContents.emit('did-navigate-in-page', {}, `${APPS_URL}#/other-app`, true)
-    expect(reportedRunPages(WINDOW_KEY)).toEqual([])
     changed.mockClear()
 
-    noteAppPageRuns(page, [])
+    hostedPage().webContents.emit('did-navigate-in-page', {}, `${APPS_URL}#/other-app`, true)
 
+    expect(reportedRunPages(WINDOW_KEY)).toEqual([])
     expect(changed).toHaveBeenCalledExactlyOnceWith(WINDOW_KEY)
+    changed.mockClear()
+    noteAppPageRuns(page, [])
+    expect(changed).not.toHaveBeenCalled()
     hostedPage().webContents.emit('did-navigate-in-page', {}, `${UPSCALE_URL}/step-2`, true)
     expect(reportedRunPages(WINDOW_KEY)).toEqual([])
+    expect(changed).not.toHaveBeenCalled()
+    stop()
+  })
+
+  it('drops the runs of a page that routes back to the apps list, and tells run list listeners', async () => {
+    const changed = vi.fn()
+    const stop = onReportedRunsChanged(changed)
+    await showAppPage(panelContents(), UPSCALE, PLACEMENT)
+    finishLoading(UPSCALE_URL)
+    noteAppPageRuns(hostedPage().webContents as unknown as WebContents, [
+      { id: 'r1', where: 'cloud', state: 'running' }
+    ])
+    changed.mockClear()
+
+    hostedPage().webContents.emit('did-navigate-in-page', {}, `${APPS_URL}#/`, true)
+
+    expect(reportedRunPages(WINDOW_KEY)).toEqual([])
+    expect(changed).toHaveBeenCalledExactlyOnceWith(WINDOW_KEY)
     stop()
   })
 
