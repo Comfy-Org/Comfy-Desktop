@@ -34,9 +34,8 @@ function withoutUnset(run: ComfyDesktopRun): ComfyDesktopRun {
 }
 
 function runId(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined
-  const trimmed = value.trim()
-  return trimmed === '' || trimmed.length > MAX_ID_LENGTH ? undefined : trimmed
+  if (typeof value !== 'string' || value === '' || value.length > MAX_ID_LENGTH) return undefined
+  return value.trim() === value ? value : undefined
 }
 
 function readRun(value: unknown): ComfyDesktopRun | null {

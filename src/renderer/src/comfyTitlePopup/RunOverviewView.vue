@@ -15,6 +15,15 @@ import {
 import RunOverviewRow from './RunOverviewRow.vue'
 import type { TitleBarRun, TitleBarRunOverview } from '../types/ipc'
 import { formatPlaybackTime, formatRelativeFromMs } from '../lib/datetime'
+import {
+  didNotStop,
+  followReportedRuns,
+  isGoing,
+  isStopping,
+  requestStop,
+  runKey,
+  stopFollowingReportedRuns
+} from './runStopRequests'
 
 const props = defineProps<{ overview: TitleBarRunOverview }>()
 const emit = defineEmits<{
@@ -31,8 +40,6 @@ interface Place {
   name: string
   runs: TitleBarRun[]
 }
-
-const isGoing = (run: TitleBarRun): boolean => run.state === 'running' || run.state === 'queued'
 
 const places = computed<Place[]>(() => {
   const byKey = new Map<string, Place>()
@@ -62,69 +69,15 @@ const finished = computed(() =>
 
 const showFinished = ref(false)
 
-const runKey = (run: TitleBarRun): string => `${run.appId}:${run.id}`
-const STOP_ANSWER_MS = 5000
-const stopping = ref(new Map<string, ReturnType<typeof setTimeout> | null>())
-const stopFailed = ref(new Set<string>())
-
-function goingRun(key: string): TitleBarRun | undefined {
-  return props.overview.runs.find((run) => runKey(run) === key && isGoing(run))
-}
-
-function setStopping(key: string, timer: ReturnType<typeof setTimeout> | null): void {
-  const current = stopping.value.get(key)
-  if (current) clearTimeout(current)
-  stopping.value = new Map(stopping.value).set(key, timer)
-}
-
-function endStopping(key: string): void {
-  const current = stopping.value.get(key)
-  if (current) clearTimeout(current)
-  const next = new Map(stopping.value)
-  next.delete(key)
-  stopping.value = next
-}
-
-function markStopFailed(key: string): void {
-  endStopping(key)
-  stopFailed.value = new Set(stopFailed.value).add(key)
-}
-
-function answerStop(key: string): void {
-  const run = goingRun(key)
-  if (!run) endStopping(key)
-  else if (run.canStop) markStopFailed(key)
-  else setStopping(key, null)
-}
-
 watch(
   () => props.overview.runs,
-  () => {
-    for (const [key, timer] of stopping.value) {
-      const run = goingRun(key)
-      if (!run) endStopping(key)
-      else if (!run.canStop && timer) setStopping(key, null)
-      else if (run.canStop && !timer) markStopFailed(key)
-    }
-    stopFailed.value = new Set([...stopFailed.value].filter((key) => goingRun(key)?.canStop))
-  }
+  (runs) => followReportedRuns(runs),
+  { immediate: true }
 )
 
 function stop(run: TitleBarRun): void {
-  const key = runKey(run)
-  if (stopping.value.has(key)) return
-  const failed = new Set(stopFailed.value)
-  failed.delete(key)
-  stopFailed.value = failed
-  setStopping(
-    key,
-    setTimeout(() => answerStop(key), STOP_ANSWER_MS)
-  )
-  emit('stop', run.appId, run.id)
+  if (requestStop(run)) emit('stop', run.appId, run.id)
 }
-
-const isStopping = (run: TitleBarRun): boolean => stopping.value.has(runKey(run))
-const didNotStop = (run: TitleBarRun): boolean => stopFailed.value.has(runKey(run))
 
 function timeSlotClass(run: TitleBarRun): string {
   if (!run.canStop) return ''
@@ -177,7 +130,7 @@ onMounted(() => {
 })
 onUnmounted(() => {
   stopTicker()
-  for (const timer of stopping.value.values()) if (timer) clearTimeout(timer)
+  stopFollowingReportedRuns()
   resizeObserver?.disconnect()
 })
 
@@ -362,7 +315,7 @@ function progressWidth(run: TitleBarRun): string {
         >
           <li
             v-for="run in finished"
-            :key="`${run.appId}:${run.id}`"
+            :key="runKey(run)"
             class="border-t border-solid border-border first:border-t-0 hover:bg-card-hover/80"
           >
             <RunOverviewRow

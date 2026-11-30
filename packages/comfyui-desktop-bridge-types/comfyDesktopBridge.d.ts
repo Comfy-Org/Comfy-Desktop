@@ -398,7 +398,8 @@ export interface ComfyDesktopHostedLocalBridge {
 export interface ComfyDesktopRun {
   /**
    * Stays the same for the life of the run on that page. At most 128
-   * characters: Desktop skips a run with a longer id.
+   * characters, with no spaces at either end: Desktop skips a run with any
+   * other id, so `onStopRequested` always gets back the exact id the page sent.
    */
   id: string
   /** `cloud` for Comfy Cloud, `local` for the page's ComfyUI build on this computer. */
