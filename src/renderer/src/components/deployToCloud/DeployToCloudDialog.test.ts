@@ -176,6 +176,7 @@ describe('Deploy to Cloud dialog', () => {
       expect(byTestId('deploy-to-cloud-agent')!.textContent?.trim()).toBe('Taking a snapshot…')
     )
     expect(byTestId('deploy-to-cloud-agent')!.hasAttribute('disabled')).toBe(true)
+    expect(byTestId('deploy-to-cloud-manual')!.hasAttribute('disabled')).toBe(true)
     expect(apiMock.comfybuilder.prepareDeployHandoff).toHaveBeenCalledExactlyOnceWith('local-1')
     expect(apiMock.comfybuilder.openAgentApp).not.toHaveBeenCalled()
 

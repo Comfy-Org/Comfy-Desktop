@@ -73,7 +73,7 @@ function openDocs(): void {
 
 function pickSetUpManually(): void {
   const inst = target.value
-  if (!inst) return
+  if (!inst || preparing.value) return
   close()
   void setUpManually(inst)
 }
@@ -209,6 +209,7 @@ async function pickCopyPrompt(): Promise<void> {
         size="lg"
         class="gap-1.5"
         data-testid="deploy-to-cloud-manual"
+        :disabled="preparing"
         @click="pickSetUpManually"
       >
         {{ t('devPlatform.deployToCloud.setUpManually') }}
