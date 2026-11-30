@@ -993,12 +993,8 @@ describe('useComfyUISettings.updateField — optimistic write + restart-required
 
   it('keeps Restart to apply after leaving the build page and coming back, until the build restarts', async () => {
     const store = useSessionStore()
-    store.runningInstances.set('a', {
-      installationId: 'a',
-      installationName: 'A',
-      mode: 'standalone',
-      startedAt: 1
-    })
+    store.recordLaunch('a')
+    markRunning('a')
     const first = await mountWithField('a', 'window')
     await first.composable.updateField(makeRestartField('launchMode', 'window'), 'console')
     expect(first.composable.pendingRestartFieldIds.value.has('launchMode')).toBe(true)
@@ -1008,10 +1004,32 @@ describe('useComfyUISettings.updateField — optimistic write + restart-required
     expect(back.composable.pendingRestartFieldIds.value.has('launchMode')).toBe(true)
     back.scope.stop()
 
-    store.runningInstances.set('a', { ...store.runningInstances.get('a')!, startedAt: 2 })
+    store.recordLaunch('a')
+    markRunning('a')
     const afterRestart = await mountWithField('a', 'console')
     expect(afterRestart.composable.pendingRestartFieldIds.value.size).toBe(0)
     afterRestart.scope.stop()
+  })
+
+  it('does not mark a restart pending when the build restarted while the change was saving', async () => {
+    const store = useSessionStore()
+    store.recordLaunch('a')
+    markRunning('a')
+    let finishSave!: () => void
+    const { composable, scope } = await mountWithField('a', 'window', {
+      updateInstallation: vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            finishSave = resolve
+          })
+      )
+    })
+    const saving = composable.updateField(makeRestartField('launchMode', 'window'), 'console')
+    store.recordLaunch('a')
+    finishSave()
+    await saving
+    expect(composable.pendingRestartFieldIds.value.size).toBe(0)
+    scope.stop()
   })
 
   it('marks the field dirty when running, clears it when reverted to baseline', async () => {

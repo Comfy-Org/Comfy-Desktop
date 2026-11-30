@@ -42,6 +42,7 @@ export const useSessionStore = defineStore('session', () => {
   const errorInstances = reactive(new Map<string, ErrorInstance>())
   const stoppingInstances = reactive(new Set<string>())
   const operationInstances = reactive(new Map<string, OperationInstance>())
+  const launchCounts = reactive(new Map<string, number>())
   const stoppingTimeouts = new Map<string, ReturnType<typeof setTimeout>>()
   const sessions = reactive(new Map<string, SessionBuffer>())
 
@@ -54,6 +55,14 @@ export const useSessionStore = defineStore('session', () => {
 
   function isRunning(installationId: string): boolean {
     return runningInstances.has(installationId)
+  }
+
+  function recordLaunch(installationId: string): void {
+    launchCounts.set(installationId, launchCount(installationId) + 1)
+  }
+
+  function launchCount(installationId: string): number {
+    return launchCounts.get(installationId) ?? 0
   }
 
   function isLaunching(installationId: string): boolean {
@@ -141,6 +150,7 @@ export const useSessionStore = defineStore('session', () => {
     cleanups.push(
       window.api.onInstanceLaunching(
         (data: { installationId: string; installationName: string }) => {
+          if (!launchingInstances.has(data.installationId)) recordLaunch(data.installationId)
           launchingInstances.set(data.installationId, { installationName: data.installationName })
           errorInstances.delete(data.installationId)
         }
@@ -266,6 +276,8 @@ export const useSessionStore = defineStore('session', () => {
     hasErrors,
     isRunning,
     isLaunching,
+    recordLaunch,
+    launchCount,
     stoppingInstances,
     isStopping,
     setActiveSession,

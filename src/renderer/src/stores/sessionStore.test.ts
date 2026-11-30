@@ -210,6 +210,17 @@ describe('useSessionStore', () => {
       expect(store.launchingInstances.get('inst-1')?.installationName).toBe('My Install')
     })
 
+    it('counts each launch once, even when the launching event repeats', () => {
+      const launching = { installationId: 'inst-1', installationName: 'My Install' }
+      handlers['instance-launching']!(launching)
+      handlers['instance-launching']!(launching)
+      handlers['instance-started']!({ ...launching, port: 8188, mode: 'window' })
+      expect(store.launchCount('inst-1')).toBe(1)
+
+      handlers['instance-launching']!(launching)
+      expect(store.launchCount('inst-1')).toBe(2)
+    })
+
     it('clears launching on instance-launch-failed event', () => {
       handlers['instance-launching']!({ installationId: 'inst-1', installationName: 'My Install' })
       handlers['instance-launch-failed']!({ installationId: 'inst-1' })
