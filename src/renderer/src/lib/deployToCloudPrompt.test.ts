@@ -42,6 +42,14 @@ describe('deployToCloudPrompt', () => {
     ).toBe(`Install folder: ${JSON.stringify(folder)}`)
   })
 
+  it('keeps the install folder exactly, spaces included', () => {
+    const folder = '/Users/me/Comfy  Builds/ Flux '
+
+    expect(
+      lineStarting(deployToCloudPrompt({ name: 'b', installPath: folder }), 'Install folder:')
+    ).toBe(`Install folder: ${JSON.stringify(folder)}`)
+  })
+
   it('writes empty quotes for a missing name or folder', () => {
     const prompt = deployToCloudPrompt({ name: undefined as unknown as string })
 

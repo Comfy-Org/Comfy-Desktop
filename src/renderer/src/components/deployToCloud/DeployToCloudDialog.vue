@@ -42,10 +42,14 @@ function clearCopied(): void {
 
 let opening = 0
 
-watch(target, () => {
-  opening += 1
-  clearCopied()
-})
+watch(
+  target,
+  () => {
+    opening += 1
+    clearCopied()
+  },
+  { flush: 'sync' }
+)
 
 function stillShowing(inst: Installation, openedAt: number): boolean {
   return opening === openedAt && target.value === inst

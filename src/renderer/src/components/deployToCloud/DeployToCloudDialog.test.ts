@@ -200,7 +200,6 @@ describe('Deploy to Cloud dialog', () => {
     ;(await shown('deploy-to-cloud-agent-copy')).click()
     await flushPromises()
     closeDeployToCloud()
-    await flushPromises()
     openDeployToCloud(BUILD)
     await flushPromises()
     finishCopy()

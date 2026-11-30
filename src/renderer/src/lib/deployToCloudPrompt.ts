@@ -24,7 +24,7 @@ The build is a ComfyUI install that Comfy Desktop made on this computer. Its
 snapshots are in .launcher/snapshots inside the install folder.
 
 Build name: ${JSON.stringify(shortened(plainText(inst.name), LONGEST_NAME))}
-Install folder: ${JSON.stringify(plainText(inst.installPath))}
+Install folder: ${JSON.stringify(inst.installPath ?? '')}
 
 Go through the recipe's "Before you cut" with me, and wait for a yes before
 you cut a release. When you are done, give me the Build's link.

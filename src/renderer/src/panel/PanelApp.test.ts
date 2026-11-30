@@ -176,6 +176,8 @@ import { useOverlay } from '../composables/useOverlay'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
 import { PERSONAL_WORKSPACE_ID } from '../../../shared/workspaces'
 import { TELEMETRY_ACTION_EVENT_NAME, type TelemetryActionEventDetail } from '../lib/telemetry'
+import { closeDeployToCloud, openDeployToCloud } from '../composables/useDeployToCloud'
+import type { Installation } from '../types/ipc'
 
 interface InstallationLike {
   id: string
@@ -5355,6 +5357,7 @@ describe('PanelApp home tour', () => {
   afterEach(() => {
     mockModal.state.visible = false
     useDialogs().cancel()
+    closeDeployToCloud()
     __resetHomeTourForTest()
   })
 
@@ -5390,6 +5393,18 @@ describe('PanelApp home tour', () => {
     await flushPromises()
 
     expect(wrapper.findComponent(HomeTour).props('interrupted')).toBe(true)
+  })
+
+  it('steps aside while Deploy to Cloud is open', async () => {
+    const { wrapper } = mountWithTour()
+    await expect.poll(homeTour).not.toBeNull()
+
+    openDeployToCloud({ id: 'inst-1', name: 'ComfyUI', installPath: '/x' } as Installation)
+    await expect.poll(homeTour).toBeNull()
+    expect(wrapper.findComponent(HomeTour).props('interrupted')).toBe(true)
+
+    closeDeployToCloud()
+    await expect.poll(homeTour).not.toBeNull()
   })
 
   it('waits while a prompt or alert dialog is open', async () => {

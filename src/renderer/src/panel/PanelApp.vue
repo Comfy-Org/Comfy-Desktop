@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import ProgressModal from '../views/ProgressModal.vue'
 import ModalDialog from '../components/ModalDialog.vue'
 import DialogHost from '../components/DialogHost.vue'
+import { deployToCloudTarget } from '../composables/useDeployToCloud'
 import DeployToCloudDialog from '../components/deployToCloud/DeployToCloudDialog.vue'
 import FeedbackModal from '../components/FeedbackModal.vue'
 import AppSidebar from './AppSidebar.vue'
@@ -545,8 +546,10 @@ const showPanelBody = computed(() => {
 
 const showSidebar = computed(() => showPanelBody.value && sidebarPage.value !== null)
 
+const deployToCloudOpen = computed(() => deployToCloudTarget.value !== null)
+
 const homeTourInterrupted = computed(
-  () => feedbackOpen.value || modal.state.visible || dialogs.state.open
+  () => feedbackOpen.value || modal.state.visible || dialogs.state.open || deployToCloudOpen.value
 )
 
 const homeTourCanShow = computed(
@@ -557,7 +560,8 @@ const homeTourCanShow = computed(
     !feedbackOpen.value &&
     buildProgressId.value === null &&
     !modal.state.visible &&
-    !dialogs.state.open
+    !dialogs.state.open &&
+    !deployToCloudOpen.value
 )
 
 const performanceTestRunActive = ref(false)
