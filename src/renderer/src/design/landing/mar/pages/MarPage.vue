@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, type Component } from 'vue'
-import { CloudOff, RotateCw, SearchX } from 'lucide-vue-next'
+import { CloudOff, RotateCw } from 'lucide-vue-next'
 import Button from '../../ui/Button.vue'
 import { can } from '../../milestones'
 import { retry, shownState, type PageState } from './pageState'
 import MarEmpty from './MarEmpty.vue'
+import MarNoResults from './MarNoResults.vue'
 import '../table/table.css'
 
 /**
@@ -170,16 +171,7 @@ const rows = computed(() => (skeleton === 'grid' ? 8 : skeleton === 'cards' ? 6 
     </div>
 
     <!-- Live, but the filters leave nothing. -->
-    <MarEmpty
-      v-else-if="noResults"
-      :icon="SearchX"
-      title="Nothing matches"
-      text="Try another word, or clear the filters to see everything."
-      compact
-      tone="error"
-      action="Clear filters"
-      @action="emit('clear')"
-    />
+    <MarNoResults v-else-if="noResults" @clear="emit('clear')" />
 
     <slot v-else />
   </div>

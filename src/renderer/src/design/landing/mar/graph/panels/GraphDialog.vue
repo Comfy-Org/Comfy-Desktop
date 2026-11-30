@@ -7,16 +7,17 @@ import { X } from 'lucide-vue-next'
  * its icon, title and nav; a header (search, actions); the content; and,
  * when given, an info panel on the right. Escape or the scrim closes it.
  */
-const { paused = false } = defineProps<{
+const { paused = false, closeOutside = false } = defineProps<{
   title: string
   size?: 'md' | 'lg'
   flush?: boolean
   paused?: boolean
+  closeOutside?: boolean
 }>()
 const emit = defineEmits<{ close: [] }>()
 
 function onKey(e: KeyboardEvent): void {
-  if (e.key !== 'Escape' || paused) return
+  if (e.key !== 'Escape' || paused || document.querySelector('[role="menu"]')) return
   e.stopPropagation()
   emit('close')
 }
@@ -26,23 +27,40 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
 
 <template>
   <div class="rp-scrim" @pointerdown.self="emit('close')" @wheel.stop>
-    <section class="rp-dialog" :class="`is-${size ?? 'lg'}`" role="dialog" :aria-label="title">
-      <nav v-if="$slots.nav" class="rp-dialog-nav">
-        <p class="rp-dialog-brand"><slot name="icon" />{{ title }}</p>
-        <slot name="nav" />
-      </nav>
-      <div class="rp-dialog-main">
-        <header class="rp-dialog-head">
-          <slot name="header" />
-          <button type="button" class="rp-icon" aria-label="Close" @click="emit('close')">
-            <X :size="16" />
-          </button>
-        </header>
-        <div class="rp-dialog-body" :class="flush && 'is-flush'"><slot /></div>
-        <slot name="footer" />
-      </div>
-      <aside v-if="$slots.info" class="rp-dialog-info"><slot name="info" /></aside>
-    </section>
+    <div class="rp-dialog-frame" :class="closeOutside && ['is-close-out', `is-${size ?? 'lg'}`]">
+      <section class="rp-dialog" :class="`is-${size ?? 'lg'}`" role="dialog" :aria-label="title">
+        <nav v-if="$slots.nav" class="rp-dialog-nav">
+          <p class="rp-dialog-brand"><slot name="icon" />{{ title }}</p>
+          <slot name="nav" />
+        </nav>
+        <div class="rp-dialog-main">
+          <header class="rp-dialog-head">
+            <slot name="header" />
+            <button
+              v-if="!closeOutside"
+              type="button"
+              class="rp-icon"
+              aria-label="Close"
+              @click="emit('close')"
+            >
+              <X :size="16" />
+            </button>
+          </header>
+          <div class="rp-dialog-body" :class="flush && 'is-flush'"><slot /></div>
+          <slot name="footer" />
+        </div>
+        <aside v-if="$slots.info" class="rp-dialog-info"><slot name="info" /></aside>
+      </section>
+      <button
+        v-if="closeOutside"
+        type="button"
+        class="mmd-close rp-dialog-close"
+        aria-label="Close"
+        @click="emit('close')"
+      >
+        <X :size="18" />
+      </button>
+    </div>
   </div>
 </template>
 
@@ -84,6 +102,29 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
 .rp-dialog.is-md {
   width: min(960px, 100%);
   height: min(680px, 100%);
+}
+.rp-dialog-frame {
+  display: contents;
+}
+.rp-dialog-frame.is-close-out {
+  position: relative;
+  display: flex;
+  width: min(1240px, 100% - 96px);
+  height: min(800px, 100%);
+}
+.rp-dialog-frame.is-close-out.is-md {
+  width: min(960px, 100% - 96px);
+  height: min(680px, 100%);
+}
+.rp-dialog-frame.is-close-out > .rp-dialog {
+  width: 100%;
+  height: 100%;
+}
+.rp-dialog-frame.is-close-out .rp-dialog-head {
+  padding: 12px 24px;
+}
+:root .proto-ui.proto-ui.proto-ui .rp-dialog-frame.is-close-out .rp-dialog-head .mar-pfind {
+  max-width: none;
 }
 .rp-dialog-nav {
   display: flex;

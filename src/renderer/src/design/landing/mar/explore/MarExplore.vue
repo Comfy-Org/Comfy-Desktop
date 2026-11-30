@@ -1,47 +1,21 @@
 <script setup lang="ts">
-import { computed, ref, watch, type Component, type Ref } from 'vue'
-import {
-  Box,
-  Check,
-  ChevronDown,
-  Cloud,
-  Clock,
-  Cpu,
-  Image,
-  ListFilter,
-  PanelsTopLeft,
-  Play,
-  Video,
-  UserRound
-} from 'lucide-vue-next'
-import { DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
-import { useEventListener } from '@vueuse/core'
-import DropdownMenuContent from '../../ui/DropdownMenuContent.vue'
-import DropdownMenuItem from '../../ui/DropdownMenuItem.vue'
-import DropdownMenuLabel from '../../ui/DropdownMenuLabel.vue'
-import DropdownMenuSeparator from '../../ui/DropdownMenuSeparator.vue'
-import DropdownMenuSubTrigger from '../../ui/DropdownMenuSubTrigger.vue'
-import {
-  DropdownMenuPortal,
-  DropdownMenuSub,
-  DropdownMenuSubContent as DropdownMenuSubContentRaw
-} from 'reka-ui'
-import { floatingSurface } from '../../ui/menu.styles'
-import { PORTAL_TO } from '../../ui/portal'
+import { computed, ref, watch, type Component } from 'vue'
+import { Box, Clock, Image, PanelsTopLeft, Play, Video, UserRound } from 'lucide-vue-next'
 import { cn } from '../../ui/cn'
-import { fieldVariants } from '../../ui/field.variants'
 import Select from '../../ui/Select.vue'
 import { ROUTER_MODELS, TUTORIALS, thumb } from '../../mock'
 import { exploreStart } from './exploreStart'
+import { HUB_WORKFLOWS } from './hubWorkflows'
 import {
-  HUB_USE_CASES,
-  HUB_WORKFLOWS,
-  hubLine,
-  hubTemplate,
-  workflowThumb,
-  type HubWorkflow
-} from './hubWorkflows'
-import { mediaFor } from '../templateModal/templateData'
+  hubSearched,
+  hubTile,
+  useHubFilters,
+  WF_SORTS,
+  type FilterGroup,
+  type Tile
+} from './hubBrowse'
+import ExploreFilterMenu from './ExploreFilterMenu.vue'
+import ExploreTileGrid from './ExploreTileGrid.vue'
 import { EXPLORE, PROD_LIB_APPS, STARTER_APPS, libApp, openAppPage } from '../../appFlow'
 import { APP_EXAMPLES, openOn, type AppExample } from '../apps/appExamples'
 import { PROD_EXAMPLES, prodApp, prodClip, prodStill } from '../apps/prodApps'
@@ -52,7 +26,6 @@ import { offline, OFFLINE_COPY } from '../offline/connection'
 import MarAppsPage from '../pages/MarAppsPage.vue'
 import MarSeg from '../pages/MarSeg.vue'
 import ExampleTile from '../apps/ExampleTile.vue'
-import AppRhythmTile from '../apps/AppRhythmTile.vue'
 import StarsGlyph from '../apps/StarsGlyph.vue'
 import MarSearchField from '../pages/MarSearchField.vue'
 import AssetLayoutMenu, { type AssetView } from '../assets/AssetLayoutMenu.vue'
@@ -148,54 +121,18 @@ const PLACEHOLDER: Record<Exclude<Tab, 'mine'>, string> = {
 }
 
 const has = (s: string): boolean => s.toLowerCase().includes(query.value.trim().toLowerCase())
-// Workflows: the Hub's catalog (hubWorkflows.ts). Filter by use case
-// (first, the catalog's own groups), model family and where it runs;
-// Sort by use or date; search reads the name and the description.
-const useCases = ref<string[]>([])
-const families = ref<string[]>([])
-const runsOn = ref<string[]>([])
-const wfSort = ref('popular')
-const WF_SORTS = [
-  { value: 'popular', label: 'Popular' },
-  { value: 'newest', label: 'Newest' },
-  { value: 'az', label: 'Name A to Z' }
-]
-const RUNS = [
-  { value: 'local', label: 'This computer', icon: Cpu },
-  { value: 'cloud', label: 'Comfy Cloud', icon: Cloud }
-]
-const runsHere = (w: HubWorkflow, v: string): boolean =>
-  v === 'local' ? w.runs !== 'cloud' : w.runs !== 'local'
-const wfSearched = computed(() =>
-  HUB_WORKFLOWS.filter((w) => has(`${w.title} ${w.description} ${w.family} ${w.useCase}`))
-)
-type Facet = 'use' | 'model' | 'runs'
-/** Passes every picked filter but `skip`'s, so each menu row counts what
- *  picking it would show. */
-const wfPasses = (w: HubWorkflow, skip?: Facet): boolean =>
-  (skip === 'use' || !useCases.value.length || useCases.value.includes(w.useCase)) &&
-  (skip === 'model' || !families.value.length || families.value.includes(w.family)) &&
-  (skip === 'runs' || !runsOn.value.length || runsOn.value.some((v) => runsHere(w, v)))
-const templates = computed(() => {
-  const list = wfSearched.value.filter((w) => wfPasses(w))
-  if (wfSort.value === 'az') return [...list].sort((a, b) => a.title.localeCompare(b.title))
-  if (wfSort.value === 'newest') return [...list].sort((a, b) => b.date.localeCompare(a.date))
-  return [...list].sort((a, b) => b.usage - a.usage)
-})
-const facet = (skip: Facet): HubWorkflow[] => wfSearched.value.filter((w) => wfPasses(w, skip))
-// Every family in the catalog, the biggest first.
-const FAMILIES = [...new Set(HUB_WORKFLOWS.map((w) => w.family))].sort(
-  (a, b) =>
-    HUB_WORKFLOWS.filter((w) => w.family === b).length -
-      HUB_WORKFLOWS.filter((w) => w.family === a).length || a.localeCompare(b)
-)
+const wfSearched = computed(() => hubSearched(query.value))
+const {
+  list: templates,
+  groups: wfGroups,
+  sort: wfSort,
+  clear: clearWorkflowFilters
+} = useHubFilters(wfSearched)
 const models = computed(() =>
   ROUTER_MODELS.filter(
     (m) => type.value === 'all' || m.kind.toLowerCase().includes(type.value)
   ).filter((m) => has(`${m.model} ${m.provider}`))
 )
-// Apps: one catalogue. The ready-to-run ones lead (Recommended); each
-// other app carries its use case, which is what Filter narrows by.
 const uses = ref<string[]>([])
 const appSort = ref('popular')
 const APP_SORTS = [
@@ -209,24 +146,17 @@ const USES = computed(() =>
     count: searched.value.filter((c) => c.use === s.title).length
   }))
 )
-// MVP filters, one Filter menu per tab: what it makes (Type), then the
-// app that made it (Examples) or its use case (Apps). The gallery has no
-// Sort: it keeps its curated order.
 const VIDEO_APPS = ['s-reshoot', 's-jutsu', 'x-i2v', 'x-h3', 'x-wan', 'e-video']
 const KIND_ICON: Record<string, typeof Image> = { Image, Video, '3D': Box }
 const appKind = (id: string): string =>
   prodApp(id)?.kind ?? (VIDEO_APPS.includes(id) ? 'Video' : id === 'x-3d' ? '3D' : 'Image')
 const kinds = ref<string[]>([])
-const toggle = (list: string[], v: string, on: boolean): string[] =>
-  on ? [...list, v] : list.filter((x) => x !== v)
 function clearFilters(): void {
   type.value = 'all'
   query.value = ''
   uses.value = []
   kinds.value = []
-  useCases.value = []
-  families.value = []
-  runsOn.value = []
+  clearWorkflowFilters()
 }
 const apps = computed(() => {
   const list = searched.value
@@ -239,61 +169,8 @@ const searchedExamples = computed(() => GALLERY.filter((x) => has(`${x.title} ${
 const examples = computed(() =>
   searchedExamples.value.filter((x) => !kinds.value.length || kinds.value.includes(x.kind))
 )
-// What the Filter menu offers on this tab, with how many each would show.
-// Each group is a row with its value (Assets' Layout menu); a lone group
-// lists its choices. No chips: the menu's rows and its badge say what's on.
-interface FilterItem {
-  value: string
-  label: string
-  count: number
-  icon?: Component
-}
-interface FilterGroup {
-  key: string
-  title: string
-  list: Ref<string[]>
-  items: FilterItem[]
-  icon?: Component
-}
 const FILTER = computed<FilterGroup[]>(() => {
-  if (tab.value === 'templates') {
-    const byUse = facet('use')
-    const byModel = facet('model')
-    const byRuns = facet('runs')
-    return [
-      {
-        key: 'use',
-        title: 'Use case',
-        list: useCases,
-        items: HUB_USE_CASES.map((u) => ({
-          value: u,
-          label: u,
-          count: byUse.filter((w) => w.useCase === u).length
-        }))
-      },
-      {
-        key: 'model',
-        title: 'Model',
-        icon: Box,
-        list: families,
-        items: FAMILIES.map((f) => ({
-          value: f,
-          label: f,
-          count: byModel.filter((w) => w.family === f).length
-        }))
-      },
-      {
-        key: 'runs',
-        title: 'Runs on',
-        icon: Cpu,
-        list: runsOn,
-        items: RUNS.map((r) => ({
-          ...r,
-          count: byRuns.filter((w) => runsHere(w, r.value)).length
-        }))
-      }
-    ]
-  }
+  if (tab.value === 'templates') return wfGroups.value
   const ex = tab.value === 'examples'
   const kindOf = (k: string): number =>
     ex
@@ -311,8 +188,6 @@ const FILTER = computed<FilterGroup[]>(() => {
       icon: KIND_ICON[k]
     }))
   }
-  // The Gallery and the Milestone 2 Catalog filter by Type only: an app is
-  // found from the search.
   if (ex || asApps || prodOnly) return [type]
   return [
     {
@@ -324,80 +199,29 @@ const FILTER = computed<FilterGroup[]>(() => {
     type
   ]
 })
-const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+'
-// ⌘⌫ / Ctrl+Backspace clears every filter, unless you're typing.
-useEventListener(window, 'keydown', (e: KeyboardEvent) => {
-  if (e.key !== 'Backspace' || !(e.metaKey || e.ctrlKey) || !picked.value.length) return
-  const t = e.target as HTMLElement | null
-  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
-  e.preventDefault()
-  clearFilters()
-})
-const isOn = (g: FilterGroup, v: string): boolean => g.list.value.includes(v)
-const flip = (g: FilterGroup, v: string): void => {
-  g.list.value = toggle(g.list.value, v, !isOn(g, v))
-}
-/** The tabs with a Filter menu. */
 const filtered = computed(() => ['apps', 'examples', 'templates'].includes(tab.value))
-// One submenu at a time (UI-RULES › Menus).
-const sub = ref('')
-const only = (key: string, open: boolean): void => {
-  if (open) sub.value = key
-  else if (sub.value === key) sub.value = ''
-}
-/** A row's value: All, the one picked, or the picked ones in a line. */
-const valueOf = (g: FilterGroup): string =>
-  g.list.value.length
-    ? g.items
-        .filter((i) => isOn(g, i.value))
-        .map((i) => i.label)
-        .join(', ')
-    : 'All'
-const picked = computed(() =>
-  FILTER.value.flatMap((g) =>
-    g.items.filter((i) => g.list.value.includes(i.value)).map((i) => ({ ...i, group: g }))
-  )
-)
-// Apps and Templates: one grid of cards; Size picks five, four or three
-// across.
 const cardSize = ref(2)
-const COLS = [0, 5, 4, 3]
-// The Apps tab opens on Rhythm (Firefly's Quick actions): a row of big
-// squares, then a row of one more, smaller, and again. Size sets how many
-// fit (the big row is one fewer than the grid's columns). Grid is the same
-// square tile, every one the size of the small row.
 const appView = ref<AssetView>('rhythm')
-type Rhythm<T> = { big: boolean; cols: number; items: T[] }
-function rhythmOf<T>(list: T[]): Rhythm<T>[] {
-  const small = COLS[cardSize.value] ?? 4
-  const rows: Rhythm<T>[] = []
-  for (let i = 0, big = true; i < list.length; big = !big) {
-    const cols = big ? small - 1 : small
-    rows.push({ big, cols, items: list.slice(i, i + cols) })
-    i += cols
-  }
-  return rows
-}
-const rhythm = computed(() => rhythmOf(apps.value))
-const wfRhythm = computed(() => rhythmOf(templates.value))
-const WF_PREVIEW = new Map<string, string>(
-  HUB_WORKFLOWS.flatMap((w) => {
-    const out = mediaFor(hubTemplate(w)).output
-    return out !== workflowThumb(w.id) ? [[w.id, out] as const] : []
-  })
-)
 const previewOf = (id: string): Pick<AppExample, 'after' | 'video'> | undefined => {
   const p = prodApp(id)
   if (p) return { after: prodStill(p.slug), video: prodClip(p.slug) }
   return APP_EXAMPLES.find((x) => x.app === id)
 }
-// Inspiration's Layout: masonry or grid, at one size (no Size here).
+const appTiles = computed<Tile[]>(() =>
+  apps.value.map((a) => ({
+    id: a.id,
+    name: a.name,
+    blurb: a.blurb,
+    thumb: thumb(a.thumbId),
+    preview: previewOf(a.id)?.after,
+    video: previewOf(a.id)?.video
+  }))
+)
+const wfTiles = computed(() => templates.value.map(hubTile))
 const view = ref<AssetView>('masonry')
 const size = ref(2)
 const TILE = [0, 170, 220, 300]
-// The wall's rhythm: each picture at its own shape, so no two rows line up.
 const SHAPES = ['4 / 5', '1 / 1', '3 / 4', '4 / 3', '2 / 3', '5 / 4', '3 / 4', '16 / 11']
-// An example opens its app on itself, ready to run or change.
 function useExample(x: AppExample): void {
   openOn[x.app] = x.id
   openAppPage(x.app)
@@ -413,7 +237,6 @@ const empty = computed(
       templates: templates.value,
       models: models.value,
       apps: apps.value,
-      // My apps handles its own empty and no-match states.
       mine: [1],
       examples: examples.value,
       tutorials: tutorials.value
@@ -460,93 +283,7 @@ const toolsAt = computed(() => (tabbed.value ? 'toolbar' : 'actions'))
           class="inline-flex items-center gap-2"
         />
         <span v-if="filtered" key="filter" class="inline-flex">
-          <DropdownMenuRoot :modal="false">
-            <DropdownMenuTrigger
-              :class="
-                cn(
-                  fieldVariants(),
-                  'w-auto cursor-pointer gap-2 pr-2 outline-none focus-visible:border-border-focus focus-visible:ring-2 focus-visible:ring-border-focus/30 data-[state=open]:border-border-strong'
-                )
-              "
-            >
-              <ListFilter :size="14" class="shrink-0 text-subtle-foreground" />
-              <span>Filters</span>
-              <span v-if="picked.length" class="mar-ex-badge">{{ picked.length }}</span>
-              <ChevronDown :size="13" class="ml-1 shrink-0 text-subtle-foreground" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="end"
-              :class="cn('mar-ex-filter', FILTER.length > 1 ? 'alm w-64' : 'w-60')"
-            >
-              <!-- A lone group (Type) lists its choices; more than one,
-                   each is a row with what's picked on it, as Assets'
-                   Layout menu, opening its list beside (one at a time). -->
-              <template v-if="FILTER.length === 1">
-                <template v-for="g in FILTER" :key="g.key">
-                  <DropdownMenuLabel class="mar-ex-filter-label">{{ g.title }}</DropdownMenuLabel>
-                  <DropdownMenuItem
-                    v-for="i in g.items"
-                    :key="i.value"
-                    role="menuitemcheckbox"
-                    :aria-checked="isOn(g, i.value)"
-                    :disabled="!i.count && !isOn(g, i.value)"
-                    class="mar-ex-filter-row"
-                    @select.prevent="flip(g, i.value)"
-                  >
-                    <component :is="i.icon" v-if="i.icon" :size="15" />
-                    <span class="min-w-0 flex-1 truncate">{{ i.label }}</span>
-                    <Check v-if="isOn(g, i.value)" :size="14" class="mar-ex-filter-on" />
-                    <span v-else class="text-subtle-foreground tabular-nums">{{ i.count }}</span>
-                  </DropdownMenuItem>
-                </template>
-              </template>
-              <template v-else>
-                <DropdownMenuSub
-                  v-for="g in FILTER"
-                  :key="g.key"
-                  :open="sub === g.key"
-                  @update:open="only(g.key, $event)"
-                >
-                  <DropdownMenuSubTrigger class="alm-row"
-                    ><span class="alm-cap flex-1">{{ g.title }}</span
-                    ><span class="alm-val">{{ valueOf(g) }}</span></DropdownMenuSubTrigger
-                  >
-                  <DropdownMenuPortal :to="PORTAL_TO">
-                    <DropdownMenuSubContentRaw
-                      :side-offset="8"
-                      :align-offset="-4"
-                      :class="cn(floatingSurface, 'mar-ex-filter mar-ex-filter-sub w-56')"
-                    >
-                      <!-- Only what would show something: a long list
-                         (Model) stays short as other filters narrow. -->
-                      <DropdownMenuItem
-                        v-for="i in g.items.filter((x) => x.count || isOn(g, x.value))"
-                        :key="i.value"
-                        role="menuitemcheckbox"
-                        :aria-checked="isOn(g, i.value)"
-                        class="mar-ex-filter-row"
-                        @select.prevent="flip(g, i.value)"
-                      >
-                        <component :is="i.icon" v-if="i.icon" :size="15" />
-                        <span class="min-w-0 flex-1 truncate">{{ i.label }}</span>
-                        <Check v-if="isOn(g, i.value)" :size="14" class="mar-ex-filter-on" />
-                        <span v-else class="text-subtle-foreground tabular-nums">{{
-                          i.count
-                        }}</span>
-                      </DropdownMenuItem>
-                    </DropdownMenuSubContentRaw>
-                  </DropdownMenuPortal>
-                </DropdownMenuSub>
-              </template>
-              <template v-if="picked.length">
-                <DropdownMenuSeparator class="mar-ex-filter-sep" />
-                <DropdownMenuItem @select="clearFilters"
-                  ><span class="flex-1">Clear filters</span
-                  ><kbd class="mar-menu-hint">{{ MOD }}⌫</kbd></DropdownMenuItem
-                >
-              </template>
-            </DropdownMenuContent>
-          </DropdownMenuRoot>
+          <ExploreFilterMenu :groups="FILTER" @clear="clearFilters" />
         </span>
         <!-- Keyed by tab, so its label follows the tab (All types, All topics). -->
         <span v-else-if="tab !== 'mine'" :key="`type-${tab}`" class="inline-flex">
@@ -608,99 +345,24 @@ const toolsAt = computed(() => (tabbed.value ? 'toolbar' : 'actions'))
       />
     </div>
 
-    <!-- Apps: one grid. -->
-    <template v-else-if="tab === 'apps'">
-      <div v-if="appView === 'rhythm'" class="mar-ex-rhythm">
-        <div
-          v-for="(row, r) in rhythm"
-          :key="r"
-          class="mar-ex-rhythm-row"
-          :style="{ '--cols': row.cols }"
-        >
-          <AppRhythmTile
-            v-for="a in row.items"
-            :key="a.id"
-            :name="a.name"
-            :blurb="a.blurb"
-            :thumb="thumb(a.thumbId)"
-            :preview="previewOf(a.id)?.after"
-            :video="previewOf(a.id)?.video"
-            :big="row.big"
-            role="button"
-            tabindex="0"
-            :aria-label="`Open ${a.name}`"
-            @click="openAppPage(a.id)"
-            @keydown.enter="openAppPage(a.id)"
-            @keydown.space.prevent="openAppPage(a.id)"
-          />
-        </div>
-      </div>
-      <div v-else class="mar-ex-rhythm-row is-grid" :style="{ '--cols': COLS[cardSize] }">
-        <AppRhythmTile
-          v-for="a in apps"
-          :key="a.id"
-          :name="a.name"
-          :blurb="a.blurb"
-          :thumb="thumb(a.thumbId)"
-          :preview="previewOf(a.id)?.after"
-          :video="previewOf(a.id)?.video"
-          role="button"
-          tabindex="0"
-          :aria-label="`Open ${a.name}`"
-          @click="openAppPage(a.id)"
-          @keydown.enter="openAppPage(a.id)"
-          @keydown.space.prevent="openAppPage(a.id)"
-        />
-      </div>
-    </template>
+    <ExploreTileGrid
+      v-else-if="tab === 'apps'"
+      :tiles="appTiles"
+      :view="appView"
+      :size="cardSize"
+      @open="openAppPage"
+    />
 
     <!-- My apps: the ones you made, live, draft or with changes. -->
     <MarAppsPage v-else-if="tab === 'mine'" embedded toolbar-to="#mar-ex-lib-tools" />
 
-    <!-- Templates (the Hub's workflows): the same card as an app, its name and the
-         first line of the catalog's description. -->
-    <template v-else-if="tab === 'templates'">
-      <div v-if="appView === 'rhythm'" class="mar-ex-rhythm">
-        <div
-          v-for="(row, r) in wfRhythm"
-          :key="r"
-          class="mar-ex-rhythm-row"
-          :style="{ '--cols': row.cols }"
-        >
-          <AppRhythmTile
-            v-for="t in row.items"
-            :key="t.id"
-            :name="t.title"
-            :blurb="hubLine(t)"
-            :thumb="workflowThumb(t.id)"
-            :preview="WF_PREVIEW.get(t.id)"
-            :big="row.big"
-            role="button"
-            tabindex="0"
-            :aria-label="`Open ${t.title}`"
-            @click="openDetail('template', t.id)"
-            @keydown.enter="openDetail('template', t.id)"
-            @keydown.space.prevent="openDetail('template', t.id)"
-          />
-        </div>
-      </div>
-      <div v-else class="mar-ex-rhythm-row is-grid" :style="{ '--cols': COLS[cardSize] }">
-        <AppRhythmTile
-          v-for="t in templates"
-          :key="t.id"
-          :name="t.title"
-          :blurb="hubLine(t)"
-          :thumb="workflowThumb(t.id)"
-          :preview="WF_PREVIEW.get(t.id)"
-          role="button"
-          tabindex="0"
-          :aria-label="`Open ${t.title}`"
-          @click="openDetail('template', t.id)"
-          @keydown.enter="openDetail('template', t.id)"
-          @keydown.space.prevent="openDetail('template', t.id)"
-        />
-      </div>
-    </template>
+    <ExploreTileGrid
+      v-else-if="tab === 'templates'"
+      :tiles="wfTiles"
+      :view="appView"
+      :size="cardSize"
+      @open="openDetail('template', $event)"
+    />
 
     <!-- Models: what each costs, from whom. -->
     <div v-else-if="tab === 'models'" class="mar-ex-grid is-models">
@@ -787,21 +449,6 @@ const toolsAt = computed(() => (tabbed.value ? 'toolbar' : 'actions'))
 .mar-ex-wall.is-grid .mar-ex-tile {
   margin-bottom: 0;
 }
-/* Filter: icon, name, then the count or a check. */
-/* Clear filters sits apart by space, not a line (UI-RULES › No lines). */
-:root .mar-ex-filter .mar-ex-filter-sep {
-  height: 6px;
-  margin: 0;
-  background: transparent;
-}
-:root .mar-ex-filter .mar-ex-filter-on {
-  color: var(--color-base-foreground);
-}
-:root .mar-ex-filter .mar-ex-filter-label {
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
 .mar-ex-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
@@ -810,36 +457,6 @@ const toolsAt = computed(() => (tabbed.value ? 'toolbar' : 'actions'))
 .mar-ex-grid.is-models {
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   gap: 10px;
-}
-/* Narrow windows: three across, so names and lines still read. */
-@media (max-width: 1100px) {
-  .mar-ex-rhythm-row.is-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-.mar-ex-badge {
-  display: inline-flex;
-  min-width: 18px;
-  height: 18px;
-  align-items: center;
-  justify-content: center;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: color-mix(in oklch, var(--color-base-foreground) 14%, transparent);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-/* Rhythm: rows of squares, a big row then a small one, the same gap
-   both ways. A short last row keeps its squares at the row's size. */
-.mar-ex-rhythm {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.mar-ex-rhythm-row {
-  display: grid;
-  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
-  gap: 14px;
 }
 .mar-ex-mark {
   display: inline-flex;
@@ -893,21 +510,10 @@ const toolsAt = computed(() => (tabbed.value ? 'toolbar' : 'actions'))
 </style>
 
 <style>
-/* A long list (Model) scrolls inside its submenu, never off the window.
-   Global: the submenu is portaled out of this component. */
-.mar-ex-filter-sub {
-  max-height: min(360px, var(--reka-dropdown-menu-content-available-height, 360px));
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
 /* Keyboard: a ring on the card, only when the keyboard got there. */
 :root .proto-ui.proto-ui.proto-ui :is(.mar-ex-card, .mar-ex-model, .mar-ex-tile):focus-visible {
   outline: 2px solid var(--color-border-focus);
   outline-offset: 2px;
-}
-/* Picked: the row's fill as well as the check, as in Assets' Filters. */
-.mar-ex-filter .mar-ex-filter-row[aria-checked='true'] {
-  background-color: var(--color-secondary-background);
 }
 /* Global: cards are buttons, past the prototype's button reset. */
 :root .proto-ui.proto-ui.proto-ui .mar-ex-card,

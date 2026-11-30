@@ -16,6 +16,7 @@ import MarTemplateModal from '../../templateModal/MarTemplateModal.vue'
 import { comfyTpl } from '../comfyTpl'
 import { tplHere } from '../../templateModal/tplHere'
 import { proto } from '../../../useProto'
+import { hubById, hubTemplate } from '../../explore/hubWorkflows'
 
 /**
  * Templates (ComfyUI's WorkflowTemplateSelectorDialog, from the rail's
@@ -27,9 +28,12 @@ const emit = defineEmits<{ close: []; pick: [t: Template] }>()
 
 const homeLook = computed(() => comfyTpl.id !== 'current')
 const bigDetail = computed(() => comfyTpl.id === 'big' && Boolean(inst))
-const picked = computed(() =>
-  comfyTemplates.id ? TEMPLATES.find((t) => t.id === comfyTemplates.id) : undefined
-)
+const picked = computed(() => {
+  const id = comfyTemplates.id
+  if (!id) return undefined
+  const hub = hubById(id)
+  return TEMPLATES.find((t) => t.id === id) ?? (hub && hubTemplate(hub))
+})
 const detail = computed(() => (bigDetail.value ? undefined : picked.value))
 const bigOpen = computed(() => Boolean(tplHere.build) && proto.detail?.kind === 'template')
 function openBig(): void {
@@ -118,6 +122,7 @@ const CAT: Record<Template['category'], string> = {
     title="Templates"
     :flush="Boolean(detail && inst)"
     :paused="bigOpen"
+    close-outside
     :data-comfy-tpl="comfyTpl.id"
     @close="close"
   >
@@ -231,9 +236,6 @@ const CAT: Record<Template['category'], string> = {
 </template>
 
 <style>
-:root .proto-ui.proto-ui.proto-ui .rp-dialog-head:has(> .tdh-brand) {
-  padding-right: 17px;
-}
 :root .proto-ui.proto-ui.proto-ui .tdh-brand {
   margin: 0 auto 0 0;
   padding: 0;
@@ -251,6 +253,7 @@ const CAT: Record<Template['category'], string> = {
 }
 .td-grid {
   display: grid;
+  margin: 0 -8px;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   gap: 12px;
 }
