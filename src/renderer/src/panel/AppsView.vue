@@ -335,16 +335,14 @@ onBeforeUnmount(() => {
       :class="PAGE_SPOTLIGHT_CLASS"
       :data-testid="`${tab}-view`"
     >
-      <header class="mx-auto w-full max-w-300 shrink-0 px-10 pt-9 pb-3">
+      <header
+        class="mx-auto flex w-full max-w-300 shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-4 px-10 pt-9 pb-6"
+        data-testid="explore-header"
+      >
         <h1 class="m-0 text-display font-semibold tracking-[-0.055em] text-foreground">
           {{ t(`sidebar.${tab}`) }}
         </h1>
-      </header>
-
-      <div
-        class="mx-auto flex min-h-8 w-full max-w-300 shrink-0 flex-wrap items-center gap-2 px-10 py-3"
-      >
-        <div class="ml-auto flex min-w-0 items-center gap-2">
+        <div class="flex min-h-8 min-w-0 items-center gap-2" data-testid="explore-toolbar">
           <ExploreWorkflowFilters
             v-if="tab === 'workflows' && listedWorkflows.length > 0"
             v-model="filters"
@@ -373,7 +371,7 @@ onBeforeUnmount(() => {
             v-model:sort="workflowSort"
           />
         </div>
-      </div>
+      </header>
 
       <div
         v-if="workflowsVisited"
