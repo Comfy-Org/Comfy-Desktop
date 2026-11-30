@@ -282,7 +282,7 @@ function progressWidth(run: TitleBarRun): string {
                 data-testid="run-overview-stop"
                 @click="stop(run)"
               >
-                <Square :size="16" aria-hidden="true" />
+                <Square :size="13" fill="currentColor" aria-hidden="true" />
               </Button>
             </div>
             <span
