@@ -43,6 +43,7 @@ const LANES: Record<CardSize, LanesByWidth> = {
   large: { narrow: 1, wide: 2, wider: 3 }
 }
 const CARD_GAP = 14
+const MIN_LANES_FOR_RHYTHM = 3
 const COVER_HEIGHT_PER_WIDTH = 316 / 505
 
 const {
@@ -81,9 +82,22 @@ const lanes = computed(() => {
   if (containerWidth.value >= WIDE_CONTAINER_PX) return forSize.wide
   return forSize.narrow
 })
-const skeletonStyle = computed(() => ({
-  gridTemplateColumns: `repeat(${lanes.value}, minmax(0, 1fr))`
-}))
+function cardsInRow(row: number): number {
+  if (lanes.value < MIN_LANES_FOR_RHYTHM) return lanes.value
+  return row % 2 === 0 ? lanes.value - 1 : lanes.value
+}
+function rowStyle(cardCount: number): { gridTemplateColumns: string } {
+  return { gridTemplateColumns: `repeat(${cardCount}, minmax(0, 1fr))` }
+}
+const skeletonRows = computed(() => {
+  const rows: number[] = []
+  for (let left = SKELETON_CARD_COUNT; left > 0;) {
+    const count = Math.min(left, cardsInRow(rows.length))
+    rows.push(count)
+    left -= count
+  }
+  return rows
+})
 const filtered = computed(() => activeFilterCount(filters) > 0)
 
 const shownBefore = lastShownCatalogWorkflows(locale.value)
@@ -106,21 +120,36 @@ const pageWorkflows = computed(() =>
   matchingWorkflows.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value)
 )
 
+const pageRows = computed(() => {
+  const rows: CatalogWorkflow[][] = []
+  for (let start = 0; start < pageWorkflows.value.length;) {
+    const end = start + cardsInRow(rows.length)
+    rows.push(pageWorkflows.value.slice(start, end))
+    start = end
+  }
+  return rows
+})
+
+function rowHeight(row: number, width: number): number {
+  const count = cardsInRow(row)
+  return ((width - CARD_GAP * (count - 1)) / count) * COVER_HEIGHT_PER_WIDTH
+}
+
 const { cards, galleryStyle, cardStyle, measureCard, scrollToTop } = useVirtualMasonry({
   scroller,
   gallery: useTemplateRef<HTMLElement>('gallery'),
-  count: () => pageWorkflows.value.length,
-  itemKey: (index) => pageWorkflows.value[index]?.id ?? `workflow:${index}`,
-  estimateHeight: (_index, columnWidth) => columnWidth * COVER_HEIGHT_PER_WIDTH,
-  lanes,
+  count: () => pageRows.value.length,
+  itemKey: (index) => pageRows.value[index]?.[0]?.id ?? `row:${index}`,
+  estimateHeight: rowHeight,
+  lanes: 1,
   gap: CARD_GAP,
-  relayoutWhen: pageWorkflows
+  relayoutWhen: pageRows
 })
 
-const workflowCards = computed(() =>
+const workflowRows = computed(() =>
   cards.value.flatMap((card) => {
-    const workflow = pageWorkflows.value[card.index]
-    return workflow ? [{ card, workflow }] : []
+    const workflows = pageRows.value[card.index]
+    return workflows ? [{ card, workflows, columns: cardsInRow(card.index) }] : []
   })
 )
 
@@ -180,17 +209,23 @@ onMounted(() => {
 
 <template>
   <template v-if="state === 'loading'">
-    <ul
+    <div
       v-if="skeletonsDue"
-      class="m-0 grid list-none gap-3.5 p-0"
-      :style="skeletonStyle"
+      class="flex flex-col gap-3.5"
       aria-busy="true"
       data-testid="workflows-loading"
     >
-      <li v-for="card in SKELETON_CARD_COUNT" :key="card" class="min-w-0">
-        <Skeleton class="aspect-[505/316] w-full rounded-card" />
-      </li>
-    </ul>
+      <ul
+        v-for="(count, row) in skeletonRows"
+        :key="row"
+        class="m-0 grid list-none gap-3.5 p-0"
+        :style="rowStyle(count)"
+      >
+        <li v-for="card in count" :key="card" class="min-w-0">
+          <Skeleton class="aspect-[505/316] w-full rounded-card" />
+        </li>
+      </ul>
+    </div>
   </template>
 
   <div
@@ -262,69 +297,73 @@ onMounted(() => {
   </EmptyState>
 
   <template v-else>
-    <ul ref="gallery" class="m-0 list-none p-0" :style="galleryStyle" data-testid="workflows-grid">
-      <li
-        v-for="{ card, workflow } in workflowCards"
+    <div ref="gallery" :style="galleryStyle" data-testid="workflows-grid">
+      <ul
+        v-for="{ card, workflows: row, columns } in workflowRows"
         :key="String(card.key)"
         :ref="measureCard"
         :data-index="card.index"
-        :style="cardStyle(card)"
+        class="m-0 grid list-none gap-3.5 p-0"
+        :style="[cardStyle(card), rowStyle(columns)]"
+        data-testid="workflows-row"
       >
-        <button
-          type="button"
-          class="group relative block aspect-[505/316] w-full cursor-pointer overflow-hidden rounded-card border-0 bg-[rgb(235_235_235/0.05)] p-0 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          :data-testid="`workflow-card-${workflow.id}`"
-          @click="emit('open-workflow', workflow)"
-        >
-          <span
-            class="absolute inset-0 block overflow-hidden transition-transform duration-600 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.04] group-focus-visible:scale-[1.04] motion-reduce:transition-none motion-reduce:group-hover:scale-100 motion-reduce:group-focus-visible:scale-100"
+        <li v-for="workflow in row" :key="workflow.id" class="min-w-0">
+          <button
+            type="button"
+            class="group relative block aspect-[505/316] w-full cursor-pointer overflow-hidden rounded-card border-0 bg-[rgb(235_235_235/0.05)] p-0 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            :data-testid="`workflow-card-${workflow.id}`"
+            @click="emit('open-workflow', workflow)"
           >
-            <img
-              v-if="workflow.thumbnailUrl && !thumbnailsThatFailed.has(workflow.id)"
-              :src="workflow.thumbnailUrl"
-              alt=""
-              loading="lazy"
-              class="block size-full object-cover"
-              @error="thumbnailsThatFailed.add(workflow.id)"
+            <span
+              class="absolute inset-0 block overflow-hidden transition-transform duration-600 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.04] group-focus-visible:scale-[1.04] motion-reduce:transition-none motion-reduce:group-hover:scale-100 motion-reduce:group-focus-visible:scale-100"
+            >
+              <img
+                v-if="workflow.thumbnailUrl && !thumbnailsThatFailed.has(workflow.id)"
+                :src="workflow.thumbnailUrl"
+                alt=""
+                loading="lazy"
+                class="block size-full object-cover"
+                @error="thumbnailsThatFailed.add(workflow.id)"
+              />
+              <span
+                v-else
+                class="flex size-full items-center justify-center text-subtle-foreground"
+                data-testid="workflow-card-no-cover"
+              >
+                <Workflow :size="28" :stroke-width="1.5" aria-hidden="true" />
+              </span>
+            </span>
+            <span
+              class="pointer-events-none absolute inset-0 bg-[linear-gradient(to_top,rgb(0_0_0/0.8),rgb(0_0_0/0.65)_40%,transparent_75%)]"
+              aria-hidden="true"
             />
             <span
-              v-else
-              class="flex size-full items-center justify-center text-subtle-foreground"
-              data-testid="workflow-card-no-cover"
+              class="absolute top-3 right-3 grid size-8 scale-90 place-items-center rounded-[9px] bg-white/20 text-white opacity-0 backdrop-blur-[14px] backdrop-saturate-150 transition-[opacity,scale] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-100 group-hover:opacity-100 group-hover:delay-100 group-focus-visible:scale-100 group-focus-visible:opacity-100 motion-reduce:scale-100 motion-reduce:transition-none"
+              aria-hidden="true"
+              data-testid="workflow-tile-go"
             >
-              <Workflow :size="28" :stroke-width="1.5" aria-hidden="true" />
+              <ArrowUpRight :size="16" :stroke-width="2.25" />
             </span>
-          </span>
-          <span
-            class="pointer-events-none absolute inset-0 bg-[linear-gradient(to_top,rgb(0_0_0/0.8),rgb(0_0_0/0.65)_40%,transparent_75%)]"
-            aria-hidden="true"
-          />
-          <span
-            class="absolute top-3 right-3 grid size-8 scale-90 place-items-center rounded-[9px] bg-white/20 text-white opacity-0 backdrop-blur-[14px] backdrop-saturate-150 transition-[opacity,scale] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-100 group-hover:opacity-100 group-hover:delay-100 group-focus-visible:scale-100 group-focus-visible:opacity-100 motion-reduce:scale-100 motion-reduce:transition-none"
-            aria-hidden="true"
-            data-testid="workflow-tile-go"
-          >
-            <ArrowUpRight :size="16" :stroke-width="2.25" />
-          </span>
-          <span class="absolute inset-x-3.5 bottom-3 grid">
-            <span
-              class="truncate text-sm/[17px] font-semibold text-white transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] [grid-area:1/1] motion-reduce:transition-none"
-              :class="
-                workflow.description &&
-                'group-hover:-translate-y-4.5 group-focus-visible:-translate-y-4.5'
-              "
-              data-testid="workflow-tile-title"
-              >{{ workflow.title }}</span
-            >
-            <span
-              v-if="workflow.description"
-              class="translate-y-1.5 self-end truncate text-xs/4 text-white/78 opacity-0 transition-[opacity,translate] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] [grid-area:1/1] group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100 motion-reduce:translate-y-0 motion-reduce:transition-none"
-              >{{ workflow.description }}</span
-            >
-          </span>
-        </button>
-      </li>
-    </ul>
+            <span class="absolute inset-x-3.5 bottom-3 grid">
+              <span
+                class="truncate text-sm/[17px] font-semibold text-white transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] [grid-area:1/1] motion-reduce:transition-none"
+                :class="
+                  workflow.description &&
+                  'group-hover:-translate-y-4.5 group-focus-visible:-translate-y-4.5'
+                "
+                data-testid="workflow-tile-title"
+                >{{ workflow.title }}</span
+              >
+              <span
+                v-if="workflow.description"
+                class="translate-y-1.5 self-end truncate text-xs/4 text-white/78 opacity-0 transition-[opacity,translate] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] [grid-area:1/1] group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100 motion-reduce:translate-y-0 motion-reduce:transition-none"
+                >{{ workflow.description }}</span
+              >
+            </span>
+          </button>
+        </li>
+      </ul>
+    </div>
     <BasePagination
       v-model:page="page"
       v-model:page-size="pageSize"

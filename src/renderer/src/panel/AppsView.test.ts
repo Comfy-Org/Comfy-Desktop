@@ -1135,7 +1135,9 @@ describe('Explore Workflows', () => {
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW])
     const wrapper = await mountWorkflows()
     const cardWidth = () =>
-      wrapper.get('[data-testid="workflows-grid"] > li').element.getBoundingClientRect().width
+      wrapper
+        .get('[data-testid="workflows-grid"] [data-testid^="workflow-card-"]')
+        .element.getBoundingClientRect().width
     const mediumWidth = cardWidth()
 
     await userEvent.click(wrapper.get('[data-testid="explore-layout"]').element)
@@ -1235,16 +1237,24 @@ describe('Explore Workflows', () => {
       wrapper.unmount()
     })
 
-    it('lines the cards up in rows when some have no description', async () => {
+    it('lines the cards up in rows of three then four, like Apps', async () => {
       const wrapper = await mountLongCatalog()
 
-      const firstRow = wrapper
-        .findAll('[data-testid="workflows-grid"] > li')
-        .slice(0, 4)
-        .map((card) => card.element.getBoundingClientRect())
-      expect(new Set(firstRow.map((box) => Math.round(box.top))).size).toBe(1)
-      expect(new Set(firstRow.map((box) => Math.round(box.height))).size).toBe(1)
-      expect(new Set(firstRow.map((box) => Math.round(box.left))).size).toBe(4)
+      const rowBoxes = (row: number) =>
+        wrapper
+          .findAll('[data-testid="workflows-row"]')
+          [row]!.findAll('[data-testid^="workflow-card-"]')
+          .map((card) => card.element.getBoundingClientRect())
+      const first = rowBoxes(0)
+      const second = rowBoxes(1)
+      expect(first).toHaveLength(3)
+      expect(second).toHaveLength(4)
+      for (const row of [first, second]) {
+        expect(new Set(row.map((box) => Math.round(box.top))).size).toBe(1)
+        expect(new Set(row.map((box) => Math.round(box.height))).size).toBe(1)
+      }
+      expect(first[0]!.width).toBeGreaterThan(second[0]!.width)
+      expect(second[0]!.top).toBeGreaterThan(first[0]!.bottom)
       wrapper.unmount()
     })
 
