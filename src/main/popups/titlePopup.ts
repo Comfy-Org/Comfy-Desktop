@@ -1051,14 +1051,14 @@ export function syncTitlePopupConfig(
   }
 }
 
-let titlePopupOpenCount = 0
+const titlePopupOpensByWindow = new Map<number, number>()
 
-export function titlePopupOpens(): number {
-  return titlePopupOpenCount
+export function titlePopupOpens(windowKey: number): number {
+  return titlePopupOpensByWindow.get(windowKey) ?? 0
 }
 
 function openTitlePopup(opts: OpenTitlePopupOpts): void {
-  titlePopupOpenCount += 1
+  titlePopupOpensByWindow.set(opts.parentEntryId, titlePopupOpens(opts.parentEntryId) + 1)
   hideTitleTooltipPopup(getTitleTooltipForParent(opts.parent.id))
   const entry = ensureTitlePopup(opts.parent)
   if (entry.view.popup.webContents.isDestroyed()) return
