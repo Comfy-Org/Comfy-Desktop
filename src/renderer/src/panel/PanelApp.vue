@@ -384,6 +384,7 @@ watch(staffApps.shown, (shown) => {
 })
 
 async function runningAppCard(appId: string): Promise<AppCard | undefined> {
+  if (appInProgress.value?.id === appId) return appInProgress.value
   const apps = listedApps.value ?? (await window.api.listApps().catch(() => []))
   return (
     apps.find((listed) => listed.id === appId) ??
@@ -467,17 +468,6 @@ function handleSidebarClick(page: DashboardPage): void {
     emitTelemetryAction(SIDEBAR_PAGE_OPENED_EVENT, { page, from_page: fromPage })
   }
   handleSidebarNavigate(page)
-}
-
-function returnToApp(app: AppCard): void {
-  emitTelemetryAction(SIDEBAR_PAGE_OPENED_EVENT, {
-    page: 'apps',
-    from_page: sidebarPage.value,
-    to_app_in_progress: true
-  })
-  closeBuildDetails()
-  assetsFocusName.value = null
-  void openAppFromHome(app, returnPageOf(app))
 }
 
 function viewInAssets(name: string): void {
@@ -803,11 +793,8 @@ onUnmounted(() => {
         :active-page="sidebarPage"
         :active-build-id="sidebarBuildId"
         :make-room="appIsOpen"
-        :app-in-progress="appInProgress"
-        :app-home="appHome"
         :show-staff-apps="staffApps.shown.value"
         @navigate="handleSidebarClick"
-        @open-app="returnToApp"
         @open-build="openBuildFromSidebar"
         @create="handleChooserPick"
         @new-build="handleChooserShowNewInstall"
