@@ -492,7 +492,7 @@ export function registerInstallationHandlers(): void {
         }
         return { ok: false, message: (err as Error).message }
       }
-      if (!retry) _operationAborts.delete(installationId)
+      _operationAborts.delete(installationId)
       await installations.update(installationId, { status: 'installed', installedOnce: true })
       clearInstallFailure(installationId)
       await syncOemSeedBestEffort()

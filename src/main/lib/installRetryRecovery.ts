@@ -1,11 +1,15 @@
 import * as installations from '../installations'
 import type { InstallationRecord } from '../installations'
 import { discardFailedInstall, findSetAsideFailedInstalls } from './failedInstallFolder'
-import { hasInstallFailure } from './installFailureRecord'
+import { clearInstallFailure, hasInstallFailure } from './installFailureRecord'
 import { isInstallRunning } from './ipc/installationVisibility'
 
 export function canTryInstallAgain(inst: InstallationRecord): boolean {
   return inst.status === 'failed' && !inst.installedOnce && hasInstallFailure(inst.id)
+}
+
+export function forgetFailureOfWorkingBuild(inst: InstallationRecord): void {
+  if (inst.status === 'installed') clearInstallFailure(inst.id)
 }
 
 export async function discardSetAsideInstalls(inst: InstallationRecord): Promise<void> {

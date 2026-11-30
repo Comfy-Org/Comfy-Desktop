@@ -54,7 +54,12 @@ import {
   finalizeComfyBuilderRecovery,
   recoverComfyBuilderInstallation
 } from '../../sources/comfybuilder'
-import { discardSetAsideInstalls, showInterruptedRetryAsFailed } from '../installRetryRecovery'
+import {
+  canTryInstallAgain,
+  discardSetAsideInstalls,
+  forgetFailureOfWorkingBuild,
+  showInterruptedRetryAsFailed
+} from '../installRetryRecovery'
 
 export {
   getAppVersion,
@@ -152,10 +157,12 @@ export function register(callbacks: RegisterCallbacks = {}): Promise<void> {
           console.warn(`[ipc] Failed to recover ComfyBuilder install ${inst.id}:`, err)
         }
       }
+      if (recovered) all = await installations.list()
       for (const inst of all) {
         const source = sourceMap[inst.sourceId]
         if (!source || source.skipInstall) continue
         void discardSetAsideInstalls(inst)
+        forgetFailureOfWorkingBuild(inst)
         try {
           if (await showInterruptedRetryAsFailed(inst)) {
             recovered = true
@@ -187,7 +194,8 @@ export function register(callbacks: RegisterCallbacks = {}): Promise<void> {
           source &&
           !source.skipInstall &&
           inst.installPath &&
-          !recoveredInstallationIds.has(inst.id)
+          !recoveredInstallationIds.has(inst.id) &&
+          !canTryInstallAgain(inst)
         )
       })
       const states = await Promise.all(

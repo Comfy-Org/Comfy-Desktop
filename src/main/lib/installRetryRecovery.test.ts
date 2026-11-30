@@ -6,6 +6,7 @@ import type { InstallationRecord } from '../installations'
 
 const h = vi.hoisted(() => ({
   failureSaved: true,
+  cleared: [] as string[],
   updates: [] as Array<{ id: string; data: Record<string, unknown> }>
 }))
 
@@ -17,10 +18,18 @@ vi.mock('../installations', () => ({
 }))
 
 vi.mock('./installFailureRecord', () => ({
-  hasInstallFailure: vi.fn(() => h.failureSaved)
+  hasInstallFailure: vi.fn(() => h.failureSaved),
+  clearInstallFailure: vi.fn((id: string) => {
+    h.cleared.push(id)
+  })
 }))
 
-import { discardSetAsideInstalls, showInterruptedRetryAsFailed } from './installRetryRecovery'
+import {
+  canTryInstallAgain,
+  discardSetAsideInstalls,
+  forgetFailureOfWorkingBuild,
+  showInterruptedRetryAsFailed
+} from './installRetryRecovery'
 import { INSTALL_MARKER_FILE } from './installMarker'
 import { markInstallRunning, markInstallSettled } from './ipc/installationVisibility'
 
@@ -56,11 +65,49 @@ beforeEach(() => {
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'retry-recovery-')))
   installPath = path.join(root, 'ComfyUI Build')
   h.failureSaved = true
+  h.cleared = []
   h.updates = []
 })
 
 afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true })
+})
+
+describe('canTryInstallAgain', () => {
+  it('offers Try again for a failed build with a saved failure that has never installed', () => {
+    expect(canTryInstallAgain(build('failed'))).toBe(true)
+  })
+
+  it('refuses a failed build with nothing saved', () => {
+    h.failureSaved = false
+    expect(canTryInstallAgain(build('failed'))).toBe(false)
+  })
+
+  it('refuses a failed build that installed once', () => {
+    expect(canTryInstallAgain({ ...build('failed'), installedOnce: true })).toBe(false)
+  })
+
+  it.each(['installed', 'installing', 'updating', 'partial-delete'])(
+    'refuses a build that is %s',
+    (status) => {
+      expect(canTryInstallAgain(build(status))).toBe(false)
+    }
+  )
+})
+
+describe('forgetFailureOfWorkingBuild', () => {
+  it('removes a saved failure left behind on a build that works', () => {
+    forgetFailureOfWorkingBuild(build('installed'))
+    expect(h.cleared).toEqual(['build-1'])
+  })
+
+  it.each(['failed', 'installing', 'updating', 'partial-delete'])(
+    'keeps the saved failure of a build that is %s',
+    (status) => {
+      forgetFailureOfWorkingBuild(build(status))
+      expect(h.cleared).toEqual([])
+    }
+  )
 })
 
 describe('showInterruptedRetryAsFailed', () => {

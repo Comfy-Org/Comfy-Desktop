@@ -698,7 +698,25 @@ describe.skipIf(!gitAvailable())('installing a standalone build', () => {
       expect(readInstallFailure(installId)?.message).toContain('ECONNRESET')
     })
 
-    it('refuses a second Try again on the build while one is running', async () => {
+    it('refuses a second Try again while the first is still moving the old attempt aside', async () => {
+      await failFirstInstall()
+      vi.mocked(download).mockRejectedValueOnce(new Error('read ECONNRESET'))
+      let second: { ok: boolean; message?: string } | undefined
+      const rename = fs.promises.rename.bind(fs.promises)
+      vi.spyOn(fs.promises, 'rename').mockImplementationOnce(async (from, to) => {
+        second = await tryAgain()
+        return rename(from, to)
+      })
+
+      await tryAgain()
+
+      expect(second?.ok).toBe(false)
+      expect(second?.message, 'the busy build refused it').toContain(
+        'Another operation is already running'
+      )
+    })
+
+    it('refuses a second Try again while the retry is installing', async () => {
       await failFirstInstall()
       let second: { ok: boolean; message?: string } | undefined
       vi.mocked(download).mockImplementationOnce(async () => {
@@ -709,6 +727,27 @@ describe.skipIf(!gitAvailable())('installing a standalone build', () => {
       await tryAgain()
 
       expect(second?.ok).toBe(false)
+    })
+
+    it('frees the build as soon as the retry has installed', async () => {
+      await failFirstInstall()
+      const settings = vi.mocked(await import('../../settings'))
+      const saveSetting = settings.set.getMockImplementation()!
+      let busyOnceInstalled: boolean | undefined
+      settings.set.mockImplementation((key, value) => {
+        if (key === 'autoLaunchOnStartup') busyOnceInstalled = _operationAborts.has(installId)
+        saveSetting(key, value)
+      })
+
+      let result: { ok: boolean }
+      try {
+        result = await tryAgain()
+      } finally {
+        settings.set.mockImplementation(saveSetting)
+      }
+
+      expect(result).toEqual({ ok: true })
+      expect(busyOnceInstalled).toBe(false)
     })
 
     it('keeps the build busy from moving the first attempt aside until the retry ends', async () => {

@@ -78,10 +78,11 @@ describe('setAsideFailedInstall', () => {
     expect(await setAsideFailedInstall(installPath, 'build-1')).toBeNull()
   })
 
-  it('moves an empty folder the install created before it could write its marker', async () => {
+  it('leaves an empty folder where it is for the next install to use', async () => {
     fs.mkdirSync(installPath)
 
-    expect(await setAsideFailedInstall(installPath, 'build-1')).not.toBeNull()
+    expect(await setAsideFailedInstall(installPath, 'build-1')).toBeNull()
+    expect(fs.readdirSync(root)).toEqual(['ComfyUI Build'])
   })
 
   it('refuses to move a folder another build or the user made', async () => {
