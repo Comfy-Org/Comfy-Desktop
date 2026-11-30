@@ -1495,6 +1495,31 @@ describe('PanelApp', () => {
     expect(api.claimAttachHost).not.toHaveBeenCalled()
   })
 
+  it('with Open ComfyUI in a new window off, Start keeps this window when another build starts working before the handoff', async () => {
+    mockState.installations = [SAMPLE_INSTALL]
+    mockState.settings.openComfyInNewWindow = false
+    const api = (window as unknown as { api: Record<string, ReturnType<typeof vi.fn>> }).api
+    api.runAction.mockReturnValueOnce(new Promise(() => {}))
+    Object.assign(api, { onInstallProgress: vi.fn(() => () => {}) })
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    const wrapper = mountPanel()
+    await flushPromises()
+    api.getListActions.mockImplementation(async () => {
+      useProgressStore(wrapper.vm.$pinia).startOperation({
+        installationId: 'updating-build',
+        title: 'Updating',
+        apiCall: () => new Promise(() => {})
+      })
+      return [{ id: 'launch', label: 'Start', style: 'primary', showProgress: true }]
+    })
+
+    await wrapper.get('[data-testid="home-build"][data-build-id="test-id"]').trigger('click')
+    await flushPromises()
+
+    expect(api.runAction).toHaveBeenCalledWith('test-id', 'launch')
+    expect(api.claimAttachHost).not.toHaveBeenCalled()
+  })
+
   it('opens ComfyUI from Create in the sidebar from any page, once its build is ready', async () => {
     mockState.installations = [SAMPLE_INSTALL]
     const api = (window as unknown as { api: Record<string, ReturnType<typeof vi.fn>> }).api

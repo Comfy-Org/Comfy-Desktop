@@ -108,7 +108,13 @@ export function useChooserHandoff(opts: ChooserHandoffOpts): ChooserHandoffApi {
     try {
       await executeChooserAction(installation, launchAction, {
         ...launchHooks,
-        onGuardsPassed: () => prepareChooserHostHandoff(installation.id)
+        onGuardsPassed: async () => {
+          if (windowHasWorkInProgress()) {
+            inPlaceLaunches.delete(installation.id)
+            return
+          }
+          await prepareChooserHostHandoff(installation.id)
+        }
       })
     } finally {
       inPlaceLaunches.delete(installation.id)
