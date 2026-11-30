@@ -2076,9 +2076,12 @@ describe('PanelApp', () => {
     covers: []
   }
 
-  async function openTheRelightDraftFromDevelopment(): Promise<ReturnType<typeof mountPanel>> {
+  async function openTheRelightDraftFromDevelopment({ catalogDown = false } = {}): Promise<
+    ReturnType<typeof mountPanel>
+  > {
     window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
-    vi.mocked(window.api.listApps).mockResolvedValue([RELIGHT_DRAFT_CARD])
+    if (catalogDown) vi.mocked(window.api.listApps).mockRejectedValue(new Error('no catalog'))
+    else vi.mocked(window.api.listApps).mockResolvedValue([RELIGHT_DRAFT_CARD])
     vi.mocked(window.api.listHiddenApps).mockResolvedValue({
       apps: [{ ...RELIGHT_STAFF_APP, page: 'missing', opens: 'draft' }]
     })
@@ -2181,6 +2184,20 @@ describe('PanelApp', () => {
     await goBackToAllAppsFromThePage()
     expect(wrapper.find('[data-testid="staff-apps-view"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="apps-view"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('returns to a draft opened from Development from the run list while the app catalog is down', async () => {
+    const wrapper = await openTheRelightDraftFromDevelopment({ catalogDown: true })
+    await wrapper.get('[data-testid="app-sidebar-home"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="app-page-host"]').exists()).toBe(false)
+
+    mockState.openRunningAppCallbacks.forEach((cb) => cb(RELIGHT_DRAFT_CARD.id))
+
+    await vi.waitFor(() =>
+      expect(wrapper.get('[data-testid="app-page-host"]').attributes('aria-label')).toBe('Relight')
+    )
     wrapper.unmount()
   })
 

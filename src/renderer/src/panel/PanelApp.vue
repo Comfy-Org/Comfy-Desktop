@@ -384,6 +384,7 @@ watch(staffApps.shown, (shown) => {
 })
 
 async function runningAppCard(appId: string): Promise<AppCard | undefined> {
+  if (appInProgress.value?.id === appId) return appInProgress.value
   const apps = listedApps.value ?? (await window.api.listApps().catch(() => []))
   return (
     apps.find((listed) => listed.id === appId) ??
