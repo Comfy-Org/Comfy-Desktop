@@ -57,17 +57,12 @@ import { startFirstBuildWithDesktop } from '../firstBuildAutoStart'
 import { seedNewInstallComfySettings } from '../newInstallSettings'
 import {
   clearInstallFailure,
-  hasInstallFailure,
   readInstallFailure,
   saveInstallFailure,
   trackInstallFailure
 } from '../installFailureRecord'
-import {
-  FolderNotOwnedError,
-  restoreFailedInstall,
-  setAsideFailedInstall
-} from '../failedInstallFolder'
-import { discardInBackground, finishInterruptedRetry } from '../installRetryRecovery'
+import { FolderNotOwnedError, setAsideFailedInstall } from '../failedInstallFolder'
+import { canTryInstallAgain, discardSetAsideInstalls } from '../installRetryRecovery'
 
 type InstallResult = { ok: boolean; message?: string; navigate?: string; cancelled?: boolean }
 
@@ -114,7 +109,7 @@ export function enrichInstallationsForRenderer(allInstalls: InstallationRecord[]
             style: 'danger',
             detail: withInstallPath(i18n.t('errors.installDirNotFound'))
           }
-    const installFailureSaved = inst.status === 'failed' && hasInstallFailure(inst.id)
+    const installFailureSaved = canTryInstallAgain(inst)
     const statusTag =
       inst.status === 'partial-delete'
         ? {
@@ -267,7 +262,7 @@ export function registerInstallationHandlers(): void {
 
   ipcMain.handle('get-install-failure', async (_event, installationId: string) => {
     const inst = await installations.get(installationId)
-    if (inst?.status !== 'failed') return null
+    if (!inst || !canTryInstallAgain(inst)) return null
     return readInstallFailure(installationId)
   })
 
@@ -281,7 +276,7 @@ export function registerInstallationHandlers(): void {
   ): Promise<InstallResult> {
     const inst = await installations.get(installationId)
     if (!inst) return { ok: false, message: 'Installation not found.' }
-    if (inst.status !== 'failed' || !hasInstallFailure(installationId)) {
+    if (!canTryInstallAgain(inst)) {
       return { ok: false, message: i18n.t('errors.retryInstallUnavailable') }
     }
     if (_operationAborts.has(installationId)) {
@@ -302,28 +297,17 @@ export function registerInstallationHandlers(): void {
     retry: AbortController
   ): Promise<InstallResult> {
     const installationId = inst.id
-    const sendOutput = makeSendOutput(event.sender, installationId)
-    const fail = (message: string): InstallResult => {
-      sendOutput(`${message}\n`)
-      return { ok: false, message }
-    }
-
     try {
-      await finishInterruptedRetry(inst)
+      await setAsideFailedInstall(inst.installPath, installationId)
     } catch (err) {
-      return fail(i18n.t('errors.retryInstallMoveFailed', { message: (err as Error).message }))
-    }
-
-    let setAside: string | null
-    try {
-      setAside = await setAsideFailedInstall(inst.installPath, installationId)
-    } catch (err) {
-      return fail(
+      const message =
         err instanceof FolderNotOwnedError
           ? i18n.t('errors.retryInstallFolderNotOwned', { path: inst.installPath })
           : i18n.t('errors.retryInstallMoveFailed', { message: (err as Error).message })
-      )
+      makeSendOutput(event.sender, installationId)(`${message}\n`)
+      return { ok: false, message }
     }
+    void discardSetAsideInstalls(inst)
 
     await installations.update(installationId, {
       status: 'installing',
@@ -333,23 +317,8 @@ export function registerInstallationHandlers(): void {
     })
     const result = await installInstance(event, installationId, { retry })
     const after = await installations.get(installationId)
-    if (after?.status === 'installed') {
-      if (setAside) discardInBackground(setAside)
-      return result
-    }
-    if (after && after.status !== 'failed') {
+    if (after?.status === 'installing') {
       await installations.update(installationId, { status: 'failed' })
-    }
-    if (setAside) {
-      try {
-        const leftovers = await restoreFailedInstall(inst.installPath, setAside)
-        if (leftovers) discardInBackground(leftovers)
-      } catch (err) {
-        console.warn('[install] could not put the earlier failed install back', err)
-        sendOutput(
-          `${i18n.t('errors.retryInstallRestoreFailed', { path: setAside, message: (err as Error).message })}\n`
-        )
-      }
     }
     return result
   }
@@ -524,7 +493,7 @@ export function registerInstallationHandlers(): void {
         return { ok: false, message: (err as Error).message }
       }
       if (!retry) _operationAborts.delete(installationId)
-      await installations.update(installationId, { status: 'installed' })
+      await installations.update(installationId, { status: 'installed', installedOnce: true })
       clearInstallFailure(installationId)
       await syncOemSeedBestEffort()
       if (isComfyUpdate) {

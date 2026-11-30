@@ -5,9 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   FolderNotOwnedError,
   discardFailedInstall,
-  findInterruptedRetry,
+  findSetAsideFailedInstalls,
   ownsInstallFolder,
-  restoreFailedInstall,
   setAsideFailedInstall,
   setAsidePathFor
 } from './failedInstallFolder'
@@ -117,42 +116,6 @@ describe('setAsideFailedInstall', () => {
   })
 })
 
-describe('restoreFailedInstall', () => {
-  it('moves what the retry left aside and puts the earlier attempt back, deleting nothing', async () => {
-    ownedFolder(installPath)
-    const setAside = (await setAsideFailedInstall(installPath, 'build-1', () => 1))!
-    ownedFolder(installPath, 'build-1', 'retry\n')
-
-    const leftovers = await restoreFailedInstall(installPath, setAside, () => 2)
-
-    expect(mainPy(installPath)).toBe('first attempt\n')
-    expect(fs.existsSync(setAside)).toBe(false)
-    expect(leftovers).toBe(path.join(root, 'ComfyUI Build.retry-2'))
-    expect(mainPy(leftovers!)).toBe('retry\n')
-  })
-
-  it('puts the earlier attempt back when the retry never created the folder', async () => {
-    ownedFolder(installPath)
-    const setAside = (await setAsideFailedInstall(installPath, 'build-1'))!
-
-    expect(await restoreFailedInstall(installPath, setAside)).toBeNull()
-    expect(ownsInstallFolder(installPath, 'build-1')).toBe(true)
-  })
-
-  it('keeps both attempts when the retry folder cannot be moved', async () => {
-    ownedFolder(installPath)
-    const setAside = (await setAsideFailedInstall(installPath, 'build-1'))!
-    ownedFolder(installPath, 'build-1', 'retry\n')
-    vi.spyOn(fs.promises, 'rename').mockRejectedValue(
-      Object.assign(new Error('EXDEV: cross-device link not permitted'), { code: 'EXDEV' })
-    )
-
-    await expect(restoreFailedInstall(installPath, setAside)).rejects.toThrow('EXDEV')
-    expect(mainPy(installPath)).toBe('retry\n')
-    expect(mainPy(setAside)).toBe('first attempt\n')
-  })
-})
-
 describe('discardFailedInstall', () => {
   it('removes the folder, its marker last', async () => {
     ownedFolder(path.join(root, 'ComfyUI Build.failed-1'))
@@ -174,44 +137,43 @@ describe('discardFailedInstall', () => {
   })
 })
 
-describe('findInterruptedRetry', () => {
-  it('finds nothing for a build Try again never touched', () => {
+describe('findSetAsideFailedInstalls', () => {
+  it('finds nothing for a build Try again never touched', async () => {
     ownedFolder(installPath)
-    expect(findInterruptedRetry(installPath, 'build-1', false)).toEqual({
-      restore: null,
-      discard: []
-    })
+    expect(await findSetAsideFailedInstalls(installPath, 'build-1')).toEqual([])
   })
 
-  it('puts the newest earlier attempt back and clears the rest when the build is not working', () => {
+  it('finds every earlier attempt moved aside for the build, and never the build folder', async () => {
+    ownedFolder(installPath)
     ownedFolder(path.join(root, 'ComfyUI Build.failed-5'))
     ownedFolder(path.join(root, 'ComfyUI Build.failed-9'))
-    ownedFolder(path.join(root, 'ComfyUI Build.retry-7'))
 
-    expect(findInterruptedRetry(installPath, 'build-1', false)).toEqual({
-      restore: path.join(root, 'ComfyUI Build.failed-9'),
-      discard: [path.join(root, 'ComfyUI Build.failed-5'), path.join(root, 'ComfyUI Build.retry-7')]
-    })
+    expect((await findSetAsideFailedInstalls(installPath, 'build-1')).sort()).toEqual([
+      path.join(root, 'ComfyUI Build.failed-5'),
+      path.join(root, 'ComfyUI Build.failed-9')
+    ])
   })
 
-  it('clears every earlier attempt once the build works', () => {
+  it('still finds an earlier attempt that was only partly deleted', async () => {
     ownedFolder(path.join(root, 'ComfyUI Build.failed-9'))
+    fs.rmSync(path.join(root, 'ComfyUI Build.failed-9', 'ComfyUI'), { recursive: true })
 
-    expect(findInterruptedRetry(installPath, 'build-1', true)).toEqual({
-      restore: null,
-      discard: [path.join(root, 'ComfyUI Build.failed-9')]
-    })
+    expect(await findSetAsideFailedInstalls(installPath, 'build-1')).toEqual([
+      path.join(root, 'ComfyUI Build.failed-9')
+    ])
   })
 
-  it('ignores folders it does not own and names that only look alike', () => {
+  it('ignores folders it does not own and names that only look alike', async () => {
     ownedFolder(path.join(root, 'ComfyUI Build.failed-9'), 'someone-else')
     ownedFolder(path.join(root, 'ComfyUI Build.failed-backup'))
     ownedFolder(path.join(root, 'Other Build.failed-3'))
 
-    expect(findInterruptedRetry(installPath, 'build-1', false)).toEqual({
-      restore: null,
-      discard: []
-    })
+    expect(await findSetAsideFailedInstalls(installPath, 'build-1')).toEqual([])
+  })
+
+  it('finds nothing for a build with no folder of its own', async () => {
+    expect(await findSetAsideFailedInstalls('', 'build-1')).toEqual([])
+    expect(await findSetAsideFailedInstalls(undefined, 'build-1')).toEqual([])
   })
 })
 

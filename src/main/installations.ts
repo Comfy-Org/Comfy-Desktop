@@ -21,6 +21,7 @@ export interface InstallationRecord {
   sourceId: string
   workspaceId?: string
   status?: string
+  installedOnce?: boolean
   seen?: boolean
   comfyVersion?: ComfyVersion
   lastLaunchedAt?: number

@@ -1,36 +1,26 @@
 import * as installations from '../installations'
 import type { InstallationRecord } from '../installations'
-import {
-  discardFailedInstall,
-  findInterruptedRetry,
-  restoreFailedInstall
-} from './failedInstallFolder'
-import { readInstallFailure } from './installFailureRecord'
+import { discardFailedInstall, findSetAsideFailedInstalls } from './failedInstallFolder'
+import { hasInstallFailure } from './installFailureRecord'
+import { isInstallRunning } from './ipc/installationVisibility'
 
-export function discardInBackground(folder: string): void {
-  discardFailedInstall(folder).catch((err) => {
-    console.warn('[install] could not remove a failed install folder', folder, err)
-  })
+export function canTryInstallAgain(inst: InstallationRecord): boolean {
+  return inst.status === 'failed' && !inst.installedOnce && hasInstallFailure(inst.id)
 }
 
-export async function finishInterruptedRetry(inst: InstallationRecord): Promise<boolean> {
-  const { restore, discard } = findInterruptedRetry(
-    inst.installPath,
-    inst.id,
-    inst.status === 'installed'
-  )
-  let restored = false
-  if (restore) {
-    const leftovers = await restoreFailedInstall(inst.installPath, restore)
-    if (leftovers) discard.push(leftovers)
-    restored = true
+export async function discardSetAsideInstalls(inst: InstallationRecord): Promise<void> {
+  for (const folder of await findSetAsideFailedInstalls(inst.installPath, inst.id)) {
+    try {
+      await discardFailedInstall(folder)
+    } catch (err) {
+      console.warn('[install] could not remove a failed install folder', folder, err)
+    }
   }
-  for (const folder of discard) discardInBackground(folder)
+}
 
-  const stuckInstalling = inst.status === 'installing' && readInstallFailure(inst.id) !== null
-  if ((restored || stuckInstalling) && inst.status !== 'failed') {
-    await installations.update(inst.id, { status: 'failed' })
-    return true
-  }
-  return restored
+export async function showInterruptedRetryAsFailed(inst: InstallationRecord): Promise<boolean> {
+  if (inst.status !== 'installing' || isInstallRunning(inst.id)) return false
+  if (!hasInstallFailure(inst.id)) return false
+  await installations.update(inst.id, { status: 'failed' })
+  return true
 }

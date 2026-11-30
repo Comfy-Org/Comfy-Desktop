@@ -3,10 +3,9 @@ import os from 'os'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { InstallationRecord } from '../installations'
-import type { InstallFailure } from '../../types/ipc'
 
 const h = vi.hoisted(() => ({
-  saved: null as InstallFailure | null,
+  failureSaved: true,
   updates: [] as Array<{ id: string; data: Record<string, unknown> }>
 }))
 
@@ -18,13 +17,12 @@ vi.mock('../installations', () => ({
 }))
 
 vi.mock('./installFailureRecord', () => ({
-  readInstallFailure: vi.fn(() => h.saved)
+  hasInstallFailure: vi.fn(() => h.failureSaved)
 }))
 
-import { finishInterruptedRetry } from './installRetryRecovery'
+import { discardSetAsideInstalls, showInterruptedRetryAsFailed } from './installRetryRecovery'
 import { INSTALL_MARKER_FILE } from './installMarker'
-
-const SAVED: InstallFailure = { message: 'm', steps: [], failedPhase: null, log: '', at: 0 }
+import { markInstallRunning, markInstallSettled } from './ipc/installationVisibility'
 
 let root: string
 let installPath: string
@@ -50,10 +48,14 @@ function siblings(): string[] {
   return fs.readdirSync(root).filter((name) => name !== 'ComfyUI Build')
 }
 
+function mainPy(): string {
+  return fs.readFileSync(path.join(installPath, 'ComfyUI', 'main.py'), 'utf-8')
+}
+
 beforeEach(() => {
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'retry-recovery-')))
   installPath = path.join(root, 'ComfyUI Build')
-  h.saved = SAVED
+  h.failureSaved = true
   h.updates = []
 })
 
@@ -61,68 +63,98 @@ afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true })
 })
 
-describe('finishInterruptedRetry', () => {
-  it('puts the first attempt back when Desktop quit while trying again', async () => {
-    ownedFolder(path.join(root, 'ComfyUI Build.failed-1'), 'first attempt\n')
+describe('showInterruptedRetryAsFailed', () => {
+  it('shows the build as failed again when Desktop quit while trying again', async () => {
+    expect(await showInterruptedRetryAsFailed(build('installing'))).toBe(true)
+    expect(h.updates).toEqual([{ id: 'build-1', data: { status: 'failed' } }])
+  })
+
+  it('leaves the half-done retry in the build folder for the next Try again to replace', async () => {
     ownedFolder(installPath, 'half-done retry\n')
 
-    expect(await finishInterruptedRetry(build('installing'))).toBe(true)
+    await showInterruptedRetryAsFailed(build('installing'))
 
-    expect(fs.readFileSync(path.join(installPath, 'ComfyUI', 'main.py'), 'utf-8')).toBe(
-      'first attempt\n'
-    )
-    expect(h.updates).toEqual([{ id: 'build-1', data: { status: 'failed' } }])
-    await vi.waitFor(() => expect(siblings()).toEqual([]))
-  })
-
-  it('puts the first attempt back when the retry had not created the folder yet', async () => {
-    ownedFolder(path.join(root, 'ComfyUI Build.failed-1'), 'first attempt\n')
-
-    expect(await finishInterruptedRetry(build('installing'))).toBe(true)
-
-    expect(fs.existsSync(path.join(installPath, 'ComfyUI', 'main.py'))).toBe(true)
-  })
-
-  it('finishes putting the first attempt back for a build already marked failed', async () => {
-    ownedFolder(path.join(root, 'ComfyUI Build.failed-1'), 'first attempt\n')
-    ownedFolder(installPath, 'retry\n')
-
-    expect(await finishInterruptedRetry(build('failed'))).toBe(true)
-
-    expect(fs.readFileSync(path.join(installPath, 'ComfyUI', 'main.py'), 'utf-8')).toBe(
-      'first attempt\n'
-    )
-    expect(h.updates).toEqual([])
-  })
-
-  it('clears an earlier attempt left behind after a retry that worked', async () => {
-    ownedFolder(installPath, 'working\n')
-    ownedFolder(path.join(root, 'ComfyUI Build.failed-1'), 'first attempt\n')
-
-    expect(await finishInterruptedRetry(build('installed'))).toBe(false)
-
-    expect(fs.readFileSync(path.join(installPath, 'ComfyUI', 'main.py'), 'utf-8')).toBe('working\n')
-    expect(h.updates).toEqual([])
-    await vi.waitFor(() => expect(siblings()).toEqual([]))
-  })
-
-  it('shows a retry that never got a folder as failed again instead of hiding it', async () => {
-    expect(await finishInterruptedRetry(build('installing'))).toBe(true)
-    expect(h.updates).toEqual([{ id: 'build-1', data: { status: 'failed' } }])
+    expect(mainPy()).toBe('half-done retry\n')
   })
 
   it('leaves an ordinary interrupted install alone', async () => {
-    h.saved = null
-    ownedFolder(installPath, 'half-done\n')
+    h.failureSaved = false
 
-    expect(await finishInterruptedRetry(build('installing'))).toBe(false)
+    expect(await showInterruptedRetryAsFailed(build('installing'))).toBe(false)
     expect(h.updates).toEqual([])
+  })
+
+  it('leaves a retry that is still running alone', async () => {
+    markInstallRunning('build-1')
+    try {
+      expect(await showInterruptedRetryAsFailed(build('installing'))).toBe(false)
+      expect(h.updates).toEqual([])
+    } finally {
+      markInstallSettled('build-1')
+    }
+  })
+
+  it.each(['installed', 'failed', 'updating', 'partial-delete'])(
+    'changes nothing for a build that is %s',
+    async (status) => {
+      expect(await showInterruptedRetryAsFailed(build(status))).toBe(false)
+      expect(h.updates).toEqual([])
+    }
+  )
+})
+
+describe('discardSetAsideInstalls', () => {
+  it.each(['installed', 'failed', 'installing', 'updating', 'partial-delete'])(
+    'deletes an earlier attempt and never puts it back over a build that is %s',
+    async (status) => {
+      ownedFolder(installPath, 'the build\n')
+      ownedFolder(path.join(root, 'ComfyUI Build.failed-1'), 'first attempt\n')
+
+      await discardSetAsideInstalls(build(status))
+
+      expect(mainPy()).toBe('the build\n')
+      expect(siblings()).toEqual([])
+      expect(h.updates).toEqual([])
+    }
+  )
+
+  it('deletes every earlier attempt, including one that was only partly deleted', async () => {
+    ownedFolder(path.join(root, 'ComfyUI Build.failed-1'), 'first attempt\n')
+    ownedFolder(path.join(root, 'ComfyUI Build.failed-2'), 'second attempt\n')
+    fs.rmSync(path.join(root, 'ComfyUI Build.failed-1', 'ComfyUI'), { recursive: true })
+
+    await discardSetAsideInstalls(build('failed'))
+
+    expect(siblings()).toEqual([])
   })
 
   it('never touches a folder that is not this build', async () => {
     ownedFolder(path.join(root, 'ComfyUI Build.failed-1'), 'not ours\n', 'someone-else')
 
-    expect(await finishInterruptedRetry(build('failed'))).toBe(false)
+    await discardSetAsideInstalls(build('failed'))
+
+    expect(siblings()).toEqual(['ComfyUI Build.failed-1'])
+  })
+
+  it('carries on with the next folder when one cannot be deleted', async () => {
+    ownedFolder(path.join(root, 'ComfyUI Build.failed-1'), 'locked\n')
+    ownedFolder(path.join(root, 'ComfyUI Build.failed-2'), 'second attempt\n')
+    const rm = fs.promises.rm.bind(fs.promises)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const spy = vi.spyOn(fs.promises, 'rm').mockImplementation(async (target, options) => {
+      if (String(target).includes('failed-1')) {
+        throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })
+      }
+      return rm(target, options)
+    })
+
+    try {
+      await discardSetAsideInstalls(build('failed'))
+    } finally {
+      spy.mockRestore()
+      warn.mockRestore()
+    }
+
     expect(siblings()).toEqual(['ComfyUI Build.failed-1'])
   })
 })

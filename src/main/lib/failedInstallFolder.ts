@@ -8,7 +8,6 @@ const RENAME_DELAY_MS = 250
 const RM_RETRIES = 5
 const RM_RETRY_DELAY_MS = 200
 const SET_ASIDE_TAG = 'failed'
-const LEFTOVER_TAG = 'retry'
 
 export class FolderNotOwnedError extends Error {
   constructor(readonly installPath: string) {
@@ -37,28 +36,27 @@ function isEmptyFolder(folder: string): boolean {
   }
 }
 
-function siblingPath(installPath: string, tag: string, now: number): string {
-  const resolved = path.resolve(installPath)
-  return path.join(path.dirname(resolved), `${path.basename(resolved)}.${tag}-${now}`)
-}
-
 export function setAsidePathFor(installPath: string, now: number): string {
-  return siblingPath(installPath, SET_ASIDE_TAG, now)
+  const resolved = path.resolve(installPath)
+  return path.join(path.dirname(resolved), `${path.basename(resolved)}.${SET_ASIDE_TAG}-${now}`)
 }
 
-function ownedSiblings(installPath: string, installationId: string, tag: string): string[] {
+export async function findSetAsideFailedInstalls(
+  installPath: unknown,
+  installationId: string
+): Promise<string[]> {
+  if (typeof installPath !== 'string' || !installPath) return []
   const resolved = path.resolve(installPath)
   const parent = path.dirname(resolved)
-  const prefix = `${path.basename(resolved)}.${tag}-`
+  const prefix = `${path.basename(resolved)}.${SET_ASIDE_TAG}-`
   let names: string[]
   try {
-    names = fs.readdirSync(parent)
+    names = await fs.promises.readdir(parent)
   } catch {
     return []
   }
   return names
     .filter((name) => name.startsWith(prefix) && /^\d+$/.test(name.slice(prefix.length)))
-    .sort((a, b) => Number(b.slice(prefix.length)) - Number(a.slice(prefix.length)))
     .map((name) => path.join(parent, name))
     .filter((folder) => ownsInstallFolder(folder, installationId))
 }
@@ -89,20 +87,6 @@ export async function setAsideFailedInstall(
   return setAside
 }
 
-export async function restoreFailedInstall(
-  installPath: string,
-  setAside: string,
-  now: () => number = Date.now
-): Promise<string | null> {
-  let leftovers: string | null = null
-  if (fs.existsSync(installPath)) {
-    leftovers = siblingPath(installPath, LEFTOVER_TAG, now())
-    await renameWithRetries(installPath, leftovers)
-  }
-  await renameWithRetries(setAside, installPath)
-  return leftovers
-}
-
 export async function discardFailedInstall(folder: string): Promise<void> {
   const options = {
     recursive: true,
@@ -121,22 +105,4 @@ export async function discardFailedInstall(folder: string): Promise<void> {
     await fs.promises.rm(path.join(folder, entry), options)
   }
   await fs.promises.rm(folder, options)
-}
-
-export interface InterruptedRetry {
-  restore: string | null
-  discard: string[]
-}
-
-export function findInterruptedRetry(
-  installPath: unknown,
-  installationId: string,
-  installed: boolean
-): InterruptedRetry {
-  if (typeof installPath !== 'string' || !installPath) return { restore: null, discard: [] }
-  const setAside = ownedSiblings(installPath, installationId, SET_ASIDE_TAG)
-  const leftovers = ownedSiblings(installPath, installationId, LEFTOVER_TAG)
-  if (installed) return { restore: null, discard: [...setAside, ...leftovers] }
-  const [newest, ...older] = setAside
-  return { restore: newest ?? null, discard: [...older, ...leftovers] }
 }
