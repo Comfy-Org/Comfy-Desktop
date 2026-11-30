@@ -2,32 +2,37 @@
 import { ChevronRight, Plus } from 'lucide-vue-next'
 import Button from '../ui/Button.vue'
 import Tooltip from '../ui/Tooltip.vue'
+import SeeAllButton from './SeeAllButton.vue'
 
 const {
   title,
   linkTip,
   addLabel,
   add = 'never',
-  addAnchor
+  addAnchor,
+  seeAll = ''
 } = defineProps<{
   title: string
   linkTip: string
   addLabel: string
   add?: 'always' | 'narrow' | 'never'
   addAnchor?: string
+  seeAll?: string
 }>()
 const emit = defineEmits<{ open: []; add: [] }>()
 </script>
 
 <template>
   <div class="mar-sec hsh">
-    <h2>
+    <h2 v-if="seeAll" class="hsh-label">{{ title }}</h2>
+    <h2 v-else>
       <Tooltip :content="linkTip">
         <button type="button" class="hsh-link" @click="emit('open')">
           {{ title }}<ChevronRight :size="13" aria-hidden="true" />
         </button>
       </Tooltip>
     </h2>
+    <SeeAllButton v-if="seeAll" :label="seeAll" :aria-label="linkTip" @click="emit('open')" />
     <div v-if="add !== 'never'" class="hsh-add" :class="`is-${add}`">
       <Tooltip :content="addLabel">
         <Button
@@ -71,6 +76,14 @@ const emit = defineEmits<{ open: []; add: [] }>()
   text-transform: uppercase;
   outline: none;
   transition: color 160ms ease;
+}
+:root .proto-ui.proto-ui.proto-ui .hsh-label {
+  color: var(--color-muted-foreground);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
 }
 :root .proto-ui.proto-ui.proto-ui .hsh-link:hover {
   background: transparent;

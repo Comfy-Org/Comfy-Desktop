@@ -398,6 +398,7 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
                 title="Templates"
                 heading="Templates"
                 corner
+                see-all="See all"
                 :active="at"
                 :add-card="BLANK_CARD"
                 @heading="seeAll"
@@ -416,6 +417,7 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
                 title="Recents"
                 link-tip="All workflows"
                 add-label="New workflow"
+                see-all="See all"
                 @open="openLibrary"
               />
               <RecentList
