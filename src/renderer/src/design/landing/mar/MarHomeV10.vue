@@ -70,6 +70,7 @@ import {
 } from './create/createScreen'
 import SmartSearch from './create/SmartSearch.vue'
 import { agentOpens } from './create/agentOpens'
+import { homeAgentInput } from './home/agentInput'
 import { agentStart, type AgentAnswer } from './create/looks/v07Agent'
 import { onHome } from './tunerContext'
 import { search } from './search/search'
@@ -126,7 +127,9 @@ const tight = computed(() => parts.value.top === 'tight')
 const homeQuery = ref('')
 const homeSearch = ref<InstanceType<typeof SmartSearch>>()
 const homeSearching = computed(() => !!homeSearch.value?.shown)
-const smartOnHome = computed(() => can.value.onboarding && !can.value.agent && !gated.value)
+const smartOnHome = computed(
+  () => can.value.onboarding && !can.value.agent && !gated.value && homeAgentInput.id === 'show'
+)
 
 function homeAsk(a: AgentAnswer): void {
   if (agentOpens.id === 'comfy') startWithAgentAsk(agentStart(a.prompt))
@@ -203,18 +206,16 @@ const recent = computed<Recent[]>(() =>
     }),
     // With the own workflows (Recents & Assets), the apps used lately mix in.
     ...(can.value.workflows && !can.value.onboarding && !firstTime.value
-      ? USED_APPS.map(
-          ({ x, age, when }): Recent => ({
-            id: `app-${x.app}`,
-            src: x.after,
-            title: x.label,
-            meta: 'App',
-            when,
-            age,
-            app: true,
-            open: () => runExample(x)
-          })
-        )
+      ? USED_APPS.map(({ x, age, when }): Recent => ({
+          id: `app-${x.app}`,
+          src: x.after,
+          title: x.label,
+          meta: 'App',
+          when,
+          age,
+          app: true,
+          open: () => runExample(x)
+        }))
       : [])
   ]
     .sort((a, b) => a.age - b.age)

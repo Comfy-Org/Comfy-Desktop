@@ -18,6 +18,7 @@ import { HOME_ARC_MIXES, homeArcMix } from './userStates/homeArcMix'
 import { HOME_LAYOUTS, homeLayout } from './home/homeLayout'
 import { BUILDS_AT, buildsAt } from './home/buildsAt'
 import { EXPLORE_ROWS, exploreRows } from './home/exploreRows'
+import { HOME_AGENT_INPUTS, homeAgentInput } from './home/agentInput'
 import { TPL_DETAILS, tplDetails } from './templateModal/tplDetails'
 import { TPL_FEEDS, tplFeed } from './templateModal/tplFeed'
 import { COMFY_TPL_LOOKS, comfyTplLook } from './graph/comfyTplLook'
@@ -173,10 +174,11 @@ const PARTS: Part[] = [
   one('homeLayout', homeLayout, 'recents', HOME_LAYOUTS),
   one('buildsAt', buildsAt, 'bottom', BUILDS_AT),
   one('exploreRows', exploreRows, 'switch', EXPLORE_ROWS),
+  one('agentInput', homeAgentInput, 'show', HOME_AGENT_INPUTS),
   one('tplDetails', tplDetails, 'checklist', TPL_DETAILS),
   one('tplFeed', tplFeed, 'off', TPL_FEEDS),
   one('comfyTpl', comfyTpl, 'home', COMFY_TPLS),
-  one('comfyTplLook', comfyTplLook, 'panel', COMFY_TPL_LOOKS),
+  one('comfyTplLook', comfyTplLook, 'desktop', COMFY_TPL_LOOKS),
   one('blankStart', blankStart, 'empty', BLANK_STARTS),
   one('sidebarMotion', sidebarMotion, 'desktop', SIDEBAR_MOTIONS),
   one('editorEntry', editorEntry, 'rows', EDITOR_ENTRIES),

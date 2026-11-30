@@ -13,6 +13,7 @@ import { PICTURES } from './panelData'
 import MediaChip from '../../MediaChip.vue'
 import TemplatesHome from './TemplatesHome.vue'
 import { comfyTpl } from '../comfyTpl'
+import { comfyTplLook } from '../comfyTplLook'
 import { hubById, hubTemplate } from '../../explore/hubWorkflows'
 
 /**
@@ -24,6 +25,7 @@ const { inst } = defineProps<{ inst?: ProtoInstance }>()
 const emit = defineEmits<{ close: []; pick: [t: Template] }>()
 
 const homeLook = computed(() => comfyTpl.id === 'home')
+const desktopLook = computed(() => comfyTplLook.id === 'desktop')
 const detail = computed(() => {
   const id = comfyTemplates.id
   if (!id) return undefined
@@ -90,9 +92,12 @@ const CAT: Record<Template['category'], string> = {
   <GraphDialog
     title="Templates"
     :flush="Boolean(detail && inst)"
-    close-outside
+    :close-outside="!desktopLook"
+    :desktop="desktopLook"
+    :escape-back="desktopLook && Boolean(detail)"
     :data-comfy-tpl="comfyTpl.id"
     @close="close"
+    @back="comfyTemplates.id = ''"
   >
     <template #icon><ComfyTemplate :size="16" /></template>
     <template v-if="!homeLook" #nav>
@@ -150,6 +155,7 @@ const CAT: Record<Template['category'], string> = {
       :inst="inst"
       @open="open"
       @close="close"
+      @back="comfyTemplates.id = ''"
     />
     <TemplatesHome v-else-if="homeLook" @pick="pick" />
     <template v-else>

@@ -1,13 +1,23 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { ArrowDownToLine, ArrowUpRight, CircleCheck, Cloud } from 'lucide-vue-next'
+import {
+  ArrowDownToLine,
+  ArrowLeft,
+  ArrowUpRight,
+  ChevronDown,
+  CircleCheck,
+  Cloud,
+  Link2,
+  X
+} from 'lucide-vue-next'
 import type { ProtoInstance, Template } from '../../../mock'
 import { thumb } from '../../../mock'
-import { hostActions } from '../../../useProto'
+import { hostActions, toast } from '../../../useProto'
 import { ComfyModel } from '../../icons/comfyIcons'
+import '../../assets/AssetDetail.vue'
 import TplCheckRow from '../../templateModal/TplCheckRow.vue'
 import TplNeedsChips from '../../templateModal/TplNeedsChips.vue'
-import { aboutFor, fmtGb } from '../../templateModal/templateData'
+import { aboutFor, fmtGb, type Target } from '../../templateModal/templateData'
 import { inputsFor } from '../../templateModal/tplInputs'
 import { targetsFor } from '../../templateModal/runReadiness'
 import {
@@ -21,10 +31,12 @@ import { openWithExample } from '../../templateOpen/openTemplate'
 import { comfyTplLook } from '../comfyTplLook'
 import { PICTURES } from './panelData'
 import TemplateDetailActions from './TemplateDetailActions.vue'
+import { createReusableTemplate, onClickOutside } from '@vueuse/core'
+import LocationIcon from '../../../ui/LocationIcon.vue'
 import { modelRowsFor, remainingGb, summarizeModels, type ModelRow } from './templateChecklist'
 
 const { template, inst } = defineProps<{ template: Template; inst: ProtoInstance }>()
-const emit = defineEmits<{ open: [t: Template]; close: [] }>()
+const emit = defineEmits<{ open: [t: Template]; close: []; back: [] }>()
 
 const COPY = {
   cloudAlternative: 'Or run it on Comfy Cloud',
@@ -32,6 +44,8 @@ const COPY = {
   partnerTitle: 'This workflow uses Partner Nodes',
   partnerText: 'Choose whether to run this workflow locally or in Comfy Cloud.',
   openInCloud: 'Open in Cloud',
+  nothingToDownload: 'Nothing to download',
+  downloadShort: 'Download & open',
   justOpen: 'Just open',
   open: 'Open',
   download: 'Download assets & open',
@@ -42,14 +56,47 @@ const COPY = {
   retry: 'Retry'
 }
 
+const [DefineChecklist, ChecklistCard] = createReusableTemplate<{ desk?: boolean }>()
+
 const targets = computed(() => targetsFor(template, { prefer: null }))
-const target = computed(() => targets.value.find((x) => x.inst.id === inst.id))
+const desktop = computed(() => comfyTplLook.id === 'desktop')
+const pickedId = ref(inst.id)
+const builds = computed(() =>
+  targets.value.filter((x) => x.inst.kind === 'local' || !x.inst.deployment)
+)
+const active = computed<ProtoInstance>(() =>
+  desktop.value ? (builds.value.find((x) => x.inst.id === pickedId.value)?.inst ?? inst) : inst
+)
+const target = computed(() => targets.value.find((x) => x.inst.id === active.value.id))
+const onCloud = computed(() => active.value.kind === 'cloud')
+const buildMenu = ref(false)
+const buildBox = ref<HTMLElement>()
+onClickOutside(buildBox, () => (buildMenu.value = false))
+function pickBuild(x: Target): void {
+  if (x.disabled) return
+  pickedId.value = x.inst.id
+  buildMenu.value = false
+}
+const buildSub = (x: Target): string =>
+  x.disabled ? x.status : x.inst.kind === 'cloud' ? 'Cloud GPUs' : 'This Mac'
 const download = computed(() => {
   const d = downloadFor(template.id)
   return d && d.status !== 'cancelled' ? d : undefined
 })
-const rows = computed(() => modelRowsFor(template, inst, target.value, download.value))
+const rows = computed(() => modelRowsFor(template, active.value, target.value, download.value))
 const summary = computed(() => summarizeModels(rows.value, target.value))
+const onlyToDownload = computed(
+  () => summary.value.parts.length === 1 && summary.value.parts[0]?.id === 'toDownload'
+)
+const deskModelsLine = computed(() => {
+  if (onCloud.value) return COPY.nothingToDownload
+  return onlyToDownload.value ? `${summary.value.title} to download` : summary.value.title
+})
+const deskParts = computed(() => (onCloud.value || onlyToDownload.value ? [] : summary.value.parts))
+const deskTone = computed(() => (onCloud.value ? 'ok' : summary.value.tone))
+const modelsIcon = computed(() =>
+  desktop.value && deskTone.value === 'info' ? ArrowDownToLine : undefined
+)
 const inputs = computed(() => inputsFor(template).filter((x) => x.kind !== 'text'))
 const about = computed(() => aboutFor(template)[0] ?? '')
 
@@ -61,7 +108,7 @@ function onToggle(e: Event): void {
 }
 
 const cloud = computed(() => {
-  if (inst.kind === 'cloud') return undefined
+  if (active.value.kind === 'cloud') return undefined
   const c = targets.value.find((x) => x.inst.kind === 'cloud' && !x.inst.deployment)
   return c && c.state !== 'blocked' && c.state !== 'offline' ? c : undefined
 })
@@ -70,7 +117,7 @@ const partner = computed(() => template.runs === 'cloud')
 const remaining = computed(() => remainingGb(rows.value))
 const offerDownload = computed(
   () =>
-    inst.kind === 'local' &&
+    active.value.kind === 'local' &&
     rows.value.some((r) => r.state === 'toDownload' || r.state === 'failed')
 )
 const pending = ref(false)
@@ -83,7 +130,43 @@ const downloadLabel = computed(() =>
 const primaryLabel = computed(() =>
   offerDownload.value || busy.value ? downloadLabel.value : COPY.open
 )
-const inPanel = computed(() => comfyTplLook.id === 'panel')
+const deskPrimaryLabel = computed(() => {
+  if (onCloud.value) return COPY.openInCloud
+  if (!offerDownload.value && !busy.value) return COPY.open
+  return remaining.value > 0
+    ? `${COPY.downloadShort} · ${fmtGb(remaining.value)}`
+    : COPY.downloadShort
+})
+function deskPrimary(): void {
+  if (onCloud.value) openOn(active.value)
+  else if (offerDownload.value) downloadAndOpen()
+  else openHere()
+}
+function openHere(): void {
+  if (active.value.id === inst.id) emit('open', template)
+  else openOn(active.value)
+}
+function openOn(i: ProtoInstance): void {
+  emit('close')
+  if (target.value?.state === 'login') hostActions.signIn(() => openWithExample(template, i))
+  else openWithExample(template, i)
+}
+const inPanel = computed(() => comfyTplLook.id !== 'lines')
+const ratio = ref(1)
+const natural = ref(0)
+function measure(e: Event): void {
+  const img = e.target as HTMLImageElement
+  if (img.naturalWidth && img.naturalHeight) ratio.value = img.naturalWidth / img.naturalHeight
+  natural.value = img.naturalWidth
+}
+const fitStyle = computed(() => ({
+  '--r': ratio.value,
+  '--natural-w': natural.value ? `${natural.value}px` : undefined
+}))
+function share(): void {
+  void navigator.clipboard?.writeText(`https://comfy.org/templates/${template.id}`).catch(() => {})
+  toast('Link copied')
+}
 function primary(): void {
   if (offerDownload.value) downloadAndOpen()
   else emit('open', template)
@@ -94,14 +177,14 @@ watch(
   (s) => {
     if (s !== 'done' || !pending.value) return
     pending.value = false
-    emit('open', template)
+    openHere()
   }
 )
 
 function getModels(): void {
   const d = download.value
   if (d?.status === 'failed') retry(d.id)
-  else startDownload(template, inst, { opens: false })
+  else startDownload(template, active.value, { opens: false })
 }
 function downloadAndOpen(): void {
   pending.value = true
@@ -126,7 +209,226 @@ function fallback(e: Event): void {
 </script>
 
 <template>
+  <DefineChecklist v-slot="{ desk }">
+    <div
+      class="mar-tpl-runcard mar-tpl-check"
+      role="region"
+      aria-label="Template requirements"
+      data-comfy-tpl-checklist
+    >
+      <div v-if="desk" ref="buildBox" class="mad-pick ctd-pick" data-comfy-tpl-build>
+        <button
+          type="button"
+          class="mar-tpl-on"
+          :data-s="target?.state"
+          :aria-label="`Open in ${active.name}. Change build`"
+          aria-haspopup="menu"
+          :aria-expanded="buildMenu"
+          :disabled="busy || builds.length < 2"
+          @click="buildMenu = !buildMenu"
+        >
+          <span class="mar-tpl-glyph">
+            <LocationIcon :kind="active.kind === 'cloud' ? 'cloud' : 'local'" :size="18" />
+            <i v-if="active.state === 'running'" />
+          </span>
+          <span class="mar-tpl-row-text">
+            <span class="mar-tpl-row-name">{{ active.name }}</span>
+            <span class="mar-tpl-row-status">{{ target ? buildSub(target) : '' }}</span>
+          </span>
+          <ChevronDown v-if="builds.length > 1" :size="14" class="mar-tpl-chev" />
+        </button>
+        <div v-if="buildMenu" class="mad-menu mar-tpl-builds is-up" role="menu">
+          <button
+            v-for="x in builds"
+            :key="x.inst.id"
+            type="button"
+            role="menuitemradio"
+            :aria-checked="x.inst.id === active.id"
+            :class="x.inst.id === active.id && 'is-on'"
+            :disabled="x.disabled"
+            :data-s="x.state"
+            @click="pickBuild(x)"
+          >
+            <LocationIcon :kind="x.inst.kind === 'cloud' ? 'cloud' : 'local'" :size="15" />
+            <span class="mar-tpl-row-text">
+              <span class="mar-tpl-row-name">{{ x.inst.name }}</span>
+              <span class="mar-tpl-row-status">{{ buildSub(x) }}</span>
+            </span>
+          </button>
+        </div>
+      </div>
+      <TplCheckRow
+        v-if="rows.length"
+        fold
+        :tone="desk ? deskTone : summary.tone"
+        :icon="desk ? modelsIcon : undefined"
+        :open="expanded"
+        data-tpl-check="models"
+        @toggle="onToggle"
+      >
+        <span class="mar-tpl-total">{{ desk ? deskModelsLine : summary.title }}</span><span
+          v-for="p in desk ? deskParts : summary.parts"
+          :key="p.id"
+          class="mar-tpl-check-word ctd-word"
+          :data-tone="p.tone"
+          >· {{ p.text }}</span
+        >
+        <template #body>
+          <ul class="ctd-models">
+            <li
+              v-for="r in rows"
+              :key="r.name"
+              :class="(r.state === 'installed' || r.state === 'cloud') && 'is-done'"
+              :data-model-state="r.state"
+            >
+              <span class="ctd-model-tile"><ComfyModel :size="16" /></span>
+              <span class="ctd-model-text">
+                <span class="ctd-model-name" :title="r.name">{{ r.name }}</span>
+                <span class="ctd-model-sub">{{ r.folder }} · {{ r.size }}</span>
+              </span>
+              <a
+                v-if="r.state === 'manual'"
+                class="ctd-manual"
+                :href="manualHref(r)"
+                target="_blank"
+                rel="noopener noreferrer"
+                >{{ COPY.getManually }}<ArrowUpRight :size="12"
+              /></a>
+              <button
+                v-else-if="r.state === 'toDownload'"
+                type="button"
+                class="rp-icon ctd-get"
+                :aria-label="`Download ${r.name}`"
+                @click="getModels"
+              >
+                <ArrowDownToLine :size="15" />
+              </button>
+              <span
+                v-else-if="r.state === 'installed' || r.state === 'cloud'"
+                class="ctd-done"
+                role="img"
+                :aria-label="r.state === 'cloud' ? COPY.readyOnCloud : COPY.installed"
+                :title="r.state === 'cloud' ? COPY.readyOnCloud : COPY.installed"
+                ><CircleCheck :size="15"
+              /></span>
+              <span v-else-if="r.state === 'failed'" class="ctd-failed">
+                <span class="ctd-badge is-bad">{{ DOWNLOAD_COPY.failed }}</span>
+                <button type="button" class="rp-btn ctd-retry" @click="getModels">
+                  {{ COPY.retry }}
+                </button>
+              </span>
+              <span v-else-if="r.state === 'offline'" class="ctd-badge">{{ COPY.offline }}</span>
+              <span v-else-if="r.state === 'queued'" class="ctd-badge">{{
+                DOWNLOAD_COPY.waiting
+              }}</span>
+              <span v-if="r.state === 'downloading'" class="ctd-progress">
+                <span class="ctd-bar"><i :style="{ width: `${r.progress * 100}%` }" /></span>
+                <span class="ctd-bytes">{{ progressLine(r) }}</span>
+              </span>
+            </li>
+          </ul>
+        </template>
+      </TplCheckRow>
+      <TplCheckRow
+        v-if="!desk && cloud && (partner || offerDownload)"
+        tone="info"
+        :icon="Cloud"
+        class="ctd-cloud"
+        data-tpl-check="cloud"
+      >
+        {{ partner ? COPY.partnerTitle : COPY.cloudAlternative }}
+        <template #sub>
+          <span class="mar-tpl-check-sub">{{
+            partner ? COPY.partnerText : COPY.cloudNoDownloads
+          }}</span>
+        </template>
+        <template #action>
+          <button type="button" class="rp-btn ctd-cloud-btn" @click="openInCloud">
+            {{ COPY.openInCloud }}
+          </button>
+        </template>
+      </TplCheckRow>
+    </div>
+  </DefineChecklist>
   <article
+    v-if="desktop"
+    class="ctd ctd-desk mar-tpl"
+    :aria-label="template.title"
+    data-comfy-tpl-detail
+  >
+    <section class="mad-stage" data-comfy-tpl-preview>
+      <header class="mad-bar">
+        <div class="mar-pseg ctd-desk-back">
+          <button type="button" class="mar-pseg-btn" @click="emit('back')">
+            <ArrowLeft :size="14" />Templates
+          </button>
+        </div>
+      </header>
+      <div class="mad-view">
+        <div class="mad-fit" :class="natural > 0 && 'is-natural'" :style="fitStyle">
+          <div class="mad-media">
+            <img :src="thumb(template.id)" alt="" @load="measure" @error="fallback" />
+          </div>
+        </div>
+      </div>
+    </section>
+    <aside class="mad-side" aria-label="Template details" data-comfy-tpl-side>
+      <div class="mad-body">
+        <header class="mad-head">
+          <div class="mad-head-text">
+            <h2 class="mad-name is-clamped">{{ template.title }}</h2>
+          </div>
+          <button
+            type="button"
+            class="mad-icon mar-tpl-head-btn"
+            aria-label="Copy link"
+            title="Copy link"
+            @click="share"
+          >
+            <Link2 :size="15" />
+          </button>
+          <button
+            type="button"
+            class="mad-icon mad-head-close"
+            aria-label="Close"
+            title="Close"
+            @click="emit('close')"
+          >
+            <X :size="16" />
+          </button>
+        </header>
+        <section class="mad-sec">
+          <div v-if="about" class="mar-tpl-about is-plain">
+            <p class="is-clamped">{{ about }}</p>
+          </div>
+          <TplNeedsChips v-if="inputs.length" :inputs="inputs" />
+        </section>
+      </div>
+      <footer class="mad-actions">
+        <ChecklistCard :desk="true" />
+        <button
+          type="button"
+          class="mad-btn is-primary mar-tpl-go"
+          :disabled="busy"
+          data-comfy-tpl-primary
+          @click="deskPrimary"
+        >
+          <span>{{ deskPrimaryLabel }}</span>
+        </button>
+        <button
+          v-if="offerDownload || busy"
+          type="button"
+          class="mad-btn"
+          data-comfy-tpl-just-open
+          @click="emit('open', template)"
+        >
+          <span>{{ COPY.justOpen }}</span>
+        </button>
+      </footer>
+    </aside>
+  </article>
+  <article
+    v-else
     class="ctd"
     :data-look="comfyTplLook.id"
     :aria-label="template.title"
@@ -142,105 +444,7 @@ function fallback(e: Event): void {
           <p v-if="about" class="ctd-about">{{ about }}</p>
           <TplNeedsChips v-if="inputs.length" :inputs="inputs" />
         </div>
-        <div
-          class="mar-tpl-runcard mar-tpl-check ctd-card"
-          role="region"
-          aria-label="Template requirements"
-          data-comfy-tpl-checklist
-        >
-          <TplCheckRow
-            v-if="rows.length"
-            fold
-            :tone="summary.tone"
-            :open="expanded"
-            data-tpl-check="models"
-            @toggle="onToggle"
-          >
-            <span class="mar-tpl-total">{{ summary.title }}</span><span
-              v-for="p in summary.parts"
-              :key="p.id"
-              class="mar-tpl-check-word ctd-word"
-              :data-tone="p.tone"
-              >· {{ p.text }}</span
-            >
-            <template #body>
-              <ul class="ctd-models">
-                <li
-                  v-for="r in rows"
-                  :key="r.name"
-                  :class="(r.state === 'installed' || r.state === 'cloud') && 'is-done'"
-                  :data-model-state="r.state"
-                >
-                  <span class="ctd-model-tile"><ComfyModel :size="16" /></span>
-                  <span class="ctd-model-text">
-                    <span class="ctd-model-name" :title="r.name">{{ r.name }}</span>
-                    <span class="ctd-model-sub">{{ r.folder }} · {{ r.size }}</span>
-                  </span>
-                  <a
-                    v-if="r.state === 'manual'"
-                    class="ctd-manual"
-                    :href="manualHref(r)"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    >{{ COPY.getManually }}<ArrowUpRight :size="12"
-                  /></a>
-                  <button
-                    v-else-if="r.state === 'toDownload'"
-                    type="button"
-                    class="rp-icon ctd-get"
-                    :aria-label="`Download ${r.name}`"
-                    @click="getModels"
-                  >
-                    <ArrowDownToLine :size="15" />
-                  </button>
-                  <span
-                    v-else-if="r.state === 'installed' || r.state === 'cloud'"
-                    class="ctd-done"
-                    role="img"
-                    :aria-label="r.state === 'cloud' ? COPY.readyOnCloud : COPY.installed"
-                    :title="r.state === 'cloud' ? COPY.readyOnCloud : COPY.installed"
-                    ><CircleCheck :size="15"
-                  /></span>
-                  <span v-else-if="r.state === 'failed'" class="ctd-failed">
-                    <span class="ctd-badge is-bad">{{ DOWNLOAD_COPY.failed }}</span>
-                    <button type="button" class="rp-btn ctd-retry" @click="getModels">
-                      {{ COPY.retry }}
-                    </button>
-                  </span>
-                  <span v-else-if="r.state === 'offline'" class="ctd-badge">{{
-                    COPY.offline
-                  }}</span>
-                  <span v-else-if="r.state === 'queued'" class="ctd-badge">{{
-                    DOWNLOAD_COPY.waiting
-                  }}</span>
-                  <span v-if="r.state === 'downloading'" class="ctd-progress">
-                    <span class="ctd-bar"><i :style="{ width: `${r.progress * 100}%` }" /></span>
-                    <span class="ctd-bytes">{{ progressLine(r) }}</span>
-                  </span>
-                </li>
-              </ul>
-            </template>
-          </TplCheckRow>
-          <TplCheckRow
-            v-if="cloud && (partner || offerDownload)"
-            tone="info"
-            :icon="Cloud"
-            class="ctd-cloud"
-            data-tpl-check="cloud"
-          >
-            {{ partner ? COPY.partnerTitle : COPY.cloudAlternative }}
-            <template #sub>
-              <span class="mar-tpl-check-sub">{{
-                partner ? COPY.partnerText : COPY.cloudNoDownloads
-              }}</span>
-            </template>
-            <template #action>
-              <button type="button" class="rp-btn ctd-cloud-btn" @click="openInCloud">
-                {{ COPY.openInCloud }}
-              </button>
-            </template>
-          </TplCheckRow>
-        </div>
+        <ChecklistCard class="ctd-card" />
         <TemplateDetailActions
           v-if="inPanel"
           :offer-download="offerDownload"
@@ -350,6 +554,86 @@ function fallback(e: Event): void {
   > .rp-dialog-head
   > .rp-icon:last-child {
   margin-right: -7px;
+}
+:root .proto-ui .ctd-desk.mar-tpl {
+  border-radius: 0;
+  background: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+.ctd-desk {
+  display: grid;
+  width: 100%;
+  min-height: 0;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) clamp(380px, 32vw, 440px);
+  gap: 8px;
+  padding: 8px;
+}
+.ctd-desk .mad-stage {
+  margin: -8px 0 -8px -8px;
+}
+.ctd-desk .mad-actions {
+  gap: 12px;
+  padding-top: 16px;
+}
+.ctd-desk .mar-tpl-runcard {
+  padding: 4px 0 6px;
+}
+.ctd-desk .ctd-pick {
+  position: relative;
+}
+.ctd-desk .ctd-pick::after {
+  position: absolute;
+  right: 12px;
+  bottom: 0;
+  left: 12px;
+  height: 1px;
+  background: color-mix(in oklch, var(--color-base-foreground) 7%, transparent);
+  content: '';
+}
+:root .proto-ui.proto-ui.proto-ui .ctd-desk [data-tpl-check='models'] > summary {
+  padding-right: 10px;
+  padding-left: 8px;
+  column-gap: 12px;
+}
+:root .proto-ui.proto-ui.proto-ui .ctd-desk [data-tpl-check='models'] .mar-tpl-check-text {
+  padding-left: 14px;
+}
+:root .proto-ui.proto-ui.proto-ui .ctd-desk [data-tpl-check='models'] .mar-tpl-fold {
+  margin-right: -12px;
+}
+:root[data-mar-ui='on'] .proto-ui.proto-ui.proto-ui .mad-bar .ctd-desk-back.mar-pseg,
+:root[data-mar-ui='on'][data-ds-theme='light']
+  .proto-ui.proto-ui.proto-ui
+  .mad-bar
+  .ctd-desk-back.mar-pseg,
+:root .proto-ui.proto-ui.proto-ui .ctd-desk-back.mar-pseg {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+:root .proto-ui.proto-ui.proto-ui .ctd-desk [data-tpl-check='models'] .mar-tpl-check-icon {
+  box-sizing: content-box;
+  padding: 0 8.5px;
+  margin: 0;
+}
+:root .proto-ui.proto-ui.proto-ui .ctd-desk .mar-tpl-check-row > summary {
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+.ctd-desk .mad-view {
+  inset: 64px 32px 72px;
+}
+:root .proto-ui.proto-ui.proto-ui .ctd-desk-back .mar-pseg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 11px 0 8px;
+}
+:root .proto-ui.proto-ui.proto-ui .ctd-desk-back .mar-pseg-btn:hover {
+  color: var(--color-base-foreground);
 }
 .ctd-what {
   display: flex;
@@ -534,24 +818,24 @@ function fallback(e: Event): void {
 :root .proto-ui.proto-ui.proto-ui .ctd-btn:disabled {
   opacity: 0.7;
 }
-.ctd[data-look='panel'] .ctd-actions {
+.ctd:not([data-look='lines']) .ctd-actions {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
-:root .proto-ui.proto-ui.proto-ui .ctd[data-look='panel'] .ctd-btn {
+:root .proto-ui.proto-ui.proto-ui .ctd:not([data-look='lines']) .ctd-btn {
   justify-content: center;
   padding: 0 12px;
   border-radius: 10px;
 }
-:root .proto-ui.proto-ui.proto-ui .ctd[data-look='panel'] .ctd-btn.is-primary {
+:root .proto-ui.proto-ui.proto-ui .ctd:not([data-look='lines']) .ctd-btn.is-primary {
   order: -1;
 }
-:root .proto-ui.proto-ui.proto-ui .ctd[data-look='panel'] .ctd-btn:not(.is-inverted) {
+:root .proto-ui.proto-ui.proto-ui .ctd:not([data-look='lines']) .ctd-btn:not(.is-inverted) {
   background: color-mix(in oklch, var(--color-base-foreground) 7%, transparent);
   box-shadow: none;
 }
-:root .proto-ui.proto-ui.proto-ui .ctd[data-look='panel'] .ctd-btn:not(.is-inverted):hover {
+:root .proto-ui.proto-ui.proto-ui .ctd:not([data-look='lines']) .ctd-btn:not(.is-inverted):hover {
   background: color-mix(in oklch, var(--color-base-foreground) 11%, transparent);
 }
 .ctd-spin {

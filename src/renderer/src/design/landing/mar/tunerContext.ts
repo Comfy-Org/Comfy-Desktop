@@ -60,6 +60,7 @@ import { dlFooter } from './downloads/dlFooter'
 import { homeLayout, homeVersion } from './home/homeLayout'
 import { buildsAt } from './home/buildsAt'
 import { exploreRows } from './home/exploreRows'
+import { homeAgentInput } from './home/agentInput'
 import { tplDetails } from './templateModal/tplDetails'
 import { tplFeed } from './templateModal/tplFeed'
 import { comfyTplLook } from './graph/comfyTplLook'
@@ -123,6 +124,7 @@ export const when = {
       homeLayout.id === 'recents' &&
       homeArcMix.id === 'tabs'
   ),
+  homeAgentInput: computed(() => onHome.value && can.value.onboarding && !can.value.agent),
   sidebarMotion: computed(() => sidebarShown.value && marPanelsOn.value),
   buildsAt: computed(
     () =>
@@ -207,7 +209,7 @@ export const when = {
   ),
   tplFeed: computed(() => proto.detail?.kind === 'template'),
   comfyTpl: computed(() => comfyTemplates.open),
-  comfyTplLook: computed(() => comfyTemplates.open && !!comfyTemplates.id),
+  comfyTplLook: computed(() => comfyTemplates.open),
   downloadScenario: computed(
     () =>
       can.value.onboarding &&
@@ -334,10 +336,11 @@ export const TWEAKS = {
   homeLayout: one(homeLayout, 'recents'),
   buildsAt: one(buildsAt, 'bottom'),
   exploreRows: one(exploreRows, 'switch'),
+  homeAgentInput: one(homeAgentInput, 'show'),
   tplDetails: one(tplDetails, 'checklist'),
   tplFeed: one(tplFeed, 'off'),
   comfyTpl: one(comfyTpl, 'home'),
-  comfyTplLook: one(comfyTplLook, 'panel'),
+  comfyTplLook: one(comfyTplLook, 'desktop'),
   sidebarMotion: one(sidebarMotion, 'desktop'),
   editorEntry: one(editorEntry, 'rows'),
   templates: one(templateStyle, 'photo'),
