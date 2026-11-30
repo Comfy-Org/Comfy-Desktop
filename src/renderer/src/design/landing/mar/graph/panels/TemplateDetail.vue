@@ -83,7 +83,11 @@ const downloadLabel = computed(() =>
 const primaryLabel = computed(() =>
   offerDownload.value || busy.value ? downloadLabel.value : COPY.open
 )
-const inPanel = computed(() => comfyTplLook.id === 'panel')
+const inPanel = computed(() => comfyTplLook.id !== 'lines')
+const refined = computed(() => comfyTplLook.id === 'refined')
+const modelsIcon = computed(() =>
+  refined.value && summary.value.tone === 'info' ? ArrowDownToLine : undefined
+)
 function primary(): void {
   if (offerDownload.value) downloadAndOpen()
   else emit('open', template)
@@ -134,7 +138,15 @@ function fallback(e: Event): void {
   >
     <div class="ctd-main">
       <aside class="ctd-preview" data-comfy-tpl-preview>
-        <img :src="thumb(template.id)" alt="" @error="fallback" />
+        <img
+          v-if="refined"
+          class="ctd-preview-blur"
+          :src="thumb(template.id)"
+          alt=""
+          aria-hidden="true"
+          @error="fallback"
+        />
+        <img class="ctd-preview-img" :src="thumb(template.id)" alt="" @error="fallback" />
       </aside>
       <div class="ctd-side" data-comfy-tpl-side>
         <div class="ctd-what">
@@ -152,6 +164,7 @@ function fallback(e: Event): void {
             v-if="rows.length"
             fold
             :tone="summary.tone"
+            :icon="modelsIcon"
             :open="expanded"
             data-tpl-check="models"
             @toggle="onToggle"
@@ -351,6 +364,111 @@ function fallback(e: Event): void {
   > .rp-icon:last-child {
   margin-right: -7px;
 }
+.ctd:is([data-look='edge'], [data-look='refined']),
+.ctd:is([data-look='edge'], [data-look='refined']) .ctd-main,
+.rp-dialog-body:has(> .ctd:is([data-look='edge'], [data-look='refined'])) {
+  display: contents;
+}
+:root .proto-ui.proto-ui.proto-ui .rp-dialog-main:has(> .rp-dialog-body > .ctd[data-look='edge']) {
+  --ctd-pad: 12px;
+}
+:root
+  .proto-ui.proto-ui.proto-ui
+  .rp-dialog-main:has(> .rp-dialog-body > .ctd[data-look='refined']) {
+  --ctd-pad: 16px;
+}
+:root
+  .proto-ui.proto-ui.proto-ui
+  .rp-dialog-main:has(> .rp-dialog-body > .ctd:is([data-look='edge'], [data-look='refined'])) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(320px, 38%, 380px);
+  grid-template-rows: auto minmax(0, 1fr);
+  column-gap: var(--ctd-pad);
+  padding: var(--ctd-pad);
+}
+:root
+  .proto-ui.proto-ui.proto-ui
+  .rp-dialog-main:has(> .rp-dialog-body > .ctd:is([data-look='edge'], [data-look='refined']))
+  > .rp-dialog-head {
+  grid-column: 1;
+  grid-row: 1;
+  min-height: 0;
+  padding: 0 0 calc(var(--ctd-pad) - 4px);
+}
+.ctd:is([data-look='edge'], [data-look='refined']) .ctd-preview {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  grid-column: 1;
+  grid-row: 2;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--color-content-background);
+}
+.ctd:is([data-look='edge'], [data-look='refined']) .ctd-side {
+  display: flex;
+  min-height: 0;
+  grid-column: 2;
+  grid-row: 1 / -1;
+  flex-direction: column;
+}
+.ctd[data-look='edge'] .ctd-preview {
+  padding: 16px;
+}
+.ctd[data-look='edge'] .ctd-preview-img {
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 100%;
+  object-fit: contain;
+}
+.ctd[data-look='edge'] .ctd-side {
+  gap: 10px;
+  padding: 20px 20px 16px;
+  border-radius: 10px;
+  background: color-mix(in oklch, var(--color-base-foreground) 6%, var(--color-card-background));
+}
+.rp-scrim:has(.ctd[data-look='edge']) {
+  background: rgb(0 0 0 / 0.64);
+}
+:root[data-ds-theme='light'] .rp-scrim:has(.ctd[data-look='edge']) {
+  background: rgb(0 0 0 / 0.34);
+}
+.ctd[data-look='refined'] .ctd-preview {
+  background: #000;
+}
+.ctd[data-look='refined'] .ctd-preview-blur {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  object-fit: cover;
+  filter: blur(40px) brightness(0.35) saturate(1.2);
+  transform: scale(1.25);
+}
+.ctd[data-look='refined'] .ctd-preview-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  background: none;
+  object-fit: contain;
+}
+.ctd[data-look='refined'] .ctd-side {
+  gap: 8px;
+  padding: 4px 0 0;
+  background: none;
+}
+.ctd[data-look='refined'] .ctd-what {
+  padding-bottom: 8px;
+}
+.ctd[data-look='refined'] .ctd-actions {
+  gap: 8px;
+}
 .ctd-what {
   display: flex;
   min-height: 96px;
@@ -534,24 +652,24 @@ function fallback(e: Event): void {
 :root .proto-ui.proto-ui.proto-ui .ctd-btn:disabled {
   opacity: 0.7;
 }
-.ctd[data-look='panel'] .ctd-actions {
+.ctd:not([data-look='lines']) .ctd-actions {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
-:root .proto-ui.proto-ui.proto-ui .ctd[data-look='panel'] .ctd-btn {
+:root .proto-ui.proto-ui.proto-ui .ctd:not([data-look='lines']) .ctd-btn {
   justify-content: center;
   padding: 0 12px;
   border-radius: 10px;
 }
-:root .proto-ui.proto-ui.proto-ui .ctd[data-look='panel'] .ctd-btn.is-primary {
+:root .proto-ui.proto-ui.proto-ui .ctd:not([data-look='lines']) .ctd-btn.is-primary {
   order: -1;
 }
-:root .proto-ui.proto-ui.proto-ui .ctd[data-look='panel'] .ctd-btn:not(.is-inverted) {
+:root .proto-ui.proto-ui.proto-ui .ctd:not([data-look='lines']) .ctd-btn:not(.is-inverted) {
   background: color-mix(in oklch, var(--color-base-foreground) 7%, transparent);
   box-shadow: none;
 }
-:root .proto-ui.proto-ui.proto-ui .ctd[data-look='panel'] .ctd-btn:not(.is-inverted):hover {
+:root .proto-ui.proto-ui.proto-ui .ctd:not([data-look='lines']) .ctd-btn:not(.is-inverted):hover {
   background: color-mix(in oklch, var(--color-base-foreground) 11%, transparent);
 }
 .ctd-spin {

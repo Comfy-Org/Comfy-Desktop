@@ -546,11 +546,7 @@ const linkSays = computed(() => {
             <Select v-model="comfyTpl.id" :options="COMFY_TPLS" class="w-full" />
           </Row>
           <Row :show="shows('comfyTplLook')" label="ComfyUI template detail">
-            <Seg
-              v-model="comfyTplLook.id"
-              label="ComfyUI template detail"
-              :options="COMFY_TPL_LOOKS"
-            />
+            <Select v-model="comfyTplLook.id" :options="COMFY_TPL_LOOKS" class="w-full" />
           </Row>
           <Row :show="shows('buildCard')" label="Builds view">
             <Seg v-model="buildCard.id" label="Builds view" :options="BUILD_CARDS" />
