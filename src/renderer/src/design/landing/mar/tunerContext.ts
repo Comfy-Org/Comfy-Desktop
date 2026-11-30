@@ -315,7 +315,7 @@ export const TWEAKS = {
   buildsAt: one(buildsAt, 'bottom'),
   tplDetails: one(tplDetails, 'checklist'),
   tplFeed: one(tplFeed, 'off'),
-  comfyTpl: one(comfyTpl, 'current'),
+  comfyTpl: one(comfyTpl, 'home'),
   comfyTplLook: one(comfyTplLook, 'panel'),
   sidebarMotion: one(sidebarMotion, 'desktop'),
   editorEntry: one(editorEntry, 'rows'),

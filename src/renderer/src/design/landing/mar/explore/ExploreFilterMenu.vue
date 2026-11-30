@@ -210,6 +210,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+:root .proto-ui.proto-ui.proto-ui .mar-ex-filter-find,
 .mar-ex-filter-find {
   position: sticky;
   top: 0;
