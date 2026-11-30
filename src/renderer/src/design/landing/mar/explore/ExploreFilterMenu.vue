@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { Check, ChevronDown, ListFilter } from 'lucide-vue-next'
+import { computed, nextTick, ref } from 'vue'
+import { Check, ChevronDown, ListFilter, Search } from 'lucide-vue-next'
 import {
   DropdownMenuPortal,
   DropdownMenuRoot,
@@ -32,6 +32,33 @@ const sub = ref('')
 const only = (key: string, open: boolean): void => {
   if (open) sub.value = key
   else if (sub.value === key) sub.value = ''
+  subQuery.value = ''
+}
+
+const subQuery = ref('')
+const available = (g: FilterGroup): FilterGroup['items'] =>
+  g.items.filter((x) => x.count || isOn(g, x.value))
+const searchable = (g: FilterGroup): boolean => g.key === 'model'
+const subItems = (g: FilterGroup): FilterGroup['items'] => {
+  const q = subQuery.value.trim().toLowerCase()
+  const all = available(g)
+  return q && searchable(g) ? all.filter((x) => x.label.toLowerCase().includes(q)) : all
+}
+const focusFind = (): void =>
+  void nextTick(() =>
+    document.querySelector<HTMLInputElement>('.mar-ex-filter-find input')?.focus()
+  )
+function onFindKey(e: KeyboardEvent, g: FilterGroup): void {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Tab') return
+  e.stopPropagation()
+  if (e.key !== 'Escape') return
+  e.preventDefault()
+  if (subQuery.value) {
+    subQuery.value = ''
+    return
+  }
+  sub.value = ''
+  document.querySelector<HTMLElement>(`[data-filter-sub="${g.key}"]`)?.focus()
 }
 const valueOf = (g: FilterGroup): string =>
   g.list.value.length
@@ -97,7 +124,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
           :open="sub === g.key"
           @update:open="only(g.key, $event)"
         >
-          <DropdownMenuSubTrigger class="alm-row"
+          <DropdownMenuSubTrigger class="alm-row" :data-filter-sub="g.key"
             ><span class="alm-cap flex-1">{{ g.title }}</span
             ><span class="alm-val">{{ valueOf(g) }}</span></DropdownMenuSubTrigger
           >
@@ -106,9 +133,23 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
               :side-offset="8"
               :align-offset="-4"
               :class="cn(floatingSurface, 'mar-ex-filter mar-ex-filter-sub w-56')"
+              @open-auto-focus="searchable(g) && focusFind()"
             >
+              <label v-if="searchable(g)" class="mar-ex-filter-find">
+                <Search :size="14" />
+                <input
+                  v-model="subQuery"
+                  type="search"
+                  :placeholder="`Search ${g.title.toLowerCase()}s`"
+                  :aria-label="`Search ${g.title.toLowerCase()}s`"
+                  @keydown="onFindKey($event, g)"
+                />
+              </label>
+              <p v-if="searchable(g) && !subItems(g).length" class="mar-ex-filter-none">
+                No {{ g.title.toLowerCase() }}s match “{{ subQuery.trim() }}”.
+              </p>
               <DropdownMenuItem
-                v-for="i in g.items.filter((x) => x.count || isOn(g, x.value))"
+                v-for="i in subItems(g)"
                 :key="i.value"
                 role="menuitemcheckbox"
                 :aria-checked="isOn(g, i.value)"
@@ -168,6 +209,47 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
   max-height: min(360px, var(--reka-dropdown-menu-content-available-height, 360px));
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+.mar-ex-filter-find {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  height: 32px;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+  padding: 0 10px;
+  border-radius: var(--radius-control);
+  background:
+    linear-gradient(
+      color-mix(in oklch, var(--color-base-foreground) 6%, transparent),
+      color-mix(in oklch, var(--color-base-foreground) 6%, transparent)
+    ),
+    var(--color-card-background);
+  color: var(--color-muted-foreground);
+}
+:root .proto-ui.proto-ui.proto-ui .mar-ex-filter-find input,
+.mar-ex-filter-find input {
+  min-width: 0;
+  height: 100%;
+  flex: 1;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-base-foreground);
+  font-size: 13px;
+  outline: none;
+}
+.mar-ex-filter-find input::-webkit-search-cancel-button {
+  display: none;
+}
+.mar-ex-filter-none {
+  margin: 0;
+  padding: 6px 8px 8px;
+  color: var(--color-subtle-foreground);
+  font-size: 12px;
+  line-height: 16px;
 }
 .mar-ex-filter .mar-ex-filter-row[aria-checked='true'] {
   background-color: var(--color-secondary-background);

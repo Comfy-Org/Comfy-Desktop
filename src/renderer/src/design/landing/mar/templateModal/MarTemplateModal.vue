@@ -50,7 +50,7 @@ import { openPrepTab } from '../templateOpen/prepTabs'
 import { installThenOpen } from '../templateOpen/installThenOpen'
 import { isDownloaded, markDownloaded } from '../templateOpen/installed'
 import { workflows } from '../pages/workflowsStore'
-import { thumb, type Template } from '../../mock'
+import { thumb } from '../../mock'
 import { ComfyModel } from '../icons/comfyIcons'
 import {
   CASE_STATE,
@@ -97,7 +97,6 @@ import {
 } from '../downloads/templateDownloads'
 import { creditsState } from '../credits'
 import { tplPick } from './tplPick'
-import { tplHere } from './tplHere'
 import { START_COPY } from '../build/comfyStart'
 import { LAYERED_DETAILS, tplDetails } from './tplDetails'
 import { tplFeed } from './tplFeed'
@@ -264,10 +263,7 @@ function measureClip(e: Event): void {
 }
 const inputs = computed(() => (template.value && !saved.value ? inputsFor(template.value) : []))
 
-const here = computed(() =>
-  tplHere.build && proto.detail?.kind === 'template' ? instanceById(tplHere.build) : undefined
-)
-const allTargets = computed<Target[]>(() => {
+const targets = computed<Target[]>(() => {
   const t = template.value
   if (!t) return []
   const gone =
@@ -279,9 +275,6 @@ const allTargets = computed<Target[]>(() => {
     prefer: saved.value ? null : undefined
   })
 })
-const targets = computed<Target[]>(() =>
-  here.value ? allTargets.value.filter((x) => x.inst.id === here.value!.id) : allTargets.value
-)
 const best = computed(() => bestTarget(targets.value))
 const reason = computed(() =>
   best.value && template.value ? reasonFor(best.value, targets.value, template.value) : ''
@@ -333,8 +326,7 @@ const line = computed(() => {
   return s.state === 'running' || s.state === 'ready' ? '' : s.note
 })
 const exampleOn = computed(() => can.value.onboarding && !saved.value)
-const detailsLook = computed(() => (here.value ? 'checklist' : tplDetails.id))
-const compact = computed(() => detailsLook.value === 'compact')
+const compact = computed(() => tplDetails.id === 'compact')
 const WARNING_NOTES: Target['state'][] = [
   'blocked',
   'platform',
@@ -361,23 +353,18 @@ const metaLine = computed(() =>
       )
     : []
 )
-const hereNeedsDownload = (s: Target): boolean =>
-  s.inst.kind === 'local' &&
-  (s.state === 'download' || Boolean(s.fetch) || modelState.value === 'get')
 const primaryLabel = computed(() => {
   const s = shown.value
   if (!s) return 'Open'
-  if (here.value) return hereNeedsDownload(s) ? 'Download and open' : 'Open'
   return (exampleOn.value ? openAction(s) : s.action) || 'Open'
 })
 const cloudTarget = computed(() =>
-  allTargets.value.find((x) => x.inst.kind === 'cloud' && !x.inst.deployment)
+  targets.value.find((x) => x.inst.kind === 'cloud' && !x.inst.deployment)
 )
 const cloudOffer = computed(() => {
   const s = selected.value
   const c = cloudTarget.value
   if (!exampleOn.value || !s || !c || c.disabled || c.state === 'blocked') return false
-  if (here.value) return hereNeedsDownload(s)
   return s.inst.kind === 'local' && (s.state === 'download' || Boolean(s.fetch))
 })
 /** The cost's colour: a warning only for what may fail; a download stays
@@ -410,9 +397,9 @@ const DOWNLOAD_NEEDS: Record<string, string> = {
   failed: 'Download failed',
   done: 'Installed'
 }
-const layered = computed(() => LAYERED_DETAILS.includes(detailsLook.value) && !saved.value)
-const checklist = computed(() => layered.value && detailsLook.value === 'checklist')
-const tabbed = computed(() => layered.value && detailsLook.value === 'tabs')
+const layered = computed(() => LAYERED_DETAILS.includes(tplDetails.id) && !saved.value)
+const checklist = computed(() => layered.value && tplDetails.id === 'checklist')
+const tabbed = computed(() => layered.value && tplDetails.id === 'tabs')
 const metaHead = computed(() => compact.value || (layered.value && !tabbed.value))
 const leanInputs = computed(() => compact.value || layered.value)
 type PanelTab = 'about' | 'run'
@@ -426,7 +413,10 @@ function defaultTab(): PanelTab {
   const s = targets.value.find((x) => x.inst.id === selectedId.value) ?? targets.value[0]
   return s && RUNS_AS_IS.includes(s.state) && !bgDownload.value ? 'about' : 'run'
 }
-watch(detailsLook, () => (panelTab.value = defaultTab()))
+watch(
+  () => tplDetails.id,
+  () => (panelTab.value = defaultTab())
+)
 const showAbout = computed(() => !tabbed.value || panelTab.value === 'about')
 
 type IssueTone = CheckTone
@@ -547,13 +537,10 @@ const primaryFix = computed<IssueFix | undefined>(() =>
   layered.value && (!selected.value || selected.value.disabled) ? runIssue.value?.fix : undefined
 )
 const cardFix = computed<IssueFix | undefined>(() =>
-  primaryFix.value || (here.value && cloudOffer.value && runIssue.value?.fix === 'cloud')
-    ? undefined
-    : runIssue.value?.fix
+  primaryFix.value ? undefined : runIssue.value?.fix
 )
 function runFix(f: IssueFix): void {
   if (f === 'retry') toast('Still offline')
-  else if (f === 'cloud' && here.value) tryCloud()
   else if (f === 'cloud' && cloudTarget.value) pickBuild(cloudTarget.value)
   else buildMenu.value = true
 }
@@ -720,25 +707,10 @@ function getCredits(then: 'confirm' | 'cloud'): void {
   afterCredits.value = then
   creditsSheet.value = true
 }
-function loadHere(t: Template): void {
-  const load = tplHere.open
-  proto.detail = null
-  load?.(t)
-}
-watch(
-  () => bgDownload.value?.status,
-  (status, was) => {
-    if (status === 'done' && was && here.value && template.value) loadHere(template.value)
-  }
-)
 function confirm(): void {
   const s = selected.value
   const t = template.value
   if (!s || !t || s.disabled || phase.value === 'busy' || bgDownload.value) return
-  if (here.value && hereNeedsDownload(s)) {
-    startDownload(t, s.inst, { opens: false })
-    return
-  }
   if (s.state === 'login') {
     hostActions.signIn(() => void nextTick(confirm))
     return
@@ -772,8 +744,7 @@ function confirm(): void {
     return
   }
   if (s.inst.kind === 'local' && !steps.value.length && s.state !== 'download') {
-    if (here.value) loadHere(t)
-    else if (exampleOn.value && opensTemplate(s)) openWithExample(t, s.inst)
+    if (exampleOn.value && opensTemplate(s)) openWithExample(t, s.inst)
     else hostActions.launch(s.inst, t.title)
     return
   }
@@ -793,8 +764,7 @@ function confirm(): void {
     if (progress.value < 1) return
     stop()
     if (saved.value && s.state === 'download') markDownloaded(t.id, s.inst.id)
-    if (here.value) loadHere(t)
-    else if (exampleOn.value && opensTemplate(s)) openWithExample(t, s.inst)
+    if (exampleOn.value && opensTemplate(s)) openWithExample(t, s.inst)
     else hostActions.launch(s.inst, t.title)
   }, 40)
 }
@@ -1030,7 +1000,6 @@ const full = computed(() => can.value.onboarding)
         class="proto-ui mad mar-tpl"
         :class="full && 'is-full'"
         :data-busy="phase === 'busy' || undefined"
-        :data-here="here?.id"
         @open-auto-focus="focusPicker"
         @escape-key-down="onEscape"
         @keydown="onKey"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { AppWindow, ArrowLeft, ChevronDown, Flame, Handshake, Info, SearchX } from 'lucide-vue-next'
 import GraphDialog from './GraphDialog.vue'
 import MarEmpty from '../../pages/MarEmpty.vue'
@@ -12,10 +12,7 @@ import { ComfyTemplate, ComfyWorkflow } from '../../icons/comfyIcons'
 import { PICTURES } from './panelData'
 import MediaChip from '../../MediaChip.vue'
 import TemplatesHome from './TemplatesHome.vue'
-import MarTemplateModal from '../../templateModal/MarTemplateModal.vue'
 import { comfyTpl } from '../comfyTpl'
-import { tplHere } from '../../templateModal/tplHere'
-import { proto } from '../../../useProto'
 import { hubById, hubTemplate } from '../../explore/hubWorkflows'
 
 /**
@@ -26,40 +23,12 @@ import { hubById, hubTemplate } from '../../explore/hubWorkflows'
 const { inst } = defineProps<{ inst?: ProtoInstance }>()
 const emit = defineEmits<{ close: []; pick: [t: Template] }>()
 
-const homeLook = computed(() => comfyTpl.id !== 'current')
-const bigDetail = computed(() => comfyTpl.id === 'big' && Boolean(inst))
-const picked = computed(() => {
+const homeLook = computed(() => comfyTpl.id === 'home')
+const detail = computed(() => {
   const id = comfyTemplates.id
   if (!id) return undefined
   const hub = hubById(id)
   return TEMPLATES.find((t) => t.id === id) ?? (hub && hubTemplate(hub))
-})
-const detail = computed(() => (bigDetail.value ? undefined : picked.value))
-const bigOpen = computed(() => Boolean(tplHere.build) && proto.detail?.kind === 'template')
-function openBig(): void {
-  const t = picked.value
-  if (!bigDetail.value || !t || !inst || bigOpen.value) return
-  tplHere.build = inst.id
-  tplHere.open = open
-  proto.detail = { kind: 'template', id: t.id }
-}
-function leaveBig(): void {
-  tplHere.build = ''
-  tplHere.open = undefined
-}
-watch([picked, bigDetail], openBig, { immediate: true })
-watch(
-  () => proto.detail,
-  (d) => {
-    if (d || !tplHere.build) return
-    leaveBig()
-    comfyTemplates.id = ''
-  }
-)
-onBeforeUnmount(() => {
-  if (!tplHere.build) return
-  leaveBig()
-  if (proto.detail?.kind === 'template') proto.detail = null
 })
 function pick(t: Template): void {
   if (inst) comfyTemplates.id = t.id
@@ -121,7 +90,6 @@ const CAT: Record<Template['category'], string> = {
   <GraphDialog
     title="Templates"
     :flush="Boolean(detail && inst)"
-    :paused="bigOpen"
     close-outside
     :data-comfy-tpl="comfyTpl.id"
     @close="close"
@@ -171,9 +139,7 @@ const CAT: Record<Template['category'], string> = {
       <button v-if="detail" type="button" class="rp-row td-back" @click="comfyTemplates.id = ''">
         <ArrowLeft :size="15" />Templates
       </button>
-      <p v-else-if="homeLook" class="rp-dialog-brand tdh-brand">
-        <ComfyTemplate :size="16" />Templates
-      </p>
+      <h2 v-else-if="homeLook" class="tdh-title">Templates</h2>
       <MarSearchField v-else v-model="query" placeholder="Search ..." />
     </template>
 
@@ -228,7 +194,6 @@ const CAT: Record<Template['category'], string> = {
         @action="((query = ''), (type = 'All'), (nav = 'All Templates'))"
       />
     </template>
-    <MarTemplateModal v-if="bigDetail" />
     <template v-if="!detail && !homeLook" #footer>
       <p class="rp-dialog-foot">Showing {{ shown.length }} of {{ TEMPLATES.length }} templates</p>
     </template>
@@ -236,9 +201,16 @@ const CAT: Record<Template['category'], string> = {
 </template>
 
 <style>
-:root .proto-ui.proto-ui.proto-ui .tdh-brand {
+:root .proto-ui.proto-ui.proto-ui .rp-dialog-head:has(> .tdh-title) {
+  min-height: 0;
+  padding: 28px 24px 18px;
+}
+:root .proto-ui.proto-ui.proto-ui .tdh-title {
   margin: 0 auto 0 0;
-  padding: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+  letter-spacing: -0.01em;
 }
 :root .proto-ui.proto-ui.proto-ui .td-back {
   width: auto;

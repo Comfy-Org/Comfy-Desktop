@@ -7,17 +7,16 @@ import { X } from 'lucide-vue-next'
  * its icon, title and nav; a header (search, actions); the content; and,
  * when given, an info panel on the right. Escape or the scrim closes it.
  */
-const { paused = false, closeOutside = false } = defineProps<{
+const { closeOutside = false } = defineProps<{
   title: string
   size?: 'md' | 'lg'
   flush?: boolean
-  paused?: boolean
   closeOutside?: boolean
 }>()
 const emit = defineEmits<{ close: [] }>()
 
 function onKey(e: KeyboardEvent): void {
-  if (e.key !== 'Escape' || paused || document.querySelector('[role="menu"]')) return
+  if (e.key !== 'Escape' || document.querySelector('[role="menu"]')) return
   e.stopPropagation()
   emit('close')
 }

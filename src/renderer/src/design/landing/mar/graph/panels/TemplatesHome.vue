@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { Template } from '../../../mock'
-import CreateComposer from '../../create/looks/CreateComposer.vue'
 import MarSeg from '../../pages/MarSeg.vue'
+import MarSearchField from '../../pages/MarSearchField.vue'
 import MarNoResults from '../../pages/MarNoResults.vue'
 import AssetLayoutMenu, { type AssetView } from '../../assets/AssetLayoutMenu.vue'
 import ExploreFilterMenu from '../../explore/ExploreFilterMenu.vue'
@@ -47,18 +47,11 @@ function open(id: string): void {
 
 <template>
   <div class="tdh" data-comfy-tpl-home>
-    <div class="tdh-search">
-      <CreateComposer
-        v-model="query"
-        mode="search"
-        hero
-        placeholder="Search templates and workflows"
-      />
-    </div>
     <div class="tdh-bar">
       <MarSeg v-model="media" :options="MEDIA" label="Template type" />
       <div class="tdh-tools">
         <ExploreFilterMenu :groups="groups" @clear="clearFilters" />
+        <MarSearchField v-model="query" shortcut placeholder="Search templates" />
         <AssetLayoutMenu
           v-model:view="view"
           v-model:size="size"
@@ -78,10 +71,6 @@ function open(id: string): void {
   display: flex;
   flex-direction: column;
 }
-:root .proto-ui.proto-ui.proto-ui .tdh-search {
-  width: min(640px, 100%);
-  margin: 0 auto 24px;
-}
 :root .proto-ui.proto-ui.proto-ui .tdh-bar {
   display: flex;
   min-height: 32px;
@@ -95,5 +84,10 @@ function open(id: string): void {
   align-items: center;
   gap: 8px;
   margin-left: auto;
+}
+:root .proto-ui.proto-ui.proto-ui .tdh .tdh-tools .mar-pfind {
+  width: 220px;
+  min-width: 150px;
+  flex: 0 1 220px;
 }
 </style>
