@@ -711,6 +711,63 @@ describe('AppSidebar', () => {
     )
   })
 
+  it('folds and unfolds from its right edge, which covers no button and leaves the toggle alone', async () => {
+    const wrapper = mount(AppSidebar, { props: { activePage: 'home' }, attachTo: document.body })
+    await flushPromises()
+    const sidebar = wrapper.get('[data-testid="app-sidebar"]')
+    const edge = wrapper.get('[data-testid="app-sidebar-edge"]').element
+
+    const checkEdge = (state: string) => {
+      const box = edge.getBoundingClientRect()
+      const toggle = wrapper.get('[data-testid="app-sidebar-toggle"]').element
+      expect(box.top, `${state}: the edge starts below the toggle`).toBeGreaterThanOrEqual(
+        toggle.getBoundingClientRect().bottom
+      )
+      expect(getComputedStyle(edge).cursor, `${state}: resize cursor`).toBe('col-resize')
+      const controls = sidebar.element.querySelectorAll('button, a, [role="button"]')
+      for (const control of controls) {
+        const r = control.getBoundingClientRect()
+        if (r.width === 0 || r.height === 0 || control.closest('[inert]')) continue
+        const overlaps =
+          r.right > box.left && r.left < box.right && r.bottom > box.top && r.top < box.bottom
+        expect(overlaps, `${state}: the edge covers ${control.outerHTML.slice(0, 80)}`).toBe(false)
+      }
+    }
+
+    checkEdge('open')
+    await wrapper.get('[data-testid="app-sidebar-edge"]').trigger('click')
+    await flushPromises()
+    expect(sidebar.attributes('data-collapsed'), 'a click on the edge folds the sidebar').toBe(
+      'true'
+    )
+    await expect.poll(() => sidebar.element.getBoundingClientRect().width).toBe(64)
+    checkEdge('folded')
+
+    await wrapper.get('[data-testid="app-sidebar-edge"]').trigger('click')
+    await flushPromises()
+    expect(sidebar.attributes('data-collapsed'), 'a second click unfolds it').toBe('false')
+    wrapper.unmount()
+  })
+
+  it('keeps Builds in place below a divider when the sidebar folds', async () => {
+    const wrapper = mount(AppSidebar, { props: { activePage: 'home' }, attachTo: document.body })
+    await flushPromises()
+    const topOfBuilds = () =>
+      wrapper.get('[data-testid="app-sidebar-chooser"]').element.getBoundingClientRect().top
+    const divider = wrapper.get('[data-testid="app-sidebar-builds-divider"]').element
+    const open = topOfBuilds()
+    expect(open, 'Builds sits below the divider').toBeGreaterThan(
+      divider.getBoundingClientRect().bottom
+    )
+
+    await wrapper.get('[data-testid="app-sidebar-toggle"]').trigger('click')
+    await flushPromises()
+
+    await expect.poll(topOfBuilds, 'Builds does not move up when the sidebar folds').toBe(open)
+    expect(divider.isConnected, 'the divider stays on the folded rail').toBe(true)
+    wrapper.unmount()
+  })
+
   it('keeps the credits coin and the workspace avatar in place when the signed-in sidebar folds', async () => {
     refreshCreditBalance.mockResolvedValue({ status: 'ready', cents: 100 })
     ;(
