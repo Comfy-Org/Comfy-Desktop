@@ -439,9 +439,6 @@ function openLocation(): void {
             class="truncate text-[22px]/7 font-semibold tracking-[-0.01em] text-foreground tabular-nums"
             >{{ model.facts.python?.value ?? '—' }}</span
           >
-          <span class="truncate text-[12px]/4 text-muted-foreground">{{
-            installation.sourceLabel
-          }}</span>
         </section>
 
         <section
