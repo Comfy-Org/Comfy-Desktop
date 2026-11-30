@@ -883,7 +883,7 @@ onBeforeUnmount(() => {
                 <div class="mad-prompts" :class="{ 'has-roles': embedded.negative }">
                   <template v-for="(text, i) in embedded.prompts" :key="i">
                     <h3 v-if="embedded.negative" class="mad-label">
-                      {{ isNegative(text) ? 'Negative prompt' : 'Positive prompt' }}
+                      {{ isNegative(text) ? 'Negative' : 'Prompt' }}
                     </h3>
                     <div
                       class="mad-prompt"
