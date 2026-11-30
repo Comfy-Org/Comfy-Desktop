@@ -29,6 +29,17 @@ import { sleepRemainder } from '../lib/uiTiming'
 import type { SectionTab } from '../lib/pickerTabs'
 import { useDetailActionPreflight } from './useDetailActionPreflight'
 
+interface PendingRestart {
+  session: string
+  baselines: Map<string, unknown>
+}
+
+const pendingRestarts = ref<Map<string, PendingRestart>>(new Map())
+
+export function __resetPendingRestartsForTest(): void {
+  pendingRestarts.value = new Map()
+}
+
 export interface UseComfyUISettingsOpts {
   installation: MaybeRefOrGetter<Installation | null>
   onShowProgress: (opts: ShowProgressOpts) => void
@@ -114,7 +125,24 @@ export function useComfyUISettings(opts: UseComfyUISettingsOpts): UseComfyUISett
     }, NOTICE_TTL_MS)
   }
   const runningActionIds = ref<Set<string>>(new Set())
-  const restartBaselines = ref<Map<string, Map<string, unknown>>>(new Map())
+  function sessionOf(installId: string): string {
+    return String(sessionStore.runningInstances.get(installId)?.startedAt ?? '')
+  }
+
+  function restartBaselinesOf(installId: string): Map<string, unknown> | undefined {
+    const pending = pendingRestarts.value.get(installId)
+    if (!pending) return undefined
+    const sameSession = pending.session === '' || pending.session === sessionOf(installId)
+    return sameSession ? pending.baselines : undefined
+  }
+
+  function storeRestartBaselines(installId: string, baselines: Map<string, unknown>): void {
+    const next = new Map(pendingRestarts.value)
+    if (baselines.size === 0) next.delete(installId)
+    else next.set(installId, { session: sessionOf(installId), baselines })
+    pendingRestarts.value = next
+  }
+
   const errorMessages = ref<Map<string, Map<string, string>>>(new Map())
   const errorClearTimers = new Map<string, ReturnType<typeof setTimeout>>()
   const UPDATE_TIMEOUT_MS = 5000
@@ -238,22 +266,17 @@ export function useComfyUISettings(opts: UseComfyUISettingsOpts): UseComfyUISett
   }
 
   function setRestartDirty(installId: string, fieldId: string, baseline: unknown): void {
-    const next = new Map(restartBaselines.value)
-    const inner = new Map(next.get(installId) ?? new Map())
+    const inner = new Map(restartBaselinesOf(installId) ?? new Map())
     if (!inner.has(fieldId)) inner.set(fieldId, baseline)
-    next.set(installId, inner)
-    restartBaselines.value = next
+    storeRestartBaselines(installId, inner)
   }
 
   function clearRestartDirty(installId: string, fieldId: string): void {
-    const inner = restartBaselines.value.get(installId)
+    const inner = restartBaselinesOf(installId)
     if (!inner || !inner.has(fieldId)) return
-    const next = new Map(restartBaselines.value)
     const nextInner = new Map(inner)
     nextInner.delete(fieldId)
-    if (nextInner.size === 0) next.delete(installId)
-    else next.set(installId, nextInner)
-    restartBaselines.value = next
+    storeRestartBaselines(installId, nextInner)
   }
 
   function setFieldError(installId: string, fieldId: string, message: string): void {
@@ -323,7 +346,7 @@ export function useComfyUISettings(opts: UseComfyUISettingsOpts): UseComfyUISett
       field.requiresRestart &&
       (sessionStore.isRunning(installId) || sessionStore.isLaunching(installId))
     ) {
-      const baseline = restartBaselines.value.get(installId)?.get(field.id) ?? priorValue
+      const baseline = restartBaselinesOf(installId)?.get(field.id) ?? priorValue
       if (restartFieldsEqual(value, baseline)) {
         clearRestartDirty(installId, field.id)
       } else {
@@ -490,7 +513,7 @@ export function useComfyUISettings(opts: UseComfyUISettingsOpts): UseComfyUISett
   const pendingRestartFieldIds = computed<Set<string>>(() => {
     const inst = toValue(opts.installation)
     if (!inst) return new Set()
-    const inner = restartBaselines.value.get(inst.id)
+    const inner = restartBaselinesOf(inst.id)
     return inner ? new Set(inner.keys()) : new Set()
   })
 
@@ -531,10 +554,10 @@ export function useComfyUISettings(opts: UseComfyUISettingsOpts): UseComfyUISett
   )
 
   function clearRestartAndErrors(installId: string): void {
-    if (restartBaselines.value.has(installId)) {
-      const next = new Map(restartBaselines.value)
+    if (pendingRestarts.value.has(installId)) {
+      const next = new Map(pendingRestarts.value)
       next.delete(installId)
-      restartBaselines.value = next
+      pendingRestarts.value = next
     }
     if (errorMessages.value.has(installId)) {
       const next = new Map(errorMessages.value)

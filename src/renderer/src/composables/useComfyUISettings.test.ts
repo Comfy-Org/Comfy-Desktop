@@ -47,7 +47,7 @@ vi.mock('../lib/telemetry', () => ({
   toErrorBucket: () => 'other'
 }))
 
-import { useComfyUISettings } from './useComfyUISettings'
+import { __resetPendingRestartsForTest, useComfyUISettings } from './useComfyUISettings'
 import { useSessionStore } from '../stores/sessionStore'
 import type {
   ActionDef,
@@ -101,6 +101,10 @@ function installMockApi(overrides: Partial<MockApi> = {}): MockApi {
   ;(window as unknown as { api: MockApi }).api = api
   return api
 }
+
+beforeEach(() => {
+  __resetPendingRestartsForTest()
+})
 
 describe('useComfyUISettings — switch staleness behaviour (#782 / #582)', () => {
   beforeEach(() => {
@@ -985,6 +989,29 @@ describe('useComfyUISettings.updateField — optimistic write + restart-required
     resolveIpc!()
     await updatePromise
     scope.stop()
+  })
+
+  it('keeps Restart to apply after leaving the build page and coming back, until the build restarts', async () => {
+    const store = useSessionStore()
+    store.runningInstances.set('a', {
+      installationId: 'a',
+      installationName: 'A',
+      mode: 'standalone',
+      startedAt: 1
+    })
+    const first = await mountWithField('a', 'window')
+    await first.composable.updateField(makeRestartField('launchMode', 'window'), 'console')
+    expect(first.composable.pendingRestartFieldIds.value.has('launchMode')).toBe(true)
+    first.scope.stop()
+
+    const back = await mountWithField('a', 'console')
+    expect(back.composable.pendingRestartFieldIds.value.has('launchMode')).toBe(true)
+    back.scope.stop()
+
+    store.runningInstances.set('a', { ...store.runningInstances.get('a')!, startedAt: 2 })
+    const afterRestart = await mountWithField('a', 'console')
+    expect(afterRestart.composable.pendingRestartFieldIds.value.size).toBe(0)
+    afterRestart.scope.stop()
   })
 
   it('marks the field dirty when running, clears it when reverted to baseline', async () => {
