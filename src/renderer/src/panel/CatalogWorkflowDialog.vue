@@ -48,7 +48,7 @@ type Zoom = 'fit' | number
 
 const ZOOM_OPTIONS: readonly Zoom[] = ['fit', 50, 100, 200]
 const CAPTION = 'm-0 text-[11px]/4 font-medium tracking-[0.08em] text-subtle-foreground uppercase'
-const BOX = 'rounded-[10px] bg-[rgb(31_31_31)]'
+const BOX = 'rounded-[10px] bg-card'
 
 const props = defineProps<{
   workflow: CatalogWorkflow
@@ -390,7 +390,7 @@ onBeforeUnmount(() => {
     :open="true"
     :aria-label="workflow.title"
     overlay-class="fixed inset-0 z-50 flex bg-media-overlay p-2 backdrop-blur-md"
-    content-class="flex size-full max-h-none max-w-none rounded-shell bg-[rgb(9_9_9)] p-0 text-foreground shadow-2xl ring-1 ring-white/10 outline-none"
+    content-class="flex size-full max-h-none max-w-none rounded-shell bg-content-background p-0 shadow-2xl ring-1 ring-white/10 text-foreground outline-none"
     data-testid="catalog-workflow-dialog"
     @close="emit('close')"
   >
@@ -440,7 +440,7 @@ onBeforeUnmount(() => {
             <template #trigger>
               <button
                 type="button"
-                class="flex h-[34px] items-center gap-1.5 rounded-[10px] border-0 bg-[rgb(16_16_16)] px-3 text-[13px] text-foreground tabular-nums outline-none hover:bg-white/8 focus-visible:ring-2 focus-visible:ring-ring"
+                class="flex h-[34px] items-center gap-1.5 rounded-[10px] border-0 bg-secondary px-3 text-[13px] text-foreground tabular-nums outline-none hover:bg-white/8 focus-visible:ring-2 focus-visible:ring-ring"
                 data-testid="workflow-zoom"
               >
                 {{ shownPercent }}%
@@ -466,11 +466,11 @@ onBeforeUnmount(() => {
       </section>
 
       <aside
-        class="m-2 ml-0 flex w-[380px] shrink-0 flex-col overflow-hidden rounded-[14px] bg-[rgb(20_20_20)]"
+        class="m-2 ml-0 flex w-[clamp(280px,30%,380px)] shrink-0 flex-col overflow-hidden rounded-shell bg-sidebar-background"
       >
         <div class="min-h-0 flex-1 overflow-y-auto">
           <header
-            class="sticky top-0 z-1 flex items-start gap-2 bg-[rgb(20_20_20)] px-5 pt-[19px] pb-1.5"
+            class="sticky top-0 z-1 flex items-start gap-2 bg-sidebar-background px-5 pt-[19px] pb-1.5"
           >
             <div class="min-w-0 flex-1">
               <h2
@@ -528,7 +528,7 @@ onBeforeUnmount(() => {
 
           <section v-if="about" class="px-5 py-2.5">
             <div
-              class="rounded-[10px] bg-[rgb(30_30_30)] px-3 py-2.5 text-[12px]/[19px] text-muted-foreground"
+              class="rounded-[10px] bg-card px-3 py-2.5 text-[12px]/[19px] text-muted-foreground"
             >
               <p
                 ref="aboutText"
@@ -563,13 +563,13 @@ onBeforeUnmount(() => {
               <template #trigger>
                 <button
                   type="button"
-                  class="mt-2.5 flex h-[51px] w-full items-center gap-2.5 border-0 pr-5 pl-2 text-left outline-none hover:bg-[rgb(36_36_36)] focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                  class="mt-2.5 flex h-[51px] w-full items-center gap-2.5 border-0 pr-5 pl-2 text-left outline-none hover:bg-card-hover focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                   :class="BOX"
                   :disabled="pending"
                   data-testid="catalog-workflow-target"
                 >
                   <span
-                    class="relative grid size-8 shrink-0 place-items-center rounded-lg bg-[rgb(46_46_46)]"
+                    class="relative grid size-8 shrink-0 place-items-center rounded-lg bg-accent"
                   >
                     <component
                       :is="shown?.where === 'cloud' ? Cloud : Laptop"
@@ -578,7 +578,7 @@ onBeforeUnmount(() => {
                     />
                     <span
                       v-if="shown?.running"
-                      class="absolute -right-1 -bottom-1 size-[9px] rounded-full bg-[rgb(89_211_140)] ring-2 ring-[rgb(31_31_31)]"
+                      class="absolute -right-1 -bottom-1 size-[9px] rounded-full bg-[rgb(89_211_140)] ring-2 ring-card"
                       aria-hidden="true"
                     />
                   </span>
@@ -693,7 +693,7 @@ onBeforeUnmount(() => {
               </button>
               <ul
                 v-if="needsOpen && models.length > 0"
-                class="m-0 list-none bg-[rgb(20_20_20)] px-3 py-1 rounded-b-[10px]"
+                class="m-0 list-none bg-sidebar-background px-3 py-1 rounded-b-[10px]"
                 data-testid="workflow-needs-list"
               >
                 <li
