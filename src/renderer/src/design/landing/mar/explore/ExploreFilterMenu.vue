@@ -221,14 +221,18 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
   gap: 8px;
   margin-bottom: 4px;
   padding: 0 10px;
-  border-radius: var(--radius-control);
-  background:
-    linear-gradient(
-      color-mix(in oklch, var(--color-base-foreground) 6%, transparent),
-      color-mix(in oklch, var(--color-base-foreground) 6%, transparent)
-    ),
-    var(--color-card-background);
-  color: var(--color-muted-foreground);
+  border-radius: var(--mar-tab-radius, 10px);
+  background-color: color-mix(
+    in oklch,
+    color-mix(in oklch, var(--color-base-foreground) 9%, var(--color-card-background)) 82%,
+    transparent
+  );
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--color-base-foreground) 7%, transparent);
+  color: var(--color-subtle-foreground);
+  transition: box-shadow 140ms ease;
+}
+:root .proto-ui.proto-ui.proto-ui .mar-ex-filter-find:focus-within {
+  box-shadow: inset 0 0 0 1px var(--color-border-focus);
 }
 :root .proto-ui.proto-ui.proto-ui .mar-ex-filter-find input,
 .mar-ex-filter-find input {
