@@ -1,4 +1,5 @@
 import path from 'path'
+import { INSTALL_MARKER_FILE } from '../installMarker'
 import fs from 'fs'
 import os from 'os'
 import { randomUUID } from 'crypto'
@@ -272,7 +273,7 @@ export type {
 
 export { MSG_CANCELLED } from '../../../shared/operationStatus'
 
-export const MARKER_FILE = '.comfyui-desktop-2'
+export const MARKER_FILE = INSTALL_MARKER_FILE
 export const COMFYUI_REPO = 'Comfy-Org/ComfyUI'
 export const UPDATE_CHECK_INTERVAL = 10 * 60 * 1000
 export const IGNORE_FILES = new Set([MARKER_FILE, '.DS_Store', 'Thumbs.db', 'desktop.ini'])

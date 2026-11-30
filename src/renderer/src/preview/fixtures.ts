@@ -9,6 +9,7 @@ import type {
   DetailField,
   DetailSection,
   CatalogWorkflowNeeds,
+  DraftAppRequest,
   FieldOption,
   GPUInfo,
   Installation,
@@ -437,8 +438,34 @@ export const HIDDEN_APP_CARDS: HiddenAppCard[] = [
     covers: [],
     reasons: ['unpublished'],
     page: 'missing'
+  },
+  {
+    id: 'sample-app-delta',
+    title: 'Sample app delta',
+    description: 'A made-up app for the preview with no page yet and a draft page to open.',
+    covers: [],
+    reasons: ['off'],
+    page: 'missing',
+    opens: 'draft'
+  },
+  {
+    id: 'sample-app-epsilon',
+    title: 'Sample app epsilon',
+    description: 'A made-up app for the preview that is only on the Hub.',
+    covers: [],
+    reasons: ['hub_only'],
+    page: 'missing',
+    opens: 'hub'
   }
 ]
+
+export const SAMPLE_DRAFT_QUESTION: DraftAppRequest = {
+  kind: 'ask',
+  appId: 'draft-pr1-sample-app-delta-0a1b2c3d',
+  token: 'sample-question',
+  title: 'Open a draft app from comfy-website-preview-pr-1.vercel.app?',
+  message: '"Sample app delta". It is not published, and it runs with your Comfy Cloud account.'
+}
 
 export const HOME_WORKFLOWS: CatalogWorkflow[] = [
   catalogWorkflow({
@@ -557,7 +584,7 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
     title: 'Upscale and restore detail',
     description: 'Enlarge an image and restore fine detail with SeedVR2.',
     thumbnailUrl:
-      'https://comfy.org/catalog-media/4b6f519f-c652-45fc-9c4c-44299dbc45a5/a973d96a-4ad9-46e0-9fdf-5a9e28bd6e1b',
+      'https://comfy.org/catalog-media/201b2bb4-c0fb-4170-95ec-9571a6759d85/45897b59-1c17-4d16-a98c-514127f1e6d8',
     canOpenLocal: true,
     canOpenCloud: true,
     minComfyUIVersion: '0.3.66',
@@ -578,10 +605,10 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
         height: 1088
       },
       {
-        url: 'https://comfy.org/catalog-media/0ca2068a-41d7-44ef-98d1-35080ec1fa8e/b0b2ff3d-3c16-40eb-ab9f-fb05bc85ea5e',
+        url: 'https://comfy.org/catalog-media/201b2bb4-c0fb-4170-95ec-9571a6759d85/45897b59-1c17-4d16-a98c-514127f1e6d8',
         kind: 'image',
-        width: 400,
-        height: 400
+        width: 960,
+        height: 544
       }
     ],
     tutorialUrl: null
@@ -652,10 +679,10 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
         height: 1024
       },
       {
-        url: 'https://comfy.org/catalog-media/b7c1f635-6155-4c1c-aeb7-c25690f10c1a/7dce9e15-44f3-4ec6-8bf4-a645aa37c261',
+        url: 'https://comfy.org/catalog-media/87b9635b-fc44-4174-b615-b393824d76e7/c813f4c1-38d1-4773-af22-76afb939f1c9',
         kind: 'image',
-        width: 1024,
-        height: 1024
+        width: 960,
+        height: 960
       }
     ],
     tutorialUrl: null
@@ -699,7 +726,7 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
     title: 'Copy movement from a video',
     description: 'Use a driving video to animate the character in your reference image.',
     thumbnailUrl:
-      'https://comfy.org/catalog-media/cb37a7ba-d6f2-4716-b400-74cb0ebdfb34/8d83c3a8-8832-4831-b8ff-3f87db096076',
+      'https://comfy.org/catalog-media/1696563d-25dd-474b-8d68-028f900d2192/c10a3a4a-502b-4b25-a663-aee01300418d',
     canOpenLocal: true,
     canOpenCloud: true,
     minComfyUIVersion: '0.13.0',
@@ -720,10 +747,10 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
         height: 848
       },
       {
-        url: 'https://comfy.org/catalog-media/6fb4e71b-d55e-488a-8b8a-586692b7be77/e00b7cab-b1ec-4e18-8dc0-9f19f177b363',
+        url: 'https://comfy.org/catalog-media/1696563d-25dd-474b-8d68-028f900d2192/c10a3a4a-502b-4b25-a663-aee01300418d',
         kind: 'image',
-        width: 350,
-        height: 350
+        width: 956,
+        height: 848
       }
     ],
     tutorialUrl: null

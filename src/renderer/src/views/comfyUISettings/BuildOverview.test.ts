@@ -126,6 +126,17 @@ describe('BuildOverview — ComfyUI card', () => {
     expect(update).toContain('Checked 5m ago')
   })
 
+  it('says a build that is still installing is installing, not up to date or updatable', () => {
+    const w = mountOverview({
+      installation: { ...INSTALL, status: 'installing' },
+      model: model({ channels: [channel({ latestVersion: 'v0.46.3', updateAvailable: false })] })
+    })
+    const update = w.get('[data-testid="build-overview-update"]').text()
+    expect(update).toContain('Installing…')
+    expect(update).not.toContain('Up to date')
+    expect(update).not.toContain('v0.46.3 available')
+  })
+
   it('says a build checked moments ago was checked just now, in sentence case', () => {
     const w = mountOverview({
       model: model({ channels: [channel({ lastCheckedAt: Date.now() })] })
@@ -216,6 +227,30 @@ describe('BuildOverview — ComfyUI card', () => {
     expect(w.emitted('action')).toEqual([[switchChannel]])
   })
 
+  it('keeps saying Installing… when another channel is picked during an install, with its switch still there', async () => {
+    const w = mountOverview({
+      installation: { ...INSTALL, status: 'installing' },
+      model: model({
+        channels: [
+          channel({}),
+          channel({
+            value: 'latest',
+            label: 'Latest',
+            description: 'Every commit',
+            actions: [switchChannel]
+          })
+        ]
+      })
+    })
+    await openMenu(w, 'build-overview-channel')
+    await select('build-overview-channel-latest')
+
+    const update = w.get('[data-testid="build-overview-update"]').text()
+    expect(update).toContain('Installing…')
+    expect(update).not.toContain('Switch to Latest')
+    expect(w.find('[data-testid="update-action-switch-channel"]').exists()).toBe(true)
+  })
+
   it('says a picked channel has no version info yet when it has nothing to run', async () => {
     const w = mountOverview()
     await openMenu(w, 'build-overview-channel')
@@ -275,14 +310,14 @@ describe('BuildOverview — facts', () => {
     ])
   })
 
-  it('shows the size on disk with the free space, and Python with its source', () => {
+  it('shows the size on disk with the free space, and the Python version without an install type', () => {
     const w = mountOverview()
     const disk = w.get('[data-testid="build-overview-disk"]').text()
     expect(disk).toContain('6.20 GB')
     expect(disk).toContain('412.00 GB free')
     const python = w.get('[data-testid="build-overview-python"]').text()
     expect(python).toContain('3.12.9')
-    expect(python).toContain('Standalone')
+    expect(python).not.toContain('Standalone')
   })
 
   it('opens the build folder from the Location row', async () => {
