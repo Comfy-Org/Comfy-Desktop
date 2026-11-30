@@ -110,7 +110,7 @@ describe('buildSettingsSections', () => {
 
     expect(field()).toEqual({
       id: 'startPage',
-      label: 'Open Desktop on',
+      label: 'Start page',
       type: 'select',
       value: 'home',
       options: [

@@ -398,7 +398,7 @@
   "homeTour": {
     "buildsIntro": {
       "title": "Builds run ComfyUI",
-      "body": "A build is a copy of ComfyUI that you can open. Most people need only one."
+      "body": "A build is a ComfyUI install. You can have multiple builds from the official release, add an existing local install, or download a managed build from your enterprise workspace."
     },
     "buildsRenamed": {
       "title": "Instances are now builds",
@@ -1071,7 +1071,7 @@
     "autoInstallUpdates": "Automatically install Desktop updates",
     "appBehavior": "App behavior",
     "generalSection": "General",
-    "startPage": "Open Desktop on",
+    "startPage": "Start page",
     "startPageDescription": "The page a new Desktop window opens on.",
     "confirmBeforeClosingWindow": "Confirm before closing a window",
     "confirmBeforeClosingWindowDescription": "Ask before closing a window when that stops ComfyUI or quits Comfy Desktop.",
