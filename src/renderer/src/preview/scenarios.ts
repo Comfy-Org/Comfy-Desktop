@@ -69,7 +69,14 @@ function installThatDropsTheConnection(
       text: "ERROR: ConnectionResetError(54, 'Connection reset by peer')\npip exited with code 2\n"
     })
     const build = bridge.installations.find((inst) => inst.id === installationId)
-    if (build) Object.assign(build, { status: 'failed', statusTag: INSTALL_FAILED_TAG })
+    if (build) {
+      Object.assign(build, {
+        status: 'failed',
+        statusTag: INSTALL_FAILED_TAG,
+        installFailureSaved: true
+      })
+    }
+    bridge.reply({ getInstallFailure: async () => SAVED_INSTALL_FAILURE })
     bridge.emit('onInstallationsChanged')
     return { ok: false, message: 'pip exited with code 2' } as never
   }
@@ -81,25 +88,26 @@ const INSTALL_FAILED_TAG = {
   detail: "This build's install didn't finish. Open it to see why and try again."
 }
 
+const SAVED_INSTALL_FAILURE = {
+  message: 'pip exited with code 2',
+  steps: INSTALL_STEPS,
+  failedPhase: 'setup',
+  log: "[download] Downloading the ComfyUI bundle\n[extract] Unpacking the download\n[setup] Creating the Python environment\nERROR: ConnectionResetError(54, 'Connection reset by peer')\npip exited with code 2\n",
+  at: Date.parse('2026-11-26T15:24:10.000Z')
+}
+
 const FAILED_BUILD_NAME = 'Surface build'
 
 function failedBuildSeed(machine: PreviewMachine): BridgeSeed {
   const failed = localBuild(machine, {
     name: FAILED_BUILD_NAME,
     status: 'failed',
-    statusTag: INSTALL_FAILED_TAG
+    statusTag: INSTALL_FAILED_TAG,
+    installFailureSaved: true
   })
   return {
     installations: [failed, ...everydayBuilds(machine)],
-    replies: {
-      getInstallFailure: async () => ({
-        message: 'pip exited with code 2',
-        steps: INSTALL_STEPS,
-        failedPhase: 'setup',
-        log: "[download] Downloading the ComfyUI bundle\n[extract] Unpacking the download\n[setup] Creating the Python environment\nERROR: ConnectionResetError(54, 'Connection reset by peer')\npip exited with code 2\n",
-        at: Date.parse('2026-11-26T15:24:10.000Z')
-      })
-    }
+    replies: { getInstallFailure: async () => SAVED_INSTALL_FAILURE }
   }
 }
 

@@ -57,10 +57,19 @@ import { startFirstBuildWithDesktop } from '../firstBuildAutoStart'
 import { seedNewInstallComfySettings } from '../newInstallSettings'
 import {
   clearInstallFailure,
+  hasInstallFailure,
   readInstallFailure,
   saveInstallFailure,
   trackInstallFailure
 } from '../installFailureRecord'
+import {
+  FolderNotOwnedError,
+  discardFailedInstall,
+  restoreFailedInstall,
+  setAsideFailedInstall
+} from '../failedInstallFolder'
+
+type InstallResult = { ok: boolean; message?: string; navigate?: string; cancelled?: boolean }
 
 function _kickReleaseCachePrewarm(allInstalls: InstallationRecord[]): void {
   void runStartupReleaseChecks(allInstalls, {
@@ -105,6 +114,7 @@ export function enrichInstallationsForRenderer(allInstalls: InstallationRecord[]
             style: 'danger',
             detail: withInstallPath(i18n.t('errors.installDirNotFound'))
           }
+    const installFailureSaved = inst.status === 'failed' && hasInstallFailure(inst.id)
     const statusTag =
       inst.status === 'partial-delete'
         ? {
@@ -116,7 +126,9 @@ export function enrichInstallationsForRenderer(allInstalls: InstallationRecord[]
           ? {
               label: i18n.t('errors.installFailed'),
               style: 'danger',
-              detail: i18n.t('errors.installFailedDetail')
+              detail: installFailureSaved
+                ? i18n.t('errors.installFailedRetryDetail')
+                : i18n.t('errors.installFailedDetail')
             }
           : dirUnavailable
             ? dirUnavailableTag
@@ -142,7 +154,8 @@ export function enrichInstallationsForRenderer(allInstalls: InstallationRecord[]
       savesToSharedOutput: effectiveFolder(inst, 'output')?.shared ?? true,
       ...(buildVersion ? { distributionVersion: buildVersion } : {}),
       ...(listPreview != null ? { listPreview } : {}),
-      ...(statusTag ? { statusTag } : {})
+      ...(statusTag ? { statusTag } : {}),
+      ...(installFailureSaved ? { installFailureSaved } : {})
     }
   })
   return { visible, enriched }
@@ -234,24 +247,14 @@ export function registerInstallationHandlers(): void {
     return { ok: true, entry }
   })
 
-  function ownsInstallDir(installPath: unknown, installationId: string): boolean {
-    if (typeof installPath !== 'string' || !installPath) return false
-    try {
-      return fs.readFileSync(path.join(installPath, MARKER_FILE), 'utf-8').trim() === installationId
-    } catch {
-      return false
-    }
-  }
-
-  async function runInstall(
-    event: Electron.IpcMainInvokeEvent,
+  async function whileInstallRuns(
     installationId: string,
-    express?: boolean
-  ): Promise<{ ok: boolean; message?: string; navigate?: string }> {
+    run: () => Promise<InstallResult>
+  ): Promise<InstallResult> {
     markInstallRunning(installationId)
     _broadcastToRenderer('installations-changed', {})
     try {
-      return await installInstance(event, installationId, express)
+      return await run()
     } finally {
       markInstallSettled(installationId)
       _broadcastToRenderer('installations-changed', {})
@@ -259,7 +262,7 @@ export function registerInstallationHandlers(): void {
   }
 
   ipcMain.handle('install-instance', (event, installationId: string, express?: boolean) =>
-    runInstall(event, installationId, express)
+    whileInstallRuns(installationId, () => installInstance(event, installationId, { express }))
   )
 
   ipcMain.handle('get-install-failure', async (_event, installationId: string) => {
@@ -268,32 +271,77 @@ export function registerInstallationHandlers(): void {
     return readInstallFailure(installationId)
   })
 
-  ipcMain.handle('reinstall-build', async (event, installationId: string) => {
+  ipcMain.handle('reinstall-build', (event, installationId: string) =>
+    whileInstallRuns(installationId, () => retryFailedInstall(event, installationId))
+  )
+
+  async function retryFailedInstall(
+    event: Electron.IpcMainInvokeEvent,
+    installationId: string
+  ): Promise<InstallResult> {
     const inst = await installations.get(installationId)
     if (!inst) return { ok: false, message: 'Installation not found.' }
-    if (inst.status !== 'failed') {
-      return { ok: false, message: 'Only a build whose install failed can be reinstalled.' }
+    if (inst.status !== 'failed' || !hasInstallFailure(installationId)) {
+      return { ok: false, message: i18n.t('errors.retryInstallUnavailable') }
     }
     if (_operationAborts.has(installationId)) {
       return { ok: false, message: 'Another operation is already running for this installation.' }
     }
-    if (ownsInstallDir(inst.installPath, installationId)) {
+    const sendOutput = makeSendOutput(event.sender, installationId)
+
+    let setAside: string | null
+    try {
+      setAside = await setAsideFailedInstall(inst.installPath, installationId)
+    } catch (err) {
+      const message =
+        err instanceof FolderNotOwnedError
+          ? i18n.t('errors.retryInstallFolderNotOwned', { path: inst.installPath })
+          : i18n.t('errors.retryInstallMoveFailed', { message: (err as Error).message })
+      sendOutput(`${message}\n`)
+      return { ok: false, message }
+    }
+
+    await installations.update(installationId, {
+      status: 'installing',
+      comfyVersion: undefined,
+      lastSnapshot: undefined,
+      snapshotCount: undefined
+    })
+    const result = await installInstance(event, installationId, { retry: true })
+    const after = await installations.get(installationId)
+    if (after?.status === 'installed') {
+      if (setAside) discardSetAsideInBackground(setAside)
+      return result
+    }
+    if (after && after.status !== 'failed') {
+      await installations.update(installationId, { status: 'failed' })
+    }
+    if (setAside) {
       try {
-        await fs.promises.rm(inst.installPath, { recursive: true, force: true })
+        await restoreFailedInstall(inst.installPath, setAside)
       } catch (err) {
-        return { ok: false, message: (err as Error).message }
+        console.warn('[install] could not put the earlier failed install back', err)
+        const message = i18n.t('errors.retryInstallRestoreFailed', {
+          path: setAside,
+          message: (err as Error).message
+        })
+        sendOutput(`${message}\n`)
       }
     }
-    clearInstallFailure(installationId)
-    await installations.update(installationId, { status: 'installing' })
-    return runInstall(event, installationId)
-  })
+    return result
+  }
+
+  function discardSetAsideInBackground(setAside: string): void {
+    discardFailedInstall(setAside).catch((err) => {
+      console.warn('[install] could not remove the earlier failed install', setAside, err)
+    })
+  }
 
   async function installInstance(
     _event: Electron.IpcMainInvokeEvent,
     installationId: string,
-    express?: boolean
-  ): Promise<{ ok: boolean; message?: string; navigate?: string }> {
+    { express, retry }: { express?: boolean; retry?: boolean } = {}
+  ): Promise<InstallResult> {
     const inst = await installations.get(installationId)
     if (!inst) return { ok: false, message: 'Installation not found.' }
     const source = sourceMap[inst.sourceId]
@@ -314,7 +362,7 @@ export function registerInstallationHandlers(): void {
     const { sendProgress, sendOutput } = failureTracker
 
     const priorComfyVersion = inst.comfyVersion as ComfyVersion | undefined
-    const isComfyUpdate = priorComfyVersion != null
+    const isComfyUpdate = !retry && priorComfyVersion != null
 
     if (source.install) {
       if (!isComfyUpdate) {
@@ -322,8 +370,6 @@ export function registerInstallationHandlers(): void {
           first_local_install_dispatched_at: new Date().toISOString()
         })
       }
-      fs.mkdirSync(inst.installPath, { recursive: true })
-      fs.writeFileSync(path.join(inst.installPath, MARKER_FILE), installationId)
       if (source.installSteps) {
         const steps = source.installSteps(inst)
         if (inst.pendingSnapshotRestore) {
@@ -346,6 +392,8 @@ export function registerInstallationHandlers(): void {
         settings.get('maxCachedDownloads') as number
       )
       try {
+        fs.mkdirSync(inst.installPath, { recursive: true })
+        fs.writeFileSync(path.join(inst.installPath, MARKER_FILE), installationId)
         await source.install(inst, {
           sendProgress,
           sendOutput,
@@ -387,6 +435,7 @@ export function registerInstallationHandlers(): void {
         _operationAborts.delete(installationId)
         abortModelStaging(installationId)
         if (abort.signal.aborted) {
+          if (retry) return { ok: false, cancelled: true }
           if (isComfyUpdate) {
             mainTelemetry.emit('comfy.desktop.comfyui.update.applied', {
               installation_id: installationId,

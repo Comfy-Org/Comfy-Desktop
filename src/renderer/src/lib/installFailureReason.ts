@@ -1,7 +1,8 @@
-export type InstallFailureCause = 'network' | 'disk' | 'permission' | 'unknown'
+export type InstallFailureCause = 'network' | 'disk' | 'locked' | 'permission' | 'unknown'
 
 const CAUSE_PATTERNS: ReadonlyArray<readonly [InstallFailureCause, RegExp]> = [
   ['disk', /ENOSPC|No space left on device|not enough (disk )?space|disk is full/i],
+  ['locked', /EBUSY|resource busy or locked|being used by another process|WinError 32/i],
   ['permission', /EACCES|EPERM|Access is denied|Permission denied|Operation not permitted/i],
   [
     'network',

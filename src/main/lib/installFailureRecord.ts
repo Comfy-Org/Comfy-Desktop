@@ -55,10 +55,10 @@ export function trackInstallFailure(
 export function saveInstallFailure(
   installationId: string,
   failure: InstallFailure,
-  dir: string = getAppLogDir()
+  dir?: string
 ): void {
   try {
-    const file = failureFile(installationId, dir)
+    const file = failureFile(installationId, dir ?? getAppLogDir())
     fs.mkdirSync(path.dirname(file), { recursive: true })
     fs.writeFileSync(file, JSON.stringify(failure))
   } catch (err) {
@@ -66,13 +66,10 @@ export function saveInstallFailure(
   }
 }
 
-export function readInstallFailure(
-  installationId: string,
-  dir: string = getAppLogDir()
-): InstallFailure | null {
+export function readInstallFailure(installationId: string, dir?: string): InstallFailure | null {
   try {
     const parsed = JSON.parse(
-      fs.readFileSync(failureFile(installationId, dir), 'utf-8')
+      fs.readFileSync(failureFile(installationId, dir ?? getAppLogDir()), 'utf-8')
     ) as Partial<InstallFailure>
     if (typeof parsed.message !== 'string' || typeof parsed.log !== 'string') return null
     return {
@@ -87,8 +84,16 @@ export function readInstallFailure(
   }
 }
 
-export function clearInstallFailure(installationId: string, dir: string = getAppLogDir()): void {
+export function hasInstallFailure(installationId: string, dir?: string): boolean {
   try {
-    fs.rmSync(failureFile(installationId, dir), { force: true })
+    return fs.existsSync(failureFile(installationId, dir ?? getAppLogDir()))
+  } catch {
+    return false
+  }
+}
+
+export function clearInstallFailure(installationId: string, dir?: string): void {
+  try {
+    fs.rmSync(failureFile(installationId, dir ?? getAppLogDir()), { force: true })
   } catch {}
 }

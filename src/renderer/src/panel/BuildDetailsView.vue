@@ -83,7 +83,9 @@ const metaLine = computed(() =>
 )
 
 const failure = computed(() => buildFailure(installation, sessionStore, progressStore, t))
-const installFailed = computed(() => installation.status === 'failed')
+const installFailed = computed(
+  () => installation.status === 'failed' && !!installation.installFailureSaved
+)
 const opensStartLogs = computed(
   () => failure.value?.kind === 'didnt-start' && launchFailed(progressStore, installation.id)
 )
@@ -97,7 +99,7 @@ const startNotice = computed(() => {
   if (installFailed.value) {
     return {
       title: t('installProgress.failedTitle'),
-      reason: installation.statusTag?.detail ?? ''
+      reason: ''
     }
   }
   const kind = failure.value?.kind

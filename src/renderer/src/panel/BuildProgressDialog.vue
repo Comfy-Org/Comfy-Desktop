@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   ArrowLeft,
@@ -82,14 +82,17 @@ const video = `./build-progress/${
 const videoReady = ref(false)
 
 const savedFailure = ref<InstallFailure | null>(null)
-onMounted(async () => {
-  if (op.value || build.value?.status !== 'failed') return
+const savedFailureLoaded = ref(false)
+
+async function loadSavedFailure(): Promise<void> {
   try {
     savedFailure.value = await window.api.getInstallFailure(installationId)
   } catch {
     savedFailure.value = null
+  } finally {
+    savedFailureLoaded.value = true
   }
-})
+}
 
 function savedFailureSteps(saved: InstallFailure): StepRow[] {
   const failedIndex = saved.steps.findIndex((step) => step.phase === saved.failedPhase)
@@ -175,14 +178,30 @@ watch(
   { immediate: true }
 )
 const installFailed = computed(() =>
-  op.value
-    ? failed.value && !launching.value && lastKind.value === 'install'
-    : savedFailure.value !== null
+  op.value ? failed.value && op.value.opKind === 'install' : build.value?.status === 'failed'
+)
+watch(
+  installFailed,
+  (nowFailed) => {
+    if (nowFailed) void loadSavedFailure()
+  },
+  { immediate: true }
+)
+const canRetryInstall = computed(() => installFailed.value && savedFailure.value !== null)
+const noFailureDetails = computed(
+  () => !op.value && savedFailureLoaded.value && savedFailure.value === null
 )
 const failureMessage = computed(() => op.value?.error ?? savedFailure.value?.message ?? '')
-const failureReason = computed(() =>
-  installFailed.value ? t(installFailureReasonKey(failureMessage.value, logText.value)) : ''
-)
+const failureReason = computed(() => {
+  if (!installFailed.value) return ''
+  if (noFailureDetails.value) return t('installProgress.failedReason.noLogs')
+  if (!op.value && !savedFailure.value) return ''
+  return t(installFailureReasonKey(failureMessage.value, logText.value))
+})
+const emptyLogText = computed(() => {
+  if (!installFailed.value) return t('installProgress.starting')
+  return op.value || savedFailureLoaded.value ? t('installProgress.noLogsSaved') : ''
+})
 const hasCloudBuild = computed(() =>
   installationStore.installations.some(
     (inst) => inst.sourceId === 'cloud' || inst.sourceCategory === 'cloud'
@@ -200,7 +219,7 @@ const title = computed(() => {
   if (failed.value) return t('workingProgress.failedTitle', { task: task.value })
   return lastKind.value === 'update' ? t('updateProgress.status') : task.value
 })
-const canCancel = computed(() => progress.value?.cancellable !== false)
+const canCancel = computed(() => !!progress.value && progress.value.cancellable !== false)
 const cancelLabel = computed(() =>
   launching.value ? t('common.cancel') : t(cancelConfirmKey(lastKind.value))
 )
@@ -390,7 +409,7 @@ async function cancel(): Promise<void> {
             tabindex="0"
             data-testid="build-progress-logs"
             @scroll="followLogsWhileAtNewestLine"
-            >{{ logText || t('installProgress.starting') }}</pre>
+            >{{ logText || emptyLogText }}</pre>
           <Button
             v-if="installFailed && logsOpen && logText"
             type="button"
@@ -435,6 +454,7 @@ async function cancel(): Promise<void> {
               {{ t('installProgress.useCloudInstead') }}
             </Button>
             <Button
+              v-if="canRetryInstall"
               type="button"
               variant="inverted"
               size="unset"

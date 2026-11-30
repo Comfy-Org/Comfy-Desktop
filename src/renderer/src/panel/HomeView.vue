@@ -104,7 +104,7 @@ const narrowBuildIds = computed(() => {
 function openBuild(build: Installation): void {
   if (build.statusTag?.style !== 'danger' && opensWhenReady.openWhenReady(build)) return
   opensWhenReady.forget()
-  if (build.status === 'failed') viewBuildLogs(build.id)
+  if (build.status === 'failed' && build.installFailureSaved) viewBuildLogs(build.id)
   else if (build.statusTag?.style === 'danger') emit('open-build', build)
   else if (launchFailed(progressStore, build.id)) viewBuildLogs(build.id)
   else emit('pick', build)

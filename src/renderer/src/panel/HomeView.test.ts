@@ -3,7 +3,9 @@ import { userEvent } from 'vitest/browser'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
+import { defineComponent, h } from 'vue'
 import HomeView from './HomeView.vue'
+import { provideBuildLogs } from '../composables/useBuildProgress'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
 import { useProgressStore } from '../stores/progressStore'
 import { useAuthStore } from '../stores/authStore'
@@ -1027,5 +1029,55 @@ describe('Home build auto start', () => {
     expect(statusOf(wrapper, OLDEST.id)).not.toContain('Auto start')
     expect(startingWithDesktop(wrapper)).toEqual([])
     expect(setSetting).not.toHaveBeenCalledWith('autoLaunchOnStartup', expect.anything())
+  })
+})
+
+describe('Home build whose install failed', () => {
+  const FAILED_TAG = { style: 'danger', label: 'Install failed' }
+
+  async function clickFailedBuild(failed: Installation) {
+    const viewLogs = vi.fn()
+    const openBuild = vi.fn()
+    getInstallations.mockResolvedValue([failed])
+    const Host = defineComponent({
+      setup() {
+        provideBuildLogs(viewLogs)
+        return () => h(HomeView, { onOpenBuild: openBuild })
+      }
+    })
+    const wrapper = mount(Host, { attachTo: document.body })
+    mounted.push(wrapper)
+    await flushPromises()
+    await wrapper.get('[data-testid="home-build-open"]').trigger('click')
+    return { viewLogs, openBuild }
+  }
+
+  it('opens why it failed when Desktop saved the failure', async () => {
+    const failed = build({
+      id: 'failed',
+      name: 'Surface build',
+      status: 'failed',
+      statusTag: FAILED_TAG,
+      installFailureSaved: true
+    })
+
+    const { viewLogs, openBuild } = await clickFailedBuild(failed)
+
+    expect(viewLogs).toHaveBeenCalledWith('failed')
+    expect(openBuild).not.toHaveBeenCalled()
+  })
+
+  it('opens the build page when nothing was saved, as before', async () => {
+    const failed = build({
+      id: 'failed',
+      name: 'Old build',
+      status: 'failed',
+      statusTag: FAILED_TAG
+    })
+
+    const { viewLogs, openBuild } = await clickFailedBuild(failed)
+
+    expect(viewLogs).not.toHaveBeenCalled()
+    expect(openBuild).toHaveBeenCalledWith(expect.objectContaining({ id: 'failed' }))
   })
 })

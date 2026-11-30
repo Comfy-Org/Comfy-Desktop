@@ -129,6 +129,7 @@ export interface Installation {
   workspaceId?: string
   version?: string
   statusTag?: { style: string; label: string; version?: string; detail?: string }
+  installFailureSaved?: boolean
   seen?: boolean
   listPreview?: string
   launchMode?: string

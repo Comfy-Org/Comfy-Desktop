@@ -11,6 +11,11 @@ describe('installFailureCause', () => {
     ['OSError: [Errno 28] No space left on device', 'disk'],
     ["EPERM: operation not permitted, rename 'C:\\ComfyUI\\python'", 'permission'],
     ['PermissionError: [WinError 5] Access is denied', 'permission'],
+    ["EBUSY: resource busy or locked, rename 'C:\\ComfyUI'", 'locked'],
+    [
+      'PermissionError: [WinError 32] The process cannot access the file because it is being used by another process',
+      'locked'
+    ],
     ['pip exited with code 1', 'unknown']
   ] as const)('reads %j as %s', (line, cause) => {
     expect(installFailureCause('', line)).toBe(cause)

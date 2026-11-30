@@ -3,7 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { stubWindowApi } from '../lib/stubWindowApi'
 import { useProgressStore } from '../stores/progressStore'
-import type { ActionResult, ProgressData } from '../types/ipc'
+import type { ActionResult, InstallFailure, ProgressData } from '../types/ipc'
 import {
   AGENT_REQUIREMENTS_PHASE,
   FRONTEND_RESTORE_PHASE,
@@ -38,6 +38,15 @@ let progress: (data: Partial<ProgressData>) => void = () => {}
 let output: (text: string) => void = () => {}
 let settle: (result: ActionResult) => void = () => {}
 let startedElsewhere: () => void = () => {}
+const getInstallFailure = vi.fn<(installationId: string) => Promise<InstallFailure | null>>()
+
+const SAVED_FAILURE: InstallFailure = {
+  message: 'pip exited with code 2',
+  steps: STEPS,
+  failedPhase: 'setup',
+  log: "ERROR: ConnectionResetError(54, 'Connection reset by peer')\n",
+  at: 1
+}
 
 beforeEach(() => {
   setActivePinia(createPinia())
@@ -62,11 +71,13 @@ beforeEach(() => {
     stopComfyUI: vi.fn(async () => {}),
     getCloudFreeRunsEnabled: vi.fn(async () => true),
     getCloudUserTier: vi.fn(async () => 'free'),
-    getInstallations: vi.fn(async () => [{ id: 'cloud', sourceId: 'cloud', name: 'Comfy Cloud' }])
+    getInstallations: vi.fn(async () => [{ id: 'cloud', sourceId: 'cloud', name: 'Comfy Cloud' }]),
+    getInstallFailure
   })
+  getInstallFailure.mockReset().mockResolvedValue(SAVED_FAILURE)
 })
 
-async function openDialog(opKind: 'install' | 'launch' = 'install') {
+async function openDialog(opKind: 'install' | 'launch' | 'generic' = 'install') {
   const wrapper = mount(BuildProgressDialog, { props: { installationId: ID } })
   useProgressStore().startOperation({
     installationId: ID,
@@ -190,12 +201,21 @@ describe('BuildProgressDialog', () => {
       expect(writeText).toHaveBeenCalledWith(expect.stringContaining('pip exited with code 2'))
     })
 
-    it('offers Try again, which reinstalls the build', async () => {
+    it('offers Try again once Desktop has saved the failure, which reinstalls the build', async () => {
       const w = await failInstall()
 
+      expect(getInstallFailure).toHaveBeenCalledWith(ID)
       await w.get('[data-testid="build-progress-reinstall"]').trigger('click')
       expect(w.emitted('reinstall')).toHaveLength(1)
       expect(w.find('[data-testid="build-progress-retry"]').exists()).toBe(false)
+    })
+
+    it('offers no Try again when Desktop saved nothing it could retry', async () => {
+      getInstallFailure.mockResolvedValue(null)
+      const w = await failInstall()
+
+      expect(w.find('[data-testid="build-progress-reinstall"]').exists()).toBe(false)
+      expect(w.find('[data-testid="build-progress-back"]').exists()).toBe(true)
     })
 
     it('offers Cloud instead only when there is a Cloud build', async () => {
@@ -212,19 +232,50 @@ describe('BuildProgressDialog', () => {
     })
   })
 
+  it('shows a failed update as a failed task, never as a failed install', async () => {
+    const w = await openDialog('generic')
+    settle({ ok: false, message: 'Update process failed with exit code 1.' })
+    await flushPromises()
+
+    expect(w.find('[role="dialog"]').attributes('aria-label')).not.toBe("ComfyUI didn't install")
+    expect(w.find('[data-testid="build-progress-reinstall"]').exists()).toBe(false)
+    expect(w.find('[data-testid="build-progress-failure-reason"]').exists()).toBe(false)
+  })
+
+  it('says no logs were saved for a failed build with nothing saved, and offers no Cancel', async () => {
+    const { useInstallationStore } = await import('../stores/installationStore')
+    useInstallationStore().installations = [
+      { id: ID, sourceId: 'standalone', name: 'ComfyUI', status: 'failed' }
+    ] as never
+    getInstallFailure.mockResolvedValue(null)
+
+    const w = mount(BuildProgressDialog, { props: { installationId: ID } })
+    await flushPromises()
+
+    expect(w.find('[role="dialog"]').attributes('aria-label')).toBe("ComfyUI didn't install")
+    expect(w.get('[data-testid="build-progress-failure-reason"]').text()).toBe(
+      "This build's install didn't finish, and no logs were saved for it."
+    )
+    expect(w.get('[data-testid="build-progress-logs"]').text()).toBe(
+      'No logs were saved for this install.'
+    )
+    expect(w.find('[data-testid="build-progress-cancel"]').exists()).toBe(false)
+    expect(w.find('[data-testid="build-progress-reinstall"]').exists()).toBe(false)
+    expect(w.find('[data-testid="build-progress-copy-logs"]').exists()).toBe(false)
+  })
+
   it('shows a failure saved before Desktop restarted', async () => {
     const { useInstallationStore } = await import('../stores/installationStore')
     useInstallationStore().installations = [
       { id: ID, sourceId: 'standalone', name: 'ComfyUI', status: 'failed' }
     ] as never
-    const getInstallFailure = vi.fn(async () => ({
+    getInstallFailure.mockResolvedValue({
       message: 'No space left on device',
       steps: STEPS,
       failedPhase: 'extract',
       log: '[extract] Unpacking\nOSError: [Errno 28] No space left on device\n',
       at: 1
-    }))
-    stubWindowApi({ getInstallFailure })
+    })
 
     const w = mount(BuildProgressDialog, { props: { installationId: ID } })
     await flushPromises()

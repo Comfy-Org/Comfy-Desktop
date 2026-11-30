@@ -8,6 +8,7 @@ vi.mock('./appLog', () => ({ getAppLogDir: () => os.tmpdir() }))
 import {
   INSTALL_FAILURE_LOG_TAIL_CHARS,
   clearInstallFailure,
+  hasInstallFailure,
   readInstallFailure,
   saveInstallFailure,
   trackInstallFailure
@@ -83,9 +84,11 @@ describe('saved install failures', () => {
     }
     saveInstallFailure('build-1', failure, dir)
     expect(readInstallFailure('build-1', dir)).toEqual(failure)
+    expect(hasInstallFailure('build-1', dir)).toBe(true)
 
     clearInstallFailure('build-1', dir)
     expect(readInstallFailure('build-1', dir)).toBeNull()
+    expect(hasInstallFailure('build-1', dir)).toBe(false)
   })
 
   it('has nothing for a build that never failed', () => {
