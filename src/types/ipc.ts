@@ -1768,7 +1768,7 @@ export const RUNNING_APP_ITEM = 'running-app:'
 
 export interface TitleBarRun extends ComfyDesktopRun {
   appId: string
-  listId: number
+  lifeId: number
   appTitle: string
   picture: string | null
   buildId: string | null

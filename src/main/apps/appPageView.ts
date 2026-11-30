@@ -89,7 +89,7 @@ interface HostedPage {
   running: boolean
   finished: boolean
   runs: ComfyDesktopRun[] | null
-  runListId: number
+  runLives: Map<string, number>
   staffTitle: string | null
   fromStaffList: boolean
   openedBy: string | null
@@ -215,15 +215,18 @@ export function titleBarApps(windowKey: number): TitleBarApps {
   }
 }
 
+export interface ReportedRun extends ComfyDesktopRun {
+  lifeId: number
+}
+
 export interface ReportedRunPage {
   appId: string
   title: string
   page: WebContents
-  listId: number
-  runs: ComfyDesktopRun[]
+  runs: ReportedRun[]
 }
 
-let runListsStarted = 0
+let runLivesStarted = 0
 
 const reportedRunsListeners = new Set<(windowKey: number) => void>()
 
@@ -248,8 +251,7 @@ export function reportedRunPages(windowKey: number): ReportedRunPage[] {
         appId,
         title: titleOf(hosted, appId),
         page: hosted.view.webContents,
-        listId: hosted.runListId,
-        runs
+        runs: runs.map((run) => ({ ...run, lifeId: hosted.runLives.get(run.id) ?? 0 }))
       }
     ]
   })
@@ -617,7 +619,7 @@ function createHostedPage(
     running: false,
     finished: false,
     runs: null,
-    runListId: 0,
+    runLives: new Map(),
     staffTitle: null,
     fromStaffList: false,
     openedBy: null,
@@ -925,15 +927,32 @@ export function noteAppPageRuns(contents: WebContents, runs: unknown): void {
   if (!hosted) return
   const next = hosted.loaded ? readReportedRuns(runs) : null
   if (JSON.stringify(next) === JSON.stringify(hosted.runs)) return
-  if (next !== null && hosted.runs === null) hosted.runListId = ++runListsStarted
+  hosted.runLives = nextRunLives(hosted.runs, hosted.runLives, next)
   hosted.runs = next
   announceRunLists(hosted.windowKey)
 }
 
-export function askPageToStopRun(windowKey: number, listId: unknown, runId: unknown): void {
+const isGoing = (run: ComfyDesktopRun): boolean => run.state === 'running' || run.state === 'queued'
+
+function nextRunLives(
+  previous: ComfyDesktopRun[] | null,
+  lives: Map<string, number>,
+  next: ComfyDesktopRun[] | null
+): Map<string, number> {
+  const nextLives = new Map<string, number>()
+  for (const run of next ?? []) {
+    const before = previous?.find(({ id }) => id === run.id)
+    const sameLife = before !== undefined && (isGoing(before) || !isGoing(run))
+    nextLives.set(run.id, (sameLife ? lives.get(run.id) : undefined) ?? ++runLivesStarted)
+  }
+  return nextLives
+}
+
+export function askPageToStopRun(windowKey: number, lifeId: unknown, runId: unknown): void {
   const hosted = pagesOf(windowKey).find(
     (page) =>
-      page.runListId === listId &&
+      typeof runId === 'string' &&
+      page.runLives.get(runId) === lifeId &&
       page.runs?.some((run) => run.id === runId && run.canStop === true) === true
   )
   if (!hosted || hosted.view.webContents.isDestroyed()) return

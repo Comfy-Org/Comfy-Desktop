@@ -149,7 +149,7 @@ export type PopupSettingsTab = 'comfy' | 'directories' | 'downloads' | 'global' 
 export interface ComfyTitlePopupBridge {
   platform: NodeJS.Platform
   activate(id: string): void
-  stopRun(listId: number, runId: string): void
+  stopRun(lifeId: number, runId: string): void
   close(): void
   ready(): void
   notifyRendered(): void
@@ -433,8 +433,8 @@ const bridge: ComfyTitlePopupBridge = {
   activate: (id) => {
     ipcRenderer.send('comfy-titlepopup:item-activated', { id })
   },
-  stopRun: (listId, runId) => {
-    ipcRenderer.send('comfy-titlepopup:stop-run', listId, runId)
+  stopRun: (lifeId, runId) => {
+    ipcRenderer.send('comfy-titlepopup:stop-run', lifeId, runId)
   },
   close: () => {
     ipcRenderer.send('comfy-titlepopup:close')

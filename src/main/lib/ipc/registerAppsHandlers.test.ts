@@ -35,7 +35,6 @@ const mocks = vi.hoisted(() => ({
     appId: string
     title: string
     page: unknown
-    listId: number
     runs: unknown[]
   }[],
   reportedRunsListeners: [] as ((windowKey: number) => void)[],
@@ -653,8 +652,14 @@ describe('runs of apps kept open', () => {
   })
 
   describe('when app pages report their runs', () => {
-    const CLOUD_RUN = { id: 'c1', where: 'cloud', state: 'running', step: 'Swapping the face' }
-    const LOCAL_RUN = { id: 'l1', where: 'local', state: 'queued', ahead: 1 }
+    const CLOUD_RUN = {
+      id: 'c1',
+      lifeId: 4,
+      where: 'cloud',
+      state: 'running',
+      step: 'Swapping the face'
+    }
+    const LOCAL_RUN = { id: 'l1', lifeId: 5, where: 'local', state: 'queued', ahead: 1 }
 
     beforeEach(() => {
       mocks.running = [REMOVE_BACKGROUND, HDR]
@@ -663,10 +668,9 @@ describe('runs of apps kept open', () => {
           ...REMOVE_BACKGROUND,
           appId: REMOVE_BACKGROUND.id,
           page: {},
-          listId: 4,
           runs: [CLOUD_RUN, LOCAL_RUN]
         },
-        { ...HDR, appId: HDR.id, page: {}, listId: 5, runs: [] }
+        { ...HDR, appId: HDR.id, page: {}, runs: [] }
       ]
     })
 
@@ -676,7 +680,6 @@ describe('runs of apps kept open', () => {
       await vi.waitFor(() => expect(mocks.openRunsPopup).toHaveBeenCalledTimes(1))
       const app = {
         appId: REMOVE_BACKGROUND.id,
-        listId: 4,
         appTitle: REMOVE_BACKGROUND.title,
         picture: 'https://comfy.org/rb.webp'
       }
@@ -758,7 +761,7 @@ describe('runs of apps kept open', () => {
     })
 
     it('keeps the apps menu while no page has a run in its list', () => {
-      mocks.reportedRunPages = [{ ...HDR, appId: HDR.id, page: {}, listId: 5, runs: [] }]
+      mocks.reportedRunPages = [{ ...HDR, appId: HDR.id, page: {}, runs: [] }]
 
       clickRunningApps()
 
@@ -787,7 +790,7 @@ describe('runs of apps kept open', () => {
       const [changed] = mocks.reportedRunsListeners
       mocks.runsPopupOpen = true
       mocks.running = []
-      mocks.reportedRunPages = [{ ...HDR, appId: HDR.id, page: {}, listId: 5, runs: [] }]
+      mocks.reportedRunPages = [{ ...HDR, appId: HDR.id, page: {}, runs: [] }]
 
       changed?.(7)
 

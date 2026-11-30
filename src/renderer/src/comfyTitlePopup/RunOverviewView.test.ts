@@ -7,14 +7,14 @@ import RunOverviewView from './RunOverviewView.vue'
 import { forgetStopRequests } from './runStopRequests'
 import type { TitleBarOpenApp, TitleBarRun } from '../types/ipc'
 
-const SWAP = { listId: 1, appId: 'character-swap', appTitle: 'Character Swap', picture: null }
+const SWAP = { lifeId: 1, appId: 'character-swap', appTitle: 'Character Swap', picture: null }
 const CUTOUT = {
-  listId: 2,
+  lifeId: 2,
   appId: 'remove-background',
   appTitle: 'Remove Background',
   picture: null
 }
-const EXTEND = { listId: 3, appId: 'extend-picture', appTitle: 'Extend the Picture', picture: null }
+const EXTEND = { lifeId: 3, appId: 'extend-picture', appTitle: 'Extend the Picture', picture: null }
 const CLOUD = { where: 'cloud' as const, buildId: null, buildName: null }
 const MY_COMFY = { where: 'local' as const, buildId: 'b1', buildName: 'My ComfyUI' }
 
@@ -203,7 +203,7 @@ describe('RunOverviewView', () => {
     await stops[0]?.trigger('click')
     await stops[0]?.trigger('click')
 
-    expect(view.emitted('stop')).toEqual([[SWAP.listId, 's1']])
+    expect(view.emitted('stop')).toEqual([[SWAP.lifeId, 's1']])
     expect(view.emitted('open')).toBeUndefined()
     expect(stops[0]?.attributes('disabled')).toBeDefined()
     expect(status()).toBe('Stopping…')
@@ -387,7 +387,7 @@ describe('RunOverviewView', () => {
     }
   })
 
-  it('does not carry a Stop over to a run with the same id in a new run list', async () => {
+  it('does not carry a Stop over to a later run that reuses the id', async () => {
     vi.useFakeTimers()
     try {
       const stoppable: TitleBarRun = {
@@ -401,7 +401,7 @@ describe('RunOverviewView', () => {
       await first.get('[data-testid="run-overview-stop"]').trigger('click')
       first.unmount()
 
-      const replaced = mountOverview([{ ...stoppable, listId: 9 }])
+      const replaced = mountOverview([{ ...stoppable, lifeId: 9 }])
       const status = (): string => statusOf(replaced.get('[data-testid="run-overview-run"]'))
       expect(status()).toBe('Running')
       expect(
