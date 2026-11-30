@@ -169,12 +169,15 @@ import { useDialogs } from '../composables/useDialogs'
 import { createPinia, setActivePinia } from 'pinia'
 import PanelApp from './PanelApp.vue'
 import AppsView from './AppsView.vue'
+import { _forgetShownCatalogWorkflowsForTest } from './shownCatalogWorkflows'
 import { en } from '../lib/i18nMessages'
 import { __resetLauncherPrefsForTest } from '../composables/useLauncherPrefs'
 import { useOverlay } from '../composables/useOverlay'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
 import { PERSONAL_WORKSPACE_ID } from '../../../shared/workspaces'
 import { TELEMETRY_ACTION_EVENT_NAME, type TelemetryActionEventDetail } from '../lib/telemetry'
+import { closeDeployToCloud, openDeployToCloud } from '../composables/useDeployToCloud'
+import type { Installation } from '../types/ipc'
 
 interface InstallationLike {
   id: string
@@ -423,9 +426,12 @@ function installMockApi(initial?: {
     navigatePanel: vi.fn(),
     listHomeWorkflows: vi.fn(async () => []),
     listCatalogWorkflows: vi.fn(async () => []),
+    savedCatalogWorkflows: vi.fn(async () => null),
     openCatalogWorkflow: vi.fn(async () => true),
     listApps: vi.fn(async () => []),
     listHiddenApps: vi.fn(async () => ({ apps: [] })),
+    openHiddenAppDraft: vi.fn(async () => null),
+    openHiddenAppHubPage: vi.fn(async () => true),
     showAppPage: vi.fn(async () => 'loading'),
     captureAppPage: vi.fn(async () => null),
     getAppRuns: vi.fn(async () => []),
@@ -665,6 +671,7 @@ describe('PanelApp', () => {
     installWizardOpen.mockClear()
     createFeedbackWidget.mockClear()
     __resetLauncherPrefsForTest()
+    _forgetShownCatalogWorkflowsForTest()
     useOverlay().current.value = null
     mockModal.alert.mockReset()
     mockModal.confirm.mockReset()
@@ -1447,6 +1454,40 @@ describe('PanelApp', () => {
     await flushPromises()
   })
 
+  it('opens ComfyUI from Create in the sidebar from any page, once its build is ready', async () => {
+    mockState.installations = [SAMPLE_INSTALL]
+    const api = (window as unknown as { api: Record<string, ReturnType<typeof vi.fn>> }).api
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    const wrapper = mountPanel()
+    await flushPromises()
+    const launching = { installationId: 'test-id', installationName: 'Test Install' }
+    api.onInstanceLaunching.mock.calls.forEach(([listener]) => listener(launching))
+    await flushPromises()
+    expect(wrapper.get('[data-testid="sidebar-create"]').attributes('aria-description')).toBe(
+      "Starting… opens when it's ready"
+    )
+    expect(wrapper.get('[data-testid="sidebar-create"]').attributes('data-build-id')).toBe(
+      'test-id'
+    )
+    await wrapper.get('[data-testid="app-sidebar-assets"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="sidebar-create"]').trigger('click')
+    await flushPromises()
+    expect(api.focusComfyWindow).not.toHaveBeenCalled()
+    api.onInstanceStarted.mock.calls.forEach(([listener]) =>
+      listener({ ...launching, mode: 'console' })
+    )
+    await flushPromises()
+
+    expect(api.focusComfyWindow).toHaveBeenCalledTimes(1)
+    expect(api.focusComfyWindow).toHaveBeenCalledWith('test-id')
+    expect(wrapper.get('[data-testid="app-sidebar-assets"]').attributes('aria-current')).toBe(
+      'page'
+    )
+    expect(wrapper.get('[data-testid="sidebar-create"]').attributes('aria-current')).toBeUndefined()
+  })
+
   it('opens a build pressed on Home while it starts once it is ready, after the person moved on to Apps and Assets', async () => {
     mockState.installations = [SAMPLE_INSTALL]
     const api = (window as unknown as { api: Record<string, ReturnType<typeof vi.fn>> }).api
@@ -1457,7 +1498,7 @@ describe('PanelApp', () => {
     api.onInstanceLaunching.mock.calls.forEach(([listener]) => listener(launching))
     await flushPromises()
 
-    await wrapper.get('[data-testid="home-open-comfyui"]').trigger('click')
+    await wrapper.get('[data-testid="home-build"]').trigger('click')
     await flushPromises()
     await wrapper.get('[data-testid="app-sidebar-apps"]').trigger('click')
     await flushPromises()
@@ -1568,11 +1609,41 @@ describe('PanelApp', () => {
     mountedPanel.unmount()
   })
 
+  it('opens Workflows and Apps from their own sidebar entries, marking the one shown', async () => {
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    vi.mocked(window.api.listApps).mockResolvedValue([
+      { id: 'upscale', title: 'Upscale 4x', description: 'Enlarge a picture.', covers: [] }
+    ])
+    const wrapper = mountPanel()
+    await flushPromises()
+    const current = () =>
+      wrapper
+        .findAll('[data-testid="app-sidebar"] nav [aria-current="page"]')
+        .map((row) => row.attributes('data-testid'))
+
+    await wrapper.get('[data-testid="app-sidebar-workflows"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="workflows-view"]').isVisible()).toBe(true)
+    expect(wrapper.get('h1').text()).toBe('Workflows')
+    expect(current()).toEqual(['app-sidebar-workflows'])
+    expect(window.api.navigatePanel).toHaveBeenLastCalledWith('workflows')
+
+    await wrapper.get('[data-testid="app-sidebar-apps"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="apps-view"]').isVisible()).toBe(true)
+    expect(wrapper.get('[data-testid="app-card-upscale"]').isVisible()).toBe(true)
+    expect(current()).toEqual(['app-sidebar-apps'])
+    expect(window.api.navigatePanel).toHaveBeenLastCalledWith('apps')
+  })
+
   it('opens Apps from See all apps on Home', async () => {
     window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
     const wrapper = mountPanel()
     await flushPromises()
 
+    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
     await wrapper.get('[data-testid="home-see-all-apps"]').trigger('click')
     await flushPromises()
 
@@ -1734,6 +1805,7 @@ describe('PanelApp', () => {
 
     await wrapper.get('[data-testid="app-sidebar-home"]').trigger('click')
     await flushPromises()
+    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
     await wrapper.get('[data-testid="home-carousel-card"][aria-current="true"]').trigger('click')
     await vi.waitFor(() => expect(dialogButton('base-alert-cancel')).not.toBeNull())
     dialogButton('base-alert-cancel')!.click()
@@ -1894,6 +1966,516 @@ describe('PanelApp', () => {
     await vi.waitFor(() =>
       expect(wrapper.get('[data-testid="app-page-host"]').attributes('aria-label')).toBe('Relight')
     )
+  })
+
+  it('asks before opening the draft page of a staff app with no page on comfy.org, then opens it', async () => {
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    vi.mocked(window.api.listHiddenApps).mockResolvedValue({
+      apps: [{ ...RELIGHT_STAFF_APP, page: 'missing', opens: 'draft' }]
+    })
+    vi.mocked(window.api.openHiddenAppDraft).mockResolvedValue({
+      kind: 'ask',
+      appId: 'draft-pr445-relight-0a1b2c3d',
+      token: 'question-7',
+      title: 'Open a draft app from comfy-website-preview-pr-445.vercel.app?',
+      message: '"Relight". It is not published, and it runs with your Comfy Cloud account.'
+    })
+    vi.mocked(window.api.acceptDraftApp).mockResolvedValue({
+      kind: 'open',
+      card: { id: 'draft-pr445-relight-0a1b2c3d', title: 'Relight', description: '', covers: [] }
+    })
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('[data-testid="app-sidebar-staff-apps"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="staff-app-card-relight"]').trigger('click')
+    const open = await vi.waitFor(() => {
+      const action = document.querySelector<HTMLElement>(
+        '[role="alertdialog"] [data-testid="base-alert-action"]'
+      )
+      if (!action) throw new Error('The draft app question is not open yet')
+      return action
+    })
+
+    expect(window.api.openHiddenAppDraft).toHaveBeenCalledExactlyOnceWith('relight')
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
+      'Open a draft app from comfy-website-preview-pr-445.vercel.app?'
+    )
+    expect(window.api.acceptDraftApp).not.toHaveBeenCalled()
+    expect(window.api.showAppPage).not.toHaveBeenCalled()
+    open.click()
+    await flushPromises()
+
+    expect(window.api.acceptDraftApp).toHaveBeenCalledExactlyOnceWith('question-7')
+    await vi.waitFor(() =>
+      expect(wrapper.get('[data-testid="app-page-host"]').attributes('aria-label')).toBe('Relight')
+    )
+    wrapper.unmount()
+  })
+
+  it('keeps Development selected while a draft opened from it is open, and goes back to Development', async () => {
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    vi.mocked(window.api.listApps).mockResolvedValue([
+      { id: 'upscale', title: 'Upscale 4x', description: 'Enlarge a picture.', covers: [] }
+    ])
+    vi.mocked(window.api.listHiddenApps).mockResolvedValue({
+      apps: [{ ...RELIGHT_STAFF_APP, page: 'missing', opens: 'draft' }]
+    })
+    vi.mocked(window.api.openHiddenAppDraft).mockResolvedValue({
+      kind: 'ask',
+      appId: 'draft-pr445-relight-0a1b2c3d',
+      token: 'question-7',
+      title: 'Open a draft app from comfy-website-preview-pr-445.vercel.app?',
+      message: '"Relight". It is not published, and it runs with your Comfy Cloud account.'
+    })
+    vi.mocked(window.api.acceptDraftApp).mockResolvedValue({
+      kind: 'open',
+      card: { id: 'draft-pr445-relight-0a1b2c3d', title: 'Relight', description: '', covers: [] }
+    })
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('[data-testid="app-sidebar-staff-apps"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="staff-app-card-relight"]').trigger('click')
+    const open = await vi.waitFor(() => {
+      const action = document.querySelector<HTMLElement>(
+        '[role="alertdialog"] [data-testid="base-alert-action"]'
+      )
+      if (!action) throw new Error('The draft app question is not open yet')
+      return action
+    })
+    open.click()
+    await vi.waitFor(() =>
+      expect(wrapper.get('[data-testid="app-page-host"]').attributes('aria-label')).toBe('Relight')
+    )
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="app-sidebar-staff-apps"]').attributes('aria-current')).toBe(
+      'page'
+    )
+    expect(
+      wrapper.get('[data-testid="app-sidebar-apps"]').attributes('aria-current')
+    ).toBeUndefined()
+
+    await goBackToAllAppsFromThePage()
+
+    expect(wrapper.find('[data-testid="app-page-host"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="staff-apps-view"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="apps-view"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="app-sidebar-staff-apps"]').attributes('aria-current')).toBe(
+      'page'
+    )
+    wrapper.unmount()
+  })
+
+  const RELIGHT_DRAFT_CARD = {
+    id: 'draft-pr445-relight-0a1b2c3d',
+    title: 'Relight',
+    description: '',
+    covers: []
+  }
+
+  async function openTheRelightDraftFromDevelopment(): Promise<ReturnType<typeof mountPanel>> {
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    vi.mocked(window.api.listApps).mockResolvedValue([RELIGHT_DRAFT_CARD])
+    vi.mocked(window.api.listHiddenApps).mockResolvedValue({
+      apps: [{ ...RELIGHT_STAFF_APP, page: 'missing', opens: 'draft' }]
+    })
+    vi.mocked(window.api.openHiddenAppDraft).mockResolvedValue({
+      kind: 'ask',
+      appId: RELIGHT_DRAFT_CARD.id,
+      token: 'question-7',
+      title: 'Open a draft app from comfy-website-preview-pr-445.vercel.app?',
+      message: '"Relight". It is not published, and it runs with your Comfy Cloud account.'
+    })
+    vi.mocked(window.api.acceptDraftApp).mockResolvedValue({
+      kind: 'open',
+      card: { ...RELIGHT_DRAFT_CARD }
+    })
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('[data-testid="app-sidebar-staff-apps"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="staff-app-card-relight"]').trigger('click')
+    const open = await vi.waitFor(() => {
+      const action = document.querySelector<HTMLElement>(
+        '[role="alertdialog"] [data-testid="base-alert-action"]'
+      )
+      if (!action) throw new Error('The draft app question is not open yet')
+      return action
+    })
+    open.click()
+    await vi.waitFor(() =>
+      expect(wrapper.get('[data-testid="app-page-host"]').attributes('aria-label')).toBe('Relight')
+    )
+    await flushPromises()
+    return wrapper
+  }
+
+  function expectAppsSelected(wrapper: ReturnType<typeof mountPanel>): void {
+    expect(wrapper.get('[data-testid="app-sidebar-apps"]').attributes('aria-current')).toBe('page')
+    expect(
+      wrapper.get('[data-testid="app-sidebar-staff-apps"]').attributes('aria-current')
+    ).toBeUndefined()
+  }
+
+  async function expectBackGoesToApps(wrapper: ReturnType<typeof mountPanel>): Promise<void> {
+    await goBackToAllAppsFromThePage()
+    expect(wrapper.find('[data-testid="app-page-host"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="apps-view"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="staff-apps-view"]').exists()).toBe(false)
+    expectAppsSelected(wrapper)
+  }
+
+  it('goes back to Apps when a draft opened from Development is opened again from Home', async () => {
+    const wrapper = await openTheRelightDraftFromDevelopment()
+    await wrapper.get('[data-testid="app-sidebar-home"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="home-carousel-card"][aria-current="true"]').trigger('click')
+    await vi.waitFor(() =>
+      expect(wrapper.get('[data-testid="app-page-host"]').attributes('aria-label')).toBe('Relight')
+    )
+    await flushPromises()
+
+    expectAppsSelected(wrapper)
+    await expectBackGoesToApps(wrapper)
+    wrapper.unmount()
+  })
+
+  it('goes back to Apps when a draft opened from Development is opened again from Apps', async () => {
+    const wrapper = await openTheRelightDraftFromDevelopment()
+    await goBackToAllAppsFromThePage()
+    expect(wrapper.find('[data-testid="staff-apps-view"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="app-sidebar-apps"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.get(`[data-testid="app-card-${RELIGHT_DRAFT_CARD.id}"]`).trigger('click')
+    await vi.waitFor(() =>
+      expect(wrapper.get('[data-testid="app-page-host"]').attributes('aria-label')).toBe('Relight')
+    )
+    await flushPromises()
+
+    expectAppsSelected(wrapper)
+    await expectBackGoesToApps(wrapper)
+    wrapper.unmount()
+  })
+
+  it('keeps Development when the person returns to a draft opened from it from the sidebar', async () => {
+    const wrapper = await openTheRelightDraftFromDevelopment()
+    await wrapper.get('[data-testid="app-sidebar-home"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="app-sidebar-app-in-progress"]').trigger('click')
+    await vi.waitFor(() =>
+      expect(wrapper.get('[data-testid="app-page-host"]').attributes('aria-label')).toBe('Relight')
+    )
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="app-sidebar-staff-apps"]').attributes('aria-current')).toBe(
+      'page'
+    )
+    await goBackToAllAppsFromThePage()
+    expect(wrapper.find('[data-testid="staff-apps-view"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="apps-view"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('shows why when Desktop refuses to open the draft, and opens nothing', async () => {
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    vi.mocked(window.api.listHiddenApps).mockResolvedValue({
+      apps: [{ ...RELIGHT_STAFF_APP, page: 'missing', opens: 'draft' }]
+    })
+    vi.mocked(window.api.openHiddenAppDraft).mockResolvedValue({
+      kind: 'refused',
+      title: 'Draft apps are for Comfy staff',
+      message: 'Sign in to Comfy Desktop with your @comfy.org account.'
+    })
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('[data-testid="app-sidebar-staff-apps"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="staff-app-card-relight"]').trigger('click')
+    await vi.waitFor(() =>
+      expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
+        'Draft apps are for Comfy staff'
+      )
+    )
+
+    expect(window.api.acceptDraftApp).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="app-page-host"]').exists()).toBe(false)
+    document
+      .querySelector<HTMLElement>('[role="alertdialog"] [data-testid="base-alert-action"]')!
+      .click()
+    await flushPromises()
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('opens the Hub page of a Hub-only staff app in the browser, and stays on Development', async () => {
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    vi.mocked(window.api.listHiddenApps).mockResolvedValue({
+      apps: [{ ...RELIGHT_STAFF_APP, reasons: ['hub_only'], page: 'missing', opens: 'hub' }]
+    })
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('[data-testid="app-sidebar-staff-apps"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="staff-app-card-relight"]').trigger('click')
+    await flushPromises()
+
+    expect(window.api.openHiddenAppHubPage).toHaveBeenCalledExactlyOnceWith('relight')
+    expect(window.api.openHiddenAppDraft).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="app-page-host"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="staff-apps-view"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('says the Hub page could not open when Desktop could not open it', async () => {
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    vi.mocked(window.api.listHiddenApps).mockResolvedValue({
+      apps: [{ ...RELIGHT_STAFF_APP, reasons: ['hub_only'], page: 'missing', opens: 'hub' }]
+    })
+    vi.mocked(window.api.openHiddenAppHubPage).mockResolvedValue(false)
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('[data-testid="app-sidebar-staff-apps"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="staff-app-card-relight"]').trigger('click')
+    await vi.waitFor(() =>
+      expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
+        "Couldn't open this Hub page"
+      )
+    )
+
+    expect(window.api.openHiddenAppHubPage).toHaveBeenCalledExactlyOnceWith('relight')
+    expect(wrapper.find('[data-testid="staff-apps-view"]').exists()).toBe(true)
+    document
+      .querySelector<HTMLElement>('[role="alertdialog"] [data-testid="base-alert-action"]')!
+      .click()
+    await flushPromises()
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('says the Hub page could not open when asking Desktop to open it fails', async () => {
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    vi.mocked(window.api.listHiddenApps).mockResolvedValue({
+      apps: [{ ...RELIGHT_STAFF_APP, reasons: ['hub_only'], page: 'missing', opens: 'hub' }]
+    })
+    vi.mocked(window.api.openHiddenAppHubPage).mockRejectedValue(new Error('IPC failed'))
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('[data-testid="app-sidebar-staff-apps"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="staff-app-card-relight"]').trigger('click')
+    await vi.waitFor(() =>
+      expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
+        "Couldn't open this Hub page"
+      )
+    )
+
+    expect(window.api.openHiddenAppHubPage).toHaveBeenCalledExactlyOnceWith('relight')
+    expect(wrapper.find('[data-testid="staff-apps-view"]').exists()).toBe(true)
+    document
+      .querySelector<HTMLElement>('[role="alertdialog"] [data-testid="base-alert-action"]')!
+      .click()
+    await flushPromises()
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('leaves a newer draft question open when the Hub page fails to open late', async () => {
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    vi.mocked(window.api.listHiddenApps).mockResolvedValue({
+      apps: [
+        { ...RELIGHT_STAFF_APP, reasons: ['hub_only'], page: 'missing', opens: 'hub' },
+        {
+          id: 'sketch',
+          title: 'Sketch',
+          description: 'Turn a photo into a drawing.',
+          covers: [],
+          reasons: ['off' as const],
+          page: 'missing' as const,
+          opens: 'draft' as const
+        }
+      ]
+    })
+    let finishOpeningHubPage!: (opened: boolean) => void
+    vi.mocked(window.api.openHiddenAppHubPage).mockReturnValue(
+      new Promise<boolean>((resolve) => {
+        finishOpeningHubPage = resolve
+      })
+    )
+    vi.mocked(window.api.openHiddenAppDraft).mockResolvedValue({
+      kind: 'ask',
+      appId: 'draft-pr450-sketch-4e5f6a7b',
+      token: 'question-8',
+      title: 'Open a draft app from comfy-website-preview-pr-450.vercel.app?',
+      message: '"Sketch". It is not published, and it runs with your Comfy Cloud account.'
+    })
+    vi.mocked(window.api.acceptDraftApp).mockResolvedValue({
+      kind: 'open',
+      card: { id: 'draft-pr450-sketch-4e5f6a7b', title: 'Sketch', description: '', covers: [] }
+    })
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('[data-testid="app-sidebar-staff-apps"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="staff-app-card-relight"]').trigger('click')
+    await wrapper.get('[data-testid="staff-app-card-sketch"]').trigger('click')
+    await vi.waitFor(() =>
+      expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
+        'comfy-website-preview-pr-450.vercel.app'
+      )
+    )
+    finishOpeningHubPage(false)
+    await flushPromises()
+
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
+      'comfy-website-preview-pr-450.vercel.app'
+    )
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).not.toContain(
+      "Couldn't open this Hub page"
+    )
+    document
+      .querySelector<HTMLElement>('[role="alertdialog"] [data-testid="base-alert-action"]')!
+      .click()
+    await vi.waitFor(() =>
+      expect(wrapper.get('[data-testid="app-page-host"]').attributes('aria-label')).toBe('Sketch')
+    )
+    expect(window.api.acceptDraftApp).toHaveBeenCalledExactlyOnceWith('question-8')
+    wrapper.unmount()
+  })
+
+  const SKETCH_STAFF_APP = {
+    id: 'sketch',
+    title: 'Sketch',
+    description: 'Turn a photo into a drawing.',
+    covers: [],
+    reasons: ['off' as const],
+    page: 'missing' as const,
+    opens: 'draft' as const
+  }
+
+  const RELIGHT_DRAFT_QUESTION = {
+    kind: 'ask' as const,
+    appId: 'draft-pr445-relight-0a1b2c3d',
+    token: 'question-7',
+    title: 'Open a draft app from comfy-website-preview-pr-445.vercel.app?',
+    message: '"Relight". It is not published, and it runs with your Comfy Cloud account.'
+  }
+
+  function holdTheRelightDraftLookup(): (request: typeof RELIGHT_DRAFT_QUESTION) => void {
+    let finishRelightLookup!: (request: typeof RELIGHT_DRAFT_QUESTION) => void
+    const relightLookup = new Promise<typeof RELIGHT_DRAFT_QUESTION>((resolve) => {
+      finishRelightLookup = resolve
+    })
+    vi.mocked(window.api.openHiddenAppDraft).mockImplementation(async (id: string) => {
+      if (id === 'relight') return relightLookup
+      return {
+        kind: 'ask',
+        appId: 'draft-pr450-sketch-4e5f6a7b',
+        token: 'question-8',
+        title: 'Open a draft app from comfy-website-preview-pr-450.vercel.app?',
+        message: '"Sketch". It is not published, and it runs with your Comfy Cloud account.'
+      }
+    })
+    return finishRelightLookup
+  }
+
+  it('keeps the newer draft question when an older draft lookup finishes late', async () => {
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    vi.mocked(window.api.listHiddenApps).mockResolvedValue({
+      apps: [{ ...RELIGHT_STAFF_APP, page: 'missing', opens: 'draft' }, SKETCH_STAFF_APP]
+    })
+    const finishRelightLookup = holdTheRelightDraftLookup()
+    vi.mocked(window.api.acceptDraftApp).mockResolvedValue({
+      kind: 'open',
+      card: { id: 'draft-pr450-sketch-4e5f6a7b', title: 'Sketch', description: '', covers: [] }
+    })
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('[data-testid="app-sidebar-staff-apps"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="staff-app-card-relight"]').trigger('click')
+    await wrapper.get('[data-testid="staff-app-card-sketch"]').trigger('click')
+    await vi.waitFor(() =>
+      expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
+        'comfy-website-preview-pr-450.vercel.app'
+      )
+    )
+    finishRelightLookup(RELIGHT_DRAFT_QUESTION)
+    await flushPromises()
+
+    expect(document.querySelectorAll('[role="alertdialog"]')).toHaveLength(1)
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
+      'comfy-website-preview-pr-450.vercel.app'
+    )
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).not.toContain(
+      'comfy-website-preview-pr-445.vercel.app'
+    )
+    document
+      .querySelector<HTMLElement>('[role="alertdialog"] [data-testid="base-alert-action"]')!
+      .click()
+    await vi.waitFor(() =>
+      expect(wrapper.get('[data-testid="app-page-host"]').attributes('aria-label')).toBe('Sketch')
+    )
+    expect(window.api.acceptDraftApp).toHaveBeenCalledExactlyOnceWith('question-8')
+    wrapper.unmount()
+  })
+
+  it('keeps a draft link question when a staff draft lookup started before it finishes late', async () => {
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    vi.mocked(window.api.listHiddenApps).mockResolvedValue({
+      apps: [{ ...RELIGHT_STAFF_APP, page: 'missing', opens: 'draft' }]
+    })
+    const finishRelightLookup = holdTheRelightDraftLookup()
+    const wrapper = mountPanel()
+    await flushPromises()
+    const ask = vi.mocked(window.api.onOpenDraftApp).mock.calls[0]?.[0]
+    expect(ask).toBeDefined()
+    await wrapper.get('[data-testid="app-sidebar-staff-apps"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="staff-app-card-relight"]').trigger('click')
+    ask!({
+      kind: 'ask',
+      appId: 'draft-pr683-depth-swap-0a1b2c3d',
+      token: 'question-1',
+      title: 'Open a draft app from pr-683.drafts.comfy.org?',
+      message: '"Depth Swap". It is not published, and it runs with your Comfy Cloud account.'
+    })
+    await vi.waitFor(() =>
+      expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
+        'pr-683.drafts.comfy.org'
+      )
+    )
+    finishRelightLookup(RELIGHT_DRAFT_QUESTION)
+    await flushPromises()
+
+    expect(document.querySelectorAll('[role="alertdialog"]')).toHaveLength(1)
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
+      'pr-683.drafts.comfy.org'
+    )
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).not.toContain(
+      'comfy-website-preview-pr-445.vercel.app'
+    )
+    document
+      .querySelector<HTMLElement>('[role="alertdialog"] [data-testid="base-alert-action"]')!
+      .click()
+    await flushPromises()
+    expect(window.api.acceptDraftApp).toHaveBeenCalledExactlyOnceWith('question-1')
+    wrapper.unmount()
   })
 
   async function openRelightFromDevelopment(): Promise<ReturnType<typeof mountPanel>> {
@@ -2169,6 +2751,7 @@ describe('PanelApp', () => {
     ])
     const wrapper = mountPanel()
     await flushPromises()
+    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
     expect(
       wrapper
         .findAll('[data-testid="home-carousel-name"]')
@@ -2190,6 +2773,7 @@ describe('PanelApp', () => {
     ])
     const wrapper = mountPanel()
     await flushPromises()
+    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
     await wrapper.get('[data-testid="home-carousel-card"][aria-current="true"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="app-page-host"]').exists()).toBe(true)
@@ -2216,6 +2800,7 @@ describe('PanelApp', () => {
     ])
     const wrapper = mountPanel()
     await flushPromises()
+    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
     await wrapper.get('[data-testid="home-carousel-card"][aria-current="true"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="app-page-host"]').exists()).toBe(true)
@@ -2243,6 +2828,7 @@ describe('PanelApp', () => {
     ])
     const wrapper = mountPanel()
     await flushPromises()
+    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
     await wrapper.get('[data-testid="home-carousel-card"][aria-current="true"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="app-page-host"]').exists()).toBe(true)
@@ -2296,6 +2882,7 @@ describe('PanelApp', () => {
     ])
     const wrapper = mountPanel()
     await flushPromises()
+    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
     await wrapper.get('[data-testid="home-carousel-card"][aria-current="true"]').trigger('click')
     await flushPromises()
 
@@ -2456,6 +3043,7 @@ describe('PanelApp', () => {
     await flushPromises()
     const events = captureTelemetry()
 
+    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
     await wrapper.get('[data-testid="home-see-all-apps"]').trigger('click')
     await flushPromises()
 
@@ -2465,7 +3053,7 @@ describe('PanelApp', () => {
     ).toEqual([])
   })
 
-  it('opens a catalog workflow from Home and from the dedicated Explore tab', async () => {
+  it('opens a catalog workflow from Home and from the Workflows page See all workflows lands on', async () => {
     const workflow: CatalogWorkflow = {
       id: 'upscale-detail',
       title: 'Upscale detail',
@@ -2492,8 +3080,6 @@ describe('PanelApp', () => {
     const wrapper = mountPanel()
     await flushPromises()
 
-    await wrapper.get('[data-testid="home-workflows-tab"]').trigger('click')
-    await flushPromises()
     await wrapper.get('[data-testid="home-carousel-card"][aria-current="true"]').trigger('click')
     expect(wrapper.get('[data-testid="workflow-dialog"]').text()).toBe(workflow.title)
     wrapper.findComponent({ name: 'CatalogWorkflowDialog' }).vm.$emit('close')
@@ -2501,9 +3087,13 @@ describe('PanelApp', () => {
 
     await wrapper.get('[data-testid="home-see-all-workflows"]').trigger('click')
     await flushPromises()
-    expect(wrapper.get('[data-testid="explore-workflows-tab"]').attributes('aria-pressed')).toBe(
-      'true'
+    expect(wrapper.get('[data-testid="workflows-view"]').isVisible()).toBe(true)
+    expect(wrapper.get('[data-testid="app-sidebar-workflows"]').attributes('aria-current')).toBe(
+      'page'
     )
+    expect(
+      wrapper.get('[data-testid="app-sidebar-apps"]').attributes('aria-current')
+    ).toBeUndefined()
     expect(window.api.listCatalogWorkflows).toHaveBeenCalledOnce()
 
     await wrapper.get('[data-testid="workflow-card-upscale-detail"]').trigger('click')
@@ -4060,7 +4650,7 @@ describe('PanelApp', () => {
     expect(wrapper.get('[data-testid="home-view"]').isVisible()).toBe(true)
     const card = wrapper.get('[data-testid="home-build-installing"]')
     expect(card.attributes('data-build-id')).toBe('inst-new')
-    expect(wrapper.find('[data-testid="home-open-build"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="sidebar-create"]').exists()).toBe(false)
 
     reportInstallProgress({
       installationId: 'inst-new',
@@ -4767,6 +5357,7 @@ describe('PanelApp home tour', () => {
   afterEach(() => {
     mockModal.state.visible = false
     useDialogs().cancel()
+    closeDeployToCloud()
     __resetHomeTourForTest()
   })
 
@@ -4802,6 +5393,18 @@ describe('PanelApp home tour', () => {
     await flushPromises()
 
     expect(wrapper.findComponent(HomeTour).props('interrupted')).toBe(true)
+  })
+
+  it('steps aside while Deploy to Cloud is open', async () => {
+    const { wrapper } = mountWithTour()
+    await expect.poll(homeTour).not.toBeNull()
+
+    openDeployToCloud({ id: 'inst-1', name: 'ComfyUI', installPath: '/x' } as Installation)
+    await expect.poll(homeTour).toBeNull()
+    expect(wrapper.findComponent(HomeTour).props('interrupted')).toBe(true)
+
+    closeDeployToCloud()
+    await expect.poll(homeTour).not.toBeNull()
   })
 
   it('waits while a prompt or alert dialog is open', async () => {

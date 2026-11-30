@@ -87,6 +87,15 @@ export interface InstallBuildRequest {
   installRoot?: string
 }
 
+export type AgentApp = 'claude' | 'codex'
+
+export interface DeployHandoff {
+  workspace: { id: string; name: string }
+  snapshotPath: string
+}
+
+export type DeployHandoffResult = ({ ok: true } & DeployHandoff) | { ok: false; message: string }
+
 export interface PromoteLocalInstanceResult {
   ok: boolean
   message?: string
@@ -129,6 +138,7 @@ export interface Installation {
   workspaceId?: string
   version?: string
   statusTag?: { style: string; label: string; version?: string; detail?: string }
+  installFailureSaved?: boolean
   seen?: boolean
   listPreview?: string
   launchMode?: string
@@ -145,7 +155,14 @@ export interface Installation {
 }
 
 export type DashboardPage =
-  'home' | 'apps' | 'assets' | 'chooser' | 'staff-apps' | 'benchmarks' | 'performance-test'
+  | 'home'
+  | 'workflows'
+  | 'apps'
+  | 'assets'
+  | 'chooser'
+  | 'staff-apps'
+  | 'benchmarks'
+  | 'performance-test'
 
 export type AppBadgeStyle = 'crown' | 'chip' | 'label'
 
@@ -179,9 +196,12 @@ export type HiddenAppReason = 'off' | 'draft' | 'hub_only' | 'unpublished'
 
 export type HiddenAppPage = 'live' | 'missing' | 'unchecked'
 
+export type HiddenAppOpening = 'draft' | 'hub'
+
 export interface HiddenAppCard extends AppCard {
   reasons: HiddenAppReason[]
   page: HiddenAppPage
+  opens?: HiddenAppOpening
 }
 
 export interface HiddenAppsList {
@@ -524,7 +544,7 @@ export interface ConfirmDef {
   confirmLabel?: string
   options?: ConfirmOption[]
   messageDetails?: ModalDetailGroup[]
-  restoreDiff?: SnapshotDiffResult | null
+  restoreDiff?: SnapshotDiffResult | null | Promise<SnapshotDiffResult | null>
 }
 
 export interface ConfirmOption {
@@ -711,6 +731,14 @@ export interface ProgressStep {
   phase: string
   label: string
   weight?: number
+}
+
+export interface InstallFailure {
+  message: string
+  steps: ProgressStep[]
+  failedPhase: string | null
+  log: string
+  at: number
 }
 
 export interface AdoptPromptRequest {
@@ -1353,6 +1381,8 @@ export interface ElectronApi {
   probeInstallation(dirPath: string): Promise<ProbeResult[]>
   trackInstallation(data: Record<string, unknown>): Promise<TrackResult>
   installInstance(installationId: string, express?: boolean): Promise<void>
+  reinstallBuild(installationId: string): Promise<ActionResult>
+  getInstallFailure(installationId: string): Promise<InstallFailure | null>
   updateInstallation(
     installationId: string,
     data: Record<string, unknown>
@@ -1394,6 +1424,7 @@ export interface ElectronApi {
   trashAsset(source: string, assetId: string): Promise<boolean>
   listHomeWorkflows(): Promise<CatalogWorkflow[]>
   listCatalogWorkflows(): Promise<CatalogWorkflow[]>
+  savedCatalogWorkflows(): Promise<CatalogWorkflow[] | null>
   openCatalogWorkflow(id: string): Promise<boolean>
   catalogLocalBuildVersions(): Promise<Record<string, string | null>>
   catalogWorkflowNeeds(id: string): Promise<CatalogWorkflowNeeds | null>
@@ -1407,6 +1438,8 @@ export interface ElectronApi {
   onCatalogWorkflowDownload(callback: (progress: CatalogWorkflowDownload) => void): () => void
   listApps(): Promise<AppCard[]>
   listHiddenApps(): Promise<HiddenAppsList>
+  openHiddenAppDraft(appId: string): Promise<DraftAppRequest | null>
+  openHiddenAppHubPage(appId: string): Promise<boolean>
   showAppPage(appId: string, placement: AppPagePlacement): Promise<AppPageStatus>
   captureAppPage(): Promise<string | null>
   getAppRuns(): Promise<AppRun[]>
@@ -1452,9 +1485,6 @@ export interface ElectronApi {
   releaseAttachHostPreview(): Promise<boolean>
   getRunningInstances(): Promise<RunningInstance[]>
   getLaunchingInstances(): Promise<{ installationId: string; installationName: string }[]>
-  getAutoStartReady(): Promise<string | null>
-  dismissAutoStartReady(installationId: string): Promise<void>
-  onAutoStartReadyChanged(callback: (data: { installationId: string | null }) => void): Unsubscribe
   getStoppingInstances(): Promise<string[]>
   getActiveOperations(): Promise<{ installationId: string; actionId: string; sessionId?: string }[]>
   getLastCrashError(installationId: string): Promise<ComfyExitedData | null>
@@ -1562,6 +1592,8 @@ export interface ElectronApi {
     openSettingsPage(page: PlatformSettingsPage, workspaceId: string): Promise<void>
     installBuild(request: InstallBuildRequest): Promise<InstallBuildResult>
     promoteLocalInstance(installationId: string): Promise<PromoteLocalInstanceResult>
+    openAgentApp(app: AgentApp, prompt: string): Promise<boolean>
+    prepareDeployHandoff(installationId: string): Promise<DeployHandoffResult>
   }
 
   checkForUpdate(): Promise<{ available: boolean; version?: string; error?: string }>

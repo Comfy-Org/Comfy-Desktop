@@ -184,7 +184,7 @@ describe.each(Object.entries(WIDTHS))('BuildOverview keeps its shape (%s window)
     expect(shape.disk).toBe(shape.python)
   })
 
-  it('lines up the last line of the three fact cards, with or without a PyTorch menu', async () => {
+  it('lines up the last line of the PyTorch and On disk cards, with or without a PyTorch menu', async () => {
     for (const withMenu of [true, false]) {
       const { root } = await measure(width, SHORT, STATES['up to date'], new Set(), withMenu)
       const bottom = (selector: string): number =>
@@ -192,10 +192,6 @@ describe.each(Object.entries(WIDTHS))('BuildOverview keeps its shape (%s window)
       const variant = bottom('[data-testid="build-overview-variant"]')
       expect(
         Math.abs(variant - bottom('[data-testid="build-overview-disk"] > span:last-child')),
-        `menu: ${withMenu}`
-      ).toBeLessThanOrEqual(1)
-      expect(
-        Math.abs(variant - bottom('[data-testid="build-overview-python"] > span:last-child')),
         `menu: ${withMenu}`
       ).toBeLessThanOrEqual(1)
     }

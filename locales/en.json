@@ -19,9 +19,9 @@
     "openInNewWindow": "Open in new window",
     "builds": "Builds",
     "navigation": "Navigation",
+    "create": "Create",
     "home": "Home",
     "apps": "Apps",
-    "explore": "Explore",
     "workflows": "Workflows",
     "backToApp": "Back to {app}",
     "assets": "Assets",
@@ -178,7 +178,8 @@
     "license": {
       "open-source": "Open source",
       "partner": "Partner API"
-    }
+    },
+    "perPage": "Workflows per page"
   },
   "assets": {
     "kindLabel": "Asset type",
@@ -242,15 +243,7 @@
     "noCloudBuildTitle": "This workspace has no Comfy Cloud build",
     "noCloudBuildBody": "Restart Comfy Desktop to add Comfy Cloud back.",
     "cloudScanLimit": "Type filters cover the first {limit} Cloud outputs in this sort order.",
-    "pagination": {
-      "label": "Pages",
-      "previous": "Previous page",
-      "next": "Next page",
-      "page": "Page {page}",
-      "range": "{first}–{last} of {total}",
-      "rangeLowerBound": "{first}–{last} of {total}+",
-      "pageSize": "Assets per page"
-    },
+    "perPage": "Assets per page",
     "inspect": "Inspect {name}",
     "detail": {
       "title": "Details",
@@ -363,15 +356,9 @@
   },
   "home": {
     "title": "Welcome. Let's create!",
-    "openComfyUI": "Open ComfyUI",
     "opensWhenReady": "Starting… opens when it's ready",
-    "comfyReady": "ComfyUI is ready",
-    "comfyReadyOpen": "Open",
-    "comfyReadyDismiss": "Dismiss",
     "chooseBuildToOpen": "Choose the build to open",
-    "openComfyUIIn": "Open ComfyUI in {name}",
     "opensIn": "Opens in {name}",
-    "allBuilds": "All builds",
     "newBuildDetail": "Run ComfyUI on this computer",
     "turnOnAutoStart": "Auto start",
     "turnOffAutoStart": "Turn off auto start",
@@ -414,7 +401,7 @@
   "homeTour": {
     "buildsIntro": {
       "title": "Builds run ComfyUI",
-      "body": "A build is a copy of ComfyUI that you can open. Most people need only one."
+      "body": "A build is a ComfyUI install. You can have multiple builds from the official release, add an existing local install, or download a managed build from your enterprise workspace."
     },
     "buildsRenamed": {
       "title": "Instances are now builds",
@@ -478,7 +465,7 @@
     "filterLocal": "Local",
     "filterCloud": "Cloud",
     "filterRemote": "Remote",
-    "updateAvailableOpen": "Update available: open Update for {name}",
+    "updateAvailableOpen": "Update available: open {name}",
     "updateShort": "Update",
     "migratePill": "Migrate",
     "openInstall": "Open",
@@ -548,6 +535,12 @@
     "desktopUpdateDownloading": "Downloading update…",
     "desktopUpdateReady": "Desktop update ready",
     "desktopUpdateWithVersion": "{label} (v{version})",
+    "desktopUpdateDesktopButton": "Update Desktop",
+    "desktopUpdateRestartButton": "Restart to update",
+    "desktopUpdateVersion": "v{version}",
+    "desktopUpdateReadyTooltip": "v{version} installs on restart",
+    "desktopUpdateReadyManualTooltip": "v{version} ready to install",
+    "desktopUpdateAvailableTooltip": "v{version} available",
     "installUpdateVersion": "ComfyUI {version}",
     "refreshInstanceTooltip": "Refresh",
     "resetZoomTooltip": "Reset zoom to 100%",
@@ -783,7 +776,15 @@
     "clearFilters": "Clear filters",
     "clearSearch": "Clear search",
     "copyToClipboard": "Copy to clipboard",
-    "exportHere": "Export here"
+    "exportHere": "Export here",
+    "pagination": {
+      "label": "Pages",
+      "previous": "Previous page",
+      "next": "Next page",
+      "page": "Page {page}",
+      "range": "{first}–{last} of {total}",
+      "rangeLowerBound": "{first}–{last} of {total}+"
+    }
   },
   "comfybuilder": {
     "build": "Build",
@@ -950,6 +951,7 @@
     "computingCommitsAhead": "Computing commits ahead…"
   },
   "buildOverview": {
+    "installing": "Installing…",
     "notChecked": "Not checked yet",
     "comfyui": "ComfyUI",
     "pytorch": "PyTorch",
@@ -1072,7 +1074,7 @@
     "autoInstallUpdates": "Automatically install Desktop updates",
     "appBehavior": "App behavior",
     "generalSection": "General",
-    "startPage": "Open Desktop on",
+    "startPage": "Start page",
     "startPageDescription": "The page a new Desktop window opens on.",
     "confirmBeforeClosingWindow": "Confirm before closing a window",
     "confirmBeforeClosingWindowDescription": "Ask before closing a window when that stops ComfyUI or quits Comfy Desktop.",
@@ -1086,7 +1088,7 @@
     "checkingForUpdates": "Checking…",
     "telemetry": "Telemetry",
     "telemetryEnabled": "Share anonymous usage telemetry",
-    "betaFeaturesEnabled": "Opt in to beta features",
+    "betaFeaturesEnabled": "Opt-in to beta features",
     "models": "Shared models",
     "modelDirectories": "Model directories",
     "modelStorage": "Models",
@@ -1211,7 +1213,7 @@
     "consentTosHintSuffix": ".",
     "consentTelemetryTitle": "Help improve Comfy",
     "consentTelemetryHint": "Help improve Comfy by sharing anonymous usage data.",
-    "consentBetaHint": "Opt in to beta features and help test what ships next",
+    "consentBetaHint": "Opt-in to beta features and help test what ships next",
     "consentGetStarted": "Get started",
     "expressInstallLabel": "Express install",
     "expressInstallHint": "Use recommended settings and skip optional setup steps.",
@@ -1287,6 +1289,16 @@
     "cancelMessage": "{name} stops installing and the files it downloaded are deleted.",
     "cancelConfirm": "Cancel install",
     "failedTitle": "ComfyUI didn't install",
+    "failedReason": {
+      "network": "The connection dropped while it was installing, so the install stopped. Nothing else on this computer changed.",
+      "disk": "This computer ran out of disk space while it was installing, so the install stopped. Free up some space, then try again.",
+      "permission": "Comfy Desktop couldn't write to the install folder, so the install stopped. Nothing else on this computer changed.",
+      "locked": "A file in the install folder is in use, so the install couldn't continue. Close any ComfyUI or Python windows, then try again.",
+      "unknown": "Something went wrong while it was installing, so the install stopped. The logs below show what happened.",
+      "noLogs": "This build's install didn't finish, and no logs were saved for it."
+    },
+    "noLogsSaved": "No logs were saved for this install.",
+    "useCloudInstead": "Use Cloud instead",
     "launchFailedTitle": "ComfyUI didn't start",
     "startAgain": "Try again",
     "stepName": {
@@ -1768,6 +1780,7 @@
     "deleteErrorTitle": "Couldn't delete snapshot",
     "restoreConfirmTitle": "Restore this snapshot?",
     "restoreConfirmMessage": "Replace the current build state with this snapshot? A backup is made first.",
+    "restoreDiffChecking": "Checking what this restore will change…",
     "importConfirmTitle": "Import snapshot?",
     "importConfirmMessage": "The newest snapshot in the file will be applied. If it can be reproduced exactly it is added to this build's history; otherwise a snapshot of the resulting state is saved instead. Older snapshots in the file are not imported.",
     "importConfirmLabel": "Import",
@@ -1906,11 +1919,11 @@
       "instanceCountLabel": "INSTANCES",
       "loadError": "Couldn't load workspaces. Retry",
       "refresh": "Refresh workspaces",
-      "promoteToWorkspace": "Upload build",
-      "promoteToWorkspaceHint": "Upload this build to Comfy Developer Platform.",
+      "promoteToWorkspace": "Deploy to Cloud",
+      "promoteToWorkspaceHint": "Run this build on Comfy Cloud.",
       "readMore": "Read more",
       "promoting": "Creating…",
-      "promoteFailedTitle": "Could not upload build",
+      "promoteFailedTitle": "Could not deploy to Cloud",
       "promoteFailedMessage": "Could not create a draft in Comfy Developer Platform."
     },
     "workspaceMenu": {
@@ -1931,6 +1944,32 @@
     "build": {
       "version": "Build v{version}",
       "loadError": "Couldn't load builds. Retry"
+    },
+    "deployToCloud": {
+      "title": "Run this build on Comfy Cloud",
+      "body": "Deploy your local setup to Comfy Cloud with your custom nodes and models.",
+      "points": [
+        "Bring your custom nodes and models",
+        "Run on powerful cloud GPUs",
+        "Pay only while your GPU workers are up, plus storage"
+      ],
+      "note": "Your custom node and model names are shared with Comfy Cloud to set this up.",
+      "readDocs": "Read the docs",
+      "setUpManually": "Set up manually",
+      "useAgent": "Use your agent",
+      "openInClaude": "Open in Claude",
+      "openInCodex": "Open in Codex",
+      "copyPrompt": "Copy prompt",
+      "copied": "Copied",
+      "agentFailedTitle": "Could not open your agent",
+      "agentFailedMessage": "Copy the prompt instead, and paste it into your coding agent.",
+      "copyFailedTitle": "Could not copy the prompt",
+      "copyFailedMessage": "Try again, or set up manually.",
+      "prepareFailedTitle": "Could not get the build ready",
+      "prepareFailedMessage": "Desktop could not take a snapshot of this build. Try again, or set up manually.",
+      "preparing": "Taking a snapshot…",
+      "play": "Play",
+      "pause": "Pause"
     }
   },
   "errors": {
@@ -1948,6 +1987,11 @@
     "installNotReady": "This build is not ready to start. It may still be installing or may have failed.",
     "installFailed": "Install failed",
     "installFailedDetail": "This build's installation did not finish. Uninstall it and reinstall.",
+    "installFailedRetryDetail": "This build's install didn't finish. Open it to see why and try again.",
+    "retryInstallUnavailable": "This build can't be tried again from here. Uninstall it and install it again.",
+    "retryInstallFolderNotOwned": "Comfy Desktop didn't create the folder at {path}, so it won't replace it. Uninstall this build and install it again in a new folder.",
+    "retryInstallMoveFailed": "Comfy Desktop couldn't move the failed install out of the way, so it didn't try again. {message}",
+    "retryInstallRestoreFailed": "Comfy Desktop couldn't put the earlier failed install back. It's still at {path}. {message}",
     "deleteInterrupted": "Uninstall interrupted",
     "deleteInterruptedDetail": "A previous uninstall of this build was interrupted. Open it to resume or retry the uninstall.",
     "deleteLocked": "A file could not be deleted because it is in use by another program. Close any applications that may have files open in this directory and try again.\n{path}",
@@ -2456,6 +2500,7 @@
     "body": "Apps in the catalog that are not on the Apps page. Only Comfy staff see this page.",
     "search": "Search development apps",
     "noMatchesHint": "Try another word.",
+    "hubFailed": "Couldn't open this Hub page",
     "noPage": "No page on comfy.org yet",
     "pageUnchecked": "Couldn't check the page on comfy.org",
     "reason": {
@@ -2469,6 +2514,12 @@
       "draft": "Never published",
       "hubOnly": "Not listed for Desktop",
       "unpublished": "Has saved edits that are not published"
+    },
+    "opens": {
+      "draft": "Draft"
+    },
+    "opensDescription": {
+      "draft": "Opens its draft page from a website preview"
     }
   }
 }

@@ -32,7 +32,8 @@ vi.mock('electron', () => ({
   }
 }))
 
-import { _resetCacheForTest, fetchJSON } from './fetch'
+import { _resetCacheForTest, fetchJSON, forgetCachedResponses } from './fetch'
+import { writeFileSafe } from './safe-file'
 
 function makeResponse(
   statusCode: number,
@@ -154,5 +155,55 @@ describe('fetchJSON — mirror is not allowed to poison the cache', () => {
     expect(requests[0]!.__headers['If-None-Match']).toBe('"primary-etag-1"')
     requests[0]!.emit('response', makeResponse(304, ''))
     await expect(p2).resolves.toEqual({ v: 1 })
+  })
+})
+
+describe('fetchJSON — responses it is asked not to keep', () => {
+  const OTHER = `${R2_BASE_URL}/other.json`
+
+  beforeEach(() => {
+    requests.length = 0
+    _resetCacheForTest()
+    vi.mocked(writeFileSafe).mockClear()
+  })
+
+  async function fetchWithEtag(url: string, etag: string, opts?: { remember?: boolean }) {
+    const pending = fetchJSON(url, opts)
+    requests.at(-1)!.emit('response', makeResponse(200, '{"v":1}', { etag }))
+    await pending
+  }
+
+  function revalidates(url: string): string | undefined {
+    requests.length = 0
+    void fetchJSON(url).catch(() => {})
+    return requests[0]!.__headers['If-None-Match']
+  }
+
+  it('does not keep a response fetched with remember: false', async () => {
+    await fetchWithEtag(PRIMARY, '"not-kept"', { remember: false })
+
+    expect(writeFileSafe).not.toHaveBeenCalled()
+    expect(revalidates(PRIMARY)).toBeUndefined()
+  })
+
+  it('forgets only the kept responses that match, and saves the smaller cache', async () => {
+    await fetchWithEtag(PRIMARY, '"forgotten"')
+    await fetchWithEtag(OTHER, '"kept"')
+    vi.mocked(writeFileSafe).mockClear()
+
+    forgetCachedResponses((url) => url === PRIMARY)
+
+    expect(writeFileSafe).toHaveBeenCalledOnce()
+    expect(revalidates(PRIMARY)).toBeUndefined()
+    expect(revalidates(OTHER)).toBe('"kept"')
+  })
+
+  it('leaves the cache file alone when nothing matches', async () => {
+    await fetchWithEtag(OTHER, '"kept"')
+    vi.mocked(writeFileSafe).mockClear()
+
+    forgetCachedResponses(() => false)
+
+    expect(writeFileSafe).not.toHaveBeenCalled()
   })
 })
