@@ -597,7 +597,6 @@ const modelsRow = computed<{ title: string; word: string; tone: IssueTone }>(() 
 const buildTone = computed<IssueTone>(() =>
   runIssue.value?.at === 'build' ? runIssue.value.tone : 'ok'
 )
-const etaTitle = computed(() => firstResultShort.value || 'First result once it can run')
 const [DefineBuildMenu, BuildMenu] = createReusableTemplate<{ up?: boolean }>()
 const [DefineNeedsList, NeedsList] = createReusableTemplate()
 const [DefineRunCard, RunCard] = createReusableTemplate()
@@ -1194,14 +1193,6 @@ const full = computed(() => can.value.onboarding)
                 </button>
               </template>
               <template #body><NeedsList /></template>
-            </TplCheckRow>
-            <TplCheckRow tone="info" data-tpl-check="eta">
-              {{ etaTitle }}
-              <template #sub>
-                <span v-if="firstResultParts" class="mar-tpl-check-sub">{{
-                  firstResultParts
-                }}</span>
-              </template>
             </TplCheckRow>
           </div>
           <div v-else class="mar-tpl-runcard" data-tpl-runcard>

@@ -173,7 +173,7 @@ internal `m=8.5`. "Tweak" means it is in the UI Playground to compare.
 - **Templates never run by themselves.** ComfyUI opens with the template loaded, Run is highlighted once, and "Press Run…" shows. The first-result card is gone, as in prod.
 - **No ratings or stars on workflows.**
 - **Under exploration as tweaks:**
-  - Template details: **Checklist is the default** (Runs on, models and first result as rows with a status icon, one fix as the primary). Current, Compact, Split and Tabs stay as options.
+  - Template details: **Checklist is the default** (Runs on and models as rows with a status icon, one fix as the primary; no first-result row, main has no such data). Current, Compact, Split and Tabs stay as options.
   - Template feed: Off (default), Feed, and Strip.
 - **Can't-run cases:** the Playground has a "Can't-run case" select. Picking a case turns the edge case off.
 - Inside ComfyUI, the template detail uses the same Checklist.
