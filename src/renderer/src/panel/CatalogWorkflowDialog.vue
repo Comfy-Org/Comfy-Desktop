@@ -389,24 +389,12 @@ onBeforeUnmount(() => {
   <DesktopDialogSurface
     :open="true"
     :aria-label="workflow.title"
-    overlay-class="fixed inset-0 z-50 grid place-items-center bg-[var(--overlay-bg)] px-16 py-6"
-    content-class="rounded-[20px] bg-[rgb(9_9_9)] p-0 text-foreground shadow-2xl ring-1 ring-white/10 outline-none"
+    overlay-class="fixed inset-0 z-50 flex bg-media-overlay p-2 backdrop-blur-md"
+    content-class="flex size-full max-h-none max-w-none rounded-shell bg-[rgb(9_9_9)] p-0 text-foreground shadow-2xl ring-1 ring-white/10 outline-none"
     data-testid="catalog-workflow-dialog"
     @close="emit('close')"
   >
-    <div
-      class="relative flex h-[666px] max-h-[calc(100vh-3rem)] w-[1037px] max-w-[calc(100vw-8rem)]"
-    >
-      <button
-        type="button"
-        class="absolute top-0 -right-12 grid size-9 place-items-center rounded-full border-0 bg-white/10 text-foreground outline-none hover:bg-white/16 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-        :aria-label="t('common.close')"
-        data-testid="catalog-workflow-close"
-        @click="emit('close')"
-      >
-        <X :size="18" aria-hidden="true" />
-      </button>
-
+    <div class="relative flex size-full">
       <section class="relative flex min-w-0 flex-1 flex-col px-8 pt-[18px] pb-5">
         <header class="flex h-8 items-center">
           <SegmentedControl v-model="tab" :options="tabs" :label="t('workflowLaunch.preview')" />
@@ -481,7 +469,9 @@ onBeforeUnmount(() => {
         class="m-2 ml-0 flex w-[380px] shrink-0 flex-col overflow-hidden rounded-[14px] bg-[rgb(20_20_20)]"
       >
         <div class="min-h-0 flex-1 overflow-y-auto">
-          <header class="flex items-start gap-2 px-5 pt-[19px] pb-1.5">
+          <header
+            class="sticky top-0 z-1 flex items-start gap-2 bg-[rgb(20_20_20)] px-5 pt-[19px] pb-1.5"
+          >
             <div class="min-w-0 flex-1">
               <h2
                 class="m-0 truncate text-[15px]/[21px] font-semibold"
@@ -521,6 +511,15 @@ onBeforeUnmount(() => {
             >
               <Check v-if="linkCopied" :size="15" aria-hidden="true" />
               <Link2 v-else :size="15" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              class="-mt-1 -mr-1 grid size-8 shrink-0 place-items-center rounded-full border-0 bg-transparent p-0 text-muted-foreground outline-none hover:bg-white/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              :aria-label="t('common.close')"
+              data-testid="catalog-workflow-close"
+              @click="emit('close')"
+            >
+              <X :size="16" aria-hidden="true" />
             </button>
           </header>
           <p class="sr-only" aria-live="polite">
