@@ -84,10 +84,6 @@ const primaryLabel = computed(() =>
   offerDownload.value || busy.value ? downloadLabel.value : COPY.open
 )
 const inPanel = computed(() => comfyTplLook.id !== 'lines')
-const refined = computed(() => comfyTplLook.id === 'refined')
-const modelsIcon = computed(() =>
-  refined.value && summary.value.tone === 'info' ? ArrowDownToLine : undefined
-)
 function primary(): void {
   if (offerDownload.value) downloadAndOpen()
   else emit('open', template)
@@ -138,15 +134,7 @@ function fallback(e: Event): void {
   >
     <div class="ctd-main">
       <aside class="ctd-preview" data-comfy-tpl-preview>
-        <img
-          v-if="refined"
-          class="ctd-preview-blur"
-          :src="thumb(template.id)"
-          alt=""
-          aria-hidden="true"
-          @error="fallback"
-        />
-        <img class="ctd-preview-img" :src="thumb(template.id)" alt="" @error="fallback" />
+        <img :src="thumb(template.id)" alt="" @error="fallback" />
       </aside>
       <div class="ctd-side" data-comfy-tpl-side>
         <div class="ctd-what">
@@ -164,7 +152,6 @@ function fallback(e: Event): void {
             v-if="rows.length"
             fold
             :tone="summary.tone"
-            :icon="modelsIcon"
             :open="expanded"
             data-tpl-check="models"
             @toggle="onToggle"
@@ -364,39 +351,28 @@ function fallback(e: Event): void {
   > .rp-icon:last-child {
   margin-right: -7px;
 }
-.ctd:is([data-look='edge'], [data-look='refined']),
-.ctd:is([data-look='edge'], [data-look='refined']) .ctd-main,
-.rp-dialog-body:has(> .ctd:is([data-look='edge'], [data-look='refined'])) {
+.ctd[data-look='edge'],
+.ctd[data-look='edge'] .ctd-main,
+.rp-dialog-body:has(> .ctd[data-look='edge']) {
   display: contents;
 }
 :root .proto-ui.proto-ui.proto-ui .rp-dialog-main:has(> .rp-dialog-body > .ctd[data-look='edge']) {
-  --ctd-pad: 12px;
-}
-:root
-  .proto-ui.proto-ui.proto-ui
-  .rp-dialog-main:has(> .rp-dialog-body > .ctd[data-look='refined']) {
-  --ctd-pad: 16px;
-}
-:root
-  .proto-ui.proto-ui.proto-ui
-  .rp-dialog-main:has(> .rp-dialog-body > .ctd:is([data-look='edge'], [data-look='refined'])) {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(320px, 38%, 380px);
+  grid-template-columns: minmax(0, 1fr) clamp(380px, 44%, 440px);
   grid-template-rows: auto minmax(0, 1fr);
-  column-gap: var(--ctd-pad);
-  padding: var(--ctd-pad);
+  column-gap: 12px;
+  padding: 12px;
 }
 :root
   .proto-ui.proto-ui.proto-ui
-  .rp-dialog-main:has(> .rp-dialog-body > .ctd:is([data-look='edge'], [data-look='refined']))
+  .rp-dialog-main:has(> .rp-dialog-body > .ctd[data-look='edge'])
   > .rp-dialog-head {
   grid-column: 1;
   grid-row: 1;
   min-height: 0;
-  padding: 0 0 calc(var(--ctd-pad) - 4px);
+  padding: 0 0 8px;
 }
-.ctd:is([data-look='edge'], [data-look='refined']) .ctd-preview {
-  position: relative;
+.ctd[data-look='edge'] .ctd-preview {
   display: flex;
   min-height: 0;
   grid-column: 1;
@@ -404,20 +380,11 @@ function fallback(e: Event): void {
   align-items: center;
   justify-content: center;
   overflow: hidden;
+  padding: 16px;
   border-radius: 10px;
   background: var(--color-content-background);
 }
-.ctd:is([data-look='edge'], [data-look='refined']) .ctd-side {
-  display: flex;
-  min-height: 0;
-  grid-column: 2;
-  grid-row: 1 / -1;
-  flex-direction: column;
-}
-.ctd[data-look='edge'] .ctd-preview {
-  padding: 16px;
-}
-.ctd[data-look='edge'] .ctd-preview-img {
+.ctd[data-look='edge'] .ctd-preview img {
   width: auto;
   max-width: 100%;
   height: auto;
@@ -425,6 +392,11 @@ function fallback(e: Event): void {
   object-fit: contain;
 }
 .ctd[data-look='edge'] .ctd-side {
+  display: flex;
+  min-height: 0;
+  grid-column: 2;
+  grid-row: 1 / -1;
+  flex-direction: column;
   gap: 10px;
   padding: 20px 20px 16px;
   border-radius: 10px;
@@ -435,39 +407,6 @@ function fallback(e: Event): void {
 }
 :root[data-ds-theme='light'] .rp-scrim:has(.ctd[data-look='edge']) {
   background: rgb(0 0 0 / 0.34);
-}
-.ctd[data-look='refined'] .ctd-preview {
-  background: #000;
-}
-.ctd[data-look='refined'] .ctd-preview-blur {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  border-radius: 0;
-  object-fit: cover;
-  filter: blur(40px) brightness(0.35) saturate(1.2);
-  transform: scale(1.25);
-}
-.ctd[data-look='refined'] .ctd-preview-img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  border-radius: 0;
-  background: none;
-  object-fit: contain;
-}
-.ctd[data-look='refined'] .ctd-side {
-  gap: 8px;
-  padding: 4px 0 0;
-  background: none;
-}
-.ctd[data-look='refined'] .ctd-what {
-  padding-bottom: 8px;
-}
-.ctd[data-look='refined'] .ctd-actions {
-  gap: 8px;
 }
 .ctd-what {
   display: flex;
