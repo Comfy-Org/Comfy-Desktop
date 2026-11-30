@@ -149,9 +149,9 @@ async function openOverview(windowKey: number, at: { x: number; y: number }): Pr
   if (opensInFlight.has(windowKey)) return
   opensInFlight.add(windowKey)
   try {
-    const opensBefore = titlePopupOpens()
+    const opensBefore = titlePopupOpens(windowKey)
     const buildNames = await readBuildNames()
-    if (titlePopupOpens() !== opensBefore) return
+    if (titlePopupOpens(windowKey) !== opensBefore) return
     const overview = runOverview(windowKey, buildNames)
     if (overview.runs.length === 0 && overview.apps.length === 0) return
     buildNamesByWindow.set(windowKey, buildNames)

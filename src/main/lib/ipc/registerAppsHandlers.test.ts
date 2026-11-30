@@ -37,7 +37,7 @@ const mocks = vi.hoisted(() => ({
   refreshRunsPopup: vi.fn(),
   closeRunsPopup: vi.fn(),
   runsPopupOpen: false,
-  popupOpens: 0,
+  popupOpens: new Map<number, number>(),
   appRuns: vi.fn(() => [{ appId: 'remove-background', running: true, finished: false }]),
   appSwitchStopsRun: vi.fn(() => ({ appTitle: 'Remove Background', otherRuns: 3 })),
   closeAppPage: vi.fn(),
@@ -100,7 +100,7 @@ vi.mock('../../popups/titlePopup', () => ({
   openRunningAppsMenu: mocks.openRunningAppsMenu,
   openRunsPopup: mocks.openRunsPopup,
   refreshRunsPopup: mocks.refreshRunsPopup,
-  titlePopupOpens: () => mocks.popupOpens
+  titlePopupOpens: (windowKey: number) => mocks.popupOpens.get(windowKey) ?? 0
 }))
 vi.mock('../../apps/draftApps', () => ({
   currentDrafts: mocks.currentDrafts,
@@ -512,7 +512,7 @@ describe('runs of apps kept open', () => {
     mocks.reportedRunPages = []
     mocks.reportedRunsListeners = []
     mocks.runsPopupOpen = false
-    mocks.popupOpens = 0
+    mocks.popupOpens.clear()
     mocks.titleBarEntry = {
       id: 7,
       entry: {
@@ -698,7 +698,7 @@ describe('runs of apps kept open', () => {
 
     it('does not open the overview over a pop-up that opened while it was looking up builds', async () => {
       mocks.usableLocalBuilds.mockImplementationOnce(async () => {
-        mocks.popupOpens += 1
+        mocks.popupOpens.set(7, 1)
         return [{ id: 'build-1', name: 'My ComfyUI' }]
       })
 
@@ -707,6 +707,17 @@ describe('runs of apps kept open', () => {
       await vi.waitFor(() => expect(mocks.usableLocalBuilds).toHaveBeenCalledTimes(1))
       await new Promise((done) => setTimeout(done, 0))
       expect(mocks.openRunsPopup).not.toHaveBeenCalled()
+    })
+
+    it('still opens the overview when a pop-up opens in another window meanwhile', async () => {
+      mocks.usableLocalBuilds.mockImplementationOnce(async () => {
+        mocks.popupOpens.set(8, 1)
+        return [{ id: 'build-1', name: 'My ComfyUI' }]
+      })
+
+      clickRunningApps()
+
+      await vi.waitFor(() => expect(mocks.openRunsPopup).toHaveBeenCalledTimes(1))
     })
 
     it('does not open an empty overview when the last app closes while it looks up builds', async () => {
