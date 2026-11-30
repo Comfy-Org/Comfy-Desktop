@@ -68,6 +68,7 @@ import {
   type Scenario
 } from './deployData'
 import MarSeg from '../pages/MarSeg.vue'
+import { keepForTuner } from '../keepForTuner'
 import './deploy.css'
 
 /**
@@ -353,12 +354,6 @@ const title = computed(() => {
     return dep.deploying ? `Deploying ${dep.draft?.name}` : `Releasing ${dep.draft?.version}`
   return 'Deploy as API'
 })
-/** Clicks in the UI Playground (and its select menus) don't close the modal. */
-function keepForTuner(e: Event): void {
-  const t = (e as CustomEvent<{ originalEvent?: Event }>).detail?.originalEvent?.target
-  if (t instanceof Element && t.closest("[aria-label='UI tuner'], [role='listbox']"))
-    e.preventDefault()
-}
 
 // UI Playground › States › Deploy state asks for a state through
 // scenarioPick; the modal owns the draft, so it applies it here.
