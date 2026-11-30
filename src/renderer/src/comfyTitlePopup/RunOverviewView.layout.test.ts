@@ -98,15 +98,25 @@ describe('RunOverviewView layout', () => {
     getComputedStyle(view.get('[data-testid="run-overview-stop-action"]').element).display !==
     'none'
 
-  it('hides Stop until the row has focus, like the downloads pop-up', async () => {
+  it('shows Stop in the time slot when the row has focus, without moving anything', async () => {
     const view = mountStoppable()
+    const time = view.get('[data-testid="run-overview-time"]').element
+    const status = view.get('[data-testid="run-overview-status"]').element
+    const before = time.getBoundingClientRect()
+    const statusWidth = status.getBoundingClientRect().width
 
     expect(stopShown(view)).toBe(false)
+    expect(getComputedStyle(time).visibility).toBe('visible')
 
     view.get<HTMLElement>('[data-testid="run-overview-run"]').element.focus()
     await nextFrames()
 
     expect(stopShown(view)).toBe(true)
+    expect(getComputedStyle(time).visibility).toBe('hidden')
+    expect(time.getBoundingClientRect().right).toBe(before.right)
+    expect(status.getBoundingClientRect().width).toBe(statusWidth)
+    const stop = view.get('[data-testid="run-overview-stop"]').element.getBoundingClientRect()
+    expect(Math.abs(stop.right - before.right)).toBeLessThan(1)
     expect(
       getComputedStyle(view.get('[data-testid="run-overview-stop"]').element).backgroundColor
     ).not.toBe('rgba(0, 0, 0, 0)')

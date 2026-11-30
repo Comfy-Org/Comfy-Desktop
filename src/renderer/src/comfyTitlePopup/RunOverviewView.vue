@@ -125,6 +125,12 @@ function stop(run: TitleBarRun): void {
 
 const isStopping = (run: TitleBarRun): boolean => stopping.value.has(runKey(run))
 const didNotStop = (run: TitleBarRun): boolean => stopFailed.value.has(runKey(run))
+
+function timeSlotClass(run: TitleBarRun): string {
+  if (!run.canStop) return ''
+  if (didNotStop(run)) return 'invisible min-w-8'
+  return 'min-w-8 group-focus-within:invisible group-hover:invisible'
+}
 const finishedList = useTemplateRef<HTMLElement>('finishedList')
 
 async function toggleFinished(): Promise<void> {
@@ -252,15 +258,18 @@ function progressWidth(run: TitleBarRun): string {
                   aria-hidden="true"
                 />
               </template>
-              <template v-if="run.state === 'running' && run.startedAt" #end>
-                <span class="shrink-0 text-[12px] text-muted-foreground tabular-nums">{{
-                  elapsed(run)
-                }}</span>
+              <template v-if="run.canStop || (run.state === 'running' && run.startedAt)" #end>
+                <span
+                  class="shrink-0 text-right text-[12px] text-muted-foreground tabular-nums"
+                  :class="timeSlotClass(run)"
+                  data-testid="run-overview-time"
+                  >{{ run.state === 'running' ? elapsed(run) : '' }}</span
+                >
               </template>
             </RunOverviewRow>
             <div
               v-if="run.canStop"
-              class="mr-2.5 shrink-0 items-center"
+              class="absolute top-1/2 right-3 -translate-y-1/2 items-center"
               :class="didNotStop(run) ? 'flex' : 'hidden group-focus-within:flex group-hover:flex'"
               data-testid="run-overview-stop-action"
             >
@@ -273,7 +282,7 @@ function progressWidth(run: TitleBarRun): string {
                 data-testid="run-overview-stop"
                 @click="stop(run)"
               >
-                <Square :size="16" fill="currentColor" aria-hidden="true" />
+                <Square :size="16" aria-hidden="true" />
               </Button>
             </div>
             <span
