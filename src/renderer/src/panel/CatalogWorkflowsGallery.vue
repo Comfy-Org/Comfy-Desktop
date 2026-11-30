@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useResizeObserver, useTimeoutFn } from '@vueuse/core'
-import { Workflow } from '@lucide/vue'
+import { ArrowUpRight, Workflow } from '@lucide/vue'
 import Button from '@comfyorg/design-system/button/Button'
 import Skeleton from '@comfyorg/design-system/skeleton/Skeleton'
 import BasePagination from '../components/ui/BasePagination.vue'
@@ -43,9 +43,7 @@ const LANES: Record<CardSize, LanesByWidth> = {
   large: { narrow: 1, wide: 2, wider: 3 }
 }
 const CARD_GAP = 14
-const CARD_INSET = 4
 const COVER_HEIGHT_PER_WIDTH = 316 / 505
-const CAPTION_HEIGHT = 56
 
 const {
   query,
@@ -113,8 +111,7 @@ const { cards, galleryStyle, cardStyle, measureCard, scrollToTop } = useVirtualM
   gallery: useTemplateRef<HTMLElement>('gallery'),
   count: () => pageWorkflows.value.length,
   itemKey: (index) => pageWorkflows.value[index]?.id ?? `workflow:${index}`,
-  estimateHeight: (_index, columnWidth) =>
-    2 * CARD_INSET + (columnWidth - 2 * CARD_INSET) * COVER_HEIGHT_PER_WIDTH + CAPTION_HEIGHT,
+  estimateHeight: (_index, columnWidth) => columnWidth * COVER_HEIGHT_PER_WIDTH,
   lanes,
   gap: CARD_GAP,
   relayoutWhen: pageWorkflows
@@ -275,19 +272,19 @@ onMounted(() => {
       >
         <button
           type="button"
-          class="group flex w-full cursor-pointer flex-col rounded-card border-0 bg-[rgb(29_29_29/0.72)] p-1 text-left outline-none transition-colors duration-150 hover:bg-card-hover focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+          class="group relative block aspect-[505/316] w-full cursor-pointer overflow-hidden rounded-card border-0 bg-[rgb(235_235_235/0.05)] p-0 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
           :data-testid="`workflow-card-${workflow.id}`"
           @click="emit('open-workflow', workflow)"
         >
           <span
-            class="relative block aspect-[505/316] w-full overflow-hidden rounded-control bg-[rgb(235_235_235/0.05)]"
+            class="absolute inset-0 block overflow-hidden transition-transform duration-600 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.04] group-focus-visible:scale-[1.04] motion-reduce:transition-none motion-reduce:group-hover:scale-100 motion-reduce:group-focus-visible:scale-100"
           >
             <img
               v-if="workflow.thumbnailUrl && !thumbnailsThatFailed.has(workflow.id)"
               :src="workflow.thumbnailUrl"
               alt=""
               loading="lazy"
-              class="block size-full object-cover transition-transform duration-200 ease-out group-hover:scale-[1.02] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
+              class="block size-full object-cover"
               @error="thumbnailsThatFailed.add(workflow.id)"
             />
             <span
@@ -298,11 +295,32 @@ onMounted(() => {
               <Workflow :size="28" :stroke-width="1.5" aria-hidden="true" />
             </span>
           </span>
-          <span class="flex min-w-0 flex-col px-1.5 pt-2.5 pb-1.5">
-            <span class="truncate text-ui font-medium text-foreground">{{ workflow.title }}</span>
-            <span class="min-h-lh truncate text-ui text-subtle-foreground">{{
-              workflow.description
-            }}</span>
+          <span
+            class="pointer-events-none absolute inset-0 bg-[linear-gradient(to_top,rgb(0_0_0/0.8),rgb(0_0_0/0.65)_40%,transparent_75%)]"
+            aria-hidden="true"
+          />
+          <span
+            class="absolute top-3 right-3 grid size-8 scale-90 place-items-center rounded-[9px] bg-white/20 text-white opacity-0 backdrop-blur-[14px] backdrop-saturate-150 transition-[opacity,scale] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-100 group-hover:opacity-100 group-hover:delay-100 group-focus-visible:scale-100 group-focus-visible:opacity-100 motion-reduce:scale-100 motion-reduce:transition-none"
+            aria-hidden="true"
+            data-testid="workflow-tile-go"
+          >
+            <ArrowUpRight :size="16" :stroke-width="2.25" />
+          </span>
+          <span class="absolute inset-x-3.5 bottom-3 grid">
+            <span
+              class="truncate text-sm/[17px] font-semibold text-white transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] [grid-area:1/1] motion-reduce:transition-none"
+              :class="
+                workflow.description &&
+                'group-hover:-translate-y-4.5 group-focus-visible:-translate-y-4.5'
+              "
+              data-testid="workflow-tile-title"
+              >{{ workflow.title }}</span
+            >
+            <span
+              v-if="workflow.description"
+              class="translate-y-1.5 self-end truncate text-xs/4 text-white/78 opacity-0 transition-[opacity,translate] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] [grid-area:1/1] group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100 motion-reduce:translate-y-0 motion-reduce:transition-none"
+              >{{ workflow.description }}</span
+            >
           </span>
         </button>
       </li>
