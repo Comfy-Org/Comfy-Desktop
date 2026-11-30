@@ -362,6 +362,7 @@ onMounted(() => {
 
           <GlobalSettingsMicroSection :title="t('settings.appBehavior')">
             <SettingsSectionList
+              class="[&_.settings-v2-field:has(.ui-select-trigger)]:flex-row [&_.settings-v2-field:has(.ui-select-trigger)]:items-center [&_.settings-v2-field:has(.ui-select-trigger)]:justify-between [&_.settings-v2-field:has(.ui-select-trigger)]:gap-3 [&_.settings-v2-field:has(.ui-select-trigger)>:last-child]:w-40 [&_.settings-v2-field:has(.ui-select-trigger)>:last-child]:flex-none [&_.ui-select-trigger]:h-8"
               :sections="generalSections"
               @update-field="handleUpdateField"
               @open-path="handleOpenPath"

@@ -8,8 +8,10 @@ import {
   cloudBuild,
   cloudDetailSections,
   WORKFLOW_NEEDS,
+  SAMPLE_DRAFT_QUESTION,
   everydayBuilds,
   localAssets,
+  localBuild,
   buildWithUpdate,
   managedBuildUpdateConfirm,
   standaloneUpdateConfirm,
@@ -54,6 +56,58 @@ function installThatKeepsRunning(bridge: FakeBridge): (installationId: string) =
   return (installationId) => {
     reportInstallProgress(bridge, installationId)
     return NEVER_SETTLES
+  }
+}
+
+function installThatDropsTheConnection(
+  bridge: FakeBridge
+): (installationId: string) => Promise<void> {
+  return async (installationId) => {
+    reportInstallProgress(bridge, installationId)
+    bridge.emit('onComfyOutput', {
+      installationId,
+      text: "ERROR: ConnectionResetError(54, 'Connection reset by peer')\npip exited with code 2\n"
+    })
+    const build = bridge.installations.find((inst) => inst.id === installationId)
+    if (build) {
+      Object.assign(build, {
+        status: 'failed',
+        statusTag: INSTALL_FAILED_TAG,
+        installFailureSaved: true
+      })
+    }
+    bridge.reply({ getInstallFailure: async () => SAVED_INSTALL_FAILURE })
+    bridge.emit('onInstallationsChanged')
+    return { ok: false, message: 'pip exited with code 2' } as never
+  }
+}
+
+const INSTALL_FAILED_TAG = {
+  style: 'danger',
+  label: 'Install failed',
+  detail: "This build's install didn't finish. Open it to see why and try again."
+}
+
+const SAVED_INSTALL_FAILURE = {
+  message: 'pip exited with code 2',
+  steps: INSTALL_STEPS,
+  failedPhase: 'setup',
+  log: "[download] Downloading the ComfyUI bundle\n[extract] Unpacking the download\n[setup] Creating the Python environment\nERROR: ConnectionResetError(54, 'Connection reset by peer')\npip exited with code 2\n",
+  at: Date.parse('2026-11-26T15:24:10.000Z')
+}
+
+const FAILED_BUILD_NAME = 'Surface build'
+
+function failedBuildSeed(machine: PreviewMachine): BridgeSeed {
+  const failed = localBuild(machine, {
+    name: FAILED_BUILD_NAME,
+    status: 'failed',
+    statusTag: INSTALL_FAILED_TAG,
+    installFailureSaved: true
+  })
+  return {
+    installations: [failed, ...everydayBuilds(machine)],
+    replies: { getInstallFailure: async () => SAVED_INSTALL_FAILURE }
   }
 }
 
@@ -237,6 +291,26 @@ export const SCENARIOS: PreviewScenario[] = [
     }
   },
   {
+    id: 'install-failed',
+    title: 'Install failed, with its logs',
+    ready: '[data-testid="build-progress-failure-reason"]',
+    seed: () => FIRST_USE,
+    arrange: async (stage) => {
+      stage.bridge.reply({ installInstance: installThatDropsTheConnection(stage.bridge) })
+      await acceptTermsAndInstall(stage)
+      await stage.click('[data-testid="home-build-open"]')
+    }
+  },
+  {
+    id: 'install-failed-later',
+    title: 'A build whose install failed, opened after a restart',
+    ready: '[data-testid="build-progress-failure-reason"]',
+    seed: failedBuildSeed,
+    arrange: async (stage) => {
+      await stage.click(`[data-testid="home-build-open"][aria-label*="${FAILED_BUILD_NAME}"]`)
+    }
+  },
+  {
     id: 'home',
     title: 'Home with builds',
     ready: '[data-testid="home-builds"]',
@@ -375,6 +449,22 @@ export const SCENARIOS: PreviewScenario[] = [
     }),
     arrange: async ({ click }) => {
       await click('[data-testid="app-sidebar-staff-apps"]')
+    }
+  },
+  {
+    id: 'staff-apps-draft',
+    title: 'Development page asking to open a draft app',
+    ready: '[role="alertdialog"] [data-testid="base-alert-action"]',
+    seed: (machine) => ({
+      installations: everydayBuilds(machine),
+      replies: {
+        listHiddenApps: async () => ({ apps: HIDDEN_APP_CARDS }),
+        openHiddenAppDraft: async () => SAMPLE_DRAFT_QUESTION
+      }
+    }),
+    arrange: async ({ click }) => {
+      await click('[data-testid="app-sidebar-staff-apps"]')
+      await click('[data-testid="staff-app-card-sample-app-delta"]')
     }
   },
   {

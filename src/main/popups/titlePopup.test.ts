@@ -1068,10 +1068,10 @@ describe('buildGlobalSettingsSnapshot telemetry grant', () => {
 })
 
 describe('buildGlobalSettingsSnapshot general rows', () => {
-  it('puts the start page beside the language, not in app behavior', () => {
+  it('puts the start page first in app behavior, not beside the language', () => {
     const snapshot = _test_buildGlobalSettingsSnapshot()
-    expect(snapshot.languageFields.map((field) => field['id'])).toEqual(['language', 'startPage'])
-    expect(snapshot.generalFields.map((field) => field['id'])).not.toContain('startPage')
+    expect(snapshot.languageFields.map((field) => field['id'])).toEqual(['language'])
+    expect(snapshot.generalFields.map((field) => field['id'])[0]).toBe('startPage')
   })
 })
 

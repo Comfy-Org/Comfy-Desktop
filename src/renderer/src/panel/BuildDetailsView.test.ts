@@ -89,8 +89,23 @@ describe('BuildDetailsView', () => {
     const { wrapper } = await mountDetails()
 
     expect(wrapper.get('h1').text()).toBe('Video Lab')
-    expect(wrapper.get('.build-details-meta').text()).toBe('This computer · Standalone · v0.38.0')
+    expect(wrapper.get('.build-details-meta').text()).toBe('This computer · v0.38.0')
     expect(wrapper.find('.build-details-status').exists()).toBe(false)
+  })
+
+  it('still names the install type when it is not the usual one', async () => {
+    const { wrapper } = await mountDetails({
+      id: 'a',
+      name: 'Old Desktop',
+      sourceId: 'desktop',
+      sourceLabel: 'Legacy Desktop',
+      sourceCategory: 'local',
+      version: 'v0.30.0'
+    })
+
+    expect(wrapper.get('.build-details-meta').text()).toBe(
+      'This computer · Legacy Desktop · v0.30.0'
+    )
   })
 
   it('names Cloud once when where it runs and what it is are both Cloud', async () => {
