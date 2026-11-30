@@ -1050,6 +1050,22 @@ describe('system git fallback on pygit2 auth failure', () => {
       ).toBe(false)
     })
 
+    it('ignores an echoed destination that spans lines', () => {
+      const dest = '/tmp/a\nssl'
+      expect(
+        isPygit2AuthFailure(
+          {
+            exitCode: 1,
+            stdout: '',
+            stderr:
+              `Downloading ComfyUI source from https://example.com/repo.git into ${dest} ...\n` +
+              'Error: clone failed: network error\n'
+          },
+          ['https://example.com/repo.git', dest]
+        )
+      ).toBe(false)
+    })
+
     it('never classifies a success as auth failure', () => {
       expect(
         isPygit2AuthFailure({

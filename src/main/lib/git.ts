@@ -979,13 +979,14 @@ const PYGIT2_PROGRESS_LINE = /^\s*download(ing\b|\s+complete\b)/i
 
 function pygit2ErrorText(stderr: string, echoedArgs: string[]): string {
   let text = stderr
-    .split('\n')
-    .filter((line) => !PYGIT2_PROGRESS_LINE.test(line))
-    .join('\n')
   for (const arg of echoedArgs) {
     if (arg) text = text.split(arg).join(' ')
   }
-  return text.toLowerCase()
+  return text
+    .split('\n')
+    .filter((line) => !PYGIT2_PROGRESS_LINE.test(line))
+    .join('\n')
+    .toLowerCase()
 }
 
 export function isPygit2AuthFailure(result: ProcessResult, echoedArgs: string[] = []): boolean {
