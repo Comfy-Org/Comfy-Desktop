@@ -18,7 +18,6 @@ const openCatalogWorkflow = vi.fn<ElectronApi['openCatalogWorkflow']>()
 const catalogLocalBuildVersions = vi.fn<ElectronApi['catalogLocalBuildVersions']>()
 const catalogWorkflowNeeds = vi.fn<ElectronApi['catalogWorkflowNeeds']>()
 const signIn = vi.fn()
-const writeText = vi.fn<(text: string) => Promise<void>>()
 const openExternal = vi.fn<ElectronApi['openExternal']>()
 const cancelCatalogWorkflowDownload = vi.fn<ElectronApi['cancelCatalogWorkflowDownload']>()
 let sendProgress: (progress: CatalogWorkflowDownload) => void = () => {}
@@ -131,7 +130,6 @@ beforeEach(() => {
     .mockResolvedValue({ lab: '0.16.0', sandbox: '0.17.0', old: '0.15.0' })
   catalogWorkflowNeeds.mockReset().mockResolvedValue(NEEDS)
   signIn.mockReset().mockResolvedValue({ signedIn: true })
-  writeText.mockReset().mockResolvedValue()
   openExternal.mockReset().mockResolvedValue()
   cancelCatalogWorkflowDownload.mockReset().mockResolvedValue(true)
   vi.stubGlobal(
@@ -151,7 +149,6 @@ beforeEach(() => {
       comfybuilder: bridge({ signIn, getAuthStatus: async () => ({ signedIn: true }) })
     })
   )
-  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
   setActivePinia(createPinia())
   useAuthStore().status = { signedIn: true }
 })
@@ -540,18 +537,6 @@ describe('the workflow page', () => {
     expect(click.defaultPrevented).toBe(true)
     expect(openExternal).toHaveBeenCalledExactlyOnceWith(
       `${tutorialUrl}?utm_source=comfy_desktop&utm_medium=product&utm_campaign=workflow_dialog_tutorial`
-    )
-  })
-
-  it('copies the Comfy Hub link', async () => {
-    const dialog = await mountDialog([LAB, CLOUD])
-
-    await dialog.get('[data-testid="workflow-copy-link"]').trigger('click')
-    await flushPromises()
-
-    expect(writeText).toHaveBeenCalledWith('https://comfy.org/hub/workflows/ltx')
-    expect(dialog.get('[data-testid="workflow-copy-link"]').attributes('aria-label')).toBe(
-      'Link copied'
     )
   })
 })

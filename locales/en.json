@@ -23,7 +23,6 @@
     "home": "Home",
     "apps": "Apps",
     "workflows": "Workflows",
-    "backToApp": "Back to {app}",
     "assets": "Assets",
     "development": "Development",
     "collapse": "Collapse sidebar",
@@ -288,8 +287,6 @@
     "zoomFit": "Fit",
     "noPreview": "No preview for this workflow.",
     "noGraph": "The graph isn't available for this workflow.",
-    "copyLink": "Copy link",
-    "linkCopied": "Link copied",
     "more": "More",
     "less": "Less",
     "openIn": "Open in",
@@ -316,7 +313,7 @@
     "needs": {
       "partner": "Partner API on Comfy Cloud",
       "checking": "Checking models…",
-      "none": "No model downloads",
+      "none": "Nothing to download",
       "models": "{count} model | {count} models",
       "state": {
         "installed": "Installed",
@@ -560,6 +557,20 @@
     "showReady": "Show ready apps",
     "appsMany": "{count} apps",
     "showApps": "Show apps"
+  },
+  "runOverview": {
+    "cloud": "Comfy Cloud",
+    "thisComputer": "This computer",
+    "running": "Running",
+    "waiting": "Waiting",
+    "next": "Next",
+    "ahead": "{n} run ahead | {n} runs ahead",
+    "stepOf": "Step {index} of {count}",
+    "done": "Done",
+    "failed": "Failed",
+    "otherApps": "Other apps",
+    "finished": "Finished · {count}",
+    "openApp": "Open {app}"
   },
   "comfyUISettings": {
     "title": "Settings",
@@ -1073,6 +1084,8 @@
     "generalSection": "General",
     "startPage": "Start page",
     "startPageDescription": "The page a new Desktop window opens on.",
+    "openComfyInNewWindow": "Open ComfyUI in a new window",
+    "openComfyInNewWindowDescription": "When off, ComfyUI opens in this window instead.",
     "confirmBeforeClosingWindow": "Confirm before closing a window",
     "confirmBeforeClosingWindowDescription": "Ask before closing a window when that stops ComfyUI or quits Comfy Desktop.",
     "warnBeforeRunningMultipleInstances": "Warn before running multiple builds",

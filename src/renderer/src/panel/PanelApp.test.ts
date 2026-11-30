@@ -174,6 +174,7 @@ import { en } from '../lib/i18nMessages'
 import { __resetLauncherPrefsForTest } from '../composables/useLauncherPrefs'
 import { useOverlay } from '../composables/useOverlay'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
+import { useProgressStore } from '../stores/progressStore'
 import { PERSONAL_WORKSPACE_ID } from '../../../shared/workspaces'
 import { TELEMETRY_ACTION_EVENT_NAME, type TelemetryActionEventDetail } from '../lib/telemetry'
 import { closeDeployToCloud, openDeployToCloud } from '../composables/useDeployToCloud'
@@ -1454,6 +1455,122 @@ describe('PanelApp', () => {
     await flushPromises()
   })
 
+  it('with Open ComfyUI in a new window off, Start on a Home build card hands this window to the build', async () => {
+    mockState.installations = [SAMPLE_INSTALL]
+    mockState.settings.openComfyInNewWindow = false
+    const api = (window as unknown as { api: Record<string, ReturnType<typeof vi.fn>> }).api
+    api.getListActions.mockResolvedValue([
+      { id: 'launch', label: 'Start', style: 'primary', showProgress: true }
+    ])
+    api.runAction.mockReturnValueOnce(new Promise(() => {}))
+    Object.assign(api, { onInstallProgress: vi.fn(() => () => {}) })
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="home-build"][data-build-id="test-id"]').trigger('click')
+    await flushPromises()
+
+    expect(api.runAction).toHaveBeenCalledWith('test-id', 'launch')
+    expect(api.claimAttachHost).toHaveBeenCalledWith('test-id')
+  })
+
+  it('with Open ComfyUI in a new window off, Start opens a new window while another build is still updating here', async () => {
+    mockState.installations = [SAMPLE_INSTALL]
+    mockState.settings.openComfyInNewWindow = false
+    const api = (window as unknown as { api: Record<string, ReturnType<typeof vi.fn>> }).api
+    api.getListActions.mockResolvedValue([
+      { id: 'launch', label: 'Start', style: 'primary', showProgress: true }
+    ])
+    api.runAction.mockReturnValueOnce(new Promise(() => {}))
+    Object.assign(api, { onInstallProgress: vi.fn(() => () => {}) })
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    const wrapper = mountPanel()
+    await flushPromises()
+    useProgressStore(wrapper.vm.$pinia).startOperation({
+      installationId: 'updating-build',
+      title: 'Updating',
+      apiCall: () => new Promise(() => {})
+    })
+
+    await wrapper.get('[data-testid="home-build"][data-build-id="test-id"]').trigger('click')
+    await flushPromises()
+
+    expect(api.runAction).toHaveBeenCalledWith('test-id', 'launch')
+    expect(api.claimAttachHost).not.toHaveBeenCalled()
+  })
+
+  it('with Open ComfyUI in a new window off, Start keeps this window when another build starts working before the handoff', async () => {
+    mockState.installations = [SAMPLE_INSTALL]
+    mockState.settings.openComfyInNewWindow = false
+    const api = (window as unknown as { api: Record<string, ReturnType<typeof vi.fn>> }).api
+    api.runAction.mockReturnValueOnce(new Promise(() => {}))
+    Object.assign(api, { onInstallProgress: vi.fn(() => () => {}) })
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    const wrapper = mountPanel()
+    await flushPromises()
+    api.getListActions.mockImplementation(async () => {
+      useProgressStore(wrapper.vm.$pinia).startOperation({
+        installationId: 'updating-build',
+        title: 'Updating',
+        apiCall: () => new Promise(() => {})
+      })
+      return [{ id: 'launch', label: 'Start', style: 'primary', showProgress: true }]
+    })
+
+    await wrapper.get('[data-testid="home-build"][data-build-id="test-id"]').trigger('click')
+    await flushPromises()
+
+    expect(api.runAction).toHaveBeenCalledWith('test-id', 'launch')
+    expect(api.claimAttachHost).not.toHaveBeenCalled()
+  })
+
+  it('with Open ComfyUI in a new window off, Start opens a new window while another build is restarting here', async () => {
+    const RESTARTING = { ...SAMPLE_INSTALL, id: 'restarting-id', name: 'Restarting Install' }
+    mockState.installations = [SAMPLE_INSTALL, RESTARTING]
+    mockState.settings.openComfyInNewWindow = false
+    mockState.settings.warnBeforeRunningMultipleInstances = false
+    const api = (window as unknown as { api: Record<string, ReturnType<typeof vi.fn>> }).api
+    api.getListActions.mockResolvedValue([
+      { id: 'launch', label: 'Start', style: 'primary', showProgress: true }
+    ])
+    api.runAction.mockReturnValueOnce(new Promise(() => {}))
+    api.getRunningInstances.mockResolvedValueOnce([
+      { installationId: 'restarting-id', installationName: 'Restarting Install', mode: 'window' }
+    ])
+    let failStop!: (err: Error) => void
+    api.stopComfyUI.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        failStop = reject
+      })
+    )
+    mockModal.confirm.mockResolvedValueOnce(true)
+    Object.assign(api, { onInstallProgress: vi.fn(() => () => {}) })
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    await wrapper
+      .get(
+        '[data-testid="home-build"][data-build-id="restarting-id"] [data-testid="home-build-more"]'
+      )
+      .trigger('click')
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-testid="build-menu-restart"]')).not.toBeNull()
+    )
+    document.querySelector<HTMLElement>('[data-testid="build-menu-restart"]')!.click()
+    await flushPromises()
+    expect(api.stopComfyUI).toHaveBeenCalledWith('restarting-id')
+
+    await wrapper.get('[data-testid="home-build"][data-build-id="test-id"]').trigger('click')
+    await flushPromises()
+
+    expect(api.runAction).toHaveBeenCalledWith('test-id', 'launch')
+    expect(api.claimAttachHost).not.toHaveBeenCalled()
+    failStop(new Error('stop failed'))
+    await flushPromises()
+  })
+
   it('opens ComfyUI from Create in the sidebar from any page, once its build is ready', async () => {
     mockState.installations = [SAMPLE_INSTALL]
     const api = (window as unknown as { api: Record<string, ReturnType<typeof vi.fn>> }).api
@@ -2076,9 +2193,12 @@ describe('PanelApp', () => {
     covers: []
   }
 
-  async function openTheRelightDraftFromDevelopment(): Promise<ReturnType<typeof mountPanel>> {
+  async function openTheRelightDraftFromDevelopment({ catalogDown = false } = {}): Promise<
+    ReturnType<typeof mountPanel>
+  > {
     window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
-    vi.mocked(window.api.listApps).mockResolvedValue([RELIGHT_DRAFT_CARD])
+    if (catalogDown) vi.mocked(window.api.listApps).mockRejectedValue(new Error('no catalog'))
+    else vi.mocked(window.api.listApps).mockResolvedValue([RELIGHT_DRAFT_CARD])
     vi.mocked(window.api.listHiddenApps).mockResolvedValue({
       apps: [{ ...RELIGHT_STAFF_APP, page: 'missing', opens: 'draft' }]
     })
@@ -2164,12 +2284,12 @@ describe('PanelApp', () => {
     wrapper.unmount()
   })
 
-  it('keeps Development when the person returns to a draft opened from it from the sidebar', async () => {
+  it('keeps Development when the person returns to a draft opened from it from the run list', async () => {
     const wrapper = await openTheRelightDraftFromDevelopment()
     await wrapper.get('[data-testid="app-sidebar-home"]').trigger('click')
     await flushPromises()
 
-    await wrapper.get('[data-testid="app-sidebar-app-in-progress"]').trigger('click')
+    mockState.openRunningAppCallbacks.forEach((cb) => cb(RELIGHT_DRAFT_CARD.id))
     await vi.waitFor(() =>
       expect(wrapper.get('[data-testid="app-page-host"]').attributes('aria-label')).toBe('Relight')
     )
@@ -2181,6 +2301,20 @@ describe('PanelApp', () => {
     await goBackToAllAppsFromThePage()
     expect(wrapper.find('[data-testid="staff-apps-view"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="apps-view"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('returns to a draft opened from Development from the run list while the app catalog is down', async () => {
+    const wrapper = await openTheRelightDraftFromDevelopment({ catalogDown: true })
+    await wrapper.get('[data-testid="app-sidebar-home"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="app-page-host"]').exists()).toBe(false)
+
+    mockState.openRunningAppCallbacks.forEach((cb) => cb(RELIGHT_DRAFT_CARD.id))
+
+    await vi.waitFor(() =>
+      expect(wrapper.get('[data-testid="app-page-host"]').attributes('aria-label')).toBe('Relight')
+    )
     wrapper.unmount()
   })
 
@@ -2843,7 +2977,7 @@ describe('PanelApp', () => {
     expect(wrapper.get('[data-testid="app-card-upscale"]').isVisible()).toBe(true)
   })
 
-  it('names the app left open under Apps in the sidebar, and goes back to it from Assets', async () => {
+  it('adds no sidebar row for an app left open once the person leaves Apps', async () => {
     window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
     vi.mocked(window.api.listApps).mockResolvedValue([
       { id: 'upscale', title: 'Upscale 4x', description: 'Enlarge a picture.', covers: [] }
@@ -2854,120 +2988,12 @@ describe('PanelApp', () => {
     await flushPromises()
     await wrapper.get('[data-testid="app-card-upscale"]').trigger('click')
     await flushPromises()
-    expect(wrapper.find('[data-testid="app-sidebar-app-in-progress"]').exists()).toBe(false)
 
     await viewAnOutputInAssets(wrapper)
 
     expect(wrapper.find('[data-testid="app-page-host"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="app-sidebar-app-in-progress"]').text()).toBe('Upscale 4x')
-
-    const events = captureTelemetry()
-    await wrapper.get('[data-testid="app-sidebar-app-in-progress"]').trigger('click')
-    await flushPromises()
-
-    expect(wrapper.get('[data-testid="app-page-host"]').attributes('aria-label')).toBe('Upscale 4x')
-    expect(wrapper.find('[data-testid="app-sidebar-app-in-progress"]').exists()).toBe(false)
-    expect(window.api.navigatePanel).toHaveBeenLastCalledWith('apps')
-    expect(
-      events
-        .filter(({ actionName }) => actionName === 'comfy.desktop.sidebar.page_opened')
-        .map(({ context }) => context)
-    ).toEqual([{ page: 'apps', from_page: 'assets', to_app_in_progress: true }])
+    expect(wrapper.get('[data-testid="app-sidebar"]').text()).not.toContain('Upscale 4x')
   })
-
-  it('goes back to the app left open from Benchmarks', async () => {
-    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
-    vi.mocked(window.api.listApps).mockResolvedValue([
-      { id: 'upscale', title: 'Upscale 4x', description: 'Enlarge a picture.', covers: [] }
-    ])
-    const wrapper = mountPanel()
-    await flushPromises()
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
-    await wrapper.get('[data-testid="home-carousel-card"][aria-current="true"]').trigger('click')
-    await flushPromises()
-
-    mockState.panelSwitchCallbacks.forEach((cb) => cb({ panel: 'benchmarks' }))
-    await flushPromises()
-    await wrapper.get('[data-testid="app-sidebar-app-in-progress"]').trigger('click')
-    mockState.panelSwitchCallbacks.forEach((cb) => cb({ panel: 'chooser' }))
-    await flushPromises()
-
-    expect(wrapper.get('[data-testid="app-page-host"]').attributes('aria-label')).toBe('Upscale 4x')
-  })
-
-  it('drops the app from the sidebar once the person goes back to all apps', async () => {
-    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
-    vi.mocked(window.api.listApps).mockResolvedValue([
-      { id: 'upscale', title: 'Upscale 4x', description: 'Enlarge a picture.', covers: [] }
-    ])
-    const wrapper = mountPanel()
-    await flushPromises()
-    await wrapper.get('[data-testid="app-sidebar-apps"]').trigger('click')
-    await flushPromises()
-    await wrapper.get('[data-testid="app-card-upscale"]').trigger('click')
-    await flushPromises()
-    const appPageWentBackToAllApps = vi.mocked(window.api.onAppPageClosed).mock.calls.at(-1)![0]
-    appPageWentBackToAllApps()
-    await flushPromises()
-
-    await wrapper.get('[data-testid="app-sidebar-home"]').trigger('click')
-    await flushPromises()
-
-    expect(wrapper.find('[data-testid="app-sidebar-app-in-progress"]').exists()).toBe(false)
-  })
-
-  it('keeps the app left open in the sidebar after a look at all apps without opening one', async () => {
-    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
-    vi.mocked(window.api.listApps).mockResolvedValue([
-      { id: 'upscale', title: 'Upscale 4x', description: 'Enlarge a picture.', covers: [] }
-    ])
-    const wrapper = mountPanel()
-    await flushPromises()
-    await wrapper.get('[data-testid="app-sidebar-apps"]').trigger('click')
-    await flushPromises()
-    await wrapper.get('[data-testid="app-card-upscale"]').trigger('click')
-    await flushPromises()
-    await viewAnOutputInAssets(wrapper)
-    expect(wrapper.get('[data-testid="app-sidebar-app-in-progress"]').text()).toBe('Upscale 4x')
-
-    await wrapper.get('[data-testid="app-sidebar-apps"]').trigger('click')
-    await flushPromises()
-
-    expect(wrapper.find('[data-testid="app-page-host"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="app-card-upscale"]').isVisible()).toBe(true)
-    expect(wrapper.find('[data-testid="app-sidebar-app-in-progress"]').exists()).toBe(false)
-
-    await wrapper.get('[data-testid="app-sidebar-home"]').trigger('click')
-    await flushPromises()
-
-    expect(wrapper.get('[data-testid="app-sidebar-app-in-progress"]').text()).toBe('Upscale 4x')
-
-    await wrapper.get('[data-testid="app-sidebar-app-in-progress"]').trigger('click')
-    await flushPromises()
-
-    expect(wrapper.get('[data-testid="app-page-host"]').attributes('aria-label')).toBe('Upscale 4x')
-  })
-
-  it('drops the app from the sidebar when its page closes while the person is on Assets', async () => {
-    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
-    vi.mocked(window.api.listApps).mockResolvedValue([
-      { id: 'upscale', title: 'Upscale 4x', description: 'Enlarge a picture.', covers: [] }
-    ])
-    const wrapper = mountPanel()
-    await flushPromises()
-    await wrapper.get('[data-testid="app-sidebar-apps"]').trigger('click')
-    await flushPromises()
-    await wrapper.get('[data-testid="app-card-upscale"]').trigger('click')
-    await flushPromises()
-    await viewAnOutputInAssets(wrapper)
-    expect(wrapper.get('[data-testid="app-sidebar-app-in-progress"]').text()).toBe('Upscale 4x')
-
-    vi.mocked(window.api.onAppPageClosed).mock.calls.forEach(([appPageClosed]) => appPageClosed())
-    await flushPromises()
-
-    expect(wrapper.find('[data-testid="app-sidebar-app-in-progress"]').exists()).toBe(false)
-  })
-
   it('opens Home from the sidebar and returns to the list of builds', async () => {
     window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
     const wrapper = mountPanel()

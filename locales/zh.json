@@ -23,7 +23,6 @@
     "home": "主页",
     "apps": "应用",
     "workflows": "工作流",
-    "backToApp": "返回{app}",
     "assets": "资产",
     "development": "开发",
     "collapse": "收起侧边栏",
@@ -288,8 +287,6 @@
     "zoomFit": "适应",
     "noPreview": "此工作流没有预览。",
     "noGraph": "此工作流没有可显示的节点图。",
-    "copyLink": "复制链接",
-    "linkCopied": "链接已复制",
     "more": "更多",
     "less": "收起",
     "openIn": "打开位置",
@@ -316,7 +313,7 @@
     "needs": {
       "partner": "Comfy Cloud 上的合作伙伴 API",
       "checking": "正在检查模型…",
-      "none": "无需下载模型",
+      "none": "无需下载",
       "models": "{count} 个模型 | {count} 个模型",
       "state": {
         "installed": "已安装",
@@ -560,6 +557,20 @@
     "showReady": "显示已完成的应用",
     "appsMany": "{count} 个应用",
     "showApps": "显示应用"
+  },
+  "runOverview": {
+    "cloud": "Comfy Cloud",
+    "thisComputer": "本机",
+    "running": "运行中",
+    "waiting": "等待中",
+    "next": "下一个",
+    "ahead": "前面还有 {n} 个任务 | 前面还有 {n} 个任务",
+    "stepOf": "第 {index} 步，共 {count} 步",
+    "done": "已完成",
+    "failed": "失败",
+    "otherApps": "其他应用",
+    "finished": "已结束 · {count}",
+    "openApp": "打开 {app}"
   },
   "comfyUISettings": {
     "title": "设置",
@@ -1073,6 +1084,8 @@
     "generalSection": "常规",
     "startPage": "起始页",
     "startPageDescription": "新的 Desktop 窗口打开时显示的页面。",
+    "openComfyInNewWindow": "在新窗口中打开 ComfyUI",
+    "openComfyInNewWindowDescription": "关闭后，ComfyUI 将改为在当前窗口中打开。",
     "confirmBeforeClosingWindow": "关闭窗口前确认",
     "confirmBeforeClosingWindowDescription": "关闭窗口会停止 ComfyUI 或退出 Comfy Desktop 时，先请求确认。",
     "warnBeforeRunningMultipleInstances": "运行多个构建前发出警告",
