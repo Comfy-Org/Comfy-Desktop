@@ -1072,6 +1072,8 @@
     "generalSection": "常规",
     "startPage": "Desktop 打开时显示",
     "startPageDescription": "新的 Desktop 窗口打开时显示的页面。",
+    "openComfyInNewWindow": "在新窗口中打开 ComfyUI",
+    "openComfyInNewWindowDescription": "关闭后，ComfyUI 将改为在当前窗口中打开。点击“返回主页”可回到 Desktop。",
     "confirmBeforeClosingWindow": "关闭窗口前确认",
     "confirmBeforeClosingWindowDescription": "关闭窗口会停止 ComfyUI 或退出 Comfy Desktop 时，先请求确认。",
     "warnBeforeRunningMultipleInstances": "运行多个构建前发出警告",

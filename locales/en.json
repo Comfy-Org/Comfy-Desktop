@@ -1072,6 +1072,8 @@
     "generalSection": "General",
     "startPage": "Open Desktop on",
     "startPageDescription": "The page a new Desktop window opens on.",
+    "openComfyInNewWindow": "Open ComfyUI in a new window",
+    "openComfyInNewWindowDescription": "When off, ComfyUI opens in this window instead. Back to Home returns to Desktop.",
     "confirmBeforeClosingWindow": "Confirm before closing a window",
     "confirmBeforeClosingWindowDescription": "Ask before closing a window when that stops ComfyUI or quits Comfy Desktop.",
     "warnBeforeRunningMultipleInstances": "Warn before running multiple builds",

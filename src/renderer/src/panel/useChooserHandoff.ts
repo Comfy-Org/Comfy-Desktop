@@ -36,6 +36,14 @@ export interface ChooserHandoffApi {
   ) => Promise<ChooserLaunchOutcome>
 }
 
+async function opensComfyInNewWindow(): Promise<boolean> {
+  try {
+    return (await window.api.getSetting('openComfyInNewWindow')) !== false
+  } catch {
+    return true
+  }
+}
+
 export function useChooserHandoff(opts: ChooserHandoffOpts): ChooserHandoffApi {
   const sessionStore = useSessionStore()
   const { executeAction: executeChooserAction } = useListAction('chooser', {
@@ -119,7 +127,7 @@ export function useChooserHandoff(opts: ChooserHandoffOpts): ChooserHandoffApi {
       () => {
         void opts.switchPanel('new-install', 'chooser_pick')
       },
-      launchOpts
+      { ...launchOpts, inPlace: !(await opensComfyInNewWindow()) }
     )
   }
 
