@@ -508,7 +508,7 @@ onBeforeUnmount(() => {
             </button>
             <button
               type="button"
-              class="mt-[-3px] grid size-7 shrink-0 place-items-center rounded-full border-0 bg-transparent p-0 text-muted-foreground outline-none hover:bg-white/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              class="-mt-1 -mr-1 grid size-8 shrink-0 place-items-center rounded-full border-0 bg-transparent p-0 text-muted-foreground outline-none hover:bg-white/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
               :aria-label="t('common.close')"
               data-testid="catalog-workflow-close"
               @click="emit('close')"
