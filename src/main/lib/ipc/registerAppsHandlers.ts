@@ -44,7 +44,8 @@ import {
   isRunsPopupOpen,
   openRunningAppsMenu,
   openRunsPopup,
-  refreshRunsPopup
+  refreshRunsPopup,
+  titlePopupOpens
 } from '../../popups/titlePopup'
 import { OPEN_RUNNING_APP_CHANNEL } from '../../../types/ipc'
 import type {
@@ -148,9 +149,13 @@ async function openOverview(windowKey: number, at: { x: number; y: number }): Pr
   if (opensInFlight.has(windowKey)) return
   opensInFlight.add(windowKey)
   try {
+    const opensBefore = titlePopupOpens()
     const buildNames = await readBuildNames()
+    if (titlePopupOpens() !== opensBefore) return
+    const overview = runOverview(windowKey, buildNames)
+    if (overview.runs.length === 0 && overview.apps.length === 0) return
     buildNamesByWindow.set(windowKey, buildNames)
-    openRunsPopup(windowKey, runOverview(windowKey, buildNames), at)
+    openRunsPopup(windowKey, overview, at)
   } finally {
     opensInFlight.delete(windowKey)
   }
