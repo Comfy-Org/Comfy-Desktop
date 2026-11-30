@@ -7,7 +7,7 @@ const emit = defineEmits<{ click: [] }>()
 
 <template>
   <button type="button" class="mar-see-all" :aria-label="ariaLabel" @click="emit('click')">
-    {{ label }}<ChevronRight :size="14" aria-hidden="true" />
+    {{ label }}<ChevronRight :size="13" aria-hidden="true" />
   </button>
 </template>
 
@@ -23,16 +23,16 @@ const emit = defineEmits<{ click: [] }>()
   padding: 0 6px 0 10px;
   border-radius: 8px;
   background: transparent;
-  color: var(--color-muted-foreground);
+  color: var(--color-subtle-foreground);
   font-family: inherit;
-  font-size: 13px;
-  font-weight: 500;
+  font-size: 12px;
+  font-weight: 400;
   outline: none;
   transition: color 160ms ease;
 }
 :root .proto-ui.proto-ui.proto-ui .mar-see-all.mar-see-all:hover {
   background: transparent;
-  color: var(--color-base-foreground);
+  color: var(--color-muted-foreground);
 }
 :root .proto-ui.proto-ui.proto-ui .mar-see-all.mar-see-all > svg {
   transition: translate 160ms ease;
