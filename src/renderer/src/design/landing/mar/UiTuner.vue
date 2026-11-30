@@ -64,6 +64,8 @@ import { EXAMPLE_LOOKS, exampleLook } from './userStates/exampleLook'
 import { HOME_ARC_MIXES, homeArcMix } from './userStates/homeArcMix'
 import { HOME_LAYOUTS, homeLayout } from './home/homeLayout'
 import { BUILDS_AT, buildsAt } from './home/buildsAt'
+import { EXPLORE_ROWS, exploreRows } from './home/exploreRows'
+import { HOME_AGENT_INPUTS, homeAgentInput } from './home/agentInput'
 import { TPL_DETAILS, tplDetails } from './templateModal/tplDetails'
 import { TPL_FEEDS, tplFeed } from './templateModal/tplFeed'
 import { COMFY_TPL_LOOKS, comfyTplLook } from './graph/comfyTplLook'
@@ -194,6 +196,8 @@ const PAGE: { id: TweakId; show: () => boolean }[] = [
   { id: 'exampleLook', show: () => when.exampleLook.value },
   { id: 'homeArcMix', show: () => when.homeArcMix.value },
   { id: 'homeLayout', show: () => when.homeLayout.value },
+  { id: 'homeAgentInput', show: () => when.homeAgentInput.value },
+  { id: 'exploreRows', show: () => when.exploreRows.value },
   { id: 'buildsAt', show: () => when.buildsAt.value },
   { id: 'blankStart', show: () => when.blankStart.value },
   { id: 'appPage', show: () => when.appPage.value },
@@ -510,6 +514,12 @@ const linkSays = computed(() => {
           </Row>
           <Row :show="shows('homeLayout')" label="Home layout">
             <Select v-model="homeLayout.id" :options="HOME_LAYOUTS" class="w-full" />
+          </Row>
+          <Row :show="shows('homeAgentInput')" label="Agent input">
+            <Select v-model="homeAgentInput.id" :options="HOME_AGENT_INPUTS" class="w-full" />
+          </Row>
+          <Row :show="shows('exploreRows')" label="Explore">
+            <Select v-model="exploreRows.id" :options="EXPLORE_ROWS" class="w-full" />
           </Row>
           <Row :show="shows('blankStart')" label="Blank canvas opens">
             <Select v-model="blankStart.id" :options="BLANK_STARTS" class="w-full" />

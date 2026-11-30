@@ -13,6 +13,8 @@ import MarSeg from '../pages/MarSeg.vue'
 import { ARC_TEMPLATES, arcApps, interleave, type ArcItem } from './arcItems'
 import { homeArcMix } from './homeArcMix'
 import { exploreStart } from '../explore/exploreStart'
+import { exploreRows } from '../home/exploreRows'
+import { can } from '../../milestones'
 
 const { full = false } = defineProps<{ full?: boolean }>()
 
@@ -67,6 +69,11 @@ const items = computed<ArcItem[]>(() => {
 })
 
 const exploreTabs = computed(() => full && mix.value === 'tabs')
+const twoRows = computed(
+  () => exploreTabs.value && can.value.onboarding && exploreRows.id === 'rows'
+)
+const FEATURED_TEMPLATES = ARC_TEMPLATES.slice(0, FEATURED)
+const FEATURED_APPS = ARC_APPS.slice(0, FEATURED)
 
 const allLabel = computed(() => {
   if (exploreTabs.value) return ''
@@ -166,7 +173,30 @@ function scrollRow(by: number): void {
 </script>
 
 <template>
-  <div class="mar-arcmix">
+  <div v-if="twoRows" class="mar-arcmix mar-arcmix-rows">
+    <HomeLoadFailed v-if="offline" kind="workflows" />
+    <template v-else>
+      <AppStrip
+        :items="FEATURED_TEMPLATES"
+        all-label=""
+        title="Workflows"
+        heading="Workflows"
+        corner
+        @heading="seeAll('templates')"
+      />
+      <AppStrip
+        class="mar-arcmix-next"
+        :items="FEATURED_APPS"
+        all-label=""
+        title="Apps"
+        heading="Apps"
+        corner
+        data-home-tour="apps-carousel"
+        @heading="seeAll('apps')"
+      />
+    </template>
+  </div>
+  <div v-else class="mar-arcmix">
     <div v-if="!full && mix === 'tabs'" class="mar-arcmix-picker">
       <MarSeg v-model="kind" :options="KINDS" label="Show" />
     </div>
@@ -298,6 +328,9 @@ function scrollRow(by: number): void {
 }
 .mar-arcmix-row {
   margin-top: 28px;
+}
+.mar-arcmix-rows .mar-arcmix-next {
+  margin-top: 40px;
 }
 .mar-arcmix-steps {
   display: inline-flex;

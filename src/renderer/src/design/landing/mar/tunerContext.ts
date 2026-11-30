@@ -59,6 +59,8 @@ import { edgeCase } from './edge/edgeStore'
 import { dlFooter } from './downloads/dlFooter'
 import { homeLayout, homeVersion } from './home/homeLayout'
 import { buildsAt } from './home/buildsAt'
+import { exploreRows } from './home/exploreRows'
+import { homeAgentInput } from './home/agentInput'
 import { tplDetails } from './templateModal/tplDetails'
 import { tplFeed } from './templateModal/tplFeed'
 import { comfyTplLook } from './graph/comfyTplLook'
@@ -111,6 +113,15 @@ export const when = {
   homeLayout: computed(
     () => onHome.value && can.value.exploreApps && (!onFirstRun.value || firstRun.id === 'original')
   ),
+  exploreRows: computed(
+    () =>
+      onHome.value &&
+      can.value.onboarding &&
+      !onFirstRun.value &&
+      homeLayout.id === 'recents' &&
+      homeArcMix.id === 'tabs'
+  ),
+  homeAgentInput: computed(() => onHome.value && can.value.onboarding && !can.value.agent),
   sidebarMotion: computed(() => sidebarShown.value && marPanelsOn.value),
   buildsAt: computed(
     () =>
@@ -313,6 +324,8 @@ export const TWEAKS = {
   homeArcMix: one(homeArcMix, 'tabs'),
   homeLayout: one(homeLayout, 'recents'),
   buildsAt: one(buildsAt, 'bottom'),
+  exploreRows: one(exploreRows, 'switch'),
+  homeAgentInput: one(homeAgentInput, 'show'),
   tplDetails: one(tplDetails, 'checklist'),
   tplFeed: one(tplFeed, 'off'),
   comfyTpl: one(comfyTpl, 'home'),
