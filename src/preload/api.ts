@@ -83,6 +83,9 @@ export function buildElectronApi(): ElectronApi {
     trackInstallation: (data) => ipcRenderer.invoke('track-installation', data),
     installInstance: (installationId, express) =>
       ipcRenderer.invoke('install-instance', installationId, express),
+    reinstallBuild: (installationId) => ipcRenderer.invoke('reinstall-build', installationId),
+    getInstallFailure: (installationId) =>
+      ipcRenderer.invoke('get-install-failure', installationId),
     updateInstallation: (installationId, data) =>
       ipcRenderer.invoke('update-installation', installationId, data),
 
@@ -129,6 +132,7 @@ export function buildElectronApi(): ElectronApi {
     trashAsset: (source, assetId) => ipcRenderer.invoke('assets:trash', source, assetId),
     listHomeWorkflows: () => ipcRenderer.invoke('catalog:list-home-workflows'),
     listCatalogWorkflows: () => ipcRenderer.invoke('catalog:list-workflows'),
+    savedCatalogWorkflows: () => ipcRenderer.invoke('catalog:saved-workflows'),
     openCatalogWorkflow: (id) => ipcRenderer.invoke('catalog:open-workflow', id),
     catalogLocalBuildVersions: () => ipcRenderer.invoke('catalog:local-build-versions'),
     catalogWorkflowNeeds: (id) => ipcRenderer.invoke('catalog:workflow-needs', id),
@@ -144,6 +148,8 @@ export function buildElectronApi(): ElectronApi {
     },
     listApps: () => ipcRenderer.invoke('apps:list'),
     listHiddenApps: () => ipcRenderer.invoke('apps:list-hidden'),
+    openHiddenAppDraft: (appId) => ipcRenderer.invoke('apps:open-hidden-draft', appId),
+    openHiddenAppHubPage: (appId) => ipcRenderer.invoke('apps:open-hidden-hub-page', appId),
     showAppPage: (appId, placement) => ipcRenderer.invoke('apps:show-page', appId, placement),
     captureAppPage: () => ipcRenderer.invoke('apps:capture-page'),
     getAppRuns: () => ipcRenderer.invoke('apps:get-runs'),

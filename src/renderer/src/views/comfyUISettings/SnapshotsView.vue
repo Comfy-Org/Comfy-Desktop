@@ -397,19 +397,17 @@ async function handleSave(): Promise<void> {
   emit('refresh-all')
 }
 
-async function handleRestore(filename: string): Promise<void> {
-  let diff: SnapshotDiffData | null
-  try {
-    diff = await window.api.getSnapshotDiff(props.installationId, filename, 'current')
-  } catch {
-    diff = null
-  }
-  const hasChanges = diff ? diffHasChanges(diff.diff) : undefined
+function handleRestore(filename: string): void {
+  const pendingDiff = window.api
+    .getSnapshotDiff(props.installationId, filename, 'current')
+    .catch((): SnapshotDiffData | null => null)
 
-  emitTelemetryAction('comfy.desktop.snapshot.flow', {
-    action: 'restore_complete',
-    snapshot_count_bucket: toCountBucket(snapshots.value.length),
-    has_diff: hasChanges
+  void pendingDiff.then((diff) => {
+    emitTelemetryAction('comfy.desktop.snapshot.flow', {
+      action: 'restore_complete',
+      snapshot_count_bucket: toCountBucket(snapshots.value.length),
+      has_diff: diff ? diffHasChanges(diff.diff) : undefined
+    })
   })
 
   emit('run-action', {
@@ -423,7 +421,7 @@ async function handleRestore(filename: string): Promise<void> {
     confirm: {
       title: t('snapshots.restoreConfirmTitle'),
       message: t('snapshots.restoreConfirmMessage'),
-      restoreDiff: diff?.diff ?? null,
+      restoreDiff: pendingDiff.then((diff) => diff?.diff ?? null),
       confirmLabel: t('standalone.snapshotRestore')
     }
   })

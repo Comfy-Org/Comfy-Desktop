@@ -1,5 +1,7 @@
 import * as mainTelemetry from '../lib/telemetry'
 import type { TelemetryContext } from '../lib/telemetry'
+import { pageTestPropertiesOf } from './pageTest'
+import type { PageTestGroup } from './pageTest'
 import { isPartnerRefusal } from './partnerRefusal'
 
 export const RUN_FINISHED_EVENT = 'comfy.desktop.apps.run_finished'
@@ -34,6 +36,7 @@ type RunEnding = Pick<RunEnd, 'outcome' | 'errorClass'>
 interface Run {
   buildId: string
   appId: string | null
+  pageTest: PageTestGroup | null
   submittedAt: number
   queueNumber?: number
   startedAt?: number
@@ -80,8 +83,8 @@ function wholeSeconds(ms: number): number {
   return Math.max(0, Math.round(ms / 1000))
 }
 
-function appIdOf(appId: string | null): TelemetryContext {
-  return appId ? { app_id: appId } : {}
+function appIdOf(appId: string | null, pageTest: PageTestGroup | null): TelemetryContext {
+  return appId ? { app_id: appId, ...pageTestPropertiesOf(pageTest) } : {}
 }
 
 export function errorClassOf(exceptionType: unknown): string | undefined {
@@ -121,7 +124,7 @@ function timesOf(run: Run, end: RunEnd): TelemetryContext {
 function sendRunFinished(run: Run, end: RunEnd): void {
   try {
     mainTelemetry.capture(RUN_FINISHED_EVENT, {
-      ...appIdOf(run.appId),
+      ...appIdOf(run.appId, run.pageTest),
       where: 'local',
       outcome: end.outcome,
       ...timesOf(run, end),
@@ -153,12 +156,20 @@ export function runAccepted(
   buildId: string,
   appId: string | null,
   submittedAt: number,
-  queueNumber?: number
+  queueNumber?: number,
+  pageTest: PageTestGroup | null = null
 ): void {
   if (runs.has(promptId)) return
   const early = earlyRuns.get(promptId)
   earlyRuns.delete(promptId)
-  const run: Run = { buildId, appId, submittedAt, queueNumber, startedAt: early?.startedAt }
+  const run: Run = {
+    buildId,
+    appId,
+    pageTest,
+    submittedAt,
+    queueNumber,
+    startedAt: early?.startedAt
+  }
   keepNewest(runs, promptId, run, MAX_RUNS)
   if (early?.end) finishRun(promptId, early.end)
   else runsChanged()
@@ -284,21 +295,26 @@ export interface SetupStep {
   cancelled(): void
 }
 
-function sendSetup(stage: SetupStage, appId: string | null, extra: TelemetryContext): void {
+function sendSetup(stage: SetupStage, labels: TelemetryContext, extra: TelemetryContext): void {
   try {
-    mainTelemetry.capture(SETUP_EVENT, { ...appIdOf(appId), stage, ...extra })
+    mainTelemetry.capture(SETUP_EVENT, { ...labels, stage, ...extra })
   } catch {}
 }
 
-export function setupStarted(stage: SetupStage, appId: string | null): SetupStep {
+export function setupStarted(
+  stage: SetupStage,
+  appId: string | null,
+  pageTest: PageTestGroup | null = null
+): SetupStep {
   const startedAt = Date.now()
+  const labels = appIdOf(appId, pageTest)
   let ended = false
-  sendSetup(stage, appId, { outcome: 'started' })
+  sendSetup(stage, labels, { outcome: 'started' })
   const end = (extra: TelemetryContext | null): void => {
     if (ended) return
     ended = true
     if (!extra) return
-    sendSetup(stage, appId, { ...extra, seconds: wholeSeconds(Date.now() - startedAt) })
+    sendSetup(stage, labels, { ...extra, seconds: wholeSeconds(Date.now() - startedAt) })
   }
   return {
     finished: () => end({ outcome: 'finished' }),

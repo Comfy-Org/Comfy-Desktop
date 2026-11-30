@@ -178,7 +178,8 @@
     "license": {
       "open-source": "开源",
       "partner": "合作伙伴 API"
-    }
+    },
+    "perPage": "每页工作流数"
   },
   "assets": {
     "kindLabel": "资产类型",
@@ -242,15 +243,7 @@
     "noCloudBuildTitle": "此工作区没有 Comfy Cloud 构建",
     "noCloudBuildBody": "重启 Comfy Desktop 以重新添加 Comfy Cloud。",
     "cloudScanLimit": "类型筛选涵盖当前排序下的前 {limit} 个云端输出。",
-    "pagination": {
-      "label": "页面",
-      "previous": "上一页",
-      "next": "下一页",
-      "page": "第 {page} 页",
-      "range": "第 {first}–{last} 个，共 {total} 个",
-      "rangeLowerBound": "第 {first}–{last} 个，至少 {total} 个",
-      "pageSize": "每页资产数"
-    },
+    "perPage": "每页资产数",
     "inspect": "查看 {name}",
     "detail": {
       "tags": "标签",
@@ -386,6 +379,8 @@
     "buildClickToOpen": "点击打开",
     "buildClickToViewLogs": "点击查看日志",
     "cloudHardware": "RTX 6000 Pro · 96 GB",
+    "exampleWorkflows": "示例工作流",
+    "carouselTabs": "浏览精选内容",
     "seeAllApps": "查看全部应用",
     "seeAllWorkflows": "查看全部工作流",
     "showWorkflow": "显示 {title}",
@@ -467,7 +462,7 @@
     "filterLocal": "本地",
     "filterCloud": "云端",
     "filterRemote": "远程",
-    "updateAvailableOpen": "有可用更新：打开 {name} 的更新",
+    "updateAvailableOpen": "有可用更新：打开 {name}",
     "updateShort": "更新",
     "migratePill": "迁移",
     "openInstall": "打开",
@@ -778,7 +773,15 @@
     "clearFilters": "清除筛选",
     "clearSearch": "清除搜索",
     "copyToClipboard": "复制到剪贴板",
-    "exportHere": "导出到此处"
+    "exportHere": "导出到此处",
+    "pagination": {
+      "label": "页面",
+      "previous": "上一页",
+      "next": "下一页",
+      "page": "第 {page} 页",
+      "range": "第 {first}–{last} 个，共 {total} 个",
+      "rangeLowerBound": "第 {first}–{last} 个，至少 {total} 个"
+    }
   },
   "comfybuilder": {
     "build": "构建",
@@ -945,6 +948,7 @@
     "computingCommitsAhead": "正在计算领先的提交…"
   },
   "buildOverview": {
+    "installing": "正在安装…",
     "notChecked": "尚未检查",
     "comfyui": "ComfyUI",
     "pytorch": "PyTorch",
@@ -1282,6 +1286,16 @@
     "cancelMessage": "{name} 将停止安装，已下载的文件会被删除。",
     "cancelConfirm": "取消安装",
     "failedTitle": "ComfyUI 未能安装",
+    "failedReason": {
+      "network": "安装过程中网络连接中断，安装已停止。此电脑上的其他内容没有改变。",
+      "disk": "安装过程中此电脑的磁盘空间不足，安装已停止。请释放一些空间后重试。",
+      "permission": "Comfy Desktop 无法写入安装文件夹，安装已停止。此电脑上的其他内容没有改变。",
+      "locked": "安装文件夹中的某个文件正在使用中，安装无法继续。请关闭所有 ComfyUI 或 Python 窗口后重试。",
+      "unknown": "安装过程中出现问题，安装已停止。下方日志显示了具体情况。",
+      "noLogs": "此构建的安装未完成，且没有保存日志。"
+    },
+    "noLogsSaved": "此安装没有保存日志。",
+    "useCloudInstead": "改用云端",
     "launchFailedTitle": "ComfyUI 未能启动",
     "startAgain": "重试",
     "stepName": {
@@ -1763,6 +1777,7 @@
     "deleteErrorTitle": "无法删除快照",
     "restoreConfirmTitle": "恢复此快照？",
     "restoreConfirmMessage": "用此快照替换当前构建状态？将先创建备份。",
+    "restoreDiffChecking": "正在检查此次恢复将更改的内容…",
     "importConfirmTitle": "导入快照？",
     "importConfirmMessage": "文件中最新的快照将被应用。若能完全复现，则将其添加到此构建的历史记录中；否则将保存实际结果状态的快照。文件中较早的快照不会被导入。",
     "importConfirmLabel": "导入",
@@ -1966,6 +1981,11 @@
     "installNotReady": "此构建尚未准备好启动。它可能仍在安装，或安装已失败。",
     "installFailed": "安装失败",
     "installFailedDetail": "此构建的安装未完成。请删除后重新安装。",
+    "installFailedRetryDetail": "此构建的安装未完成。打开它查看原因并重试。",
+    "retryInstallUnavailable": "无法在此处重试此构建。请卸载后重新安装。",
+    "retryInstallFolderNotOwned": "{path} 处的文件夹不是 Comfy Desktop 创建的，因此不会替换它。请卸载此构建并在新文件夹中重新安装。",
+    "retryInstallMoveFailed": "Comfy Desktop 无法移开安装失败的文件，因此没有重试。{message}",
+    "retryInstallRestoreFailed": "Comfy Desktop 无法恢复之前安装失败的文件，它们仍在 {path}。{message}",
     "deleteInterrupted": "删除中断",
     "deleteInterruptedDetail": "此构建的上一次删除被中断。请打开它以继续或重试删除。",
     "deleteLocked": "文件无法删除，因为它正被另一个程序使用。请关闭可能正在打开此目录中文件的应用程序，然后重试。\n{path}",
@@ -2474,6 +2494,7 @@
     "body": "目录中不在“应用”页面上的应用。只有 Comfy 员工能看到此页面。",
     "search": "搜索开发中的应用",
     "noMatchesHint": "换个词试试。",
+    "hubFailed": "无法打开此 Hub 页面",
     "noPage": "comfy.org 上还没有页面",
     "pageUnchecked": "无法检查 comfy.org 上的页面",
     "reason": {
@@ -2487,6 +2508,12 @@
       "draft": "从未发布",
       "hubOnly": "未在 Desktop 中列出",
       "unpublished": "有已保存但未发布的修改"
+    },
+    "opens": {
+      "draft": "草稿"
+    },
+    "opensDescription": {
+      "draft": "从网站预览打开草稿页面"
     }
   }
 }
