@@ -25,6 +25,11 @@ type MockPopupConfig =
   | { kind: 'menu'; items: MockMenuItem[]; theme: { bg: string; text: string } }
   | { kind: 'downloads'; theme: { bg: string; text: string } }
   | {
+      kind: 'runs'
+      overview: { runs: unknown[]; apps: unknown[] }
+      theme: { bg: string; text: string }
+    }
+  | {
       kind: 'global-settings'
       snapshot: MockGlobalSettingsSnapshot
       theme: { bg: string; text: string }
@@ -40,6 +45,7 @@ interface MockBridgeState {
   willShowCallbacks: ((info: { kind: string }) => void)[]
   dismissModalsCallbacks: (() => void)[]
   activateCalls: string[]
+  stopRunCalls: [string, string][]
   closeCalls: number
   readyCalls: number
   notifyRenderedCalls: number
@@ -65,6 +71,7 @@ function installMockBridge(): MockBridgeState {
     willShowCallbacks: [],
     dismissModalsCallbacks: [],
     activateCalls: [],
+    stopRunCalls: [],
     closeCalls: 0,
     readyCalls: 0,
     notifyRenderedCalls: 0,
@@ -79,6 +86,7 @@ function installMockBridge(): MockBridgeState {
   }
   const bridge = {
     activate: (id: string) => state.activateCalls.push(id),
+    stopRun: (appId: string, runId: string) => state.stopRunCalls.push([appId, runId]),
     close: () => {
       state.closeCalls += 1
     },
@@ -237,6 +245,54 @@ describe('TitlePopupApp', { timeout: 20_000 }, () => {
     await flushPromises()
     expect(wrapper.find('.menu').exists()).toBe(false)
     expect(wrapper.find('.downloads').exists()).toBe(true)
+  })
+
+  it('keeps a pending Stop when the pop-up shows Downloads and then the run overview again', async () => {
+    const { default: TitlePopupApp } = await import('./TitlePopupApp.vue')
+    const wrapper = mount(TitlePopupApp)
+    await flushPromises()
+    const theme = { bg: '#262729', text: '#dddddd' }
+    const showRuns = (): void =>
+      bridgeState.configCallbacks.forEach((cb) =>
+        cb({
+          kind: 'runs',
+          overview: {
+            runs: [
+              {
+                appId: 'character-swap',
+                appTitle: 'Character Swap',
+                picture: null,
+                where: 'cloud',
+                buildId: null,
+                buildName: null,
+                id: 's1',
+                state: 'running',
+                canStop: true
+              }
+            ],
+            apps: []
+          },
+          theme
+        })
+      )
+    const stopButton = () => wrapper.get('[data-testid="run-overview-stop"]')
+
+    showRuns()
+    await flushPromises()
+    await stopButton().trigger('click')
+    expect(bridgeState.stopRunCalls).toEqual([['character-swap', 's1']])
+
+    bridgeState.configCallbacks.forEach((cb) => cb({ kind: 'downloads', theme }))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="run-overview"]').exists()).toBe(false)
+
+    showRuns()
+    await flushPromises()
+    expect(stopButton().attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="run-overview-status"]').text()).toBe('Stopping…')
+
+    await stopButton().trigger('click')
+    expect(bridgeState.stopRunCalls).toHaveLength(1)
   })
 
   it('acks via notifyRendered after a config flush so main can show the view', async () => {

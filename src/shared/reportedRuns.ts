@@ -33,10 +33,15 @@ function withoutUnset(run: ComfyDesktopRun): ComfyDesktopRun {
   ) as ComfyDesktopRun
 }
 
+function runId(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value === '' || value.length > MAX_ID_LENGTH) return undefined
+  return value.trim() === value ? value : undefined
+}
+
 function readRun(value: unknown): ComfyDesktopRun | null {
   if (typeof value !== 'object' || value === null) return null
   const raw = value as Record<string, unknown>
-  const id = text(raw.id, MAX_ID_LENGTH)
+  const id = runId(raw.id)
   const where = raw.where as ComfyDesktopRun['where']
   const state = raw.state as ComfyDesktopRun['state']
   if (id === undefined || !WHERE.has(where) || !STATES.has(state)) return null

@@ -18,7 +18,7 @@ describe('readReportedRuns', () => {
     expect(
       readReportedRuns([
         {
-          id: ' run-1 ',
+          id: 'run-1',
           where: 'local',
           state: 'running',
           step: '  Loading models ',
@@ -54,6 +54,29 @@ describe('readReportedRuns', () => {
     ])
 
     expect(runs).toEqual([{ id: 'c', where: 'cloud', state: 'queued', ahead: 2 }])
+  })
+
+  it('skips a run whose id has spaces at either end, so Stop sends back the id the page used', () => {
+    const runs = readReportedRuns([
+      { id: ' run-1', where: 'cloud', state: 'running', canStop: true },
+      { id: 'run-1 ', where: 'cloud', state: 'running', canStop: true },
+      { id: '   ', where: 'cloud', state: 'running' },
+      { id: 'run 2', where: 'cloud', state: 'queued', canStop: true }
+    ])
+
+    expect(runs).toEqual([{ id: 'run 2', where: 'cloud', state: 'queued', canStop: true }])
+  })
+
+  it('skips a run whose id is longer than 128 characters, so two long ids never merge', () => {
+    const shared = 'x'.repeat(128)
+
+    const runs = readReportedRuns([
+      { id: `${shared}-first`, where: 'cloud', state: 'running' },
+      { id: `${shared}-second`, where: 'cloud', state: 'queued' },
+      { id: shared, where: 'local', state: 'done' }
+    ])
+
+    expect(runs).toEqual([{ id: shared, where: 'local', state: 'done' }])
   })
 
   it('clamps progress, and ignores counts and times that make no sense', () => {

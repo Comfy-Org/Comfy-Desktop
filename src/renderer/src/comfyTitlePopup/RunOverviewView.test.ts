@@ -4,6 +4,7 @@ import { createI18n } from 'vue-i18n'
 import en from '@locales/en.json'
 import zh from '@locales/zh.json'
 import RunOverviewView from './RunOverviewView.vue'
+import { forgetStopRequests } from './runStopRequests'
 import type { TitleBarOpenApp, TitleBarRun } from '../types/ipc'
 
 const SWAP = { appId: 'character-swap', appTitle: 'Character Swap', picture: null }
@@ -72,6 +73,7 @@ function placeLines(view: VueWrapper, where: 'cloud' | 'local'): string[] {
 afterEach(() => {
   wrapper?.unmount()
   wrapper = undefined
+  forgetStopRequests()
   vi.useRealTimers()
 })
 
@@ -304,6 +306,92 @@ describe('RunOverviewView', () => {
       })
       await view.setProps({ overview: { runs: [stoppable], apps: [] } })
       expect(status()).toBe('Running')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps a pending Stop and its deadline when the view is shown again', async () => {
+    vi.useFakeTimers()
+    try {
+      const stoppable: TitleBarRun = {
+        ...SWAP,
+        ...CLOUD,
+        id: 's1',
+        state: 'running',
+        canStop: true
+      }
+      const first = mountOverview([stoppable])
+      await first.get('[data-testid="run-overview-stop"]').trigger('click')
+      first.unmount()
+
+      await vi.advanceTimersByTimeAsync(2000)
+      const again = mountOverview([stoppable])
+      const status = (): string => statusOf(again.get('[data-testid="run-overview-run"]'))
+      expect(status()).toBe('Stopping…')
+      expect(again.get('[data-testid="run-overview-stop"]').attributes('disabled')).toBeDefined()
+
+      await again.get('[data-testid="run-overview-stop"]').trigger('click')
+      expect(again.emitted('stop')).toBeUndefined()
+
+      await vi.advanceTimersByTimeAsync(2900)
+      expect(status()).toBe('Stopping…')
+
+      await vi.advanceTimersByTimeAsync(100)
+      expect(status()).toBe("Didn't stop. Try again.")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('judges a Stop that came due while hidden by the next report, not the last one seen', async () => {
+    vi.useFakeTimers()
+    try {
+      const stoppable: TitleBarRun = {
+        ...SWAP,
+        ...CLOUD,
+        id: 's1',
+        state: 'running',
+        canStop: true
+      }
+      const first = mountOverview([stoppable])
+      await first.get('[data-testid="run-overview-stop"]').trigger('click')
+      first.unmount()
+      await vi.advanceTimersByTimeAsync(5000)
+
+      const accepted = mountOverview([{ ...stoppable, canStop: false }])
+      expect(statusOf(accepted.get('[data-testid="run-overview-run"]'))).toBe('Stopping…')
+      accepted.unmount()
+
+      const ended = mountOverview([{ ...stoppable, state: 'failed', endedAt: 3 }])
+      ended.unmount()
+
+      const later = mountOverview([stoppable])
+      expect(statusOf(later.get('[data-testid="run-overview-run"]'))).toBe('Running')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('says it did not stop when the view comes back after the deadline with the run still stoppable', async () => {
+    vi.useFakeTimers()
+    try {
+      const stoppable: TitleBarRun = {
+        ...SWAP,
+        ...CLOUD,
+        id: 's1',
+        state: 'running',
+        canStop: true
+      }
+      const first = mountOverview([stoppable])
+      await first.get('[data-testid="run-overview-stop"]').trigger('click')
+      first.unmount()
+      await vi.advanceTimersByTimeAsync(5000)
+
+      const again = mountOverview([stoppable])
+      expect(statusOf(again.get('[data-testid="run-overview-run"]'))).toBe(
+        "Didn't stop. Try again."
+      )
     } finally {
       vi.useRealTimers()
     }

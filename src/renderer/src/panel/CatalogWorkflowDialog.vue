@@ -10,7 +10,6 @@ import {
   Cloud,
   Download,
   Laptop,
-  Link2,
   Package,
   X
 } from '@lucide/vue'
@@ -76,9 +75,7 @@ const downloadingInto = ref<string | null>(null)
 const cancelling = ref(false)
 const aboutOpen = ref(false)
 const needsOpen = ref(false)
-const linkCopied = ref(false)
 let stopProgress: (() => void) | null = null
-let copiedTimer: ReturnType<typeof setTimeout> | undefined
 
 const tabs = computed(() => [
   { value: 'result' as const, label: t('workflowLaunch.result'), testId: 'workflow-tab-result' },
@@ -175,6 +172,10 @@ const needsSummary = computed(() => {
   )
   return totalBytes.value === null ? count : `${count} · ${formatBytes(totalBytes.value)}`
 })
+
+const needsNothing = computed(
+  () => !partnerOnly.value && Boolean(needs.value) && models.value.length === 0
+)
 
 const needsState = computed<'installed' | 'downloads' | 'cloud' | null>(() => {
   const choice = selected.value
@@ -333,17 +334,6 @@ async function openOnHub(): Promise<void> {
   }
 }
 
-async function copyLink(): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(props.workflow.hubUrl)
-    linkCopied.value = true
-    clearTimeout(copiedTimer)
-    copiedTimer = setTimeout(() => (linkCopied.value = false), 1800)
-  } catch {
-    linkCopied.value = false
-  }
-}
-
 function zoomLabel(value: Zoom): string {
   return value === 'fit' ? t('workflowLaunch.zoomFit') : `${value}%`
 }
@@ -381,7 +371,6 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   stopProgress?.()
-  clearTimeout(copiedTimer)
 })
 </script>
 
@@ -501,19 +490,6 @@ onBeforeUnmount(() => {
             </div>
             <button
               type="button"
-              class="mt-[-3px] grid size-7 shrink-0 place-items-center rounded-lg border-0 bg-transparent p-0 text-muted-foreground outline-none hover:bg-white/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-              :aria-label="
-                linkCopied ? t('workflowLaunch.linkCopied') : t('workflowLaunch.copyLink')
-              "
-              :title="linkCopied ? t('workflowLaunch.linkCopied') : t('workflowLaunch.copyLink')"
-              data-testid="workflow-copy-link"
-              @click="copyLink"
-            >
-              <Check v-if="linkCopied" :size="15" aria-hidden="true" />
-              <Link2 v-else :size="15" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
               class="-mt-1 -mr-1 grid size-8 shrink-0 place-items-center rounded-full border-0 bg-transparent p-0 text-muted-foreground outline-none hover:bg-white/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
               :aria-label="t('common.close')"
               data-testid="catalog-workflow-close"
@@ -522,14 +498,9 @@ onBeforeUnmount(() => {
               <X :size="16" aria-hidden="true" />
             </button>
           </header>
-          <p class="sr-only" aria-live="polite">
-            {{ linkCopied ? t('workflowLaunch.linkCopied') : '' }}
-          </p>
 
-          <section v-if="about" class="px-5 py-2.5">
-            <div
-              class="rounded-[10px] bg-card px-3 py-2.5 text-[12px]/[19px] text-muted-foreground"
-            >
+          <section v-if="about" class="px-5 pt-3 pb-2.5">
+            <div class="text-[13px]/5 text-muted-foreground">
               <p
                 ref="aboutText"
                 class="m-0 whitespace-pre-line"
@@ -541,7 +512,7 @@ onBeforeUnmount(() => {
               <button
                 v-if="aboutOverflows || aboutOpen"
                 type="button"
-                class="mt-0.5 border-0 bg-transparent p-0 text-[12px]/[19px] text-foreground outline-none hover:underline focus-visible:underline"
+                class="mt-0.5 border-0 bg-transparent p-0 text-[13px]/5 text-foreground outline-none hover:underline focus-visible:underline"
                 data-testid="workflow-about-more"
                 @click="aboutOpen = !aboutOpen"
               >
@@ -662,7 +633,12 @@ onBeforeUnmount(() => {
                 @click="needs === null ? loadNeeds() : (needsOpen = !needsOpen)"
               >
                 <span
-                  class="min-w-0 flex-1 truncate text-[13px] text-foreground"
+                  class="min-w-0 flex-1 truncate"
+                  :class="
+                    needsNothing
+                      ? 'text-[13px] text-muted-foreground'
+                      : 'text-[13px] text-foreground'
+                  "
                   data-testid="workflow-needs-summary"
                 >
                   {{ needsSummary }}
