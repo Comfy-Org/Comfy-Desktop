@@ -5,7 +5,10 @@ import { deployToCloudPrompt } from '../lib/deployToCloudPrompt'
 import type { AgentApp, DeployHandoff, Installation } from '../types/ipc'
 
 export type HandoffOutcome =
-  { kind: 'done' } | { kind: 'not-prepared'; message: string } | { kind: 'failed' }
+  | { kind: 'done' }
+  | { kind: 'not-prepared'; message: string }
+  | { kind: 'failed' }
+  | { kind: 'abandoned' }
 
 const promotingInstallationIds = ref<ReadonlySet<string>>(new Set())
 const deployTarget = ref<Installation | null>(null)
@@ -70,9 +73,11 @@ export function useDeployToCloud() {
 
   async function handOff(
     inst: Installation,
+    stillWanted: () => boolean,
     deliver: (prompt: string) => Promise<boolean>
   ): Promise<HandoffOutcome> {
     const handoff = await prepare(inst)
+    if (!stillWanted()) return { kind: 'abandoned' }
     if (typeof handoff === 'string') return { kind: 'not-prepared', message: handoff }
     try {
       return (await deliver(deployToCloudPrompt(inst, handoff)))
@@ -83,12 +88,19 @@ export function useDeployToCloud() {
     }
   }
 
-  function openAgent(app: AgentApp, inst: Installation): Promise<HandoffOutcome> {
-    return handOff(inst, (prompt) => window.api.comfybuilder.openAgentApp(app, prompt))
+  function openAgent(
+    app: AgentApp,
+    inst: Installation,
+    stillWanted: () => boolean = () => true
+  ): Promise<HandoffOutcome> {
+    return handOff(inst, stillWanted, (prompt) => window.api.comfybuilder.openAgentApp(app, prompt))
   }
 
-  function copyPrompt(inst: Installation): Promise<HandoffOutcome> {
-    return handOff(inst, async (prompt) => {
+  function copyPrompt(
+    inst: Installation,
+    stillWanted: () => boolean = () => true
+  ): Promise<HandoffOutcome> {
+    return handOff(inst, stillWanted, async (prompt) => {
       await navigator.clipboard.writeText(prompt)
       return true
     })

@@ -315,14 +315,16 @@ export function registerDevPlatformHandlers(): void {
       if (promoting.has(installationId) || _operationAborts.has(installationId)) {
         return { ok: false, message: i18n.t('chooser.busyActionGatedReason') }
       }
-      const inst = await installations.get(installationId)
-      if (!inst) return { ok: false, message: 'Instance not found.' }
-      if (!isPromotableLocalInstallation(inst)) {
-        return { ok: false, message: 'This instance cannot be promoted to a workspace.' }
-      }
-      const status = session.status()
-      if (!status.signedIn) return { ok: false, message: 'Not signed in.' }
+      const captureSlot = new AbortController()
+      _operationAborts.set(installationId, captureSlot)
       try {
+        const inst = await installations.get(installationId)
+        if (!inst) return { ok: false, message: 'Instance not found.' }
+        if (!isPromotableLocalInstallation(inst)) {
+          return { ok: false, message: 'This instance cannot be promoted to a workspace.' }
+        }
+        const status = session.status()
+        if (!status.signedIn) return { ok: false, message: 'Not signed in.' }
         const workspaceId = await destinationWorkspaceId(inst, status)
         if (!workspaceId) return { ok: false, message: 'No active workspace.' }
         const workspace = (await session.listWorkspaces()).find(({ id }) => id === workspaceId)
@@ -337,6 +339,10 @@ export function registerDevPlatformHandlers(): void {
       } catch (err) {
         console.warn('[dev-platform] Could not prepare the agent hand-off:', (err as Error)?.name)
         return { ok: false, message: (err as Error)?.message || String(err) }
+      } finally {
+        if (_operationAborts.get(installationId) === captureSlot) {
+          _operationAborts.delete(installationId)
+        }
       }
     }
   )

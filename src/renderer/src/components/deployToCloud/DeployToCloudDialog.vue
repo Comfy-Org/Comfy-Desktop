@@ -79,13 +79,13 @@ function pickSetUpManually(): void {
 }
 
 async function runHandoff(
-  deliver: (inst: Installation) => Promise<HandoffOutcome>
+  deliver: (inst: Installation, stillWanted: () => boolean) => Promise<HandoffOutcome>
 ): Promise<HandoffOutcome | null> {
   const inst = target.value
   if (!inst || preparing.value) return null
   const openedAt = opening
   preparing.value = true
-  const outcome = await deliver(inst)
+  const outcome = await deliver(inst, () => stillShowing(inst, openedAt))
   if (!stillShowing(inst, openedAt)) return null
   preparing.value = false
   if (outcome.kind === 'not-prepared') {
@@ -98,7 +98,7 @@ async function runHandoff(
 }
 
 async function pickAgent(app: AgentApp): Promise<void> {
-  const outcome = await runHandoff((inst) => openAgent(app, inst))
+  const outcome = await runHandoff((inst, stillWanted) => openAgent(app, inst, stillWanted))
   if (outcome?.kind === 'done') return close()
   if (outcome?.kind !== 'failed') return
   await modal.alert({

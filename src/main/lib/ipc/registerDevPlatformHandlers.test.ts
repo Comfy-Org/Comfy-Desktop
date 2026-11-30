@@ -1,3 +1,4 @@
+import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -741,7 +742,7 @@ describe('registerDevPlatformHandlers', () => {
       ).resolves.toEqual({
         ok: true,
         workspace: { id: 'w1', name: 'Personal' },
-        snapshotPath: '/installs/local-1/.launcher/snapshots/fresh.json'
+        snapshotPath: path.join('/installs/local-1/.launcher/snapshots', 'fresh.json')
       })
 
       expect(mocks.saveSnapshot).toHaveBeenCalledExactlyOnceWith(
@@ -775,6 +776,25 @@ describe('registerDevPlatformHandlers', () => {
         handler('comfybuilder:prepareDeployHandoff')(panelEvent(), 'local-1')
       ).resolves.toMatchObject({ ok: true, workspace: { id: 'w2', name: 'Studio Team' } })
       expect(mocks.switchWorkspace).not.toHaveBeenCalled()
+    })
+
+    it('holds the build while it takes the snapshot, and lets go after', async () => {
+      let finishSnapshot: (filename: string) => void = () => {}
+      mocks.saveSnapshot.mockReturnValue(
+        new Promise<string>((resolve) => {
+          finishSnapshot = resolve
+        })
+      )
+
+      const preparing = handler('comfybuilder:prepareDeployHandoff')(panelEvent(), 'local-1')
+      expect(mocks.operationAborts.has('local-1')).toBe(true)
+      await expect(
+        handler('comfybuilder:prepareDeployHandoff')(panelEvent(2), 'local-1')
+      ).resolves.toEqual({ ok: false, message: 'chooser.busyActionGatedReason' })
+
+      finishSnapshot('fresh.json')
+      await expect(preparing).resolves.toMatchObject({ ok: true })
+      expect(mocks.operationAborts.has('local-1')).toBe(false)
     })
 
     it('takes no snapshot when the ask comes from outside a panel', async () => {

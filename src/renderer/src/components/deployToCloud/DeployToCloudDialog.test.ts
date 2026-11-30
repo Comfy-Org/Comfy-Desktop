@@ -193,6 +193,31 @@ describe('Deploy to Cloud dialog', () => {
     expect(deployToCloudTarget.value).toBeNull()
   })
 
+  it('opens no agent app when the dialog closed while the snapshot ran', async () => {
+    let finishPrepare: (result: unknown) => void = () => {}
+    apiMock.comfybuilder.prepareDeployHandoff.mockReturnValue(
+      new Promise((resolve) => {
+        finishPrepare = resolve
+      })
+    )
+    mountDialog()
+    openDeployToCloud(BUILD)
+
+    await openAgentMenu()
+    ;(await shown('deploy-to-cloud-agent-claude')).click()
+    await vi.waitFor(() => expect(apiMock.comfybuilder.prepareDeployHandoff).toHaveBeenCalled())
+    closeDeployToCloud()
+    finishPrepare({
+      ok: true,
+      workspace: { id: 'ws-team', name: 'Studio Team' },
+      snapshotPath: '/s.json'
+    })
+    await flushPromises()
+
+    expect(apiMock.comfybuilder.openAgentApp).not.toHaveBeenCalled()
+    expect(modalMock.alert).not.toHaveBeenCalled()
+  })
+
   it('stays open and says why when Desktop could not get the build ready', async () => {
     apiMock.comfybuilder.prepareDeployHandoff.mockResolvedValue({
       ok: false,
