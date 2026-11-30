@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useResizeObserver } from '@vueuse/core'
+import { useResizeObserver, useTimeoutFn } from '@vueuse/core'
 import { Workflow } from '@lucide/vue'
 import Button from '@comfyorg/design-system/button/Button'
 import Skeleton from '@comfyorg/design-system/skeleton/Skeleton'
@@ -17,6 +17,11 @@ import {
   type WorkflowFilters,
   type WorkflowSort
 } from './exploreWorkflows'
+import {
+  lastShownCatalogWorkflows,
+  rememberShownCatalogWorkflows,
+  sameCatalogWorkflows
+} from './shownCatalogWorkflows'
 
 type LoadState = 'loading' | 'ready' | 'failed'
 
@@ -27,6 +32,7 @@ interface LanesByWidth {
 }
 
 const SKELETON_CARD_COUNT = 8
+const SKELETON_DELAY_MS = 300
 const PAGE_SIZES = [50, 100, 200] as const
 const DEFAULT_PAGE_SIZE = 100
 const WIDE_CONTAINER_PX = 768
@@ -82,8 +88,15 @@ const skeletonStyle = computed(() => ({
 }))
 const filtered = computed(() => activeFilterCount(filters) > 0)
 
-const state = ref<LoadState>('loading')
-const workflows = ref<CatalogWorkflow[]>([])
+const shownBefore = lastShownCatalogWorkflows(locale.value)
+const state = ref<LoadState>(shownBefore ? 'ready' : 'loading')
+const workflows = ref<CatalogWorkflow[]>(shownBefore ?? [])
+const skeletonsDue = ref(false)
+const { start: waitForSkeletons } = useTimeoutFn(
+  () => (skeletonsDue.value = true),
+  SKELETON_DELAY_MS,
+  { immediate: false }
+)
 const thumbnailsThatFailed = reactive(new Set<string>())
 const page = ref(1)
 const pageSize = ref(DEFAULT_PAGE_SIZE)
@@ -123,33 +136,60 @@ watch(listShape, () => {
 })
 watch(page, () => scrollToTop())
 
-async function loadWorkflows(): Promise<void> {
-  state.value = 'loading'
+const lastPage = computed(() =>
+  Math.max(1, Math.ceil(matchingWorkflows.value.length / pageSize.value))
+)
+
+function showWorkflows(list: CatalogWorkflow[]): void {
+  rememberShownCatalogWorkflows(locale.value, list)
+  if (state.value === 'ready' && sameCatalogWorkflows(workflows.value, list)) return
+  workflows.value = list
+  state.value = 'ready'
+  if (page.value > lastPage.value) page.value = lastPage.value
+  emit('loaded', list)
+}
+
+async function showSavedWorkflows(): Promise<void> {
   try {
-    workflows.value = await window.api.listCatalogWorkflows()
-    page.value = 1
-    state.value = 'ready'
-    emit('loaded', workflows.value)
+    const saved = await window.api.savedCatalogWorkflows()
+    if (saved && state.value !== 'ready') showWorkflows(saved)
+  } catch {}
+}
+
+async function loadWorkflows(): Promise<void> {
+  if (state.value !== 'ready') {
+    state.value = 'loading'
+    skeletonsDue.value = false
+    waitForSkeletons()
+    void showSavedWorkflows()
+  }
+  try {
+    showWorkflows(await window.api.listCatalogWorkflows())
   } catch {
-    state.value = 'failed'
+    if (state.value !== 'ready') state.value = 'failed'
   }
 }
 
-onMounted(() => void loadWorkflows())
+onMounted(() => {
+  if (shownBefore) emit('loaded', shownBefore)
+  void loadWorkflows()
+})
 </script>
 
 <template>
-  <ul
-    v-if="state === 'loading'"
-    class="m-0 grid list-none gap-3.5 p-0"
-    :style="skeletonStyle"
-    aria-busy="true"
-    data-testid="workflows-loading"
-  >
-    <li v-for="card in SKELETON_CARD_COUNT" :key="card" class="min-w-0">
-      <Skeleton class="aspect-[505/316] w-full rounded-card" />
-    </li>
-  </ul>
+  <template v-if="state === 'loading'">
+    <ul
+      v-if="skeletonsDue"
+      class="m-0 grid list-none gap-3.5 p-0"
+      :style="skeletonStyle"
+      aria-busy="true"
+      data-testid="workflows-loading"
+    >
+      <li v-for="card in SKELETON_CARD_COUNT" :key="card" class="min-w-0">
+        <Skeleton class="aspect-[505/316] w-full rounded-card" />
+      </li>
+    </ul>
+  </template>
 
   <div
     v-else-if="state === 'failed'"

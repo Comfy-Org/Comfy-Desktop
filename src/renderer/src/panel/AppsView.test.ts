@@ -8,6 +8,7 @@ import { useDialogs } from '../composables/useDialogs'
 
 import '../assets/main.css'
 import AppsView from './AppsView.vue'
+import { _forgetShownCatalogWorkflowsForTest } from './shownCatalogWorkflows'
 import AppPageHost from './AppPageHost.vue'
 import DesktopDialogSurface from '../components/ui/DesktopDialogSurface.vue'
 import type {
@@ -20,6 +21,14 @@ import type {
 } from '../types/ipc'
 
 const WIDE_PAGE_WIDTH = 1172
+
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => {
+    resolve = done
+  })
+  return { promise, resolve }
+}
 const MEDIUM_PAGE_WIDTH = 900
 const NARROW_PAGE_WIDTH = 532
 const COVER =
@@ -108,6 +117,7 @@ const VIDEO_WORKFLOW = catalogWorkflow({
 
 const listApps = vi.fn<() => Promise<AppCard[]>>()
 const listCatalogWorkflows = vi.fn<() => Promise<CatalogWorkflow[]>>()
+const savedCatalogWorkflows = vi.fn<() => Promise<CatalogWorkflow[] | null>>()
 const listHiddenApps = vi.fn()
 const showAppPage = vi.fn<(appId: string, placement: AppPagePlacement) => Promise<AppPageStatus>>()
 const hideAppPage = vi.fn()
@@ -199,9 +209,12 @@ beforeEach(() => {
   document.body.append(page)
   showAppPage.mockResolvedValue('loading')
   listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW])
+  savedCatalogWorkflows.mockResolvedValue(null)
+  _forgetShownCatalogWorkflowsForTest()
   ;(window as unknown as { api: unknown }).api = {
     listApps,
     listCatalogWorkflows,
+    savedCatalogWorkflows,
     listHiddenApps,
     showAppPage,
     captureAppPage: vi.fn().mockResolvedValue(null),
@@ -1285,6 +1298,23 @@ describe('Explore Workflows', () => {
       wrapper.unmount()
     })
 
+    it('stays on the page you turned to when a newer list arrives', async () => {
+      window.localStorage.clear()
+      const fresh = deferred<CatalogWorkflow[]>()
+      savedCatalogWorkflows.mockResolvedValue(longCatalog())
+      listCatalogWorkflows.mockReturnValue(fresh.promise)
+      const wrapper = await mountWorkflows()
+      await wrapper.get('[data-testid="workflows-page-2"]').trigger('click')
+      await expect.poll(() => cardIds(wrapper)[0]).toBe('workflow-100')
+
+      fresh.resolve([...longCatalog(), catalogWorkflow({ id: 'brand-new', title: 'Brand new' })])
+      await flushPromises()
+
+      await expect.poll(() => pagerText(wrapper)).toContain('101–200 of 251')
+      expect(cardIds(wrapper)[0]).toBe('workflow-100')
+      wrapper.unmount()
+    })
+
     it('still shows the cards after the window changes size while Apps is showing', async () => {
       const wrapper = await mountLongCatalog()
 
@@ -1309,6 +1339,71 @@ describe('Explore Workflows', () => {
 
     expect(view.scrollHeight).toBeGreaterThan(view.clientHeight)
     expect(view.offsetWidth - view.clientWidth, 'scrollbar width').toBeGreaterThan(0)
+    wrapper.unmount()
+  })
+
+  it('shows the loading skeletons only once a first load takes more than a moment', async () => {
+    listCatalogWorkflows.mockReturnValue(new Promise(() => {}))
+    const wrapper = await mountWorkflows()
+
+    expect(wrapper.find('[data-testid="workflows-loading"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="workflows-empty"]').exists()).toBe(false)
+    await expect.poll(() => wrapper.find('[data-testid="workflows-loading"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('shows the saved list while the catalog loads, then the newer one', async () => {
+    const fresh = deferred<CatalogWorkflow[]>()
+    savedCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW])
+    listCatalogWorkflows.mockReturnValue(fresh.promise)
+    const wrapper = await mountWorkflows()
+
+    expect(wrapper.find('[data-testid="workflows-loading"]').exists()).toBe(false)
+    await expect.poll(() => cardIds(wrapper)).toEqual(['upscale-workflow'])
+
+    fresh.resolve([UPSCALE_WORKFLOW, VIDEO_WORKFLOW])
+    await flushPromises()
+
+    await expect.poll(() => cardIds(wrapper).sort()).toEqual(['ltx-video', 'upscale-workflow'])
+    wrapper.unmount()
+  })
+
+  it('skips the loading skeletons when you come back to Workflows', async () => {
+    const first = await mountWorkflows()
+    await expect.poll(() => cardIds(first)).toEqual(['upscale-workflow'])
+    first.unmount()
+    listCatalogWorkflows.mockReturnValue(new Promise(() => {}))
+
+    const again = mount(AppsView, { attachTo: page, props: { tab: 'workflows' } })
+
+    expect(again.find('[data-testid="workflows-loading"]').exists()).toBe(false)
+    await expect.poll(() => cardIds(again)).toEqual(['upscale-workflow'])
+    expect(savedCatalogWorkflows).toHaveBeenCalledOnce()
+    again.unmount()
+  })
+
+  it('keeps showing the saved list when the catalog cannot be reached', async () => {
+    savedCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW])
+    listCatalogWorkflows.mockRejectedValue(new Error('offline'))
+    const wrapper = await mountWorkflows()
+
+    await expect.poll(() => cardIds(wrapper)).toEqual(['upscale-workflow'])
+    expect(wrapper.find('[data-testid="workflows-failed"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('swaps the failed message for the saved list when it arrives after the failure', async () => {
+    const saved = deferred<CatalogWorkflow[] | null>()
+    savedCatalogWorkflows.mockReturnValue(saved.promise)
+    listCatalogWorkflows.mockRejectedValue(new Error('offline'))
+    const wrapper = await mountWorkflows()
+    expect(wrapper.find('[data-testid="workflows-failed"]').exists()).toBe(true)
+
+    saved.resolve([UPSCALE_WORKFLOW])
+    await flushPromises()
+
+    await expect.poll(() => cardIds(wrapper)).toEqual(['upscale-workflow'])
+    expect(wrapper.find('[data-testid="workflows-failed"]').exists()).toBe(false)
     wrapper.unmount()
   })
 

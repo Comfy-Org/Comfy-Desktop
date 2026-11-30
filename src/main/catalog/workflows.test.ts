@@ -1,18 +1,34 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('../lib/fetch', () => ({ fetchJSON: vi.fn() }))
+vi.mock('../lib/fetch', () => ({ fetchJSON: vi.fn(), forgetCachedResponses: vi.fn() }))
+vi.mock('../lib/paths', () => ({ cacheDir: () => '/cache' }))
+vi.mock('../lib/i18n', () => ({
+  getAvailableLocales: () => [
+    { value: 'en', label: 'English' },
+    { value: 'zh', label: 'Chinese' }
+  ]
+}))
+vi.mock('../lib/safe-file', () => ({ readFileSafeAsync: vi.fn(), writeFileSafeAsync: vi.fn() }))
 
-import { fetchJSON } from '../lib/fetch'
+import path from 'path'
+import { CLOUD_CONFIG } from '../cloud/config'
+import { fetchJSON, forgetCachedResponses } from '../lib/fetch'
+import { readFileSafeAsync, writeFileSafeAsync } from '../lib/safe-file'
 import {
   HOME_WORKFLOW_LIMIT,
   _resetCatalogWorkflowsForTest,
   hubUrlForListedWorkflow,
   listCatalogWorkflows,
   listedWorkflow,
-  listHomeWorkflows
+  listHomeWorkflows,
+  savedCatalogWorkflows
 } from './workflows'
 
 const mockedFetchJSON = vi.mocked(fetchJSON)
+const mockedForgetCachedResponses = vi.mocked(forgetCachedResponses)
+const mockedReadSaved = vi.mocked(readFileSafeAsync)
+const mockedWriteSaved = vi.mocked(writeFileSafeAsync)
+const SAVED_CATALOG_PATH = path.join('/cache', 'catalog-workflows.json')
 
 function catalogItem(over: {
   uid?: string
@@ -67,6 +83,8 @@ function serveCatalog(pages: {
 beforeEach(() => {
   vi.clearAllMocks()
   _resetCatalogWorkflowsForTest()
+  mockedReadSaved.mockResolvedValue({ kind: 'absent' })
+  mockedWriteSaved.mockResolvedValue(undefined)
 })
 
 describe('Home example workflows from the Comfy content catalog', () => {
@@ -633,4 +651,249 @@ it('uses a legacy workflow-version graph and its Cloud share as launch metadata'
   expect(listedWorkflow('shared-workflow')?.editorGraphUrl).toBe(
     'https://cloud.comfy.org/api/v1/catalog/media/shared-graph/version'
   )
+})
+
+describe('the workflow catalog saved on disk', () => {
+  function savedFile(over: Record<string, unknown> = {}): string {
+    return JSON.stringify({
+      version: 1,
+      issuer: CLOUD_CONFIG.issuer,
+      items: [catalogItem({ uid: 'saved' })],
+      ...over
+    })
+  }
+
+  function serveSavedFile(data: string): void {
+    mockedReadSaved.mockResolvedValue({ kind: 'data', data })
+  }
+
+  function savedItems(): unknown {
+    const [file, data] = mockedWriteSaved.mock.calls.at(-1)!
+    expect(file).toBe(SAVED_CATALOG_PATH)
+    return JSON.parse(data)
+  }
+
+  const EVERY_FIELD = {
+    min_comfyui_version: 'v0.3.66',
+    long_description: 'Every detail, restored.',
+    generation_type: 'image',
+    usage: 1200,
+    open_source: true,
+    tags: ['Upscale'],
+    model_labels: [{ display_name: 'SUPIR' }],
+    date: '2026-01-16T00:00:00Z',
+    documentation_url: 'https://docs.comfy.org/tutorials/upscale',
+    website_author: { name: 'Comfy Org' },
+    works_on_cloud: false,
+    cloud_share_url: 'https://cloud.comfy.org/?share=abc',
+    website_media: {
+      '$.static_thumb': '/catalog-media/full/v1',
+      '$.hero': '/catalog-media/full/hero',
+      '$.workflow_files[0].file': '/catalog-media/graph/version'
+    },
+    website_media_types: {
+      '$.static_thumb': 'image/webp',
+      '$.hero': 'video/mp4',
+      '$.workflow_files[0].file': 'application/json'
+    },
+    website_media_sizes: { '$.hero': [1280, 720] },
+    translations: {
+      'zh-CN': {
+        title: '放大图像并修复细节',
+        description: 'zh description',
+        long_description: 'zh long description',
+        faq: ['not saved']
+      },
+      fr: { title: 'Agrandir et restaurer', description: 'not a language Desktop shows' }
+    },
+    compatibility: {
+      website: {
+        type: 'CLOUD',
+        categories: ['upscale'],
+        models: ['SUPIR'],
+        workflow: { cloud: { workflow: { '1': { class_type: 'SaveImage', inputs: {} } } } }
+      },
+      local: { not: 'saved' }
+    },
+    examples: [{ prompt: 'not saved' }],
+    inputSchema: { not: 'saved' },
+    faq: [{ q: 'not saved' }]
+  }
+
+  const FALLBACK_FIELDS = {
+    tags: ['API'],
+    model_labels: [{ display_name: 'Seedance' }, { display_name: 'Kling' }],
+    cloud_share_url: 'https://cloud.comfy.org/?share=xyz',
+    website_media: { '$.workflow_files[0].file': '/catalog-media/graph/fallback' },
+    website_media_types: { '$.workflow_files[0].file': 'application/json' },
+    compatibility: { website: { modality: 'video', author: 'Partner Studio' } }
+  }
+
+  it('saves the catalog items once the full list has loaded', async () => {
+    const items = [catalogItem({ uid: 'first' }), catalogItem({ uid: 'second' })]
+    mockedFetchJSON
+      .mockResolvedValueOnce({ items: [items[0]], has_more: true, next_cursor: 'p2' })
+      .mockResolvedValueOnce({ items: [items[1]] })
+
+    await listCatalogWorkflows('en')
+
+    expect(savedItems()).toEqual({ version: 1, issuer: CLOUD_CONFIG.issuer, items })
+  })
+
+  it('saves only what a card needs, and reads it back into the same cards in every language', async () => {
+    const full = catalogItem({ uid: 'full', data: EVERY_FIELD })
+    const fallback = catalogItem({ uid: 'fallback', data: FALLBACK_FIELDS })
+    const deleted = { ...catalogItem({ uid: 'deleted' }), deleted: true }
+    const disabled = { ...catalogItem({ uid: 'disabled' }), enabled: false }
+    mockedFetchJSON.mockResolvedValue({ items: [full, fallback, deleted, disabled] })
+    const english = await listCatalogWorkflows('en')
+    const chinese = await listCatalogWorkflows('zh-CN')
+    const launch = [listedWorkflow('full'), listedWorkflow('fallback')]
+
+    const saved = savedItems() as { items: { data: Record<string, unknown> }[] }
+    const savedData = saved.items[0]!.data
+    expect(savedData).not.toHaveProperty('examples')
+    expect(savedData).not.toHaveProperty('inputSchema')
+    expect(savedData).not.toHaveProperty('faq')
+    expect(savedData.compatibility).not.toHaveProperty('local')
+    expect(savedData.translations).toEqual({
+      'zh-CN': {
+        title: EVERY_FIELD.translations['zh-CN'].title,
+        description: 'zh description',
+        long_description: 'zh long description'
+      }
+    })
+
+    _resetCatalogWorkflowsForTest()
+    serveSavedFile(JSON.stringify(saved))
+    expect(await savedCatalogWorkflows('en')).toEqual(english)
+    expect(await savedCatalogWorkflows('zh-CN')).toEqual(chinese)
+    expect([listedWorkflow('full'), listedWorkflow('fallback')]).toEqual(launch)
+  })
+
+  it('leaves out items that are not catalog entries at all', async () => {
+    mockedFetchJSON.mockResolvedValue({
+      items: [catalogItem({ uid: 'kept' }), 'junk', { uid: 'x' }]
+    })
+
+    await listCatalogWorkflows('en')
+
+    expect((savedItems() as { items: unknown[] }).items).toEqual([catalogItem({ uid: 'kept' })])
+  })
+
+  it('keeps catalog pages out of the shared response cache, and clears ones kept before', async () => {
+    serveCatalog({
+      desktop: [catalogItem({ uid: 'home' })],
+      everything: [catalogItem({ uid: 'shown' })]
+    })
+
+    await listCatalogWorkflows('en')
+    await listHomeWorkflows('en')
+
+    expect(mockedForgetCachedResponses).toHaveBeenCalledOnce()
+    const forgets = mockedForgetCachedResponses.mock.calls[0]![0]
+    expect(forgets(`${CLOUD_CONFIG.issuer}/api/v1/catalog/items?cursor=old`)).toBe(true)
+    expect(forgets('https://comfy.org/templates/index.json')).toBe(false)
+    expect(forgets('not a url')).toBe(false)
+    const catalogFetches = mockedFetchJSON.mock.calls.filter(
+      ([url]) => new URL(url).pathname === '/api/v1/catalog/items'
+    )
+    expect(catalogFetches.length).toBeGreaterThan(1)
+    for (const [, opts] of catalogFetches) expect(opts).toEqual({ refresh: true, remember: false })
+  })
+
+  it('does not replace the saved list with a catalog that has no workflows in it', async () => {
+    mockedFetchJSON.mockResolvedValue({ items: [] })
+
+    expect(await listCatalogWorkflows('en')).toEqual([])
+    expect(mockedWriteSaved).not.toHaveBeenCalled()
+  })
+
+  it('still lists the workflows when the list cannot be saved', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    mockedWriteSaved.mockRejectedValue(new Error('disk full'))
+    mockedFetchJSON.mockResolvedValue({ items: [catalogItem({ uid: 'shown' })] })
+
+    expect((await listCatalogWorkflows('en')).map(({ id }) => id)).toEqual(['shown'])
+    warn.mockRestore()
+  })
+
+  it('hands back the saved list after a restart without asking the catalog, ready to open', async () => {
+    serveSavedFile(savedFile())
+
+    expect((await savedCatalogWorkflows('en'))?.map(({ id }) => id)).toEqual(['saved'])
+    expect(mockedFetchJSON).not.toHaveBeenCalled()
+    expect(mockedReadSaved).toHaveBeenCalledWith(SAVED_CATALOG_PATH)
+    expect(hubUrlForListedWorkflow('saved')).toBe('https://comfy.org/hub/workflows/saved')
+  })
+
+  it('reads the saved list in the language asked for', async () => {
+    serveSavedFile(savedFile())
+
+    expect((await savedCatalogWorkflows('zh-CN'))?.[0]?.title).toBe('放大图像并修复细节')
+  })
+
+  it('checks saved items the same way as ones from the catalog', async () => {
+    serveSavedFile(
+      savedFile({
+        items: [
+          catalogItem({ uid: 'kept' }),
+          catalogItem({ uid: 'off-site', slug: 'https://example.com' })
+        ]
+      })
+    )
+
+    expect((await savedCatalogWorkflows('en'))?.map(({ id }) => id)).toEqual(['kept'])
+    expect(hubUrlForListedWorkflow('off-site')).toBeNull()
+  })
+
+  it.each([
+    ['another cloud', savedFile({ issuer: 'https://staging.example.com' })],
+    ['an older format', savedFile({ version: 0 })],
+    ['no items list', savedFile({ items: 'nope' })],
+    ['a damaged file', '{"version":1,'],
+    ['no usable workflows', savedFile({ items: [{ uid: 'broken' }] })]
+  ])('has no saved list when the file holds %s', async (_case, data) => {
+    serveSavedFile(data)
+
+    expect(await savedCatalogWorkflows('en')).toBeNull()
+  })
+
+  it('has no saved list before the catalog has ever loaded', async () => {
+    expect(await savedCatalogWorkflows('en')).toBeNull()
+  })
+
+  it('hands back the list already loaded this session without reading the disk', async () => {
+    mockedFetchJSON.mockResolvedValue({ items: [catalogItem({ uid: 'loaded' })] })
+    await listCatalogWorkflows('en')
+
+    expect((await savedCatalogWorkflows('en'))?.map(({ id }) => id)).toEqual(['loaded'])
+    expect(mockedReadSaved).not.toHaveBeenCalled()
+  })
+
+  it('reads back a list it saved this session in another language', async () => {
+    mockedFetchJSON.mockResolvedValue({ items: [catalogItem({ uid: 'loaded' })] })
+    await listCatalogWorkflows('en')
+
+    expect((await savedCatalogWorkflows('zh-CN'))?.[0]?.title).toBe('放大图像并修复细节')
+    expect(mockedReadSaved).not.toHaveBeenCalled()
+  })
+
+  it('falls back to the saved list when the catalog cannot be reached', async () => {
+    serveSavedFile(savedFile())
+    mockedFetchJSON.mockRejectedValue(new Error('offline'))
+
+    expect((await listCatalogWorkflows('en')).map(({ id }) => id)).toEqual(['saved'])
+    expect(hubUrlForListedWorkflow('saved')).toBe('https://comfy.org/hub/workflows/saved')
+  })
+
+  it('tries the catalog again on the next visit after falling back to the saved list', async () => {
+    serveSavedFile(savedFile())
+    mockedFetchJSON.mockRejectedValueOnce(new Error('offline'))
+    await listCatalogWorkflows('en')
+
+    mockedFetchJSON.mockResolvedValue({ items: [catalogItem({ uid: 'back-online' })] })
+
+    expect((await listCatalogWorkflows('en')).map(({ id }) => id)).toEqual(['back-online'])
+  })
 })
