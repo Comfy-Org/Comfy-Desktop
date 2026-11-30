@@ -64,10 +64,10 @@ import {
 } from '../installFailureRecord'
 import {
   FolderNotOwnedError,
-  discardFailedInstall,
   restoreFailedInstall,
   setAsideFailedInstall
 } from '../failedInstallFolder'
+import { discardInBackground, finishInterruptedRetry } from '../installRetryRecovery'
 
 type InstallResult = { ok: boolean; message?: string; navigate?: string; cancelled?: boolean }
 
@@ -287,18 +287,42 @@ export function registerInstallationHandlers(): void {
     if (_operationAborts.has(installationId)) {
       return { ok: false, message: 'Another operation is already running for this installation.' }
     }
+    const retry = new AbortController()
+    _operationAborts.set(installationId, retry)
+    try {
+      return await retryWhileHoldingTheBuild(event, inst, retry)
+    } finally {
+      if (_operationAborts.get(installationId) === retry) _operationAborts.delete(installationId)
+    }
+  }
+
+  async function retryWhileHoldingTheBuild(
+    event: Electron.IpcMainInvokeEvent,
+    inst: InstallationRecord,
+    retry: AbortController
+  ): Promise<InstallResult> {
+    const installationId = inst.id
     const sendOutput = makeSendOutput(event.sender, installationId)
+    const fail = (message: string): InstallResult => {
+      sendOutput(`${message}\n`)
+      return { ok: false, message }
+    }
+
+    try {
+      await finishInterruptedRetry(inst)
+    } catch (err) {
+      return fail(i18n.t('errors.retryInstallMoveFailed', { message: (err as Error).message }))
+    }
 
     let setAside: string | null
     try {
       setAside = await setAsideFailedInstall(inst.installPath, installationId)
     } catch (err) {
-      const message =
+      return fail(
         err instanceof FolderNotOwnedError
           ? i18n.t('errors.retryInstallFolderNotOwned', { path: inst.installPath })
           : i18n.t('errors.retryInstallMoveFailed', { message: (err as Error).message })
-      sendOutput(`${message}\n`)
-      return { ok: false, message }
+      )
     }
 
     await installations.update(installationId, {
@@ -307,10 +331,10 @@ export function registerInstallationHandlers(): void {
       lastSnapshot: undefined,
       snapshotCount: undefined
     })
-    const result = await installInstance(event, installationId, { retry: true })
+    const result = await installInstance(event, installationId, { retry })
     const after = await installations.get(installationId)
     if (after?.status === 'installed') {
-      if (setAside) discardSetAsideInBackground(setAside)
+      if (setAside) discardInBackground(setAside)
       return result
     }
     if (after && after.status !== 'failed') {
@@ -318,35 +342,28 @@ export function registerInstallationHandlers(): void {
     }
     if (setAside) {
       try {
-        await restoreFailedInstall(inst.installPath, setAside)
+        const leftovers = await restoreFailedInstall(inst.installPath, setAside)
+        if (leftovers) discardInBackground(leftovers)
       } catch (err) {
         console.warn('[install] could not put the earlier failed install back', err)
-        const message = i18n.t('errors.retryInstallRestoreFailed', {
-          path: setAside,
-          message: (err as Error).message
-        })
-        sendOutput(`${message}\n`)
+        sendOutput(
+          `${i18n.t('errors.retryInstallRestoreFailed', { path: setAside, message: (err as Error).message })}\n`
+        )
       }
     }
     return result
   }
 
-  function discardSetAsideInBackground(setAside: string): void {
-    discardFailedInstall(setAside).catch((err) => {
-      console.warn('[install] could not remove the earlier failed install', setAside, err)
-    })
-  }
-
   async function installInstance(
     _event: Electron.IpcMainInvokeEvent,
     installationId: string,
-    { express, retry }: { express?: boolean; retry?: boolean } = {}
+    { express, retry }: { express?: boolean; retry?: AbortController } = {}
   ): Promise<InstallResult> {
     const inst = await installations.get(installationId)
     if (!inst) return { ok: false, message: 'Installation not found.' }
     const source = sourceMap[inst.sourceId]
     if (!source) return { ok: false, message: i18n.t('errors.unknownSource') }
-    if (_operationAborts.has(installationId)) {
+    if (!retry && _operationAborts.has(installationId)) {
       return { ok: false, message: 'Another operation is already running for this installation.' }
     }
     const sender = _event.sender
@@ -380,7 +397,7 @@ export function registerInstallationHandlers(): void {
         }
         sendProgress('steps', { steps })
       }
-      const abort = new AbortController()
+      const abort = retry ?? new AbortController()
       _operationAborts.set(installationId, abort)
 
       invalidateModelDownloadStartupPass()
@@ -432,7 +449,7 @@ export function registerInstallationHandlers(): void {
 
         if (!snapshotRestoreError) sendProgress('done', { percent: 100, status: 'Complete' })
       } catch (err) {
-        _operationAborts.delete(installationId)
+        if (!retry) _operationAborts.delete(installationId)
         abortModelStaging(installationId)
         if (abort.signal.aborted) {
           if (retry) return { ok: false, cancelled: true }
@@ -506,7 +523,7 @@ export function registerInstallationHandlers(): void {
         }
         return { ok: false, message: (err as Error).message }
       }
-      _operationAborts.delete(installationId)
+      if (!retry) _operationAborts.delete(installationId)
       await installations.update(installationId, { status: 'installed' })
       clearInstallFailure(installationId)
       await syncOemSeedBestEffort()

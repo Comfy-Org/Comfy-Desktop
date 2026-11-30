@@ -54,6 +54,7 @@ import {
   finalizeComfyBuilderRecovery,
   recoverComfyBuilderInstallation
 } from '../../sources/comfybuilder'
+import { finishInterruptedRetry } from '../installRetryRecovery'
 
 export {
   getAppVersion,
@@ -149,6 +150,16 @@ export function register(callbacks: RegisterCallbacks = {}): Promise<void> {
           }
         } catch (err) {
           console.warn(`[ipc] Failed to recover ComfyBuilder install ${inst.id}:`, err)
+        }
+      }
+      for (const inst of all) {
+        try {
+          if (await finishInterruptedRetry(inst)) {
+            recovered = true
+            recoveredInstallationIds.add(inst.id)
+          }
+        } catch (err) {
+          console.warn(`[ipc] Failed to finish an interrupted Try again for ${inst.id}:`, err)
         }
       }
       if (recovered) all = await installations.list()

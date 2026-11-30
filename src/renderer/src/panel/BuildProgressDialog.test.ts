@@ -264,6 +264,24 @@ describe('BuildProgressDialog', () => {
     expect(w.find('[data-testid="build-progress-copy-logs"]').exists()).toBe(false)
   })
 
+  it('opens the failure again after a Try again was cancelled', async () => {
+    const { useInstallationStore } = await import('../stores/installationStore')
+    const duringRetry = await openDialog()
+    settle({ ok: false, cancelled: true })
+    await flushPromises()
+    duringRetry.unmount()
+    useInstallationStore().installations = [
+      { id: ID, sourceId: 'standalone', name: 'ComfyUI', status: 'failed' }
+    ] as never
+
+    const reopened = mount(BuildProgressDialog, { props: { installationId: ID } })
+    await flushPromises()
+
+    expect(reopened.emitted('close')).toBeUndefined()
+    expect(reopened.find('[role="dialog"]').attributes('aria-label')).toBe("ComfyUI didn't install")
+    expect(reopened.find('[data-testid="build-progress-reinstall"]').exists()).toBe(true)
+  })
+
   it('shows a failure saved before Desktop restarted', async () => {
     const { useInstallationStore } = await import('../stores/installationStore')
     useInstallationStore().installations = [
