@@ -690,6 +690,9 @@ function ensureTitlePopup(parent: BrowserWindow): TitlePopupEntry {
       titlePopupsByWebContents.delete(view.popupWebContentsId)
     },
     onHide: () => {
+      if (!view.popup.webContents.isDestroyed()) {
+        view.popup.webContents.send('comfy-titlepopup:did-hide')
+      }
       if (!entry.titleBarSender.isDestroyed()) {
         entry.titleBarSender.send('comfy-titlebar:menu-closed', { menu: entry.kind })
       }

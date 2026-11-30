@@ -10,6 +10,7 @@ import ModalDialog from '../components/ModalDialog.vue'
 import DialogHost from '../components/DialogHost.vue'
 import { useModal } from '../composables/useModal'
 import { dismissPickerModals } from './dismissPickerModals'
+import { stopFollowingReportedRuns } from './runStopRequests'
 import { popupLocaleSource } from './pickerSettingsApiShim'
 import { useAppLocale } from '../lib/useAppLocale'
 import type { DetailSection, SnapshotListData, TitleBarRunOverview } from '../types/ipc'
@@ -143,6 +144,7 @@ interface Bridge {
   onGlobalSettingsSnapshot(cb: (snapshot: GlobalSettingsSnapshot) => void): () => void
   requestSize(height: number): void
   onWillShow(cb: (info: { kind: PopupConfig['kind'] }) => void): () => void
+  onDidHide(cb: () => void): () => void
   onDismissModals(cb: () => void): () => void
 }
 
@@ -230,6 +232,7 @@ let unsubDownloads: (() => void) | undefined
 let unsubInstancePicker: (() => void) | undefined
 let unsubGlobalSettings: (() => void) | undefined
 let unsubWillShow: (() => void) | undefined
+let unsubDidHide: (() => void) | undefined
 let unsubDismissModals: (() => void) | undefined
 
 let renderSeq = 0
@@ -307,6 +310,7 @@ onMounted(() => {
     if (showKind === 'instance-picker') return
     dismissPickerModals()
   })
+  unsubDidHide = bridge?.onDidHide(stopFollowingReportedRuns)
   unsubDismissModals = bridge?.onDismissModals(() => {
     dismissPickerModals()
   })
@@ -342,6 +346,7 @@ onUnmounted(() => {
   unsubInstancePicker?.()
   unsubGlobalSettings?.()
   unsubWillShow?.()
+  unsubDidHide?.()
   unsubDismissModals?.()
   window.removeEventListener('keydown', handleKeydown)
 })

@@ -177,6 +177,7 @@ export interface ComfyTitlePopupBridge {
   ): Promise<{ ok: boolean; message?: string }>
   openInstallAction(installationId: string, actionId: string): void
   onWillShow(cb: (info: { kind: TitlePopupConfig['kind'] }) => void): () => void
+  onDidHide(cb: () => void): () => void
   onGlobalSettingsSnapshot(cb: (snapshot: PopupGlobalSettingsSnapshot) => void): () => void
   onGlobalSettingsAuthChanged(cb: () => void): () => void
   globalSettingsUpdateField(
@@ -522,6 +523,11 @@ const bridge: ComfyTitlePopupBridge = {
     }
     ipcRenderer.on('comfy-titlepopup:will-show', handler)
     return () => ipcRenderer.removeListener('comfy-titlepopup:will-show', handler)
+  },
+  onDidHide: (cb) => {
+    const handler = (): void => cb()
+    ipcRenderer.on('comfy-titlepopup:did-hide', handler)
+    return () => ipcRenderer.removeListener('comfy-titlepopup:did-hide', handler)
   },
   onGlobalSettingsSnapshot: (cb) => {
     const handler = (_event: IpcRendererEvent, data: unknown): void => {
