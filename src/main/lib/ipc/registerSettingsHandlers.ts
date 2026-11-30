@@ -60,6 +60,13 @@ export function buildSettingsSections(): SettingsSection[] {
         },
 
         {
+          id: 'openComfyInNewWindow',
+          label: i18n.t('settings.openComfyInNewWindow'),
+          type: 'boolean',
+          value: s.openComfyInNewWindow !== false,
+          tooltip: i18n.t('settings.openComfyInNewWindowDescription')
+        },
+        {
           id: 'confirmBeforeClosingWindow',
           label: i18n.t('settings.confirmBeforeClosingWindow'),
           type: 'boolean',

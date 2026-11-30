@@ -22,6 +22,7 @@ import Skeleton from '@comfyorg/design-system/skeleton/Skeleton'
 import DesktopDialogSurface from '../components/ui/DesktopDialogSurface.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import type { LocalBuildVersions } from '../../../shared/catalogWorkflowCompatibility'
+import { productLink } from '../../../shared/productLink'
 import { useAuthStore } from '../stores/authStore'
 import { useSessionStore } from '../stores/sessionStore'
 import type {
@@ -47,7 +48,7 @@ type Zoom = 'fit' | number
 
 const ZOOM_OPTIONS: readonly Zoom[] = ['fit', 50, 100, 200]
 const CAPTION = 'm-0 text-[11px]/4 font-medium tracking-[0.08em] text-subtle-foreground uppercase'
-const BOX = 'rounded-[10px] bg-[rgb(31_31_31)]'
+const BOX = 'rounded-[10px] bg-card'
 
 const props = defineProps<{
   workflow: CatalogWorkflow
@@ -92,6 +93,11 @@ const fallbackMedia = computed(() =>
 )
 const tutorialHost = computed(() =>
   props.workflow.tutorialUrl ? new URL(props.workflow.tutorialUrl).hostname : ''
+)
+const tutorialLink = computed(() =>
+  props.workflow.tutorialUrl
+    ? productLink(props.workflow.tutorialUrl, 'workflow_dialog_tutorial')
+    : null
 )
 const about = computed(() => props.workflow.longDescription ?? props.workflow.description)
 const partnerOnly = computed(
@@ -306,7 +312,7 @@ async function cancelDownload(): Promise<void> {
 }
 
 function openTutorial(): void {
-  if (props.workflow.tutorialUrl) void window.api.openExternal(props.workflow.tutorialUrl)
+  if (tutorialLink.value) void window.api.openExternal(tutorialLink.value)
 }
 
 function logIn(): void {
@@ -383,24 +389,12 @@ onBeforeUnmount(() => {
   <DesktopDialogSurface
     :open="true"
     :aria-label="workflow.title"
-    overlay-class="fixed inset-0 z-50 grid place-items-center bg-[var(--overlay-bg)] px-16 py-6"
-    content-class="rounded-[20px] bg-[rgb(9_9_9)] p-0 text-foreground shadow-2xl ring-1 ring-white/10 outline-none"
+    overlay-class="fixed inset-0 z-50 flex bg-media-overlay p-2 backdrop-blur-md"
+    content-class="flex size-full max-h-none max-w-none rounded-shell bg-content-background p-0 shadow-2xl ring-1 ring-white/10 text-foreground outline-none"
     data-testid="catalog-workflow-dialog"
     @close="emit('close')"
   >
-    <div
-      class="relative flex h-[666px] max-h-[calc(100vh-3rem)] w-[1037px] max-w-[calc(100vw-8rem)]"
-    >
-      <button
-        type="button"
-        class="absolute top-0 -right-12 grid size-9 place-items-center rounded-full border-0 bg-white/10 text-foreground outline-none hover:bg-white/16 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-        :aria-label="t('common.close')"
-        data-testid="catalog-workflow-close"
-        @click="emit('close')"
-      >
-        <X :size="18" aria-hidden="true" />
-      </button>
-
+    <div class="relative flex size-full">
       <section class="relative flex min-w-0 flex-1 flex-col px-8 pt-[18px] pb-5">
         <header class="flex h-8 items-center">
           <SegmentedControl v-model="tab" :options="tabs" :label="t('workflowLaunch.preview')" />
@@ -446,7 +440,7 @@ onBeforeUnmount(() => {
             <template #trigger>
               <button
                 type="button"
-                class="flex h-[34px] items-center gap-1.5 rounded-[10px] border-0 bg-[rgb(16_16_16)] px-3 text-[13px] text-foreground tabular-nums outline-none hover:bg-white/8 focus-visible:ring-2 focus-visible:ring-ring"
+                class="flex h-[34px] items-center gap-1.5 rounded-[10px] border-0 bg-secondary px-3 text-[13px] text-foreground tabular-nums outline-none hover:bg-white/8 focus-visible:ring-2 focus-visible:ring-ring"
                 data-testid="workflow-zoom"
               >
                 {{ shownPercent }}%
@@ -472,10 +466,12 @@ onBeforeUnmount(() => {
       </section>
 
       <aside
-        class="m-2 ml-0 flex w-[380px] shrink-0 flex-col overflow-hidden rounded-[14px] bg-[rgb(20_20_20)]"
+        class="m-2 ml-0 flex w-[clamp(280px,30%,380px)] shrink-0 flex-col overflow-hidden rounded-shell bg-sidebar-background"
       >
         <div class="min-h-0 flex-1 overflow-y-auto">
-          <header class="flex items-start gap-2 px-5 pt-[19px] pb-1.5">
+          <header
+            class="sticky top-0 z-1 flex items-start gap-2 bg-sidebar-background px-5 pt-[19px] pb-1.5"
+          >
             <div class="min-w-0 flex-1">
               <h2
                 class="m-0 truncate text-[15px]/[21px] font-semibold"
@@ -516,6 +512,15 @@ onBeforeUnmount(() => {
               <Check v-if="linkCopied" :size="15" aria-hidden="true" />
               <Link2 v-else :size="15" aria-hidden="true" />
             </button>
+            <button
+              type="button"
+              class="-mt-1 -mr-1 grid size-8 shrink-0 place-items-center rounded-full border-0 bg-transparent p-0 text-muted-foreground outline-none hover:bg-white/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              :aria-label="t('common.close')"
+              data-testid="catalog-workflow-close"
+              @click="emit('close')"
+            >
+              <X :size="16" aria-hidden="true" />
+            </button>
           </header>
           <p class="sr-only" aria-live="polite">
             {{ linkCopied ? t('workflowLaunch.linkCopied') : '' }}
@@ -523,7 +528,7 @@ onBeforeUnmount(() => {
 
           <section v-if="about" class="px-5 py-2.5">
             <div
-              class="rounded-[10px] bg-[rgb(30_30_30)] px-3 py-2.5 text-[12px]/[19px] text-muted-foreground"
+              class="rounded-[10px] bg-card px-3 py-2.5 text-[12px]/[19px] text-muted-foreground"
             >
               <p
                 ref="aboutText"
@@ -558,13 +563,13 @@ onBeforeUnmount(() => {
               <template #trigger>
                 <button
                   type="button"
-                  class="mt-2.5 flex h-[51px] w-full items-center gap-2.5 border-0 pr-5 pl-2 text-left outline-none hover:bg-[rgb(36_36_36)] focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                  class="mt-2.5 flex h-[51px] w-full items-center gap-2.5 border-0 pr-5 pl-2 text-left outline-none hover:bg-card-hover focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                   :class="BOX"
                   :disabled="pending"
                   data-testid="catalog-workflow-target"
                 >
                   <span
-                    class="relative grid size-8 shrink-0 place-items-center rounded-lg bg-[rgb(46_46_46)]"
+                    class="relative grid size-8 shrink-0 place-items-center rounded-lg bg-accent"
                   >
                     <component
                       :is="shown?.where === 'cloud' ? Cloud : Laptop"
@@ -573,7 +578,7 @@ onBeforeUnmount(() => {
                     />
                     <span
                       v-if="shown?.running"
-                      class="absolute -right-1 -bottom-1 size-[9px] rounded-full bg-[rgb(89_211_140)] ring-2 ring-[rgb(31_31_31)]"
+                      class="absolute -right-1 -bottom-1 size-[9px] rounded-full bg-[rgb(89_211_140)] ring-2 ring-card"
                       aria-hidden="true"
                     />
                   </span>
@@ -688,7 +693,7 @@ onBeforeUnmount(() => {
               </button>
               <ul
                 v-if="needsOpen && models.length > 0"
-                class="m-0 list-none bg-[rgb(20_20_20)] px-3 py-1 rounded-b-[10px]"
+                class="m-0 list-none bg-sidebar-background px-3 py-1 rounded-b-[10px]"
                 data-testid="workflow-needs-list"
               >
                 <li
@@ -749,11 +754,11 @@ onBeforeUnmount(() => {
                 <dt class="text-muted-foreground">{{ t('workflowLaunch.detail.comfyui') }}</dt>
                 <dd class="m-0 tabular-nums">{{ workflow.minComfyUIVersion }}+</dd>
               </div>
-              <div v-if="workflow.tutorialUrl" class="flex justify-between gap-4">
+              <div v-if="tutorialLink" class="flex justify-between gap-4">
                 <dt class="text-muted-foreground">{{ t('workflowLaunch.detail.tutorial') }}</dt>
                 <dd class="m-0">
                   <a
-                    :href="workflow.tutorialUrl"
+                    :href="tutorialLink"
                     class="inline-flex items-center gap-1 text-foreground no-underline hover:underline"
                     data-testid="workflow-tutorial"
                     @click.prevent="openTutorial"

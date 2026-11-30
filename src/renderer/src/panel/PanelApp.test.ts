@@ -174,8 +174,11 @@ import { en } from '../lib/i18nMessages'
 import { __resetLauncherPrefsForTest } from '../composables/useLauncherPrefs'
 import { useOverlay } from '../composables/useOverlay'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
+import { useProgressStore } from '../stores/progressStore'
 import { PERSONAL_WORKSPACE_ID } from '../../../shared/workspaces'
 import { TELEMETRY_ACTION_EVENT_NAME, type TelemetryActionEventDetail } from '../lib/telemetry'
+import { closeDeployToCloud, openDeployToCloud } from '../composables/useDeployToCloud'
+import type { Installation } from '../types/ipc'
 
 interface InstallationLike {
   id: string
@@ -1449,6 +1452,122 @@ describe('PanelApp', () => {
     expect(dialog?.textContent).toContain("ComfyUI didn't start")
     expect(dialog?.textContent).toContain('ComfyUI exited with code 1')
     document.body.querySelector<HTMLButtonElement>('[data-testid="build-progress-close"]')!.click()
+    await flushPromises()
+  })
+
+  it('with Open ComfyUI in a new window off, Start on a Home build card hands this window to the build', async () => {
+    mockState.installations = [SAMPLE_INSTALL]
+    mockState.settings.openComfyInNewWindow = false
+    const api = (window as unknown as { api: Record<string, ReturnType<typeof vi.fn>> }).api
+    api.getListActions.mockResolvedValue([
+      { id: 'launch', label: 'Start', style: 'primary', showProgress: true }
+    ])
+    api.runAction.mockReturnValueOnce(new Promise(() => {}))
+    Object.assign(api, { onInstallProgress: vi.fn(() => () => {}) })
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="home-build"][data-build-id="test-id"]').trigger('click')
+    await flushPromises()
+
+    expect(api.runAction).toHaveBeenCalledWith('test-id', 'launch')
+    expect(api.claimAttachHost).toHaveBeenCalledWith('test-id')
+  })
+
+  it('with Open ComfyUI in a new window off, Start opens a new window while another build is still updating here', async () => {
+    mockState.installations = [SAMPLE_INSTALL]
+    mockState.settings.openComfyInNewWindow = false
+    const api = (window as unknown as { api: Record<string, ReturnType<typeof vi.fn>> }).api
+    api.getListActions.mockResolvedValue([
+      { id: 'launch', label: 'Start', style: 'primary', showProgress: true }
+    ])
+    api.runAction.mockReturnValueOnce(new Promise(() => {}))
+    Object.assign(api, { onInstallProgress: vi.fn(() => () => {}) })
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    const wrapper = mountPanel()
+    await flushPromises()
+    useProgressStore(wrapper.vm.$pinia).startOperation({
+      installationId: 'updating-build',
+      title: 'Updating',
+      apiCall: () => new Promise(() => {})
+    })
+
+    await wrapper.get('[data-testid="home-build"][data-build-id="test-id"]').trigger('click')
+    await flushPromises()
+
+    expect(api.runAction).toHaveBeenCalledWith('test-id', 'launch')
+    expect(api.claimAttachHost).not.toHaveBeenCalled()
+  })
+
+  it('with Open ComfyUI in a new window off, Start keeps this window when another build starts working before the handoff', async () => {
+    mockState.installations = [SAMPLE_INSTALL]
+    mockState.settings.openComfyInNewWindow = false
+    const api = (window as unknown as { api: Record<string, ReturnType<typeof vi.fn>> }).api
+    api.runAction.mockReturnValueOnce(new Promise(() => {}))
+    Object.assign(api, { onInstallProgress: vi.fn(() => () => {}) })
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    const wrapper = mountPanel()
+    await flushPromises()
+    api.getListActions.mockImplementation(async () => {
+      useProgressStore(wrapper.vm.$pinia).startOperation({
+        installationId: 'updating-build',
+        title: 'Updating',
+        apiCall: () => new Promise(() => {})
+      })
+      return [{ id: 'launch', label: 'Start', style: 'primary', showProgress: true }]
+    })
+
+    await wrapper.get('[data-testid="home-build"][data-build-id="test-id"]').trigger('click')
+    await flushPromises()
+
+    expect(api.runAction).toHaveBeenCalledWith('test-id', 'launch')
+    expect(api.claimAttachHost).not.toHaveBeenCalled()
+  })
+
+  it('with Open ComfyUI in a new window off, Start opens a new window while another build is restarting here', async () => {
+    const RESTARTING = { ...SAMPLE_INSTALL, id: 'restarting-id', name: 'Restarting Install' }
+    mockState.installations = [SAMPLE_INSTALL, RESTARTING]
+    mockState.settings.openComfyInNewWindow = false
+    mockState.settings.warnBeforeRunningMultipleInstances = false
+    const api = (window as unknown as { api: Record<string, ReturnType<typeof vi.fn>> }).api
+    api.getListActions.mockResolvedValue([
+      { id: 'launch', label: 'Start', style: 'primary', showProgress: true }
+    ])
+    api.runAction.mockReturnValueOnce(new Promise(() => {}))
+    api.getRunningInstances.mockResolvedValueOnce([
+      { installationId: 'restarting-id', installationName: 'Restarting Install', mode: 'window' }
+    ])
+    let failStop!: (err: Error) => void
+    api.stopComfyUI.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        failStop = reject
+      })
+    )
+    mockModal.confirm.mockResolvedValueOnce(true)
+    Object.assign(api, { onInstallProgress: vi.fn(() => () => {}) })
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    await wrapper
+      .get(
+        '[data-testid="home-build"][data-build-id="restarting-id"] [data-testid="home-build-more"]'
+      )
+      .trigger('click')
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-testid="build-menu-restart"]')).not.toBeNull()
+    )
+    document.querySelector<HTMLElement>('[data-testid="build-menu-restart"]')!.click()
+    await flushPromises()
+    expect(api.stopComfyUI).toHaveBeenCalledWith('restarting-id')
+
+    await wrapper.get('[data-testid="home-build"][data-build-id="test-id"]').trigger('click')
+    await flushPromises()
+
+    expect(api.runAction).toHaveBeenCalledWith('test-id', 'launch')
+    expect(api.claimAttachHost).not.toHaveBeenCalled()
+    failStop(new Error('stop failed'))
     await flushPromises()
   })
 
@@ -5355,6 +5474,7 @@ describe('PanelApp home tour', () => {
   afterEach(() => {
     mockModal.state.visible = false
     useDialogs().cancel()
+    closeDeployToCloud()
     __resetHomeTourForTest()
   })
 
@@ -5390,6 +5510,18 @@ describe('PanelApp home tour', () => {
     await flushPromises()
 
     expect(wrapper.findComponent(HomeTour).props('interrupted')).toBe(true)
+  })
+
+  it('steps aside while Deploy to Cloud is open', async () => {
+    const { wrapper } = mountWithTour()
+    await expect.poll(homeTour).not.toBeNull()
+
+    openDeployToCloud({ id: 'inst-1', name: 'ComfyUI', installPath: '/x' } as Installation)
+    await expect.poll(homeTour).toBeNull()
+    expect(wrapper.findComponent(HomeTour).props('interrupted')).toBe(true)
+
+    closeDeployToCloud()
+    await expect.poll(homeTour).not.toBeNull()
   })
 
   it('waits while a prompt or alert dialog is open', async () => {

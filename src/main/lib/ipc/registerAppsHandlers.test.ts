@@ -317,7 +317,7 @@ describe('opening a hidden app that has no page on comfy.org', () => {
     expect(await call('apps:open-hidden-hub-page', 'reshoot')).toBe(true)
     expect(mocks.hubPageForHiddenApp).toHaveBeenCalledExactlyOnceWith('reshoot')
     expect(mocks.tryOpenExternalUrl).toHaveBeenCalledExactlyOnceWith(
-      'https://comfy.org/hub/apps/reshoot/'
+      'https://comfy.org/hub/apps/reshoot/?utm_source=comfy_desktop&utm_medium=product&utm_campaign=hidden_apps_hub_page'
     )
   })
 
