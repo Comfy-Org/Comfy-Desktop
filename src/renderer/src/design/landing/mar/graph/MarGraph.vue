@@ -738,7 +738,7 @@ const selectionBar = computed(() => {
 // ── Keyboard, while the graph is in front and nothing is being typed. ──
 function onKey(e: KeyboardEvent): void {
   const t = e.target as HTMLElement
-  if (t.closest('input, textarea, [contenteditable="true"]')) return
+  if (t.closest('input, textarea, [contenteditable="true"], [data-dismissable-layer]')) return
   if (!host.value?.isConnected) return
   const mod = e.metaKey || e.ctrlKey
   const k = e.key.toLowerCase()
