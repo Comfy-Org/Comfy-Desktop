@@ -28,7 +28,6 @@ import BuildDeviceArt from '../../panel/home/BuildDeviceArt.vue'
 import BuildMenu, { type BuildMenuAnchor } from '../../panel/home/BuildMenu.vue'
 import BuildMetaLine from '../../panel/home/BuildMetaLine.vue'
 import BuildProgressBar from '../../panel/home/BuildProgressBar.vue'
-import { openInstallManager } from '../../lib/openInstallManager'
 import TruncatedText from '../../components/TruncatedText.vue'
 import { TID } from '../../../../shared/testIds'
 import { isBuildInstall } from '../../devplatform/buildState'
@@ -448,7 +447,7 @@ function openContextMenu(event: MouseEvent): void {
         :trailing="distinctTrailingFact"
         :build-name="inst.name"
         :show-update="showsUpdateNote"
-        @open-update="openInstallManager(inst, { initialTab: 'update' })"
+        @open-update="emit('open-details', inst)"
       />
     </div>
 

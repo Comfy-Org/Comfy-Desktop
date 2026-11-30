@@ -328,6 +328,7 @@ onMounted(() => {
               :auto-start="autoStart.startsOnOpen(build.id)"
               :logged-out="authStore.isSignedOut"
               @open="openBuild(build)"
+              @open-update="emit('open-build', build)"
             />
           </li>
           <li

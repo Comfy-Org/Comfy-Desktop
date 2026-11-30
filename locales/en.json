@@ -469,7 +469,7 @@
     "filterLocal": "Local",
     "filterCloud": "Cloud",
     "filterRemote": "Remote",
-    "updateAvailableOpen": "Update available: open Update for {name}",
+    "updateAvailableOpen": "Update available: open {name}",
     "updateShort": "Update",
     "migratePill": "Migrate",
     "openInstall": "Open",
