@@ -50,6 +50,18 @@ describe('readReportedRuns', () => {
     expect(runs).toEqual([{ id: 'c', where: 'cloud', state: 'queued', ahead: 2 }])
   })
 
+  it('skips a run whose id is longer than 128 characters, so two long ids never merge', () => {
+    const shared = 'x'.repeat(128)
+
+    const runs = readReportedRuns([
+      { id: `${shared}-first`, where: 'cloud', state: 'running' },
+      { id: `${shared}-second`, where: 'cloud', state: 'queued' },
+      { id: shared, where: 'local', state: 'done' }
+    ])
+
+    expect(runs).toEqual([{ id: shared, where: 'local', state: 'done' }])
+  })
+
   it('clamps progress, and ignores counts and times that make no sense', () => {
     const [run] =
       readReportedRuns([
