@@ -67,6 +67,7 @@ import { BUILDS_AT, buildsAt } from './home/buildsAt'
 import { TPL_DETAILS, tplDetails } from './templateModal/tplDetails'
 import { TPL_FEEDS, tplFeed } from './templateModal/tplFeed'
 import { COMFY_TPL_LOOKS, comfyTplLook } from './graph/comfyTplLook'
+import { COMFY_TPLS, comfyTpl } from './graph/comfyTpl'
 import { BLANK_STARTS, blankStart } from './graph/blankStart'
 import { SIDEBAR_MOTIONS, sidebarMotion } from './shell/sidebarMotion'
 import { EDITOR_ENTRIES, editorEntry } from './userStates/editorEntry'
@@ -202,6 +203,7 @@ const PAGE: { id: TweakId; show: () => boolean }[] = [
   { id: 'templates', show: () => when.templates.value },
   { id: 'tplDetails', show: () => when.tplDetails.value },
   { id: 'tplFeed', show: () => when.tplFeed.value },
+  { id: 'comfyTpl', show: () => when.comfyTpl.value },
   { id: 'comfyTplLook', show: () => when.comfyTplLook.value },
   { id: 'buildCard', show: () => when.buildCard.value },
   { id: 'buildPage', show: () => when.buildPage.value },
@@ -539,6 +541,9 @@ const linkSays = computed(() => {
           </Row>
           <Row :show="shows('tplFeed')" label="Template feed">
             <Seg v-model="tplFeed.id" label="Template feed" :options="TPL_FEEDS" />
+          </Row>
+          <Row :show="shows('comfyTpl')" label="ComfyUI templates">
+            <Select v-model="comfyTpl.id" :options="COMFY_TPLS" class="w-full" />
           </Row>
           <Row :show="shows('comfyTplLook')" label="ComfyUI template detail">
             <Seg

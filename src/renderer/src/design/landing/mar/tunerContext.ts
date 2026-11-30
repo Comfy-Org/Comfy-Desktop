@@ -62,6 +62,8 @@ import { buildsAt } from './home/buildsAt'
 import { tplDetails } from './templateModal/tplDetails'
 import { tplFeed } from './templateModal/tplFeed'
 import { comfyTplLook } from './graph/comfyTplLook'
+import { comfyTpl } from './graph/comfyTpl'
+import { tplHere } from './templateModal/tplHere'
 import { comfyTemplates } from './graph/graphOpen'
 
 /**
@@ -191,10 +193,11 @@ export const when = {
   wfCase: computed(() => proto.detail?.kind === 'template' && !can.value.onboarding),
   dlFooter: computed(() => can.value.onboarding && proto.detail?.kind === 'template'),
   tplDetails: computed(
-    () => proto.detail?.kind === 'template' || proto.detail?.kind === 'workflow'
+    () => (proto.detail?.kind === 'template' || proto.detail?.kind === 'workflow') && !tplHere.build
   ),
   tplFeed: computed(() => proto.detail?.kind === 'template'),
-  comfyTplLook: computed(() => comfyTemplates.open && !!comfyTemplates.id),
+  comfyTpl: computed(() => comfyTemplates.open),
+  comfyTplLook: computed(() => comfyTemplates.open && !!comfyTemplates.id && comfyTpl.id !== 'big'),
   downloadScenario: computed(
     () =>
       can.value.onboarding &&
@@ -313,6 +316,7 @@ export const TWEAKS = {
   buildsAt: one(buildsAt, 'bottom'),
   tplDetails: one(tplDetails, 'checklist'),
   tplFeed: one(tplFeed, 'off'),
+  comfyTpl: one(comfyTpl, 'current'),
   comfyTplLook: one(comfyTplLook, 'panel'),
   sidebarMotion: one(sidebarMotion, 'desktop'),
   editorEntry: one(editorEntry, 'rows'),

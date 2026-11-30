@@ -177,6 +177,7 @@ internal `m=8.5`. "Tweak" means it is in the UI Playground to compare.
   - Template feed: Off (default), Feed, and Strip.
 - **Can't-run cases:** the Playground has a "Can't-run case" select. Picking a case turns the edge case off.
 - Inside ComfyUI, the template detail uses the same Checklist.
+- Exploring: ComfyUI's Templates modal in the Home look; detail as a second level vs. Desktop's big modal (tweak `comfyTpl`).
 
 ### Edge cases (Playground › Edge case, share key `edge`)
 

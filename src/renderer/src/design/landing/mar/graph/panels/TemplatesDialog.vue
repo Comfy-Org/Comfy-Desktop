@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { AppWindow, ArrowLeft, ChevronDown, Flame, Handshake, Info, SearchX } from 'lucide-vue-next'
 import GraphDialog from './GraphDialog.vue'
 import MarEmpty from '../../pages/MarEmpty.vue'
@@ -11,6 +11,11 @@ import { comfyTemplates } from '../graphOpen'
 import { ComfyTemplate, ComfyWorkflow } from '../../icons/comfyIcons'
 import { PICTURES } from './panelData'
 import MediaChip from '../../MediaChip.vue'
+import TemplatesHome from './TemplatesHome.vue'
+import MarTemplateModal from '../../templateModal/MarTemplateModal.vue'
+import { comfyTpl } from '../comfyTpl'
+import { tplHere } from '../../templateModal/tplHere'
+import { proto } from '../../../useProto'
 
 /**
  * Templates (ComfyUI's WorkflowTemplateSelectorDialog, from the rail's
@@ -20,9 +25,38 @@ import MediaChip from '../../MediaChip.vue'
 const { inst } = defineProps<{ inst?: ProtoInstance }>()
 const emit = defineEmits<{ close: []; pick: [t: Template] }>()
 
-const detail = computed(() =>
+const homeLook = computed(() => comfyTpl.id !== 'current')
+const bigDetail = computed(() => comfyTpl.id === 'big' && Boolean(inst))
+const picked = computed(() =>
   comfyTemplates.id ? TEMPLATES.find((t) => t.id === comfyTemplates.id) : undefined
 )
+const detail = computed(() => (bigDetail.value ? undefined : picked.value))
+const bigOpen = computed(() => Boolean(tplHere.build) && proto.detail?.kind === 'template')
+function openBig(): void {
+  const t = picked.value
+  if (!bigDetail.value || !t || !inst || bigOpen.value) return
+  tplHere.build = inst.id
+  tplHere.open = open
+  proto.detail = { kind: 'template', id: t.id }
+}
+function leaveBig(): void {
+  tplHere.build = ''
+  tplHere.open = undefined
+}
+watch([picked, bigDetail], openBig, { immediate: true })
+watch(
+  () => proto.detail,
+  (d) => {
+    if (d || !tplHere.build) return
+    leaveBig()
+    comfyTemplates.id = ''
+  }
+)
+onBeforeUnmount(() => {
+  if (!tplHere.build) return
+  leaveBig()
+  if (proto.detail?.kind === 'template') proto.detail = null
+})
 function pick(t: Template): void {
   if (inst) comfyTemplates.id = t.id
   else emit('pick', t)
@@ -80,9 +114,15 @@ const CAT: Record<Template['category'], string> = {
 </script>
 
 <template>
-  <GraphDialog title="Templates" :flush="Boolean(detail && inst)" @close="close">
+  <GraphDialog
+    title="Templates"
+    :flush="Boolean(detail && inst)"
+    :paused="bigOpen"
+    :data-comfy-tpl="comfyTpl.id"
+    @close="close"
+  >
     <template #icon><ComfyTemplate :size="16" /></template>
-    <template #nav>
+    <template v-if="!homeLook" #nav>
       <button
         type="button"
         class="rp-row"
@@ -126,6 +166,9 @@ const CAT: Record<Template['category'], string> = {
       <button v-if="detail" type="button" class="rp-row td-back" @click="comfyTemplates.id = ''">
         <ArrowLeft :size="15" />Templates
       </button>
+      <p v-else-if="homeLook" class="rp-dialog-brand tdh-brand">
+        <ComfyTemplate :size="16" />Templates
+      </p>
       <MarSearchField v-else v-model="query" placeholder="Search ..." />
     </template>
 
@@ -137,6 +180,7 @@ const CAT: Record<Template['category'], string> = {
       @open="open"
       @close="close"
     />
+    <TemplatesHome v-else-if="homeLook" @pick="pick" />
     <template v-else>
       <h2 class="rp-title-lg">Get Started with a Template</h2>
       <div class="rp-filters">
@@ -179,13 +223,21 @@ const CAT: Record<Template['category'], string> = {
         @action="((query = ''), (type = 'All'), (nav = 'All Templates'))"
       />
     </template>
-    <template v-if="!detail" #footer>
+    <MarTemplateModal v-if="bigDetail" />
+    <template v-if="!detail && !homeLook" #footer>
       <p class="rp-dialog-foot">Showing {{ shown.length }} of {{ TEMPLATES.length }} templates</p>
     </template>
   </GraphDialog>
 </template>
 
 <style>
+:root .proto-ui.proto-ui.proto-ui .rp-dialog-head:has(> .tdh-brand) {
+  padding-right: 17px;
+}
+:root .proto-ui.proto-ui.proto-ui .tdh-brand {
+  margin: 0 auto 0 0;
+  padding: 0;
+}
 :root .proto-ui.proto-ui.proto-ui .td-back {
   width: auto;
   margin-right: auto;

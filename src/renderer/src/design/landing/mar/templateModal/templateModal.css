@@ -1587,3 +1587,9 @@
   justify-self: start;
   margin-top: 4px;
 }
+:root .proto-ui.proto-ui.proto-ui.mar-tpl[data-here] .mar-tpl-check-build:disabled {
+  margin: -2px 0 -2px 2px;
+  padding: 0;
+  background: transparent;
+  opacity: 1;
+}

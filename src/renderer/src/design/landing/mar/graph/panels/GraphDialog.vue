@@ -7,11 +7,16 @@ import { X } from 'lucide-vue-next'
  * its icon, title and nav; a header (search, actions); the content; and,
  * when given, an info panel on the right. Escape or the scrim closes it.
  */
-defineProps<{ title: string; size?: 'md' | 'lg'; flush?: boolean }>()
+const { paused = false } = defineProps<{
+  title: string
+  size?: 'md' | 'lg'
+  flush?: boolean
+  paused?: boolean
+}>()
 const emit = defineEmits<{ close: [] }>()
 
 function onKey(e: KeyboardEvent): void {
-  if (e.key !== 'Escape') return
+  if (e.key !== 'Escape' || paused) return
   e.stopPropagation()
   emit('close')
 }
@@ -22,7 +27,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
 <template>
   <div class="rp-scrim" @pointerdown.self="emit('close')" @wheel.stop>
     <section class="rp-dialog" :class="`is-${size ?? 'lg'}`" role="dialog" :aria-label="title">
-      <nav class="rp-dialog-nav">
+      <nav v-if="$slots.nav" class="rp-dialog-nav">
         <p class="rp-dialog-brand"><slot name="icon" />{{ title }}</p>
         <slot name="nav" />
       </nav>
