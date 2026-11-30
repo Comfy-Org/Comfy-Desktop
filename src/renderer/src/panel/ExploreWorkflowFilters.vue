@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, reactive } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useEventListener } from '@vueuse/core'
 import { ChevronDown, ListFilter } from '@lucide/vue'
@@ -12,6 +12,7 @@ import MenuSeparator from '@comfyorg/design-system/menu/MenuSeparator'
 import MenuSub from '@comfyorg/design-system/menu/MenuSub'
 import MenuSubContent from '@comfyorg/design-system/menu/MenuSubContent'
 import MenuSubTrigger from '@comfyorg/design-system/menu/MenuSubTrigger'
+import SearchInput from '@comfyorg/design-system/search-input/SearchInput'
 import { shortcutBelongsToOverlay } from '../lib/pageShortcuts'
 import {
   activeFilterCount,
@@ -32,6 +33,7 @@ const { t } = useI18n()
 const labels = useWorkflowLabels()
 
 const ALL = '__all__'
+const SEARCH_THRESHOLD = 6
 const CAPTION = 'text-[11px] font-medium tracking-[0.08em] text-subtle-foreground uppercase'
 const clearShortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘⌫' : 'Ctrl+⌫'
 
@@ -51,6 +53,23 @@ function optionLabel(key: GroupKey, value: string): string {
   if (key === 'useCase') return labels.useCase(value)
   if (key === 'runsOn') return t(`workflows.filters.runsOnOption.${value}`)
   return value
+}
+
+const queries = reactive<Record<GroupKey, string>>({ useCase: '', model: '', runsOn: '' })
+
+function searchable(key: GroupKey, options: FacetOption[]): boolean {
+  return key !== 'runsOn' && options.length > SEARCH_THRESHOLD
+}
+
+function shownOptions(key: GroupKey, options: FacetOption[]): FacetOption[] {
+  const needle = queries[key].trim().toLowerCase()
+  if (!needle) return options
+  return options.filter((option) => optionLabel(key, option.value).toLowerCase().includes(needle))
+}
+
+function keepTypingInSearch(event: KeyboardEvent): void {
+  if (event.key === 'Escape' || event.key === 'ArrowDown' || event.key === 'Tab') return
+  event.stopPropagation()
 }
 
 function valueLabel(key: GroupKey): string {
@@ -105,7 +124,11 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
       </Button>
     </template>
 
-    <MenuSub v-for="group in groups" :key="group.key">
+    <MenuSub
+      v-for="group in groups"
+      :key="group.key"
+      @update:open="(open: boolean) => !open && (queries[group.key] = '')"
+    >
       <MenuSubTrigger class="h-[34px] w-full gap-3" :data-testid="`explore-filter-${group.key}`">
         <span :class="['flex-1 text-left', CAPTION]">{{ group.title }}</span>
         <span
@@ -116,12 +139,27 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
         </span>
       </MenuSubTrigger>
       <MenuSubContent :side-offset="6" class="z-30 max-h-80 w-56 overflow-y-auto">
+        <div
+          v-if="searchable(group.key, group.options)"
+          class="sticky -top-1 z-1 -mx-1 -mt-1 mb-1 bg-popover px-1 pt-1"
+          @keydown="keepTypingInSearch"
+        >
+          <SearchInput
+            v-model="queries[group.key]"
+            :debounce-time="0"
+            :placeholder="t(`workflows.filters.search.${group.key}`)"
+            :accessible-label="t(`workflows.filters.search.${group.key}`)"
+            :clear-label="t('workflows.filters.clearSearch')"
+            :data-testid="`explore-filter-${group.key}-search`"
+          />
+        </div>
         <DropdownMenuRadioGroup
           :model-value="filters[group.key] ?? ALL"
           class="flex flex-col gap-0.5"
           @update:model-value="pick(group.key, String($event))"
         >
           <MenuRadioItem
+            v-if="!queries[group.key].trim()"
             :value="ALL"
             :data-testid="`explore-filter-${group.key}-all`"
             @select.prevent
@@ -129,7 +167,7 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
             {{ t('workflows.filters.all') }}
           </MenuRadioItem>
           <MenuRadioItem
-            v-for="option in group.options"
+            v-for="option in shownOptions(group.key, group.options)"
             :key="option.value"
             :value="option.value"
             :data-testid="`explore-filter-${group.key}-${option.value}`"
@@ -143,6 +181,13 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
             </span>
           </MenuRadioItem>
         </DropdownMenuRadioGroup>
+        <p
+          v-if="shownOptions(group.key, group.options).length === 0"
+          class="m-0 px-2 py-2 text-[13px] text-subtle-foreground"
+          :data-testid="`explore-filter-${group.key}-no-match`"
+        >
+          {{ t('workflows.filters.noMatch') }}
+        </p>
       </MenuSubContent>
     </MenuSub>
 

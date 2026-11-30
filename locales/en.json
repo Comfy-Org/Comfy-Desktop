@@ -125,6 +125,12 @@
       "runsOn": "Runs on",
       "all": "All",
       "clear": "Clear filters",
+      "search": {
+        "useCase": "Search use cases",
+        "model": "Search models"
+      },
+      "clearSearch": "Clear search",
+      "noMatch": "Nothing matches",
       "runsOnOption": {
         "local": "This computer",
         "cloud": "Comfy Cloud"

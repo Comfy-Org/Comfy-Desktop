@@ -1056,6 +1056,46 @@ describe('Explore Workflows', () => {
     wrapper.unmount()
   })
 
+  it('finds a model by typing in the Model menu and picks it', async () => {
+    window.localStorage.clear()
+    const models = [
+      'Flux',
+      'LTX-2.3',
+      'Nano Banana Pro',
+      'Wan2.1',
+      'Qwen-Image-Edit',
+      'BRIA',
+      'Kling'
+    ]
+    listCatalogWorkflows.mockResolvedValue(
+      models.map((model, index) => catalogWorkflow({ id: `by-model-${index}`, models: [model] }))
+    )
+    const wrapper = await mountWorkflows()
+
+    await userEvent.click(wrapper.get('[data-testid="explore-filters"]').element)
+    await userEvent.click(onMenu('explore-filter-model'))
+    const search = onMenu('explore-filter-model-search').querySelector('input')!
+    await userEvent.click(search)
+    await userEvent.keyboard('wan')
+    await flushPromises()
+
+    expect(document.activeElement).toBe(search)
+    expect(document.body.querySelector('[data-testid="explore-filter-model-Flux"]')).toBeNull()
+    expect(document.body.querySelector('[data-testid="explore-filter-model-all"]')).toBeNull()
+    await userEvent.click(onMenu('explore-filter-model-Wan2.1'))
+    await flushPromises()
+    expect(cardIds(wrapper)).toEqual(['by-model-3'])
+
+    await userEvent.clear(search)
+    await userEvent.keyboard('zzz')
+    await flushPromises()
+    expect(onMenu('explore-filter-model-no-match').textContent?.trim()).toBe('Nothing matches')
+
+    await userEvent.click(onMenu('explore-filter-useCase'))
+    expect(document.body.querySelector('[data-testid="explore-filter-useCase-search"]')).toBeNull()
+    wrapper.unmount()
+  })
+
   it('leaves ⌘/ and ⌘⌫ to the workflow page while it is open, even from its menus', async () => {
     window.localStorage.clear()
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW])

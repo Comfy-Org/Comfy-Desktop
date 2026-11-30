@@ -125,6 +125,12 @@
       "runsOn": "运行位置",
       "all": "全部",
       "clear": "清除筛选",
+      "search": {
+        "useCase": "搜索用途",
+        "model": "搜索模型"
+      },
+      "clearSearch": "清除搜索",
+      "noMatch": "没有匹配项",
       "runsOnOption": {
         "local": "这台电脑",
         "cloud": "Comfy Cloud"
