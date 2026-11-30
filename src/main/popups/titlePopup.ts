@@ -1026,6 +1026,7 @@ export function requiresPerOpenConfigSync(
     snapshot?: { initialTab?: unknown; highlightFieldId?: unknown }
   }
 ): boolean {
+  if (opts.kind === POPUP_KIND.runs) return true
   if (opts.kind !== POPUP_KIND.globalSettings) return false
   return opts.snapshot?.initialTab != null || opts.snapshot?.highlightFieldId != null
 }
@@ -1050,7 +1051,14 @@ export function syncTitlePopupConfig(
   }
 }
 
+let titlePopupOpenCount = 0
+
+export function titlePopupOpens(): number {
+  return titlePopupOpenCount
+}
+
 function openTitlePopup(opts: OpenTitlePopupOpts): void {
+  titlePopupOpenCount += 1
   hideTitleTooltipPopup(getTitleTooltipForParent(opts.parent.id))
   const entry = ensureTitlePopup(opts.parent)
   if (entry.view.popup.webContents.isDestroyed()) return

@@ -403,6 +403,10 @@ describe('requiresPerOpenConfigSync', () => {
     ).toBe(false)
   })
 
+  it('re-sends the run overview on every open so the pop-up measures its height again', () => {
+    expect(requiresPerOpenConfigSync({ kind: 'runs' })).toBe(true)
+  })
+
   it('keeps the fast path for non-global-settings kinds', () => {
     expect(requiresPerOpenConfigSync({ kind: 'menu' })).toBe(false)
     expect(requiresPerOpenConfigSync({ kind: 'downloads' })).toBe(false)
