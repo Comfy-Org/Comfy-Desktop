@@ -530,6 +530,7 @@ function closeForList(windowKey: number, hosted: HostedPage, pageStillShowsApp: 
     hosted.appId = null
     hosted.loaded = null
     hosted.routeBase = null
+    dropRunList(hosted)
   }
   conceal(hosted)
   panelOf(windowKey)?.send(APP_PAGE_CLOSED_CHANNEL)

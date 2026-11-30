@@ -1561,6 +1561,23 @@ describe('keeping apps running in the background', () => {
     stop()
   })
 
+  it('drops the runs of a page that routes back to the apps list, and tells run list listeners', async () => {
+    const changed = vi.fn()
+    const stop = onReportedRunsChanged(changed)
+    await showAppPage(panelContents(), UPSCALE, PLACEMENT)
+    finishLoading(UPSCALE_URL)
+    noteAppPageRuns(hostedPage().webContents as unknown as WebContents, [
+      { id: 'r1', where: 'cloud', state: 'running' }
+    ])
+    changed.mockClear()
+
+    hostedPage().webContents.emit('did-navigate-in-page', {}, `${APPS_URL}#/`, true)
+
+    expect(reportedRunPages(WINDOW_KEY)).toEqual([])
+    expect(changed).toHaveBeenCalledExactlyOnceWith(WINDOW_KEY)
+    stop()
+  })
+
   it('forgets the runs a page reported when its page crashes', async () => {
     const cutout = await runInBackground(CUTOUT)
     await openAndLoad(HDR)
