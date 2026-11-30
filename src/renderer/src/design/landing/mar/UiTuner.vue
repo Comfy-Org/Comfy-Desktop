@@ -80,7 +80,7 @@ import { proto } from '../useProto'
 import { can, MILESTONES } from '../milestones'
 import { liveAvailable } from '../prototypeOptions'
 import { titleTabs, type TitleBarStyle } from './shell/titleTabs'
-import { pageName, shownPorts, TWEAKS, when, type TweakId } from './tunerContext'
+import { pageName, shownPorts, TWEAKS, viewName, when, type TweakId } from './tunerContext'
 import { copyShareUrl, shareSummary, shareUrl } from './shareLink'
 import NavOptionsTuner from './NavOptionsTuner.vue'
 import { HOME_TOUR_MODES, homeTour, replayHomeTour } from './homeTour/homeTour'
@@ -494,7 +494,7 @@ const linkSays = computed(() => {
         <section aria-label="This page" class="mt-6 flex flex-col">
           <GroupHead
             title="This page"
-            :note="pageName"
+            :note="viewName"
             :changed="dirty(pageIds)"
             @reset="resetGroup(pageIds)"
           />

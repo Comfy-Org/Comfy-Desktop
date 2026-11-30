@@ -79,12 +79,15 @@ export const inShell = computed(
   () => proto.activeTab === 'home' && !appsProto.front && proto.viewAs !== 'client'
 )
 const sidebarShown = computed(() => inShell.value && !building.value && !marSidebarClosed.value)
+const onPage = computed(() => inShell.value && !proto.detail)
 
-export const onHome = computed(() => inShell.value && proto.page === 'overview')
+const homePage = computed(() => inShell.value && proto.page === 'overview')
+export const onHome = computed(() => homePage.value && !proto.detail)
 // A Figma layout (More › Figma explorations) replaces the returning Home.
 const noLocal = computed(() => !instances.value.some((i) => i.kind === 'local'))
 /** First-time user before any local install: the first-run Home (MarHomeV10). */
-export const onFirstRun = computed(() => onHome.value && firstTime.value && noLocal.value)
+const firstRunPage = computed(() => homePage.value && firstTime.value && noLocal.value)
+export const onFirstRun = computed(() => firstRunPage.value && !proto.detail)
 
 const LIBRARY = ['explore', 'workflows', 'apps', 'assets', 'projects', 'spaces', 'favorites']
 
@@ -132,27 +135,26 @@ export const when = {
   // The node editor's way in, under the examples of the Original first run.
   editorEntry: computed(() => onFirstRun.value && firstRun.id === 'original'),
   // Template cards: Explore and Favorites.
-  templates: computed(() => inShell.value && ['explore', 'favorites'].includes(proto.page)),
+  templates: computed(() => onPage.value && ['explore', 'favorites'].includes(proto.page)),
   // Rows or photos on the Builds page (milestone 1 shows only rows).
   buildCard: computed(
-    () =>
-      inShell.value && proto.milestone >= 3 && ['environments', 'instances'].includes(proto.page)
+    () => onPage.value && proto.milestone >= 3 && ['environments', 'instances'].includes(proto.page)
   ),
   // A build's page, in the Builds milestone (later ones keep their tabs).
   buildPage: computed(
-    () => inShell.value && proto.page.startsWith('environment:') && !can.value.breadcrumb
+    () => onPage.value && proto.page.startsWith('environment:') && !can.value.breadcrumb
   ),
   // Past the Builds milestone: the Builds list and a build's pages.
   syncPrevious: computed(
     () =>
-      inShell.value &&
+      onPage.value &&
       can.value.breadcrumb &&
       (['environments', 'instances'].includes(proto.page) || proto.page.startsWith('environment:'))
   ),
   // Workflow cards with a cover: a build's page, Workflows and Home's recents.
   cover: computed(
     () =>
-      inShell.value &&
+      onPage.value &&
       (proto.page.startsWith('environment:') ||
         proto.page === 'workflows' ||
         (proto.page === 'overview' && !can.value.onboarding))
@@ -160,7 +162,7 @@ export const when = {
   recentsCover: computed(
     () =>
       (onHome.value && (can.value.onboarding || !!homeVersion(homeLayout.id))) ||
-      createLook.id === 'V15'
+      (createScreen.open && createLook.id === 'V15')
   ),
   homeTour: computed(() => onHome.value && can.value.onboarding),
   createLook: computed(() => can.value.onboarding && createScreen.open),
@@ -168,24 +170,24 @@ export const when = {
   blankStart: computed(() => can.value.onboarding && (createScreen.open || inGraph.value)),
   pageState: computed(() => inShell.value && (LIBRARY.includes(proto.page) || marOwns(proto.page))),
   // Desktop's Assets page.
-  assetsEverywhere: computed(() => inShell.value && proto.page === 'assets'),
+  assetsEverywhere: computed(() => onPage.value && proto.page === 'assets'),
   // The star on a card: Desktop's Assets page and ComfyUI's tab.
-  rating: computed(() => (inShell.value && proto.page === 'assets') || assetsTab.open),
+  rating: computed(() => (onPage.value && proto.page === 'assets') || assetsTab.open),
   // Where the folder is picked: Desktop's Assets page.
-  folderPicker: computed(() => inShell.value && proto.page === 'assets'),
+  folderPicker: computed(() => onPage.value && proto.page === 'assets'),
   // ComfyUI's Assets tab, where folders live.
   assetFolders: computed(
-    () => (inShell.value && proto.page === 'assets') || (assetsTab.open && assetsTab.on)
+    () => (onPage.value && proto.page === 'assets') || (assetsTab.open && assetsTab.on)
   ),
   assetFolderLayout: computed(
-    () => inShell.value && proto.page === 'assets' && can.value.onboarding
+    () => onPage.value && proto.page === 'assets' && can.value.onboarding
   ),
   folderDepth: computed(
     () =>
       (assetFoldersShown.id === 'on' &&
-        ((inShell.value && proto.page === 'assets') || (assetsTab.open && assetsTab.on))) ||
+        ((onPage.value && proto.page === 'assets') || (assetsTab.open && assetsTab.on))) ||
       (assetFolderLayout.id === 'tree' &&
-        inShell.value &&
+        onPage.value &&
         proto.page === 'assets' &&
         can.value.onboarding)
   ),
@@ -235,6 +237,11 @@ export const shownPorts = computed(() =>
   when.ports.value ? PORTS.filter((p) => PORT_WHEN[p.key]()) : []
 )
 
+const DETAIL_NAMES: Record<NonNullable<typeof proto.detail>['kind'], string> = {
+  template: 'Template details',
+  workflow: 'Workflow details'
+}
+
 const PAGE_NAMES: Record<string, string> = {
   overview: 'Home',
   explore: 'Explore',
@@ -268,11 +275,15 @@ export const pageName = computed(() => {
   if (appsProto.front) return 'App'
   if (inGraph.value) return 'Graph editor'
   const p = proto.page
-  if (onHome.value && onFirstRun.value) return 'Home · first run'
+  if (firstRunPage.value) return 'Home · first run'
   const named = PAGE_NAMES[p] ?? PREFIXES.find(([k]) => p.startsWith(k))?.[1]
   if (named) return named
   return p.charAt(0).toUpperCase() + p.slice(1).replace(/-/g, ' ')
 })
+
+export const viewName = computed(() =>
+  proto.detail ? DETAIL_NAMES[proto.detail.kind] : pageName.value
+)
 
 /** A tweak's default (what it loads with when nothing is saved) and how to
  *  go back to it. The defaults copy the stores' own; Reset never changes

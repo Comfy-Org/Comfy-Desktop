@@ -100,6 +100,7 @@ import { tplPick } from './tplPick'
 import { START_COPY } from '../build/comfyStart'
 import { LAYERED_DETAILS, tplDetails } from './tplDetails'
 import { tplFeed } from './tplFeed'
+import { keepForTuner } from '../keepForTuner'
 import {
   FEED_SORTS,
   feedFor,
@@ -1001,6 +1002,7 @@ const full = computed(() => can.value.onboarding)
         :data-busy="phase === 'busy' || undefined"
         @open-auto-focus="focusPicker"
         @escape-key-down="onEscape"
+        @interact-outside="keepForTuner"
         @keydown="onKey"
       >
         <DefineBuildMenu v-slot="{ up }">
