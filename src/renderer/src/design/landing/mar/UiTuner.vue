@@ -24,6 +24,7 @@ import { CREATE_LOOKS } from './create/looks'
 import { CREATE_INPUTS, createInput } from './create/createInput'
 import { COMPOSER_SEARCHES, composerSearch } from './create/composerSearch'
 import { AGENT_OPENS, agentOpens } from './create/agentOpens'
+import { AGENT_ENTRIES, agentEntry } from './create/agentEntry'
 import { COMPOSER_POSITIONS, composerPos } from './create/composerPos'
 import { ASSET_FOLDER_LAYOUTS, assetFolderLayout } from './assets/assetFolderLayout'
 import { FULL_ASSETS, fullAssets } from './graph/fullAssets'
@@ -229,6 +230,7 @@ const PAGE: { id: TweakId; show: () => boolean }[] = [
   { id: 'createLook', show: () => when.createLook.value },
   { id: 'createInput', show: () => when.createLook.value && !smartLook() },
   { id: 'composerSearch', show: () => when.createLook.value && createLook.id === 'V15' },
+  { id: 'agentEntry', show: () => when.agentEntry.value },
   {
     id: 'agentOpens',
     show: () => when.createLook.value && (createInput.id === 'agent' || smartLook())
@@ -624,6 +626,9 @@ const linkSays = computed(() => {
           </Row>
           <Row :show="shows('composerSearch')" label="Composer search">
             <Seg v-model="composerSearch.id" label="Composer search" :options="COMPOSER_SEARCHES" />
+          </Row>
+          <Row :show="shows('agentEntry')" label="Agent entry">
+            <Seg v-model="agentEntry.id" label="Agent entry" :options="AGENT_ENTRIES" />
           </Row>
           <Row :show="shows('agentOpens')" label="Agent opens">
             <Seg v-model="agentOpens.id" label="Agent opens" :options="AGENT_OPENS" />

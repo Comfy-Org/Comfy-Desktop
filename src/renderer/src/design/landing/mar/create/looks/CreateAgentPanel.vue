@@ -13,6 +13,12 @@ const panelField = ref<HTMLInputElement>()
 const scroller = ref<HTMLElement>()
 
 watch(
+  () => flow.focusAsk.value,
+  () => nextTick(() => panelField.value?.focus()),
+  { immediate: true }
+)
+
+watch(
   () => flow.scrollAsk.value,
   () =>
     nextTick(() =>

@@ -4,6 +4,7 @@ import type { ProjectWorkflow } from '../../gallery'
 import { hostActions } from '../../useProto'
 import { openAppPage } from '../../appFlow'
 import { openTemplate } from './createScreen'
+import { agentInResults } from './agentEntry'
 import type { CreateInput } from './createInput'
 import { needsSignIn, useSmartSearch, type SmartOption } from './smartSearch'
 import { answer, type AgentAnswer } from './looks/v07Agent'
@@ -47,6 +48,7 @@ function act(option: SmartOption | null): void {
   const text = query.value.trim()
   if (!text) return
   if (option?.kind === 'template' && needsSignIn(option.card)) return hostActions.signIn()
+  if (!option && !agentInResults()) return
   finder.close()
   if (!option || option.kind === 'agent') return emit('ask', answer(text))
   if (option.kind === 'template') return openTemplate(option.card.starter.template)

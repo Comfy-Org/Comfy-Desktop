@@ -30,6 +30,7 @@ import {
 } from '../smartSearch'
 import { playIn, reducedMotion, stopIn } from './lookKitB'
 import SmartAgentRow from './SmartAgentRow.vue'
+import { agentEntry, agentInResults } from '../agentEntry'
 
 const { answer, options, active, listId } = defineProps<{
   answer: SmartAnswer
@@ -68,6 +69,9 @@ const quick = computed(() =>
     { id: 'workflows', name: 'Your workflows', hits: answer.workflows },
     { id: 'apps', name: 'Apps', hits: answer.apps }
   ].filter((g) => g.hits.length)
+)
+const agentFallback = computed(
+  () => agentEntry.id === 'fallback' && !answer.cards.length && !quick.value.length
 )
 const groups = computed(() =>
   [
@@ -125,6 +129,12 @@ defineExpose({ verticalTarget, revealActive })
   >
     <p class="sr-only" aria-live="polite">{{ status }}</p>
     <p v-if="nothing" class="v15-none" aria-hidden="true">No templates match.</p>
+    <p v-if="agentFallback" class="v15-fallback">
+      Can’t find it?
+      <button type="button" class="v15-fallback-link" @click="emit('pick', agentOption)">
+        Describe it to the Agent
+      </button>
+    </p>
     <div :id="listId" ref="list" role="listbox" class="contents" :aria-label="title">
       <SmartAgentRow
         v-if="lead"
@@ -230,7 +240,7 @@ defineExpose({ verticalTarget, revealActive })
           </div>
         </div>
         <SmartAgentRow
-          v-if="g.id === 'templates' && !lead"
+          v-if="g.id === 'templates' && !lead && agentInResults()"
           :id="optionId(agentIndex)"
           role="option"
           class="mt-4"
@@ -268,6 +278,28 @@ defineExpose({ verticalTarget, revealActive })
   padding: 0 4px;
   color: var(--color-muted-foreground);
   font-size: 12px;
+}
+:root .proto-ui.proto-ui.proto-ui .v15-fallback {
+  margin: 0;
+  padding: 0 4px;
+  color: var(--color-subtle-foreground);
+  font-size: 12px;
+}
+:root .proto-ui.proto-ui.proto-ui .v15-fallback-link {
+  color: var(--color-muted-foreground);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklch, var(--color-base-foreground) 24%, transparent);
+  text-underline-offset: 3px;
+  transition: color 140ms ease;
+}
+:root .proto-ui.proto-ui.proto-ui .v15-fallback-link:hover {
+  color: var(--color-base-foreground);
+  text-decoration-color: currentColor;
+}
+:root .proto-ui.proto-ui.proto-ui .v15-fallback-link:focus-visible {
+  border-radius: 4px;
+  outline: none;
+  box-shadow: 0 0 0 2px var(--color-border-focus);
 }
 :root .proto-ui.proto-ui.proto-ui .v15-ways {
   display: flex;

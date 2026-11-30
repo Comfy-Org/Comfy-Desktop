@@ -49,6 +49,7 @@ import { createLook, DEFAULT_CREATE_LOOK } from './create/createLook'
 import { createInput } from './create/createInput'
 import { composerSearch } from './create/composerSearch'
 import { agentOpens } from './create/agentOpens'
+import { agentEntry } from './create/agentEntry'
 import { composerPos } from './create/composerPos'
 import { graphHover } from './create/graphHover'
 import { createScreen } from './create/createScreen'
@@ -172,6 +173,12 @@ export const when = {
   ),
   homeTour: computed(() => onHome.value && can.value.onboarding),
   createLook: computed(() => can.value.onboarding && createScreen.open),
+  agentEntry: computed(
+    () =>
+      can.value.onboarding &&
+      createScreen.open &&
+      (createLook.id === 'V15' || createLook.id === 'V16')
+  ),
   graphHover: computed(() => can.value.onboarding && createScreen.open && createLook.id === 'V15'),
   blankStart: computed(() => can.value.onboarding && (createScreen.open || inGraph.value)),
   pageState: computed(() => inShell.value && (LIBRARY.includes(proto.page) || marOwns(proto.page))),
@@ -362,6 +369,7 @@ export const TWEAKS = {
   createInput: one(createInput, 'agent'),
   composerSearch: one(composerSearch, 'smart'),
   agentOpens: one(agentOpens, 'create'),
+  agentEntry: one(agentEntry, 'current'),
   composerPos: one(composerPos, 'bottom'),
   graphHover: one(graphHover, 'off'),
   buildCard: one(buildCard, 'rows'),

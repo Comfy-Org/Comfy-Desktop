@@ -6,13 +6,16 @@ import {
   openTemplate,
   openWorkflow,
   startBlank,
+  startWithAgent,
   startWithAgentAsk
 } from '../createScreen'
 import { SHELVES, type Starter } from '../createStarters'
 import { agentOpens } from '../agentOpens'
+import { agentInResults } from '../agentEntry'
 import { agentStart, answer, type AgentAnswer } from './v07Agent'
 import { useCreateAgent } from './createAgent'
 import CreateAgentPanel from './CreateAgentPanel.vue'
+import CanvasAgentButton from './CanvasAgentButton.vue'
 import GhostGraph from './GhostGraph.vue'
 import GraphPreview, { type GraphPreviewItem } from './GraphPreview.vue'
 import { useGraphPreview } from './graphPreview'
@@ -126,6 +129,12 @@ function onAsk(a: AgentAnswer): void {
   else flow.ask(a)
 }
 
+function openCanvasAgent(): void {
+  endPreview()
+  if (agentOpens.id === 'comfy') startWithAgent()
+  else flow.open(query.value.trim())
+}
+
 watch(
   () => createScreen.ask,
   (prompt) => {
@@ -221,6 +230,10 @@ onBeforeUnmount(() => {
             </button>
           </SmartSearch>
         </div>
+      </div>
+
+      <div v-if="!agentInResults() && !flow.panel.value" class="v16-agent-at">
+        <CanvasAgentButton @click="openCanvasAgent" />
       </div>
 
       <div
@@ -379,6 +392,11 @@ onBeforeUnmount(() => {
 :root .proto-ui.proto-ui.proto-ui .v16-blank:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px var(--color-border-focus);
+}
+:root .proto-ui.proto-ui.proto-ui .v16-agent-at {
+  position: relative;
+  z-index: 6;
+  height: 0;
 }
 :root .proto-ui.proto-ui.proto-ui .v16-stuck {
   color: var(--color-subtle-foreground);

@@ -107,6 +107,12 @@ export function useCreateAgent() {
     ask(answer(text))
   }
 
+  function open(draft = ''): void {
+    followUp.value = draft
+    panel.value = true
+    focusAsk.value++
+  }
+
   function close(): void {
     clearInterval(typer)
     panel.value = false
@@ -177,6 +183,7 @@ export function useCreateAgent() {
     ghost,
     ask,
     refine,
+    open,
     close,
     reset,
     questionOf,

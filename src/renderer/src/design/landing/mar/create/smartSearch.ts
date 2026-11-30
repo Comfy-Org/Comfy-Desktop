@@ -12,6 +12,7 @@ import { fmtGb, targetFor, totalGb } from '../templateModal/templateData'
 import { readiness, starterOf, type Starter } from './createStarters'
 import { buildOf } from './looks/lookKitB'
 import { answer } from './looks/v07Agent'
+import { agentInResults } from './agentEntry'
 
 export type Tone = 'ready' | 'fetch' | 'off'
 export type Takes = 'image' | 'video' | 'text'
@@ -495,18 +496,21 @@ export function resultsTitle(answer: SmartAnswer): string {
 
 export function optionsOf(answer: SmartAnswer): SmartOption[] {
   const agent: SmartOption = { id: 'agent', kind: 'agent' }
-  const found = [...answer.workflows, ...answer.apps].map(
-    (f): SmartOption => ({ id: f.id, kind: 'found', found: f })
-  )
+  const found = [...answer.workflows, ...answer.apps].map((f): SmartOption => ({
+    id: f.id,
+    kind: 'found',
+    found: f
+  }))
   const card = (c: TemplateCard): SmartOption => ({ id: c.key, kind: 'template', card: c })
   const cards = answer.cards.map(card)
   const also = answer.alsoTry.map(card)
+  if (!agentInResults()) return [...found, ...cards, ...also]
   if (agentLeads(answer)) return [agent, ...found, ...cards, ...also]
   return [...found, ...cards, agent, ...also]
 }
 
 export const agentLeads = (answer: SmartAnswer): boolean =>
-  answer.intent === 'ask' || !answer.cards.length
+  agentInResults() && (answer.intent === 'ask' || !answer.cards.length)
 
 function defaultActive(answer: SmartAnswer, options: SmartOption[]): number {
   const id =
@@ -599,6 +603,7 @@ export function useSmartSearch(query: Ref<string>) {
         : 'Open'
     }
     const now = isCurrent.value ? answer.value : search(query.value)
+    if (!agentInResults() && !now?.cards.length) return 'Search'
     if (!now || now.intent === 'ask') return 'Ask agent'
     return now.cards.some((c) => c.best) ? 'Open best match' : 'Open'
   })

@@ -11,6 +11,7 @@ import {
   openTemplate,
   openWorkflow,
   startBlank,
+  startWithAgent,
   startWithAgentAsk
 } from '../createScreen'
 import { SHELVES, type Starter } from '../createStarters'
@@ -18,6 +19,7 @@ import { minComfyFor, targetFor, totalGb } from '../../templateModal/templateDat
 import HomeSectionHeader from '../../HomeSectionHeader.vue'
 import { createInput } from '../createInput'
 import { agentOpens } from '../agentOpens'
+import { agentInResults } from '../agentEntry'
 import { graphHover } from '../graphHover'
 import { composerSearch } from '../composerSearch'
 import { edited, lastOutput, templateMeta } from '../smartSearch'
@@ -25,6 +27,7 @@ import { buildOf, playIn, reducedMotion, stopIn, useEscapeCloses } from './lookK
 import { agentStart, answer, type AgentAnswer } from './v07Agent'
 import { useCreateAgent } from './createAgent'
 import CreateAgentPanel from './CreateAgentPanel.vue'
+import CanvasAgentButton from './CanvasAgentButton.vue'
 import GhostGraph from './GhostGraph.vue'
 import GraphPreview, { type GraphPreviewItem } from './GraphPreview.vue'
 import { useGraphPreview } from './graphPreview'
@@ -275,6 +278,11 @@ function openLibrary(): void {
 function onAsk(a: AgentAnswer): void {
   if (agentOpens.id === 'comfy') leave(() => startWithAgentAsk(agentStart(a.prompt)))
   else flow.ask(a)
+}
+
+function openCanvasAgent(): void {
+  if (agentOpens.id === 'comfy') leave(startWithAgent)
+  else flow.open(query.value.trim())
 }
 
 watch(
@@ -531,6 +539,8 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
         </SmartSearch>
       </div>
     </div>
+
+    <CanvasAgentButton v-if="!agentInResults() && !flow.panel.value" @click="openCanvasAgent" />
 
     <Transition name="ca-dock">
       <CreateAgentPanel

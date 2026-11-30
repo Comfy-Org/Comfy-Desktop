@@ -44,6 +44,7 @@ import { CREATE_LOOKS } from './create/looks'
 import { CREATE_INPUTS, createInput } from './create/createInput'
 import { COMPOSER_SEARCHES, composerSearch } from './create/composerSearch'
 import { AGENT_OPENS, agentOpens } from './create/agentOpens'
+import { AGENT_ENTRIES, agentEntry } from './create/agentEntry'
 import { COMPOSER_POSITIONS, composerPos } from './create/composerPos'
 import { ASSET_FOLDER_LAYOUTS, assetFolderLayout } from './assets/assetFolderLayout'
 import { FOLDER_PICKERS, folderPicker } from './assets/folderPicker'
@@ -201,6 +202,7 @@ const PARTS: Part[] = [
   one('createInput', createInput, 'agent', CREATE_INPUTS),
   one('composerSearch', composerSearch, 'smart', COMPOSER_SEARCHES),
   one('agentOpens', agentOpens, 'create', AGENT_OPENS),
+  one('agentEntry', agentEntry, 'current', AGENT_ENTRIES),
   one('composer', composerPos, 'bottom', COMPOSER_POSITIONS),
   one('graphHover', graphHover, 'off', OFF_ON),
   one('folderLayout', assetFolderLayout, 'off', ASSET_FOLDER_LAYOUTS),
