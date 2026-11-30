@@ -729,7 +729,7 @@ describe('ChooserView', () => {
       }
     ]
   ])(
-    "opens the build's Update tab from Update available with %s, without starting or opening the build",
+    'opens the build page from Update available with %s, without starting the build',
     async (_how, activate) => {
       const api = installMockApi([
         makeInstall({
@@ -745,19 +745,15 @@ describe('ChooserView', () => {
       const tile = wrapper.get(`[data-testid="${TID.dashboardTile('u')}"]`)
       const link = tile.get<HTMLButtonElement>('[data-testid="build-update-open"]')
       expect(link.attributes('type')).toBe('button')
-      expect(link.attributes('aria-label')).toBe('Update available: open Update for Updatable')
+      expect(link.attributes('aria-label')).toBe('Update available: open Updatable')
       expect(link.text()).toBe('Update available')
       expect(link.find('svg').exists()).toBe(false)
       await activate(link.element)
       await flushPromises()
 
-      expect(api.openInstancePicker).toHaveBeenCalledExactlyOnceWith({
-        installationId: 'u',
-        initialTab: 'update',
-        autoAction: null
-      })
+      expect(api.openInstancePicker).not.toHaveBeenCalled()
       expect(wrapper.emitted('pick')).toBeUndefined()
-      expect(wrapper.emitted('open-details')).toBeUndefined()
+      expect(wrapper.emitted('open-details')).toEqual([[expect.objectContaining({ id: 'u' })]])
       expect(host.launch).not.toHaveBeenCalled()
       expect(host.openDetails).not.toHaveBeenCalled()
     }

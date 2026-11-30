@@ -6,6 +6,7 @@ import { dataDir } from './lib/paths'
 import { readFileSafeAsync, writeFileSafe, writeFileSafeAsync } from './lib/safe-file'
 import type { ComfyVersion } from './lib/version'
 import { lastUsedAt } from '../shared/lastUsed'
+import { clearInstallFailure } from './lib/installFailureRecord'
 
 export const installationEvents = new EventEmitter()
 
@@ -193,6 +194,7 @@ export async function remove(id: string): Promise<void> {
     const installations = (await loadForWrite()).filter((i) => i.id !== id)
     await save(installations)
   })
+  clearInstallFailure(id)
   installationEvents.emit('changed')
 }
 
