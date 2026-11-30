@@ -667,7 +667,8 @@ describe('the workflow catalog saved on disk', () => {
     mockedReadSaved.mockResolvedValue({ kind: 'data', data })
   }
 
-  function savedItems(): unknown {
+  async function savedItems(): Promise<unknown> {
+    await vi.waitFor(() => expect(mockedWriteSaved).toHaveBeenCalled())
     const [file, data] = mockedWriteSaved.mock.calls.at(-1)!
     expect(file).toBe(SAVED_CATALOG_PATH)
     return JSON.parse(data)
@@ -726,7 +727,8 @@ describe('the workflow catalog saved on disk', () => {
     cloud_share_url: 'https://cloud.comfy.org/?share=xyz',
     website_media: { '$.workflow_files[0].file': '/catalog-media/graph/fallback' },
     website_media_types: { '$.workflow_files[0].file': 'application/json' },
-    compatibility: { website: { modality: 'video', author: 'Partner Studio' } }
+    compatibility: { website: { modality: 'video', author: 'Partner Studio' } },
+    translations: { 'zh-TW': { title: 'Traditional Chinese title' }, zh: null }
   }
 
   it('saves the catalog items once the full list has loaded', async () => {
@@ -737,7 +739,7 @@ describe('the workflow catalog saved on disk', () => {
 
     await listCatalogWorkflows('en')
 
-    expect(savedItems()).toEqual({ version: 1, issuer: CLOUD_CONFIG.issuer, items })
+    expect(await savedItems()).toEqual({ version: 1, issuer: CLOUD_CONFIG.issuer, items })
   })
 
   it('saves only what a card needs, and reads it back into the same cards in every language', async () => {
@@ -747,10 +749,10 @@ describe('the workflow catalog saved on disk', () => {
     const disabled = { ...catalogItem({ uid: 'disabled' }), enabled: false }
     mockedFetchJSON.mockResolvedValue({ items: [full, fallback, deleted, disabled] })
     const english = await listCatalogWorkflows('en')
-    const chinese = await listCatalogWorkflows('zh-CN')
+    const chinese = await listCatalogWorkflows('zh')
     const launch = [listedWorkflow('full'), listedWorkflow('fallback')]
 
-    const saved = savedItems() as { items: { data: Record<string, unknown> }[] }
+    const saved = (await savedItems()) as { items: { data: Record<string, unknown> }[] }
     const savedData = saved.items[0]!.data
     expect(savedData).not.toHaveProperty('examples')
     expect(savedData).not.toHaveProperty('inputSchema')
@@ -767,7 +769,8 @@ describe('the workflow catalog saved on disk', () => {
     _resetCatalogWorkflowsForTest()
     serveSavedFile(JSON.stringify(saved))
     expect(await savedCatalogWorkflows('en')).toEqual(english)
-    expect(await savedCatalogWorkflows('zh-CN')).toEqual(chinese)
+    expect(await savedCatalogWorkflows('zh')).toEqual(chinese)
+    expect(chinese.map(({ title }) => title)).toContain('Traditional Chinese title')
     expect([listedWorkflow('full'), listedWorkflow('fallback')]).toEqual(launch)
   })
 
@@ -778,7 +781,9 @@ describe('the workflow catalog saved on disk', () => {
 
     await listCatalogWorkflows('en')
 
-    expect((savedItems() as { items: unknown[] }).items).toEqual([catalogItem({ uid: 'kept' })])
+    expect(((await savedItems()) as { items: unknown[] }).items).toEqual([
+      catalogItem({ uid: 'kept' })
+    ])
   })
 
   it('keeps catalog pages out of the shared response cache, and clears ones kept before', async () => {
@@ -800,6 +805,26 @@ describe('the workflow catalog saved on disk', () => {
     )
     expect(catalogFetches.length).toBeGreaterThan(1)
     for (const [, opts] of catalogFetches) expect(opts).toEqual({ refresh: true, remember: false })
+  })
+
+  it('writes the saved list one save at a time', async () => {
+    let finishFirstWrite: () => void = () => {}
+    mockedWriteSaved.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishFirstWrite = resolve
+        })
+    )
+    mockedFetchJSON.mockResolvedValue({ items: [catalogItem({ uid: 'shown' })] })
+
+    await Promise.all([listCatalogWorkflows('en'), listCatalogWorkflows('zh')])
+    await vi.waitFor(() => expect(mockedWriteSaved).toHaveBeenCalledOnce())
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(mockedWriteSaved).toHaveBeenCalledOnce()
+
+    finishFirstWrite()
+
+    await vi.waitFor(() => expect(mockedWriteSaved).toHaveBeenCalledTimes(2))
   })
 
   it('does not replace the saved list with a catalog that has no workflows in it', async () => {

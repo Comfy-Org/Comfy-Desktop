@@ -140,8 +140,9 @@ const lastPage = computed(() =>
   Math.max(1, Math.ceil(matchingWorkflows.value.length / pageSize.value))
 )
 
-function showWorkflows(list: CatalogWorkflow[]): void {
-  rememberShownCatalogWorkflows(locale.value, list)
+function showWorkflows(list: CatalogWorkflow[], shownIn: string): void {
+  if (shownIn !== locale.value) return
+  rememberShownCatalogWorkflows(shownIn, list)
   if (state.value === 'ready' && sameCatalogWorkflows(workflows.value, list)) return
   workflows.value = list
   state.value = 'ready'
@@ -150,13 +151,15 @@ function showWorkflows(list: CatalogWorkflow[]): void {
 }
 
 async function showSavedWorkflows(): Promise<void> {
+  const shownIn = locale.value
   try {
     const saved = await window.api.savedCatalogWorkflows()
-    if (saved && state.value !== 'ready') showWorkflows(saved)
+    if (saved && state.value !== 'ready') showWorkflows(saved, shownIn)
   } catch {}
 }
 
 async function loadWorkflows(): Promise<void> {
+  const shownIn = locale.value
   if (state.value !== 'ready') {
     state.value = 'loading'
     skeletonsDue.value = false
@@ -164,11 +167,13 @@ async function loadWorkflows(): Promise<void> {
     void showSavedWorkflows()
   }
   try {
-    showWorkflows(await window.api.listCatalogWorkflows())
+    showWorkflows(await window.api.listCatalogWorkflows(), shownIn)
   } catch {
-    if (state.value !== 'ready') state.value = 'failed'
+    if (state.value !== 'ready' && shownIn === locale.value) state.value = 'failed'
   }
 }
+
+watch(locale, () => void loadWorkflows())
 
 onMounted(() => {
   if (shownBefore) emit('loaded', shownBefore)

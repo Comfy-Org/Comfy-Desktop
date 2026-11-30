@@ -351,10 +351,10 @@ function savedTranslations(value: unknown, languages: Set<string>): JsonRecord |
   return Object.fromEntries(
     Object.entries(translations)
       .filter(([locale]) => languages.has(languageOf(locale)))
-      .map(([locale, translation]) => [
-        locale,
-        picked(asRecord(translation) ?? {}, SAVED_TRANSLATION_FIELDS)
-      ])
+      .map(([locale, translation]) => {
+        const record = asRecord(translation)
+        return [locale, record ? picked(record, SAVED_TRANSLATION_FIELDS) : null]
+      })
   )
 }
 
@@ -519,19 +519,24 @@ async function readSavedCatalogFile(): Promise<SavedCatalog | null> {
   }
 }
 
-async function saveCatalog(fetched: unknown[]): Promise<void> {
+let catalogWrites: Promise<void> = Promise.resolve()
+
+async function writeSavedCatalog(contents: string): Promise<void> {
+  try {
+    await writeFileSafeAsync(savedCatalogPath(), contents)
+  } catch (err) {
+    console.warn('[catalog] could not save the workflow list:', err)
+  }
+}
+
+function saveCatalog(fetched: unknown[]): Promise<void> {
   const languages = shownLanguages()
   const items = fetched.flatMap((item) => savedFieldsOf(item, languages) ?? [])
   const saved = { issuer: CLOUD_CONFIG.issuer, items }
   savedCatalog = Promise.resolve(saved)
-  try {
-    await writeFileSafeAsync(
-      savedCatalogPath(),
-      JSON.stringify({ version: SAVED_CATALOG_VERSION, ...saved })
-    )
-  } catch (err) {
-    console.warn('[catalog] could not save the workflow list:', err)
-  }
+  const contents = JSON.stringify({ version: SAVED_CATALOG_VERSION, ...saved })
+  catalogWrites = catalogWrites.then(() => writeSavedCatalog(contents))
+  return catalogWrites
 }
 
 async function savedCatalogFor(locale: string): Promise<ResolvedWorkflow[] | null> {
@@ -641,5 +646,6 @@ export function _resetCatalogWorkflowsForTest(): void {
   catalog.reset()
   listedById.clear()
   savedCatalog = null
+  catalogWrites = Promise.resolve()
   catalogPagesForgotten = false
 }

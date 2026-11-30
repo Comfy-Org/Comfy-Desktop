@@ -1,6 +1,8 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { page as browserPage, userEvent } from 'vitest/browser'
-import { flushPromises, mount } from '@vue/test-utils'
+import { config, flushPromises, mount } from '@vue/test-utils'
+import type { I18n } from 'vue-i18n'
+import zh from '@locales/zh.json'
 import { h } from 'vue'
 import Menu from '@comfyorg/design-system/menu/Menu'
 import MenuItem from '@comfyorg/design-system/menu/MenuItem'
@@ -8,7 +10,10 @@ import { useDialogs } from '../composables/useDialogs'
 
 import '../assets/main.css'
 import AppsView from './AppsView.vue'
-import { _forgetShownCatalogWorkflowsForTest } from './shownCatalogWorkflows'
+import {
+  _forgetShownCatalogWorkflowsForTest,
+  lastShownCatalogWorkflows
+} from './shownCatalogWorkflows'
 import AppPageHost from './AppPageHost.vue'
 import DesktopDialogSurface from '../components/ui/DesktopDialogSurface.vue'
 import type {
@@ -1349,6 +1354,33 @@ describe('Explore Workflows', () => {
     expect(wrapper.find('[data-testid="workflows-loading"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="workflows-empty"]').exists()).toBe(false)
     await expect.poll(() => wrapper.find('[data-testid="workflows-loading"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('drops a list that arrives after the language changed, and loads the list again in the new language', async () => {
+    const i18n = config.global.plugins.find(
+      (plugin): plugin is I18n<object, object, object, string, false> =>
+        typeof plugin === 'object' && plugin !== null && 'global' in plugin
+    )!
+    i18n.global.setLocaleMessage('zh', zh)
+    onTestFinished(() => {
+      i18n.global.locale.value = 'en'
+    })
+    const english = deferred<CatalogWorkflow[]>()
+    listCatalogWorkflows
+      .mockReturnValueOnce(english.promise)
+      .mockResolvedValueOnce([VIDEO_WORKFLOW])
+    const wrapper = await mountWorkflows()
+
+    i18n.global.locale.value = 'zh'
+    await flushPromises()
+    english.resolve([UPSCALE_WORKFLOW])
+    await flushPromises()
+
+    await expect.poll(() => cardIds(wrapper)).toEqual(['ltx-video'])
+    expect(listCatalogWorkflows).toHaveBeenCalledTimes(2)
+    expect(lastShownCatalogWorkflows('zh')).toEqual([VIDEO_WORKFLOW])
+    expect(lastShownCatalogWorkflows('en')).toBeNull()
     wrapper.unmount()
   })
 
