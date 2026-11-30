@@ -890,7 +890,9 @@ onBeforeUnmount(() => {
                       'is-clamped': text.length > LONG_PROMPT && !openPrompts.has(i)
                     }"
                   >
-                    <span v-if="isNegative(text)" class="mad-prompt-kind">Negative</span>
+                    <span v-if="embedded.negative" class="mad-prompt-kind">{{
+                      isNegative(text) ? 'Negative' : 'Positive'
+                    }}</span>
                     <p>{{ text }}</p>
                     <button
                       v-if="text.length > LONG_PROMPT"
