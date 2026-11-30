@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
+import { computed, onMounted, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useElementSize } from '@vueuse/core'
+import { useResizeObserver } from '@vueuse/core'
 import { Workflow } from '@lucide/vue'
 import Button from '@comfyorg/design-system/button/Button'
 import Skeleton from '@comfyorg/design-system/skeleton/Skeleton'
@@ -65,7 +65,12 @@ const emit = defineEmits<{
 const { t, locale } = useI18n()
 
 const scroller = computed(() => scrollElement)
-const { width: containerWidth } = useElementSize(scroller)
+const containerWidth = shallowRef(0)
+function measureContainer(): void {
+  containerWidth.value = scroller.value?.clientWidth ?? 0
+}
+watch(scroller, measureContainer, { immediate: true })
+useResizeObserver(scroller, measureContainer)
 const lanes = computed(() => {
   const forSize = LANES[size]
   if (containerWidth.value >= WIDER_CONTAINER_PX) return forSize.wider
