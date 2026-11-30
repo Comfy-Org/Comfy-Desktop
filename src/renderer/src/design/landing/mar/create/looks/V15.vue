@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Plus } from 'lucide-vue-next'
 import RecentList, { type RecentListRow } from '../../RecentList.vue'
 import { allWorkflows, type ProjectWorkflow } from '../../../gallery'
-import { activeInstance, go, proto } from '../../../useProto'
+import { go } from '../../../useProto'
 import { exploreStart } from '../../explore/exploreStart'
 import {
   closeCreate,
@@ -14,16 +13,16 @@ import {
   startWithAgent,
   startWithAgentAsk
 } from '../createScreen'
-import { SHELVES, type Starter } from '../createStarters'
-import { minComfyFor, targetFor, totalGb } from '../../templateModal/templateData'
 import HomeSectionHeader from '../../HomeSectionHeader.vue'
 import { createInput } from '../createInput'
 import { agentOpens } from '../agentOpens'
 import { agentInResults } from '../agentEntry'
 import { graphHover } from '../graphHover'
 import { composerSearch } from '../composerSearch'
-import { edited, lastOutput, templateMeta } from '../smartSearch'
-import { buildOf, playIn, reducedMotion, stopIn, useEscapeCloses } from './lookKitB'
+import { edited, lastOutput } from '../smartSearch'
+import { buildOf, reducedMotion, useEscapeCloses } from './lookKitB'
+import AppStrip from '../../home/AppStrip.vue'
+import { FEATURED_TEMPLATES, type ArcItem } from '../../userStates/arcItems'
 import { agentStart, answer, type AgentAnswer } from './v07Agent'
 import { useCreateAgent } from './createAgent'
 import CreateAgentPanel from './CreateAgentPanel.vue'
@@ -33,14 +32,6 @@ import GraphPreview, { type GraphPreviewItem } from './GraphPreview.vue'
 import { useGraphPreview } from './graphPreview'
 import ResultsB from './ResultsB.vue'
 import SmartSearch from '../SmartSearch.vue'
-
-interface TemplateCard {
-  id: string
-  starter: Starter
-  name: string
-  meta: string
-  tone: string
-}
 
 interface PreviewItem extends GraphPreviewItem {
   kind: 'template' | 'recent'
@@ -58,23 +49,14 @@ interface RecentRow {
   edited: string
 }
 
-const USE_CASES: { id: string; label: string }[] = [
-  { id: 'popular', label: 'Popular' },
-  { id: 'image', label: 'Image' },
-  { id: 'video', label: 'Video' },
-  { id: 'edit', label: 'Edit' },
-  { id: 'upscale', label: 'Upscale' },
-  { id: '3d', label: '3D' }
-]
 const BLANK = 'blank'
-const CARDS = 4
+const BLANK_CARD = { id: BLANK, label: 'Blank canvas', does: 'Start from scratch' }
 const RECENTS = 8
 const LEAVE_MS = 220
 const STAGE_GAP = 8
 const EXIT_TOP = 96
 
 const query = ref('')
-const useCase = ref(USE_CASES[0]!.id)
 const search = ref<InstanceType<typeof SmartSearch>>()
 const results = ref<InstanceType<typeof ResultsB>>()
 const navigated = ref(false)
@@ -100,7 +82,6 @@ watch(query, () => {
   navigated.value = false
   endPreview()
 })
-watch(useCase, () => (hover.value = ''))
 
 const smart = computed(() => composerSearch.id === 'smart')
 const LIST_ID = 'v15-smart-list'
@@ -120,43 +101,7 @@ watch(
   { flush: 'pre' }
 )
 
-const modelOf = (s: Starter): string =>
-  s.template.title.includes(':') ? s.template.title.split(':')[0]!.trim() : s.model
-
-const needsUpdate = (s: Starter): boolean =>
-  targetFor(s.template, activeInstance.value, proto.signedIn).state === 'update'
-
-function runRank(s: Starter): number {
-  const tone = templateMeta(s).tone
-  if (tone === 'ready') return 0
-  if (needsUpdate(s)) return 1
-  return tone === 'fetch' ? 2 : 3
-}
-
-const runnableFirst = (starters: Starter[]): Starter[] =>
-  starters
-    .map((starter) => ({ starter, rank: runRank(starter), gb: totalGb(starter.template) }))
-    .sort((a, b) => a.rank - b.rank || (a.rank === 2 ? a.gb - b.gb : 0))
-    .map((x) => x.starter)
-
-function metaOf(s: Starter): Pick<TemplateCard, 'meta' | 'tone'> {
-  const meta = templateMeta(s)
-  return needsUpdate(s)
-    ? { ...meta, meta: `Needs ComfyUI ${minComfyFor(s.template)} or newer` }
-    : meta
-}
-
-const templates = computed<TemplateCard[]>(() => {
-  const shelf = SHELVES.find((s) => s.id === useCase.value) ?? SHELVES[0]!
-  const starters = runnableFirst(shelf.starters()).slice(0, CARDS)
-  const repeats = (makes: string): boolean => starters.filter((s) => s.makes === makes).length > 1
-  return starters.map((starter) => ({
-    id: starter.id,
-    starter,
-    name: repeats(starter.makes) ? `${modelOf(starter)} ${starter.makes}` : starter.makes,
-    ...metaOf(starter)
-  }))
-})
+const templates: ArcItem[] = FEATURED_TEMPLATES
 
 const recents = computed<RecentRow[]>(() =>
   [...allWorkflows.value]
@@ -180,7 +125,7 @@ const recentRows = computed<RecentListRow[]>(() =>
   }))
 )
 
-const cardIds = computed(() => [...templates.value.map((c) => c.id), BLANK])
+const cardIds = computed(() => [...templates.map((c) => c.id), BLANK])
 
 const order = computed(() => [...cardIds.value, ...recents.value.map((r) => r.id)])
 
@@ -197,8 +142,11 @@ const stageStyle = computed(() => ({
 }))
 
 function previewOf(id: string): PreviewItem | null {
-  const card = templates.value.find((c) => c.id === id)
-  if (card) return { id, kind: 'template', name: card.name, starter: card.starter, workflow: null }
+  const card = templates.find((c) => c.id === id)
+  if (card) {
+    const workflow = { name: card.label, cover: card.src }
+    return { id, kind: 'template', name: card.label, starter: null, workflow }
+  }
   const row = recents.value.find((r) => r.id === id)
   if (!row) return null
   const workflow = { name: row.workflow.name, cover: lastOutput(row.workflow) }
@@ -241,9 +189,9 @@ function leave(then: () => void): void {
   setTimeout(then, LEAVE_MS)
 }
 
-function pickTemplate(c: TemplateCard): void {
+function pickTemplate(c: ArcItem): void {
   endPreview()
-  openTemplate(c.starter.template)
+  c.open()
 }
 
 function pickRecent(r: RecentRow): void {
@@ -258,7 +206,7 @@ function pickBlank(): void {
 
 function openAt(id: string): void {
   if (id === BLANK) return pickBlank()
-  const card = templates.value.find((c) => c.id === id)
+  const card = templates.find((c) => c.id === id)
   if (card) return pickTemplate(card)
   const row = recents.value.find((r) => r.id === id)
   if (row) pickRecent(row)
@@ -347,18 +295,7 @@ const placeholder = computed(() =>
 
 const dropping = computed(() => !smart.value && createInput.id === 'search' && !!query.value.trim())
 
-function enter(id: string, el: EventTarget | null): void {
-  hover.value = id
-  peek(id)
-  if (!reducedMotion()) playIn(el)
-}
-
-function enterBlank(): void {
-  hover.value = BLANK
-  peek(BLANK)
-}
-
-function enterRecent(id: string): void {
+function enterCard(id: string): void {
   hover.value = id
   peek(id)
 }
@@ -453,67 +390,20 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
             @pointerleave="onStartsLeave"
             @focusout="onStartsFocusOut"
           >
-            <section
-              ref="templatesEl"
-              class="v15-section v15-section-templates"
-              aria-labelledby="v15-templates"
-            >
-              <h2 id="v15-templates" class="sr-only">Templates</h2>
-              <HomeSectionHeader
+            <section ref="templatesEl" class="v15-section v15-section-templates">
+              <AppStrip
+                class="v15-strip"
+                :items="templates"
+                all-label=""
                 title="Templates"
-                link-tip="All templates"
-                add-label="New workflow"
-                @open="seeAll"
+                heading="Templates"
+                corner
+                :active="at"
+                :add-card="BLANK_CARD"
+                @heading="seeAll"
+                @hover="enterCard"
+                @add="pickBlank"
               />
-              <div :key="useCase" class="v15-row">
-                <button
-                  v-for="c in templates"
-                  :key="c.id"
-                  type="button"
-                  class="v15-card"
-                  :class="at === c.id && 'is-at'"
-                  @pointerenter="enter(c.id, $event.currentTarget)"
-                  @pointerleave="stopIn($event.currentTarget)"
-                  @focus="enter(c.id, $event.currentTarget)"
-                  @blur="stopIn($event.currentTarget)"
-                  @click="pickTemplate(c)"
-                >
-                  <span class="v15-pic">
-                    <img :src="c.starter.poster" alt="" loading="lazy" />
-                    <video
-                      v-if="c.starter.clip"
-                      :src="c.starter.clip"
-                      :poster="c.starter.poster"
-                      muted
-                      loop
-                      playsinline
-                      preload="none"
-                    />
-                  </span>
-                  <span class="v15-text">
-                    <span class="v15-name" :title="c.name">{{ c.name }}</span>
-                    <span class="v15-meta" :class="`is-${c.tone}`" :title="c.meta">{{
-                      c.meta
-                    }}</span>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  class="v15-card v15-blank"
-                  :class="at === BLANK && 'is-at'"
-                  @pointerenter="enterBlank"
-                  @focus="enterBlank"
-                  @click="pickBlank"
-                >
-                  <span class="v15-pic">
-                    <Plus :size="22" class="v15-plus" />
-                  </span>
-                  <span class="v15-text">
-                    <span class="v15-name">Blank canvas</span>
-                    <span class="v15-meta">Start from scratch</span>
-                  </span>
-                </button>
-              </div>
             </section>
 
             <section
@@ -531,7 +421,7 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
               <RecentList
                 :rows="recentRows"
                 :active="at"
-                @hover="enterRecent"
+                @hover="enterCard"
                 @open="(row) => openAt(row.id)"
               />
             </section>
@@ -636,6 +526,10 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
   font-weight: 650;
   letter-spacing: -0.022em;
   line-height: 38px;
+}
+:root .proto-ui.proto-ui.proto-ui .v15-strip {
+  width: 100%;
+  text-align: left;
 }
 :root .proto-ui.proto-ui.proto-ui .v15-drop {
   position: absolute;

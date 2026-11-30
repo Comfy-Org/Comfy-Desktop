@@ -62,6 +62,9 @@ export const ARC_TEMPLATES: ArcItem[] = [...HUB_WORKFLOWS]
   .sort((a, b) => b.usage - a.usage)
   .map(template)
 
+export const FEATURED = 12
+export const FEATURED_TEMPLATES: ArcItem[] = ARC_TEMPLATES.slice(0, FEATURED)
+
 /** Apps and templates taking turns, as one featured set. */
 export function interleave(a: ArcItem[], b: ArcItem[], max: number): ArcItem[] {
   const out: ArcItem[] = []
