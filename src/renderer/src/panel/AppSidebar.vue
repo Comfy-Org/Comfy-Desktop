@@ -118,6 +118,8 @@ const labelTransition = {
   leaveToClass: 'opacity-0'
 }
 
+const EDGE_CURSOR = `url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2724%27%20height=%2724%27%20viewBox=%270%200%2024%2024%27%3E%3Cpath%20d=%27M9.5%207.5%204%2012l5.5%204.5z%20M14.5%207.5%2020%2012l-5.5%204.5z%27%20fill=%27white%27%20stroke=%27black%27%20stroke-width=%271.2%27%20stroke-linejoin=%27round%27/%3E%3C/svg%3E") 12 12, col-resize`
+
 const header = ref<HTMLElement | null>(null)
 
 function toggleCollapsed(): void {
@@ -453,7 +455,7 @@ function openSettings(): void {
         </template>
         <div v-if="group.key === 'main'" class="flex shrink-0 flex-col">
           <div
-            class="mx-3 mt-1.5 mb-[7px] h-px shrink-0 bg-white/6"
+            class="mx-3 my-3 h-px shrink-0 bg-white/6"
             role="separator"
             data-testid="app-sidebar-builds-divider"
           />
@@ -697,7 +699,8 @@ function openSettings(): void {
       :return-focus="pageMenuTarget.returnFocus"
     />
     <div
-      class="absolute top-14 right-0 bottom-0 w-1.5 cursor-col-resize"
+      class="absolute top-14 right-0 bottom-0 w-1.5"
+      :style="{ cursor: EDGE_CURSOR }"
       aria-hidden="true"
       data-testid="app-sidebar-edge"
       @click="toggleCollapsed"

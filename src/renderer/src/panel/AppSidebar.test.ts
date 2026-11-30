@@ -723,7 +723,7 @@ describe('AppSidebar', () => {
       expect(box.top, `${state}: the edge starts below the toggle`).toBeGreaterThanOrEqual(
         toggle.getBoundingClientRect().bottom
       )
-      expect(getComputedStyle(edge).cursor, `${state}: resize cursor`).toBe('col-resize')
+      expect(getComputedStyle(edge).cursor, `${state}: resize cursor`).toContain('col-resize')
       const controls = sidebar.element.querySelectorAll('button, a, [role="button"]')
       for (const control of controls) {
         const r = control.getBoundingClientRect()
