@@ -90,7 +90,7 @@ const listsApps = computed(
 
 function seeAll(on: 'apps' | 'templates'): void {
   exploreStart.value = on
-  go('explore')
+  go(can.value.onboarding && on === 'apps' ? 'apps' : 'explore')
 }
 function openExplore(): void {
   exploreStart.value = null

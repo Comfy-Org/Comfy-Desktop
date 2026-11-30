@@ -12,7 +12,6 @@ import {
   KeyRound,
   LayoutDashboard,
   LayoutGrid,
-  LayoutTemplate,
   PanelLeftClose,
   PanelLeftOpen,
   PanelsTopLeft,
@@ -58,12 +57,6 @@ import { newProject } from '../pages/projectsStore'
 import { firstRunKeeps, firstRunLabel, ports } from '../navOptions'
 import MarSignIn from './MarSignIn.vue'
 import { goModeHome } from '../modes/home'
-import {
-  EXPLORE_SIDE_TITLES,
-  exploreSide,
-  exploreSplit,
-  type ExploreSide
-} from '../home/exploreRows'
 
 /**
  * Mar's sidebar (Navigation: Sidebar or Floating): the lens switch and the
@@ -79,7 +72,6 @@ interface Item {
   count?: number
   /** Opens outside the app (Docs). */
   href?: string
-  side?: ExploreSide
 }
 
 const CREATE: { title?: string; items: Item[] }[] = [
@@ -128,24 +120,8 @@ const withDocs = (gs: typeof BUILD): typeof BUILD =>
   ports.navDocs
     ? gs.map((g, i) => (i === gs.length - 1 ? { ...g, items: [...g.items, DOCS] } : g))
     : gs
-const EXPLORE_SPLIT: Item[] = [
-  {
-    page: 'explore',
-    label: EXPLORE_SIDE_TITLES.templates,
-    icon: LayoutTemplate,
-    side: 'templates'
-  },
-  { page: 'explore', label: EXPLORE_SIDE_TITLES.apps, icon: LayoutGrid, side: 'apps' }
-]
-const splitExplore = (gs: typeof CREATE): typeof CREATE =>
-  exploreSplit.value
-    ? gs.map((g) => ({
-        ...g,
-        items: g.items.flatMap((i) => (i.page === 'explore' ? EXPLORE_SPLIT : [i]))
-      }))
-    : gs
 const groups = computed(() =>
-  (proto.mode === 'build' ? withDocs(BUILD) : proto.mode === 'create' ? splitExplore(CREATE) : [])
+  (proto.mode === 'build' ? withDocs(BUILD) : proto.mode === 'create' ? CREATE : [])
     .map((g) => ({
       ...g,
       items: g.items
@@ -166,13 +142,7 @@ const tourAnchor = (i: Item): string | undefined =>
   proto.mode === 'create' ? TOUR_ANCHORS[i.page] : undefined
 const isOn = (i: Item): boolean =>
   proto.activeTab === 'home' &&
-  (proto.page === i.page || Boolean(i.prefix && proto.page.startsWith(i.prefix))) &&
-  (!i.side || exploreSide.value === i.side)
-function openItem(i: Item): void {
-  if (i.href) return toast('Opening docs.comfy.org ↗')
-  if (i.side) exploreSide.value = i.side
-  go(i.page)
-}
+  (proto.page === i.page || Boolean(i.prefix && proto.page.startsWith(i.prefix)))
 
 const favs = computed(() =>
   favorites.ids.map((id) => TEMPLATES.find((t) => t.id === id)).filter((t) => t !== undefined)
@@ -266,7 +236,7 @@ function newChat(): void {
           :aria-current="isOn(i) ? 'page' : undefined"
           :data-home-tour="tourAnchor(i)"
           :title="open ? undefined : i.label"
-          @click="openItem(i)"
+          @click="i.href ? toast('Opening docs.comfy.org ↗') : go(i.page)"
         >
           <component :is="i.icon" :size="16" />
           <template v-if="open"
