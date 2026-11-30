@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 
 interface MockMenuItem {
@@ -43,6 +44,7 @@ interface MockBridgeState {
   instancePickerSnapshotCallbacks: ((snapshot: unknown) => void)[]
   globalSettingsSnapshotCallbacks: ((snapshot: unknown) => void)[]
   willShowCallbacks: ((info: { kind: string }) => void)[]
+  didHideCallbacks: (() => void)[]
   dismissModalsCallbacks: (() => void)[]
   activateCalls: string[]
   stopRunCalls: [string, string][]
@@ -69,6 +71,7 @@ function installMockBridge(): MockBridgeState {
     instancePickerSnapshotCallbacks: [],
     globalSettingsSnapshotCallbacks: [],
     willShowCallbacks: [],
+    didHideCallbacks: [],
     dismissModalsCallbacks: [],
     activateCalls: [],
     stopRunCalls: [],
@@ -117,6 +120,10 @@ function installMockBridge(): MockBridgeState {
       state.willShowCallbacks.push(cb)
       return () => {}
     },
+    onDidHide: (cb: () => void) => {
+      state.didHideCallbacks.push(cb)
+      return () => {}
+    },
     onDismissModals: (cb: () => void) => {
       state.dismissModalsCallbacks.push(cb)
       return () => {}
@@ -151,6 +158,33 @@ function installMockBridge(): MockBridgeState {
   }
   ;(window as unknown as { __comfyTitlePopup: typeof bridge }).__comfyTitlePopup = bridge
   return state
+}
+
+const POPUP_THEME = { bg: '#262729', text: '#dddddd' }
+
+function showStoppableRun(state: MockBridgeState, canStop: boolean): void {
+  state.configCallbacks.forEach((cb) =>
+    cb({
+      kind: 'runs',
+      overview: {
+        runs: [
+          {
+            appId: 'character-swap',
+            appTitle: 'Character Swap',
+            picture: null,
+            where: 'cloud',
+            buildId: null,
+            buildName: null,
+            id: 's1',
+            state: 'running',
+            canStop
+          }
+        ],
+        apps: []
+      },
+      theme: POPUP_THEME
+    })
+  )
 }
 
 function nextRenderAck<Seen>(state: MockBridgeState, seenAtAck: () => Seen): Promise<Seen> {
@@ -251,48 +285,46 @@ describe('TitlePopupApp', { timeout: 20_000 }, () => {
     const { default: TitlePopupApp } = await import('./TitlePopupApp.vue')
     const wrapper = mount(TitlePopupApp)
     await flushPromises()
-    const theme = { bg: '#262729', text: '#dddddd' }
-    const showRuns = (): void =>
-      bridgeState.configCallbacks.forEach((cb) =>
-        cb({
-          kind: 'runs',
-          overview: {
-            runs: [
-              {
-                appId: 'character-swap',
-                appTitle: 'Character Swap',
-                picture: null,
-                where: 'cloud',
-                buildId: null,
-                buildName: null,
-                id: 's1',
-                state: 'running',
-                canStop: true
-              }
-            ],
-            apps: []
-          },
-          theme
-        })
-      )
     const stopButton = () => wrapper.get('[data-testid="run-overview-stop"]')
 
-    showRuns()
+    showStoppableRun(bridgeState, true)
     await flushPromises()
     await stopButton().trigger('click')
     expect(bridgeState.stopRunCalls).toEqual([['character-swap', 's1']])
 
-    bridgeState.configCallbacks.forEach((cb) => cb({ kind: 'downloads', theme }))
+    bridgeState.configCallbacks.forEach((cb) => cb({ kind: 'downloads', theme: POPUP_THEME }))
     await flushPromises()
     expect(wrapper.find('[data-testid="run-overview"]').exists()).toBe(false)
 
-    showRuns()
+    showStoppableRun(bridgeState, true)
     await flushPromises()
     expect(stopButton().attributes('disabled')).toBeDefined()
     expect(wrapper.get('[data-testid="run-overview-status"]').text()).toBe('Stopping…')
 
     await stopButton().trigger('click')
     expect(bridgeState.stopRunCalls).toHaveLength(1)
+  })
+
+  it('judges a Stop that came due while the pop-up was hidden by the report it gets on reopening', async () => {
+    const { default: TitlePopupApp } = await import('./TitlePopupApp.vue')
+    const wrapper = mount(TitlePopupApp)
+    await flushPromises()
+    showStoppableRun(bridgeState, true)
+    await flushPromises()
+
+    vi.useFakeTimers()
+    try {
+      await wrapper.get('[data-testid="run-overview-stop"]').trigger('click')
+      bridgeState.didHideCallbacks.forEach((cb) => cb())
+      await vi.advanceTimersByTimeAsync(6000)
+
+      showStoppableRun(bridgeState, false)
+      await nextTick()
+
+      expect(wrapper.get('[data-testid="run-overview-status"]').text()).toBe('Stopping…')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('acks via notifyRendered after a config flush so main can show the view', async () => {

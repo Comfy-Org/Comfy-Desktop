@@ -167,4 +167,13 @@ describe('run overview delivery', () => {
 
     expect(received).toEqual([{ kind: 'runs' }])
   })
+
+  it('tells the pop-up it was hidden', () => {
+    let hides = 0
+    popupBridge().onDidHide(() => (hides += 1))
+
+    handlerFor('comfy-titlepopup:did-hide')(undefined, undefined)
+
+    expect(hides).toBe(1)
+  })
 })
