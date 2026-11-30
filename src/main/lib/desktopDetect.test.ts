@@ -89,7 +89,9 @@ describe('detectDesktopInstall', () => {
 
   it('returns null when a parent of basePath is a file', () => {
     stubProcess('win32', { APPDATA: '/mock/AppData/Roaming' })
-    readFileSyncSpy.mockReturnValue(JSON.stringify({ basePath: '/mock/Documents/file.txt/ComfyUI' }))
+    readFileSyncSpy.mockReturnValue(
+      JSON.stringify({ basePath: '/mock/Documents/file.txt/ComfyUI' })
+    )
     existsSyncSpy.mockReturnValue(false)
     accessSyncSpy.mockImplementation(() => {
       throw Object.assign(new Error('ENOTDIR'), { code: 'ENOTDIR' })
