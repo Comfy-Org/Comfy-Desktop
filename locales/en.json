@@ -1285,6 +1285,13 @@
     "cancelMessage": "{name} stops installing and the files it downloaded are deleted.",
     "cancelConfirm": "Cancel install",
     "failedTitle": "ComfyUI didn't install",
+    "failedReason": {
+      "network": "The connection dropped while it was installing, so the install stopped. Nothing else on this computer changed.",
+      "disk": "This computer ran out of disk space while it was installing, so the install stopped. Free up some space, then try again.",
+      "permission": "Comfy Desktop couldn't write to the install folder, so the install stopped. Nothing else on this computer changed.",
+      "unknown": "Something went wrong while it was installing, so the install stopped. The logs below show what happened."
+    },
+    "useCloudInstead": "Use Cloud instead",
     "launchFailedTitle": "ComfyUI didn't start",
     "startAgain": "Try again",
     "stepName": {
@@ -1946,7 +1953,7 @@
     "installDirNoPermissionTag": "Folder access denied",
     "installNotReady": "This build is not ready to start. It may still be installing or may have failed.",
     "installFailed": "Install failed",
-    "installFailedDetail": "This build's installation did not finish. Uninstall it and reinstall.",
+    "installFailedDetail": "This build's install didn't finish. Open it to see why and try again.",
     "deleteInterrupted": "Uninstall interrupted",
     "deleteInterruptedDetail": "A previous uninstall of this build was interrupted. Open it to resume or retry the uninstall.",
     "deleteLocked": "A file could not be deleted because it is in use by another program. Close any applications that may have files open in this directory and try again.\n{path}",

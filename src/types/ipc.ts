@@ -723,6 +723,14 @@ export interface ProgressStep {
   weight?: number
 }
 
+export interface InstallFailure {
+  message: string
+  steps: ProgressStep[]
+  failedPhase: string | null
+  log: string
+  at: number
+}
+
 export interface AdoptPromptRequest {
   promptId: string
   type: 'info' | 'warning' | 'error' | 'question'
@@ -1363,6 +1371,8 @@ export interface ElectronApi {
   probeInstallation(dirPath: string): Promise<ProbeResult[]>
   trackInstallation(data: Record<string, unknown>): Promise<TrackResult>
   installInstance(installationId: string, express?: boolean): Promise<void>
+  reinstallBuild(installationId: string): Promise<ActionResult>
+  getInstallFailure(installationId: string): Promise<InstallFailure | null>
   updateInstallation(
     installationId: string,
     data: Record<string, unknown>

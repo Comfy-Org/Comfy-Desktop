@@ -55,6 +55,12 @@ import {
 import { answerCoreBetaArgs } from '../coreBetaPreview'
 import { startFirstBuildWithDesktop } from '../firstBuildAutoStart'
 import { seedNewInstallComfySettings } from '../newInstallSettings'
+import {
+  clearInstallFailure,
+  readInstallFailure,
+  saveInstallFailure,
+  trackInstallFailure
+} from '../installFailureRecord'
 
 function _kickReleaseCachePrewarm(allInstalls: InstallationRecord[]): void {
   void runStartupReleaseChecks(allInstalls, {
@@ -228,7 +234,20 @@ export function registerInstallationHandlers(): void {
     return { ok: true, entry }
   })
 
-  ipcMain.handle('install-instance', async (event, installationId: string, express?: boolean) => {
+  function ownsInstallDir(installPath: unknown, installationId: string): boolean {
+    if (typeof installPath !== 'string' || !installPath) return false
+    try {
+      return fs.readFileSync(path.join(installPath, MARKER_FILE), 'utf-8').trim() === installationId
+    } catch {
+      return false
+    }
+  }
+
+  async function runInstall(
+    event: Electron.IpcMainInvokeEvent,
+    installationId: string,
+    express?: boolean
+  ): Promise<{ ok: boolean; message?: string; navigate?: string }> {
     markInstallRunning(installationId)
     _broadcastToRenderer('installations-changed', {})
     try {
@@ -237,6 +256,37 @@ export function registerInstallationHandlers(): void {
       markInstallSettled(installationId)
       _broadcastToRenderer('installations-changed', {})
     }
+  }
+
+  ipcMain.handle('install-instance', (event, installationId: string, express?: boolean) =>
+    runInstall(event, installationId, express)
+  )
+
+  ipcMain.handle('get-install-failure', async (_event, installationId: string) => {
+    const inst = await installations.get(installationId)
+    if (inst?.status !== 'failed') return null
+    return readInstallFailure(installationId)
+  })
+
+  ipcMain.handle('reinstall-build', async (event, installationId: string) => {
+    const inst = await installations.get(installationId)
+    if (!inst) return { ok: false, message: 'Installation not found.' }
+    if (inst.status !== 'failed') {
+      return { ok: false, message: 'Only a build whose install failed can be reinstalled.' }
+    }
+    if (_operationAborts.has(installationId)) {
+      return { ok: false, message: 'Another operation is already running for this installation.' }
+    }
+    if (ownsInstallDir(inst.installPath, installationId)) {
+      try {
+        await fs.promises.rm(inst.installPath, { recursive: true, force: true })
+      } catch (err) {
+        return { ok: false, message: (err as Error).message }
+      }
+    }
+    clearInstallFailure(installationId)
+    await installations.update(installationId, { status: 'installing' })
+    return runInstall(event, installationId)
   })
 
   async function installInstance(
@@ -253,12 +303,15 @@ export function registerInstallationHandlers(): void {
     }
     const sender = _event.sender
 
-    const sendProgress = (phase: string, detail: Record<string, unknown>): void => {
-      if (!sender.isDestroyed()) {
-        sender.send('install-progress', { installationId, phase, ...detail })
-      }
-    }
-    const sendOutput = makeSendOutput(sender, installationId)
+    const failureTracker = trackInstallFailure(
+      (phase: string, detail: Record<string, unknown>): void => {
+        if (!sender.isDestroyed()) {
+          sender.send('install-progress', { installationId, phase, ...detail })
+        }
+      },
+      makeSendOutput(sender, installationId)
+    )
+    const { sendProgress, sendOutput } = failureTracker
 
     const priorComfyVersion = inst.comfyVersion as ComfyVersion | undefined
     const isComfyUpdate = priorComfyVersion != null
@@ -390,6 +443,9 @@ export function registerInstallationHandlers(): void {
           return { ok: true, navigate: 'list' }
         }
         await installations.update(installationId, { status: 'failed' })
+        if (!isComfyUpdate) {
+          saveInstallFailure(installationId, failureTracker.failure((err as Error).message))
+        }
         if (isComfyUpdate) {
           mainTelemetry.emit('comfy.desktop.comfyui.update.applied', {
             installation_id: installationId,
@@ -403,6 +459,7 @@ export function registerInstallationHandlers(): void {
       }
       _operationAborts.delete(installationId)
       await installations.update(installationId, { status: 'installed' })
+      clearInstallFailure(installationId)
       await syncOemSeedBestEffort()
       if (isComfyUpdate) {
         const freshInst = await installations.get(installationId)

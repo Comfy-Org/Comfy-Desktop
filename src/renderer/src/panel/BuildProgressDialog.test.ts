@@ -139,7 +139,7 @@ describe('BuildProgressDialog', () => {
     expect(stepStates(w)).toEqual(['done', 'done', 'active'])
   })
 
-  it('names the failed step and its error, and offers Close instead of Cancel', async () => {
+  it('names the failed step and its error, and offers Back instead of Cancel', async () => {
     const w = await openDialog()
     progress({ phase: 'extract', percent: 0 })
     settle({ ok: false, message: 'Extraction failed: disk full' })
@@ -151,8 +151,92 @@ describe('BuildProgressDialog', () => {
       'Extraction failed: disk full'
     )
     expect(w.find('[data-testid="build-progress-cancel"]').exists()).toBe(false)
-    await w.get('[data-testid="build-progress-close-failed"]').trigger('click')
+    await w.get('[data-testid="build-progress-back"]').trigger('click')
     expect(w.emitted('close')).toHaveLength(1)
+  })
+
+  describe('when the install fails', () => {
+    async function failInstall() {
+      const w = await openDialog()
+      progress({ phase: 'setup', percent: 10 })
+      output(
+        "ERROR: ConnectionResetError(54, 'Connection reset by peer')\npip exited with code 2\n"
+      )
+      settle({ ok: false, message: 'pip exited with code 2' })
+      await flushPromises()
+      return w
+    }
+
+    it('says why in plain words, with the logs open and no video', async () => {
+      const w = await failInstall()
+
+      expect(w.get('[data-testid="build-progress-failure-reason"]').text()).toBe(
+        'The connection dropped while it was installing, so the install stopped. Nothing else on this computer changed.'
+      )
+      expect(w.get('[data-testid="build-progress-logs-toggle"]').attributes('aria-expanded')).toBe(
+        'true'
+      )
+      expect(w.get('[data-testid="build-progress-logs"]').isVisible()).toBe(true)
+      expect(w.get('[data-testid="build-progress-logs"]').text()).toContain('Connection reset')
+      expect(w.find('[data-testid="build-progress-video"]').exists()).toBe(false)
+    })
+
+    it('copies the logs', async () => {
+      const writeText = vi.fn(async () => {})
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+      const w = await failInstall()
+
+      await w.get('[data-testid="build-progress-copy-logs"]').trigger('click')
+      expect(writeText).toHaveBeenCalledWith(expect.stringContaining('pip exited with code 2'))
+    })
+
+    it('offers Try again, which reinstalls the build', async () => {
+      const w = await failInstall()
+
+      await w.get('[data-testid="build-progress-reinstall"]').trigger('click')
+      expect(w.emitted('reinstall')).toHaveLength(1)
+      expect(w.find('[data-testid="build-progress-retry"]').exists()).toBe(false)
+    })
+
+    it('offers Cloud instead only when there is a Cloud build', async () => {
+      const { useInstallationStore } = await import('../stores/installationStore')
+      const w = await failInstall()
+      expect(w.find('[data-testid="build-progress-use-cloud"]').exists()).toBe(false)
+
+      useInstallationStore().installations = [
+        { id: 'cloud', sourceId: 'cloud', name: 'Comfy Cloud' }
+      ] as never
+      await flushPromises()
+      await w.get('[data-testid="build-progress-use-cloud"]').trigger('click')
+      expect(w.emitted('use-cloud')).toHaveLength(1)
+    })
+  })
+
+  it('shows a failure saved before Desktop restarted', async () => {
+    const { useInstallationStore } = await import('../stores/installationStore')
+    useInstallationStore().installations = [
+      { id: ID, sourceId: 'standalone', name: 'ComfyUI', status: 'failed' }
+    ] as never
+    const getInstallFailure = vi.fn(async () => ({
+      message: 'No space left on device',
+      steps: STEPS,
+      failedPhase: 'extract',
+      log: '[extract] Unpacking\nOSError: [Errno 28] No space left on device\n',
+      at: 1
+    }))
+    stubWindowApi({ getInstallFailure })
+
+    const w = mount(BuildProgressDialog, { props: { installationId: ID } })
+    await flushPromises()
+
+    expect(getInstallFailure).toHaveBeenCalledWith(ID)
+    expect(w.find('[role="dialog"]').attributes('aria-label')).toBe("ComfyUI didn't install")
+    expect(stepStates(w)).toEqual(['done', 'failed', 'pending'])
+    expect(w.get('[data-testid="build-progress-failure-reason"]').text()).toContain(
+      'ran out of disk space'
+    )
+    expect(w.get('[data-testid="build-progress-logs"]').text()).toContain('Errno 28')
+    expect(w.find('[data-testid="build-progress-reinstall"]').exists()).toBe(true)
   })
 
   it('keeps the failed start and its logs when the build starts from another window', async () => {
