@@ -34,6 +34,7 @@ let wrapper: VueWrapper | undefined
 afterEach(() => {
   wrapper?.unmount()
   wrapper = undefined
+  vi.useRealTimers()
 })
 
 function nextFrames(): Promise<void> {
@@ -104,7 +105,10 @@ describe('RunOverviewView layout', () => {
     'none'
 
   it('shows Stop in the time slot when the row has focus, without moving anything', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
     const view = mountStoppable()
+    await document.fonts.ready
+    await nextFrames()
     const time = view.get('[data-testid="run-overview-time"]').element
     const status = view.get('[data-testid="run-overview-status"]').element
     const before = time.getBoundingClientRect()
