@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Copy,
   Download,
+  ExternalLink,
   FileOutput,
   FolderSearch,
   ImagePlus,
@@ -29,7 +30,7 @@ import { thumb } from '../../mock'
 import { toast } from '../../useProto'
 import { assets as desktopAssets, type MarAsset } from '../pages/assetsStore'
 import { graphLibrary } from '../graph/comfyLook'
-import { createdAt, factsFor } from './assetFacts'
+import { createdAt, factsFor, modelRole } from './assetFacts'
 import { saveFile } from './saveFile'
 import AssetCover from './AssetCover.vue'
 import GenerationInfo from './GenerationInfo.vue'
@@ -98,9 +99,24 @@ function copyPrompt(text: string, index: number): void {
   clearTimeout(copiedTimer)
   copiedTimer = window.setTimeout(() => (copiedPrompt.value = -1), 1400)
 }
+const LONG_PROMPT = 180
+const openPrompts = ref(new Set<number>())
+function togglePrompt(index: number): void {
+  const next = new Set(openPrompts.value)
+  if (next.has(index)) next.delete(index)
+  else next.add(index)
+  openPrompts.value = next
+}
+const isNegative = (text: string): boolean =>
+  !!facts.value.negative && text === facts.value.negative
+const HUB_MODELS: [RegExp, string][] = [
+  [/^flux2_dev/i, 'https://comfy.org/hub/models/flux-2-dev'],
+  [/^wan2\.2_i2v/i, 'https://comfy.org/hub/models/wan-2-2-i2v']
+]
+const hubPage = (file: string): string | undefined => HUB_MODELS.find(([re]) => re.test(file))?.[1]
 watch(
   () => asset.id,
-  () => (copiedPrompt.value = -1)
+  () => ((copiedPrompt.value = -1), (openPrompts.value = new Set()))
 )
 const tags = computed(() => tagsOf(asset))
 /** Adding a tag: "+ Add tag" turns into a chip-sized field in the same
@@ -865,8 +881,22 @@ onBeforeUnmount(() => {
               <section v-if="full && embedded.prompts.length" class="mad-sec" aria-label="Prompts">
                 <h3 class="mad-label">Prompts</h3>
                 <div class="mad-prompts">
-                  <div v-for="(text, i) in embedded.prompts" :key="i" class="mad-prompt">
+                  <div
+                    v-for="(text, i) in embedded.prompts"
+                    :key="i"
+                    class="mad-prompt"
+                    :class="text.length > LONG_PROMPT && !openPrompts.has(i) && 'is-clamped'"
+                  >
+                    <span v-if="isNegative(text)" class="mad-prompt-kind">Negative</span>
                     <p>{{ text }}</p>
+                    <button
+                      v-if="text.length > LONG_PROMPT"
+                      type="button"
+                      class="mad-prompt-more"
+                      @click="togglePrompt(i)"
+                    >
+                      {{ openPrompts.has(i) ? 'Show less' : 'Show more' }}
+                    </button>
                     <button
                       type="button"
                       class="mad-prompt-copy"
@@ -882,11 +912,24 @@ onBeforeUnmount(() => {
 
               <section v-if="full && embedded.models.length" class="mad-sec" aria-label="Models">
                 <h3 class="mad-label">Models</h3>
-                <div class="mad-tags">
-                  <span v-for="m in embedded.models" :key="m" class="mad-tag mad-model" :title="m"
-                    ><span class="mad-tag-t">{{ m }}</span></span
-                  >
-                </div>
+                <ul class="mad-models">
+                  <li v-for="m in embedded.models" :key="m" class="mad-model-row">
+                    <span v-if="embedded.models.length > 1" class="mad-model-role">{{
+                      modelRole(m)
+                    }}</span>
+                    <span class="mad-model-name" :title="m">{{ m }}</span>
+                    <a
+                      v-if="hubPage(m)"
+                      class="mad-model-link"
+                      :href="hubPage(m)"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      :title="`View ${m} on Comfy Hub`"
+                      :aria-label="`View ${m} on Comfy Hub`"
+                      ><ExternalLink :size="13"
+                    /></a>
+                  </li>
+                </ul>
               </section>
 
               <section v-if="full && onDisk" class="mad-sec" aria-label="Saved in">
@@ -2140,8 +2183,10 @@ onBeforeUnmount(() => {
   border-radius: 6px;
   background: transparent;
   color: var(--color-muted-foreground);
-  opacity: 0;
-  transition: opacity 0.15s;
+  opacity: 0.6;
+  transition:
+    color 0.15s,
+    opacity 0.15s;
 }
 .mad-prompt:hover .mad-prompt-copy,
 :root .proto-ui.proto-ui.proto-ui .mad-prompt-copy:focus-visible {
@@ -2151,8 +2196,80 @@ onBeforeUnmount(() => {
   background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
   color: var(--color-base-foreground);
 }
-.mad-model {
-  border-radius: 6px;
+.mad-prompt.is-clamped {
+  max-height: none;
+  overflow: hidden;
+}
+.mad-prompt.is-clamped p {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+.mad-prompt-kind {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--color-muted-foreground);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+:root .proto-ui.proto-ui.proto-ui .mad-prompt-more {
+  margin-top: 4px;
+  padding: 0;
+  background: transparent;
+  color: var(--color-muted-foreground);
+  font-size: 12px;
+}
+:root .proto-ui.proto-ui.proto-ui .mad-prompt-more:hover {
+  color: var(--color-base-foreground);
+}
+.mad-models {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mad-model-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--mad-fill);
+  font-size: 12.5px;
+}
+.mad-model-role {
+  flex: none;
+  color: var(--color-muted-foreground);
+  font-size: 11.5px;
+}
+.mad-model-name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mad-model-link {
+  display: inline-flex;
+  flex: none;
+  color: var(--color-muted-foreground);
+  opacity: 0.6;
+  transition:
+    color 0.15s,
+    opacity 0.15s;
+}
+.mad-model-row:hover .mad-model-link,
+.mad-model-link:focus-visible {
+  opacity: 1;
+}
+.mad-model-link:hover {
+  color: var(--color-base-foreground);
 }
 .mad-saved {
   overflow: hidden;
