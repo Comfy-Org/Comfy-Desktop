@@ -9,6 +9,7 @@ import {
   CircleCheck,
   Cloud,
   Download,
+  File,
   Laptop,
   Package,
   X
@@ -27,6 +28,7 @@ import { useSessionStore } from '../stores/sessionStore'
 import type {
   CatalogWorkflow,
   CatalogWorkflowDownload,
+  CatalogWorkflowInput,
   CatalogWorkflowModel,
   CatalogWorkflowNeeds,
   Installation
@@ -37,6 +39,7 @@ import { formatBytes, useWorkflowLabels } from './useWorkflowLabels'
 import {
   bestChoice,
   knownBytes,
+  missingFiles,
   modelKey,
   targetChoices,
   type TargetChoice
@@ -127,9 +130,13 @@ const selected = computed<TargetChoice | null>(
 )
 
 const models = computed(() => needs.value?.models ?? [])
-const totalBytes = computed(() => knownBytes(models.value))
+const inputs = computed(() => needs.value?.inputs ?? [])
+const needsFiles = computed(() => models.value.length > 0 || inputs.value.length > 0)
+const totalBytes = computed(() => knownBytes([...models.value, ...inputs.value]))
 const shown = computed(() => selected.value ?? choices.value[0] ?? null)
-const missingBytes = computed(() => (selected.value ? knownBytes(selected.value.missing) : null))
+const missingBytes = computed(() =>
+  selected.value ? knownBytes(missingFiles(selected.value)) : null
+)
 
 function choiceStatus(choice: TargetChoice): string {
   switch (choice.state) {
@@ -151,12 +158,13 @@ function choiceStatus(choice: TargetChoice): string {
     : t('workflowLaunch.status.stopped')
   if (choice.state === 'checking') return `${run} · ${t('workflowLaunch.status.checking')}`
   if (choice.state === 'unchecked') return `${run} · ${t('workflowLaunch.status.unchecked')}`
-  if (choice.state === 'ready') return `${run} · ${t('workflowLaunch.status.everyModel')}`
-  return `${run} · ${t('workflowLaunch.status.missing', { count: choice.missing.length }, choice.missing.length)}`
+  if (choice.state === 'ready') return `${run} · ${t('workflowLaunch.status.everyFile')}`
+  const count = missingFiles(choice).length
+  return `${run} · ${t('workflowLaunch.status.missing', { count }, count)}`
 }
 
 function choiceSize(choice: TargetChoice): string | null {
-  const bytes = choice.state === 'missing' ? knownBytes(choice.missing) : null
+  const bytes = choice.state === 'missing' ? knownBytes(missingFiles(choice)) : null
   return bytes === null ? null : formatBytes(bytes)
 }
 
@@ -164,22 +172,24 @@ const needsSummary = computed(() => {
   if (partnerOnly.value) return t('workflowLaunch.needs.partner')
   if (needs.value === undefined) return t('workflowLaunch.needs.checking')
   if (needs.value === null) return t('workflowLaunch.needs.failed')
-  if (models.value.length === 0) return t('workflowLaunch.needs.none')
-  const count = t(
-    'workflowLaunch.needs.models',
-    { count: models.value.length },
-    models.value.length
-  )
-  return totalBytes.value === null ? count : `${count} · ${formatBytes(totalBytes.value)}`
+  if (!needsFiles.value) return t('workflowLaunch.needs.none')
+  const counts = [
+    models.value.length > 0
+      ? t('workflowLaunch.needs.models', { count: models.value.length }, models.value.length)
+      : null,
+    inputs.value.length > 0
+      ? t('workflowLaunch.needs.inputs', { count: inputs.value.length }, inputs.value.length)
+      : null,
+    totalBytes.value === null ? null : formatBytes(totalBytes.value)
+  ]
+  return counts.filter((part) => part !== null).join(' · ')
 })
 
-const needsNothing = computed(
-  () => !partnerOnly.value && Boolean(needs.value) && models.value.length === 0
-)
+const needsNothing = computed(() => !partnerOnly.value && Boolean(needs.value) && !needsFiles.value)
 
 const needsState = computed<'installed' | 'downloads' | 'cloud' | null>(() => {
   const choice = selected.value
-  if (!choice || models.value.length === 0) return null
+  if (!choice || !needsFiles.value) return null
   if (choice.where === 'cloud') return 'cloud'
   if (choice.state === 'missing') return 'downloads'
   return choice.state === 'ready' ? 'installed' : null
@@ -188,6 +198,10 @@ const needsState = computed<'installed' | 'downloads' | 'cloud' | null>(() => {
 function modelMissing(wanted: CatalogWorkflowModel): boolean {
   const key = modelKey(wanted)
   return selected.value?.missing.some((model) => modelKey(model) === key) ?? false
+}
+
+function inputMissing(wanted: CatalogWorkflowInput): boolean {
+  return selected.value?.missingInputs.some((input) => input.filename === wanted.filename) ?? false
 }
 
 const action = computed<{ label: string; disabled: boolean; run: () => void }>(() => {
@@ -226,12 +240,9 @@ const note = computed(() => {
   if (choice.state === 'signed-out') return t('workflowLaunch.note.freeCredits')
   if (choice.state === 'offline') return t('workflowLaunch.note.offline')
   if (choice.state === 'missing') {
+    const count = missingFiles(choice).length
     return missingBytes.value === null
-      ? t(
-          'workflowLaunch.note.downloadModels',
-          { count: choice.missing.length, name: choice.build.name },
-          choice.missing.length
-        )
+      ? t('workflowLaunch.note.downloadFiles', { count, name: choice.build.name }, count)
       : t('workflowLaunch.note.downloadBytes', {
           size: formatBytes(missingBytes.value),
           name: choice.build.name
@@ -627,7 +638,7 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 class="flex h-10 w-full items-center gap-2 rounded-[10px] border-0 bg-transparent px-3 text-left outline-none hover:bg-white/4 focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:hover:bg-transparent"
-                :disabled="models.length === 0 && needs !== null"
+                :disabled="!needsFiles && needs !== null"
                 :aria-expanded="needsOpen"
                 data-testid="workflow-needs"
                 @click="needs === null ? loadNeeds() : (needsOpen = !needsOpen)"
@@ -660,7 +671,7 @@ onBeforeUnmount(() => {
                   {{ t(`workflowLaunch.needs.state.${needsState}`) }}
                 </span>
                 <ChevronDown
-                  v-if="models.length > 0"
+                  v-if="needsFiles"
                   :size="14"
                   class="shrink-0 text-muted-foreground transition-transform"
                   :class="needsOpen && 'rotate-180'"
@@ -668,7 +679,7 @@ onBeforeUnmount(() => {
                 />
               </button>
               <ul
-                v-if="needsOpen && models.length > 0"
+                v-if="needsOpen && needsFiles"
                 class="m-0 list-none bg-sidebar-background px-3 py-1 rounded-b-[10px]"
                 data-testid="workflow-needs-list"
               >
@@ -689,6 +700,35 @@ onBeforeUnmount(() => {
                   </span>
                   <Download
                     v-if="selected?.where === 'local' && modelMissing(model)"
+                    :size="13"
+                    class="shrink-0 text-muted-foreground"
+                    :aria-label="t('workflowLaunch.needs.state.downloads')"
+                  />
+                  <Check
+                    v-else
+                    :size="13"
+                    class="shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                </li>
+                <li
+                  v-for="input in inputs"
+                  :key="`input/${input.filename}`"
+                  class="flex h-7 items-center gap-2 text-[12px]"
+                  :data-testid="`workflow-needs-input-${input.filename}`"
+                >
+                  <File :size="14" class="shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span
+                    class="min-w-0 flex-1 truncate text-foreground"
+                    :title="`input/${input.filename}`"
+                  >
+                    {{ input.filename }}
+                  </span>
+                  <span v-if="input.sizeBytes !== null" class="text-muted-foreground tabular-nums">
+                    {{ formatBytes(input.sizeBytes) }}
+                  </span>
+                  <Download
+                    v-if="selected?.where === 'local' && inputMissing(input)"
                     :size="13"
                     class="shrink-0 text-muted-foreground"
                     :aria-label="t('workflowLaunch.needs.state.downloads')"

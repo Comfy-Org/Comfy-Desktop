@@ -296,6 +296,7 @@
     "partnerOnly": "Uses a partner model that only runs on Comfy Cloud.",
     "noTarget": "Add a build to open this workflow, or view it on Comfy Hub.",
     "downloadFailed": "Some models didn't download. Check Downloads, then try again.",
+    "inputDownloadFailed": "Couldn't download {name}. Try again.",
     "noDiskSpace": "There is not enough disk space for this workflow's models. Free up space, then try again.",
     "downloadCancelled": "Download cancelled.",
     "status": {
@@ -306,22 +307,23 @@
       "cloudReady": "Every model ready",
       "running": "Running",
       "stopped": "Stopped",
-      "checking": "checking models",
-      "everyModel": "every model here",
-      "missing": "{count} model missing | {count} models missing",
-      "unchecked": "models not checked"
+      "checking": "checking files",
+      "everyFile": "every file here",
+      "missing": "{count} file missing | {count} files missing",
+      "unchecked": "files not checked"
     },
     "needs": {
       "partner": "Partner API on Comfy Cloud",
-      "checking": "Checking models…",
+      "checking": "Checking files…",
       "none": "Nothing to download",
       "models": "{count} model | {count} models",
+      "inputs": "{count} input file | {count} input files",
       "state": {
         "installed": "Installed",
         "downloads": "Downloads first",
         "cloud": "On Comfy Cloud"
       },
-      "failed": "Couldn't check the models",
+      "failed": "Couldn't check the files",
       "retry": "Try again"
     },
     "action": {
@@ -337,7 +339,7 @@
     "note": {
       "freeCredits": "New accounts get free credits.",
       "offline": "Comfy Cloud needs a connection.",
-      "downloadModels": "Downloads {count} model once, then launches {name}. | Downloads {count} models once, then launches {name}.",
+      "downloadFiles": "Downloads {count} file once, then launches {name}. | Downloads {count} files once, then launches {name}.",
       "downloadBytes": "Downloads {size} once, then launches {name}."
     },
     "detail": {

@@ -16,7 +16,8 @@ const mocks = vi.hoisted(() => ({
   installation: vi.fn(),
   localBuilds: vi.fn(),
   transfer: vi.fn(),
-  diskSpace: vi.fn()
+  diskSpace: vi.fn(),
+  download: vi.fn()
 }))
 
 vi.mock('electron', () => ({
@@ -48,6 +49,10 @@ vi.mock('../sources/standalone/curatedTemplates', () => ({
   TEMPLATE_INPUT_BASE: ''
 }))
 vi.mock('../lib/fetch', () => ({ fetchJSON: vi.fn() }))
+vi.mock('../lib/download', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  download: mocks.download
+}))
 
 import { _forgetEditorGraphsForTest } from './editorGraph'
 import { cancelCatalogWorkflowDownload, launchCatalogWorkflow } from './launchWorkflow'
@@ -57,6 +62,7 @@ import {
   forgetTemplateDownload,
   hasActiveTemplateDownloads
 } from '../sources/standalone/templateDownloadTask'
+import { missingInputFiles } from '../sources/standalone/templateInputAssets'
 
 const sent: unknown[] = []
 const PAGE = {
@@ -97,6 +103,16 @@ const GRAPH = {
   links: []
 }
 const LOCAL = { where: 'local', build: 'inst-local' }
+const SOFA = 'leather_sofa.png'
+const SOFA_BYTES = Buffer.alloc(MODEL_BYTES.length, 3)
+const WITH_INPUTS = {
+  ...GRAPH,
+  nodes: [
+    ...GRAPH.nodes,
+    { id: 4, type: 'LoadImage', mode: 0, widgets_values: [SOFA, 'image'] },
+    { id: 5, type: 'LoadImage', mode: 4, widgets_values: ['bypassed.png', 'image'] }
+  ]
+}
 
 let buildDir = ''
 
@@ -148,6 +164,30 @@ function answersModelSizes(): void {
   })
 }
 
+interface InputRequest {
+  signal?: AbortSignal
+}
+
+function downloadsInputs(): void {
+  mocks.download.mockImplementation(
+    async (
+      _url: string,
+      destPath: string,
+      onProgress: ((progress: { receivedBytes: number }) => void) | null
+    ) => {
+      await fs.promises.mkdir(path.dirname(destPath), { recursive: true })
+      await fs.promises.writeFile(destPath, SOFA_BYTES)
+      onProgress?.({ receivedBytes: SOFA_BYTES.length })
+      return destPath
+    }
+  )
+}
+
+async function inputsMissing(): Promise<string[]> {
+  const missing = await missingInputFiles('inst-local', [{ filename: SOFA }])
+  return missing.map(({ filename }) => filename)
+}
+
 async function buildIsMissing(): Promise<string[]> {
   const missing = await missingModelFiles('inst-local', [{ ...MODEL, url: MODEL_URL }])
   return missing.map(({ filename }) => filename)
@@ -169,12 +209,14 @@ beforeEach(() => {
   mocks.installation.mockResolvedValue({
     id: 'inst-local',
     installPath: buildDir,
-    useSharedModels: false
+    useSharedModels: false,
+    useSharedInput: false
   })
   mocks.localBuilds.mockResolvedValue([{ id: 'inst-local', version: '0.3.66' }])
   mocks.diskSpace.mockResolvedValue({ free: 1e15, total: 1e15 })
   answersModelSizes()
   transfersModels('completes')
+  downloadsInputs()
   mocks.subject = null
   mocks.workspaceId = null
   mocks.listWorkspaces.mockResolvedValue([])
@@ -423,6 +465,102 @@ describe('launching workflows from the published catalog', () => {
       expect.objectContaining({ refreshModels: false }),
       expect.anything()
     )
+  })
+
+  it('downloads the input files a build lacks even when it has every model, then opens the graph with fresh lists', async () => {
+    await putModelInBuild()
+    mocks.fetch.mockImplementation(async () => Response.json(WITH_INPUTS))
+    expect(await inputsMissing()).toEqual([SOFA])
+
+    expect(
+      await launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal', { downloadMissing: true })
+    ).toEqual({ opened: true })
+
+    expect(await inputsMissing()).toEqual([])
+    expect(
+      mocks.download.mock.calls.map(([, destPath]) => path.basename(destPath as string)),
+      'a bypassed Load node never runs, so its file is not fetched'
+    ).toEqual([SOFA])
+    expect(mocks.transfer).not.toHaveBeenCalled()
+    expect(sent.at(-1)).toEqual({
+      id: 'catalog-id',
+      build: 'inst-local',
+      receivedBytes: SOFA_BYTES.length,
+      totalBytes: SOFA_BYTES.length
+    })
+    expect(mocks.open).toHaveBeenCalledWith(
+      PAGE,
+      { ...LOCAL, name: 'Example', graph: WITH_INPUTS, refreshModels: true },
+      expect.anything()
+    )
+  })
+
+  it('downloads the input files before the models, and reports both in one progress bar', async () => {
+    mocks.fetch.mockImplementation(async () => Response.json(WITH_INPUTS))
+
+    expect(
+      await launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal', { downloadMissing: true })
+    ).toEqual({ opened: true })
+
+    expect(await inputsMissing()).toEqual([])
+    expect(await buildIsMissing()).toEqual([])
+    expect(sent.at(-1)).toEqual({
+      id: 'catalog-id',
+      build: 'inst-local',
+      receivedBytes: SOFA_BYTES.length + MODEL_BYTES.length,
+      totalBytes: SOFA_BYTES.length + MODEL_BYTES.length
+    })
+  })
+
+  it('stops and names the file when an input file does not download, before any model', async () => {
+    mocks.fetch.mockImplementation(async () => Response.json(WITH_INPUTS))
+    mocks.download.mockRejectedValue(new Error('Download failed: HTTP 503'))
+
+    expect(
+      await launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal', { downloadMissing: true })
+    ).toEqual({ opened: false, error: 'workflowLaunch.inputDownloadFailed' })
+
+    expect(mocks.transfer).not.toHaveBeenCalled()
+    expect(mocks.open).not.toHaveBeenCalled()
+  })
+
+  it('opens the graph as before when the example repository has no such input file', async () => {
+    await putModelInBuild()
+    mocks.fetch.mockImplementation(async () => Response.json(WITH_INPUTS))
+    mocks.download.mockRejectedValue(new Error('Download failed: HTTP 404'))
+
+    expect(
+      await launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal', { downloadMissing: true })
+    ).toEqual({ opened: true })
+
+    expect(await inputsMissing()).toEqual([SOFA])
+    expect(mocks.open).toHaveBeenCalledWith(
+      PAGE,
+      expect.objectContaining({ refreshModels: false }),
+      expect.anything()
+    )
+  })
+
+  it('stops an input file download when the download is cancelled, and starts no model', async () => {
+    mocks.fetch.mockImplementation(async () => Response.json(WITH_INPUTS))
+    mocks.download.mockImplementation(
+      (_url: string, _destPath: string, _onProgress: unknown, { signal }: InputRequest) =>
+        new Promise((_resolve, reject) =>
+          signal?.addEventListener('abort', () => reject(new Error('Download cancelled')))
+        )
+    )
+
+    const launching = launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal', {
+      downloadMissing: true
+    })
+    await vi.waitFor(() => expect(mocks.download).toHaveBeenCalledOnce())
+
+    expect(cancelCatalogWorkflowDownload('catalog-id', 'inst-local')).toBe(true)
+
+    expect(await launching).toEqual({ opened: false, error: 'workflowLaunch.downloadCancelled' })
+    expect(mocks.transfer).not.toHaveBeenCalled()
+    expect(mocks.open).not.toHaveBeenCalled()
+    expect(cancelCatalogWorkflowDownload('catalog-id', 'inst-local')).toBe(false)
   })
 
   it('downloads nothing into a build from another workspace or one below the workflow’s minimum', async () => {

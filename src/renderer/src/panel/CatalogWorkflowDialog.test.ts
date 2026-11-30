@@ -79,11 +79,22 @@ const NEEDS: CatalogWorkflowNeeds = {
     { filename: 'ltx_fp8.safetensors', directory: 'diffusion_models', sizeBytes: 33_700_000_000 },
     { filename: 'ltx_vae.safetensors', directory: 'vae', sizeBytes: 300_000_000 }
   ],
+  inputs: [],
   missingByBuild: {
     lab: [],
     sandbox: ['diffusion_models/ltx_fp8.safetensors', 'vae/ltx_vae.safetensors'],
     old: []
-  }
+  },
+  missingInputsByBuild: { lab: [], sandbox: [], old: [] }
+}
+
+const MATERIAL_NEEDS: CatalogWorkflowNeeds = {
+  ...NEEDS,
+  inputs: [
+    { filename: 'leather_sofa.png', sizeBytes: 800_000 },
+    { filename: 'texture_fur.png', sizeBytes: 1_200_000 }
+  ],
+  missingInputsByBuild: { lab: ['leather_sofa.png', 'texture_fur.png'], sandbox: [], old: [] }
 }
 
 function bridge(known: Record<string, unknown>): Record<string, unknown> {
@@ -169,7 +180,7 @@ describe('opening a catalog workflow', () => {
 
     expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Video Lab')
     expect(dialog.get('[data-testid="catalog-workflow-target-status"]').text()).toBe(
-      'Running · every model here'
+      'Running · every file here'
     )
     expect(dialog.get('[data-testid="workflow-needs-summary"]').text()).toBe('2 models · 34.0 GB')
     expect(dialog.get('[data-testid="workflow-needs-state"]').text()).toBe('Installed')
@@ -197,7 +208,7 @@ describe('opening a catalog workflow', () => {
     await pickTarget(dialog, 'local:sandbox')
 
     expect(dialog.get('[data-testid="catalog-workflow-target-status"]').text()).toBe(
-      'Stopped · 2 models missing'
+      'Stopped · 2 files missing'
     )
     expect(dialog.get('[data-testid="workflow-needs-state"]').text()).toBe('Downloads first')
     expect(dialog.get('[data-testid="catalog-workflow-note"]').text()).toBe(
@@ -225,6 +236,36 @@ describe('opening a catalog workflow', () => {
     finish({ opened: true })
     await flushPromises()
     expect(dialog.emitted('close')).toEqual([[]])
+  })
+
+  it('counts the input files a build lacks as missing, and downloads them before opening', async () => {
+    catalogWorkflowNeeds.mockResolvedValue(MATERIAL_NEEDS)
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Video Lab')
+    expect(dialog.get('[data-testid="catalog-workflow-target-status"]').text()).toBe(
+      'Stopped · 2 files missing'
+    )
+    expect(dialog.get('[data-testid="workflow-needs-summary"]').text()).toBe(
+      '2 models · 2 input files · 34.0 GB'
+    )
+    expect(dialog.get('[data-testid="workflow-needs-state"]').text()).toBe('Downloads first')
+    expect(dialog.get('[data-testid="catalog-workflow-note"]').text()).toBe(
+      'Downloads 2 MB once, then launches Video Lab.'
+    )
+    expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain(
+      'Download and launch'
+    )
+
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+
+    expect(launchCatalogWorkflow).toHaveBeenCalledWith(
+      'ltx',
+      { where: 'local', build: 'lab' },
+      'selected-workspace',
+      { downloadMissing: true }
+    )
   })
 
   it('cancels a model download from the progress bar and stays on the page without an error', async () => {
@@ -369,7 +410,13 @@ describe('a workflow that only runs on Comfy Cloud', () => {
   const PARTNER = { ...WORKFLOW, canOpenLocal: false, license: 'partner' as const }
 
   it('runs it on Comfy Cloud and says why', async () => {
-    catalogWorkflowNeeds.mockResolvedValue({ graph: null, models: [], missingByBuild: {} })
+    catalogWorkflowNeeds.mockResolvedValue({
+      graph: null,
+      models: [],
+      inputs: [],
+      missingByBuild: {},
+      missingInputsByBuild: {}
+    })
     const dialog = await mountDialog([LAB, CLOUD], PARTNER)
 
     expect(dialog.text()).toContain('Uses a partner model that only runs on Comfy Cloud.')
@@ -441,10 +488,10 @@ describe('when the page cannot say everything yet', () => {
     const dialog = await mountDialog([LAB])
 
     expect(dialog.get('[data-testid="workflow-needs-summary"]').text()).toBe(
-      "Couldn't check the models"
+      "Couldn't check the files"
     )
     expect(dialog.get('[data-testid="catalog-workflow-target-status"]').text()).toBe(
-      'Stopped · models not checked'
+      'Stopped · files not checked'
     )
     const action = dialog.get('[data-testid="catalog-workflow-action"]')
     expect(action.attributes('disabled')).toBeDefined()
@@ -523,6 +570,26 @@ describe('the workflow page', () => {
       'ltx_fp8.safetensors'
     )
     expect(dialog.get('[data-testid="workflow-needs-list"]').text()).toContain('33.7 GB')
+  })
+
+  it('lists the input files next to the models, marking the ones the build lacks', async () => {
+    catalogWorkflowNeeds.mockResolvedValue({
+      ...MATERIAL_NEEDS,
+      missingInputsByBuild: { lab: ['texture_fur.png'], sandbox: [], old: [] }
+    })
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    await dialog.get('[data-testid="workflow-needs"]').trigger('click')
+
+    const list = dialog.get('[data-testid="workflow-needs-list"]').text()
+    expect(list).toContain('ltx_fp8.safetensors')
+    expect(list).toContain('leather_sofa.png')
+    expect(list).toContain('texture_fur.png')
+    const sofa = dialog.get('[data-testid="workflow-needs-input-leather_sofa.png"]')
+    const fur = dialog.get('[data-testid="workflow-needs-input-texture_fur.png"]')
+    expect(sofa.text()).toContain('800 KB')
+    expect(sofa.find('[aria-label="Downloads first"]').exists()).toBe(false)
+    expect(fur.find('[aria-label="Downloads first"]').exists()).toBe(true)
   })
 
   it('opens the tutorial in the browser, not in a window of its own', async () => {

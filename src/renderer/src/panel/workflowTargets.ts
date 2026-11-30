@@ -4,6 +4,7 @@ import {
 } from '../../../shared/catalogWorkflowCompatibility'
 import type {
   CatalogWorkflow,
+  CatalogWorkflowInput,
   CatalogWorkflowModel,
   CatalogWorkflowNeeds,
   Installation
@@ -28,6 +29,7 @@ export interface TargetChoice {
   running: boolean
   state: TargetState
   missing: CatalogWorkflowModel[]
+  missingInputs: CatalogWorkflowInput[]
   disabled: boolean
 }
 
@@ -52,22 +54,45 @@ function lastUsed(build: Installation): number {
 function localChoice(build: Installation, context: TargetContext): TargetChoice {
   const { workflow, versions, needs } = context
   const running = context.isRunning(build.id)
-  const base = { key: `local:${build.id}`, where: 'local' as const, build, running }
-  if (!isCompatibleLocalWorkflowBuild(build, versions, workflow.minComfyUIVersion)) {
-    return { ...base, state: 'outdated', missing: [], disabled: true }
+  const base = {
+    key: `local:${build.id}`,
+    where: 'local' as const,
+    build,
+    running,
+    missing: [],
+    missingInputs: []
   }
-  if (needs === undefined) return { ...base, state: 'checking', missing: [], disabled: false }
+  if (!isCompatibleLocalWorkflowBuild(build, versions, workflow.minComfyUIVersion)) {
+    return { ...base, state: 'outdated', disabled: true }
+  }
+  if (needs === undefined) return { ...base, state: 'checking', disabled: false }
   const checked = needs?.missingByBuild[build.id]
   if (!needs || (needs.graph !== null && checked === undefined)) {
-    return { ...base, state: 'unchecked', missing: [], disabled: false }
+    return { ...base, state: 'unchecked', disabled: false }
   }
   const missingKeys = new Set(checked ?? [])
   const missing = needs.models.filter((model) => missingKeys.has(modelKey(model)))
-  return { ...base, state: missing.length > 0 ? 'missing' : 'ready', missing, disabled: false }
+  const missingInputNames = new Set(needs.missingInputsByBuild[build.id] ?? [])
+  const missingInputs = needs.inputs.filter(({ filename }) => missingInputNames.has(filename))
+  const lacksFiles = missing.length > 0 || missingInputs.length > 0
+  return {
+    ...base,
+    state: lacksFiles ? 'missing' : 'ready',
+    missing,
+    missingInputs,
+    disabled: false
+  }
 }
 
 function cloudChoice(build: Installation, context: TargetContext): TargetChoice {
-  const base = { key: 'cloud', where: 'cloud' as const, build, running: false, missing: [] }
+  const base = {
+    key: 'cloud',
+    where: 'cloud' as const,
+    build,
+    running: false,
+    missing: [],
+    missingInputs: []
+  }
   if (!context.workflow.canOpenCloud) return { ...base, state: 'not-on-cloud', disabled: true }
   if (!context.online) return { ...base, state: 'offline', disabled: false }
   if (!context.signedIn) return { ...base, state: 'signed-out', disabled: false }
@@ -85,13 +110,18 @@ export function targetChoices(context: TargetContext): TargetChoice[] {
   return cloud ? [...locals, cloudChoice(cloud, context)] : locals
 }
 
+function lacksOnlyInputs(choice: TargetChoice): boolean {
+  return choice.state === 'missing' && choice.missing.length === 0
+}
+
 function preference(choice: TargetChoice): number {
   if (choice.disabled) return 99
   if (choice.where === 'local' && choice.state === 'ready') return choice.running ? 0 : 1
-  if (choice.where === 'local' && choice.state === 'checking') return choice.running ? 2 : 3
-  if (choice.where === 'cloud') return 4
-  if (choice.state === 'unchecked') return choice.running ? 5 : 6
-  return 7 + choice.missing.length
+  if (choice.where === 'local' && lacksOnlyInputs(choice)) return choice.running ? 2 : 3
+  if (choice.where === 'local' && choice.state === 'checking') return choice.running ? 4 : 5
+  if (choice.where === 'cloud') return 6
+  if (choice.state === 'unchecked') return choice.running ? 7 : 8
+  return 9 + missingFiles(choice).length
 }
 
 export function bestChoice(choices: readonly TargetChoice[]): TargetChoice | null {
@@ -103,7 +133,13 @@ export function bestChoice(choices: readonly TargetChoice[]): TargetChoice | nul
   return best
 }
 
-export function knownBytes(models: readonly CatalogWorkflowModel[]): number | null {
-  if (models.length === 0 || models.some((model) => model.sizeBytes === null)) return null
-  return models.reduce((total, model) => total + (model.sizeBytes ?? 0), 0)
+export function missingFiles(
+  choice: Pick<TargetChoice, 'missing' | 'missingInputs'>
+): (CatalogWorkflowModel | CatalogWorkflowInput)[] {
+  return [...choice.missing, ...choice.missingInputs]
+}
+
+export function knownBytes(files: readonly { sizeBytes: number | null }[]): number | null {
+  if (files.length === 0 || files.some((file) => file.sizeBytes === null)) return null
+  return files.reduce((total, file) => total + (file.sizeBytes ?? 0), 0)
 }

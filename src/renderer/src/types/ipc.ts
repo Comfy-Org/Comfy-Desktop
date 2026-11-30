@@ -28,6 +28,7 @@ export type {
   OutputFolderPaths,
   CatalogWorkflow,
   CatalogWorkflowDownload,
+  CatalogWorkflowInput,
   CatalogWorkflowLicense,
   CatalogWorkflowMedia,
   CatalogWorkflowModel,

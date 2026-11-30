@@ -216,9 +216,11 @@ function launchLikeDesktop(bridge: FakeBridge): void {
     launchCatalogWorkflow: async (id, target, _workspaceId, options) => {
       if (target.where === 'local' && options?.downloadMissing) {
         const missing = new Set(needs.missingByBuild[target.build] ?? [])
-        const totalBytes = needs.models
-          .filter((model) => missing.has(modelKey(model)))
-          .reduce((total, model) => total + (model.sizeBytes ?? 0), 0)
+        const missingInputs = new Set(needs.missingInputsByBuild[target.build] ?? [])
+        const totalBytes = [
+          ...needs.models.filter((model) => missing.has(modelKey(model))),
+          ...needs.inputs.filter((input) => missingInputs.has(input.filename))
+        ].reduce((total, file) => total + (file.sizeBytes ?? 0), 0)
         for (let step = 1; step <= DOWNLOAD_STEPS; step += 1) {
           await pause(DOWNLOAD_STEP_MS)
           bridge.emit('onCatalogWorkflowDownload', {
@@ -229,6 +231,7 @@ function launchLikeDesktop(bridge: FakeBridge): void {
           })
         }
         needs.missingByBuild[target.build] = []
+        needs.missingInputsByBuild[target.build] = []
       }
       await pause(OPEN_MS)
       return { opened: true }

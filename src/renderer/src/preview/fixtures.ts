@@ -981,11 +981,16 @@ export const WORKFLOW_NEEDS: CatalogWorkflowNeeds = {
       sizeBytes: 9_447_702_218
     }
   ],
+  inputs: [{ filename: 'portrait.png', sizeBytes: 1_482_306 }],
   missingByBuild: {
     'inst-comfyui': [],
     'inst-video-experiments': [
       'checkpoints/ltx-2.3-22b-dev-fp8.safetensors',
       'text_encoders/gemma_3_12B_it_fp4_mixed.safetensors'
     ]
+  },
+  missingInputsByBuild: {
+    'inst-comfyui': [],
+    'inst-video-experiments': ['portrait.png']
   }
 }

@@ -310,10 +310,17 @@ export interface CatalogWorkflowModel {
   sizeBytes: number | null
 }
 
+export interface CatalogWorkflowInput {
+  filename: string
+  sizeBytes: number | null
+}
+
 export interface CatalogWorkflowNeeds {
   graph: Record<string, unknown> | null
   models: CatalogWorkflowModel[]
+  inputs: CatalogWorkflowInput[]
   missingByBuild: Record<string, string[]>
+  missingInputsByBuild: Record<string, string[]>
 }
 
 export interface CatalogWorkflowDownload {

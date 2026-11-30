@@ -14,6 +14,7 @@ import {
   resolveInputDir,
   resolveTemplateInputAssetAvailability,
   resolveTemplateInputAssetSnapshot,
+  resolveTemplateInputAssetsFromJson,
   type TemplateInputAsset
 } from './templateInputAssets'
 import { TEMPLATE_INPUT_BASE } from './curatedTemplates'
@@ -173,6 +174,23 @@ describe('resolveTemplateInputAssetSnapshot', () => {
   })
 })
 
+describe('resolveTemplateInputAssetsFromJson', () => {
+  it('skips the files of bypassed and muted Load nodes, which never run', () => {
+    const assets = resolveTemplateInputAssetsFromJson({
+      nodes: [
+        { ...loadNode('LoadImage', 'kept.png'), mode: 0 },
+        { ...loadNode('LoadImage', 'bypassed.png'), mode: 4 },
+        { ...loadNode('LoadImage', 'muted.png'), mode: 2 }
+      ],
+      definitions: {
+        subgraphs: [{ nodes: [{ ...loadNode('LoadImage', 'muted-inside.png'), mode: 2 }] }]
+      }
+    })
+
+    expect(assets.map(({ filename }) => filename)).toEqual(['kept.png'])
+  })
+})
+
 describe('resolveInputDir', () => {
   it('uses the per-install dir when input is not shared', () => {
     const rec = {
@@ -231,6 +249,24 @@ describe('resolveTemplateInputAssetAvailability', () => {
       )
     ).resolves.toEqual([{ filename: 'safe.png', status: 'missing' }])
     expect(access).toHaveBeenCalledTimes(1)
+  })
+
+  it('counts a file whose download never finished as missing', async () => {
+    const access = vi.fn(async (filePath: string) => {
+      if (filePath.endsWith('partial.png') || filePath.endsWith('partial.png.dl-meta')) return
+      throw Object.assign(new Error('missing'), { code: 'ENOENT' })
+    })
+
+    await expect(
+      resolveTemplateInputAssetAvailability(
+        {
+          useSharedInput: false,
+          inputDir: '/inputs'
+        } as unknown as InstallationRecord,
+        ['partial.png'],
+        { access }
+      )
+    ).resolves.toEqual([{ filename: 'partial.png', status: 'missing' }])
   })
 
   it('keeps non-ENOENT filesystem failures unknown instead of claiming missing', async () => {
