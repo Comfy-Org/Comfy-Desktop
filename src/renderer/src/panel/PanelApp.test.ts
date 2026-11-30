@@ -169,6 +169,7 @@ import { useDialogs } from '../composables/useDialogs'
 import { createPinia, setActivePinia } from 'pinia'
 import PanelApp from './PanelApp.vue'
 import AppsView from './AppsView.vue'
+import { _forgetShownCatalogWorkflowsForTest } from './shownCatalogWorkflows'
 import { en } from '../lib/i18nMessages'
 import { __resetLauncherPrefsForTest } from '../composables/useLauncherPrefs'
 import { useOverlay } from '../composables/useOverlay'
@@ -423,6 +424,7 @@ function installMockApi(initial?: {
     navigatePanel: vi.fn(),
     listHomeWorkflows: vi.fn(async () => []),
     listCatalogWorkflows: vi.fn(async () => []),
+    savedCatalogWorkflows: vi.fn(async () => null),
     openCatalogWorkflow: vi.fn(async () => true),
     listApps: vi.fn(async () => []),
     listHiddenApps: vi.fn(async () => ({ apps: [] })),
@@ -667,6 +669,7 @@ describe('PanelApp', () => {
     installWizardOpen.mockClear()
     createFeedbackWidget.mockClear()
     __resetLauncherPrefsForTest()
+    _forgetShownCatalogWorkflowsForTest()
     useOverlay().current.value = null
     mockModal.alert.mockReset()
     mockModal.confirm.mockReset()
