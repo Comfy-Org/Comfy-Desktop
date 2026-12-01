@@ -28,8 +28,6 @@ import { appExamplesAt, appPage } from './apps/appPage'
 import { creditsState } from './credits'
 import { p20 } from './p20/p20'
 import { assetsTab, comfyLook } from './graph/comfyLook'
-import { firstRun } from './firstRun'
-import { exampleLook } from './userStates/exampleLook'
 import { homeArcMix } from './userStates/homeArcMix'
 import { firstTime, marUser, setUser } from './userStates/userState'
 import { pageState } from './pages/pageState'
@@ -102,17 +100,9 @@ export const when = {
   appToComfy: computed(() => can.value.exploreApps && !!appsProto.front),
   openAnswer: computed(() => can.value.exploreApps && !!appsProto.front),
   appRunsOn: computed(() => can.value.exploreApps && !!appsProto.front),
-  firstRun: onFirstRun,
-  // Examples show in the Original first run and on a first-time Home with
-  // a build, in Recently used's place.
-  exampleLook: computed(
-    () => onHome.value && firstTime.value && (!onFirstRun.value || firstRun.id === 'original')
-  ),
   // Milestone 3's Home: how the arc shows apps and workflows.
   homeArcMix: computed(() => onHome.value && can.value.explore && !can.value.release),
-  homeLayout: computed(
-    () => onHome.value && can.value.exploreApps && (!onFirstRun.value || firstRun.id === 'original')
-  ),
+  homeLayout: computed(() => onHome.value && can.value.exploreApps),
   exploreRows: computed(
     () =>
       onHome.value &&
@@ -344,8 +334,6 @@ export const TWEAKS = {
   appToComfy: one(appToComfy, 'off'),
   openAnswer: one(openAnswer, 'auto'),
   appRunsOn: one(appRunsOn, 'cloud'),
-  firstRun: one(firstRun, 'original'),
-  exampleLook: one(exampleLook, 'arc'),
   homeArcMix: one(homeArcMix, 'tabs'),
   homeLayout: one(homeLayout, 'recents'),
   buildsAt: one(buildsAt, 'bottom'),

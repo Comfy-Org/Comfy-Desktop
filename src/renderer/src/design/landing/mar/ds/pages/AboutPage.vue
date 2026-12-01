@@ -219,8 +219,7 @@ const count = (g: string): number => PAGES.filter((p) => p.group === g).length
       <h3>First run</h3>
       <ul>
         <li>
-          Examples default to the Arc look, with a full-width Run. No Guided or Agent first-run
-          Home.
+          Examples use the Arc look, with a full-width Run. No Guided or Agent first-run Home.
         </li>
         <li>An empty Space shows the steps that get it ready, not a dashboard of zeros.</li>
       </ul>
@@ -242,9 +241,8 @@ const count = (g: string): number => PAGES.filter((p) => p.group === g).length
     <h2>How to open it</h2>
     <p>
       With the prototype's dev server running (<code>pnpm dev</code>), open
-      <a :href="url">{{ url }}</a
-      >. Dark by default; the header switches to light or both. Pages are links
-      (<code>#/sidebar</code>).
+      <a :href="url">{{ url }}</a>. Dark by default; the header switches to light or both. Pages are
+      links (<code>#/sidebar</code>).
     </p>
     <p>
       It keeps the prototype's settings in memory, so it always shows the defaults and never changes

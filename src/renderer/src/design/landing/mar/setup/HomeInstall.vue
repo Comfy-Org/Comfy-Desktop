@@ -6,7 +6,7 @@ import Checkbox from '../../ui/Checkbox.vue'
 import SectionHeader from '../../ui/SectionHeader.vue'
 import SetupCancelConfirm from './SetupCancelConfirm.vue'
 import SetupLaptop from './SetupLaptop.vue'
-import ExampleShowcase from '../userStates/ExampleShowcase.vue'
+import ExampleArc from '../userStates/ExampleArc.vue'
 import BuildTile from '../build/BuildTile.vue'
 import { buildMenuLines, installingMenu, instanceTarget } from '../build/buildMenu'
 import { instances } from '../../useProto'
@@ -202,7 +202,7 @@ const install = (): void => (blocked.value ? changeFromHome() : installInBackgro
          there. The first-run Home's own examples (Milestone 2), in the look
          UI Playground picks; with the Home open they are already there. -->
     <div v-if="!props.bare && !homeOpen && !ready" class="mt-10">
-      <ExampleShowcase />
+      <ExampleArc />
     </div>
     <!-- The install modal carries its own confirm while it is open. -->
     <SetupCancelConfirm v-if="!flow.open" />
