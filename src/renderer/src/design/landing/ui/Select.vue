@@ -1,11 +1,15 @@
 <script setup lang="ts" generic="T extends string">
+import { computed } from 'vue'
 import { ArrowUpDown, ChevronDown } from 'lucide-vue-next'
 import {
   SelectContent,
+  SelectGroup,
   SelectItem,
   SelectItemText,
+  SelectLabel,
   SelectPortal,
   SelectRoot,
+  SelectSeparator,
   SelectTrigger,
   SelectValue,
   SelectViewport
@@ -23,6 +27,7 @@ export interface SelectOption<V extends string = string> {
   hint?: string
   /** CSS color for a small swatch before the label. */
   swatch?: string
+  group?: string
 }
 
 /** Option-list select. `label` renders a muted prefix inside the trigger
@@ -42,6 +47,15 @@ const {
   class?: HTMLAttributes['class']
 }>()
 const model = defineModel<T>({ required: true })
+
+const sections = computed(() =>
+  options.reduce<{ group?: string; options: SelectOption<T>[] }[]>((out, o) => {
+    const last = out.at(-1)
+    if (last && last.group === o.group) last.options.push(o)
+    else out.push({ group: o.group, options: [o] })
+    return out
+  }, [])
+)
 </script>
 
 <template>
@@ -85,30 +99,38 @@ const model = defineModel<T>({ required: true })
         "
       >
         <SelectViewport>
-          <SelectItem
-            v-for="o in options"
-            :key="o.value"
-            :value="o.value"
-            :class="
-              cn(
-                menuItem,
-                'data-[state=checked]:bg-secondary-background data-[state=checked]:font-medium'
-              )
-            "
-          >
-            <slot name="icon" :value="o.value" />
-            <span
-              v-if="o.swatch"
-              class="size-4 shrink-0 rounded-min border border-border-strong"
-              :style="{ background: o.swatch }"
-            />
-            <SelectItemText>{{ o.label }}</SelectItemText>
-            <span
-              v-if="o.hint"
-              class="ml-auto max-w-40 truncate pl-4 text-ui font-normal text-subtle-foreground"
-              >{{ o.hint }}</span
+          <SelectGroup v-for="(section, s) in sections" :key="section.group ?? s">
+            <SelectSeparator v-if="s > 0" class="mx-1 my-1 h-px bg-border-default" />
+            <SelectLabel
+              v-if="section.group"
+              class="px-2 pt-1.5 pb-1 text-[11px] font-medium tracking-wider text-subtle-foreground uppercase"
+              >{{ section.group }}</SelectLabel
             >
-          </SelectItem>
+            <SelectItem
+              v-for="o in section.options"
+              :key="o.value"
+              :value="o.value"
+              :class="
+                cn(
+                  menuItem,
+                  'data-[state=checked]:bg-secondary-background data-[state=checked]:font-medium'
+                )
+              "
+            >
+              <slot name="icon" :value="o.value" />
+              <span
+                v-if="o.swatch"
+                class="size-4 shrink-0 rounded-min border border-border-strong"
+                :style="{ background: o.swatch }"
+              />
+              <SelectItemText>{{ o.label }}</SelectItemText>
+              <span
+                v-if="o.hint"
+                class="ml-auto max-w-40 truncate pl-4 text-ui font-normal text-subtle-foreground"
+                >{{ o.hint }}</span
+              >
+            </SelectItem>
+          </SelectGroup>
         </SelectViewport>
       </SelectContent>
     </SelectPortal>

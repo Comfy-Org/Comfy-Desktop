@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { Component } from 'vue'
 import { DropdownMenuRadioGroup, DropdownMenuRadioItem } from 'reka-ui'
 import { Cloud, Laptop } from 'lucide-vue-next'
 import LocationIcon from '../ui/LocationIcon.vue'
@@ -19,7 +20,18 @@ import MarSplitButton from './pages/MarSplitButton.vue'
  * the main half opens fills its row. A build that can't open is greyed,
  * with the reason on hover. With one build it is a plain button.
  */
-const { target } = defineProps<{ target: ProtoInstance }>()
+const {
+  target,
+  label = 'Open ComfyUI',
+  icon,
+  pickOnly = false
+} = defineProps<{ target: ProtoInstance; label?: string; icon?: Component; pickOnly?: boolean }>()
+const emit = defineEmits<{ pick: [build: ProtoInstance] }>()
+
+function choose(i: ProtoInstance): void {
+  if (pickOnly) emit('pick', i)
+  else hostActions.launch(i)
+}
 
 const kind = (i: ProtoInstance): 'cloud' | 'local' => (i.kind === 'cloud' ? 'cloud' : 'local')
 const blocked = (i: ProtoInstance): string | undefined =>
@@ -38,8 +50,8 @@ const row = cn(
 
 <template>
   <MarSplitButton
-    label="Open ComfyUI"
-    :icon="target.kind === 'cloud' ? Cloud : Laptop"
+    :label
+    :icon="icon ?? (target.kind === 'cloud' ? Cloud : Laptop)"
     :tooltip="`Opens in ${target.name}`"
     menu-label="Choose the build to open"
     @run="hostActions.launch(target)"
@@ -57,7 +69,7 @@ const row = cn(
             :value="i.id"
             :disabled="blocked(i) !== undefined"
             :class="row"
-            @select="hostActions.launch(i)"
+            @select="choose(i)"
           >
             <span class="relative flex shrink-0">
               <LocationIcon :kind="kind(i)" :size="14" />

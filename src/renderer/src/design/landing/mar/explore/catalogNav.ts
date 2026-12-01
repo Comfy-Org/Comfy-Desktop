@@ -1,11 +1,14 @@
 import { watch } from 'vue'
 import { can } from '../../milestones'
-import { go, proto } from '../../useProto'
+import { go, proto, type Page } from '../../useProto'
 import { exploreStart } from './exploreStart'
 
 export type Catalog = 'apps' | 'templates'
 
-const catalogPage = (on: Catalog): 'apps' | 'workflows' => (on === 'apps' ? 'apps' : 'workflows')
+const catalogPage = (on: Catalog): Page => {
+  if (on === 'apps') return 'apps'
+  return can.value.release ? 'overview' : 'workflows'
+}
 
 export function openCatalog(on: Catalog): void {
   if (can.value.catalogPages) return go(catalogPage(on))

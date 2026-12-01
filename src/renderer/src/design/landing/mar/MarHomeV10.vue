@@ -44,7 +44,9 @@ import CreateMenu from './CreateMenu.vue'
 import WorkflowCard from './WorkflowCard.vue'
 import { active as parts } from './marParts'
 import { allWorkflows } from '../gallery'
+import MarOpenBuildButton from './MarOpenBuildButton.vue'
 import {
+  activeInstance,
   go,
   hostActions,
   instanceById,
@@ -99,6 +101,7 @@ const noLocal = computed(() => !instances.value.some((i) => i.kind === 'local'))
 // Signed in, Home greets the account by its first name (the real one when
 // there is one); signed out it stays generic.
 const greeting = computed(() => {
+  if (can.value.release) return "Welcome. Let's create!"
   const first = proto.signedIn ? shownName.value?.split(' ')[0] : ''
   if (firstTime.value)
     return first ? `Welcome, ${first}. Let's create!` : "Welcome to Comfy. Let's create!"
@@ -115,6 +118,10 @@ const firstRun = computed(() => firstTime.value && noLocal.value)
 // first build.
 const gated = computed(() => installPending.value && !homeOpen.value && !cardInBuilds.value)
 const builds = computed(() => recentInstances.value.slice(0, 3))
+const pickedOpenId = ref('')
+const openTarget = computed(
+  () => recentInstances.value.find((i) => i.id === pickedOpenId.value) ?? activeInstance.value
+)
 // The top keeps the same room whether or not a build is installing: the
 // Home never changes height between states.
 const tight = computed(() => parts.value.top === 'tight')
@@ -122,7 +129,12 @@ const homeQuery = ref('')
 const homeSearch = ref<InstanceType<typeof SmartSearch>>()
 const homeSearching = computed(() => !!homeSearch.value?.shown)
 const smartOnHome = computed(
-  () => can.value.onboarding && !can.value.agent && !gated.value && homeAgentInput.id === 'show'
+  () =>
+    can.value.onboarding &&
+    !can.value.release &&
+    !can.value.agent &&
+    !gated.value &&
+    homeAgentInput.id === 'show'
 )
 
 function homeAsk(a: AgentAnswer): void {
@@ -236,6 +248,12 @@ const recentsHidden = computed(() => can.value.catalogPages)
     <!-- Open ComfyUI comes back with the build; the top card carries it
          while it is there, the Builds card does not. -->
     <CreateMenu v-if="!can.onboarding && !installPending && (!flow.ready || cardInBuilds)" />
+    <MarOpenBuildButton
+      v-if="can.v1 && openTarget && !installPending"
+      :target="openTarget"
+      pick-only
+      @pick="pickedOpenId = $event.id"
+    />
   </div>
   <div
     ref="homeEl"

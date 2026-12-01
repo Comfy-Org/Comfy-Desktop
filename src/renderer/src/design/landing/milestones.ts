@@ -43,25 +43,29 @@ import { appsProto } from './appFlow'
  * Every milestone from 1 on is drawn in the New UI (mar/). A milestone only
  * decides what is there, never how it looks.
  */
+const OTHER_VERSIONS = 'Other versions'
+
 export const MILESTONES = [
-  { value: '0', label: '0 · Today (main)' },
-  { value: '1', label: '1 · Design system' },
-  { value: '2', label: '2 · Builds · MVP (Milestone 1)' },
-  { value: '3', label: '3 · Breadcrumb' },
-  { value: '4', label: '4 · Home' },
-  { value: '4.5', label: '5 · Explore apps (Milestone 2)' },
-  { value: '4.7', label: '6 · Explore (Milestone 3)' },
-  { value: '5', label: '7 · Recents & Assets' },
-  { value: '6', label: '8 · Learn & Builder' },
-  { value: '7', label: '9 · One window' },
-  { value: '8', label: '10 · Projects (future)' },
-  { value: '9', label: '11 · Spaces (future)' },
-  { value: '10', label: '12 · Agent (future)' },
-  { value: '8.5', label: '13 · Latest & Onboarding' },
-  { value: '8.6', label: '14 · Explore & Library' }
+  { value: '8.3', label: 'V1 · First launch (Nov 27)' },
+  { value: '8.4', label: "V2 · Today's release" },
+  { value: '8.6', label: 'V3 · Next' },
+  { value: '0', label: 'Classic dashboard (v1.1)', group: OTHER_VERSIONS },
+  { value: '1', label: '1 · Design system', group: OTHER_VERSIONS },
+  { value: '2', label: '2 · Builds · MVP (Milestone 1)', group: OTHER_VERSIONS },
+  { value: '3', label: '3 · Breadcrumb', group: OTHER_VERSIONS },
+  { value: '4', label: '4 · Home', group: OTHER_VERSIONS },
+  { value: '4.5', label: '5 · Explore apps (Milestone 2)', group: OTHER_VERSIONS },
+  { value: '4.7', label: '6 · Explore (Milestone 3)', group: OTHER_VERSIONS },
+  { value: '5', label: '7 · Recents & Assets', group: OTHER_VERSIONS },
+  { value: '6', label: '8 · Learn & Builder', group: OTHER_VERSIONS },
+  { value: '7', label: '9 · One window', group: OTHER_VERSIONS },
+  { value: '8', label: '10 · Projects (future)', group: OTHER_VERSIONS },
+  { value: '9', label: '11 · Spaces (future)', group: OTHER_VERSIONS },
+  { value: '10', label: '12 · Agent (future)', group: OTHER_VERSIONS },
+  { value: '8.5', label: 'M13 (draft)', group: OTHER_VERSIONS }
 ]
 
-const DEFAULT_MILESTONE = '8.5'
+const DEFAULT_MILESTONE = '8.4'
 
 // Each run of the app opens on the default milestone; within a run (a
 // reload included) it stays on the one picked.
@@ -78,7 +82,9 @@ watch(
   (m) => sessionStorage.setItem(MILESTONE_KEY, String(m))
 )
 
-const ONBOARDING = (m: number): boolean => m === 8.5 || m === 8.6
+const FIRST_LAUNCH = (m: number): boolean => m === 8.3
+const ONBOARDING = (m: number): boolean => FIRST_LAUNCH(m) || m === 8.4 || m === 8.5 || m === 8.6
+const RELEASE = (m: number): boolean => FIRST_LAUNCH(m) || m === 8.4
 const LIBRARY = (m: number): boolean => m === 8.6
 
 /** What the current milestone has. */
@@ -107,6 +113,8 @@ export const can = computed(() => {
     lensSwitch: m >= 6 && !ONBOARDING(m),
     onboarding: ONBOARDING(m),
     library: LIBRARY(m),
+    release: RELEASE(m),
+    v1: FIRST_LAUNCH(m),
     catalogPages: ONBOARDING(m) && !LIBRARY(m),
     oneWindow: m >= 7,
     projects: m >= 8,

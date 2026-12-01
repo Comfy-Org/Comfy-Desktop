@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ArrowUpRight } from 'lucide-vue-next'
+import { onBeforeUnmount, ref } from 'vue'
+import { ArrowUpRight, Workflow } from 'lucide-vue-next'
 
 /**
  * One app in the Apps gallery's Rhythm layout (Firefly's Quick actions):
@@ -15,7 +16,8 @@ const {
   thumb,
   preview,
   video,
-  big = false
+  big = false,
+  wide = false
 } = defineProps<{
   name: string
   blurb: string
@@ -24,7 +26,22 @@ const {
   preview?: string
   video?: string
   big?: boolean
+  wide?: boolean
 }>()
+
+const RETRY_MS = 1500
+const loaded = ref(false)
+const failed = ref(false)
+const attempt = ref(0)
+let retry: ReturnType<typeof setTimeout> | undefined
+function coverFailed(): void {
+  if (attempt.value > 0) {
+    failed.value = true
+    return
+  }
+  retry = setTimeout(() => attempt.value++, RETRY_MS)
+}
+onBeforeUnmount(() => clearTimeout(retry))
 
 function play(e: MouseEvent, on: boolean): void {
   const v = (e.currentTarget as HTMLElement).querySelector('video')
@@ -39,12 +56,21 @@ function play(e: MouseEvent, on: boolean): void {
 
 <template>
   <div
-    :class="['mar-rt', big && 'is-big']"
+    :class="['mar-rt', big && 'is-big', wide && 'is-wide', loaded && 'is-loaded']"
     @mouseenter="play($event, true)"
     @mouseleave="play($event, false)"
   >
     <span class="mar-rt-pic">
-      <img :src="thumb" alt="" loading="lazy" />
+      <img
+        :key="attempt"
+        class="mar-rt-cover"
+        :src="thumb"
+        alt=""
+        loading="lazy"
+        @load="loaded = true"
+        @error="coverFailed"
+      />
+      <Workflow v-if="failed" class="mar-rt-broken" :size="24" aria-hidden="true" />
       <img v-if="preview" class="mar-rt-after" :src="preview" alt="" loading="lazy" />
       <video v-if="video" class="mar-rt-after" :src="video" muted loop playsinline preload="none" />
     </span>
@@ -70,6 +96,32 @@ function play(e: MouseEvent, on: boolean): void {
   color: #fff;
   cursor: pointer;
   outline: none;
+}
+.mar-rt.is-wide {
+  aspect-ratio: 505 / 316;
+}
+.mar-rt:not(.is-loaded) .mar-rt-pic {
+  animation: mar-rt-pulse 1.6s ease-in-out infinite;
+  background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
+}
+@keyframes mar-rt-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+.mar-rt-cover {
+  opacity: 0;
+  transition: opacity 300ms var(--ease);
+}
+.mar-rt.is-loaded .mar-rt-cover {
+  opacity: 1;
+}
+.mar-rt-pic > .mar-rt-broken {
+  inset: 50% auto auto 50%;
+  width: 24px;
+  height: 24px;
+  color: var(--color-subtle-foreground);
+  transform: translate(-50%, -50%);
 }
 .mar-rt::after {
   position: absolute;
@@ -174,7 +226,11 @@ function play(e: MouseEvent, on: boolean): void {
   transform: none;
 }
 @media (prefers-reduced-motion: reduce) {
+  .mar-rt:not(.is-loaded) .mar-rt-pic {
+    animation: none;
+  }
   .mar-rt-pic,
+  .mar-rt-cover,
   .mar-rt-go,
   .mar-rt-after,
   .mar-rt-name,

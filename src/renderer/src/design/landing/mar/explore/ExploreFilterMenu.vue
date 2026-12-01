@@ -38,7 +38,9 @@ const only = (key: string, open: boolean): void => {
 const subQuery = ref('')
 const available = (g: FilterGroup): FilterGroup['items'] =>
   g.items.filter((x) => x.count || isOn(g, x.value))
-const searchable = (g: FilterGroup): boolean => g.key === 'model'
+const SEARCH_THRESHOLD = 6
+const searchable = (g: FilterGroup): boolean =>
+  g.key !== 'runs' && available(g).length > SEARCH_THRESHOLD
 const subItems = (g: FilterGroup): FilterGroup['items'] => {
   const q = subQuery.value.trim().toLowerCase()
   const all = available(g)
