@@ -1,4 +1,5 @@
 import { reactive, watch } from 'vue'
+import { futureOnly } from './futureOnly'
 
 export type AgentOpens = 'create' | 'comfy'
 
@@ -9,7 +10,7 @@ export const AGENT_OPENS: { value: AgentOpens; label: string }[] = [
   { value: 'comfy', label: 'In ComfyUI' }
 ]
 
-export const agentOpens = reactive<{ id: AgentOpens }>({
+const chosen = reactive<{ id: AgentOpens }>({
   id: (() => {
     try {
       return localStorage.getItem(KEY) === 'comfy' ? 'comfy' : 'create'
@@ -19,8 +20,10 @@ export const agentOpens = reactive<{ id: AgentOpens }>({
   })()
 })
 
+export const agentOpens = futureOnly(chosen, 'create')
+
 watch(
-  () => agentOpens.id,
+  () => chosen.id,
   (id) => {
     try {
       localStorage.setItem(KEY, id)

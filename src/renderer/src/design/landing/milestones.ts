@@ -127,7 +127,8 @@ export const can = computed(() => {
     projects: m >= 8,
     showsProjects: m >= 8 && !ONBOARDING(m),
     spaces: m >= 9,
-    agent: m >= 10
+    agent: m >= 10,
+    futureVision: FUTURE_VISION(m)
   }
 })
 

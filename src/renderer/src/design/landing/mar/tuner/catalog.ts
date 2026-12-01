@@ -75,6 +75,7 @@ export const GROUPS = [
   { id: 'states', title: 'States & edge cases' },
   { id: 'home', title: 'Home' },
   { id: 'create', title: 'Create' },
+  { id: 'search', title: 'Search & agent' },
   { id: 'templates', title: 'Templates' },
   { id: 'apps', title: 'Apps' },
   { id: 'comfy', title: 'ComfyUI' },
@@ -112,6 +113,8 @@ const nextScope = (): boolean => onDesktop() && localSetup.scope === 'next'
 
 const smartLook = (): boolean =>
   createLook.id === 'V16' || (createLook.id === 'V15' && composerSearch.id !== 'simple')
+const futureVision = (): boolean => can.value.futureVision
+const searchHere = (): boolean => when.searchTweaks.value
 
 export const ENTRIES: TunerEntry[] = [
   {
@@ -239,45 +242,50 @@ export const ENTRIES: TunerEntry[] = [
     ...tweak('createLook')
   },
   {
-    key: 'createInput',
-    label: 'Create input',
-    group: 'create',
-    options: CREATE_INPUTS,
-    applies: () => when.createLook.value && !smartLook(),
-    ...tweak('createInput')
-  },
-  {
     key: 'composerSearch',
-    label: 'Composer search',
-    group: 'create',
+    label: 'Search style',
+    group: 'search',
     options: COMPOSER_SEARCHES,
     stack: true,
-    applies: () => when.createLook.value && (createLook.id === 'V15' || createLook.id === 'V16'),
+    available: futureVision,
+    applies: () => searchHere() && (createLook.id === 'V15' || createLook.id === 'V16'),
     ...tweak('composerSearch')
   },
   {
     key: 'agentEntry',
-    label: 'Agent entry',
-    group: 'create',
+    label: 'Ask the agent',
+    group: 'search',
     options: AGENT_ENTRIES,
     stack: true,
-    applies: () => when.agentEntry.value,
+    available: futureVision,
+    applies: () => searchHere() && (createLook.id === 'V15' || createLook.id === 'V16'),
     ...tweak('agentEntry')
   },
   {
     key: 'agentOpens',
     label: 'Agent opens',
-    group: 'create',
+    group: 'search',
     options: AGENT_OPENS,
-    applies: () => when.createLook.value && (createInput.id === 'agent' || smartLook()),
+    available: futureVision,
+    applies: () => searchHere() && (createInput.id === 'agent' || smartLook()),
     ...tweak('agentOpens')
+  },
+  {
+    key: 'createInput',
+    label: 'Simple field',
+    group: 'search',
+    options: CREATE_INPUTS,
+    available: futureVision,
+    applies: () => searchHere() && !smartLook(),
+    ...tweak('createInput')
   },
   {
     key: 'composerPos',
     label: 'Composer position',
-    group: 'create',
+    group: 'search',
     options: COMPOSER_POSITIONS,
-    applies: () => when.createLook.value && createLook.id === 'V07',
+    available: futureVision,
+    applies: () => searchHere() && createLook.id === 'V07',
     ...tweak('composerPos')
   },
   {

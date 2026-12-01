@@ -1,16 +1,17 @@
 import { reactive, watch } from 'vue'
+import { futureOnly } from './futureOnly'
 
 export type ComposerSearch = 'simple' | 'smart' | 'router'
 
 const KEY = 'comfy.design.mar.composerSearch'
 
 export const COMPOSER_SEARCHES: { value: ComposerSearch; label: string }[] = [
-  { value: 'simple', label: 'Simple' },
+  { value: 'router', label: 'Router' },
   { value: 'smart', label: 'Smart' },
-  { value: 'router', label: 'Router' }
+  { value: 'simple', label: 'Simple' }
 ]
 
-export const composerSearch = reactive<{ id: ComposerSearch }>({
+const chosen = reactive<{ id: ComposerSearch }>({
   id: (() => {
     try {
       const stored = localStorage.getItem(KEY)
@@ -21,8 +22,10 @@ export const composerSearch = reactive<{ id: ComposerSearch }>({
   })()
 })
 
+export const composerSearch = futureOnly(chosen, 'router')
+
 watch(
-  () => composerSearch.id,
+  () => chosen.id,
   (id) => {
     try {
       localStorage.setItem(KEY, id)

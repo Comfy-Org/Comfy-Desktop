@@ -6,6 +6,8 @@ import { folderPicker } from '../assets/folderPicker'
 import { fullAssets } from '../graph/fullAssets'
 import { comfyLook } from '../graph/comfyLook'
 import { EDGE_CASES, edgeCase } from '../edge/edgeStore'
+import { composerSearch } from '../create/composerSearch'
+import { agentEntry } from '../create/agentEntry'
 
 const { k } = defineProps<{ k: string }>()
 
@@ -15,6 +17,20 @@ const HELP: Record<string, () => string> = {
   assetsEverywhere: () => 'Adds Everywhere to the build picker: every running build at once.',
   assetFolders: () => "Folders in Assets, on Desktop and in ComfyUI's Assets tab.",
   graphHover: () => 'Pointing at a template or a recent shows its graph on the canvas.',
+  composerSearch: () =>
+    ({
+      router: 'Results as you type; Enter opens the highlighted row. V1 to V3 use this.',
+      smart: 'Ranked template cards with the agent mixed into the results.',
+      simple: 'A plain field: search or ask, set by Simple field.'
+    })[composerSearch.id],
+  agentEntry: () =>
+    ({
+      current: 'Router: a row only when nothing matches. Smart: a row in the results.',
+      canvas: 'Only from the agent button on the canvas.',
+      fallback: 'A link when nothing matches, plus the canvas button.'
+    })[agentEntry.id],
+  agentOpens: () => 'Where asking the agent goes: the Create screen or a ComfyUI tab.',
+  createInput: () => 'What the Simple field does: ask the agent or search.',
   assetFolderLayout: () =>
     assetFolderLayout.id === 'tree'
       ? 'Tree sidebar: on Assets the sidebar folds to its rail, the folder tree beside it.'
