@@ -313,7 +313,7 @@ function clickTwice(element: Element): void {
 
 describe('AssetsView', () => {
   it('shows the full name of a build cut off in the picker, and no tooltip when it fits', async () => {
-    const long = 'ComfyUI 0.3.68 Video Lab (nightly)'
+    const long = 'Portable 2026-11 with the old frontend for client work and tests'
     const wrapper = await mountAssets([], {
       builds: [localBuild('long', long), localBuild('short', 'Lab')],
       installationId: 'long'

@@ -1253,7 +1253,7 @@ function extensionOf(name: string): string {
           :modal="false"
           align="start"
           :side-offset="6"
-          class="z-20 w-80 min-w-0 rounded-[14px] border-[rgb(240_240_240/0.07)] bg-[rgb(17_17_17/0.86)] px-1.5 pt-0 pb-1.5 shadow-[0_18px_24px_rgb(0_0_0/0.65),0_1px_1px_rgb(0_0_0/0.2)] backdrop-blur-[16px]"
+          class="z-20 w-96 min-w-0 rounded-[14px] border-[rgb(240_240_240/0.07)] bg-[rgb(17_17_17/0.86)] px-1.5 pt-0 pb-1.5 shadow-[0_18px_24px_rgb(0_0_0/0.65),0_1px_1px_rgb(0_0_0/0.2)] backdrop-blur-[16px]"
           :aria-label="t('assets.buildPickerLabel')"
         >
           <template #trigger>
