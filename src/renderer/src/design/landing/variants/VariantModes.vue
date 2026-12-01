@@ -25,6 +25,7 @@ import MarPanelsHead from '../mar/shell/MarPanelsHead.vue'
 import MarFavoritesGroup from '../mar/shell/MarFavoritesGroup.vue'
 import { FAVORITES_ON } from '../mar/favorites'
 import MarBuildsNav from '../mar/shell/MarBuildsNav.vue'
+import MarSideFoot from '../mar/shell/MarSideFoot.vue'
 import { marSidebarClosed } from '../mar/shell/marShell'
 import MarModeSeg from '../mar/modes/MarModeSeg.vue'
 import MarModeSwitch from '../mar/modes/MarModeSwitch.vue'
@@ -104,7 +105,10 @@ const MODES = computed(() => [
         <SidebarGroup v-else-if="proto.mode === 'create' && !can.onboarding" />
         <SpacesGroup v-if="proto.mode === 'create' && can.spaces" />
 
-        <div class="mt-auto flex flex-col gap-2 pt-3"><WorkspaceMenu /></div>
+        <div class="mt-auto flex flex-col gap-2 pt-3">
+          <MarSideFoot v-if="can.library && proto.mode === 'create'" />
+          <WorkspaceMenu />
+        </div>
       </div>
     </aside>
     <MarSidebarToggle v-if="!building" />

@@ -102,7 +102,7 @@ const NAV = computed<Record<Mode, Item[]>>(() => ({
                   label: 'Workflows',
                   icon: Workflow,
                   ...(can.value.library
-                    ? { section: 'Library' }
+                    ? { section: 'Your work' }
                     : can.value.onboarding
                       ? {}
                       : { section: 'Libraries' })
@@ -113,8 +113,10 @@ const NAV = computed<Record<Mode, Item[]>>(() => ({
             ? [{ page: 'apps' as Page, label: 'Apps', icon: AppWindow, prefix: 'app:' }]
             : []),
           { page: 'assets' as Page, label: 'Assets', icon: ComfyAssets },
-          ...(can.value.library ||
-          (!can.value.onboarding && !(isNewUser.value && proto.fresh) && proto.signedIn)
+          ...(!can.value.library &&
+          !can.value.onboarding &&
+          !(isNewUser.value && proto.fresh) &&
+          proto.signedIn
             ? [
                 {
                   page: 'environments' as Page,
