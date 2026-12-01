@@ -1998,7 +1998,7 @@
 .mar-tpl3-group {
   display: flex;
   flex-direction: column;
-  margin: 20px var(--tpl3-pad) 0;
+  margin: 28px var(--tpl3-pad) 0;
 }
 .mar-tpl3-group-head {
   display: flex;
@@ -2161,29 +2161,19 @@
   font-size: 11px;
   line-height: 16px;
 }
-.mar-tpl3-card {
-  overflow: hidden;
-  border-radius: 10px;
-  background: var(--mad-fill);
-}
 .mar-tpl3-card > .mar-tpl3-group-head {
-  min-height: 44px;
-  margin: 0;
-  padding: 0 12px;
+  min-height: 36px;
+  margin: 0 0 2px;
 }
 .mar-tpl3-card > .mar-tpl3-group-head.is-toggle {
+  padding: 0 8px;
+  margin-right: -8px;
+  margin-left: -8px;
+  border-radius: 8px;
   transition: background-color 120ms ease;
 }
 .mar-tpl3-card > .mar-tpl3-group-head.is-toggle:hover {
   background: color-mix(in oklch, var(--color-base-foreground) 4%, transparent);
-}
-.mar-tpl3-card > .mar-tpl3-rows {
-  padding: 4px 12px;
-  border-top: 1px solid var(--tpl3-line);
-}
-.mar-tpl3-card > .mar-tpl3-note {
-  padding: 10px 12px 12px;
-  border-top: 1px solid var(--tpl3-line);
 }
 .mar-tpl3-fact-label {
   color: var(--color-base-foreground);
