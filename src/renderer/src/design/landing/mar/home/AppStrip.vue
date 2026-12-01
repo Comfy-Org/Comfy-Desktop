@@ -6,6 +6,7 @@ import MarSeg from '../pages/MarSeg.vue'
 import SeeAllButton from '../SeeAllButton.vue'
 import { reducedMotion } from '../userStates/examples'
 import type { ArcItem } from '../userStates/arcItems'
+import { can } from '../../milestones'
 
 const {
   items,
@@ -36,6 +37,7 @@ const {
 }>()
 const emit = defineEmits<{ all: []; heading: []; hover: [id: string]; add: [] }>()
 const tab = defineModel<string>('tab', { default: '' })
+const sizeOf = (x: ArcItem): string | undefined => (can.value.library ? x.size : undefined)
 
 const DRAG_THRESHOLD = 6
 const isClip = (src: string): boolean => /^data:video|\.(mp4|webm|mov)(\?|#|$)/i.test(src)
@@ -287,11 +289,18 @@ watch(ids, async () => {
           <kbd v-if="enterKey && active === x.id" class="mar-strip-key">↵</kbd>
           <ArrowUpRight v-else :size="16" :stroke-width="2.25" />
         </span>
-        <span v-if="corner" class="mar-strip-name">
+        <span v-if="corner" class="mar-strip-name" :class="sizeOf(x) && 'has-size'">
           <span class="mar-strip-name-title" :class="x.does && 'has-does'">{{ x.label }}</span>
           <span v-if="x.does" class="mar-strip-name-does">{{ x.does }}</span>
         </span>
-        <span v-else class="mar-strip-text">
+        <span
+          v-if="corner && sizeOf(x)"
+          class="mar-strip-size"
+          :title="`Downloads ${sizeOf(x)} of models`"
+          data-download-size
+          >{{ sizeOf(x) }}</span
+        >
+        <span v-if="!corner" class="mar-strip-text">
           <span class="mar-strip-title">{{ x.label }}</span>
           <span v-if="x.does" class="mar-strip-does">{{ x.does }}</span>
         </span>
@@ -501,6 +510,20 @@ watch(ids, async () => {
   color: #fff;
   text-align: left;
   pointer-events: none;
+}
+.mar-strip-name.has-size {
+  right: 76px;
+}
+.mar-strip-size {
+  position: absolute;
+  right: 14px;
+  bottom: 16px;
+  color: rgb(255 255 255 / 0.62);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 17px;
+  pointer-events: none;
+  white-space: nowrap;
 }
 .mar-strip-name > span {
   grid-area: 1 / 1;
