@@ -7,9 +7,11 @@ import {
   Box,
   Check,
   ChevronDown,
+  Cloud,
   Download,
   Ellipsis,
   File,
+  Folder,
   FolderSearch,
   Images,
   LoaderCircle,
@@ -161,6 +163,13 @@ const savedFolder = computed(() => {
   const cut = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'))
   return trimmed.slice(cut + 1) || trimmed
 })
+const locationTitle = computed(() => {
+  if (item.value.inCloud) return t('assets.detail.cloudAssets')
+  return item.value.savedBy ?? savedFolder.value ?? ''
+})
+const locationDetail = computed(() =>
+  item.value.inCloud || !item.value.savedBy ? null : savedFolder.value
+)
 const zoomable = computed(() => item.value.kind === 'image' && !!item.value.previewUrl)
 const zoomer = useImageZoom(viewport, natural, zoomable)
 const percent = computed(() => new Intl.NumberFormat(locale.value, { style: 'percent' }))
@@ -469,14 +478,21 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
         <div class="text-xs font-medium tracking-wide text-subtle-foreground uppercase">
           {{ t('assets.detail.savedIn') }}
         </div>
-        <span v-if="item.inCloud" class="text-ui text-foreground">
-          {{ t('assets.detail.cloudAssets') }}
-        </span>
-        <div v-if="savedFolder" class="flex min-w-0 flex-col gap-0.5 text-ui">
-          <span class="truncate text-foreground">{{ savedFolder }}</span>
-          <span v-if="item.savedBy" class="truncate text-subtle-foreground">{{
-            item.savedBy
-          }}</span>
+        <div
+          class="flex h-[51px] w-full items-center gap-2.5 rounded-[10px] bg-white/5 pr-4 pl-2"
+          data-testid="output-detail-location"
+        >
+          <span
+            class="grid size-8 shrink-0 place-items-center rounded-lg bg-white/8 text-foreground"
+          >
+            <component :is="item.inCloud ? Cloud : Folder" :size="18" aria-hidden="true" />
+          </span>
+          <span class="flex min-w-0 flex-1 flex-col">
+            <span class="truncate text-[13px]/[18px] text-foreground">{{ locationTitle }}</span>
+            <span v-if="locationDetail" class="truncate text-[12px]/4 text-muted-foreground">{{
+              locationDetail
+            }}</span>
+          </span>
         </div>
       </div>
 

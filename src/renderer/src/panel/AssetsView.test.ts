@@ -2051,7 +2051,7 @@ describe('AssetsView', () => {
     await flushPromises()
 
     expect(shownText(viewer()!.querySelector('[data-testid="output-detail-saved-in"]'))).toBe(
-      'SAVED IN 2026-11 Video Lab'
+      'SAVED IN Video Lab 2026-11'
     )
     expect(viewer()!.innerHTML).not.toContain('/Users/me')
     const show = viewer()!.querySelector<HTMLElement>(
