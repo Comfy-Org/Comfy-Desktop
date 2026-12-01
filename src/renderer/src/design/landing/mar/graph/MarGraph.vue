@@ -2234,7 +2234,7 @@ function addFromPanel(kind: NodeKind): void {
       @close="viewing = undefined"
     />
     <!-- Milestone 2 on: a local build offers to connect an agent. -->
-    <McpNudge />
+    <McpNudge v-if="!waitingModels" />
     <McpSetupModal />
   </div>
 </template>
