@@ -137,7 +137,8 @@ const SHOW: Record<Exclude<EdgeCase, 'off'>, () => void | Promise<void>> = {
   e16: () => {
     connection.id = 'offline'
     return openOwn(OWN_CLOUD)
-  }
+  },
+  e17: () => go('assets')
 }
 
 const FIRST_TIME: EdgeCase[] = ['e1', 'e9', 'e10']

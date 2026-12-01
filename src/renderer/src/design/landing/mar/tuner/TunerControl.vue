@@ -96,7 +96,9 @@ const pageStates = computed(() =>
   PAGE_STATES.filter((s) => s.value !== 'empty' || !catalogPage.value)
 )
 const EDGE_OPTIONS = computed(() =>
-  EDGE_CASES.filter((c) => !c.v3 || can.value.library).map((c) => ({
+  EDGE_CASES.filter(
+    (c) => (!c.v3 || can.value.library) && (!c.appAssets || can.value.appAssets)
+  ).map((c) => ({
     value: c.value,
     label: c.label
   }))

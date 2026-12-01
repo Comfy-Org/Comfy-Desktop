@@ -17,8 +17,15 @@ export type EdgeCase =
   | 'e14'
   | 'e15'
   | 'e16'
+  | 'e17'
 
-export const EDGE_CASES: { value: EdgeCase; label: string; where: string; v3?: boolean }[] = [
+export const EDGE_CASES: {
+  value: EdgeCase
+  label: string
+  where: string
+  v3?: boolean
+  appAssets?: boolean
+}[] = [
   { value: 'off', label: 'Off', where: '' },
   {
     value: 'e1',
@@ -90,8 +97,16 @@ export const EDGE_CASES: { value: EdgeCase; label: string; where: string; v3?: b
     label: 'E16 Own workflow · Cloud while offline',
     where: 'Library › Workflows › terraces-i2v-cloud while offline.',
     v3: true
+  },
+  {
+    value: 'e17',
+    label: 'E17 Asset preview missing',
+    where: 'Assets › two cards whose preview won’t load show their type, extension and No preview.',
+    appAssets: true
   }
 ]
+
+export const BROKEN_PREVIEWS = ['terraces_still.png', 'surfer_slowmo_00014.mp4']
 
 export const edgeCase = reactive<{ id: EdgeCase }>({ id: 'off' })
 

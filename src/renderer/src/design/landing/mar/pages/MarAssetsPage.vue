@@ -5,6 +5,7 @@ import {
   Box,
   Check,
   ChevronRight,
+  CloudOff,
   Copy,
   Download,
   File as FileIcon,
@@ -15,6 +16,7 @@ import {
   FolderMinus,
   FolderOpen,
   FolderPlus,
+  FolderX,
   ImagePlus,
   Pencil,
   Plus,
@@ -101,6 +103,7 @@ import { ratingStyle } from '../assets/ratingStyle'
 import CardStarRating from '../assets/CardStarRating.vue'
 // Favorites in Assets (the star and its sidebar row) arrive with Milestone 3.
 import { can } from '../../milestones'
+import { BROKEN_PREVIEWS, edgeCase } from '../edge/edgeStore'
 import { GROUPS, groupAssets } from '../assets/assetGroups'
 import { assetView } from '../assets/assetView'
 import BulkTagMenu from '../graph/BulkTagMenu.vue'
@@ -409,9 +412,24 @@ const TYPE_EMPTY = {
   '3d': { icon: Box, title: 'No 3D files yet', text: 'Models your runs make land here.' },
   audio: { icon: Music, title: 'No audio yet', text: 'Sounds your runs make land here.' }
 }
+const LOAD_FAILED = "Couldn't load assets"
+const appPage = computed(() => can.value.appAssets && !fixedProject && !inGraph)
+const otherFiltersOn = computed(
+  () =>
+    where.value !== 'all' ||
+    activeFilters({ ...filter.value, source: 'all', tags: [] }) > 0 ||
+    project.value !== 'all' ||
+    !!minStars.value
+)
+const noMatchText = computed(() => {
+  const q = query.value.trim()
+  if (q) return `No assets match “${q}”.`
+  if (kind.value !== 'all') return 'Try another type, or show all types.'
+  return 'Try another word, or clear the filters to see everything.'
+})
 const scopeEmpty = computed(() => {
   if (!browsable.value || shown.value.length || searchOn.value) return null
-  if (kind.value !== 'all' && !folder.value && !label.value && !favOnly.value) {
+  if (kind.value !== 'all' && !folder.value && !label.value && !favOnly.value && !appPage.value) {
     const t = TYPE_EMPTY[kind.value as keyof typeof TYPE_EMPTY]
     if (t)
       return {
@@ -959,8 +977,12 @@ const meta = (a: MarAsset): string =>
         .join(' · ')
 const iconOf = (a: MarAsset) =>
   ({ audio: Music, '3d': Box, text: FileText, other: FileIcon })[a.type as string] ?? ImagePlus
+const previewMissing = (a: MarAsset): boolean =>
+  can.value.appAssets && edgeCase.id === 'e17' && BROKEN_PREVIEWS.includes(a.name)
 const picOf = (a: MarAsset): string | undefined =>
-  a.src ?? (a.thumbId ? thumb(a.thumbId) : undefined)
+  previewMissing(a)
+    ? 'images/preview-missing.png'
+    : (a.src ?? (a.thumbId ? thumb(a.thumbId) : undefined))
 
 /** Play on a card: a video plays in place while the pointer is on it,
  *  muted and looping, as the example tiles do; a sound waits for its
@@ -1030,7 +1052,7 @@ function togglePlay(a: MarAsset): void {
   if (a.type === 'audio') playSound(a)
 }
 function hoverPlay(a: MarAsset, on: boolean): void {
-  if (a.type !== 'video' || !playable(a)) return
+  if (a.type !== 'video' || !playable(a) || previewMissing(a)) return
   clip.value = { at: 0, of: 0 }
   if (on && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
     stopSound()
@@ -1376,7 +1398,9 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
   <MarPage
     :title="title"
     skeleton="grid"
-    :no-results="browsable && shown.length === 0 && searchOn"
+    :no-results="
+      browsable && shown.length === 0 && (searchOn || (appPage && kind !== 'all' && !scopeEmpty))
+    "
     :embedded="!!fixedProject"
     :toolbar-to="fixedProject ? '#mar-proj-tools' : undefined"
     :state="pageState.id === 'live' ? (!browsable || base.length ? 'live' : 'empty') : undefined"
@@ -1392,15 +1416,32 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
       action: fixedProject ? 'Upload files' : 'Run a template',
       second: fixedProject ? undefined : 'Upload files'
     }"
+    :error-title="appPage ? LOAD_FAILED : undefined"
+    :error-icon="appPage ? (current?.kind === 'cloud' ? CloudOff : FolderX) : undefined"
+    :error-retry-icon="!appPage"
+    :toolbar-on-error="appPage"
     :error-text="
-      fixedProject
-        ? 'Cloud assets are out of reach. The ones on this computer are all here.'
-        : `${current?.name ?? 'This build'} stopped answering. Start it again, or pick another build.`
+      appPage
+        ? current?.kind === 'cloud'
+          ? 'Check your internet connection, then try again.'
+          : 'Check that the output folder is still there, then try again.'
+        : fixedProject
+          ? 'Cloud assets are out of reach. The ones on this computer are all here.'
+          : `${current?.name ?? 'This build'} stopped answering. Start it again, or pick another build.`
     "
     @action="fixedProject ? pick() : go('explore')"
     @second="pick()"
     @clear="clear"
   >
+    <template v-if="appPage" #no-results>
+      <MarEmpty :icon="ComfyAssets" title="Nothing matches" :text="noMatchText" compact>
+        <Button v-if="query.trim()" @click="query = ''">Clear search</Button>
+        <Button v-if="kind !== 'all'" @click="kind = 'all'">Show all types</Button>
+        <Button v-if="otherFiltersOn && !query.trim() && kind === 'all'" @click="clear"
+          >Clear filters</Button
+        >
+      </MarEmpty>
+    </template>
     <template v-if="crumbs" #lead>
       <nav class="mar-crumbs" aria-label="Folder path">
         <button type="button" @click="folder = crumbs.first.id">{{ crumbs.first.name }}</button>
@@ -1638,6 +1679,7 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
                     :thumb="picOf(a)"
                     :icon="iconOf(a)"
                     :cover="a"
+                    :no-preview-on-error="can.appAssets"
                     :ratio="ratioOf(a)"
                     :meta="meta(a)"
                     :status="a.status"

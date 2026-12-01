@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, type Component } from 'vue'
-import { AudioLines, Binary, Box, Braces, FileText, Sheet } from 'lucide-vue-next'
+import { AudioLines, Binary, Box, Braces, File, FileText, Sheet } from 'lucide-vue-next'
 import { GRAIN } from '../brand/imagery'
 import type { MarAsset } from '../pages/assetsStore'
 
@@ -14,7 +14,11 @@ import type { MarAsset } from '../pages/assetsStore'
  * works in light and dark. The name only varies the hint's lines a little.
  * Small tiles (a list row) keep the wash and the kind's icon.
  */
-const { name, type } = defineProps<{ name: string; type: MarAsset['type'] }>()
+const {
+  name,
+  type,
+  noPreview = false
+} = defineProps<{ name: string; type: MarAsset['type']; noPreview?: boolean }>()
 
 type Kind = 'doc' | 'code' | 'table' | 'audio' | '3d' | 'file'
 
@@ -70,7 +74,8 @@ const WAVE = computed(() =>
 <template>
   <span class="ac" :class="`is-${kind}`" :style="tint" aria-hidden="true">
     <span class="ac-art">
-      <svg v-if="kind === 'doc'" class="ac-hint" viewBox="0 0 100 64">
+      <File v-if="noPreview" class="ac-glyph" :stroke-width="1.25" />
+      <svg v-else-if="kind === 'doc'" class="ac-hint" viewBox="0 0 100 64">
         <rect x="0" y="2" width="48" height="7" rx="2" class="is-strong" />
         <rect v-for="l in DOC" :key="l.y" x="0" :y="l.y" :width="l.w" height="4" rx="2" />
       </svg>
@@ -110,6 +115,7 @@ const WAVE = computed(() =>
       </svg>
       <component :is="KINDS[kind].icon" v-else class="ac-glyph" :stroke-width="1.25" />
       <span v-if="ext" class="ac-ext">.{{ ext }}</span>
+      <span v-if="noPreview" class="ac-none">No preview</span>
     </span>
     <component :is="KINDS[kind].icon" class="ac-icon" :size="16" />
   </span>
@@ -178,6 +184,12 @@ const WAVE = computed(() =>
   font-weight: 600;
   letter-spacing: 0.01em;
   line-height: 1;
+}
+.ac-none {
+  margin-top: -2px;
+  color: var(--color-muted-foreground);
+  font-size: clamp(11px, 5.5cqw, 13px);
+  line-height: 1.2;
 }
 .ac-icon {
   display: none;

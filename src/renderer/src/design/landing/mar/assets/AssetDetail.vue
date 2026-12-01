@@ -5,10 +5,12 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Cloud,
   Copy,
   Download,
   ExternalLink,
   FileOutput,
+  Folder,
   FolderSearch,
   ImagePlus,
   Info,
@@ -28,6 +30,7 @@ import ZoomControl from './ZoomControl.vue'
 import CompareSplit from './CompareSplit.vue'
 import { thumb } from '../../mock'
 import { toast } from '../../useProto'
+import { can } from '../../milestones'
 import { assets as desktopAssets, type MarAsset } from '../pages/assetsStore'
 import { graphLibrary } from '../graph/comfyLook'
 import { createdAt, factsFor, modelRole } from './assetFacts'
@@ -388,10 +391,25 @@ const chips = computed(() =>
     (c): c is string => !!c
   )
 )
+const appViewer = computed(() => can.value.appAssets && !editable)
 const subtitle = computed(
   () =>
-    `${KIND[asset.type] ?? 'File'} · ${facts.value.imported ? 'Imported' : 'Created'} ${createdAt(asset).toLocaleString('en-US')}`
+    `${KIND[asset.type] ?? 'File'} · ${facts.value.imported ? 'Imported' : 'Created'} ${appViewer.value ? added.value : createdAt(asset).toLocaleString('en-US')}`
 )
+const opensInApp = computed(() => onDisk.value && ['image', 'video', 'audio'].includes(asset.type))
+const copyable = computed(() => asset.type === 'image')
+const hasMore = computed(
+  () => !appViewer.value || opensInApp.value || copyable.value || onDisk.value
+)
+const savedTitle = computed(() => (onDisk.value ? build : 'Comfy Cloud assets'))
+function openFile(): void {
+  toast(`Opened ${asset.name}`)
+  moreMenu.value = false
+}
+function copyFile(): void {
+  toast('Copied to the clipboard')
+  moreMenu.value = false
+}
 function reveal(): void {
   toast(`Revealed ${asset.name}`)
   moreMenu.value = false
@@ -792,7 +810,7 @@ onBeforeUnmount(() => {
                 </div>
               </div>
               <div class="mad-head-tools">
-                <div ref="moreBox" class="mad-pick">
+                <div v-if="hasMore" ref="moreBox" class="mad-pick">
                   <button
                     type="button"
                     class="mad-icon mad-head-more"
@@ -804,7 +822,29 @@ onBeforeUnmount(() => {
                   >
                     <MoreHorizontal :size="16" />
                   </button>
-                  <div v-if="moreMenu" class="mad-menu is-down is-end is-more" role="menu">
+                  <div
+                    v-if="moreMenu && appViewer"
+                    class="mad-menu is-down is-end is-more"
+                    role="menu"
+                  >
+                    <button v-if="opensInApp" type="button" role="menuitem" @click="openFile">
+                      <ExternalLink :size="14" />Open
+                    </button>
+                    <button v-if="copyable" type="button" role="menuitem" @click="copyFile">
+                      <Copy :size="14" />Copy
+                    </button>
+                    <template v-if="onDisk">
+                      <span
+                        v-if="opensInApp || copyable"
+                        class="mad-menu-gap is-edge"
+                        role="separator"
+                      />
+                      <button type="button" role="menuitem" class="is-danger" @click="remove">
+                        <Trash2 :size="14" />Delete
+                      </button>
+                    </template>
+                  </div>
+                  <div v-else-if="moreMenu" class="mad-menu is-down is-end is-more" role="menu">
                     <button v-if="onDisk" type="button" role="menuitem" @click="reveal">
                       <FolderSearch :size="14" />Show in Finder
                     </button>
@@ -937,7 +977,19 @@ onBeforeUnmount(() => {
                 </ul>
               </section>
 
-              <section v-if="full && onDisk" class="mad-sec" aria-label="Saved in">
+              <section v-if="full && appViewer" class="mad-sec" aria-label="Saved in">
+                <h3 class="mad-label">Saved in</h3>
+                <div class="mad-location">
+                  <span class="mad-location-icon"
+                    ><component :is="onDisk ? Folder : Cloud" :size="18"
+                  /></span>
+                  <span class="mad-saved-in">
+                    <span class="mad-saved is-title">{{ savedTitle }}</span>
+                    <span v-if="onDisk" class="mad-saved is-parent">{{ savedFolder }}</span>
+                  </span>
+                </div>
+              </section>
+              <section v-else-if="full && onDisk" class="mad-sec" aria-label="Saved in">
                 <h3 class="mad-label">Saved in</h3>
                 <div class="mad-saved-in">
                   <span class="mad-saved">{{ savedFolder }}</span>
@@ -1569,6 +1621,9 @@ onBeforeUnmount(() => {
   height: 1px;
   margin: 4px 6px;
   background: color-mix(in oklch, var(--color-base-foreground) 10%, transparent);
+}
+.mad-menu-gap.is-edge {
+  margin: 4px -4px;
 }
 :root .proto-ui.proto-ui.proto-ui .mad-menu button.is-danger {
   color: var(--color-status-danger);
@@ -2286,6 +2341,36 @@ onBeforeUnmount(() => {
 }
 .mad-saved.is-parent {
   color: var(--color-muted-foreground);
+}
+.mad-location {
+  display: flex;
+  min-width: 0;
+  height: 51px;
+  align-items: center;
+  padding: 0 16px 0 8px;
+  border-radius: 10px;
+  background: color-mix(in oklch, var(--color-base-foreground) 5%, transparent);
+}
+.mad-location-icon {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  margin-right: 10px;
+  place-items: center;
+  border-radius: 8px;
+  background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
+  color: var(--color-base-foreground);
+}
+.mad-location .mad-saved-in {
+  gap: 0;
+}
+.mad-location .mad-saved.is-title {
+  line-height: 18px;
+}
+.mad-location .mad-saved.is-parent {
+  font-size: 12px;
+  line-height: 16px;
 }
 
 /* Smaller windows: the frame takes more of them. */

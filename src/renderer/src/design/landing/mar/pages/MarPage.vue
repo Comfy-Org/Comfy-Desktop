@@ -36,7 +36,10 @@ const {
   noResults = false,
   state,
   embedded = false,
-  toolbarTo
+  toolbarTo,
+  errorIcon = CloudOff,
+  errorRetryIcon = true,
+  toolbarOnError = false
 } = defineProps<{
   title: string
   skeleton?: 'grid' | 'list' | 'cards' | 'settings'
@@ -51,6 +54,9 @@ const {
   embedded?: boolean
   /** Where the toolbar docks instead (a host's tab row), as a selector. */
   toolbarTo?: string
+  errorIcon?: Component
+  errorRetryIcon?: boolean
+  toolbarOnError?: boolean
 }>()
 const emit = defineEmits<{ action: []; second: []; clear: [] }>()
 
@@ -87,7 +93,10 @@ const rows = computed(() => (skeleton === 'grid' ? 8 : skeleton === 'cards' ? 6 
 
     <Teleport defer :to="toolbarTo" :disabled="!toolbarTo">
       <div
-        v-if="$slots.toolbar && (shown === 'live' || shown === 'loading')"
+        v-if="
+          $slots.toolbar &&
+          (shown === 'live' || shown === 'loading' || (toolbarOnError && shown === 'error'))
+        "
         class="mar-page-bar"
         :inert="shown === 'loading'"
         :class="[shown === 'loading' && 'is-dim', toolbarTo && 'is-docked']"
@@ -160,18 +169,20 @@ const rows = computed(() => (skeleton === 'grid' ? 8 : skeleton === 'cards' ? 6 
     <!-- Error: what's out of reach, what still works, and a retry. -->
     <div v-else-if="shown === 'error'" role="alert">
       <MarEmpty
-        :icon="CloudOff"
+        :icon="errorIcon"
         :title="errorTitle"
         :text="errorText"
         :compact="embedded"
         tone="error"
       >
-        <Button @click="retry"><RotateCw :size="14" />Try again</Button>
+        <Button @click="retry"><RotateCw v-if="errorRetryIcon" :size="14" />Try again</Button>
       </MarEmpty>
     </div>
 
     <!-- Live, but the filters leave nothing. -->
-    <MarNoResults v-else-if="noResults" @clear="emit('clear')" />
+    <slot v-else-if="noResults" name="no-results">
+      <MarNoResults @clear="emit('clear')" />
+    </slot>
 
     <slot v-else />
   </div>
