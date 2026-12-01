@@ -45,7 +45,20 @@ const searchable = (g: FilterGroup): boolean =>
 const subItems = (g: FilterGroup): FilterGroup['items'] => {
   const q = subQuery.value.trim().toLowerCase()
   const all = available(g)
-  return q && searchable(g) ? all.filter((x) => x.label.toLowerCase().includes(q)) : all
+  return q && searchable(g)
+    ? all.filter((x) => `${x.label} ${x.value}`.toLowerCase().includes(q))
+    : all
+}
+const sectioned = (g: FilterGroup): boolean => g.items.some((i) => i.section)
+const sectionsOf = (g: FilterGroup): { section: string; items: FilterGroup['items'] }[] => {
+  const parts: { section: string; items: FilterGroup['items'] }[] = []
+  for (const i of subItems(g)) {
+    const section = i.section ?? ''
+    const part = parts.find((p) => p.section === section)
+    if (part) part.items.push(i)
+    else parts.push({ section, items: [i] })
+  }
+  return parts
 }
 const focusFind = (): void =>
   void nextTick(() =>
@@ -135,7 +148,13 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
             <DropdownMenuSubContentRaw
               :side-offset="8"
               :align-offset="-4"
-              :class="cn(floatingSurface, 'mar-ex-filter mar-ex-filter-sub w-56')"
+              :class="
+                cn(
+                  floatingSurface,
+                  'mar-ex-filter mar-ex-filter-sub',
+                  sectioned(g) ? 'w-68' : 'w-56'
+                )
+              "
               @open-auto-focus="searchable(g) && focusFind()"
             >
               <label v-if="searchable(g)" class="mar-ex-filter-find">
@@ -151,19 +170,24 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
               <p v-if="searchable(g) && !subItems(g).length" class="mar-ex-filter-none">
                 No {{ pluralOf(g) }} match “{{ subQuery.trim() }}”.
               </p>
-              <DropdownMenuItem
-                v-for="i in subItems(g)"
-                :key="i.value"
-                role="menuitemcheckbox"
-                :aria-checked="isOn(g, i.value)"
-                class="mar-ex-filter-row"
-                @select.prevent="flip(g, i.value)"
-              >
-                <component :is="i.icon" v-if="i.icon" :size="15" />
-                <span class="min-w-0 flex-1 truncate">{{ i.label }}</span>
-                <Check v-if="isOn(g, i.value)" :size="14" class="mar-ex-filter-on" />
-                <span v-else class="text-subtle-foreground tabular-nums">{{ i.count }}</span>
-              </DropdownMenuItem>
+              <template v-for="part in sectionsOf(g)" :key="part.section">
+                <DropdownMenuLabel v-if="part.section" class="mar-ex-filter-label">{{
+                  part.section
+                }}</DropdownMenuLabel>
+                <DropdownMenuItem
+                  v-for="i in part.items"
+                  :key="i.value"
+                  role="menuitemcheckbox"
+                  :aria-checked="isOn(g, i.value)"
+                  class="mar-ex-filter-row"
+                  @select.prevent="flip(g, i.value)"
+                >
+                  <component :is="i.icon" v-if="i.icon" :size="15" />
+                  <span class="min-w-0 flex-1 truncate">{{ i.label }}</span>
+                  <Check v-if="isOn(g, i.value)" :size="14" class="mar-ex-filter-on" />
+                  <span v-else class="text-subtle-foreground tabular-nums">{{ i.count }}</span>
+                </DropdownMenuItem>
+              </template>
             </DropdownMenuSubContentRaw>
           </DropdownMenuPortal>
         </DropdownMenuSub>
