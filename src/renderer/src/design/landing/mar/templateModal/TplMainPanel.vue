@@ -2,12 +2,15 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { onClickOutside } from '@vueuse/core'
 import { BookOpen, Check, ChevronDown, CircleCheck, Download, Package, X } from 'lucide-vue-next'
-import { DialogClose, DialogDescription, DialogTitle } from 'reka-ui'
+import { DialogClose, DialogDescription, DialogRoot, DialogTitle } from 'reka-ui'
+import ComfyCLogo from '../../../../components/icons/ComfyCLogo.vue'
+import Button from '../../ui/Button.vue'
+import DialogContent from '../../ui/DialogContent.vue'
 import LocationIcon from '../../ui/LocationIcon.vue'
 import { hostActions, toast } from '../../useProto'
 import type { Template } from '../../mock'
 import type { ModelReq } from '../../fit'
-import { markDownloaded } from '../templateOpen/installed'
+import { startDownload } from '../downloads/templateDownloads'
 import { fmtGb, type Target, type TplInfo } from './templateData'
 import { bestMainChoice, mainChoices, mainSize, mainStatus, type MainChoice } from './mainTargets'
 
@@ -30,8 +33,8 @@ const props = defineProps<{
   saved?: SavedMeta
 }>()
 
-const DOWNLOAD_MS = 3200
-const OPEN_MS = 600
+const OPEN_MS = 700
+const CONFIRM_DOWNLOAD_ABOVE_GB = 1
 
 const choices = computed(() => mainChoices(props.template, props.targets))
 const pickedKey = ref<string>()
@@ -43,10 +46,12 @@ const selected = computed<MainChoice | undefined>(
 const shown = computed(() => selected.value ?? choices.value[0])
 const partnerOnly = computed(() => props.template.runs === 'cloud')
 const models = computed(() => props.needs)
+const downloadsHere = computed(
+  () => selected.value?.where === 'local' && selected.value.state === 'missing'
+)
 
 const pending = ref(false)
-const downloading = ref(false)
-const progress = ref(0)
+const confirming = ref(false)
 const menuOpen = ref(false)
 const needsOpen = ref(false)
 const aboutOpen = ref(false)
@@ -54,11 +59,10 @@ const aboutOverflows = ref(false)
 const aboutText = ref<HTMLElement>()
 const pickBox = ref<HTMLElement>()
 onClickOutside(pickBox, () => (menuOpen.value = false))
-let timer: ReturnType<typeof setInterval> | undefined
+let timer: ReturnType<typeof setTimeout> | undefined
 
 function preferredKey(): string | undefined {
-  const own = choices.value.find((c) => c.target.inst.id === props.prefer && !c.disabled)
-  return own?.key
+  return choices.value.find((c) => c.target.inst.id === props.prefer && !c.disabled)?.key
 }
 
 function reset(): void {
@@ -67,6 +71,7 @@ function reset(): void {
   menuOpen.value = false
   needsOpen.value = false
   aboutOpen.value = false
+  confirming.value = false
   void nextTick(() => {
     const el = aboutText.value
     aboutOverflows.value = Boolean(el && el.scrollHeight > el.clientHeight + 1)
@@ -76,11 +81,9 @@ watch(() => props.template.id, reset, { immediate: true })
 onBeforeUnmount(stopTimer)
 
 function stopTimer(): void {
-  clearInterval(timer)
+  clearTimeout(timer)
   timer = undefined
   pending.value = false
-  downloading.value = false
-  progress.value = 0
 }
 
 const status = (c: MainChoice): string => mainStatus(c, props.minComfy)
@@ -90,24 +93,16 @@ const needsSummary = computed(() => {
   if (partnerOnly.value) return 'Partner API on Comfy Cloud'
   const n = models.value.length
   if (!n) return 'Nothing to download'
-  return `${n} ${n === 1 ? 'model' : 'models'} · ${fmtGb(props.total)}`
-})
-const needsNothing = computed(() => !partnerOnly.value && models.value.length === 0)
-const needsState = computed<'installed' | 'downloads' | 'cloud' | undefined>(() => {
+  const count = `${n} ${n === 1 ? 'model' : 'models'}`
   const c = selected.value
-  if (!c || models.value.length === 0) return undefined
-  if (c.where === 'cloud') return 'cloud'
-  if (c.state === 'missing') return 'downloads'
-  return c.state === 'ready' ? 'installed' : undefined
+  if (downloadsHere.value && c) return `${count} · ${c.missing} to download`
+  if (c?.where === 'cloud') return `${count} · on Comfy Cloud`
+  if (c?.state === 'ready') return `${count} · all installed`
+  return count
 })
-const NEEDS_STATE = {
-  installed: 'Installed',
-  downloads: 'Downloads first',
-  cloud: 'On Comfy Cloud'
-}
-const modelMissing = computed(
-  () => selected.value?.where === 'local' && selected.value.state === 'missing'
-)
+const needsSize = computed(() => (models.value.length ? fmtGb(props.total) : ''))
+const needsNothing = computed(() => !partnerOnly.value && models.value.length === 0)
+const needsExpanded = computed(() => needsOpen.value && models.value.length > 0)
 
 const action = computed<{ label: string; disabled: boolean }>(() => {
   const c = selected.value
@@ -127,13 +122,19 @@ const note = computed(() => {
   if (c.state === 'signed-out') return 'New accounts get free credits.'
   if (c.state === 'offline') return 'Comfy Cloud needs a connection.'
   if (c.state === 'missing')
-    return `Downloads ${fmtGb(props.total)} once, then launches ${c.target.inst.name}.`
+    return `Downloads ${fmtGb(props.total)} and opens it in ${c.target.inst.name}. Models can finish after it opens.`
   return ''
 })
 
-const progressLabel = computed(
-  () => `Downloading ${fmtGb(props.total * progress.value)} of ${fmtGb(props.total)}`
-)
+const confirmTitle = computed(() => `Download ${fmtGb(props.total)}?`)
+const confirmBody = computed(() => {
+  const c = selected.value
+  if (!c) return ''
+  const name = c.target.inst.name
+  return c.missing === 1
+    ? `${name} needs 1 model it doesn’t have yet. It downloads once, then ${name} launches.`
+    : `${name} needs ${c.missing} models it doesn’t have yet. They download once, then ${name} launches.`
+})
 
 const detailRows = computed(() => {
   if (props.saved) return props.saved.rows
@@ -163,39 +164,14 @@ function pick(c: MainChoice): void {
   menuOpen.value = false
 }
 
-function after(ms: number, done: () => void, onTick?: (p: number) => void): void {
-  const t0 = Date.now()
-  timer = setInterval(() => {
-    const p = Math.min(1, (Date.now() - t0) / ms)
-    onTick?.(p)
-    if (p < 1) return
-    clearInterval(timer)
-    timer = undefined
-    done()
-  }, 40)
-}
-
 function launch(c: MainChoice): void {
   const inst = c.target.inst
-  const title = props.template.title
   pending.value = true
-  if (c.state === 'missing') {
-    downloading.value = true
-    after(
-      DOWNLOAD_MS,
-      () => {
-        markDownloaded(props.template.id, inst.id)
-        stopTimer()
-        hostActions.launch(inst, title)
-      },
-      (p) => (progress.value = p)
-    )
-    return
-  }
-  after(OPEN_MS, () => {
+  timer = setTimeout(() => {
     stopTimer()
-    hostActions.launch(inst, title)
-  })
+    if (c.state === 'missing') startDownload(props.template, inst, { opens: false })
+    hostActions.launch(inst, props.template.title)
+  }, OPEN_MS)
 }
 
 function run(): void {
@@ -212,11 +188,18 @@ function run(): void {
   launch(c)
 }
 
-function cancelDownload(): void {
-  stopTimer()
+function runFromKey(): void {
+  if (pending.value || confirming.value || action.value.disabled) return
+  if (downloadsHere.value && props.total > CONFIRM_DOWNLOAD_ABOVE_GB) confirming.value = true
+  else run()
 }
 
-defineExpose({ run })
+function confirmDownload(): void {
+  confirming.value = false
+  run()
+}
+
+defineExpose({ run, runFromKey })
 </script>
 
 <template>
@@ -230,9 +213,9 @@ defineExpose({ run })
             {{ saved.edited }}
           </DialogDescription>
           <DialogDescription v-else class="mar-tpl-by">
-            <span class="mar-tpl-main-avatar" aria-hidden="true">C</span>ComfyUI<i />{{
-              info.useCase
-            }}
+            <span class="mar-tpl-main-avatar" aria-hidden="true" data-tpl-main-avatar
+              ><ComfyCLogo :size="10" /></span
+            >ComfyUI<i />{{ info.useCase }}
           </DialogDescription>
         </div>
         <DialogClose class="mad-icon mar-tpl-main-close" aria-label="Close" data-tpl-main-close
@@ -278,7 +261,7 @@ defineExpose({ run })
                 shown ? status(shown) : ''
               }}</span>
             </span>
-            <span v-if="shown && size(shown)" class="mar-tpl-cost">{{ size(shown) }}</span>
+            <span />
             <ChevronDown :size="14" class="mar-tpl-main-chev" />
           </button>
           <div v-if="menuOpen" class="mad-menu mar-tpl-builds is-down" role="menu">
@@ -311,19 +294,20 @@ defineExpose({ run })
 
       <section class="mar-tpl-main-sec" data-tpl-main-needs>
         <h3 class="mad-label">What it needs</h3>
-        <div class="mar-tpl-main-needs">
+        <div class="mar-tpl-main-needs" :class="needsExpanded && 'is-open'">
           <button
             type="button"
             class="mar-tpl-main-needs-row"
             :disabled="models.length === 0"
             :aria-expanded="needsOpen"
+            data-tpl-main-needs-toggle
             @click="needsOpen = !needsOpen"
           >
             <span class="mar-tpl-total" :class="needsNothing && 'is-muted'">{{
               needsSummary
             }}</span>
-            <span v-if="needsState" class="mar-tpl-state" :data-m="needsState">{{
-              NEEDS_STATE[needsState]
+            <span v-if="needsSize" class="mar-tpl-main-size" data-tpl-main-needs-size>{{
+              needsSize
             }}</span>
             <ChevronDown
               v-if="models.length"
@@ -332,12 +316,12 @@ defineExpose({ run })
               :class="needsOpen && 'is-open'"
             />
           </button>
-          <ul v-if="needsOpen && models.length" class="mar-tpl-main-models">
+          <ul v-if="needsExpanded" class="mar-tpl-main-models">
             <li v-for="m in models" :key="m.name">
               <Package :size="14" />
               <span class="mar-tpl-main-file" :title="m.name">{{ m.name }}</span>
               <span class="mar-tpl-main-size">{{ m.size }}</span>
-              <Download v-if="modelMissing" :size="13" aria-label="Downloads first" />
+              <Download v-if="downloadsHere" :size="13" aria-label="Needs download" />
               <Check v-else :size="13" />
             </li>
           </ul>
@@ -364,32 +348,8 @@ defineExpose({ run })
     </div>
 
     <footer class="mad-actions mar-tpl-main-foot">
-      <p v-if="note && !downloading" class="mar-tpl-main-note" data-tpl-main-note>{{ note }}</p>
-      <div v-if="downloading" class="mar-tpl-main-progress-wrap">
-        <div
-          class="mar-tpl-main-progress"
-          role="progressbar"
-          :aria-valuenow="Math.round(progress * 100)"
-          aria-valuemin="0"
-          aria-valuemax="100"
-          data-tpl-main-progress
-        >
-          <span class="mar-tpl-main-progress-fill" :style="{ width: `${progress * 100}%` }" />
-          <span class="mar-tpl-main-progress-label">{{ progressLabel }}</span>
-        </div>
-        <button
-          type="button"
-          class="mar-tpl-main-cancel"
-          aria-label="Cancel download"
-          title="Cancel download"
-          data-tpl-main-cancel
-          @click="cancelDownload"
-        >
-          <X :size="15" />
-        </button>
-      </div>
+      <p v-if="note" class="mar-tpl-main-note" data-tpl-main-note>{{ note }}</p>
       <button
-        v-else
         type="button"
         class="mad-btn is-primary mar-tpl-go"
         data-tpl-primary
@@ -400,5 +360,29 @@ defineExpose({ run })
         <kbd v-if="!pending && !action.disabled">↵</kbd>
       </button>
     </footer>
+
+    <DialogRoot v-model:open="confirming">
+      <DialogContent
+        size="sm"
+        :closable="false"
+        class="z-[70] overflow-visible px-5 pt-5 pb-4"
+        data-tpl-main-confirm
+      >
+        <DialogTitle class="text-heading font-semibold">{{ confirmTitle }}</DialogTitle>
+        <DialogDescription class="mt-4 text-ui leading-relaxed text-muted-foreground">
+          {{ confirmBody }}
+        </DialogDescription>
+        <div class="mt-8 flex justify-end">
+          <Button variant="primary" data-tpl-main-confirm-go @click="confirmDownload"
+            >Download and launch</Button
+          >
+        </div>
+        <DialogClose
+          aria-label="Close"
+          class="mar-tpl-main-confirm-x absolute top-0 -right-12 inline-flex size-9 items-center justify-center rounded-full"
+          ><X :size="18"
+        /></DialogClose>
+      </DialogContent>
+    </DialogRoot>
   </aside>
 </template>

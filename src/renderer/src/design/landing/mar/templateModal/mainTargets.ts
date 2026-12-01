@@ -89,7 +89,7 @@ export function mainStatus(choice: MainChoice, minComfy: string): string {
       return 'Every model ready'
   }
   const run = choice.running ? 'Running' : 'Stopped'
-  if (choice.state === 'ready') return `${run} · every model here`
+  if (choice.state === 'ready') return `${run} · all models installed`
   return `${run} · ${choice.missing} ${choice.missing === 1 ? 'model' : 'models'} missing`
 }
 

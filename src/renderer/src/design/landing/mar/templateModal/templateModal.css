@@ -1769,8 +1769,15 @@
   color: var(--tpl-ok);
 }
 .mar-tpl-main-needs {
+  border: 1px solid transparent;
   border-radius: 10px;
   background: var(--mad-fill);
+}
+.mar-tpl-main-needs.is-open {
+  border-color: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
+}
+:root .proto-ui.proto-ui.proto-ui .mar-tpl-main-needs.is-open .mar-tpl-main-needs-row {
+  border-radius: 9px 9px 0 0;
 }
 :root .proto-ui.proto-ui.proto-ui .mar-tpl-main-needs-row {
   display: flex;
@@ -1779,7 +1786,7 @@
   align-items: center;
   gap: 8px;
   padding: 0 12px;
-  border-radius: 10px;
+  border-radius: 9px;
   background: transparent;
   color: var(--color-base-foreground);
   font-size: 13px;
@@ -1797,9 +1804,6 @@
 .mar-tpl-main-needs-row .mar-tpl-total.is-muted {
   color: var(--color-muted-foreground);
 }
-.mar-tpl-main-needs-row .mar-tpl-state[data-m='installed'] {
-  color: var(--tpl-ok);
-}
 .mar-tpl-main-needs-row .mar-tpl-fold {
   margin-left: 0;
 }
@@ -1809,8 +1813,7 @@
 .mar-tpl-main-models {
   margin: 0;
   padding: 4px 12px;
-  border-radius: 0 0 10px 10px;
-  background: color-mix(in oklch, var(--color-base-foreground) 3%, var(--color-content-background));
+  border-top: 1px solid color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
   list-style: none;
 }
 .mar-tpl-main-models > li {
@@ -1872,45 +1875,11 @@
   font-size: 12px;
   line-height: 17px;
 }
-.mar-tpl-main-progress-wrap {
-  position: relative;
-  order: -2;
+
+:root .proto-ui.proto-ui.proto-ui .mar-tpl-main-confirm-x {
+  background: color-mix(in oklch, var(--color-base-foreground) 10%, var(--color-card-background));
+  color: var(--color-base-foreground);
 }
-.mar-tpl-main-progress {
-  position: relative;
-  height: 36px;
-  overflow: hidden;
-  border-radius: 10px;
-  background: color-mix(in oklch, var(--color-base-foreground) 45%, transparent);
-}
-.mar-tpl-main-progress-fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  background: color-mix(in oklch, var(--color-base-foreground) 86%, transparent);
-}
-.mar-tpl-main-progress-label {
-  position: relative;
-  display: grid;
-  height: 100%;
-  place-items: center;
-  color: var(--color-content-background);
-  font-size: 13px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-:root .proto-ui.proto-ui.proto-ui .mar-tpl-main-cancel {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  display: grid;
-  width: 28px;
-  height: 28px;
-  place-items: center;
-  padding: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--color-content-background);
-}
-:root .proto-ui.proto-ui.proto-ui .mar-tpl-main-cancel:hover {
-  background: rgb(0 0 0 / 0.12);
+:root .proto-ui.proto-ui.proto-ui .mar-tpl-main-confirm-x:hover {
+  background: color-mix(in oklch, var(--color-base-foreground) 16%, var(--color-card-background));
 }

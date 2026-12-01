@@ -577,7 +577,7 @@ function runFix(f: IssueFix): void {
   else buildMenu.value = true
 }
 function primaryRun(): void {
-  if (mainLook.value) mainPanel.value?.run()
+  if (mainLook.value) mainPanel.value?.runFromKey()
   else if (primaryFix.value) runFix(primaryFix.value)
   else confirm()
 }
@@ -873,7 +873,10 @@ function focusPicker(e: Event): void {
   e.preventDefault()
   void nextTick(() => {
     const el = content.value?.$el as HTMLElement | undefined
-    ;(el?.querySelector<HTMLElement>('[data-tpl-primary]:not(:disabled)') ?? el)?.focus({
+    const primary = mainLook.value
+      ? null
+      : el?.querySelector<HTMLElement>('[data-tpl-primary]:not(:disabled)')
+    ;(primary ?? el)?.focus({
       preventScroll: true,
       // Enter runs it; no ring until the keyboard moves.
       focusVisible: false
