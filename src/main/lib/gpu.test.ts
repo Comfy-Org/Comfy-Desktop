@@ -10,6 +10,8 @@ import {
   parseAmdSmiDriverVersion,
   parseRocmSmiDriverVersion,
   parseWmiDriverVersions,
+  parseVideoControllers,
+  vendorOfPnpId,
   checkLinuxAmdKfdAccess,
   type SystemGpuEntry
 } from './gpu'
@@ -192,6 +194,37 @@ describe('parseRocmSmiDriverVersion', () => {
   it('returns undefined when no driver version key is present', () => {
     expect(parseRocmSmiDriverVersion(JSON.stringify({ system: {} }))).toBeUndefined()
     expect(parseRocmSmiDriverVersion('not json')).toBeUndefined()
+  })
+})
+
+describe('parseVideoControllers', () => {
+  it('reads the name and PCI id of each controller, from an array or a single object', () => {
+    const pnp = 'PCI\\VEN_1002&DEV_67DF&SUBSYS_E3871DA2&REV_E7\\4&1'
+    expect(
+      parseVideoControllers(
+        JSON.stringify([
+          { Name: 'Radeon RX 580 Series', PNPDeviceID: pnp },
+          { Name: 'Missing id' },
+          null
+        ])
+      )
+    ).toEqual([{ name: 'Radeon RX 580 Series', pnpDeviceId: pnp }])
+    expect(parseVideoControllers(JSON.stringify({ Name: 'Solo', PNPDeviceID: 'X' }))).toEqual([
+      { name: 'Solo', pnpDeviceId: 'X' }
+    ])
+  })
+
+  it('returns nothing for malformed output', () => {
+    expect(parseVideoControllers('not json')).toEqual([])
+  })
+})
+
+describe('vendorOfPnpId', () => {
+  it('maps the PCI vendor id to the GPU vendor, in any case', () => {
+    expect(vendorOfPnpId('PCI\\VEN_10DE&DEV_2684')).toBe('nvidia')
+    expect(vendorOfPnpId('pci\\ven_1002&dev_1638')).toBe('amd')
+    expect(vendorOfPnpId('PCI\\VEN_8086&DEV_3E92')).toBe('intel')
+    expect(vendorOfPnpId('ROOT\\BasicDisplay\\0000')).toBeNull()
   })
 })
 

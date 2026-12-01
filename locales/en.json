@@ -911,7 +911,9 @@
     "publicBuildsMeta": "Public builds",
     "saveChanges": "Save changes",
     "discardChanges": "Discard",
-    "requiredSpace": "Needs about {size}"
+    "requiredSpace": "Needs about {size}",
+    "oldNvidiaDriverCpu": "Your NVIDIA driver ({driverVersion}) is too old for GPU acceleration, so ComfyUI will run on the CPU. Update the driver to {minimumVersion} or newer to use the GPU.",
+    "legacyGpuCpu": "{model} isn't supported for GPU acceleration, so ComfyUI will run on the CPU."
   },
   "templateQuit": {
     "title": "Template models are still downloading",
@@ -1733,7 +1735,8 @@
     "snapshotDiffNodes": "Custom nodes:",
     "snapshotDiffPackages": "Pip packages:",
     "snapshotDiffNoChanges": "No differences. Environment matches this snapshot.",
-    "snapshotNoFile": "No snapshot file specified."
+    "snapshotNoFile": "No snapshot file specified.",
+    "setupTorchForDriver": "Installing PyTorch {version} for your NVIDIA driver…"
   },
   "snapshots": {
     "emptyBody": "Snapshots are captured automatically when ComfyUI starts.",

@@ -911,7 +911,9 @@
     "publicBuildsMeta": "公共构建",
     "saveChanges": "保存更改",
     "discardChanges": "放弃",
-    "requiredSpace": "约需 {size}"
+    "requiredSpace": "约需 {size}",
+    "oldNvidiaDriverCpu": "你的 NVIDIA 驱动（{driverVersion}）版本过旧，无法使用 GPU 加速，ComfyUI 将在 CPU 上运行。请将驱动更新到 {minimumVersion} 或更高版本以使用 GPU。",
+    "legacyGpuCpu": "{model} 不支持 GPU 加速，ComfyUI 将在 CPU 上运行。"
   },
   "templateQuit": {
     "title": "模板模型仍在下载",
@@ -1733,7 +1735,8 @@
     "snapshotDiffNodes": "自定义节点：",
     "snapshotDiffPackages": "Pip 包：",
     "snapshotDiffNoChanges": "没有差异——环境与此快照匹配。",
-    "snapshotNoFile": "未指定快照文件。"
+    "snapshotNoFile": "未指定快照文件。",
+    "setupTorchForDriver": "正在为你的 NVIDIA 驱动安装 PyTorch {version}…"
   },
   "snapshots": {
     "emptyBody": "ComfyUI 启动时会自动捕获快照。",

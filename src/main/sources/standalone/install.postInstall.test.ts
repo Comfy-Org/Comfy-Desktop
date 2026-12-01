@@ -38,10 +38,19 @@ vi.mock('../../lib/comfyui-releases', () => ({
   fetchLatestRelease: vi.fn(async () => ({ tag_name: 'v0.44.0' }))
 }))
 vi.mock('./updateOrchestrator', () => ({ runComfyUIUpdate: vi.fn() }))
+vi.mock('./gpuFallback', () => ({ torchStackForNvidiaDriver: vi.fn(async () => null) }))
+vi.mock('./torchStackTransaction', () => ({
+  preparePipStack: vi.fn((packages: unknown, entry: unknown) => ({ kind: 'pip', packages, entry })),
+  applyTorchStackTransaction: vi.fn(async () => ({ ok: true, message: '' }))
+}))
 
 import { postInstall } from './install'
 import { runComfyUIUpdate } from './updateOrchestrator'
 import { emit } from '../../lib/telemetry'
+import { saveSnapshot } from '../../lib/snapshots'
+import { torchStackForNvidiaDriver } from './gpuFallback'
+import { applyTorchStackTransaction } from './torchStackTransaction'
+import type { TorchStackEntry } from './torchStackCatalog'
 import type { InstallationRecord } from '../../installations'
 
 describe('standalone postInstall ComfyUI update', () => {
@@ -156,5 +165,90 @@ describe('standalone postInstall ComfyUI update', () => {
 
     expect(progress.at(-1)).toEqual(['update', { percent: 100, status: 'common.done' }])
     expect(depsSyncRows()).toEqual(['start', 'end'])
+  })
+})
+
+describe('standalone postInstall PyTorch for an older NVIDIA driver', () => {
+  let root: string
+  let installation: InstallationRecord
+  const cu128 = {
+    stackId: 'index:cu128:2.11.0+cu128',
+    packages: { torch: '2.11.0+cu128' }
+  } as unknown as TorchStackEntry
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(torchStackForNvidiaDriver).mockResolvedValue(null)
+    vi.mocked(applyTorchStackTransaction).mockResolvedValue({ ok: true, message: '' })
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'standalone-driver-'))
+    const site =
+      process.platform === 'win32'
+        ? path.join('Lib', 'site-packages')
+        : path.join('lib', 'python3.12', 'site-packages')
+    fs.mkdirSync(path.join(root, 'standalone-env', site), { recursive: true })
+    fs.mkdirSync(path.join(root, 'ComfyUI', '.venv', site), { recursive: true })
+    installation = {
+      id: 'inst-1',
+      installPath: root,
+      variant: 'win-nvidia'
+    } as unknown as InstallationRecord
+  })
+
+  afterEach(() => {
+    fs.rmSync(root, { recursive: true, force: true })
+  })
+
+  const run = async (): Promise<string> => {
+    let output = ''
+    await postInstall(installation, {
+      sendProgress: () => {},
+      sendOutput: (text) => {
+        output += text
+      },
+      update: async () => {}
+    })
+    return output
+  }
+
+  const fallbackRows = (): unknown[] =>
+    vi
+      .mocked(emit)
+      .mock.calls.map(([, props]) => props as Record<string, unknown>)
+      .filter((p) => p.phase === 'torch_driver_fallback')
+      .map((p) => p.status)
+
+  it('installs the PyTorch the driver can run before the first snapshot records it', async () => {
+    vi.mocked(torchStackForNvidiaDriver).mockResolvedValue(cu128)
+
+    const output = await run()
+
+    expect(applyTorchStackTransaction).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'inst-1' }),
+      { kind: 'pip', packages: cu128.packages, entry: cu128 },
+      expect.anything()
+    )
+    expect(output).toContain('[setup] standalone.setupTorchForDriver')
+    expect(vi.mocked(saveSnapshot).mock.calls[0]![1]).toMatchObject({
+      lastVerifiedTorchStack: cu128
+    })
+    expect(fallbackRows()).toEqual(['start', 'end'])
+  })
+
+  it('keeps the bundled PyTorch and finishes the install when the switch fails', async () => {
+    vi.mocked(torchStackForNvidiaDriver).mockResolvedValue(cu128)
+    vi.mocked(applyTorchStackTransaction).mockResolvedValue({ ok: false, message: 'pip exited 1' })
+
+    const output = await run()
+
+    expect(output).toContain('[setup] Kept the bundled PyTorch: pip exited 1')
+    expect(vi.mocked(saveSnapshot).mock.calls[0]![1]).not.toHaveProperty('lastVerifiedTorchStack')
+    expect(fallbackRows()).toEqual(['start', 'error'])
+  })
+
+  it('leaves PyTorch alone when the driver runs the bundled build', async () => {
+    await run()
+
+    expect(applyTorchStackTransaction).not.toHaveBeenCalled()
+    expect(fallbackRows()).toEqual([])
   })
 })
