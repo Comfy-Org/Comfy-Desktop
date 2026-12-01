@@ -33,13 +33,6 @@ vi.mock('../stores/progressStore', () => ({
   })
 }))
 
-const installationState = vi.hoisted(() => ({
-  installations: [] as { id: string; name: string }[]
-}))
-vi.mock('../stores/installationStore', () => ({
-  useInstallationStore: () => installationState
-}))
-
 const mockCancelOperation = vi.hoisted(() => vi.fn())
 ;(window as unknown as { api: { cancelOperation: typeof mockCancelOperation } }).api = {
   cancelOperation: mockCancelOperation
@@ -56,7 +49,6 @@ describe('useActionGuard.checkBeforeAction', () => {
     sessionState.stopping.clear()
     sessionState.running.clear()
     progressState.info.clear()
-    installationState.installations = []
     mockConfirm.mockReset()
     mockCancelOperation.mockReset()
   })
@@ -119,12 +111,11 @@ describe('useActionGuard.checkBeforeAction', () => {
   })
 
   it('names the build and says it is starting when Open is clicked again during a start', async () => {
-    installationState.installations = [{ id: INSTALL_ID, name: 'Video Lab' }]
     sessionState.launching.add(INSTALL_ID)
     sessionState.activeSessions.set(INSTALL_ID, { label: 'Starting ComfyUI' })
     mockConfirm.mockResolvedValue(false)
 
-    await useActionGuard().checkBeforeAction(INSTALL_ID, 'Open')
+    await useActionGuard().checkBeforeAction({ id: INSTALL_ID, name: 'Video Lab' }, 'Open')
 
     expect(mockConfirm).toHaveBeenCalledWith({
       title: 'Open',
@@ -134,11 +125,10 @@ describe('useActionGuard.checkBeforeAction', () => {
   })
 
   it('names the build and the operation when something else is in progress', async () => {
-    installationState.installations = [{ id: INSTALL_ID, name: 'Video Lab' }]
     sessionState.activeSessions.set(INSTALL_ID, { label: 'Updating ComfyUI' })
     mockConfirm.mockResolvedValue(false)
 
-    await useActionGuard().checkBeforeAction(INSTALL_ID, 'Open')
+    await useActionGuard().checkBeforeAction({ id: INSTALL_ID, name: 'Video Lab' }, 'Open')
 
     expect(mockConfirm).toHaveBeenCalledWith({
       title: 'Open',

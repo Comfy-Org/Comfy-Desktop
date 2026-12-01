@@ -1,17 +1,20 @@
 import { useI18n } from 'vue-i18n'
 import { useSessionStore } from '../stores/sessionStore'
 import { useProgressStore } from '../stores/progressStore'
-import { useInstallationStore } from '../stores/installationStore'
 import { useModal } from './useModal'
 
 export function useActionGuard() {
   const { t } = useI18n()
   const sessionStore = useSessionStore()
   const progressStore = useProgressStore()
-  const installationStore = useInstallationStore()
   const modal = useModal()
 
-  async function checkBeforeAction(installationId: string, actionLabel: string): Promise<boolean> {
+  async function checkBeforeAction(
+    target: string | { id: string; name: string },
+    actionLabel: string
+  ): Promise<boolean> {
+    const installationId = typeof target === 'string' ? target : target.id
+    const name = typeof target === 'string' ? undefined : target.name
     const activeSession = sessionStore.activeSessions.get(installationId)
     const isBusy =
       sessionStore.isLaunching(installationId) ||
@@ -19,7 +22,6 @@ export function useActionGuard() {
       progressStore.getProgressInfo(installationId) !== null
     if (isBusy) {
       const operation = activeSession?.label || t('running.title')
-      const name = installationStore.installations.find((i) => i.id === installationId)?.name
       const starting = sessionStore.isLaunching(installationId)
       const message = !name
         ? t('errors.operationInProgress', { operation })
