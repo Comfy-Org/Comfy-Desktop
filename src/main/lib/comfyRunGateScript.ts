@@ -106,8 +106,8 @@ const RUN_GATE_JS =
   `      try {\n` +
   `        files = filesUsed((await app.graphToPrompt()).output, pending);\n` +
   `      } catch (_) {}\n` +
-  `      if (request !== gate.requests || activeWorkflow(app) !== workflow) return false;\n` +
   `      if (files.length === 0) return original.apply(self, args);\n` +
+  `      if (request !== gate.requests || activeWorkflow(app) !== workflow) return false;\n` +
   `      gate.held = {\n` +
   `        files: files,\n` +
   `        workflow: workflow,\n` +

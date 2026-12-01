@@ -192,6 +192,20 @@ describe('runGateScript', () => {
     expect(comfy.toast.loading).not.toHaveBeenCalled()
   })
 
+  it('lets two quick runs through when neither uses a downloading model', async () => {
+    const comfy = comfyWindow({ output: {} })
+    const reads: Array<(prompt: unknown) => void> = []
+    comfy.app.graphToPrompt = () => new Promise((resolve) => reads.push(resolve))
+    push(gate(['lora.safetensors']))
+
+    const first = comfy.app.queuePrompt(0, 1)
+    const second = comfy.app.queuePrompt(0, 1)
+    for (const read of reads) read({ output: {} })
+
+    expect(await Promise.all([first, second])).toEqual([true, true])
+    expect(comfy.queued).toHaveBeenCalledTimes(2)
+  })
+
   it('runs at once when the download finished while the graph was being read', async () => {
     const comfy = comfyWindow()
     let readGraph: (prompt: unknown) => void = () => {}
