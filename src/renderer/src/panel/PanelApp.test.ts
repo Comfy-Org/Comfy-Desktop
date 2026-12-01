@@ -1877,10 +1877,10 @@ describe('PanelApp', () => {
       'Upscale 4x is still making something. 3 other apps are already running, so switching stops it.'
     )
     expect(dialogButton('base-alert-action')!.textContent?.trim()).toBe('Switch')
-    expect(dialogButton('base-alert-cancel')!.textContent?.trim()).toBe('Stay')
+    expect(dialogButton('base-alert-cancel')).toBeNull()
     expect(wrapper.get('[data-testid="app-page-host"]').attributes('aria-label')).toBe('Upscale 4x')
 
-    dialogButton('base-alert-cancel')!.click()
+    dialogButton('base-alert-close-icon')!.click()
     await vi.waitFor(() => expect(dialogButton('base-alert-action')).toBeNull())
     expect(wrapper.get('[data-testid="app-page-host"]').attributes('aria-label')).toBe('Upscale 4x')
 
@@ -1914,9 +1914,9 @@ describe('PanelApp', () => {
     await wrapper.get('[data-testid="app-sidebar-apps"]').trigger('click')
     await flushPromises()
     await wrapper.get('[data-testid="app-card-cutout"]').trigger('click')
-    await vi.waitFor(() => expect(dialogButton('base-alert-cancel')).not.toBeNull())
+    await vi.waitFor(() => expect(dialogButton('base-alert-close-icon')).not.toBeNull())
     expect(window.api.appSwitchStopsRun).toHaveBeenLastCalledWith('cutout')
-    dialogButton('base-alert-cancel')!.click()
+    dialogButton('base-alert-close-icon')!.click()
     await flushPromises()
     expect(wrapper.find('[data-testid="app-page-host"]').exists()).toBe(false)
 
@@ -1924,8 +1924,8 @@ describe('PanelApp', () => {
     await flushPromises()
     await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
     await wrapper.get('[data-testid="home-carousel-card"][aria-current="true"]').trigger('click')
-    await vi.waitFor(() => expect(dialogButton('base-alert-cancel')).not.toBeNull())
-    dialogButton('base-alert-cancel')!.click()
+    await vi.waitFor(() => expect(dialogButton('base-alert-close-icon')).not.toBeNull())
+    dialogButton('base-alert-close-icon')!.click()
     await flushPromises()
     expect(wrapper.find('[data-testid="app-page-host"]').exists()).toBe(false)
   })
@@ -1973,9 +1973,9 @@ describe('PanelApp', () => {
       document.querySelector<HTMLElement>(`[data-testid="${testId}"]`)
 
     mockState.openRunningAppCallbacks.forEach((cb) => cb('cutout'))
-    await vi.waitFor(() => expect(dialogButton('base-alert-cancel')).not.toBeNull())
+    await vi.waitFor(() => expect(dialogButton('base-alert-close-icon')).not.toBeNull())
     expect(wrapper.find('.panel-comfy-lifecycle').exists()).toBe(true)
-    dialogButton('base-alert-cancel')!.click()
+    dialogButton('base-alert-close-icon')!.click()
     await flushPromises()
 
     expect(wrapper.find('.panel-comfy-lifecycle').exists()).toBe(true)
@@ -5309,7 +5309,7 @@ describe('PanelApp', () => {
       expect(document.body.textContent).toContain('Close anyway?')
       expect(document.body.textContent).toContain('Remove Background is still making something.')
       expect(dialogButton('base-alert-action')!.textContent?.trim()).toBe('Close')
-      dialogButton('base-alert-cancel')!.click()
+      dialogButton('base-alert-close-icon')!.click()
       await flushPromises()
 
       expect(window.api.respondCloseRequest).toHaveBeenCalledWith({

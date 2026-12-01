@@ -381,8 +381,7 @@ async function confirmDownloadThenRun(): Promise<void> {
         { count: choice.missing.length, name: choice.build.name },
         choice.missing.length
       ),
-      confirmLabel: t('workflowLaunch.confirmDownload.confirm'),
-      showCancel: false
+      confirmLabel: t('workflowLaunch.confirmDownload.confirm')
     })
     if (answer === 'primary') run()
   } finally {

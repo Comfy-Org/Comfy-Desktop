@@ -54,16 +54,16 @@ describe('system modal page', () => {
     await nextTick()
 
     await expect.element(page.getByRole('alertdialog', { name: 'Close window' })).toBeVisible()
-    await expect.element(page.getByRole('button', { name: 'Cancel' })).toBeVisible()
+    await expect.element(page.getByRole('button', { name: 'Close', exact: true })).toBeVisible()
     expect(bridge.notifyRendered).toHaveBeenCalled()
     expect(bridge.notifyRenderFailed).not.toHaveBeenCalled()
   })
 
-  it('answers cancel when Cancel is pressed and confirm when Close window is pressed', async () => {
+  it('answers cancel when the × is pressed and confirm when Close window is pressed', async () => {
     const { bridge, show } = mountModalPage()
 
     show(CLOSE_WINDOW_SPEC)
-    await page.getByRole('button', { name: 'Cancel' }).click()
+    await page.getByRole('button', { name: 'Close', exact: true }).click()
     show({ ...CLOSE_WINDOW_SPEC, id: 'close-window-2' })
     await page
       .getByRole('alertdialog')
