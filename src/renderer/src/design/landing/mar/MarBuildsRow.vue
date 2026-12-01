@@ -105,11 +105,11 @@ const filled = computed(() => shown.value.length + (cardInBuilds.value ? 1 : 0))
 const canAdd = computed(() => machine.value && !installPending.value)
 const rowHasRoom = computed(() => filled.value < ROW_SLOTS)
 const newTile = computed(() =>
-  can.value.onboarding ? canAdd.value && rowHasRoom.value : offerNew.value
+  can.value.onboarding && !can.value.v1 ? canAdd.value && rowHasRoom.value : offerNew.value
 )
 const tileFitsNarrow = computed(() => filled.value < NARROW_SLOTS)
 const addButton = computed(() => {
-  if (!can.value.onboarding || !canAdd.value) return 'never'
+  if (!can.value.onboarding || can.value.v1 || !canAdd.value) return 'never'
   if (!rowHasRoom.value) return 'always'
   return tileFitsNarrow.value ? 'never' : 'narrow'
 })
@@ -122,6 +122,7 @@ const count = computed(() => Math.min(ROW_SLOTS, filled.value + (newTile.value ?
       v-if="can.onboarding"
       title="Builds"
       link-tip="All builds"
+      :see-all="can.v1 ? 'All builds' : ''"
       add-label="New build"
       add-anchor="new-build"
       :add="addButton"
@@ -170,7 +171,7 @@ const count = computed(() => Math.min(ROW_SLOTS, filled.value + (newTile.value ?
             v-if="newTile"
             type="button"
             class="mbr-card mbr-tile mbr-new"
-            :class="!tileFitsNarrow && can.onboarding && 'is-wide-only'"
+            :class="!tileFitsNarrow && can.onboarding && !can.v1 && 'is-wide-only'"
             data-home-tour="new-build"
             style="--h: 220"
             @click="hostActions.newInstance()"

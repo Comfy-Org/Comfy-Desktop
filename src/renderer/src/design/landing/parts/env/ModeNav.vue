@@ -2,6 +2,7 @@
 import { computed, type Component } from 'vue'
 import {
   AppWindow,
+  ArrowRight,
   BookOpen,
   Boxes,
   Cloud,
@@ -11,6 +12,7 @@ import {
   KeyRound,
   Laptop,
   LayoutDashboard,
+  Plus,
   Rocket,
   ScrollText,
   Search,
@@ -22,7 +24,16 @@ import { ComfyAssets } from '../../mar/icons/comfyIcons'
 import Button from '../../ui/Button.vue'
 import Tooltip from '../../ui/Tooltip.vue'
 import { cn } from '../../ui/cn'
-import { go, isNewUser, proto, recentInstances, toast, type Mode, type Page } from '../../useProto'
+import {
+  go,
+  hostActions,
+  isNewUser,
+  proto,
+  recentInstances,
+  toast,
+  type Mode,
+  type Page
+} from '../../useProto'
 import { envStatus } from './env'
 import { stateOf } from '../../mar/build/buildFacts'
 import { uninstalled } from '../../mar/build/homeRun'
@@ -260,7 +271,46 @@ function open(i: Item): void {
         class="mx-3 mt-2 mb-1.75 h-px shrink-0 bg-[color-mix(in_oklch,var(--color-base-foreground)_8%,transparent)]"
       />
       <div class="flex flex-col gap-1" data-testid="sidebar-builds-group">
-        <Tooltip content="Builds" side="right" :delay="RAIL_TOOLTIP_DELAY_MS" :disabled="!railOn">
+        <div
+          v-if="can.v1 && !railOn"
+          class="mt-5.5 flex h-6.5 shrink-0 items-center justify-between pr-1 pl-3"
+        >
+          <button
+            type="button"
+            class="group/title -ml-1.5 inline-flex h-5.5 items-center gap-1.25 rounded-md px-1.5 text-ui font-medium tracking-wider text-subtle-foreground uppercase outline-none hover:text-base-foreground focus-visible:text-base-foreground aria-[current=page]:text-base-foreground"
+            :aria-current="buildsActive ? 'page' : undefined"
+            data-home-tour="all-builds"
+            @click="open({ page: 'environments', label: 'Builds', icon: Server })"
+            @contextmenu="openPageMenu($event, 'Builds')"
+          >
+            Builds
+            <ArrowRight
+              :size="12"
+              :stroke-width="2.25"
+              class="-translate-x-0.5 opacity-35 transition-[opacity,translate] duration-200 ease-out group-hover/title:translate-x-0 group-hover/title:opacity-100 group-aria-[current=page]/title:translate-x-0 group-aria-[current=page]/title:opacity-100 motion-reduce:transition-none"
+              aria-hidden="true"
+            />
+          </button>
+          <Tooltip content="New build" side="right">
+            <Button
+              variant="ghost"
+              size="icon"
+              class="size-6 rounded-md p-0 text-muted-foreground hover:text-base-foreground"
+              aria-label="New build"
+              data-home-tour="new-build"
+              @click="hostActions.newInstance()"
+            >
+              <Plus :size="14" aria-hidden="true" />
+            </Button>
+          </Tooltip>
+        </div>
+        <Tooltip
+          v-else
+          content="Builds"
+          side="right"
+          :delay="RAIL_TOOLTIP_DELAY_MS"
+          :disabled="!railOn"
+        >
           <Button
             variant="ghost"
             :aria-current="buildsActive ? 'page' : undefined"
@@ -291,7 +341,9 @@ function open(i: Item): void {
             :aria-current="buildRowActive(b.page) ? 'page' : undefined"
             :class="
               cn(
-                'h-7 w-full justify-start gap-2.5 px-3 text-[12.5px]/5 font-normal text-subtle-foreground',
+                can.v1
+                  ? 'h-8 w-full justify-start gap-2.5 px-3 text-ui font-normal'
+                  : 'h-7 w-full justify-start gap-2.5 px-3 text-[12.5px]/5 font-normal text-subtle-foreground',
                 buildRowActive(b.page) && 'bg-secondary-background-hover text-base-foreground'
               )
             "

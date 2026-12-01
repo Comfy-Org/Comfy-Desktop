@@ -3,6 +3,7 @@ import { LogIn } from 'lucide-vue-next'
 import ComfyCLogo from '../../../../components/icons/ComfyCLogo.vue'
 import Button from '../../ui/Button.vue'
 import { hostActions } from '../../useProto'
+import { can } from '../../milestones'
 import { browserSignIn, SIGN_IN_COPY } from '../signIn/browserSignIn'
 
 const {
@@ -23,7 +24,13 @@ function logIn(event: MouseEvent): void {
     <div class="mar-corner-text">
       <p class="font-medium text-base-foreground">{{ SIGN_IN_COPY.title }}</p>
       <p class="text-subtle-foreground" aria-live="polite" data-testid="sidebar-signin-body">
-        {{ browserSignIn.pending ? SIGN_IN_COPY.waiting : SIGN_IN_COPY.body }}
+        {{
+          browserSignIn.pending
+            ? SIGN_IN_COPY.waiting
+            : can.v1
+              ? SIGN_IN_COPY.bodyV1
+              : SIGN_IN_COPY.body
+        }}
       </p>
       <p v-if="note" class="mt-1.5 text-muted-foreground">{{ note }}</p>
     </div>
