@@ -134,15 +134,15 @@ async function pickCopyPrompt(): Promise<void> {
     :open="target !== null"
     :aria-label="t('devPlatform.deployToCloud.title')"
     data-testid="deploy-to-cloud-dialog"
-    overlay-class="deploy-to-cloud-overlay fixed inset-0 z-[1000] grid place-items-center bg-black/70 px-[clamp(16px,4vw,48px)] py-[clamp(32px,6vh,72px)]"
-    content-class="deploy-to-cloud-panel relative flex w-[min(600px,100%)] max-h-full min-w-80 flex-col overflow-visible rounded-panel border border-solid border-border bg-neutral-800 px-5 pt-5 pb-4 text-neutral-100 shadow-[var(--modal-surface-shadow)]"
+    overlay-class="deploy-to-cloud-overlay fixed inset-0 z-[1000] grid place-items-center bg-[var(--overlay-bg-heavy)] px-[clamp(16px,4vw,48px)] py-[clamp(32px,6vh,72px)]"
+    content-class="deploy-to-cloud-panel relative flex w-[min(600px,100%)] max-h-full min-w-80 flex-col overflow-visible rounded-panel border border-solid border-border bg-[var(--modal-surface-bg)] px-5 pt-5 pb-4 text-foreground shadow-[var(--modal-surface-shadow)]"
     @close="close"
   >
     <Button
       type="button"
       variant="muted-textonly"
       size="icon"
-      class="deploy-to-cloud-close absolute top-0 -right-12 z-2 size-9 rounded-full modal-close-fill [--modal-close-card:var(--color-neutral-800)] text-white hover:text-white max-[860px]:top-3 max-[860px]:right-3"
+      class="deploy-to-cloud-close absolute top-0 -right-12 z-2 size-9 rounded-full modal-close-fill [--modal-close-card:var(--modal-surface-bg)] text-foreground hover:text-foreground max-[860px]:top-3 max-[860px]:right-3"
       :aria-label="t('common.close')"
       data-testid="deploy-to-cloud-close"
       @click="close"
@@ -161,13 +161,15 @@ async function pickCopyPrompt(): Promise<void> {
           play: t('devPlatform.deployToCloud.play'),
           pause: t('devPlatform.deployToCloud.pause')
         }"
-        class="deploy-to-cloud-video mb-5 aspect-video w-full rounded-lg bg-black object-cover"
+        class="deploy-to-cloud-video mb-5 aspect-video w-full rounded-lg bg-window-background object-cover"
         data-testid="deploy-to-cloud-video"
       >
         <template #fallback>
-          <div class="mb-5 grid aspect-video w-full place-items-center rounded-lg bg-black">
+          <div
+            class="mb-5 grid aspect-video w-full place-items-center rounded-lg bg-window-background"
+          >
             <span
-              class="grid size-16 place-items-center rounded-full border border-solid border-white/30 bg-white/10"
+              class="grid size-16 place-items-center rounded-full border border-solid border-foreground/30 bg-accent"
               aria-hidden="true"
             >
               <Play :size="24" />
@@ -196,7 +198,7 @@ async function pickCopyPrompt(): Promise<void> {
       </div>
     </div>
     <footer
-      class="deploy-to-cloud-footer -mx-5 flex flex-wrap items-center justify-end gap-2 border-t border-solid border-neutral-100/8 px-5 pt-4"
+      class="deploy-to-cloud-footer -mx-5 flex flex-wrap items-center justify-end gap-2 border-t border-solid border-border px-5 pt-4"
     >
       <a
         :href="DOCS_URL"
