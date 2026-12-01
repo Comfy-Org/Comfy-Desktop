@@ -152,6 +152,7 @@ export const useSessionStore = defineStore('session', () => {
         launchingInstances.delete(data.installationId)
         runningInstances.set(data.installationId, data)
         errorInstances.delete(data.installationId)
+        clearStoppingState(data.installationId)
       }),
       window.api.onInstanceStopped((data: { installationId: string }) => {
         runningInstances.delete(data.installationId)

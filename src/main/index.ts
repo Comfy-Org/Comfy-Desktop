@@ -1353,7 +1353,8 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
             })
             triggerPickerSnapshotBroadcast()
             try {
-              await stopRunning(installationId)
+              if (!(await stopRunning(installationId)))
+                throw new Error(i18n.t('errors.stopRequired'))
             } catch (err) {
               _activeOperationStatus.set(installationId, {
                 status: '',

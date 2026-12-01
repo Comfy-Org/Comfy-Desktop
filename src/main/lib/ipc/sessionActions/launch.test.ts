@@ -6031,9 +6031,9 @@ describe('prior ComfyUI process handling at launch', () => {
       {
         by: "Home's Cancel",
         id: 'model-restart-home-cancel',
-        stop: (id: string): Promise<void> => {
+        stop: async (id: string): Promise<void> => {
           _operationAborts.get(id)?.abort()
-          return stopRunning(id)
+          await stopRunning(id)
         }
       },
       {

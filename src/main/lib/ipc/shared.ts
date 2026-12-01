@@ -1050,15 +1050,19 @@ export function _removeSession(installationId: string, crashed = false): void {
   sessionLifecycleEvents.emit('changed', crashed ? installationId : undefined)
 }
 
-export function _getPublicSessions(): Record<string, unknown>[] {
-  return Array.from(_runningSessions.entries()).map(([id, s]) => ({
+function publicSession(id: string, s: SessionInfo): Record<string, unknown> {
+  return {
     installationId: id,
     port: s.port,
     url: s.url,
     mode: s.mode,
     installationName: s.installationName,
     startedAt: s.startedAt
-  }))
+  }
+}
+
+export function _getPublicSessions(): Record<string, unknown>[] {
+  return Array.from(_runningSessions.entries()).map(([id, s]) => publicSession(id, s))
 }
 
 export function hasRunningSessionForInstallation(installationId: string): boolean {
@@ -1409,10 +1413,10 @@ export function makeSendOutput(
 export async function stopRunning(
   installationId?: string,
   onEnterStopping?: (info: { installationId: string }) => void
-): Promise<void> {
+): Promise<boolean> {
   if (installationId) {
     const session = _runningSessions.get(installationId)
-    if (!session) return
+    if (!session) return true
     _activeLaunches.get(installationId)?.abort.abort()
     _stoppingInstallationIds.add(installationId)
     _broadcastToRenderer('instance-stopping', { installationId })
@@ -1421,13 +1425,19 @@ export async function stopRunning(
     markStopRequested(installationId)
     _runningSessions.delete(installationId)
     markSessionStopped(installationId, session)
-    if (session.proc && !session.proc.killed) {
-      await killProcessTree(session.proc)
-    }
+    const exited =
+      !session.proc || session.proc.killed || (await killProcessTree(session.proc)).exited
     flushOperationOutput(installationId)
     _stoppingInstallationIds.delete(installationId)
+    if (!exited) {
+      _runningSessions.set(installationId, session)
+      _broadcastToRenderer('instance-started', publicSession(installationId, session))
+      sessionLifecycleEvents.emit('changed')
+      return false
+    }
     _broadcastToRenderer('instance-stopped', { installationId })
     sessionLifecycleEvents.emit('changed')
+    return true
   } else {
     const sessions = [..._runningSessions.entries()]
     for (const [id] of sessions) {
@@ -1457,6 +1467,7 @@ export async function stopRunning(
       _broadcastToRenderer('instance-stopped', { installationId: id })
     }
     if (sessions.length > 0) sessionLifecycleEvents.emit('changed')
+    return true
   }
 }
 
