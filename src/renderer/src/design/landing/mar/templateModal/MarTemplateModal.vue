@@ -1774,6 +1774,7 @@ const savedMeta = computed<SavedMeta | undefined>(() => {
           :primary-label="m3Label"
           :primary-disabled="!primaryFix && (!selected || selected.disabled)"
           :progress="progress"
+          :build="shown?.inst"
           @open="m3Primary"
           @download="m3DownloadNow"
           @download-all="m3DownloadMissing"
@@ -1781,40 +1782,28 @@ const savedMeta = computed<SavedMeta | undefined>(() => {
           @share="share"
         >
           <template #picker>
-            <div v-if="shown" class="mad-pick mar-tpl3-picker" data-tpl-m3-picker>
-              <MarBuildSelect
-                :selected-id="shown.inst.id"
-                :hint="m3Hint"
-                :blocked="m3Blocked"
-                :disabled="phase === 'busy'"
-                side="top"
-                @pick="m3Pick"
-              >
-                <template #trigger="{ open: menuOpen }">
-                  <button
-                    type="button"
-                    class="mar-tpl-on"
-                    :data-s="shown.state"
-                    :aria-label="`Opens in ${shown.inst.name}. Change build`"
-                    :aria-expanded="menuOpen"
-                    data-tpl-check="build"
-                  >
-                    <span class="mar-tpl-glyph">
-                      <LocationIcon
-                        :kind="shown.inst.kind === 'cloud' ? 'cloud' : 'local'"
-                        :size="18"
-                      />
-                      <i v-if="shown.inst.state === 'running' && !shown.disabled" />
-                    </span>
-                    <span class="mar-tpl-row-text">
-                      <span class="mar-tpl-row-name">{{ shown.inst.name }}</span>
-                      <span class="mar-tpl-row-status">{{ buildSub }}</span>
-                    </span>
-                    <ChevronDown :size="14" class="mar-tpl-chev" />
-                  </button>
-                </template>
-              </MarBuildSelect>
-            </div>
+            <MarBuildSelect
+              v-if="shown"
+              :selected-id="shown.inst.id"
+              :hint="m3Hint"
+              :blocked="m3Blocked"
+              :disabled="phase === 'busy'"
+              side="top"
+              align="end"
+              @pick="m3Pick"
+            >
+              <template #trigger>
+                <button
+                  type="button"
+                  class="mar-split-more"
+                  :aria-label="`Opens in ${shown.inst.name}. Change build`"
+                  data-tpl-check="build"
+                  data-tpl-m3-picker
+                >
+                  <ChevronDown :size="14" />
+                </button>
+              </template>
+            </MarBuildSelect>
           </template>
         </TplM3Panel>
         <aside v-else class="mad-side" aria-label="Workflow details">

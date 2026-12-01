@@ -6,7 +6,9 @@ import {
   BookOpen,
   ChevronDown,
   CircleCheck,
+  Cloud,
   CloudCheck,
+  Laptop,
   Link2,
   Scale,
   X
@@ -15,7 +17,8 @@ import { DialogClose, DialogDescription, DialogTitle } from 'reka-ui'
 import ComfyCLogo from '../../../../components/icons/ComfyCLogo.vue'
 import Tooltip from '../../ui/Tooltip.vue'
 import { ComfyModel } from '../icons/comfyIcons'
-import type { Template } from '../../mock'
+import type { ProtoInstance, Template } from '../../mock'
+import MarSplitButton from '../pages/MarSplitButton.vue'
 import type { CheckTone } from './checkTone'
 import { CHECK_ICONS } from './checkTone'
 import { INPUT_ICONS } from './tplInputs'
@@ -44,6 +47,7 @@ const props = defineProps<{
   primaryLabel: string
   primaryDisabled: boolean
   progress: number
+  build?: ProtoInstance
 }>()
 const emit = defineEmits<{
   open: []
@@ -71,13 +75,17 @@ watch(
 
 const PENDING: ModelMark[] = ['missing', 'downloading']
 const pending = computed(() => props.models.filter((m) => PENDING.includes(m.mark)).length)
+const MODELS_OPEN_MAX = 8
 const modelsOpen = ref(true)
 watch(
-  [() => props.template.id, () => pending.value > 0],
-  ([, hasPending]) => {
-    modelsOpen.value = hasPending
+  () => props.template.id,
+  () => {
+    modelsOpen.value = props.models.length <= MODELS_OPEN_MAX
   },
   { immediate: true }
+)
+const openSuffix = computed(() =>
+  props.build && props.primaryLabel === 'Open' ? `on ${props.build.name}` : undefined
 )
 const allCloud = computed(
   () => props.models.length > 0 && props.models.every((m) => m.mark === 'cloud')
@@ -86,7 +94,8 @@ const allInstalled = computed(
   () => props.models.length > 0 && props.models.every((m) => m.mark === 'installed')
 )
 const missing = computed(() => props.models.filter((m) => m.mark === 'missing').length)
-const caption = computed(() => (pending.value ? props.modelsNote : ''))
+const pendingNote = computed(() => (pending.value ? props.modelsNote : ''))
+const openTip = computed(() => pendingNote.value || `${props.primaryLabel} (Enter)`)
 const downloading = computed(() => props.models.filter((m) => m.mark === 'downloading').length)
 const modelsState = computed(() => {
   if (allCloud.value) return 'Nothing to download'
@@ -340,43 +349,39 @@ const compactUses = (uses: string): string => {
     </div>
 
     <footer class="mar-tpl3-foot">
-      <div class="mar-tpl3-run" :class="issue && 'has-issue'">
-        <slot name="picker" />
-        <div
-          v-if="issue"
-          class="mar-tpl3-flag"
-          :data-tone="issue.tone"
-          role="status"
-          data-tpl-status
+      <div v-if="issue" class="mar-tpl3-flag" :data-tone="issue.tone" role="status" data-tpl-status>
+        <component :is="CHECK_ICONS[issue.tone]" :size="14" class="mar-tpl3-flag-icon" />
+        <span class="mar-tpl3-flag-text" :title="issue.text"
+          >{{ issue.short }}<span class="sr-only">. {{ issue.text }}</span></span
         >
-          <component :is="CHECK_ICONS[issue.tone]" :size="14" class="mar-tpl3-flag-icon" />
-          <span class="mar-tpl3-flag-text" :title="issue.text"
-            >{{ issue.short }}<span class="sr-only">. {{ issue.text }}</span></span
-          >
-          <button
-            v-if="issue.fix"
-            type="button"
-            class="mar-tpl3-flag-fix"
-            :aria-label="issue.fix"
-            :title="issue.fix"
-            data-tpl-fix
-            @click="emit('fix')"
-          >
-            {{ issue.fixShort ?? issue.fix }}
-          </button>
-        </div>
+        <button
+          v-if="issue.fix"
+          type="button"
+          class="mar-tpl3-flag-fix"
+          :aria-label="issue.fix"
+          :title="issue.fix"
+          data-tpl-fix
+          @click="emit('fix')"
+        >
+          {{ issue.fixShort ?? issue.fix }}
+        </button>
       </div>
-      <button
-        type="button"
-        class="mad-btn is-primary mar-tpl-go mar-tpl3-go"
-        data-tpl-primary
+      <MarSplitButton
+        class="mar-tpl3-split"
+        :label="primaryLabel"
+        :suffix="openSuffix"
+        :icon="build?.kind === 'cloud' ? Cloud : Laptop"
         :disabled="primaryDisabled"
+        menu-label="Choose the build to open"
+        :tooltip="openTip"
+        tooltip-side="top"
+        :description="pendingNote || undefined"
         :style="{ '--p': progress }"
-        @click="emit('open')"
+        data-tpl-primary
+        @run="emit('open')"
       >
-        <span>{{ primaryLabel }}</span>
-      </button>
-      <p v-if="caption" class="mar-tpl3-caption" data-tpl-m3-note>{{ caption }}</p>
+        <template v-if="$slots.picker" #more><slot name="picker" /></template>
+      </MarSplitButton>
     </footer>
   </aside>
 </template>
