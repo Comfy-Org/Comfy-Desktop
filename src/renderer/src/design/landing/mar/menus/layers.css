@@ -39,7 +39,7 @@
      never washes it out; the blur stays. */
   background-color: color-mix(
     in oklch,
-    color-mix(in oklch, var(--color-card-background) 80%, black) 86%,
+    color-mix(in oklch, var(--color-card-background) 80%, black) 93%,
     transparent
   );
   backdrop-filter: blur(32px) saturate(1.2);
@@ -48,7 +48,7 @@
   :is([role='menu'], [role='listbox'], [data-reka-popper-content-wrapper] > [role='dialog']) {
   background-color: color-mix(
     in oklch,
-    color-mix(in oklch, var(--color-base-foreground) 3%, var(--color-card-background)) 78%,
+    color-mix(in oklch, var(--color-base-foreground) 3%, var(--color-card-background)) 88%,
     transparent
   );
   backdrop-filter: blur(32px) saturate(1.6);
