@@ -10,6 +10,7 @@ import {
   isComfyPage,
   MARK_PAGE_STALE_SCRIPT,
   openGraphScript,
+  REFRESH_MODEL_LISTS_SCRIPT,
   openWorkflowScript,
   readOpenRequest,
   workflowName,
@@ -351,49 +352,7 @@ describe('the script that loads a saved graph into the ComfyUI page', () => {
     expect(calls).toEqual([[graph, true, true, 'fox (3)']])
   })
 
-  it('refreshes the model lists before loading when asked, so new downloads are listed', async () => {
-    const order: string[] = []
-    const context = page({
-      graph: {},
-      canvas: {},
-      loadApiJson: () => undefined,
-      refreshComboInNodes: async () => {
-        order.push('refresh')
-      },
-      loadGraphData: () => {
-        order.push('load')
-      }
-    })
-
-    expect(
-      await runInNewContext(openGraphScript(graph, 'fox', { refreshModels: true }), context)
-    ).toBe(true)
-    expect(order).toEqual(['refresh', 'load'])
-  })
-
-  it('still loads the graph when refreshing the model lists fails or is not offered', async () => {
-    const loads: unknown[] = []
-    const failing = page({
-      graph: {},
-      canvas: {},
-      loadApiJson: () => undefined,
-      refreshComboInNodes: () => Promise.reject(new Error('offline')),
-      loadGraphData: () => loads.push('failing')
-    })
-    const older = page({
-      graph: {},
-      canvas: {},
-      loadApiJson: () => undefined,
-      loadGraphData: () => loads.push('older')
-    })
-
-    const script = openGraphScript(graph, 'fox', { refreshModels: true })
-    expect(await runInNewContext(script, failing)).toBe(true)
-    expect(await runInNewContext(script, older)).toBe(true)
-    expect(loads).toEqual(['failing', 'older'])
-  })
-
-  it('does not refresh the model lists unless asked', async () => {
+  it('does not refresh the model lists when it opens a graph', async () => {
     const refresh = vi.fn()
     const context = page({
       graph: {},
@@ -411,5 +370,67 @@ describe('the script that loads a saved graph into the ComfyUI page', () => {
     const context = page({ graph: {}, canvas: {}, loadApiJson: () => undefined })
 
     expect(await runInNewContext(openGraphScript(graph, 'fox'), context)).toBe(false)
+  })
+})
+
+describe('refreshing the model lists of an open ComfyUI page', () => {
+  it('asks the page to list its models again', async () => {
+    const refresh = vi.fn(async () => undefined)
+    const context = page({
+      graph: {},
+      canvas: {},
+      loadApiJson: () => undefined,
+      refreshComboInNodes: refresh
+    })
+
+    expect(await runInNewContext(REFRESH_MODEL_LISTS_SCRIPT, context)).toBe(true)
+    expect(refresh).toHaveBeenCalledOnce()
+  })
+
+  it('checks the open workflow for missing models again once the lists are fresh', async () => {
+    const calls: string[] = []
+    const rescan = vi.fn(async () => {
+      calls.push('rescan')
+    })
+    const context = page({
+      graph: {},
+      canvas: {},
+      loadApiJson: () => undefined,
+      refreshComboInNodes: async () => {
+        calls.push('lists')
+      },
+      refreshMissingModels: rescan
+    })
+
+    expect(await runInNewContext(REFRESH_MODEL_LISTS_SCRIPT, context)).toBe(true)
+    expect(calls).toEqual(['lists', 'rescan'])
+    expect(rescan).toHaveBeenCalledWith({ silent: true, reloadDefs: false })
+  })
+
+  it('says it did not refresh when the missing-model check fails', async () => {
+    const context = page({
+      graph: {},
+      canvas: {},
+      loadApiJson: () => undefined,
+      refreshComboInNodes: async () => undefined,
+      refreshMissingModels: () => Promise.reject(new Error('offline'))
+    })
+
+    expect(await runInNewContext(REFRESH_MODEL_LISTS_SCRIPT, context)).toBe(false)
+  })
+
+  it('says it did not refresh when the page fails, cannot refresh, or is not ComfyUI yet', async () => {
+    const failing = page({
+      graph: {},
+      canvas: {},
+      loadApiJson: () => undefined,
+      refreshComboInNodes: () => Promise.reject(new Error('offline'))
+    })
+    const older = page({ graph: {}, canvas: {}, loadApiJson: () => undefined })
+    const starting = page(undefined)
+
+    expect(await runInNewContext(REFRESH_MODEL_LISTS_SCRIPT, failing)).toBe(false)
+    expect(await runInNewContext(REFRESH_MODEL_LISTS_SCRIPT, older)).toBe(false)
+    expect(await runInNewContext(REFRESH_MODEL_LISTS_SCRIPT, starting)).toBe(false)
   })
 })

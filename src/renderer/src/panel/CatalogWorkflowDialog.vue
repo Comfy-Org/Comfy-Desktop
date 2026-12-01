@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useEventListener, useOnline, useResizeObserver } from '@vueuse/core'
 import {
@@ -9,6 +9,7 @@ import {
   CircleCheck,
   Cloud,
   Download,
+  File,
   Laptop,
   Package,
   X
@@ -26,7 +27,7 @@ import { useAuthStore } from '../stores/authStore'
 import { useSessionStore } from '../stores/sessionStore'
 import type {
   CatalogWorkflow,
-  CatalogWorkflowDownload,
+  CatalogWorkflowInput,
   CatalogWorkflowModel,
   CatalogWorkflowNeeds,
   Installation
@@ -37,6 +38,7 @@ import { formatBytes, useWorkflowLabels } from './useWorkflowLabels'
 import {
   bestChoice,
   knownBytes,
+  missingFiles,
   modelKey,
   targetChoices,
   type TargetChoice
@@ -70,12 +72,8 @@ const needs = ref<CatalogWorkflowNeeds | null | undefined>(undefined)
 const pickedKey = ref<string | null>(null)
 const pending = ref(false)
 const error = ref('')
-const progress = ref<CatalogWorkflowDownload | null>(null)
-const downloadingInto = ref<string | null>(null)
-const cancelling = ref(false)
 const aboutOpen = ref(false)
 const needsOpen = ref(false)
-let stopProgress: (() => void) | null = null
 
 const tabs = computed(() => [
   { value: 'result' as const, label: t('workflowLaunch.result'), testId: 'workflow-tab-result' },
@@ -127,9 +125,13 @@ const selected = computed<TargetChoice | null>(
 )
 
 const models = computed(() => needs.value?.models ?? [])
-const totalBytes = computed(() => knownBytes(models.value))
+const inputs = computed(() => needs.value?.inputs ?? [])
+const needsFiles = computed(() => models.value.length > 0 || inputs.value.length > 0)
+const totalBytes = computed(() => knownBytes([...models.value, ...inputs.value]))
 const shown = computed(() => selected.value ?? choices.value[0] ?? null)
-const missingBytes = computed(() => (selected.value ? knownBytes(selected.value.missing) : null))
+const missingBytes = computed(() =>
+  selected.value ? knownBytes(missingFiles(selected.value)) : null
+)
 
 function choiceStatus(choice: TargetChoice): string {
   switch (choice.state) {
@@ -151,12 +153,13 @@ function choiceStatus(choice: TargetChoice): string {
     : t('workflowLaunch.status.stopped')
   if (choice.state === 'checking') return `${run} · ${t('workflowLaunch.status.checking')}`
   if (choice.state === 'unchecked') return `${run} · ${t('workflowLaunch.status.unchecked')}`
-  if (choice.state === 'ready') return `${run} · ${t('workflowLaunch.status.everyModel')}`
-  return `${run} · ${t('workflowLaunch.status.missing', { count: choice.missing.length }, choice.missing.length)}`
+  if (choice.state === 'ready') return `${run} · ${t('workflowLaunch.status.everyFile')}`
+  const count = missingFiles(choice).length
+  return `${run} · ${t('workflowLaunch.status.missing', { count }, count)}`
 }
 
 function choiceSize(choice: TargetChoice): string | null {
-  const bytes = choice.state === 'missing' ? knownBytes(choice.missing) : null
+  const bytes = choice.state === 'missing' ? knownBytes(missingFiles(choice)) : null
   return bytes === null ? null : formatBytes(bytes)
 }
 
@@ -164,22 +167,24 @@ const needsSummary = computed(() => {
   if (partnerOnly.value) return t('workflowLaunch.needs.partner')
   if (needs.value === undefined) return t('workflowLaunch.needs.checking')
   if (needs.value === null) return t('workflowLaunch.needs.failed')
-  if (models.value.length === 0) return t('workflowLaunch.needs.none')
-  const count = t(
-    'workflowLaunch.needs.models',
-    { count: models.value.length },
-    models.value.length
-  )
-  return totalBytes.value === null ? count : `${count} · ${formatBytes(totalBytes.value)}`
+  if (!needsFiles.value) return t('workflowLaunch.needs.none')
+  const counts = [
+    models.value.length > 0
+      ? t('workflowLaunch.needs.models', { count: models.value.length }, models.value.length)
+      : null,
+    inputs.value.length > 0
+      ? t('workflowLaunch.needs.inputs', { count: inputs.value.length }, inputs.value.length)
+      : null,
+    totalBytes.value === null ? null : formatBytes(totalBytes.value)
+  ]
+  return counts.filter((part) => part !== null).join(' · ')
 })
 
-const needsNothing = computed(
-  () => !partnerOnly.value && Boolean(needs.value) && models.value.length === 0
-)
+const needsNothing = computed(() => !partnerOnly.value && Boolean(needs.value) && !needsFiles.value)
 
 const needsState = computed<'installed' | 'downloads' | 'cloud' | null>(() => {
   const choice = selected.value
-  if (!choice || models.value.length === 0) return null
+  if (!choice || !needsFiles.value) return null
   if (choice.where === 'cloud') return 'cloud'
   if (choice.state === 'missing') return 'downloads'
   return choice.state === 'ready' ? 'installed' : null
@@ -188,6 +193,10 @@ const needsState = computed<'installed' | 'downloads' | 'cloud' | null>(() => {
 function modelMissing(wanted: CatalogWorkflowModel): boolean {
   const key = modelKey(wanted)
   return selected.value?.missing.some((model) => modelKey(model) === key) ?? false
+}
+
+function inputMissing(wanted: CatalogWorkflowInput): boolean {
+  return selected.value?.missingInputs.some((input) => input.filename === wanted.filename) ?? false
 }
 
 const action = computed<{ label: string; disabled: boolean; run: () => void }>(() => {
@@ -226,33 +235,15 @@ const note = computed(() => {
   if (choice.state === 'signed-out') return t('workflowLaunch.note.freeCredits')
   if (choice.state === 'offline') return t('workflowLaunch.note.offline')
   if (choice.state === 'missing') {
+    const count = missingFiles(choice).length
     return missingBytes.value === null
-      ? t(
-          'workflowLaunch.note.downloadModels',
-          { count: choice.missing.length, name: choice.build.name },
-          choice.missing.length
-        )
+      ? t('workflowLaunch.note.downloadFiles', { count, name: choice.build.name }, count)
       : t('workflowLaunch.note.downloadBytes', {
           size: formatBytes(missingBytes.value),
           name: choice.build.name
         })
   }
   return ''
-})
-
-const progressLabel = computed(() => {
-  const current = progress.value
-  if (!current || current.totalBytes <= 0) return t('workflowLaunch.action.downloading')
-  return t('workflowLaunch.action.downloadingBytes', {
-    done: formatBytes(current.receivedBytes),
-    total: formatBytes(current.totalBytes)
-  })
-})
-const progressPercent = computed(() => {
-  const current = progress.value
-  return current && current.totalBytes > 0
-    ? Math.min(100, (current.receivedBytes / current.totalBytes) * 100)
-    : 0
 })
 
 async function loadNeeds(): Promise<void> {
@@ -265,10 +256,6 @@ async function launch(choice: TargetChoice): Promise<void> {
   pickedKey.value = choice.key
   pending.value = true
   error.value = ''
-  progress.value = null
-  cancelling.value = false
-  downloadingInto.value =
-    choice.where === 'local' && choice.state === 'missing' ? choice.build.id : null
   try {
     const target =
       choice.where === 'cloud'
@@ -282,34 +269,14 @@ async function launch(choice: TargetChoice): Promise<void> {
     )
     if (result.opened) emit('close')
     else {
-      if (!cancelling.value) error.value = result.error || t('workflowLaunch.openFailed')
+      error.value = result.error || t('workflowLaunch.openFailed')
       if (choice.state === 'missing') void loadNeeds()
     }
   } catch {
     error.value = t('workflowLaunch.openFailed')
   } finally {
     pending.value = false
-    progress.value = null
-    downloadingInto.value = null
-    cancelling.value = false
   }
-}
-
-function rejoinDownloadInto(build: string): void {
-  const downloading = choices.value.find(
-    (choice) => choice.where === 'local' && choice.build.id === build && choice.state === 'missing'
-  )
-  if (downloading) void launch(downloading)
-}
-
-async function cancelDownload(): Promise<void> {
-  const build = downloadingInto.value
-  if (!build || cancelling.value) return
-  cancelling.value = true
-  const stopped = await window.api
-    .cancelCatalogWorkflowDownload(props.workflow.id, build)
-    .catch(() => false)
-  if (!stopped && downloadingInto.value === build) cancelling.value = false
 }
 
 function openTutorial(): void {
@@ -360,17 +327,8 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
 })
 
 onMounted(async () => {
-  stopProgress = window.api.onCatalogWorkflowDownload((update) => {
-    if (update.id !== props.workflow.id) return
-    if (!pending.value) rejoinDownloadInto(update.build)
-    if (downloadingInto.value === update.build) progress.value = update
-  })
   void loadNeeds()
   versions.value = await window.api.catalogLocalBuildVersions().catch(() => ({}))
-})
-
-onBeforeUnmount(() => {
-  stopProgress?.()
 })
 </script>
 
@@ -627,7 +585,7 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 class="flex h-10 w-full items-center gap-2 rounded-[10px] border-0 bg-transparent px-3 text-left outline-none hover:bg-white/4 focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:hover:bg-transparent"
-                :disabled="models.length === 0 && needs !== null"
+                :disabled="!needsFiles && needs !== null"
                 :aria-expanded="needsOpen"
                 data-testid="workflow-needs"
                 @click="needs === null ? loadNeeds() : (needsOpen = !needsOpen)"
@@ -660,7 +618,7 @@ onBeforeUnmount(() => {
                   {{ t(`workflowLaunch.needs.state.${needsState}`) }}
                 </span>
                 <ChevronDown
-                  v-if="models.length > 0"
+                  v-if="needsFiles"
                   :size="14"
                   class="shrink-0 text-muted-foreground transition-transform"
                   :class="needsOpen && 'rotate-180'"
@@ -668,7 +626,7 @@ onBeforeUnmount(() => {
                 />
               </button>
               <ul
-                v-if="needsOpen && models.length > 0"
+                v-if="needsOpen && needsFiles"
                 class="m-0 list-none bg-sidebar-background px-3 py-1 rounded-b-[10px]"
                 data-testid="workflow-needs-list"
               >
@@ -694,7 +652,36 @@ onBeforeUnmount(() => {
                     :aria-label="t('workflowLaunch.needs.state.downloads')"
                   />
                   <Check
-                    v-else
+                    v-else-if="selected?.state !== 'unchecked'"
+                    :size="13"
+                    class="shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                </li>
+                <li
+                  v-for="input in inputs"
+                  :key="`input/${input.filename}`"
+                  class="flex h-7 items-center gap-2 text-[12px]"
+                  :data-testid="`workflow-needs-input-${input.filename}`"
+                >
+                  <File :size="14" class="shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span
+                    class="min-w-0 flex-1 truncate text-foreground"
+                    :title="`input/${input.filename}`"
+                  >
+                    {{ input.filename }}
+                  </span>
+                  <span v-if="input.sizeBytes !== null" class="text-muted-foreground tabular-nums">
+                    {{ formatBytes(input.sizeBytes) }}
+                  </span>
+                  <Download
+                    v-if="selected?.where === 'local' && inputMissing(input)"
+                    :size="13"
+                    class="shrink-0 text-muted-foreground"
+                    :aria-label="t('workflowLaunch.needs.state.downloads')"
+                  />
+                  <Check
+                    v-else-if="selected?.state !== 'unchecked'"
                     :size="13"
                     class="shrink-0 text-muted-foreground"
                     aria-hidden="true"
@@ -763,40 +750,7 @@ onBeforeUnmount(() => {
           >
             {{ note }}
           </p>
-          <div v-if="pending && progress" class="relative">
-            <div
-              class="relative h-9 overflow-hidden rounded-[10px] bg-[rgb(120_120_120)]"
-              role="progressbar"
-              :aria-valuenow="Math.round(progressPercent)"
-              aria-valuemin="0"
-              aria-valuemax="100"
-              data-testid="catalog-workflow-progress"
-            >
-              <span
-                class="absolute inset-y-0 left-0 bg-[rgb(220_220_220)]"
-                :style="{ width: `${progressPercent}%` }"
-              />
-              <span
-                class="relative grid h-full place-items-center text-[13px] font-medium text-[rgb(20_20_20)]"
-              >
-                {{ progressLabel }}
-              </span>
-            </div>
-            <button
-              v-if="downloadingInto"
-              type="button"
-              class="absolute top-1 right-1 grid size-7 place-items-center rounded-lg border-0 bg-transparent p-0 text-[rgb(20_20_20)] outline-none hover:bg-black/12 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 disabled:hover:bg-transparent"
-              :aria-label="t('workflowLaunch.action.cancelDownload')"
-              :title="t('workflowLaunch.action.cancelDownload')"
-              :disabled="cancelling"
-              data-testid="catalog-workflow-cancel"
-              @click="cancelDownload"
-            >
-              <X :size="15" aria-hidden="true" />
-            </button>
-          </div>
           <button
-            v-else
             type="button"
             class="flex h-9 w-full items-center justify-center gap-2 rounded-[10px] border-0 bg-[rgb(240_240_240)] text-[13px] font-medium text-[rgb(20_20_20)] outline-none hover:bg-white focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:bg-[rgb(120_120_120)] disabled:text-[rgb(40_40_40)]"
             :disabled="action.disabled || pending"

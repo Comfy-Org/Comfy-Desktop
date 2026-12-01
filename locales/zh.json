@@ -295,8 +295,8 @@
     "partnerOnly": "使用仅在 Comfy Cloud 上运行的合作伙伴模型。",
     "noTarget": "添加一个构建来打开此工作流，或在 Comfy Hub 上查看。",
     "downloadFailed": "部分模型未能下载。请检查下载列表后重试。",
+    "inputDownloadFailed": "无法下载 {name}，请重试。",
     "noDiskSpace": "磁盘空间不足，无法下载此工作流所需的模型。请释放空间后重试。",
-    "downloadCancelled": "下载已取消。",
     "status": {
       "outdated": "需要 ComfyUI {version} 或更高版本",
       "notOnCloud": "暂未上线 Cloud",
@@ -305,22 +305,23 @@
       "cloudReady": "模型已就绪",
       "running": "运行中",
       "stopped": "已停止",
-      "checking": "正在检查模型",
-      "everyModel": "模型齐全",
-      "missing": "缺少 {count} 个模型 | 缺少 {count} 个模型",
-      "unchecked": "未检查模型"
+      "checking": "正在检查文件",
+      "everyFile": "文件齐全",
+      "missing": "缺少 {count} 个文件 | 缺少 {count} 个文件",
+      "unchecked": "未检查文件"
     },
     "needs": {
       "partner": "Comfy Cloud 上的合作伙伴 API",
-      "checking": "正在检查模型…",
+      "checking": "正在检查文件…",
       "none": "无需下载",
       "models": "{count} 个模型 | {count} 个模型",
+      "inputs": "{count} 个输入文件 | {count} 个输入文件",
       "state": {
         "installed": "已安装",
-        "downloads": "需先下载",
+        "downloads": "需要下载",
         "cloud": "在 Comfy Cloud 上"
       },
-      "failed": "无法检查模型",
+      "failed": "无法检查文件",
       "retry": "重试"
     },
     "action": {
@@ -328,16 +329,13 @@
       "runOnCloud": "在 Comfy Cloud 上运行",
       "downloadAndLaunch": "下载并启动",
       "openIn": "在 {name} 中打开",
-      "launch": "启动 {name}",
-      "downloading": "正在下载…",
-      "downloadingBytes": "正在下载 {done} / {total}",
-      "cancelDownload": "取消下载"
+      "launch": "启动 {name}"
     },
     "note": {
       "freeCredits": "新账号可获得免费积分。",
       "offline": "Comfy Cloud 需要网络连接。",
-      "downloadModels": "先下载 {count} 个模型，然后启动 {name}。 | 先下载 {count} 个模型，然后启动 {name}。",
-      "downloadBytes": "先下载 {size}，然后启动 {name}。"
+      "downloadFiles": "下载 {count} 个文件并在 {name} 中打开。模型可能在打开后才下载完。 | 下载 {count} 个文件并在 {name} 中打开。模型可能在打开后才下载完。",
+      "downloadBytes": "下载 {size} 并在 {name} 中打开。模型可能在打开后才下载完。"
     },
     "detail": {
       "author": "作者",
