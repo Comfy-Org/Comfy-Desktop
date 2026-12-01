@@ -5,7 +5,7 @@ import { mount, type VueWrapper } from '@vue/test-utils'
 import '../../assets/main.css'
 import HomeCarousel from './HomeCarousel.vue'
 import CoverRotation from '../../components/CoverRotation.vue'
-import type { AppBadge } from '../../types/ipc'
+import type { AppBadge, CatalogWorkflow } from '../../types/ipc'
 
 interface CarouselCard {
   id: string
@@ -114,6 +114,66 @@ describe('HomeCarousel app badges', () => {
 
     await expect.poll(() => document.querySelector('.tooltip-bubble')).toBe(null)
     expect(document.activeElement).toBe(frontCard(wrapper).element)
+  })
+})
+
+describe('HomeCarousel workflow badges', () => {
+  function workflow(over: Partial<CatalogWorkflow> & Pick<CatalogWorkflow, 'id'>): CatalogWorkflow {
+    return {
+      title: 'Upscale detail',
+      description: 'Restore a low-resolution picture.',
+      thumbnailUrl: null,
+      canOpenLocal: true,
+      canOpenCloud: true,
+      minComfyUIVersion: null,
+      hubUrl: `https://comfy.org/hub/workflows/${over.id}`,
+      longDescription: null,
+      author: null,
+      generationType: null,
+      useCases: [],
+      models: [],
+      uses: null,
+      license: null,
+      publishedAt: null,
+      media: [],
+      tutorialUrl: null,
+      ...over
+    }
+  }
+
+  function mountWorkflows(cards: CatalogWorkflow[]) {
+    const host = document.createElement('div')
+    host.style.cssText = 'position: fixed; left: 0; top: 0; width: 1000px; height: 400px'
+    document.body.append(host)
+    hosts.push(host)
+    const wrapper = mount(HomeCarousel<CatalogWorkflow>, {
+      attachTo: host,
+      props: { cards, kind: 'workflows', picturesOf: () => [] }
+    })
+    mounted.push(wrapper)
+    return wrapper
+  }
+
+  it('draws the badges the catalog set on a workflow and describes the card with them, and none on a workflow without', () => {
+    const wrapper = mountWorkflows([
+      workflow({ id: 'upscale', badges: PRODUCT_SWAP.badges }),
+      workflow({ id: 'plain', title: 'Plain workflow' })
+    ])
+
+    const front = frontCard(wrapper)
+    expect(front.attributes('aria-label')).toBe('Open Upscale detail')
+    const badges = front.get('[data-testid="app-badges"]').element as HTMLElement
+    expect([badges.offsetLeft, badges.offsetTop]).toEqual([12, 12])
+    const drawn = [...badges.querySelectorAll<HTMLElement>('[data-badge-style]')]
+    expect(drawn.map((badge) => badge.dataset.badgeStyle)).toEqual(['crown', 'chip'])
+    const ids = front.attributes('aria-describedby')?.split(' ') ?? []
+    expect(ids.map((id) => document.getElementById(id)?.textContent)).toEqual([
+      'Uses credits: Runs a paid partner model',
+      'New'
+    ])
+    const plain = wrapper.get('[data-testid="home-carousel-card"][data-arc-offset="1"]')
+    expect(plain.find('[data-testid="app-badges"]').exists()).toBe(false)
+    expect(plain.attributes('aria-describedby')).toBe(undefined)
   })
 })
 

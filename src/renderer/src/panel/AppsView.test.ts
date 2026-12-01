@@ -1205,6 +1205,63 @@ describe('Explore Workflows', () => {
     expect(wrapper.find('[data-testid="explore-workflows-tab"]').exists()).toBe(false)
   })
 
+  it("draws a workflow's badges on the top left of its picture, the crown beside the chip, and none on a workflow without badges", async () => {
+    listCatalogWorkflows.mockResolvedValue([
+      { ...UPSCALE_WORKFLOW, badges: [CROWN, NEW_CHIP] },
+      VIDEO_WORKFLOW
+    ])
+    const wrapper = await mountWorkflows()
+
+    const card = wrapper.get('[data-testid="workflow-card-upscale-workflow"]')
+    const badges = card.get('[data-testid="app-badges"]')
+    const cardBox = card.element.getBoundingClientRect()
+    const badgesBox = badges.element.getBoundingClientRect()
+    expect(Math.round(badgesBox.left - cardBox.left)).toBe(8)
+    expect(Math.round(badgesBox.top - cardBox.top)).toBe(8)
+    expect(
+      badges.findAll('[data-badge-style]').map((badge) => badge.attributes('data-badge-style'))
+    ).toEqual(['crown', 'chip'])
+    const crownBox = badges.get('[data-testid="app-badge-square"]').element.getBoundingClientRect()
+    const chipBox = badges.get('[data-testid="app-badge-new"]').element.getBoundingClientRect()
+    expect(chipBox.top).toBe(crownBox.top)
+    expect(chipBox.left).toBeGreaterThan(crownBox.right)
+    const plain = wrapper.get('[data-testid="workflow-card-ltx-video"]')
+    expect(plain.find('[data-testid="app-badges"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('describes a workflow card with each of its badges for screen readers, and one without badges with none', async () => {
+    listCatalogWorkflows.mockResolvedValue([
+      { ...UPSCALE_WORKFLOW, badges: [CROWN, NEW_CHIP] },
+      VIDEO_WORKFLOW
+    ])
+    const wrapper = await mountWorkflows()
+
+    const card = wrapper.get('[data-testid="workflow-card-upscale-workflow"]')
+    const ids = card.attributes('aria-describedby')?.split(' ') ?? []
+    expect(ids.map((id) => document.getElementById(id)?.textContent)).toEqual([
+      'Uses credits: Runs a paid partner model',
+      'New'
+    ])
+    const plain = wrapper.get('[data-testid="workflow-card-ltx-video"]')
+    expect(plain.attributes('aria-describedby')).toBe(undefined)
+    wrapper.unmount()
+  })
+
+  it("puts the workflow's picture behind its crown, and only the frosted fill once the picture fails to load", async () => {
+    listCatalogWorkflows.mockResolvedValue([{ ...UPSCALE_WORKFLOW, badges: [CROWN] }])
+    const wrapper = await mountWorkflows()
+
+    const card = wrapper.get('[data-testid="workflow-card-upscale-workflow"]')
+    expect(card.get('[data-testid="app-badge-glass-picture"]').attributes('src')).toBe(COVER)
+
+    await card.get('img[loading="lazy"]').trigger('error')
+
+    expect(card.find('[data-testid="app-badge-square"]').exists()).toBe(true)
+    expect(card.find('[data-testid="app-badge-glass-picture"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   describe('a catalog longer than a page', () => {
     const CATALOG_SIZE = 250
     const HIDDEN_GEM_INDEX = 230

@@ -1,6 +1,7 @@
 import { i18n } from '../i18n'
 import type {
   ActionDef,
+  AppBadge,
   AppCard,
   HiddenAppCard,
   AssetSummary,
@@ -395,7 +396,14 @@ export const APP_CARDS: AppCard[] = [
 function catalogWorkflow(
   workflow: Pick<
     CatalogWorkflow,
-    'id' | 'title' | 'description' | 'canOpenLocal' | 'canOpenCloud' | 'useCases' | 'models'
+    | 'id'
+    | 'title'
+    | 'description'
+    | 'canOpenLocal'
+    | 'canOpenCloud'
+    | 'useCases'
+    | 'models'
+    | 'badges'
   >
 ): CatalogWorkflow {
   return {
@@ -467,6 +475,17 @@ export const SAMPLE_DRAFT_QUESTION: DraftAppRequest = {
   message: '"Sample app delta". It is not published, and it runs with your Comfy Cloud account.'
 }
 
+const USES_CREDITS_BADGE: AppBadge = {
+  id: 'uses-credits',
+  style: 'chip',
+  text: { en: 'Uses credits' },
+  description: { en: "Runs on a partner's servers and costs Comfy credits" }
+}
+
+const PRO_BADGE: AppBadge = { id: 'pro', style: 'crown', text: { en: 'Pro' } }
+
+const NEW_BADGE: AppBadge = { id: 'new', style: 'label', text: { en: 'New' } }
+
 export const HOME_WORKFLOWS: CatalogWorkflow[] = [
   catalogWorkflow({
     id: 'text-to-image',
@@ -475,7 +494,8 @@ export const HOME_WORKFLOWS: CatalogWorkflow[] = [
     canOpenLocal: true,
     canOpenCloud: true,
     useCases: ['generate-images'],
-    models: ['Flux']
+    models: ['Flux'],
+    badges: [PRO_BADGE]
   }),
   catalogWorkflow({
     id: 'image-to-video',
@@ -484,7 +504,8 @@ export const HOME_WORKFLOWS: CatalogWorkflow[] = [
     canOpenLocal: false,
     canOpenCloud: true,
     useCases: ['generate-video'],
-    models: ['LTX-2.3']
+    models: ['LTX-2.3'],
+    badges: [USES_CREDITS_BADGE]
   })
 ]
 
@@ -611,7 +632,8 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
         height: 544
       }
     ],
-    tutorialUrl: null
+    tutorialUrl: null,
+    badges: [PRO_BADGE]
   },
   {
     id: '7f3360b0-367b-436c-a496-e04d12f39ead',
@@ -651,7 +673,8 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
         height: 752
       }
     ],
-    tutorialUrl: null
+    tutorialUrl: null,
+    badges: [NEW_BADGE]
   },
   {
     id: 'ad14ae6d-f3b8-464c-a88e-d768f799c242',
@@ -719,7 +742,8 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
         height: 350
       }
     ],
-    tutorialUrl: null
+    tutorialUrl: null,
+    badges: [USES_CREDITS_BADGE]
   },
   {
     id: 'bb82a512-a81c-45aa-8045-d3cd34045035',

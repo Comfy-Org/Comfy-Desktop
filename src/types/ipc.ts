@@ -302,6 +302,7 @@ export interface CatalogWorkflow {
   publishedAt: string | null
   media: CatalogWorkflowMedia[]
   tutorialUrl: string | null
+  badges?: AppBadge[]
 }
 
 export interface CatalogWorkflowModel {

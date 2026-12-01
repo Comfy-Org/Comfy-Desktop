@@ -567,6 +567,60 @@ describe('the dedicated workflow catalog', () => {
     expect(mockedFetchJSON.mock.calls.some(([url]) => isTemplateIndexRequest(url))).toBe(false)
   })
 
+  it('carries the badges the catalog set on a workflow, in its order, and none on a workflow without them', async () => {
+    const crown = {
+      id: 'uses-credits',
+      style: 'crown',
+      text: { en: 'Uses credits', 'zh-CN': '使用积分' },
+      description: { en: 'Runs a paid partner model on Comfy Cloud' }
+    }
+    const chip = { id: 'new', style: 'chip', text: { en: 'New' } }
+    mockedFetchJSON.mockResolvedValue({
+      items: [
+        catalogItem({ uid: 'badged', data: { configuration: { badges: [crown, chip] } } }),
+        catalogItem({ uid: 'no-configuration' }),
+        catalogItem({ uid: 'no-badges', data: { configuration: { surfaces: ['desktop'] } } }),
+        catalogItem({ uid: 'not-a-list', data: { configuration: { badges: 'crown' } } }),
+        catalogItem({ uid: 'empty-list', data: { configuration: { badges: [] } } })
+      ]
+    })
+
+    const [badged, noConfiguration, noBadges, notAList, emptyList] =
+      await listCatalogWorkflows('en')
+
+    expect(badged?.badges).toEqual([crown, chip])
+    expect(noConfiguration).not.toHaveProperty('badges')
+    expect(noBadges).not.toHaveProperty('badges')
+    expect(notAList).not.toHaveProperty('badges')
+    expect(emptyList?.badges).toEqual([])
+  })
+
+  it('drops a badge Desktop cannot draw and keeps the rest of the workflow', async () => {
+    const chip = { id: 'new', style: 'chip', text: { en: 'New' } }
+    mockedFetchJSON.mockResolvedValue({
+      items: [
+        catalogItem({
+          uid: 'badged',
+          data: {
+            configuration: {
+              badges: [
+                { id: 'ribbon', style: 'ribbon', text: { en: 'Hot' } },
+                { id: 'no-english', style: 'label', text: { 'zh-CN': '新' } },
+                chip
+              ]
+            }
+          }
+        })
+      ]
+    })
+
+    const [workflow] = await listCatalogWorkflows('en')
+
+    expect(workflow?.id).toBe('badged')
+    expect(workflow?.title).toBe('Upscale and restore detail')
+    expect(workflow?.badges).toEqual([chip])
+  })
+
   it('stops after a hundred pages when the catalog never says it is done', async () => {
     let page = 0
     mockedFetchJSON.mockImplementation(async () => ({
@@ -734,6 +788,13 @@ describe('the workflow catalog saved on disk', () => {
       },
       local: { not: 'saved' }
     },
+    configuration: {
+      badges: [
+        { id: 'new', style: 'chip', text: { en: 'New' }, tone: 'not saved' },
+        { id: 'ribbon', style: 'ribbon', text: { en: 'Not saved' } }
+      ],
+      surfaces: ['not saved']
+    },
     examples: [{ prompt: 'not saved' }],
     inputSchema: { not: 'saved' },
     faq: [{ q: 'not saved' }]
@@ -776,6 +837,10 @@ describe('the workflow catalog saved on disk', () => {
     expect(savedData).not.toHaveProperty('inputSchema')
     expect(savedData).not.toHaveProperty('faq')
     expect(savedData.compatibility).not.toHaveProperty('local')
+    expect(savedData.configuration).toEqual({
+      badges: [{ id: 'new', style: 'chip', text: { en: 'New' } }]
+    })
+    expect(saved.items[1]!.data).not.toHaveProperty('configuration')
     expect(savedData.translations).toEqual({
       'zh-CN': {
         title: EVERY_FIELD.translations['zh-CN'].title,
@@ -789,6 +854,7 @@ describe('the workflow catalog saved on disk', () => {
     expect(await savedCatalogWorkflows('en')).toEqual(english)
     expect(await savedCatalogWorkflows('zh')).toEqual(chinese)
     expect(chinese.map(({ title }) => title)).toContain('Traditional Chinese title')
+    expect(english[0]?.badges).toEqual([{ id: 'new', style: 'chip', text: { en: 'New' } }])
     expect([listedWorkflow('full'), listedWorkflow('fallback')]).toEqual(launch)
   })
 

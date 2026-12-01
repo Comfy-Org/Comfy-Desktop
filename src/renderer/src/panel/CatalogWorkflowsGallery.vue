@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, onMounted, reactive, ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useResizeObserver, useTimeoutFn } from '@vueuse/core'
 import { ArrowUpRight, Workflow } from '@lucide/vue'
@@ -9,6 +9,8 @@ import BasePagination from '../components/ui/BasePagination.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
 import { useVirtualMasonry } from '../composables/useVirtualMasonry'
 import type { CatalogWorkflow } from '../types/ipc'
+import AppBadges from './AppBadges.vue'
+import { badgeDescriptionIds } from './appCardBadges'
 import {
   activeFilterCount,
   filterWorkflows,
@@ -96,6 +98,27 @@ const { start: waitForSkeletons } = useTimeoutFn(
   { immediate: false }
 )
 const thumbnailsThatFailed = reactive(new Set<string>())
+const keyboardFocusedId = ref<string | null>(null)
+const badgeIdPrefix = useId()
+
+function badgeIdPrefixFor(workflow: CatalogWorkflow): string {
+  return `${badgeIdPrefix}-${workflow.id}`
+}
+
+function badgesDescribing(workflow: CatalogWorkflow): string | undefined {
+  return badgeDescriptionIds(badgeIdPrefixFor(workflow), workflow.badges)
+}
+
+function noteCardFocus(workflow: CatalogWorkflow, event: FocusEvent): void {
+  const card = event.currentTarget
+  keyboardFocusedId.value =
+    card instanceof HTMLElement && card.matches(':focus-visible') ? workflow.id : null
+}
+
+function glassPictureFor(workflow: CatalogWorkflow): string | null {
+  return thumbnailsThatFailed.has(workflow.id) ? null : workflow.thumbnailUrl
+}
+
 const page = ref(1)
 const pageSize = ref(DEFAULT_PAGE_SIZE)
 
@@ -273,8 +296,11 @@ onMounted(() => {
         <button
           type="button"
           class="group relative block aspect-[505/316] w-full cursor-pointer overflow-hidden rounded-card border-0 bg-[rgb(235_235_235/0.05)] p-0 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          :aria-describedby="badgesDescribing(workflow)"
           :data-testid="`workflow-card-${workflow.id}`"
           @click="emit('open-workflow', workflow)"
+          @focus="noteCardFocus(workflow, $event)"
+          @blur="keyboardFocusedId = null"
         >
           <span
             class="absolute inset-0 block overflow-hidden transition-transform duration-600 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.04] group-focus-visible:scale-[1.04] motion-reduce:transition-none motion-reduce:group-hover:scale-100 motion-reduce:group-focus-visible:scale-100"
@@ -295,6 +321,14 @@ onMounted(() => {
               <Workflow :size="28" :stroke-width="1.5" aria-hidden="true" />
             </span>
           </span>
+          <AppBadges
+            v-if="workflow.badges?.length"
+            :badges="workflow.badges"
+            :description-id-prefix="badgeIdPrefixFor(workflow)"
+            :revealed="keyboardFocusedId === workflow.id"
+            :glass-picture="glassPictureFor(workflow)"
+            class="absolute top-2 left-2 max-w-[calc(100%-1rem)]"
+          />
           <span
             class="pointer-events-none absolute inset-0 bg-[linear-gradient(to_top,rgb(0_0_0/0.8),rgb(0_0_0/0.65)_40%,transparent_75%)]"
             aria-hidden="true"
