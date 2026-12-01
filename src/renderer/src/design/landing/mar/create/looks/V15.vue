@@ -342,7 +342,7 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
       </div>
       <div
         class="v15-scrim"
-        :class="(leaving || flow.panel.value || preview) && 'is-hidden'"
+        :class="(!flow.build.value || leaving || flow.panel.value || preview) && 'is-hidden'"
         aria-hidden="true"
       />
       <div
@@ -473,7 +473,6 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
       transparent 1.4px
     )
     0 0 / 22px 22px;
-  mask-image: radial-gradient(ellipse 48% 420px at 50% 200px, #000 0%, transparent 100%);
 }
 :root .proto-ui.proto-ui.proto-ui .v15-canvas.is-preview {
   mask-image: radial-gradient(ellipse 60% 58% at 50% 45%, #000 45%, transparent 100%);
@@ -486,7 +485,7 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
   align-items: center;
   justify-content: center;
   overflow-y: auto;
-  padding: 40px 40px;
+  padding: 64px 48px;
   scrollbar-width: thin;
 }
 :root .proto-ui.proto-ui.proto-ui .v15-built {
@@ -519,7 +518,7 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
   z-index: 2;
   display: flex;
   width: 100%;
-  max-width: 840px;
+  max-width: 880px;
   margin: auto 0;
   flex-direction: column;
   align-items: center;
@@ -541,6 +540,14 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
   font-weight: 650;
   letter-spacing: -0.022em;
   line-height: 38px;
+}
+:root .proto-ui.proto-ui.proto-ui .v15-over .v15-ask {
+  width: 100%;
+  margin-top: 40px;
+}
+:root .proto-ui.proto-ui.proto-ui .v15-over .v15-starts {
+  gap: 56px;
+  margin-top: 48px;
 }
 :root .proto-ui.proto-ui.proto-ui .v15-strip {
   width: 100%;
