@@ -8,6 +8,7 @@ import {
   CloudOff,
   Copy,
   Download,
+  ExternalLink,
   File as FileIcon,
   FileOutput,
   FileText,
@@ -16,6 +17,7 @@ import {
   FolderMinus,
   FolderOpen,
   FolderPlus,
+  FolderSearch,
   FolderX,
   ImagePlus,
   Pencil,
@@ -392,7 +394,7 @@ const shown = computed(() => {
     name: (a, b) => a.name.localeCompare(b.name),
     'name-desc': (a, b) => b.name.localeCompare(a.name)
   }
-  return [...list].sort(by[sort.value])
+  return [...list].sort(by[sortShown.value])
 })
 /** A search or a filter is on: only then does an empty wall say Nothing
  *  matches. A type tab, or a folder, label, tag or Favorites picked in the
@@ -414,6 +416,18 @@ const TYPE_EMPTY = {
 }
 const LOAD_FAILED = "Couldn't load assets"
 const appPage = computed(() => can.value.appAssets && !fixedProject && !inGraph)
+const extras = computed(() => can.value.assetsExtras || !!fixedProject || inGraph)
+const APP_SORTS = ['newest', 'oldest']
+const sortsShown = computed(() =>
+  extras.value ? SORTS : SORTS.filter((x) => APP_SORTS.includes(x.value))
+)
+const sortShown = computed(() =>
+  extras.value || APP_SORTS.includes(sort.value) ? sort.value : 'newest'
+)
+const wallShown = computed(() =>
+  !extras.value && assetView.wall === 'rows' ? 'masonry' : assetView.wall
+)
+const groupShown = computed(() => (extras.value ? assetView.group : 'none'))
 const otherFiltersOn = computed(
   () =>
     where.value !== 'all' ||
@@ -925,12 +939,12 @@ function pack(items: MarAsset[]): { items: MarAsset[] }[] {
 /** Masonry rows: each row one height, set by the size. */
 const ROW = [0, 150, 200, 280]
 const ratioOf = (a: MarAsset): string =>
-  assetView.wall === 'grid' ? '4 / 3' : String(factsFor(a).ratio)
+  wallShown.value === 'grid' ? '4 / 3' : String(factsFor(a).ratio)
 const sections = computed(() => {
-  const groups = groupAssets(shown.value, assetView.group)
+  const groups = groupAssets(shown.value, groupShown.value)
   return groups.map((g) => ({
     ...g,
-    cols: assetView.wall === 'masonry' ? pack(g.items) : [{ items: g.items }]
+    cols: wallShown.value === 'masonry' ? pack(g.items) : [{ items: g.items }]
   }))
 })
 
@@ -1215,7 +1229,38 @@ function openWorkflowLines(): MenuLine[] {
   return [{ label: 'Open workflow', icon: Workflow, run: () => go('workflows') }]
 }
 
+const opensInApp = (a: MarAsset): boolean =>
+  a.source !== 'cloud' && ['image', 'video', 'audio'].includes(a.type)
+function cardTool(a: MarAsset): { label: string; icon: typeof Download; run: () => void } {
+  if (a.source === 'cloud')
+    return { label: 'Download', icon: Download, run: () => saveFile(picOf(a), a.name) }
+  if (opensInApp(a))
+    return { label: 'Open', icon: ExternalLink, run: () => toast(`Opened ${a.name}`) }
+  return { label: 'Show in Finder', icon: FolderSearch, run: () => toast(`Revealed ${a.name}`) }
+}
+function appLines(a: MarAsset): MenuLine[] {
+  const local = a.source !== 'cloud'
+  const head: MenuLine[] = [
+    ...(opensInApp(a)
+      ? [{ label: 'Open', icon: ExternalLink, run: () => toast(`Opened ${a.name}`) }]
+      : []),
+    ...(local
+      ? []
+      : [{ label: 'Download', icon: Download, run: () => saveFile(picOf(a), a.name) }]),
+    ...(local
+      ? [{ label: 'Show in Finder', icon: FolderSearch, run: () => toast(`Revealed ${a.name}`) }]
+      : []),
+    ...(a.type === 'image' ? [{ label: 'Copy', icon: Copy, run: () => copyAssets([a.id]) }] : [])
+  ]
+  if (!local) return head
+  return [
+    ...head,
+    'sep',
+    { label: 'Delete', icon: Trash2, danger: true, run: () => store.remove([a.id]) }
+  ]
+}
 function lines(a: MarAsset): MenuLine[] {
+  if (!extras.value && !a.status) return appLines(a)
   if (a.status === 'running' || a.status === 'queued')
     return [
       ...openWorkflowLines(),
@@ -1466,7 +1511,7 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
     </template>
     <template #actions="{ state }">
       <Button
-        v-if="state === 'live' || state === 'loading'"
+        v-if="(state === 'live' || state === 'loading') && extras"
         variant="primary"
         :disabled="!uploadable"
         :title="uploadTitle"
@@ -1548,6 +1593,7 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
             </button>
           </Tooltip>
           <AssetFilterMenu
+            v-if="extras"
             v-model="filter"
             v-model:build="build"
             v-model:kind="kind"
@@ -1570,6 +1616,7 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
           />
           <AssetSearch v-model:query="query" />
           <AssetLayoutMenu
+            v-if="extras"
             v-model:view="assetView.wall"
             v-model:size="size"
             v-model:sort="sort"
@@ -1580,6 +1627,15 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
             :sorts="SORTS"
             :groups="GROUPS"
             :views="['masonry', 'rows', 'grid']"
+          />
+          <AssetLayoutMenu
+            v-else
+            v-model:view="assetView.wall"
+            v-model:sort="sort"
+            v-model:show-name="showName"
+            v-model:show-details="showDetails"
+            :sorts="sortsShown"
+            :views="['masonry', 'grid']"
           />
         </div>
       </div>
@@ -1646,18 +1702,18 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
               </p>
               <div
                 :class="
-                  assetView.wall === 'masonry'
+                  wallShown === 'masonry'
                     ? 'mar-masonry'
-                    : assetView.wall === 'rows'
+                    : wallShown === 'rows'
                       ? 'mar-rows'
                       : 'mar-grid'
                 "
                 :style="
-                  assetView.wall === 'grid'
+                  wallShown === 'grid'
                     ? {
                         gridTemplateColumns: `repeat(auto-fill, minmax(${CARD[size]! + 36}px, 1fr))`
                       }
-                    : assetView.wall === 'rows'
+                    : wallShown === 'rows'
                       ? { '--mar-row': `${ROW[size]}px` }
                       : undefined
                 "
@@ -1665,7 +1721,7 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
                 <div
                   v-for="(col, i) in g.cols"
                   :key="i"
-                  :class="assetView.wall === 'masonry' ? 'mar-masonry-col' : 'mar-asset-run'"
+                  :class="wallShown === 'masonry' ? 'mar-masonry-col' : 'mar-asset-run'"
                 >
                   <MarItem
                     v-for="a in col.items"
@@ -1673,7 +1729,7 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
                     :data-asset="a.id"
                     :style="{
                       '--i': Math.min(place.get(a.id) ?? 0, 16),
-                      ...(assetView.wall === 'rows' ? { '--r': factsFor(a).ratio } : {})
+                      ...(wallShown === 'rows' ? { '--r': factsFor(a).ratio } : {})
                     }"
                     :name="a.name"
                     :thumb="picOf(a)"
@@ -1685,6 +1741,7 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
                     :status="a.status"
                     :status-label="a.statusLabel"
                     :lines="lines(a)"
+                    :selectable="extras"
                     :selected="lib.sel.has(a.id)"
                     :selecting="lib.sel.ids.value.size > 0"
                     :renaming="lib.renaming.value === a.id"
@@ -1702,12 +1759,12 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
                   >
                     <template v-if="!a.status" #tools>
                       <CardStarRating
-                        v-if="can.explore && stars"
+                        v-if="can.explore && extras && stars"
                         :value="ratingOf(a.id)"
                         @set="setRating([a.id], $event)"
                       />
                       <button
-                        v-else-if="can.explore"
+                        v-else-if="can.explore && extras"
                         type="button"
                         class="mar-star"
                         :class="isStarred(a.id) && 'is-on'"
@@ -1720,6 +1777,18 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
                         <Star :size="13" :fill="isStarred(a.id) ? 'currentColor' : 'none'" />
                       </button>
                       <button
+                        v-if="!extras"
+                        type="button"
+                        class="mar-kebab on-media"
+                        :aria-label="cardTool(a).label"
+                        :title="cardTool(a).label"
+                        @click.stop="cardTool(a).run()"
+                        @dblclick.stop
+                      >
+                        <component :is="cardTool(a).icon" :size="14" />
+                      </button>
+                      <button
+                        v-else
                         type="button"
                         class="mar-kebab on-media"
                         aria-label="Download"
@@ -1789,7 +1858,7 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
                         ></span
                       >
                       <i
-                        v-if="labelOf(a.id)"
+                        v-if="extras && labelOf(a.id)"
                         class="mar-asset-label"
                         :style="{ background: labelColor(labelOf(a.id)) }"
                         :aria-label="`${labelName(labelOf(a.id))} label`"

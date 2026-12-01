@@ -131,7 +131,8 @@ export const can = computed(() => {
     spaces: m >= 9,
     agent: m >= 10,
     futureVision: FUTURE_VISION(m),
-    appAssets: APP_ASSETS(m)
+    appAssets: APP_ASSETS(m),
+    assetsExtras: !APP_ASSETS(m)
   }
 })
 

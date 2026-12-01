@@ -944,7 +944,11 @@ onBeforeUnmount(() => {
               :name="asset.name"
             />
             <template v-else>
-              <section v-if="full && embedded.prompts.length" class="mad-sec" aria-label="Prompts">
+              <section
+                v-if="full && !appViewer && embedded.prompts.length"
+                class="mad-sec"
+                aria-label="Prompts"
+              >
                 <h3 v-if="!embedded.negative" class="mad-label">Prompts</h3>
                 <div class="mad-prompts" :class="{ 'has-roles': embedded.negative }">
                   <template v-for="(text, i) in embedded.prompts" :key="i">
@@ -1073,7 +1077,7 @@ onBeforeUnmount(() => {
                 </dl>
               </section>
 
-              <section v-if="ratingStyle.id === 'stars'" class="mad-sec">
+              <section v-if="!appViewer && ratingStyle.id === 'stars'" class="mad-sec">
                 <h3 class="mad-label">Rating</h3>
                 <StarRating
                   open
@@ -1083,7 +1087,7 @@ onBeforeUnmount(() => {
                 />
               </section>
 
-              <section class="mad-sec">
+              <section v-if="!appViewer" class="mad-sec">
                 <h3 class="mad-label">Label</h3>
                 <div ref="labelBox" class="mad-pick">
                   <button
