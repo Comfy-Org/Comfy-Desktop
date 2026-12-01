@@ -77,6 +77,7 @@ import {
   unregisterHostEntry
 } from './registry'
 import type { ComfyWindowEntry, ComfyPanelKey } from './registry'
+import { layoutHostedHome } from './hostedHome'
 
 export type CloseConsultResult = 'cleared' | 'aborted' | 'defer'
 
@@ -469,6 +470,7 @@ export function createHostWindow(opts: CreateHostWindowOpts): CreateHostWindowRe
     const mode = entry ? computeBodyMode(entry) : 'comfy'
     const isOverlayMode = mode === 'feedback'
     const showPanel = mode !== 'comfy' && !(isOverlayMode && entry?.pendingOverlayReveal)
+    if (entry) layoutHostedHome(entry, showPanel ? bodyRect : null)
     if (showPanel && entry?.panelView) {
       entry.panelView.setBounds(bodyRect)
       entry.panelView.setVisible(true)

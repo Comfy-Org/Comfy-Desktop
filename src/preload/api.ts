@@ -9,7 +9,8 @@ import type {
   ElectronApi,
   HomeTourReplayState,
   ResolvedTheme,
-  AdoptPromptRequest
+  AdoptPromptRequest,
+  DashboardPage
 } from '../types/ipc'
 
 export function buildElectronApi(): ElectronApi {
@@ -109,6 +110,7 @@ export function buildElectronApi(): ElectronApi {
     closeCurrentPanel: () => ipcRenderer.send('comfy-window:close-current-panel'),
     signalOverlayReady: () => ipcRenderer.send('comfy-window:overlay-ready'),
     navigatePanel: (page) => ipcRenderer.send('comfy-window:navigate-panel', page),
+    reportDashboardPage: (page) => ipcRenderer.send('comfy-panel:dashboard-page', page),
     openPageInNewWindow: (page) => ipcRenderer.send('comfy-window:open-page-in-new-window', page),
     listAssets: (installationId, page) => ipcRenderer.invoke('assets:list', installationId, page),
     listLocalAssets: (installationId, page) =>
@@ -615,6 +617,11 @@ export function buildElectronApi(): ElectronApi {
       const handler = () => callback()
       ipcRenderer.on('comfy-panel:show-home-page', handler)
       return () => ipcRenderer.removeListener('comfy-panel:show-home-page', handler)
+    },
+    onNavigateDashboard: (callback) => {
+      const handler = (_event: IpcRendererEvent, page: unknown) => callback(page as DashboardPage)
+      ipcRenderer.on('comfy-panel:navigate-dashboard', handler)
+      return () => ipcRenderer.removeListener('comfy-panel:navigate-dashboard', handler)
     },
     onHomeTourReplayChanged: (callback) => {
       const handler = (_event: IpcRendererEvent, state: unknown) =>

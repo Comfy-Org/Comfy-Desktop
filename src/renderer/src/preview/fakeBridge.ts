@@ -252,6 +252,7 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     closeCurrentPanel: () => {},
     signalOverlayReady: () => {},
     navigatePanel: () => {},
+    reportDashboardPage: () => {},
     openPageInNewWindow: () => {},
     listAssets: async () => ({ assets: [], total: 0 }),
     listOutputFolders: async () => ({
@@ -527,6 +528,7 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     onSettingsChanged: listen('onSettingsChanged'),
     onHomeTourReplayChanged: listen('onHomeTourReplayChanged'),
     onShowHomePage: listen('onShowHomePage'),
+    onNavigateDashboard: listen('onNavigateDashboard'),
     onPanelSwitch: listen('onPanelSwitch'),
     onPanelTriggerOverlay: listen('onPanelTriggerOverlay')
   })

@@ -496,6 +496,21 @@ function handleSidebarNavigate(page: DashboardPage): void {
     dashboardHomePage.value = page
 }
 
+function openHostedHomePage(page: DashboardPage): void {
+  window.api.navigatePanel(page)
+  handleSidebarNavigate(page)
+}
+
+watch(sidebarPage, (page) => window.api.reportDashboardPage(page), { immediate: true })
+
+let unsubNavigateDashboard: (() => void) | null = null
+onMounted(() => {
+  unsubNavigateDashboard = window.api.onNavigateDashboard(openHostedHomePage)
+})
+onUnmounted(() => {
+  unsubNavigateDashboard?.()
+})
+
 const cloudGate = useCloudGate({ immediate: false })
 
 function reinstallFailedBuild(id: string): void {
