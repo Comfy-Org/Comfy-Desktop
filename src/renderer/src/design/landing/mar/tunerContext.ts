@@ -52,10 +52,13 @@ import { connection } from './offline/connection'
 import { buildStart } from './build/comfyStart'
 import { edgeCase } from './edge/edgeStore'
 import { dlFooter } from './downloads/dlFooter'
-import { homeLayout } from './home/homeLayout'
-import { buildsAt } from './home/buildsAt'
-import { defaultExploreRows, exploreRows } from './home/exploreRows'
-import { homeAgentInput } from './home/agentInput'
+import { exploreRows } from './home/exploreRows'
+import {
+  hasHomeSections,
+  homeSections,
+  homeSectionsAtDefault,
+  defaultHomeSections
+} from './home/homeSections'
 import { tplDetails } from './templateModal/tplDetails'
 import { tplFeed } from './templateModal/tplFeed'
 import { comfyTplLook } from './graph/comfyTplLook'
@@ -101,28 +104,19 @@ export const when = {
   openAnswer: computed(() => can.value.exploreApps && !!appsProto.front),
   appRunsOn: computed(() => can.value.exploreApps && !!appsProto.front),
   // Milestone 3's Home: how the arc shows apps and workflows.
-  homeArcMix: computed(() => onHome.value && can.value.explore && !can.value.release),
-  homeLayout: computed(() => onHome.value && can.value.exploreApps),
+  homeArcMix: computed(
+    () => onHome.value && can.value.explore && !can.value.release && !can.value.library
+  ),
   exploreRows: computed(
     () =>
       onHome.value &&
       can.value.onboarding &&
       !can.value.release &&
+      !can.value.library &&
       !onFirstRun.value &&
-      homeLayout.id === 'recents' &&
       homeArcMix.id === 'tabs'
   ),
-  homeAgentInput: computed(
-    () => onHome.value && can.value.onboarding && !can.value.release && !can.value.agent
-  ),
-  buildsAt: computed(
-    () =>
-      onHome.value &&
-      can.value.explore &&
-      can.value.exploreApps &&
-      !onFirstRun.value &&
-      homeLayout.id === 'recents'
-  ),
+  homeSections: computed(() => onHome.value && hasHomeSections() && !onFirstRun.value),
   // Rows or photos on the Builds page (milestone 1 shows only rows).
   buildCard: computed(
     () => onPage.value && proto.milestone >= 3 && ['environments', 'instances'].includes(proto.page)
@@ -335,13 +329,11 @@ export const TWEAKS = {
   openAnswer: one(openAnswer, 'auto'),
   appRunsOn: one(appRunsOn, 'cloud'),
   homeArcMix: one(homeArcMix, 'tabs'),
-  homeLayout: one(homeLayout, 'recents'),
-  buildsAt: one(buildsAt, 'bottom'),
-  exploreRows: {
-    isDefault: () => exploreRows.id === defaultExploreRows(),
-    reset: () => (exploreRows.id = defaultExploreRows())
+  exploreRows: one(exploreRows, 'switch'),
+  homeSections: {
+    isDefault: homeSectionsAtDefault,
+    reset: () => (homeSections.id = defaultHomeSections())
   },
-  homeAgentInput: one(homeAgentInput, 'show'),
   tplDetails: one(tplDetails, 'checklist'),
   tplFeed: one(tplFeed, 'off'),
   comfyTpl: one(comfyTpl, 'home'),

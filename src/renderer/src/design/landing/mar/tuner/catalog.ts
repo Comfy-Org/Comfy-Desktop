@@ -45,10 +45,8 @@ import {
   localSetup
 } from '../setup/setupFlow'
 import { HOME_ARC_MIXES } from '../userStates/homeArcMix'
-import { HOME_LAYOUTS } from '../home/homeLayout'
-import { BUILDS_AT } from '../home/buildsAt'
 import { EXPLORE_ROWS } from '../home/exploreRows'
-import { HOME_AGENT_INPUTS } from '../home/agentInput'
+import { HOME_SECTIONS } from '../home/homeSections'
 import { TPL_DETAILS } from '../templateModal/tplDetails'
 import { TPL_FEEDS } from '../templateModal/tplFeed'
 import { COMFY_TPL_LOOKS } from '../graph/comfyTplLook'
@@ -198,23 +196,18 @@ export const ENTRIES: TunerEntry[] = [
     group: 'home',
     options: HOME_ARC_MIXES,
     applies: () => when.homeArcMix.value,
+    available: () => when.homeArcMix.value,
     ...tweak('homeArcMix')
   },
   {
-    key: 'homeLayout',
-    label: 'Home layout',
+    key: 'homeSections',
+    label: 'Home sections',
     group: 'home',
-    options: HOME_LAYOUTS,
-    applies: () => when.homeLayout.value,
-    ...tweak('homeLayout')
-  },
-  {
-    key: 'homeAgentInput',
-    label: 'Agent input',
-    group: 'home',
-    options: HOME_AGENT_INPUTS,
-    applies: () => when.homeAgentInput.value,
-    ...tweak('homeAgentInput')
+    options: HOME_SECTIONS,
+    stack: true,
+    applies: () => when.homeSections.value,
+    available: () => when.homeSections.value,
+    ...tweak('homeSections')
   },
   {
     key: 'exploreRows',
@@ -222,15 +215,8 @@ export const ENTRIES: TunerEntry[] = [
     group: 'home',
     options: EXPLORE_ROWS,
     applies: () => when.exploreRows.value,
+    available: () => when.exploreRows.value,
     ...tweak('exploreRows')
-  },
-  {
-    key: 'buildsAt',
-    label: 'Builds position',
-    group: 'home',
-    options: BUILDS_AT,
-    applies: () => when.buildsAt.value,
-    ...tweak('buildsAt')
   },
   {
     key: 'recentsCover',
@@ -238,6 +224,7 @@ export const ENTRIES: TunerEntry[] = [
     group: 'home',
     options: RECENTS_COVERS,
     applies: () => when.recentsCover.value,
+    available: () => when.recentsCover.value,
     ...tweak('recentsCover')
   },
   {
@@ -246,6 +233,7 @@ export const ENTRIES: TunerEntry[] = [
     group: 'home',
     options: HOME_TOUR_MODES,
     applies: () => when.homeTour.value,
+    available: () => when.homeTour.value,
     ...tweak('homeTour')
   },
 
