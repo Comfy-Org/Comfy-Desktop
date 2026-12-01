@@ -60,6 +60,7 @@ const emit = defineEmits<{ open: [card: Card] }>()
 const { t } = useI18n()
 
 const frontPosition = ref(0)
+const restingPosition = ref(0)
 const jumpedAcross = ref(new Set<string>())
 const brokenPictures = ref(new Set<string>())
 const pictureShowing = reactive(new Map<string, number | null>())
@@ -147,6 +148,7 @@ function moveFrom(before: number, position: number): void {
       .map((card) => card.id)
   )
   frontPosition.value = next
+  if (!settling.value) restingPosition.value = next
 }
 
 function moveTo(position: number): void {
@@ -163,6 +165,7 @@ watch(
   () => {
     jumpedAcross.value = new Set(cards.map((card) => card.id))
     frontPosition.value = 0
+    restingPosition.value = 0
   }
 )
 
@@ -214,6 +217,7 @@ let settleFrame = 0
 
 function stopSettling(): void {
   cancelAnimationFrame(settleFrame)
+  if (settling.value) restingPosition.value = frontPosition.value
   settling.value = false
 }
 
@@ -229,6 +233,7 @@ function settle(pixels: number): void {
   follow.value = from
   if (from === 0 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     follow.value = 0
+    restingPosition.value = target
     return
   }
   settling.value = true
@@ -241,6 +246,7 @@ function settle(pixels: number): void {
     else {
       follow.value = 0
       settling.value = false
+      restingPosition.value = target
     }
   }
   settleFrame = requestAnimationFrame(step)
@@ -403,7 +409,7 @@ function activate(placed: { card: Card; offset: number }): void {
           <CoverRotation
             v-if="showsPicture(placed.card)"
             :pictures="picturesOf(placed.card)"
-            :paused="placed.offset !== 0"
+            :paused="offsetFrom(restingPosition, cards.indexOf(placed.card)) !== 0"
             @broken="markPictureBroken(placed.card)"
             @showing="pictureShowing.set(placed.card.id, $event)"
           />
@@ -470,7 +476,8 @@ function activate(placed: { card: Card; offset: number }): void {
             </span>
           </span>
           <span
-            class="pointer-events-none absolute inset-0 bg-[#090909] opacity-(--arc-dim) transition-opacity duration-500 motion-reduce:transition-none"
+            class="pointer-events-none absolute inset-0 bg-[#090909] opacity-(--arc-dim) motion-reduce:transition-none"
+            :class="following ? 'transition-none' : 'transition-opacity duration-500'"
             aria-hidden="true"
           />
         </button>
