@@ -67,6 +67,7 @@ import { comfyTpl } from './graph/comfyTpl'
 import { comfyTemplates } from './graph/graphOpen'
 import { tplM3Look } from './templateModal/tplM3Look'
 import { sidebarSections } from './shell/sidebarSections'
+import { tplNav } from './shell/tplNav'
 import { appAssetDetailOnScreen, assetDetailLook } from './assets/assetDetailLook'
 
 /**
@@ -93,8 +94,19 @@ const noLocal = computed(() => !instances.value.some((i) => i.kind === 'local'))
 const firstRunPage = computed(() => homePage.value && firstTime.value && noLocal.value)
 export const onFirstRun = computed(() => firstRunPage.value && !proto.detail)
 
-const LIBRARY = ['explore', 'workflows', 'apps', 'assets', 'projects', 'spaces', 'favorites']
-const OFFLINE_PAGES = ['overview', 'explore', 'apps']
+const LIBRARY = [
+  'explore',
+  'hub-workflows',
+  'hub-apps',
+  'workflows',
+  'apps',
+  'assets',
+  'projects',
+  'spaces',
+  'favorites'
+]
+const OFFLINE_PAGES = ['overview', 'explore', 'apps', 'hub-workflows', 'hub-apps']
+const CATALOG_PAGES = ['explore', 'hub-workflows', 'hub-apps']
 const NO_BUILD_START = ['apps', 'assets']
 
 /** The predicates, one per tweak that depends on the screen. */
@@ -210,6 +222,14 @@ export const when = {
       !proto.detail &&
       appAssetDetailOnScreen.count === 0
   ),
+  tplNav: computed(
+    () =>
+      can.value.library &&
+      sidebarShown.value &&
+      proto.mode === 'create' &&
+      !proto.detail &&
+      appAssetDetailOnScreen.count === 0
+  ),
   assetDetailLook: computed(() => can.value.appAssets && appAssetDetailOnScreen.count > 0),
   comfyTpl: computed(() => comfyTemplates.open),
   comfyTplLook: computed(() => comfyTemplates.open),
@@ -217,7 +237,7 @@ export const when = {
     () =>
       can.value.onboarding &&
       (proto.detail?.kind === 'template' ||
-        (inShell.value && proto.page === 'explore') ||
+        (inShell.value && CATALOG_PAGES.includes(proto.page)) ||
         templateDownloads.list.length > 0)
   ),
   connection: computed(
@@ -235,7 +255,7 @@ export const when = {
   tplCases: computed(
     () =>
       can.value.onboarding &&
-      (proto.detail?.kind === 'template' || (inShell.value && proto.page === 'explore'))
+      (proto.detail?.kind === 'template' || (inShell.value && CATALOG_PAGES.includes(proto.page)))
   ),
   // Nav options (NavOptionsTuner.vue): each switch acts on the Floating
   // sidebar and the Tabs bar, each in its own situation.
@@ -365,6 +385,7 @@ export const TWEAKS = {
   tplFeed: one(tplFeed, 'off'),
   tplM3Look: one(tplM3Look, 'new'),
   sidebarSections: one(sidebarSections, 'library'),
+  tplNav: one(tplNav, 'explore'),
   assetDetailLook: one(assetDetailLook, 'aligned'),
   comfyTpl: one(comfyTpl, 'home'),
   comfyTplLook: one(comfyTplLook, 'desktop'),

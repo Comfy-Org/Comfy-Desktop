@@ -12,6 +12,7 @@ import {
   KeyRound,
   Laptop,
   LayoutDashboard,
+  LayoutTemplate,
   Plus,
   Rocket,
   ScrollText,
@@ -22,6 +23,7 @@ import {
 } from 'lucide-vue-next'
 import { ComfyAssets } from '../../mar/icons/comfyIcons'
 import { yourWorkSidebar } from '../../mar/shell/sidebarSections'
+import { HUB_PAGES, tplNavSeparate } from '../../mar/shell/tplNav'
 import Button from '../../ui/Button.vue'
 import Tooltip from '../../ui/Tooltip.vue'
 import { cn } from '../../ui/cn'
@@ -68,7 +70,13 @@ const NAV = computed<Record<Mode, Item[]>>(() => ({
   create: [
     { page: 'overview', label: 'Home', icon: Home },
     // Explore comes with Milestone 3; at Milestone 2 apps live in Apps.
-    ...(can.value.explore && (!can.value.onboarding || can.value.library)
+    ...(tplNavSeparate.value
+      ? [
+          { page: HUB_PAGES.templates, label: 'Workflows', icon: LayoutTemplate },
+          { page: HUB_PAGES.apps, label: 'Apps', icon: AppWindow, prefix: 'app:' }
+        ]
+      : []),
+    ...(can.value.explore && (!can.value.onboarding || can.value.library) && !tplNavSeparate.value
       ? [
           {
             page: 'explore' as Page,
@@ -100,7 +108,7 @@ const NAV = computed<Record<Mode, Item[]>>(() => ({
             : [
                 {
                   page: 'workflows' as Page,
-                  label: 'Workflows',
+                  label: tplNavSeparate.value ? 'My workflows' : 'Workflows',
                   icon: Workflow,
                   ...(can.value.library
                     ? { section: yourWorkSidebar.value ? 'Your work' : 'Library' }

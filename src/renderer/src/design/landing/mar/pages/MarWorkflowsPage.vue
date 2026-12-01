@@ -37,6 +37,7 @@ import { shownState } from './pageState'
 import type { MenuLine } from './menu'
 import { FAVORITES_ON } from '../favorites'
 import { can } from '../../milestones'
+import { tplNavSeparate } from '../shell/tplNav'
 import { openOwnWorkflow } from '../workflows/openOwn'
 import WorkflowWherePicker from '../workflows/WorkflowWherePicker.vue'
 
@@ -206,7 +207,7 @@ function lines(w: MarWorkflow): MenuLine[] {
 
 <template>
   <MarPage
-    title="Workflows"
+    :title="tplNavSeparate && !fixedProject ? 'My workflows' : 'Workflows'"
     :embedded="!!fixedProject"
     :toolbar-to="fixedProject ? '#mar-proj-tools' : undefined"
     :skeleton="view === 'grid' ? 'grid' : 'list'"

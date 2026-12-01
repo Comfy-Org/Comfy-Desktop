@@ -9,6 +9,7 @@ import { EDGE_CASES, edgeCase } from '../edge/edgeStore'
 import { composerSearch } from '../create/composerSearch'
 import { agentEntry } from '../create/agentEntry'
 import { tplM3Look } from '../templateModal/tplM3Look'
+import { tplNav } from '../shell/tplNav'
 import { assetDetailLook } from '../assets/assetDetailLook'
 
 const { k } = defineProps<{ k: string }>()
@@ -19,6 +20,10 @@ const HELP: Record<string, () => string> = {
     tplM3Look.id === 'new'
       ? 'Calmer panel: Open split button with the build menu, Inputs as badges, Details.'
       : 'The panel before the redesign: build picker row above Open.',
+  tplNav: () =>
+    tplNav.id === 'explore'
+      ? 'One Explore row, with Workflows and Apps as its tabs.'
+      : 'Workflows and Apps as their own rows under Home; your own workflows read My workflows.',
   assetDetailLook: () =>
     assetDetailLook.id === 'aligned'
       ? 'File name as the title, one meta line, shared model rows.'

@@ -5,6 +5,8 @@ import { go, type Page } from '../../useProto'
  *  Logs and API keys are the same pages in Create and Build. */
 export const MAR_PAGES = [
   'workflows',
+  'hub-workflows',
+  'hub-apps',
   'apps',
   'assets',
   'environments',
