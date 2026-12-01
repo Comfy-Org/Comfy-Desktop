@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, toRef, watch } from 'vue'
 import {
   ArrowDownToLine,
   Ban,
@@ -19,6 +19,7 @@ import { toast } from '../../useProto'
 import {
   DOWNLOAD_COPY,
   cancel,
+  downloadsTray,
   fileRowsOf,
   markSeen,
   needsAttention,
@@ -61,7 +62,7 @@ const extras = ref<Row[]>([
     line: 'Downloaded · 319.4 MB'
   }
 ])
-const open = ref(false)
+const open = toRef(downloadsTray, 'open')
 watch(open, (v) => v && markSeen())
 watch(unseenDone, (v) => v && open.value && markSeen())
 

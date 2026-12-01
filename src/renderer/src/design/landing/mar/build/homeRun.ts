@@ -116,7 +116,7 @@ export function startBuild(i: ProtoInstance): void {
   hostActions.launch(i)
 }
 
-const START_TICK_MS = 80
+export const START_TICK_MS = 80
 const CONNECT_TIMEOUT_MS = 15000
 
 export const startAttempts = reactive(new Map<string, number>())

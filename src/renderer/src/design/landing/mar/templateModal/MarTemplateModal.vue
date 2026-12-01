@@ -46,7 +46,6 @@ import { browserSignIn, SIGN_IN_COPY } from '../signIn/browserSignIn'
 import MarRunCreditsSheet from '../MarRunCreditsSheet.vue'
 import { runBlock } from '../runCredits'
 import { opensTemplate, openAction, openNote, openWithExample } from '../templateOpen/openTemplate'
-import { openPrepTab } from '../templateOpen/prepTabs'
 import { installThenOpen } from '../templateOpen/installThenOpen'
 import { isDownloaded, markDownloaded } from '../templateOpen/installed'
 import { workflows } from '../pages/workflowsStore'
@@ -779,8 +778,9 @@ function confirm(): void {
     return
   }
   if (s.state === 'download' && s.inst.kind === 'local' && !saved.value) {
-    startDownload(t, s.inst)
-    if (exampleOn.value) openPrepTab(t, s.inst)
+    startDownload(t, s.inst, { opens: false })
+    if (exampleOn.value) openWithExample(t, s.inst)
+    else hostActions.launch(s.inst, t.title)
     return
   }
   if (s.inst.kind === 'local' && !steps.value.length && s.state !== 'download') {

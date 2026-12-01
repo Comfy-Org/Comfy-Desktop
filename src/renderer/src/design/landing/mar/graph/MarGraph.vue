@@ -69,6 +69,8 @@ import WorkflowsPanel from './panels/WorkflowsPanel.vue'
 import ShortcutsPanel from './panels/ShortcutsPanel.vue'
 import TemplatesDialog from './panels/TemplatesDialog.vue'
 import MissingModelsDialog from './MissingModelsDialog.vue'
+import ModelsBanner from './ModelsBanner.vue'
+import { holdsRun, modelsDownloadFor, OPENING_COPY } from '../build/openingFrom'
 import {
   MISSING_MODELS_COPY,
   closeMissingModels,
@@ -1064,6 +1066,9 @@ watch(panel, (id) => {
 /** The workflow on show: the tab's, or one opened from Workflows. */
 const shownWorkflow = ref(workflow)
 const graphTab = computed(() => proto.tabs.find((t) => t.id === proto.activeTab))
+const waitingModels = computed(() =>
+  holdsRun(modelsDownloadFor(shownWorkflow.value, graphTab.value?.instanceId))
+)
 const missingModels = computed(() => {
   const tab = graphTab.value
   return tab ? missingModelsOn(tab.id, shownWorkflow.value, tab.instanceId) : undefined
@@ -1200,6 +1205,7 @@ function jobSub(job: RunJob): string {
 
 function run(): void {
   runMenu.value = false
+  if (waitingModels.value) return
   runHint.value = undefined
   if (!sNodes.length) return
   const [first] = engine.queue(snapshot(), batch.value)
@@ -1926,6 +1932,7 @@ function addFromPanel(kind: NodeKind): void {
       <Bot :size="15" />Agent
     </button>
 
+    <ModelsBanner v-if="graphTab" :workflow="shownWorkflow" :inst-id="graphTab.instanceId" />
     <!-- Run and what is running, as designed in ComfyUI_frontend#17679:
          the action bar (batch count, the inverted split Run, the panel
          toggle) and under it the status pill with its job rows. -->
@@ -1953,23 +1960,43 @@ function addFromPanel(kind: NodeKind): void {
             </button>
           </span>
         </span>
-        <span class="mg-run-group" :class="runHint && 'is-hinted'">
-          <button type="button" class="mg-run" @click="run"><Play :size="15" />Run</button>
-          <button
-            type="button"
-            class="mg-run-more"
-            aria-label="Run options"
-            :aria-expanded="runMenu"
-            @click="runMenu = !runMenu"
+        <Tooltip
+          :key="String(waitingModels)"
+          :content="OPENING_COPY.waitingRun"
+          side="bottom"
+          :disabled="!waitingModels"
+          wrap
+        >
+          <span
+            class="mg-run-group"
+            :class="runHint && !waitingModels && 'is-hinted'"
+            :data-waiting="waitingModels || undefined"
           >
-            <ChevronDown :size="15" />
-          </button>
-        </span>
+            <button type="button" class="mg-run" :disabled="waitingModels" @click="run">
+              <Play :size="15" />Run
+            </button>
+            <button
+              type="button"
+              class="mg-run-more"
+              aria-label="Run options"
+              :aria-expanded="runMenu"
+              :disabled="waitingModels"
+              @click="runMenu = !runMenu"
+            >
+              <ChevronDown :size="15" />
+            </button>
+          </span>
+        </Tooltip>
         <button type="button" class="mg-panel-btn" aria-label="Toggle the right panel">
           <PanelRight :size="17" />
         </button>
       </div>
-      <div v-if="runHint && !runMenu" class="mg-run-hint" role="status" data-run-hint>
+      <div
+        v-if="runHint && !runMenu && !waitingModels"
+        class="mg-run-hint"
+        role="status"
+        data-run-hint
+      >
         <span>Press Run to make your first {{ runHint }}</span>
         <button
           type="button"
@@ -2738,6 +2765,16 @@ function addFromPanel(kind: NodeKind): void {
   overflow: hidden;
   border-radius: var(--mar-tab-item-radius);
   background: var(--mg-run);
+}
+.mg-run-group[data-waiting] {
+  background: color-mix(in oklch, var(--color-base-foreground) 10%, transparent);
+}
+:root .proto-ui.proto-ui.proto-ui .mg-run-group[data-waiting] button {
+  color: var(--color-muted-foreground);
+  cursor: not-allowed;
+}
+:root .proto-ui.proto-ui.proto-ui .mg-run-group[data-waiting] .mg-run-more {
+  box-shadow: inset 1px 0 0 color-mix(in oklch, var(--color-base-foreground) 10%, transparent);
 }
 :root .proto-ui.proto-ui.proto-ui .mg-run,
 :root .proto-ui.proto-ui.proto-ui .mg-run-more {
