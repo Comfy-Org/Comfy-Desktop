@@ -2041,7 +2041,7 @@
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 .mar-tpl3-glyph {
   display: inline-flex;
@@ -2067,13 +2067,16 @@
   white-space: nowrap;
 }
 .mar-tpl3-tag {
+  display: inline-flex;
+  height: 18px;
   flex: none;
-  padding: 1px 7px;
+  align-items: center;
+  padding: 0 7px;
   border-radius: 999px;
   background: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
   color: var(--color-muted-foreground);
   font-size: 11px;
-  line-height: 16px;
+  line-height: 1;
 }
 .mar-tpl3-card > .mar-tpl3-group-head {
   min-height: 36px;

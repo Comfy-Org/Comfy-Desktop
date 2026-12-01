@@ -7,7 +7,6 @@ import {
   ChevronDown,
   Cloud,
   Laptop,
-  Link2,
   X
 } from 'lucide-vue-next'
 import { DialogClose, DialogDescription, DialogTitle } from 'reka-ui'
@@ -53,7 +52,6 @@ const emit = defineEmits<{
   download: [model: string]
   downloadAll: []
   fix: []
-  share: []
 }>()
 
 const id = useId()
@@ -135,16 +133,6 @@ const compactUses = (uses: string): string => {
             >
           </DialogDescription>
         </div>
-        <Tooltip content="Copy link">
-          <button
-            type="button"
-            class="mad-icon mar-tpl-head-btn"
-            aria-label="Copy link"
-            @click="emit('share')"
-          >
-            <Link2 :size="15" />
-          </button>
-        </Tooltip>
         <DialogClose class="mad-icon mad-head-close" aria-label="Close" title="Close"
           ><X :size="16"
         /></DialogClose>

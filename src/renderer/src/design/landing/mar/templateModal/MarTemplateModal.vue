@@ -1779,7 +1779,6 @@ const savedMeta = computed<SavedMeta | undefined>(() => {
           @download="m3DownloadNow"
           @download-all="m3DownloadMissing"
           @fix="m3Fix"
-          @share="share"
         >
           <template #picker>
             <MarBuildSelect
