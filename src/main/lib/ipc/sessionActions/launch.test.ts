@@ -395,7 +395,7 @@ import type { BlockingSession } from '@comfyorg/desktop-host-contract/src/types/
 import type * as ComfyDownloadManagerModule from '../../comfyDownloadManager'
 import type { createExecutionTap } from '../../executionTap'
 import type { createHardwareTap } from '../../hardwareTap'
-import type { LaunchProgressTracker } from '../../launchProgress'
+import type { LaunchProgressTracker } from '@comfyorg/desktop-host-contract/src/shared/launchProgress'
 import type { WaitForPortOptions } from '../../process'
 import type { ComfyArgsSchema } from '../../comfy-args'
 import type { LaunchCommand } from '../../../types/sources'

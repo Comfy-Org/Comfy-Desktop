@@ -193,6 +193,10 @@ importers:
   packages/comfyui-desktop-bridge-types: {}
 
   packages/host-contract:
+    dependencies:
+      semver:
+        specifier: ^7.8.6
+        version: 7.8.6
     devDependencies:
       '@types/node':
         specifier: ^24.0.0
