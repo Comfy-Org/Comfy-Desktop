@@ -522,6 +522,7 @@ function retryLaunch(id: string): void {
 }
 
 async function launchFromBuildDetails(inst: Installation): Promise<void> {
+  if (opensWhenReady.openWhenReady(inst)) return
   if (await focusRunningBuild(inst)) return
   await handleChooserPick(inst)
 }
@@ -566,7 +567,7 @@ chooserHandoff = useChooserHandoff({
 const { handleChooserPick, handleChooserShowNewInstall } = chooserHandoff
 
 provideAutoStartBuild()
-provideOpenWhenReady((build) => void handleChooserPick(build))
+const opensWhenReady = provideOpenWhenReady((build) => void handleChooserPick(build))
 provideBuildMenuHost({
   launch: (inst, launchOpts) => handleChooserPick(inst, launchOpts),
   openDetails: openBuildFromSidebar,

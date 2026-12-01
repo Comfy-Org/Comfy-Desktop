@@ -1630,6 +1630,34 @@ describe('PanelApp', () => {
     expect(wrapper.get('[data-testid="sidebar-create"]').attributes('aria-current')).toBeUndefined()
   })
 
+  it('opens a build pressed on its build page while it starts once it is ready, without a second start', async () => {
+    mockState.installations = [SAMPLE_INSTALL]
+    const api = (window as unknown as { api: Record<string, ReturnType<typeof vi.fn>> }).api
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    const wrapper = mountPanel()
+    await flushPromises()
+    await showBuilds(wrapper)
+    wrapper.findComponent({ name: 'ChooserView' }).vm.$emit('open-details', SAMPLE_INSTALL)
+    await flushPromises()
+    const launching = { installationId: 'test-id', installationName: 'Test Install' }
+    api.onInstanceLaunching.mock.calls.forEach(([listener]) => listener(launching))
+    await flushPromises()
+
+    wrapper.findComponent({ name: 'BuildDetailsView' }).vm.$emit('launch', SAMPLE_INSTALL)
+    await flushPromises()
+    expect(api.runAction).not.toHaveBeenCalled()
+    expect(api.focusComfyWindow).not.toHaveBeenCalled()
+
+    api.onInstanceStarted.mock.calls.forEach(([listener]) =>
+      listener({ ...launching, mode: 'console' })
+    )
+    await flushPromises()
+
+    expect(api.focusComfyWindow).toHaveBeenCalledTimes(1)
+    expect(api.focusComfyWindow).toHaveBeenCalledWith('test-id')
+    expect(api.runAction).not.toHaveBeenCalled()
+  })
+
   it('opens a build pressed on Home while it starts once it is ready, after the person moved on to Apps and Assets', async () => {
     mockState.installations = [SAMPLE_INSTALL]
     const api = (window as unknown as { api: Record<string, ReturnType<typeof vi.fn>> }).api
