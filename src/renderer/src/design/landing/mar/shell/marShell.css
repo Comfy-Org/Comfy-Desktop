@@ -60,9 +60,9 @@
   padding-top: 12px;
 }
 :root[data-mar-ui='on'] .mar-backdrop ~ div > header:first-child h1 {
-  font-size: clamp(32px, min(3.6vw, 6vh), 52px);
-  line-height: 1.05;
-  letter-spacing: -0.025em;
+  font-size: 34px;
+  line-height: 40px;
+  letter-spacing: -0.055em;
 }
 
 /* Mariana: no sparkles icon anywhere in her proposal. */
