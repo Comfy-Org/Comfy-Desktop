@@ -163,12 +163,23 @@ function leave(x: ArcItem, e: Event): void {
   setPlaying(e.currentTarget as HTMLElement, false)
 }
 
+function revealInTrack(target: HTMLElement): void {
+  const el = track.value
+  if (!el) return
+  const box = el.getBoundingClientRect()
+  const card = target.getBoundingClientRect()
+  if (card.left < box.left) el.scrollBy({ left: card.left - box.left, behavior: behavior() })
+  else if (card.right > box.right)
+    el.scrollBy({ left: card.right - box.right, behavior: behavior() })
+}
+
 watch(
   () => active,
   (id) => {
+    if (!id || id === hovered.value || dragging.value) return
     const at = items.findIndex((x) => x.id === id)
-    const target = at >= 0 ? slides.value[at] : id && id === addCard?.id ? addSlide.value : null
-    target?.scrollIntoView({ behavior: behavior(), block: 'nearest', inline: 'nearest' })
+    const target = at >= 0 ? slides.value[at] : id === addCard?.id ? addSlide.value : null
+    if (target) revealInTrack(target)
   }
 )
 
@@ -293,7 +304,7 @@ watch(ids, async () => {
         :class="active === addCard.id && 'is-active'"
         :aria-label="addCard.does ? `${addCard.label}: ${addCard.does}` : addCard.label"
         @click="add"
-        @pointerenter="emit('hover', addCard.id)"
+        @pointerenter="((hovered = addCard.id), emit('hover', addCard.id))"
         @focus="emit('hover', addCard.id)"
       >
         <Plus :size="22" class="mar-strip-add-plus" aria-hidden="true" />
