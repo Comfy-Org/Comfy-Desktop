@@ -328,10 +328,9 @@ const flowSections = computed(() =>
           <HomeSectionHeader
             title="Recently used"
             link-tip="All workflows"
+            see-all="See all"
             add-label="New workflow"
-            :add="recentHasRoom ? 'never' : 'always'"
             @open="go('workflows')"
-            @add="openCreate()"
           />
           <FilmstripRow v-if="p20.recent === 'filmstrip'" />
           <TableRow v-else-if="p20.recent === 'table'" />
