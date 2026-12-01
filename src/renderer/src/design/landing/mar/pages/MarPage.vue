@@ -180,9 +180,10 @@ const rows = computed(() => (skeleton === 'grid' ? 8 : skeleton === 'cards' ? 6 
 <style scoped>
 .mar-page-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 24px;
+  gap: 12px 24px;
   padding: 8px 0 24px;
 }
 /* From Builder on the sidebar has the Create/Build tabs: the title and its

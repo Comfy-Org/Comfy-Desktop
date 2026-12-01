@@ -83,18 +83,22 @@ const NAV = computed<Record<Mode, Item[]>>(() => ({
       : []),
     ...(can.value.projects
       ? [
-          {
-            page: 'workflows' as Page,
-            label: 'Workflows',
-            icon: Workflow,
-            ...(can.value.library
-              ? { section: 'Library' }
-              : can.value.onboarding
-                ? {}
-                : { section: 'Libraries' })
-          },
+          ...(can.value.release
+            ? []
+            : [
+                {
+                  page: 'workflows' as Page,
+                  label: 'Workflows',
+                  icon: Workflow,
+                  ...(can.value.library
+                    ? { section: 'Library' }
+                    : can.value.onboarding
+                      ? {}
+                      : { section: 'Libraries' })
+                }
+              ]),
           // Apps and Builds need an account: logged out, they are not there.
-          ...(proto.signedIn && !can.value.library
+          ...((proto.signedIn || can.value.release) && !can.value.library
             ? [{ page: 'apps' as Page, label: 'Apps', icon: AppWindow, prefix: 'app:' }]
             : []),
           { page: 'assets' as Page, label: 'Assets', icon: ComfyAssets },

@@ -56,7 +56,7 @@ import { edgeCase } from './edge/edgeStore'
 import { dlFooter } from './downloads/dlFooter'
 import { homeLayout } from './home/homeLayout'
 import { buildsAt } from './home/buildsAt'
-import { exploreRows } from './home/exploreRows'
+import { defaultExploreRows, exploreRows } from './home/exploreRows'
 import { homeAgentInput } from './home/agentInput'
 import { tplDetails } from './templateModal/tplDetails'
 import { tplFeed } from './templateModal/tplFeed'
@@ -109,7 +109,7 @@ export const when = {
     () => onHome.value && firstTime.value && (!onFirstRun.value || firstRun.id === 'original')
   ),
   // Milestone 3's Home: how the arc shows apps and workflows.
-  homeArcMix: computed(() => onHome.value && can.value.explore),
+  homeArcMix: computed(() => onHome.value && can.value.explore && !can.value.release),
   homeLayout: computed(
     () => onHome.value && can.value.exploreApps && (!onFirstRun.value || firstRun.id === 'original')
   ),
@@ -117,11 +117,14 @@ export const when = {
     () =>
       onHome.value &&
       can.value.onboarding &&
+      !can.value.release &&
       !onFirstRun.value &&
       homeLayout.id === 'recents' &&
       homeArcMix.id === 'tabs'
   ),
-  homeAgentInput: computed(() => onHome.value && can.value.onboarding && !can.value.agent),
+  homeAgentInput: computed(
+    () => onHome.value && can.value.onboarding && !can.value.release && !can.value.agent
+  ),
   buildsAt: computed(
     () =>
       onHome.value &&
@@ -346,7 +349,10 @@ export const TWEAKS = {
   homeArcMix: one(homeArcMix, 'tabs'),
   homeLayout: one(homeLayout, 'recents'),
   buildsAt: one(buildsAt, 'bottom'),
-  exploreRows: one(exploreRows, 'switch'),
+  exploreRows: {
+    isDefault: () => exploreRows.id === defaultExploreRows(),
+    reset: () => (exploreRows.id = defaultExploreRows())
+  },
   homeAgentInput: one(homeAgentInput, 'show'),
   tplDetails: one(tplDetails, 'checklist'),
   tplFeed: one(tplFeed, 'off'),

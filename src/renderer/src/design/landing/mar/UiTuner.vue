@@ -125,7 +125,8 @@ async function copyLink(): Promise<void> {
 const linkUrl = computed(() => shareUrl())
 const linkSays = computed(() => {
   const [milestone = '', ...changes] = shareSummary()
-  const m = `M${milestone.split(' · ')[0]}`
+  const short = milestone.split(' · ')[0] ?? ''
+  const m = /^\d/.test(short) ? `M${short}` : short
   return {
     line: changes.length
       ? `${m} · ${changes.length} ${changes.length === 1 ? 'change' : 'changes'}`

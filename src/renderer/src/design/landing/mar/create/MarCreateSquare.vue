@@ -4,9 +4,17 @@ import { computed } from 'vue'
 import Button from '../../ui/Button.vue'
 import Tooltip from '../../ui/Tooltip.vue'
 import { marNav, marPanelsOn } from '../shell/marShell'
+import MarOpenBuildButton from '../MarOpenBuildButton.vue'
+import { can } from '../../milestones'
+import { activeInstance, hostActions } from '../../useProto'
 import { createScreen, openCreate } from './createScreen'
 
 const rail = computed(() => marPanelsOn.value && marNav.collapsed)
+
+function create(): void {
+  if (can.value.release) hostActions.launch(activeInstance.value)
+  else openCreate()
+}
 </script>
 
 <template>
@@ -17,11 +25,18 @@ const rail = computed(() => marPanelsOn.value && marNav.collapsed)
         size="icon"
         aria-label="Create"
         :aria-pressed="createScreen.open"
-        @click="openCreate"
+        @click="create"
       >
         <Plus :size="16" :stroke-width="2.25" />
       </Button>
     </Tooltip>
+    <MarOpenBuildButton
+      v-else-if="can.release"
+      class="mcq-split"
+      :target="activeInstance"
+      label="Create"
+      :icon="Plus"
+    />
     <Button
       v-else
       variant="primary"
@@ -42,6 +57,14 @@ const rail = computed(() => marPanelsOn.value && marNav.collapsed)
   margin: -4px 0 16px;
 }
 :root .proto-ui.proto-ui.proto-ui .mcq.is-rail {
+  justify-content: center;
+}
+:root .proto-ui.proto-ui.proto-ui .mcq-split {
+  display: flex;
+  width: 100%;
+}
+:root .proto-ui.proto-ui.proto-ui .mcq-split .mar-split-main {
+  flex: 1;
   justify-content: center;
 }
 </style>

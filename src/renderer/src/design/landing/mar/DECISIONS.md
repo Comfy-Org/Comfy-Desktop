@@ -216,3 +216,13 @@ Recent tweaks mixed two product versions. Each now has its own milestone, and th
 
 - **Milestone 13** (`m=8.5`, the default): the sidebar is Home, Workflows, Apps, Assets, then Builds with its builds. Workflows and Apps are the template catalogs, Explore's two tabs split into two pages. Nothing of the person's own: no Recents on Home or in Create, no "Your workflows" in search, no workflows library. Links that opened Explore open Workflows or Apps.
 - **Milestone 14** (`m=8.6`): the sidebar is Home, Explore (templates and apps together), then Library: Workflows (the person's own), Assets, Builds. Recents are back on Home, in Create and in search; their See all opens Library › Workflows. Everything else as Milestone 13.
+
+## Versions V1, V2, V3 (2026-12-01)
+
+The milestone picker leads with three versions; every other milestone sits under Other versions with its old value, so old `m=` links still open.
+
+- **V1 · First launch** (`m=0`): Desktop as it first shipped publicly (v1.1, Sept 2026), the classic dashboard. In the app it shows Desktop itself; the standalone prototype shows a note.
+- **V2 · Today's release** (`m=8.4`, the default): what ships today, as main has it after #2478, drawn in our design. Sidebar: Create (opens ComfyUI in a build, with the build list on its chevron), Home, Apps, Assets, then Builds with its builds. No Workflows row and no Workflows page (a link to it opens Home). Home: "Welcome. Let's create!", the Apps carousel only (no Workflows | Apps switch, no prompt, no Recents), then Builds. Apps ends with "Missing an app? Ask for an app".
+- **V3 · Next** (`m=8.6`, was Milestone 14): Home, Explore (templates and apps together, unified only in the sidebar), then Library: Workflows (the person's own), Assets, Builds. Recents on Home, in Create and in search, See all opens Library › Workflows. Home shows the templates as two carousels, Workflows then Apps (`exploreRows=rows` is V3's default).
+- **M13 (draft)** (`m=8.5`, under Other versions): Milestone 13 as it was, with the Workflows template page. Kept because main can turn catalog workflows back on in one line.
+- Workflow cards on the Workflows pages (M13's page, V3's Explore › Workflows) keep the wide shape and the Apps row rhythm (3, 4 at the default size; even rows on a narrow window), with a pulsing placeholder while a cover loads (one retry after 1.5 s). The title and the filters share one row and wrap when narrow; a filter menu with more than 6 options gets a search field (#2479, DESK-762).

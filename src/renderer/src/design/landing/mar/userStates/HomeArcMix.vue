@@ -178,7 +178,20 @@ function scrollRow(by: number): void {
 </script>
 
 <template>
-  <div v-if="twoRows" class="mar-arcmix mar-arcmix-rows">
+  <div v-if="can.release" class="mar-arcmix">
+    <HomeLoadFailed v-if="offline" kind="apps" />
+    <AppStrip
+      v-else
+      :items="FEATURED_APPS"
+      all-label=""
+      title="Apps"
+      heading="Apps"
+      corner
+      data-home-tour="apps-carousel"
+      @heading="seeAll('apps')"
+    />
+  </div>
+  <div v-else-if="twoRows" class="mar-arcmix mar-arcmix-rows">
     <HomeLoadFailed v-if="offline" kind="workflows" />
     <template v-else>
       <AppStrip

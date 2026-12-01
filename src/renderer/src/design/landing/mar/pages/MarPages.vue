@@ -38,6 +38,13 @@ watch(
   },
   { immediate: true }
 )
+watch(
+  page,
+  (p) => {
+    if (can.value.release && p === 'workflows') proto.page = 'overview'
+  },
+  { immediate: true }
+)
 </script>
 
 <template>

@@ -99,6 +99,7 @@ const noLocal = computed(() => !instances.value.some((i) => i.kind === 'local'))
 // Signed in, Home greets the account by its first name (the real one when
 // there is one); signed out it stays generic.
 const greeting = computed(() => {
+  if (can.value.release) return "Welcome. Let's create!"
   const first = proto.signedIn ? shownName.value?.split(' ')[0] : ''
   if (firstTime.value)
     return first ? `Welcome, ${first}. Let's create!` : "Welcome to Comfy. Let's create!"
@@ -122,7 +123,12 @@ const homeQuery = ref('')
 const homeSearch = ref<InstanceType<typeof SmartSearch>>()
 const homeSearching = computed(() => !!homeSearch.value?.shown)
 const smartOnHome = computed(
-  () => can.value.onboarding && !can.value.agent && !gated.value && homeAgentInput.id === 'show'
+  () =>
+    can.value.onboarding &&
+    !can.value.release &&
+    !can.value.agent &&
+    !gated.value &&
+    homeAgentInput.id === 'show'
 )
 
 function homeAsk(a: AgentAnswer): void {

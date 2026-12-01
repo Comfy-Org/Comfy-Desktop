@@ -374,7 +374,9 @@ const toolsAt = computed(() => (tabbed.value ? 'toolbar' : 'actions'))
       :tiles="appTiles"
       :view="appView"
       :size="cardSize"
+      :request="can.onboarding"
       @open="openAppPage"
+      @request="toast('Ask for an app: say what it should make, from what')"
     />
 
     <!-- My apps: the ones you made, live, draft or with changes. -->
@@ -385,6 +387,7 @@ const toolsAt = computed(() => (tabbed.value ? 'toolbar' : 'actions'))
       :tiles="wfTiles"
       :view="appView"
       :size="cardSize"
+      wide
       @open="openDetail('template', $event)"
     />
 
