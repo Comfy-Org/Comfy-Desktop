@@ -72,9 +72,10 @@ import {
   type TweakId
 } from '../tunerContext'
 import { START_AT, startAt } from './startAt'
+import { inVersion } from './scope'
 
 export const GROUPS = [
-  { id: 'global', title: 'Global' },
+  { id: 'global', title: 'App & sidebar' },
   { id: 'account', title: 'Account & user' },
   { id: 'states', title: 'States & edge cases' },
   { id: 'home', title: 'Home' },
@@ -170,6 +171,7 @@ export const ENTRIES: TunerEntry[] = [
     label: 'Connection',
     group: 'global',
     options: CONNECTIONS,
+    applies: () => when.connection.value,
     available: () => when.connection.value,
     ...tweak('connection')
   },
@@ -184,7 +186,7 @@ export const ENTRIES: TunerEntry[] = [
   },
   {
     key: 'credits',
-    label: 'Credits state',
+    label: 'Credits',
     group: 'account',
     options: CREDITS_STATES,
     applies: () => when.credits.value,
@@ -727,6 +729,13 @@ export const ENTRIES: TunerEntry[] = [
 export const isAvailable = (e: TunerEntry): boolean => e.available?.() ?? true
 export const onScreen = (e: TunerEntry): boolean => isAvailable(e) && (e.applies?.() ?? false)
 export const isChanged = (e: TunerEntry): boolean => isAvailable(e) && !(e.isDefault?.() ?? true)
+
+export type Place = 'screen' | 'global' | 'more'
+export function placeOf(e: TunerEntry): Place {
+  if (!inVersion(e.key)) return 'more'
+  if (!e.applies) return 'global'
+  return onScreen(e) ? 'screen' : 'more'
+}
 
 export function matches(e: TunerEntry, query: string): boolean {
   const q = query.trim().toLowerCase()

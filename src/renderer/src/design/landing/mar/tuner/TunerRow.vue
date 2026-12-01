@@ -62,7 +62,7 @@ defineEmits<{ reset: [] }>()
 .tw-in {
   min-width: 0;
   min-height: 0;
-  padding-top: 10px;
+  padding-top: 8px;
 }
 .tw-enter-active,
 .tw-leave-active {
