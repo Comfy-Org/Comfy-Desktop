@@ -9,6 +9,7 @@ import type { RouterHit } from './routerSearch'
  * (PR Comfy-Org/Comfy-Desktop#2203): the category, what a template needs
  * (a download, an image), Partner templates, a match figure on weak matches,
  * and a "Finding templates…" wait. Our layout stays; only the data changes.
+ * On by default since 2026-12-01; off shows the earlier Home search.
  */
 export type SimonSearch = 'off' | 'on'
 
@@ -17,9 +18,9 @@ const KEY = 'comfy.design.mar.simonSearch'
 export const simonSearch = reactive<{ id: SimonSearch }>({
   id: (() => {
     try {
-      return localStorage.getItem(KEY) === 'on' ? 'on' : 'off'
+      return localStorage.getItem(KEY) === 'off' ? 'off' : 'on'
     } catch {
-      return 'off'
+      return 'on'
     }
   })()
 })

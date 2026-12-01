@@ -364,7 +364,7 @@ export const TWEAKS = {
   agentEntry: one(agentEntry, 'current'),
   composerPos: one(composerPos, 'bottom'),
   graphHover: one(graphHover, 'off'),
-  simonSearch: one(simonSearch, 'off'),
+  simonSearch: one(simonSearch, 'on'),
   buildCard: one(buildCard, 'rows'),
   buildPage: one(buildPage, 'production'),
   syncPrevious: one(syncPrevious, 'off'),

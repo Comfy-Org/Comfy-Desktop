@@ -203,7 +203,7 @@ const PARTS: Part[] = [
   one('agentEntry', agentEntry, 'current', AGENT_ENTRIES),
   one('composer', composerPos, 'bottom', COMPOSER_POSITIONS),
   one('graphHover', graphHover, 'off', OFF_ON),
-  one('simonSearch', simonSearch, 'off', OFF_ON),
+  one('simonSearch', simonSearch, 'on', OFF_ON),
   one('folderLayout', assetFolderLayout, 'off', ASSET_FOLDER_LAYOUTS),
   one('folderPicker', folderPicker, 'filters', FOLDER_PICKERS),
   one('rating', ratingStyle, 'stars', RATING_STYLES),
