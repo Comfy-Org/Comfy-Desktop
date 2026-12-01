@@ -10,7 +10,8 @@ const {
   addLabel,
   add = 'never',
   addAnchor,
-  seeAll = ''
+  seeAll = '',
+  more = true
 } = defineProps<{
   title: string
   linkTip: string
@@ -18,6 +19,7 @@ const {
   add?: 'always' | 'narrow' | 'never'
   addAnchor?: string
   seeAll?: string
+  more?: boolean
 }>()
 const emit = defineEmits<{ open: []; add: [] }>()
 </script>
@@ -32,20 +34,33 @@ const emit = defineEmits<{ open: []; add: [] }>()
         </button>
       </Tooltip>
     </h2>
-    <SeeAllButton v-if="seeAll" :label="seeAll" :aria-label="linkTip" @click="emit('open')" />
-    <div v-if="add !== 'never'" class="hsh-add" :class="`is-${add}`">
-      <Tooltip :content="addLabel">
-        <Button
-          variant="ghost"
-          size="icon"
-          class="bg-transparent text-muted-foreground hover:bg-(--color-secondary-background) hover:text-base-foreground"
-          :aria-label="addLabel"
-          :data-home-tour="addAnchor"
-          @click="emit('add')"
-        >
-          <Plus :size="16" aria-hidden="true" />
-        </Button>
-      </Tooltip>
+    <div class="hsh-end">
+      <div v-if="add !== 'never'" class="hsh-add" :class="`is-${add}`">
+        <Tooltip :content="addLabel">
+          <Button
+            variant="ghost"
+            size="icon"
+            class="bg-transparent text-muted-foreground hover:bg-(--color-secondary-background) hover:text-base-foreground"
+            :aria-label="addLabel"
+            :data-home-tour="addAnchor"
+            @click="emit('add')"
+          >
+            <Plus :size="16" aria-hidden="true" />
+          </Button>
+        </Tooltip>
+      </div>
+      <span
+        v-if="seeAll && more && add !== 'never'"
+        class="hsh-sep"
+        :class="`is-${add}`"
+        aria-hidden="true"
+      />
+      <SeeAllButton
+        v-if="seeAll && more"
+        :label="seeAll"
+        :aria-label="linkTip"
+        @click="emit('open')"
+      />
     </div>
   </div>
 </template>
@@ -103,14 +118,29 @@ const emit = defineEmits<{ open: []; add: [] }>()
 :root .proto-ui.proto-ui.proto-ui .hsh-link:focus-visible {
   box-shadow: 0 0 0 2px var(--color-border-focus);
 }
+.hsh-end {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
 .hsh-add {
   flex-shrink: 0;
 }
-.hsh-add.is-narrow {
+:root .proto-ui.proto-ui.proto-ui .hsh-sep {
+  width: 1px;
+  height: 14px;
+  margin: 0 6px;
+  background: color-mix(in oklch, var(--color-base-foreground) 16%, transparent);
+}
+.hsh-add.is-narrow,
+.hsh-sep.is-narrow {
   display: none;
 }
 @container mbr-row (max-width: 56rem) {
-  .hsh-add.is-narrow {
+  .hsh-add.is-narrow,
+  .hsh-sep.is-narrow {
     display: block;
   }
 }
