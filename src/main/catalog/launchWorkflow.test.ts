@@ -388,25 +388,28 @@ describe('launching workflows from the published catalog', () => {
 
   it('tells the ComfyUI window which models are downloading, then that they are in place after the lists refresh', async () => {
     transfersModels('completesLater')
+    let finishRefresh: (refreshed: boolean) => void = () => {}
+    mocks.refresh.mockReturnValue(new Promise((resolve) => (finishRefresh = resolve)))
 
     expect(
       await launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal', { downloadMissing: true })
     ).toEqual({ opened: true })
 
+    await vi.waitFor(() => expect(mocks.refresh).toHaveBeenCalledOnce())
+    expect(
+      mocks.runGate,
+      'the window still waits while the model lists refresh'
+    ).toHaveBeenLastCalledWith(
+      'inst-local',
+      expect.objectContaining({ downloading: [MODEL.filename] })
+    )
+    finishRefresh(true)
     await vi.waitFor(() =>
       expect(mocks.runGate).toHaveBeenLastCalledWith(
         'inst-local',
         expect.objectContaining({ downloading: [], failed: [] })
       )
     )
-    expect(mocks.runGate).toHaveBeenCalledWith(
-      'inst-local',
-      expect.objectContaining({ downloading: [MODEL.filename] })
-    )
-    expect(
-      mocks.refresh.mock.invocationCallOrder[0],
-      'a held run starts only once the lists name the new model'
-    ).toBeLessThan(mocks.runGate.mock.invocationCallOrder.at(-1)!)
   })
 
   it('tells the ComfyUI window when a model stops downloading partway', async () => {

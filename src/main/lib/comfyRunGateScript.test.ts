@@ -164,6 +164,48 @@ describe('runGateScript', () => {
     expect(comfy.app.queuePrompt).toBe(wrapped)
   })
 
+  it('drops the waiting run when Run is pressed again for a graph that no longer uses the model', async () => {
+    const comfy = comfyWindow()
+    push(gate(['lora.safetensors']))
+    await comfy.app.queuePrompt(0, 1)
+    comfy.app.graphToPrompt = vi.fn().mockResolvedValue({ output: {} })
+
+    expect(await comfy.app.queuePrompt(0, 1)).toBe(true)
+    push(gate([]))
+
+    expect(comfy.queued, 'only the newer run goes ahead').toHaveBeenCalledOnce()
+  })
+
+  it('holds nothing when the tab changes while the graph is being read', async () => {
+    const comfy = comfyWindow()
+    let readGraph: (prompt: unknown) => void = () => {}
+    comfy.app.graphToPrompt = () => new Promise((resolve) => (readGraph = resolve))
+    push(gate(['lora.safetensors']))
+
+    const run = comfy.app.queuePrompt(0, 1)
+    comfy.workflow.activeWorkflow = { path: 'workflows/other.json' }
+    readGraph(LORA_PROMPT)
+
+    expect(await run).toBe(false)
+    push(gate([]))
+    expect(comfy.queued).not.toHaveBeenCalled()
+    expect(comfy.toast.loading).not.toHaveBeenCalled()
+  })
+
+  it('runs at once when the download finished while the graph was being read', async () => {
+    const comfy = comfyWindow()
+    let readGraph: (prompt: unknown) => void = () => {}
+    comfy.app.graphToPrompt = () => new Promise((resolve) => (readGraph = resolve))
+    push(gate(['lora.safetensors']))
+
+    const run = comfy.app.queuePrompt(0, 1)
+    push(gate([]))
+    readGraph(LORA_PROMPT)
+    await run
+
+    expect(comfy.queued).toHaveBeenCalledExactlyOnceWith(0, 1)
+  })
+
   it('lets the run through when the graph cannot be read', async () => {
     const comfy = comfyWindow()
     comfy.app.graphToPrompt = vi.fn().mockRejectedValue(new Error('graph busy'))

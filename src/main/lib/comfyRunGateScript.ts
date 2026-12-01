@@ -17,7 +17,7 @@ export interface RunGateState {
 const RUN_GATE_JS =
   `var gate = window.__comfyDesktopRunGate;\n` +
   `if (!gate) {\n` +
-  `  gate = window.__comfyDesktopRunGate = { state: null, held: null, installed: false, update: null };\n` +
+  `  gate = window.__comfyDesktopRunGate = { state: null, held: null, requests: 0, installed: false, update: null };\n` +
   `  var TOAST_ID = 'comfy-desktop-run-when-ready';\n` +
   `  var comfyApp = function () {\n` +
   `    var api = window.comfyAPI;\n` +
@@ -94,21 +94,28 @@ const RUN_GATE_JS =
   `    app.queuePrompt = async function () {\n` +
   `      var self = this;\n` +
   `      var args = arguments;\n` +
+  `      var request = ++gate.requests;\n` +
+  `      var workflow = activeWorkflow(app);\n` +
+  `      if (gate.held) {\n` +
+  `        gate.held = null;\n` +
+  `        toasts(app).dismiss(TOAST_ID);\n` +
+  `      }\n` +
   `      var pending = gate.state ? gate.state.downloading : [];\n` +
   `      if (pending.length === 0) return original.apply(self, args);\n` +
   `      var files = [];\n` +
   `      try {\n` +
   `        files = filesUsed((await app.graphToPrompt()).output, pending);\n` +
   `      } catch (_) {}\n` +
+  `      if (request !== gate.requests || activeWorkflow(app) !== workflow) return false;\n` +
   `      if (files.length === 0) return original.apply(self, args);\n` +
   `      gate.held = {\n` +
   `        files: files,\n` +
-  `        workflow: activeWorkflow(app),\n` +
+  `        workflow: workflow,\n` +
   `        run: function () {\n` +
   `          Promise.resolve(original.apply(self, args)).catch(function () {});\n` +
   `        }\n` +
   `      };\n` +
-  `      showWaiting(app);\n` +
+  `      settle(app);\n` +
   `      return false;\n` +
   `    };\n` +
   `    gate.installed = true;\n` +
