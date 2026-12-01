@@ -13,8 +13,6 @@ import {
   Star,
   Trash2
 } from 'lucide-vue-next'
-import Button from '../../ui/Button.vue'
-import Tooltip from '../../ui/Tooltip.vue'
 import { openCreate } from '../create/createScreen'
 import { ComfyWorkflow } from '../icons/comfyIcons'
 import { thumb } from '../../mock'
@@ -32,6 +30,7 @@ import AssetLayoutMenu, { type AssetView } from '../assets/AssetLayoutMenu.vue'
 import ExploreFilterMenu from '../explore/ExploreFilterMenu.vue'
 import type { FilterGroup } from '../explore/hubBrowse'
 import MarSelectBar from './MarSelectBar.vue'
+import MarSplitButton from './MarSplitButton.vue'
 import { useLibrary } from './library'
 import { projectNames } from './projectsStore'
 import { workflows, type MarWorkflow } from './workflowsStore'
@@ -143,6 +142,10 @@ function clear(): void {
   query.value = ''
 }
 
+const NEW_LINES: MenuLine[] = [
+  { label: 'Import a file', icon: FileUp, run: () => toast('Pick a workflow file to import') }
+]
+
 const lib = useLibrary(workflows, shown)
 // Projects come later (Milestone 8): until then no project filter, column,
 // meta or Move to project.
@@ -232,15 +235,13 @@ function lines(w: MarWorkflow): MenuLine[] {
   >
     <template #actions="{ state }">
       <template v-if="state === 'live' || state === 'loading'">
-        <Button variant="ghost" @click="toast('Pick a workflow file to import')"
-          ><FileUp :size="15" />Import</Button
-        >
-        <Tooltip v-if="can.onboarding" content="New workflow">
-          <Button variant="secondary" size="icon" aria-label="New workflow" @click="openCreate()"
-            ><Plus :size="16" aria-hidden="true"
-          /></Button>
-        </Tooltip>
-        <Button v-else variant="primary" @click="newWorkflow"><Plus :size="15" />Workflow</Button>
+        <MarSplitButton
+          label="New workflow"
+          :icon="Plus"
+          :lines="NEW_LINES"
+          menu-label="More ways to add a workflow"
+          @run="can.onboarding ? openCreate() : newWorkflow()"
+        />
       </template>
     </template>
 
