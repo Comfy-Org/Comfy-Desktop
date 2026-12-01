@@ -57,12 +57,21 @@ export const workspaceBuilds = computed(() => [
 
 export const workspaceName = computed(() => workspace.value.name)
 
-export const chosenBuild = computed<ProtoInstance | undefined>(() =>
+export const pickedBuild = computed<ProtoInstance | undefined>(() =>
   workspaceBuilds.value.find((i) => i.id === buildChoice.id)
 )
 
-export const fallbackBuild = computed<ProtoInstance | undefined>(
-  () => localBuildChoices.value[0] ?? cloudBuildChoices.value[0]
+const runningLocal = computed(() => localBuildChoices.value.find(isRunning))
+
+const comfyCloud = computed(() => cloudBuildChoices.value.find((i) => !i.deployment))
+
+export const chosenBuild = computed<ProtoInstance | undefined>(
+  () =>
+    pickedBuild.value ??
+    runningLocal.value ??
+    comfyCloud.value ??
+    localBuildChoices.value[0] ??
+    cloudBuildChoices.value[0]
 )
 
 export function chooseBuild(id: string): void {

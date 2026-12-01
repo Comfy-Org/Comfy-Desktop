@@ -17,7 +17,6 @@ import {
   chooseBuild,
   chosenBuild,
   cloudBuildChoices,
-  fallbackBuild,
   localBuildChoices,
   workspaceName
 } from './buildChoice'
@@ -54,7 +53,7 @@ const allowed = (i: ProtoInstance): boolean => !builds || builds.some((b) => b.i
 const local = computed(() => localBuildChoices.value.filter(allowed))
 const cloud = computed(() => cloudBuildChoices.value.filter(allowed))
 const current = computed(() => {
-  const id = selectedId ?? chosenBuild.value?.id ?? fallbackBuild.value?.id
+  const id = selectedId ?? chosenBuild.value?.id
   return [...local.value, ...cloud.value].find((i) => i.id === id)
 })
 const isComfyCloud = (i: ProtoInstance): boolean => i.kind === 'cloud' && !i.deployment

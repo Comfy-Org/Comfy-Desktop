@@ -2,8 +2,8 @@ import { reactive } from 'vue'
 import type { Template } from '../../mock'
 import type { ModelReq } from '../../fit'
 import { instanceById } from '../../useProto'
-import { isDownloaded } from '../templateOpen/installed'
-import { downloadFor, startDownload } from '../downloads/templateDownloads'
+import { isDownloaded, isModelDownloaded } from '../templateOpen/installed'
+import { downloadFor, startDownload, startModelDownload } from '../downloads/templateDownloads'
 import { SAVED_MISSING_FROM, needsFor, tplById } from '../templateModal/templateData'
 
 export interface MissingModels {
@@ -47,7 +47,8 @@ export function missingModelsOn(
   if (instanceById(instId)?.kind !== 'local' || isDownloaded(template.id, instId)) return undefined
   const live = downloadFor(template.id)
   if (live && live.status !== 'cancelled') return undefined
-  return { template, models: needsFor(template), manual: manualFor(workflow) }
+  const models = needsFor(template).filter((m) => !isModelDownloaded(template.id, m.name, instId))
+  return { template, models, manual: manualFor(workflow) }
 }
 
 export function closeMissingModels(tabId: string, workflow: string): void {
@@ -62,7 +63,11 @@ export function downloadMissingModels(
 ): void {
   const inst = instanceById(instId)
   closeMissingModels(tabId, workflow)
-  if (inst) startDownload(template, inst, { opens: false })
+  if (!inst) return
+  const models = needsFor(template)
+  const rest = models.filter((m) => !isModelDownloaded(template.id, m.name, instId))
+  if (rest.length === models.length) startDownload(template, inst, { opens: false })
+  else for (const m of rest) startModelDownload(template, inst, m)
 }
 
 export function modelFolder(name: string): string {

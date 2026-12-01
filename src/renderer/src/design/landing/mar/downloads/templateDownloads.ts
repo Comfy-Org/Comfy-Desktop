@@ -5,7 +5,8 @@ import { notify } from '../pages/undo'
 import { isOffline, needsFor, totalGb, tplById } from '../templateModal/templateData'
 import { downloadFinished, openWithExample } from '../templateOpen/openTemplate'
 import { prepOfTemplate } from '../templateOpen/prepTabs'
-import { markDownloaded } from '../templateOpen/installed'
+import type { ModelReq } from '../../fit'
+import { isModelDownloaded, markDownloaded, markModelDownloaded } from '../templateOpen/installed'
 import { offline } from '../offline/connection'
 
 export type DownloadScenario = 'normal' | 'fail' | 'disk' | 'slow'
@@ -36,6 +37,8 @@ export interface TemplateDownload {
   stalledAt?: number
   seen: boolean
   opens: boolean
+  templateId?: string
+  file?: ModelReq
 }
 
 export const DOWNLOAD_COPY = {
@@ -97,6 +100,15 @@ export function diskNeedGb(d: TemplateDownload): number {
 
 export function downloadFor(templateId: string): TemplateDownload | undefined {
   return templateDownloads.list.find((d) => d.id === templateId)
+}
+
+export const modelDownloadId = (templateId: string, model: string): string =>
+  `${templateId}~${model}`
+
+export const templateOf = (d: TemplateDownload): string => d.templateId ?? d.id
+
+export function modelDownloadFor(templateId: string, model: string): TemplateDownload | undefined {
+  return downloadFor(modelDownloadId(templateId, model))
 }
 
 export const activeDownloads = computed(() =>
@@ -207,7 +219,7 @@ export interface DownloadFileRow {
 
 export function fileRowsOf(d: TemplateDownload): DownloadFileRow[] {
   const t = tplById(d.id)
-  const files = t ? needsFor(t) : []
+  const files = d.file ? [d.file] : t ? needsFor(t) : []
   const total = files.reduce((n, f) => n + f.gb, 0) || d.totalGb
   const rows: DownloadFileRow[] = []
   let at = 0
@@ -265,8 +277,8 @@ export const trayLabel = computed(() => {
 })
 
 const watching = (d: TemplateDownload): boolean =>
-  (proto.detail?.kind === 'template' && proto.detail.id === d.id) ||
-  prepOfTemplate(d.id)?.tabId === proto.activeTab
+  (proto.detail?.kind === 'template' && proto.detail.id === templateOf(d)) ||
+  prepOfTemplate(templateOf(d))?.tabId === proto.activeTab
 
 let timer: ReturnType<typeof setInterval> | undefined
 let tickCount = 0
@@ -277,7 +289,7 @@ function ensureTimer(): void {
 }
 
 const cutOff = (d: TemplateDownload): boolean => {
-  const t = tplById(d.id)
+  const t = tplById(templateOf(d))
   return offline.value || (!!t && isOffline(t))
 }
 
@@ -341,8 +353,17 @@ function finish(d: TemplateDownload): void {
   d.status = 'done'
   d.doneGb = d.totalGb
   d.seen = false
-  if (d.opens) downloadFinished(d.id, d.instId)
+  if (d.file) finishModel(d, d.file)
+  else if (d.opens) downloadFinished(d.id, d.instId)
   else markDownloaded(d.id, d.instId)
+}
+
+function finishModel(d: TemplateDownload, file: ModelReq): void {
+  const id = templateOf(d)
+  markModelDownloaded(id, file.name, d.instId)
+  const t = tplById(id)
+  if (t && needsFor(t).every((m) => isModelDownloaded(id, m.name, d.instId)))
+    markDownloaded(id, d.instId)
 }
 
 function run(d: TemplateDownload): void {
@@ -381,6 +402,29 @@ export function startDownload(
   }
   templateDownloads.list = [next, ...templateDownloads.list.filter((d) => d.id !== t.id)]
   run(downloadFor(t.id)!)
+}
+
+export function startModelDownload(t: Template, inst: ProtoInstance, file: ModelReq): void {
+  const id = modelDownloadId(t.id, file.name)
+  const was = downloadFor(id)
+  if (was && was.status !== 'cancelled' && was.status !== 'done') return
+  const next: TemplateDownload = {
+    id,
+    title: file.name,
+    instId: inst.id,
+    totalGb: file.gb,
+    doneGb: 0,
+    status: 'downloading',
+    mbps: 0,
+    failedOnce: false,
+    diskCleared: false,
+    seen: true,
+    opens: false,
+    templateId: t.id,
+    file
+  }
+  templateDownloads.list = [next, ...templateDownloads.list.filter((d) => d.id !== id)]
+  run(downloadFor(id)!)
 }
 
 export function pause(id: string): void {

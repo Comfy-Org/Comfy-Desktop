@@ -5,6 +5,7 @@ import { manualModels, modelFolder } from '../missingModels'
 import { fmtGb } from '../../templateModal/templateData'
 import {
   fileRowsOf,
+  modelDownloadFor,
   formatTimeLeft,
   percentOf,
   secsLeft,
@@ -113,6 +114,11 @@ export function issueNodeFor(nodes: SNode[]): SNode | undefined {
   return nodes.find((n) => n.kind.startsWith('generate')) ?? nodes[0]
 }
 
+function liveModelDownload(templateId: string, model: string): TemplateDownload | undefined {
+  const d = modelDownloadFor(templateId, model)
+  return d && d.status !== 'cancelled' ? d : undefined
+}
+
 function autoStatus(
   m: ModelReq,
   d: TemplateDownload | undefined
@@ -140,7 +146,10 @@ export function modelRows(
     nodeTitle: node?.title ?? 'A node'
   })
   return [
-    ...source.models.map((m) => ({ ...base(m), ...autoStatus(m, download) })),
+    ...source.models.map((m) => ({
+      ...base(m),
+      ...autoStatus(m, download ?? liveModelDownload(source.template.id, m.name))
+    })),
     ...source.manual.map((m) => ({
       ...base(m),
       status: (manualModels.imported.has(m.name) ? 'imported' : 'manual') as ModelRowStatus,

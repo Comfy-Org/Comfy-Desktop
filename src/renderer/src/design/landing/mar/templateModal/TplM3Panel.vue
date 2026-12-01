@@ -43,7 +43,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   open: []
-  download: []
+  download: [model: string]
   fix: []
   share: []
 }>()
@@ -189,7 +189,7 @@ const usesLine = (uses: string): string => `${uses} uses`
                 class="mar-tpl3-mark is-button"
                 :aria-label="`Download ${m.name}`"
                 data-tpl-m3-download
-                @click="emit('download')"
+                @click="emit('download', m.name)"
               >
                 <ArrowDownToLine :size="15" />
               </button>

@@ -1,6 +1,12 @@
 import type { Template } from '../../mock'
 import type { ModelReq } from '../../fit'
-import { fileRowsOf, type TemplateDownload } from '../downloads/templateDownloads'
+import {
+  fileRowsOf,
+  modelDownloadFor,
+  progressOf,
+  type TemplateDownload
+} from '../downloads/templateDownloads'
+import { isModelDownloaded } from '../templateOpen/installed'
 import { inputsFor, type InputKind } from './tplInputs'
 import type { TplMedia } from './templateData'
 
@@ -46,16 +52,35 @@ export const modelDetail = (m: ModelReq): string => {
   return `${role.type} · ${m.size} · Used by ${role.node}`
 }
 
+export interface ModelPlace {
+  templateId: string
+  instId: string
+}
+
+function ownRow(m: ModelReq, mark: ModelMark, at: ModelPlace): ModelRow {
+  const base = { name: m.name, detail: modelDetail(m) }
+  if (mark !== 'missing') return { ...base, mark, progress: 0 }
+  if (isModelDownloaded(at.templateId, m.name, at.instId))
+    return { ...base, mark: 'installed', progress: 1 }
+  const d = modelDownloadFor(at.templateId, m.name)
+  if (!d || d.status === 'cancelled' || d.instId !== at.instId)
+    return { ...base, mark, progress: 0 }
+  if (d.status === 'done') return { ...base, mark: 'installed', progress: 1 }
+  return { ...base, mark: 'downloading', progress: progressOf(d) }
+}
+
 export function modelRowsFor(
   needs: ModelReq[],
   mark: Exclude<ModelMark, 'downloading'>,
-  download?: TemplateDownload
+  download?: TemplateDownload,
+  at?: ModelPlace
 ): ModelRow[] {
   const live = download && download.status !== 'cancelled' ? download : undefined
   const files = live ? fileRowsOf(live) : []
   return needs.map((m) => {
     const base = { name: m.name, detail: modelDetail(m) }
     const file = files.find((f) => f.name === m.name)
+    if (!live && at) return ownRow(m, mark, at)
     if (!live || mark === 'cloud') return { ...base, mark, progress: 0 }
     if (live.status === 'done' || file?.status === 'done')
       return { ...base, mark: 'installed', progress: 1 }

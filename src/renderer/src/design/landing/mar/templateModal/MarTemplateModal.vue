@@ -102,7 +102,8 @@ import {
   diskFull,
   downloadFor,
   percentOf,
-  startDownload
+  startDownload,
+  startModelDownload
 } from '../downloads/templateDownloads'
 import { creditsState } from '../credits'
 import { tplPick } from './tplPick'
@@ -670,7 +671,7 @@ watch(
       kase ??
       home ??
       shared ??
-      best.value ??
+      (m3.value ? undefined : best.value) ??
       targets.value.find((x) => !x.disabled)
     )?.inst.id
     view.value = 'result'
@@ -1075,7 +1076,12 @@ const m3Download = computed(() =>
     ? bgDownload.value
     : undefined
 )
-const m3Models = computed(() => modelRowsFor(needs.value, m3Mark.value, m3Download.value))
+const m3Models = computed(() => {
+  const t = template.value
+  const inst = selected.value?.inst
+  const at = t && inst ? { templateId: t.id, instId: inst.id } : undefined
+  return modelRowsFor(needs.value, m3Mark.value, m3Download.value, at)
+})
 const m3Note = computed(() => {
   const rows = m3Models.value
   const d = m3Download.value
@@ -1083,7 +1089,7 @@ const m3Note = computed(() => {
     return d.status === 'downloading'
       ? `Downloading, ${percentOf(d)}% done. You can open it now.`
       : 'The download stopped. Open it and finish from the canvas.'
-  if (rows.some((r) => r.mark === 'missing'))
+  if (rows.some((r) => r.mark === 'missing' || r.mark === 'downloading'))
     return 'Opens now. Missing models download from the canvas.'
   if (rows.length && m3Mark.value === 'cloud') return 'Ready on Comfy Cloud. Nothing to download.'
   return ''
@@ -1173,11 +1179,12 @@ function m3Primary(): void {
 function m3Fix(): void {
   if (cardFix.value) runFix(cardFix.value)
 }
-function m3DownloadNow(): void {
+function m3DownloadNow(model: string): void {
   const s = selected.value
   const t = template.value
-  if (!s || !t || s.inst.kind !== 'local') return
-  startDownload(t, s.inst, { opens: false })
+  const file = needs.value.find((m) => m.name === model)
+  if (!s || !t || !file || s.inst.kind !== 'local') return
+  startModelDownload(t, s.inst, file)
 }
 const savedMeta = computed<SavedMeta | undefined>(() => {
   const w = saved.value

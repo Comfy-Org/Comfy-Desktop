@@ -212,7 +212,7 @@ watch(
 const assetMeta = (i: { id: string }): string =>
   assetBuildRows.value.find((r) => r.id === i.id)?.sub ?? ''
 const noHint = (): string => ''
-watch(treeOn, (on) => (build.value = on ? 'all' : defaultBuild()))
+watch(treeOn, (on) => (build.value = on ? 'all' : sharedPick() || defaultBuild()))
 watch(
   () => [followsTitleBar.value, proto.activeInstanceId] as const,
   ([follows]) => {
@@ -281,7 +281,11 @@ const base = computed(() =>
 // The tweak off, Everywhere goes back to a build.
 watch(
   () => assetsEverywhere.id,
-  (id) => id === 'off' && !treeOn.value && build.value === 'all' && (build.value = defaultBuild())
+  (id) =>
+    id === 'off' &&
+    !treeOn.value &&
+    build.value === 'all' &&
+    (build.value = sharedPick() || defaultBuild())
 )
 const current = computed(() => assetBuilds.value.find((b) => b.id === build.value))
 const buildName = (a: MarAsset): string =>
