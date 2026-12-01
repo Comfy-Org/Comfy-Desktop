@@ -6,6 +6,10 @@ const mockSettingsSet = vi.fn((key: string, value: unknown) => {
 })
 
 const mockBeta = { resolved: false }
+const catalogWorkflows = vi.hoisted(() => ({ enabled: true }))
+vi.mock('../../../shared/catalogWorkflows', () => ({
+  catalogWorkflowsEnabled: () => catalogWorkflows.enabled
+}))
 const mockConsent: { withheld: boolean } = { withheld: false }
 
 vi.mock('./shared', async () => {
@@ -102,7 +106,8 @@ describe('buildSettingsSections', () => {
     expect(fields.map((f) => f.id)).not.toContain('managerSecurityLevel')
   })
 
-  it('offers the page Desktop opens on, Home until another page is picked, without Workflows while catalog workflows are turned off', () => {
+  it('offers the page Desktop opens on, Home until another page is picked', () => {
+    catalogWorkflows.enabled = true
     const field = (): unknown =>
       buildSettingsSections()
         .flatMap((s) => (s.fields as { id?: string }[] | undefined) ?? [])
@@ -116,6 +121,7 @@ describe('buildSettingsSections', () => {
       options: [
         { value: 'home', label: 'Home' },
         { value: 'chooser', label: 'Builds' },
+        { value: 'workflows', label: 'Workflows' },
         { value: 'apps', label: 'Apps' },
         { value: 'assets', label: 'Assets' }
       ],
@@ -127,6 +133,24 @@ describe('buildSettingsSections', () => {
 
     mockSettings.startPage = 'library'
     expect(field()).toMatchObject({ value: 'home' })
+
+    mockSettings.startPage = 'workflows'
+    expect(field()).toMatchObject({ value: 'workflows' })
+  })
+
+  it('leaves Workflows out of the start page while catalog workflows are turned off', () => {
+    catalogWorkflows.enabled = false
+    const field = (): { value?: unknown; options?: { value: string }[] } | undefined =>
+      buildSettingsSections()
+        .flatMap((s) => (s.fields as { id?: string }[] | undefined) ?? [])
+        .find((f) => f.id === 'startPage')
+
+    expect(field()?.options?.map((o) => o.value)).toEqual([
+      'home',
+      'chooser',
+      'apps',
+      'assets'
+    ])
 
     mockSettings.startPage = 'workflows'
     expect(field()).toMatchObject({ value: 'home' })
