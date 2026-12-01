@@ -364,7 +364,7 @@ export const TWEAKS = {
   tplDetails: one(tplDetails, 'checklist'),
   tplFeed: one(tplFeed, 'off'),
   tplM3Look: one(tplM3Look, 'new'),
-  sidebarSections: one(sidebarSections, 'yourWork'),
+  sidebarSections: one(sidebarSections, 'library'),
   assetDetailLook: one(assetDetailLook, 'aligned'),
   comfyTpl: one(comfyTpl, 'home'),
   comfyTplLook: one(comfyTplLook, 'desktop'),

@@ -188,7 +188,7 @@ const PARTS: Part[] = [
   one('tplDetails', tplDetails, 'checklist', TPL_DETAILS),
   one('tplFeed', tplFeed, 'off', TPL_FEEDS),
   one('wfDetails', tplM3Look, 'new', TPL_M3_LOOKS),
-  one('sidebarSections', sidebarSections, 'yourWork', SIDEBAR_SECTIONS),
+  one('sidebarSections', sidebarSections, 'library', SIDEBAR_SECTIONS),
   one('assetDetail', assetDetailLook, 'aligned', ASSET_DETAIL_LOOKS),
   one('comfyTpl', comfyTpl, 'home', COMFY_TPLS),
   one('comfyTplLook', comfyTplLook, 'desktop', COMFY_TPL_LOOKS),
