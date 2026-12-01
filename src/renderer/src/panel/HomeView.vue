@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { AppWindow, ArrowRight, ChevronRight, Plus } from '@lucide/vue'
+import { AppWindow, ArrowRight, ChevronRight, Plus, Workflow } from '@lucide/vue'
 import Button from '@comfyorg/design-system/button/Button'
 import EmptyState from '../components/ui/EmptyState.vue'
 import Tooltip from '../components/ui/Tooltip.vue'
@@ -30,7 +30,7 @@ import { useSessionStore } from '../stores/sessionStore'
 import type { AppCard, AppCover, CatalogWorkflow, Installation } from '../types/ipc'
 import { SECTION_TITLE_CLASS } from '../lib/sectionTitle'
 
-type WorkflowState = 'idle' | 'loading' | 'ready' | 'unavailable'
+type WorkflowState = 'idle' | 'loading' | 'ready' | 'empty' | 'unavailable'
 type HomeTab = 'workflows' | 'apps'
 
 const HOME_BUILD_LIMIT = 3
@@ -144,7 +144,7 @@ async function loadWorkflows(): Promise<void> {
   workflowState.value = 'loading'
   try {
     workflows.value = await window.api.listHomeWorkflows()
-    workflowState.value = workflows.value.length > 0 ? 'ready' : 'unavailable'
+    workflowState.value = workflows.value.length > 0 ? 'ready' : 'empty'
   } catch {
     workflows.value = []
     workflowState.value = 'unavailable'
@@ -201,6 +201,14 @@ onMounted(() => {
               :cards="workflows"
               :pictures-of="thumbnailOf"
               @open="emit('open-workflow', $event)"
+            />
+            <EmptyState
+              v-else-if="workflowState === 'empty'"
+              class="h-75 justify-center"
+              data-testid="home-workflows-empty"
+              :icon="Workflow"
+              :title="t('workflows.emptyTitle')"
+              :text="t('workflows.emptyBody')"
             />
             <div
               v-else

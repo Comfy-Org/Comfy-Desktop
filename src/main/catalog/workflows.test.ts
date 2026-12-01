@@ -446,6 +446,15 @@ describe('Home example workflows from the Comfy content catalog', () => {
       1
     )
   })
+
+  it('asks the catalog again right away after it answered with no workflows', async () => {
+    serveCatalog({ desktop: [], everything: [] })
+    expect(await listHomeWorkflows('en')).toEqual([])
+
+    serveCatalog({ desktop: [catalogItem({ uid: 'arrived-later' })], everything: [] })
+
+    expect((await listHomeWorkflows('en')).map(({ id }) => id)).toEqual(['arrived-later'])
+  })
 })
 
 describe('opening an example workflow', () => {
