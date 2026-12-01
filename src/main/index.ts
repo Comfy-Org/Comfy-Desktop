@@ -14,7 +14,7 @@ import type { MessageBoxOptions, Tray, WebContentsView } from 'electron'
 import path from 'path'
 import fs from 'fs'
 import { normaliseFirstUseMode } from '../shared/firstUseMode'
-import { isNewWindowDashboardPage } from '../shared/dashboardPages'
+import { isShownDashboardPage } from '../shared/dashboardPages'
 import { execFile } from 'child_process'
 import type { ChildProcess } from 'child_process'
 import todesktop from '@todesktop/runtime'
@@ -31,7 +31,7 @@ import { installAppMenu } from './menu'
 import * as i18n from './lib/i18n'
 import { migrateXdgPaths, persistWinDataRootChoice } from './lib/paths'
 import { relaunchIntoUninstallCleanup } from './lib/uninstallCleanup'
-import { saveWindowBounds } from './lib/windowState'
+import { flushWindowStateSync, saveWindowBounds } from './lib/windowState'
 import { flushLastSessionSync, recordDashboardSurface } from './lib/lastSession'
 import { registerProcessErrorHandlers } from './lib/processErrorHandlers'
 import { registerOutputFilesScheme, registerOutputFolderHandlers } from './lib/outputFolders'
@@ -126,10 +126,9 @@ import { initExperiments } from './lib/experiments'
 import { initCloudFreeRuns } from './lib/cloudFreeRuns'
 import { initCoreBetaFlags, refreshCoreBetaFlags } from './lib/coreBetaCampaignFlags'
 import { initEmbeddedSessionFlag } from './lib/embeddedSessionFlag'
-import { initAppsFlag } from './apps/appsFlag'
 import { runningAppCount, runningApps } from './apps/appPageView'
 import { appsQuitPrompt, QUIT_BUTTON } from './apps/appsQuitPrompt'
-import { appsEnabledAtStart } from './apps/appsConfig'
+import { releaseWindowWorkspaceClaim } from './apps/workspaceClaims'
 import { DRAFT_LINK_SCHEME, findDraftLink } from './apps/draftApps'
 import { openDraftLink } from './apps/draftLinks'
 import {
@@ -142,12 +141,8 @@ import {
   type DraftLinkStartup
 } from './apps/draftLinkStartup'
 import { runningPortOf } from './apps/localBuild'
-import {
-  isRunningForAppsOnly,
-  runsWithItsWindowClosed,
-  startWithDesktop,
-  stopBuildsRunningForAppsOnly
-} from './apps/localComfy'
+import { startWithDesktopAndOpen } from './apps/autoStartOpen'
+import { opensInDesktopWindow, stopBuildsRunningForAppsOnly } from './apps/localComfy'
 import { initWorkspaceMintSwitchFlag } from './lib/workspaceMintSwitchFlag'
 import { getCloudSession } from './devplatform/session'
 import { initStaffFlagTargeting } from './lib/staffFlagTargeting'
@@ -255,6 +250,14 @@ function focusExternalProcessWindow(pid: number): void {
     )
   }
 }
+function installTranslatedAppMenu(): void {
+  installAppMenu(process.platform, undefined, {
+    onCheckForUpdates: () => {
+      void updater.runCheck('app-menu').catch(() => {})
+    }
+  })
+}
+
 function updateTrayMenu(): void {
   if (!tray) return
   const contextMenu = Menu.buildFromTemplate([
@@ -310,7 +313,7 @@ async function openStartupSurface(): Promise<void> {
 
   openOrFocusHomeHostWindow()
 
-  if (explicitInst) void startWithDesktop(explicitInst)
+  if (explicitInst) void startWithDesktopAndOpen(explicitInst, openWindowForAppsBuild)
 }
 
 function onComfyExited({ installationId, crashed }: ExitCallbackInfo = {}): void {
@@ -725,7 +728,7 @@ ipcMain.on('comfy-window:new-chooser-window', (event) => {
 })
 
 ipcMain.on('comfy-window:open-page-in-new-window', (event, page: unknown) => {
-  if (!isNewWindowDashboardPage(page)) return
+  if (!isShownDashboardPage(page)) return
   openChooserHostWindow('comfy', {
     dashboardPage: page,
     nearWindow: findHostWindowByPanelSender(event.sender) ?? undefined
@@ -736,7 +739,7 @@ ipcMain.on('comfy-window:show-home', (event) => {
   const found = findEntryByTitleBarSender(event.sender)
   if (!found || !isInstallHost(found.entry)) return
   recordIpcInvocation('comfy-window:show-home')
-  openOrFocusHomeHostWindow()
+  openOrFocusHomeHostWindow('home')
 })
 
 function startHomeTour(fromWindowKey: number): void {
@@ -755,6 +758,7 @@ async function prepareBuildWindowFocus(
   requester?: BrowserWindow | null,
   pickerWorkspaceId?: string
 ): Promise<boolean> {
+  if (entry.installationId) releaseWindowWorkspaceClaim(entry.installationId)
   try {
     return (
       (await syncCloudWindowWorkspace(entry, { pickerWorkspaceId })) && !entry.window.isDestroyed()
@@ -791,7 +795,19 @@ async function focusOpenComfyWindow(
   return !entry.window.isDestroyed()
 }
 
-async function openWindowForAppsBuild(installationId: string): Promise<boolean> {
+const appsBuildWindowOpens = new Map<string, Promise<boolean>>()
+
+function openWindowForAppsBuild(installationId: string): Promise<boolean> {
+  const pending = appsBuildWindowOpens.get(installationId)
+  if (pending) return pending
+  const opening = openAppsBuildWindow(installationId).finally(() =>
+    appsBuildWindowOpens.delete(installationId)
+  )
+  appsBuildWindowOpens.set(installationId, opening)
+  return opening
+}
+
+async function openAppsBuildWindow(installationId: string): Promise<boolean> {
   const installation = await getInstallation(installationId)
   if (await focusOpenComfyWindow(installationId)) return true
   const port = runningPortOf(installationId)
@@ -813,9 +829,7 @@ ipcMain.handle(
     const workspaceId =
       requester && typeof pickerWorkspaceId === 'string' ? pickerWorkspaceId : undefined
     if (await focusOpenComfyWindow(installationId, requester, workspaceId)) return true
-    if (isRunningForAppsOnly(installationId) || runsWithItsWindowClosed(installationId)) {
-      return openWindowForAppsBuild(installationId)
-    }
+    if (await opensInDesktopWindow(installationId)) return openWindowForAppsBuild(installationId)
 
     const proc = ipc.getSessionProcess(installationId)
     if (proc?.pid) {
@@ -1047,18 +1061,19 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       relaunchStates,
       computeInstallUpdateAvailable
     })
-    setHostFactories({ createChooser: openChooserHostWindow })
+    setHostFactories({
+      createChooser: (dashboardPage) => openChooserHostWindow('comfy', { dashboardPage })
+    })
     registerPanelViewIpc()
     registerOutputFolderHandlers()
 
     migrateXdgPaths()
     persistWinDataRootChoice()
 
-    installAppMenu(process.platform, undefined, {
-      onCheckForUpdates: () => {
-        void updater.runCheck('app-menu').catch(() => {})
-      }
-    })
+    const locale = (settings.get('language') as string | undefined) || app.getLocale().split('-')[0]
+    i18n.init(locale)
+
+    installTranslatedAppMenu()
 
     if (process.platform !== 'darwin') {
       app.on('browser-window-created', (_event, window) => {
@@ -1076,14 +1091,12 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     } catch (err) {
       console.warn('[comfy-procs] startup scan failed:', err)
     }
-    const appsEnabled = appsEnabledAtStart()
     mainTelemetry.initTelemetry({
       appVersion: APP_VERSION,
       appEnv: app.isPackaged ? 'prod-v2' : 'dev',
       isPackaged: app.isPackaged,
       sessionStartProps: {
-        prior_session_unclean: priorSessionUnclean,
-        ...(appsEnabled === undefined ? {} : { apps_enabled: appsEnabled })
+        prior_session_unclean: priorSessionUnclean
       }
     })
     mainTelemetry.setConsentState(initialConsent)
@@ -1138,14 +1151,9 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
 
     void initEmbeddedSessionFlag({ distinctId: installationId })
 
-    void initAppsFlag({ distinctId: installationId })
-
     void initWorkspaceMintSwitchFlag({ distinctId: installationId })
 
     getCloudSession().resumeRevocations()
-
-    const locale = (settings.get('language') as string | undefined) || app.getLocale().split('-')[0]
-    i18n.init(locale)
 
     mainTelemetry.capture('comfy.desktop.app.language_resolved', {
       os_locale: app.getLocale(),
@@ -1583,19 +1591,19 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
           const confirmed = await openSystemModalAsync({
             parent: parentEntry.window,
             spec: {
-              title: 'Restart instance?',
-              message: 'Restart this instance?',
+              title: i18n.t('instancePicker.restartConfirmHeading'),
+              message: i18n.t('instancePicker.restartConfirmTitle'),
               details: [
                 {
-                  label: 'Heads up',
+                  label: i18n.t('instancePicker.confirmHeadsUp'),
                   items: [
-                    'Restarting will stop the running session.',
-                    'Any unsaved work in the workflow will be lost.'
+                    i18n.t('instancePicker.restartConfirmItem1'),
+                    i18n.t('instancePicker.restartConfirmItem2')
                   ]
                 }
               ],
-              confirmLabel: 'Restart',
-              cancelLabel: 'Cancel',
+              confirmLabel: i18n.t('instancePicker.restartConfirmAction'),
+              cancelLabel: i18n.t('common.cancel'),
               confirmStyle: 'primary',
               theme: parentEntry.lastTheme
             }
@@ -1640,7 +1648,10 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       },
       onComfyRestarted,
       onModelFolderRelaunch,
-      onLocaleChanged: updateTrayMenu,
+      onLocaleChanged: () => {
+        updateTrayMenu()
+        if (process.platform === 'darwin') installTranslatedAppMenu()
+      },
       onThemeChanged: applyChooserHostThemeToAll
     })
     initializeModelDownloads().catch((err) => {
@@ -1770,6 +1781,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       _stopPeriodicReleaseChecks = null
     }
     flushLastSessionSync()
+    flushWindowStateSync()
     flushOperationOutput()
     cleanupTempDownloads()
     stopAgentPrefetches()

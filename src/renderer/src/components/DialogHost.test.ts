@@ -58,3 +58,48 @@ describe('DialogHost button colours', () => {
     await expect(shown).resolves.toBe(false)
   })
 })
+
+describe('DialogHost update confirm', () => {
+  it('shows the question title and the note with the Info icon, and Cancel closes it', async () => {
+    const shown = dialogs.confirm({
+      title: 'Update ComfyUI to v0.46.3?',
+      message: '**v0.46.1** → **v0.46.3**',
+      hint: 'ComfyUI is running and will restart.',
+      note: 'If custom nodes break, restore the previous version from Snapshots.',
+      confirmLabel: 'Update now'
+    })
+    await actionButton()
+    expect(document.querySelector('.base-alert-title')!.textContent!.trim()).toBe(
+      'Update ComfyUI to v0.46.3?'
+    )
+    expect(document.querySelector('[data-testid="base-alert-note-icon"]')).not.toBeNull()
+    expect(document.querySelector('.base-alert-message')!.textContent).not.toMatch(
+      /\p{Extended_Pictographic}/u
+    )
+    document.querySelector<HTMLButtonElement>('[data-testid="base-alert-cancel"]')!.click()
+    await expect(shown).resolves.toBe(false)
+  })
+})
+
+describe('DialogHost restore confirm', () => {
+  it('shows that it is checking the changes until the restore diff arrives', async () => {
+    let deliver!: (diff: null) => void
+    const diff = new Promise<null>((resolve) => {
+      deliver = resolve
+    })
+    const shown = dialogs.confirm({ title: 'Restore this snapshot?', restoreDiff: diff })
+    await actionButton()
+
+    expect(document.querySelector('[data-testid="restore-diff-pending"]')?.textContent).toContain(
+      'Checking what this restore will change'
+    )
+
+    deliver(null)
+    await flushPromises()
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-testid="restore-diff-pending"]')).toBeNull()
+    )
+    dialogs.cancel()
+    await expect(shown).resolves.toBe(false)
+  })
+})

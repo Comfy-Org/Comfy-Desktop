@@ -7,6 +7,8 @@ import type {
   DraftAppPasteAnswer,
   PopupTheme,
   TerminalRestore,
+  TitleBarRunOverview,
+  TitlePopupKind,
   TitlePopupMenuItem
 } from '../types/ipc'
 
@@ -108,6 +110,7 @@ export type TitlePopupConfig =
       snapshot: PopupGlobalSettingsSnapshot
       theme: PopupTheme
     }
+  | { kind: typeof POPUP_KIND.runs; overview: TitleBarRunOverview; theme: PopupTheme }
 
 export interface PopupDownloadEntry {
   id?: string
@@ -146,6 +149,7 @@ export type PopupSettingsTab = 'comfy' | 'directories' | 'downloads' | 'global' 
 export interface ComfyTitlePopupBridge {
   platform: NodeJS.Platform
   activate(id: string): void
+  stopRun(lifeId: number, runId: string): void
   close(): void
   ready(): void
   notifyRendered(): void
@@ -173,6 +177,7 @@ export interface ComfyTitlePopupBridge {
   ): Promise<{ ok: boolean; message?: string }>
   openInstallAction(installationId: string, actionId: string): void
   onWillShow(cb: (info: { kind: TitlePopupConfig['kind'] }) => void): () => void
+  onDidHide(cb: () => void): () => void
   onGlobalSettingsSnapshot(cb: (snapshot: PopupGlobalSettingsSnapshot) => void): () => void
   onGlobalSettingsAuthChanged(cb: () => void): () => void
   globalSettingsUpdateField(
@@ -211,7 +216,8 @@ export interface ComfyTitlePopupBridge {
   pickerSettingsGetFieldOptions(
     sourceId: string,
     fieldId: string,
-    selections: Record<string, unknown>
+    selections: Record<string, unknown>,
+    context?: Record<string, unknown>
   ): Promise<Record<string, unknown>[]>
   pickerSettingsGetStableTags(): Promise<string[]>
   pickerSettingsGetUniqueName(baseName: string): Promise<string>
@@ -286,6 +292,7 @@ export interface ComfyTitlePopupBridge {
     cb: (payload: { locale: string; messages: Record<string, unknown> }) => void
   ): () => void
   pickerSettingsOnReleaseCacheEnriched(callback: (data: { repo: string }) => void): () => void
+  pickerSettingsOnSettingsChanged(callback: (data: { key: string }) => void): () => void
   pickerForwardShowProgress(payload: {
     installationId: string
     actionId: string
@@ -317,22 +324,29 @@ function isPopupConfig(value: unknown): value is TitlePopupConfig {
     items?: unknown
     theme?: unknown
     snapshot?: unknown
+    overview?: unknown
   }
-  if (
-    v.kind !== POPUP_KIND.menu &&
-    v.kind !== POPUP_KIND.downloads &&
-    v.kind !== POPUP_KIND.downloadsFull &&
-    v.kind !== POPUP_KIND.instancePicker &&
-    v.kind !== POPUP_KIND.globalSettings
-  )
-    return false
+  if (!isPopupKind(v.kind)) return false
   if (!v.theme || typeof v.theme !== 'object') return false
   const theme = v.theme as { bg?: unknown; text?: unknown }
   if (typeof theme.bg !== 'string' || typeof theme.text !== 'string') return false
   if (v.kind === POPUP_KIND.menu && !Array.isArray(v.items)) return false
   if (v.kind === POPUP_KIND.instancePicker && !isInstancePickerSnapshot(v.snapshot)) return false
   if (v.kind === POPUP_KIND.globalSettings && !isGlobalSettingsSnapshot(v.snapshot)) return false
+  if (v.kind === POPUP_KIND.runs && !isRunOverview(v.overview)) return false
   return true
+}
+
+const POPUP_KINDS = new Set<unknown>(Object.values(POPUP_KIND))
+
+function isPopupKind(value: unknown): value is TitlePopupKind {
+  return POPUP_KINDS.has(value)
+}
+
+function isRunOverview(value: unknown): value is TitleBarRunOverview {
+  if (!value || typeof value !== 'object') return false
+  const v = value as { runs?: unknown; apps?: unknown }
+  return Array.isArray(v.runs) && Array.isArray(v.apps)
 }
 
 function isGlobalSettingsSnapshot(value: unknown): value is PopupGlobalSettingsSnapshot {
@@ -419,6 +433,9 @@ const bridge: ComfyTitlePopupBridge = {
   activate: (id) => {
     ipcRenderer.send('comfy-titlepopup:item-activated', { id })
   },
+  stopRun: (lifeId, runId) => {
+    ipcRenderer.send('comfy-titlepopup:stop-run', lifeId, runId)
+  },
   close: () => {
     ipcRenderer.send('comfy-titlepopup:close')
   },
@@ -501,18 +518,16 @@ const bridge: ComfyTitlePopupBridge = {
     const handler = (_event: IpcRendererEvent, data: unknown): void => {
       if (!data || typeof data !== 'object') return
       const kind = (data as { kind?: unknown }).kind
-      if (
-        kind !== POPUP_KIND.menu &&
-        kind !== POPUP_KIND.downloads &&
-        kind !== POPUP_KIND.downloadsFull &&
-        kind !== POPUP_KIND.instancePicker &&
-        kind !== POPUP_KIND.globalSettings
-      )
-        return
+      if (!isPopupKind(kind)) return
       cb({ kind })
     }
     ipcRenderer.on('comfy-titlepopup:will-show', handler)
     return () => ipcRenderer.removeListener('comfy-titlepopup:will-show', handler)
+  },
+  onDidHide: (cb) => {
+    const handler = (): void => cb()
+    ipcRenderer.on('comfy-titlepopup:did-hide', handler)
+    return () => ipcRenderer.removeListener('comfy-titlepopup:did-hide', handler)
   },
   onGlobalSettingsSnapshot: (cb) => {
     const handler = (_event: IpcRendererEvent, data: unknown): void => {
@@ -566,8 +581,8 @@ const bridge: ComfyTitlePopupBridge = {
     ipcRenderer.invoke(CH.updateInstallation, { installationId, data }),
   pickerSettingsRunAction: (installationId, actionId, actionData) =>
     ipcRenderer.invoke(CH.runAction, { installationId, actionId, actionData }),
-  pickerSettingsGetFieldOptions: (sourceId, fieldId, selections) =>
-    ipcRenderer.invoke(CH.getFieldOptions, { sourceId, fieldId, selections }),
+  pickerSettingsGetFieldOptions: (sourceId, fieldId, selections, context) =>
+    ipcRenderer.invoke(CH.getFieldOptions, { sourceId, fieldId, selections, context }),
   pickerSettingsGetInstallations: () => ipcRenderer.invoke(CH.getInstallations),
   pickerSettingsGetStableTags: () => ipcRenderer.invoke(CH.getStableTags),
   pickerSettingsGetUniqueName: (baseName) => ipcRenderer.invoke(CH.getUniqueName, { baseName }),
@@ -641,6 +656,11 @@ const bridge: ComfyTitlePopupBridge = {
     const handler = (_event: IpcRendererEvent, data: unknown) => callback(data as { repo: string })
     ipcRenderer.on('release-cache-enriched', handler)
     return () => ipcRenderer.removeListener('release-cache-enriched', handler)
+  },
+  pickerSettingsOnSettingsChanged: (callback) => {
+    const handler = (_event: IpcRendererEvent, data: { key: string }): void => callback(data)
+    ipcRenderer.on('settings-changed', handler)
+    return () => ipcRenderer.removeListener('settings-changed', handler)
   },
   pickerForwardShowProgress: (payload) => {
     ipcRenderer.send('comfy-titlepopup:forward-show-progress', payload)

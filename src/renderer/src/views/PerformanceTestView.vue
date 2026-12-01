@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, toRef, useTemplateRef, watch } from 'vue'
 import { I18nT, useI18n } from 'vue-i18n'
-import { CircleAlert, FolderOpen, ImageDown, Play, Square, X } from '@lucide/vue'
+import { CircleAlert, FolderSearch, ImageDown, Play, Square, X } from '@lucide/vue'
 import Button from '@comfyorg/design-system/button/Button'
 import BrandBackground from '../components/BrandBackground.vue'
 import BrandedPageHeader from '../components/BrandedPageHeader.vue'
@@ -38,6 +38,7 @@ import PerformanceTestSystemFacts from './performanceTest/PerformanceTestSystemF
 import PerformanceTestWorkflowMenu from './performanceTest/PerformanceTestWorkflowMenu.vue'
 import { durationLabels, systemFactLabels } from './performanceTest/labels'
 import { revealInFolderKey } from '../composables/usePlatform'
+import { MODAL_TITLE_CLASS } from '../lib/modalTitle'
 
 const emit = defineEmits<{
   'run-active-change': [active: boolean]
@@ -396,7 +397,7 @@ async function exportResultsImage(): Promise<void> {
                   :title="t(revealFolderKey)"
                   @click="openResultsFolder"
                 >
-                  <FolderOpen :size="15" aria-hidden="true" />
+                  <FolderSearch :size="15" aria-hidden="true" />
                   <span class="@max-[640px]:sr-only">{{ t(revealFolderKey) }}</span>
                 </Button>
                 <Button
@@ -481,7 +482,7 @@ async function exportResultsImage(): Promise<void> {
     >
       <template #header>
         <div>
-          <h2 class="m-0 text-base leading-[1.3] font-semibold text-neutral-100">
+          <h2 class="m-0 text-neutral-100" :class="MODAL_TITLE_CLASS">
             {{ t('performanceTest.exampleWorkflowPickerTitle') }}
           </h2>
           <p class="m-0 mt-1.5 text-[13px] text-text-muted">

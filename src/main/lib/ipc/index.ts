@@ -110,7 +110,12 @@ export function register(callbacks: RegisterCallbacks = {}): Promise<void> {
   installations.enforceCloudName().catch(warnStartupWrite('enforceCloudName'))
 
   {
-    const desktopInfo = detectDesktopInstall()
+    let desktopInfo: ReturnType<typeof detectDesktopInstall> = null
+    try {
+      desktopInfo = detectDesktopInstall()
+    } catch (err) {
+      warnStartupWrite('detectDesktopInstall')(err)
+    }
     if (desktopInfo) {
       installations
         .ensureExists('desktop', {
