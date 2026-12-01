@@ -63,6 +63,7 @@ const MARK_TITLE: Record<ModelMark, string> = {
   installed: 'Installed',
   missing: 'Not on this build yet',
   downloading: 'Downloading',
+  paused: 'Download paused',
   stopped: 'Download stopped',
   cloud: 'Ready on Cloud',
   none: ''
@@ -162,7 +163,7 @@ const detailOf = (m: ModelRow): string => `${m.type} · ${m.size} · Used by ${m
               ><CloudCheck :size="16"
             /></span>
             <span
-              v-else-if="m.mark === 'downloading' || m.mark === 'stopped'"
+              v-else-if="m.mark === 'downloading' || m.mark === 'paused' || m.mark === 'stopped'"
               class="mar-tpl3p-mark"
               role="img"
               :aria-label="`${MARK_TITLE.downloading}, ${Math.round(m.progress * 100)}%`"

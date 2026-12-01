@@ -6,8 +6,11 @@ import {
   Check,
   ChevronDown,
   Cloud,
+  Info,
   Laptop,
+  Play,
   RotateCw,
+  WifiOff,
   X
 } from 'lucide-vue-next'
 import { DialogClose, DialogDescription, DialogTitle } from 'reka-ui'
@@ -20,6 +23,7 @@ import MarModelsHeader from '../models/MarModelsHeader.vue'
 import { modelsStartOpen } from '../models/modelsList'
 import type { CheckTone } from './checkTone'
 import { CHECK_ICONS } from './checkTone'
+import type { Component } from 'vue'
 import { INPUT_ICONS } from './tplInputs'
 import type { InputRow, ModelMark, ModelRow } from './tplRequirements'
 import type { TplInfo } from './templateData'
@@ -47,12 +51,15 @@ const props = defineProps<{
   primaryDisabled: boolean
   progress: number
   build?: ProtoInstance
+  offline?: boolean
+  openTooltip?: string
 }>()
 const emit = defineEmits<{
   open: []
   download: [model: string]
   downloadAll: []
   retry: [model: string]
+  resume: [model: string]
   fix: []
 }>()
 
@@ -72,7 +79,7 @@ watch(
   { immediate: true }
 )
 
-const PENDING: ModelMark[] = ['missing', 'downloading', 'stopped']
+const PENDING: ModelMark[] = ['missing', 'downloading', 'paused', 'stopped']
 const pending = computed(() => props.models.filter((m) => PENDING.includes(m.mark)).length)
 const modelsOpen = ref(true)
 watch(
@@ -93,11 +100,15 @@ const allInstalled = computed(
 )
 const missing = computed(() => props.models.filter((m) => m.mark === 'missing').length)
 const pendingNote = computed(() => (pending.value ? props.modelsNote : ''))
-const openTip = computed(() => pendingNote.value || `${props.primaryLabel} (Enter)`)
+const openTip = computed(
+  () => props.openTooltip ?? (pendingNote.value || `${props.primaryLabel} (Enter)`)
+)
 const downloading = computed(() => props.models.filter((m) => m.mark === 'downloading').length)
 const stopped = computed(() => props.models.filter((m) => m.mark === 'stopped').length)
+const paused = computed(() => props.models.filter((m) => m.mark === 'paused').length)
 const modelsState = computed(() => {
   if (stopped.value) return `${stopped.value} stopped`
+  if (paused.value) return `${paused.value} paused`
   if (allCloud.value) return 'Nothing to download'
   if (allInstalled.value) return 'Installed'
   if (downloading.value) return `${downloading.value} downloading`
@@ -110,11 +121,14 @@ const MARK_TITLE: Record<ModelMark, string> = {
   installed: 'Installed',
   missing: 'Not on this build yet',
   downloading: 'Downloading',
+  paused: 'Paused',
   stopped: 'Stopped',
   cloud: 'Ready on Cloud',
   none: ''
 }
 const RING = 2 * Math.PI * 6
+const FLAG_ICONS: Record<CheckTone, Component> = { ...CHECK_ICONS, info: Info }
+const OFFLINE_LINE = 'You’re offline. Downloads and Comfy Cloud need a connection.'
 const compactUses = (uses: string): string => {
   const n = Number(uses.replace(/[^\d.]/g, ''))
   if (!Number.isFinite(n) || n < 1000) return uses
@@ -177,7 +191,7 @@ const compactUses = (uses: string): string => {
             <i v-if="modelsState" aria-hidden="true" />
             <span>{{ total }}</span>
           </template>
-          <template v-if="missing > 1" #actions>
+          <template v-if="missing > 1 && !offline" #actions>
             <button
               type="button"
               class="mar-tpl3-action"
@@ -234,7 +248,19 @@ const compactUses = (uses: string): string => {
                 />
               </svg>
             </span>
-            <Tooltip v-else-if="m.mark === 'stopped'" content="Try again">
+            <span v-else-if="m.mark === 'paused'" class="mar-tpl3-paused" data-tpl-m3-paused
+              >Paused<Tooltip v-if="!offline" content="Resume">
+                <button
+                  type="button"
+                  class="mar-tpl3-mark is-button"
+                  :aria-label="`Resume downloading ${m.name}, paused at ${Math.round(m.progress * 100)}%`"
+                  data-tpl-m3-resume
+                  @click="emit('resume', m.name)"
+                >
+                  <Play :size="15" />
+                </button> </Tooltip
+            ></span>
+            <Tooltip v-else-if="m.mark === 'stopped' && !offline" content="Try again">
               <button
                 type="button"
                 class="mar-tpl3-mark is-button is-stopped"
@@ -245,7 +271,7 @@ const compactUses = (uses: string): string => {
                 <RotateCw :size="15" />
               </button>
             </Tooltip>
-            <Tooltip v-else-if="m.mark === 'missing'" content="Download now">
+            <Tooltip v-else-if="m.mark === 'missing' && !offline" content="Download now">
               <button
                 type="button"
                 class="mar-tpl3-mark is-button"
@@ -318,8 +344,18 @@ const compactUses = (uses: string): string => {
     </div>
 
     <footer class="mar-tpl3-foot">
-      <div v-if="issue" class="mar-tpl3-flag" :data-tone="issue.tone" role="status" data-tpl-status>
-        <component :is="CHECK_ICONS[issue.tone]" :size="14" class="mar-tpl3-flag-icon" />
+      <div v-if="offline" class="mar-tpl3-flag" data-tone="info" role="status" data-tpl-m3-offline>
+        <WifiOff :size="14" class="mar-tpl3-flag-icon" />
+        <span class="mar-tpl3-flag-text">{{ OFFLINE_LINE }}</span>
+      </div>
+      <div
+        v-else-if="issue"
+        class="mar-tpl3-flag"
+        :data-tone="issue.tone"
+        role="status"
+        data-tpl-status
+      >
+        <component :is="FLAG_ICONS[issue.tone]" :size="14" class="mar-tpl3-flag-icon" />
         <span class="mar-tpl3-flag-text" :title="issue.text"
           >{{ issue.short }}<span class="sr-only">. {{ issue.text }}</span></span
         >

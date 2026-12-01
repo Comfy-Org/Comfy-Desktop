@@ -87,6 +87,7 @@ import TplMainPanel, { type SavedMeta } from './TplMainPanel.vue'
 import TplM3Panel, { type M3Issue } from './TplM3Panel.vue'
 import TplM3PanelPrevious from './TplM3PanelPrevious.vue'
 import { tplM3Look } from './tplM3Look'
+import { offline as connectionOffline } from '../offline/connection'
 import { inputRowsFor, modelRowsFor, type ModelMark } from './tplRequirements'
 import { openedWithMissing } from '../graph/missingModels'
 import MarBuildSelect from '../builds/MarBuildSelect.vue'
@@ -105,6 +106,7 @@ import {
   downloadFor,
   modelDownloadFor,
   percentOf,
+  resume as resumeDownload,
   retry as retryDownload,
   startDownload,
   startModelDownload
@@ -1069,7 +1071,7 @@ const mainAbout = computed(() =>
 const m3Inputs = computed(() =>
   template.value && !saved.value ? inputRowsFor(template.value, media.value) : []
 )
-const m3Mark = computed<Exclude<ModelMark, 'downloading' | 'stopped'>>(() => {
+const m3Mark = computed<Exclude<ModelMark, 'downloading' | 'paused' | 'stopped'>>(() => {
   const m = modelState.value
   if (m === 'here') return 'installed'
   if (m === 'cloud') return 'cloud'
@@ -1137,7 +1139,7 @@ const m3Issue = computed<M3Issue | undefined>(() => {
   if (!r || !s || r.tone === 'ok' || M3_QUIET.includes(s.state)) return undefined
   const fix = primaryFix.value ? undefined : cardFix.value
   return {
-    tone: r.tone,
+    tone: s.state === 'login' ? 'info' : r.tone,
     text: r.text,
     short: m3IssueShort(s, r.text),
     fix: fix ? FIX_LABEL[fix] : undefined,
@@ -1160,6 +1162,24 @@ const m3Label = computed(() => {
   if (browserSignIn.pending && s.state === 'login') return goLabel.value
   return M3_OPENS.includes(s.state) ? 'Open' : goLabel.value
 })
+const m3Offline = computed(() => m3.value && !m3Previous.value && connectionOffline.value)
+const m3OfflineLocal = computed(() =>
+  m3Offline.value
+    ? [best.value, ...targets.value].find((x) => x && x.inst.kind === 'local' && !x.disabled)
+    : undefined
+)
+const m3OfflineStuck = computed(
+  () => m3Offline.value && shown.value?.inst.kind === 'cloud' && !m3OfflineLocal.value
+)
+watch(
+  [m3Offline, () => shown.value?.inst.kind, m3OfflineLocal],
+  () => {
+    const local = m3OfflineLocal.value
+    if (m3Offline.value && shown.value?.inst.kind === 'cloud' && local)
+      selectedId.value = local.inst.id
+  },
+  { immediate: true }
+)
 function usableTarget(id: string | undefined): Target | undefined {
   return targets.value.find((x) => x.inst.id === id && !x.disabled)
 }
@@ -1173,6 +1193,7 @@ watch(
 const targetOfInst = (i: ProtoInstance): Target | undefined =>
   targets.value.find((x) => x.inst.id === i.id)
 function m3Blocked(i: ProtoInstance): string | undefined {
+  if (m3Offline.value && i.kind === 'cloud') return 'Offline'
   const x = targetOfInst(i)
   if (!x) return 'Not available'
   return x.disabled ? x.status.split(' · ')[0] : undefined
@@ -1229,7 +1250,14 @@ function m3Retry(model: string): void {
   const d = own ?? m3Download.value
   if (d) retryDownload(d.id)
 }
+function m3Resume(model: string): void {
+  const t = template.value
+  const own = t ? modelDownloadFor(t.id, model) : undefined
+  const d = own ?? m3Download.value
+  if (d) resumeDownload(d.id)
+}
 function m3DownloadNow(model: string): void {
+  if (m3Offline.value) return
   const s = selected.value
   const t = template.value
   const file = needs.value.find((m) => m.name === model)
@@ -1863,13 +1891,16 @@ const savedMeta = computed<SavedMeta | undefined>(() => {
           :partner="template.runs === 'cloud'"
           :issue="m3Issue"
           :primary-label="m3Label"
-          :primary-disabled="!primaryFix && (!selected || selected.disabled)"
+          :primary-disabled="m3OfflineStuck || (!primaryFix && (!selected || selected.disabled))"
           :progress="progress"
           :build="shown?.inst"
+          :offline="m3Offline"
+          :open-tooltip="m3OfflineStuck ? 'Needs a connection' : undefined"
           @open="m3Primary"
           @download="m3DownloadNow"
           @download-all="m3DownloadMissing"
           @retry="m3Retry"
+          @resume="m3Resume"
           @fix="m3Fix"
         >
           <template #picker>

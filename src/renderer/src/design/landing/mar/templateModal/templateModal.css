@@ -2193,6 +2193,16 @@
 .mar-tpl3-flag[data-tone='ok'] {
   --tone: var(--tpl-ok);
 }
+.mar-tpl3-flag[data-tone='info'] {
+  --tone: var(--color-muted-foreground);
+}
+.mar-tpl3-paused {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-muted-foreground);
+  font-size: 12px;
+}
 .mar-tpl3-flag-icon {
   justify-self: center;
   color: var(--tone);

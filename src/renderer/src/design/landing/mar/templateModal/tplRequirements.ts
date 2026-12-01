@@ -10,7 +10,8 @@ import { isModelDownloaded } from '../templateOpen/installed'
 import { inputsFor, type InputKind } from './tplInputs'
 import type { TplMedia } from './templateData'
 
-export type ModelMark = 'installed' | 'missing' | 'downloading' | 'stopped' | 'cloud' | 'none'
+export type ModelMark =
+  'installed' | 'missing' | 'downloading' | 'paused' | 'stopped' | 'cloud' | 'none'
 
 export interface ModelRow {
   name: string
@@ -59,6 +60,11 @@ export interface ModelPlace {
   instId: string
 }
 
+type LiveMark = 'downloading' | 'paused' | 'stopped'
+
+const liveMark = (status: TemplateDownload['status']): LiveMark =>
+  status === 'downloading' ? 'downloading' : status === 'paused' ? 'paused' : 'stopped'
+
 function ownRow(m: ModelReq, mark: ModelMark, at: ModelPlace): ModelRow {
   const base = rowBase(m)
   if (mark !== 'missing') return { ...base, mark, progress: 0 }
@@ -68,13 +74,12 @@ function ownRow(m: ModelReq, mark: ModelMark, at: ModelPlace): ModelRow {
   if (!d || d.status === 'cancelled' || d.instId !== at.instId)
     return { ...base, mark, progress: 0 }
   if (d.status === 'done') return { ...base, mark: 'installed', progress: 1 }
-  const going = d.status === 'downloading'
-  return { ...base, mark: going ? 'downloading' : 'stopped', progress: progressOf(d) }
+  return { ...base, mark: liveMark(d.status), progress: progressOf(d) }
 }
 
 export function modelRowsFor(
   needs: ModelReq[],
-  mark: Exclude<ModelMark, 'downloading' | 'stopped'>,
+  mark: Exclude<ModelMark, LiveMark>,
   download?: TemplateDownload,
   at?: ModelPlace
 ): ModelRow[] {
@@ -87,8 +92,7 @@ export function modelRowsFor(
     if (!live || mark === 'cloud') return { ...base, mark, progress: 0 }
     if (live.status === 'done' || file?.status === 'done')
       return { ...base, mark: 'installed', progress: 1 }
-    const going = live.status === 'downloading'
-    return { ...base, mark: going ? 'downloading' : 'stopped', progress: file?.progress ?? 0 }
+    return { ...base, mark: liveMark(live.status), progress: file?.progress ?? 0 }
   })
 }
 
