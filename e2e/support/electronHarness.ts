@@ -30,6 +30,7 @@ export interface SeedOptions {
   opsFlags?: Record<string, unknown>
   profileDir?: string
   userDataDir?: string
+  extraArgs?: string[]
 }
 
 export interface SeedInstallation {
@@ -260,6 +261,7 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
     args.push(`--user-data-dir=${options.userDataDir}`)
     if (process.platform === 'darwin') args.push('--use-mock-keychain')
   }
+  if (options?.extraArgs) args.push(...options.extraArgs)
   if (process.platform === 'linux') {
     args.push('--no-sandbox')
     const ozone = process.env['E2E_OZONE_PLATFORM']

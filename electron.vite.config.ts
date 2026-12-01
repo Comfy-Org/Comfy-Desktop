@@ -33,7 +33,8 @@ export default defineConfig({
           comfyTitleBarPreload: resolve(__dirname, 'src/preload/comfyTitleBarPreload.ts'),
           comfyTitlePopupPreload: resolve(__dirname, 'src/preload/comfyTitlePopupPreload.ts'),
           comfyTitleTooltipPreload: resolve(__dirname, 'src/preload/comfyTitleTooltipPreload.ts'),
-          comfySystemModalPreload: resolve(__dirname, 'src/preload/comfySystemModalPreload.ts')
+          comfySystemModalPreload: resolve(__dirname, 'src/preload/comfySystemModalPreload.ts'),
+          hostedHomePreload: resolve(__dirname, 'src/preload/hostedHomePreload.ts')
         }
       }
     }

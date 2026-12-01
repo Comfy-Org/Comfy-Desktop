@@ -22,6 +22,7 @@ import {
 } from './registry'
 import type { BodyMode, ComfyPanelKey, ComfyWindowEntry } from './registry'
 import type { NewWindowDashboardPage } from '../../shared/dashboardPages'
+import { attachHostedHome, configuredHostedHomeUrl, destroyHostedHome } from './hostedHome'
 
 const DASHBOARD_PAGE_PANELS: ReadonlyMap<unknown, ComfyPanelKey> = new Map([
   ['home', 'comfy'],
@@ -108,10 +109,13 @@ export function ensurePanelView(
 
   _registerExtraBroadcastTarget(panelView.webContents)
   entry.panelView = panelView
+  const hostedUrl = configuredHostedHomeUrl()
+  if (hostedUrl && entry.installationId === null) attachHostedHome(entry, hostedUrl)
   return panelView
 }
 
 export function destroyPanelView(entry: ComfyWindowEntry): void {
+  destroyHostedHome(entry)
   if (!entry.panelView) return
   const oldPanel = entry.panelView
   entry.panelView = null
