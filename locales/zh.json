@@ -793,7 +793,8 @@
       "next": "下一页",
       "page": "第 {page} 页",
       "range": "第 {first}–{last} 个，共 {total} 个",
-      "rangeLowerBound": "第 {first}–{last} 个，至少 {total} 个"
+      "rangeLowerBound": "第 {first}–{last} 个，至少 {total} 个",
+      "perPage": "每页 {count} 个"
     }
   },
   "comfybuilder": {

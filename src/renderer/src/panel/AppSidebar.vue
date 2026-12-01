@@ -415,7 +415,7 @@ function openSettings(): void {
         </template>
         <div v-if="group.key === 'main'" class="flex shrink-0 flex-col">
           <div
-            class="mx-3 my-3 h-px shrink-0 bg-white/6"
+            class="mx-3 my-3 h-px shrink-0 bg-white/8"
             role="separator"
             data-testid="app-sidebar-builds-divider"
           />

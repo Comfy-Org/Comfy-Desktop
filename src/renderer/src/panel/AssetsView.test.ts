@@ -803,7 +803,10 @@ describe('AssetsView', () => {
       localPages.slice(readsBefore),
       'one read for the finished word, not one per key'
     ).toEqual([{ offset: 0, limit: 100, order: 'newest', search: 'light' }])
-    expect(wrapper.find('[data-testid="assets-pagination"]').text()).toContain('1–1 of 1')
+    expect(
+      wrapper.find('[data-testid="assets-pagination"]').exists(),
+      'one result needs no page bar'
+    ).toBe(false)
   })
 
   it('lists every output again from page 1 when the search is cleared', async () => {
@@ -2442,13 +2445,23 @@ describe('AssetsView Comfy Cloud pages', () => {
     expect(pages.find('[data-testid="assets-page-16"]').exists(), 'the last page').toBe(true)
   })
 
-  it('keeps the page bar when every Cloud output fits on one page', async () => {
+  it('hides the page bar when every Cloud output fits on the smallest page', async () => {
     cloudOutputs(30)
     const wrapper = await mountCloud()
 
     expect(assetNames(wrapper)).toHaveLength(30)
+    expect(wrapper.find('[data-testid="assets-pagination"]').exists()).toBe(false)
+  })
+
+  it('keeps the page bar on one page when a smaller page size would split it', async () => {
+    cloudOutputs(60)
+    const wrapper = await mountCloud()
+
     expect(shownText(wrapper.get('[data-testid="assets-pagination"]').element)).toContain(
-      '1–30 of 30'
+      '1–60 of 60'
+    )
+    expect(shownText(wrapper.get('[data-testid="assets-page-size"]').element)).toContain(
+      '100 per page'
     )
   })
 
@@ -2694,9 +2707,7 @@ describe('AssetsView Comfy Cloud pages', () => {
       'mesh-157.glb',
       'mesh-207.glb'
     ])
-    expect(shownText(wrapper.get('[data-testid="assets-pagination"]').element)).toContain(
-      '1–5 of 5'
-    )
+    expect(wrapper.find('[data-testid="assets-pagination"]').exists()).toBe(false)
 
     await wrapper.get('[data-testid="assets-kind-all"]').trigger('click')
     await flushPromises()
@@ -2726,9 +2737,7 @@ describe('AssetsView Comfy Cloud pages', () => {
     finishThreeD(outputPage(250, { ...FIRST_PAGE, kind: '3d' }))
     await flushPromises()
 
-    expect(shownText(wrapper.get('[data-testid="assets-pagination"]').element)).toContain(
-      '1–5 of 5'
-    )
+    expect(wrapper.find('[data-testid="assets-pagination"]').exists()).toBe(false)
   })
 
   it('searches every Comfy Cloud output by name, with or without a type', async () => {
@@ -2747,9 +2756,7 @@ describe('AssetsView Comfy Cloud pages', () => {
       'mesh-157.glb',
       'mesh-207.glb'
     ])
-    expect(shownText(wrapper.get('[data-testid="assets-pagination"]').element)).toContain(
-      '1–5 of 5'
-    )
+    expect(wrapper.find('[data-testid="assets-pagination"]').exists()).toBe(false)
 
     await wrapper.get('[data-testid="assets-kind-3d"]').trigger('click')
     await flushPromises()
@@ -2797,7 +2804,7 @@ describe('AssetsView Comfy Cloud pages', () => {
     await wrapper.get('[data-testid="assets-page-size"]').trigger('keydown', { key: 'ArrowDown' })
     await flushPromises()
     const twoHundred = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
-      (option) => option.textContent?.trim() === '200'
+      (option) => option.textContent?.trim() === '200 per page'
     )!
     twoHundred.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     await flushPromises()

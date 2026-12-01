@@ -1294,7 +1294,7 @@ describe('Explore Workflows', () => {
       await flushPromises()
 
       await expect.poll(() => cardIds(wrapper)).toEqual([`workflow-${HIDDEN_GEM_INDEX}`])
-      expect(pagerText(wrapper)).toContain('1–1 of 1')
+      expect(wrapper.find('[data-testid="workflows-pagination"]').exists()).toBe(false)
       wrapper.unmount()
     })
 

@@ -40,12 +40,18 @@ const range = computed(() =>
 )
 
 const pageSizeOptions = computed(() =>
-  pageSizes.map((size) => ({ value: String(size), label: String(size) }))
+  pageSizes.map((size) => ({
+    value: String(size),
+    label: t('common.pagination.perPage', { count: size })
+  }))
 )
+
+const needed = computed(() => totalIsLowerBound || total > Math.min(...pageSizes))
 </script>
 
 <template>
   <div
+    v-if="needed"
     class="flex items-center justify-between gap-4 pt-8"
     :data-testid="`${testIdPrefix}-pagination`"
   >
@@ -113,7 +119,7 @@ const pageSizeOptions = computed(() =>
       :aria-label="pageSizeLabel"
       :title="pageSizeLabel"
       compact
-      class="w-20 shrink-0"
+      class="w-auto shrink-0"
       :data-testid="`${testIdPrefix}-page-size`"
       @update:model-value="pageSize = Number($event)"
     />

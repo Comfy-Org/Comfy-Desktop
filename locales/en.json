@@ -793,7 +793,8 @@
       "next": "Next page",
       "page": "Page {page}",
       "range": "{first}–{last} of {total}",
-      "rangeLowerBound": "{first}–{last} of {total}+"
+      "rangeLowerBound": "{first}–{last} of {total}+",
+      "perPage": "{count} per page"
     }
   },
   "comfybuilder": {
