@@ -6,7 +6,7 @@ import { download } from './download'
 import { isSecurePublicDownloadUrl } from './downloadUrlPolicy'
 import { extract } from './extract'
 import * as telemetry from './telemetry'
-import { buildErrorFields } from '../../shared/errorEvent'
+import { buildErrorFields } from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
 
 interface CnrInstallInfo {
   downloadUrl: string

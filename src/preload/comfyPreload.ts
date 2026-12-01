@@ -15,7 +15,7 @@ import type {
   LogsOutputMsg,
   LogsRestore,
   TerminalRestore
-} from '../types/comfyDesktopBridge'
+} from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import { startLocalFirebaseAuthMonitor } from './localFirebaseAuthMonitor'
 
 export type LegacyTerminalBridge = ComfyDesktop2TerminalBridge & {

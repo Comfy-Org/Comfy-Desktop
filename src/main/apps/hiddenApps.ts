@@ -1,8 +1,8 @@
-import { stillsOf } from '../../shared/appStills'
-import { noAppTags, parseAppTags } from '../../shared/appTags'
-import type { AppTags } from '../../shared/appTags'
-import { APP_ID_PATTERN, isInAppsScope } from '../../shared/appsLocation'
-import type { AppsLocation } from '../../shared/appsLocation'
+import { stillsOf } from '@comfyorg/desktop-host-contract/src/shared/appStills'
+import { noAppTags, parseAppTags } from '@comfyorg/desktop-host-contract/src/shared/appTags'
+import type { AppTags } from '@comfyorg/desktop-host-contract/src/shared/appTags'
+import { APP_ID_PATTERN, isInAppsScope } from '@comfyorg/desktop-host-contract/src/shared/appsLocation'
+import type { AppsLocation } from '@comfyorg/desktop-host-contract/src/shared/appsLocation'
 import type {
   HiddenAppCard,
   HiddenAppOpening,
@@ -10,7 +10,7 @@ import type {
   HiddenAppReason,
   HiddenAppStage,
   HiddenAppsList
-} from '../../types/ipc'
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { CLOUD_CONFIG } from '../cloud/config'
 import { getCloudSession } from '../devplatform/session'
 import { listApps } from './appsCatalog'

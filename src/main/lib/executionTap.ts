@@ -1,9 +1,9 @@
 import * as installationsApi from '../installations'
 import * as telemetry from './telemetry'
-import type { SessionKind } from '../../shared/performanceTestSession'
+import type { SessionKind } from '@comfyorg/desktop-host-contract/src/shared/performanceTestSession'
 import { stripAnsi, stripLogLevelPrefix } from './stderrTail'
-import { buildErrorFields } from '../../shared/errorEvent'
-import { scrubAll } from '../../shared/piiScrub'
+import { buildErrorFields } from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
+import { scrubAll } from '@comfyorg/desktop-host-contract/src/shared/piiScrub'
 
 type TracebackPhase = 'none' | 'collecting'
 

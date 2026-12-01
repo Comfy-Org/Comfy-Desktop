@@ -1,7 +1,7 @@
 import {
   isCompatibleLocalWorkflowBuild,
   type LocalBuildVersions
-} from '../../../shared/catalogWorkflowCompatibility'
+} from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowCompatibility'
 import type {
   CatalogWorkflow,
   CatalogWorkflowInput,

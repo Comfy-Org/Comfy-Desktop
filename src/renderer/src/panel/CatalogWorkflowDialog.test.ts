@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ElectronApi } from '../../../types/ipc'
+import type { ElectronApi } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { useAuthStore } from '../stores/authStore'
 import { useSessionStore } from '../stores/sessionStore'
 import type { CatalogWorkflow, CatalogWorkflowNeeds, Installation } from '../types/ipc'

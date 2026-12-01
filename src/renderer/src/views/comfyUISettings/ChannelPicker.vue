@@ -8,7 +8,7 @@ import InfoTooltip from '../../components/InfoTooltip.vue'
 import type { VersionStatRow } from './VersionStatPanel.vue'
 import { formatRelativeFromMs } from '../../lib/datetime'
 import type { ActionDef, DetailField, DetailFieldOption } from '../../types/ipc'
-import { TID } from '../../../../shared/testIds'
+import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 import { SECTION_TITLE_CLASS } from '../../lib/sectionTitle'
 
 interface Props {

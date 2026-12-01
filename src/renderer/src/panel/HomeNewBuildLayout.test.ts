@@ -7,7 +7,9 @@ import '../assets/main.css'
 import HomeView from './HomeView.vue'
 import type { Installation } from '../types/ipc'
 
-vi.mock('../../../shared/catalogWorkflows', () => ({ catalogWorkflowsEnabled: () => true }))
+vi.mock('@comfyorg/desktop-host-contract/src/shared/catalogWorkflows', () => ({
+  catalogWorkflowsEnabled: () => true
+}))
 
 const MIN_WINDOW_PAGE_WIDTH = 532
 const NORMAL_WINDOW_PAGE_WIDTH = 1172

@@ -1,8 +1,16 @@
 import { computed, type ComputedRef, type MaybeRefOrGetter, type Ref, toValue } from 'vue'
 import { useInstallCta, type InstallCta } from './useInstallCta'
-import { navClass, normaliseCategory } from '../../../shared/viewKind'
-import type { Category, NavClass, ViewKind } from '../../../shared/viewKind'
-import type { NavInput, TargetKind, TargetRun } from '../../../shared/navigation/navDecision'
+import { navClass, normaliseCategory } from '@comfyorg/desktop-host-contract/src/shared/viewKind'
+import type {
+  Category,
+  NavClass,
+  ViewKind
+} from '@comfyorg/desktop-host-contract/src/shared/viewKind'
+import type {
+  NavInput,
+  TargetKind,
+  TargetRun
+} from '@comfyorg/desktop-host-contract/src/shared/navigation/navDecision'
 import type { Installation } from '../types/ipc'
 
 export interface InstanceNavState {

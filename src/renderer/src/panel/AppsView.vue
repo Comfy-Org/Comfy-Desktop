@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useId, w
 import { useI18n } from 'vue-i18n'
 import { AppWindow, Plus, Search } from '@lucide/vue'
 import { useEventListener, useLocalStorage } from '@vueuse/core'
-import { stillsOf } from '../../../shared/appStills'
+import { stillsOf } from '@comfyorg/desktop-host-contract/src/shared/appStills'
 import Button from '@comfyorg/design-system/button/Button'
 import Skeleton from '@comfyorg/design-system/skeleton/Skeleton'
 import AppPageHost from './AppPageHost.vue'

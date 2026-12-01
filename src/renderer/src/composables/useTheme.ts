@@ -1,6 +1,6 @@
 import { ref, onMounted } from 'vue'
 import { useElectronApi } from './useElectronApi'
-import type { ResolvedTheme } from '../../../types/ipc'
+import type { ResolvedTheme } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 export function useTheme() {
   const { api, listen } = useElectronApi()

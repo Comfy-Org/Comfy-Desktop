@@ -18,7 +18,7 @@ import {
 } from './shared'
 import { dispatchSessionAction, _getActiveOperations } from './sessionActions'
 import { recordIpcInvocation } from '../e2eOverrides'
-import { performanceTestSessionKey } from '../../../shared/performanceTestSession'
+import { performanceTestSessionKey } from '@comfyorg/desktop-host-contract/src/shared/performanceTestSession'
 
 const WAITS_FOR_OPERATIONS_TOO = new Set(['remove'])
 

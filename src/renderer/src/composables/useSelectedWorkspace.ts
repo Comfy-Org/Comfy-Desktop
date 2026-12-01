@@ -6,7 +6,7 @@ import {
   PERSONAL_WORKSPACE_ID,
   workspaceContextId,
   workspaceScopeId
-} from '../../../shared/workspaces'
+} from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 
 export function useSelectedWorkspace() {
   const { t } = useI18n()

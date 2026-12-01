@@ -7,7 +7,7 @@ import { __resetHomeTourForTest, useHomeTour } from './home/useHomeTour'
 import type { AppCard, AppCover, CatalogWorkflow } from '../types/ipc'
 
 const catalogWorkflows = vi.hoisted(() => ({ enabled: true }))
-vi.mock('../../../shared/catalogWorkflows', () => ({
+vi.mock('@comfyorg/desktop-host-contract/src/shared/catalogWorkflows', () => ({
   catalogWorkflowsEnabled: () => catalogWorkflows.enabled
 }))
 

@@ -1,4 +1,7 @@
-import { perceivedLuminance, LUMINANCE_LIGHT_THRESHOLD } from '../../../shared/colorLuminance'
+import {
+  perceivedLuminance,
+  LUMINANCE_LIGHT_THRESHOLD
+} from '@comfyorg/desktop-host-contract/src/shared/colorLuminance'
 
 export function isColorLight(color: string | null | undefined): boolean {
   if (!color) return false

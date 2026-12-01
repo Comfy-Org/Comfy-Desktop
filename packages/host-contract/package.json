@@ -1,0 +1,14 @@
+{
+  "name": "@comfyorg/desktop-host-contract",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The window.api contract between Comfy Desktop and the pre-comfyui shell: types, relay messages, shared helpers and the API version.",
+  "files": [
+    "src"
+  ],
+  "sideEffects": false,
+  "devDependencies": {
+    "@types/node": "^24.0.0"
+  }
+}

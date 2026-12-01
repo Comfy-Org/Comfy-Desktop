@@ -7,7 +7,7 @@ const mockSettingsSet = vi.fn((key: string, value: unknown) => {
 
 const mockBeta = { resolved: false }
 const catalogWorkflows = vi.hoisted(() => ({ enabled: true }))
-vi.mock('../../../shared/catalogWorkflows', () => ({
+vi.mock('@comfyorg/desktop-host-contract/src/shared/catalogWorkflows', () => ({
   catalogWorkflowsEnabled: () => catalogWorkflows.enabled
 }))
 const mockConsent: { withheld: boolean } = { withheld: false }

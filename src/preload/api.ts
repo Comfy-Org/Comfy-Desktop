@@ -10,7 +10,7 @@ import type {
   HomeTourReplayState,
   ResolvedTheme,
   AdoptPromptRequest
-} from '../types/ipc'
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 export function buildElectronApi(): ElectronApi {
   return {

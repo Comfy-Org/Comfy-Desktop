@@ -22,7 +22,7 @@ import { MODAL_TITLE_CLASS } from '../../lib/modalTitle'
 import { useDeployToCloud, type HandoffOutcome } from '../../composables/useDeployToCloud'
 import { useModal } from '../../composables/useModal'
 import type { AgentApp, Installation } from '../../types/ipc'
-import { productLink } from '../../../../shared/productLink'
+import { productLink } from '@comfyorg/desktop-host-contract/src/shared/productLink'
 
 const MEDIA_BASE = 'https://media.comfy.org/website/cloud-deploy'
 const VIDEO_SOURCES = [
