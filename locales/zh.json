@@ -30,7 +30,6 @@
     "signInTitle": "登录 Comfy",
     "signInBody": "免费开始使用 Comfy Cloud",
     "newBuild": "新建构建",
-    "noBuilds": "还没有构建",
     "crashed": "已崩溃",
     "crashedWithCode": "已崩溃（退出代码 {code}）",
     "crashedWithSignal": "已崩溃（{signal}）",
