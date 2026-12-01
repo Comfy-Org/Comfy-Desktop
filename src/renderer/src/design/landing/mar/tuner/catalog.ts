@@ -309,6 +309,14 @@ export const ENTRIES: TunerEntry[] = [
     ...tweak('simonSearch')
   },
   {
+    key: 'simonAgent',
+    label: 'Ask the agent row',
+    group: 'search',
+    options: [{ label: 'On' }, { label: 'Off' }],
+    applies: () => when.simonAgent.value,
+    ...tweak('simonAgent')
+  },
+  {
     key: 'graphHover',
     label: 'Graph preview on hover',
     group: 'create',

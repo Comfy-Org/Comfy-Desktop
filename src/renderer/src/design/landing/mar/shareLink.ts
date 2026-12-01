@@ -36,7 +36,7 @@ import { BUILD_CARDS, buildCard } from './pages/buildCard'
 import { BUILD_PAGES, buildPage } from './build/buildPage'
 import { syncPrevious } from './build/syncPrevious'
 import { graphHover } from './create/graphHover'
-import { simonSearch } from './create/simonSearch'
+import { simonAgent, simonSearch } from './create/simonSearch'
 import { exploreStart, exploreTab, isExploreTab } from './explore/exploreStart'
 import { assetsEverywhere } from './assets/assetsEverywhere'
 import { assetLink, holdAssetLink } from './assets/assetLink'
@@ -210,6 +210,7 @@ const PARTS: Part[] = [
   one('composer', composerPos, 'bottom', COMPOSER_POSITIONS),
   one('graphHover', graphHover, 'off', OFF_ON),
   one('simonSearch', simonSearch, 'on', OFF_ON),
+  one('simonAgent', simonAgent, 'on', OFF_ON),
   one('folderLayout', assetFolderLayout, 'off', ASSET_FOLDER_LAYOUTS),
   one('folderPicker', folderPicker, 'filters', FOLDER_PICKERS),
   one('rating', ratingStyle, 'stars', RATING_STYLES),

@@ -72,7 +72,7 @@ watch(
 </script>
 
 <template>
-  <div class="hsd" @mousedown.prevent>
+  <div class="hsd" :class="simonOn() && 'is-simon'" @mousedown.prevent>
     <p class="sr-only" aria-live="polite">{{ status }}</p>
     <div v-if="finding || !answer" class="hsd-finding">
       <span class="hsd-spin" aria-hidden="true" />Finding templates…
@@ -108,6 +108,9 @@ watch(
                 </span>
                 <span v-if="simonOn()" class="hsd-does hsd-simon">
                   <span class="hsd-line">{{ simonMeta(hitOf(row)!).line }}</span>
+                  <span v-if="simonMeta(hitOf(row)!).match" class="hsd-match"
+                    >· {{ simonMeta(hitOf(row)!).match }}</span
+                  >
                   <span v-if="simonMeta(hitOf(row)!).partner" class="hsd-partner">Partner</span>
                   <span v-if="simonMeta(hitOf(row)!).signIn" class="hsd-signin"
                     >Sign in to use</span
@@ -115,9 +118,6 @@ watch(
                 </span>
                 <span v-else class="hsd-does">{{ hitMeta(hitOf(row)!, answer) }}</span>
               </span>
-              <span v-if="simonOn() && simonMeta(hitOf(row)!).match" class="hsd-match">{{
-                simonMeta(hitOf(row)!).match
-              }}</span>
             </template>
             <template v-else-if="row.kind === 'found'">
               <span class="hsd-pic">
@@ -371,28 +371,57 @@ watch(
 :root .proto-ui.proto-ui.proto-ui .hsd-all.is-at .hsd-ghost {
   color: var(--color-base-foreground);
 }
+/* Simon's tweak: the drop-down reads like our menus (marShell.css): 6px
+   padding, 8px rows, quiet sentence-case group labels, dividers edge to edge. */
+:root .proto-ui.proto-ui.proto-ui .hsd.is-simon {
+  --hsd-pad: 6px;
+}
 :root .proto-ui.proto-ui.proto-ui .hsd-scroll.is-grouped {
   max-height: 440px;
+  gap: 0;
+}
+:root .proto-ui.proto-ui.proto-ui .hsd.is-simon :is(.hsd-row, .hsd-all) {
+  min-height: 48px;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  gap: 10px;
+  padding: 6px 10px 6px 6px;
+  border-radius: 8px;
+}
+:root .proto-ui.proto-ui.proto-ui .hsd.is-simon .hsd-all {
+  min-height: 36px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+:root .proto-ui.proto-ui.proto-ui .hsd.is-simon .hsd-pic {
+  width: 36px;
+  height: 36px;
+}
+:root .proto-ui.proto-ui.proto-ui .hsd.is-simon .hsd-all .hsd-pic {
+  height: 24px;
+}
+:root .proto-ui.proto-ui.proto-ui .hsd.is-simon .hsd-row.is-best {
+  margin-bottom: 2px;
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-group {
-  margin: 8px 0 2px;
-  padding: 0 9px;
+  margin: 0;
+  padding: 8px 10px 4px;
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 500;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
   line-height: 16px;
-  text-transform: uppercase;
 }
-:root .proto-ui.proto-ui.proto-ui .hsd-row.is-best + .hsd-group,
 :root .proto-ui.proto-ui.proto-ui .hsd-scroll > .hsd-group:first-child {
-  margin-top: 6px;
+  padding-top: 4px;
+}
+:root .proto-ui.proto-ui.proto-ui .hsd.is-simon .hsd-sep {
+  margin: 6px calc(-1 * var(--hsd-pad));
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-simon {
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-line {
   overflow: hidden;
@@ -400,6 +429,7 @@ watch(
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-partner {
   flex: none;
+  margin-left: 2px;
   padding: 0 5px;
   border-radius: 4px;
   box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--color-base-foreground) 12%, transparent);
@@ -412,8 +442,8 @@ watch(
   color: var(--color-subtle-foreground);
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-match {
+  flex: none;
   color: var(--color-subtle-foreground);
-  font-size: 11px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }

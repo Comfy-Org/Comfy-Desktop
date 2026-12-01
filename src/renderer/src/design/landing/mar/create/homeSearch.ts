@@ -73,16 +73,6 @@ export function homeRows(answer: RouterAnswer): HomeRow[] {
   return answer.agent ? [{ id: 'agent', kind: 'agent' }, ...ways] : ways
 }
 
-/**
- * The row Enter picks before the arrows move. Simon's tweak: with no best
- * match, Enter opens See all results, never the agent's empty canvas.
- */
-export function enterRow(rows: HomeRow[]): number {
-  if (!simonOn() || rows[0]?.kind === 'best') return 0
-  const all = rows.findIndex((r) => r.kind === 'all')
-  return all >= 0 ? all : 0
-}
-
 export function kindTagged(rows: HomeRow[]): Set<string> {
   const named = rows.flatMap((r) =>
     r.kind === 'hit' ? [r.hit] : r.kind === 'best' ? [r.route.hit] : []

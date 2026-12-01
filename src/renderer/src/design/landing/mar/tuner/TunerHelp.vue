@@ -31,6 +31,7 @@ const HELP: Record<string, () => string> = {
   syncPrevious: () => 'Adds what Builds already has: Settings, build problems and Remote.',
   assetsEverywhere: () => 'Adds Everywhere to the build picker: every running build at once.',
   assetFolders: () => "Folders in Assets, on Desktop and in ComfyUI's Assets tab.",
+  simonAgent: () => 'The last row of Home search, after See all results.',
   simonSearch: () =>
     "Home search rows carry what Simon's engine returns: category, downloads, inputs, Partner, weak-match figure, and a short wait.",
   graphHover: () => 'Pointing at a template or a recent shows its graph on the canvas.',

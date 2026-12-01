@@ -9,7 +9,7 @@ import { inputsFor } from '../templateModal/tplInputs'
 import { readiness, starterOf, type Starter } from './createStarters'
 import { ownWorkflows, searchableApps, type Found } from './smartSearch'
 import { agentEntry } from './agentEntry'
-import { SIMON_DELAY_MS, simonOn } from './simonSearch'
+import { SIMON_DELAY_MS, simonAgent, simonOn } from './simonSearch'
 
 export const ROUTER_DELAY_MS = 120
 
@@ -415,7 +415,7 @@ export function route(raw: string): RouterAnswer {
     templates,
     apps,
     // Simon's tweak: the agent is always offered, as the last row.
-    agent: (simon || !matched) && agentFallsBack(),
+    agent: (simon ? simonAgent.id === 'on' : !matched) && agentFallsBack(),
     task: intent?.task ?? null
   }
 }

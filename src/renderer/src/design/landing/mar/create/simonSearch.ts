@@ -38,8 +38,32 @@ watch(
 
 export const simonOn = (): boolean => simonSearch.id === 'on'
 
-/** The engine answers in about half a second; the wait shows "Finding templates…". */
-export const SIMON_DELAY_MS = 520
+/** Tweak: the "Ask the agent" row at the end of Simon's results; off hides it. */
+const AGENT_KEY = 'comfy.design.mar.simonAgent'
+
+export const simonAgent = reactive<{ id: SimonSearch }>({
+  id: (() => {
+    try {
+      return localStorage.getItem(AGENT_KEY) === 'off' ? 'off' : 'on'
+    } catch {
+      return 'on'
+    }
+  })()
+})
+
+watch(
+  () => simonAgent.id,
+  (id) => {
+    try {
+      localStorage.setItem(AGENT_KEY, id)
+    } catch {
+      return
+    }
+  }
+)
+
+/** Simon's target is 200 ms, as you type; the wait shows "Finding templates…". */
+export const SIMON_DELAY_MS = 200
 
 /** Simon draws no match figure under 5%; we also hide it on strong matches. */
 const MATCH_MIN = 5
