@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref, useId, watch } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import {
   ArrowDownToLine,
   BookOpen,
@@ -13,10 +13,8 @@ import { DialogClose, DialogDescription, DialogTitle } from 'reka-ui'
 import ComfyCLogo from '../../../../components/icons/ComfyCLogo.vue'
 import Tooltip from '../../ui/Tooltip.vue'
 import type { Template } from '../../mock'
-import { ComfyModel } from '../icons/comfyIcons'
 import type { CheckTone } from './checkTone'
 import { CHECK_ICONS } from './checkTone'
-import { INPUT_ICONS } from './tplInputs'
 import type { InputRow, ModelMark, ModelRow } from './tplRequirements'
 import type { TplInfo } from './templateData'
 import './templateModal.css'
@@ -24,7 +22,9 @@ import './templateModal.css'
 export interface M3Issue {
   tone: CheckTone
   text: string
+  short: string
   fix?: string
+  fixShort?: string
 }
 
 const props = defineProps<{
@@ -64,6 +64,31 @@ watch(
   { immediate: true }
 )
 
+const PENDING: ModelMark[] = ['missing', 'downloading']
+const pending = computed(() => props.models.filter((m) => PENDING.includes(m.mark)).length)
+const modelsOpen = ref(true)
+watch(
+  [() => props.template.id, () => pending.value > 0],
+  ([, hasPending]) => {
+    modelsOpen.value = hasPending
+  },
+  { immediate: true }
+)
+const allCloud = computed(
+  () => props.models.length > 0 && props.models.every((m) => m.mark === 'cloud')
+)
+const allInstalled = computed(
+  () => props.models.length > 0 && props.models.every((m) => m.mark === 'installed')
+)
+const downloading = computed(() => props.models.filter((m) => m.mark === 'downloading').length)
+const modelsState = computed(() => {
+  if (allCloud.value) return 'Nothing to download'
+  if (allInstalled.value) return 'Installed'
+  if (downloading.value) return `${downloading.value} downloading`
+  if (pending.value) return `${pending.value} to download`
+  return ''
+})
+
 const MARK_TITLE: Record<ModelMark, string> = {
   installed: 'Installed',
   missing: 'Not on this build yet',
@@ -72,7 +97,20 @@ const MARK_TITLE: Record<ModelMark, string> = {
   none: ''
 }
 const RING = 2 * Math.PI * 6
-const usesLine = (uses: string): string => `${uses} uses`
+const extensionAt = (name: string): number => {
+  const dot = name.lastIndexOf('.')
+  return dot > 0 ? dot : name.length
+}
+const TAIL_CHARS = 6
+const stemOf = (name: string): string => name.slice(0, extensionAt(name))
+const nameHead = (name: string): string => stemOf(name).slice(0, -TAIL_CHARS)
+const nameTail = (name: string): string => stemOf(name).slice(-TAIL_CHARS)
+const modelTitle = (m: ModelRow): string => `${m.name}\n${m.role} · ${m.size}`
+const compactUses = (uses: string): string => {
+  const n = Number(uses.replace(/[^\d.]/g, ''))
+  if (!Number.isFinite(n) || n < 1000) return uses
+  return new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(n)
+}
 </script>
 
 <template>
@@ -81,23 +119,13 @@ const usesLine = (uses: string): string => `${uses} uses`
       <header class="mad-head mar-tpl3-head">
         <div class="mad-head-text">
           <DialogTitle class="mad-name">{{ template.title }}</DialogTitle>
-          <DialogDescription class="mar-tpl-by mar-tpl-meta" data-tpl-m3-by>
+          <DialogDescription class="mar-tpl-by mar-tpl-meta mar-tpl3-meta" data-tpl-m3-by>
             <span class="mar-tpl-meta-item"
               ><span class="mar-tpl-author"><ComfyCLogo :size="10" /></span>ComfyUI</span
             >
             <span class="mar-tpl-meta-item"><i />{{ info.useCase }}</span>
-            <span class="mar-tpl-meta-item"><i />{{ usesLine(info.uses) }}</span>
-            <span class="mar-tpl-meta-item" :title="`License: ${info.license}`"
-              ><i />{{ info.license }}</span
-            >
-            <span v-if="info.tutorial" class="mar-tpl-meta-item"
-              ><i /><a
-                class="mar-tpl-tutorial"
-                :href="info.tutorial"
-                target="_blank"
-                rel="noreferrer"
-                ><BookOpen :size="12" />Tutorial</a
-              ></span
+            <span class="mar-tpl-meta-item" :title="`${info.uses} uses`"
+              ><i />{{ compactUses(info.uses) }} uses</span
             >
           </DialogDescription>
         </div>
@@ -116,8 +144,10 @@ const usesLine = (uses: string): string => `${uses} uses`
         /></DialogClose>
       </header>
 
-      <section v-if="about" class="mar-tpl3-about">
-        <p ref="aboutEl" :class="!aboutOpen && 'is-clamped'" data-tpl-m3-about>{{ about }}</p>
+      <section class="mar-tpl3-about">
+        <p v-if="about" ref="aboutEl" :class="!aboutOpen && 'is-clamped'" data-tpl-m3-about>
+          {{ about }}
+        </p>
         <button
           v-if="aboutLong || aboutOpen"
           type="button"
@@ -128,6 +158,15 @@ const usesLine = (uses: string): string => `${uses} uses`
           {{ aboutOpen ? 'Show less' : 'Show more'
           }}<ChevronDown :size="14" :class="aboutOpen && 'is-open'" />
         </button>
+        <p class="mar-tpl3-facts" data-tpl-m3-facts>
+          <span :title="`License: ${info.license}`">{{ info.license }}</span>
+          <template v-if="info.tutorial">
+            <i aria-hidden="true" />
+            <a class="mar-tpl-tutorial" :href="info.tutorial" target="_blank" rel="noreferrer"
+              ><BookOpen :size="12" />Tutorial</a
+            >
+          </template>
+        </p>
       </section>
 
       <section
@@ -136,25 +175,48 @@ const usesLine = (uses: string): string => `${uses} uses`
         :aria-labelledby="`${id}-models`"
         data-tpl-m3-models
       >
-        <header class="mar-tpl3-group-head">
-          <h3 :id="`${id}-models`">Models</h3>
-          <span class="mar-tpl3-count">{{ models.length }}</span>
-          <span class="mar-tpl3-total">{{ total }}</span>
-        </header>
-        <ul class="mar-tpl3-rows">
-          <li v-for="m in models" :key="m.name" class="mar-tpl3-row" :data-mark="m.mark">
-            <span class="mar-tpl3-tile"><ComfyModel :size="16" /></span>
-            <span class="mar-tpl3-text">
-              <span class="mar-tpl3-name" :title="m.name">{{ m.name }}</span>
-              <span class="mar-tpl3-detail" :title="m.detail">{{ m.detail }}</span>
+        <h3 class="mar-tpl3-group-head">
+          <button
+            type="button"
+            class="mar-tpl3-toggle"
+            :aria-expanded="modelsOpen"
+            :aria-controls="`${id}-model-rows`"
+            data-tpl-m3-models-toggle
+            @click="modelsOpen = !modelsOpen"
+          >
+            <span :id="`${id}-models`" class="mar-tpl3-label">Models</span>
+            <span class="mar-tpl3-count">{{ models.length }}</span>
+            <span class="mar-tpl3-sum" data-tpl-m3-models-sum>
+              <CloudCheck v-if="allCloud" :size="14" class="mar-tpl3-ok" />
+              <CircleCheck v-else-if="allInstalled" :size="14" class="mar-tpl3-ok" />
+              <span v-if="modelsState">{{ modelsState }}</span>
+              <i v-if="modelsState" aria-hidden="true" />
+              <span>{{ total }}</span>
             </span>
+            <ChevronDown :size="14" class="mar-tpl3-chev" :class="modelsOpen && 'is-open'" />
+          </button>
+        </h3>
+        <ul v-show="modelsOpen" :id="`${id}-model-rows`" class="mar-tpl3-rows">
+          <li
+            v-for="m in models"
+            :key="m.name"
+            class="mar-tpl3-row is-model"
+            :data-mark="m.mark"
+            data-tpl-m3-model
+          >
+            <span class="mar-tpl3-file" :title="modelTitle(m)"
+              ><span class="mar-tpl3-file-head">{{ nameHead(m.name) }}</span
+              ><span class="mar-tpl3-file-tail">{{ nameTail(m.name) }}</span
+              ><span class="sr-only">, {{ m.role }}</span></span
+            >
+            <span class="mar-tpl3-size">{{ m.size }}</span>
             <span
               v-if="m.mark === 'installed'"
               class="mar-tpl3-mark is-ok"
               role="img"
               :aria-label="MARK_TITLE.installed"
               :title="MARK_TITLE.installed"
-              ><CircleCheck :size="16"
+              ><CircleCheck :size="15"
             /></span>
             <span
               v-else-if="m.mark === 'cloud'"
@@ -162,14 +224,14 @@ const usesLine = (uses: string): string => `${uses} uses`
               role="img"
               :aria-label="MARK_TITLE.cloud"
               :title="MARK_TITLE.cloud"
-              ><CloudCheck :size="16"
+              ><CloudCheck :size="15"
             /></span>
             <span
               v-else-if="m.mark === 'downloading'"
               class="mar-tpl3-mark"
               role="img"
               :aria-label="`${MARK_TITLE.downloading}, ${Math.round(m.progress * 100)}%`"
-              :title="`${Math.round(m.progress * 100)}%`"
+              :title="`${MARK_TITLE.downloading}, ${Math.round(m.progress * 100)}%`"
             >
               <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
                 <circle cx="8" cy="8" r="6" class="mar-tpl3-ring-track" />
@@ -194,12 +256,12 @@ const usesLine = (uses: string): string => `${uses} uses`
                 <ArrowDownToLine :size="15" />
               </button>
             </Tooltip>
+            <span v-else class="mar-tpl3-mark" />
           </li>
         </ul>
-        <p v-if="modelsNote" class="mar-tpl3-note" data-tpl-m3-note>{{ modelsNote }}</p>
       </section>
       <section v-else-if="partner" class="mar-tpl3-group" data-tpl-m3-models>
-        <header class="mar-tpl3-group-head"><h3>Models</h3></header>
+        <h3 class="mar-tpl3-group-head"><span class="mar-tpl3-label">Models</span></h3>
         <p class="mar-tpl3-note">Runs a partner model through Comfy Cloud. Nothing to download.</p>
       </section>
 
@@ -209,47 +271,59 @@ const usesLine = (uses: string): string => `${uses} uses`
         :aria-labelledby="`${id}-inputs`"
         data-tpl-m3-inputs
       >
-        <header class="mar-tpl3-group-head">
-          <h3 :id="`${id}-inputs`">Inputs</h3>
+        <h3 class="mar-tpl3-group-head">
+          <span :id="`${id}-inputs`" class="mar-tpl3-label">Inputs</span>
           <span class="mar-tpl3-count">{{ inputs.length }}</span>
-        </header>
+        </h3>
         <ul class="mar-tpl3-rows">
-          <li v-for="x in inputs" :key="x.key" class="mar-tpl3-row">
-            <span class="mar-tpl3-tile" :class="x.pic && 'has-pic'">
-              <img v-if="x.pic" :src="x.pic" alt="" loading="lazy" draggable="false" />
-              <component :is="INPUT_ICONS[x.kind]" v-else :size="16" />
-            </span>
-            <span class="mar-tpl3-text">
-              <span class="mar-tpl3-name">{{ x.label }}</span>
-              <span class="mar-tpl3-detail" :title="x.detail">{{ x.detail }}</span>
-            </span>
-            <span v-if="x.optional" class="mar-tpl3-tag">Optional</span>
+          <li v-for="x in inputs" :key="x.key" class="mar-tpl3-row is-input">
+            <span class="mar-tpl3-input-label">{{ x.label }}</span>
+            <span class="mar-tpl3-input-detail" :title="x.detail"
+              >{{ x.detail
+              }}<template v-if="x.optional"
+                ><i aria-hidden="true" /><span class="mar-tpl3-optional">Optional</span></template
+              ></span
+            >
+            <img
+              v-if="x.pic"
+              class="mar-tpl3-thumb"
+              :src="x.pic"
+              alt=""
+              loading="lazy"
+              draggable="false"
+            />
           </li>
         </ul>
       </section>
     </div>
 
     <footer class="mar-tpl3-foot">
-      <div
-        v-if="issue"
-        class="mar-tpl-status mar-tpl3-issue"
-        :data-tone="issue.tone"
-        role="status"
-        data-tpl-status
-      >
-        <component :is="CHECK_ICONS[issue.tone]" :size="14" class="mar-tpl-status-icon" />
-        <span class="mar-tpl-status-text">{{ issue.text }}</span>
-        <button
-          v-if="issue.fix"
-          type="button"
-          class="mar-tpl-fix"
-          data-tpl-fix
-          @click="emit('fix')"
+      <div class="mar-tpl3-run" :class="issue && 'has-issue'">
+        <slot name="picker" />
+        <div
+          v-if="issue"
+          class="mar-tpl3-flag"
+          :data-tone="issue.tone"
+          role="status"
+          data-tpl-status
         >
-          {{ issue.fix }}
-        </button>
+          <component :is="CHECK_ICONS[issue.tone]" :size="14" class="mar-tpl3-flag-icon" />
+          <span class="mar-tpl3-flag-text" :title="issue.text"
+            >{{ issue.short }}<span class="sr-only">. {{ issue.text }}</span></span
+          >
+          <button
+            v-if="issue.fix"
+            type="button"
+            class="mar-tpl3-flag-fix"
+            :aria-label="issue.fix"
+            :title="issue.fix"
+            data-tpl-fix
+            @click="emit('fix')"
+          >
+            {{ issue.fixShort ?? issue.fix }}
+          </button>
+        </div>
       </div>
-      <slot name="picker" />
       <button
         type="button"
         class="mad-btn is-primary mar-tpl-go mar-tpl3-go"
@@ -260,6 +334,7 @@ const usesLine = (uses: string): string => `${uses} uses`
       >
         <span>{{ primaryLabel }}</span>
       </button>
+      <p v-if="modelsNote" class="mar-tpl3-caption" data-tpl-m3-note>{{ modelsNote }}</p>
     </footer>
   </aside>
 </template>

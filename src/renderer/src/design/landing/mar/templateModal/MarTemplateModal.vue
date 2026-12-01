@@ -1091,16 +1091,31 @@ const m3Note = computed(() => {
       : 'The download stopped. Open it and finish from the canvas.'
   if (rows.some((r) => r.mark === 'missing' || r.mark === 'downloading'))
     return 'Opens now. Missing models download from the canvas.'
-  if (rows.length && m3Mark.value === 'cloud') return 'Ready on Comfy Cloud. Nothing to download.'
   return ''
 })
+const M3_SHORT_MAX = 48
+const M3_FIX_SHORT: Record<IssueFix, string> = {
+  retry: 'Try again',
+  cloud: 'Use Cloud',
+  pick: 'Pick another'
+}
+function m3IssueShort(s: Target, text: string): string {
+  if (s.state === 'memory') return `${s.status.replace(/^Only /, '')} · may run out`
+  return text.length <= M3_SHORT_MAX ? text : firstSentence(text)
+}
 const M3_QUIET: Target['state'][] = ['download', 'gated', 'running', 'ready', 'cloud']
 const m3Issue = computed<M3Issue | undefined>(() => {
   const r = runIssue.value
   const s = shown.value
   if (!r || !s || r.tone === 'ok' || M3_QUIET.includes(s.state)) return undefined
   const fix = primaryFix.value ? undefined : cardFix.value
-  return { tone: r.tone, text: r.text, fix: fix ? FIX_LABEL[fix] : undefined }
+  return {
+    tone: r.tone,
+    text: r.text,
+    short: m3IssueShort(s, r.text),
+    fix: fix ? FIX_LABEL[fix] : undefined,
+    fixShort: fix ? M3_FIX_SHORT[fix] : undefined
+  }
 })
 const M3_OPENS: Target['state'][] = [
   'download',

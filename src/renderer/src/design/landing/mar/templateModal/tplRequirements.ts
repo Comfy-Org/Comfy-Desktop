@@ -14,7 +14,8 @@ export type ModelMark = 'installed' | 'missing' | 'downloading' | 'cloud' | 'non
 
 export interface ModelRow {
   name: string
-  detail: string
+  size: string
+  role: string
   mark: ModelMark
   progress: number
 }
@@ -47,10 +48,16 @@ const DIFFUSION: ModelRole = { type: 'Diffusion model', node: 'Load Diffusion Mo
 export const modelRole = (name: string): ModelRole =>
   ROLES.find((r) => r.test.test(name))?.role ?? DIFFUSION
 
-export const modelDetail = (m: ModelReq): string => {
-  const role = modelRole(m.name)
-  return `${role.type} · ${m.size} · Used by ${role.node}`
+export const modelRoleLine = (name: string): string => {
+  const role = modelRole(name)
+  return `${role.type} · Used by ${role.node}`
 }
+
+const rowBase = (m: ModelReq): Pick<ModelRow, 'name' | 'size' | 'role'> => ({
+  name: m.name,
+  size: m.size,
+  role: modelRoleLine(m.name)
+})
 
 export interface ModelPlace {
   templateId: string
@@ -58,7 +65,7 @@ export interface ModelPlace {
 }
 
 function ownRow(m: ModelReq, mark: ModelMark, at: ModelPlace): ModelRow {
-  const base = { name: m.name, detail: modelDetail(m) }
+  const base = rowBase(m)
   if (mark !== 'missing') return { ...base, mark, progress: 0 }
   if (isModelDownloaded(at.templateId, m.name, at.instId))
     return { ...base, mark: 'installed', progress: 1 }
@@ -78,7 +85,7 @@ export function modelRowsFor(
   const live = download && download.status !== 'cancelled' ? download : undefined
   const files = live ? fileRowsOf(live) : []
   return needs.map((m) => {
-    const base = { name: m.name, detail: modelDetail(m) }
+    const base = rowBase(m)
     const file = files.find((f) => f.name === m.name)
     if (!live && at) return ownRow(m, mark, at)
     if (!live || mark === 'cloud') return { ...base, mark, progress: 0 }
