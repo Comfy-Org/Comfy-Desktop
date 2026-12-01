@@ -5,7 +5,7 @@ import { cn } from '../../ui/cn'
 import Select from '../../ui/Select.vue'
 import { ROUTER_MODELS, TUTORIALS, thumb } from '../../mock'
 import { exploreStart, exploreTab, takeStartQuery } from './exploreStart'
-import { HUB_WORKFLOWS } from './hubWorkflows'
+import { hubCatalog } from './hubCatalog'
 import {
   hubSearched,
   hubTile,
@@ -65,6 +65,7 @@ const type = ref('all')
 const query = ref(takeStartQuery())
 
 const prodOnly = can.value.onboarding
+const WORKFLOWS = hubCatalog()
 const CATALOG = prodOnly
   ? PROD_LIB_APPS.map((a) => ({ app: a, use: '' }))
   : [
@@ -81,7 +82,7 @@ const TABS: { value: Tab; label: string; count: number; icon?: Component }[] = a
     ]
   : [
       ...(can.value.library
-        ? [{ value: 'templates' as const, label: 'Workflows', count: HUB_WORKFLOWS.length }]
+        ? [{ value: 'templates' as const, label: 'Workflows', count: WORKFLOWS.length }]
         : []),
       {
         value: 'apps',
@@ -91,7 +92,7 @@ const TABS: { value: Tab; label: string; count: number; icon?: Component }[] = a
       // No icons on Explore's tabs: the names say it.
       ...(can.value.library
         ? []
-        : [{ value: 'templates' as const, label: 'Workflows', count: HUB_WORKFLOWS.length }]),
+        : [{ value: 'templates' as const, label: 'Workflows', count: WORKFLOWS.length }]),
       // Models and Tutorials come with Learn (Milestone 3 is the Hub's apps
       // and templates only).
       ...(can.value.learn && !can.value.onboarding
@@ -139,7 +140,7 @@ const PLACEHOLDER: Record<Exclude<Tab, 'mine'>, string> = {
 }
 
 const has = (s: string): boolean => s.toLowerCase().includes(query.value.trim().toLowerCase())
-const wfSearched = computed(() => hubSearched(query.value))
+const wfSearched = computed(() => hubSearched(query.value, WORKFLOWS))
 const {
   list: templates,
   groups: wfGroups,
