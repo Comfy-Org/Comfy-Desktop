@@ -1473,7 +1473,12 @@ test('per-install Manager security level + network mode land in Manager config.i
     ).toBe(false)
     const res = await fetch(
       `${await comfyOrigin()}/api/v2/snapshot/remove?target=${encodeURIComponent(probeTarget)}`,
-      { method: 'POST', signal: AbortSignal.timeout(15_000) }
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+        signal: AbortSignal.timeout(15_000)
+      }
     )
     if (res.status !== 403) {
       expect(res.status, `unexpected snapshot/remove probe status ${res.status}`).toBe(200)
