@@ -74,18 +74,16 @@ const hover = ref(false)
 }
 .mar-panels-brand {
   position: absolute;
-  top: 0;
-  bottom: 0;
+  top: 50%;
   left: 6px;
   height: 26px;
-  margin: auto 0;
+  translate: 0 -50%;
   transform-origin: left center;
 }
 .mar-panels-toggle {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  margin: auto 0;
+  top: 50%;
+  translate: 0 -50%;
 }
 .mar-panels-toggle.is-collapse {
   right: 0;
@@ -162,6 +160,7 @@ const hover = ref(false)
 }
 .mar-panels-brand {
   display: flex;
+  align-items: center;
   padding: 2px;
   border-radius: var(--mar-tab-item-radius, 7px);
   color: var(--color-base-foreground);

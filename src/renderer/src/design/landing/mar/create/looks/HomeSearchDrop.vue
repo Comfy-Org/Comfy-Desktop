@@ -100,7 +100,6 @@ watch(
               </span>
               <span class="hsd-text">
                 <span class="hsd-name">
-                  <span v-if="row.kind === 'best'" class="hsd-why">{{ routeLine(row.route) }}</span>
                   <span class="hsd-title">{{ hitOf(row)!.name }}</span>
                   <span v-if="tagged.has(hitOf(row)!.id)" class="hsd-tag">{{
                     KIND_TAG[hitOf(row)!.kind]
@@ -154,7 +153,10 @@ watch(
                 <span class="hsd-name"><span class="hsd-title">Browse all templates</span></span>
               </span>
             </template>
-            <kbd v-if="active === i && !simonOn()" class="hsd-key" aria-hidden="true">↵</kbd>
+            <span v-if="row.kind === 'best' || active === i" class="hsd-trail">
+              <span v-if="row.kind === 'best'" class="hsd-label">{{ routeLine(row.route) }}</span>
+              <kbd v-if="active === i" class="hsd-key" aria-hidden="true">↵</kbd>
+            </span>
           </div>
         </template>
       </div>
@@ -173,7 +175,9 @@ watch(
         <span class="hsd-all-text"
           >See all results<ChevronRight :size="14" aria-hidden="true"
         /></span>
-        <kbd v-if="active === allIndex && !simonOn()" class="hsd-key" aria-hidden="true">↵</kbd>
+        <span v-if="active === allIndex" class="hsd-trail">
+          <kbd class="hsd-key" aria-hidden="true">↵</kbd>
+        </span>
       </div>
       <div
         v-if="agentLast >= 0"
@@ -189,6 +193,9 @@ watch(
         <span class="hsd-name">
           <span class="hsd-why">Ask the agent</span>
           <span class="hsd-title">“{{ answer.query }}”</span>
+        </span>
+        <span v-if="active === agentLast" class="hsd-trail">
+          <kbd class="hsd-key" aria-hidden="true">↵</kbd>
         </span>
       </div>
     </div>
@@ -237,35 +244,46 @@ watch(
   display: flex;
   max-height: 332px;
   flex-direction: column;
-  gap: 2px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
+:root .proto-ui.proto-ui.proto-ui .hsd-scroll.is-grouped {
+  max-height: 440px;
+}
+:root .proto-ui.proto-ui.proto-ui :is(.hsd-row, .hsd-all) + :is(.hsd-row, .hsd-all) {
+  margin-top: 2px;
+}
 :root .proto-ui.proto-ui.proto-ui .hsd-row,
 :root .proto-ui.proto-ui.proto-ui .hsd-all {
   display: grid;
-  min-height: 52px;
-  grid-template-columns: 40px minmax(0, 1fr) auto;
+  min-height: 48px;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
-  padding: 6px 9px 6px 6px;
+  padding: 6px 8px 6px 6px;
   border-radius: calc(var(--hsd-radius) - var(--hsd-pad));
   cursor: pointer;
   transition: background-color 100ms ease;
 }
+:root .proto-ui.proto-ui.proto-ui .hsd-all {
+  min-height: 36px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
 :root .proto-ui.proto-ui.proto-ui .hsd-row.is-at,
 :root .proto-ui.proto-ui.proto-ui .hsd-all.is-at {
-  background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
+  background: color-mix(in oklch, var(--color-base-foreground) 7%, transparent);
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-pic {
   position: relative;
   display: block;
-  width: 40px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
   overflow: hidden;
   border-radius: 6px;
   background: var(--color-secondary-background);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-pic > img,
 :root .proto-ui.proto-ui.proto-ui .hsd-pic > .wfc {
@@ -281,7 +299,9 @@ watch(
   color: var(--color-muted-foreground);
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-ghost {
+  height: 24px;
   background: none;
+  box-shadow: none;
   color: var(--color-subtle-foreground);
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-text {
@@ -294,22 +314,17 @@ watch(
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   color: var(--color-base-foreground);
-  font-size: var(--text-ui);
-  font-weight: 400;
+  font-size: 13px;
+  font-weight: 500;
   line-height: 18px;
   white-space: nowrap;
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-why {
   flex: none;
-  padding: 0 6px;
-  border-radius: 5px;
-  background: color-mix(in oklch, var(--color-base-foreground) 7%, transparent);
   color: var(--color-muted-foreground);
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 18px;
+  font-weight: 400;
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-title {
   overflow: hidden;
@@ -317,50 +332,66 @@ watch(
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-tag {
   flex: none;
-  padding: 0 6px;
-  border-radius: 5px;
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--color-base-foreground) 10%, transparent);
+  padding: 0 5px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--color-base-foreground) 12%, transparent);
   color: var(--color-subtle-foreground);
   font-size: 11px;
-  line-height: 18px;
+  font-weight: 400;
+  line-height: 16px;
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-does {
   overflow: hidden;
   color: var(--color-subtle-foreground);
   font-size: 12px;
+  font-weight: 400;
   line-height: 16px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+:root .proto-ui.proto-ui.proto-ui .hsd-trail {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 4px;
+}
+:root .proto-ui.proto-ui.proto-ui .hsd-label {
+  color: var(--color-subtle-foreground);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
 :root .proto-ui.proto-ui.proto-ui .hsd-key {
   display: grid;
-  width: 20px;
+  min-width: 20px;
   height: 20px;
   place-items: center;
   border-radius: 5px;
-  background: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
-  color: var(--color-subtle-foreground);
+  background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
+  color: var(--color-muted-foreground);
   font: inherit;
   font-size: 11px;
   line-height: 1;
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-none {
-  padding: 8px 9px 6px 58px;
+  padding: 8px 10px 6px 54px;
   color: var(--color-subtle-foreground);
   font-size: 12px;
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-sep {
   height: 1px;
-  margin: 6px 10px;
+  margin: 6px calc(-1 * var(--hsd-pad));
   background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-all {
-  margin-top: 0;
   color: var(--color-muted-foreground);
-  font-size: var(--text-ui);
+  font-size: 13px;
   transition:
     background-color 100ms ease,
     color 100ms ease;
+}
+:root .proto-ui.proto-ui.proto-ui .hsd-all .hsd-name {
+  font-weight: 400;
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-all-text {
   display: inline-flex;
@@ -371,51 +402,18 @@ watch(
 :root .proto-ui.proto-ui.proto-ui .hsd-all.is-at .hsd-ghost {
   color: var(--color-base-foreground);
 }
-/* Simon's tweak: the drop-down reads like our menus (marShell.css): 6px
-   padding, 8px rows, quiet sentence-case group labels, dividers edge to edge. */
-:root .proto-ui.proto-ui.proto-ui .hsd.is-simon {
-  --hsd-pad: 6px;
-}
-:root .proto-ui.proto-ui.proto-ui .hsd-scroll.is-grouped {
-  max-height: 440px;
-  gap: 0;
-}
-:root .proto-ui.proto-ui.proto-ui .hsd.is-simon :is(.hsd-row, .hsd-all) {
-  min-height: 48px;
-  grid-template-columns: 36px minmax(0, 1fr) auto;
-  gap: 10px;
-  padding: 6px 10px 6px 6px;
-  border-radius: 8px;
-}
-:root .proto-ui.proto-ui.proto-ui .hsd.is-simon .hsd-all {
-  min-height: 36px;
-  padding-top: 4px;
-  padding-bottom: 4px;
-}
-:root .proto-ui.proto-ui.proto-ui .hsd.is-simon .hsd-pic {
-  width: 36px;
-  height: 36px;
-}
-:root .proto-ui.proto-ui.proto-ui .hsd.is-simon .hsd-all .hsd-pic {
-  height: 24px;
-}
-:root .proto-ui.proto-ui.proto-ui .hsd.is-simon .hsd-row.is-best {
-  margin-bottom: 2px;
-}
 :root .proto-ui.proto-ui.proto-ui .hsd-group {
   margin: 0;
-  padding: 8px 10px 4px;
+  padding: 14px 10px 6px;
   color: var(--color-subtle-foreground);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 500;
-  letter-spacing: 0.01em;
-  line-height: 16px;
+  letter-spacing: 0.06em;
+  line-height: 14px;
+  text-transform: uppercase;
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-scroll > .hsd-group:first-child {
-  padding-top: 4px;
-}
-:root .proto-ui.proto-ui.proto-ui .hsd.is-simon .hsd-sep {
-  margin: 6px calc(-1 * var(--hsd-pad));
+  padding-top: 6px;
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-simon {
   display: flex;
@@ -449,12 +447,12 @@ watch(
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-finding {
   display: flex;
-  min-height: 52px;
+  min-height: 48px;
   align-items: center;
   gap: 10px;
   padding: 6px 12px;
   color: var(--color-subtle-foreground);
-  font-size: var(--text-ui);
+  font-size: 13px;
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-spin {
   width: 14px;

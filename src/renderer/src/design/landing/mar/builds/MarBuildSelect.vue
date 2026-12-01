@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { DropdownMenuRadioGroup, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
-import { Check, ChevronDown, Laptop } from 'lucide-vue-next'
+import { Check, ChevronDown, CircleAlert, Laptop } from 'lucide-vue-next'
 import DropdownMenuContent from '../../ui/DropdownMenuContent.vue'
 import DropdownMenuItem from '../../ui/DropdownMenuItem.vue'
 import LocationIcon from '../../ui/LocationIcon.vue'
@@ -50,6 +50,9 @@ const current = computed(() => {
   const id = selectedId ?? chosenBuild.value?.id
   return rows.value.find((i) => i.id === id)
 })
+
+const tipOf = (i: ProtoInstance): string =>
+  [blocked?.(i) ? '' : hint(i), meta(i)].filter(Boolean).join(' · ')
 
 function choose(i: ProtoInstance): void {
   chooseBuild(i.id)
@@ -103,18 +106,21 @@ function choose(i: ProtoInstance): void {
           <span class="min-w-0 flex-1 truncate">Set up this computer</span>
         </DropdownMenuItem>
       </Tooltip>
-      <DropdownMenuRadioGroup :model-value="current?.id" class="flex flex-col gap-0.5">
+      <DropdownMenuRadioGroup :model-value="current?.id" class="flex flex-col">
         <BuildMenuRow
           v-for="i in rows"
           :key="i.id"
           :build="i"
           :disabled="Boolean(blocked?.(i))"
-          :tip="meta(i)"
+          :tip="tipOf(i)"
           tip-side="right"
           @select="choose(i)"
         >
           <span v-if="blocked?.(i)" class="mar-bsel-hint">{{ blocked(i) }}</span>
-          <span v-else-if="hint(i)" class="mar-bsel-hint">{{ hint(i) }}</span>
+          <span v-else-if="hint(i)" class="mar-bsel-flag" data-build-flag>
+            <span class="mar-bsel-flag-text">{{ hint(i) }}</span>
+            <CircleAlert :size="14" aria-hidden="true" />
+          </span>
           <Check v-if="i.id === current?.id" :size="14" class="mar-bsel-check" />
           <span v-else class="mar-bsel-check-slot" aria-hidden="true" />
         </BuildMenuRow>
@@ -177,6 +183,30 @@ function choose(i: ProtoInstance): void {
   color: var(--color-subtle-foreground);
   font-size: 12px;
   white-space: nowrap;
+}
+.mar-bsel-flag {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  padding-left: 8px;
+  color: var(--color-status-warning, #f5b14c);
+}
+[data-ds-theme='light'] .mar-bsel-flag {
+  color: var(--color-status-warning, #b86e00);
+}
+.mar-bsel-flag > svg {
+  flex-shrink: 0;
+}
+.mar-bsel-flag-text {
+  color: var(--color-subtle-foreground);
+  font-size: 12px;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+:is([data-highlighted], :focus-visible) > .mar-bsel-flag > .mar-bsel-flag-text {
+  opacity: 1;
 }
 .mar-bsel-check-slot {
   width: 14px;

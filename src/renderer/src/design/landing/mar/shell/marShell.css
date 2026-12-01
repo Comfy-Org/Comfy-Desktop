@@ -52,8 +52,20 @@
 /* A page's title, larger, following the window's smaller side. Nothing
    above it but the panel's own inset, about what it has on the left, on a
    laptop and a big monitor alike. */
+:root[data-mar-ui='on'] {
+  --mar-page-x: clamp(44px, calc(4vw - 8px), 96px);
+  --mar-page-top: clamp(0px, calc(6vh - 44px), 52px);
+}
 :root[data-mar-ui='on'] .mar-backdrop ~ div > header:first-child {
   padding-top: 0;
+}
+:root[data-mar-ui='on'] :is(.mar-page:not(.is-embedded), .mar-bp, .mar-proj) {
+  max-width: calc(1672px + 2 * var(--mar-page-x));
+  padding-inline: var(--mar-page-x);
+  padding-top: var(--mar-page-top);
+}
+:root[data-mar-ui='on'] .mar-home {
+  padding-top: var(--mar-page-top);
 }
 /* Home's greeting sits a quarter higher, so less of the top is empty. */
 :root[data-mar-ui='on'] .mar-home > section:first-child {
@@ -370,6 +382,12 @@
   padding-bottom: 6px;
   white-space: nowrap;
   transition: background-color 120ms ease;
+}
+:root[data-mar-ui='on']
+  :not([class*='gap-'])
+  > :is([role='menuitem'], [role='menuitemradio'], [role='menuitemcheckbox'], [role='option'])
+  + :is([role='menuitem'], [role='menuitemradio'], [role='menuitemcheckbox'], [role='option']) {
+  margin-top: 2px;
 }
 :root[data-mar-ui='on']
   :is(
