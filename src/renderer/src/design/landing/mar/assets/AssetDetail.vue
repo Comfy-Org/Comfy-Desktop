@@ -654,6 +654,7 @@ onBeforeUnmount(() => {
       <div
         ref="root"
         class="proto-ui mad"
+        data-inspect="asset-detail"
         :class="[!side && 'no-side', tab && 'is-tab', full && 'is-full']"
         :role="tab ? 'region' : 'dialog'"
         :aria-modal="tab ? undefined : true"

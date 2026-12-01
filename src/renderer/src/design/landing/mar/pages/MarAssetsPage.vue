@@ -1441,6 +1441,7 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
 
 <template>
   <MarPage
+    data-inspect="assets"
     :title="title"
     skeleton="grid"
     :no-results="

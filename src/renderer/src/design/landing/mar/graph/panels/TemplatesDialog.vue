@@ -99,6 +99,7 @@ const CAT: Record<Template['category'], string> = {
 <template>
   <GraphDialog
     title="Templates"
+    data-inspect="canvas-templates"
     :flush="Boolean(detail && inst)"
     :close-outside="!desktopLook"
     :desktop="desktopLook"

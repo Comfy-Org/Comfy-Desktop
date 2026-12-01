@@ -11,7 +11,7 @@ import {
 } from 'lucide-vue-next'
 import ComfyCLogo from '../../../../components/icons/ComfyCLogo.vue'
 import { proto } from '../../useProto'
-import { tuner } from '../uiTuner'
+import ProtoEntryMenu from '../inspect/ProtoEntryMenu.vue'
 
 /**
  * Comfy Cloud in a browser (Surface: Comfy Cloud): only the browser's tab
@@ -82,15 +82,17 @@ const path = computed(() =>
         }}</span></span
       >
       <!-- The prototype's controls: the way back to the desktop app. -->
-      <button
-        type="button"
-        class="mar-cloud-tune"
-        aria-label="UI Playground"
-        title="UI Playground (switch back to Desktop app)"
-        @click="tuner.open = !tuner.open"
-      >
-        <SlidersHorizontal :size="14" />
-      </button>
+      <ProtoEntryMenu>
+        <button
+          type="button"
+          class="mar-cloud-tune"
+          aria-label="UI Playground"
+          title="Inspect or UI Playground (switch back to Desktop app)"
+          data-proto-entry
+        >
+          <SlidersHorizontal :size="14" />
+        </button>
+      </ProtoEntryMenu>
     </div>
   </div>
 </template>

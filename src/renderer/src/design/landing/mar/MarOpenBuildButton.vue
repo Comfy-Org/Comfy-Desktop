@@ -54,7 +54,11 @@ const problem = (i: ProtoInstance): string | undefined =>
     @run="run ? run() : hostActions.launch(target)"
   >
     <template v-if="recentInstances.length > 1" #menu>
-      <DropdownMenuRadioGroup :model-value="target.id" class="flex flex-col gap-0.5">
+      <DropdownMenuRadioGroup
+        :model-value="target.id"
+        class="flex flex-col gap-0.5"
+        data-inspect="build-menu"
+      >
         <BuildMenuRow
           v-for="i in recentInstances"
           :key="i.id"

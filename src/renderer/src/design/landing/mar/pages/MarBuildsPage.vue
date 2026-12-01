@@ -603,6 +603,7 @@ const newLabel = computed(() =>
 <template>
   <MarPage
     title="Builds"
+    data-inspect="builds"
     :skeleton="view === 'grid' && !rowsOnly ? 'cards' : 'list'"
     :no-results="shown.length === 0 && filtered"
     :state="buildsState"

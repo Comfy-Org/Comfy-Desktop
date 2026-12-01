@@ -14,6 +14,7 @@ import ViewToggle from './parts/space/ViewToggle.vue'
 import AppTab from './parts/apps/AppTab.vue'
 import MarUndoToast from './mar/pages/MarUndoToast.vue'
 import UiTuner from './mar/UiTuner.vue'
+import InspectLayer from './mar/inspect/InspectLayer.vue'
 import MarSetupFlow from './mar/setup/MarSetupFlow.vue'
 import MarSignInBanner from './mar/signIn/MarSignInBanner.vue'
 import MarBrowserSignIn from './mar/signIn/MarBrowserSignIn.vue'
@@ -192,6 +193,7 @@ watch(
       />
       <!-- UI tuner (mar/): knobs on top of the UI. -->
       <UiTuner />
+      <InspectLayer v-if="can.design" />
       <!-- Mar's proposed local setup (UI Playground › Local setup). -->
       <MarSetupFlow />
       <!-- The breadcrumb's build switcher, just under the stand-in bar. -->

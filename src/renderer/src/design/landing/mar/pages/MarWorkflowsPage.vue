@@ -207,6 +207,7 @@ function lines(w: MarWorkflow): MenuLine[] {
 
 <template>
   <MarPage
+    data-inspect="workflows"
     :title="tplNavSeparate && !fixedProject ? 'My workflows' : 'Workflows'"
     :embedded="!!fixedProject"
     :toolbar-to="fixedProject ? '#mar-proj-tools' : undefined"

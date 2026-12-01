@@ -304,6 +304,7 @@ const toolsAt = computed(() => (tabbed.value ? 'toolbar' : 'actions'))
 <template>
   <MarPage
     :title="pageTitle"
+    data-inspect="explore"
     :no-results="empty"
     :state="offline ? 'error' : undefined"
     :error-title="errorTitle"

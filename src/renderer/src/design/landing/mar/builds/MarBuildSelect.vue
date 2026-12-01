@@ -103,7 +103,11 @@ function choose(i: ProtoInstance): void {
           <span class="min-w-0 flex-1 truncate">Set up this computer</span>
         </DropdownMenuItem>
       </Tooltip>
-      <DropdownMenuRadioGroup :model-value="current?.id" class="flex flex-col gap-0.5">
+      <DropdownMenuRadioGroup
+        :model-value="current?.id"
+        class="flex flex-col gap-0.5"
+        data-inspect="build-menu"
+      >
         <BuildMenuRow
           v-for="i in rows"
           :key="i.id"
