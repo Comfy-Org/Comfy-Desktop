@@ -168,7 +168,6 @@ const compactUses = (uses: string): string => {
           data-tpl-m3-models-head
         >
           <template #summary>
-            <Check v-if="allCloud || allInstalled" :size="14" class="mar-tpl3-ok" />
             <span v-if="modelsState">{{ modelsState }}</span>
             <i v-if="modelsState" aria-hidden="true" />
             <span>{{ total }}</span>

@@ -2019,9 +2019,6 @@
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
-.mar-tpl3-ok {
-  color: var(--tpl-ok);
-}
 .mar-tpl3-rows {
   display: flex;
   flex-direction: column;
