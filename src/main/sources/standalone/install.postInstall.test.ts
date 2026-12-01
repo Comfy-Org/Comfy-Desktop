@@ -264,6 +264,19 @@ describe('standalone postInstall PyTorch for an older NVIDIA driver', () => {
     expect(fallbackRows()).toEqual(['start', 'error'])
   })
 
+  it('stops as cancelled when the user cancels as the switch finishes', async () => {
+    const abort = new AbortController()
+    vi.mocked(torchStackForNvidiaDriver).mockResolvedValue(needsCu128)
+    vi.mocked(applyTorchStackTransaction).mockImplementation(async () => {
+      abort.abort()
+      return { ok: true, message: '' }
+    })
+
+    await expect(run(abort.signal)).rejects.toThrow('Cancelled')
+
+    expect(saveSnapshot).not.toHaveBeenCalled()
+  })
+
   it('fails the install with the disk-space reason before switching on a nearly full disk', async () => {
     vi.mocked(torchStackForNvidiaDriver).mockResolvedValue(needsCu128)
     vi.mocked(preflightDiskSpace).mockRejectedValueOnce(new Error('Not enough disk space'))

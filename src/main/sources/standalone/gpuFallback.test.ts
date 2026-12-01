@@ -389,6 +389,15 @@ describe('torchStackForNvidiaDriver', () => {
     expect(await pick()).toBe('2.13.0+cu126')
   })
 
+  it('skips a CUDA build whose minimum driver is not published', async () => {
+    _setRemoteDefsForTest([
+      stack('cu127', '2.12.1+cu127', '2026-11-01'),
+      stack('cu126', '2.12.1+cu126', '2026-06-17')
+    ])
+    withDriverAndCaps('566.26', [8.9])
+    expect(await pick()).toBe('2.12.1+cu126')
+  })
+
   it('picks CUDA 12.8 PyTorch for an RTX 50 card, which CUDA 12.6 cannot run', async () => {
     withLiveLikeManifest()
     withDriverAndCaps('566.26', [12.0])

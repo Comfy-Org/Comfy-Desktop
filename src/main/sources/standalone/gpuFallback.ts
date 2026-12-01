@@ -115,6 +115,7 @@ export async function torchStackForNvidiaDriver(
       !entry.capWarning &&
       !isDevVersion(entry.packages.torch) &&
       entryPythonCompatible(installation, entry) &&
+      !!minimumDriverFor(entry.packages.torch) &&
       !nvidiaDriverMismatch(torchSeriesInfo(torchLocalTag(entry.packages.torch)))
   )
   return {

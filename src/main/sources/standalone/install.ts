@@ -119,7 +119,7 @@ async function installTorchForNvidiaDriver(
     }
     return switched
   })
-  if (!result.ok) throw new Error('Cancelled')
+  if (!result.ok || tools.signal?.aborted) throw new Error('Cancelled')
   return entry
 }
 
