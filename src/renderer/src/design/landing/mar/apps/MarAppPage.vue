@@ -68,6 +68,9 @@ import {
 import { APP_RUNS } from './appsStage'
 import { BUILD_NAME, flow, installingBehind, showInstall } from '../setup/setupFlow'
 import { carried, carriedFor } from '../create/carriedText'
+import MarBuildSelect from '../builds/MarBuildSelect.vue'
+import { chosenBuild, placeOf } from '../builds/buildChoice'
+import { can } from '../../milestones'
 
 /**
  * An app opens straight into its editor, as in the Hub's full-screen apps
@@ -260,7 +263,11 @@ const needsLocal = computed(() => {
   return Boolean(r && r.kind !== 'cloud')
 })
 const picksPlace = !APP_RUNS[appId]
-const place = computed<OpenWhere>(() => (picksPlace ? runPlaceOf(appId) : runsOn))
+const sharedBuild = computed(() => can.value.library)
+const place = computed<OpenWhere>(() => {
+  const chosen = sharedBuild.value ? placeOf(chosenBuild.value) : undefined
+  return picksPlace ? (chosen ?? runPlaceOf(appId)) : runsOn
+})
 const NEW_BUILD_LABEL = 'Run ComfyUI on this computer'
 const runsHere = computed(() => needsLocal.value || place.value === 'local')
 const hasLocalBuild = computed(() => localBuilds().length > 0)
@@ -454,10 +461,18 @@ function graphNow(seed: number, out?: string, filter?: string): AppGraph {
 }
 const PRIVATE_TIP = 'This app\u2019s workflow isn\u2019t public'
 const showOpen = computed(() => shared || extrasOn())
-const buildName = computed(() => buildFor({ where: runsOn })?.name ?? 'ComfyUI')
+const sharedChoice = computed(() => (sharedBuild.value ? chosenBuild.value : undefined))
+const appBuild = computed(
+  () => sharedChoice.value ?? buildFor({ where: picksPlace ? place.value : runsOn })
+)
+const buildName = computed(
+  () => (sharedChoice.value ?? buildFor({ where: runsOn }))?.name ?? 'ComfyUI'
+)
 function openHere(graph: AppGraph, key: string): void {
   if (!shared) return
-  openAppInComfy({ where: runsOn, graph }, key)
+  const chosen = sharedChoice.value
+  if (chosen) openOnBuild(graph, chosen, key)
+  else openAppInComfy({ where: runsOn, graph }, key)
 }
 function openCurrent(): void {
   openHere(graphNow(seedNow()), 'header')
@@ -758,6 +773,7 @@ function back(): void {
             <Select v-model="histSort" :options="HIST_SORTS" label="Sort" class="w-40" />
           </template>
           <div class="mar-app-editor-actions">
+            <MarBuildSelect v-if="sharedBuild" align="end" :selected-id="appBuild?.id" />
             <Tooltip v-if="showOpen && !shared" :content="PRIVATE_TIP" side="bottom" wrap>
               <Button variant="ghost" size="sm" disabled
                 ><SquareArrowOutUpRight :size="14" />Open in ComfyUI</Button
@@ -776,7 +792,7 @@ function back(): void {
                   class="animate-spin"
                 /><SquareArrowOutUpRight v-else :size="14" />Open in ComfyUI</Button
               >
-              <DropdownMenuRoot v-if="extrasOn()">
+              <DropdownMenuRoot v-if="extrasOn() && !sharedBuild">
                 <DropdownMenuTrigger as-child>
                   <Button variant="ghost" size="icon-sm" aria-label="Open on another build"
                     ><ChevronDown :size="14"

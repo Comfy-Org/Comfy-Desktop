@@ -108,6 +108,8 @@ import Tooltip from '../../ui/Tooltip.vue'
 import MarItemMenu from './MarItemMenu.vue'
 import { saveFile } from '../assets/saveFile'
 import AssetBuildPicker from '../assets/AssetBuildPicker.vue'
+import MarBuildSelect from '../builds/MarBuildSelect.vue'
+import { chooseBuild, chosenBuild } from '../builds/buildChoice'
 import WorkflowWherePicker from '../workflows/WorkflowWherePicker.vue'
 import { assetsEverywhere } from '../assets/assetsEverywhere'
 import { assetFoldersShown } from '../assets/assetFolderSwitch'
@@ -175,12 +177,41 @@ const treeOn = computed(
   () => !inGraph && !fixedProject && can.value.onboarding && assetFolderLayout.id === 'tree'
 )
 const linkedBuild = assetLink.at === 'desktop' ? assetLink.build : ''
+const sharedBuild = computed(
+  () =>
+    can.value.library &&
+    assetsEverywhere.id === 'off' &&
+    !fixedProject &&
+    !inGraph &&
+    !followsTitleBar.value &&
+    !treeOn.value
+)
+const sharedPick = (): string => {
+  const id = chosenBuild.value?.id
+  return sharedBuild.value && assetBuilds.value.some((b) => b.id === id) ? (id ?? '') : ''
+}
 if (followsTitleBar.value && linkedBuild) proto.activeInstanceId = linkedBuild
 const build = ref(
   treeOn.value
     ? linkedBuild || 'all'
-    : linkedBuild || (followsTitleBar.value ? titleBarBuild() : '') || defaultBuild()
+    : linkedBuild ||
+        (followsTitleBar.value ? titleBarBuild() : '') ||
+        sharedPick() ||
+        defaultBuild()
 )
+watch(build, (id) => {
+  if (sharedBuild.value && id && id !== 'all') chooseBuild(id)
+})
+watch(
+  () => chosenBuild.value?.id,
+  () => {
+    const id = sharedPick()
+    if (id && id !== build.value) build.value = id
+  }
+)
+const assetMeta = (i: { id: string }): string =>
+  assetBuildRows.value.find((r) => r.id === i.id)?.sub ?? ''
+const noHint = (): string => ''
 watch(treeOn, (on) => (build.value = on ? 'all' : defaultBuild()))
 watch(
   () => [followsTitleBar.value, proto.activeInstanceId] as const,
@@ -1420,8 +1451,17 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
 
     <template #toolbar>
       <div :class="['mar-asset-tools', folderPill && 'has-folder-pill']">
+        <MarBuildSelect
+          v-if="sharedBuild"
+          trigger="field"
+          :builds="assetBuilds"
+          :meta="assetMeta"
+          :hint="noHint"
+          :selected-id="build"
+          @pick="(i) => (build = i.id)"
+        />
         <AssetBuildPicker
-          v-if="!fixedProject && !inGraph && !followsTitleBar && !treeOn"
+          v-else-if="!fixedProject && !inGraph && !followsTitleBar && !treeOn"
           v-model="build"
         />
         <WorkflowWherePicker v-if="fixedProject" v-model="where" :counts="WHERE_COUNTS" />

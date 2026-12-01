@@ -87,6 +87,9 @@ import TplMainPanel, { type SavedMeta } from './TplMainPanel.vue'
 import TplM3Panel, { type M3Issue } from './TplM3Panel.vue'
 import { inputRowsFor, modelRowsFor, type ModelMark } from './tplRequirements'
 import { openedWithMissing } from '../graph/missingModels'
+import MarBuildSelect from '../builds/MarBuildSelect.vue'
+import { chooseBuild, chosenBuild } from '../builds/buildChoice'
+import type { ProtoInstance } from '../../mock'
 import TplCheckRow from './TplCheckRow.vue'
 import { CHECK_ICONS, type CheckTone } from './checkTone'
 import Tooltip from '../../ui/Tooltip.vue'
@@ -171,6 +174,7 @@ const graph = computed(() =>
   template.value && media.value ? graphFor(template.value, media.value) : undefined
 )
 const mainLook = computed(() => tplDetails.id === 'main')
+const m3 = computed(() => can.value.library && !saved.value && !mainLook.value)
 const mainPanel = ref<InstanceType<typeof TplMainPanel>>()
 const mainPrefer = ref<string>()
 const examples = computed(() =>
@@ -415,6 +419,7 @@ function pickBuild(x: Target): void {
     cancelDownload(bgDownload.value.id)
   selectedId.value = x.inst.id
   buildMenu.value = false
+  if (m3.value) chooseBuild(x.inst.id)
 }
 const selected = computed(() => targets.value.find((x) => x.inst.id === selectedId.value))
 const tplDownload = computed(() =>
@@ -657,12 +662,14 @@ watch(
     const kase =
       t && !saved.value ? targets.value.find((x) => x.inst.id === caseBuild(t)) : undefined
     const pinned = targets.value.find((x) => x.inst.id === tplPick.build && !x.disabled)
+    const shared = m3.value ? usableTarget(chosenBuild.value?.id) : undefined
     tplPick.build = ''
     mainPrefer.value = (pinned ?? home)?.inst.id
     selectedId.value = (
       pinned ??
       kase ??
       home ??
+      shared ??
       best.value ??
       targets.value.find((x) => !x.disabled)
     )?.inst.id
@@ -1053,7 +1060,6 @@ const full = computed(() => can.value.onboarding)
 const mainAbout = computed(() =>
   template.value && !saved.value ? (aboutFor(template.value)[0] ?? '') : ''
 )
-const m3 = computed(() => can.value.library && !saved.value && !mainLook.value)
 const m3Inputs = computed(() =>
   template.value && !saved.value ? inputRowsFor(template.value, media.value) : []
 )
@@ -1106,6 +1112,43 @@ const m3Label = computed(() => {
   if (browserSignIn.pending && s.state === 'login') return goLabel.value
   return M3_OPENS.includes(s.state) ? 'Open' : goLabel.value
 })
+function usableTarget(id: string | undefined): Target | undefined {
+  return targets.value.find((x) => x.inst.id === id && !x.disabled)
+}
+watch(
+  () => chosenBuild.value?.id,
+  (id) => {
+    const x = m3.value && id !== selectedId.value ? usableTarget(id) : undefined
+    if (x && phase.value === 'idle') selectedId.value = x.inst.id
+  }
+)
+const targetOfInst = (i: ProtoInstance): Target | undefined =>
+  targets.value.find((x) => x.inst.id === i.id)
+function m3Blocked(i: ProtoInstance): string | undefined {
+  const x = targetOfInst(i)
+  if (!x) return 'Not available'
+  return x.disabled ? x.status.split(' · ')[0] : undefined
+}
+const M3_HINT: Partial<Record<Target['state'], string>> = {
+  login: 'Log in',
+  credits: 'Out of credits',
+  plan: 'Needs a plan',
+  update: 'Updates first',
+  repair: 'Repairs first',
+  new: 'Sets up first'
+}
+function m3Hint(i: ProtoInstance): string {
+  const x = targetOfInst(i)
+  if (!x || x.disabled) return ''
+  const own = M3_HINT[x.state]
+  if (own) return own
+  if (x.inst.kind === 'cloud') return 'Nothing to download'
+  return needsDownload(x) || x.state === 'gated' ? 'Models missing' : 'Installed'
+}
+function m3Pick(i: ProtoInstance): void {
+  const x = targetOfInst(i)
+  if (x) pickBuild(x)
+}
 function landTemplate(t: NonNullable<typeof template.value>, s: Target): void {
   if (exampleOn.value && opensTemplate(s)) openWithExample(t, s.inst)
   else hostActions.launch(s.inst, t.title)
@@ -1712,32 +1755,39 @@ const savedMeta = computed<SavedMeta | undefined>(() => {
           @share="share"
         >
           <template #picker>
-            <div v-if="shown" ref="buildBox" class="mad-pick mar-tpl3-picker" data-tpl-m3-picker>
-              <button
-                type="button"
-                class="mar-tpl-on"
-                :data-s="shown.state"
-                :aria-label="`Opens in ${shown.inst.name}. Change build`"
-                aria-haspopup="menu"
-                :aria-expanded="buildMenu"
-                :disabled="phase === 'busy' || targets.length < 2"
-                data-tpl-check="build"
-                @click="buildMenu = !buildMenu"
+            <div v-if="shown" class="mad-pick mar-tpl3-picker" data-tpl-m3-picker>
+              <MarBuildSelect
+                :selected-id="shown.inst.id"
+                :hint="m3Hint"
+                :blocked="m3Blocked"
+                :disabled="phase === 'busy'"
+                side="top"
+                @pick="m3Pick"
               >
-                <span class="mar-tpl-glyph">
-                  <LocationIcon
-                    :kind="shown.inst.kind === 'cloud' ? 'cloud' : 'local'"
-                    :size="18"
-                  />
-                  <i v-if="shown.inst.state === 'running' && !shown.disabled" />
-                </span>
-                <span class="mar-tpl-row-text">
-                  <span class="mar-tpl-row-name">{{ shown.inst.name }}</span>
-                  <span class="mar-tpl-row-status">{{ buildSub }}</span>
-                </span>
-                <ChevronDown v-if="targets.length > 1" :size="14" class="mar-tpl-chev" />
-              </button>
-              <BuildMenu v-if="buildMenu" :up="true" :bare="true" />
+                <template #trigger="{ open: menuOpen }">
+                  <button
+                    type="button"
+                    class="mar-tpl-on"
+                    :data-s="shown.state"
+                    :aria-label="`Opens in ${shown.inst.name}. Change build`"
+                    :aria-expanded="menuOpen"
+                    data-tpl-check="build"
+                  >
+                    <span class="mar-tpl-glyph">
+                      <LocationIcon
+                        :kind="shown.inst.kind === 'cloud' ? 'cloud' : 'local'"
+                        :size="18"
+                      />
+                      <i v-if="shown.inst.state === 'running' && !shown.disabled" />
+                    </span>
+                    <span class="mar-tpl-row-text">
+                      <span class="mar-tpl-row-name">{{ shown.inst.name }}</span>
+                      <span class="mar-tpl-row-status">{{ buildSub }}</span>
+                    </span>
+                    <ChevronDown :size="14" class="mar-tpl-chev" />
+                  </button>
+                </template>
+              </MarBuildSelect>
             </div>
           </template>
         </TplM3Panel>
