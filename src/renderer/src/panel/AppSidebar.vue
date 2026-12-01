@@ -27,7 +27,6 @@ import Tooltip from '../components/ui/Tooltip.vue'
 import { TOOLTIP_GATE } from '../components/ui/tooltipGate'
 import { appPageShown, sidebarFocused, sidebarHovered } from './appPageCover'
 import SidebarAccount from './SidebarAccount.vue'
-import PlatformLinkExplore from './__explore__/platform-link/PlatformLinkExplore.vue'
 import SidebarCredits from './SidebarCredits.vue'
 import SidebarDesktopUpdate from './SidebarDesktopUpdate.vue'
 import SidebarToggleIcon from './SidebarToggleIcon.vue'
@@ -608,7 +607,6 @@ function openSettings(): void {
 
     <div class="mt-2 flex w-full shrink-0 flex-col gap-1">
       <SidebarDesktopUpdate :collapsed="collapsed" />
-      <PlatformLinkExplore place="sidebar" :collapsed="collapsed" />
       <Tooltip
         :text="collapsed ? t('fileMenu.globalSettings') : undefined"
         side="right"

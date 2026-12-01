@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import Button from '@comfyorg/design-system/button/Button'
-import { PLATFORM_OPTIONS, pickVariant, platformVariant } from './variant'
+import { BUILD_PAGE_OPTIONS, buildPageVariant, pickVariant } from './variant'
 </script>
 
 <template>
@@ -10,12 +10,12 @@ import { PLATFORM_OPTIONS, pickVariant, platformVariant } from './variant'
       data-testid="platform-link-switcher"
     >
       <Button
-        v-for="option in PLATFORM_OPTIONS"
+        v-for="option in BUILD_PAGE_OPTIONS"
         :key="option.id"
-        :variant="option.id === platformVariant ? 'secondary' : 'muted-textonly'"
+        :variant="option.id === buildPageVariant ? 'secondary' : 'muted-textonly'"
         size="md"
         class="px-3 text-[13px]/5 font-normal"
-        :aria-pressed="option.id === platformVariant"
+        :aria-pressed="option.id === buildPageVariant"
         @click="pickVariant(option.id)"
         >{{ option.label }}</Button
       >

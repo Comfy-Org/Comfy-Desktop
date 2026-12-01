@@ -1,24 +1,22 @@
 <script setup lang="ts">
 import OptionAccountMenu from './OptionAccountMenu.vue'
+import OptionBuildMeta from './OptionBuildMeta.vue'
 import OptionBuildsHeader from './OptionBuildsHeader.vue'
-import OptionSidebarRow from './OptionSidebarRow.vue'
 import PlatformLinkSwitcher from './PlatformLinkSwitcher.vue'
-import { platformVariant } from './variant'
+import { buildPageVariant } from './variant'
 
-const { place, collapsed = false } = defineProps<{
-  place: 'sidebar' | 'account' | 'builds'
-  collapsed?: boolean
+const { place } = defineProps<{
+  place: 'account' | 'builds' | 'build-meta'
 }>()
 
 const switcherShown = import.meta.env.DEV
 </script>
 
 <template>
-  <PlatformLinkSwitcher v-if="switcherShown && place === 'sidebar'" />
-  <OptionSidebarRow
-    v-if="place === 'sidebar' && platformVariant === 'sidebar'"
-    :collapsed="collapsed"
-  />
-  <OptionAccountMenu v-else-if="place === 'account' && platformVariant === 'account'" />
-  <OptionBuildsHeader v-else-if="place === 'builds' && platformVariant === 'builds'" />
+  <OptionAccountMenu v-if="place === 'account'" />
+  <OptionBuildsHeader v-else-if="place === 'builds'" />
+  <template v-else-if="place === 'build-meta'">
+    <PlatformLinkSwitcher v-if="switcherShown" />
+    <OptionBuildMeta v-if="buildPageVariant === 'meta'" />
+  </template>
 </template>

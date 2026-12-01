@@ -6,6 +6,7 @@ import ComfyUISettingsContent from '../components/settings/ComfyUISettingsConten
 import StatusChip from '../components/ui/StatusChip.vue'
 import Tooltip from '../components/ui/Tooltip.vue'
 import BuildUninstallFailed from './BuildUninstallFailed.vue'
+import PlatformLinkExplore from './__explore__/platform-link/PlatformLinkExplore.vue'
 import HomeBuildCard from './home/HomeBuildCard.vue'
 import { homeBuildStatus } from './home/homeBuild'
 import { useRestartBuild } from './home/useBuildMenu'
@@ -200,6 +201,7 @@ onUnmounted(() => unsubscribeSettings?.())
           >
             <component :is="typeMeta.icon" :size="14" class="shrink-0" aria-hidden="true" />
             <span class="truncate">{{ metaLine }}</span>
+            <PlatformLinkExplore place="build-meta" />
           </p>
         </div>
         <div :id="ACTIONS_ID" class="flex shrink-0 items-center gap-2" />
