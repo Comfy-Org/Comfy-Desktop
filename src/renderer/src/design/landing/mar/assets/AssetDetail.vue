@@ -33,7 +33,10 @@ import { toast } from '../../useProto'
 import { can } from '../../milestones'
 import { assets as desktopAssets, type MarAsset } from '../pages/assetsStore'
 import { graphLibrary } from '../graph/comfyLook'
-import { createdAt, factsFor, modelRole } from './assetFacts'
+import { createdAt, factsFor, modelFacts, modelRole, modelsTotal } from './assetFacts'
+import MarModelRow from '../models/MarModelRow.vue'
+import MarModelsHeader from '../models/MarModelsHeader.vue'
+import { MODELS_OPEN_MAX, modelsStartOpen } from '../models/modelsList'
 import { saveFile } from './saveFile'
 import AssetCover from './AssetCover.vue'
 import GenerationInfo from './GenerationInfo.vue'
@@ -117,6 +120,17 @@ const HUB_MODELS: [RegExp, string][] = [
   [/^wan2\.2_i2v/i, 'https://comfy.org/hub/models/wan-2-2-i2v']
 ]
 const hubPage = (file: string): string | undefined => HUB_MODELS.find(([re]) => re.test(file))?.[1]
+const modelLink = (file: string): string =>
+  hubPage(file) ??
+  `https://huggingface.co/models?search=${encodeURIComponent(file.replace(/\.[^.]+$/, ''))}`
+const modelRows = computed(() => embedded.value.models.map((m) => ({ file: m, ...modelFacts(m) })))
+const modelsSize = computed(() => modelsTotal(embedded.value.models))
+const modelsOpen = ref(true)
+watch(
+  () => [asset.id, embedded.value.models.length] as const,
+  ([, n]) => (modelsOpen.value = modelsStartOpen(n)),
+  { immediate: true }
+)
 watch(
   () => asset.id,
   () => ((copiedPrompt.value = -1), (openPrompts.value = new Set()))
@@ -396,6 +410,12 @@ const subtitle = computed(
   () =>
     `${KIND[asset.type] ?? 'File'} · ${facts.value.imported ? 'Imported' : 'Created'} ${appViewer.value ? added.value : createdAt(asset).toLocaleString('en-US')}`
 )
+const titled = computed(() => appViewer.value && !viewer.value)
+const metaParts = computed(() => [
+  KIND[asset.type] ?? 'File',
+  ...chips.value,
+  `${facts.value.imported ? 'Imported' : 'Created'} ${added.value}`
+])
 const opensInApp = computed(() => onDisk.value && ['image', 'video', 'audio'].includes(asset.type))
 const copyable = computed(() => asset.type === 'image')
 const hasMore = computed(
@@ -776,8 +796,8 @@ onBeforeUnmount(() => {
         </section>
 
         <aside v-if="side" class="mad-side" aria-label="Asset details">
-          <div class="mad-body" :class="full && 'has-tabs'">
-            <div v-if="full" class="mad-tabbar">
+          <div class="mad-body" :class="[full && 'has-tabs', titled && 'is-titled']">
+            <div v-if="full && !titled" class="mad-tabbar">
               <div
                 v-if="viewer"
                 class="mad-ul-tabs"
@@ -804,8 +824,14 @@ onBeforeUnmount(() => {
                 <h2 class="mad-name" :class="full && 'is-clamped'" :title="asset.name">
                   {{ asset.name }}
                 </h2>
-                <p v-if="full && !showViewer" class="mad-sub">{{ subtitle }}</p>
-                <div v-if="full && !showViewer && chips.length" class="mad-chips">
+                <p v-if="titled" class="mad-sub">
+                  <template v-for="(part, i) in metaParts" :key="part"
+                    ><span v-if="i" aria-hidden="true"> · </span
+                    ><span class="mad-meta-part">{{ part }}</span></template
+                  >
+                </p>
+                <p v-else-if="full && !showViewer" class="mad-sub">{{ subtitle }}</p>
+                <div v-if="full && !showViewer && !titled && chips.length" class="mad-chips">
                   <span v-for="c in chips" :key="c" class="mad-tag mad-model">{{ c }}</span>
                 </div>
               </div>
@@ -955,7 +981,47 @@ onBeforeUnmount(() => {
                 </div>
               </section>
 
-              <section v-if="full && embedded.models.length" class="mad-sec" aria-label="Models">
+              <section
+                v-if="full && appViewer && embedded.models.length"
+                class="mad-sec mad-models-sec"
+                aria-label="Models"
+              >
+                <MarModelsHeader
+                  v-model:open="modelsOpen"
+                  :count="modelRows.length"
+                  :collapsible="modelRows.length > MODELS_OPEN_MAX"
+                  :controls="`mad-models-${asset.id}`"
+                >
+                  <template #summary>
+                    <span>{{ modelsSize }}</span>
+                  </template>
+                </MarModelsHeader>
+                <ul v-show="modelsOpen" :id="`mad-models-${asset.id}`" class="mad-model-list">
+                  <MarModelRow
+                    v-for="m in modelRows"
+                    :key="m.file"
+                    :filename="m.file"
+                    :type="m.type"
+                    :size="m.size"
+                    :used-by="m.usedBy"
+                  >
+                    <a
+                      class="mad-model-open"
+                      :href="modelLink(m.file)"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      :title="`View ${m.file}`"
+                      :aria-label="`View ${m.file}`"
+                      ><ExternalLink :size="14"
+                    /></a>
+                  </MarModelRow>
+                </ul>
+              </section>
+              <section
+                v-else-if="full && embedded.models.length"
+                class="mad-sec"
+                aria-label="Models"
+              >
                 <h3 class="mad-label">Models</h3>
                 <ul class="mad-models">
                   <li v-for="m in embedded.models" :key="m" class="mad-model-row">
@@ -1840,6 +1906,20 @@ onBeforeUnmount(() => {
 .mad-body.has-tabs > .mav {
   gap: 4px;
 }
+.mad-body.is-titled .mad-head {
+  padding: 18px 14px 12px 20px;
+}
+.mad-body.is-titled .mad-head-tools {
+  position: static;
+  height: 28px;
+}
+.mad-meta-part {
+  white-space: nowrap;
+}
+.mad-body.is-titled .mad-sub {
+  margin-top: 6px;
+  font-variant-numeric: tabular-nums;
+}
 .mad-tabbar {
   display: flex;
   flex: none;
@@ -2341,6 +2421,44 @@ onBeforeUnmount(() => {
 }
 .mad-saved.is-parent {
   color: var(--color-muted-foreground);
+}
+.mad-models-sec {
+  gap: 0;
+}
+.mad-model-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mad-model-open {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  color: var(--color-muted-foreground);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.mar-model-row:hover .mad-model-open,
+.mad-model-open:focus-visible {
+  opacity: 1;
+}
+.mad-model-open:hover {
+  background: color-mix(in oklch, var(--color-base-foreground) 9%, transparent);
+  color: var(--color-base-foreground);
+}
+.mad-model-open:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 1px;
+}
+@media (hover: none) {
+  .mad-model-open {
+    opacity: 1;
+  }
 }
 .mad-location {
   display: flex;
