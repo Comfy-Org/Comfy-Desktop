@@ -3611,6 +3611,28 @@ describe('Performance Test guardrail', () => {
     expect(ended).toEqual([['guard-bench']])
   })
 
+  it.each([
+    ['waits for its port', false],
+    ['skips the port wait', true]
+  ])(
+    'leaves a newer session alone when an older ComfyUI that %s exits late',
+    async (_label, skipPortWait) => {
+      launchHarness.launchCommand = { ...launchHarness.launchCommand!, skipPortWait }
+      expect((await handleLaunch(ctxFor('guard-bench'))).ok).toBe(true)
+      const newer = { ..._runningSessions.get('guard-bench')!, proc: { pid: 9191 } as never }
+      _runningSessions.set('guard-bench', newer)
+      try {
+        child!.emit('close', 1, null)
+        await new Promise((resolve) => setTimeout(resolve, 20))
+
+        expect(_runningSessions.get('guard-bench')).toBe(newer)
+        expect(events.some((e) => e.event === 'comfy.desktop.comfyui.exited')).toBe(false)
+      } finally {
+        _runningSessions.delete('guard-bench')
+      }
+    }
+  )
+
   it('names every other ComfyUI running', async () => {
     runSession('guard-other', 'Other Install')
     _stoppingInstallationIds.add('guard-bench')
