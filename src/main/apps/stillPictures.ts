@@ -13,10 +13,7 @@ interface StillBytes {
   bytes: Uint8Array
 }
 
-export async function readCapped(
-  response: Response,
-  maxBytes: number
-): Promise<Uint8Array | null> {
+export async function readCapped(response: Response, maxBytes: number): Promise<Uint8Array | null> {
   const reader = response.body?.getReader()
   if (!reader) return null
   const chunks: Uint8Array[] = []
