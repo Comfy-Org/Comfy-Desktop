@@ -24,8 +24,17 @@ const {
   target,
   label = 'Open ComfyUI',
   icon,
-  pickOnly = false
-} = defineProps<{ target: ProtoInstance; label?: string; icon?: Component; pickOnly?: boolean }>()
+  pickOnly = false,
+  run,
+  tooltip
+} = defineProps<{
+  target: ProtoInstance
+  label?: string
+  icon?: Component
+  pickOnly?: boolean
+  run?: () => void
+  tooltip?: string
+}>()
 const emit = defineEmits<{ pick: [build: ProtoInstance] }>()
 
 function choose(i: ProtoInstance): void {
@@ -52,9 +61,9 @@ const row = cn(
   <MarSplitButton
     :label
     :icon="icon ?? (target.kind === 'cloud' ? Cloud : Laptop)"
-    :tooltip="`Opens in ${target.name}`"
+    :tooltip="tooltip ?? `Opens in ${target.name}`"
     menu-label="Choose the build to open"
-    @run="hostActions.launch(target)"
+    @run="run ? run() : hostActions.launch(target)"
   >
     <template v-if="recentInstances.length > 1" #menu>
       <DropdownMenuRadioGroup :model-value="target.id" class="flex flex-col gap-0.5">

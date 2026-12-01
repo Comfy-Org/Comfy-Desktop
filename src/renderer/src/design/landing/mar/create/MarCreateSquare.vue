@@ -31,11 +31,13 @@ function create(): void {
       </Button>
     </Tooltip>
     <MarOpenBuildButton
-      v-else-if="can.createOpensBuild"
+      v-else-if="can.createSplit"
       class="mcq-split"
       :target="activeInstance"
       label="Create"
       :icon="Plus"
+      :run="can.createOpensBuild ? undefined : openCreate"
+      :tooltip="can.createOpensBuild ? undefined : 'What do you want to make?'"
     />
     <Button
       v-else
