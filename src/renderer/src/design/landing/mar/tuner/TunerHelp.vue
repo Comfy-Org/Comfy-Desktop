@@ -8,11 +8,26 @@ import { comfyLook } from '../graph/comfyLook'
 import { EDGE_CASES, edgeCase } from '../edge/edgeStore'
 import { composerSearch } from '../create/composerSearch'
 import { agentEntry } from '../create/agentEntry'
+import { tplM3Look } from '../templateModal/tplM3Look'
+import { sidebarSections } from '../shell/sidebarSections'
+import { assetDetailLook } from '../assets/assetDetailLook'
 
 const { k } = defineProps<{ k: string }>()
 
 const HELP: Record<string, () => string> = {
   edgeCase: () => EDGE_CASES.find((c) => c.value === edgeCase.id)?.where ?? '',
+  tplM3Look: () =>
+    tplM3Look.id === 'new'
+      ? 'Calmer panel: Open split button with the build menu, Inputs as badges, Details.'
+      : 'The panel before the redesign: build picker row above Open.',
+  sidebarSections: () =>
+    sidebarSections.id === 'yourWork'
+      ? 'Your work (Workflows, Assets); Builds and Settings at the sidebar foot.'
+      : 'Library section with Builds in it, as before.',
+  assetDetailLook: () =>
+    assetDetailLook.id === 'aligned'
+      ? 'File name as the title, one meta line, shared model rows.'
+      : 'As the app ships (#2421): Details title bar and chips.',
   syncPrevious: () => 'Adds what Builds already has: Settings, build problems and Remote.',
   assetsEverywhere: () => 'Adds Everywhere to the build picker: every running build at once.',
   assetFolders: () => "Folders in Assets, on Desktop and in ComfyUI's Assets tab.",

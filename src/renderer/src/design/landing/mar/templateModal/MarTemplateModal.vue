@@ -85,6 +85,8 @@ import { firstResultFor, fmtDuration } from './firstResult'
 import TplGraph from './TplGraph.vue'
 import TplMainPanel, { type SavedMeta } from './TplMainPanel.vue'
 import TplM3Panel, { type M3Issue } from './TplM3Panel.vue'
+import TplM3PanelPrevious from './TplM3PanelPrevious.vue'
+import { tplM3Look } from './tplM3Look'
 import { inputRowsFor, modelRowsFor, type ModelMark } from './tplRequirements'
 import { openedWithMissing } from '../graph/missingModels'
 import MarBuildSelect from '../builds/MarBuildSelect.vue'
@@ -178,6 +180,7 @@ const graph = computed(() =>
 )
 const mainLook = computed(() => tplDetails.id === 'main')
 const m3 = computed(() => can.value.library && !saved.value && !mainLook.value)
+const m3Previous = computed(() => m3.value && tplM3Look.id === 'previous')
 const mainPanel = ref<InstanceType<typeof TplMainPanel>>()
 const mainPrefer = ref<string>()
 const examples = computed(() =>
@@ -1093,6 +1096,8 @@ const m3Note = computed(() => {
       : 'The download stopped. Open it and finish from the canvas.'
   if (rows.some((r) => r.mark === 'missing' || r.mark === 'downloading'))
     return 'Opens now. Missing models download from the canvas.'
+  if (m3Previous.value && rows.length && m3Mark.value === 'cloud')
+    return 'Ready on Comfy Cloud. Nothing to download.'
   return ''
 })
 const M3_SHORT_MAX = 110
@@ -1790,6 +1795,62 @@ const savedMeta = computed<SavedMeta | undefined>(() => {
           :prefer="mainPrefer"
           :saved="savedMeta"
         />
+        <TplM3PanelPrevious
+          v-else-if="m3Previous"
+          :template="template"
+          :info="info"
+          :about="mainAbout"
+          :models="m3Models"
+          :total="fmtGb(total)"
+          :inputs="m3Inputs"
+          :models-note="m3Note"
+          :partner="template.runs === 'cloud'"
+          :issue="m3Issue"
+          :primary-label="m3Label"
+          :primary-disabled="!primaryFix && (!selected || selected.disabled)"
+          :progress="progress"
+          @open="m3Primary"
+          @download="m3DownloadNow"
+          @fix="m3Fix"
+          @share="share"
+        >
+          <template #picker>
+            <div v-if="shown" class="mad-pick mar-tpl3p-picker" data-tpl-m3-picker>
+              <MarBuildSelect
+                :selected-id="shown.inst.id"
+                :hint="m3Hint"
+                :blocked="m3Blocked"
+                :disabled="phase === 'busy'"
+                side="top"
+                @pick="m3Pick"
+              >
+                <template #trigger="{ open: menuOpen }">
+                  <button
+                    type="button"
+                    class="mar-tpl-on"
+                    :data-s="shown.state"
+                    :aria-label="`Opens in ${shown.inst.name}. Change build`"
+                    :aria-expanded="menuOpen"
+                    data-tpl-check="build"
+                  >
+                    <span class="mar-tpl-glyph">
+                      <LocationIcon
+                        :kind="shown.inst.kind === 'cloud' ? 'cloud' : 'local'"
+                        :size="18"
+                      />
+                      <i v-if="shown.inst.state === 'running' && !shown.disabled" />
+                    </span>
+                    <span class="mar-tpl-row-text">
+                      <span class="mar-tpl-row-name">{{ shown.inst.name }}</span>
+                      <span class="mar-tpl-row-status">{{ buildSub }}</span>
+                    </span>
+                    <ChevronDown :size="14" class="mar-tpl-chev" />
+                  </button>
+                </template>
+              </MarBuildSelect>
+            </div>
+          </template>
+        </TplM3PanelPrevious>
         <TplM3Panel
           v-else-if="m3"
           :template="template"

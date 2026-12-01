@@ -61,6 +61,9 @@ import { EXPLORE_ROWS, exploreRows } from '../home/exploreRows'
 import HomeSectionsTuner from '../home/HomeSectionsTuner.vue'
 import { TPL_DETAILS, tplDetails } from '../templateModal/tplDetails'
 import { TPL_FEEDS, tplFeed } from '../templateModal/tplFeed'
+import { TPL_M3_LOOKS, tplM3Look } from '../templateModal/tplM3Look'
+import { SIDEBAR_SECTIONS, sidebarSections } from '../shell/sidebarSections'
+import { ASSET_DETAIL_LOOKS, assetDetailLook } from '../assets/assetDetailLook'
 import { COMFY_TPL_LOOKS, comfyTplLook } from '../graph/comfyTplLook'
 import { COMFY_TPLS, comfyTpl } from '../graph/comfyTpl'
 import { BLANK_STARTS, blankStart } from '../graph/blankStart'
@@ -265,6 +268,24 @@ const onOff = (on: boolean): 'on' | 'off' => (on ? 'on' : 'off')
     v-model="tplDetails.id"
     :options="TPL_DETAILS"
     class="w-full"
+  />
+  <Seg
+    v-else-if="k === 'tplM3Look'"
+    v-model="tplM3Look.id"
+    label="Workflow details"
+    :options="TPL_M3_LOOKS"
+  />
+  <Seg
+    v-else-if="k === 'sidebarSections'"
+    v-model="sidebarSections.id"
+    label="Sidebar sections"
+    :options="SIDEBAR_SECTIONS"
+  />
+  <Seg
+    v-else-if="k === 'assetDetailLook'"
+    v-model="assetDetailLook.id"
+    label="Asset detail"
+    :options="ASSET_DETAIL_LOOKS"
   />
   <Seg
     v-else-if="k === 'tplFeed'"

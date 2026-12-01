@@ -64,6 +64,9 @@ import { tplFeed } from './templateModal/tplFeed'
 import { comfyTplLook } from './graph/comfyTplLook'
 import { comfyTpl } from './graph/comfyTpl'
 import { comfyTemplates } from './graph/graphOpen'
+import { tplM3Look } from './templateModal/tplM3Look'
+import { sidebarSections } from './shell/sidebarSections'
+import { appAssetDetailOnScreen, assetDetailLook } from './assets/assetDetailLook'
 
 /**
  * UI Playground: when each tweak changes what's on screen, so the panel
@@ -193,6 +196,18 @@ export const when = {
     () => proto.detail?.kind === 'template' || proto.detail?.kind === 'workflow'
   ),
   tplFeed: computed(() => proto.detail?.kind === 'template'),
+  tplM3Look: computed(
+    () => can.value.library && proto.detail?.kind === 'template' && tplDetails.id !== 'main'
+  ),
+  sidebarSections: computed(
+    () =>
+      can.value.library &&
+      sidebarShown.value &&
+      proto.mode === 'create' &&
+      !proto.detail &&
+      appAssetDetailOnScreen.count === 0
+  ),
+  assetDetailLook: computed(() => can.value.appAssets && appAssetDetailOnScreen.count > 0),
   comfyTpl: computed(() => comfyTemplates.open),
   comfyTplLook: computed(() => comfyTemplates.open),
   downloadScenario: computed(
@@ -345,6 +360,9 @@ export const TWEAKS = {
   },
   tplDetails: one(tplDetails, 'checklist'),
   tplFeed: one(tplFeed, 'off'),
+  tplM3Look: one(tplM3Look, 'new'),
+  sidebarSections: one(sidebarSections, 'yourWork'),
+  assetDetailLook: one(assetDetailLook, 'aligned'),
   comfyTpl: one(comfyTpl, 'home'),
   comfyTplLook: one(comfyTplLook, 'desktop'),
   // The milestone picks the cover (cover.ts): the canvas, then the image.

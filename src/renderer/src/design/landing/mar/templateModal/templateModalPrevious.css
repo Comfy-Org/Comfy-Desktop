@@ -1,0 +1,235 @@
+.mar-tpl3p {
+  --tpl3-pad: 20px;
+  --tpl3-line: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
+  --tpl3-tile: color-mix(in oklch, var(--color-base-foreground) 7%, transparent);
+}
+.mar-tpl3p-body {
+  gap: 0;
+  padding-bottom: 8px;
+}
+.mar-tpl3p-head {
+  padding-bottom: 6px;
+}
+.mar-tpl3p-about {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px var(--tpl3-pad) 16px;
+}
+.mar-tpl3p-about > p {
+  color: var(--color-muted-foreground);
+  font-size: 13px;
+  line-height: 20px;
+  text-wrap: pretty;
+}
+.mar-tpl3p-about > p.is-clamped {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+:root .proto-ui.proto-ui.proto-ui .mar-tpl3p-more {
+  display: inline-flex;
+  height: auto;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  background: transparent;
+  color: var(--color-base-foreground);
+  font-size: 13px;
+}
+:root .proto-ui.proto-ui.proto-ui .mar-tpl3p-more:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.mar-tpl3p-more > svg {
+  transition: rotate 200ms ease;
+}
+.mar-tpl3p-more > svg.is-open {
+  rotate: 180deg;
+}
+.mar-tpl3p-more:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+.mar-tpl3p-group {
+  display: flex;
+  flex-direction: column;
+  margin: 20px var(--tpl3-pad) 0;
+}
+.mar-tpl3p-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.mar-tpl3p-group-head > h3 {
+  color: var(--color-muted-foreground);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.mar-tpl3p-count {
+  display: inline-flex;
+  min-width: 20px;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--tpl3-tile);
+  color: var(--color-base-foreground);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.mar-tpl3p-total {
+  margin-left: auto;
+  color: var(--color-muted-foreground);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.mar-tpl3p-rows {
+  display: flex;
+  flex-direction: column;
+}
+.mar-tpl3p-row {
+  display: grid;
+  min-height: 48px;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  padding: 4px 0;
+}
+.mar-tpl3p-tile {
+  display: inline-flex;
+  width: 32px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--tpl3-tile);
+  color: var(--color-muted-foreground);
+}
+.mar-tpl3p-tile.has-pic > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.mar-tpl3p-text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+.mar-tpl3p-name {
+  overflow: hidden;
+  color: var(--color-base-foreground);
+  font-size: 13px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mar-tpl3p-detail {
+  overflow: hidden;
+  color: var(--color-muted-foreground);
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mar-tpl3p-mark {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-muted-foreground);
+}
+.mar-tpl3p-mark.is-ok {
+  color: var(--tpl-ok);
+}
+:root .proto-ui.proto-ui.proto-ui .mar-tpl3p-mark.is-button {
+  height: 28px;
+  padding: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-base-foreground);
+}
+:root .proto-ui.proto-ui.proto-ui .mar-tpl3p-mark.is-button:hover {
+  background: color-mix(in oklch, var(--color-base-foreground) 9%, transparent);
+}
+.mar-tpl3p-mark.is-button:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 1px;
+}
+.mar-tpl3p-ring-track,
+.mar-tpl3p-ring {
+  fill: none;
+  stroke-width: 2;
+}
+.mar-tpl3p-ring-track {
+  stroke: color-mix(in oklch, var(--color-base-foreground) 14%, transparent);
+}
+.mar-tpl3p-ring {
+  stroke: var(--color-base-foreground);
+  stroke-linecap: round;
+  transform: rotate(-90deg);
+  transform-origin: center;
+  transition: stroke-dashoffset 300ms linear;
+}
+.mar-tpl3p-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--tpl3-tile);
+  color: var(--color-muted-foreground);
+  font-size: 11px;
+  line-height: 16px;
+}
+.mar-tpl3p-note {
+  padding: 4px 0 6px calc(32px + 12px);
+  color: var(--color-muted-foreground);
+  font-size: 12px;
+  line-height: 17px;
+  text-wrap: pretty;
+}
+.mar-tpl3p-foot {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 0 var(--tpl3-pad);
+  margin: 12px 0 16px;
+}
+.mar-tpl3p-foot > .mar-tpl3p-issue {
+  margin: 0;
+}
+:root .proto-ui.proto-ui.proto-ui .mar-tpl3p-foot .mar-tpl3p-go {
+  position: relative;
+  overflow: hidden;
+  height: 36px;
+  justify-content: center;
+  padding: 0 12px;
+  border-radius: 10px;
+  box-shadow: none;
+}
+.mar-tpl3p-picker {
+  position: relative;
+  border-radius: 10px;
+  background: var(--mad-fill);
+}
+:root .proto-ui.proto-ui.proto-ui .mar-tpl3p-picker > .mar-tpl-on {
+  min-height: 52px;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  column-gap: 12px;
+  padding: 10px 12px;
+  background: transparent;
+}
+:root .proto-ui.proto-ui.proto-ui .mar-tpl3p-picker > .mar-tpl-on:not(:disabled):hover,
+:root .proto-ui.proto-ui.proto-ui .mar-tpl3p-picker > .mar-tpl-on[aria-expanded='true'] {
+  background: color-mix(in oklch, var(--color-base-foreground) 4%, transparent);
+}

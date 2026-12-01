@@ -25,6 +25,9 @@ import { EXPLORE_ROWS, exploreRows } from './home/exploreRows'
 import { defaultHomeSections, homeSections, normalizeHomeSections } from './home/homeSections'
 import { TPL_DETAILS, tplDetails } from './templateModal/tplDetails'
 import { TPL_FEEDS, tplFeed } from './templateModal/tplFeed'
+import { TPL_M3_LOOKS, tplM3Look } from './templateModal/tplM3Look'
+import { SIDEBAR_SECTIONS, sidebarSections } from './shell/sidebarSections'
+import { ASSET_DETAIL_LOOKS, assetDetailLook } from './assets/assetDetailLook'
 import { COMFY_TPL_LOOKS, comfyTplLook } from './graph/comfyTplLook'
 import { COMFY_TPLS, comfyTpl } from './graph/comfyTpl'
 import { BLANK_STARTS, blankStart } from './graph/blankStart'
@@ -183,6 +186,9 @@ const PARTS: Part[] = [
   },
   one('tplDetails', tplDetails, 'checklist', TPL_DETAILS),
   one('tplFeed', tplFeed, 'off', TPL_FEEDS),
+  one('wfDetails', tplM3Look, 'new', TPL_M3_LOOKS),
+  one('sidebarSections', sidebarSections, 'yourWork', SIDEBAR_SECTIONS),
+  one('assetDetail', assetDetailLook, 'aligned', ASSET_DETAIL_LOOKS),
   one('comfyTpl', comfyTpl, 'home', COMFY_TPLS),
   one('comfyTplLook', comfyTplLook, 'desktop', COMFY_TPL_LOOKS),
   one('blankStart', blankStart, 'empty', BLANK_STARTS),

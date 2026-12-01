@@ -49,6 +49,7 @@ import { ratingOf, setRating } from './assetRating'
 import { ratingStyle } from './ratingStyle'
 import StarRating from './StarRating.vue'
 import { viewerOnScreen, viewerShortcut } from './viewerShortcut'
+import { appAssetDetailOnScreen, assetDetailLook } from './assetDetailLook'
 
 /**
  * One asset, large (Better Asset Management PRD). One view for both
@@ -410,7 +411,18 @@ const subtitle = computed(
   () =>
     `${KIND[asset.type] ?? 'File'} · ${facts.value.imported ? 'Imported' : 'Created'} ${appViewer.value ? added.value : createdAt(asset).toLocaleString('en-US')}`
 )
-const titled = computed(() => appViewer.value && !viewer.value)
+const alignedDetail = computed(() => appViewer.value && assetDetailLook.id === 'aligned')
+const titled = computed(() => alignedDetail.value && !viewer.value)
+let countedAppDetail = false
+watch(
+  appViewer,
+  (on) => {
+    if (on === countedAppDetail) return
+    countedAppDetail = on
+    appAssetDetailOnScreen.count += on ? 1 : -1
+  },
+  { immediate: true }
+)
 const metaParts = computed(() => [
   KIND[asset.type] ?? 'File',
   ...chips.value,
@@ -619,6 +631,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', key, true)
   if (countedViewer) viewerOnScreen.count -= 1
+  if (countedAppDetail) appAssetDetailOnScreen.count -= 1
   clearTimeout(timer)
   clearTimeout(copiedTimer)
   cancelAnimationFrame(raf)
@@ -986,7 +999,7 @@ onBeforeUnmount(() => {
               </section>
 
               <section
-                v-if="full && appViewer && embedded.models.length"
+                v-if="full && alignedDetail && embedded.models.length"
                 class="mad-sec mad-models-sec"
                 aria-label="Models"
               >
