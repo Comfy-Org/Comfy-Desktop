@@ -397,6 +397,42 @@ export interface LocalAssetListing {
   counts: Record<'all' | AssetKind, number>
 }
 
+export type TemplateSearchAnswer = 'templates' | 'agent' | 'not_a_request' | 'nothing_fits'
+
+export type TemplateSearchInput = 'image' | 'video' | 'audio'
+
+export interface TemplateSearchCandidate {
+  templateId: string
+  title: string
+  thumbnailUrl: string | null
+  category: string | null
+  partner: boolean
+  needsDownload: boolean
+  needsAgreement: boolean
+  needs: TemplateSearchInput[]
+  fit: number | null
+  best: boolean
+  nearMatch: boolean
+  downloadBytes: number | null
+}
+
+export interface TemplateSearchResult {
+  answer: TemplateSearchAnswer
+  results: TemplateSearchCandidate[]
+  alsoTry: TemplateSearchCandidate[]
+  lookup: boolean
+  dataVersion: string | null
+  partnerSwitch: boolean
+  partnersShown: boolean
+}
+
+export type TemplateSearchResponse =
+  | { kind: 'result'; result: TemplateSearchResult }
+  | { kind: 'unavailable'; availability: TemplateSearchAvailability }
+  | { kind: 'failed' }
+
+export type OpenTemplateOutcome = 'opened' | 'launch' | 'refused'
+
 export interface BuildStorageSnapshot {
   sharedDirectoriesFields: Record<string, unknown>[]
   modelsDirs: { path: string; isPrimary: boolean }[]
@@ -1467,6 +1503,8 @@ export interface ElectronApi {
     callback: (appId: string | null, status: AppPageStatus) => void
   ): () => void
   onAppPageClosed(callback: () => void): () => void
+  searchTemplates(query: string, installationId: string): Promise<TemplateSearchResponse>
+  openTemplateInBuild(installationId: string, templateId: string): Promise<OpenTemplateOutcome>
   onAppBackToListAsked(callback: (appId: string, stop: DraftClosingStop) => void): () => void
   closeAppPage(appId: string): void
   onAppsListChanged(callback: () => void): () => void

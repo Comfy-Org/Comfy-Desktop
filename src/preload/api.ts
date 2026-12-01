@@ -179,6 +179,10 @@ export function buildElectronApi(): ElectronApi {
       ipcRenderer.on('apps:page-closed', handler)
       return () => ipcRenderer.removeListener('apps:page-closed', handler)
     },
+    searchTemplates: (query, installationId) =>
+      ipcRenderer.invoke('template-search:search', query, installationId),
+    openTemplateInBuild: (installationId, templateId) =>
+      ipcRenderer.invoke('template-search:open', installationId, templateId),
     onAppBackToListAsked: (callback) => {
       const handler = (_event: IpcRendererEvent, appId: string, stop: DraftClosingStop): void =>
         callback(appId, stop)

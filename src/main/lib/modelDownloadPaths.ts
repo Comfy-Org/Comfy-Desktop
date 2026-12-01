@@ -114,17 +114,9 @@ export async function missingModelFiles<T extends { directory: string; filename:
   const ctx = await resolveDownloadContextById(installationId)
   const baseDir = ctx ? ctx.downloadBaseDir : getModelsBaseDir()
   const checks = await Promise.all(
-    models.map(async (model) => {
-      for (const candidate of buildExistenceCandidates(
-        ctx,
-        baseDir,
-        model.directory,
-        model.filename
-      )) {
-        if (await regularFileExists(candidate)) return null
-      }
-      return model
-    })
+    models.map(async (model) =>
+      (await modelOnDisk(ctx, baseDir, model.directory, model.filename)) ? null : model
+    )
   )
   return checks.filter((model): model is Awaited<T> => model !== null)
 }
@@ -135,6 +127,18 @@ export async function areModelsPresent(
 ): Promise<boolean> {
   if (models.length === 0) return false
   return (await missingModelFiles(installationId, models)).length === 0
+}
+
+export async function modelOnDisk(
+  ctx: InstallModelSearch | null,
+  baseDir: string,
+  directory: string,
+  filename: string
+): Promise<boolean> {
+  for (const candidate of buildExistenceCandidates(ctx, baseDir, directory, filename)) {
+    if (await regularFileExists(candidate)) return true
+  }
+  return false
 }
 
 export async function resolveModelsPresence(
