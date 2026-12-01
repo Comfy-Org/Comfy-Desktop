@@ -23,7 +23,6 @@
     "home": "主页",
     "apps": "应用",
     "workflows": "工作流",
-    "backToApp": "返回{app}",
     "assets": "资产",
     "development": "开发",
     "collapse": "收起侧边栏",
@@ -178,7 +177,8 @@
     "license": {
       "open-source": "开源",
       "partner": "合作伙伴 API"
-    }
+    },
+    "perPage": "每页工作流数"
   },
   "assets": {
     "kindLabel": "资产类型",
@@ -242,15 +242,7 @@
     "noCloudBuildTitle": "此工作区没有 Comfy Cloud 构建",
     "noCloudBuildBody": "重启 Comfy Desktop 以重新添加 Comfy Cloud。",
     "cloudScanLimit": "类型筛选涵盖当前排序下的前 {limit} 个云端输出。",
-    "pagination": {
-      "label": "页面",
-      "previous": "上一页",
-      "next": "下一页",
-      "page": "第 {page} 页",
-      "range": "第 {first}–{last} 个，共 {total} 个",
-      "rangeLowerBound": "第 {first}–{last} 个，至少 {total} 个",
-      "pageSize": "每页资产数"
-    },
+    "perPage": "每页资产数",
     "inspect": "查看 {name}",
     "detail": {
       "tags": "标签",
@@ -295,8 +287,6 @@
     "zoomFit": "适应",
     "noPreview": "此工作流没有预览。",
     "noGraph": "此工作流没有可显示的节点图。",
-    "copyLink": "复制链接",
-    "linkCopied": "链接已复制",
     "more": "更多",
     "less": "收起",
     "openIn": "打开位置",
@@ -323,7 +313,7 @@
     "needs": {
       "partner": "Comfy Cloud 上的合作伙伴 API",
       "checking": "正在检查模型…",
-      "none": "无需下载模型",
+      "none": "无需下载",
       "models": "{count} 个模型 | {count} 个模型",
       "state": {
         "installed": "已安装",
@@ -405,7 +395,7 @@
   "homeTour": {
     "buildsIntro": {
       "title": "构建用于运行 ComfyUI",
-      "body": "构建是一份可以打开的 ComfyUI。大多数人只需要一个。"
+      "body": "构建是一个 ComfyUI 安装。你可以从官方版本创建多个构建、添加已有的本地安装，或从企业工作区下载托管构建。"
     },
     "buildsRenamed": {
       "title": "实例现在叫作构建",
@@ -469,7 +459,7 @@
     "filterLocal": "本地",
     "filterCloud": "云端",
     "filterRemote": "远程",
-    "updateAvailableOpen": "有可用更新：打开 {name} 的更新",
+    "updateAvailableOpen": "有可用更新：打开 {name}",
     "updateShort": "更新",
     "migratePill": "迁移",
     "openInstall": "打开",
@@ -567,6 +557,24 @@
     "showReady": "显示已完成的应用",
     "appsMany": "{count} 个应用",
     "showApps": "显示应用"
+  },
+  "runOverview": {
+    "cloud": "Comfy Cloud",
+    "thisComputer": "本机",
+    "running": "运行中",
+    "waiting": "等待中",
+    "next": "下一个",
+    "ahead": "前面还有 {n} 个任务 | 前面还有 {n} 个任务",
+    "stepOf": "第 {index} 步，共 {count} 步",
+    "done": "已完成",
+    "failed": "失败",
+    "stopped": "已停止",
+    "otherApps": "其他应用",
+    "finished": "已结束 · {count}",
+    "stopRun": "停止 {app} 的任务",
+    "stopping": "正在停止…",
+    "stopFailed": "未能停止，请重试。",
+    "openApp": "打开 {app}"
   },
   "comfyUISettings": {
     "title": "设置",
@@ -780,7 +788,15 @@
     "clearFilters": "清除筛选",
     "clearSearch": "清除搜索",
     "copyToClipboard": "复制到剪贴板",
-    "exportHere": "导出到此处"
+    "exportHere": "导出到此处",
+    "pagination": {
+      "label": "页面",
+      "previous": "上一页",
+      "next": "下一页",
+      "page": "第 {page} 页",
+      "range": "第 {first}–{last} 个，共 {total} 个",
+      "rangeLowerBound": "第 {first}–{last} 个，至少 {total} 个"
+    }
   },
   "comfybuilder": {
     "build": "构建",
@@ -1070,8 +1086,10 @@
     "autoInstallUpdates": "自动安装桌面端更新",
     "appBehavior": "应用行为",
     "generalSection": "常规",
-    "startPage": "Desktop 打开时显示",
+    "startPage": "起始页",
     "startPageDescription": "新的 Desktop 窗口打开时显示的页面。",
+    "openComfyInNewWindow": "在新窗口中打开 ComfyUI",
+    "openComfyInNewWindowDescription": "关闭后，ComfyUI 将改为在当前窗口中打开。",
     "confirmBeforeClosingWindow": "关闭窗口前确认",
     "confirmBeforeClosingWindowDescription": "关闭窗口会停止 ComfyUI 或退出 Comfy Desktop 时，先请求确认。",
     "warnBeforeRunningMultipleInstances": "运行多个构建前发出警告",
@@ -1285,6 +1303,16 @@
     "cancelMessage": "{name} 将停止安装，已下载的文件会被删除。",
     "cancelConfirm": "取消安装",
     "failedTitle": "ComfyUI 未能安装",
+    "failedReason": {
+      "network": "安装过程中网络连接中断，安装已停止。此电脑上的其他内容没有改变。",
+      "disk": "安装过程中此电脑的磁盘空间不足，安装已停止。请释放一些空间后重试。",
+      "permission": "Comfy Desktop 无法写入安装文件夹，安装已停止。此电脑上的其他内容没有改变。",
+      "locked": "安装文件夹中的某个文件正在使用中，安装无法继续。请关闭所有 ComfyUI 或 Python 窗口后重试。",
+      "unknown": "安装过程中出现问题，安装已停止。下方日志显示了具体情况。",
+      "noLogs": "此构建的安装未完成，且没有保存日志。"
+    },
+    "noLogsSaved": "此安装没有保存日志。",
+    "useCloudInstead": "改用云端",
     "launchFailedTitle": "ComfyUI 未能启动",
     "startAgain": "重试",
     "stepName": {
@@ -1905,11 +1933,11 @@
       "instanceCountLabel": "构建",
       "loadError": "无法加载工作区，请重试",
       "refresh": "刷新工作区",
-      "promoteToWorkspace": "上传构建",
-      "promoteToWorkspaceHint": "将此构建上传到 Comfy Developer Platform。",
+      "promoteToWorkspace": "部署到云端",
+      "promoteToWorkspaceHint": "在 Comfy Cloud 上运行此构建。",
       "readMore": "了解更多",
       "promoting": "正在创建…",
-      "promoteFailedTitle": "无法上传构建",
+      "promoteFailedTitle": "无法部署到云端",
       "promoteFailedMessage": "无法在 Comfy Developer Platform 中创建草稿。"
     },
     "workspaceMenu": {
@@ -1930,6 +1958,32 @@
     "build": {
       "version": "构建 v{version}",
       "loadError": "无法加载构建，请重试"
+    },
+    "deployToCloud": {
+      "title": "在 Comfy Cloud 上运行此构建",
+      "body": "将本地环境连同自定义节点和模型一起部署到 Comfy Cloud。",
+      "points": [
+        "带上你的自定义节点和模型",
+        "在强大的云端 GPU 上运行",
+        "仅在 GPU 工作节点运行期间付费，另加存储费用"
+      ],
+      "note": "为完成设置，你的自定义节点和模型名称会与 Comfy Cloud 共享。",
+      "readDocs": "阅读文档",
+      "setUpManually": "手动设置",
+      "useAgent": "使用你的智能体",
+      "openInClaude": "在 Claude 中打开",
+      "openInCodex": "在 Codex 中打开",
+      "copyPrompt": "复制提示词",
+      "copied": "已复制",
+      "agentFailedTitle": "无法打开你的智能体",
+      "agentFailedMessage": "请改为复制提示词，并粘贴到你的编程智能体中。",
+      "copyFailedTitle": "无法复制提示词",
+      "copyFailedMessage": "请重试，或手动设置。",
+      "prepareFailedTitle": "无法准备构建",
+      "prepareFailedMessage": "Desktop 无法为此构建创建快照。请重试，或手动设置。",
+      "preparing": "正在创建快照…",
+      "play": "播放",
+      "pause": "暂停"
     }
   },
   "errors": {
@@ -1947,6 +2001,11 @@
     "installNotReady": "此构建尚未准备好启动。它可能仍在安装，或安装已失败。",
     "installFailed": "安装失败",
     "installFailedDetail": "此构建的安装未完成。请删除后重新安装。",
+    "installFailedRetryDetail": "此构建的安装未完成。打开它查看原因并重试。",
+    "retryInstallUnavailable": "无法在此处重试此构建。请卸载后重新安装。",
+    "retryInstallFolderNotOwned": "{path} 处的文件夹不是 Comfy Desktop 创建的，因此不会替换它。请卸载此构建并在新文件夹中重新安装。",
+    "retryInstallMoveFailed": "Comfy Desktop 无法移开安装失败的文件，因此没有重试。{message}",
+    "retryInstallRestoreFailed": "Comfy Desktop 无法恢复之前安装失败的文件，它们仍在 {path}。{message}",
     "deleteInterrupted": "删除中断",
     "deleteInterruptedDetail": "此构建的上一次删除被中断。请打开它以继续或重试删除。",
     "deleteLocked": "文件无法删除，因为它正被另一个程序使用。请关闭可能正在打开此目录中文件的应用程序，然后重试。\n{path}",

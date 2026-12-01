@@ -18,7 +18,8 @@ import { globalSettingsEvents } from '../globalSettingsEvents'
 import { acknowledgeBetaActivationNotice, peekBetaActivationNotice } from '../betaActivationNotice'
 import { recordIpcInvocation } from '../e2eOverrides'
 import type { SettingsSection } from '../../../types/ipc'
-import { isNewWindowDashboardPage } from '../../../shared/dashboardPages'
+import { isShownDashboardPage } from '../../../shared/dashboardPages'
+import { catalogWorkflowsEnabled } from '../../../shared/catalogWorkflows'
 
 export function buildSettingsSections(): SettingsSection[] {
   const s = settings.getAll()
@@ -48,17 +49,26 @@ export function buildSettingsSections(): SettingsSection[] {
           id: 'startPage',
           label: i18n.t('settings.startPage'),
           type: 'select',
-          value: isNewWindowDashboardPage(s.startPage) ? s.startPage : 'home',
+          value: isShownDashboardPage(s.startPage) ? s.startPage : 'home',
           options: [
             { value: 'home', label: i18n.t('sidebar.home') },
             { value: 'chooser', label: i18n.t('sidebar.builds') },
-            { value: 'workflows', label: i18n.t('sidebar.workflows') },
+            ...(catalogWorkflowsEnabled()
+              ? [{ value: 'workflows', label: i18n.t('sidebar.workflows') }]
+              : []),
             { value: 'apps', label: i18n.t('sidebar.apps') },
             { value: 'assets', label: i18n.t('sidebar.assets') }
           ],
           tooltip: i18n.t('settings.startPageDescription')
         },
 
+        {
+          id: 'openComfyInNewWindow',
+          label: i18n.t('settings.openComfyInNewWindow'),
+          type: 'boolean',
+          value: s.openComfyInNewWindow !== false,
+          tooltip: i18n.t('settings.openComfyInNewWindowDescription')
+        },
         {
           id: 'confirmBeforeClosingWindow',
           label: i18n.t('settings.confirmBeforeClosingWindow'),

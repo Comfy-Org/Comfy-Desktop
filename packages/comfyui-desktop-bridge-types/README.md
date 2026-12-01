@@ -48,6 +48,16 @@ account session, `window.comfyDesktopLocal`, a ComfyUI on this computer,
 `window.comfyDesktopOutputs`, Desktop's output dialog,
 `window.comfyDesktopAssets`, the person's pictures for the page's inputs, and
 `window.comfyDesktopRuns`, where the page says when a run starts and ends.
+`reportRun({ running, runs })` can also list the page's runs, with where each
+runs, its state and its step, for Desktop's run overview. Desktop builds
+before the run overview ignore `runs`.
+A run reported with `canStop: true` gets a Stop button there, and
+`onStopRequested(callback)` tells the page which run to stop. Desktop shows
+the run as stopping until it ends or leaves the list. Once the stop is under
+way, report that run without `canStop`, and once it has ended, with
+`state: 'stopped'`. If it still has `canStop` 5 seconds
+after the press, or gets it back later, Desktop says it did not stop and
+offers Stop again.
 
 ```ts
 import type {
@@ -92,7 +102,10 @@ history.
 Hugging Face into that build's models folder. While the person's first build
 is still installing, `getLocal()` answers `installing`: `localDownload()`
 works already, and `startLocal()` waits for the install, then starts the
-build.
+build. A page can name the run that asks with the model's optional `run` key;
+`cancelLocalDownload(model)` then gives up that run's `localDownload()` of the
+model. Desktop pauses the download, keeping the part already saved, unless
+another run or window still waits for the file.
 
 `machine()` gives the operating system, and the memory of the graphics card or
 that there is no GPU when Desktop can read it. Desktop waits at most 5 seconds

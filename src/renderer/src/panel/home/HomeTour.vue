@@ -108,11 +108,17 @@ function endIfCardStaysMissing(now: number): boolean {
   return true
 }
 
+function leavesTheWindow(r: DOMRect): boolean {
+  return r.top < 0 || r.bottom > window.innerHeight
+}
+
 function trackAnchor(now: number = performance.now()): void {
   const current = step.value
-  const next = current
-    ? (findHomeTourAnchor(current.anchor)?.getBoundingClientRect() ?? null)
-    : null
+  const anchor = current ? findHomeTourAnchor(current.anchor) : null
+  const next = anchor?.getBoundingClientRect() ?? null
+  if (anchor && next && !sameRect(rect.value, next) && leavesTheWindow(next)) {
+    anchor.scrollIntoView({ block: 'nearest' })
+  }
   if (!next && index.value !== null) {
     const replacement = nearestPresentStep(index.value)
     if (replacement !== null && replacement !== index.value) index.value = replacement

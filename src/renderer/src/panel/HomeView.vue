@@ -11,6 +11,7 @@ import HomeNewBuildTile from './home/HomeNewBuildTile.vue'
 import HomeCarousel from './home/HomeCarousel.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import { isCloudBuild } from './home/homeBuild'
+import { catalogWorkflowsEnabled } from '../../../shared/catalogWorkflows'
 import { useHomeApps } from './home/useHomeApps'
 import { useOpenComfyUI } from './home/useOpenComfyUI'
 import { useHomeTour } from './home/useHomeTour'
@@ -104,14 +105,16 @@ const narrowBuildIds = computed(() => {
 function openBuild(build: Installation): void {
   if (build.statusTag?.style !== 'danger' && opensWhenReady.openWhenReady(build)) return
   opensWhenReady.forget()
-  if (build.statusTag?.style === 'danger') emit('open-build', build)
+  if (build.status === 'failed' && build.installFailureSaved) viewBuildLogs(build.id)
+  else if (build.statusTag?.style === 'danger') emit('open-build', build)
   else if (launchFailed(progressStore, build.id)) viewBuildLogs(build.id)
   else emit('pick', build)
 }
 
 const { state: appsState, apps, loadApps } = useHomeApps()
 const { done: homeTourDone } = useHomeTour()
-const tabDuringTour = (tourDone: boolean): HomeTab => (tourDone ? 'workflows' : 'apps')
+const tabDuringTour = (tourDone: boolean): HomeTab =>
+  tourDone && catalogWorkflowsEnabled() ? 'workflows' : 'apps'
 const tab = ref<HomeTab>(tabDuringTour(homeTourDone.value))
 watch(homeTourDone, (tourDone) => {
   tab.value = tabDuringTour(tourDone)
@@ -149,7 +152,7 @@ async function loadWorkflows(): Promise<void> {
 }
 
 onMounted(() => {
-  void loadWorkflows()
+  if (catalogWorkflowsEnabled()) void loadWorkflows()
   if (installationStore.installations.length === 0) void installationStore.fetchInstallations()
 })
 </script>
@@ -172,7 +175,7 @@ onMounted(() => {
         :aria-label="showWorkflows ? t('home.exampleWorkflows') : t('sidebar.apps')"
         data-testid="home-featured"
       >
-        <div class="mb-5 flex justify-center">
+        <div v-if="catalogWorkflowsEnabled()" class="mb-5 flex justify-center">
           <SegmentedControl v-model="tab" :options="tabs" :label="t('home.carouselTabs')" />
         </div>
         <div
@@ -328,6 +331,7 @@ onMounted(() => {
               :auto-start="autoStart.startsOnOpen(build.id)"
               :logged-out="authStore.isSignedOut"
               @open="openBuild(build)"
+              @open-update="emit('open-build', build)"
             />
           </li>
           <li

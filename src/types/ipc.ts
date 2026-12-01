@@ -24,7 +24,7 @@ import type { BetaActivationNotice } from '../main/lib/betaActivationNotice'
 export type { BetaActivationNotice }
 
 import type { KnownSettingKey, KnownSettings } from '../main/settings'
-import type { ComfyDesktopOpenInComfy } from './comfyDesktopBridge'
+import type { ComfyDesktopOpenInComfy, ComfyDesktopRun } from './comfyDesktopBridge'
 
 export interface CoachmarkBeakPayload {
   beakFraction: number
@@ -87,6 +87,15 @@ export interface InstallBuildRequest {
   installRoot?: string
 }
 
+export type AgentApp = 'claude' | 'codex'
+
+export interface DeployHandoff {
+  workspace: { id: string; name: string }
+  snapshotPath: string
+}
+
+export type DeployHandoffResult = ({ ok: true } & DeployHandoff) | { ok: false; message: string }
+
 export interface PromoteLocalInstanceResult {
   ok: boolean
   message?: string
@@ -129,6 +138,7 @@ export interface Installation {
   workspaceId?: string
   version?: string
   statusTag?: { style: string; label: string; version?: string; detail?: string }
+  installFailureSaved?: boolean
   seen?: boolean
   listPreview?: string
   launchMode?: string
@@ -721,6 +731,14 @@ export interface ProgressStep {
   phase: string
   label: string
   weight?: number
+}
+
+export interface InstallFailure {
+  message: string
+  steps: ProgressStep[]
+  failedPhase: string | null
+  log: string
+  at: number
 }
 
 export interface AdoptPromptRequest {
@@ -1363,6 +1381,8 @@ export interface ElectronApi {
   probeInstallation(dirPath: string): Promise<ProbeResult[]>
   trackInstallation(data: Record<string, unknown>): Promise<TrackResult>
   installInstance(installationId: string, express?: boolean): Promise<void>
+  reinstallBuild(installationId: string): Promise<ActionResult>
+  getInstallFailure(installationId: string): Promise<InstallFailure | null>
   updateInstallation(
     installationId: string,
     data: Record<string, unknown>
@@ -1404,6 +1424,7 @@ export interface ElectronApi {
   trashAsset(source: string, assetId: string): Promise<boolean>
   listHomeWorkflows(): Promise<CatalogWorkflow[]>
   listCatalogWorkflows(): Promise<CatalogWorkflow[]>
+  savedCatalogWorkflows(): Promise<CatalogWorkflow[] | null>
   openCatalogWorkflow(id: string): Promise<boolean>
   catalogLocalBuildVersions(): Promise<Record<string, string | null>>
   catalogWorkflowNeeds(id: string): Promise<CatalogWorkflowNeeds | null>
@@ -1571,6 +1592,8 @@ export interface ElectronApi {
     openSettingsPage(page: PlatformSettingsPage, workspaceId: string): Promise<void>
     installBuild(request: InstallBuildRequest): Promise<InstallBuildResult>
     promoteLocalInstance(installationId: string): Promise<PromoteLocalInstanceResult>
+    openAgentApp(app: AgentApp, prompt: string): Promise<boolean>
+    prepareDeployHandoff(installationId: string): Promise<DeployHandoffResult>
   }
 
   checkForUpdate(): Promise<{ available: boolean; version?: string; error?: string }>
@@ -1716,7 +1739,8 @@ export const POPUP_KIND = {
   downloads: 'downloads',
   downloadsFull: 'downloads-full',
   instancePicker: 'instance-picker',
-  globalSettings: 'global-settings'
+  globalSettings: 'global-settings',
+  runs: 'runs'
 } as const
 
 export type TitlePopupKind = (typeof POPUP_KIND)[keyof typeof POPUP_KIND]
@@ -1739,6 +1763,24 @@ export interface TitlePopupMenuItem {
 }
 
 export const OPEN_RUNNING_APP_CHANNEL = 'apps:open-running-app'
+
+export const RUNNING_APP_ITEM = 'running-app:'
+
+export interface TitleBarRun extends ComfyDesktopRun {
+  appId: string
+  lifeId: number
+  appTitle: string
+  picture: string | null
+  buildId: string | null
+  buildName: string | null
+}
+
+export interface TitleBarOpenApp extends RunningApp, TitlePopupMenuApp {}
+
+export interface TitleBarRunOverview {
+  runs: TitleBarRun[]
+  apps: TitleBarOpenApp[]
+}
 
 export interface PopupTheme {
   bg: string

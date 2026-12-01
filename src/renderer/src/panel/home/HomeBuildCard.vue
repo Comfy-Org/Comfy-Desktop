@@ -28,7 +28,6 @@ import {
 } from '../../composables/useBuildProgress'
 import { isPromotingToWorkspace } from '../../composables/useInstallContextMenu'
 import { useLocalDeviceKind } from '../../composables/useLocalDeviceKind'
-import { openInstallManager } from '../../lib/openInstallManager'
 import { useProgressStore } from '../../stores/progressStore'
 import { useSessionStore } from '../../stores/sessionStore'
 import type { Installation } from '../../types/ipc'
@@ -45,7 +44,7 @@ const {
   loggedOut?: boolean
 }>()
 
-const emit = defineEmits<{ open: [] }>()
+const emit = defineEmits<{ open: []; 'open-update': [] }>()
 
 const { t, locale } = useI18n()
 const localDeviceKind = useLocalDeviceKind()
@@ -286,7 +285,7 @@ function openContextMenu(event: MouseEvent): void {
         :text="subtitle"
         :build-name="build.name"
         :show-update="showsUpdateNote"
-        @open-update="openInstallManager(build, { initialTab: 'update' })"
+        @open-update="emit('open-update')"
       />
     </span>
     <Button

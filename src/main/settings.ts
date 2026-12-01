@@ -10,7 +10,11 @@ import {
   setInstallDirResolver
 } from './lib/paths'
 import { MODEL_FOLDER_TYPES } from './lib/models'
-import { isNewWindowDashboardPage, type NewWindowDashboardPage } from '../shared/dashboardPages'
+import {
+  isNewWindowDashboardPage,
+  isShownDashboardPage,
+  type NewWindowDashboardPage
+} from '../shared/dashboardPages'
 import {
   readFileSafe,
   readFileSafeAsync,
@@ -33,6 +37,7 @@ export interface KnownSettings {
   autoLaunchOnStartup?: string
   autoStartAwaitingFirstStart?: string
   confirmBeforeClosingWindow?: boolean
+  openComfyInNewWindow?: boolean
   startPage?: NewWindowDashboardPage
   keepComfyRunningWhenWindowCloses?: boolean
   warnBeforeRunningMultipleInstances?: boolean
@@ -159,6 +164,10 @@ const SETTINGS_SCHEMA = {
   confirmBeforeClosingWindow: {
     nullable: false,
     telemetry: { policy: 'value', toTelemetry: (raw) => raw === true }
+  },
+  openComfyInNewWindow: {
+    nullable: false,
+    telemetry: { policy: 'value', toTelemetry: (raw) => raw !== false }
   },
   startPage: {
     nullable: false,
@@ -515,7 +524,7 @@ export function get(key: string): unknown {
 
 export function startPage(): NewWindowDashboardPage {
   const page: unknown = get('startPage')
-  return isNewWindowDashboardPage(page) ? page : 'home'
+  return isShownDashboardPage(page) ? page : 'home'
 }
 
 const EMPTY_STRING_MEANS_UNSET: ReadonlySet<string> = new Set<KnownSettingKey>(['pypiMirror'])

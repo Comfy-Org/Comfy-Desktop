@@ -83,6 +83,9 @@ export function buildElectronApi(): ElectronApi {
     trackInstallation: (data) => ipcRenderer.invoke('track-installation', data),
     installInstance: (installationId, express) =>
       ipcRenderer.invoke('install-instance', installationId, express),
+    reinstallBuild: (installationId) => ipcRenderer.invoke('reinstall-build', installationId),
+    getInstallFailure: (installationId) =>
+      ipcRenderer.invoke('get-install-failure', installationId),
     updateInstallation: (installationId, data) =>
       ipcRenderer.invoke('update-installation', installationId, data),
 
@@ -129,6 +132,7 @@ export function buildElectronApi(): ElectronApi {
     trashAsset: (source, assetId) => ipcRenderer.invoke('assets:trash', source, assetId),
     listHomeWorkflows: () => ipcRenderer.invoke('catalog:list-home-workflows'),
     listCatalogWorkflows: () => ipcRenderer.invoke('catalog:list-workflows'),
+    savedCatalogWorkflows: () => ipcRenderer.invoke('catalog:saved-workflows'),
     openCatalogWorkflow: (id) => ipcRenderer.invoke('catalog:open-workflow', id),
     catalogLocalBuildVersions: () => ipcRenderer.invoke('catalog:local-build-versions'),
     catalogWorkflowNeeds: (id) => ipcRenderer.invoke('catalog:workflow-needs', id),
@@ -354,7 +358,10 @@ export function buildElectronApi(): ElectronApi {
         ipcRenderer.invoke('comfybuilder:openSettingsPage', page, workspaceId),
       installBuild: (request) => ipcRenderer.invoke('comfybuilder:installBuild', request),
       promoteLocalInstance: (installationId) =>
-        ipcRenderer.invoke('comfybuilder:promoteLocalInstance', installationId)
+        ipcRenderer.invoke('comfybuilder:promoteLocalInstance', installationId),
+      openAgentApp: (app, prompt) => ipcRenderer.invoke('comfybuilder:openAgentApp', app, prompt),
+      prepareDeployHandoff: (installationId) =>
+        ipcRenderer.invoke('comfybuilder:prepareDeployHandoff', installationId)
     },
 
     listModelDownloads: () => ipcRenderer.invoke('model-download-list'),

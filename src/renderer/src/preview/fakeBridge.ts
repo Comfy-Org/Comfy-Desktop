@@ -229,6 +229,8 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     probeInstallation: async () => [],
     trackInstallation: async () => ({ ok: true }),
     installInstance: async () => {},
+    reinstallBuild: async () => ({ ok: true }),
+    getInstallFailure: async () => null,
     updateInstallation: async (installationId, data) => {
       const target = installations.find((inst) => inst.id === installationId)
       if (target) Object.assign(target, data)
@@ -274,6 +276,7 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     trashAsset: async () => true,
     listHomeWorkflows: async () => HOME_WORKFLOWS,
     listCatalogWorkflows: async () => HOME_WORKFLOWS,
+    savedCatalogWorkflows: async () => null,
     openCatalogWorkflow: async () => true,
     catalogLocalBuildVersions: async () => ({}),
     catalogWorkflowNeeds: async () => null,
@@ -463,6 +466,8 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     openSettingsPage: async () => {},
     installBuild: async () => ({ ok: false }),
     promoteLocalInstance: async () => ({ ok: false }),
+    openAgentApp: async () => false,
+    prepareDeployHandoff: async () => ({ ok: false, message: 'Not available in the preview.' }),
     ...seed.cloud
   }
 
