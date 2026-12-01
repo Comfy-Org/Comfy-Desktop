@@ -120,6 +120,7 @@ watch(
           <kbd v-if="active === i" class="hsd-key" aria-hidden="true">↵</kbd>
         </div>
       </div>
+      <div v-if="allIndex >= 0" class="hsd-sep" role="separator" />
       <div
         v-if="allIndex >= 0"
         :id="optionId(allIndex)"
@@ -294,8 +295,13 @@ watch(
   color: var(--color-subtle-foreground);
   font-size: 12px;
 }
+:root .proto-ui.proto-ui.proto-ui .hsd-sep {
+  height: 1px;
+  margin: 6px 10px;
+  background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
+}
 :root .proto-ui.proto-ui.proto-ui .hsd-all {
-  margin-top: 2px;
+  margin-top: 0;
   color: var(--color-muted-foreground);
   font-size: var(--text-ui);
   transition:
