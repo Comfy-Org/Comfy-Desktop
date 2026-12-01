@@ -141,7 +141,7 @@ it('shortens Update available to Update when the line is tight on Home and Build
     await vi.waitFor(() => expect(note.textContent?.trim()).toBe('· Update'))
     expect(link.querySelector('svg')).toBeNull()
     expect(link.getAttribute('aria-label')).toBe(
-      'Update available: open Update for Flux Sandbox for the long weekend render'
+      'Update available: open Flux Sandbox for the long weekend render'
     )
     expect(fullyShown(note)).toBe(true)
     expect(boxOf(note).right).toBeLessThanOrEqual(boxOf(line).right + 0.5)
@@ -177,6 +177,7 @@ describe('Auto start on Home build cards in the smallest window with the sidebar
     page.style.cssText = `position: absolute; left: 0; top: 0; width: ${HOME_WIDTH_IN_SMALLEST_WINDOW}px`
     const wrapper = track(mount(HomeView, { attachTo: page }))
     await flushPromises()
+    await userEvent.hover(page, { position: { x: 1, y: 1 }, force: true })
 
     const studioStatus = onlyIn(
       wrapper,

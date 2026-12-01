@@ -27,6 +27,7 @@ import {
   Server,
   Ellipsis,
   Download,
+  Rocket,
   SquareArrowOutUpRight
 } from '@lucide/vue'
 import type { Component } from 'vue'
@@ -46,6 +47,7 @@ import { formatBytes } from '../../lib/downloadFormatters'
 import InlineNameEdit from '../InlineNameEdit.vue'
 import SettingsSectionList from '../../views/comfyUISettings/SettingsSectionList.vue'
 import StoragePane, { type StorageSnapshot } from '../../views/comfyUISettings/StoragePane.vue'
+import CloudStoragePane from '../../views/comfyUISettings/CloudStoragePane.vue'
 import ConsoleTerminalPane from '../../views/comfyUISettings/ConsoleTerminalPane.vue'
 import Tooltip from '../ui/Tooltip.vue'
 import { vSlidingPill } from '../ui/vSlidingPill'
@@ -316,7 +318,7 @@ function tabHasContent(tab: TabSpec): boolean {
 }
 
 function tabLabelKey(tab: TabSpec): string {
-  return isCloud.value && tab.key === 'config' ? 'comfyUISettings.tabCloudStorage' : tab.labelKey
+  return isCloud.value && tab.key === 'config' ? 'comfyUISettings.tabFolders' : tab.labelKey
 }
 
 const tabs = computed<TabDef[]>(() =>
@@ -342,14 +344,11 @@ const diskFree = computed(() =>
     : null
 )
 
+const isCloudStorageTab = computed(() => isCloud.value && activeTab.value === 'config')
+
 const isStartupArgsPage = computed(
   () => isPage.value && activeTab.value === 'config' && !isCloud.value
 )
-
-const showUpdateBadge = computed(() => {
-  const inst = installation.value
-  return inst?.statusTag?.style === 'update' || inst?.status === 'update-available'
-})
 
 function availableTab(wanted: ComfyUISettingsTab): ComfyUISettingsTab {
   const list = tabs.value
@@ -409,7 +408,6 @@ watch(
   },
   { flush: 'post' }
 )
-watch(() => showUpdateBadge.value, measureTabStrip, { flush: 'post' })
 function onTabValueChange(value: string | number): void {
   const tab = tabs.value.find((item) => item.key === value)
   if (tab) selectTab(tab.key)
@@ -670,6 +668,16 @@ const sharedMenu = isPage.value
   ? useBuildMenu(() => installation.value as Installation, { onPage: true })
   : null
 
+const DEPLOY_TO_CLOUD_ACTION_ID = 'promote-to-workspace'
+const deployToCloudEntry = computed<BuildMenuEntry | undefined>(() =>
+  installation.value
+    ? sharedMenu?.items.value.find((entry) => entry.id === DEPLOY_TO_CLOUD_ACTION_ID)
+    : undefined
+)
+function handleDeployToCloud(): void {
+  void sharedMenu?.run(DEPLOY_TO_CLOUD_ACTION_ID)
+}
+
 const freshPageActions = computed<ActionDef[]>(() =>
   sectionsFresh.value ? pinBottomActions.value : []
 )
@@ -736,7 +744,12 @@ const pageMenuActions = computed<MenuAction[]>(() => {
   const pageActions = pageActionById.value
   const sourceActions = sourceOnlyActions.value
   const hidesMigrate = sourceActions.some((action) => action.id === 'migrate-to-standalone')
-  const hidden = new Set(['rename', 'untrack', ...(hidesMigrate ? ['migrate'] : [])])
+  const hidden = new Set([
+    'rename',
+    'untrack',
+    DEPLOY_TO_CLOUD_ACTION_ID,
+    ...(hidesMigrate ? ['migrate'] : [])
+  ])
   let menu = withoutIds(sharedMenu.items.value.map(sharedMenuAction), hidden)
   const rename = pageActions.get('rename')
   const untrack = pageActions.get(PAGE_ACTION_FOR_SHARED_ID['untrack']!)
@@ -1009,7 +1022,7 @@ defineExpose({
                 :value="tab.key"
                 variant="panel"
                 :disabled="opInflight && activeTab !== tab.key"
-                class="settings-v2-tab group/settings-tab shrink-0 gap-1.5 [-webkit-app-region:no-drag] [&>span:not(.settings-v2-tab-icon-wrap)]:min-w-0 [&>span:not(.settings-v2-tab-icon-wrap)]:truncate"
+                class="settings-v2-tab group/settings-tab shrink-0 gap-1.5 [-webkit-app-region:no-drag] [&>span]:min-w-0 [&>span]:truncate"
                 :class="[
                   {
                     'is-active': activeTab === tab.key,
@@ -1020,21 +1033,6 @@ defineExpose({
                 :data-testid="TID.settingsTab(tab.key)"
                 @click="selectTab(tab.key)"
               >
-                <span
-                  v-if="tab.key === 'update' && showUpdateBadge"
-                  class="settings-v2-tab-icon-wrap relative inline-flex shrink-0 items-center"
-                >
-                  <span
-                    v-if="tab.key === 'update' && showUpdateBadge"
-                    :class="[
-                      activeTab === tab.key
-                        ? 'border-neutral-700'
-                        : 'border-[var(--modal-surface-bg)]'
-                    ]"
-                    class="settings-v2-tab-badge box-content size-1.5 rounded-[50%] border-2 border-solid bg-[var(--status-update,#f59e0b)]"
-                    aria-hidden="true"
-                  ></span>
-                </span>
                 <span>{{ tab.label }}</span>
               </TabsTrigger>
             </Tooltip>
@@ -1110,7 +1108,7 @@ defineExpose({
                 :name="tabTransition"
                 mode="out-in"
                 :enter-active-class="`${tabTransition}-enter-active ${subpageTransitionActiveClass}`"
-                :leave-active-class="`${tabTransition}-leave-active ${subpageTransitionActiveClass}`"
+                :leave-active-class="`${tabTransition}-leave-active pointer-events-none ${subpageTransitionActiveClass}`"
                 :enter-from-class="subpageTransitionClasses[tabTransition].enter"
                 :leave-to-class="subpageTransitionClasses[tabTransition].leave"
               >
@@ -1326,6 +1324,13 @@ defineExpose({
                         :running-action-ids="runningActionIds"
                         @action="runAction"
                       />
+                      <CloudStoragePane
+                        v-else-if="isCloudStorageTab"
+                        :snapshot="globalSettingsSnapshot"
+                        :sections="visibleSections"
+                        :field-error-messages="fieldErrorMessages"
+                        @update-field="updateField"
+                      />
                       <template v-else>
                         <SettingsSectionList
                           :sections="visibleSections"
@@ -1389,6 +1394,20 @@ defineExpose({
             ref="ctaWrap"
             class="settings-v2-cta-wrap relative inline-flex flex-[0_1_auto] gap-2"
           >
+            <Button
+              v-if="deployToCloudEntry"
+              variant="secondary"
+              size="md"
+              type="button"
+              class="gap-1.5 px-3 text-[13px]/5"
+              :disabled="deployToCloudEntry.disabled === true || opBlocksFooter"
+              :title="deployToCloudEntry.title ?? deployToCloudEntry.hint"
+              data-testid="build-page-deploy-to-cloud"
+              @click="handleDeployToCloud"
+            >
+              <Rocket :size="15" class="shrink-0 opacity-85" aria-hidden="true" />
+              <span>{{ deployToCloudEntry.label }}</span>
+            </Button>
             <Button
               v-if="showsOpenBesideRestart"
               variant="secondary"

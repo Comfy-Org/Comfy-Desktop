@@ -10,11 +10,13 @@ const mocks = vi.hoisted(() => ({
   startLocal: vi.fn(),
   localFetch: vi.fn(),
   localDownload: vi.fn(),
+  cancelLocalDownload: vi.fn(),
   openInComfy: vi.fn(),
   localBuilds: vi.fn(),
   localBuildsForEach: vi.fn(),
   loadedApp: 'product-ads' as string | null,
   document: 1,
+  pageTest: null as { key: string; variant: string; pageUrl: string | null } | null,
   whileChecking: () => {},
   pages: [] as { send: ReturnType<typeof vi.fn>; isDestroyed: () => boolean }[],
   refusedPages: new Set<unknown>(),
@@ -29,7 +31,13 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../../apps/appPageView', () => ({
   loadedAppPage: () =>
-    mocks.loadedApp ? { appId: mocks.loadedApp, document: mocks.document } : null
+    mocks.loadedApp
+      ? {
+          appId: mocks.loadedApp,
+          document: mocks.document,
+          ...(mocks.pageTest ? { pageTest: mocks.pageTest } : {})
+        }
+      : null
 }))
 vi.mock('../../apps/appsPages', () => ({
   appsPageAdmits: async (page: unknown) => {
@@ -50,7 +58,8 @@ vi.mock('../../apps/localComfy', () => ({
   localState: mocks.localState,
   startLocal: mocks.startLocal,
   localFetch: mocks.localFetch,
-  localDownload: mocks.localDownload
+  localDownload: mocks.localDownload,
+  cancelLocalDownload: mocks.cancelLocalDownload
 }))
 vi.mock('../../apps/openInComfy', () => ({
   openInComfy: mocks.openInComfy,
@@ -85,6 +94,7 @@ beforeEach(() => {
   mocks.pageAdmitted = true
   mocks.loadedApp = 'product-ads'
   mocks.document = 1
+  mocks.pageTest = null
   mocks.whileChecking = () => {}
   mocks.pages = []
   mocks.refusedPages = new Set()
@@ -92,6 +102,7 @@ beforeEach(() => {
   mocks.startLocal.mockResolvedValue(RUNNING)
   mocks.localFetch.mockResolvedValue({ status: 200, contentType: 'application/json', body: null })
   mocks.localDownload.mockResolvedValue({ state: 'done' })
+  mocks.cancelLocalDownload.mockReturnValue(true)
   mocks.openInComfy.mockResolvedValue({ opened: true })
   mocks.localBuilds.mockResolvedValue(BUILDS)
   mocks.localBuildsForEach.mockImplementation(async (askers: unknown[]) => askers.map(() => BUILDS))
@@ -108,11 +119,28 @@ describe('the ComfyUI on this computer, for the hosted Apps page', () => {
     expect(await call(APPS_LOCAL_CHANNELS.start, WANT)).toEqual(RUNNING)
     expect(await call(APPS_LOCAL_CHANNELS.fetch, request)).toMatchObject({ status: 200 })
     expect(await call(APPS_LOCAL_CHANNELS.download, model)).toEqual({ state: 'done' })
+    expect(await call(APPS_LOCAL_CHANNELS.cancelDownload, model)).toBe(true)
 
+    expect(mocks.cancelLocalDownload).toHaveBeenCalledWith(EVENT.sender, model, 1)
     expect(mocks.localState).toHaveBeenCalledWith(EVENT.sender, WANT)
-    expect(mocks.startLocal).toHaveBeenCalledWith(EVENT.sender, WANT, 'product-ads')
-    expect(mocks.localFetch).toHaveBeenCalledWith(EVENT.sender, request, 'product-ads')
-    expect(mocks.localDownload).toHaveBeenCalledWith(EVENT.sender, model, 'product-ads')
+    expect(mocks.startLocal).toHaveBeenCalledWith(EVENT.sender, WANT, 'product-ads', null)
+    expect(mocks.localFetch).toHaveBeenCalledWith(EVENT.sender, request, 'product-ads', null)
+    expect(mocks.localDownload).toHaveBeenCalledWith(EVENT.sender, model, 'product-ads', null, 1)
+  })
+
+  it('hands on the page_test group of the document that called, for its runs and setup', async () => {
+    const shown = { key: 't2i-2026-12', variant: 'comfy', pageUrl: 'https://comfy.org/apps/x/' }
+    mocks.pageTest = shown
+    const request = { path: '/prompt' }
+    const model = { url: 'https://huggingface.co/a/b/resolve/main/vae/x.safetensors' }
+
+    await call(APPS_LOCAL_CHANNELS.start, WANT)
+    await call(APPS_LOCAL_CHANNELS.fetch, request)
+    await call(APPS_LOCAL_CHANNELS.download, model)
+
+    expect(mocks.startLocal).toHaveBeenCalledWith(EVENT.sender, WANT, 'product-ads', shown)
+    expect(mocks.localFetch).toHaveBeenCalledWith(EVENT.sender, request, 'product-ads', shown)
+    expect(mocks.localDownload).toHaveBeenCalledWith(EVENT.sender, model, 'product-ads', shown, 1)
   })
 
   it('names no app when the view has no app page loaded', async () => {
@@ -122,8 +150,8 @@ describe('the ComfyUI on this computer, for the hosted Apps page', () => {
     await call(APPS_LOCAL_CHANNELS.start, WANT)
     await call(APPS_LOCAL_CHANNELS.fetch, request)
 
-    expect(mocks.startLocal).toHaveBeenCalledWith(EVENT.sender, WANT, null)
-    expect(mocks.localFetch).toHaveBeenCalledWith(EVENT.sender, request, null)
+    expect(mocks.startLocal).toHaveBeenCalledWith(EVENT.sender, WANT, null, null)
+    expect(mocks.localFetch).toHaveBeenCalledWith(EVENT.sender, request, null, null)
   })
 
   describe('when the view loads another app while Desktop checks the call', () => {
@@ -148,6 +176,11 @@ describe('the ComfyUI on this computer, for the hosted Apps page', () => {
       expect(await call(APPS_LOCAL_CHANNELS.download, {})).toMatchObject({ state: 'failed' })
       expect(mocks.localDownload).not.toHaveBeenCalled()
     })
+
+    it('refuses to give up a model download for either app', async () => {
+      expect(await call(APPS_LOCAL_CHANNELS.cancelDownload, {})).toBe(false)
+      expect(mocks.cancelLocalDownload).not.toHaveBeenCalled()
+    })
   })
 
   it('opens a workflow in ComfyUI and lists this computer builds for the page', async () => {
@@ -168,6 +201,8 @@ describe('the ComfyUI on this computer, for the hosted Apps page', () => {
     expect(await call(APPS_LOCAL_CHANNELS.start, WANT)).toMatchObject({ state: 'unsupported' })
     await expect(call(APPS_LOCAL_CHANNELS.fetch, { path: '/queue' })).rejects.toThrow()
     expect(await call(APPS_LOCAL_CHANNELS.download, {})).toMatchObject({ state: 'failed' })
+    expect(await call(APPS_LOCAL_CHANNELS.cancelDownload, {})).toBe(false)
+    expect(mocks.cancelLocalDownload).not.toHaveBeenCalled()
     expect(await call(APPS_LOCAL_CHANNELS.openInComfy, OPEN)).toEqual({
       opened: false,
       error: 'apps.local.notRunning'

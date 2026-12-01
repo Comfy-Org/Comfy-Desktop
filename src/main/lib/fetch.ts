@@ -136,17 +136,27 @@ function fetchJSONOnce(
   })
 }
 
+export function forgetCachedResponses(matches: (url: string) => boolean): void {
+  _ensureLoaded()
+  const forgotten = [..._cache.keys()].filter(matches)
+  for (const url of forgotten) _cache.delete(url)
+  if (forgotten.length > 0) _persist()
+}
+
 export function _resetCacheForTest(): void {
   _cache.clear()
   _loaded = false
 }
 
-export async function fetchJSON(url: string, opts?: { refresh?: boolean }): Promise<unknown> {
+export async function fetchJSON(
+  url: string,
+  opts?: { refresh?: boolean; remember?: boolean }
+): Promise<unknown> {
   _ensureLoaded()
   const cached = opts?.refresh ? undefined : _cache.get(url)
 
   try {
-    return await fetchJSONOnce(url, cached, url)
+    return await fetchJSONOnce(url, cached, opts?.remember === false ? undefined : url)
   } catch (primaryErr) {
     const mirror = r2MirrorUrl(url)
     if (mirror && mirror !== url) {

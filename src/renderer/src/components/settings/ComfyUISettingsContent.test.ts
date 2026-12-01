@@ -7,6 +7,8 @@ import { computed, ref, nextTick } from 'vue'
 
 import type { Installation } from '../../types/ipc'
 import { useSessionStore } from '../../stores/sessionStore'
+import { useAuthStore } from '../../stores/authStore'
+import { closeDeployToCloud, deployToCloudTarget } from '../../composables/useDeployToCloud'
 import '../../assets/main.css'
 import { TID } from '../../../../shared/testIds'
 import '../../assets/main.css'
@@ -579,14 +581,7 @@ describe('ComfyUISettingsContent', () => {
     const CONSOLE_TOOLTIP =
       "An interactive shell running in this build's folder. Works whether ComfyUI is running or stopped."
 
-    const TAB_LABELS = new Set([
-      'Overview',
-      'Startup Args',
-      'Snapshots',
-      'Folders',
-      'Storage',
-      'Terminal'
-    ])
+    const TAB_LABELS = new Set(['Overview', 'Startup Args', 'Snapshots', 'Folders', 'Terminal'])
 
     function tabTooltips(w: VueWrapper) {
       return w
@@ -1161,6 +1156,61 @@ describe('ComfyUISettingsContent', () => {
     })
   })
 
+  describe('Overview tab when an update is available', () => {
+    const UPDATE_INSTALL = {
+      ...SAMPLE_INSTALL,
+      status: 'update-available',
+      statusTag: { style: 'update', label: 'Update' }
+    } as unknown as Installation
+    let host: HTMLElement
+    const mounted: VueWrapper[] = []
+
+    beforeEach(() => {
+      host = document.createElement('div')
+      host.style.width = '1200px'
+      document.body.append(host)
+    })
+
+    afterEach(() => {
+      mounted.splice(0).forEach((wrapper) => wrapper.unmount())
+      host.remove()
+    })
+
+    async function mountOn(installation: Installation): Promise<VueWrapper> {
+      const wrapper = mount(ComfyUISettingsContent, {
+        props: { installation, initialTab: 'update', activeOperation: null },
+        global: { plugins: [getActivePinia() ?? createPinia()] },
+        attachTo: host
+      }) as VueWrapper
+      mounted.push(wrapper)
+      await flushPromises()
+      return wrapper
+    }
+
+    function tabEdges(wrapper: VueWrapper): string[] {
+      return wrapper.findAll<HTMLElement>('.settings-v2-tab').map(({ element }) => {
+        const rect = element.getBoundingClientRect()
+        return `${element.dataset.testid}:${rect.left}-${rect.right}`
+      })
+    }
+
+    it('shows only the label on the Overview tab, with no update dot', async () => {
+      const wrapper = await mountOn(UPDATE_INSTALL)
+      const overview = wrapper.get(`[data-testid="${TID.settingsTab('update')}"]`)
+      expect(overview.findAll('[aria-hidden="true"]')).toHaveLength(0)
+      expect(overview.element.children).toHaveLength(1)
+      expect(overview.text()).toBe('Overview')
+    })
+
+    it('keeps every tab in the same place whether or not an update is available', async () => {
+      const without = tabEdges(await mountOn(SAMPLE_INSTALL))
+      mounted.splice(0).forEach((wrapper) => wrapper.unmount())
+      const withUpdate = tabEdges(await mountOn(UPDATE_INSTALL))
+      expect(withUpdate.length).toBeGreaterThan(1)
+      expect(withUpdate).toEqual(without)
+    })
+  })
+
   describe('Startup Args stacked layout', () => {
     let priorSections: unknown[]
     let target: HTMLElement
@@ -1197,13 +1247,18 @@ describe('ComfyUISettingsContent', () => {
       expect(await stackedFor({})).toBe(false)
     })
 
-    it('keeps a cloud build in its own layout, where that tab is labelled Storage', async () => {
-      expect(
-        await stackedFor({
-          pageActionsTarget: '#page-actions',
-          installation: { ...SAMPLE_INSTALL, sourceCategory: 'cloud' }
-        })
-      ).toBe(false)
+    it('gives a cloud build a Folders tab in the Folders layout instead of the settings list', async () => {
+      const w = await mountContent({
+        initialTab: 'config',
+        pageActionsTarget: '#page-actions',
+        installation: { ...SAMPLE_INSTALL, sourceCategory: 'cloud' }
+      })
+      expect(w.get(`[data-testid="${TID.settingsTab('config')}"]`).text()).toBe('Folders')
+      const pane = w.findComponent({ name: 'CloudStoragePane' })
+      expect(pane.exists()).toBe(true)
+      expect(pane.props('sections')).toEqual([{ tab: 'settings', fields: [] }])
+      expect(w.findComponent({ name: 'SettingsSectionList' }).exists()).toBe(false)
+      w.unmount()
     })
 
     it('keeps the Update tab out of the stacked layout on the build page', async () => {
@@ -1647,6 +1702,75 @@ describe('ComfyUISettingsContent', () => {
 
       w.unmount()
       target.remove()
+    })
+  })
+
+  describe('Deploy to Cloud on the build page', () => {
+    const LOCAL_BUILD = {
+      ...SAMPLE_INSTALL,
+      installPath: '/builds/my-install'
+    } as unknown as Installation
+
+    beforeEach(() => {
+      useComfyUISettingsState.pinBottomActions.value = [{ id: 'remove', label: 'Forget' }]
+    })
+
+    afterEach(() => {
+      closeDeployToCloud()
+    })
+
+    async function mountPage(signedInToWorkspace: boolean) {
+      if (signedInToWorkspace) {
+        const status = { signedIn: true, workspaceId: 'ws-1' }
+        const api = (window as unknown as { api: { comfybuilder: Record<string, unknown> } }).api
+        api.comfybuilder.getAuthStatus = vi.fn().mockResolvedValue(status)
+        useAuthStore().status = status
+      }
+      const target = document.createElement('div')
+      target.innerHTML = '<h1 id="page-title"></h1><div id="page-actions-slot"></div>'
+      document.body.append(target)
+      const w = await mountContent({
+        installation: LOCAL_BUILD,
+        pageActionsTarget: '#page-actions-slot',
+        pageTitleTarget: '#page-title',
+        initialTab: 'status'
+      })
+      onTestFinished(() => {
+        w.unmount()
+        target.remove()
+      })
+      return { w, target }
+    }
+
+    function deployButton(target: HTMLElement): HTMLButtonElement | null {
+      return target.querySelector('[data-testid="build-page-deploy-to-cloud"]')
+    }
+
+    it('sits beside Start and leaves the page menu', async () => {
+      const { w, target } = await mountPage(true)
+
+      const button = deployButton(target)
+      expect(button?.textContent?.trim()).toBe('Deploy to Cloud')
+      expect(button?.nextElementSibling?.getAttribute('data-testid')).toBe(TID.pickerPrimaryCta)
+      const actions = w.findAllComponents({ name: 'MoreMenu' })[0]!.props('actions') as {
+        id: string
+      }[]
+      expect(actions.map(({ id }) => id)).not.toContain('promote-to-workspace')
+    })
+
+    it('opens the Deploy to Cloud dialog for this build', async () => {
+      const { target } = await mountPage(true)
+
+      deployButton(target)!.click()
+      await flushPromises()
+
+      expect(deployToCloudTarget.value).toMatchObject({ id: LOCAL_BUILD.id })
+    })
+
+    it('is not offered when signed out', async () => {
+      const { target } = await mountPage(false)
+
+      expect(deployButton(target)).toBeNull()
     })
   })
 })

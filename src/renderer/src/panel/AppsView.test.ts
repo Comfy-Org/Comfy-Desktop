@@ -1,20 +1,39 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { page as browserPage, userEvent } from 'vitest/browser'
-import { flushPromises, mount } from '@vue/test-utils'
+import { config, flushPromises, mount } from '@vue/test-utils'
+import type { I18n } from 'vue-i18n'
+import zh from '@locales/zh.json'
+import { h } from 'vue'
+import Menu from '@comfyorg/design-system/menu/Menu'
+import MenuItem from '@comfyorg/design-system/menu/MenuItem'
 import { useDialogs } from '../composables/useDialogs'
 
 import '../assets/main.css'
 import AppsView from './AppsView.vue'
+import {
+  _forgetShownCatalogWorkflowsForTest,
+  lastShownCatalogWorkflows
+} from './shownCatalogWorkflows'
 import AppPageHost from './AppPageHost.vue'
+import DesktopDialogSurface from '../components/ui/DesktopDialogSurface.vue'
 import type {
   AppBadge,
   AppCard,
   AppPagePlacement,
   AppPageStatus,
+  CatalogWorkflow,
   DraftClosingStop
 } from '../types/ipc'
 
 const WIDE_PAGE_WIDTH = 1172
+
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => {
+    resolve = done
+  })
+  return { promise, resolve }
+}
 const MEDIUM_PAGE_WIDTH = 900
 const NARROW_PAGE_WIDTH = 532
 const COVER =
@@ -59,7 +78,51 @@ const GENJUTSU: AppCard = {
   badges: [NEW_CHIP]
 }
 
+function catalogWorkflow(
+  over: Partial<CatalogWorkflow> & Pick<CatalogWorkflow, 'id' | 'title'>
+): CatalogWorkflow {
+  return {
+    description: '',
+    thumbnailUrl: COVER,
+    canOpenLocal: true,
+    canOpenCloud: true,
+    minComfyUIVersion: null,
+    hubUrl: `https://comfy.org/hub/workflows/${over.id}`,
+    longDescription: null,
+    author: null,
+    generationType: null,
+    useCases: [],
+    models: [],
+    uses: null,
+    license: null,
+    publishedAt: null,
+    media: [],
+    tutorialUrl: null,
+    ...over
+  }
+}
+
+const UPSCALE_WORKFLOW = catalogWorkflow({
+  id: 'upscale-workflow',
+  title: 'Upscale detail',
+  description: 'Restore a low-resolution picture.',
+  useCases: ['upscale-and-restore'],
+  models: ['SeedVR2'],
+  publishedAt: '2025-05-01'
+})
+const VIDEO_WORKFLOW = catalogWorkflow({
+  id: 'ltx-video',
+  title: 'LTX-2.3: Image to Video',
+  description: 'Bring a still picture to life.',
+  canOpenLocal: false,
+  useCases: ['generate-video'],
+  models: ['LTX-2.3'],
+  publishedAt: '2026-01-16'
+})
+
 const listApps = vi.fn<() => Promise<AppCard[]>>()
+const listCatalogWorkflows = vi.fn<() => Promise<CatalogWorkflow[]>>()
+const savedCatalogWorkflows = vi.fn<() => Promise<CatalogWorkflow[] | null>>()
 const listHiddenApps = vi.fn()
 const showAppPage = vi.fn<(appId: string, placement: AppPagePlacement) => Promise<AppPageStatus>>()
 const hideAppPage = vi.fn()
@@ -77,12 +140,16 @@ let appsListChanged: () => void = () => {}
 
 async function mountApps(
   apps: AppCard[] | Promise<AppCard[]> = [CUTOUT, HDR, GENJUTSU],
-  props: { startWith?: AppCard } = {}
+  props: { startWith?: AppCard; tab?: 'apps' | 'workflows' } = {}
 ) {
   listApps.mockReturnValue(Promise.resolve(apps))
   const wrapper = mount(AppsView, { attachTo: page, props })
   await flushPromises()
   return wrapper
+}
+
+async function mountWorkflows() {
+  return mountApps(undefined, { tab: 'workflows' })
 }
 
 function srcOf(card: { element: Element }, role: string): string | null {
@@ -146,8 +213,13 @@ beforeEach(() => {
   page.style.cssText = `position: fixed; display: flex; left: 0; top: 0; width: ${WIDE_PAGE_WIDTH}px; height: 840px`
   document.body.append(page)
   showAppPage.mockResolvedValue('loading')
+  listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW])
+  savedCatalogWorkflows.mockResolvedValue(null)
+  _forgetShownCatalogWorkflowsForTest()
   ;(window as unknown as { api: unknown }).api = {
     listApps,
+    listCatalogWorkflows,
+    savedCatalogWorkflows,
     listHiddenApps,
     showAppPage,
     captureAppPage: vi.fn().mockResolvedValue(null),
@@ -200,6 +272,29 @@ describe('AppsView badge glass', () => {
     expect(card.find('[data-testid="app-badge-square"]').exists()).toBe(true)
     expect(card.find('[data-testid="app-badge-glass-picture"]').exists()).toBe(false)
   })
+
+  it('keeps the badges still while the picture zooms on hover, outside the zooming layer', async () => {
+    const wrapper = await mountApps([{ ...CUTOUT, badges: [CROWN] }])
+    const card = wrapper.get('[data-testid="app-card-remove-background"]')
+    const picture = card.get('[data-testid="app-card-picture"]').element
+    const badges = card.get('[data-testid="app-badges"]').element
+
+    expect(picture.className).toContain('group-hover:scale-[1.04]')
+    expect(picture.contains(badges)).toBe(false)
+    expect(badges.parentElement).toBe(card.element)
+
+    const restingPicture = picture.getBoundingClientRect()
+    const restingBadges = badges.getBoundingClientRect()
+    await userEvent.hover(card.element)
+    await expect
+      .poll(() => picture.getBoundingClientRect().width, { timeout: 2_000 })
+      .toBeCloseTo(restingPicture.width * 1.04, 0)
+    const hoveredBadges = badges.getBoundingClientRect()
+    expect(hoveredBadges.left).toBe(restingBadges.left)
+    expect(hoveredBadges.top).toBe(restingBadges.top)
+    expect(hoveredBadges.width).toBe(restingBadges.width)
+    await userEvent.unhover(card.element)
+  })
 })
 
 describe('AppsView', () => {
@@ -207,6 +302,7 @@ describe('AppsView', () => {
     const wrapper = await mountApps()
 
     expect(wrapper.get('h1').text()).toBe('Apps')
+    expect(wrapper.find('[data-testid="explore-workflows-tab"]').exists()).toBe(false)
     const card = wrapper.get('[data-testid="app-card-remove-background"]')
     expect(card.text()).toContain('Remove Background')
     expect(card.text()).toContain('Cut the subject out of a picture or video.')
@@ -785,7 +881,7 @@ describe('AppsView', () => {
     expect(document.activeElement).toBe(wrapper.get('[data-testid="app-card-sdr-to-hdr"]').element)
   })
 
-  it("draws an app's badges on the top left of its picture, the crown alone in the credits gold, and none on an app without badges", async () => {
+  it("draws an app's badges on the top left of its picture, the crown in the credits gold beside the chip, and none on an app without badges", async () => {
     const wrapper = await mountApps()
 
     const card = wrapper.get('[data-testid="app-card-remove-background"]')
@@ -796,8 +892,12 @@ describe('AppsView', () => {
     expect(Math.round(badgesBox.top - picture.top)).toBe(8)
     expect(
       badges.findAll('[data-badge-style]').map((badge) => badge.attributes('data-badge-style'))
-    ).toEqual(['crown'])
-    expect(Math.round(badgesBox.width)).toBe(28)
+    ).toEqual(['crown', 'chip'])
+    const crownBox = badges.get('[data-testid="app-badge-square"]').element.getBoundingClientRect()
+    const chipBox = badges.get('[data-testid="app-badge-new"]').element.getBoundingClientRect()
+    expect(Math.round(crownBox.width)).toBe(28)
+    expect(chipBox.top).toBe(crownBox.top)
+    expect(chipBox.left).toBeGreaterThan(crownBox.right)
     document.documentElement.dataset.theme = 'dark'
     expect(getComputedStyle(badges.get('[data-testid="app-badge-crown"]').element).color).toBe(
       'rgb(233, 196, 34)'
@@ -910,5 +1010,455 @@ describe('AppsView', () => {
     expect(listHiddenApps).not.toHaveBeenCalled()
     expect(wrapper.findAll(APP_CARDS)).toHaveLength(3)
     expect(wrapper.text()).not.toContain('Explore Worlds')
+  })
+})
+
+describe('App cards without a cover', () => {
+  it('drop the dark gradient, which only helps the title stand out over a picture', async () => {
+    const wrapper = await mountApps([{ ...HDR, covers: [] }, CUTOUT])
+
+    const bare = wrapper.get(`[data-testid="app-card-${HDR.id}"]`)
+    expect(bare.find('[data-testid="app-card-no-cover"]').exists()).toBe(true)
+    expect(bare.find('[data-testid="app-card-scrim"]').exists()).toBe(false)
+    const covered = wrapper.get(`[data-testid="app-card-${CUTOUT.id}"]`)
+    expect(covered.find('[data-testid="app-card-scrim"]').exists()).toBe(true)
+  })
+})
+
+describe('Explore Workflows', () => {
+  function cardIds(wrapper: Awaited<ReturnType<typeof mountApps>>): string[] {
+    return wrapper
+      .findAll('[data-testid="workflows-grid"] [data-testid^="workflow-card-"]')
+      .map((card) => card.attributes('data-testid')!.replace('workflow-card-', ''))
+  }
+
+  function onMenu(testId: string): HTMLElement {
+    const found = document.body.querySelector<HTMLElement>(`[data-testid="${testId}"]`)
+    if (!found) throw new Error(`${testId} is not on the page`)
+    return found
+  }
+
+  it('narrows the workflows by use case and where they run, and clears the filters again', async () => {
+    window.localStorage.clear()
+    listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW])
+    const wrapper = await mountWorkflows()
+    expect(cardIds(wrapper)).toEqual(['upscale-workflow', 'ltx-video'])
+
+    await userEvent.click(wrapper.get('[data-testid="explore-filters"]').element)
+    await userEvent.click(onMenu('explore-filter-useCase'))
+    await userEvent.click(onMenu('explore-filter-useCase-generate-video'))
+    await flushPromises()
+
+    expect(cardIds(wrapper)).toEqual(['ltx-video'])
+    expect(wrapper.get('[data-testid="explore-filters-count"]').text()).toBe('1')
+    expect(onMenu('explore-filter-value-useCase').textContent?.trim()).toBe('Video generation')
+
+    await userEvent.click(onMenu('explore-filter-runsOn'))
+    await userEvent.click(onMenu('explore-filter-runsOn-local'))
+    await flushPromises()
+    await userEvent.keyboard('{Escape}')
+
+    expect(cardIds(wrapper)).toEqual([])
+    expect(wrapper.get('[data-testid="explore-filters-count"]').text()).toBe('2')
+    await wrapper.get('[data-testid="workflows-clear-filters"]').trigger('click')
+    await flushPromises()
+
+    expect(cardIds(wrapper)).toEqual(['upscale-workflow', 'ltx-video'])
+    expect(wrapper.find('[data-testid="explore-filters-count"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('leaves ⌘/ and ⌘⌫ to the workflow page while it is open, even from its menus', async () => {
+    window.localStorage.clear()
+    listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW])
+    const wrapper = await mountWorkflows()
+    await userEvent.click(wrapper.get('[data-testid="explore-filters"]').element)
+    await userEvent.click(onMenu('explore-filter-useCase'))
+    await userEvent.click(onMenu('explore-filter-useCase-generate-video'))
+    await userEvent.keyboard('{Escape}')
+    await flushPromises()
+    expect(cardIds(wrapper)).toEqual(['ltx-video'])
+    const search = wrapper.get('input').element
+    let searchFocused = 0
+    search.addEventListener('focus', () => (searchFocused += 1))
+    const workflowPage = mount(
+      () =>
+        h(DesktopDialogSurface, { open: true, ariaLabel: 'LTX Video' }, () =>
+          h(
+            Menu,
+            { modal: false, label: 'Open in' },
+            {
+              trigger: () =>
+                h('button', { type: 'button', 'data-testid': 'workflow-page-menu' }, 'Open in'),
+              default: () => h(MenuItem, () => 'This computer')
+            }
+          )
+        ),
+      { attachTo: document.body }
+    )
+    await flushPromises()
+    await userEvent.click(onMenu('workflow-page-menu'))
+    await flushPromises()
+
+    await userEvent.keyboard('{Control>}/{/Control}')
+    await userEvent.keyboard('{Control>}{Backspace}{/Control}')
+    await flushPromises()
+
+    expect(searchFocused).toBe(0)
+    expect(cardIds(wrapper)).toEqual(['ltx-video'])
+
+    workflowPage.unmount()
+    await flushPromises()
+    const press = (key: string): void => {
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true })
+      )
+    }
+    press('/')
+    press('Backspace')
+    await flushPromises()
+
+    expect(document.activeElement).toBe(search)
+    expect(cardIds(wrapper)).toEqual(['upscale-workflow', 'ltx-video'])
+    wrapper.unmount()
+  })
+
+  it('keeps the toolbar above the cards when the list is longer than the window', async () => {
+    window.localStorage.clear()
+    listCatalogWorkflows.mockResolvedValue(
+      Array.from({ length: 40 }, (_, index) =>
+        catalogWorkflow({ id: `workflow-${index}`, title: `Workflow ${index}` })
+      )
+    )
+    const wrapper = await mountWorkflows()
+
+    const toolbarBottom = wrapper
+      .get('[data-testid="explore-filters"]')
+      .element.getBoundingClientRect().bottom
+    const firstCardTop = wrapper
+      .get('[data-testid="workflow-card-workflow-0"]')
+      .element.getBoundingClientRect().top
+    expect(toolbarBottom).toBeLessThanOrEqual(firstCardTop)
+    wrapper.unmount()
+  })
+
+  it('sorts newest first and keeps the chosen card size for next time', async () => {
+    window.localStorage.clear()
+    listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW])
+    const wrapper = await mountWorkflows()
+    const cardWidth = () =>
+      wrapper.get('[data-testid="workflows-grid"] > li').element.getBoundingClientRect().width
+    const mediumWidth = cardWidth()
+
+    await userEvent.click(wrapper.get('[data-testid="explore-layout"]').element)
+    await userEvent.click(onMenu('explore-size-large'))
+    await userEvent.click(onMenu('explore-sort'))
+    onMenu('explore-sort-newest').click()
+    await flushPromises()
+
+    expect(cardIds(wrapper)).toEqual(['ltx-video', 'upscale-workflow'])
+    await expect.poll(cardWidth).toBeGreaterThan(mediumWidth)
+    wrapper.unmount()
+
+    const again = await mountWorkflows()
+    expect(cardIds(again)).toEqual(['ltx-video', 'upscale-workflow'])
+    again.unmount()
+  })
+
+  it('loads catalog workflows on demand with independent searches for Apps and Workflows', async () => {
+    const wrapper = await mountApps()
+
+    await wrapper.get('input').setValue('hdr')
+    expect(listCatalogWorkflows).not.toHaveBeenCalled()
+
+    await wrapper.setProps({ tab: 'workflows' })
+    await flushPromises()
+
+    expect(listCatalogWorkflows).toHaveBeenCalledOnce()
+    const workflow = wrapper.get('[data-testid="workflow-card-upscale-workflow"]')
+    expect(workflow.get('img').attributes('src')).toBe(COVER)
+    expect(workflow.text()).toContain(UPSCALE_WORKFLOW.description)
+    await workflow.trigger('click')
+    expect(wrapper.emitted('open-workflow')).toEqual([[UPSCALE_WORKFLOW]])
+    expect(showAppPage).not.toHaveBeenCalled()
+
+    await wrapper.get('input').setValue('video')
+    expect(wrapper.get('[data-testid="workflows-no-matches"]').text()).toContain('video')
+    await wrapper.setProps({ tab: 'apps' })
+    expect(wrapper.findAll(APP_CARDS)).toHaveLength(1)
+    expect(wrapper.get('[data-testid="app-card-sdr-to-hdr"]').exists()).toBe(true)
+
+    await wrapper.setProps({ tab: 'workflows' })
+    await flushPromises()
+    expect(listCatalogWorkflows).toHaveBeenCalledOnce()
+    expect((wrapper.get('input').element as HTMLInputElement).value).toBe('video')
+  })
+
+  it('heads the list Workflows and shows only workflows, with no switch to Apps', async () => {
+    const wrapper = await mountWorkflows()
+
+    expect(wrapper.get('h1').text()).toBe('Workflows')
+    expect(wrapper.find('[data-testid="workflows-view"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="workflow-card-upscale-workflow"]').isVisible()).toBe(true)
+    expect(wrapper.findAll(APP_CARDS).filter((card) => card.isVisible())).toEqual([])
+    expect(wrapper.find('[data-testid="explore-apps-tab"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="explore-workflows-tab"]').exists()).toBe(false)
+  })
+
+  describe('a catalog longer than a page', () => {
+    const CATALOG_SIZE = 250
+    const HIDDEN_GEM_INDEX = 230
+
+    function longCatalog(): CatalogWorkflow[] {
+      return Array.from({ length: CATALOG_SIZE }, (_, index) =>
+        catalogWorkflow({
+          id: `workflow-${index}`,
+          title: index === HIDDEN_GEM_INDEX ? 'Hidden gem' : `Workflow ${index}`,
+          description: index % 2 === 0 ? 'Turn a sketch into a picture.' : ''
+        })
+      )
+    }
+
+    async function mountLongCatalog() {
+      window.localStorage.clear()
+      listCatalogWorkflows.mockResolvedValue(longCatalog())
+      const wrapper = await mountWorkflows()
+      await expect.poll(() => cardIds(wrapper).length).toBeGreaterThan(0)
+      return wrapper
+    }
+
+    function scroller(wrapper: Awaited<ReturnType<typeof mountApps>>): HTMLElement {
+      return wrapper.get<HTMLElement>('[data-testid="workflows-view"]').element
+    }
+
+    function pagerText(wrapper: Awaited<ReturnType<typeof mountApps>>): string {
+      return wrapper.get('[data-testid="workflows-pagination"]').text()
+    }
+
+    it('shows the first page, with only the cards near the window on the page', async () => {
+      const wrapper = await mountLongCatalog()
+
+      expect(pagerText(wrapper)).toContain('1–100 of 250')
+      expect(wrapper.find('[data-testid="workflows-page-3"]').exists()).toBe(true)
+      const ids = cardIds(wrapper)
+      expect(ids[0]).toBe('workflow-0')
+      expect(ids.length, 'cards on the page').toBeLessThan(40)
+      expect(ids).not.toContain('workflow-99')
+      wrapper.unmount()
+    })
+
+    it('lines the cards up in rows when some have no description', async () => {
+      const wrapper = await mountLongCatalog()
+
+      const firstRow = wrapper
+        .findAll('[data-testid="workflows-grid"] > li')
+        .slice(0, 4)
+        .map((card) => card.element.getBoundingClientRect())
+      expect(new Set(firstRow.map((box) => Math.round(box.top))).size).toBe(1)
+      expect(new Set(firstRow.map((box) => Math.round(box.height))).size).toBe(1)
+      expect(new Set(firstRow.map((box) => Math.round(box.left))).size).toBe(4)
+      wrapper.unmount()
+    })
+
+    it('puts the later cards of the page on as the list scrolls down', async () => {
+      const wrapper = await mountLongCatalog()
+      const view = scroller(wrapper)
+
+      view.scrollTop = view.scrollHeight
+      await expect.poll(() => cardIds(wrapper)).toContain('workflow-99')
+
+      expect(cardIds(wrapper)).not.toContain('workflow-0')
+      expect(cardIds(wrapper)).not.toContain('workflow-100')
+      wrapper.unmount()
+    })
+
+    it('turns to the next page from the page buttons and starts it at the top', async () => {
+      const wrapper = await mountLongCatalog()
+      const view = scroller(wrapper)
+      view.scrollTop = view.scrollHeight
+      await expect.poll(() => cardIds(wrapper)).toContain('workflow-99')
+
+      await wrapper.get('[data-testid="workflows-page-2"]').trigger('click')
+
+      await expect.poll(() => cardIds(wrapper)[0]).toBe('workflow-100')
+      expect(view.scrollTop).toBe(0)
+      expect(pagerText(wrapper)).toContain('101–200 of 250')
+      wrapper.unmount()
+    })
+
+    it('finds a workflow from a later page when searching', async () => {
+      const wrapper = await mountLongCatalog()
+      expect(cardIds(wrapper)).not.toContain(`workflow-${HIDDEN_GEM_INDEX}`)
+
+      await wrapper.get('input').setValue('gem')
+      await flushPromises()
+
+      await expect.poll(() => cardIds(wrapper)).toEqual([`workflow-${HIDDEN_GEM_INDEX}`])
+      expect(wrapper.find('[data-testid="workflows-pagination"]').exists()).toBe(false)
+      wrapper.unmount()
+    })
+
+    it('goes back to the first page, at the top, when the search changes', async () => {
+      const wrapper = await mountLongCatalog()
+      const view = scroller(wrapper)
+      await wrapper.get('[data-testid="workflows-page-2"]').trigger('click')
+      await expect.poll(() => cardIds(wrapper)[0]).toBe('workflow-100')
+      view.scrollTop = view.scrollHeight
+      await expect.poll(() => cardIds(wrapper)).toContain('workflow-199')
+
+      await wrapper.get('input').setValue('workflow')
+      await flushPromises()
+
+      await expect.poll(() => cardIds(wrapper)[0]).toBe('workflow-0')
+      expect(view.scrollTop).toBe(0)
+      expect(pagerText(wrapper)).toContain('1–100 of 249')
+      wrapper.unmount()
+    })
+
+    it('stays on the page you turned to when a newer list arrives', async () => {
+      window.localStorage.clear()
+      const fresh = deferred<CatalogWorkflow[]>()
+      savedCatalogWorkflows.mockResolvedValue(longCatalog())
+      listCatalogWorkflows.mockReturnValue(fresh.promise)
+      const wrapper = await mountWorkflows()
+      await wrapper.get('[data-testid="workflows-page-2"]').trigger('click')
+      await expect.poll(() => cardIds(wrapper)[0]).toBe('workflow-100')
+
+      fresh.resolve([...longCatalog(), catalogWorkflow({ id: 'brand-new', title: 'Brand new' })])
+      await flushPromises()
+
+      await expect.poll(() => pagerText(wrapper)).toContain('101–200 of 251')
+      expect(cardIds(wrapper)[0]).toBe('workflow-100')
+      wrapper.unmount()
+    })
+
+    it('still shows the cards after the window changes size while Apps is showing', async () => {
+      const wrapper = await mountLongCatalog()
+
+      await wrapper.setProps({ tab: 'apps' })
+      page.style.width = `${MEDIUM_PAGE_WIDTH}px`
+      await expect.poll(() => cardIds(wrapper).length).toBe(0)
+      await wrapper.setProps({ tab: 'workflows' })
+
+      await expect.poll(() => cardIds(wrapper)[0]).toBe('workflow-0')
+      wrapper.unmount()
+    })
+  })
+
+  it.each(['workflows', 'apps'] as const)('shows a scrollbar beside the %s list', async (tab) => {
+    listCatalogWorkflows.mockResolvedValue(
+      Array.from({ length: 40 }, (_, index) =>
+        catalogWorkflow({ id: `workflow-${index}`, title: `Workflow ${index}` })
+      )
+    )
+    const wrapper = await mountApps(manyApps(30), { tab })
+    const view = wrapper.get<HTMLElement>(`[data-testid="${tab}-view"]`).element
+
+    expect(view.scrollHeight).toBeGreaterThan(view.clientHeight)
+    expect(view.offsetWidth - view.clientWidth, 'scrollbar width').toBeGreaterThan(0)
+    wrapper.unmount()
+  })
+
+  it('shows the loading skeletons only once a first load takes more than a moment', async () => {
+    listCatalogWorkflows.mockReturnValue(new Promise(() => {}))
+    const wrapper = await mountWorkflows()
+
+    expect(wrapper.find('[data-testid="workflows-loading"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="workflows-empty"]').exists()).toBe(false)
+    await expect.poll(() => wrapper.find('[data-testid="workflows-loading"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('drops a list that arrives after the language changed, and loads the list again in the new language', async () => {
+    const i18n = config.global.plugins.find(
+      (plugin): plugin is I18n<object, object, object, string, false> =>
+        typeof plugin === 'object' && plugin !== null && 'global' in plugin
+    )!
+    i18n.global.setLocaleMessage('zh', zh)
+    onTestFinished(() => {
+      i18n.global.locale.value = 'en'
+    })
+    const english = deferred<CatalogWorkflow[]>()
+    listCatalogWorkflows
+      .mockReturnValueOnce(english.promise)
+      .mockResolvedValueOnce([VIDEO_WORKFLOW])
+    const wrapper = await mountWorkflows()
+
+    i18n.global.locale.value = 'zh'
+    await flushPromises()
+    english.resolve([UPSCALE_WORKFLOW])
+    await flushPromises()
+
+    await expect.poll(() => cardIds(wrapper)).toEqual(['ltx-video'])
+    expect(listCatalogWorkflows).toHaveBeenCalledTimes(2)
+    expect(lastShownCatalogWorkflows('zh')).toEqual([VIDEO_WORKFLOW])
+    expect(lastShownCatalogWorkflows('en')).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('shows the saved list while the catalog loads, then the newer one', async () => {
+    const fresh = deferred<CatalogWorkflow[]>()
+    savedCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW])
+    listCatalogWorkflows.mockReturnValue(fresh.promise)
+    const wrapper = await mountWorkflows()
+
+    expect(wrapper.find('[data-testid="workflows-loading"]').exists()).toBe(false)
+    await expect.poll(() => cardIds(wrapper)).toEqual(['upscale-workflow'])
+
+    fresh.resolve([UPSCALE_WORKFLOW, VIDEO_WORKFLOW])
+    await flushPromises()
+
+    await expect.poll(() => cardIds(wrapper).sort()).toEqual(['ltx-video', 'upscale-workflow'])
+    wrapper.unmount()
+  })
+
+  it('skips the loading skeletons when you come back to Workflows', async () => {
+    const first = await mountWorkflows()
+    await expect.poll(() => cardIds(first)).toEqual(['upscale-workflow'])
+    first.unmount()
+    listCatalogWorkflows.mockReturnValue(new Promise(() => {}))
+
+    const again = mount(AppsView, { attachTo: page, props: { tab: 'workflows' } })
+
+    expect(again.find('[data-testid="workflows-loading"]').exists()).toBe(false)
+    await expect.poll(() => cardIds(again)).toEqual(['upscale-workflow'])
+    expect(savedCatalogWorkflows).toHaveBeenCalledOnce()
+    again.unmount()
+  })
+
+  it('keeps showing the saved list when the catalog cannot be reached', async () => {
+    savedCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW])
+    listCatalogWorkflows.mockRejectedValue(new Error('offline'))
+    const wrapper = await mountWorkflows()
+
+    await expect.poll(() => cardIds(wrapper)).toEqual(['upscale-workflow'])
+    expect(wrapper.find('[data-testid="workflows-failed"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('swaps the failed message for the saved list when it arrives after the failure', async () => {
+    const saved = deferred<CatalogWorkflow[] | null>()
+    savedCatalogWorkflows.mockReturnValue(saved.promise)
+    listCatalogWorkflows.mockRejectedValue(new Error('offline'))
+    const wrapper = await mountWorkflows()
+    expect(wrapper.find('[data-testid="workflows-failed"]').exists()).toBe(true)
+
+    saved.resolve([UPSCALE_WORKFLOW])
+    await flushPromises()
+
+    await expect.poll(() => cardIds(wrapper)).toEqual(['upscale-workflow'])
+    expect(wrapper.find('[data-testid="workflows-failed"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('offers a retry on Workflows when the catalog fails', async () => {
+    listCatalogWorkflows.mockRejectedValueOnce(new Error('offline'))
+    const wrapper = await mountWorkflows()
+    expect(wrapper.get('[data-testid="workflows-failed"]').isVisible()).toBe(true)
+
+    await wrapper.get('[data-testid="workflows-retry"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="workflow-card-upscale-workflow"]').isVisible()).toBe(true)
   })
 })

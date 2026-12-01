@@ -4,6 +4,8 @@ import { useI18n } from 'vue-i18n'
 import ProgressModal from '../views/ProgressModal.vue'
 import ModalDialog from '../components/ModalDialog.vue'
 import DialogHost from '../components/DialogHost.vue'
+import { deployToCloudTarget } from '../composables/useDeployToCloud'
+import DeployToCloudDialog from '../components/deployToCloud/DeployToCloudDialog.vue'
 import FeedbackModal from '../components/FeedbackModal.vue'
 import AppSidebar from './AppSidebar.vue'
 import BuildProgressDialog from './BuildProgressDialog.vue'
@@ -12,6 +14,7 @@ import HomeView from './HomeView.vue'
 import ComfyLifecycleView from './ComfyLifecycleView.vue'
 import AssetsView from './AssetsView.vue'
 import AppsView from './AppsView.vue'
+import CatalogWorkflowDialog from './CatalogWorkflowDialog.vue'
 import StaffAppsView from './StaffAppsView.vue'
 import ChooserView from '../views/ChooserView.vue'
 import PerformanceTestView from '../views/PerformanceTestView.vue'
@@ -27,7 +30,8 @@ import { useSessionStore } from '../stores/sessionStore'
 import { useInstallationStore } from '../stores/installationStore'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
 import { isInstallationInWorkspace } from '../../../shared/workspaces'
-import { isNewWindowDashboardPage } from '../../../shared/dashboardPages'
+import { isShownDashboardPage } from '../../../shared/dashboardPages'
+import { catalogWorkflowsEnabled } from '../../../shared/catalogWorkflows'
 import { seedLauncherPrefsFromUrl, useLauncherPrefs } from '../composables/useLauncherPrefs'
 import { useModal } from '../composables/useModal'
 import { useAdoptPromptBridge } from '../composables/useAdoptPromptBridge'
@@ -50,15 +54,25 @@ import {
   SUCCESS_ACTION_OPEN_INSTANCE
 } from '../lib/progressTerminalPresets'
 import { provideBuildLogs } from '../composables/useBuildProgress'
+import { useCloudGate } from '../composables/useCloudGate'
+import { progressTitle } from '../lib/progressTitle'
 import { provideBuildMenuHost } from './home/useBuildMenu'
 import HomeTour from './home/HomeTour.vue'
 import { useDialogs } from '../composables/useDialogs'
 import { provideAutoStartBuild } from '../composables/useAutoStartBuild'
+import { provideOpenWhenReady } from './home/useOpenWhenReady'
 import { focusRunningBuild } from '../lib/focusRunningBuild'
 import { runningAppIds, watchAppRuns } from './appRuns'
 import { useAppSwitchConfirm } from './useAppSwitchConfirm'
 import { useStaffApps } from './useStaffApps'
-import type { AppCard, DashboardPage, DraftAppRequest, Installation } from '../types/ipc'
+import type {
+  AppCard,
+  CatalogWorkflow,
+  DashboardPage,
+  DraftAppRequest,
+  HiddenAppCard,
+  Installation
+} from '../types/ipc'
 
 const { t } = useI18n()
 const { syncLocale } = useAppLocale(windowApiLocaleSource())
@@ -187,7 +201,7 @@ if (params.get('e2e') === '1') {
 
 type DashboardHomePage = Extract<
   DashboardPage,
-  'home' | 'apps' | 'chooser' | 'assets' | 'staff-apps'
+  'home' | 'workflows' | 'apps' | 'chooser' | 'assets' | 'staff-apps'
 >
 
 type AppHomePage = Extract<DashboardHomePage, 'apps' | 'staff-apps'>
@@ -197,7 +211,7 @@ const liveStaffApps = computed(() => staffApps.apps.value.filter((app) => app.pa
 
 const urlDashboardPage = params.get('dashboardPage')
 const dashboardHomePage = ref<DashboardHomePage>(
-  isNewWindowDashboardPage(urlDashboardPage) ? urlDashboardPage : 'home'
+  isShownDashboardPage(urlDashboardPage) ? urlDashboardPage : 'home'
 )
 
 const sidebarPage = computed<DashboardPage | null>(() => {
@@ -212,6 +226,11 @@ const sidebarPage = computed<DashboardPage | null>(() => {
 
 const buildDetailsId = ref<string | null>(null)
 const dashboardScope = useDashboardScopeStore()
+const workspaceInstallations = computed(() =>
+  installationStore.installations.filter((inst) =>
+    isInstallationInWorkspace(inst, dashboardScope.selectedWorkspaceId)
+  )
+)
 const buildDetailsInstall = computed(() => {
   const inst = buildDetailsId.value ? installationStore.getById(buildDetailsId.value) : undefined
   return inst && isInstallationInWorkspace(inst, dashboardScope.selectedWorkspaceId) ? inst : null
@@ -297,11 +316,14 @@ const appsVisits = ref(0)
 const appIsOpen = ref(false)
 const assetsFocusName = ref<string | null>(null)
 const appPickedOnHome = ref<AppCard | null>(null)
+const selectedWorkflow = ref<CatalogWorkflow | null>(null)
 const appInProgress = ref<AppCard | null>(null)
 const listedApps = ref<AppCard[] | null>(null)
 let stayOnAppsAfterClose = false
+let openingFromDevelopment: string | null = null
 
 function homePageOf(app: AppCard): AppHomePage {
+  if (app.id === openingFromDevelopment) return 'staff-apps'
   if (listedApps.value?.some((listed) => listed.id === app.id)) return 'apps'
   return liveStaffApps.value.some((staffApp) => staffApp.id === app.id) ? 'staff-apps' : 'apps'
 }
@@ -309,13 +331,10 @@ function homePageOf(app: AppCard): AppHomePage {
 const openedAppHome = ref<AppHomePage>('apps')
 const appHome = computed<AppHomePage>(() => (staffApps.shown.value ? openedAppHome.value : 'apps'))
 
-const railApps = computed(() =>
-  appHome.value === 'staff-apps' ? liveStaffApps.value : listedApps.value
-)
-
 const confirmAppSwitch = useAppSwitchConfirm()
 
-function showApp(app: AppCard): void {
+function showApp(app: AppCard, openedFrom: AppHomePage = 'apps'): void {
+  openingFromDevelopment = openedFrom === 'staff-apps' ? app.id : null
   stayOnAppsAfterClose = false
   appPickedOnHome.value = app
   dashboardHomePage.value = 'apps'
@@ -323,7 +342,13 @@ function showApp(app: AppCard): void {
 
 function noteCurrentApp(app: AppCard | null): void {
   appInProgress.value = app
-  if (app) openedAppHome.value = homePageOf(app)
+  if (!app) return
+  openedAppHome.value = homePageOf(app)
+  openingFromDevelopment = null
+}
+
+function returnPageOf(app: AppCard): AppHomePage {
+  return app.id === appInProgress.value?.id ? openedAppHome.value : 'apps'
 }
 
 function noteAppOpen(open: boolean): void {
@@ -345,8 +370,8 @@ async function switchStillWanted(app: AppCard): Promise<boolean> {
   return confirmed && stillCurrent()
 }
 
-async function openAppFromHome(app: AppCard): Promise<void> {
-  if (await switchStillWanted(app)) showApp(app)
+async function openAppFromHome(app: AppCard, openedFrom: AppHomePage = 'apps'): Promise<void> {
+  if (await switchStillWanted(app)) showApp(app, openedFrom)
 }
 
 watch(staffApps.shown, (shown) => {
@@ -360,6 +385,7 @@ watch(staffApps.shown, (shown) => {
 })
 
 async function runningAppCard(appId: string): Promise<AppCard | undefined> {
+  if (appInProgress.value?.id === appId) return appInProgress.value
   const apps = listedApps.value ?? (await window.api.listApps().catch(() => []))
   return (
     apps.find((listed) => listed.id === appId) ??
@@ -377,7 +403,7 @@ async function openRunningApp(appId: string): Promise<void> {
   }
   closeBuildDetails()
   assetsFocusName.value = null
-  showApp(app)
+  showApp(app, returnPageOf(app))
 }
 
 async function confirmLeavingRuns(): Promise<boolean> {
@@ -396,7 +422,23 @@ async function confirmLeavingRuns(): Promise<boolean> {
   return choice === 'primary'
 }
 
-async function answerDraftApp(request: DraftAppRequest): Promise<void> {
+let draftRequests = 0
+
+async function openStaffDraft(app: HiddenAppCard): Promise<void> {
+  const draftRequest = ++draftRequests
+  const request = await window.api.openHiddenAppDraft(app.id).catch(() => null)
+  if (request && draftRequest === draftRequests) await answerDraftApp(request, 'staff-apps')
+}
+
+async function openStaffHubPage(app: HiddenAppCard): Promise<void> {
+  const opened = await window.api.openHiddenAppHubPage(app.id).catch(() => false)
+  if (!opened && !dialogs.state.open) await dialogs.alert({ title: t('staffApps.hubFailed') })
+}
+
+async function answerDraftApp(
+  request: DraftAppRequest,
+  openedFrom: AppHomePage = 'apps'
+): Promise<void> {
   if (request.kind === 'refused') {
     await dialogs.alert({ title: request.title, message: request.message })
     return
@@ -409,14 +451,14 @@ async function answerDraftApp(request: DraftAppRequest): Promise<void> {
       cancelLabel: 'Cancel'
     })
     const accepted = choice === 'primary' ? await window.api.acceptDraftApp(request.token) : null
-    if (accepted) await answerDraftApp(accepted)
+    if (accepted) await answerDraftApp(accepted, openedFrom)
     return
   }
   if (!(await switchStillWanted(request.card))) return
   if (activePanel.value !== 'chooser') await switchPanel('chooser', 'install')
   closeBuildDetails()
   assetsFocusName.value = null
-  showApp(request.card)
+  showApp(request.card, openedFrom)
 }
 
 const SIDEBAR_PAGE_OPENED_EVENT = 'comfy.desktop.sidebar.page_opened'
@@ -429,38 +471,48 @@ function handleSidebarClick(page: DashboardPage): void {
   handleSidebarNavigate(page)
 }
 
-function returnToApp(app: AppCard): void {
-  emitTelemetryAction(SIDEBAR_PAGE_OPENED_EVENT, {
-    page: 'apps',
-    from_page: sidebarPage.value,
-    to_app_in_progress: true
-  })
-  closeBuildDetails()
-  assetsFocusName.value = null
-  void openAppFromHome(app)
-}
-
 function viewInAssets(name: string): void {
   handleSidebarNavigate('assets')
   assetsFocusName.value = name
 }
 
 function handleSidebarNavigate(page: DashboardPage): void {
+  if (page === 'workflows' && !catalogWorkflowsEnabled()) return
   closeBuildDetails()
   assetsFocusName.value = null
-  if (page === 'apps') {
+  if (page === 'apps' || page === 'workflows') {
     stayOnAppsAfterClose = true
     appsVisits.value += 1
   }
   if (page === 'staff-apps' && !staffApps.shown.value) return
   if (
     page === 'home' ||
+    page === 'workflows' ||
     page === 'apps' ||
     page === 'chooser' ||
     page === 'assets' ||
     page === 'staff-apps'
   )
     dashboardHomePage.value = page
+}
+
+const cloudGate = useCloudGate({ immediate: false })
+
+function reinstallFailedBuild(id: string): void {
+  const inst = installationStore.getById(id)
+  if (!inst) return
+  void handleShowProgress({
+    installationId: id,
+    title: progressTitle(t('newInstall.installing'), inst.name),
+    apiCall: () => window.api.reinstallBuild(id),
+    autoLaunchOnFinish: true,
+    opKind: 'install'
+  })
+}
+
+function useCloudInsteadOfFailedBuild(): void {
+  buildProgressId.value = null
+  void cloudGate.openCloud()
 }
 
 function retryLaunch(id: string): void {
@@ -486,8 +538,10 @@ const showPanelBody = computed(() => {
 
 const showSidebar = computed(() => showPanelBody.value && sidebarPage.value !== null)
 
+const deployToCloudOpen = computed(() => deployToCloudTarget.value !== null)
+
 const homeTourInterrupted = computed(
-  () => feedbackOpen.value || modal.state.visible || dialogs.state.open
+  () => feedbackOpen.value || modal.state.visible || dialogs.state.open || deployToCloudOpen.value
 )
 
 const homeTourCanShow = computed(
@@ -498,7 +552,8 @@ const homeTourCanShow = computed(
     !feedbackOpen.value &&
     buildProgressId.value === null &&
     !modal.state.visible &&
-    !dialogs.state.open
+    !dialogs.state.open &&
+    !deployToCloudOpen.value
 )
 
 const performanceTestRunActive = ref(false)
@@ -511,6 +566,7 @@ chooserHandoff = useChooserHandoff({
 const { handleChooserPick, handleChooserShowNewInstall } = chooserHandoff
 
 provideAutoStartBuild()
+provideOpenWhenReady((build) => void handleChooserPick(build))
 provideBuildMenuHost({
   launch: (inst, launchOpts) => handleChooserPick(inst, launchOpts),
   openDetails: openBuildFromSidebar,
@@ -673,7 +729,10 @@ onMounted(async () => {
     appInProgress.value = null
   })
 
-  unsubOpenDraftApp = window.api.onOpenDraftApp((request) => void answerDraftApp(request))
+  unsubOpenDraftApp = window.api.onOpenDraftApp((request) => {
+    draftRequests += 1
+    void answerDraftApp(request)
+  })
 
   try {
     const shouldOpenFirstUse =
@@ -736,14 +795,10 @@ onUnmounted(() => {
         :active-page="sidebarPage"
         :active-build-id="sidebarBuildId"
         :make-room="appIsOpen"
-        :app-in-progress="appInProgress"
-        :apps="railApps"
-        :app-home="appHome"
         :show-staff-apps="staffApps.shown.value"
         @navigate="handleSidebarClick"
-        @open-app="returnToApp"
-        @switch-app="openAppFromHome"
         @open-build="openBuildFromSidebar"
+        @create="handleChooserPick"
         @new-build="handleChooserShowNewInstall"
       />
       <main
@@ -773,21 +828,27 @@ onUnmounted(() => {
               @open-build="openBuildFromSidebar"
               @show-builds="dashboardHomePage = 'chooser'"
               @show-apps="handleSidebarNavigate('apps')"
+              @show-workflows="handleSidebarNavigate('workflows')"
+              @open-workflow="selectedWorkflow = $event"
               @new-build="handleChooserShowNewInstall"
             />
             <AppsView
-              v-else-if="dashboardHomePage === 'apps'"
+              v-else-if="dashboardHomePage === 'apps' || dashboardHomePage === 'workflows'"
               v-model:start-with="appPickedOnHome"
+              :tab="dashboardHomePage"
               :revisit="appsVisits"
               @app-open-change="noteAppOpen"
               @current-app="noteCurrentApp"
               @apps-loaded="listedApps = $event"
               @view-in-assets="viewInAssets"
+              @open-workflow="selectedWorkflow = $event"
             />
             <StaffAppsView
               v-else-if="dashboardHomePage === 'staff-apps' && staffApps.shown.value"
               :apps="staffApps.apps.value"
               @open-app="openAppFromHome"
+              @open-draft="openStaffDraft"
+              @open-hub-page="openStaffHubPage"
             />
             <AssetsView
               v-else-if="dashboardHomePage === 'assets'"
@@ -823,6 +884,15 @@ onUnmounted(() => {
         </div>
       </main>
     </div>
+
+    <CatalogWorkflowDialog
+      v-if="selectedWorkflow"
+      :key="selectedWorkflow.id"
+      :workflow="selectedWorkflow"
+      :installations="workspaceInstallations"
+      :workspace-id="dashboardScope.selectedWorkspaceId"
+      @close="selectedWorkflow = null"
+    />
 
     <template v-if="currentOverlay?.kind === 'takeover'">
       <ProgressModal
@@ -873,6 +943,8 @@ onUnmounted(() => {
       :installation-id="buildProgressId"
       @close="buildProgressId = null"
       @retry="retryLaunch(buildProgressId)"
+      @reinstall="reinstallFailedBuild(buildProgressId)"
+      @use-cloud="useCloudInsteadOfFailedBuild"
     />
     <FeedbackModal
       :open="feedbackOpen"
@@ -881,6 +953,7 @@ onUnmounted(() => {
     />
     <HomeTour :active="homeTourCanShow" :interrupted="homeTourInterrupted" />
 
+    <DeployToCloudDialog />
     <ModalDialog />
     <DialogHost />
     <MigrateConfirmTakeover ref="migrateTakeoverRef" />
