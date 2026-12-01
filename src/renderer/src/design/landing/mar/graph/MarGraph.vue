@@ -35,6 +35,7 @@ import {
   CircleSlash,
   EyeOff,
   Trash2,
+  TriangleAlert,
   Undo2,
   X
 } from 'lucide-vue-next'
@@ -68,18 +69,36 @@ import ModelBrowser from './panels/ModelBrowser.vue'
 import WorkflowsPanel from './panels/WorkflowsPanel.vue'
 import ShortcutsPanel from './panels/ShortcutsPanel.vue'
 import TemplatesDialog from './panels/TemplatesDialog.vue'
-import MissingModelsDialog from './MissingModelsDialog.vue'
 import ModelsBanner from './ModelsBanner.vue'
 import { can } from '../../milestones'
-import { downloadFor } from '../downloads/templateDownloads'
+import {
+  cancel as cancelDownload,
+  downloadFor,
+  pause as pauseDownload,
+  resume as resumeDownload,
+  retry as retryDownload
+} from '../downloads/templateDownloads'
 import { holdsRun, modelsDownloadFor, OPENING_COPY } from '../build/openingFrom'
 import {
-  MISSING_MODELS_COPY,
   closeMissingModels,
   downloadMissingModels,
   missingModelsOn,
-  unresolvedManual
+  type MissingModels
 } from './missingModels'
+import IssuesToast from './issues/IssuesToast.vue'
+import IssuesPanel from './issues/IssuesPanel.vue'
+import {
+  ISSUES_COPY,
+  issueCount,
+  issueNodeFor,
+  modelRows,
+  nodeIssueOf,
+  openModels,
+  runErrorsOf,
+  toastCopy,
+  type CanvasIssues,
+  type ToastCopy
+} from './issues/canvasIssues'
 import SettingsDialog from './panels/SettingsDialog.vue'
 import NodeSearch from './NodeSearch.vue'
 import ScratchSearch from './ScratchSearch.vue'
@@ -1075,39 +1094,117 @@ const modelsDownload = computed(
     (missingTemplateId.value ? downloadFor(missingTemplateId.value) : undefined)
 )
 const downloadingModels = computed(() => holdsRun(modelsDownload.value))
-const waitingModels = computed(() => downloadingModels.value || missingAsBanner.value)
 const missingModels = computed(() => {
   const tab = graphTab.value
   return tab ? missingModelsOn(tab.id, shownWorkflow.value, tab.instanceId) : undefined
 })
-const missingAsBanner = computed(
-  () => can.value.library && !!missingModels.value && !missingModels.value.manual.length
+const issueSource = ref<{ workflow: string; tabId: string; missing: MissingModels }>()
+watch(
+  missingModels,
+  (m) => {
+    const tab = graphTab.value
+    if (!m || !tab) return
+    const was = issueSource.value
+    if (was && was.workflow === shownWorkflow.value && was.tabId === tab.id) return
+    issueSource.value = { workflow: shownWorkflow.value, tabId: tab.id, missing: m }
+  },
+  { immediate: true }
 )
-const missingSummary = computed(() => {
-  const m = missingModels.value
-  if (!missingAsBanner.value || !m) return undefined
-  const gb = m.models.reduce((n, x) => n + x.gb, 0)
-  return { count: m.models.length, size: `${gb.toFixed(1)} GB` }
-})
-function markMissingNodes(): void {
-  const left = unresolvedManual(shownWorkflow.value)
-  if (!left.length) return
-  const node = sNodes.find((n) => n.kind.startsWith('generate')) ?? sNodes[0]
-  if (!node) return
-  node.state = 'error'
-  node.error = MISSING_MODELS_COPY.missingOnNode(left.map((m) => m.name).join(', '))
-}
-function closeMissing(): void {
-  markMissingNodes()
-  if (graphTab.value) closeMissingModels(graphTab.value.id, shownWorkflow.value)
-}
-function downloadMissing(): void {
+const ownMissing = computed(() => {
+  const s = issueSource.value
   const tab = graphTab.value
-  const m = missingModels.value
-  markMissingNodes()
+  return s && tab && s.workflow === shownWorkflow.value && s.tabId === tab.id
+    ? s.missing
+    : undefined
+})
+const issueDownload = computed(() =>
+  ownMissing.value ? downloadFor(ownMissing.value.template.id) : undefined
+)
+const issues = computed<CanvasIssues>(() => ({
+  models: ownMissing.value
+    ? modelRows(ownMissing.value, issueNodeFor(sNodes), issueDownload.value)
+    : [],
+  errors: runErrorsOf(sNodes)
+}))
+const issuesTotal = computed(() => issueCount(issues.value))
+const modelsBlocked = computed(() => openModels(issues.value.models).length > 0)
+const waitingModels = computed(() => downloadingModels.value && !ownMissing.value)
+const issuesOpen = ref(false)
+const issueFocus = ref('')
+const toastHidden = ref(false)
+const toastKey = computed(
+  () =>
+    `${issues.value.errors.map((e) => `${e.nodeId}:${e.message}`).join('|')}#${openModels(
+      issues.value.models
+    )
+      .map((r) => `${r.name}:${r.status === 'idle' || r.status === 'manual'}`)
+      .join('|')}`
+)
+watch(toastKey, () => (toastHidden.value = false))
+const modelsReady = ref(false)
+let readyTimer: ReturnType<typeof setTimeout> | undefined
+watch(modelsBlocked, (now, was) => {
+  const tab = graphTab.value
+  if (!was || now || !ownMissing.value || !tab) return
+  closeMissingModels(tab.id, shownWorkflow.value)
+  modelsReady.value = true
+  clearTimeout(readyTimer)
+  readyTimer = setTimeout(() => (modelsReady.value = false), 2600)
+})
+onBeforeUnmount(() => clearTimeout(readyTimer))
+const issueToast = computed<ToastCopy | undefined>(() => {
+  if (issuesOpen.value) return undefined
+  if (modelsReady.value && !issues.value.errors.length)
+    return {
+      tone: 'ready',
+      title: ISSUES_COPY.readyTitle,
+      message: '',
+      canDownload: false,
+      downloadSize: ''
+    }
+  if (toastHidden.value) return undefined
+  return toastCopy(issues.value, issueDownload.value)
+})
+const nodeIssues = computed(() =>
+  Object.fromEntries(
+    sNodes.map((n) => [n.id, nodeIssueOf(n.id, issues.value, issueDownload.value)])
+  )
+)
+const runTip = computed(() => {
+  const open = openModels(issues.value.models)
+  if (!open.length) return OPENING_COPY.waitingRun
+  return open.some((r) => r.status === 'idle' || r.status === 'manual')
+    ? ISSUES_COPY.runBlocked(open.length)
+    : ISSUES_COPY.runWaiting
+})
+function openIssues(nodeId = ''): void {
+  issuesOpen.value = true
+  issueFocus.value = nodeId
+}
+function focusNode(id: string): void {
+  const n = sById.value[id]
+  if (!n) return
+  measure()
+  selection.value = [id]
+  issueFocus.value = id
+  const side = issuesOpen.value ? 356 : 0
+  view.x = (size.w - side) / 2 - (n.x + nodeWidth(n) / 2) * view.k
+  view.y = size.h / 2 - (n.y + canvasNodeHeight(n, cg.value) / 2) * view.k
+}
+function downloadIssues(): void {
+  const tab = graphTab.value
+  const m = ownMissing.value
   if (!tab || !m) return
-  if (missingAsBanner.value) missingTemplateId.value = m.template.id
+  missingTemplateId.value = m.template.id
   downloadMissingModels(tab.id, shownWorkflow.value, tab.instanceId, m.template)
+}
+function onIssueDownload(act: 'pause' | 'resume' | 'cancel' | 'retry'): void {
+  const id = ownMissing.value?.template.id
+  if (!id) return
+  if (act === 'pause') pauseDownload(id)
+  else if (act === 'resume') resumeDownload(id)
+  else if (act === 'cancel') cancelDownload(id)
+  else retryDownload(id)
 }
 startFromScratch()
 const agent = ref(false)
@@ -1223,6 +1320,7 @@ function jobSub(job: RunJob): string {
 
 function run(): void {
   runMenu.value = false
+  if (modelsBlocked.value) return openIssues()
   if (waitingModels.value) return
   runHint.value = undefined
   if (!sNodes.length) return
@@ -1779,6 +1877,8 @@ function addFromPanel(kind: NodeKind): void {
           :selected="isSel(n.id)"
           :wiring="wiring"
           :locked="lockedIds.has(n.id)"
+          :issue="nodeIssues[n.id]"
+          @issue="openIssues(n.id)"
           @set="(key, value) => setControl(n, key, value)"
           @text="(text) => setText(n, text)"
           @resume="activeJob && engine.resume(activeJob.id)"
@@ -1926,12 +2026,6 @@ function addFromPanel(kind: NodeKind): void {
       @pick="openTemplateHere"
     />
     <ModelBrowser v-else-if="dialog === 'models'" @close="dialog = ''" />
-    <MissingModelsDialog
-      v-else-if="missingModels && !missingAsBanner"
-      :missing="missingModels"
-      @close="closeMissing"
-      @download="downloadMissing"
-    />
     <SettingsDialog
       v-else-if="dialog === 'settings'"
       :cloud="onCloud"
@@ -1951,12 +2045,21 @@ function addFromPanel(kind: NodeKind): void {
     </button>
 
     <ModelsBanner
-      v-if="graphTab"
+      v-if="graphTab && !ownMissing"
       :workflow="shownWorkflow"
       :inst-id="graphTab.instanceId"
-      :missing="missingSummary"
-      :template-id="missingTemplateId"
-      @download="downloadMissing"
+    />
+    <IssuesPanel
+      v-if="issuesOpen"
+      :issues="issues"
+      :focus="issueFocus"
+      @close="issuesOpen = false"
+      @locate="focusNode"
+      @download="downloadIssues"
+      @pause="onIssueDownload('pause')"
+      @resume="onIssueDownload('resume')"
+      @cancel="onIssueDownload('cancel')"
+      @retry="onIssueDownload('retry')"
     />
     <!-- Run and what is running, as designed in ComfyUI_frontend#17679:
          the action bar (batch count, the inverted split Run, the panel
@@ -1986,38 +2089,73 @@ function addFromPanel(kind: NodeKind): void {
           </span>
         </span>
         <Tooltip
-          :key="String(waitingModels)"
-          :content="missingAsBanner ? MISSING_MODELS_COPY.downloadFirst : OPENING_COPY.waitingRun"
+          :key="`${waitingModels}${modelsBlocked}`"
+          :content="runTip"
           side="bottom"
-          :disabled="!waitingModels"
+          :disabled="!waitingModels && !modelsBlocked"
           wrap
         >
           <span
             class="mg-run-group"
-            :class="runHint && !waitingModels && 'is-hinted'"
+            :class="runHint && !waitingModels && !modelsBlocked && 'is-hinted'"
             :data-waiting="waitingModels || undefined"
+            :data-blocked="modelsBlocked || undefined"
           >
-            <button type="button" class="mg-run" :disabled="waitingModels" @click="run">
-              <Play :size="15" />Run
+            <button
+              type="button"
+              class="mg-run"
+              :disabled="waitingModels"
+              :aria-label="modelsBlocked ? `Run · ${runTip}` : undefined"
+              @click="run"
+            >
+              <TriangleAlert v-if="modelsBlocked" :size="15" class="mg-run-warn" /><Play
+                v-else
+                :size="15"
+              />Run
             </button>
             <button
               type="button"
               class="mg-run-more"
               aria-label="Run options"
               :aria-expanded="runMenu"
-              :disabled="waitingModels"
+              :disabled="waitingModels || modelsBlocked"
               @click="runMenu = !runMenu"
             >
               <ChevronDown :size="15" />
             </button>
           </span>
         </Tooltip>
-        <button type="button" class="mg-panel-btn" aria-label="Toggle the right panel">
+        <button
+          type="button"
+          class="mg-panel-btn"
+          :class="issuesOpen && 'is-on'"
+          :aria-label="issuesTotal ? ISSUES_COPY.toggleWithIssues(issuesTotal) : ISSUES_COPY.toggle"
+          :aria-pressed="issuesOpen"
+          data-panel-toggle
+          @click="issuesOpen ? (issuesOpen = false) : openIssues()"
+        >
           <PanelRight :size="17" />
+          <span
+            v-if="issuesTotal && !issuesOpen"
+            class="mg-panel-dot"
+            :class="issues.errors.length && 'is-error'"
+            aria-hidden="true"
+          />
         </button>
       </div>
+      <IssuesToast
+        v-if="issueToast"
+        :copy="issueToast"
+        @see="openIssues()"
+        @download="downloadIssues"
+        @pause="onIssueDownload('pause')"
+        @resume="onIssueDownload('resume')"
+        @retry="onIssueDownload('retry')"
+        @locate="(id) => (openIssues(id), focusNode(id))"
+        @dismiss="toastHidden = true"
+      />
       <div
-        v-if="runHint && !runMenu && !waitingModels"
+        v-if="runHint && !runMenu && !waitingModels && !modelsBlocked && !issueToast"
         class="mg-run-hint"
         role="status"
         data-run-hint
@@ -2836,6 +2974,39 @@ function addFromPanel(kind: NodeKind): void {
 :root .proto-ui.proto-ui.proto-ui .mg-panel-btn:hover {
   background: var(--mg-hover);
   color: var(--mg-text);
+}
+:root .proto-ui.proto-ui.proto-ui .mg-panel-btn {
+  position: relative;
+}
+:root .proto-ui.proto-ui.proto-ui .mg-panel-btn.is-on {
+  background: var(--mg-hover);
+  color: var(--mg-text);
+}
+.mg-panel-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-status-warning, #f5b14c);
+  box-shadow: 0 0 0 2px var(--mg-float);
+}
+.mg-panel-dot.is-error {
+  background: var(--color-status-danger, #e5484d);
+}
+.mg-run-group[data-blocked] {
+  background: color-mix(in oklch, var(--color-base-foreground) 12%, transparent);
+}
+:root .proto-ui.proto-ui.proto-ui .mg-run-group[data-blocked] button {
+  color: var(--mg-text);
+}
+:root .proto-ui.proto-ui.proto-ui .mg-run-group[data-blocked] .mg-run-more {
+  color: var(--color-muted-foreground);
+  box-shadow: inset 1px 0 0 color-mix(in oklch, var(--color-base-foreground) 10%, transparent);
+}
+.mg-run-warn {
+  color: var(--color-status-warning, #f5b14c);
 }
 
 .mg-status {

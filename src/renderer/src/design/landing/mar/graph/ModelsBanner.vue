@@ -1,23 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { CircleAlert, CircleCheck, Download, Pause } from 'lucide-vue-next'
-import { downloadFor, downloadsTray, percentOf } from '../downloads/templateDownloads'
+import { downloadsTray, percentOf } from '../downloads/templateDownloads'
 import { modelCountOf, modelsDownloadFor, OPENING_COPY } from '../build/openingFrom'
-import { MISSING_MODELS_COPY } from './missingModels'
 
-const { workflow, instId, missing, templateId } = defineProps<{
-  workflow: string
-  instId: string
-  missing?: { count: number; size: string }
-  templateId?: string
-}>()
-const emit = defineEmits<{ download: [] }>()
+const { workflow, instId } = defineProps<{ workflow: string; instId: string }>()
 
 const READY_MS = 2600
 
-const d = computed(
-  () => modelsDownloadFor(workflow, instId) ?? (templateId ? downloadFor(templateId) : undefined)
-)
+const d = computed(() => modelsDownloadFor(workflow, instId))
 const ready = ref(false)
 let readyTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -34,13 +25,13 @@ onBeforeUnmount(() => clearTimeout(readyTimer))
 
 const state = computed(() => {
   const x = d.value
-  if (!x) return missing ? 'missing' : ''
+  if (!x) return ''
   if (x.status === 'done') return ready.value ? 'ready' : ''
   return x.status
 })
 const line = computed(() => {
   const x = d.value
-  if (!x) return missing ? MISSING_MODELS_COPY.banner(missing.count, missing.size) : ''
+  if (!x) return ''
   const n = modelCountOf(x)
   if (state.value === 'ready') return OPENING_COPY.ready
   if (state.value === 'failed') return OPENING_COPY.failedBanner
@@ -67,23 +58,9 @@ function view(): void {
       <CircleCheck v-if="state === 'ready'" :size="15" class="mg-models-banner-ok" />
       <CircleAlert v-else-if="state === 'failed'" :size="15" class="text-status-danger" />
       <Pause v-else-if="state === 'paused'" :size="14" />
-      <CircleAlert v-else-if="state === 'missing'" :size="15" class="mg-models-banner-warn" />
       <Download v-else :size="15" />
       <span class="tabular-nums">{{ line }}</span>
-      <button
-        v-if="state === 'missing'"
-        type="button"
-        class="mg-models-banner-view is-primary"
-        @click="emit('download')"
-      >
-        {{ MISSING_MODELS_COPY.bannerDownload }}
-      </button>
-      <button
-        v-else-if="state !== 'ready'"
-        type="button"
-        class="mg-models-banner-view"
-        @click="view"
-      >
+      <button v-if="state !== 'ready'" type="button" class="mg-models-banner-view" @click="view">
         {{ OPENING_COPY.view }}
       </button>
       <span
@@ -124,9 +101,6 @@ function view(): void {
 .mg-models-banner.is-ready {
   padding-right: 14px;
 }
-.mg-models-banner-warn {
-  color: var(--color-status-warning, #f5b14c);
-}
 .mg-models-banner-ok {
   color: var(--color-status-success, #3fb950);
 }
@@ -140,15 +114,8 @@ function view(): void {
   font-size: 12px;
   font-weight: 500;
 }
-:root .proto-ui.proto-ui.proto-ui .mg-models-banner-view.is-primary {
-  background: var(--color-base-foreground);
-  color: var(--color-content-background);
-}
 :root .proto-ui.proto-ui.proto-ui .mg-models-banner-view:hover {
   background: color-mix(in oklch, var(--color-base-foreground) 16%, transparent);
-}
-:root .proto-ui.proto-ui.proto-ui .mg-models-banner-view.is-primary:hover {
-  background: color-mix(in oklch, var(--color-base-foreground) 88%, transparent);
 }
 .mg-models-banner-bar {
   position: absolute;

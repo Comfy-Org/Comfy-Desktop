@@ -49,7 +49,7 @@ export const EDGE_CASES: { value: EdgeCase; label: string; where: string; v3?: b
   {
     value: 'e6',
     label: 'E6 Models not downloadable',
-    where: 'ComfyUI › missing models dialog on Krea street.'
+    where: 'ComfyUI › Krea street opens with a model that needs you, listed in Issues.'
   },
   { value: 'e9', label: 'E9 Install fails', where: 'First launch › the install stops halfway.' },
   {
@@ -70,7 +70,7 @@ export const EDGE_CASES: { value: EdgeCase; label: string; where: string; v3?: b
   {
     value: 'e13',
     label: 'E13 Own workflow · missing models',
-    where: 'Library › Workflows › krea-street opens with the missing models banner.',
+    where: 'Library › Workflows › krea-street opens with a missing model, listed in Issues.',
     v3: true
   },
   {
