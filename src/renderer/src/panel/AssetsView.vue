@@ -1312,6 +1312,7 @@ function extensionOf(name: string): string {
                       :text="option.build.name"
                     />
                     <span
+                      v-if="placeSubtitle(option) !== ''"
                       class="flex h-4 min-w-0 items-center gap-1.5 text-[12px]/[16.2px] text-subtle-foreground"
                       :data-testid="`assets-place-subtitle-${option.build.id}`"
                     >

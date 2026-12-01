@@ -1368,7 +1368,11 @@ describe('AssetsView', () => {
       asset('a', 'surfer.mp4', 'video'),
       asset('b', 'forest.png', 'image')
     ])
-    const delays = () => wrapper.findAllComponents(Tooltip).map((tip) => tip.props('delayMs'))
+    const delays = () =>
+      wrapper
+        .get('[data-testid="assets-grid"]')
+        .findAllComponents(Tooltip)
+        .map((tip) => tip.props('delayMs'))
     expect(delays()).toEqual([600, 600])
 
     vi.useFakeTimers()
