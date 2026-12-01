@@ -106,7 +106,9 @@ window.addEventListener(
       tuner.open = !tuner.open
     } else if (e.key === 'Escape' && tuner.open) {
       const t = e.target as HTMLElement | null
-      if (!t?.closest('[role="listbox"], [role="menu"], [role="dialog"]')) tuner.open = false
+      const clearsSearch = t instanceof HTMLInputElement && t.type === 'search' && t.value !== ''
+      if (!clearsSearch && !t?.closest('[role="listbox"], [role="menu"], [role="dialog"]'))
+        tuner.open = false
     }
   },
   { capture: true }

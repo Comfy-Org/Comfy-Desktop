@@ -1,33 +1,67 @@
 <script setup lang="ts">
-/** UI Playground: a group's title, a dot while any of its tweaks is off
- *  its default, and a Reset for them. */
-const { title, note, changed } = defineProps<{
+import { ChevronRight } from 'lucide-vue-next'
+
+const {
+  title,
+  note,
+  count,
+  changed = 0,
+  open,
+  foldable = true
+} = defineProps<{
   title: string
   note?: string
-  changed: boolean
+  count?: number
+  changed?: number
+  open: boolean
+  foldable?: boolean
 }>()
-defineEmits<{ reset: [] }>()
+defineEmits<{ toggle: []; reset: [] }>()
 </script>
 
 <template>
-  <div class="flex h-6 items-center gap-1.5">
-    <h3 class="min-w-0 truncate text-ui font-medium text-base-foreground">
-      {{ title }}<span v-if="note" class="font-normal text-subtle-foreground"> · {{ note }}</span>
-    </h3>
-    <template v-if="changed">
-      <span
-        role="img"
-        aria-label="Changed from default"
-        title="Changed from default"
-        class="size-1.5 shrink-0 rounded-full bg-muted-foreground"
+  <div class="flex h-8 items-center gap-1">
+    <button
+      type="button"
+      :disabled="!foldable"
+      :aria-expanded="open"
+      class="-ml-1 flex min-w-0 flex-1 items-center gap-1 rounded-[5px] px-1 py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-border-focus enabled:cursor-pointer enabled:hover:text-base-foreground"
+      @click="$emit('toggle')"
+    >
+      <ChevronRight
+        v-if="foldable"
+        :size="13"
+        :class="[
+          'shrink-0 text-subtle-foreground transition-transform duration-150 motion-reduce:transition-none',
+          open && 'rotate-90'
+        ]"
+        aria-hidden="true"
       />
-      <button
-        type="button"
-        class="ml-auto shrink-0 rounded-[5px] px-1 text-ui font-normal text-subtle-foreground outline-none hover:text-base-foreground focus-visible:ring-2 focus-visible:ring-border-focus"
-        @click.prevent.stop="$emit('reset')"
+      <span
+        class="shrink-0 text-[11px] font-medium tracking-[0.06em] text-muted-foreground uppercase"
+        >{{ title }}</span
       >
-        Reset
-      </button>
-    </template>
+      <span v-if="note" class="min-w-0 truncate text-ui text-subtle-foreground">{{ note }}</span>
+      <span
+        v-if="!open && count !== undefined"
+        class="shrink-0 text-ui text-subtle-foreground tabular-nums"
+        >{{ count }}</span
+      >
+      <span
+        v-if="changed"
+        role="img"
+        :aria-label="`${changed} changed`"
+        :title="`${changed} changed`"
+        class="ml-0.5 size-1.5 shrink-0 rounded-full bg-muted-foreground"
+      />
+    </button>
+    <button
+      v-if="changed"
+      type="button"
+      class="shrink-0 rounded-[5px] px-1 text-ui text-subtle-foreground outline-none hover:text-base-foreground focus-visible:ring-2 focus-visible:ring-border-focus"
+      @click="$emit('reset')"
+    >
+      Reset
+    </button>
   </div>
 </template>

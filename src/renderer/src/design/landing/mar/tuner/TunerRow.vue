@@ -1,32 +1,59 @@
 <script setup lang="ts">
-/** UI Playground: one tweak, its label beside its control (over it with
- *  `stack`, for wide controls). It comes and goes by its height, so the
- *  rows under it slide instead of jumping. */
+import { RotateCcw } from 'lucide-vue-next'
+
 const {
   show = true,
   label,
-  stack
-} = defineProps<{ show?: boolean; label?: string; stack?: boolean }>()
+  stack,
+  changed
+} = defineProps<{ show?: boolean; label?: string; stack?: boolean; changed?: boolean }>()
+defineEmits<{ reset: [] }>()
 </script>
 
 <template>
   <Transition name="tw">
     <div v-if="show" class="tw-row">
-      <div v-if="label && !stack" class="tw-in flex items-center gap-3">
-        <span class="w-18 shrink-0 text-ui leading-tight text-subtle-foreground">{{ label }}</span>
-        <div class="flex min-w-0 flex-1 flex-col gap-1.5"><slot /></div>
-      </div>
-      <div v-else class="tw-in flex flex-col gap-1.5">
-        <span v-if="label" class="truncate text-ui text-subtle-foreground">{{ label }}</span>
-        <slot />
+      <div class="tw-in flex flex-col gap-1.5">
+        <div :class="['flex gap-3', stack ? 'flex-col gap-1.5' : 'items-center']">
+          <div
+            v-if="label"
+            :class="['flex min-w-0 items-center gap-1', stack ? 'h-5' : 'w-28 shrink-0']"
+          >
+            <span
+              :class="[
+                'min-w-0 text-ui leading-tight',
+                stack && 'truncate',
+                changed ? 'text-base-foreground' : 'text-subtle-foreground'
+              ]"
+              >{{ label }}</span
+            >
+            <button
+              v-if="changed"
+              type="button"
+              :aria-label="`Reset ${label} to default`"
+              title="Changed · click to reset"
+              class="tw-reset group grid size-5 shrink-0 place-items-center rounded-[5px] text-muted-foreground outline-none hover:bg-secondary-background hover:text-base-foreground focus-visible:ring-2 focus-visible:ring-border-focus"
+              @click="$emit('reset')"
+            >
+              <span
+                class="size-1.5 rounded-full bg-muted-foreground group-hover:hidden group-focus-visible:hidden"
+              />
+              <RotateCcw
+                :size="12"
+                class="hidden group-hover:block group-focus-visible:block"
+                aria-hidden="true"
+              />
+            </button>
+          </div>
+          <div class="flex min-w-0 flex-1 flex-col gap-1.5"><slot /></div>
+        </div>
+        <slot name="help" />
       </div>
     </div>
   </Transition>
 </template>
 
 <style scoped>
-/* Grid rows 0fr ⇄ 1fr animate the height; clipped only while it moves,
-   so focus rings show. */
 .tw-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

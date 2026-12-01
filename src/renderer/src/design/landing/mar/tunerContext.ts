@@ -302,10 +302,23 @@ export interface Tweak {
   isDefault: () => boolean
   reset: () => void
 }
-const TUNING_DEFAULTS = {
+export const TUNING_DEFAULTS: Record<string, string> = {
   radius: 'default',
   contrast: 'default'
 }
+export const LOCAL_SETUP_DEFAULTS = {
+  mode: 'off',
+  machine: 'ready',
+  cards: 'glow',
+  scope: 'next',
+  onboarding: 'oneclick',
+  after: 'ready',
+  card: 'top',
+  os: 'mac',
+  gpu: 'nvidia',
+  nodes: 'off'
+} as const
+export const SCREEN_DEFAULTS = { id: 'fit', zoom: 1, display: 'true' } as const
 const P20_DEFAULTS: Record<string, string> = {
   recent: 'cards',
   spaces: 'plain',
@@ -402,29 +415,10 @@ export const TWEAKS = {
   // proposal opens on the one-click install, as setupFlow.ts and the link do.
   localSetup: {
     isDefault: () =>
-      localSetup.mode === 'off' &&
-      localSetup.machine === 'ready' &&
-      localSetup.cards === 'glow' &&
-      localSetup.scope === 'next' &&
-      localSetup.onboarding === 'oneclick' &&
-      localSetup.after === 'ready' &&
-      localSetup.card === 'top' &&
-      localSetup.os === 'mac' &&
-      localSetup.gpu === 'nvidia' &&
-      localSetup.nodes === 'off',
-    reset: () =>
-      Object.assign(localSetup, {
-        mode: 'off',
-        machine: 'ready',
-        cards: 'glow',
-        scope: 'next',
-        onboarding: 'oneclick',
-        after: 'ready',
-        card: 'top',
-        os: 'mac',
-        gpu: 'nvidia',
-        nodes: 'off'
-      })
+      Object.entries(LOCAL_SETUP_DEFAULTS).every(
+        ([k, v]) => (localSetup as Record<string, unknown>)[k] === v
+      ),
+    reset: () => Object.assign(localSetup, LOCAL_SETUP_DEFAULTS)
   },
   look: one(marLook, 'current'),
   knobs: {
@@ -435,8 +429,11 @@ export const TWEAKS = {
     reset: resetTuning
   },
   screen: {
-    isDefault: () => screen.id === 'fit' && screen.zoom === 1 && screen.display === 'true',
-    reset: () => Object.assign(screen, { id: 'fit', zoom: 1, display: 'true' })
+    isDefault: () =>
+      screen.id === SCREEN_DEFAULTS.id &&
+      screen.zoom === SCREEN_DEFAULTS.zoom &&
+      screen.display === SCREEN_DEFAULTS.display,
+    reset: () => Object.assign(screen, SCREEN_DEFAULTS)
   },
   p20: {
     isDefault: () =>

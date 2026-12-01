@@ -17,7 +17,6 @@ const what = (label: string): string => {
 
 <template>
   <div v-if="shownPorts.length" class="flex flex-col gap-2">
-    <span class="text-ui text-subtle-foreground">Nav options</span>
     <div
       v-for="p in shownPorts"
       :key="p.key"
