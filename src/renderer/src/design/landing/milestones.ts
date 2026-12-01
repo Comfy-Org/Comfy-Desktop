@@ -118,6 +118,7 @@ export const can = computed(() => {
     lensSwitch: m >= 6 && !ONBOARDING(m) && !FUTURE_VISION(m),
     onboarding: ONBOARDING(m),
     library: LIBRARY(m),
+    nativeTemplatesOnly: LIBRARY(m),
     release: RELEASE(m),
     createOpensBuild: RELEASE(m),
     createSplit: RELEASE(m) || LIBRARY(m),

@@ -23,7 +23,7 @@ import { composerSearch } from '../composerSearch'
 import { edited, lastOutput } from '../smartSearch'
 import { buildOf, reducedMotion, useEscapeCloses } from './lookKitB'
 import AppStrip from '../../home/AppStrip.vue'
-import { FEATURED_TEMPLATES, type ArcItem } from '../../userStates/arcItems'
+import { featuredTemplates, type ArcItem } from '../../userStates/arcItems'
 import { agentStart, answer, type AgentAnswer } from './v07Agent'
 import { useCreateAgent } from './createAgent'
 import CreateAgentPanel from './CreateAgentPanel.vue'
@@ -93,7 +93,7 @@ watch(query, () => {
 const smart = computed(() => composerSearch.id !== 'simple')
 const LIST_ID = 'v15-smart-list'
 
-const templates: ArcItem[] = FEATURED_TEMPLATES
+const templates: ArcItem[] = featuredTemplates()
 
 const recents = computed<RecentRow[]>(() =>
   (can.value.catalogPages ? [] : [...allWorkflows.value])

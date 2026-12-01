@@ -11,10 +11,10 @@ import SectionHeader from '../../ui/SectionHeader.vue'
 import WorkflowCard from '../WorkflowCard.vue'
 import MarSeg from '../pages/MarSeg.vue'
 import {
-  ARC_TEMPLATES,
   FEATURED,
-  FEATURED_TEMPLATES,
   arcApps,
+  arcTemplates,
+  featuredTemplates,
   interleave,
   type ArcItem
 } from './arcItems'
@@ -40,6 +40,8 @@ const KINDS: { value: 'apps' | 'templates'; label: string }[] = [
 type Topic = 'all' | ArcItem['topic']
 const topic = ref<Topic>('all')
 const ARC_APPS = arcApps()
+const ARC_TEMPLATES = arcTemplates()
+const FEATURED_TEMPLATES = featuredTemplates()
 const EVERY = [...ARC_APPS, ...ARC_TEMPLATES]
 const TOPICS = computed(() =>
   (

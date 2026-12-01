@@ -1,5 +1,6 @@
 import { openDetail } from '../../useProto'
 import { HUB_WORKFLOWS, hubLine, workflowThumb, type HubWorkflow } from '../explore/hubWorkflows'
+import { usesNativeNodes } from '../explore/hubCatalog'
 import { EXAMPLES, runExample } from './examples'
 import { openAppPage } from '../../appFlow'
 import { can } from '../../milestones'
@@ -63,7 +64,34 @@ export const ARC_TEMPLATES: ArcItem[] = [...HUB_WORKFLOWS]
   .map(template)
 
 export const FEATURED = 12
-export const FEATURED_TEMPLATES: ArcItem[] = ARC_TEMPLATES.slice(0, FEATURED)
+
+const NATIVE_COVERS_FIRST = [
+  'video_ltx2_3_i2v',
+  'image_z_image_turbo',
+  'video_minimax_h3_i2v',
+  'image_moss_image_t2i',
+  'video_wan2_2_14B_i2v',
+  'image_qwen_image_2_1_t2i',
+  'video_ltx2_5_i2v',
+  'image_krea2_turbo_t2i',
+  'video_minimax_h3_r2v',
+  'image_qwen_image_2_1_image_edit',
+  '3d_pixal3d_trellis2_image_to_model',
+  'image_qwen_image_edit_2509'
+]
+const coverRank = (id: string): number => {
+  const i = NATIVE_COVERS_FIRST.indexOf(id)
+  return i < 0 ? NATIVE_COVERS_FIRST.length : i
+}
+
+export const NATIVE_ARC_TEMPLATES: ArcItem[] = [...HUB_WORKFLOWS]
+  .filter(usesNativeNodes)
+  .sort((a, b) => coverRank(a.id) - coverRank(b.id) || b.usage - a.usage)
+  .map(template)
+
+export const arcTemplates = (): ArcItem[] =>
+  can.value.nativeTemplatesOnly ? NATIVE_ARC_TEMPLATES : ARC_TEMPLATES
+export const featuredTemplates = (): ArcItem[] => arcTemplates().slice(0, FEATURED)
 
 /** Apps and templates taking turns, as one featured set. */
 export function interleave(a: ArcItem[], b: ArcItem[], max: number): ArcItem[] {
