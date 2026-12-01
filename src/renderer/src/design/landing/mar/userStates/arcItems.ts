@@ -1,6 +1,7 @@
 import { openDetail } from '../../useProto'
 import { HUB_WORKFLOWS, hubLine, workflowThumb, type HubWorkflow } from '../explore/hubWorkflows'
-import { usesNativeNodes } from '../explore/hubCatalog'
+import { downloadSize, usesNativeNodes, type CuratedRowId } from '../explore/hubCatalog'
+import { curatedForHome } from '../explore/curatedRows'
 import { EXAMPLES, runExample } from './examples'
 import { openAppPage } from '../../appFlow'
 import { can } from '../../milestones'
@@ -18,6 +19,7 @@ export interface ArcItem {
   /** What comes out, swept in on the front card (apps only). */
   after?: string
   focus?: [string, string]
+  size?: string
   open: () => void
 }
 
@@ -55,6 +57,7 @@ function template(w: HubWorkflow): ArcItem {
     kind: 'template',
     topic: w.media,
     src: workflowThumb(w.id),
+    size: downloadSize(w),
     open: () => openDetail('template', w.id)
   }
 }
@@ -92,6 +95,8 @@ export const NATIVE_ARC_TEMPLATES: ArcItem[] = [...HUB_WORKFLOWS]
 export const arcTemplates = (): ArcItem[] =>
   can.value.nativeTemplatesOnly ? NATIVE_ARC_TEMPLATES : ARC_TEMPLATES
 export const featuredTemplates = (): ArcItem[] => arcTemplates().slice(0, FEATURED)
+
+export const curatedTemplates = (id: CuratedRowId): ArcItem[] => curatedForHome(id).map(template)
 
 /** Apps and templates taking turns, as one featured set. */
 export function interleave(a: ArcItem[], b: ArcItem[], max: number): ArcItem[] {
