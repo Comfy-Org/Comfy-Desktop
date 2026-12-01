@@ -37,6 +37,7 @@ import { shownState } from './pageState'
 import type { MenuLine } from './menu'
 import { FAVORITES_ON } from '../favorites'
 import { can } from '../../milestones'
+import { openOwnWorkflow } from '../workflows/openOwn'
 
 /**
  * Workflows (Mar's proposal): every workflow, on this computer and in
@@ -118,7 +119,8 @@ const lib = useLibrary(workflows, shown)
 const projects = computed(() => can.value.showsProjects)
 
 function open(w: MarWorkflow): void {
-  openDetail('workflow', w.id)
+  if (can.value.library) openOwnWorkflow(w)
+  else openDetail('workflow', w.id)
 }
 function newWorkflow(): void {
   const w: MarWorkflow = {

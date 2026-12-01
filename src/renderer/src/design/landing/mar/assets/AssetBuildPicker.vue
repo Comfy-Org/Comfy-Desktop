@@ -33,6 +33,9 @@ const rows = computed<AssetBuildRow[]>(() => [
     : []),
   ...assetBuildRows.value
 ])
+const LIVE = ['running', 'launching']
+const sameName = (r: AssetBuildRow): boolean =>
+  rows.value.filter((x) => x.name === r.name).length > 1
 function pick(id: string): void {
   model.value = id
   open.value = false
@@ -69,41 +72,44 @@ function pick(id: string): void {
       <PopoverContent
         align="start"
         :side-offset="6"
-        :class="cn(floatingSurface, 'abp flex w-80 flex-col gap-0.5')"
+        :class="
+          cn(
+            floatingSurface,
+            'abp flex w-max max-w-65 min-w-(--reka-popover-trigger-width) flex-col gap-0.5'
+          )
+        "
         role="listbox"
         aria-label="Builds"
       >
-        <p
-          class="px-2.5 pt-2 pb-1.5 text-[11px] font-medium tracking-[0.08em] text-subtle-foreground uppercase"
-        >
-          Browse the assets of
-        </p>
         <button
           v-for="r in rows"
           :key="r.id"
           type="button"
           role="option"
           :aria-selected="r.id === model"
+          :title="r.sub"
           :class="
             cn(
               menuItem,
-              'abp-row h-auto w-full gap-3 py-2 text-left hover:bg-secondary-background',
+              'h-8 w-full gap-2 py-0 text-left hover:bg-secondary-background',
               r.id === model && 'bg-secondary-background'
             )
           "
           @click="pick(r.id)"
         >
-          <span class="abp-tile">
-            <Layers v-if="r.id === 'all'" :size="15" />
-            <LocationIcon v-else :kind="r.cloud ? 'cloud' : 'local'" :size="15" />
-          </span>
-          <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span class="truncate text-base-foreground">{{ r.name }}</span>
-            <span class="abp-sub">
-              <span v-if="r.status" :class="['abp-dot', `is-${r.status}`]" />{{ r.sub }}
-            </span>
-          </span>
-          <Check v-if="r.id === model" :size="14" class="shrink-0 text-base-foreground" />
+          <Layers v-if="r.id === 'all'" :size="16" class="text-subtle-foreground" />
+          <LocationIcon
+            v-else
+            :kind="r.cloud ? 'cloud' : 'local'"
+            :size="16"
+            class="shrink-0 text-subtle-foreground"
+          />
+          <span class="truncate">{{ r.name }}</span>
+          <span v-if="LIVE.includes(r.status)" :class="['abp-dot', `is-${r.status}`]" />
+          <span v-if="sameName(r)" class="shrink-0 text-subtle-foreground">{{
+            r.cloud ? 'Cloud' : 'Local'
+          }}</span>
+          <Check v-if="r.id === model" :size="14" class="ml-auto shrink-0 text-base-foreground" />
         </button>
       </PopoverContent>
     </PopoverPortal>
@@ -111,24 +117,6 @@ function pick(id: string): void {
 </template>
 
 <style>
-.abp-tile {
-  display: inline-flex;
-  width: 30px;
-  height: 30px;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  border-radius: 8px;
-  background: color-mix(in oklch, var(--color-base-foreground) 7%, transparent);
-  color: var(--color-muted-foreground);
-}
-.abp-sub {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--color-subtle-foreground);
-  font-size: 12px;
-}
 .abp-dot {
   width: 6px;
   height: 6px;

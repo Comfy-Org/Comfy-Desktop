@@ -122,7 +122,7 @@ const count = computed(() => Math.min(ROW_SLOTS, filled.value + (newTile.value ?
       v-if="can.onboarding"
       title="Builds"
       link-tip="All builds"
-      :see-all="can.v1 ? 'All builds' : ''"
+      :see-all="can.v1 ? 'All builds' : can.library ? 'See all' : ''"
       add-label="New build"
       add-anchor="new-build"
       :add="addButton"

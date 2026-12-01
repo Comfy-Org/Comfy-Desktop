@@ -62,6 +62,7 @@ import { mock } from './assets/mock'
 import { recentsCover } from './cover'
 import MarHomeTour from './homeTour/MarHomeTour.vue'
 import HomeSectionHeader from './HomeSectionHeader.vue'
+import { openOwnWorkflow } from './workflows/openOwn'
 import NewWorkflowTile from './NewWorkflowTile.vue'
 import {
   openCreate,
@@ -207,9 +208,11 @@ const recent = computed<Recent[]>(() =>
         when: w.modified,
         age: w.age,
         open: () =>
-          can.value.onboarding && env
-            ? openInNewTab(env, w.name.replace(/\.json$/, ''))
-            : openDetail('workflow', w.id)
+          can.value.library
+            ? openOwnWorkflow(w)
+            : can.value.onboarding && env
+              ? openInNewTab(env, w.name.replace(/\.json$/, ''))
+              : openDetail('workflow', w.id)
       }
     }),
     // With the own workflows (Recents & Assets), the apps used lately mix in.
@@ -328,10 +331,9 @@ const flowSections = computed(() =>
           <HomeSectionHeader
             title="Recently used"
             link-tip="All workflows"
+            see-all="See all"
             add-label="New workflow"
-            :add="recentHasRoom ? 'never' : 'always'"
             @open="go('workflows')"
-            @add="openCreate()"
           />
           <FilmstripRow v-if="p20.recent === 'filmstrip'" />
           <TableRow v-else-if="p20.recent === 'table'" />

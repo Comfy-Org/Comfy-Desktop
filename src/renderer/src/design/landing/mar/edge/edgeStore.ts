@@ -13,8 +13,12 @@ export type EdgeCase =
   | 'e10'
   | 'e11'
   | 'e12'
+  | 'e13'
+  | 'e14'
+  | 'e15'
+  | 'e16'
 
-export const EDGE_CASES: { value: EdgeCase; label: string; where: string }[] = [
+export const EDGE_CASES: { value: EdgeCase; label: string; where: string; v3?: boolean }[] = [
   { value: 'off', label: 'Off', where: '' },
   {
     value: 'e1',
@@ -62,6 +66,30 @@ export const EDGE_CASES: { value: EdgeCase; label: string; where: string }[] = [
     value: 'e12',
     label: 'E12 Login fails',
     where: 'Home › the login banner after a rejected login.'
+  },
+  {
+    value: 'e13',
+    label: 'E13 Own workflow · missing models',
+    where: 'Library › Workflows › krea-street opens with the missing models banner.',
+    v3: true
+  },
+  {
+    value: 'e14',
+    label: 'E14 Own workflow · build removed',
+    where: 'Library › Workflows › hero-shot-v4, its build is gone: pick another.',
+    v3: true
+  },
+  {
+    value: 'e15',
+    label: 'E15 Own workflow · needs newer ComfyUI',
+    where: 'Library › Workflows › hero-shot-v4 needs a newer ComfyUI than My Local 1.',
+    v3: true
+  },
+  {
+    value: 'e16',
+    label: 'E16 Own workflow · Cloud while offline',
+    where: 'Library › Workflows › terraces-i2v-cloud while offline.',
+    v3: true
   }
 ]
 

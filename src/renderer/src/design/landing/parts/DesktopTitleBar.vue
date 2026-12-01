@@ -54,7 +54,15 @@ import MarDownloadsMenu from '../mar/shell/MarDownloadsMenu.vue'
       </button>
     </template>
     <span class="ml-auto flex items-center gap-3.5 text-muted-foreground">
-      <Bell :size="15" />
+      <button
+        type="button"
+        class="inline-flex size-7 items-center justify-center rounded-control hover:bg-secondary-background hover:text-base-foreground"
+        aria-label="News"
+        title="News"
+        @click="toast('News: the announcement opens here')"
+      >
+        <Bell :size="15" />
+      </button>
       <MarDownloadsMenu v-if="can.builds" />
       <ArrowDownToLine v-else :size="15" />
       <MarTitleMenu v-if="can.builds" />
