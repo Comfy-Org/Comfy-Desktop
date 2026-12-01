@@ -165,7 +165,7 @@ watch(
     <div class="proto-ui relative flex h-full min-h-0 flex-1 flex-col">
       <DesktopTitleBar v-if="standalone" />
       <div v-if="proto.milestone === 0" class="m-auto max-w-80 text-center text-muted-foreground">
-        V1 is Desktop's first launch, the dashboard it shipped with. Open the prototype in the app
+        The classic dashboard is Desktop as it first shipped (v1.1). Open the prototype in the app
         to see it.
       </div>
       <ClassicDashboard v-else-if="!can.builds" />

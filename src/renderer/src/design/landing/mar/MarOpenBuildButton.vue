@@ -23,8 +23,15 @@ import MarSplitButton from './pages/MarSplitButton.vue'
 const {
   target,
   label = 'Open ComfyUI',
-  icon
-} = defineProps<{ target: ProtoInstance; label?: string; icon?: Component }>()
+  icon,
+  pickOnly = false
+} = defineProps<{ target: ProtoInstance; label?: string; icon?: Component; pickOnly?: boolean }>()
+const emit = defineEmits<{ pick: [build: ProtoInstance] }>()
+
+function choose(i: ProtoInstance): void {
+  if (pickOnly) emit('pick', i)
+  else hostActions.launch(i)
+}
 
 const kind = (i: ProtoInstance): 'cloud' | 'local' => (i.kind === 'cloud' ? 'cloud' : 'local')
 const blocked = (i: ProtoInstance): string | undefined =>
@@ -62,7 +69,7 @@ const row = cn(
             :value="i.id"
             :disabled="blocked(i) !== undefined"
             :class="row"
-            @select="hostActions.launch(i)"
+            @select="choose(i)"
           >
             <span class="relative flex shrink-0">
               <LocationIcon :kind="kind(i)" :size="14" />

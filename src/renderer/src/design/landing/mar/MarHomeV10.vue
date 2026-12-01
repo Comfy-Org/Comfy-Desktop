@@ -44,7 +44,9 @@ import CreateMenu from './CreateMenu.vue'
 import WorkflowCard from './WorkflowCard.vue'
 import { active as parts } from './marParts'
 import { allWorkflows } from '../gallery'
+import MarOpenBuildButton from './MarOpenBuildButton.vue'
 import {
+  activeInstance,
   go,
   hostActions,
   instanceById,
@@ -116,6 +118,10 @@ const firstRun = computed(() => firstTime.value && noLocal.value)
 // first build.
 const gated = computed(() => installPending.value && !homeOpen.value && !cardInBuilds.value)
 const builds = computed(() => recentInstances.value.slice(0, 3))
+const pickedOpenId = ref('')
+const openTarget = computed(
+  () => recentInstances.value.find((i) => i.id === pickedOpenId.value) ?? activeInstance.value
+)
 // The top keeps the same room whether or not a build is installing: the
 // Home never changes height between states.
 const tight = computed(() => parts.value.top === 'tight')
@@ -242,6 +248,12 @@ const recentsHidden = computed(() => can.value.catalogPages)
     <!-- Open ComfyUI comes back with the build; the top card carries it
          while it is there, the Builds card does not. -->
     <CreateMenu v-if="!can.onboarding && !installPending && (!flow.ready || cardInBuilds)" />
+    <MarOpenBuildButton
+      v-if="can.v1 && openTarget && !installPending"
+      :target="openTarget"
+      pick-only
+      @pick="pickedOpenId = $event.id"
+    />
   </div>
   <div
     ref="homeEl"

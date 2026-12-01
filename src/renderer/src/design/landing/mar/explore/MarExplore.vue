@@ -56,7 +56,7 @@ const tab = ref<Tab>(
       ? exploreStart.value === 'apps'
         ? 'apps'
         : 'examples'
-      : (exploreStart.value ?? 'apps'))
+      : (exploreStart.value ?? (can.value.library ? 'templates' : 'apps')))
 )
 exploreStart.value = null
 const type = ref('all')
@@ -78,13 +78,18 @@ const TABS: { value: Tab; label: string; count: number; icon?: Component }[] = a
       ...(library ? [{ value: 'mine' as const, label: 'My apps', count: 0, icon: UserRound }] : [])
     ]
   : [
+      ...(can.value.library
+        ? [{ value: 'templates' as const, label: 'Workflows', count: HUB_WORKFLOWS.length }]
+        : []),
       {
         value: 'apps',
         label: 'Apps',
         count: APPS_COUNT
       },
       // No icons on Explore's tabs: the names say it.
-      { value: 'templates', label: 'Workflows', count: HUB_WORKFLOWS.length },
+      ...(can.value.library
+        ? []
+        : [{ value: 'templates' as const, label: 'Workflows', count: HUB_WORKFLOWS.length }]),
       // Models and Tutorials come with Learn (Milestone 3 is the Hub's apps
       // and templates only).
       ...(can.value.learn && !can.value.onboarding

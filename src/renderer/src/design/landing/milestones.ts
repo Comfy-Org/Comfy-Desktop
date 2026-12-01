@@ -46,9 +46,10 @@ import { appsProto } from './appFlow'
 const OTHER_VERSIONS = 'Other versions'
 
 export const MILESTONES = [
-  { value: '0', label: 'V1 · First launch' },
+  { value: '8.3', label: 'V1 · First launch (Nov 27)' },
   { value: '8.4', label: "V2 · Today's release" },
   { value: '8.6', label: 'V3 · Next' },
+  { value: '0', label: 'Classic dashboard (v1.1)', group: OTHER_VERSIONS },
   { value: '1', label: '1 · Design system', group: OTHER_VERSIONS },
   { value: '2', label: '2 · Builds · MVP (Milestone 1)', group: OTHER_VERSIONS },
   { value: '3', label: '3 · Breadcrumb', group: OTHER_VERSIONS },
@@ -81,8 +82,9 @@ watch(
   (m) => sessionStorage.setItem(MILESTONE_KEY, String(m))
 )
 
-const ONBOARDING = (m: number): boolean => m === 8.4 || m === 8.5 || m === 8.6
-const RELEASE = (m: number): boolean => m === 8.4
+const FIRST_LAUNCH = (m: number): boolean => m === 8.3
+const ONBOARDING = (m: number): boolean => FIRST_LAUNCH(m) || m === 8.4 || m === 8.5 || m === 8.6
+const RELEASE = (m: number): boolean => FIRST_LAUNCH(m) || m === 8.4
 const LIBRARY = (m: number): boolean => m === 8.6
 
 /** What the current milestone has. */
@@ -112,6 +114,7 @@ export const can = computed(() => {
     onboarding: ONBOARDING(m),
     library: LIBRARY(m),
     release: RELEASE(m),
+    v1: FIRST_LAUNCH(m),
     catalogPages: ONBOARDING(m) && !LIBRARY(m),
     oneWindow: m >= 7,
     projects: m >= 8,

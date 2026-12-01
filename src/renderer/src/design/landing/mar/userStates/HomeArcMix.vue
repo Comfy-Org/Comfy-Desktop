@@ -79,6 +79,11 @@ const twoRows = computed(
   () => exploreTabs.value && can.value.onboarding && exploreRows.id === 'rows'
 )
 const FEATURED_APPS = ARC_APPS.slice(0, FEATURED)
+const releaseArc = computed(() =>
+  can.value.v1 || kind.value === 'apps'
+    ? { on: 'apps' as const, items: FEATURED_APPS, label: 'See all apps' }
+    : { on: 'templates' as const, items: ARC_TEMPLATES.slice(0, FEATURED), label: '' }
+)
 
 const allLabel = computed(() => {
   if (exploreTabs.value) return ''
@@ -179,17 +184,23 @@ function scrollRow(by: number): void {
 
 <template>
   <div v-if="can.release" class="mar-arcmix">
-    <HomeLoadFailed v-if="offline" kind="apps" />
-    <AppStrip
-      v-else
-      :items="FEATURED_APPS"
-      all-label=""
-      title="Apps"
-      heading="Apps"
-      corner
-      data-home-tour="apps-carousel"
-      @heading="seeAll('apps')"
-    />
+    <div v-if="!can.v1" class="mar-arcmix-picker">
+      <MarSeg v-model="kind" :options="KINDS" label="Show" />
+    </div>
+    <div
+      class="mar-arcmix-stage"
+      :data-home-tour="releaseArc.on === 'apps' ? 'apps-carousel' : undefined"
+    >
+      <HomeLoadFailed v-if="offline" :kind="releaseArc.on === 'apps' ? 'apps' : 'workflows'" />
+      <ExampleArc
+        v-else
+        :key="releaseArc.on"
+        :items="releaseArc.items"
+        :all-label="releaseArc.label"
+        full
+        @all="seeAll('apps')"
+      />
+    </div>
   </div>
   <div v-else-if="twoRows" class="mar-arcmix mar-arcmix-rows">
     <HomeLoadFailed v-if="offline" kind="workflows" />
