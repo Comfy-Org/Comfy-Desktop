@@ -3,7 +3,8 @@ import { Check, Download } from 'lucide-vue-next'
 import { instanceById } from '../../../useProto'
 import type { ProjectWorkflow } from '../../../gallery'
 import { mock } from '../../assets/mock'
-import { HUB_WORKFLOWS, hubById, type HubUseCase } from '../../explore/hubWorkflows'
+import { hubById, type HubUseCase } from '../../explore/hubWorkflows'
+import { hubCatalog } from '../../explore/hubCatalog'
 import { NODE_TYPES, type NodeKind } from '../../graph/canvasData'
 import { closeCreate } from '../createScreen'
 import { TEMPLATE_OUTPUTS } from '../../templateModal/templateOutputs'
@@ -166,7 +167,8 @@ const VIDEO_SLOTS = [
 
 export function startersFor(cases: HubUseCase[], max = 8, offset = 0): Starter[] {
   let v = offset
-  return HUB_WORKFLOWS.filter((w) => cases.includes(w.useCase))
+  return hubCatalog()
+    .filter((w) => cases.includes(w.useCase))
     .sort((a, b) => b.usage - a.usage)
     .slice(0, max)
     .map((w) =>

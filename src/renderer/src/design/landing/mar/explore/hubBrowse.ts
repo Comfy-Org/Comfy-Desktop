@@ -160,7 +160,20 @@ export const TEMPLATE_SORTS = [
   { value: 'alphabetical', label: 'A → Z' }
 ]
 const RELEVANCE = { value: 'relevance', label: 'Relevance' }
-const BROWSE_DEFAULT_SORT = 'newest'
+const NOT_TASKS = new Set([
+  'API',
+  'Int8',
+  'LoRA',
+  'ControlNet',
+  'Image',
+  'Video',
+  'Audio',
+  'Music',
+  '3D',
+  'Portrait'
+])
+const taskTags = (w: HubWorkflow): string[] => hubTags(w).filter((t) => !NOT_TASKS.has(t))
+const BROWSE_DEFAULT_SORT = 'popular'
 const SEARCH_DEFAULT_SORT = 'popular'
 
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -263,14 +276,14 @@ export function useTemplateFilters(
   const sorts = computed(() => (searching.value ? [RELEVANCE, ...TEMPLATE_SORTS] : TEMPLATE_SORTS))
 
   const MODELS = [...new Set(catalog.flatMap(hubModels))].sort()
-  const TASKS = [...new Set(catalog.flatMap(hubTags))].sort()
+  const TASKS = [...new Set(catalog.flatMap(taskTags))].sort()
 
   const searched = computed(() => templateSearched(query.value, catalog))
   const pick = (picked: string[], of: string[]): boolean =>
     !picked.length || picked.some((v) => of.includes(v))
   const passes = (w: HubWorkflow, skip?: 'model' | 'task'): boolean =>
     (skip === 'model' || pick(models.value, hubModels(w))) &&
-    (skip === 'task' || pick(tasks.value, hubTags(w)))
+    (skip === 'task' || pick(tasks.value, taskTags(w)))
 
   const list = computed(() =>
     sorted(
@@ -287,7 +300,7 @@ export function useTemplateFilters(
     )
     const byTask = countBy(
       searched.value.filter((w) => passes(w, 'task')),
-      hubTags
+      taskTags
     )
     return [
       {

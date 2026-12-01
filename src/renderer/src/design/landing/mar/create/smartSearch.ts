@@ -5,7 +5,8 @@ import { can } from '../../milestones'
 import { thumb } from '../../mock'
 import { activeInstance, proto } from '../../useProto'
 import { MOCK } from '../assets/mock'
-import { HUB_WORKFLOWS, hubById, type HubWorkflow } from '../explore/hubWorkflows'
+import { hubById, type HubWorkflow } from '../explore/hubWorkflows'
+import { hubCatalog } from '../explore/hubCatalog'
 import { match } from '../search/match'
 import { firstResultFor, fmtDuration } from '../templateModal/firstResult'
 import { fmtGb, targetFor, totalGb } from '../templateModal/templateData'
@@ -344,14 +345,14 @@ function cardOf(w: HubWorkflow, rank: number, calibrated: number | null): Templa
   }
 }
 
-const FAMILIES = [...new Set(HUB_WORKFLOWS.map((w) => w.family))]
+const families = (): string[] => [...new Set(hubCatalog().map((w) => w.family))]
 
 const partsOf = (family: string): string[] => family.toLowerCase().split(/[\s-]+/)
 
 function modelNames(q: Query): string[] | null {
   if (!q.tokens.length || q.words >= LONG) return null
   const words = new Set(`${q.raw.toLowerCase()} ${q.phrase}`.split(/[^a-z0-9.]+/).filter(Boolean))
-  const named = FAMILIES.filter((f) => {
+  const named = families().filter((f) => {
     const parts = partsOf(f)
     return (parts[0]!.length > 2 ? parts.slice(0, 1) : parts).every((p) => words.has(p))
   })
@@ -377,13 +378,16 @@ const byFit = (a: TemplateCard, b: TemplateCard): number =>
   (b.calibrated ?? 0) - (a.calibrated ?? 0) || b.score - a.score
 
 function lookup(names: string[]): Pick<SmartAnswer, 'cards' | 'alsoTry'> {
-  const own = HUB_WORKFLOWS.filter((w) => names.includes(w.family))
+  const own = hubCatalog()
+    .filter((w) => names.includes(w.family))
     .map((w) => cardOf(w, 0, null))
     .sort((a, b) => b.score - a.score)
   const said = names.map((n) => n.toLowerCase())
-  const also = HUB_WORKFLOWS.filter(
-    (w) => !names.includes(w.family) && said.some((n) => wholeWord(w.description.toLowerCase(), n))
-  )
+  const also = hubCatalog()
+    .filter(
+      (w) =>
+        !names.includes(w.family) && said.some((n) => wholeWord(w.description.toLowerCase(), n))
+    )
     .map((w) => ({ ...cardOf(w, 0, null), kind: 'also' as const, weak: true }))
     .slice(0, ALSO_CAP)
   const order: CardKind[] = ['run', 'download', 'more']
@@ -392,12 +396,14 @@ function lookup(names: string[]): Pick<SmartAnswer, 'cards' | 'alsoTry'> {
 }
 
 function ranked(q: Query): Pick<SmartAnswer, 'cards' | 'alsoTry'> {
-  const all = HUB_WORKFLOWS.flatMap((w): TemplateCard[] => {
-    const takes = takesOf(w)
-    const hay = `${w.title} ${w.useCase} ${w.family} ${w.media} ${w.description}`.toLowerCase()
-    const m = score(q, w.title, hay, takes)
-    return m ? [cardOf(w, m.score, calibrate(m, q))] : []
-  }).filter((c) => (c.calibrated ?? 0) >= WEAK_MATCH_FLOOR)
+  const all = hubCatalog()
+    .flatMap((w): TemplateCard[] => {
+      const takes = takesOf(w)
+      const hay = `${w.title} ${w.useCase} ${w.family} ${w.media} ${w.description}`.toLowerCase()
+      const m = score(q, w.title, hay, takes)
+      return m ? [cardOf(w, m.score, calibrate(m, q))] : []
+    })
+    .filter((c) => (c.calibrated ?? 0) >= WEAK_MATCH_FLOOR)
   const run = all.filter((c) => c.kind === 'run').sort(byFit)
   const download = all.filter((c) => c.kind === 'download').sort(byFit)
   const more = all.filter((c) => c.kind === 'more').sort(byFit)
