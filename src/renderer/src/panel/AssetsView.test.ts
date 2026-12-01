@@ -312,6 +312,31 @@ function clickTwice(element: Element): void {
 }
 
 describe('AssetsView', () => {
+  it('shows the full name of a build cut off in the picker, and no tooltip when it fits', async () => {
+    const long = 'ComfyUI 0.3.68 Video Lab (nightly)'
+    const wrapper = await mountAssets([], {
+      builds: [localBuild('long', long), localBuild('short', 'Lab')],
+      installationId: 'long'
+    })
+    await openBuildPicker(wrapper)
+    const nameOf = (id: string) =>
+      document.querySelector(`[data-testid="assets-build-${id}"] .tooltip-wrap`)!
+    const hover = async (id: string) => {
+      nameOf(id).dispatchEvent(
+        new PointerEvent('pointerenter', { pointerType: 'mouse', buttons: 0 })
+      )
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      await flushPromises()
+    }
+
+    await hover('short')
+    expect(document.querySelector('.tooltip-bubble'), 'a name that fits has no tooltip').toBeNull()
+
+    await hover('long')
+    expect(document.querySelector('.tooltip-bubble')?.textContent).toContain(long)
+    wrapper.unmount()
+  })
+
   it('shows each file name and its details under the card by default', async () => {
     const wrapper = await mountAssets([asset('a', 'forest.png', 'image', { sizeBytes: 2048 })])
 

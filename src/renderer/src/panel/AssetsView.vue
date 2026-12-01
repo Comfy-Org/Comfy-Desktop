@@ -42,6 +42,7 @@ import EmptyState from '../components/ui/EmptyState.vue'
 import { shortcutBelongsToOverlay } from '../lib/pageShortcuts'
 import ContextMenu from '../components/ContextMenu.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
+import TruncatedText from '../components/TruncatedText.vue'
 import Tooltip from '../components/ui/Tooltip.vue'
 import BasePagination from '../components/ui/BasePagination.vue'
 import OutputDetailDialog from './OutputDetailDialog.vue'
@@ -1268,7 +1269,7 @@ function extensionOf(name: string): string {
                 class="shrink-0 text-muted-foreground"
                 aria-hidden="true"
               />
-              <span class="truncate">{{ selectedBuild.build.name }}</span>
+              <TruncatedText class="min-w-0" :text="selectedBuild.build.name" />
               <ChevronDown :size="13" class="shrink-0 text-muted-foreground" aria-hidden="true" />
             </button>
           </template>
@@ -1306,9 +1307,10 @@ function extensionOf(name: string): string {
                     <component :is="option.cloud ? Cloud : Folder" :size="15" aria-hidden="true" />
                   </span>
                   <span class="flex min-w-0 flex-1 flex-col text-left">
-                    <span class="truncate text-[13px]/5 text-foreground">{{
-                      option.build.name
-                    }}</span>
+                    <TruncatedText
+                      class="min-w-0 text-[13px]/5 text-foreground"
+                      :text="option.build.name"
+                    />
                     <span
                       class="flex h-4 min-w-0 items-center gap-1.5 text-[12px]/[16.2px] text-subtle-foreground"
                       :data-testid="`assets-place-subtitle-${option.build.id}`"
