@@ -10,13 +10,15 @@ import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
 import { useProgressStore } from '../stores/progressStore'
 import { useAuthStore } from '../stores/authStore'
 import { useSessionStore } from '../stores/sessionStore'
-import type { AppCard, Installation } from '../types/ipc'
+import type { AppCard, Installation, TemplateSearchResponse } from '../types/ipc'
 
 vi.mock('../../../shared/catalogWorkflows', () => ({ catalogWorkflowsEnabled: () => true }))
 
 const listApps = vi.fn<() => Promise<AppCard[]>>()
 const getInstallations = vi.fn<() => Promise<Installation[]>>()
 const getAuthStatus = vi.fn<() => Promise<{ signedIn: boolean }>>()
+const searchTemplates = vi.fn()
+const openTemplateInBuild = vi.fn()
 
 function app(id: string, title: string): AppCard {
   return { id, title, description: '', covers: [] }
@@ -80,6 +82,8 @@ beforeEach(() => {
   ;(window as unknown as { api: unknown }).api = {
     listApps,
     listHomeWorkflows: vi.fn().mockResolvedValue([]),
+    searchTemplates,
+    openTemplateInBuild,
     getInstallations,
     onInstallationsChanged: vi.fn(() => () => {}),
     onInstallationsVersionsUpdated: vi.fn(() => () => {}),
@@ -1081,5 +1085,163 @@ describe('Home build whose install failed', () => {
 
     expect(viewLogs).not.toHaveBeenCalled()
     expect(openBuild).toHaveBeenCalledWith(expect.objectContaining({ id: 'failed' }))
+  })
+})
+
+function posterAnswer(): TemplateSearchResponse {
+  return {
+    kind: 'result',
+    result: {
+      answer: 'templates',
+      results: [
+        {
+          templateId: 'poster_template',
+          title: 'Poster',
+          thumbnailUrl: null,
+          category: null,
+          partner: false,
+          needsDownload: false,
+          needsAgreement: false,
+          needs: [],
+          fit: 0.9,
+          best: true,
+          nearMatch: false,
+          downloadBytes: null
+        }
+      ],
+      alsoTry: [],
+      lookup: false,
+      dataVersion: '2.3.0',
+      partnerSwitch: false,
+      partnersShown: true
+    }
+  }
+}
+
+describe('Home template search', () => {
+  beforeEach(() => {
+    Object.assign(window.api, {
+      getSetting: vi.fn(async (key: string) =>
+        key === 'templateSearchEnabled' ? true : undefined
+      ),
+      prepareTemplateSearch: vi.fn().mockResolvedValue({ kind: 'ready' }),
+      downloadTemplateSearch: vi.fn().mockResolvedValue(undefined),
+      onTemplateSearchAvailability: vi.fn(() => () => {})
+    })
+    searchTemplates.mockResolvedValue(posterAnswer())
+  })
+
+  async function searchAndPick(wrapper: VueWrapper) {
+    const input = wrapper.get('[data-testid="home-template-search-input"]')
+    await input.setValue('a poster for a bake sale')
+    await input.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    await input.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+  }
+
+  it('stays hidden unless template search is switched on', async () => {
+    Object.assign(window.api, { getSetting: vi.fn().mockResolvedValue(undefined) })
+    const wrapper = await openHome()
+    expect(wrapper.find('[data-testid="home-template-search"]').exists()).toBe(false)
+  })
+
+  it('shows the results in place of the apps while the bar has a request, and the apps again once it is cleared', async () => {
+    getInstallations.mockResolvedValue([RUNNING])
+    const wrapper = await openHome()
+    const apps = () => wrapper.get('section[aria-label]').element as HTMLElement
+    const input = wrapper.get('[data-testid="home-template-search-input"]')
+    expect(apps().style.display).not.toBe('none')
+
+    await input.setValue('a poster for a bake sale')
+    await input.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="home-template-search-results"]').exists()).toBe(true)
+    expect(apps().style.display).toBe('none')
+    expect(wrapper.get('[data-testid="home-builds"]').isVisible()).toBe(true)
+
+    await input.setValue('')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="home-template-search-results"]').exists()).toBe(false)
+    expect(apps().style.display).not.toBe('none')
+  })
+
+  it('shows the search bar under the title', async () => {
+    const wrapper = await openHome()
+    const search = wrapper.get('[data-testid="home-template-search"]')
+    const title = wrapper.get('h1')
+    expect(
+      title.element.compareDocumentPosition(search.element) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
+
+  it('searches for and runs a template in the local build Home opens, and opens that build', async () => {
+    getInstallations.mockResolvedValue([CLOUD, RUNNING, OLDEST])
+    openTemplateInBuild.mockResolvedValue('launch')
+    const wrapper = await openHome()
+    await searchAndPick(wrapper)
+
+    expect(searchTemplates).toHaveBeenCalledWith('a poster for a bake sale', 'running')
+    expect(openTemplateInBuild).toHaveBeenCalledWith('running', 'poster_template')
+    expect(wrapper.emitted('pick')).toEqual([[expect.objectContaining({ id: 'running' })]])
+  })
+
+  it('uses the most recent local build when Home would open Comfy Cloud', async () => {
+    const recentCloud = { ...CLOUD, lastLaunchedAt: 900 }
+    getInstallations.mockResolvedValue([OLDEST, recentCloud, RUNNING])
+    openTemplateInBuild.mockResolvedValue('launch')
+    const wrapper = await openHome()
+    await searchAndPick(wrapper)
+
+    expect(searchTemplates).toHaveBeenCalledWith('a poster for a bake sale', 'running')
+    expect(openTemplateInBuild).toHaveBeenCalledWith('running', 'poster_template')
+  })
+
+  it('does not open a build the template was refused by', async () => {
+    getInstallations.mockResolvedValue([RUNNING])
+    openTemplateInBuild.mockResolvedValue('refused')
+    const wrapper = await openHome()
+    await searchAndPick(wrapper)
+    expect(wrapper.emitted('pick')).toBeUndefined()
+  })
+
+  it('brings the build forward when the template opened in it straight away', async () => {
+    getInstallations.mockResolvedValue([RUNNING])
+    openTemplateInBuild.mockResolvedValue('opened')
+    const wrapper = await openHome()
+    await searchAndPick(wrapper)
+    expect(wrapper.emitted('pick')).toEqual([[expect.objectContaining({ id: 'running' })]])
+  })
+
+  it.each(['console', 'external'])(
+    'passes over builds that are not local, or that start in %s mode',
+    async (launchMode) => {
+      const remote = { ...NEWEST, sourceCategory: 'remote', lastLaunchedAt: 900 }
+      const windowless = { ...RUNNING, launchMode }
+      getInstallations.mockResolvedValue([remote, windowless, OLDEST])
+      openTemplateInBuild.mockResolvedValue('launch')
+      const wrapper = await openHome()
+      await searchAndPick(wrapper)
+      expect(searchTemplates).toHaveBeenCalledWith('a poster for a bake sale', 'oldest')
+    }
+  )
+
+  it('passes over a local build that is marked broken', async () => {
+    const broken = { ...RUNNING, statusTag: { style: 'danger', label: 'Broken' } }
+    getInstallations.mockResolvedValue([{ ...CLOUD, lastLaunchedAt: 900 }, broken, OLDEST])
+    openTemplateInBuild.mockResolvedValue('launch')
+    const wrapper = await openHome()
+    await searchAndPick(wrapper)
+    expect(searchTemplates).toHaveBeenCalledWith('a poster for a bake sale', 'oldest')
+  })
+
+  it('says a template could not be opened when there is only Comfy Cloud', async () => {
+    getInstallations.mockResolvedValue([CLOUD])
+    const wrapper = await openHome()
+    await searchAndPick(wrapper)
+
+    expect(searchTemplates).toHaveBeenCalledWith('a poster for a bake sale', '')
+    expect(openTemplateInBuild).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="home-template-search-open-failed"]').exists()).toBe(true)
   })
 })
