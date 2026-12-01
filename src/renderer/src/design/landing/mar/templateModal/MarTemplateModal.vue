@@ -101,7 +101,9 @@ import {
   cancel as cancelDownload,
   diskFull,
   downloadFor,
+  modelDownloadFor,
   percentOf,
+  retry as retryDownload,
   startDownload,
   startModelDownload
 } from '../downloads/templateDownloads'
@@ -1064,7 +1066,7 @@ const mainAbout = computed(() =>
 const m3Inputs = computed(() =>
   template.value && !saved.value ? inputRowsFor(template.value, media.value) : []
 )
-const m3Mark = computed<Exclude<ModelMark, 'downloading'>>(() => {
+const m3Mark = computed<Exclude<ModelMark, 'downloading' | 'stopped'>>(() => {
   const m = modelState.value
   if (m === 'here') return 'installed'
   if (m === 'cloud') return 'cloud'
@@ -1093,7 +1095,7 @@ const m3Note = computed(() => {
     return 'Opens now. Missing models download from the canvas.'
   return ''
 })
-const M3_SHORT_MAX = 48
+const M3_SHORT_MAX = 110
 const M3_FIX_SHORT: Record<IssueFix, string> = {
   retry: 'Try again',
   cloud: 'Use Cloud',
@@ -1104,7 +1106,27 @@ function m3IssueShort(s: Target, text: string): string {
   return text.length <= M3_SHORT_MAX ? text : firstSentence(text)
 }
 const M3_QUIET: Target['state'][] = ['download', 'gated', 'running', 'ready', 'cloud']
+function m3StoppedIssue(): M3Issue | undefined {
+  const d = m3Download.value
+  if (!d || (d.status !== 'failed' && d.status !== 'paused')) return undefined
+  const paused = d.status === 'paused'
+  const disk = d.status === 'failed' && Boolean(d.disk)
+  return {
+    tone: 'warn',
+    text: d.error || (paused ? 'The download is paused.' : 'The download stopped.'),
+    short: [
+      disk ? 'Not enough disk space' : `Download ${paused ? 'paused' : 'stopped'}`,
+      percentOf(d) > 0 ? `at ${percentOf(d)}%` : ''
+    ]
+      .filter(Boolean)
+      .join(disk ? ' · stopped ' : ' '),
+    fix: paused ? 'Resume download' : 'Try the download again',
+    fixShort: paused ? 'Resume' : 'Try again'
+  }
+}
 const m3Issue = computed<M3Issue | undefined>(() => {
+  const stopped = m3StoppedIssue()
+  if (stopped) return stopped
   const r = runIssue.value
   const s = shown.value
   if (!r || !s || r.tone === 'ok' || M3_QUIET.includes(s.state)) return undefined
@@ -1192,7 +1214,15 @@ function m3Primary(): void {
   else m3Open()
 }
 function m3Fix(): void {
-  if (cardFix.value) runFix(cardFix.value)
+  const d = m3Download.value
+  if (d && (d.status === 'failed' || d.status === 'paused')) retryDownload(d.id)
+  else if (cardFix.value) runFix(cardFix.value)
+}
+function m3Retry(model: string): void {
+  const t = template.value
+  const own = t ? modelDownloadFor(t.id, model) : undefined
+  const d = own ?? m3Download.value
+  if (d) retryDownload(d.id)
 }
 function m3DownloadNow(model: string): void {
   const s = selected.value
@@ -1778,6 +1808,7 @@ const savedMeta = computed<SavedMeta | undefined>(() => {
           @open="m3Primary"
           @download="m3DownloadNow"
           @download-all="m3DownloadMissing"
+          @retry="m3Retry"
           @fix="m3Fix"
         >
           <template #picker>

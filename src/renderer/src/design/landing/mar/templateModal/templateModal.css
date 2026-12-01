@@ -2198,10 +2198,13 @@
   color: var(--tone);
 }
 .mar-tpl3-flag-text {
+  display: -webkit-box;
   overflow: hidden;
+  padding: 4px 0;
   color: var(--color-muted-foreground);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  text-wrap: pretty;
 }
 :root .proto-ui.proto-ui.proto-ui .mar-tpl3-flag-fix {
   height: 24px;
@@ -2258,4 +2261,13 @@
 .mar-tpl3-badge-note {
   margin-left: -2px;
   color: var(--color-muted-foreground);
+}
+:root .proto-ui.proto-ui.proto-ui .mar-tpl3-mark.is-button.is-stopped {
+  color: var(--tpl-warn);
+}
+.mar-tpl3-ok {
+  color: var(--tpl-ok);
+}
+:root[data-ds-theme='light'] .mar-tpl3-ok {
+  color: oklch(0.47 0.12 155);
 }

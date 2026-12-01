@@ -7,6 +7,7 @@ import {
   ChevronDown,
   Cloud,
   Laptop,
+  RotateCw,
   X
 } from 'lucide-vue-next'
 import { DialogClose, DialogDescription, DialogTitle } from 'reka-ui'
@@ -51,6 +52,7 @@ const emit = defineEmits<{
   open: []
   download: [model: string]
   downloadAll: []
+  retry: [model: string]
   fix: []
 }>()
 
@@ -70,7 +72,7 @@ watch(
   { immediate: true }
 )
 
-const PENDING: ModelMark[] = ['missing', 'downloading']
+const PENDING: ModelMark[] = ['missing', 'downloading', 'stopped']
 const pending = computed(() => props.models.filter((m) => PENDING.includes(m.mark)).length)
 const modelsOpen = ref(true)
 watch(
@@ -93,7 +95,9 @@ const missing = computed(() => props.models.filter((m) => m.mark === 'missing').
 const pendingNote = computed(() => (pending.value ? props.modelsNote : ''))
 const openTip = computed(() => pendingNote.value || `${props.primaryLabel} (Enter)`)
 const downloading = computed(() => props.models.filter((m) => m.mark === 'downloading').length)
+const stopped = computed(() => props.models.filter((m) => m.mark === 'stopped').length)
 const modelsState = computed(() => {
+  if (stopped.value) return `${stopped.value} stopped`
   if (allCloud.value) return 'Nothing to download'
   if (allInstalled.value) return 'Installed'
   if (downloading.value) return `${downloading.value} downloading`
@@ -106,6 +110,7 @@ const MARK_TITLE: Record<ModelMark, string> = {
   installed: 'Installed',
   missing: 'Not on this build yet',
   downloading: 'Downloading',
+  stopped: 'Stopped',
   cloud: 'Ready on Cloud',
   none: ''
 }
@@ -168,7 +173,7 @@ const compactUses = (uses: string): string => {
           data-tpl-m3-models-head
         >
           <template #summary>
-            <span v-if="modelsState">{{ modelsState }}</span>
+            <span v-if="modelsState" :class="allInstalled && 'mar-tpl3-ok'">{{ modelsState }}</span>
             <i v-if="modelsState" aria-hidden="true" />
             <span>{{ total }}</span>
           </template>
@@ -229,6 +234,17 @@ const compactUses = (uses: string): string => {
                 />
               </svg>
             </span>
+            <Tooltip v-else-if="m.mark === 'stopped'" content="Try again">
+              <button
+                type="button"
+                class="mar-tpl3-mark is-button is-stopped"
+                :aria-label="`Try downloading ${m.name} again, stopped at ${Math.round(m.progress * 100)}%`"
+                data-tpl-m3-retry
+                @click="emit('retry', m.name)"
+              >
+                <RotateCw :size="15" />
+              </button>
+            </Tooltip>
             <Tooltip v-else-if="m.mark === 'missing'" content="Download now">
               <button
                 type="button"
