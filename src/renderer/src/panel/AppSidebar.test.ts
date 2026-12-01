@@ -311,6 +311,14 @@ describe('AppSidebar', () => {
     expect(navigatePanel).toHaveBeenCalledExactlyOnceWith('home')
   })
 
+  it('leaves out Desktop settings when the host has none, as in a browser', async () => {
+    ;(window.api as unknown as Record<string, unknown>).openGlobalSettings = undefined
+    const wrapper = await mountSidebar('home')
+
+    expect(wrapper.find('[data-testid="app-sidebar-settings"]').exists()).toBe(false)
+    expect(wrapper.find('nav [data-testid="app-sidebar-home"]').exists()).toBe(true)
+  })
+
   it('opens Desktop Settings above the account section without changing pages', async () => {
     const wrapper = await mountSidebar('assets')
     const settings = wrapper.get('[data-testid="app-sidebar-settings"]')

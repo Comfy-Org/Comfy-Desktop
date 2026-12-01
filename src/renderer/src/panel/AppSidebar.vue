@@ -281,6 +281,8 @@ function noteFocusOut(event: FocusEvent): void {
 
 onBeforeUnmount(() => (sidebarFocused.value = false))
 
+const hasDesktopSettings = typeof window.api.openGlobalSettings === 'function'
+
 function openSettings(): void {
   emitTelemetryAction('comfy.desktop.sidebar.settings_opened', { from_page: activePage })
   window.api.openGlobalSettings()
@@ -611,6 +613,7 @@ function openSettings(): void {
     <div class="mt-2 flex w-full shrink-0 flex-col gap-1">
       <SidebarDesktopUpdate :collapsed="collapsed" />
       <Tooltip
+        v-if="hasDesktopSettings"
         :text="collapsed ? t('fileMenu.globalSettings') : undefined"
         side="right"
         class="shrink-0 transition-[width,margin] ease-[cubic-bezier(0.4,0,0.2,1)] motion-reduce:transition-none"
