@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
   HOSTED_HOME_URL_ENV,
+  hostedHomeAllowed,
   hostedHomeUrl,
   isAllowedHostedUrl,
-  isOpenablePage,
   refusalFor,
-  shouldShowHostedHome,
-  toHostBuild
+  shouldShowHostedHome
 } from './hostedHomePolicy'
 
 describe('isAllowedHostedUrl', () => {
@@ -58,58 +57,17 @@ describe('refusalFor', () => {
 })
 
 describe('shouldShowHostedHome', () => {
-  const ready = { bodyMode: 'chooser', dashboardPage: 'home', ready: true, failed: false }
-
-  it('covers only the dashboard Home once the page said it is ready', () => {
-    expect(shouldShowHostedHome(ready)).toBe(true)
-    expect(shouldShowHostedHome({ ...ready, ready: false })).toBe(false)
-    expect(shouldShowHostedHome({ ...ready, failed: true })).toBe(false)
-    expect(shouldShowHostedHome({ ...ready, dashboardPage: 'workflows' })).toBe(false)
-    expect(shouldShowHostedHome({ ...ready, dashboardPage: null })).toBe(false)
-    expect(shouldShowHostedHome({ ...ready, bodyMode: 'new-install' })).toBe(false)
+  it('covers the panel once the page said it is ready, until it fails', () => {
+    expect(shouldShowHostedHome({ ready: true, failed: false })).toBe(true)
+    expect(shouldShowHostedHome({ ready: false, failed: false })).toBe(false)
+    expect(shouldShowHostedHome({ ready: true, failed: true })).toBe(false)
   })
 })
 
-describe('isOpenablePage', () => {
-  it('lets the hosted Home open the other dashboard pages only', () => {
-    expect(isOpenablePage('apps')).toBe(true)
-    expect(isOpenablePage('workflows')).toBe(false)
-    expect(isOpenablePage('chooser')).toBe(true)
-    expect(isOpenablePage('home')).toBe(false)
-    expect(isOpenablePage('benchmarks')).toBe(false)
-  })
-})
-
-describe('toHostBuild', () => {
-  it('sends the fields the Home card reads and nothing else', () => {
-    expect(
-      toHostBuild({
-        id: 'b1',
-        name: 'Standalone',
-        sourceCategory: 'local',
-        sourceLabel: 'Standalone',
-        version: 'v0.47.0',
-        statusTag: { label: 'Folder not found', style: 'danger', detail: 'C:\\secret' },
-        lastLaunchedAt: 10,
-        lastStoppedAt: 20,
-        installPath: '/Users/someone/ComfyUI',
-        launchArgs: '--listen'
-      })
-    ).toEqual({
-      id: 'b1',
-      name: 'Standalone',
-      sourceCategory: 'local',
-      sourceLabel: 'Standalone',
-      version: 'v0.47.0',
-      statusTag: { label: 'Folder not found', style: 'danger' },
-      lastLaunchedAt: 10,
-      lastStoppedAt: 20
-    })
-  })
-
-  it('drops empty and malformed fields', () => {
-    expect(
-      toHostBuild({ id: 'c', name: 'Comfy Cloud', sourceCategory: 'cloud', lastLaunchedAt: NaN })
-    ).toEqual({ id: 'c', name: 'Comfy Cloud', sourceCategory: 'cloud', sourceLabel: '' })
+describe('hostedHomeAllowed', () => {
+  it('needs the ops flag in a packaged app and only the URL in development', () => {
+    expect(hostedHomeAllowed({ packaged: true, flagOn: false })).toBe(false)
+    expect(hostedHomeAllowed({ packaged: true, flagOn: true })).toBe(true)
+    expect(hostedHomeAllowed({ packaged: false, flagOn: false })).toBe(true)
   })
 })

@@ -388,7 +388,6 @@ function installMockApi(initial?: {
       return () => {}
     }),
     onShowHomePage: vi.fn(() => () => {}),
-    onNavigateDashboard: vi.fn(() => () => {}),
     openExternal: state.openExternal,
     getAppVersion: state.getAppVersion,
     onSettingsChanged: vi.fn(() => () => {}),
@@ -434,7 +433,6 @@ function installMockApi(initial?: {
     closeHostWindow: vi.fn(async () => {}),
     focusComfyWindow: vi.fn(async () => {}),
     navigatePanel: vi.fn(),
-    reportDashboardPage: vi.fn(),
     listHomeWorkflows: vi.fn(async () => []),
     listCatalogWorkflows: vi.fn(async () => []),
     savedCatalogWorkflows: vi.fn(async () => null),
@@ -1701,31 +1699,6 @@ describe('PanelApp', () => {
     expect(wrapper.get('[data-testid="home-view"]').isVisible()).toBe(true)
     expect(wrapper.get('[data-testid="app-sidebar-home"]').attributes('aria-current')).toBe('page')
     expect(wrapper.get('[data-testid="chooser-view"]').attributes('data-visible')).toBe('false')
-  })
-
-  it('tells Desktop which dashboard page it shows, so a hosted Home only covers Home', async () => {
-    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
-    const wrapper = mountPanel()
-    await flushPromises()
-    expect(window.api.reportDashboardPage).toHaveBeenLastCalledWith('home')
-
-    await wrapper.get('[data-testid="app-sidebar-apps"]').trigger('click')
-    await flushPromises()
-    expect(window.api.reportDashboardPage).toHaveBeenLastCalledWith('apps')
-  })
-
-  it('opens the dashboard page the hosted Home asks for', async () => {
-    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
-    const wrapper = mountPanel()
-    await flushPromises()
-    const navigate = vi.mocked(window.api.onNavigateDashboard).mock.calls.at(-1)?.[0]
-
-    navigate?.('apps')
-    await flushPromises()
-
-    expect(window.api.navigatePanel).toHaveBeenLastCalledWith('apps')
-    expect(wrapper.get('[data-testid="apps-view"]').isVisible()).toBe(true)
-    expect(window.api.reportDashboardPage).toHaveBeenLastCalledWith('apps')
   })
 
   it('opens Apps from the sidebar in place of Home, and leaves it again', async () => {

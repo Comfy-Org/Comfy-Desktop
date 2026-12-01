@@ -1,8 +1,6 @@
-import type { ComfyDesktopHostBuild } from '../../types/comfyDesktopHost'
-
 export const HOSTED_HOME_URL_ENV = 'COMFY_PRE_COMFYUI_URL'
 export const HOSTED_HOME_PARTITION = 'persist:pre-comfyui'
-export const HOSTED_HOME_READY_DEADLINE_MS = 3_000
+export const HOSTED_HOME_READY_DEADLINE_MS = 10_000
 
 export const HOSTED_HOME_EVENTS = {
   shown: 'comfy.desktop.pre_comfyui.shown',
@@ -60,51 +58,10 @@ export function refusalFor(sender: {
     : 'origin'
 }
 
-export const HOSTED_HOME_OPENABLE_PAGES = ['apps', 'assets', 'chooser'] as const
-export type HostedHomeOpenablePage = (typeof HOSTED_HOME_OPENABLE_PAGES)[number]
-
-export function isOpenablePage(page: unknown): page is HostedHomeOpenablePage {
-  return (HOSTED_HOME_OPENABLE_PAGES as readonly unknown[]).includes(page)
+export function shouldShowHostedHome(state: { ready: boolean; failed: boolean }): boolean {
+  return state.ready && !state.failed
 }
 
-export function shouldShowHostedHome(state: {
-  bodyMode: string
-  dashboardPage: string | null
-  ready: boolean
-  failed: boolean
-}): boolean {
-  return (
-    state.ready && !state.failed && state.bodyMode === 'chooser' && state.dashboardPage === 'home'
-  )
-}
-
-function text(value: unknown): string | undefined {
-  return typeof value === 'string' && value !== '' ? value : undefined
-}
-
-function time(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined
-}
-
-function record(value: unknown): Record<string, unknown> {
-  return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
-}
-
-export function toHostBuild(installation: Record<string, unknown>): ComfyDesktopHostBuild {
-  const statusTag = record(installation.statusTag)
-  const tagLabel = text(statusTag.label)
-  const build: ComfyDesktopHostBuild = {
-    id: String(installation.id),
-    name: String(installation.name),
-    sourceCategory: text(installation.sourceCategory) ?? 'local',
-    sourceLabel: text(installation.sourceLabel) ?? '',
-    version: text(installation.version),
-    listPreview: text(installation.listPreview),
-    statusTag: tagLabel ? { label: tagLabel, style: text(statusTag.style) ?? '' } : undefined,
-    lastLaunchedAt: time(installation.lastLaunchedAt),
-    lastStoppedAt: time(installation.lastStoppedAt)
-  }
-  return Object.fromEntries(
-    Object.entries(build).filter(([, value]) => value !== undefined)
-  ) as ComfyDesktopHostBuild
+export function hostedHomeAllowed(state: { packaged: boolean; flagOn: boolean }): boolean {
+  return !state.packaged || state.flagOn
 }

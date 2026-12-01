@@ -1,5 +1,5 @@
-import { spawn, type ChildProcess } from 'node:child_process'
-import { mkdir, mkdtemp, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import http from 'node:http'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
@@ -15,30 +15,50 @@ const OUT_B = process.env['PRE_COMFYUI_OUT_B'] ?? ''
 const SHOTS = process.env['PRE_COMFYUI_SHOTS'] ?? ''
 const WAIT = { timeout: 20_000 }
 const NAMES = ['Hosted build A', 'Hosted build B']
-const SHOWN = [...NAMES, 'Comfy Cloud']
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.json': 'application/json',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.woff2': 'font/woff2',
+  '.otf': 'font/otf'
+}
 
-let server: ChildProcess | null = null
+let server: http.Server | null = null
 let holder: net.Server | null = null
 const held = new Set<net.Socket>()
 let userDataDir = ''
 let handle: LauncherAppHandle | null = null
 
 async function serve(outDir: string): Promise<void> {
-  server = spawn(process.execPath, [path.join(outDir, 'server/index.mjs')], {
-    env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1' },
-    stdio: 'ignore'
+  server = http.createServer((req, res) => {
+    const pathname = decodeURIComponent(new globalThis.URL(req.url ?? '/', URL).pathname)
+    const rel = pathname.replace(/^\/workspace\/?/, '') || 'index.html'
+    const file = path.join(outDir, path.normalize(rel))
+    if (!file.startsWith(outDir)) return void res.writeHead(403).end()
+    readFile(file)
+      .catch(() => readFile(path.join(outDir, 'index.html')))
+      .then((body) => {
+        res.writeHead(200, {
+          'Content-Type': TYPES[path.extname(file)] ?? 'text/html; charset=utf-8',
+          'Cache-Control': rel === 'sw.js' || rel === 'index.html' ? 'no-cache' : 'max-age=60'
+        })
+        res.end(body)
+      })
   })
-  await expect.poll(async () => (await fetch(URL).catch(() => null))?.status ?? 0, WAIT).toBe(200)
+  await new Promise<void>((resolve) => server!.listen(PORT, '127.0.0.1', resolve))
 }
 
 async function stopServing(): Promise<void> {
-  const child = server
+  const current = server
   server = null
-  if (!child) return
-  await new Promise((resolve) => {
-    child.once('exit', resolve)
-    child.kill('SIGTERM')
-  })
+  if (current) {
+    current.closeAllConnections()
+    await new Promise((resolve) => current.close(resolve))
+  }
 }
 
 async function hang(): Promise<void> {
@@ -78,14 +98,21 @@ function hostedVisible(app: ElectronApplication): Promise<boolean> {
   })
 }
 
-async function rows(page: WebContentsPage): Promise<{ source: string | null; names: string[] }> {
-  const source = await page.textOf('[data-testid="workspace-source"]').catch(() => null)
-  const names = await page
-    .evaluate<string[]>(
-      `[...document.querySelectorAll('[data-testid="workspace-build-name"]')].map((e) => e.textContent.trim())`
+async function hostedState(
+  page: WebContentsPage
+): Promise<{ host: string | null; names: string[] }> {
+  return page
+    .evaluate<{ host: string | null; names: string[] }>(
+      `({ host: document.documentElement.dataset.preComfyuiHost ?? null,
+          names: [...document.querySelectorAll('[data-testid="home-build-name"]')].map((e) => e.textContent.trim()) })`
     )
-    .catch(() => [])
-  return { source, names }
+    .catch(() => ({ host: null, names: [] }))
+}
+
+function deployOf(page: WebContentsPage): Promise<string | null> {
+  return page
+    .evaluate<string | null>('document.documentElement.dataset.preComfyuiDeploy ?? null')
+    .catch(() => null)
 }
 
 async function shot(name: string): Promise<void> {
@@ -110,9 +137,14 @@ function report(step: string, data: Record<string, unknown>): void {
   console.log(`[pre-comfyui] ${step} ${JSON.stringify(data)}`)
 }
 
+const homeWithBuilds = expect.objectContaining({
+  host: 'desktop',
+  names: expect.arrayContaining(NAMES)
+})
+
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(180_000)
-test.skip(!OUT_A, 'PRE_COMFYUI_OUT_A names a platform build to serve')
+test.skip(!OUT_A, 'PRE_COMFYUI_OUT_A names a built public/workspace directory to serve')
 
 test.beforeAll(async () => {
   process.env['COMFY_PRE_COMFYUI_URL'] = URL
@@ -127,11 +159,11 @@ test.afterAll(async () => {
   if (userDataDir) await rm(userDataDir, { recursive: true, force: true })
 })
 
-test('online, the hosted Home lists local builds through the bridge @macos', async () => {
+test('online, the hosted panel shows local builds through the relay @macos', async () => {
   await serve(OUT_A)
   const started = Date.now()
   const page = await launch()
-  await expect.poll(() => rows(page), WAIT).toEqual({ source: 'desktop', names: SHOWN })
+  await expect.poll(() => hostedState(page), WAIT).toEqual(homeWithBuilds)
   await expect.poll(() => hostedVisible(handle!.application), WAIT).toBe(true)
   await expect
     .poll(
@@ -147,91 +179,89 @@ test('online, the hosted Home lists local builds through the bridge @macos', asy
     () => false
   )
   expect(partition).toBe(true)
-  report('online', {
-    ready: Date.now() - started,
-    mark: await page.textOf('[data-testid="workspace-mark"]')
-  })
+  report('online', { ready: Date.now() - started, deploy: await deployOf(page) })
   await shot('01-hosted-home-online')
 })
 
-test('the hosted page gets only the narrow bridge @macos', async () => {
+test('the hosted page reaches Desktop only through the relay @macos', async () => {
   const page = new WebContentsPage(handle!.application, '/workspace/')
   expect(
     await page.evaluate<Record<string, string>>(
-      `({ api: typeof window.api, electron: typeof window.electron, host: Object.keys(window.comfyDesktopHost).sort().join(',') })`
+      `({ electron: typeof window.electron, require: typeof window.require, host: Object.keys(window.comfyDesktopHost).sort().join(',') })`
     )
-  ).toEqual({ api: 'undefined', electron: 'undefined', host: 'builds,openPage,panelReady,version' })
+  ).toEqual({
+    electron: 'undefined',
+    require: 'undefined',
+    host: 'call,connect,panelReady,subscribe,unsubscribe,version'
+  })
   expect(await page.evaluate<string>('window.comfyDesktopHost.version()')).toMatch(/^\d+\.\d+/)
+  expect(
+    await page.evaluate<string>(
+      `window.comfyDesktopHost.call('terminalWrite', ['x']).then(() => 'ran', (e) => e.message)`
+    )
+  ).toBe('refused: terminalWrite')
 })
 
-test('the hosted sidebar opens native pages and Home comes back @macos', async () => {
+test('Builds, build details and New build stay in the hosted panel @macos', async () => {
   const app = handle!.application
   const page = new WebContentsPage(app, '/workspace/')
-  await page.evaluate('document.querySelector(\'[data-testid="workspace-nav-apps"]\').click()')
-  await expect.poll(() => hostedVisible(app), WAIT).toBe(false)
-  const panel = panelPage(app)
-  await panel.waitForSelector('[data-testid="apps-view"]', { timeout: 10_000 })
-  await shot('02-native-apps-from-hosted-sidebar')
-  await panel.evaluate('document.querySelector(\'[data-testid="app-sidebar-home"]\').click()')
-  await expect.poll(() => hostedVisible(app), WAIT).toBe(true)
+  await page.evaluate(`document.querySelector('[data-testid="app-sidebar-chooser"]').click()`)
+  await page.waitForSelector('.chooser-view', { timeout: 10_000 })
+  expect(await hostedVisible(app)).toBe(true)
+  await shot('02-hosted-builds')
+  await page.evaluate(`document.querySelector('[data-testid="app-sidebar-home"]').click()`)
+  await page.waitForSelector('[data-testid="home-build-open"]', { timeout: 10_000 })
+  await page.evaluate(
+    `[...document.querySelectorAll('[data-testid="home-build-open"]')].find((b) => b.getAttribute('aria-label')?.includes(${JSON.stringify(NAMES[0])}))?.click()`
+  )
+  await page.waitForSelector('[data-testid="build-details"]', { timeout: 10_000 })
+  expect(await hostedVisible(app)).toBe(true)
+  await shot('03-hosted-build-details')
+  await page.evaluate(`document.querySelector('[data-testid="app-sidebar-new-build"]')?.click()`)
+  await page.waitForSelector('[data-testid="config-summary"]', { timeout: 10_000 })
+  expect(await hostedVisible(app)).toBe(true)
+  await shot('04-hosted-new-build')
 })
 
-test('server gone, relaunch renders the same rows from cache @macos', async () => {
+test('server gone, relaunch renders the hosted panel from cache @macos', async () => {
   await stopServing()
   const started = Date.now()
   const page = await launch()
-  await expect.poll(() => rows(page), WAIT).toEqual({ source: 'desktop', names: SHOWN })
+  await expect.poll(() => hostedState(page), WAIT).toEqual(homeWithBuilds)
   await expect.poll(() => hostedVisible(handle!.application), WAIT).toBe(true)
   report('offline-refused', { ready: Date.now() - started })
-  await shot('03-hosted-home-server-gone')
+  await shot('05-hosted-home-server-gone')
 })
 
-test('origin hangs, relaunch renders the same rows from cache @macos', async () => {
+test('origin hangs, relaunch renders the hosted panel from cache @macos', async () => {
   await hang()
   const started = Date.now()
   const page = await launch()
-  await expect.poll(() => rows(page), WAIT).toEqual({ source: 'desktop', names: SHOWN })
+  await expect.poll(() => hostedState(page), WAIT).toEqual(homeWithBuilds)
   await expect.poll(() => hostedVisible(handle!.application), WAIT).toBe(true)
   report('offline-hanging', { ready: Date.now() - started })
-  await shot('04-hosted-home-origin-hangs')
+  await shot('06-hosted-home-origin-hangs')
   await unhang()
 })
 
-test('no cache and no network keeps the native Home @macos', async () => {
+test('no cache and no network keeps the native panel @macos', async () => {
   await handle?.cleanup()
   handle = null
   await rm(path.join(userDataDir, 'Partitions', 'pre-comfyui'), { recursive: true, force: true })
-  const started = Date.now()
   await launch()
   const panel = panelPage(handle!.application)
   await panel.waitForSelector('[data-testid="home-view"]', { timeout: 30_000 })
   await new Promise((resolve) => setTimeout(resolve, 4_000))
   expect(await hostedVisible(handle!.application)).toBe(false)
-  report('fallback', { ready: Date.now() - started })
-  await shot('05-native-home-fallback')
-})
-
-test('no cache and a hanging origin keeps the native Home past the deadline @macos', async () => {
-  await handle?.cleanup()
-  handle = null
-  await rm(path.join(userDataDir, 'Partitions', 'pre-comfyui'), { recursive: true, force: true })
-  await hang()
-  await launch()
-  const panel = panelPage(handle!.application)
-  await panel.waitForSelector('[data-testid="home-view"]', { timeout: 30_000 })
-  await new Promise((resolve) => setTimeout(resolve, 4_000))
-  expect(await hostedVisible(handle!.application)).toBe(false)
-  await shot('06-native-home-hang-fallback')
-  await unhang()
+  await shot('07-native-home-fallback')
 })
 
 test('a new deploy reaches Desktop on the next online launch @macos', async () => {
-  test.skip(!OUT_B, 'PRE_COMFYUI_OUT_B names a second platform build')
+  test.skip(!OUT_B, 'PRE_COMFYUI_OUT_B names a second build')
   await serve(OUT_A)
   let page = await launch()
-  await expect
-    .poll(() => page.textOf('[data-testid="workspace-mark"]').catch(() => null), WAIT)
-    .toBe('proof-1')
+  await expect.poll(() => hostedState(page), WAIT).toEqual(homeWithBuilds)
+  const first = await deployOf(page)
   await expect
     .poll(
       () => page.evaluate<boolean>('!!navigator.serviceWorker.controller').catch(() => false),
@@ -241,11 +271,9 @@ test('a new deploy reaches Desktop on the next online launch @macos', async () =
   await stopServing()
   await serve(OUT_B)
   page = await launch()
-  await expect
-    .poll(() => page.textOf('[data-testid="workspace-mark"]').catch(() => null), WAIT)
-    .toBe('proof-2')
-  await expect.poll(() => rows(page), WAIT).toEqual({ source: 'desktop', names: SHOWN })
-  report('update', { mark: 'proof-2' })
-  await shot('07-hosted-home-new-deploy')
+  await expect.poll(() => deployOf(page), WAIT).not.toBe(first)
+  await expect.poll(() => hostedState(page), WAIT).toEqual(homeWithBuilds)
+  report('update', { from: first, to: await deployOf(page) })
+  await shot('08-hosted-home-new-deploy')
   await stopServing()
 })

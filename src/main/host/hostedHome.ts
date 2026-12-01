@@ -1,27 +1,23 @@
-import { app, ipcMain } from 'electron'
+import { app, ipcMain, MessageChannelMain } from 'electron'
 import type { IpcMainEvent, IpcMainInvokeEvent, Rectangle, WebContentsView } from 'electron'
 import path from 'path'
-import * as installations from '../installations'
-import { enrichInstallationsForRenderer } from '../lib/ipc/registerInstallationHandlers'
+import { isHostedPreComfyuiEnabled } from '../lib/hostedPreComfyuiFlag'
+import { tryOpenExternalUrl } from '../lib/openExternal'
 import * as mainTelemetry from '../lib/telemetry'
 import { createWebContentsView } from '../lib/webContentsViewLifetime'
 import { COMFY_DESKTOP_HOST_CHANNELS } from '../../types/comfyDesktopHost'
-import type { ComfyDesktopHostBuild } from '../../types/comfyDesktopHost'
-import { comfyWindows, computeBodyMode } from './registry'
 import type { ComfyWindowEntry } from './registry'
 import {
   HOSTED_HOME_EVENTS,
   HOSTED_HOME_PARTITION,
   HOSTED_HOME_READY_DEADLINE_MS,
+  hostedHomeAllowed,
   hostedHomeUrl,
-  isOpenablePage,
   originOf,
   refusalFor,
-  shouldShowHostedHome,
-  toHostBuild
+  shouldShowHostedHome
 } from './hostedHomePolicy'
 
-const NAVIGATE_DASHBOARD_CHANNEL = 'comfy-panel:navigate-dashboard'
 const ERR_ABORTED = -3
 
 interface HostedHome {
@@ -29,7 +25,6 @@ interface HostedHome {
   origin: string
   ready: boolean
   failed: boolean
-  dashboardPage: string | null
   deadline: ReturnType<typeof setTimeout> | undefined
   shownReported: boolean
 }
@@ -47,6 +42,26 @@ function markFailed(entry: ComfyWindowEntry, hosted: HostedHome, reason: string)
   hosted.deadline = undefined
   mainTelemetry.emit(HOSTED_HOME_EVENTS.fallbackShown, { reason })
   if (!entry.window.isDestroyed()) entry.layoutViews()
+}
+
+function connectRelay(entry: ComfyWindowEntry, hosted: HostedHome): void {
+  const panel = entry.panelView?.webContents
+  const page = hosted.view.webContents
+  if (!panel || panel.isDestroyed() || page.isDestroyed()) return
+  if (originOf(page.getURL()) !== hosted.origin) return
+  const { port1, port2 } = new MessageChannelMain()
+  panel.postMessage(COMFY_DESKTOP_HOST_CHANNELS.relay, null, [port1])
+  page.postMessage(COMFY_DESKTOP_HOST_CHANNELS.relay, null, [port2])
+}
+
+export async function attachHostedHomeWhenAllowed(
+  entry: ComfyWindowEntry,
+  url: string
+): Promise<void> {
+  const flagOn = app.isPackaged ? await isHostedPreComfyuiEnabled().catch(() => false) : false
+  if (!hostedHomeAllowed({ packaged: app.isPackaged, flagOn })) return
+  if (entry.window.isDestroyed() || entry.installationId !== null) return
+  attachHostedHome(entry, url)
 }
 
 export function attachHostedHome(entry: ComfyWindowEntry, url: string): void {
@@ -69,7 +84,6 @@ export function attachHostedHome(entry: ComfyWindowEntry, url: string): void {
     origin,
     ready: false,
     failed: false,
-    dashboardPage: null,
     deadline: undefined,
     shownReported: false
   }
@@ -86,7 +100,11 @@ export function attachHostedHome(entry: ComfyWindowEntry, url: string): void {
     hosted.failed = true
     if (!entry.window.isDestroyed()) entry.layoutViews()
   })
-  view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  view.webContents.on('did-finish-load', () => connectRelay(entry, hosted))
+  view.webContents.setWindowOpenHandler(({ url: target }) => {
+    if (target.startsWith('https://')) void tryOpenExternalUrl(target)
+    return { action: 'deny' }
+  })
   view.webContents.on('will-navigate', (event, target) => {
     if (originOf(target) !== origin) event.preventDefault()
   })
@@ -110,13 +128,7 @@ export function layoutHostedHome(entry: ComfyWindowEntry, bodyRect: Rectangle | 
   const hosted = hostedHomes.get(entry)
   if (!hosted || hosted.view.webContents.isDestroyed()) return
   const show =
-    bodyRect !== null &&
-    shouldShowHostedHome({
-      bodyMode: computeBodyMode(entry),
-      dashboardPage: hosted.dashboardPage,
-      ready: hosted.ready,
-      failed: hosted.failed
-    })
+    bodyRect !== null && shouldShowHostedHome({ ready: hosted.ready, failed: hosted.failed })
   if (show && bodyRect) {
     hosted.view.setBounds(bodyRect)
     hosted.view.setVisible(true)
@@ -127,13 +139,6 @@ export function layoutHostedHome(entry: ComfyWindowEntry, bodyRect: Rectangle | 
   } else {
     hosted.view.setVisible(false)
   }
-}
-
-function entryForPanel(sender: Electron.WebContents): ComfyWindowEntry | null {
-  for (const entry of comfyWindows.values()) {
-    if (entry.panelView?.webContents === sender) return entry
-  }
-  return null
 }
 
 function admitted(
@@ -161,20 +166,10 @@ function admitted(
   return null
 }
 
-export async function listHostBuilds(): Promise<ComfyDesktopHostBuild[]> {
-  const { enriched } = enrichInstallationsForRenderer(await installations.list())
-  return enriched.map(toHostBuild)
-}
-
 export function registerHostedHomeIpc(): void {
   ipcMain.handle(COMFY_DESKTOP_HOST_CHANNELS.version, (event) => {
     if (!admitted(event, COMFY_DESKTOP_HOST_CHANNELS.version)) throw new Error('refused')
     return app.getVersion()
-  })
-
-  ipcMain.handle(COMFY_DESKTOP_HOST_CHANNELS.buildsList, async (event) => {
-    if (!admitted(event, COMFY_DESKTOP_HOST_CHANNELS.buildsList)) throw new Error('refused')
-    return listHostBuilds()
   })
 
   ipcMain.on(COMFY_DESKTOP_HOST_CHANNELS.panelReady, (event) => {
@@ -184,21 +179,5 @@ export function registerHostedHomeIpc(): void {
     if (found.hosted.deadline) clearTimeout(found.hosted.deadline)
     found.hosted.deadline = undefined
     if (!found.entry.window.isDestroyed()) found.entry.layoutViews()
-  })
-
-  ipcMain.on(COMFY_DESKTOP_HOST_CHANNELS.openPage, (event, page: unknown) => {
-    const found = admitted(event, COMFY_DESKTOP_HOST_CHANNELS.openPage)
-    if (!found || !isOpenablePage(page)) return
-    const panel = found.entry.panelView
-    if (!panel || panel.webContents.isDestroyed()) return
-    panel.webContents.send(NAVIGATE_DASHBOARD_CHANNEL, page)
-  })
-
-  ipcMain.on('comfy-panel:dashboard-page', (event, page: unknown) => {
-    const entry = entryForPanel(event.sender)
-    const hosted = entry ? hostedHomes.get(entry) : undefined
-    if (!entry || !hosted) return
-    hosted.dashboardPage = typeof page === 'string' ? page : null
-    if (!entry.window.isDestroyed()) entry.layoutViews()
   })
 }

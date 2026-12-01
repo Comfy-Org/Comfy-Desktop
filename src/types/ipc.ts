@@ -1403,7 +1403,6 @@ export interface ElectronApi {
   closeCurrentPanel(): void
   signalOverlayReady(): void
   navigatePanel(page: DashboardPage): void
-  reportDashboardPage(page: DashboardPage | null): void
   openPageInNewWindow(page: NewWindowDashboardPage): void
   listAssets(installationId: string, page: CloudAssetPageRequest): Promise<CloudAssetPage | null>
   listLocalAssets(installationId?: string, page?: LocalAssetPageRequest): Promise<LocalAssetListing>
@@ -1690,7 +1689,6 @@ export interface ElectronApi {
   onSettingsChanged(callback: (data: { key: string }) => void): Unsubscribe
   onHomeTourReplayChanged(callback: (state: HomeTourReplayState) => void): Unsubscribe
   onShowHomePage(callback: () => void): Unsubscribe
-  onNavigateDashboard(callback: (page: DashboardPage) => void): Unsubscribe
   onPanelSwitch(callback: (data: { panel: string; installationId?: string }) => void): Unsubscribe
   onPanelTriggerOverlay(
     callback: (data: {
