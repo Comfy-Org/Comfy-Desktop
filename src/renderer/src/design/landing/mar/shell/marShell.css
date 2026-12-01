@@ -415,7 +415,7 @@
 }
 :root[data-mar-ui='on'] .mar-menu-sep {
   height: 1px;
-  margin: 6px 4px;
+  margin: 6px calc(-1 * var(--mar-menu-pad, 6px));
   background-color: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
 }
 @media (prefers-reduced-motion: reduce) {

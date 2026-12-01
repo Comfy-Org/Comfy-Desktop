@@ -1981,19 +1981,20 @@
 .mar-tpl3-group {
   display: flex;
   flex-direction: column;
-  padding: 0 var(--tpl3-pad) 8px;
-  border-top: 1px solid var(--tpl3-line);
+  margin: 20px var(--tpl3-pad) 0;
 }
 .mar-tpl3-group-head {
   display: flex;
-  height: 40px;
   align-items: center;
   gap: 8px;
+  margin-bottom: 6px;
 }
 .mar-tpl3-group-head > h3 {
-  color: var(--color-base-foreground);
-  font-size: 13px;
+  color: var(--color-muted-foreground);
+  font-size: 11px;
   font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 .mar-tpl3-count {
   display: inline-flex;
@@ -2125,8 +2126,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;
-  padding: 12px var(--tpl3-pad) 16px;
-  border-top: 1px solid var(--tpl3-line);
+  padding: 0 var(--tpl3-pad);
+  margin: 12px 0 16px;
 }
 .mar-tpl3-foot > .mar-tpl3-issue {
   margin: 0;

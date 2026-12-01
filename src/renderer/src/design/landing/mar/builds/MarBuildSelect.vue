@@ -151,6 +151,7 @@ function choose(i: ProtoInstance): void {
           >
         </span>
         <Check v-if="i.id === current?.id" :size="14" class="mar-bsel-check" />
+        <span v-else class="mar-bsel-check-slot" aria-hidden="true" />
       </DropdownMenuItem>
       <template v-if="cloud.length">
         <DropdownMenuLabel>Cloud</DropdownMenuLabel>
@@ -178,6 +179,7 @@ function choose(i: ProtoInstance): void {
             >
           </span>
           <Check v-if="i.id === current?.id" :size="14" class="mar-bsel-check" />
+          <span v-else class="mar-bsel-check-slot" aria-hidden="true" />
         </DropdownMenuItem>
       </template>
       <DropdownMenuSeparator />
@@ -325,6 +327,10 @@ function choose(i: ProtoInstance): void {
 }
 .mar-bsel-hint.is-blocked {
   color: var(--color-muted-foreground);
+}
+.mar-bsel-check-slot {
+  width: 14px;
+  flex-shrink: 0;
 }
 .mar-bsel-check {
   flex-shrink: 0;
