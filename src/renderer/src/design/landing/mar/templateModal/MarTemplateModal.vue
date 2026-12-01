@@ -74,7 +74,7 @@ import {
   type NeedKind,
   type Target
 } from './templateData'
-import { bestTarget, targetsFor } from './runReadiness'
+import { bestTarget, needsDownload, targetsFor } from './runReadiness'
 import { graphFor } from './graphSpec'
 import { examplesFor } from './tplExamples'
 import { INPUT_ICONS, inputsFor } from './tplInputs'
@@ -84,6 +84,9 @@ import { carriedFor } from '../create/carriedText'
 import { firstResultFor, fmtDuration } from './firstResult'
 import TplGraph from './TplGraph.vue'
 import TplMainPanel, { type SavedMeta } from './TplMainPanel.vue'
+import TplM3Panel, { type M3Issue } from './TplM3Panel.vue'
+import { inputRowsFor, modelRowsFor, type ModelMark } from './tplRequirements'
+import { openedWithMissing } from '../graph/missingModels'
 import TplCheckRow from './TplCheckRow.vue'
 import { CHECK_ICONS, type CheckTone } from './checkTone'
 import Tooltip from '../../ui/Tooltip.vue'
@@ -95,6 +98,7 @@ import {
   cancel as cancelDownload,
   diskFull,
   downloadFor,
+  percentOf,
   startDownload
 } from '../downloads/templateDownloads'
 import { creditsState } from '../credits'
@@ -577,6 +581,7 @@ function runFix(f: IssueFix): void {
 }
 function primaryRun(): void {
   if (mainLook.value) mainPanel.value?.runFromKey()
+  else if (m3.value) m3Primary()
   else if (primaryFix.value) runFix(primaryFix.value)
   else confirm()
 }
@@ -711,7 +716,7 @@ const steps = computed<{ label: string; share: number }[]>(() => {
   if (s.state === 'repair') out.push({ label: `Repairing ${s.inst.name}`, share: 2 })
   if (s.state === 'gated') out.push({ label: 'Waiting for the licence', share: 1 })
   if (versionShort(t, s.inst)) out.push({ label: `Updating ${s.inst.name}`, share: 2 })
-  if (s.fetch) out.push({ label: 'download', share: 3 })
+  if (s.fetch && !m3.value) out.push({ label: 'download', share: 3 })
   return out
 })
 const busyLabel = computed(() => {
@@ -1048,6 +1053,89 @@ const full = computed(() => can.value.onboarding)
 const mainAbout = computed(() =>
   template.value && !saved.value ? (aboutFor(template.value)[0] ?? '') : ''
 )
+const m3 = computed(() => can.value.library && !saved.value && !mainLook.value)
+const m3Inputs = computed(() =>
+  template.value && !saved.value ? inputRowsFor(template.value, media.value) : []
+)
+const m3Mark = computed<Exclude<ModelMark, 'downloading'>>(() => {
+  const m = modelState.value
+  if (m === 'here') return 'installed'
+  if (m === 'cloud') return 'cloud'
+  if (m === 'get') return selected.value?.inst.kind === 'cloud' ? 'none' : 'missing'
+  return 'none'
+})
+const m3Download = computed(() =>
+  bgDownload.value && bgDownload.value.instId === selected.value?.inst.id
+    ? bgDownload.value
+    : undefined
+)
+const m3Models = computed(() => modelRowsFor(needs.value, m3Mark.value, m3Download.value))
+const m3Note = computed(() => {
+  const rows = m3Models.value
+  const d = m3Download.value
+  if (rows.some((r) => r.mark === 'downloading') && d)
+    return d.status === 'downloading'
+      ? `Downloading, ${percentOf(d)}% done. You can open it now.`
+      : 'The download stopped. Open it and finish from the canvas.'
+  if (rows.some((r) => r.mark === 'missing'))
+    return 'Opens now. Missing models download from the canvas.'
+  if (rows.length && m3Mark.value === 'cloud') return 'Ready on Comfy Cloud. Nothing to download.'
+  return ''
+})
+const M3_QUIET: Target['state'][] = ['download', 'gated', 'running', 'ready', 'cloud']
+const m3Issue = computed<M3Issue | undefined>(() => {
+  const r = runIssue.value
+  const s = shown.value
+  if (!r || !s || r.tone === 'ok' || M3_QUIET.includes(s.state)) return undefined
+  const fix = primaryFix.value ? undefined : cardFix.value
+  return { tone: r.tone, text: r.text, fix: fix ? FIX_LABEL[fix] : undefined }
+})
+const M3_OPENS: Target['state'][] = [
+  'download',
+  'running',
+  'ready',
+  'cloud',
+  'nodes',
+  'gated',
+  'media',
+  'memory'
+]
+const m3Label = computed(() => {
+  const s = shown.value
+  if (primaryFix.value || phase.value === 'busy' || !s) return goLabel.value
+  if (browserSignIn.pending && s.state === 'login') return goLabel.value
+  return M3_OPENS.includes(s.state) ? 'Open' : goLabel.value
+})
+function landTemplate(t: NonNullable<typeof template.value>, s: Target): void {
+  if (exampleOn.value && opensTemplate(s)) openWithExample(t, s.inst)
+  else hostActions.launch(s.inst, t.title)
+}
+function m3Open(): void {
+  const s = selected.value
+  const t = template.value
+  if (!s || !t || s.disabled || phase.value === 'busy') return
+  const local = s.inst.kind === 'local'
+  if (local && (needsDownload(s) || s.state === 'gated') && !isDownloaded(t.id, s.inst.id))
+    openedWithMissing(t)
+  if (local && (s.state === 'download' || s.state === 'gated' || bgDownload.value)) {
+    landTemplate(t, s)
+    return
+  }
+  confirm()
+}
+function m3Primary(): void {
+  if (primaryFix.value) runFix(primaryFix.value)
+  else m3Open()
+}
+function m3Fix(): void {
+  if (cardFix.value) runFix(cardFix.value)
+}
+function m3DownloadNow(): void {
+  const s = selected.value
+  const t = template.value
+  if (!s || !t || s.inst.kind !== 'local') return
+  startDownload(t, s.inst, { opens: false })
+}
 const savedMeta = computed<SavedMeta | undefined>(() => {
   const w = saved.value
   if (!w) return undefined
@@ -1604,6 +1692,55 @@ const savedMeta = computed<SavedMeta | undefined>(() => {
           :prefer="mainPrefer"
           :saved="savedMeta"
         />
+        <TplM3Panel
+          v-else-if="m3"
+          :template="template"
+          :info="info"
+          :about="mainAbout"
+          :models="m3Models"
+          :total="fmtGb(total)"
+          :inputs="m3Inputs"
+          :models-note="m3Note"
+          :partner="template.runs === 'cloud'"
+          :issue="m3Issue"
+          :primary-label="m3Label"
+          :primary-disabled="!primaryFix && (!selected || selected.disabled)"
+          :progress="progress"
+          @open="m3Primary"
+          @download="m3DownloadNow"
+          @fix="m3Fix"
+          @share="share"
+        >
+          <template #picker>
+            <div v-if="shown" ref="buildBox" class="mad-pick mar-tpl3-picker" data-tpl-m3-picker>
+              <button
+                type="button"
+                class="mar-tpl-on"
+                :data-s="shown.state"
+                :aria-label="`Opens in ${shown.inst.name}. Change build`"
+                aria-haspopup="menu"
+                :aria-expanded="buildMenu"
+                :disabled="phase === 'busy' || targets.length < 2"
+                data-tpl-check="build"
+                @click="buildMenu = !buildMenu"
+              >
+                <span class="mar-tpl-glyph">
+                  <LocationIcon
+                    :kind="shown.inst.kind === 'cloud' ? 'cloud' : 'local'"
+                    :size="18"
+                  />
+                  <i v-if="shown.inst.state === 'running' && !shown.disabled" />
+                </span>
+                <span class="mar-tpl-row-text">
+                  <span class="mar-tpl-row-name">{{ shown.inst.name }}</span>
+                  <span class="mar-tpl-row-status">{{ buildSub }}</span>
+                </span>
+                <ChevronDown v-if="targets.length > 1" :size="14" class="mar-tpl-chev" />
+              </button>
+              <BuildMenu v-if="buildMenu" :up="true" :bare="true" />
+            </div>
+          </template>
+        </TplM3Panel>
         <aside v-else class="mad-side" aria-label="Workflow details">
           <div class="mad-body">
             <header class="mad-head">
@@ -2009,7 +2146,7 @@ const savedMeta = computed<SavedMeta | undefined>(() => {
           </footer>
         </aside>
 
-        <DialogClose v-if="!full && !mainLook" class="mad-x" aria-label="Close"
+        <DialogClose v-if="!full && !mainLook && !m3" class="mad-x" aria-label="Close"
           ><X :size="18"
         /></DialogClose>
         <MarRunCreditsSheet v-model:open="creditsSheet" @resolved="creditsResolved" />

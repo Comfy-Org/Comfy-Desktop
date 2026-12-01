@@ -28,6 +28,12 @@ export const manualForTemplate = (templateId: string): ModelReq[] =>
 
 const seen = reactive(new Set<string>())
 
+const openedMissing = reactive<Record<string, string>>({})
+
+export function openedWithMissing(t: Template): void {
+  openedMissing[t.title] = t.id
+}
+
 const keyOf = (tabId: string, workflow: string): string => `${tabId}:${workflow}`
 
 export function missingModelsOn(
@@ -35,7 +41,7 @@ export function missingModelsOn(
   workflow: string,
   instId: string
 ): MissingModels | undefined {
-  const from = SAVED_MISSING_FROM[workflow]
+  const from = SAVED_MISSING_FROM[workflow] ?? openedMissing[workflow]
   const template = from ? tplById(from) : undefined
   if (!template || seen.has(keyOf(tabId, workflow))) return undefined
   if (instanceById(instId)?.kind !== 'local' || isDownloaded(template.id, instId)) return undefined
