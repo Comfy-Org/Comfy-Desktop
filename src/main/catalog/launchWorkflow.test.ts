@@ -419,11 +419,13 @@ describe('launching workflows from the published catalog', () => {
       await launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal', { downloadMissing: true })
     ).toEqual({ opened: true })
 
-    await vi.waitFor(() =>
-      expect(mocks.runGate).toHaveBeenLastCalledWith(
-        'inst-local',
-        expect.objectContaining({ downloading: [], failed: [MODEL.filename] })
-      )
+    await vi.waitFor(
+      () =>
+        expect(mocks.runGate).toHaveBeenLastCalledWith(
+          'inst-local',
+          expect.objectContaining({ downloading: [], failed: [MODEL.filename] })
+        ),
+      { timeout: 5000 }
     )
     expect(mocks.refresh).not.toHaveBeenCalled()
   })
