@@ -21,6 +21,7 @@ import { assetFoldersShown } from '../assets/assetFolderSwitch'
 import { VIEWER_SHORTCUTS, viewerShortcut } from '../assets/viewerShortcut'
 import { createLook } from '../create/createLook'
 import { graphHover } from '../create/graphHover'
+import { simonSearch } from '../create/simonSearch'
 import { CREATE_LOOKS } from '../create/looks'
 import { CREATE_INPUTS, createInput } from '../create/createInput'
 import { COMPOSER_SEARCHES, composerSearch } from '../create/composerSearch'
@@ -248,6 +249,13 @@ const onOff = (on: boolean): 'on' | 'off' => (on ? 'on' : 'off')
     v-model="composerPos.id"
     label="Composer position"
     :options="COMPOSER_POSITIONS"
+  />
+  <Switch
+    v-else-if="k === 'simonSearch'"
+    class="self-end"
+    :model-value="simonSearch.id === 'on'"
+    aria-label="Simon's search data"
+    @update:model-value="simonSearch.id = onOff($event)"
   />
   <Switch
     v-else-if="k === 'graphHover'"

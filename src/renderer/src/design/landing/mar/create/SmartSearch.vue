@@ -13,7 +13,7 @@ import SmartResults from './looks/SmartResults.vue'
 import RouterResults from './looks/RouterResults.vue'
 import HomeSearchDrop from './looks/HomeSearchDrop.vue'
 import HomeSearchStart from './looks/HomeSearchStart.vue'
-import { homeRows, type HomeRow } from './homeSearch'
+import { enterRow, homeRows, type HomeRow } from './homeSearch'
 import { openCatalog } from '../explore/catalogNav'
 import { routerSearch } from './composerSearch'
 import { remember, useRouterSearch, type RouterOption } from './routerSearch'
@@ -61,13 +61,18 @@ const dropRows = computed<HomeRow[]>(() =>
   router.answer.value ? homeRows(router.answer.value) : []
 )
 const dropActive = ref(0)
-watch(dropRows, () => (dropActive.value = 0))
+watch(dropRows, (rows) => (dropActive.value = enterRow(rows)))
 const dropShown = computed(
-  () => dropping.value && within.value && router.shown.value && !suspended && !!query.value.trim()
+  () =>
+    dropping.value &&
+    within.value &&
+    (router.shown.value || router.waiting.value) &&
+    !suspended &&
+    !!query.value.trim()
 )
 const startShown = computed(() => dropping.value && within.value && !query.value && !suspended)
 watch(dropShown, (open) => {
-  if (open) dropActive.value = 0
+  if (open) dropActive.value = enterRow(dropRows.value)
 })
 
 const shown = computed(() => {
@@ -159,16 +164,16 @@ function dropKey(e: KeyboardEvent): boolean {
   } else if (vertical && query.value.trim()) {
     if (!dropShown.value) {
       router.flush()
-      dropActive.value = 0
+      dropActive.value = enterRow(dropRows.value)
     } else {
       const n = dropRows.value.length
       dropActive.value = (dropActive.value + (e.key === 'ArrowDown' ? 1 : -1) + n) % n
     }
   } else if (e.key === 'Enter' && query.value.trim()) {
     if (e.repeat) return true
-    const fresh = !dropShown.value
+    const fresh = !dropShown.value || router.waiting.value
     router.flush()
-    dropAct(fresh ? 0 : dropActive.value)
+    dropAct(fresh ? enterRow(dropRows.value) : dropActive.value)
   } else return false
   e.preventDefault()
   return true
@@ -304,11 +309,12 @@ defineExpose({ shown, field })
     <HomeSearchStart v-if="starting" @fill="fill" />
     <HomeSearchStart v-if="startShown" @fill="fill" />
     <HomeSearchDrop
-      v-if="dropShown && router.answer.value"
+      v-if="dropShown"
       :answer="router.answer.value"
       :rows="dropRows"
       :active="dropActive"
       :list-id="listId"
+      :finding="router.waiting.value"
       @hover="dropActive = $event"
       @pick="dropAct"
     />

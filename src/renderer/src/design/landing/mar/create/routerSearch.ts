@@ -9,6 +9,7 @@ import { inputsFor } from '../templateModal/tplInputs'
 import { readiness, starterOf, type Starter } from './createStarters'
 import { ownWorkflows, searchableApps, type Found } from './smartSearch'
 import { agentEntry } from './agentEntry'
+import { SIMON_DELAY_MS, simonOn } from './simonSearch'
 
 export const ROUTER_DELAY_MS = 120
 
@@ -353,6 +354,24 @@ function intentApps(intent: Intent): RouterHit[] {
 
 const agentFallsBack = (): boolean => agentEntry.id !== 'canvas'
 
+/** Simon's engine searches by meaning and is never empty: the closest templates, scored low. */
+const NEAREST_BASE = 10
+const NEAREST_PER_WORD = 15
+const NEAREST_MAX = 60
+
+function nearestTemplates(q: Parsed): RouterHit[] {
+  const stems = q.tokens.filter((t) => t.length >= 3).map((t) => t.slice(0, 4))
+  return hubCatalog()
+    .map((w) => {
+      const text = `${w.title} ${w.useCase} ${w.family} ${w.description}`.toLowerCase()
+      const shared = stems.filter((s) => text.includes(s)).length
+      return { w, shared, s: Math.min(NEAREST_MAX, NEAREST_BASE + shared * NEAREST_PER_WORD) }
+    })
+    .sort((a, b) => b.shared - a.shared || b.w.usage - a.w.usage)
+    .slice(0, TEMPLATE_CAP)
+    .map(({ w, s }) => templateHit(w, s))
+}
+
 const uniqueBy = (hits: RouterHit[]): RouterHit[] => {
   const seen = new Set<string>()
   return hits.filter((h) => !seen.has(h.id) && !!seen.add(h.id))
@@ -378,13 +397,16 @@ export function route(raw: string): RouterAnswer {
   else if (prompt && fromIntent[0]) best = { kind: 'prompt', hit: fromIntent[0] }
 
   const pickedId = best?.hit.id
-  const templates = uniqueBy([...fromIntent, ...named])
-    .filter((h) => h.id !== pickedId)
-    .slice(0, TEMPLATE_CAP)
+  const simon = simonOn()
+  const found = uniqueBy([...fromIntent, ...named])
   const apps = uniqueBy([...namedApps, ...appsFromIntent])
     .filter((h) => h.id !== pickedId)
     .slice(0, APP_CAP)
   const workflows = ownWorkflows(raw).filter((f) => lexical(q, f.name, '') > 0)
+  const empty = !best && !found.length && !apps.length && !workflows.length
+  const templates = (simon && empty ? nearestTemplates(q) : found)
+    .filter((h) => h.id !== pickedId)
+    .slice(0, TEMPLATE_CAP)
   const matched = !!best || !!templates.length || !!apps.length || !!workflows.length
   return {
     query: q.raw,
@@ -392,7 +414,8 @@ export function route(raw: string): RouterAnswer {
     workflows,
     templates,
     apps,
-    agent: !matched && agentFallsBack(),
+    // Simon's tweak: the agent is always offered, as the last row.
+    agent: (simon || !matched) && agentFallsBack(),
     task: intent?.task ?? null
   }
 }
@@ -401,16 +424,20 @@ export function routerOptions(answer: RouterAnswer): RouterOption[] {
   const best: RouterOption[] = answer.route
     ? [{ id: 'best', kind: 'best', route: answer.route }]
     : []
-  const hits = [...answer.templates, ...answer.apps].map((hit): RouterOption => ({
-    id: hit.id,
-    kind: 'hit',
-    hit
-  }))
-  const own = answer.workflows.map((found): RouterOption => ({
-    id: found.id,
-    kind: 'found',
-    found
-  }))
+  const hits = [...answer.templates, ...answer.apps].map(
+    (hit): RouterOption => ({
+      id: hit.id,
+      kind: 'hit',
+      hit
+    })
+  )
+  const own = answer.workflows.map(
+    (found): RouterOption => ({
+      id: found.id,
+      kind: 'found',
+      found
+    })
+  )
   const agent: RouterOption[] = answer.agent ? [{ id: 'agent', kind: 'agent' }] : []
   return [...best, ...agent, ...own, ...hits]
 }
@@ -432,6 +459,8 @@ export function useRouterSearch(query: Ref<string>) {
   const searched = ref('')
   const panelOpen = ref(false)
   const activeIndex = ref(0)
+  /** A search is on its way (Simon's tweak shows "Finding templates…" meanwhile). */
+  const waiting = ref(false)
   let pending: ReturnType<typeof setTimeout> | undefined
 
   const answer = computed(() => (searched.value ? route(searched.value) : null))
@@ -442,6 +471,7 @@ export function useRouterSearch(query: Ref<string>) {
   function cancel(): void {
     if (pending !== undefined) clearTimeout(pending)
     pending = undefined
+    waiting.value = false
   }
 
   function run(text: string): void {
@@ -457,10 +487,18 @@ export function useRouterSearch(query: Ref<string>) {
       panelOpen.value = false
       return
     }
-    pending = setTimeout(() => {
+    const simon = simonOn()
+    if (simon) {
+      waiting.value = true
       panelOpen.value = true
-      run(text)
-    }, ROUTER_DELAY_MS)
+    }
+    pending = setTimeout(
+      () => {
+        panelOpen.value = true
+        run(text)
+      },
+      simon ? SIMON_DELAY_MS : ROUTER_DELAY_MS
+    )
   })
 
   onScopeDispose(cancel)
@@ -492,5 +530,17 @@ export function useRouterSearch(query: Ref<string>) {
     return enterLabelOf(routerOptions(route(query.value))[0] ?? null)
   })
 
-  return { answer, options, shown, active, activeIndex, enterLabel, flush, close, move, moveTo }
+  return {
+    answer,
+    options,
+    shown,
+    active,
+    activeIndex,
+    waiting,
+    enterLabel,
+    flush,
+    close,
+    move,
+    moveTo
+  }
 }
