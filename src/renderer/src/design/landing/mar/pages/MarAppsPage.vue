@@ -38,6 +38,7 @@ import {
   type LibApp
 } from '../../appFlow'
 import MarPage from './MarPage.vue'
+import { takeStartQuery } from '../explore/exploreStart'
 import { EMPTY_PICS } from './emptyArt'
 import MarItem from './MarItem.vue'
 import MarSeg from './MarSeg.vue'
@@ -66,7 +67,7 @@ const apps = collection<LibApp & { project?: string; fav?: boolean }>(LIB, 'app'
 const tab = ref<'mine' | 'shared'>('mine')
 const state = ref('all')
 const sort = ref('updated')
-const query = ref('')
+const query = ref(takeStartQuery())
 const view = ref<'grid' | 'list'>('grid')
 
 const mine = (a: LibApp): boolean => a.group === 'yours'

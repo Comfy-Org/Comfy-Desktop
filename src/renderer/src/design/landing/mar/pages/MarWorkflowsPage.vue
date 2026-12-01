@@ -19,6 +19,7 @@ import { ComfyWorkflow } from '../icons/comfyIcons'
 import { thumb } from '../../mock'
 import { go, openDetail, toast } from '../../useProto'
 import MarPage from './MarPage.vue'
+import { takeStartQuery } from '../explore/exploreStart'
 import { EMPTY_PICS } from './emptyArt'
 import MarItem from './MarItem.vue'
 import WorkflowCover from '../brand/WorkflowCover.vue'
@@ -50,7 +51,7 @@ const where = ref<Where>('all')
 const type = ref('all')
 const project = ref('all')
 const sort = ref('edited')
-const query = ref('')
+const query = ref(takeStartQuery())
 const view = ref<'grid' | 'list'>('grid')
 
 const base = computed(() =>

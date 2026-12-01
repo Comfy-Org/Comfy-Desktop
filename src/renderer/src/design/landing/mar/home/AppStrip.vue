@@ -17,7 +17,8 @@ const {
   corner = false,
   active = '',
   seeAll = '',
-  addCard
+  addCard,
+  slideId
 } = defineProps<{
   items: ArcItem[]
   allLabel?: string
@@ -29,6 +30,7 @@ const {
   active?: string
   seeAll?: string
   addCard?: { id: string; label: string; does?: string }
+  slideId?: (id: string) => string
 }>()
 const emit = defineEmits<{ all: []; heading: []; hover: [id: string]; add: [] }>()
 const tab = defineModel<string>('tab', { default: '' })
@@ -226,6 +228,7 @@ watch(ids, async () => {
     >
       <button
         v-for="x in items"
+        :id="slideId?.(x.id)"
         :key="x.id"
         ref="slides"
         type="button"

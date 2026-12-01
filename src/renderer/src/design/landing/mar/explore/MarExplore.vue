@@ -4,7 +4,7 @@ import { Box, Clock, Image, PanelsTopLeft, Play, Video, UserRound } from 'lucide
 import { cn } from '../../ui/cn'
 import Select from '../../ui/Select.vue'
 import { ROUTER_MODELS, TUTORIALS, thumb } from '../../mock'
-import { exploreStart } from './exploreStart'
+import { exploreStart, takeStartQuery } from './exploreStart'
 import { HUB_WORKFLOWS } from './hubWorkflows'
 import {
   hubSearched,
@@ -51,7 +51,7 @@ const tab = ref<Tab>(
 )
 exploreStart.value = null
 const type = ref('all')
-const query = ref('')
+const query = ref(takeStartQuery())
 
 const prodOnly = can.value.onboarding
 const CATALOG = prodOnly

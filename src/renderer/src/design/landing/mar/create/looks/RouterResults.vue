@@ -7,7 +7,10 @@ import { exploreStart } from '../../explore/exploreStart'
 import { go } from '../../../useProto'
 import { closeCreate, startBlank } from '../createScreen'
 import { routeLine, type RouterAnswer, type RouterHit, type RouterOption } from '../routerSearch'
+import type { Found } from '../smartSearch'
+import { acrossStep, linesOf, rowItem, rowsOf, rowStep, type ResultRow } from '../resultRows'
 import SmartAgentRow from './SmartAgentRow.vue'
+import ResultRows from './ResultRows.vue'
 
 const { answer, options, active, listId } = defineProps<{
   answer: RouterAnswer
@@ -20,22 +23,47 @@ const emit = defineEmits<{ pick: [option: RouterOption]; hover: [index: number] 
 const list = ref<HTMLElement>()
 const optionId = (i: number): string => `${listId}-${i}`
 const indexOf = (id: string): number => options.findIndex((o) => o.id === id)
-const hitOption = (hit: RouterHit): RouterOption => ({ id: hit.id, kind: 'hit', hit })
+const slideId = (id: string): string => optionId(indexOf(id))
+const activeId = computed(() => options[active]?.id ?? '')
 const bestIndex = computed(() => indexOf('best'))
 const agentIndex = computed(() => indexOf('agent'))
-const groups = computed(() =>
-  [
-    { id: 'templates', name: 'Templates', hits: answer.templates },
-    { id: 'apps', name: 'Apps', hits: answer.apps }
-  ].filter((g) => g.hits.length)
+
+const hitItem = (hit: RouterHit) =>
+  rowItem(
+    {
+      id: hit.id,
+      label: hit.name,
+      does: `${hit.does} · ${hit.ready}`,
+      src: hit.image
+    },
+    () => emit('pick', { id: hit.id, kind: 'hit', hit })
+  )
+
+const foundItem = (found: Found) =>
+  rowItem({ id: found.id, label: found.name, does: found.meta, src: found.image }, () =>
+    emit('pick', { id: found.id, kind: 'found', found })
+  )
+
+const rows = computed<ResultRow[]>(() =>
+  rowsOf({
+    workflows: answer.workflows.map(foundItem),
+    templates: answer.templates.map(hitItem),
+    apps: answer.apps.map(hitItem)
+  })
 )
-const nothing = computed(() => !answer.route && !groups.value.length)
+const lines = computed(() =>
+  linesOf(
+    options.map((o) => o.id),
+    rows.value
+  )
+)
+const nothing = computed(() => !answer.route && !rows.value.length)
 const status = computed(() =>
   answer.route
     ? `${routeLine(answer.route)}: ${answer.route.hit.name}`
     : nothing.value
       ? `Nothing matches “${answer.query}”.`
-      : `${answer.templates.length + answer.apps.length} results`
+      : `${answer.workflows.length + answer.templates.length + answer.apps.length} results`
 )
 
 function browseTemplates(): void {
@@ -51,28 +79,43 @@ function onPointer(e: PointerEvent, i: number): void {
   emit('hover', i)
 }
 
+function hoverCard(id: string): void {
+  const i = indexOf(id)
+  if (i >= 0) emit('hover', i)
+}
+
+function verticalTarget(step: 1 | -1): number | null {
+  const id = rowStep(lines.value, activeId.value, step)
+  return id === null ? null : indexOf(id)
+}
+
+function acrossTarget(step: 1 | -1): number | null {
+  const id = acrossStep(lines.value, activeId.value, step)
+  return id === null ? null : indexOf(id)
+}
+
 function revealActive(): void {
   void nextTick(() =>
-    list.value?.querySelector(`[data-i="${active}"]`)?.scrollIntoView({ block: 'nearest' })
+    list.value
+      ?.querySelector(`[id="${optionId(active)}"]`)
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   )
 }
 
 watch(() => active, revealActive)
 
-defineExpose({ revealActive })
+defineExpose({ verticalTarget, acrossTarget, revealActive })
 </script>
 
 <template>
   <div class="v15-starts rr" @mousedown.prevent>
     <p class="sr-only" aria-live="polite">{{ status }}</p>
-    <div :id="listId" ref="list" role="listbox" class="contents" aria-label="Results">
+    <div :id="listId" ref="list" class="contents" aria-label="Results">
       <div
         v-if="answer.route"
         :id="optionId(bestIndex)"
-        role="option"
-        :aria-selected="active === bestIndex"
         :data-i="bestIndex"
-        class="v15-agent rr-best cursor-pointer"
+        class="v15-agent rr-best rr-top cursor-pointer"
         :class="active === bestIndex && 'is-at'"
         @pointermove="onPointer($event, bestIndex)"
         @click="emit('pick', options[bestIndex]!)"
@@ -98,8 +141,7 @@ defineExpose({ revealActive })
       <SmartAgentRow
         v-if="answer.agent"
         :id="optionId(agentIndex)"
-        role="option"
-        :aria-selected="active === agentIndex"
+        class="rr-top"
         :data-i="agentIndex"
         :query="answer.query"
         :at="active === agentIndex"
@@ -108,45 +150,17 @@ defineExpose({ revealActive })
         @click="emit('pick', { id: 'agent', kind: 'agent' })"
       />
 
-      <section
-        v-for="g in groups"
-        :key="g.id"
-        class="v15-section"
-        role="group"
-        :aria-labelledby="`${listId}-${g.id}`"
-      >
-        <div class="mar-sec hsh" role="presentation">
-          <h2 :id="`${listId}-${g.id}`">{{ g.name }}</h2>
-        </div>
-        <div class="v15-list">
-          <div
-            v-for="hit in g.hits"
-            :id="optionId(indexOf(hit.id))"
-            :key="hit.id"
-            role="option"
-            :aria-selected="active === indexOf(hit.id)"
-            :data-i="indexOf(hit.id)"
-            class="v15-item cursor-pointer"
-            :class="active === indexOf(hit.id) && 'is-at'"
-            @pointermove="onPointer($event, indexOf(hit.id))"
-            @click="emit('pick', hitOption(hit))"
-          >
-            <span class="v15-thumb">
-              <img v-if="hit.image" :src="hit.image" alt="" loading="lazy" />
-              <WorkflowCover v-else :name="hit.name" />
-            </span>
-            <span class="v15-file">{{ hit.name }}</span>
-            <span class="v15-build">{{ hit.does }}</span>
-            <span class="v15-when" :class="hit.tone !== 'ready' && 'rr-later'">{{
-              hit.ready
-            }}</span>
-          </div>
-        </div>
-      </section>
+      <ResultRows
+        :rows
+        :active="activeId"
+        :query="answer.query"
+        :slide-id="slideId"
+        @hover="hoverCard"
+      />
     </div>
     <template v-if="nothing && !answer.agent">
-      <p class="v15-none">Nothing matches “{{ answer.query }}”.</p>
-      <div class="v15-ways">
+      <p class="v15-none rr-top">Nothing matches “{{ answer.query }}”.</p>
+      <div class="v15-ways rr-top">
         <Button variant="ghost" size="sm" @click="startBlank"
           ><Plus :size="14" />Start with a blank canvas</Button
         >
@@ -160,74 +174,15 @@ defineExpose({ revealActive })
 
 <style>
 :root .proto-ui.proto-ui.proto-ui .v15-starts.rr {
-  width: min(640px, 100%);
-  gap: 20px;
+  gap: 36px;
   margin-top: 16px;
 }
-:root .proto-ui.proto-ui.proto-ui .rr .v15-list {
-  display: flex;
-  flex-direction: column;
-  margin: 6px 0 0;
-  padding: 0;
-  list-style: none;
+:root .proto-ui.proto-ui.proto-ui .rr .rr-top {
+  width: min(640px, 100%);
+  align-self: center;
 }
-:root .proto-ui.proto-ui.proto-ui .rr .v15-item {
-  display: grid;
-  width: 100%;
-  height: 44px;
-  grid-template-columns: 40px minmax(0, 1fr) minmax(0, 120px) 128px;
-  align-items: center;
-  gap: 14px;
-  padding: 0 10px 0 6px;
-  border-radius: var(--radius-control);
-  text-align: left;
-  transition: background-color 120ms ease;
-}
-:root .proto-ui.proto-ui.proto-ui .rr .v15-item.is-at {
-  background: color-mix(in oklch, var(--color-secondary-background) 80%, transparent);
-}
-:root .proto-ui.proto-ui.proto-ui .rr .v15-thumb {
-  position: relative;
-  display: block;
-  width: 40px;
-  height: 30px;
-  overflow: hidden;
-  border-radius: 6px;
-  background: var(--color-secondary-background);
-  box-shadow: inset 0 0 0 1px var(--color-border-default);
-}
-:root .proto-ui.proto-ui.proto-ui .rr .v15-thumb > img,
-:root .proto-ui.proto-ui.proto-ui .rr .v15-thumb > .wfc {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-:root .proto-ui.proto-ui.proto-ui .rr .v15-file,
-:root .proto-ui.proto-ui.proto-ui .rr .v15-build {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-:root .proto-ui.proto-ui.proto-ui .rr .v15-file {
-  color: var(--color-base-foreground);
-  font-size: var(--text-ui);
-  font-weight: 500;
-}
-:root .proto-ui.proto-ui.proto-ui .rr .v15-build,
-:root .proto-ui.proto-ui.proto-ui .rr .v15-when {
-  color: var(--color-subtle-foreground);
-  font-size: 12px;
-}
-:root .proto-ui.proto-ui.proto-ui .rr .v15-when {
-  text-align: right;
-  white-space: nowrap;
-}
-@media (prefers-reduced-motion: reduce) {
-  :root .proto-ui.proto-ui.proto-ui .rr .v15-item {
-    transition: none;
-  }
+:root .proto-ui.proto-ui.proto-ui .rr .rr-top + .rr-top {
+  margin-top: -24px;
 }
 :root .proto-ui.proto-ui.proto-ui .rr-best {
   grid-template-columns: 56px minmax(0, 1fr) auto;
@@ -269,8 +224,5 @@ defineExpose({ revealActive })
 }
 :root .proto-ui.proto-ui.proto-ui .rr-best .v15-agent-key {
   opacity: 1;
-}
-:root .proto-ui.proto-ui.proto-ui .rr .v15-when.rr-later {
-  color: var(--color-muted-foreground);
 }
 </style>

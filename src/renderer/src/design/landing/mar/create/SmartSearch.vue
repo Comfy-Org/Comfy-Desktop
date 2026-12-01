@@ -48,6 +48,7 @@ const router = useRouterSearch(query)
 const routed = ref<InstanceType<typeof RouterResults>>()
 const routing = computed(() => smart && routerSearch())
 const startOpen = ref(false)
+const routerInResults = ref(false)
 
 const shown = computed(() =>
   routing.value ? router.shown.value && !suspended : smart && finder.shown.value && !suspended
@@ -65,8 +66,22 @@ const enterLabel = computed(() => {
 })
 
 watch(query, (text) => {
+  routerInResults.value = false
   if (text) startOpen.value = false
 })
+
+function routerVertical(step: 1 | -1): void {
+  routerInResults.value = true
+  const target = routed.value?.verticalTarget(step) ?? null
+  if (target === null || target < 0) router.move(step)
+  else router.moveTo(target)
+}
+
+function across(e: KeyboardEvent): 1 | -1 | 0 {
+  if (e.key === 'ArrowRight') return 1
+  if (e.key === 'ArrowLeft') return -1
+  return 0
+}
 
 function routerAct(option: RouterOption | null): void {
   const text = query.value.trim()
@@ -74,6 +89,10 @@ function routerAct(option: RouterOption | null): void {
   remember(text)
   router.close()
   if (option.kind === 'agent') return emit('ask', answer(text))
+  if (option.kind === 'found') {
+    if (option.found.workflow) emit('workflow', option.found.workflow)
+    return
+  }
   const hit = option.kind === 'best' ? option.route.hit : option.hit
   if (hit.starter) {
     carryToTemplate(hit.starter.template.id, text)
@@ -99,8 +118,11 @@ function routerKey(e: KeyboardEvent): boolean {
   } else if (vertical && !query.value.trim()) startOpen.value = true
   else if (vertical) {
     if (!router.shown.value) router.flush()
-    else router.move(e.key === 'ArrowDown' ? 1 : -1)
+    else routerVertical(e.key === 'ArrowDown' ? 1 : -1)
     routed.value?.revealActive()
+  } else if (across(e) && router.shown.value && routerInResults.value) {
+    const target = routed.value?.acrossTarget(across(e) as 1 | -1) ?? null
+    if (target !== null && target >= 0) router.moveTo(target)
   } else if (e.key === 'Enter' && query.value.trim()) {
     if (e.repeat) return true
     router.flush()
@@ -139,7 +161,7 @@ function moveVertically(step: 1 | -1): void {
     finder.moveTo(finder.activeIndex.value)
   } else {
     const target = found.value?.verticalTarget(step) ?? null
-    if (target === null || target === finder.activeIndex.value) finder.move(step)
+    if (target === null || target < 0) finder.move(step)
     else finder.moveTo(target)
   }
   found.value?.revealActive()
@@ -147,13 +169,12 @@ function moveVertically(step: 1 | -1): void {
 
 function smartKey(e: KeyboardEvent): boolean {
   if (e.isComposing) return false
-  const across = e.key === 'ArrowLeft' || e.key === 'ArrowRight'
   if (e.key === 'Escape' && query.value) query.value = ''
   else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && query.value.trim())
     moveVertically(e.key === 'ArrowDown' ? 1 : -1)
-  else if (across && shown.value && finder.inResults.value) {
-    finder.move(e.key === 'ArrowRight' ? 1 : -1)
-    found.value?.revealActive()
+  else if (across(e) && shown.value && finder.inResults.value) {
+    const target = found.value?.acrossTarget(across(e) as 1 | -1) ?? null
+    if (target !== null && target >= 0) finder.moveTo(target)
   } else if (e.key === 'Enter' && query.value.trim()) {
     if (!e.repeat) smartEnter()
   } else return false
