@@ -289,6 +289,14 @@ export const ENTRIES: TunerEntry[] = [
     ...tweak('composerPos')
   },
   {
+    key: 'simonSearch',
+    label: "Simon's search data",
+    group: 'search',
+    options: [{ label: 'On' }, { label: 'Off' }],
+    applies: () => when.simonSearch.value,
+    ...tweak('simonSearch')
+  },
+  {
     key: 'graphHover',
     label: 'Graph preview on hover',
     group: 'create',
@@ -657,15 +665,17 @@ export const ENTRIES: TunerEntry[] = [
     options: DIRECTIONS,
     available: () => DIRECTIONS.length > 1
   },
-  ...KNOBS.map((k): TunerEntry => ({
-    key: `knob:${k.key}`,
-    label: k.label,
-    group: 'look',
-    options: k.options,
-    stack: k.options.length > 2,
-    isDefault: () => tuning[k.key] === TUNING_DEFAULTS[k.key],
-    reset: () => Object.assign(tuning, { [k.key]: TUNING_DEFAULTS[k.key] })
-  }))
+  ...KNOBS.map(
+    (k): TunerEntry => ({
+      key: `knob:${k.key}`,
+      label: k.label,
+      group: 'look',
+      options: k.options,
+      stack: k.options.length > 2,
+      isDefault: () => tuning[k.key] === TUNING_DEFAULTS[k.key],
+      reset: () => Object.assign(tuning, { [k.key]: TUNING_DEFAULTS[k.key] })
+    })
+  )
 ]
 
 export const isAvailable = (e: TunerEntry): boolean => e.available?.() ?? true

@@ -5,12 +5,21 @@ import { AgentChat } from '../../icons/agentChat'
 import WorkflowCover from '../../brand/WorkflowCover.vue'
 import { hitMeta, routeLine, type RouterAnswer, type RouterHit } from '../routerSearch'
 import { kindTagged, type HomeRow } from '../homeSearch'
+import { simonMeta, simonOn } from '../simonSearch'
 
-const { answer, rows, active, listId } = defineProps<{
-  answer: RouterAnswer
+const {
+  answer,
+  rows,
+  active,
+  listId,
+  finding = false
+} = defineProps<{
+  answer: RouterAnswer | null
   rows: HomeRow[]
   active: number
   listId: string
+  /** Simon's engine is still answering: "Finding templates…". */
+  finding?: boolean
 }>()
 const emit = defineEmits<{ pick: [index: number]; hover: [index: number] }>()
 
@@ -27,6 +36,7 @@ const hitOf = (row: HomeRow): RouterHit | null =>
   row.kind === 'hit' ? row.hit : row.kind === 'best' ? row.route.hit : null
 
 const status = computed(() => {
+  if (finding || !answer) return 'Finding templates…'
   if (answer.route) return `${routeLine(answer.route)}: ${answer.route.hit.name}`
   if (allIndex.value >= 0) return `${allIndex.value} results`
   return `Nothing matches “${answer.query}”.`
@@ -52,7 +62,10 @@ watch(
 <template>
   <div class="hsd" @mousedown.prevent>
     <p class="sr-only" aria-live="polite">{{ status }}</p>
-    <div :id="listId" role="listbox" aria-label="Search results" class="hsd-list">
+    <div v-if="finding || !answer" class="hsd-finding">
+      <span class="hsd-spin" aria-hidden="true" />Finding templates…
+    </div>
+    <div v-else :id="listId" role="listbox" aria-label="Search results" class="hsd-list">
       <div ref="scroller" class="hsd-scroll">
         <p v-if="rows[0]?.kind === 'blank'" class="hsd-none">
           Nothing matches “{{ answer.query }}”
@@ -81,8 +94,18 @@ watch(
                   KIND_TAG[hitOf(row)!.kind]
                 }}</span>
               </span>
-              <span class="hsd-does">{{ hitMeta(hitOf(row)!, answer) }}</span>
+              <span v-if="simonOn()" class="hsd-does hsd-simon">
+                <span class="hsd-line">{{ simonMeta(hitOf(row)!).line }}</span>
+                <span v-if="simonMeta(hitOf(row)!).partner" class="hsd-partner">Partner</span>
+                <span v-if="simonMeta(hitOf(row)!).signIn" class="hsd-signin">Sign in to use</span>
+              </span>
+              <span v-else class="hsd-does">{{ hitMeta(hitOf(row)!, answer) }}</span>
             </span>
+            <span
+              v-if="simonOn() && simonMeta(hitOf(row)!).match && active !== i"
+              class="hsd-match"
+              >{{ simonMeta(hitOf(row)!).match }}</span
+            >
           </template>
           <template v-else-if="row.kind === 'found'">
             <span class="hsd-pic">
@@ -317,8 +340,62 @@ watch(
 :root .proto-ui.proto-ui.proto-ui .hsd-all.is-at .hsd-ghost {
   color: var(--color-base-foreground);
 }
+:root .proto-ui.proto-ui.proto-ui .hsd-simon {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+:root .proto-ui.proto-ui.proto-ui .hsd-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:root .proto-ui.proto-ui.proto-ui .hsd-partner {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--color-base-foreground) 12%, transparent);
+  color: var(--color-muted-foreground);
+  font-size: 11px;
+  line-height: 16px;
+}
+:root .proto-ui.proto-ui.proto-ui .hsd-signin {
+  flex: none;
+  color: var(--color-subtle-foreground);
+}
+:root .proto-ui.proto-ui.proto-ui .hsd-match {
+  color: var(--color-subtle-foreground);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+:root .proto-ui.proto-ui.proto-ui .hsd-finding {
+  display: flex;
+  min-height: 52px;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  color: var(--color-subtle-foreground);
+  font-size: var(--text-ui);
+}
+:root .proto-ui.proto-ui.proto-ui .hsd-spin {
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid color-mix(in oklch, var(--color-base-foreground) 18%, transparent);
+  border-top-color: var(--color-muted-foreground);
+  border-radius: 50%;
+  animation: hsd-spin 800ms linear infinite;
+}
+@keyframes hsd-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   :root .proto-ui.proto-ui.proto-ui .hsd {
+    animation: none;
+  }
+  :root .proto-ui.proto-ui.proto-ui .hsd-spin {
     animation: none;
   }
 }

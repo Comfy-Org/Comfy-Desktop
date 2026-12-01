@@ -63,7 +63,12 @@ const dropRows = computed<HomeRow[]>(() =>
 const dropActive = ref(0)
 watch(dropRows, () => (dropActive.value = 0))
 const dropShown = computed(
-  () => dropping.value && within.value && router.shown.value && !suspended && !!query.value.trim()
+  () =>
+    dropping.value &&
+    within.value &&
+    (router.shown.value || router.waiting.value) &&
+    !suspended &&
+    !!query.value.trim()
 )
 const startShown = computed(() => dropping.value && within.value && !query.value && !suspended)
 watch(dropShown, (open) => {
@@ -304,11 +309,12 @@ defineExpose({ shown, field })
     <HomeSearchStart v-if="starting" @fill="fill" />
     <HomeSearchStart v-if="startShown" @fill="fill" />
     <HomeSearchDrop
-      v-if="dropShown && router.answer.value"
+      v-if="dropShown"
       :answer="router.answer.value"
       :rows="dropRows"
       :active="dropActive"
       :list-id="listId"
+      :finding="router.waiting.value"
       @hover="dropActive = $event"
       @pick="dropAct"
     />

@@ -45,6 +45,7 @@ import { agentOpens } from './create/agentOpens'
 import { agentEntry } from './create/agentEntry'
 import { composerPos } from './create/composerPos'
 import { graphHover } from './create/graphHover'
+import { simonSearch } from './create/simonSearch'
 import { createScreen } from './create/createScreen'
 import { blankStart } from './graph/blankStart'
 import { downloadScenario, templateDownloads } from './downloads/templateDownloads'
@@ -154,6 +155,7 @@ export const when = {
   createLook: computed(() => can.value.onboarding && createScreen.open),
   graphHover: computed(() => can.value.onboarding && createScreen.open && createLook.id === 'V15'),
   searchTweaks: computed(() => can.value.futureVision && createScreen.open),
+  simonSearch: computed(() => onHome.value),
   blankStart: computed(() => can.value.onboarding && (createScreen.open || inGraph.value)),
   pageState: computed(() => inShell.value && (LIBRARY.includes(proto.page) || marOwns(proto.page))),
   // Desktop's Assets page.
@@ -362,6 +364,7 @@ export const TWEAKS = {
   agentEntry: one(agentEntry, 'current'),
   composerPos: one(composerPos, 'bottom'),
   graphHover: one(graphHover, 'off'),
+  simonSearch: one(simonSearch, 'off'),
   buildCard: one(buildCard, 'rows'),
   buildPage: one(buildPage, 'production'),
   syncPrevious: one(syncPrevious, 'off'),
