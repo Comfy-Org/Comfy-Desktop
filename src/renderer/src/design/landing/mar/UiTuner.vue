@@ -32,7 +32,6 @@ import { APPS_STAGES, appsStage } from './apps/appsStage'
 import { APP_EXAMPLES_AT, APP_PAGE_LOOKS, appExamplesAt, appPage } from './apps/appPage'
 import { APP_TO_COMFY_EXTRAS, OPEN_ANSWERS, appToComfy, openAnswer } from './apps/appToComfy'
 import { APP_RUNS_ON, appRunsOn } from './apps/openAppInComfy'
-import { TEMPLATE_STYLES, templateStyle } from './brand/templateStyle'
 import { CREDITS_STATES, creditsState } from './credits'
 import { WF_CASES, tplCase } from './templateModal/templateData'
 import { DOWNLOAD_SCENARIOS, downloadScenario } from './downloads/templateDownloads'
@@ -73,7 +72,6 @@ import { COMFY_TPL_LOOKS, comfyTplLook } from './graph/comfyTplLook'
 import { COMFY_TPLS, comfyTpl } from './graph/comfyTpl'
 import { BLANK_STARTS, blankStart } from './graph/blankStart'
 import { SIDEBAR_LAYOUTS, sidebarLayout } from './shell/sidebarLayout'
-import { EDITOR_ENTRIES, editorEntry } from './userStates/editorEntry'
 import { MAR_USERS, marUser, setUser } from './userStates/userState'
 import { PAGE_STATES, pageState } from './pages/pageState'
 import { LOOKS, marLook } from './looks/looks'
@@ -205,8 +203,6 @@ const PAGE: { id: TweakId; show: () => boolean }[] = [
   { id: 'appPage', show: () => when.appPage.value },
   { id: 'appExamplesAt', show: () => when.appExamplesAt.value },
   { id: 'appToComfy', show: () => when.appToComfy.value },
-  { id: 'editorEntry', show: () => when.editorEntry.value },
-  { id: 'templates', show: () => when.templates.value },
   { id: 'tplDetails', show: () => when.tplDetails.value },
   { id: 'tplFeed', show: () => when.tplFeed.value },
   { id: 'comfyTpl', show: () => when.comfyTpl.value },
@@ -544,12 +540,6 @@ const linkSays = computed(() => {
               label="App → ComfyUI extras"
               :options="APP_TO_COMFY_EXTRAS"
             />
-          </Row>
-          <Row :show="shows('editorEntry')" label="Node editor entry">
-            <Select v-model="editorEntry.id" :options="EDITOR_ENTRIES" class="w-full" />
-          </Row>
-          <Row :show="shows('templates')" label="Template cards">
-            <Select v-model="templateStyle.id" :options="TEMPLATE_STYLES" class="w-full" />
           </Row>
           <Row :show="shows('tplDetails')" label="Template details">
             <Select v-model="tplDetails.id" :options="TPL_DETAILS" class="w-full" />

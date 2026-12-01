@@ -26,14 +26,12 @@ import { fullAssets } from './graph/fullAssets'
 import { can } from '../milestones'
 import { appsStage } from './apps/appsStage'
 import { appExamplesAt, appPage } from './apps/appPage'
-import { templateStyle } from './brand/templateStyle'
 import { creditsState } from './credits'
 import { p20 } from './p20/p20'
 import { assetsTab, comfyLook } from './graph/comfyLook'
 import { firstRun } from './firstRun'
 import { exampleLook } from './userStates/exampleLook'
 import { homeArcMix } from './userStates/homeArcMix'
-import { editorEntry } from './userStates/editorEntry'
 import { firstTime, marUser, setUser } from './userStates/userState'
 import { pageState } from './pages/pageState'
 import { marOwns } from './pages/owns'
@@ -138,10 +136,6 @@ export const when = {
       !onFirstRun.value &&
       homeLayout.id === 'recents'
   ),
-  // The node editor's way in, under the examples of the Original first run.
-  editorEntry: computed(() => onFirstRun.value && firstRun.id === 'original'),
-  // Template cards: Explore and Favorites.
-  templates: computed(() => onPage.value && ['explore', 'favorites'].includes(proto.page)),
   // Rows or photos on the Builds page (milestone 1 shows only rows).
   buildCard: computed(
     () => onPage.value && proto.milestone >= 3 && ['environments', 'instances'].includes(proto.page)
@@ -350,8 +344,6 @@ export const TWEAKS = {
   comfyTpl: one(comfyTpl, 'home'),
   comfyTplLook: one(comfyTplLook, 'desktop'),
   sidebarLayout: one(sidebarLayout, 'flat'),
-  editorEntry: one(editorEntry, 'rows'),
-  templates: one(templateStyle, 'photo'),
   // The milestone picks the cover (cover.ts): the canvas, then the image.
   cover: {
     isDefault: () => cover.id === defaultCover(),
