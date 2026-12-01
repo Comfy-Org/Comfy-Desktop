@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { Check, Link, Moon, Search, Sun, X } from 'lucide-vue-next'
 import Button from '../ui/Button.vue'
 import SearchInput from '../ui/SearchInput.vue'
@@ -20,8 +20,8 @@ import {
   isAvailable,
   isChanged,
   matches,
-  onScreen,
-  type GroupId,
+  placeOf,
+  type Place,
   type TunerEntry
 } from './tuner/catalog'
 
@@ -54,24 +54,26 @@ const filter = ref<'all' | 'changed'>('all')
 const filtering = computed(() => query.value.trim() !== '' || filter.value === 'changed')
 
 const changedCount = computed(() => ENTRIES.filter(isChanged).length)
-const FILTERS = computed(() => [
-  { value: 'all' as const, label: 'All' },
-  {
-    value: 'changed' as const,
-    label: changedCount.value ? `Changed · ${changedCount.value}` : 'Changed'
-  }
-])
 const anyTweakChanged = computed(() => Object.values(TWEAKS).some((t) => !t.isDefault()))
+watch(changedCount, (n) => n === 0 && (filter.value = 'all'))
 
 const visible = (e: TunerEntry): boolean =>
   isAvailable(e) && matches(e, query.value) && (filter.value === 'all' || isChanged(e))
 
-const screenRows = computed(() => ENTRIES.filter((e) => onScreen(e) && visible(e)))
-const groupRows = (id: GroupId): TunerEntry[] =>
-  ENTRIES.filter((e) => e.group === id && isAvailable(e) && !onScreen(e))
-const shownInGroup = (id: GroupId): TunerEntry[] => groupRows(id).filter(visible)
+const placed = (place: Place): TunerEntry[] =>
+  ENTRIES.filter((e) => isAvailable(e) && placeOf(e) === place)
+const screenRows = computed(() => placed('screen'))
+const globalRows = computed(() => placed('global'))
+const moreRows = computed(() => placed('more'))
+const moreAreas = computed(() =>
+  GROUPS.map((g) => ({ ...g, rows: moreRows.value.filter((e) => e.group === g.id) })).filter(
+    (g) => g.rows.length
+  )
+)
+const shown = (rows: TunerEntry[]): TunerEntry[] => rows.filter(visible)
 const matchCount = computed(
-  () => screenRows.value.length + GROUPS.reduce((n, g) => n + shownInGroup(g.id).length, 0)
+  () =>
+    shown(screenRows.value).length + shown(globalRows.value).length + shown(moreRows.value).length
 )
 const changedIn = (rows: TunerEntry[]): number => rows.filter(isChanged).length
 function resetRows(rows: TunerEntry[]): void {
@@ -81,31 +83,23 @@ function resetAll(): void {
   Object.values(TWEAKS).forEach((t) => t.reset())
 }
 
-const OPEN_KEY = 'comfy.design.mar.tunerGroups'
-function loadOpen(): Record<string, boolean> {
+const MORE_KEY = 'comfy.design.mar.tunerMore'
+function loadMore(): boolean {
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(OPEN_KEY) ?? '{}')
-    return saved && typeof saved === 'object' ? (saved as Record<string, boolean>) : {}
+    return localStorage.getItem(MORE_KEY) === 'open'
   } catch {
-    return {}
+    return false
   }
 }
-const groupOpen = reactive<Record<string, boolean>>({ screen: true, ...loadOpen() })
-watch(
-  groupOpen,
-  (v) => {
-    try {
-      localStorage.setItem(OPEN_KEY, JSON.stringify(v))
-    } catch {
-      return
-    }
-  },
-  { deep: true }
-)
-const isOpen = (id: string): boolean => filtering.value || !!groupOpen[id]
-const toggle = (id: string): void => {
-  groupOpen[id] = !groupOpen[id]
-}
+const moreOpen = ref(loadMore())
+watch(moreOpen, (open) => {
+  try {
+    localStorage.setItem(MORE_KEY, open ? 'open' : 'closed')
+  } catch {
+    return
+  }
+})
+const moreShown = computed(() => filtering.value || moreOpen.value)
 
 const panel = ref<HTMLElement>()
 const body = ref<HTMLElement>()
@@ -229,19 +223,31 @@ const linkSays = computed(() => {
               <X :size="14" />
             </Button>
           </div>
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex w-48">
-              <Seg v-model="filter" label="Show" :options="FILTERS" />
-            </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              class="-mr-2"
+          <div
+            v-if="changedCount || anyTweakChanged || filter === 'changed'"
+            class="flex h-5 items-center gap-1 text-ui"
+            data-testid="tuner-changed"
+          >
+            <span class="mr-auto min-w-0 truncate text-subtle-foreground tabular-nums">
+              {{ changedCount ? `${changedCount} changed` : 'Changed elsewhere' }}
+            </span>
+            <button
+              type="button"
+              :aria-pressed="filter === 'changed'"
+              :hidden="!changedCount && filter !== 'changed'"
+              class="shrink-0 rounded-[5px] px-1 whitespace-nowrap text-subtle-foreground outline-none hover:text-base-foreground focus-visible:ring-2 focus-visible:ring-border-focus disabled:opacity-50"
+              @click="filter = filter === 'changed' ? 'all' : 'changed'"
+            >
+              {{ filter === 'changed' ? 'Show all' : 'Show changed' }}
+            </button>
+            <button
+              type="button"
               :disabled="!anyTweakChanged"
+              class="-mr-1 shrink-0 rounded-[5px] px-1 whitespace-nowrap text-subtle-foreground outline-none hover:text-base-foreground focus-visible:ring-2 focus-visible:ring-border-focus disabled:opacity-50"
               @click="resetAll"
             >
               Reset all
-            </Button>
+            </button>
           </div>
         </template>
       </header>
@@ -249,59 +255,94 @@ const linkSays = computed(() => {
       <div
         v-if="can.design"
         ref="body"
-        class="mar-tuner-body flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-4"
+        class="mar-tuner-body flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4"
         @scroll.passive="onScroll"
       >
         <section
-          v-if="!filtering || screenRows.length"
+          v-if="!filtering || shown(screenRows).length"
           aria-label="This screen"
-          class="mb-4 flex flex-col"
+          class="flex flex-col"
+          data-testid="tuner-screen"
         >
           <GroupHead
             title="This screen"
             :note="viewName"
-            :count="screenRows.length"
+            :foldable="false"
+            open
             :changed="changedIn(screenRows)"
-            :open="isOpen('screen')"
-            @toggle="toggle('screen')"
             @reset="resetRows(screenRows)"
           />
-          <template v-if="isOpen('screen')">
-            <Row :show="!screenRows.length">
-              <p class="text-ui text-subtle-foreground">Nothing to tweak on this screen</p>
-            </Row>
-            <Row
-              v-for="e in ENTRIES"
-              :key="e.key"
-              :show="screenRows.includes(e)"
-              :label="e.label"
-              :stack="e.stack"
-              :changed="isChanged(e)"
-              @reset="e.reset?.()"
-            >
-              <TunerControl :k="e.key" />
-              <template #help><TunerHelp :k="e.key" /></template>
-            </Row>
-          </template>
+          <p v-if="!screenRows.length" class="pt-1 text-ui text-subtle-foreground">
+            Nothing to tweak here
+          </p>
+          <Row
+            v-for="e in ENTRIES"
+            :key="e.key"
+            :show="screenRows.includes(e) && visible(e)"
+            :label="e.label"
+            :stack="e.stack"
+            :changed="isChanged(e)"
+            @reset="e.reset?.()"
+          >
+            <TunerControl :k="e.key" />
+            <template #help><TunerHelp :k="e.key" /></template>
+          </Row>
         </section>
 
-        <template v-for="g in GROUPS" :key="g.id">
-          <section
-            v-if="filtering ? shownInGroup(g.id).length : groupRows(g.id).length"
-            :aria-label="g.title"
-            class="mb-2 flex flex-col"
+        <section
+          v-if="filtering ? shown(globalRows).length : globalRows.length"
+          aria-label="Global"
+          class="flex flex-col"
+          data-testid="tuner-global"
+        >
+          <GroupHead
+            title="Global"
+            :foldable="false"
+            open
+            :changed="changedIn(globalRows)"
+            @reset="resetRows(globalRows)"
+          />
+          <Row
+            v-for="e in globalRows"
+            :key="e.key"
+            :show="visible(e)"
+            :label="e.label"
+            :stack="e.stack"
+            :changed="isChanged(e)"
+            @reset="e.reset?.()"
           >
-            <GroupHead
-              :title="g.title"
-              :count="groupRows(g.id).length"
-              :changed="changedIn(groupRows(g.id))"
-              :open="isOpen(g.id)"
-              @toggle="toggle(g.id)"
-              @reset="resetRows(groupRows(g.id))"
-            />
-            <div v-if="isOpen(g.id)" class="mb-3 flex flex-col">
+            <TunerControl :k="e.key" />
+            <template #help><TunerHelp :k="e.key" /></template>
+          </Row>
+        </section>
+
+        <section
+          v-if="filtering ? shown(moreRows).length : moreRows.length"
+          aria-label="More options"
+          class="-mx-4 flex flex-col border-t border-border-default px-4 pt-2"
+          data-testid="tuner-more"
+        >
+          <GroupHead
+            title="More options"
+            note="Legacy & experiments"
+            :count="moreRows.length"
+            :changed="changedIn(moreRows)"
+            :open="moreShown"
+            @toggle="moreOpen = !moreOpen"
+            @reset="resetRows(moreRows)"
+          />
+          <template v-if="moreShown">
+            <div
+              v-for="a in moreAreas"
+              v-show="!filtering || shown(a.rows).length"
+              :key="a.id"
+              class="flex flex-col pt-3"
+            >
+              <h4 class="text-[11px] leading-4 font-medium text-subtle-foreground">
+                {{ a.title }}
+              </h4>
               <Row
-                v-for="e in groupRows(g.id)"
+                v-for="e in a.rows"
                 :key="e.key"
                 :show="visible(e)"
                 :label="e.label"
@@ -313,8 +354,8 @@ const linkSays = computed(() => {
                 <template #help><TunerHelp :k="e.key" /></template>
               </Row>
             </div>
-          </section>
-        </template>
+          </template>
+        </section>
 
         <p v-if="filtering && !matchCount" class="py-6 text-center text-ui text-subtle-foreground">
           {{

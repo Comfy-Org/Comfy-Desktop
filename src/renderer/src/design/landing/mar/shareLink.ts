@@ -23,6 +23,8 @@ import { APP_RUNS_ON, appRunsOn } from './apps/openAppInComfy'
 import { HOME_ARC_MIXES, homeArcMix } from './userStates/homeArcMix'
 import { EXPLORE_ROWS, exploreRows } from './home/exploreRows'
 import { defaultHomeSections, homeSections, normalizeHomeSections } from './home/homeSections'
+import { HOME_USERS, homeUser } from './home/homeUser'
+import { CCC_VIEW, ccc, openCcc } from './ccc/ccc'
 import { TPL_DETAILS, tplDetails } from './templateModal/tplDetails'
 import { TPL_FEEDS, tplFeed } from './templateModal/tplFeed'
 import { TPL_M3_LOOKS, tplM3Look } from './templateModal/tplM3Look'
@@ -186,6 +188,7 @@ const PARTS: Part[] = [
     def: defaultHomeSections,
     ok: []
   },
+  one('homeUser', homeUser, 'new', HOME_USERS),
   one('tplDetails', tplDetails, 'checklist', TPL_DETAILS),
   one('tplFeed', tplFeed, 'off', TPL_FEEDS),
   one('wfDetails', tplM3Look, 'new', TPL_M3_LOOKS),
@@ -314,6 +317,7 @@ const OWN = new Set([...SCREEN_KEYS, ...RETIRED_KEYS, ...PARTS.map((p) => p.key)
  *   comfy.<build>.templates[.<template>]         its Templates, a template's detail open
  */
 export function viewCode(): string {
+  if (ccc.open) return CCC_VIEW
   const tab = proto.tabs.find((t) => t.id === proto.activeTab)
   if (tab && comfyTemplates.open)
     return ['comfy', tab.instanceId, 'templates', comfyTemplates.id].filter(Boolean).join('.')
@@ -378,7 +382,8 @@ function openView(code: string): void {
     if (b === 'templates') graphOpen.templates = c
     markRunning(inst)
     hostActions.launch(inst, 'hero-shot-v4')
-  } else if (head === 'create') openCreate()
+  } else if (code === CCC_VIEW) openCcc()
+  else if (head === 'create') openCreate()
   else if (head === 'explore') {
     if (isExploreTab(a)) exploreStart.value = a
     go('explore')

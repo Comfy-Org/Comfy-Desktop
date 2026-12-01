@@ -9,7 +9,9 @@ import {
   workflowThumb,
   type HubWorkflow
 } from './hubWorkflows'
-import { hubModels, hubTags } from './hubCatalog'
+import { CURATED_ROWS, downloadSize, hubModels, hubTags, type CuratedRowId } from './hubCatalog'
+import { can } from '../../milestones'
+import { curated, curatedOrder } from './curatedRows'
 
 export interface FilterItem {
   value: string
@@ -35,6 +37,7 @@ export interface Tile {
   thumb: string
   preview?: string
   video?: string
+  download?: string
 }
 
 export const WF_SORTS = [
@@ -66,7 +69,8 @@ export const hubTile = (w: HubWorkflow): Tile => ({
   name: w.title,
   blurb: hubLine(w),
   thumb: workflowThumb(w.id),
-  preview: WF_PREVIEW.get(w.id)
+  preview: WF_PREVIEW.get(w.id),
+  download: can.value.library ? downloadSize(w) : undefined
 })
 
 export const hubSearched = (query: string, list: HubWorkflow[] = HUB_WORKFLOWS): HubWorkflow[] => {
@@ -212,8 +216,8 @@ const TASK_SECTIONS: { section: string; tasks: string[] }[] = [
   { section: '3D', tasks: ['Image to 3D'] }
 ]
 const SECTIONED_TASKS = new Set(TASK_SECTIONS.flatMap((g) => g.tasks))
-const BROWSE_DEFAULT_SORT = 'popular'
-const SEARCH_DEFAULT_SORT = 'popular'
+const BROWSE_DEFAULT_SORT = 'recommended'
+const SEARCH_DEFAULT_SORT = 'relevance'
 
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const wordStart = (term: string): RegExp =>
@@ -261,7 +265,12 @@ function sorted(list: HubWorkflow[], by: string, query: string): HubWorkflow[] {
       return out.sort((a, b) => relevance(b, q) - relevance(a, q) || b.usage - a.usage)
     case 'recommended': {
       const score = recommendedScore(list)
-      return out.sort((a, b) => score(b) - score(a))
+      const order = curatedOrder()
+      const rank = (w: HubWorkflow): number => {
+        const at = order.indexOf(w.id)
+        return at < 0 ? order.length : at
+      }
+      return out.sort((a, b) => rank(a) - rank(b) || score(b) - score(a))
     }
     case 'popular':
       return out.sort((a, b) => b.usage - a.usage)
@@ -286,9 +295,13 @@ const countBy = (list: HubWorkflow[], of: (w: HubWorkflow) => string[]): Map<str
   return counts
 }
 
+const collectionsOf = (w: HubWorkflow): CuratedRowId[] =>
+  CURATED_ROWS.filter((r) => curated[r.id].includes(w.id)).map((r) => r.id)
+
 export function useTemplateFilters(
   catalog: HubWorkflow[],
-  query: Ref<string>
+  query: Ref<string>,
+  startCollection: CuratedRowId | null = null
 ): {
   list: Ref<HubWorkflow[]>
   groups: Ref<FilterGroup[]>
@@ -299,6 +312,7 @@ export function useTemplateFilters(
 } {
   const models = ref<string[]>([])
   const tasks = ref<string[]>([])
+  const collections = ref<string[]>(startCollection ? [startCollection] : [])
   const browseSort = ref(BROWSE_DEFAULT_SORT)
   const searchSort = ref(SEARCH_DEFAULT_SORT)
   const searching = computed(() => query.value.trim().length > 0)
@@ -329,9 +343,10 @@ export function useTemplateFilters(
   const searched = computed(() => templateSearched(query.value, catalog))
   const pick = (picked: string[], of: string[]): boolean =>
     !picked.length || picked.some((v) => of.includes(v))
-  const passes = (w: HubWorkflow, skip?: 'model' | 'task'): boolean =>
+  const passes = (w: HubWorkflow, skip?: 'model' | 'task' | 'collection'): boolean =>
     (skip === 'model' || pick(models.value, hubModels(w))) &&
-    (skip === 'task' || pick(tasks.value, taskTags(w)))
+    (skip === 'task' || pick(tasks.value, taskTags(w))) &&
+    (skip === 'collection' || pick(collections.value, collectionsOf(w)))
 
   const list = computed(() =>
     sorted(
@@ -349,6 +364,10 @@ export function useTemplateFilters(
     const byTask = countBy(
       searched.value.filter((w) => passes(w, 'task')),
       taskTags
+    )
+    const byCollection = countBy(
+      searched.value.filter((w) => passes(w, 'collection')),
+      collectionsOf
     )
     return [
       {
@@ -370,6 +389,17 @@ export function useTemplateFilters(
           section,
           count: byTask.get(t) ?? 0
         }))
+      },
+      {
+        key: 'collection',
+        title: 'Collection',
+        plural: 'collections',
+        list: collections,
+        items: CURATED_ROWS.map((r) => ({
+          value: r.id,
+          label: r.label,
+          count: byCollection.get(r.id) ?? 0
+        }))
       }
     ]
   })
@@ -387,6 +417,7 @@ export function useTemplateFilters(
   function clear(): void {
     models.value = []
     tasks.value = []
+    collections.value = []
     browseSort.value = BROWSE_DEFAULT_SORT
   }
 

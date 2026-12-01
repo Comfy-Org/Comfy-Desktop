@@ -60,6 +60,7 @@ import {
   homeSectionsAtDefault,
   defaultHomeSections
 } from './home/homeSections'
+import { homeUser } from './home/homeUser'
 import { tplDetails } from './templateModal/tplDetails'
 import { tplFeed } from './templateModal/tplFeed'
 import { comfyTplLook } from './graph/comfyTplLook'
@@ -138,6 +139,7 @@ export const when = {
       homeArcMix.id === 'tabs'
   ),
   homeSections: computed(() => onHome.value && hasHomeSections() && !onFirstRun.value),
+  homeUser: computed(() => onHome.value && can.value.library && !onFirstRun.value),
   // Rows or photos on the Builds page (milestone 1 shows only rows).
   buildCard: computed(
     () => onPage.value && proto.milestone >= 3 && ['environments', 'instances'].includes(proto.page)
@@ -381,6 +383,7 @@ export const TWEAKS = {
     isDefault: homeSectionsAtDefault,
     reset: () => (homeSections.id = defaultHomeSections())
   },
+  homeUser: one(homeUser, 'new'),
   tplDetails: one(tplDetails, 'checklist'),
   tplFeed: one(tplFeed, 'off'),
   tplM3Look: one(tplM3Look, 'new'),

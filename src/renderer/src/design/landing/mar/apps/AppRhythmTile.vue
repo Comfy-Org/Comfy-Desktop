@@ -17,7 +17,8 @@ const {
   preview,
   video,
   big = false,
-  wide = false
+  wide = false,
+  download
 } = defineProps<{
   name: string
   blurb: string
@@ -27,6 +28,7 @@ const {
   video?: string
   big?: boolean
   wide?: boolean
+  download?: string
 }>()
 
 const RETRY_MS = 1500
@@ -77,10 +79,17 @@ function play(e: MouseEvent, on: boolean): void {
     <span class="mar-rt-go" aria-hidden="true"
       ><ArrowUpRight :size="16" :stroke-width="2.25"
     /></span>
-    <span class="mar-rt-text">
+    <span class="mar-rt-text" :class="download && 'has-size'">
       <span class="mar-rt-name">{{ name }}</span>
       <span class="mar-rt-blurb">{{ blurb }}</span>
     </span>
+    <span
+      v-if="download"
+      class="mar-rt-size"
+      :title="`Downloads ${download} of models`"
+      data-download-size
+      >{{ download }}</span
+    >
   </div>
 </template>
 
@@ -192,6 +201,25 @@ function play(e: MouseEvent, on: boolean): void {
   right: 16px;
   bottom: 14px;
   left: 16px;
+}
+.mar-rt-text.has-size {
+  right: 72px;
+}
+.mar-rt-size {
+  position: absolute;
+  z-index: 1;
+  right: 14px;
+  bottom: 12px;
+  color: rgb(255 255 255 / 0.62);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.mar-rt.is-big .mar-rt-size {
+  right: 16px;
+  bottom: 14px;
+  font-size: 12px;
 }
 .mar-rt-name,
 .mar-rt-blurb {

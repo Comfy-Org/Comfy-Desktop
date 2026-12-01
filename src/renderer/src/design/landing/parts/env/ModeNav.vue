@@ -108,7 +108,7 @@ const NAV = computed<Record<Mode, Item[]>>(() => ({
             : [
                 {
                   page: 'workflows' as Page,
-                  label: tplNavSeparate.value ? 'My workflows' : 'Workflows',
+                  label: can.value.library ? 'My workflows' : 'Workflows',
                   icon: Workflow,
                   ...(can.value.library
                     ? { section: yourWorkSidebar.value ? 'Your work' : 'Library' }

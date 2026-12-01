@@ -26,6 +26,8 @@ import { connectTitleBar } from './titleBar'
 import { connectBuildTabs, openInNewWindow } from './buildTabs'
 import { useAuthStore } from '../../stores/authStore'
 import type { ProtoInstance } from './mock'
+import CccWorkflows from './mar/ccc/CccWorkflows.vue'
+import { ccc } from './mar/ccc/ccc'
 import type { Installation } from '../../types/ipc'
 
 /**
@@ -191,6 +193,7 @@ watch(
         class="fixed top-1.5 left-1/2 z-40 -translate-x-1/2 shadow-popover"
       />
       <!-- UI tuner (mar/): knobs on top of the UI. -->
+      <CccWorkflows v-if="ccc.open" />
       <UiTuner />
       <!-- Mar's proposed local setup (UI Playground › Local setup). -->
       <MarSetupFlow />

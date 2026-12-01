@@ -57,6 +57,7 @@ const requestThumbs = computed(() => tiles.slice(0, 3).map((t) => t.thumb))
           :thumb="t.thumb"
           :preview="t.preview"
           :video="t.video"
+          :download="t.download"
           :big="row.big"
           :wide
           role="button"
@@ -77,6 +78,7 @@ const requestThumbs = computed(() => tiles.slice(0, 3).map((t) => t.thumb))
         :thumb="t.thumb"
         :preview="t.preview"
         :video="t.video"
+        :download="t.download"
         :wide
         role="button"
         tabindex="0"
