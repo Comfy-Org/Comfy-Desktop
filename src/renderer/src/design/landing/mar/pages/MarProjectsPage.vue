@@ -13,7 +13,6 @@ import {
   UserPlus
 } from 'lucide-vue-next'
 import Button from '../../ui/Button.vue'
-import Select from '../../ui/Select.vue'
 import MemberAvatar from '../../parts/MemberAvatar.vue'
 import { go, instances, toast, type Page } from '../../useProto'
 import MarPage from './MarPage.vue'
@@ -21,7 +20,7 @@ import { EMPTY_PICS } from './emptyArt'
 import MarItem from './MarItem.vue'
 import MarSeg from './MarSeg.vue'
 import MarSearchField from './MarSearchField.vue'
-import MarViewToggle from './MarViewToggle.vue'
+import AssetLayoutMenu, { type AssetView } from '../assets/AssetLayoutMenu.vue'
 import MarSelectBar from './MarSelectBar.vue'
 import { useLibrary } from './library'
 import { shownState } from './pageState'
@@ -40,7 +39,7 @@ import type { MenuLine } from './menu'
 const tab = ref<'active' | 'archived'>('active')
 const sort = ref('updated')
 const query = ref('')
-const view = ref<'grid' | 'list'>('grid')
+const view = ref<AssetView>('grid')
 
 const TABS = computed(() => [
   {
@@ -158,10 +157,14 @@ function lines(p: MarProject): MenuLine[] {
 
     <template #toolbar>
       <MarSeg v-model="tab" :options="TABS" label="Projects" />
-      <div class="ml-auto flex items-center gap-2">
-        <Select v-model="sort" :options="SORTS" label="Sort" class="w-44" />
-        <MarSearchField v-model="query" placeholder="Search projects" />
-        <MarViewToggle v-model="view" />
+      <div class="mar-bar-end">
+        <MarSearchField v-model="query" shortcut placeholder="Search projects" />
+        <AssetLayoutMenu
+          v-model:view="view"
+          v-model:sort="sort"
+          :sorts="SORTS"
+          :views="['grid', 'list']"
+        />
       </div>
     </template>
 

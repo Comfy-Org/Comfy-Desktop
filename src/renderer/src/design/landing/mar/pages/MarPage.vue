@@ -306,3 +306,26 @@ const rows = computed(() => (skeleton === 'grid' ? 8 : skeleton === 'cards' ? 6 
   }
 }
 </style>
+
+<style>
+.mar-bar-end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+:root .proto-ui.proto-ui.proto-ui .mar-bar-refresh {
+  display: inline-flex;
+  width: 32px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-muted-foreground);
+}
+:root .proto-ui.proto-ui.proto-ui .mar-bar-refresh:hover {
+  background: var(--color-secondary-background);
+  color: var(--color-base-foreground);
+}
+</style>

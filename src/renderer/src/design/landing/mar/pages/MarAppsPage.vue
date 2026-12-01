@@ -15,7 +15,6 @@ import {
 } from 'lucide-vue-next'
 import { DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
 import Button from '../../ui/Button.vue'
-import Select from '../../ui/Select.vue'
 import DropdownMenuContent from '../../ui/DropdownMenuContent.vue'
 import DropdownMenuItem from '../../ui/DropdownMenuItem.vue'
 import DropdownMenuLabel from '../../ui/DropdownMenuLabel.vue'
@@ -43,7 +42,9 @@ import { EMPTY_PICS } from './emptyArt'
 import MarItem from './MarItem.vue'
 import MarSeg from './MarSeg.vue'
 import MarSearchField from './MarSearchField.vue'
-import MarViewToggle from './MarViewToggle.vue'
+import AssetLayoutMenu, { type AssetView } from '../assets/AssetLayoutMenu.vue'
+import ExploreFilterMenu from '../explore/ExploreFilterMenu.vue'
+import type { FilterGroup } from '../explore/hubBrowse'
 import MarSelectBar from './MarSelectBar.vue'
 import { collection } from './collection'
 import { useLibrary } from './library'
@@ -65,10 +66,10 @@ const { embedded = false, toolbarTo } = defineProps<{ embedded?: boolean; toolba
 const apps = collection<LibApp & { project?: string; fav?: boolean }>(LIB, 'app')
 
 const tab = ref<'mine' | 'shared'>('mine')
-const state = ref('all')
+const states = ref<string[]>([])
 const sort = ref('updated')
 const query = ref(takeStartQuery())
-const view = ref<'grid' | 'list'>('grid')
+const view = ref<AssetView>('grid')
 
 const mine = (a: LibApp): boolean => a.group === 'yours'
 // A copy of someone else's app is yours: a draft under My apps, its own link.
@@ -97,7 +98,6 @@ const TABS = computed(() => [
 ])
 const openIt = (a: LibApp): void => (isAdded(a.id) ? openAppUrl(a.id) : openApp(a.id))
 const STATES = [
-  { value: 'all', label: 'Any state' },
   { value: 'live', label: 'Live' },
   { value: 'draft', label: 'Draft' },
   { value: 'changes', label: 'Unpublished changes' }
@@ -108,25 +108,40 @@ const SORTS = [
   { value: 'name', label: 'Name' }
 ]
 
+const inState = (a: LibApp, v: string): boolean =>
+  v === 'changes' ? a.unpublished && a.state === 'live' : a.state === v
+const FILTERS = computed<FilterGroup[]>(() =>
+  tab.value === 'mine'
+    ? [
+        {
+          key: 'state',
+          title: 'State',
+          list: states,
+          items: STATES.map((o) => ({
+            ...o,
+            count: all.value.filter((a) => inMine(a) && inState(a, o.value)).length
+          }))
+        }
+      ]
+    : []
+)
+
 const shown = computed(() => {
   const q = query.value.trim().toLowerCase()
   const list = all.value.filter(
     (a) =>
       (tab.value === 'mine' ? inMine(a) : !inMine(a)) &&
-      (state.value === 'all' ||
-        (state.value === 'changes'
-          ? a.unpublished && a.state === 'live'
-          : a.state === state.value)) &&
+      (tab.value !== 'mine' || !states.value.length || states.value.some((v) => inState(a, v))) &&
       (!q || `${a.name} ${a.owner} ${a.blurb}`.toLowerCase().includes(q))
   )
   if (sort.value === 'runs') return [...list].sort((a, b) => b.runs - a.runs)
   if (sort.value === 'name') return [...list].sort((a, b) => a.name.localeCompare(b.name))
   return list
 })
-const filtered = computed(() => state.value !== 'all' || !!query.value)
+const filtered = computed(() => states.value.length > 0 || !!query.value)
 const tabEmpty = computed(() => shown.value.length === 0 && !filtered.value)
 function clear(): void {
-  state.value = 'all'
+  states.value = []
   query.value = ''
 }
 
@@ -238,11 +253,15 @@ function lines(a: LibApp): MenuLine[] {
 
     <template #toolbar>
       <MarSeg v-if="!embedded" v-model="tab" :options="TABS" label="Whose" />
-      <div class="flex items-center gap-2" :class="!embedded && 'ml-auto'">
-        <Select v-if="tab === 'mine'" v-model="state" :options="STATES" class="w-44" />
-        <Select v-model="sort" :options="SORTS" label="Sort" class="w-44" />
-        <MarSearchField v-model="query" placeholder="Search apps" />
-        <MarViewToggle v-model="view" />
+      <div class="mar-bar-end">
+        <ExploreFilterMenu v-if="FILTERS.length" :groups="FILTERS" @clear="states = []" />
+        <MarSearchField v-model="query" shortcut placeholder="Search apps" />
+        <AssetLayoutMenu
+          v-model:view="view"
+          v-model:sort="sort"
+          :sorts="SORTS"
+          :views="['grid', 'list']"
+        />
       </div>
     </template>
 

@@ -63,7 +63,7 @@ const open = (t: Tutorial): void => toast(`Watch: ${t.title}`)
   >
     <template #toolbar>
       <MarSeg v-model="tab" :options="TABS" label="Tracks" />
-      <MarSearchField v-model="q" placeholder="Search tutorials" class="ml-auto" />
+      <MarSearchField v-model="q" shortcut placeholder="Search tutorials" class="ml-auto" />
     </template>
 
     <section v-if="showCourse">
