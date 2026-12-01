@@ -230,6 +230,29 @@ describe('HomeCarousel trackpad and wheel', () => {
     expect(frontTitle(wrapper)).toBe('Open Extend Picture')
   })
 
+  it('keeps going forward when a second swipe catches the glide', async () => {
+    const wrapper = mountCarousel()
+
+    swipe(wrapper, [{ deltaX: 45 }])
+    vi.advanceTimersByTime(120)
+    swipe(wrapper, [{ deltaX: 40 }])
+    vi.advanceTimersByTime(1000)
+    await wrapper.vm.$nextTick()
+
+    expect(frontTitle(wrapper)).toBe('Open SDR to HDR')
+  })
+
+  it('keeps a card clicked during a swipe', async () => {
+    const wrapper = mountCarousel()
+
+    swipe(wrapper, [{ deltaX: 60 }])
+    await wrapper.get('[data-testid="home-carousel-card"][data-arc-offset="1"]').trigger('click')
+    vi.advanceTimersByTime(1000)
+    await wrapper.vm.$nextTick()
+
+    expect(frontTitle(wrapper)).toBe('Open SDR to HDR')
+  })
+
   it('follows a mouse drag and lands on the card it was dragged to', async () => {
     const wrapper = mountCarousel()
     const arc = wrapper.get('[data-testid="home-carousel"]').element

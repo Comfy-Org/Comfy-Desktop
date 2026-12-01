@@ -152,6 +152,7 @@ function moveFrom(before: number, position: number): void {
 }
 
 function moveTo(position: number): void {
+  if (swiping.value) dropSwipe()
   if (settling.value) {
     stopSettling()
     follow.value = 0
@@ -205,12 +206,15 @@ const swiping = ref(false)
 let dragStartX = 0
 let dragLastX = 0
 let gestureBase = 0
+let gestureFrom = 0
 let clickBelongsToDrag = false
 
-function cardsToTurn(gesturePixels: number): number {
-  const whole = Math.round(follow.value)
-  if (whole !== 0 || Math.abs(gesturePixels) < TURN_AT_LEAST_PIXELS) return whole
-  return Math.sign(gesturePixels)
+function landingCard(gesturePixels: number): number {
+  const nearest = Math.round(frontPosition.value + follow.value)
+  if (Math.abs(gesturePixels) < TURN_AT_LEAST_PIXELS || nearest !== Math.round(gestureFrom)) {
+    return nearest
+  }
+  return nearest + Math.sign(gesturePixels)
 }
 
 function takeOverGesture(): number {
@@ -220,6 +224,7 @@ function takeOverGesture(): number {
     swiping.value = false
     swipeDistance = 0
   }
+  gestureFrom = frontPosition.value + follow.value
   return follow.value
 }
 
@@ -234,7 +239,7 @@ function stopSettling(): void {
 function settle(gesturePixels: number): void {
   stopSettling()
   const before = frontPosition.value + follow.value
-  const wanted = frontPosition.value + cardsToTurn(gesturePixels)
+  const wanted = landingCard(gesturePixels)
   const last = cards.length - 1
   const target = wraps.value ? wanted : Math.min(Math.max(wanted, 0), last)
   jumpedAcross.value = new Set()
