@@ -553,7 +553,7 @@ describe('Build menu', () => {
     expect(await shownMenu()).not.toContain('auto-start')
   })
 
-  it.each(['copy-install', 'delete'])(
+  it.each(['copy-install', 'restore-snapshot', 'delete'])(
     'offers %s for a running build, the same as the build popup',
     async (id) => {
       const tile = await mountTile('running')

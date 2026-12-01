@@ -222,7 +222,7 @@ describe('useInstallContextMenu - gated REQUIRES_STOPPED items', () => {
     expect(menu.isStoppedActionGated(inst)).toBe(false)
   })
 
-  it('disables REQUIRES_STOPPED items when the install is running, except Duplicate and Uninstall, which stop it first', () => {
+  it('disables REQUIRES_STOPPED items when the install is running, except Duplicate, Restore snapshot and Uninstall, which stop it first', () => {
     const inst = makeInstall({ statusTag: { style: 'migrate', label: 'Migrate to Standalone' } })
     const { menu } = mountHarness(inst, ({ session }) => {
       session.runningInstances.set(inst.id, {
@@ -233,7 +233,7 @@ describe('useInstallContextMenu - gated REQUIRES_STOPPED items', () => {
     const items = menu.ctxMenuItems.value
 
     expect(findItem(items, 'migrate')?.disabled).toBe(true)
-    expect(findItem(items, 'restore-snapshot')?.disabled).toBe(true)
+    expect(findItem(items, 'restore-snapshot')).toMatchObject({ disabled: false, title: undefined })
     expect(findItem(items, 'copy-install')).toMatchObject({ disabled: false, title: undefined })
     expect(findItem(items, 'delete')).toMatchObject({ disabled: false, title: undefined })
     expect(menu.isStoppedActionGated(inst)).toBe(true)
@@ -317,7 +317,7 @@ describe('useInstallContextMenu - gated items say what to wait for', () => {
 
   it('asks to stop a running build first', () => {
     expect(
-      gatedTitle('restore-snapshot', ({ session }) => {
+      gatedTitle('update', ({ session }) => {
         session.runningInstances.set('inst-1', { installationId: 'inst-1' } as never)
       })
     ).toBe('Stop the running build first.')

@@ -212,8 +212,8 @@ export function useInstallContextMenu(
         id: 'restore-snapshot',
         label: t('chooser.menuRestoreSnapshot'),
         icon: History,
-        disabled: stoppedActionGated,
-        title: gatedTitle
+        disabled: busyActionGated,
+        title: busyTitle
       })
     }
 
