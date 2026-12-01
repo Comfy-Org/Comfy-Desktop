@@ -647,17 +647,18 @@ onBeforeUnmount(() => {
           <section class="px-5 py-2.5">
             <h3 :class="CAPTION">{{ t('workflowLaunch.whatItNeeds') }}</h3>
             <div
-              class="mt-2.5"
+              class="mt-2.5 border border-solid"
               :class="[
                 BOX,
-                needsOpen && models.length > 0 && 'ring-1 ring-neutral-100/8 ring-inset'
+                needsOpen && models.length > 0 ? 'border-neutral-100/8' : 'border-transparent'
               ]"
               data-testid="workflow-needs-box"
             >
               <button
                 type="button"
-                class="flex h-10 w-full items-center gap-2 rounded-[10px] border-0 bg-transparent px-3 text-left outline-none hover:bg-white/4 focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:hover:bg-transparent"
+                class="flex h-10 w-full items-center gap-2 rounded-[9px] border-0 bg-transparent px-3 text-left outline-none hover:bg-white/4 focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:hover:bg-transparent"
                 :disabled="models.length === 0 && needs !== null"
+                :class="needsOpen && models.length > 0 && 'rounded-b-none'"
                 :aria-expanded="needsOpen"
                 data-testid="workflow-needs"
                 @click="needs === null ? loadNeeds() : (needsOpen = !needsOpen)"
