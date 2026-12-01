@@ -259,18 +259,16 @@ const compactUses = (uses: string): string => {
           <span :id="`${id}-inputs`" class="mar-tpl3-label">Inputs</span>
           <span class="mar-tpl3-count">{{ inputs.length }}</span>
         </h3>
-        <ul class="mar-tpl3-rows">
-          <li v-for="x in inputs" :key="x.key" class="mar-tpl3-row is-input">
-            <span class="mar-tpl3-glyph" :class="x.pic && 'has-pic'">
+        <ul class="mar-tpl3-badges">
+          <Tooltip v-for="x in inputs" :key="x.key" :content="x.detail">
+            <li class="mar-tpl3-badge" data-tpl-m3-input>
               <img v-if="x.pic" :src="x.pic" alt="" loading="lazy" draggable="false" />
-              <component :is="INPUT_ICONS[x.kind]" v-else :size="16" />
-            </span>
-            <span class="mar-tpl3-input" :title="x.detail"
-              ><span class="mar-tpl3-name">{{ x.label }}</span
-              ><span v-if="x.optional" class="mar-tpl3-tag">Optional</span
-              ><span class="sr-only">, {{ x.detail }}</span></span
-            >
-          </li>
+              <component :is="INPUT_ICONS[x.kind]" v-else :size="14" />
+              <span>{{ x.label }}</span>
+              <span v-if="x.optional" class="mar-tpl3-badge-note">· optional</span>
+              <span class="sr-only">, {{ x.detail }}</span>
+            </li>
+          </Tooltip>
         </ul>
       </section>
       <section
