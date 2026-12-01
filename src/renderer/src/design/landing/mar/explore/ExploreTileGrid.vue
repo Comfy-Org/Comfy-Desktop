@@ -118,7 +118,7 @@ const requestThumbs = computed(() => tiles.slice(0, 3).map((t) => t.thumb))
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
-.mar-ex-request {
+:root .proto-ui.proto-ui.proto-ui .mar-ex-request {
   display: flex;
   width: 100%;
   align-items: center;
@@ -131,10 +131,10 @@ const requestThumbs = computed(() => tiles.slice(0, 3).map((t) => t.thumb))
   cursor: pointer;
   transition: background-color 200ms ease;
 }
-.mar-ex-request:hover {
+:root .proto-ui.proto-ui.proto-ui .mar-ex-request:hover {
   background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
 }
-.mar-ex-request:focus-visible {
+:root .proto-ui.proto-ui.proto-ui .mar-ex-request:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px var(--color-border-focus);
 }
