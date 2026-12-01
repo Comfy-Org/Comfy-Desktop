@@ -38,6 +38,7 @@ import type { MenuLine } from './menu'
 import { FAVORITES_ON } from '../favorites'
 import { can } from '../../milestones'
 import { openOwnWorkflow } from '../workflows/openOwn'
+import WorkflowWherePicker from '../workflows/WorkflowWherePicker.vue'
 
 /**
  * Workflows (Mar's proposal): every workflow, on this computer and in
@@ -74,6 +75,16 @@ const WHERE = computed(() => [
 const WHERE_SELECT = computed(() =>
   WHERE.value.map((o) => ({ value: o.value, label: o.value === 'all' ? 'Everywhere' : o.label }))
 )
+const WHERE_COUNTS = computed(() => ({
+  all: base.value.length,
+  local: base.value.filter((w) => w.source === 'local').length,
+  cloud: base.value.filter((w) => w.source === 'cloud').length
+}))
+const TYPE_SEG = [
+  { value: 'all', label: 'All' },
+  { value: 'image', label: 'Image' },
+  { value: 'video', label: 'Video' }
+]
 const TYPES = [
   { value: 'all', label: 'All types' },
   { value: 'image', label: 'Image' },
@@ -214,10 +225,13 @@ function lines(w: MarWorkflow): MenuLine[] {
     </template>
 
     <template #toolbar>
-      <MarSeg v-if="!fixedProject" v-model="where" :options="WHERE" label="Where" />
+      <template v-if="!fixedProject">
+        <WorkflowWherePicker v-model="where" :counts="WHERE_COUNTS" />
+        <MarSeg v-model="type" :options="TYPE_SEG" label="Type" />
+      </template>
       <div class="ml-auto flex items-center gap-2">
         <Select v-if="fixedProject" v-model="where" :options="WHERE_SELECT" class="w-36" />
-        <Select v-model="type" :options="TYPES" class="w-32" />
+        <Select v-if="fixedProject" v-model="type" :options="TYPES" class="w-32" />
         <Select
           v-if="!fixedProject && projects"
           v-model="project"
