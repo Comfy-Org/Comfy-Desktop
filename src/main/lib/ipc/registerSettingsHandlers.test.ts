@@ -140,17 +140,13 @@ describe('buildSettingsSections', () => {
 
   it('leaves Workflows out of the start page while catalog workflows are turned off', () => {
     catalogWorkflows.enabled = false
-    const field = (): { value?: unknown; options?: { value: string }[] } | undefined =>
+    type Field = { id?: string; value?: unknown; options?: { value: string }[] }
+    const field = (): Field | undefined =>
       buildSettingsSections()
-        .flatMap((s) => (s.fields as { id?: string }[] | undefined) ?? [])
+        .flatMap((s) => (s.fields as Field[] | undefined) ?? [])
         .find((f) => f.id === 'startPage')
 
-    expect(field()?.options?.map((o) => o.value)).toEqual([
-      'home',
-      'chooser',
-      'apps',
-      'assets'
-    ])
+    expect(field()?.options?.map((o) => o.value)).toEqual(['home', 'chooser', 'apps', 'assets'])
 
     mockSettings.startPage = 'workflows'
     expect(field()).toMatchObject({ value: 'home' })
