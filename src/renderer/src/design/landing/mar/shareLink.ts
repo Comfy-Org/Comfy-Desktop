@@ -27,6 +27,7 @@ import { TPL_DETAILS, tplDetails } from './templateModal/tplDetails'
 import { TPL_FEEDS, tplFeed } from './templateModal/tplFeed'
 import { TPL_M3_LOOKS, tplM3Look } from './templateModal/tplM3Look'
 import { SIDEBAR_SECTIONS, sidebarSections } from './shell/sidebarSections'
+import { TPL_NAVS, tplNav } from './shell/tplNav'
 import { ASSET_DETAIL_LOOKS, assetDetailLook } from './assets/assetDetailLook'
 import { COMFY_TPL_LOOKS, comfyTplLook } from './graph/comfyTplLook'
 import { COMFY_TPLS, comfyTpl } from './graph/comfyTpl'
@@ -188,7 +189,8 @@ const PARTS: Part[] = [
   one('tplDetails', tplDetails, 'checklist', TPL_DETAILS),
   one('tplFeed', tplFeed, 'off', TPL_FEEDS),
   one('wfDetails', tplM3Look, 'new', TPL_M3_LOOKS),
-  one('sidebarSections', sidebarSections, 'yourWork', SIDEBAR_SECTIONS),
+  one('sidebarSections', sidebarSections, 'library', SIDEBAR_SECTIONS),
+  one('tplNav', tplNav, 'explore', TPL_NAVS),
   one('assetDetail', assetDetailLook, 'aligned', ASSET_DETAIL_LOOKS),
   one('comfyTpl', comfyTpl, 'home', COMFY_TPLS),
   one('comfyTplLook', comfyTplLook, 'desktop', COMFY_TPL_LOOKS),

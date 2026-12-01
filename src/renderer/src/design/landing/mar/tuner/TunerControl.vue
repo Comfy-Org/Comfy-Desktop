@@ -64,6 +64,7 @@ import { TPL_DETAILS, tplDetails } from '../templateModal/tplDetails'
 import { TPL_FEEDS, tplFeed } from '../templateModal/tplFeed'
 import { TPL_M3_LOOKS, tplM3Look } from '../templateModal/tplM3Look'
 import { SIDEBAR_SECTIONS, sidebarSections } from '../shell/sidebarSections'
+import { TPL_NAVS, tplNav } from '../shell/tplNav'
 import { ASSET_DETAIL_LOOKS, assetDetailLook } from '../assets/assetDetailLook'
 import { COMFY_TPL_LOOKS, comfyTplLook } from '../graph/comfyTplLook'
 import { COMFY_TPLS, comfyTpl } from '../graph/comfyTpl'
@@ -94,7 +95,11 @@ const SURFACE_OPTIONS = [
   { value: 'cloud', label: 'Cloud' }
 ] as const
 const catalogPage = computed(
-  () => proto.page === 'explore' || (proto.page === 'apps' && can.value.onboarding)
+  () =>
+    proto.page === 'explore' ||
+    proto.page === 'hub-workflows' ||
+    proto.page === 'hub-apps' ||
+    (proto.page === 'apps' && can.value.onboarding)
 )
 const pageStates = computed(() =>
   PAGE_STATES.filter((s) => s.value !== 'empty' || !catalogPage.value)
@@ -295,6 +300,12 @@ const onOff = (on: boolean): 'on' | 'off' => (on ? 'on' : 'off')
     v-model="sidebarSections.id"
     label="Sidebar sections"
     :options="SIDEBAR_SECTIONS"
+  />
+  <Seg
+    v-else-if="k === 'tplNav'"
+    v-model="tplNav.id"
+    label="Templates in sidebar"
+    :options="TPL_NAVS"
   />
   <Seg
     v-else-if="k === 'assetDetailLook'"

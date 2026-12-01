@@ -194,7 +194,15 @@ const lit = computed(() => proto.page === 'overview' || !can.value.builds)
 export const quietLight = computed(() => !lit.value)
 
 /** Pages that take Home's neutral white light instead of a photo. */
-const NEUTRAL = ['environments', 'explore', 'assets', 'workflows', 'apps']
+const NEUTRAL = [
+  'environments',
+  'explore',
+  'hub-workflows',
+  'hub-apps',
+  'assets',
+  'workflows',
+  'apps'
+]
 
 export const spotlightOn = computed(
   () => lit.value || NEUTRAL.includes(proto.page) || proto.page.startsWith('tool:')

@@ -5,6 +5,7 @@ import MarWorkflowsPage from './MarWorkflowsPage.vue'
 import MarAppsPage from './MarAppsPage.vue'
 import MarExplore from '../explore/MarExplore.vue'
 import { exploreStart } from '../explore/exploreStart'
+import { HUB_PAGES } from '../shell/tplNav'
 import { can } from '../../milestones'
 import MarAssetsPage from './MarAssetsPage.vue'
 import MarBuildsPage from './MarBuildsPage.vue'
@@ -48,7 +49,13 @@ watch(
 </script>
 
 <template>
-  <MarExplore v-if="page === 'workflows' && can.catalogPages" key="workflows" only="templates" />
+  <MarExplore v-if="page === HUB_PAGES.templates" key="hub-workflows" only="templates" />
+  <MarExplore v-else-if="page === HUB_PAGES.apps" key="hub-apps" only="apps" />
+  <MarExplore
+    v-else-if="page === 'workflows' && can.catalogPages"
+    key="workflows"
+    only="templates"
+  />
   <MarExplore v-else-if="page === 'apps' && can.catalogPages" key="apps" only="apps" />
   <MarWorkflowsPage v-else-if="page === 'workflows'" />
   <!-- Milestone 2: Apps is where apps are found (Inspiration and All apps);

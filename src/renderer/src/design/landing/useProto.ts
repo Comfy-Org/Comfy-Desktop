@@ -11,6 +11,8 @@ import { fakeBrowserSignIn } from './mar/signIn/browserSignIn'
 export type Page =
   | 'overview'
   | 'explore'
+  | 'hub-workflows'
+  | 'hub-apps'
   | 'assets'
   | 'instances'
   | 'workflows'

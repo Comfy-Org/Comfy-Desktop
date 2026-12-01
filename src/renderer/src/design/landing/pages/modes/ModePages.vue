@@ -23,6 +23,7 @@ import { syncing } from '../../mar/build/syncPrevious'
 import { isNewUser, proto } from '../../useProto'
 import { can } from '../../milestones'
 import { useCatalogPagesForExplore } from '../../mar/explore/catalogNav'
+import { useTplNavPages } from '../../mar/shell/tplNav'
 
 /** Router for the Create / Build IA. */
 const envId = computed(() => buildIdOf(proto.page))
@@ -38,6 +39,7 @@ const app = computed(() =>
   proto.page.startsWith('app:') ? libApp(proto.page.slice(4)) : undefined
 )
 useCatalogPagesForExplore()
+useTplNavPages()
 const ADMIN = ['usage', 'billing', 'limits', 'people', 'provider-keys']
 </script>
 

@@ -51,6 +51,7 @@ import { TPL_DETAILS } from '../templateModal/tplDetails'
 import { TPL_FEEDS } from '../templateModal/tplFeed'
 import { TPL_M3_LOOKS } from '../templateModal/tplM3Look'
 import { SIDEBAR_SECTIONS } from '../shell/sidebarSections'
+import { TPL_NAVS } from '../shell/tplNav'
 import { ASSET_DETAIL_LOOKS } from '../assets/assetDetailLook'
 import { COMFY_TPL_LOOKS } from '../graph/comfyTplLook'
 import { COMFY_TPLS } from '../graph/comfyTpl'
@@ -147,6 +148,15 @@ export const ENTRIES: TunerEntry[] = [
     applies: () => when.sidebarSections.value,
     available: () => can.value.library,
     ...tweak('sidebarSections')
+  },
+  {
+    key: 'tplNav',
+    label: 'Templates in sidebar',
+    group: 'global',
+    options: TPL_NAVS,
+    applies: () => when.tplNav.value,
+    available: () => can.value.library,
+    ...tweak('tplNav')
   },
   {
     key: 'data',
@@ -703,17 +713,15 @@ export const ENTRIES: TunerEntry[] = [
     options: DIRECTIONS,
     available: () => DIRECTIONS.length > 1
   },
-  ...KNOBS.map(
-    (k): TunerEntry => ({
-      key: `knob:${k.key}`,
-      label: k.label,
-      group: 'look',
-      options: k.options,
-      stack: k.options.length > 2,
-      isDefault: () => tuning[k.key] === TUNING_DEFAULTS[k.key],
-      reset: () => Object.assign(tuning, { [k.key]: TUNING_DEFAULTS[k.key] })
-    })
-  )
+  ...KNOBS.map((k): TunerEntry => ({
+    key: `knob:${k.key}`,
+    label: k.label,
+    group: 'look',
+    options: k.options,
+    stack: k.options.length > 2,
+    isDefault: () => tuning[k.key] === TUNING_DEFAULTS[k.key],
+    reset: () => Object.assign(tuning, { [k.key]: TUNING_DEFAULTS[k.key] })
+  }))
 ]
 
 export const isAvailable = (e: TunerEntry): boolean => e.available?.() ?? true
