@@ -257,7 +257,7 @@ const recentsHidden = computed(() => can.value.catalogPages)
   <div
     ref="homeEl"
     class="mar-home mx-auto min-h-full w-full max-w-300 px-10 pb-16"
-    :class="[recentsFirst && 'is-recents-first', homeSearching && 'is-searching']"
+    :class="recentsFirst && 'is-recents-first'"
     :style="homeStyle"
   >
     <!-- First run or not, the top is the same: the greeting and the prompt
@@ -274,6 +274,7 @@ const recentsHidden = computed(() => can.value.catalogPages)
             ref="homeSearch"
             v-model="homeQuery"
             list-id="home-smart-list"
+            compact
             @key="homeSearchKey"
             @ask="homeAsk"
             @workflow="openWorkflow"
@@ -463,8 +464,5 @@ const recentsHidden = computed(() => can.value.catalogPages)
 :root .proto-ui.proto-ui.proto-ui .mar-home .mar-smart-slot [role='group'] {
   background: none;
   backdrop-filter: none;
-}
-:root .proto-ui.proto-ui.proto-ui .mar-home.is-searching > :not(section:first-child) {
-  display: none;
 }
 </style>
