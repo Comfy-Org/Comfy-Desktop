@@ -77,7 +77,7 @@ const rows = computed(() => (skeleton === 'grid' ? 8 : skeleton === 'cards' ? 6 
             <slot name="meta" />
           </div>
         </div>
-        <div v-if="$slots.actions" class="flex shrink-0 items-center gap-2">
+        <div v-if="$slots.actions" class="mar-page-actions flex shrink-0 items-center gap-2">
           <slot name="actions" :state="shown" />
         </div>
       </header>
@@ -327,5 +327,26 @@ const rows = computed(() => (skeleton === 'grid' ? 8 : skeleton === 'cards' ? 6 
 :root .proto-ui.proto-ui.proto-ui .mar-bar-refresh:hover {
   background: var(--color-secondary-background);
   color: var(--color-base-foreground);
+}
+:root .proto-ui.proto-ui.proto-ui .mar-page-actions .bg-inverted-background,
+:root
+  .proto-ui.proto-ui.proto-ui
+  .mar-page-actions
+  .mar-split
+  :is(.mar-split-main, .mar-split-more) {
+  background: color-mix(in oklch, var(--color-base-foreground) 12%, transparent);
+  color: var(--color-base-foreground);
+}
+:root .proto-ui.proto-ui.proto-ui .mar-page-actions .bg-inverted-background:hover,
+:root
+  .proto-ui.proto-ui.proto-ui
+  .mar-page-actions
+  .mar-split
+  :is(.mar-split-main, .mar-split-more):hover,
+:root .proto-ui.proto-ui.proto-ui .mar-page-actions .mar-split .mar-split-more[data-state='open'] {
+  background: color-mix(in oklch, var(--color-base-foreground) 18%, transparent);
+}
+:root .proto-ui.proto-ui.proto-ui .mar-page-actions .mar-split .mar-split-more {
+  border-left-color: color-mix(in oklch, var(--color-base-foreground) 14%, transparent);
 }
 </style>
