@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { ChevronRight, Plus } from 'lucide-vue-next'
-import Button from '../ui/Button.vue'
 import Tooltip from '../ui/Tooltip.vue'
 import SeeAllButton from './SeeAllButton.vue'
 
@@ -37,16 +36,15 @@ const emit = defineEmits<{ open: []; add: [] }>()
     <div class="hsh-end">
       <div v-if="add !== 'never'" class="hsh-add" :class="`is-${add}`">
         <Tooltip :content="addLabel">
-          <Button
-            variant="ghost"
-            size="icon"
-            class="bg-transparent text-muted-foreground hover:bg-(--color-secondary-background) hover:text-base-foreground"
+          <button
+            type="button"
+            class="hsh-plus"
             :aria-label="addLabel"
             :data-home-tour="addAnchor"
             @click="emit('add')"
           >
-            <Plus :size="16" aria-hidden="true" />
-          </Button>
+            <Plus :size="14" aria-hidden="true" />
+          </button>
         </Tooltip>
       </div>
       <span
@@ -122,16 +120,34 @@ const emit = defineEmits<{ open: []; add: [] }>()
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   margin-left: auto;
 }
 .hsh-add {
   flex-shrink: 0;
 }
+:root .proto-ui.proto-ui.proto-ui .hsh-plus {
+  display: inline-flex;
+  width: 24px;
+  height: 24px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-subtle-foreground);
+  outline: none;
+  transition: color 160ms ease;
+}
+:root .proto-ui.proto-ui.proto-ui .hsh-plus:hover {
+  color: var(--color-muted-foreground);
+}
+:root .proto-ui.proto-ui.proto-ui .hsh-plus:focus-visible {
+  box-shadow: 0 0 0 2px var(--color-border-focus);
+}
 :root .proto-ui.proto-ui.proto-ui .hsh-sep {
   width: 1px;
-  height: 14px;
-  margin: 0 6px;
+  height: 12px;
+  margin: 0 2px 0 4px;
   background: color-mix(in oklch, var(--color-base-foreground) 16%, transparent);
 }
 .hsh-add.is-narrow,
