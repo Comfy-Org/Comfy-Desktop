@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from 'vue'
-import { Check, Link, Moon, Sun, X } from 'lucide-vue-next'
+import { Check, Link, Moon, Search, Sun, X } from 'lucide-vue-next'
 import Button from '../ui/Button.vue'
 import SearchInput from '../ui/SearchInput.vue'
 import { look } from '../look'
@@ -31,6 +31,25 @@ const THEME_OPTIONS = [
 ] as const
 
 const query = ref('')
+const searchOpen = ref(false)
+const searchRow = ref<HTMLElement>()
+async function openSearch(): Promise<void> {
+  searchOpen.value = true
+  await nextTick()
+  searchRow.value?.querySelector<HTMLInputElement>('input[type="search"]')?.focus()
+}
+function closeSearch(): void {
+  query.value = ''
+  searchOpen.value = false
+}
+function onPanelKey(e: KeyboardEvent): void {
+  const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement
+  const find = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f'
+  if (find || (e.key === '/' && !typing)) {
+    e.preventDefault()
+    void openSearch()
+  }
+}
 const filter = ref<'all' | 'changed'>('all')
 const filtering = computed(() => query.value.trim() !== '' || filter.value === 'changed')
 
@@ -102,6 +121,7 @@ watch(
   async (el) => {
     if (!el) return
     await nextTick()
+    if (!searchOpen.value) return
     const input = el.querySelector<HTMLInputElement>('input[type="search"]')
     input?.focus()
     input?.select()
@@ -118,15 +138,24 @@ async function copyLink(): Promise<void> {
   copiedTimer = setTimeout(() => (copied.value = false), 1600)
 }
 const linkUrl = computed(() => shareUrl())
+const linkField = ref<HTMLTextAreaElement>()
+watch(
+  [linkUrl, linkField],
+  () => {
+    const el = linkField.value
+    if (el && document.activeElement !== el) el.scrollTop = el.scrollHeight
+  },
+  { flush: 'post' }
+)
 const linkSays = computed(() => {
-  const [milestone = '', ...changes] = shareSummary()
+  const { milestone, step, changes } = shareSummary()
   const short = milestone.split(' · ')[0] ?? ''
   const m = /^\d/.test(short) ? `M${short}` : short
   return {
     line: changes.length
       ? `${m} · ${changes.length} ${changes.length === 1 ? 'change' : 'changes'}`
       : `${m} · defaults`,
-    all: [milestone, ...changes].join('\n')
+    all: [milestone, step, ...changes].filter(Boolean).join('\n')
   }
 })
 </script>
@@ -139,6 +168,7 @@ const linkSays = computed(() => {
       aria-label="UI tuner"
       :class="can.design && 'bottom-4'"
       class="proto-ui pointer-events-auto fixed top-14 right-4 z-[80] max-h-[calc(100vh-4.5rem)] flex w-[336px] max-w-[calc(100vw-2rem)] flex-col rounded-panel border border-border-default bg-card-background shadow-popover [-webkit-app-region:no-drag]"
+      @keydown="onPanelKey"
     >
       <header class="flex shrink-0 flex-col gap-2 px-4 pt-3.5 pb-3">
         <div class="flex items-center justify-between">
@@ -150,6 +180,19 @@ const linkSays = computed(() => {
             >
           </h2>
           <div class="flex items-center gap-1">
+            <Button
+              v-if="can.design"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Search tweaks"
+              title="Search tweaks (/)"
+              :aria-expanded="searchOpen"
+              :class="searchOpen && 'bg-secondary-background text-base-foreground'"
+              data-testid="tuner-search-toggle"
+              @click="searchOpen ? closeSearch() : openSearch()"
+            >
+              <Search :size="14" />
+            </Button>
             <Seg
               v-if="can.design"
               v-model="look.theme"
@@ -163,16 +206,29 @@ const linkSays = computed(() => {
           </div>
         </div>
         <VersionPicker />
-        <p class="text-ui text-subtle-foreground [@media(max-height:700px)]:hidden">
-          ⌥1–⌥0 milestone · ⌥N user
-        </p>
         <template v-if="can.design">
-          <SearchInput
-            v-model="query"
-            placeholder="Search tweaks"
-            class="mt-1 w-full"
-            data-testid="tuner-search"
-          />
+          <div
+            v-if="searchOpen"
+            ref="searchRow"
+            class="flex items-center gap-1"
+            @keydown.esc="closeSearch"
+          >
+            <SearchInput
+              v-model="query"
+              placeholder="Search tweaks"
+              class="min-w-0 flex-1"
+              data-testid="tuner-search"
+            />
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Close search"
+              class="shrink-0"
+              @click="closeSearch"
+            >
+              <X :size="14" />
+            </Button>
+          </div>
           <div class="flex items-center justify-between gap-2">
             <div class="flex w-48">
               <Seg v-model="filter" label="Show" :options="FILTERS" />
@@ -270,22 +326,38 @@ const linkSays = computed(() => {
       </div>
 
       <footer v-if="can.design" class="shrink-0 border-t border-border-default px-4 pt-3 pb-4">
-        <p class="mb-1.5 truncate text-ui text-subtle-foreground" :title="linkSays.all">
-          Link opens {{ pageName }} · {{ linkSays.line }}
-        </p>
-        <div class="flex items-center gap-2">
-          <input
-            :value="linkUrl"
-            readonly
-            aria-label="Share link"
-            class="h-7 min-w-0 flex-1 truncate rounded-[7px] bg-secondary-background px-2 font-mono text-[11px] text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
-            @focus="($event.target as HTMLInputElement).select()"
-          />
-          <Button variant="secondary" size="sm" class="shrink-0" @click="copyLink">
+        <div class="mb-1.5 flex items-center justify-between gap-2">
+          <p class="min-w-0 truncate text-ui text-subtle-foreground" :title="linkSays.all">
+            Link opens {{ pageName }} · {{ linkSays.line }}
+          </p>
+          <Button
+            variant="secondary"
+            size="sm"
+            class="-my-1 shrink-0"
+            aria-label="Copy link"
+            @click="copyLink"
+          >
             <Check v-if="copied" :size="13" />
             <Link v-else :size="13" />
-            {{ copied ? 'Copied' : 'Copy link' }}
+            {{ copied ? 'Copied' : 'Copy' }}
           </Button>
+        </div>
+        <div
+          class="rounded-[7px] bg-secondary-background px-2 py-1.5 focus-within:ring-2 focus-within:ring-border-focus"
+        >
+          <textarea
+            ref="linkField"
+            :value="linkUrl"
+            readonly
+            rows="1"
+            spellcheck="false"
+            aria-label="Share link"
+            :title="linkUrl"
+            data-testid="share-link"
+            class="mar-link block max-h-[60px] w-full resize-none overflow-y-auto bg-transparent p-0 font-mono text-[11px] leading-[15px] break-all text-muted-foreground outline-none [field-sizing:content]"
+            @focus="($event.target as HTMLTextAreaElement).select()"
+            @click="($event.target as HTMLTextAreaElement).select()"
+          />
         </div>
       </footer>
     </aside>
@@ -293,7 +365,8 @@ const linkSays = computed(() => {
 </template>
 
 <style scoped>
-.mar-tuner-body {
+.mar-tuner-body,
+.mar-link {
   scrollbar-width: thin;
 }
 </style>

@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, watch, type Component } from 'vue'
+import { computed, onBeforeUnmount, ref, watch, type Component } from 'vue'
 import { Box, Clock, Image, PanelsTopLeft, Play, Video, UserRound } from 'lucide-vue-next'
 import { cn } from '../../ui/cn'
 import Select from '../../ui/Select.vue'
 import { ROUTER_MODELS, TUTORIALS, thumb } from '../../mock'
-import { exploreStart, takeStartQuery } from './exploreStart'
+import { exploreStart, exploreTab, takeStartQuery } from './exploreStart'
 import { HUB_WORKFLOWS } from './hubWorkflows'
 import {
   hubSearched,
@@ -59,6 +59,8 @@ const tab = ref<Tab>(
       : (exploreStart.value ?? (can.value.library ? 'templates' : 'apps')))
 )
 exploreStart.value = null
+watch(tab, (t) => (exploreTab.value = t), { immediate: true })
+onBeforeUnmount(() => (exploreTab.value = null))
 const type = ref('all')
 const query = ref(takeStartQuery())
 

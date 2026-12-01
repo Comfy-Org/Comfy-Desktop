@@ -2,7 +2,16 @@ import { nextTick, watch } from 'vue'
 import { appsProto, openAppUrl } from '../appFlow'
 import { look } from '../look'
 import { MILESTONES, toListedMilestone } from '../milestones'
-import { go, hostActions, instanceById, instances, proto, type Page } from '../useProto'
+import {
+  go,
+  hostActions,
+  instanceById,
+  instances,
+  openDetail,
+  proto,
+  type Detail,
+  type Page
+} from '../useProto'
 import { comfyTemplates, graphOpen } from './graph/graphOpen'
 import { TWEAKS, type TweakId } from './tunerContext'
 import { tuning, KNOBS } from './uiTuner'
@@ -24,6 +33,7 @@ import { BUILD_CARDS, buildCard } from './pages/buildCard'
 import { BUILD_PAGES, buildPage } from './build/buildPage'
 import { syncPrevious } from './build/syncPrevious'
 import { graphHover } from './create/graphHover'
+import { exploreStart, exploreTab, isExploreTab } from './explore/exploreStart'
 import { assetsEverywhere } from './assets/assetsEverywhere'
 import { assetLink, holdAssetLink } from './assets/assetLink'
 import { FOLDER_DEPTHS, folderDepth } from './assets/folderDepth'
@@ -51,6 +61,7 @@ import { BUILD_STARTS, buildStart } from './build/comfyStart'
 import { EDGE_CASES, edgeCase } from './edge/edgeStore'
 import { showEdge } from './edge/showEdge'
 import { markRunning } from './build/homeRun'
+import { SCENARIOS, dep, scenarioPick, type Scenario } from './deploy/deployData'
 import { COMFY_LOOKS, comfyLook } from './graph/comfyLook'
 import { LOOKS, marLook } from './looks/looks'
 import { DISPLAYS, SCREENS, ZOOMS, screen } from './screen'
@@ -86,8 +97,8 @@ import {
  * person had picked. The parameters are then dropped from the address,
  * so a reload keeps what they change afterwards.
  *
- *   ?proposal=mariana&share&m=6&view=explore&appPage=themed
- *   ?proposal=mariana&share&m=4&user=first&local=none&step=installing&setup.os=windows
+ *   ?proposal=mariana&share=1&m=6&view=explore&appPage=themed
+ *   ?proposal=mariana&share=1&m=4&user=first&local=none&step=installing&setup.os=windows
  *
  * The screen is a view code (viewCode below), which the address bar also
  * shows as you move, so the address alone opens the same screen without
@@ -253,7 +264,18 @@ function onboardingStep(): Screen | '' {
 }
 
 // Parameters that aren't the link's own: kept as they are.
-const SCREEN_KEYS = ['share', 'm', 'view', 'page', 'app', 'step', 'theme', 'comfy']
+const SCREEN_KEYS = [
+  'share',
+  'm',
+  'view',
+  'detail',
+  'deploy',
+  'page',
+  'app',
+  'step',
+  'theme',
+  'comfy'
+]
 const RETIRED_KEYS = [
   'brandMotif',
   'sidebarMotion',
@@ -265,7 +287,8 @@ const RETIRED_KEYS = [
   'homeLayout',
   'buildsAt',
   'firstRun',
-  'examples'
+  'examples',
+  'milestone'
 ]
 const OWN = new Set([...SCREEN_KEYS, ...RETIRED_KEYS, ...PARTS.map((p) => p.key)])
 
@@ -291,7 +314,36 @@ export function viewCode(): string {
   if (createTabFront.value || createOverHome.value) return 'create'
   if (proto.page === 'assets' && assetLink.at === 'desktop')
     return ['assets', assetLink.build, assetLink.id].filter(Boolean).join('.')
+  if (proto.page === 'explore' && exploreTab.value) return `explore.${exploreTab.value}`
   return proto.page
+}
+
+const DETAIL_KINDS: readonly Detail['kind'][] = ['template', 'workflow']
+
+export function detailCode(): string {
+  const tab = proto.tabs.find((t) => t.id === proto.activeTab)
+  if (!proto.detail || tab || appsProto.front) return ''
+  return `${proto.detail.kind}:${proto.detail.id}`
+}
+
+const deployCode = (): string => (proto.deploying ? `${proto.deploying}:${dep.scenario}` : '')
+
+async function openDeployCode(code: string): Promise<void> {
+  const at = code.lastIndexOf(':')
+  const env = at > 0 ? code.slice(0, at) : code
+  const state = at > 0 ? code.slice(at + 1) : ''
+  proto.detail = null
+  proto.deploying = env
+  await nextTick()
+  await nextTick()
+  if (SCENARIOS.some((x) => x.id === state)) scenarioPick.want = state as Scenario
+}
+
+function openDetailCode(code: string): void {
+  const at = code.indexOf(':')
+  const kind = code.slice(0, at) as Detail['kind']
+  const id = code.slice(at + 1)
+  if (at > 0 && id && DETAIL_KINDS.includes(kind)) openDetail(kind, id)
 }
 
 /** Go to the screen a view code names. */
@@ -316,36 +368,52 @@ function openView(code: string): void {
     markRunning(inst)
     hostActions.launch(inst, 'hero-shot-v4')
   } else if (head === 'create') openCreate()
-  else if (head) go(code as Page)
+  else if (head === 'explore') {
+    if (isExploreTab(a)) exploreStart.value = a
+    go('explore')
+  } else if (head) go(code as Page)
 }
+
+export const PUBLIC_BASE = 'https://one-comfy-new-ui.vercel.app/'
+
+const onDeployedSite = (host: string): boolean =>
+  host.startsWith('one-comfy-new-ui') && host.endsWith('.vercel.app')
+
+export const linkBase = (): string =>
+  onDeployedSite(location.hostname) ? PUBLIC_BASE : `${location.origin}${location.pathname}`
+
+const changedParts = (): Part[] => PARTS.filter((p) => !isDefault(p))
 
 /** The link to what's on screen now. */
 export function shareUrl(): string {
   const q = new URLSearchParams()
   const here = new URLSearchParams(location.search)
   here.forEach((v, k) => !OWN.has(k) && q.set(k, v))
-  q.set('share', '')
+  q.set('share', '1')
   q.set('m', String(proto.milestone))
   q.set('theme', look.theme)
   const edge = edgeCase.id !== 'off'
   if (!edge) q.set('view', viewCode())
+  const detail = edge ? '' : detailCode()
+  if (detail) q.set('detail', detail)
+  const deploy = edge ? '' : deployCode()
+  if (deploy) q.set('deploy', deploy)
   const step = edge ? '' : onboardingStep()
   if (step) q.set('step', step)
-  for (const p of PARTS) if (!isDefault(p)) q.set(p.key, p.get())
-  // `share=` reads better bare.
-  const query = q.toString().replace('share=&', 'share&').replace(/%2C/g, ',')
-  return `${location.origin}${location.pathname}?${query}`
+  for (const p of changedParts()) q.set(p.key, p.get())
+  const query = q.toString().replace(/%2C/g, ',').replace(/%3A/g, ':')
+  return `${linkBase()}?${query}`
 }
 
 /** What a link changes, in words, for the Playground to show under Copy. */
-export function shareSummary(): string[] {
-  const out: string[] = []
+export function shareSummary(): { milestone: string; step: string; changes: string[] } {
   const m = MILESTONES.find((x) => Number(x.value) === proto.milestone)
-  if (m) out.push(m.label)
-  const step = onboardingStep()
-  if (step) out.push(`Onboarding · ${SETUP_SCREENS.find((s) => s.value === step)?.label}`)
-  out.push(...PARTS.filter((p) => !isDefault(p)).map((p) => `${p.key} = ${p.get() || '–'}`))
-  return out
+  const step = edgeCase.id !== 'off' ? '' : onboardingStep()
+  return {
+    milestone: m?.label ?? '',
+    step: step ? `Onboarding · ${SETUP_SCREENS.find((s) => s.value === step)?.label}` : '',
+    changes: changedParts().map((p) => `${p.key} = ${p.get() || '–'}`)
+  }
 }
 
 /** Open a shared link: every tweak to its default, then the link's. */
@@ -357,6 +425,11 @@ async function openShared(): Promise<void> {
     if (view) {
       await nextTick()
       openView(view)
+    }
+    const detail = q.get('detail')
+    if (detail) {
+      await nextTick()
+      openDetailCode(detail)
     }
     return
   }
@@ -379,6 +452,7 @@ async function openShared(): Promise<void> {
   }
   const app = q.get('app')
   const page = q.get('page')
+  const detail = q.get('detail')
   // An app opens on its own, as the person who sent it saw it.
   if (view) openView(view)
   else if (app) {
@@ -397,6 +471,15 @@ async function openShared(): Promise<void> {
       hostActions.launch(inst, 'hero-shot-v4')
     }
   }
+  if (detail) {
+    await nextTick()
+    openDetailCode(detail)
+  }
+  const deploy = q.get('deploy')
+  if (deploy) {
+    await nextTick()
+    await openDeployCode(deploy)
+  }
   const step = q.get('step')
   if (step && SETUP_SCREENS.some((s) => s.value === step)) showScreen(step as Screen)
   // Off the address, so a reload keeps what's changed after.
@@ -406,14 +489,18 @@ async function openShared(): Promise<void> {
 }
 
 /** The address bar follows the screen: ?view=<code>, the rest kept. */
-function showView(code: string): void {
+function showView([code, detail]: [string, string]): void {
   const q = new URLSearchParams(location.search)
   if (q.has('share')) return
   q.set('view', code)
+  if (detail) q.set('detail', detail)
+  else q.delete('detail')
   history.replaceState(history.state, '', `${location.pathname}?${q}`)
 }
 
-void openShared().then(() => watch(viewCode, showView, { immediate: true }))
+void openShared().then(() =>
+  watch((): [string, string] => [viewCode(), detailCode()], showView, { immediate: true })
+)
 
 /** Copy the link, and say so. The Clipboard API refuses an unfocused
  *  page (a click from DevTools or another window), so the old copy
