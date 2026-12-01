@@ -11,7 +11,6 @@ import { answer, type AgentAnswer } from './looks/v07Agent'
 import CreateComposer from './looks/CreateComposer.vue'
 import SmartResults from './looks/SmartResults.vue'
 import RouterResults from './looks/RouterResults.vue'
-import RouterStart from './looks/RouterStart.vue'
 import HomeSearchDrop from './looks/HomeSearchDrop.vue'
 import HomeSearchStart from './looks/HomeSearchStart.vue'
 import { homeRows, type HomeRow } from './homeSearch'
@@ -302,7 +301,7 @@ defineExpose({ shown, field })
       @click="dropping && query.trim() && router.flush()"
       @focusout="startOpen = false"
     />
-    <RouterStart v-if="starting" @fill="fill" />
+    <HomeSearchStart v-if="starting" @fill="fill" />
     <HomeSearchStart v-if="startShown" @fill="fill" />
     <HomeSearchDrop
       v-if="dropShown && router.answer.value"

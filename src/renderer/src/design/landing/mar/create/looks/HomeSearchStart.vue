@@ -1,20 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { History, X } from 'lucide-vue-next'
-import { forget, ranSearches, RAN_CAP, TASK_CHIPS } from '../routerSearch'
+import { forget, ranSearches, RAN_CAP } from '../routerSearch'
 
 const emit = defineEmits<{ fill: [text: string] }>()
 
-const SUGGESTIONS_MIN = 1
 const recents = computed(() => ranSearches.value.slice(0, RAN_CAP))
-const suggestions = computed(() =>
-  TASK_CHIPS.slice(0, Math.max(SUGGESTIONS_MIN, TASK_CHIPS.length - recents.value.length))
-)
 </script>
 
 <template>
-  <div class="hss" @mousedown.prevent>
-    <ul v-if="recents.length" class="hss-group" aria-label="Recent searches">
+  <div v-if="recents.length" class="hss" @mousedown.prevent>
+    <ul class="hss-group" aria-label="Recent searches">
       <li v-for="r in recents" :key="r" class="hss-recent">
         <button type="button" class="hss-recent-text" :title="r" @click="emit('fill', r)">
           <History :size="13" aria-hidden="true" />
@@ -28,11 +24,6 @@ const suggestions = computed(() =>
         >
           <X :size="12" />
         </button>
-      </li>
-    </ul>
-    <ul class="hss-group" aria-label="Suggestions">
-      <li v-for="c in suggestions" :key="c">
-        <button type="button" class="hss-chip" @click="emit('fill', c)">{{ c }}</button>
       </li>
     </ul>
   </div>
@@ -60,7 +51,7 @@ const suggestions = computed(() =>
   padding: 0;
   list-style: none;
 }
-:root .proto-ui.proto-ui.proto-ui .hss-chip,
+
 :root .proto-ui.proto-ui.proto-ui .hss-recent {
   height: 26px;
   border-radius: 999px;
@@ -73,10 +64,6 @@ const suggestions = computed(() =>
     background-color 120ms ease,
     color 120ms ease;
 }
-:root .proto-ui.proto-ui.proto-ui .hss-chip {
-  padding: 0 10px;
-}
-:root .proto-ui.proto-ui.proto-ui .hss-chip:hover,
 :root .proto-ui.proto-ui.proto-ui .hss-recent:hover {
   background: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
   color: var(--color-base-foreground);
