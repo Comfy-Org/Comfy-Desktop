@@ -41,7 +41,9 @@ watch(
 </script>
 
 <template>
-  <MarWorkflowsPage v-if="page === 'workflows'" />
+  <MarExplore v-if="page === 'workflows' && can.catalogPages" key="workflows" only="templates" />
+  <MarExplore v-else-if="page === 'apps' && can.catalogPages" key="apps" only="apps" />
+  <MarWorkflowsPage v-else-if="page === 'workflows'" />
   <!-- Milestone 2: Apps is where apps are found (Inspiration and All apps);
        from Explore & Learn on, My apps joins them as a third tab. -->
   <MarExplore v-else-if="page === 'apps' && can.exploreApps" as-apps :library="can.explore" />

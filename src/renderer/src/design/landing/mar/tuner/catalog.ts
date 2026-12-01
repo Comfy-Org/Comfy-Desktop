@@ -51,13 +51,11 @@ import { HOME_LAYOUTS } from '../home/homeLayout'
 import { BUILDS_AT } from '../home/buildsAt'
 import { EXPLORE_ROWS } from '../home/exploreRows'
 import { HOME_AGENT_INPUTS } from '../home/agentInput'
-import { HOME_RECENTS } from '../home/homeRecents'
 import { TPL_DETAILS } from '../templateModal/tplDetails'
 import { TPL_FEEDS } from '../templateModal/tplFeed'
 import { COMFY_TPL_LOOKS } from '../graph/comfyTplLook'
 import { COMFY_TPLS } from '../graph/comfyTpl'
 import { BLANK_STARTS } from '../graph/blankStart'
-import { SIDEBAR_LAYOUTS } from '../shell/sidebarLayout'
 import { MAR_USERS } from '../userStates/userState'
 import { PAGE_STATES } from '../pages/pageState'
 import { LOOKS } from '../looks/looks'
@@ -129,14 +127,6 @@ export const ENTRIES: TunerEntry[] = [
     ...tweak('surface')
   },
   { key: 'startAt', label: 'Start at', group: 'global', options: START_AT, available: onDesktop },
-  {
-    key: 'sidebarLayout',
-    label: 'Sidebar',
-    group: 'global',
-    options: SIDEBAR_LAYOUTS,
-    applies: () => when.sidebarLayout.value,
-    ...tweak('sidebarLayout')
-  },
   {
     key: 'titleBar',
     label: 'Title bar',
@@ -243,14 +233,6 @@ export const ENTRIES: TunerEntry[] = [
     options: HOME_AGENT_INPUTS,
     applies: () => when.homeAgentInput.value,
     ...tweak('homeAgentInput')
-  },
-  {
-    key: 'homeRecents',
-    label: 'Recently used',
-    group: 'home',
-    options: HOME_RECENTS,
-    applies: () => when.homeRecents.value,
-    ...tweak('homeRecents')
   },
   {
     key: 'exploreRows',

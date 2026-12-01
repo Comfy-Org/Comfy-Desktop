@@ -75,7 +75,6 @@ import { agentStart, type AgentAnswer } from './create/looks/v07Agent'
 import { onHome } from './tunerContext'
 import { search } from './search/search'
 import { homeLayout } from './home/homeLayout'
-import { homeRecents } from './home/homeRecents'
 import { buildsAt } from './home/buildsAt'
 import { lastOutput } from './create/smartSearch'
 
@@ -229,7 +228,7 @@ const homeStyle = computed(() =>
 const RECENT_COLUMNS = 5
 const buildsTop = computed(() => recentsFirst.value && buildsAt.id === 'top')
 const recentHasRoom = computed(() => recent.value.length < RECENT_COLUMNS)
-const recentsHidden = computed(() => homeRecents.id === 'hide')
+const recentsHidden = computed(() => can.value.catalogPages)
 </script>
 
 <template>

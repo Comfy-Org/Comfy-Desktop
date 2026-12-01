@@ -40,9 +40,10 @@ const tab = (active: boolean): string =>
       ? 'bg-secondary-background-hover text-base-foreground'
       : 'text-muted-foreground hover:bg-secondary-background hover:text-base-foreground'
   ].join(' ')
-const ONBOARDING_MILESTONE = 8.5
+const ONBOARDING_MILESTONES = [8.5, 8.6]
 const homeInFront = (): boolean => state.home && !state.agent
-const showsHomeButton = (): boolean => state.milestone !== ONBOARDING_MILESTONE || !homeInFront()
+const showsHomeButton = (): boolean =>
+  !ONBOARDING_MILESTONES.includes(state.milestone) || !homeInFront()
 
 const close = (active: boolean): string =>
   [

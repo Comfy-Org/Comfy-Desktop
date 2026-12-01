@@ -21,7 +21,7 @@ import {
 import { homeArcMix } from './homeArcMix'
 import { exploreStart } from '../explore/exploreStart'
 import { exploreRows } from '../home/exploreRows'
-import { libraryNav } from '../shell/sidebarLayout'
+import { openCatalog } from '../explore/catalogNav'
 import { can } from '../../milestones'
 
 const { full = false } = defineProps<{ full?: boolean }>()
@@ -94,11 +94,11 @@ const listsApps = computed(
 )
 
 function seeAll(on: 'apps' | 'templates'): void {
-  exploreStart.value = on
-  go(can.value.onboarding && on === 'apps' && !libraryNav.value ? 'apps' : 'explore')
+  openCatalog(on)
 }
 function openExplore(): void {
-  exploreStart.value = libraryNav.value && mix.value === 'tabs' ? kind.value : null
+  if (can.value.catalogPages) return openCatalog(mix.value === 'tabs' ? kind.value : 'templates')
+  exploreStart.value = can.value.library && mix.value === 'tabs' ? kind.value : null
   go('explore')
 }
 const allOn = computed<'apps' | 'templates'>(() =>

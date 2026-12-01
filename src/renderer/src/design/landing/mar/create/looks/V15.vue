@@ -3,7 +3,8 @@ import { computed, ref, watch } from 'vue'
 import RecentList, { type RecentListRow } from '../../RecentList.vue'
 import { allWorkflows, type ProjectWorkflow } from '../../../gallery'
 import { go } from '../../../useProto'
-import { exploreStart } from '../../explore/exploreStart'
+import { openCatalog } from '../../explore/catalogNav'
+import { can } from '../../../milestones'
 import {
   closeCreate,
   createScreen,
@@ -104,7 +105,7 @@ watch(
 const templates: ArcItem[] = FEATURED_TEMPLATES
 
 const recents = computed<RecentRow[]>(() =>
-  [...allWorkflows.value]
+  (can.value.catalogPages ? [] : [...allWorkflows.value])
     .sort((a, b) => a.age - b.age)
     .slice(0, RECENTS)
     .map((workflow) => ({
@@ -213,9 +214,8 @@ function openAt(id: string): void {
 }
 
 function seeAll(): void {
-  exploreStart.value = 'templates'
   closeCreate()
-  go('explore')
+  openCatalog('templates')
 }
 
 function openLibrary(): void {

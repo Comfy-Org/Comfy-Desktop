@@ -22,6 +22,7 @@ import { m1BuildById } from '../../mar/build/m1Builds'
 import { syncing } from '../../mar/build/syncPrevious'
 import { isNewUser, proto } from '../../useProto'
 import { can } from '../../milestones'
+import { useCatalogPagesForExplore } from '../../mar/explore/catalogNav'
 
 /** Router for the Create / Build IA. */
 const envId = computed(() => buildIdOf(proto.page))
@@ -36,6 +37,7 @@ const dep = computed(() => (depId.value ? deploymentById(depId.value) : undefine
 const app = computed(() =>
   proto.page.startsWith('app:') ? libApp(proto.page.slice(4)) : undefined
 )
+useCatalogPagesForExplore()
 const ADMIN = ['usage', 'billing', 'limits', 'people', 'provider-keys']
 </script>
 

@@ -1,7 +1,6 @@
 import { go } from '../../useProto'
-import { can } from '../../milestones'
-import { exploreStart, startQuery } from '../explore/exploreStart'
-import { libraryNav } from '../shell/sidebarLayout'
+import { startQuery } from '../explore/exploreStart'
+import { openCatalog } from '../explore/catalogNav'
 import type { ArcItem } from '../userStates/arcItems'
 import { closeCreate } from './createScreen'
 
@@ -53,8 +52,7 @@ export function seeAllRow(kind: RowKind, query: string): void {
   startQuery.value = query.trim()
   closeCreate()
   if (kind === 'workflows') return go('workflows')
-  exploreStart.value = kind
-  go(can.value.onboarding && kind === 'apps' && !libraryNav.value ? 'apps' : 'explore')
+  openCatalog(kind)
 }
 
 function locate(lines: string[][], id: string): [number, number] | null {

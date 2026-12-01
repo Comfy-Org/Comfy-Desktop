@@ -63,13 +63,11 @@ import { HOME_LAYOUTS, homeLayout } from '../home/homeLayout'
 import { BUILDS_AT, buildsAt } from '../home/buildsAt'
 import { EXPLORE_ROWS, exploreRows } from '../home/exploreRows'
 import { HOME_AGENT_INPUTS, homeAgentInput } from '../home/agentInput'
-import { HOME_RECENTS, homeRecents } from '../home/homeRecents'
 import { TPL_DETAILS, tplDetails } from '../templateModal/tplDetails'
 import { TPL_FEEDS, tplFeed } from '../templateModal/tplFeed'
 import { COMFY_TPL_LOOKS, comfyTplLook } from '../graph/comfyTplLook'
 import { COMFY_TPLS, comfyTpl } from '../graph/comfyTpl'
 import { BLANK_STARTS, blankStart } from '../graph/blankStart'
-import { SIDEBAR_LAYOUTS, sidebarLayout } from '../shell/sidebarLayout'
 import { MAR_USERS, marUser, setUser } from '../userStates/userState'
 import { PAGE_STATES, pageState } from '../pages/pageState'
 import { LOOKS, marLook } from '../looks/looks'
@@ -135,12 +133,6 @@ const onOff = (on: boolean): 'on' | 'off' => (on ? 'on' : 'off')
 <template>
   <Seg v-if="k === 'surface'" v-model="surface.id" label="Surface" :options="SURFACE_OPTIONS" />
   <Seg v-else-if="k === 'startAt'" v-model="startAt" label="Start at" :options="START_AT" />
-  <Seg
-    v-else-if="k === 'sidebarLayout'"
-    v-model="sidebarLayout.id"
-    label="Sidebar"
-    :options="SIDEBAR_LAYOUTS"
-  />
   <Seg
     v-else-if="k === 'titleBar'"
     v-model="titleTabs.style"
@@ -219,12 +211,6 @@ const onOff = (on: boolean): 'on' | 'off' => (on ? 'on' : 'off')
     v-else-if="k === 'homeAgentInput'"
     v-model="homeAgentInput.id"
     :options="HOME_AGENT_INPUTS"
-    class="w-full"
-  />
-  <Select
-    v-else-if="k === 'homeRecents'"
-    v-model="homeRecents.id"
-    :options="HOME_RECENTS"
     class="w-full"
   />
   <Select

@@ -274,6 +274,7 @@ export const searchableApps = computed<{ app: LibApp; use: string }[]>(() =>
 )
 
 function workflowHits(q: Query): Found[] {
+  if (can.value.catalogPages) return []
   return [...allWorkflows.value]
     .sort((a, b) => a.age - b.age)
     .flatMap((workflow): Found[] => {

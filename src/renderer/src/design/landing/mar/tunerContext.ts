@@ -5,7 +5,6 @@ import { instances, isNewUser, proto } from '../useProto'
 import { resetTuning, tuning } from './uiTuner'
 import { surface } from './shell/surface'
 import { marNav, marSideOn, marSidebarClosed } from './shell/marShell'
-import { sidebarLayout } from './shell/sidebarLayout'
 import { screen } from './screen'
 // Graphite is applied on load.
 import './palette'
@@ -59,7 +58,6 @@ import { homeLayout } from './home/homeLayout'
 import { buildsAt } from './home/buildsAt'
 import { exploreRows } from './home/exploreRows'
 import { homeAgentInput } from './home/agentInput'
-import { homeRecents } from './home/homeRecents'
 import { tplDetails } from './templateModal/tplDetails'
 import { tplFeed } from './templateModal/tplFeed'
 import { comfyTplLook } from './graph/comfyTplLook'
@@ -124,10 +122,6 @@ export const when = {
       homeArcMix.id === 'tabs'
   ),
   homeAgentInput: computed(() => onHome.value && can.value.onboarding && !can.value.agent),
-  homeRecents: computed(
-    () => onHome.value && !onFirstRun.value && (can.value.workflows || !can.value.exploreApps)
-  ),
-  sidebarLayout: computed(() => sidebarShown.value && can.value.onboarding),
   buildsAt: computed(
     () =>
       onHome.value &&
@@ -160,7 +154,9 @@ export const when = {
         (proto.page === 'overview' && !can.value.onboarding))
   ),
   recentsCover: computed(
-    () => (onHome.value && can.value.onboarding) || (createScreen.open && createLook.id === 'V15')
+    () =>
+      !can.value.catalogPages &&
+      ((onHome.value && can.value.onboarding) || (createScreen.open && createLook.id === 'V15'))
   ),
   homeTour: computed(() => onHome.value && can.value.onboarding),
   createLook: computed(() => can.value.onboarding && createScreen.open),
@@ -352,12 +348,10 @@ export const TWEAKS = {
   buildsAt: one(buildsAt, 'bottom'),
   exploreRows: one(exploreRows, 'switch'),
   homeAgentInput: one(homeAgentInput, 'show'),
-  homeRecents: one(homeRecents, 'show'),
   tplDetails: one(tplDetails, 'checklist'),
   tplFeed: one(tplFeed, 'off'),
   comfyTpl: one(comfyTpl, 'home'),
   comfyTplLook: one(comfyTplLook, 'desktop'),
-  sidebarLayout: one(sidebarLayout, 'flat'),
   // The milestone picks the cover (cover.ts): the canvas, then the image.
   cover: {
     isDefault: () => cover.id === defaultCover(),
