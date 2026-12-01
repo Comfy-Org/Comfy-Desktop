@@ -1669,3 +1669,248 @@
 [data-tpl-details] .mad-rows div {
   align-items: center;
 }
+
+.mad-side.mar-tpl-main .mad-body {
+  gap: 0;
+  padding-bottom: 6px;
+}
+.mar-tpl-main-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 19px 20px 6px;
+  background: inherit;
+}
+.mar-tpl-main-head-text {
+  min-width: 0;
+  flex: 1;
+}
+.mar-tpl-main-title {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 21px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mar-tpl-main-avatar {
+  display: inline-grid;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: color-mix(in oklch, var(--color-base-foreground) 10%, transparent);
+  color: var(--color-base-foreground);
+  font-size: 10px;
+  font-weight: 600;
+}
+:root .proto-ui.proto-ui.proto-ui .mar-tpl-main-close {
+  margin: -4px -4px 0 0;
+  border-radius: 999px;
+  color: var(--color-muted-foreground);
+}
+:root .proto-ui.proto-ui.proto-ui .mar-tpl-main-close:hover {
+  background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
+  color: var(--color-base-foreground);
+}
+.mar-tpl-main-sec {
+  display: flex;
+  min-width: 0;
+  flex: none;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 20px;
+}
+.mar-tpl-main-about {
+  gap: 2px;
+  padding-top: 12px;
+}
+.mar-tpl-main-about > p {
+  color: var(--color-muted-foreground);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: pre-line;
+}
+.mar-tpl-main-about > p.is-clamped {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+:root .proto-ui.proto-ui.proto-ui .mar-tpl-main-about .mar-tpl-more {
+  margin-top: 0;
+  font-size: 13px;
+}
+:root .proto-ui.proto-ui.proto-ui .mar-tpl-main-pick .mar-tpl-on {
+  min-height: 51px;
+  padding: 0 20px 0 8px;
+}
+.mar-tpl-main-chev {
+  color: var(--color-muted-foreground);
+}
+.mar-tpl-main-hint {
+  color: var(--color-muted-foreground);
+  font-size: 12px;
+  line-height: 19px;
+}
+.mar-tpl-main-partner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: -2px;
+  line-height: 16px;
+}
+.mar-tpl-main-partner > svg {
+  flex: none;
+  color: var(--tpl-ok);
+}
+.mar-tpl-main-needs {
+  border-radius: 10px;
+  background: var(--mad-fill);
+}
+:root .proto-ui.proto-ui.proto-ui .mar-tpl-main-needs-row {
+  display: flex;
+  width: 100%;
+  height: 40px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--color-base-foreground);
+  font-size: 13px;
+  text-align: left;
+}
+:root .proto-ui.proto-ui.proto-ui .mar-tpl-main-needs-row:not(:disabled):hover {
+  background: color-mix(in oklch, var(--color-base-foreground) 4%, transparent);
+}
+:root .proto-ui.proto-ui.proto-ui .mar-tpl-main-needs-row:disabled {
+  cursor: default;
+}
+.mar-tpl-main-needs-row .mar-tpl-total {
+  flex: 1;
+}
+.mar-tpl-main-needs-row .mar-tpl-total.is-muted {
+  color: var(--color-muted-foreground);
+}
+.mar-tpl-main-needs-row .mar-tpl-state[data-m='installed'] {
+  color: var(--tpl-ok);
+}
+.mar-tpl-main-needs-row .mar-tpl-fold {
+  margin-left: 0;
+}
+.mar-tpl-main-needs-row .mar-tpl-fold.is-open {
+  transform: rotate(180deg);
+}
+.mar-tpl-main-models {
+  margin: 0;
+  padding: 4px 12px;
+  border-radius: 0 0 10px 10px;
+  background: color-mix(in oklch, var(--color-base-foreground) 3%, var(--color-content-background));
+  list-style: none;
+}
+.mar-tpl-main-models > li {
+  display: flex;
+  height: 28px;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.mar-tpl-main-models > li > svg {
+  flex: none;
+  color: var(--color-muted-foreground);
+}
+.mar-tpl-main-file {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mar-tpl-main-size {
+  color: var(--color-muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.mar-tpl-main-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 17px;
+}
+.mar-tpl-main-rows > div {
+  display: flex;
+  min-width: 0;
+  justify-content: space-between;
+  gap: 16px;
+}
+.mar-tpl-main-rows dt {
+  flex: none;
+  color: var(--color-muted-foreground);
+}
+.mar-tpl-main-rows dd {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mar-tpl .mad-actions.mar-tpl-main-foot {
+  gap: 8px;
+  margin: 0 20px;
+  padding: 8px 0 16px;
+}
+.mar-tpl-main-note {
+  order: -3;
+  color: var(--color-muted-foreground);
+  font-size: 12px;
+  line-height: 17px;
+}
+.mar-tpl-main-progress-wrap {
+  position: relative;
+  order: -2;
+}
+.mar-tpl-main-progress {
+  position: relative;
+  height: 36px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: color-mix(in oklch, var(--color-base-foreground) 45%, transparent);
+}
+.mar-tpl-main-progress-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: color-mix(in oklch, var(--color-base-foreground) 86%, transparent);
+}
+.mar-tpl-main-progress-label {
+  position: relative;
+  display: grid;
+  height: 100%;
+  place-items: center;
+  color: var(--color-content-background);
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+:root .proto-ui.proto-ui.proto-ui .mar-tpl-main-cancel {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  padding: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-content-background);
+}
+:root .proto-ui.proto-ui.proto-ui .mar-tpl-main-cancel:hover {
+  background: rgb(0 0 0 / 0.12);
+}

@@ -60,7 +60,7 @@ import { buildsAt } from './home/buildsAt'
 import { exploreRows } from './home/exploreRows'
 import { homeAgentInput } from './home/agentInput'
 import { homeRecents } from './home/homeRecents'
-import { tplDetails } from './templateModal/tplDetails'
+import { DEFAULT_TPL_DETAILS, tplDetails } from './templateModal/tplDetails'
 import { tplFeed } from './templateModal/tplFeed'
 import { comfyTplLook } from './graph/comfyTplLook'
 import { comfyTpl } from './graph/comfyTpl'
@@ -353,7 +353,7 @@ export const TWEAKS = {
   exploreRows: one(exploreRows, 'switch'),
   homeAgentInput: one(homeAgentInput, 'show'),
   homeRecents: one(homeRecents, 'show'),
-  tplDetails: one(tplDetails, 'checklist'),
+  tplDetails: one(tplDetails, DEFAULT_TPL_DETAILS),
   tplFeed: one(tplFeed, 'off'),
   comfyTpl: one(comfyTpl, 'home'),
   comfyTplLook: one(comfyTplLook, 'desktop'),

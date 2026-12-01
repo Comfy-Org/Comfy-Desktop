@@ -84,6 +84,7 @@ import TplCarriedPrompt from './TplCarriedPrompt.vue'
 import { carriedFor } from '../create/carriedText'
 import { firstResultFor, fmtDuration } from './firstResult'
 import TplGraph from './TplGraph.vue'
+import TplMainPanel, { type SavedMeta } from './TplMainPanel.vue'
 import TplCheckRow from './TplCheckRow.vue'
 import { CHECK_ICONS, type CheckTone } from './checkTone'
 import Tooltip from '../../ui/Tooltip.vue'
@@ -166,8 +167,13 @@ const total = computed(() => (template.value ? totalGb(template.value) : 0))
 const graph = computed(() =>
   template.value && media.value ? graphFor(template.value, media.value) : undefined
 )
+const mainLook = computed(() => tplDetails.id === 'main')
+const mainPanel = ref<InstanceType<typeof TplMainPanel>>()
+const mainPrefer = ref<string>()
 const examples = computed(() =>
-  template.value && media.value && !saved.value ? examplesFor(template.value, media.value) : []
+  template.value && media.value && !saved.value && !mainLook.value
+    ? examplesFor(template.value, media.value)
+    : []
 )
 const exampleAt = ref(0)
 const example = computed(() => examples.value[exampleAt.value])
@@ -183,7 +189,9 @@ function pickExample(i: number): void {
 }
 const stripOn = computed(() => tplFeed.id === 'strip')
 const feedItems = computed(() =>
-  tplFeed.id !== 'off' && template.value && !saved.value ? feedFor(template.value) : []
+  tplFeed.id !== 'off' && template.value && !saved.value && !mainLook.value
+    ? feedFor(template.value)
+    : []
 )
 const seeAll = ref(false)
 const hasFeed = computed(() => feedItems.value.length > 0 && (!stripOn.value || seeAll.value))
@@ -569,7 +577,8 @@ function runFix(f: IssueFix): void {
   else buildMenu.value = true
 }
 function primaryRun(): void {
-  if (primaryFix.value) runFix(primaryFix.value)
+  if (mainLook.value) mainPanel.value?.run()
+  else if (primaryFix.value) runFix(primaryFix.value)
   else confirm()
 }
 function instSub(i: Target['inst']): string {
@@ -645,6 +654,7 @@ watch(
       t && !saved.value ? targets.value.find((x) => x.inst.id === caseBuild(t)) : undefined
     const pinned = targets.value.find((x) => x.inst.id === tplPick.build && !x.disabled)
     tplPick.build = ''
+    mainPrefer.value = (pinned ?? home)?.inst.id
     selectedId.value = (
       pinned ??
       kase ??
@@ -1018,6 +1028,25 @@ const VIEWS: { value: 'result' | 'graph'; label: string }[] = [
 // fits inside the room the picture has (under the bar, over the zoom).
 const GRAPH_PAD = { t: 64, r: 32, b: 72, l: 32 }
 const full = computed(() => can.value.onboarding)
+const mainAbout = computed(() =>
+  template.value && !saved.value ? (aboutFor(template.value)[0] ?? '') : ''
+)
+const savedMeta = computed<SavedMeta | undefined>(() => {
+  const w = saved.value
+  if (!w) return undefined
+  const rows: [string, string | undefined][] = [
+    ['Saved in', savedIn.value?.name ?? 'This computer'],
+    ['Edited', w.modified],
+    ['Project', w.project],
+    ['Started from', basedOn.value]
+  ]
+  return {
+    where: w.source === 'cloud' ? 'cloud' : 'local',
+    place: savedIn.value?.name ?? (w.source === 'cloud' ? 'Comfy Cloud' : 'This computer'),
+    edited: w.modified,
+    rows: rows.filter((r): r is [string, string] => Boolean(r[1]))
+  }
+})
 </script>
 
 <template>
@@ -1545,7 +1574,20 @@ const full = computed(() => can.value.onboarding)
           </footer>
         </section>
 
-        <aside class="mad-side" aria-label="Workflow details">
+        <TplMainPanel
+          v-if="mainLook"
+          ref="mainPanel"
+          :template="template"
+          :info="info"
+          :about="mainAbout"
+          :needs="needs"
+          :total="total"
+          :targets="targets"
+          :min-comfy="minComfy"
+          :prefer="mainPrefer"
+          :saved="savedMeta"
+        />
+        <aside v-else class="mad-side" aria-label="Workflow details">
           <div class="mad-body">
             <header class="mad-head">
               <div class="mad-head-text">
@@ -1959,7 +2001,9 @@ const full = computed(() => can.value.onboarding)
           </footer>
         </aside>
 
-        <DialogClose v-if="!full" class="mad-x" aria-label="Close"><X :size="18" /></DialogClose>
+        <DialogClose v-if="!full && !mainLook" class="mad-x" aria-label="Close"
+          ><X :size="18"
+        /></DialogClose>
         <MarRunCreditsSheet v-model:open="creditsSheet" @resolved="creditsResolved" />
       </DialogContent>
     </DialogPortal>

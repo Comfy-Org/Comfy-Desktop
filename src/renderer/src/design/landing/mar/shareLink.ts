@@ -19,7 +19,7 @@ import { BUILDS_AT, buildsAt } from './home/buildsAt'
 import { EXPLORE_ROWS, exploreRows } from './home/exploreRows'
 import { HOME_AGENT_INPUTS, homeAgentInput } from './home/agentInput'
 import { HOME_RECENTS, homeRecents } from './home/homeRecents'
-import { TPL_DETAILS, tplDetails } from './templateModal/tplDetails'
+import { DEFAULT_TPL_DETAILS, TPL_DETAILS, tplDetails } from './templateModal/tplDetails'
 import { TPL_FEEDS, tplFeed } from './templateModal/tplFeed'
 import { COMFY_TPL_LOOKS, comfyTplLook } from './graph/comfyTplLook'
 import { COMFY_TPLS, comfyTpl } from './graph/comfyTpl'
@@ -175,7 +175,7 @@ const PARTS: Part[] = [
   one('exploreRows', exploreRows, 'switch', EXPLORE_ROWS),
   one('agentInput', homeAgentInput, 'show', HOME_AGENT_INPUTS),
   one('recents', homeRecents, 'show', HOME_RECENTS),
-  one('tplDetails', tplDetails, 'checklist', TPL_DETAILS),
+  one('tplDetails', tplDetails, DEFAULT_TPL_DETAILS, TPL_DETAILS),
   one('tplFeed', tplFeed, 'off', TPL_FEEDS),
   one('comfyTpl', comfyTpl, 'home', COMFY_TPLS),
   one('comfyTplLook', comfyTplLook, 'desktop', COMFY_TPL_LOOKS),
