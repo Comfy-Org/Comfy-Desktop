@@ -541,6 +541,7 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
 }
 :root .proto-ui.proto-ui.proto-ui .v15-over .v15-ask {
   width: 100%;
+  max-width: 640px;
   margin-top: 40px;
 }
 :root .proto-ui.proto-ui.proto-ui .v15-over .v15-starts {

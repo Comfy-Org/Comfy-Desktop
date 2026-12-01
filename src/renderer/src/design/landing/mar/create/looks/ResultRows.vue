@@ -81,8 +81,13 @@ const coverKind = computed(() => (can.value.onboarding ? recentsCover.id : undef
   position: relative;
   border-radius: 14px;
 }
-:root .proto-ui.proto-ui.proto-ui .result-recent.is-active {
-  box-shadow: 0 0 0 2px color-mix(in oklch, var(--color-base-foreground) 40%, transparent);
+:root .proto-ui.proto-ui.proto-ui .result-recent.is-active::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 2px color-mix(in oklch, var(--color-base-foreground) 40%, transparent);
+  content: '';
+  pointer-events: none;
 }
 :root .proto-ui.proto-ui.proto-ui .result-recent-key {
   position: absolute;
