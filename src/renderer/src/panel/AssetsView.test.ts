@@ -752,7 +752,7 @@ describe('AssetsView', () => {
     expect(document.activeElement).toBe(search.element)
   })
 
-  it('shows the type placeholder with Missing file when a picture or video is gone, until a refresh', async () => {
+  it('shows the type placeholder with No preview when a picture or video does not load, until a refresh', async () => {
     const gone = 'data:image/png;base64,gone'
     const wrapper = await mountAssets([
       asset('a', 'forest.png', 'image', { previewUrl: gone, thumbnailUrl: gone }),
@@ -760,11 +760,11 @@ describe('AssetsView', () => {
     ])
 
     await vi.waitFor(() =>
-      expect(wrapper.findAll('[data-testid="asset-missing-file"]')).toHaveLength(2)
+      expect(wrapper.findAll('[data-testid="asset-no-preview"]')).toHaveLength(2)
     )
     expect(wrapper.find('img[alt="forest.png"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="asset-play"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="asset-missing-file"]').text()).toBe('Missing file')
+    expect(wrapper.get('[data-testid="asset-no-preview"]').text()).toBe('No preview')
 
     listLocalAssets.mockResolvedValue([
       asset('a', 'forest.png', 'image', {
@@ -774,7 +774,7 @@ describe('AssetsView', () => {
     ])
     await wrapper.get('[data-testid="assets-refresh"]').trigger('click')
     await vi.waitFor(() => expect(wrapper.find('img[alt="forest.png"]').exists()).toBe(true))
-    expect(wrapper.find('[data-testid="asset-missing-file"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="asset-no-preview"]').exists()).toBe(false)
   })
 
   it('shows the new picture a slow refresh brings, even when the old link fails again first', async () => {
@@ -783,14 +783,14 @@ describe('AssetsView', () => {
       asset('a', 'forest.png', 'image', { previewUrl: expired, thumbnailUrl: expired })
     ])
     await vi.waitFor(() =>
-      expect(wrapper.find('[data-testid="asset-missing-file"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="asset-no-preview"]').exists()).toBe(true)
     )
 
     let answer: (assets: AssetSummary[]) => void = () => {}
     listLocalAssets.mockReturnValue(new Promise<AssetSummary[]>((resolve) => (answer = resolve)))
     await wrapper.get('[data-testid="assets-refresh"]').trigger('click')
     await vi.waitFor(() =>
-      expect(wrapper.find('[data-testid="asset-missing-file"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="asset-no-preview"]').exists()).toBe(true)
     )
 
     answer([
@@ -800,7 +800,7 @@ describe('AssetsView', () => {
       })
     ])
     await vi.waitFor(() => expect(wrapper.find('img[alt="forest.png"]').exists()).toBe(true))
-    expect(wrapper.find('[data-testid="asset-missing-file"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="asset-no-preview"]').exists()).toBe(false)
   })
 
   it('keeps an empty page in place while the builds refresh', async () => {

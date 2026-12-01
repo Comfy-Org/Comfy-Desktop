@@ -800,7 +800,7 @@ watch(
 )
 
 function refresh(): void {
-  missingMedia.clear()
+  failedPreviews.clear()
   void loadOutputFolders()
   resetCloudPaging()
   if (currentPage.value === 1) {
@@ -1208,20 +1208,20 @@ function noteDuration(asset: AssetSummary, event: Event): void {
   }
 }
 
-const missingMedia = reactive(new Set<string>())
+const failedPreviews = reactive(new Set<string>())
 
 function cardMediaUrl(asset: AssetSummary): string | null {
   return cardImage(asset) ?? (asset.kind === 'video' ? asset.previewUrl : null)
 }
 
-function mediaMissing(asset: GalleryAsset): boolean {
+function previewFailed(asset: GalleryAsset): boolean {
   const url = cardMediaUrl(asset)
-  return url !== null && missingMedia.has(url)
+  return url !== null && failedPreviews.has(url)
 }
 
-function markMediaMissing(asset: GalleryAsset): void {
+function markPreviewFailed(asset: GalleryAsset): void {
   const url = cardMediaUrl(asset)
-  if (url !== null) missingMedia.add(url)
+  if (url !== null) failedPreviews.add(url)
 }
 
 function cardImage(asset: AssetSummary): string | null {
@@ -1702,22 +1702,22 @@ function extensionOf(name: string): string {
                 :style="aspectStyle(assetShape(asset))"
               >
                 <img
-                  v-if="cardImage(asset) && !mediaMissing(asset)"
+                  v-if="cardImage(asset) && !previewFailed(asset)"
                   :src="cardImage(asset) ?? undefined"
                   :alt="asset.name"
                   loading="lazy"
                   class="block size-full transition-transform duration-200 ease-out group-hover:scale-[1.02] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
                   :class="asset.kind === '3d' ? 'object-contain' : 'object-cover'"
-                  @error="markMediaMissing(asset)"
+                  @error="markPreviewFailed(asset)"
                 />
                 <video
-                  v-else-if="asset.previewUrl && asset.kind === 'video' && !mediaMissing(asset)"
+                  v-else-if="asset.previewUrl && asset.kind === 'video' && !previewFailed(asset)"
                   :src="asset.previewUrl"
                   preload="metadata"
                   muted
                   class="block size-full object-cover transition-transform duration-200 ease-out group-hover:scale-[1.02] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
                   @loadedmetadata="noteDuration(asset, $event)"
-                  @error="markMediaMissing(asset)"
+                  @error="markPreviewFailed(asset)"
                 />
                 <span
                   v-else
@@ -1729,14 +1729,14 @@ function extensionOf(name: string): string {
                   <File v-else :size="40" aria-hidden="true" />
                   <span>{{ extensionOf(asset.name) }}</span>
                   <span
-                    v-if="mediaMissing(asset)"
+                    v-if="previewFailed(asset)"
                     class="text-[12px]/4 font-normal text-muted-foreground"
-                    data-testid="asset-missing-file"
-                    >{{ t('assets.missingFile') }}</span
+                    data-testid="asset-no-preview"
+                    >{{ t('assets.noPreview') }}</span
                   >
                 </span>
                 <span
-                  v-if="asset.kind === 'video' && asset.previewUrl && !mediaMissing(asset)"
+                  v-if="asset.kind === 'video' && asset.previewUrl && !previewFailed(asset)"
                   class="pointer-events-none absolute top-1/2 left-1/2 flex size-10 -translate-1/2 items-center justify-center rounded-full bg-media-overlay text-foreground backdrop-blur-sm"
                   aria-hidden="true"
                   data-testid="asset-play"
