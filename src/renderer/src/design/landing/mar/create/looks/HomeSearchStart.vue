@@ -1,20 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { History, X } from 'lucide-vue-next'
-import { forget, ranSearches, RAN_CAP, TASK_CHIPS } from '../routerSearch'
+import { forget, ranSearches, RAN_CAP } from '../routerSearch'
 
 const emit = defineEmits<{ fill: [text: string] }>()
 
-const SUGGESTIONS_MIN = 1
 const recents = computed(() => ranSearches.value.slice(0, RAN_CAP))
-const suggestions = computed(() =>
-  TASK_CHIPS.slice(0, Math.max(SUGGESTIONS_MIN, TASK_CHIPS.length - recents.value.length))
-)
 </script>
 
 <template>
-  <div class="hss" @mousedown.prevent>
-    <ul v-if="recents.length" class="hss-group" aria-label="Recent searches">
+  <div v-if="recents.length" class="hss" @mousedown.prevent>
+    <ul class="hss-group" aria-label="Recent searches">
       <li v-for="r in recents" :key="r" class="hss-recent">
         <button type="button" class="hss-recent-text" :title="r" @click="emit('fill', r)">
           <History :size="13" aria-hidden="true" />
@@ -30,24 +26,20 @@ const suggestions = computed(() =>
         </button>
       </li>
     </ul>
-    <ul class="hss-group" aria-label="Suggestions">
-      <li v-for="c in suggestions" :key="c">
-        <button type="button" class="hss-chip" @click="emit('fill', c)">{{ c }}</button>
-      </li>
-    </ul>
   </div>
 </template>
 
 <style>
 :root .proto-ui.proto-ui.proto-ui .hss {
   position: absolute;
-  top: calc(100% + 10px);
+  top: calc(100% + 12px);
   left: 0;
   display: flex;
   width: 100%;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 6px;
+  padding: 0 18px;
   overflow: hidden;
   animation: cc-fade 160ms ease both;
 }
@@ -59,24 +51,21 @@ const suggestions = computed(() =>
   padding: 0;
   list-style: none;
 }
-:root .proto-ui.proto-ui.proto-ui .hss-chip,
+
 :root .proto-ui.proto-ui.proto-ui .hss-recent {
-  height: 28px;
+  height: 26px;
   border-radius: 999px;
-  background: var(--color-secondary-background);
-  color: var(--color-muted-foreground);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--color-base-foreground) 10%, transparent);
+  color: var(--color-subtle-foreground);
   font-size: 12px;
   white-space: nowrap;
   transition:
     background-color 120ms ease,
     color 120ms ease;
 }
-:root .proto-ui.proto-ui.proto-ui .hss-chip {
-  padding: 0 12px;
-}
-:root .proto-ui.proto-ui.proto-ui .hss-chip:hover,
 :root .proto-ui.proto-ui.proto-ui .hss-recent:hover {
-  background: var(--color-secondary-background-hover);
+  background: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
   color: var(--color-base-foreground);
 }
 :root .proto-ui.proto-ui.proto-ui .hss-recent {
@@ -100,8 +89,8 @@ const suggestions = computed(() =>
 }
 :root .proto-ui.proto-ui.proto-ui .hss-forget {
   display: grid;
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   flex: none;
   place-items: center;
   margin-right: 2px;

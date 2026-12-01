@@ -20,6 +20,8 @@ import { manualModels } from '../graph/missingModels'
 import { tplPick } from '../templateModal/tplPick'
 import { tplById } from '../templateModal/templateData'
 import { edgeCase, type EdgeCase } from './edgeStore'
+import { workflows } from '../pages/workflowsStore'
+import { openOwnWorkflow, ownCase, ownOpen, type OwnCase } from '../workflows/openOwn'
 
 const MODELS_MISSING = 'image_moss_image_t2i'
 const LOCAL_ONLY = 'utility_seedvr2_image_upscale'
@@ -45,6 +47,8 @@ function clearState(): void {
   forgetStartFailures()
   for (const d of [...templateDownloads.list]) remove(d.id)
   tplPick.build = ''
+  Object.assign(ownCase, { id: 'none', workflow: '' })
+  Object.assign(ownOpen, { pick: null, newer: null })
 }
 
 function clearAll(): void {
@@ -68,6 +72,17 @@ async function openFailedDownload(
   if (!t || !inst || how === 'none') return
   startDownload(t, inst)
   if (how === 'fail') failNow(templateId)
+}
+
+const OWN_LOCAL = 'hero-shot-v4'
+const OWN_CLOUD = 'terraces-i2v-cloud'
+
+async function openOwn(name: string, own: OwnCase = 'none'): Promise<void> {
+  Object.assign(ownCase, { id: own, workflow: name })
+  go('workflows')
+  await nextTick()
+  const w = workflows.items.find((x) => x.name.replace(/\.json$/, '') === name)
+  if (w) openOwnWorkflow(w)
 }
 
 const SHOW: Record<Exclude<EdgeCase, 'off'>, () => void | Promise<void>> = {
@@ -115,6 +130,13 @@ const SHOW: Record<Exclude<EdgeCase, 'off'>, () => void | Promise<void>> = {
   e12: () => {
     proto.signedIn = false
     failSignIn('rejected')
+  },
+  e13: () => openOwn(MISSING_WORKFLOW),
+  e14: () => openOwn(OWN_LOCAL, 'removed'),
+  e15: () => openOwn(OWN_LOCAL, 'newer'),
+  e16: () => {
+    connection.id = 'offline'
+    return openOwn(OWN_CLOUD)
   }
 }
 

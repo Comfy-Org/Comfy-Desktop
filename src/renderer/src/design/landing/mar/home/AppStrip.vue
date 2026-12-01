@@ -18,7 +18,8 @@ const {
   active = '',
   seeAll = '',
   addCard,
-  slideId
+  slideId,
+  enterKey = false
 } = defineProps<{
   items: ArcItem[]
   allLabel?: string
@@ -31,6 +32,7 @@ const {
   seeAll?: string
   addCard?: { id: string; label: string; does?: string }
   slideId?: (id: string) => string
+  enterKey?: boolean
 }>()
 const emit = defineEmits<{ all: []; heading: []; hover: [id: string]; add: [] }>()
 const tab = defineModel<string>('tab', { default: '' })
@@ -271,7 +273,8 @@ watch(ids, async () => {
         <span class="mar-strip-scrim" />
         <span v-if="corner" class="mar-strip-top" aria-hidden="true" />
         <span v-if="corner" class="mar-strip-cta" aria-hidden="true">
-          <ArrowUpRight :size="16" :stroke-width="2.25" />
+          <kbd v-if="enterKey && active === x.id" class="mar-strip-key">↵</kbd>
+          <ArrowUpRight v-else :size="16" :stroke-width="2.25" />
         </span>
         <span v-if="corner" class="mar-strip-name">
           <span class="mar-strip-name-title" :class="x.does && 'has-does'">{{ x.label }}</span>
@@ -467,6 +470,11 @@ watch(ids, async () => {
   transition:
     opacity 300ms cubic-bezier(0.22, 1, 0.36, 1),
     scale 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.mar-strip-key {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
 }
 .mar-strip-slide:is(:hover, :focus-visible, .is-active) .mar-strip-cta {
   opacity: 1;

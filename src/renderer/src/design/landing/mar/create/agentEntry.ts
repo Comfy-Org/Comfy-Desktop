@@ -1,13 +1,14 @@
 import { reactive, watch } from 'vue'
+import { futureOnly } from './futureOnly'
 
 export type AgentEntry = 'current' | 'canvas' | 'fallback'
 
 const KEY = 'comfy.design.mar.agentEntry'
 
 export const AGENT_ENTRIES: { value: AgentEntry; label: string }[] = [
-  { value: 'current', label: 'Current' },
-  { value: 'canvas', label: 'Canvas' },
-  { value: 'fallback', label: 'Fallback' }
+  { value: 'current', label: 'In results' },
+  { value: 'canvas', label: 'Canvas button' },
+  { value: 'fallback', label: 'Link' }
 ]
 
 function storedEntry(): AgentEntry {
@@ -19,12 +20,14 @@ function storedEntry(): AgentEntry {
   }
 }
 
-export const agentEntry = reactive<{ id: AgentEntry }>({ id: storedEntry() })
+const chosen = reactive<{ id: AgentEntry }>({ id: storedEntry() })
 
 export const agentInResults = (): boolean => agentEntry.id === 'current'
 
+export const agentEntry = futureOnly(chosen, 'current')
+
 watch(
-  () => agentEntry.id,
+  () => chosen.id,
   (id) => {
     try {
       localStorage.setItem(KEY, id)

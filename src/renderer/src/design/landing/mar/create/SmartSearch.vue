@@ -3,7 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import type { ProjectWorkflow } from '../../gallery'
 import { hostActions } from '../../useProto'
 import { openAppPage } from '../../appFlow'
-import { openCreateSearching, openTemplate } from './createScreen'
+import { openCreateSearching, openTemplate, startBlank } from './createScreen'
 import { agentInResults } from './agentEntry'
 import type { CreateInput } from './createInput'
 import { needsSignIn, useSmartSearch, type SmartOption } from './smartSearch'
@@ -11,7 +11,6 @@ import { answer, type AgentAnswer } from './looks/v07Agent'
 import CreateComposer from './looks/CreateComposer.vue'
 import SmartResults from './looks/SmartResults.vue'
 import RouterResults from './looks/RouterResults.vue'
-import RouterStart from './looks/RouterStart.vue'
 import HomeSearchDrop from './looks/HomeSearchDrop.vue'
 import HomeSearchStart from './looks/HomeSearchStart.vue'
 import { homeRows, type HomeRow } from './homeSearch'
@@ -53,10 +52,10 @@ const found = ref<InstanceType<typeof SmartResults>>()
 
 const router = useRouterSearch(query)
 const routed = ref<InstanceType<typeof RouterResults>>()
-const routing = computed(() => smart && routerSearch())
+const routing = computed(() => compact || (smart && routerSearch()))
 const startOpen = ref(false)
 const routerInResults = ref(false)
-const dropping = computed(() => compact && routing.value)
+const dropping = computed(() => compact)
 const within = ref(false)
 const dropRows = computed<HomeRow[]>(() =>
   router.answer.value ? homeRows(router.answer.value) : []
@@ -67,6 +66,9 @@ const dropShown = computed(
   () => dropping.value && within.value && router.shown.value && !suspended && !!query.value.trim()
 )
 const startShown = computed(() => dropping.value && within.value && !query.value && !suspended)
+watch(dropShown, (open) => {
+  if (open) dropActive.value = 0
+})
 
 const shown = computed(() => {
   if (dropping.value) return dropShown.value
@@ -141,6 +143,7 @@ function dropAct(index: number): void {
     remember(text)
     openCreateSearching(text)
   } else if (row.kind === 'browse') openCatalog('templates')
+  else if (row.kind === 'blank') startBlank()
   else routerAct(row)
   router.close()
   query.value = ''
@@ -293,13 +296,12 @@ defineExpose({ shown, field })
       external
       @key="key"
       @ask="emit('ask', $event)"
-      @enter="smartEnter"
       @focusin="smart && !routing && finder.open()"
       @pointerdown="routing && !query && (startOpen = true)"
       @click="dropping && query.trim() && router.flush()"
       @focusout="startOpen = false"
     />
-    <RouterStart v-if="starting" @fill="fill" />
+    <HomeSearchStart v-if="starting" @fill="fill" />
     <HomeSearchStart v-if="startShown" @fill="fill" />
     <HomeSearchDrop
       v-if="dropShown && router.answer.value"

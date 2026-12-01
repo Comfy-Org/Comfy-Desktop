@@ -14,7 +14,6 @@ import {
   UserPlus
 } from 'lucide-vue-next'
 import Button from '../../ui/Button.vue'
-import Select from '../../ui/Select.vue'
 import SpaceMark from '../../parts/space/SpaceMark.vue'
 import { SPACES, goLive, previewSpace, type Space } from '../../spaces'
 import { go, proto, toast, type Page } from '../../useProto'
@@ -23,7 +22,7 @@ import { EMPTY_PICS } from './emptyArt'
 import MarItem from './MarItem.vue'
 import MarSeg from './MarSeg.vue'
 import MarSearchField from './MarSearchField.vue'
-import MarViewToggle from './MarViewToggle.vue'
+import AssetLayoutMenu, { type AssetView } from '../assets/AssetLayoutMenu.vue'
 import MarSelectBar from './MarSelectBar.vue'
 import { collection } from './collection'
 import { useLibrary } from './library'
@@ -44,7 +43,7 @@ type Status = 'all' | Space['status']
 const status = ref<Status>('all')
 const sort = ref('name')
 const query = ref('')
-const view = ref<'grid' | 'list'>('grid')
+const view = ref<AssetView>('grid')
 
 const STATUSES = computed(() =>
   (
@@ -153,10 +152,14 @@ function lines(s: Space): MenuLine[] {
 
     <template #toolbar>
       <MarSeg v-model="status" :options="STATUSES" label="Status" />
-      <div class="ml-auto flex items-center gap-2">
-        <Select v-model="sort" :options="SORTS" label="Sort" class="w-38" />
-        <MarSearchField v-model="query" placeholder="Search spaces" />
-        <MarViewToggle v-model="view" />
+      <div class="mar-bar-end">
+        <MarSearchField v-model="query" shortcut placeholder="Search spaces" />
+        <AssetLayoutMenu
+          v-model:view="view"
+          v-model:sort="sort"
+          :sorts="SORTS"
+          :views="['grid', 'list']"
+        />
       </div>
     </template>
 

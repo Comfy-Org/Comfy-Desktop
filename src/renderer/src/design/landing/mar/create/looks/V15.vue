@@ -41,6 +41,7 @@ interface PreviewItem extends GraphPreviewItem {
 interface StageBox {
   top: number
   height: number
+  width: number
 }
 
 interface RecentRow {
@@ -56,6 +57,11 @@ const RECENTS = 8
 const LEAVE_MS = 220
 const STAGE_GAP = 8
 const EXIT_TOP = 96
+const GRAPH_MAX_W = 900
+const GRAPH_RATIO = 440 / 1000
+const GRAPH_PAD_X = 96
+const GRAPH_PAD_Y = 68
+const FIT_MIN = 0.55
 
 const query = ref('')
 const search = ref<InstanceType<typeof SmartSearch>>()
@@ -86,21 +92,6 @@ watch(query, () => {
 
 const smart = computed(() => composerSearch.id !== 'simple')
 const LIST_ID = 'v15-smart-list'
-const over = ref<HTMLElement>()
-const pinTop = ref<number | null>(null)
-
-const smartShown = computed(() => !!search.value?.shown)
-
-watch(
-  smartShown,
-  (on) => {
-    const el = over.value
-    const main = el?.parentElement
-    pinTop.value =
-      on && el && main ? el.offsetTop - parseFloat(getComputedStyle(main).paddingTop) : null
-  },
-  { flush: 'pre' }
-)
 
 const templates: ArcItem[] = FEATURED_TEMPLATES
 
@@ -133,7 +124,7 @@ const order = computed(() => [...cardIds.value, ...recents.value.map((r) => r.id
 const main = ref<HTMLElement>()
 const templatesEl = ref<HTMLElement>()
 const recentsEl = ref<HTMLElement>()
-const stage = ref<StageBox>({ top: 0, height: 0 })
+const stage = ref<StageBox>({ top: 0, height: 0, width: 0 })
 const graphOn = computed(() => graphHover.id === 'on')
 const at = computed(() => hover.value || preview.value?.id || '')
 const canvasStyle = computed(() => dotsStyle(22, 1, 0))
@@ -160,9 +151,17 @@ function stageFor(kind: PreviewItem['kind']): StageBox | null {
   if (!box || !section) return null
   const origin = box.getBoundingClientRect().top
   const edge = section.getBoundingClientRect()
-  if (kind === 'recent') return { top: box.scrollTop, height: edge.top - origin - STAGE_GAP }
+  const width = box.clientWidth
+  const above = { top: box.scrollTop, height: edge.top - origin - STAGE_GAP, width }
+  if (kind === 'recent') return above
   const from = edge.bottom - origin + box.scrollTop + STAGE_GAP
-  return { top: from, height: box.scrollTop + box.clientHeight - from }
+  const below = { top: from, height: box.scrollTop + box.clientHeight - from, width }
+  return below.height >= above.height ? below : above
+}
+
+function fitOf(box: StageBox): number {
+  const graph = Math.min(GRAPH_MAX_W, box.width - GRAPH_PAD_X) * GRAPH_RATIO
+  return Math.min(1, Math.max(FIT_MIN, (box.height - GRAPH_PAD_Y) / graph))
 }
 
 function peek(id: string): void {
@@ -171,7 +170,7 @@ function peek(id: string): void {
   const box = item && !flow.panel.value && !leaving.value ? stageFor(item.kind) : null
   if (!item || !box) return endSoon()
   stage.value = box
-  show(item)
+  show(item, fitOf(box))
 }
 
 function onStartsLeave(): void {
@@ -367,7 +366,6 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
       </div>
 
       <div
-        ref="over"
         class="v15-over"
         :class="[
           leaving && 'is-leaving',
@@ -375,7 +373,6 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
           graphOn && 'has-graph',
           preview && ['is-peek', `is-peek-${preview.kind}`]
         ]"
-        :style="pinTop === null ? undefined : { marginTop: `${pinTop}px`, marginBottom: 'auto' }"
         :aria-hidden="flow.panel.value"
       >
         <h1 class="v15-title">What do you want to make?</h1>
@@ -469,10 +466,11 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
   inset: 0;
   z-index: -1;
   background: radial-gradient(
-      color-mix(in oklch, var(--color-base-foreground) 10%, transparent) 1px,
+      color-mix(in oklch, var(--color-base-foreground) 7%, transparent) 1px,
       transparent 1.4px
     )
     0 0 / 22px 22px;
+  mask-image: radial-gradient(ellipse 70% 75% at 50% 40%, #000 20%, transparent 100%);
 }
 :root .proto-ui.proto-ui.proto-ui .v15-canvas.is-preview {
   mask-image: radial-gradient(ellipse 60% 58% at 50% 45%, #000 45%, transparent 100%);
@@ -482,7 +480,7 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
   display: flex;
   min-width: 0;
   flex: 1;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   overflow-y: auto;
   padding: 64px 48px;
@@ -519,7 +517,7 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
   display: flex;
   width: 100%;
   max-width: 880px;
-  margin: auto 0;
+  flex: none;
   flex-direction: column;
   align-items: center;
   text-align: center;
@@ -543,6 +541,7 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
 }
 :root .proto-ui.proto-ui.proto-ui .v15-over .v15-ask {
   width: 100%;
+  max-width: 640px;
   margin-top: 40px;
 }
 :root .proto-ui.proto-ui.proto-ui .v15-over .v15-starts {
@@ -582,6 +581,12 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
   left: 0;
   z-index: 3;
   pointer-events: none;
+}
+:root .proto-ui.proto-ui.proto-ui .v15-graph .gp-pan {
+  padding: 12px 48px 56px;
+}
+:root .proto-ui.proto-ui.proto-ui .v15-graph .gg-stage {
+  max-height: none;
 }
 :root .proto-ui.proto-ui.proto-ui .v15-graph.is-preview {
   cursor: grab;

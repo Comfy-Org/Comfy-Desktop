@@ -272,6 +272,25 @@ function click(e: MouseEvent): void {
   padding: 0 8px 0 10px;
   border-radius: 12px;
 }
+.mar-item.is-grid.is-card {
+  background: var(--color-card-background);
+  backdrop-filter: none;
+}
+.mar-item.is-card .mar-item-meta {
+  gap: 8px;
+  margin-top: 2px;
+  font-size: 13px;
+}
+.mar-item-where {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+}
+.mar-item-where svg {
+  flex: none;
+}
 .mar-item.is-grid:hover,
 .mar-item.is-grid.is-menu {
   background: color-mix(in oklch, var(--color-card-background-hover) 80%, transparent);

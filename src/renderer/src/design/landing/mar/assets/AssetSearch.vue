@@ -51,7 +51,7 @@ function onEsc(e: KeyboardEvent): void {
         ref="field"
         v-model="query"
         type="search"
-        placeholder="Search"
+        placeholder="Search assets"
         aria-label="Search assets by name"
         @focus="open = true"
         @keydown.esc="onEsc"

@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import {
   Check,
   ChevronDown,
+  CircleAlert,
   ChevronLeft,
   ChevronRight,
   Columns2,
@@ -16,6 +17,7 @@ import {
   Upload
 } from 'lucide-vue-next'
 import { NODE_ICONS } from './nodeIcons'
+import type { NodeIssue } from './issues/canvasIssues'
 import {
   SOCKETS,
   canvasNodeHeight,
@@ -47,7 +49,7 @@ import {
  * into one row below that, open until the first result lands.
  * Widgets are live: the graph owns the values, the node only reports edits.
  */
-const { node, g, selected, wiring, locked } = defineProps<{
+const { node, g, selected, wiring, locked, issue } = defineProps<{
   node: SNode
   g: CanvasGeometry
   selected: boolean
@@ -55,8 +57,10 @@ const { node, g, selected, wiring, locked } = defineProps<{
   wiring?: { type: SocketType; side: 'in' | 'out'; node: string }
   /** In a locked group: skipped by runs. */
   locked?: boolean
+  issue?: NodeIssue
 }>()
 const emit = defineEmits<{
+  issue: []
   set: [key: string, value: string | number]
   text: [value: string]
   resume: []
@@ -190,6 +194,7 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
       selected && 'is-selected',
       running && 'is-running',
       node.state === 'error' && 'is-error',
+      issue && node.state !== 'error' && `has-issue is-issue-${issue.tone}`,
       node.mode && `is-${node.mode}`,
       node.collapsed && 'is-collapsed',
       locked && 'is-locked',
@@ -605,9 +610,28 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
     </div>
 
     <!-- An error opens a footer tab under the node, as ComfyUI's does. -->
-    <footer v-if="node.state === 'error' && !node.collapsed" class="sg-footer" role="alert">
-      {{ node.error }}
-    </footer>
+    <button
+      v-if="node.state === 'error' && !node.collapsed"
+      type="button"
+      class="sg-footer"
+      role="alert"
+      data-node-issue="error"
+      @pointerdown.stop
+      @click="emit('issue')"
+    >
+      <span class="sg-footer-text">{{ node.error }}</span><CircleAlert :size="13" />
+    </button>
+    <button
+      v-else-if="issue && !node.collapsed"
+      type="button"
+      class="sg-footer is-issue"
+      :class="`is-${issue.tone}`"
+      :data-node-issue="issue.tone"
+      @pointerdown.stop
+      @click="emit('issue')"
+    >
+      <span class="sg-footer-text">{{ issue.label }}</span><CircleAlert :size="13" />
+    </button>
 
     <!-- Collapsed: its slots gather on the title bar's ends. -->
     <template v-if="node.collapsed">
@@ -651,6 +675,7 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
   /* What runs, its progress and focus: the ink, never blue (UI-RULES). */
   --n-exec: var(--color-base-foreground);
   --n-error: #c03a3a;
+  --n-missing: #b57a12;
   --n-bypass: #6a246a;
   --n-dot-line: rgb(0 0 0 / 0.25);
   --n-shadow: drop-shadow(0 6px 14px rgb(0 0 0 / 0.4));
@@ -730,6 +755,12 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
   background: var(--n-head);
 }
 .sg-node.is-error .sg-inner {
+  box-shadow: 0 0 0 4px var(--n-error);
+}
+.sg-node.is-issue-missing .sg-inner {
+  box-shadow: 0 0 0 4px var(--n-missing);
+}
+.sg-node.is-issue-error .sg-inner {
   box-shadow: 0 0 0 4px var(--n-error);
 }
 /* Bypassed: tinted magenta; muted: faded. Neither runs as itself. */
@@ -1509,6 +1540,33 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
   color: #fff;
   font-size: 11.5px;
   line-height: 15px;
+}
+:root .proto-ui.proto-ui.proto-ui .sg-footer {
+  display: flex;
+  width: auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: calc(var(--n-r) + 6px) 12px 6px;
+  border-radius: 0 0 var(--n-r) var(--n-r);
+  background: var(--n-error);
+  color: #fff;
+  font-size: 11.5px;
+  line-height: 15px;
+  text-align: left;
+  cursor: pointer;
+}
+:root .proto-ui.proto-ui.proto-ui .sg-footer.is-missing {
+  background: var(--n-missing);
+}
+:root .proto-ui.proto-ui.proto-ui .sg-footer:hover {
+  filter: brightness(1.12);
+}
+.sg-footer-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 @media (prefers-reduced-motion: reduce) {

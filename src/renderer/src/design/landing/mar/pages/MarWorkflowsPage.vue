@@ -1,18 +1,19 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import {
+  Cloud,
   Copy,
   Download,
   ExternalLink,
   FileUp,
   Link,
+  Monitor,
   Pencil,
   Plus,
   Star,
   Trash2
 } from 'lucide-vue-next'
 import Button from '../../ui/Button.vue'
-import Select from '../../ui/Select.vue'
 import Tooltip from '../../ui/Tooltip.vue'
 import { openCreate } from '../create/createScreen'
 import { ComfyWorkflow } from '../icons/comfyIcons'
@@ -23,11 +24,13 @@ import { takeStartQuery } from '../explore/exploreStart'
 import { EMPTY_PICS } from './emptyArt'
 import MarItem from './MarItem.vue'
 import WorkflowCover from '../brand/WorkflowCover.vue'
-import { cover, isBranded } from '../cover'
+import { cover, isBranded, recentsCover } from '../cover'
 import MarNewTile from './MarNewTile.vue'
 import MarSeg from './MarSeg.vue'
 import MarSearchField from './MarSearchField.vue'
-import MarViewToggle from './MarViewToggle.vue'
+import AssetLayoutMenu, { type AssetView } from '../assets/AssetLayoutMenu.vue'
+import ExploreFilterMenu from '../explore/ExploreFilterMenu.vue'
+import type { FilterGroup } from '../explore/hubBrowse'
 import MarSelectBar from './MarSelectBar.vue'
 import { useLibrary } from './library'
 import { projectNames } from './projectsStore'
@@ -37,6 +40,8 @@ import { shownState } from './pageState'
 import type { MenuLine } from './menu'
 import { FAVORITES_ON } from '../favorites'
 import { can } from '../../milestones'
+import { openOwnWorkflow } from '../workflows/openOwn'
+import WorkflowWherePicker from '../workflows/WorkflowWherePicker.vue'
 
 /**
  * Workflows (Mar's proposal): every workflow, on this computer and in
@@ -49,39 +54,56 @@ const { project: fixedProject } = defineProps<{ project?: string }>()
 type Where = 'all' | 'local' | 'cloud'
 const where = ref<Where>('all')
 const type = ref('all')
-const project = ref('all')
+const projectsPicked = ref<string[]>([])
+const typesPicked = ref<string[]>([])
 const sort = ref('edited')
 const query = ref(takeStartQuery())
-const view = ref<'grid' | 'list'>('grid')
+const view = ref<AssetView>('grid')
 
 const base = computed(() =>
   workflows.items.filter((w) => !fixedProject || w.project === fixedProject)
 )
-const WHERE = computed(() => [
-  { value: 'all' as const, label: 'All', count: base.value.length },
-  {
-    value: 'local' as const,
-    label: 'This computer',
-    count: base.value.filter((w) => w.source === 'local').length
-  },
-  {
-    value: 'cloud' as const,
-    label: 'Cloud',
-    count: base.value.filter((w) => w.source === 'cloud').length
-  }
-])
-const WHERE_SELECT = computed(() =>
-  WHERE.value.map((o) => ({ value: o.value, label: o.value === 'all' ? 'Everywhere' : o.label }))
-)
-const TYPES = [
-  { value: 'all', label: 'All types' },
+const WHERE_COUNTS = computed(() => ({
+  all: base.value.length,
+  local: base.value.filter((w) => w.source === 'local').length,
+  cloud: base.value.filter((w) => w.source === 'cloud').length
+}))
+const TYPE_SEG = [
+  { value: 'all', label: 'All' },
   { value: 'image', label: 'Image' },
   { value: 'video', label: 'Video' }
 ]
-const PROJECTS = computed(() => [
-  { value: 'all', label: 'All projects' },
-  ...projectNames().map((n) => ({ value: n, label: n })),
-  { value: 'none', label: 'No project' }
+const projectOf = (w: MarWorkflow): string => w.project ?? 'none'
+const FILTERS = computed<FilterGroup[]>(() => [
+  ...(fixedProject
+    ? [
+        {
+          key: 'type',
+          title: 'Type',
+          list: typesPicked,
+          items: TYPE_SEG.filter((t) => t.value !== 'all').map((t) => ({
+            ...t,
+            count: base.value.filter((w) => w.category === t.value).length
+          }))
+        }
+      ]
+    : []),
+  ...(!fixedProject && projects.value
+    ? [
+        {
+          key: 'project',
+          title: 'Project',
+          list: projectsPicked,
+          items: [
+            ...projectNames().map((n) => ({ value: n, label: n })),
+            { value: 'none', label: 'No project' }
+          ].map((o) => ({
+            ...o,
+            count: base.value.filter((w) => projectOf(w) === o.value).length
+          }))
+        }
+      ]
+    : [])
 ])
 const SORTS = [
   { value: 'edited', label: 'Last edited' },
@@ -94,8 +116,8 @@ const shown = computed(() => {
     (w) =>
       (where.value === 'all' || w.source === where.value) &&
       (type.value === 'all' || w.category === type.value) &&
-      (project.value === 'all' ||
-        (project.value === 'none' ? !w.project : w.project === project.value)) &&
+      (!typesPicked.value.length || typesPicked.value.includes(w.category)) &&
+      (!projectsPicked.value.length || projectsPicked.value.includes(projectOf(w))) &&
       (!q || w.name.toLowerCase().includes(q))
   )
   return sort.value === 'name'
@@ -103,12 +125,21 @@ const shown = computed(() => {
     : [...list].sort((a, b) => a.age - b.age)
 })
 const filtered = computed(
-  () => where.value !== 'all' || type.value !== 'all' || project.value !== 'all' || !!query.value
+  () =>
+    where.value !== 'all' ||
+    type.value !== 'all' ||
+    typesPicked.value.length > 0 ||
+    projectsPicked.value.length > 0 ||
+    !!query.value
 )
+function clearFilters(): void {
+  typesPicked.value = []
+  projectsPicked.value = []
+}
 function clear(): void {
   where.value = 'all'
   type.value = 'all'
-  project.value = 'all'
+  clearFilters()
   query.value = ''
 }
 
@@ -118,7 +149,8 @@ const lib = useLibrary(workflows, shown)
 const projects = computed(() => can.value.showsProjects)
 
 function open(w: MarWorkflow): void {
-  openDetail('workflow', w.id)
+  if (can.value.library) openOwnWorkflow(w)
+  else openDetail('workflow', w.id)
 }
 function newWorkflow(): void {
   const w: MarWorkflow = {
@@ -139,14 +171,15 @@ function newWorkflow(): void {
   notify('New workflow', () => workflows.items.splice(workflows.items.indexOf(w), 1))
 }
 
+const coverKind = computed(() => (can.value.onboarding ? recentsCover.id : undefined))
+const genericCover = computed(() =>
+  coverKind.value ? coverKind.value === 'generic' : isBranded(cover.id)
+)
 const where_ = (w: MarWorkflow): string =>
-  [
-    w.source === 'cloud' ? 'Cloud' : 'This computer',
-    !fixedProject && projects.value && w.project,
-    w.modified
-  ]
+  [w.source === 'cloud' ? 'Cloud' : 'This computer', !fixedProject && projects.value && w.project]
     .filter(Boolean)
     .join(' · ')
+const CARD = 'is-card edge-shine border shadow-elev hover:shadow-elev-hover hover:[--shine:0.22]'
 
 function lines(w: MarWorkflow): MenuLine[] {
   return [
@@ -212,19 +245,17 @@ function lines(w: MarWorkflow): MenuLine[] {
     </template>
 
     <template #toolbar>
-      <MarSeg v-if="!fixedProject" v-model="where" :options="WHERE" label="Where" />
-      <div class="ml-auto flex items-center gap-2">
-        <Select v-if="fixedProject" v-model="where" :options="WHERE_SELECT" class="w-36" />
-        <Select v-model="type" :options="TYPES" class="w-32" />
-        <Select
-          v-if="!fixedProject && projects"
-          v-model="project"
-          :options="PROJECTS"
-          class="w-40"
+      <WorkflowWherePicker v-model="where" :counts="WHERE_COUNTS" />
+      <MarSeg v-if="!fixedProject" v-model="type" :options="TYPE_SEG" label="Type" />
+      <div class="mar-bar-end">
+        <ExploreFilterMenu v-if="FILTERS.length" :groups="FILTERS" @clear="clearFilters" />
+        <MarSearchField v-model="query" shortcut placeholder="Search workflows" />
+        <AssetLayoutMenu
+          v-model:view="view"
+          v-model:sort="sort"
+          :sorts="SORTS"
+          :views="['grid', 'list']"
         />
-        <Select v-model="sort" :options="SORTS" label="Sort" class="w-40" />
-        <MarSearchField v-model="query" placeholder="Search workflows" />
-        <MarViewToggle v-model="view" />
       </div>
     </template>
 
@@ -232,6 +263,7 @@ function lines(w: MarWorkflow): MenuLine[] {
       <MarItem
         v-for="w in shown"
         :key="w.id"
+        :class="CARD"
         :name="w.name"
         :thumb="w.thumbId ? thumb(w.thumbId) : undefined"
         :icon="ComfyWorkflow"
@@ -250,8 +282,18 @@ function lines(w: MarWorkflow): MenuLine[] {
         @cancel-rename="lib.renaming.value = ''"
         @star="workflows.star(w.id)"
       >
-        <template v-if="isBranded(cover.id)" #media>
+        <template v-if="genericCover" #media>
           <WorkflowCover :name="w.name" />
+        </template>
+        <template #meta>
+          <span class="mar-item-where">
+            <template v-if="coverKind === 'generic'">
+              <Cloud v-if="w.source === 'cloud'" :size="13" aria-hidden="true" />
+              <Monitor v-else :size="13" aria-hidden="true" />
+            </template>
+            <span class="truncate">{{ where_(w) }}</span>
+          </span>
+          <span class="shrink-0">{{ w.modified }}</span>
         </template>
       </MarItem>
       <!-- A project's grid ends on the way to add more. -->

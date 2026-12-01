@@ -1,5 +1,5 @@
 import { computed } from 'vue'
-import { building, appsProto } from '../appFlow'
+import { building, appsProto, isStarter } from '../appFlow'
 import { shownCredits } from '../account'
 import { instances, isNewUser, proto } from '../useProto'
 import { resetTuning, tuning } from './uiTuner'
@@ -74,6 +74,7 @@ import { comfyTemplates } from './graph/graphOpen'
 // Where the window is: a build's graph, an app opened full screen, or the
 // app shell (sidebar and pages) with Home and the libraries.
 export const inGraph = computed(() => !appsProto.front && proto.activeTab !== 'home')
+const onCanvas = computed(() => inGraph.value && !createScreen.open)
 export const inShell = computed(
   () => proto.activeTab === 'home' && !appsProto.front && proto.viewAs !== 'client'
 )
@@ -89,11 +90,15 @@ const firstRunPage = computed(() => homePage.value && firstTime.value && noLocal
 export const onFirstRun = computed(() => firstRunPage.value && !proto.detail)
 
 const LIBRARY = ['explore', 'workflows', 'apps', 'assets', 'projects', 'spaces', 'favorites']
+const OFFLINE_PAGES = ['overview', 'explore', 'apps']
+const NO_BUILD_START = ['apps', 'assets']
 
 /** The predicates, one per tweak that depends on the screen. */
 export const when = {
   // What an app can do by stage: only on the app's own screen.
-  appsStage: computed(() => can.value.exploreApps && !!appsProto.front),
+  appsStage: computed(
+    () => can.value.exploreApps && !!appsProto.front && isStarter(appsProto.front)
+  ),
   // How an app's page looks: on the app's own screen too.
   appPage: computed(
     () => can.value.exploreApps && (!!appsProto.front || proto.page.startsWith('app:'))
@@ -136,7 +141,7 @@ export const when = {
   cover: computed(
     () =>
       onPage.value &&
-      (proto.page.startsWith('environment:') ||
+      ((proto.page.startsWith('environment:') && !can.value.catalogPages) ||
         proto.page === 'workflows' ||
         (proto.page === 'overview' && !can.value.onboarding))
   ),
@@ -147,13 +152,8 @@ export const when = {
   ),
   homeTour: computed(() => onHome.value && can.value.onboarding),
   createLook: computed(() => can.value.onboarding && createScreen.open),
-  agentEntry: computed(
-    () =>
-      can.value.onboarding &&
-      createScreen.open &&
-      (createLook.id === 'V15' || createLook.id === 'V16')
-  ),
   graphHover: computed(() => can.value.onboarding && createScreen.open && createLook.id === 'V15'),
+  searchTweaks: computed(() => can.value.futureVision && createScreen.open),
   blankStart: computed(() => can.value.onboarding && (createScreen.open || inGraph.value)),
   pageState: computed(() => inShell.value && (LIBRARY.includes(proto.page) || marOwns(proto.page))),
   // Desktop's Assets page.
@@ -180,10 +180,10 @@ export const when = {
   ),
   viewerShortcut: computed(() => viewerOnScreen.count > 0),
   // ComfyUI (Proposal): where the Assets panel's expand button goes.
-  fullAssets: computed(() => inGraph.value && comfyLook.id === 'proposal'),
+  fullAssets: computed(() => onCanvas.value && comfyLook.id === 'proposal'),
   // Credits: the sidebar foot; Tabs has no sidebar.
   credits: computed(() => sidebarShown.value && !!shownCredits.value && marNav.id !== 'tabs'),
-  graph: inGraph,
+  graph: onCanvas,
   // The Deploy as API modal (deploy/MarDeployModal.vue), while it's open.
   deployState: computed(() => Boolean(proto.deploying)),
   // The template modal (templateModal/MarTemplateModal.vue), while it's open.
@@ -202,8 +202,17 @@ export const when = {
         (inShell.value && proto.page === 'explore') ||
         templateDownloads.list.length > 0)
   ),
-  connection: computed(() => inShell.value || proto.tabs.length > 0),
-  buildStart: computed(() => inShell.value || proto.tabs.length > 0),
+  connection: computed(
+    () =>
+      inGraph.value ||
+      !!appsProto.front ||
+      !!proto.detail ||
+      createScreen.open ||
+      (inShell.value && OFFLINE_PAGES.includes(proto.page))
+  ),
+  buildStart: computed(
+    () => onCanvas.value || (inShell.value && !NO_BUILD_START.includes(proto.page))
+  ),
   edgeCase: computed(() => can.value.design),
   tplCases: computed(
     () =>

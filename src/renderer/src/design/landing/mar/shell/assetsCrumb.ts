@@ -21,13 +21,6 @@ export function runAssetsCrumb(cmd: TitleBarCommand): boolean {
     case 'closeAssets':
       Object.assign(assetsTab, { open: false, on: false })
       return true
-    case 'info':
-      // With Assets in front, the build's name brings its workflow back.
-      if (cmd.phase === 'click' && assetsTab.on) {
-        assetsTab.on = false
-        return true
-      }
-      return false
     default:
       return false
   }

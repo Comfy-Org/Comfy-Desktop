@@ -5,9 +5,23 @@ import Button from '../../../ui/Button.vue'
 import WorkflowCover from '../../brand/WorkflowCover.vue'
 import { openCatalog } from '../../explore/catalogNav'
 import { closeCreate, startBlank } from '../createScreen'
-import { routeLine, type RouterAnswer, type RouterHit, type RouterOption } from '../routerSearch'
+import {
+  hitMeta,
+  routeLine,
+  type RouterAnswer,
+  type RouterHit,
+  type RouterOption
+} from '../routerSearch'
 import type { Found } from '../smartSearch'
-import { acrossStep, linesOf, rowItem, rowsOf, rowStep, type ResultRow } from '../resultRows'
+import {
+  acrossStep,
+  linesOf,
+  recentCards,
+  rowItem,
+  rowsOf,
+  rowStep,
+  type ResultRow
+} from '../resultRows'
 import SmartAgentRow from './SmartAgentRow.vue'
 import ResultRows from './ResultRows.vue'
 
@@ -32,7 +46,7 @@ const hitItem = (hit: RouterHit) =>
     {
       id: hit.id,
       label: hit.name,
-      does: `${hit.does} · ${hit.ready}`,
+      does: hitMeta(hit, answer),
       src: hit.image
     },
     () => emit('pick', { id: hit.id, kind: 'hit', hit })
@@ -44,11 +58,14 @@ const foundItem = (found: Found) =>
   )
 
 const rows = computed<ResultRow[]>(() =>
-  rowsOf({
-    workflows: answer.workflows.map(foundItem),
-    templates: answer.templates.map(hitItem),
-    apps: answer.apps.map(hitItem)
-  })
+  rowsOf(
+    {
+      workflows: answer.workflows.map(foundItem),
+      templates: answer.templates.map(hitItem),
+      apps: answer.apps.map(hitItem)
+    },
+    recentCards(answer.workflows, (found) => emit('pick', { id: found.id, kind: 'found', found }))
+  )
 )
 const lines = computed(() =>
   linesOf(
@@ -125,11 +142,10 @@ defineExpose({ verticalTarget, acrossTarget, revealActive })
         <span class="v15-agent-text">
           <span class="rr-best-line">
             <span class="rr-best-why">{{ routeLine(answer.route) }}</span>
-            <span class="rr-dot" aria-hidden="true">·</span>
             <span class="v15-agent-name rr-best-name">{{ answer.route.hit.name }}</span>
           </span>
           <span class="v15-agent-does">
-            {{ answer.route.hit.does }} · {{ answer.route.hit.ready
+            {{ hitMeta(answer.route.hit, answer)
             }}{{ answer.route.hit.kind === 'app' ? ' · App' : '' }}
           </span>
         </span>
@@ -184,7 +200,7 @@ defineExpose({ verticalTarget, acrossTarget, revealActive })
 }
 :root .proto-ui.proto-ui.proto-ui .rr-best {
   grid-template-columns: 56px minmax(0, 1fr) auto;
-  padding: 10px 18px 10px 10px;
+  padding: 10px 17px 10px 10px;
 }
 :root .proto-ui.proto-ui.proto-ui .rr-best-pic {
   position: relative;
@@ -206,21 +222,25 @@ defineExpose({ verticalTarget, acrossTarget, revealActive })
 :root .proto-ui.proto-ui.proto-ui .rr-best-line {
   display: flex;
   min-width: 0;
-  align-items: baseline;
-  gap: 6px;
+  align-items: center;
+  gap: 8px;
   font-size: var(--text-ui);
   white-space: nowrap;
 }
-:root .proto-ui.proto-ui.proto-ui .rr-best-why,
-:root .proto-ui.proto-ui.proto-ui .rr-dot {
+:root .proto-ui.proto-ui.proto-ui .rr-best-why {
   flex: none;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: color-mix(in oklch, var(--color-base-foreground) 7%, transparent);
   color: var(--color-muted-foreground);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
 }
 :root .proto-ui.proto-ui.proto-ui .rr-best-name {
   overflow: hidden;
+  font-weight: 400;
+  line-height: 18px;
   text-overflow: ellipsis;
-}
-:root .proto-ui.proto-ui.proto-ui .rr-best .v15-agent-key {
-  opacity: 1;
 }
 </style>

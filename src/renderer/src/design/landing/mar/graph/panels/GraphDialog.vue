@@ -79,6 +79,37 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
 </template>
 
 <style>
+:root .proto-ui.proto-ui.proto-ui .mmd-close {
+  position: absolute;
+  top: 0;
+  right: -48px;
+  z-index: 2;
+  display: inline-flex;
+  width: 36px;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border-radius: 999px;
+  background-color: var(--color-card-background);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--color-base-foreground) 12%, transparent);
+  color: color-mix(in oklch, var(--color-base-foreground) 90%, transparent);
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+:root .proto-ui.proto-ui.proto-ui .mmd-close:hover {
+  background-color: color-mix(
+    in oklch,
+    var(--color-base-foreground) 8%,
+    var(--color-card-background)
+  );
+  color: var(--color-base-foreground);
+}
+:root .proto-ui.proto-ui.proto-ui .mmd-close:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 2px;
+}
 .rp-scrim {
   position: absolute;
   inset: 0;

@@ -1,4 +1,5 @@
 import { reactive, watch } from 'vue'
+import { futureOnly } from './futureOnly'
 
 export type CreateInput = 'agent' | 'search'
 
@@ -9,7 +10,7 @@ export const CREATE_INPUTS: { value: CreateInput; label: string }[] = [
   { value: 'search', label: 'Search' }
 ]
 
-export const createInput = reactive<{ id: CreateInput }>({
+const chosen = reactive<{ id: CreateInput }>({
   id: (() => {
     try {
       return localStorage.getItem(KEY) === 'search' ? 'search' : 'agent'
@@ -19,8 +20,10 @@ export const createInput = reactive<{ id: CreateInput }>({
   })()
 })
 
+export const createInput = futureOnly(chosen, 'agent')
+
 watch(
-  () => createInput.id,
+  () => chosen.id,
   (id) => {
     try {
       localStorage.setItem(KEY, id)

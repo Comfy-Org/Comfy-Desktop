@@ -27,7 +27,6 @@ import {
 } from 'lucide-vue-next'
 import Tooltip from '../../ui/Tooltip.vue'
 import Button from '../../ui/Button.vue'
-import Select from '../../ui/Select.vue'
 import LocationIcon from '../../ui/LocationIcon.vue'
 import { hostActions, instances, proto, toast } from '../../useProto'
 import SetupCancelConfirm from '../setup/SetupCancelConfirm.vue'
@@ -63,7 +62,7 @@ import { buildCard } from './buildCard'
 import MarSplitButton from './MarSplitButton.vue'
 import MarSeg from './MarSeg.vue'
 import MarSearchField from './MarSearchField.vue'
-import MarViewToggle from './MarViewToggle.vue'
+import AssetLayoutMenu, { type AssetView } from '../assets/AssetLayoutMenu.vue'
 import { collection } from './collection'
 import { useLibrary } from './library'
 import { pageState, shownState, type PageState } from './pageState'
@@ -137,7 +136,7 @@ const query = ref('')
 // One Builds page for both modes. Build looks at what ships (versions,
 // deployments), so it opens on the list with those columns.
 const building = computed(() => proto.mode === 'build')
-const view = ref<'grid' | 'list'>(building.value ? 'list' : 'grid')
+const view = ref<AssetView>(building.value ? 'list' : 'grid')
 // One-line rows: all Milestone 1 has, and the default after it
 // (UI Playground › Builds view).
 const rowsOnly = computed(() => (buildsAsM1.value || buildCard.id === 'rows') && !building.value)
@@ -642,20 +641,25 @@ const newLabel = computed(() =>
 
     <template #toolbar>
       <MarSeg v-model="where" :options="WHERE" label="Where" />
-      <div class="ml-auto flex items-center gap-2">
-        <Tooltip v-if="rowsOnly && proto.signedIn" content="Refresh workspaces">
-          <Button
-            variant="ghost"
-            size="icon"
+      <div class="mar-bar-end">
+        <Tooltip v-if="rowsOnly && proto.signedIn" content="Refresh workspaces" side="bottom">
+          <button
+            type="button"
+            class="mar-bar-refresh"
             aria-label="Refresh workspaces"
             :disabled="refreshing"
             @click="refresh"
-            ><RefreshCw :size="15" :class="refreshing && 'animate-spin'"
-          /></Button>
+          >
+            <RefreshCw :size="14" :class="refreshing && 'animate-spin'" />
+          </button>
         </Tooltip>
-        <Select v-model="sort" :options="SORTS" label="Sort" class="w-38" />
-        <MarSearchField v-model="query" placeholder="Search builds" />
-        <MarViewToggle v-if="!rowsOnly" v-model="view" />
+        <MarSearchField v-model="query" shortcut placeholder="Search builds" />
+        <AssetLayoutMenu
+          v-model:view="view"
+          v-model:sort="sort"
+          :sorts="SORTS"
+          :views="rowsOnly ? ['grid'] : ['grid', 'list']"
+        />
       </div>
     </template>
 

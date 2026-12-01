@@ -108,6 +108,7 @@ import Tooltip from '../../ui/Tooltip.vue'
 import MarItemMenu from './MarItemMenu.vue'
 import { saveFile } from '../assets/saveFile'
 import AssetBuildPicker from '../assets/AssetBuildPicker.vue'
+import WorkflowWherePicker from '../workflows/WorkflowWherePicker.vue'
 import { assetsEverywhere } from '../assets/assetsEverywhere'
 import { assetFoldersShown } from '../assets/assetFolderSwitch'
 import { assetFolderLayout, railBeforeTree } from '../assets/assetFolderLayout'
@@ -164,7 +165,7 @@ const emit = defineEmits<{ collapse: [] }>()
 
 type Kind = 'all' | MarAsset['type']
 const kind = ref<Kind>('all')
-const where = ref('all')
+const where = ref<'all' | 'local' | 'cloud'>('all')
 const followsTitleBar = computed(
   () => titleBarPicksBuild.value && !fixedProject && !inGraph && assetsEverywhere.id === 'off'
 )
@@ -277,11 +278,11 @@ const KINDS = computed(() =>
     // says what a library can hold; an empty one says so (scopeEmpty).
     .map(([value, label]) => ({ value: value as Kind, label }))
 )
-const WHERE = [
-  { value: 'all', label: 'Everywhere' },
-  { value: 'local', label: 'This computer' },
-  { value: 'cloud', label: 'Cloud' }
-]
+const WHERE_COUNTS = computed(() => ({
+  all: base.value.length,
+  local: base.value.filter((a) => a.source === 'local').length,
+  cloud: base.value.filter((a) => a.source === 'cloud').length
+}))
 // ComfyUI's sidebar can make a tag before any file has it (TAGS › +).
 const TAGS = computed(() =>
   inGraph ? [...new Set([...tagsIn(base.value), ...newTags])] : tagsIn(base.value)
@@ -1423,6 +1424,7 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
           v-if="!fixedProject && !inGraph && !followsTitleBar && !treeOn"
           v-model="build"
         />
+        <WorkflowWherePicker v-if="fixedProject" v-model="where" :counts="WHERE_COUNTS" />
         <!-- Folder picker › Its own pill: where you are, beside the build
              it is read from, then what narrows it. -->
         <AssetFolderPicker
@@ -1439,9 +1441,9 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
         />
         <div v-if="browsable" class="mar-asset-tools-end">
           <Select
-            v-if="!folderPill"
+            v-if="!folderPill && !fixedProject"
             v-model="kind"
-            :class="['w-32', !fixedProject && 'mar-asset-kind']"
+            class="mar-asset-kind w-32"
             :options="
               KINDS.map((k) => ({
                 value: k.value,
@@ -1449,11 +1451,10 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
               }))
             "
           />
-          <Select v-if="fixedProject" v-model="where" :options="WHERE" class="w-36" />
           <Tooltip v-if="!fixedProject && !inGraph" content="Refresh" side="bottom">
             <button
               type="button"
-              class="mar-asset-refresh"
+              class="mar-bar-refresh"
               aria-label="Refresh"
               :disabled="refreshing"
               @click="refresh"
@@ -1477,7 +1478,7 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
             :meta="metaIn(base)"
             :folders="folderPill ? undefined : FOLDER_LIST"
             :builds="treeOn ? assetBuildRows : undefined"
-            :kinds="folderPill ? KINDS : undefined"
+            :kinds="folderPill || fixedProject ? KINDS : undefined"
             :ratings="stars ? ratingRows : undefined"
             :favorite="!stars && !inGraph"
             @update:folder="folder = $event"
@@ -2106,6 +2107,9 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
   gap: 8px;
   container-type: inline-size;
 }
+.mar-page-bar.is-docked .mar-asset-tools {
+  container-type: normal;
+}
 /* Folder picker › Its own pill: a hairline between where you are and
    what narrows it. */
 .mar-asset-tools-div {
@@ -2163,20 +2167,6 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
   :root .proto-ui.proto-ui.proto-ui .mar-asset-kind {
     display: flex;
   }
-}
-:root .proto-ui.proto-ui.proto-ui .mar-asset-refresh {
-  display: inline-flex;
-  width: 32px;
-  height: 32px;
-  align-items: center;
-  justify-content: center;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--color-muted-foreground);
-}
-:root .proto-ui.proto-ui.proto-ui .mar-asset-refresh:hover {
-  background: var(--color-secondary-background);
-  color: var(--color-base-foreground);
 }
 /* Layout › Show: a card without its name or its details. */
 .mar-asset-sections.no-name .mar-item-name,

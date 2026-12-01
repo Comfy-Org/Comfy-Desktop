@@ -4,7 +4,11 @@ export const HOME_RESULTS_CAP = 5
 const OWN_CAP = 1
 const TEMPLATES_PER_APP = 2
 
-export type HomeRow = RouterOption | { id: 'all'; kind: 'all' } | { id: 'browse'; kind: 'browse' }
+export type HomeRow =
+  | RouterOption
+  | { id: 'all'; kind: 'all' }
+  | { id: 'blank'; kind: 'blank' }
+  | { id: 'browse'; kind: 'browse' }
 
 function mixed(templates: RouterHit[], apps: RouterHit[]): RouterHit[] {
   const out: RouterHit[] = []
@@ -30,8 +34,11 @@ export function homeRows(answer: RouterAnswer): HomeRow[] {
   }))
   const results = [...best, ...own, ...hits].slice(0, best.length + HOME_RESULTS_CAP)
   if (results.length) return [...results, { id: 'all', kind: 'all' }]
-  if (answer.agent) return [{ id: 'agent', kind: 'agent' }]
-  return [{ id: 'browse', kind: 'browse' }]
+  const ways: HomeRow[] = [
+    { id: 'blank', kind: 'blank' },
+    { id: 'browse', kind: 'browse' }
+  ]
+  return answer.agent ? [{ id: 'agent', kind: 'agent' }, ...ways] : ways
 }
 
 export function kindTagged(rows: HomeRow[]): Set<string> {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { nextTick, ref } from 'vue'
-import { GripVertical } from 'lucide-vue-next'
+import { computed, nextTick, ref, watch } from 'vue'
+import { ChevronRight, GripVertical } from 'lucide-vue-next'
 import Switch from '../../ui/Switch.vue'
 import {
   homeSectionLabel,
@@ -11,6 +11,29 @@ import {
 } from './homeSections'
 
 const root = ref<HTMLElement>()
+
+const OPEN_KEY = 'comfy.design.mar.homeSectionsOpen'
+function readOpen(): boolean {
+  try {
+    return localStorage.getItem(OPEN_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+const open = ref(readOpen())
+watch(open, (v) => {
+  try {
+    localStorage.setItem(OPEN_KEY, v ? '1' : '0')
+  } catch {
+    return
+  }
+})
+const summary = computed(() =>
+  homeSectionSlots.value
+    .filter((s) => s.shown)
+    .map((s) => homeSectionLabel(s.id))
+    .join(' · ')
+)
 const announcement = ref('')
 
 interface Drag {
@@ -87,7 +110,23 @@ function onKey(e: KeyboardEvent, id: HomeSectionId): void {
 
 <template>
   <div ref="root" class="flex flex-col gap-1.5">
+    <button
+      type="button"
+      class="hs-toggle flex h-8 w-full items-center gap-1.5 rounded-[7px] bg-secondary-background pr-2 pl-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
+      :aria-expanded="open"
+      data-testid="home-sections-toggle"
+      @click="open = !open"
+    >
+      <ChevronRight
+        :size="14"
+        class="hs-chev shrink-0 text-subtle-foreground"
+        :class="open && 'is-open'"
+        aria-hidden="true"
+      />
+      <span class="min-w-0 flex-1 truncate text-ui text-muted-foreground">{{ summary }}</span>
+    </button>
     <TransitionGroup
+      v-if="open"
       tag="ul"
       name="hs-move"
       aria-label="Home sections, in order. Alt+Up or Alt+Down moves the focused section."
@@ -128,12 +167,20 @@ function onKey(e: KeyboardEvent, id: HomeSectionId): void {
         />
       </li>
     </TransitionGroup>
-    <p class="text-ui text-subtle-foreground">Drag to reorder. The greeting stays on top.</p>
+    <p v-if="open" class="text-ui text-subtle-foreground">
+      Drag to reorder. The greeting stays on top.
+    </p>
     <p class="sr-only" aria-live="polite">{{ announcement }}</p>
   </div>
 </template>
 
 <style scoped>
+.hs-chev {
+  transition: transform 160ms ease;
+}
+.hs-chev.is-open {
+  transform: rotate(90deg);
+}
 .hs-move-move {
   transition: transform 160ms cubic-bezier(0.2, 0, 0, 1);
 }

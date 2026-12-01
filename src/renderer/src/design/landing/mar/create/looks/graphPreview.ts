@@ -19,9 +19,9 @@ export function useGraphPreview<T extends { id: string }>(exit: GraphPreviewExit
     clearTimeout(linger)
   }
 
-  function show(item: T): void {
+  function show(item: T, fit = 1): void {
     stay()
-    if (preview.value?.id !== item.id) Object.assign(view, { x: 0, y: 0, k: 1 })
+    if (preview.value?.id !== item.id) Object.assign(view, { x: 0, y: 0, k: fit })
     preview.value = item
   }
 

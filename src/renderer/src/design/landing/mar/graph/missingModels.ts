@@ -6,22 +6,6 @@ import { isDownloaded } from '../templateOpen/installed'
 import { downloadFor, startDownload } from '../downloads/templateDownloads'
 import { SAVED_MISSING_FROM, needsFor, tplById } from '../templateModal/templateData'
 
-export const MISSING_MODELS_COPY = {
-  title: 'This workflow is missing models',
-  summary: (n: number): string =>
-    n === 1 ? "1 model isn't on this build yet." : `${n} models aren't on this build yet.`,
-  automatic: 'Downloads automatically',
-  needsYou: 'Needs you',
-  notOnKnownSite: 'Not on a known download site',
-  download: (size: string): string => `Download ${size}`,
-  openAnyway: 'Open anyway',
-  findIt: 'Find it',
-  haveIt: 'I have it',
-  imported: 'Imported',
-  canvasNote: 'Missing nodes show in red on the canvas.',
-  missingOnNode: (name: string): string => `Missing model: ${name}. Find it or import it to run.`
-}
-
 export interface MissingModels {
   template: Template
   models: ModelReq[]
@@ -41,9 +25,6 @@ export const manualForTemplate = (templateId: string): ModelReq[] =>
   Object.entries(SAVED_MISSING_FROM)
     .filter(([, from]) => from === templateId)
     .flatMap(([workflow]) => manualFor(workflow))
-
-export const unresolvedManual = (workflow: string): ModelReq[] =>
-  manualFor(workflow).filter((m) => !manualModels.imported.has(m.name))
 
 const seen = reactive(new Set<string>())
 

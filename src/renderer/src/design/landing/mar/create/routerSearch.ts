@@ -42,6 +42,7 @@ export interface RouterAnswer {
   templates: RouterHit[]
   apps: RouterHit[]
   agent: boolean
+  task: string | null
 }
 
 export type RouterOption =
@@ -50,14 +51,12 @@ export type RouterOption =
   | { id: string; kind: 'found'; found: Found }
   | { id: string; kind: 'agent' }
 
-export const TASK_CHIPS = ['Image to video', 'Remove background', 'Upscale', 'Text to image']
-
 const MOCK_RECENT = ['product shot on white marble', 'wan 2.2', 'upscale old family photo']
 const RECENT_CAP = 4
 const TEMPLATE_CAP = 5
 const APP_CAP = 3
 const STRONG_NAME = 200
-const GOOD_SCORE = 60
+const BEST_MIN_CHARS = 3
 const PROMPT_WORDS = 5
 
 export const recentSearches = ref<string[]>([...MOCK_RECENT])
@@ -97,6 +96,7 @@ interface Intent {
   test: RegExp
   fits: (w: HubWorkflow) => boolean
   apps?: RegExp
+  task?: string
 }
 
 const titled = (re: RegExp) => (w: HubWorkflow) => re.test(w.title)
@@ -104,12 +104,14 @@ const titled = (re: RegExp) => (w: HubWorkflow) => re.test(w.title)
 const INTENTS: Intent[] = [
   {
     id: 'image-to-image',
+    task: 'image → image',
     test: /\b(image|photo|picture) (to|into) (an? )?(image|photo|picture)\b/,
     fits: (w) => w.useCase === 'Image editing' && w.media === 'image',
     apps: /\b(edit|retouch|relight|restyle)\w*\b/i
   },
   {
     id: 'image-to-video',
+    task: 'image → video',
     test: /\b(image|photo|picture|still|pic)s? (to|into) vid|\banimat(e|ed|ion)? (my|this|a|an|the)? ?(photo|image|picture)|\bbring .* to life/,
     fits: titled(/image to video/i),
     apps: /\b(animat\w*|image to video|bring .* to life)\b/i
@@ -155,11 +157,13 @@ const INTENTS: Intent[] = [
   },
   {
     id: 'text-to-video',
+    task: 'text → video',
     test: /\b(text to vid\w*|video of|clip of)\b/,
     fits: titled(/text to video/i)
   },
   {
     id: 'text-to-image',
+    task: 'text → image',
     test: /\b(text to im\w*|generate an? (image|picture|photo))\b/,
     fits: titled(/text to image/i)
   }
@@ -355,9 +359,10 @@ export function route(raw: string): RouterAnswer {
   const intent = intentOf(q)
   const named = templateHits(q)
   const namedApps = appHits(q)
-  const strongName = !prompt && named[0] && named[0].score >= STRONG_NAME ? named[0] : null
+  const nameable = q.raw.length >= BEST_MIN_CHARS && !prompt
+  const strongName = nameable && named[0] && named[0].score >= STRONG_NAME ? named[0] : null
   const strongApp =
-    !prompt && namedApps[0] && namedApps[0].score >= STRONG_NAME ? namedApps[0] : null
+    nameable && namedApps[0] && namedApps[0].score >= STRONG_NAME ? namedApps[0] : null
   const fromIntent = intent ? intentHits(intent, prompt) : []
   const appsFromIntent = intent ? intentApps(intent) : []
 
@@ -366,10 +371,6 @@ export function route(raw: string): RouterAnswer {
     best = { kind: 'open', hit: strongApp }
   else if (strongName) best = { kind: 'open', hit: strongName }
   else if (prompt && fromIntent[0]) best = { kind: 'prompt', hit: fromIntent[0] }
-  else if (fromIntent[0]) best = { kind: 'open', hit: fromIntent[0] }
-  else if (named[0] && named[0].score >= GOOD_SCORE) best = { kind: 'open', hit: named[0] }
-  else if (namedApps[0] && namedApps[0].score >= GOOD_SCORE)
-    best = { kind: 'open', hit: namedApps[0] }
 
   const pickedId = best?.hit.id
   const templates = uniqueBy([...fromIntent, ...named])
@@ -386,7 +387,8 @@ export function route(raw: string): RouterAnswer {
     workflows,
     templates,
     apps,
-    agent: !matched && agentFallsBack()
+    agent: !matched && agentFallsBack(),
+    task: intent?.task ?? null
   }
 }
 
@@ -407,6 +409,9 @@ export function routerOptions(answer: RouterAnswer): RouterOption[] {
   const agent: RouterOption[] = answer.agent ? [{ id: 'agent', kind: 'agent' }] : []
   return [...best, ...agent, ...own, ...hits]
 }
+
+export const hitMeta = (hit: RouterHit, answer: RouterAnswer): string =>
+  hit.does === answer.task ? hit.ready : `${hit.does} · ${hit.ready}`
 
 export const routeLine = (r: Route): string =>
   r.kind === 'prompt' ? 'Use your text as the prompt' : 'Best match'

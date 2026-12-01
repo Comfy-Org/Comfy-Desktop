@@ -1,4 +1,5 @@
 import { reactive, watch } from 'vue'
+import { futureOnly } from './futureOnly'
 
 export type ComposerPos = 'bottom' | 'center'
 
@@ -9,7 +10,7 @@ export const COMPOSER_POSITIONS: { value: ComposerPos; label: string }[] = [
   { value: 'center', label: 'Center' }
 ]
 
-export const composerPos = reactive<{ id: ComposerPos }>({
+const chosen = reactive<{ id: ComposerPos }>({
   id: (() => {
     try {
       return localStorage.getItem(KEY) === 'center' ? 'center' : 'bottom'
@@ -19,8 +20,10 @@ export const composerPos = reactive<{ id: ComposerPos }>({
   })()
 })
 
+export const composerPos = futureOnly(chosen, 'bottom')
+
 watch(
-  () => composerPos.id,
+  () => chosen.id,
   (id) => {
     try {
       localStorage.setItem(KEY, id)
