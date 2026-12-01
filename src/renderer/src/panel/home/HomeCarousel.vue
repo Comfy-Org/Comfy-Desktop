@@ -21,7 +21,9 @@ import CoverRotation from '../../components/CoverRotation.vue'
 import type { AppCard, AppCover } from '../../types/ipc'
 
 interface ArcSlot {
-  transform: string
+  x: number
+  turn: number
+  scale: number
   opacity: number
   dim: number
   layer: number
@@ -32,31 +34,20 @@ const STEP_CLASS =
 
 const ARC_REACH = 2
 const OFFSTAGE = ARC_REACH + 1
-const DRAG_PIXELS_PER_CARD = 150
+const PIXELS_PER_CARD = 150
 const DRAG_START_PIXELS = 6
+const TURN_AT_LEAST_PIXELS = 40
+const EDGE_GIVE = 0.25
 const WHEEL_PIXELS_PER_CARD = 40
 const WHEEL_GESTURE_GAP_MS = 180
-const ARC_SLOTS: Record<number, ArcSlot> = {
-  0: { transform: 'translateX(0) rotateY(0deg) scale(1)', opacity: 1, dim: 0, layer: 3 },
-  1: {
-    transform: 'translateX(240px) rotateY(26deg) scale(0.945)',
-    opacity: 0.76,
-    dim: 0.36,
-    layer: 2
-  },
-  2: {
-    transform: 'translateX(396px) rotateY(54deg) scale(0.84)',
-    opacity: 0.17,
-    dim: 0.72,
-    layer: 1
-  },
-  [OFFSTAGE]: {
-    transform: 'translateX(500px) rotateY(72deg) scale(0.74)',
-    opacity: 0,
-    dim: 0.9,
-    layer: 0
-  }
-}
+const SWIPE_SETTLE_MS = 120
+const SETTLE_MS = 420
+const ARC_SLOTS: ArcSlot[] = [
+  { x: 0, turn: 0, scale: 1, opacity: 1, dim: 0, layer: 3 },
+  { x: 240, turn: 26, scale: 0.945, opacity: 0.76, dim: 0.36, layer: 2 },
+  { x: 396, turn: 54, scale: 0.84, opacity: 0.17, dim: 0.72, layer: 1 },
+  { x: 500, turn: 72, scale: 0.74, opacity: 0, dim: 0.9, layer: 0 }
+]
 
 const { cards, kind, picturesOf } = defineProps<{
   cards: readonly Card[]
@@ -124,26 +115,47 @@ function offsetFrom(position: number, index: number): number {
   return turned > count / 2 ? turned - count : turned
 }
 
+const follow = ref(0)
+const settling = ref(false)
+const following = computed(
+  () => follow.value !== 0 || dragging.value || swiping.value || settling.value
+)
+
+function clampedFollow(amount: number): number {
+  if (wraps.value) return amount
+  const lowest = -frontPosition.value - EDGE_GIVE
+  const highest = cards.length - 1 - frontPosition.value + EDGE_GIVE
+  return Math.min(Math.max(amount, lowest), highest)
+}
+
 const arcCards = computed(() =>
   cards.map((card, index) => {
     const offset = offsetFrom(frontPosition.value, index)
-    return { card, offset, onStage: Math.abs(offset) <= ARC_REACH }
+    const place = offsetFrom(frontPosition.value + follow.value, index)
+    return { card, offset, place, onStage: Math.abs(place) <= ARC_REACH + 0.5 }
   })
 )
 
-function moveTo(position: number): void {
+function moveFrom(before: number, position: number): void {
   const last = cards.length - 1
   const next = wraps.value ? position : Math.min(Math.max(position, 0), last)
-  const moved = next - frontPosition.value
-  if (moved === 0) return
   jumpedAcross.value = new Set(
     cards
       .filter(
-        (_card, index) => offsetFrom(next, index) !== offsetFrom(frontPosition.value, index) - moved
+        (_card, index) => Math.abs(offsetFrom(next, index) - offsetFrom(before, index)) > ARC_REACH
       )
       .map((card) => card.id)
   )
   frontPosition.value = next
+}
+
+function moveTo(position: number): void {
+  if (settling.value) {
+    stopSettling()
+    follow.value = 0
+  }
+  if (position === frontPosition.value) return
+  moveFrom(frontPosition.value, position)
 }
 
 watch(
@@ -154,16 +166,18 @@ watch(
   }
 )
 
-function slotStyle(offset: number): Record<string, string> {
-  const slot = ARC_SLOTS[Math.min(Math.abs(offset), OFFSTAGE)]!
-  const mirrored = offset < 0
+function slotStyle(place: number): Record<string, string> {
+  const reach = Math.min(Math.abs(place), OFFSTAGE)
+  const near = ARC_SLOTS[Math.floor(reach)]!
+  const far = ARC_SLOTS[Math.min(Math.ceil(reach), OFFSTAGE)]!
+  const mix = reach - Math.floor(reach)
+  const between = (from: number, to: number): number => from + (to - from) * mix
+  const side = place < 0 ? -1 : 1
   return {
-    transform: mirrored
-      ? slot.transform.replace('translateX(', 'translateX(-').replace('rotateY(', 'rotateY(-')
-      : slot.transform,
-    opacity: String(slot.opacity),
-    zIndex: String(slot.layer),
-    '--arc-dim': String(slot.dim)
+    transform: `translateX(${side * between(near.x, far.x)}px) rotateY(${side * between(near.turn, far.turn)}deg) scale(${between(near.scale, far.scale)})`,
+    opacity: String(between(near.opacity, far.opacity)),
+    zIndex: String(mix < 0.5 ? near.layer : far.layer),
+    '--arc-dim': String(between(near.dim, far.dim))
   }
 }
 
@@ -184,15 +198,60 @@ function labelFor(placed: { card: Card; offset: number }): string {
 }
 
 const dragging = ref(false)
+const swiping = ref(false)
 let dragStartX = 0
-let dragStartPosition = 0
+let dragLastX = 0
 let clickBelongsToDrag = false
 
+function cardsFor(pixels: number): number {
+  const moved = pixels / PIXELS_PER_CARD
+  const whole = Math.round(moved)
+  if (whole !== 0 || Math.abs(pixels) < TURN_AT_LEAST_PIXELS) return whole
+  return Math.sign(moved)
+}
+
+let settleFrame = 0
+
+function stopSettling(): void {
+  cancelAnimationFrame(settleFrame)
+  settling.value = false
+}
+
+function settle(pixels: number): void {
+  stopSettling()
+  const before = frontPosition.value + follow.value
+  const wanted = frontPosition.value + cardsFor(pixels)
+  const last = cards.length - 1
+  const target = wraps.value ? wanted : Math.min(Math.max(wanted, 0), last)
+  jumpedAcross.value = new Set()
+  frontPosition.value = target
+  const from = before - target
+  follow.value = from
+  if (from === 0 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    follow.value = 0
+    return
+  }
+  settling.value = true
+  const start = performance.now()
+  const step = (now: number): void => {
+    const progress = Math.min((now - start) / SETTLE_MS, 1)
+    const eased = 1 - Math.pow(1 - progress, 3)
+    follow.value = from * (1 - eased)
+    if (progress < 1) settleFrame = requestAnimationFrame(step)
+    else {
+      follow.value = 0
+      settling.value = false
+    }
+  }
+  settleFrame = requestAnimationFrame(step)
+}
+
 function onDragMove(event: PointerEvent): void {
+  dragLastX = event.clientX
   const distance = event.clientX - dragStartX
   if (!dragging.value && Math.abs(distance) < DRAG_START_PIXELS) return
   dragging.value = true
-  moveTo(dragStartPosition - Math.round(distance / DRAG_PIXELS_PER_CARD))
+  follow.value = clampedFollow(-distance / PIXELS_PER_CARD)
 }
 
 function stopDrag(): void {
@@ -200,7 +259,9 @@ function stopDrag(): void {
   window.removeEventListener('pointerup', stopDrag)
   window.removeEventListener('pointercancel', stopDrag)
   if (!dragging.value) return
+  const distance = dragLastX - dragStartX
   dragging.value = false
+  settle(-distance)
   clickBelongsToDrag = true
   setTimeout(() => {
     clickBelongsToDrag = false
@@ -209,24 +270,44 @@ function stopDrag(): void {
 
 function startDrag(event: PointerEvent): void {
   if (event.button !== 0) return
+  if (settling.value) {
+    stopSettling()
+    follow.value = 0
+  }
   dragStartX = event.clientX
-  dragStartPosition = frontPosition.value
+  dragLastX = event.clientX
   window.addEventListener('pointermove', onDragMove)
   window.addEventListener('pointerup', stopDrag)
   window.addEventListener('pointercancel', stopDrag)
 }
 
-let wheelDistance = 0
 let wheelTurned = false
 let wheelGestureTimer: ReturnType<typeof setTimeout> | undefined
 
 function endWheelGesture(): void {
-  wheelDistance = 0
   wheelTurned = false
 }
 
 function wheelPixels(delta: number, mode: number): number {
   return mode === WheelEvent.DOM_DELTA_PIXEL ? delta : delta * WHEEL_PIXELS_PER_CARD
+}
+
+let swipeDistance = 0
+let swipeTimer: ReturnType<typeof setTimeout> | undefined
+
+function endSwipe(): void {
+  if (!swiping.value) return
+  swiping.value = false
+  const distance = swipeDistance
+  swipeDistance = 0
+  settle(distance)
+}
+
+function dropSwipe(): void {
+  clearTimeout(swipeTimer)
+  swiping.value = false
+  swipeDistance = 0
+  follow.value = 0
 }
 
 function onWheel(event: WheelEvent): void {
@@ -238,18 +319,31 @@ function onWheel(event: WheelEvent): void {
   if (upOrDown && !event.shiftKey && !wheelTurned && (sideways < 0 ? atFirst.value : atLast.value))
     return
   event.preventDefault()
+  if (!upOrDown && event.deltaMode === WheelEvent.DOM_DELTA_PIXEL) {
+    if (settling.value) {
+      stopSettling()
+      swipeDistance = follow.value * PIXELS_PER_CARD
+    }
+    swiping.value = true
+    swipeDistance += sideways
+    follow.value = clampedFollow(swipeDistance / PIXELS_PER_CARD)
+    clearTimeout(swipeTimer)
+    swipeTimer = setTimeout(endSwipe, SWIPE_SETTLE_MS)
+    return
+  }
+  if (swiping.value) dropSwipe()
   clearTimeout(wheelGestureTimer)
   wheelGestureTimer = setTimeout(endWheelGesture, WHEEL_GESTURE_GAP_MS)
   if (wheelTurned) return
-  wheelDistance += sideways
-  if (!upOrDown && Math.abs(wheelDistance) < WHEEL_PIXELS_PER_CARD) return
   wheelTurned = true
-  moveTo(frontPosition.value + Math.sign(upOrDown ? sideways : wheelDistance))
+  moveTo(frontPosition.value + Math.sign(sideways))
 }
 
 onBeforeUnmount(() => {
   stopDrag()
   clearTimeout(wheelGestureTimer)
+  clearTimeout(swipeTimer)
+  stopSettling()
 })
 
 async function turn(direction: number): Promise<void> {
@@ -289,12 +383,12 @@ function activate(placed: { card: Card; offset: number }): void {
           type="button"
           class="group/card absolute top-0 left-1/2 -ml-32 h-75 w-64 cursor-[inherit] overflow-hidden rounded-[18px] border-0 bg-[#1d1d1d] p-0 text-left shadow-[0_28px_56px_rgb(0_0_0/0.8)] outline-none focus-visible:ring-2 focus-visible:ring-ring"
           :class="[
-            jumpedAcross.has(placed.card.id)
+            following || jumpedAcross.has(placed.card.id)
               ? 'transition-none'
               : 'transition-[transform,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
             !placed.onStage && 'pointer-events-none'
           ]"
-          :style="slotStyle(placed.offset)"
+          :style="slotStyle(placed.place)"
           :aria-label="labelFor(placed)"
           :aria-describedby="badgesDescribing(placed.card)"
           :aria-current="placed.offset === 0 ? 'true' : undefined"

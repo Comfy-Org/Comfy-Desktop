@@ -191,25 +191,61 @@ describe('HomeCarousel trackpad and wheel', () => {
     const wrapper = mountCarousel()
 
     swipe(wrapper, [{ deltaX: 30 }, { deltaX: 30 }])
+    vi.advanceTimersByTime(1000)
     await wrapper.vm.$nextTick()
     expect(frontTitle(wrapper)).toBe('Open SDR to HDR')
 
-    vi.advanceTimersByTime(1000)
     swipe(wrapper, [{ deltaX: -30 }, { deltaX: -30 }])
+    vi.advanceTimersByTime(1000)
     await wrapper.vm.$nextTick()
     expect(frontTitle(wrapper)).toBe('Open Product Swap')
   })
 
-  it('turns only one card for one long swipe', async () => {
+  it('moves the cards with the swipe while it lasts, then settles on the nearest card', async () => {
+    const wrapper = mountCarousel()
+    const front = frontCard(wrapper).element as HTMLElement
+
+    swipe(wrapper, [{ deltaX: 40 }, { deltaX: 35 }])
+    await wrapper.vm.$nextTick()
+    expect(front.style.transform, 'the front card slides left with the fingers').toMatch(
+      /translateX\(-\d/
+    )
+    expect(frontTitle(wrapper)).toBe('Open Product Swap')
+
+    vi.advanceTimersByTime(1000)
+    await wrapper.vm.$nextTick()
+    expect(frontTitle(wrapper)).toBe('Open SDR to HDR')
+  })
+
+  it('crosses several cards on one long swipe', async () => {
     const wrapper = mountCarousel()
 
     swipe(
       wrapper,
-      Array.from({ length: 30 }, () => ({ deltaX: 25 }))
+      Array.from({ length: 12 }, () => ({ deltaX: 25 }))
     )
+    vi.advanceTimersByTime(1000)
     await wrapper.vm.$nextTick()
 
-    expect(frontTitle(wrapper)).toBe('Open SDR to HDR')
+    expect(frontTitle(wrapper)).toBe('Open Extend Picture')
+  })
+
+  it('follows a mouse drag and lands on the card it was dragged to', async () => {
+    const wrapper = mountCarousel()
+    const arc = wrapper.get('[data-testid="home-carousel"]').element
+    const front = frontCard(wrapper).element as HTMLElement
+
+    arc.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: 700 }))
+    window.dispatchEvent(new PointerEvent('pointermove', { clientX: 600 }))
+    await wrapper.vm.$nextTick()
+    expect(front.style.transform, 'the front card moves with the pointer').toMatch(
+      /translateX\(-\d/
+    )
+
+    window.dispatchEvent(new PointerEvent('pointermove', { clientX: 400 }))
+    window.dispatchEvent(new PointerEvent('pointerup', { clientX: 400 }))
+    await wrapper.vm.$nextTick()
+    expect(frontTitle(wrapper)).toBe('Open Extend Picture')
   })
 
   it('turns with shift and the mouse wheel', async () => {
@@ -328,6 +364,7 @@ describe('HomeCarousel trackpad and wheel', () => {
     const wrapper = mountCarousel()
 
     expect(swipe(wrapper, [{ deltaX: -30 }, { deltaX: -30 }])).toEqual([true, true])
+    vi.advanceTimersByTime(1000)
     await wrapper.vm.$nextTick()
     expect(frontTitle(wrapper)).toBe('Open Product Swap')
   })

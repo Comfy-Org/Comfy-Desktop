@@ -309,14 +309,12 @@ describe('Home carousel', () => {
 
     pressCarouselAt(wrapper, 600)
     window.dispatchEvent(new PointerEvent('pointermove', { clientX: 290 }))
-    await flushPromises()
-
-    expect(cardAt(wrapper, 0).text()).toContain('App 2')
-
     window.dispatchEvent(new PointerEvent('pointerup', { clientX: 290 }))
     await cardAt(wrapper, 0).trigger('click')
 
     expect(wrapper.emitted('open-app')).toBeUndefined()
+    await flushPromises()
+    expect(cardAt(wrapper, 0).text()).toContain('App 2')
 
     await new Promise((resolve) => setTimeout(resolve, 0))
     await cardAt(wrapper, 0).trigger('click')
@@ -330,10 +328,10 @@ describe('Home carousel', () => {
 
     pressCarouselAt(wrapper, 600)
     window.dispatchEvent(new PointerEvent('pointermove', { clientX: 760 }))
+    window.dispatchEvent(new PointerEvent('pointerup'))
     await flushPromises()
 
     expect(cardAt(wrapper, 0).text()).toContain('App 6')
-    window.dispatchEvent(new PointerEvent('pointerup'))
   })
 
   it('still opens the front card after a press that does not move', async () => {
