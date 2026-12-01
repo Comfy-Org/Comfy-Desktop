@@ -111,7 +111,8 @@ async function startMissingModels(
     let resolveFinished: (downloaded: boolean) => void = () => {}
     const finished = new Promise<boolean>((resolve) => (resolveFinished = resolve))
     const stop = subscribeTemplateDownload(taskId, (summary) => {
-      if (!started && (summary.status === 'downloading' || summary.status === 'done')) {
+      const transferring = summary.status === 'downloading' && summary.receivedBytes > 0
+      if (!started && (transferring || summary.status === 'done')) {
         started = true
         resolveStart({ finished })
       }

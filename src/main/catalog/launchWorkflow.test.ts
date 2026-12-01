@@ -116,7 +116,7 @@ const WITH_INPUTS = {
 
 let buildDir = ''
 
-type Transfer = 'completes' | 'fails' | 'hangs'
+type Transfer = 'completes' | 'fails' | 'failsLater' | 'hangs'
 
 interface TransferRequest {
   url: string
@@ -139,6 +139,12 @@ function transfersModels(how: Transfer): void {
     }
     if (how === 'fails') {
       return { ...handle, completion: Promise.resolve({ status: 'error', error: 'HTTP 503' }) }
+    }
+    if (how === 'failsLater') {
+      const completion = new Promise((resolve) =>
+        setTimeout(() => resolve({ status: 'error', error: 'HTTP 401' }), 700)
+      )
+      return { ...handle, completion }
     }
     await fs.promises.mkdir(path.dirname(savePath), { recursive: true })
     await fs.promises.writeFile(savePath, MODEL_BYTES)
@@ -370,6 +376,19 @@ describe('launching workflows from the published catalog', () => {
 
   it('does not open the graph when the model download fails before it starts transferring', async () => {
     transfersModels('fails')
+
+    expect(
+      await launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal', { downloadMissing: true })
+    ).toEqual({ opened: false, error: 'workflowLaunch.downloadFailed' })
+
+    expect(await buildIsMissing()).toEqual([MODEL.filename])
+    expect(mocks.open).not.toHaveBeenCalled()
+    expect(mocks.refresh).not.toHaveBeenCalled()
+    expect(hasActiveTemplateDownloads()).toBe(false)
+  })
+
+  it('does not open the graph when the model download fails later without receiving any bytes', async () => {
+    transfersModels('failsLater')
 
     expect(
       await launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal', { downloadMissing: true })
