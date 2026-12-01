@@ -349,4 +349,7 @@ const rows = computed(() => (skeleton === 'grid' ? 8 : skeleton === 'cards' ? 6 
 :root .proto-ui.proto-ui.proto-ui .mar-page-actions .mar-split .mar-split-more {
   border-left-color: color-mix(in oklch, var(--color-base-foreground) 14%, transparent);
 }
+:root .proto-ui.proto-ui.proto-ui .mar-page-bar button.rounded-control {
+  height: 32px;
+}
 </style>
