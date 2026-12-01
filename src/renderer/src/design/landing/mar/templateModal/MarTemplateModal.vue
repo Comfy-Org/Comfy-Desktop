@@ -1211,8 +1211,9 @@ function m3Hint(i: ProtoInstance): string {
   if (!x || x.disabled) return ''
   const own = M3_HINT[x.state]
   if (own) return own
-  if (x.inst.kind === 'cloud') return 'Nothing to download'
-  return needsDownload(x) || x.state === 'gated' ? 'Models missing' : 'Installed'
+  return x.inst.kind === 'local' && (needsDownload(x) || x.state === 'gated')
+    ? 'Models missing'
+    : ''
 }
 function m3Pick(i: ProtoInstance): void {
   const x = targetOfInst(i)

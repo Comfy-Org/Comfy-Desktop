@@ -1,29 +1,22 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
-import { ArrowRight, Check, ChevronDown, Laptop, Settings2 } from 'lucide-vue-next'
-import ComfyCLogo from '../../../../components/icons/ComfyCLogo.vue'
+import { DropdownMenuRadioGroup, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
+import { Check, ChevronDown, Laptop } from 'lucide-vue-next'
 import DropdownMenuContent from '../../ui/DropdownMenuContent.vue'
 import DropdownMenuItem from '../../ui/DropdownMenuItem.vue'
-import DropdownMenuLabel from '../../ui/DropdownMenuLabel.vue'
-import DropdownMenuSeparator from '../../ui/DropdownMenuSeparator.vue'
 import LocationIcon from '../../ui/LocationIcon.vue'
+import Tooltip from '../../ui/Tooltip.vue'
 import { cn } from '../../ui/cn'
 import { fieldVariants } from '../../ui/field.variants'
 import type { ProtoInstance } from '../../mock'
-import { go, hostActions } from '../../useProto'
-import { runOnHint, runOnMeta, runOnShort } from '../runOn/runOn'
-import {
-  chooseBuild,
-  chosenBuild,
-  cloudBuildChoices,
-  localBuildChoices,
-  workspaceName
-} from './buildChoice'
+import { hostActions } from '../../useProto'
+import { runOnMeta, runOnPickHint, runOnShort } from '../runOn/runOn'
+import BuildMenuRow from './BuildMenuRow.vue'
+import { chooseBuild, chosenBuild, cloudBuildChoices, localBuildChoices } from './buildChoice'
 
 const {
   builds,
-  hint = runOnHint,
+  hint = runOnPickHint,
   meta = runOnMeta,
   blocked,
   trigger = 'pill',
@@ -52,17 +45,11 @@ const open = ref(false)
 const allowed = (i: ProtoInstance): boolean => !builds || builds.some((b) => b.id === i.id)
 const local = computed(() => localBuildChoices.value.filter(allowed))
 const cloud = computed(() => cloudBuildChoices.value.filter(allowed))
+const rows = computed(() => [...local.value, ...cloud.value])
 const current = computed(() => {
   const id = selectedId ?? chosenBuild.value?.id
-  return [...local.value, ...cloud.value].find((i) => i.id === id)
+  return rows.value.find((i) => i.id === id)
 })
-const isComfyCloud = (i: ProtoInstance): boolean => i.kind === 'cloud' && !i.deployment
-const dotOf = (i: ProtoInstance): string | undefined =>
-  i.kind === 'local' || i.deployment
-    ? i.state === 'running'
-      ? 'is-running'
-      : 'is-stopped'
-    : undefined
 
 function choose(i: ProtoInstance): void {
   chooseBuild(i.id)
@@ -93,10 +80,7 @@ function choose(i: ProtoInstance): void {
               :size="14"
               class="shrink-0"
             />
-            <span
-              v-if="current && dotOf(current) === 'is-running'"
-              class="mar-bsel-dot is-running"
-            />
+            <span v-if="current?.state === 'running'" class="mar-bsel-dot is-running" />
           </span>
           <span class="mar-bsel-trigger-name">{{
             current ? runOnShort(current) : 'Pick a build'
@@ -108,83 +92,33 @@ function choose(i: ProtoInstance): void {
     <DropdownMenuContent
       :align="align"
       :side="side"
-      class="mar-bsel-menu w-[max(320px,var(--reka-dropdown-menu-trigger-width))]"
+      class="mar-bsel-menu w-max max-w-[340px] min-w-[max(260px,var(--reka-dropdown-menu-trigger-width))]"
+      aria-label="Builds"
+      data-build-menu
     >
-      <p class="mar-bsel-head" data-build-menu>
-        Builds in <b>{{ workspaceName }}</b>
-      </p>
       <slot name="top" />
-      <DropdownMenuLabel>This computer</DropdownMenuLabel>
-      <DropdownMenuItem
-        v-if="!local.length"
-        class="mar-bsel-row is-setup"
-        @select="hostActions.newInstance()"
-      >
-        <span class="mar-bsel-tile"><Laptop :size="16" /></span>
-        <span class="mar-bsel-text">
-          <span class="mar-bsel-top">
-            <span class="mar-bsel-name">Set up this computer</span>
-            <span class="mar-bsel-hint is-action">Set up<ArrowRight :size="13" /></span>
-          </span>
-          <span class="mar-bsel-meta">Your own GPU, works offline</span>
-        </span>
-      </DropdownMenuItem>
-      <DropdownMenuItem
-        v-for="i in local"
-        :key="i.id"
-        class="mar-bsel-row"
-        :class="i.id === current?.id && 'is-on'"
-        :disabled="Boolean(blocked?.(i))"
-        :data-build="i.id"
-        @select="choose(i)"
-      >
-        <span class="mar-bsel-tile"><LocationIcon kind="local" :size="18" /></span>
-        <span class="mar-bsel-text">
-          <span class="mar-bsel-top">
-            <span class="mar-bsel-name">{{ i.name }}</span>
-            <span v-if="blocked?.(i)" class="mar-bsel-hint is-blocked">{{ blocked(i) }}</span>
-            <span v-else-if="hint(i)" class="mar-bsel-hint">{{ hint(i) }}</span>
-          </span>
-          <span class="mar-bsel-meta"
-            ><span v-if="dotOf(i)" :class="['mar-bsel-dot', dotOf(i)]" />{{ meta(i) }}</span
-          >
-        </span>
-        <Check v-if="i.id === current?.id" :size="14" class="mar-bsel-check" />
-        <span v-else class="mar-bsel-check-slot" aria-hidden="true" />
-      </DropdownMenuItem>
-      <template v-if="cloud.length">
-        <DropdownMenuLabel>Cloud</DropdownMenuLabel>
-        <DropdownMenuItem
-          v-for="i in cloud"
+      <Tooltip v-if="!local.length" content="Your own GPU, works offline" side="right">
+        <DropdownMenuItem class="group w-full pr-5" @select="hostActions.newInstance()">
+          <Laptop :size="14" />
+          <span class="min-w-0 flex-1 truncate">Set up this computer</span>
+        </DropdownMenuItem>
+      </Tooltip>
+      <DropdownMenuRadioGroup :model-value="current?.id" class="flex flex-col gap-0.5">
+        <BuildMenuRow
+          v-for="i in rows"
           :key="i.id"
-          class="mar-bsel-row"
-          :class="i.id === current?.id && 'is-on'"
+          :build="i"
           :disabled="Boolean(blocked?.(i))"
-          :data-build="i.id"
+          :tip="meta(i)"
+          tip-side="right"
           @select="choose(i)"
         >
-          <span class="mar-bsel-tile">
-            <ComfyCLogo v-if="isComfyCloud(i)" :size="16" />
-            <LocationIcon v-else kind="cloud" :size="18" />
-          </span>
-          <span class="mar-bsel-text">
-            <span class="mar-bsel-top">
-              <span class="mar-bsel-name">{{ i.name }}</span>
-              <span v-if="blocked?.(i)" class="mar-bsel-hint is-blocked">{{ blocked(i) }}</span>
-              <span v-else-if="hint(i)" class="mar-bsel-hint">{{ hint(i) }}</span>
-            </span>
-            <span class="mar-bsel-meta"
-              ><span v-if="dotOf(i)" :class="['mar-bsel-dot', dotOf(i)]" />{{ meta(i) }}</span
-            >
-          </span>
+          <span v-if="blocked?.(i)" class="mar-bsel-hint">{{ blocked(i) }}</span>
+          <span v-else-if="hint(i)" class="mar-bsel-hint">{{ hint(i) }}</span>
           <Check v-if="i.id === current?.id" :size="14" class="mar-bsel-check" />
           <span v-else class="mar-bsel-check-slot" aria-hidden="true" />
-        </DropdownMenuItem>
-      </template>
-      <DropdownMenuSeparator />
-      <DropdownMenuItem @select="go('environments')"
-        ><Settings2 :size="15" class="text-subtle-foreground" />Manage builds</DropdownMenuItem
-      >
+        </BuildMenuRow>
+      </DropdownMenuRadioGroup>
     </DropdownMenuContent>
   </DropdownMenuRoot>
 </template>
@@ -237,95 +171,12 @@ function choose(i: ProtoInstance): void {
 .mar-bsel-menu {
   max-width: calc(100vw - 32px);
 }
-.mar-bsel-head {
-  padding: 6px 10px 2px;
-  color: var(--color-subtle-foreground);
-  font-size: 12px;
-}
-.mar-bsel-head > b {
-  color: var(--color-base-foreground);
-  font-weight: 500;
-}
-.mar-bsel-row {
-  min-height: 48px;
-  gap: 10px;
-  padding-block: 7px;
-}
-.mar-bsel-row.is-on {
-  background: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
-}
-.mar-bsel-tile {
-  position: relative;
-  display: inline-flex;
-  width: 32px;
-  height: 32px;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  border-radius: calc(var(--mar-menu-radius, 14px) - var(--mar-menu-pad, 6px));
-  background: color-mix(in oklch, var(--color-base-foreground) 7%, transparent);
-  color: var(--color-muted-foreground);
-}
-.mar-bsel-dot {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  flex-shrink: 0;
-  margin-right: 6px;
-  border-radius: 999px;
-  vertical-align: 1px;
-}
-.mar-bsel-dot.is-running {
-  background: var(--color-status-running, #22c55e);
-}
-.mar-bsel-dot.is-stopped {
-  background: color-mix(in oklch, var(--color-base-foreground) 30%, transparent);
-}
-.mar-bsel-text {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  flex-direction: column;
-  gap: 1px;
-}
-.mar-bsel-top {
-  display: flex;
-  min-width: 0;
-  align-items: baseline;
-  gap: 8px;
-}
-.mar-bsel-top .mar-bsel-hint {
-  margin-left: auto;
-}
-.mar-bsel-name {
-  min-width: 0;
-  overflow: hidden;
-  font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.mar-bsel-meta {
-  overflow: hidden;
-  color: var(--color-subtle-foreground);
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .mar-bsel-hint {
-  display: inline-flex;
   flex-shrink: 0;
-  align-items: center;
-  gap: 4px;
+  padding-left: 8px;
   color: var(--color-subtle-foreground);
   font-size: 12px;
   white-space: nowrap;
-}
-.mar-bsel-hint.is-action {
-  color: var(--color-base-foreground);
-  font-weight: 500;
-}
-.mar-bsel-hint.is-blocked {
-  color: var(--color-muted-foreground);
 }
 .mar-bsel-check-slot {
   width: 14px;
@@ -335,14 +186,14 @@ function choose(i: ProtoInstance): void {
   flex-shrink: 0;
   color: var(--color-base-foreground);
 }
-.mar-bsel-row.is-setup .mar-bsel-tile {
-  border: 1px dashed color-mix(in oklch, var(--color-base-foreground) 22%, transparent);
-  background: transparent;
+.mar-bsel-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 999px;
 }
-.mar-bsel-row[data-disabled] {
-  opacity: 1;
-}
-.mar-bsel-row[data-disabled] :is(.mar-bsel-tile, .mar-bsel-text) {
-  opacity: 0.45;
+.mar-bsel-dot.is-running {
+  background: var(--color-status-running, #22c55e);
 }
 </style>

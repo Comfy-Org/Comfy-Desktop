@@ -57,6 +57,9 @@ export function runOnHint(i: ProtoInstance): string {
   return i.deployment ? '~20 s to start' : '~15 s to start'
 }
 
+export const runOnPickHint = (i: ProtoInstance): string =>
+  isComfyCloud(i) && !proto.signedIn ? 'Log in' : ''
+
 /** Why a build can't take the job, or null when it can. */
 export function runOnBlocked(i: ProtoInstance): string | null {
   const need = runOnNeed.vramGb
