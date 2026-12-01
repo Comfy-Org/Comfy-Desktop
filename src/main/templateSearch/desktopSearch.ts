@@ -67,7 +67,8 @@ export function createDesktopSearch({
     if (!result) return { kind: 'failed' }
     return {
       kind: 'result',
-      result: { ...result, partnerSwitch: answer.partnerSwitch, partnersShown: !partnersOff }
+      result: { ...result, partnerSwitch: answer.partnerSwitch, partnersShown: !partnersOff },
+      metrics: { processMs: answer.roundTripMs, coldStart: answer.coldStart }
     }
   }
 

@@ -63,8 +63,16 @@ const REPLY = {
 
 const OFF: SidecarAnswer = { kind: 'unavailable', availability: { kind: 'off' } }
 
+const ANSWERED: SidecarAnswer = {
+  kind: 'answer',
+  body: REPLY,
+  coldStart: false,
+  roundTripMs: 12,
+  partnerSwitch: false
+}
+
 function setup(
-  answer: SidecarAnswer = { kind: 'answer', body: REPLY, partnerSwitch: false },
+  answer: SidecarAnswer = ANSWERED,
   on = true,
   { partnersOn = true, offersSwitch = false } = {}
 ) {
@@ -132,6 +140,15 @@ describe('createDesktopSearch', () => {
           { templateId: 'mural_template', needsDownload: true, downloadBytes: 18_000_000_000 }
         ]
       }
+    })
+  })
+
+  it('passes on how long the search took to answer and whether it waited for a start', async () => {
+    const { search } = setup({ ...ANSWERED, coldStart: true, roundTripMs: 42 })
+    expect(await search.search('a poster', 'local-1')).toMatchObject({
+      kind: 'result',
+      result: { dataVersion: '2.3.0' },
+      metrics: { processMs: 42, coldStart: true }
     })
   })
 
@@ -244,7 +261,7 @@ describe('createDesktopSearch', () => {
   })
 
   it('reports an answer it cannot read as failed', async () => {
-    const { search } = setup({ kind: 'answer', body: { nothing: true }, partnerSwitch: false })
+    const { search } = setup({ ...ANSWERED, body: { nothing: true } })
     expect(await search.search('a poster', 'local-1')).toEqual({ kind: 'failed' })
   })
 })

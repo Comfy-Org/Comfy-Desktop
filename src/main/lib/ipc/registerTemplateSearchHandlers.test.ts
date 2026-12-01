@@ -36,11 +36,14 @@ vi.mock('../../templateSearch/searchProcess', () => ({
   createSearchProcess: vi.fn()
 }))
 vi.mock('../../templateSearch/desktopSearch', () => ({ createDesktopSearch: vi.fn() }))
+vi.mock('../telemetry', () => ({ gateEventsByPrefix: vi.fn() }))
 
 import { registerTemplateSearchHandlers, STARTUP_SETTLE_MS } from './registerTemplateSearchHandlers'
 import { sessionLifecycleEvents } from './shared'
+import type { BackgroundTrigger } from '../../templateSearch/bundles'
 import { createDesktopSearch } from '../../templateSearch/desktopSearch'
 import { templateSearchOn, templateSearchPartnersOn } from '../../templateSearch/searchProcess'
+import { gateEventsByPrefix } from '../telemetry'
 import {
   CLAIM_WINDOW_MS,
   dropTemplateOpen,
@@ -83,7 +86,9 @@ function fakes(
       search: vi.fn(),
       prepare: vi.fn(async () => undefined),
       download: vi.fn(async () => undefined),
-      downloadInBackground: vi.fn(async () => true),
+      downloadInBackground: vi.fn<(trigger: BackgroundTrigger) => Promise<boolean>>(
+        async () => true
+      ),
       onBuildAction: vi.fn(async () => undefined),
       onBuildActionEnd: vi.fn()
     },
@@ -266,6 +271,16 @@ describe('build operations', () => {
   })
 })
 
+describe('search events', () => {
+  it('lets search events through only while search is switched on', () => {
+    register()
+    expect(gateEventsByPrefix).toHaveBeenCalledWith(
+      'comfy.desktop.template_search.',
+      templateSearchOn
+    )
+  })
+})
+
 describe('template-search:open', () => {
   it('queues the template for a local build that is not running, for its launch to open once', async () => {
     register()
@@ -413,7 +428,7 @@ describe('the background download', () => {
     await vi.advanceTimersByTimeAsync(STARTUP_SETTLE_MS - 1)
     expect(process.downloadInBackground).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)
-    expect(process.downloadInBackground).toHaveBeenCalledTimes(1)
+    expect(process.downloadInBackground).toHaveBeenCalledExactlyOnceWith('launch')
   })
 
   it('tries again when an operation or a launch ends, until one attempt has been made', async () => {
@@ -425,6 +440,7 @@ describe('the background download', () => {
     mocks.observer!.after('local-1', 'update-comfyui')
     await vi.advanceTimersByTimeAsync(0)
     expect(process.downloadInBackground).toHaveBeenCalledTimes(2)
+    expect(process.downloadInBackground).toHaveBeenLastCalledWith('build_ready')
 
     sessionLifecycleEvents.emit('launch-ended', 'local-1')
     mocks.observer!.after('local-1', 'update-comfyui')
@@ -441,7 +457,7 @@ describe('the background download', () => {
     expect(process.downloadInBackground).not.toHaveBeenCalled()
 
     await vi.advanceTimersByTimeAsync(STARTUP_SETTLE_MS)
-    expect(process.downloadInBackground).toHaveBeenCalledTimes(1)
+    expect(process.downloadInBackground).toHaveBeenCalledExactlyOnceWith('launch')
   })
 
   it('tries again later when checking for the background download fails', async () => {

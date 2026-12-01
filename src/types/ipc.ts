@@ -426,8 +426,13 @@ export interface TemplateSearchResult {
   partnersShown: boolean
 }
 
+export interface TemplateSearchMetrics {
+  processMs: number
+  coldStart: boolean
+}
+
 export type TemplateSearchResponse =
-  | { kind: 'result'; result: TemplateSearchResult }
+  | { kind: 'result'; result: TemplateSearchResult; metrics?: TemplateSearchMetrics }
   | { kind: 'unavailable'; availability: TemplateSearchAvailability }
   | { kind: 'failed' }
 
