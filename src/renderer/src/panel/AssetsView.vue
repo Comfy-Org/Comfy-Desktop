@@ -21,6 +21,7 @@ import {
   File,
   Folder,
   FolderSearch,
+  Images,
   LayoutGrid,
   LayoutDashboard,
   Music,
@@ -37,6 +38,7 @@ import MenuRadioItem from '@comfyorg/design-system/menu/MenuRadioItem'
 import MenuSeparator from '@comfyorg/design-system/menu/MenuSeparator'
 import PopoverContent from '@comfyorg/design-system/popover/PopoverContent'
 import BaseInput from '../components/ui/BaseInput.vue'
+import EmptyState from '../components/ui/EmptyState.vue'
 import { shortcutBelongsToOverlay } from '../lib/pageShortcuts'
 import ContextMenu from '../components/ContextMenu.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
@@ -520,13 +522,14 @@ const assetCards = computed(() =>
   })
 )
 
-interface EmptyState {
+interface EmptyMessage {
   title: string
   body: string
+  noMatches?: boolean
   action?: { label: string; run: () => void; secondary?: boolean }
 }
 
-const emptyState = computed<EmptyState>(() => {
+const emptyState = computed<EmptyMessage>(() => {
   if (failed.value) {
     return {
       title: t('assets.loadFailed'),
@@ -534,7 +537,12 @@ const emptyState = computed<EmptyState>(() => {
       action: { label: t('apps.retry'), run: refresh, secondary: true }
     }
   }
-  const noMatches = { title: t('assets.noMatches'), body: t('assets.noMatchesHint') }
+  const query = searchQuery.value.trim()
+  const noMatches = {
+    title: t('common.nothingMatches'),
+    body: query ? t('assets.noMatchesQuery', { query }) : t('assets.noMatchesType'),
+    noMatches: true
+  }
   if (assets.value.length > 0) return noMatches
   if (!authStore.isSignedIn && selectedBuild.value?.cloud) {
     return {
@@ -1583,23 +1591,57 @@ function extensionOf(name: string): string {
         class="flex flex-col items-center gap-1.5 px-6 py-16 text-center"
         data-testid="assets-empty"
       >
-        <h2 class="m-0 text-heading font-semibold text-foreground">
-          {{ emptyState.title }}
-        </h2>
-        <p v-if="emptyState.body" class="m-0 text-ui text-muted-foreground">
-          {{ emptyState.body }}
-        </p>
-        <Button
-          v-if="emptyState.action"
-          type="button"
-          :variant="emptyState.action.secondary ? 'secondary' : 'inverted'"
-          size="md"
-          class="mt-6 px-4 text-[13px]/5"
-          data-testid="assets-empty-action"
-          @click="runEmptyAction"
+        <EmptyState
+          v-if="emptyState.noMatches"
+          :icon="Images"
+          :title="emptyState.title"
+          :text="emptyState.body"
+          data-testid="assets-no-matches"
         >
-          {{ emptyState.action.label }}
-        </Button>
+          <div v-if="searchQuery.trim() || kindFilter !== 'all'" class="flex items-center gap-2">
+            <Button
+              v-if="searchQuery.trim()"
+              type="button"
+              variant="secondary"
+              size="md"
+              class="px-3 text-[13px]/5"
+              data-testid="assets-clear-search"
+              @click="searchQuery = ''"
+            >
+              {{ t('common.clearSearch') }}
+            </Button>
+            <Button
+              v-if="kindFilter !== 'all'"
+              type="button"
+              variant="secondary"
+              size="md"
+              class="px-3 text-[13px]/5"
+              data-testid="assets-show-all-types"
+              @click="kindFilter = 'all'"
+            >
+              {{ t('assets.showAllTypes') }}
+            </Button>
+          </div>
+        </EmptyState>
+        <template v-else>
+          <h2 class="m-0 text-heading font-semibold text-foreground">
+            {{ emptyState.title }}
+          </h2>
+          <p v-if="emptyState.body" class="m-0 text-ui text-muted-foreground">
+            {{ emptyState.body }}
+          </p>
+          <Button
+            v-if="emptyState.action"
+            type="button"
+            :variant="emptyState.action.secondary ? 'secondary' : 'inverted'"
+            size="md"
+            class="mt-6 px-4 text-[13px]/5"
+            data-testid="assets-empty-action"
+            @click="runEmptyAction"
+          >
+            {{ emptyState.action.label }}
+          </Button>
+        </template>
       </section>
 
       <ul

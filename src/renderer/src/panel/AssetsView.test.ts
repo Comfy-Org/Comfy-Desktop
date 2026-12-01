@@ -1722,8 +1722,13 @@ describe('AssetsView', () => {
     await wrapper.get('input').setValue('zzz')
 
     await vi.waitFor(() =>
-      expect(wrapper.get('[data-testid="assets-empty"]').text()).toContain('No matching assets')
+      expect(wrapper.get('[data-testid="assets-no-matches"]').text()).toContain('Nothing matches')
     )
+    expect(wrapper.get('[data-testid="assets-no-matches"]').text()).toContain(
+      'No assets match “zzz”.'
+    )
+    await wrapper.get('[data-testid="assets-clear-search"]').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('[data-testid="assets-grid"]').exists()).toBe(true))
   })
 
   it('reports a failed load', async () => {
@@ -2802,7 +2807,7 @@ describe('AssetsView Comfy Cloud pages', () => {
 
     expect(asked()).toContainEqual({ ...FIRST_PAGE, kind: 'audio' })
     expect(shownText(wrapper.get('[data-testid="assets-empty"]').element)).toBe(
-      'No matching assets Try another type or search.'
+      'Nothing matches Try another type, or show all types. Show all types'
     )
   })
 
