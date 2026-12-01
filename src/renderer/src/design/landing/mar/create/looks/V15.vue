@@ -83,7 +83,7 @@ watch(query, () => {
   endPreview()
 })
 
-const smart = computed(() => composerSearch.id === 'smart')
+const smart = computed(() => composerSearch.id !== 'simple')
 const LIST_ID = 'v15-smart-list'
 const over = ref<HTMLElement>()
 const pinTop = ref<number | null>(null)

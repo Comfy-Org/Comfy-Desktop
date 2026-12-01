@@ -191,7 +191,7 @@ const STATES: { id: TweakId; show: () => boolean }[] = [
   { id: 'appRunsOn', show: () => when.appRunsOn.value }
 ]
 const smartLook = (): boolean =>
-  createLook.id === 'V16' || (createLook.id === 'V15' && composerSearch.id === 'smart')
+  createLook.id === 'V16' || (createLook.id === 'V15' && composerSearch.id !== 'simple')
 const PAGE: { id: TweakId; show: () => boolean }[] = [
   { id: 'firstRun', show: () => when.firstRun.value },
   { id: 'exampleLook', show: () => when.exampleLook.value },
@@ -227,7 +227,10 @@ const PAGE: { id: TweakId; show: () => boolean }[] = [
   { id: 'homeTour', show: () => when.homeTour.value },
   { id: 'createLook', show: () => when.createLook.value },
   { id: 'createInput', show: () => when.createLook.value && !smartLook() },
-  { id: 'composerSearch', show: () => when.createLook.value && createLook.id === 'V15' },
+  {
+    id: 'composerSearch',
+    show: () => when.createLook.value && (createLook.id === 'V15' || createLook.id === 'V16')
+  },
   { id: 'agentEntry', show: () => when.agentEntry.value },
   {
     id: 'agentOpens',

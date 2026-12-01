@@ -67,6 +67,7 @@ import {
 } from './openAppInComfy'
 import { APP_RUNS } from './appsStage'
 import { BUILD_NAME, flow, installingBehind, showInstall } from '../setup/setupFlow'
+import { carried, carriedFor } from '../create/carriedText'
 
 /**
  * An app opens straight into its editor, as in the Hub's full-screen apps
@@ -138,6 +139,7 @@ function load(x: AppExample | undefined): void {
   if (firstText.value) values[firstText.value] = x?.prompt ?? ''
 }
 load(example.value)
+if (firstText.value && carriedFor('app', appId)) values[firstText.value] = carried.text
 // The examples strip over the stage (UI Playground › App examples).
 const onStage = computed(() => appExamplesAt.id === 'stage' && examples.value.length > 1)
 function pickExample(x: AppExample): void {
