@@ -24,7 +24,7 @@ const MEDIA: { value: Media; label: string }[] = [
 const media = ref<Media>('all')
 const query = ref('')
 const view = ref<AssetView>('rhythm')
-const size = ref(2)
+const size = ref(1)
 
 const searched = computed(() =>
   hubSearched(
