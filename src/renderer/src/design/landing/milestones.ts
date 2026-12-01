@@ -60,7 +60,7 @@ export const MILESTONES = [
   { value: '8.5', label: 'M13 (draft)', group: OTHER_VERSIONS }
 ]
 
-const DEFAULT_MILESTONE = '8.4'
+const DEFAULT_MILESTONE = '8.6'
 
 const isListed = (m: number): boolean => MILESTONES.some((x) => Number(x.value) === m)
 
