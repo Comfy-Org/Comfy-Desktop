@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ArrowUpRight, CodeXml } from '@lucide/vue'
 import Button from '@comfyorg/design-system/button/Button'
-import { openPlatform } from './variant'
+import { CONSOLE_NAME, openPlatform } from './variant'
 </script>
 
 <template>
@@ -14,7 +14,7 @@ import { openPlatform } from './variant'
     @click="openPlatform"
   >
     <CodeXml class="text-muted-foreground" :size="16" aria-hidden="true" />
-    <span class="min-w-0 flex-1 truncate text-left">Console</span>
+    <span class="min-w-0 flex-1 truncate text-left">{{ CONSOLE_NAME }}</span>
     <ArrowUpRight class="text-muted-foreground" :size="16" aria-hidden="true" />
   </Button>
 </template>

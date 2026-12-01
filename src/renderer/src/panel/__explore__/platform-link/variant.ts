@@ -9,6 +9,8 @@ export const BUILD_PAGE_OPTIONS = [
   { id: 'menu', label: 'D2 · In the ⋯ menu' }
 ] as const
 
+export const CONSOLE_NAME = 'Comfy Console'
+
 export type BuildPageOption = (typeof BUILD_PAGE_OPTIONS)[number]['id']
 
 export const buildPageVariant = ref<BuildPageOption>(
