@@ -215,6 +215,8 @@
     "emptyTitle": "暂无资产",
     "emptyBody": "打开一个应用来生成资产。",
     "loadFailed": "无法加载资产",
+    "loadFailedCloud": "请检查网络连接，然后重试。",
+    "loadFailedLocal": "请确认输出文件夹仍然存在，然后重试。",
     "download": "下载",
     "downloadFailed": "无法下载资产",
     "open": "打开",

@@ -499,11 +499,17 @@ const assetCards = computed(() =>
 interface EmptyState {
   title: string
   body: string
-  action?: { label: string; run: () => void }
+  action?: { label: string; run: () => void; secondary?: boolean }
 }
 
 const emptyState = computed<EmptyState>(() => {
-  if (failed.value) return { title: t('assets.loadFailed'), body: '' }
+  if (failed.value) {
+    return {
+      title: t('assets.loadFailed'),
+      body: selectedBuild.value?.cloud ? t('assets.loadFailedCloud') : t('assets.loadFailedLocal'),
+      action: { label: t('apps.retry'), run: refresh, secondary: true }
+    }
+  }
   const noMatches = { title: t('assets.noMatches'), body: t('assets.noMatchesHint') }
   if (assets.value.length > 0) return noMatches
   if (!authStore.isSignedIn && selectedBuild.value?.cloud) {
@@ -1550,7 +1556,7 @@ function extensionOf(name: string): string {
         <Button
           v-if="emptyState.action"
           type="button"
-          variant="inverted"
+          :variant="emptyState.action.secondary ? 'secondary' : 'inverted'"
           size="md"
           class="mt-6 px-4 text-[13px]/5"
           data-testid="assets-empty-action"

@@ -215,6 +215,8 @@
     "emptyTitle": "No assets yet",
     "emptyBody": "Open an app to make assets.",
     "loadFailed": "Couldn't load assets",
+    "loadFailedCloud": "Check your internet connection, then try again.",
+    "loadFailedLocal": "Check that the output folder is still there, then try again.",
     "download": "Download",
     "downloadFailed": "Couldn't download asset",
     "open": "Open",

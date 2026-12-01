@@ -695,6 +695,26 @@ describe('AssetsView', () => {
     expect(listLocalAssets).toHaveBeenCalledExactlyOnceWith('mine')
   })
 
+  it('explains a failed load and offers Try again, which loads the assets again', async () => {
+    const wrapper = await mountAssets(Promise.reject(new Error('folder gone')))
+
+    expect(wrapper.get('[data-testid="assets-empty"] h2').text()).toBe("Couldn't load assets")
+    expect(wrapper.get('[data-testid="assets-empty"] p').text()).toBe(
+      'Check that the output folder is still there, then try again.'
+    )
+    const retry = wrapper.get('[data-testid="assets-empty-action"]')
+    expect(retry.text()).toBe('Try again')
+    expect(retry.attributes('data-variant')).toBe('secondary')
+
+    listLocalAssets.mockClear()
+    listLocalAssets.mockResolvedValue([asset('b', 'forest.png', 'image')])
+    await retry.trigger('click')
+    await flushPromises()
+
+    expect(listLocalAssets).toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="assets-empty"]').exists()).toBe(false)
+  })
+
   it('keeps an empty page in place while the builds refresh', async () => {
     const wrapper = await mountAssets()
 
