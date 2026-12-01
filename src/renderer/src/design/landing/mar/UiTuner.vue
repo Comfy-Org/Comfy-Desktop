@@ -2,11 +2,9 @@
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { Check, Link, Moon, Sun, X } from 'lucide-vue-next'
 import Button from '../ui/Button.vue'
-import Select from '../ui/Select.vue'
 import SearchInput from '../ui/SearchInput.vue'
 import { look } from '../look'
-import { proto } from '../useProto'
-import { can, MILESTONES } from '../milestones'
+import { can } from '../milestones'
 import { tuner } from './uiTuner'
 import { pageName, TWEAKS, viewName } from './tunerContext'
 import { copyShareUrl, shareSummary, shareUrl } from './shareLink'
@@ -15,6 +13,7 @@ import Row from './tuner/TunerRow.vue'
 import GroupHead from './tuner/TunerGroupHead.vue'
 import TunerControl from './tuner/TunerControl.vue'
 import TunerHelp from './tuner/TunerHelp.vue'
+import VersionPicker from './tuner/TunerVersionPicker.vue'
 import {
   ENTRIES,
   GROUPS,
@@ -26,10 +25,6 @@ import {
   type TunerEntry
 } from './tuner/catalog'
 
-const milestonePick = computed({
-  get: () => String(proto.milestone),
-  set: (v: string) => (proto.milestone = Number(v))
-})
 const THEME_OPTIONS = [
   { value: 'dark', label: 'Dark', icon: Moon },
   { value: 'light', label: 'Light', icon: Sun }
@@ -167,7 +162,7 @@ const linkSays = computed(() => {
             </Button>
           </div>
         </div>
-        <Select v-model="milestonePick" :options="MILESTONES" label="Milestone" class="w-full" />
+        <VersionPicker />
         <p class="text-ui text-subtle-foreground [@media(max-height:700px)]:hidden">
           ⌥1–⌥0 milestone · ⌥N user
         </p>

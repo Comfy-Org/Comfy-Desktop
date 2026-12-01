@@ -43,17 +43,13 @@ import { appsProto } from './appFlow'
  * Every milestone from 1 on is drawn in the New UI (mar/). A milestone only
  * decides what is there, never how it looks.
  */
-const OTHER_VERSIONS = 'Other versions'
+export const OTHER_VERSIONS = 'Other versions'
 
 export const MILESTONES = [
   { value: '8.3', label: 'V1 · First launch (Nov 20)' },
   { value: '8.4', label: 'V2 · Release (Nov 30)' },
   { value: '8.6', label: 'V3 · Next' },
-  { value: '0', label: 'Classic dashboard (v1.1)', group: OTHER_VERSIONS },
-  { value: '1', label: '1 · Design system', group: OTHER_VERSIONS },
-  { value: '2', label: '2 · Builds · MVP (Milestone 1)', group: OTHER_VERSIONS },
-  { value: '3', label: '3 · Breadcrumb', group: OTHER_VERSIONS },
-  { value: '4', label: '4 · Home', group: OTHER_VERSIONS },
+  { value: '10', label: 'Future vision' },
   { value: '4.5', label: '5 · Explore apps (Milestone 2)', group: OTHER_VERSIONS },
   { value: '4.7', label: '6 · Explore (Milestone 3)', group: OTHER_VERSIONS },
   { value: '5', label: '7 · Recents & Assets', group: OTHER_VERSIONS },
@@ -61,31 +57,40 @@ export const MILESTONES = [
   { value: '7', label: '9 · One window', group: OTHER_VERSIONS },
   { value: '8', label: '10 · Projects (future)', group: OTHER_VERSIONS },
   { value: '9', label: '11 · Spaces (future)', group: OTHER_VERSIONS },
-  { value: '10', label: '12 · Agent (future)', group: OTHER_VERSIONS },
   { value: '8.5', label: 'M13 (draft)', group: OTHER_VERSIONS }
 ]
 
 const DEFAULT_MILESTONE = '8.4'
+
+const isListed = (m: number): boolean => MILESTONES.some((x) => Number(x.value) === m)
+
+export function toListedMilestone(value: string | number | null | undefined): number {
+  const m = Number(value)
+  return isListed(m) ? m : Number(DEFAULT_MILESTONE)
+}
 
 // Each run of the app opens on the default milestone; within a run (a
 // reload included) it stays on the one picked.
 const MILESTONE_KEY = 'comfy.design.milestone'
 // A shared link can open on one milestone: ?milestone=4.7 (Milestone 3).
 const fromUrl = new URLSearchParams(location.search).get('milestone')
-proto.milestone = Number(
-  (fromUrl && MILESTONES.some((m) => m.value === fromUrl) ? fromUrl : null) ??
-    sessionStorage.getItem(MILESTONE_KEY) ??
-    DEFAULT_MILESTONE
+proto.milestone = toListedMilestone(
+  (fromUrl && isListed(Number(fromUrl)) ? fromUrl : null) ?? sessionStorage.getItem(MILESTONE_KEY)
 )
 watch(
   () => proto.milestone,
-  (m) => sessionStorage.setItem(MILESTONE_KEY, String(m))
+  (m) => {
+    if (!isListed(m)) proto.milestone = toListedMilestone(m)
+    else sessionStorage.setItem(MILESTONE_KEY, String(m))
+  },
+  { flush: 'sync' }
 )
 
 const FIRST_LAUNCH = (m: number): boolean => m === 8.3
 const ONBOARDING = (m: number): boolean => FIRST_LAUNCH(m) || m === 8.4 || m === 8.5 || m === 8.6
 const RELEASE = (m: number): boolean => FIRST_LAUNCH(m) || m === 8.4
 const LIBRARY = (m: number): boolean => m === 8.6
+const FUTURE_VISION = (m: number): boolean => m === 10
 
 /** What the current milestone has. */
 export const can = computed(() => {
@@ -110,7 +115,7 @@ export const can = computed(() => {
     search: m >= 6,
     builder: m >= 6,
     /** The Create / Build switch: Latest & Onboarding drops it for one sidebar. */
-    lensSwitch: m >= 6 && !ONBOARDING(m),
+    lensSwitch: m >= 6 && !ONBOARDING(m) && !FUTURE_VISION(m),
     onboarding: ONBOARDING(m),
     library: LIBRARY(m),
     release: RELEASE(m),

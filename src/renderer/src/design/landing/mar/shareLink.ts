@@ -1,7 +1,7 @@
 import { nextTick, watch } from 'vue'
 import { appsProto, openAppUrl } from '../appFlow'
 import { look } from '../look'
-import { MILESTONES } from '../milestones'
+import { MILESTONES, toListedMilestone } from '../milestones'
 import { go, hostActions, instanceById, instances, proto, type Page } from '../useProto'
 import { comfyTemplates, graphOpen } from './graph/graphOpen'
 import { TWEAKS, type TweakId } from './tunerContext'
@@ -355,8 +355,7 @@ async function openShared(): Promise<void> {
     return
   }
   for (const id of Object.keys(TWEAKS) as TweakId[]) if (id !== 'deployState') TWEAKS[id].reset()
-  const m = Number(q.get('m'))
-  if (MILESTONES.some((x) => Number(x.value) === m)) proto.milestone = m
+  if (q.has('m')) proto.milestone = toListedMilestone(q.get('m'))
   // A milestone sets some defaults and the page of its own; the link's
   // values go on after, then its screen (the account can move the page).
   await nextTick()
