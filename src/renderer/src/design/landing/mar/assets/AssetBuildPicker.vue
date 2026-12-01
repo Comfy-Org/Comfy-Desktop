@@ -75,7 +75,7 @@ function pick(id: string): void {
         :class="
           cn(
             floatingSurface,
-            'abp flex w-max max-w-65 min-w-(--reka-popover-trigger-width) flex-col gap-0.5'
+            'abp flex w-max max-w-80 min-w-[max(15rem,var(--reka-popover-trigger-width))] flex-col gap-0.5'
           )
         "
         role="listbox"
