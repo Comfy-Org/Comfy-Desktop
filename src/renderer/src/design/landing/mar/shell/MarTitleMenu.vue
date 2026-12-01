@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { ChartColumn, Gauge, Menu } from 'lucide-vue-next'
 import { go, proto, toast, type Page } from '../../useProto'
 import TemplateQuitDialog from '../downloads/TemplateQuitDialog.vue'
+import OwnWorkflowDialogs from '../workflows/OwnWorkflowDialogs.vue'
 import { activeDownloads, pauseAll } from '../downloads/templateDownloads'
 import MarItemMenu from '../pages/MarItemMenu.vue'
 import type { MenuLine } from '../pages/menu'
@@ -61,4 +62,5 @@ function quitNow(): void {
     </template>
   </MarItemMenu>
   <TemplateQuitDialog v-model:open="quitWarning" @quit="quitNow" />
+  <OwnWorkflowDialogs />
 </template>

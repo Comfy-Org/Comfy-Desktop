@@ -19,7 +19,11 @@ export const MISSING_MODELS_COPY = {
   haveIt: 'I have it',
   imported: 'Imported',
   canvasNote: 'Missing nodes show in red on the canvas.',
-  missingOnNode: (name: string): string => `Missing model: ${name}. Find it or import it to run.`
+  missingOnNode: (name: string): string => `Missing model: ${name}. Find it or import it to run.`,
+  banner: (n: number, size: string): string =>
+    `${n} ${n === 1 ? 'model' : 'models'} missing · ${size}`,
+  bannerDownload: 'Download',
+  downloadFirst: 'Download the missing models first'
 }
 
 export interface MissingModels {

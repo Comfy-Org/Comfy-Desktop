@@ -70,6 +70,8 @@ import ShortcutsPanel from './panels/ShortcutsPanel.vue'
 import TemplatesDialog from './panels/TemplatesDialog.vue'
 import MissingModelsDialog from './MissingModelsDialog.vue'
 import ModelsBanner from './ModelsBanner.vue'
+import { can } from '../../milestones'
+import { downloadFor } from '../downloads/templateDownloads'
 import { holdsRun, modelsDownloadFor, OPENING_COPY } from '../build/openingFrom'
 import {
   MISSING_MODELS_COPY,
@@ -1065,12 +1067,27 @@ watch(panel, (id) => {
 /** The workflow on show: the tab's, or one opened from Workflows. */
 const shownWorkflow = ref(workflow)
 const graphTab = computed(() => proto.tabs.find((t) => t.id === proto.activeTab))
-const waitingModels = computed(() =>
-  holdsRun(modelsDownloadFor(shownWorkflow.value, graphTab.value?.instanceId))
+const missingTemplateId = ref('')
+watch(shownWorkflow, () => (missingTemplateId.value = ''))
+const modelsDownload = computed(
+  () =>
+    modelsDownloadFor(shownWorkflow.value, graphTab.value?.instanceId) ??
+    (missingTemplateId.value ? downloadFor(missingTemplateId.value) : undefined)
 )
+const downloadingModels = computed(() => holdsRun(modelsDownload.value))
+const waitingModels = computed(() => downloadingModels.value || missingAsBanner.value)
 const missingModels = computed(() => {
   const tab = graphTab.value
   return tab ? missingModelsOn(tab.id, shownWorkflow.value, tab.instanceId) : undefined
+})
+const missingAsBanner = computed(
+  () => can.value.library && !!missingModels.value && !missingModels.value.manual.length
+)
+const missingSummary = computed(() => {
+  const m = missingModels.value
+  if (!missingAsBanner.value || !m) return undefined
+  const gb = m.models.reduce((n, x) => n + x.gb, 0)
+  return { count: m.models.length, size: `${gb.toFixed(1)} GB` }
 })
 function markMissingNodes(): void {
   const left = unresolvedManual(shownWorkflow.value)
@@ -1088,7 +1105,9 @@ function downloadMissing(): void {
   const tab = graphTab.value
   const m = missingModels.value
   markMissingNodes()
-  if (tab && m) downloadMissingModels(tab.id, shownWorkflow.value, tab.instanceId, m.template)
+  if (!tab || !m) return
+  if (missingAsBanner.value) missingTemplateId.value = m.template.id
+  downloadMissingModels(tab.id, shownWorkflow.value, tab.instanceId, m.template)
 }
 startFromScratch()
 const agent = ref(false)
@@ -1908,7 +1927,7 @@ function addFromPanel(kind: NodeKind): void {
     />
     <ModelBrowser v-else-if="dialog === 'models'" @close="dialog = ''" />
     <MissingModelsDialog
-      v-else-if="missingModels"
+      v-else-if="missingModels && !missingAsBanner"
       :missing="missingModels"
       @close="closeMissing"
       @download="downloadMissing"
@@ -1931,7 +1950,14 @@ function addFromPanel(kind: NodeKind): void {
       <Bot :size="15" />Agent
     </button>
 
-    <ModelsBanner v-if="graphTab" :workflow="shownWorkflow" :inst-id="graphTab.instanceId" />
+    <ModelsBanner
+      v-if="graphTab"
+      :workflow="shownWorkflow"
+      :inst-id="graphTab.instanceId"
+      :missing="missingSummary"
+      :template-id="missingTemplateId"
+      @download="downloadMissing"
+    />
     <!-- Run and what is running, as designed in ComfyUI_frontend#17679:
          the action bar (batch count, the inverted split Run, the panel
          toggle) and under it the status pill with its job rows. -->
@@ -1961,7 +1987,7 @@ function addFromPanel(kind: NodeKind): void {
         </span>
         <Tooltip
           :key="String(waitingModels)"
-          :content="OPENING_COPY.waitingRun"
+          :content="missingAsBanner ? MISSING_MODELS_COPY.downloadFirst : OPENING_COPY.waitingRun"
           side="bottom"
           :disabled="!waitingModels"
           wrap
