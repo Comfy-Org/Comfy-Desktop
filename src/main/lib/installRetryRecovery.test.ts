@@ -25,6 +25,7 @@ vi.mock('./installFailureRecord', () => ({
 }))
 
 import {
+  backfillInstalledOnce,
   canTryInstallAgain,
   discardSetAsideInstalls,
   forgetFailureOfWorkingBuild,
@@ -106,6 +107,26 @@ describe('forgetFailureOfWorkingBuild', () => {
     (status) => {
       forgetFailureOfWorkingBuild(build(status))
       expect(h.cleared).toEqual([])
+    }
+  )
+})
+
+describe('backfillInstalledOnce', () => {
+  it('marks a working build that an older Desktop installed, so Try again can never replace it', async () => {
+    await backfillInstalledOnce(build('installed'))
+    expect(h.updates).toEqual([{ id: 'build-1', data: { installedOnce: true } }])
+  })
+
+  it('leaves a build that is already marked alone', async () => {
+    await backfillInstalledOnce({ ...build('installed'), installedOnce: true })
+    expect(h.updates).toEqual([])
+  })
+
+  it.each(['failed', 'installing', 'updating', 'partial-delete'])(
+    'does not mark a build that is %s',
+    async (status) => {
+      await backfillInstalledOnce(build(status))
+      expect(h.updates).toEqual([])
     }
   )
 })

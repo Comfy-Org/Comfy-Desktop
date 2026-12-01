@@ -98,9 +98,30 @@ export async function discardFailedInstall(folder: string): Promise<void> {
   } catch {
     return
   }
+  const failures: unknown[] = []
   for (const entry of entries) {
     if (entry === INSTALL_MARKER_FILE) continue
-    await fs.promises.rm(path.join(folder, entry), options)
+    try {
+      await fs.promises.rm(path.join(folder, entry), options)
+    } catch (err) {
+      failures.push(err)
+    }
+  }
+  if (failures.length > 0) {
+    throw new AggregateError(failures, `could not remove everything in ${folder}`)
   }
   await fs.promises.rm(folder, options)
+}
+
+export async function discardSetAsideFailedInstalls(
+  installPath: unknown,
+  installationId: string
+): Promise<void> {
+  for (const folder of await findSetAsideFailedInstalls(installPath, installationId)) {
+    try {
+      await discardFailedInstall(folder)
+    } catch (err) {
+      console.warn('[install] could not remove a failed install folder', folder, err)
+    }
+  }
 }

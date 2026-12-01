@@ -55,6 +55,7 @@ import {
   recoverComfyBuilderInstallation
 } from '../../sources/comfybuilder'
 import {
+  backfillInstalledOnce,
   canTryInstallAgain,
   discardSetAsideInstalls,
   forgetFailureOfWorkingBuild,
@@ -163,6 +164,11 @@ export function register(callbacks: RegisterCallbacks = {}): Promise<void> {
         if (!source || source.skipInstall) continue
         void discardSetAsideInstalls(inst)
         forgetFailureOfWorkingBuild(inst)
+        try {
+          await backfillInstalledOnce(inst)
+        } catch (err) {
+          console.warn(`[ipc] Failed to mark ${inst.id} as installed once:`, err)
+        }
         try {
           if (await showInterruptedRetryAsFailed(inst)) {
             recovered = true

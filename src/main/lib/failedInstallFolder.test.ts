@@ -136,6 +136,23 @@ describe('discardFailedInstall', () => {
   it('does nothing for a folder that is already gone', async () => {
     await expect(discardFailedInstall(path.join(root, 'gone'))).resolves.toBeUndefined()
   })
+
+  it('removes everything it can past a locked entry, and keeps the marker so the folder is still found', async () => {
+    const folder = path.join(root, 'ComfyUI Build.failed-1')
+    ownedFolder(folder)
+    writeFile(path.join(folder, 'python', 'python.exe'), 'interpreter\n')
+    writeFile(path.join(folder, 'venv', 'pyvenv.cfg'), 'home = python\n')
+    const rm = fs.promises.rm.bind(fs.promises)
+    vi.spyOn(fs.promises, 'rm').mockImplementation(async (target, options) => {
+      if (path.basename(String(target)) === 'python') throw busy()
+      return rm(target, options)
+    })
+
+    await expect(discardFailedInstall(folder)).rejects.toBeInstanceOf(AggregateError)
+
+    expect(fs.readdirSync(folder).sort()).toEqual([INSTALL_MARKER_FILE, 'python'].sort())
+    expect(await findSetAsideFailedInstalls(installPath, 'build-1')).toEqual([folder])
+  })
 })
 
 describe('findSetAsideFailedInstalls', () => {
