@@ -491,6 +491,7 @@
     "menuWhyTryCloud": "为什么试用云端",
     "errorTitle": "错误",
     "searchPlaceholder": "搜索构建",
+    "noMatches": "没有匹配的构建",
     "buildsTitle": "构建",
     "newBuild": "新建构建",
     "newBuildLabel": "新建构建",
@@ -2389,6 +2390,7 @@
   "instancePicker": {
     "instances": "构建",
     "searchPlaceholder": "搜索构建",
+    "noMatches": "没有匹配的构建",
     "newInstance": "新建构建",
     "openDashboard": "打开仪表板",
     "latestOnGithub": "GitHub 最新版",
@@ -2515,6 +2517,7 @@
     "title": "开发",
     "body": "目录中不在“应用”页面上的应用。只有 Comfy 员工能看到此页面。",
     "search": "搜索开发中的应用",
+    "noMatchesHint": "换个词试试。",
     "hubFailed": "无法打开此 Hub 页面",
     "noPage": "comfy.org 上还没有页面",
     "pageUnchecked": "无法检查 comfy.org 上的页面",

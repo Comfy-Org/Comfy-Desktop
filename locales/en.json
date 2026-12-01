@@ -491,6 +491,7 @@
     "menuWhyTryCloud": "Why try Cloud",
     "errorTitle": "Error",
     "searchPlaceholder": "Search builds",
+    "noMatches": "No builds match",
     "buildsTitle": "Builds",
     "newBuild": "New build",
     "newBuildLabel": "New build",
@@ -2389,6 +2390,7 @@
   "instancePicker": {
     "instances": "Builds",
     "searchPlaceholder": "Search builds",
+    "noMatches": "No builds match",
     "newInstance": "New build",
     "openDashboard": "Open Home",
     "latestOnGithub": "Latest on GitHub",
@@ -2515,6 +2517,7 @@
     "title": "Development",
     "body": "Apps in the catalog that are not on the Apps page. Only Comfy staff see this page.",
     "search": "Search development apps",
+    "noMatchesHint": "Try another word.",
     "hubFailed": "Couldn't open this Hub page",
     "noPage": "No page on comfy.org yet",
     "pageUnchecked": "Couldn't check the page on comfy.org",
