@@ -31,6 +31,8 @@ import type { ContextMenuItem } from '../types/context-menu'
 import { productLink } from '../../../shared/productLink'
 import type { Installation, ShowProgressOpts } from '../types/ipc'
 import { progressTitle } from '../lib/progressTitle'
+import { augmentMessageWithStopWarning } from '../lib/stopWarning'
+import { stopThenRun } from '../lib/relaunchAfterAction'
 
 export type InstallMenuActionId =
   | 'manage'
@@ -116,9 +118,18 @@ export function useInstallContextMenu(
     )
   }
 
+  function isBusyActionGated(inst: Installation): boolean {
+    return sessionStore.isStopping(inst.id) || progressStore.getProgressInfo(inst.id) !== null
+  }
+
   function stoppedActionGatedReason(inst: Installation): string | undefined {
+    if (sessionStore.isRunning(inst.id) && !sessionStore.isStopping(inst.id))
+      return t('chooser.stoppedActionGatedReason')
+    return busyActionGatedReason(inst)
+  }
+
+  function busyActionGatedReason(inst: Installation): string | undefined {
     if (sessionStore.isStopping(inst.id)) return t('chooser.gatedReasonStopping')
-    if (sessionStore.isRunning(inst.id)) return t('chooser.stoppedActionGatedReason')
     const op = progressStore.operations.get(inst.id)
     if (!op || op.finished) return undefined
     if (op.opKind === 'install' || op.chainSpan === 'install')
@@ -134,6 +145,8 @@ export function useInstallContextMenu(
     const supportsSnapshotActions =
       isInstalled(inst) && hasInstallPath(inst) && isLocalLikeInstall(inst) && !isBuildInstall(inst)
     const gatedTitle = stoppedActionGated ? stoppedActionGatedReason(inst) : undefined
+    const busyActionGated = isBusyActionGated(inst)
+    const busyTitle = busyActionGated ? busyActionGatedReason(inst) : undefined
 
     if (opts.onManage) {
       items.push({
@@ -171,8 +184,8 @@ export function useInstallContextMenu(
         id: 'copy-install',
         label: t('actions.copyInstallation'),
         icon: Copy,
-        disabled: stoppedActionGated,
-        title: gatedTitle
+        disabled: busyActionGated,
+        title: busyTitle
       })
     }
 
@@ -249,8 +262,8 @@ export function useInstallContextMenu(
         id: 'delete',
         label: t('chooser.menuDelete'),
         icon: Trash2,
-        disabled: stoppedActionGated,
-        title: gatedTitle,
+        disabled: busyActionGated,
+        title: busyTitle,
         style: 'danger'
       })
     }
@@ -367,20 +380,37 @@ export function useInstallContextMenu(
     } else if (id === 'delete') {
       if (opts.onShowProgress) {
         const deleteLabel = t('actions.delete')
+        const deleteMessage = `${t('actions.deleteConfirmMessage')} ${t('actions.deleteConfirmDetail')}`
+        const isRunning = (): boolean => sessionStore.isRunning(inst.id)
+        const warnedStop = isRunning()
         const confirmed =
           actionOpts.confirmed === true ||
           (await dialogs.confirm({
             title: t('actions.deleteConfirmTitle'),
-            message: `${t('actions.deleteConfirmMessage')} ${t('actions.deleteConfirmDetail')}`,
+            message: warnedStop
+              ? augmentMessageWithStopWarning(
+                  deleteMessage,
+                  t('errors.willStopRunning', { name: inst.name || 'ComfyUI' })
+                )
+              : deleteMessage,
             hint: inst.installPath || undefined,
             confirmLabel: deleteLabel,
             tone: 'danger'
           })) === 'primary'
-        if (!confirmed || isStoppedActionGated(inst)) return
+        if (!confirmed || isBusyActionGated(inst) || (isRunning() && !warnedStop)) return
+        const runDelete = () => window.api.runAction(inst.id, 'delete')
         opts.onShowProgress({
           installationId: inst.id,
           title: progressTitle(deleteLabel, inst.name),
-          apiCall: () => window.api.runAction(inst.id, 'delete'),
+          apiCall: isRunning()
+            ? () =>
+                stopThenRun(
+                  inst.id,
+                  isRunning,
+                  () => progressStore.operations.get(inst.id)?.cancelRequested === true,
+                  runDelete
+                )
+            : runDelete,
           cancellable: true,
           returnTo: 'list',
           opKind: progressOpKindForActionId('delete'),

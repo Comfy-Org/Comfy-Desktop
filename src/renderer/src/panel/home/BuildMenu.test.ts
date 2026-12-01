@@ -553,6 +553,37 @@ describe('Build menu', () => {
     expect(await shownMenu()).not.toContain('auto-start')
   })
 
+  it.each(['copy-install', 'delete'])(
+    'offers %s for a running build, the same as the build popup',
+    async (id) => {
+      const tile = await mountTile('running')
+      await tile.get('[data-testid="home-build-more"]').trigger('click')
+      await shownMenu()
+
+      const item = document.querySelector<HTMLElement>(`[data-testid="build-menu-${id}"]`)!
+      expect(item.getAttribute('aria-disabled')).not.toBe('true')
+      expect(item.hasAttribute('data-disabled')).toBe(false)
+      expect(item.getAttribute('title')).toBeNull()
+    }
+  )
+
+  it('says a running build will be stopped first, then stops it before it uninstalls', async () => {
+    const tile = await mountTile('running')
+    mountDialogs()
+    await tile.get('[data-testid="home-build-more"]').trigger('click')
+    await shownMenu()
+    document.querySelector<HTMLElement>('[data-testid="build-menu-delete"]')!.click()
+
+    const box = await confirmBox()
+    expect(box.textContent).toContain(`${BUILD.name} is running and will be stopped first.`)
+    box.querySelector<HTMLElement>('[data-testid="base-alert-action"]')!.click()
+    await flushPromises()
+
+    expect(host.showProgress).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ installationId: BUILD.id, actionId: 'delete' })
+    )
+  })
+
   it('never uninstalls a build that started while the separate box was open', async () => {
     const tile = await mountTile('ready')
     mountDialogs()
