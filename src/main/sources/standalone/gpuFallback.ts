@@ -10,6 +10,7 @@ import { t } from '../../lib/i18n'
 import type { InstallationRecord } from '../../installations'
 import type { HardwareValidation, NvidiaDriverCheck } from '../../../types/ipc'
 import { getTorchVersion } from './envPaths'
+import type { TorchSeriesInfo } from './torchIndexManifest'
 import {
   indexStacksForVariant,
   nvidiaDriverMismatch,
@@ -44,16 +45,18 @@ export function onlyLegacyGpuOf(controllers: VideoController[], vendor: string):
   return ofVendor.length > 0 && ofVendor.every(isLegacyGpu) ? ofVendor[0]!.name : null
 }
 
-function minimumDriverFor(torch: string | null | undefined): string | undefined {
-  return torchSeriesInfo(torchLocalTag(torch))?.minDriver?.[
-    process.platform as 'win32' | 'linux' | 'darwin'
-  ]
+function seriesOf(torch: string): TorchSeriesInfo | null {
+  return torchSeriesInfo(torchLocalTag(torch))
+}
+
+function minimumDriverOf(series: TorchSeriesInfo | null): string | undefined {
+  return series?.minDriver?.[process.platform as 'win32' | 'linux' | 'darwin']
 }
 
 export function oldestSupportedNvidiaDriver(): string | null {
   const drivers = indexStacksForVariant('nvidia').flatMap((entry) => {
-    const minimum = minimumDriverFor(entry.packages.torch)
-    return minimum ? [minimum] : []
+    const minimum = minimumDriverOf(seriesOf(entry.packages.torch))
+    return minimum && !isDevVersion(entry.packages.torch) ? [minimum] : []
   })
   return drivers.sort(compareVersions)[0] ?? null
 }
@@ -105,19 +108,22 @@ export async function torchStackForNvidiaDriver(
   installation: InstallationRecord
 ): Promise<DriverTorchSwitch | null> {
   const installed = getTorchVersion(installation)
-  if (!installed || !minimumDriverFor(installed)) return null
+  const installedSeries = installed ? seriesOf(installed) : null
+  if (!installed || !minimumDriverOf(installedSeries)) return null
   await refreshNvidiaDriver()
-  const mismatch = nvidiaDriverMismatch(torchSeriesInfo(torchLocalTag(installed)))
+  const mismatch = nvidiaDriverMismatch(installedSeries)
   if (!mismatch) return null
   await Promise.all([refreshComputeCaps(), refreshRemoteIndexStacks()])
-  const runnable = indexStacksForVariant(String(installation.variant)).filter(
-    (entry) =>
+  const runnable = indexStacksForVariant(String(installation.variant)).filter((entry) => {
+    const series = seriesOf(entry.packages.torch)
+    return (
       !entry.capWarning &&
       !isDevVersion(entry.packages.torch) &&
       entryPythonCompatible(installation, entry) &&
-      !!minimumDriverFor(entry.packages.torch) &&
-      !nvidiaDriverMismatch(torchSeriesInfo(torchLocalTag(entry.packages.torch)))
-  )
+      !!minimumDriverOf(series) &&
+      !nvidiaDriverMismatch(series)
+    )
+  })
   return {
     mismatch,
     entry:

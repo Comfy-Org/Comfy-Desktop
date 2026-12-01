@@ -48,6 +48,17 @@ describe('Windows GPU detection from Win32_VideoController', () => {
     expect(wmi.queries).toBe(2)
   })
 
+  it('shares the listing vendor detection just read, without asking Windows again', async () => {
+    const { detectGPU, listWindowsVideoControllers } = await import('./gpu')
+    wmi.replies = [RX_580]
+
+    await detectGPU()
+    expect((await listWindowsVideoControllers()).map((c) => c.name)).toContain(
+      'Radeon RX 580 Series'
+    )
+    expect(wmi.queries).toBe(1)
+  })
+
   it('lists the controllers once a query succeeds, and asks again after one fails', async () => {
     const { listWindowsVideoControllers } = await import('./gpu')
     wmi.replies = [null, RX_580]

@@ -288,6 +288,12 @@ describe('standalone postInstall PyTorch for an older NVIDIA driver', () => {
 
     await expect(run(abort.signal)).rejects.toThrow('The operation was aborted')
 
+    expect(preflightDiskSpace).toHaveBeenCalledWith(
+      expect.anything(),
+      null,
+      abort.signal,
+      expect.anything()
+    )
     expect(applyTorchStackTransaction).not.toHaveBeenCalled()
     expect(fallbackRows()).toEqual(['start', 'cancelled'])
   })

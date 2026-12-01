@@ -68,7 +68,9 @@ async function detectGPUCached(): Promise<GpuInfo | null> {
 }
 
 async function detectWindowsGPU(): Promise<GpuId | null> {
-  const vendors = new Set((await queryVideoControllers()).map((c) => vendorOfPnpId(c.pnpDeviceId)))
+  const controllers = await queryVideoControllers()
+  if (controllers.length > 0) cachedControllers = Promise.resolve(controllers)
+  const vendors = new Set(controllers.map((c) => vendorOfPnpId(c.pnpDeviceId)))
   const wmiResult = pickGPU(vendors.has('nvidia'), vendors.has('amd'), vendors.has('intel'))
   if (wmiResult) return wmiResult
   if (await hasNvidiaSmi()) return 'nvidia'

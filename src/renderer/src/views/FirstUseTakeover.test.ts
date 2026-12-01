@@ -794,6 +794,17 @@ describe('Set up, the first screen', () => {
     expect(text(w, 'setup-hardware-warning')).toBe(warning)
   })
 
+  it('shows no hardware warning line while migrating a legacy Desktop', async () => {
+    installApi({
+      platform: 'win32',
+      hardware: { supported: true, warning: 'the CPU build is recommended' },
+      variant: { value: 'win-cpu', label: 'CPU', size: 0.9 * GB }
+    })
+    const w = await mountSetup({ hasLegacyDesktop: true })
+
+    expect(w.find('[data-testid="setup-hardware-warning"]').exists()).toBe(false)
+  })
+
   it('names the CPU, with no warning line, on a machine without a usable GPU', async () => {
     installApi({ variant: { value: 'win-cpu', label: 'CPU', size: 0.9 * GB } })
     vi.mocked(window.api.getSystemInfo).mockResolvedValue({

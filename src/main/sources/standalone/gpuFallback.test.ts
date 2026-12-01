@@ -1,3 +1,4 @@
+import fs from 'fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as ChildProcessModule from 'child_process'
 import type * as GpuModule from '../../lib/gpu'
@@ -13,7 +14,10 @@ vi.mock('../../lib/i18n', () => ({
 vi.mock('../../lib/paths', async () => {
   const os = await import('os')
   const path = await import('path')
-  const dir = path.join(os.tmpdir(), `gpu-fallback-test-${process.pid}`)
+  const dir = path.join(
+    os.tmpdir(),
+    `gpu-fallback-test-${process.pid}-${Math.random().toString(36).slice(2)}`
+  )
   return { dataDir: () => dir }
 })
 vi.mock('child_process', async (importOriginal) => {
@@ -48,6 +52,7 @@ import {
   _setRemoteDefsForTest
 } from './torchIndexManifest'
 import { fetchJSON } from '../../lib/fetch'
+import { dataDir } from '../../lib/paths'
 import { entryPythonCompatible } from './torchStackCatalog'
 import {
   checkNvidiaDriverForInstall,
@@ -85,6 +90,7 @@ afterEach(() => {
   _setRemoteDefsForTest(null)
   nvidiaSmi.driver = undefined
   vi.clearAllMocks()
+  fs.rmSync(dataDir(), { recursive: true, force: true })
 })
 
 describe('isLegacyGpu', () => {
@@ -220,6 +226,30 @@ describe('oldestSupportedNvidiaDriver', () => {
       date: '2026-06-17'
     })
     _setRemoteDefsForTest([stack('cu130', '2.12.1+cu130'), stack('cu128', '2.11.0+cu128')])
+    expect(oldestSupportedNvidiaDriver()).toBe('527.41')
+  })
+
+  it('ignores nightly builds, which the install never switches to', () => {
+    _setRemoteDefsForTest(
+      [
+        {
+          indexTag: 'cu118',
+          accel: 'nvidia',
+          platforms: ['win32'],
+          packages: { torch: '2.14.0.dev20261120+cu118' },
+          date: new Date().toISOString().slice(0, 10),
+          kind: 'pytorch-nightly-index'
+        },
+        {
+          indexTag: 'cu128',
+          accel: 'nvidia',
+          platforms: ['win32'],
+          packages: { torch: '2.11.0+cu128' },
+          date: '2026-03-23'
+        }
+      ],
+      { cu118: { minDriver: { win32: '452.39' } } }
+    )
     expect(oldestSupportedNvidiaDriver()).toBe('527.41')
   })
 })
