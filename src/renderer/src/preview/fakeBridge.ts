@@ -229,6 +229,8 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     probeInstallation: async () => [],
     trackInstallation: async () => ({ ok: true }),
     installInstance: async () => {},
+    reinstallBuild: async () => ({ ok: true }),
+    getInstallFailure: async () => null,
     updateInstallation: async (installationId, data) => {
       const target = installations.find((inst) => inst.id === installationId)
       if (target) Object.assign(target, data)
@@ -273,13 +275,20 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     openAssetWorkflow: async () => ({ opened: true }),
     trashAsset: async () => true,
     listHomeWorkflows: async () => HOME_WORKFLOWS,
+    listCatalogWorkflows: async () => HOME_WORKFLOWS,
+    savedCatalogWorkflows: async () => null,
     openCatalogWorkflow: async () => true,
+    catalogLocalBuildVersions: async () => ({}),
+    catalogWorkflowNeeds: async () => null,
+    launchCatalogWorkflow: async () => ({ opened: true }),
     searchTemplates: async () => ({ kind: 'failed' as const }),
     openTemplateInBuild: async () => 'refused' as const,
     prepareTemplateSearch: async () => undefined,
     downloadTemplateSearch: async () => undefined,
-    getAppsEnabled: async () => true,
     listApps: async () => APP_CARDS,
+    listHiddenApps: async () => ({ apps: [] }),
+    openHiddenAppDraft: async () => null,
+    openHiddenAppHubPage: async () => true,
     showAppPage: async () => 'ready',
     captureAppPage: async () => null,
     getAppRuns: async () => [],
@@ -460,6 +469,8 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     openSettingsPage: async () => {},
     installBuild: async () => ({ ok: false }),
     promoteLocalInstance: async () => ({ ok: false }),
+    openAgentApp: async () => false,
+    prepareDeployHandoff: async () => ({ ok: false, message: 'Not available in the preview.' }),
     ...seed.cloud
   }
 

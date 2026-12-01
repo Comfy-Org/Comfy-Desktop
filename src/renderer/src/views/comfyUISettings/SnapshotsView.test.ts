@@ -456,6 +456,25 @@ describe('comfyUISettings/SnapshotsView', () => {
     expect(w.find(`[data-testid="${TID.snapshotRow('snap-middle.json')}"]`).exists()).toBe(true)
   })
 
+  it('Restore asks to confirm right away, before the changes it would make have loaded', async () => {
+    const neverLoads = new Promise<never>(() => undefined)
+    ;(window.api as Record<string, unknown>).getSnapshotDiff = vi.fn().mockReturnValue(neverLoads)
+    const w = await mountView()
+
+    await w.find(`[data-testid="${TID.snapshotRowRestore('snap-middle.json')}"]`).trigger('click')
+
+    const runs = w.emitted('run-action')
+    expect(runs).toHaveLength(1)
+    const action = runs![0]![0] as { id: string; data: unknown; confirm: { restoreDiff: unknown } }
+    expect(action).toMatchObject({ id: 'snapshot-restore', data: { file: 'snap-middle.json' } })
+    expect(action.confirm.restoreDiff).toBeInstanceOf(Promise)
+    expect(window.api.getSnapshotDiff).toHaveBeenCalledWith(
+      'install-A',
+      'snap-middle.json',
+      'current'
+    )
+  })
+
   it('keeps Create Snapshot disabled until the restore result card is gone', async () => {
     const w = await mountView({
       activeOperation: {

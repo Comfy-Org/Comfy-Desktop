@@ -1,10 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
+import zh from '@locales/zh.json'
+import { resetAppLocale, switchAppLocaleToChinese } from '../../lib/switchAppLocale'
 import { createPinia, getActivePinia, setActivePinia } from 'pinia'
 import { computed, ref, nextTick } from 'vue'
 
 import type { Installation } from '../../types/ipc'
 import { useSessionStore } from '../../stores/sessionStore'
+import { useAuthStore } from '../../stores/authStore'
+import { closeDeployToCloud, deployToCloudTarget } from '../../composables/useDeployToCloud'
 import '../../assets/main.css'
 import { TID } from '../../../../shared/testIds'
 import '../../assets/main.css'
@@ -26,14 +30,15 @@ const useComfyUISettingsState = {
   diskUsageItem: ref(null),
   diskSpace: ref(null),
   runActionStub: vi.fn(),
-  renameStub: vi.fn().mockResolvedValue(true)
+  renameStub: vi.fn().mockResolvedValue(true),
+  clearPendingRestartStub: vi.fn()
 }
 vi.mock('../../composables/useComfyUISettings', () => ({
   useComfyUISettings: () => ({
     ...useComfyUISettingsState,
     updateField: vi.fn(),
     renameInstallation: useComfyUISettingsState.renameStub,
-    clearPendingRestart: vi.fn(),
+    clearPendingRestart: useComfyUISettingsState.clearPendingRestartStub,
     runAction: useComfyUISettingsState.runActionStub,
     sectionsForTab: (tab: string) =>
       computed(() =>
@@ -576,14 +581,7 @@ describe('ComfyUISettingsContent', () => {
     const CONSOLE_TOOLTIP =
       "An interactive shell running in this build's folder. Works whether ComfyUI is running or stopped."
 
-    const TAB_LABELS = new Set([
-      'Overview',
-      'Startup Args',
-      'Snapshots',
-      'Folders',
-      'Storage',
-      'Terminal'
-    ])
+    const TAB_LABELS = new Set(['Overview', 'Startup Args', 'Snapshots', 'Folders', 'Terminal'])
 
     function tabTooltips(w: VueWrapper) {
       return w
@@ -679,6 +677,89 @@ describe('ComfyUISettingsContent', () => {
       expect(emittedDecision(w)).toMatchObject({ verb: 'focus' })
     })
 
+    it('on the build page, offers Restart to apply for a build running in another window, with Open beside it', async () => {
+      markRunning('inst-1')
+      useComfyUISettingsState.pendingRestartFieldIds.value = new Set(['launchArgs'])
+      const target = document.createElement('div')
+      target.id = 'restart-page-actions'
+      document.body.append(target)
+      try {
+        const w = await mountContent({
+          currentView: 'dashboard',
+          currentCategory: null,
+          activeInstallationId: null,
+          pageActionsTarget: '#restart-page-actions'
+        })
+        await flushPromises()
+        const primary = target.querySelector<HTMLButtonElement>('.settings-v2-relaunch')!
+        const open = target.querySelector<HTMLButtonElement>(
+          '[data-testid="picker-open-beside-restart"]'
+        )!
+
+        expect(primary.textContent?.trim()).toBe('Restart to apply')
+        expect(open.textContent?.trim()).toBe('Open')
+
+        primary.click()
+        open.click()
+        const decisions = (w.emitted('primary-action') as unknown[][]).map((call) => call[0])
+        expect(decisions).toEqual([
+          expect.objectContaining({ verb: 'restart' }),
+          expect.objectContaining({ verb: 'focus' })
+        ])
+        w.unmount()
+      } finally {
+        useComfyUISettingsState.pendingRestartFieldIds.value = new Set()
+        target.remove()
+      }
+    })
+
+    it('keeps Restart to apply after switching to another build and back', async () => {
+      markRunning('inst-1')
+      useComfyUISettingsState.pendingRestartFieldIds.value = new Set(['launchArgs'])
+      useComfyUISettingsState.clearPendingRestartStub.mockClear()
+      try {
+        const w = await mountContent({
+          currentView: 'dashboard',
+          currentCategory: null,
+          activeInstallationId: null
+        })
+        await w.setProps({ installation: { ...SAMPLE_INSTALL, id: 'stopped-build' } })
+        await flushPromises()
+        await w.setProps({ installation: SAMPLE_INSTALL })
+        await flushPromises()
+
+        expect(useComfyUISettingsState.clearPendingRestartStub).not.toHaveBeenCalled()
+      } finally {
+        useComfyUISettingsState.pendingRestartFieldIds.value = new Set()
+      }
+    })
+
+    it('keeps Open on the build page while the build is still starting in another window', async () => {
+      useSessionStore().launchingInstances.set('inst-1', { installationName: 'X' })
+      useComfyUISettingsState.pendingRestartFieldIds.value = new Set(['launchArgs'])
+      const target = document.createElement('div')
+      target.id = 'starting-page-actions'
+      document.body.append(target)
+      try {
+        const w = await mountContent({
+          currentView: 'dashboard',
+          currentCategory: null,
+          activeInstallationId: null,
+          pageActionsTarget: '#starting-page-actions'
+        })
+        await flushPromises()
+
+        const primary = target.querySelector<HTMLButtonElement>('.settings-v2-relaunch')!
+        expect(primary.textContent?.trim()).toBe('Open')
+        expect(target.querySelector('[data-testid="picker-open-beside-restart"]')).toBeNull()
+        w.unmount()
+      } finally {
+        useSessionStore().launchingInstances.delete('inst-1')
+        useComfyUISettingsState.pendingRestartFieldIds.value = new Set()
+        target.remove()
+      }
+    })
+
     it('treats a running install as "Open" on an install-less (dashboard) host', async () => {
       markRunning('inst-1')
       const w = await mountContent({
@@ -691,7 +772,7 @@ describe('ComfyUISettingsContent', () => {
       expect(emittedDecision(w)).toMatchObject({ verb: 'focus' })
     })
 
-    it('labels "Restart to apply changes" on the dashboard when a build starting with no window has edited args', async () => {
+    it('labels "Restart to apply" on the dashboard when a build starting with no window has edited args', async () => {
       useSessionStore().launchingInstances.set('inst-1', { installationName: 'X' })
       useComfyUISettingsState.pendingRestartFieldIds.value = new Set(['launchArgs'])
       try {
@@ -701,7 +782,7 @@ describe('ComfyUISettingsContent', () => {
           activeInstallationId: null,
           startingWithoutWindow: true
         })
-        expect(w.find('.settings-v2-relaunch').text()).toBe('Restart to apply changes')
+        expect(w.find('.settings-v2-relaunch').text()).toBe('Restart to apply')
         await w.find('.settings-v2-relaunch').trigger('click')
         expect(emittedDecision(w)).toMatchObject({ verb: 'restart' })
       } finally {
@@ -1075,6 +1156,61 @@ describe('ComfyUISettingsContent', () => {
     })
   })
 
+  describe('Overview tab when an update is available', () => {
+    const UPDATE_INSTALL = {
+      ...SAMPLE_INSTALL,
+      status: 'update-available',
+      statusTag: { style: 'update', label: 'Update' }
+    } as unknown as Installation
+    let host: HTMLElement
+    const mounted: VueWrapper[] = []
+
+    beforeEach(() => {
+      host = document.createElement('div')
+      host.style.width = '1200px'
+      document.body.append(host)
+    })
+
+    afterEach(() => {
+      mounted.splice(0).forEach((wrapper) => wrapper.unmount())
+      host.remove()
+    })
+
+    async function mountOn(installation: Installation): Promise<VueWrapper> {
+      const wrapper = mount(ComfyUISettingsContent, {
+        props: { installation, initialTab: 'update', activeOperation: null },
+        global: { plugins: [getActivePinia() ?? createPinia()] },
+        attachTo: host
+      }) as VueWrapper
+      mounted.push(wrapper)
+      await flushPromises()
+      return wrapper
+    }
+
+    function tabEdges(wrapper: VueWrapper): string[] {
+      return wrapper.findAll<HTMLElement>('.settings-v2-tab').map(({ element }) => {
+        const rect = element.getBoundingClientRect()
+        return `${element.dataset.testid}:${rect.left}-${rect.right}`
+      })
+    }
+
+    it('shows only the label on the Overview tab, with no update dot', async () => {
+      const wrapper = await mountOn(UPDATE_INSTALL)
+      const overview = wrapper.get(`[data-testid="${TID.settingsTab('update')}"]`)
+      expect(overview.findAll('[aria-hidden="true"]')).toHaveLength(0)
+      expect(overview.element.children).toHaveLength(1)
+      expect(overview.text()).toBe('Overview')
+    })
+
+    it('keeps every tab in the same place whether or not an update is available', async () => {
+      const without = tabEdges(await mountOn(SAMPLE_INSTALL))
+      mounted.splice(0).forEach((wrapper) => wrapper.unmount())
+      const withUpdate = tabEdges(await mountOn(UPDATE_INSTALL))
+      expect(withUpdate.length).toBeGreaterThan(1)
+      expect(withUpdate).toEqual(without)
+    })
+  })
+
   describe('Startup Args stacked layout', () => {
     let priorSections: unknown[]
     let target: HTMLElement
@@ -1111,13 +1247,18 @@ describe('ComfyUISettingsContent', () => {
       expect(await stackedFor({})).toBe(false)
     })
 
-    it('keeps a cloud build in its own layout, where that tab is labelled Storage', async () => {
-      expect(
-        await stackedFor({
-          pageActionsTarget: '#page-actions',
-          installation: { ...SAMPLE_INSTALL, sourceCategory: 'cloud' }
-        })
-      ).toBe(false)
+    it('gives a cloud build a Folders tab in the Folders layout instead of the settings list', async () => {
+      const w = await mountContent({
+        initialTab: 'config',
+        pageActionsTarget: '#page-actions',
+        installation: { ...SAMPLE_INSTALL, sourceCategory: 'cloud' }
+      })
+      expect(w.get(`[data-testid="${TID.settingsTab('config')}"]`).text()).toBe('Folders')
+      const pane = w.findComponent({ name: 'CloudStoragePane' })
+      expect(pane.exists()).toBe(true)
+      expect(pane.props('sections')).toEqual([{ tab: 'settings', fields: [] }])
+      expect(w.findComponent({ name: 'SettingsSectionList' }).exists()).toBe(false)
+      w.unmount()
     })
 
     it('keeps the Update tab out of the stacked layout on the build page', async () => {
@@ -1212,6 +1353,24 @@ describe('ComfyUISettingsContent', () => {
       expect(wrapper.find('[data-testid="build-overview"]').exists()).toBe(false)
       expect(wrapper.find('[data-testid="settings-section-list-stub"]').exists()).toBe(true)
       expect(wrapper.findComponent({ name: 'StatusFactPanel' }).exists()).toBe(true)
+    })
+  })
+
+  describe('tab language', () => {
+    afterEach(resetAppLocale)
+
+    it('renames the tabs when the app language changes while the page is open', async () => {
+      const w = await mountContent()
+      const overviewTab = () => w.get(`[data-testid="${TID.settingsTab('update')}"]`)
+      expect(overviewTab().text()).toBe('Overview')
+
+      switchAppLocaleToChinese()
+      await nextTick()
+
+      expect(overviewTab().text()).toBe(zh.comfyUISettings.tabOverview)
+      expect(w.get(`[data-testid="${TID.settingsTab('snapshots')}"]`).text()).toBe(
+        zh.comfyUISettings.tabSnapshots
+      )
     })
   })
 
@@ -1543,6 +1702,75 @@ describe('ComfyUISettingsContent', () => {
 
       w.unmount()
       target.remove()
+    })
+  })
+
+  describe('Deploy to Cloud on the build page', () => {
+    const LOCAL_BUILD = {
+      ...SAMPLE_INSTALL,
+      installPath: '/builds/my-install'
+    } as unknown as Installation
+
+    beforeEach(() => {
+      useComfyUISettingsState.pinBottomActions.value = [{ id: 'remove', label: 'Forget' }]
+    })
+
+    afterEach(() => {
+      closeDeployToCloud()
+    })
+
+    async function mountPage(signedInToWorkspace: boolean) {
+      if (signedInToWorkspace) {
+        const status = { signedIn: true, workspaceId: 'ws-1' }
+        const api = (window as unknown as { api: { comfybuilder: Record<string, unknown> } }).api
+        api.comfybuilder.getAuthStatus = vi.fn().mockResolvedValue(status)
+        useAuthStore().status = status
+      }
+      const target = document.createElement('div')
+      target.innerHTML = '<h1 id="page-title"></h1><div id="page-actions-slot"></div>'
+      document.body.append(target)
+      const w = await mountContent({
+        installation: LOCAL_BUILD,
+        pageActionsTarget: '#page-actions-slot',
+        pageTitleTarget: '#page-title',
+        initialTab: 'status'
+      })
+      onTestFinished(() => {
+        w.unmount()
+        target.remove()
+      })
+      return { w, target }
+    }
+
+    function deployButton(target: HTMLElement): HTMLButtonElement | null {
+      return target.querySelector('[data-testid="build-page-deploy-to-cloud"]')
+    }
+
+    it('sits beside Start and leaves the page menu', async () => {
+      const { w, target } = await mountPage(true)
+
+      const button = deployButton(target)
+      expect(button?.textContent?.trim()).toBe('Deploy to Cloud')
+      expect(button?.nextElementSibling?.getAttribute('data-testid')).toBe(TID.pickerPrimaryCta)
+      const actions = w.findAllComponents({ name: 'MoreMenu' })[0]!.props('actions') as {
+        id: string
+      }[]
+      expect(actions.map(({ id }) => id)).not.toContain('promote-to-workspace')
+    })
+
+    it('opens the Deploy to Cloud dialog for this build', async () => {
+      const { target } = await mountPage(true)
+
+      deployButton(target)!.click()
+      await flushPromises()
+
+      expect(deployToCloudTarget.value).toMatchObject({ id: LOCAL_BUILD.id })
+    })
+
+    it('is not offered when signed out', async () => {
+      const { target } = await mountPage(false)
+
+      expect(deployButton(target)).toBeNull()
     })
   })
 })

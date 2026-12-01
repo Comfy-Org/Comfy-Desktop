@@ -1,6 +1,8 @@
 import { APP_ID_PATTERN } from '../../shared/appsLocation'
 import * as mainTelemetry from '../lib/telemetry'
 import type { TelemetryContext } from '../lib/telemetry'
+import { pageTestPropertiesOf } from './pageTest'
+import type { PageTestGroup } from './pageTest'
 
 export const APP_PAGE_EVENT_PREFIX = 'comfy.desktop.apps.'
 export const MAX_PAGE_EVENT_PROPERTIES = 16
@@ -19,7 +21,12 @@ export const DESKTOP_APP_EVENTS: ReadonlySet<string> = new Set([
   'setup'
 ])
 export const UNLIMITED_EVENT_NAMES: ReadonlySet<string> = new Set(['error'])
-const DESKTOP_PROPERTIES: ReadonlySet<string> = new Set(['app', 'app_id'])
+const DESKTOP_PROPERTIES: ReadonlySet<string> = new Set([
+  'app',
+  'app_id',
+  'page_test_key',
+  'page_test_variant'
+])
 
 type PropertyValue = boolean | number | string
 
@@ -50,7 +57,8 @@ export interface CheckedPageEvent {
 export function checkAppPageEvent(
   name: unknown,
   props: unknown,
-  appId: string | null
+  appId: string | null,
+  pageTest: PageTestGroup | null = null
 ): CheckedPageEvent | null {
   if (
     typeof name !== 'string' ||
@@ -72,6 +80,7 @@ export function checkAppPageEvent(
     kept++
   }
   properties['app_id'] = appId
+  Object.assign(properties, pageTestPropertiesOf(pageTest))
   return { event: `${APP_PAGE_EVENT_PREFIX}${name}`, properties }
 }
 
@@ -101,9 +110,14 @@ export function _resetPageEventLimitsForTest(): void {
   sentThisSession = 0
 }
 
-export function trackAppPageEvent(name: unknown, props: unknown, appId: string | null): boolean {
+export function trackAppPageEvent(
+  name: unknown,
+  props: unknown,
+  appId: string | null,
+  pageTest: PageTestGroup | null = null
+): boolean {
   try {
-    const checked = checkAppPageEvent(name, props, appId)
+    const checked = checkAppPageEvent(name, props, appId, pageTest)
     const now = Date.now()
     if (!checked || appId === null || !isUnderPageLimits(appId, now)) return false
     const sent = mainTelemetry.capture(checked.event, checked.properties)
