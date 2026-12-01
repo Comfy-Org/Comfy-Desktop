@@ -198,7 +198,7 @@ const PARTS: Part[] = [
   one('assetFolders', assetFoldersShown, 'off', OFF_ON),
   one('createLook', createLook, DEFAULT_CREATE_LOOK, CREATE_LOOKS),
   one('createInput', createInput, 'agent', CREATE_INPUTS),
-  one('composerSearch', composerSearch, 'smart', COMPOSER_SEARCHES),
+  one('composerSearch', composerSearch, 'router', COMPOSER_SEARCHES),
   one('agentOpens', agentOpens, 'create', AGENT_OPENS),
   one('agentEntry', agentEntry, 'current', AGENT_ENTRIES),
   one('composer', composerPos, 'bottom', COMPOSER_POSITIONS),

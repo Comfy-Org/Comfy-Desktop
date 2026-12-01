@@ -14,9 +14,9 @@ export const composerSearch = reactive<{ id: ComposerSearch }>({
   id: (() => {
     try {
       const stored = localStorage.getItem(KEY)
-      return stored === 'simple' || stored === 'router' ? stored : 'smart'
+      return stored === 'simple' || stored === 'smart' ? stored : 'router'
     } catch {
-      return 'smart'
+      return 'router'
     }
   })()
 })
