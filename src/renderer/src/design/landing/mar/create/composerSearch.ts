@@ -7,7 +7,7 @@ const KEY = 'comfy.design.mar.composerSearch'
 export const COMPOSER_SEARCHES: { value: ComposerSearch; label: string }[] = [
   { value: 'simple', label: 'Simple' },
   { value: 'smart', label: 'Smart' },
-  { value: 'router', label: 'Smart (router)' }
+  { value: 'router', label: 'Router' }
 ]
 
 export const composerSearch = reactive<{ id: ComposerSearch }>({
