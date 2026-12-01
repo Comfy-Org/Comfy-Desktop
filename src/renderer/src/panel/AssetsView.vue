@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { refDebounced, useLocalStorage, useResizeObserver, useScroll } from '@vueuse/core'
+import {
+  refDebounced,
+  useEventListener,
+  useLocalStorage,
+  useResizeObserver,
+  useScroll
+} from '@vueuse/core'
 import { DropdownMenuRadioGroup, PopoverRoot, PopoverTrigger } from 'reka-ui'
 import {
   Box,
@@ -31,6 +37,7 @@ import MenuRadioItem from '@comfyorg/design-system/menu/MenuRadioItem'
 import MenuSeparator from '@comfyorg/design-system/menu/MenuSeparator'
 import PopoverContent from '@comfyorg/design-system/popover/PopoverContent'
 import BaseInput from '../components/ui/BaseInput.vue'
+import { shortcutBelongsToOverlay } from '../lib/pageShortcuts'
 import ContextMenu from '../components/ContextMenu.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import Tooltip from '../components/ui/Tooltip.vue'
@@ -142,6 +149,23 @@ const sortOrder = useLocalStorage<SortOrder>('comfy.desktop.assets.sort', 'newes
 const showName = useLocalStorage('comfy.desktop.assets.showName', true)
 const showDetails = useLocalStorage('comfy.desktop.assets.showDetails', true)
 const searchOpen = ref(false)
+const searchField = ref<HTMLElement | null>(null)
+const searchShortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ /' : 'Ctrl /'
+
+useEventListener(window, 'keydown', (event: KeyboardEvent) => {
+  if (event.key !== '/' || !(event.metaKey || event.ctrlKey)) return
+  if (shortcutBelongsToOverlay(event)) return
+  event.preventDefault()
+  const field = searchField.value?.querySelector('input')
+  if (field) {
+    field.focus()
+    return
+  }
+  searchOpen.value = true
+  void nextTick(() =>
+    document.querySelector<HTMLInputElement>('[data-testid="assets-search-compact"] input')?.focus()
+  )
+})
 const placePickerOpen = ref(false)
 const toolbarRow = useTemplateRef<HTMLElement>('toolbarRow')
 const toolbarCompactness = ref(0)
@@ -1188,7 +1212,7 @@ function extensionOf(name: string): string {
 <template>
   <div
     ref="scroller"
-    class="flex min-h-0 w-full flex-auto flex-col overflow-y-auto [scrollbar-gutter:stable]"
+    class="scroll-visible flex min-h-0 w-full flex-auto flex-col overflow-y-auto"
     :class="PAGE_SPOTLIGHT_CLASS"
     data-testid="assets-view"
   >
@@ -1382,14 +1406,26 @@ function extensionOf(name: string): string {
               aria-hidden="true"
             />
           </Button>
-          <div v-if="toolbarCompactness < SEARCH_AS_ICON" class="w-[220px] min-w-[150px] shrink">
+          <div
+            v-if="toolbarCompactness < SEARCH_AS_ICON"
+            ref="searchField"
+            class="w-[220px] min-w-[150px] shrink"
+          >
             <BaseInput
               v-model="searchQuery"
-              class="h-8 [&_input]:text-ui"
+              class="h-[34px] [&_input]:text-ui"
               :placeholder="t('assets.search')"
               :aria-label="t('assets.search')"
             >
               <template #leading><Search :size="14" /></template>
+              <template #trailing>
+                <kbd
+                  class="rounded-[5px] bg-accent px-1.5 font-[inherit] text-[11px]/4 text-muted-foreground"
+                  aria-hidden="true"
+                  data-testid="assets-search-shortcut"
+                  >{{ searchShortcut }}</kbd
+                >
+              </template>
             </BaseInput>
           </div>
           <div v-else>
@@ -1409,7 +1445,7 @@ function extensionOf(name: string): string {
               <PopoverContent align="end" :side-offset="6" class="w-64 p-1.5">
                 <BaseInput
                   v-model="searchQuery"
-                  class="h-8 [&_input]:text-ui"
+                  class="h-[34px] [&_input]:text-ui"
                   :placeholder="t('assets.search')"
                   :aria-label="t('assets.search')"
                   data-testid="assets-search-compact"

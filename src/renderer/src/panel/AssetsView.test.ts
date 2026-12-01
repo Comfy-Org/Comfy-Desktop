@@ -715,6 +715,18 @@ describe('AssetsView', () => {
     expect(wrapper.find('[data-testid="assets-empty"]').exists()).toBe(false)
   })
 
+  it('focuses the search with ⌘/ or Ctrl+/, like Apps and Workflows', async () => {
+    page.style.width = '1400px'
+    const wrapper = await mountAssets([asset('b', 'forest.png', 'image')])
+    const search = wrapper.get<HTMLInputElement>('input[placeholder="Search assets"]')
+    expect(wrapper.find('[data-testid="assets-search-shortcut"]').exists()).toBe(true)
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: '/', metaKey: true, bubbles: true }))
+    await flushPromises()
+
+    expect(document.activeElement).toBe(search.element)
+  })
+
   it('keeps an empty page in place while the builds refresh', async () => {
     const wrapper = await mountAssets()
 
