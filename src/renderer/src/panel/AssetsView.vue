@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   refDebounced,
@@ -799,6 +799,7 @@ watch(
 )
 
 function refresh(): void {
+  missingMedia.clear()
   void loadOutputFolders()
   resetCloudPaging()
   if (currentPage.value === 1) {
@@ -1204,6 +1205,12 @@ function noteDuration(asset: AssetSummary, event: Event): void {
   if (!asset.durationSeconds && Number.isFinite(seconds) && seconds > 0) {
     asset.durationSeconds = seconds
   }
+}
+
+const missingMedia = reactive(new Set<string>())
+
+function mediaMissing(asset: GalleryAsset): boolean {
+  return missingMedia.has(cardKey(asset))
 }
 
 function cardImage(asset: AssetSummary): string | null {
@@ -1682,20 +1689,22 @@ function extensionOf(name: string): string {
                 :style="aspectStyle(assetShape(asset))"
               >
                 <img
-                  v-if="cardImage(asset)"
+                  v-if="cardImage(asset) && !mediaMissing(asset)"
                   :src="cardImage(asset) ?? undefined"
                   :alt="asset.name"
                   loading="lazy"
                   class="block size-full transition-transform duration-200 ease-out group-hover:scale-[1.02] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
                   :class="asset.kind === '3d' ? 'object-contain' : 'object-cover'"
+                  @error="missingMedia.add(cardKey(asset))"
                 />
                 <video
-                  v-else-if="asset.previewUrl && asset.kind === 'video'"
+                  v-else-if="asset.previewUrl && asset.kind === 'video' && !mediaMissing(asset)"
                   :src="asset.previewUrl"
                   preload="metadata"
                   muted
                   class="block size-full object-cover transition-transform duration-200 ease-out group-hover:scale-[1.02] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
                   @loadedmetadata="noteDuration(asset, $event)"
+                  @error="missingMedia.add(cardKey(asset))"
                 />
                 <span
                   v-else
@@ -1706,9 +1715,15 @@ function extensionOf(name: string): string {
                   <Box v-else-if="asset.kind === '3d'" :size="40" aria-hidden="true" />
                   <File v-else :size="40" aria-hidden="true" />
                   <span>{{ extensionOf(asset.name) }}</span>
+                  <span
+                    v-if="mediaMissing(asset)"
+                    class="text-[12px]/4 font-normal text-muted-foreground"
+                    data-testid="asset-missing-file"
+                    >{{ t('assets.missingFile') }}</span
+                  >
                 </span>
                 <span
-                  v-if="asset.kind === 'video' && asset.previewUrl"
+                  v-if="asset.kind === 'video' && asset.previewUrl && !mediaMissing(asset)"
                   class="pointer-events-none absolute top-1/2 left-1/2 flex size-10 -translate-1/2 items-center justify-center rounded-full bg-media-overlay text-foreground backdrop-blur-sm"
                   aria-hidden="true"
                   data-testid="asset-play"

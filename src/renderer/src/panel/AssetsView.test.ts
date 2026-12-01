@@ -727,6 +727,31 @@ describe('AssetsView', () => {
     expect(document.activeElement).toBe(search.element)
   })
 
+  it('shows the type placeholder with Missing file when a picture or video is gone, until a refresh', async () => {
+    const gone = 'data:image/png;base64,gone'
+    const wrapper = await mountAssets([
+      asset('a', 'forest.png', 'image', { previewUrl: gone, thumbnailUrl: gone }),
+      asset('b', 'clip.mp4', 'video', { previewUrl: 'data:video/mp4;base64,gone' })
+    ])
+
+    await vi.waitFor(() =>
+      expect(wrapper.findAll('[data-testid="asset-missing-file"]')).toHaveLength(2)
+    )
+    expect(wrapper.find('img[alt="forest.png"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="asset-play"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="asset-missing-file"]').text()).toBe('Missing file')
+
+    listLocalAssets.mockResolvedValue([
+      asset('a', 'forest.png', 'image', {
+        previewUrl:
+          'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+      })
+    ])
+    await wrapper.get('[data-testid="assets-refresh"]').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('img[alt="forest.png"]').exists()).toBe(true))
+    expect(wrapper.find('[data-testid="asset-missing-file"]').exists()).toBe(false)
+  })
+
   it('keeps an empty page in place while the builds refresh', async () => {
     const wrapper = await mountAssets()
 
