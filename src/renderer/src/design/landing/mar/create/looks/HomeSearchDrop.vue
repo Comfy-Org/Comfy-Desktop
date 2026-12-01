@@ -151,13 +151,25 @@ watch(
   width: 100%;
   padding: var(--hsd-pad);
   border-radius: var(--hsd-radius);
-  background: color-mix(in oklch, var(--color-card-background) 96%, transparent);
+  background: color-mix(
+    in oklch,
+    color-mix(in oklch, var(--color-card-background) 80%, black) 94%,
+    transparent
+  );
   box-shadow:
     inset 0 0 0 1px color-mix(in oklch, var(--color-base-foreground) 10%, transparent),
     var(--shadow-popover);
-  backdrop-filter: blur(var(--blur-glass));
+  backdrop-filter: blur(32px) saturate(1.2);
   text-align: left;
   animation: cc-fade 140ms ease both;
+}
+:root[data-ds-theme='light'] .proto-ui.proto-ui.proto-ui .hsd {
+  background: color-mix(
+    in oklch,
+    color-mix(in oklch, var(--color-base-foreground) 3%, var(--color-card-background)) 94%,
+    transparent
+  );
+  backdrop-filter: blur(32px) saturate(1.6);
 }
 :root .proto-ui.proto-ui.proto-ui .hsd .hsd-list {
   padding: 0;

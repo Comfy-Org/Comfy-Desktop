@@ -51,8 +51,6 @@ export type RouterOption =
   | { id: string; kind: 'found'; found: Found }
   | { id: string; kind: 'agent' }
 
-export const TASK_CHIPS = ['Image to video', 'Remove background', 'Upscale', 'Text to image']
-
 const MOCK_RECENT = ['product shot on white marble', 'wan 2.2', 'upscale old family photo']
 const RECENT_CAP = 4
 const TEMPLATE_CAP = 5
