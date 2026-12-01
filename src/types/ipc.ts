@@ -1,5 +1,4 @@
 import type { FirstUseMode } from '../shared/firstUseMode'
-import type { ComfyDesktopOpenInComfy } from './comfyDesktopBridge'
 import type { GpuTier } from '../shared/gpuTier'
 import type { NewWindowDashboardPage } from '../shared/dashboardPages'
 export type { FirstUseMode }
@@ -25,6 +24,7 @@ import type { BetaActivationNotice } from '../main/lib/betaActivationNotice'
 export type { BetaActivationNotice }
 
 import type { KnownSettingKey, KnownSettings } from '../main/settings'
+import type { ComfyDesktopOpenInComfy, ComfyDesktopRun } from './comfyDesktopBridge'
 
 export interface CoachmarkBeakPayload {
   beakFraction: number
@@ -87,6 +87,15 @@ export interface InstallBuildRequest {
   installRoot?: string
 }
 
+export type AgentApp = 'claude' | 'codex'
+
+export interface DeployHandoff {
+  workspace: { id: string; name: string }
+  snapshotPath: string
+}
+
+export type DeployHandoffResult = ({ ok: true } & DeployHandoff) | { ok: false; message: string }
+
 export interface PromoteLocalInstanceResult {
   ok: boolean
   message?: string
@@ -129,12 +138,14 @@ export interface Installation {
   workspaceId?: string
   version?: string
   statusTag?: { style: string; label: string; version?: string; detail?: string }
+  installFailureSaved?: boolean
   seen?: boolean
   listPreview?: string
   launchMode?: string
   launchArgs?: string
   hasConsole?: boolean
   hasOutputFolder?: boolean
+  savesToSharedOutput?: boolean
   installPath?: string
   status?: string
   lastLaunchedAt?: number
@@ -144,7 +155,14 @@ export interface Installation {
 }
 
 export type DashboardPage =
-  'home' | 'apps' | 'assets' | 'chooser' | 'benchmarks' | 'performance-test'
+  | 'home'
+  | 'workflows'
+  | 'apps'
+  | 'assets'
+  | 'chooser'
+  | 'staff-apps'
+  | 'benchmarks'
+  | 'performance-test'
 
 export type AppBadgeStyle = 'crown' | 'chip' | 'label'
 
@@ -172,6 +190,23 @@ export interface AppCard {
   covers: AppCover[]
   badges?: AppBadge[]
   coverPlayback?: 'always'
+}
+
+export type HiddenAppReason = 'off' | 'draft' | 'hub_only' | 'unpublished'
+
+export type HiddenAppPage = 'live' | 'missing' | 'unchecked'
+
+export type HiddenAppOpening = 'draft' | 'hub'
+
+export interface HiddenAppCard extends AppCard {
+  reasons: HiddenAppReason[]
+  page: HiddenAppPage
+  opens?: HiddenAppOpening
+}
+
+export interface HiddenAppsList {
+  apps: HiddenAppCard[]
+  stale?: true
 }
 
 export type AppPageStatus = 'loading' | 'ready' | 'failed'
@@ -239,12 +274,69 @@ export interface AppOutputAction {
   index: number
 }
 
+export interface CatalogWorkflowMedia {
+  url: string
+  kind: 'image' | 'video'
+  width: number | null
+  height: number | null
+}
+
+export type CatalogWorkflowLicense = 'open-source' | 'partner'
+
 export interface CatalogWorkflow {
   id: string
   title: string
   description: string
   thumbnailUrl: string | null
+  canOpenLocal: boolean
+  canOpenCloud: boolean
+  minComfyUIVersion: string | null
+  hubUrl: string
+  longDescription: string | null
+  author: string | null
+  generationType: string | null
+  useCases: string[]
+  models: string[]
+  uses: number | null
+  license: CatalogWorkflowLicense | null
+  publishedAt: string | null
+  media: CatalogWorkflowMedia[]
+  tutorialUrl: string | null
 }
+
+export interface CatalogWorkflowModel {
+  filename: string
+  directory: string
+  sizeBytes: number | null
+}
+
+export interface CatalogWorkflowInput {
+  filename: string
+  sizeBytes: number | null
+}
+
+export interface CatalogWorkflowNeeds {
+  graph: Record<string, unknown> | null
+  models: CatalogWorkflowModel[]
+  inputs: CatalogWorkflowInput[]
+  missingByBuild: Record<string, string[]>
+  missingInputsByBuild: Record<string, string[]>
+}
+
+export type CatalogWorkflowTarget = { where: 'cloud' } | { where: 'local'; build: string }
+
+export type TemplateSearchUnavailableReason =
+  'runtime_unsupported' | 'update_desktop' | 'offline' | 'download_failed' | 'failed'
+
+export type TemplateSearchAvailability =
+  | { kind: 'off' }
+  | { kind: 'idle' }
+  | { kind: 'ready' }
+  | { kind: 'starting' }
+  | { kind: 'no_local_build' }
+  | { kind: 'waiting_for_build' }
+  | { kind: 'downloading'; received: number; total: number }
+  | { kind: 'unavailable'; reason: TemplateSearchUnavailableReason }
 
 export type AssetKind = 'image' | 'video' | 'audio' | '3d'
 
@@ -333,19 +425,6 @@ export interface TemplateSearchResult {
   partnerSwitch: boolean
   partnersShown: boolean
 }
-
-export type TemplateSearchUnavailableReason =
-  'runtime_unsupported' | 'update_desktop' | 'offline' | 'download_failed' | 'failed'
-
-export type TemplateSearchAvailability =
-  | { kind: 'off' }
-  | { kind: 'idle' }
-  | { kind: 'ready' }
-  | { kind: 'starting' }
-  | { kind: 'no_local_build' }
-  | { kind: 'waiting_for_build' }
-  | { kind: 'downloading'; received: number; total: number }
-  | { kind: 'unavailable'; reason: TemplateSearchUnavailableReason }
 
 export interface TemplateSearchMetrics {
   processMs: number
@@ -457,6 +536,7 @@ export interface ComfyArgDef {
   choices?: string[]
   exclusiveGroup?: string
   category: string
+  hidden?: boolean
 }
 
 export interface DetailField {
@@ -513,10 +593,12 @@ export interface ActionDef {
 export interface ConfirmDef {
   title?: string
   message?: string
+  hint?: string
+  note?: string
   confirmLabel?: string
   options?: ConfirmOption[]
   messageDetails?: ModalDetailGroup[]
-  restoreDiff?: SnapshotDiffResult | null
+  restoreDiff?: SnapshotDiffResult | null | Promise<SnapshotDiffResult | null>
 }
 
 export interface ConfirmOption {
@@ -703,6 +785,14 @@ export interface ProgressStep {
   phase: string
   label: string
   weight?: number
+}
+
+export interface InstallFailure {
+  message: string
+  steps: ProgressStep[]
+  failedPhase: string | null
+  log: string
+  at: number
 }
 
 export interface AdoptPromptRequest {
@@ -1345,6 +1435,8 @@ export interface ElectronApi {
   probeInstallation(dirPath: string): Promise<ProbeResult[]>
   trackInstallation(data: Record<string, unknown>): Promise<TrackResult>
   installInstance(installationId: string, express?: boolean): Promise<void>
+  reinstallBuild(installationId: string): Promise<ActionResult>
+  getInstallFailure(installationId: string): Promise<InstallFailure | null>
   updateInstallation(
     installationId: string,
     data: Record<string, unknown>
@@ -1385,9 +1477,26 @@ export interface ElectronApi {
   ): Promise<ComfyDesktopOpenInComfy>
   trashAsset(source: string, assetId: string): Promise<boolean>
   listHomeWorkflows(): Promise<CatalogWorkflow[]>
+  listCatalogWorkflows(): Promise<CatalogWorkflow[]>
+  savedCatalogWorkflows(): Promise<CatalogWorkflow[] | null>
   openCatalogWorkflow(id: string): Promise<boolean>
-  getAppsEnabled(): Promise<boolean>
+  catalogLocalBuildVersions(): Promise<Record<string, string | null>>
+  catalogWorkflowNeeds(id: string): Promise<CatalogWorkflowNeeds | null>
+  launchCatalogWorkflow(
+    id: string,
+    target: CatalogWorkflowTarget,
+    workspaceId: string,
+    options?: { downloadMissing?: boolean }
+  ): Promise<ComfyDesktopOpenInComfy>
+  prepareTemplateSearch(): Promise<void>
+  downloadTemplateSearch(): Promise<void>
+  onTemplateSearchAvailability(
+    callback: (availability: TemplateSearchAvailability) => void
+  ): () => void
   listApps(): Promise<AppCard[]>
+  listHiddenApps(): Promise<HiddenAppsList>
+  openHiddenAppDraft(appId: string): Promise<DraftAppRequest | null>
+  openHiddenAppHubPage(appId: string): Promise<boolean>
   showAppPage(appId: string, placement: AppPagePlacement): Promise<AppPageStatus>
   captureAppPage(): Promise<string | null>
   getAppRuns(): Promise<AppRun[]>
@@ -1400,11 +1509,6 @@ export interface ElectronApi {
   ): () => void
   onAppPageClosed(callback: () => void): () => void
   searchTemplates(query: string, installationId: string): Promise<TemplateSearchResponse>
-  prepareTemplateSearch(): Promise<void>
-  downloadTemplateSearch(): Promise<void>
-  onTemplateSearchAvailability(
-    callback: (availability: TemplateSearchAvailability) => void
-  ): () => void
   openTemplateInBuild(installationId: string, templateId: string): Promise<OpenTemplateOutcome>
   onAppBackToListAsked(callback: (appId: string, stop: DraftClosingStop) => void): () => void
   closeAppPage(appId: string): void
@@ -1547,6 +1651,8 @@ export interface ElectronApi {
     openSettingsPage(page: PlatformSettingsPage, workspaceId: string): Promise<void>
     installBuild(request: InstallBuildRequest): Promise<InstallBuildResult>
     promoteLocalInstance(installationId: string): Promise<PromoteLocalInstanceResult>
+    openAgentApp(app: AgentApp, prompt: string): Promise<boolean>
+    prepareDeployHandoff(installationId: string): Promise<DeployHandoffResult>
   }
 
   checkForUpdate(): Promise<{ available: boolean; version?: string; error?: string }>
@@ -1692,7 +1798,8 @@ export const POPUP_KIND = {
   downloads: 'downloads',
   downloadsFull: 'downloads-full',
   instancePicker: 'instance-picker',
-  globalSettings: 'global-settings'
+  globalSettings: 'global-settings',
+  runs: 'runs'
 } as const
 
 export type TitlePopupKind = (typeof POPUP_KIND)[keyof typeof POPUP_KIND]
@@ -1715,6 +1822,24 @@ export interface TitlePopupMenuItem {
 }
 
 export const OPEN_RUNNING_APP_CHANNEL = 'apps:open-running-app'
+
+export const RUNNING_APP_ITEM = 'running-app:'
+
+export interface TitleBarRun extends ComfyDesktopRun {
+  appId: string
+  lifeId: number
+  appTitle: string
+  picture: string | null
+  buildId: string | null
+  buildName: string | null
+}
+
+export interface TitleBarOpenApp extends RunningApp, TitlePopupMenuApp {}
+
+export interface TitleBarRunOverview {
+  runs: TitleBarRun[]
+  apps: TitleBarOpenApp[]
+}
 
 export interface PopupTheme {
   bg: string

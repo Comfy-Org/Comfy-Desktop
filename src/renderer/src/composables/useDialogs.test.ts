@@ -77,3 +77,75 @@ describe('useDialogs cancel contract', () => {
     await expect(pending).resolves.toBeUndefined()
   })
 })
+
+describe('useDialogs confirm with a restore diff that is still loading', () => {
+  const DIFF = { mode: 'current', baseLabel: 'Current state', diff: {}, empty: true } as never
+
+  function deferred<T>(): {
+    promise: Promise<T>
+    resolve: (v: T) => void
+    reject: (e: Error) => void
+  } {
+    let resolve!: (v: T) => void
+    let reject!: (e: Error) => void
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res
+      reject = rej
+    })
+    return { promise, resolve, reject }
+  }
+
+  beforeEach(() => {
+    const { cancel } = useDialogs()
+    cancel()
+  })
+
+  it('opens at once and shows the diff when it arrives', async () => {
+    const { confirm, state, cancel } = useDialogs()
+    const diff = deferred<typeof DIFF | null>()
+    const result = confirm({ title: 'Restore?', restoreDiff: diff.promise })
+
+    expect(state.open).toBe(true)
+    expect(state.confirm.restoreDiffPending).toBe(true)
+    expect(state.confirm.restoreDiff).toBeNull()
+
+    diff.resolve(DIFF)
+    await diff.promise
+    await Promise.resolve()
+
+    expect(state.confirm.restoreDiffPending).toBe(false)
+    expect(state.confirm.restoreDiff).toEqual(DIFF)
+    cancel()
+    await expect(result).resolves.toBe(false)
+  })
+
+  it('stops waiting without a diff when loading it fails', async () => {
+    const { confirm, state, cancel } = useDialogs()
+    const diff = deferred<typeof DIFF | null>()
+    void confirm({ title: 'Restore?', restoreDiff: diff.promise })
+
+    diff.reject(new Error('pip freeze failed'))
+    await diff.promise.catch(() => undefined)
+    await Promise.resolve()
+
+    expect(state.confirm.restoreDiffPending).toBe(false)
+    expect(state.confirm.restoreDiff).toBeNull()
+    cancel()
+  })
+
+  it('a diff that arrives after the next dialog opened does not land in it', async () => {
+    const { confirm, state, cancel } = useDialogs()
+    const diff = deferred<typeof DIFF | null>()
+    void confirm({ title: 'Restore?', restoreDiff: diff.promise })
+    void confirm({ title: 'Something else' })
+
+    diff.resolve(DIFF)
+    await diff.promise
+    await Promise.resolve()
+
+    expect(state.confirm.title).toBe('Something else')
+    expect(state.confirm.restoreDiff).toBeNull()
+    expect(state.confirm.restoreDiffPending).toBe(false)
+    cancel()
+  })
+})

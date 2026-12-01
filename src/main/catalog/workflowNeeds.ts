@@ -1,0 +1,233 @@
+import { net } from 'electron'
+import type {
+  CatalogWorkflowInput,
+  CatalogWorkflowModel,
+  CatalogWorkflowNeeds
+} from '../../types/ipc'
+import { usableLocalBuilds } from '../apps/localBuild'
+import { missingModelFiles } from '../lib/modelDownloadPaths'
+import {
+  resolveTemplateModelsFromJson,
+  type TemplateModelDownload
+} from '../sources/standalone/templateModels'
+import {
+  INACTIVE_NODE_MODES,
+  missingInputFiles,
+  resolveTemplateInputAssetsFromJson,
+  type TemplateInputAsset
+} from '../sources/standalone/templateInputAssets'
+import { fetchEditorGraph } from './editorGraph'
+import { listedWorkflow } from './workflows'
+
+const SIZE_TIMEOUT_MS = 5000
+const MAX_SIZE_LOOKUPS = 24
+const MAX_SIZE_HOPS = 3
+const LINKED_SIZE = 'x-linked-size'
+const FAILED_SIZE_RETRY_MS = 5 * 60_000
+
+const sizes = new Map<string, Promise<number | null>>()
+
+function byteCount(value: string | undefined): number | null {
+  if (value === undefined || !/^\d{1,15}$/.test(value)) return null
+  const count = Number(value)
+  return count > 0 ? count : null
+}
+
+function header(headers: Record<string, string | string[]>, wanted: string): string | undefined {
+  const name = Object.keys(headers).find((key) => key.toLowerCase() === wanted)
+  const value = name === undefined ? undefined : headers[name]
+  return Array.isArray(value) ? value[0] : value
+}
+
+function staysOnHost(from: string, to: string): boolean {
+  try {
+    return new URL(to).origin === new URL(from).origin
+  } catch {
+    return false
+  }
+}
+
+function lookUpSize(url: string): Promise<number | null> {
+  return new Promise((resolve) => {
+    let request: Electron.ClientRequest | null = null
+    let hopsLeft = MAX_SIZE_HOPS
+    const answer = (bytes: number | null): void => {
+      clearTimeout(timer)
+      resolve(bytes)
+      request?.abort()
+    }
+    const timer = setTimeout(() => answer(null), SIZE_TIMEOUT_MS)
+    try {
+      request = net.request({ url, method: 'HEAD', credentials: 'omit', redirect: 'manual' })
+      const asked = request
+      asked.on('redirect', (_status, _method, redirectUrl, headers) => {
+        const linked = byteCount(header(headers, LINKED_SIZE))
+        hopsLeft -= 1
+        if (linked !== null || hopsLeft < 0 || !staysOnHost(url, redirectUrl)) answer(linked)
+        else asked.followRedirect()
+      })
+      asked.on('response', (response) => {
+        const ok = response.statusCode >= 200 && response.statusCode < 300
+        answer(
+          byteCount(header(response.headers, LINKED_SIZE)) ??
+            (ok ? byteCount(header(response.headers, 'content-length')) : null)
+        )
+      })
+      asked.on('error', () => answer(null))
+      asked.end()
+    } catch {
+      answer(null)
+    }
+  })
+}
+
+function sizeOf(url: string): Promise<number | null> {
+  const known = sizes.get(url)
+  if (known) return known
+  const size = lookUpSize(url)
+  sizes.set(url, size)
+  void size.then((bytes) => {
+    if (bytes !== null) return
+    const forget = setTimeout(() => {
+      if (sizes.get(url) === size) sizes.delete(url)
+    }, FAILED_SIZE_RETRY_MS)
+    forget.unref?.()
+  })
+  return size
+}
+
+type JsonRecord = Record<string, unknown>
+
+function isRecord(value: unknown): value is JsonRecord {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function selectedNames(node: JsonRecord): Set<string> {
+  const values = Array.isArray(node.widgets_values)
+    ? node.widgets_values
+    : isRecord(node.widgets_values)
+      ? Object.values(node.widgets_values)
+      : []
+  return new Set(
+    values.filter((value): value is string => typeof value === 'string' && value.trim() !== '')
+  )
+}
+
+function declaredModels(holder: unknown): (JsonRecord & { name: string })[] {
+  const models = isRecord(holder) ? holder.models : undefined
+  return Array.isArray(models)
+    ? models.filter(
+        (model): model is JsonRecord & { name: string } =>
+          isRecord(model) && typeof model.name === 'string'
+      )
+    : []
+}
+
+function activeNodes(graph: JsonRecord): JsonRecord[] {
+  const subgraphs = isRecord(graph.definitions) ? graph.definitions.subgraphs : undefined
+  return [graph, ...(Array.isArray(subgraphs) ? subgraphs : [])]
+    .flatMap((holder) => (isRecord(holder) && Array.isArray(holder.nodes) ? holder.nodes : []))
+    .filter((node): node is JsonRecord => isRecord(node))
+    .filter((node) => !INACTIVE_NODE_MODES.has(node.mode))
+}
+
+export function catalogWorkflowModels(graph: JsonRecord): TemplateModelDownload[] {
+  const nodes = activeNodes(graph)
+  const onNodes = nodes.flatMap((node) => {
+    const selected = selectedNames(node)
+    return declaredModels(node.properties).filter(({ name }) => selected.has(name))
+  })
+  const everySelected = new Set(nodes.flatMap((node) => [...selectedNames(node)]))
+  const onGraph = declaredModels(graph).filter(({ name }) => everySelected.has(name))
+  return resolveTemplateModelsFromJson({ models: [...onNodes, ...onGraph] })
+}
+
+export function catalogWorkflowInputs(graph: JsonRecord): TemplateInputAsset[] {
+  return resolveTemplateInputAssetsFromJson(graph)
+}
+
+export async function knownDownloadBytes(files: readonly { url: string }[]): Promise<number> {
+  const known = await Promise.all(files.slice(0, MAX_SIZE_LOOKUPS).map(({ url }) => sizeOf(url)))
+  return known.reduce<number>((total, bytes) => total + (bytes ?? 0), 0)
+}
+
+export function modelKey({ directory, filename }: { directory: string; filename: string }): string {
+  return `${directory}/${filename}`
+}
+
+async function describeModels(models: TemplateModelDownload[]): Promise<CatalogWorkflowModel[]> {
+  return Promise.all(
+    models.map(async ({ filename, directory, url }, index) => ({
+      filename,
+      directory,
+      sizeBytes: index < MAX_SIZE_LOOKUPS ? await sizeOf(url) : null
+    }))
+  )
+}
+
+async function describeInputs(inputs: TemplateInputAsset[]): Promise<CatalogWorkflowInput[]> {
+  return Promise.all(
+    inputs.map(async ({ filename, url }, index) => ({
+      filename,
+      sizeBytes: index < MAX_SIZE_LOOKUPS ? await sizeOf(url) : null
+    }))
+  )
+}
+
+interface MissingByBuild {
+  models: Record<string, string[]>
+  inputs: Record<string, string[]>
+}
+
+async function missingByBuild(
+  models: TemplateModelDownload[],
+  inputs: TemplateInputAsset[]
+): Promise<MissingByBuild> {
+  const builds = await usableLocalBuilds()
+  const entries = await Promise.all(
+    builds.map(async (build) => {
+      const [lackedModels, lackedInputs] = await Promise.all([
+        missingModelFiles(build.id, models),
+        missingInputFiles(build.id, inputs)
+      ])
+      return {
+        id: build.id,
+        models: lackedModels.map(modelKey),
+        inputs: lackedInputs?.map(({ filename }) => filename)
+      }
+    })
+  )
+  return {
+    models: Object.fromEntries(entries.map(({ id, models }) => [id, models])),
+    inputs: Object.fromEntries(
+      entries.flatMap(({ id, inputs }) => (inputs ? [[id, inputs] as const] : []))
+    )
+  }
+}
+
+export async function catalogWorkflowNeeds(id: unknown): Promise<CatalogWorkflowNeeds | null> {
+  const workflow = typeof id === 'string' ? listedWorkflow(id) : undefined
+  if (!workflow) return null
+  if (!workflow.editorGraphUrl) {
+    return { graph: null, models: [], inputs: [], missingByBuild: {}, missingInputsByBuild: {} }
+  }
+  const graph = await fetchEditorGraph(workflow.editorGraphUrl)
+  const models = catalogWorkflowModels(graph)
+  const inputs = catalogWorkflowInputs(graph)
+  const [describedModels, describedInputs, missing] = await Promise.all([
+    describeModels(models),
+    describeInputs(inputs),
+    missingByBuild(models, inputs)
+  ])
+  return {
+    graph,
+    models: describedModels,
+    inputs: describedInputs,
+    missingByBuild: missing.models,
+    missingInputsByBuild: missing.inputs
+  }
+}
+
+export function _forgetModelSizesForTest(): void {
+  sizes.clear()
+}

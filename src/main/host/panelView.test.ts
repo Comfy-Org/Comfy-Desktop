@@ -214,6 +214,9 @@ describe('comfy-window:navigate-panel', () => {
   it.each([
     ['chooser', 'comfy', 'benchmarks'],
     ['assets', 'comfy', 'benchmarks'],
+    ['workflows', 'comfy', 'benchmarks'],
+    ['apps', 'comfy', 'benchmarks'],
+    ['staff-apps', 'comfy', 'benchmarks'],
     ['benchmarks', 'benchmarks', 'comfy'],
     ['performance-test', 'performance-test', 'comfy']
   ] as const)('opens %s in a dashboard window', (page, panel, startingPanel) => {

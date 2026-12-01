@@ -243,6 +243,12 @@ export interface ComfyDesktopLocalModel {
   url: string
   folder: string
   name: string
+  /**
+   * The page's own key for the run that asks, up to 100 letters, digits,
+   * `.`, `_`, `:` or `-`. `cancelLocalDownload` gives up only the downloads
+   * asked with the same key. A download asked without one cannot be given up.
+   */
+  run?: string
 }
 
 export interface ComfyDesktopLocalDownload {
@@ -254,7 +260,21 @@ export interface ComfyDesktopLocalDownload {
  * A model download's progress (`type: 'download'`, with `name`, `done` and
  * `total` bytes in `data`), or one ComfyUI socket message about a run the page
  * started (`execution_start`, `executing`, `progress`, `progress_state`,
- * `execution_success`, `execution_error`, `execution_interrupted`).
+ * `execution_success`, `execution_error`, `execution_interrupted`), or
+ * `run_failed` from Desktop itself, with `prompt_id` and `reason` in `data`.
+ * Desktop sends `run_failed` when it loses a run the page started: the ComfyUI
+ * closed or restarted, or no longer has the run after Desktop connects to it
+ * again. A run taken out of ComfyUI's queue while Desktop is connected gets
+ * none, so a page also looks for its run in the queue and the history.
+ * `run_failed` goes to every open app page, so a page acts only on a
+ * `prompt_id` it started. Desktop builds that predate it never send it.
+ * `reason` is one of these; read any other as `unknown`:
+ *
+ * - `comfyui_crashed`: the ComfyUI process ended with an error, and Desktop did
+ *   not stop it.
+ * - `comfyui_stopped`: the ComfyUI was stopped or restarted, by Desktop or by
+ *   itself, or it closed with no error.
+ * - `unknown`: Desktop cannot tell, as when the ComfyUI runs on without the run.
  */
 export interface ComfyDesktopLocalEvent {
   type: string
@@ -302,6 +322,29 @@ export interface ComfyDesktopLocalBuild {
   busyWith?: { appId: string; title?: string }
 }
 
+/** Facts about this computer, for a page to use before a run. */
+export interface ComfyDesktopMachine {
+  /** The operating system: `win32` (Windows), `darwin` (macOS) or `linux`. */
+  platform: 'win32' | 'darwin' | 'linux'
+  /**
+   * The memory of one graphics card in gigabytes, rounded to a whole number:
+   * the card with the most memory, among the cards of the vendor Desktop
+   * detects (NVIDIA, else AMD, else Intel) when it detects one. A build can use
+   * another card. It is what the system reports, which can be more or less
+   * than the card has. `0` is less than half a gigabyte. Absent when Desktop
+   * cannot read it, as on Apple silicon Macs, where the GPU shares the memory
+   * of the computer, and on Windows when the number is 4095 MB, which larger
+   * cards report too. Absent with `noGpu`.
+   */
+  gpuMemoryGb?: number
+  /**
+   * True when Desktop read the display adapters and each one is a virtual
+   * machine's, so there is no GPU. Absent otherwise, also when Desktop cannot
+   * tell, and always on macOS.
+   */
+  noGpu?: true
+}
+
 /**
  * A ComfyUI on this computer, run by Desktop, for a Comfy page hosted in
  * Desktop's Apps view. Desktop exposes it to that page as
@@ -318,6 +361,19 @@ export interface ComfyDesktopHostedLocalBridge {
   localFetch(request: ComfyDesktopLocalRequest): Promise<ComfyDesktopLocalAnswer>
   /** Downloads into the models folder of the build `getLocal` named, running, stopped or still installing, and resolves when the file is there. A build that keeps its models inside its own folder gets them once its install finishes. */
   localDownload(model: ComfyDesktopLocalModel): Promise<ComfyDesktopLocalDownload>
+  /**
+   * Gives up the `localDownload` calls of `model` that the page asked with the
+   * same `run` key and that have not ended, as when the person cancels that
+   * run. Only calls from the page now loaded count, not those of an earlier
+   * page in the same view. Each such call resolves at once as `cancelled`,
+   * also while it waits for the first build's install. Desktop pauses the
+   * download and keeps the part already saved, unless another run or window
+   * still waits for the same file; a later `localDownload` of it resumes it,
+   * and the person can remove it in Downloads. Resolves false when there is
+   * no such call or `model` has no `run`. Absent on Desktop builds that
+   * predate it.
+   */
+  cancelLocalDownload?(model: ComfyDesktopLocalModel): Promise<boolean>
   onLocalEvent(callback: (event: ComfyDesktopLocalEvent) => void): () => void
   /**
    * Opens the workflow in a ComfyUI window in Desktop, starting the build or
@@ -334,11 +390,75 @@ export interface ComfyDesktopHostedLocalBridge {
    * that predate it.
    */
   onLocalBuildsChanged?(callback: (builds: ComfyDesktopLocalBuild[]) => void): () => void
+  /**
+   * Facts about this computer. Desktop reads the GPU once per session and
+   * waits at most 5 seconds for the asynchronous part of that read; after that
+   * the answer has the platform alone. A driver tool that the read waits for
+   * synchronously, such as `nvidia-smi`, can make the answer later. Rejects
+   * when the page is not in the Apps view. Absent on Desktop builds that
+   * predate it.
+   */
+  machine?(): Promise<ComfyDesktopMachine>
+}
+
+/**
+ * One run of a Comfy page hosted in Desktop's Apps view, as Desktop's run
+ * overview in the title bar lists it. Desktop never orders runs: a run waits
+ * only in the queue of the place it runs, Comfy Cloud or the page's ComfyUI
+ * build on this computer.
+ */
+export interface ComfyDesktopRun {
+  /**
+   * Stays the same for the life of the run on that page. At most 128
+   * characters, with no spaces at either end: Desktop skips a run with any
+   * other id, so `onStopRequested` always gets back the exact id the page sent.
+   */
+  id: string
+  /** `cloud` for Comfy Cloud, `local` for the page's ComfyUI build on this computer. */
+  where: 'cloud' | 'local'
+  /**
+   * `stopped` for a run the person stopped, from Desktop or on the page.
+   * Desktop shows it as Stopped, not as failed, and ignores its `step`.
+   */
+  state: 'queued' | 'running' | 'done' | 'failed' | 'stopped'
+  /**
+   * What the run does now, short and in the page's language, such as
+   * `Swapping the face`. For `failed`, why it failed, such as `Not enough GPU memory`.
+   */
+  step?: string
+  /** The step's number, from 1, while `running`. */
+  stepIndex?: number
+  /** How many steps the run has, while `running`. Send it with `stepIndex`; Desktop ignores one without the other. */
+  stepCount?: number
+  /** From 0 to 1, while `running`. */
+  progress?: number
+  /**
+   * How many queued runs wait ahead of it in its place's queue, while `queued`.
+   * A run that is going now does not count, so the next run to start has 0.
+   */
+  ahead?: number
+  /** When it started, in milliseconds since the epoch. */
+  startedAt?: number
+  /** When it ended, in milliseconds since the epoch, once `done`, `failed` or `stopped`. */
+  endedAt?: number
+  /**
+   * True while the page can stop it, `queued` or `running`. Desktop shows Stop
+   * for it in the run overview and calls the page's `onStopRequested` callback.
+   */
+  canStop?: boolean
 }
 
 /** Whether a Comfy page hosted in Desktop's Apps view has a run going. */
 export interface ComfyDesktopRunState {
   running: boolean
+  /**
+   * Each run the page has, newest first: the ones going and the ones that
+   * ended and are still on the page. Desktop keeps the first 20. Desktop
+   * builds that predate the run overview ignore it. Once a page has sent
+   * `runs`, a report without it clears the page's list. Send plain data
+   * only: a list Desktop cannot copy counts as an empty one.
+   */
+  runs?: ComfyDesktopRun[]
 }
 
 /**
@@ -357,8 +477,22 @@ export interface ComfyDesktopHostedRunsBridge {
    * the last one finishes, fails or is cancelled. Once a page calls this,
    * Desktop uses only these reports for that page. Pages that never call it
    * are followed through their run progress toast (`.cs-toasts .cs-toast`).
+   * Send `runs` with every report, and report again whenever a run's state,
+   * step or progress changes, so the run overview stays current.
    */
   reportRun(state: ComfyDesktopRunState): void
+  /**
+   * Calls back with a run's `id` when the person presses Stop for it in
+   * Desktop's run overview. Stop it as the page's own Stop does, then report
+   * again. Desktop asks only for runs reported with `canStop: true`, and shows
+   * the run as stopping until it ends or leaves the list. Once the stop is
+   * under way, report the run without `canStop`, and once it has ended, with
+   * `state: 'stopped'`. If the run still has
+   * `canStop` 5 seconds after the press, or gets it back later, Desktop says
+   * it did not stop and offers Stop again. Returns a function that stops the
+   * callbacks. Absent on Desktop builds before it.
+   */
+  onStopRequested?(callback: (runId: string) => void): () => void
 }
 
 /**
@@ -632,6 +766,12 @@ export interface ComfyDesktop2Bridge {
   pauseDownload?: (url: string) => Promise<boolean>
   resumeDownload?: (url: string) => Promise<boolean>
   cancelDownload?: (url: string) => Promise<boolean>
+  /** Live model jobs (pending, downloading or paused) for the caller's installation,
+   *  in the `onDownloadProgress` shape; the caller then receives later events for
+   *  those jobs, not for jobs started afterwards by Desktop or another view.
+   *  Register `onDownloadProgress` first: earlier events are not replayed.
+   *  Absent on Desktop builds predating it. */
+  listModelDownloads?: () => Promise<ComfyDownloadProgress[]>
   onDownloadProgress?: (callback: (data: ComfyDownloadProgress) => void) => () => void
   reportTheme?: (bg: string, text: string) => void
   /** Tells Desktop whether the hosted frontend is waiting on the user, such as an agent
