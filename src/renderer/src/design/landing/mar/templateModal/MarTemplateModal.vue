@@ -1673,7 +1673,11 @@ const full = computed(() => can.value.onboarding)
                   {{ aboutOpen ? 'Less' : 'More' }}
                 </button>
               </div>
-              <TplNeedsChips v-if="leanInputs && inputs.length" :inputs="inputs" />
+              <TplNeedsChips
+                v-if="leanInputs && inputs.length"
+                class="mar-tpl-needs-sec"
+                :inputs="inputs"
+              />
             </section>
 
             <TplCarriedPrompt v-if="!saved && carriedFor('template', template?.id)" />
