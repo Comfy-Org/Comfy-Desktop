@@ -6,7 +6,7 @@ import { match } from '../search/match'
 import { fmtGb, totalGb } from '../templateModal/templateData'
 import { inputsFor } from '../templateModal/tplInputs'
 import { readiness, starterOf, type Starter } from './createStarters'
-import { searchableApps } from './smartSearch'
+import { ownWorkflows, searchableApps, type Found } from './smartSearch'
 import { agentEntry } from './agentEntry'
 
 export const ROUTER_DELAY_MS = 120
@@ -38,6 +38,7 @@ export interface Route {
 export interface RouterAnswer {
   query: string
   route: Route | null
+  workflows: Found[]
   templates: RouterHit[]
   apps: RouterHit[]
   agent: boolean
@@ -46,6 +47,7 @@ export interface RouterAnswer {
 export type RouterOption =
   | { id: string; kind: 'best'; route: Route }
   | { id: string; kind: 'hit'; hit: RouterHit }
+  | { id: string; kind: 'found'; found: Found }
   | { id: string; kind: 'agent' }
 
 export const TASK_CHIPS = ['Image to video', 'Remove background', 'Upscale', 'Text to image']
@@ -75,6 +77,7 @@ const STOP = new Set(
 const ALIASES: [RegExp, string][] = [
   [/\bbg\b/g, 'background'],
   [/\b(i2v|img2vid)\b/g, 'image to video'],
+  [/\b(i2i|img2img)\b/g, 'image to image'],
   [/\b(t2i|txt2img)\b/g, 'text to image'],
   [/\b(t2v|txt2vid)\b/g, 'text to video'],
   [/\b(tts)\b/g, 'text to speech']
@@ -90,6 +93,12 @@ interface Intent {
 const titled = (re: RegExp) => (w: HubWorkflow) => re.test(w.title)
 
 const INTENTS: Intent[] = [
+  {
+    id: 'image-to-image',
+    test: /\b(image|photo|picture) (to|into) (an? )?(image|photo|picture)\b/,
+    fits: (w) => w.useCase === 'Image editing' && w.media === 'image',
+    apps: /\b(edit|retouch|relight|restyle)\w*\b/i
+  },
   {
     id: 'image-to-video',
     test: /\b(image|photo|picture|still|pic)s? (to|into) vid|\banimat(e|ed|ion)? (my|this|a|an|the)? ?(photo|image|picture)|\bbring .* to life/,
@@ -354,18 +363,21 @@ export function route(raw: string): RouterAnswer {
     best = { kind: 'open', hit: namedApps[0] }
 
   const pickedId = best?.hit.id
-  const templates = uniqueBy(prompt ? [...fromIntent, ...named] : [...named, ...fromIntent])
+  const templates = uniqueBy([...fromIntent, ...named])
     .filter((h) => h.id !== pickedId)
     .slice(0, TEMPLATE_CAP)
   const apps = uniqueBy([...namedApps, ...appsFromIntent])
     .filter((h) => h.id !== pickedId)
     .slice(0, APP_CAP)
+  const workflows = ownWorkflows(raw).filter((f) => lexical(q, f.name, '') > 0)
+  const matched = !!best || !!templates.length || !!apps.length || !!workflows.length
   return {
     query: q.raw,
     route: best,
+    workflows,
     templates,
     apps,
-    agent: !best && agentFallsBack()
+    agent: !matched && agentFallsBack()
   }
 }
 
@@ -378,8 +390,13 @@ export function routerOptions(answer: RouterAnswer): RouterOption[] {
     kind: 'hit',
     hit
   }))
+  const own = answer.workflows.map((found): RouterOption => ({
+    id: found.id,
+    kind: 'found',
+    found
+  }))
   const agent: RouterOption[] = answer.agent ? [{ id: 'agent', kind: 'agent' }] : []
-  return [...best, ...agent, ...hits]
+  return [...best, ...agent, ...own, ...hits]
 }
 
 export const routeLine = (r: Route): string =>

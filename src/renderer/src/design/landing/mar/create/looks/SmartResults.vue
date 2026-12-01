@@ -1,35 +1,22 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch, type Component } from 'vue'
-import {
-  CircleDollarSign,
-  Download,
-  Gauge,
-  HardDrive,
-  LayoutGrid,
-  Paperclip,
-  Plus,
-  Star
-} from 'lucide-vue-next'
-import WorkflowCover from '../../brand/WorkflowCover.vue'
+import { computed, nextTick, ref, watch } from 'vue'
+import { LayoutGrid, Plus } from 'lucide-vue-next'
 import Button from '../../../ui/Button.vue'
-import MarStatus from '../../pages/MarStatus.vue'
 import { exploreStart } from '../../explore/exploreStart'
 import { go } from '../../../useProto'
 import { closeCreate, startBlank } from '../createScreen'
 import {
   agentLeads,
-  chipsOf,
   needsSignIn,
-  resultsTitle,
-  verticalNeighbour,
-  type ChipTone,
+  templateMeta,
   type Found,
   type SmartAnswer,
   type SmartOption,
   type TemplateCard
 } from '../smartSearch'
-import { playIn, reducedMotion, stopIn } from './lookKitB'
+import { acrossStep, linesOf, rowItem, rowsOf, rowStep, type ResultRow } from '../resultRows'
 import SmartAgentRow from './SmartAgentRow.vue'
+import ResultRows from './ResultRows.vue'
 import { agentEntry, agentInResults } from '../agentEntry'
 
 const { answer, options, active, listId } = defineProps<{
@@ -40,44 +27,58 @@ const { answer, options, active, listId } = defineProps<{
 }>()
 const emit = defineEmits<{ pick: [option: SmartOption]; hover: [index: number] }>()
 
-const ICONS: Record<ChipTone, Component> = {
-  partner: CircleDollarSign,
-  best: Star,
-  download: Download,
-  size: HardDrive,
-  input: Paperclip,
-  strong: Gauge,
-  good: Gauge,
-  weak: Gauge
-}
 const list = ref<HTMLElement>()
 const optionId = (i: number): string => `${listId}-${i}`
 const indexOf = (id: string): number => options.findIndex((o) => o.id === id)
-const cardOption = (card: TemplateCard): SmartOption => ({
-  id: card.key,
-  kind: 'template',
-  card
-})
-const foundOption = (found: Found): SmartOption => ({ id: found.id, kind: 'found', found })
+const slideId = (id: string): string => optionId(indexOf(id))
+const activeId = computed(() => options[active]?.id ?? '')
 const agentIndex = computed(() => indexOf('agent'))
 const nothing = computed(() => !answer.cards.length && !answer.alsoTry.length)
-const title = computed(() => resultsTitle(answer))
 const lead = computed(() => agentLeads(answer))
 const agentOption: SmartOption = { id: 'agent', kind: 'agent' }
-const quick = computed(() =>
-  [
-    { id: 'workflows', name: 'Your workflows', hits: answer.workflows },
-    { id: 'apps', name: 'Apps', hits: answer.apps }
-  ].filter((g) => g.hits.length)
+
+const foundItem = (f: Found) =>
+  rowItem(
+    {
+      id: f.id,
+      label: f.name,
+      does: f.app?.blurb || f.meta,
+      src: f.image
+    },
+    () => emit('pick', { id: f.id, kind: 'found', found: f })
+  )
+
+const cardItem = (card: TemplateCard) =>
+  rowItem(
+    {
+      id: card.key,
+      label: card.title,
+      does: needsSignIn(card) ? 'Sign in to use' : templateMeta(card.starter, '').meta,
+      src: card.starter.poster
+    },
+    () => emit('pick', { id: card.key, kind: 'template', card })
+  )
+
+const rows = computed<ResultRow[]>(() =>
+  rowsOf({
+    workflows: answer.workflows.map(foundItem),
+    templates: [...answer.cards, ...answer.alsoTry].map(cardItem),
+    apps: answer.apps.map(foundItem)
+  })
+)
+const upper = computed(() => rows.value.filter((r) => r.id !== 'apps'))
+const lower = computed(() => rows.value.filter((r) => r.id === 'apps'))
+const agentBetween = computed(
+  () => !lead.value && agentInResults() && rows.value.some((r) => r.id === 'templates')
 )
 const agentFallback = computed(
-  () => agentEntry.id === 'fallback' && !answer.cards.length && !quick.value.length
+  () => agentEntry.id === 'fallback' && !answer.cards.length && !rows.value.length
 )
-const groups = computed(() =>
-  [
-    { id: 'templates', name: title.value, cards: answer.cards, weak: false },
-    { id: 'also', name: 'Also try', cards: answer.alsoTry, weak: true }
-  ].filter((g) => g.cards.length)
+const lines = computed(() =>
+  linesOf(
+    options.map((o) => o.id),
+    rows.value
+  )
 )
 const status = computed(() =>
   nothing.value
@@ -98,33 +99,38 @@ function onPointer(e: PointerEvent, i: number): void {
   emit('hover', i)
 }
 
-function enter(e: PointerEvent, i: number): void {
-  onPointer(e, i)
-  if (!reducedMotion()) playIn(e.currentTarget)
+function hoverCard(id: string): void {
+  const i = indexOf(id)
+  if (i >= 0) emit('hover', i)
 }
 
 function verticalTarget(step: 1 | -1): number | null {
-  const boxes = [...(list.value?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])].map(
-    (el) => el.getBoundingClientRect()
-  )
-  return verticalNeighbour(boxes, active, step)
+  const id = rowStep(lines.value, activeId.value, step)
+  return id === null ? null : indexOf(id)
+}
+
+function acrossTarget(step: 1 | -1): number | null {
+  const id = acrossStep(lines.value, activeId.value, step)
+  return id === null ? null : indexOf(id)
 }
 
 function revealActive(): void {
   void nextTick(() =>
-    list.value?.querySelector(`[data-i="${active}"]`)?.scrollIntoView({ block: 'nearest' })
+    list.value
+      ?.querySelector(`[id="${optionId(active)}"]`)
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   )
 }
 
 watch(() => active, revealActive)
 
-defineExpose({ verticalTarget, revealActive })
+defineExpose({ verticalTarget, acrossTarget, revealActive })
 </script>
 
 <template>
   <div
     class="v15-starts"
-    :class="[lead && 'is-agent-first', nothing && 'is-none']"
+    :class="[lead && 'is-agent-first', nothing && !rows.length && 'is-none']"
     @mousedown.prevent
   >
     <p class="sr-only" aria-live="polite">{{ status }}</p>
@@ -135,12 +141,10 @@ defineExpose({ verticalTarget, revealActive })
         Describe it to the Agent
       </button>
     </p>
-    <div :id="listId" ref="list" role="listbox" class="contents" :aria-label="title">
+    <div :id="listId" ref="list" class="contents" aria-label="Results">
       <SmartAgentRow
         v-if="lead"
         :id="optionId(agentIndex)"
-        role="option"
-        :aria-selected="active === agentIndex"
         :data-i="agentIndex"
         :query="answer.query"
         :at="active === agentIndex"
@@ -148,112 +152,32 @@ defineExpose({ verticalTarget, revealActive })
         @pointermove="onPointer($event, agentIndex)"
         @click="emit('pick', agentOption)"
       />
-      <section
-        v-for="g in quick"
-        :key="g.id"
-        class="v15-section"
-        role="group"
-        :aria-labelledby="`${listId}-${g.id}`"
-      >
-        <div class="mar-sec hsh" role="presentation">
-          <h2 :id="`${listId}-${g.id}`">{{ g.name }}</h2>
-        </div>
-        <div class="v15-list">
-          <div
-            v-for="f in g.hits"
-            :id="optionId(indexOf(f.id))"
-            :key="f.id"
-            role="option"
-            :aria-selected="active === indexOf(f.id)"
-            :data-i="indexOf(f.id)"
-            class="v15-item cursor-pointer"
-            :class="active === indexOf(f.id) && 'is-at'"
-            @pointermove="onPointer($event, indexOf(f.id))"
-            @click="emit('pick', foundOption(f))"
-          >
-            <span class="v15-thumb">
-              <img v-if="f.image" :src="f.image" alt="" loading="lazy" />
-              <WorkflowCover v-else :name="f.name" />
-            </span>
-            <span class="v15-file">{{ f.name }}</span>
-            <span class="v15-build">{{ f.kind === 'app' ? 'App' : 'Workflow' }}</span>
-            <span class="v15-when">{{ f.meta }}</span>
-          </div>
-        </div>
-      </section>
-
-      <section
-        v-for="g in groups"
-        :key="g.id"
-        class="v15-section"
-        role="group"
-        :aria-labelledby="`${listId}-${g.id}`"
-      >
-        <div class="mar-sec hsh" role="presentation">
-          <h2 :id="`${listId}-${g.id}`">{{ g.name }}</h2>
-        </div>
-        <div class="v15-row grid-cols-4!">
-          <div
-            v-for="card in g.cards"
-            :id="optionId(indexOf(card.key))"
-            :key="card.key"
-            role="option"
-            :aria-selected="active === indexOf(card.key)"
-            :data-i="indexOf(card.key)"
-            class="v15-card cursor-pointer"
-            :class="[active === indexOf(card.key) && 'is-at', g.weak && 'opacity-60']"
-            @pointerenter="enter($event, indexOf(card.key))"
-            @pointermove="onPointer($event, indexOf(card.key))"
-            @pointerleave="stopIn($event.currentTarget)"
-            @click="emit('pick', cardOption(card))"
-          >
-            <span class="v15-pic">
-              <img
-                :src="card.starter.poster"
-                alt=""
-                loading="lazy"
-                :class="g.weak && 'grayscale'"
-              />
-              <video
-                v-if="card.starter.clip && !g.weak"
-                :src="card.starter.clip"
-                :poster="card.starter.poster"
-                muted
-                loop
-                playsinline
-                preload="none"
-              />
-            </span>
-            <span class="v15-text">
-              <span class="v15-name" :title="card.title">{{ card.title }}</span>
-              <span class="v15-meta">{{ needsSignIn(card) ? 'Sign in to use' : card.family }}</span>
-            </span>
-            <span class="flex flex-wrap gap-1.5 px-0.5">
-              <MarStatus
-                v-for="c in chipsOf(card)"
-                :key="c.label"
-                status="stopped"
-                :icon="ICONS[c.tone]"
-                :label="c.label"
-              />
-            </span>
-          </div>
-        </div>
-        <SmartAgentRow
-          v-if="g.id === 'templates' && !lead && agentInResults()"
-          :id="optionId(agentIndex)"
-          role="option"
-          class="mt-4"
-          :aria-selected="active === agentIndex"
-          :data-i="agentIndex"
-          :query="answer.query"
-          :at="active === agentIndex"
-          @pointermove="onPointer($event, agentIndex)"
-          @click="emit('pick', agentOption)"
-        />
-      </section>
+      <ResultRows
+        :rows="upper"
+        :active="activeId"
+        :query="answer.query"
+        :slide-id="slideId"
+        @hover="hoverCard"
+      />
+      <SmartAgentRow
+        v-if="agentBetween"
+        :id="optionId(agentIndex)"
+        class="smart-agent-between"
+        :data-i="agentIndex"
+        :query="answer.query"
+        :at="active === agentIndex"
+        @pointermove="onPointer($event, agentIndex)"
+        @click="emit('pick', agentOption)"
+      />
+      <ResultRows
+        :rows="lower"
+        :active="activeId"
+        :query="answer.query"
+        :slide-id="slideId"
+        @hover="hoverCard"
+      />
     </div>
-    <div v-if="nothing" class="v15-ways">
+    <div v-if="nothing && !rows.length" class="v15-ways">
       <Button variant="ghost" size="sm" @click="startBlank"
         ><Plus :size="14" />Start with a blank canvas</Button
       >
@@ -268,6 +192,9 @@ defineExpose({ verticalTarget, revealActive })
 :root .proto-ui.proto-ui.proto-ui .v15-starts.is-agent-first {
   gap: 24px;
   margin-top: 16px;
+}
+:root .proto-ui.proto-ui.proto-ui .v15-starts .smart-agent-between {
+  margin-top: -24px;
 }
 :root .proto-ui.proto-ui.proto-ui .v15-starts.is-none {
   width: min(640px, 100%);

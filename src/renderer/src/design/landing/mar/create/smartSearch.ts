@@ -18,8 +18,6 @@ export type Tone = 'ready' | 'fetch' | 'off'
 export type Takes = 'image' | 'video' | 'text'
 export type InputKind = 'image' | 'video' | 'audio'
 export type CardKind = 'run' | 'download' | 'more' | 'also'
-export type MatchLevel = 'strong' | 'good' | 'weak'
-export type ChipTone = 'partner' | 'best' | 'download' | 'size' | 'input' | MatchLevel
 
 export interface Found {
   id: string
@@ -47,11 +45,6 @@ export interface TemplateCard {
   partner: boolean
   downloadGb: number
   needs: InputKind[]
-}
-
-export interface Chip {
-  tone: ChipTone
-  label: string
 }
 
 export interface SmartAnswer {
@@ -432,6 +425,11 @@ function ranked(q: Query): Pick<SmartAnswer, 'cards' | 'alsoTry'> {
   return { cards: familiesTogether(leadFirst), alsoTry }
 }
 
+export const ownWorkflows = (raw: string): Found[] =>
+  workflowHits(parse(raw))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, QUICK_CAP)
+
 export function search(raw: string): SmartAnswer {
   const q = parse(raw)
   const names = modelNames(q)
@@ -451,62 +449,18 @@ export function search(raw: string): SmartAnswer {
   }
 }
 
-export function matchLevel(card: TemplateCard): MatchLevel | null {
-  if (card.calibrated === null) return null
-  if (card.weak) return 'weak'
-  return card.calibrated >= STRONG_MATCH ? 'strong' : 'good'
-}
-
-const INPUT_LABEL: Record<InputKind, [string, (n: number) => string]> = {
-  image: ['Needs an image', (n) => `Needs ${n} images`],
-  video: ['Needs a video', (n) => `Needs ${n} videos`],
-  audio: ['Needs audio', (n) => `Needs ${n} audio files`]
-}
-
-const aboutSize = (gb: number): string =>
-  `about ${gb < 1 ? `${Math.round(gb * 1000)} MB` : `${Math.round(gb)} GB`}`
-
-export function chipsOf(card: TemplateCard): Chip[] {
-  const list: Chip[] = []
-  if (card.best) list.push({ tone: 'best', label: 'Best match' })
-  const level = card.familyPick ? matchLevel(card) : null
-  if (level && card.calibrated !== null)
-    list.push({ tone: level, label: `${Math.round(card.calibrated * 100)}% match` })
-  if (card.downloadGb > 0) {
-    list.push({ tone: 'download', label: 'Needs download' })
-    if (card.downloadGb >= 0.001) list.push({ tone: 'size', label: aboutSize(card.downloadGb) })
-  }
-  const counts = new Map<InputKind, number>()
-  for (const kind of card.needs) counts.set(kind, (counts.get(kind) ?? 0) + 1)
-  for (const [kind, n] of counts) {
-    const [one, many] = INPUT_LABEL[kind]
-    list.push({ tone: 'input', label: n === 1 ? one : many(n) })
-  }
-  if (card.partner) list.push({ tone: 'partner', label: 'Partner' })
-  return list
-}
-
 export const needsSignIn = (card: TemplateCard): boolean => card.partner && !proto.signedIn
-
-export function resultsTitle(answer: SmartAnswer): string {
-  return answer.matched
-    ? `Templates for ${new Intl.ListFormat('en').format(answer.matched)}`
-    : 'Templates'
-}
 
 export function optionsOf(answer: SmartAnswer): SmartOption[] {
   const agent: SmartOption = { id: 'agent', kind: 'agent' }
-  const found = [...answer.workflows, ...answer.apps].map((f): SmartOption => ({
-    id: f.id,
-    kind: 'found',
-    found: f
-  }))
+  const found = (f: Found): SmartOption => ({ id: f.id, kind: 'found', found: f })
   const card = (c: TemplateCard): SmartOption => ({ id: c.key, kind: 'template', card: c })
-  const cards = answer.cards.map(card)
-  const also = answer.alsoTry.map(card)
-  if (!agentInResults()) return [...found, ...cards, ...also]
-  if (agentLeads(answer)) return [agent, ...found, ...cards, ...also]
-  return [...found, ...cards, agent, ...also]
+  const workflows = answer.workflows.map(found)
+  const templates = [...answer.cards, ...answer.alsoTry].map(card)
+  const apps = answer.apps.map(found)
+  if (!agentInResults()) return [...workflows, ...templates, ...apps]
+  if (agentLeads(answer)) return [agent, ...workflows, ...templates, ...apps]
+  return [...workflows, ...templates, agent, ...apps]
 }
 
 export const agentLeads = (answer: SmartAnswer): boolean =>
@@ -516,7 +470,10 @@ function defaultActive(answer: SmartAnswer, options: SmartOption[]): number {
   const id =
     answer.intent === 'ask'
       ? 'agent'
-      : (answer.cards.find((c) => c.best)?.key ?? answer.cards[0]?.key ?? 'agent')
+      : (answer.workflows[0]?.id ??
+        answer.cards.find((c) => c.best)?.key ??
+        answer.cards[0]?.key ??
+        'agent')
   return Math.max(
     0,
     options.findIndex((o) => o.id === id)
@@ -605,7 +562,7 @@ export function useSmartSearch(query: Ref<string>) {
     const now = isCurrent.value ? answer.value : search(query.value)
     if (!agentInResults() && !now?.cards.length) return 'Search'
     if (!now || now.intent === 'ask') return 'Ask agent'
-    return now.cards.some((c) => c.best) ? 'Open best match' : 'Open'
+    return !now.workflows.length && now.cards.some((c) => c.best) ? 'Open best match' : 'Open'
   })
 
   return {
@@ -623,26 +580,4 @@ export function useSmartSearch(query: Ref<string>) {
     move,
     moveTo
   }
-}
-
-export function verticalNeighbour(
-  boxes: { left: number; top: number; width: number }[],
-  active: number,
-  step: 1 | -1
-): number | null {
-  const from = boxes[active]
-  if (!from) return null
-  const centre = (box: { left: number; width: number }): number => box.left + box.width / 2
-  const tops = [...new Set(boxes.map((box) => Math.round(box.top)))].sort((a, b) => a - b)
-  const row = tops.indexOf(Math.round(from.top))
-  const target = tops[(row + step + tops.length) % tops.length]
-  let nearest: number | null = null
-  let nearestDistance = Infinity
-  for (const [index, box] of boxes.entries()) {
-    const distance = Math.abs(centre(box) - centre(from))
-    if (Math.round(box.top) !== target || distance >= nearestDistance) continue
-    nearest = index
-    nearestDistance = distance
-  }
-  return nearest
 }
