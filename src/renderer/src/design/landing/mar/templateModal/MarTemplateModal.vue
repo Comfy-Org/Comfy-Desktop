@@ -356,6 +356,27 @@ const metaLine = computed(() =>
       )
     : []
 )
+const detailRows = computed(() => {
+  const i = info.value
+  if (!i) return []
+  const rows: [string, string | undefined][] = [
+    ['Author', 'ComfyUI'],
+    ['Model', i.model],
+    ['Uses', i.uses],
+    ['License', i.license],
+    ['ComfyUI', minComfy.value ? `${minComfy.value}+` : undefined]
+  ]
+  return rows.filter((r): r is [string, string] => Boolean(r[1]))
+})
+const tutorialHost = computed(() => {
+  const href = info.value?.tutorial
+  if (!href) return ''
+  try {
+    return new URL(href).hostname.replace(/^www\./, '')
+  } catch {
+    return 'Tutorial'
+  }
+})
 const primaryLabel = computed(() => {
   const s = shown.value
   if (!s) return 'Open'
@@ -551,14 +572,20 @@ function primaryRun(): void {
   if (primaryFix.value) runFix(primaryFix.value)
   else confirm()
 }
-const buildSub = computed(() => {
-  const i = shown.value?.inst
-  if (!i) return ''
+function instSub(i: Target['inst']): string {
   if (i.id === 'new-build') return 'Sets up on this Mac'
   if (i.kind !== 'cloud') return 'This Mac'
   if (!i.deployment) return 'Cloud GPUs'
   return i.state === 'running' ? (i.gpu ?? 'Running') : 'Asleep'
+}
+const buildSub = computed(() => (shown.value ? instSub(shown.value.inst) : ''))
+const menuSub = (x: Target): string => (x.disabled ? x.status : instSub(x.inst))
+const pickIssue = computed(() => {
+  const r = runIssue.value
+  if (!r || r.at !== 'build' || r.tone === 'ok' || bgDownload.value) return ''
+  return firstSentence(r.hint || r.text)
 })
+const pickStatus = computed(() => pickIssue.value || buildSub.value)
 const cardNeedsLine = computed(() =>
   needs.value.length || template.value?.runs !== 'cloud' ? needsLine.value : 'Partner model API'
 )
@@ -597,10 +624,11 @@ const modelsRow = computed<{ title: string; word: string; tone: IssueTone }>(() 
   if (modelState.value === 'get') return { title, word: '', tone: 'info' }
   return { title, word: '', tone: 'info' }
 })
+const modelsIcon = computed(() => (modelsRow.value.tone === 'info' ? ArrowDownToLine : undefined))
 const buildTone = computed<IssueTone>(() =>
   runIssue.value?.at === 'build' ? runIssue.value.tone : 'ok'
 )
-const [DefineBuildMenu, BuildMenu] = createReusableTemplate<{ up?: boolean }>()
+const [DefineBuildMenu, BuildMenu] = createReusableTemplate<{ up?: boolean; bare?: boolean }>()
 const [DefineNeedsList, NeedsList] = createReusableTemplate()
 const [DefineRunCard, RunCard] = createReusableTemplate()
 const view = ref<'result' | 'graph'>('result')
@@ -1007,7 +1035,7 @@ const full = computed(() => can.value.onboarding)
         @interact-outside="keepForTuner"
         @keydown="onKey"
       >
-        <DefineBuildMenu v-slot="{ up }">
+        <DefineBuildMenu v-slot="{ up, bare }">
           <div class="mad-menu mar-tpl-builds" :class="up ? 'is-up' : 'is-down'" role="menu">
             <button
               v-for="x in targets"
@@ -1023,9 +1051,9 @@ const full = computed(() => can.value.onboarding)
               <LocationIcon :kind="x.inst.kind === 'cloud' ? 'cloud' : 'local'" :size="15" />
               <span class="mar-tpl-row-text">
                 <span class="mar-tpl-row-name">{{ x.inst.name }}</span>
-                <span class="mar-tpl-row-status">{{ x.status }}</span>
+                <span class="mar-tpl-row-status">{{ bare ? menuSub(x) : x.status }}</span>
               </span>
-              <span class="mar-tpl-cost" :data-s="tone(x)">{{ x.cost }}</span>
+              <span v-if="!bare" class="mar-tpl-cost" :data-s="tone(x)">{{ x.cost }}</span>
             </button>
           </div>
         </DefineBuildMenu>
@@ -1124,54 +1152,54 @@ const full = computed(() => can.value.onboarding)
         <DefineRunCard>
           <div
             v-if="checklist"
-            class="mar-tpl-runcard mar-tpl-check"
+            class="mar-tpl-runcard mar-tpl-check is-picker"
             :data-busy="Boolean(bgDownload) || undefined"
             data-tpl-runcard
           >
-            <TplCheckRow :tone="buildTone" data-tpl-check="build">
-              Runs on
-              <span v-if="shown" ref="buildBox" class="mad-pick mar-tpl-check-pick">
-                <button
-                  type="button"
-                  class="mar-tpl-check-build"
-                  :aria-label="`Runs on ${shown.inst.name}. Change build`"
-                  aria-haspopup="menu"
-                  :aria-expanded="buildMenu"
-                  :disabled="
-                    phase === 'busy' || (downloadBusy && !failedDownload) || targets.length < 2
-                  "
-                  @click="buildMenu = !buildMenu"
-                >
+            <div v-if="shown" ref="buildBox" class="mad-pick mar-tpl-check-picker">
+              <button
+                type="button"
+                class="mar-tpl-on"
+                :data-s="shown.state"
+                :aria-label="`Runs on ${shown.inst.name}. Change build`"
+                aria-haspopup="menu"
+                :aria-expanded="buildMenu"
+                :disabled="
+                  phase === 'busy' || (downloadBusy && !failedDownload) || targets.length < 2
+                "
+                data-tpl-check="build"
+                @click="buildMenu = !buildMenu"
+              >
+                <span class="mar-tpl-glyph">
                   <LocationIcon
                     :kind="shown.inst.kind === 'cloud' ? 'cloud' : 'local'"
-                    :size="13"
-                  />{{ shown.inst.name
-                  }}<ChevronDown v-if="targets.length > 1" :size="13" class="mar-tpl-chev" />
-                </button>
-                <BuildMenu v-if="buildMenu" :up="true" />
-              </span>
-              <span v-if="cardCost(shown!)" class="mar-tpl-check-cost">{{ cardCost(shown!) }}</span>
-              <template #sub>
-                <span
-                  v-if="runIssue?.at === 'build' && !bgDownload"
-                  class="mar-tpl-check-sub"
-                  data-tpl-status
-                  >{{ runIssue.hint ?? runIssue.text }}</span
-                >
-              </template>
-              <template #action>
-                <button
-                  v-if="cardFix && runIssue?.at === 'build' && !bgDownload"
-                  type="button"
-                  class="mar-tpl-fix"
-                  data-tpl-fix
-                  @click="runFix(cardFix)"
-                >
-                  {{ FIX_LABEL[cardFix] }}
-                </button>
-              </template>
-            </TplCheckRow>
-            <TplCheckRow fold :tone="modelsRow.tone" data-tpl-check="models">
+                    :size="18"
+                  />
+                  <i v-if="shown.inst.state === 'running' && !shown.disabled" />
+                </span>
+                <span class="mar-tpl-row-text">
+                  <span class="mar-tpl-row-name">{{ shown.inst.name }}</span>
+                  <span
+                    class="mar-tpl-row-status"
+                    :data-tone="pickIssue ? buildTone : undefined"
+                    :data-tpl-status="pickIssue ? '' : undefined"
+                    >{{ pickStatus }}</span
+                  >
+                </span>
+                <ChevronDown v-if="targets.length > 1" :size="14" class="mar-tpl-chev" />
+              </button>
+              <button
+                v-if="cardFix && pickIssue"
+                type="button"
+                class="mar-tpl-fix mar-tpl-pick-fix"
+                data-tpl-fix
+                @click="runFix(cardFix)"
+              >
+                {{ FIX_LABEL[cardFix] }}
+              </button>
+              <BuildMenu v-if="buildMenu" :up="true" :bare="true" />
+            </div>
+            <TplCheckRow fold :tone="modelsRow.tone" :icon="modelsIcon" data-tpl-check="models">
               <span class="mar-tpl-total">{{ modelsRow.title }}</span><span
                 v-if="modelsRow.word"
                 class="mar-tpl-check-word"
@@ -1529,6 +1557,12 @@ const full = computed(() => can.value.onboarding)
                     savedIn?.name ?? (saved.source === 'cloud' ? 'Comfy Cloud' : 'This computer')
                   }}<i />Edited {{ saved.modified }}
                 </DialogDescription>
+                <DialogDescription v-else-if="checklist" class="mar-tpl-by mar-tpl-meta">
+                  <span class="mar-tpl-meta-item"
+                    ><span class="mar-tpl-author"><ComfyCLogo :size="10" /></span>ComfyUI</span
+                  >
+                  <span class="mar-tpl-meta-item"><i />{{ info.useCase }}</span>
+                </DialogDescription>
                 <DialogDescription v-else-if="metaHead" class="mar-tpl-by mar-tpl-meta">
                   <span class="mar-tpl-meta-item"
                     ><span class="mar-tpl-author"><ComfyCLogo :size="10" /></span>ComfyUI</span
@@ -1643,6 +1677,28 @@ const full = computed(() => can.value.onboarding)
             </section>
 
             <TplCarriedPrompt v-if="!saved && carriedFor('template', template?.id)" />
+
+            <section v-if="checklist && showAbout" class="mad-sec" data-tpl-details>
+              <h3 class="mad-label">Details</h3>
+              <dl class="mad-rows">
+                <div v-for="[k, v] in detailRows" :key="k">
+                  <dt>{{ k }}</dt>
+                  <dd :title="v">{{ v }}</dd>
+                </div>
+                <div v-if="info.tutorial">
+                  <dt>Tutorial</dt>
+                  <dd>
+                    <a
+                      class="mar-tpl-tutorial"
+                      :href="info.tutorial"
+                      target="_blank"
+                      rel="noreferrer"
+                      ><BookOpen :size="12" />{{ tutorialHost }}</a
+                    >
+                  </dd>
+                </div>
+              </dl>
+            </section>
 
             <!-- Open in, with What it needs right under it (it follows the pick): the build it opens on, as one filled row that is
                  the picker (the other builds open under it), then why in

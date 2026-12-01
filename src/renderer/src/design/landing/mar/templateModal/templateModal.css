@@ -117,11 +117,14 @@
   outline: 2px solid var(--color-border-focus);
   outline-offset: 1px;
 }
-.mar-tpl .mad-view:not(.has-strip) {
-  bottom: 72px;
+.mad.mar-tpl.mar-tpl .mad-view {
+  inset: 66px 24px 96px;
 }
-.mad.mar-tpl.is-full .mad-view:not(.has-strip) {
-  bottom: 80px;
+.mad.mar-tpl.mar-tpl .mad-view:not(.has-strip) {
+  bottom: 68px;
+}
+.mad.mar-tpl .mad-view .mad-fit {
+  width: min(100%, calc(100cqh * var(--r)));
 }
 :root .proto-ui.proto-ui.proto-ui.mar-tpl .mad-head-close:focus-visible {
   outline: 2px solid var(--color-border-focus);
@@ -719,7 +722,7 @@
   object-fit: cover;
 }
 @media (max-height: 640px) {
-  .mar-tpl .mad-view {
+  .mad.mar-tpl.mar-tpl .mad-view {
     top: 56px;
   }
 }
@@ -1590,4 +1593,57 @@
   grid-column: 2;
   justify-self: start;
   margin-top: 4px;
+}
+
+.mar-tpl-check.is-picker {
+  padding: 4px 0 6px;
+}
+.mad-pick.mar-tpl-check-picker {
+  position: relative;
+  flex-direction: column;
+}
+.mar-tpl-check-picker::after {
+  position: absolute;
+  right: 12px;
+  bottom: 0;
+  left: 12px;
+  height: 1px;
+  background: color-mix(in oklch, var(--color-base-foreground) 7%, transparent);
+  content: '';
+}
+.mar-tpl-check-picker .mar-tpl-row-status[data-tone='warn'] {
+  color: var(--tpl-warn);
+}
+.mar-tpl-check-picker .mar-tpl-row-status[data-tone='block'] {
+  color: var(--tpl-danger);
+}
+:root .proto-ui.proto-ui.proto-ui .mar-tpl-pick-fix {
+  align-self: flex-start;
+  margin: 0 0 10px 50px;
+}
+:root .proto-ui.proto-ui.proto-ui .mar-tpl-check.is-picker [data-tpl-check='models'] > summary {
+  padding: 12px 10px 12px 8px;
+  column-gap: 12px;
+}
+:root
+  .proto-ui.proto-ui.proto-ui
+  .mar-tpl-check.is-picker
+  [data-tpl-check='models']
+  .mar-tpl-check-text {
+  padding-left: 14px;
+}
+:root .proto-ui.proto-ui.proto-ui .mar-tpl-check.is-picker [data-tpl-check='models'] .mar-tpl-fold {
+  margin-right: -12px;
+}
+:root
+  .proto-ui.proto-ui.proto-ui
+  .mar-tpl-check.is-picker
+  [data-tpl-check='models']
+  .mar-tpl-check-icon {
+  box-sizing: content-box;
+  padding: 0 8.5px;
+  margin: 0;
+}
+[data-tpl-details] .mad-rows div {
+  align-items: center;
 }
