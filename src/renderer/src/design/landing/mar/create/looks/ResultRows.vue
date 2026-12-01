@@ -22,6 +22,7 @@ const emit = defineEmits<{ hover: [id: string] }>()
       see-all="See all"
       :active
       :slide-id="slideId"
+      enter-key
       @heading="seeAllRow(row.id, query)"
       @hover="emit('hover', $event)"
     />

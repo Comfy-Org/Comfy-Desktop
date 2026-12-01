@@ -57,7 +57,7 @@ const RECENT_CAP = 4
 const TEMPLATE_CAP = 5
 const APP_CAP = 3
 const STRONG_NAME = 200
-const GOOD_SCORE = 60
+const BEST_MIN_CHARS = 3
 const PROMPT_WORDS = 5
 
 export const recentSearches = ref<string[]>([...MOCK_RECENT])
@@ -355,9 +355,10 @@ export function route(raw: string): RouterAnswer {
   const intent = intentOf(q)
   const named = templateHits(q)
   const namedApps = appHits(q)
-  const strongName = !prompt && named[0] && named[0].score >= STRONG_NAME ? named[0] : null
+  const nameable = q.raw.length >= BEST_MIN_CHARS && !prompt
+  const strongName = nameable && named[0] && named[0].score >= STRONG_NAME ? named[0] : null
   const strongApp =
-    !prompt && namedApps[0] && namedApps[0].score >= STRONG_NAME ? namedApps[0] : null
+    nameable && namedApps[0] && namedApps[0].score >= STRONG_NAME ? namedApps[0] : null
   const fromIntent = intent ? intentHits(intent, prompt) : []
   const appsFromIntent = intent ? intentApps(intent) : []
 
@@ -366,10 +367,6 @@ export function route(raw: string): RouterAnswer {
     best = { kind: 'open', hit: strongApp }
   else if (strongName) best = { kind: 'open', hit: strongName }
   else if (prompt && fromIntent[0]) best = { kind: 'prompt', hit: fromIntent[0] }
-  else if (fromIntent[0]) best = { kind: 'open', hit: fromIntent[0] }
-  else if (named[0] && named[0].score >= GOOD_SCORE) best = { kind: 'open', hit: named[0] }
-  else if (namedApps[0] && namedApps[0].score >= GOOD_SCORE)
-    best = { kind: 'open', hit: namedApps[0] }
 
   const pickedId = best?.hit.id
   const templates = uniqueBy([...fromIntent, ...named])

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { ChevronRight, LayoutGrid } from 'lucide-vue-next'
+import { ChevronRight, LayoutGrid, Plus } from 'lucide-vue-next'
 import { AgentChat } from '../../icons/agentChat'
 import WorkflowCover from '../../brand/WorkflowCover.vue'
 import { routeLine, type RouterAnswer, type RouterHit } from '../routerSearch'
@@ -53,7 +53,7 @@ watch(
     <p class="sr-only" aria-live="polite">{{ status }}</p>
     <div :id="listId" role="listbox" aria-label="Search results" class="hsd-list">
       <div ref="scroller" class="hsd-scroll">
-        <p v-if="rows[0]?.kind === 'browse'" class="hsd-none">
+        <p v-if="rows[0]?.kind === 'blank'" class="hsd-none">
           Nothing matches “{{ answer.query }}”
         </p>
         <div
@@ -105,6 +105,12 @@ watch(
                 <span class="hsd-why">Ask the agent:</span>
                 <span class="hsd-title">“{{ answer.query }}”</span>
               </span>
+            </span>
+          </template>
+          <template v-else-if="row.kind === 'blank'">
+            <span class="hsd-pic hsd-glyph"><Plus :size="16" /></span>
+            <span class="hsd-text">
+              <span class="hsd-name"><span class="hsd-title">Start with a blank canvas</span></span>
             </span>
           </template>
           <template v-else-if="row.kind === 'browse'">

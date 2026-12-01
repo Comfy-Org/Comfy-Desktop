@@ -3,7 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import type { ProjectWorkflow } from '../../gallery'
 import { hostActions } from '../../useProto'
 import { openAppPage } from '../../appFlow'
-import { openCreateSearching, openTemplate } from './createScreen'
+import { openCreateSearching, openTemplate, startBlank } from './createScreen'
 import { agentInResults } from './agentEntry'
 import type { CreateInput } from './createInput'
 import { needsSignIn, useSmartSearch, type SmartOption } from './smartSearch'
@@ -53,10 +53,10 @@ const found = ref<InstanceType<typeof SmartResults>>()
 
 const router = useRouterSearch(query)
 const routed = ref<InstanceType<typeof RouterResults>>()
-const routing = computed(() => smart && routerSearch())
+const routing = computed(() => compact || (smart && routerSearch()))
 const startOpen = ref(false)
 const routerInResults = ref(false)
-const dropping = computed(() => compact && routing.value)
+const dropping = computed(() => compact)
 const within = ref(false)
 const dropRows = computed<HomeRow[]>(() =>
   router.answer.value ? homeRows(router.answer.value) : []
@@ -141,6 +141,7 @@ function dropAct(index: number): void {
     remember(text)
     openCreateSearching(text)
   } else if (row.kind === 'browse') openCatalog('templates')
+  else if (row.kind === 'blank') startBlank()
   else routerAct(row)
   router.close()
   query.value = ''
@@ -293,7 +294,6 @@ defineExpose({ shown, field })
       external
       @key="key"
       @ask="emit('ask', $event)"
-      @enter="smartEnter"
       @focusin="smart && !routing && finder.open()"
       @pointerdown="routing && !query && (startOpen = true)"
       @click="dropping && query.trim() && router.flush()"

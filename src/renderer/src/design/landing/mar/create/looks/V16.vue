@@ -34,10 +34,8 @@ const EXIT_TOP = 96
 
 const query = ref('')
 const search = ref<InstanceType<typeof SmartSearch>>()
-const hero = ref<HTMLElement>()
 const dock = ref<HTMLElement>()
 const navigated = ref(false)
-const pinTop = ref<number | null>(null)
 const flow = useCreateAgent()
 
 function topUp(own: Starter[]): Starter[] {
@@ -88,14 +86,6 @@ watch(query, () => {
   navigated.value = false
   endPreview()
 })
-
-watch(
-  searching,
-  (on) => {
-    pinTop.value = on && hero.value ? hero.value.offsetTop : null
-  },
-  { flush: 'pre' }
-)
 
 function showPreview(c: Card): void {
   if (flow.panel.value || query.value.trim()) return stay()
@@ -220,13 +210,7 @@ onBeforeUnmount(() => {
           @close="endPreview"
         />
 
-        <div
-          ref="hero"
-          class="v16-hero"
-          :class="heroHidden && 'is-hidden'"
-          :style="pinTop === null ? undefined : { marginTop: `${pinTop}px`, marginBottom: 'auto' }"
-          :aria-hidden="heroHidden"
-        >
+        <div class="v16-hero" :class="heroHidden && 'is-hidden'" :aria-hidden="heroHidden">
           <h1 class="v16-title">What do you want to make?</h1>
           <SmartSearch
             ref="search"
@@ -324,8 +308,9 @@ onBeforeUnmount(() => {
   display: flex;
   min-height: 0;
   flex: 1;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
+  padding-top: 64px;
 }
 :root .proto-ui.proto-ui.proto-ui .v16-stage.is-preview {
   cursor: grab;
