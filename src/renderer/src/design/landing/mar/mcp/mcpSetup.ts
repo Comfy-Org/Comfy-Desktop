@@ -1,31 +1,13 @@
 import { reactive } from 'vue'
 
 /**
- * Local MCP (Comfy-Desktop#2032): a local build's canvas offers to connect
- * an agent (McpNudge), and Connect opens the setup (McpSetupModal). The
+ * Local MCP (Comfy-Desktop#2032): the setup (McpSetupModal). The
  * commands and links are Desktop's (views/mcp/mcpSetup.ts).
  */
 export const mcp = reactive({
   /** The build the setup is open for, or none. */
-  open: null as null | { name: string; port: number },
-  /** Builds whose nudge was used or closed: it stays away on them. */
-  hidden: [] as string[]
+  open: null as null | { name: string; port: number }
 })
-
-const HIDDEN_KEY = 'comfy.design.mar.mcpNudgeHidden'
-try {
-  mcp.hidden = JSON.parse(sessionStorage.getItem(HIDDEN_KEY) ?? '[]')
-} catch {
-  // Storage blocked: the nudge comes back with each window.
-}
-export function hideNudge(id: string): void {
-  if (!mcp.hidden.includes(id)) mcp.hidden.push(id)
-  try {
-    sessionStorage.setItem(HIDDEN_KEY, JSON.stringify(mcp.hidden))
-  } catch {
-    // Storage blocked: hidden for this window only.
-  }
-}
 
 export type McpSnippetClient = 'install' | 'claude_code' | 'json' | 'terminal'
 
