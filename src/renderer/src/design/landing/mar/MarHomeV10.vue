@@ -72,12 +72,10 @@ import {
 } from './create/createScreen'
 import SmartSearch from './create/SmartSearch.vue'
 import { agentOpens } from './create/agentOpens'
-import { homeAgentInput } from './home/agentInput'
 import { agentStart, type AgentAnswer } from './create/looks/v07Agent'
 import { onHome } from './tunerContext'
 import { search } from './search/search'
-import { homeLayout } from './home/homeLayout'
-import { buildsAt } from './home/buildsAt'
+import { hasHomeSections, shownHomeSections, type HomeSectionId } from './home/homeSections'
 import { lastOutput } from './create/smartSearch'
 
 /**
@@ -128,14 +126,19 @@ const tight = computed(() => parts.value.top === 'tight')
 const homeQuery = ref('')
 const homeSearch = ref<InstanceType<typeof SmartSearch>>()
 const homeSearching = computed(() => !!homeSearch.value?.shown)
+const sectioned = computed(() => hasHomeSections())
 const smartOnHome = computed(
   () =>
     can.value.onboarding &&
     !can.value.release &&
     !can.value.agent &&
     !gated.value &&
-    homeAgentInput.id === 'show'
+    (!sectioned.value || shownHomeSections.value.includes('search'))
 )
+const searchLeads = computed(() => !sectioned.value || shownHomeSections.value[0] === 'search')
+function setHomeSearch(el: unknown): void {
+  homeSearch.value = (el as InstanceType<typeof SmartSearch> | null) ?? undefined
+}
 
 function homeAsk(a: AgentAnswer): void {
   if (agentOpens.id === 'comfy') startWithAgentAsk(agentStart(a.prompt))
@@ -227,7 +230,7 @@ const recent = computed<Recent[]>(() =>
     .sort((a, b) => a.age - b.age)
     .slice(0, 8)
 )
-const recentsFirst = computed(() => homeLayout.id === 'recents' && can.value.exploreApps)
+const recentsFirst = computed(() => can.value.exploreApps)
 const homeEl = ref<HTMLElement>()
 const paneWidth = ref(0)
 useResizeObserver(
@@ -238,9 +241,16 @@ const homeStyle = computed(() =>
   recentsFirst.value && paneWidth.value ? { '--mar-pane': `${paneWidth.value}px` } : undefined
 )
 const RECENT_COLUMNS = 5
-const buildsTop = computed(() => recentsFirst.value && buildsAt.id === 'top')
 const recentHasRoom = computed(() => recent.value.length < RECENT_COLUMNS)
 const recentsHidden = computed(() => can.value.catalogPages)
+const flowSections = computed(() =>
+  shownHomeSections.value.filter((id: HomeSectionId) => {
+    if (id === 'search') return smartOnHome.value && !searchLeads.value
+    if (id === 'recents') return recent.value.length > 0
+    if (id === 'builds') return !onCloud.value
+    return true
+  })
+)
 </script>
 
 <template>
@@ -270,9 +280,9 @@ const recentsHidden = computed(() => can.value.catalogPages)
         <div v-if="can.agent && !gated" class="mar-prompt-slot">
           <PromptBox target class="mar-prompt" />
         </div>
-        <div v-else-if="smartOnHome" class="mar-smart-slot">
+        <div v-else-if="smartOnHome && searchLeads" class="mar-smart-slot">
           <SmartSearch
-            ref="homeSearch"
+            :ref="setHomeSearch"
             v-model="homeQuery"
             list-id="home-smart-list"
             @key="homeSearchKey"
@@ -301,6 +311,53 @@ const recentsHidden = computed(() => can.value.catalogPages)
     <HomeInstall v-if="(installPending || flow.ready) && !cardInBuilds" />
     <template v-if="gated"></template>
     <MarStart v-else-if="firstRun && !cardInBuilds" />
+    <div v-else-if="sectioned" class="mar-home-flow">
+      <template v-for="id in flowSections" :key="id">
+        <div v-if="id === 'search'" class="mar-smart-slot" data-home-section="search">
+          <SmartSearch
+            :ref="setHomeSearch"
+            v-model="homeQuery"
+            list-id="home-smart-list"
+            @key="homeSearchKey"
+            @ask="homeAsk"
+            @workflow="openWorkflow"
+          />
+        </div>
+        <section v-else-if="id === 'recents'" data-home-section="recents">
+          <HomeSectionHeader
+            title="Recently used"
+            link-tip="All workflows"
+            add-label="New workflow"
+            :add="recentHasRoom ? 'never' : 'always'"
+            @open="go('workflows')"
+            @add="openCreate()"
+          />
+          <FilmstripRow v-if="p20.recent === 'filmstrip'" />
+          <TableRow v-else-if="p20.recent === 'table'" />
+          <ScrollRow v-else :columns="RECENT_COLUMNS" class="mar-recent-row">
+            <WorkflowCard
+              v-for="r in recent"
+              :key="r.id"
+              :src="r.src"
+              :title="r.title"
+              :meta="r.meta"
+              :right="r.when"
+              :app="r.app"
+              :cover-kind="recentsCoverKind"
+              @open="r.open()"
+            />
+            <NewWorkflowTile v-if="recentHasRoom" @open="openCreate()" />
+          </ScrollRow>
+        </section>
+        <HomeArcMix
+          v-else-if="id === 'workflows' || id === 'apps'"
+          full
+          :only="id"
+          :data-home-section="id"
+        />
+        <MarBuildsRow v-else-if="id === 'builds'" data-home-section="builds" />
+      </template>
+    </div>
     <div v-else>
       <!-- The Apps stage: the apps arc leads for everyone from Milestone 2
            on; from Milestone 3 Apps | Workflows tabs sit over it (layout in
@@ -388,15 +445,13 @@ const recentsHidden = computed(() => can.value.catalogPages)
         </ScrollRow>
       </section>
 
-      <MarBuildsRow v-if="buildsTop && !onCloud" />
-
       <template v-if="recentsFirst">
         <div :class="recentsHidden ? 'mt-6' : 'mt-10'">
           <HomeArcMix v-if="can.explore" full />
           <HomeLoadFailed v-else-if="offline" />
           <AppStrip v-else :items="arcApps()" data-home-tour="apps-carousel" @all="go('apps')" />
         </div>
-        <MarBuildsRow v-if="!buildsTop && !onCloud" />
+        <MarBuildsRow v-if="!onCloud" />
       </template>
 
       <section v-if="parts.examples === 'rows'" class="mt-10">
@@ -466,6 +521,24 @@ const recentsHidden = computed(() => can.value.catalogPages)
   backdrop-filter: none;
 }
 :root .proto-ui.proto-ui.proto-ui .mar-home.is-searching > :not(section:first-child) {
+  display: none;
+}
+.mar-home-flow {
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+  margin-top: 24px;
+}
+:root .proto-ui.proto-ui.proto-ui .mar-home .mar-home-flow > * {
+  margin-top: 0;
+}
+:root .proto-ui.proto-ui.proto-ui .mar-home .mar-home-flow > .mar-smart-slot {
+  margin: 0 auto;
+}
+:root .proto-ui.proto-ui.proto-ui .mar-home.is-searching > .mar-home-flow.mar-home-flow {
+  display: flex;
+}
+:root .proto-ui.proto-ui.proto-ui .mar-home.is-searching .mar-home-flow > :not(.mar-smart-slot) {
   display: none;
 }
 </style>

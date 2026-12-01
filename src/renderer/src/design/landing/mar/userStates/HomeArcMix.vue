@@ -24,7 +24,7 @@ import { exploreRows } from '../home/exploreRows'
 import { openCatalog } from '../explore/catalogNav'
 import { can } from '../../milestones'
 
-const { full = false } = defineProps<{ full?: boolean }>()
+const { full = false, only } = defineProps<{ full?: boolean; only?: 'workflows' | 'apps' }>()
 
 /**
  * Milestone 3's Home stage: the apps arc plus the Hub's templates, in the
@@ -201,6 +201,28 @@ function scrollRow(by: number): void {
         @all="seeAll('apps')"
       />
     </div>
+  </div>
+  <div v-else-if="only" class="mar-arcmix">
+    <HomeLoadFailed v-if="offline" :kind="only" />
+    <AppStrip
+      v-else-if="only === 'workflows'"
+      :items="FEATURED_TEMPLATES"
+      all-label=""
+      title="Workflows"
+      heading="Workflows"
+      corner
+      @heading="seeAll('templates')"
+    />
+    <AppStrip
+      v-else
+      :items="FEATURED_APPS"
+      all-label=""
+      title="Apps"
+      heading="Apps"
+      corner
+      data-home-tour="apps-carousel"
+      @heading="seeAll('apps')"
+    />
   </div>
   <div v-else-if="twoRows" class="mar-arcmix mar-arcmix-rows">
     <HomeLoadFailed v-if="offline" kind="workflows" />

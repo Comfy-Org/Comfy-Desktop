@@ -14,10 +14,8 @@ import { APP_RUNS_ON, appRunsOn } from './apps/openAppInComfy'
 import { FIRST_RUNS, firstRun } from './firstRun'
 import { EXAMPLE_LOOKS, exampleLook } from './userStates/exampleLook'
 import { HOME_ARC_MIXES, homeArcMix } from './userStates/homeArcMix'
-import { HOME_LAYOUTS, homeLayout } from './home/homeLayout'
-import { BUILDS_AT, buildsAt } from './home/buildsAt'
-import { defaultExploreRows, EXPLORE_ROWS, exploreRows } from './home/exploreRows'
-import { HOME_AGENT_INPUTS, homeAgentInput } from './home/agentInput'
+import { EXPLORE_ROWS, exploreRows } from './home/exploreRows'
+import { defaultHomeSections, homeSections, normalizeHomeSections } from './home/homeSections'
 import { TPL_DETAILS, tplDetails } from './templateModal/tplDetails'
 import { TPL_FEEDS, tplFeed } from './templateModal/tplFeed'
 import { COMFY_TPL_LOOKS, comfyTplLook } from './graph/comfyTplLook'
@@ -168,10 +166,14 @@ const PARTS: Part[] = [
   one('firstRun', firstRun, 'original', FIRST_RUNS),
   one('examples', exampleLook, 'arc', EXAMPLE_LOOKS),
   one('arcMix', homeArcMix, 'tabs', HOME_ARC_MIXES),
-  one('homeLayout', homeLayout, 'recents', HOME_LAYOUTS),
-  one('buildsAt', buildsAt, 'bottom', BUILDS_AT),
-  one('exploreRows', exploreRows, defaultExploreRows, EXPLORE_ROWS),
-  one('agentInput', homeAgentInput, 'show', HOME_AGENT_INPUTS),
+  one('exploreRows', exploreRows, 'switch', EXPLORE_ROWS),
+  {
+    key: 'homeSections',
+    get: () => normalizeHomeSections(homeSections.id),
+    set: (v) => (homeSections.id = normalizeHomeSections(v)),
+    def: defaultHomeSections,
+    ok: []
+  },
   one('tplDetails', tplDetails, 'checklist', TPL_DETAILS),
   one('tplFeed', tplFeed, 'off', TPL_FEEDS),
   one('comfyTpl', comfyTpl, 'home', COMFY_TPLS),
@@ -262,7 +264,10 @@ const RETIRED_KEYS = [
   'templates',
   'editorEntry',
   'sidebar',
-  'recents'
+  'recents',
+  'agentInput',
+  'homeLayout',
+  'buildsAt'
 ]
 const OWN = new Set([...SCREEN_KEYS, ...RETIRED_KEYS, ...PARTS.map((p) => p.key)])
 
@@ -330,7 +335,8 @@ export function shareUrl(): string {
   if (step) q.set('step', step)
   for (const p of PARTS) if (!isDefault(p)) q.set(p.key, p.get())
   // `share=` reads better bare.
-  return `${location.origin}${location.pathname}?${q.toString().replace('share=&', 'share&')}`
+  const query = q.toString().replace('share=&', 'share&').replace(/%2C/g, ',')
+  return `${location.origin}${location.pathname}?${query}`
 }
 
 /** What a link changes, in words, for the Playground to show under Copy. */
