@@ -67,6 +67,9 @@ const dropShown = computed(
   () => dropping.value && within.value && router.shown.value && !suspended && !!query.value.trim()
 )
 const startShown = computed(() => dropping.value && within.value && !query.value && !suspended)
+watch(dropShown, (open) => {
+  if (open) dropActive.value = 0
+})
 
 const shown = computed(() => {
   if (dropping.value) return dropShown.value

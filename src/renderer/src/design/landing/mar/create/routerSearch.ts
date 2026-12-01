@@ -42,6 +42,7 @@ export interface RouterAnswer {
   templates: RouterHit[]
   apps: RouterHit[]
   agent: boolean
+  task: string | null
 }
 
 export type RouterOption =
@@ -97,6 +98,7 @@ interface Intent {
   test: RegExp
   fits: (w: HubWorkflow) => boolean
   apps?: RegExp
+  task?: string
 }
 
 const titled = (re: RegExp) => (w: HubWorkflow) => re.test(w.title)
@@ -104,12 +106,14 @@ const titled = (re: RegExp) => (w: HubWorkflow) => re.test(w.title)
 const INTENTS: Intent[] = [
   {
     id: 'image-to-image',
+    task: 'image → image',
     test: /\b(image|photo|picture) (to|into) (an? )?(image|photo|picture)\b/,
     fits: (w) => w.useCase === 'Image editing' && w.media === 'image',
     apps: /\b(edit|retouch|relight|restyle)\w*\b/i
   },
   {
     id: 'image-to-video',
+    task: 'image → video',
     test: /\b(image|photo|picture|still|pic)s? (to|into) vid|\banimat(e|ed|ion)? (my|this|a|an|the)? ?(photo|image|picture)|\bbring .* to life/,
     fits: titled(/image to video/i),
     apps: /\b(animat\w*|image to video|bring .* to life)\b/i
@@ -155,11 +159,13 @@ const INTENTS: Intent[] = [
   },
   {
     id: 'text-to-video',
+    task: 'text → video',
     test: /\b(text to vid\w*|video of|clip of)\b/,
     fits: titled(/text to video/i)
   },
   {
     id: 'text-to-image',
+    task: 'text → image',
     test: /\b(text to im\w*|generate an? (image|picture|photo))\b/,
     fits: titled(/text to image/i)
   }
@@ -383,7 +389,8 @@ export function route(raw: string): RouterAnswer {
     workflows,
     templates,
     apps,
-    agent: !matched && agentFallsBack()
+    agent: !matched && agentFallsBack(),
+    task: intent?.task ?? null
   }
 }
 
@@ -404,6 +411,9 @@ export function routerOptions(answer: RouterAnswer): RouterOption[] {
   const agent: RouterOption[] = answer.agent ? [{ id: 'agent', kind: 'agent' }] : []
   return [...best, ...agent, ...own, ...hits]
 }
+
+export const hitMeta = (hit: RouterHit, answer: RouterAnswer): string =>
+  hit.does === answer.task ? hit.ready : `${hit.does} · ${hit.ready}`
 
 export const routeLine = (r: Route): string =>
   r.kind === 'prompt' ? 'Use your text as the prompt' : 'Best match'

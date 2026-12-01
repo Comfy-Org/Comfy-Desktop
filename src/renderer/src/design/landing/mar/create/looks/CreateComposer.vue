@@ -148,7 +148,7 @@ defineExpose({ focus, dismiss, field })
         @mousedown.prevent
         @click.stop="((query = ''), field?.focus())"
       >
-        <X :size="13" />
+        <X :size="14" />
       </button>
       <button
         v-else-if="query && agent && external && !send"
@@ -175,7 +175,7 @@ defineExpose({ focus, dismiss, field })
         aria-label="Clear"
         @click.stop="((query = ''), field?.focus())"
       >
-        <X :size="13" />
+        <X :size="14" />
       </button>
       <kbd v-else-if="!focused" class="cc-kbd">{{ MOD }} /</kbd>
     </div>
@@ -330,12 +330,24 @@ defineExpose({ focus, dismiss, field })
   height: 28px;
   flex: none;
   place-items: center;
-  border-radius: 999px;
+  align-self: center;
+  border-radius: 8px;
+  background: transparent;
   color: var(--color-subtle-foreground);
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
 }
 :root .proto-ui.proto-ui.proto-ui .cc-clear:hover {
-  background: var(--color-secondary-background-hover);
+  background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
   color: var(--color-base-foreground);
+}
+:root .proto-ui.proto-ui.proto-ui .cc-clear:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--color-border-focus);
+}
+:root .proto-ui.proto-ui.proto-ui .cc.is-hero .cc-field > .cc-clear {
+  margin-right: 3px;
 }
 :root .proto-ui.proto-ui.proto-ui .cc-kbd {
   flex: none;

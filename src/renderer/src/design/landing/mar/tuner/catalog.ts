@@ -143,6 +143,14 @@ export const ENTRIES: TunerEntry[] = [
     options: [{ label: 'Mock' }, { label: 'Mine' }],
     available: () => liveAvailable
   },
+  {
+    key: 'connection',
+    label: 'Connection',
+    group: 'global',
+    options: CONNECTIONS,
+    available: () => when.connection.value,
+    ...tweak('connection')
+  },
 
   { key: 'user', label: 'User', group: 'account', options: MAR_USERS, ...tweak('user') },
   {
@@ -176,14 +184,6 @@ export const ENTRIES: TunerEntry[] = [
     options: PAGE_STATES,
     applies: () => when.pageState.value,
     ...tweak('pageState')
-  },
-  {
-    key: 'connection',
-    label: 'Connection',
-    group: 'states',
-    options: CONNECTIONS,
-    applies: () => when.connection.value,
-    ...tweak('connection')
   },
 
   {
