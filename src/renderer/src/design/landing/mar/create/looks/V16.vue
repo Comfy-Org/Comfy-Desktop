@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   closeCreate,
   createScreen,
@@ -134,6 +134,19 @@ function openCanvasAgent(): void {
   if (agentOpens.id === 'comfy') startWithAgent()
   else flow.open(query.value.trim())
 }
+
+watch(
+  () => createScreen.query,
+  (text) => {
+    if (!text) return
+    createScreen.query = ''
+    void nextTick(() => {
+      query.value = text
+      search.value?.field?.focus()
+    })
+  },
+  { immediate: true }
+)
 
 watch(
   () => createScreen.ask,

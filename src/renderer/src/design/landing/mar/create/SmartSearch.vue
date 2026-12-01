@@ -3,7 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import type { ProjectWorkflow } from '../../gallery'
 import { hostActions } from '../../useProto'
 import { openAppPage } from '../../appFlow'
-import { openTemplate } from './createScreen'
+import { openCreateSearching, openTemplate } from './createScreen'
 import { agentInResults } from './agentEntry'
 import type { CreateInput } from './createInput'
 import { needsSignIn, useSmartSearch, type SmartOption } from './smartSearch'
@@ -12,11 +12,16 @@ import CreateComposer from './looks/CreateComposer.vue'
 import SmartResults from './looks/SmartResults.vue'
 import RouterResults from './looks/RouterResults.vue'
 import RouterStart from './looks/RouterStart.vue'
+import HomeSearchDrop from './looks/HomeSearchDrop.vue'
+import HomeSearchStart from './looks/HomeSearchStart.vue'
+import { homeRows, type HomeRow } from './homeSearch'
+import { openCatalog } from '../explore/catalogNav'
 import { routerSearch } from './composerSearch'
 import { remember, useRouterSearch, type RouterOption } from './routerSearch'
 import { carryToApp, carryToTemplate } from './carriedText'
 
 const SMART_PLACEHOLDER = 'Describe what you want to make, or search templates and apps'
+const COMPACT_PLACEHOLDER = 'Search templates and apps, or describe what to make'
 
 const {
   listId,
@@ -24,7 +29,8 @@ const {
   suspended = false,
   mode = 'agent',
   placeholder,
-  navigated = false
+  navigated = false,
+  compact = false
 } = defineProps<{
   listId: string
   smart?: boolean
@@ -32,6 +38,7 @@ const {
   mode?: CreateInput
   placeholder?: string
   navigated?: boolean
+  compact?: boolean
 }>()
 const query = defineModel<string>({ required: true })
 const emit = defineEmits<{
@@ -49,19 +56,36 @@ const routed = ref<InstanceType<typeof RouterResults>>()
 const routing = computed(() => smart && routerSearch())
 const startOpen = ref(false)
 const routerInResults = ref(false)
-
-const shown = computed(() =>
-  routing.value ? router.shown.value && !suspended : smart && finder.shown.value && !suspended
+const dropping = computed(() => compact && routing.value)
+const within = ref(false)
+const dropRows = computed<HomeRow[]>(() =>
+  router.answer.value ? homeRows(router.answer.value) : []
 )
+const dropActive = ref(0)
+watch(dropRows, () => (dropActive.value = 0))
+const dropShown = computed(
+  () => dropping.value && within.value && router.shown.value && !suspended && !!query.value.trim()
+)
+const startShown = computed(() => dropping.value && within.value && !query.value && !suspended)
+
+const shown = computed(() => {
+  if (dropping.value) return dropShown.value
+  return routing.value
+    ? router.shown.value && !suspended
+    : smart && finder.shown.value && !suspended
+})
 const activeOption = computed(() => {
   if (!shown.value) return undefined
+  if (dropping.value) return `${listId}-${dropActive.value}`
   if (routing.value)
     return router.active.value ? `${listId}-${router.activeIndex.value}` : undefined
   return finder.active.value ? `${listId}-${finder.activeIndex.value}` : undefined
 })
-const starting = computed(() => routing.value && startOpen.value && !query.value && !suspended)
+const starting = computed(
+  () => !dropping.value && routing.value && startOpen.value && !query.value && !suspended
+)
 const enterLabel = computed(() => {
-  if (!smart) return ''
+  if (!smart || dropping.value) return ''
   return routing.value ? router.enterLabel.value : finder.enterLabel.value
 })
 
@@ -107,6 +131,56 @@ function fill(text: string): void {
   startOpen.value = false
   query.value = text
   void nextTick(() => composer.value?.field?.focus())
+}
+
+function dropAct(index: number): void {
+  const row = dropRows.value[index]
+  const text = query.value.trim()
+  if (!row || !text) return
+  if (row.kind === 'all') {
+    remember(text)
+    openCreateSearching(text)
+  } else if (row.kind === 'browse') openCatalog('templates')
+  else routerAct(row)
+  router.close()
+  query.value = ''
+}
+
+function dropKey(e: KeyboardEvent): boolean {
+  if (e.isComposing) return false
+  const vertical = e.key === 'ArrowDown' || e.key === 'ArrowUp'
+  if (e.key === 'Escape') {
+    if (dropShown.value) router.close()
+    else if (query.value) query.value = ''
+    else return false
+  } else if (vertical && query.value.trim()) {
+    if (!dropShown.value) {
+      router.flush()
+      dropActive.value = 0
+    } else {
+      const n = dropRows.value.length
+      dropActive.value = (dropActive.value + (e.key === 'ArrowDown' ? 1 : -1) + n) % n
+    }
+  } else if (e.key === 'Enter' && query.value.trim()) {
+    if (e.repeat) return true
+    const fresh = !dropShown.value
+    router.flush()
+    dropAct(fresh ? 0 : dropActive.value)
+  } else return false
+  e.preventDefault()
+  return true
+}
+
+function onFocusIn(): void {
+  within.value = true
+  if (dropping.value && query.value.trim()) router.flush()
+}
+
+function onFocusOut(e: FocusEvent): void {
+  const next = e.relatedTarget as Node | null
+  if (next && (e.currentTarget as HTMLElement).contains(next)) return
+  within.value = false
+  if (dropping.value) router.close()
 }
 
 function routerKey(e: KeyboardEvent): boolean {
@@ -183,6 +257,10 @@ function smartKey(e: KeyboardEvent): boolean {
 }
 
 function key(e: KeyboardEvent): void {
+  if (dropping.value) {
+    if (dropKey(e)) return
+    return emit('key', e)
+  }
   if (routing.value && routerKey(e)) return
   if (smart && !routing.value && smartKey(e)) return
   emit('key', e)
@@ -194,32 +272,49 @@ defineExpose({ shown, field })
 </script>
 
 <template>
-  <div class="v15-ask">
+  <div
+    class="v15-ask"
+    :class="dropping && 'is-compact'"
+    @focusin="onFocusIn"
+    @focusout="onFocusOut"
+  >
     <CreateComposer
       ref="composer"
       v-model="query"
       class="v15-composer"
       :mode="smart ? 'agent' : mode"
       :navigated
-      :placeholder="smart ? SMART_PLACEHOLDER : placeholder"
+      :placeholder="dropping ? COMPACT_PLACEHOLDER : smart ? SMART_PLACEHOLDER : placeholder"
       :enter-label="enterLabel"
       :combo="smart ? { open: shown, list: listId, active: activeOption } : undefined"
       hero
       send
+      :bare="dropping"
       external
       @key="key"
       @ask="emit('ask', $event)"
       @enter="smartEnter"
       @focusin="smart && !routing && finder.open()"
       @pointerdown="routing && !query && (startOpen = true)"
+      @click="dropping && query.trim() && router.flush()"
       @focusout="startOpen = false"
     />
     <RouterStart v-if="starting" @fill="fill" />
+    <HomeSearchStart v-if="startShown" @fill="fill" />
+    <HomeSearchDrop
+      v-if="dropShown && router.answer.value"
+      :answer="router.answer.value"
+      :rows="dropRows"
+      :active="dropActive"
+      :list-id="listId"
+      @hover="dropActive = $event"
+      @pick="dropAct"
+    />
     <slot name="drop" />
   </div>
 
   <RouterResults
-    v-if="routing && shown && router.answer.value"
+    v-if="!dropping && routing && shown && router.answer.value"
     ref="routed"
     :answer="router.answer.value"
     :options="router.options.value"

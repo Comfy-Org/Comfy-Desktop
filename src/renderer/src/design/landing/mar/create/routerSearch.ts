@@ -62,9 +62,18 @@ const PROMPT_WORDS = 5
 
 export const recentSearches = ref<string[]>([...MOCK_RECENT])
 
+export const RAN_CAP = 3
+
+export const ranSearches = ref<string[]>([])
+
+export function forget(text: string): void {
+  ranSearches.value = ranSearches.value.filter((r) => r !== text)
+}
+
 export function remember(text: string): void {
   const t = text.trim()
   if (!t) return
+  ranSearches.value = [t, ...ranSearches.value.filter((r) => r !== t)].slice(0, RAN_CAP)
   recentSearches.value = [t, ...recentSearches.value.filter((r) => r !== t)].slice(0, RECENT_CAP)
 }
 

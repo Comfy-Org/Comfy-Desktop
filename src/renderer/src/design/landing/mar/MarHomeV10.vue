@@ -267,7 +267,7 @@ const flowSections = computed(() =>
   <div
     ref="homeEl"
     class="mar-home mx-auto min-h-full w-full max-w-300 px-10 pb-16"
-    :class="[recentsFirst && 'is-recents-first', homeSearching && 'is-searching']"
+    :class="recentsFirst && 'is-recents-first'"
     :style="homeStyle"
   >
     <!-- First run or not, the top is the same: the greeting and the prompt
@@ -284,6 +284,7 @@ const flowSections = computed(() =>
             :ref="setHomeSearch"
             v-model="homeQuery"
             list-id="home-smart-list"
+            compact
             @key="homeSearchKey"
             @ask="homeAsk"
             @workflow="openWorkflow"
@@ -317,6 +318,7 @@ const flowSections = computed(() =>
             :ref="setHomeSearch"
             v-model="homeQuery"
             list-id="home-smart-list"
+            compact
             @key="homeSearchKey"
             @ask="homeAsk"
             @workflow="openWorkflow"
@@ -519,9 +521,6 @@ const flowSections = computed(() =>
   background: none;
   backdrop-filter: none;
 }
-:root .proto-ui.proto-ui.proto-ui .mar-home.is-searching > :not(section:first-child) {
-  display: none;
-}
 .mar-home-flow {
   display: flex;
   flex-direction: column;
@@ -533,11 +532,5 @@ const flowSections = computed(() =>
 }
 :root .proto-ui.proto-ui.proto-ui .mar-home .mar-home-flow > .mar-smart-slot {
   margin: 0 auto;
-}
-:root .proto-ui.proto-ui.proto-ui .mar-home.is-searching > .mar-home-flow.mar-home-flow {
-  display: flex;
-}
-:root .proto-ui.proto-ui.proto-ui .mar-home.is-searching .mar-home-flow > :not(.mar-smart-slot) {
-  display: none;
 }
 </style>

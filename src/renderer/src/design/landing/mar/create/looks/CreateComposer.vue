@@ -16,6 +16,7 @@ const {
   send = false,
   placeholder,
   enterLabel = '',
+  bare = false,
   combo
 } = defineProps<{
   mode: CreateInput
@@ -26,6 +27,7 @@ const {
   send?: boolean
   placeholder?: string
   enterLabel?: string
+  bare?: boolean
   combo?: { open: boolean; list: string; active?: string }
 }>()
 const query = defineModel<string>({ required: true })
@@ -81,7 +83,14 @@ function key(e: KeyboardEvent): void {
     dismiss()
     return
   }
-  if (e.key === 'Enter' && agent.value && query.value.trim() && !navigated && !enterLabel) {
+  if (
+    e.key === 'Enter' &&
+    !bare &&
+    agent.value &&
+    query.value.trim() &&
+    !navigated &&
+    !enterLabel
+  ) {
     e.preventDefault()
     ask()
     return
@@ -133,7 +142,17 @@ defineExpose({ focus, dismiss, field })
         @blur="focused = false"
       />
       <button
-        v-if="enterLabel && query.trim()"
+        v-if="bare && query"
+        type="button"
+        class="cc-clear"
+        aria-label="Clear"
+        @mousedown.prevent
+        @click.stop="((query = ''), field?.focus())"
+      >
+        <X :size="13" />
+      </button>
+      <button
+        v-else-if="enterLabel && query.trim()"
         type="button"
         class="cc-enter"
         :aria-label="enterLabel"
