@@ -1737,7 +1737,7 @@
     "snapshotDiffNoChanges": "No differences. Environment matches this snapshot.",
     "snapshotNoFile": "No snapshot file specified.",
     "setupTorchForDriver": "Installing PyTorch {version} for your NVIDIA driver…",
-    "setupTorchForDriverFailed": "Couldn't install a PyTorch your NVIDIA driver can run ({message}). Update your NVIDIA driver, or try installing again."
+    "setupTorchForDriverFailed": "Couldn't install a PyTorch your NVIDIA driver can run ({message}). Check your internet connection and try installing again, or update your NVIDIA driver."
   },
   "snapshots": {
     "emptyBody": "Snapshots are captured automatically when ComfyUI starts.",

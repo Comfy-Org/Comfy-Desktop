@@ -275,6 +275,21 @@ describe('standalone postInstall PyTorch for an older NVIDIA driver', () => {
     await expect(run(abort.signal)).rejects.toThrow('Cancelled')
 
     expect(saveSnapshot).not.toHaveBeenCalled()
+    expect(fallbackRows()).toEqual(['start', 'cancelled'])
+  })
+
+  it('counts a cancel during the disk-space check as cancelled, not as a failed switch', async () => {
+    const abort = new AbortController()
+    vi.mocked(torchStackForNvidiaDriver).mockResolvedValue(needsCu128)
+    vi.mocked(preflightDiskSpace).mockImplementationOnce(async () => {
+      abort.abort()
+      throw new Error('The operation was aborted')
+    })
+
+    await expect(run(abort.signal)).rejects.toThrow('The operation was aborted')
+
+    expect(applyTorchStackTransaction).not.toHaveBeenCalled()
+    expect(fallbackRows()).toEqual(['start', 'cancelled'])
   })
 
   it('fails the install with the disk-space reason before switching on a nearly full disk', async () => {
@@ -300,7 +315,7 @@ describe('standalone postInstall PyTorch for an older NVIDIA driver', () => {
     expect(fallbackRows()).toEqual([])
   })
 
-  it('stops the install as cancelled, without counting a failed switch, when the user cancels it', async () => {
+  it('stops the install as cancelled, counted as cancelled rather than finished or failed, when the user cancels it', async () => {
     const abort = new AbortController()
     vi.mocked(torchStackForNvidiaDriver).mockResolvedValue(needsCu128)
     vi.mocked(applyTorchStackTransaction).mockImplementation(async (_inst, _prepared, tools) => {
@@ -312,7 +327,7 @@ describe('standalone postInstall PyTorch for an older NVIDIA driver', () => {
     await expect(run(abort.signal)).rejects.toThrow('Cancelled')
 
     expect(saveSnapshot).not.toHaveBeenCalled()
-    expect(fallbackRows()).toEqual(['start', 'end'])
+    expect(fallbackRows()).toEqual(['start', 'cancelled'])
   })
 
   it('leaves PyTorch alone when the driver runs the bundled build', async () => {

@@ -1737,7 +1737,7 @@
     "snapshotDiffNoChanges": "没有差异——环境与此快照匹配。",
     "snapshotNoFile": "未指定快照文件。",
     "setupTorchForDriver": "正在为你的 NVIDIA 驱动安装 PyTorch {version}…",
-    "setupTorchForDriverFailed": "无法安装适用于你的 NVIDIA 驱动的 PyTorch（{message}）。请更新 NVIDIA 驱动，或重新安装。"
+    "setupTorchForDriverFailed": "无法安装适用于你的 NVIDIA 驱动的 PyTorch（{message}）。请检查网络连接后重新安装，或更新 NVIDIA 驱动。"
   },
   "snapshots": {
     "emptyBody": "ComfyUI 启动时会自动捕获快照。",

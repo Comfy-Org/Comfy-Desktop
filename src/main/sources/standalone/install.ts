@@ -49,7 +49,7 @@ type InstallPhase =
 function emitInstallPhase(
   installation: InstallationRecord,
   phase: InstallPhase,
-  status: InstallPhaseStatus | 'update_aborted',
+  status: InstallPhaseStatus | 'update_aborted' | 'cancelled',
   info: { durationMs?: number; error?: unknown } = {}
 ): void {
   try {
@@ -72,16 +72,19 @@ function emitInstallPhase(
 async function withPostInstallPhase<T>(
   installation: InstallationRecord,
   phase: InstallPhase,
-  fn: () => Promise<T>
+  fn: () => Promise<T>,
+  signal?: AbortSignal
 ): Promise<T> {
   emitInstallPhase(installation, phase, 'start')
   const t0 = Date.now()
   try {
     const result = await fn()
-    emitInstallPhase(installation, phase, 'end', { durationMs: Date.now() - t0 })
+    const status = signal?.aborted ? 'cancelled' : 'end'
+    emitInstallPhase(installation, phase, status, { durationMs: Date.now() - t0 })
     return result
   } catch (err) {
-    emitInstallPhase(installation, phase, 'error', { durationMs: Date.now() - t0, error: err })
+    const status = signal?.aborted ? 'cancelled' : 'error'
+    emitInstallPhase(installation, phase, status, { durationMs: Date.now() - t0, error: err })
     throw err
   }
 }
@@ -103,22 +106,27 @@ async function installTorchForNvidiaDriver(
   const status = t('standalone.setupTorchForDriver', { version: entry.packages.torch })
   logSetup(status)
   tools.sendProgress('setup', { percent: -1, status })
-  const result = await withPostInstallPhase(installation, 'torch_driver_fallback', async () => {
-    await preflightDiskSpace(installation, null, tools.signal, { pipSource: entry.source })
-    const switched = await applyTorchStackTransaction(
-      installation,
-      preparePipStack(entry.packages, entry),
-      {
-        ...tools,
-        sendProgress: (_phase, data) =>
-          tools.sendProgress('setup', data as { percent: number; status: string })
+  const result = await withPostInstallPhase(
+    installation,
+    'torch_driver_fallback',
+    async () => {
+      await preflightDiskSpace(installation, null, tools.signal, { pipSource: entry.source })
+      const switched = await applyTorchStackTransaction(
+        installation,
+        preparePipStack(entry.packages, entry),
+        {
+          ...tools,
+          sendProgress: (_phase, data) =>
+            tools.sendProgress('setup', data as { percent: number; status: string })
+        }
+      )
+      if (!switched.ok && !tools.signal?.aborted) {
+        throw new Error(t('standalone.setupTorchForDriverFailed', { message: switched.message }))
       }
-    )
-    if (!switched.ok && !tools.signal?.aborted) {
-      throw new Error(t('standalone.setupTorchForDriverFailed', { message: switched.message }))
-    }
-    return switched
-  })
+      return switched
+    },
+    tools.signal
+  )
   if (!result.ok || tools.signal?.aborted) throw new Error('Cancelled')
   return entry
 }
