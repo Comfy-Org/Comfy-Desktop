@@ -18,8 +18,8 @@ importers:
         specifier: workspace:*
         version: link:packages/host-contract
       '@comfyorg/pre-comfyui':
-        specifier: git+https://github.com/Comfy-Org/platform.git#fa8da1692a3fe42fdf8b6ba5e2f2a78c7943df8a&path:packages/pre-comfyui
-        version: git+https://git@github.com:Comfy-Org/platform.git#fa8da1692a3fe42fdf8b6ba5e2f2a78c7943df8a&path:packages/pre-comfyui(@vue/devtools-api@8.2.1)(@vueuse/integrations@14.4.0(axios@1.13.6)(fuse.js@7.5.0)(vue@3.5.45(typescript@6.0.3)))(tailwindcss@4.3.5)(typescript@6.0.3)(vue-component-type-helpers@3.3.14)
+        specifier: git+https://github.com/Comfy-Org/platform.git#f225f587e3049904346021fd9af394d95ee513aa&path:packages/pre-comfyui
+        version: git+https://git@github.com:Comfy-Org/platform.git#f225f587e3049904346021fd9af394d95ee513aa&path:packages/pre-comfyui(@vue/devtools-api@8.2.1)(@vueuse/integrations@14.4.0(axios@1.13.6)(fuse.js@7.5.0)(vue@3.5.45(typescript@6.0.3)))(tailwindcss@4.3.5)(typescript@6.0.3)(vue-component-type-helpers@3.3.14)
       '@datadog/browser-rum':
         specifier: 7.17.1
         version: 7.17.1
@@ -323,12 +323,12 @@ packages:
       vue-component-type-helpers:
         optional: true
 
-  '@comfyorg/desktop-host-contract@https://codeload.github.com/Comfy-Org/Comfy-Desktop/tar.gz/6c9610d1fbd14fbe4867c6a52aba60645906b987#path:packages/host-contract':
-    resolution: {path: packages/host-contract, tarball: https://codeload.github.com/Comfy-Org/Comfy-Desktop/tar.gz/6c9610d1fbd14fbe4867c6a52aba60645906b987}
+  '@comfyorg/desktop-host-contract@https://codeload.github.com/Comfy-Org/Comfy-Desktop/tar.gz/00f04d485ac179dd276338ff1d7b554daed875a3#path:packages/host-contract':
+    resolution: {path: packages/host-contract, tarball: https://codeload.github.com/Comfy-Org/Comfy-Desktop/tar.gz/00f04d485ac179dd276338ff1d7b554daed875a3}
     version: 0.1.0
 
-  '@comfyorg/pre-comfyui@git+https://git@github.com:Comfy-Org/platform.git#fa8da1692a3fe42fdf8b6ba5e2f2a78c7943df8a&path:packages/pre-comfyui':
-    resolution: {commit: fa8da1692a3fe42fdf8b6ba5e2f2a78c7943df8a, path: packages/pre-comfyui, repo: git@github.com:Comfy-Org/platform.git, type: git}
+  '@comfyorg/pre-comfyui@git+https://git@github.com:Comfy-Org/platform.git#f225f587e3049904346021fd9af394d95ee513aa&path:packages/pre-comfyui':
+    resolution: {commit: f225f587e3049904346021fd9af394d95ee513aa, path: packages/pre-comfyui, repo: git@github.com:Comfy-Org/platform.git, type: git}
     version: 0.2.0
 
   '@cyberalien/svg-utils@1.2.21':
@@ -3476,14 +3476,14 @@ snapshots:
     transitivePeerDependencies:
       - typescript
 
-  '@comfyorg/desktop-host-contract@https://codeload.github.com/Comfy-Org/Comfy-Desktop/tar.gz/6c9610d1fbd14fbe4867c6a52aba60645906b987#path:packages/host-contract':
+  '@comfyorg/desktop-host-contract@https://codeload.github.com/Comfy-Org/Comfy-Desktop/tar.gz/00f04d485ac179dd276338ff1d7b554daed875a3#path:packages/host-contract':
     dependencies:
       semver: 7.8.6
 
-  '@comfyorg/pre-comfyui@git+https://git@github.com:Comfy-Org/platform.git#fa8da1692a3fe42fdf8b6ba5e2f2a78c7943df8a&path:packages/pre-comfyui(@vue/devtools-api@8.2.1)(@vueuse/integrations@14.4.0(axios@1.13.6)(fuse.js@7.5.0)(vue@3.5.45(typescript@6.0.3)))(tailwindcss@4.3.5)(typescript@6.0.3)(vue-component-type-helpers@3.3.14)':
+  '@comfyorg/pre-comfyui@git+https://git@github.com:Comfy-Org/platform.git#f225f587e3049904346021fd9af394d95ee513aa&path:packages/pre-comfyui(@vue/devtools-api@8.2.1)(@vueuse/integrations@14.4.0(axios@1.13.6)(fuse.js@7.5.0)(vue@3.5.45(typescript@6.0.3)))(tailwindcss@4.3.5)(typescript@6.0.3)(vue-component-type-helpers@3.3.14)':
     dependencies:
       '@comfyorg/design-system': 1.3.0-alpha.1(@vueuse/core@14.4.0(vue@3.5.45(typescript@6.0.3)))(@vueuse/integrations@14.4.0(axios@1.13.6)(fuse.js@7.5.0)(vue@3.5.45(typescript@6.0.3)))(reka-ui@2.11.0(vue@3.5.45(typescript@6.0.3)))(tailwindcss@4.3.5)(typescript@6.0.3)(vue-component-type-helpers@3.3.14)(vue@3.5.45(typescript@6.0.3))
-      '@comfyorg/desktop-host-contract': https://codeload.github.com/Comfy-Org/Comfy-Desktop/tar.gz/6c9610d1fbd14fbe4867c6a52aba60645906b987#path:packages/host-contract
+      '@comfyorg/desktop-host-contract': https://codeload.github.com/Comfy-Org/Comfy-Desktop/tar.gz/00f04d485ac179dd276338ff1d7b554daed875a3#path:packages/host-contract
       '@datadog/browser-rum': 7.17.1
       '@lucide/vue': 1.73.0(vue@3.5.45(typescript@6.0.3))
       '@tanstack/vue-virtual': 3.13.52(vue@3.5.45(typescript@6.0.3))
