@@ -4,7 +4,7 @@ import { ENTRIES } from '../tuner/catalog'
 import { ACCESSORS } from './accessors'
 import { CONTEXT_KEYS, PARTS, claimedKeys, partKeys } from './registry'
 
-const COMPOUND = ['homeSections', 'ports', 'tplCases', 'edgeCase']
+const COMPOUND = ['homeSections', 'ports', 'ccc', 'tplCases', 'edgeCase']
 
 describe('Inspect and the Playground catalog', () => {
   const keys = new Set(ENTRIES.map((e) => e.key))

@@ -21,12 +21,19 @@ export interface Placement {
 const clamp = (v: number, min: number, max: number): number =>
   Math.min(Math.max(v, min), Math.max(min, max))
 
-export function placeCard(target: Box, card: Size, view: Size, gap = 12, margin = 12): Placement {
+export function placeCard(
+  target: Box,
+  card: Size,
+  view: Size,
+  gap = 12,
+  margin = 12,
+  topInset = margin
+): Placement {
   const p = pick(target, card, view, gap, margin)
   return {
     side: p.side,
     left: clamp(p.left, margin, view.width - card.width - margin),
-    top: clamp(p.top, margin, view.height - card.height - margin)
+    top: clamp(p.top, topInset, view.height - card.height - margin)
   }
 }
 

@@ -4,7 +4,7 @@ import { Check, ScanSearch, SlidersHorizontal } from 'lucide-vue-next'
 import DropdownMenuContent from '../../ui/DropdownMenuContent.vue'
 import DropdownMenuItem from '../../ui/DropdownMenuItem.vue'
 import { tuner } from '../uiTuner'
-import { inspect, lastEntry, setInspect, type EntryChoice } from './inspectState'
+import { hint, inspect, lastEntry, setInspect, type EntryChoice } from './inspectState'
 
 const ITEMS = [
   {
@@ -37,7 +37,7 @@ const isOn = (id: EntryChoice): boolean => (id === 'inspect' ? inspect.on : tune
 </script>
 
 <template>
-  <DropdownMenuRoot :modal="false">
+  <DropdownMenuRoot :modal="false" @update:open="(open) => open && (hint.seen = true)">
     <DropdownMenuTrigger as-child>
       <slot />
     </DropdownMenuTrigger>

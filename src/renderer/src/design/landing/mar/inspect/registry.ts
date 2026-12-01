@@ -55,7 +55,7 @@ export const PARTS: readonly InspectPart[] = [
     id: 'home-header',
     label: 'Home header',
     target: '.mar-home .mar-greeting',
-    design: ['homeUser', 'homeSections', 'homeTour', 'homeArcMix'],
+    design: ['homeUser', 'homeSections', 'ccc', 'homeTour', 'homeArcMix'],
     cases: edge('e12')
   },
   {
@@ -203,8 +203,7 @@ export const PARTS: readonly InspectPart[] = [
     id: 'app-page',
     label: 'App page',
     target: '.mar-app-page',
-    design: ['appPage', 'appExamplesAt', 'appToComfy', 'openAnswer', 'appRunsOn', 'appsStage'],
-    state: ['connection']
+    design: ['appPage', 'appExamplesAt', 'appToComfy', 'openAnswer', 'appRunsOn', 'appsStage']
   },
   {
     id: 'create-screen',

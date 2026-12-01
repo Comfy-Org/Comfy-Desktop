@@ -38,6 +38,11 @@ describe('placeCard', () => {
     expect(p.top).toBeGreaterThanOrEqual(0)
   })
 
+  it('keeps clear of the Inspect bar at the top', () => {
+    const p = placeCard({ left: 1100, top: 10, width: 300, height: 880 }, CARD, VIEW, 12, 12, 48)
+    expect(p.top).toBeGreaterThanOrEqual(48)
+  })
+
   it('never covers the part when any side fits', () => {
     const target = { left: 500, top: 300, width: 300, height: 200 }
     const p = placeCard(target, CARD, VIEW)
