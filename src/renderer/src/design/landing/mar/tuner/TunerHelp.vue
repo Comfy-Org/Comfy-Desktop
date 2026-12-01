@@ -19,7 +19,7 @@ const HELP: Record<string, () => string> = {
   graphHover: () => 'Pointing at a template or a recent shows its graph on the canvas.',
   composerSearch: () =>
     ({
-      router: 'Results as you type; Enter opens the highlighted row. V1 to V3 use this.',
+      router: 'Results as you type; Enter opens the highlighted row. M1 to M3 use this.',
       smart: 'Ranked template cards with the agent mixed into the results.',
       simple: 'A plain field: search or ask, set by Simple field.'
     })[composerSearch.id],

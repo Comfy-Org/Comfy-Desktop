@@ -46,18 +46,18 @@ import { appsProto } from './appFlow'
 export const OTHER_VERSIONS = 'Other versions'
 
 export const MILESTONES = [
-  { value: '8.3', label: 'V1 · First launch (Nov 20)' },
-  { value: '8.4', label: 'V2 · Release (Nov 30)' },
-  { value: '8.6', label: 'V3 · Next' },
+  { value: '8.3', label: 'M1 · v1.2.0 (Nov 20)' },
+  { value: '8.4', label: 'M2 · v1.2.3 (Nov 30)' },
+  { value: '8.6', label: 'M3 · Next (Dec 7)' },
   { value: '10', label: 'Future vision' },
-  { value: '4.5', label: '5 · Explore apps (Milestone 2)', group: OTHER_VERSIONS },
-  { value: '4.7', label: '6 · Explore (Milestone 3)', group: OTHER_VERSIONS },
-  { value: '5', label: '7 · Recents & Assets', group: OTHER_VERSIONS },
-  { value: '6', label: '8 · Learn & Builder', group: OTHER_VERSIONS },
-  { value: '7', label: '9 · One window', group: OTHER_VERSIONS },
-  { value: '8', label: '10 · Projects (future)', group: OTHER_VERSIONS },
-  { value: '9', label: '11 · Spaces (future)', group: OTHER_VERSIONS },
-  { value: '8.5', label: 'M13 (draft)', group: OTHER_VERSIONS }
+  { value: '4.5', label: 'Old 5 · Explore apps', group: OTHER_VERSIONS },
+  { value: '4.7', label: 'Old 6 · Explore', group: OTHER_VERSIONS },
+  { value: '5', label: 'Old 7 · Recents & Assets', group: OTHER_VERSIONS },
+  { value: '6', label: 'Old 8 · Learn & Builder', group: OTHER_VERSIONS },
+  { value: '7', label: 'Old 9 · One window', group: OTHER_VERSIONS },
+  { value: '8', label: 'Old 10 · Projects (future)', group: OTHER_VERSIONS },
+  { value: '9', label: 'Old 11 · Spaces (future)', group: OTHER_VERSIONS },
+  { value: '8.5', label: 'Draft · templates-only Workflows/Apps', group: OTHER_VERSIONS }
 ]
 
 const DEFAULT_MILESTONE = '8.6'
