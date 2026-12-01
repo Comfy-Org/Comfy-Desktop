@@ -162,7 +162,9 @@ function openPicked(app: HiddenAppCard): void {
       <p class="m-0 mt-2 text-ui text-muted-foreground">{{ t('staffApps.body') }}</p>
     </header>
 
-    <div class="mx-auto flex min-h-8 w-full max-w-300 flex-wrap items-center gap-2 px-10 py-3">
+    <div
+      class="mx-auto flex min-h-8 w-full max-w-300 shrink-0 flex-wrap items-center gap-2 px-10 py-3"
+    >
       <div
         class="flex flex-wrap items-center gap-1.5"
         role="group"
