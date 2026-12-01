@@ -45,7 +45,7 @@ import { getStableTags } from '../comfyui-releases'
 import { defaultBenchmarksDir } from '../paths'
 import { deriveGpuTier } from '../../../shared/gpuTier'
 import {
-  detectGpuFallback,
+  detectGpuFallbackCached,
   gpuFallbackWarning,
   oldestSupportedNvidiaDriver
 } from '../../sources/standalone/gpuFallback'
@@ -133,7 +133,7 @@ export function registerAppHandlers(): void {
       arch: process.arch,
       reason: result.supported ? null : (result.error ?? 'unsupported')
     })
-    return { warning: gpuFallbackWarning(await detectGpuFallback()), ...result }
+    return { warning: gpuFallbackWarning(await detectGpuFallbackCached()), ...result }
   })
   ipcMain.handle('check-nvidia-driver', () =>
     checkNvidiaDriver(oldestSupportedNvidiaDriver() ?? undefined)

@@ -198,16 +198,19 @@ describe('standalone postInstall PyTorch for an older NVIDIA driver', () => {
     fs.rmSync(root, { recursive: true, force: true })
   })
 
-  const run = async (): Promise<string> => {
-    let output = ''
-    await postInstall(installation, {
-      sendProgress: () => {},
+  const progress: string[] = []
+  let output = ''
+  const run = (signal?: AbortSignal): Promise<void> => {
+    progress.length = 0
+    output = ''
+    return postInstall(installation, {
+      sendProgress: (step) => progress.push(step),
       sendOutput: (text) => {
         output += text
       },
-      update: async () => {}
+      update: async () => {},
+      ...(signal ? { signal } : {})
     })
-    return output
   }
 
   const fallbackRows = (): unknown[] =>
@@ -219,8 +222,12 @@ describe('standalone postInstall PyTorch for an older NVIDIA driver', () => {
 
   it('installs the PyTorch the driver can run before the first snapshot records it', async () => {
     vi.mocked(torchStackForNvidiaDriver).mockResolvedValue(cu128)
+    vi.mocked(applyTorchStackTransaction).mockImplementation(async (_inst, _prepared, tools) => {
+      tools.sendProgress('torch-swap', { percent: 65, status: 'Installing PyTorch packages…' })
+      return { ok: true, message: '' }
+    })
 
-    const output = await run()
+    await run()
 
     expect(applyTorchStackTransaction).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'inst-1' }),
@@ -228,21 +235,36 @@ describe('standalone postInstall PyTorch for an older NVIDIA driver', () => {
       expect.anything()
     )
     expect(output).toContain('[setup] standalone.setupTorchForDriver')
+    expect(progress, 'the switch reports under the setup step').not.toContain('torch-swap')
     expect(vi.mocked(saveSnapshot).mock.calls[0]![1]).toMatchObject({
       lastVerifiedTorchStack: cu128
     })
     expect(fallbackRows()).toEqual(['start', 'end'])
   })
 
-  it('keeps the bundled PyTorch and finishes the install when the switch fails', async () => {
+  it('fails the install, saying why, when the switch fails, instead of finishing on a PyTorch that cannot start', async () => {
     vi.mocked(torchStackForNvidiaDriver).mockResolvedValue(cu128)
     vi.mocked(applyTorchStackTransaction).mockResolvedValue({ ok: false, message: 'pip exited 1' })
 
-    const output = await run()
+    await expect(run()).rejects.toThrow('standalone.setupTorchForDriverFailed')
 
-    expect(output).toContain('[setup] Kept the bundled PyTorch: pip exited 1')
-    expect(vi.mocked(saveSnapshot).mock.calls[0]![1]).not.toHaveProperty('lastVerifiedTorchStack')
+    expect(saveSnapshot).not.toHaveBeenCalled()
     expect(fallbackRows()).toEqual(['start', 'error'])
+  })
+
+  it('stops the install as cancelled, without counting a failed switch, when the user cancels it', async () => {
+    const abort = new AbortController()
+    vi.mocked(torchStackForNvidiaDriver).mockResolvedValue(cu128)
+    vi.mocked(applyTorchStackTransaction).mockImplementation(async (_inst, _prepared, tools) => {
+      expect(tools.signal, 'the switch can be cancelled').toBe(abort.signal)
+      abort.abort()
+      return { ok: false, message: 'Cancelled' }
+    })
+
+    await expect(run(abort.signal)).rejects.toThrow('Cancelled')
+
+    expect(saveSnapshot).not.toHaveBeenCalled()
+    expect(fallbackRows()).toEqual(['start', 'end'])
   })
 
   it('leaves PyTorch alone when the driver runs the bundled build', async () => {

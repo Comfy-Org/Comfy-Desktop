@@ -850,7 +850,7 @@
     "noGpuDetected": "未检测到受支持的 GPU",
     "unsupportedHardwareTitle": "不受支持的硬件",
     "nvidiaDriverWarningTitle": "更新 NVIDIA 驱动",
-    "nvidiaDriverWarning": "你的 NVIDIA 驱动（{driverVersion}）可能对内置 PyTorch 来说过旧。建议最低版本：{minimumVersion}。如果遇到问题，请考虑更新 NVIDIA 驱动。",
+    "nvidiaDriverWarning": "你的 NVIDIA 驱动（{driverVersion}）可能过旧，无法使用 GPU 加速。建议最低版本：{minimumVersion}。如果遇到问题，请考虑更新 NVIDIA 驱动。",
     "nvidiaDriverContinue": "仍然继续",
     "noOptions": "没有可用选项",
     "latestStable": "最新稳定版",
@@ -912,8 +912,8 @@
     "saveChanges": "保存更改",
     "discardChanges": "放弃",
     "requiredSpace": "约需 {size}",
-    "oldNvidiaDriverCpu": "你的 NVIDIA 驱动（{driverVersion}）版本过旧，无法使用 GPU 加速，ComfyUI 将在 CPU 上运行。请将驱动更新到 {minimumVersion} 或更高版本以使用 GPU。",
-    "legacyGpuCpu": "{model} 不支持 GPU 加速，ComfyUI 将在 CPU 上运行。"
+    "oldNvidiaDriverCpu": "你的 NVIDIA 驱动（{driverVersion}）版本过旧，无法使用 GPU 加速，因此推荐使用 CPU 版本。请将驱动更新到 {minimumVersion} 或更高版本以使用 GPU。",
+    "legacyGpuCpu": "{model} 不支持 GPU 加速，因此推荐使用 CPU 版本。"
   },
   "templateQuit": {
     "title": "模板模型仍在下载",
@@ -1736,7 +1736,8 @@
     "snapshotDiffPackages": "Pip 包：",
     "snapshotDiffNoChanges": "没有差异——环境与此快照匹配。",
     "snapshotNoFile": "未指定快照文件。",
-    "setupTorchForDriver": "正在为你的 NVIDIA 驱动安装 PyTorch {version}…"
+    "setupTorchForDriver": "正在为你的 NVIDIA 驱动安装 PyTorch {version}…",
+    "setupTorchForDriverFailed": "无法安装适用于你的 NVIDIA 驱动的 PyTorch（{message}）。请更新 NVIDIA 驱动，或重新安装。"
   },
   "snapshots": {
     "emptyBody": "ComfyUI 启动时会自动捕获快照。",

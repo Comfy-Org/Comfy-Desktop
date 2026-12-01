@@ -68,34 +68,13 @@ async function detectGPUCached(): Promise<GpuInfo | null> {
 }
 
 async function detectWindowsGPU(): Promise<GpuId | null> {
-  const wmiResult = await queryWmiVendorIds()
+  const vendors = new Set(
+    (await listWindowsVideoControllers()).map((c) => vendorOfPnpId(c.pnpDeviceId))
+  )
+  const wmiResult = pickGPU(vendors.has('nvidia'), vendors.has('amd'), vendors.has('intel'))
   if (wmiResult) return wmiResult
   if (await hasNvidiaSmi()) return 'nvidia'
   return null
-}
-
-async function queryWmiVendorIds(): Promise<GpuId | null> {
-  const stdout = await runPowershellJson(
-    'Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty PNPDeviceID | ConvertTo-Json -Compress'
-  )
-  if (stdout === null) return null
-  try {
-    const ids: unknown = JSON.parse(stdout)
-    const list: unknown[] = Array.isArray(ids) ? ids : [ids]
-    let hasNvidia = false,
-      hasAmd = false,
-      hasIntel = false
-    for (const id of list) {
-      if (typeof id !== 'string') continue
-      const vendor = vendorOfPnpId(id)
-      if (vendor === 'nvidia') hasNvidia = true
-      else if (vendor === 'amd') hasAmd = true
-      else if (vendor === 'intel') hasIntel = true
-    }
-    return pickGPU(hasNvidia, hasAmd, hasIntel)
-  } catch {
-    return null
-  }
 }
 
 export interface VideoController {
@@ -108,8 +87,8 @@ export function parseVideoControllers(stdout: string): VideoController[] {
     const parsed: unknown = JSON.parse(stdout)
     return (Array.isArray(parsed) ? parsed : [parsed]).flatMap((entry: unknown) => {
       const rec = (entry ?? {}) as Record<string, unknown>
-      return typeof rec.Name === 'string' && typeof rec.PNPDeviceID === 'string'
-        ? [{ name: rec.Name, pnpDeviceId: rec.PNPDeviceID }]
+      return typeof rec.PNPDeviceID === 'string'
+        ? [{ name: typeof rec.Name === 'string' ? rec.Name : '', pnpDeviceId: rec.PNPDeviceID }]
         : []
     })
   } catch {

@@ -86,27 +86,28 @@ async function installTorchForNvidiaDriver(
   installation: InstallationRecord,
   tools: PostInstallTools
 ): Promise<TorchStackEntry | null> {
-  const entry = await torchStackForNvidiaDriver(installation).catch(() => null)
+  const entry = await torchStackForNvidiaDriver(installation)
   if (!entry) return null
-  const logSetup = stepLog(tools.sendOutput, 'setup')
   const status = t('standalone.setupTorchForDriver', { version: entry.packages.torch })
-  logSetup(status)
+  stepLog(tools.sendOutput, 'setup')(status)
   tools.sendProgress('setup', { percent: -1, status })
-  try {
-    await withPostInstallPhase(installation, 'torch_driver_fallback', async () => {
-      const prepared = preparePipStack(entry.packages, entry)
-      const result = await applyTorchStackTransaction(installation, prepared, {
+  const result = await withPostInstallPhase(installation, 'torch_driver_fallback', async () => {
+    const switched = await applyTorchStackTransaction(
+      installation,
+      preparePipStack(entry.packages, entry),
+      {
         ...tools,
         sendProgress: (_phase, data) =>
           tools.sendProgress('setup', data as { percent: number; status: string })
-      })
-      if (!result.ok) throw new Error(result.message)
-    })
-    return entry
-  } catch (err) {
-    logSetup(`Kept the bundled PyTorch: ${(err as Error).message}`)
-    return null
-  }
+      }
+    )
+    if (!switched.ok && !tools.signal?.aborted) {
+      throw new Error(t('standalone.setupTorchForDriverFailed', { message: switched.message }))
+    }
+    return switched
+  })
+  if (!result.ok) throw new Error('Cancelled')
+  return entry
 }
 
 async function stripMasterPackages(installPath: string): Promise<void> {

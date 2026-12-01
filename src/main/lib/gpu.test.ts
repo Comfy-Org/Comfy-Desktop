@@ -198,17 +198,21 @@ describe('parseRocmSmiDriverVersion', () => {
 })
 
 describe('parseVideoControllers', () => {
-  it('reads the name and PCI id of each controller, from an array or a single object', () => {
+  it('reads the PCI id and name of each controller, from an array or a single object, keeping nameless ones', () => {
     const pnp = 'PCI\\VEN_1002&DEV_67DF&SUBSYS_E3871DA2&REV_E7\\4&1'
     expect(
       parseVideoControllers(
         JSON.stringify([
           { Name: 'Radeon RX 580 Series', PNPDeviceID: pnp },
+          { PNPDeviceID: 'PCI\\VEN_10DE&DEV_2684' },
           { Name: 'Missing id' },
           null
         ])
       )
-    ).toEqual([{ name: 'Radeon RX 580 Series', pnpDeviceId: pnp }])
+    ).toEqual([
+      { name: 'Radeon RX 580 Series', pnpDeviceId: pnp },
+      { name: '', pnpDeviceId: 'PCI\\VEN_10DE&DEV_2684' }
+    ])
     expect(parseVideoControllers(JSON.stringify({ Name: 'Solo', PNPDeviceID: 'X' }))).toEqual([
       { name: 'Solo', pnpDeviceId: 'X' }
     ])

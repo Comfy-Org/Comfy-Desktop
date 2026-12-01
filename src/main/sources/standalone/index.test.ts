@@ -15,13 +15,13 @@ vi.mock('../../lib/comfyui-releases', () => ({
   getLatestStableTag: vi.fn()
 }))
 
-vi.mock('./gpuFallback', () => ({ detectGpuFallback: vi.fn(async () => null) }))
+vi.mock('./gpuFallback', () => ({ detectGpuFallbackCached: vi.fn(async () => null) }))
 
 import en from '../../../../locales/en.json'
 import { standalone, buildPinnedVariant } from './index'
 import { fetchJSON } from '../../lib/fetch'
 import { getLatestStableTag } from '../../lib/comfyui-releases'
-import { detectGpuFallback } from './gpuFallback'
+import { detectGpuFallbackCached } from './gpuFallback'
 import { PLATFORM_PREFIX } from './envPaths'
 import type { FieldOption } from '../../types/sources'
 import type { InstallationRecord } from '../../installations'
@@ -503,7 +503,7 @@ describe('standalone.getFieldOptions variant recommendation', () => {
   })
 
   it('recommends the CPU build when the GPU build cannot start on this machine', async () => {
-    vi.mocked(detectGpuFallback).mockResolvedValueOnce({
+    vi.mocked(detectGpuFallbackCached).mockResolvedValueOnce({
       kind: 'old-nvidia-driver',
       driverVersion: '512.15',
       minimumVersion: '527.41'
