@@ -17,7 +17,7 @@ vi.mock('child_process', async (importOriginal) => {
   return { ...actual, execFile, default: { ...actual, execFile } }
 })
 vi.mock('../../lib/telemetry', () => ({ emit: vi.fn() }))
-vi.mock('../../lib/i18n', () => ({ t: (key: string) => key }))
+vi.mock('../../lib/i18n', () => ({ t: vi.fn((key: string) => key) }))
 vi.mock('../../lib/copy', () => ({ copyDirWithProgress: vi.fn(async () => {}) }))
 vi.mock('./macRepair', () => ({
   repairMacBinaries: vi.fn(async () => {}),
@@ -40,6 +40,7 @@ vi.mock('../../lib/comfyui-releases', () => ({
 vi.mock('./updateOrchestrator', () => ({ runComfyUIUpdate: vi.fn() }))
 vi.mock('./gpuFallback', () => ({ torchStackForNvidiaDriver: vi.fn(async () => null) }))
 vi.mock('./torchStackTransaction', () => ({
+  preflightDiskSpace: vi.fn(async () => ({ requiredBytes: 0, freeBytes: 0 })),
   preparePipStack: vi.fn((packages: unknown, entry: unknown) => ({ kind: 'pip', packages, entry })),
   applyTorchStackTransaction: vi.fn(async () => ({ ok: true, message: '' }))
 }))
@@ -49,7 +50,8 @@ import { runComfyUIUpdate } from './updateOrchestrator'
 import { emit } from '../../lib/telemetry'
 import { saveSnapshot } from '../../lib/snapshots'
 import { torchStackForNvidiaDriver } from './gpuFallback'
-import { applyTorchStackTransaction } from './torchStackTransaction'
+import { applyTorchStackTransaction, preflightDiskSpace } from './torchStackTransaction'
+import { t } from '../../lib/i18n'
 import type { TorchStackEntry } from './torchStackCatalog'
 import type { InstallationRecord } from '../../installations'
 
@@ -198,13 +200,13 @@ describe('standalone postInstall PyTorch for an older NVIDIA driver', () => {
     fs.rmSync(root, { recursive: true, force: true })
   })
 
-  const progress: string[] = []
+  const progress: Array<[string, string]> = []
   let output = ''
   const run = (signal?: AbortSignal): Promise<void> => {
     progress.length = 0
     output = ''
     return postInstall(installation, {
-      sendProgress: (step) => progress.push(step),
+      sendProgress: (step, data) => progress.push([step, data.status]),
       sendOutput: (text) => {
         output += text
       },
@@ -235,7 +237,12 @@ describe('standalone postInstall PyTorch for an older NVIDIA driver', () => {
       expect.anything()
     )
     expect(output).toContain('[setup] standalone.setupTorchForDriver')
-    expect(progress, 'the switch reports under the setup step').not.toContain('torch-swap')
+    expect(t).toHaveBeenCalledWith('standalone.setupTorchForDriver', { version: '2.11.0+cu128' })
+    expect(progress, 'the switch reports under the setup step').toContainEqual([
+      'setup',
+      'Installing PyTorch packages…'
+    ])
+    expect(progress.map(([step]) => step)).not.toContain('torch-swap')
     expect(vi.mocked(saveSnapshot).mock.calls[0]![1]).toMatchObject({
       lastVerifiedTorchStack: cu128
     })
@@ -248,8 +255,29 @@ describe('standalone postInstall PyTorch for an older NVIDIA driver', () => {
 
     await expect(run()).rejects.toThrow('standalone.setupTorchForDriverFailed')
 
+    expect(t).toHaveBeenCalledWith('standalone.setupTorchForDriverFailed', {
+      message: 'pip exited 1'
+    })
     expect(saveSnapshot).not.toHaveBeenCalled()
     expect(fallbackRows()).toEqual(['start', 'error'])
+  })
+
+  it('fails the install with the disk-space reason before switching on a nearly full disk', async () => {
+    vi.mocked(torchStackForNvidiaDriver).mockResolvedValue(cu128)
+    vi.mocked(preflightDiskSpace).mockRejectedValueOnce(new Error('Not enough disk space'))
+
+    await expect(run()).rejects.toThrow('Not enough disk space')
+
+    expect(applyTorchStackTransaction).not.toHaveBeenCalled()
+    expect(fallbackRows()).toEqual(['start', 'error'])
+  })
+
+  it('fails the install when a switch is needed but no PyTorch build fits', async () => {
+    vi.mocked(torchStackForNvidiaDriver).mockRejectedValue(new Error('no build fits'))
+
+    await expect(run()).rejects.toThrow('no build fits')
+
+    expect(saveSnapshot).not.toHaveBeenCalled()
   })
 
   it('stops the install as cancelled, without counting a failed switch, when the user cancels it', async () => {

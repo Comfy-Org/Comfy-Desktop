@@ -8,6 +8,7 @@ import {
 import type { VideoController } from '../../lib/gpu'
 import { t } from '../../lib/i18n'
 import type { InstallationRecord } from '../../installations'
+import type { HardwareValidation, NvidiaDriverCheck } from '../../../types/ipc'
 import { getTorchVersion } from './envPaths'
 import {
   indexStacksForVariant,
@@ -19,17 +20,16 @@ import {
 } from './torchIndexManifest'
 import { entryPythonCompatible } from './torchStackCatalog'
 import type { TorchStackEntry } from './torchStackCatalog'
-import { torchLocalTag } from './torchStackTypes'
-import type { TorchStackSource } from './torchStackTypes'
+import { isDevVersion, publicVersion, torchLocalTag } from './torchStackTypes'
 
 const LEGACY_GPU_NAMES: Partial<Record<string, RegExp>> = {
-  amd: /\bRX ?(4[6-9]0|5[4-9]0|640)\b|\bVega\b|\bR[4-9] (M?\d{3}X?|Graphics)\b|\bHD \d{4}\b/i,
+  amd: /\bRX ?(4[6-9]0|5[4-9]0|640)X?\b|\bRadeon 5[2-4]0X?\b|\bVega\b|\bR[4-9] (M?\d{3}X?|Graphics)\b|\bHD \d{4}[A-Z]?\b/i,
   intel: /\bHD Graphics\b|\bUHD Graphics P?6\d\d\b|\bIris\(R\) (Plus|Pro|Graphics)\b/i
 }
 
 const AMD_VEGA_IGPU_DEVICE = /dev_(15dd|15d8|1636|1638|164c|15e7)/i
 
-export type GpuFallback =
+type GpuFallback =
   | { kind: 'old-nvidia-driver'; driverVersion: string; minimumVersion: string }
   | { kind: 'legacy-gpu'; model: string }
 
@@ -44,26 +44,29 @@ export function onlyLegacyGpuOf(controllers: VideoController[], vendor: string):
   return ofVendor.length > 0 && ofVendor.every(isLegacyGpu) ? ofVendor[0]!.name : null
 }
 
-function seriesOf(source: TorchStackSource): string | null {
-  return 'indexTag' in source ? source.indexTag : null
+function minimumDriverFor(torch: string | null | undefined): string | undefined {
+  return torchSeriesInfo(torchLocalTag(torch))?.minDriver?.[
+    process.platform as 'win32' | 'linux' | 'darwin'
+  ]
 }
 
 export function oldestSupportedNvidiaDriver(): string | null {
-  const platform = process.platform as 'win32' | 'linux' | 'darwin'
   const drivers = indexStacksForVariant('nvidia').flatMap((entry) => {
-    const series = seriesOf(entry.source)
-    const minimum = series ? torchSeriesInfo(series)?.minDriver?.[platform] : undefined
+    const minimum = minimumDriverFor(entry.packages.torch)
     return minimum ? [minimum] : []
   })
   return drivers.sort(compareVersions)[0] ?? null
+}
+
+export function checkNvidiaDriverForInstall(): Promise<NvidiaDriverCheck | null> {
+  return checkNvidiaDriver(oldestSupportedNvidiaDriver() ?? undefined)
 }
 
 export async function detectGpuFallback(): Promise<GpuFallback | null> {
   if (process.platform !== 'win32') return null
   const gpu = await detectGPUCached()
   if (gpu?.id === 'nvidia') {
-    const minimum = oldestSupportedNvidiaDriver()
-    const check = minimum ? await checkNvidiaDriver(minimum) : null
+    const check = await checkNvidiaDriverForInstall()
     return check && !check.supported
       ? {
           kind: 'old-nvidia-driver',
@@ -77,14 +80,7 @@ export async function detectGpuFallback(): Promise<GpuFallback | null> {
   return model ? { kind: 'legacy-gpu', model } : null
 }
 
-let cachedFallback: Promise<GpuFallback | null> | null = null
-
-export function detectGpuFallbackCached(): Promise<GpuFallback | null> {
-  cachedFallback ??= detectGpuFallback().catch(() => null)
-  return cachedFallback
-}
-
-export function gpuFallbackWarning(fallback: GpuFallback | null): string | undefined {
+function gpuFallbackWarning(fallback: GpuFallback | null): string | undefined {
   if (!fallback) return undefined
   return fallback.kind === 'old-nvidia-driver'
     ? t('newInstall.oldNvidiaDriverCpu', {
@@ -94,20 +90,36 @@ export function gpuFallbackWarning(fallback: GpuFallback | null): string | undef
     : t('newInstall.legacyGpuCpu', { model: fallback.model })
 }
 
+export async function withGpuFallbackWarning(
+  result: HardwareValidation
+): Promise<HardwareValidation> {
+  return { warning: gpuFallbackWarning(await detectGpuFallback()), ...result }
+}
+
 export async function torchStackForNvidiaDriver(
   installation: InstallationRecord
 ): Promise<TorchStackEntry | null> {
+  const installed = getTorchVersion(installation)
+  if (!installed || !minimumDriverFor(installed)) return null
   await refreshNvidiaDriver()
-  if (!nvidiaDriverMismatch(torchSeriesInfo(torchLocalTag(getTorchVersion(installation))))) {
-    return null
-  }
+  if (!nvidiaDriverMismatch(torchSeriesInfo(torchLocalTag(installed)))) return null
   await Promise.all([refreshComputeCaps(), refreshRemoteIndexStacks()])
-  return (
-    indexStacksForVariant(String(installation.variant)).find(
-      (entry) =>
-        !entry.capWarning &&
-        entryPythonCompatible(installation, entry) &&
-        !nvidiaDriverMismatch(torchSeriesInfo(seriesOf(entry.source) ?? ''))
-    ) ?? null
+  const runnable = indexStacksForVariant(String(installation.variant)).filter(
+    (entry) =>
+      !entry.capWarning &&
+      !isDevVersion(entry.packages.torch) &&
+      entryPythonCompatible(installation, entry) &&
+      !nvidiaDriverMismatch(torchSeriesInfo(torchLocalTag(entry.packages.torch)))
   )
+  const entry =
+    runnable.find((e) => publicVersion(e.packages.torch) === publicVersion(installed)) ??
+    runnable[0]
+  if (!entry) {
+    throw new Error(
+      t('standalone.setupTorchForDriverFailed', {
+        message: 'no PyTorch build for this GPU, driver and Python'
+      })
+    )
+  }
+  return entry
 }

@@ -21,7 +21,11 @@ import { fetchLatestRelease } from '../../lib/comfyui-releases'
 import { repairMacBinaries, codesignBinaries } from './macRepair'
 import { runComfyUIUpdate } from './updateOrchestrator'
 import { torchStackForNvidiaDriver } from './gpuFallback'
-import { applyTorchStackTransaction, preparePipStack } from './torchStackTransaction'
+import {
+  applyTorchStackTransaction,
+  preflightDiskSpace,
+  preparePipStack
+} from './torchStackTransaction'
 import type { TorchStackEntry } from './torchStackCatalog'
 import {
   MANIFEST_FILE,
@@ -92,6 +96,7 @@ async function installTorchForNvidiaDriver(
   stepLog(tools.sendOutput, 'setup')(status)
   tools.sendProgress('setup', { percent: -1, status })
   const result = await withPostInstallPhase(installation, 'torch_driver_fallback', async () => {
+    await preflightDiskSpace(installation, null, tools.signal, { pipSource: entry.source })
     const switched = await applyTorchStackTransaction(
       installation,
       preparePipStack(entry.packages, entry),

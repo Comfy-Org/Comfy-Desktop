@@ -18,7 +18,7 @@ import {
   writeComfyEnvironment
 } from './envPaths'
 import { install, installSteps, postInstall, probeInstallation } from './install'
-import { detectGpuFallbackCached } from './gpuFallback'
+import { detectGpuFallback } from './gpuFallback'
 
 import { getListPreview, getStatusTag, getDetailSections, R2_BASE_URL } from './updateSections'
 import { handleAction } from './actions'
@@ -364,9 +364,7 @@ export const standalone: SourcePlugin = {
 
       const isStable = selections.release?.value === 'stable'
       const isLatest = selections.release?.value === 'latest'
-      const gpu = (await detectGpuFallbackCached())
-        ? undefined
-        : (context?.gpu as string | undefined)
+      const gpu = (await detectGpuFallback()) ? undefined : (context?.gpu as string | undefined)
       const pickedComfyTag =
         isStable &&
         typeof selections.comfyVersion?.value === 'string' &&

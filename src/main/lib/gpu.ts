@@ -96,12 +96,22 @@ export function parseVideoControllers(stdout: string): VideoController[] {
   }
 }
 
-export async function listWindowsVideoControllers(): Promise<VideoController[]> {
-  if (process.platform !== 'win32') return []
+async function queryVideoControllers(): Promise<VideoController[]> {
   const stdout = await runPowershellJson(
     'Get-CimInstance Win32_VideoController | Select-Object Name, PNPDeviceID | ConvertTo-Json -Compress'
   )
   return stdout === null ? [] : parseVideoControllers(stdout)
+}
+
+let cachedControllers: Promise<VideoController[]> | null = null
+
+export function listWindowsVideoControllers(): Promise<VideoController[]> {
+  if (process.platform !== 'win32') return Promise.resolve([])
+  cachedControllers ??= queryVideoControllers().then((controllers) => {
+    if (controllers.length === 0) cachedControllers = null
+    return controllers
+  })
+  return cachedControllers
 }
 
 export function vendorOfPnpId(pnpDeviceId: string): GpuId | null {

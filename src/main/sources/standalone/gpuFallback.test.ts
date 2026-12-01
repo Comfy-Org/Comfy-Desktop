@@ -48,13 +48,15 @@ import {
 } from './torchIndexManifest'
 import { entryPythonCompatible } from './torchStackCatalog'
 import {
+  checkNvidiaDriverForInstall,
   detectGpuFallback,
-  gpuFallbackWarning,
   isLegacyGpu,
   oldestSupportedNvidiaDriver,
   onlyLegacyGpuOf,
-  torchStackForNvidiaDriver
+  torchStackForNvidiaDriver,
+  withGpuFallbackWarning
 } from './gpuFallback'
+import type { TorchIndexStackDef } from './torchIndexManifest'
 
 const AMD = 'PCI\\VEN_1002&DEV_73FF&SUBSYS_00000000&REV_C7\\4&1'
 const INTEL = 'PCI\\VEN_8086&DEV_3E92&SUBSYS_00000000&REV_00\\3&1'
@@ -69,6 +71,8 @@ function setPlatform(platform: NodeJS.Platform): void {
 
 beforeEach(() => {
   setPlatform('win32')
+  vi.mocked(entryPythonCompatible).mockReturnValue(true)
+  vi.mocked(getTorchVersion).mockReturnValue('2.12.1+cu130')
 })
 
 afterEach(() => {
@@ -100,7 +104,15 @@ describe('isLegacyGpu', () => {
     'Radeon RX 640',
     'AMD Radeon R7 Graphics',
     'AMD Radeon R7 M260',
-    'AMD Radeon R9 290X'
+    'AMD Radeon R9 290X',
+    'AMD Radeon HD 8570D',
+    'AMD Radeon HD 8790M',
+    'AMD Radeon HD 7660G',
+    'Radeon RX 560X',
+    'AMD Radeon RX 580X',
+    'AMD Radeon 540X',
+    'AMD Radeon 530',
+    'AMD Radeon 520'
   ])('sends the AMD %s to the CPU build', (name) => {
     expect(isLegacyGpu(amd(name))).toBe(true)
   })
@@ -122,14 +134,23 @@ describe('isLegacyGpu', () => {
     expect(isLegacyGpu(amd(name))).toBe(false)
   })
 
-  it('tells a Vega iGPU from an RDNA2 iGPU by device id when both are called Radeon(TM) Graphics', () => {
-    expect(isLegacyGpu(amd('AMD Radeon(TM) Graphics', 'PCI\\VEN_1002&DEV_1638&SUBSYS_1'))).toBe(
-      true
-    )
-    expect(isLegacyGpu(amd('AMD Radeon(TM) Graphics', 'PCI\\VEN_1002&DEV_164E&SUBSYS_1'))).toBe(
-      false
-    )
-  })
+  it.each(['15DD', '15D8', '1636', '1638', '164C', '15E7'])(
+    'sends the Vega iGPU with device id %s to the CPU build, though it is called Radeon(TM) Graphics',
+    (device) => {
+      expect(
+        isLegacyGpu(amd('AMD Radeon(TM) Graphics', `PCI\\VEN_1002&DEV_${device}&SUBSYS_1`))
+      ).toBe(true)
+    }
+  )
+
+  it.each(['164E', '1681', '15BF'])(
+    'keeps the RDNA iGPU with device id %s, also called Radeon(TM) Graphics, on the GPU build',
+    (device) => {
+      expect(
+        isLegacyGpu(amd('AMD Radeon(TM) Graphics', `PCI\\VEN_1002&DEV_${device}&SUBSYS_1`))
+      ).toBe(false)
+    }
+  )
 
   it.each([
     'Intel(R) HD Graphics 4600',
@@ -260,47 +281,114 @@ describe('detectGpuFallback', () => {
   })
 })
 
-describe('gpuFallbackWarning', () => {
-  it('says why ComfyUI will run on the CPU', () => {
-    expect(gpuFallbackWarning(null)).toBeUndefined()
-    expect(
-      gpuFallbackWarning({
-        kind: 'old-nvidia-driver',
-        driverVersion: '512.15',
-        minimumVersion: '527.41'
-      })
-    ).toBe('newInstall.oldNvidiaDriverCpu {"driverVersion":"512.15","minimumVersion":"527.41"}')
-    expect(gpuFallbackWarning({ kind: 'legacy-gpu', model: 'Radeon RX 580 Series' })).toBe(
-      'newInstall.legacyGpuCpu {"model":"Radeon RX 580 Series"}'
+describe('withGpuFallbackWarning', () => {
+  it('adds why the CPU build is recommended to the hardware check', async () => {
+    vi.mocked(detectGPUCached).mockResolvedValue({ id: 'amd', label: 'AMD', model: null })
+    vi.mocked(listWindowsVideoControllers).mockResolvedValue([amd('Radeon RX 580 Series')])
+    expect(await withGpuFallbackWarning({ supported: true })).toEqual({
+      supported: true,
+      warning: 'newInstall.legacyGpuCpu {"model":"Radeon RX 580 Series"}'
+    })
+
+    vi.mocked(detectGPUCached).mockResolvedValue({ id: 'nvidia', label: 'NVIDIA', model: null })
+    nvidiaSmi.driver = '512.15'
+    expect((await withGpuFallbackWarning({ supported: true })).warning).toBe(
+      'newInstall.oldNvidiaDriverCpu {"driverVersion":"512.15","minimumVersion":"527.41"}'
     )
+  })
+
+  it("keeps the hardware check's own warning, and adds none without a fallback", async () => {
+    vi.mocked(detectGPUCached).mockResolvedValue({ id: 'amd', label: 'AMD', model: null })
+    vi.mocked(listWindowsVideoControllers).mockResolvedValue([amd('Radeon RX 580 Series')])
+    expect(await withGpuFallbackWarning({ supported: true, warning: 'kfd' })).toEqual({
+      supported: true,
+      warning: 'kfd'
+    })
+
+    vi.mocked(listWindowsVideoControllers).mockResolvedValue([amd('AMD Radeon RX 6600')])
+    expect((await withGpuFallbackWarning({ supported: true })).warning).toBeUndefined()
+  })
+})
+
+describe('checkNvidiaDriverForInstall', () => {
+  it('measures the driver against the oldest CUDA PyTorch, not the bundled one', async () => {
+    nvidiaSmi.driver = '566.26'
+    expect(await checkNvidiaDriverForInstall()).toEqual({
+      driverVersion: '566.26',
+      minimumVersion: '527.41',
+      supported: true
+    })
+    nvidiaSmi.driver = '512.15'
+    expect((await checkNvidiaDriverForInstall())?.supported).toBe(false)
   })
 })
 
 describe('torchStackForNvidiaDriver', () => {
   const installation = { variant: 'win-nvidia' } as unknown as InstallationRecord
   const probeCaps = vi.fn<() => Promise<number[] | null>>()
+  const probeDriver = vi.fn<() => Promise<string | null>>()
 
   function withDriverAndCaps(driver: string, caps: number[] | null): void {
-    _setNvidiaDriverProbeForTest(async () => driver)
+    probeDriver.mockResolvedValue(driver)
+    _setNvidiaDriverProbeForTest(probeDriver)
     probeCaps.mockResolvedValue(caps)
     _setComputeCapProbeForTest(probeCaps)
+  }
+
+  const stack = (
+    indexTag: string,
+    torch: string,
+    date: string,
+    extra: Partial<TorchIndexStackDef> = {}
+  ): TorchIndexStackDef => ({
+    indexTag,
+    accel: 'nvidia',
+    platforms: ['win32'],
+    packages: { torch },
+    date,
+    computeCap: indexTag === 'cu126' ? { min: 5.0, max: 9.0 } : { min: 7.5, max: 12.0 },
+    ...extra
+  })
+
+  function withLiveLikeManifest(): void {
+    _setRemoteDefsForTest([
+      stack('cu126', '2.14.0.dev20261120+cu126', new Date().toISOString().slice(0, 10), {
+        kind: 'pytorch-nightly-index'
+      }),
+      stack('cu126', '2.13.0+cu126', '2026-07-08'),
+      stack('cu126', '2.12.1+cu126', '2026-06-17'),
+      stack('cu128', '2.11.0+cu128', '2026-03-23')
+    ])
   }
 
   const pick = async (): Promise<string | undefined> =>
     (await torchStackForNvidiaDriver(installation))?.packages.torch
 
-  it('picks CUDA 12.8 PyTorch for an RTX 50 card on a pre-580 driver', async () => {
+  it('keeps the bundled PyTorch version in its CUDA 12 build when one exists', async () => {
+    withLiveLikeManifest()
+    withDriverAndCaps('566.26', [8.9])
+    expect(await pick()).toBe('2.12.1+cu126')
+  })
+
+  it('otherwise takes the newest stable CUDA 12 build the GPU runs, never a nightly', async () => {
+    withLiveLikeManifest()
+    withDriverAndCaps('566.26', [6.1])
+    vi.mocked(getTorchVersion).mockReturnValue('2.15.0+cu130')
+    expect(await pick()).toBe('2.13.0+cu126')
+  })
+
+  it('picks CUDA 12.8 PyTorch for an RTX 50 card, which CUDA 12.6 cannot run', async () => {
+    withLiveLikeManifest()
     withDriverAndCaps('566.26', [12.0])
     expect(await pick()).toBe('2.11.0+cu128')
   })
 
-  it.each([[[6.1]], [[8.9]], [null]])(
-    'picks the first listed CUDA 12 PyTorch the GPU runs, for compute capability %j',
-    async (caps) => {
-      withDriverAndCaps('566.26', caps)
-      expect(await pick()).toBe('2.11.0+cu126')
-    }
-  )
+  it('uses the built-in builds when the manifest cannot be fetched', async () => {
+    withDriverAndCaps('566.26', [6.1])
+    expect(await pick()).toBe('2.11.0+cu126')
+    withDriverAndCaps('566.26', [12.0])
+    expect(await pick()).toBe('2.11.0+cu128')
+  })
 
   it('keeps the bundled PyTorch when the driver supports it, without probing the GPU', async () => {
     withDriverAndCaps('581.57', [8.9])
@@ -308,19 +396,7 @@ describe('torchStackForNvidiaDriver', () => {
     expect(probeCaps).not.toHaveBeenCalled()
   })
 
-  it('finds nothing when no CUDA series supports the driver', async () => {
-    withDriverAndCaps('512.15', [8.9])
-    expect(await torchStackForNvidiaDriver(installation)).toBeNull()
-  })
-
-  it('skips PyTorch builds for another Python version', async () => {
-    withDriverAndCaps('566.26', [8.9])
-    vi.mocked(entryPythonCompatible).mockReturnValue(false)
-    expect(await torchStackForNvidiaDriver(installation)).toBeNull()
-    vi.mocked(entryPythonCompatible).mockReturnValue(true)
-  })
-
-  it('leaves a ROCm PyTorch and an unknown PyTorch alone', async () => {
+  it('leaves a ROCm or unknown PyTorch alone without probing the NVIDIA driver', async () => {
     withDriverAndCaps('566.26', [8.9])
     vi.mocked(getTorchVersion).mockReturnValueOnce('2.12.0+rocm7.14.0')
     expect(
@@ -328,5 +404,19 @@ describe('torchStackForNvidiaDriver', () => {
     ).toBeNull()
     vi.mocked(getTorchVersion).mockReturnValueOnce(null)
     expect(await torchStackForNvidiaDriver(installation)).toBeNull()
+    expect(probeDriver).not.toHaveBeenCalled()
+  })
+
+  it('fails, rather than keeping a PyTorch that cannot start, when no CUDA 12 build fits', async () => {
+    withDriverAndCaps('512.15', [8.9])
+    await expect(torchStackForNvidiaDriver(installation)).rejects.toThrow(
+      'standalone.setupTorchForDriverFailed'
+    )
+
+    withDriverAndCaps('566.26', [8.9])
+    vi.mocked(entryPythonCompatible).mockReturnValue(false)
+    await expect(torchStackForNvidiaDriver(installation)).rejects.toThrow(
+      'standalone.setupTorchForDriverFailed'
+    )
   })
 })
