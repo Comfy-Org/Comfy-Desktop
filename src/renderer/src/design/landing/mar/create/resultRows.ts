@@ -1,4 +1,6 @@
-import { go } from '../../useProto'
+import { go, instanceById } from '../../useProto'
+import { thumb } from '../../mock'
+import type { Found } from './smartSearch'
 import { startQuery } from '../explore/exploreStart'
 import { openCatalog } from '../explore/catalogNav'
 import type { ArcItem } from '../userStates/arcItems'
@@ -14,10 +16,38 @@ export const ROW_NAMES: Record<RowKind, string> = {
 
 export const ROW_ORDER: RowKind[] = ['workflows', 'templates', 'apps']
 
+export interface RecentCard {
+  id: string
+  title: string
+  meta: string
+  right: string
+  src: string
+  open: () => void
+}
+
 export interface ResultRow {
   id: RowKind
   name: string
   items: ArcItem[]
+  recents?: RecentCard[]
+}
+
+export function recentCards(found: Found[], open: (f: Found) => void): RecentCard[] {
+  return found.flatMap((f) => {
+    const w = f.workflow
+    if (!w) return []
+    const env = w.envId ? instanceById(w.envId) : undefined
+    return [
+      {
+        id: f.id,
+        title: w.name.replace(/\.json$/, ''),
+        meta: env?.name ?? '',
+        right: w.modified,
+        src: thumb(w.thumbId),
+        open: () => open(f)
+      }
+    ]
+  })
 }
 
 export interface RowCard {
@@ -40,11 +70,12 @@ export function rowItem(card: RowCard, open: () => void): ArcItem {
   }
 }
 
-export function rowsOf(items: Record<RowKind, ArcItem[]>): ResultRow[] {
+export function rowsOf(items: Record<RowKind, ArcItem[]>, recents?: RecentCard[]): ResultRow[] {
   return ROW_ORDER.filter((id) => items[id].length).map((id) => ({
     id,
     name: ROW_NAMES[id],
-    items: items[id]
+    items: items[id],
+    recents: id === 'workflows' && recents?.length ? recents : undefined
   }))
 }
 

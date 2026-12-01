@@ -41,13 +41,14 @@ const suggestions = computed(() =>
 <style>
 :root .proto-ui.proto-ui.proto-ui .hss {
   position: absolute;
-  top: calc(100% + 10px);
+  top: calc(100% + 12px);
   left: 0;
   display: flex;
   width: 100%;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 6px;
+  padding: 0 18px;
   overflow: hidden;
   animation: cc-fade 160ms ease both;
 }
@@ -61,10 +62,11 @@ const suggestions = computed(() =>
 }
 :root .proto-ui.proto-ui.proto-ui .hss-chip,
 :root .proto-ui.proto-ui.proto-ui .hss-recent {
-  height: 28px;
+  height: 26px;
   border-radius: 999px;
-  background: var(--color-secondary-background);
-  color: var(--color-muted-foreground);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--color-base-foreground) 10%, transparent);
+  color: var(--color-subtle-foreground);
   font-size: 12px;
   white-space: nowrap;
   transition:
@@ -72,11 +74,11 @@ const suggestions = computed(() =>
     color 120ms ease;
 }
 :root .proto-ui.proto-ui.proto-ui .hss-chip {
-  padding: 0 12px;
+  padding: 0 10px;
 }
 :root .proto-ui.proto-ui.proto-ui .hss-chip:hover,
 :root .proto-ui.proto-ui.proto-ui .hss-recent:hover {
-  background: var(--color-secondary-background-hover);
+  background: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
   color: var(--color-base-foreground);
 }
 :root .proto-ui.proto-ui.proto-ui .hss-recent {
@@ -100,8 +102,8 @@ const suggestions = computed(() =>
 }
 :root .proto-ui.proto-ui.proto-ui .hss-forget {
   display: grid;
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   flex: none;
   place-items: center;
   margin-right: 2px;

@@ -217,19 +217,19 @@ const onOff = (on: boolean): 'on' | 'off' => (on ? 'on' : 'off')
   <Seg
     v-else-if="k === 'createInput'"
     v-model="createInput.id"
-    label="Create input"
+    label="Simple field"
     :options="CREATE_INPUTS"
   />
   <Seg
     v-else-if="k === 'composerSearch'"
     v-model="composerSearch.id"
-    label="Composer search"
+    label="Search style"
     :options="COMPOSER_SEARCHES"
   />
   <Seg
     v-else-if="k === 'agentEntry'"
     v-model="agentEntry.id"
-    label="Agent entry"
+    label="Ask the agent"
     :options="AGENT_ENTRIES"
   />
   <Seg

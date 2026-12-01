@@ -38,7 +38,6 @@ const emit = defineEmits<{
   build: [starter: Starter]
   dismiss: []
   ask: [reply: AgentAnswer]
-  enter: []
 }>()
 
 const field = ref<HTMLInputElement>()
@@ -142,24 +141,14 @@ defineExpose({ focus, dismiss, field })
         @blur="focused = false"
       />
       <button
-        v-if="bare && query"
+        v-if="(bare || combo) && query"
         type="button"
         class="cc-clear"
         aria-label="Clear"
         @mousedown.prevent
         @click.stop="((query = ''), field?.focus())"
       >
-        <X :size="13" />
-      </button>
-      <button
-        v-else-if="enterLabel && query.trim()"
-        type="button"
-        class="cc-enter"
-        :aria-label="enterLabel"
-        @mousedown.prevent
-        @click.stop="emit('enter')"
-      >
-        <kbd>↵</kbd>{{ enterLabel }}
+        <X :size="14" />
       </button>
       <button
         v-else-if="query && agent && external && !send"
@@ -186,7 +175,7 @@ defineExpose({ focus, dismiss, field })
         aria-label="Clear"
         @click.stop="((query = ''), field?.focus())"
       >
-        <X :size="13" />
+        <X :size="14" />
       </button>
       <kbd v-else-if="!focused" class="cc-kbd">{{ MOD }} /</kbd>
     </div>
@@ -335,45 +324,30 @@ defineExpose({ focus, dismiss, field })
 :root .proto-ui.proto-ui.proto-ui .cc-ask kbd {
   font: inherit;
 }
-:root .proto-ui.proto-ui.proto-ui .cc-enter {
-  display: inline-flex;
-  height: 32px;
-  flex: none;
-  align-items: center;
-  gap: 7px;
-  padding: 0 12px 0 10px;
-  border-radius: 999px;
-  background: var(--color-inverted-background);
-  color: var(--color-inverted-foreground);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-:root .proto-ui.proto-ui.proto-ui .cc-enter:hover {
-  background: var(--color-inverted-background-hover);
-}
-:root .proto-ui.proto-ui.proto-ui .cc-enter:focus-visible {
-  outline: none;
-  box-shadow:
-    0 0 0 2px var(--color-content-background),
-    0 0 0 4px var(--color-border-focus);
-}
-:root .proto-ui.proto-ui.proto-ui .cc-enter kbd {
-  font: inherit;
-  opacity: 0.7;
-}
 :root .proto-ui.proto-ui.proto-ui .cc-clear {
   display: grid;
   width: 28px;
   height: 28px;
   flex: none;
   place-items: center;
-  border-radius: 999px;
+  align-self: center;
+  border-radius: 8px;
+  background: transparent;
   color: var(--color-subtle-foreground);
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
 }
 :root .proto-ui.proto-ui.proto-ui .cc-clear:hover {
-  background: var(--color-secondary-background-hover);
+  background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
   color: var(--color-base-foreground);
+}
+:root .proto-ui.proto-ui.proto-ui .cc-clear:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--color-border-focus);
+}
+:root .proto-ui.proto-ui.proto-ui .cc.is-hero .cc-field > .cc-clear {
+  margin-right: 3px;
 }
 :root .proto-ui.proto-ui.proto-ui .cc-kbd {
   flex: none;

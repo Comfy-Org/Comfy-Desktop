@@ -82,15 +82,16 @@ const {
 }
 :root .proto-ui.proto-ui.proto-ui .v15-agent-key {
   display: grid;
-  min-width: 22px;
-  height: 22px;
+  min-width: 20px;
+  height: 20px;
   place-items: center;
-  padding: 0 6px;
-  border-radius: 6px;
-  background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
+  padding: 0 5px;
+  border-radius: 5px;
+  background: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
   color: var(--color-subtle-foreground);
   font-family: inherit;
-  font-size: 12px;
+  font-size: 11px;
+  line-height: 1;
   opacity: 0;
   transition: opacity 140ms ease;
 }

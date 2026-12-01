@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { ChevronRight, LayoutGrid } from 'lucide-vue-next'
+import { ChevronRight, LayoutGrid, Plus, Search } from 'lucide-vue-next'
 import { AgentChat } from '../../icons/agentChat'
 import WorkflowCover from '../../brand/WorkflowCover.vue'
-import { routeLine, type RouterAnswer, type RouterHit } from '../routerSearch'
+import { hitMeta, routeLine, type RouterAnswer, type RouterHit } from '../routerSearch'
 import { kindTagged, type HomeRow } from '../homeSearch'
 
 const { answer, rows, active, listId } = defineProps<{
@@ -32,11 +32,12 @@ const status = computed(() => {
   return `Nothing matches “${answer.query}”.`
 })
 
-let last = { x: -1, y: -1 }
+let last: { x: number; y: number } | null = null
 function onPointer(e: PointerEvent, i: number): void {
-  if (e.clientX === last.x && e.clientY === last.y) return
-  last = { x: e.clientX, y: e.clientY }
-  emit('hover', i)
+  const at = { x: e.clientX, y: e.clientY }
+  const moved = last !== null && (at.x !== last.x || at.y !== last.y)
+  last = at
+  if (moved) emit('hover', i)
 }
 
 watch(
@@ -53,7 +54,7 @@ watch(
     <p class="sr-only" aria-live="polite">{{ status }}</p>
     <div :id="listId" role="listbox" aria-label="Search results" class="hsd-list">
       <div ref="scroller" class="hsd-scroll">
-        <p v-if="rows[0]?.kind === 'browse'" class="hsd-none">
+        <p v-if="rows[0]?.kind === 'blank'" class="hsd-none">
           Nothing matches “{{ answer.query }}”
         </p>
         <div
@@ -74,16 +75,13 @@ watch(
             </span>
             <span class="hsd-text">
               <span class="hsd-name">
-                <template v-if="row.kind === 'best'">
-                  <span class="hsd-why">{{ routeLine(row.route) }}</span>
-                  <span class="hsd-why" aria-hidden="true">·</span>
-                </template>
+                <span v-if="row.kind === 'best'" class="hsd-why">{{ routeLine(row.route) }}</span>
                 <span class="hsd-title">{{ hitOf(row)!.name }}</span>
                 <span v-if="tagged.has(hitOf(row)!.id)" class="hsd-tag">{{
                   KIND_TAG[hitOf(row)!.kind]
                 }}</span>
               </span>
-              <span class="hsd-does">{{ hitOf(row)!.does }} · {{ hitOf(row)!.ready }}</span>
+              <span class="hsd-does">{{ hitMeta(hitOf(row)!, answer) }}</span>
             </span>
           </template>
           <template v-else-if="row.kind === 'found'">
@@ -102,9 +100,15 @@ watch(
             <span class="hsd-pic hsd-glyph"><AgentChat :size="16" /></span>
             <span class="hsd-text">
               <span class="hsd-name">
-                <span class="hsd-why">Ask the agent:</span>
+                <span class="hsd-why">Ask the agent</span>
                 <span class="hsd-title">“{{ answer.query }}”</span>
               </span>
+            </span>
+          </template>
+          <template v-else-if="row.kind === 'blank'">
+            <span class="hsd-pic hsd-glyph"><Plus :size="16" /></span>
+            <span class="hsd-text">
+              <span class="hsd-name"><span class="hsd-title">Start with a blank canvas</span></span>
             </span>
           </template>
           <template v-else-if="row.kind === 'browse'">
@@ -126,7 +130,10 @@ watch(
         @pointermove="onPointer($event, allIndex)"
         @click="emit('pick', allIndex)"
       >
-        See all results<ChevronRight :size="14" aria-hidden="true" />
+        <span class="hsd-pic hsd-glyph hsd-ghost"><Search :size="15" /></span>
+        <span class="hsd-all-text"
+          >See all results<ChevronRight :size="14" aria-hidden="true"
+        /></span>
         <kbd v-if="active === allIndex" class="hsd-key" aria-hidden="true">↵</kbd>
       </div>
     </div>
@@ -135,13 +142,15 @@ watch(
 
 <style>
 :root .proto-ui.proto-ui.proto-ui .hsd {
+  --hsd-radius: 14px;
+  --hsd-pad: 6px;
   position: absolute;
   top: calc(100% + 8px);
   left: 0;
   z-index: 30;
   width: 100%;
-  padding: 4px;
-  border-radius: var(--radius-panel);
+  padding: var(--hsd-pad);
+  border-radius: var(--hsd-radius);
   background: color-mix(in oklch, var(--color-card-background) 96%, transparent);
   box-shadow:
     inset 0 0 0 1px color-mix(in oklch, var(--color-base-foreground) 10%, transparent),
@@ -150,23 +159,31 @@ watch(
   text-align: left;
   animation: cc-fade 140ms ease both;
 }
+:root .proto-ui.proto-ui.proto-ui .hsd .hsd-list {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+}
 :root .proto-ui.proto-ui.proto-ui .hsd-scroll {
   display: flex;
-  max-height: 312px;
+  max-height: 332px;
   flex-direction: column;
   gap: 2px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
-:root .proto-ui.proto-ui.proto-ui .hsd-row {
+:root .proto-ui.proto-ui.proto-ui .hsd-row,
+:root .proto-ui.proto-ui.proto-ui .hsd-all {
   display: grid;
-  min-height: 50px;
+  min-height: 52px;
   grid-template-columns: 40px minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
-  padding: 5px 12px 5px 5px;
-  border-radius: calc(var(--radius-panel) - 4px);
+  padding: 6px 9px 6px 6px;
+  border-radius: calc(var(--hsd-radius) - var(--hsd-pad));
   cursor: pointer;
   transition: background-color 100ms ease;
 }
@@ -180,7 +197,7 @@ watch(
   width: 40px;
   height: 40px;
   overflow: hidden;
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--color-secondary-background);
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-pic > img,
@@ -196,24 +213,36 @@ watch(
   place-items: center;
   color: var(--color-muted-foreground);
 }
+:root .proto-ui.proto-ui.proto-ui .hsd-ghost {
+  background: none;
+  color: var(--color-subtle-foreground);
+}
 :root .proto-ui.proto-ui.proto-ui .hsd-text {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-name {
   display: flex;
   min-width: 0;
-  align-items: baseline;
-  gap: 6px;
+  align-items: center;
+  gap: 8px;
   color: var(--color-base-foreground);
   font-size: var(--text-ui);
+  font-weight: 400;
+  line-height: 18px;
   white-space: nowrap;
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-why {
   flex: none;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: color-mix(in oklch, var(--color-base-foreground) 7%, transparent);
   color: var(--color-muted-foreground);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-title {
   overflow: hidden;
@@ -222,8 +251,8 @@ watch(
 :root .proto-ui.proto-ui.proto-ui .hsd-tag {
   flex: none;
   padding: 0 6px;
-  border-radius: 999px;
-  background: var(--color-secondary-background);
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--color-base-foreground) 10%, transparent);
   color: var(--color-subtle-foreground);
   font-size: 11px;
   line-height: 18px;
@@ -232,45 +261,43 @@ watch(
   overflow: hidden;
   color: var(--color-subtle-foreground);
   font-size: 12px;
+  line-height: 16px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-key {
   display: grid;
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   place-items: center;
-  border-radius: 6px;
-  background: color-mix(in oklch, var(--color-base-foreground) 10%, transparent);
-  color: var(--color-muted-foreground);
+  border-radius: 5px;
+  background: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
+  color: var(--color-subtle-foreground);
   font: inherit;
-  font-size: 12px;
+  font-size: 11px;
+  line-height: 1;
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-none {
-  padding: 8px 12px 4px;
+  padding: 8px 9px 6px 58px;
   color: var(--color-subtle-foreground);
   font-size: 12px;
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-all {
-  display: flex;
-  height: 36px;
-  align-items: center;
-  gap: 4px;
   margin-top: 2px;
-  padding: 0 12px;
-  border-radius: calc(var(--radius-panel) - 4px);
   color: var(--color-muted-foreground);
   font-size: var(--text-ui);
-  cursor: pointer;
   transition:
     background-color 100ms ease,
     color 100ms ease;
 }
-:root .proto-ui.proto-ui.proto-ui .hsd-all.is-at {
-  color: var(--color-base-foreground);
+:root .proto-ui.proto-ui.proto-ui .hsd-all-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
-:root .proto-ui.proto-ui.proto-ui .hsd-all .hsd-key {
-  margin-left: auto;
+:root .proto-ui.proto-ui.proto-ui .hsd-all.is-at,
+:root .proto-ui.proto-ui.proto-ui .hsd-all.is-at .hsd-ghost {
+  color: var(--color-base-foreground);
 }
 @media (prefers-reduced-motion: reduce) {
   :root .proto-ui.proto-ui.proto-ui .hsd {

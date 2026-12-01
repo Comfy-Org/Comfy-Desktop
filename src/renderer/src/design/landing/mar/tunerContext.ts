@@ -152,13 +152,8 @@ export const when = {
   ),
   homeTour: computed(() => onHome.value && can.value.onboarding),
   createLook: computed(() => can.value.onboarding && createScreen.open),
-  agentEntry: computed(
-    () =>
-      can.value.onboarding &&
-      createScreen.open &&
-      (createLook.id === 'V15' || createLook.id === 'V16')
-  ),
   graphHover: computed(() => can.value.onboarding && createScreen.open && createLook.id === 'V15'),
+  searchTweaks: computed(() => can.value.futureVision && createScreen.open),
   blankStart: computed(() => can.value.onboarding && (createScreen.open || inGraph.value)),
   pageState: computed(() => inShell.value && (LIBRARY.includes(proto.page) || marOwns(proto.page))),
   // Desktop's Assets page.
