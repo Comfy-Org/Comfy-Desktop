@@ -2050,13 +2050,17 @@ describe('PanelApp', () => {
     )
   })
 
+  const NO_STAFF_APP_TAGS = { makes: [], industries: [], runsOn: [], paid: false }
+
   const RELIGHT_STAFF_APP = {
     id: 'relight',
     title: 'Relight',
     description: 'Change the light in a photo.',
     covers: [],
     reasons: ['off' as const],
-    page: 'live' as const
+    page: 'live' as const,
+    stage: 'staging' as const,
+    tags: NO_STAFF_APP_TAGS
   }
 
   function tellPanelTheAppsListChanged(): void {
@@ -2463,6 +2467,8 @@ describe('PanelApp', () => {
           covers: [],
           reasons: ['off' as const],
           page: 'missing' as const,
+          stage: 'test' as const,
+          tags: NO_STAFF_APP_TAGS,
           opens: 'draft' as const
         }
       ]
@@ -2522,6 +2528,8 @@ describe('PanelApp', () => {
     covers: [],
     reasons: ['off' as const],
     page: 'missing' as const,
+    stage: 'test' as const,
+    tags: NO_STAFF_APP_TAGS,
     opens: 'draft' as const
   }
 
@@ -2792,7 +2800,9 @@ describe('PanelApp', () => {
           description: '',
           covers: [],
           reasons: ['off'],
-          page: 'live' as const
+          page: 'live' as const,
+          stage: 'staging' as const,
+          tags: NO_STAFF_APP_TAGS
         }
       ]
     })
@@ -2818,7 +2828,9 @@ describe('PanelApp', () => {
           description: '',
           covers: [],
           reasons: ['draft'],
-          page: 'missing' as const
+          page: 'missing' as const,
+          stage: 'off' as const,
+          tags: NO_STAFF_APP_TAGS
         }
       ]
     })

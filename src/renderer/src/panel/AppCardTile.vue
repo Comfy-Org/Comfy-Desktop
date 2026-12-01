@@ -11,13 +11,15 @@ const {
   playing = false,
   revealed = false,
   descriptionIdPrefix,
-  note = null
+  note = null,
+  tagLine = null
 } = defineProps<{
   app: AppCard
   playing?: boolean
   revealed?: boolean
   descriptionIdPrefix: string
   note?: string | null
+  tagLine?: string | null
 }>()
 
 const coverFailed = ref(false)
@@ -89,6 +91,13 @@ const MOTION_CLASS =
         >
           {{ app.description }}
         </span>
+        <span
+          v-if="tagLine"
+          class="mt-0.5 truncate text-xs/4 text-white/60 [grid-area:2/1]"
+          data-testid="app-card-tags"
+        >
+          {{ tagLine }}
+        </span>
       </span>
     </template>
     <span v-else class="absolute inset-x-3.5 bottom-3 flex flex-col gap-0.5">
@@ -97,6 +106,9 @@ const MOTION_CLASS =
       </span>
       <span v-if="app.description" class="truncate text-xs/4 text-white/78">
         {{ app.description }}
+      </span>
+      <span v-if="tagLine" class="truncate text-xs/4 text-white/60" data-testid="app-card-tags">
+        {{ tagLine }}
       </span>
       <span class="truncate text-xs/4 text-white/60" data-testid="app-card-note">
         {{ note }}

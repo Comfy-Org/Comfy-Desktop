@@ -1,5 +1,6 @@
 import type { FirstUseMode } from '../shared/firstUseMode'
 import type { GpuTier } from '../shared/gpuTier'
+import type { AppTags } from '../shared/appTags'
 import type { NewWindowDashboardPage } from '../shared/dashboardPages'
 export type { FirstUseMode }
 import type { PlatformSettingsPage } from '../main/devplatform/config'
@@ -198,9 +199,13 @@ export type HiddenAppPage = 'live' | 'missing' | 'unchecked'
 
 export type HiddenAppOpening = 'draft' | 'hub'
 
+export type HiddenAppStage = 'test' | 'staging' | 'production' | 'off'
+
 export interface HiddenAppCard extends AppCard {
   reasons: HiddenAppReason[]
   page: HiddenAppPage
+  stage: HiddenAppStage
+  tags: AppTags
   opens?: HiddenAppOpening
 }
 

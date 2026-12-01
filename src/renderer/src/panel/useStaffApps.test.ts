@@ -11,7 +11,9 @@ const WORLDS: HiddenAppCard = {
   description: '',
   covers: [],
   reasons: ['hub_only'],
-  page: 'live'
+  page: 'live',
+  stage: 'staging',
+  tags: { makes: [], industries: [], runsOn: [], paid: false }
 }
 
 const listHiddenApps = vi.fn<() => Promise<HiddenAppsList | undefined>>()

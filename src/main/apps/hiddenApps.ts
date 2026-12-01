@@ -1,4 +1,6 @@
 import { stillsOf } from '../../shared/appStills'
+import { noAppTags, parseAppTags } from '../../shared/appTags'
+import type { AppTags } from '../../shared/appTags'
 import { APP_ID_PATTERN, isInAppsScope } from '../../shared/appsLocation'
 import type { AppsLocation } from '../../shared/appsLocation'
 import type {
@@ -6,6 +8,7 @@ import type {
   HiddenAppOpening,
   HiddenAppPage,
   HiddenAppReason,
+  HiddenAppStage,
   HiddenAppsList
 } from '../../types/ipc'
 import { CLOUD_CONFIG } from '../cloud/config'
@@ -15,7 +18,7 @@ import { currentAppsLocation } from './appsConfig'
 import { isStaffAccount, parseStaffDraftPage } from './draftApps'
 import type { DraftLink, SignedInAccount } from './draftApps'
 import { cloudIdentity, signedInAccount } from './draftLinks'
-import { inTurns, stillDataUrl } from './stillPictures'
+import { inTurns, readCapped, stillDataUrl } from './stillPictures'
 
 export const NO_HIDDEN_APPS: HiddenAppsList = Object.freeze({ apps: [] })
 
@@ -36,6 +39,7 @@ const PICTURE_PATH = /^\/staff-apps\/[0-9a-f-]{36}\/picture\/[0-9a-f-]{36}$/i
 const HUB_ORIGIN = 'https://comfy.org'
 const HUB_PAGE_PATH = /^\/hub(?:\/[A-Za-z0-9_-][A-Za-z0-9._-]*)+\/?$/
 const MAX_HUB_PAGE_LENGTH = 300
+const MAX_APP_JSON_BYTES = 16 * 1024
 
 export interface HiddenAppsDeps {
   signedInAccount: () => Promise<SignedInAccount | null>
@@ -61,6 +65,7 @@ interface CatalogRow {
   picturePath: string | null
   draft: DraftLink | null
   hubPageUrl: string | null
+  onAppsTab: boolean
 }
 
 interface CheckedApp {
@@ -129,7 +134,7 @@ export function hubPageUrlOf(path: unknown): string | null {
   return url.origin === HUB_ORIGIN && url.pathname === path ? url.href : null
 }
 
-function toCatalogRow(entry: unknown): CatalogRow | null {
+function toCatalogRow(entry: unknown, onAppsTab: ReadonlySet<string>): CatalogRow | null {
   const row = asRecord(entry)
   if (!row) return null
   const slug = text(row.slug)
@@ -142,7 +147,8 @@ function toCatalogRow(entry: unknown): CatalogRow | null {
     reasons,
     picturePath: pictureOf(row),
     draft: parseStaffDraftPage(row.draft_page, slug),
-    hubPageUrl: reasons.includes('hub_only') ? hubPageUrlOf(row.hub_page) : null
+    hubPageUrl: reasons.includes('hub_only') ? hubPageUrlOf(row.hub_page) : null,
+    onAppsTab: onAppsTab.has(slug)
   }
 }
 
@@ -152,11 +158,19 @@ function openingOf(row: CatalogRow, page: HiddenAppPage): HiddenAppOpening | nul
   return row.hubPageUrl ? 'hub' : null
 }
 
-function hiddenRows(entries: readonly unknown[], published: readonly string[]): CatalogRow[] {
-  const seen = new Set(published)
+function stageOf(row: CatalogRow, page: HiddenAppPage): HiddenAppStage {
+  if (row.onAppsTab) return 'production'
+  if (page === 'missing' && row.draft) return 'test'
+  if (page === 'live') return 'staging'
+  return 'off'
+}
+
+function catalogRows(entries: readonly unknown[], published: readonly string[]): CatalogRow[] {
+  const onAppsTab = new Set(published)
+  const seen = new Set<string>()
   const rows: CatalogRow[] = []
   for (const entry of entries) {
-    const row = toCatalogRow(entry)
+    const row = toCatalogRow(entry, onAppsTab)
     if (!row || seen.has(row.slug)) continue
     seen.add(row.slug)
     rows.push(row)
@@ -168,6 +182,22 @@ function hiddenRows(entries: readonly unknown[], published: readonly string[]): 
 export function hiddenPageUrlOf(slug: string, location: AppsLocation): string | null {
   const url = new URL(`/apps/${slug}/desktop.html`, location.origin).href
   return isInAppsScope(location, url) ? url : null
+}
+
+function appJsonAt(origin: string, slug: string): string | null {
+  const url = new URL(`/apps/${slug}/app.json`, origin)
+  return url.protocol === 'https:' ? url.href : null
+}
+
+function appJsonUrlOf(
+  row: CatalogRow,
+  stage: HiddenAppStage,
+  location: AppsLocation
+): string | null {
+  if (stage === 'test') return row.draft ? appJsonAt(row.draft.origin, row.slug) : null
+  if (stage === 'off') return null
+  const url = appJsonAt(location.origin, row.slug)
+  return url && isInAppsScope(location, url) ? url : null
 }
 
 function staffAppsUrl(cursor: string | null): string {
@@ -230,6 +260,25 @@ function pageKnownBefore(address: string, previous: HiddenApp | undefined): Hidd
   return previous?.card.page ?? 'unchecked'
 }
 
+async function tagsOf(address: string | null, deps: HiddenAppsDeps): Promise<AppTags> {
+  if (!address) return noAppTags()
+  try {
+    const response = await deps.fetch(address, {
+      redirect: 'error',
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    })
+    const declared = Number(response.headers.get('content-length') ?? 0)
+    if (!response.ok || declared > MAX_APP_JSON_BYTES) {
+      void response.body?.cancel().catch(() => {})
+      return noAppTags()
+    }
+    const bytes = await readCapped(response, MAX_APP_JSON_BYTES)
+    return bytes ? parseAppTags(JSON.parse(new TextDecoder().decode(bytes))) : noAppTags()
+  } catch {
+    return noAppTags()
+  }
+}
+
 async function stillOf(src: string, token: string, deps: HiddenAppsDeps): Promise<string | null> {
   try {
     return await stillDataUrl(await deps.fetch(`${CATALOG_BASE}${src}`, authorized(token)))
@@ -253,6 +302,8 @@ async function hiddenAppOf(
   const checked = checkedPage !== 'unchecked'
   const page = checked || !address ? checkedPage : pageKnownBefore(address, previous)
   const opens = openingOf(row, page)
+  const stage = stageOf(row, page)
+  const tags = await tagsOf(appJsonUrlOf(row, stage, location), deps)
   return {
     checked,
     app: {
@@ -266,6 +317,8 @@ async function hiddenAppOf(
         covers: still ? [{ url: still, stillUrl: still }] : [],
         reasons: row.reasons,
         page,
+        stage,
+        tags,
         ...(opens ? { opens } : {})
       }
     }
@@ -284,7 +337,7 @@ async function loadFor(owner: string, deps: HiddenAppsDeps): Promise<Loaded | nu
   try {
     const entries = await readCatalogRows(token, deps)
     if (typeof entries === 'string') return { kind: entries }
-    const rows = hiddenRows(entries, await deps.publishedAppIds())
+    const rows = catalogRows(entries, await deps.publishedAppIds())
     const location = currentAppsLocation()
     const previous = previousAppsOf(owner)
     const checkedApps = await inTurns(rows, (row) =>

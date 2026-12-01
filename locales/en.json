@@ -2521,29 +2521,60 @@
   },
   "staffApps": {
     "title": "Development",
-    "body": "Apps in the catalog that are not on the Apps page. Only Comfy staff see this page.",
+    "body": "Apps in the catalog, from open pull requests to the Apps tab. Only Comfy staff see this page.",
     "search": "Search development apps",
     "noMatchesHint": "Try another word.",
+    "noFilterMatchesHint": "Try another word, or clear the filters.",
     "hubFailed": "Couldn't open this Hub page",
     "noPage": "No page on comfy.org yet",
     "pageUnchecked": "Couldn't check the page on comfy.org",
+    "stages": {
+      "all": "All",
+      "test": "Test",
+      "staging": "Staging",
+      "production": "Production",
+      "off": "Off"
+    },
+    "stageNotes": {
+      "test": "Open pull request. Opens the preview.",
+      "staging": "Merged. Not on the Apps tab yet.",
+      "production": "On the Apps tab.",
+      "off": "No page on comfy.org and no preview."
+    },
+    "filters": {
+      "stage": "Stage",
+      "makes": "Makes",
+      "industries": "Industry",
+      "runsOn": "Runs on"
+    },
+    "tags": {
+      "paid": "Paid",
+      "paidDescription": "Uses partner nodes that cost credits",
+      "makes": {
+        "picture": "Picture",
+        "video": "Video",
+        "sound": "Sound",
+        "3d": "3D"
+      },
+      "industries": {
+        "vfx": "VFX",
+        "architecture": "Architecture",
+        "marketing": "Marketing",
+        "photography": "Photography",
+        "social": "Social media"
+      },
+      "runsOn": {
+        "cloud": "Comfy Cloud",
+        "local": "This computer"
+      }
+    },
     "reason": {
-      "off": "Off",
-      "draft": "Draft",
       "hubOnly": "Hub only",
       "unpublished": "Unpublished edits"
     },
     "reasonDescription": {
-      "off": "Turned off in the catalog",
-      "draft": "Never published",
       "hubOnly": "Not listed for Desktop",
       "unpublished": "Has saved edits that are not published"
-    },
-    "opens": {
-      "draft": "Draft"
-    },
-    "opensDescription": {
-      "draft": "Opens its draft page from a website preview"
     }
   }
 }
