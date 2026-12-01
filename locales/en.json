@@ -30,7 +30,6 @@
     "signInTitle": "Log in to Comfy",
     "signInBody": "Start on Comfy Cloud for free",
     "newBuild": "New build",
-    "noBuilds": "No builds yet",
     "crashed": "Crashed",
     "crashedWithCode": "Crashed (exit code {code})",
     "crashedWithSignal": "Crashed ({signal})",
@@ -796,7 +795,8 @@
       "next": "Next page",
       "page": "Page {page}",
       "range": "{first}–{last} of {total}",
-      "rangeLowerBound": "{first}–{last} of {total}+"
+      "rangeLowerBound": "{first}–{last} of {total}+",
+      "perPage": "{count} per page"
     }
   },
   "comfybuilder": {

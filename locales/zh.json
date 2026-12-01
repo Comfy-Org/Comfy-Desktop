@@ -30,7 +30,6 @@
     "signInTitle": "登录 Comfy",
     "signInBody": "免费开始使用 Comfy Cloud",
     "newBuild": "新建构建",
-    "noBuilds": "还没有构建",
     "crashed": "已崩溃",
     "crashedWithCode": "已崩溃（退出代码 {code}）",
     "crashedWithSignal": "已崩溃（{signal}）",
@@ -796,7 +795,8 @@
       "next": "下一页",
       "page": "第 {page} 页",
       "range": "第 {first}–{last} 个，共 {total} 个",
-      "rangeLowerBound": "第 {first}–{last} 个，至少 {total} 个"
+      "rangeLowerBound": "第 {first}–{last} 个，至少 {total} 个",
+      "perPage": "每页 {count} 个"
     }
   },
   "comfybuilder": {

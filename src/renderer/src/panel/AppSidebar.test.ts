@@ -1095,11 +1095,12 @@ describe('AppSidebar', () => {
       expect(buildNames(wrapper)).toEqual([])
     })
 
-    it('says there are no builds yet when the workspace has none', async () => {
+    it('shows only the Builds row when the workspace has no builds', async () => {
       const wrapper = await mountSidebar('home', [TEAM])
 
       expect(buildNames(wrapper)).toEqual([])
-      expect(wrapper.get('[data-testid="app-sidebar-no-builds"]').text()).toBe('No builds yet')
+      expect(wrapper.text()).not.toContain('No builds yet')
+      expect(wrapper.find('[data-testid="app-sidebar-chooser"]').exists()).toBe(true)
     })
 
     it('keeps only the Builds icon on the rail', async () => {
