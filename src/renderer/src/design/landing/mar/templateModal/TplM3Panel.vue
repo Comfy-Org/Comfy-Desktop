@@ -92,6 +92,7 @@ const modelsState = computed(() => {
   if (allCloud.value) return 'Nothing to download'
   if (allInstalled.value) return 'Installed'
   if (downloading.value) return `${downloading.value} downloading`
+  if (missing.value > 1) return ''
   if (pending.value) return `${pending.value} to download`
   return ''
 })
@@ -169,7 +170,7 @@ const compactUses = (uses: string): string => {
 
       <section
         v-if="models.length"
-        class="mar-tpl3-group"
+        class="mar-tpl3-group mar-tpl3-card"
         :aria-labelledby="`${id}-models`"
         data-tpl-m3-models
       >
@@ -278,14 +279,14 @@ const compactUses = (uses: string): string => {
           </li>
         </ul>
       </section>
-      <section v-else-if="partner" class="mar-tpl3-group" data-tpl-m3-models>
+      <section v-else-if="partner" class="mar-tpl3-group mar-tpl3-card" data-tpl-m3-models>
         <h3 class="mar-tpl3-group-head"><span class="mar-tpl3-label">Models</span></h3>
         <p class="mar-tpl3-note">Runs a partner model through Comfy Cloud. Nothing to download.</p>
       </section>
 
       <section
         v-if="inputs.length"
-        class="mar-tpl3-group"
+        class="mar-tpl3-group mar-tpl3-card"
         :aria-labelledby="`${id}-inputs`"
         data-tpl-m3-inputs
       >
@@ -299,15 +300,19 @@ const compactUses = (uses: string): string => {
               <img v-if="x.pic" :src="x.pic" alt="" loading="lazy" draggable="false" />
               <component :is="INPUT_ICONS[x.kind]" v-else :size="16" />
             </span>
-            <span class="mar-tpl3-text">
-              <span class="mar-tpl3-name">{{ x.label }}</span>
-              <span class="mar-tpl3-sub" :title="x.detail">{{ x.detail }}</span>
-            </span>
-            <span v-if="x.optional" class="mar-tpl3-tag">Optional</span>
+            <span class="mar-tpl3-input" :title="x.detail"
+              ><span class="mar-tpl3-name">{{ x.label }}</span
+              ><span v-if="x.optional" class="mar-tpl3-tag">Optional</span
+              ><span class="sr-only">, {{ x.detail }}</span></span
+            >
           </li>
         </ul>
       </section>
-      <section class="mar-tpl3-group" :aria-labelledby="`${id}-details`" data-tpl-m3-details>
+      <section
+        class="mar-tpl3-group mar-tpl3-card"
+        :aria-labelledby="`${id}-details`"
+        data-tpl-m3-details
+      >
         <h3 class="mar-tpl3-group-head">
           <span :id="`${id}-details`" class="mar-tpl3-label">Details</span>
         </h3>
