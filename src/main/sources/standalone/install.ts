@@ -90,10 +90,18 @@ async function installTorchForNvidiaDriver(
   installation: InstallationRecord,
   tools: PostInstallTools
 ): Promise<TorchStackEntry | null> {
-  const entry = await torchStackForNvidiaDriver(installation)
-  if (!entry) return null
+  const needed = await torchStackForNvidiaDriver(installation)
+  if (!needed) return null
+  const logSetup = stepLog(tools.sendOutput, 'setup')
+  const { entry, mismatch } = needed
+  if (!entry) {
+    logSetup(
+      `Keeping the bundled PyTorch: it needs NVIDIA driver ${mismatch.required} (found ${mismatch.detected}), and no CUDA 12 PyTorch fits this GPU`
+    )
+    return null
+  }
   const status = t('standalone.setupTorchForDriver', { version: entry.packages.torch })
-  stepLog(tools.sendOutput, 'setup')(status)
+  logSetup(status)
   tools.sendProgress('setup', { percent: -1, status })
   const result = await withPostInstallPhase(installation, 'torch_driver_fallback', async () => {
     await preflightDiskSpace(installation, null, tools.signal, { pipSource: entry.source })

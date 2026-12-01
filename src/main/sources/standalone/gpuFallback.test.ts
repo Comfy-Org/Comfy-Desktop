@@ -41,11 +41,13 @@ import type { VideoController } from '../../lib/gpu'
 import type { InstallationRecord } from '../../installations'
 import { getTorchVersion } from './envPaths'
 import {
+  _resetRemoteForTest,
   _setComputeCapProbeForTest,
   _setComputeCapsForTest,
   _setNvidiaDriverProbeForTest,
   _setRemoteDefsForTest
 } from './torchIndexManifest'
+import { fetchJSON } from '../../lib/fetch'
 import { entryPythonCompatible } from './torchStackCatalog'
 import {
   checkNvidiaDriverForInstall,
@@ -161,7 +163,8 @@ describe('isLegacyGpu', () => {
     'Intel(R) UHD Graphics 630',
     'Intel(R) Iris(R) Plus Graphics',
     'Intel(R) Iris(R) Graphics 540',
-    'Intel(R) UHD Graphics P630'
+    'Intel(R) UHD Graphics P630',
+    'Intel(R) Iris(R) Pro Graphics 5200'
   ])('sends the Intel %s to the CPU build', (name) => {
     expect(isLegacyGpu(intel(name))).toBe(true)
   })
@@ -255,6 +258,14 @@ describe('detectGpuFallback', () => {
 
     vi.mocked(listWindowsVideoControllers).mockResolvedValue([amd('AMD Radeon RX 6600')])
     expect(await detectGpuFallback()).toBeNull()
+  })
+
+  it('names a legacy GPU by its vendor when Windows reports no name for it', async () => {
+    vi.mocked(detectGPUCached).mockResolvedValue({ id: 'amd', label: 'AMD', model: null })
+    vi.mocked(listWindowsVideoControllers).mockResolvedValue([
+      amd('', 'PCI\\VEN_1002&DEV_1638&SUBSYS_1')
+    ])
+    expect(await detectGpuFallback()).toEqual({ kind: 'legacy-gpu', model: 'AMD' })
   })
 
   it('falls back to CPU for an Intel GPU too old for the XPU build', async () => {
@@ -352,6 +363,7 @@ describe('torchStackForNvidiaDriver', () => {
 
   function withLiveLikeManifest(): void {
     _setRemoteDefsForTest([
+      stack('cu130', '2.12.1+cu130', '2026-11-01', { computeCap: { min: 7.5, max: 12.1 } }),
       stack('cu126', '2.14.0.dev20261120+cu126', new Date().toISOString().slice(0, 10), {
         kind: 'pytorch-nightly-index'
       }),
@@ -362,7 +374,7 @@ describe('torchStackForNvidiaDriver', () => {
   }
 
   const pick = async (): Promise<string | undefined> =>
-    (await torchStackForNvidiaDriver(installation))?.packages.torch
+    (await torchStackForNvidiaDriver(installation))?.entry?.packages.torch
 
   it('keeps the bundled PyTorch version in its CUDA 12 build when one exists', async () => {
     withLiveLikeManifest()
@@ -381,6 +393,25 @@ describe('torchStackForNvidiaDriver', () => {
     withLiveLikeManifest()
     withDriverAndCaps('566.26', [12.0])
     expect(await pick()).toBe('2.11.0+cu128')
+  })
+
+  it('reads the published manifest before picking', async () => {
+    _resetRemoteForTest()
+    vi.mocked(fetchJSON).mockResolvedValueOnce({
+      schemaVersion: 1,
+      stacks: [
+        {
+          indexTag: 'cu126',
+          accel: 'nvidia',
+          platforms: ['win32'],
+          packages: { torch: '2.12.1+cu126', torchvision: '0.27.1+cu126' },
+          date: '2026-06-17',
+          computeCap: { min: 5.0, max: 9.0 }
+        }
+      ]
+    })
+    withDriverAndCaps('566.26', [8.9])
+    expect(await pick()).toBe('2.12.1+cu126')
   })
 
   it('uses the built-in builds when the manifest cannot be fetched', async () => {
@@ -407,16 +438,16 @@ describe('torchStackForNvidiaDriver', () => {
     expect(probeDriver).not.toHaveBeenCalled()
   })
 
-  it('fails, rather than keeping a PyTorch that cannot start, when no CUDA 12 build fits', async () => {
+  it('says a switch is needed but nothing fits when no CUDA 12 build suits the driver, GPU or Python', async () => {
+    const nothingFits = {
+      mismatch: { required: '580.88', detected: '512.15' },
+      entry: undefined
+    }
     withDriverAndCaps('512.15', [8.9])
-    await expect(torchStackForNvidiaDriver(installation)).rejects.toThrow(
-      'standalone.setupTorchForDriverFailed'
-    )
+    expect(await torchStackForNvidiaDriver(installation)).toEqual(nothingFits)
 
     withDriverAndCaps('566.26', [8.9])
     vi.mocked(entryPythonCompatible).mockReturnValue(false)
-    await expect(torchStackForNvidiaDriver(installation)).rejects.toThrow(
-      'standalone.setupTorchForDriverFailed'
-    )
+    expect((await torchStackForNvidiaDriver(installation))?.entry).toBeUndefined()
   })
 })

@@ -68,9 +68,7 @@ async function detectGPUCached(): Promise<GpuInfo | null> {
 }
 
 async function detectWindowsGPU(): Promise<GpuId | null> {
-  const vendors = new Set(
-    (await listWindowsVideoControllers()).map((c) => vendorOfPnpId(c.pnpDeviceId))
-  )
+  const vendors = new Set((await queryVideoControllers()).map((c) => vendorOfPnpId(c.pnpDeviceId)))
   const wmiResult = pickGPU(vendors.has('nvidia'), vendors.has('amd'), vendors.has('intel'))
   if (wmiResult) return wmiResult
   if (await hasNvidiaSmi()) return 'nvidia'

@@ -77,7 +77,7 @@ export async function detectGpuFallback(): Promise<GpuFallback | null> {
   }
   if (gpu?.id !== 'amd' && gpu?.id !== 'intel') return null
   const model = onlyLegacyGpuOf(await listWindowsVideoControllers(), gpu.id)
-  return model ? { kind: 'legacy-gpu', model } : null
+  return model === null ? null : { kind: 'legacy-gpu', model: model || gpu.label }
 }
 
 function gpuFallbackWarning(fallback: GpuFallback | null): string | undefined {
@@ -96,13 +96,19 @@ export async function withGpuFallbackWarning(
   return { warning: gpuFallbackWarning(await detectGpuFallback()), ...result }
 }
 
+export interface DriverTorchSwitch {
+  mismatch: { required: string; detected: string }
+  entry: TorchStackEntry | undefined
+}
+
 export async function torchStackForNvidiaDriver(
   installation: InstallationRecord
-): Promise<TorchStackEntry | null> {
+): Promise<DriverTorchSwitch | null> {
   const installed = getTorchVersion(installation)
   if (!installed || !minimumDriverFor(installed)) return null
   await refreshNvidiaDriver()
-  if (!nvidiaDriverMismatch(torchSeriesInfo(torchLocalTag(installed)))) return null
+  const mismatch = nvidiaDriverMismatch(torchSeriesInfo(torchLocalTag(installed)))
+  if (!mismatch) return null
   await Promise.all([refreshComputeCaps(), refreshRemoteIndexStacks()])
   const runnable = indexStacksForVariant(String(installation.variant)).filter(
     (entry) =>
@@ -111,15 +117,10 @@ export async function torchStackForNvidiaDriver(
       entryPythonCompatible(installation, entry) &&
       !nvidiaDriverMismatch(torchSeriesInfo(torchLocalTag(entry.packages.torch)))
   )
-  const entry =
-    runnable.find((e) => publicVersion(e.packages.torch) === publicVersion(installed)) ??
-    runnable[0]
-  if (!entry) {
-    throw new Error(
-      t('standalone.setupTorchForDriverFailed', {
-        message: 'no PyTorch build for this GPU, driver and Python'
-      })
-    )
+  return {
+    mismatch,
+    entry:
+      runnable.find((e) => publicVersion(e.packages.torch) === publicVersion(installed)) ??
+      runnable[0]
   }
-  return entry
 }

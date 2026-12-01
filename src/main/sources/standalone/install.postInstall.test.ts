@@ -177,6 +177,8 @@ describe('standalone postInstall PyTorch for an older NVIDIA driver', () => {
     stackId: 'index:cu128:2.11.0+cu128',
     packages: { torch: '2.11.0+cu128' }
   } as unknown as TorchStackEntry
+  const mismatch = { required: '580.88', detected: '566.26' }
+  const needsCu128 = { mismatch, entry: cu128 }
 
   beforeEach(() => {
     vi.clearAllMocks()
@@ -223,7 +225,7 @@ describe('standalone postInstall PyTorch for an older NVIDIA driver', () => {
       .map((p) => p.status)
 
   it('installs the PyTorch the driver can run before the first snapshot records it', async () => {
-    vi.mocked(torchStackForNvidiaDriver).mockResolvedValue(cu128)
+    vi.mocked(torchStackForNvidiaDriver).mockResolvedValue(needsCu128)
     vi.mocked(applyTorchStackTransaction).mockImplementation(async (_inst, _prepared, tools) => {
       tools.sendProgress('torch-swap', { percent: 65, status: 'Installing PyTorch packages…' })
       return { ok: true, message: '' }
@@ -250,7 +252,7 @@ describe('standalone postInstall PyTorch for an older NVIDIA driver', () => {
   })
 
   it('fails the install, saying why, when the switch fails, instead of finishing on a PyTorch that cannot start', async () => {
-    vi.mocked(torchStackForNvidiaDriver).mockResolvedValue(cu128)
+    vi.mocked(torchStackForNvidiaDriver).mockResolvedValue(needsCu128)
     vi.mocked(applyTorchStackTransaction).mockResolvedValue({ ok: false, message: 'pip exited 1' })
 
     await expect(run()).rejects.toThrow('standalone.setupTorchForDriverFailed')
@@ -263,7 +265,7 @@ describe('standalone postInstall PyTorch for an older NVIDIA driver', () => {
   })
 
   it('fails the install with the disk-space reason before switching on a nearly full disk', async () => {
-    vi.mocked(torchStackForNvidiaDriver).mockResolvedValue(cu128)
+    vi.mocked(torchStackForNvidiaDriver).mockResolvedValue(needsCu128)
     vi.mocked(preflightDiskSpace).mockRejectedValueOnce(new Error('Not enough disk space'))
 
     await expect(run()).rejects.toThrow('Not enough disk space')
@@ -272,17 +274,22 @@ describe('standalone postInstall PyTorch for an older NVIDIA driver', () => {
     expect(fallbackRows()).toEqual(['start', 'error'])
   })
 
-  it('fails the install when a switch is needed but no PyTorch build fits', async () => {
-    vi.mocked(torchStackForNvidiaDriver).mockRejectedValue(new Error('no build fits'))
+  it('keeps the bundled PyTorch and says why when a switch is needed but nothing fits', async () => {
+    vi.mocked(torchStackForNvidiaDriver).mockResolvedValue({ mismatch, entry: undefined })
 
-    await expect(run()).rejects.toThrow('no build fits')
+    await run()
 
-    expect(saveSnapshot).not.toHaveBeenCalled()
+    expect(applyTorchStackTransaction).not.toHaveBeenCalled()
+    expect(output).toContain(
+      '[setup] Keeping the bundled PyTorch: it needs NVIDIA driver 580.88 (found 566.26)'
+    )
+    expect(saveSnapshot).toHaveBeenCalled()
+    expect(fallbackRows()).toEqual([])
   })
 
   it('stops the install as cancelled, without counting a failed switch, when the user cancels it', async () => {
     const abort = new AbortController()
-    vi.mocked(torchStackForNvidiaDriver).mockResolvedValue(cu128)
+    vi.mocked(torchStackForNvidiaDriver).mockResolvedValue(needsCu128)
     vi.mocked(applyTorchStackTransaction).mockImplementation(async (_inst, _prepared, tools) => {
       expect(tools.signal, 'the switch can be cancelled').toBe(abort.signal)
       abort.abort()
