@@ -1,10 +1,5 @@
 <script setup lang="ts">
-import { X } from 'lucide-vue-next'
 import { carried } from '../create/carriedText'
-
-function clear(): void {
-  carried.text = ''
-}
 </script>
 
 <template>
@@ -18,16 +13,6 @@ function clear(): void {
         aria-label="Your prompt"
         placeholder="Describe what you want to make"
       />
-      <button
-        v-if="carried.text"
-        type="button"
-        class="mad-prompt-copy tcp-clear"
-        aria-label="Clear prompt"
-        title="Clear prompt"
-        @click="clear"
-      >
-        <X :size="13" />
-      </button>
     </div>
   </section>
 </template>
@@ -47,7 +32,7 @@ function clear(): void {
   width: 100%;
   min-height: 72px;
   max-height: 160px;
-  padding: 10px 34px 10px 12px;
+  padding: 10px 12px;
   border: 0;
   background: transparent;
   color: var(--color-base-foreground);
@@ -60,8 +45,5 @@ function clear(): void {
 }
 :root .proto-ui.proto-ui.proto-ui .tcp-field::placeholder {
   color: var(--color-subtle-foreground);
-}
-:root .proto-ui.proto-ui.proto-ui .tcp-clear {
-  opacity: 1;
 }
 </style>

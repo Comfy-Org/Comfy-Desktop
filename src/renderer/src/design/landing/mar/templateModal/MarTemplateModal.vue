@@ -1622,8 +1622,6 @@ const full = computed(() => can.value.onboarding)
               </div>
             </section>
 
-            <TplCarriedPrompt v-if="!saved && carriedFor('template', template?.id)" />
-
             <!-- What it does, short: the first paragraph. -->
             <section v-if="!saved && showAbout" class="mad-sec">
               <!-- Four lines at most; More opens the rest in place. -->
@@ -1643,6 +1641,8 @@ const full = computed(() => can.value.onboarding)
               </div>
               <TplNeedsChips v-if="leanInputs && inputs.length" :inputs="inputs" />
             </section>
+
+            <TplCarriedPrompt v-if="!saved && carriedFor('template', template?.id)" />
 
             <!-- Open in, with What it needs right under it (it follows the pick): the build it opens on, as one filled row that is
                  the picker (the other builds open under it), then why in
