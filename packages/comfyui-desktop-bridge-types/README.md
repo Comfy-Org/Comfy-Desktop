@@ -102,7 +102,10 @@ history.
 Hugging Face into that build's models folder. While the person's first build
 is still installing, `getLocal()` answers `installing`: `localDownload()`
 works already, and `startLocal()` waits for the install, then starts the
-build.
+build. A page can name the run that asks with the model's optional `run` key;
+`cancelLocalDownload(model)` then gives up that run's `localDownload()` of the
+model. Desktop pauses the download, keeping the part already saved, unless
+another run or window still waits for the file.
 
 `machine()` gives the operating system, and the memory of the graphics card or
 that there is no GPU when Desktop can read it. Desktop waits at most 5 seconds
