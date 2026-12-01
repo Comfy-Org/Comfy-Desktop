@@ -1946,7 +1946,7 @@ function addFromPanel(kind: NodeKind): void {
       @step="placeStep"
       @close="((agent = false), (agentStart = null))"
     />
-    <button v-else type="button" class="mg-agent-btn" @click="agent = true">
+    <button v-else-if="can.agent" type="button" class="mg-agent-btn" @click="agent = true">
       <Bot :size="15" />Agent
     </button>
 

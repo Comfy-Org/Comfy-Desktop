@@ -89,7 +89,18 @@ const SURFACE_OPTIONS = [
   { value: 'desktop', label: 'Desktop' },
   { value: 'cloud', label: 'Cloud' }
 ] as const
-const EDGE_OPTIONS = EDGE_CASES.map((c) => ({ value: c.value, label: c.label }))
+const catalogPage = computed(
+  () => proto.page === 'explore' || (proto.page === 'apps' && can.value.onboarding)
+)
+const pageStates = computed(() =>
+  PAGE_STATES.filter((s) => s.value !== 'empty' || !catalogPage.value)
+)
+const EDGE_OPTIONS = computed(() =>
+  EDGE_CASES.filter((c) => !c.v3 || can.value.library).map((c) => ({
+    value: c.value,
+    label: c.label
+  }))
+)
 const DEPLOY_STATES = SCENARIOS.map((s) => ({ value: s.id, label: s.label }))
 const deployState = computed({
   get: () => dep.scenario,
@@ -163,7 +174,7 @@ const onOff = (on: boolean): 'on' | 'off' => (on ? 'on' : 'off')
   <Select
     v-else-if="k === 'pageState'"
     v-model="pageState.id"
-    :options="PAGE_STATES"
+    :options="pageStates"
     class="w-full"
   />
   <Seg
