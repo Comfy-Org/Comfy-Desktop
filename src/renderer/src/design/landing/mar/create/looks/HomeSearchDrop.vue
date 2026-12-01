@@ -115,11 +115,9 @@ watch(
                 </span>
                 <span v-else class="hsd-does">{{ hitMeta(hitOf(row)!, answer) }}</span>
               </span>
-              <span
-                v-if="simonOn() && simonMeta(hitOf(row)!).match && active !== i"
-                class="hsd-match"
-                >{{ simonMeta(hitOf(row)!).match }}</span
-              >
+              <span v-if="simonOn() && simonMeta(hitOf(row)!).match" class="hsd-match">{{
+                simonMeta(hitOf(row)!).match
+              }}</span>
             </template>
             <template v-else-if="row.kind === 'found'">
               <span class="hsd-pic">
@@ -156,7 +154,7 @@ watch(
                 <span class="hsd-name"><span class="hsd-title">Browse all templates</span></span>
               </span>
             </template>
-            <kbd v-if="active === i" class="hsd-key" aria-hidden="true">↵</kbd>
+            <kbd v-if="active === i && !simonOn()" class="hsd-key" aria-hidden="true">↵</kbd>
           </div>
         </template>
       </div>
@@ -175,7 +173,7 @@ watch(
         <span class="hsd-all-text"
           >See all results<ChevronRight :size="14" aria-hidden="true"
         /></span>
-        <kbd v-if="active === allIndex" class="hsd-key" aria-hidden="true">↵</kbd>
+        <kbd v-if="active === allIndex && !simonOn()" class="hsd-key" aria-hidden="true">↵</kbd>
       </div>
       <div
         v-if="agentLast >= 0"
@@ -192,7 +190,6 @@ watch(
           <span class="hsd-why">Ask the agent</span>
           <span class="hsd-title">“{{ answer.query }}”</span>
         </span>
-        <kbd v-if="active === agentLast" class="hsd-key" aria-hidden="true">↵</kbd>
       </div>
     </div>
   </div>
