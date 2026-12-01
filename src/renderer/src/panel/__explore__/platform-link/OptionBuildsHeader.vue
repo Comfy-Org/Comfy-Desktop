@@ -13,7 +13,7 @@ import { openPlatform } from './variant'
     data-testid="explore-platform-builds-button"
     @click="openPlatform"
   >
-    Developer platform
+    Console
     <ArrowUpRight :size="14" aria-hidden="true" />
   </Button>
 </template>

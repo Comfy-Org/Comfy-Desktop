@@ -14,7 +14,7 @@ import { openPlatform } from './variant'
     @click="openPlatform"
   >
     <CodeXml class="text-muted-foreground" :size="16" aria-hidden="true" />
-    <span class="min-w-0 flex-1 truncate text-left">Developer platform</span>
+    <span class="min-w-0 flex-1 truncate text-left">Console</span>
     <ArrowUpRight class="text-muted-foreground" :size="16" aria-hidden="true" />
   </Button>
 </template>
