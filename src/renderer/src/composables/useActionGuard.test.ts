@@ -128,8 +128,8 @@ describe('useActionGuard.checkBeforeAction', () => {
 
     expect(mockConfirm).toHaveBeenCalledWith({
       title: 'Open',
-      message: '“Video Lab” is starting. Do you want to cancel it?',
-      confirmLabel: 'Cancel start'
+      message: '“Video Lab” is starting. Stop it to continue?',
+      confirmLabel: 'Stop and continue'
     })
   })
 
@@ -142,8 +142,8 @@ describe('useActionGuard.checkBeforeAction', () => {
 
     expect(mockConfirm).toHaveBeenCalledWith({
       title: 'Open',
-      message: '“Video Lab” is busy: Updating ComfyUI. Do you want to cancel it?',
-      confirmLabel: 'Cancel operation'
+      message: '“Video Lab” is busy: Updating ComfyUI. Stop it to continue?',
+      confirmLabel: 'Stop and continue'
     })
   })
 })

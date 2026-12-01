@@ -29,7 +29,7 @@ export function useActionGuard() {
       const confirmed = await modal.confirm({
         title: actionLabel,
         message,
-        confirmLabel: starting ? t('errors.cancelStart') : t('errors.cancelOperation')
+        confirmLabel: t('errors.stopAndContinue')
       })
       if (!confirmed) return false
       await window.api.cancelOperation(installationId)
