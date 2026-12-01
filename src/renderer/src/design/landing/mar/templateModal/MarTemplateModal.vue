@@ -87,8 +87,18 @@ import TplMainPanel, { type SavedMeta } from './TplMainPanel.vue'
 import TplM3Panel, { type M3Issue } from './TplM3Panel.vue'
 import TplM3PanelPrevious from './TplM3PanelPrevious.vue'
 import { tplM3Look } from './tplM3Look'
+import {
+  M3_OPENS,
+  M3_QUIET,
+  m3BlockedFor,
+  m3HintFor,
+  m3MarkFor,
+  m3NoteFor,
+  m3StoppedIssueOf,
+  modelStateFor
+} from './tplM3State'
 import { offline as connectionOffline } from '../offline/connection'
-import { inputRowsFor, modelRowsFor, type ModelMark } from './tplRequirements'
+import { inputRowsFor, modelRowsFor } from './tplRequirements'
 import { openedWithMissing } from '../graph/missingModels'
 import MarBuildSelect from '../builds/MarBuildSelect.vue'
 import { chooseBuild, chosenBuild } from '../builds/buildChoice'
@@ -105,7 +115,6 @@ import {
   diskFull,
   downloadFor,
   modelDownloadFor,
-  percentOf,
   resume as resumeDownload,
   retry as retryDownload,
   startDownload,
@@ -704,17 +713,7 @@ function stop(): void {
 }
 
 /** Per model, what the chosen build means for it. */
-const modelState = computed<'here' | 'get' | 'cloud' | undefined>(() => {
-  const s = selected.value?.state
-  if (s === 'running' || s === 'ready' || s === 'repair' || s === 'media') return 'here'
-  if (s === 'download' || s === 'disk' || s === 'gated') return 'get'
-  if (s === 'credits' || s === 'plan') return 'cloud'
-  if (s === 'offline') return selected.value!.inst.kind === 'cloud' ? undefined : 'get'
-  if (s === 'update' || s === 'nodes' || s === 'new') return selected.value!.fetch ? 'get' : 'here'
-  if (s === 'cloud') return 'cloud'
-  if (s === 'memory') return selected.value!.cost === 'May fail' ? 'here' : 'get'
-  return undefined
-})
+const modelState = computed(() => modelStateFor(selected.value))
 const memoryOk = computed(() => {
   const v = info.value?.vramGb
   if (!v) return true
@@ -1071,13 +1070,7 @@ const mainAbout = computed(() =>
 const m3Inputs = computed(() =>
   template.value && !saved.value ? inputRowsFor(template.value, media.value) : []
 )
-const m3Mark = computed<Exclude<ModelMark, 'downloading' | 'paused' | 'stopped'>>(() => {
-  const m = modelState.value
-  if (m === 'here') return 'installed'
-  if (m === 'cloud') return 'cloud'
-  if (m === 'get') return selected.value?.inst.kind === 'cloud' ? 'none' : 'missing'
-  return 'none'
-})
+const m3Mark = computed(() => m3MarkFor(selected.value))
 const m3Download = computed(() =>
   bgDownload.value && bgDownload.value.instId === selected.value?.inst.id
     ? bgDownload.value
@@ -1091,13 +1084,8 @@ const m3Models = computed(() => {
 })
 const m3Note = computed(() => {
   const rows = m3Models.value
-  const d = m3Download.value
-  if (rows.some((r) => r.mark === 'downloading') && d)
-    return d.status === 'downloading'
-      ? `Downloading, ${percentOf(d)}% done. You can open it now.`
-      : 'The download stopped. Open it and finish from the canvas.'
-  if (rows.some((r) => r.mark === 'missing' || r.mark === 'downloading'))
-    return 'Opens now. Missing models download from the canvas.'
+  const own = m3NoteFor(rows, m3Download.value)
+  if (own) return own
   if (m3Previous.value && rows.length && m3Mark.value === 'cloud')
     return 'Ready on Comfy Cloud. Nothing to download.'
   return ''
@@ -1112,27 +1100,8 @@ function m3IssueShort(s: Target, text: string): string {
   if (s.state === 'memory') return `${s.status.replace(/^Only /, '')} · may run out`
   return text.length <= M3_SHORT_MAX ? text : firstSentence(text)
 }
-const M3_QUIET: Target['state'][] = ['download', 'gated', 'running', 'ready', 'cloud']
-function m3StoppedIssue(): M3Issue | undefined {
-  const d = m3Download.value
-  if (!d || (d.status !== 'failed' && d.status !== 'paused')) return undefined
-  const paused = d.status === 'paused'
-  const disk = d.status === 'failed' && Boolean(d.disk)
-  return {
-    tone: 'warn',
-    text: d.error || (paused ? 'The download is paused.' : 'The download stopped.'),
-    short: [
-      disk ? 'Not enough disk space' : `Download ${paused ? 'paused' : 'stopped'}`,
-      percentOf(d) > 0 ? `at ${percentOf(d)}%` : ''
-    ]
-      .filter(Boolean)
-      .join(disk ? ' · stopped ' : ' '),
-    fix: paused ? 'Resume download' : 'Try the download again',
-    fixShort: paused ? 'Resume' : 'Try again'
-  }
-}
 const m3Issue = computed<M3Issue | undefined>(() => {
-  const stopped = m3StoppedIssue()
+  const stopped = m3StoppedIssueOf(m3Download.value)
   if (stopped) return stopped
   const r = runIssue.value
   const s = shown.value
@@ -1146,16 +1115,6 @@ const m3Issue = computed<M3Issue | undefined>(() => {
     fixShort: fix ? M3_FIX_SHORT[fix] : undefined
   }
 })
-const M3_OPENS: Target['state'][] = [
-  'download',
-  'running',
-  'ready',
-  'cloud',
-  'nodes',
-  'gated',
-  'media',
-  'memory'
-]
 const m3Label = computed(() => {
   const s = shown.value
   if (primaryFix.value || phase.value === 'busy' || !s) return goLabel.value
@@ -1193,27 +1152,10 @@ watch(
 const targetOfInst = (i: ProtoInstance): Target | undefined =>
   targets.value.find((x) => x.inst.id === i.id)
 function m3Blocked(i: ProtoInstance): string | undefined {
-  if (m3Offline.value && i.kind === 'cloud') return 'Offline'
-  const x = targetOfInst(i)
-  if (!x) return 'Not available'
-  return x.disabled ? x.status.split(' · ')[0] : undefined
-}
-const M3_HINT: Partial<Record<Target['state'], string>> = {
-  login: 'Log in',
-  credits: 'Out of credits',
-  plan: 'Needs a plan',
-  update: 'Updates first',
-  repair: 'Repairs first',
-  new: 'Sets up first'
+  return m3BlockedFor(targetOfInst(i), m3Offline.value && i.kind === 'cloud')
 }
 function m3Hint(i: ProtoInstance): string {
-  const x = targetOfInst(i)
-  if (!x || x.disabled) return ''
-  const own = M3_HINT[x.state]
-  if (own) return own
-  return x.inst.kind === 'local' && (needsDownload(x) || x.state === 'gated')
-    ? 'Models missing'
-    : ''
+  return m3HintFor(targetOfInst(i))
 }
 function m3Pick(i: ProtoInstance): void {
   const x = targetOfInst(i)

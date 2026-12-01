@@ -34,6 +34,9 @@ import TemplateDetailActions from './TemplateDetailActions.vue'
 import { createReusableTemplate, onClickOutside } from '@vueuse/core'
 import LocationIcon from '../../../ui/LocationIcon.vue'
 import { modelRowsFor, remainingGb, summarizeModels, type ModelRow } from './templateChecklist'
+import TemplateDetailM3 from './TemplateDetailM3.vue'
+import { can } from '../../../milestones'
+import { tplM3Look } from '../../templateModal/tplM3Look'
 
 const { template, inst } = defineProps<{ template: Template; inst: ProtoInstance }>()
 const emit = defineEmits<{ open: [t: Template]; close: []; back: [] }>()
@@ -59,7 +62,8 @@ const COPY = {
 const [DefineChecklist, ChecklistCard] = createReusableTemplate<{ desk?: boolean }>()
 
 const targets = computed(() => targetsFor(template, { prefer: null }))
-const desktop = computed(() => comfyTplLook.id === 'desktop')
+const m3 = computed(() => can.value.library && tplM3Look.id === 'new')
+const desktop = computed(() => comfyTplLook.id === 'desktop' || m3.value)
 const pickedId = ref(inst.id)
 const builds = computed(() =>
   targets.value.filter((x) => x.inst.kind === 'local' || !x.inst.deployment)
@@ -372,7 +376,14 @@ function fallback(e: Event): void {
         </div>
       </div>
     </section>
-    <aside class="mad-side" aria-label="Template details" data-comfy-tpl-side>
+    <TemplateDetailM3
+      v-if="m3"
+      :template="template"
+      :inst="inst"
+      @open="emit('open', $event)"
+      @close="emit('close')"
+    />
+    <aside v-else class="mad-side" aria-label="Template details" data-comfy-tpl-side>
       <div class="mad-body">
         <header class="mad-head">
           <div class="mad-head-text">

@@ -7,7 +7,8 @@ import MarNoResults from '../../pages/MarNoResults.vue'
 import AssetLayoutMenu, { type AssetView } from '../../assets/AssetLayoutMenu.vue'
 import ExploreFilterMenu from '../../explore/ExploreFilterMenu.vue'
 import ExploreTileGrid from '../../explore/ExploreTileGrid.vue'
-import { HUB_WORKFLOWS, hubById, hubTemplate, type HubWorkflow } from '../../explore/hubWorkflows'
+import { hubById, hubTemplate, type HubWorkflow } from '../../explore/hubWorkflows'
+import { hubCatalog } from '../../explore/hubCatalog'
 import { WF_SORTS, hubSearched, hubTile, useHubFilters } from '../../explore/hubBrowse'
 
 const emit = defineEmits<{ pick: [t: Template] }>()
@@ -29,7 +30,7 @@ const size = ref(1)
 const searched = computed(() =>
   hubSearched(
     query.value,
-    HUB_WORKFLOWS.filter((w) => media.value === 'all' || w.media === media.value)
+    hubCatalog().filter((w) => media.value === 'all' || w.media === media.value)
   )
 )
 const { list, groups, sort, clear: clearFacets } = useHubFilters(searched)

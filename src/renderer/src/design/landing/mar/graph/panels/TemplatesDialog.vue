@@ -15,6 +15,9 @@ import TemplatesHome from './TemplatesHome.vue'
 import { comfyTpl } from '../comfyTpl'
 import { comfyTplLook } from '../comfyTplLook'
 import { hubById, hubTemplate } from '../../explore/hubWorkflows'
+import { can } from '../../../milestones'
+import { tplM3Look } from '../../templateModal/tplM3Look'
+import { tplById } from '../../templateModal/templateData'
 
 /**
  * Templates (ComfyUI's WorkflowTemplateSelectorDialog, from the rail's
@@ -25,10 +28,12 @@ const { inst } = defineProps<{ inst?: ProtoInstance }>()
 const emit = defineEmits<{ close: []; pick: [t: Template] }>()
 
 const homeLook = computed(() => comfyTpl.id === 'home')
-const desktopLook = computed(() => comfyTplLook.id === 'desktop')
+const m3Detail = computed(() => can.value.library && tplM3Look.id === 'new')
+const desktopLook = computed(() => comfyTplLook.id === 'desktop' || m3Detail.value)
 const detail = computed(() => {
   const id = comfyTemplates.id
   if (!id) return undefined
+  if (m3Detail.value) return tplById(id)
   const hub = hubById(id)
   return TEMPLATES.find((t) => t.id === id) ?? (hub && hubTemplate(hub))
 })
@@ -64,9 +69,12 @@ const TYPES = (['All', 'Node graph', 'App'] as const).map((t) => ({ value: t, la
 const category = computed(
   () => GROUPS.flatMap((g) => g.items).find((i) => i.label === nav.value)?.category
 )
+const catalog = computed(() =>
+  can.value.nativeTemplatesOnly ? TEMPLATES.filter((t) => t.runs !== 'cloud') : TEMPLATES
+)
 const shown = computed(() => {
   const q = query.value.trim().toLowerCase()
-  return TEMPLATES.filter(
+  return catalog.value.filter(
     (t) =>
       (!category.value || t.category === category.value) &&
       (nav.value !== 'Partner Nodes' || t.runs === 'cloud') &&
@@ -201,7 +209,7 @@ const CAT: Record<Template['category'], string> = {
       />
     </template>
     <template v-if="!detail && !homeLook" #footer>
-      <p class="rp-dialog-foot">Showing {{ shown.length }} of {{ TEMPLATES.length }} templates</p>
+      <p class="rp-dialog-foot">Showing {{ shown.length }} of {{ catalog.length }} templates</p>
     </template>
   </GraphDialog>
 </template>
