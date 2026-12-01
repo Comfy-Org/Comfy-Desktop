@@ -466,10 +466,11 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
   inset: 0;
   z-index: -1;
   background: radial-gradient(
-      color-mix(in oklch, var(--color-base-foreground) 10%, transparent) 1px,
+      color-mix(in oklch, var(--color-base-foreground) 7%, transparent) 1px,
       transparent 1.4px
     )
     0 0 / 22px 22px;
+  mask-image: radial-gradient(ellipse 70% 75% at 50% 40%, #000 20%, transparent 100%);
 }
 :root .proto-ui.proto-ui.proto-ui .v15-canvas.is-preview {
   mask-image: radial-gradient(ellipse 60% 58% at 50% 45%, #000 45%, transparent 100%);
