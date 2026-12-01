@@ -2,8 +2,8 @@ import type {
   ComfyDesktopRelayReply,
   ComfyDesktopRelayRequest,
   ComfyDesktopRelayShape
-} from '../types/comfyDesktopHost'
-import { isRelayable } from '../types/comfyDesktopHost'
+} from '@comfyorg/desktop-host-contract/src/types/comfyDesktopHost'
+import { isRelayable } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopHost'
 
 type Fn = (...args: unknown[]) => unknown
 type Port = Pick<MessagePort, 'postMessage' | 'start' | 'close'> & {

@@ -15,7 +15,7 @@ import type {
   ComfyTemplateInputAsset,
   ComfyTemplateInputAssetDownload,
   ComfyTemplateInputAssetDownloadResult
-} from '../../../types/comfyDesktopBridge'
+} from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 
 interface TemplateInputAssetHandlerOptions {
   findInstallationIdForWindow: (win: BrowserWindow) => string | undefined

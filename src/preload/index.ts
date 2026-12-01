@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { buildElectronApi } from './api'
 import { servePreComfyuiRelay } from './preComfyuiRelay'
-import { COMFY_DESKTOP_HOST_CHANNELS } from '../types/comfyDesktopHost'
+import { COMFY_DESKTOP_HOST_CHANNELS } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopHost'
 
 const api = buildElectronApi()
 

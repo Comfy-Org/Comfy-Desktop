@@ -1,5 +1,5 @@
-import type { ComfyDesktopMachine } from '../../types/comfyDesktopBridge'
-import type { SystemInfo } from '../../types/ipc'
+import type { ComfyDesktopMachine } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
+import type { SystemInfo } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { hardwareWithin } from '../lib/agentClientContext'
 import { isVirtualGpu, isVirtualMachineGpu } from '../lib/gpu'
 

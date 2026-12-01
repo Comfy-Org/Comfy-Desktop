@@ -89,9 +89,16 @@ import { scanCustomNodes } from '../../nodes'
 import type { LaunchProgressTracker } from '../../launchProgress'
 import { clearCrash, recordCrash } from '../../crashBuffer'
 import { settleAutoStartOnFirstStart } from '../../firstBuildAutoStart'
-import type { BlockingSession, ComfyExitedData } from '../../../../types/ipc'
+import type {
+  BlockingSession,
+  ComfyExitedData
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 import * as telemetry from '../../telemetry'
-import { buildErrorFields, errorTail, findExceptionLine } from '../../../../shared/errorEvent'
+import {
+  buildErrorFields,
+  errorTail,
+  findExceptionLine
+} from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
 import {
   startBootPhases,
   recordBootPhase,
@@ -137,7 +144,7 @@ import {
   installationIdOf,
   sessionKindOf,
   type SessionKind
-} from '../../../../shared/performanceTestSession'
+} from '@comfyorg/desktop-host-contract/src/shared/performanceTestSession'
 import { migrateEnvLayout } from '../../../sources/standalone/install'
 import { writeComfyEnvironment } from '../../../sources/standalone/envPaths'
 import type { PersistedTorchStack } from '../../../sources/standalone/torchStackTypes'

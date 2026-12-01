@@ -10,7 +10,7 @@ import {
   installationWorkspaceId,
   isPersonalWorkspace,
   workspaceContextId
-} from '../../shared/workspaces'
+} from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { isTrustedCloudUrl } from './trustedCloudUrl'
 
 const pendingWorkspaceSyncs = new WeakMap<ComfyWindowEntry, Promise<boolean>>()

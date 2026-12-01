@@ -17,9 +17,9 @@ import * as updater from '../updater'
 import { globalSettingsEvents } from '../globalSettingsEvents'
 import { acknowledgeBetaActivationNotice, peekBetaActivationNotice } from '../betaActivationNotice'
 import { recordIpcInvocation } from '../e2eOverrides'
-import type { SettingsSection } from '../../../types/ipc'
-import { isShownDashboardPage } from '../../../shared/dashboardPages'
-import { catalogWorkflowsEnabled } from '../../../shared/catalogWorkflows'
+import type { SettingsSection } from '@comfyorg/desktop-host-contract/src/types/ipc'
+import { isShownDashboardPage } from '@comfyorg/desktop-host-contract/src/shared/dashboardPages'
+import { catalogWorkflowsEnabled } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflows'
 
 export function buildSettingsSections(): SettingsSection[] {
   const s = settings.getAll()

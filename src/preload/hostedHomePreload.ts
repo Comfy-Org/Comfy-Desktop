@@ -4,7 +4,7 @@ import type {
   ComfyDesktopRelayReply,
   ComfyDesktopRelayRequest,
   ComfyDesktopRelayShape
-} from '../types/comfyDesktopHost'
+} from '@comfyorg/desktop-host-contract/src/types/comfyDesktopHost'
 
 const COMFY_DESKTOP_HOST_CHANNELS = {
   version: 'pre-comfyui:version',

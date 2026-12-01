@@ -1,4 +1,4 @@
-import type { ElectronApi } from '../types/ipc'
+import type { ElectronApi } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 declare global {
   interface Window {

@@ -12,7 +12,9 @@ import { useAuthStore } from '../stores/authStore'
 import { useSessionStore } from '../stores/sessionStore'
 import type { AppCard, Installation } from '../types/ipc'
 
-vi.mock('../../../shared/catalogWorkflows', () => ({ catalogWorkflowsEnabled: () => true }))
+vi.mock('@comfyorg/desktop-host-contract/src/shared/catalogWorkflows', () => ({
+  catalogWorkflowsEnabled: () => true
+}))
 
 const listApps = vi.fn<() => Promise<AppCard[]>>()
 const getInstallations = vi.fn<() => Promise<Installation[]>>()

@@ -1,7 +1,7 @@
 import { app } from 'electron'
 import * as mainTelemetry from './telemetry'
-import type { DatadogForwardedError } from '../../types/ipc'
-import { scrubAll } from '../../shared/piiScrub'
+import type { DatadogForwardedError } from '@comfyorg/desktop-host-contract/src/types/ipc'
+import { scrubAll } from '@comfyorg/desktop-host-contract/src/shared/piiScrub'
 import { writeAppLogSync, flushOperationOutput } from './appLog'
 
 let processErrorHandlersRegistered = false

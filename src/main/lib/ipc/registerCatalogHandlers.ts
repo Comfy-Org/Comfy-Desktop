@@ -8,7 +8,7 @@ import {
   listHomeWorkflows,
   savedCatalogWorkflows
 } from '../../catalog/workflows'
-import { productLink } from '../../../shared/productLink'
+import { productLink } from '@comfyorg/desktop-host-contract/src/shared/productLink'
 import { getLocale } from '../i18n'
 import { tryOpenExternalUrl } from '../openExternal'
 

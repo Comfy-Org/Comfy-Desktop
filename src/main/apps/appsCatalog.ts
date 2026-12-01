@@ -1,10 +1,20 @@
 import { app as electronApp, net, session } from 'electron'
 import path from 'path'
 
-import { stillsOf } from '../../shared/appStills'
-import { APP_ID_PATTERN, isAppsListUrl, isInAppsScope } from '../../shared/appsLocation'
-import type { AppsLocation } from '../../shared/appsLocation'
-import type { AppBadge, AppBadgeStyle, AppBadgeWords, AppCard, AppCover } from '../../types/ipc'
+import { stillsOf } from '@comfyorg/desktop-host-contract/src/shared/appStills'
+import {
+  APP_ID_PATTERN,
+  isAppsListUrl,
+  isInAppsScope
+} from '@comfyorg/desktop-host-contract/src/shared/appsLocation'
+import type { AppsLocation } from '@comfyorg/desktop-host-contract/src/shared/appsLocation'
+import type {
+  AppBadge,
+  AppBadgeStyle,
+  AppBadgeWords,
+  AppCard,
+  AppCover
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { savedInstallationId } from '../lib/deviceId'
 import { fetchJSON } from '../lib/fetch'
 import { readFileSafeAsync, writeFileSafeAsync } from '../lib/safe-file'

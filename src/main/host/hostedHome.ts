@@ -3,7 +3,7 @@ import type { IpcMainEvent, IpcMainInvokeEvent, Rectangle, WebContentsView } fro
 import path from 'path'
 import { tryOpenExternalUrl } from '../lib/openExternal'
 import { createWebContentsView } from '../lib/webContentsViewLifetime'
-import { COMFY_DESKTOP_HOST_CHANNELS } from '../../types/comfyDesktopHost'
+import { COMFY_DESKTOP_HOST_CHANNELS } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopHost'
 import type { ComfyWindowEntry } from './registry'
 import {
   HOSTED_HOME_PARTITION,

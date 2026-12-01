@@ -16,7 +16,7 @@ import { TELEMETRY_ACTION_EVENT_NAME, type TelemetryActionEventDetail } from '..
 import type { CreditBalanceState, DashboardPage, Installation } from '../types/ipc'
 
 const catalogWorkflows = vi.hoisted(() => ({ enabled: true }))
-vi.mock('../../../shared/catalogWorkflows', () => ({
+vi.mock('@comfyorg/desktop-host-contract/src/shared/catalogWorkflows', () => ({
   catalogWorkflowsEnabled: () => catalogWorkflows.enabled
 }))
 

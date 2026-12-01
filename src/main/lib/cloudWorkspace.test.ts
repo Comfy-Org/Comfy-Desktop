@@ -1,6 +1,6 @@
 import { runInNewContext } from 'node:vm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AuthStatus, Workspace } from '../../types/ipc'
+import type { AuthStatus, Workspace } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type { InstallationRecord } from '../installations'
 import type { ComfyWindowEntry } from '../host/registry'
 

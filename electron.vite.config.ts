@@ -9,12 +9,15 @@ const { resolveDatadogReleaseVersion } = require('./scripts/datadog-release-vers
   resolveDatadogReleaseVersion: (env?: NodeJS.ProcessEnv) => string
 }
 
+const HOST_CONTRACT = '@comfyorg/desktop-host-contract'
+
 process.env.VITE_DATADOG_RUM_VERSION = resolveDatadogReleaseVersion(process.env)
 
 export default defineConfig({
   main: {
     plugins: [tailwindcss()],
     build: {
+      externalizeDeps: { exclude: [HOST_CONTRACT] },
       sourcemap: 'hidden',
       rollupOptions: {
         external: ['node-pty']
@@ -23,6 +26,7 @@ export default defineConfig({
   },
   preload: {
     build: {
+      externalizeDeps: { exclude: [HOST_CONTRACT] },
       sourcemap: 'hidden',
       rollupOptions: {
         input: {

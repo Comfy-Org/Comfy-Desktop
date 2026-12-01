@@ -21,7 +21,7 @@ import type {
   ComfyDesktopLocalDownload,
   ComfyDesktopMachine,
   ComfyDesktopOpenInComfy
-} from '../../../types/comfyDesktopBridge'
+} from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import * as i18n from '../i18n'
 
 export const APPS_LOCAL_CHANNELS = {

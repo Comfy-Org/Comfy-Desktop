@@ -4,7 +4,7 @@ import type { IpcMainInvokeEvent } from 'electron'
 import { assetFromPath, assetRunValue, readAsset, recentAssets } from '../../apps/appAssets'
 import type { AssetResult } from '../../apps/appAssets'
 import { appsPageAdmits, isAppsPageSender } from '../../apps/appsPages'
-import type { ComfyDesktopAssetFailure } from '../../../types/comfyDesktopBridge'
+import type { ComfyDesktopAssetFailure } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 
 export const APPS_ASSETS_CHANNELS = {
   recent: 'apps-assets:recent',

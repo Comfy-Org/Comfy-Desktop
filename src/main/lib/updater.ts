@@ -33,8 +33,8 @@ import {
 } from './quit-state'
 import { _broadcastToRenderer, cancelAll, keepsComfyRunningWhenWindowCloses } from './ipc/shared'
 import { deriveAppChannel, emit as emitTelemetry } from './telemetry'
-import { buildErrorFields, errorTail } from '../../shared/errorEvent'
-import { scrubAll } from '../../shared/piiScrub'
+import { buildErrorFields, errorTail } from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
+import { scrubAll } from '@comfyorg/desktop-host-contract/src/shared/piiScrub'
 
 export interface AppUpdateState {
   kind: 'available' | 'downloading' | 'ready' | null

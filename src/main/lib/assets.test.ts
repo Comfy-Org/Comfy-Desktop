@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url'
 import { Readable, Writable } from 'stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DownloadProgress } from './comfyDownloadManager'
-import type { CloudAssetPage } from '../../types/ipc'
+import type { CloudAssetPage } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 const getInstallation = vi.fn()
 const getAccessToken = vi.fn()

@@ -5,7 +5,7 @@ import type {
   ComfyDesktopLocalComfy,
   ComfyDesktopLocalDownload,
   ComfyDesktopLocalEvent
-} from '../../types/comfyDesktopBridge'
+} from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import { getEntryByInstallationId } from '../host/registry'
 import * as installations from '../installations'
 import type { InstallationRecord } from '../installations'

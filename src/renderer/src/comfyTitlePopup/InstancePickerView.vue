@@ -6,8 +6,8 @@ import { Search, X } from '@lucide/vue'
 import { useInstallList } from '../composables/useInstallList'
 import { useDialogs } from '../composables/useDialogs'
 import { useInstanceActions } from '../composables/useInstanceActions'
-import type { NavDecision } from '../../../shared/navigation/navDecision'
-import type { Category, ViewKind } from '../../../shared/viewKind'
+import type { NavDecision } from '@comfyorg/desktop-host-contract/src/shared/navigation/navDecision'
+import type { Category, ViewKind } from '@comfyorg/desktop-host-contract/src/shared/viewKind'
 import { useSessionStore } from '../stores/sessionStore'
 import ComfyUISettingsContent from '../components/settings/ComfyUISettingsContent.vue'
 import { SETTINGS_REOPEN_EPOCH } from '../views/comfyUISettings/settingsReopenEpoch'
@@ -24,7 +24,7 @@ import type {
   SnapshotListData
 } from '../types/ipc'
 import { SECTION_TITLE_CLASS } from '../lib/sectionTitle'
-import { lastUsedAt } from '../../../shared/lastUsed'
+import { lastUsedAt } from '@comfyorg/desktop-host-contract/src/shared/lastUsed'
 
 interface PickerInstall {
   id: string

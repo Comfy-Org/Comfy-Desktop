@@ -7,7 +7,7 @@ import { expect, test, type ElectronApplication } from '@playwright/test'
 import { launchApp, type AppContext } from './launchApp'
 import { WebContentsPage } from './support/cdpPages'
 import { getShellOpenExternalCalls } from './support/devHooks'
-import { catalogWorkflowsEnabled } from '../src/shared/catalogWorkflows'
+import { catalogWorkflowsEnabled } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflows'
 import { claimsOf, FakeCloud, reply, type BearerClaims } from './support/fakeCloud'
 
 const SIDEBAR_APPS = '[data-testid="app-sidebar-apps"]'

@@ -43,7 +43,7 @@ export default defineConfig({
           include: [
             'src/main/**/*.test.ts',
             'src/preload/**/*.test.ts',
-            'src/shared/**/*.test.ts',
+            'packages/host-contract/src/shared/**/*.test.ts',
             'scripts/eslint/**/*.test.ts',
             'e2e/support/videoRecording.test.ts',
             'e2e/support/appShutdown.test.ts',

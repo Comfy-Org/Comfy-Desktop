@@ -4,7 +4,7 @@ import type {
   ComfyDownloadProgress,
   ComfyTemplateInputAssetDownload,
   TerminalRestore
-} from '../types/comfyDesktopBridge'
+} from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 
 const mocks = vi.hoisted(() => ({
   exposeInMainWorld: vi.fn(),

@@ -16,7 +16,7 @@ import type {
   ProgressStep,
   Source,
   SystemInfo
-} from '../../../types/ipc'
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 export const GB = 1024 ** 3
 

@@ -1,6 +1,9 @@
 import { execFile } from 'child_process'
 import fs from 'fs'
-import type { HardwareValidation, NvidiaDriverCheck } from '../../types/ipc'
+import type {
+  HardwareValidation,
+  NvidiaDriverCheck
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 type GpuId = 'nvidia' | 'amd' | 'intel' | 'mps'
 

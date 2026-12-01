@@ -6,7 +6,7 @@ import {
   isFirstUseLockdownMode,
   isLoadingLockdownMode,
   type FirstUseMode
-} from '../../../shared/firstUseMode'
+} from '@comfyorg/desktop-host-contract/src/shared/firstUseMode'
 import { isColorLight } from '../lib/colorScheme'
 
 interface InstallTypeMeta {

@@ -10,7 +10,7 @@ import { useSessionStore } from '../../stores/sessionStore'
 import { useAuthStore } from '../../stores/authStore'
 import { closeDeployToCloud, deployToCloudTarget } from '../../composables/useDeployToCloud'
 import '../../assets/main.css'
-import { TID } from '../../../../shared/testIds'
+import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 import '../../assets/main.css'
 import ComfyUISettingsContent from './ComfyUISettingsContent.vue'
 

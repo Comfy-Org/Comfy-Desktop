@@ -1,5 +1,5 @@
 import type { InstallationRecord } from '../shared'
-import type { BlockingSession } from '../../../../types/ipc'
+import type { BlockingSession } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 export interface ActionContext {
   event: Electron.IpcMainInvokeEvent

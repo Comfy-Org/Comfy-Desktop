@@ -9,7 +9,7 @@ import BuildUninstallFailed from './BuildUninstallFailed.vue'
 import HomeBuildCard from './home/HomeBuildCard.vue'
 import { homeBuildStatus } from './home/homeBuild'
 import { useRestartBuild } from './home/useBuildMenu'
-import type { NavDecision } from '../../../shared/navigation/navDecision'
+import type { NavDecision } from '@comfyorg/desktop-host-contract/src/shared/navigation/navDecision'
 import type { StorageSnapshot } from '../views/comfyUISettings/StoragePane.vue'
 import {
   buildFailure,

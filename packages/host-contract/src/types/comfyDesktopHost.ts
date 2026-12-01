@@ -1,3 +1,5 @@
+export const PRE_COMFYUI_API_VERSION = 1
+
 export const COMFY_DESKTOP_HOST_CHANNELS = {
   version: 'pre-comfyui:version',
   panelReady: 'pre-comfyui:panel-ready',

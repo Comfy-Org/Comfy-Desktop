@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { servePreComfyuiRelay } from './preComfyuiRelay'
-import { isRelayable } from '../types/comfyDesktopHost'
+import { isRelayable } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopHost'
 
 function fakePort() {
   const sent: unknown[] = []

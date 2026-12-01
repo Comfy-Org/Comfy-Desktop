@@ -16,8 +16,8 @@ import {
   isPersonalWorkspace,
   PERSONAL_WORKSPACE_ID,
   workspaceScopeId
-} from '../../../shared/workspaces'
-import type { PlatformSettingsPage, Workspace } from '../../../types/ipc'
+} from '@comfyorg/desktop-host-contract/src/shared/workspaces'
+import type { PlatformSettingsPage, Workspace } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 const { collapsed } = defineProps<{
   collapsed: boolean

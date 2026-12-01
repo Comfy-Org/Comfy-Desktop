@@ -1,7 +1,7 @@
 import { isBuildInstall } from '../../devplatform/buildState'
 import { formatLastUsed } from '../../lib/datetime'
 import { progressOpKindForActionId } from '../../lib/progressOpKind'
-import { lastUsedAt } from '../../../../shared/lastUsed'
+import { lastUsedAt } from '@comfyorg/desktop-host-contract/src/shared/lastUsed'
 import type { LocalDeviceKind } from '../../composables/useLocalDeviceKind'
 import type { useSessionStore } from '../../stores/sessionStore'
 import type { Installation } from '../../types/ipc'

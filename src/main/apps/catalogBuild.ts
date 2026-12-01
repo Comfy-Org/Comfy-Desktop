@@ -1,5 +1,5 @@
-import { meetsCatalogWorkflowMinimum } from '../../shared/catalogWorkflowCompatibility'
-import { isInstallationInWorkspace } from '../../shared/workspaces'
+import { meetsCatalogWorkflowMinimum } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowCompatibility'
+import { isInstallationInWorkspace } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import * as installations from '../installations'
 import * as i18n from '../lib/i18n'
 import type { LocalBuild } from './localBuild'

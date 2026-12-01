@@ -3,7 +3,7 @@ import {
   getDownloadsTrayState,
   type DownloadsTrayState
 } from './comfyDownloadManager'
-import type { BetaArgView } from '../../types/ipc'
+import type { BetaArgView } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { _test_setUpdateState, type AppUpdateState } from './updater'
 import {
   get as _releaseCacheGet,
