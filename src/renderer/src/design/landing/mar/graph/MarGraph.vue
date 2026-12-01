@@ -84,7 +84,6 @@ import ScratchSearch from './ScratchSearch.vue'
 import { blankStart } from './blankStart'
 import type { Template } from '../../mock'
 import AgentPanel from './AgentPanel.vue'
-import McpNudge from '../mcp/McpNudge.vue'
 import McpSetupModal from '../mcp/McpSetupModal.vue'
 import {
   CANVAS_GEOMETRY,
@@ -2234,7 +2233,6 @@ function addFromPanel(kind: NodeKind): void {
       @close="viewing = undefined"
     />
     <!-- Milestone 2 on: a local build offers to connect an agent. -->
-    <McpNudge />
     <McpSetupModal />
   </div>
 </template>

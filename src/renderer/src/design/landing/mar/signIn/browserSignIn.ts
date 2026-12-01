@@ -6,6 +6,7 @@ export const BROWSER_OPENS_AFTER_MS = 700
 export const SIGN_IN_COPY = {
   title: 'Log in to Comfy',
   body: 'Start on Comfy Cloud for free',
+  bodyV1: 'Sync and run on Comfy Cloud',
   cta: 'Log in',
   waiting: 'Continue in your browser',
   banner: {

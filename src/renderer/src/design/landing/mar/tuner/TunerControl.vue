@@ -42,7 +42,6 @@ import { BUILD_STARTS, buildStart } from '../build/comfyStart'
 import { EDGE_CASES, edgeCase, type EdgeCase } from '../edge/edgeStore'
 import { showEdge } from '../edge/showEdge'
 import { COMFY_LOOKS, comfyLook } from '../graph/comfyLook'
-import { FIRST_RUNS, firstRun } from '../firstRun'
 import {
   AFTER_INSTALLS,
   CARD_ATS,
@@ -57,7 +56,6 @@ import {
   showNodes,
   showScreen
 } from '../setup/setupFlow'
-import { EXAMPLE_LOOKS, exampleLook } from '../userStates/exampleLook'
 import { HOME_ARC_MIXES, homeArcMix } from '../userStates/homeArcMix'
 import { EXPLORE_ROWS, exploreRows } from '../home/exploreRows'
 import HomeSectionsTuner from '../home/HomeSectionsTuner.vue'
@@ -186,13 +184,6 @@ const onOff = (on: boolean): 'on' | 'off' => (on ? 'on' : 'off')
     :options="CONNECTIONS"
   />
 
-  <Select v-else-if="k === 'firstRun'" v-model="firstRun.id" :options="FIRST_RUNS" class="w-full" />
-  <Select
-    v-else-if="k === 'exampleLook'"
-    v-model="exampleLook.id"
-    :options="EXAMPLE_LOOKS"
-    class="w-full"
-  />
   <Select
     v-else-if="k === 'homeArcMix'"
     v-model="homeArcMix.id"

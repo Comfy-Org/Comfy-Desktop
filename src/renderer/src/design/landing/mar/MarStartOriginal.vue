@@ -5,7 +5,7 @@ import { INSTANCES } from '../mock'
 import { onCloud } from './shell/surface'
 import { can } from '../milestones'
 import SectionHeader from '../ui/SectionHeader.vue'
-import ExampleShowcase from './userStates/ExampleShowcase.vue'
+import ExampleArc from './userStates/ExampleArc.vue'
 import HomeArcMix from './userStates/HomeArcMix.vue'
 import { installPending } from './setup/setupFlow'
 import { EXAMPLES } from './userStates/examples'
@@ -15,10 +15,9 @@ import { localSetup } from './setup/setupFlow'
 import './setup/setup.css'
 
 /**
- * First run · Original (UI Playground › First run): the same Home a
+ * First run: the same Home a
  * returning user gets, only emptier: under the same greeting and prompt
- * (MarHomeV10.vue), run an example (in the look from UI Playground ›
- * First-time examples), or, for those who already know ComfyUI, open the node editor on
+ * (MarHomeV10.vue), run an example on the arc, or, for those who already know ComfyUI, open the node editor on
  * Cloud or on this computer.
  */
 function openCloud(): void {
@@ -45,7 +44,7 @@ function openCloud(): void {
         >
       </template>
     </SectionHeader>
-    <div data-home-tour="apps-carousel"><ExampleShowcase /></div>
+    <div data-home-tour="apps-carousel"><ExampleArc /></div>
   </section>
 
   <section class="mt-10" data-home-tour="home-builds">

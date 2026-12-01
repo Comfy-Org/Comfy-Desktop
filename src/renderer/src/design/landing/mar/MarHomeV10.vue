@@ -6,7 +6,7 @@ import PromptBox from '../parts/PromptBox.vue'
 import WhatsNew from './WhatsNew.vue'
 import LaunchBanner from './LaunchBanner.vue'
 import LaunchesRow from '../parts/LaunchesRow.vue'
-import MarStart from './MarStart.vue'
+import MarStartOriginal from './MarStartOriginal.vue'
 import StarterCards from '../parts/StarterCards.vue'
 import MarSpacesRow from './MarSpacesRow.vue'
 import MarBuildsRow from './MarBuildsRow.vue'
@@ -17,7 +17,6 @@ import HomeArcMix from './userStates/HomeArcMix.vue'
 import AppStrip from './home/AppStrip.vue'
 import { arcApps } from './userStates/arcItems'
 import { firstTime } from './userStates/userState'
-import ExampleShowcase from './userStates/ExampleShowcase.vue'
 import { EXAMPLES, runExample, type Example } from './userStates/examples'
 import HomeInstall from './setup/HomeInstall.vue'
 import {
@@ -306,11 +305,11 @@ const flowSections = computed(() =>
     </section>
 
     <!-- First run: the same sections, filled with ways to start instead of
-         your work (UI Playground › First run). -->
+         your work. -->
     <!-- Home first: Local was picked on Run on, so the install waits here. -->
     <HomeInstall v-if="(installPending || flow.ready) && !cardInBuilds" />
     <template v-if="gated"></template>
-    <MarStart v-else-if="firstRun && !cardInBuilds" />
+    <MarStartOriginal v-else-if="firstRun && !cardInBuilds" />
     <div v-else-if="sectioned" class="mar-home-flow">
       <template v-for="id in flowSections" :key="id">
         <div v-if="id === 'search'" class="mar-smart-slot" data-home-section="search">
@@ -386,7 +385,7 @@ const flowSections = computed(() =>
             >
           </template>
         </SectionHeader>
-        <ExampleShowcase />
+        <ExampleArc />
       </section>
       <section v-if="parts.examples === 'mar'" class="mx-auto mt-8 w-full max-w-180">
         <SectionHeader

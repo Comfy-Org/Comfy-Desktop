@@ -46,8 +46,8 @@ import { appsProto } from './appFlow'
 const OTHER_VERSIONS = 'Other versions'
 
 export const MILESTONES = [
-  { value: '8.3', label: 'V1 · First launch (Nov 27)' },
-  { value: '8.4', label: "V2 · Today's release" },
+  { value: '8.3', label: 'V1 · First launch (Nov 20)' },
+  { value: '8.4', label: 'V2 · Release (Nov 30)' },
   { value: '8.6', label: 'V3 · Next' },
   { value: '0', label: 'Classic dashboard (v1.1)', group: OTHER_VERSIONS },
   { value: '1', label: '1 · Design system', group: OTHER_VERSIONS },

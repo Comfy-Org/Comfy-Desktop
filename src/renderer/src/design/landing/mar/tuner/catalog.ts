@@ -32,7 +32,6 @@ import { CONNECTIONS } from '../offline/connection'
 import { BUILD_STARTS } from '../build/comfyStart'
 import { EDGE_CASES } from '../edge/edgeStore'
 import { COMFY_LOOKS } from '../graph/comfyLook'
-import { FIRST_RUNS } from '../firstRun'
 import {
   AFTER_INSTALLS,
   CARD_ATS,
@@ -45,7 +44,6 @@ import {
   SETUP_SCREENS,
   localSetup
 } from '../setup/setupFlow'
-import { EXAMPLE_LOOKS } from '../userStates/exampleLook'
 import { HOME_ARC_MIXES } from '../userStates/homeArcMix'
 import { EXPLORE_ROWS } from '../home/exploreRows'
 import { HOME_SECTIONS } from '../home/homeSections'
@@ -192,22 +190,6 @@ export const ENTRIES: TunerEntry[] = [
     ...tweak('connection')
   },
 
-  {
-    key: 'firstRun',
-    label: 'First run',
-    group: 'home',
-    options: FIRST_RUNS,
-    applies: () => when.firstRun.value,
-    ...tweak('firstRun')
-  },
-  {
-    key: 'exampleLook',
-    label: 'Examples',
-    group: 'home',
-    options: EXAMPLE_LOOKS,
-    applies: () => when.exampleLook.value,
-    ...tweak('exampleLook')
-  },
   {
     key: 'homeArcMix',
     label: 'Apps and templates',

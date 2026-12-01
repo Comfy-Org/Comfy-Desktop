@@ -17,7 +17,7 @@ import { onCloud } from '../shell/surface'
  *    browser) there is never one, whatever this says.
  *
  * A first-time user usually has no local install yet (that is the first
- * run, UI Playground › First run), but can have one right after setup. A
+ * run), but can have one right after setup. A
  * returning user may have none either: they work on Comfy Cloud.
  *
  * Both write to the shared data, never to single sections:
