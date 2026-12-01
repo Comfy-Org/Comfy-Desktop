@@ -1341,7 +1341,7 @@ function extensionOf(name: string): string {
                 <Tooltip
                   v-if="!option.cloud"
                   :text="revealFolderLabel"
-                  class="absolute top-1/2 right-7.5 -translate-y-1/2"
+                  class="absolute top-1/2 right-7.5 -translate-y-1/2 opacity-0 transition-opacity duration-150 group-focus-within/place:opacity-100 group-hover/place:opacity-100 group-has-data-highlighted/place:opacity-100"
                 >
                   <Button
                     type="button"
