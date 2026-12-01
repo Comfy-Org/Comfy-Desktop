@@ -11,7 +11,7 @@ export interface HomeSectionSlot {
 export const HOME_SECTIONS: { id: HomeSectionId; label: string }[] = [
   { id: 'search', label: 'Search' },
   { id: 'recents', label: 'Recently used' },
-  { id: 'workflows', label: 'Workflows' },
+  { id: 'workflows', label: 'Workflow templates' },
   { id: 'apps', label: 'Apps' },
   { id: 'builds', label: 'Builds' }
 ]

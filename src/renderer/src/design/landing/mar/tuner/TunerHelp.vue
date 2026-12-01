@@ -23,7 +23,7 @@ const HELP: Record<string, () => string> = {
   tplNav: () =>
     tplNav.id === 'explore'
       ? 'One Explore row, with Workflows and Apps as its tabs.'
-      : 'Workflows and Apps as their own rows under Home; your own workflows read My workflows.',
+      : 'Workflows and Apps as their own rows under Home.',
   assetDetailLook: () =>
     assetDetailLook.id === 'aligned'
       ? 'File name as the title, one meta line, shared model rows.'

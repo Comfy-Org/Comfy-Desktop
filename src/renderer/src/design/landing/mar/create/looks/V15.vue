@@ -95,6 +95,7 @@ const smart = computed(() => composerSearch.id !== 'simple')
 const LIST_ID = 'v15-smart-list'
 
 const templates: ArcItem[] = featuredTemplates()
+const templatesLabel = computed(() => (can.value.library ? 'Workflow templates' : 'Templates'))
 
 const recents = computed<RecentRow[]>(() =>
   (can.value.catalogPages ? [] : [...allWorkflows.value])
@@ -407,8 +408,8 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
                 class="v15-strip"
                 :items="templates"
                 all-label=""
-                title="Templates"
-                heading="Templates"
+                :title="templatesLabel"
+                :heading="templatesLabel"
                 corner
                 see-all="See all"
                 :active="at"
