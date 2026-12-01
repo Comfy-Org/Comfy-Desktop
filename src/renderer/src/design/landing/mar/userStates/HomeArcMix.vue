@@ -211,7 +211,6 @@ function scrollRow(by: number): void {
       title="Workflows"
       heading="Workflows"
       corner
-      see-all="See all"
       @heading="seeAll('templates')"
     />
     <AppStrip
@@ -221,7 +220,6 @@ function scrollRow(by: number): void {
       title="Apps"
       heading="Apps"
       corner
-      see-all="See all"
       data-home-tour="apps-carousel"
       @heading="seeAll('apps')"
     />

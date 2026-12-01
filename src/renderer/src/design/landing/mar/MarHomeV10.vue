@@ -331,7 +331,6 @@ const flowSections = computed(() =>
           <HomeSectionHeader
             title="Recently used"
             link-tip="All workflows"
-            see-all="See all"
             add-label="New workflow"
             @open="go('workflows')"
           />
