@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, useSlots, useTemplateRef, watch, type Component } from 'vue'
+import { ref, useId, useSlots, useTemplateRef, watch, type Component } from 'vue'
 import { ChevronDown } from 'lucide-vue-next'
 import { DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
 import DropdownMenuContent from '../../ui/DropdownMenuContent.vue'
@@ -18,7 +18,9 @@ const {
   menuLabel,
   tone = 'primary',
   disabled = false,
-  tooltip = ''
+  tooltip = '',
+  tooltipSide = 'bottom',
+  description
 } = defineProps<{
   label: string
   /** Words after the label that a narrow card can drop (where it runs). */
@@ -30,7 +32,10 @@ const {
   disabled?: boolean
   /** On the main half: what it does when that isn't in the label. */
   tooltip?: string
+  tooltipSide?: 'top' | 'bottom'
+  description?: string
 }>()
+const descriptionId = useId()
 const emit = defineEmits<{ run: [] }>()
 // A `#menu` slot instead of `lines` holds its own rows (a list to pick
 // from); the menu is never narrower than the button, at most 320px.
@@ -45,13 +50,21 @@ watch(open, (o) => {
 
 <template>
   <span ref="root" class="mar-split" :class="`is-${tone}`" @click.stop>
-    <Tooltip :content="tooltip" :disabled="!tooltip || open" side="bottom">
-      <button type="button" class="mar-split-main" :disabled @click="emit('run')">
+    <Tooltip :content="tooltip" :disabled="!tooltip || open" :side="tooltipSide">
+      <button
+        type="button"
+        class="mar-split-main"
+        :disabled
+        :aria-describedby="description ? descriptionId : undefined"
+        @click="emit('run')"
+      >
         <component :is="icon" v-if="icon" :size="15" />{{ label
         }}<span v-if="suffix" class="mar-split-suffix">{{ suffix }}</span>
       </button>
     </Tooltip>
-    <DropdownMenuRoot v-if="slots.menu" v-model:open="open" :modal="false">
+    <span v-if="description" :id="descriptionId" class="sr-only">{{ description }}</span>
+    <slot v-if="slots.more" name="more" />
+    <DropdownMenuRoot v-else-if="slots.menu" v-model:open="open" :modal="false">
       <DropdownMenuTrigger as-child>
         <button type="button" class="mar-split-more" :aria-label="menuLabel">
           <ChevronDown :size="14" />

@@ -1091,16 +1091,31 @@ const m3Note = computed(() => {
       : 'The download stopped. Open it and finish from the canvas.'
   if (rows.some((r) => r.mark === 'missing' || r.mark === 'downloading'))
     return 'Opens now. Missing models download from the canvas.'
-  if (rows.length && m3Mark.value === 'cloud') return 'Ready on Comfy Cloud. Nothing to download.'
   return ''
 })
+const M3_SHORT_MAX = 48
+const M3_FIX_SHORT: Record<IssueFix, string> = {
+  retry: 'Try again',
+  cloud: 'Use Cloud',
+  pick: 'Pick another'
+}
+function m3IssueShort(s: Target, text: string): string {
+  if (s.state === 'memory') return `${s.status.replace(/^Only /, '')} · may run out`
+  return text.length <= M3_SHORT_MAX ? text : firstSentence(text)
+}
 const M3_QUIET: Target['state'][] = ['download', 'gated', 'running', 'ready', 'cloud']
 const m3Issue = computed<M3Issue | undefined>(() => {
   const r = runIssue.value
   const s = shown.value
   if (!r || !s || r.tone === 'ok' || M3_QUIET.includes(s.state)) return undefined
   const fix = primaryFix.value ? undefined : cardFix.value
-  return { tone: r.tone, text: r.text, fix: fix ? FIX_LABEL[fix] : undefined }
+  return {
+    tone: r.tone,
+    text: r.text,
+    short: m3IssueShort(s, r.text),
+    fix: fix ? FIX_LABEL[fix] : undefined,
+    fixShort: fix ? M3_FIX_SHORT[fix] : undefined
+  }
 })
 const M3_OPENS: Target['state'][] = [
   'download',
@@ -1185,6 +1200,9 @@ function m3DownloadNow(model: string): void {
   const file = needs.value.find((m) => m.name === model)
   if (!s || !t || !file || s.inst.kind !== 'local') return
   startModelDownload(t, s.inst, file)
+}
+function m3DownloadMissing(): void {
+  for (const m of m3Models.value) if (m.mark === 'missing') m3DownloadNow(m.name)
 }
 const savedMeta = computed<SavedMeta | undefined>(() => {
   const w = saved.value
@@ -1756,46 +1774,36 @@ const savedMeta = computed<SavedMeta | undefined>(() => {
           :primary-label="m3Label"
           :primary-disabled="!primaryFix && (!selected || selected.disabled)"
           :progress="progress"
+          :build="shown?.inst"
           @open="m3Primary"
           @download="m3DownloadNow"
+          @download-all="m3DownloadMissing"
           @fix="m3Fix"
           @share="share"
         >
           <template #picker>
-            <div v-if="shown" class="mad-pick mar-tpl3-picker" data-tpl-m3-picker>
-              <MarBuildSelect
-                :selected-id="shown.inst.id"
-                :hint="m3Hint"
-                :blocked="m3Blocked"
-                :disabled="phase === 'busy'"
-                side="top"
-                @pick="m3Pick"
-              >
-                <template #trigger="{ open: menuOpen }">
-                  <button
-                    type="button"
-                    class="mar-tpl-on"
-                    :data-s="shown.state"
-                    :aria-label="`Opens in ${shown.inst.name}. Change build`"
-                    :aria-expanded="menuOpen"
-                    data-tpl-check="build"
-                  >
-                    <span class="mar-tpl-glyph">
-                      <LocationIcon
-                        :kind="shown.inst.kind === 'cloud' ? 'cloud' : 'local'"
-                        :size="18"
-                      />
-                      <i v-if="shown.inst.state === 'running' && !shown.disabled" />
-                    </span>
-                    <span class="mar-tpl-row-text">
-                      <span class="mar-tpl-row-name">{{ shown.inst.name }}</span>
-                      <span class="mar-tpl-row-status">{{ buildSub }}</span>
-                    </span>
-                    <ChevronDown :size="14" class="mar-tpl-chev" />
-                  </button>
-                </template>
-              </MarBuildSelect>
-            </div>
+            <MarBuildSelect
+              v-if="shown"
+              :selected-id="shown.inst.id"
+              :hint="m3Hint"
+              :blocked="m3Blocked"
+              :disabled="phase === 'busy'"
+              side="top"
+              align="end"
+              @pick="m3Pick"
+            >
+              <template #trigger>
+                <button
+                  type="button"
+                  class="mar-split-more"
+                  :aria-label="`Opens in ${shown.inst.name}. Change build`"
+                  data-tpl-check="build"
+                  data-tpl-m3-picker
+                >
+                  <ChevronDown :size="14" />
+                </button>
+              </template>
+            </MarBuildSelect>
           </template>
         </TplM3Panel>
         <aside v-else class="mad-side" aria-label="Workflow details">
