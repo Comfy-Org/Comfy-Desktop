@@ -604,9 +604,9 @@ function workflowCache(
           return workflows
         })
         .catch(async (err: unknown) => {
-          if (cache?.locale === locale) return cache.workflows
+          if (cache?.locale === locale && cache.workflows.length > 0) return cache.workflows
           const saved = await savedWorkflows(locale)
-          if (!saved) throw err
+          if (!saved?.length) throw err
           rememberListed(saved)
           return saved
         })

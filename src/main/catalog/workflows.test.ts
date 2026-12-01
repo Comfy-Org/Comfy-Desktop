@@ -455,6 +455,15 @@ describe('Home example workflows from the Comfy content catalog', () => {
 
     expect((await listHomeWorkflows('en')).map(({ id }) => id)).toEqual(['arrived-later'])
   })
+
+  it('reports a failure, not an empty list, when the catalog fails after answering with no workflows', async () => {
+    serveCatalog({ desktop: [], everything: [] })
+    expect(await listHomeWorkflows('en')).toEqual([])
+
+    mockedFetchJSON.mockRejectedValue(new Error('HTTP 503'))
+
+    await expect(listHomeWorkflows('en')).rejects.toThrow('HTTP 503')
+  })
 })
 
 describe('opening an example workflow', () => {
@@ -919,6 +928,26 @@ describe('the workflow catalog saved on disk', () => {
 
     expect((await listCatalogWorkflows('en')).map(({ id }) => id)).toEqual(['saved'])
     expect(hubUrlForListedWorkflow('saved')).toBe('https://comfy.org/hub/workflows/saved')
+  })
+
+  it('falls back to the saved list when the catalog fails after answering with no workflows', async () => {
+    serveSavedFile(savedFile())
+    mockedFetchJSON.mockResolvedValue({ items: [] })
+    expect(await listCatalogWorkflows('en')).toEqual([])
+
+    mockedFetchJSON.mockRejectedValue(new Error('HTTP 503'))
+
+    expect((await listCatalogWorkflows('en')).map(({ id }) => id)).toEqual(['saved'])
+  })
+
+  it('reports a failure when the catalog fails after answering with no workflows and the saved list has none', async () => {
+    serveSavedFile(savedFile({ items: [] }))
+    mockedFetchJSON.mockResolvedValue({ items: [] })
+    expect(await listCatalogWorkflows('en')).toEqual([])
+
+    mockedFetchJSON.mockRejectedValue(new Error('HTTP 503'))
+
+    await expect(listCatalogWorkflows('en')).rejects.toThrow('HTTP 503')
   })
 
   it('tries the catalog again on the next visit after falling back to the saved list', async () => {
