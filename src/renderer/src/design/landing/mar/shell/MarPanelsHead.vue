@@ -35,7 +35,7 @@ const hover = ref(false)
       <button
         v-if="marNav.collapsed"
         type="button"
-        class="mar-panels-toggle is-expand"
+        class="mar-panels-toggle is-expand size-[30px]"
         aria-label="Expand sidebar"
         aria-expanded="false"
         title="Expand sidebar"

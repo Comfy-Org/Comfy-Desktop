@@ -65,7 +65,7 @@
 /* Credits: no tile on the rail, just the gold coins as an icon button
    (the number is in its flyout). */
 :root[data-mar-rail] .proto-ui.proto-ui.proto-ui aside.proto-sidebar .mar-credits-row {
-  margin-bottom: 0;
+  margin-block: 2px 4px;
   background: transparent;
   box-shadow: none;
 }
@@ -77,14 +77,53 @@
   background: var(--color-secondary-background);
 }
 /* "Libraries" becomes a hairline between the two groups of links. */
-:root[data-mar-rail] .proto-ui aside.proto-sidebar nav > div {
+:root[data-mar-rail]
+  .proto-ui
+  aside.proto-sidebar
+  nav
+  > div:not(.mode-nav-section, [role='separator']) {
   height: 1px;
   margin: 12px 10px;
   padding: 0;
   background: color-mix(in oklch, var(--color-base-foreground) 10%, transparent);
 }
-:root[data-mar-rail] .proto-ui aside.proto-sidebar nav > div > * {
+:root[data-mar-rail]
+  .proto-ui
+  aside.proto-sidebar
+  nav
+  > div:not(.mode-nav-section, [role='separator'])
+  > * {
   display: none;
+}
+:root[data-mar-nav='panels'] .proto-ui aside.proto-sidebar .mode-nav-section {
+  position: relative;
+}
+:root[data-mar-nav='panels'] .proto-ui aside.proto-sidebar .mode-nav-section > * {
+  transition:
+    opacity 180ms var(--mar-side-label-ease) 30ms,
+    visibility 0s;
+}
+:root[data-mar-nav='panels'] .proto-ui aside.proto-sidebar .mode-nav-section::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  right: 10px;
+  left: 10px;
+  height: 1px;
+  background: color-mix(in oklch, var(--color-base-foreground) 10%, transparent);
+  opacity: 0;
+  transition: opacity 150ms var(--mar-side-label-ease);
+}
+:root[data-mar-nav='panels'][data-mar-rail] .proto-ui aside.proto-sidebar .mode-nav-section > * {
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 150ms var(--mar-side-label-ease),
+    visibility 0s 150ms;
+}
+:root[data-mar-nav='panels'][data-mar-rail] .proto-ui aside.proto-sidebar .mode-nav-section::after {
+  opacity: 1;
+  transition: opacity 180ms var(--mar-side-label-ease) 30ms;
 }
 /* Create / Build (and the agent) stack as icons. */
 :root[data-mar-rail] .proto-ui aside.proto-sidebar > div > .mb-3:has(.mms-split) {
@@ -152,6 +191,7 @@
   button:not(.mar-credits-row) {
   width: 40px;
   height: 40px;
+  margin-block: 6px;
   transition-duration: 150ms, 150ms, 300ms, 300ms, 300ms, 300ms;
 }
 :root[data-mar-nav='panels']

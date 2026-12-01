@@ -13,7 +13,8 @@ export const createScreen = reactive({
   open: false,
   after: null as string | null,
   back: 'home',
-  ask: ''
+  ask: '',
+  query: ''
 })
 
 export const createInTab = computed(() => marTabsOn.value)
@@ -51,6 +52,11 @@ export function openCreateAsking(prompt: string): void {
 
 function backTab(): string {
   return proto.tabs.some((t) => t.id === createScreen.back) ? createScreen.back : 'home'
+}
+
+export function openCreateSearching(text: string): void {
+  createScreen.query = text
+  openCreate()
 }
 
 export function closeCreate(): void {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import RecentList, { type RecentListRow } from '../../RecentList.vue'
 import { allWorkflows, type ProjectWorkflow } from '../../../gallery'
 import { go } from '../../../useProto'
@@ -232,6 +232,19 @@ function openCanvasAgent(): void {
   if (agentOpens.id === 'comfy') leave(startWithAgent)
   else flow.open(query.value.trim())
 }
+
+watch(
+  () => createScreen.query,
+  (text) => {
+    if (!text) return
+    createScreen.query = ''
+    void nextTick(() => {
+      query.value = text
+      search.value?.field?.focus()
+    })
+  },
+  { immediate: true }
+)
 
 watch(
   () => createScreen.ask,

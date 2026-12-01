@@ -57,10 +57,8 @@ import {
   showScreen
 } from '../setup/setupFlow'
 import { HOME_ARC_MIXES, homeArcMix } from '../userStates/homeArcMix'
-import { HOME_LAYOUTS, homeLayout } from '../home/homeLayout'
-import { BUILDS_AT, buildsAt } from '../home/buildsAt'
 import { EXPLORE_ROWS, exploreRows } from '../home/exploreRows'
-import { HOME_AGENT_INPUTS, homeAgentInput } from '../home/agentInput'
+import HomeSectionsTuner from '../home/HomeSectionsTuner.vue'
 import { TPL_DETAILS, tplDetails } from '../templateModal/tplDetails'
 import { TPL_FEEDS, tplFeed } from '../templateModal/tplFeed'
 import { COMFY_TPL_LOOKS, comfyTplLook } from '../graph/comfyTplLook'
@@ -192,25 +190,13 @@ const onOff = (on: boolean): 'on' | 'off' => (on ? 'on' : 'off')
     :options="HOME_ARC_MIXES"
     class="w-full"
   />
-  <Select
-    v-else-if="k === 'homeLayout'"
-    v-model="homeLayout.id"
-    :options="HOME_LAYOUTS"
-    class="w-full"
-  />
-  <Select
-    v-else-if="k === 'homeAgentInput'"
-    v-model="homeAgentInput.id"
-    :options="HOME_AGENT_INPUTS"
-    class="w-full"
-  />
+  <HomeSectionsTuner v-else-if="k === 'homeSections'" />
   <Select
     v-else-if="k === 'exploreRows'"
     v-model="exploreRows.id"
     :options="EXPLORE_ROWS"
     class="w-full"
   />
-  <Select v-else-if="k === 'buildsAt'" v-model="buildsAt.id" :options="BUILDS_AT" class="w-full" />
   <Seg
     v-else-if="k === 'recentsCover'"
     v-model="recentsCover.id"

@@ -231,7 +231,7 @@ function open(i: Item): void {
       </Tooltip>
       <div
         v-if="i.section"
-        class="mt-5.5 flex h-6.5 items-center px-3 text-ui font-medium tracking-wider text-subtle-foreground uppercase"
+        class="mode-nav-section mt-5.5 flex h-6.5 items-center px-3 text-ui font-medium tracking-wider text-subtle-foreground uppercase"
       >
         <Tooltip
           v-if="i.section === 'Libraries' || i.section === 'Library'"
