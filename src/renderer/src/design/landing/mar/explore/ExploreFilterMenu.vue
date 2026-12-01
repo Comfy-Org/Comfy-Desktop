@@ -36,6 +36,7 @@ const only = (key: string, open: boolean): void => {
 }
 
 const subQuery = ref('')
+const pluralOf = (g: FilterGroup): string => g.plural ?? `${g.title.toLowerCase()}s`
 const available = (g: FilterGroup): FilterGroup['items'] =>
   g.items.filter((x) => x.count || isOn(g, x.value))
 const SEARCH_THRESHOLD = 6
@@ -142,13 +143,13 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
                 <input
                   v-model="subQuery"
                   type="search"
-                  :placeholder="`Search ${g.title.toLowerCase()}s`"
-                  :aria-label="`Search ${g.title.toLowerCase()}s`"
+                  :placeholder="`Search ${pluralOf(g)}`"
+                  :aria-label="`Search ${pluralOf(g)}`"
                   @keydown="onFindKey($event, g)"
                 />
               </label>
               <p v-if="searchable(g) && !subItems(g).length" class="mar-ex-filter-none">
-                No {{ g.title.toLowerCase() }}s match “{{ subQuery.trim() }}”.
+                No {{ pluralOf(g) }} match “{{ subQuery.trim() }}”.
               </p>
               <DropdownMenuItem
                 v-for="i in subItems(g)"
