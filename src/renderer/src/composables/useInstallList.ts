@@ -4,6 +4,7 @@ import { formatRelativeFromMs } from '../lib/datetime'
 import { lastUsedAt } from '../../../shared/lastUsed'
 import { scoreName } from '../utils/fuzzyMatch'
 import type { Installation } from '../types/ipc'
+import { shownOnSurface } from '../panel/__explore__/platform-link/surface'
 
 export type FilterKey = 'all' | 'local' | 'cloud' | 'remote'
 
@@ -52,9 +53,10 @@ export function useInstallList(opts: UseInstallListOpts): UseInstallListApi {
   }
 
   const effectiveInstalls = computed<Installation[]>(() =>
-    hideCloudFromPicker.value
+    (hideCloudFromPicker.value
       ? installations.value.filter((i) => i.sourceCategory !== 'cloud')
       : installations.value
+    ).filter(shownOnSurface)
   )
 
   const visibleInstalls = computed<Installation[]>(() => {

@@ -2,6 +2,7 @@ import { ref } from 'vue'
 import { CodeXml } from '@lucide/vue'
 import { productLink } from '../../../../../shared/productLink'
 import type { MenuAction } from '../../../views/comfyUISettings/MoreMenu.vue'
+import { readUrlChoice, writeUrlChoice } from './surface'
 
 export const BUILD_PAGE_OPTIONS = [
   { id: 'meta', label: 'D1 · Under the build name' },
@@ -10,18 +11,15 @@ export const BUILD_PAGE_OPTIONS = [
 
 export type BuildPageOption = (typeof BUILD_PAGE_OPTIONS)[number]['id']
 
-function readVariant(): BuildPageOption {
-  const wanted = new URLSearchParams(window.location.search).get('variant')
-  return BUILD_PAGE_OPTIONS.find((option) => option.id === wanted)?.id ?? 'meta'
-}
+export const buildPageVariant = ref<BuildPageOption>(
+  readUrlChoice('variant', BUILD_PAGE_OPTIONS, 'meta')
+)
 
-export const buildPageVariant = ref<BuildPageOption>(readVariant())
+export const buildPagesOpen = ref(0)
 
 export function pickVariant(id: BuildPageOption): void {
   buildPageVariant.value = id
-  const url = new URL(window.location.href)
-  url.searchParams.set('variant', id)
-  window.history.replaceState(window.history.state, '', url)
+  writeUrlChoice('variant', id)
 }
 
 export function openPlatform(): void {

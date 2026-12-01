@@ -20,6 +20,7 @@ import EmptyState from '../components/ui/EmptyState.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import SplitButton from '../components/ui/SplitButton.vue'
 import PlatformLinkExplore from '../panel/__explore__/platform-link/PlatformLinkExplore.vue'
+import { onDesktop } from '../panel/__explore__/platform-link/surface'
 import ChooserFamilyGrid from './chooser/ChooserFamilyGrid.vue'
 import { focusRunningBuild } from '../lib/focusRunningBuild'
 import { PAGE_SPOTLIGHT_CLASS } from '../lib/pageSpotlight'
@@ -126,9 +127,9 @@ const whereOptions = computed(() => {
   const has = (category: string): boolean =>
     scopedInstalls.value.some((inst) => inst.sourceCategory === category)
   const options: { value: FilterKey; label: string }[] = [
-    { value: 'all', label: t('chooser.filterAll') },
-    { value: 'local', label: t('chooser.filterThisComputer') }
+    { value: 'all', label: t('chooser.filterAll') }
   ]
+  if (onDesktop.value) options.push({ value: 'local', label: t('chooser.filterThisComputer') })
   if (has('cloud')) options.push({ value: 'cloud', label: t('chooser.filterCloud') })
   if (has('remote')) options.push({ value: 'remote', label: t('chooser.filterRemote') })
   return options
@@ -240,6 +241,7 @@ const gridHandlers = {
         </h1>
         <PlatformLinkExplore place="builds" />
         <SplitButton
+          v-if="onDesktop"
           v-model:open="buildMenuOpen"
           class="shrink-0"
           :label="t('chooser.newBuildLabel')"
@@ -274,7 +276,7 @@ const gridHandlers = {
 
       <div class="chooser-toolbar mb-5 flex min-h-8 flex-wrap items-center gap-2">
         <SegmentedControl
-          v-if="!hasNoBuilds"
+          v-if="!hasNoBuilds && onDesktop"
           v-model="activeFilter"
           :options="whereOptions"
           :label="t('chooser.whereLabel')"

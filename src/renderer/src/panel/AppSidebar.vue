@@ -43,6 +43,7 @@ import { isInstallationInWorkspace } from '../../../shared/workspaces'
 import { isNewWindowDashboardPage } from '../../../shared/dashboardPages'
 import type { NewWindowDashboardPage } from '../../../shared/dashboardPages'
 import type { DashboardPage, Installation } from '../types/ipc'
+import { onDesktop } from './__explore__/platform-link/surface'
 
 const {
   activePage,
@@ -497,6 +498,7 @@ function openSettings(): void {
                     {{ t('sidebar.builds') }}
                   </Button>
                   <Button
+                    v-if="onDesktop"
                     variant="muted-textonly"
                     size="unset"
                     class="size-6 rounded-md p-0 group-hover/builds:opacity-100 focus-visible:opacity-100 hover:bg-accent hover:text-foreground"
