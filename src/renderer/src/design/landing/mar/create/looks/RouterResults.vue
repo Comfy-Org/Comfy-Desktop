@@ -3,8 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { LayoutGrid, Plus } from 'lucide-vue-next'
 import Button from '../../../ui/Button.vue'
 import WorkflowCover from '../../brand/WorkflowCover.vue'
-import { exploreStart } from '../../explore/exploreStart'
-import { go } from '../../../useProto'
+import { openCatalog } from '../../explore/catalogNav'
 import { closeCreate, startBlank } from '../createScreen'
 import { routeLine, type RouterAnswer, type RouterHit, type RouterOption } from '../routerSearch'
 import type { Found } from '../smartSearch'
@@ -67,9 +66,8 @@ const status = computed(() =>
 )
 
 function browseTemplates(): void {
-  exploreStart.value = 'templates'
   closeCreate()
-  go('explore')
+  openCatalog('templates')
 }
 
 let last = { x: -1, y: -1 }

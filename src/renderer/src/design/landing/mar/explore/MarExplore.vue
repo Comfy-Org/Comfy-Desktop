@@ -44,10 +44,19 @@ import AssetLayoutMenu, { type AssetView } from '../assets/AssetLayoutMenu.vue'
  *  have made, whatever app made it) and Apps (the apps themselves). */
 /** From Explore & Learn on, Apps also keeps the library of your own: a
  *  third tab, My apps. */
-const { asApps = false, library = false } = defineProps<{ asApps?: boolean; library?: boolean }>()
+const {
+  asApps = false,
+  library = false,
+  only
+} = defineProps<{ asApps?: boolean; library?: boolean; only?: 'templates' | 'apps' }>()
 type Tab = 'examples' | 'apps' | 'mine' | 'templates' | 'models' | 'tutorials'
 const tab = ref<Tab>(
-  asApps ? (exploreStart.value === 'apps' ? 'apps' : 'examples') : (exploreStart.value ?? 'apps')
+  only ??
+    (asApps
+      ? exploreStart.value === 'apps'
+        ? 'apps'
+        : 'examples'
+      : (exploreStart.value ?? 'apps'))
 )
 exploreStart.value = null
 const type = ref('all')
@@ -244,23 +253,36 @@ const empty = computed(
       tutorials: tutorials.value
     })[tab.value].length === 0
 )
-const tabbed = computed(() => asApps || can.value.explore)
+const tabbed = computed(() => !only && (asApps || can.value.explore))
+const CATALOG_PAGE = {
+  templates: {
+    title: 'Workflows',
+    errorTitle: `Can't load workflows`,
+    errorText: 'Workflow templates come from the internet. Check your connection and try again.'
+  },
+  apps: { title: 'Apps', errorTitle: OFFLINE_COPY.appsTitle, errorText: OFFLINE_COPY.appsBody }
+}
+const pageTitle = computed(() => (only ? CATALOG_PAGE[only].title : asApps ? 'Apps' : 'Explore'))
+const errorTitle = computed(() =>
+  only ? CATALOG_PAGE[only].errorTitle : asApps ? OFFLINE_COPY.appsTitle : `Can't load Explore`
+)
+const errorText = computed(() => {
+  if (only) return CATALOG_PAGE[only].errorText
+  if (asApps) return OFFLINE_COPY.appsBody
+  return can.value.learn
+    ? 'Hub workflows, models and tutorials come from the internet. Your own workflows are still in Workflows.'
+    : 'Apps and workflows come from the internet. Check your connection and try again.'
+})
 const toolsAt = computed(() => (tabbed.value ? 'toolbar' : 'actions'))
 </script>
 
 <template>
   <MarPage
-    :title="asApps ? 'Apps' : 'Explore'"
+    :title="pageTitle"
     :no-results="empty"
     :state="offline ? 'error' : undefined"
-    :error-title="asApps ? OFFLINE_COPY.appsTitle : `Can't load Explore`"
-    :error-text="
-      asApps
-        ? OFFLINE_COPY.appsBody
-        : can.learn
-          ? 'Hub workflows, models and tutorials come from the internet. Your own workflows are still in Workflows.'
-          : 'Apps and workflows come from the internet. Check your connection and try again.'
-    "
+    :error-title="errorTitle"
+    :error-text="errorText"
     @clear="clearFilters"
   >
     <!-- One line: what, which kind, search. With no tabs to pick, the

@@ -188,7 +188,9 @@ const LATER_TABS = computed(() => [
   ...(hasDeployments.value
     ? [{ value: 'deployments' as Tab, label: 'Deployments', count: deps.value.length }]
     : []),
-  { value: 'workflows' as Tab, label: 'Workflows', count: wfs.value.length },
+  ...(can.value.catalogPages
+    ? []
+    : [{ value: 'workflows' as Tab, label: 'Workflows', count: wfs.value.length }]),
   { value: 'assets' as Tab, label: 'Assets' },
   { value: 'contents' as Tab, label: 'Models & nodes' }
 ])
@@ -530,25 +532,27 @@ const saveVersion = (): void => toast(`Saved ${env.name} v${versions.value.lengt
           "
         />
       </Card>
-      <SectionHeader
-        title="Recent workflows"
-        class="mar-sec mt-7"
-        :link="wfs.length > recent.length ? 'See all' : undefined"
-        @link="tab = 'workflows'"
-      />
-      <div
-        v-if="recent.length"
-        class="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-3.5"
-      >
-        <WorkflowCard v-for="w in recent" :key="w.id" :wf="w" />
-      </div>
-      <MarEmpty
-        v-else
-        compact
-        :icon="Workflow"
-        title="No workflows here yet"
-        text="Workflows you save while this build runs show up here."
-      />
+      <template v-if="!can.catalogPages">
+        <SectionHeader
+          title="Recent workflows"
+          class="mar-sec mt-7"
+          :link="wfs.length > recent.length ? 'See all' : undefined"
+          @link="tab = 'workflows'"
+        />
+        <div
+          v-if="recent.length"
+          class="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-3.5"
+        >
+          <WorkflowCard v-for="w in recent" :key="w.id" :wf="w" />
+        </div>
+        <MarEmpty
+          v-else
+          compact
+          :icon="Workflow"
+          title="No workflows here yet"
+          text="Workflows you save while this build runs show up here."
+        />
+      </template>
     </template>
 
     <!-- Versions: frozen snapshots; published ones can be deployed -->

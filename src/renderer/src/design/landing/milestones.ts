@@ -57,10 +57,13 @@ export const MILESTONES = [
   { value: '8', label: '10 · Projects (future)' },
   { value: '9', label: '11 · Spaces (future)' },
   { value: '10', label: '12 · Agent (future)' },
-  { value: '8.5', label: '13 · Latest & Onboarding' }
+  { value: '8.5', label: '13 · Latest & Onboarding' },
+  { value: '8.6', label: '14 · Explore & Library' }
 ]
 
-// Each run of the app opens on the latest milestone; within a run (a
+const DEFAULT_MILESTONE = '8.5'
+
+// Each run of the app opens on the default milestone; within a run (a
 // reload included) it stays on the one picked.
 const MILESTONE_KEY = 'comfy.design.milestone'
 // A shared link can open on one milestone: ?milestone=4.7 (Milestone 3).
@@ -68,14 +71,15 @@ const fromUrl = new URLSearchParams(location.search).get('milestone')
 proto.milestone = Number(
   (fromUrl && MILESTONES.some((m) => m.value === fromUrl) ? fromUrl : null) ??
     sessionStorage.getItem(MILESTONE_KEY) ??
-    MILESTONES.at(-1)!.value
+    DEFAULT_MILESTONE
 )
 watch(
   () => proto.milestone,
   (m) => sessionStorage.setItem(MILESTONE_KEY, String(m))
 )
 
-const ONBOARDING = (m: number): boolean => m === 8.5
+const ONBOARDING = (m: number): boolean => m === 8.5 || m === 8.6
+const LIBRARY = (m: number): boolean => m === 8.6
 
 /** What the current milestone has. */
 export const can = computed(() => {
@@ -102,6 +106,8 @@ export const can = computed(() => {
     /** The Create / Build switch: Latest & Onboarding drops it for one sidebar. */
     lensSwitch: m >= 6 && !ONBOARDING(m),
     onboarding: ONBOARDING(m),
+    library: LIBRARY(m),
+    catalogPages: ONBOARDING(m) && !LIBRARY(m),
     oneWindow: m >= 7,
     projects: m >= 8,
     showsProjects: m >= 8 && !ONBOARDING(m),

@@ -30,7 +30,6 @@ import { can } from '../../milestones'
 import { search } from '../../mar/search/search'
 import { openPageMenu } from '../../mar/shell/pageMenu'
 import { marNav, marPanelsOn } from '../../mar/shell/marShell'
-import { libraryNav } from '../../mar/shell/sidebarLayout'
 
 /**
  * Navigation for one lens. Create: make things. Build: ship them as an API.
@@ -57,13 +56,13 @@ const NAV = computed<Record<Mode, Item[]>>(() => ({
   create: [
     { page: 'overview', label: 'Home', icon: Home },
     // Explore comes with Milestone 3; at Milestone 2 apps live in Apps.
-    ...(can.value.explore && (!can.value.onboarding || libraryNav.value)
+    ...(can.value.explore && (!can.value.onboarding || can.value.library)
       ? [
           {
             page: 'explore' as Page,
             label: 'Explore',
             icon: Compass,
-            ...(proto.signedIn && !libraryNav.value ? {} : { prefix: 'app:' })
+            ...(proto.signedIn && !can.value.library ? {} : { prefix: 'app:' })
           }
         ]
       : []),
@@ -88,18 +87,18 @@ const NAV = computed<Record<Mode, Item[]>>(() => ({
             page: 'workflows' as Page,
             label: 'Workflows',
             icon: Workflow,
-            ...(libraryNav.value
+            ...(can.value.library
               ? { section: 'Library' }
               : can.value.onboarding
                 ? {}
                 : { section: 'Libraries' })
           },
           // Apps and Builds need an account: logged out, they are not there.
-          ...(proto.signedIn && !libraryNav.value
+          ...(proto.signedIn && !can.value.library
             ? [{ page: 'apps' as Page, label: 'Apps', icon: AppWindow, prefix: 'app:' }]
             : []),
           { page: 'assets' as Page, label: 'Assets', icon: ComfyAssets },
-          ...(libraryNav.value ||
+          ...(can.value.library ||
           (!can.value.onboarding && !(isNewUser.value && proto.fresh) && proto.signedIn)
             ? [
                 {
@@ -156,7 +155,7 @@ const tourAnchor = (i: Item): string | undefined =>
   mode === 'create' && i.page ? TOUR_ANCHORS[i.page] : undefined
 
 const buildsGroupOn = computed(
-  () => mode === 'create' && can.value.onboarding && !libraryNav.value && !omit.includes('Builds')
+  () => mode === 'create' && can.value.onboarding && !can.value.library && !omit.includes('Builds')
 )
 const buildRows = computed(() =>
   recentInstances.value

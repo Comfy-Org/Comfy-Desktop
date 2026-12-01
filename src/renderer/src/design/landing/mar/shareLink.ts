@@ -18,13 +18,11 @@ import { HOME_LAYOUTS, homeLayout } from './home/homeLayout'
 import { BUILDS_AT, buildsAt } from './home/buildsAt'
 import { EXPLORE_ROWS, exploreRows } from './home/exploreRows'
 import { HOME_AGENT_INPUTS, homeAgentInput } from './home/agentInput'
-import { HOME_RECENTS, homeRecents } from './home/homeRecents'
-import { DEFAULT_TPL_DETAILS, TPL_DETAILS, tplDetails } from './templateModal/tplDetails'
+import { TPL_DETAILS, tplDetails } from './templateModal/tplDetails'
 import { TPL_FEEDS, tplFeed } from './templateModal/tplFeed'
 import { COMFY_TPL_LOOKS, comfyTplLook } from './graph/comfyTplLook'
 import { COMFY_TPLS, comfyTpl } from './graph/comfyTpl'
 import { BLANK_STARTS, blankStart } from './graph/blankStart'
-import { SIDEBAR_LAYOUT_PARAMS, setSidebarLayout, sidebarLayout } from './shell/sidebarLayout'
 import { COVERS, RECENTS_COVERS, cover, defaultCover, recentsCover } from './cover'
 import { BUILD_CARDS, buildCard } from './pages/buildCard'
 import { BUILD_PAGES, buildPage } from './build/buildPage'
@@ -174,19 +172,11 @@ const PARTS: Part[] = [
   one('buildsAt', buildsAt, 'bottom', BUILDS_AT),
   one('exploreRows', exploreRows, 'switch', EXPLORE_ROWS),
   one('agentInput', homeAgentInput, 'show', HOME_AGENT_INPUTS),
-  one('recents', homeRecents, 'show', HOME_RECENTS),
-  one('tplDetails', tplDetails, DEFAULT_TPL_DETAILS, TPL_DETAILS),
+  one('tplDetails', tplDetails, 'checklist', TPL_DETAILS),
   one('tplFeed', tplFeed, 'off', TPL_FEEDS),
   one('comfyTpl', comfyTpl, 'home', COMFY_TPLS),
   one('comfyTplLook', comfyTplLook, 'desktop', COMFY_TPL_LOOKS),
   one('blankStart', blankStart, 'empty', BLANK_STARTS),
-  {
-    key: 'sidebar',
-    get: () => sidebarLayout.id,
-    set: setSidebarLayout,
-    def: 'flat',
-    ok: SIDEBAR_LAYOUT_PARAMS
-  },
   // The cover's default follows the milestone (cover.ts).
   one('cover', cover, defaultCover, COVERS),
   one('recentsCover', recentsCover, 'generic', RECENTS_COVERS),
@@ -266,7 +256,14 @@ function onboardingStep(): Screen | '' {
 
 // Parameters that aren't the link's own: kept as they are.
 const SCREEN_KEYS = ['share', 'm', 'view', 'page', 'app', 'step', 'theme', 'comfy']
-const RETIRED_KEYS = ['brandMotif', 'sidebarMotion', 'templates', 'editorEntry']
+const RETIRED_KEYS = [
+  'brandMotif',
+  'sidebarMotion',
+  'templates',
+  'editorEntry',
+  'sidebar',
+  'recents'
+]
 const OWN = new Set([...SCREEN_KEYS, ...RETIRED_KEYS, ...PARTS.map((p) => p.key)])
 
 /**

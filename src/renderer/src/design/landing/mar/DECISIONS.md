@@ -209,3 +209,10 @@ Each problem is stated once, with one way out.
 - **Modal titles** are 18px semibold (`text-subtitle`, a new step in the type scale: 13 · 16 · 18 · 22 · 34). shadcn is the reference for components, but type sizes always come from our scale.
 - **Sidebar motion** follows Desktop's main.
 - **Version shown:** the starting screen shows the ComfyUI version setup installed (v0.42.4).
+
+## Milestones 13 and 14 split (2026-12-01)
+
+Recent tweaks mixed two product versions. Each now has its own milestone, and the Sidebar and Recently used tweaks are gone (old `sidebar=` and `recents=` links still open).
+
+- **Milestone 13** (`m=8.5`, the default): the sidebar is Home, Workflows, Apps, Assets, then Builds with its builds. Workflows and Apps are the template catalogs, Explore's two tabs split into two pages. Nothing of the person's own: no Recents on Home or in Create, no "Your workflows" in search, no workflows library. Links that opened Explore open Workflows or Apps.
+- **Milestone 14** (`m=8.6`): the sidebar is Home, Explore (templates and apps together), then Library: Workflows (the person's own), Assets, Builds. Recents are back on Home, in Create and in search; their See all opens Library › Workflows. Everything else as Milestone 13.

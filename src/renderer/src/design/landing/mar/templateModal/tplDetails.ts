@@ -11,7 +11,7 @@ export const TPL_DETAILS: { value: TplDetails; label: string }[] = [
   { value: 'tabs', label: 'Tabs' }
 ]
 
-export const DEFAULT_TPL_DETAILS: TplDetails = 'checklist'
+const DEFAULT_TPL_DETAILS: TplDetails = 'checklist'
 
 export const LAYERED_DETAILS: TplDetails[] = ['split', 'checklist', 'tabs']
 

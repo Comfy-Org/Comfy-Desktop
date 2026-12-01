@@ -677,7 +677,7 @@ watch(folder, (id) => id && folderPath(id).forEach((p) => unfold(p.id, true)), {
 /** The folders above this one, from the top. */
 function folderPath(id: string): AssetFolder[] {
   const out: AssetFolder[] = []
-  for (let f = folders.find((x) => x.id === id); f?.parent; ) {
+  for (let f = folders.find((x) => x.id === id); f?.parent;) {
     const up = folders.find((x) => x.id === f!.parent)
     if (!up) break
     out.unshift(up)
@@ -1152,10 +1152,15 @@ function cancel(a: MarAsset): void {
   store.remove([a.id])
 }
 
+function openWorkflowLines(): MenuLine[] {
+  if (can.value.catalogPages) return []
+  return [{ label: 'Open workflow', icon: Workflow, run: () => go('workflows') }]
+}
+
 function lines(a: MarAsset): MenuLine[] {
   if (a.status === 'running' || a.status === 'queued')
     return [
-      { label: 'Open workflow', icon: Workflow, run: () => go('workflows') },
+      ...openWorkflowLines(),
       'sep',
       {
         label: a.status === 'running' ? 'Stop' : 'Remove from queue',
@@ -1167,7 +1172,7 @@ function lines(a: MarAsset): MenuLine[] {
   if (a.status === 'failed')
     return [
       { label: 'Run again', icon: RotateCw, run: () => retry(a) },
-      { label: 'Open workflow', icon: Workflow, run: () => go('workflows') },
+      ...openWorkflowLines(),
       { label: 'Copy error', icon: Copy, run: () => toast('Error copied') },
       'sep',
       { label: 'Dismiss', icon: Trash2, danger: true, run: () => store.remove([a.id]) }
@@ -1548,8 +1553,10 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
           >
             <section v-for="g in sections" :key="g.key" class="mar-asset-job">
               <p v-if="g.title" class="mar-asset-job-head">
-                <span class="mar-asset-job-name">{{ g.title }}</span
-                ><span class="mar-asset-job-n">{{ g.items.length }}</span>
+                <span class="mar-asset-job-name">{{ g.title }}</span><span
+                  class="mar-asset-job-n"
+                  >{{ g.items.length }}</span
+                >
               </p>
               <div
                 :class="
@@ -1992,8 +1999,9 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
               :aria-pressed="filter.tags.includes(t.tag)"
               @click="toggleTag(t.tag)"
             >
-              <span class="mar-anav-name">{{ t.tag }}</span
-              ><span class="mar-anav-n">{{ t.count }}</span>
+              <span class="mar-anav-name">{{ t.tag }}</span><span class="mar-anav-n">{{
+                t.count
+              }}</span>
             </button>
             <span class="mar-anav-folder-tools">
               <MarItemMenu
