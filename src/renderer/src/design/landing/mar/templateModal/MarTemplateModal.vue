@@ -1201,6 +1201,9 @@ function m3DownloadNow(model: string): void {
   if (!s || !t || !file || s.inst.kind !== 'local') return
   startModelDownload(t, s.inst, file)
 }
+function m3DownloadMissing(): void {
+  for (const m of m3Models.value) if (m.mark === 'missing') m3DownloadNow(m.name)
+}
 const savedMeta = computed<SavedMeta | undefined>(() => {
   const w = saved.value
   if (!w) return undefined
@@ -1773,6 +1776,7 @@ const savedMeta = computed<SavedMeta | undefined>(() => {
           :progress="progress"
           @open="m3Primary"
           @download="m3DownloadNow"
+          @download-all="m3DownloadMissing"
           @fix="m3Fix"
           @share="share"
         >
