@@ -17,10 +17,15 @@ import { homeRows, type HomeRow } from './homeSearch'
 import { openCatalog } from '../explore/catalogNav'
 import { routerSearch } from './composerSearch'
 import { remember, useRouterSearch, type RouterOption } from './routerSearch'
+import { seeAllRow } from './resultRows'
+import { simonAgent, simonOn } from './simonSearch'
 import { carryToApp, carryToTemplate } from './carriedText'
 
 const SMART_PLACEHOLDER = 'Describe what you want to make, or search templates and apps'
 const COMPACT_PLACEHOLDER = 'Search templates and apps, or describe what to make'
+// Simon's tweak: the field says what it does, with or without the agent row.
+const SIMON_PLACEHOLDER = 'Search workflows and apps'
+const SIMON_AGENT_PLACEHOLDER = 'Search workflows and apps, or ask the agent'
 
 const {
   listId,
@@ -56,6 +61,18 @@ const routing = computed(() => compact || (smart && routerSearch()))
 const startOpen = ref(false)
 const routerInResults = ref(false)
 const dropping = computed(() => compact)
+const simonAgentOn = computed(() => simonOn() && simonAgent.id === 'on')
+// Simon's tweak: a magnifier without the agent row, the agent icon with it.
+const fieldMode = computed<CreateInput>(() => {
+  if (simonOn() && dropping.value) return simonAgentOn.value ? 'agent' : 'search'
+  return smart ? 'agent' : mode
+})
+const fieldPlaceholder = computed(() => {
+  if (simonOn() && dropping.value)
+    return simonAgentOn.value ? SIMON_AGENT_PLACEHOLDER : SIMON_PLACEHOLDER
+  if (dropping.value) return COMPACT_PLACEHOLDER
+  return smart ? SMART_PLACEHOLDER : placeholder
+})
 const within = ref(false)
 const dropRows = computed<HomeRow[]>(() =>
   router.answer.value ? homeRows(router.answer.value) : []
@@ -146,7 +163,9 @@ function dropAct(index: number): void {
   if (!row || !text) return
   if (row.kind === 'all') {
     remember(text)
-    openCreateSearching(text)
+    // Simon's tweak: See all results opens the templates catalog with the search.
+    if (simonOn()) seeAllRow('templates', text)
+    else openCreateSearching(text)
   } else if (row.kind === 'browse') openCatalog('templates')
   else if (row.kind === 'blank') startBlank()
   else routerAct(row)
@@ -290,9 +309,9 @@ defineExpose({ shown, field })
       ref="composer"
       v-model="query"
       class="v15-composer"
-      :mode="smart ? 'agent' : mode"
+      :mode="fieldMode"
       :navigated
-      :placeholder="dropping ? COMPACT_PLACEHOLDER : smart ? SMART_PLACEHOLDER : placeholder"
+      :placeholder="fieldPlaceholder"
       :enter-label="enterLabel"
       :combo="smart ? { open: shown, list: listId, active: activeOption } : undefined"
       hero

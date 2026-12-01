@@ -158,8 +158,8 @@ export const when = {
   createLook: computed(() => can.value.onboarding && createScreen.open),
   graphHover: computed(() => can.value.onboarding && createScreen.open && createLook.id === 'V15'),
   searchTweaks: computed(() => can.value.futureVision && createScreen.open),
-  simonSearch: computed(() => onHome.value),
-  simonAgent: computed(() => onHome.value && simonSearch.id === 'on'),
+  simonSearch: computed(() => onHome.value || createScreen.open),
+  simonAgent: computed(() => (onHome.value || createScreen.open) && simonSearch.id === 'on'),
   blankStart: computed(() => can.value.onboarding && (createScreen.open || inGraph.value)),
   pageState: computed(() => inShell.value && (LIBRARY.includes(proto.page) || marOwns(proto.page))),
   // Desktop's Assets page.

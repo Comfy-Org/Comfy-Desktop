@@ -20,6 +20,7 @@ import { agentOpens } from '../agentOpens'
 import { agentInResults } from '../agentEntry'
 import { graphHover } from '../graphHover'
 import { composerSearch } from '../composerSearch'
+import { simonOn } from '../simonSearch'
 import { edited, lastOutput } from '../smartSearch'
 import { buildOf, reducedMotion, useEscapeCloses } from './lookKitB'
 import AppStrip from '../../home/AppStrip.vue'
@@ -381,6 +382,7 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
           v-model="query"
           :list-id="LIST_ID"
           :smart
+          :compact="simonOn()"
           :suspended="flow.panel.value"
           :mode="createInput.id"
           :placeholder
