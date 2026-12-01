@@ -32,6 +32,7 @@ import {
   type Page
 } from '../../useProto'
 import { look } from '../../look'
+import { can } from '../../milestones'
 import { newProject, projects } from '../pages/projectsStore'
 import { retry, shownState } from '../pages/pageState'
 import MarEmpty from '../pages/MarEmpty.vue'
@@ -56,15 +57,7 @@ import './search.css'
  */
 type Scope = 'all' | 'templates' | 'workflows' | 'projects' | 'spaces' | 'apps' | 'assets'
 type Kind =
-  | 'template'
-  | 'workflow'
-  | 'project'
-  | 'space'
-  | 'app'
-  | 'asset'
-  | 'action'
-  | 'more'
-  | 'docs'
+  'template' | 'workflow' | 'project' | 'space' | 'app' | 'asset' | 'action' | 'more' | 'docs'
 
 interface Item {
   key: string
@@ -154,7 +147,9 @@ const templateItem = (t: Template): Item => ({
   open: () => openDetail('template', t.id),
   cloud: t.runs === 'local' ? undefined : inCloud(() => openDetail('template', t.id))
 })
-const templates = computed(() => TEMPLATES.map(templateItem))
+const templates = computed(() =>
+  TEMPLATES.filter((t) => !can.value.nativeTemplatesOnly || t.runs !== 'cloud').map(templateItem)
+)
 
 const workflows = computed<Item[]>(() =>
   WORKFLOWS.map((w) => {

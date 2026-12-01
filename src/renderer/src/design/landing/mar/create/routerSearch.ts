@@ -1,7 +1,8 @@
 import { computed, onScopeDispose, ref, watch, type Ref } from 'vue'
 import type { LibApp } from '../../appFlow'
 import { thumb } from '../../mock'
-import { HUB_WORKFLOWS, type HubWorkflow } from '../explore/hubWorkflows'
+import type { HubWorkflow } from '../explore/hubWorkflows'
+import { hubCatalog } from '../explore/hubCatalog'
 import { match } from '../search/match'
 import { fmtGb, totalGb } from '../templateModal/templateData'
 import { inputsFor } from '../templateModal/tplInputs'
@@ -311,11 +312,14 @@ function intentOf(q: Parsed): Intent | null {
 }
 
 function templateHits(q: Parsed): RouterHit[] {
-  return HUB_WORKFLOWS.flatMap((w) => {
-    const tags = `${w.useCase} ${w.family} ${w.media} ${w.media === '3d' ? '3d' : ''}`.toLowerCase()
-    const s = lexical(q, w.title, tags)
-    return s > 0 ? [templateHit(w, s + Math.log10(w.usage + 1) * 3)] : []
-  }).sort(byBandThenReady)
+  return hubCatalog()
+    .flatMap((w) => {
+      const tags =
+        `${w.useCase} ${w.family} ${w.media} ${w.media === '3d' ? '3d' : ''}`.toLowerCase()
+      const s = lexical(q, w.title, tags)
+      return s > 0 ? [templateHit(w, s + Math.log10(w.usage + 1) * 3)] : []
+    })
+    .sort(byBandThenReady)
 }
 
 function appHits(q: Parsed): RouterHit[] {
@@ -331,7 +335,8 @@ function appHits(q: Parsed): RouterHit[] {
 }
 
 function intentHits(intent: Intent, wantsText: boolean): RouterHit[] {
-  return HUB_WORKFLOWS.filter(intent.fits)
+  return hubCatalog()
+    .filter(intent.fits)
     .sort(byReadyThenUse)
     .map((w, i) => templateHit(w, 100 - i))
     .filter((h) => !wantsText || h.takesText)

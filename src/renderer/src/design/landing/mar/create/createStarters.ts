@@ -1,8 +1,8 @@
 import { activeInstance, proto } from '../../useProto'
 import type { Template } from '../../mock'
 import { mock } from '../assets/mock'
+import { hubCatalog } from '../explore/hubCatalog'
 import {
-  HUB_WORKFLOWS,
   hubById,
   hubLine,
   hubTemplate,
@@ -83,7 +83,8 @@ export interface StarterShelf {
 const byUseCase =
   (...cases: HubUseCase[]) =>
   (): Starter[] =>
-    HUB_WORKFLOWS.filter((w) => cases.includes(w.useCase))
+    hubCatalog()
+      .filter((w) => cases.includes(w.useCase))
       .sort((a, b) => b.usage - a.usage)
       .slice(0, 6)
       .map((w) => starterOf(w))
@@ -128,9 +129,8 @@ export function readiness(t: Template): Readiness {
 }
 
 export function searchStarters(q: string, max: number): Starter[] {
-  return HUB_WORKFLOWS.filter((w) =>
-    `${w.title} ${w.useCase} ${w.family}`.toLowerCase().includes(q)
-  )
+  return hubCatalog()
+    .filter((w) => `${w.title} ${w.useCase} ${w.family}`.toLowerCase().includes(q))
     .sort((a, b) => b.usage - a.usage)
     .slice(0, max)
     .map((w) => starterOf(w))

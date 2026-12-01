@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch, type Component } from 'vue'
-import { Box, Clock, Image, PanelsTopLeft, Play, Video, UserRound } from 'lucide-vue-next'
+import { Box, Clock, Image, PanelsTopLeft, Play, Video, UserRound, X } from 'lucide-vue-next'
 import { cn } from '../../ui/cn'
 import Select from '../../ui/Select.vue'
 import { ROUTER_MODELS, TUTORIALS, thumb } from '../../mock'
@@ -10,7 +10,9 @@ import {
   hubSearched,
   hubTile,
   useHubFilters,
+  useTemplateFilters,
   WF_SORTS,
+  type AppliedFilter,
   type FilterGroup,
   type Tile
 } from './hubBrowse'
@@ -141,12 +143,27 @@ const PLACEHOLDER: Record<Exclude<Tab, 'mine'>, string> = {
 
 const has = (s: string): boolean => s.toLowerCase().includes(query.value.trim().toLowerCase())
 const wfSearched = computed(() => hubSearched(query.value, WORKFLOWS))
-const {
-  list: templates,
-  groups: wfGroups,
-  sort: wfSort,
-  clear: clearWorkflowFilters
-} = useHubFilters(wfSearched)
+const aligned = can.value.nativeTemplatesOnly
+const legacy = useHubFilters(wfSearched)
+const native = useTemplateFilters(WORKFLOWS, query)
+const templates = aligned ? native.list : legacy.list
+const wfGroups = aligned ? native.groups : legacy.groups
+const wfSort = aligned ? native.sort : legacy.sort
+const wfSorts = computed(() => (aligned ? native.sorts.value : WF_SORTS))
+const applied = computed<AppliedFilter[]>(() => (aligned ? native.applied.value : []))
+const appliedLine = computed(() =>
+  applied.value.length === 1 ? '1 filter applied' : `${applied.value.length} filters applied`
+)
+const showApplied = computed(
+  () => tab.value === 'templates' && aligned && (applied.value.length > 0 || !!query.value.trim())
+)
+function removeFilter(f: AppliedFilter): void {
+  f.group.list.value = f.group.list.value.filter((v) => v !== f.value)
+}
+function clearWorkflowFilters(): void {
+  if (aligned) native.clear()
+  else legacy.clear()
+}
 const models = computed(() =>
   ROUTER_MODELS.filter(
     (m) => type.value === 'all' || m.kind.toLowerCase().includes(type.value)
@@ -344,7 +361,7 @@ const toolsAt = computed(() => (tabbed.value ? 'toolbar' : 'actions'))
             v-model:view="appView"
             v-model:size="cardSize"
             v-model:sort="wfSort"
-            :sorts="WF_SORTS"
+            :sorts="wfSorts"
             :views="['rhythm', 'grid']"
           />
         </span>
@@ -352,6 +369,27 @@ const toolsAt = computed(() => (tabbed.value ? 'toolbar' : 'actions'))
           <AssetLayoutMenu v-model:view="view" />
         </span>
       </TransitionGroup>
+      <div v-if="showApplied" class="mar-ex-applied">
+        <button
+          v-for="f in applied"
+          :key="`${f.group.key}:${f.value}`"
+          type="button"
+          class="mar-ex-chip"
+          :aria-label="`Remove ${f.label}`"
+          @click="removeFilter(f)"
+        >
+          <span class="text-subtle-foreground">{{ f.group.title }}</span>
+          <span>{{ f.label }}</span>
+          <X :size="12" class="text-subtle-foreground" />
+        </button>
+        <span class="ml-auto inline-flex items-center gap-2">
+          <span v-if="applied.length" class="text-subtle-foreground">{{ appliedLine }}</span>
+          <span v-if="applied.length" class="text-subtle-foreground" aria-hidden="true">·</span>
+          <button type="button" class="mar-ex-clear-all" @click="clearFilters">
+            Clear all filters
+          </button>
+        </span>
+      </div>
     </template>
 
     <!-- Examples: what the apps made, as a masonry wall: each picture at
@@ -484,6 +522,16 @@ const toolsAt = computed(() => (tabbed.value ? 'toolbar' : 'actions'))
 .mar-ex-wall.is-grid .mar-ex-tile {
   margin-bottom: 0;
 }
+.mar-ex-applied {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 16px;
+}
 .mar-ex-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
@@ -545,6 +593,38 @@ const toolsAt = computed(() => (tabbed.value ? 'toolbar' : 'actions'))
 </style>
 
 <style>
+:root .proto-ui.proto-ui.proto-ui .mar-ex-chip {
+  display: inline-flex;
+  height: 26px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 0 10px;
+  border-radius: 999px;
+  background: var(--color-secondary-background);
+  color: var(--color-base-foreground);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 160ms ease;
+}
+:root .proto-ui.proto-ui.proto-ui .mar-ex-chip:hover {
+  background: var(--color-secondary-background-hover);
+}
+:root .proto-ui.proto-ui.proto-ui .mar-ex-chip:focus-visible,
+:root .proto-ui.proto-ui.proto-ui .mar-ex-clear-all:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 2px;
+}
+:root .proto-ui.proto-ui.proto-ui .mar-ex-clear-all {
+  color: var(--color-base-foreground);
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  opacity: 0.7;
+  cursor: pointer;
+}
+:root .proto-ui.proto-ui.proto-ui .mar-ex-clear-all:hover {
+  opacity: 1;
+}
 /* Keyboard: a ring on the card, only when the keyboard got there. */
 :root .proto-ui.proto-ui.proto-ui :is(.mar-ex-card, .mar-ex-model, .mar-ex-tile):focus-visible {
   outline: 2px solid var(--color-border-focus);

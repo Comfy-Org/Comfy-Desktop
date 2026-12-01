@@ -59,12 +59,8 @@ function onEsc(e: KeyboardEvent): void {
   gap: 8px;
   padding: 0 8px 0 10px;
   border-radius: var(--mar-tab-radius, 10px);
-  background-color: color-mix(
-    in oklch,
-    color-mix(in oklch, var(--color-base-foreground) 9%, var(--color-card-background)) 82%,
-    transparent
-  );
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--color-base-foreground) 7%, transparent);
+  background-color: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
+  box-shadow: inset 0 0 0 1px transparent;
   color: var(--color-subtle-foreground);
   transition: box-shadow 140ms ease;
 }

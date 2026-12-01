@@ -1,4 +1,4 @@
-import { computed, ref, type Component, type Ref } from 'vue'
+import { computed, ref, watch, type Component, type Ref } from 'vue'
 import { Box, Cloud, Cpu } from 'lucide-vue-next'
 import { mediaFor } from '../templateModal/templateData'
 import {
@@ -9,6 +9,7 @@ import {
   workflowThumb,
   type HubWorkflow
 } from './hubWorkflows'
+import { hubModels, hubTags } from './hubCatalog'
 
 export interface FilterItem {
   value: string
@@ -23,6 +24,7 @@ export interface FilterGroup {
   list: Ref<string[]>
   items: FilterItem[]
   icon?: Component
+  plural?: string
 }
 
 export interface Tile {
@@ -148,4 +150,188 @@ export function useHubFilters(searched: Ref<HubWorkflow[]>): {
   }
 
   return { list, groups, sort, clear }
+}
+
+export const TEMPLATE_SORTS = [
+  { value: 'recommended', label: 'Recommended' },
+  { value: 'popular', label: 'Popular' },
+  { value: 'newest', label: 'Newest' },
+  { value: 'model-size-low-to-high', label: 'Model Size (Low to High)' },
+  { value: 'alphabetical', label: 'A → Z' }
+]
+const RELEVANCE = { value: 'relevance', label: 'Relevance' }
+const NOT_TASKS = new Set([
+  'API',
+  'Int8',
+  'LoRA',
+  'ControlNet',
+  'Image',
+  'Video',
+  'Audio',
+  'Music',
+  '3D',
+  'Portrait'
+])
+const taskTags = (w: HubWorkflow): string[] => hubTags(w).filter((t) => !NOT_TASKS.has(t))
+const BROWSE_DEFAULT_SORT = 'popular'
+const SEARCH_DEFAULT_SORT = 'popular'
+
+const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const wordStart = (term: string): RegExp =>
+  new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(term)}`, 'iu')
+
+export const templateSearched = (query: string, list: HubWorkflow[]): HubWorkflow[] => {
+  const terms = query.trim().split(/\s+/).filter(Boolean).map(wordStart)
+  if (!terms.length) return list
+  return list.filter((w) => {
+    const text = [w.title, w.description, w.id, ...hubModels(w), ...hubTags(w)].join(' ')
+    return terms.every((t) => t.test(text))
+  })
+}
+
+function relevance(w: HubWorkflow, q: string): number {
+  const has = (s: string): boolean => s.toLowerCase().includes(q)
+  if (has(w.title)) return 4
+  if (hubModels(w).some(has)) return 3
+  if (hubTags(w).some(has)) return 2
+  return 1
+}
+
+function compareAlphabetical(a: HubWorkflow, b: HubWorkflow): number {
+  const numericA = /^\d/.test(a.title)
+  const numericB = /^\d/.test(b.title)
+  if (numericA !== numericB) return numericA ? 1 : -1
+  return a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' })
+}
+
+const DAY_MS = 86_400_000
+function recommendedScore(list: HubWorkflow[]): (w: HubWorkflow) => number {
+  const top = Math.max(1, ...list.map((w) => w.usage))
+  const latest = Math.max(...list.map((w) => Date.parse(w.date)))
+  return (w) => {
+    const ageDays = (latest - Date.parse(w.date)) / DAY_MS
+    return (w.usage / top) * 0.5 + Math.max(0, 1 - ageDays / 365) * 0.2
+  }
+}
+
+function sorted(list: HubWorkflow[], by: string, query: string): HubWorkflow[] {
+  const out = [...list]
+  const q = query.trim().toLowerCase()
+  switch (by) {
+    case 'relevance':
+      return out.sort((a, b) => relevance(b, q) - relevance(a, q) || b.usage - a.usage)
+    case 'recommended': {
+      const score = recommendedScore(list)
+      return out.sort((a, b) => score(b) - score(a))
+    }
+    case 'popular':
+      return out.sort((a, b) => b.usage - a.usage)
+    case 'model-size-low-to-high':
+      return out.sort((a, b) => a.sizeGb - b.sizeGb)
+    case 'alphabetical':
+      return out.sort(compareAlphabetical)
+    default:
+      return out.sort((a, b) => b.date.localeCompare(a.date))
+  }
+}
+
+export interface AppliedFilter {
+  group: FilterGroup
+  value: string
+  label: string
+}
+
+const countBy = (list: HubWorkflow[], of: (w: HubWorkflow) => string[]): Map<string, number> => {
+  const counts = new Map<string, number>()
+  for (const w of list) for (const v of new Set(of(w))) counts.set(v, (counts.get(v) ?? 0) + 1)
+  return counts
+}
+
+export function useTemplateFilters(
+  catalog: HubWorkflow[],
+  query: Ref<string>
+): {
+  list: Ref<HubWorkflow[]>
+  groups: Ref<FilterGroup[]>
+  applied: Ref<AppliedFilter[]>
+  sort: Ref<string>
+  sorts: Ref<{ value: string; label: string }[]>
+  clear: () => void
+} {
+  const models = ref<string[]>([])
+  const tasks = ref<string[]>([])
+  const browseSort = ref(BROWSE_DEFAULT_SORT)
+  const searchSort = ref(SEARCH_DEFAULT_SORT)
+  const searching = computed(() => query.value.trim().length > 0)
+  watch(searching, (on) => {
+    if (on) searchSort.value = SEARCH_DEFAULT_SORT
+  })
+  const sort = computed({
+    get: () => (searching.value ? searchSort.value : browseSort.value),
+    set: (v: string) => {
+      if (searching.value) searchSort.value = v
+      else browseSort.value = v
+    }
+  })
+  const sorts = computed(() => (searching.value ? [RELEVANCE, ...TEMPLATE_SORTS] : TEMPLATE_SORTS))
+
+  const MODELS = [...new Set(catalog.flatMap(hubModels))].sort()
+  const TASKS = [...new Set(catalog.flatMap(taskTags))].sort()
+
+  const searched = computed(() => templateSearched(query.value, catalog))
+  const pick = (picked: string[], of: string[]): boolean =>
+    !picked.length || picked.some((v) => of.includes(v))
+  const passes = (w: HubWorkflow, skip?: 'model' | 'task'): boolean =>
+    (skip === 'model' || pick(models.value, hubModels(w))) &&
+    (skip === 'task' || pick(tasks.value, taskTags(w)))
+
+  const list = computed(() =>
+    sorted(
+      searched.value.filter((w) => passes(w)),
+      sort.value,
+      query.value
+    )
+  )
+
+  const groups = computed<FilterGroup[]>(() => {
+    const byModel = countBy(
+      searched.value.filter((w) => passes(w, 'model')),
+      hubModels
+    )
+    const byTask = countBy(
+      searched.value.filter((w) => passes(w, 'task')),
+      taskTags
+    )
+    return [
+      {
+        key: 'model',
+        title: 'Model',
+        plural: 'models',
+        icon: Box,
+        list: models,
+        items: MODELS.map((m) => ({ value: m, label: m, count: byModel.get(m) ?? 0 }))
+      },
+      {
+        key: 'task',
+        title: 'Tasks',
+        plural: 'tasks',
+        list: tasks,
+        items: TASKS.map((t) => ({ value: t, label: t, count: byTask.get(t) ?? 0 }))
+      }
+    ]
+  })
+
+  const applied = computed<AppliedFilter[]>(() =>
+    groups.value.flatMap((group) =>
+      group.list.value.map((value) => ({ group, value, label: value }))
+    )
+  )
+
+  function clear(): void {
+    models.value = []
+    tasks.value = []
+    browseSort.value = BROWSE_DEFAULT_SORT
+  }
+
+  return { list, groups, applied, sort, sorts, clear }
 }

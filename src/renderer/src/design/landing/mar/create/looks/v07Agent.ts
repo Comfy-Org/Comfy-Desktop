@@ -1,4 +1,5 @@
-import { HUB_WORKFLOWS, type HubWorkflow } from '../../explore/hubWorkflows'
+import type { HubWorkflow } from '../../explore/hubWorkflows'
+import { hubCatalog } from '../../explore/hubCatalog'
 import { readiness, starterOf, type Starter } from '../createStarters'
 import type { Recipe } from '../../graph/canvasData'
 import type { AgentStart } from '../../graph/graphOpen'
@@ -91,7 +92,7 @@ export function answer(prompt: string, max = 3): AgentAnswer {
   const hits = INTENTS.filter((i) => i.words.test(text))
   const scored = new Map<string, { w: HubWorkflow; score: number }>()
   hits.forEach((intent, rank) => {
-    for (const w of HUB_WORKFLOWS) {
+    for (const w of hubCatalog()) {
       if (!intent.match(w)) continue
       const named = intent.words.test(w.title.toLowerCase()) ? TITLE_BONUS : 0
       const score = (scored.get(w.id)?.score ?? 0) + 10 - rank + named + Math.log10(w.usage + 1)
@@ -100,7 +101,7 @@ export function answer(prompt: string, max = 3): AgentAnswer {
   })
   if (!scored.size) {
     const words = text.split(/\W+/).filter((t) => t.length > 2)
-    for (const w of HUB_WORKFLOWS) {
+    for (const w of hubCatalog()) {
       const hay = `${w.title} ${w.useCase} ${w.family} ${w.description}`.toLowerCase()
       const n = words.filter((t) => hay.includes(t)).length
       if (n) scored.set(w.id, { w, score: n * 10 + Math.log10(w.usage + 1) })
