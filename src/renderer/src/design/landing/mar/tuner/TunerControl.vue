@@ -33,7 +33,6 @@ import { APPS_STAGES, appsStage } from '../apps/appsStage'
 import { APP_EXAMPLES_AT, APP_PAGE_LOOKS, appExamplesAt, appPage } from '../apps/appPage'
 import { APP_TO_COMFY_EXTRAS, OPEN_ANSWERS, appToComfy, openAnswer } from '../apps/appToComfy'
 import { APP_RUNS_ON, appRunsOn } from '../apps/openAppInComfy'
-import { TEMPLATE_STYLES, templateStyle } from '../brand/templateStyle'
 import { CREDITS_STATES, creditsState } from '../credits'
 import { WF_CASES, tplCase } from '../templateModal/templateData'
 import { DOWNLOAD_SCENARIOS, downloadScenario } from '../downloads/templateDownloads'
@@ -71,7 +70,6 @@ import { COMFY_TPL_LOOKS, comfyTplLook } from '../graph/comfyTplLook'
 import { COMFY_TPLS, comfyTpl } from '../graph/comfyTpl'
 import { BLANK_STARTS, blankStart } from '../graph/blankStart'
 import { SIDEBAR_LAYOUTS, sidebarLayout } from '../shell/sidebarLayout'
-import { EDITOR_ENTRIES, editorEntry } from '../userStates/editorEntry'
 import { MAR_USERS, marUser, setUser } from '../userStates/userState'
 import { PAGE_STATES, pageState } from '../pages/pageState'
 import { LOOKS, marLook } from '../looks/looks'
@@ -236,12 +234,6 @@ const onOff = (on: boolean): 'on' | 'off' => (on ? 'on' : 'off')
     class="w-full"
   />
   <Select v-else-if="k === 'buildsAt'" v-model="buildsAt.id" :options="BUILDS_AT" class="w-full" />
-  <Select
-    v-else-if="k === 'editorEntry'"
-    v-model="editorEntry.id"
-    :options="EDITOR_ENTRIES"
-    class="w-full"
-  />
   <Seg
     v-else-if="k === 'recentsCover'"
     v-model="recentsCover.id"
@@ -303,12 +295,6 @@ const onOff = (on: boolean): 'on' | 'off' => (on ? 'on' : 'off')
     class="w-full"
   />
 
-  <Select
-    v-else-if="k === 'templates'"
-    v-model="templateStyle.id"
-    :options="TEMPLATE_STYLES"
-    class="w-full"
-  />
   <Select
     v-else-if="k === 'tplDetails'"
     v-model="tplDetails.id"

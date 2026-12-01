@@ -83,7 +83,7 @@ watch(query, () => {
   endPreview()
 })
 
-const smart = computed(() => composerSearch.id === 'smart')
+const smart = computed(() => composerSearch.id !== 'simple')
 const LIST_ID = 'v15-smart-list'
 const over = ref<HTMLElement>()
 const pinTop = ref<number | null>(null)
@@ -398,6 +398,7 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
                 title="Templates"
                 heading="Templates"
                 corner
+                see-all="See all"
                 :active="at"
                 :add-card="BLANK_CARD"
                 @heading="seeAll"
@@ -416,6 +417,7 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
                 title="Recents"
                 link-tip="All workflows"
                 add-label="New workflow"
+                see-all="See all"
                 @open="openLibrary"
               />
               <RecentList

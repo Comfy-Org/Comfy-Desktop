@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { ArrowUpRight, ChevronRight, Plus } from 'lucide-vue-next'
 import { useResizeObserver } from '@vueuse/core'
 import MarSeg from '../pages/MarSeg.vue'
+import SeeAllButton from '../SeeAllButton.vue'
 import { reducedMotion } from '../userStates/examples'
 import type { ArcItem } from '../userStates/arcItems'
 
@@ -15,6 +16,7 @@ const {
   heading = '',
   corner = false,
   active = '',
+  seeAll = '',
   addCard
 } = defineProps<{
   items: ArcItem[]
@@ -25,6 +27,7 @@ const {
   heading?: string
   corner?: boolean
   active?: string
+  seeAll?: string
   addCard?: { id: string; label: string; does?: string }
 }>()
 const emit = defineEmits<{ all: []; heading: []; hover: [id: string]; add: [] }>()
@@ -182,7 +185,10 @@ watch(ids, async () => {
     :aria-label="title"
   >
     <div class="mar-strip-head">
-      <h2 v-if="heading" class="mar-strip-title-head">
+      <h2 v-if="heading && seeAll" class="mar-strip-title-head mar-strip-label">
+        {{ heading }}
+      </h2>
+      <h2 v-else-if="heading" class="mar-strip-title-head">
         <button type="button" class="mar-strip-heading" @click="emit('heading')">
           {{ heading }}<ChevronRight :size="13" aria-hidden="true" />
         </button>
@@ -195,6 +201,12 @@ watch(ids, async () => {
       </h2>
       <div class="mar-strip-tools">
         <MarSeg v-if="heading && tabs.length" v-model="tab" :options="tabs" :label="title" />
+        <SeeAllButton
+          v-if="heading && seeAll"
+          :label="seeAll"
+          :aria-label="`${seeAll} ${heading.toLowerCase()}`"
+          @click="emit('heading')"
+        />
         <button v-if="allLabel" type="button" class="mar-strip-all" @click="emit('all')">
           {{ allLabel }}<ChevronRight :size="13" aria-hidden="true" />
         </button>
@@ -574,6 +586,15 @@ watch(ids, async () => {
   transition:
     background-color 160ms ease,
     color 160ms ease;
+}
+:root .proto-ui.proto-ui.proto-ui .mar-strip-label {
+  margin: 0;
+  color: var(--color-muted-foreground);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
 }
 :root .proto-ui.proto-ui.proto-ui .mar-strip-heading:hover {
   color: var(--color-base-foreground);

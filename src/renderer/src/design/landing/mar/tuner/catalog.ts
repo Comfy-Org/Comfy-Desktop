@@ -24,7 +24,6 @@ import { APPS_STAGES } from '../apps/appsStage'
 import { APP_EXAMPLES_AT, APP_PAGE_LOOKS } from '../apps/appPage'
 import { APP_TO_COMFY_EXTRAS, OPEN_ANSWERS } from '../apps/appToComfy'
 import { APP_RUNS_ON } from '../apps/openAppInComfy'
-import { TEMPLATE_STYLES } from '../brand/templateStyle'
 import { CREDITS_STATES } from '../credits'
 import { CANT_RUN_CASES, WF_CASES } from '../templateModal/templateData'
 import { DOWNLOAD_SCENARIOS } from '../downloads/templateDownloads'
@@ -59,7 +58,6 @@ import { COMFY_TPL_LOOKS } from '../graph/comfyTplLook'
 import { COMFY_TPLS } from '../graph/comfyTpl'
 import { BLANK_STARTS } from '../graph/blankStart'
 import { SIDEBAR_LAYOUTS } from '../shell/sidebarLayout'
-import { EDITOR_ENTRIES } from '../userStates/editorEntry'
 import { MAR_USERS } from '../userStates/userState'
 import { PAGE_STATES } from '../pages/pageState'
 import { LOOKS } from '../looks/looks'
@@ -119,7 +117,7 @@ const inSetup = (): boolean => startAt.value === 'onboarding'
 const nextScope = (): boolean => onDesktop() && localSetup.scope === 'next'
 
 const smartLook = (): boolean =>
-  createLook.id === 'V16' || (createLook.id === 'V15' && composerSearch.id === 'smart')
+  createLook.id === 'V16' || (createLook.id === 'V15' && composerSearch.id !== 'simple')
 
 export const ENTRIES: TunerEntry[] = [
   {
@@ -271,14 +269,6 @@ export const ENTRIES: TunerEntry[] = [
     ...tweak('buildsAt')
   },
   {
-    key: 'editorEntry',
-    label: 'Node editor entry',
-    group: 'home',
-    options: EDITOR_ENTRIES,
-    applies: () => when.editorEntry.value,
-    ...tweak('editorEntry')
-  },
-  {
     key: 'recentsCover',
     label: 'Recents cover',
     group: 'home',
@@ -316,7 +306,8 @@ export const ENTRIES: TunerEntry[] = [
     label: 'Composer search',
     group: 'create',
     options: COMPOSER_SEARCHES,
-    applies: () => when.createLook.value && createLook.id === 'V15',
+    stack: true,
+    applies: () => when.createLook.value && (createLook.id === 'V15' || createLook.id === 'V16'),
     ...tweak('composerSearch')
   },
   {
@@ -361,14 +352,6 @@ export const ENTRIES: TunerEntry[] = [
     ...tweak('blankStart')
   },
 
-  {
-    key: 'templates',
-    label: 'Template cards',
-    group: 'templates',
-    options: TEMPLATE_STYLES,
-    applies: () => when.templates.value,
-    ...tweak('templates')
-  },
   {
     key: 'tplDetails',
     label: 'Template details',

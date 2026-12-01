@@ -271,7 +271,7 @@ function calibrate(m: Scored, q: Query): number {
 
 const TONE_BONUS: Record<Tone, number> = { ready: 30, fetch: 0, off: -30 }
 
-const apps = computed<{ app: LibApp; use: string }[]>(() =>
+export const searchableApps = computed<{ app: LibApp; use: string }[]>(() =>
   can.value.onboarding
     ? PROD_LIB_APPS.map((app) => ({ app, use: '' }))
     : [
@@ -303,7 +303,7 @@ function workflowHits(q: Query): Found[] {
 
 function appHits(q: Query): Found[] {
   const seen = new Set<string>()
-  return apps.value.flatMap(({ app, use }): Found[] => {
+  return searchableApps.value.flatMap(({ app, use }): Found[] => {
     if (seen.has(app.id)) return []
     const m = score(q, app.name, `${app.name} ${app.blurb} ${use}`.toLowerCase())
     if (!m?.named) return []

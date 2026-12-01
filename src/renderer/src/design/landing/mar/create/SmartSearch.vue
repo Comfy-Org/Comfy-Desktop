@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import type { ProjectWorkflow } from '../../gallery'
 import { hostActions } from '../../useProto'
 import { openAppPage } from '../../appFlow'
@@ -10,6 +10,11 @@ import { needsSignIn, useSmartSearch, type SmartOption } from './smartSearch'
 import { answer, type AgentAnswer } from './looks/v07Agent'
 import CreateComposer from './looks/CreateComposer.vue'
 import SmartResults from './looks/SmartResults.vue'
+import RouterResults from './looks/RouterResults.vue'
+import RouterStart from './looks/RouterStart.vue'
+import { routerSearch } from './composerSearch'
+import { remember, useRouterSearch, type RouterOption } from './routerSearch'
+import { carryToApp, carryToTemplate } from './carriedText'
 
 const SMART_PLACEHOLDER = 'Describe what you want to make, or search templates and apps'
 
@@ -39,10 +44,71 @@ const composer = ref<InstanceType<typeof CreateComposer>>()
 const finder = useSmartSearch(query)
 const found = ref<InstanceType<typeof SmartResults>>()
 
-const shown = computed(() => smart && finder.shown.value && !suspended)
-const activeOption = computed(() =>
-  shown.value && finder.active.value ? `${listId}-${finder.activeIndex.value}` : undefined
+const router = useRouterSearch(query)
+const routed = ref<InstanceType<typeof RouterResults>>()
+const routing = computed(() => smart && routerSearch())
+const startOpen = ref(false)
+
+const shown = computed(() =>
+  routing.value ? router.shown.value && !suspended : smart && finder.shown.value && !suspended
 )
+const activeOption = computed(() => {
+  if (!shown.value) return undefined
+  if (routing.value)
+    return router.active.value ? `${listId}-${router.activeIndex.value}` : undefined
+  return finder.active.value ? `${listId}-${finder.activeIndex.value}` : undefined
+})
+const starting = computed(() => routing.value && startOpen.value && !query.value && !suspended)
+const enterLabel = computed(() => {
+  if (!smart) return ''
+  return routing.value ? router.enterLabel.value : finder.enterLabel.value
+})
+
+watch(query, (text) => {
+  if (text) startOpen.value = false
+})
+
+function routerAct(option: RouterOption | null): void {
+  const text = query.value.trim()
+  if (!text || !option) return
+  remember(text)
+  router.close()
+  if (option.kind === 'agent') return emit('ask', answer(text))
+  const hit = option.kind === 'best' ? option.route.hit : option.hit
+  if (hit.starter) {
+    carryToTemplate(hit.starter.template.id, text)
+    openTemplate(hit.starter.template)
+  } else if (hit.app) {
+    carryToApp(hit.app.id, text)
+    openAppPage(hit.app.id)
+  }
+}
+
+function fill(text: string): void {
+  startOpen.value = false
+  query.value = text
+  void nextTick(() => composer.value?.field?.focus())
+}
+
+function routerKey(e: KeyboardEvent): boolean {
+  if (e.isComposing) return false
+  const vertical = e.key === 'ArrowDown' || e.key === 'ArrowUp'
+  if (e.key === 'Escape' && (query.value || startOpen.value)) {
+    query.value = ''
+    startOpen.value = false
+  } else if (vertical && !query.value.trim()) startOpen.value = true
+  else if (vertical) {
+    if (!router.shown.value) router.flush()
+    else router.move(e.key === 'ArrowDown' ? 1 : -1)
+    routed.value?.revealActive()
+  } else if (e.key === 'Enter' && query.value.trim()) {
+    if (e.repeat) return true
+    router.flush()
+    routerAct(router.active.value)
+  } else return false
+  e.preventDefault()
+  return true
+}
 
 function act(option: SmartOption | null): void {
   const text = query.value.trim()
@@ -59,6 +125,10 @@ function act(option: SmartOption | null): void {
 
 function smartEnter(): void {
   if (!query.value.trim()) return
+  if (routing.value) {
+    router.flush()
+    return routerAct(router.active.value)
+  }
   finder.flush()
   act(finder.active.value)
 }
@@ -92,7 +162,8 @@ function smartKey(e: KeyboardEvent): boolean {
 }
 
 function key(e: KeyboardEvent): void {
-  if (smart && smartKey(e)) return
+  if (routing.value && routerKey(e)) return
+  if (smart && !routing.value && smartKey(e)) return
   emit('key', e)
 }
 
@@ -110,7 +181,7 @@ defineExpose({ shown, field })
       :mode="smart ? 'agent' : mode"
       :navigated
       :placeholder="smart ? SMART_PLACEHOLDER : placeholder"
-      :enter-label="smart ? finder.enterLabel.value : ''"
+      :enter-label="enterLabel"
       :combo="smart ? { open: shown, list: listId, active: activeOption } : undefined"
       hero
       send
@@ -118,13 +189,26 @@ defineExpose({ shown, field })
       @key="key"
       @ask="emit('ask', $event)"
       @enter="smartEnter"
-      @focusin="smart && finder.open()"
+      @focusin="smart && !routing && finder.open()"
+      @pointerdown="routing && !query && (startOpen = true)"
+      @focusout="startOpen = false"
     />
+    <RouterStart v-if="starting" @fill="fill" />
     <slot name="drop" />
   </div>
 
+  <RouterResults
+    v-if="routing && shown && router.answer.value"
+    ref="routed"
+    :answer="router.answer.value"
+    :options="router.options.value"
+    :active="router.activeIndex.value"
+    :list-id="listId"
+    @hover="router.activeIndex.value = $event"
+    @pick="routerAct"
+  />
   <SmartResults
-    v-if="shown && finder.answer.value"
+    v-else-if="!routing && shown && finder.answer.value"
     ref="found"
     :answer="finder.answer.value"
     :options="finder.options.value"

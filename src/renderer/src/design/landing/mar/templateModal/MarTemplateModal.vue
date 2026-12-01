@@ -80,6 +80,8 @@ import { graphFor } from './graphSpec'
 import { examplesFor } from './tplExamples'
 import { INPUT_ICONS, inputsFor } from './tplInputs'
 import TplNeedsChips from './TplNeedsChips.vue'
+import TplCarriedPrompt from './TplCarriedPrompt.vue'
+import { carriedFor } from '../create/carriedText'
 import { firstResultFor, fmtDuration } from './firstResult'
 import TplGraph from './TplGraph.vue'
 import TplCheckRow from './TplCheckRow.vue'
@@ -1619,6 +1621,8 @@ const full = computed(() => can.value.onboarding)
                 </span>
               </div>
             </section>
+
+            <TplCarriedPrompt v-if="!saved && carriedFor('template', template?.id)" />
 
             <!-- What it does, short: the first paragraph. -->
             <section v-if="!saved && showAbout" class="mad-sec">
