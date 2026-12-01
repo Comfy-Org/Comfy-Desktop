@@ -309,7 +309,7 @@ const showConsoleTab = computed(
     isTabAllowedForCategory('console', installation.value.sourceCategory)
 )
 
-const isCloud = computed(() => {
+const usesFoldersLayout = computed(() => {
   const category = installation.value?.sourceCategory
   return category === 'cloud' || category === 'remote'
 })
@@ -321,7 +321,9 @@ function tabHasContent(tab: TabSpec): boolean {
 }
 
 function tabLabelKey(tab: TabSpec): string {
-  return isCloud.value && tab.key === 'config' ? 'comfyUISettings.tabFolders' : tab.labelKey
+  return usesFoldersLayout.value && tab.key === 'config'
+    ? 'comfyUISettings.tabFolders'
+    : tab.labelKey
 }
 
 const tabs = computed<TabDef[]>(() =>
@@ -347,10 +349,10 @@ const diskFree = computed(() =>
     : null
 )
 
-const isCloudStorageTab = computed(() => isCloud.value && activeTab.value === 'config')
+const isCloudStorageTab = computed(() => usesFoldersLayout.value && activeTab.value === 'config')
 
 const isStartupArgsPage = computed(
-  () => isPage.value && activeTab.value === 'config' && !isCloud.value
+  () => isPage.value && activeTab.value === 'config' && !usesFoldersLayout.value
 )
 
 function availableTab(wanted: ComfyUISettingsTab): ComfyUISettingsTab {
