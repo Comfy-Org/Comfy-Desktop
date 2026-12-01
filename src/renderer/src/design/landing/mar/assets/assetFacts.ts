@@ -149,6 +149,49 @@ export function modelRole(file: string): string {
   return 'Model'
 }
 
+const MODEL_GB: Record<string, number> = {
+  'z_image_turbo_bf16.safetensors': 12.3,
+  'qwen_3_4b.safetensors': 8,
+  'flux1-krea-dev_fp8_scaled.safetensors': 11.9,
+  'flux2_dev_fp8mixed.safetensors': 35.5,
+  'mistral_3_small_flux2_fp8.safetensors': 24,
+  'qwen_image_edit_2511_fp8_e4m3fn.safetensors': 20.4,
+  'ltx-2.5-i2v-distilled.safetensors': 27.1,
+  'wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors': 14.3,
+  'wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors': 14.3,
+  'seedvr2_ema_7b_fp16.safetensors': 16.5
+}
+const LOADER_NODE: Record<string, string> = {
+  LoRA: 'Load LoRA',
+  'Text encoder': 'Load CLIP',
+  VAE: 'Load VAE',
+  Upscaler: 'Load Upscale Model',
+  Model: 'Load Diffusion Model'
+}
+const gbLabel = (gb: number): string =>
+  gb < 1 ? `${Math.round(gb * 1000)} MB` : `${gb.toFixed(1)} GB`
+
+export interface ModelFacts {
+  type: string
+  size: string
+  gb: number
+  usedBy: string
+}
+
+export function modelFacts(file: string): ModelFacts {
+  const role = modelRole(file)
+  const gb = MODEL_GB[file] ?? 2 + (hash(file) % 90) / 10
+  return {
+    type: role === 'Model' ? 'Diffusion model' : role,
+    size: gbLabel(gb),
+    gb,
+    usedBy: LOADER_NODE[role] ?? 'Load Checkpoint'
+  }
+}
+
+export const modelsTotal = (files: string[]): string =>
+  gbLabel(files.reduce((n, f) => n + modelFacts(f).gb, 0))
+
 /** "12 min ago" and "Yesterday" kept their run; older runs lost it on a restart. */
 const recent = (when: string): boolean => /min|hour|now|yesterday/i.test(when)
 

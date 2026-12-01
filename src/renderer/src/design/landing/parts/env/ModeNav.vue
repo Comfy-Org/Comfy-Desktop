@@ -21,6 +21,7 @@ import {
   Workflow
 } from 'lucide-vue-next'
 import { ComfyAssets } from '../../mar/icons/comfyIcons'
+import { yourWorkSidebar } from '../../mar/shell/sidebarSections'
 import Button from '../../ui/Button.vue'
 import Tooltip from '../../ui/Tooltip.vue'
 import { cn } from '../../ui/cn'
@@ -102,7 +103,7 @@ const NAV = computed<Record<Mode, Item[]>>(() => ({
                   label: 'Workflows',
                   icon: Workflow,
                   ...(can.value.library
-                    ? { section: 'Library' }
+                    ? { section: yourWorkSidebar.value ? 'Your work' : 'Library' }
                     : can.value.onboarding
                       ? {}
                       : { section: 'Libraries' })
@@ -113,8 +114,11 @@ const NAV = computed<Record<Mode, Item[]>>(() => ({
             ? [{ page: 'apps' as Page, label: 'Apps', icon: AppWindow, prefix: 'app:' }]
             : []),
           { page: 'assets' as Page, label: 'Assets', icon: ComfyAssets },
-          ...(can.value.library ||
-          (!can.value.onboarding && !(isNewUser.value && proto.fresh) && proto.signedIn)
+          ...((can.value.library && !yourWorkSidebar.value) ||
+          (!can.value.library &&
+            !can.value.onboarding &&
+            !(isNewUser.value && proto.fresh) &&
+            proto.signedIn)
             ? [
                 {
                   page: 'environments' as Page,

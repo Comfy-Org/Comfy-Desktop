@@ -85,6 +85,9 @@ import { firstResultFor, fmtDuration } from './firstResult'
 import TplGraph from './TplGraph.vue'
 import TplMainPanel, { type SavedMeta } from './TplMainPanel.vue'
 import TplM3Panel, { type M3Issue } from './TplM3Panel.vue'
+import TplM3PanelPrevious from './TplM3PanelPrevious.vue'
+import { tplM3Look } from './tplM3Look'
+import { offline as connectionOffline } from '../offline/connection'
 import { inputRowsFor, modelRowsFor, type ModelMark } from './tplRequirements'
 import { openedWithMissing } from '../graph/missingModels'
 import MarBuildSelect from '../builds/MarBuildSelect.vue'
@@ -101,7 +104,10 @@ import {
   cancel as cancelDownload,
   diskFull,
   downloadFor,
+  modelDownloadFor,
   percentOf,
+  resume as resumeDownload,
+  retry as retryDownload,
   startDownload,
   startModelDownload
 } from '../downloads/templateDownloads'
@@ -176,6 +182,7 @@ const graph = computed(() =>
 )
 const mainLook = computed(() => tplDetails.id === 'main')
 const m3 = computed(() => can.value.library && !saved.value && !mainLook.value)
+const m3Previous = computed(() => m3.value && tplM3Look.id === 'previous')
 const mainPanel = ref<InstanceType<typeof TplMainPanel>>()
 const mainPrefer = ref<string>()
 const examples = computed(() =>
@@ -1064,7 +1071,7 @@ const mainAbout = computed(() =>
 const m3Inputs = computed(() =>
   template.value && !saved.value ? inputRowsFor(template.value, media.value) : []
 )
-const m3Mark = computed<Exclude<ModelMark, 'downloading'>>(() => {
+const m3Mark = computed<Exclude<ModelMark, 'downloading' | 'paused' | 'stopped'>>(() => {
   const m = modelState.value
   if (m === 'here') return 'installed'
   if (m === 'cloud') return 'cloud'
@@ -1091,16 +1098,53 @@ const m3Note = computed(() => {
       : 'The download stopped. Open it and finish from the canvas.'
   if (rows.some((r) => r.mark === 'missing' || r.mark === 'downloading'))
     return 'Opens now. Missing models download from the canvas.'
-  if (rows.length && m3Mark.value === 'cloud') return 'Ready on Comfy Cloud. Nothing to download.'
+  if (m3Previous.value && rows.length && m3Mark.value === 'cloud')
+    return 'Ready on Comfy Cloud. Nothing to download.'
   return ''
 })
+const M3_SHORT_MAX = 110
+const M3_FIX_SHORT: Record<IssueFix, string> = {
+  retry: 'Try again',
+  cloud: 'Use Cloud',
+  pick: 'Pick another'
+}
+function m3IssueShort(s: Target, text: string): string {
+  if (s.state === 'memory') return `${s.status.replace(/^Only /, '')} · may run out`
+  return text.length <= M3_SHORT_MAX ? text : firstSentence(text)
+}
 const M3_QUIET: Target['state'][] = ['download', 'gated', 'running', 'ready', 'cloud']
+function m3StoppedIssue(): M3Issue | undefined {
+  const d = m3Download.value
+  if (!d || (d.status !== 'failed' && d.status !== 'paused')) return undefined
+  const paused = d.status === 'paused'
+  const disk = d.status === 'failed' && Boolean(d.disk)
+  return {
+    tone: 'warn',
+    text: d.error || (paused ? 'The download is paused.' : 'The download stopped.'),
+    short: [
+      disk ? 'Not enough disk space' : `Download ${paused ? 'paused' : 'stopped'}`,
+      percentOf(d) > 0 ? `at ${percentOf(d)}%` : ''
+    ]
+      .filter(Boolean)
+      .join(disk ? ' · stopped ' : ' '),
+    fix: paused ? 'Resume download' : 'Try the download again',
+    fixShort: paused ? 'Resume' : 'Try again'
+  }
+}
 const m3Issue = computed<M3Issue | undefined>(() => {
+  const stopped = m3StoppedIssue()
+  if (stopped) return stopped
   const r = runIssue.value
   const s = shown.value
   if (!r || !s || r.tone === 'ok' || M3_QUIET.includes(s.state)) return undefined
   const fix = primaryFix.value ? undefined : cardFix.value
-  return { tone: r.tone, text: r.text, fix: fix ? FIX_LABEL[fix] : undefined }
+  return {
+    tone: s.state === 'login' ? 'info' : r.tone,
+    text: r.text,
+    short: m3IssueShort(s, r.text),
+    fix: fix ? FIX_LABEL[fix] : undefined,
+    fixShort: fix ? M3_FIX_SHORT[fix] : undefined
+  }
 })
 const M3_OPENS: Target['state'][] = [
   'download',
@@ -1118,6 +1162,24 @@ const m3Label = computed(() => {
   if (browserSignIn.pending && s.state === 'login') return goLabel.value
   return M3_OPENS.includes(s.state) ? 'Open' : goLabel.value
 })
+const m3Offline = computed(() => m3.value && !m3Previous.value && connectionOffline.value)
+const m3OfflineLocal = computed(() =>
+  m3Offline.value
+    ? [best.value, ...targets.value].find((x) => x && x.inst.kind === 'local' && !x.disabled)
+    : undefined
+)
+const m3OfflineStuck = computed(
+  () => m3Offline.value && shown.value?.inst.kind === 'cloud' && !m3OfflineLocal.value
+)
+watch(
+  [m3Offline, () => shown.value?.inst.kind, m3OfflineLocal],
+  () => {
+    const local = m3OfflineLocal.value
+    if (m3Offline.value && shown.value?.inst.kind === 'cloud' && local)
+      selectedId.value = local.inst.id
+  },
+  { immediate: true }
+)
 function usableTarget(id: string | undefined): Target | undefined {
   return targets.value.find((x) => x.inst.id === id && !x.disabled)
 }
@@ -1131,6 +1193,7 @@ watch(
 const targetOfInst = (i: ProtoInstance): Target | undefined =>
   targets.value.find((x) => x.inst.id === i.id)
 function m3Blocked(i: ProtoInstance): string | undefined {
+  if (m3Offline.value && i.kind === 'cloud') return 'Offline'
   const x = targetOfInst(i)
   if (!x) return 'Not available'
   return x.disabled ? x.status.split(' · ')[0] : undefined
@@ -1177,14 +1240,32 @@ function m3Primary(): void {
   else m3Open()
 }
 function m3Fix(): void {
-  if (cardFix.value) runFix(cardFix.value)
+  const d = m3Download.value
+  if (d && (d.status === 'failed' || d.status === 'paused')) retryDownload(d.id)
+  else if (cardFix.value) runFix(cardFix.value)
+}
+function m3Retry(model: string): void {
+  const t = template.value
+  const own = t ? modelDownloadFor(t.id, model) : undefined
+  const d = own ?? m3Download.value
+  if (d) retryDownload(d.id)
+}
+function m3Resume(model: string): void {
+  const t = template.value
+  const own = t ? modelDownloadFor(t.id, model) : undefined
+  const d = own ?? m3Download.value
+  if (d) resumeDownload(d.id)
 }
 function m3DownloadNow(model: string): void {
+  if (m3Offline.value) return
   const s = selected.value
   const t = template.value
   const file = needs.value.find((m) => m.name === model)
   if (!s || !t || !file || s.inst.kind !== 'local') return
   startModelDownload(t, s.inst, file)
+}
+function m3DownloadMissing(): void {
+  for (const m of m3Models.value) if (m.mark === 'missing') m3DownloadNow(m.name)
 }
 const savedMeta = computed<SavedMeta | undefined>(() => {
   const w = saved.value
@@ -1742,8 +1823,8 @@ const savedMeta = computed<SavedMeta | undefined>(() => {
           :prefer="mainPrefer"
           :saved="savedMeta"
         />
-        <TplM3Panel
-          v-else-if="m3"
+        <TplM3PanelPrevious
+          v-else-if="m3Previous"
           :template="template"
           :info="info"
           :about="mainAbout"
@@ -1762,7 +1843,7 @@ const savedMeta = computed<SavedMeta | undefined>(() => {
           @share="share"
         >
           <template #picker>
-            <div v-if="shown" class="mad-pick mar-tpl3-picker" data-tpl-m3-picker>
+            <div v-if="shown" class="mad-pick mar-tpl3p-picker" data-tpl-m3-picker>
               <MarBuildSelect
                 :selected-id="shown.inst.id"
                 :hint="m3Hint"
@@ -1796,6 +1877,55 @@ const savedMeta = computed<SavedMeta | undefined>(() => {
                 </template>
               </MarBuildSelect>
             </div>
+          </template>
+        </TplM3PanelPrevious>
+        <TplM3Panel
+          v-else-if="m3"
+          :template="template"
+          :info="info"
+          :about="mainAbout"
+          :models="m3Models"
+          :total="fmtGb(total)"
+          :inputs="m3Inputs"
+          :models-note="m3Note"
+          :partner="template.runs === 'cloud'"
+          :issue="m3Issue"
+          :primary-label="m3Label"
+          :primary-disabled="m3OfflineStuck || (!primaryFix && (!selected || selected.disabled))"
+          :progress="progress"
+          :build="shown?.inst"
+          :offline="m3Offline"
+          :open-tooltip="m3OfflineStuck ? 'Needs a connection' : undefined"
+          @open="m3Primary"
+          @download="m3DownloadNow"
+          @download-all="m3DownloadMissing"
+          @retry="m3Retry"
+          @resume="m3Resume"
+          @fix="m3Fix"
+        >
+          <template #picker>
+            <MarBuildSelect
+              v-if="shown"
+              :selected-id="shown.inst.id"
+              :hint="m3Hint"
+              :blocked="m3Blocked"
+              :disabled="phase === 'busy'"
+              side="top"
+              align="end"
+              @pick="m3Pick"
+            >
+              <template #trigger>
+                <button
+                  type="button"
+                  class="mar-split-more"
+                  :aria-label="`Opens in ${shown.inst.name}. Change build`"
+                  data-tpl-check="build"
+                  data-tpl-m3-picker
+                >
+                  <ChevronDown :size="14" />
+                </button>
+              </template>
+            </MarBuildSelect>
           </template>
         </TplM3Panel>
         <aside v-else class="mad-side" aria-label="Workflow details">

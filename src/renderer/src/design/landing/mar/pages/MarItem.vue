@@ -43,7 +43,8 @@ const {
   ratio = '16 / 10',
   fit = 'cover',
   contextMenu = false,
-  menuAlign = 'end'
+  menuAlign = 'end',
+  noPreviewOnError = false
 } = defineProps<{
   name: string
   thumb?: string
@@ -72,6 +73,7 @@ const {
   contextMenu?: boolean
   /** Where the ⋯ menu lines up with its button. */
   menuAlign?: 'start' | 'end'
+  noPreviewOnError?: boolean
 }>()
 const emit = defineEmits<{
   open: []
@@ -83,6 +85,12 @@ const emit = defineEmits<{
 }>()
 
 const menuOpen = ref(false)
+const previewFailed = ref(false)
+watch(
+  () => thumb,
+  () => (previewFailed.value = false)
+)
+const brokenPreview = computed(() => noPreviewOnError && previewFailed.value && !!cover)
 const isSharedCard = computed(() => layout === 'grid' && status === 'shared')
 const draft = ref(name)
 const input = ref<HTMLInputElement>()
@@ -141,12 +149,19 @@ function click(e: MouseEvent): void {
   >
     <span class="mar-item-media" :style="layout === 'grid' ? { aspectRatio: ratio } : undefined">
       <slot name="media">
+        <AssetCover
+          v-if="brokenPreview && cover"
+          :name="cover.name"
+          :type="cover.type"
+          no-preview
+        />
         <img
-          v-if="thumb"
+          v-else-if="thumb"
           :src="thumb"
           alt=""
           loading="lazy"
           :class="fit === 'contain' && 'is-contain'"
+          @error="previewFailed = true"
         />
         <AssetCover v-else-if="cover" :name="cover.name" :type="cover.type" />
         <span v-else class="mar-item-glyph"

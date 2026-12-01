@@ -49,6 +49,9 @@ import { EXPLORE_ROWS } from '../home/exploreRows'
 import { HOME_SECTIONS } from '../home/homeSections'
 import { TPL_DETAILS } from '../templateModal/tplDetails'
 import { TPL_FEEDS } from '../templateModal/tplFeed'
+import { TPL_M3_LOOKS } from '../templateModal/tplM3Look'
+import { SIDEBAR_SECTIONS } from '../shell/sidebarSections'
+import { ASSET_DETAIL_LOOKS } from '../assets/assetDetailLook'
 import { COMFY_TPL_LOOKS } from '../graph/comfyTplLook'
 import { COMFY_TPLS } from '../graph/comfyTpl'
 import { BLANK_STARTS } from '../graph/blankStart'
@@ -135,6 +138,15 @@ export const ENTRIES: TunerEntry[] = [
     applies: () => shownPorts.value.length > 0,
     available: () => shownPorts.value.length > 0,
     ...tweak('ports')
+  },
+  {
+    key: 'sidebarSections',
+    label: 'Sidebar sections',
+    group: 'global',
+    options: SIDEBAR_SECTIONS,
+    applies: () => when.sidebarSections.value,
+    available: () => can.value.library,
+    ...tweak('sidebarSections')
   },
   {
     key: 'data',
@@ -322,6 +334,15 @@ export const ENTRIES: TunerEntry[] = [
     ...tweak('tplDetails')
   },
   {
+    key: 'tplM3Look',
+    label: 'Workflow details',
+    group: 'templates',
+    options: TPL_M3_LOOKS,
+    applies: () => when.tplM3Look.value,
+    available: () => can.value.library,
+    ...tweak('tplM3Look')
+  },
+  {
     key: 'tplFeed',
     label: 'Template feed',
     group: 'templates',
@@ -453,6 +474,15 @@ export const ENTRIES: TunerEntry[] = [
     ...tweak('deployState')
   },
 
+  {
+    key: 'assetDetailLook',
+    label: 'Asset detail',
+    group: 'assets',
+    options: ASSET_DETAIL_LOOKS,
+    applies: () => when.assetDetailLook.value,
+    available: () => can.value.appAssets,
+    ...tweak('assetDetailLook')
+  },
   {
     key: 'assetsEverywhere',
     label: 'Everywhere in Assets',

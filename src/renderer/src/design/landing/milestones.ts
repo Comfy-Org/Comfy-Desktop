@@ -91,6 +91,7 @@ const ONBOARDING = (m: number): boolean => FIRST_LAUNCH(m) || m === 8.4 || m ===
 const RELEASE = (m: number): boolean => FIRST_LAUNCH(m) || m === 8.4
 const LIBRARY = (m: number): boolean => m === 8.6
 const FUTURE_VISION = (m: number): boolean => m === 10
+const APP_ASSETS = (m: number): boolean => m === 8.4 || m === 8.6
 
 /** What the current milestone has. */
 export const can = computed(() => {
@@ -129,7 +130,9 @@ export const can = computed(() => {
     showsProjects: m >= 8 && !ONBOARDING(m),
     spaces: m >= 9,
     agent: m >= 10,
-    futureVision: FUTURE_VISION(m)
+    futureVision: FUTURE_VISION(m),
+    appAssets: APP_ASSETS(m),
+    assetsExtras: !APP_ASSETS(m)
   }
 })
 

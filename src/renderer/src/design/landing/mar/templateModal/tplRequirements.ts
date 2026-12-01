@@ -10,11 +10,14 @@ import { isModelDownloaded } from '../templateOpen/installed'
 import { inputsFor, type InputKind } from './tplInputs'
 import type { TplMedia } from './templateData'
 
-export type ModelMark = 'installed' | 'missing' | 'downloading' | 'cloud' | 'none'
+export type ModelMark =
+  'installed' | 'missing' | 'downloading' | 'paused' | 'stopped' | 'cloud' | 'none'
 
 export interface ModelRow {
   name: string
-  detail: string
+  size: string
+  type: string
+  usedBy: string
   mark: ModelMark
   progress: number
 }
@@ -47,9 +50,9 @@ const DIFFUSION: ModelRole = { type: 'Diffusion model', node: 'Load Diffusion Mo
 export const modelRole = (name: string): ModelRole =>
   ROLES.find((r) => r.test.test(name))?.role ?? DIFFUSION
 
-export const modelDetail = (m: ModelReq): string => {
+const rowBase = (m: ModelReq): Pick<ModelRow, 'name' | 'size' | 'type' | 'usedBy'> => {
   const role = modelRole(m.name)
-  return `${role.type} · ${m.size} · Used by ${role.node}`
+  return { name: m.name, size: m.size, type: role.type, usedBy: role.node }
 }
 
 export interface ModelPlace {
@@ -57,8 +60,13 @@ export interface ModelPlace {
   instId: string
 }
 
+type LiveMark = 'downloading' | 'paused' | 'stopped'
+
+const liveMark = (status: TemplateDownload['status']): LiveMark =>
+  status === 'downloading' ? 'downloading' : status === 'paused' ? 'paused' : 'stopped'
+
 function ownRow(m: ModelReq, mark: ModelMark, at: ModelPlace): ModelRow {
-  const base = { name: m.name, detail: modelDetail(m) }
+  const base = rowBase(m)
   if (mark !== 'missing') return { ...base, mark, progress: 0 }
   if (isModelDownloaded(at.templateId, m.name, at.instId))
     return { ...base, mark: 'installed', progress: 1 }
@@ -66,25 +74,25 @@ function ownRow(m: ModelReq, mark: ModelMark, at: ModelPlace): ModelRow {
   if (!d || d.status === 'cancelled' || d.instId !== at.instId)
     return { ...base, mark, progress: 0 }
   if (d.status === 'done') return { ...base, mark: 'installed', progress: 1 }
-  return { ...base, mark: 'downloading', progress: progressOf(d) }
+  return { ...base, mark: liveMark(d.status), progress: progressOf(d) }
 }
 
 export function modelRowsFor(
   needs: ModelReq[],
-  mark: Exclude<ModelMark, 'downloading'>,
+  mark: Exclude<ModelMark, LiveMark>,
   download?: TemplateDownload,
   at?: ModelPlace
 ): ModelRow[] {
   const live = download && download.status !== 'cancelled' ? download : undefined
   const files = live ? fileRowsOf(live) : []
   return needs.map((m) => {
-    const base = { name: m.name, detail: modelDetail(m) }
+    const base = rowBase(m)
     const file = files.find((f) => f.name === m.name)
     if (!live && at) return ownRow(m, mark, at)
     if (!live || mark === 'cloud') return { ...base, mark, progress: 0 }
     if (live.status === 'done' || file?.status === 'done')
       return { ...base, mark: 'installed', progress: 1 }
-    return { ...base, mark: 'downloading', progress: file?.progress ?? 0 }
+    return { ...base, mark: liveMark(live.status), progress: file?.progress ?? 0 }
   })
 }
 

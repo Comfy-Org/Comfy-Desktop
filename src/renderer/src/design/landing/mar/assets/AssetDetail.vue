@@ -5,10 +5,12 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Cloud,
   Copy,
   Download,
   ExternalLink,
   FileOutput,
+  Folder,
   FolderSearch,
   ImagePlus,
   Info,
@@ -28,9 +30,13 @@ import ZoomControl from './ZoomControl.vue'
 import CompareSplit from './CompareSplit.vue'
 import { thumb } from '../../mock'
 import { toast } from '../../useProto'
+import { can } from '../../milestones'
 import { assets as desktopAssets, type MarAsset } from '../pages/assetsStore'
 import { graphLibrary } from '../graph/comfyLook'
-import { createdAt, factsFor, modelRole } from './assetFacts'
+import { createdAt, factsFor, modelFacts, modelRole, modelsTotal } from './assetFacts'
+import MarModelRow from '../models/MarModelRow.vue'
+import MarModelsHeader from '../models/MarModelsHeader.vue'
+import { MODELS_OPEN_MAX, modelsStartOpen } from '../models/modelsList'
 import { saveFile } from './saveFile'
 import AssetCover from './AssetCover.vue'
 import GenerationInfo from './GenerationInfo.vue'
@@ -43,6 +49,7 @@ import { ratingOf, setRating } from './assetRating'
 import { ratingStyle } from './ratingStyle'
 import StarRating from './StarRating.vue'
 import { viewerOnScreen, viewerShortcut } from './viewerShortcut'
+import { appAssetDetailOnScreen, assetDetailLook } from './assetDetailLook'
 
 /**
  * One asset, large (Better Asset Management PRD). One view for both
@@ -114,6 +121,17 @@ const HUB_MODELS: [RegExp, string][] = [
   [/^wan2\.2_i2v/i, 'https://comfy.org/hub/models/wan-2-2-i2v']
 ]
 const hubPage = (file: string): string | undefined => HUB_MODELS.find(([re]) => re.test(file))?.[1]
+const modelLink = (file: string): string =>
+  hubPage(file) ??
+  `https://huggingface.co/models?search=${encodeURIComponent(file.replace(/\.[^.]+$/, ''))}`
+const modelRows = computed(() => embedded.value.models.map((m) => ({ file: m, ...modelFacts(m) })))
+const modelsSize = computed(() => modelsTotal(embedded.value.models))
+const modelsOpen = ref(true)
+watch(
+  () => [asset.id, embedded.value.models.length] as const,
+  ([, n]) => (modelsOpen.value = modelsStartOpen(n)),
+  { immediate: true }
+)
 watch(
   () => asset.id,
   () => ((copiedPrompt.value = -1), (openPrompts.value = new Set()))
@@ -388,10 +406,42 @@ const chips = computed(() =>
     (c): c is string => !!c
   )
 )
+const appViewer = computed(() => can.value.appAssets && !editable)
 const subtitle = computed(
   () =>
-    `${KIND[asset.type] ?? 'File'} · ${facts.value.imported ? 'Imported' : 'Created'} ${createdAt(asset).toLocaleString('en-US')}`
+    `${KIND[asset.type] ?? 'File'} · ${facts.value.imported ? 'Imported' : 'Created'} ${appViewer.value ? added.value : createdAt(asset).toLocaleString('en-US')}`
 )
+const alignedDetail = computed(() => appViewer.value && assetDetailLook.id === 'aligned')
+const titled = computed(() => alignedDetail.value && !viewer.value)
+let countedAppDetail = false
+watch(
+  appViewer,
+  (on) => {
+    if (on === countedAppDetail) return
+    countedAppDetail = on
+    appAssetDetailOnScreen.count += on ? 1 : -1
+  },
+  { immediate: true }
+)
+const metaParts = computed(() => [
+  KIND[asset.type] ?? 'File',
+  ...chips.value,
+  `${facts.value.imported ? 'Imported' : 'Created'} ${added.value}`
+])
+const opensInApp = computed(() => onDisk.value && ['image', 'video', 'audio'].includes(asset.type))
+const copyable = computed(() => asset.type === 'image')
+const hasMore = computed(
+  () => !appViewer.value || opensInApp.value || copyable.value || onDisk.value
+)
+const savedTitle = computed(() => (onDisk.value ? build : 'Comfy Cloud assets'))
+function openFile(): void {
+  toast(`Opened ${asset.name}`)
+  moreMenu.value = false
+}
+function copyFile(): void {
+  toast('Copied to the clipboard')
+  moreMenu.value = false
+}
 function reveal(): void {
   toast(`Revealed ${asset.name}`)
   moreMenu.value = false
@@ -581,6 +631,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', key, true)
   if (countedViewer) viewerOnScreen.count -= 1
+  if (countedAppDetail) appAssetDetailOnScreen.count -= 1
   clearTimeout(timer)
   clearTimeout(copiedTimer)
   cancelAnimationFrame(raf)
@@ -758,8 +809,8 @@ onBeforeUnmount(() => {
         </section>
 
         <aside v-if="side" class="mad-side" aria-label="Asset details">
-          <div class="mad-body" :class="full && 'has-tabs'">
-            <div v-if="full" class="mad-tabbar">
+          <div class="mad-body" :class="[full && 'has-tabs', titled && 'is-titled']">
+            <div v-if="full && !titled" class="mad-tabbar">
               <div
                 v-if="viewer"
                 class="mad-ul-tabs"
@@ -786,13 +837,19 @@ onBeforeUnmount(() => {
                 <h2 class="mad-name" :class="full && 'is-clamped'" :title="asset.name">
                   {{ asset.name }}
                 </h2>
-                <p v-if="full && !showViewer" class="mad-sub">{{ subtitle }}</p>
-                <div v-if="full && !showViewer && chips.length" class="mad-chips">
+                <p v-if="titled" class="mad-sub">
+                  <template v-for="(part, i) in metaParts" :key="part"
+                    ><span v-if="i" aria-hidden="true"> · </span
+                    ><span class="mad-meta-part">{{ part }}</span></template
+                  >
+                </p>
+                <p v-else-if="full && !showViewer" class="mad-sub">{{ subtitle }}</p>
+                <div v-if="full && !showViewer && !titled && chips.length" class="mad-chips">
                   <span v-for="c in chips" :key="c" class="mad-tag mad-model">{{ c }}</span>
                 </div>
               </div>
               <div class="mad-head-tools">
-                <div ref="moreBox" class="mad-pick">
+                <div v-if="hasMore" ref="moreBox" class="mad-pick">
                   <button
                     type="button"
                     class="mad-icon mad-head-more"
@@ -804,7 +861,29 @@ onBeforeUnmount(() => {
                   >
                     <MoreHorizontal :size="16" />
                   </button>
-                  <div v-if="moreMenu" class="mad-menu is-down is-end is-more" role="menu">
+                  <div
+                    v-if="moreMenu && appViewer"
+                    class="mad-menu is-down is-end is-more"
+                    role="menu"
+                  >
+                    <button v-if="opensInApp" type="button" role="menuitem" @click="openFile">
+                      <ExternalLink :size="14" />Open
+                    </button>
+                    <button v-if="copyable" type="button" role="menuitem" @click="copyFile">
+                      <Copy :size="14" />Copy
+                    </button>
+                    <template v-if="onDisk">
+                      <span
+                        v-if="opensInApp || copyable"
+                        class="mad-menu-gap is-edge"
+                        role="separator"
+                      />
+                      <button type="button" role="menuitem" class="is-danger" @click="remove">
+                        <Trash2 :size="14" />Delete
+                      </button>
+                    </template>
+                  </div>
+                  <div v-else-if="moreMenu" class="mad-menu is-down is-end is-more" role="menu">
                     <button v-if="onDisk" type="button" role="menuitem" @click="reveal">
                       <FolderSearch :size="14" />Show in Finder
                     </button>
@@ -878,7 +957,11 @@ onBeforeUnmount(() => {
               :name="asset.name"
             />
             <template v-else>
-              <section v-if="full && embedded.prompts.length" class="mad-sec" aria-label="Prompts">
+              <section
+                v-if="full && !appViewer && embedded.prompts.length"
+                class="mad-sec"
+                aria-label="Prompts"
+              >
                 <h3 v-if="!embedded.negative" class="mad-label">Prompts</h3>
                 <div class="mad-prompts" :class="{ 'has-roles': embedded.negative }">
                   <template v-for="(text, i) in embedded.prompts" :key="i">
@@ -915,7 +998,47 @@ onBeforeUnmount(() => {
                 </div>
               </section>
 
-              <section v-if="full && embedded.models.length" class="mad-sec" aria-label="Models">
+              <section
+                v-if="full && alignedDetail && embedded.models.length"
+                class="mad-sec mad-models-sec"
+                aria-label="Models"
+              >
+                <MarModelsHeader
+                  v-model:open="modelsOpen"
+                  :count="modelRows.length"
+                  :collapsible="modelRows.length > MODELS_OPEN_MAX"
+                  :controls="`mad-models-${asset.id}`"
+                >
+                  <template #summary>
+                    <span>{{ modelsSize }}</span>
+                  </template>
+                </MarModelsHeader>
+                <ul v-show="modelsOpen" :id="`mad-models-${asset.id}`" class="mad-model-list">
+                  <MarModelRow
+                    v-for="m in modelRows"
+                    :key="m.file"
+                    :filename="m.file"
+                    :type="m.type"
+                    :size="m.size"
+                    :used-by="m.usedBy"
+                  >
+                    <a
+                      class="mad-model-open"
+                      :href="modelLink(m.file)"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      :title="`View ${m.file}`"
+                      :aria-label="`View ${m.file}`"
+                      ><ExternalLink :size="14"
+                    /></a>
+                  </MarModelRow>
+                </ul>
+              </section>
+              <section
+                v-else-if="full && embedded.models.length"
+                class="mad-sec"
+                aria-label="Models"
+              >
                 <h3 class="mad-label">Models</h3>
                 <ul class="mad-models">
                   <li v-for="m in embedded.models" :key="m" class="mad-model-row">
@@ -937,7 +1060,19 @@ onBeforeUnmount(() => {
                 </ul>
               </section>
 
-              <section v-if="full && onDisk" class="mad-sec" aria-label="Saved in">
+              <section v-if="full && appViewer" class="mad-sec" aria-label="Saved in">
+                <h3 class="mad-label">Saved in</h3>
+                <div class="mad-location">
+                  <span class="mad-location-icon"
+                    ><component :is="onDisk ? Folder : Cloud" :size="18"
+                  /></span>
+                  <span class="mad-saved-in">
+                    <span class="mad-saved is-title">{{ savedTitle }}</span>
+                    <span v-if="onDisk" class="mad-saved is-parent">{{ savedFolder }}</span>
+                  </span>
+                </div>
+              </section>
+              <section v-else-if="full && onDisk" class="mad-sec" aria-label="Saved in">
                 <h3 class="mad-label">Saved in</h3>
                 <div class="mad-saved-in">
                   <span class="mad-saved">{{ savedFolder }}</span>
@@ -955,7 +1090,7 @@ onBeforeUnmount(() => {
                 </dl>
               </section>
 
-              <section v-if="ratingStyle.id === 'stars'" class="mad-sec">
+              <section v-if="!appViewer && ratingStyle.id === 'stars'" class="mad-sec">
                 <h3 class="mad-label">Rating</h3>
                 <StarRating
                   open
@@ -965,7 +1100,7 @@ onBeforeUnmount(() => {
                 />
               </section>
 
-              <section class="mad-sec">
+              <section v-if="!appViewer" class="mad-sec">
                 <h3 class="mad-label">Label</h3>
                 <div ref="labelBox" class="mad-pick">
                   <button
@@ -1570,6 +1705,9 @@ onBeforeUnmount(() => {
   margin: 4px 6px;
   background: color-mix(in oklch, var(--color-base-foreground) 10%, transparent);
 }
+.mad-menu-gap.is-edge {
+  margin: 4px -4px;
+}
 :root .proto-ui.proto-ui.proto-ui .mad-menu button.is-danger {
   color: var(--color-status-danger);
 }
@@ -1784,6 +1922,20 @@ onBeforeUnmount(() => {
 .mad-body.has-tabs,
 .mad-body.has-tabs > .mav {
   gap: 4px;
+}
+.mad-body.is-titled .mad-head {
+  padding: 18px 14px 12px 20px;
+}
+.mad-body.is-titled .mad-head-tools {
+  position: static;
+  height: 28px;
+}
+.mad-meta-part {
+  white-space: nowrap;
+}
+.mad-body.is-titled .mad-sub {
+  margin-top: 6px;
+  font-variant-numeric: tabular-nums;
 }
 .mad-tabbar {
   display: flex;
@@ -2286,6 +2438,74 @@ onBeforeUnmount(() => {
 }
 .mad-saved.is-parent {
   color: var(--color-muted-foreground);
+}
+.mad-models-sec {
+  gap: 0;
+}
+.mad-model-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mad-model-open {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  color: var(--color-muted-foreground);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.mar-model-row:hover .mad-model-open,
+.mad-model-open:focus-visible {
+  opacity: 1;
+}
+.mad-model-open:hover {
+  background: color-mix(in oklch, var(--color-base-foreground) 9%, transparent);
+  color: var(--color-base-foreground);
+}
+.mad-model-open:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 1px;
+}
+@media (hover: none) {
+  .mad-model-open {
+    opacity: 1;
+  }
+}
+.mad-location {
+  display: flex;
+  min-width: 0;
+  height: 51px;
+  align-items: center;
+  padding: 0 16px 0 8px;
+  border-radius: 10px;
+  background: color-mix(in oklch, var(--color-base-foreground) 5%, transparent);
+}
+.mad-location-icon {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  margin-right: 10px;
+  place-items: center;
+  border-radius: 8px;
+  background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
+  color: var(--color-base-foreground);
+}
+.mad-location .mad-saved-in {
+  gap: 0;
+}
+.mad-location .mad-saved.is-title {
+  line-height: 18px;
+}
+.mad-location .mad-saved.is-parent {
+  font-size: 12px;
+  line-height: 16px;
 }
 
 /* Smaller windows: the frame takes more of them. */
