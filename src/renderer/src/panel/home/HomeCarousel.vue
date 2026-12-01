@@ -204,13 +204,23 @@ const dragging = ref(false)
 const swiping = ref(false)
 let dragStartX = 0
 let dragLastX = 0
+let gestureBase = 0
 let clickBelongsToDrag = false
 
-function cardsFor(pixels: number): number {
-  const moved = pixels / PIXELS_PER_CARD
-  const whole = Math.round(moved)
-  if (whole !== 0 || Math.abs(pixels) < TURN_AT_LEAST_PIXELS) return whole
-  return Math.sign(moved)
+function cardsToTurn(gesturePixels: number): number {
+  const whole = Math.round(follow.value)
+  if (whole !== 0 || Math.abs(gesturePixels) < TURN_AT_LEAST_PIXELS) return whole
+  return Math.sign(gesturePixels)
+}
+
+function takeOverGesture(): number {
+  if (settling.value) stopSettling()
+  if (swiping.value) {
+    clearTimeout(swipeTimer)
+    swiping.value = false
+    swipeDistance = 0
+  }
+  return follow.value
 }
 
 let settleFrame = 0
@@ -221,10 +231,10 @@ function stopSettling(): void {
   settling.value = false
 }
 
-function settle(pixels: number): void {
+function settle(gesturePixels: number): void {
   stopSettling()
   const before = frontPosition.value + follow.value
-  const wanted = frontPosition.value + cardsFor(pixels)
+  const wanted = frontPosition.value + cardsToTurn(gesturePixels)
   const last = cards.length - 1
   const target = wraps.value ? wanted : Math.min(Math.max(wanted, 0), last)
   jumpedAcross.value = new Set()
@@ -257,14 +267,17 @@ function onDragMove(event: PointerEvent): void {
   const distance = event.clientX - dragStartX
   if (!dragging.value && Math.abs(distance) < DRAG_START_PIXELS) return
   dragging.value = true
-  follow.value = clampedFollow(-distance / PIXELS_PER_CARD)
+  follow.value = clampedFollow(gestureBase - distance / PIXELS_PER_CARD)
 }
 
 function stopDrag(): void {
   window.removeEventListener('pointermove', onDragMove)
   window.removeEventListener('pointerup', stopDrag)
   window.removeEventListener('pointercancel', stopDrag)
-  if (!dragging.value) return
+  if (!dragging.value) {
+    if (follow.value !== 0) settle(0)
+    return
+  }
   const distance = dragLastX - dragStartX
   dragging.value = false
   settle(-distance)
@@ -276,10 +289,7 @@ function stopDrag(): void {
 
 function startDrag(event: PointerEvent): void {
   if (event.button !== 0) return
-  if (settling.value) {
-    stopSettling()
-    follow.value = 0
-  }
+  gestureBase = takeOverGesture()
   dragStartX = event.clientX
   dragLastX = event.clientX
   window.addEventListener('pointermove', onDragMove)
@@ -326,13 +336,12 @@ function onWheel(event: WheelEvent): void {
     return
   event.preventDefault()
   if (!upOrDown && event.deltaMode === WheelEvent.DOM_DELTA_PIXEL) {
-    if (settling.value) {
-      stopSettling()
-      swipeDistance = follow.value * PIXELS_PER_CARD
+    if (!swiping.value) {
+      gestureBase = takeOverGesture()
+      swiping.value = true
     }
-    swiping.value = true
     swipeDistance += sideways
-    follow.value = clampedFollow(swipeDistance / PIXELS_PER_CARD)
+    follow.value = clampedFollow(gestureBase + swipeDistance / PIXELS_PER_CARD)
     clearTimeout(swipeTimer)
     swipeTimer = setTimeout(endSwipe, SWIPE_SETTLE_MS)
     return
