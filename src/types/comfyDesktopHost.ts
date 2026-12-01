@@ -10,7 +10,7 @@ export interface ComfyDesktopHostBuild {
   lastStoppedAt?: number
 }
 
-export type ComfyDesktopHostPage = 'workflows' | 'apps' | 'assets' | 'chooser'
+export type ComfyDesktopHostPage = 'apps' | 'assets' | 'chooser'
 
 export interface ComfyDesktopHost {
   version(): Promise<string>

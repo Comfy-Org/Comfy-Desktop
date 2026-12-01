@@ -72,7 +72,8 @@ describe('shouldShowHostedHome', () => {
 
 describe('isOpenablePage', () => {
   it('lets the hosted Home open the other dashboard pages only', () => {
-    expect(isOpenablePage('workflows')).toBe(true)
+    expect(isOpenablePage('apps')).toBe(true)
+    expect(isOpenablePage('workflows')).toBe(false)
     expect(isOpenablePage('chooser')).toBe(true)
     expect(isOpenablePage('home')).toBe(false)
     expect(isOpenablePage('benchmarks')).toBe(false)

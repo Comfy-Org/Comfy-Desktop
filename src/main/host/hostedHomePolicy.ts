@@ -60,7 +60,7 @@ export function refusalFor(sender: {
     : 'origin'
 }
 
-export const HOSTED_HOME_OPENABLE_PAGES = ['workflows', 'apps', 'assets', 'chooser'] as const
+export const HOSTED_HOME_OPENABLE_PAGES = ['apps', 'assets', 'chooser'] as const
 export type HostedHomeOpenablePage = (typeof HOSTED_HOME_OPENABLE_PAGES)[number]
 
 export function isOpenablePage(page: unknown): page is HostedHomeOpenablePage {
