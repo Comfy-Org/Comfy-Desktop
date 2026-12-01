@@ -690,6 +690,9 @@ function ensureTitlePopup(parent: BrowserWindow): TitlePopupEntry {
       titlePopupsByWebContents.delete(view.popupWebContentsId)
     },
     onHide: () => {
+      if (!view.popup.webContents.isDestroyed()) {
+        view.popup.webContents.send('comfy-titlepopup:did-hide')
+      }
       if (!entry.titleBarSender.isDestroyed()) {
         entry.titleBarSender.send('comfy-titlebar:menu-closed', { menu: entry.kind })
       }
@@ -773,6 +776,11 @@ function openRunsPopupEntry(windowKey: number): TitlePopupEntry | null {
   const parent = comfyWindows.get(windowKey)?.window
   const entry = parent ? titlePopupsByParent.get(parent.id) : undefined
   return entry?.kind === POPUP_KIND.runs && entry.view.isOpen ? entry : null
+}
+
+export function runsPopupWindowKey(sender: Electron.WebContents): number | null {
+  const entry = titlePopupsByWebContents.get(sender.id)
+  return entry?.kind === POPUP_KIND.runs && entry.view.isOpen ? entry.parentEntryId : null
 }
 
 export function isRunsPopupOpen(windowKey: number): boolean {

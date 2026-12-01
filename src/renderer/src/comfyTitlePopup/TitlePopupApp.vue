@@ -10,6 +10,7 @@ import ModalDialog from '../components/ModalDialog.vue'
 import DialogHost from '../components/DialogHost.vue'
 import { useModal } from '../composables/useModal'
 import { dismissPickerModals } from './dismissPickerModals'
+import { stopFollowingReportedRuns } from './runStopRequests'
 import { popupLocaleSource } from './pickerSettingsApiShim'
 import { useAppLocale } from '../lib/useAppLocale'
 import type { DetailSection, SnapshotListData, TitleBarRunOverview } from '../types/ipc'
@@ -133,6 +134,7 @@ type PopupConfig =
 
 interface Bridge {
   activate(id: string): void
+  stopRun(lifeId: number, runId: string): void
   close(): void
   ready(): void
   notifyRendered(): void
@@ -142,6 +144,7 @@ interface Bridge {
   onGlobalSettingsSnapshot(cb: (snapshot: GlobalSettingsSnapshot) => void): () => void
   requestSize(height: number): void
   onWillShow(cb: (info: { kind: PopupConfig['kind'] }) => void): () => void
+  onDidHide(cb: () => void): () => void
   onDismissModals(cb: () => void): () => void
 }
 
@@ -208,6 +211,10 @@ function openRunApp(appId: string): void {
   bridge?.activate(`${RUNNING_APP_ITEM}${appId}`)
 }
 
+function stopRun(lifeId: number, runId: string): void {
+  bridge?.stopRun(lifeId, runId)
+}
+
 const { state: modalState } = useModal()
 
 const { syncLocale } = useAppLocale(popupLocaleSource())
@@ -225,6 +232,7 @@ let unsubDownloads: (() => void) | undefined
 let unsubInstancePicker: (() => void) | undefined
 let unsubGlobalSettings: (() => void) | undefined
 let unsubWillShow: (() => void) | undefined
+let unsubDidHide: (() => void) | undefined
 let unsubDismissModals: (() => void) | undefined
 
 let renderSeq = 0
@@ -302,6 +310,7 @@ onMounted(() => {
     if (showKind === 'instance-picker') return
     dismissPickerModals()
   })
+  unsubDidHide = bridge?.onDidHide(stopFollowingReportedRuns)
   unsubDismissModals = bridge?.onDismissModals(() => {
     dismissPickerModals()
   })
@@ -337,6 +346,7 @@ onUnmounted(() => {
   unsubInstancePicker?.()
   unsubGlobalSettings?.()
   unsubWillShow?.()
+  unsubDidHide?.()
   unsubDismissModals?.()
   window.removeEventListener('keydown', handleKeydown)
 })
@@ -367,6 +377,7 @@ onUnmounted(() => {
       v-else-if="kind === 'runs'"
       :overview="runOverview"
       @open="openRunApp"
+      @stop="stopRun"
       @resize="requestRunOverviewSize"
     />
     <GlobalSettingsView v-else :snapshot="globalSettingsSnapshot" />

@@ -8,11 +8,17 @@ describe('readReportedRuns', () => {
     expect(readReportedRuns({ id: 'a' })).toBeNull()
   })
 
+  it('keeps a stopped run', () => {
+    expect(readReportedRuns([{ id: 'a', where: 'cloud', state: 'stopped', endedAt: 9 }])).toEqual([
+      { id: 'a', where: 'cloud', state: 'stopped', endedAt: 9 }
+    ])
+  })
+
   it('keeps the known fields of each run and drops the rest', () => {
     expect(
       readReportedRuns([
         {
-          id: ' run-1 ',
+          id: 'run-1',
           where: 'local',
           state: 'running',
           step: '  Loading models ',
@@ -50,6 +56,17 @@ describe('readReportedRuns', () => {
     expect(runs).toEqual([{ id: 'c', where: 'cloud', state: 'queued', ahead: 2 }])
   })
 
+  it('skips a run whose id has spaces at either end, so Stop sends back the id the page used', () => {
+    const runs = readReportedRuns([
+      { id: ' run-1', where: 'cloud', state: 'running', canStop: true },
+      { id: 'run-1 ', where: 'cloud', state: 'running', canStop: true },
+      { id: '   ', where: 'cloud', state: 'running' },
+      { id: 'run 2', where: 'cloud', state: 'queued', canStop: true }
+    ])
+
+    expect(runs).toEqual([{ id: 'run 2', where: 'cloud', state: 'queued', canStop: true }])
+  })
+
   it('skips a run whose id is longer than 128 characters, so two long ids never merge', () => {
     const shared = 'x'.repeat(128)
 
@@ -79,6 +96,20 @@ describe('readReportedRuns', () => {
       ]) ?? []
 
     expect(run).toEqual({ id: 'a', where: 'cloud', state: 'running', progress: 1 })
+  })
+
+  it('keeps canStop only as true, and only for runs still going', () => {
+    const runs = readReportedRuns([
+      { id: 'a', where: 'cloud', state: 'running', canStop: true },
+      { id: 'b', where: 'cloud', state: 'queued', canStop: 'yes' },
+      { id: 'c', where: 'cloud', state: 'done', canStop: true }
+    ])
+
+    expect(runs).toEqual([
+      { id: 'a', where: 'cloud', state: 'running', canStop: true },
+      { id: 'b', where: 'cloud', state: 'queued' },
+      { id: 'c', where: 'cloud', state: 'done' }
+    ])
   })
 
   it('drops a step number past the step count', () => {
