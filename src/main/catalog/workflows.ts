@@ -587,7 +587,11 @@ function workflowCache(
       return cardsOf(saved)
     },
     async cards(locale: string): Promise<CatalogWorkflow[]> {
-      if (cache?.locale === locale && Date.now() - cache.loadedAt < CACHE_TTL_MS) {
+      if (
+        cache?.locale === locale &&
+        cache.workflows.length > 0 &&
+        Date.now() - cache.loadedAt < CACHE_TTL_MS
+      ) {
         return cache.workflows.map(({ card }) => card)
       }
       if (inFlight?.locale === locale) {
@@ -600,9 +604,9 @@ function workflowCache(
           return workflows
         })
         .catch(async (err: unknown) => {
-          if (cache?.locale === locale) return cache.workflows
+          if (cache?.locale === locale && cache.workflows.length > 0) return cache.workflows
           const saved = await savedWorkflows(locale)
-          if (!saved) throw err
+          if (!saved?.length) throw err
           rememberListed(saved)
           return saved
         })
