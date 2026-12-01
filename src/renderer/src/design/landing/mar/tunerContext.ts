@@ -368,7 +368,7 @@ export const TWEAKS = {
   createLook: one(createLook, DEFAULT_CREATE_LOOK),
   blankStart: one(blankStart, 'empty'),
   createInput: one(createInput, 'agent'),
-  composerSearch: one(composerSearch, 'smart'),
+  composerSearch: one(composerSearch, 'router'),
   agentOpens: one(agentOpens, 'create'),
   agentEntry: one(agentEntry, 'current'),
   composerPos: one(composerPos, 'bottom'),
