@@ -668,6 +668,20 @@ describe('the stage of each app', () => {
     expect(await stages()).toEqual([['remove-background', 'production']])
   })
 
+  it('puts an app on the Apps tab by its catalog id, not its slug, in Production', async () => {
+    published = [UID]
+    catalogPages.set('', pageOf([row('story-maker')]))
+
+    expect(await stages()).toEqual([['story-maker', 'production']])
+  })
+
+  it('puts an app in Production only by its own catalog id', async () => {
+    published = ['7d1c2b3a-4e5f-4a6b-9c8d-0e1f2a3b4c5d']
+    catalogPages.set('', pageOf([row('relight', { enabled: false })]))
+
+    expect(await stages()).toEqual([['relight', 'off']])
+  })
+
   it('puts an app with no comfy.org page and a preview in Test', async () => {
     catalogPages.set('', pageOf([row('compose-scene', { enabled: false, draft_page: DRAFT })]))
 

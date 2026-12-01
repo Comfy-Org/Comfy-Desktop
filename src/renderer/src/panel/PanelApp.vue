@@ -846,7 +846,7 @@ onUnmounted(() => {
             <StaffAppsView
               v-else-if="dashboardHomePage === 'staff-apps' && staffApps.shown.value"
               :apps="staffApps.apps.value"
-              @open-app="openAppFromHome"
+              @open-app="openAppFromHome($event, 'staff-apps')"
               @open-draft="openStaffDraft"
               @open-hub-page="openStaffHubPage"
             />

@@ -2539,7 +2539,9 @@
       "test": "Open pull request. Opens the preview.",
       "staging": "Merged. Not on the Apps tab yet.",
       "production": "On the Apps tab.",
-      "off": "No page on comfy.org and no preview."
+      "off": "No page on comfy.org and no preview, or the page couldn't be checked.",
+      "offNoPage": "No page on comfy.org and no preview.",
+      "offUnchecked": "Couldn't check the page on comfy.org, so the stage may be wrong."
     },
     "filters": {
       "stage": "Stage",

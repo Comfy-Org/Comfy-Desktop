@@ -39,15 +39,22 @@ function paidCrown(t: Translate): AppBadge {
   }
 }
 
+function stageNoteOf(app: Pick<HiddenAppCard, 'stage' | 'page'>): string {
+  if (app.stage !== 'off') return `staffApps.stageNotes.${app.stage}`
+  return app.page === 'unchecked'
+    ? 'staffApps.stageNotes.offUnchecked'
+    : 'staffApps.stageNotes.offNoPage'
+}
+
 export function hiddenAppBadges(
-  app: Pick<HiddenAppCard, 'stage' | 'reasons' | 'tags'>,
+  app: Pick<HiddenAppCard, 'stage' | 'page' | 'reasons' | 'tags'>,
   t: Translate
 ): AppBadge[] {
   const stage = chipOf(
     {
       id: `hidden-stage-${app.stage}`,
       text: `staffApps.stages.${app.stage}`,
-      description: `staffApps.stageNotes.${app.stage}`
+      description: stageNoteOf(app)
     },
     t
   )

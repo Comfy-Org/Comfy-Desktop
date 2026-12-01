@@ -140,6 +140,7 @@ function toCatalogRow(entry: unknown, onAppsTab: ReadonlySet<string>): CatalogRo
   const slug = text(row.slug)
   if (!APP_ID_PATTERN.test(slug)) return null
   const reasons = reasonsOf(row)
+  const uid = text(row.uid)
   return {
     slug,
     title: text(row.title) || slug,
@@ -148,7 +149,7 @@ function toCatalogRow(entry: unknown, onAppsTab: ReadonlySet<string>): CatalogRo
     picturePath: pictureOf(row),
     draft: parseStaffDraftPage(row.draft_page, slug),
     hubPageUrl: reasons.includes('hub_only') ? hubPageUrlOf(row.hub_page) : null,
-    onAppsTab: onAppsTab.has(slug)
+    onAppsTab: onAppsTab.has(slug) || (uid !== '' && onAppsTab.has(uid))
   }
 }
 

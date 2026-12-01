@@ -143,7 +143,11 @@ describe('StaffAppsView', () => {
       { stage: 'Test', count: '1', note: 'Open pull request. Opens the preview.' },
       { stage: 'Staging', count: '1', note: 'Merged. Not on the Apps tab yet.' },
       { stage: 'Production', count: '1', note: 'On the Apps tab.' },
-      { stage: 'Off', count: '2', note: 'No page on comfy.org and no preview.' }
+      {
+        stage: 'Off',
+        count: '2',
+        note: "No page on comfy.org and no preview, or the page couldn't be checked."
+      }
     ])
     expect(cardIds(wrapper)).toEqual([
       'staff-app-card-compose-scene',
@@ -307,6 +311,28 @@ describe('StaffAppsView', () => {
     await card.trigger('click')
 
     expect(wrapper.emitted('open-app')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('says the stage of an Off app whose page could not be checked may be wrong, not that it has no preview', () => {
+    const wrapper = mountPage([RELIGHT, STYLE])
+
+    const offNote = (id: string) =>
+      wrapper
+        .get(`[data-testid="staff-app-card-${id}"] [data-testid="app-badge-hidden-stage-off"]`)
+        .get('span[hidden]')
+        .text()
+    expect(offNote('style-transfer')).toBe(
+      "Off: Couldn't check the page on comfy.org, so the stage may be wrong."
+    )
+    expect(offNote('relight')).toBe('Off: No page on comfy.org and no preview.')
+    expect(sectionsOf(wrapper)).toEqual([
+      {
+        stage: 'Off',
+        count: '2',
+        note: "No page on comfy.org and no preview, or the page couldn't be checked."
+      }
+    ])
     wrapper.unmount()
   })
 
