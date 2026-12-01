@@ -12,7 +12,7 @@ import { createScreen, openCreate } from './createScreen'
 const rail = computed(() => marPanelsOn.value && marNav.collapsed)
 
 function create(): void {
-  if (can.value.release) hostActions.launch(activeInstance.value)
+  if (can.value.createOpensBuild) hostActions.launch(activeInstance.value)
   else openCreate()
 }
 </script>
@@ -31,7 +31,7 @@ function create(): void {
       </Button>
     </Tooltip>
     <MarOpenBuildButton
-      v-else-if="can.release"
+      v-else-if="can.createOpensBuild"
       class="mcq-split"
       :target="activeInstance"
       label="Create"

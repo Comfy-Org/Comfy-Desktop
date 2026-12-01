@@ -114,6 +114,7 @@ export const can = computed(() => {
     onboarding: ONBOARDING(m),
     library: LIBRARY(m),
     release: RELEASE(m),
+    createOpensBuild: RELEASE(m) || LIBRARY(m),
     v1: FIRST_LAUNCH(m),
     catalogPages: ONBOARDING(m) && !LIBRARY(m),
     oneWindow: m >= 7,

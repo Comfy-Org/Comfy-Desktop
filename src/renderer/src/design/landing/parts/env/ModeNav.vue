@@ -265,7 +265,7 @@ function open(i: Item): void {
     </template>
     <template v-if="buildsGroupOn">
       <div
-        v-if="!can.v1"
+        v-if="!can.v1 || railOn"
         role="separator"
         aria-orientation="horizontal"
         class="mx-3 mt-2 mb-1.75 h-px shrink-0 bg-[color-mix(in_oklch,var(--color-base-foreground)_8%,transparent)]"
@@ -329,7 +329,7 @@ function open(i: Item): void {
           </Button>
         </Tooltip>
         <Tooltip
-          v-for="b in buildRows"
+          v-for="b in railOn ? [] : buildRows"
           :key="b.page"
           :content="b.label"
           side="right"
