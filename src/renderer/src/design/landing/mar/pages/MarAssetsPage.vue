@@ -2242,8 +2242,8 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
   top: -44px;
   z-index: 5;
   /* Edge to edge: out over the page's own side padding (px-11). */
-  margin-inline: -44px;
-  padding: 12px 44px;
+  margin-inline: calc(-1 * var(--mar-page-x, 44px));
+  padding: 12px var(--mar-page-x, 44px);
   /* Its padding pulled back on both sides, so the tools sit where Apps'
      do and the wall starts where it did (MarPage's 20px gap, less 12). */
   margin-top: -12px;

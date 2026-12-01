@@ -37,7 +37,6 @@ import { shownState } from './pageState'
 import type { MenuLine } from './menu'
 import { FAVORITES_ON } from '../favorites'
 import { can } from '../../milestones'
-import { tplNavSeparate } from '../shell/tplNav'
 import { openOwnWorkflow } from '../workflows/openOwn'
 import WorkflowWherePicker from '../workflows/WorkflowWherePicker.vue'
 
@@ -208,7 +207,7 @@ function lines(w: MarWorkflow): MenuLine[] {
 <template>
   <MarPage
     data-inspect="workflows"
-    :title="tplNavSeparate && !fixedProject ? 'My workflows' : 'Workflows'"
+    :title="can.library && !fixedProject ? 'My workflows' : 'Workflows'"
     :embedded="!!fixedProject"
     :toolbar-to="fixedProject ? '#mar-proj-tools' : undefined"
     :skeleton="view === 'grid' ? 'grid' : 'list'"
@@ -221,7 +220,11 @@ function lines(w: MarWorkflow): MenuLine[] {
         ? 'Start one here, or move one in from Workflows with Move to project.'
         : 'Every workflow you save, on this computer and in Comfy Cloud. Start from a template; it lands here the first time you save it.',
       pics: EMPTY_PICS.workflows,
-      action: fixedProject ? 'New workflow' : 'Browse templates',
+      action: fixedProject
+        ? 'New workflow'
+        : can.library
+          ? 'Browse workflow templates'
+          : 'Browse templates',
       second: fixedProject ? undefined : 'Blank workflow'
     }"
     error-text="Cloud workflows are out of reach. The ones on this computer still open from their build."

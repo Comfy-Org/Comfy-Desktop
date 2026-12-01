@@ -23,6 +23,9 @@ import { exploreStart } from '../explore/exploreStart'
 import { exploreRows } from '../home/exploreRows'
 import { openCatalog } from '../explore/catalogNav'
 import { can } from '../../milestones'
+import { CURATED_ROWS, type CuratedRowId } from '../explore/hubCatalog'
+import { curatedTemplates } from './arcItems'
+import { startCollection } from '../explore/curatedRows'
 
 const { full = false, only } = defineProps<{ full?: boolean; only?: 'workflows' | 'apps' }>()
 
@@ -102,6 +105,15 @@ const listsApps = computed(
 
 function seeAll(on: 'apps' | 'templates'): void {
   openCatalog(on)
+}
+const curatedRows = computed(() =>
+  CURATED_ROWS.map((r) => ({ id: r.id, label: r.label, items: curatedTemplates(r.id) })).filter(
+    (r) => r.items.length
+  )
+)
+function seeCurated(id: CuratedRowId): void {
+  startCollection.value = id
+  openCatalog('templates')
 }
 function openExplore(): void {
   if (can.value.catalogPages) return openCatalog(mix.value === 'tabs' ? kind.value : 'templates')
@@ -206,15 +218,19 @@ function scrollRow(by: number): void {
   </div>
   <div v-else-if="only" class="mar-arcmix">
     <HomeLoadFailed v-if="offline" :kind="only" />
-    <AppStrip
-      v-else-if="only === 'workflows'"
-      :items="FEATURED_TEMPLATES"
-      all-label=""
-      title="Workflows"
-      heading="Workflows"
-      corner
-      @heading="seeAll('templates')"
-    />
+    <div v-else-if="only === 'workflows'" class="mar-arcmix-curated">
+      <AppStrip
+        v-for="r in curatedRows"
+        :key="r.id"
+        :items="r.items"
+        all-label=""
+        :title="r.label"
+        :heading="r.label"
+        corner
+        :data-curated-row="r.id"
+        @heading="seeCurated(r.id)"
+      />
+    </div>
     <AppStrip
       v-else
       :items="FEATURED_APPS"
@@ -381,6 +397,11 @@ function scrollRow(by: number): void {
 }
 .mar-arcmix-row {
   margin-top: 28px;
+}
+.mar-arcmix-curated {
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
 }
 .mar-arcmix-rows .mar-arcmix-next {
   margin-top: 40px;

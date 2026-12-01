@@ -47,6 +47,7 @@ import {
 import { HOME_ARC_MIXES } from '../userStates/homeArcMix'
 import { EXPLORE_ROWS } from '../home/exploreRows'
 import { HOME_SECTIONS } from '../home/homeSections'
+import { HOME_USERS } from '../home/homeUser'
 import { TPL_DETAILS } from '../templateModal/tplDetails'
 import { TPL_FEEDS } from '../templateModal/tplFeed'
 import { TPL_M3_LOOKS } from '../templateModal/tplM3Look'
@@ -228,6 +229,22 @@ export const ENTRIES: TunerEntry[] = [
     applies: () => when.homeSections.value,
     available: () => when.homeSections.value,
     ...tweak('homeSections')
+  },
+  {
+    key: 'homeUser',
+    label: 'Home user',
+    group: 'home',
+    options: HOME_USERS,
+    applies: () => when.homeUser.value,
+    available: () => can.value.library,
+    ...tweak('homeUser')
+  },
+  {
+    key: 'ccc',
+    label: 'CCC mock',
+    group: 'home',
+    applies: () => when.homeUser.value,
+    available: () => can.value.library
   },
   {
     key: 'exploreRows',

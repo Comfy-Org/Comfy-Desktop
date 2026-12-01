@@ -6,7 +6,6 @@ import type { ProtoInstance, Template } from '../../../mock'
 import { hostActions, toast } from '../../../useProto'
 import TplM3Panel, { type M3Issue } from '../../templateModal/TplM3Panel.vue'
 import MarBuildSelect from '../../builds/MarBuildSelect.vue'
-import { chosenBuild } from '../../builds/buildChoice'
 import {
   aboutFor,
   fmtGb,
@@ -22,6 +21,7 @@ import {
   M3_OPENS,
   M3_QUIET,
   m3BlockedFor,
+  m3DefaultTarget,
   m3HintFor,
   m3MarkFor,
   m3NoteFor,
@@ -45,10 +45,7 @@ const emit = defineEmits<{ open: [t: Template]; close: [] }>()
 const targets = computed(() => targetsFor(template, { prefer: null }))
 const usable = (id: string | undefined): Target | undefined =>
   targets.value.find((x) => x.inst.id === id && !x.disabled)
-const selectedId = ref(
-  (usable(inst.id) ?? usable(chosenBuild.value?.id) ?? targets.value.find((x) => !x.disabled))?.inst
-    .id
-)
+const selectedId = ref((usable(inst.id) ?? m3DefaultTarget(targets.value))?.inst.id)
 const selected = computed(() => targets.value.find((x) => x.inst.id === selectedId.value))
 const shown = computed(() => selected.value ?? targets.value[0])
 const targetOfInst = (i: ProtoInstance): Target | undefined =>

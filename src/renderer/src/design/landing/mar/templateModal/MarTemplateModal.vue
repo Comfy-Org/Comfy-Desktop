@@ -95,13 +95,14 @@ import {
   m3MarkFor,
   m3NoteFor,
   m3StoppedIssueOf,
-  modelStateFor
+  modelStateFor,
+  m3DefaultTarget
 } from './tplM3State'
 import { offline as connectionOffline } from '../offline/connection'
 import { inputRowsFor, modelRowsFor } from './tplRequirements'
 import { openedWithMissing } from '../graph/missingModels'
 import MarBuildSelect from '../builds/MarBuildSelect.vue'
-import { chooseBuild, chosenBuild } from '../builds/buildChoice'
+import { buildChoice, chooseBuild } from '../builds/buildChoice'
 import type { ProtoInstance } from '../../mock'
 import TplCheckRow from './TplCheckRow.vue'
 import { CHECK_ICONS, type CheckTone } from './checkTone'
@@ -679,7 +680,7 @@ watch(
     const kase =
       t && !saved.value ? targets.value.find((x) => x.inst.id === caseBuild(t)) : undefined
     const pinned = targets.value.find((x) => x.inst.id === tplPick.build && !x.disabled)
-    const shared = m3.value ? usableTarget(chosenBuild.value?.id) : undefined
+    const shared = m3.value ? m3DefaultTarget(targets.value) : undefined
     tplPick.build = ''
     mainPrefer.value = (pinned ?? home)?.inst.id
     selectedId.value = (
@@ -1143,7 +1144,7 @@ function usableTarget(id: string | undefined): Target | undefined {
   return targets.value.find((x) => x.inst.id === id && !x.disabled)
 }
 watch(
-  () => chosenBuild.value?.id,
+  () => buildChoice.id,
   (id) => {
     const x = m3.value && id !== selectedId.value ? usableTarget(id) : undefined
     if (x && phase.value === 'idle') selectedId.value = x.inst.id
@@ -1169,6 +1170,7 @@ function m3Open(): void {
   const s = selected.value
   const t = template.value
   if (!s || !t || s.disabled || phase.value === 'busy') return
+  chooseBuild(s.inst.id)
   const local = s.inst.kind === 'local'
   if (local && (needsDownload(s) || s.state === 'gated') && !isDownloaded(t.id, s.inst.id))
     openedWithMissing(t)

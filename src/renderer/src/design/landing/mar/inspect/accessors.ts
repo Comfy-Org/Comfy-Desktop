@@ -37,6 +37,7 @@ import { comfyLook } from '../graph/comfyLook'
 import { localSetup, showNodes, showScreen, type NodesAt, type Screen } from '../setup/setupFlow'
 import { homeArcMix } from '../userStates/homeArcMix'
 import { exploreRows } from '../home/exploreRows'
+import { homeUser } from '../home/homeUser'
 import { TPL_DETAILS, tplDetails } from '../templateModal/tplDetails'
 import { tplFeed } from '../templateModal/tplFeed'
 import { tplM3Look } from '../templateModal/tplM3Look'
@@ -118,6 +119,7 @@ export const ACCESSORS: Record<string, Accessor> = {
   tplNav: store(tplNav),
   homeArcMix: store(homeArcMix),
   exploreRows: store(exploreRows),
+  homeUser: store(homeUser),
   recentsCover: store(recentsCover),
   homeTour: store(homeTour),
   createLook: store(createLook),

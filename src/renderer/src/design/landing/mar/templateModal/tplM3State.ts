@@ -3,6 +3,7 @@ import { needsDownload } from './runReadiness'
 import type { Target } from './templateData'
 import type { M3Issue } from './TplM3Panel.vue'
 import type { ModelMark } from './tplRequirements'
+import { defaultBuildFor } from '../builds/buildChoice'
 
 export type M3BaseMark = Exclude<ModelMark, 'downloading' | 'paused' | 'stopped'>
 
@@ -58,6 +59,9 @@ export function modelStateFor(s: Target | undefined): ModelState {
   if (state === 'memory') return s.cost === 'May fail' ? 'here' : 'get'
   return undefined
 }
+
+export const m3DefaultTarget = (targets: Target[]): Target | undefined =>
+  defaultBuildFor(targets, (x) => modelStateFor(x) === 'here')
 
 export function m3MarkFor(s: Target | undefined): M3BaseMark {
   const m = modelStateFor(s)

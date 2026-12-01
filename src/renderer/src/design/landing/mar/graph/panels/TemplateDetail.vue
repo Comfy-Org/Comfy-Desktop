@@ -364,7 +364,7 @@ function fallback(e: Event): void {
       <header class="mad-bar">
         <div class="mar-pseg ctd-desk-back">
           <button type="button" class="mar-pseg-btn" @click="emit('back')">
-            <ArrowLeft :size="14" />Templates
+            <ArrowLeft :size="14" />{{ can.library ? 'Workflow templates' : 'Templates' }}
           </button>
         </div>
       </header>

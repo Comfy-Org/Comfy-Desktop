@@ -17,6 +17,7 @@ import {
   type Tile
 } from './hubBrowse'
 import ExploreFilterMenu from './ExploreFilterMenu.vue'
+import { takeStartCollection } from './curatedRows'
 import ExploreTileGrid from './ExploreTileGrid.vue'
 import { EXPLORE, PROD_LIB_APPS, STARTER_APPS, libApp, openAppPage } from '../../appFlow'
 import { APP_EXAMPLES, openOn, type AppExample } from '../apps/appExamples'
@@ -145,7 +146,7 @@ const has = (s: string): boolean => s.toLowerCase().includes(query.value.trim().
 const wfSearched = computed(() => hubSearched(query.value, WORKFLOWS))
 const aligned = can.value.nativeTemplatesOnly
 const legacy = useHubFilters(wfSearched)
-const native = useTemplateFilters(WORKFLOWS, query)
+const native = useTemplateFilters(WORKFLOWS, query, takeStartCollection())
 const templates = aligned ? native.list : legacy.list
 const wfGroups = aligned ? native.groups : legacy.groups
 const wfSort = aligned ? native.sort : legacy.sort

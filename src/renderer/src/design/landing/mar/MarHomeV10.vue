@@ -77,6 +77,7 @@ import { onHome } from './tunerContext'
 import { search } from './search/search'
 import { hasHomeSections, shownHomeSections, type HomeSectionId } from './home/homeSections'
 import { lastOutput } from './create/smartSearch'
+import { homeHidesPersonal } from './home/homeUser'
 
 /**
  * Home: which version of each section shows is picked in marParts.ts. What
@@ -101,7 +102,7 @@ const noLocal = computed(() => !instances.value.some((i) => i.kind === 'local'))
 const greeting = computed(() => {
   if (can.value.release) return "Welcome. Let's create!"
   const first = proto.signedIn ? shownName.value?.split(' ')[0] : ''
-  if (firstTime.value)
+  if (firstTime.value || homeHidesPersonal.value)
     return first ? `Welcome, ${first}. Let's create!` : "Welcome to Comfy. Let's create!"
   return first ? `Welcome back, ${first}. Let's create!` : "Let's create!"
 })
@@ -248,7 +249,7 @@ const recentsHidden = computed(() => can.value.catalogPages)
 const flowSections = computed(() =>
   shownHomeSections.value.filter((id: HomeSectionId) => {
     if (id === 'search') return smartOnHome.value && !searchLeads.value
-    if (id === 'recents') return recent.value.length > 0
+    if (id === 'recents') return recent.value.length > 0 && !homeHidesPersonal.value
     if (id === 'builds') return !onCloud.value
     return true
   })

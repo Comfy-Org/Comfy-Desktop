@@ -10,6 +10,7 @@ import ExploreTileGrid from '../../explore/ExploreTileGrid.vue'
 import { hubById, hubTemplate, type HubWorkflow } from '../../explore/hubWorkflows'
 import { hubCatalog } from '../../explore/hubCatalog'
 import { WF_SORTS, hubSearched, hubTile, useHubFilters } from '../../explore/hubBrowse'
+import { can } from '../../../milestones'
 
 const emit = defineEmits<{ pick: [t: Template] }>()
 
@@ -52,7 +53,11 @@ function open(id: string): void {
       <MarSeg v-model="media" :options="MEDIA" label="Template type" />
       <div class="tdh-tools">
         <ExploreFilterMenu :groups="groups" @clear="clearFilters" />
-        <MarSearchField v-model="query" shortcut placeholder="Search templates" />
+        <MarSearchField
+          v-model="query"
+          shortcut
+          :placeholder="can.library ? 'Search workflows' : 'Search templates'"
+        />
         <AssetLayoutMenu
           v-model:view="view"
           v-model:size="size"

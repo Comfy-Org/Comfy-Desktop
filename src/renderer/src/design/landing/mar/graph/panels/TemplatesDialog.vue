@@ -28,6 +28,7 @@ const { inst } = defineProps<{ inst?: ProtoInstance }>()
 const emit = defineEmits<{ close: []; pick: [t: Template] }>()
 
 const homeLook = computed(() => comfyTpl.id === 'home')
+const dialogTitle = computed(() => (can.value.library ? 'Workflow templates' : 'Templates'))
 const m3Detail = computed(() => can.value.library && tplM3Look.id === 'new')
 const desktopLook = computed(() => comfyTplLook.id === 'desktop' || m3Detail.value)
 const detail = computed(() => {
@@ -98,7 +99,7 @@ const CAT: Record<Template['category'], string> = {
 
 <template>
   <GraphDialog
-    title="Templates"
+    :title="dialogTitle"
     data-inspect="canvas-templates"
     :flush="Boolean(detail && inst)"
     :close-outside="!desktopLook"
@@ -151,9 +152,9 @@ const CAT: Record<Template['category'], string> = {
     </template>
     <template #header>
       <button v-if="detail" type="button" class="rp-row td-back" @click="comfyTemplates.id = ''">
-        <ArrowLeft :size="15" />Templates
+        <ArrowLeft :size="15" />{{ dialogTitle }}
       </button>
-      <h2 v-else-if="homeLook" class="tdh-title">Templates</h2>
+      <h2 v-else-if="homeLook" class="tdh-title">{{ dialogTitle }}</h2>
       <MarSearchField v-else v-model="query" placeholder="Search ..." />
     </template>
 

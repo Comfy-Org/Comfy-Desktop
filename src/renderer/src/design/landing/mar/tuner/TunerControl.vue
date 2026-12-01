@@ -60,6 +60,8 @@ import {
 import { HOME_ARC_MIXES, homeArcMix } from '../userStates/homeArcMix'
 import { EXPLORE_ROWS, exploreRows } from '../home/exploreRows'
 import HomeSectionsTuner from '../home/HomeSectionsTuner.vue'
+import { HOME_USERS, homeUser } from '../home/homeUser'
+import { openCcc } from '../ccc/ccc'
 import { TPL_DETAILS, tplDetails } from '../templateModal/tplDetails'
 import { TPL_FEEDS, tplFeed } from '../templateModal/tplFeed'
 import { TPL_M3_LOOKS, tplM3Look } from '../templateModal/tplM3Look'
@@ -202,6 +204,10 @@ const onOff = (on: boolean): 'on' | 'off' => (on ? 'on' : 'off')
     class="w-full"
   />
   <HomeSectionsTuner v-else-if="k === 'homeSections'" />
+  <Seg v-else-if="k === 'homeUser'" v-model="homeUser.id" label="Home user" :options="HOME_USERS" />
+  <Button v-else-if="k === 'ccc'" size="sm" data-testid="open-ccc" @click="openCcc"
+    >Open CCC › Workflows</Button
+  >
   <Select
     v-else-if="k === 'exploreRows'"
     v-model="exploreRows.id"

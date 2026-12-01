@@ -61,17 +61,44 @@ export const pickedBuild = computed<ProtoInstance | undefined>(() =>
   workspaceBuilds.value.find((i) => i.id === buildChoice.id)
 )
 
-const runningLocal = computed(() => localBuildChoices.value.find(isRunning))
+interface BuildOption {
+  inst: ProtoInstance
+  disabled?: boolean
+}
 
-const comfyCloud = computed(() => cloudBuildChoices.value.find((i) => !i.deployment))
+export function recommendedBuild<T extends BuildOption>(
+  options: T[],
+  hasModels: (option: T) => boolean
+): T | undefined {
+  const local = options
+    .filter((o) => o.inst.kind === 'local' && !o.inst.deployment)
+    .sort((a, b) => byRecent(a.inst, b.inst))
+  const running = (o: T): boolean => isRunning(o.inst)
+  return (
+    local.find((o) => running(o) && hasModels(o)) ??
+    local.find(hasModels) ??
+    local.find(running) ??
+    options.find((o) => o.inst.kind === 'cloud' && !o.inst.deployment) ??
+    local[0] ??
+    options[0]
+  )
+}
+
+export function defaultBuildFor<T extends BuildOption>(
+  options: T[],
+  hasModels: (option: T) => boolean
+): T | undefined {
+  const usable = options.filter((o) => !o.disabled)
+  return usable.find((o) => o.inst.id === buildChoice.id) ?? recommendedBuild(usable, hasModels)
+}
 
 export const chosenBuild = computed<ProtoInstance | undefined>(
   () =>
     pickedBuild.value ??
-    runningLocal.value ??
-    comfyCloud.value ??
-    localBuildChoices.value[0] ??
-    cloudBuildChoices.value[0]
+    recommendedBuild(
+      workspaceBuilds.value.map((inst) => ({ inst })),
+      () => false
+    )?.inst
 )
 
 export function chooseBuild(id: string): void {

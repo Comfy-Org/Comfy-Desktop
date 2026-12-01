@@ -55,7 +55,7 @@ export const PARTS: readonly InspectPart[] = [
     id: 'home-header',
     label: 'Home header',
     target: '.mar-home .mar-greeting',
-    design: ['homeSections', 'homeTour', 'homeArcMix'],
+    design: ['homeUser', 'homeSections', 'homeTour', 'homeArcMix'],
     cases: edge('e12')
   },
   {
@@ -77,7 +77,7 @@ export const PARTS: readonly InspectPart[] = [
     id: 'home-workflows',
     label: 'Workflows row',
     target: '[data-home-section="workflows"]',
-    design: ['exploreRows', 'homeArcMix'],
+    design: ['homeUser', 'exploreRows', 'homeArcMix'],
     state: ['connection'],
     homeRow: 'workflows'
   },
