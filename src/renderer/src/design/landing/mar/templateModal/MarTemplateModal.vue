@@ -737,6 +737,20 @@ const busyLabel = computed(() => {
   if (s.inst.kind === 'cloud') return `Opening ${s.inst.name}`
   return START_COPY.title
 })
+const goLabel = computed(() =>
+  primaryFix.value
+    ? FIX_LABEL[primaryFix.value]
+    : phase.value === 'busy'
+      ? busyLabel.value
+      : browserSignIn.pending && shown.value?.state === 'login'
+        ? SIGN_IN_COPY.waiting
+        : primaryLabel.value
+)
+const goReady = computed(
+  () =>
+    phase.value === 'idle' &&
+    Boolean(primaryFix.value || (selected.value && !selected.value.disabled))
+)
 
 const creditsSheet = ref(false)
 const afterCredits = ref<'confirm' | 'cloud'>('confirm')
@@ -1986,20 +2000,11 @@ const savedMeta = computed<SavedMeta | undefined>(() => {
               :data-s="shown?.state"
               :data-fix="primaryFix"
               :style="{ '--p': progress }"
+              :title="goReady ? `${goLabel} (Enter)` : undefined"
+              :aria-keyshortcuts="goReady ? 'Enter' : undefined"
               @click="primaryRun"
             >
-              <span>{{
-                primaryFix
-                  ? FIX_LABEL[primaryFix]
-                  : phase === 'busy'
-                    ? busyLabel
-                    : browserSignIn.pending && shown?.state === 'login'
-                      ? SIGN_IN_COPY.waiting
-                      : primaryLabel
-              }}</span>
-              <kbd v-if="phase === 'idle' && (primaryFix || (selected && !selected.disabled))"
-                >↵</kbd
-              >
+              <span>{{ goLabel }}</span>
             </button>
           </footer>
         </aside>

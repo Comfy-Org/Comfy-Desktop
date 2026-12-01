@@ -354,10 +354,11 @@ defineExpose({ run, runFromKey })
         class="mad-btn is-primary mar-tpl-go"
         data-tpl-primary
         :disabled="action.disabled || pending"
+        :title="pending || action.disabled ? undefined : `${action.label} (Enter)`"
+        :aria-keyshortcuts="pending || action.disabled ? undefined : 'Enter'"
         @click="run"
       >
         <span>{{ pending ? 'Opening…' : action.label }}</span>
-        <kbd v-if="!pending && !action.disabled">↵</kbd>
       </button>
     </footer>
 

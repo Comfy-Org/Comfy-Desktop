@@ -578,30 +578,58 @@ function fallback(e: Event): void {
   padding-top: 16px;
 }
 .ctd-desk .mar-tpl-runcard {
-  padding: 4px 0 6px;
+  --rc-radius: 10px;
+  --rc-pad: 12px;
+  --rc-gap: 12px;
+  --rc-row: 56px;
+  --rc-hover: color-mix(in oklch, var(--color-base-foreground) 5%, transparent);
+  padding: 0;
+  border-radius: var(--rc-radius);
 }
 .ctd-desk .ctd-pick {
   position: relative;
 }
 .ctd-desk .ctd-pick::after {
   position: absolute;
-  right: 12px;
+  right: 0;
   bottom: 0;
-  left: 12px;
+  left: 0;
   height: 1px;
-  background: color-mix(in oklch, var(--color-base-foreground) 7%, transparent);
+  background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
   content: '';
+  pointer-events: none;
+}
+:root .proto-ui.proto-ui.proto-ui .ctd-desk .ctd-pick > .mar-tpl-on {
+  min-height: var(--rc-row);
+  column-gap: var(--rc-gap);
+  padding: 10px var(--rc-pad);
+  border-radius: var(--rc-radius) var(--rc-radius) 0 0;
+}
+:root .proto-ui.proto-ui.proto-ui .ctd-desk .ctd-pick > .mar-tpl-on:not(:disabled):hover,
+:root .proto-ui.proto-ui.proto-ui .ctd-desk .ctd-pick > .mar-tpl-on[aria-expanded='true'] {
+  background: var(--rc-hover);
+}
+.ctd-desk .ctd-pick > .mar-tpl-on:focus-visible {
+  outline-offset: -2px;
 }
 :root .proto-ui.proto-ui.proto-ui .ctd-desk [data-tpl-check='models'] > summary {
-  padding-right: 10px;
-  padding-left: 8px;
-  column-gap: 12px;
+  min-height: var(--rc-row);
+  grid-template-columns: 32px minmax(0, 1fr) auto 14px;
+  align-items: center;
+  column-gap: var(--rc-gap);
+  padding: 10px var(--rc-pad);
+  border-radius: 0 0 var(--rc-radius) var(--rc-radius);
 }
-:root .proto-ui.proto-ui.proto-ui .ctd-desk [data-tpl-check='models'] .mar-tpl-check-text {
-  padding-left: 14px;
+:root .proto-ui.proto-ui.proto-ui .ctd-desk [data-tpl-check='models'][open] > summary {
+  border-radius: 0;
+}
+.ctd-desk [data-tpl-check='models'] > summary:hover {
+  background: var(--rc-hover);
 }
 :root .proto-ui.proto-ui.proto-ui .ctd-desk [data-tpl-check='models'] .mar-tpl-fold {
-  margin-right: -12px;
+  grid-row: 1;
+  grid-column: 4;
+  margin: 0;
 }
 :root[data-mar-ui='on'] .proto-ui.proto-ui.proto-ui .mad-bar .ctd-desk-back.mar-pseg,
 :root[data-mar-ui='on'][data-ds-theme='light']
@@ -615,13 +643,16 @@ function fallback(e: Event): void {
   backdrop-filter: none;
 }
 :root .proto-ui.proto-ui.proto-ui .ctd-desk [data-tpl-check='models'] .mar-tpl-check-icon {
-  box-sizing: content-box;
-  padding: 0 8.5px;
+  justify-self: center;
   margin: 0;
 }
-:root .proto-ui.proto-ui.proto-ui .ctd-desk .mar-tpl-check-row > summary {
-  padding-top: 12px;
-  padding-bottom: 12px;
+.ctd-desk .ctd-models {
+  padding: 0 0 4px;
+}
+.ctd-desk .ctd-models > li {
+  column-gap: 8px;
+  padding: 8px var(--rc-pad) 8px 8px;
+  border-radius: 0;
 }
 .ctd-desk .mad-view {
   inset: 64px 32px 72px;

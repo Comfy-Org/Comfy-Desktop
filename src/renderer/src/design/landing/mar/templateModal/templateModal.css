@@ -586,19 +586,6 @@
   transform: scaleX(var(--p, 0));
   transform-origin: left;
 }
-.mar-tpl-go > kbd {
-  position: relative;
-  display: inline-flex;
-  height: 18px;
-  min-width: 18px;
-  align-items: center;
-  justify-content: center;
-  border-radius: 5px;
-  padding: 0 4px;
-  font-family: inherit;
-  font-size: 11px;
-  background: color-mix(in oklch, var(--color-content-background) 10%, transparent);
-}
 :root .proto-ui.proto-ui.proto-ui.mar-tpl .mad-menu button[aria-pressed='true'] svg {
   color: var(--color-base-foreground);
 }
@@ -1618,7 +1605,13 @@
 }
 
 .mar-tpl-check.is-picker {
-  padding: 4px 0 6px;
+  --rc-radius: 10px;
+  --rc-pad: 12px;
+  --rc-gap: 12px;
+  --rc-row: 56px;
+  --rc-hover: color-mix(in oklch, var(--color-base-foreground) 5%, transparent);
+  padding: 0;
+  border-radius: var(--rc-radius);
 }
 .mad-pick.mar-tpl-check-picker {
   position: relative;
@@ -1626,12 +1619,13 @@
 }
 .mar-tpl-check-picker::after {
   position: absolute;
-  right: 12px;
+  right: 0;
   bottom: 0;
-  left: 12px;
+  left: 0;
   height: 1px;
-  background: color-mix(in oklch, var(--color-base-foreground) 7%, transparent);
+  background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
   content: '';
+  pointer-events: none;
 }
 .mar-tpl-check-picker .mar-tpl-row-status[data-tone='warn'] {
   color: var(--tpl-warn);
@@ -1639,32 +1633,73 @@
 .mar-tpl-check-picker .mar-tpl-row-status[data-tone='block'] {
   color: var(--tpl-danger);
 }
+:root .proto-ui.proto-ui.proto-ui .mar-tpl-check.is-picker .mar-tpl-check-picker > .mar-tpl-on {
+  min-height: var(--rc-row);
+  column-gap: var(--rc-gap);
+  padding: 10px var(--rc-pad);
+  border-radius: var(--rc-radius) var(--rc-radius) 0 0;
+}
+:root
+  .proto-ui.proto-ui.proto-ui
+  .mar-tpl-check.is-picker
+  .mar-tpl-check-picker
+  > .mar-tpl-on:not(:disabled):hover,
+:root
+  .proto-ui.proto-ui.proto-ui
+  .mar-tpl-check.is-picker
+  .mar-tpl-check-picker
+  > .mar-tpl-on[aria-expanded='true'] {
+  background: var(--rc-hover);
+}
+.mar-tpl-check.is-picker .mar-tpl-check-picker > .mar-tpl-on:focus-visible {
+  outline-offset: -2px;
+}
+.mar-tpl-check.is-picker .mar-tpl-chev,
+.mar-tpl-check.is-picker [data-tpl-check='models'] .mar-tpl-fold {
+  justify-self: end;
+  margin: 0;
+}
+.mar-tpl-check.is-picker [data-tpl-check='models'] .mar-tpl-fold {
+  grid-row: 1;
+  grid-column: 4;
+}
 :root .proto-ui.proto-ui.proto-ui .mar-tpl-pick-fix {
   align-self: flex-start;
-  margin: 0 0 10px 50px;
+  margin: 0 0 12px calc(var(--rc-pad, 8px) + 32px + var(--rc-gap, 10px));
 }
 :root .proto-ui.proto-ui.proto-ui .mar-tpl-check.is-picker [data-tpl-check='models'] > summary {
-  padding: 12px 10px 12px 8px;
-  column-gap: 12px;
+  min-height: var(--rc-row);
+  grid-template-columns: 32px minmax(0, 1fr) auto 14px;
+  align-items: center;
+  column-gap: var(--rc-gap);
+  padding: 10px var(--rc-pad);
+  border-radius: 0 0 var(--rc-radius) var(--rc-radius);
 }
 :root
   .proto-ui.proto-ui.proto-ui
   .mar-tpl-check.is-picker
-  [data-tpl-check='models']
-  .mar-tpl-check-text {
-  padding-left: 14px;
+  [data-tpl-check='models'][open]
+  > summary {
+  border-radius: 0;
 }
-:root .proto-ui.proto-ui.proto-ui .mar-tpl-check.is-picker [data-tpl-check='models'] .mar-tpl-fold {
-  margin-right: -12px;
+.mar-tpl-check.is-picker [data-tpl-check='models'] > summary:hover {
+  background: var(--rc-hover);
 }
-:root
-  .proto-ui.proto-ui.proto-ui
-  .mar-tpl-check.is-picker
-  [data-tpl-check='models']
-  .mar-tpl-check-icon {
-  box-sizing: content-box;
-  padding: 0 8.5px;
+.mar-tpl-check.is-picker [data-tpl-check='models'] .mar-tpl-check-icon {
+  justify-self: center;
   margin: 0;
+}
+.mar-tpl-check.is-picker .mar-tpl-needs {
+  gap: 0;
+  padding: 2px var(--rc-pad) 10px;
+}
+.mar-tpl-check.is-picker .mar-tpl-needs > li {
+  grid-template-columns: 32px minmax(0, 1fr) auto 14px;
+  column-gap: var(--rc-gap);
+  height: 30px;
+}
+.mar-tpl-check.is-picker .mar-tpl-needs > li > svg:first-child {
+  justify-self: center;
 }
 [data-tpl-details] .mad-rows div {
   align-items: center;
