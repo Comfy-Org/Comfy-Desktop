@@ -951,7 +951,7 @@ onUnmounted(() => {
       @close="closeFeedback"
     />
     <HomeTour :active="homeTourCanShow" :interrupted="homeTourInterrupted" />
-    <PlatformLinkExplore place="switcher" />
+    <PlatformLinkExplore place="overlays" />
 
     <DeployToCloudDialog />
     <ModalDialog />

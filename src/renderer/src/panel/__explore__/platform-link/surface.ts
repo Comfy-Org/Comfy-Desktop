@@ -31,6 +31,14 @@ export function pickSurface(id: Surface): void {
   writeUrlChoice('surface', id)
 }
 
+export const cloudBuildDialogOpen = ref(false)
+
+export function openedCloudBuildDialog(): boolean {
+  if (onDesktop.value) return false
+  cloudBuildDialogOpen.value = true
+  return true
+}
+
 export function shownOnSurface(installation: { sourceCategory?: string }): boolean {
   return onDesktop.value || installation.sourceCategory === 'cloud'
 }

@@ -241,7 +241,6 @@ const gridHandlers = {
         </h1>
         <PlatformLinkExplore place="builds" />
         <SplitButton
-          v-if="onDesktop"
           v-model:open="buildMenuOpen"
           class="shrink-0"
           :label="t('chooser.newBuildLabel')"
@@ -253,7 +252,7 @@ const gridHandlers = {
             <Plus :size="14" aria-hidden="true" />
             {{ t('chooser.newBuild') }}
           </span>
-          <template #menu>
+          <template v-if="onDesktop" #menu>
             <MenuItem
               as="button"
               type="button"

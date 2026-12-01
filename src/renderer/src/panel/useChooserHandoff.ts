@@ -5,6 +5,7 @@ import { useProgressStore } from '../stores/progressStore'
 import { useSessionStore } from '../stores/sessionStore'
 import type { Installation, ShowProgressOpts } from '../types/ipc'
 import type { PanelKey } from './usePanelOverlays'
+import { openedCloudBuildDialog } from './__explore__/platform-link/surface'
 
 export interface ChooserHandoffOpts {
   showProgress: (opts: ShowProgressOpts) => Promise<void>
@@ -158,6 +159,7 @@ export function useChooserHandoff(opts: ChooserHandoffOpts): ChooserHandoffApi {
   }
 
   function handleChooserShowNewInstall(): void {
+    if (openedCloudBuildDialog()) return
     void opts.switchPanel('new-install', 'chooser')
   }
 

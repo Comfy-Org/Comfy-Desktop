@@ -28,7 +28,6 @@ import { useInstallationStore } from '../stores/installationStore'
 import { useSessionStore } from '../stores/sessionStore'
 import type { AppCard, AppCover, CatalogWorkflow, Installation } from '../types/ipc'
 import { SECTION_TITLE_CLASS } from '../lib/sectionTitle'
-import { onDesktop } from './__explore__/platform-link/surface'
 
 type WorkflowState = 'idle' | 'loading' | 'ready' | 'unavailable'
 type HomeTab = 'workflows' | 'apps'
@@ -89,7 +88,6 @@ const builds = computed(() => {
 })
 const showNewBuildSlot = computed(
   () =>
-    onDesktop.value &&
     !installationStore.loading &&
     (builds.value.length < HOME_BUILD_LIMIT || builds.value.every((build) => isCloudBuild(build)))
 )
