@@ -535,6 +535,17 @@ describe('the workflow page', () => {
     expect(fur.find('[aria-label="Needs download"]').exists()).toBe(true)
   })
 
+  it('marks no file as present when the build could not be checked', async () => {
+    catalogWorkflowNeeds.mockResolvedValue({ ...MATERIAL_NEEDS, missingInputsByBuild: {} })
+    const dialog = await mountDialog([LAB])
+
+    await dialog.get('[data-testid="workflow-needs"]').trigger('click')
+
+    const list = dialog.get('[data-testid="workflow-needs-list"]')
+    expect(list.text()).toContain('leather_sofa.png')
+    expect(list.find('svg[class*="lucide-check"]').exists()).toBe(false)
+  })
+
   it('opens the tutorial in the browser, not in a window of its own', async () => {
     const tutorialUrl = 'https://docs.comfy.org/tutorials/video/ltx'
     const dialog = await mountDialog([LAB, CLOUD], { ...WORKFLOW, tutorialUrl })

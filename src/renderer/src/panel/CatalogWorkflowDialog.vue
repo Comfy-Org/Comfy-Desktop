@@ -652,7 +652,7 @@ onMounted(async () => {
                     :aria-label="t('workflowLaunch.needs.state.downloads')"
                   />
                   <Check
-                    v-else
+                    v-else-if="selected?.state !== 'unchecked'"
                     :size="13"
                     class="shrink-0 text-muted-foreground"
                     aria-hidden="true"
@@ -681,7 +681,7 @@ onMounted(async () => {
                     :aria-label="t('workflowLaunch.needs.state.downloads')"
                   />
                   <Check
-                    v-else
+                    v-else-if="selected?.state !== 'unchecked'"
                     :size="13"
                     class="shrink-0 text-muted-foreground"
                     aria-hidden="true"
