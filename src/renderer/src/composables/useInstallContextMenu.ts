@@ -403,13 +403,18 @@ export function useInstallContextMenu(
           installationId: inst.id,
           title: progressTitle(deleteLabel, inst.name),
           apiCall: isRunning()
-            ? () =>
-                stopThenRun(
+            ? async () => {
+                const didNotStop = t('errors.buildDidNotStop')
+                const result = await stopThenRun(
                   inst.id,
                   isRunning,
                   () => progressStore.operations.get(inst.id)?.cancelRequested === true,
-                  runDelete
+                  runDelete,
+                  didNotStop
                 )
+                if (result.running) void modal.alert({ title: deleteLabel, message: didNotStop })
+                return result
+              }
             : runDelete,
           cancellable: true,
           returnTo: 'list',

@@ -4,7 +4,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { stubWindowApi } from '../lib/stubWindowApi'
 import { useProgressStore } from '../stores/progressStore'
-import type { ActionResult, Installation, ProgressData } from '../types/ipc'
+import { useSessionStore } from '../stores/sessionStore'
+import type { ActionResult, Installation, ProgressData, RunningInstance } from '../types/ipc'
 import { buildLaunchPhases } from '../../../main/lib/launchPhases'
 import { createLaunchProgressTracker } from '../../../main/lib/launchProgress'
 import { useBuildProgress } from './useBuildProgress'
@@ -57,5 +58,23 @@ describe('useBuildProgress', () => {
     tracker.ingest('Total VRAM 24564 MB, total RAM 65349 MB\n')
     await flushPromises()
     expect(line.text()).toBe('Initialize GPU')
+  })
+
+  it('says the build is stopping before it says files are being removed', async () => {
+    const session = useSessionStore()
+    session.runningInstances.set(BUILD.id, { installationId: BUILD.id } as RunningInstance)
+    const line = mount(BuildCardLine)
+    useProgressStore().startOperation({
+      installationId: BUILD.id,
+      title: 'Uninstalling — ComfyUI',
+      opKind: 'destructive',
+      apiCall: () => new Promise<ActionResult>(() => {})
+    })
+    await flushPromises()
+    expect(line.text()).toBe('Stopping…')
+
+    session.runningInstances.delete(BUILD.id)
+    await flushPromises()
+    expect(line.text()).toBe('Removing files')
   })
 })

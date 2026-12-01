@@ -131,7 +131,8 @@ export function useDetailActionPreflight() {
               inst.id,
               isRunning,
               () => progressStore.operations.get(inst.id)?.cancelRequested === true,
-              () => window.api.runAction(inst.id, action.id, action.data)
+              () => window.api.runAction(inst.id, action.id, action.data),
+              t('errors.buildDidNotStop')
             )
             if (result.cancelled) return result
             return wantsRelaunch ? relaunchAfterAction(inst.id, result) : result

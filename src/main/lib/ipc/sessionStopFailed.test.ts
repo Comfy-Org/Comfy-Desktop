@@ -38,15 +38,25 @@ import {
   hasRunningSessionForInstallation,
   stopRunning
 } from './shared'
+import { _runningSessions } from './runningSessions'
 
-function addLiveBuild(): void {
+interface FakeProc {
+  pid: number
+  killed: boolean
+  exitCode: number | null
+  signalCode: NodeJS.Signals | null
+}
+
+function addLiveBuild(): FakeProc {
+  const proc: FakeProc = { pid: 4242, killed: false, exitCode: null, signalCode: null }
   _addSession('build-a', {
-    proc: { pid: 4242, killed: false } as unknown as ChildProcess,
+    proc: proc as unknown as ChildProcess,
     port: 8188,
     url: undefined,
     mode: 'window',
     installationName: 'Build A'
   })
+  return proc
 }
 
 beforeEach(() => {
@@ -74,6 +84,28 @@ describe('stopping a build', () => {
       'instance-started',
       expect.objectContaining({ installationId: 'build-a', installationName: 'Build A' })
     )
+  })
+
+  it('marks a build that did not exit as stop requested, so its later exit is not a crash', async () => {
+    killProcessTree.mockResolvedValue({ exited: false, waitMs: 5_000 })
+    addLiveBuild()
+
+    await stopRunning('build-a')
+
+    expect(_runningSessions.get('build-a')?.stopRequested).toBe(true)
+  })
+
+  it('forgets a build whose process exited while the stop timed out', async () => {
+    const proc = addLiveBuild()
+    killProcessTree.mockImplementation(async () => {
+      proc.exitCode = 0
+      return { exited: false, waitMs: 5_000 }
+    })
+
+    await expect(stopRunning('build-a')).resolves.toBe(true)
+
+    expect(hasRunningSessionForInstallation('build-a')).toBe(false)
+    expect(broadcast).toHaveBeenCalledWith('instance-stopped', { installationId: 'build-a' })
   })
 
   it('forgets a build once its process has exited', async () => {

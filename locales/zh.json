@@ -2068,6 +2068,7 @@
     "operationInProgressGeneric": "此构建当前有另一个操作正在进行。要取消吗？",
     "cancelOperation": "取消操作",
     "stopRequired": "此构建当前正在运行，必须先停止。",
+    "buildDidNotStop": "构建未能停止，因此没有做任何更改。请先从其菜单中停止它，然后重试。",
     "willStopRunning": "{name} 正在运行，将先被停止。",
     "willRestartRunning": "{name} 正在运行，将会重启。",
     "folderPermissionDenied": "macOS 拒绝访问“{path}”。请打开系统设置 → 隐私与安全性 → 文件和文件夹，授予 Comfy Desktop 访问权限，然后重试。",

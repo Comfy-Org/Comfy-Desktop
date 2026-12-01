@@ -458,6 +458,30 @@ describe('useInstallContextMenu - delete fast path (regression for #582)', () =>
     )
   })
 
+  it('tells the person when the build did not stop, and uninstalls nothing', async () => {
+    dialogsMock.confirm.mockResolvedValue('primary')
+    modalMock.alert.mockClear()
+    const onShowProgress = vi.fn<(opts: ShowProgressOpts) => void>()
+    const inst = makeInstall()
+    const { menu, session } = mountHarnessWithProgress(inst, onShowProgress)
+    session.runningInstances.set(inst.id, { installationId: inst.id } as never)
+
+    await menu.triggerAction('delete', inst)
+    vi.useFakeTimers()
+    try {
+      const result = onShowProgress.mock.calls[0][0].apiCall()
+      await vi.advanceTimersByTimeAsync(10_100)
+      const message =
+        "The build didn't stop, so nothing was changed. Stop it from its menu, then try again."
+
+      await expect(result).resolves.toEqual({ ok: false, running: true, message })
+      expect(apiMock.runAction).not.toHaveBeenCalledWith(inst.id, 'delete')
+      expect(modalMock.alert).toHaveBeenCalledWith(expect.objectContaining({ message }))
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('uninstalls a stopped build without stopping it', async () => {
     dialogsMock.confirm.mockResolvedValue('primary')
     const onShowProgress = vi.fn<(opts: ShowProgressOpts) => void>()

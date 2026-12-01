@@ -140,7 +140,13 @@ export function useDeepLinkRouter(opts: DeepLinkRouterOpts): void {
                     window.api.runAction(id, actionId, actionData)
                   const cancelRequested = (): boolean =>
                     progressStore.operations.get(id)?.cancelRequested === true
-                  const result = await stopThenRun(id, isRunning, cancelRequested, run)
+                  const result = await stopThenRun(
+                    id,
+                    isRunning,
+                    cancelRequested,
+                    run,
+                    t('errors.buildDidNotStop')
+                  )
                   if (result.cancelled) return result
                   return wantsRelaunch ? relaunchAfterAction(id, result) : result
                 }

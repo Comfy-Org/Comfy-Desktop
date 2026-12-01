@@ -1429,8 +1429,13 @@ export async function stopRunning(
       !session.proc || session.proc.killed || (await killProcessTree(session.proc)).exited
     flushOperationOutput(installationId)
     _stoppingInstallationIds.delete(installationId)
-    if (!exited) {
-      _runningSessions.set(installationId, session)
+    if (
+      !exited &&
+      session.proc &&
+      session.proc.exitCode === null &&
+      session.proc.signalCode === null
+    ) {
+      _runningSessions.set(installationId, { ...session, stopRequested: true })
       _broadcastToRenderer('instance-started', publicSession(installationId, session))
       sessionLifecycleEvents.emit('changed')
       return false
