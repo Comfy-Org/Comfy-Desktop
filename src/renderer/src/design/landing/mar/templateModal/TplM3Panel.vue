@@ -3,22 +3,21 @@ import { computed, nextTick, ref, useId, watch } from 'vue'
 import {
   ArrowDownToLine,
   ArrowUpRight,
-  BookOpen,
+  Check,
   ChevronDown,
-  CircleCheck,
   Cloud,
-  CloudCheck,
   Laptop,
   Link2,
-  Scale,
   X
 } from 'lucide-vue-next'
 import { DialogClose, DialogDescription, DialogTitle } from 'reka-ui'
 import ComfyCLogo from '../../../../components/icons/ComfyCLogo.vue'
 import Tooltip from '../../ui/Tooltip.vue'
-import { ComfyModel } from '../icons/comfyIcons'
 import type { ProtoInstance, Template } from '../../mock'
 import MarSplitButton from '../pages/MarSplitButton.vue'
+import MarModelRow from '../models/MarModelRow.vue'
+import MarModelsHeader from '../models/MarModelsHeader.vue'
+import { modelsStartOpen } from '../models/modelsList'
 import type { CheckTone } from './checkTone'
 import { CHECK_ICONS } from './checkTone'
 import { INPUT_ICONS } from './tplInputs'
@@ -75,12 +74,11 @@ watch(
 
 const PENDING: ModelMark[] = ['missing', 'downloading']
 const pending = computed(() => props.models.filter((m) => PENDING.includes(m.mark)).length)
-const MODELS_OPEN_MAX = 8
 const modelsOpen = ref(true)
 watch(
   () => props.template.id,
   () => {
-    modelsOpen.value = props.models.length <= MODELS_OPEN_MAX
+    modelsOpen.value = modelsStartOpen(props.models.length)
   },
   { immediate: true }
 )
@@ -114,15 +112,6 @@ const MARK_TITLE: Record<ModelMark, string> = {
   none: ''
 }
 const RING = 2 * Math.PI * 6
-const extensionAt = (name: string): number => {
-  const dot = name.lastIndexOf('.')
-  return dot > 0 ? dot : name.length
-}
-const TAIL_CHARS = 6
-const stemOf = (name: string): string => name.slice(0, extensionAt(name))
-const nameHead = (name: string): string => stemOf(name).slice(0, -TAIL_CHARS)
-const nameTail = (name: string): string => stemOf(name).slice(-TAIL_CHARS)
-const modelTitle = (m: ModelRow): string => `${m.name}\n${m.role} · ${m.size}`
 const compactUses = (uses: string): string => {
   const n = Number(uses.replace(/[^\d.]/g, ''))
   if (!Number.isFinite(n) || n < 1000) return uses
@@ -183,68 +172,48 @@ const compactUses = (uses: string): string => {
         :aria-labelledby="`${id}-models`"
         data-tpl-m3-models
       >
-        <h3
-          class="mar-tpl3-group-head is-toggle"
+        <MarModelsHeader
+          v-model:open="modelsOpen"
+          :count="models.length"
+          :label-id="`${id}-models`"
+          :controls="`${id}-model-rows`"
           data-tpl-m3-models-head
-          @click="modelsOpen = !modelsOpen"
         >
-          <button
-            type="button"
-            class="mar-tpl3-toggle"
-            :aria-expanded="modelsOpen"
-            :aria-controls="`${id}-model-rows`"
-            data-tpl-m3-models-toggle
-          >
-            <span :id="`${id}-models`" class="mar-tpl3-label">Models</span>
-            <span class="mar-tpl3-count">{{ models.length }}</span>
-            <span class="mar-tpl3-sum" data-tpl-m3-models-sum>
-              <CloudCheck v-if="allCloud" :size="14" class="mar-tpl3-ok" />
-              <CircleCheck v-else-if="allInstalled" :size="14" class="mar-tpl3-ok" />
-              <span v-if="modelsState">{{ modelsState }}</span>
-              <i v-if="modelsState" aria-hidden="true" />
-              <span>{{ total }}</span>
-            </span>
-          </button>
-          <button
-            v-if="missing > 1"
-            type="button"
-            class="mar-tpl3-action"
-            data-tpl-m3-download-all
-            @click.stop="emit('downloadAll')"
-          >
-            Download all
-          </button>
-          <ChevronDown
-            :size="14"
-            class="mar-tpl3-chev"
-            :class="modelsOpen && 'is-open'"
-            aria-hidden="true"
-          />
-        </h3>
+          <template #summary>
+            <Check v-if="allCloud || allInstalled" :size="14" class="mar-tpl3-ok" />
+            <span v-if="modelsState">{{ modelsState }}</span>
+            <i v-if="modelsState" aria-hidden="true" />
+            <span>{{ total }}</span>
+          </template>
+          <template v-if="missing > 1" #actions>
+            <button
+              type="button"
+              class="mar-tpl3-action"
+              data-tpl-m3-download-all
+              @click="emit('downloadAll')"
+            >
+              Download all
+            </button>
+          </template>
+        </MarModelsHeader>
         <ul v-show="modelsOpen" :id="`${id}-model-rows`" class="mar-tpl3-rows">
-          <li
+          <MarModelRow
             v-for="m in models"
             :key="m.name"
-            class="mar-tpl3-row is-model"
+            :filename="m.name"
+            :type="m.type"
+            :size="m.size"
+            :used-by="m.usedBy"
             :data-mark="m.mark"
             data-tpl-m3-model
           >
-            <span class="mar-tpl3-tile"><ComfyModel :size="16" /></span>
-            <span class="mar-tpl3-text">
-              <span class="mar-tpl3-file" :title="modelTitle(m)"
-                ><span class="mar-tpl3-file-head">{{ nameHead(m.name) }}</span
-                ><span class="mar-tpl3-file-tail">{{ nameTail(m.name) }}</span></span
-              >
-              <span class="mar-tpl3-sub" :title="m.role">{{ m.role }}</span>
-            </span>
-            <span class="mar-tpl3-size">{{ m.size }}</span>
             <span
               v-if="m.mark === 'installed'"
               class="mar-tpl3-mark is-ok"
               role="img"
               :aria-label="MARK_TITLE.installed"
               :title="MARK_TITLE.installed"
-              ><CircleCheck :size="15"
+              ><Check :size="16"
             /></span>
             <span
               v-else-if="m.mark === 'cloud'"
@@ -252,7 +221,7 @@ const compactUses = (uses: string): string => {
               role="img"
               :aria-label="MARK_TITLE.cloud"
               :title="MARK_TITLE.cloud"
-              ><CloudCheck :size="15"
+              ><Check :size="16"
             /></span>
             <span
               v-else-if="m.mark === 'downloading'"
@@ -285,7 +254,7 @@ const compactUses = (uses: string): string => {
               </button>
             </Tooltip>
             <span v-else class="mar-tpl3-mark" />
-          </li>
+          </MarModelRow>
         </ul>
       </section>
       <section v-else-if="partner" class="mar-tpl3-group mar-tpl3-card" data-tpl-m3-models>
@@ -305,7 +274,7 @@ const compactUses = (uses: string): string => {
         </h3>
         <ul class="mar-tpl3-rows">
           <li v-for="x in inputs" :key="x.key" class="mar-tpl3-row is-input">
-            <span class="mar-tpl3-tile" :class="x.pic && 'has-pic'">
+            <span class="mar-tpl3-glyph" :class="x.pic && 'has-pic'">
               <img v-if="x.pic" :src="x.pic" alt="" loading="lazy" draggable="false" />
               <component :is="INPUT_ICONS[x.kind]" v-else :size="16" />
             </span>
@@ -325,26 +294,25 @@ const compactUses = (uses: string): string => {
         <h3 class="mar-tpl3-group-head">
           <span :id="`${id}-details`" class="mar-tpl3-label">Details</span>
         </h3>
-        <ul class="mar-tpl3-rows">
-          <li class="mar-tpl3-row is-fact">
-            <span class="mar-tpl3-glyph"><Scale :size="16" /></span>
-            <span class="mar-tpl3-fact-label">License</span>
-            <span class="mar-tpl3-fact-value">{{ info.license }}</span>
-          </li>
-          <li v-if="info.tutorial" class="mar-tpl3-row is-fact">
-            <span class="mar-tpl3-glyph"><BookOpen :size="16" /></span>
-            <span class="mar-tpl3-fact-label">Tutorial</span>
-            <span class="mar-tpl3-fact-value"
-              ><a
+        <dl class="mar-tpl3-kv">
+          <div>
+            <dt>License</dt>
+            <dd :title="info.license">{{ info.license }}</dd>
+          </div>
+          <div v-if="info.tutorial">
+            <dt>Tutorial</dt>
+            <dd>
+              <a
                 class="mar-tpl3-link"
                 :href="info.tutorial"
                 target="_blank"
                 rel="noreferrer"
                 data-tpl-m3-tutorial
-                >Watch<ArrowUpRight :size="13" /></a
-            ></span>
-          </li>
-        </ul>
+                >Watch<ArrowUpRight :size="12"
+              /></a>
+            </dd>
+          </div>
+        </dl>
       </section>
     </div>
 

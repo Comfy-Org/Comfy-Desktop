@@ -15,7 +15,8 @@ export type ModelMark = 'installed' | 'missing' | 'downloading' | 'cloud' | 'non
 export interface ModelRow {
   name: string
   size: string
-  role: string
+  type: string
+  usedBy: string
   mark: ModelMark
   progress: number
 }
@@ -48,16 +49,10 @@ const DIFFUSION: ModelRole = { type: 'Diffusion model', node: 'Load Diffusion Mo
 export const modelRole = (name: string): ModelRole =>
   ROLES.find((r) => r.test.test(name))?.role ?? DIFFUSION
 
-export const modelRoleLine = (name: string): string => {
-  const role = modelRole(name)
-  return `${role.type} · Used by ${role.node}`
+const rowBase = (m: ModelReq): Pick<ModelRow, 'name' | 'size' | 'type' | 'usedBy'> => {
+  const role = modelRole(m.name)
+  return { name: m.name, size: m.size, type: role.type, usedBy: role.node }
 }
-
-const rowBase = (m: ModelReq): Pick<ModelRow, 'name' | 'size' | 'role'> => ({
-  name: m.name,
-  size: m.size,
-  role: modelRoleLine(m.name)
-})
 
 export interface ModelPlace {
   templateId: string
