@@ -185,6 +185,7 @@ export function killProcessTree(proc: ChildProcess | null): Promise<KillResult> 
   if (!proc || !pid) return Promise.resolve({ exited: true, waitMs: 0 })
   const startedAt = monotonicNow()
   const done = (result: KillResult): KillResult => {
+    if (!result.exited) return result
     proc.stdout?.destroy()
     proc.stderr?.destroy()
     return result

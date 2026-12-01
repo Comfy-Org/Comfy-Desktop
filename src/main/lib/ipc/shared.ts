@@ -1435,6 +1435,7 @@ export async function stopRunning(
       session.proc.exitCode === null &&
       session.proc.signalCode === null
     ) {
+      if (_runningSessions.has(installationId)) return false
       _runningSessions.set(installationId, { ...session, stopRequested: true })
       _broadcastToRenderer('instance-started', publicSession(installationId, session))
       sessionLifecycleEvents.emit('changed')

@@ -72,6 +72,7 @@ describe('stopping a build', () => {
   it('keeps a build that did not exit marked running, so nothing that needs it stopped can run', async () => {
     killProcessTree.mockResolvedValue({ exited: false, waitMs: 5_000 })
     addLiveBuild()
+    broadcast.mockClear()
 
     await expect(stopRunning('build-a')).resolves.toBe(false)
 
@@ -116,5 +117,29 @@ describe('stopping a build', () => {
 
     expect(hasRunningSessionForInstallation('build-a')).toBe(false)
     expect(broadcast).toHaveBeenCalledWith('instance-stopped', { installationId: 'build-a' })
+  })
+
+  it('keeps tracking a build that was started again while the stop waited', async () => {
+    addLiveBuild()
+    killProcessTree.mockImplementation(async () => {
+      _addSession('build-a', {
+        proc: {
+          pid: 5151,
+          killed: false,
+          exitCode: null,
+          signalCode: null
+        } as unknown as ChildProcess,
+        port: 8189,
+        url: undefined,
+        mode: 'window',
+        installationName: 'Build A'
+      })
+      return { exited: false, waitMs: 5_000 }
+    })
+
+    await expect(stopRunning('build-a')).resolves.toBe(false)
+
+    expect(_runningSessions.get('build-a')?.proc?.pid).toBe(5151)
+    expect(_runningSessions.get('build-a')?.stopRequested).toBeUndefined()
   })
 })
