@@ -50,7 +50,7 @@ ipcRenderer.on(COMFY_DESKTOP_HOST_CHANNELS.relay, (event) => {
 
 const host: ComfyDesktopHost = {
   version: () => ipcRenderer.invoke(COMFY_DESKTOP_HOST_CHANNELS.version),
-  panelReady: () => ipcRenderer.send(COMFY_DESKTOP_HOST_CHANNELS.panelReady),
+  panelReady: (apiVersion) => ipcRenderer.send(COMFY_DESKTOP_HOST_CHANNELS.panelReady, apiVersion),
   connect: () => {
     shape ??= new Promise((resolve) => {
       resolveShape = resolve

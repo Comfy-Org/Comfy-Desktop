@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   HOSTED_HOME_URL_ENV,
+  apiVersionSupported,
   hostedHomeUrl,
   isAllowedHostedUrl,
+  isSignInUrl,
   refusalFor,
   shouldShowHostedHome
 } from './hostedHomePolicy'
@@ -11,6 +13,7 @@ describe('isAllowedHostedUrl', () => {
   it('admits platform over https, its Vercel previews and loopback over http', () => {
     expect(isAllowedHostedUrl('https://app.comfy.org/workspace/')).toBe(true)
     expect(isAllowedHostedUrl('https://stagingplatform.comfy.org/workspace/')).toBe(true)
+    expect(isAllowedHostedUrl('https://comfy-platform-poc.comfy.org/workspace/')).toBe(true)
     expect(isAllowedHostedUrl('https://platform-42ftuev85-comfyui.vercel.app/workspace/')).toBe(
       true
     )
@@ -57,8 +60,36 @@ describe('refusalFor', () => {
 
 describe('shouldShowHostedHome', () => {
   it('covers the panel once the page said it is ready, until it fails', () => {
-    expect(shouldShowHostedHome({ ready: true, failed: false })).toBe(true)
-    expect(shouldShowHostedHome({ ready: false, failed: false })).toBe(false)
-    expect(shouldShowHostedHome({ ready: true, failed: true })).toBe(false)
+    expect(shouldShowHostedHome({ ready: true, failed: false, signingIn: false })).toBe(true)
+    expect(shouldShowHostedHome({ ready: false, failed: false, signingIn: false })).toBe(false)
+    expect(shouldShowHostedHome({ ready: true, failed: true, signingIn: false })).toBe(false)
+  })
+
+  it('shows the sign-in page while the user signs in', () => {
+    expect(shouldShowHostedHome({ ready: false, failed: false, signingIn: true })).toBe(true)
+    expect(shouldShowHostedHome({ ready: false, failed: true, signingIn: true })).toBe(false)
+  })
+})
+
+describe('isSignInUrl', () => {
+  it('admits Cloudflare Access and Google sign-in over https only', () => {
+    expect(isSignInUrl('https://comfyorg.cloudflareaccess.com/cdn-cgi/access/login/x')).toBe(true)
+    expect(isSignInUrl('https://accounts.google.com/o/oauth2/v2/auth')).toBe(true)
+    expect(isSignInUrl('http://accounts.google.com/')).toBe(false)
+    expect(isSignInUrl('https://cloudflareaccess.com.evil.example/')).toBe(false)
+    expect(isSignInUrl('https://evil.example/accounts.google.com')).toBe(false)
+    expect(isSignInUrl('not a url')).toBe(false)
+  })
+})
+
+describe('apiVersionSupported', () => {
+  it('accepts versions up to the one Desktop supports, and a page that reports none as 1', () => {
+    expect(apiVersionSupported(undefined, 1)).toBe(true)
+    expect(apiVersionSupported(1, 1)).toBe(true)
+    expect(apiVersionSupported(1, 2)).toBe(true)
+    expect(apiVersionSupported(2, 1)).toBe(false)
+    expect(apiVersionSupported(0, 1)).toBe(false)
+    expect(apiVersionSupported(1.5, 2)).toBe(false)
+    expect(apiVersionSupported('1', 1)).toBe(false)
   })
 })

@@ -3,12 +3,17 @@ import type { IpcMainEvent, IpcMainInvokeEvent, Rectangle, WebContentsView } fro
 import path from 'path'
 import { tryOpenExternalUrl } from '../lib/openExternal'
 import { createWebContentsView } from '../lib/webContentsViewLifetime'
-import { COMFY_DESKTOP_HOST_CHANNELS } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopHost'
+import {
+  COMFY_DESKTOP_HOST_CHANNELS,
+  PRE_COMFYUI_API_VERSION
+} from '@comfyorg/desktop-host-contract/src/types/comfyDesktopHost'
 import type { ComfyWindowEntry } from './registry'
 import {
   HOSTED_HOME_PARTITION,
   HOSTED_HOME_READY_DEADLINE_MS,
+  apiVersionSupported,
   hostedHomeUrl,
+  isSignInUrl,
   originOf,
   refusalFor,
   shouldShowHostedHome
@@ -21,6 +26,7 @@ interface HostedHome {
   origin: string
   ready: boolean
   failed: boolean
+  signingIn: boolean
   deadline: ReturnType<typeof setTimeout> | undefined
 }
 
@@ -35,6 +41,24 @@ function markFailed(entry: ComfyWindowEntry, hosted: HostedHome): void {
   hosted.failed = true
   if (hosted.deadline) clearTimeout(hosted.deadline)
   hosted.deadline = undefined
+  if (!entry.window.isDestroyed()) entry.layoutViews()
+}
+
+function startDeadline(entry: ComfyWindowEntry, hosted: HostedHome): void {
+  if (hosted.deadline) clearTimeout(hosted.deadline)
+  startDeadline(entry, hosted)
+}
+
+function followSignIn(entry: ComfyWindowEntry, hosted: HostedHome, url: string): void {
+  const signingIn = isSignInUrl(url)
+  if (signingIn === hosted.signingIn || hosted.failed) return
+  hosted.signingIn = signingIn
+  if (signingIn) {
+    if (hosted.deadline) clearTimeout(hosted.deadline)
+    hosted.deadline = undefined
+  } else if (!hosted.ready) {
+    startDeadline(entry, hosted)
+  }
   if (!entry.window.isDestroyed()) entry.layoutViews()
 }
 
@@ -68,6 +92,7 @@ export function attachHostedHome(entry: ComfyWindowEntry, url: string): void {
     origin,
     ready: false,
     failed: false,
+    signingIn: false,
     deadline: undefined
   }
   hostedHomes.set(entry, hosted)
@@ -81,12 +106,13 @@ export function attachHostedHome(entry: ComfyWindowEntry, url: string): void {
     if (!entry.window.isDestroyed()) entry.layoutViews()
   })
   view.webContents.on('did-finish-load', () => connectRelay(entry, hosted))
+  view.webContents.on('did-navigate', (_event, target) => followSignIn(entry, hosted, target))
   view.webContents.setWindowOpenHandler(({ url: target }) => {
     if (target.startsWith('https://')) void tryOpenExternalUrl(target)
     return { action: 'deny' }
   })
   view.webContents.on('will-navigate', (event, target) => {
-    if (originOf(target) !== origin) event.preventDefault()
+    if (originOf(target) !== origin && !isSignInUrl(target)) event.preventDefault()
   })
   void view.webContents.loadURL(url).catch(() => {})
 }
@@ -108,7 +134,12 @@ export function layoutHostedHome(entry: ComfyWindowEntry, bodyRect: Rectangle | 
   const hosted = hostedHomes.get(entry)
   if (!hosted || hosted.view.webContents.isDestroyed()) return
   const show =
-    bodyRect !== null && shouldShowHostedHome({ ready: hosted.ready, failed: hosted.failed })
+    bodyRect !== null &&
+    shouldShowHostedHome({
+      ready: hosted.ready,
+      failed: hosted.failed,
+      signingIn: hosted.signingIn
+    })
   if (show && bodyRect) {
     hosted.view.setBounds(bodyRect)
     hosted.view.setVisible(true)
@@ -144,9 +175,14 @@ export function registerHostedHomeIpc(): void {
     return app.getVersion()
   })
 
-  ipcMain.on(COMFY_DESKTOP_HOST_CHANNELS.panelReady, (event) => {
+  ipcMain.on(COMFY_DESKTOP_HOST_CHANNELS.panelReady, (event, apiVersion: unknown) => {
     const found = admitted(event)
     if (!found || found.hosted.failed) return
+    if (!apiVersionSupported(apiVersion, PRE_COMFYUI_API_VERSION)) {
+      markFailed(found.entry, found.hosted)
+      return
+    }
+    found.hosted.signingIn = false
     found.hosted.ready = true
     if (found.hosted.deadline) clearTimeout(found.hosted.deadline)
     found.hosted.deadline = undefined

@@ -222,3 +222,23 @@ test('offline with no cache, the native panel still shows @macos', async () => {
   expect(await hostedVisible(handle!.application)).toBe(false)
   await shot('05-offline-native-fallback')
 })
+
+test('a hosted page that needs a newer API leaves the built-in shell in place @macos', async () => {
+  await handle?.cleanup()
+  handle = null
+  await rm(path.join(userDataDir, 'Partitions', 'pre-comfyui'), { recursive: true, force: true })
+  const tooNew = await mkdtemp(path.join(os.tmpdir(), 'comfy-pre-comfyui-too-new-'))
+  await writeFile(
+    path.join(tooNew, 'index.html'),
+    `<!doctype html><title>too new</title><script>window.comfyDesktopHost.panelReady(99)</script>`
+  )
+  await serve(tooNew)
+  await launch()
+  const panel = panelPage(handle!.application)
+  await panel.waitForSelector('[data-testid="home-view"]', { timeout: 30_000 })
+  await new Promise((resolve) => setTimeout(resolve, 4_000))
+  expect(await hostedVisible(handle!.application)).toBe(false)
+  await shot('06-api-too-new-built-in-shell')
+  await stopServing()
+  await rm(tooNew, { recursive: true, force: true })
+})

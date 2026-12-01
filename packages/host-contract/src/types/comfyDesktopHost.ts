@@ -26,7 +26,7 @@ export type ComfyDesktopRelayReply =
 
 export interface ComfyDesktopHost {
   version(): Promise<string>
-  panelReady(): void
+  panelReady(apiVersion?: number): void
   connect(): Promise<ComfyDesktopRelayShape>
   call(name: string, args: unknown[]): Promise<unknown>
   subscribe(name: string, listener: (...args: unknown[]) => void): number
