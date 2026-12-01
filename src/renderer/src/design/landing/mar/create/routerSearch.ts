@@ -354,6 +354,24 @@ function intentApps(intent: Intent): RouterHit[] {
 
 const agentFallsBack = (): boolean => agentEntry.id !== 'canvas'
 
+/** Simon's engine searches by meaning and is never empty: the closest templates, scored low. */
+const NEAREST_BASE = 10
+const NEAREST_PER_WORD = 15
+const NEAREST_MAX = 60
+
+function nearestTemplates(q: Parsed): RouterHit[] {
+  const stems = q.tokens.filter((t) => t.length >= 3).map((t) => t.slice(0, 4))
+  return hubCatalog()
+    .map((w) => {
+      const text = `${w.title} ${w.useCase} ${w.family} ${w.description}`.toLowerCase()
+      const shared = stems.filter((s) => text.includes(s)).length
+      return { w, shared, s: Math.min(NEAREST_MAX, NEAREST_BASE + shared * NEAREST_PER_WORD) }
+    })
+    .sort((a, b) => b.shared - a.shared || b.w.usage - a.w.usage)
+    .slice(0, TEMPLATE_CAP)
+    .map(({ w, s }) => templateHit(w, s))
+}
+
 const uniqueBy = (hits: RouterHit[]): RouterHit[] => {
   const seen = new Set<string>()
   return hits.filter((h) => !seen.has(h.id) && !!seen.add(h.id))
@@ -379,13 +397,16 @@ export function route(raw: string): RouterAnswer {
   else if (prompt && fromIntent[0]) best = { kind: 'prompt', hit: fromIntent[0] }
 
   const pickedId = best?.hit.id
-  const templates = uniqueBy([...fromIntent, ...named])
-    .filter((h) => h.id !== pickedId)
-    .slice(0, TEMPLATE_CAP)
+  const simon = simonOn()
+  const found = uniqueBy([...fromIntent, ...named])
   const apps = uniqueBy([...namedApps, ...appsFromIntent])
     .filter((h) => h.id !== pickedId)
     .slice(0, APP_CAP)
   const workflows = ownWorkflows(raw).filter((f) => lexical(q, f.name, '') > 0)
+  const empty = !best && !found.length && !apps.length && !workflows.length
+  const templates = (simon && empty ? nearestTemplates(q) : found)
+    .filter((h) => h.id !== pickedId)
+    .slice(0, TEMPLATE_CAP)
   const matched = !!best || !!templates.length || !!apps.length || !!workflows.length
   return {
     query: q.raw,
@@ -393,7 +414,8 @@ export function route(raw: string): RouterAnswer {
     workflows,
     templates,
     apps,
-    agent: !matched && agentFallsBack(),
+    // Simon's tweak: the agent is always offered, as the last row.
+    agent: (simon || !matched) && agentFallsBack(),
     task: intent?.task ?? null
   }
 }

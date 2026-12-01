@@ -4,7 +4,7 @@ import { ChevronRight, LayoutGrid, Plus, Search } from 'lucide-vue-next'
 import { AgentChat } from '../../icons/agentChat'
 import WorkflowCover from '../../brand/WorkflowCover.vue'
 import { hitMeta, routeLine, type RouterAnswer, type RouterHit } from '../routerSearch'
-import { kindTagged, type HomeRow } from '../homeSearch'
+import { groupOf, kindTagged, type HomeRow } from '../homeSearch'
 import { simonMeta, simonOn } from '../simonSearch'
 
 const {
@@ -25,10 +25,22 @@ const emit = defineEmits<{ pick: [index: number]; hover: [index: number] }>()
 
 const scroller = ref<HTMLElement>()
 const optionId = (i: number): string => `${listId}-${i}`
-const listed = computed(() =>
-  rows.map((row, i) => ({ row, i })).filter(({ row }) => row.kind !== 'all')
-)
 const allIndex = computed(() => rows.findIndex((r) => r.kind === 'all'))
+/** Simon's tweak puts the agent after See all results, as the last row. */
+const agentLast = computed(() => {
+  const i = rows.findIndex((r) => r.kind === 'agent')
+  return allIndex.value >= 0 && i > allIndex.value ? i : -1
+})
+const listed = computed(() =>
+  rows
+    .map((row, i) => ({ row, i }))
+    .filter(({ row, i }) => row.kind !== 'all' && i !== agentLast.value)
+    .map((entry, n, all) => {
+      const group = simonOn() ? groupOf(entry.row) : null
+      const before = n > 0 ? groupOf(all[n - 1]!.row) : null
+      return { ...entry, head: group && group !== before ? group : null }
+    })
+)
 const tagged = computed(() => kindTagged(rows))
 const KIND_TAG = { template: 'Template', app: 'App' } as const
 
@@ -66,82 +78,87 @@ watch(
       <span class="hsd-spin" aria-hidden="true" />Finding templates…
     </div>
     <div v-else :id="listId" role="listbox" aria-label="Search results" class="hsd-list">
-      <div ref="scroller" class="hsd-scroll">
+      <div ref="scroller" class="hsd-scroll" :class="simonOn() && 'is-grouped'">
         <p v-if="rows[0]?.kind === 'blank'" class="hsd-none">
           Nothing matches “{{ answer.query }}”
         </p>
-        <div
-          v-for="{ row, i } in listed"
-          :id="optionId(i)"
-          :key="row.id"
-          role="option"
-          :aria-selected="active === i"
-          class="hsd-row"
-          :class="[active === i && 'is-at', `is-${row.kind}`]"
-          @pointermove="onPointer($event, i)"
-          @click="emit('pick', i)"
-        >
-          <template v-if="hitOf(row)">
-            <span class="hsd-pic">
-              <img v-if="hitOf(row)!.image" :src="hitOf(row)!.image" alt="" />
-              <WorkflowCover v-else :name="hitOf(row)!.name" />
-            </span>
-            <span class="hsd-text">
-              <span class="hsd-name">
-                <span v-if="row.kind === 'best'" class="hsd-why">{{ routeLine(row.route) }}</span>
-                <span class="hsd-title">{{ hitOf(row)!.name }}</span>
-                <span v-if="tagged.has(hitOf(row)!.id)" class="hsd-tag">{{
-                  KIND_TAG[hitOf(row)!.kind]
-                }}</span>
+        <template v-for="{ row, i, head } in listed" :key="row.id">
+          <p v-if="head" class="hsd-group" aria-hidden="true">{{ head }}</p>
+          <div
+            :id="optionId(i)"
+            role="option"
+            :aria-selected="active === i"
+            class="hsd-row"
+            :class="[active === i && 'is-at', `is-${row.kind}`]"
+            @pointermove="onPointer($event, i)"
+            @click="emit('pick', i)"
+          >
+            <template v-if="hitOf(row)">
+              <span class="hsd-pic">
+                <img v-if="hitOf(row)!.image" :src="hitOf(row)!.image" alt="" />
+                <WorkflowCover v-else :name="hitOf(row)!.name" />
               </span>
-              <span v-if="simonOn()" class="hsd-does hsd-simon">
-                <span class="hsd-line">{{ simonMeta(hitOf(row)!).line }}</span>
-                <span v-if="simonMeta(hitOf(row)!).partner" class="hsd-partner">Partner</span>
-                <span v-if="simonMeta(hitOf(row)!).signIn" class="hsd-signin">Sign in to use</span>
+              <span class="hsd-text">
+                <span class="hsd-name">
+                  <span v-if="row.kind === 'best'" class="hsd-why">{{ routeLine(row.route) }}</span>
+                  <span class="hsd-title">{{ hitOf(row)!.name }}</span>
+                  <span v-if="tagged.has(hitOf(row)!.id)" class="hsd-tag">{{
+                    KIND_TAG[hitOf(row)!.kind]
+                  }}</span>
+                </span>
+                <span v-if="simonOn()" class="hsd-does hsd-simon">
+                  <span class="hsd-line">{{ simonMeta(hitOf(row)!).line }}</span>
+                  <span v-if="simonMeta(hitOf(row)!).partner" class="hsd-partner">Partner</span>
+                  <span v-if="simonMeta(hitOf(row)!).signIn" class="hsd-signin"
+                    >Sign in to use</span
+                  >
+                </span>
+                <span v-else class="hsd-does">{{ hitMeta(hitOf(row)!, answer) }}</span>
               </span>
-              <span v-else class="hsd-does">{{ hitMeta(hitOf(row)!, answer) }}</span>
-            </span>
-            <span
-              v-if="simonOn() && simonMeta(hitOf(row)!).match && active !== i"
-              class="hsd-match"
-              >{{ simonMeta(hitOf(row)!).match }}</span
-            >
-          </template>
-          <template v-else-if="row.kind === 'found'">
-            <span class="hsd-pic">
-              <img v-if="row.found.image" :src="row.found.image" alt="" />
-              <WorkflowCover v-else :name="row.found.name" />
-            </span>
-            <span class="hsd-text">
-              <span class="hsd-name"
-                ><span class="hsd-title">{{ row.found.name }}</span></span
+              <span
+                v-if="simonOn() && simonMeta(hitOf(row)!).match && active !== i"
+                class="hsd-match"
+                >{{ simonMeta(hitOf(row)!).match }}</span
               >
-              <span class="hsd-does">{{ row.found.meta }}</span>
-            </span>
-          </template>
-          <template v-else-if="row.kind === 'agent'">
-            <span class="hsd-pic hsd-glyph"><AgentChat :size="16" /></span>
-            <span class="hsd-text">
-              <span class="hsd-name">
-                <span class="hsd-why">Ask the agent</span>
-                <span class="hsd-title">“{{ answer.query }}”</span>
+            </template>
+            <template v-else-if="row.kind === 'found'">
+              <span class="hsd-pic">
+                <img v-if="row.found.image" :src="row.found.image" alt="" />
+                <WorkflowCover v-else :name="row.found.name" />
               </span>
-            </span>
-          </template>
-          <template v-else-if="row.kind === 'blank'">
-            <span class="hsd-pic hsd-glyph"><Plus :size="16" /></span>
-            <span class="hsd-text">
-              <span class="hsd-name"><span class="hsd-title">Start with a blank canvas</span></span>
-            </span>
-          </template>
-          <template v-else-if="row.kind === 'browse'">
-            <span class="hsd-pic hsd-glyph"><LayoutGrid :size="16" /></span>
-            <span class="hsd-text">
-              <span class="hsd-name"><span class="hsd-title">Browse all templates</span></span>
-            </span>
-          </template>
-          <kbd v-if="active === i" class="hsd-key" aria-hidden="true">↵</kbd>
-        </div>
+              <span class="hsd-text">
+                <span class="hsd-name"
+                  ><span class="hsd-title">{{ row.found.name }}</span></span
+                >
+                <span class="hsd-does">{{ row.found.meta }}</span>
+              </span>
+            </template>
+            <template v-else-if="row.kind === 'agent'">
+              <span class="hsd-pic hsd-glyph"><AgentChat :size="16" /></span>
+              <span class="hsd-text">
+                <span class="hsd-name">
+                  <span class="hsd-why">Ask the agent</span>
+                  <span class="hsd-title">“{{ answer.query }}”</span>
+                </span>
+              </span>
+            </template>
+            <template v-else-if="row.kind === 'blank'">
+              <span class="hsd-pic hsd-glyph"><Plus :size="16" /></span>
+              <span class="hsd-text">
+                <span class="hsd-name"
+                  ><span class="hsd-title">Start with a blank canvas</span></span
+                >
+              </span>
+            </template>
+            <template v-else-if="row.kind === 'browse'">
+              <span class="hsd-pic hsd-glyph"><LayoutGrid :size="16" /></span>
+              <span class="hsd-text">
+                <span class="hsd-name"><span class="hsd-title">Browse all templates</span></span>
+              </span>
+            </template>
+            <kbd v-if="active === i" class="hsd-key" aria-hidden="true">↵</kbd>
+          </div>
+        </template>
       </div>
       <div v-if="allIndex >= 0" class="hsd-sep" role="separator" />
       <div
@@ -159,6 +176,23 @@ watch(
           >See all results<ChevronRight :size="14" aria-hidden="true"
         /></span>
         <kbd v-if="active === allIndex" class="hsd-key" aria-hidden="true">↵</kbd>
+      </div>
+      <div
+        v-if="agentLast >= 0"
+        :id="optionId(agentLast)"
+        role="option"
+        :aria-selected="active === agentLast"
+        class="hsd-all"
+        :class="active === agentLast && 'is-at'"
+        @pointermove="onPointer($event, agentLast)"
+        @click="emit('pick', agentLast)"
+      >
+        <span class="hsd-pic hsd-glyph hsd-ghost"><AgentChat :size="15" /></span>
+        <span class="hsd-name">
+          <span class="hsd-why">Ask the agent</span>
+          <span class="hsd-title">“{{ answer.query }}”</span>
+        </span>
+        <kbd v-if="active === agentLast" class="hsd-key" aria-hidden="true">↵</kbd>
       </div>
     </div>
   </div>
@@ -339,6 +373,23 @@ watch(
 :root .proto-ui.proto-ui.proto-ui .hsd-all.is-at,
 :root .proto-ui.proto-ui.proto-ui .hsd-all.is-at .hsd-ghost {
   color: var(--color-base-foreground);
+}
+:root .proto-ui.proto-ui.proto-ui .hsd-scroll.is-grouped {
+  max-height: 440px;
+}
+:root .proto-ui.proto-ui.proto-ui .hsd-group {
+  margin: 8px 0 2px;
+  padding: 0 9px;
+  color: var(--color-subtle-foreground);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  line-height: 16px;
+  text-transform: uppercase;
+}
+:root .proto-ui.proto-ui.proto-ui .hsd-row.is-best + .hsd-group,
+:root .proto-ui.proto-ui.proto-ui .hsd-scroll > .hsd-group:first-child {
+  margin-top: 6px;
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-simon {
   display: flex;
