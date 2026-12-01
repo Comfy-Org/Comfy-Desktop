@@ -15,9 +15,7 @@ vi.mock('@typeform/embed', () => ({ createWidget: createFeedbackWidget }))
 
 const catalogWorkflows = vi.hoisted(() => ({ enabled: true }))
 vi.mock('../../../shared/catalogWorkflows', () => ({
-  get CATALOG_WORKFLOWS_ENABLED() {
-    return catalogWorkflows.enabled
-  }
+  catalogWorkflowsEnabled: () => catalogWorkflows.enabled
 }))
 beforeEach(() => {
   catalogWorkflows.enabled = true

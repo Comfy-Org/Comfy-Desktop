@@ -1,4 +1,5 @@
 import { modelKey } from '../panel/workflowTargets'
+import { catalogWorkflowsEnabled } from '../../../shared/catalogWorkflows'
 import type { ElectronApi } from '../types/ipc'
 import type { BridgeSeed, FakeBridge } from './fakeBridge'
 import {
@@ -31,6 +32,7 @@ export interface PreviewScenario {
   ready: string
   seed(machine: PreviewMachine): BridgeSeed
   arrange?(stage: PreviewStage): Promise<void>
+  needsCatalogWorkflows?: boolean
 }
 
 const FIRST_USE: BridgeSeed = { settings: { firstUseCompleted: false } }
@@ -262,7 +264,7 @@ async function openWorkflowPage(stage: PreviewStage): Promise<void> {
   await stage.see('[data-testid="workflow-needs-state"]')
 }
 
-export const SCENARIOS: PreviewScenario[] = [
+const ALL_SCENARIOS: PreviewScenario[] = [
   {
     id: 'first-use',
     title: 'First launch: Set up',
@@ -382,6 +384,7 @@ export const SCENARIOS: PreviewScenario[] = [
   },
   {
     id: 'explore-workflows',
+    needsCatalogWorkflows: true,
     title: 'Workflows',
     ready: '[data-testid="workflows-grid"]',
     seed: exploreSeed,
@@ -389,6 +392,7 @@ export const SCENARIOS: PreviewScenario[] = [
   },
   {
     id: 'explore-workflow-filters',
+    needsCatalogWorkflows: true,
     title: 'Workflows, filters open',
     ready: '[data-testid="explore-filter-useCase"]',
     seed: exploreSeed,
@@ -399,6 +403,7 @@ export const SCENARIOS: PreviewScenario[] = [
   },
   {
     id: 'workflow-page',
+    needsCatalogWorkflows: true,
     title: 'Workflow page',
     ready: '[data-testid="catalog-workflow-action"]',
     seed: exploreSeed,
@@ -406,6 +411,7 @@ export const SCENARIOS: PreviewScenario[] = [
   },
   {
     id: 'workflow-page-graph',
+    needsCatalogWorkflows: true,
     title: 'Workflow page: graph',
     ready: '[data-testid="workflow-graph-node"]',
     seed: exploreSeed,
@@ -416,6 +422,7 @@ export const SCENARIOS: PreviewScenario[] = [
   },
   {
     id: 'workflow-page-download',
+    needsCatalogWorkflows: true,
     title: 'Workflow page: models to download',
     ready: '[data-testid="catalog-workflow-note"]',
     seed: exploreSeed,
@@ -428,6 +435,7 @@ export const SCENARIOS: PreviewScenario[] = [
   },
   {
     id: 'workflow-page-downloading',
+    needsCatalogWorkflows: true,
     title: 'Workflow page: downloading models',
     ready: '[data-testid="catalog-workflow-progress"]',
     seed: exploreSeed,
@@ -549,6 +557,10 @@ export const SCENARIOS: PreviewScenario[] = [
     })
   }
 ]
+
+export const SCENARIOS = ALL_SCENARIOS.filter(
+  (scenario) => !scenario.needsCatalogWorkflows || catalogWorkflowsEnabled()
+)
 
 export function findScenario(id: string | null): PreviewScenario | undefined {
   return SCENARIOS.find((scenario) => scenario.id === id)

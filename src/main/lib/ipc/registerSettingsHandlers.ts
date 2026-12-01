@@ -19,7 +19,7 @@ import { acknowledgeBetaActivationNotice, peekBetaActivationNotice } from '../be
 import { recordIpcInvocation } from '../e2eOverrides'
 import type { SettingsSection } from '../../../types/ipc'
 import { isShownDashboardPage } from '../../../shared/dashboardPages'
-import { CATALOG_WORKFLOWS_ENABLED } from '../../../shared/catalogWorkflows'
+import { catalogWorkflowsEnabled } from '../../../shared/catalogWorkflows'
 
 export function buildSettingsSections(): SettingsSection[] {
   const s = settings.getAll()
@@ -53,7 +53,7 @@ export function buildSettingsSections(): SettingsSection[] {
           options: [
             { value: 'home', label: i18n.t('sidebar.home') },
             { value: 'chooser', label: i18n.t('sidebar.builds') },
-            ...(CATALOG_WORKFLOWS_ENABLED
+            ...(catalogWorkflowsEnabled()
               ? [{ value: 'workflows', label: i18n.t('sidebar.workflows') }]
               : []),
             { value: 'apps', label: i18n.t('sidebar.apps') },

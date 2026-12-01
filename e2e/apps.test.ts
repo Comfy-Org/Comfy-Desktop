@@ -7,7 +7,7 @@ import { expect, test, type ElectronApplication } from '@playwright/test'
 import { launchApp, type AppContext } from './launchApp'
 import { WebContentsPage } from './support/cdpPages'
 import { getShellOpenExternalCalls } from './support/devHooks'
-import { CATALOG_WORKFLOWS_ENABLED } from '../src/shared/catalogWorkflows'
+import { catalogWorkflowsEnabled } from '../src/shared/catalogWorkflows'
 import { claimsOf, FakeCloud, reply, type BearerClaims } from './support/fakeCloud'
 
 const SIDEBAR_APPS = '[data-testid="app-sidebar-apps"]'
@@ -448,7 +448,7 @@ test("Home shows the website's apps, and the one in front opens inside Desktop, 
 })
 
 test('Signed out, See all workflows on Home opens the full catalog, and a workflow logs in and loads into Comfy Cloud @macos @windows @linux', async () => {
-  test.skip(!CATALOG_WORKFLOWS_ENABLED, 'catalog workflows are turned off')
+  test.skip(!catalogWorkflowsEnabled(), 'catalog workflows are turned off')
   expect(await cutoutPage().click('#back')).toBe(true)
   await ctx.panel.waitForVisible(SIDEBAR_HOME)
   expect(await ctx.panel.click(SIDEBAR_HOME)).toBe(true)

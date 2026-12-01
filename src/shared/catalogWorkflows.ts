@@ -1,1 +1,3 @@
-export const CATALOG_WORKFLOWS_ENABLED = false
+export function catalogWorkflowsEnabled(): boolean {
+  return false
+}

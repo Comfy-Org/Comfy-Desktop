@@ -17,9 +17,7 @@ import type { CreditBalanceState, DashboardPage, Installation } from '../types/i
 
 const catalogWorkflows = vi.hoisted(() => ({ enabled: true }))
 vi.mock('../../../shared/catalogWorkflows', () => ({
-  get CATALOG_WORKFLOWS_ENABLED() {
-    return catalogWorkflows.enabled
-  }
+  catalogWorkflowsEnabled: () => catalogWorkflows.enabled
 }))
 
 function build(over: Partial<Installation> & { id: string; name: string }): Installation {

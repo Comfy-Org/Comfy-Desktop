@@ -1,4 +1,4 @@
-import { CATALOG_WORKFLOWS_ENABLED } from './catalogWorkflows'
+import { catalogWorkflowsEnabled } from './catalogWorkflows'
 
 export const NEW_WINDOW_DASHBOARD_PAGES = [
   'home',
@@ -15,5 +15,5 @@ export function isNewWindowDashboardPage(page: unknown): page is NewWindowDashbo
 }
 
 export function isShownDashboardPage(page: unknown): page is NewWindowDashboardPage {
-  return isNewWindowDashboardPage(page) && (page !== 'workflows' || CATALOG_WORKFLOWS_ENABLED)
+  return isNewWindowDashboardPage(page) && (page !== 'workflows' || catalogWorkflowsEnabled())
 }

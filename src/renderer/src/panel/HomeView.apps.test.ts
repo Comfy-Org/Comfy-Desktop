@@ -8,9 +8,7 @@ import type { AppCard, AppCover, CatalogWorkflow } from '../types/ipc'
 
 const catalogWorkflows = vi.hoisted(() => ({ enabled: true }))
 vi.mock('../../../shared/catalogWorkflows', () => ({
-  get CATALOG_WORKFLOWS_ENABLED() {
-    return catalogWorkflows.enabled
-  }
+  catalogWorkflowsEnabled: () => catalogWorkflows.enabled
 }))
 
 const listApps = vi.fn<() => Promise<AppCard[]>>()

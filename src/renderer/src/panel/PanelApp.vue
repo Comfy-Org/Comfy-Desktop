@@ -31,7 +31,7 @@ import { useInstallationStore } from '../stores/installationStore'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
 import { isInstallationInWorkspace } from '../../../shared/workspaces'
 import { isShownDashboardPage } from '../../../shared/dashboardPages'
-import { CATALOG_WORKFLOWS_ENABLED } from '../../../shared/catalogWorkflows'
+import { catalogWorkflowsEnabled } from '../../../shared/catalogWorkflows'
 import { seedLauncherPrefsFromUrl, useLauncherPrefs } from '../composables/useLauncherPrefs'
 import { useModal } from '../composables/useModal'
 import { useAdoptPromptBridge } from '../composables/useAdoptPromptBridge'
@@ -477,7 +477,7 @@ function viewInAssets(name: string): void {
 }
 
 function handleSidebarNavigate(page: DashboardPage): void {
-  if (page === 'workflows' && !CATALOG_WORKFLOWS_ENABLED) return
+  if (page === 'workflows' && !catalogWorkflowsEnabled()) return
   closeBuildDetails()
   assetsFocusName.value = null
   if (page === 'apps' || page === 'workflows') {

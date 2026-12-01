@@ -41,7 +41,7 @@ import { useSessionStore } from '../stores/sessionStore'
 import { emitTelemetryAction } from '../lib/telemetry'
 import { isInstallationInWorkspace } from '../../../shared/workspaces'
 import { isNewWindowDashboardPage } from '../../../shared/dashboardPages'
-import { CATALOG_WORKFLOWS_ENABLED } from '../../../shared/catalogWorkflows'
+import { catalogWorkflowsEnabled } from '../../../shared/catalogWorkflows'
 import type { NewWindowDashboardPage } from '../../../shared/dashboardPages'
 import type { DashboardPage, Installation } from '../types/ipc'
 
@@ -140,7 +140,7 @@ onBeforeUnmount(() => clearTimeout(unmountBuildRows))
 
 const mainRows = computed<SidebarRow[]>(() => [
   { page: 'home', label: t('sidebar.home'), icon: House },
-  ...(CATALOG_WORKFLOWS_ENABLED
+  ...(catalogWorkflowsEnabled()
     ? [{ page: 'workflows' as const, label: t('sidebar.workflows'), icon: Workflow }]
     : []),
   { page: 'apps', label: t('sidebar.apps'), icon: PanelsTopLeft },
