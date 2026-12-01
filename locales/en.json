@@ -348,6 +348,15 @@
       "tutorial": "Tutorial"
     }
   },
+  "runWhenReady": {
+    "waiting": "Waiting for models to download",
+    "waitingDetail": "{percent}% downloaded. The workflow runs when the download finishes.",
+    "cancel": "Cancel",
+    "ready": "Models downloaded",
+    "readyDetail": "Press Run to run the workflow.",
+    "failed": "Couldn't download the models",
+    "failedDetail": "The workflow didn't run. Check Downloads, then try again."
+  },
   "home": {
     "title": "Welcome. Let's create!",
     "opensWhenReady": "Starting… opens when it's ready",
