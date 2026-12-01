@@ -225,6 +225,9 @@ const note = computed(() => {
   if (!choice) return t('workflowLaunch.noTarget')
   if (choice.state === 'signed-out') return t('workflowLaunch.note.freeCredits')
   if (choice.state === 'offline') return t('workflowLaunch.note.offline')
+  if (choice.state === 'missing' && pending.value && progress.value) {
+    return t('workflowLaunch.note.downloading')
+  }
   if (choice.state === 'missing') {
     return missingBytes.value === null
       ? t(
@@ -243,10 +246,14 @@ const note = computed(() => {
 const progressLabel = computed(() => {
   const current = progress.value
   if (!current || current.totalBytes <= 0) return t('workflowLaunch.action.downloading')
-  return t('workflowLaunch.action.downloadingBytes', {
+  return t('workflowLaunch.action.downloadedOf', {
     done: formatBytes(current.receivedBytes),
     total: formatBytes(current.totalBytes)
   })
+})
+const progressPercentLabel = computed(() => {
+  const current = progress.value
+  return current && current.totalBytes > 0 ? `${Math.floor(progressPercent.value)}%` : ''
 })
 const progressPercent = computed(() => {
   const current = progress.value
@@ -777,9 +784,18 @@ onBeforeUnmount(() => {
                 :style="{ width: `${progressPercent}%` }"
               />
               <span
-                class="relative grid h-full place-items-center text-[13px] font-medium text-[rgb(20_20_20)]"
+                class="relative flex h-full items-center gap-2 pr-10 pl-3 text-[13px] font-medium text-[rgb(20_20_20)]"
               >
-                {{ progressLabel }}
+                <span class="min-w-0 flex-1 truncate" data-testid="catalog-workflow-progress-label">
+                  {{ progressLabel }}
+                </span>
+                <span
+                  v-if="progressPercentLabel"
+                  class="shrink-0 tabular-nums"
+                  data-testid="catalog-workflow-progress-percent"
+                >
+                  {{ progressPercentLabel }}
+                </span>
               </span>
             </div>
             <button

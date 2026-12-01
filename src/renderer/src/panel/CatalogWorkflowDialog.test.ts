@@ -218,8 +218,12 @@ describe('opening a catalog workflow', () => {
       'selected-workspace',
       { downloadMissing: true }
     )
-    expect(dialog.get('[data-testid="catalog-workflow-progress"]').text()).toBe(
-      'Downloading 4.1 GB of 34.0 GB'
+    expect(dialog.get('[data-testid="catalog-workflow-progress-label"]').text()).toBe(
+      '4.1 GB of 34.0 GB'
+    )
+    expect(dialog.get('[data-testid="catalog-workflow-progress-percent"]').text()).toBe('12%')
+    expect(dialog.get('[data-testid="catalog-workflow-note"]').text()).toBe(
+      'Keeps going in Downloads if you close this page.'
     )
 
     finish({ opened: true })
@@ -280,8 +284,12 @@ describe('opening a catalog workflow', () => {
       { downloadMissing: true }
     )
     expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Flux Sandbox')
-    expect(dialog.get('[data-testid="catalog-workflow-progress"]').text()).toBe(
-      'Downloading 4.1 GB of 34.0 GB'
+    expect(dialog.get('[data-testid="catalog-workflow-progress-label"]').text()).toBe(
+      '4.1 GB of 34.0 GB'
+    )
+    expect(dialog.get('[data-testid="catalog-workflow-progress-percent"]').text()).toBe('12%')
+    expect(dialog.get('[data-testid="catalog-workflow-note"]').text()).toBe(
+      'Keeps going in Downloads if you close this page.'
     )
     expect(dialog.find('[data-testid="catalog-workflow-cancel"]').exists()).toBe(true)
   })

@@ -330,10 +330,11 @@
       "openIn": "在 {name} 中打开",
       "launch": "启动 {name}",
       "downloading": "正在下载…",
-      "downloadingBytes": "正在下载 {done} / {total}",
+      "downloadedOf": "{done} / {total}",
       "cancelDownload": "取消下载"
     },
     "note": {
+      "downloading": "关闭此页面后，下载会在“下载”中继续。",
       "freeCredits": "新账号可获得免费积分。",
       "offline": "Comfy Cloud 需要网络连接。",
       "downloadModels": "先下载 {count} 个模型，然后启动 {name}。 | 先下载 {count} 个模型，然后启动 {name}。",

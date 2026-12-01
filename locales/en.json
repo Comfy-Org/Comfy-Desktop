@@ -330,10 +330,11 @@
       "openIn": "Open in {name}",
       "launch": "Launch {name}",
       "downloading": "Downloading…",
-      "downloadingBytes": "Downloading {done} of {total}",
+      "downloadedOf": "{done} of {total}",
       "cancelDownload": "Cancel download"
     },
     "note": {
+      "downloading": "Keeps going in Downloads if you close this page.",
       "freeCredits": "New accounts get free credits.",
       "offline": "Comfy Cloud needs a connection.",
       "downloadModels": "Downloads {count} model once, then launches {name}. | Downloads {count} models once, then launches {name}.",
