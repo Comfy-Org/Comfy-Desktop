@@ -1210,8 +1210,18 @@ function noteDuration(asset: AssetSummary, event: Event): void {
 
 const missingMedia = reactive(new Set<string>())
 
+function cardMediaUrl(asset: AssetSummary): string | null {
+  return cardImage(asset) ?? (asset.kind === 'video' ? asset.previewUrl : null)
+}
+
 function mediaMissing(asset: GalleryAsset): boolean {
-  return missingMedia.has(cardKey(asset))
+  const url = cardMediaUrl(asset)
+  return url !== null && missingMedia.has(url)
+}
+
+function markMediaMissing(asset: GalleryAsset): void {
+  const url = cardMediaUrl(asset)
+  if (url !== null) missingMedia.add(url)
 }
 
 function cardImage(asset: AssetSummary): string | null {
@@ -1698,7 +1708,7 @@ function extensionOf(name: string): string {
                   loading="lazy"
                   class="block size-full transition-transform duration-200 ease-out group-hover:scale-[1.02] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
                   :class="asset.kind === '3d' ? 'object-contain' : 'object-cover'"
-                  @error="missingMedia.add(cardKey(asset))"
+                  @error="markMediaMissing(asset)"
                 />
                 <video
                   v-else-if="asset.previewUrl && asset.kind === 'video' && !mediaMissing(asset)"
@@ -1707,7 +1717,7 @@ function extensionOf(name: string): string {
                   muted
                   class="block size-full object-cover transition-transform duration-200 ease-out group-hover:scale-[1.02] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
                   @loadedmetadata="noteDuration(asset, $event)"
-                  @error="missingMedia.add(cardKey(asset))"
+                  @error="markMediaMissing(asset)"
                 />
                 <span
                   v-else

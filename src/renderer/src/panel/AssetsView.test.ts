@@ -777,6 +777,32 @@ describe('AssetsView', () => {
     expect(wrapper.find('[data-testid="asset-missing-file"]').exists()).toBe(false)
   })
 
+  it('shows the new picture a slow refresh brings, even when the old link fails again first', async () => {
+    const expired = 'data:image/png;base64,expired'
+    const wrapper = await mountAssets([
+      asset('a', 'forest.png', 'image', { previewUrl: expired, thumbnailUrl: expired })
+    ])
+    await vi.waitFor(() =>
+      expect(wrapper.find('[data-testid="asset-missing-file"]').exists()).toBe(true)
+    )
+
+    let answer: (assets: AssetSummary[]) => void = () => {}
+    listLocalAssets.mockReturnValue(new Promise<AssetSummary[]>((resolve) => (answer = resolve)))
+    await wrapper.get('[data-testid="assets-refresh"]').trigger('click')
+    await vi.waitFor(() =>
+      expect(wrapper.find('[data-testid="asset-missing-file"]').exists()).toBe(true)
+    )
+
+    answer([
+      asset('a', 'forest.png', 'image', {
+        previewUrl:
+          'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+      })
+    ])
+    await vi.waitFor(() => expect(wrapper.find('img[alt="forest.png"]').exists()).toBe(true))
+    expect(wrapper.find('[data-testid="asset-missing-file"]').exists()).toBe(false)
+  })
+
   it('keeps an empty page in place while the builds refresh', async () => {
     const wrapper = await mountAssets()
 
