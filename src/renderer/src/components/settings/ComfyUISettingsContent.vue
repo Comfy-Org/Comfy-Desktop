@@ -309,7 +309,10 @@ const showConsoleTab = computed(
     isTabAllowedForCategory('console', installation.value.sourceCategory)
 )
 
-const isCloud = computed(() => installation.value?.sourceCategory === 'cloud')
+const isCloud = computed(() => {
+  const category = installation.value?.sourceCategory
+  return category === 'cloud' || category === 'remote'
+})
 
 function tabHasContent(tab: TabSpec): boolean {
   if (tab.key === 'console') return showConsoleTab.value
