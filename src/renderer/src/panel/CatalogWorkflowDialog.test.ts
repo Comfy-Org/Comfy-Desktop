@@ -11,6 +11,7 @@ import type {
   Installation
 } from '../types/ipc'
 import '../assets/main.css'
+import { useDialogs } from '../composables/useDialogs'
 import CatalogWorkflowDialog from './CatalogWorkflowDialog.vue'
 
 const launchCatalogWorkflow = vi.fn<ElectronApi['launchCatalogWorkflow']>()
@@ -187,6 +188,44 @@ describe('opening a catalog workflow', () => {
       { downloadMissing: false }
     )
     expect(dialog.emitted('close')).toEqual([[]])
+  })
+
+  it('asks before Enter starts a big download, and launches only once confirmed', async () => {
+    const dialogs = useDialogs()
+    const dialog = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+    const pressEnter = () =>
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+
+    pressEnter()
+    await flushPromises()
+    expect(launchCatalogWorkflow).not.toHaveBeenCalled()
+    expect(dialogs.state.kind).toBe('confirm')
+    expect(dialogs.state.confirm.title).toBe('Download 34.0 GB?')
+    pressEnter()
+    dialogs.cancel()
+    await flushPromises()
+    expect(launchCatalogWorkflow).not.toHaveBeenCalled()
+
+    pressEnter()
+    await flushPromises()
+    dialogs.confirmPrimary()
+    await flushPromises()
+    expect(launchCatalogWorkflow).toHaveBeenCalledTimes(1)
+    dialog.unmount()
+  })
+
+  it('starts a big download straight away when the button is clicked', async () => {
+    const dialogs = useDialogs()
+    const dialog = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+
+    expect(dialogs.state.kind).toBe('none')
+    expect(launchCatalogWorkflow).toHaveBeenCalledTimes(1)
+    dialog.unmount()
   })
 
   it('downloads what a build is missing before launching it, showing progress', async () => {

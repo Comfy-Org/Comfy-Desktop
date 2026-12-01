@@ -333,6 +333,12 @@
       "downloadingBytes": "Downloading {done} of {total}",
       "cancelDownload": "Cancel download"
     },
+    "confirmDownload": {
+      "titleModels": "Download {count} model? | Download {count} models?",
+      "title": "Download {size}?",
+      "body": "{name} needs {count} model it doesn't have yet. It downloads once, then {name} launches. | {name} needs {count} models it doesn't have yet. They download once, then {name} launches.",
+      "confirm": "Download and launch"
+    },
     "note": {
       "freeCredits": "New accounts get free credits.",
       "offline": "Comfy Cloud needs a connection.",
