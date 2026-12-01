@@ -124,13 +124,6 @@ export const ENTRIES: TunerEntry[] = [
   },
   { key: 'startAt', label: 'Start at', group: 'global', options: START_AT, available: onDesktop },
   {
-    key: 'titleBar',
-    label: 'Title bar',
-    group: 'global',
-    options: [{ label: 'Breadcrumb' }, { label: 'Tabs' }],
-    available: () => can.value.breadcrumb
-  },
-  {
     key: 'ports',
     label: 'Nav options',
     group: 'global',

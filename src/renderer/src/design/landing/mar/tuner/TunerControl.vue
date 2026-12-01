@@ -68,7 +68,6 @@ import { MAR_USERS, marUser, setUser } from '../userStates/userState'
 import { PAGE_STATES, pageState } from '../pages/pageState'
 import { LOOKS, marLook } from '../looks/looks'
 import { SCENARIOS, dep, scenarioPick, type Scenario } from '../deploy/deployData'
-import { titleTabs, type TitleBarStyle } from '../shell/titleTabs'
 import { HOME_TOUR_MODES, homeTour, replayHomeTour } from '../homeTour/homeTour'
 import { replayOnboarding } from '../setup/replayOnboarding'
 import NavOptionsTuner from '../NavOptionsTuner.vue'
@@ -96,10 +95,6 @@ const deployState = computed({
   get: () => dep.scenario,
   set: (s: Scenario) => (scenarioPick.want = s)
 })
-const TITLE_BARS: { value: TitleBarStyle; label: string }[] = [
-  { value: 'breadcrumb', label: 'Breadcrumb' },
-  { value: 'tabs', label: 'Tabs' }
-]
 const DATA_SOURCES = [
   { value: 'mock', label: 'Mock' },
   { value: 'mine', label: 'Mine' }
@@ -129,12 +124,6 @@ const onOff = (on: boolean): 'on' | 'off' => (on ? 'on' : 'off')
 <template>
   <Seg v-if="k === 'surface'" v-model="surface.id" label="Surface" :options="SURFACE_OPTIONS" />
   <Seg v-else-if="k === 'startAt'" v-model="startAt" label="Start at" :options="START_AT" />
-  <Seg
-    v-else-if="k === 'titleBar'"
-    v-model="titleTabs.style"
-    label="Title bar"
-    :options="TITLE_BARS"
-  />
   <NavOptionsTuner v-else-if="k === 'ports'" />
   <Seg v-else-if="k === 'data'" v-model="dataSource" label="Data" :options="DATA_SOURCES" />
 

@@ -316,8 +316,7 @@ export const CONTENT: Record<string, Content> = {
       'Tabs by default: Home as an icon, the build pill, a short divider, then one tab per open workflow and app.',
       'The pill says where things run; picking a build there switches it, never opens a tab.',
       'A tab is named after its workflow; a new one is “Untitled workflow”, numbered from the second.',
-      'The divider after the pill is the bar’s one line (UI-RULES › No lines).',
-      'Pablo’s breadcrumb is one pick away: Prototype menu › Title bar.'
+      'The divider after the pill is the bar’s one line (UI-RULES › No lines).'
     ]
   },
   sidebar: {

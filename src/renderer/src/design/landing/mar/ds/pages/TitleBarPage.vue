@@ -60,13 +60,6 @@ const STATES: { label: string; state: TitleBarState; force?: string; target?: st
   }
 ]
 
-const BREADCRUMB: Shot[] = [
-  {
-    label: 'Prototype menu › Title bar › Breadcrumb',
-    seed: { 'comfy.design.mar.titleBar.v2': 'breadcrumb' },
-    crop: [0, 0, 1280, 120]
-  }
-]
 const CLOUD: Shot[] = [
   {
     label: 'Comfy Cloud · no build switcher',
@@ -106,11 +99,6 @@ const CLOUD: Shot[] = [
   <Section title="Build switch" note="Opens from the build pill, under it.">
     <Cells :min="560"><Stage id="build-switch" label="open" /></Cells>
   </Section>
-  <ShotsPage
-    title="Breadcrumb"
-    note="Pablo's breadcrumb, one pick away in the Prototype menu."
-    :shots="BREADCRUMB"
-  />
   <ShotsPage
     title="On Comfy Cloud"
     note="There is no build to switch to on Comfy Cloud, so the title bar shows no switcher."
