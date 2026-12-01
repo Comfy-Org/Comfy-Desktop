@@ -127,7 +127,13 @@ const extension = computed(() => {
 const whenMade = computed(() => {
   const { createdAt, imported } = item.value
   if (!createdAt) return imported ? t('assets.detail.imported') : null
-  const date = new Date(createdAt).toLocaleString(locale.value)
+  const date = new Date(createdAt).toLocaleString(locale.value, {
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit'
+  })
   return t(imported ? 'assets.detail.importedAt' : 'assets.detail.createdAt', { date })
 })
 const subtitle = computed(() =>

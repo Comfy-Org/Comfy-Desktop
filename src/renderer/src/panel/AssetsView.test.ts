@@ -1931,6 +1931,17 @@ describe('AssetsView', () => {
 
     const subtitle = shownText(viewer()!.querySelector('[data-testid="output-detail-subtitle"]'))
     expect(subtitle).toMatch(/^Image · Created /)
+    const createdAt = new Date('2026-11-03T08:00:00Z')
+    expect(subtitle, 'the date shows hour and minute, not seconds').toContain(
+      createdAt.toLocaleString('en', {
+        year: 'numeric',
+        month: 'numeric',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit'
+      })
+    )
+    expect(subtitle).not.toMatch(/:\d\d:\d\d/)
     expect(shownText(viewer()!.querySelector('[data-testid="output-detail-facts"]'))).toBe(
       'PNG 960 × 645 3.0 MB'
     )
