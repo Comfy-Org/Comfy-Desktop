@@ -12,7 +12,8 @@ const PLATFORM_HOSTS: ReadonlySet<string> = new Set([
   'app.comfy.org',
   'platform.comfy.org',
   'stagingplatform.comfy.org',
-  'testplatform.comfy.org'
+  'testplatform.comfy.org',
+  'comfy-platform-v1.comfy.org'
 ])
 const PLATFORM_PREVIEW_HOST = /^platform-[a-z0-9-]+-comfyui\.vercel\.app$/
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['127.0.0.1', 'localhost', '[::1]'])

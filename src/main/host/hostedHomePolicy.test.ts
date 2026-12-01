@@ -12,6 +12,7 @@ describe('isAllowedHostedUrl', () => {
   it('admits platform over https, its Vercel previews and loopback over http', () => {
     expect(isAllowedHostedUrl('https://app.comfy.org/workspace/')).toBe(true)
     expect(isAllowedHostedUrl('https://stagingplatform.comfy.org/workspace/')).toBe(true)
+    expect(isAllowedHostedUrl('https://comfy-platform-v1.comfy.org/workspace/')).toBe(true)
     expect(isAllowedHostedUrl('https://platform-42ftuev85-comfyui.vercel.app/workspace/')).toBe(
       true
     )
