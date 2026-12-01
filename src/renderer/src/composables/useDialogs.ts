@@ -34,6 +34,7 @@ export interface ConfirmOpts {
   title: string
   message?: string
   hint?: string
+  note?: string
   confirmLabel?: string
   cancelLabel?: string
   tone?: 'primary' | 'danger'
@@ -42,7 +43,7 @@ export interface ConfirmOpts {
   showCancel?: boolean
   showCloseIcon?: boolean
   messageDetails?: ModalDetailGroup[]
-  restoreDiff?: SnapshotDiffResult | null
+  restoreDiff?: SnapshotDiffResult | null | Promise<SnapshotDiffResult | null>
 }
 
 export type ConfirmResult = 'primary' | 'secondary' | false
@@ -81,6 +82,7 @@ export interface ConfirmState {
   title: string
   message: string
   hint: string
+  note: string
   confirmLabel?: string
   cancelLabel?: string
   tone: 'primary' | 'danger'
@@ -90,6 +92,7 @@ export interface ConfirmState {
   showCloseIcon: boolean
   messageDetails: ModalDetailGroup[]
   restoreDiff: SnapshotDiffResult | null
+  restoreDiffPending: boolean
 }
 
 export interface DialogState {
@@ -134,6 +137,7 @@ const state = reactive<DialogState>({
     title: '',
     message: '',
     hint: '',
+    note: '',
     confirmLabel: undefined,
     cancelLabel: undefined,
     tone: 'primary',
@@ -142,7 +146,8 @@ const state = reactive<DialogState>({
     showCancel: true,
     showCloseIcon: false,
     messageDetails: [],
-    restoreDiff: null
+    restoreDiff: null,
+    restoreDiffPending: false
   },
   resolve: null
 })
@@ -234,6 +239,7 @@ export function useDialogs() {
         title: opts.title,
         message: opts.message ?? '',
         hint: opts.hint ?? '',
+        note: opts.note ?? '',
         confirmLabel: opts.confirmLabel,
         cancelLabel: opts.cancelLabel,
         tone: opts.tone ?? 'primary',
@@ -242,12 +248,31 @@ export function useDialogs() {
         showCancel: opts.showCancel ?? !hasSecondary,
         showCloseIcon: opts.showCloseIcon ?? hasSecondary,
         messageDetails: cloneDetails(opts.messageDetails),
-        restoreDiff: opts.restoreDiff ?? null
+        restoreDiff: opts.restoreDiff instanceof Promise ? null : (opts.restoreDiff ?? null),
+        restoreDiffPending: opts.restoreDiff instanceof Promise
       }
       state.kind = 'confirm'
       state.open = true
       state.resolve = resolve as (value: unknown) => void
+      if (opts.restoreDiff instanceof Promise) fillRestoreDiffWhenReady(opts.restoreDiff, resolve)
     })
+  }
+
+  function fillRestoreDiffWhenReady(
+    pending: Promise<SnapshotDiffResult | null>,
+    owner: (value: ConfirmResult) => void
+  ): void {
+    const stillShowing = (): boolean => state.resolve === owner && state.kind === 'confirm'
+    pending.then(
+      (diff) => {
+        if (!stillShowing()) return
+        state.confirm.restoreDiff = diff
+        state.confirm.restoreDiffPending = false
+      },
+      () => {
+        if (stillShowing()) state.confirm.restoreDiffPending = false
+      }
+    )
   }
 
   return {

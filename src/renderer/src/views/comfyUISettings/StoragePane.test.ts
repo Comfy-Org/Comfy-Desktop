@@ -625,12 +625,15 @@ describe('StoragePane', () => {
       expect(value).toEqual(['/a/models', '/b/models', '/c/models'])
     })
 
-    it('opens the folder when a model path is clicked', async () => {
+    it('opens the folder from the reveal button, not the model path text', async () => {
       const api = installMockApi()
       const wrapper = mountPaneWithSections(makeStorageSections(['/a/models']))
       await nextTick()
       const rows = wrapper.findAll('.models-dir-row')
+      expect(rows[1]!.find('.models-dir-name').element.tagName).not.toBe('BUTTON')
       await rows[1]!.find('.models-dir-name').trigger('click')
+      expect(api.openPathCalls).toEqual([])
+      await rows[1]!.find('.models-dir-actions .reveal-folder-button').trigger('click')
       expect(api.openPathCalls).toEqual(['/a/models'])
     })
 
@@ -859,11 +862,11 @@ describe('StoragePane', () => {
       expect(value).toBe('/ext/in')
     })
 
-    it('opens the effective input folder when its path is clicked', async () => {
+    it('opens the effective input folder from its reveal button', async () => {
       const api = installMockApi()
       const wrapper = mountPaneWithSections(makeIoSections({ inputDir: '/ext/in' }))
       await nextTick()
-      await wrapper.findAll('.storage-dir-row')[0]!.find('.storage-dir-name').trigger('click')
+      await wrapper.findAll('.storage-dir-row')[0]!.find('.reveal-folder-button').trigger('click')
       expect(api.openPathCalls).toEqual(['/ext/in'])
     })
   })
@@ -945,14 +948,14 @@ describe('StoragePane', () => {
       expect(emitted[1]![1]).toBe(false)
     })
 
-    it('opens a shared dir when its path is clicked', async () => {
+    it('opens a shared dir from its reveal button', async () => {
       const api = installMockApi()
       const wrapper = mountPaneWithSections(
         makeIoSections({ sharedInput: true, sharedOutput: true }),
         makeSharedIoSnapshot()
       )
       await nextTick()
-      await wrapper.findAll('.storage-dir-row')[0]!.find('.storage-dir-name').trigger('click')
+      await wrapper.findAll('.storage-dir-row')[0]!.find('.reveal-folder-button').trigger('click')
       expect(api.openPathCalls).toEqual(['/shared/in'])
     })
 
@@ -1115,6 +1118,13 @@ describe('StoragePane', () => {
       expect(extraRow.find('.storage-item-icon.is-shared').exists()).toBe(false)
     })
 
+    it('gives the yaml row no reveal button because it opens details, not a folder', async () => {
+      installMockApi()
+      const wrapper = mountPaneWithSections(sectionsWithExtra(extraView()))
+      await nextTick()
+      expect(findExtraRow(wrapper).find('.reveal-folder-button').exists()).toBe(false)
+    })
+
     it('opens the detail modal listing per-type dirs when the row is clicked', async () => {
       installMockApi()
       const wrapper = mountPaneWithSections(sectionsWithExtra(extraView()))
@@ -1168,15 +1178,34 @@ describe('StoragePane', () => {
       expect(api.openPathCalls).not.toContain('/own/extra_model_paths.yaml')
     })
 
-    it('opens a per-type dir from the modal when its path is clicked', async () => {
+    it('opens a per-type dir from the reveal button beside its path in the modal', async () => {
       const api = installMockApi()
       const wrapper = mountPaneWithSections(sectionsWithExtra(extraView()))
       await nextTick()
       await findExtraRow(wrapper).find('.models-dir-name').trigger('click')
       await nextTick()
-      const dirBtns = Array.from(document.querySelectorAll('.empm-dir-path')) as HTMLButtonElement[]
-      dirBtns.find((b) => b.textContent === '/ext/base/checkpoints')!.click()
+      const dirRows = Array.from(document.querySelectorAll<HTMLElement>('.empm-dir'))
+      const present = dirRows.find(
+        (row) => row.querySelector('.empm-dir-path')?.textContent === '/ext/base/checkpoints'
+      )!
+      expect(present.querySelector('.empm-dir-path')!.tagName).not.toBe('BUTTON')
+      present.querySelector<HTMLButtonElement>('.reveal-folder-button')!.click()
       expect(api.openPathCalls).toContain('/ext/base/checkpoints')
+    })
+
+    it('offers no reveal button for a per-type dir that does not exist', async () => {
+      installMockApi()
+      const wrapper = mountPaneWithSections(sectionsWithExtra(extraView()))
+      await nextTick()
+      await findExtraRow(wrapper).find('.models-dir-name').trigger('click')
+      await nextTick()
+      const missing = Array.from(document.querySelectorAll<HTMLElement>('.empm-dir')).find(
+        (row) => row.querySelector('.empm-dir-path')?.textContent === '/ext/base/t2i_adapter'
+      )!
+      expect(missing.querySelector('.reveal-folder-button')).toBeNull()
+      expect(missing.querySelector('.empm-dir-path')!.getAttribute('title')).toContain(
+        '/ext/base/t2i_adapter'
+      )
     })
 
     it('marks a missing per-type dir red (is-missing) instead of a badge', async () => {
@@ -1201,5 +1230,165 @@ describe('StoragePane', () => {
       ;(document.querySelector('.empm-refresh') as HTMLButtonElement).click()
       expect(wrapper.emitted('refresh')).toHaveLength(1)
     })
+  })
+})
+
+describe('StoragePane for a build whose input and output come from Startup arguments', () => {
+  beforeEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  function gitSections(
+    input: { path: string; shared: boolean; nextStartPath?: string },
+    output: { path: string; shared: boolean }
+  ) {
+    return [
+      {
+        fields: [
+          ...makeStorageSections([], { sharedOn: true, own: '/clone/models' })[0]!.fields,
+          {
+            id: 'launchInputDir',
+            label: 'Input',
+            value: input,
+            editable: false,
+            editType: 'hidden'
+          },
+          {
+            id: 'launchOutputDir',
+            label: 'Output',
+            value: output,
+            editable: false,
+            editType: 'hidden'
+          }
+        ]
+      }
+    ]
+  }
+
+  const sharedSnapshot = (): StorageSnapshot => ({
+    ...makeSnapshot(),
+    sharedDirectoriesFields: [
+      { id: 'inputDir', value: '/shared/input' },
+      { id: 'outputDir', value: '/shared/output' }
+    ]
+  })
+
+  it('shows the shared input and output folders read-only, with no switches', async () => {
+    installMockApi()
+    const wrapper = mountPaneWithSections(
+      gitSections(
+        { path: '/shared/input', shared: true },
+        { path: '/shared/output', shared: true }
+      ),
+      sharedSnapshot()
+    )
+    await nextTick()
+
+    const input = wrapper.get('[data-testid="storage-launch-input"]')
+    const output = wrapper.get('[data-testid="storage-launch-output"]')
+    expect(input.text()).toContain('/shared/input')
+    expect(output.text()).toContain('/shared/output')
+    expect(input.find('.storage-dir-shared-tag').exists()).toBe(true)
+    expect(output.find('.storage-dir-shared-tag').exists()).toBe(true)
+    expect(input.find('.storage-dir-menu').exists()).toBe(false)
+    expect(wrapper.findAll('.storage-header-toggle')).toHaveLength(1)
+    expect(wrapper.text()).not.toContain('Use shared input')
+    expect(wrapper.text()).not.toContain('Use shared output')
+  })
+
+  it('opens the input and output folders from their Open buttons', async () => {
+    const api = installMockApi()
+    const wrapper = mountPaneWithSections(
+      gitSections({ path: '/shared/input', shared: true }, { path: '/shared/output', shared: true })
+    )
+    await nextTick()
+
+    await wrapper.get('[data-testid="storage-launch-input"] .reveal-folder-button').trigger('click')
+    await wrapper
+      .get('[data-testid="storage-launch-output"] .reveal-folder-button')
+      .trigger('click')
+
+    expect(api.openPathCalls).toEqual(['/shared/input', '/shared/output'])
+  })
+
+  it('shows a folder set in Startup arguments without the Shared chip', async () => {
+    installMockApi()
+    const wrapper = mountPaneWithSections(
+      gitSections({ path: '/my/in', shared: false }, { path: '/shared/output', shared: true })
+    )
+    await nextTick()
+
+    const input = wrapper.get('[data-testid="storage-launch-input"]')
+    expect(input.text()).toContain('/my/in')
+    expect(input.find('.storage-dir-shared-tag').exists()).toBe(false)
+  })
+
+  it('shows the folder a running build started with, and the saved one as after a restart', async () => {
+    installMockApi()
+    const wrapper = mountPaneWithSections(
+      gitSections(
+        { path: '/launched/in', shared: false, nextStartPath: '/edited/in' },
+        { path: '/shared/output', shared: true }
+      )
+    )
+    await nextTick()
+
+    expect(wrapper.get('[data-testid="storage-launch-input"]').text()).toContain('/launched/in')
+    expect(wrapper.get('[data-testid="storage-launch-input-next"]').text()).toBe(
+      'After a restart: /edited/in'
+    )
+    expect(wrapper.find('[data-testid="storage-launch-output-next"]').exists()).toBe(false)
+  })
+
+  it('explains how to use other folders, naming the flags as code', async () => {
+    installMockApi()
+    const wrapper = mountPaneWithSections(
+      gitSections({ path: '/shared/input', shared: true }, { path: '/shared/output', shared: true })
+    )
+    await nextTick()
+
+    const note = wrapper.get('[data-testid="storage-startup-arg-note"]')
+    expect(note.text()).toBe(
+      'Git builds use the shared input and output folders. To use your own, add --input-directory or --output-directory in Startup arguments.'
+    )
+    expect(note.findAll('code').map((code) => code.text())).toEqual([
+      '--input-directory',
+      '--output-directory'
+    ])
+  })
+
+  it('keeps the shared input and output switches for other builds, with no note', async () => {
+    installMockApi()
+    const wrapper = mountPaneWithSections([
+      {
+        fields: [
+          ...makeStorageSections([], { sharedOn: true })[0]!.fields,
+          { id: 'useSharedInput', label: 'In', value: true, editable: true, editType: 'boolean' },
+          { id: 'useSharedOutput', label: 'Out', value: true, editable: true, editType: 'boolean' }
+        ]
+      }
+    ])
+    await nextTick()
+
+    expect(wrapper.findAll('.storage-header-toggle')).toHaveLength(3)
+    expect(wrapper.findAll('.storage-dir-card .bt-switch')).toHaveLength(0)
+    expect(wrapper.find('[data-testid="storage-startup-arg-note"]').exists()).toBe(false)
+  })
+
+  it('shows no empty card when the shared folder is not known yet', async () => {
+    installMockApi()
+    const wrapper = mountPaneWithSections([
+      {
+        fields: [
+          ...makeStorageSections([], { sharedOn: true })[0]!.fields,
+          { id: 'useSharedInput', label: 'In', value: true, editable: true, editType: 'boolean' },
+          { id: 'useSharedOutput', label: 'Out', value: true, editable: true, editType: 'boolean' }
+        ]
+      }
+    ])
+    await nextTick()
+
+    expect(wrapper.findAll('.storage-header-toggle')).toHaveLength(3)
+    expect(wrapper.findAll('.storage-dir-card')).toHaveLength(0)
   })
 })

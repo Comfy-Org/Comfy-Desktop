@@ -22,6 +22,11 @@ vi.mock('../lib/ipc/registerSettingsHandlers', async () => ({
   applySettingSet: vi.fn()
 }))
 
+vi.mock('../lib/openExternal', async () => ({
+  ...(await vi.importActual('../lib/openExternal')),
+  tryOpenExternalUrl: vi.fn().mockResolvedValue(true)
+}))
+
 import {
   _test_buildGlobalSettingsSnapshot,
   _test_centeredCardBounds,
@@ -39,6 +44,7 @@ import {
   parseGlobalSettingsTarget,
   registerTitlePopupIpc,
   requiresPerOpenConfigSync,
+  runsPopupWindowKey,
   syncTitlePopupConfig,
   type InstancePickerInstall,
   type TitlePopupEntry,
@@ -47,6 +53,7 @@ import {
 import { comfyWindows, nextWindowKey, type ComfyWindowEntry } from '../host/registry'
 import { applySettingSet } from '../lib/ipc/registerSettingsHandlers'
 import { cloudAuthEvents } from '../lib/cloudAuthEvents'
+import { tryOpenExternalUrl } from '../lib/openExternal'
 import * as settings from '../settings'
 
 beforeEach(() => {
@@ -168,7 +175,7 @@ describe('buildTitlePopupMenuItems', () => {
       'Desktop settings',
       'Reset zoom (144%)',
       'Close window',
-      'Quit Desktop'
+      'Quit Comfy Desktop'
     ])
   })
 
@@ -261,7 +268,7 @@ describe('buildTitlePopupMenuItems', () => {
     expect(items.find((i) => i.id === 'reset-zoom')).toBeUndefined()
   })
 
-  it('places Performance Tests first and Quit Desktop last in a build window', () => {
+  it('places Performance Tests first and Quit Comfy Desktop last in a build window', () => {
     const items = buildTitlePopupMenuItems(makeEntry({ installationId: 'inst-1' }))
     const ids = items.map((i) => i.id ?? null)
     expect(ids[0]).toBe('performance-test')
@@ -394,6 +401,10 @@ describe('requiresPerOpenConfigSync', () => {
     expect(
       requiresPerOpenConfigSync({ kind: 'global-settings', snapshot: { initialTab: null } })
     ).toBe(false)
+  })
+
+  it('re-sends the run overview on every open so the pop-up measures its height again', () => {
+    expect(requiresPerOpenConfigSync({ kind: 'runs' })).toBe(true)
   })
 
   it('keeps the fast path for non-global-settings kinds', () => {
@@ -911,11 +922,16 @@ describe('global settings IPC handlers', () => {
     payload?: Record<string, unknown>
   ) => unknown
 
+  type IpcListener = (event: Electron.IpcMainEvent, payload?: Record<string, unknown>) => void
+
   let updateField: IpcHandler
   let setModelsDirs: IpcHandler
+  let openLink: IpcListener
 
   const eventFor = (id: number): Electron.IpcMainInvokeEvent =>
     ({ sender: { id } }) as unknown as Electron.IpcMainInvokeEvent
+  const sentBy = (id: number): Electron.IpcMainEvent =>
+    ({ sender: { id } }) as unknown as Electron.IpcMainEvent
 
   beforeAll(async () => {
     const { ipcMain } = await import('electron')
@@ -927,6 +943,11 @@ describe('global settings IPC handlers', () => {
     }
     updateField = handlerFor('comfy-titlepopup:global-settings-update-field')
     setModelsDirs = handlerFor('comfy-titlepopup:global-settings-set-models-dirs')
+    const openLinkCall = vi
+      .mocked(ipcMain.on)
+      .mock.calls.find(([name]) => name === 'comfy-titlepopup:global-settings-open-external')
+    if (!openLinkCall) throw new Error('IPC listener not registered: open-external')
+    openLink = openLinkCall[1] as IpcListener
     _test_setTitlePopupEntry(101, { kind: 'global-settings' } as TitlePopupEntry)
     _test_setTitlePopupEntry(102, { kind: 'instance-picker' } as TitlePopupEntry)
     _test_setTitlePopupEntry(103, { kind: 'downloads' } as TitlePopupEntry)
@@ -934,6 +955,23 @@ describe('global settings IPC handlers', () => {
 
   beforeEach(() => {
     vi.mocked(applySettingSet).mockReset()
+    vi.mocked(tryOpenExternalUrl).mockClear()
+  })
+
+  it.each([
+    ['global-settings', 101],
+    ['instance-picker', 102]
+  ])('opens a link the %s popup asks for', (_kind, senderId) => {
+    openLink(sentBy(senderId), { url: 'https://docs.comfy.org/' })
+    expect(tryOpenExternalUrl).toHaveBeenCalledExactlyOnceWith('https://docs.comfy.org/')
+  })
+
+  it.each([
+    ['a popup that is not showing settings', 103],
+    ['an unknown sender', 999]
+  ])('opens no link for %s', (_sender, senderId) => {
+    openLink(sentBy(senderId), { url: 'https://docs.comfy.org/' })
+    expect(tryOpenExternalUrl).not.toHaveBeenCalled()
   })
 
   afterAll(() => {
@@ -1031,6 +1069,14 @@ describe('buildGlobalSettingsSnapshot telemetry grant', () => {
 
   it('does not grant on an explicit opt-out', () => {
     expect(snapshotWithConsent(false).telemetryGranted).toBe(false)
+  })
+})
+
+describe('buildGlobalSettingsSnapshot general rows', () => {
+  it('puts the start page first in app behavior, not beside the language', () => {
+    const snapshot = _test_buildGlobalSettingsSnapshot()
+    expect(snapshot.languageFields.map((field) => field['id'])).toEqual(['language'])
+    expect(snapshot.generalFields.map((field) => field['id'])[0]).toBe('startPage')
   })
 })
 
@@ -1165,6 +1211,46 @@ describe('isGlobalSettingsSender', () => {
 
   it('turns away a page that is not a popup', () => {
     expect(isGlobalSettingsSender(sender())).toBe(false)
+  })
+})
+
+describe('runsPopupWindowKey', () => {
+  const POPUP_WEB_CONTENTS_ID = 410
+  const WINDOW_KEY = 12
+
+  afterEach(() => {
+    _test_deleteTitlePopupEntry(POPUP_WEB_CONTENTS_ID)
+  })
+
+  function sender(): Electron.WebContents {
+    return { id: POPUP_WEB_CONTENTS_ID } as Electron.WebContents
+  }
+
+  function setPopup(kind: string, isOpen: boolean): void {
+    _test_setTitlePopupEntry(POPUP_WEB_CONTENTS_ID, {
+      kind,
+      parentEntryId: WINDOW_KEY,
+      view: { isOpen }
+    } as unknown as TitlePopupEntry)
+  }
+
+  it('gives the window of an open run overview', () => {
+    setPopup('runs', true)
+    expect(runsPopupWindowKey(sender())).toBe(WINDOW_KEY)
+  })
+
+  it('turns away a run overview that is hidden', () => {
+    setPopup('runs', false)
+    expect(runsPopupWindowKey(sender())).toBeNull()
+  })
+
+  it.each(['menu', 'downloads', 'global-settings'])('turns away an open %s popup', (kind) => {
+    setPopup(kind, true)
+    expect(runsPopupWindowKey(sender())).toBeNull()
+  })
+
+  it('turns away a page that is not a popup', () => {
+    expect(runsPopupWindowKey(sender())).toBeNull()
   })
 })
 

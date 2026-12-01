@@ -9,17 +9,42 @@ const mocks = vi.hoisted(() => ({
   isGlobalSettings: true,
   canPasteDrafts: vi.fn(async () => true),
   closeDraftPages: vi.fn(),
+  closeStaffPagesOfOtherAccounts: vi.fn(),
   acceptDraft: vi.fn(async (_sender: unknown, _token: unknown) => null),
   draftsStillAllowed: vi.fn(async () => true),
   currentDrafts: vi.fn((): readonly unknown[] => []),
   draftCards: vi.fn((): unknown[] => []),
   listApps: vi.fn(async (): Promise<unknown[]> => []),
+  listHiddenApps: vi.fn(async (): Promise<unknown> => ({ apps: [] })),
+  forgetHiddenApps: vi.fn(),
+  tellPanelsTheListChanged: vi.fn(),
   openPastedDraft: vi.fn(async (_address: unknown) => ({ kind: 'asked' })),
+  draftForHiddenApp: vi.fn((_id: unknown): unknown => null),
+  hubPageForHiddenApp: vi.fn(async (_id: unknown): Promise<string | null> => null),
+  openStaffDraft: vi.fn(async (_draft: unknown): Promise<unknown> => null),
+  tryOpenExternalUrl: vi.fn(async (_url: unknown) => true),
   isAppsPage: true,
   titleBarEntry: null as unknown,
   running: [] as { id: string; title: string }[],
   ready: [] as { id: string; title: string }[],
   noteAppPageRunning: vi.fn(),
+  noteAppPageRuns: vi.fn(),
+  askPageToStopRun: vi.fn(),
+  runsPopupWindowKey: null as number | null,
+  reportedRunPages: [] as {
+    appId: string
+    title: string
+    page: unknown
+    runs: unknown[]
+  }[],
+  reportedRunsListeners: [] as ((windowKey: number) => void)[],
+  pageBuildId: vi.fn((_page: unknown): string | null => 'build-1'),
+  usableLocalBuilds: vi.fn(async () => [{ id: 'build-1', name: 'My ComfyUI' }]),
+  openRunsPopup: vi.fn(),
+  refreshRunsPopup: vi.fn(),
+  closeRunsPopup: vi.fn(),
+  runsPopupOpen: false,
+  popupOpens: new Map<number, number>(),
   appRuns: vi.fn(() => [{ appId: 'remove-background', running: true, finished: false }]),
   appSwitchStopsRun: vi.fn(() => ({ appTitle: 'Remove Background', otherRuns: 3 })),
   closeAppPage: vi.fn(),
@@ -41,10 +66,28 @@ vi.mock('../../apps/appPageView', () => ({
   captureAppPage: vi.fn(),
   closeAppPage: mocks.closeAppPage,
   closeDraftPages: mocks.closeDraftPages,
+  closeStaffPagesOfOtherAccounts: mocks.closeStaffPagesOfOtherAccounts,
   hideAppPage: vi.fn(),
   noteAppPageRunning: mocks.noteAppPageRunning,
+  noteAppPageRuns: mocks.noteAppPageRuns,
+  askPageToStopRun: mocks.askPageToStopRun,
+  onReportedRunsChanged: (listener: (windowKey: number) => void) => {
+    mocks.reportedRunsListeners.push(listener)
+    return () => {}
+  },
+  reportedRunPages: () => mocks.reportedRunPages,
   showAppPage: vi.fn(),
+  tellPanelsTheListChanged: mocks.tellPanelsTheListChanged,
   titleBarApps: () => ({ running: mocks.running, ready: mocks.ready })
+}))
+vi.mock('../../apps/hiddenApps', () => ({
+  draftForHiddenApp: mocks.draftForHiddenApp,
+  hubPageForHiddenApp: mocks.hubPageForHiddenApp,
+  forgetHiddenApps: mocks.forgetHiddenApps,
+  listHiddenApps: mocks.listHiddenApps,
+  NO_HIDDEN_APPS: { apps: [] },
+  pictureForHiddenApp: (id: string) =>
+    id === 'explore-worlds' ? 'data:image/png;base64,AA==' : null
 }))
 vi.mock('../../apps/appsPages', () => ({ isAppsPageSender: () => mocks.isAppsPage }))
 vi.mock('../../apps/appsCatalog', () => ({
@@ -52,14 +95,21 @@ vi.mock('../../apps/appsCatalog', () => ({
   pictureForListedApp: (id: string) =>
     id === 'remove-background' ? 'https://comfy.org/rb.webp' : null
 }))
-vi.mock('../../apps/appsConfig', () => ({ areAppsEnabled: vi.fn(async () => true) }))
+vi.mock('../../apps/localBuild', () => ({ usableLocalBuilds: mocks.usableLocalBuilds }))
+vi.mock('../../apps/localComfy', () => ({ pageBuildId: mocks.pageBuildId }))
 vi.mock('../../host/registry', () => ({
   isPanelSender: () => mocks.isPanel,
   findEntryByTitleBarSender: () => mocks.titleBarEntry
 }))
 vi.mock('../../popups/titlePopup', () => ({
   isGlobalSettingsSender: () => mocks.isGlobalSettings,
-  openRunningAppsMenu: mocks.openRunningAppsMenu
+  closeRunsPopup: mocks.closeRunsPopup,
+  isRunsPopupOpen: () => mocks.runsPopupOpen,
+  openRunningAppsMenu: mocks.openRunningAppsMenu,
+  openRunsPopup: mocks.openRunsPopup,
+  refreshRunsPopup: mocks.refreshRunsPopup,
+  runsPopupWindowKey: () => mocks.runsPopupWindowKey,
+  titlePopupOpens: (windowKey: number) => mocks.popupOpens.get(windowKey) ?? 0
 }))
 vi.mock('../../apps/draftApps', () => ({
   currentDrafts: mocks.currentDrafts,
@@ -69,9 +119,11 @@ vi.mock('../../apps/draftLinks', () => ({
   acceptDraft: mocks.acceptDraft,
   canPasteDrafts: mocks.canPasteDrafts,
   draftsStillAllowed: mocks.draftsStillAllowed,
-  openPastedDraft: mocks.openPastedDraft
+  openPastedDraft: mocks.openPastedDraft,
+  openStaffDraft: mocks.openStaffDraft
 }))
 vi.mock('../telemetry', () => ({ sendSurveyResponse: mocks.sendSurveyResponse }))
+vi.mock('../openExternal', () => ({ tryOpenExternalUrl: mocks.tryOpenExternalUrl }))
 
 import { cloudAuthEvents } from '../cloudAuthEvents'
 import { registerAppsHandlers } from './registerAppsHandlers'
@@ -202,6 +254,125 @@ describe('listing apps for the panel', () => {
   })
 })
 
+describe('listing hidden apps for the panel', () => {
+  const HIDDEN = { apps: [{ id: 'explore-worlds', title: 'Explore Worlds' }] }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.handlers.clear()
+    mocks.isPanel = true
+    cloudAuthEvents.removeAllListeners()
+    mocks.listHiddenApps.mockResolvedValue(HIDDEN)
+    registerAppsHandlers()
+  })
+
+  it('hands the panel the hidden apps of the signed-in staff account', async () => {
+    expect(await mocks.handlers.get('apps:list-hidden')?.({ sender: {} })).toEqual(HIDDEN)
+  })
+
+  it('lists no hidden apps, and asks nothing, for a page other than the panel', async () => {
+    mocks.isPanel = false
+
+    expect(await mocks.handlers.get('apps:list-hidden')?.({ sender: {} })).toEqual({ apps: [] })
+    expect(mocks.listHiddenApps).not.toHaveBeenCalled()
+  })
+
+  it('lists no hidden apps when reading them fails', async () => {
+    mocks.listHiddenApps.mockRejectedValueOnce(new Error('offline'))
+
+    expect(await mocks.handlers.get('apps:list-hidden')?.({ sender: {} })).toEqual({ apps: [] })
+  })
+
+  it('forgets the hidden apps on any Cloud account change and tells the panels to list again', () => {
+    cloudAuthEvents.emit('changed')
+
+    expect(mocks.forgetHiddenApps).toHaveBeenCalledOnce()
+    expect(mocks.tellPanelsTheListChanged).toHaveBeenCalledOnce()
+    expect(mocks.forgetHiddenApps.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.tellPanelsTheListChanged.mock.invocationCallOrder[0]!
+    )
+  })
+
+  it('closes the hidden apps the last account opened on any Cloud account change', () => {
+    cloudAuthEvents.emit('changed')
+
+    expect(mocks.closeStaffPagesOfOtherAccounts).toHaveBeenCalledOnce()
+    expect(mocks.closeStaffPagesOfOtherAccounts.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.forgetHiddenApps.mock.invocationCallOrder[0]!
+    )
+  })
+})
+
+describe('opening a hidden app that has no page on comfy.org', () => {
+  const DRAFT = {
+    origin: 'https://comfy-website-preview-pr-445.vercel.app',
+    path: '/apps/compose-scene/desktop.html',
+    slug: 'compose-scene',
+    pr: 445,
+    mount: '/'
+  }
+  const QUESTION = { kind: 'ask', appId: 'draft-pr445-compose-scene-0a1b2c3d', token: 't' }
+
+  function call(channel: string, ...args: unknown[]): Promise<unknown> {
+    const handler = mocks.handlers.get(channel)
+    if (!handler) throw new Error(`No handler for ${channel}`)
+    return Promise.resolve(handler({ sender: {} }, ...args))
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.handlers.clear()
+    mocks.isPanel = true
+    cloudAuthEvents.removeAllListeners()
+    registerAppsHandlers()
+  })
+
+  it("asks about the app's draft page through the draft app checks", async () => {
+    mocks.draftForHiddenApp.mockReturnValueOnce(DRAFT)
+    mocks.openStaffDraft.mockResolvedValueOnce(QUESTION)
+
+    expect(await call('apps:open-hidden-draft', 'compose-scene')).toEqual(QUESTION)
+    expect(mocks.draftForHiddenApp).toHaveBeenCalledExactlyOnceWith('compose-scene')
+    expect(mocks.openStaffDraft).toHaveBeenCalledExactlyOnceWith(DRAFT)
+  })
+
+  it('asks nothing for an app with no draft page', async () => {
+    expect(await call('apps:open-hidden-draft', 'relight')).toBeNull()
+    expect(mocks.openStaffDraft).not.toHaveBeenCalled()
+  })
+
+  it("opens a Hub-only app's Hub page in the browser", async () => {
+    mocks.hubPageForHiddenApp.mockResolvedValueOnce('https://comfy.org/hub/apps/reshoot/')
+
+    expect(await call('apps:open-hidden-hub-page', 'reshoot')).toBe(true)
+    expect(mocks.hubPageForHiddenApp).toHaveBeenCalledExactlyOnceWith('reshoot')
+    expect(mocks.tryOpenExternalUrl).toHaveBeenCalledExactlyOnceWith(
+      'https://comfy.org/hub/apps/reshoot/?utm_source=comfy_desktop&utm_medium=product&utm_campaign=hidden_apps_hub_page'
+    )
+  })
+
+  it('opens no browser for an app with no Hub page, or when finding it fails', async () => {
+    expect(await call('apps:open-hidden-hub-page', 'relight')).toBe(false)
+    mocks.hubPageForHiddenApp.mockRejectedValueOnce(new Error('offline'))
+    expect(await call('apps:open-hidden-hub-page', 'reshoot')).toBe(false)
+    expect(mocks.tryOpenExternalUrl).not.toHaveBeenCalled()
+  })
+
+  it('answers nothing to a page other than the panel', async () => {
+    mocks.isPanel = false
+    mocks.draftForHiddenApp.mockReturnValue(DRAFT)
+    mocks.hubPageForHiddenApp.mockResolvedValue('https://comfy.org/hub/apps/reshoot/')
+
+    expect(await call('apps:open-hidden-draft', 'compose-scene')).toBeNull()
+    expect(await call('apps:open-hidden-hub-page', 'reshoot')).toBe(false)
+    expect(mocks.draftForHiddenApp).not.toHaveBeenCalled()
+    expect(mocks.hubPageForHiddenApp).not.toHaveBeenCalled()
+    expect(mocks.tryOpenExternalUrl).not.toHaveBeenCalled()
+    mocks.draftForHiddenApp.mockReset().mockReturnValue(null)
+    mocks.hubPageForHiddenApp.mockReset().mockResolvedValue(null)
+  })
+})
+
 describe('accepting a draft app', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -325,6 +496,8 @@ describe('runs of apps kept open', () => {
   const hostWindow = { isDestroyed: () => false }
   const REMOVE_BACKGROUND = { id: 'remove-background', title: 'Remove Background' }
   const HDR = { id: 'sdr-to-hdr', title: 'SDR to HDR' }
+  const UPSCALE = { id: 'upscale', title: 'Upscale' }
+  const RELIGHT = { id: 'relight', title: 'Relight' }
 
   function listener(channel: string): Handler {
     const handler = mocks.listeners.get(channel)
@@ -345,6 +518,11 @@ describe('runs of apps kept open', () => {
     mocks.isAppsPage = true
     mocks.running = []
     mocks.ready = []
+    mocks.reportedRunPages = []
+    mocks.reportedRunsListeners = []
+    mocks.runsPopupOpen = false
+    mocks.runsPopupWindowKey = null
+    mocks.popupOpens.clear()
     mocks.titleBarEntry = {
       id: 7,
       entry: {
@@ -427,6 +605,18 @@ describe('runs of apps kept open', () => {
     expect(panelSend).not.toHaveBeenCalled()
   })
 
+  it('pictures a running hidden app in the title bar menu with its still', () => {
+    const WORLDS = { id: 'explore-worlds', title: 'Explore Worlds' }
+    mocks.running = [REMOVE_BACKGROUND, WORLDS]
+
+    clickRunningApps()
+
+    expect(mocks.openRunningAppsMenu.mock.lastCall?.[1]).toEqual([
+      { ...REMOVE_BACKGROUND, picture: 'https://comfy.org/rb.webp', state: 'running' },
+      { ...WORLDS, picture: 'data:image/png;base64,AA==', state: 'running' }
+    ])
+  })
+
   it('opens the one app whose run ended, and lists ready apps after running ones', () => {
     mocks.ready = [HDR]
     clickRunningApps()
@@ -438,6 +628,175 @@ describe('runs of apps kept open', () => {
       { ...REMOVE_BACKGROUND, picture: 'https://comfy.org/rb.webp', state: 'running' },
       { ...HDR, picture: null, state: 'ready' }
     ])
+  })
+
+  it('passes Stop on to the app page only from an open run overview', () => {
+    listener('comfy-titlepopup:stop-run')({ sender: {} }, 4, 'r1')
+    expect(mocks.askPageToStopRun).not.toHaveBeenCalled()
+
+    mocks.runsPopupWindowKey = 7
+    listener('comfy-titlepopup:stop-run')({ sender: {} }, 4, 'r1')
+
+    expect(mocks.askPageToStopRun).toHaveBeenCalledExactlyOnceWith(7, 4, 'r1')
+  })
+
+  it('takes a run list only from an app page', () => {
+    const sender = {}
+    const runs = [{ id: 'a', where: 'cloud', state: 'running' }]
+    listener('apps-page:runs')({ sender, senderFrame: {} }, runs)
+    expect(mocks.noteAppPageRuns).toHaveBeenCalledExactlyOnceWith(sender, runs)
+
+    mocks.isAppsPage = false
+    listener('apps-page:runs')({ sender, senderFrame: {} }, runs)
+    expect(mocks.noteAppPageRuns).toHaveBeenCalledTimes(1)
+  })
+
+  describe('when app pages report their runs', () => {
+    const CLOUD_RUN = {
+      id: 'c1',
+      lifeId: 4,
+      where: 'cloud',
+      state: 'running',
+      step: 'Swapping the face'
+    }
+    const LOCAL_RUN = { id: 'l1', lifeId: 5, where: 'local', state: 'queued', ahead: 1 }
+
+    beforeEach(() => {
+      mocks.running = [REMOVE_BACKGROUND, HDR]
+      mocks.reportedRunPages = [
+        {
+          ...REMOVE_BACKGROUND,
+          appId: REMOVE_BACKGROUND.id,
+          page: {},
+          runs: [CLOUD_RUN, LOCAL_RUN]
+        },
+        { ...HDR, appId: HDR.id, page: {}, runs: [] }
+      ]
+    })
+
+    it('opens the run overview with each run, its app and the build it runs on', async () => {
+      clickRunningApps()
+
+      await vi.waitFor(() => expect(mocks.openRunsPopup).toHaveBeenCalledTimes(1))
+      const app = {
+        appId: REMOVE_BACKGROUND.id,
+        appTitle: REMOVE_BACKGROUND.title,
+        picture: 'https://comfy.org/rb.webp'
+      }
+      expect(mocks.openRunsPopup).toHaveBeenCalledWith(
+        7,
+        {
+          runs: [
+            { ...CLOUD_RUN, ...app, buildId: null, buildName: null },
+            { ...LOCAL_RUN, ...app, buildId: 'build-1', buildName: 'My ComfyUI' }
+          ],
+          apps: [{ ...HDR, picture: null, state: 'running' }]
+        },
+        { x: 812, y: 36 }
+      )
+      expect(mocks.openRunningAppsMenu).not.toHaveBeenCalled()
+      expect(panelSend).not.toHaveBeenCalled()
+    })
+
+    it('lists the open apps that send no run list next to the runs', async () => {
+      mocks.running = [REMOVE_BACKGROUND, HDR, UPSCALE]
+      mocks.ready = [RELIGHT]
+
+      clickRunningApps()
+
+      await vi.waitFor(() => expect(mocks.openRunsPopup).toHaveBeenCalledTimes(1))
+      expect(mocks.openRunsPopup.mock.lastCall?.[1].apps).toEqual([
+        { ...HDR, picture: null, state: 'running' },
+        { ...UPSCALE, picture: null, state: 'running' },
+        { ...RELIGHT, picture: null, state: 'ready' }
+      ])
+    })
+
+    it('opens the overview once for a second click while the first is still opening', async () => {
+      clickRunningApps()
+      clickRunningApps()
+
+      await vi.waitFor(() => expect(mocks.openRunsPopup).toHaveBeenCalledTimes(1))
+      await Promise.resolve()
+      expect(mocks.openRunsPopup).toHaveBeenCalledTimes(1)
+      expect(mocks.usableLocalBuilds).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not open the overview over a pop-up that opened while it was looking up builds', async () => {
+      mocks.usableLocalBuilds.mockImplementationOnce(async () => {
+        mocks.popupOpens.set(7, 1)
+        return [{ id: 'build-1', name: 'My ComfyUI' }]
+      })
+
+      clickRunningApps()
+
+      await vi.waitFor(() => expect(mocks.usableLocalBuilds).toHaveBeenCalledTimes(1))
+      await new Promise((done) => setTimeout(done, 0))
+      expect(mocks.openRunsPopup).not.toHaveBeenCalled()
+    })
+
+    it('still opens the overview when a pop-up opens in another window meanwhile', async () => {
+      mocks.usableLocalBuilds.mockImplementationOnce(async () => {
+        mocks.popupOpens.set(8, 1)
+        return [{ id: 'build-1', name: 'My ComfyUI' }]
+      })
+
+      clickRunningApps()
+
+      await vi.waitFor(() => expect(mocks.openRunsPopup).toHaveBeenCalledTimes(1))
+    })
+
+    it('does not open an empty overview when the last app closes while it looks up builds', async () => {
+      mocks.usableLocalBuilds.mockImplementationOnce(async () => {
+        mocks.reportedRunPages = []
+        mocks.running = []
+        return [{ id: 'build-1', name: 'My ComfyUI' }]
+      })
+
+      clickRunningApps()
+
+      await vi.waitFor(() => expect(mocks.usableLocalBuilds).toHaveBeenCalledTimes(1))
+      await new Promise((done) => setTimeout(done, 0))
+      expect(mocks.openRunsPopup).not.toHaveBeenCalled()
+    })
+
+    it('keeps the apps menu while no page has a run in its list', () => {
+      mocks.reportedRunPages = [{ ...HDR, appId: HDR.id, page: {}, runs: [] }]
+
+      clickRunningApps()
+
+      expect(mocks.openRunningAppsMenu).toHaveBeenCalledTimes(1)
+      expect(mocks.openRunsPopup).not.toHaveBeenCalled()
+    })
+
+    it('refreshes the open run overview when a page reports again, and only then', async () => {
+      const [changed] = mocks.reportedRunsListeners
+      changed?.(7)
+      expect(mocks.refreshRunsPopup).not.toHaveBeenCalled()
+
+      clickRunningApps()
+      await vi.waitFor(() => expect(mocks.openRunsPopup).toHaveBeenCalledTimes(1))
+      mocks.runsPopupOpen = true
+      changed?.(7)
+
+      expect(mocks.refreshRunsPopup).toHaveBeenCalledTimes(1)
+      expect(mocks.refreshRunsPopup.mock.lastCall?.[0]).toBe(7)
+      expect(mocks.refreshRunsPopup.mock.lastCall?.[1].runs).toHaveLength(2)
+      expect(mocks.refreshRunsPopup.mock.lastCall?.[1].runs[1].buildName).toBe('My ComfyUI')
+      expect(mocks.usableLocalBuilds).toHaveBeenCalledTimes(1)
+    })
+
+    it('closes the open run overview once nothing is left to list', () => {
+      const [changed] = mocks.reportedRunsListeners
+      mocks.runsPopupOpen = true
+      mocks.running = []
+      mocks.reportedRunPages = [{ ...HDR, appId: HDR.id, page: {}, runs: [] }]
+
+      changed?.(7)
+
+      expect(mocks.closeRunsPopup).toHaveBeenCalledWith(7)
+      expect(mocks.refreshRunsPopup).not.toHaveBeenCalled()
+    })
   })
 
   it('does nothing for a click from outside a title bar, or with nothing running', () => {

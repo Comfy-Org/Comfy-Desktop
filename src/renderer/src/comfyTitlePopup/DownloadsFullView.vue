@@ -10,7 +10,7 @@ import {
   CheckCircle2,
   CircleAlert,
   Download,
-  FolderOpen,
+  FolderSearch,
   Pause,
   Play,
   RotateCcw,
@@ -314,7 +314,7 @@ const footerStats = computed<string[]>(() =>
                 <span
                   class="dlm-sub truncate text-[12px] text-text-muted tabular-nums"
                   :title="d.savePath"
-                  >{{ modalSubtitle(d, now) }}</span
+                  >{{ modalSubtitle(d, t, now) }}</span
                 >
               </div>
 
@@ -366,7 +366,7 @@ const footerStats = computed<string[]>(() =>
                   class="dlm-btn"
                   @click="showInFolder(d)"
                 >
-                  <FolderOpen :size="14" />
+                  <FolderSearch :size="14" />
                   {{ revealLabel }}
                 </Button>
               </div>

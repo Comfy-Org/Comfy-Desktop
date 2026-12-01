@@ -107,17 +107,26 @@ export async function regularFileExists(filePath: string): Promise<boolean> {
   }
 }
 
+export async function missingModelFiles<T extends { directory: string; filename: string }>(
+  installationId: string | null,
+  models: ReadonlyArray<T>
+): Promise<T[]> {
+  const ctx = await resolveDownloadContextById(installationId)
+  const baseDir = ctx ? ctx.downloadBaseDir : getModelsBaseDir()
+  const checks = await Promise.all(
+    models.map(async (model) =>
+      (await modelOnDisk(ctx, baseDir, model.directory, model.filename)) ? null : model
+    )
+  )
+  return checks.filter((model): model is Awaited<T> => model !== null)
+}
+
 export async function areModelsPresent(
   installationId: string | null,
   models: ReadonlyArray<{ directory: string; filename: string }>
 ): Promise<boolean> {
   if (models.length === 0) return false
-  const ctx = await resolveDownloadContextById(installationId)
-  const baseDir = ctx ? ctx.downloadBaseDir : getModelsBaseDir()
-  const checks = await Promise.all(
-    models.map(({ directory, filename }) => modelOnDisk(ctx, baseDir, directory, filename))
-  )
-  return checks.every(Boolean)
+  return (await missingModelFiles(installationId, models)).length === 0
 }
 
 export async function modelOnDisk(

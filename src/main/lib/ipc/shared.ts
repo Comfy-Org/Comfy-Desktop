@@ -1,4 +1,5 @@
 import path from 'path'
+import { INSTALL_MARKER_FILE } from '../installMarker'
 import fs from 'fs'
 import os from 'os'
 import { randomUUID } from 'crypto'
@@ -40,7 +41,7 @@ import { recordCrash } from '../crashBuffer'
 import { appendLog } from '../logsBroadcast'
 import { flushOperationOutput } from '../appLog'
 import { stripAnsi } from '../stderrTail'
-import type { AcceleratorSnapshot } from '../hardwareTap'
+import { _runningSessions, type SessionInfo } from './runningSessions'
 import type { ComfyFolders } from '../outputFolders'
 import {
   spawnProcess,
@@ -103,12 +104,14 @@ import {
   deleteSnapshot,
   diffSnapshots,
   buildExportEnvelope,
+  buildUploadEnvelope,
   validateExportEnvelope,
   importSnapshots,
   stageSnapshotEnvelope,
   loadStagedSnapshotEnvelope,
   releaseStagedSnapshotEnvelope,
   saveSnapshot,
+  snapshotsDir,
   statesMatch,
   restoreCustomNodes,
   restorePipPackages,
@@ -226,12 +229,14 @@ export {
   listSnapshots,
   diffSnapshots,
   buildExportEnvelope,
+  buildUploadEnvelope,
   validateExportEnvelope,
   importSnapshots,
   stageSnapshotEnvelope,
   loadStagedSnapshotEnvelope,
   releaseStagedSnapshotEnvelope,
   saveSnapshot,
+  snapshotsDir,
   statesMatch,
   deleteSnapshot,
   restoreCustomNodes,
@@ -270,7 +275,7 @@ export type {
 
 export { MSG_CANCELLED } from '../../../shared/operationStatus'
 
-export const MARKER_FILE = '.comfyui-desktop-2'
+export const MARKER_FILE = INSTALL_MARKER_FILE
 export const COMFYUI_REPO = 'Comfy-Org/ComfyUI'
 export const UPDATE_CHECK_INTERVAL = 10 * 60 * 1000
 export const IGNORE_FILES = new Set([MARKER_FILE, '.DS_Store', 'Thumbs.db', 'desktop.ini'])
@@ -286,21 +291,6 @@ export const RESERVED_ENV_VARS = new Set([
 
 const DESKTOP_MANAGED_SOURCES = new Set(['standalone', 'comfybuilder'])
 export const SENSITIVE_ARG_RE = /^--(api[-_]?key|token|secret|password|auth)$/i
-
-export interface SessionInfo {
-  proc: ChildProcess | null
-  port: number
-  url?: string
-  mode: string
-  installationName: string
-  sourceInstallationId?: string
-  startedAt: number
-  hadWindow?: boolean
-  flushTelemetry?: () => void
-  getAcceleratorInfo?: () => AcceleratorSnapshot | null
-  coreBetaArgs?: readonly BetaArgView[]
-  launchFolders?: ComfyFolders
-}
 
 export interface LaunchCallbackInfo {
   port: number
@@ -368,7 +358,8 @@ export let _onLocaleChanged: LocaleCallback | null = null
 export let _onThemeChanged: ThemeChangedCallback | null = null
 
 export const _operationAborts = new Map<string, AbortController>()
-export const _runningSessions = new Map<string, SessionInfo>()
+export { _runningSessions }
+export type { SessionInfo }
 export const _pendingPorts = new Map<number, string>()
 
 const _launchingInstances = new Map<string, { installationName: string }>()
@@ -954,6 +945,11 @@ export function _runningPortOwner(port: number): string | undefined {
   return sessionsServingLocally().find((session) => session.port === port)?.installationName
 }
 
+export async function stopRunningOnPort(port: number): Promise<void> {
+  const owner = [..._runningSessions].find(([, session]) => session.proc && session.port === port)
+  if (owner) await stopRunning(owner[0])
+}
+
 export {
   _registerExtraBroadcastTarget,
   _unregisterExtraBroadcastTarget,
@@ -1044,7 +1040,7 @@ export async function settleStopStamps(timeoutMs: number): Promise<void> {
   clearTimeout(timer)
 }
 
-export function _removeSession(installationId: string): void {
+export function _removeSession(installationId: string, crashed = false): void {
   const session = _runningSessions.get(installationId)
   if (!session) return
   flushOperationOutput(installationId)
@@ -1052,7 +1048,7 @@ export function _removeSession(installationId: string): void {
   _runningSessions.delete(installationId)
   markSessionStopped(installationId, session)
   _broadcastToRenderer('instance-stopped', { installationId })
-  sessionLifecycleEvents.emit('changed')
+  sessionLifecycleEvents.emit('changed', crashed ? installationId : undefined)
 }
 
 export function _getPublicSessions(): Record<string, unknown>[] {

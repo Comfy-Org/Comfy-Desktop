@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { runInNewContext } from 'vm'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import {
   COMFY_STATE_SCRIPT,
@@ -10,9 +10,11 @@ import {
   isComfyPage,
   MARK_PAGE_STALE_SCRIPT,
   openGraphScript,
+  REFRESH_MODEL_LISTS_SCRIPT,
   openWorkflowScript,
   readOpenRequest,
-  workflowName
+  workflowName,
+  workflowNameFromTitle
 } from './openRequest'
 import type { OpenRequest } from './openRequest'
 
@@ -84,6 +86,22 @@ describe('a request to open a workflow in ComfyUI', () => {
 
   it('keeps a name written in any language', () => {
     expect(workflowName('文生图 (2026-11-09)')).toBe('文生图 (2026-11-09)')
+  })
+
+  it.each([
+    ['Flux.1 [Pro]: Text to Image', 'Flux.1 (Pro) - Text to Image'],
+    ['Extend an image’s borders', "Extend an image's borders"],
+    ['Wan 2.2 + LoRA: Image to Video', 'Wan 2.2 & LoRA - Image to Video'],
+    ['First → Last Frame', 'First - Last Frame'],
+    ['图生视频：首尾帧', '图生视频 - 首尾帧'],
+    ['Text to Image', 'Text to Image']
+  ])('opens the catalog workflow "%s" as "%s"', (title, name) => {
+    expect(workflowNameFromTitle(title, 'Catalog workflow')).toBe(name)
+  })
+
+  it('falls back to the default only when nothing of a catalog title is left', () => {
+    expect(workflowNameFromTitle('→ → →', 'Catalog workflow')).toBe('Catalog workflow')
+    expect(workflowNameFromTitle('x'.repeat(100), 'Catalog workflow')).toBe('x'.repeat(80))
   })
 
   it.each([undefined, '', 'a/b', '../x', '<script>', 'x'.repeat(81), 7])(
@@ -254,6 +272,25 @@ describe('the script that loads the workflow into the ComfyUI page', () => {
     expect(context['hacked']).toBeUndefined()
   })
 
+  it('opens in a tab of its own when a workflow already has that name', async () => {
+    const calls: unknown[][] = []
+    const context = page({
+      ...app,
+      loadApiJson: (...args: unknown[]) => {
+        calls.push(args)
+      },
+      extensionManager: {
+        workflow: {
+          getWorkflowByPath: (path: string) => (path === 'workflows/Text to Image.json' ? {} : null)
+        }
+      }
+    })
+    const request = accepted({ prompt: PROMPT, where: 'local', name: 'Text to Image' })
+
+    expect(await runInNewContext(openWorkflowScript(request), context)).toBe(true)
+    expect(calls.map(([, name]) => name)).toEqual(['Text to Image (2)'])
+  })
+
   it('says it did not open when ComfyUI refuses or throws on the graph', async () => {
     const request = accepted({ prompt: PROMPT, where: 'local', name: 'x' })
     const refusing = page({ ...app, loadApiJson: () => false })
@@ -296,9 +333,104 @@ describe('the script that loads a saved graph into the ComfyUI page', () => {
     expect(context['hacked']).toBeUndefined()
   })
 
+  it('opens in a tab of its own when an open or saved workflow already has that name', async () => {
+    const taken = new Set(['workflows/fox.json', 'workflows/fox (2).json'])
+    const calls: unknown[][] = []
+    const context = page({
+      graph: {},
+      canvas: {},
+      loadApiJson: () => undefined,
+      loadGraphData: (...args: unknown[]) => {
+        calls.push(args)
+      },
+      extensionManager: {
+        workflow: { getWorkflowByPath: (path: string) => (taken.has(path) ? { path } : null) }
+      }
+    })
+
+    expect(await runInNewContext(openGraphScript(graph, 'fox'), context)).toBe(true)
+    expect(calls).toEqual([[graph, true, true, 'fox (3)']])
+  })
+
+  it('does not refresh the model lists when it opens a graph', async () => {
+    const refresh = vi.fn()
+    const context = page({
+      graph: {},
+      canvas: {},
+      loadApiJson: () => undefined,
+      refreshComboInNodes: refresh,
+      loadGraphData: () => undefined
+    })
+
+    expect(await runInNewContext(openGraphScript(graph, 'fox'), context)).toBe(true)
+    expect(refresh).not.toHaveBeenCalled()
+  })
+
   it('says it did not open in a ComfyUI that cannot load a graph', async () => {
     const context = page({ graph: {}, canvas: {}, loadApiJson: () => undefined })
 
     expect(await runInNewContext(openGraphScript(graph, 'fox'), context)).toBe(false)
+  })
+})
+
+describe('refreshing the model lists of an open ComfyUI page', () => {
+  it('asks the page to list its models again', async () => {
+    const refresh = vi.fn(async () => undefined)
+    const context = page({
+      graph: {},
+      canvas: {},
+      loadApiJson: () => undefined,
+      refreshComboInNodes: refresh
+    })
+
+    expect(await runInNewContext(REFRESH_MODEL_LISTS_SCRIPT, context)).toBe(true)
+    expect(refresh).toHaveBeenCalledOnce()
+  })
+
+  it('checks the open workflow for missing models again once the lists are fresh', async () => {
+    const calls: string[] = []
+    const rescan = vi.fn(async () => {
+      calls.push('rescan')
+    })
+    const context = page({
+      graph: {},
+      canvas: {},
+      loadApiJson: () => undefined,
+      refreshComboInNodes: async () => {
+        calls.push('lists')
+      },
+      refreshMissingModels: rescan
+    })
+
+    expect(await runInNewContext(REFRESH_MODEL_LISTS_SCRIPT, context)).toBe(true)
+    expect(calls).toEqual(['lists', 'rescan'])
+    expect(rescan).toHaveBeenCalledWith({ silent: true, reloadDefs: false })
+  })
+
+  it('says it did not refresh when the missing-model check fails', async () => {
+    const context = page({
+      graph: {},
+      canvas: {},
+      loadApiJson: () => undefined,
+      refreshComboInNodes: async () => undefined,
+      refreshMissingModels: () => Promise.reject(new Error('offline'))
+    })
+
+    expect(await runInNewContext(REFRESH_MODEL_LISTS_SCRIPT, context)).toBe(false)
+  })
+
+  it('says it did not refresh when the page fails, cannot refresh, or is not ComfyUI yet', async () => {
+    const failing = page({
+      graph: {},
+      canvas: {},
+      loadApiJson: () => undefined,
+      refreshComboInNodes: () => Promise.reject(new Error('offline'))
+    })
+    const older = page({ graph: {}, canvas: {}, loadApiJson: () => undefined })
+    const starting = page(undefined)
+
+    expect(await runInNewContext(REFRESH_MODEL_LISTS_SCRIPT, failing)).toBe(false)
+    expect(await runInNewContext(REFRESH_MODEL_LISTS_SCRIPT, older)).toBe(false)
+    expect(await runInNewContext(REFRESH_MODEL_LISTS_SCRIPT, starting)).toBe(false)
   })
 })
