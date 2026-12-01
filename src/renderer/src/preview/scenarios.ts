@@ -259,7 +259,7 @@ async function openExploreWorkflows({ bridge, click, see }: PreviewStage): Promi
 async function openWorkflowPage(stage: PreviewStage): Promise<void> {
   await openExploreWorkflows(stage)
   await stage.click(`[data-testid="workflow-card-${LTX_WORKFLOW_ID}"]`)
-  await stage.see('[data-testid="workflow-needs-state"]')
+  await stage.see('[data-testid="workflow-needs-size"]')
 }
 
 export const SCENARIOS: PreviewScenario[] = [

@@ -170,18 +170,33 @@ const needsSummary = computed(() => {
     { count: models.value.length },
     models.value.length
   )
-  return totalBytes.value === null ? count : `${count} · ${formatBytes(totalBytes.value)}`
+  const choice = selected.value
+  if (choice?.where === 'local' && choice.state === 'missing') {
+    const missing = choice.missing.length
+    return `${count} · ${t('workflowLaunch.needs.toDownload', { count: missing }, missing)}`
+  }
+  if (needsState.value) {
+    return `${count} · ${t(`workflowLaunch.needs.summaryState.${needsState.value}`)}`
+  }
+  return count
+})
+
+const needsSize = computed(() => {
+  const choice = selected.value
+  const bytes =
+    choice?.where === 'local' && choice.state === 'missing' ? missingBytes.value : totalBytes.value
+  return models.value.length > 0 && bytes !== null ? formatBytes(bytes) : ''
 })
 
 const needsNothing = computed(
   () => !partnerOnly.value && Boolean(needs.value) && models.value.length === 0
 )
 
-const needsState = computed<'installed' | 'downloads' | 'cloud' | null>(() => {
+const needsState = computed<'installed' | 'cloud' | null>(() => {
   const choice = selected.value
   if (!choice || models.value.length === 0) return null
   if (choice.where === 'cloud') return 'cloud'
-  if (choice.state === 'missing') return 'downloads'
+  if (choice.state === 'missing') return null
   return choice.state === 'ready' ? 'installed' : null
 })
 
@@ -570,12 +585,6 @@ onBeforeUnmount(() => {
                       >{{ shown ? choiceStatus(shown) : '' }}</span
                     >
                   </span>
-                  <span
-                    v-if="shown && choiceSize(shown)"
-                    class="text-[12px] text-muted-foreground tabular-nums"
-                  >
-                    {{ choiceSize(shown) }}
-                  </span>
                   <ChevronDown
                     :size="14"
                     class="shrink-0 text-muted-foreground"
@@ -664,14 +673,11 @@ onBeforeUnmount(() => {
                   >{{ t('workflowLaunch.needs.retry') }}</span
                 >
                 <span
-                  v-if="needsState"
-                  class="text-[12px]"
-                  :class="
-                    needsState === 'installed' ? 'text-[rgb(89_211_140)]' : 'text-muted-foreground'
-                  "
-                  data-testid="workflow-needs-state"
+                  v-if="needsSize"
+                  class="text-[12px] text-muted-foreground tabular-nums"
+                  data-testid="workflow-needs-size"
                 >
-                  {{ t(`workflowLaunch.needs.state.${needsState}`) }}
+                  {{ needsSize }}
                 </span>
                 <ChevronDown
                   v-if="models.length > 0"

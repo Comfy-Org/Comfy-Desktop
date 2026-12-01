@@ -306,22 +306,25 @@
       "running": "Running",
       "stopped": "Stopped",
       "checking": "checking models",
-      "everyModel": "every model here",
+      "everyModel": "all models installed",
       "missing": "{count} model missing | {count} models missing",
       "unchecked": "models not checked"
     },
     "needs": {
+      "toDownload": "{count} to download | {count} to download",
       "partner": "Partner API on Comfy Cloud",
       "checking": "Checking models…",
       "none": "Nothing to download",
       "models": "{count} model | {count} models",
       "state": {
-        "installed": "Installed",
-        "downloads": "Downloads first",
-        "cloud": "On Comfy Cloud"
+        "downloads": "Downloads first"
       },
       "failed": "Couldn't check the models",
-      "retry": "Try again"
+      "retry": "Try again",
+      "summaryState": {
+        "installed": "all installed",
+        "cloud": "on Comfy Cloud"
+      }
     },
     "action": {
       "logIn": "Log in to Comfy Cloud",

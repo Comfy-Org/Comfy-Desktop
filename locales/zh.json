@@ -306,22 +306,25 @@
       "running": "运行中",
       "stopped": "已停止",
       "checking": "正在检查模型",
-      "everyModel": "模型齐全",
+      "everyModel": "模型已全部安装",
       "missing": "缺少 {count} 个模型 | 缺少 {count} 个模型",
       "unchecked": "未检查模型"
     },
     "needs": {
+      "toDownload": "需下载 {count} 个 | 需下载 {count} 个",
       "partner": "Comfy Cloud 上的合作伙伴 API",
       "checking": "正在检查模型…",
       "none": "无需下载",
       "models": "{count} 个模型 | {count} 个模型",
       "state": {
-        "installed": "已安装",
-        "downloads": "需先下载",
-        "cloud": "在 Comfy Cloud 上"
+        "downloads": "需先下载"
       },
       "failed": "无法检查模型",
-      "retry": "重试"
+      "retry": "重试",
+      "summaryState": {
+        "installed": "已全部安装",
+        "cloud": "在 Comfy Cloud 上"
+      }
     },
     "action": {
       "logIn": "登录 Comfy Cloud",

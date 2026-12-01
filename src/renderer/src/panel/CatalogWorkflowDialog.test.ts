@@ -169,10 +169,12 @@ describe('opening a catalog workflow', () => {
 
     expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Video Lab')
     expect(dialog.get('[data-testid="catalog-workflow-target-status"]').text()).toBe(
-      'Running · every model here'
+      'Running · all models installed'
     )
-    expect(dialog.get('[data-testid="workflow-needs-summary"]').text()).toBe('2 models · 34.0 GB')
-    expect(dialog.get('[data-testid="workflow-needs-state"]').text()).toBe('Installed')
+    expect(dialog.get('[data-testid="workflow-needs-summary"]').text()).toBe(
+      '2 models · all installed'
+    )
+    expect(dialog.get('[data-testid="workflow-needs-size"]').text()).toBe('34.0 GB')
     expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain(
       'Open in Video Lab'
     )
@@ -199,7 +201,10 @@ describe('opening a catalog workflow', () => {
     expect(dialog.get('[data-testid="catalog-workflow-target-status"]').text()).toBe(
       'Stopped · 2 models missing'
     )
-    expect(dialog.get('[data-testid="workflow-needs-state"]').text()).toBe('Downloads first')
+    expect(dialog.get('[data-testid="workflow-needs-summary"]').text()).toBe(
+      '2 models · 2 to download'
+    )
+    expect(dialog.get('[data-testid="workflow-needs-size"]').text()).toBe('34.0 GB')
     expect(dialog.get('[data-testid="catalog-workflow-note"]').text()).toBe(
       'Downloads 34.0 GB once, then launches Flux Sandbox.'
     )
@@ -466,7 +471,10 @@ describe('when the page cannot say everything yet', () => {
     ).toBeUndefined()
 
     expect(catalogWorkflowNeeds).toHaveBeenCalledTimes(2)
-    expect(dialog.get('[data-testid="workflow-needs-summary"]').text()).toBe('2 models · 34.0 GB')
+    expect(dialog.get('[data-testid="workflow-needs-summary"]').text()).toBe(
+      '2 models · all installed'
+    )
+    expect(dialog.get('[data-testid="workflow-needs-size"]').text()).toBe('34.0 GB')
   })
 
   it('shows why the only build cannot open it, and offers Comfy Hub instead', async () => {
@@ -490,7 +498,10 @@ describe('when the page cannot say everything yet', () => {
     const dialog = await mountDialog([LAB, CLOUD], cloudOnlyOpenSource)
 
     expect(dialog.text()).not.toContain('partner model')
-    expect(dialog.get('[data-testid="workflow-needs-summary"]').text()).toBe('2 models · 34.0 GB')
+    expect(dialog.get('[data-testid="workflow-needs-summary"]').text()).toBe(
+      '2 models · on Comfy Cloud'
+    )
+    expect(dialog.get('[data-testid="workflow-needs-size"]').text()).toBe('34.0 GB')
   })
 
   it('lets a short description over several lines be read in full', async () => {
