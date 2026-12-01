@@ -8,6 +8,7 @@ import { cacheDir } from '../lib/paths'
 import { readFileSafeAsync, writeFileSafeAsync } from '../lib/safe-file'
 import { isTrustedCloudUrl } from '../lib/trustedCloudUrl'
 import type { CatalogWorkflow, CatalogWorkflowLicense, CatalogWorkflowMedia } from '../../types/ipc'
+import { badgesFrom } from './badges'
 
 // eslint-disable-next-line desktop/product-link-utm
 export const HUB_ORIGIN = 'https://comfy.org'
@@ -299,6 +300,7 @@ export function toCatalogWorkflow(item: unknown, locale: string): ResolvedWorkfl
   const editorGraphUrl = editorGraphUrlFor(data)
   const openRequest = readOpenRequest({ prompt: cloud?.workflow, where: 'cloud', name: title })
   const cloudPrompt = typeof openRequest === 'string' ? null : openRequest.prompt
+  const badges = badgesFrom(asRecord(data.configuration)?.badges)
   return {
     hubUrl,
     editorGraphUrl,
@@ -327,7 +329,8 @@ export function toCatalogWorkflow(item: unknown, locale: string): ResolvedWorkfl
           ? data.works_on_cloud
           : cloudPrompt !== null ||
             website?.type === 'CLOUD' ||
-            hasCloudShare(data.cloud_share_url))
+            hasCloudShare(data.cloud_share_url)),
+      ...(badges && { badges })
     }
   }
 }
@@ -365,12 +368,14 @@ function savedFieldsOf(item: unknown, languages: Set<string>): JsonRecord | null
   if (!record || !data) return null
   const translations = savedTranslations(data.translations, languages)
   const website = asRecord(asRecord(data.compatibility)?.website)
+  const badges = badgesFrom(asRecord(data.configuration)?.badges)
   return {
     ...picked(record, SAVED_ITEM_FIELDS),
     data: {
       ...picked(data, SAVED_DATA_FIELDS),
       ...(translations && { translations }),
-      ...(website && { compatibility: { website } })
+      ...(website && { compatibility: { website } }),
+      ...(badges && { configuration: { badges } })
     }
   }
 }
