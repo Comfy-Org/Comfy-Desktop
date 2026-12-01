@@ -16,6 +16,7 @@ export interface FilterItem {
   label: string
   count: number
   icon?: Component
+  section?: string
 }
 
 export interface FilterGroup {
@@ -172,7 +173,45 @@ const NOT_TASKS = new Set([
   '3D',
   'Portrait'
 ])
-const taskTags = (w: HubWorkflow): string[] => hubTags(w).filter((t) => !NOT_TASKS.has(t))
+const EXTRA_TASKS: Record<string, string[]> = {
+  utility_sam3d_body: ['Image to 3D'],
+  utility_depth_anything3_video_depth_estimation: ['Depth & pose']
+}
+const taskTags = (w: HubWorkflow): string[] => [
+  ...new Set([...hubTags(w).filter((t) => !NOT_TASKS.has(t)), ...(EXTRA_TASKS[w.id] ?? [])])
+]
+const TASK_LABEL: Record<string, string> = { FLF2V: 'First & last frame to video' }
+export const taskLabel = (tag: string): string => TASK_LABEL[tag] ?? tag
+const TASK_SECTIONS: { section: string; tasks: string[] }[] = [
+  {
+    section: 'Image',
+    tasks: [
+      'Text to Image',
+      'Image Edit',
+      'Inpainting',
+      'Image Upscale',
+      'Remove Background',
+      'Depth & pose'
+    ]
+  },
+  {
+    section: 'Video',
+    tasks: [
+      'Text to Video',
+      'Image to Video',
+      'Reference to Video',
+      'FLF2V',
+      'Motion Control',
+      'Lip Sync',
+      'Video Edit',
+      'Video Upscale',
+      'Character Replacement'
+    ]
+  },
+  { section: 'Audio', tasks: ['Text to Music', 'Audio to Video'] },
+  { section: '3D', tasks: ['Image to 3D'] }
+]
+const SECTIONED_TASKS = new Set(TASK_SECTIONS.flatMap((g) => g.tasks))
 const BROWSE_DEFAULT_SORT = 'popular'
 const SEARCH_DEFAULT_SORT = 'popular'
 
@@ -185,7 +224,7 @@ export const templateSearched = (query: string, list: HubWorkflow[]): HubWorkflo
   if (!terms.length) return list
   return list.filter((w) => {
     const text = [w.title, w.description, w.id, ...hubModels(w), ...hubTags(w)].join(' ')
-    return terms.every((t) => t.test(text))
+    return terms.every((t) => t.test(`${text} ${taskTags(w).map(taskLabel).join(' ')}`))
   })
 }
 
@@ -276,7 +315,16 @@ export function useTemplateFilters(
   const sorts = computed(() => (searching.value ? [RELEVANCE, ...TEMPLATE_SORTS] : TEMPLATE_SORTS))
 
   const MODELS = [...new Set(catalog.flatMap(hubModels))].sort()
-  const TASKS = [...new Set(catalog.flatMap(taskTags))].sort()
+  const found = new Set(catalog.flatMap(taskTags))
+  const TASKS = [
+    ...TASK_SECTIONS.flatMap(({ section, tasks }) =>
+      tasks.filter((t) => found.has(t)).map((t) => ({ t, section }))
+    ),
+    ...[...found]
+      .filter((t) => !SECTIONED_TASKS.has(t))
+      .sort()
+      .map((t) => ({ t, section: 'Other' }))
+  ]
 
   const searched = computed(() => templateSearched(query.value, catalog))
   const pick = (picked: string[], of: string[]): boolean =>
@@ -316,14 +364,23 @@ export function useTemplateFilters(
         title: 'Tasks',
         plural: 'tasks',
         list: tasks,
-        items: TASKS.map((t) => ({ value: t, label: t, count: byTask.get(t) ?? 0 }))
+        items: TASKS.map(({ t, section }) => ({
+          value: t,
+          label: taskLabel(t),
+          section,
+          count: byTask.get(t) ?? 0
+        }))
       }
     ]
   })
 
   const applied = computed<AppliedFilter[]>(() =>
     groups.value.flatMap((group) =>
-      group.list.value.map((value) => ({ group, value, label: value }))
+      group.list.value.map((value) => ({
+        group,
+        value,
+        label: group.items.find((i) => i.value === value)?.label ?? value
+      }))
     )
   )
 
