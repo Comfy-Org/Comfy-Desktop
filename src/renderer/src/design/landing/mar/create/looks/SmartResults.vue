@@ -13,7 +13,15 @@ import {
   type SmartOption,
   type TemplateCard
 } from '../smartSearch'
-import { acrossStep, linesOf, rowItem, rowsOf, rowStep, type ResultRow } from '../resultRows'
+import {
+  acrossStep,
+  linesOf,
+  recentCards,
+  rowItem,
+  rowsOf,
+  rowStep,
+  type ResultRow
+} from '../resultRows'
 import SmartAgentRow from './SmartAgentRow.vue'
 import ResultRows from './ResultRows.vue'
 import { agentEntry, agentInResults } from '../agentEntry'
@@ -59,11 +67,14 @@ const cardItem = (card: TemplateCard) =>
   )
 
 const rows = computed<ResultRow[]>(() =>
-  rowsOf({
-    workflows: answer.workflows.map(foundItem),
-    templates: [...answer.cards, ...answer.alsoTry].map(cardItem),
-    apps: answer.apps.map(foundItem)
-  })
+  rowsOf(
+    {
+      workflows: answer.workflows.map(foundItem),
+      templates: [...answer.cards, ...answer.alsoTry].map(cardItem),
+      apps: answer.apps.map(foundItem)
+    },
+    recentCards(answer.workflows, (f) => emit('pick', { id: f.id, kind: 'found', found: f }))
+  )
 )
 const upper = computed(() => rows.value.filter((r) => r.id !== 'apps'))
 const lower = computed(() => rows.value.filter((r) => r.id === 'apps'))

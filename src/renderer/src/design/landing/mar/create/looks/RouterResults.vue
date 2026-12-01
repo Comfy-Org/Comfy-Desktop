@@ -7,7 +7,15 @@ import { openCatalog } from '../../explore/catalogNav'
 import { closeCreate, startBlank } from '../createScreen'
 import { routeLine, type RouterAnswer, type RouterHit, type RouterOption } from '../routerSearch'
 import type { Found } from '../smartSearch'
-import { acrossStep, linesOf, rowItem, rowsOf, rowStep, type ResultRow } from '../resultRows'
+import {
+  acrossStep,
+  linesOf,
+  recentCards,
+  rowItem,
+  rowsOf,
+  rowStep,
+  type ResultRow
+} from '../resultRows'
 import SmartAgentRow from './SmartAgentRow.vue'
 import ResultRows from './ResultRows.vue'
 
@@ -44,11 +52,14 @@ const foundItem = (found: Found) =>
   )
 
 const rows = computed<ResultRow[]>(() =>
-  rowsOf({
-    workflows: answer.workflows.map(foundItem),
-    templates: answer.templates.map(hitItem),
-    apps: answer.apps.map(hitItem)
-  })
+  rowsOf(
+    {
+      workflows: answer.workflows.map(foundItem),
+      templates: answer.templates.map(hitItem),
+      apps: answer.apps.map(hitItem)
+    },
+    recentCards(answer.workflows, (found) => emit('pick', { id: found.id, kind: 'found', found }))
+  )
 )
 const lines = computed(() =>
   linesOf(
