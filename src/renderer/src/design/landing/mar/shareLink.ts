@@ -25,8 +25,6 @@ import { COMFY_TPL_LOOKS, comfyTplLook } from './graph/comfyTplLook'
 import { COMFY_TPLS, comfyTpl } from './graph/comfyTpl'
 import { BLANK_STARTS, blankStart } from './graph/blankStart'
 import { SIDEBAR_LAYOUT_PARAMS, setSidebarLayout, sidebarLayout } from './shell/sidebarLayout'
-import { EDITOR_ENTRIES, editorEntry } from './userStates/editorEntry'
-import { TEMPLATE_STYLES, templateStyle } from './brand/templateStyle'
 import { COVERS, RECENTS_COVERS, cover, defaultCover, recentsCover } from './cover'
 import { BUILD_CARDS, buildCard } from './pages/buildCard'
 import { BUILD_PAGES, buildPage } from './build/buildPage'
@@ -189,8 +187,6 @@ const PARTS: Part[] = [
     def: 'flat',
     ok: SIDEBAR_LAYOUT_PARAMS
   },
-  one('editorEntry', editorEntry, 'rows', EDITOR_ENTRIES),
-  one('templates', templateStyle, 'photo', TEMPLATE_STYLES),
   // The cover's default follows the milestone (cover.ts).
   one('cover', cover, defaultCover, COVERS),
   one('recentsCover', recentsCover, 'generic', RECENTS_COVERS),
@@ -270,7 +266,7 @@ function onboardingStep(): Screen | '' {
 
 // Parameters that aren't the link's own: kept as they are.
 const SCREEN_KEYS = ['share', 'm', 'view', 'page', 'app', 'step', 'theme', 'comfy']
-const RETIRED_KEYS = ['brandMotif', 'sidebarMotion']
+const RETIRED_KEYS = ['brandMotif', 'sidebarMotion', 'templates', 'editorEntry']
 const OWN = new Set([...SCREEN_KEYS, ...RETIRED_KEYS, ...PARTS.map((p) => p.key)])
 
 /**

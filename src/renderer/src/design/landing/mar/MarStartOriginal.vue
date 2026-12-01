@@ -10,8 +10,6 @@ import HomeArcMix from './userStates/HomeArcMix.vue'
 import { installPending } from './setup/setupFlow'
 import { homeLayout } from './home/homeLayout'
 import { EXAMPLES } from './userStates/examples'
-import EditorEntry from './userStates/EditorEntry.vue'
-import { editorEntry } from './userStates/editorEntry'
 import SetupCloud from './setup/SetupCloud.vue'
 import SetupLaptop from './setup/SetupLaptop.vue'
 import { localSetup } from './setup/setupFlow'
@@ -22,7 +20,7 @@ import './setup/setup.css'
  * returning user gets, only emptier: under the same greeting and prompt
  * (MarHomeV10.vue), run an example (in the look from UI Playground ›
  * First-time examples), or, for those who already know ComfyUI, open the node editor on
- * Cloud or on this computer (UI Playground › Node editor entry).
+ * Cloud or on this computer.
  */
 function openCloud(): void {
   if (proto.signedIn) hostActions.launch(INSTANCES[0]!)
@@ -53,12 +51,11 @@ function openCloud(): void {
   </section>
 
   <section class="mt-10" data-home-tour="home-builds">
-    <SectionHeader v-if="editorEntry.id !== 'banner'" class="mar-sec" title="For ComfyUI users" />
-    <EditorEntry v-if="editorEntry.id !== 'rows'" />
+    <SectionHeader class="mar-sec" title="For ComfyUI users" />
     <!-- From Milestone 2, the same cards as a returning Home's Builds
          (MarBuildsRow.vue): the machine drawn, where it stands, its name,
          what it gives you. -->
-    <div v-else-if="can.exploreApps" class="grid grid-cols-2 gap-3.5">
+    <div v-if="can.exploreApps" class="grid grid-cols-2 gap-3.5">
       <button
         type="button"
         class="mbr-card"
