@@ -630,7 +630,14 @@ onBeforeUnmount(() => {
 
           <section class="px-5 py-2.5">
             <h3 :class="CAPTION">{{ t('workflowLaunch.whatItNeeds') }}</h3>
-            <div class="mt-2.5" :class="BOX">
+            <div
+              class="mt-2.5"
+              :class="[
+                BOX,
+                needsOpen && models.length > 0 && 'ring-1 ring-neutral-100/8 ring-inset'
+              ]"
+              data-testid="workflow-needs-box"
+            >
               <button
                 type="button"
                 class="flex h-10 w-full items-center gap-2 rounded-[10px] border-0 bg-transparent px-3 text-left outline-none hover:bg-white/4 focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:hover:bg-transparent"
@@ -676,7 +683,7 @@ onBeforeUnmount(() => {
               </button>
               <ul
                 v-if="needsOpen && models.length > 0"
-                class="m-0 list-none bg-sidebar-background px-3 py-1 rounded-b-[10px]"
+                class="m-0 list-none border-t border-solid border-neutral-100/6 px-3 py-1"
                 data-testid="workflow-needs-list"
               >
                 <li
