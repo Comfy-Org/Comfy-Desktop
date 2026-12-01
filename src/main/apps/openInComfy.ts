@@ -12,6 +12,7 @@ import type { ComfyWindowEntry } from '../host/registry'
 import * as installations from '../installations'
 import type { InstallationRecord } from '../installations'
 import * as i18n from '../lib/i18n'
+import { runGateScript, type RunGateState } from '../lib/comfyRunGateScript'
 import type { ActionResult } from '../lib/ipc/sessionActions/types'
 import { _hasActiveLaunch, _onLaunch, _runningSessions } from '../lib/ipc/shared'
 import type { SessionInfo } from '../lib/ipc/shared'
@@ -397,6 +398,14 @@ export async function refreshModelListsIn(installationId: string): Promise<boole
     false
   )
   return refreshed === true
+}
+
+export function updateRunGateIn(installationId: string, state: RunGateState): void {
+  const entry = liveEntry(installationId)
+  if (!entry) return
+  const contents = entry.comfyView.webContents
+  if (contents.isDestroyed() || !isComfyPage(contents.getURL(), entry.comfyUrl)) return
+  contents.executeJavaScript(runGateScript(state)).catch(() => {})
 }
 
 export async function openInComfy(

@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   request: vi.fn(),
   open: vi.fn(),
   refresh: vi.fn(),
+  runGate: vi.fn(),
   listed: vi.fn(),
   subject: null as string | null,
   workspaceId: null as string | null,
@@ -27,7 +28,8 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../apps/openInComfy', () => ({
   openCatalogInComfy: mocks.open,
-  refreshModelListsIn: mocks.refresh
+  refreshModelListsIn: mocks.refresh,
+  updateRunGateIn: mocks.runGate
 }))
 vi.mock('../devplatform/session', () => ({
   getCloudSession: () => ({
@@ -60,6 +62,7 @@ vi.mock('../lib/download', async (importOriginal) => ({
 
 import { _forgetEditorGraphsForTest } from './editorGraph'
 import { launchCatalogWorkflow } from './launchWorkflow'
+import { _resetRunGatesForTest } from './runGate'
 import { _forgetModelSizesForTest } from './workflowNeeds'
 import { missingModelFiles, resolveDownloadContextById } from '../lib/modelDownloadPaths'
 import {
@@ -116,7 +119,8 @@ const WITH_INPUTS = {
 
 let buildDir = ''
 
-type Transfer = 'completes' | 'fails' | 'failsLater' | 'hangs'
+type Transfer =
+  'completes' | 'completesLater' | 'fails' | 'failsLater' | 'failsAfterBytes' | 'hangs'
 
 interface TransferRequest {
   url: string
@@ -139,6 +143,25 @@ function transfersModels(how: Transfer): void {
     }
     if (how === 'fails') {
       return { ...handle, completion: Promise.resolve({ status: 'error', error: 'HTTP 503' }) }
+    }
+    if (how === 'completesLater') {
+      job.onProgress(MODEL_BYTES.length / 4, MODEL_BYTES.length)
+      const completion = new Promise((resolve) =>
+        setTimeout(async () => {
+          await fs.promises.mkdir(path.dirname(savePath), { recursive: true })
+          await fs.promises.writeFile(savePath, MODEL_BYTES)
+          job.onProgress(MODEL_BYTES.length, MODEL_BYTES.length)
+          resolve({ status: 'completed', savePath })
+        }, 700)
+      )
+      return { ...handle, completion }
+    }
+    if (how === 'failsAfterBytes') {
+      job.onProgress(MODEL_BYTES.length / 4, MODEL_BYTES.length)
+      const completion = new Promise((resolve) =>
+        setTimeout(() => resolve({ status: 'error', error: 'HTTP 503' }), 700)
+      )
+      return { ...handle, completion }
     }
     if (how === 'failsLater') {
       const completion = new Promise((resolve) =>
@@ -199,6 +222,7 @@ async function putModelInBuild(): Promise<void> {
 
 beforeEach(() => {
   vi.resetAllMocks()
+  _resetRunGatesForTest()
   _forgetEditorGraphsForTest()
   _forgetModelSizesForTest()
   buildDir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-launch-build-'))
@@ -362,6 +386,45 @@ describe('launching workflows from the published catalog', () => {
     expect(hasActiveTemplateDownloads()).toBe(false)
   })
 
+  it('tells the ComfyUI window which models are downloading, then that they are in place after the lists refresh', async () => {
+    transfersModels('completesLater')
+
+    expect(
+      await launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal', { downloadMissing: true })
+    ).toEqual({ opened: true })
+
+    await vi.waitFor(() =>
+      expect(mocks.runGate).toHaveBeenLastCalledWith(
+        'inst-local',
+        expect.objectContaining({ downloading: [], failed: [] })
+      )
+    )
+    expect(mocks.runGate).toHaveBeenCalledWith(
+      'inst-local',
+      expect.objectContaining({ downloading: [MODEL.filename] })
+    )
+    expect(
+      mocks.refresh.mock.invocationCallOrder[0],
+      'a held run starts only once the lists name the new model'
+    ).toBeLessThan(mocks.runGate.mock.invocationCallOrder.at(-1)!)
+  })
+
+  it('tells the ComfyUI window when a model stops downloading partway', async () => {
+    transfersModels('failsAfterBytes')
+
+    expect(
+      await launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal', { downloadMissing: true })
+    ).toEqual({ opened: true })
+
+    await vi.waitFor(() =>
+      expect(mocks.runGate).toHaveBeenLastCalledWith(
+        'inst-local',
+        expect.objectContaining({ downloading: [], failed: [MODEL.filename] })
+      )
+    )
+    expect(mocks.refresh).not.toHaveBeenCalled()
+  })
+
   it('does not wait for a running download before opening the graph', async () => {
     transfersModels('hangs')
 
@@ -384,6 +447,7 @@ describe('launching workflows from the published catalog', () => {
     expect(await buildIsMissing()).toEqual([MODEL.filename])
     expect(mocks.open).not.toHaveBeenCalled()
     expect(mocks.refresh).not.toHaveBeenCalled()
+    expect(mocks.runGate, 'no run waits on a download that never started').not.toHaveBeenCalled()
     expect(hasActiveTemplateDownloads()).toBe(false)
   })
 

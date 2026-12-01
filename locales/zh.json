@@ -348,6 +348,15 @@
       "tutorial": "教程"
     }
   },
+  "runWhenReady": {
+    "waiting": "正在等待模型下载",
+    "waitingDetail": "已下载 {percent}%。下载完成后将运行工作流。",
+    "cancel": "取消",
+    "ready": "模型已下载",
+    "readyDetail": "点击运行以运行工作流。",
+    "failed": "无法下载模型",
+    "failedDetail": "工作流未运行。请查看下载，然后重试。"
+  },
   "home": {
     "title": "欢迎。开始创作吧！",
     "opensWhenReady": "启动中…就绪后打开",
