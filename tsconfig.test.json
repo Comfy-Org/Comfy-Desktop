@@ -16,15 +16,14 @@
     "noUncheckedIndexedAccess": true,
     "jsx": "preserve",
     "paths": {
-      "@renderer/*": ["./src/renderer/src/*"],
-      "@locales/*": ["./locales/*"]
+      "@renderer/*": ["./node_modules/@comfyorg/pre-comfyui/renderer/src/*"],
+      "@locales/*": ["./node_modules/@comfyorg/pre-comfyui/locales/*"]
     },
     "types": ["vitest/globals"]
   },
   "include": [
     "src/**/*.test.ts",
     "packages/host-contract/src/**/*.test.ts",
-    "locales/*.json",
     "packages/host-contract/src/types/css.d.ts"
   ]
 }

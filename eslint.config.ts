@@ -8,7 +8,6 @@ import { configs as tseslintConfigs, parser as tseslintParser } from 'typescript
 import vueParser from 'vue-eslint-parser'
 
 import noComments from './scripts/eslint/no-comments'
-import noNewVueStyleBlocks from './scripts/eslint/no-new-vue-style-blocks'
 import productLinkUtm from './scripts/eslint/product-link-utm'
 
 const extraFileExtensions = ['.vue']
@@ -21,7 +20,6 @@ const useOpenExternalHelper =
 const desktop = {
   rules: {
     'no-comments': noComments,
-    'no-new-vue-style-blocks': noNewVueStyleBlocks,
     'product-link-utm': productLinkUtm
   }
 }
@@ -66,8 +64,6 @@ export default defineConfig([
   },
   {
     files: ['./**/*.vue'],
-    plugins: { desktop },
-    rules: { 'desktop/no-new-vue-style-blocks': 'error' },
     languageOptions: {
       globals: { ...globals.browser },
       parser: vueParser,
@@ -107,12 +103,7 @@ export default defineConfig([
   },
   {
     files: ['./src/**/*.{ts,vue}', './packages/host-contract/src/**/*.ts'],
-    ignores: [
-      './src/**/*.test.ts',
-      './packages/**/*.test.ts',
-      './src/**/tests/**',
-      './src/renderer/src/preview/fixtures.ts'
-    ],
+    ignores: ['./src/**/*.test.ts', './packages/**/*.test.ts', './src/**/tests/**'],
     rules: { 'desktop/product-link-utm': 'error' }
   },
   {

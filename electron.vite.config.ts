@@ -1,5 +1,5 @@
 import { createRequire } from 'module'
-import { resolve } from 'path'
+import { dirname, resolve } from 'path'
 import { defineConfig } from 'electron-vite'
 import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
@@ -10,6 +10,17 @@ const { resolveDatadogReleaseVersion } = require('./scripts/datadog-release-vers
 }
 
 const HOST_CONTRACT = '@comfyorg/desktop-host-contract'
+const PRE_COMFYUI = dirname(require.resolve('@comfyorg/pre-comfyui/package.json'))
+const RENDERER = resolve(PRE_COMFYUI, 'renderer')
+
+const tailwindSourcesInNodeModules = {
+  name: 'pre-comfyui-shell-sources',
+  enforce: 'pre' as const,
+  transform(code: string, id: string) {
+    if (!id.startsWith(resolve(RENDERER, 'src/assets/main.css'))) return
+    return `${code}\n@source "${resolve(RENDERER, 'src')}";\n`
+  }
+}
 
 process.env.VITE_DATADOG_RUM_VERSION = resolveDatadogReleaseVersion(process.env)
 
@@ -44,24 +55,31 @@ export default defineConfig({
     }
   },
   renderer: {
+    root: RENDERER,
+    envDir: __dirname,
     build: {
+      outDir: resolve(__dirname, 'out/renderer'),
       sourcemap: 'hidden',
       rollupOptions: {
         input: {
-          panel: resolve(__dirname, 'src/renderer/panel.html'),
-          comfyTitleBar: resolve(__dirname, 'src/renderer/comfyTitleBar.html'),
-          comfyTitlePopup: resolve(__dirname, 'src/renderer/comfyTitlePopup.html'),
-          comfyTitleTooltip: resolve(__dirname, 'src/renderer/comfyTitleTooltip.html'),
-          comfySystemModal: resolve(__dirname, 'src/renderer/comfySystemModal.html')
+          panel: resolve(RENDERER, 'panel.html'),
+          comfyTitleBar: resolve(RENDERER, 'comfyTitleBar.html'),
+          comfyTitlePopup: resolve(RENDERER, 'comfyTitlePopup.html'),
+          comfyTitleTooltip: resolve(RENDERER, 'comfyTitleTooltip.html'),
+          comfySystemModal: resolve(RENDERER, 'comfySystemModal.html')
         }
       }
     },
     resolve: {
-      alias: {
-        '@renderer': resolve('src/renderer/src'),
-        '@locales': resolve('locales')
-      }
+      alias: [
+        { find: '@renderer', replacement: resolve(RENDERER, 'src') },
+        { find: '@locales', replacement: resolve(PRE_COMFYUI, 'locales') },
+        {
+          find: /^@comfyorg\/desktop-host-contract\//,
+          replacement: `${resolve(__dirname, 'packages/host-contract')}/`
+        }
+      ]
     },
-    plugins: [vue(), tailwindcss()]
+    plugins: [tailwindSourcesInNodeModules, vue(), tailwindcss()]
   }
 })

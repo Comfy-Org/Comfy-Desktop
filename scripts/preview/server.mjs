@@ -5,20 +5,21 @@ import tailwindcss from '@tailwindcss/vite'
 import { createServer } from 'vite'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
+const shellRoot = path.join(repoRoot, 'node_modules', '@comfyorg', 'pre-comfyui')
 
 export const PREVIEW_PAGE = '/preview.html'
 
 export async function startPreviewServer({ port = 0, open = false, watch = false } = {}) {
   const server = await createServer({
     configFile: false,
-    root: path.join(repoRoot, 'src', 'renderer'),
+    root: path.join(shellRoot, 'renderer'),
     logLevel: 'warn',
     clearScreen: false,
     plugins: [vue(), tailwindcss()],
     resolve: {
       alias: {
-        '@renderer': path.join(repoRoot, 'src', 'renderer', 'src'),
-        '@locales': path.join(repoRoot, 'locales')
+        '@renderer': path.join(shellRoot, 'renderer', 'src'),
+        '@locales': path.join(shellRoot, 'locales')
       }
     },
     server: {

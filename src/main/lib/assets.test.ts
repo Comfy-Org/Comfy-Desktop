@@ -112,7 +112,9 @@ const {
 
 const fetchMock = vi.fn()
 const realFs = await vi.importActual<typeof NodeFs>('node:fs')
-const SAMPLE_VIDEO = path.resolve('src/renderer/public/install-showcase-scene/Assets/earpods.webm')
+const SAMPLE_VIDEO = path.resolve(
+  'node_modules/@comfyorg/pre-comfyui/renderer/public/install-showcase-scene/Assets/earpods.webm'
+)
 
 function pngHeader(width: number, height: number): Uint8Array<ArrayBuffer> {
   const header = Buffer.alloc(33)

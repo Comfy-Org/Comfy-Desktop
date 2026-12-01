@@ -4,10 +4,7 @@ import { playwright } from '@vitest/browser-playwright'
 import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
 
-const RENDERER_TESTS_THAT_READ_FILES = [
-  'src/renderer/csp.test.ts',
-  'src/renderer/src/lib/localeCoverage.test.ts'
-]
+const SHELL = resolve(__dirname, 'node_modules/@comfyorg/pre-comfyui')
 const INJECTED_PAGE_SCRIPT_TESTS = [
   'src/main/lib/comfyContentScript.test.ts',
   'src/main/lib/comfyTerminalContentScript.test.ts',
@@ -23,8 +20,8 @@ export default defineConfig({
   plugins: [vue()],
   resolve: {
     alias: {
-      '@renderer': resolve(__dirname, 'src/renderer/src'),
-      '@locales': resolve(__dirname, 'locales')
+      '@renderer': resolve(SHELL, 'renderer/src'),
+      '@locales': resolve(SHELL, 'locales')
     }
   },
   test: {
@@ -48,8 +45,7 @@ export default defineConfig({
             'e2e/support/videoRecording.test.ts',
             'e2e/support/appShutdown.test.ts',
             'scripts/preview/**/*.test.mjs',
-            'scripts/dev-app/**/*.test.mjs',
-            ...RENDERER_TESTS_THAT_READ_FILES
+            'scripts/dev-app/**/*.test.mjs'
           ],
           exclude: ['node_modules', ...INJECTED_PAGE_SCRIPT_TESTS]
         }
@@ -75,8 +71,8 @@ export default defineConfig({
         test: {
           name: 'browser',
           sequence: { groupOrder: 1 },
-          include: ['src/renderer/**/*.test.ts', ...INJECTED_PAGE_SCRIPT_TESTS],
-          exclude: ['node_modules', ...RENDERER_TESTS_THAT_READ_FILES],
+          include: INJECTED_PAGE_SCRIPT_TESTS,
+          exclude: ['node_modules'],
           setupFiles: ['./vitest.setup.ts'],
           browser: {
             enabled: true,

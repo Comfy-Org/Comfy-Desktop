@@ -19,7 +19,7 @@
   "scripts": {
     "init": "pnpm install && pnpm run bootstrap",
     "init:dev": "pnpm run init && pnpm run dev",
-    "predev": "node -e \"const fs=require('fs'),p=process.platform==='win32'?'win-'+process.arch:process.platform==='darwin'?'mac-arm64':'linux-'+process.arch;if(!fs.existsSync('bootstrap-python/'+p))console.log('\\n\\x1b[33m⚠ Bootstrap python not found. Run \\\"pnpm run bootstrap\\\" for pre-install git support.\\x1b[0m\\n')\"",
+    "predev": "node -e \"const fs=require('fs'),p=process.platform==='win32'?'win-'+process.arch:process.platform==='darwin'?'mac-arm64':'linux-'+process.arch;if(!fs.existsSync('bootstrap-python/'+p))console.log('\\n\\x1b[33m\u26a0 Bootstrap python not found. Run \\\"pnpm run bootstrap\\\" for pre-install git support.\\x1b[0m\\n')\"",
     "dev": "node scripts/dev.mjs",
     "predev:bootstrap": "node -e \"const fs=require('fs'),p=process.platform==='win32'?'win-'+process.arch:process.platform==='darwin'?'mac-arm64':'linux-'+process.arch;if(!fs.existsSync('bootstrap-python/'+p)){console.log('Building bootstrap python...');require('child_process').execSync('node scripts/build-bootstrap-python.mjs',{stdio:'inherit'})}\"",
     "dev:bootstrap": "node -e \"process.env.COMFY_FORCE_BOOTSTRAP_GIT='1';require('child_process').execSync('node scripts/dev.mjs',{stdio:'inherit',env:process.env})\"",
@@ -30,9 +30,8 @@
     "todesktop:beforeBuild": "./scripts/todesktop-beforeBuild.cjs",
     "todesktop:afterPack": "./scripts/todesktop-afterPack.cjs",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
-    "typecheck:web": "vue-tsc --noEmit -p tsconfig.web.json --composite false",
     "typecheck:e2e": "tsc --noEmit -p tsconfig.e2e.json --composite false",
-    "typecheck": "pnpm run typecheck:node && pnpm run typecheck:web && pnpm run typecheck:e2e",
+    "typecheck": "pnpm run typecheck:node && pnpm run typecheck:e2e",
     "build:unpack": "pnpm run build && electron-builder --dir",
     "build:win": "pnpm run build && electron-builder --win",
     "build:mac": "pnpm run build && electron-builder --mac",
@@ -91,7 +90,8 @@
     "systeminformation": "^5.33.22",
     "tar": "^7.5.23",
     "yaml": "^2.9.1",
-    "@comfyorg/desktop-host-contract": "workspace:*"
+    "@comfyorg/desktop-host-contract": "workspace:*",
+    "@comfyorg/pre-comfyui": "git+https://github.com/Comfy-Org/platform.git#fa8da1692a3fe42fdf8b6ba5e2f2a78c7943df8a&path:packages/pre-comfyui"
   },
   "devDependencies": {
     "@comfyorg/design-system": "1.3.0-alpha.1",

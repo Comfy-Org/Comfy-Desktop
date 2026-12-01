@@ -4,7 +4,10 @@ import path from 'path'
 import { STAGING_META_SUFFIX, STAGING_META_TMP_SUFFIX } from '../../lib/modelDownloadStaging'
 
 const EN = JSON.parse(
-  fs.readFileSync(path.join(process.cwd(), 'locales', 'en.json'), 'utf-8')
+  fs.readFileSync(
+    path.join(process.cwd(), 'node_modules', '@comfyorg', 'pre-comfyui', 'locales', 'en.json'),
+    'utf-8'
+  )
 ) as Record<string, Record<string, string>>
 vi.mock('../../lib/i18n', () => ({
   t: (key: string, params?: Record<string, string | number>): string => {
