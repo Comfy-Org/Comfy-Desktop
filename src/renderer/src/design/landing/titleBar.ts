@@ -1,5 +1,5 @@
 import { computed, reactive, watch } from 'vue'
-import { closeTab, go, goIn, hostActions, instanceById, instances, proto, toast } from './useProto'
+import { closeTab, go, goIn, hostActions, instanceById, instances, proto } from './useProto'
 import type { ProtoInstance } from './mock'
 import {
   TITLEBAR_COMMAND_KEY,
@@ -14,9 +14,7 @@ import { appsProto, closeAppTab, libApp } from './appFlow'
 import { thumb } from './mock'
 import { marTabsOn, titleBarPicksBuild } from './mar/shell/titleTabs'
 import { copiedTabs, copyName } from './mar/apps/appToComfy'
-import { buildTrail } from './mar/build/buildNav'
 import { stateOf } from './mar/build/buildFacts'
-import { onCloud } from './mar/shell/surface'
 import { assetsCrumbState, runAssetsCrumb } from './mar/shell/assetsCrumb'
 import {
   NEW_TAB_ID,
@@ -122,9 +120,6 @@ export const titleBarState = computed<TitleBarState>(() => ({
   ...assetsCrumbState(Boolean(frontTab.value)),
   // Mar's tabs title bar (mar/shell/titleTabs.ts): only while it's on.
   ...(marTabsOn.value ? marTabs() : {}),
-  // Mar's page trail (mar/build/buildNav.ts): only while it's on.
-  ...(buildTrail.value ? { trail: buildTrail.value } : {}),
-  ...(onCloud.value ? { noSwitcher: true } : {}),
   options: prototypeGroups.value.map((g) => ({
     key: g.key,
     label: g.label,
@@ -268,14 +263,6 @@ export function runTitleBarCommand(cmd: TitleBarCommand): void {
       if (proto.mode === 'agent' && proto.activeTab === 'home') goIn('create', landingPage())
       else goIn('agent', 'agent')
       proto.activeTab = 'home'
-      break
-    case 'page':
-      appsProto.front = ''
-      go(cmd.page as Parameters<typeof go>[0])
-      break
-    case 'info':
-      // The browser preview has no popup to show it in.
-      if (cmd.phase === 'click') toast('Build info opens on hover in the app')
       break
     case 'switcher':
       if (Date.now() - closedAt < 200) return
