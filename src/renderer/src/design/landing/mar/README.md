@@ -18,10 +18,9 @@ the other directions in `ui/looks/`, with live knobs on top of it (corners,
 surfaces, shadows), saved per browser. The knobs live in `uiTuner.ts`.
 It lists only what changes the screen you're on (`tunerContext.ts`).
 
-## Title bar tweak
+## Title bar
 
-Prototype menu › **Title bar**: **Breadcrumb** or **Tabs**
-(`shell/titleTabs.ts`), from Milestone 3. Tabs: Home as a fixed icon tab, one tab
+Tabs (`shell/MarTitleTabs.vue`, on with the milestone in `shell/titleTabs.ts`). Tabs: Home as a fixed icon tab, one tab
 per open workflow and app, then where things run (it opens the build switcher)
 and the agent on the right. The sidebar's lens switch keeps Create and Build,
 both named (`modes/MarModeSeg.vue`, the one mode switch); the agent leaves it.

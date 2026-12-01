@@ -3,7 +3,6 @@ import { proto } from './useProto'
 import { can, MILESTONES } from './milestones'
 import { DIRECTIONS, look as designLook, THEMES, type Theme } from './look'
 import { tuner } from './mar/uiTuner'
-import { titleTabs, type TitleBarStyle } from './mar/shell/titleTabs'
 import { marUser, setUser } from './mar/userStates/userState'
 
 /**
@@ -52,12 +51,6 @@ const tuneLabel = computed(
   () => `${DIRECTIONS.find((d) => d.value === designLook.direction)?.label ?? 'Graphite'} · Tune…`
 )
 
-// The breadcrumb or tabs (mar/shell/titleTabs.ts).
-const titleBar = computed({
-  get: () => titleTabs.style,
-  set: (v) => (titleTabs.style = v as TitleBarStyle)
-})
-
 export const prototypeGroups = computed<PrototypeGroup[]>(() =>
   [
     { key: 'milestone', label: 'Milestone', model: milestone, options: MILESTONES },
@@ -67,15 +60,6 @@ export const prototypeGroups = computed<PrototypeGroup[]>(() =>
       label: 'UI Playground',
       model: tune,
       options: [{ value: 'open', label: tuneLabel.value }]
-    },
-    can.value.breadcrumb && {
-      key: 'marTitle',
-      label: 'Title bar',
-      model: titleBar,
-      options: [
-        { value: 'breadcrumb', label: 'Breadcrumb' },
-        { value: 'tabs', label: 'Tabs' }
-      ]
     },
     { key: 'theme', label: 'Theme', model: theme, options: [...THEMES] },
     // First run vs returning only changes Home.
