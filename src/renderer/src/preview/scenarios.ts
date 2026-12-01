@@ -1,5 +1,4 @@
-import { modelKey } from '../panel/workflowTargets'
-import type { ElectronApi } from '../types/ipc'
+import { catalogWorkflowsEnabled } from '../../../shared/catalogWorkflows'
 import type { BridgeSeed, FakeBridge } from './fakeBridge'
 import {
   EXPLORE_WORKFLOWS,
@@ -31,6 +30,7 @@ export interface PreviewScenario {
   ready: string
   seed(machine: PreviewMachine): BridgeSeed
   arrange?(stage: PreviewStage): Promise<void>
+  needsCatalogWorkflows?: boolean
 }
 
 const FIRST_USE: BridgeSeed = { settings: { firstUseCompleted: false } }
@@ -201,8 +201,6 @@ function exploreSeed(machine: PreviewMachine): BridgeSeed {
 
 const LTX_WORKFLOW_ID = 'ae574655-5f6e-44c4-bd2a-cb8aa4dbbbc9'
 
-const DOWNLOAD_STEPS = 12
-const DOWNLOAD_STEP_MS = 300
 const OPEN_MS = 800
 
 function pause(ms: number): Promise<void> {
@@ -213,41 +211,15 @@ function launchLikeDesktop(bridge: FakeBridge): void {
   const needs = structuredClone(WORKFLOW_NEEDS)
   bridge.reply({
     catalogWorkflowNeeds: async () => structuredClone(needs),
-    launchCatalogWorkflow: async (id, target, _workspaceId, options) => {
-      if (target.where === 'local' && options?.downloadMissing) {
-        const missing = new Set(needs.missingByBuild[target.build] ?? [])
-        const totalBytes = needs.models
-          .filter((model) => missing.has(modelKey(model)))
-          .reduce((total, model) => total + (model.sizeBytes ?? 0), 0)
-        for (let step = 1; step <= DOWNLOAD_STEPS; step += 1) {
-          await pause(DOWNLOAD_STEP_MS)
-          bridge.emit('onCatalogWorkflowDownload', {
-            id,
-            build: target.build,
-            receivedBytes: Math.round((totalBytes * step) / DOWNLOAD_STEPS),
-            totalBytes
-          })
-        }
-        needs.missingByBuild[target.build] = []
-      }
+    launchCatalogWorkflow: async (_id, target, _workspaceId, options) => {
       await pause(OPEN_MS)
+      if (target.where === 'local' && options?.downloadMissing) {
+        needs.missingByBuild[target.build] = []
+        needs.missingInputsByBuild[target.build] = []
+      }
       return { opened: true }
     }
   })
-}
-
-function downloadThatKeepsRunning(bridge: FakeBridge): ElectronApi['launchCatalogWorkflow'] {
-  return (id, target) => {
-    if (target.where === 'local') {
-      bridge.emit('onCatalogWorkflowDownload', {
-        id,
-        build: target.build,
-        receivedBytes: 4_100_000_000,
-        totalBytes: 38_593_133_384
-      })
-    }
-    return new Promise(() => {})
-  }
 }
 
 async function openExploreWorkflows({ bridge, click, see }: PreviewStage): Promise<void> {
@@ -262,7 +234,7 @@ async function openWorkflowPage(stage: PreviewStage): Promise<void> {
   await stage.see('[data-testid="workflow-needs-state"]')
 }
 
-export const SCENARIOS: PreviewScenario[] = [
+const ALL_SCENARIOS: PreviewScenario[] = [
   {
     id: 'first-use',
     title: 'First launch: Set up',
@@ -382,6 +354,7 @@ export const SCENARIOS: PreviewScenario[] = [
   },
   {
     id: 'explore-workflows',
+    needsCatalogWorkflows: true,
     title: 'Workflows',
     ready: '[data-testid="workflows-grid"]',
     seed: exploreSeed,
@@ -389,6 +362,7 @@ export const SCENARIOS: PreviewScenario[] = [
   },
   {
     id: 'explore-workflow-filters',
+    needsCatalogWorkflows: true,
     title: 'Workflows, filters open',
     ready: '[data-testid="explore-filter-useCase"]',
     seed: exploreSeed,
@@ -399,6 +373,7 @@ export const SCENARIOS: PreviewScenario[] = [
   },
   {
     id: 'workflow-page',
+    needsCatalogWorkflows: true,
     title: 'Workflow page',
     ready: '[data-testid="catalog-workflow-action"]',
     seed: exploreSeed,
@@ -406,6 +381,7 @@ export const SCENARIOS: PreviewScenario[] = [
   },
   {
     id: 'workflow-page-graph',
+    needsCatalogWorkflows: true,
     title: 'Workflow page: graph',
     ready: '[data-testid="workflow-graph-node"]',
     seed: exploreSeed,
@@ -416,6 +392,7 @@ export const SCENARIOS: PreviewScenario[] = [
   },
   {
     id: 'workflow-page-download',
+    needsCatalogWorkflows: true,
     title: 'Workflow page: models to download',
     ready: '[data-testid="catalog-workflow-note"]',
     seed: exploreSeed,
@@ -424,19 +401,6 @@ export const SCENARIOS: PreviewScenario[] = [
       await stage.press('[data-testid="catalog-workflow-target"]', 'Enter')
       await stage.click('[data-testid="catalog-workflow-target-local:inst-video-experiments"]')
       await stage.click('[data-testid="workflow-needs"]')
-    }
-  },
-  {
-    id: 'workflow-page-downloading',
-    title: 'Workflow page: downloading models',
-    ready: '[data-testid="catalog-workflow-progress"]',
-    seed: exploreSeed,
-    arrange: async (stage) => {
-      await openWorkflowPage(stage)
-      await stage.press('[data-testid="catalog-workflow-target"]', 'Enter')
-      await stage.click('[data-testid="catalog-workflow-target-local:inst-video-experiments"]')
-      stage.bridge.reply({ launchCatalogWorkflow: downloadThatKeepsRunning(stage.bridge) })
-      await stage.click('[data-testid="catalog-workflow-action"]')
     }
   },
   {
@@ -549,6 +513,10 @@ export const SCENARIOS: PreviewScenario[] = [
     })
   }
 ]
+
+export const SCENARIOS = ALL_SCENARIOS.filter(
+  (scenario) => !scenario.needsCatalogWorkflows || catalogWorkflowsEnabled()
+)
 
 export function findScenario(id: string | null): PreviewScenario | undefined {
   return SCENARIOS.find((scenario) => scenario.id === id)

@@ -4,6 +4,7 @@ import type { IpcMainEvent } from 'electron'
 import {
   appRuns,
   appSwitchStopsRun,
+  askPageToStopRun,
   captureAppPage,
   closeAppPage,
   closeDraftPages,
@@ -45,6 +46,7 @@ import {
   openRunningAppsMenu,
   openRunsPopup,
   refreshRunsPopup,
+  runsPopupWindowKey,
   titlePopupOpens
 } from '../../popups/titlePopup'
 import { OPEN_RUNNING_APP_CHANNEL } from '../../../types/ipc'
@@ -244,6 +246,11 @@ export function registerAppsHandlers(): void {
   })
 
   onReportedRunsChanged(refreshOpenRunsPopup)
+
+  ipcMain.on('comfy-titlepopup:stop-run', (event, lifeId: unknown, runId: unknown) => {
+    const windowKey = runsPopupWindowKey(event.sender)
+    if (windowKey !== null) askPageToStopRun(windowKey, lifeId, runId)
+  })
 
   ipcMain.on('comfy-titlebar:click-running-apps', (event, payload: { anchor?: MenuAnchor }) =>
     openRunningApps(event, payload?.anchor)

@@ -12,6 +12,8 @@ import { useAuthStore } from '../stores/authStore'
 import { useSessionStore } from '../stores/sessionStore'
 import type { AppCard, Installation } from '../types/ipc'
 
+vi.mock('../../../shared/catalogWorkflows', () => ({ catalogWorkflowsEnabled: () => true }))
+
 const listApps = vi.fn<() => Promise<AppCard[]>>()
 const getInstallations = vi.fn<() => Promise<Installation[]>>()
 const getAuthStatus = vi.fn<() => Promise<{ signedIn: boolean }>>()

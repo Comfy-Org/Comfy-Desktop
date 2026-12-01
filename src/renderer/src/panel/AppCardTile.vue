@@ -64,6 +64,7 @@ const MOTION_CLASS =
       class="absolute top-2 left-2 max-w-[calc(100%-1rem)]"
     />
     <span
+      v-if="app.covers.length > 0 && !coverFailed"
       class="pointer-events-none absolute inset-0 bg-[linear-gradient(to_top,rgb(0_0_0/0.7),rgb(0_0_0/0.55)_28%,transparent_60%)]"
       aria-hidden="true"
       data-testid="app-card-scrim"

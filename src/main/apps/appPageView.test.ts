@@ -136,6 +136,7 @@ import {
   TITLE_BAR_APPS_CHANNEL,
   _resetForTest,
   appSwitchStopsRun,
+  askPageToStopRun,
   captureAppPage,
   closeAppPage,
   closeDraftPages,
@@ -1515,7 +1516,15 @@ describe('keeping apps running in the background', () => {
         appId: CUTOUT,
         title: 'Remove Background',
         page: cutout.webContents,
-        runs: [{ id: 'r1', where: 'cloud', state: 'running', step: 'Removing the background' }]
+        runs: [
+          {
+            id: 'r1',
+            lifeId: expect.any(Number),
+            where: 'cloud',
+            state: 'running',
+            step: 'Removing the background'
+          }
+        ]
       }
     ])
     stop()
@@ -1588,6 +1597,85 @@ describe('keeping apps running in the background', () => {
     cutout.webContents.emit('render-process-gone', {}, { reason: 'crashed' })
 
     expect(reportedRunPages(WINDOW_KEY)).toEqual([])
+  })
+
+  it('asks a page to stop only a run it said it can stop', async () => {
+    const cutout = await runInBackground(CUTOUT)
+    await openAndLoad(HDR)
+    noteAppPageRuns(cutout.webContents as unknown as WebContents, [
+      { id: 'r1', where: 'cloud', state: 'running', canStop: true },
+      { id: 'r2', where: 'cloud', state: 'queued' }
+    ])
+    const stopsSent = (): unknown[] =>
+      cutout.webContents.send.mock.calls.filter(([channel]) => channel === 'apps-page:stop-run')
+    const [r1, r2] = reportedRunPages(WINDOW_KEY)[0]?.runs ?? []
+
+    askPageToStopRun(WINDOW_KEY, r2?.lifeId, 'r2')
+    askPageToStopRun(WINDOW_KEY, r2?.lifeId, 'r1')
+    askPageToStopRun(WINDOW_KEY, CUTOUT, 'r1')
+    askPageToStopRun(WINDOW_KEY + 1, r1?.lifeId, 'r1')
+    expect(stopsSent()).toEqual([])
+
+    askPageToStopRun(WINDOW_KEY, r1?.lifeId, 'r1')
+    expect(stopsSent()).toEqual([['apps-page:stop-run', 'r1']])
+  })
+
+  describe('run lifetimes', () => {
+    const STOPPABLE = { id: 'r1', where: 'cloud', state: 'running', canStop: true } as const
+    let page: WebContents
+    const lifeOfR1 = (): number | undefined =>
+      reportedRunPages(WINDOW_KEY)[0]?.runs.find(({ id }) => id === 'r1')?.lifeId
+    const stopsSent = (): unknown[] =>
+      hostedPage().webContents.send.mock.calls.filter(
+        ([channel]) => channel === 'apps-page:stop-run'
+      )
+
+    beforeEach(async () => {
+      await showAppPage(panelContents(), UPSCALE, PLACEMENT)
+      finishLoading(UPSCALE_URL)
+      page = hostedPage().webContents as unknown as WebContents
+      noteAppPageRuns(page, [STOPPABLE])
+    })
+
+    it('keeps the same life while a run goes on and after it ends', () => {
+      const life = lifeOfR1()
+      noteAppPageRuns(page, [{ ...STOPPABLE, progress: 0.5 }])
+      expect(lifeOfR1()).toBe(life)
+      noteAppPageRuns(page, [{ id: 'r1', where: 'cloud', state: 'done' }])
+      expect(lifeOfR1()).toBe(life)
+    })
+
+    it.each([
+      ['ended', [{ id: 'r1', where: 'cloud', state: 'done' }]],
+      ['left the list', []]
+    ])(
+      'starts a new life when a run that %s comes back with the same id, so Stop for the old run reaches nothing',
+      (_, between) => {
+        const oldLife = lifeOfR1()
+        noteAppPageRuns(page, between)
+        noteAppPageRuns(page, [STOPPABLE])
+        const newLife = lifeOfR1()
+
+        expect(newLife).not.toBe(oldLife)
+        askPageToStopRun(WINDOW_KEY, oldLife, 'r1')
+        expect(stopsSent()).toEqual([])
+        askPageToStopRun(WINDOW_KEY, newLife, 'r1')
+        expect(stopsSent()).toEqual([['apps-page:stop-run', 'r1']])
+      }
+    )
+
+    it('starts new lives when a page reports again after it reloaded', () => {
+      const oldLife = lifeOfR1()
+      finishLoading(UPSCALE_URL)
+      noteAppPageRuns(page, [STOPPABLE])
+      const newLife = lifeOfR1()
+
+      expect(newLife).not.toBe(oldLife)
+      askPageToStopRun(WINDOW_KEY, oldLife, 'r1')
+      expect(stopsSent()).toEqual([])
+      askPageToStopRun(WINDOW_KEY, newLife, 'r1')
+      expect(stopsSent()).toEqual([['apps-page:stop-run', 'r1']])
+    })
   })
 
   it('ignores a run list from a page with no app loaded', async () => {

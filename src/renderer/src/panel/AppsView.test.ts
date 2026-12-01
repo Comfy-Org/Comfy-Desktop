@@ -1013,6 +1013,18 @@ describe('AppsView', () => {
   })
 })
 
+describe('App cards without a cover', () => {
+  it('drop the dark gradient, which only helps the title stand out over a picture', async () => {
+    const wrapper = await mountApps([{ ...HDR, covers: [] }, CUTOUT])
+
+    const bare = wrapper.get(`[data-testid="app-card-${HDR.id}"]`)
+    expect(bare.find('[data-testid="app-card-no-cover"]').exists()).toBe(true)
+    expect(bare.find('[data-testid="app-card-scrim"]').exists()).toBe(false)
+    const covered = wrapper.get(`[data-testid="app-card-${CUTOUT.id}"]`)
+    expect(covered.find('[data-testid="app-card-scrim"]').exists()).toBe(true)
+  })
+})
+
 describe('Explore Workflows', () => {
   function cardIds(wrapper: Awaited<ReturnType<typeof mountApps>>): string[] {
     return wrapper

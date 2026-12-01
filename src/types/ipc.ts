@@ -310,17 +310,17 @@ export interface CatalogWorkflowModel {
   sizeBytes: number | null
 }
 
+export interface CatalogWorkflowInput {
+  filename: string
+  sizeBytes: number | null
+}
+
 export interface CatalogWorkflowNeeds {
   graph: Record<string, unknown> | null
   models: CatalogWorkflowModel[]
+  inputs: CatalogWorkflowInput[]
   missingByBuild: Record<string, string[]>
-}
-
-export interface CatalogWorkflowDownload {
-  id: string
-  build: string
-  receivedBytes: number
-  totalBytes: number
+  missingInputsByBuild: Record<string, string[]>
 }
 
 export type CatalogWorkflowTarget = { where: 'cloud' } | { where: 'local'; build: string }
@@ -1434,8 +1434,6 @@ export interface ElectronApi {
     workspaceId: string,
     options?: { downloadMissing?: boolean }
   ): Promise<ComfyDesktopOpenInComfy>
-  cancelCatalogWorkflowDownload(id: string, build: string): Promise<boolean>
-  onCatalogWorkflowDownload(callback: (progress: CatalogWorkflowDownload) => void): () => void
   listApps(): Promise<AppCard[]>
   listHiddenApps(): Promise<HiddenAppsList>
   openHiddenAppDraft(appId: string): Promise<DraftAppRequest | null>
@@ -1768,6 +1766,7 @@ export const RUNNING_APP_ITEM = 'running-app:'
 
 export interface TitleBarRun extends ComfyDesktopRun {
   appId: string
+  lifeId: number
   appTitle: string
   picture: string | null
   buildId: string | null

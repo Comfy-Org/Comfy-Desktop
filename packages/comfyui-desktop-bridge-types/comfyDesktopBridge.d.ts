@@ -248,6 +248,12 @@ export interface ComfyDesktopLocalModel {
   url: string
   folder: string
   name: string
+  /**
+   * The page's own key for the run that asks, up to 100 letters, digits,
+   * `.`, `_`, `:` or `-`. `cancelLocalDownload` gives up only the downloads
+   * asked with the same key. A download asked without one cannot be given up.
+   */
+  run?: string
 }
 export interface ComfyDesktopLocalDownload {
   state: 'done' | 'failed' | 'cancelled'
@@ -363,6 +369,19 @@ export interface ComfyDesktopHostedLocalBridge {
   localFetch(request: ComfyDesktopLocalRequest): Promise<ComfyDesktopLocalAnswer>
   /** Downloads into the models folder of the build `getLocal` named, running, stopped or still installing, and resolves when the file is there. A build that keeps its models inside its own folder gets them once its install finishes. */
   localDownload(model: ComfyDesktopLocalModel): Promise<ComfyDesktopLocalDownload>
+  /**
+   * Gives up the `localDownload` calls of `model` that the page asked with the
+   * same `run` key and that have not ended, as when the person cancels that
+   * run. Only calls from the page now loaded count, not those of an earlier
+   * page in the same view. Each such call resolves at once as `cancelled`,
+   * also while it waits for the first build's install. Desktop pauses the
+   * download and keeps the part already saved, unless another run or window
+   * still waits for the same file; a later `localDownload` of it resumes it,
+   * and the person can remove it in Downloads. Resolves false when there is
+   * no such call or `model` has no `run`. Absent on Desktop builds that
+   * predate it.
+   */
+  cancelLocalDownload?(model: ComfyDesktopLocalModel): Promise<boolean>
   onLocalEvent(callback: (event: ComfyDesktopLocalEvent) => void): () => void
   /**
    * Opens the workflow in a ComfyUI window in Desktop, starting the build or
@@ -398,12 +417,17 @@ export interface ComfyDesktopHostedLocalBridge {
 export interface ComfyDesktopRun {
   /**
    * Stays the same for the life of the run on that page. At most 128
-   * characters: Desktop skips a run with a longer id.
+   * characters, with no spaces at either end: Desktop skips a run with any
+   * other id, so `onStopRequested` always gets back the exact id the page sent.
    */
   id: string
   /** `cloud` for Comfy Cloud, `local` for the page's ComfyUI build on this computer. */
   where: 'cloud' | 'local'
-  state: 'queued' | 'running' | 'done' | 'failed'
+  /**
+   * `stopped` for a run the person stopped, from Desktop or on the page.
+   * Desktop shows it as Stopped, not as failed, and ignores its `step`.
+   */
+  state: 'queued' | 'running' | 'done' | 'failed' | 'stopped'
   /**
    * What the run does now, short and in the page's language, such as
    * `Swapping the face`. For `failed`, why it failed, such as `Not enough GPU memory`.
@@ -422,8 +446,13 @@ export interface ComfyDesktopRun {
   ahead?: number
   /** When it started, in milliseconds since the epoch. */
   startedAt?: number
-  /** When it ended, in milliseconds since the epoch, once `done` or `failed`. */
+  /** When it ended, in milliseconds since the epoch, once `done`, `failed` or `stopped`. */
   endedAt?: number
+  /**
+   * True while the page can stop it, `queued` or `running`. Desktop shows Stop
+   * for it in the run overview and calls the page's `onStopRequested` callback.
+   */
+  canStop?: boolean
 }
 /** Whether a Comfy page hosted in Desktop's Apps view has a run going. */
 export interface ComfyDesktopRunState {
@@ -457,6 +486,18 @@ export interface ComfyDesktopHostedRunsBridge {
    * step or progress changes, so the run overview stays current.
    */
   reportRun(state: ComfyDesktopRunState): void
+  /**
+   * Calls back with a run's `id` when the person presses Stop for it in
+   * Desktop's run overview. Stop it as the page's own Stop does, then report
+   * again. Desktop asks only for runs reported with `canStop: true`, and shows
+   * the run as stopping until it ends or leaves the list. Once the stop is
+   * under way, report the run without `canStop`, and once it has ended, with
+   * `state: 'stopped'`. If the run still has
+   * `canStop` 5 seconds after the press, or gets it back later, Desktop says
+   * it did not stop and offers Stop again. Returns a function that stops the
+   * callbacks. Absent on Desktop builds before it.
+   */
+  onStopRequested?(callback: (runId: string) => void): () => void
 }
 /**
  * Usage events from a Comfy page hosted in Desktop's Apps view. Desktop

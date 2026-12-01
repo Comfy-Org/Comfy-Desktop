@@ -36,6 +36,7 @@ const local: ComfyDesktopHostedLocalBridge = {
   startLocal: (want) => ipcRenderer.invoke('apps-local:start', want),
   localFetch: (request) => ipcRenderer.invoke('apps-local:fetch', request),
   localDownload: (model) => ipcRenderer.invoke('apps-local:download', model),
+  cancelLocalDownload: (model) => ipcRenderer.invoke('apps-local:cancel-download', model),
   openInComfy: (request) => ipcRenderer.invoke('apps-local:open-in-comfy', request),
   localBuilds: () => ipcRenderer.invoke('apps-local:builds'),
   machine: () => ipcRenderer.invoke('apps-local:machine'),
@@ -100,7 +101,14 @@ const runReporter = createRunReporter(
 )
 
 const runs: ComfyDesktopHostedRunsBridge = {
-  reportRun: (state) => runReporter.reportRun(state)
+  reportRun: (state) => runReporter.reportRun(state),
+  onStopRequested: (callback) => {
+    const handler = (_event: IpcRendererEvent, runId: unknown): void => {
+      if (typeof runId === 'string') callback(runId)
+    }
+    ipcRenderer.on('apps-page:stop-run', handler)
+    return () => ipcRenderer.removeListener('apps-page:stop-run', handler)
+  }
 }
 
 contextBridge.exposeInMainWorld('comfyDesktopRuns', runs)

@@ -7,16 +7,31 @@ import {
   ChevronRight,
   CircleAlert,
   CircleCheck,
+  CircleStop,
   Cloud,
   Laptop,
-  LoaderCircle
+  LoaderCircle,
+  Square
 } from '@lucide/vue'
 import RunOverviewRow from './RunOverviewRow.vue'
 import type { TitleBarRun, TitleBarRunOverview } from '../types/ipc'
 import { formatPlaybackTime, formatRelativeFromMs } from '../lib/datetime'
+import {
+  didNotStop,
+  followReportedRuns,
+  isGoing,
+  isStopping,
+  requestStop,
+  runKey,
+  stopFollowingReportedRuns
+} from './runStopRequests'
 
 const props = defineProps<{ overview: TitleBarRunOverview }>()
-const emit = defineEmits<{ open: [appId: string]; resize: [height: number] }>()
+const emit = defineEmits<{
+  open: [appId: string]
+  stop: [lifeId: number, runId: string]
+  resize: [height: number]
+}>()
 
 const { t } = useI18n()
 
@@ -26,8 +41,6 @@ interface Place {
   name: string
   runs: TitleBarRun[]
 }
-
-const isGoing = (run: TitleBarRun): boolean => run.state === 'running' || run.state === 'queued'
 
 const places = computed<Place[]>(() => {
   const byKey = new Map<string, Place>()
@@ -56,6 +69,22 @@ const finished = computed(() =>
 )
 
 const showFinished = ref(false)
+
+watch(
+  () => props.overview.runs,
+  (runs) => followReportedRuns(runs),
+  { immediate: true }
+)
+
+function stop(run: TitleBarRun): void {
+  if (requestStop(run)) emit('stop', run.lifeId, run.id)
+}
+
+function timeSlotClass(run: TitleBarRun): string {
+  if (!run.canStop) return ''
+  if (didNotStop(run)) return 'invisible min-w-8'
+  return 'min-w-8 group-focus-within:invisible group-hover:invisible'
+}
 const finishedList = useTemplateRef<HTMLElement>('finishedList')
 
 async function toggleFinished(): Promise<void> {
@@ -102,20 +131,25 @@ onMounted(() => {
 })
 onUnmounted(() => {
   stopTicker()
+  stopFollowingReportedRuns()
   resizeObserver?.disconnect()
 })
 
 function statusLine(run: TitleBarRun): string {
+  if (isStopping(run)) return t('runOverview.stopping')
+  if (didNotStop(run)) return t('runOverview.stopFailed')
   if (run.state === 'queued') {
     if (run.ahead === undefined) return t('runOverview.waiting')
     return run.ahead === 0 ? t('runOverview.next') : t('runOverview.ahead', run.ahead)
   }
   if (run.state === 'running') return run.step ?? t('runOverview.running')
   if (run.state === 'failed') return run.step ?? t('runOverview.failed')
+  if (run.state === 'stopped') return t('runOverview.stopped')
   return run.step ?? t('runOverview.done')
 }
 
 function stepCountOf(run: TitleBarRun): string | null {
+  if (isStopping(run) || didNotStop(run)) return null
   if (run.state !== 'running' || run.stepIndex === undefined || run.stepCount === undefined) {
     return null
   }
@@ -157,8 +191,8 @@ function progressWidth(run: TitleBarRun): string {
         <ol class="m-0 flex list-none flex-col overflow-hidden rounded-xl bg-card p-0">
           <li
             v-for="run in place.runs"
-            :key="`${run.appId}:${run.id}`"
-            class="relative border-t border-solid border-border first:border-t-0"
+            :key="runKey(run)"
+            class="group relative flex items-center border-t border-solid border-border first:border-t-0 focus-within:bg-card-hover/80 hover:bg-card-hover/80"
           >
             <RunOverviewRow
               :app-title="run.appTitle"
@@ -166,22 +200,52 @@ function progressWidth(run: TitleBarRun): string {
               :status="statusLine(run)"
               :step-count="stepCountOf(run)"
               :waiting="run.state === 'queued'"
+              class="min-w-0 flex-auto"
               data-testid="run-overview-run"
               @open="emit('open', run.appId)"
             >
-              <template v-if="run.state === 'running'" #icon>
+              <template v-if="didNotStop(run)" #icon>
+                <CircleAlert
+                  :size="12"
+                  class="shrink-0 text-destructive"
+                  aria-hidden="true"
+                  data-testid="run-overview-stop-failed-icon"
+                />
+              </template>
+              <template v-else-if="run.state === 'running'" #icon>
                 <LoaderCircle
                   :size="12"
                   class="shrink-0 animate-spin [animation-duration:900ms] motion-reduce:animate-none"
                   aria-hidden="true"
                 />
               </template>
-              <template v-if="run.state === 'running' && run.startedAt" #end>
-                <span class="shrink-0 text-[12px] text-muted-foreground tabular-nums">{{
-                  elapsed(run)
-                }}</span>
+              <template v-if="run.canStop || (run.state === 'running' && run.startedAt)" #end>
+                <span
+                  class="shrink-0 text-right text-[12px] text-muted-foreground tabular-nums"
+                  :class="timeSlotClass(run)"
+                  data-testid="run-overview-time"
+                  >{{ run.state === 'running' ? elapsed(run) : '' }}</span
+                >
               </template>
             </RunOverviewRow>
+            <div
+              v-if="run.canStop"
+              class="absolute top-1/2 right-3 -translate-y-1/2 items-center"
+              :class="didNotStop(run) ? 'flex' : 'hidden group-focus-within:flex group-hover:flex'"
+              data-testid="run-overview-stop-action"
+            >
+              <Button
+                variant="secondary"
+                size="icon"
+                :disabled="isStopping(run)"
+                :aria-label="t('runOverview.stopRun', { app: run.appTitle })"
+                :title="t('runOverview.stopRun', { app: run.appTitle })"
+                data-testid="run-overview-stop"
+                @click="stop(run)"
+              >
+                <Square :size="13" fill="currentColor" aria-hidden="true" />
+              </Button>
+            </div>
             <span
               v-if="run.state === 'running' && run.progress !== undefined"
               class="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-secondary"
@@ -208,7 +272,7 @@ function progressWidth(run: TitleBarRun): string {
           <li
             v-for="app in overview.apps"
             :key="app.id"
-            class="border-t border-solid border-border first:border-t-0"
+            class="border-t border-solid border-border first:border-t-0 hover:bg-card-hover/80"
           >
             <RunOverviewRow
               :app-title="app.title"
@@ -253,8 +317,8 @@ function progressWidth(run: TitleBarRun): string {
         >
           <li
             v-for="run in finished"
-            :key="`${run.appId}:${run.id}`"
-            class="border-t border-solid border-border first:border-t-0"
+            :key="runKey(run)"
+            class="border-t border-solid border-border first:border-t-0 hover:bg-card-hover/80"
           >
             <RunOverviewRow
               :app-title="run.appTitle"
@@ -269,6 +333,13 @@ function progressWidth(run: TitleBarRun): string {
                   :size="12"
                   class="shrink-0 text-destructive"
                   aria-hidden="true"
+                />
+                <CircleStop
+                  v-else-if="run.state === 'stopped'"
+                  :size="12"
+                  class="shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                  data-testid="run-overview-stopped-icon"
                 />
                 <CircleCheck v-else :size="12" class="shrink-0" aria-hidden="true" />
               </template>

@@ -76,10 +76,15 @@ import {
   openCatalogInComfy,
   openEmbeddedWorkflow,
   openInComfy,
+  refreshModelListsIn,
   WINDOW_TIMEOUT_MS
 } from './openInComfy'
 import { _resetForTest as forgetRuns, finishRun, runAccepted } from './localAppEvents'
-import { COMFY_STATE_SCRIPT, MARK_PAGE_STALE_SCRIPT } from './openRequest'
+import {
+  COMFY_STATE_SCRIPT,
+  MARK_PAGE_STALE_SCRIPT,
+  REFRESH_MODEL_LISTS_SCRIPT
+} from './openRequest'
 import type { ComfyPageState } from './openRequest'
 
 const PAGE = {} as WebContents
@@ -705,6 +710,16 @@ describe('opening a catalog graph in a workspace build', () => {
     expect(mocks.syncCloudWindowWorkspace).toHaveBeenLastCalledWith(entry, {
       pickerWorkspaceId: 'studio'
     })
+  })
+})
+
+describe('refreshing the model lists after a download', () => {
+  it('refreshes the open ComfyUI window of that build, and nothing when it has none', async () => {
+    const studio = windowFor(STUDIO.id, 'http://127.0.0.1:8188/')
+
+    expect(await refreshModelListsIn(STUDIO.id)).toBe(true)
+    expect(studio.scripts).toEqual([REFRESH_MODEL_LISTS_SCRIPT])
+    expect(await refreshModelListsIn(LAB.id)).toBe(false)
   })
 })
 

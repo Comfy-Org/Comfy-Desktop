@@ -9,8 +9,7 @@ import type {
   ElectronApi,
   HomeTourReplayState,
   ResolvedTheme,
-  AdoptPromptRequest,
-  CatalogWorkflowDownload
+  AdoptPromptRequest
 } from '../types/ipc'
 
 export function buildElectronApi(): ElectronApi {
@@ -138,14 +137,6 @@ export function buildElectronApi(): ElectronApi {
     catalogWorkflowNeeds: (id) => ipcRenderer.invoke('catalog:workflow-needs', id),
     launchCatalogWorkflow: (id, target, workspaceId, options) =>
       ipcRenderer.invoke('catalog:launch-workflow', id, target, workspaceId, options),
-    cancelCatalogWorkflowDownload: (id, build) =>
-      ipcRenderer.invoke('catalog:cancel-workflow-download', id, build),
-    onCatalogWorkflowDownload: (callback) => {
-      const handler = (_event: unknown, progress: CatalogWorkflowDownload): void =>
-        callback(progress)
-      ipcRenderer.on('catalog:workflow-download', handler)
-      return () => ipcRenderer.removeListener('catalog:workflow-download', handler)
-    },
     listApps: () => ipcRenderer.invoke('apps:list'),
     listHiddenApps: () => ipcRenderer.invoke('apps:list-hidden'),
     openHiddenAppDraft: (appId) => ipcRenderer.invoke('apps:open-hidden-draft', appId),

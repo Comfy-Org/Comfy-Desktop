@@ -5,7 +5,7 @@ const MAX_ID_LENGTH = 128
 const MAX_STEP_LENGTH = 120
 
 const WHERE = new Set<ComfyDesktopRun['where']>(['cloud', 'local'])
-const STATES = new Set<ComfyDesktopRun['state']>(['queued', 'running', 'done', 'failed'])
+const STATES = new Set<ComfyDesktopRun['state']>(['queued', 'running', 'done', 'failed', 'stopped'])
 
 function text(value: unknown, max: number): string | undefined {
   if (typeof value !== 'string') return undefined
@@ -34,9 +34,8 @@ function withoutUnset(run: ComfyDesktopRun): ComfyDesktopRun {
 }
 
 function runId(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined
-  const trimmed = value.trim()
-  return trimmed === '' || trimmed.length > MAX_ID_LENGTH ? undefined : trimmed
+  if (typeof value !== 'string' || value === '' || value.length > MAX_ID_LENGTH) return undefined
+  return value.trim() === value ? value : undefined
 }
 
 function readRun(value: unknown): ComfyDesktopRun | null {
@@ -60,7 +59,8 @@ function readRun(value: unknown): ComfyDesktopRun | null {
     progress: fraction(raw.progress),
     ahead: count(raw.ahead, 0),
     startedAt: time(raw.startedAt),
-    endedAt: time(raw.endedAt)
+    endedAt: time(raw.endedAt),
+    canStop: raw.canStop === true && (state === 'queued' || state === 'running') ? true : undefined
   })
 }
 

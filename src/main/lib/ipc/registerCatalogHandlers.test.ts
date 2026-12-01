@@ -14,10 +14,7 @@ vi.mock('electron', () => ({
   }
 }))
 vi.mock('../../apps/localBuild', () => ({ usableLocalBuilds: async () => [] }))
-vi.mock('../../catalog/launchWorkflow', () => ({
-  cancelCatalogWorkflowDownload: vi.fn(),
-  launchCatalogWorkflow: vi.fn()
-}))
+vi.mock('../../catalog/launchWorkflow', () => ({ launchCatalogWorkflow: vi.fn() }))
 vi.mock('../../catalog/workflowNeeds', () => ({ catalogWorkflowNeeds: vi.fn() }))
 vi.mock('../../catalog/workflows', () => ({
   hubUrlForListedWorkflow: mocks.hubUrlForListedWorkflow,

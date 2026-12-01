@@ -30,7 +30,8 @@ import { useSessionStore } from '../stores/sessionStore'
 import { useInstallationStore } from '../stores/installationStore'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
 import { isInstallationInWorkspace } from '../../../shared/workspaces'
-import { isNewWindowDashboardPage } from '../../../shared/dashboardPages'
+import { isShownDashboardPage } from '../../../shared/dashboardPages'
+import { catalogWorkflowsEnabled } from '../../../shared/catalogWorkflows'
 import { seedLauncherPrefsFromUrl, useLauncherPrefs } from '../composables/useLauncherPrefs'
 import { useModal } from '../composables/useModal'
 import { useAdoptPromptBridge } from '../composables/useAdoptPromptBridge'
@@ -210,7 +211,7 @@ const liveStaffApps = computed(() => staffApps.apps.value.filter((app) => app.pa
 
 const urlDashboardPage = params.get('dashboardPage')
 const dashboardHomePage = ref<DashboardHomePage>(
-  isNewWindowDashboardPage(urlDashboardPage) ? urlDashboardPage : 'home'
+  isShownDashboardPage(urlDashboardPage) ? urlDashboardPage : 'home'
 )
 
 const sidebarPage = computed<DashboardPage | null>(() => {
@@ -476,6 +477,7 @@ function viewInAssets(name: string): void {
 }
 
 function handleSidebarNavigate(page: DashboardPage): void {
+  if (page === 'workflows' && !catalogWorkflowsEnabled()) return
   closeBuildDetails()
   assetsFocusName.value = null
   if (page === 'apps' || page === 'workflows') {
