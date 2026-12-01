@@ -694,9 +694,7 @@ async function initializeLocalInstall(gen: number, requestedSource?: Source): Pr
   if (gen !== modeGeneration || !localInstallMode.value) return
 
   const source = requestedSource ?? sources.value.find((source) => source.id === 'standalone')
-  if (!source) return
-
-  if (source.id !== 'standalone') {
+  if (source && source.id !== 'standalone') {
     await selectSourceCard(source)
     return
   }
@@ -705,7 +703,7 @@ async function initializeLocalInstall(gen: number, requestedSource?: Source): Pr
   if (gen !== modeGeneration || !localInstallMode.value) return
   hardwareWarning.value = hardwareValidation.warning ?? ''
   if (hardwareValidation.supported) {
-    await selectSourceCard(source)
+    if (source) await selectSourceCard(source)
   } else {
     machineUnsupported.value = true
     unsupportedReason.value = hardwareValidation.error || t('newInstall.noGpuDetected')

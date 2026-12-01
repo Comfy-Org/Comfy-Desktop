@@ -2415,6 +2415,24 @@ describe('InstallWizardModal hardware warning', () => {
     expect(wrapper.emitted('navigate-list')).toHaveLength(1)
   })
 
+  it('explains why it cannot install when this host offers no install source', async () => {
+    ;(window.api.getSources as ReturnType<typeof vi.fn>).mockResolvedValue([])
+    ;(window.api.validateHardware as ReturnType<typeof vi.fn>).mockResolvedValue({
+      supported: false,
+      error: 'Builds install and run in Comfy Desktop.'
+    })
+    const wrapper = mountModal()
+    ;(wrapper.vm as unknown as { open: () => Promise<void> }).open()
+    await flushPromises()
+
+    expect(wrapper.find('.config-machine--unsupported').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="detected-gpu-field"]').text()).toBe(
+      'Builds install and run in Comfy Desktop.'
+    )
+    expect(wrapper.get('.config-continue').attributes('disabled')).toBeDefined()
+    expect(window.api.getFieldOptions).not.toHaveBeenCalled()
+  })
+
   it('goes back to the unsupported machine when a server is given up for a new install', async () => {
     ;(window.api.getSources as ReturnType<typeof vi.fn>).mockResolvedValue([
       standaloneSource,
