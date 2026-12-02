@@ -221,6 +221,14 @@ function contrastOfWhiteOverDimmedWhite(blackAlpha: number): number {
   return 1.05 / (linear + 0.05)
 }
 
+function contrastOfFadedWhiteOverDimmedWhite(textAlpha: number, blackAlpha: number): number {
+  const toLinear = (channel: number) =>
+    channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+  const backing = 1 - blackAlpha
+  const text = textAlpha + (1 - textAlpha) * backing
+  return (toLinear(text) + 0.05) / (toLinear(backing) + 0.05)
+}
+
 beforeAll(() => browserPage.viewport(1440, 900))
 
 beforeEach(() => {
@@ -1290,7 +1298,7 @@ describe('Explore Workflows', () => {
     wrapper.unmount()
   })
 
-  it('puts pills under a card’s title: what it makes, where it runs, its download and its model', async () => {
+  it('puts what a card makes and its model under its title, and the crown at the top like Apps', async () => {
     window.localStorage.clear()
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])
     const wrapper = await mountWorkflows()
@@ -1302,8 +1310,6 @@ describe('Explore Workflows', () => {
         .map((pill) => [pill.attributes('data-pill'), pill.text()])
     expect(pills('upscale-workflow')).toEqual([
       ['makes', 'Picture'],
-      ['local', 'Free · runs here'],
-      ['size', '8.2 GB'],
       ['model', 'SeedVR2']
     ])
     expect(pills('ltx-video')).toEqual([
@@ -1312,27 +1318,39 @@ describe('Explore Workflows', () => {
     ])
     expect(pills('kling-video')).toEqual([
       ['makes', 'Video'],
-      ['credits', 'Uses credits'],
       ['model', 'Kling']
     ])
     const kling = wrapper.get('[data-testid="workflow-card-kling-video"]')
-    expect(kling.find('[data-pill="credits"] svg').exists()).toBe(true)
-    expect(kling.find('[data-testid="app-badges"]').exists()).toBe(false)
+    expect(kling.find('[data-testid="app-badges"]').exists()).toBe(true)
+    expect(
+      wrapper
+        .get('[data-testid="workflow-card-ltx-video"]')
+        .find('[data-testid="app-badges"]')
+        .exists()
+    ).toBe(false)
     wrapper.unmount()
   })
 
-  it('keeps the pills readable over a white picture, on a dark backing with a blur', async () => {
+  it('keeps the line under a card’s title readable over a white picture, on the card’s dark fade', async () => {
     listCatalogWorkflows.mockResolvedValue([
       { ...UPSCALE_WORKFLOW, thumbnailUrl: picture('white') }
     ])
     const wrapper = await mountWorkflows()
+    const card = wrapper.get('[data-testid="workflow-card-upscale-workflow"]')
+    const cardBox = card.element.getBoundingClientRect()
+    const line = card.get('[data-testid="workflow-tile-pills"]').element
+    const lineTopShare = (cardBox.bottom - line.getBoundingClientRect().top) / cardBox.height
+    const scrim = getComputedStyle(
+      card.get('[data-testid="workflow-tile-scrim"]').element
+    ).backgroundImage
+    const textAlpha = Number(
+      /rgba\(255, 255, 255, ([\d.]+)\)/.exec(getComputedStyle(line).color)?.[1] ?? 1
+    )
 
-    const pill = wrapper.get('[data-testid="workflow-card-upscale-workflow"] [data-pill="local"]')
-    const style = getComputedStyle(pill.element)
-    const alpha = Number(/rgba?\(0, 0, 0(?:, ([\d.]+))?\)/.exec(style.backgroundColor)?.[1] ?? 1)
-    expect(contrastOfWhiteOverDimmedWhite(alpha), 'white text over the pill').toBeGreaterThan(4.5)
-    expect(style.backdropFilter).toContain('blur')
-    expect(style.color).toBe('rgb(255, 255, 255)')
+    expect(
+      contrastOfFadedWhiteOverDimmedWhite(textAlpha, scrimAlphaAt(scrim, lineTopShare)),
+      'the line over the fade'
+    ).toBeGreaterThan(4.5)
     wrapper.unmount()
   })
 

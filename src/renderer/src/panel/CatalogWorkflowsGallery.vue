@@ -12,7 +12,7 @@ import {
 } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useResizeObserver, useTimeoutFn } from '@vueuse/core'
-import { ArrowDownToLine, ArrowUpRight, Crown, Workflow } from '@lucide/vue'
+import { ArrowUpRight, Workflow } from '@lucide/vue'
 import Button from '@comfyorg/design-system/button/Button'
 import Skeleton from '@comfyorg/design-system/skeleton/Skeleton'
 import BasePagination from '../components/ui/BasePagination.vue'
@@ -60,8 +60,6 @@ const LANES: Record<CardSize, LanesByWidth> = {
   large: { narrow: 1, wide: 2, wider: 3 }
 }
 const CARD_GAP = 14
-const PILL_CLASS =
-  'inline-flex h-5 max-w-full items-center gap-1 rounded-md bg-[rgb(0_0_0/0.6)] px-1.5 text-[11px]/none font-medium whitespace-nowrap text-white ring-1 ring-white/12 backdrop-blur-md ring-inset'
 const COVER_HEIGHT_PER_WIDTH = 316 / 505
 
 const {
@@ -172,7 +170,7 @@ const workflowCards = computed(() =>
   cards.value.flatMap((card) => {
     const workflow = pageWorkflows.value[card.index]
     if (!workflow) return []
-    const badges = workflowBadges(workflow, t, openedAt, { credits: false })
+    const badges = workflowBadges(workflow, t, openedAt)
     const pills = workflowPills(workflow).map((pill) => ({
       kind: pill.kind,
       text: labels.pill(pill)
@@ -418,6 +416,7 @@ onBeforeUnmount(() => stopArrivingPages?.())
             <span
               class="pointer-events-none absolute inset-0 bg-[linear-gradient(to_top,rgb(0_0_0/0.8),rgb(0_0_0/0.65)_40%,transparent_75%)]"
               aria-hidden="true"
+              data-testid="workflow-tile-scrim"
             />
             <span
               class="absolute top-3 right-3 grid size-8 scale-90 place-items-center rounded-[9px] bg-white/20 text-white opacity-0 backdrop-blur-[14px] backdrop-saturate-150 transition-[opacity,scale] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-100 group-hover:opacity-100 group-hover:delay-100 group-focus-visible:scale-100 group-focus-visible:opacity-100 motion-reduce:scale-100 motion-reduce:transition-none"
@@ -426,7 +425,7 @@ onBeforeUnmount(() => stopArrivingPages?.())
             >
               <ArrowUpRight :size="16" :stroke-width="2.25" />
             </span>
-            <span class="absolute inset-x-3 bottom-3 flex flex-col gap-1.5">
+            <span class="absolute inset-x-3 bottom-3 flex flex-col gap-1">
               <span
                 class="truncate px-0.5 text-sm/[17px] font-semibold text-white"
                 data-testid="workflow-tile-title"
@@ -435,35 +434,22 @@ onBeforeUnmount(() => stopArrivingPages?.())
               <span class="grid">
                 <span
                   v-if="pills.length"
-                  class="flex h-5 flex-wrap gap-1 overflow-hidden transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] [grid-area:1/1] motion-reduce:transition-none"
+                  class="flex h-4 min-w-0 items-center gap-1.5 overflow-hidden px-0.5 text-xs/4 whitespace-nowrap text-white/70 transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] [grid-area:1/1] motion-reduce:transition-none"
                   :class="
                     workflow.description && 'group-hover:opacity-0 group-focus-visible:opacity-0'
                   "
                   data-testid="workflow-tile-pills"
                 >
-                  <span
-                    v-for="pill in pills"
-                    :key="pill.kind"
-                    :class="PILL_CLASS"
-                    :data-pill="pill.kind"
-                    data-testid="workflow-tile-pill"
-                  >
-                    <Crown
-                      v-if="pill.kind === 'credits'"
-                      :size="11"
-                      :stroke-width="2.25"
-                      class="shrink-0 text-[var(--upgrade)]"
-                      aria-hidden="true"
-                    />
-                    <ArrowDownToLine
-                      v-else-if="pill.kind === 'size'"
-                      :size="11"
-                      :stroke-width="2.25"
-                      class="shrink-0 text-white/70"
-                      aria-hidden="true"
-                    />
-                    <span class="truncate">{{ pill.text }}</span>
-                  </span>
+                  <template v-for="(pill, index) in pills" :key="pill.kind">
+                    <span v-if="index > 0" class="text-white/40" aria-hidden="true">·</span>
+                    <span
+                      class="inline-flex min-w-0 items-center gap-1"
+                      :data-pill="pill.kind"
+                      data-testid="workflow-tile-pill"
+                    >
+                      <span class="truncate">{{ pill.text }}</span>
+                    </span>
+                  </template>
                 </span>
                 <span
                   v-if="workflow.description"

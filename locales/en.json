@@ -158,10 +158,6 @@
       "local": "This computer (free)",
       "credits": "Uses credits"
     },
-    "pills": {
-      "local": "Free · runs here",
-      "credits": "Uses credits"
-    },
     "badges": {
       "usesCredits": "Uses credits",
       "usesCreditsDescription": "Runs on a partner's servers and costs Comfy credits",

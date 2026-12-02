@@ -158,10 +158,6 @@
       "local": "这台电脑（免费）",
       "credits": "消耗积分"
     },
-    "pills": {
-      "local": "免费 · 本机运行",
-      "credits": "消耗积分"
-    },
     "badges": {
       "usesCredits": "消耗积分",
       "usesCreditsDescription": "在合作伙伴的服务器上运行，消耗 Comfy 积分",
