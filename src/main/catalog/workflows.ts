@@ -78,7 +78,15 @@ const RICHEST_MAKES_FIRST: readonly CatalogWorkflowMakes[] = [
   'picture',
   'text'
 ]
-const TEMPLATE_FACT_KEYS = ['usage', 'date', 'size', 'openSource', 'searchRank', 'models'] as const
+const TEMPLATE_FACT_KEYS = [
+  'usage',
+  'date',
+  'size',
+  'openSource',
+  'searchRank',
+  'models',
+  'includeOnDistributions'
+] as const
 
 interface ResolvedWorkflow {
   card: CatalogWorkflow
@@ -398,6 +406,16 @@ function editorGraphUrlFor(data: JsonRecord): string | null {
   return null
 }
 
+function templateShownOnCloud(facts: JsonRecord | null): boolean {
+  if (!facts) return false
+  const distributions = facts.includeOnDistributions
+  return (
+    !Array.isArray(distributions) ||
+    distributions.length === 0 ||
+    distributions.includes('cloud')
+  )
+}
+
 function hasCloudShare(value: unknown): boolean {
   return (
     typeof value === 'string' &&
@@ -453,7 +471,7 @@ export function toCatalogWorkflow(item: unknown, locale: string): ResolvedWorkfl
         (cloudPrompt !== null || editorGraphUrl !== null) &&
         (typeof data.works_on_cloud === 'boolean'
           ? data.works_on_cloud
-          : facts !== null ||
+          : templateShownOnCloud(facts) ||
             cloudPrompt !== null ||
             website?.type === 'CLOUD' ||
             hasCloudShare(data.cloud_share_url)),

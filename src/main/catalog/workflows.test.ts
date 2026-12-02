@@ -954,7 +954,7 @@ it('takes the catalog’s own word on whether a workflow runs on Comfy Cloud', a
   ])
 })
 
-it('counts a template on Comfy Cloud’s template list as on Cloud unless the catalog says no', async () => {
+it('counts a template on Comfy Cloud’s template list as on Cloud unless the catalog says no or the template is local-only', async () => {
   const graphMedia = (uid: string) => ({
     website_media: { '$.workflow_files[0].file': `/catalog-media/${uid}/v1` },
     website_media_types: { '$.workflow_files[0].file': 'application/json' }
@@ -976,19 +976,39 @@ it('counts a template on Comfy Cloud’s template list as on Cloud unless the ca
       catalogItem({
         uid: 'hub-only',
         data: { ...graphMedia('hub-only'), title: 'Not a template' }
+      }),
+      catalogItem({
+        uid: 'local-only',
+        data: { ...graphMedia('local-only'), template_name: 'utility_pid_latent_upscale_dit' }
+      }),
+      catalogItem({
+        uid: 'local-and-cloud',
+        data: { ...graphMedia('local-and-cloud'), template_name: 'image_local_and_cloud' }
       })
     ],
     everything: [],
     templates: [
       { name: 'api_tripo_h3_5', title: 'Tripo H3.5' },
-      { name: 'audio_yue2_text2music', title: 'YuE2 text to music' }
+      { name: 'audio_yue2_text2music', title: 'YuE2 text to music' },
+      {
+        name: 'utility_pid_latent_upscale_dit',
+        title: 'PiD latent upscale',
+        includeOnDistributions: ['local']
+      },
+      {
+        name: 'image_local_and_cloud',
+        title: 'Local and Cloud',
+        includeOnDistributions: ['local', 'cloud']
+      }
     ]
   })
 
   expect(await listCatalogWorkflows('en')).toMatchObject([
     { id: 'new-template', canOpenLocal: true, canOpenCloud: true },
     { id: 'marked-no', canOpenLocal: true, canOpenCloud: false },
-    { id: 'hub-only', canOpenLocal: true, canOpenCloud: false }
+    { id: 'hub-only', canOpenLocal: true, canOpenCloud: false },
+    { id: 'local-only', canOpenLocal: true, canOpenCloud: false },
+    { id: 'local-and-cloud', canOpenLocal: true, canOpenCloud: true }
   ])
 })
 
