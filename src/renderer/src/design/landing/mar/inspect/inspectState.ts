@@ -1,6 +1,6 @@
 import { reactive, ref, watch } from 'vue'
 
-export type EntryChoice = 'inspect' | 'playground'
+export type EntryChoice = 'inspect' | 'playground' | 'flows'
 
 const ENTRY_KEY = 'comfy.design.mar.protoEntry'
 const HINT_KEY = 'comfy.design.mar.inspectHintSeen'
@@ -29,8 +29,9 @@ export const inspect = reactive({
   openedBy: 'pointer' as 'pointer' | 'keyboard'
 })
 
+const storedEntry = read(ENTRY_KEY)
 export const lastEntry = ref<EntryChoice>(
-  read(ENTRY_KEY) === 'playground' ? 'playground' : 'inspect'
+  storedEntry === 'playground' || storedEntry === 'flows' ? storedEntry : 'inspect'
 )
 watch(lastEntry, (v) => write(ENTRY_KEY, v))
 

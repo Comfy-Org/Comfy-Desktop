@@ -87,7 +87,7 @@ const path = computed(() =>
           type="button"
           class="mar-cloud-tune"
           aria-label="UI Playground"
-          title="Inspect or UI Playground (switch back to Desktop app)"
+          title="Inspect, UI Playground or Flows (switch back to Desktop app)"
           data-proto-entry
         >
           <SlidersHorizontal :size="14" />

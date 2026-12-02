@@ -3,6 +3,7 @@ import { SlidersHorizontal } from 'lucide-vue-next'
 import { tuner } from './uiTuner'
 import { inspect } from './inspect/inspectState'
 import ProtoEntryMenu from './inspect/ProtoEntryMenu.vue'
+import { tourOn } from './tour/tourState'
 </script>
 
 <template>
@@ -11,11 +12,11 @@ import ProtoEntryMenu from './inspect/ProtoEntryMenu.vue'
       <button
         type="button"
         aria-label="Prototype"
-        title="Prototype: Inspect (I) or Playground (⌘.)"
+        title="Prototype: Inspect (I), Playground (⌘.) or Flows"
         data-proto-entry
         :class="[
           'hover:text-base-foreground',
-          (tuner.open || inspect.on) && 'text-base-foreground'
+          (tuner.open || inspect.on || tourOn) && 'text-base-foreground'
         ]"
       >
         <SlidersHorizontal :size="15" />

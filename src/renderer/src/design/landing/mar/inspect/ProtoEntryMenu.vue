@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
-import { Check, ScanSearch, SlidersHorizontal } from 'lucide-vue-next'
+import { Check, Route, ScanSearch, SlidersHorizontal } from 'lucide-vue-next'
 import DropdownMenuContent from '../../ui/DropdownMenuContent.vue'
 import DropdownMenuItem from '../../ui/DropdownMenuItem.vue'
 import { tuner } from '../uiTuner'
 import { hint, inspect, lastEntry, setInspect, type EntryChoice } from './inspectState'
+import { exitTour, flowsHint, openIndex, tourOn } from '../tour/tourState'
 
 const ITEMS = [
   {
@@ -20,12 +21,22 @@ const ITEMS = [
     note: 'Every option in one panel',
     key: '⌘.',
     icon: SlidersHorizontal
+  },
+  {
+    id: 'flows',
+    label: 'Flows',
+    note: 'Walk each flow step by step',
+    key: '',
+    icon: Route
   }
 ] as const
 
 function choose(id: EntryChoice): void {
   lastEntry.value = id
-  if (id === 'inspect') {
+  if (id === 'flows') {
+    if (tourOn.value) exitTour()
+    else openIndex()
+  } else if (id === 'inspect') {
     tuner.open = false
     setInspect(!inspect.on)
   } else {
@@ -33,11 +44,18 @@ function choose(id: EntryChoice): void {
     tuner.open = !tuner.open
   }
 }
-const isOn = (id: EntryChoice): boolean => (id === 'inspect' ? inspect.on : tuner.open)
+const isOn = (id: EntryChoice): boolean =>
+  id === 'inspect' ? inspect.on : id === 'flows' ? tourOn.value : tuner.open
+
+function opened(open: boolean): void {
+  if (!open) return
+  hint.seen = true
+  flowsHint.seen = true
+}
 </script>
 
 <template>
-  <DropdownMenuRoot :modal="false" @update:open="(open) => open && (hint.seen = true)">
+  <DropdownMenuRoot :modal="false" @update:open="opened">
     <DropdownMenuTrigger as-child>
       <slot />
     </DropdownMenuTrigger>
@@ -66,6 +84,7 @@ const isOn = (id: EntryChoice): boolean => (id === 'inspect' ? inspect.on : tune
           }}</span>
         </span>
         <kbd
+          v-if="item.key"
           class="mt-0.5 rounded-[5px] bg-secondary-background px-1.5 py-px font-sans text-[11px] text-subtle-foreground"
           >{{ item.key }}</kbd
         >

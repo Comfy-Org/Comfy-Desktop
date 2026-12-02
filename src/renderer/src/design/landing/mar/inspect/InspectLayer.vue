@@ -11,6 +11,7 @@ import InspectCard from './InspectCard.vue'
 import InspectChanges from './InspectChanges.vue'
 import InspectContext from './InspectContext.vue'
 import InspectHint from './InspectHint.vue'
+import { inspectHintStep, tourOn } from '../tour/tourState'
 import './inspect.css'
 
 interface Hit {
@@ -390,7 +391,10 @@ const chipText = (id: string): string => `${partById(id)?.label ?? id} · ${coun
           @left="closeCard"
         />
       </template>
-      <InspectHint v-else-if="!hint.seen && can.design" @dismiss="hint.seen = true" />
+      <InspectHint
+        v-else-if="!hint.seen && can.design && (!tourOn || inspectHintStep)"
+        @dismiss="hint.seen = true"
+      />
     </div>
   </Teleport>
 </template>
