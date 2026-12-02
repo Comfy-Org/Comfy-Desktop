@@ -391,12 +391,13 @@ watch(
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-foot {
   display: flex;
+  justify-content: space-between;
   gap: 4px;
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-foot > .hsd-all {
   display: flex;
   min-height: 32px;
-  flex: 1;
+  flex: none;
   align-items: center;
   gap: 8px;
   margin: 0;
