@@ -22,17 +22,24 @@ export class ComfyBuilderApiError extends Error {
   override name = 'ComfyBuilderApiError'
   readonly kind: ComfyBuilderErrorKind
   readonly status?: number
-  constructor(kind: ComfyBuilderErrorKind, message: string, status?: number) {
+  readonly code?: string
+  constructor(kind: ComfyBuilderErrorKind, message: string, status?: number, code?: string) {
     super(message)
     this.kind = kind
     if (status !== undefined) this.status = status
+    if (code) this.code = code
   }
 }
 
-async function errorReason(res: Response): Promise<string> {
+interface ErrorDetail {
+  reason: string
+  code?: string
+}
+
+async function errorDetail(res: Response): Promise<ErrorDetail> {
   try {
     const text = (await res.text()).slice(0, 300)
-    if (!text) return ''
+    if (!text) return { reason: '' }
     const body = JSON.parse(text) as { message?: unknown; error?: unknown }
     const msg =
       typeof body.message === 'string'
@@ -40,9 +47,10 @@ async function errorReason(res: Response): Promise<string> {
         : typeof body.error === 'string'
           ? body.error
           : ''
-    return msg ? `: ${msg}` : ''
+    const code = typeof body.error === 'string' ? body.error : undefined
+    return { reason: msg ? `: ${msg}` : '', ...(code ? { code } : {}) }
   } catch {
-    return ''
+    return { reason: '' }
   }
 }
 
@@ -246,7 +254,7 @@ export class ComfyBuilderClient {
     }
 
     if (!res.ok) {
-      const reason = await errorReason(res)
+      const { reason, code } = await errorDetail(res)
       if (res.status === 401) {
         try {
           this.auth.onUnauthorized?.(token)
@@ -260,7 +268,8 @@ export class ComfyBuilderClient {
       throw new ComfyBuilderApiError(
         'server',
         `${path} failed: HTTP ${res.status}${reason}`,
-        res.status
+        res.status,
+        code
       )
     }
 

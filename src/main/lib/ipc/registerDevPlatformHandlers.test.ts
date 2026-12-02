@@ -814,7 +814,7 @@ describe('registerDevPlatformHandlers', () => {
       expect(mocks.operationAborts.has('local-1')).toBe(true)
       await expect(
         handler('comfybuilder:prepareDeployHandoff')(panelEvent(2), 'local-1')
-      ).resolves.toEqual({ ok: false, message: 'chooser.busyActionGatedReason' })
+      ).resolves.toEqual({ ok: false, message: 'chooser.busyActionGatedReason', reason: 'busy' })
 
       finishSnapshot('fresh.json')
       await expect(preparing).resolves.toMatchObject({ ok: true })
@@ -829,7 +829,7 @@ describe('registerDevPlatformHandlers', () => {
           { sender: stranger, senderFrame: stranger.mainFrame },
           'local-1'
         )
-      ).resolves.toEqual({ ok: false, message: 'Not allowed.' })
+      ).resolves.toEqual({ ok: false, message: 'Not allowed.', reason: 'not_allowed' })
       expect(mocks.saveSnapshot).not.toHaveBeenCalled()
     })
 
@@ -838,7 +838,7 @@ describe('registerDevPlatformHandlers', () => {
 
       await expect(
         handler('comfybuilder:prepareDeployHandoff')(panelEvent(), 'local-1')
-      ).resolves.toEqual({ ok: false, message: 'Not signed in.' })
+      ).resolves.toEqual({ ok: false, message: 'Not signed in.', reason: 'auth' })
       expect(mocks.saveSnapshot).not.toHaveBeenCalled()
     })
 
@@ -847,8 +847,18 @@ describe('registerDevPlatformHandlers', () => {
 
       await expect(
         handler('comfybuilder:prepareDeployHandoff')(panelEvent(), 'local-1')
-      ).resolves.toEqual({ ok: false, message: 'chooser.busyActionGatedReason' })
+      ).resolves.toEqual({ ok: false, message: 'chooser.busyActionGatedReason', reason: 'busy' })
       expect(mocks.saveSnapshot).not.toHaveBeenCalled()
+    })
+
+    it('gives a snapshot write refused under a folder named Build limit a permissions reason', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const message = "EACCES: permission denied, open '/Users/me/Build limit/s.json'"
+      mocks.saveSnapshot.mockRejectedValue(Object.assign(new Error(message), { code: 'EACCES' }))
+
+      await expect(
+        handler('comfybuilder:prepareDeployHandoff')(panelEvent(), 'local-1')
+      ).resolves.toEqual({ ok: false, message, reason: 'permissions' })
     })
 
     it('says why when the snapshot fails', async () => {
@@ -857,7 +867,11 @@ describe('registerDevPlatformHandlers', () => {
 
       await expect(
         handler('comfybuilder:prepareDeployHandoff')(panelEvent(), 'local-1')
-      ).resolves.toEqual({ ok: false, message: 'Could not inspect the Python environment.' })
+      ).resolves.toEqual({
+        ok: false,
+        message: 'Could not inspect the Python environment.',
+        reason: 'other'
+      })
       expect(mocks.update).not.toHaveBeenCalled()
     })
   })
@@ -946,7 +960,8 @@ describe('registerDevPlatformHandlers', () => {
 
       await expect(handler('comfybuilder:promoteLocalInstance')({}, 'local-1')).resolves.toEqual({
         ok: false,
-        message: 'Could not activate the instance workspace.'
+        message: 'Could not activate the instance workspace.',
+        reason: 'workspace'
       })
 
       expect(mocks.allowDesktopWorkspace).not.toHaveBeenCalledWith('w2')
@@ -1075,7 +1090,8 @@ describe('registerDevPlatformHandlers', () => {
 
       await expect(promotion).resolves.toEqual({
         ok: false,
-        message: 'Could not activate the instance workspace.'
+        message: 'Could not activate the instance workspace.',
+        reason: 'workspace'
       })
       await expect(grants.tokenFor(otherView, 'B')).resolves.toBeNull()
       await expect(grants.tokenFor(viewV, 'B')).resolves.toBe(
@@ -1097,7 +1113,8 @@ describe('registerDevPlatformHandlers', () => {
 
       await expect(handler('comfybuilder:promoteLocalInstance')({}, 'local-1')).resolves.toEqual({
         ok: false,
-        message: 'Could not activate the instance workspace.'
+        message: 'Could not activate the instance workspace.',
+        reason: 'workspace'
       })
 
       expect(mocks.switchWorkspace).not.toHaveBeenCalled()
@@ -1124,7 +1141,8 @@ describe('registerDevPlatformHandlers', () => {
 
         await expect(handler('comfybuilder:promoteLocalInstance')({}, 'local-1')).resolves.toEqual({
           ok: false,
-          message: 'The active workspace changed. Try again.'
+          message: 'The active workspace changed. Try again.',
+          reason: 'workspace'
         })
 
         expect(mocks.openExternal).not.toHaveBeenCalled()
@@ -1377,7 +1395,7 @@ describe('registerDevPlatformHandlers', () => {
 
     const result = await handler('comfybuilder:promoteLocalInstance')({}, 'local-1')
 
-    expect(result).toEqual({ ok: false, message: 'chooser.busyActionGatedReason' })
+    expect(result).toEqual({ ok: false, message: 'chooser.busyActionGatedReason', reason: 'busy' })
     expect(mocks.saveSnapshot).not.toHaveBeenCalled()
   })
 
@@ -1410,22 +1428,26 @@ describe('registerDevPlatformHandlers', () => {
     await vi.waitFor(() => expect(mocks.saveSnapshot).toHaveBeenCalledOnce())
     const second = await handler('comfybuilder:promoteLocalInstance')({}, 'local-1')
 
-    expect(second).toEqual({ ok: false, message: 'Promotion is already in progress.' })
+    expect(second).toEqual({
+      ok: false,
+      message: 'Promotion is already in progress.',
+      reason: 'busy'
+    })
     finishCapture('fresh.json')
     await expect(first).resolves.toEqual({ ok: true })
     expect(mocks.createBuildDraft).toHaveBeenCalledOnce()
   })
 
   it.each([
-    ['signed out', { signedIn: false }, 'Not signed in.'],
-    ['missing an active workspace', { signedIn: true }, 'No active workspace.']
-  ])('refuses promotion when %s', async (_label, status, message) => {
+    ['signed out', { signedIn: false }, 'Not signed in.', 'auth'],
+    ['missing an active workspace', { signedIn: true }, 'No active workspace.', 'workspace']
+  ])('refuses promotion when %s', async (_label, status, message, reason) => {
     mocks.status.mockReturnValue(status)
     if (status.signedIn && !('workspaceId' in status)) mocks.listWorkspaces.mockResolvedValue([])
 
     const result = await handler('comfybuilder:promoteLocalInstance')({}, 'local-1')
 
-    expect(result).toEqual({ ok: false, message })
+    expect(result).toEqual({ ok: false, message, reason })
     expect(mocks.saveSnapshot).not.toHaveBeenCalled()
     expect(mocks.createBuildDraft).not.toHaveBeenCalled()
   })
@@ -1447,7 +1469,8 @@ describe('registerDevPlatformHandlers', () => {
 
     expect(result).toEqual({
       ok: false,
-      message: 'This instance cannot be promoted to a workspace.'
+      message: 'This instance cannot be promoted to a workspace.',
+      reason: 'not_promotable'
     })
     expect(mocks.saveSnapshot).not.toHaveBeenCalled()
     expect(mocks.createBuildDraft).not.toHaveBeenCalled()
@@ -1504,7 +1527,8 @@ describe('registerDevPlatformHandlers', () => {
 
     await expect(handler('comfybuilder:promoteLocalInstance')({}, 'local-1')).resolves.toEqual({
       ok: false,
-      message: 'Could not activate the instance workspace.'
+      message: 'Could not activate the instance workspace.',
+      reason: 'workspace'
     })
     expect(mocks.allowDesktopWorkspace).not.toHaveBeenCalled()
   })
@@ -1524,7 +1548,11 @@ describe('registerDevPlatformHandlers', () => {
 
     const result = await handler('comfybuilder:promoteLocalInstance')({}, 'local-1')
 
-    expect(result).toEqual({ ok: false, message: 'The active workspace changed. Try again.' })
+    expect(result).toEqual({
+      ok: false,
+      message: 'The active workspace changed. Try again.',
+      reason: 'workspace'
+    })
     expect(mocks.createBuildDraft).not.toHaveBeenCalled()
     expect(mocks.openExternal).not.toHaveBeenCalled()
   })
@@ -1537,7 +1565,11 @@ describe('registerDevPlatformHandlers', () => {
 
     const result = await handler('comfybuilder:promoteLocalInstance')({}, 'local-1')
 
-    expect(result).toEqual({ ok: false, message: 'The active workspace changed. Try again.' })
+    expect(result).toEqual({
+      ok: false,
+      message: 'The active workspace changed. Try again.',
+      reason: 'workspace'
+    })
     expect(mocks.createBuildDraft).not.toHaveBeenCalled()
   })
 
@@ -1553,7 +1585,11 @@ describe('registerDevPlatformHandlers', () => {
 
     const result = await handler('comfybuilder:promoteLocalInstance')({}, 'local-1')
 
-    expect(result).toEqual({ ok: false, message: 'The instance changed. Try again.' })
+    expect(result).toEqual({
+      ok: false,
+      message: 'The instance changed. Try again.',
+      reason: 'instance_changed'
+    })
     expect(mocks.createBuildDraft).not.toHaveBeenCalled()
     expect(mocks.openExternal).not.toHaveBeenCalled()
   })
@@ -1570,7 +1606,11 @@ describe('registerDevPlatformHandlers', () => {
 
     const result = await handler('comfybuilder:promoteLocalInstance')({}, 'local-1')
 
-    expect(result).toEqual({ ok: false, message: 'The active workspace changed. Try again.' })
+    expect(result).toEqual({
+      ok: false,
+      message: 'The active workspace changed. Try again.',
+      reason: 'workspace'
+    })
     expect(mocks.openExternal).not.toHaveBeenCalled()
   })
 
@@ -1589,7 +1629,11 @@ describe('registerDevPlatformHandlers', () => {
 
     const result = await handler('comfybuilder:promoteLocalInstance')({}, 'local-1')
 
-    expect(result).toEqual({ ok: false, message: 'The instance changed. Try again.' })
+    expect(result).toEqual({
+      ok: false,
+      message: 'The instance changed. Try again.',
+      reason: 'instance_changed'
+    })
     expect(mocks.openExternal).not.toHaveBeenCalled()
   })
 
@@ -1605,10 +1649,56 @@ describe('registerDevPlatformHandlers', () => {
 
     expect(result).toEqual({
       ok: false,
-      message: 'Comfy Developer Platform created the draft in a different workspace.'
+      message: 'Comfy Developer Platform created the draft in a different workspace.',
+      reason: 'workspace'
     })
     expect(mocks.openExternal).not.toHaveBeenCalled()
     warn.mockRestore()
+  })
+
+  it.each([
+    [
+      'a snapshot write refused under a folder named Build limit',
+      'saveSnapshot',
+      Object.assign(
+        new Error("EACCES: permission denied, open '/Users/me/Build limit/.launcher/s.json'"),
+        { code: 'EACCES' }
+      ),
+      'permissions'
+    ],
+    [
+      'a full disk under a folder named Build limit',
+      'saveSnapshot',
+      Object.assign(new Error("ENOSPC: no space left, write '/Users/me/Build limit/s.json'"), {
+        code: 'ENOSPC'
+      }),
+      'disk'
+    ],
+    [
+      'a missing file under a folder named workspace',
+      'saveSnapshot',
+      Object.assign(new Error("ENOENT: no such file, open '/Users/me/workspace/s.json'"), {
+        code: 'ENOENT'
+      }),
+      'path'
+    ],
+    [
+      "Builder's build limit refusal",
+      'createBuildDraft',
+      Object.assign(new Error('/v1/builds/from-snapshot failed: HTTP 409'), {
+        name: 'ComfyBuilderApiError',
+        kind: 'server',
+        code: 'BUILD_LIMIT'
+      }),
+      'build_limit'
+    ]
+  ] as const)('gives %s the reason %s', async (_case, step, err, reason) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    mocks[step].mockRejectedValueOnce(err)
+
+    const result = await handler('comfybuilder:promoteLocalInstance')({}, 'local-1')
+
+    expect(result).toEqual({ ok: false, message: err.message, reason })
   })
 
   it('returns a capture error without assigning workspace ownership', async () => {
@@ -1619,7 +1709,8 @@ describe('registerDevPlatformHandlers', () => {
 
     expect(result).toEqual({
       ok: false,
-      message: 'Could not inspect the Python environment.'
+      message: 'Could not inspect the Python environment.',
+      reason: 'other'
     })
     expect(mocks.update).not.toHaveBeenCalled()
     expect(mocks.createBuildDraft).not.toHaveBeenCalled()
