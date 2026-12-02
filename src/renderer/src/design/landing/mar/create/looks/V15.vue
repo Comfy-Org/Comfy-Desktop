@@ -56,7 +56,6 @@ interface RecentRow {
 }
 
 const BLANK = 'blank'
-const BLANK_CARD = { id: BLANK, label: 'Blank canvas', does: 'Start from scratch' }
 const RECENTS = 8
 const LEAVE_MS = 220
 const STAGE_GAP = 8
@@ -125,7 +124,7 @@ const recentRows = computed<RecentListRow[]>(() =>
   }))
 )
 
-const cardIds = computed(() => [BLANK, ...templates.value.map((c) => c.id)])
+const cardIds = computed(() => templates.value.map((c) => c.id))
 
 const order = computed(() => [...cardIds.value, ...recents.value.map((r) => r.id)])
 
@@ -289,6 +288,7 @@ function key(e: KeyboardEvent): void {
     if (preview.value) endPreview()
     else if (flow.panel.value) flow.close()
     else if (query.value) query.value = ''
+    else if (overCanvas.value) pickBlank()
     else closeCreate()
     return
   }
@@ -422,6 +422,13 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
               <ResultsB ref="results" :query />
             </div>
           </template>
+          <p v-if="!dropping" class="v15-blank">
+            or
+            <button type="button" class="v15-blank-link" data-create-blank @click="pickBlank">
+              start with a blank canvas
+            </button>
+            <kbd v-if="overCanvas" class="v15-blank-key">Esc</kbd>
+          </p>
           <div
             class="v15-starts"
             :class="dropping && 'is-under'"
@@ -438,10 +445,8 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
                 corner
                 see-all="See all"
                 :active="at"
-                :add-card="BLANK_CARD"
                 @heading="seeAll"
                 @hover="enterCard"
-                @add="pickBlank"
               />
             </section>
 
@@ -575,6 +580,39 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
 :root .proto-ui.proto-ui.proto-ui .v15-over .v15-starts {
   gap: 56px;
   margin-top: 48px;
+}
+:root .proto-ui.proto-ui.proto-ui .v15-blank {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 14px 0 0;
+  color: var(--color-subtle-foreground);
+  font-size: 13px;
+}
+:root .proto-ui.proto-ui.proto-ui .v15-blank-link {
+  color: var(--color-muted-foreground);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklch, var(--color-muted-foreground) 40%, transparent);
+  text-underline-offset: 3px;
+  transition: color 120ms ease;
+}
+:root .proto-ui.proto-ui.proto-ui .v15-blank-link:hover {
+  color: var(--color-base-foreground);
+  text-decoration-color: currentColor;
+}
+:root .proto-ui.proto-ui.proto-ui .v15-blank-link:focus-visible {
+  outline: none;
+  border-radius: 4px;
+  box-shadow: 0 0 0 2px var(--color-border-focus);
+}
+:root .proto-ui.proto-ui.proto-ui .v15-blank-key {
+  padding: 1px 5px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--color-base-foreground) 14%, transparent);
+  color: var(--color-subtle-foreground);
+  font-family: inherit;
+  font-size: 11px;
 }
 :root .proto-ui.proto-ui.proto-ui .v15-strip {
   width: 100%;
