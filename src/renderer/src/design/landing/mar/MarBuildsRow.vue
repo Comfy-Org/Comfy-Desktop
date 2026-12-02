@@ -9,10 +9,8 @@ import LocationIcon from '../ui/LocationIcon.vue'
 import { envStatus } from '../parts/env/env'
 import { go, hostActions, instances, recentInstances } from '../useProto'
 import { can } from '../milestones'
-import SetupLaptop from './setup/SetupLaptop.vue'
-import SetupCloud from './setup/SetupCloud.vue'
 import HomeInstall from './setup/HomeInstall.vue'
-import { cardInBuilds, flow, installPending, localSetup } from './setup/setupFlow'
+import { cardInBuilds, flow, installPending } from './setup/setupFlow'
 import BuildTile from './build/BuildTile.vue'
 import { instanceMenu } from './build/buildMenu'
 import {
@@ -45,12 +43,18 @@ const shown = computed(() =>
  *  its own, lit in the build's hue. */
 const machine = computed(() => can.value.exploreApps)
 // The drawing says where it runs; the line says on what.
-const detail = (i: ProtoInstance): string => [i.gpu, i.version].filter(Boolean).join(' · ')
+const detail = (i: ProtoInstance): string =>
+  i.kind === 'cloud' ? (i.gpu ?? '') : (i.version ?? '')
 const RUN_LABEL = { update: 'Updating', uninstall: 'Uninstalling' }
 // In progress, a tile says what and how far, and the version under the name.
-function status(i: ProtoInstance): { label: string; live?: boolean; busy?: boolean } {
+function status(i: ProtoInstance): {
+  label: string
+  live?: boolean
+  starting?: boolean
+  busy?: boolean
+} {
   const run = runs.get(i.id)
-  if (run?.kind === 'start') return { label: START_COPY.homeStatus, busy: true }
+  if (run?.kind === 'start') return { label: START_COPY.homeStatus, starting: true }
   if (run)
     return {
       label: `${RUN_LABEL[run.kind]} · ${run.percent}%`,
@@ -64,11 +68,9 @@ function status(i: ProtoInstance): { label: string; live?: boolean; busy?: boole
   // manage, so no "Stopped" here. The status always says what it does;
   // an update waiting is a grey note on the bottom line (Comfy-Desktop#2163).
   if (i.kind === 'local') return { label: autoStart.id === i.id ? 'Auto start' : 'Ready' }
-  const s = envStatus(i)
-  return { label: s.label, live: s.live }
+  return { label: envStatus(i).label }
 }
-const meta = (i: ProtoInstance): string =>
-  runs.has(i.id) ? `ComfyUI ${i.version ?? ''}`.trim() : detail(i)
+const meta = (i: ProtoInstance): string => detail(i)
 const note = (i: ProtoInstance): string | undefined =>
   !runs.has(i.id) && i.kind === 'local' && hasUpdate(i) ? 'Update' : undefined
 // The whole tile is the action: a click starts it, opens it when it runs,
@@ -121,7 +123,7 @@ const count = computed(() => Math.min(ROW_SLOTS, filled.value + (newTile.value ?
     <HomeSectionHeader
       v-if="can.onboarding"
       title="Builds"
-      link-tip="All builds"
+      :link-tip="can.library ? 'My builds' : 'All builds'"
       :see-all="can.v1 ? 'All builds' : ''"
       add-label="New build"
       add-anchor="new-build"
@@ -146,7 +148,7 @@ const count = computed(() => Math.min(ROW_SLOTS, filled.value + (newTile.value ?
           <BuildTile
             v-for="i in shown"
             :key="i.id"
-            :hue="i.hue"
+            :place="i.kind === 'cloud' ? 'cloud' : 'local'"
             :name="i.name"
             :meta="meta(i)"
             :note="note(i)"
@@ -158,30 +160,21 @@ const count = computed(() => Math.min(ROW_SLOTS, filled.value + (newTile.value ?
             :data-home-tour="tourAnchor(i)"
             @open="open(i)"
           >
-            <template #device>
-              <SetupCloud v-if="i.kind === 'cloud'" :hue="i.hue" />
-              <template v-else>
-                <SetupLaptop :os="localSetup.os" />
-                <!-- The build's hue on its screen. -->
-                <span class="mbr-screen" aria-hidden="true"></span>
-              </template>
-            </template>
           </BuildTile>
           <button
             v-if="newTile"
             type="button"
-            class="mbr-card mbr-tile mbr-new"
+            class="mbr-card mbr-new"
             :class="!tileFitsNarrow && can.onboarding && !can.v1 && 'is-wide-only'"
             data-home-tour="new-build"
-            style="--h: 220"
             @click="hostActions.newInstance()"
           >
-            <span class="mbr-device"
-              ><span class="mbr-new-plus"><Plus :size="18" /></span
-            ></span>
-            <span class="mbr-text grid min-w-0 flex-1">
-              <span class="mbr-name">New build</span>
-              <span class="mbr-meta">Run ComfyUI on this computer</span>
+            <span class="mbr-new-plus" aria-hidden="true"
+              ><Plus :size="20" :stroke-width="2.25"
+            /></span>
+            <span class="mbr-text grid min-w-0 flex-1 gap-0.5">
+              <span class="mbr-new-name">New build</span>
+              <span class="mbr-new-meta">Run ComfyUI on this computer</span>
             </span>
           </button>
         </template>
@@ -218,27 +211,5 @@ const count = computed(() => Math.min(ROW_SLOTS, filled.value + (newTile.value ?
   :root .proto-ui.proto-ui.proto-ui .mbr-new.is-wide-only {
     display: none;
   }
-}
-/* The New build tile: a grey round plus where the machine goes. */
-.mbr-new {
-  text-align: left;
-}
-.mbr-new .mbr-device {
-  display: grid;
-  place-items: center;
-}
-.mbr-new-plus {
-  display: grid;
-  width: 40px;
-  height: 40px;
-  place-items: center;
-  border-radius: 999px;
-  background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
-  color: var(--color-muted-foreground);
-  transition: background-color 150ms ease;
-}
-.mbr-new:hover .mbr-new-plus {
-  background: color-mix(in oklch, var(--color-base-foreground) 12%, transparent);
-  color: var(--color-base-foreground);
 }
 </style>

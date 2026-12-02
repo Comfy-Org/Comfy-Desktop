@@ -125,7 +125,6 @@ const install = (): void => (blocked.value ? changeFromHome() : installInBackgro
     />
     <BuildTile
       v-if="props.bare"
-      :hue="48"
       :name
       :meta="tileMeta"
       :status="tileStatus"
@@ -134,10 +133,6 @@ const install = (): void => (blocked.value ? changeFromHome() : installInBackgro
       :lines="tileLines"
       @open="openTile"
     >
-      <template #device>
-        <SetupLaptop :os="localSetup.os" :bad="unsupported" />
-        <span class="mbr-screen" aria-hidden="true"></span>
-      </template>
       <!-- Before the install, the two things to decide; failed, where to
            change it. In progress, nothing: the actions are in ⋯. -->
       <template v-if="failed || (!ready && !installing && !unsupported)" #actions>

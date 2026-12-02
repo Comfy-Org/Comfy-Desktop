@@ -9,9 +9,8 @@ import ExampleArc from './userStates/ExampleArc.vue'
 import HomeArcMix from './userStates/HomeArcMix.vue'
 import { installPending } from './setup/setupFlow'
 import { EXAMPLES } from './userStates/examples'
-import SetupCloud from './setup/SetupCloud.vue'
-import SetupLaptop from './setup/SetupLaptop.vue'
-import { localSetup } from './setup/setupFlow'
+import BuildDeviceArt from './build/BuildDeviceArt.vue'
+import { BUILD_TONES, deviceKindOf } from './build/buildTone'
 import './setup/setup.css'
 
 /**
@@ -56,11 +55,13 @@ function openCloud(): void {
       <button
         type="button"
         class="mbr-card"
-        style="--h: 210"
+        :style="{ '--build-tint': BUILD_TONES.tide.tint }"
         data-home-tour="cloud-build"
         @click="openCloud"
       >
-        <span class="mbr-device"><SetupCloud :hue="210" /></span>
+        <span class="mbr-device"
+          ><BuildDeviceArt kind="cloud" :glow="BUILD_TONES.tide.glow"
+        /></span>
         <span class="grid min-w-0 flex-1">
           <span class="mss-machine-kicker">{{ proto.signedIn ? 'Ready' : 'Sign in' }}</span>
           <span class="mbr-name">Comfy Cloud</span>
@@ -71,11 +72,13 @@ function openCloud(): void {
         v-if="!installPending"
         type="button"
         class="mbr-card"
-        style="--h: 150"
+        :style="{ '--build-tint': BUILD_TONES.iris.tint }"
         data-home-tour="local-build"
         @click="hostActions.newInstance()"
       >
-        <span class="mbr-device"><SetupLaptop :os="localSetup.os" /></span>
+        <span class="mbr-device"
+          ><BuildDeviceArt :kind="deviceKindOf('local')" :glow="BUILD_TONES.iris.glow"
+        /></span>
         <span class="grid min-w-0 flex-1">
           <span class="mss-machine-kicker">{{ onCloud ? 'Get the app' : 'Set up' }}</span>
           <span class="mbr-name">This computer</span>

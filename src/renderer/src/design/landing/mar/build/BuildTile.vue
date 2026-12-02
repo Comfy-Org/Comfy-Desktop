@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ref, type Component } from 'vue'
+import { computed, ref, type Component } from 'vue'
 import { LoaderCircle } from 'lucide-vue-next'
-import StatusDot from '../../ui/StatusDot.vue'
 import MarItemMenu from '../pages/MarItemMenu.vue'
 import type { MenuLine } from '../pages/menu'
+import BuildDeviceArt from './BuildDeviceArt.vue'
+import { BUILD_TONES, deviceKindOf, toneOf, type BuildPlace } from './buildTone'
 
 /**
  * One build on the Home (MarBuildsRow.vue, and the install card drawn as
@@ -14,7 +15,7 @@ import type { MenuLine } from '../pages/menu'
  * and focus at the right; a right-click opens the same menu.
  */
 const {
-  hue,
+  place = 'local',
   name,
   meta,
   note,
@@ -24,19 +25,27 @@ const {
   percent = null,
   openable = true
 } = defineProps<{
-  hue: number
+  place?: BuildPlace
   name: string
   meta: string
   /** A grey note after the line that stays when it truncates (Update). */
   note?: string
   /** What a click does, on hover (Click to start / open / view logs). */
   hint?: string
-  status: { label: string; live?: boolean; busy?: boolean; bad?: boolean; icon?: Component }
+  status: {
+    label: string
+    live?: boolean
+    starting?: boolean
+    busy?: boolean
+    bad?: boolean
+    icon?: Component
+  }
   lines?: MenuLine[]
   percent?: number | null
   openable?: boolean
 }>()
 const emit = defineEmits<{ open: [] }>()
+const tone = computed(() => BUILD_TONES[toneOf(place)])
 const menuOpen = ref(false)
 function context(e: MouseEvent): void {
   if (!lines.length) return
@@ -49,7 +58,7 @@ function context(e: MouseEvent): void {
   <div
     class="mbr-card mbr-tile"
     :class="[menuOpen && 'is-menu', lines.length && 'has-menu', status.busy && 'is-busy']"
-    :style="{ '--h': hue }"
+    :style="{ '--build-tint': tone.tint }"
     @contextmenu="context"
   >
     <button
@@ -60,16 +69,20 @@ function context(e: MouseEvent): void {
       :title="hint || undefined"
       @click="emit('open')"
     ></button>
-    <span class="mbr-device"><slot name="device" /></span>
+    <span class="mbr-device"
+      ><slot name="device"><BuildDeviceArt :kind="deviceKindOf(place)" :glow="tone.glow" /></slot
+    ></span>
     <span class="mbr-text grid min-w-0 flex-1">
       <span class="mss-machine-kicker" :class="status.bad && 'is-bad'"
-        ><LoaderCircle v-if="status.busy" :size="12" class="mbr-spin" /><component
-          :is="status.icon"
-          v-else-if="status.icon"
+        ><span v-if="status.starting" class="mbr-dot is-starting" aria-hidden="true" /><LoaderCircle
+          v-else-if="status.busy"
           :size="12"
-        /><StatusDot v-else-if="status.live" status="running" /><span class="truncate">{{
-          status.label
-        }}</span></span
+          class="mbr-spin"
+        /><component :is="status.icon" v-else-if="status.icon" :size="12" /><span
+          v-else-if="status.live"
+          class="mbr-dot is-running"
+          aria-hidden="true"
+        /><span class="truncate">{{ status.label }}</span></span
       >
       <span class="mbr-name">{{ name }}</span>
       <span class="mbr-meta flex min-w-0 tabular-nums"
