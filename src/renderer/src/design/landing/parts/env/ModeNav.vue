@@ -68,6 +68,7 @@ interface Item {
   section?: string
 }
 const librarySection = computed(() => (yourWorkSidebar.value ? 'My work' : 'Library'))
+const flatM3 = computed(() => hidesRecents.value && myLabels.value)
 const NAV = computed<Record<Mode, Item[]>>(() => ({
   agent: [],
   // Home from Milestone 4, Explore from 3 (4.7), Learn from 6; the builds follow in
@@ -129,11 +130,11 @@ const NAV = computed<Record<Mode, Item[]>>(() => ({
             : []),
           {
             page: 'assets' as Page,
-            label: can.value.library && myLabels.value ? 'My assets' : 'Assets',
+            label: can.value.library && myLabels.value && !flatM3.value ? 'My assets' : 'Assets',
             icon: ComfyAssets,
-            ...(hidesRecents.value ? { section: librarySection.value } : {})
+            ...(hidesRecents.value && !flatM3.value ? { section: librarySection.value } : {})
           },
-          ...((can.value.library && !buildsInFoot.value) ||
+          ...((can.value.library && !buildsInFoot.value && !flatM3.value) ||
           (!can.value.library &&
             !can.value.onboarding &&
             !(isNewUser.value && proto.fresh) &&
@@ -193,7 +194,11 @@ const tourAnchor = (i: Item): string | undefined =>
   mode === 'create' && i.page ? TOUR_ANCHORS[i.page] : undefined
 
 const buildsGroupOn = computed(
-  () => mode === 'create' && can.value.onboarding && !can.value.library && !omit.includes('Builds')
+  () =>
+    mode === 'create' &&
+    can.value.onboarding &&
+    (!can.value.library || flatM3.value) &&
+    !omit.includes('Builds')
 )
 const buildRows = computed(() =>
   recentInstances.value
