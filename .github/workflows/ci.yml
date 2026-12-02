@@ -94,8 +94,10 @@ jobs:
           set -euo pipefail
           PACKAGE_JSON=packages/comfyui-desktop-bridge-types/package.json
           MERGE_BASE=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
-          if git diff --quiet "$MERGE_BASE" "$HEAD_SHA" -- \
-            packages/host-contract/src/types/comfyDesktopBridge.ts \
+          # Track the source across the package move. Only an exact rename is exempt.
+          if git diff --quiet --find-renames=100% --diff-filter=r "$MERGE_BASE" "$HEAD_SHA" -- \
+            src/types/comfyDesktopBridge.ts packages/host-contract/src/types/comfyDesktopBridge.ts &&
+            git diff --quiet "$MERGE_BASE" "$HEAD_SHA" -- \
             'packages/comfyui-desktop-bridge-types/*.d.ts' \
             packages/comfyui-desktop-bridge-types/index.js \
             packages/comfyui-desktop-bridge-types/package.json \
