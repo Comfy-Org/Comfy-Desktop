@@ -119,7 +119,7 @@ export function readPromptId(raw: unknown): string | null {
 const LOCAL_IDS =
   `function localIds(prompt){var ids=Object.keys(prompt),taken=Object.create(null),local=Object.create(null);` +
   `ids.forEach(function(id){if(id.indexOf(':')<0)taken[id]=true});` +
-  `ids.forEach(function(id){if(id.indexOf(':')<0){local[id]=id;return}` +
+  `ids.forEach(function(id){if(id.indexOf(':')<0){local[id]=String(isNaN(+id)?id:+id);return}` +
   `var candidate=id.split(':').join('_');while(taken[candidate])candidate+='_';` +
   `taken[candidate]=true;local[id]=candidate});return local}`
 

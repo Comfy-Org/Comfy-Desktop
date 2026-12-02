@@ -482,6 +482,24 @@ describe('the script that opens a run laid out the way the app author arranged i
     expect(comfy.node('12_5')?.pos).toEqual([30, 40])
   })
 
+  it('finds a node whose prompt id ComfyUI read as a number, as 01 for node 1', async () => {
+    const comfy = comfyWithNodes(['1', 'fox'])
+    const prompt = {
+      '01': { class_type: 'X', inputs: {} },
+      fox: { class_type: 'X', inputs: {} }
+    }
+    const layout: WorkflowLayout = {
+      nodes: { '01': { pos: [10, 20] }, fox: { pos: [30, 40] } },
+      groups: [],
+      notes: []
+    }
+    const request = { ...accepted({ prompt, where: 'local', name: 'x' }), layout }
+
+    expect(await runInNewContext(openWorkflowScript(request), comfy.context)).toBe(true)
+    expect(comfy.node('1')?.pos).toEqual([10, 20])
+    expect(comfy.node('fox')?.pos).toEqual([30, 40])
+  })
+
   it('adds the groups and notes, then fits the view on all of it', async () => {
     const comfy = comfyWithNodes(['pos', 'save'])
     const layout: WorkflowLayout = {
