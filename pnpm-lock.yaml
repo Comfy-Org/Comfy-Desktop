@@ -243,9 +243,6 @@ importers:
       reka-ui:
         specifier: 2.11.0
         version: 2.11.0(vue@3.5.45(typescript@6.0.3))
-      semver:
-        specifier: ^7.8.6
-        version: 7.8.6
       three:
         specifier: ^0.186.1
         version: 0.186.1
@@ -265,9 +262,6 @@ importers:
       '@types/node':
         specifier: 24.19.2
         version: 24.19.2
-      '@types/semver':
-        specifier: ^7.8.0
-        version: 7.8.0
       '@types/three':
         specifier: ^0.186.0
         version: 0.186.0
