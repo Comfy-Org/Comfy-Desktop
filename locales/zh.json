@@ -384,8 +384,8 @@
     },
     "tooltip": {
       "openWithoutFiles": "没有这些文件就无法运行。要运行，请使用「下载并打开」。",
-      "downloadBytes": "在 {name} 中打开，并在后台下载 {size}。",
-      "downloadFiles": "在 {name} 中打开，并在后台下载 {count} 个文件。 | 在 {name} 中打开，并在后台下载 {count} 个文件。"
+      "downloadBytes": "在 {name} 中打开，并下载 {size}。",
+      "downloadFiles": "在 {name} 中打开，并下载 {count} 个文件。 | 在 {name} 中打开，并下载 {count} 个文件。"
     },
     "detail": {
       "author": "作者",

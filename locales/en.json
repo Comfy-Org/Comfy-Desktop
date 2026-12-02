@@ -384,8 +384,8 @@
     },
     "tooltip": {
       "openWithoutFiles": "It won't run without its files. To run it, use Download and open.",
-      "downloadBytes": "Opens in {name} and downloads {size} in the background.",
-      "downloadFiles": "Opens in {name} and downloads {count} file in the background. | Opens in {name} and downloads {count} files in the background."
+      "downloadBytes": "Opens in {name} and downloads {size}.",
+      "downloadFiles": "Opens in {name} and downloads {count} file. | Opens in {name} and downloads {count} files."
     },
     "detail": {
       "author": "Author",

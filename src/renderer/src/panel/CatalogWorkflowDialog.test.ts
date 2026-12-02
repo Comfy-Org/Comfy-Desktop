@@ -327,9 +327,7 @@ describe('opening a catalog workflow', () => {
       .toContain("It won't run without its files. To run it, use Download and open.")
 
     await userEvent.hover(dialog.get('[data-testid="catalog-workflow-action"]').element)
-    await expect
-      .poll(tooltip)
-      .toContain('Opens in Flux Sandbox and downloads 34.0\u00a0GB in the background.')
+    await expect.poll(tooltip).toContain('Opens in Flux Sandbox and downloads 34.0\u00a0GB.')
     dialog.unmount()
   })
 
