@@ -201,7 +201,7 @@ const PARTS: Part[] = [
   one('comfyTpl', comfyTpl, 'home', COMFY_TPLS),
   one('comfyTplLook', comfyTplLook, 'desktop', COMFY_TPL_LOOKS),
   one('blankStart', blankStart, 'empty', BLANK_STARTS),
-  one('newTab', newTabOpens, 'byUser', NEW_TAB_OPENS),
+  one('newTab', newTabOpens, 'create', NEW_TAB_OPENS),
   // The cover's default follows the milestone (cover.ts).
   one('cover', cover, defaultCover, COVERS),
   one('recentsCover', recentsCover, 'generic', RECENTS_COVERS),

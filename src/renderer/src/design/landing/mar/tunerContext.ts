@@ -420,7 +420,7 @@ export const TWEAKS = {
   homeTour: one(homeTour, 'auto'),
   createLook: one(createLook, DEFAULT_CREATE_LOOK),
   blankStart: one(blankStart, 'empty'),
-  newTabOpens: one(newTabOpens, 'byUser'),
+  newTabOpens: one(newTabOpens, 'create'),
   createInput: one(createInput, 'agent'),
   composerSearch: one(composerSearch, 'router'),
   agentOpens: one(agentOpens, 'create'),

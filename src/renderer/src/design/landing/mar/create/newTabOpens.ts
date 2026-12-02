@@ -5,12 +5,12 @@ import { homeHidesPersonal } from '../home/homeUser'
 export type NewTabOpens = 'byUser' | 'create' | 'templates'
 
 export const NEW_TAB_OPENS: { value: NewTabOpens; label: string }[] = [
+  { value: 'create', label: 'Create: search, agent, blank canvas' },
   { value: 'byUser', label: 'By user: templates first, then Create' },
-  { value: 'create', label: 'Create: search, recents, blank canvas' },
   { value: 'templates', label: 'Workflow templates dialog' }
 ]
 
-export const newTabOpens = reactive<{ id: NewTabOpens }>({ id: 'byUser' })
+export const newTabOpens = reactive<{ id: NewTabOpens }>({ id: 'create' })
 
 export const newTabShowsTemplates = computed(
   () =>
