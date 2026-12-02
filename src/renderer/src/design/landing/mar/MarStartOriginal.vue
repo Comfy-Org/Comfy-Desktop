@@ -8,6 +8,7 @@ import SectionHeader from '../ui/SectionHeader.vue'
 import ExampleArc from './userStates/ExampleArc.vue'
 import HomeArcMix from './userStates/HomeArcMix.vue'
 import { installPending } from './setup/setupFlow'
+import { hasHomeSections } from './home/homeSections'
 import { EXAMPLES } from './userStates/examples'
 import BuildDeviceArt from './build/BuildDeviceArt.vue'
 import { BUILD_TONES, deviceKindOf } from './build/buildTone'
@@ -26,7 +27,11 @@ function openCloud(): void {
 </script>
 
 <template>
-  <div v-if="can.onboarding" class="mt-6">
+  <div v-if="can.onboarding && hasHomeSections()" class="mar-home-flow">
+    <HomeArcMix full only="workflows" data-home-section="workflows" />
+    <HomeArcMix full only="apps" data-home-section="apps" />
+  </div>
+  <div v-else-if="can.onboarding" class="mt-6">
     <HomeArcMix full />
   </div>
   <section v-else class="mt-10">

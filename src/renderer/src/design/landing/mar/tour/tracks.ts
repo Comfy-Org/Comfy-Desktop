@@ -76,16 +76,13 @@ const onboarding: Track = {
       'home',
       '01',
       'First-run Home',
-      'Nothing installed yet: the search, an Explore row of workflows and apps, and two ways to run.',
+      'Nothing installed yet: the search, a Workflows row, an Apps row, and two ways to run.',
       '115:52',
       { q: '&view=overview&user=first&local=none&setup=on' },
       [
         [re('^Welcome'), '“Welcome, Pablo.” No personal sections yet.'],
         [HOME_SEARCH, 'Search workflows and apps, or ask the agent.'],
-        [
-          '[role="tablist"][aria-label="Apps and workflows"]',
-          'Explore: Workflows | Apps, each card with its size.'
-        ],
+        [label('Workflows', ROW('workflows')), 'Workflows, each card with its size, then Apps.'],
         [
           label('For ComfyUI users', '[data-home-tour="home-builds"]'),
           'For ComfyUI users: two ways to run.'
@@ -198,12 +195,12 @@ const main: Track = {
       'first',
       '01',
       'First launch',
-      'Home for a new user: search, curated rows, no personal sections yet.',
+      'Home for a new user: search, a Workflows row and an Apps row, nothing personal yet.',
       '119:10',
       { q: '&view=overview&user=first&local=none' },
       [],
       {
-        action: 'Meet Home as a new user: search and curated rows.',
+        action: 'Meet Home as a new user: search, Workflows, Apps.',
         area: '1 · Get started and try an App',
         seeAlso: 'onboarding/home'
       }
@@ -1932,7 +1929,7 @@ const home: Track = {
         [label('Apps', ROW('apps')), 'Apps, its own row.'],
         [label('Builds', ROW('builds')), 'Builds, with + to add one.']
       ],
-      { action: 'Search, or browse the curated rows.' }
+      { action: 'Search, or browse Workflows and Apps.' }
     ),
     step(
       'returning',
