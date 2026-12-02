@@ -122,6 +122,17 @@ the workflow, or `{ opened: false, error }` with the reason in words. Both
 members are absent on Desktop builds that predate them, so a page checks for
 them and keeps its file download as the fallback.
 
+The request can also carry `layout` and `promptId`. `layout` is the app
+author's arrangement of the run's nodes, keyed by the prompt's node ids: a spot
+and size for each node, groups with a title and a box, and notes with text and a
+box. After ComfyUI loads the workflow, Desktop moves the named nodes, adds the
+groups and notes, and fits the view. A node the layout does not name stays where
+ComfyUI put it. `promptId` is the id ComfyUI or Comfy Cloud gave the run;
+Desktop reads that run's outputs and shows them on the output nodes. Desktop
+drops a layout that breaks the limits in the type, and a `promptId` that is not
+1 to 64 letters, digits and hyphens, and opens the workflow without it. Desktop
+builds that predate them ignore both.
+
 `track(name, props)` reports what the person does on the page, such as
 `track('click', { target: 'run' })`. Desktop sends it as
 `comfy.desktop.apps.<name>` only when the person allows telemetry, and adds

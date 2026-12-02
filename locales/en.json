@@ -132,14 +132,12 @@
       "text": "Text"
     },
     "filters": {
+      "label": "Filters",
+      "useCase": "Use case",
       "runsOn": "Runs on",
       "model": "Model",
-      "clear": "Clear filters",
-      "showAll": "Show all {count}",
-      "fewer": "Show fewer",
-      "findModel": "Find a model",
-      "noModels": "No models match",
-      "toggle": "Filters"
+      "all": "All",
+      "clear": "Clear filters"
     },
     "sort": {
       "label": "Sort by",
@@ -158,10 +156,6 @@
     },
     "runsOn": {
       "local": "This computer (free)",
-      "credits": "Uses credits"
-    },
-    "pills": {
-      "local": "Free · runs here",
       "credits": "Uses credits"
     },
     "badges": {
@@ -705,6 +699,7 @@
     "useSharedInput": "Use shared input",
     "useSharedOutput": "Use shared output",
     "cloudOutputsStay": "Outputs stay on Comfy Cloud.",
+    "remoteOutputsStay": "Outputs stay on the remote server.",
     "browserCacheHint": "Shares cookies and local storage with your other builds, or keeps them separate."
   },
   "comfyLifecycle": {
