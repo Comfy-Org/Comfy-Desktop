@@ -262,6 +262,23 @@ describe('ComfyBuilderClient', () => {
     })
   })
 
+  it('keeps the Builder error code on a refused draft', async () => {
+    vi.stubGlobal(
+      'fetch',
+      mockFetch(409, {
+        error: 'BUILD_LIMIT',
+        message: 'workspace holds 10 builds against its build limit of 10'
+      })
+    )
+    const client = new ComfyBuilderClient({ auth: auth('t') })
+
+    await expect(client.createBuildDraft(snapshotExport())).rejects.toMatchObject({
+      kind: 'server',
+      status: 409,
+      code: 'BUILD_LIMIT'
+    })
+  })
+
   it.each([
     { case: 'an empty snapshot list', snapshots: [] },
     {
