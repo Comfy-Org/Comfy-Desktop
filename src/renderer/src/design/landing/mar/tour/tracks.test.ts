@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest'
 import { partById } from '../inspect/registry'
 import { HOME_TOUR_MODES } from '../homeTour/homeTour'
 import { GROUPS, TRACKS, chainOf, keyOf, resolveRef, stepRef, trackById } from './tracks'
-import { badgeSpots, placePanel } from './panelPlace'
+import { badgeSpots, overlap, placeCoach } from './panelPlace'
+import { actionOf, primaryOf, pressInto } from './coach'
 import { readTourLink, stepQuery, withoutTourKeys } from './url'
 import { RUN_NAMES, figmaUrl, type Action, type Target } from './types'
 
@@ -187,6 +188,43 @@ describe('Flows tracks', () => {
     expect(problems).toEqual([])
   })
 
+  it('gives every step one short action and a primary target', () => {
+    const problems = TRACKS.flatMap((t) =>
+      t.steps.flatMap((s, i) => {
+        const key = keyOf(t, i)
+        const action = s.action ?? ''
+        const target = primaryOf(t, i).target
+        return [
+          ...(action.trim() ? [] : [`${key}: no action`]),
+          ...(action.length > 60 ? [`${key}: action longer than 60 characters`] : []),
+          ...(/[.!]$/.test(action) ? [] : [`${key}: action is not one sentence`]),
+          ...(action.slice(0, -1).includes('. ') ? [`${key}: more than one sentence`] : []),
+          ...(target ? [] : [`${key}: no primary target`]),
+          ...(target && targetProblem(target) ? [`${key}: ${targetProblem(target)}`] : [])
+        ]
+      })
+    )
+    expect(problems).toEqual([])
+    expect(actionOf(trackById('flow3')!.steps[2]!)).toBe('Hover a build to see its state.')
+  })
+
+  it('advances on a click of the real UI where the next step starts with that click', () => {
+    const flow3 = trackById('flow3')!
+    expect(primaryOf(flow3, 0)).toEqual({
+      target: { text: 'MOSS-Image: Text to Image' },
+      press: 'click',
+      advance: 'flow3/details'
+    })
+    expect(primaryOf(flow3, 2).advance).toBe('')
+    expect(primaryOf(flow3, 3).advance).toBe('flow3/canvas')
+    expect(primaryOf(trackById('flow5')!, 4).press).toBe('dblclick')
+    expect(primaryOf(trackById('edge')!, 0).advance).toBe('')
+    const ready = pressInto('flow3/ready', 'flow3/result', '.mg-run')
+    expect(ready?.target).toBe('.mg-run')
+    expect(ready?.rest.some((a) => 'click' in a && a.click === '.mg-run')).toBe(false)
+    expect(pressInto('main/details', 'main/issues')).toBeNull()
+  })
+
   it('finds every action target and run', () => {
     const problems = ALL.flatMap(({ s, key }) =>
       (s.state.do ?? []).flatMap((a) => {
@@ -230,30 +268,51 @@ describe('Flows links', () => {
   })
 })
 
-describe('Flows panel placement', () => {
+describe('Flows coach mark placement', () => {
   const VIEW = { width: 1440, height: 900 }
-  const PANEL = { width: 344, height: 300 }
-  const overlaps = (a: { left: number; top: number }, b: (typeof TARGETS)[number]): boolean =>
-    a.left < b.left + b.width &&
-    a.left + PANEL.width > b.left &&
-    a.top < b.top + b.height &&
-    a.top + PANEL.height > b.top
-  const TARGETS = [{ left: 1000, top: 560, width: 400, height: 300 }]
+  const CARD = { width: 296, height: 180 }
+  const ROOM = { top: 48, bottom: 12, avoid: [] }
+  const boxOf = (p: { left: number; top: number }) => ({ ...p, ...CARD })
 
-  it('flips away from the callout it points to', () => {
-    const p = placePanel(TARGETS, PANEL, VIEW)
+  it('sits below a target near the top, pointing at it', () => {
+    const target = { left: 600, top: 100, width: 120, height: 30 }
+    const p = placeCoach(target, CARD, VIEW, ROOM)
+    expect(p.side).toBe('below')
+    expect(overlap(boxOf(p), target)).toBe(0)
+    expect(p.left + (p.arrow ?? 0)).toBe(660)
+  })
+
+  it('flips above a target at the bottom and stays on screen', () => {
+    const target = { left: 1300, top: 820, width: 120, height: 40 }
+    const p = placeCoach(target, CARD, VIEW, ROOM)
+    expect(p.side).toBe('above')
+    expect(p.left + CARD.width).toBeLessThanOrEqual(VIEW.width - 12)
+    expect(overlap(boxOf(p), target)).toBe(0)
+  })
+
+  it('goes beside a tall target and keeps clear of the bar', () => {
+    const target = { left: 400, top: 40, width: 300, height: 840 }
+    const bar = { left: 500, top: 0, width: 440, height: 46 }
+    const p = placeCoach(target, CARD, VIEW, { ...ROOM, avoid: [bar] })
+    expect(p.side).toBe('right')
     expect(p.covers).toBe(0)
-    expect(overlaps(p, TARGETS[0]!)).toBe(false)
-    expect(p.corner).toBe('bottom-left')
+    expect(overlap(boxOf(p), bar)).toBe(0)
   })
 
-  it('keeps the corner it had while it stays clear', () => {
-    expect(placePanel(TARGETS, PANEL, VIEW, 'top-right').corner).toBe('top-right')
+  it('keeps the side it had while it stays clear', () => {
+    const target = { left: 600, top: 300, width: 120, height: 30 }
+    expect(placeCoach(target, CARD, VIEW, { ...ROOM, prefer: 'left' }).side).toBe('left')
   })
 
-  it('takes the spot that covers least when nothing is clear', () => {
-    const everywhere = [{ left: 0, top: 0, width: 1440, height: 900 }]
-    expect(placePanel(everywhere, PANEL, VIEW).covers).toBeGreaterThan(0)
+  it('covers as little as it can when the target fills the screen', () => {
+    const everywhere = { left: 0, top: 0, width: 1440, height: 900 }
+    expect(placeCoach(everywhere, CARD, VIEW, ROOM).covers).toBeGreaterThan(0)
+  })
+
+  it('waits under the bar when there is no target', () => {
+    const p = placeCoach(null, CARD, VIEW, ROOM)
+    expect(p.top).toBe(48)
+    expect(p.arrow).toBeNull()
   })
 
   it('keeps badges apart', () => {

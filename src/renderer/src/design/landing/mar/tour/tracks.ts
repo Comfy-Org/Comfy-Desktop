@@ -26,6 +26,8 @@ const DOWNLOAD_ALL: Target = { text: '^Download ([\\d.]+) GB$', in: 'button', ma
 const TPL = (id: string): string => `&view=explore.workflows&detail=template%3A${id}`
 
 interface StepInit {
+  action?: string
+  at?: Target
   kind?: Step['kind']
   branches?: readonly Branch[]
   next?: readonly Branch[]
@@ -54,8 +56,10 @@ const decision = (
   figma: string,
   from: string,
   branches: readonly Branch[],
-  callouts: readonly Pin[] = []
-): Step => step(id, '◇', title, caption, figma, { from }, callouts, { kind: 'decision', branches })
+  callouts: readonly Pin[] = [],
+  init: StepInit = {}
+): Step =>
+  step(id, '◇', title, caption, figma, { from }, callouts, { kind: 'decision', branches, ...init })
 
 const pickBuild = (name: string): Action => ({ run: 'pickBuild', arg: name })
 
@@ -90,7 +94,8 @@ const onboarding: Track = {
           '[data-home-tour="local-build"]',
           'This computer · Set up: runs on the user’s GPU, works offline.'
         ]
-      ]
+      ],
+      { action: 'Scan Home: search, Explore and two ways to run.' }
     ),
     decision(
       'where',
@@ -108,7 +113,8 @@ const onboarding: Track = {
           'Comfy Cloud · Ready.'
         ],
         ['[data-home-tour="local-build"]', 'This computer · Set up.']
-      ]
+      ],
+      { action: 'Pick This computer to set it up, or Comfy Cloud.' }
     ),
     step(
       'setup',
@@ -128,7 +134,8 @@ const onboarding: Track = {
           { text: '^Install', in: 'button', match: 'regex', nth: -1 },
           'Install starts it and returns to Home.'
         ]
-      ]
+      ],
+      { action: 'Tick “I agree” to install on this computer.' }
     ),
     step(
       'installing',
@@ -149,7 +156,8 @@ const onboarding: Track = {
       [
         [label('Builds', ROW('builds')), 'Builds row.'],
         [re('^Installing ComfyUI'), '“Installing ComfyUI · 32%” on the My Local 1 tile.']
-      ]
+      ],
+      { action: 'Keep browsing while the tile shows the install.' }
     ),
     step(
       'ready',
@@ -166,6 +174,8 @@ const onboarding: Track = {
         [text('My Local 1', -1), 'My Local 1 · Ready, with its version and folder.']
       ],
       {
+        action: 'See My Local 1 turn Ready, then open a template.',
+        at: text('My Local 1', -1),
         next: [
           { label: 'Opens a first template: Flow 3', to: 'flow3/explore' },
           { label: 'Runs on Comfy Cloud now: Flow 2', to: 'flow2/apps' }
@@ -192,7 +202,11 @@ const main: Track = {
       '119:10',
       { q: '&view=overview&user=first&local=none' },
       [],
-      { area: '1 · Get started and try an App', seeAlso: 'onboarding/home' }
+      {
+        action: 'Meet Home as a new user: search and curated rows.',
+        area: '1 · Get started and try an App',
+        seeAlso: 'onboarding/home'
+      }
     ),
     step(
       'home',
@@ -202,7 +216,11 @@ const main: Track = {
       '119:20',
       { q: '&view=overview' },
       [],
-      { area: '1 · Get started and try an App', seeAlso: 'home/new' }
+      {
+        action: 'Browse the rows; each card shows its download size.',
+        area: '1 · Get started and try an App',
+        seeAlso: 'home/new'
+      }
     ),
     step(
       'apps',
@@ -212,7 +230,11 @@ const main: Track = {
       '119:30',
       { same: 'flow2/apps' },
       [],
-      { area: '1 · Get started and try an App', seeAlso: 'flow2/apps' }
+      {
+        action: 'Hover an app card to play its preview.',
+        area: '1 · Get started and try an App',
+        seeAlso: 'flow2/apps'
+      }
     ),
     step(
       'app',
@@ -222,7 +244,11 @@ const main: Track = {
       '119:40',
       { same: 'flow2/app' },
       [],
-      { area: '1 · Get started and try an App', seeAlso: 'flow2/app' }
+      {
+        action: 'Add an input and press Run.',
+        area: '1 · Get started and try an App',
+        seeAlso: 'flow2/app'
+      }
     ),
     step(
       'explore',
@@ -232,7 +258,11 @@ const main: Track = {
       '119:49',
       { same: 'flow3/explore' },
       [],
-      { area: '2 · Start from a template', seeAlso: 'flow3/explore' }
+      {
+        action: 'Open MOSS-Image: Text to Image.',
+        area: '2 · Start from a template',
+        seeAlso: 'flow3/explore'
+      }
     ),
     step(
       'details',
@@ -242,7 +272,11 @@ const main: Track = {
       '119:59',
       { same: 'flow3/details' },
       [],
-      { area: '2 · Start from a template', seeAlso: 'flow3/details' }
+      {
+        action: 'Check the models, then open it on a build.',
+        area: '2 · Start from a template',
+        seeAlso: 'flow3/details'
+      }
     ),
     step(
       'issues',
@@ -252,7 +286,11 @@ const main: Track = {
       '119:69',
       { same: 'flow3/downloading' },
       [],
-      { area: '2 · Start from a template', seeAlso: 'flow3/downloading' }
+      {
+        action: 'Follow the downloads in the title bar ring.',
+        area: '2 · Start from a template',
+        seeAlso: 'flow3/downloading'
+      }
     ),
     step(
       'result',
@@ -262,7 +300,11 @@ const main: Track = {
       '119:79',
       { same: 'flow3/result' },
       [],
-      { area: '2 · Start from a template', seeAlso: 'flow3/result' }
+      {
+        action: 'See the first result land on the node.',
+        area: '2 · Start from a template',
+        seeAlso: 'flow3/result'
+      }
     ),
     step(
       'create',
@@ -272,7 +314,11 @@ const main: Track = {
       '119:88',
       { same: 'flow4/create' },
       [],
-      { area: '3 · Create and find your work', seeAlso: 'flow4/create' }
+      {
+        action: 'Search, or describe what to make.',
+        area: '3 · Create and find your work',
+        seeAlso: 'flow4/create'
+      }
     ),
     step(
       'agent',
@@ -282,7 +328,11 @@ const main: Track = {
       '119:98',
       { same: 'flow4/ready' },
       [],
-      { area: '3 · Create and find your work', seeAlso: 'flow4/ready' }
+      {
+        action: 'Review the plan, then press Use this workflow.',
+        area: '3 · Create and find your work',
+        seeAlso: 'flow4/ready'
+      }
     ),
     step(
       'assets',
@@ -292,7 +342,11 @@ const main: Track = {
       '119:108',
       { same: 'flow5/assets' },
       [],
-      { area: '3 · Create and find your work', seeAlso: 'flow5/assets' }
+      {
+        action: 'Find a past output by type or search.',
+        area: '3 · Create and find your work',
+        seeAlso: 'flow5/assets'
+      }
     ),
     step(
       'asset',
@@ -302,7 +356,11 @@ const main: Track = {
       '119:118',
       { same: 'flow5/asset' },
       [],
-      { area: '3 · Create and find your work', seeAlso: 'flow5/asset' }
+      {
+        action: 'See how it was made, then open its workflow.',
+        area: '3 · Create and find your work',
+        seeAlso: 'flow5/asset'
+      }
     )
   ]
 }
@@ -331,7 +389,8 @@ const flow2: Track = {
         [text('Remove Background'), 'Each card is an app; hover plays its preview.'],
         [button('Filters'), 'Filters.'],
         ['input[placeholder^="Search"]', 'Search apps (Ctrl /).']
-      ]
+      ],
+      { action: 'Hover an app card to play its preview.', at: text('Remove Background') }
     ),
     step(
       'app',
@@ -347,7 +406,8 @@ const flow2: Track = {
         [BUILD_PILL, 'Build: the compact build menu (Video Lab here).'],
         [button('Inspiration'), 'Inspiration: six starting points. History: past runs.'],
         [button('Open in ComfyUI'), 'Open in ComfyUI shows the graph behind the app.']
-      ]
+      ],
+      { action: 'Check the example input and the build.' }
     ),
     decision(
       'where',
@@ -359,7 +419,8 @@ const flow2: Track = {
         { label: 'Local build', to: 'flow2/running' },
         { label: 'Comfy Cloud', to: 'flow2/cloud' }
       ],
-      [[BUILD_PILL, 'Build: Video Lab here, or Comfy Cloud.']]
+      [[BUILD_PILL, 'Build: Video Lab here, or Comfy Cloud.']],
+      { action: 'Press Run on Video Lab, or switch to Comfy Cloud.' }
     ),
     step(
       'running',
@@ -383,7 +444,8 @@ const flow2: Track = {
           re('^(Saving the result|Running on|Starting|Queued)'),
           'The live card shows what it is doing and its progress.'
         ]
-      ]
+      ],
+      { action: 'Watch the live card in History.' }
     ),
     step(
       'result',
@@ -406,7 +468,10 @@ const flow2: Track = {
         [button('Open in ComfyUI'), 'Open in ComfyUI.'],
         ['.mar-app-editor-when', 'The new result.']
       ],
-      { next: [{ label: 'Done: result in History and Assets' }] }
+      {
+        action: 'Find the result in History, newest first.',
+        next: [{ label: 'Done: result in History and Assets' }]
+      }
     ),
     step(
       'cloud',
@@ -419,7 +484,7 @@ const flow2: Track = {
         [{ text: '^Run', in: 'button', match: 'regex' }, 'Run shows its cost in credits (4).'],
         [BUILD_PILL, 'Build: Cloud.']
       ],
-      { area: 'On Comfy Cloud' }
+      { action: 'See what Run costs on Comfy Cloud.', area: 'On Comfy Cloud' }
     ),
     decision(
       'signed',
@@ -431,7 +496,8 @@ const flow2: Track = {
         { label: 'No: sign in', to: 'flow2/signin' },
         { label: 'Yes: runs on Cloud (as 03–04)', to: 'flow2/running' }
       ],
-      [[{ text: '^Run', in: 'button', match: 'regex' }, 'Run, on Comfy Cloud.']]
+      [[{ text: '^Run', in: 'button', match: 'regex' }, 'Run, on Comfy Cloud.']],
+      { action: 'Press Run: signed out, it asks you to sign in.' }
     ),
     step(
       'signin',
@@ -459,6 +525,7 @@ const flow2: Track = {
         ]
       ],
       {
+        action: 'Pick a workspace and press Continue.',
         area: 'On Comfy Cloud',
         next: [{ label: 'Back to the app: it runs (as 03–04)', to: 'flow2/running' }]
       }
@@ -500,7 +567,8 @@ const flow3: Track = {
         [re('filter applied'), '“1 filter applied · Clear all filters”, with a chip per filter.'],
         [text(MOSS_TITLE), 'Each card shows its download size; a card opens the details.'],
         [button('Apps'), 'Workflows | Apps tabs. Explore opens on Recommended.']
-      ]
+      ],
+      { action: 'Open MOSS-Image: Text to Image.' }
     ),
     step(
       'details',
@@ -515,7 +583,8 @@ const flow3: Track = {
         [DETAILS, 'Details as key-value rows (license, tutorial).'],
         [OPEN_ON, '“Open on My Local 1”: opens without downloading first.'],
         [button('Graph'), 'Result | Graph preview, with the example outputs below.']
-      ]
+      ],
+      { action: 'Open the build menu with the chevron.' }
     ),
     step(
       'build',
@@ -534,7 +603,8 @@ const flow3: Track = {
           OPEN_ON,
           'The default build: last picked, else a running local with the models, else a local with them, else Cloud.'
         ]
-      ]
+      ],
+      { action: 'Hover a build to see its state.' }
     ),
     decision(
       'where',
@@ -546,7 +616,8 @@ const flow3: Track = {
         { label: 'My Local 1', to: 'flow3/canvas' },
         { label: 'Comfy Cloud', note: 'Opens on Comfy Cloud: nothing to download, runs now.' }
       ],
-      [[MENU_ROW('My Local 1'), 'My Local 1: the models are missing.']]
+      [[MENU_ROW('My Local 1'), 'My Local 1: the models are missing.']],
+      { action: 'Pick My Local 1 to open it there.' }
     ),
     step(
       'canvas',
@@ -575,7 +646,8 @@ const flow3: Track = {
         ],
         [button('See issues'), 'See issues opens the Issues panel.'],
         ['.mg-run', 'Run shows a warning until the models are here.']
-      ]
+      ],
+      { action: 'Press See issues.' }
     ),
     step(
       'issues',
@@ -592,7 +664,8 @@ const flow3: Track = {
           text('Run unlocks when every missing model is here.'),
           'Run unlocks when every missing model is here.'
         ]
-      ]
+      ],
+      { action: 'Press Download to get all three models.' }
     ),
     step(
       'downloading',
@@ -605,7 +678,8 @@ const flow3: Track = {
         [re('_fp8\\.safetensors$'), 'A model downloading; the next ones wait.'],
         [RING, 'Title bar: Downloads ring with the overall percent.'],
         [re('^Downloading model'), 'The node’s foot: “Downloading model · 10%”.']
-      ]
+      ],
+      { action: 'Open the Downloads ring in the title bar.' }
     ),
     step(
       'downloads',
@@ -618,7 +692,8 @@ const flow3: Track = {
         [RING, 'The Downloads ring in the title bar.'],
         [text('Downloads'), 'Each file with speed and time left; pause or cancel.'],
         [text('View all'), 'View all opens Builds › Downloads.']
-      ]
+      ],
+      { action: 'Keep working; downloads go on in the background.' }
     ),
     step(
       'ready',
@@ -640,7 +715,8 @@ const flow3: Track = {
         [re('^Press Run to make your first'), '“Press Run to make your first image.”'],
         ['.mg-run', 'Run is enabled.'],
         ['[data-node] textarea', 'The example prompt is already filled in.']
-      ]
+      ],
+      { action: 'Press Run to make your first image.', at: '.mg-run' }
     ),
     step(
       'result',
@@ -663,7 +739,10 @@ const flow3: Track = {
         [button('Save to Assets'), 'Save to Assets keeps it in the library.'],
         ['[data-testid="downloads-trigger"]', 'The ring shows the downloads finished.']
       ],
-      { next: [{ label: 'Done: first result on this computer' }] }
+      {
+        action: 'Save the result to Assets, or run again.',
+        next: [{ label: 'Done: first result on this computer' }]
+      }
     ),
     step(
       'comfy',
@@ -677,7 +756,7 @@ const flow3: Track = {
         [MODELS, 'The same Models, Inputs and Details.'],
         [BUILD_BUTTON, 'Open on My Local 1, with the build menu.']
       ],
-      { area: 'Alternatives' }
+      { action: 'Open it on a build, the same as in Desktop.', area: 'Alternatives' }
     )
   ]
 }
@@ -705,7 +784,8 @@ const flow4: Track = {
         [text('Workflow templates'), 'Workflow templates: native only, with their download size.'],
         [text('Recents'), 'Recents.'],
         [text('New tab'), 'Create opens as a New tab.']
-      ]
+      ],
+      { action: 'Type what you want to make.' }
     ),
     decision(
       'how',
@@ -718,7 +798,8 @@ const flow4: Track = {
         { label: 'No match', to: 'flow4/nomatch' },
         { label: 'Blank canvas', to: 'flow4/blank' }
       ],
-      [[CREATE_SEARCH, 'Search workflows and apps, or ask the agent.']]
+      [[CREATE_SEARCH, 'Search workflows and apps, or ask the agent.']],
+      { action: 'Type to search, or start from Blank canvas.' }
     ),
     step(
       'results',
@@ -738,7 +819,8 @@ const flow4: Track = {
         [text('Best match'), '“Best match”, quiet, on the right, with one ↵ hint.'],
         [text('See all results'), 'See all results.'],
         [has('[role="option"]', 'Ask the agent'), 'Ask the agent, with the typed text.']
-      ]
+      ],
+      { action: 'Press Enter to open the best match.' }
     ),
     step(
       'match',
@@ -760,6 +842,8 @@ const flow4: Track = {
         [OPEN_ON, 'Open on the default build.']
       ],
       {
+        action: 'Open it on the build that has its model.',
+        at: OPEN_ON,
         next: [{ label: 'Opens on the canvas, ready to run (as Flow 3 · 04)', to: 'flow3/canvas' }]
       }
     ),
@@ -780,7 +864,7 @@ const flow4: Track = {
         [text('SDR to HDR'), 'A weak match (an app, 19%).'],
         [has('[role="option"]', 'Ask the agent'), 'Ask the agent.']
       ],
-      { area: 'No strong match: the agent' }
+      { action: 'Press Ask the agent to build it.', area: 'No strong match: the agent' }
     ),
     step(
       'building',
@@ -800,7 +884,7 @@ const flow4: Track = {
         ['aside.ca-agent .ca-agent-head', 'Agent panel.'],
         ['aside.ca-agent .ca-agent-log', 'Steps: photo input, prompt, MiniMax, wiring.']
       ],
-      { area: 'No strong match: the agent' }
+      { action: 'Watch the agent check off each step.', area: 'No strong match: the agent' }
     ),
     step(
       'ready',
@@ -821,7 +905,7 @@ const flow4: Track = {
         ['input[placeholder^="Ask for a change"]', 'Ask for a change.'],
         [text('MiniMax'), 'Nodes wired on the canvas.']
       ],
-      { area: 'No strong match: the agent' }
+      { action: 'Press Use this workflow.', area: 'No strong match: the agent' }
     ),
     step(
       'used',
@@ -838,6 +922,8 @@ const flow4: Track = {
         [OPEN_ON, 'Open on Video Lab.']
       ],
       {
+        action: 'Open it on Video Lab.',
+        at: OPEN_ON,
         area: 'No strong match: the agent',
         next: [{ label: 'Opens on the canvas (as Flow 3 · 04)', to: 'flow3/canvas' }]
       }
@@ -859,7 +945,11 @@ const flow4: Track = {
         [re('^Double-click to add a node'), 'Double-click anywhere to add a node.'],
         ['.mg-run', 'Run.']
       ],
-      { area: 'Start blank', next: [{ label: 'Done: builds it node by node' }] }
+      {
+        action: 'Double-click the canvas to add a node.',
+        area: 'Start blank',
+        next: [{ label: 'Done: builds it node by node' }]
+      }
     )
   ]
 }
@@ -884,7 +974,11 @@ const flow5: Track = {
         [re('^Welcome'), 'Welcome back, with the search.'],
         [label('Recently used', ROW('recents')), 'Recently used: one click reopens a workflow.'],
         [text('New models'), 'New models, then Trending, Popular, Apps and Builds.']
-      ]
+      ],
+      {
+        action: 'Reopen a workflow from Recently used.',
+        at: label('Recently used', ROW('recents'))
+      }
     ),
     decision(
       'what',
@@ -897,7 +991,8 @@ const flow5: Track = {
         { label: 'Find an output', to: 'flow5/assets' },
         { label: 'Manage builds', to: 'flow5/builds' }
       ],
-      [[label('Recently used', ROW('recents')), 'Recently used.']]
+      [[label('Recently used', ROW('recents')), 'Recently used.']],
+      { action: 'Continue a workflow, find an output, or manage builds.' }
     ),
     step(
       'workflows',
@@ -912,7 +1007,8 @@ const flow5: Track = {
         [text('hero-shot-v4'), 'Cards like Recently used: state, where it runs, when.'],
         [button('Import'), 'Import (tonal; only the sidebar Create is white).'],
         ['input[placeholder^="Search"]', 'Search workflows (Ctrl /).']
-      ]
+      ],
+      { action: 'Open hero-shot-v4.' }
     ),
     step(
       'reopened',
@@ -930,7 +1026,10 @@ const flow5: Track = {
         [text('Latest', -1), 'Output keeps the latest image.'],
         ['.mg-run', 'Run again.']
       ],
-      { next: [{ label: 'Done: picks up where they left off' }] }
+      {
+        action: 'Pick up where you left off and run again.',
+        next: [{ label: 'Done: picks up where they left off' }]
+      }
     ),
     step(
       'assets',
@@ -945,7 +1044,7 @@ const flow5: Track = {
         ['input[placeholder^="Search"]', 'Search assets (Ctrl /).'],
         [text('neon_alley_dolly_00007.mp4'), 'Double-click an asset to open it.']
       ],
-      { area: 'Find an output' }
+      { action: 'Double-click an asset to open it.', area: 'Find an output' }
     ),
     step(
       'asset',
@@ -964,6 +1063,8 @@ const flow5: Track = {
         [{ css: '[aria-label="More"]', nth: -1 }, '⋯ menu: Open, Delete.']
       ],
       {
+        action: 'Press Open workflow to see how it was made.',
+        at: button('Open workflow'),
         area: 'Find an output',
         next: [{ label: 'Open workflow: back to 03', to: 'flow5/reopened' }]
       }
@@ -982,7 +1083,11 @@ const flow5: Track = {
         [text('Comfy Cloud'), 'Comfy Cloud: Always on.'],
         [text('Flux Sandbox'), 'A build in Error.']
       ],
-      { area: 'Builds', next: [{ label: 'Done: starts, updates or opens a build' }] }
+      {
+        action: 'Start, update or open a build.',
+        area: 'Builds',
+        next: [{ label: 'Done: starts, updates or opens a build' }]
+      }
     )
   ]
 }
@@ -990,6 +1095,8 @@ const flow5: Track = {
 interface CaseInit {
   id: string
   title: string
+  action: string
+  at?: Target
   figma: string
   area: string
   trigger: string
@@ -1002,6 +1109,8 @@ interface CaseInit {
 
 const edgeCase = (c: CaseInit): Step =>
   step(c.id.toLowerCase(), c.id, c.title, `${c.trigger}. ${c.can}`, c.figma, c.state, c.callouts, {
+    action: c.action,
+    at: c.at,
     area: c.area,
     seeAlso: c.back,
     was: c.was
@@ -1081,6 +1190,7 @@ const edge: Track = {
     edgeCase({
       id: 'E1',
       title: 'Offline at first launch',
+      action: 'Reconnect, then press Try again.',
       figma: '110:41',
       area: NET,
       trigger: 'No connection while setting up this computer',
@@ -1099,6 +1209,7 @@ const edge: Track = {
     edgeCase({
       id: 'N1',
       title: 'Offline while browsing',
+      action: 'Press Try again, or open My workflows.',
       figma: '110:72',
       area: NET,
       was: 'Nov: E1 · Offline',
@@ -1114,6 +1225,7 @@ const edge: Track = {
     edgeCase({
       id: 'E12',
       title: 'Login fails',
+      action: 'Press Try again to sign in.',
       figma: '110:109',
       area: NET,
       trigger: 'The browser sign-in is rejected',
@@ -1129,6 +1241,7 @@ const edge: Track = {
     edgeCase({
       id: 'E16',
       title: 'My Cloud workflow while offline',
+      action: 'Try again once online, or open a local workflow.',
       figma: '110:146',
       area: NET,
       trigger: 'Opens terraces-i2v-cloud with no connection',
@@ -1144,6 +1257,7 @@ const edge: Track = {
     edgeCase({
       id: 'W1',
       title: 'Can’t reach Comfy Cloud',
+      action: 'Press Try again; local workflows still open.',
       figma: '110:176',
       area: NET,
       trigger: 'My workflows can’t load the Cloud list',
@@ -1158,6 +1272,7 @@ const edge: Track = {
     edgeCase({
       id: 'D1',
       title: 'Downloading',
+      action: 'Open it now, or keep browsing while it downloads.',
       figma: '114:40',
       area: DISK,
       trigger: 'Download all in the Models header',
@@ -1176,6 +1291,7 @@ const edge: Track = {
     edgeCase({
       id: 'D2',
       title: 'Paused, then Resume',
+      action: 'Resume the downloads, or open it now.',
       figma: '114:77',
       area: DISK,
       trigger: 'The user pauses it from the Downloads ring',
@@ -1204,6 +1320,7 @@ const edge: Track = {
     edgeCase({
       id: 'D3',
       title: 'Slow download',
+      action: 'Let it finish, or switch to Comfy Cloud.',
       figma: '114:108',
       area: DISK,
       was: 'Nov: E4 · Slow download',
@@ -1226,6 +1343,7 @@ const edge: Track = {
     edgeCase({
       id: 'E2a',
       title: 'Download fails · signed out',
+      action: 'Press Try again, or log in to use Cloud.',
       figma: '114:153',
       area: DISK,
       was: 'Nov: E2 · Download fails',
@@ -1238,6 +1356,7 @@ const edge: Track = {
     edgeCase({
       id: 'E2b',
       title: 'Download fails · no credits',
+      action: 'Press Try again, or add credits for Cloud.',
       figma: '114:197',
       area: DISK,
       trigger: 'Fails while the workspace has 0 credits',
@@ -1249,6 +1368,7 @@ const edge: Track = {
     edgeCase({
       id: 'E2c',
       title: 'Download fails · local only',
+      action: 'Press Try again, or pick another local build.',
       figma: '114:241',
       area: DISK,
       trigger: 'Fails on a workflow Cloud can’t run',
@@ -1260,6 +1380,7 @@ const edge: Track = {
     edgeCase({
       id: 'E3',
       title: 'Disk full',
+      action: 'Free up space and press Try again.',
       figma: '114:286',
       area: DISK,
       was: 'Nov: E3 · Disk full',
@@ -1277,6 +1398,7 @@ const edge: Track = {
     edgeCase({
       id: 'T1',
       title: 'Not enough disk space, before it starts',
+      action: 'Press Use Comfy Cloud, or free up space.',
       figma: '114:323',
       area: DISK,
       trigger: 'Opens LTX-2.5 on My Local 1',
@@ -1295,6 +1417,7 @@ const edge: Track = {
     edgeCase({
       id: 'T2',
       title: 'Node packs missing',
+      action: 'Open it, then install the packs with Manager.',
       figma: '111:40',
       area: TSTATES,
       trigger: 'Wan2.2 Animate on Video Lab',
@@ -1313,6 +1436,7 @@ const edge: Track = {
     edgeCase({
       id: 'T3',
       title: 'Needs a newer ComfyUI',
+      action: 'Press Update and start.',
       figma: '111:77',
       area: TSTATES,
       trigger: 'Qwen Image 2.1 Edit on My Local 1',
@@ -1328,6 +1452,7 @@ const edge: Track = {
     edgeCase({
       id: 'T4',
       title: 'Models and node packs missing',
+      action: 'Open it; Issues lists what is missing.',
       figma: '111:114',
       area: TSTATES,
       trigger: 'Lip Sync Video on Video Lab',
@@ -1343,6 +1468,7 @@ const edge: Track = {
     edgeCase({
       id: 'T5',
       title: 'Memory warning',
+      action: 'Open it anyway, or press Use Cloud.',
       figma: '111:158',
       area: TSTATES,
       trigger: 'MiniMax H3 Text to Video on Video Lab',
@@ -1359,6 +1485,7 @@ const edge: Track = {
     edgeCase({
       id: 'T6',
       title: 'Build needs a repair',
+      action: 'Press Repair and start.',
       figma: '111:188',
       area: TSTATES,
       trigger: 'Krea-2 on My Local 1',
@@ -1376,6 +1503,7 @@ const edge: Track = {
     edgeCase({
       id: 'T7',
       title: 'Signed out · Cloud promo',
+      action: 'Press Log in to Comfy Cloud.',
       figma: '111:226',
       area: TSTATES,
       was: 'Nov: E7 · Signed out',
@@ -1395,6 +1523,7 @@ const edge: Track = {
     edgeCase({
       id: 'E11',
       title: 'No Cloud credits',
+      action: 'Press Get credits.',
       figma: '111:263',
       area: TSTATES,
       trigger: 'Seedance 2.5 with 0 credits',
@@ -1410,6 +1539,7 @@ const edge: Track = {
     edgeCase({
       id: 'T8',
       title: 'Needs a Cloud plan',
+      action: 'Press See plans, or pick a local build.',
       figma: '111:300',
       area: TSTATES,
       trigger: 'LTX-2.3 Image Audio to Video on Cloud',
@@ -1425,6 +1555,7 @@ const edge: Track = {
     edgeCase({
       id: 'T9',
       title: 'Partner model, Cloud only',
+      action: 'Open it on Comfy Cloud.',
       figma: '111:330',
       area: TSTATES,
       trigger: 'Eleven v4 Text to Speech',
@@ -1439,6 +1570,7 @@ const edge: Track = {
     edgeCase({
       id: 'T10',
       title: 'Model licence to accept',
+      action: 'Open it; accept the licence in Issues.',
       figma: '111:367',
       area: TSTATES,
       trigger: 'FLUX.2 Dev on My Local 1',
@@ -1454,6 +1586,7 @@ const edge: Track = {
     edgeCase({
       id: 'T11',
       title: 'Input image missing',
+      action: 'Open it, then pick an image in Load Image.',
       figma: '111:397',
       area: TSTATES,
       trigger: 'Remove Background (Qwen) on Video Lab',
@@ -1471,6 +1604,7 @@ const edge: Track = {
     edgeCase({
       id: 'T12',
       title: 'Node pack not on Cloud',
+      action: 'Press Pick another build.',
       figma: '111:427',
       area: TSTATES,
       trigger: 'Skin Enhancer + Upscaler on Comfy Cloud',
@@ -1485,6 +1619,7 @@ const edge: Track = {
     edgeCase({
       id: 'T13',
       title: 'Offline',
+      action: 'Reconnect, then press Try again.',
       figma: '111:457',
       area: TSTATES,
       trigger: 'ACE-Step on My Local 1, offline',
@@ -1499,6 +1634,7 @@ const edge: Track = {
     edgeCase({
       id: 'B1',
       title: 'Build menu · disabled rows',
+      action: 'Hover a disabled build to see why.',
       figma: '111:487',
       area: TSTATES,
       trigger: 'Open ▾ on a partner template',
@@ -1519,6 +1655,7 @@ const edge: Track = {
     edgeCase({
       id: 'B2',
       title: 'Build menu · GPU not supported',
+      action: 'Hover a local build, then pick Comfy Cloud.',
       figma: '111:517',
       area: TSTATES,
       trigger: 'Open ▾ on RTX Video Enhance (Mac)',
@@ -1536,6 +1673,7 @@ const edge: Track = {
     edgeCase({
       id: 'E5',
       title: 'ComfyUI fails to start',
+      action: 'Press Repair build, or copy the error report.',
       figma: '112:48',
       area: BUILDS,
       was: 'Nov: E5 · ComfyUI fails to start',
@@ -1556,6 +1694,7 @@ const edge: Track = {
     edgeCase({
       id: 'E6',
       title: 'Models not downloadable',
+      action: 'Press See issues to see where to get it.',
       figma: '112:86',
       area: BUILDS,
       was: 'Nov: E6 · Missing models',
@@ -1572,6 +1711,7 @@ const edge: Track = {
     edgeCase({
       id: 'E9',
       title: 'Install fails',
+      action: 'Press Try again, or Use Cloud instead.',
       figma: '112:130',
       area: BUILDS,
       trigger: 'The install stops halfway',
@@ -1588,6 +1728,7 @@ const edge: Track = {
     edgeCase({
       id: 'E10',
       title: 'Can’t run locally',
+      action: 'Press Use Comfy Cloud, or Install anyway.',
       figma: '112:174',
       area: BUILDS,
       trigger: 'Set up on an Intel Mac',
@@ -1604,6 +1745,7 @@ const edge: Track = {
     edgeCase({
       id: 'E13',
       title: 'Own workflow · missing models',
+      action: 'Press See issues to download the model.',
       figma: '112:213',
       area: MINE,
       trigger: 'Opens krea-street from My workflows',
@@ -1619,6 +1761,7 @@ const edge: Track = {
     edgeCase({
       id: 'E14',
       title: 'Own workflow · build removed',
+      action: 'Pick another build to open it on.',
       figma: '112:250',
       area: MINE,
       trigger: 'Opens hero-shot-v4; its build is gone',
@@ -1634,6 +1777,7 @@ const edge: Track = {
     edgeCase({
       id: 'E15',
       title: 'Own workflow · needs newer ComfyUI',
+      action: 'Update My Local 1, or open it on another build.',
       figma: '112:287',
       area: MINE,
       trigger: 'Opens hero-shot-v4 on an older build',
@@ -1652,6 +1796,7 @@ const edge: Track = {
     edgeCase({
       id: 'E17',
       title: 'A preview doesn’t load',
+      action: 'Open the asset anyway; its file is fine.',
       figma: '112:320',
       area: ASSETS,
       was: 'Nov: E11 · A preview doesn’t load',
@@ -1667,6 +1812,7 @@ const edge: Track = {
     edgeCase({
       id: 'A1',
       title: 'Couldn’t load assets',
+      action: 'Check the output folder, then press Try again.',
       figma: '112:351',
       area: ASSETS,
       was: 'Nov: E9 · Assets can’t load',
@@ -1682,6 +1828,7 @@ const edge: Track = {
     edgeCase({
       id: 'A2',
       title: 'Nothing matches',
+      action: 'Clear the search, or show all types.',
       figma: '112:389',
       area: ASSETS,
       was: 'Nov: E10 · Nothing matches in Assets',
@@ -1705,6 +1852,7 @@ const edge: Track = {
     edgeCase({
       id: 'A3',
       title: 'Nothing made yet',
+      action: 'Press Run a template, or upload files.',
       figma: '112:426',
       area: ASSETS,
       trigger: 'A build with no outputs',
@@ -1720,6 +1868,7 @@ const edge: Track = {
     edgeCase({
       id: 'S1',
       title: 'No strong match in Create',
+      action: 'Press Ask the agent to build it.',
       figma: '112:459',
       area: SEARCH,
       was: 'Nov: E8 · No results',
@@ -1735,6 +1884,7 @@ const edge: Track = {
     edgeCase({
       id: 'S2',
       title: 'No results in Explore',
+      action: 'Clear the search or the filters.',
       figma: '112:482',
       area: SEARCH,
       trigger: 'Search “zebra” in Explore › Workflows',
@@ -1776,7 +1926,8 @@ const home: Track = {
         [text('Popular'), 'Popular.'],
         [label('Apps', ROW('apps')), 'Apps.'],
         [label('Builds', ROW('builds')), 'Builds, with + to add one.']
-      ]
+      ],
+      { action: 'Search, or browse the curated rows.' }
     ),
     step(
       'returning',
@@ -1796,7 +1947,11 @@ const home: Track = {
         [text('Popular'), 'Popular.'],
         [label('Apps', ROW('apps')), 'Apps.'],
         [label('Builds', ROW('builds')), 'Builds.']
-      ]
+      ],
+      {
+        action: 'Reopen a workflow from Recently used.',
+        at: label('Recently used', ROW('recents'))
+      }
     ),
     step(
       'search',
@@ -1815,7 +1970,8 @@ const home: Track = {
         [text('Best match'), '“Best match”, quiet, on the right, with one ↵ hint.'],
         [text('See all results'), 'See all results.'],
         [has('[role="option"]', 'Ask the agent'), 'Ask the agent.']
-      ]
+      ],
+      { action: 'Press Enter to open the best match.' }
     ),
     step(
       'collection',
@@ -1830,7 +1986,8 @@ const home: Track = {
       [
         [text('Collection'), 'Collection filter chip.'],
         [button('Workflows'), 'Workflows tab.']
-      ]
+      ],
+      { action: 'Browse the collection, filtered in Explore.' }
     )
   ]
 }
@@ -1859,7 +2016,8 @@ const cccTrack: Track = {
         ],
         [button('Preview Home'), 'Preview Home.'],
         [button('Reset'), 'Reset.']
-      ]
+      ],
+      { action: 'Edit the rows, then press Preview Home.' }
     ),
     step(
       'preview',
@@ -1868,7 +2026,8 @@ const cccTrack: Track = {
       'Back in the prototype, Home as a new user sees it, with the rows just edited.',
       '116:228',
       { from: 'workflows', do: [{ click: button('Preview Home') }, { wait: 1200 }] },
-      []
+      [],
+      { action: 'See the edited rows as a new user sees them.', at: re('^Welcome') }
     )
   ]
 }
@@ -1897,7 +2056,8 @@ const details: Track = {
         [DETAILS, 'Details as key-value rows (License, Tutorial), like Assets.'],
         [re('may run out'), 'The memory warning is one line, with Use Cloud next to it.'],
         [OPEN_ON, '“Open on {build}”; the chevron opens the same build menu as Apps and Assets.']
-      ]
+      ],
+      { action: 'Compare Models, Inputs and Details.' }
     ),
     step(
       'installed',
@@ -1909,7 +2069,8 @@ const details: Track = {
       [
         [MODELS, '“Installed · 28.6 GB” in green.'],
         [OPEN_ON, 'Open on Video Lab.']
-      ]
+      ],
+      { action: 'Open it on Video Lab; nothing to download.', at: OPEN_ON }
     ),
     step(
       'cloud',
@@ -1921,7 +2082,8 @@ const details: Track = {
       [
         [MODELS, 'Models: nothing to download.'],
         [OPEN_ON, 'Open on Comfy Cloud.']
-      ]
+      ],
+      { action: 'Open it on Comfy Cloud.', at: OPEN_ON }
     ),
     step(
       'menu',
@@ -1930,7 +2092,8 @@ const details: Track = {
       'The Open chevron opens the shared build menu.',
       '85:110',
       { from: 'after', do: [{ click: BUILD_BUTTON }, { until: '[role="menu"]' }] },
-      [[{ css: '[role="menu"]' }, 'The shared build menu, with a state on each build.']]
+      [[{ css: '[role="menu"]' }, 'The shared build menu, with a state on each build.']],
+      { action: 'Pick a build from the shared menu.' }
     ),
     step(
       'aligned',
@@ -1946,7 +2109,8 @@ const details: Track = {
           text('neon_alley_dolly_00007.mp4', -1),
           'The name is the title, with one meta line under it.'
         ]
-      ]
+      ],
+      { action: 'Compare it with the template panel.' }
     )
   ]
 }
@@ -1967,7 +2131,8 @@ const inspectTrack: Track = {
       'On the first visit a hint points at the sliders icon. It goes away once the menu opens.',
       '125:21',
       { q: '&view=overview', do: [{ run: 'inspectHint' }, { until: '[data-ins-hint]' }] },
-      [['[data-ins-hint]', '“Tap Inspect, then any outlined part to see its options.”']]
+      [['[data-ins-hint]', '“Tap Inspect, then any outlined part to see its options.”']],
+      { action: 'Click the sliders icon to open the menu.', at: '[data-proto-entry]' }
     ),
     step(
       'menu',
@@ -1983,7 +2148,8 @@ const inspectTrack: Track = {
         ['[data-proto-entry]', 'The sliders icon in the title bar.'],
         ['[data-proto-entry-item="inspect"]', 'Inspect · Tap a part, see its options (I).'],
         ['[data-proto-entry-item="playground"]', 'Playground · Every option in one panel (⌘.).']
-      ]
+      ],
+      { action: 'Pick Inspect to turn it on.', at: '[data-proto-entry-item="inspect"]' }
     ),
     step(
       'bar',
@@ -2004,7 +2170,8 @@ const inspectTrack: Track = {
         ],
         ['[data-ins-changes]', 'Changes (n): options off their default (opens Changes).'],
         ['[data-ins-exit]', 'Exit.']
-      ]
+      ],
+      { action: 'Click an outlined part to see its options.' }
     ),
     step(
       'hover',
@@ -2025,7 +2192,8 @@ const inspectTrack: Track = {
       [
         ['[data-ins-chip]', 'Chip: the part’s name and its number of options.'],
         ['[data-ins-outline]', 'Outline around the part under the pointer.']
-      ]
+      ],
+      { action: 'Hover a part to see its name and options.' }
     ),
     step(
       'row',
@@ -2042,7 +2210,8 @@ const inspectTrack: Track = {
           { until: '[data-ins-chip]' }
         ]
       },
-      [['[data-ins-chip]', 'Chip and outline on the Recently used row.']]
+      [['[data-ins-chip]', 'Chip and outline on the Recently used row.']],
+      { action: 'Hover any part: a row, a card, a menu.' }
     ),
     step(
       'card',
@@ -2072,7 +2241,8 @@ const inspectTrack: Track = {
         ],
         ['[data-ins-reset-part]', 'Reset this part.'],
         ['[data-ins-copy]', 'Copy link: a share link to exactly this state.']
-      ]
+      ],
+      { action: 'Pick an option to apply it live.' }
     ),
     step(
       'cases',
@@ -2099,7 +2269,8 @@ const inspectTrack: Track = {
           'Edge cases, each with Show case →: it opens the case and keeps Inspect on.'
         ],
         ['[data-ins-copy]', 'Reset this part · Copy link.']
-      ]
+      ],
+      { action: 'Press Show case to open an edge case.' }
     ),
     step(
       'changes',
@@ -2121,7 +2292,8 @@ const inspectTrack: Track = {
         [{ css: '[data-ins-pop="changes"] [aria-label^="Reset "]' }, 'Reset one.'],
         ['[data-ins-reset-all]', 'Reset all.'],
         [{ css: '[data-ins-pop="changes"] .ins-card-foot button', nth: -1 }, 'Copy link.']
-      ]
+      ],
+      { action: 'Reset one change, or Reset all.' }
     ),
     step(
       'context',
@@ -2147,7 +2319,8 @@ const inspectTrack: Track = {
           '[data-ins-pop="context"] section[aria-label="Edge cases"]',
           'Edge cases (E1, E9, E10, E12) and More options.'
         ]
-      ]
+      ],
+      { action: 'Pick a version, a theme or a user.' }
     )
   ]
 }
