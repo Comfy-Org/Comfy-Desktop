@@ -681,7 +681,9 @@ async function fetchCatalogWorkflows(locale: string): Promise<ResolvedWorkflow[]
     .filter((item) => needsNoCustomNodes(item, templates))
     .map((item) => withTemplateFacts(item, templates))
   const workflows = uniqueWorkflows(workflowsFrom(items, locale))
-  if (templates !== null && workflows.length > 0) void saveCatalog(items)
+  if (workflows.length > 0 && (templates !== null || (await savedCatalogFor(locale)) === null)) {
+    void saveCatalog(items)
+  }
   return workflows
 }
 

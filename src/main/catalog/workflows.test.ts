@@ -1148,6 +1148,23 @@ describe('the workflow catalog saved on disk', () => {
     warn.mockRestore()
   })
 
+  it('saves the first list even when the template list cannot be read, so a later offline start has it', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (isTemplateIndexRequest(url)) throw new Error('HTTP 503')
+      return { items: [catalogItem({ uid: 'shown' })] }
+    })
+
+    expect((await listCatalogWorkflows('en')).map(({ id }) => id)).toEqual(['shown'])
+    const saved = await savedItems()
+    expect((saved as { items: unknown[] }).items).toEqual([catalogItem({ uid: 'shown' })])
+
+    _resetCatalogWorkflowsForTest()
+    serveSavedFile(JSON.stringify(saved))
+    expect((await savedCatalogWorkflows('en'))?.map(({ id }) => id)).toEqual(['shown'])
+    warn.mockRestore()
+  })
+
   it('hands back the saved list after a restart without asking the catalog, ready to open', async () => {
     serveSavedFile(savedFile())
 
