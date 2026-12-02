@@ -40,7 +40,7 @@ import { useReturnToDashboardConfirm } from '../composables/useReturnToDashboard
 import { useSendFeedback } from '../composables/useSendFeedback'
 import { emitTelemetryAction } from '../lib/telemetry'
 import { useDeepLinkRouter } from '../composables/useDeepLinkRouter'
-import { useInstallContextMenu } from '../composables/useInstallContextMenu'
+import { useInstallContextMenu, type ManageOpenOptions } from '../composables/useInstallContextMenu'
 import { useActionGuard } from '../composables/useActionGuard'
 import { registerMigrateTakeover } from '../composables/useMigrateAction'
 import { isFlowPanel, isValidPanel, usePanelOverlays } from './usePanelOverlays'
@@ -48,6 +48,11 @@ import { useChooserHandoff } from './useChooserHandoff'
 import { useFirstUseChain } from './useFirstUseChain'
 import { bindE2EPanelHooks } from './e2eRendererHooks'
 import { resolvePickerTab } from '../lib/pickerTabs'
+import {
+  NO_BUILD_PAGE_REQUEST,
+  nextBuildPageRequest,
+  type BuildPageRequest
+} from './buildPageRequest'
 import { useAppLocale, windowApiLocaleSource } from '../lib/useAppLocale'
 import {
   SUCCESS_ACTION_GO_DASHBOARD,
@@ -236,11 +241,12 @@ const buildDetailsInstall = computed(() => {
   return inst && isInstallationInWorkspace(inst, dashboardScope.selectedWorkspaceId) ? inst : null
 })
 
-const buildDetailsRename = ref(0)
+const buildDetailsRequest = ref<BuildPageRequest>(NO_BUILD_PAGE_REQUEST)
 
-function openBuildDetails(inst: Installation, opts: { rename?: boolean } = {}): void {
+function openBuildDetails(inst: Installation, opts: ManageOpenOptions = {}): void {
+  const samePage = buildDetailsInstall.value?.id === inst.id
   buildDetailsId.value = inst.id
-  if (opts.rename) buildDetailsRename.value += 1
+  buildDetailsRequest.value = nextBuildPageRequest(buildDetailsRequest.value, { ...opts, samePage })
 }
 
 function closeBuildDetails(): void {
@@ -260,7 +266,7 @@ const sidebarBuildId = computed(() =>
 
 async function openBuildFromSidebar(
   inst: Installation,
-  opts: { rename?: boolean } = {}
+  opts: ManageOpenOptions = {}
 ): Promise<void> {
   dashboardHomePage.value = 'chooser'
   if (activePanel.value !== 'chooser') {
@@ -599,12 +605,12 @@ const { confirmReturnToDashboard } = useReturnToDashboardConfirm()
 const { triggerAction: triggerInstallAction, viewError: viewBuildError } = useInstallContextMenu({
   onStartAgain: (inst) => launchFromBuildDetails(inst),
   onManage: (inst, manageOpts) => {
-    const autoAction = manageOpts?.autoAction ?? null
-    const initialTab = manageOpts?.initialTab
-    if (autoAction === 'rename') {
-      void openBuildFromSidebar(inst, { rename: true })
+    if (!installationId) {
+      void openBuildFromSidebar(inst, manageOpts)
       return
     }
+    const autoAction = manageOpts?.autoAction ?? null
+    const initialTab = manageOpts?.initialTab
     if (initialTab === undefined && autoAction === null) {
       window.api.openInstancePicker({ installationId: inst.id })
       return
@@ -869,7 +875,7 @@ onUnmounted(() => {
             <BuildDetailsView
               v-else-if="buildDetailsInstall"
               :installation="buildDetailsInstall"
-              :rename-request="buildDetailsRename"
+              :request="buildDetailsRequest"
               @back="closeBuildDetails"
               @launch="launchFromBuildDetails"
               @show-progress="handleShowProgress"

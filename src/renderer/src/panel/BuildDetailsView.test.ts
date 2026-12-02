@@ -4,6 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
 import BuildDetailsView from './BuildDetailsView.vue'
+import { NO_BUILD_PAGE_REQUEST, type BuildPageRequest } from './buildPageRequest'
 import { useSessionStore } from '../stores/sessionStore'
 import { useProgressStore, type Operation } from '../stores/progressStore'
 import { provideBuildLogs } from '../composables/useBuildProgress'
@@ -17,6 +18,8 @@ vi.mock('../components/settings/ComfyUISettingsContent.vue', () => ({
       'globalSettingsSnapshot',
       'pageActionsTarget',
       'pageTitleTarget',
+      'initialTab',
+      'openEpoch',
       'autoAction',
       'autoActionNonce'
     ],
@@ -78,11 +81,14 @@ function failStart(message = 'Port 8188 is in use'): void {
   })
 }
 
-async function mountDetails(installation: Installation = INSTALL, renameRequest = 0) {
+async function mountDetails(
+  installation: Installation = INSTALL,
+  request: BuildPageRequest = NO_BUILD_PAGE_REQUEST
+) {
   const Host = defineComponent({
     setup() {
       provideBuildLogs(viewBuildLogs)
-      return () => h(BuildDetailsView, { installation, renameRequest })
+      return () => h(BuildDetailsView, { installation, request })
     }
   })
   const host = mount(Host, { attachTo: document.body })
@@ -335,14 +341,22 @@ describe('BuildDetailsView', () => {
     expect(content.props('pageTitleTarget')).toBe('#build-details-title')
   })
 
-  it('asks the settings body to start renaming when a rename is requested', async () => {
+  it('opens the settings body on the requested tab and runs the requested action', async () => {
     const plain = await mountDetails()
     expect(plain.content.props('autoAction')).toBeNull()
+    expect(plain.content.props('initialTab')).toBe('update')
     plain.host.unmount()
 
-    const { content } = await mountDetails(INSTALL, 1)
-    expect(content.props('autoAction')).toBe('rename')
-    expect(content.props('autoActionNonce')).toBe(1)
+    const { content } = await mountDetails(INSTALL, {
+      initialTab: 'snapshots',
+      tabNonce: 2,
+      autoAction: 'copy',
+      nonce: 3
+    })
+    expect(content.props('initialTab')).toBe('snapshots')
+    expect(content.props('openEpoch')).toBe(2)
+    expect(content.props('autoAction')).toBe('copy')
+    expect(content.props('autoActionNonce')).toBe(3)
   })
 
   it('launches the build from the primary action', async () => {

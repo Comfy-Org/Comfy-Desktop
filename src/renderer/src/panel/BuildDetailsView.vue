@@ -9,6 +9,7 @@ import BuildUninstallFailed from './BuildUninstallFailed.vue'
 import HomeBuildCard from './home/HomeBuildCard.vue'
 import { homeBuildStatus } from './home/homeBuild'
 import { useRestartBuild } from './home/useBuildMenu'
+import { NO_BUILD_PAGE_REQUEST, type BuildPageRequest } from './buildPageRequest'
 import type { NavDecision } from '../../../shared/navigation/navDecision'
 import type { StorageSnapshot } from '../views/comfyUISettings/StoragePane.vue'
 import {
@@ -28,9 +29,9 @@ import type { Installation, ShowProgressOpts } from '../types/ipc'
 const ACTIONS_ID = 'build-details-actions'
 const TITLE_ID = 'build-details-title'
 
-const { installation, renameRequest = 0 } = defineProps<{
+const { installation, request = NO_BUILD_PAGE_REQUEST } = defineProps<{
   installation: Installation
-  renameRequest?: number
+  request?: BuildPageRequest
 }>()
 
 const emit = defineEmits<{
@@ -246,8 +247,10 @@ onUnmounted(() => unsubscribeSettings?.())
           :global-settings-snapshot="storage"
           :page-actions-target="`#${ACTIONS_ID}`"
           :page-title-target="`#${TITLE_ID}`"
-          :auto-action="renameRequest > 0 ? 'rename' : null"
-          :auto-action-nonce="renameRequest"
+          :initial-tab="request.initialTab"
+          :open-epoch="request.tabNonce"
+          :auto-action="request.autoAction"
+          :auto-action-nonce="request.nonce"
           class="min-h-0 flex-auto"
           @show-progress="emit('show-progress', $event)"
           @navigate-list="emit('back')"

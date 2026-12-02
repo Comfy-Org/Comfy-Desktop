@@ -710,19 +710,24 @@ describe('Build menu', () => {
     expect(viewLogs).not.toHaveBeenCalled()
   })
 
-  it('renames on the build page instead of the old build popup', async () => {
+  it.each([
+    ['rename', { autoAction: 'rename' }],
+    ['copy-install', { autoAction: 'copy' }],
+    ['restore-snapshot', { initialTab: 'snapshots' }],
+    ['untrack', { autoAction: 'remove' }]
+  ])('runs %s on the build page instead of the old build popup', async (item, request) => {
     const openInstancePicker = vi.fn()
     Object.assign(window.api, { openInstancePicker })
-    const tile = await mountTile('running')
+    const tile = await mountTile('ready')
 
     await tile.get('[data-testid="home-build-more"]').trigger('click')
     await shownMenu()
-    document.querySelector<HTMLElement>('[data-testid="build-menu-rename"]')!.click()
+    document.querySelector<HTMLElement>(`[data-testid="build-menu-${item}"]`)!.click()
     await flushPromises()
 
     expect(host.openDetails).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ id: BUILD.id }),
-      { rename: true }
+      request
     )
     expect(openInstancePicker, 'no build popup').not.toHaveBeenCalled()
   })
