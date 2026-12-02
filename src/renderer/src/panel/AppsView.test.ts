@@ -109,6 +109,7 @@ const UPSCALE_WORKFLOW = catalogWorkflow({
   useCases: ['upscale-and-restore'],
   models: ['SeedVR2'],
   makes: 'picture',
+  collection: { title: 'Image Tools', useCase: false },
   uses: 900,
   downloadBytes: 8_200_000_000,
   publishedAt: '2025-05-01'
@@ -121,12 +122,14 @@ const VIDEO_WORKFLOW = catalogWorkflow({
   useCases: ['generate-video'],
   models: ['LTX-2.3'],
   makes: 'video',
+  collection: { title: 'Video', useCase: false },
   publishedAt: '2026-01-16'
 })
 const PARTNER_WORKFLOW = catalogWorkflow({
   id: 'kling-video',
   title: 'Kling: Image to Video',
   makes: 'video',
+  collection: { title: 'Product & Ads', useCase: true },
   models: ['Kling'],
   license: 'partner',
   uses: 200,
@@ -1064,41 +1067,97 @@ describe('Explore Workflows', () => {
     return wrapper.get(`[data-testid="workflow-filter-${testId}"]`)
   }
 
-  it('shows chip rows with counts for what a workflow makes, where it runs and its model', async () => {
+  function shelf(wrapper: Awaited<ReturnType<typeof mountApps>>, testId: string) {
+    return wrapper.get(`[data-testid="workflow-browse-${testId}"]`)
+  }
+
+  function rowTexts(wrapper: Awaited<ReturnType<typeof mountApps>>, testId: string): string[] {
+    return wrapper
+      .get(`[data-testid="${testId}"]`)
+      .findAll('button')
+      .map((button) => button.text().replace(/\s+/g, ' '))
+  }
+
+  it('puts a column beside the cards: Browse, then Runs on and Model, each with counts', async () => {
     window.localStorage.clear()
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])
     const wrapper = await mountWorkflows()
 
-    const rowText = (group: string) =>
-      chip(wrapper, group)
-        .findAll('button')
-        .map((button) => button.text().replace(/\s+/g, ' '))
-    expect(rowText('makes')).toEqual(['Picture 1', 'Video 2'])
-    expect(rowText('runsOn')).toEqual(['This computer (free) 1', 'Uses credits 1'])
-    expect(rowText('model')).toEqual(['Kling 1', 'LTX 1', 'SeedVR 1'])
+    const column = wrapper.get('[data-testid="workflow-browse-column"]')
+    expect(column.isVisible()).toBe(true)
+    expect(rowTexts(wrapper, 'workflow-browse-section-all')).toEqual(['All workflows 3'])
+    expect(rowTexts(wrapper, 'workflow-browse-section-useCase')).toEqual(['Product & Ads 1'])
+    expect(rowTexts(wrapper, 'workflow-browse-section-media')).toEqual(['Image tools 1', 'Video 1'])
+    expect(rowTexts(wrapper, 'workflow-filter-runsOn')).toEqual([
+      'This computer (free) 1',
+      'Uses credits 1'
+    ])
+    expect(rowTexts(wrapper, 'workflow-filter-model')).toEqual(['Kling 1', 'LTX 1', 'SeedVR 1'])
+    expect(shelf(wrapper, 'all').attributes('aria-current')).toBe('page')
+    const columnBox = column.element.getBoundingClientRect()
+    const firstCard = wrapper.get('[data-testid="workflows-grid"] > li').element
+    expect(columnBox.right).toBeLessThanOrEqual(firstCard.getBoundingClientRect().left)
     expect(wrapper.find('[data-testid="explore-clear-filters"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="workflow-filter-makes"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
-  it('narrows the workflows with any chip in a row and every row picked, and clears them again', async () => {
+  it('shows one Browse pick at a time, heads the cards with its name and count, and keeps it for next time', async () => {
+    window.localStorage.clear()
+    listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])
+    const wrapper = await mountWorkflows()
+    const heading = () => wrapper.get('[data-testid="workflows-heading"]').text()
+    expect(heading()).toContain('All workflows')
+    expect(wrapper.get('[data-testid="workflows-shown-count"]').text()).toBe('3')
+
+    await shelf(wrapper, 'collection-product-ads').trigger('click')
+    await flushPromises()
+
+    expect(cardIds(wrapper)).toEqual(['kling-video'])
+    expect(heading()).toContain('Product & Ads')
+    expect(wrapper.get('[data-testid="workflows-shown-count"]').text()).toBe('1')
+    expect(shelf(wrapper, 'collection-product-ads').attributes('aria-current')).toBe('page')
+    expect(shelf(wrapper, 'all').attributes('aria-current')).toBeUndefined()
+    expect(rowTexts(wrapper, 'workflow-filter-model')).toEqual(['Kling 1'])
+
+    await shelf(wrapper, 'video').trigger('click')
+    await flushPromises()
+    expect(cardIds(wrapper)).toEqual(['ltx-video'])
+    wrapper.unmount()
+
+    const again = await mountWorkflows()
+    expect(cardIds(again)).toEqual(['ltx-video'])
+    expect(shelf(again, 'video').attributes('aria-current')).toBe('page')
+    again.unmount()
+  })
+
+  it('goes back to All when the kept Browse pick is no longer in the list', async () => {
+    window.localStorage.setItem('comfy.desktop.explore.workflowBrowse', 'collection:Gone')
+    listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW])
+    const wrapper = await mountWorkflows()
+
+    expect(cardIds(wrapper)).toEqual(['upscale-workflow', 'ltx-video'])
+    expect(shelf(wrapper, 'all').attributes('aria-current')).toBe('page')
+    wrapper.unmount()
+  })
+
+  it('narrows the cards with any pick in a filter and every filter picked, and clears them again', async () => {
     window.localStorage.clear()
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])
     const wrapper = await mountWorkflows()
     expect(cardIds(wrapper)).toEqual(['upscale-workflow', 'kling-video', 'ltx-video'])
 
-    await chip(wrapper, 'makes-video').trigger('click')
-
-    await flushPromises()
-    expect(cardIds(wrapper)).toEqual(['kling-video', 'ltx-video'])
-    expect(chip(wrapper, 'makes-video').attributes('aria-pressed')).toBe('true')
-
-    await chip(wrapper, 'makes-picture').trigger('click')
-
-    await flushPromises()
-    expect(cardIds(wrapper)).toEqual(['upscale-workflow', 'kling-video', 'ltx-video'])
-
     await chip(wrapper, 'runsOn-credits').trigger('click')
+    await flushPromises()
+    expect(cardIds(wrapper)).toEqual(['kling-video'])
+    expect(chip(wrapper, 'runsOn-credits').attributes('aria-pressed')).toBe('true')
+    expect(rowTexts(wrapper, 'workflow-browse-section-media')).toEqual(['Image tools 0', 'Video 0'])
 
+    await chip(wrapper, 'runsOn-local').trigger('click')
+    await flushPromises()
+    expect(cardIds(wrapper)).toEqual(['upscale-workflow', 'kling-video'])
+
+    await chip(wrapper, 'model-kling').trigger('click')
     await flushPromises()
     expect(cardIds(wrapper)).toEqual(['kling-video'])
 
@@ -1106,7 +1165,43 @@ describe('Explore Workflows', () => {
     await flushPromises()
 
     expect(cardIds(wrapper)).toEqual(['upscale-workflow', 'kling-video', 'ltx-video'])
-    expect(chip(wrapper, 'makes-video').attributes('aria-pressed')).toBe('false')
+    expect(chip(wrapper, 'runsOn-credits').attributes('aria-pressed')).toBe('false')
+    wrapper.unmount()
+  })
+
+  it('folds the column behind a Filters button in a narrow window', async () => {
+    window.localStorage.clear()
+    page.style.width = `${NARROW_PAGE_WIDTH}px`
+    listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])
+    const wrapper = await mountWorkflows()
+    const column = wrapper.get('[data-testid="workflow-browse-column"]')
+    const toggle = wrapper.get('[data-testid="workflow-browse-toggle"]')
+
+    expect(column.isVisible()).toBe(false)
+    expect(toggle.isVisible()).toBe(true)
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+
+    await toggle.trigger('click')
+    await flushPromises()
+
+    expect(column.isVisible()).toBe(true)
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    const firstCard = wrapper.get('[data-testid="workflows-grid"] > li').element
+    expect(column.element.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      firstCard.getBoundingClientRect().top
+    )
+
+    await chip(wrapper, 'runsOn-credits').trigger('click')
+    await flushPromises()
+    expect(toggle.text()).toContain('1')
+    wrapper.unmount()
+  })
+
+  it('shows the Filters button only in a narrow window', async () => {
+    listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW])
+    const wrapper = await mountWorkflows()
+
+    expect(wrapper.get('[data-testid="workflow-browse-toggle"]').isVisible()).toBe(false)
     wrapper.unmount()
   })
 
@@ -1122,12 +1217,12 @@ describe('Explore Workflows', () => {
     wrapper.unmount()
   })
 
-  it('offers a clear button when the chips match nothing', async () => {
+  it('offers a clear button when the filters match nothing', async () => {
     window.localStorage.clear()
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW])
     const wrapper = await mountWorkflows()
 
-    await chip(wrapper, 'makes-picture').trigger('click')
+    await chip(wrapper, 'runsOn-local').trigger('click')
 
     await flushPromises()
     await wrapper.get('input').setValue('ltx')
@@ -1140,7 +1235,7 @@ describe('Explore Workflows', () => {
     wrapper.unmount()
   })
 
-  it('shows the ten biggest model families and the rest behind a More chip', async () => {
+  it('shows the eight biggest model families, and all of them with a search box behind Show all', async () => {
     window.localStorage.clear()
     listCatalogWorkflows.mockResolvedValue(
       Array.from({ length: 12 }, (_, index) =>
@@ -1155,15 +1250,49 @@ describe('Explore Workflows', () => {
     const modelChips = () =>
       chip(wrapper, 'model').findAll('[data-testid^="workflow-filter-model-model"]')
 
-    expect(modelChips()).toHaveLength(10)
-    expect(chip(wrapper, 'model-more').text()).toBe('2 more')
+    expect(modelChips()).toHaveLength(8)
+    expect(chip(wrapper, 'model-more').text()).toBe('Show all 12')
+    expect(wrapper.find('[data-testid="workflow-filter-model-search"]').exists()).toBe(false)
 
     await chip(wrapper, 'model-more').trigger('click')
-
     await flushPromises()
 
     expect(modelChips()).toHaveLength(12)
-    expect(chip(wrapper, 'model-more').text()).toBe('Fewer')
+    expect(chip(wrapper, 'model-more').text()).toBe('Show fewer')
+    await chip(wrapper, 'model-search').get('input').setValue('modelk')
+    await flushPromises()
+    expect(modelChips().map((model) => model.text().replace(/\s+/g, ' '))).toEqual(['ModelK 1'])
+
+    await chip(wrapper, 'model-search').get('input').setValue('nothing like it')
+    await flushPromises()
+    expect(chip(wrapper, 'model-none').text()).toBe('No models match')
+
+    await chip(wrapper, 'model-more').trigger('click')
+    await flushPromises()
+    expect(modelChips()).toHaveLength(8)
+    wrapper.unmount()
+  })
+
+  it('keeps a picked model in the short list even when it is not among the biggest', async () => {
+    window.localStorage.clear()
+    listCatalogWorkflows.mockResolvedValue(
+      Array.from({ length: 12 }, (_, index) =>
+        catalogWorkflow({
+          id: `workflow-${index}`,
+          title: `Workflow ${index}`,
+          models: [`Model${String.fromCharCode(65 + index)}`]
+        })
+      )
+    )
+    const wrapper = await mountWorkflows()
+    await chip(wrapper, 'model-more').trigger('click')
+    await flushPromises()
+    await chip(wrapper, 'model-modell').trigger('click')
+    await chip(wrapper, 'model-more').trigger('click')
+    await flushPromises()
+
+    expect(chip(wrapper, 'model-modell').attributes('aria-pressed')).toBe('true')
+    expect(cardIds(wrapper)).toEqual(['workflow-11'])
     wrapper.unmount()
   })
 
@@ -1194,9 +1323,9 @@ describe('Explore Workflows', () => {
     window.localStorage.clear()
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW])
     const wrapper = await mountWorkflows()
-    await wrapper.get('[data-testid="workflow-filter-makes-video"]').trigger('click')
+    await wrapper.get('[data-testid="workflow-filter-runsOn-local"]').trigger('click')
     await flushPromises()
-    expect(cardIds(wrapper)).toEqual(['ltx-video'])
+    expect(cardIds(wrapper)).toEqual(['upscale-workflow'])
     const search = wrapper.get('input').element
     let searchFocused = 0
     search.addEventListener('focus', () => (searchFocused += 1))
@@ -1224,7 +1353,7 @@ describe('Explore Workflows', () => {
     await flushPromises()
 
     expect(searchFocused).toBe(0)
-    expect(cardIds(wrapper)).toEqual(['ltx-video'])
+    expect(cardIds(wrapper)).toEqual(['upscale-workflow'])
 
     workflowPage.unmount()
     await flushPromises()
@@ -1252,7 +1381,7 @@ describe('Explore Workflows', () => {
     const wrapper = await mountWorkflows()
 
     const toolbarBottom = wrapper
-      .get('[data-testid="workflow-filters"]')
+      .get('[data-testid="workflows-heading"]')
       .element.getBoundingClientRect().bottom
     const firstCardTop = wrapper
       .get('[data-testid="workflow-card-workflow-0"]')
@@ -1271,7 +1400,8 @@ describe('Explore Workflows', () => {
 
     await userEvent.click(wrapper.get('[data-testid="explore-layout"]').element)
     await userEvent.click(onMenu('explore-size-large'))
-    await userEvent.click(onMenu('explore-sort'))
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(wrapper.get('[data-testid="explore-sort"]').element)
     onMenu('explore-sort-newest').click()
     await flushPromises()
 
@@ -1282,6 +1412,67 @@ describe('Explore Workflows', () => {
     const again = await mountWorkflows()
     expect(cardIds(again)).toEqual(['ltx-video', 'upscale-workflow'])
     again.unmount()
+  })
+
+  it('shows the sort above the cards without opening a menu, and Popular puts the most used first', async () => {
+    window.localStorage.clear()
+    const staffPick = catalogWorkflow({
+      id: 'staff-pick',
+      title: 'Staff pick',
+      uses: 900,
+      curatorRank: 1000
+    })
+    const mostUsed = catalogWorkflow({
+      id: 'most-used',
+      title: 'Most used',
+      uses: 1000,
+      curatorRank: -1000
+    })
+    listCatalogWorkflows.mockResolvedValue([mostUsed, staffPick])
+    const wrapper = await mountWorkflows()
+
+    const sortButton = wrapper.get('[data-testid="explore-sort"]')
+    expect(sortButton.isVisible()).toBe(true)
+    expect(sortButton.attributes('aria-label')).toBe('Sort by: Recommended')
+    expect(sortButton.get('[data-testid="explore-sort-value"]').text()).toBe('Recommended')
+    const heading = wrapper.get('[data-testid="workflows-heading"]').element.getBoundingClientRect()
+    const firstCard = wrapper.get('[data-testid="workflows-grid"] > li').element
+    expect(heading.bottom).toBeLessThanOrEqual(firstCard.getBoundingClientRect().top)
+    expect(cardIds(wrapper)).toEqual(['staff-pick', 'most-used'])
+
+    await userEvent.click(sortButton.element)
+    expect(
+      [...document.body.querySelectorAll('[data-testid^="explore-sort-"]')]
+        .map((item) => item.getAttribute('data-testid'))
+        .filter((id) => id !== 'explore-sort-value')
+    ).toEqual([
+      'explore-sort-recommended',
+      'explore-sort-popular',
+      'explore-sort-newest',
+      'explore-sort-smallest',
+      'explore-sort-name'
+    ])
+    expect(onMenu('explore-sort-recommended').getAttribute('aria-checked')).toBe('true')
+    onMenu('explore-sort-popular').click()
+    await flushPromises()
+
+    expect(cardIds(wrapper)).toEqual(['most-used', 'staff-pick'])
+    expect(sortButton.get('[data-testid="explore-sort-value"]').text()).toBe('Popular')
+    expect(sortButton.attributes('aria-label')).toBe('Sort by: Popular')
+    wrapper.unmount()
+  })
+
+  it('keeps only card size in the layout menu, with no second sort there', async () => {
+    window.localStorage.clear()
+    listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW])
+    const wrapper = await mountWorkflows()
+
+    await userEvent.click(wrapper.get('[data-testid="explore-layout"]').element)
+
+    expect(onMenu('explore-size').textContent).toContain('Size')
+    expect(document.body.querySelectorAll('[data-testid="explore-sort"]')).toHaveLength(1)
+    expect(document.body.querySelector('[data-testid="explore-sort-popular"]')).toBeNull()
+    wrapper.unmount()
   })
 
   it('loads catalog workflows on demand with independent searches for Apps and Workflows', async () => {
@@ -1445,11 +1636,11 @@ describe('Explore Workflows', () => {
 
       const firstRow = wrapper
         .findAll('[data-testid="workflows-grid"] > li')
-        .slice(0, 4)
+        .slice(0, 3)
         .map((card) => card.element.getBoundingClientRect())
       expect(new Set(firstRow.map((box) => Math.round(box.top))).size).toBe(1)
       expect(new Set(firstRow.map((box) => Math.round(box.height))).size).toBe(1)
-      expect(new Set(firstRow.map((box) => Math.round(box.left))).size).toBe(4)
+      expect(new Set(firstRow.map((box) => Math.round(box.left))).size).toBe(3)
       wrapper.unmount()
     })
 
@@ -1465,7 +1656,7 @@ describe('Explore Workflows', () => {
       wrapper.unmount()
     })
 
-    it('draws the cards in view after the model chips above the list open', async () => {
+    it('draws the cards in view after the model list in the column opens', async () => {
       window.localStorage.clear()
       const letter = (code: number) => String.fromCharCode(65 + code)
       listCatalogWorkflows.mockResolvedValue(

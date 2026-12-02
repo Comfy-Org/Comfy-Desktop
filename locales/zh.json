@@ -117,13 +117,36 @@
     "emptyBody": "目录中的新工作流会显示在这里。",
     "noMatches": "没有与“{query}”匹配的工作流",
     "noFilterMatches": "换个筛选条件，或清除筛选查看全部工作流。",
+    "browse": {
+      "label": "浏览工作流",
+      "all": "全部工作流",
+      "useCases": "用途",
+      "categories": "类别",
+      "images": "图片",
+      "imageTools": "图片工具",
+      "video": "视频",
+      "videoTools": "视频工具",
+      "audio": "音频",
+      "3d": "3D",
+      "text": "文本"
+    },
     "filters": {
-      "makes": "生成",
       "runsOn": "运行位置",
       "model": "模型",
       "clear": "清除筛选",
-      "more": "还有 {count} 个",
-      "fewer": "收起"
+      "showAll": "显示全部 {count} 个",
+      "fewer": "收起",
+      "findModel": "查找模型",
+      "noModels": "没有匹配的模型",
+      "toggle": "筛选"
+    },
+    "sort": {
+      "label": "排序",
+      "recommended": "推荐",
+      "popular": "热门",
+      "newest": "最新",
+      "smallest": "下载最小",
+      "name": "名称"
     },
     "makes": {
       "picture": "图片",
@@ -155,14 +178,6 @@
         "small": "小",
         "medium": "中",
         "large": "大"
-      },
-      "sortBy": "排序",
-      "sorts": {
-        "recommended": "推荐",
-        "popular": "热门",
-        "newest": "最新",
-        "smallest": "下载最小",
-        "name": "名称"
       }
     },
     "useCase": {

@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest'
 import type { CatalogWorkflow } from '../types/ipc'
 import {
   activeFilterCount,
+  browseOptions,
+  browseValueOf,
   filterWorkflows,
+  inBrowse,
   modelFamily,
   mostUsesOf,
   noWorkflowFilters,
@@ -42,6 +45,7 @@ const LTX = workflow({
   title: 'LTX-2.3: Image to Video',
   description: 'Bring a still picture to life.',
   makes: 'video',
+  collection: { title: 'Video', useCase: false },
   models: ['LTX-2.3'],
   license: 'open-source',
   uses: 17000,
@@ -52,6 +56,7 @@ const BANANA = workflow({
   id: 'banana',
   title: 'Nano Banana Text to Image',
   makes: 'picture',
+  collection: { title: 'Product & Ads', useCase: true },
   models: ['Nano Banana Pro'],
   license: 'partner',
   uses: 5000,
@@ -62,6 +67,7 @@ const UPSCALE = workflow({
   title: 'Clarity upscale',
   description: 'Sharpen a video with SeedVR2.',
   makes: 'picture',
+  collection: { title: 'Image Tools', useCase: false },
   models: ['SeedVR2'],
   uses: 900,
   downloadBytes: 8_200_000_000,
@@ -71,6 +77,7 @@ const BANANA_2 = workflow({
   id: 'banana-2',
   title: 'Nano Banana 2 Edit',
   makes: 'picture',
+  collection: { title: 'Product & Ads', useCase: true },
   models: ['Nano Banana 2'],
   license: 'partner'
 })
@@ -101,12 +108,8 @@ describe('Workflow model families', () => {
 })
 
 describe('Workflow filters', () => {
-  it('offers what each workflow makes, where it runs and its model family, with counts', () => {
+  it('offers where each workflow runs and its model family, with counts', () => {
     expect(workflowFacets(ALL)).toEqual({
-      makes: [
-        { value: 'picture', label: 'picture', count: 3 },
-        { value: 'video', label: 'video', count: 1 }
-      ],
       runsOn: [
         { value: 'local', label: 'local', count: 2 },
         { value: 'credits', label: 'credits', count: 2 }
@@ -119,18 +122,43 @@ describe('Workflow filters', () => {
     })
   })
 
-  it('matches any pick inside a row and every row that has a pick', () => {
-    const pictures = toggleFilter(noWorkflowFilters(), 'makes', 'picture')
-    expect(ids(filterWorkflows(ALL, pictures, ''))).toEqual(['banana', 'upscale', 'banana-2'])
+  it('counts each filter with the picks of the other filters, not its own', () => {
+    const local = toggleFilter(noWorkflowFilters(), 'runsOn', 'local')
 
-    const picturesOrVideos = toggleFilter(pictures, 'makes', 'video')
-    expect(ids(filterWorkflows(ALL, picturesOrVideos, ''))).toEqual(ids(ALL))
+    expect(workflowFacets(ALL, local)).toEqual({
+      runsOn: [
+        { value: 'local', label: 'local', count: 2 },
+        { value: 'credits', label: 'credits', count: 2 }
+      ],
+      model: [
+        { value: 'ltx', label: 'LTX', count: 1 },
+        { value: 'seedvr', label: 'SeedVR', count: 1 }
+      ]
+    })
+  })
 
-    const freePictures = toggleFilter(pictures, 'runsOn', 'local')
-    expect(ids(filterWorkflows(ALL, freePictures, ''))).toEqual(['upscale'])
+  it('keeps a pick in the list with no workflows left, named from the whole list', () => {
+    const bananas = toggleFilter(noWorkflowFilters(), 'model', 'nano banana')
+
+    expect(workflowFacets([LTX], bananas, ALL).model).toEqual([
+      { value: 'ltx', label: 'LTX', count: 1 },
+      { value: 'nano banana', label: 'Nano Banana', count: 0 }
+    ])
+  })
+
+  it('matches any pick inside a filter and every filter that has a pick', () => {
+    const freeOrCredits = toggleFilter(
+      toggleFilter(noWorkflowFilters(), 'runsOn', 'local'),
+      'runsOn',
+      'credits'
+    )
+    expect(ids(filterWorkflows(ALL, freeOrCredits, ''))).toEqual(ids(ALL))
 
     const bananas = toggleFilter(noWorkflowFilters(), 'model', 'nano banana')
     expect(ids(filterWorkflows(ALL, bananas, ''))).toEqual(['banana', 'banana-2'])
+
+    const freeBananas = toggleFilter(bananas, 'runsOn', 'local')
+    expect(filterWorkflows(ALL, freeBananas, '')).toEqual([])
   })
 
   it('leaves a free workflow that cannot open on this computer out of This computer, and lists it with no Runs on pick', () => {
@@ -156,20 +184,84 @@ describe('Workflow filters', () => {
 
   it('takes a pick off when it is chosen again, and counts every pick', () => {
     const picked = toggleFilter(
-      toggleFilter(noWorkflowFilters(), 'makes', 'video'),
+      toggleFilter(noWorkflowFilters(), 'model', 'ltx'),
       'runsOn',
       'credits'
     )
     expect(activeFilterCount(picked)).toBe(2)
-    expect(activeFilterCount(toggleFilter(picked, 'makes', 'video'))).toBe(1)
+    expect(activeFilterCount(toggleFilter(picked, 'model', 'ltx'))).toBe(1)
     expect(activeFilterCount(noWorkflowFilters())).toBe(0)
   })
 
   it('searches the title, the models and the description', () => {
     expect(ids(filterWorkflows(ALL, noWorkflowFilters(), 'seedvr'))).toEqual(['upscale'])
     expect(ids(filterWorkflows(ALL, noWorkflowFilters(), 'still picture'))).toEqual(['ltx'])
-    const videos = toggleFilter(noWorkflowFilters(), 'makes', 'video')
-    expect(filterWorkflows(ALL, videos, 'banana')).toEqual([])
+    const credits = toggleFilter(noWorkflowFilters(), 'runsOn', 'credits')
+    expect(filterWorkflows(ALL, credits, 'clarity')).toEqual([])
+  })
+})
+
+describe('Browsing workflows', () => {
+  it.each([
+    ['Image', 'images'],
+    ['Vector', 'images'],
+    ['Node Basics', 'images'],
+    ['Image Tools', 'imageTools'],
+    ['Video', 'video'],
+    ['Video Tools', 'videoTools'],
+    ['Audio', 'audio'],
+    ['3D Model', '3d'],
+    ['LLM', 'text'],
+    ['Hologram', 'collection:Hologram']
+  ])('shelves the %s category under %s', (title, value) => {
+    expect(browseValueOf(workflow({ id: 'x', collection: { title, useCase: false } }))).toBe(value)
+  })
+
+  it('keeps a use-case collection under its own title, even one named like a media category', () => {
+    const named = workflow({ id: 'x', collection: { title: 'Video', useCase: true } })
+
+    expect(browseValueOf(named)).toBe('collection:Video')
+    expect(browseValueOf(workflow({ id: 'y' }))).toBeNull()
+  })
+
+  it('lists All, then the use cases by size, then the media categories in a fixed order, each with its count', () => {
+    const audio = workflow({ id: 'audio', collection: { title: 'Audio', useCase: false } })
+    const odd = workflow({ id: 'odd', collection: { title: 'Hologram', useCase: false } })
+    const unlisted = workflow({ id: 'unlisted' })
+
+    expect(browseOptions([audio, ...ALL, odd, unlisted])).toEqual([
+      { value: 'all', kind: 'all', label: 'all', count: 7 },
+      {
+        value: 'collection:Product & Ads',
+        kind: 'useCase',
+        label: 'Product & Ads',
+        count: 2
+      },
+      { value: 'imageTools', kind: 'media', label: 'imageTools', count: 1 },
+      { value: 'video', kind: 'media', label: 'video', count: 1 },
+      { value: 'audio', kind: 'media', label: 'audio', count: 1 },
+      { value: 'collection:Hologram', kind: 'collection', label: 'Hologram', count: 1 }
+    ])
+  })
+
+  it('counts only what the filters leave, and keeps the emptied entries in the list', () => {
+    const credits = filterWorkflows(ALL, toggleFilter(noWorkflowFilters(), 'runsOn', 'credits'), '')
+
+    expect(browseOptions(ALL, credits).map(({ value, count }) => [value, count])).toEqual([
+      ['all', 2],
+      ['collection:Product & Ads', 2],
+      ['imageTools', 0],
+      ['video', 0]
+    ])
+  })
+
+  it('narrows the list to one pick, and shows everything under All', () => {
+    expect(ids(inBrowse(ALL, 'collection:Product & Ads'))).toEqual(['banana', 'banana-2'])
+    expect(ids(inBrowse(ALL, 'video'))).toEqual(['ltx'])
+    expect(ids(inBrowse(ALL, 'all'))).toEqual(ids(ALL))
+    const local = toggleFilter(noWorkflowFilters(), 'runsOn', 'local')
+    expect(ids(filterWorkflows(ALL, local, '', 'imageTools'))).toEqual(['upscale'])
+    expect(filterWorkflows(ALL, local, '', 'collection:Product & Ads')).toEqual([])
   })
 })
 
@@ -193,15 +285,12 @@ describe('Workflow order', () => {
   })
 
   it('keeps the Recommended order of what a filter leaves when scored against the full list', () => {
+    const images = { title: 'Image', useCase: false }
     const popular = workflow({ id: 'popular', makes: 'video', uses: 10000 })
-    const used = workflow({ id: 'used', makes: 'picture', uses: 1000 })
-    const curated = workflow({ id: 'curated', makes: 'picture', uses: 0, curatorRank: 1000 })
+    const used = workflow({ id: 'used', collection: images, uses: 1000 })
+    const curated = workflow({ id: 'curated', collection: images, uses: 0, curatorRank: 1000 })
     const everything = [popular, used, curated]
-    const pictures = filterWorkflows(
-      everything,
-      toggleFilter(noWorkflowFilters(), 'makes', 'picture'),
-      ''
-    )
+    const pictures = filterWorkflows(everything, noWorkflowFilters(), '', 'images')
     const recommended = (list: CatalogWorkflow[], mostUses?: number) =>
       ids(sortWorkflows(list, 'recommended', 'en', { now: NOW, mostUses }))
 

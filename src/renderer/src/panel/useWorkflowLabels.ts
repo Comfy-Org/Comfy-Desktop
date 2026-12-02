@@ -1,6 +1,11 @@
 import { useI18n } from 'vue-i18n'
 import type { CatalogWorkflow, CatalogWorkflowLicense } from '../types/ipc'
-import { humanizeSlug, type FacetOption, type FilterGroup } from './exploreWorkflows'
+import {
+  humanizeSlug,
+  type BrowseOption,
+  type FacetOption,
+  type FilterGroup
+} from './exploreWorkflows'
 
 export function useWorkflowLabels() {
   const { t, te, n } = useI18n()
@@ -12,6 +17,12 @@ export function useWorkflowLabels() {
   function filterOption(group: FilterGroup, option: FacetOption): string {
     if (group === 'model') return option.label
     return t(`workflows.${group}.${option.value}`)
+  }
+
+  function browseOption(option: BrowseOption): string {
+    if (option.kind === 'all') return t('workflows.browse.all')
+    if (option.kind === 'media') return t(`workflows.browse.${option.value}`)
+    return option.label
   }
 
   function tagLine(workflow: CatalogWorkflow): string | null {
@@ -33,6 +44,7 @@ export function useWorkflowLabels() {
     license: (license: CatalogWorkflowLicense): string => t(`workflows.license.${license}`),
     count: (value: number): string => n(value),
     filterOption,
+    browseOption,
     tagLine
   }
 }

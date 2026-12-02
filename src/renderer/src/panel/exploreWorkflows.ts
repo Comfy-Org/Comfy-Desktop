@@ -1,9 +1,11 @@
-import type { CatalogWorkflow, CatalogWorkflowMakes } from '../types/ipc'
+import type { CatalogWorkflow } from '../types/ipc'
 
 export type RunsOn = 'local' | 'credits'
 export type WorkflowSort = 'recommended' | 'popular' | 'newest' | 'smallest' | 'name'
 export type CardSize = 'small' | 'medium' | 'large'
-export type FilterGroup = 'makes' | 'runsOn' | 'model'
+export type FilterGroup = 'runsOn' | 'model'
+export type MediaShelf = 'images' | 'imageTools' | 'video' | 'videoTools' | 'audio' | '3d' | 'text'
+export type BrowseKind = 'all' | 'useCase' | 'media' | 'collection'
 
 export const CARD_SIZES: readonly CardSize[] = ['small', 'medium', 'large']
 export const WORKFLOW_SORTS: readonly WorkflowSort[] = [
@@ -13,15 +15,18 @@ export const WORKFLOW_SORTS: readonly WorkflowSort[] = [
   'smallest',
   'name'
 ]
-export const WORKFLOW_MAKES: readonly CatalogWorkflowMakes[] = [
-  'picture',
+export const RUNS_ON: readonly RunsOn[] = ['local', 'credits']
+export const FILTER_GROUPS: readonly FilterGroup[] = ['runsOn', 'model']
+export const ALL_WORKFLOWS = 'all'
+export const MEDIA_SHELVES: readonly MediaShelf[] = [
+  'images',
+  'imageTools',
   'video',
-  'sound',
+  'videoTools',
+  'audio',
   '3d',
   'text'
 ]
-export const RUNS_ON: readonly RunsOn[] = ['local', 'credits']
-export const FILTER_GROUPS: readonly FilterGroup[] = ['makes', 'runsOn', 'model']
 
 export type WorkflowFilters = Record<FilterGroup, string[]>
 
@@ -33,6 +38,22 @@ export interface FacetOption {
 
 export type WorkflowFacets = Record<FilterGroup, FacetOption[]>
 
+export interface BrowseOption extends FacetOption {
+  kind: BrowseKind
+}
+
+const COLLECTION_PREFIX = 'collection:'
+const SHELF_BY_COLLECTION = new Map<string, MediaShelf>([
+  ['image', 'images'],
+  ['vector', 'images'],
+  ['node basics', 'images'],
+  ['image tools', 'imageTools'],
+  ['video', 'video'],
+  ['video tools', 'videoTools'],
+  ['audio', 'audio'],
+  ['3d model', '3d'],
+  ['llm', 'text']
+])
 const USES_WEIGHT = 0.5
 const CURATOR_WEIGHT = 0.3
 const FRESHNESS_WEIGHT = 0.2
@@ -47,7 +68,7 @@ const MAX_FAMILY_WORDS = 2
 const NO_MATCH = Number.MAX_SAFE_INTEGER
 
 export function noWorkflowFilters(): WorkflowFilters {
-  return { makes: [], runsOn: [], model: [] }
+  return { runsOn: [], model: [] }
 }
 
 export function activeFilterCount(filters: WorkflowFilters): number {
@@ -128,18 +149,16 @@ function modelFacet(workflows: readonly CatalogWorkflow[]): FacetOption[] {
     .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
 }
 
-export function workflowFacets(workflows: readonly CatalogWorkflow[]): WorkflowFacets {
-  return {
-    makes: fixedFacet(WORKFLOW_MAKES, workflows, (workflow) =>
-      workflow.makes ? [workflow.makes] : []
-    ),
-    runsOn: fixedFacet(RUNS_ON, workflows, runsOnOf),
-    model: modelFacet(workflows)
-  }
+function withPicked(
+  options: FacetOption[],
+  picked: readonly string[],
+  labelOf: (value: string) => string
+): FacetOption[] {
+  const missing = picked.filter((value) => !options.some((option) => option.value === value))
+  return [...options, ...missing.map((value) => ({ value, label: labelOf(value), count: 0 }))]
 }
 
 function valuesIn(workflow: CatalogWorkflow, group: FilterGroup): string[] {
-  if (group === 'makes') return workflow.makes ? [workflow.makes] : []
   if (group === 'runsOn') return runsOnOf(workflow)
   return familyKeysOf(workflow)
 }
@@ -150,6 +169,97 @@ function matchesFilters(workflow: CatalogWorkflow, filters: WorkflowFilters): bo
       filters[group].length === 0 ||
       valuesIn(workflow, group).some((value) => filters[group].includes(value))
   )
+}
+
+function countedFor(
+  workflows: readonly CatalogWorkflow[],
+  filters: WorkflowFilters,
+  group: FilterGroup
+): CatalogWorkflow[] {
+  const others = { ...filters, [group]: [] }
+  return workflows.filter((workflow) => matchesFilters(workflow, others))
+}
+
+export function workflowFacets(
+  workflows: readonly CatalogWorkflow[],
+  filters: WorkflowFilters = noWorkflowFilters(),
+  everything: readonly CatalogWorkflow[] = workflows
+): WorkflowFacets {
+  let allModels: FacetOption[] | null = null
+  const modelLabel = (value: string): string => {
+    allModels ??= modelFacet(everything)
+    return allModels.find((option) => option.value === value)?.label ?? value
+  }
+  return {
+    runsOn: withPicked(
+      fixedFacet(RUNS_ON, countedFor(workflows, filters, 'runsOn'), runsOnOf),
+      filters.runsOn,
+      (value) => value
+    ),
+    model: withPicked(
+      modelFacet(countedFor(workflows, filters, 'model')),
+      filters.model,
+      modelLabel
+    )
+  }
+}
+
+export function browseValueOf(workflow: CatalogWorkflow): string | null {
+  const collection = workflow.collection
+  if (!collection) return null
+  const shelf = collection.useCase
+    ? undefined
+    : SHELF_BY_COLLECTION.get(collection.title.toLocaleLowerCase())
+  return shelf ?? `${COLLECTION_PREFIX}${collection.title}`
+}
+
+export function inBrowse(workflows: readonly CatalogWorkflow[], browse: string): CatalogWorkflow[] {
+  if (browse === ALL_WORKFLOWS) return [...workflows]
+  return workflows.filter((workflow) => browseValueOf(workflow) === browse)
+}
+
+function byCountThenLabel(a: BrowseOption, b: BrowseOption): number {
+  return b.count - a.count || a.label.localeCompare(b.label)
+}
+
+export function browseOptions(
+  everything: readonly CatalogWorkflow[],
+  counted: readonly CatalogWorkflow[] = everything
+): BrowseOption[] {
+  const kinds = new Map<string, { kind: BrowseKind; label: string }>()
+  for (const workflow of everything) {
+    const value = browseValueOf(workflow)
+    if (value === null || kinds.has(value)) continue
+    const collection = workflow.collection!
+    const kind: BrowseKind = !value.startsWith(COLLECTION_PREFIX)
+      ? 'media'
+      : collection.useCase
+        ? 'useCase'
+        : 'collection'
+    kinds.set(value, { kind, label: kind === 'media' ? value : collection.title })
+  }
+  const counts = new Map<string, number>()
+  for (const workflow of counted) {
+    const value = browseValueOf(workflow)
+    if (value !== null) counts.set(value, (counts.get(value) ?? 0) + 1)
+  }
+  const options = [...kinds].map(([value, { kind, label }]) => ({
+    value,
+    kind,
+    label,
+    count: counts.get(value) ?? 0
+  }))
+  const ofKind = (kind: BrowseKind) => options.filter((option) => option.kind === kind)
+  const media = ofKind('media').sort(
+    (a, b) =>
+      MEDIA_SHELVES.indexOf(a.value as MediaShelf) - MEDIA_SHELVES.indexOf(b.value as MediaShelf)
+  )
+  return [
+    { value: ALL_WORKFLOWS, kind: 'all', label: ALL_WORKFLOWS, count: counted.length },
+    ...ofKind('useCase').sort(byCountThenLabel),
+    ...media,
+    ...ofKind('collection').sort(byCountThenLabel)
+  ]
 }
 
 function normalizedQuery(query: string): string {
@@ -169,10 +279,11 @@ function matchRank(workflow: CatalogWorkflow, needle: string): number | null {
 export function filterWorkflows(
   workflows: readonly CatalogWorkflow[],
   filters: WorkflowFilters,
-  query: string
+  query: string,
+  browse: string = ALL_WORKFLOWS
 ): CatalogWorkflow[] {
   const needle = normalizedQuery(query)
-  return workflows.filter(
+  return inBrowse(workflows, browse).filter(
     (workflow) => matchesFilters(workflow, filters) && matchRank(workflow, needle) !== null
   )
 }

@@ -631,6 +631,7 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
     license: 'open-source',
     publishedAt: null,
     makes: 'picture',
+    collection: { title: 'Image Tools', useCase: false },
     downloadBytes: 8_200_000_000,
     media: [
       {
@@ -668,6 +669,7 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
     license: 'open-source',
     publishedAt: null,
     makes: 'picture',
+    collection: { title: 'Product & Ads', useCase: true },
     downloadBytes: 26_700_000_000,
     media: [
       {
@@ -711,6 +713,7 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
     license: 'open-source',
     publishedAt: null,
     makes: 'picture',
+    collection: { title: 'Image Tools', useCase: false },
     downloadBytes: 23_800_000_000,
     media: [
       {
@@ -747,6 +750,7 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
     license: 'open-source',
     publishedAt: null,
     makes: 'video',
+    collection: { title: 'Video', useCase: false },
     downloadBytes: 47_200_000_000,
     media: [
       {
@@ -783,6 +787,7 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
     license: 'open-source',
     publishedAt: null,
     makes: 'video',
+    collection: { title: 'Character & Fashion', useCase: true },
     downloadBytes: 38_000_000_000,
     media: [
       {
@@ -820,6 +825,7 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
     license: 'partner',
     publishedAt: null,
     makes: 'video',
+    collection: { title: 'Video', useCase: false },
     media: [
       {
         url: 'https://comfy.org/catalog-media/6221478c-128e-49d6-aa76-828e2d5b61df/4e37a696-01b2-401b-a432-d79ede69b2db',
@@ -855,6 +861,7 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
     license: 'open-source',
     publishedAt: null,
     makes: 'video',
+    collection: { title: 'Video Tools', useCase: false },
     downloadBytes: 9_100_000_000,
     media: [
       {
@@ -891,6 +898,7 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
     license: 'open-source',
     publishedAt: null,
     makes: 'picture',
+    collection: { title: 'Image', useCase: false },
     downloadBytes: 23_800_000_000,
     media: [
       {

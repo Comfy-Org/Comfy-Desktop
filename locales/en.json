@@ -117,13 +117,36 @@
     "emptyBody": "New catalog workflows will show up here.",
     "noMatches": "No workflows match “{query}”",
     "noFilterMatches": "Try another filter, or clear them to see every workflow.",
+    "browse": {
+      "label": "Browse workflows",
+      "all": "All workflows",
+      "useCases": "Use cases",
+      "categories": "Categories",
+      "images": "Images",
+      "imageTools": "Image tools",
+      "video": "Video",
+      "videoTools": "Video tools",
+      "audio": "Audio",
+      "3d": "3D",
+      "text": "Text"
+    },
     "filters": {
-      "makes": "Makes",
       "runsOn": "Runs on",
       "model": "Model",
       "clear": "Clear filters",
-      "more": "{count} more",
-      "fewer": "Fewer"
+      "showAll": "Show all {count}",
+      "fewer": "Show fewer",
+      "findModel": "Find a model",
+      "noModels": "No models match",
+      "toggle": "Filters"
+    },
+    "sort": {
+      "label": "Sort by",
+      "recommended": "Recommended",
+      "popular": "Popular",
+      "newest": "Newest",
+      "smallest": "Smallest download",
+      "name": "Name"
     },
     "makes": {
       "picture": "Picture",
@@ -155,14 +178,6 @@
         "small": "Small",
         "medium": "Medium",
         "large": "Large"
-      },
-      "sortBy": "Sort by",
-      "sorts": {
-        "recommended": "Recommended",
-        "popular": "Popular",
-        "newest": "Newest",
-        "smallest": "Smallest download",
-        "name": "Name"
       }
     },
     "useCase": {
