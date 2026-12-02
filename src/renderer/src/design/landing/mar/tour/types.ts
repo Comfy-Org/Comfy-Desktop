@@ -54,6 +54,8 @@ export interface Step {
   kind?: 'step' | 'decision'
   title: string
   caption: string
+  action?: string
+  at?: Target
   figma: string
   state: StepState
   callouts: readonly Callout[]

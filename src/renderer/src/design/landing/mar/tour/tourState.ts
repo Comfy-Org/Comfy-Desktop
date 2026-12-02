@@ -4,6 +4,7 @@ import { HOME_TOUR_MODES } from '../homeTour/homeTour'
 import { setInspect } from '../inspect/inspectState'
 import { tuner } from '../uiTuner'
 import { shareUrl } from '../shareLink'
+import { pressInto } from './coach'
 import { perform, sleep } from './runner'
 import { RUNS } from './runs'
 import {
@@ -17,12 +18,15 @@ import {
   trackById
 } from './tracks'
 import { readTourLink, stepQuery, withoutTourKeys } from './url'
-import type { Action } from './types'
+import type { Action, Target } from './types'
 
 const RETURN_KEY = 'comfy.design.flows.return'
 const APPLY_KEY = 'comfy.design.flows.apply'
 const HINT_KEY = 'comfy.design.mar.flowsHintSeen'
 const SAVED_KEY = 'comfy.design.flows.saved'
+const NOTES_KEY = 'comfy.design.flows.notes'
+const COACH_HINT_KEY = 'comfy.design.flows.coachHintSeen'
+const MIN_KEY = 'comfy.design.flows.minimized'
 const OWN_PREFIX = 'comfy.design.flows.'
 const PROTO_PREFIX = 'comfy.design.'
 
@@ -57,6 +61,43 @@ export const tour = reactive({
   misses: [] as string[],
   focus: 0
 })
+
+export const view = reactive({
+  notes: stored(NOTES_KEY) === '1',
+  minimized: session(MIN_KEY) === '1',
+  steps: false,
+  hintSeen: stored(COACH_HINT_KEY) === '1'
+})
+
+function remember(key: string, on: boolean): void {
+  try {
+    localStorage.setItem(key, on ? '1' : '0')
+  } catch {
+    return
+  }
+}
+
+watch(
+  () => view.notes,
+  (on) => remember(NOTES_KEY, on)
+)
+watch(
+  () => view.hintSeen,
+  (on) => on && remember(COACH_HINT_KEY, true)
+)
+watch(
+  () => view.minimized,
+  (on) => session(MIN_KEY, on ? '1' : null)
+)
+
+export function toggleNotes(): void {
+  view.notes = !view.notes
+}
+
+export function setMinimized(on: boolean): void {
+  view.minimized = on
+  if (on) view.steps = false
+}
 
 export const flowsHint = reactive({ seen: stored(HINT_KEY) === '1' })
 watch(
@@ -217,8 +258,31 @@ export function goTo(key: string): void {
   void settle(run, extra)
 }
 
+const PRESS_SETTLE_MS = 250
+
+export function advanceByPress(key: string, at?: Target): void {
+  const press =
+    tour.phase === 'ready' && !tour.dirty && tour.applied ? pressInto(tour.applied, key, at) : null
+  const ref = stepRef(key)
+  if (!press || !ref) {
+    goTo(key)
+    return
+  }
+  tour.index = false
+  tour.focus = 0
+  const run = ++generation
+  tour.track = ref.track.id
+  tour.step = ref.index
+  showInUrl(ref.track.id, ref.index)
+  tour.phase = 'loading'
+  const first = press.rest[0]
+  const settleFirst = first && 'wait' in first ? [] : [{ wait: PRESS_SETTLE_MS }]
+  void settle(run, [...settleFirst, ...press.rest])
+}
+
 export function start(trackId: string, index = 0): void {
   const track = trackById(trackId)
+  view.minimized = false
   if (track) goTo(keyOf(track, Math.min(Math.max(0, index), track.steps.length - 1)))
 }
 
@@ -237,6 +301,7 @@ export function follow(ref: string): void {
 
 export function openIndex(): void {
   quiet()
+  view.steps = false
   flowsHint.seen = true
   tour.index = true
 }
@@ -248,6 +313,9 @@ export function closeIndex(): void {
 
 export function exitTour(): void {
   generation++
+  view.steps = false
+  view.minimized = false
+  session(MIN_KEY, null)
   const back = session(RETURN_KEY)
   session(RETURN_KEY, null)
   session(APPLY_KEY, null)

@@ -1,36 +1,32 @@
 import type { Box, Size } from '../inspect/placement'
 
-export type Corner =
-  | 'bottom-right'
-  | 'bottom-left'
-  | 'top-right'
-  | 'top-left'
-  | 'bottom-center'
-  | 'top-center'
-  | 'middle-right'
-  | 'middle-left'
+export type CoachSide = 'below' | 'above' | 'right' | 'left' | 'free'
 
-export interface PanelSpot {
+export interface CoachSpot {
   left: number
   top: number
-  corner: Corner
+  side: CoachSide
+  arrow: number | null
   covers: number
 }
 
-const ORDER: readonly Corner[] = [
-  'bottom-right',
-  'bottom-left',
-  'top-right',
-  'top-left',
-  'bottom-center',
-  'top-center',
-  'middle-right',
-  'middle-left'
-]
+export interface CoachRoom {
+  top: number
+  bottom: number
+  avoid: readonly Box[]
+  soft?: readonly Box[]
+  prefer?: CoachSide
+  gap?: number
+  margin?: number
+}
 
-const SCAN_STEP = 12
+const SIDES: readonly CoachSide[] = ['below', 'above', 'right', 'left']
+const ARROW_INSET = 18
 
-const overlap = (a: Box, b: Box): number => {
+const clamp = (v: number, min: number, max: number): number =>
+  Math.min(Math.max(v, min), Math.max(min, max))
+
+export const overlap = (a: Box, b: Box): number => {
   const w = Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left)
   const h = Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top)
   return w > 0 && h > 0 ? w * h : 0
@@ -43,69 +39,92 @@ export const grow = (b: Box, by: number): Box => ({
   height: b.height + by * 2
 })
 
-function spotAt(corner: Corner, panel: Size, view: Size, margin: number, topInset: number) {
-  const right = view.width - panel.width - margin
-  const bottom = view.height - panel.height - margin
-  const centerX = Math.round((view.width - panel.width) / 2)
-  const middleY = Math.max(topInset, Math.round((view.height - panel.height) / 2))
-  const at: Record<Corner, [number, number]> = {
-    'bottom-right': [right, bottom],
-    'bottom-left': [margin, bottom],
-    'top-right': [right, topInset],
-    'top-left': [margin, topInset],
-    'bottom-center': [centerX, bottom],
-    'top-center': [centerX, topInset],
-    'middle-right': [right, middleY],
-    'middle-left': [margin, middleY]
-  }
-  const [left, top] = at[corner]
-  return { left: Math.max(margin, left), top: Math.max(topInset, top) }
+interface Candidate {
+  left: number
+  top: number
+  side: CoachSide
+  fits: boolean
+  arrow: number | null
 }
 
-export function placePanel(
-  targets: readonly Box[],
-  panel: Size,
-  view: Size,
-  prefer?: Corner | { left: number; top: number; corner: Corner },
-  margin = 16,
-  topInset = 52,
-  clearance = 10
-): PanelSpot {
-  const keep = targets.map((t) => grow(t, clearance))
-  const coverOf = (left: number, top: number): number =>
-    keep.reduce(
-      (sum, t) => sum + overlap({ left, top, width: panel.width, height: panel.height }, t),
-      0
-    )
-  if (typeof prefer === 'object') {
-    const fits =
-      prefer.left >= margin &&
-      prefer.top >= topInset &&
-      prefer.left + panel.width <= view.width - margin + 1 &&
-      prefer.top + panel.height <= view.height - margin + 1
-    if (fits && coverOf(prefer.left, prefer.top) === 0) return { ...prefer, covers: 0 }
+function candidate(side: CoachSide, t: Box, card: Size, view: Size, room: CoachRoom): Candidate {
+  const gap = room.gap ?? 12
+  const m = room.margin ?? 12
+  const minTop = room.top
+  const maxTop = view.height - room.bottom - card.height
+  const cx = t.left + t.width / 2
+  const cy = t.top + t.height / 2
+  const alongX = clamp(cx - card.width / 2, m, view.width - card.width - m)
+  const alongY = clamp(cy - card.height / 2, minTop, maxTop)
+  const arrowX = clamp(cx - alongX, ARROW_INSET, card.width - ARROW_INSET)
+  const arrowY = clamp(cy - alongY, ARROW_INSET, card.height - ARROW_INSET)
+  if (side === 'below') {
+    const top = Math.max(t.top + t.height + gap, minTop)
+    return { left: alongX, top, side, fits: top <= maxTop, arrow: arrowX }
   }
-  const first = typeof prefer === 'object' ? prefer.corner : prefer
-  const order = first ? [first, ...ORDER.filter((c) => c !== first)] : ORDER
-  let best: PanelSpot | null = null
-  for (const corner of order) {
-    const { left, top } = spotAt(corner, panel, view, margin, topInset)
-    const covers = coverOf(left, top)
-    if (covers === 0) return { left, top, corner, covers }
-    if (!best || covers < best.covers) best = { left, top, corner, covers }
+  if (side === 'above') {
+    const top = t.top - gap - card.height
+    return { left: alongX, top, side, fits: top >= minTop, arrow: arrowX }
   }
-  const lefts: [Corner, number][] = [
-    ['middle-right', view.width - panel.width - margin],
-    ['middle-left', margin],
-    ['bottom-center', Math.round((view.width - panel.width) / 2)]
-  ]
-  const lowest = Math.max(topInset, view.height - panel.height - margin)
-  for (const [corner, left] of lefts)
-    for (let top = lowest; top >= topInset; top -= SCAN_STEP) {
-      const covers = coverOf(Math.max(margin, left), top)
-      if (covers === 0) return { left: Math.max(margin, left), top, corner, covers }
-    }
-  return best ?? { left: margin, top: topInset, corner: 'top-left', covers: 0 }
+  if (side === 'right') {
+    const left = t.left + t.width + gap
+    return { left, top: alongY, side, fits: left + card.width <= view.width - m, arrow: arrowY }
+  }
+  const left = t.left - gap - card.width
+  return { left, top: alongY, side, fits: left >= m, arrow: arrowY }
+}
+
+function corners(card: Size, view: Size, room: CoachRoom): Candidate[] {
+  const m = room.margin ?? 12
+  const right = view.width - card.width - m
+  const bottom = view.height - room.bottom - card.height
+  return [
+    [right, bottom],
+    [m, bottom],
+    [right, room.top],
+    [m, room.top],
+    [Math.round((view.width - card.width) / 2), bottom],
+    [Math.round((view.width - card.width) / 2), room.top]
+  ].map(([left, top]) => ({
+    left: left!,
+    top: Math.max(room.top, top!),
+    side: 'free',
+    fits: true,
+    arrow: null
+  }))
+}
+
+export function placeCoach(target: Box | null, card: Size, view: Size, room: CoachRoom): CoachSpot {
+  const boxOf = (c: Candidate): Box => ({ left: c.left, top: c.top, ...card })
+  const hitsOf = (c: Candidate, list: readonly Box[]): number =>
+    list.reduce((sum, a) => sum + overlap(boxOf(c), a), 0)
+  const hits = (c: Candidate): number => hitsOf(c, room.avoid)
+  const soft = (c: Candidate): number => hitsOf(c, room.soft ?? [])
+  if (!target) {
+    const top = corners(card, view, room)[5]!
+    return { left: top.left, top: top.top, side: 'free', arrow: null, covers: 0 }
+  }
+  const keep = grow(target, 6)
+  const covers = (c: Candidate): number => overlap(boxOf(c), keep)
+  const order = room.prefer && room.prefer !== 'free' ? [room.prefer, ...SIDES] : SIDES
+  const sides = order.map((s) => candidate(s, target, card, view, room)).filter((c) => c.fits)
+  const least = (list: Candidate[], score: (c: Candidate) => number): Candidate | null =>
+    list.reduce<Candidate | null>((best, c) => (!best || score(c) < score(best) ? c : best), null)
+  const near = sides.filter((c) => covers(c) === 0 && hits(c) === 0)
+  const pick =
+    near.find((c) => soft(c) === 0) ??
+    least(near, soft) ??
+    least(
+      [...sides, ...corners(card, view, room)],
+      (c) => covers(c) * 1e6 + hits(c) * 1e3 + soft(c)
+    )!
+  return {
+    left: Math.round(pick.left),
+    top: Math.round(pick.top),
+    side: pick.side,
+    arrow: pick.arrow === null ? null : Math.round(pick.arrow),
+    covers: covers(pick)
+  }
 }
 
 export function badgeSpots(targets: readonly Box[], size: number, view: Size): Box[] {

@@ -10,6 +10,9 @@ export const stepCount = (t: Track): string => {
 export const trackName = (t: Track): string =>
   !t.kicker || t.title.startsWith(t.kicker) ? t.title : `${t.kicker} · ${t.title}`
 
+export const shortName = (t: Track): string =>
+  /^Flow \d/.test(t.kicker) ? t.kicker : t.group === 'edge' ? t.kicker : t.title
+
 export const stepBadge = (s: Step): string => (s.kind === 'decision' ? 'Decision' : s.n)
 
 export function refLabel(key: string): string {

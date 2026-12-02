@@ -3,13 +3,19 @@ import type { Action, RunName, Target } from './types'
 
 export const TOUR_UI = '[data-tour-ui]'
 
+const MIN_SIZE = 2
+
 const SKIP = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'NOSCRIPT', 'svg', 'SVG'])
 
 const norm = (s: string | null): string => (s ?? '').replace(/\s+/g, ' ').trim()
 
-export function isVisible(el: Element): boolean {
+const tiny = (el: Element): boolean => {
   const r = el.getBoundingClientRect()
-  if (r.width < 1 || r.height < 1) return false
+  return r.width < MIN_SIZE || r.height < MIN_SIZE
+}
+
+export function isVisible(el: Element): boolean {
+  if (tiny(el)) return false
   const s = getComputedStyle(el)
   return s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) > 0.02
 }
@@ -37,7 +43,7 @@ function byText(t: Extract<Target, { text: string }>): Element[] {
     let deeper = false
     for (const c of el.children) if (walk(c)) deeper = true
     if (deeper) return true
-    if (test(norm(el.textContent))) {
+    if (test(norm(el.textContent)) && !tiny(el)) {
       out.push(el)
       return true
     }
