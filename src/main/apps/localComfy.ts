@@ -130,8 +130,6 @@ const targetByPage = new WeakMap<WebContents, Target>()
 const downloadsByPage = new WeakMap<WebContents, PageDownload[]>()
 const pageSends = new WeakMap<WebContents, ComfyDesktopLocalEvent[]>()
 const relayByBuild = new Map<string, LocalRelay>()
-const heldSubmissions = new Set<string>()
-const submissions = new Map<string, number>()
 const startedHere = new Set<string>()
 const keptRunning = new Set<string>()
 const launches = new Map<string, Promise<ActionResult>>()
@@ -413,12 +411,37 @@ async function launchWithoutWindow(
     throw err
   }
   endStartStep(step, result)
-  if (result.ok) {
-    startedHere.add(installationId)
-    if (keepRunning) keptRunning.add(installationId)
-    else keptRunning.delete(installationId)
-  }
+  if (result.ok) trackAppLaunch(installationId, keepRunning)
   return result
+}
+
+function trackAppLaunch(id: string, keepRunning: boolean): void {
+  startedHere.add(id)
+  if (keepRunning) keptRunning.add(id)
+  else keptRunning.delete(id)
+}
+
+export type RelaunchUpdatedBuild = (updated: InstallationRecord) => Promise<boolean>
+
+export function captureRelaunchForUpdate(id: string, mode: string): RelaunchUpdatedBuild {
+  const appStarted = startedHere.has(id)
+  const keepRunning = keptRunning.has(id)
+  const windowClosed = runsWithItsWindowClosed(id)
+  const launchMode = getEntryByInstallationId(id) ? 'window' : windowClosed ? 'console' : mode
+  return async (updated: InstallationRecord): Promise<boolean> => {
+    const result = await launchQuietly(updated, {
+      launchModeOverride: launchMode,
+      autoPortOnConflict: appStarted
+    })
+    if (!result.ok) return false
+    if (appStarted) {
+      trackAppLaunch(id, keepRunning)
+      noteUse()
+    }
+    const session = _runningSessions.get(id)
+    if (session && windowClosed) session.hadWindow = true
+    return true
+  }
 }
 
 export function isRunningForAppsOnly(installationId: string): boolean {
@@ -618,14 +641,6 @@ function uploadForm(call: Extract<LocalCall, { kind: 'upload' }>): FormData {
   return form
 }
 
-export function holdLocalSubmissions(buildId: string): (() => void) | null {
-  if (submissions.has(buildId) || heldSubmissions.has(buildId)) return null
-  heldSubmissions.add(buildId)
-  return () => {
-    heldSubmissions.delete(buildId)
-  }
-}
-
 async function sendRun(
   buildId: string,
   port: number,
@@ -634,27 +649,19 @@ async function sendRun(
   appId: string | null,
   pageTest: PageTestGroup | null
 ): Promise<ComfyDesktopLocalAnswer> {
-  if (heldSubmissions.has(buildId)) throw new Error(i18n.t('apps.local.updateBusy'))
-  submissions.set(buildId, (submissions.get(buildId) ?? 0) + 1)
-  try {
-    await relay.whenOpen(RELAY_READY_MS)
-    const submittedAt = Date.now()
-    const answer = await forward(port, '/prompt', {
-      method: 'POST',
-      json: { prompt: call.prompt, client_id: relay.clientId, extra_data: call.extraData }
-    })
-    const started = parsed(answer)
-    if (isRecord(started) && typeof started['prompt_id'] === 'string') {
-      rememberBounded(ownRuns, started['prompt_id'], buildId, MAX_RUNS_REMEMBERED)
-      const queueNumber = typeof started['number'] === 'number' ? started['number'] : undefined
-      runAccepted(started['prompt_id'], buildId, appId, submittedAt, queueNumber, pageTest)
-    }
-    return answer
-  } finally {
-    const remaining = submissions.get(buildId)! - 1
-    if (remaining) submissions.set(buildId, remaining)
-    else submissions.delete(buildId)
+  await relay.whenOpen(RELAY_READY_MS)
+  const submittedAt = Date.now()
+  const answer = await forward(port, '/prompt', {
+    method: 'POST',
+    json: { prompt: call.prompt, client_id: relay.clientId, extra_data: call.extraData }
+  })
+  const started = parsed(answer)
+  if (isRecord(started) && typeof started['prompt_id'] === 'string') {
+    rememberBounded(ownRuns, started['prompt_id'], buildId, MAX_RUNS_REMEMBERED)
+    const queueNumber = typeof started['number'] === 'number' ? started['number'] : undefined
+    runAccepted(started['prompt_id'], buildId, appId, submittedAt, queueNumber, pageTest)
   }
+  return answer
 }
 
 function settleLater(

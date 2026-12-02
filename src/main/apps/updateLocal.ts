@@ -9,7 +9,7 @@ import type { ComfyDesktopLocalUpdate } from '../../types/comfyDesktopBridge'
 import type { ActionDef, DetailSection } from '../../types/ipc'
 import * as installations from '../installations'
 import type { InstallationRecord } from '../installations'
-import { probeQueue } from '../lib/comfyProcessRecord'
+import { readRecord } from '../lib/comfyProcessRecord'
 import { t } from '../lib/i18n'
 import { openSystemModalAsync } from '../popups/systemModal'
 import { dispatchSessionAction } from '../lib/ipc/sessionActions'
@@ -18,26 +18,30 @@ import {
   _isStopping,
   _operationAborts,
   _runningSessions,
-  _onStop,
   isPortListening,
-  sourceMap,
-  stopRunning
+  sourceMap
 } from '../lib/ipc/shared'
 import type { SessionInfo } from '../lib/ipc/shared'
 import { loadedAppPage, visibleAppHost } from './appPageView'
-import { holdLocalSubmissions } from './localComfy'
+import { captureRelaunchForUpdate, otherLaunchSettled } from './localComfy'
+import type { RelaunchUpdatedBuild } from './localComfy'
 import { installedVersion, runsOnThisComputer } from './localBuild'
 
 const pending = new Set<string>()
+const restartOffers = new Map<
+  string,
+  {
+    build: InstallationRecord
+    port: number
+    relaunch: RelaunchUpdatedBuild
+  }
+>()
 
 function failed(key: string, params?: Record<string, string>): ComfyDesktopLocalUpdate {
   return { state: 'failed', error: t(key, params) }
 }
 
-function updateBlocked(
-  id: string,
-  expected: SessionInfo | undefined
-): ComfyDesktopLocalUpdate | null {
+function updateBlocked(id: string, expected?: SessionInfo): ComfyDesktopLocalUpdate | null {
   const performance = performanceTestSessionKey(id)
   if (_runningSessions.has(performance)) return failed('apps.local.updatePerformance')
   if (_runningSessions.get(id) !== expected) return failed('apps.local.updateSessionChanged')
@@ -47,10 +51,26 @@ function updateBlocked(
   return busy ? failed('apps.local.updateBusy') : null
 }
 
-async function queueRefusal(session: SessionInfo): Promise<ComfyDesktopLocalUpdate | null> {
-  const queue = await probeQueue(session.port)
-  if (!queue || queue === 'not_queue') return failed('apps.local.updateQueueUnknown')
-  return queue.running || queue.pending ? failed('apps.local.updateQueueBusy') : null
+async function stillListening(
+  inst: InstallationRecord,
+  previousPort?: number
+): Promise<ComfyDesktopLocalUpdate | null> {
+  const ports = new Set<number>()
+  if (previousPort) ports.add(previousPort)
+  for (const key of [inst.id, performanceTestSessionKey(inst.id)]) {
+    const record = readRecord(key)
+    if (record && record.installPath === inst.installPath && record.installationId === inst.id)
+      ports.add(record.port)
+  }
+  for (const port of ports) {
+    const inOtherBuild = [..._runningSessions.entries()].some(
+      ([id, session]) =>
+        (session.sourceInstallationId ?? id) !== inst.id && session.port === port && !session.url
+    )
+    if (!inOtherBuild && (await isPortListening(port)))
+      return failed('apps.local.updateStillRunning')
+  }
+  return null
 }
 
 function sameBuild(
@@ -64,8 +84,7 @@ function sameBuild(
     inst.workspaceId === chosen.workspaceId &&
     inst.installPath === chosen.installPath &&
     inst.createdAt === chosen.createdAt &&
-    inst.distributionId === chosen.distributionId &&
-    inst.updateChannel === chosen.updateChannel
+    inst.distributionId === chosen.distributionId
   )
 }
 
@@ -82,6 +101,32 @@ function availableAction(inst: InstallationRecord): ActionDef | null {
   return action
 }
 
+async function finishUpdate(
+  chosen: InstallationRecord,
+  minimum: string | null,
+  relaunch?: RelaunchUpdatedBuild
+): Promise<ComfyDesktopLocalUpdate> {
+  const { id } = chosen
+  const updated = await installations.get(id)
+  if (!sameBuild(updated, chosen)) return failed('apps.local.openUnknownBuild')
+  if (relaunch && _hasActiveLaunch(id)) {
+    await otherLaunchSettled(id)
+    if (!_runningSessions.has(id)) return failed('apps.local.updateRestartFailed')
+  }
+  if (relaunch && !_runningSessions.has(id)) {
+    if (updateBlocked(id)) return failed('apps.local.updateRestartFailed')
+    try {
+      if (!(await relaunch(updated))) return failed('apps.local.updateRestartFailed')
+    } catch (error) {
+      console.warn('Could not restart the updated local build:', error)
+      return failed('apps.local.updateRestartFailed')
+    }
+  }
+  if (minimum && !meetsCatalogWorkflowMinimum(await installedVersion(updated), minimum))
+    return failed('apps.local.updateBelowMinimum', { version: minimum })
+  return { state: 'done' }
+}
+
 async function requestUpdate(
   page: WebContents,
   id: string,
@@ -90,22 +135,10 @@ async function requestUpdate(
 ): Promise<ComfyDesktopLocalUpdate> {
   const chosen = await installations.get(id)
   if (!chosen || !runsOnThisComputer(chosen)) return failed('apps.local.openUnknownBuild')
-  if (minimum && meetsCatalogWorkflowMinimum(await installedVersion(chosen), minimum))
+  if (minimum && meetsCatalogWorkflowMinimum(await installedVersion(chosen), minimum)) {
+    restartOffers.delete(id)
     return { state: 'done' }
-  const session = _runningSessions.get(id)
-  const blocked = updateBlocked(id, session)
-  if (blocked) return blocked
-  if (session) {
-    if (!session.proc?.pid || session.url || (session.sourceInstallationId ?? id) !== id)
-      return failed('apps.local.updateQueueUnknown')
-    const refusal = await queueRefusal(session)
-    if (refusal) return refusal
   }
-  const sections: DetailSection[] = sourceMap[chosen.sourceId]!.getDetailSections(chosen)
-  const check = findActionById(sections, 'check-update')
-  if (check?.enabled === false || (!check && chosen.sourceId !== 'git'))
-    return failed('apps.local.updateUnsupported')
-
   if (!(await current())) return failed('apps.local.updateRefused')
   const document = loadedAppPage(page)
   const host = visibleAppHost(page)
@@ -115,23 +148,42 @@ async function requestUpdate(
   const stillVisible = (): boolean =>
     loadedAppPage(page) === document && visibleAppHost(page) === host
   const event = { sender }
+  const session = _runningSessions.get(id)
+  const blocked = updateBlocked(id, session)
+  if (blocked) return blocked
+  const offer = restartOffers.get(id)
+  const restart =
+    offer && sameBuild(chosen, offer.build) && chosen.lastLaunchedAt === offer.build.lastLaunchedAt
+      ? offer
+      : undefined
+  if (!restart) restartOffers.delete(id)
+  const sections: DetailSection[] = sourceMap[chosen.sourceId]!.getDetailSections(chosen)
+  const check = findActionById(sections, 'check-update')
+  if (check?.enabled === false || (!check && chosen.sourceId !== 'git'))
+    return failed('apps.local.updateUnsupported')
   const validate = async (
-    expected: SessionInfo | undefined,
     approved?: ActionDef
   ): Promise<InstallationRecord | ComfyDesktopLocalUpdate> => {
     const inst = await installations.get(id)
     if (!sameBuild(inst, chosen)) return failed('apps.local.openUnknownBuild')
     if (minimum && meetsCatalogWorkflowMinimum(await installedVersion(inst), minimum))
       return { state: 'done' }
+    if (inst.updateChannel !== chosen.updateChannel) return failed('apps.local.updateOfferChanged')
+    if (!session) {
+      const listening = await stillListening(inst, restart?.port)
+      if (listening) return listening
+    }
     if (!(await current()) || !stillVisible()) return failed('apps.local.updateRefused')
-    const blocked = updateBlocked(id, expected)
+    const blocked = updateBlocked(id, session)
     if (blocked) return blocked
+    if (inst.lastLaunchedAt !== chosen.lastLaunchedAt)
+      return failed('apps.local.updateSessionChanged')
     if (approved && !isDeepStrictEqual(availableAction(inst), approved))
       return failed('apps.local.updateOfferChanged')
     return inst
   }
   if (check) {
-    const inst = await validate(session)
+    const inst = await validate()
     if (!('id' in inst)) return inst
     const result = await dispatchSessionAction(
       { event, inst, installationId: id, actionData: { silent: true } },
@@ -140,13 +192,22 @@ async function requestUpdate(
     if (!result.ok) return failed('apps.local.updateFailed')
   }
 
-  let inst = await validate(session)
+  let inst = await validate()
   if (!('id' in inst)) return inst
   const action = availableAction(inst)
   if (!action)
     return minimum
       ? failed('apps.local.updateBelowMinimum', { version: minimum })
       : failed('apps.local.updateUnavailable')
+  if (session) {
+    if (session.proc?.pid && !session.url && (session.sourceInstallationId ?? id) === id)
+      restartOffers.set(id, {
+        build: chosen,
+        port: session.port,
+        relaunch: captureRelaunchForUpdate(id, session.mode)
+      })
+    return failed('apps.local.updateRequiresStop', { name: chosen.name })
+  }
   const confirm = action.confirm
   const accepted = await openSystemModalAsync({
     parent: host.window,
@@ -156,40 +217,27 @@ async function requestUpdate(
       hint: [
         confirm?.title && inst.name,
         confirm?.hint,
-        session && t('apps.local.updateStopDetail')
+        restart && t('apps.local.updateRestartDetail')
       ]
         .filter(Boolean)
         .join('\n'),
       note: confirm?.note,
       details: confirm?.messageDetails,
-      confirmLabel: session ? t('apps.local.updateStop') : (confirm?.confirmLabel ?? action.label),
+      confirmLabel: restart
+        ? t('apps.local.updateRestart')
+        : (confirm?.confirmLabel ?? action.label),
       cancelLabel: t('common.cancel'),
       confirmStyle: 'primary',
       theme: host.lastTheme
     }
   })
-  if (!accepted) return { state: 'cancelled' }
-  inst = await validate(session, action)
-  if (!('id' in inst)) return inst
-  if (session) {
-    const release = holdLocalSubmissions(id)
-    if (!release) return failed('apps.local.updateQueueBusy')
-    try {
-      const refusal = await queueRefusal(session)
-      if (refusal) return refusal
-      if (!stillVisible()) return failed('apps.local.updateRefused')
-      const changed = updateBlocked(id, session)
-      if (changed) return changed
-      await stopRunning(id, _onStop ?? undefined)
-      _onStop?.({ installationId: id })
-      if (await isPortListening(session.port)) return failed('apps.local.updateStillRunning')
-      inst = await validate(undefined, action)
-      if (!('id' in inst)) return inst
-    } finally {
-      release()
-    }
+  if (!accepted) {
+    restartOffers.delete(id)
+    return { state: 'cancelled' }
   }
-  const blockedBeforeUpdate = updateBlocked(id, undefined)
+  inst = await validate(action)
+  if (!('id' in inst)) return inst
+  const blockedBeforeUpdate = updateBlocked(id)
   if (blockedBeforeUpdate) return blockedBeforeUpdate
   const result = await dispatchSessionAction(
     { event, inst, installationId: id, actionData: action.data },
@@ -197,13 +245,8 @@ async function requestUpdate(
   )
   if (result.cancelled) return { state: 'cancelled' }
   if (!result.ok) return failed('apps.local.updateFailed')
-  if (minimum) {
-    const updated = await installations.get(id)
-    if (!updated || !runsOnThisComputer(updated)) return failed('apps.local.openUnknownBuild')
-    if (!meetsCatalogWorkflowMinimum(await installedVersion(updated), minimum))
-      return failed('apps.local.updateBelowMinimum', { version: minimum })
-  }
-  return { state: 'done' }
+  restartOffers.delete(id)
+  return finishUpdate(chosen, minimum, restart?.relaunch)
 }
 
 export async function updateLocal(

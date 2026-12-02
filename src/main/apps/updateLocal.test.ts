@@ -13,11 +13,13 @@ const mocks = vi.hoisted(() => ({
   dispatch: vi.fn(),
   current: vi.fn(),
   running: new Map<string, { port: number; proc: { pid: number }; sourceInstallationId: string }>(),
-  probeQueue: vi.fn(),
+  readRecord: vi.fn(),
   portListening: vi.fn(),
   stop: vi.fn(),
-  hold: vi.fn(),
-  release: vi.fn(),
+  captureRelaunch: vi.fn(),
+  relaunch: vi.fn(),
+  activeLaunch: vi.fn(),
+  otherLaunchSettled: vi.fn(),
   operations: new Set<string>()
 }))
 
@@ -25,8 +27,11 @@ vi.mock('../popups/systemModal', () => ({ openSystemModalAsync: mocks.confirm })
 vi.mock('../installations', () => ({ get: mocks.get }))
 vi.mock('../lib/i18n', () => ({ t: (key: string) => key }))
 vi.mock('./appPageView', () => ({ visibleAppHost: mocks.visibleHost, loadedAppPage: () => 'page' }))
-vi.mock('./localComfy', () => ({ holdLocalSubmissions: mocks.hold }))
-vi.mock('../lib/comfyProcessRecord', () => ({ probeQueue: mocks.probeQueue }))
+vi.mock('./localComfy', () => ({
+  captureRelaunchForUpdate: mocks.captureRelaunch,
+  otherLaunchSettled: mocks.otherLaunchSettled
+}))
+vi.mock('../lib/comfyProcessRecord', () => ({ readRecord: mocks.readRecord }))
 vi.mock('./localBuild', () => ({
   installedVersion: async (inst: InstallationRecord) => inst.version,
   runsOnThisComputer: (inst: InstallationRecord) =>
@@ -34,11 +39,10 @@ vi.mock('./localBuild', () => ({
 }))
 vi.mock('../lib/ipc/sessionActions', () => ({ dispatchSessionAction: mocks.dispatch }))
 vi.mock('../lib/ipc/shared', () => ({
-  _hasActiveLaunch: () => false,
+  _hasActiveLaunch: mocks.activeLaunch,
   _isStopping: () => false,
   _operationAborts: mocks.operations,
   _runningSessions: mocks.running,
-  _onStop: null,
   isPortListening: mocks.portListening,
   stopRunning: mocks.stop,
   sourceMap: {
@@ -66,7 +70,7 @@ const chosen: InstallationRecord = {
   status: 'installed',
   version: '0.40.0'
 }
-const active = { port: 8188, proc: { pid: 1234 }, sourceInstallationId: 'lab' }
+const active = { port: 8188, mode: 'console', proc: { pid: 1234 }, sourceInstallationId: 'lab' }
 const request = { build: 'lab', minVersion: '0.43.0' }
 const available = {
   id: 'update-comfyui',
@@ -85,8 +89,18 @@ function update(want: unknown = request) {
   return updateLocal(page, want, mocks.current)
 }
 
+async function stopForUpdate() {
+  mocks.running.set('lab', active)
+  expect(await update()).toEqual({ state: 'failed', error: 'apps.local.updateRequiresStop' })
+  expect(mocks.running.get('lab')).toBe(active)
+  mocks.running.delete('lab')
+  mocks.dispatch.mockClear()
+}
+
+let buildNumber = 0
 beforeEach(() => {
   vi.resetAllMocks()
+  chosen.createdAt = new Date(++buildNumber).toISOString()
   mocks.records.clear()
   mocks.records.set('studio', { ...chosen, id: 'studio', name: 'Studio', version: '0.44.0' })
   mocks.records.set('lab', { ...chosen })
@@ -95,9 +109,9 @@ beforeEach(() => {
   mocks.current.mockResolvedValue(true)
   mocks.confirm.mockResolvedValue(true)
   mocks.running.clear()
-  mocks.probeQueue.mockResolvedValue({ running: 0, pending: 0 })
   mocks.stop.mockImplementation(async (id) => mocks.running.delete(id))
-  mocks.hold.mockReturnValue(mocks.release)
+  mocks.captureRelaunch.mockReturnValue(mocks.relaunch)
+  mocks.relaunch.mockResolvedValue(true)
   mocks.portListening.mockResolvedValue(false)
   mocks.operations.clear()
   mocks.sections.mockReturnValue([
@@ -115,7 +129,8 @@ beforeEach(() => {
     }
   ])
   mocks.dispatch.mockImplementation(async ({ inst }, action) => {
-    if (action === 'update-comfyui') mocks.records.set(inst.id, { ...inst, version: '0.43.0' })
+    if (action === 'update-comfyui')
+      mocks.records.set(inst.id, { ...inst, version: '0.43.0', updateChannel: 'stable' })
     return { ok: true }
   })
 })
@@ -151,6 +166,7 @@ describe('updating an installation from an app', () => {
       ['lab', 'update-comfyui', { channel: 'stable' }, panel]
     ])
     expect(mocks.get.mock.calls.every(([id]) => id === 'lab')).toBe(true)
+    expect(mocks.relaunch).not.toHaveBeenCalled()
   })
 
   it('can apply a normal available update without a minimum', async () => {
@@ -209,20 +225,86 @@ describe('updating an installation from an app', () => {
     ])
   })
 
-  it('confirms before stopping only the same idle session and applies the available update', async () => {
-    mocks.running.set('lab', active)
+  it.each(['console', 'window'])(
+    'requires the user to stop a running %s build even when its queue is empty',
+    async (mode) => {
+      const session = { ...active, mode }
+      mocks.running.set('lab', session)
+      expect(await update()).toEqual({ state: 'failed', error: 'apps.local.updateRequiresStop' })
+      expect(mocks.running.get('lab')).toBe(session)
+      expect(mocks.confirm).not.toHaveBeenCalled()
+      expect(mocks.stop).not.toHaveBeenCalled()
+      expect(mocks.dispatch.mock.calls.map(([, action]) => action)).toEqual(['check-update'])
+    }
+  )
+
+  it('offers to restart the selected build once the person has stopped it', async () => {
+    await stopForUpdate()
     expect(await update()).toEqual({ state: 'done' })
-    expect(mocks.confirm.mock.calls[0]?.[0].spec.confirmLabel).toBe('apps.local.updateStop')
-    expect(mocks.probeQueue.mock.calls).toEqual([[8188], [8188]])
-    expect(mocks.stop).toHaveBeenCalledExactlyOnceWith('lab', undefined)
+    expect(mocks.confirm.mock.calls[0]?.[0].spec.confirmLabel).toBe('apps.local.updateRestart')
     expect(mocks.portListening).toHaveBeenCalledWith(8188)
-    expect(mocks.release).toHaveBeenCalledOnce()
-    expect(mocks.stop.mock.invocationCallOrder[0]).toBeGreaterThan(
-      mocks.confirm.mock.invocationCallOrder[0]!
-    )
-    expect(mocks.stop.mock.invocationCallOrder[0]).toBeLessThan(
-      mocks.dispatch.mock.invocationCallOrder[1]!
-    )
+    expect(mocks.relaunch).toHaveBeenCalledExactlyOnceWith(mocks.records.get('lab'))
+  })
+
+  it('drops the restart offer if a different session ran before retry', async () => {
+    await stopForUpdate()
+    mocks.records.set('lab', { ...chosen, lastLaunchedAt: 123 })
+    expect(await update()).toEqual({ state: 'done' })
+    expect(mocks.confirm.mock.calls[0]?.[0].spec.confirmLabel).toBe(available.confirm.confirmLabel)
+    expect(mocks.relaunch).not.toHaveBeenCalled()
+  })
+
+  it.each([{ ok: false }, { ok: false, cancelled: true }])(
+    'does not relaunch after an unsuccessful update %j',
+    async (result) => {
+      await stopForUpdate()
+      mocks.dispatch.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce(result)
+      expect((await update()).state).toBe(result.cancelled ? 'cancelled' : 'failed')
+      expect(mocks.relaunch).not.toHaveBeenCalled()
+    }
+  )
+
+  it('restores the running build even if the successful update falls short of the app minimum', async () => {
+    await stopForUpdate()
+    expect(await update({ ...request, minVersion: '0.45.0' })).toEqual({
+      state: 'failed',
+      error: 'apps.local.updateBelowMinimum'
+    })
+    expect(mocks.relaunch).toHaveBeenCalledExactlyOnceWith(mocks.records.get('lab'))
+  })
+
+  it('reports a restart failure separately from the successful update', async () => {
+    await stopForUpdate()
+    mocks.relaunch.mockResolvedValue(false)
+    expect(await update()).toEqual({ state: 'failed', error: 'apps.local.updateRestartFailed' })
+  })
+
+  it('waits for another launch racing the update and does not start a second process', async () => {
+    await stopForUpdate()
+    mocks.dispatch.mockResolvedValueOnce({ ok: true }).mockImplementationOnce(async () => {
+      mocks.activeLaunch.mockReturnValue(true)
+      return { ok: true }
+    })
+    mocks.otherLaunchSettled.mockImplementationOnce(async () => {
+      mocks.activeLaunch.mockReturnValue(false)
+      mocks.running.set('lab', { ...active, proc: { pid: 5678 } })
+    })
+    expect(await update({ build: 'lab' })).toEqual({ state: 'done' })
+    expect(mocks.otherLaunchSettled).toHaveBeenCalledExactlyOnceWith('lab')
+    expect(mocks.relaunch).not.toHaveBeenCalled()
+  })
+
+  it('does not restart a different installation that replaced the one being updated', async () => {
+    await stopForUpdate()
+    mocks.dispatch.mockResolvedValueOnce({ ok: true }).mockImplementationOnce(async () => {
+      mocks.records.set('lab', { ...chosen, installPath: '/other' })
+      return { ok: true }
+    })
+    expect(await update({ build: 'lab' })).toEqual({
+      state: 'failed',
+      error: 'apps.local.openUnknownBuild'
+    })
+    expect(mocks.relaunch).not.toHaveBeenCalled()
   })
 
   it('rechecks the minimum when the version changes during confirmation', async () => {
@@ -234,68 +316,38 @@ describe('updating an installation from an app', () => {
     expect(mocks.dispatch.mock.calls.map(([, action]) => action)).toEqual(['check-update'])
   })
 
-  it('keeps an idle build running when the user cancels or its channel has no update', async () => {
-    mocks.running.set('lab', active)
-    mocks.confirm.mockResolvedValueOnce(false)
-    expect(await update()).toEqual({ state: 'cancelled' })
-    mocks.sections.mockReturnValue([{ actions: [check] }])
-    expect(await update()).toMatchObject({ state: 'failed' })
-    expect(mocks.stop).not.toHaveBeenCalled()
-  })
-
-  it.each([
-    [{ running: 1, pending: 0 }, 'apps.local.updateQueueBusy'],
-    [{ running: 0, pending: 1 }, 'apps.local.updateQueueBusy'],
-    [null, 'apps.local.updateQueueUnknown'],
-    ['not_queue', 'apps.local.updateQueueUnknown']
-  ])('leaves the session alone when its queue answers %j', async (queue, error) => {
-    mocks.running.set('lab', active)
-    mocks.probeQueue.mockResolvedValue(queue)
-    expect(await update()).toEqual({ state: 'failed', error })
-    expect(mocks.stop).not.toHaveBeenCalled()
-    expect(mocks.confirm).not.toHaveBeenCalled()
-  })
-
-  it('protects a run queued after confirmation and releases the submission hold', async () => {
-    mocks.running.set('lab', active)
-    mocks.probeQueue
-      .mockResolvedValueOnce({ running: 0, pending: 0 })
-      .mockResolvedValueOnce({ running: 0, pending: 1 })
-    expect(await update()).toMatchObject({ state: 'failed', error: 'apps.local.updateQueueBusy' })
-    expect(mocks.stop).not.toHaveBeenCalled()
-    expect(mocks.release).toHaveBeenCalledOnce()
-  })
-
-  it('keeps a session that replaced the original during the final queue check running', async () => {
-    mocks.running.set('lab', active)
-    mocks.probeQueue
-      .mockResolvedValueOnce({ running: 0, pending: 0 })
-      .mockImplementationOnce(async () => {
-        mocks.running.set('lab', { ...active })
-        return { running: 0, pending: 0 }
-      })
-    expect(await update()).toMatchObject({
-      state: 'failed',
-      error: 'apps.local.updateSessionChanged'
-    })
-    expect(mocks.stop).not.toHaveBeenCalled()
-  })
-
-  it('does not stop a session while an app is submitting a prompt', async () => {
-    mocks.running.set('lab', active)
-    mocks.hold.mockReturnValue(null)
-    expect(await update()).toMatchObject({ state: 'failed', error: 'apps.local.updateQueueBusy' })
-    expect(mocks.stop).not.toHaveBeenCalled()
-  })
-
-  it('does not update when the original port is still listening after stop', async () => {
-    mocks.running.set('lab', active)
+  it('asks for a retry while the old port is still in use, including after the session was forgotten', async () => {
+    await stopForUpdate()
     mocks.portListening.mockResolvedValue(true)
-    expect(await update()).toMatchObject({
-      state: 'failed',
-      error: 'apps.local.updateStillRunning'
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(await update()).toEqual({ state: 'failed', error: 'apps.local.updateStillRunning' })
+    }
+    expect(mocks.confirm).not.toHaveBeenCalled()
+    expect(mocks.dispatch).not.toHaveBeenCalled()
+    mocks.portListening.mockResolvedValue(false)
+    expect(await update()).toEqual({ state: 'done' })
+  })
+
+  it('checks the recorded process port again after confirmation even on a fresh update request', async () => {
+    mocks.readRecord.mockImplementation((id) =>
+      id === 'lab' ? { installationId: 'lab', installPath: chosen.installPath, port: 8191 } : null
+    )
+    mocks.confirm.mockImplementationOnce(async () => {
+      mocks.portListening.mockResolvedValue(true)
+      return true
     })
-    expect(mocks.dispatch).toHaveBeenCalledTimes(1)
+    expect(await update()).toEqual({ state: 'failed', error: 'apps.local.updateStillRunning' })
+    expect(mocks.portListening).toHaveBeenCalledWith(8191)
+    expect(mocks.dispatch.mock.calls.map(([, action]) => action)).toEqual(['check-update'])
+  })
+
+  it('allows a stopped build to update after another Desktop build took its old port', async () => {
+    await stopForUpdate()
+    mocks.running.set('studio', { ...active, sourceInstallationId: 'studio' })
+    mocks.portListening.mockResolvedValue(true)
+    expect(await update()).toEqual({ state: 'done' })
+    expect(mocks.portListening).not.toHaveBeenCalled()
+    expect(mocks.stop).not.toHaveBeenCalled()
   })
 
   it('leaves both performance-test and normal sessions on the target build alone', async () => {
@@ -340,7 +392,6 @@ describe('updating an installation from an app', () => {
   })
 
   it('asks for a new review if the offered version changes while the dialog is open', async () => {
-    mocks.running.set('lab', active)
     mocks.confirm.mockImplementationOnce(async () => {
       mocks.sections.mockReturnValue([{ actions: [check, { ...available, data: { version: 9 } }] }])
       return true

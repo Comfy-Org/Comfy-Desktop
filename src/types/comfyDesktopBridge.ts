@@ -392,7 +392,8 @@ export interface ComfyDesktopHostedLocalBridge {
   startLocal(want?: ComfyDesktopLocalRequirements): Promise<ComfyDesktopLocalComfy>
   /**
    * Asks for native confirmation and updates the named build using its configured
-   * source. A running build can be stopped for the update when its queue is empty.
+   * source. The build must be stopped. If it is running, Desktop asks the person
+   * to stop it in Manage and offers to restart it when they retry the update.
    * With a minimum, resolves as done once the installed
    * ComfyUI satisfies it. Without one, requests the available update.
    * Absent on Desktop builds that predate it.

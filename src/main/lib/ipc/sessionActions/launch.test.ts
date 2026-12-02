@@ -499,11 +499,14 @@ describe('desktopFeatureFlags', () => {
 })
 
 describe('_resolveLaunchMode', () => {
-  it('allows a launch-scoped console override without changing the installation', () => {
-    const installation = { ...installOf('standalone'), launchMode: 'window' }
+  it.each([
+    ['window', 'console'],
+    ['console', 'window']
+  ])('overrides %s with %s for one launch', (configured, override) => {
+    const installation = { ...installOf('standalone'), launchMode: configured }
 
-    expect(_resolveLaunchMode(installation, { launchModeOverride: 'console' })).toBe('console')
-    expect(installation.launchMode).toBe('window')
+    expect(_resolveLaunchMode(installation, { launchModeOverride: override })).toBe(override)
+    expect(installation.launchMode).toBe(configured)
   })
 
   it('uses the persisted mode for unsupported overrides', () => {

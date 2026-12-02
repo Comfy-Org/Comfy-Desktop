@@ -492,18 +492,6 @@ describe('a run from an app page', () => {
     await localState(WANT)
   })
 
-  it('admits either an update queue check or prompt submissions for the same build', async () => {
-    const first = post('/prompt', { prompt: {} })
-    const second = post('/prompt', { prompt: {} })
-    expect(local.holdLocalSubmissions(STUDIO)).toBeNull()
-    await Promise.all([first, second])
-    const release = local.holdLocalSubmissions(STUDIO)
-    expect(release).not.toBeNull()
-    await expect(post('/prompt', { prompt: {} })).rejects.toThrow('apps.local.updateBusy')
-    release!()
-    expect((await post('/prompt', { prompt: {} })).status).toBe(200)
-  })
-
   it("keeps ComfyUI's queue number, so a build names the app really ahead of a run", async () => {
     const send = (appId: string) =>
       local.localFetch(
@@ -1517,6 +1505,53 @@ describe('a ComfyUI that Desktop started for apps', () => {
     await local.stopBuildsRunningForAppsOnly()
 
     expect(stopped).toEqual([])
+  })
+})
+
+describe('restarting a build after an app update', () => {
+  it.each([false, true])(
+    'restores the background build and its keep-running setting (%s)',
+    async (keepRunning) => {
+      const inst = build() as unknown as InstallationRecord
+      startsWhenLaunched()
+      if (keepRunning) await local.startWithDesktop(inst)
+      else await startLocal(WANT)
+      const relaunch = local.captureRelaunchForUpdate(STUDIO, 'console')
+      mocks.sessions.delete(STUDIO)
+      sessionLifecycleEvents.emit('changed')
+
+      expect(await relaunch(inst)).toBe(true)
+      expect(launches[1]).toMatchObject({
+        installationId: STUDIO,
+        actionData: { launchModeOverride: 'console', autoPortOnConflict: true }
+      })
+      expect(local.isRunningForAppsOnly(STUDIO)).toBe(true)
+      await vi.advanceTimersByTimeAsync(LOCAL_IDLE_STOP_MS)
+      expect(stopped).toEqual(keepRunning ? [] : [STUDIO])
+    }
+  )
+
+  it('keeps a previously closed build window closed and available to reopen', async () => {
+    startsWhenLaunched()
+    mocks.sessions.set(STUDIO, { port: PORT, mode: 'window' })
+    const relaunch = local.captureRelaunchForUpdate(STUDIO, 'window')
+    mocks.sessions.delete(STUDIO)
+
+    expect(await relaunch(build() as unknown as InstallationRecord)).toBe(true)
+    expect(launches[0]).toMatchObject({ actionData: { launchModeOverride: 'console' } })
+    expect(local.runsWithItsWindowClosed(STUDIO)).toBe(true)
+  })
+
+  it('restores an open window for a build first launched in the background', async () => {
+    startsWhenLaunched()
+    await startLocal(WANT)
+    mocks.windows.set(STUDIO, { window: {} })
+    const relaunch = local.captureRelaunchForUpdate(STUDIO, 'console')
+    mocks.sessions.delete(STUDIO)
+    sessionLifecycleEvents.emit('changed')
+
+    expect(await relaunch(build() as unknown as InstallationRecord)).toBe(true)
+    expect(launches[1]).toMatchObject({ actionData: { launchModeOverride: 'window' } })
   })
 })
 

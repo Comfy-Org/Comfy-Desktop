@@ -749,7 +749,8 @@ export function _resolveLaunchMode(
   inst: InstallationRecord,
   actionData?: Record<string, unknown>
 ): string {
-  if (actionData?.launchModeOverride === 'console') return 'console'
+  const override = actionData?.launchModeOverride
+  if (override === 'console' || override === 'window') return override
   return (inst.launchMode as string | undefined) || 'window'
 }
 
