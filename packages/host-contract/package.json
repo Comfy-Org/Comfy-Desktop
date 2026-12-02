@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "The window.api contract between Comfy Desktop and the pre-comfyui shell: types, relay messages, shared helpers and the API version.",
+  "description": "Desktop-owned types and shared helpers for the window.api renderer contract.",
   "files": [
     "src"
   ],

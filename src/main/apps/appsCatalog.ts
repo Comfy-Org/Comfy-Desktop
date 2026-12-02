@@ -2,7 +2,11 @@ import { app as electronApp, net, session } from 'electron'
 import path from 'path'
 
 import { stillsOf } from '@comfyorg/desktop-host-contract/src/shared/appStills'
-import { APP_ID_PATTERN, isAppsListUrl, isInAppsScope } from '@comfyorg/desktop-host-contract/src/shared/appsLocation'
+import {
+  APP_ID_PATTERN,
+  isAppsListUrl,
+  isInAppsScope
+} from '@comfyorg/desktop-host-contract/src/shared/appsLocation'
 import type { AppsLocation } from '@comfyorg/desktop-host-contract/src/shared/appsLocation'
 import type { AppCard, AppCover } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { badgesFrom } from '../catalog/badges'

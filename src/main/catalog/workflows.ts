@@ -7,7 +7,11 @@ import { getAvailableLocales } from '../lib/i18n'
 import { cacheDir } from '../lib/paths'
 import { readFileSafeAsync, writeFileSafeAsync } from '../lib/safe-file'
 import { isTrustedCloudUrl } from '../lib/trustedCloudUrl'
-import type { CatalogWorkflow, CatalogWorkflowLicense, CatalogWorkflowMedia } from '@comfyorg/desktop-host-contract/src/types/ipc'
+import type {
+  CatalogWorkflow,
+  CatalogWorkflowLicense,
+  CatalogWorkflowMedia
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { badgesFrom } from './badges'
 
 // eslint-disable-next-line desktop/product-link-utm

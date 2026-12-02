@@ -1,7 +1,10 @@
 import { stillsOf } from '@comfyorg/desktop-host-contract/src/shared/appStills'
 import { noAppTags, parseAppTags } from '@comfyorg/desktop-host-contract/src/shared/appTags'
 import type { AppTags } from '@comfyorg/desktop-host-contract/src/shared/appTags'
-import { APP_ID_PATTERN, isInAppsScope } from '@comfyorg/desktop-host-contract/src/shared/appsLocation'
+import {
+  APP_ID_PATTERN,
+  isInAppsScope
+} from '@comfyorg/desktop-host-contract/src/shared/appsLocation'
 import type { AppsLocation } from '@comfyorg/desktop-host-contract/src/shared/appsLocation'
 import type {
   HiddenAppCard,
