@@ -1036,7 +1036,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     nativeTheme.themeSource = 'dark'
     pruneCrashDumps()
     console.info(
-      `App started v${APP_VERSION} pid=${process.pid} platform=${process.platform} crashDumps=${app.getPath('crashDumps')}`
+      `App started v${APP_VERSION} electron=${process.versions.electron} pid=${process.pid} platform=${process.platform} crashDumps=${app.getPath('crashDumps')}`
     )
 
     if (process.env['E2E'] === '1') {
