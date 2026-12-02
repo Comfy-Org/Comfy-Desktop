@@ -18,6 +18,7 @@ export const TID = {
   modalPromptInput: 'modal-prompt-input',
   baseAlertAction: 'base-alert-action',
   baseAlertCancel: 'base-alert-cancel',
+  baseAlertCloseIcon: 'base-alert-close-icon',
   restoreDiffPending: 'restore-diff-pending',
   basePromptInput: 'base-prompt-input',
   basePromptAction: 'base-prompt-action',

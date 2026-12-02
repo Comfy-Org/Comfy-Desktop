@@ -31,7 +31,7 @@ Comfy Desktop is the official desktop application for **ComfyUI**, the node-base
 - 📦 **Isolated, GPU-ready environments** — each install ships a relocatable Python with PyTorch and GPU wheels prebuilt. No pip/uv failures, no CUDA roulette at install time.
 - 🔄 **One-click updates** — update ComfyUI (and custom nodes) to the latest version in place. No terminal, no git, no re-downloading the multi-gigabyte environment.
 - 📸 **Snapshots & rollback** — back up an install and restore it if an update or a custom node breaks something.
-- 📥 **Bring your existing setup** — adopt and migrate existing ComfyUI installations (portable, git, or a previous desktop install) in place.
+- 📥 **Bring your existing setup** — migrate a portable ComfyUI or a previous desktop install into a new standalone install, or track a git clone and run it as it is.
 - 🖥️ **Cross-platform** — Windows, macOS, and Linux.
 - ⬆️ **Built-in auto-updates** — the app keeps itself current.
 - 🛠️ **Works without system Git** — bundles a tiny Python + `pygit2` bootstrap so clones work on a clean machine.
