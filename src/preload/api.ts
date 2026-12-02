@@ -13,7 +13,7 @@ import type {
   AdoptPromptRequest
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
-export function buildElectronApi(): ElectronApi {
+export function buildElectronApi(): ElectronApi & { getElectronVersion: () => Promise<string> } {
   return {
     platform: process.platform,
 
@@ -314,6 +314,7 @@ export function buildElectronApi(): ElectronApi {
 
     getResolvedTheme: () => ipcRenderer.invoke('get-resolved-theme'),
 
+    getElectronVersion: () => ipcRenderer.invoke('get-electron-version'),
     getAppVersion: () => ipcRenderer.invoke('get-app-version'),
     getStableTags: (): Promise<string[]> => ipcRenderer.invoke('get-stable-tags'),
     getCloudUserTier: () => ipcRenderer.invoke('get-cloud-user-tier'),

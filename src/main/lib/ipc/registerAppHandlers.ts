@@ -79,6 +79,8 @@ import {
 export function registerAppHandlers(): void {
   const benchmarksDir = defaultBenchmarksDir()
 
+  ipcMain.handle('get-electron-version', () => `Electron ${process.versions.electron}`)
+
   ipcMain.handle('get-app-version', () => getAppVersion())
 
   ipcMain.handle('get-stable-tags', () => getStableTags())
