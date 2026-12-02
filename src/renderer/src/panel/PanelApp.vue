@@ -40,14 +40,14 @@ import { useReturnToDashboardConfirm } from '../composables/useReturnToDashboard
 import { useSendFeedback } from '../composables/useSendFeedback'
 import { emitTelemetryAction } from '../lib/telemetry'
 import { useDeepLinkRouter } from '../composables/useDeepLinkRouter'
-import { useInstallContextMenu } from '../composables/useInstallContextMenu'
+import { useInstallContextMenu, type ManageOpenOptions } from '../composables/useInstallContextMenu'
 import { useActionGuard } from '../composables/useActionGuard'
 import { registerMigrateTakeover } from '../composables/useMigrateAction'
 import { isFlowPanel, isValidPanel, usePanelOverlays } from './usePanelOverlays'
 import { useChooserHandoff } from './useChooserHandoff'
 import { useFirstUseChain } from './useFirstUseChain'
 import { bindE2EPanelHooks } from './e2eRendererHooks'
-import { resolvePickerTab } from '../lib/pickerTabs'
+import { resolvePickerTab, type PickerTab } from '../lib/pickerTabs'
 import { useAppLocale, windowApiLocaleSource } from '../lib/useAppLocale'
 import {
   SUCCESS_ACTION_GO_DASHBOARD,
@@ -236,7 +236,22 @@ const buildDetailsInstall = computed(() => {
   return inst && isInstallationInWorkspace(inst, dashboardScope.selectedWorkspaceId) ? inst : null
 })
 
-function openBuildDetails(inst: Installation): void {
+const buildDetailsRequest = ref<{
+  initialTab: PickerTab
+  autoAction: string | null
+  nonce: number
+}>({
+  initialTab: 'update',
+  autoAction: null,
+  nonce: 0
+})
+
+function openBuildDetails(inst: Installation, opts?: ManageOpenOptions): void {
+  buildDetailsRequest.value = {
+    initialTab: resolvePickerTab(opts?.initialTab, 'update'),
+    autoAction: opts?.autoAction ?? null,
+    nonce: buildDetailsRequest.value.nonce + 1
+  }
   buildDetailsId.value = inst.id
 }
 
@@ -255,14 +270,14 @@ const sidebarBuildId = computed(() =>
     : null
 )
 
-async function openBuildFromSidebar(inst: Installation): Promise<void> {
+async function openBuildFromSidebar(inst: Installation, opts?: ManageOpenOptions): Promise<void> {
   dashboardHomePage.value = 'chooser'
   if (activePanel.value !== 'chooser') {
     window.api.navigatePanel('chooser')
     await switchPanel('chooser', 'sidebar')
     await nextTick()
   }
-  openBuildDetails(inst)
+  openBuildDetails(inst, opts)
 }
 
 const NEW_BUILD_REFRESH_DELAYS_MS = [0, 1000, 3000]
@@ -593,6 +608,10 @@ const { confirmReturnToDashboard } = useReturnToDashboardConfirm()
 const { triggerAction: triggerInstallAction, viewError: viewBuildError } = useInstallContextMenu({
   onStartAgain: (inst) => launchFromBuildDetails(inst),
   onManage: (inst, manageOpts) => {
+    if (!installationId) {
+      void openBuildFromSidebar(inst, manageOpts)
+      return
+    }
     const autoAction = manageOpts?.autoAction ?? null
     const initialTab = manageOpts?.initialTab
     if (initialTab === undefined && autoAction === null) {
@@ -859,6 +878,9 @@ onUnmounted(() => {
             <BuildDetailsView
               v-else-if="buildDetailsInstall"
               :installation="buildDetailsInstall"
+              :initial-tab="buildDetailsRequest.initialTab"
+              :auto-action="buildDetailsRequest.autoAction"
+              :auto-action-nonce="buildDetailsRequest.nonce"
               @back="closeBuildDetails"
               @launch="launchFromBuildDetails"
               @show-progress="handleShowProgress"

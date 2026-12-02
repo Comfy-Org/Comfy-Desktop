@@ -20,6 +20,7 @@ import {
   useBuildProgress
 } from '../composables/useBuildProgress'
 import { installTypeMetaForInstall } from '../lib/installTypeIcon'
+import type { PickerTab } from '../lib/pickerTabs'
 import { joinDistinctFacts } from '../lib/formatting'
 import { useProgressStore } from '../stores/progressStore'
 import { useSessionStore } from '../stores/sessionStore'
@@ -28,8 +29,16 @@ import type { Installation, ShowProgressOpts } from '../types/ipc'
 const ACTIONS_ID = 'build-details-actions'
 const TITLE_ID = 'build-details-title'
 
-const { installation } = defineProps<{
+const {
+  installation,
+  initialTab = 'update',
+  autoAction = null,
+  autoActionNonce = 0
+} = defineProps<{
   installation: Installation
+  initialTab?: PickerTab
+  autoAction?: string | null
+  autoActionNonce?: number
 }>()
 
 const emit = defineEmits<{
@@ -242,6 +251,9 @@ onUnmounted(() => unsubscribeSettings?.())
         />
         <ComfyUISettingsContent
           :installation="installation"
+          :initial-tab="initialTab"
+          :auto-action="autoAction"
+          :auto-action-nonce="autoActionNonce"
           :global-settings-snapshot="storage"
           :page-actions-target="`#${ACTIONS_ID}`"
           :page-title-target="`#${TITLE_ID}`"

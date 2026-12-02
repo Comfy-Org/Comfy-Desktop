@@ -694,6 +694,23 @@ describe('Build menu', () => {
     expect(hint()).toBe('Click to start')
   })
 
+  it('renames on the build page, not in the old build popup', async () => {
+    const openInstancePicker = vi.fn()
+    Object.assign(window.api, { openInstancePicker })
+    const tile = await mountTile('ready')
+
+    await tile.get('[data-testid="home-build-more"]').trigger('click')
+    await shownMenu()
+    document.querySelector<HTMLElement>('[data-testid="build-menu-rename"]')!.click()
+    await flushPromises()
+
+    expect(host.openDetails).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: BUILD.id }),
+      { autoAction: 'rename' }
+    )
+    expect(openInstancePicker).not.toHaveBeenCalled()
+  })
+
   it('opens the running build its ComfyUI log window from View logs, not the shell', async () => {
     const openLogsWindow = vi.fn(async () => {})
     const openInstancePicker = vi.fn()
