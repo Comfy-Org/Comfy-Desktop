@@ -492,6 +492,18 @@ describe('a run from an app page', () => {
     await localState(WANT)
   })
 
+  it('admits either an update queue check or prompt submissions for the same build', async () => {
+    const first = post('/prompt', { prompt: {} })
+    const second = post('/prompt', { prompt: {} })
+    expect(local.holdLocalSubmissions(STUDIO)).toBeNull()
+    await Promise.all([first, second])
+    const release = local.holdLocalSubmissions(STUDIO)
+    expect(release).not.toBeNull()
+    await expect(post('/prompt', { prompt: {} })).rejects.toThrow('apps.local.updateBusy')
+    release!()
+    expect((await post('/prompt', { prompt: {} })).status).toBe(200)
+  })
+
   it("keeps ComfyUI's queue number, so a build names the app really ahead of a run", async () => {
     const send = (appId: string) =>
       local.localFetch(

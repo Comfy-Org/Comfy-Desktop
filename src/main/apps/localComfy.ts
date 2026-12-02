@@ -130,6 +130,8 @@ const targetByPage = new WeakMap<WebContents, Target>()
 const downloadsByPage = new WeakMap<WebContents, PageDownload[]>()
 const pageSends = new WeakMap<WebContents, ComfyDesktopLocalEvent[]>()
 const relayByBuild = new Map<string, LocalRelay>()
+const heldSubmissions = new Set<string>()
+const submissions = new Map<string, number>()
 const startedHere = new Set<string>()
 const keptRunning = new Set<string>()
 const launches = new Map<string, Promise<ActionResult>>()
@@ -616,6 +618,14 @@ function uploadForm(call: Extract<LocalCall, { kind: 'upload' }>): FormData {
   return form
 }
 
+export function holdLocalSubmissions(buildId: string): (() => void) | null {
+  if (submissions.has(buildId) || heldSubmissions.has(buildId)) return null
+  heldSubmissions.add(buildId)
+  return () => {
+    heldSubmissions.delete(buildId)
+  }
+}
+
 async function sendRun(
   buildId: string,
   port: number,
@@ -624,19 +634,27 @@ async function sendRun(
   appId: string | null,
   pageTest: PageTestGroup | null
 ): Promise<ComfyDesktopLocalAnswer> {
-  await relay.whenOpen(RELAY_READY_MS)
-  const submittedAt = Date.now()
-  const answer = await forward(port, '/prompt', {
-    method: 'POST',
-    json: { prompt: call.prompt, client_id: relay.clientId, extra_data: call.extraData }
-  })
-  const started = parsed(answer)
-  if (isRecord(started) && typeof started['prompt_id'] === 'string') {
-    rememberBounded(ownRuns, started['prompt_id'], buildId, MAX_RUNS_REMEMBERED)
-    const queueNumber = typeof started['number'] === 'number' ? started['number'] : undefined
-    runAccepted(started['prompt_id'], buildId, appId, submittedAt, queueNumber, pageTest)
+  if (heldSubmissions.has(buildId)) throw new Error(i18n.t('apps.local.updateBusy'))
+  submissions.set(buildId, (submissions.get(buildId) ?? 0) + 1)
+  try {
+    await relay.whenOpen(RELAY_READY_MS)
+    const submittedAt = Date.now()
+    const answer = await forward(port, '/prompt', {
+      method: 'POST',
+      json: { prompt: call.prompt, client_id: relay.clientId, extra_data: call.extraData }
+    })
+    const started = parsed(answer)
+    if (isRecord(started) && typeof started['prompt_id'] === 'string') {
+      rememberBounded(ownRuns, started['prompt_id'], buildId, MAX_RUNS_REMEMBERED)
+      const queueNumber = typeof started['number'] === 'number' ? started['number'] : undefined
+      runAccepted(started['prompt_id'], buildId, appId, submittedAt, queueNumber, pageTest)
+    }
+    return answer
+  } finally {
+    const remaining = submissions.get(buildId)! - 1
+    if (remaining) submissions.set(buildId, remaining)
+    else submissions.delete(buildId)
   }
-  return answer
 }
 
 function settleLater(

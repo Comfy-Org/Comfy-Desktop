@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -5,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
 import { launchApp, type AppContext } from './launchApp'
-import { waitForWebContents, WebContentsPage } from './support/cdpPages'
+import { systemModalPage, waitForWebContents, WebContentsPage } from './support/cdpPages'
 import { pacedForVideo } from './support/videoRecording'
 import { getRunningSessionSnapshot } from './support/devHooks'
 import {
@@ -18,6 +19,7 @@ import { reserveFreePort, writeFakeComfyInstall } from './support/fakeComfyInsta
 
 const BUILD_ID = 'inst-apps-local'
 const BUILD_NAME = 'Apps Test Build'
+const UPDATE_ID = 'inst-apps-update'
 const SIDEBAR_APPS = '[data-testid="app-sidebar-apps"]'
 const CUTOUT_CARD = '[data-testid="app-card-remove-background"]'
 const CUTOUT_PAGE = '/apps/remove-background/desktop.html'
@@ -155,6 +157,7 @@ let site: FakeAppsSite
 let ctx: AppContext
 let profileDir = ''
 let installPath = ''
+let updateRoot = ''
 let comfyPort = 0
 let inheritedAppsUrl: string | undefined
 
@@ -187,6 +190,36 @@ test.beforeAll(async () => {
     path.join(installPath, 'ComfyUI', 'comfyui_version.py'),
     '__version__ = "0.42.1"\n'
   )
+  updateRoot = await mkdtemp(path.join(os.tmpdir(), 'comfy-apps-update-'))
+  const upstream = path.join(updateRoot, 'upstream')
+  const clone = path.join(updateRoot, 'clone')
+  execFileSync('git', ['init', '--quiet', upstream])
+  const publish = async (version: string): Promise<void> => {
+    await writeFile(path.join(upstream, 'comfyui_version.py'), `__version__ = "${version}"\n`)
+    execFileSync('git', ['add', '.'], { cwd: upstream })
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=Fixture',
+        '-c',
+        'user.email=fixture@example.invalid',
+        '-c',
+        'commit.gpgsign=false',
+        'commit',
+        '--quiet',
+        '-m',
+        version
+      ],
+      { cwd: upstream }
+    )
+  }
+  await writeFile(path.join(upstream, 'main.py'), '')
+  await publish('0.40.0')
+  execFileSync('git', ['clone', '--quiet', upstream, clone])
+  await publish('0.40.1')
+  const updatePort = await reserveFreePort()
+  await writeFakeComfyInstall({ installPath: clone, port: updatePort })
   ctx = await launchApp(
     {
       profileDir,
@@ -201,6 +234,16 @@ test.beforeAll(async () => {
           status: 'installed',
           launchArgs: `--port ${comfyPort}`,
           seen: true
+        },
+        {
+          id: UPDATE_ID,
+          name: 'Update Test Build',
+          sourceId: 'git',
+          installPath: clone,
+          venvPath: path.join(clone, 'venv'),
+          launchArgs: `--port ${updatePort}`,
+          status: 'installed',
+          seen: true
         }
       ]
     },
@@ -210,10 +253,12 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   await ctx?.panel.evaluate(`window.api.stopComfyUI(${JSON.stringify(BUILD_ID)})`).catch(() => {})
+  await ctx?.panel.evaluate(`window.api.stopComfyUI(${JSON.stringify(UPDATE_ID)})`).catch(() => {})
   await ctx?.cleanup()
   await site?.stop()
   if (profileDir) await rm(profileDir, { recursive: true, force: true })
   if (installPath) await rm(installPath, { recursive: true, force: true })
+  if (updateRoot) await rm(updateRoot, { recursive: true, force: true })
   if (inheritedAppsUrl === undefined) delete process.env['COMFY_APPS_URL']
   else process.env['COMFY_APPS_URL'] = inheritedAppsUrl
 })
@@ -229,6 +274,39 @@ test('An app page is offered the build on this computer, stopped, by name and ve
     .poll(() => appPage().textOf('#local'), LONG_WAIT)
     .toBe(`stopped | ${BUILD_NAME} | 0.42.1`)
   expect(await getRunningSessionSnapshot(ctx.app, BUILD_ID)).toBeNull()
+})
+
+test('The hosted page updates only the selected local build through Desktop @linux @macos', async () => {
+  const ask = `window.comfyDesktopLocal.updateLocal({ build: ${JSON.stringify(UPDATE_ID)}, minVersion: '0.40.1' })`
+  const versions = (): Promise<Record<string, string>> =>
+    appPage().evaluate(
+      'window.comfyDesktopLocal.localBuilds().then(builds => Object.fromEntries(builds.map(build => [build.id, build.version])))'
+    )
+  const modal = systemModalPage(ctx.app)
+  const confirm = '[data-testid="base-alert-action"]'
+  async function respondToUpdate(button: string): Promise<unknown> {
+    const result = appPage().evaluate(ask)
+    await waitForWebContents(ctx.app, 'comfySystemModal.html')
+    await modal.waitForVisible(confirm)
+    expect(await modal.textOf('[role="alertdialog"]')).toContain('Update Test Build')
+    expect(await modal.textOf(confirm)).toBe('Stop and update')
+    expect(await modal.click(button)).toBe(true)
+    return result
+  }
+
+  const started = await ctx.panel.evaluate<{ ok: boolean }>(
+    `window.api.runAction(${JSON.stringify(UPDATE_ID)}, 'launch', { launchModeOverride: 'console' })`
+  )
+  expect(started.ok).toBe(true)
+  expect(await respondToUpdate('[data-testid="base-alert-close-icon"]')).toEqual({
+    state: 'cancelled'
+  })
+  expect(await versions()).toEqual({ [BUILD_ID]: '0.42.1', [UPDATE_ID]: '0.40.0' })
+
+  expect(await getRunningSessionSnapshot(ctx.app, UPDATE_ID)).not.toBeNull()
+  expect(await respondToUpdate(confirm)).toEqual({ state: 'done' })
+  expect(await versions()).toEqual({ [BUILD_ID]: '0.42.1', [UPDATE_ID]: '0.40.1' })
+  expect(await getRunningSessionSnapshot(ctx.app, UPDATE_ID)).toBeNull()
 })
 
 test('Starting from the page runs that build with no ComfyUI window @linux @macos', async () => {

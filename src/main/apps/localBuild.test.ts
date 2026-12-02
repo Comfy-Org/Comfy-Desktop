@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   installing: new Set<string>(),
   ownModels: new Set<string>(),
   operations: new Map<string, unknown>(),
+  getStatusTag: vi.fn(),
   versionFiles: new Map<string, string>()
 }))
 
@@ -37,7 +38,7 @@ vi.mock('../lib/ipc/shared', () => ({
   _operationAborts: mocks.operations,
   _runningSessions: mocks.sessions,
   sourceMap: {
-    standalone: { category: 'local' },
+    standalone: { category: 'local', getStatusTag: mocks.getStatusTag },
     portable: { category: 'local' },
     desktop: { category: 'local' },
     cloud: { category: 'cloud' },
@@ -87,6 +88,7 @@ function build(over: Partial<LocalBuild> = {}): LocalBuild {
 }
 
 beforeEach(() => {
+  mocks.getStatusTag.mockReset()
   mocks.records = []
   mocks.sessions.clear()
   mocks.launching.clear()
@@ -112,6 +114,14 @@ describe('the ComfyUI version a page asks for', () => {
 })
 
 describe('the builds on this computer an app can run on', () => {
+  it('includes the update version from the build source’s cached status', async () => {
+    mocks.records = [record()]
+    mocks.getStatusTag.mockReturnValueOnce({ style: 'update', version: 'v0.43.0' })
+    expect((await usableLocalBuilds())[0]).toHaveProperty('updateVersion', 'v0.43.0')
+    mocks.getStatusTag.mockReturnValueOnce({ style: 'migrate', version: 'v0.43.0' })
+    expect((await usableLocalBuilds())[0]).not.toHaveProperty('updateVersion')
+  })
+
   it('are the installed local builds, each with its version and whether it is running', async () => {
     mocks.records = [record(), record({ id: 'lab', name: 'Lab', installPath: '/builds/lab' })]
     mocks.sessions.set('lab', { port: 8190 })

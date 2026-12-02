@@ -18,6 +18,7 @@ export interface LocalBuild {
   id: string
   name: string
   version: string | null
+  updateVersion?: string
   port: number | null
   starting: boolean
   lastLaunchedAt: number
@@ -48,7 +49,7 @@ async function versionOnDisk(inst: InstallationRecord): Promise<string | null> {
   return text === null ? null : releaseVersion(VERSION_LINE.exec(text)?.[1])
 }
 
-async function installedVersion(inst: InstallationRecord): Promise<string | null> {
+export async function installedVersion(inst: InstallationRecord): Promise<string | null> {
   return (await versionOnDisk(inst)) ?? coreVerifiedSemver(inst) ?? coreSemver(inst)
 }
 
@@ -67,7 +68,7 @@ function isLocalBuild(inst: InstallationRecord): boolean {
   )
 }
 
-function runsOnThisComputer(inst: InstallationRecord): boolean {
+export function runsOnThisComputer(inst: InstallationRecord): boolean {
   return isLocalBuild(inst) && inst.status === 'installed'
 }
 
@@ -81,8 +82,10 @@ function isBeingChanged(installationId: string): boolean {
 }
 
 async function describeBuild(inst: InstallationRecord): Promise<LocalBuild> {
+  const tag = sourceMap[inst.sourceId]?.getStatusTag?.(inst)
   return {
     id: inst.id,
+    ...(tag?.style === 'update' && tag.version ? { updateVersion: tag.version } : {}),
     name: inst.name,
     version: await installedVersion(inst),
     port: runningPortOf(inst.id),

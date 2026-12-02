@@ -3409,6 +3409,16 @@ describe('Performance Test guardrail', () => {
   const other = { sessionId: 'guard-other', name: 'Other Install' }
   const otherPerf = { sessionId: 'performance-test:guard-other', name: 'Other Install' }
 
+  it('refuses to start a performance session while its installation is being updated', async () => {
+    _operationAborts.set('guard-bench', new AbortController())
+    try {
+      expect(await handleLaunch(ctxFor('guard-bench', PERF))).toMatchObject({ ok: false })
+      expect(spawned).toBe(0)
+    } finally {
+      _operationAborts.delete('guard-bench')
+    }
+  })
+
   it('refuses while another installation is running, and names it', async () => {
     runSession('guard-other', 'Other Install')
     await expectRefused([other])
