@@ -3,13 +3,15 @@ import type { Action, RunName, Target } from './types'
 
 export const TOUR_UI = '[data-tour-ui]'
 
+const MIN_SIZE = 2
+
 const SKIP = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'NOSCRIPT', 'svg', 'SVG'])
 
 const norm = (s: string | null): string => (s ?? '').replace(/\s+/g, ' ').trim()
 
 export function isVisible(el: Element): boolean {
   const r = el.getBoundingClientRect()
-  if (r.width < 1 || r.height < 1) return false
+  if (r.width < MIN_SIZE || r.height < MIN_SIZE) return false
   const s = getComputedStyle(el)
   return s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) > 0.02
 }

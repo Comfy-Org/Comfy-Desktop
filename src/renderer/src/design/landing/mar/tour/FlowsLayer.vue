@@ -130,9 +130,9 @@ const inView = (r: Box, view: { width: number; height: number }): boolean =>
   r.top + r.height > 0 && r.left + r.width > 0 && r.top < view.height && r.left < view.width
 
 function chromeBoxes(): Box[] {
-  return [...document.querySelectorAll<HTMLElement>('[data-tour-bar], [data-tour-steps]')].map(
-    (el) => grow(toBox(el.getBoundingClientRect()), 6)
-  )
+  return [
+    ...document.querySelectorAll<HTMLElement>('[data-tour-bar], [data-tour-steps], [data-ins-bar]')
+  ].map((el) => grow(toBox(el.getBoundingClientRect()), 6))
 }
 
 function measure(): void {
@@ -198,7 +198,8 @@ function placeCoachCard(view_: { width: number; height: number }): void {
   const el = coach.value?.root
   if (!el) return
   const bar = document.querySelector<HTMLElement>('[data-tour-bar]')?.getBoundingClientRect()
-  const top = !lowBar.value && bar ? bar.bottom + 10 : 12
+  const insBar = document.querySelector<HTMLElement>('[data-ins-bar]')?.getBoundingClientRect()
+  const top = !lowBar.value && bar ? bar.bottom + 10 : insBar ? insBar.bottom + 10 : 12
   const bottom = lowBar.value && bar ? view_.height - bar.top + 10 : 12
   const notes = marks.value.flatMap((m) => [m.box, m.badge])
   const at = placeCoach(spot.value, { width: el.offsetWidth, height: el.offsetHeight }, view_, {
@@ -397,7 +398,7 @@ const isEdge = computed(() => currentTrack.value?.group === 'edge')
             data-tour-spot
             aria-hidden="true"
           />
-          <template v-for="m in marks" :key="m.n">
+          <template v-for="m in view.notes ? marks : []" :key="m.n">
             <div
               class="tour-outline"
               :class="{
