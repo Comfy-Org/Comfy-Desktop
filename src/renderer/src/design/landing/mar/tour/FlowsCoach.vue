@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { Check, ChevronRight, LoaderCircle, MousePointerClick, X } from 'lucide-vue-next'
 import { actionOf, type Press } from './coach'
+import { areaTitle } from './labels'
 import type { CoachSide } from './panelPlace'
 import { currentStep, currentTrack, follow, move, openIndex, tour } from './tourState'
 
@@ -26,6 +27,10 @@ const last = computed(() => tour.step >= total.value - 1)
 const decision = computed(() => step.value?.kind === 'decision')
 const action = computed(() => (step.value ? actionOf(step.value) : ''))
 const badge = computed(() => (decision.value ? 'Decision' : (step.value?.n ?? '')))
+const isEdge = computed(() => track.value?.group === 'edge')
+const area = computed(() =>
+  track.value && step.value && isEdge.value ? areaTitle(track.value, step.value) : ''
+)
 const onward = computed(() => step.value?.next ?? [])
 const pressLabel = computed(() =>
   props.press === 'dblclick' ? 'Double-click it to continue' : 'Click it to continue'
@@ -63,7 +68,14 @@ defineExpose({ root })
     @mousedown.prevent
   >
     <span v-if="arrowStyle" class="tour-coach-arrow" :style="arrowStyle" aria-hidden="true" />
-    <p class="tour-coach-kicker">
+    <p v-if="isEdge" class="tour-coach-kicker is-edge">
+      <span class="tour-coach-area">{{ area || track.title }}</span>
+      <span class="tour-coach-of">{{ tour.step + 1 }} of {{ total }}</span>
+      <span class="tour-coach-code" :title="`Case ${badge} in Figma`" data-tour-code>{{
+        badge
+      }}</span>
+    </p>
+    <p v-else class="tour-coach-kicker">
       <span class="tour-coach-badge" :class="{ 'is-decision': decision }">{{ badge }}</span>
       <span class="tour-coach-of">{{ tour.step + 1 }} of {{ total }}</span>
     </p>

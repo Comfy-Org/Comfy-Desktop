@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref } from 'vue'
-import { ArrowUpRight, ScanSearch, X } from 'lucide-vue-next'
+import { ArrowUpRight, ChevronRight, ScanSearch, X } from 'lucide-vue-next'
 import { setInspect } from '../inspect/inspectState'
 import { GROUPS, TRACKS } from './tracks'
 import { stepCount } from './labels'
 import { figmaUrl, type Track } from './types'
-import { closeIndex, currentTrack, exitTour, start, walking } from './tourState'
+import { closeIndex, currentStep, currentTrack, exitTour, start, tour, walking } from './tourState'
 import { moveFocus } from '../inspect/focus'
 
 const FILE_NODE = '121:2'
@@ -14,6 +14,17 @@ const tracksOf = (group: Track['group']): Track[] => TRACKS.filter((t) => t.grou
 const casesOf = (t: Track, area: string) =>
   t.steps.map((s, i) => ({ s, i })).filter(({ s }) => s.area === area)
 const showKicker = (t: Track): boolean => !!t.kicker && !t.title.startsWith(t.kicker)
+
+const isCurrentCase = (t: Track, i: number): boolean =>
+  currentTrack.value?.id === t.id && tour.step === i
+const firstOpenArea = (t: Track): string =>
+  (currentTrack.value?.id === t.id ? currentStep.value?.area : undefined) ?? t.areas?.[0]?.id ?? ''
+const openAreas = ref<Record<string, boolean>>({})
+const isAreaOpen = (t: Track, area: string): boolean =>
+  openAreas.value[`${t.id}/${area}`] ?? area === firstOpenArea(t)
+const toggleArea = (t: Track, area: string): void => {
+  openAreas.value = { ...openAreas.value, [`${t.id}/${area}`]: !isAreaOpen(t, area) }
+}
 
 function startInspect(): void {
   exitTour()
@@ -75,7 +86,7 @@ onMounted(() =>
               v-for="t in tracksOf(g.id)"
               :key="t.id"
               class="tour-irow"
-              :class="{ 'is-current': currentTrack?.id === t.id }"
+              :class="{ 'is-current': currentTrack?.id === t.id, 'has-areas': !!t.areas }"
               :data-tour-track="t.id"
             >
               <div class="tour-irow-line">
@@ -126,30 +137,60 @@ onMounted(() =>
                 </div>
               </div>
               <div v-if="t.areas" class="tour-areas">
-                <div v-for="a in t.areas" :key="a.id" class="tour-area" :data-tour-area="a.id">
-                  <a
-                    class="tour-area-title"
-                    :href="figmaUrl(a.figma)"
-                    target="_blank"
-                    rel="noopener"
-                    :title="`${a.intro} Open in Figma.`"
-                    >{{ a.title }}</a
-                  >
-                  <span class="tour-cases">
+                <section
+                  v-for="a in t.areas"
+                  :key="a.id"
+                  class="tour-area"
+                  :class="{ 'is-open': isAreaOpen(t, a.id) }"
+                  :data-tour-area="a.id"
+                >
+                  <div class="tour-area-head">
                     <button
-                      v-for="c in casesOf(t, a.id)"
-                      :key="c.s.id"
                       type="button"
-                      class="tour-case"
-                      :title="c.s.title"
-                      :aria-label="`${c.s.n}: ${c.s.title}`"
-                      :data-tour-case="c.s.n"
-                      @click="start(t.id, c.i)"
+                      class="tour-area-toggle"
+                      :aria-expanded="isAreaOpen(t, a.id)"
+                      :aria-controls="`tour-area-${a.id}`"
+                      :title="a.intro"
+                      data-tour-area-toggle
+                      @click="toggleArea(t, a.id)"
                     >
-                      {{ c.s.n }}
+                      <ChevronRight :size="13" aria-hidden="true" />
+                      <span class="tour-area-name">{{ a.title }}</span>
+                      <span class="tour-area-count">· {{ casesOf(t, a.id).length }}</span>
                     </button>
-                  </span>
-                </div>
+                    <a
+                      class="tour-icon-btn is-small"
+                      :href="figmaUrl(a.figma)"
+                      target="_blank"
+                      rel="noopener"
+                      :aria-label="`Open ${a.title} in Figma`"
+                      title="Open in Figma"
+                      data-tour-area-figma
+                      ><ArrowUpRight :size="13"
+                    /></a>
+                  </div>
+                  <ul
+                    v-if="isAreaOpen(t, a.id)"
+                    :id="`tour-area-${a.id}`"
+                    class="tour-case-list"
+                    role="list"
+                  >
+                    <li v-for="c in casesOf(t, a.id)" :key="c.s.id">
+                      <button
+                        type="button"
+                        class="tour-case-row"
+                        :class="{ 'is-current': isCurrentCase(t, c.i) }"
+                        :aria-label="`${c.s.title} (${c.s.n})`"
+                        :aria-current="isCurrentCase(t, c.i) ? 'step' : undefined"
+                        :data-tour-case="c.s.n"
+                        @click="start(t.id, c.i)"
+                      >
+                        <span class="tour-case-title">{{ c.s.title }}</span>
+                        <span class="tour-case-code" aria-hidden="true">{{ c.s.n }}</span>
+                      </button>
+                    </li>
+                  </ul>
+                </section>
               </div>
             </li>
           </ul>

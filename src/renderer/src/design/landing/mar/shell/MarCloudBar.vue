@@ -12,6 +12,7 @@ import {
 import ComfyCLogo from '../../../../components/icons/ComfyCLogo.vue'
 import { proto } from '../../useProto'
 import ProtoEntryMenu from '../inspect/ProtoEntryMenu.vue'
+import MarVersionPill from '../MarVersionPill.vue'
 
 /**
  * Comfy Cloud in a browser (Surface: Comfy Cloud): only the browser's tab
@@ -82,6 +83,7 @@ const path = computed(() =>
         }}</span></span
       >
       <!-- The prototype's controls: the way back to the desktop app. -->
+      <MarVersionPill />
       <ProtoEntryMenu>
         <button
           type="button"

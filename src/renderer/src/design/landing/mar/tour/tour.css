@@ -323,10 +323,34 @@
   font-variant-numeric: tabular-nums;
   font-weight: 700;
 }
+.tour-coach-area {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-muted-foreground);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tour-coach-area::after {
+  content: '·';
+  margin-left: 8px;
+  color: var(--color-subtle-foreground);
+  font-weight: 400;
+}
+.tour-coach-code {
+  flex: none;
+  margin-left: auto;
+  color: var(--color-subtle-foreground);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
 .tour-coach-badge.is-decision {
   font-weight: 600;
 }
 .tour-coach-of {
+  flex: none;
   font-variant-numeric: tabular-nums;
 }
 .tour-coach-title {
@@ -565,6 +589,20 @@
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
+}
+.tour-step-mark.is-dot {
+  width: 16px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: 50%;
+}
+.tour-step-mark.is-dot.is-current::before {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  content: '';
 }
 .tour-step-mark.is-done {
   background: var(--color-secondary-background-hover);
@@ -826,48 +864,118 @@
   min-width: 62px;
   margin-left: 4px;
 }
+.tour-irow.has-areas,
+.tour-irow.has-areas:hover {
+  background: transparent;
+}
 .tour-areas {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 2px 0 4px;
+  gap: 1px;
+  margin: 2px -2px 2px -4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--color-border-default);
 }
 .tour-area {
   display: flex;
-  align-items: baseline;
-  gap: 10px;
+  flex-direction: column;
 }
-:root .proto-ui.proto-ui.proto-ui .tour-area-title {
-  width: 150px;
+.tour-area-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 4px;
+  border-radius: 7px;
+}
+.tour-area-head:hover {
+  background: color-mix(in oklch, var(--color-base-foreground) 4%, transparent);
+}
+:root .proto-ui.proto-ui.proto-ui .tour-area-toggle {
+  display: flex;
+  min-width: 0;
+  height: 28px;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px;
+  border-radius: 7px;
+  color: var(--color-muted-foreground);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+}
+:root .proto-ui.proto-ui.proto-ui .tour-area-toggle:hover,
+.tour-area.is-open .tour-area-toggle {
+  color: var(--color-base-foreground);
+}
+.tour-area-toggle svg {
   flex: none;
   color: var(--color-subtle-foreground);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  transition: rotate 120ms ease;
 }
-:root .proto-ui.proto-ui.proto-ui .tour-area-title:hover {
+.tour-area.is-open .tour-area-toggle svg {
+  rotate: 90deg;
+}
+.tour-area-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tour-area-count {
+  flex: none;
+  color: var(--color-subtle-foreground);
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+.tour-area-head .tour-icon-btn {
+  opacity: 0;
+}
+.tour-area-head:hover .tour-icon-btn,
+.tour-area-head:focus-within .tour-icon-btn {
+  opacity: 1;
+}
+.tour-case-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 1px 0 6px;
+}
+:root .proto-ui.proto-ui.proto-ui .tour-case-row {
+  display: flex;
+  width: 100%;
+  height: 28px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 8px 0 23px;
+  border-radius: 7px;
+  color: var(--color-muted-foreground);
+  font-size: 12.5px;
+  text-align: left;
+}
+:root .proto-ui.proto-ui.proto-ui .tour-case-row:hover {
+  background: var(--color-secondary-background);
   color: var(--color-base-foreground);
 }
-.tour-cases {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 3px;
-}
-:root .proto-ui.proto-ui.proto-ui .tour-case {
-  height: 20px;
-  min-width: 32px;
-  padding: 0 6px;
-  border-radius: 5px;
+:root .proto-ui.proto-ui.proto-ui .tour-case-row.is-current {
   background: var(--color-secondary-background);
-  color: var(--color-muted-foreground);
+  color: var(--color-base-foreground);
+  font-weight: 500;
+}
+.tour-case-title {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tour-case-code {
+  flex: none;
+  color: var(--color-subtle-foreground);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
-}
-:root .proto-ui.proto-ui.proto-ui .tour-case:hover {
-  background: var(--color-secondary-background-hover);
-  color: var(--color-base-foreground);
+  font-weight: 500;
+  letter-spacing: 0.02em;
 }
 
 .tour-hint {
@@ -948,7 +1056,8 @@
   .tour-spot,
   .tour-outline,
   .tour-badge,
-  .tour-disclose svg {
+  .tour-disclose svg,
+  .tour-area-toggle svg {
     transition: none;
   }
 }

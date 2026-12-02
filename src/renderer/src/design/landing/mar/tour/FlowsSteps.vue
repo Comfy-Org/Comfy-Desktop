@@ -48,12 +48,18 @@ const toggle = (g: Group): void => {
 const status = (i: number): 'done' | 'current' | 'next' =>
   i < tour.step ? 'done' : i === tour.step ? 'current' : 'next'
 
-const badge = (s: Step): string => (s.kind === 'decision' ? '◇' : s.n)
+const isEdge = computed(() => track.value?.group === 'edge')
+const badge = (s: Step): string => (s.kind === 'decision' ? '◇' : isEdge.value ? '' : s.n)
 
 const seeAlso = computed(() =>
   track.value && step.value?.seeAlso ? resolveRef(track.value, step.value.seeAlso) : ''
 )
-const isEdge = computed(() => track.value?.group === 'edge')
+const rowLabel = (r: Row): string => {
+  const seen = status(r.index) === 'done' ? ', seen' : ''
+  if (isEdge.value) return `${r.step.title} (${r.step.n})${seen}`
+  const lead = r.step.kind === 'decision' ? 'Decision' : `Step ${r.step.n}`
+  return `${lead}: ${r.step.title}${seen}`
+}
 
 function pick(i: number): void {
   const t = track.value
@@ -128,13 +134,13 @@ function focusCurrent(e: Event): void {
                 type="button"
                 class="tour-step-row"
                 :aria-current="r.index === tour.step ? 'step' : undefined"
-                :aria-label="`${r.step.kind === 'decision' ? 'Decision' : `Step ${r.step.n}`}: ${r.step.title}${status(r.index) === 'done' ? ', seen' : ''}`"
+                :aria-label="rowLabel(r)"
                 :data-tour-steps-row="r.index + 1"
                 @click="pick(r.index)"
               >
                 <span
                   class="tour-step-mark"
-                  :class="`is-${status(r.index)}`"
+                  :class="[`is-${status(r.index)}`, isEdge && 'is-dot']"
                   :data-kind="r.step.kind ?? 'step'"
                   aria-hidden="true"
                 >
@@ -143,6 +149,7 @@ function focusCurrent(e: Event): void {
                 </span>
                 <span class="tour-step-title">{{ r.step.title }}</span>
                 <span v-if="r.index === tour.step" class="tour-step-now">Now</span>
+                <span v-if="isEdge" class="tour-case-code" aria-hidden="true">{{ r.step.n }}</span>
               </button>
               <div
                 v-if="r.step.branches?.length"

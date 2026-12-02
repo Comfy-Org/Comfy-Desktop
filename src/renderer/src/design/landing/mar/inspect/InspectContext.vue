@@ -3,8 +3,8 @@ import { computed, ref } from 'vue'
 import { FocusScope } from 'reka-ui'
 import { ChevronRight, X } from 'lucide-vue-next'
 import { look, THEMES } from '../../look'
-import { proto } from '../../useProto'
 import { MILESTONES, can } from '../../milestones'
+import { currentVersion, pickVersion } from '../versionMenu'
 import { contextCases, contextRows } from './options'
 import { moveFocus } from './focus'
 import InspectChoice from './InspectChoice.vue'
@@ -14,10 +14,8 @@ import InspectCases from './InspectCases.vue'
 const emit = defineEmits<{ close: [] }>()
 
 const versions = MILESTONES.map((m) => ({ value: m.value, label: m.label }))
-const version = computed(() => String(proto.milestone))
-const setVersion = (v: string): void => {
-  proto.milestone = Number(v)
-}
+const version = currentVersion
+const setVersion = pickVersion
 const setTheme = (v: string): void => {
   look.theme = v as typeof look.theme
 }
