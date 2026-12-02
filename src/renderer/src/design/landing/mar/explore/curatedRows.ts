@@ -2,6 +2,7 @@ import { reactive, ref } from 'vue'
 import { hubById, HUB_WORKFLOWS, type HubWorkflow } from './hubWorkflows'
 import {
   CURATED_ROWS,
+  HOME_ROW_PICKS,
   heavyNotFirst,
   usesNativeNodes,
   type CuratedRow,
@@ -34,8 +35,16 @@ export const curatedWorkflows = (id: CuratedRowId): HubWorkflow[] => known(curat
 export const curatedForHome = (id: CuratedRowId): HubWorkflow[] =>
   heavyNotFirst(curatedWorkflows(id))
 
+export const homeWorkflows = (): HubWorkflow[] => {
+  const picked = CURATED_ROWS.flatMap((r) => curatedWorkflows(r.id).slice(0, HOME_ROW_PICKS[r.id]))
+  return heavyNotFirst([...new Map(picked.map((w) => [w.id, w])).values()])
+}
+
 export const curatedOrder = (): string[] => [
-  ...new Set(CURATED_ROWS.flatMap((r) => curatedForHome(r.id).map((w) => w.id)))
+  ...new Set([
+    ...homeWorkflows().map((w) => w.id),
+    ...CURATED_ROWS.flatMap((r) => curatedForHome(r.id).map((w) => w.id))
+  ])
 ]
 
 export const rowsHolding = (workflowId: string): CuratedRowId[] =>

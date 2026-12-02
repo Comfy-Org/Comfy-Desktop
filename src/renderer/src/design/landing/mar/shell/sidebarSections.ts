@@ -4,7 +4,7 @@ export type SidebarSections = 'yourWork' | 'library'
 
 export const SIDEBAR_SECTIONS: { value: SidebarSections; label: string }[] = [
   { value: 'library', label: 'Library' },
-  { value: 'yourWork', label: 'Your work' }
+  { value: 'yourWork', label: 'My work' }
 ]
 
 export const sidebarSections = reactive<{ id: SidebarSections }>({ id: 'library' })

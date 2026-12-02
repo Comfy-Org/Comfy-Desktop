@@ -5,6 +5,7 @@ import type { ProjectWorkflow } from '../../gallery'
 import { graphOpen, type AgentStart } from '../graph/graphOpen'
 import type { NodeKind, Recipe } from '../graph/canvasData'
 import { marTabsOn } from '../shell/titleTabs'
+import { newTabShowsTemplates } from './newTabOpens'
 
 export const NEW_TAB_ID = 'new-tab'
 export const NEW_TAB_TITLE = 'New tab'
@@ -32,6 +33,11 @@ export function newTabIndex(): number {
 }
 
 export function openCreate(): void {
+  if (newTabShowsTemplates.value) openTemplatesTab()
+  else openCreateSurface()
+}
+
+export function openCreateSurface(): void {
   if (!createInTab.value) {
     proto.activeTab = 'home'
     createScreen.open = true
@@ -122,6 +128,13 @@ function land(inst: ProtoInstance, workflow: string, reuse: boolean): void {
     return
   }
   fillNewTab(inst, workflow)
+}
+
+export function openTemplatesTab(): void {
+  closeCreate()
+  graphOpen.scratch = true
+  graphOpen.templates = ''
+  openInNewTab(activeInstance.value)
 }
 
 export function startBlank(): void {

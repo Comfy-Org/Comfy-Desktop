@@ -24,8 +24,9 @@ import { exploreRows } from '../home/exploreRows'
 import { openCatalog } from '../explore/catalogNav'
 import { can } from '../../milestones'
 import { CURATED_ROWS, type CuratedRowId } from '../explore/hubCatalog'
-import { curatedTemplates } from './arcItems'
-import { startCollection } from '../explore/curatedRows'
+import { curatedTemplates, homeTemplates } from './arcItems'
+import { homeWfRow } from '../home/homeWfRow'
+import { isCuratedRowId, startCollection } from '../explore/curatedRows'
 
 const { full = false, only } = defineProps<{ full?: boolean; only?: 'workflows' | 'apps' }>()
 
@@ -111,6 +112,15 @@ const curatedRows = computed(() =>
     (r) => r.items.length
   )
 )
+const HOME_TEMPLATES = homeTemplates()
+const WF_TABS: { value: CuratedRowId; label: string }[] = [
+  { value: 'trending', label: 'Trending' },
+  { value: 'new', label: 'Newest' },
+  { value: 'popular', label: 'Popular' }
+]
+const wfTab = ref('trending')
+const wfRow = computed<CuratedRowId>(() => (isCuratedRowId(wfTab.value) ? wfTab.value : 'trending'))
+const switchItems = computed(() => curatedTemplates(wfRow.value))
 function seeCurated(id: CuratedRowId): void {
   startCollection.value = id
   openCatalog('templates')
@@ -218,7 +228,7 @@ function scrollRow(by: number): void {
   </div>
   <div v-else-if="only" class="mar-arcmix">
     <HomeLoadFailed v-if="offline" :kind="only" />
-    <div v-else-if="only === 'workflows'" class="mar-arcmix-curated">
+    <div v-else-if="only === 'workflows' && homeWfRow.id === 'rows'" class="mar-arcmix-curated">
       <AppStrip
         v-for="r in curatedRows"
         :key="r.id"
@@ -232,11 +242,36 @@ function scrollRow(by: number): void {
       />
     </div>
     <AppStrip
+      v-else-if="only === 'workflows' && homeWfRow.id === 'switch'"
+      v-model:tab="wfTab"
+      :items="switchItems"
+      all-label=""
+      title="Workflows"
+      heading="Workflows"
+      see-all="See all"
+      :tabs="WF_TABS"
+      corner
+      :data-curated-row="wfRow"
+      @heading="seeCurated(wfRow)"
+    />
+    <AppStrip
+      v-else-if="only === 'workflows'"
+      :items="HOME_TEMPLATES"
+      all-label=""
+      title="Workflows"
+      heading="Workflows"
+      see-all="See all"
+      corner
+      data-home-wf="one"
+      @heading="seeAll('templates')"
+    />
+    <AppStrip
       v-else
       :items="FEATURED_APPS"
       all-label=""
       title="Apps"
       heading="Apps"
+      :see-all="homeWfRow.id === 'rows' ? '' : 'See all'"
       corner
       data-home-tour="apps-carousel"
       @heading="seeAll('apps')"

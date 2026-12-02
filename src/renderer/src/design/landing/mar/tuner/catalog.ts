@@ -48,6 +48,7 @@ import { HOME_ARC_MIXES } from '../userStates/homeArcMix'
 import { EXPLORE_ROWS } from '../home/exploreRows'
 import { HOME_SECTIONS } from '../home/homeSections'
 import { HOME_USERS } from '../home/homeUser'
+import { HOME_WF_ROWS } from '../home/homeWfRow'
 import { TPL_DETAILS } from '../templateModal/tplDetails'
 import { TPL_FEEDS } from '../templateModal/tplFeed'
 import { TPL_M3_LOOKS } from '../templateModal/tplM3Look'
@@ -57,6 +58,7 @@ import { ASSET_DETAIL_LOOKS } from '../assets/assetDetailLook'
 import { COMFY_TPL_LOOKS } from '../graph/comfyTplLook'
 import { COMFY_TPLS } from '../graph/comfyTpl'
 import { BLANK_STARTS } from '../graph/blankStart'
+import { NEW_TAB_OPENS } from '../create/newTabOpens'
 import { MAR_USERS } from '../userStates/userState'
 import { PAGE_STATES } from '../pages/pageState'
 import { LOOKS } from '../looks/looks'
@@ -240,6 +242,15 @@ export const ENTRIES: TunerEntry[] = [
     ...tweak('homeUser')
   },
   {
+    key: 'homeWfRow',
+    label: 'Workflows on Home',
+    group: 'home',
+    options: HOME_WF_ROWS,
+    applies: () => when.homeWfRow.value,
+    available: () => can.value.library,
+    ...tweak('homeWfRow')
+  },
+  {
     key: 'ccc',
     label: 'CCC mock',
     group: 'home',
@@ -352,6 +363,16 @@ export const ENTRIES: TunerEntry[] = [
     options: [{ label: 'On' }, { label: 'Off' }],
     applies: () => when.graphHover.value,
     ...tweak('graphHover')
+  },
+  {
+    key: 'newTabOpens',
+    label: 'New tab opens',
+    group: 'create',
+    options: NEW_TAB_OPENS,
+    stack: true,
+    applies: () => when.newTabOpens.value,
+    available: () => can.value.library,
+    ...tweak('newTabOpens')
   },
   {
     key: 'blankStart',

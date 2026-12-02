@@ -244,7 +244,12 @@ const homeStyle = computed(() =>
   recentsFirst.value && paneWidth.value ? { '--mar-pane': `${paneWidth.value}px` } : undefined
 )
 const RECENT_COLUMNS = 5
-const recentHasRoom = computed(() => recent.value.length < RECENT_COLUMNS)
+const COMPACT_RECENT_COLUMNS = 6
+const COMPACT_RECENT_MIN = 168
+const recentColumns = computed(() => (can.value.library ? COMPACT_RECENT_COLUMNS : RECENT_COLUMNS))
+const recentMin = computed(() => (can.value.library ? COMPACT_RECENT_MIN : undefined))
+const recentHasRoom = computed(() => recent.value.length < recentColumns.value)
+const allWorkflowsTip = computed(() => (can.value.library ? 'My workflows' : 'All workflows'))
 const recentsHidden = computed(() => can.value.catalogPages)
 const flowSections = computed(() =>
   shownHomeSections.value.filter((id: HomeSectionId) => {
@@ -331,13 +336,19 @@ const flowSections = computed(() =>
         <section v-else-if="id === 'recents'" data-home-section="recents">
           <HomeSectionHeader
             title="Recently used"
-            link-tip="All workflows"
+            :link-tip="allWorkflowsTip"
             add-label="New workflow"
             @open="go('workflows')"
           />
           <FilmstripRow v-if="p20.recent === 'filmstrip'" />
           <TableRow v-else-if="p20.recent === 'table'" />
-          <ScrollRow v-else :columns="RECENT_COLUMNS" class="mar-recent-row">
+          <ScrollRow
+            v-else
+            :columns="recentColumns"
+            :min="recentMin"
+            class="mar-recent-row"
+            :class="can.library && 'is-compact'"
+          >
             <WorkflowCard
               v-for="r in recent"
               :key="r.id"

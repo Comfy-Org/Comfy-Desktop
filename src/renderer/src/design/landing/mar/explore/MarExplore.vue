@@ -296,7 +296,7 @@ const errorText = computed(() => {
   if (only) return CATALOG_PAGE[only].errorText
   if (asApps) return OFFLINE_COPY.appsBody
   return can.value.learn
-    ? 'Hub workflows, models and tutorials come from the internet. Your own workflows are still in Workflows.'
+    ? `Hub workflows, models and tutorials come from the internet. Your own workflows are still in ${can.value.library ? 'My workflows' : 'Workflows'}.`
     : 'Apps and workflows come from the internet. Check your connection and try again.'
 })
 const toolsAt = computed(() => (tabbed.value ? 'toolbar' : 'actions'))

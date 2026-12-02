@@ -1621,6 +1621,8 @@ const RAIL: {
   { id: 'templates', icon: ComfyTemplate, label: 'Templates' }
 ]
 const tip = (label: string, keys?: string): string => (keys ? `${label} (${keys})` : label)
+const railLabel = (r: (typeof RAIL)[number]): string =>
+  r.id === 'templates' && can.value.library ? 'Workflow templates' : r.label
 /** Out of the graph, back to the app's Home: the Comfy logo, as at the
  *  top of ComfyUI's sidebar. */
 function goHome(): void {
@@ -1715,7 +1717,7 @@ function addFromPanel(kind: NodeKind): void {
       <Tooltip
         v-for="r in RAIL"
         :key="r.id"
-        :content="tip(r.label, r.keys)"
+        :content="tip(railLabel(r), r.keys)"
         side="right"
         :disabled="current && !r.keys"
       >
@@ -1723,13 +1725,13 @@ function addFromPanel(kind: NodeKind): void {
           type="button"
           class="mg-rail-btn"
           :class="railOn(r.id) && 'is-on'"
-          :aria-label="r.label"
+          :aria-label="railLabel(r)"
           :aria-keyshortcuts="r.keys"
           :aria-expanded="railOn(r.id)"
           @click="onRail(r.id)"
         >
           <component :is="r.icon" :size="current ? 18 : 17" :stroke-width="1.75" />
-          <span v-if="current" class="mg-rail-label">{{ r.label }}</span>
+          <span v-if="current" class="mg-rail-label">{{ railLabel(r) }}</span>
         </button>
       </Tooltip>
       <span class="mg-rail-gap" />

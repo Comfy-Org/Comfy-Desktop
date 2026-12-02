@@ -5,7 +5,13 @@ import Button from '../../ui/Button.vue'
 import MarSeg from '../pages/MarSeg.vue'
 import MarSearchField from '../pages/MarSearchField.vue'
 import { workflowThumb, type HubWorkflow } from '../explore/hubWorkflows'
-import { CURATED_ROWS, HEAVY_FIRST_GB, downloadSize, isHeavy } from '../explore/hubCatalog'
+import {
+  CURATED_ROWS,
+  HEAVY_FIRST_GB,
+  HOME_ROW_PICKS,
+  downloadSize,
+  isHeavy
+} from '../explore/hubCatalog'
 import {
   addCurated,
   addableTo,
@@ -137,8 +143,10 @@ function onEscape(e: KeyboardEvent): void {
         <div class="min-w-0">
           <h1 class="ccc-title">Home workflows</h1>
           <p class="text-ui text-muted-foreground">
-            The curated rows a new user sees on Desktop Home, in this order. Native workflows only.
-            Over {{ HEAVY_FIRST_GB }} GB never leads a row: Home shows the next one first.
+            Home's Workflows row takes the first {{ HOME_ROW_PICKS.new }} New models, then the first
+            {{ HOME_ROW_PICKS.trending }} Trending picks. The three lists also sort Recommended on
+            the Workflows page. Native workflows only. Over {{ HEAVY_FIRST_GB }} GB never leads a
+            row: Home shows the next one first.
           </p>
         </div>
         <div class="flex shrink-0 items-center gap-2">

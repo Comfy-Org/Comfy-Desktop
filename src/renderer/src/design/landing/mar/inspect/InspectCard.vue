@@ -2,7 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { FocusScope } from 'reka-ui'
 import { Check, Link, RotateCcw, X } from 'lucide-vue-next'
-import { partById } from './registry'
+import { partById, partLabel } from './registry'
+import { can } from '../../milestones'
 import { optionsFor, type OptionRow } from './options'
 import { placeCard, type Box } from './placement'
 import { useCopyLink } from './copyLink'
@@ -100,7 +101,9 @@ const titleId = `ins-card-title-${partId}`
     >
       <header class="ins-card-head">
         <div class="min-w-0">
-          <h2 :id="titleId" class="ins-card-title">{{ part?.label }}</h2>
+          <h2 :id="titleId" class="ins-card-title">
+            {{ part ? partLabel(part, can.library) : '' }}
+          </h2>
           <p class="ins-card-sub">
             {{ options?.count ?? 0 }} {{ options?.count === 1 ? 'option' : 'options'
             }}<template v-if="changedCount"> · {{ changedCount }} changed</template>

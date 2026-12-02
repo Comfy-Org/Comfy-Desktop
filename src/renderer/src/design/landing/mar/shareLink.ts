@@ -24,6 +24,7 @@ import { HOME_ARC_MIXES, homeArcMix } from './userStates/homeArcMix'
 import { EXPLORE_ROWS, exploreRows } from './home/exploreRows'
 import { defaultHomeSections, homeSections, normalizeHomeSections } from './home/homeSections'
 import { HOME_USERS, homeUser } from './home/homeUser'
+import { HOME_WF_ROWS, homeWfRow } from './home/homeWfRow'
 import { CCC_VIEW, ccc, openCcc } from './ccc/ccc'
 import { TPL_DETAILS, tplDetails } from './templateModal/tplDetails'
 import { TPL_FEEDS, tplFeed } from './templateModal/tplFeed'
@@ -34,6 +35,7 @@ import { ASSET_DETAIL_LOOKS, assetDetailLook } from './assets/assetDetailLook'
 import { COMFY_TPL_LOOKS, comfyTplLook } from './graph/comfyTplLook'
 import { COMFY_TPLS, comfyTpl } from './graph/comfyTpl'
 import { BLANK_STARTS, blankStart } from './graph/blankStart'
+import { NEW_TAB_OPENS, newTabOpens } from './create/newTabOpens'
 import { COVERS, RECENTS_COVERS, cover, defaultCover, recentsCover } from './cover'
 import { BUILD_CARDS, buildCard } from './pages/buildCard'
 import { BUILD_PAGES, buildPage } from './build/buildPage'
@@ -46,7 +48,7 @@ import { assetLink, holdAssetLink } from './assets/assetLink'
 import { FOLDER_DEPTHS, folderDepth } from './assets/folderDepth'
 import { assetFoldersShown } from './assets/assetFolderSwitch'
 import { createLook, DEFAULT_CREATE_LOOK } from './create/createLook'
-import { createOverHome, createTabFront, openCreate } from './create/createScreen'
+import { createOverHome, createTabFront, openCreateSurface } from './create/createScreen'
 import { CREATE_LOOKS } from './create/looks'
 import { CREATE_INPUTS, createInput } from './create/createInput'
 import { COMPOSER_SEARCHES, composerSearch } from './create/composerSearch'
@@ -189,15 +191,17 @@ const PARTS: Part[] = [
     ok: []
   },
   one('homeUser', homeUser, 'new', HOME_USERS),
+  one('homeWfRow', homeWfRow, 'one', HOME_WF_ROWS),
   one('tplDetails', tplDetails, 'checklist', TPL_DETAILS),
   one('tplFeed', tplFeed, 'off', TPL_FEEDS),
   one('wfDetails', tplM3Look, 'new', TPL_M3_LOOKS),
   one('sidebarSections', sidebarSections, 'library', SIDEBAR_SECTIONS),
-  one('tplNav', tplNav, 'explore', TPL_NAVS),
+  one('tplNav', tplNav, 'separate', TPL_NAVS),
   one('assetDetail', assetDetailLook, 'aligned', ASSET_DETAIL_LOOKS),
   one('comfyTpl', comfyTpl, 'home', COMFY_TPLS),
   one('comfyTplLook', comfyTplLook, 'desktop', COMFY_TPL_LOOKS),
   one('blankStart', blankStart, 'empty', BLANK_STARTS),
+  one('newTab', newTabOpens, 'byUser', NEW_TAB_OPENS),
   // The cover's default follows the milestone (cover.ts).
   one('cover', cover, defaultCover, COVERS),
   one('recentsCover', recentsCover, 'generic', RECENTS_COVERS),
@@ -383,7 +387,7 @@ function openView(code: string): void {
     markRunning(inst)
     hostActions.launch(inst, 'hero-shot-v4')
   } else if (code === CCC_VIEW) openCcc()
-  else if (head === 'create') openCreate()
+  else if (head === 'create') openCreateSurface()
   else if (head === 'explore') {
     if (isExploreTab(a)) exploreStart.value = a
     go('explore')

@@ -548,7 +548,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
 /** The title reads the view in ComfyUI's tab: the folder, label, Favorites
  *  or tags picked in its sidebar, else where files came from, else All. */
 const title = computed(() => {
-  if (!inGraph) return 'Assets'
+  if (!inGraph) return can.value.library ? 'My assets' : 'Assets'
   if (folder.value) return folderName(folder.value) ?? 'Assets'
   if (label.value) return labelName(label.value) ?? 'Assets'
   if (favOnly.value) return 'Favorites'

@@ -52,6 +52,7 @@ import MarSeg from '../pages/MarSeg.vue'
 import en from '@locales/en.json'
 import { PORTAL_TO } from '../../ui/portal'
 import { hostActions, toast } from '../../useProto'
+import { can } from '../../milestones'
 import {
   DETECTED,
   STARTERS,
@@ -681,7 +682,7 @@ const installLog = computed(() => [
             }}</DialogTitle>
             <DialogDescription>{{
               newBuild
-                ? `Another ComfyUI on ${DETECTED.noun}, with its own version and nodes. It installs in Builds while you keep working.`
+                ? `Another ComfyUI on ${DETECTED.noun}, with its own version and nodes. It installs in ${can.library ? 'My builds' : 'Builds'} while you keep working.`
                 : `Checked for your ${DETECTED.chip}. Change anything before you install.`
             }}</DialogDescription>
             <!-- New build: the name, the one thing the first install never

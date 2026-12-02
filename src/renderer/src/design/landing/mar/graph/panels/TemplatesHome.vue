@@ -9,7 +9,13 @@ import ExploreFilterMenu from '../../explore/ExploreFilterMenu.vue'
 import ExploreTileGrid from '../../explore/ExploreTileGrid.vue'
 import { hubById, hubTemplate, type HubWorkflow } from '../../explore/hubWorkflows'
 import { hubCatalog } from '../../explore/hubCatalog'
-import { WF_SORTS, hubSearched, hubTile, useHubFilters } from '../../explore/hubBrowse'
+import {
+  RECOMMENDED_SORT,
+  WF_SORTS,
+  hubSearched,
+  hubTile,
+  useHubFilters
+} from '../../explore/hubBrowse'
 import { can } from '../../../milestones'
 
 const emit = defineEmits<{ pick: [t: Template] }>()
@@ -34,7 +40,14 @@ const searched = computed(() =>
     hubCatalog().filter((w) => media.value === 'all' || w.media === media.value)
   )
 )
-const { list, groups, sort, clear: clearFacets } = useHubFilters(searched)
+const recommends = can.value.library
+const sorts = recommends ? [RECOMMENDED_SORT, ...WF_SORTS] : WF_SORTS
+const {
+  list,
+  groups,
+  sort,
+  clear: clearFacets
+} = useHubFilters(searched, recommends ? RECOMMENDED_SORT.value : 'popular')
 const tiles = computed(() => list.value.map(hubTile))
 
 function clearFilters(): void {
@@ -62,7 +75,7 @@ function open(id: string): void {
           v-model:view="view"
           v-model:size="size"
           v-model:sort="sort"
-          :sorts="WF_SORTS"
+          :sorts="sorts"
           :views="['rhythm', 'grid']"
         />
       </div>

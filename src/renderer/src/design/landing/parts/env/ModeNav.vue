@@ -108,10 +108,10 @@ const NAV = computed<Record<Mode, Item[]>>(() => ({
             : [
                 {
                   page: 'workflows' as Page,
-                  label: can.value.library ? 'My workflows' : 'Workflows',
+                  label: can.value.library && !yourWorkSidebar.value ? 'My workflows' : 'Workflows',
                   icon: Workflow,
                   ...(can.value.library
-                    ? { section: yourWorkSidebar.value ? 'Your work' : 'Library' }
+                    ? { section: yourWorkSidebar.value ? 'My work' : 'Library' }
                     : can.value.onboarding
                       ? {}
                       : { section: 'Libraries' })
@@ -121,7 +121,11 @@ const NAV = computed<Record<Mode, Item[]>>(() => ({
           ...((proto.signedIn || can.value.release) && !can.value.library
             ? [{ page: 'apps' as Page, label: 'Apps', icon: AppWindow, prefix: 'app:' }]
             : []),
-          { page: 'assets' as Page, label: 'Assets', icon: ComfyAssets },
+          {
+            page: 'assets' as Page,
+            label: can.value.library && !yourWorkSidebar.value ? 'My assets' : 'Assets',
+            icon: ComfyAssets
+          },
           ...((can.value.library && !yourWorkSidebar.value) ||
           (!can.value.library &&
             !can.value.onboarding &&
@@ -130,7 +134,7 @@ const NAV = computed<Record<Mode, Item[]>>(() => ({
             ? [
                 {
                   page: 'environments' as Page,
-                  label: 'Builds',
+                  label: can.value.library ? 'My builds' : 'Builds',
                   icon: Server,
                   prefix: 'environment:'
                 }

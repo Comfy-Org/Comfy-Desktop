@@ -1,7 +1,7 @@
 import { openDetail } from '../../useProto'
 import { HUB_WORKFLOWS, hubLine, workflowThumb, type HubWorkflow } from '../explore/hubWorkflows'
 import { downloadSize, usesNativeNodes, type CuratedRowId } from '../explore/hubCatalog'
-import { curatedForHome } from '../explore/curatedRows'
+import { curatedForHome, homeWorkflows } from '../explore/curatedRows'
 import { EXAMPLES, runExample } from './examples'
 import { openAppPage } from '../../appFlow'
 import { can } from '../../milestones'
@@ -97,6 +97,8 @@ export const arcTemplates = (): ArcItem[] =>
 export const featuredTemplates = (): ArcItem[] => arcTemplates().slice(0, FEATURED)
 
 export const curatedTemplates = (id: CuratedRowId): ArcItem[] => curatedForHome(id).map(template)
+
+export const homeTemplates = (): ArcItem[] => homeWorkflows().map(template)
 
 /** Apps and templates taking turns, as one featured set. */
 export function interleave(a: ArcItem[], b: ArcItem[], max: number): ArcItem[] {

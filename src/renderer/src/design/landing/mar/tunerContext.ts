@@ -48,6 +48,7 @@ import { graphHover } from './create/graphHover'
 import { simonAgent, simonSearch } from './create/simonSearch'
 import { createScreen } from './create/createScreen'
 import { blankStart } from './graph/blankStart'
+import { newTabOpens } from './create/newTabOpens'
 import { downloadScenario, templateDownloads } from './downloads/templateDownloads'
 import { connection } from './offline/connection'
 import { buildStart } from './build/comfyStart'
@@ -61,6 +62,7 @@ import {
   defaultHomeSections
 } from './home/homeSections'
 import { homeUser } from './home/homeUser'
+import { homeWfRow } from './home/homeWfRow'
 import { tplDetails } from './templateModal/tplDetails'
 import { tplFeed } from './templateModal/tplFeed'
 import { comfyTplLook } from './graph/comfyTplLook'
@@ -140,6 +142,7 @@ export const when = {
   ),
   homeSections: computed(() => onHome.value && hasHomeSections() && !onFirstRun.value),
   homeUser: computed(() => onHome.value && can.value.library && !onFirstRun.value),
+  homeWfRow: computed(() => onHome.value && can.value.library && !onFirstRun.value),
   // Rows or photos on the Builds page (milestone 1 shows only rows).
   buildCard: computed(
     () => onPage.value && proto.milestone >= 3 && ['environments', 'instances'].includes(proto.page)
@@ -175,6 +178,9 @@ export const when = {
   simonSearch: computed(() => onHome.value || createScreen.open),
   simonAgent: computed(() => (onHome.value || createScreen.open) && simonSearch.id === 'on'),
   blankStart: computed(() => can.value.onboarding && (createScreen.open || inGraph.value)),
+  newTabOpens: computed(
+    () => can.value.library && (createScreen.open || inGraph.value || onHome.value)
+  ),
   pageState: computed(() => inShell.value && (LIBRARY.includes(proto.page) || marOwns(proto.page))),
   // Desktop's Assets page.
   assetsEverywhere: computed(() => onPage.value && proto.page === 'assets'),
@@ -298,6 +304,14 @@ const PAGE_NAMES: Record<string, string> = {
   logs: 'Logs',
   keys: 'API keys'
 }
+const LIBRARY_PAGE_NAMES: Record<string, string> = {
+  workflows: 'My workflows',
+  assets: 'My assets',
+  environments: 'My builds',
+  instances: 'My builds',
+  'hub-workflows': 'Workflows',
+  'hub-apps': 'Apps'
+}
 const PREFIXES: [string, string][] = [
   ['project:', 'Project'],
   ['space:', 'Space'],
@@ -313,7 +327,10 @@ export const pageName = computed(() => {
   if (inGraph.value) return 'Graph editor'
   const p = proto.page
   if (firstRunPage.value) return 'Home · first run'
-  const named = PAGE_NAMES[p] ?? PREFIXES.find(([k]) => p.startsWith(k))?.[1]
+  const named =
+    (can.value.library ? LIBRARY_PAGE_NAMES[p] : undefined) ??
+    PAGE_NAMES[p] ??
+    PREFIXES.find(([k]) => p.startsWith(k))?.[1]
   if (named) return named
   return p.charAt(0).toUpperCase() + p.slice(1).replace(/-/g, ' ')
 })
@@ -384,11 +401,12 @@ export const TWEAKS = {
     reset: () => (homeSections.id = defaultHomeSections())
   },
   homeUser: one(homeUser, 'new'),
+  homeWfRow: one(homeWfRow, 'one'),
   tplDetails: one(tplDetails, 'checklist'),
   tplFeed: one(tplFeed, 'off'),
   tplM3Look: one(tplM3Look, 'new'),
   sidebarSections: one(sidebarSections, 'library'),
-  tplNav: one(tplNav, 'explore'),
+  tplNav: one(tplNav, 'separate'),
   assetDetailLook: one(assetDetailLook, 'aligned'),
   comfyTpl: one(comfyTpl, 'home'),
   comfyTplLook: one(comfyTplLook, 'desktop'),
@@ -401,6 +419,7 @@ export const TWEAKS = {
   homeTour: one(homeTour, 'auto'),
   createLook: one(createLook, DEFAULT_CREATE_LOOK),
   blankStart: one(blankStart, 'empty'),
+  newTabOpens: one(newTabOpens, 'byUser'),
   createInput: one(createInput, 'agent'),
   composerSearch: one(composerSearch, 'router'),
   agentOpens: one(agentOpens, 'create'),

@@ -6,6 +6,7 @@ import { NODE_ICONS } from './nodeIcons'
 import { ComfyModel, ComfyTemplate } from '../icons/comfyIcons'
 import { TEMPLATES, thumb, type Template } from '../../mock'
 import { PICTURES } from './panels/panelData'
+import { can } from '../../milestones'
 
 const emit = defineEmits<{
   node: [kind: NodeKind, model?: string]
@@ -37,15 +38,13 @@ const BLANK: Hit = { id: 'blank', type: 'blank' }
 const MODELS = KINDS.flatMap((node) =>
   NODE_TYPES[node].controls().flatMap((c) =>
     c.kind === 'model'
-      ? c.options.map(
-          (o): Hit => ({
-            id: `model:${node}:${o.value}`,
-            type: 'model',
-            node,
-            model: o.value,
-            provider: o.provider
-          })
-        )
+      ? c.options.map((o): Hit => ({
+          id: `model:${node}:${o.value}`,
+          type: 'model',
+          node,
+          model: o.value,
+          provider: o.provider
+        }))
       : []
   )
 )
@@ -57,12 +56,13 @@ const input = ref<HTMLInputElement>()
 
 const matches = (text: string, q: string): boolean => text.toLowerCase().includes(q)
 
+const templatesTitle = computed(() => (can.value.library ? 'Workflow templates' : 'Templates'))
 const sections = computed<Section[]>(() => {
   const q = query.value.trim().toLowerCase()
   if (!q)
     return [
       { title: 'Popular nodes', hits: STARTERS.map(nodeHit) },
-      { title: 'Templates', hits: GRAPH_TEMPLATES.slice(0, 2).map(templateHit) },
+      { title: templatesTitle.value, hits: GRAPH_TEMPLATES.slice(0, 2).map(templateHit) },
       { title: '', hits: [BLANK] }
     ]
   const nodes = KINDS.filter((k) => {
@@ -80,7 +80,7 @@ const sections = computed<Section[]>(() => {
   return [
     { title: 'Nodes', hits: nodes },
     { title: 'Models', hits: models },
-    { title: 'Templates', hits: templates },
+    { title: templatesTitle.value, hits: templates },
     { title: '', hits: [BLANK] }
   ].filter((s) => s.hits.length)
 })

@@ -43,9 +43,6 @@ import { syncing } from '../build/syncPrevious'
 import { clearError, errorOf } from '../build/buildErrors'
 import BuildCrashDialog from '../build/BuildCrashDialog.vue'
 import BuildTile from '../build/BuildTile.vue'
-import SetupLaptop from '../setup/SetupLaptop.vue'
-import SetupCloud from '../setup/SetupCloud.vue'
-import { localSetup } from '../setup/setupFlow'
 import '../setup/setup.css'
 import {
   M1_BUILDS,
@@ -567,6 +564,7 @@ const rowTone = (b: Build): 'ok' | 'warn' | 'bad' | 'idle' =>
 function tileStatus(b: Build): {
   label: string
   live?: boolean
+  starting?: boolean
   busy?: boolean
   bad?: boolean
   icon?: Component
@@ -577,9 +575,9 @@ function tileStatus(b: Build): {
   if (creating.has(b.id)) return { label: 'Creating…', busy: true }
   if (updating.has(b.id)) return { label: 'Updating…', busy: true }
   if (stopping.has(b.id)) return { label: 'Stopping…', busy: true }
-  if (b.state === 'launching') return { label: 'Starting…', busy: true }
+  if (b.state === 'launching') return { label: 'Starting…', starting: true }
   if (b.state === 'running') return { label: 'Running', live: true }
-  if (b.kind === 'cloud' && !isRemote(b)) return { label: 'Always on', live: true }
+  if (b.kind === 'cloud' && !isRemote(b)) return { label: 'Always on' }
   return { label: 'Ready', icon: Check }
 }
 // A grey note after the line: an update waiting, or one to migrate.
@@ -602,7 +600,7 @@ const newLabel = computed(() =>
 
 <template>
   <MarPage
-    title="Builds"
+    :title="can.library ? 'My builds' : 'Builds'"
     data-inspect="builds"
     :skeleton="view === 'grid' && !rowsOnly ? 'cards' : 'list'"
     :no-results="shown.length === 0 && filtered"
@@ -673,7 +671,6 @@ const newLabel = computed(() =>
         <BuildTile
           v-if="installingBehind"
           key="installing"
-          :hue="220"
           :name="installingName"
           :meta="`${DETECTED.chip} · ComfyUI ${DETECTED.version}`"
           hint="Click to view logs"
@@ -688,16 +685,11 @@ const newLabel = computed(() =>
             { label: 'Cancel', icon: CircleStop, run: () => (flow.confirmCancel = true) }
           ]"
           @open="showInstall"
-        >
-          <template #device>
-            <SetupLaptop :os="localSetup.os" />
-            <span class="mbr-screen" aria-hidden="true"></span>
-          </template>
-        </BuildTile>
+        />
         <BuildTile
           v-for="b in shown"
           :key="b.id"
-          :hue="b.hue"
+          :place="isRemote(b) ? 'remote' : b.kind === 'cloud' ? 'cloud' : 'local'"
           :name="b.name"
           :meta="tileMeta(b)"
           :note="tileNote(b)"
@@ -706,16 +698,7 @@ const newLabel = computed(() =>
           :lines="lines(b)"
           :class="stopping.has(b.id) && 'is-stopping'"
           @open="b.state === 'error' ? (crashOf = b) : rowClick(b)"
-        >
-          <template #device>
-            <span v-if="isRemote(b)" class="mbr-remote"><Server :size="22" /></span>
-            <SetupCloud v-else-if="b.kind === 'cloud'" :hue="b.hue" />
-            <template v-else>
-              <SetupLaptop :os="localSetup.os" />
-              <span class="mbr-screen" aria-hidden="true"></span>
-            </template>
-          </template>
-        </BuildTile>
+        />
       </div>
       <BuildCrashDialog
         :build="crashOf"
@@ -1136,13 +1119,6 @@ const newLabel = computed(() =>
   background: color-mix(in oklch, var(--color-base-foreground) 5%, var(--color-card-background));
 }
 /* One build to a line, on the card's surface. */
-.mbr-remote {
-  display: grid;
-  width: 100%;
-  height: 100%;
-  place-items: center;
-  color: var(--color-muted-foreground);
-}
 .mar-bc-rows {
   display: flex;
   flex-direction: column;

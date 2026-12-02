@@ -1,4 +1,5 @@
 import { go, instanceById } from '../../useProto'
+import { can } from '../../milestones'
 import { thumb } from '../../mock'
 import type { Found } from './smartSearch'
 import { startQuery } from '../explore/exploreStart'
@@ -13,6 +14,15 @@ export const ROW_NAMES: Record<RowKind, string> = {
   templates: 'Templates',
   apps: 'Apps'
 }
+
+const LIBRARY_ROW_NAMES: Record<RowKind, string> = {
+  workflows: 'My workflows',
+  templates: 'Workflow templates',
+  apps: 'Apps'
+}
+
+export const rowName = (id: RowKind): string =>
+  (can.value.library ? LIBRARY_ROW_NAMES : ROW_NAMES)[id]
 
 export const ROW_ORDER: RowKind[] = ['workflows', 'templates', 'apps']
 
@@ -73,7 +83,7 @@ export function rowItem(card: RowCard, open: () => void): ArcItem {
 export function rowsOf(items: Record<RowKind, ArcItem[]>, recents?: RecentCard[]): ResultRow[] {
   return ROW_ORDER.filter((id) => items[id].length).map((id) => ({
     id,
-    name: ROW_NAMES[id],
+    name: rowName(id),
     items: items[id],
     recents: id === 'workflows' && recents?.length ? recents : undefined
   }))

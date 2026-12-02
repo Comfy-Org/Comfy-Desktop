@@ -38,6 +38,8 @@ import { localSetup, showNodes, showScreen, type NodesAt, type Screen } from '..
 import { homeArcMix } from '../userStates/homeArcMix'
 import { exploreRows } from '../home/exploreRows'
 import { homeUser } from '../home/homeUser'
+import { homeWfRow } from '../home/homeWfRow'
+import { newTabOpens } from '../create/newTabOpens'
 import { TPL_DETAILS, tplDetails } from '../templateModal/tplDetails'
 import { tplFeed } from '../templateModal/tplFeed'
 import { tplM3Look } from '../templateModal/tplM3Look'
@@ -120,6 +122,8 @@ export const ACCESSORS: Record<string, Accessor> = {
   homeArcMix: store(homeArcMix),
   exploreRows: store(exploreRows),
   homeUser: store(homeUser),
+  homeWfRow: store(homeWfRow),
+  newTabOpens: store(newTabOpens),
   recentsCover: store(recentsCover),
   homeTour: store(homeTour),
   createLook: store(createLook),

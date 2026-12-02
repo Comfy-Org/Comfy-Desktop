@@ -80,7 +80,12 @@ interface Group {
   items: (Item & { index: number })[]
 }
 
-const SCOPES: { value: Scope; label: string }[] = [
+const LIBRARY_SCOPE_LABELS: Partial<Record<Scope, string>> = {
+  templates: 'Workflow templates',
+  workflows: 'My workflows',
+  assets: 'My assets'
+}
+const BASE_SCOPES: { value: Scope; label: string }[] = [
   { value: 'all', label: 'All' },
   { value: 'templates', label: 'Templates' },
   { value: 'workflows', label: 'Workflows' },
@@ -89,6 +94,11 @@ const SCOPES: { value: Scope; label: string }[] = [
   { value: 'apps', label: 'Apps' },
   { value: 'assets', label: 'Assets' }
 ]
+const SCOPES = computed(() =>
+  BASE_SCOPES.map((x) =>
+    can.value.library ? { ...x, label: LIBRARY_SCOPE_LABELS[x.value] ?? x.label } : x
+  )
+)
 const TYPE: Record<Kind, string> = {
   template: 'Template',
   workflow: 'Workflow',
@@ -282,7 +292,7 @@ const BY_SCOPE = computed<Record<Library, Item[]>>(() => ({
   apps: apps.value,
   assets: assets.value
 }))
-const scopeLabel = (s: Scope): string => SCOPES.find((x) => x.value === s)!.label
+const scopeLabel = (s: Scope): string => SCOPES.value.find((x) => x.value === s)!.label
 
 // --- What shows -----------------------------------------------------------
 
@@ -337,7 +347,7 @@ const groups = computed<Group[]>(() => {
     const s = scope.value as Library
     if (reachable(s)) out.push({ name: scopeLabel(s), items: BY_SCOPE.value[s] })
   } else if (scope.value === 'all') {
-    const found = (SCOPES.slice(1) as { value: Library; label: string }[])
+    const found = (SCOPES.value.slice(1) as { value: Library; label: string }[])
       .filter((s) => reachable(s.value))
       .map((s) => ({
         scope: s.value as Library | undefined,
@@ -388,8 +398,8 @@ function setScope(s: Scope): void {
   input.value?.focus()
 }
 function stepScope(by: number): void {
-  const i = SCOPES.findIndex((s) => s.value === scope.value)
-  setScope(SCOPES[(i + by + SCOPES.length) % SCOPES.length]!.value)
+  const i = SCOPES.value.findIndex((s) => s.value === scope.value)
+  setScope(SCOPES.value[(i + by + SCOPES.value.length) % SCOPES.value.length]!.value)
 }
 watch([query, scope], () => {
   active.value = 0
@@ -445,7 +455,7 @@ function onKey(e: KeyboardEvent): void {
     setScope('all')
   } else if (mod && /^[1-7]$/.test(e.key)) {
     e.preventDefault()
-    setScope(SCOPES[Number(e.key) - 1]!.value)
+    setScope(SCOPES.value[Number(e.key) - 1]!.value)
   } else if (mod && e.key.toLowerCase() !== 'k') {
     const key = SHORTCUTS[e.shiftKey ? e.key.toUpperCase() : e.key]
     const it = key && actions.value.find((a) => a.key === key)

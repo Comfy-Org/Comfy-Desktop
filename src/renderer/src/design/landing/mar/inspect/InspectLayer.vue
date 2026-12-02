@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { can } from '../../milestones'
 import { tuner } from '../uiTuner'
-import { PARTS, partById } from './registry'
+import { PARTS, partById, partLabel } from './registry'
 import { optionsFor } from './options'
 import { chipPosition, type Box } from './placement'
 import { closeCard, hint, inspect, isTyping, openCard, setInspect } from './inspectState'
@@ -155,7 +155,7 @@ const announce = ref('')
 const describe = (h: Hit): string => {
   const p = partById(h.part)
   const n = counts.value[h.part] ?? 0
-  return `${p?.label ?? h.part}, ${n} ${n === 1 ? 'option' : 'options'}. Press Enter to see them.`
+  return `${p ? partLabel(p, can.value.library) : h.part}, ${n} ${n === 1 ? 'option' : 'options'}. Press Enter to see them.`
 }
 
 function select(h: Hit, by: 'pointer' | 'keyboard'): void {
@@ -343,7 +343,10 @@ const chipStyle = (b: Box): Record<string, string> => {
   const p = chipPosition(b, CHIP, view, OFFSET, BAR_CLEARANCE)
   return { left: `${p.left}px`, top: `${p.top}px` }
 }
-const chipText = (id: string): string => `${partById(id)?.label ?? id} · ${counts.value[id] ?? 0}`
+const chipText = (id: string): string => {
+  const part = partById(id)
+  return `${part ? partLabel(part, can.value.library) : id} · ${counts.value[id] ?? 0}`
+}
 </script>
 
 <template>

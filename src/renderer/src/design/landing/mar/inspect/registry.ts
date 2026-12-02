@@ -8,6 +8,7 @@ export type CaseRef =
 export interface InspectPart {
   id: string
   label: string
+  libraryLabel?: string
   target: string
   design?: readonly string[]
   state?: readonly string[]
@@ -40,7 +41,7 @@ export const PARTS: readonly InspectPart[] = [
     id: 'create',
     label: 'Create button',
     target: '.mcq',
-    design: ['createLook', 'blankStart', 'agentOpens'],
+    design: ['newTabOpens', 'createLook', 'blankStart', 'agentOpens'],
     state: ['account']
   },
   {
@@ -77,7 +78,7 @@ export const PARTS: readonly InspectPart[] = [
     id: 'home-workflows',
     label: 'Workflows row',
     target: '[data-home-section="workflows"]',
-    design: ['homeUser', 'exploreRows', 'homeArcMix'],
+    design: ['homeWfRow', 'homeUser', 'exploreRows', 'homeArcMix'],
     state: ['connection'],
     homeRow: 'workflows'
   },
@@ -100,6 +101,7 @@ export const PARTS: readonly InspectPart[] = [
   {
     id: 'template-card',
     label: 'Template card',
+    libraryLabel: 'Workflow template card',
     target: '.mar-rt, [data-home-section] .mar-strip-slide:not(.mar-strip-add)',
     design: ['graphHover', 'tplDetails'],
     state: ['downloadScenario', 'wfCase', 'connection'],
@@ -108,6 +110,7 @@ export const PARTS: readonly InspectPart[] = [
   {
     id: 'template-details',
     label: 'Template details',
+    libraryLabel: 'Workflow template details',
     target: '[role="dialog"] aside.mad-side:not([aria-label="Asset details"])',
     design: ['tplDetails', 'tplM3Look', 'tplFeed', 'dlFooter'],
     state: ['downloadScenario', 'wfCase', 'connection', 'account', 'credits'],
@@ -130,14 +133,16 @@ export const PARTS: readonly InspectPart[] = [
   {
     id: 'canvas-templates',
     label: 'Templates dialog',
+    libraryLabel: 'Workflow templates dialog',
     target: `${inspectTarget('canvas-templates')} .rp-dialog`,
-    design: ['comfyTpl', 'comfyTplLook'],
+    design: ['newTabOpens', 'comfyTpl', 'comfyTplLook'],
     state: ['downloadScenario'],
     cases: [EVERY_CANT_RUN]
   },
   {
     id: 'explore-page',
     label: 'Explore page',
+    libraryLabel: 'Workflows and Apps page',
     target: inspectTarget('explore'),
     state: ['pageState', 'downloadScenario'],
     cases: [EVERY_CANT_RUN]
@@ -145,6 +150,7 @@ export const PARTS: readonly InspectPart[] = [
   {
     id: 'explore-toolbar',
     label: 'Explore toolbar',
+    libraryLabel: 'Workflows and Apps toolbar',
     target: `${inspectTarget('explore')} .mar-page-bar`,
     design: ['tplNav'],
     state: ['connection']
@@ -152,6 +158,7 @@ export const PARTS: readonly InspectPart[] = [
   {
     id: 'workflows-page',
     label: 'Workflows page',
+    libraryLabel: 'My workflows page',
     target: inspectTarget('workflows'),
     design: ['cover', 'tplNav'],
     state: ['pageState'],
@@ -160,6 +167,7 @@ export const PARTS: readonly InspectPart[] = [
   {
     id: 'assets-page',
     label: 'Assets page',
+    libraryLabel: 'My assets page',
     target: inspectTarget('assets'),
     state: ['pageState'],
     cases: edge('e17')
@@ -167,12 +175,14 @@ export const PARTS: readonly InspectPart[] = [
   {
     id: 'assets-toolbar',
     label: 'Assets toolbar',
+    libraryLabel: 'My assets toolbar',
     target: '.mar-asset-tools',
     design: ['folderPicker', 'assetsEverywhere', 'assetFolders', 'assetFolderLayout']
   },
   {
     id: 'assets-grid',
     label: 'Assets grid',
+    libraryLabel: 'My assets grid',
     target: '.mar-asset-wall',
     design: ['rating', 'assetFolders', 'folderDepth', 'assetFolderLayout'],
     cases: edge('e17')
@@ -186,6 +196,7 @@ export const PARTS: readonly InspectPart[] = [
   {
     id: 'builds-page',
     label: 'Builds page',
+    libraryLabel: 'My builds page',
     target: inspectTarget('builds'),
     design: ['buildCard', 'syncPrevious', 'cover'],
     state: ['pageState', 'buildStart'],
@@ -210,6 +221,7 @@ export const PARTS: readonly InspectPart[] = [
     label: 'Create screen',
     target: 'section.mcs',
     design: [
+      'newTabOpens',
       'createLook',
       'composerSearch',
       'agentEntry',
@@ -248,6 +260,9 @@ export const CONTEXT_KEYS: readonly string[] = [
 ]
 
 export const CONTEXT_CASES: readonly CaseRef[] = edge('e1', 'e9', 'e10', 'e12')
+
+export const partLabel = (p: InspectPart, library: boolean): string =>
+  (library ? p.libraryLabel : undefined) ?? p.label
 
 export const partById = (id: string): InspectPart | undefined => PARTS.find((p) => p.id === id)
 

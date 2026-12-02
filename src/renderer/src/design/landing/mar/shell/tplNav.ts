@@ -6,11 +6,11 @@ import { exploreStart, exploreTab } from '../explore/exploreStart'
 export type TplNav = 'explore' | 'separate'
 
 export const TPL_NAVS: { value: TplNav; label: string }[] = [
-  { value: 'explore', label: 'Explore' },
-  { value: 'separate', label: 'Separate' }
+  { value: 'separate', label: 'Separate' },
+  { value: 'explore', label: 'Explore' }
 ]
 
-export const tplNav = reactive<{ id: TplNav }>({ id: 'explore' })
+export const tplNav = reactive<{ id: TplNav }>({ id: 'separate' })
 
 export const tplNavSeparate = computed(() => can.value.library && tplNav.id === 'separate')
 

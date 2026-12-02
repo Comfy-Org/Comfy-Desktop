@@ -7,6 +7,7 @@ import { openCatalog } from '../../explore/catalogNav'
 import { can } from '../../../milestones'
 import {
   closeCreate,
+  createInTab,
   createScreen,
   openTemplate,
   openWorkflow,
@@ -24,7 +25,9 @@ import { simonOn } from '../simonSearch'
 import { edited, lastOutput } from '../smartSearch'
 import { buildOf, reducedMotion, useEscapeCloses } from './lookKitB'
 import AppStrip from '../../home/AppStrip.vue'
-import { featuredTemplates, type ArcItem } from '../../userStates/arcItems'
+import { featuredTemplates, homeTemplates, type ArcItem } from '../../userStates/arcItems'
+import { X } from 'lucide-vue-next'
+import Tooltip from '../../../ui/Tooltip.vue'
 import { agentStart, answer, type AgentAnswer } from './v07Agent'
 import { useCreateAgent } from './createAgent'
 import CreateAgentPanel from './CreateAgentPanel.vue'
@@ -94,7 +97,10 @@ watch(query, () => {
 const smart = computed(() => composerSearch.id !== 'simple')
 const LIST_ID = 'v15-smart-list'
 
-const templates: ArcItem[] = featuredTemplates()
+const templates = computed<ArcItem[]>(() =>
+  can.value.library ? homeTemplates() : featuredTemplates()
+)
+const overCanvas = computed(() => can.value.library && createInTab.value)
 const templatesLabel = computed(() => (can.value.library ? 'Workflow templates' : 'Templates'))
 
 const recents = computed<RecentRow[]>(() =>
@@ -119,7 +125,7 @@ const recentRows = computed<RecentListRow[]>(() =>
   }))
 )
 
-const cardIds = computed(() => [...templates.map((c) => c.id), BLANK])
+const cardIds = computed(() => [...templates.value.map((c) => c.id), BLANK])
 
 const order = computed(() => [...cardIds.value, ...recents.value.map((r) => r.id)])
 
@@ -136,7 +142,7 @@ const stageStyle = computed(() => ({
 }))
 
 function previewOf(id: string): PreviewItem | null {
-  const card = templates.find((c) => c.id === id)
+  const card = templates.value.find((c) => c.id === id)
   if (card) {
     const workflow = { name: card.label, cover: card.src }
     return { id, kind: 'template', name: card.label, starter: null, workflow }
@@ -208,7 +214,7 @@ function pickBlank(): void {
 
 function openAt(id: string): void {
   if (id === BLANK) return pickBlank()
-  const card = templates.find((c) => c.id === id)
+  const card = templates.value.find((c) => c.id === id)
   if (card) return pickTemplate(card)
   const row = recents.value.find((r) => r.id === id)
   if (row) pickRecent(row)
@@ -324,7 +330,26 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
 </script>
 
 <template>
-  <section class="v15 relative flex h-full min-h-[600px]" aria-label="Create">
+  <section
+    class="v15 relative flex h-full min-h-[600px]"
+    :class="overCanvas && 'is-over-canvas'"
+    aria-label="Create"
+  >
+    <div v-if="overCanvas" class="v15-under" aria-hidden="true" data-create-under>
+      <span class="v15-under-rail"><i v-for="n in 7" :key="n" /></span>
+      <span class="v15-under-zoom" />
+    </div>
+    <Tooltip v-if="overCanvas" content="Close and start on the empty canvas" side="left">
+      <button
+        type="button"
+        class="v15-close"
+        aria-label="Close"
+        data-create-close
+        @click="pickBlank"
+      >
+        <X :size="16" />
+      </button>
+    </Tooltip>
     <div
       class="v15-canvas"
       :class="preview && 'is-preview'"
@@ -627,6 +652,86 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
   :root .proto-ui.proto-ui.proto-ui .v15-over.has-graph .v15-ask,
   :root .proto-ui.proto-ui.proto-ui .v15-over.has-graph .v15-section {
     animation: none;
+    transition: none;
+  }
+}
+:root .proto-ui.proto-ui.proto-ui .v15.is-over-canvas .v15-canvas {
+  background-size: 22px 22px;
+  background-image: radial-gradient(
+    color-mix(in oklch, var(--color-base-foreground) 16%, transparent) 1px,
+    transparent 1.4px
+  );
+  mask-image: none;
+}
+:root .proto-ui.proto-ui.proto-ui .v15-under {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+:root .proto-ui.proto-ui.proto-ui .v15.is-over-canvas::after {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: color-mix(in oklch, var(--color-content-background) 45%, transparent);
+  content: '';
+  pointer-events: none;
+}
+:root .proto-ui.proto-ui.proto-ui .v15-under-rail {
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: 12px;
+  display: flex;
+  width: 44px;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-radius: 14px;
+  background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
+}
+:root .proto-ui.proto-ui.proto-ui .v15-under-rail > i {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: color-mix(in oklch, var(--color-base-foreground) 18%, transparent);
+}
+:root .proto-ui.proto-ui.proto-ui .v15-under-zoom {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  width: 132px;
+  height: 32px;
+  border-radius: 10px;
+  background: color-mix(in oklch, var(--color-base-foreground) 9%, transparent);
+}
+:root .proto-ui.proto-ui.proto-ui .v15-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 3;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
+  color: var(--color-muted-foreground);
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+:root .proto-ui.proto-ui.proto-ui .v15-close:hover {
+  background: color-mix(in oklch, var(--color-base-foreground) 14%, transparent);
+  color: var(--color-base-foreground);
+}
+:root .proto-ui.proto-ui.proto-ui .v15-close:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root .proto-ui.proto-ui.proto-ui .v15-close {
     transition: none;
   }
 }

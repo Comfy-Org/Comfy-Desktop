@@ -17,7 +17,9 @@ import { ComfyModel } from '../../icons/comfyIcons'
 import '../../assets/AssetDetail.vue'
 import TplCheckRow from '../../templateModal/TplCheckRow.vue'
 import TplNeedsChips from '../../templateModal/TplNeedsChips.vue'
-import { aboutFor, fmtGb, type Target } from '../../templateModal/templateData'
+import { aboutFor, fmtGb, mediaFor, type Target } from '../../templateModal/templateData'
+import { examplesFor } from '../../templateModal/tplExamples'
+import TplExamplesStrip from '../../templateModal/TplExamplesStrip.vue'
 import { inputsFor } from '../../templateModal/tplInputs'
 import { targetsFor } from '../../templateModal/runReadiness'
 import {
@@ -64,6 +66,13 @@ const [DefineChecklist, ChecklistCard] = createReusableTemplate<{ desk?: boolean
 const targets = computed(() => targetsFor(template, { prefer: null }))
 const m3 = computed(() => can.value.library && tplM3Look.id === 'new')
 const desktop = computed(() => comfyTplLook.id === 'desktop' || m3.value)
+const examples = computed(() => (m3.value ? examplesFor(template, mediaFor(template)) : []))
+const exampleAt = ref(0)
+const stagePic = computed(() => examples.value[exampleAt.value]?.pic ?? thumb(template.id))
+watch(
+  () => template.id,
+  () => (exampleAt.value = 0)
+)
 const pickedId = ref(inst.id)
 const builds = computed(() =>
   targets.value.filter((x) => x.inst.kind === 'local' || !x.inst.deployment)
@@ -371,10 +380,13 @@ function fallback(e: Event): void {
       <div class="mad-view">
         <div class="mad-fit" :class="natural > 0 && 'is-natural'" :style="fitStyle">
           <div class="mad-media">
-            <img :src="thumb(template.id)" alt="" @load="measure" @error="fallback" />
+            <img :src="stagePic" alt="" @load="measure" @error="fallback" />
           </div>
         </div>
       </div>
+      <footer v-if="examples.length" class="mad-foot">
+        <TplExamplesStrip :examples="examples" :at="exampleAt" @pick="exampleAt = $event" />
+      </footer>
     </section>
     <TemplateDetailM3
       v-if="m3"

@@ -85,7 +85,21 @@ const runsHere = (w: HubWorkflow, v: string): boolean =>
 
 type Facet = 'use' | 'model' | 'runs'
 
-export function useHubFilters(searched: Ref<HubWorkflow[]>): {
+export const RECOMMENDED_SORT = { value: 'recommended', label: 'Recommended' }
+
+function byCuratedOrder(list: HubWorkflow[]): HubWorkflow[] {
+  const order = curatedOrder()
+  const rank = (w: HubWorkflow): number => {
+    const at = order.indexOf(w.id)
+    return at < 0 ? order.length : at
+  }
+  return [...list].sort((a, b) => rank(a) - rank(b) || b.usage - a.usage)
+}
+
+export function useHubFilters(
+  searched: Ref<HubWorkflow[]>,
+  startSort = 'popular'
+): {
   list: Ref<HubWorkflow[]>
   groups: Ref<FilterGroup[]>
   sort: Ref<string>
@@ -94,7 +108,7 @@ export function useHubFilters(searched: Ref<HubWorkflow[]>): {
   const useCases = ref<string[]>([])
   const families = ref<string[]>([])
   const runsOn = ref<string[]>([])
-  const sort = ref('popular')
+  const sort = ref(startSort)
 
   const passes = (w: HubWorkflow, skip?: Facet): boolean =>
     (skip === 'use' || !useCases.value.length || useCases.value.includes(w.useCase)) &&
@@ -106,6 +120,7 @@ export function useHubFilters(searched: Ref<HubWorkflow[]>): {
     const kept = searched.value.filter((w) => passes(w))
     if (sort.value === 'az') return [...kept].sort((a, b) => a.title.localeCompare(b.title))
     if (sort.value === 'newest') return [...kept].sort((a, b) => b.date.localeCompare(a.date))
+    if (sort.value === RECOMMENDED_SORT.value) return byCuratedOrder(kept)
     return [...kept].sort((a, b) => b.usage - a.usage)
   })
 

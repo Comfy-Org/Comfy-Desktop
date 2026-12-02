@@ -85,6 +85,7 @@ import { firstResultFor, fmtDuration } from './firstResult'
 import TplGraph from './TplGraph.vue'
 import TplMainPanel, { type SavedMeta } from './TplMainPanel.vue'
 import TplM3Panel, { type M3Issue } from './TplM3Panel.vue'
+import TplExamplesStrip from './TplExamplesStrip.vue'
 import TplM3PanelPrevious from './TplM3PanelPrevious.vue'
 import { tplM3Look } from './tplM3Look'
 import {
@@ -1725,26 +1726,12 @@ const savedMeta = computed<SavedMeta | undefined>(() => {
                 >{{ stripHover.item.creator.name }}</span
               >
             </div>
-            <nav
+            <TplExamplesStrip
               v-else-if="view === 'result' && examples.length"
-              class="mad-strip mar-tpl-examples"
-              aria-label="Example results"
-            >
-              <button
-                v-for="(x, i) in examples"
-                :key="x.id"
-                type="button"
-                class="mad-thumb"
-                :aria-current="i === exampleAt"
-                :aria-label="`Example ${i + 1} of ${examples.length}`"
-                :title="x.madeWith ? `Made with ${x.madeWith}` : `Example ${i + 1}`"
-                data-tpl-example
-                @click="pickExample(i)"
-              >
-                <img :src="x.pic" alt="" loading="lazy" draggable="false" />
-                <Film v-if="x.clip" :size="11" class="mar-tpl-example-clip" />
-              </button>
-            </nav>
+              :examples="examples"
+              :at="exampleAt"
+              @pick="pickExample"
+            />
             <span v-else />
             <ZoomControl
               ref="zoomCtl"

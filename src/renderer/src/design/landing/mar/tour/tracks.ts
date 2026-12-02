@@ -198,7 +198,7 @@ const main: Track = {
       'home',
       '02',
       'Home',
-      'New models, Trending, Popular, Apps and Builds, each card with its download size.',
+      'One Workflows row, then Apps and Builds; each card shows its download size.',
       '119:20',
       { q: '&view=overview' },
       [],
@@ -207,7 +207,7 @@ const main: Track = {
     step(
       'apps',
       '03',
-      'Explore › Apps',
+      'Apps',
       'Ready-made apps with animated previews.',
       '119:30',
       { same: 'flow2/apps' },
@@ -227,7 +227,7 @@ const main: Track = {
     step(
       'explore',
       '05',
-      'Explore › Workflows',
+      'Workflows',
       'Filters by Model and Tasks; every card shows its download size.',
       '119:49',
       { same: 'flow3/explore' },
@@ -287,7 +287,7 @@ const main: Track = {
     step(
       'assets',
       '11',
-      'Assets',
+      'My assets',
       'Every output of a build, by type, with search.',
       '119:108',
       { same: 'flow5/assets' },
@@ -322,12 +322,12 @@ const flow2: Track = {
     step(
       'apps',
       '01',
-      'Explore › Apps',
+      'Apps',
       'Apps are ready-made use cases: an input, Run, a result. Each card plays a preview.',
       '124:42',
       { q: '&view=explore.apps', do: [{ hover: text('Remove Background') }] },
       [
-        [button('Apps'), 'Apps tab of Explore (Workflows | Apps).'],
+        [button('Apps'), 'Apps has its own sidebar entry, after Workflows.'],
         [text('Remove Background'), 'Each card is an app; hover plays its preview.'],
         [button('Filters'), 'Filters.'],
         ['input[placeholder^="Search"]', 'Search apps (Ctrl /).']
@@ -481,8 +481,8 @@ const flow3: Track = {
     step(
       'explore',
       '01',
-      'Explore › Workflows',
-      'Templates as a grid. Filters group Model and Tasks; applied filters show as chips.',
+      'Workflows',
+      'Workflow templates as a grid. Filters group Model and Tasks; applied filters show as chips.',
       '107:45',
       {
         q: '&view=explore.workflows',
@@ -499,7 +499,7 @@ const flow3: Track = {
         [button('Filters'), 'Filters: Model and Tasks, each with counts.'],
         [re('filter applied'), '“1 filter applied · Clear all filters”, with a chip per filter.'],
         [text(MOSS_TITLE), 'Each card shows its download size; a card opens the details.'],
-        [button('Apps'), 'Workflows | Apps tabs. Explore opens on Recommended.']
+        [button('Workflows'), 'Workflows in the sidebar, Apps after it. Opens on Recommended.']
       ]
     ),
     step(
@@ -704,7 +704,8 @@ const flow4: Track = {
         [CREATE_SEARCH, 'Search workflows and apps, or ask the agent (max 640 px wide).'],
         [text('Workflow templates'), 'Workflow templates: native only, with their download size.'],
         [text('Recents'), 'Recents.'],
-        [text('New tab'), 'Create opens as a New tab.']
+        [text('New tab'), 'Create opens as a New tab.'],
+        ['[data-create-close]', 'Close: lands on the empty canvas, dimmed behind until then.']
       ]
     ),
     decision(
@@ -870,26 +871,26 @@ const flow5: Track = {
   kicker: 'Flow 5',
   title: 'Come back',
   purpose:
-    'A returning user continues a workflow, finds a past output in Assets and opens the workflow behind it, or manages builds.',
+    'A returning user continues a workflow, finds a past output in My assets and opens the workflow behind it, or manages builds.',
   figma: '109:2',
   steps: [
     step(
       'home',
       '01',
       'Home, returning',
-      'Returning users see Recently used under the search, then the curated rows.',
+      'Returning users see a compact Recently used under the search, then Workflows and Apps.',
       '109:35',
       { q: '&view=overview&homeUser=returning' },
       [
         [re('^Welcome'), 'Welcome back, with the search.'],
         [label('Recently used', ROW('recents')), 'Recently used: one click reopens a workflow.'],
-        [text('New models'), 'New models, then Trending, Popular, Apps and Builds.']
+        [label('Workflows', ROW('workflows')), 'Workflows, then Apps and Builds.']
       ]
     ),
     decision(
       'what',
       'Continue, or find an output?',
-      'Continue a workflow, find a past output in Assets, or manage builds.',
+      'Continue a workflow, find a past output in My assets, or manage builds.',
       '109:38',
       'home',
       [
@@ -935,7 +936,7 @@ const flow5: Track = {
     step(
       'assets',
       '04',
-      'Assets',
+      'My assets',
       'Every output of a build, by type. Same cards as the app; “No preview” when a file has none.',
       '109:159',
       { q: '&view=assets' },
@@ -971,8 +972,8 @@ const flow5: Track = {
     step(
       'builds',
       '06',
-      'Builds',
-      'Library › Builds: every build on this computer and in the cloud, with its state.',
+      'My builds',
+      'Library › My builds: every build on this computer and in the cloud, with its state.',
       '109:243',
       { q: '&view=environments' },
       [
@@ -1042,7 +1043,7 @@ const AREAS: Area[] = [
   },
   {
     id: BUILDS,
-    title: 'Builds',
+    title: 'My builds',
     figma: '112:2',
     intro: 'Installing, starting and running a build: what happens when it can’t.'
   },
@@ -1054,9 +1055,9 @@ const AREAS: Area[] = [
   },
   {
     id: ASSETS,
-    title: 'Assets',
+    title: 'My assets',
     figma: '112:288',
-    intro: 'Assets match the app: what shows when there is nothing, an error, or no preview.'
+    intro: 'My assets match the app: what shows when there is nothing, an error, or no preview.'
   },
   { id: SEARCH, title: 'Search', figma: '112:427', intro: 'Search with no good match.' }
 ]
@@ -1102,12 +1103,15 @@ const edge: Track = {
       figma: '110:72',
       area: NET,
       was: 'Nov: E1 · Offline',
-      trigger: 'No connection on Explore',
+      trigger: 'No connection on Workflows',
       can: 'Tries again, or goes to My workflows: local workflows still open.',
       back: 'flow3/explore',
       state: { q: '&net=offline&view=explore.workflows' },
       callouts: [
-        [re('^Can.t load Explore'), '“Can’t load Explore”: hub workflows come from the internet.'],
+        [
+          re('^Can.t load workflows'),
+          '“Can’t load workflows”: workflow templates come from the internet.'
+        ],
         [button('Try again'), 'Try again.']
       ]
     }),
@@ -1734,10 +1738,10 @@ const edge: Track = {
     }),
     edgeCase({
       id: 'S2',
-      title: 'No results in Explore',
+      title: 'No results in Workflows',
       figma: '112:482',
       area: SEARCH,
-      trigger: 'Search “zebra” in Explore › Workflows',
+      trigger: 'Search “zebra” in Workflows',
       can: 'Clears the search or filters.',
       back: 'flow3/explore',
       state: {
@@ -1758,23 +1762,24 @@ const home: Track = {
   kicker: 'Home',
   title: 'Home · New vs returning',
   purpose:
-    'Workflow-first Home: curated rows for new users, Recently used first for returning ones.',
+    'Workflow-first Home: one curated Workflows row and Apps for new users, a compact Recently used first for returning ones.',
   figma: '105:2',
   steps: [
     step(
       'new',
       '01',
       'New user',
-      'Workflow-first Home. No personal sections yet: search, then curated rows set in CCC.',
+      'Workflow-first Home. No personal sections yet: search, then Workflows (set in CCC) and Apps.',
       '116:60',
       { q: '&view=overview&homeUser=new' },
       [
         [re('^Welcome'), '“Welcome, Pablo. Let’s create!” No Recently used yet.'],
         [HOME_SEARCH, 'Search workflows and apps, or ask the agent.'],
-        [text('New models'), 'New models: curated in CCC; each card shows its download size.'],
-        [text('Trending'), 'Trending.'],
-        [text('Popular'), 'Popular.'],
-        [label('Apps', ROW('apps')), 'Apps.'],
+        [
+          label('Workflows', ROW('workflows')),
+          'Workflows: 3 new models, then small recommended ones, each with its size. See all opens the page.'
+        ],
+        [label('Apps', ROW('apps')), 'Apps, its own row.'],
         [label('Builds', ROW('builds')), 'Builds, with + to add one.']
       ]
     ),
@@ -1782,7 +1787,7 @@ const home: Track = {
       'returning',
       '02',
       'Returning user',
-      'The same rows, with Recently used first. One click reopens a workflow.',
+      'The same rows, with a compact Recently used first. One click reopens a workflow.',
       '116:116',
       { q: '&view=overview&homeUser=returning' },
       [
@@ -1791,9 +1796,7 @@ const home: Track = {
           label('Recently used', ROW('recents')),
           'Recently used: the last workflows, where they run and when.'
         ],
-        [text('New models'), 'New models.'],
-        [text('Trending'), 'Trending.'],
-        [text('Popular'), 'Popular.'],
+        [label('Workflows', ROW('workflows')), 'Workflows.'],
         [label('Apps', ROW('apps')), 'Apps.'],
         [label('Builds', ROW('builds')), 'Builds.']
       ]
@@ -1820,16 +1823,16 @@ const home: Track = {
     step(
       'collection',
       '04',
-      'A row header opens Explore',
-      '“New models ›” opens Explore › Workflows filtered by that collection.',
+      'See all opens Workflows',
+      '“See all” on the Workflows row opens the Workflows page; Newest and Popular are its sorts.',
       '116:165',
       {
         q: '&view=overview&homeUser=new',
-        do: [{ click: text('New models') }, { until: re('filter applied') }]
+        do: [{ click: label('See all', ROW('workflows')) }, { until: button('Filters') }]
       },
       [
-        [text('Collection'), 'Collection filter chip.'],
-        [button('Workflows'), 'Workflows tab.']
+        ['[aria-label="Layout"]', 'Layout menu: sort by Recommended, Popular or Newest.'],
+        [button('Filters'), 'Filters, with Collection: New models, Trending, Popular.']
       ]
     )
   ]
@@ -1848,11 +1851,11 @@ const cccTrack: Track = {
       'workflows',
       '01',
       'CCC › Home workflows',
-      'Mock for reference: the curated rows a new user sees on Home, in this order. Native workflows only.',
+      'Mock for reference: the lists behind Home’s Workflows row and the Recommended sort. Native workflows only.',
       '116:221',
       { q: '&view=ccc.workflows' },
       [
-        [button('Trending'), 'Rows: New models, Trending, Popular.'],
+        [button('Trending'), 'Lists: New models (first 3 on Home), Trending (next 4), Popular.'],
         [
           'section.ccc-panel[aria-label^="Add to"] .ccc-panel-head',
           'Add to New models: search native workflows.'
