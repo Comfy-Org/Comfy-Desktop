@@ -62,13 +62,20 @@ const VIDEO_TYPE_PREFIX = 'video/'
 const MAX_MEDIA = 6
 const MAX_LIST_ITEMS = 24
 const TUTORIAL_HOSTS = new Set(['docs.comfy.org', 'comfy.org', 'www.comfy.org'])
-const MAKES_BY_CATEGORY_TYPE = new Map<string, CatalogWorkflowMakes>([
+const MAKES_BY_MEDIA_TYPE = new Map<string, CatalogWorkflowMakes>([
   ['image', 'picture'],
   ['video', 'video'],
   ['audio', 'sound'],
   ['3d', '3d'],
   ['llm', 'text']
 ])
+const RICHEST_MAKES_FIRST: readonly CatalogWorkflowMakes[] = [
+  '3d',
+  'video',
+  'sound',
+  'picture',
+  'text'
+]
 const TEMPLATE_FACT_KEYS = ['usage', 'date', 'size', 'openSource', 'searchRank', 'models'] as const
 
 interface ResolvedWorkflow {
@@ -126,9 +133,23 @@ function noteTemplate(byKey: Map<string, boolean>, key: string, native: boolean)
   byKey.set(key, (byKey.get(key) ?? true) && native)
 }
 
+function outputMediaTypes(template: JsonRecord): unknown[] {
+  const outputs = asRecord(template.io)?.outputs
+  return Array.isArray(outputs) ? outputs.map((output) => asRecord(output)?.mediaType) : []
+}
+
+function makesOf(template: JsonRecord, categoryType: unknown): CatalogWorkflowMakes | undefined {
+  const kinds = new Set(
+    [categoryType, ...outputMediaTypes(template)].flatMap(
+      (mediaType) => MAKES_BY_MEDIA_TYPE.get(text(mediaType) ?? '') ?? []
+    )
+  )
+  return RICHEST_MAKES_FIRST.find((makes) => kinds.has(makes))
+}
+
 function factsOf(template: JsonRecord, categoryType: unknown): JsonRecord {
   const facts: JsonRecord = picked(template, TEMPLATE_FACT_KEYS)
-  const makes = MAKES_BY_CATEGORY_TYPE.get(text(categoryType) ?? '')
+  const makes = makesOf(template, categoryType)
   return makes ? { ...facts, makes } : facts
 }
 
@@ -321,7 +342,7 @@ function rankFor(value: unknown): number | null {
 
 function makesFor(value: unknown): CatalogWorkflowMakes | null {
   const makes = text(value)
-  return [...MAKES_BY_CATEGORY_TYPE.values()].find((known) => known === makes) ?? null
+  return [...MAKES_BY_MEDIA_TYPE.values()].find((known) => known === makes) ?? null
 }
 
 function dateFor(value: unknown): string | null {

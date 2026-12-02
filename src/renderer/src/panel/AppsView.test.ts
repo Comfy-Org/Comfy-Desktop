@@ -1067,7 +1067,7 @@ describe('Explore Workflows', () => {
         .findAll('button')
         .map((button) => button.text().replace(/\s+/g, ' '))
     expect(rowText('makes')).toEqual(['Picture 1', 'Video 2'])
-    expect(rowText('runsOn')).toEqual(['This computer (free) 2', 'Uses credits 1'])
+    expect(rowText('runsOn')).toEqual(['This computer (free) 1', 'Uses credits 1'])
     expect(rowText('model')).toEqual(['Kling 1', 'LTX 1', 'SeedVR 1'])
     expect(wrapper.find('[data-testid="explore-clear-filters"]').exists()).toBe(false)
     wrapper.unmount()
@@ -1100,6 +1100,18 @@ describe('Explore Workflows', () => {
 
     expect(cardIds(wrapper)).toEqual(['upscale-workflow', 'kling-video', 'ltx-video'])
     expect(chip(wrapper, 'makes-video').attributes('aria-pressed')).toBe('false')
+    wrapper.unmount()
+  })
+
+  it('lists only the workflows that open on this computer under This computer (free)', async () => {
+    window.localStorage.clear()
+    listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])
+    const wrapper = await mountWorkflows()
+
+    await chip(wrapper, 'runsOn-local').trigger('click')
+
+    await flushPromises()
+    expect(cardIds(wrapper)).toEqual(['upscale-workflow'])
     wrapper.unmount()
   })
 
@@ -1388,6 +1400,23 @@ describe('Explore Workflows', () => {
       return wrapper.get<HTMLElement>('[data-testid="workflows-view"]').element
     }
 
+    function afterTwoFrames(): Promise<unknown> {
+      return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    }
+
+    function cardsFillTheView(wrapper: Awaited<ReturnType<typeof mountApps>>): boolean {
+      const view = scroller(wrapper).getBoundingClientRect()
+      const grid = wrapper.get('[data-testid="workflows-grid"]').element.getBoundingClientRect()
+      const top = Math.max(view.top, grid.top)
+      const bottom = Math.min(view.bottom, grid.bottom)
+      const cards = wrapper
+        .findAll('[data-testid="workflows-grid"] > li')
+        .map((card) => card.element.getBoundingClientRect())
+      return (
+        cards.some((card) => card.top <= top + 1) && cards.some((card) => card.bottom >= bottom - 1)
+      )
+    }
+
     function pagerText(wrapper: Awaited<ReturnType<typeof mountApps>>): string {
       return wrapper.get('[data-testid="workflows-pagination"]').text()
     }
@@ -1426,6 +1455,32 @@ describe('Explore Workflows', () => {
 
       expect(cardIds(wrapper)).not.toContain('workflow-0')
       expect(cardIds(wrapper)).not.toContain('workflow-100')
+      wrapper.unmount()
+    })
+
+    it('draws the cards in view after the model chips above the list open', async () => {
+      window.localStorage.clear()
+      const letter = (code: number) => String.fromCharCode(65 + code)
+      listCatalogWorkflows.mockResolvedValue(
+        longCatalog().map((workflow, index) => ({
+          ...workflow,
+          models: [`Checkpoint${letter(Math.floor(index / 26))}${letter(index % 26)}`]
+        }))
+      )
+      const wrapper = await mountWorkflows()
+      await expect.poll(() => cardIds(wrapper).length).toBeGreaterThan(0)
+      const view = scroller(wrapper)
+      view.scrollTop = view.scrollHeight
+      await expect.poll(() => cardIds(wrapper)).toContain('workflow-99')
+      await afterTwoFrames()
+
+      await chip(wrapper, 'model-more').trigger('click')
+      await flushPromises()
+      view.scrollTop = view.scrollHeight
+
+      await expect
+        .poll(() => cardsFillTheView(wrapper), 'cards cover the part of the list in view')
+        .toBe(true)
       wrapper.unmount()
     })
 

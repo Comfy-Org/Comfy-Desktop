@@ -132,6 +132,27 @@ describe('Workflow filters', () => {
     expect(ids(filterWorkflows(ALL, bananas, ''))).toEqual(['banana', 'banana-2'])
   })
 
+  it('leaves a free workflow that cannot open on this computer out of This computer, and lists it with no Runs on pick', () => {
+    const cloudOnly = workflow({
+      id: 'cloud-only',
+      makes: 'video',
+      models: ['Wan2.2'],
+      canOpenLocal: false,
+      canOpenCloud: true
+    })
+    const withCloudOnly = [...ALL, cloudOnly]
+
+    expect(workflowFacets(withCloudOnly).runsOn).toEqual([
+      { value: 'local', label: 'local', count: 2 },
+      { value: 'credits', label: 'credits', count: 2 }
+    ])
+    const local = toggleFilter(noWorkflowFilters(), 'runsOn', 'local')
+    expect(ids(filterWorkflows(withCloudOnly, local, ''))).toEqual(['ltx', 'upscale'])
+    const credits = toggleFilter(noWorkflowFilters(), 'runsOn', 'credits')
+    expect(ids(filterWorkflows(withCloudOnly, credits, ''))).toEqual(['banana', 'banana-2'])
+    expect(ids(filterWorkflows(withCloudOnly, noWorkflowFilters(), ''))).toContain('cloud-only')
+  })
+
   it('takes a pick off when it is chosen again, and counts every pick', () => {
     const picked = toggleFilter(
       toggleFilter(noWorkflowFilters(), 'makes', 'video'),

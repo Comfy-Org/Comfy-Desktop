@@ -661,6 +661,98 @@ describe('the dedicated workflow catalog', () => {
     expect(unlisted).not.toHaveProperty('makes')
   })
 
+  it('takes what a workflow makes from its own outputs over its category, the richest kind first', async () => {
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (isTemplateIndexRequest(url)) {
+        return [
+          {
+            title: 'Character & Fashion',
+            type: 'image',
+            templates: [
+              {
+                name: 'template_ltx2_3_ic_lora_ingredients',
+                title: 'LTX-2.3 IC-LoRA: Reference Sheet Control',
+                mediaType: 'image',
+                models: ['LTX-2.3'],
+                io: {
+                  inputs: [{ nodeId: 724, nodeType: 'LoadImage', mediaType: 'image' }],
+                  outputs: [{ nodeId: 68, nodeType: 'SaveVideo', mediaType: 'video' }]
+                }
+              },
+              {
+                name: 'templates_purz_wan22_animate_auto_full_scene',
+                title: 'Wan Animate 2.2 Character Replacement Workflow',
+                io: {
+                  outputs: [
+                    { nodeType: 'SaveImage', mediaType: 'image' },
+                    { nodeType: 'SaveVideo', mediaType: 'video' }
+                  ]
+                }
+              },
+              {
+                name: 'image_portrait',
+                title: 'Portrait',
+                io: { outputs: [{ nodeType: 'SaveImage', mediaType: 'image' }] }
+              },
+              { name: 'image_no_outputs', title: 'No outputs listed' }
+            ]
+          },
+          {
+            title: '3D Model',
+            type: '3d',
+            templates: [
+              {
+                name: 'templates_shane_single_image_to_3d_model',
+                title: 'Single Image to 3D model',
+                io: { outputs: [{ nodeType: 'SaveImage', mediaType: 'image' }] }
+              }
+            ]
+          }
+        ]
+      }
+      return {
+        items: [
+          catalogItem({
+            uid: 'ltx-ingredients',
+            data: { title: 'LTX ingredients', template_name: 'template_ltx2_3_ic_lora_ingredients' }
+          }),
+          catalogItem({
+            uid: 'wan-animate',
+            data: {
+              title: 'Wan animate',
+              template_name: 'templates_purz_wan22_animate_auto_full_scene'
+            }
+          }),
+          catalogItem({
+            uid: 'portrait',
+            data: { title: 'Portrait', template_name: 'image_portrait' }
+          }),
+          catalogItem({
+            uid: 'no-outputs',
+            data: { title: 'No outputs', template_name: 'image_no_outputs' }
+          }),
+          catalogItem({
+            uid: 'image-to-3d',
+            data: {
+              title: 'Image to 3D',
+              template_name: 'templates_shane_single_image_to_3d_model'
+            }
+          })
+        ]
+      }
+    })
+
+    const makes = (await listCatalogWorkflows('en')).map(({ id, makes }) => [id, makes])
+
+    expect(makes).toEqual([
+      ['ltx-ingredients', 'video'],
+      ['wan-animate', 'video'],
+      ['portrait', 'picture'],
+      ['no-outputs', 'picture'],
+      ['image-to-3d', '3d']
+    ])
+  })
+
   it('still lists the workflows, without what the template list adds, when it cannot be read', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     mockedFetchJSON.mockImplementation(async (url) => {

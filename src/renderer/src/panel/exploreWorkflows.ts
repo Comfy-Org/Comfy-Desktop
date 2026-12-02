@@ -85,8 +85,9 @@ function familyKeysOf(workflow: CatalogWorkflow): string[] {
   return [...new Set(workflow.models.map(familyKey))]
 }
 
-export function runsOnOf(workflow: CatalogWorkflow): RunsOn {
-  return workflow.license === 'partner' ? 'credits' : 'local'
+export function runsOnOf(workflow: CatalogWorkflow): RunsOn[] {
+  if (workflow.license === 'partner') return ['credits']
+  return workflow.canOpenLocal ? ['local'] : []
 }
 
 function fixedFacet(
@@ -132,14 +133,14 @@ export function workflowFacets(workflows: readonly CatalogWorkflow[]): WorkflowF
     makes: fixedFacet(WORKFLOW_MAKES, workflows, (workflow) =>
       workflow.makes ? [workflow.makes] : []
     ),
-    runsOn: fixedFacet(RUNS_ON, workflows, (workflow) => [runsOnOf(workflow)]),
+    runsOn: fixedFacet(RUNS_ON, workflows, runsOnOf),
     model: modelFacet(workflows)
   }
 }
 
 function valuesIn(workflow: CatalogWorkflow, group: FilterGroup): string[] {
   if (group === 'makes') return workflow.makes ? [workflow.makes] : []
-  if (group === 'runsOn') return [runsOnOf(workflow)]
+  if (group === 'runsOn') return runsOnOf(workflow)
   return familyKeysOf(workflow)
 }
 
