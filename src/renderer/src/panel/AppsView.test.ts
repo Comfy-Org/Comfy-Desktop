@@ -1071,11 +1071,21 @@ describe('Explore Workflows', () => {
     return wrapper.get(`[data-testid="workflow-browse-${testId}"]`)
   }
 
+  function spacedText(element: Element): string {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+    const words: string[] = []
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.textContent?.trim()
+      if (text) words.push(text)
+    }
+    return words.join(' ').replace(/\s+/g, ' ')
+  }
+
   function rowTexts(wrapper: Awaited<ReturnType<typeof mountApps>>, testId: string): string[] {
     return wrapper
       .get(`[data-testid="${testId}"]`)
       .findAll('button')
-      .map((button) => button.text().replace(/\s+/g, ' '))
+      .map((button) => spacedText(button.element))
   }
 
   it('puts a column beside the cards: Browse, then Runs on and Model, each with counts', async () => {
@@ -1261,7 +1271,7 @@ describe('Explore Workflows', () => {
     expect(chip(wrapper, 'model-more').text()).toBe('Show fewer')
     await chip(wrapper, 'model-search').get('input').setValue('modelk')
     await flushPromises()
-    expect(modelChips().map((model) => model.text().replace(/\s+/g, ' '))).toEqual(['ModelK 1'])
+    expect(modelChips().map((model) => spacedText(model.element))).toEqual(['ModelK 1'])
 
     await chip(wrapper, 'model-search').get('input').setValue('nothing like it')
     await flushPromises()
