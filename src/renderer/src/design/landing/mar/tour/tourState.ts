@@ -1,4 +1,4 @@
-import { computed, nextTick, reactive, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { look } from '../../look'
 import { HOME_TOUR_MODES } from '../homeTour/homeTour'
 import { setInspect } from '../inspect/inspectState'
@@ -460,6 +460,25 @@ export function markDirty(): void {
 }
 
 const BOOT_SETTLE_MS = 700
+const SCREEN_KEY = 'comfy.design.flows.screen'
+export const screenOnly = ref(
+  new URLSearchParams(location.search).get('screen') === '1' || session(SCREEN_KEY) === '1'
+)
+
+function leaveScreenOnly(): void {
+  session(SCREEN_KEY, null)
+  session(RETURN_KEY, null)
+  tour.track = ''
+  tour.step = 0
+  tour.phase = 'idle'
+  tour.applied = ''
+  const q = withoutTourKeys(location.search)
+  const clean = new URLSearchParams(q)
+  clean.delete('screen')
+  const s = clean.toString()
+  history.replaceState(history.state, '', `${location.pathname}${s ? `?${s}` : ''}`)
+  screenOnly.value = false
+}
 
 export async function bootTour(): Promise<void> {
   if (!bootLink) return
@@ -475,6 +494,7 @@ export async function bootTour(): Promise<void> {
   }
   const index = Math.min(bootLink.step, track.steps.length - 1)
   const key = keyOf(track, index)
+  if (screenOnly.value) session(SCREEN_KEY, '1')
   if (session(APPLY_KEY) !== key) {
     reloadInto(key)
     return
@@ -491,4 +511,5 @@ export async function bootTour(): Promise<void> {
   if (run !== generation) return
   quiet()
   await settle(run, allActions(key))
+  if (run === generation && screenOnly.value) leaveScreenOnly()
 }

@@ -28,6 +28,7 @@ import {
   markDirty,
   move,
   prime,
+  screenOnly,
   setMinimized,
   toggleNotes,
   tour,
@@ -298,6 +299,7 @@ function onEscape(e: KeyboardEvent): void {
 }
 
 function onKey(e: KeyboardEvent): void {
+  if (screenOnly.value) return
   if (!e.isTrusted || !tourOn.value || e.metaKey || e.ctrlKey || e.altKey) return
   if (card.kind) {
     if (e.key === 'Escape') {
@@ -361,6 +363,7 @@ const opens = (press: string, type: string): boolean =>
   type === press || (press === 'dblclick' && type === 'click')
 
 function onPress(e: MouseEvent): void {
+  if (screenOnly.value) return
   if (!e.isTrusted || !guiding.value || tour.phase !== 'ready') return
   const p = primary.value
   if (p.primes && e.type === 'click' && onPrimary(e.target)) {
@@ -410,6 +413,7 @@ const isEdge = computed(() => currentTrack.value?.group === 'edge')
 <template>
   <Teleport to="body">
     <div
+      v-if="!screenOnly"
       class="proto-ui tour-layer"
       :class="{ 'is-edge': isEdge }"
       data-tour-ui
