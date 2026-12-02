@@ -6,6 +6,7 @@ import type {
   DraftClosingStop,
   AppPageStatus,
   AppRun,
+  CatalogWorkflow,
   ElectronApi,
   HomeTourReplayState,
   ResolvedTheme,
@@ -132,6 +133,11 @@ export function buildElectronApi(): ElectronApi {
     listHomeWorkflows: () => ipcRenderer.invoke('catalog:list-home-workflows'),
     listCatalogWorkflows: () => ipcRenderer.invoke('catalog:list-workflows'),
     savedCatalogWorkflows: () => ipcRenderer.invoke('catalog:saved-workflows'),
+    onCatalogWorkflowsArriving: (callback) => {
+      const handler = (_event: IpcRendererEvent, cards: CatalogWorkflow[]): void => callback(cards)
+      ipcRenderer.on('catalog:workflows-arriving', handler)
+      return () => ipcRenderer.removeListener('catalog:workflows-arriving', handler)
+    },
     openCatalogWorkflow: (id) => ipcRenderer.invoke('catalog:open-workflow', id),
     catalogLocalBuildVersions: () => ipcRenderer.invoke('catalog:local-build-versions'),
     catalogWorkflowNeeds: (id) => ipcRenderer.invoke('catalog:workflow-needs', id),
