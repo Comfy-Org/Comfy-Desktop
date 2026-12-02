@@ -788,7 +788,7 @@ const flow4: Track = {
     decision(
       'how',
       'Search, or start blank?',
-      'Typing searches workflows and apps; with no strong match the agent builds it; Blank canvas starts empty.',
+      'Typing searches workflows and apps; with no strong match the agent builds it; the blank canvas link starts empty.',
       '108:47',
       'create',
       [
@@ -797,7 +797,7 @@ const flow4: Track = {
         { label: 'Blank canvas', to: 'flow4/blank' }
       ],
       [[CREATE_SEARCH, 'Search workflows and apps, or ask the agent.']],
-      { action: 'Type to search, or start from Blank canvas.' }
+      { action: 'Type to search, or start with a blank canvas.' }
     ),
     step(
       'results',
@@ -935,7 +935,7 @@ const flow4: Track = {
       {
         from: 'create',
         do: [
-          { click: text('Blank canvas') },
+          { click: '[data-create-blank]' },
           { until: re('^Double-click to add a node'), timeout: 15000 }
         ]
       },
