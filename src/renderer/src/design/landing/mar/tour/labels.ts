@@ -27,3 +27,6 @@ export function areaTitle(t: Track, s: Step): string {
   if (!s.area) return ''
   return trackById(t.id)?.areas?.find((a) => a.id === s.area)?.title ?? s.area
 }
+
+export const overviewKicker = (t: Track): string =>
+  t.group === 'main' ? 'Quick overview' : !t.kicker || t.title.startsWith(t.kicker) ? '' : t.kicker

@@ -1,10 +1,20 @@
+const isCount = (v: string | null): v is string => v !== null && /^\d+$/.test(v)
+
 export interface TourLink {
   index: boolean
   track: string
   step: number
+  card: boolean
 }
 
-const isCount = (v: string | null): v is string => v !== null && /^\d+$/.test(v)
+const INDEX: TourLink = { index: true, track: '', step: 0, card: false }
+
+const stepLink = (track: string, n: string | null): TourLink => ({
+  index: false,
+  track,
+  step: isCount(n) ? Math.max(0, Number(n) - 1) : 0,
+  card: !isCount(n)
+})
 
 export function readTourLink(
   q: URLSearchParams,
@@ -13,15 +23,13 @@ export function readTourLink(
 ): TourLink | null {
   const flows = q.get('flows')
   if (flows !== null) {
-    if (!flows || !isTrack(flows)) return { index: true, track: '', step: 0 }
-    const n = q.get('flowStep')
-    return { index: false, track: flows, step: isCount(n) ? Math.max(0, Number(n) - 1) : 0 }
+    if (!flows || !isTrack(flows)) return INDEX
+    return stepLink(flows, q.get('flowStep'))
   }
   const tour = q.get('tour')
   if (tour === null || isHomeTourMode(tour)) return null
-  if (!tour || tour === 'flows' || !isTrack(tour)) return { index: true, track: '', step: 0 }
-  const n = q.get('step')
-  return { index: false, track: tour, step: isCount(n) ? Math.max(0, Number(n) - 1) : 0 }
+  if (!tour || tour === 'flows' || !isTrack(tour)) return INDEX
+  return stepLink(tour, q.get('step'))
 }
 
 export const TOUR_KEYS = ['flows', 'flowStep'] as const

@@ -2349,6 +2349,31 @@ export const GROUPS: readonly { id: Track['group']; title: string; figma: string
 
 export const trackById = (id: string): Track | undefined => TRACKS.find((t) => t.id === id)
 
+export interface IndexSection {
+  id: 'journeys' | 'edge' | 'reference'
+  title: string
+  tracks: readonly string[]
+}
+
+export const INDEX_SECTIONS: readonly IndexSection[] = [
+  {
+    id: 'journeys',
+    title: 'Journeys',
+    tracks: ['main', 'onboarding', 'flow2', 'flow3', 'flow4', 'flow5']
+  },
+  { id: 'edge', title: 'Edge cases', tracks: ['edge'] },
+  { id: 'reference', title: 'Reference', tracks: ['home', 'ccc', 'details', 'inspect'] }
+]
+
+export const OVERVIEW_TRACK = 'main'
+
+export function nextTrack(id: string): Track | undefined {
+  const section = INDEX_SECTIONS.find((s) => s.tracks.includes(id))
+  const list = section?.tracks ?? []
+  const next = list[list.indexOf(id) + 1]
+  return next ? trackById(next) : undefined
+}
+
 export interface StepRef {
   track: Track
   index: number

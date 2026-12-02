@@ -1,19 +1,37 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref } from 'vue'
-import { ArrowUpRight, ChevronRight, ScanSearch, X } from 'lucide-vue-next'
+import { ArrowUpRight, Check, ChevronRight, ScanSearch, X } from 'lucide-vue-next'
 import { setInspect } from '../inspect/inspectState'
-import { GROUPS, TRACKS } from './tracks'
-import { stepCount } from './labels'
+import { INDEX_SECTIONS, trackById } from './tracks'
+import { overviewKicker, stepCount } from './labels'
+import { isComplete, seenCount } from './progress'
 import { figmaUrl, type Track } from './types'
-import { closeIndex, currentStep, currentTrack, exitTour, start, tour, walking } from './tourState'
+import {
+  closeIndex,
+  currentStep,
+  currentTrack,
+  exitTour,
+  progress,
+  showStart,
+  start,
+  tour,
+  walking
+} from './tourState'
 import { moveFocus } from '../inspect/focus'
 
 const FILE_NODE = '121:2'
 
-const tracksOf = (group: Track['group']): Track[] => TRACKS.filter((t) => t.group === group)
+const tracksOf = (ids: readonly string[]): Track[] =>
+  ids.map(trackById).filter((t): t is Track => !!t)
 const casesOf = (t: Track, area: string) =>
   t.steps.map((s, i) => ({ s, i })).filter(({ s }) => s.area === area)
-const showKicker = (t: Track): boolean => !!t.kicker && !t.title.startsWith(t.kicker)
+const seenOf = (t: Track): number => seenCount(progress, t)
+const doneOf = (t: Track): boolean => isComplete(progress, t)
+const progressLabel = (t: Track): string => {
+  const n = seenOf(t)
+  if (!n) return t.areas ? `${stepCount(t)} · ${t.areas.length} areas` : stepCount(t)
+  return `${n}/${t.steps.length}`
+}
 
 const isCurrentCase = (t: Track, i: number): boolean =>
   currentTrack.value?.id === t.id && tour.step === i
@@ -74,7 +92,7 @@ onMounted(() =>
       </header>
       <div class="tour-pop-body tour-index-body">
         <section
-          v-for="g in GROUPS"
+          v-for="g in INDEX_SECTIONS"
           :key="g.id"
           class="tour-pop-section"
           :aria-labelledby="`tour-group-${g.id}`"
@@ -83,7 +101,7 @@ onMounted(() =>
           <h3 :id="`tour-group-${g.id}`" class="tour-label">{{ g.title }}</h3>
           <ul class="tour-irows" role="list">
             <li
-              v-for="t in tracksOf(g.id)"
+              v-for="t in tracksOf(g.tracks)"
               :key="t.id"
               class="tour-irow"
               :class="{ 'is-current': currentTrack?.id === t.id, 'has-areas': !!t.areas }"
@@ -92,8 +110,11 @@ onMounted(() =>
               <div class="tour-irow-line">
                 <div class="tour-irow-main">
                   <p class="tour-irow-title">
-                    <span v-if="showKicker(t)" class="tour-irow-kicker">{{ t.kicker }}</span>{{
-                      t.title
+                    <span
+                      v-if="overviewKicker(t)"
+                      class="tour-irow-kicker"
+                      :class="{ 'is-overview': t.group === 'main' }"
+                      >{{ overviewKicker(t) }}</span>{{ t.title
                     }}<span v-if="currentTrack?.id === t.id" class="tour-irow-now"
                       >In progress</span
                     >
@@ -101,9 +122,24 @@ onMounted(() =>
                   <p class="tour-irow-purpose" :title="t.purpose">{{ t.purpose }}</p>
                 </div>
                 <div class="tour-irow-side">
-                  <span class="tour-count">{{
-                    t.areas ? `${stepCount(t)} · ${t.areas.length} areas` : stepCount(t)
-                  }}</span>
+                  <span
+                    class="tour-count"
+                    :class="{ 'is-done': doneOf(t), 'is-seen': seenOf(t) > 0 }"
+                    :title="
+                      seenOf(t)
+                        ? `${seenOf(t)} of ${t.steps.length} seen${doneOf(t) ? ', complete' : ''}`
+                        : undefined
+                    "
+                    :aria-label="
+                      seenOf(t)
+                        ? `${seenOf(t)} of ${t.steps.length} seen${doneOf(t) ? ', complete' : ''}`
+                        : undefined
+                    "
+                    data-tour-progress
+                    ><Check v-if="doneOf(t)" :size="12" :stroke-width="3" aria-hidden="true" />{{
+                      progressLabel(t)
+                    }}</span
+                  >
                   <a
                     class="tour-icon-btn"
                     :href="figmaUrl(t.figma)"
@@ -130,7 +166,7 @@ onMounted(() =>
                     class="tour-btn is-small"
                     data-tour-start
                     :aria-label="`${currentTrack?.id === t.id ? 'Restart' : 'Start'} ${t.title}`"
-                    @click="start(t.id)"
+                    @click="showStart(t.id)"
                   >
                     {{ currentTrack?.id === t.id ? 'Restart' : 'Start' }}
                   </button>

@@ -860,6 +860,26 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.tour-count.is-seen {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-muted-foreground);
+}
+.tour-count.is-done {
+  color: var(--color-base-foreground);
+}
+.tour-irow-kicker.is-overview {
+  display: inline-flex;
+  height: 18px;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--color-secondary-background);
+  color: var(--color-muted-foreground);
+  font-size: 11px;
+  vertical-align: 1px;
+}
 .tour-irow-side .tour-btn {
   min-width: 62px;
   margin-left: 4px;
@@ -978,6 +998,163 @@
   letter-spacing: 0.02em;
 }
 
+.tour-card {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  width: 420px;
+  max-width: calc(100vw - 24px);
+  max-height: min(620px, calc(100vh - 80px));
+  flex-direction: column;
+  transform: translate(-50%, -50%);
+  animation: tour-in 140ms ease-out;
+}
+.tour-card-kicker {
+  margin-bottom: 2px;
+  color: var(--color-subtle-foreground);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.tour-card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+}
+.tour-card-done {
+  display: inline-grid;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--tour-mark);
+  color: var(--tour-on-mark);
+}
+.tour-card-body {
+  gap: 6px;
+}
+.tour-card-body.is-end {
+  padding: 2px 16px 14px;
+}
+.tour-card-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.tour-card-steps li {
+  display: flex;
+  min-height: 24px;
+  align-items: center;
+  gap: 10px;
+  color: var(--color-muted-foreground);
+  font-size: 12.5px;
+}
+.tour-card-num {
+  width: 18px;
+  flex: none;
+  color: var(--color-subtle-foreground);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.tour-card-step {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root .proto-ui.proto-ui.proto-ui .tour-card-next {
+  display: flex;
+  width: 100%;
+  min-height: 36px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--color-secondary-background);
+  color: var(--color-muted-foreground);
+  text-align: left;
+}
+:root .proto-ui.proto-ui.proto-ui .tour-card-next:hover {
+  background: var(--color-secondary-background-hover);
+  color: var(--color-base-foreground);
+}
+.tour-card-next-label {
+  color: var(--color-subtle-foreground);
+  font-size: 12px;
+}
+.tour-card-next-name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  color: var(--color-base-foreground);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tour-coach-leave {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: 9px;
+  background: var(--color-secondary-background);
+}
+.tour-coach-leave-text {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--color-muted-foreground);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+.tour-coach-leave-text svg {
+  flex: none;
+  margin-top: 2px;
+}
+.tour-coach-leave-text strong {
+  color: var(--color-base-foreground);
+  font-weight: 600;
+}
+.tour-coach-leave-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+:root .proto-ui.proto-ui.proto-ui .tour-text-btn.is-back {
+  margin-left: -6px;
+  color: var(--color-base-foreground);
+}
+
+.tour-bar.is-pulse {
+  animation: tour-bar-pulse 1.4s ease-out;
+}
+@keyframes tour-bar-pulse {
+  0% {
+    box-shadow:
+      var(--shadow-popover),
+      0 0 0 0 color-mix(in oklch, var(--tour-mark) 70%, transparent);
+  }
+  35% {
+    box-shadow:
+      var(--shadow-popover),
+      0 0 0 6px color-mix(in oklch, var(--tour-mark) 25%, transparent);
+  }
+  100% {
+    box-shadow:
+      var(--shadow-popover),
+      0 0 0 10px transparent;
+  }
+}
+
 .tour-hint {
   position: fixed;
   display: flex;
@@ -1045,6 +1222,8 @@
   .tour-pill,
   .tour-pop,
   .tour-index,
+  .tour-card,
+  .tour-bar.is-pulse,
   .tour-scrim,
   .tour-hint,
   .tour-spin {

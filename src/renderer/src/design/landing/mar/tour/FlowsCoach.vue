@@ -1,10 +1,29 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Check, ChevronRight, LoaderCircle, MousePointerClick, X } from 'lucide-vue-next'
+import {
+  ArrowRightLeft,
+  Check,
+  ChevronRight,
+  LoaderCircle,
+  MousePointerClick,
+  Undo2,
+  X
+} from 'lucide-vue-next'
 import { actionOf, type Press } from './coach'
-import { areaTitle } from './labels'
+import { areaTitle, shortName, trackName } from './labels'
+import { stepRef } from './tracks'
 import type { CoachSide } from './panelPlace'
-import { currentStep, currentTrack, follow, move, openIndex, tour } from './tourState'
+import {
+  backToStep,
+  confirmLeave,
+  currentStep,
+  currentTrack,
+  finish,
+  follow,
+  move,
+  stay,
+  tour
+} from './tourState'
 
 export type CalloutSeen = 'shown' | 'off' | 'missing'
 
@@ -16,6 +35,8 @@ const props = defineProps<{
   side: CoachSide
   arrow: number | null
   seen: Record<number, CalloutSeen>
+  away: boolean
+  targetLabel: string
 }>()
 const emit = defineEmits<{ reveal: [n: number]; dismissHint: [] }>()
 
@@ -32,9 +53,12 @@ const area = computed(() =>
   track.value && step.value && isEdge.value ? areaTitle(track.value, step.value) : ''
 )
 const onward = computed(() => step.value?.next ?? [])
-const pressLabel = computed(() =>
-  props.press === 'dblclick' ? 'Double-click it to continue' : 'Click it to continue'
-)
+const pressLabel = computed(() => {
+  const verb = props.press === 'dblclick' ? 'Double-click' : 'Click'
+  const what = props.targetLabel ? `“${props.targetLabel}”` : 'the highlighted part'
+  return `${verb} ${what} to continue`
+})
+const leaving = computed(() => (tour.leave ? stepRef(tour.leave) : undefined))
 
 const notesOpen = ref(true)
 
@@ -84,7 +108,33 @@ defineExpose({ root })
     <p v-if="loading" class="tour-coach-loading" role="status">
       <LoaderCircle :size="13" class="tour-spin" aria-hidden="true" />Setting up this step…
     </p>
-    <div v-if="decision && step.branches?.length" class="tour-coach-choices" data-tour-branches>
+    <section
+      v-if="leaving && track"
+      class="tour-coach-leave"
+      role="group"
+      aria-label="Continue in another flow"
+      data-tour-leave
+    >
+      <p class="tour-coach-leave-text">
+        <ArrowRightLeft :size="13" aria-hidden="true" />
+        <span
+          >This continues in <strong>{{ trackName(leaving.track) }}</strong></span
+        >
+      </p>
+      <div class="tour-coach-leave-actions">
+        <button type="button" class="tour-btn is-primary" data-tour-leave-go @click="confirmLeave">
+          Go to {{ shortName(leaving.track) }}
+        </button>
+        <button type="button" class="tour-btn" data-tour-leave-stay @click="stay">
+          Stay in {{ shortName(track) }}
+        </button>
+      </div>
+    </section>
+    <div
+      v-if="!leaving && decision && step.branches?.length"
+      class="tour-coach-choices"
+      data-tour-branches
+    >
       <button
         v-for="(b, i) in step.branches"
         :key="b.label"
@@ -106,7 +156,10 @@ defineExpose({ root })
         {{ b.label }}: {{ b.note }}
       </p>
     </div>
-    <div v-if="onward.length" class="tour-coach-onward">
+    <p v-if="decision && tour.primed && !leaving" class="tour-coach-note" data-tour-primed>
+      Press → to continue, or pick a branch.
+    </p>
+    <div v-if="!leaving && onward.length" class="tour-coach-onward">
       <template v-for="b in onward" :key="b.label">
         <button
           v-if="b.to"
@@ -179,16 +232,29 @@ defineExpose({ root })
         <X :size="12" />
       </button>
     </p>
-    <footer v-if="!decision" class="tour-coach-foot">
-      <span v-if="press && found && !loading" class="tour-coach-press" data-tour-press-tip>
+    <footer v-if="!decision && !leaving" class="tour-coach-foot">
+      <button
+        v-if="away && !loading"
+        type="button"
+        class="tour-text-btn is-back"
+        title="Show this step’s screen again"
+        data-tour-back
+        @click="backToStep"
+      >
+        <Undo2 :size="13" aria-hidden="true" />Back to step
+      </button>
+      <span v-else-if="press && found && !loading" class="tour-coach-press" data-tour-press-tip>
         <MousePointerClick :size="13" aria-hidden="true" />{{ pressLabel }}
+      </span>
+      <span v-else-if="tour.primed && !loading" class="tour-coach-press" data-tour-primed>
+        Press Next to continue
       </span>
       <span class="flex-1" />
       <button
         v-if="!last"
         type="button"
         class="tour-btn"
-        :class="{ 'is-primary': !press || !found }"
+        :class="{ 'is-primary': !press || !found || away }"
         :disabled="loading"
         aria-keyshortcuts="ArrowRight"
         data-tour-next
@@ -196,8 +262,16 @@ defineExpose({ root })
       >
         Next
       </button>
-      <button v-else type="button" class="tour-btn is-primary" data-tour-done @click="openIndex">
-        All flows
+      <button
+        v-else
+        type="button"
+        class="tour-btn is-primary"
+        :disabled="loading"
+        aria-keyshortcuts="ArrowRight"
+        data-tour-finish
+        @click="finish"
+      >
+        Finish
       </button>
     </footer>
   </section>

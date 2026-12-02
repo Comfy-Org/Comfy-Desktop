@@ -5,6 +5,7 @@ import { setInspect } from '../inspect/inspectState'
 import { tuner } from '../uiTuner'
 import { shareUrl } from '../shareLink'
 import { pressInto } from './coach'
+import { readProgress, writeProgress, type Progress } from './progress'
 import { perform, sleep } from './runner'
 import { RUNS } from './runs'
 import {
@@ -27,6 +28,7 @@ const SAVED_KEY = 'comfy.design.flows.saved'
 const NOTES_KEY = 'comfy.design.flows.notes'
 const COACH_HINT_KEY = 'comfy.design.flows.coachHintSeen'
 const MIN_KEY = 'comfy.design.flows.minimized'
+const SWITCH_KEY = 'comfy.design.flows.switched'
 const OWN_PREFIX = 'comfy.design.flows.'
 const PROTO_PREFIX = 'comfy.design.'
 
@@ -59,8 +61,26 @@ export const tour = reactive({
   applied: '',
   dirty: false,
   misses: [] as string[],
-  focus: 0
+  focus: 0,
+  primed: '',
+  leave: ''
 })
+
+export type CardKind = '' | 'start' | 'end'
+
+export const card = reactive({ kind: '' as CardKind, track: '' })
+
+export const pulse = reactive({ at: 0 })
+
+export const progress = reactive<Progress>(readProgress())
+
+function note(trackId: string, stepId: string, done = false): void {
+  const was = progress[trackId] ?? { seen: [] }
+  const seen = stepId && !was.seen.includes(stepId) ? [...was.seen, stepId] : was.seen
+  if (seen === was.seen && (!done || was.done)) return
+  progress[trackId] = { seen, done: was.done || done }
+  writeProgress(progress)
+}
 
 export const view = reactive({
   notes: stored(NOTES_KEY) === '1',
@@ -119,6 +139,14 @@ export const currentStep = computed(() => currentTrack.value?.steps[tour.step])
 export const currentKey = computed(() =>
   currentTrack.value ? keyOf(currentTrack.value, tour.step) : ''
 )
+watch(
+  () => [currentKey.value, tour.phase] as const,
+  ([key, phase]) => {
+    const ref = phase === 'ready' && key ? stepRef(key) : undefined
+    if (ref) note(ref.track.id, ref.step.id)
+  }
+)
+
 export const inspectHintStep = computed(() => currentKey.value === 'inspect/hint' && !tour.index)
 
 const isHomeTourMode = (v: string): boolean => HOME_TOUR_MODES.some((m) => m.value === v)
@@ -214,6 +242,12 @@ function showInUrl(track: string, step: number): void {
   history.replaceState(history.state, '', `${location.pathname}?${q}`)
 }
 
+function primedRest(key: string): readonly Action[] | null {
+  if (!tour.primed || tour.primed !== key) return null
+  const from = stepRef(tour.applied)
+  return from ? (pressInto(tour.applied, key, from.step.at)?.rest ?? null) : null
+}
+
 async function settle(run: number, actions: readonly Action[]): Promise<void> {
   const misses = await perform(actions, RUNS, () => run === generation)
   if (run !== generation) return
@@ -234,12 +268,14 @@ export function goTo(key: string): void {
   if (!ref) return
   tour.index = false
   tour.focus = 0
-  const extra =
-    tour.applied && !tour.dirty && tour.phase === 'ready'
-      ? stateKey(tour.applied) === stateKey(key)
-        ? []
-        : actionsAfter(key, tour.applied)
-      : null
+  tour.leave = ''
+  card.kind = ''
+  const clean = tour.applied && !tour.dirty && tour.phase === 'ready'
+  const extra = clean
+    ? (primedRest(key) ??
+      (stateKey(tour.applied) === stateKey(key) ? [] : actionsAfter(key, tour.applied)))
+    : null
+  tour.primed = ''
   if (extra === null) {
     reloadInto(key)
     return
@@ -270,6 +306,8 @@ export function advanceByPress(key: string, at?: Target): void {
   }
   tour.index = false
   tour.focus = 0
+  tour.leave = ''
+  tour.primed = ''
   const run = ++generation
   tour.track = ref.track.id
   tour.step = ref.index
@@ -286,21 +324,106 @@ export function start(trackId: string, index = 0): void {
   if (track) goTo(keyOf(track, Math.min(Math.max(0, index), track.steps.length - 1)))
 }
 
+export function showStart(trackId: string): void {
+  if (!trackById(trackId)) return
+  quiet()
+  tour.index = false
+  tour.leave = ''
+  view.steps = false
+  view.minimized = false
+  flowsHint.seen = true
+  card.kind = 'start'
+  card.track = trackId
+}
+
+function markSwitch(): void {
+  session(SWITCH_KEY, '1')
+  pulse.at = Date.now()
+}
+
+export function beginCard(): void {
+  const id = card.track
+  card.kind = ''
+  if (walking.value && tour.track !== id) markSwitch()
+  start(id)
+}
+
+export function finish(): void {
+  const track = currentTrack.value
+  if (!track || tour.phase === 'loading') return
+  note(track.id, track.steps[tour.step]?.id ?? '', true)
+  view.steps = false
+  tour.leave = ''
+  card.kind = 'end'
+  card.track = track.id
+}
+
+export function restartTrack(): void {
+  const id = card.track || tour.track
+  card.kind = ''
+  start(id)
+}
+
+export function cardToIndex(): void {
+  card.kind = ''
+  openIndex()
+}
+
 export function move(delta: number): void {
   const track = currentTrack.value
   if (!track || tour.phase === 'loading') return
   const next = tour.step + delta
+  if (next === track.steps.length) {
+    finish()
+    return
+  }
   if (next < 0 || next >= track.steps.length) return
   goTo(keyOf(track, next))
 }
 
 export function follow(ref: string): void {
   const track = currentTrack.value
-  if (track) goTo(resolveRef(track, ref))
+  if (!track) return
+  const key = resolveRef(track, ref)
+  if (stepRef(key)?.track.id === track.id) {
+    goTo(key)
+    return
+  }
+  view.steps = false
+  view.minimized = false
+  tour.leave = key
+}
+
+export function confirmLeave(): void {
+  const key = tour.leave
+  tour.leave = ''
+  if (!key) return
+  markSwitch()
+  goTo(key)
+}
+
+export function stay(): void {
+  tour.leave = ''
+}
+
+export function prime(key: string): void {
+  if (tour.phase === 'ready' && !tour.dirty) tour.primed = key
+}
+
+export function backToStep(): void {
+  if (currentKey.value) goTo(currentKey.value)
+}
+
+export function consumeSwitch(): boolean {
+  if (session(SWITCH_KEY) === null) return false
+  session(SWITCH_KEY, null)
+  return true
 }
 
 export function openIndex(): void {
   quiet()
+  card.kind = ''
+  tour.leave = ''
   view.steps = false
   flowsHint.seen = true
   tour.index = true
@@ -331,7 +454,9 @@ export function exitTour(): void {
 }
 
 export function markDirty(): void {
-  if (tour.phase === 'ready') tour.dirty = true
+  if (tour.phase !== 'ready') return
+  tour.dirty = true
+  tour.primed = ''
 }
 
 const BOOT_SETTLE_MS = 700
@@ -344,6 +469,10 @@ export async function bootTour(): Promise<void> {
     flowsHint.seen = true
     return
   }
+  if (bootLink.card) {
+    showStart(track.id)
+    return
+  }
   const index = Math.min(bootLink.step, track.steps.length - 1)
   const key = keyOf(track, index)
   if (session(APPLY_KEY) !== key) {
@@ -352,6 +481,7 @@ export async function bootTour(): Promise<void> {
   }
   session(APPLY_KEY, null)
   flowsHint.seen = true
+  if (consumeSwitch()) pulse.at = Date.now()
   quiet()
   const run = ++generation
   tour.track = track.id

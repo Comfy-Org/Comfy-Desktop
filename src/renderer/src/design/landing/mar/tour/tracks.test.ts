@@ -3,9 +3,20 @@ import { join } from 'path'
 import { describe, expect, it } from 'vitest'
 import { partById } from '../inspect/registry'
 import { HOME_TOUR_MODES } from '../homeTour/homeTour'
-import { GROUPS, TRACKS, chainOf, keyOf, resolveRef, stepRef, trackById } from './tracks'
+import {
+  GROUPS,
+  INDEX_SECTIONS,
+  TRACKS,
+  chainOf,
+  keyOf,
+  nextTrack,
+  resolveRef,
+  stepRef,
+  trackById
+} from './tracks'
 import { badgeSpots, overlap, placeCoach } from './panelPlace'
-import { actionOf, primaryOf, pressInto } from './coach'
+import { actionOf, onlyWaits, primaryOf, pressInto, targetName } from './coach'
+import { isComplete, seenCount } from './progress'
 import { readTourLink, stepQuery, withoutTourKeys } from './url'
 import { RUN_NAMES, figmaUrl, type Action, type Target } from './types'
 
@@ -208,21 +219,85 @@ describe('Flows tracks', () => {
     expect(actionOf(trackById('flow3')!.steps[2]!)).toBe('Hover a build to see its state.')
   })
 
-  it('advances on a click of the real UI where the next step starts with that click', () => {
+  it('advances on a click of the real UI only when that click alone reaches the next step', () => {
     const flow3 = trackById('flow3')!
     expect(primaryOf(flow3, 0)).toEqual({
       target: { text: 'MOSS-Image: Text to Image' },
       press: 'click',
-      advance: 'flow3/details'
+      advance: 'flow3/details',
+      primes: ''
     })
     expect(primaryOf(flow3, 2).advance).toBe('')
-    expect(primaryOf(flow3, 3).advance).toBe('flow3/canvas')
     expect(primaryOf(trackById('flow5')!, 4).press).toBe('dblclick')
     expect(primaryOf(trackById('edge')!, 0).advance).toBe('')
     const ready = pressInto('flow3/ready', 'flow3/result', '.mg-run')
     expect(ready?.target).toBe('.mg-run')
     expect(ready?.rest.some((a) => 'click' in a && a.click === '.mg-run')).toBe(false)
     expect(pressInto('main/details', 'main/issues')).toBeNull()
+  })
+
+  it('leaves scripted clicks after a user click to Next', () => {
+    const flow3 = trackById('flow3')!
+    expect(primaryOf(flow3, 3)).toMatchObject({ press: '', advance: '', primes: 'flow3/canvas' })
+    expect(primaryOf(trackById('onboarding')!, 2)).toMatchObject({
+      advance: '',
+      primes: 'onboarding/installing'
+    })
+    expect(
+      primaryOf(
+        flow3,
+        flow3.steps.findIndex((s) => s.id === 'ready')
+      ).advance
+    ).toBe('')
+    for (const t of TRACKS)
+      t.steps.forEach((s, i) => {
+        const p = primaryOf(t, i)
+        if (!p.advance) return
+        const press = pressInto(keyOf(t, i), p.advance, s.at)
+        expect(onlyWaits(press?.rest ?? []), keyOf(t, i)).toBe(true)
+      })
+  })
+
+  it('names the target to click in the coach mark', () => {
+    const el = document.createElement('button')
+    el.textContent = '  Change   build '
+    expect(targetName('.x', el)).toBe('Change build')
+    el.setAttribute('aria-label', 'Open the menu')
+    expect(targetName('.x', el)).toBe('Open the menu')
+    expect(targetName({ text: 'My Local 1' }, el)).toBe('My Local 1')
+    expect(targetName({ text: '^Run', match: 'regex' }, null)).toBe('')
+  })
+
+  it('lists every track once in the index: Journeys, Edge cases, Reference', () => {
+    expect(INDEX_SECTIONS.map((s) => s.title)).toEqual(['Journeys', 'Edge cases', 'Reference'])
+    const listed = INDEX_SECTIONS.flatMap((s) => s.tracks)
+    expect([...listed].sort()).toEqual(TRACKS.map((t) => t.id).sort())
+    expect(INDEX_SECTIONS[0]!.tracks.map((id) => trackById(id)!.kicker)).toEqual([
+      'Simple',
+      'Flow 1',
+      'Flow 2',
+      'Flow 3',
+      'Flow 4',
+      'Flow 5'
+    ])
+  })
+
+  it('offers the next flow in the same section at the end', () => {
+    expect(nextTrack('flow3')?.id).toBe('flow4')
+    expect(nextTrack('main')?.id).toBe('onboarding')
+    expect(nextTrack('flow5')).toBeUndefined()
+    expect(nextTrack('edge')).toBeUndefined()
+    expect(nextTrack('home')?.id).toBe('ccc')
+  })
+
+  it('counts steps seen and completes a flow', () => {
+    const flow2 = trackById('flow2')!
+    const ids = flow2.steps.map((s) => s.id)
+    expect(seenCount({}, flow2)).toBe(0)
+    expect(seenCount({ flow2: { seen: [ids[0]!, 'gone'] } }, flow2)).toBe(1)
+    expect(isComplete({ flow2: { seen: ids } }, flow2)).toBe(true)
+    expect(isComplete({ flow2: { seen: [], done: true } }, flow2)).toBe(true)
+    expect(isComplete({ flow2: { seen: [ids[0]!] } }, flow2)).toBe(false)
   })
 
   it('finds every action target and run', () => {
@@ -243,12 +318,25 @@ describe('Flows links', () => {
   const isMode = (v: string): boolean => HOME_TOUR_MODES.some((m) => m.value === v)
   const read = (s: string) => readTourLink(new URLSearchParams(s), isTrack, isMode)
 
-  it('opens the index or a step', () => {
-    expect(read('flows')).toEqual({ index: true, track: '', step: 0 })
-    expect(read('tour=')).toEqual({ index: true, track: '', step: 0 })
-    expect(read('flows=flow3&flowStep=2')).toEqual({ index: false, track: 'flow3', step: 1 })
-    expect(read('tour=flow3&step=2')).toEqual({ index: false, track: 'flow3', step: 1 })
-    expect(read('flows=nope')).toEqual({ index: true, track: '', step: 0 })
+  it('opens the index, a step, or a flow on its start card', () => {
+    const index = { index: true, track: '', step: 0, card: false }
+    expect(read('flows')).toEqual(index)
+    expect(read('tour=')).toEqual(index)
+    expect(read('flows=flow3&flowStep=2')).toEqual({
+      index: false,
+      track: 'flow3',
+      step: 1,
+      card: false
+    })
+    expect(read('flows=flow3&flowStep=1')?.card).toBe(false)
+    expect(read('tour=flow3&step=2')).toEqual({
+      index: false,
+      track: 'flow3',
+      step: 1,
+      card: false
+    })
+    expect(read('flows=flow3')).toEqual({ index: false, track: 'flow3', step: 0, card: true })
+    expect(read('flows=nope')).toEqual(index)
   })
 
   it('leaves the old share links alone', () => {

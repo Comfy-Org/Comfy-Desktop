@@ -7,6 +7,7 @@ export interface Primary {
   target: Target | null
   press: Press | ''
   advance: string
+  primes: string
 }
 
 export interface PressInto {
@@ -44,18 +45,39 @@ export function pressInto(fromKey: string, toKey: string, at?: Target): PressInt
 
 const MAX_DEPTH = 3
 
+const isScripted = (a: Action): boolean =>
+  !('wait' in a || 'until' in a || 'gone' in a || 'run' in a)
+
+export const onlyWaits = (actions: readonly Action[]): boolean => !actions.some(isScripted)
+
+const still = (target: Target | null, primes = ''): Primary => ({
+  target,
+  press: '',
+  advance: '',
+  primes
+})
+
 export function primaryOf(track: Track, index: number, depth = 0): Primary {
   const step = track.steps[index]
-  if (!step) return { target: null, press: '', advance: '' }
+  if (!step) return still(null)
   const key = keyOf(track, index)
   const nextKey = index + 1 < track.steps.length ? keyOf(track, index + 1) : ''
   const press = nextKey ? pressInto(key, nextKey, step.at) : null
-  if (press) return { target: press.target, press: press.press, advance: nextKey }
+  if (press && onlyWaits(press.rest))
+    return { target: press.target, press: press.press, advance: nextKey, primes: '' }
+  if (press) return still(press.target, nextKey)
   const own = step.at ?? step.callouts[0]?.target
-  if (own) return { target: own, press: '', advance: '' }
+  if (own) return still(own)
   const also = step.seeAlso && depth < MAX_DEPTH ? stepRef(resolveRef(track, step.seeAlso)) : null
-  const borrowed = also ? primaryOf(also.track, also.index, depth + 1).target : null
-  return { target: borrowed, press: '', advance: '' }
+  return still(also ? primaryOf(also.track, also.index, depth + 1).target : null)
+}
+
+export function targetName(target: Target | null, el: HTMLElement | null): string {
+  if (target && typeof target === 'object' && 'text' in target && target.match !== 'regex')
+    return target.text
+  const named = el?.getAttribute('aria-label') ?? el?.textContent ?? ''
+  const plain = named.replace(/\s+/g, ' ').trim()
+  return plain.length <= 32 ? plain : ''
 }
 
 const firstSentence = (s: string): string => s.split(/(?<=\.)\s/)[0] ?? s

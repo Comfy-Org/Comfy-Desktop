@@ -6,15 +6,18 @@ import { hint, inspect, isTyping } from '../inspect/inspectState'
 import type { Box } from '../inspect/placement'
 import { badgeSpots, grow, placeCoach, type CoachSide } from './panelPlace'
 import { TOUR_UI, resolve, typedByTour } from './runner'
-import { actionOf, primaryOf } from './coach'
+import { actionOf, primaryOf, targetName } from './coach'
 import { trackName } from './labels'
 import FlowsIndex from './FlowsIndex.vue'
 import FlowsBar from './FlowsBar.vue'
 import FlowsSteps from './FlowsSteps.vue'
 import FlowsCoach, { type CalloutSeen } from './FlowsCoach.vue'
 import FlowsHint from './FlowsHint.vue'
+import FlowsCard from './FlowsCard.vue'
 import {
   advanceByPress,
+  card,
+  cardToIndex,
   bootTour,
   closeIndex,
   currentKey,
@@ -24,6 +27,7 @@ import {
   flowsHint,
   markDirty,
   move,
+  prime,
   setMinimized,
   toggleNotes,
   tour,
@@ -63,14 +67,16 @@ const hintFor = ref('')
 let hitEl: HTMLElement | null = null
 let userTyped = false
 
-const guiding = computed(() => walking.value && !tour.index)
+const guiding = computed(() => walking.value && !tour.index && !card.kind)
 const showCoach = computed(() => guiding.value && !view.minimized)
 const lowBar = computed(() => inspect.on)
 const primary = computed(() =>
   currentTrack.value
     ? primaryOf(currentTrack.value, tour.step)
-    : { target: null, press: '' as const, advance: '' }
+    : { target: null, press: '' as const, advance: '', primes: '' }
 )
+const away = ref(false)
+const targetLabel = ref('')
 const showHint = computed(
   () =>
     can.value.design &&
@@ -145,7 +151,17 @@ function measure(): void {
   if (JSON.stringify(nextSpot) !== JSON.stringify(spot.value)) spot.value = nextSpot
   contextBox = nextSpot && hitEl ? contextOf(hitEl, view_) : null
   measureCallouts(ready, view_)
+  const label = hitEl ? targetName(primary.value.target, hitEl) : ''
+  if (label !== targetLabel.value) targetLabel.value = label
+  const lost = ready && tour.dirty && lostScreen(step)
+  if (lost !== away.value) away.value = lost
   placeCoachCard(view_)
+}
+
+function lostScreen(step: NonNullable<typeof currentStep.value>): boolean {
+  if (primary.value.target) return !hitEl || !spot.value
+  if (step.callouts.length) return !Object.values(seen.value).includes('shown')
+  return true
 }
 
 let calloutBoxes: Box[] = []
@@ -283,6 +299,13 @@ function onEscape(e: KeyboardEvent): void {
 
 function onKey(e: KeyboardEvent): void {
   if (!e.isTrusted || !tourOn.value || e.metaKey || e.ctrlKey || e.altKey) return
+  if (card.kind) {
+    if (e.key === 'Escape') {
+      stop(e)
+      cardToIndex()
+    }
+    return
+  }
   if (tour.index) {
     if (e.key === 'Escape') {
       stop(e)
@@ -310,7 +333,8 @@ function onKey(e: KeyboardEvent): void {
 }
 
 function onPrimary(t: EventTarget | null): boolean {
-  if (!primary.value.advance || !showCoach.value || !(t instanceof Node)) return false
+  const p = primary.value
+  if ((!p.advance && !p.primes) || !showCoach.value || !(t instanceof Node)) return false
   if (!hitEl?.isConnected) {
     cache.delete('primary')
     hitEl = primaryEl()
@@ -323,7 +347,10 @@ function onUserInput(e: Event): void {
   if (e.target instanceof Element && e.target.closest(TOUR_UI)) return
   if (e instanceof KeyboardEvent && OWN_KEYS.includes(e.key)) return
   if (onPrimary(e.target)) {
-    if (!(e instanceof KeyboardEvent)) return
+    if (!(e instanceof KeyboardEvent)) {
+      if (primary.value.primes) prime(primary.value.primes)
+      return
+    }
     if (e.key === 'Enter' || e.key === ' ') return
   }
   if (e instanceof KeyboardEvent && isTyping(e.target)) userTyped = true
@@ -336,6 +363,10 @@ const opens = (press: string, type: string): boolean =>
 function onPress(e: MouseEvent): void {
   if (!e.isTrusted || !guiding.value || tour.phase !== 'ready') return
   const p = primary.value
+  if (p.primes && e.type === 'click' && onPrimary(e.target)) {
+    prime(p.primes)
+    return
+  }
   if (!p.advance || !opens(p.press, e.type) || !onPrimary(e.target)) return
   advanceByPress(p.advance, currentStep.value?.at)
 }
@@ -388,7 +419,7 @@ const isEdge = computed(() => currentTrack.value?.group === 'edge')
       @focusin.stop
     >
       <div class="sr-only" aria-live="polite">{{ announce }}</div>
-      <template v-if="guiding">
+      <template v-if="walking && !tour.index">
         <template v-if="showCoach">
           <div
             v-if="spot"
@@ -427,6 +458,8 @@ const isEdge = computed(() => currentTrack.value?.group === 'edge')
             :side="coachAt?.side ?? 'free'"
             :arrow="coachAt?.arrow ?? null"
             :seen="seen"
+            :away="away"
+            :target-label="targetLabel"
             :style="
               coachAt
                 ? { left: `${coachAt.left}px`, top: `${coachAt.top}px` }
@@ -439,7 +472,8 @@ const isEdge = computed(() => currentTrack.value?.group === 'edge')
         <FlowsBar :low="lowBar" />
         <FlowsSteps v-if="view.steps && !view.minimized" :low="lowBar" />
       </template>
-      <FlowsIndex v-if="tour.index" />
+      <FlowsIndex v-if="tour.index && !card.kind" />
+      <FlowsCard v-if="card.kind" />
       <FlowsHint v-if="showHint" @dismiss="flowsHint.seen = true" />
     </div>
   </Teleport>
