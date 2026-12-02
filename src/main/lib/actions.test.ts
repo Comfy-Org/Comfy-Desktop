@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import en from '../../../locales/en.json'
+import en from '../../../packages/shell-ui/locales/en.json'
 import { deleteAction, untrackAction } from './actions'
 
 describe('Forget build', () => {

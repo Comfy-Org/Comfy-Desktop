@@ -106,12 +106,16 @@ export default defineConfig([
     }
   },
   {
-    files: ['./src/**/*.{ts,vue}', './packages/host-contract/src/**/*.ts'],
+    files: [
+      './src/**/*.{ts,vue}',
+      './packages/shell-ui/renderer/**/*.{ts,vue}',
+      './packages/host-contract/src/**/*.ts'
+    ],
     ignores: [
       './src/**/*.test.ts',
       './packages/**/*.test.ts',
       './src/**/tests/**',
-      './src/renderer/src/preview/fixtures.ts'
+      './packages/shell-ui/renderer/src/preview/fixtures.ts'
     ],
     rules: { 'desktop/product-link-utm': 'error' }
   },
@@ -146,8 +150,8 @@ export default defineConfig([
     }
   },
   {
-    files: ['./src/**/*.{ts,vue}'],
-    ignores: ['./src/main/lib/openExternal.ts', './src/**/*.test.ts'],
+    files: ['./src/**/*.{ts,vue}', './packages/shell-ui/renderer/**/*.{ts,vue}'],
+    ignores: ['./src/main/lib/openExternal.ts', './src/**/*.test.ts', './packages/**/*.test.ts'],
     rules: {
       'no-restricted-properties': [
         'error',

@@ -6,7 +6,7 @@ import zh from '@locales/zh.json'
 
 type Tree = Record<string, unknown>
 
-const SOURCE_ROOT = path.resolve(__dirname, '../../..')
+const SOURCE_ROOT = path.resolve(__dirname, '../..')
 const STATIC_KEY = String.raw`([A-Za-z_][\w-]*(?:\.[\w-]+)+)`
 const KEY_REFERENCES = [
   new RegExp(
@@ -39,7 +39,9 @@ function hasMessage(tree: Tree, key: string): boolean {
 
 function sourceMatches(patterns: RegExp[], keep: (key: string) => boolean): string[] {
   const found: string[] = []
-  for (const file of sourceFiles(SOURCE_ROOT)) {
+  const files = sourceFiles(SOURCE_ROOT)
+  if (process.env.DESKTOP_SOURCE_ROOT) files.push(...sourceFiles(process.env.DESKTOP_SOURCE_ROOT))
+  for (const file of files) {
     const source = fs.readFileSync(file, 'utf-8')
     for (const pattern of patterns) {
       for (const match of source.matchAll(pattern)) {

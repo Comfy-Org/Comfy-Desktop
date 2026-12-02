@@ -14,7 +14,7 @@ checkout.
 
 ## How it is loaded
 
-`src/renderer/src/assets/proprietaryFonts.ts` registers the face at runtime with
+`packages/shell-ui/renderer/src/assets/proprietaryFonts.ts` registers the face at runtime with
 `FontFace`, from `./fonts/PPFormula-Extrabold.otf` in this public dir. Each
 renderer entry calls `loadProprietaryFonts()` on start. When the file is absent
 (OSS clones, most dev and CI builds) the load fails silently and the

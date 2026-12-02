@@ -5,7 +5,10 @@ type TestLocale = 'en' | 'zh'
 
 function readLocale(locale: TestLocale): Record<string, unknown> {
   return JSON.parse(
-    fs.readFileSync(path.resolve(__dirname, `../../../locales/${locale}.json`), 'utf-8')
+    fs.readFileSync(
+      path.resolve(__dirname, `../../../packages/shell-ui/locales/${locale}.json`),
+      'utf-8'
+    )
   ) as Record<string, unknown>
 }
 

@@ -16,18 +16,18 @@
     "noUncheckedIndexedAccess": true,
     "jsx": "preserve",
     "paths": {
-      "@renderer/*": ["./src/renderer/src/*"],
-      "@locales/*": ["./locales/*"]
+      "@renderer/*": ["./packages/shell-ui/renderer/src/*"],
+      "@locales/*": ["./packages/shell-ui/locales/*"]
     }
   },
   "include": [
-    "src/renderer/src/env.d.ts",
-    "src/renderer/src/**/*",
-    "src/renderer/src/**/*.vue",
+    "packages/shell-ui/renderer/src/env.d.ts",
+    "packages/shell-ui/renderer/src/**/*",
+    "packages/shell-ui/renderer/src/**/*.vue",
     "src/preload/*.d.ts",
     "packages/host-contract/src/types/**/*",
     "packages/host-contract/src/shared/**/*",
-    "locales/*.json"
+    "packages/shell-ui/locales/*.json"
   ],
   "exclude": ["src/**/*.test.ts", "packages/**/*.test.ts"]
 }

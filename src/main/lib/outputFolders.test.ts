@@ -133,7 +133,9 @@ function install(name: string, extra: Record<string, unknown> = {}): Installatio
   }
 }
 
-const SAMPLE_VIDEO = path.resolve('src/renderer/public/install-showcase-scene/Assets/earpods.webm')
+const SAMPLE_VIDEO = path.resolve(
+  'packages/shell-ui/renderer/public/install-showcase-scene/Assets/earpods.webm'
+)
 
 function pngHeader(width: number, height: number): Buffer {
   const header = Buffer.alloc(33)

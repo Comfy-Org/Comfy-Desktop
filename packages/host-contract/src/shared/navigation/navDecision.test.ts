@@ -7,7 +7,7 @@ import {
   type TargetRun
 } from './navDecision'
 import type { ViewKind } from '../viewKind'
-import en from '../../../../../locales/en.json'
+import en from '../../../../../packages/shell-ui/locales/en.json'
 
 const VIEWS: ViewKind[] = ['dashboard', 'instance', 'cloud']
 const TARGETS: TargetKind[] = ['dashboard', 'instance', 'cloud', 'new-instance']

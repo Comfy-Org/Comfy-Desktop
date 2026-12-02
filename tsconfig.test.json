@@ -16,15 +16,16 @@
     "noUncheckedIndexedAccess": true,
     "jsx": "preserve",
     "paths": {
-      "@renderer/*": ["./src/renderer/src/*"],
-      "@locales/*": ["./locales/*"]
+      "@renderer/*": ["./packages/shell-ui/renderer/src/*"],
+      "@locales/*": ["./packages/shell-ui/locales/*"]
     },
     "types": ["vitest/globals"]
   },
   "include": [
     "src/**/*.test.ts",
+    "packages/shell-ui/renderer/**/*.test.ts",
     "packages/host-contract/src/**/*.test.ts",
-    "locales/*.json",
+    "packages/shell-ui/locales/*.json",
     "packages/host-contract/src/types/css.d.ts"
   ]
 }

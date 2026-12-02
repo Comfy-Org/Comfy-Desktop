@@ -43,22 +43,26 @@ export default defineConfig({
     }
   },
   renderer: {
+    root: resolve(__dirname, 'packages/shell-ui/renderer'),
     build: {
       sourcemap: 'hidden',
       rollupOptions: {
         input: {
-          panel: resolve(__dirname, 'src/renderer/panel.html'),
-          comfyTitleBar: resolve(__dirname, 'src/renderer/comfyTitleBar.html'),
-          comfyTitlePopup: resolve(__dirname, 'src/renderer/comfyTitlePopup.html'),
-          comfyTitleTooltip: resolve(__dirname, 'src/renderer/comfyTitleTooltip.html'),
-          comfySystemModal: resolve(__dirname, 'src/renderer/comfySystemModal.html')
+          panel: resolve(__dirname, 'packages/shell-ui/renderer/panel.html'),
+          comfyTitleBar: resolve(__dirname, 'packages/shell-ui/renderer/comfyTitleBar.html'),
+          comfyTitlePopup: resolve(__dirname, 'packages/shell-ui/renderer/comfyTitlePopup.html'),
+          comfyTitleTooltip: resolve(
+            __dirname,
+            'packages/shell-ui/renderer/comfyTitleTooltip.html'
+          ),
+          comfySystemModal: resolve(__dirname, 'packages/shell-ui/renderer/comfySystemModal.html')
         }
       }
     },
     resolve: {
       alias: {
-        '@renderer': resolve('src/renderer/src'),
-        '@locales': resolve('locales')
+        '@renderer': resolve('packages/shell-ui/renderer/src'),
+        '@locales': resolve('packages/shell-ui/locales')
       }
     },
     plugins: [vue(), tailwindcss()]

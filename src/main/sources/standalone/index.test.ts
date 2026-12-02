@@ -15,7 +15,7 @@ vi.mock('../../lib/comfyui-releases', () => ({
   getLatestStableTag: vi.fn()
 }))
 
-import en from '../../../../locales/en.json'
+import en from '../../../../packages/shell-ui/locales/en.json'
 import { standalone, buildPinnedVariant } from './index'
 import { fetchJSON } from '../../lib/fetch'
 import { getLatestStableTag } from '../../lib/comfyui-releases'

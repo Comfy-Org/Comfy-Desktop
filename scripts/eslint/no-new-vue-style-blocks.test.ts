@@ -21,7 +21,7 @@ const config = {
   rules: { [ruleId]: 'error' }
 } satisfies Linter.Config
 
-function lint(source: string, file = 'src/renderer/src/NewComponent.vue') {
+function lint(source: string, file = 'packages/shell-ui/renderer/src/NewComponent.vue') {
   return linter.verify(source, config, { filename: resolve(root, file) })
 }
 
@@ -35,7 +35,8 @@ function expectForbidden(source: string, file?: string, count = 1) {
   }
 }
 
-const frozenFile = 'src/renderer/src/comfyTitlePopup/globalSettings/GitHubLinkCard.vue'
+const frozenFile =
+  'packages/shell-ui/renderer/src/comfyTitlePopup/globalSettings/GitHubLinkCard.vue'
 const frozenSource = readFileSync(resolve(root, frozenFile), 'utf8')
 const frozenBlock = frozenSource.slice(frozenSource.indexOf('<style>')).trim()
 
@@ -95,10 +96,10 @@ describe('no new Vue style blocks', () => {
   })
 
   it.each([
-    'src/renderer/src/NewComponent.vue',
-    'src/renderer/src/comfyTitlePopup/NewComponent.vue',
-    'src/renderer/src/views/GitHubLinkCard.vue',
-    'another-checkout/src/renderer/src/comfyTitlePopup/globalSettings/GitHubLinkCard.vue'
+    'packages/shell-ui/renderer/src/NewComponent.vue',
+    'packages/shell-ui/renderer/src/comfyTitlePopup/NewComponent.vue',
+    'packages/shell-ui/renderer/src/views/GitHubLinkCard.vue',
+    'another-checkout/packages/shell-ui/renderer/src/comfyTitlePopup/globalSettings/GitHubLinkCard.vue'
   ])('does not transfer an exception to %s', (file) => {
     expectForbidden(frozenBlock, file)
   })
@@ -129,7 +130,7 @@ describe('no new Vue style blocks', () => {
       }
     })
     const [rejected] = await eslint.lintText('<template><div /></template>\n<style scoped/>', {
-      filePath: 'src/renderer/src/NewComponent.vue'
+      filePath: 'packages/shell-ui/renderer/src/NewComponent.vue'
     })
     expect(rejected?.messages).toEqual([expect.objectContaining({ ruleId, severity: 2, line: 2 })])
     const [accepted] = await eslint.lintText(frozenSource, { filePath: frozenFile })

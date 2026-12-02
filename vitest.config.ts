@@ -5,8 +5,8 @@ import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
 
 const RENDERER_TESTS_THAT_READ_FILES = [
-  'src/renderer/csp.test.ts',
-  'src/renderer/src/lib/localeCoverage.test.ts'
+  'packages/shell-ui/renderer/csp.test.ts',
+  'packages/shell-ui/renderer/src/lib/localeCoverage.test.ts'
 ]
 const INJECTED_PAGE_SCRIPT_TESTS = [
   'src/main/lib/comfyContentScript.test.ts',
@@ -24,8 +24,8 @@ export default defineConfig({
   plugins: [vue()],
   resolve: {
     alias: {
-      '@renderer': resolve(__dirname, 'src/renderer/src'),
-      '@locales': resolve(__dirname, 'locales')
+      '@renderer': resolve(__dirname, 'packages/shell-ui/renderer/src'),
+      '@locales': resolve(__dirname, 'packages/shell-ui/locales')
     }
   },
   test: {
@@ -39,6 +39,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'node',
+          env: { DESKTOP_SOURCE_ROOT: resolve(__dirname, 'src') },
           sequence: { groupOrder: 0 },
           environment: 'node',
           include: [
@@ -76,7 +77,7 @@ export default defineConfig({
         test: {
           name: 'browser',
           sequence: { groupOrder: 1 },
-          include: ['src/renderer/**/*.test.ts', ...INJECTED_PAGE_SCRIPT_TESTS],
+          include: ['packages/shell-ui/renderer/**/*.test.ts', ...INJECTED_PAGE_SCRIPT_TESTS],
           exclude: ['node_modules', ...RENDERER_TESTS_THAT_READ_FILES],
           setupFiles: ['./vitest.setup.ts'],
           browser: {

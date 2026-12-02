@@ -5,6 +5,8 @@ directories:
 files:
   - '!**/.vscode/*'
   - '!src/*'
+  - '!packages/shell-ui/renderer/**/*'
+  - '!packages/shell-ui/*.ts'
   - '!electron.vite.config.{js,ts,mjs,cjs}'
   - '!eslint.config.ts'
   - '!{.eslintcache,.prettierrc.json,README.md,AGENTS.md}'
