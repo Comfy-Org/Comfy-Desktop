@@ -2,7 +2,6 @@
 import { computed } from 'vue'
 import { Plus } from 'lucide-vue-next'
 import Card from '../ui/Card.vue'
-import SectionHeader from '../ui/SectionHeader.vue'
 import HomeSectionHeader from './HomeSectionHeader.vue'
 import StatusDot from '../ui/StatusDot.vue'
 import LocationIcon from '../ui/LocationIcon.vue'
@@ -111,8 +110,8 @@ const newTile = computed(() =>
 )
 const tileFitsNarrow = computed(() => filled.value < NARROW_SLOTS)
 const addButton = computed(() => {
-  if (!can.value.onboarding || can.value.v1 || !canAdd.value) return 'never'
-  if (!rowHasRoom.value) return 'always'
+  if (!canAdd.value) return 'never'
+  if (!newTile.value) return 'always'
   return tileFitsNarrow.value ? 'never' : 'narrow'
 })
 const count = computed(() => Math.min(ROW_SLOTS, filled.value + (newTile.value ? 1 : 0)))
@@ -121,23 +120,13 @@ const count = computed(() => Math.min(ROW_SLOTS, filled.value + (newTile.value ?
 <template>
   <section class="mbr-row mt-10" data-home-tour="home-builds">
     <HomeSectionHeader
-      v-if="can.onboarding"
       title="Builds"
       :link-tip="can.library ? 'My builds' : 'All builds'"
-      :see-all="can.v1 ? 'All builds' : ''"
       add-label="New build"
       add-anchor="new-build"
       :add="addButton"
       @open="go('environments')"
       @add="hostActions.newInstance()"
-    />
-    <!-- All builds only once the row can't show them all. -->
-    <SectionHeader
-      v-else
-      class="mar-sec"
-      title="Builds"
-      :link="recentInstances.length > shown.length ? 'All builds' : undefined"
-      @link="go('environments')"
     />
     <!-- One, two or three builds fill the row; narrow, one per row. -->
     <div>
