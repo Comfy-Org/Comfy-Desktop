@@ -364,7 +364,11 @@ function comfyWithNodes(ids: string[], api: Record<string, unknown> = {}) {
     add: (item: FakeNode | FakeGroup) => {
       if (item instanceof FakeGroup) groups.push(item)
       else nodes.push(item)
-    }
+    },
+    serialize: () => ({
+      nodes: nodes.map((one) => ({ id: one.id, pos: [...one.pos], size: [...one.size] })),
+      groups: groups.map((one) => ({ title: one.title, bounding: [...one.pos, ...one.size] }))
+    })
   }
   const workflows = { activeWorkflow: { path: 'workflows/x.json' } as object }
   const app: Record<string, unknown> = {
@@ -404,7 +408,18 @@ function comfyWithNodes(ids: string[], api: Record<string, unknown> = {}) {
   const passTime = (ms: number) => {
     timers.filter((timer) => timer.ms <= ms).forEach((timer) => timer.run())
   }
-  return { context, app, nodes, groups, fitted, node, replaceNodes, switchWorkflow, passTime }
+  return {
+    context,
+    app,
+    workflows,
+    nodes,
+    groups,
+    fitted,
+    node,
+    replaceNodes,
+    switchWorkflow,
+    passTime
+  }
 }
 
 function settled(): Promise<void> {
@@ -420,6 +435,11 @@ function deferred<T>() {
 }
 
 describe('the script that opens a run laid out the way the app author arranged it', () => {
+  const placed: WorkflowLayout = {
+    nodes: { save: { pos: [800, -40], size: [320, 400] } },
+    groups: [{ title: '2. Result', box: [780, -100, 360, 480] }],
+    notes: []
+  }
   const view = (extra: Partial<OpenRequest>): OpenRequest => ({
     ...accepted({ prompt: PROMPT, where: 'local', name: 'x' }),
     ...extra
@@ -485,6 +505,35 @@ describe('the script that opens a run laid out the way the app author arranged i
       widgets: [{ value: 'Your cut-out picture.' }]
     })
     expect(comfy.fitted).toEqual([[-300, -60, 920, 340]])
+  })
+
+  it('starts the undo history from the laid-out graph, so the tab opens unchanged', async () => {
+    const comfy = comfyWithNodes(['pos', 'save'])
+    const reset = vi.fn()
+    comfy.workflows.activeWorkflow = { path: 'workflows/x.json', changeTracker: { reset } }
+
+    expect(await runInNewContext(openWorkflowScript(view({ layout: placed })), comfy.context)).toBe(
+      true
+    )
+    expect(reset).toHaveBeenCalledTimes(1)
+    expect(reset).toHaveBeenCalledWith({
+      nodes: [
+        { id: 'pos', pos: [0, 0], size: [100, 50] },
+        { id: 'save', pos: [800, -40], size: [320, 400] }
+      ],
+      groups: [{ title: '2. Result', bounding: [780, -100, 360, 480] }]
+    })
+  })
+
+  it('lays the graph out on a ComfyUI whose workflow has no change tracker', async () => {
+    const comfy = comfyWithNodes(['save'])
+    comfy.workflows.activeWorkflow = { path: 'workflows/x.json', changeTracker: null }
+
+    expect(await runInNewContext(openWorkflowScript(view({ layout: placed })), comfy.context)).toBe(
+      true
+    )
+    expect(comfy.node('save')).toMatchObject({ pos: [800, -40], size: [320, 400] })
+    expect(comfy.fitted).toHaveLength(1)
   })
 
   it('shows the outputs of the run on its output nodes', async () => {

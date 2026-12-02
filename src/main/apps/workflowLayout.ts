@@ -172,13 +172,20 @@ const SHOW_OUTPUTS =
   `if(app.canvas&&typeof app.canvas.setDirty==='function')app.canvas.setDirty(true,true)})` +
   `.catch(function(){})}`
 
+const RESET_HISTORY =
+  `function resetHistory(app){var workflows=app.extensionManager&&app.extensionManager.workflow;` +
+  `var tracker=workflows&&workflows.activeWorkflow&&workflows.activeWorkflow.changeTracker;` +
+  `if(!tracker||typeof tracker.reset!=='function'||typeof app.graph.serialize!=='function')return;` +
+  `tracker.reset(app.graph.serialize())}`
+
 export const OUTPUTS_WAIT_MS = 5000
 
 export const SHOW_RUN_FUNCTION =
-  `(function(){${LOCAL_IDS}${PLACE_NODES}${ADD_GROUPS}${ADD_NOTES}${FIT_VIEW}${SHOW_OUTPUTS}` +
+  `(function(){${LOCAL_IDS}${PLACE_NODES}${ADD_GROUPS}${ADD_NOTES}${FIT_VIEW}${RESET_HISTORY}${SHOW_OUTPUTS}` +
   `return function(app,prompt,view){var local=localIds(prompt),graph=app.graph;` +
   `var LiteGraph=window.LiteGraph,Group=window.LGraphGroup||(LiteGraph&&LiteGraph.LGraphGroup);` +
   `var nodeOf=function(id){return local[id]===undefined?null:graph.getNodeById(local[id])};` +
   `if(view.promptId){try{showOutputs(app,view.promptId,local,${OUTPUTS_WAIT_MS})}catch(e){}}` +
   `if(view.layout){try{placeNodes(view.layout,nodeOf);addGroups(graph,view.layout,Group);` +
-  `addNotes(graph,view.layout,LiteGraph);fitView(app,LiteGraph)}catch(e){}}}})()`
+  `addNotes(graph,view.layout,LiteGraph);fitView(app,LiteGraph)}catch(e){}` +
+  `try{resetHistory(app)}catch(e){}}}})()`
