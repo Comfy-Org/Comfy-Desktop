@@ -21,6 +21,7 @@ import {
   type HomeTourStep
 } from './homeTourSteps'
 import { finishHomeTour, homeTour, homeTourAudience, homeTourDone } from './homeTour'
+import { card as flowsCard, tourOn } from '../tour/tourState'
 
 const { active } = defineProps<{ active: boolean }>()
 
@@ -33,7 +34,7 @@ const bodyId = useId()
 const nextButton = useTemplateRef<{ $el: HTMLElement }>('nextButton')
 const card = useTemplateRef<HTMLElement>('card')
 
-const running = computed(() => active && !homeTourDone.value)
+const running = computed(() => active && !homeTourDone.value && !tourOn.value && !flowsCard.kind)
 const tourSteps = shallowRef<HomeTourStep[]>([])
 const index = ref<number | null>(null)
 const step = computed<HomeTourStep | null>(() =>

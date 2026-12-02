@@ -220,7 +220,7 @@ defineExpose({ root })
     </section>
     <p v-if="hint" class="tour-coach-hint" data-tour-first-hint>
       <span
-        >Use <kbd>←</kbd> <kbd>→</kbd> or click the highlighted part. <kbd>N</kbd> shows Figma
+        >Press <kbd>→</kbd> or Next to move on; click around freely. <kbd>N</kbd> shows Figma
         notes.</span
       >
       <button
