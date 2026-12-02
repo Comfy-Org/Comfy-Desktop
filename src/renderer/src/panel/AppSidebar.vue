@@ -415,7 +415,7 @@ function openSettings(): void {
         </template>
         <div v-if="group.key === 'main'" class="flex shrink-0 flex-col">
           <div
-            class="mx-3 my-3 h-px shrink-0 bg-white/6"
+            class="mx-3 my-3 h-px shrink-0 bg-white/8"
             role="separator"
             data-testid="app-sidebar-builds-divider"
           />
@@ -518,13 +518,6 @@ function openSettings(): void {
                     </Tooltip>
                   </Button>
                 </div>
-                <p
-                  v-if="!buildRows.length"
-                  class="m-0 flex h-8 shrink-0 items-center gap-2.5 px-3 text-[13px]/5 text-subtle-foreground"
-                  :data-testid="collapsed ? undefined : 'app-sidebar-no-builds'"
-                >
-                  <Server :size="15" aria-hidden="true" />{{ t('sidebar.noBuilds') }}
-                </p>
                 <template v-if="buildRowsMounted">
                   <Button
                     v-for="{ build, install, starting, failure, live } in buildRows"

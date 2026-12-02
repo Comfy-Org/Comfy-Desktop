@@ -30,7 +30,6 @@
     "signInTitle": "登录 Comfy",
     "signInBody": "免费开始使用 Comfy Cloud",
     "newBuild": "新建构建",
-    "noBuilds": "还没有构建",
     "crashed": "已崩溃",
     "crashedWithCode": "已崩溃（退出代码 {code}）",
     "crashedWithSignal": "已崩溃（{signal}）",
@@ -114,21 +113,62 @@
     "search": "搜索工作流",
     "failedTitle": "工作流未能加载",
     "failedBody": "请检查网络连接，然后重试。",
+    "partlyFailedTitle": "部分工作流未能加载",
     "emptyTitle": "暂无工作流",
     "emptyBody": "目录中的新工作流会显示在这里。",
     "noMatches": "没有与“{query}”匹配的工作流",
     "noFilterMatches": "换个筛选条件，或清除筛选查看全部工作流。",
+    "browse": {
+      "label": "浏览工作流",
+      "all": "全部工作流",
+      "useCases": "用途",
+      "categories": "类别",
+      "images": "图片",
+      "imageTools": "图片工具",
+      "video": "视频",
+      "videoTools": "视频工具",
+      "audio": "音频",
+      "3d": "3D",
+      "text": "文本"
+    },
     "filters": {
-      "label": "筛选",
-      "useCase": "用途",
-      "model": "模型",
       "runsOn": "运行位置",
-      "all": "全部",
+      "model": "模型",
       "clear": "清除筛选",
-      "runsOnOption": {
-        "local": "这台电脑",
-        "cloud": "Comfy Cloud"
-      }
+      "showAll": "显示全部 {count} 个",
+      "fewer": "收起",
+      "findModel": "查找模型",
+      "noModels": "没有匹配的模型",
+      "toggle": "筛选"
+    },
+    "sort": {
+      "label": "排序",
+      "recommended": "推荐",
+      "popular": "热门",
+      "newest": "最新",
+      "smallest": "下载最小",
+      "name": "名称"
+    },
+    "makes": {
+      "picture": "图片",
+      "video": "视频",
+      "sound": "音频",
+      "3d": "3D",
+      "text": "文本"
+    },
+    "runsOn": {
+      "local": "这台电脑（免费）",
+      "credits": "消耗积分"
+    },
+    "pills": {
+      "local": "免费 · 本机运行",
+      "credits": "消耗积分"
+    },
+    "badges": {
+      "usesCredits": "消耗积分",
+      "usesCreditsDescription": "在合作伙伴的服务器上运行，消耗 Comfy 积分",
+      "new": "新",
+      "newDescription": "最近 30 天内添加"
     },
     "layout": {
       "label": "布局",
@@ -139,12 +179,6 @@
         "small": "小",
         "medium": "中",
         "large": "大"
-      },
-      "sortBy": "排序",
-      "sorts": {
-        "popular": "热门",
-        "newest": "最新",
-        "name": "名称"
       }
     },
     "useCase": {
@@ -197,7 +231,7 @@
       "audio": "音频"
     },
     "refresh": "刷新资产",
-    "search": "按名称搜索…",
+    "search": "搜索资源",
     "viewOptions": "视图选项",
     "layoutLabel": "布局",
     "layout": {
@@ -214,7 +248,10 @@
     "showDetails": "文件详情",
     "emptyTitle": "暂无资产",
     "emptyBody": "打开一个应用来生成资产。",
+    "noPreview": "无预览",
     "loadFailed": "无法加载资产",
+    "loadFailedCloud": "请检查网络连接，然后重试。",
+    "loadFailedLocal": "请确认输出文件夹仍然存在，然后重试。",
     "download": "下载",
     "downloadFailed": "无法下载资产",
     "open": "打开",
@@ -234,8 +271,9 @@
     "deleteToTrash": "它会被移到废纸篓。",
     "deleteToRecycleBin": "它会被移到回收站。",
     "deleteFailed": "无法删除资产",
-    "noMatches": "没有匹配的资产",
-    "noMatchesHint": "试试其他类型或搜索词。",
+    "noMatchesQuery": "没有与“{query}”匹配的资源。",
+    "noMatchesType": "换一种类型，或显示全部类型。",
+    "showAllTypes": "显示全部类型",
     "signedOutTitle": "登录以查看你的资产",
     "signedOutBody": "你在 Comfy Cloud 中生成的资产会显示在这里。",
     "signIn": "登录 Comfy Cloud",
@@ -245,9 +283,12 @@
     "perPage": "每页资产数",
     "inspect": "查看 {name}",
     "detail": {
+      "title": "详细信息",
       "tags": "标签",
       "tagsHint": "标签在 ComfyUI 中编辑。",
       "createdAt": "创建于 {date}",
+      "imported": "已导入",
+      "importedAt": "导入于 {date}",
       "fit": "适应",
       "zoom": "缩放",
       "zoomLevel": "缩放：{level}",
@@ -331,6 +372,12 @@
       "openIn": "在 {name} 中打开",
       "launch": "启动 {name}"
     },
+    "confirmDownload": {
+      "titleModels": "下载 {count} 个模型？ | 下载 {count} 个模型？",
+      "title": "下载 {size}？",
+      "body": "{name} 还缺少 {count} 个模型。下载一次后启动 {name}。 | {name} 还缺少 {count} 个模型。下载一次后启动 {name}。",
+      "confirm": "下载并启动"
+    },
     "note": {
       "freeCredits": "新账号可获得免费积分。",
       "offline": "Comfy Cloud 需要网络连接。",
@@ -345,6 +392,15 @@
       "comfyui": "ComfyUI",
       "tutorial": "教程"
     }
+  },
+  "runWhenReady": {
+    "waiting": "正在等待模型下载",
+    "waitingDetail": "已下载 {percent}%。下载完成后将运行工作流。",
+    "cancel": "取消",
+    "ready": "模型已下载",
+    "readyDetail": "点击运行以运行工作流。",
+    "failed": "无法下载模型",
+    "failedDetail": "工作流未运行。请查看下载，然后重试。"
   },
   "home": {
     "title": "欢迎。开始创作吧！",
@@ -793,7 +849,8 @@
       "next": "下一页",
       "page": "第 {page} 页",
       "range": "第 {first}–{last} 个，共 {total} 个",
-      "rangeLowerBound": "第 {first}–{last} 个，至少 {total} 个"
+      "rangeLowerBound": "第 {first}–{last} 个，至少 {total} 个",
+      "perPage": "每页 {count} 个"
     }
   },
   "comfybuilder": {
@@ -2509,29 +2566,62 @@
   },
   "staffApps": {
     "title": "开发",
-    "body": "目录中不在“应用”页面上的应用。只有 Comfy 员工能看到此页面。",
+    "body": "目录中的应用，从未合并的拉取请求到“应用”页面。只有 Comfy 员工能看到此页面。",
     "search": "搜索开发中的应用",
     "noMatchesHint": "换个词试试。",
+    "noFilterMatchesHint": "换个词试试，或清除筛选。",
     "hubFailed": "无法打开此 Hub 页面",
     "noPage": "comfy.org 上还没有页面",
     "pageUnchecked": "无法检查 comfy.org 上的页面",
+    "stages": {
+      "all": "全部",
+      "test": "测试",
+      "staging": "预发布",
+      "production": "正式",
+      "off": "已关闭"
+    },
+    "stageNotes": {
+      "test": "拉取请求尚未合并。打开预览。",
+      "staging": "已合并。还不在“应用”页面上。",
+      "production": "在“应用”页面上。",
+      "off": "comfy.org 上没有页面，也没有预览，或者无法检查页面。",
+      "offNoPage": "comfy.org 上没有页面，也没有预览。",
+      "offUnchecked": "无法检查 comfy.org 上的页面，所以阶段可能不对。"
+    },
+    "filters": {
+      "stage": "阶段",
+      "makes": "生成",
+      "industries": "行业",
+      "runsOn": "运行位置"
+    },
+    "tags": {
+      "paid": "付费",
+      "paidDescription": "使用需要积分的合作伙伴节点",
+      "makes": {
+        "picture": "图片",
+        "video": "视频",
+        "sound": "音频",
+        "3d": "3D"
+      },
+      "industries": {
+        "vfx": "视效",
+        "architecture": "建筑",
+        "marketing": "营销",
+        "photography": "摄影",
+        "social": "社交媒体"
+      },
+      "runsOn": {
+        "cloud": "Comfy Cloud",
+        "local": "这台电脑"
+      }
+    },
     "reason": {
-      "off": "已关闭",
-      "draft": "草稿",
       "hubOnly": "仅 Hub",
       "unpublished": "有未发布的修改"
     },
     "reasonDescription": {
-      "off": "已在目录中关闭",
-      "draft": "从未发布",
       "hubOnly": "未在 Desktop 中列出",
       "unpublished": "有已保存但未发布的修改"
-    },
-    "opens": {
-      "draft": "草稿"
-    },
-    "opensDescription": {
-      "draft": "从网站预览打开草稿页面"
     }
   }
 }

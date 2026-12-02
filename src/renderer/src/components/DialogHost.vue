@@ -73,7 +73,6 @@ const showConfirm = computed(() => state.open && state.kind === 'confirm')
     :button-label="state.confirm.confirmLabel"
     :tone="state.confirm.tone"
     :show-cancel="state.confirm.showCancel"
-    :cancel-label="state.confirm.cancelLabel"
     :secondary-label="state.confirm.secondaryLabel"
     :secondary-tone="state.confirm.secondaryTone"
     :show-close-icon="state.confirm.showCloseIcon"

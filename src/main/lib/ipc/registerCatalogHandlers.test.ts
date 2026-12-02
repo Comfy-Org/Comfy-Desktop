@@ -2,10 +2,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Handler = (event: unknown, ...args: unknown[]) => unknown
 
+type ArrivingListener = (locale: string, cards: unknown[]) => void
+
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, Handler>(),
   hubUrlForListedWorkflow: vi.fn<(id: string) => string | null>(),
-  tryOpenExternalUrl: vi.fn(async () => true)
+  tryOpenExternalUrl: vi.fn(async () => true),
+  listHomeWorkflows: vi.fn<(locale: string) => Promise<unknown[]>>(),
+  listCatalogWorkflows: vi.fn<(locale: string) => Promise<unknown[]>>(),
+  warmCatalogWorkflows: vi.fn<(locale: string) => void>(),
+  arrivingListeners: new Set<(locale: string, cards: unknown[]) => void>()
 }))
 
 vi.mock('electron', () => ({
@@ -18,8 +24,13 @@ vi.mock('../../catalog/launchWorkflow', () => ({ launchCatalogWorkflow: vi.fn() 
 vi.mock('../../catalog/workflowNeeds', () => ({ catalogWorkflowNeeds: vi.fn() }))
 vi.mock('../../catalog/workflows', () => ({
   hubUrlForListedWorkflow: mocks.hubUrlForListedWorkflow,
-  listCatalogWorkflows: vi.fn(),
-  listHomeWorkflows: vi.fn()
+  listCatalogWorkflows: mocks.listCatalogWorkflows,
+  listHomeWorkflows: mocks.listHomeWorkflows,
+  warmCatalogWorkflows: mocks.warmCatalogWorkflows,
+  onCatalogWorkflowsArriving: (listener: ArrivingListener) => {
+    mocks.arrivingListeners.add(listener)
+    return () => mocks.arrivingListeners.delete(listener)
+  }
 }))
 vi.mock('../i18n', () => ({ getLocale: () => 'en' }))
 vi.mock('../openExternal', () => ({ tryOpenExternalUrl: mocks.tryOpenExternalUrl }))
@@ -64,5 +75,73 @@ describe('catalog:open-workflow', () => {
 
     expect(mocks.hubUrlForListedWorkflow).not.toHaveBeenCalled()
     expect(mocks.tryOpenExternalUrl).not.toHaveBeenCalled()
+  })
+})
+
+describe('loading the workflow lists', () => {
+  function handlerFor(channel: string): Handler {
+    const handler = mocks.handlers.get(channel)
+    if (!handler) throw new Error(`${channel} is not registered`)
+    return handler
+  }
+
+  function sender(destroyed = false) {
+    return { send: vi.fn(), isDestroyed: () => destroyed }
+  }
+
+  beforeEach(() => {
+    mocks.handlers.clear()
+    mocks.arrivingListeners.clear()
+    vi.clearAllMocks()
+    registerCatalogHandlers()
+  })
+
+  it('starts loading the full workflow list once the Home list has loaded', async () => {
+    mocks.listHomeWorkflows.mockResolvedValue([])
+
+    await handlerFor('catalog:list-home-workflows')({})
+
+    expect(mocks.warmCatalogWorkflows).toHaveBeenCalledExactlyOnceWith('en')
+  })
+
+  it('still starts loading the full workflow list when the Home list fails', async () => {
+    mocks.listHomeWorkflows.mockRejectedValue(new Error('offline'))
+
+    await expect(handlerFor('catalog:list-home-workflows')({})).rejects.toThrow('offline')
+
+    expect(mocks.warmCatalogWorkflows).toHaveBeenCalledExactlyOnceWith('en')
+  })
+
+  it('sends the cards loaded so far to the page that asked, in its language, until the list is done', async () => {
+    let finish: (cards: unknown[]) => void = () => {}
+    mocks.listCatalogWorkflows.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve
+      })
+    )
+    const page = sender()
+
+    const listing = handlerFor('catalog:list-workflows')({ sender: page })
+    for (const listener of mocks.arrivingListeners) {
+      listener('en', [{ id: 'first' }])
+      listener('zh', [{ id: 'other-language' }])
+    }
+    finish([{ id: 'first' }, { id: 'second' }])
+    await listing
+
+    expect(page.send).toHaveBeenCalledExactlyOnceWith('catalog:workflows-arriving', [
+      { id: 'first' }
+    ])
+    expect(mocks.arrivingListeners.size).toBe(0)
+  })
+
+  it('sends nothing to a page that has closed', async () => {
+    mocks.listCatalogWorkflows.mockReturnValue(new Promise(() => {}))
+    const page = sender(true)
+
+    void handlerFor('catalog:list-workflows')({ sender: page })
+    for (const listener of mocks.arrivingListeners) listener('en', [{ id: 'first' }])
+
+    expect(page.send).not.toHaveBeenCalled()
   })
 })

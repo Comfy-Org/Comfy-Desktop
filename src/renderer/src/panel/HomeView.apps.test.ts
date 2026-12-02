@@ -402,6 +402,7 @@ describe('Home on the Workflows tab', () => {
 
     const unavailable = wrapper.get('[data-testid="home-workflows-unavailable"]')
     expect(unavailable.text()).toContain("Example workflows couldn't be loaded")
+    expect(wrapper.find('[data-testid="home-workflows-empty"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="home-see-all-workflows"]').text()).toBe('See all workflows')
 
     listHomeWorkflows.mockResolvedValue([UPSCALE_WORKFLOW])
@@ -410,6 +411,16 @@ describe('Home on the Workflows tab', () => {
 
     expect(wrapper.find('[data-testid="home-workflows-unavailable"]').exists()).toBe(false)
     expect(arc(wrapper)).toEqual(['0:Upscale and restore detail'])
+  })
+
+  it('says there are no workflows yet when the catalog lists none, without blaming the connection', async () => {
+    listHomeWorkflows.mockResolvedValue([])
+    const wrapper = await openHome()
+
+    expect(wrapper.get('[data-testid="home-workflows-empty"]').text()).toContain('No workflows yet')
+    expect(wrapper.find('[data-testid="home-workflows-unavailable"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Check your connection')
+    expect(wrapper.find('[data-testid="home-carousel-card"]').exists()).toBe(false)
   })
 
   it('keeps the workflows message to its own tab', async () => {

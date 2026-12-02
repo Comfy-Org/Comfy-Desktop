@@ -30,7 +30,6 @@
     "signInTitle": "Log in to Comfy",
     "signInBody": "Start on Comfy Cloud for free",
     "newBuild": "New build",
-    "noBuilds": "No builds yet",
     "crashed": "Crashed",
     "crashedWithCode": "Crashed (exit code {code})",
     "crashedWithSignal": "Crashed ({signal})",
@@ -114,21 +113,62 @@
     "search": "Search workflows",
     "failedTitle": "Workflows didn't load",
     "failedBody": "Check your internet connection, then try again.",
+    "partlyFailedTitle": "Some workflows didn't load",
     "emptyTitle": "No workflows yet",
     "emptyBody": "New catalog workflows will show up here.",
     "noMatches": "No workflows match “{query}”",
     "noFilterMatches": "Try another filter, or clear them to see every workflow.",
+    "browse": {
+      "label": "Browse workflows",
+      "all": "All workflows",
+      "useCases": "Use cases",
+      "categories": "Categories",
+      "images": "Images",
+      "imageTools": "Image tools",
+      "video": "Video",
+      "videoTools": "Video tools",
+      "audio": "Audio",
+      "3d": "3D",
+      "text": "Text"
+    },
     "filters": {
-      "label": "Filters",
-      "useCase": "Use case",
-      "model": "Model",
       "runsOn": "Runs on",
-      "all": "All",
+      "model": "Model",
       "clear": "Clear filters",
-      "runsOnOption": {
-        "local": "This computer",
-        "cloud": "Comfy Cloud"
-      }
+      "showAll": "Show all {count}",
+      "fewer": "Show fewer",
+      "findModel": "Find a model",
+      "noModels": "No models match",
+      "toggle": "Filters"
+    },
+    "sort": {
+      "label": "Sort by",
+      "recommended": "Recommended",
+      "popular": "Popular",
+      "newest": "Newest",
+      "smallest": "Smallest download",
+      "name": "Name"
+    },
+    "makes": {
+      "picture": "Picture",
+      "video": "Video",
+      "sound": "Sound",
+      "3d": "3D",
+      "text": "Text"
+    },
+    "runsOn": {
+      "local": "This computer (free)",
+      "credits": "Uses credits"
+    },
+    "pills": {
+      "local": "Free · runs here",
+      "credits": "Uses credits"
+    },
+    "badges": {
+      "usesCredits": "Uses credits",
+      "usesCreditsDescription": "Runs on a partner's servers and costs Comfy credits",
+      "new": "New",
+      "newDescription": "Added in the last 30 days"
     },
     "layout": {
       "label": "Layout",
@@ -139,12 +179,6 @@
         "small": "Small",
         "medium": "Medium",
         "large": "Large"
-      },
-      "sortBy": "Sort by",
-      "sorts": {
-        "popular": "Popular",
-        "newest": "Newest",
-        "name": "Name"
       }
     },
     "useCase": {
@@ -197,7 +231,7 @@
       "audio": "Audio"
     },
     "refresh": "Refresh assets",
-    "search": "Search by name…",
+    "search": "Search assets",
     "viewOptions": "View options",
     "layoutLabel": "Layout",
     "layout": {
@@ -214,7 +248,10 @@
     "showDetails": "File details",
     "emptyTitle": "No assets yet",
     "emptyBody": "Open an app to make assets.",
+    "noPreview": "No preview",
     "loadFailed": "Couldn't load assets",
+    "loadFailedCloud": "Check your internet connection, then try again.",
+    "loadFailedLocal": "Check that the output folder is still there, then try again.",
     "download": "Download",
     "downloadFailed": "Couldn't download asset",
     "open": "Open",
@@ -234,8 +271,9 @@
     "deleteToTrash": "It moves to the Trash.",
     "deleteToRecycleBin": "It moves to the Recycle Bin.",
     "deleteFailed": "Couldn't delete asset",
-    "noMatches": "No matching assets",
-    "noMatchesHint": "Try another type or search.",
+    "noMatchesQuery": "No assets match “{query}”.",
+    "noMatchesType": "Try another type, or show all types.",
+    "showAllTypes": "Show all types",
     "signedOutTitle": "Log in to see your assets",
     "signedOutBody": "Assets that you make in Comfy Cloud show here.",
     "signIn": "Log in to Comfy Cloud",
@@ -245,9 +283,12 @@
     "perPage": "Assets per page",
     "inspect": "Inspect {name}",
     "detail": {
+      "title": "Details",
       "tags": "Tags",
       "tagsHint": "Tags are edited in ComfyUI.",
       "createdAt": "Created {date}",
+      "imported": "Imported",
+      "importedAt": "Imported {date}",
       "fit": "Fit",
       "zoom": "Zoom",
       "zoomLevel": "Zoom: {level}",
@@ -331,6 +372,12 @@
       "openIn": "Open in {name}",
       "launch": "Launch {name}"
     },
+    "confirmDownload": {
+      "titleModels": "Download {count} model? | Download {count} models?",
+      "title": "Download {size}?",
+      "body": "{name} needs {count} model it doesn't have yet. It downloads once, then {name} launches. | {name} needs {count} models it doesn't have yet. They download once, then {name} launches.",
+      "confirm": "Download and launch"
+    },
     "note": {
       "freeCredits": "New accounts get free credits.",
       "offline": "Comfy Cloud needs a connection.",
@@ -345,6 +392,15 @@
       "comfyui": "ComfyUI",
       "tutorial": "Tutorial"
     }
+  },
+  "runWhenReady": {
+    "waiting": "Waiting for models to download",
+    "waitingDetail": "{percent}% downloaded. The workflow runs when the download finishes.",
+    "cancel": "Cancel",
+    "ready": "Models downloaded",
+    "readyDetail": "Press Run to run the workflow.",
+    "failed": "Couldn't download the models",
+    "failedDetail": "The workflow didn't run. Check Downloads, then try again."
   },
   "home": {
     "title": "Welcome. Let's create!",
@@ -793,7 +849,8 @@
       "next": "Next page",
       "page": "Page {page}",
       "range": "{first}–{last} of {total}",
-      "rangeLowerBound": "{first}–{last} of {total}+"
+      "rangeLowerBound": "{first}–{last} of {total}+",
+      "perPage": "{count} per page"
     }
   },
   "comfybuilder": {
@@ -2509,29 +2566,62 @@
   },
   "staffApps": {
     "title": "Development",
-    "body": "Apps in the catalog that are not on the Apps page. Only Comfy staff see this page.",
+    "body": "Apps in the catalog, from open pull requests to the Apps tab. Only Comfy staff see this page.",
     "search": "Search development apps",
     "noMatchesHint": "Try another word.",
+    "noFilterMatchesHint": "Try another word, or clear the filters.",
     "hubFailed": "Couldn't open this Hub page",
     "noPage": "No page on comfy.org yet",
     "pageUnchecked": "Couldn't check the page on comfy.org",
+    "stages": {
+      "all": "All",
+      "test": "Test",
+      "staging": "Staging",
+      "production": "Production",
+      "off": "Off"
+    },
+    "stageNotes": {
+      "test": "Open pull request. Opens the preview.",
+      "staging": "Merged. Not on the Apps tab yet.",
+      "production": "On the Apps tab.",
+      "off": "No page on comfy.org and no preview, or the page couldn't be checked.",
+      "offNoPage": "No page on comfy.org and no preview.",
+      "offUnchecked": "Couldn't check the page on comfy.org, so the stage may be wrong."
+    },
+    "filters": {
+      "stage": "Stage",
+      "makes": "Makes",
+      "industries": "Industry",
+      "runsOn": "Runs on"
+    },
+    "tags": {
+      "paid": "Paid",
+      "paidDescription": "Uses partner nodes that cost credits",
+      "makes": {
+        "picture": "Picture",
+        "video": "Video",
+        "sound": "Sound",
+        "3d": "3D"
+      },
+      "industries": {
+        "vfx": "VFX",
+        "architecture": "Architecture",
+        "marketing": "Marketing",
+        "photography": "Photography",
+        "social": "Social media"
+      },
+      "runsOn": {
+        "cloud": "Comfy Cloud",
+        "local": "This computer"
+      }
+    },
     "reason": {
-      "off": "Off",
-      "draft": "Draft",
       "hubOnly": "Hub only",
       "unpublished": "Unpublished edits"
     },
     "reasonDescription": {
-      "off": "Turned off in the catalog",
-      "draft": "Never published",
       "hubOnly": "Not listed for Desktop",
       "unpublished": "Has saved edits that are not published"
-    },
-    "opens": {
-      "draft": "Draft"
-    },
-    "opensDescription": {
-      "draft": "Opens its draft page from a website preview"
     }
   }
 }

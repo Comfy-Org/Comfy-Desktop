@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { AppWindow, ArrowRight, ChevronRight, Plus } from '@lucide/vue'
+import { AppWindow, ArrowRight, ChevronRight, Plus, Workflow } from '@lucide/vue'
 import Button from '@comfyorg/design-system/button/Button'
 import EmptyState from '../components/ui/EmptyState.vue'
 import Tooltip from '../components/ui/Tooltip.vue'
@@ -29,8 +29,9 @@ import { useInstallationStore } from '../stores/installationStore'
 import { useSessionStore } from '../stores/sessionStore'
 import type { AppCard, AppCover, CatalogWorkflow, Installation } from '../types/ipc'
 import { SECTION_TITLE_CLASS } from '../lib/sectionTitle'
+import { workflowBadges } from './workflowBadges'
 
-type WorkflowState = 'idle' | 'loading' | 'ready' | 'unavailable'
+type WorkflowState = 'idle' | 'loading' | 'ready' | 'empty' | 'unavailable'
 type HomeTab = 'workflows' | 'apps'
 
 const HOME_BUILD_LIMIT = 3
@@ -126,6 +127,17 @@ const tabs = computed(() => [
 const showWorkflows = computed(() => tab.value === 'workflows')
 const workflowState = ref<WorkflowState>('idle')
 const workflows = ref<CatalogWorkflow[]>([])
+const workflowCards = computed(() => {
+  const now = Date.now()
+  return workflows.value.map((workflow) => ({
+    ...workflow,
+    badges: workflowBadges(workflow, t, now)
+  }))
+})
+
+function openWorkflow(card: CatalogWorkflow): void {
+  emit('open-workflow', workflows.value.find(({ id }) => id === card.id) ?? card)
+}
 const workflowsLoading = computed(
   () => workflowState.value === 'idle' || workflowState.value === 'loading'
 )
@@ -144,7 +156,7 @@ async function loadWorkflows(): Promise<void> {
   workflowState.value = 'loading'
   try {
     workflows.value = await window.api.listHomeWorkflows()
-    workflowState.value = workflows.value.length > 0 ? 'ready' : 'unavailable'
+    workflowState.value = workflows.value.length > 0 ? 'ready' : 'empty'
   } catch {
     workflows.value = []
     workflowState.value = 'unavailable'
@@ -198,9 +210,17 @@ onMounted(() => {
             <HomeCarousel
               v-else-if="workflowState === 'ready'"
               kind="workflows"
-              :cards="workflows"
+              :cards="workflowCards"
               :pictures-of="thumbnailOf"
-              @open="emit('open-workflow', $event)"
+              @open="openWorkflow"
+            />
+            <EmptyState
+              v-else-if="workflowState === 'empty'"
+              class="h-75 justify-center"
+              data-testid="home-workflows-empty"
+              :icon="Workflow"
+              :title="t('workflows.emptyTitle')"
+              :text="t('workflows.emptyBody')"
             />
             <div
               v-else

@@ -1,17 +1,31 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  reactive,
+  ref,
+  shallowRef,
+  useId,
+  useTemplateRef,
+  watch
+} from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useResizeObserver, useTimeoutFn } from '@vueuse/core'
-import { ArrowUpRight, Workflow } from '@lucide/vue'
+import { ArrowDownToLine, ArrowUpRight, Crown, Workflow } from '@lucide/vue'
 import Button from '@comfyorg/design-system/button/Button'
 import Skeleton from '@comfyorg/design-system/skeleton/Skeleton'
 import BasePagination from '../components/ui/BasePagination.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
 import { useVirtualMasonry } from '../composables/useVirtualMasonry'
-import type { CatalogWorkflow } from '../types/ipc'
+import type { AppBadge, CatalogWorkflow } from '../types/ipc'
+import AppBadges from './AppBadges.vue'
+import { badgeDescriptionIds } from './appCardBadges'
 import {
   activeFilterCount,
+  ALL_WORKFLOWS,
   filterWorkflows,
+  mostUsesOf,
   sortWorkflows,
   type CardSize,
   type WorkflowFilters,
@@ -22,6 +36,8 @@ import {
   rememberShownCatalogWorkflows,
   sameCatalogWorkflows
 } from './shownCatalogWorkflows'
+import { useWorkflowLabels } from './useWorkflowLabels'
+import { workflowBadges, workflowPills } from './workflowBadges'
 
 type LoadState = 'loading' | 'ready' | 'failed'
 
@@ -35,25 +51,29 @@ const SKELETON_CARD_COUNT = 8
 const SKELETON_DELAY_MS = 300
 const PAGE_SIZES = [50, 100, 200] as const
 const DEFAULT_PAGE_SIZE = 100
-const WIDE_CONTAINER_PX = 768
-const WIDER_CONTAINER_PX = 1024
+const WIDE_CONTAINER_PX = 560
+const WIDER_CONTAINER_PX = 1000
 const LANES: Record<CardSize, LanesByWidth> = {
   small: { narrow: 2, wide: 4, wider: 5 },
   medium: { narrow: 2, wide: 3, wider: 4 },
   large: { narrow: 1, wide: 2, wider: 3 }
 }
 const CARD_GAP = 14
+const PILL_CLASS =
+  'inline-flex h-5 max-w-full items-center gap-1 rounded-md bg-[rgb(0_0_0/0.6)] px-1.5 text-[11px]/none font-medium whitespace-nowrap text-white ring-1 ring-white/12 backdrop-blur-md ring-inset'
 const COVER_HEIGHT_PER_WIDTH = 316 / 505
 
 const {
   query,
   filters,
-  sort = 'popular',
+  browse = ALL_WORKFLOWS,
+  sort = 'recommended',
   size = 'medium',
   scrollElement
 } = defineProps<{
   query: string
   filters: WorkflowFilters
+  browse?: string
   sort?: WorkflowSort
   size?: CardSize
   scrollElement: HTMLElement | null
@@ -67,14 +87,17 @@ const emit = defineEmits<{
 }>()
 
 const { t, locale } = useI18n()
+const labels = useWorkflowLabels()
+const openedAt = Date.now()
 
 const scroller = computed(() => scrollElement)
+const frame = useTemplateRef<HTMLElement>('frame')
 const containerWidth = shallowRef(0)
 function measureContainer(): void {
-  containerWidth.value = scroller.value?.clientWidth ?? 0
+  containerWidth.value = frame.value?.clientWidth ?? 0
 }
-watch(scroller, measureContainer, { immediate: true })
-useResizeObserver(scroller, measureContainer)
+onMounted(measureContainer)
+useResizeObserver(frame, measureContainer)
 const lanes = computed(() => {
   const forSize = LANES[size]
   if (containerWidth.value >= WIDER_CONTAINER_PX) return forSize.wider
@@ -89,6 +112,7 @@ const filtered = computed(() => activeFilterCount(filters) > 0)
 const shownBefore = lastShownCatalogWorkflows(locale.value)
 const state = ref<LoadState>(shownBefore ? 'ready' : 'loading')
 const workflows = ref<CatalogWorkflow[]>(shownBefore ?? [])
+const partialListFailed = ref(false)
 const skeletonsDue = ref(false)
 const { start: waitForSkeletons } = useTimeoutFn(
   () => (skeletonsDue.value = true),
@@ -96,11 +120,37 @@ const { start: waitForSkeletons } = useTimeoutFn(
   { immediate: false }
 )
 const thumbnailsThatFailed = reactive(new Set<string>())
+const keyboardFocusedId = ref<string | null>(null)
+const badgeIdPrefix = useId()
+
+function badgeIdPrefixFor(workflow: CatalogWorkflow): string {
+  return `${badgeIdPrefix}-${workflow.id}`
+}
+
+function badgesDescribing(workflow: CatalogWorkflow, badges: AppBadge[]): string | undefined {
+  return badgeDescriptionIds(badgeIdPrefixFor(workflow), badges)
+}
+
+function noteCardFocus(workflow: CatalogWorkflow, event: FocusEvent): void {
+  const card = event.currentTarget
+  keyboardFocusedId.value =
+    card instanceof HTMLElement && card.matches(':focus-visible') ? workflow.id : null
+}
+
+function glassPictureFor(workflow: CatalogWorkflow): string | null {
+  return thumbnailsThatFailed.has(workflow.id) ? null : workflow.thumbnailUrl
+}
+
 const page = ref(1)
 const pageSize = ref(DEFAULT_PAGE_SIZE)
 
+const mostUses = computed(() => mostUsesOf(workflows.value))
 const matchingWorkflows = computed(() =>
-  sortWorkflows(filterWorkflows(workflows.value, filters, query), sort, locale.value)
+  sortWorkflows(filterWorkflows(workflows.value, filters, query, browse), sort, locale.value, {
+    query,
+    now: openedAt,
+    mostUses: mostUses.value
+  })
 )
 const pageWorkflows = computed(() =>
   matchingWorkflows.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value)
@@ -120,12 +170,18 @@ const { cards, galleryStyle, cardStyle, measureCard, scrollToTop } = useVirtualM
 const workflowCards = computed(() =>
   cards.value.flatMap((card) => {
     const workflow = pageWorkflows.value[card.index]
-    return workflow ? [{ card, workflow }] : []
+    if (!workflow) return []
+    const badges = workflowBadges(workflow, t, openedAt, { credits: false })
+    const pills = workflowPills(workflow).map((pill) => ({
+      kind: pill.kind,
+      text: labels.pill(pill)
+    }))
+    return [{ card, workflow, badges, pills }]
   })
 )
 
 const listShape = computed(() =>
-  [query, sort, filters.useCase, filters.model, filters.runsOn, pageSize.value].join('\n')
+  [query, browse, sort, JSON.stringify(filters), pageSize.value].join('\n')
 )
 watch(listShape, () => {
   page.value = 1
@@ -137,8 +193,22 @@ const lastPage = computed(() =>
   Math.max(1, Math.ceil(matchingWorkflows.value.length / pageSize.value))
 )
 
+let loading = false
+let showingArrivingPages = false
+let stopArrivingPages: (() => void) | null = null
+
+function showArrivingPages(list: CatalogWorkflow[]): void {
+  if (!loading || (state.value === 'ready' && !showingArrivingPages)) return
+  showingArrivingPages = true
+  workflows.value = list
+  state.value = 'ready'
+  emit('loaded', list)
+}
+
 function showWorkflows(list: CatalogWorkflow[], shownIn: string): void {
   if (shownIn !== locale.value) return
+  showingArrivingPages = false
+  partialListFailed.value = false
   rememberShownCatalogWorkflows(shownIn, list)
   if (state.value === 'ready' && sameCatalogWorkflows(workflows.value, list)) return
   workflows.value = list
@@ -151,12 +221,14 @@ async function showSavedWorkflows(): Promise<void> {
   const shownIn = locale.value
   try {
     const saved = await window.api.savedCatalogWorkflows()
-    if (saved && state.value !== 'ready') showWorkflows(saved, shownIn)
+    if (saved && (state.value !== 'ready' || showingArrivingPages)) showWorkflows(saved, shownIn)
   } catch {}
 }
 
 async function loadWorkflows(): Promise<void> {
   const shownIn = locale.value
+  loading = true
+  partialListFailed.value = false
   if (state.value !== 'ready') {
     state.value = 'loading'
     skeletonsDue.value = false
@@ -166,7 +238,11 @@ async function loadWorkflows(): Promise<void> {
   try {
     showWorkflows(await window.api.listCatalogWorkflows(), shownIn)
   } catch {
-    if (state.value !== 'ready' && shownIn === locale.value) state.value = 'failed'
+    if (shownIn !== locale.value) return
+    if (state.value !== 'ready') state.value = 'failed'
+    else if (showingArrivingPages) partialListFailed.value = true
+  } finally {
+    if (shownIn === locale.value) loading = false
   }
 }
 
@@ -174,164 +250,239 @@ watch(locale, () => void loadWorkflows())
 
 onMounted(() => {
   if (shownBefore) emit('loaded', shownBefore)
+  stopArrivingPages = window.api.onCatalogWorkflowsArriving(showArrivingPages)
   void loadWorkflows()
 })
+
+onBeforeUnmount(() => stopArrivingPages?.())
 </script>
 
 <template>
-  <template v-if="state === 'loading'">
-    <ul
-      v-if="skeletonsDue"
-      class="m-0 grid list-none gap-3.5 p-0"
-      :style="skeletonStyle"
-      aria-busy="true"
-      data-testid="workflows-loading"
+  <div ref="frame" class="min-w-0">
+    <div
+      v-if="state === 'ready' && partialListFailed"
+      class="mb-4 flex items-center gap-3 rounded-card bg-white/5 px-4 py-3"
+      role="alert"
+      data-testid="workflows-partly-failed"
     >
-      <li v-for="card in SKELETON_CARD_COUNT" :key="card" class="min-w-0">
-        <Skeleton class="aspect-[505/316] w-full rounded-card" />
-      </li>
-    </ul>
-  </template>
-
-  <div
-    v-else-if="state === 'failed'"
-    class="flex flex-col items-center justify-center gap-3 pt-24 text-center"
-    data-testid="workflows-failed"
-  >
-    <h2 class="m-0 text-heading font-semibold text-foreground">
-      {{ t('workflows.failedTitle') }}
-    </h2>
-    <p class="m-0 max-w-90 text-ui text-muted-foreground">{{ t('workflows.failedBody') }}</p>
-    <Button
-      type="button"
-      variant="secondary"
-      size="md"
-      class="mt-1"
-      data-testid="workflows-retry"
-      @click="loadWorkflows"
-    >
-      {{ t('apps.retry') }}
-    </Button>
-  </div>
-
-  <EmptyState
-    v-else-if="workflows.length === 0"
-    class="pt-24"
-    data-testid="workflows-empty"
-    :icon="Workflow"
-    :title="t('workflows.emptyTitle')"
-    :text="t('workflows.emptyBody')"
-  />
-
-  <EmptyState
-    v-else-if="matchingWorkflows.length === 0"
-    class="pt-24"
-    data-testid="workflows-no-matches"
-    :icon="Workflow"
-    :title="t('common.nothingMatches')"
-    :text="
-      query.trim()
-        ? t('workflows.noMatches', { query: query.trim() })
-        : t('workflows.noFilterMatches')
-    "
-  >
-    <div class="flex items-center gap-2">
+      <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span class="text-ui font-semibold text-foreground">{{
+          t('workflows.partlyFailedTitle')
+        }}</span>
+        <span class="text-ui text-muted-foreground">{{ t('workflows.failedBody') }}</span>
+      </div>
       <Button
-        v-if="query.trim()"
         type="button"
         variant="secondary"
         size="md"
-        class="px-3 text-[13px]/5"
-        data-testid="workflows-clear-search"
-        @click="emit('clear-search')"
+        data-testid="workflows-retry"
+        @click="loadWorkflows"
       >
-        {{ t('common.clearSearch') }}
-      </Button>
-      <Button
-        v-if="filtered"
-        type="button"
-        variant="secondary"
-        size="md"
-        class="px-3 text-[13px]/5"
-        data-testid="workflows-clear-filters"
-        @click="emit('clear-filters')"
-      >
-        {{ t('workflows.filters.clear') }}
+        {{ t('apps.retry') }}
       </Button>
     </div>
-  </EmptyState>
 
-  <template v-else>
-    <ul ref="gallery" class="m-0 list-none p-0" :style="galleryStyle" data-testid="workflows-grid">
-      <li
-        v-for="{ card, workflow } in workflowCards"
-        :key="String(card.key)"
-        :ref="measureCard"
-        :data-index="card.index"
-        :style="cardStyle(card)"
+    <template v-if="state === 'loading'">
+      <ul
+        v-if="skeletonsDue"
+        class="m-0 grid list-none gap-3.5 p-0"
+        :style="skeletonStyle"
+        aria-busy="true"
+        data-testid="workflows-loading"
       >
-        <button
+        <li v-for="card in SKELETON_CARD_COUNT" :key="card" class="min-w-0">
+          <Skeleton class="aspect-[505/316] w-full rounded-card" />
+        </li>
+      </ul>
+    </template>
+
+    <div
+      v-else-if="state === 'failed'"
+      class="flex flex-col items-center justify-center gap-3 pt-24 text-center"
+      data-testid="workflows-failed"
+    >
+      <h2 class="m-0 text-heading font-semibold text-foreground">
+        {{ t('workflows.failedTitle') }}
+      </h2>
+      <p class="m-0 max-w-90 text-ui text-muted-foreground">{{ t('workflows.failedBody') }}</p>
+      <Button
+        type="button"
+        variant="secondary"
+        size="md"
+        class="mt-1"
+        data-testid="workflows-retry"
+        @click="loadWorkflows"
+      >
+        {{ t('apps.retry') }}
+      </Button>
+    </div>
+
+    <EmptyState
+      v-else-if="workflows.length === 0"
+      class="pt-24"
+      data-testid="workflows-empty"
+      :icon="Workflow"
+      :title="t('workflows.emptyTitle')"
+      :text="t('workflows.emptyBody')"
+    />
+
+    <EmptyState
+      v-else-if="matchingWorkflows.length === 0"
+      class="pt-24"
+      data-testid="workflows-no-matches"
+      :icon="Workflow"
+      :title="t('common.nothingMatches')"
+      :text="
+        query.trim()
+          ? t('workflows.noMatches', { query: query.trim() })
+          : t('workflows.noFilterMatches')
+      "
+    >
+      <div class="flex items-center gap-2">
+        <Button
+          v-if="query.trim()"
           type="button"
-          class="group relative block aspect-[505/316] w-full cursor-pointer overflow-hidden rounded-card border-0 bg-[rgb(235_235_235/0.05)] p-0 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          :data-testid="`workflow-card-${workflow.id}`"
-          @click="emit('open-workflow', workflow)"
+          variant="secondary"
+          size="md"
+          class="px-3 text-[13px]/5"
+          data-testid="workflows-clear-search"
+          @click="emit('clear-search')"
         >
-          <span
-            class="absolute inset-0 block overflow-hidden transition-transform duration-600 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.04] group-focus-visible:scale-[1.04] motion-reduce:transition-none motion-reduce:group-hover:scale-100 motion-reduce:group-focus-visible:scale-100"
+          {{ t('common.clearSearch') }}
+        </Button>
+        <Button
+          v-if="filtered"
+          type="button"
+          variant="secondary"
+          size="md"
+          class="px-3 text-[13px]/5"
+          data-testid="workflows-clear-filters"
+          @click="emit('clear-filters')"
+        >
+          {{ t('workflows.filters.clear') }}
+        </Button>
+      </div>
+    </EmptyState>
+
+    <template v-else>
+      <ul
+        ref="gallery"
+        class="m-0 list-none p-0"
+        :style="galleryStyle"
+        data-testid="workflows-grid"
+      >
+        <li
+          v-for="{ card, workflow, badges, pills } in workflowCards"
+          :key="String(card.key)"
+          :ref="measureCard"
+          :data-index="card.index"
+          :style="cardStyle(card)"
+        >
+          <button
+            type="button"
+            class="group relative block aspect-[505/316] w-full cursor-pointer overflow-hidden rounded-card border-0 bg-[rgb(235_235_235/0.05)] p-0 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            :aria-describedby="badgesDescribing(workflow, badges)"
+            :data-testid="`workflow-card-${workflow.id}`"
+            @click="emit('open-workflow', workflow)"
+            @focus="noteCardFocus(workflow, $event)"
+            @blur="keyboardFocusedId = null"
           >
-            <img
-              v-if="workflow.thumbnailUrl && !thumbnailsThatFailed.has(workflow.id)"
-              :src="workflow.thumbnailUrl"
-              alt=""
-              loading="lazy"
-              class="block size-full object-cover"
-              @error="thumbnailsThatFailed.add(workflow.id)"
+            <span
+              class="absolute inset-0 block overflow-hidden transition-transform duration-600 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.04] group-focus-visible:scale-[1.04] motion-reduce:transition-none motion-reduce:group-hover:scale-100 motion-reduce:group-focus-visible:scale-100"
+            >
+              <img
+                v-if="workflow.thumbnailUrl && !thumbnailsThatFailed.has(workflow.id)"
+                :src="workflow.thumbnailUrl"
+                alt=""
+                loading="lazy"
+                class="block size-full object-cover"
+                @error="thumbnailsThatFailed.add(workflow.id)"
+              />
+              <span
+                v-else
+                class="flex size-full items-center justify-center text-subtle-foreground"
+                data-testid="workflow-card-no-cover"
+              >
+                <Workflow :size="28" :stroke-width="1.5" aria-hidden="true" />
+              </span>
+            </span>
+            <AppBadges
+              v-if="badges.length"
+              :badges="badges"
+              :description-id-prefix="badgeIdPrefixFor(workflow)"
+              :revealed="keyboardFocusedId === workflow.id"
+              :glass-picture="glassPictureFor(workflow)"
+              class="absolute top-2 left-2 max-w-[calc(100%-1rem)]"
             />
             <span
-              v-else
-              class="flex size-full items-center justify-center text-subtle-foreground"
-              data-testid="workflow-card-no-cover"
+              class="pointer-events-none absolute inset-0 bg-[linear-gradient(to_top,rgb(0_0_0/0.8),rgb(0_0_0/0.65)_40%,transparent_75%)]"
+              aria-hidden="true"
+            />
+            <span
+              class="absolute top-3 right-3 grid size-8 scale-90 place-items-center rounded-[9px] bg-white/20 text-white opacity-0 backdrop-blur-[14px] backdrop-saturate-150 transition-[opacity,scale] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-100 group-hover:opacity-100 group-hover:delay-100 group-focus-visible:scale-100 group-focus-visible:opacity-100 motion-reduce:scale-100 motion-reduce:transition-none"
+              aria-hidden="true"
+              data-testid="workflow-tile-go"
             >
-              <Workflow :size="28" :stroke-width="1.5" aria-hidden="true" />
+              <ArrowUpRight :size="16" :stroke-width="2.25" />
             </span>
-          </span>
-          <span
-            class="pointer-events-none absolute inset-0 bg-[linear-gradient(to_top,rgb(0_0_0/0.8),rgb(0_0_0/0.65)_40%,transparent_75%)]"
-            aria-hidden="true"
-          />
-          <span
-            class="absolute top-3 right-3 grid size-8 scale-90 place-items-center rounded-[9px] bg-white/20 text-white opacity-0 backdrop-blur-[14px] backdrop-saturate-150 transition-[opacity,scale] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-100 group-hover:opacity-100 group-hover:delay-100 group-focus-visible:scale-100 group-focus-visible:opacity-100 motion-reduce:scale-100 motion-reduce:transition-none"
-            aria-hidden="true"
-            data-testid="workflow-tile-go"
-          >
-            <ArrowUpRight :size="16" :stroke-width="2.25" />
-          </span>
-          <span class="absolute inset-x-3.5 bottom-3 grid">
-            <span
-              class="truncate text-sm/[17px] font-semibold text-white transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] [grid-area:1/1] motion-reduce:transition-none"
-              :class="
-                workflow.description &&
-                'group-hover:-translate-y-4.5 group-focus-visible:-translate-y-4.5'
-              "
-              data-testid="workflow-tile-title"
-              >{{ workflow.title }}</span
-            >
-            <span
-              v-if="workflow.description"
-              class="translate-y-1.5 self-end truncate text-xs/4 text-white/78 opacity-0 transition-[opacity,translate] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] [grid-area:1/1] group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100 motion-reduce:translate-y-0 motion-reduce:transition-none"
-              >{{ workflow.description }}</span
-            >
-          </span>
-        </button>
-      </li>
-    </ul>
-    <BasePagination
-      v-model:page="page"
-      v-model:page-size="pageSize"
-      :total="matchingWorkflows.length"
-      :page-sizes="PAGE_SIZES"
-      :page-size-label="t('workflows.perPage')"
-      test-id-prefix="workflows"
-    />
-  </template>
+            <span class="absolute inset-x-3 bottom-3 flex flex-col gap-1.5">
+              <span
+                class="truncate px-0.5 text-sm/[17px] font-semibold text-white"
+                data-testid="workflow-tile-title"
+                >{{ workflow.title }}</span
+              >
+              <span class="grid">
+                <span
+                  v-if="pills.length"
+                  class="flex h-5 flex-wrap gap-1 overflow-hidden transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] [grid-area:1/1] motion-reduce:transition-none"
+                  :class="
+                    workflow.description && 'group-hover:opacity-0 group-focus-visible:opacity-0'
+                  "
+                  data-testid="workflow-tile-pills"
+                >
+                  <span
+                    v-for="pill in pills"
+                    :key="pill.kind"
+                    :class="PILL_CLASS"
+                    :data-pill="pill.kind"
+                    data-testid="workflow-tile-pill"
+                  >
+                    <Crown
+                      v-if="pill.kind === 'credits'"
+                      :size="11"
+                      :stroke-width="2.25"
+                      class="shrink-0 text-[var(--upgrade)]"
+                      aria-hidden="true"
+                    />
+                    <ArrowDownToLine
+                      v-else-if="pill.kind === 'size'"
+                      :size="11"
+                      :stroke-width="2.25"
+                      class="shrink-0 text-white/70"
+                      aria-hidden="true"
+                    />
+                    <span class="truncate">{{ pill.text }}</span>
+                  </span>
+                </span>
+                <span
+                  v-if="workflow.description"
+                  class="truncate self-center px-0.5 text-xs/4 text-white/85 opacity-0 transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] [grid-area:1/1] group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none"
+                  data-testid="workflow-tile-description"
+                  >{{ workflow.description }}</span
+                >
+              </span>
+            </span>
+          </button>
+        </li>
+      </ul>
+      <BasePagination
+        v-model:page="page"
+        v-model:page-size="pageSize"
+        :total="matchingWorkflows.length"
+        :page-sizes="PAGE_SIZES"
+        :page-size-label="t('workflows.perPage')"
+        test-id-prefix="workflows"
+      />
+    </template>
+  </div>
 </template>
