@@ -359,6 +359,34 @@ describe('BuildDetailsView', () => {
     expect(content.props('autoActionNonce')).toBe(3)
   })
 
+  it('does not run the requested action again when the settings come back after its task', async () => {
+    const { wrapper } = await mountDetails(INSTALL, {
+      initialTab: 'update',
+      tabNonce: 1,
+      autoAction: 'copy',
+      nonce: 1
+    })
+    const content = () => wrapper.findComponent({ name: 'ComfyUISettingsContent' })
+    expect(content().props('autoAction')).toBe('copy')
+
+    useProgressStore().operations.set('a', {
+      opKind: 'copy',
+      title: 'Duplicate',
+      finished: false,
+      cancelRequested: false,
+      cancellable: true,
+      error: null
+    } as unknown as Operation)
+    await flushPromises()
+    expect(content().exists(), 'the task replaces the settings').toBe(false)
+
+    useProgressStore().operations.delete('a')
+    await flushPromises()
+
+    expect(content().exists()).toBe(true)
+    expect(content().props('autoAction'), 'Copy does not ask for a name again').toBeNull()
+  })
+
   it('launches the build from the primary action', async () => {
     const { wrapper, content } = await mountDetails()
 

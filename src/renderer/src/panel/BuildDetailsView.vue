@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { LoaderCircle, OctagonAlert } from '@lucide/vue'
 import ComfyUISettingsContent from '../components/settings/ComfyUISettingsContent.vue'
@@ -68,6 +68,14 @@ const failedTaskTitle = computed(() => {
 const settingsHidden = computed(
   () =>
     cardReplacesSettings.value || uninstallFailure.value !== null || operationFailure.value !== null
+)
+
+const startedActionNonce = ref(0)
+watch(settingsHidden, (hidden) => {
+  if (hidden) startedActionNonce.value = request.nonce
+})
+const pendingAction = computed(() =>
+  request.nonce === startedActionNonce.value ? null : request.autoAction
 )
 
 const typeMeta = computed(() => installTypeMetaForInstall(installation))
@@ -249,7 +257,7 @@ onUnmounted(() => unsubscribeSettings?.())
           :page-title-target="`#${TITLE_ID}`"
           :initial-tab="request.initialTab"
           :open-epoch="request.tabNonce"
-          :auto-action="request.autoAction"
+          :auto-action="pendingAction"
           :auto-action-nonce="request.nonce"
           class="min-h-0 flex-auto"
           @show-progress="emit('show-progress', $event)"

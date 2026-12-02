@@ -2347,12 +2347,12 @@ test('dashboard kebab "Copy Installation" creates a real ~500MB copy @sec-copy @
 
   await pickFromBuildsTileMenu(ctx.panel, _updateInstallId, 'copy-install')
 
-  await waitForWebContents(ctx.app, 'comfyTitlePopup.html')
-  const popup = titlePopupPage(ctx.app)
   const newName = `ComfyUI Kebab Copy E2E ${randomUUID().slice(0, 8)}`
-  await submitCopyNamePrompt(popup, newName)
-
-  await waitForProgressTakeoverAfterPopupClose()
+  await submitCopyNamePrompt(ctx.panel, newName)
+  expect(
+    await isPopupVisible(ctx.app, 'comfyTitlePopup.html'),
+    'Copy asks for the name on the build page, not in the build popup'
+  ).toBe(false)
 
   const copyRecord = await waitForCopyRegistered(newName)
   _kebabCopyInstallId = copyRecord.id
@@ -2385,7 +2385,7 @@ test('dashboard kebab "Copy Installation" creates a real ~500MB copy @sec-copy @
   const copyDispatches = runActions.filter((c) => c.actionId === 'copy')
   expect(
     copyDispatches.length,
-    'kebab dispatch must route copy through the picker, not call runAction directly'
+    'kebab Copy must dispatch the copy action at most once'
   ).toBeLessThanOrEqual(1)
 
   await closeTitlePopupIfOpen(ctx.app)

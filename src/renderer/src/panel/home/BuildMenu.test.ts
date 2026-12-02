@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, nextTick } from 'vue'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { userEvent } from 'vitest/browser'
 import { createPinia, setActivePinia } from 'pinia'
@@ -592,6 +592,28 @@ describe('Build menu', () => {
     await closeMenu()
 
     await vi.waitFor(() => expect(document.activeElement).toBe(row.element))
+  })
+
+  it('leaves focus on the name editor after Rename from the sidebar menu', async () => {
+    const editor = document.createElement('input')
+    editor.setAttribute('aria-label', 'Build name')
+    document.body.append(editor)
+    host.openDetails = vi.fn(() => {
+      void nextTick(() => editor.focus())
+    })
+    const sidebar = await mountSidebar('ready')
+    const row = sidebar.get<HTMLElement>(`[data-testid="app-sidebar-build-${BUILD.id}"]`)
+    row.element.focus()
+    await rightClick(row.element)
+    await shownMenu()
+
+    document.querySelector<HTMLElement>('[data-testid="build-menu-rename"]')!.click()
+    await flushPromises()
+
+    await vi.waitFor(() => expect(document.querySelector('[data-testid="build-menu"]')).toBeNull())
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(document.activeElement, 'focus stays on the name editor').toBe(editor)
+    editor.remove()
   })
 
   it('opens the logs when a starting build is clicked, and launches a ready one from the menu', async () => {
