@@ -275,7 +275,9 @@ export function advanceByPress(key: string, at?: Target): void {
   tour.step = ref.index
   showInUrl(ref.track.id, ref.index)
   tour.phase = 'loading'
-  void settle(run, [{ wait: PRESS_SETTLE_MS }, ...press.rest])
+  const first = press.rest[0]
+  const settleFirst = first && 'wait' in first ? [] : [{ wait: PRESS_SETTLE_MS }]
+  void settle(run, [...settleFirst, ...press.rest])
 }
 
 export function start(trackId: string, index = 0): void {

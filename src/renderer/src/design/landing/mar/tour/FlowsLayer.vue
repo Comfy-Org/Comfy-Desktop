@@ -41,6 +41,8 @@ const RESOLVE_MS = 700
 const BIG = { width: 720, height: 480 }
 const CLICKABLE =
   'button, a[href], [role="button"], [role^="menuitem"], [role="option"], [role="tab"], [role="checkbox"], input, textarea, [data-model-row], [tabindex="0"]'
+const CONTEXT = '[role="menu"], [role="listbox"], [role="dialog"], aside, [data-node]'
+const CONTEXT_MAX_SHARE = 0.45
 const inspectHintSeenAtLoad = hint.seen
 
 interface Mark {
@@ -141,11 +143,20 @@ function measure(): void {
   const box = hitEl ? grow(toBox(rectOf(hitEl)), SPOT_PAD) : null
   const nextSpot = box && inView(box, view_) ? box : null
   if (JSON.stringify(nextSpot) !== JSON.stringify(spot.value)) spot.value = nextSpot
+  contextBox = nextSpot && hitEl ? contextOf(hitEl, view_) : null
   measureCallouts(ready, view_)
   placeCoachCard(view_)
 }
 
 let calloutBoxes: Box[] = []
+let contextBox: Box | null = null
+
+function contextOf(el: HTMLElement, view_: { width: number; height: number }): Box | null {
+  const around = el.parentElement?.closest<HTMLElement>(CONTEXT)
+  if (!around || around.closest(TOUR_UI)) return null
+  const box = toBox(around.getBoundingClientRect())
+  return box.width * box.height < view_.width * view_.height * CONTEXT_MAX_SHARE ? box : null
+}
 
 function measureCallouts(on: boolean, view_: { width: number; height: number }): void {
   const step = currentStep.value
@@ -194,7 +205,7 @@ function placeCoachCard(view_: { width: number; height: number }): void {
     top,
     bottom,
     avoid: chromeBoxes(),
-    soft: [...calloutBoxes, ...notes],
+    soft: [...calloutBoxes, ...notes, ...(contextBox ? [contextBox] : [])],
     prefer: coachAt.value?.side
   })
   const next = { left: at.left, top: at.top, side: at.side, arrow: at.arrow }
