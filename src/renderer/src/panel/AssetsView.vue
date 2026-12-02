@@ -1,7 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { refDebounced, useLocalStorage, useResizeObserver, useScroll } from '@vueuse/core'
+import {
+  refDebounced,
+  useEventListener,
+  useLocalStorage,
+  useResizeObserver,
+  useScroll
+} from '@vueuse/core'
 import { DropdownMenuRadioGroup, PopoverRoot, PopoverTrigger } from 'reka-ui'
 import {
   Box,
@@ -15,6 +21,7 @@ import {
   File,
   Folder,
   FolderSearch,
+  Images,
   LayoutGrid,
   LayoutDashboard,
   Music,
@@ -31,8 +38,11 @@ import MenuRadioItem from '@comfyorg/design-system/menu/MenuRadioItem'
 import MenuSeparator from '@comfyorg/design-system/menu/MenuSeparator'
 import PopoverContent from '@comfyorg/design-system/popover/PopoverContent'
 import BaseInput from '../components/ui/BaseInput.vue'
+import EmptyState from '../components/ui/EmptyState.vue'
+import { shortcutBelongsToOverlay } from '../lib/pageShortcuts'
 import ContextMenu from '../components/ContextMenu.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
+import TruncatedText from '../components/TruncatedText.vue'
 import Tooltip from '../components/ui/Tooltip.vue'
 import BasePagination from '../components/ui/BasePagination.vue'
 import OutputDetailDialog from './OutputDetailDialog.vue'
@@ -142,6 +152,23 @@ const sortOrder = useLocalStorage<SortOrder>('comfy.desktop.assets.sort', 'newes
 const showName = useLocalStorage('comfy.desktop.assets.showName', true)
 const showDetails = useLocalStorage('comfy.desktop.assets.showDetails', true)
 const searchOpen = ref(false)
+const searchField = ref<HTMLElement | null>(null)
+const searchShortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ /' : 'Ctrl /'
+
+useEventListener(window, 'keydown', (event: KeyboardEvent) => {
+  if (event.key !== '/' || !(event.metaKey || event.ctrlKey)) return
+  if (shortcutBelongsToOverlay(event)) return
+  event.preventDefault()
+  const field = searchField.value?.querySelector('input')
+  if (field) {
+    field.focus()
+    return
+  }
+  searchOpen.value = true
+  void nextTick(() =>
+    document.querySelector<HTMLInputElement>('[data-testid="assets-search-compact"] input')?.focus()
+  )
+})
 const placePickerOpen = ref(false)
 const toolbarRow = useTemplateRef<HTMLElement>('toolbarRow')
 const toolbarCompactness = ref(0)
@@ -496,15 +523,27 @@ const assetCards = computed(() =>
   })
 )
 
-interface EmptyState {
+interface EmptyMessage {
   title: string
   body: string
-  action?: { label: string; run: () => void }
+  noMatches?: boolean
+  action?: { label: string; run: () => void; secondary?: boolean }
 }
 
-const emptyState = computed<EmptyState>(() => {
-  if (failed.value) return { title: t('assets.loadFailed'), body: '' }
-  const noMatches = { title: t('assets.noMatches'), body: t('assets.noMatchesHint') }
+const emptyState = computed<EmptyMessage>(() => {
+  if (failed.value) {
+    return {
+      title: t('assets.loadFailed'),
+      body: selectedBuild.value?.cloud ? t('assets.loadFailedCloud') : t('assets.loadFailedLocal'),
+      action: { label: t('apps.retry'), run: refresh, secondary: true }
+    }
+  }
+  const query = searchQuery.value.trim()
+  const noMatches = {
+    title: t('common.nothingMatches'),
+    body: query ? t('assets.noMatchesQuery', { query }) : t('assets.noMatchesType'),
+    noMatches: true
+  }
   if (assets.value.length > 0) return noMatches
   if (!authStore.isSignedIn && selectedBuild.value?.cloud) {
     return {
@@ -761,6 +800,7 @@ watch(
 )
 
 function refresh(): void {
+  failedPreviews.clear()
   void loadOutputFolders()
   resetCloudPaging()
   if (currentPage.value === 1) {
@@ -1191,6 +1231,22 @@ function noteDuration(asset: AssetSummary, event: Event): void {
   }
 }
 
+const failedPreviews = reactive(new Set<string>())
+
+function cardMediaUrl(asset: AssetSummary): string | null {
+  return cardImage(asset) ?? (asset.kind === 'video' ? asset.previewUrl : null)
+}
+
+function previewFailed(asset: GalleryAsset): boolean {
+  const url = cardMediaUrl(asset)
+  return url !== null && failedPreviews.has(url)
+}
+
+function markPreviewFailed(asset: GalleryAsset): void {
+  const url = cardMediaUrl(asset)
+  if (url !== null) failedPreviews.add(url)
+}
+
 function cardImage(asset: AssetSummary): string | null {
   if (asset.kind === 'image') return asset.thumbnailUrl ?? asset.previewUrl
   return asset.kind === '3d' ? asset.thumbnailUrl : null
@@ -1205,7 +1261,7 @@ function extensionOf(name: string): string {
 <template>
   <div
     ref="scroller"
-    class="flex min-h-0 w-full flex-auto flex-col overflow-y-auto [scrollbar-gutter:stable]"
+    class="scroll-visible flex min-h-0 w-full flex-auto flex-col overflow-y-auto"
     :class="PAGE_SPOTLIGHT_CLASS"
     data-testid="assets-view"
   >
@@ -1230,7 +1286,7 @@ function extensionOf(name: string): string {
           :modal="false"
           align="start"
           :side-offset="6"
-          class="z-20 w-80 min-w-0 rounded-[14px] border-[rgb(240_240_240/0.07)] bg-[rgb(17_17_17/0.86)] px-1.5 pt-0 pb-1.5 shadow-[0_18px_24px_rgb(0_0_0/0.65),0_1px_1px_rgb(0_0_0/0.2)] backdrop-blur-[16px]"
+          class="z-20 w-96 min-w-0 rounded-[14px] border-[rgb(240_240_240/0.07)] bg-[rgb(17_17_17/0.86)] px-1.5 pt-0 pb-1.5 shadow-[0_18px_24px_rgb(0_0_0/0.65),0_1px_1px_rgb(0_0_0/0.2)] backdrop-blur-[16px]"
           :aria-label="t('assets.buildPickerLabel')"
         >
           <template #trigger>
@@ -1246,7 +1302,7 @@ function extensionOf(name: string): string {
                 class="shrink-0 text-muted-foreground"
                 aria-hidden="true"
               />
-              <span class="truncate">{{ selectedBuild.build.name }}</span>
+              <TruncatedText class="min-w-0" :text="selectedBuild.build.name" />
               <ChevronDown :size="13" class="shrink-0 text-muted-foreground" aria-hidden="true" />
             </button>
           </template>
@@ -1284,10 +1340,12 @@ function extensionOf(name: string): string {
                     <component :is="option.cloud ? Cloud : Folder" :size="15" aria-hidden="true" />
                   </span>
                   <span class="flex min-w-0 flex-1 flex-col text-left">
-                    <span class="truncate text-[13px]/5 text-foreground">{{
-                      option.build.name
-                    }}</span>
+                    <TruncatedText
+                      class="min-w-0 text-[13px]/5 text-foreground"
+                      :text="option.build.name"
+                    />
                     <span
+                      v-if="placeSubtitle(option) !== ''"
                       class="flex h-4 min-w-0 items-center gap-1.5 text-[12px]/[16.2px] text-subtle-foreground"
                       :data-testid="`assets-place-subtitle-${option.build.id}`"
                     >
@@ -1316,7 +1374,7 @@ function extensionOf(name: string): string {
                 <Tooltip
                   v-if="!option.cloud"
                   :text="revealFolderLabel"
-                  class="absolute top-1/2 right-7.5 -translate-y-1/2"
+                  class="absolute top-1/2 right-7.5 -translate-y-1/2 opacity-0 transition-opacity duration-150 group-focus-within/place:opacity-100 group-hover/place:opacity-100 group-has-data-highlighted/place:opacity-100"
                 >
                   <Button
                     type="button"
@@ -1399,14 +1457,26 @@ function extensionOf(name: string): string {
               aria-hidden="true"
             />
           </Button>
-          <div v-if="toolbarCompactness < SEARCH_AS_ICON" class="w-[220px] min-w-[150px] shrink">
+          <div
+            v-if="toolbarCompactness < SEARCH_AS_ICON"
+            ref="searchField"
+            class="w-[220px] min-w-[150px] shrink"
+          >
             <BaseInput
               v-model="searchQuery"
-              class="h-8 [&_input]:text-ui"
+              class="h-[34px] [&_input]:text-ui"
               :placeholder="t('assets.search')"
               :aria-label="t('assets.search')"
             >
               <template #leading><Search :size="14" /></template>
+              <template #trailing>
+                <kbd
+                  class="rounded-[5px] bg-accent px-1.5 font-[inherit] text-[11px]/4 text-muted-foreground"
+                  aria-hidden="true"
+                  data-testid="assets-search-shortcut"
+                  >{{ searchShortcut }}</kbd
+                >
+              </template>
             </BaseInput>
           </div>
           <div v-else>
@@ -1426,7 +1496,7 @@ function extensionOf(name: string): string {
               <PopoverContent align="end" :side-offset="6" class="w-64 p-1.5">
                 <BaseInput
                   v-model="searchQuery"
-                  class="h-8 [&_input]:text-ui"
+                  class="h-[34px] [&_input]:text-ui"
                   :placeholder="t('assets.search')"
                   :aria-label="t('assets.search')"
                   data-testid="assets-search-compact"
@@ -1564,23 +1634,57 @@ function extensionOf(name: string): string {
         class="flex flex-col items-center gap-1.5 px-6 py-16 text-center"
         data-testid="assets-empty"
       >
-        <h2 class="m-0 text-heading font-semibold text-foreground">
-          {{ emptyState.title }}
-        </h2>
-        <p v-if="emptyState.body" class="m-0 text-ui text-muted-foreground">
-          {{ emptyState.body }}
-        </p>
-        <Button
-          v-if="emptyState.action"
-          type="button"
-          variant="inverted"
-          size="md"
-          class="mt-6 px-4 text-[13px]/5"
-          data-testid="assets-empty-action"
-          @click="runEmptyAction"
+        <EmptyState
+          v-if="emptyState.noMatches"
+          :icon="Images"
+          :title="emptyState.title"
+          :text="emptyState.body"
+          data-testid="assets-no-matches"
         >
-          {{ emptyState.action.label }}
-        </Button>
+          <div v-if="searchQuery.trim() || kindFilter !== 'all'" class="flex items-center gap-2">
+            <Button
+              v-if="searchQuery.trim()"
+              type="button"
+              variant="secondary"
+              size="md"
+              class="px-3 text-[13px]/5"
+              data-testid="assets-clear-search"
+              @click="searchQuery = ''"
+            >
+              {{ t('common.clearSearch') }}
+            </Button>
+            <Button
+              v-if="kindFilter !== 'all'"
+              type="button"
+              variant="secondary"
+              size="md"
+              class="px-3 text-[13px]/5"
+              data-testid="assets-show-all-types"
+              @click="kindFilter = 'all'"
+            >
+              {{ t('assets.showAllTypes') }}
+            </Button>
+          </div>
+        </EmptyState>
+        <template v-else>
+          <h2 class="m-0 text-heading font-semibold text-foreground">
+            {{ emptyState.title }}
+          </h2>
+          <p v-if="emptyState.body" class="m-0 text-ui text-muted-foreground">
+            {{ emptyState.body }}
+          </p>
+          <Button
+            v-if="emptyState.action"
+            type="button"
+            :variant="emptyState.action.secondary ? 'secondary' : 'inverted'"
+            size="md"
+            class="mt-6 px-4 text-[13px]/5"
+            data-testid="assets-empty-action"
+            @click="runEmptyAction"
+          >
+            {{ emptyState.action.label }}
+          </Button>
+        </template>
       </section>
 
       <ul
@@ -1621,20 +1725,22 @@ function extensionOf(name: string): string {
                 :style="aspectStyle(assetShape(asset))"
               >
                 <img
-                  v-if="cardImage(asset)"
+                  v-if="cardImage(asset) && !previewFailed(asset)"
                   :src="cardImage(asset) ?? undefined"
                   :alt="asset.name"
                   loading="lazy"
                   class="block size-full transition-transform duration-200 ease-out group-hover:scale-[1.02] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
                   :class="asset.kind === '3d' ? 'object-contain' : 'object-cover'"
+                  @error="markPreviewFailed(asset)"
                 />
                 <video
-                  v-else-if="asset.previewUrl && asset.kind === 'video'"
+                  v-else-if="asset.previewUrl && asset.kind === 'video' && !previewFailed(asset)"
                   :src="asset.previewUrl"
                   preload="metadata"
                   muted
                   class="block size-full object-cover transition-transform duration-200 ease-out group-hover:scale-[1.02] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
                   @loadedmetadata="noteDuration(asset, $event)"
+                  @error="markPreviewFailed(asset)"
                 />
                 <span
                   v-else
@@ -1645,9 +1751,15 @@ function extensionOf(name: string): string {
                   <Box v-else-if="asset.kind === '3d'" :size="40" aria-hidden="true" />
                   <File v-else :size="40" aria-hidden="true" />
                   <span>{{ extensionOf(asset.name) }}</span>
+                  <span
+                    v-if="previewFailed(asset)"
+                    class="text-[12px]/4 font-normal text-muted-foreground"
+                    data-testid="asset-no-preview"
+                    >{{ t('assets.noPreview') }}</span
+                  >
                 </span>
                 <span
-                  v-if="asset.kind === 'video' && asset.previewUrl"
+                  v-if="asset.kind === 'video' && asset.previewUrl && !previewFailed(asset)"
                   class="pointer-events-none absolute top-1/2 left-1/2 flex size-10 -translate-1/2 items-center justify-center rounded-full bg-media-overlay text-foreground backdrop-blur-sm"
                   aria-hidden="true"
                   data-testid="asset-play"
