@@ -810,8 +810,9 @@ onMounted(async () => {
             }}
           </Button>
           <p
-            v-if="note && !error && !openingWithoutFiles"
-            class="m-0 text-[12px]/[17px] text-muted-foreground"
+            v-if="note"
+            class="m-0 mt-1 text-[12px]/[17px] text-muted-foreground"
+            :class="{ invisible: openingWithoutFiles }"
             data-testid="catalog-workflow-note"
           >
             {{ note }}

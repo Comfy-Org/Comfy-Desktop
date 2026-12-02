@@ -311,7 +311,7 @@ describe('opening a catalog workflow', () => {
     expect(skip.text()).toBe('Opening…')
     const action = dialog.get('[data-testid="catalog-workflow-action"]')
     expect(action.text()).toContain('Download and open')
-    expect(dialog.find('[data-testid="catalog-workflow-note"]').exists()).toBe(false)
+    expect(dialog.get('[data-testid="catalog-workflow-note"]').isVisible()).toBe(false)
     expect(action.attributes('disabled')).toBeDefined()
 
     finish({ opened: true })
