@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AppBadge } from '../types/ipc'
-import { isNewWorkflow, workflowBadges } from './workflowBadges'
+import { isNewWorkflow, workflowBadges, workflowPills } from './workflowBadges'
 
 const NOW = Date.parse('2026-12-01T00:00:00Z')
 const t = (key: string): string => key
@@ -52,6 +52,14 @@ describe('Workflow card badges', () => {
     ])
   })
 
+  it('leaves the crown off when the card shows credits another way, and keeps New', () => {
+    expect(
+      workflowBadges({ license: 'partner', publishedAt: '2026-11-20' }, t, NOW, {
+        credits: false
+      }).map(({ id }) => id)
+    ).toEqual(['workflow-new'])
+  })
+
   it('never shows more than four badges', () => {
     const set = ['a', 'b', 'c', 'd'].map((id): AppBadge => ({
       id,
@@ -59,5 +67,49 @@ describe('Workflow card badges', () => {
       text: { en: id }
     }))
     expect(badgesOf({ badges: set, license: 'partner' })).toEqual(['a', 'b', 'c', 'd'])
+  })
+})
+
+describe('Workflow card pills', () => {
+  const base = {
+    canOpenLocal: true,
+    license: null,
+    models: [] as string[]
+  } as const
+
+  it('says what a local workflow makes, that it is free here, its download and its model', () => {
+    expect(
+      workflowPills({
+        ...base,
+        makes: 'video',
+        downloadBytes: 47_200_000_000,
+        models: ['LTX-2.3', 'Gemma 3']
+      })
+    ).toEqual([
+      { kind: 'makes', makes: 'video' },
+      { kind: 'local' },
+      { kind: 'size', bytes: 47_200_000_000 },
+      { kind: 'model', model: 'LTX-2.3' }
+    ])
+  })
+
+  it('says a partner workflow uses credits, with no download, even when it could open here', () => {
+    expect(
+      workflowPills({
+        ...base,
+        license: 'partner',
+        makes: 'picture',
+        downloadBytes: 1_000,
+        models: ['Nano Banana Pro']
+      })
+    ).toEqual([
+      { kind: 'makes', makes: 'picture' },
+      { kind: 'credits' },
+      { kind: 'model', model: 'Nano Banana Pro' }
+    ])
+  })
+
+  it('says nothing about where a workflow runs when it cannot open here and is not a partner one', () => {
+    expect(workflowPills({ ...base, canOpenLocal: false, downloadBytes: 9_000 })).toEqual([])
   })
 })

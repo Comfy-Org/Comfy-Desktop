@@ -1,11 +1,12 @@
 import { useI18n } from 'vue-i18n'
-import type { CatalogWorkflow, CatalogWorkflowLicense } from '../types/ipc'
+import type { CatalogWorkflowLicense } from '../types/ipc'
 import {
   humanizeSlug,
   type BrowseOption,
   type FacetOption,
   type FilterGroup
 } from './exploreWorkflows'
+import type { WorkflowPill } from './workflowBadges'
 
 export function useWorkflowLabels() {
   const { t, te, n } = useI18n()
@@ -25,17 +26,12 @@ export function useWorkflowLabels() {
     return option.label
   }
 
-  function tagLine(workflow: CatalogWorkflow): string | null {
-    const words = [
-      ...(workflow.makes ? [t(`workflows.makes.${workflow.makes}`)] : []),
-      ...workflow.models.slice(0, 1),
-      ...(workflow.license === 'partner'
-        ? [t('workflows.tags.usesCredits')]
-        : workflow.downloadBytes !== undefined
-          ? [t('workflows.tags.download', { size: formatBytes(workflow.downloadBytes) })]
-          : [])
-    ]
-    return words.length > 0 ? words.join(' · ') : null
+  function pill(shown: WorkflowPill): string {
+    if (shown.kind === 'makes') return t(`workflows.makes.${shown.makes}`)
+    if (shown.kind === 'local') return t('workflows.pills.local')
+    if (shown.kind === 'credits') return t('workflows.pills.credits')
+    if (shown.kind === 'size') return formatBytes(shown.bytes)
+    return shown.model
   }
 
   return {
@@ -45,7 +41,7 @@ export function useWorkflowLabels() {
     count: (value: number): string => n(value),
     filterOption,
     browseOption,
-    tagLine
+    pill
   }
 }
 

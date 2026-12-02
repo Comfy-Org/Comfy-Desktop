@@ -1296,26 +1296,70 @@ describe('Explore Workflows', () => {
     wrapper.unmount()
   })
 
-  it('puts a card’s tags under its title: what it makes, its model and its download or credits', async () => {
+  it('puts pills under a card’s title: what it makes, where it runs, its download and its model', async () => {
     window.localStorage.clear()
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])
     const wrapper = await mountWorkflows()
 
-    const tags = (id: string) =>
-      wrapper.get(`[data-testid="workflow-card-${id}"] [data-testid="workflow-tile-tags"]`).text()
-    expect(tags('upscale-workflow')).toBe('Picture · SeedVR2 · 8.2 GB download')
-    expect(tags('ltx-video')).toBe('Video · LTX-2.3')
-    expect(tags('kling-video')).toBe('Video · Kling · Uses credits')
-    const crown = wrapper
-      .get('[data-testid="workflow-card-kling-video"]')
-      .get('[data-testid="app-badges"] [data-badge-style="crown"]')
-    expect(crown.exists()).toBe(true)
-    expect(
+    const pills = (id: string) =>
       wrapper
-        .get('[data-testid="workflow-card-upscale-workflow"]')
-        .find('[data-testid="app-badges"]')
-        .exists()
-    ).toBe(false)
+        .get(`[data-testid="workflow-card-${id}"]`)
+        .findAll('[data-testid="workflow-tile-pill"]')
+        .map((pill) => [pill.attributes('data-pill'), pill.text()])
+    expect(pills('upscale-workflow')).toEqual([
+      ['makes', 'Picture'],
+      ['local', 'Free · runs here'],
+      ['size', '8.2 GB'],
+      ['model', 'SeedVR2']
+    ])
+    expect(pills('ltx-video')).toEqual([
+      ['makes', 'Video'],
+      ['model', 'LTX-2.3']
+    ])
+    expect(pills('kling-video')).toEqual([
+      ['makes', 'Video'],
+      ['credits', 'Uses credits'],
+      ['model', 'Kling']
+    ])
+    const kling = wrapper.get('[data-testid="workflow-card-kling-video"]')
+    expect(kling.find('[data-pill="credits"] svg').exists()).toBe(true)
+    expect(kling.find('[data-testid="app-badges"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('keeps the pills readable over a white picture, on a dark backing with a blur', async () => {
+    listCatalogWorkflows.mockResolvedValue([
+      { ...UPSCALE_WORKFLOW, thumbnailUrl: picture('white') }
+    ])
+    const wrapper = await mountWorkflows()
+
+    const pill = wrapper.get('[data-testid="workflow-card-upscale-workflow"] [data-pill="local"]')
+    const style = getComputedStyle(pill.element)
+    const alpha = Number(/rgba?\(0, 0, 0(?:, ([\d.]+))?\)/.exec(style.backgroundColor)?.[1] ?? 1)
+    expect(contrastOfWhiteOverDimmedWhite(alpha), 'white text over the pill').toBeGreaterThan(4.5)
+    expect(style.backdropFilter).toContain('blur')
+    expect(style.color).toBe('rgb(255, 255, 255)')
+    wrapper.unmount()
+  })
+
+  it('swaps the pills for the description while the mouse is over a card', async () => {
+    listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW])
+    const wrapper = await mountWorkflows()
+    const card = wrapper.get('[data-testid="workflow-card-upscale-workflow"]')
+    const pillsOpacity = () =>
+      getComputedStyle(card.get('[data-testid="workflow-tile-pills"]').element).opacity
+    const descriptionOpacity = () =>
+      getComputedStyle(card.get('[data-testid="workflow-tile-description"]').element).opacity
+    expect(pillsOpacity()).toBe('1')
+    expect(descriptionOpacity()).toBe('0')
+
+    await userEvent.hover(card.element)
+
+    await expect.poll(pillsOpacity).toBe('0')
+    await expect.poll(descriptionOpacity).toBe('1')
+    expect(card.get('[data-testid="workflow-tile-description"]').text()).toBe(
+      UPSCALE_WORKFLOW.description
+    )
     wrapper.unmount()
   })
 

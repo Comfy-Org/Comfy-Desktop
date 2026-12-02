@@ -159,9 +159,9 @@
       "local": "This computer (free)",
       "credits": "Uses credits"
     },
-    "tags": {
-      "usesCredits": "Uses credits",
-      "download": "{size} download"
+    "pills": {
+      "local": "Free · runs here",
+      "credits": "Uses credits"
     },
     "badges": {
       "usesCredits": "Uses credits",

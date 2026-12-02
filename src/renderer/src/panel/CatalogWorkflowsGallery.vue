@@ -12,7 +12,7 @@ import {
 } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useResizeObserver, useTimeoutFn } from '@vueuse/core'
-import { ArrowUpRight, Workflow } from '@lucide/vue'
+import { ArrowDownToLine, ArrowUpRight, Crown, Workflow } from '@lucide/vue'
 import Button from '@comfyorg/design-system/button/Button'
 import Skeleton from '@comfyorg/design-system/skeleton/Skeleton'
 import BasePagination from '../components/ui/BasePagination.vue'
@@ -37,7 +37,7 @@ import {
   sameCatalogWorkflows
 } from './shownCatalogWorkflows'
 import { useWorkflowLabels } from './useWorkflowLabels'
-import { workflowBadges } from './workflowBadges'
+import { workflowBadges, workflowPills } from './workflowBadges'
 
 type LoadState = 'loading' | 'ready' | 'failed'
 
@@ -59,6 +59,8 @@ const LANES: Record<CardSize, LanesByWidth> = {
   large: { narrow: 1, wide: 2, wider: 3 }
 }
 const CARD_GAP = 14
+const PILL_CLASS =
+  'inline-flex h-5 max-w-full items-center gap-1 rounded-md bg-[rgb(0_0_0/0.6)] px-1.5 text-[11px]/none font-medium whitespace-nowrap text-white ring-1 ring-white/12 backdrop-blur-md ring-inset'
 const COVER_HEIGHT_PER_WIDTH = 316 / 505
 
 const {
@@ -168,8 +170,12 @@ const workflowCards = computed(() =>
   cards.value.flatMap((card) => {
     const workflow = pageWorkflows.value[card.index]
     if (!workflow) return []
-    const badges = workflowBadges(workflow, t, openedAt)
-    return [{ card, workflow, badges, tagLine: labels.tagLine(workflow) }]
+    const badges = workflowBadges(workflow, t, openedAt, { credits: false })
+    const pills = workflowPills(workflow).map((pill) => ({
+      kind: pill.kind,
+      text: labels.pill(pill)
+    }))
+    return [{ card, workflow, badges, pills }]
   })
 )
 
@@ -338,7 +344,7 @@ onBeforeUnmount(() => stopArrivingPages?.())
         data-testid="workflows-grid"
       >
         <li
-          v-for="{ card, workflow, badges, tagLine } in workflowCards"
+          v-for="{ card, workflow, badges, pills } in workflowCards"
           :key="String(card.key)"
           :ref="measureCard"
           :data-index="card.index"
@@ -391,43 +397,52 @@ onBeforeUnmount(() => stopArrivingPages?.())
             >
               <ArrowUpRight :size="16" :stroke-width="2.25" />
             </span>
-            <span v-if="tagLine" class="absolute inset-x-3.5 bottom-3 flex flex-col gap-1">
+            <span class="absolute inset-x-3 bottom-3 flex flex-col gap-1.5">
               <span
-                class="truncate text-sm/[17px] font-semibold text-white"
+                class="truncate px-0.5 text-sm/[17px] font-semibold text-white"
                 data-testid="workflow-tile-title"
                 >{{ workflow.title }}</span
               >
               <span class="grid">
                 <span
-                  class="truncate text-xs/4 text-white/70 transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] [grid-area:1/1] motion-reduce:transition-none"
+                  v-if="pills.length"
+                  class="flex h-5 flex-wrap gap-1 overflow-hidden transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] [grid-area:1/1] motion-reduce:transition-none"
                   :class="
                     workflow.description && 'group-hover:opacity-0 group-focus-visible:opacity-0'
                   "
-                  data-testid="workflow-tile-tags"
-                  >{{ tagLine }}</span
+                  data-testid="workflow-tile-pills"
                 >
+                  <span
+                    v-for="pill in pills"
+                    :key="pill.kind"
+                    :class="PILL_CLASS"
+                    :data-pill="pill.kind"
+                    data-testid="workflow-tile-pill"
+                  >
+                    <Crown
+                      v-if="pill.kind === 'credits'"
+                      :size="11"
+                      :stroke-width="2.25"
+                      class="shrink-0 text-[var(--upgrade)]"
+                      aria-hidden="true"
+                    />
+                    <ArrowDownToLine
+                      v-else-if="pill.kind === 'size'"
+                      :size="11"
+                      :stroke-width="2.25"
+                      class="shrink-0 text-white/70"
+                      aria-hidden="true"
+                    />
+                    <span class="truncate">{{ pill.text }}</span>
+                  </span>
+                </span>
                 <span
                   v-if="workflow.description"
-                  class="truncate text-xs/4 text-white/78 opacity-0 transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] [grid-area:1/1] group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none"
+                  class="truncate self-center px-0.5 text-xs/4 text-white/85 opacity-0 transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] [grid-area:1/1] group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none"
+                  data-testid="workflow-tile-description"
                   >{{ workflow.description }}</span
                 >
               </span>
-            </span>
-            <span v-else class="absolute inset-x-3.5 bottom-3 grid">
-              <span
-                class="truncate text-sm/[17px] font-semibold text-white transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] [grid-area:1/1] motion-reduce:transition-none"
-                :class="
-                  workflow.description &&
-                  'group-hover:-translate-y-4.5 group-focus-visible:-translate-y-4.5'
-                "
-                data-testid="workflow-tile-title"
-                >{{ workflow.title }}</span
-              >
-              <span
-                v-if="workflow.description"
-                class="translate-y-1.5 self-end truncate text-xs/4 text-white/78 opacity-0 transition-[opacity,translate] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] [grid-area:1/1] group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100 motion-reduce:translate-y-0 motion-reduce:transition-none"
-                >{{ workflow.description }}</span
-              >
             </span>
           </button>
         </li>

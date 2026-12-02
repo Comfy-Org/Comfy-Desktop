@@ -159,9 +159,9 @@
       "local": "这台电脑（免费）",
       "credits": "消耗积分"
     },
-    "tags": {
-      "usesCredits": "消耗积分",
-      "download": "下载 {size}"
+    "pills": {
+      "local": "免费 · 本机运行",
+      "credits": "消耗积分"
     },
     "badges": {
       "usesCredits": "消耗积分",

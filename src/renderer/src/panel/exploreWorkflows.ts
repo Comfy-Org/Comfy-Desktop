@@ -106,7 +106,7 @@ function familyKeysOf(workflow: CatalogWorkflow): string[] {
   return [...new Set(workflow.models.map(familyKey))]
 }
 
-export function runsOnOf(workflow: CatalogWorkflow): RunsOn[] {
+export function runsOnOf(workflow: Pick<CatalogWorkflow, 'license' | 'canOpenLocal'>): RunsOn[] {
   if (workflow.license === 'partner') return ['credits']
   return workflow.canOpenLocal ? ['local'] : []
 }
