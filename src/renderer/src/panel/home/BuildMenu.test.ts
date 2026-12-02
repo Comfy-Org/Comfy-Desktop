@@ -710,6 +710,23 @@ describe('Build menu', () => {
     expect(viewLogs).not.toHaveBeenCalled()
   })
 
+  it('renames on the build page instead of the old build popup', async () => {
+    const openInstancePicker = vi.fn()
+    Object.assign(window.api, { openInstancePicker })
+    const tile = await mountTile('running')
+
+    await tile.get('[data-testid="home-build-more"]').trigger('click')
+    await shownMenu()
+    document.querySelector<HTMLElement>('[data-testid="build-menu-rename"]')!.click()
+    await flushPromises()
+
+    expect(host.openDetails).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: BUILD.id }),
+      { rename: true }
+    )
+    expect(openInstancePicker, 'no build popup').not.toHaveBeenCalled()
+  })
+
   it('offers Cancel for a start left running by a window that went back to Home, and cancels it', async () => {
     const cancelOperation = vi.fn(async () => {})
     Object.assign(window.api, { cancelOperation, stopComfyUI: vi.fn(async () => {}) })

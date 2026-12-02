@@ -236,8 +236,11 @@ const buildDetailsInstall = computed(() => {
   return inst && isInstallationInWorkspace(inst, dashboardScope.selectedWorkspaceId) ? inst : null
 })
 
-function openBuildDetails(inst: Installation): void {
+const buildDetailsRename = ref(0)
+
+function openBuildDetails(inst: Installation, opts: { rename?: boolean } = {}): void {
   buildDetailsId.value = inst.id
+  if (opts.rename) buildDetailsRename.value += 1
 }
 
 function closeBuildDetails(): void {
@@ -255,14 +258,17 @@ const sidebarBuildId = computed(() =>
     : null
 )
 
-async function openBuildFromSidebar(inst: Installation): Promise<void> {
+async function openBuildFromSidebar(
+  inst: Installation,
+  opts: { rename?: boolean } = {}
+): Promise<void> {
   dashboardHomePage.value = 'chooser'
   if (activePanel.value !== 'chooser') {
     window.api.navigatePanel('chooser')
     await switchPanel('chooser', 'sidebar')
     await nextTick()
   }
-  openBuildDetails(inst)
+  openBuildDetails(inst, opts)
 }
 
 const NEW_BUILD_REFRESH_DELAYS_MS = [0, 1000, 3000]
@@ -595,6 +601,10 @@ const { triggerAction: triggerInstallAction, viewError: viewBuildError } = useIn
   onManage: (inst, manageOpts) => {
     const autoAction = manageOpts?.autoAction ?? null
     const initialTab = manageOpts?.initialTab
+    if (autoAction === 'rename') {
+      void openBuildFromSidebar(inst, { rename: true })
+      return
+    }
     if (initialTab === undefined && autoAction === null) {
       window.api.openInstancePicker({ installationId: inst.id })
       return
@@ -859,6 +869,7 @@ onUnmounted(() => {
             <BuildDetailsView
               v-else-if="buildDetailsInstall"
               :installation="buildDetailsInstall"
+              :rename-request="buildDetailsRename"
               @back="closeBuildDetails"
               @launch="launchFromBuildDetails"
               @show-progress="handleShowProgress"

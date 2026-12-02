@@ -12,7 +12,14 @@ import type { Installation } from '../types/ipc'
 vi.mock('../components/settings/ComfyUISettingsContent.vue', () => ({
   default: {
     name: 'ComfyUISettingsContent',
-    props: ['installation', 'globalSettingsSnapshot', 'pageActionsTarget', 'pageTitleTarget'],
+    props: [
+      'installation',
+      'globalSettingsSnapshot',
+      'pageActionsTarget',
+      'pageTitleTarget',
+      'autoAction',
+      'autoActionNonce'
+    ],
     emits: ['show-progress', 'navigate-list', 'request-close', 'request-dismiss', 'primary-action'],
     template:
       '<div data-testid="settings-content"><Teleport defer :to="pageTitleTarget">{{ installation.name }}</Teleport></div>'
@@ -71,11 +78,11 @@ function failStart(message = 'Port 8188 is in use'): void {
   })
 }
 
-async function mountDetails(installation: Installation = INSTALL) {
+async function mountDetails(installation: Installation = INSTALL, renameRequest = 0) {
   const Host = defineComponent({
     setup() {
       provideBuildLogs(viewBuildLogs)
-      return () => h(BuildDetailsView, { installation })
+      return () => h(BuildDetailsView, { installation, renameRequest })
     }
   })
   const host = mount(Host, { attachTo: document.body })
@@ -326,6 +333,16 @@ describe('BuildDetailsView', () => {
     expect(content.props('globalSettingsSnapshot')).toEqual(SNAPSHOT)
     expect(content.props('pageActionsTarget')).toBe('#build-details-actions')
     expect(content.props('pageTitleTarget')).toBe('#build-details-title')
+  })
+
+  it('asks the settings body to start renaming when a rename is requested', async () => {
+    const plain = await mountDetails()
+    expect(plain.content.props('autoAction')).toBeNull()
+    plain.host.unmount()
+
+    const { content } = await mountDetails(INSTALL, 1)
+    expect(content.props('autoAction')).toBe('rename')
+    expect(content.props('autoActionNonce')).toBe(1)
   })
 
   it('launches the build from the primary action', async () => {

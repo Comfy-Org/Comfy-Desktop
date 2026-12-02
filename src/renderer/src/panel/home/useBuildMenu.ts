@@ -19,7 +19,7 @@ import { homeBuildStatus, isBuildOpenBlocked } from './homeBuild'
 
 export interface BuildMenuHost {
   launch: (build: Installation, opts?: { isRestart?: boolean }) => void | Promise<void>
-  openDetails: (build: Installation) => void | Promise<void>
+  openDetails: (build: Installation, opts?: { rename?: boolean }) => void | Promise<void>
   showProgress: (opts: ShowProgressOpts) => void | Promise<void>
 }
 
@@ -131,8 +131,11 @@ export function useBuildMenu(
     onUnavailable: (inst) => openInstallManager(inst, { initialTab: 'update' })
   })
   const installMenu = useInstallContextMenu({
-    onManage: (inst, options) =>
-      options ? openInstallManager(inst, options) : void host.openDetails(inst),
+    onManage: (inst, options) => {
+      if (!options) return void host.openDetails(inst)
+      if (options.autoAction === 'rename') return void host.openDetails(inst, { rename: true })
+      openInstallManager(inst, options)
+    },
     onShowProgress: (opts) => void host.showProgress(opts),
     onUpdate: runQuickUpdate,
     canPromoteToWorkspace: useCanPromoteToWorkspace(),

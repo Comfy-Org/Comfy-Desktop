@@ -28,8 +28,9 @@ import type { Installation, ShowProgressOpts } from '../types/ipc'
 const ACTIONS_ID = 'build-details-actions'
 const TITLE_ID = 'build-details-title'
 
-const { installation } = defineProps<{
+const { installation, renameRequest = 0 } = defineProps<{
   installation: Installation
+  renameRequest?: number
 }>()
 
 const emit = defineEmits<{
@@ -245,6 +246,8 @@ onUnmounted(() => unsubscribeSettings?.())
           :global-settings-snapshot="storage"
           :page-actions-target="`#${ACTIONS_ID}`"
           :page-title-target="`#${TITLE_ID}`"
+          :auto-action="renameRequest > 0 ? 'rename' : null"
+          :auto-action-nonce="renameRequest"
           class="min-h-0 flex-auto"
           @show-progress="emit('show-progress', $event)"
           @navigate-list="emit('back')"
