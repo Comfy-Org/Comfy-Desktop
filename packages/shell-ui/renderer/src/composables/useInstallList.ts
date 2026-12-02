@@ -7,18 +7,6 @@ import type { Installation } from '../types/ipc'
 
 export type FilterKey = 'all' | 'local' | 'cloud' | 'remote'
 
-export interface FilterChip {
-  key: FilterKey
-  labelKey: string
-}
-
-export const FILTER_CHIPS: readonly FilterChip[] = [
-  { key: 'all', labelKey: 'chooser.filterAll' },
-  { key: 'local', labelKey: 'chooser.filterLocal' },
-  { key: 'cloud', labelKey: 'chooser.filterCloud' },
-  { key: 'remote', labelKey: 'chooser.filterRemote' }
-]
-
 export interface UseInstallListOpts {
   installations: Ref<Installation[]>
 }

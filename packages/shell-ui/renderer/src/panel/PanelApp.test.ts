@@ -57,13 +57,6 @@ vi.mock('../views/ProgressModal.vue', () => ({
 vi.mock('../components/ModalDialog.vue', () => ({
   default: { name: 'ModalDialog', template: '<div />' }
 }))
-vi.mock('../components/Modal.vue', () => ({
-  default: {
-    name: 'Modal',
-    props: ['binding', 'opacity', 'width', 'contentClass', 'inline'],
-    template: '<div data-testid="modal-stub"><slot /></div>'
-  }
-}))
 vi.mock('./ComfyLifecycleView.vue', () => ({
   default: {
     name: 'ComfyLifecycleView',

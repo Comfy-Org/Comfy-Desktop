@@ -32,21 +32,6 @@ import { productLink } from '@comfyorg/desktop-host-contract/src/shared/productL
 import type { Installation, ShowProgressOpts } from '../types/ipc'
 import { progressTitle } from '../lib/progressTitle'
 
-export type InstallMenuActionId =
-  | 'manage'
-  | 'update'
-  | 'migrate'
-  | 'restore-snapshot'
-  | 'stop'
-  | 'reveal-in-folder'
-  | 'share'
-  | 'promote-to-workspace'
-  | 'copy-install'
-  | 'rename'
-  | 'auto-start'
-  | 'untrack'
-  | 'delete'
-
 export interface ManageOpenOptions {
   initialTab?: string
   autoAction?: string | null

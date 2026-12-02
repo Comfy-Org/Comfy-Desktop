@@ -79,7 +79,7 @@ export default defineConfig({
           sequence: { groupOrder: 1 },
           include: ['packages/shell-ui/renderer/**/*.test.ts', ...INJECTED_PAGE_SCRIPT_TESTS],
           exclude: ['node_modules', ...RENDERER_TESTS_THAT_READ_FILES],
-          setupFiles: ['./vitest.setup.ts'],
+          setupFiles: ['./packages/shell-ui/vitest.setup.ts'],
           browser: {
             enabled: true,
             headless: true,
