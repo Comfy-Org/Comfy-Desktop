@@ -429,18 +429,18 @@ export function registerDevPlatformHandlers(): void {
         if (session.status().workspaceId !== workspaceId || session.currentSubject() !== subject) {
           return { ok: false, message: 'The active workspace changed. Try again.' }
         }
-        mainTelemetry.emit('comfy.desktop.deploy_to_cloud.draft_created', {
-          distribution_id: draft.buildId,
-          custom_node_count: customNodeCount(snapshot),
-          model_count: modelList.models.length,
-          models_truncated: modelList.truncated
-        })
         const url = new URL(
           `/profile/builds/${encodeURIComponent(draft.buildId)}/draft`,
           PLATFORM_WEB_BASE_URL
         )
         url.searchParams.set('workspace', workspaceId)
         await openExternalUrl(productLink(url.toString(), 'promote_to_workspace'))
+        mainTelemetry.emit('comfy.desktop.deploy_to_cloud.draft_created', {
+          distribution_id: draft.buildId,
+          custom_node_count: customNodeCount(snapshot),
+          model_count: modelList.models.length,
+          models_truncated: modelList.truncated
+        })
         return { ok: true }
       } catch (err) {
         console.warn('[dev-platform] Failed to promote local instance:', err)

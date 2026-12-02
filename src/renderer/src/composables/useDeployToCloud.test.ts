@@ -278,7 +278,8 @@ describe('Deploy to Cloud telemetry', () => {
   it.each([
     ['No active workspace.', 'workspace'],
     ['The active workspace changed. Try again.', 'workspace'],
-    ['Not signed in.', 'auth']
+    ['Not signed in.', 'auth'],
+    ['ENOENT: no such file /Users/me/workspace/ComfyUI', 'path']
   ])('buckets "%s" as %s', async (message, bucket) => {
     apiMock.comfybuilder.promoteLocalInstance.mockResolvedValue({ ok: false, message })
     const inst = makeInstall()

@@ -43,11 +43,16 @@ function choosePath(path: DeployToCloudPath): { visitId: string | null; startedA
   return { visitId, startedAt: performance.now() }
 }
 
+const KNOWN_FAILURE_BUCKETS: Readonly<Record<string, string>> = {
+  'Not signed in.': 'auth',
+  'No active workspace.': 'workspace',
+  'Could not activate the instance workspace.': 'workspace',
+  'The active workspace changed. Try again.': 'workspace',
+  'This instance cannot be promoted to a workspace.': 'not_promotable'
+}
+
 function failureBucket(failure: unknown): string {
-  const text = String(failure).toLowerCase()
-  if (text.includes('workspace')) return 'workspace'
-  if (text.includes('signed in') || text.includes('sign in')) return 'auth'
-  return toErrorBucket(failure)
+  return (typeof failure === 'string' && KNOWN_FAILURE_BUCKETS[failure]) || toErrorBucket(failure)
 }
 
 function reportFinished(
