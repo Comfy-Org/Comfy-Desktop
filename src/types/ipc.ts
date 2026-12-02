@@ -290,6 +290,11 @@ export type CatalogWorkflowLicense = 'open-source' | 'partner'
 
 export type CatalogWorkflowMakes = 'picture' | 'video' | 'sound' | '3d' | 'text'
 
+export interface CatalogWorkflowCollection {
+  title: string
+  useCase: boolean
+}
+
 export interface CatalogWorkflow {
   id: string
   title: string
@@ -313,6 +318,7 @@ export interface CatalogWorkflow {
   makes?: CatalogWorkflowMakes
   downloadBytes?: number
   curatorRank?: number
+  collection?: CatalogWorkflowCollection
 }
 
 export interface CatalogWorkflowModel {

@@ -113,7 +113,8 @@ describe('Home example workflows from the Comfy content catalog', () => {
         license: null,
         publishedAt: null,
         media: [],
-        tutorialUrl: null
+        tutorialUrl: null,
+        collection: { title: 'Image', useCase: false }
       }
     ])
   })
@@ -753,6 +754,53 @@ describe('the dedicated workflow catalog', () => {
     ])
   })
 
+  it('files each workflow under the template list category it sits in, and marks the use-case ones', async () => {
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (isTemplateIndexRequest(url)) {
+        return [
+          {
+            title: 'Image Tools',
+            category: 'Foundation',
+            type: 'image',
+            templates: [{ name: 'image_upscale', title: 'Upscale' }]
+          },
+          {
+            title: 'Product & Ads',
+            category: 'Applied',
+            isEssential: true,
+            type: 'image',
+            templates: [{ name: 'product_grid', title: 'Product grid' }]
+          },
+          { templates: [{ name: 'untitled_category', title: 'No category title' }] }
+        ]
+      }
+      return {
+        items: [
+          catalogItem({
+            uid: 'upscale',
+            data: { title: 'Upscale', template_name: 'image_upscale' }
+          }),
+          catalogItem({
+            uid: 'product',
+            data: { title: 'Product grid', template_name: 'product_grid' }
+          }),
+          catalogItem({
+            uid: 'untitled',
+            data: { title: 'No category title', template_name: 'untitled_category' }
+          }),
+          catalogItem({ uid: 'unlisted', data: { title: 'Not in the list' } })
+        ]
+      }
+    })
+
+    const [upscale, product, untitled, unlisted] = await listCatalogWorkflows('en')
+
+    expect(upscale?.collection).toEqual({ title: 'Image Tools', useCase: false })
+    expect(product?.collection).toEqual({ title: 'Product & Ads', useCase: true })
+    expect(untitled).not.toHaveProperty('collection')
+    expect(unlisted).not.toHaveProperty('collection')
+  })
+
   it('still lists the workflows, without what the template list adds, when it cannot be read', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     mockedFetchJSON.mockImplementation(async (url) => {
@@ -928,7 +976,7 @@ it('uses a legacy workflow-version graph and its Cloud share as launch metadata'
 describe('the workflow catalog saved on disk', () => {
   function savedFile(over: Record<string, unknown> = {}): string {
     return JSON.stringify({
-      version: 2,
+      version: 3,
       issuer: CLOUD_CONFIG.issuer,
       items: [catalogItem({ uid: 'saved' })],
       ...over
@@ -1021,7 +1069,7 @@ describe('the workflow catalog saved on disk', () => {
 
     await listCatalogWorkflows('en')
 
-    expect(await savedItems()).toEqual({ version: 2, issuer: CLOUD_CONFIG.issuer, items })
+    expect(await savedItems()).toEqual({ version: 3, issuer: CLOUD_CONFIG.issuer, items })
   })
 
   it('saves only what a card needs, and reads it back into the same cards in every language', async () => {
@@ -1240,9 +1288,34 @@ describe('the workflow catalog saved on disk', () => {
     expect(hubUrlForListedWorkflow('off-site')).toBeNull()
   })
 
+  it('reads the category back from the saved list, and drops one that is not a title', async () => {
+    serveSavedFile(
+      savedFile({
+        items: [
+          catalogItem({
+            uid: 'saved-product',
+            data: { template_index: { collection: { title: 'Product & Ads', useCase: true } } }
+          }),
+          catalogItem({
+            uid: 'saved-odd',
+            data: { template_index: { collection: { title: 42, useCase: true } } }
+          })
+        ]
+      })
+    )
+
+    const saved = await savedCatalogWorkflows('en')
+
+    expect(saved?.map(({ id, collection }) => [id, collection])).toEqual([
+      ['saved-product', { title: 'Product & Ads', useCase: true }],
+      ['saved-odd', undefined]
+    ])
+  })
+
   it.each([
     ['another cloud', savedFile({ issuer: 'https://staging.example.com' })],
     ['an older format', savedFile({ version: 1 })],
+    ['the format from before categories', savedFile({ version: 2 })],
     ['no items list', savedFile({ items: 'nope' })],
     ['a damaged file', '{"version":2,'],
     ['no usable workflows', savedFile({ items: [{ uid: 'broken' }] })]

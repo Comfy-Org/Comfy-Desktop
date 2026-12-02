@@ -9,6 +9,7 @@ import { readFileSafeAsync, writeFileSafeAsync } from '../lib/safe-file'
 import { isTrustedCloudUrl } from '../lib/trustedCloudUrl'
 import type {
   CatalogWorkflow,
+  CatalogWorkflowCollection,
   CatalogWorkflowLicense,
   CatalogWorkflowMakes,
   CatalogWorkflowMedia
@@ -31,7 +32,7 @@ const DESKTOP_SURFACE = 'desktop_starters'
 const FETCH_TIMEOUT_MS = 8000
 const CACHE_TTL_MS = 10 * 60 * 1000
 const SAVED_CATALOG_FILE = 'catalog-workflows.json'
-const SAVED_CATALOG_VERSION = 2
+const SAVED_CATALOG_VERSION = 3
 const SAVED_ITEM_FIELDS = ['uid', 'slug', 'deleted', 'enabled'] as const
 const SAVED_DATA_FIELDS = [
   'title',
@@ -61,6 +62,7 @@ const IMAGE_TYPE_PREFIX = 'image/'
 const VIDEO_TYPE_PREFIX = 'video/'
 const MAX_MEDIA = 6
 const MAX_LIST_ITEMS = 24
+const MAX_COLLECTION_TITLE_LENGTH = 80
 const TUTORIAL_HOSTS = new Set(['docs.comfy.org', 'comfy.org', 'www.comfy.org'])
 const MAKES_BY_MEDIA_TYPE = new Map<string, CatalogWorkflowMakes>([
   ['image', 'picture'],
@@ -147,10 +149,19 @@ function makesOf(template: JsonRecord, categoryType: unknown): CatalogWorkflowMa
   return RICHEST_MAKES_FIRST.find((makes) => kinds.has(makes))
 }
 
-function factsOf(template: JsonRecord, categoryType: unknown): JsonRecord {
-  const facts: JsonRecord = picked(template, TEMPLATE_FACT_KEYS)
-  const makes = makesOf(template, categoryType)
-  return makes ? { ...facts, makes } : facts
+function collectionOf(category: JsonRecord | null): CatalogWorkflowCollection | undefined {
+  const title = text(category?.title)
+  return title ? { title, useCase: category?.isEssential === true } : undefined
+}
+
+function factsOf(template: JsonRecord, category: JsonRecord | null): JsonRecord {
+  const makes = makesOf(template, category?.type)
+  const collection = collectionOf(category)
+  return {
+    ...picked(template, TEMPLATE_FACT_KEYS),
+    ...(makes && { makes }),
+    ...(collection && { collection })
+  }
 }
 
 function noteFacts(byKey: Map<string, JsonRecord>, key: string, facts: JsonRecord): void {
@@ -173,7 +184,7 @@ function parseTemplateIndex(raw: unknown): TemplateIndex {
       const template = asRecord(listed)
       if (!template) continue
       const native = !listsCustomNodes(template.requiresCustomNodes)
-      const facts = factsOf(template, category?.type)
+      const facts = factsOf(template, category)
       const name = text(template.name)
       const title = text(template.title)
       if (name) {
@@ -345,6 +356,13 @@ function makesFor(value: unknown): CatalogWorkflowMakes | null {
   return [...MAKES_BY_MEDIA_TYPE.values()].find((known) => known === makes) ?? null
 }
 
+function collectionFor(value: unknown): CatalogWorkflowCollection | null {
+  const collection = asRecord(value)
+  const title = text(collection?.title)
+  if (!title || title.length > MAX_COLLECTION_TITLE_LENGTH) return null
+  return { title, useCase: collection?.useCase === true }
+}
+
 function dateFor(value: unknown): string | null {
   const date = text(value)
   return date && /^\d{4}-\d{2}-\d{2}/.test(date) && !Number.isNaN(Date.parse(date))
@@ -408,6 +426,7 @@ export function toCatalogWorkflow(item: unknown, locale: string): ResolvedWorkfl
   const makes = makesFor(facts?.makes)
   const downloadBytes = bytesFor(facts?.size) ?? bytesFor(data.size)
   const curatorRank = rankFor(facts?.searchRank)
+  const collection = collectionFor(facts?.collection)
   return {
     hubUrl,
     editorGraphUrl,
@@ -440,7 +459,8 @@ export function toCatalogWorkflow(item: unknown, locale: string): ResolvedWorkfl
       ...(badges && { badges }),
       ...(makes && { makes }),
       ...(downloadBytes !== null && { downloadBytes }),
-      ...(curatorRank !== null && { curatorRank })
+      ...(curatorRank !== null && { curatorRank }),
+      ...(collection && { collection })
     }
   }
 }
