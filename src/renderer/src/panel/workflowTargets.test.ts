@@ -97,6 +97,30 @@ describe('where a catalog workflow can open', () => {
     expect(bestChoice(choices)).toBeNull()
   })
 
+  it('offers no update when the update tag is not a ComfyUI version', () => {
+    const tagged = (id: string, sourceId: string, version: string): Installation => ({
+      ...local(id),
+      sourceId,
+      statusTag: { style: 'update', label: `Update to ${version}`, version }
+    })
+    const choices = targetChoices(
+      context({
+        installations: [
+          tagged('platform', 'comfybuilder', 'v7'),
+          tagged('latest', 'standalone', 'abc1234'),
+          tagged('dev', 'standalone', 'v0.3.70 (abc123d)')
+        ],
+        versions: { platform: '0.3.60', latest: '0.3.60', dev: '0.3.60' }
+      })
+    )
+
+    expect(choices.map(({ key, updateTo }) => [key, updateTo])).toEqual([
+      ['local:platform', null],
+      ['local:latest', null],
+      ['local:dev', null]
+    ])
+  })
+
   it('tells apart two models that share a filename in different folders', () => {
     const shared = 'diffusion_pytorch_model.safetensors'
     const [sandbox] = targetChoices(

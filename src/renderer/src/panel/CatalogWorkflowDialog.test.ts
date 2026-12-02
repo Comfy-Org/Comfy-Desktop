@@ -121,7 +121,9 @@ async function mountDialog(installations: Installation[], workflow = WORKFLOW) {
 const UPDATE_SECTIONS = [
   {
     title: 'Update',
-    actions: [{ id: 'update-comfyui', label: 'Update ComfyUI', showProgress: true }]
+    actions: [
+      { id: 'update-comfyui', label: 'Update ComfyUI', showProgress: true, cancellable: true }
+    ]
   }
 ]
 
@@ -494,6 +496,99 @@ describe('opening a catalog workflow', () => {
       'selected-workspace',
       { downloadMissing: false }
     )
+  })
+
+  function updateThatWaits(): { finish: (result: ActionResult) => void } {
+    const update = { finish: (_result: ActionResult) => {} }
+    showProgress.mockImplementation((opts) =>
+      useProgressStore().startOperation({
+        ...opts,
+        apiCall: () => new Promise<ActionResult>((resolve) => (update.finish = resolve))
+      })
+    )
+    return update
+  }
+
+  async function startUpdate(installations: Installation[]) {
+    const dialog = await mountInPanel(installations)
+    await openPicker(dialog)
+    onPage('catalog-workflow-target-local:old').click()
+    await flushPromises()
+    return dialog
+  }
+
+  it('shows the running update in the panel with a way to stop it, keeping the picked target', async () => {
+    updateThatWaits()
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2'), LAB])
+
+    expect(dialog.get('[data-testid="catalog-workflow-update-status"]').text()).toContain(
+      'Updating Old'
+    )
+    expect(dialog.find('[data-testid="catalog-workflow-update-stop"]').exists()).toBe(true)
+    expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Video Lab')
+    expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain('Open')
+  })
+
+  it('says so when the update fails, and offers Update again', async () => {
+    const update = updateThatWaits()
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2')])
+
+    update.finish({ ok: false, message: 'No network' })
+    await flushPromises()
+
+    expect(dialog.get('[data-testid="catalog-workflow-error"]').text()).toBe(
+      "Couldn't update Old. Try again."
+    )
+    expect(dialog.find('[data-testid="catalog-workflow-update-status"]').exists()).toBe(false)
+    await openPicker(dialog)
+    expect(onPage('catalog-workflow-update-old').textContent?.trim()).toBe('Update')
+  })
+
+  it('says so when the update finishes but the build is still too old', async () => {
+    const update = updateThatWaits()
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2')])
+
+    catalogLocalBuildVersions.mockResolvedValue({ old: '0.15.5' })
+    update.finish({ ok: true })
+    await flushPromises()
+
+    expect(dialog.get('[data-testid="catalog-workflow-error"]').text()).toBe(
+      'Old updated, but this workflow needs ComfyUI 0.16.0 or newer.'
+    )
+  })
+
+  it('says nothing when the update is stopped', async () => {
+    const update = updateThatWaits()
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2')])
+
+    update.finish({ ok: false, cancelled: true })
+    await flushPromises()
+
+    expect(dialog.find('[data-testid="catalog-workflow-error"]').exists()).toBe(false)
+  })
+
+  it('keeps a target picked during the update instead of switching to the updated build', async () => {
+    const update = updateThatWaits()
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2'), LAB, CLOUD])
+
+    await pickTarget(dialog, 'cloud')
+    catalogLocalBuildVersions.mockResolvedValue({ lab: '0.16.0', old: '0.16.2' })
+    update.finish({ ok: true })
+    await flushPromises()
+
+    expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Comfy Cloud')
+  })
+
+  it('opens the picker on the picked target, not on the first build that can update', async () => {
+    const dialog = await mountInPanel([withUpdate({ ...OLD, lastLaunchedAt: 9 }, 'v0.16.2'), LAB])
+    await openPicker(dialog)
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+
+    expect(
+      document.body.querySelectorAll('[data-testid^="catalog-workflow-target-local"]')[0]
+    ).toBe(onPage('catalog-workflow-target-local:old'))
+
+    expect(document.activeElement).toBe(onPage('catalog-workflow-target-local:lab'))
   })
 
   it('retries the target it launched even when local builds turn up while it opens', async () => {

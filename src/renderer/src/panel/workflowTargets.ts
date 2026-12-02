@@ -54,10 +54,18 @@ function lastUsed(build: Installation): number {
   return typeof build.lastLaunchedAt === 'number' ? build.lastLaunchedAt : 0
 }
 
+const SOURCE_TAGGING_BUILD_REVISIONS = 'comfybuilder'
+
 function updateReaching(build: Installation, minimum: string | null): string | null {
   const tag = build.statusTag
-  if (tag?.style !== 'update' || !tag.version) return null
-  const version = semver.coerce(tag.version)?.version
+  if (
+    tag?.style !== 'update' ||
+    !tag.version ||
+    build.sourceId === SOURCE_TAGGING_BUILD_REVISIONS
+  ) {
+    return null
+  }
+  const version = semver.valid(tag.version.replace(/^v/, ''))
   return meetsCatalogWorkflowMinimum(version, minimum) ? tag.version : null
 }
 

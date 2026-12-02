@@ -72,7 +72,7 @@ export function isRestartingOtherThan(installationId: string): boolean {
 
 export function useRestartBuild(): (inst: Installation) => Promise<void> {
   const { t } = useI18n()
-  const host = inject(BUILD_MENU_HOST, NO_HOST)
+  const host = useBuildMenuHost()
   const modal = useModal()
   const sessionStore = useSessionStore()
 
@@ -125,7 +125,7 @@ export function useBuildMenu(
   opts: { whyCloud?: () => boolean; onPage?: boolean } = {}
 ) {
   const { t } = useI18n()
-  const host = inject(BUILD_MENU_HOST, NO_HOST)
+  const host = useBuildMenuHost()
   const restart = useRestartBuild()
   const sessionStore = useSessionStore()
   const progressStore = useProgressStore()
