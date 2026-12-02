@@ -32,7 +32,7 @@ const DESKTOP_SURFACE = 'desktop_starters'
 const FETCH_TIMEOUT_MS = 8000
 const CACHE_TTL_MS = 10 * 60 * 1000
 const SAVED_CATALOG_FILE = 'catalog-workflows.json'
-const SAVED_CATALOG_VERSION = 3
+const SAVED_CATALOG_VERSION = 4
 const SAVED_ITEM_FIELDS = ['uid', 'slug', 'deleted', 'enabled'] as const
 const SAVED_DATA_FIELDS = [
   'title',
@@ -53,6 +53,7 @@ const SAVED_DATA_FIELDS = [
   'works_on_cloud',
   'cloud_share_url',
   'size',
+  'template_name',
   'template_index'
 ] as const
 const SAVED_TRANSLATION_FIELDS = ['title', 'description', 'long_description'] as const
@@ -79,6 +80,7 @@ const RICHEST_MAKES_FIRST: readonly CatalogWorkflowMakes[] = [
   'text'
 ]
 const TEMPLATE_FACT_KEYS = [
+  'name',
   'usage',
   'date',
   'size',
@@ -406,8 +408,8 @@ function editorGraphUrlFor(data: JsonRecord): string | null {
   return null
 }
 
-function templateShownOnCloud(facts: JsonRecord | null): boolean {
-  if (!facts) return false
+function templateShownOnCloud(facts: JsonRecord | null, templateName: string | null): boolean {
+  if (!facts || (templateName !== null && text(facts.name) !== templateName)) return false
   const distributions = facts.includeOnDistributions
   return (
     !Array.isArray(distributions) || distributions.length === 0 || distributions.includes('cloud')
@@ -469,7 +471,7 @@ export function toCatalogWorkflow(item: unknown, locale: string): ResolvedWorkfl
         (cloudPrompt !== null || editorGraphUrl !== null) &&
         (typeof data.works_on_cloud === 'boolean'
           ? data.works_on_cloud
-          : templateShownOnCloud(facts) ||
+          : templateShownOnCloud(facts, text(data.template_name)) ||
             cloudPrompt !== null ||
             website?.type === 'CLOUD' ||
             hasCloudShare(data.cloud_share_url)),

@@ -1012,6 +1012,43 @@ it('counts a template on Comfy Cloud’s template list as on Cloud unless the ca
   ])
 })
 
+it('counts a template on Comfy Cloud’s template list as on Cloud only by its name when the catalog gives one', async () => {
+  const graphMedia = (uid: string) => ({
+    website_media: { '$.workflow_files[0].file': `/catalog-media/${uid}/v1` },
+    website_media_types: { '$.workflow_files[0].file': 'application/json' }
+  })
+  serveCatalog({
+    desktop: [
+      catalogItem({
+        uid: 'unlisted-name',
+        data: {
+          ...graphMedia('unlisted-name'),
+          template_name: 'not_released_yet',
+          title: 'Tripo H3.5'
+        }
+      }),
+      catalogItem({
+        uid: 'title-only',
+        data: { ...graphMedia('title-only'), title: 'Tripo H3.5' }
+      })
+    ],
+    everything: [],
+    templates: [{ name: 'api_tripo_h3_5', title: 'Tripo H3.5', usage: 77 }]
+  })
+
+  const listed = await listCatalogWorkflows('en')
+
+  expect(listed).toMatchObject([
+    { id: 'unlisted-name', uses: 77, canOpenLocal: true, canOpenCloud: false },
+    { id: 'title-only', uses: 77, canOpenLocal: true, canOpenCloud: true }
+  ])
+  await vi.waitFor(() => expect(mockedWriteSaved).toHaveBeenCalled())
+  const [, saved] = mockedWriteSaved.mock.calls.at(-1)!
+  _resetCatalogWorkflowsForTest()
+  mockedReadSaved.mockResolvedValue({ kind: 'data', data: saved })
+  expect(await savedCatalogWorkflows('en')).toEqual(listed)
+})
+
 it('uses a legacy workflow-version graph and its Cloud share as launch metadata', async () => {
   mockedFetchJSON.mockResolvedValue({
     items: [
@@ -1140,7 +1177,7 @@ describe('loading the workflow catalog sooner', () => {
     mockedReadSaved.mockResolvedValue({
       kind: 'data',
       data: JSON.stringify({
-        version: 3,
+        version: 4,
         issuer: CLOUD_CONFIG.issuer,
         items: [catalogItem({ uid: 'saved' })]
       })
@@ -1167,7 +1204,7 @@ describe('loading the workflow catalog sooner', () => {
 describe('the workflow catalog saved on disk', () => {
   function savedFile(over: Record<string, unknown> = {}): string {
     return JSON.stringify({
-      version: 3,
+      version: 4,
       issuer: CLOUD_CONFIG.issuer,
       items: [catalogItem({ uid: 'saved' })],
       ...over
@@ -1260,7 +1297,7 @@ describe('the workflow catalog saved on disk', () => {
 
     await listCatalogWorkflows('en')
 
-    expect(await savedItems()).toEqual({ version: 3, issuer: CLOUD_CONFIG.issuer, items })
+    expect(await savedItems()).toEqual({ version: 4, issuer: CLOUD_CONFIG.issuer, items })
   })
 
   it('saves only what a card needs, and reads it back into the same cards in every language', async () => {
@@ -1507,6 +1544,7 @@ describe('the workflow catalog saved on disk', () => {
     ['another cloud', savedFile({ issuer: 'https://staging.example.com' })],
     ['an older format', savedFile({ version: 1 })],
     ['the format from before categories', savedFile({ version: 2 })],
+    ['the format from before local-only templates', savedFile({ version: 3 })],
     ['no items list', savedFile({ items: 'nope' })],
     ['a damaged file', '{"version":2,'],
     ['no usable workflows', savedFile({ items: [{ uid: 'broken' }] })]
