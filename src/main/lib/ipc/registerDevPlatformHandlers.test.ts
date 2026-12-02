@@ -1324,6 +1324,15 @@ describe('registerDevPlatformHandlers', () => {
     expect(mocks.openExternal).toHaveBeenCalledOnce()
   })
 
+  it('still opens the draft when the snapshot file holds no object', async () => {
+    mocks.loadSnapshot.mockResolvedValue(null)
+
+    await expect(handler('comfybuilder:promoteLocalInstance')({}, 'local-1')).resolves.toEqual({
+      ok: true
+    })
+    expect(mocks.openExternal).toHaveBeenCalledOnce()
+  })
+
   it('reports no draft when the workspace changed while the builder made it', async () => {
     mocks.createBuildDraft.mockImplementation(async () => {
       mocks.status.mockReturnValue({ signedIn: true, workspaceId: 'w9', workspaceType: 'team' })

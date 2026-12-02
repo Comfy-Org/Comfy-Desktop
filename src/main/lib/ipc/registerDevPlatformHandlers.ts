@@ -203,6 +203,12 @@ export async function signOutOfCloud(host: ComfyWindowEntry | undefined): Promis
   return SIGNED_OUT
 }
 
+function customNodeCount(snapshot: unknown): number {
+  if (!snapshot || typeof snapshot !== 'object') return 0
+  const nodes = (snapshot as { customNodes?: unknown }).customNodes
+  return Array.isArray(nodes) ? nodes.length : 0
+}
+
 export function registerDevPlatformHandlers(): void {
   const session = getCloudSession()
 
@@ -425,7 +431,7 @@ export function registerDevPlatformHandlers(): void {
         }
         mainTelemetry.emit('comfy.desktop.deploy_to_cloud.draft_created', {
           distribution_id: draft.buildId,
-          custom_node_count: Array.isArray(snapshot.customNodes) ? snapshot.customNodes.length : 0,
+          custom_node_count: customNodeCount(snapshot),
           model_count: modelList.models.length,
           models_truncated: modelList.truncated
         })

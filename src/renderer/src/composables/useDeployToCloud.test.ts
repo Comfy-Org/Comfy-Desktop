@@ -239,8 +239,8 @@ describe('Deploy to Cloud telemetry', () => {
   }
 
   it('reports opening from a build menu with a new id for each opening', () => {
-    openDeployToCloud(makeInstall())
-    openDeployToCloud(makeInstall())
+    openDeployToCloud(makeInstall({ id: 'inst-a' }))
+    openDeployToCloud(makeInstall({ id: 'inst-b' }))
 
     const opened = events('comfy.desktop.deploy_to_cloud.opened')
     expect(opened).toHaveLength(2)
@@ -264,6 +264,32 @@ describe('Deploy to Cloud telemetry', () => {
     expect(events('comfy.desktop.deploy_to_cloud.path_chosen')).toEqual([
       { deploy_session_id: secondId, path: 'copy_prompt' }
     ])
+  })
+
+  it('reports nothing new when the dialog is asked to open on the build it already shows', () => {
+    const inst = makeInstall()
+    openDeployToCloud(inst)
+    openDeployToCloud(inst)
+
+    expect(events('comfy.desktop.deploy_to_cloud.opened')).toHaveLength(1)
+    expect(events('comfy.desktop.deploy_to_cloud.dismissed')).toEqual([])
+  })
+
+  it.each([
+    ['No active workspace.', 'workspace'],
+    ['The active workspace changed. Try again.', 'workspace'],
+    ['Not signed in.', 'auth']
+  ])('buckets "%s" as %s', async (message, bucket) => {
+    apiMock.comfybuilder.promoteLocalInstance.mockResolvedValue({ ok: false, message })
+    const inst = makeInstall()
+    const { deploy } = mountDeploy()
+    openDeployToCloud(inst)
+
+    await deploy.setUpManually(inst)
+
+    expect(events('comfy.desktop.deploy_to_cloud.finished')[0]).toMatchObject({
+      error_bucket: bucket
+    })
   })
 
   it('reports opening from the build page button', async () => {

@@ -43,6 +43,13 @@ function choosePath(path: DeployToCloudPath): { visitId: string | null; startedA
   return { visitId, startedAt: performance.now() }
 }
 
+function failureBucket(failure: unknown): string {
+  const text = String(failure).toLowerCase()
+  if (text.includes('workspace')) return 'workspace'
+  if (text.includes('signed in') || text.includes('sign in')) return 'auth'
+  return toErrorBucket(failure)
+}
+
 function reportFinished(
   started: { visitId: string | null; startedAt: number },
   path: DeployToCloudPath,
@@ -54,7 +61,7 @@ function reportFinished(
     path,
     outcome,
     duration_ms: Math.round(performance.now() - started.startedAt),
-    ...(failure === undefined ? {} : { error_bucket: toErrorBucket(failure) })
+    ...(failure === undefined ? {} : { error_bucket: failureBucket(failure) })
   })
 }
 
@@ -78,6 +85,7 @@ export function openDeployToCloud(
   inst: Installation,
   entry: DeployToCloudEntry = 'build_menu'
 ): void {
+  if (deployTarget.value?.id === inst.id) return
   if (deployTarget.value) dismissDeployToCloud()
   visit = { id: newVisitId(), pathChosen: false }
   deployTarget.value = inst
