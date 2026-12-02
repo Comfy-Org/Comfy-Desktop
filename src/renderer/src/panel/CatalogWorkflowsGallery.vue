@@ -14,6 +14,7 @@ import { badgeDescriptionIds } from './appCardBadges'
 import {
   activeFilterCount,
   filterWorkflows,
+  mostUsesOf,
   sortWorkflows,
   type CardSize,
   type WorkflowFilters,
@@ -126,10 +127,12 @@ function glassPictureFor(workflow: CatalogWorkflow): string | null {
 const page = ref(1)
 const pageSize = ref(DEFAULT_PAGE_SIZE)
 
+const mostUses = computed(() => mostUsesOf(workflows.value))
 const matchingWorkflows = computed(() =>
   sortWorkflows(filterWorkflows(workflows.value, filters, query), sort, locale.value, {
     query,
-    now: openedAt
+    now: openedAt,
+    mostUses: mostUses.value
   })
 )
 const pageWorkflows = computed(() =>

@@ -200,11 +200,15 @@ export function recommendedScore(workflow: CatalogWorkflow, mostUses: number, no
   )
 }
 
+export function mostUsesOf(workflows: readonly CatalogWorkflow[]): number {
+  return Math.max(0, ...workflows.map((workflow) => workflow.uses ?? 0))
+}
+
 function byRecommended(
   workflows: readonly CatalogWorkflow[],
-  now: number
+  now: number,
+  mostUses: number
 ): (a: CatalogWorkflow, b: CatalogWorkflow) => number {
-  const mostUses = Math.max(0, ...workflows.map((workflow) => workflow.uses ?? 0))
   const scores = new Map(
     workflows.map((workflow) => [workflow.id, recommendedScore(workflow, mostUses, now)])
   )
@@ -233,9 +237,12 @@ function comparatorFor(
   sort: WorkflowSort,
   workflows: readonly CatalogWorkflow[],
   locale: string,
-  now: number
+  now: number,
+  mostUses: number | undefined
 ): (a: CatalogWorkflow, b: CatalogWorkflow) => number {
-  if (sort === 'recommended') return byRecommended(workflows, now)
+  if (sort === 'recommended') {
+    return byRecommended(workflows, now, mostUses ?? mostUsesOf(workflows))
+  }
   if (sort === 'popular') return mostUsedFirst
   if (sort === 'newest') return newestFirst
   if (sort === 'smallest') return smallestFirst
@@ -247,9 +254,13 @@ export function sortWorkflows(
   workflows: readonly CatalogWorkflow[],
   sort: WorkflowSort,
   locale: string,
-  { query = '', now = Date.now() }: { query?: string; now?: number } = {}
+  {
+    query = '',
+    now = Date.now(),
+    mostUses
+  }: { query?: string; now?: number; mostUses?: number } = {}
 ): CatalogWorkflow[] {
-  const sorted = [...workflows].sort(comparatorFor(sort, workflows, locale, now))
+  const sorted = [...workflows].sort(comparatorFor(sort, workflows, locale, now, mostUses))
   const needle = normalizedQuery(query)
   if (!needle) return sorted
   return sorted.sort(

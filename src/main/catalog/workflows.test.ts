@@ -1012,9 +1012,12 @@ describe('the workflow catalog saved on disk', () => {
 
   it('saves the catalog items once the full list has loaded', async () => {
     const items = [catalogItem({ uid: 'first' }), catalogItem({ uid: 'second' })]
-    mockedFetchJSON
-      .mockResolvedValueOnce({ items: [items[0]], has_more: true, next_cursor: 'p2' })
-      .mockResolvedValueOnce({ items: [items[1]] })
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (isTemplateIndexRequest(url)) return templateIndex([])
+      return new URL(url).searchParams.get('cursor') === 'p2'
+        ? { items: [items[1]] }
+        : { items: [items[0]], has_more: true, next_cursor: 'p2' }
+    })
 
     await listCatalogWorkflows('en')
 
@@ -1026,7 +1029,7 @@ describe('the workflow catalog saved on disk', () => {
     const fallback = catalogItem({ uid: 'fallback', data: FALLBACK_FIELDS })
     const deleted = { ...catalogItem({ uid: 'deleted' }), deleted: true }
     const disabled = { ...catalogItem({ uid: 'disabled' }), enabled: false }
-    mockedFetchJSON.mockResolvedValue({ items: [full, fallback, deleted, disabled] })
+    serveCatalog({ desktop: [full, fallback, deleted, disabled], everything: [], templates: [] })
     const english = await listCatalogWorkflows('en')
     const chinese = await listCatalogWorkflows('zh')
     const launch = [listedWorkflow('full'), listedWorkflow('fallback')]
@@ -1059,8 +1062,10 @@ describe('the workflow catalog saved on disk', () => {
   })
 
   it('leaves out items that are not catalog entries at all', async () => {
-    mockedFetchJSON.mockResolvedValue({
-      items: [catalogItem({ uid: 'kept' }), 'junk', { uid: 'x' }]
+    serveCatalog({
+      desktop: [catalogItem({ uid: 'kept' }), 'junk', { uid: 'x' }],
+      everything: [],
+      templates: []
     })
 
     await listCatalogWorkflows('en')
@@ -1099,7 +1104,7 @@ describe('the workflow catalog saved on disk', () => {
           finishFirstWrite = resolve
         })
     )
-    mockedFetchJSON.mockResolvedValue({ items: [catalogItem({ uid: 'shown' })] })
+    serveCatalog({ desktop: [catalogItem({ uid: 'shown' })], everything: [], templates: [] })
 
     await Promise.all([listCatalogWorkflows('en'), listCatalogWorkflows('zh')])
     await vi.waitFor(() => expect(mockedWriteSaved).toHaveBeenCalledOnce())
@@ -1121,9 +1126,25 @@ describe('the workflow catalog saved on disk', () => {
   it('still lists the workflows when the list cannot be saved', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     mockedWriteSaved.mockRejectedValue(new Error('disk full'))
-    mockedFetchJSON.mockResolvedValue({ items: [catalogItem({ uid: 'shown' })] })
+    serveCatalog({ desktop: [catalogItem({ uid: 'shown' })], everything: [], templates: [] })
 
     expect((await listCatalogWorkflows('en')).map(({ id }) => id)).toEqual(['shown'])
+    await vi.waitFor(() => expect(mockedWriteSaved).toHaveBeenCalled())
+    warn.mockRestore()
+  })
+
+  it('keeps the saved list when the template list cannot be read', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    serveSavedFile(savedFile())
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (isTemplateIndexRequest(url)) throw new Error('HTTP 503')
+      return { items: [catalogItem({ uid: 'shown' })] }
+    })
+
+    expect((await listCatalogWorkflows('en')).map(({ id }) => id)).toEqual(['shown'])
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(mockedWriteSaved).not.toHaveBeenCalled()
+    expect((await savedCatalogWorkflows('zh-CN'))?.map(({ id }) => id)).toEqual(['saved'])
     warn.mockRestore()
   })
 
@@ -1181,7 +1202,7 @@ describe('the workflow catalog saved on disk', () => {
   })
 
   it('reads back a list it saved this session in another language', async () => {
-    mockedFetchJSON.mockResolvedValue({ items: [catalogItem({ uid: 'loaded' })] })
+    serveCatalog({ desktop: [catalogItem({ uid: 'loaded' })], everything: [], templates: [] })
     await listCatalogWorkflows('en')
 
     expect((await savedCatalogWorkflows('zh-CN'))?.[0]?.title).toBe('放大图像并修复细节')

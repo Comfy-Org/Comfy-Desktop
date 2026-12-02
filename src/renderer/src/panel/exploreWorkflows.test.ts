@@ -4,6 +4,7 @@ import {
   activeFilterCount,
   filterWorkflows,
   modelFamily,
+  mostUsesOf,
   noWorkflowFilters,
   recommendedScore,
   sortWorkflows,
@@ -189,6 +190,25 @@ describe('Workflow order', () => {
       recommendedScore(UPSCALE, 17000, NOW) + 0.14
     )
     expect(recommendedScore(small, 17000, NOW)).toBe(recommendedScore(UPSCALE, 17000, NOW))
+  })
+
+  it('keeps the Recommended order of what a filter leaves when scored against the full list', () => {
+    const popular = workflow({ id: 'popular', makes: 'video', uses: 10000 })
+    const used = workflow({ id: 'used', makes: 'picture', uses: 1000 })
+    const curated = workflow({ id: 'curated', makes: 'picture', uses: 0, curatorRank: 1000 })
+    const everything = [popular, used, curated]
+    const pictures = filterWorkflows(
+      everything,
+      toggleFilter(noWorkflowFilters(), 'makes', 'picture'),
+      ''
+    )
+    const recommended = (list: CatalogWorkflow[], mostUses?: number) =>
+      ids(sortWorkflows(list, 'recommended', 'en', { now: NOW, mostUses }))
+
+    expect(mostUsesOf(everything)).toBe(10000)
+    expect(recommended(everything)).toEqual(['popular', 'curated', 'used'])
+    expect(recommended(pictures, mostUsesOf(everything))).toEqual(['curated', 'used'])
+    expect(recommended(pictures)).toEqual(['used', 'curated'])
   })
 
   it('sorts by uses, by date, by download size with nothing to download last, or by name', () => {
