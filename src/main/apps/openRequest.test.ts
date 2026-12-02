@@ -543,6 +543,44 @@ describe('the script that opens a run laid out the way the app author arranged i
     })
   })
 
+  it('saves the laid-out graph as the draft ComfyUI restores on reload, and leaves the tab unchanged', async () => {
+    const comfy = comfyWithNodes(['pos', 'save'])
+    const graph = comfy.app['graph'] as { serialize: () => unknown }
+    const drafts: Record<string, unknown> = { 'workflows/x.json': graph.serialize() }
+    const workflow = {
+      path: 'workflows/x.json',
+      isModified: false,
+      changeTracker: {
+        initialState: graph.serialize(),
+        activeState: graph.serialize(),
+        undoQueue: [] as unknown[],
+        reset(state: unknown) {
+          this.activeState = state
+          this.initialState = state
+        },
+        updateModified() {
+          workflow.isModified =
+            JSON.stringify(this.initialState) !== JSON.stringify(this.activeState)
+          drafts[workflow.path] = graph.serialize()
+        }
+      }
+    }
+    comfy.workflows.activeWorkflow = workflow
+
+    expect(await runInNewContext(openWorkflowScript(view({ layout: placed })), comfy.context)).toBe(
+      true
+    )
+    expect(drafts['workflows/x.json']).toEqual({
+      nodes: [
+        { id: 'pos', pos: [0, 0], size: [100, 50] },
+        { id: 'save', pos: [800, -40], size: [320, 400] }
+      ],
+      groups: [{ title: '2. Result', bounding: [780, -100, 360, 480] }]
+    })
+    expect(workflow.isModified).toBe(false)
+    expect(workflow.changeTracker.undoQueue).toEqual([])
+  })
+
   it('lays the graph out on a ComfyUI whose workflow has no change tracker', async () => {
     const comfy = comfyWithNodes(['save'])
     comfy.workflows.activeWorkflow = { path: 'workflows/x.json', changeTracker: null }

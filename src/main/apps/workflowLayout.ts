@@ -176,7 +176,8 @@ const RESET_HISTORY =
   `function resetHistory(app){var workflows=app.extensionManager&&app.extensionManager.workflow;` +
   `var tracker=workflows&&workflows.activeWorkflow&&workflows.activeWorkflow.changeTracker;` +
   `if(!tracker||typeof tracker.reset!=='function'||typeof app.graph.serialize!=='function')return;` +
-  `tracker.reset(app.graph.serialize())}`
+  `tracker.reset(app.graph.serialize());` +
+  `if(typeof tracker.updateModified==='function')tracker.updateModified()}`
 
 export const OUTPUTS_WAIT_MS = 5000
 
