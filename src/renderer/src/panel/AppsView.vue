@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { AppWindow, ListFilter, Plus, Search } from '@lucide/vue'
-import { useElementSize, useEventListener, useLocalStorage } from '@vueuse/core'
+import { AppWindow, Plus, Search } from '@lucide/vue'
+import { useEventListener, useLocalStorage } from '@vueuse/core'
 import { stillsOf } from '../../../shared/appStills'
 import Button from '@comfyorg/design-system/button/Button'
 import Skeleton from '@comfyorg/design-system/skeleton/Skeleton'
@@ -12,7 +12,7 @@ import AppRequestModal from '../components/AppRequestModal.vue'
 import BaseInput from '../components/ui/BaseInput.vue'
 import CatalogWorkflowsGallery from './CatalogWorkflowsGallery.vue'
 import ExploreLayoutOptions from './ExploreLayoutOptions.vue'
-import WorkflowBrowseColumn from './WorkflowBrowseColumn.vue'
+import WorkflowFilterBar from './WorkflowFilterBar.vue'
 import WorkflowSortMenu from './WorkflowSortMenu.vue'
 import {
   activeFilterCount,
@@ -28,7 +28,6 @@ import {
   type WorkflowFilters,
   type WorkflowSort
 } from './exploreWorkflows'
-import { useWorkflowLabels } from './useWorkflowLabels'
 import EmptyState from '../components/ui/EmptyState.vue'
 import { PAGE_SPOTLIGHT_CLASS } from '../lib/pageSpotlight'
 import { shortcutBelongsToOverlay } from '../lib/pageShortcuts'
@@ -55,7 +54,6 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const workflowLabels = useWorkflowLabels()
 
 const state = ref<LoadState>('loading')
 const apps = ref<AppCard[]>([])
@@ -69,8 +67,6 @@ const query = computed({
 const workflowsVisited = ref(false)
 const listedWorkflows = ref<CatalogWorkflow[]>([])
 const filters = ref<WorkflowFilters>(noWorkflowFilters())
-const workflowsFiltered = computed(() => activeFilterCount(filters.value) > 0)
-const browseOpen = ref(false)
 const storedSize = useLocalStorage<string>('comfy.desktop.explore.workflowSize', 'medium')
 const storedSort = useLocalStorage<string>('comfy.desktop.explore.workflowOrder', 'recommended')
 const storedBrowse = useLocalStorage<string>('comfy.desktop.explore.workflowBrowse', ALL_WORKFLOWS)
@@ -94,15 +90,14 @@ const facets = computed(() =>
     listedWorkflows.value
   )
 )
-const browseHeading = computed(() => {
-  const picked = browseList.value.find((option) => option.value === workflowBrowse.value)
-  return picked ? workflowLabels.browseOption(picked) : t('workflows.browse.all')
-})
-const shownWorkflowCount = computed(
-  () =>
-    filterWorkflows(listedWorkflows.value, filters.value, queries.workflows, workflowBrowse.value)
-      .length
+const workflowsFiltered = computed(
+  () => activeFilterCount(filters.value) > 0 || workflowBrowse.value !== ALL_WORKFLOWS
 )
+
+function clearWorkflowFilters(): void {
+  filters.value = noWorkflowFilters()
+  workflowBrowse.value = ALL_WORKFLOWS
+}
 const cardSize = computed<CardSize>({
   get: () =>
     CARD_SIZES.includes(storedSize.value as CardSize) ? (storedSize.value as CardSize) : 'medium',
@@ -121,10 +116,6 @@ const workflowSort = computed<WorkflowSort>({
 })
 const searchField = ref<HTMLElement | null>(null)
 const scroller = ref<HTMLElement | null>(null)
-const { height: scrollerHeight } = useElementSize(scroller)
-const browseColumnStyle = computed(() => ({
-  '--browse-column-height': `${Math.max(0, scrollerHeight.value)}px`
-}))
 const searchShortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ /' : 'Ctrl /'
 
 useEventListener(window, 'keydown', (event: KeyboardEvent) => {
@@ -143,7 +134,7 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
   if (tab !== 'workflows' || openApp.value || !workflowsFiltered.value) return
   if (isTyping(event.target) || shortcutBelongsToOverlay(event)) return
   event.preventDefault()
-  filters.value = noWorkflowFilters()
+  clearWorkflowFilters()
 })
 const showsSearch = computed(
   () =>
@@ -399,37 +390,29 @@ onBeforeUnmount(() => {
       <div
         class="mx-auto flex min-h-8 w-full max-w-300 shrink-0 flex-wrap items-center gap-2 px-10 py-3"
       >
-        <Button
+        <WorkflowFilterBar
           v-if="tab === 'workflows' && listedWorkflows.length > 0"
+          v-model:browse="workflowBrowse"
+          v-model:filters="filters"
+          :options="browseList"
+          :facets="facets"
+        />
+        <Button
+          v-if="tab === 'workflows' && workflowsFiltered"
           type="button"
-          variant="secondary"
-          size="unset"
-          class="h-[34px] gap-1.5 rounded-[10px] px-3 text-[13px] font-normal @4xl/apps:hidden"
-          :class="browseOpen && 'bg-accent'"
-          :aria-expanded="browseOpen"
-          data-testid="workflow-browse-toggle"
-          @click="browseOpen = !browseOpen"
+          variant="muted-textonly"
+          size="md"
+          class="text-[13px]"
+          data-testid="explore-clear-filters"
+          @click="clearWorkflowFilters"
         >
-          <ListFilter :size="14" aria-hidden="true" />
-          {{ t('workflows.filters.toggle') }}
-          <span
-            v-if="workflowsFiltered"
-            class="rounded-full bg-foreground px-1.5 text-[11px]/4 text-background tabular-nums"
-            >{{ activeFilterCount(filters) }}</span
-          >
+          {{ t('workflows.filters.clear') }}
         </Button>
         <div class="ml-auto flex min-w-0 items-center gap-2">
-          <Button
-            v-if="tab === 'workflows' && workflowsFiltered"
-            type="button"
-            variant="secondary"
-            size="unset"
-            class="h-[34px] rounded-[10px] px-3 text-[13px] font-normal"
-            data-testid="explore-clear-filters"
-            @click="filters = noWorkflowFilters()"
-          >
-            {{ t('workflows.filters.clear') }}
-          </Button>
+          <WorkflowSortMenu
+            v-if="tab === 'workflows' && listedWorkflows.length > 0"
+            v-model:sort="workflowSort"
+          />
           <div v-if="showsSearch" ref="searchField" class="w-[220px] min-w-0">
             <BaseInput
               v-model="query"
@@ -454,49 +437,21 @@ onBeforeUnmount(() => {
       <div
         v-if="workflowsVisited"
         v-show="tab === 'workflows'"
-        class="mx-auto flex w-full max-w-300 shrink-0 flex-col gap-6 px-10 pb-10 @4xl/apps:flex-row @4xl/apps:items-start"
-        :style="browseColumnStyle"
+        class="mx-auto w-full max-w-300 shrink-0 px-10 pb-10"
+        data-testid="workflows-main"
       >
-        <WorkflowBrowseColumn
-          v-if="listedWorkflows.length > 0"
-          v-model:browse="workflowBrowse"
-          v-model:filters="filters"
-          :options="browseList"
-          :facets="facets"
-          class="w-full shrink-0 @4xl/apps:sticky @4xl/apps:top-0 @4xl/apps:flex @4xl/apps:max-h-(--browse-column-height) @4xl/apps:w-52 @4xl/apps:overflow-y-auto @4xl/apps:pb-6"
-          :class="browseOpen ? 'flex' : 'hidden'"
+        <CatalogWorkflowsGallery
+          :query="queries.workflows"
+          :filters="filters"
+          :browse="workflowBrowse"
+          :sort="workflowSort"
+          :size="cardSize"
+          :scroll-element="scroller"
+          @loaded="listedWorkflows = $event"
+          @clear-filters="clearWorkflowFilters"
+          @open-workflow="emit('open-workflow', $event)"
+          @clear-search="queries.workflows = ''"
         />
-        <div class="min-w-0 flex-1" data-testid="workflows-main">
-          <div
-            v-if="listedWorkflows.length > 0"
-            class="flex min-h-[34px] items-center gap-3 pb-3"
-            data-testid="workflows-heading"
-          >
-            <h2 class="m-0 min-w-0 truncate text-[15px] font-semibold text-foreground">
-              {{ browseHeading }}
-            </h2>
-            <span
-              class="text-[13px] text-subtle-foreground tabular-nums"
-              data-testid="workflows-shown-count"
-              >{{ workflowLabels.count(shownWorkflowCount) }}</span
-            >
-            <div class="ml-auto shrink-0">
-              <WorkflowSortMenu v-model:sort="workflowSort" />
-            </div>
-          </div>
-          <CatalogWorkflowsGallery
-            :query="queries.workflows"
-            :filters="filters"
-            :browse="workflowBrowse"
-            :sort="workflowSort"
-            :size="cardSize"
-            :scroll-element="scroller"
-            @loaded="listedWorkflows = $event"
-            @clear-filters="filters = noWorkflowFilters()"
-            @open-workflow="emit('open-workflow', $event)"
-            @clear-search="queries.workflows = ''"
-          />
-        </div>
       </div>
 
       <div v-show="tab === 'apps'" class="mx-auto w-full max-w-300 shrink-0 px-10 pb-10">

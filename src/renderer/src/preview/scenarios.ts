@@ -364,11 +364,13 @@ const ALL_SCENARIOS: PreviewScenario[] = [
     id: 'explore-workflow-filters',
     needsCatalogWorkflows: true,
     title: 'Workflows, Video that runs on this computer',
-    ready: '[data-testid="workflow-filter-runsOn-local"][aria-pressed="true"]',
+    ready: '[data-testid="workflow-filter-runsOn-local"][aria-checked="true"]',
     seed: exploreSeed,
     arrange: async (stage) => {
       await openExploreWorkflows(stage)
+      await stage.click('[data-testid="workflow-browse-menu"]')
       await stage.click('[data-testid="workflow-browse-video"]')
+      await stage.click('[data-testid="workflow-filter-runsOn"]')
       await stage.click('[data-testid="workflow-filter-runsOn-local"]')
     }
   },

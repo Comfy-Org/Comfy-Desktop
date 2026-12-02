@@ -134,12 +134,7 @@
     "filters": {
       "runsOn": "Runs on",
       "model": "Model",
-      "clear": "Clear filters",
-      "showAll": "Show all {count}",
-      "fewer": "Show fewer",
-      "findModel": "Find a model",
-      "noModels": "No models match",
-      "toggle": "Filters"
+      "clear": "Clear filters"
     },
     "sort": {
       "label": "Sort by",
