@@ -11,14 +11,21 @@ export const PREVIEW_PAGE = '/preview.html'
 export async function startPreviewServer({ port = 0, open = false, watch = false } = {}) {
   const server = await createServer({
     configFile: false,
-    root: path.join(repoRoot, 'packages', 'shell-ui', 'renderer'),
+    root: path.join(repoRoot, 'node_modules', '@comfyorg', 'shell-ui', 'renderer'),
     logLevel: 'warn',
     clearScreen: false,
     plugins: [vue(), tailwindcss()],
     resolve: {
       alias: {
-        '@renderer': path.join(repoRoot, 'packages', 'shell-ui', 'renderer', 'src'),
-        '@locales': path.join(repoRoot, 'packages/shell-ui/locales')
+        '@renderer': path.join(
+          repoRoot,
+          'node_modules',
+          '@comfyorg',
+          'shell-ui',
+          'renderer',
+          'src'
+        ),
+        '@locales': path.join(repoRoot, 'node_modules/@comfyorg/shell-ui/locales')
       }
     },
     server: {

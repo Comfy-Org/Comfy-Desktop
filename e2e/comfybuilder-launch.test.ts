@@ -2,7 +2,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { test, expect } from '@playwright/test'
-import en from '../packages/shell-ui/locales/en.json'
+import en from '@comfyorg/shell-ui/locales/en.json'
 import { launchApp, type AppContext, type SeedInstallation } from './launchApp'
 import {
   clickInstallTile,

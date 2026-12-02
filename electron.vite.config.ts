@@ -1,5 +1,5 @@
 import { createRequire } from 'module'
-import { resolve } from 'path'
+import { dirname, resolve } from 'path'
 import { defineConfig } from 'electron-vite'
 import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
@@ -9,6 +9,8 @@ const { resolveDatadogReleaseVersion } = require('./scripts/datadog-release-vers
   resolveDatadogReleaseVersion: (env?: NodeJS.ProcessEnv) => string
 }
 
+const rendererRoot = dirname(require.resolve('@comfyorg/shell-ui/renderer/panel.html'))
+const localesRoot = dirname(require.resolve('@comfyorg/shell-ui/locales/en.json'))
 const HOST_CONTRACT = '@comfyorg/desktop-host-contract'
 
 process.env.VITE_DATADOG_RUM_VERSION = resolveDatadogReleaseVersion(process.env)
@@ -43,26 +45,25 @@ export default defineConfig({
     }
   },
   renderer: {
-    root: resolve(__dirname, 'packages/shell-ui/renderer'),
+    root: rendererRoot,
+    server: { fs: { allow: [rendererRoot, resolve(rendererRoot, '..'), __dirname] } },
+    optimizeDeps: { exclude: ['@comfyorg/shell-ui'] },
     build: {
       sourcemap: 'hidden',
       rollupOptions: {
         input: {
-          panel: resolve(__dirname, 'packages/shell-ui/renderer/panel.html'),
-          comfyTitleBar: resolve(__dirname, 'packages/shell-ui/renderer/comfyTitleBar.html'),
-          comfyTitlePopup: resolve(__dirname, 'packages/shell-ui/renderer/comfyTitlePopup.html'),
-          comfyTitleTooltip: resolve(
-            __dirname,
-            'packages/shell-ui/renderer/comfyTitleTooltip.html'
-          ),
-          comfySystemModal: resolve(__dirname, 'packages/shell-ui/renderer/comfySystemModal.html')
+          panel: resolve(rendererRoot, 'panel.html'),
+          comfyTitleBar: resolve(rendererRoot, 'comfyTitleBar.html'),
+          comfyTitlePopup: resolve(rendererRoot, 'comfyTitlePopup.html'),
+          comfyTitleTooltip: resolve(rendererRoot, 'comfyTitleTooltip.html'),
+          comfySystemModal: resolve(rendererRoot, 'comfySystemModal.html')
         }
       }
     },
     resolve: {
       alias: {
-        '@renderer': resolve('packages/shell-ui/renderer/src'),
-        '@locales': resolve('packages/shell-ui/locales')
+        '@renderer': resolve(rendererRoot, 'src'),
+        '@locales': localesRoot
       }
     },
     plugins: [vue(), tailwindcss()]
