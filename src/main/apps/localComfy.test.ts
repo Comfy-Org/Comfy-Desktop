@@ -332,6 +332,15 @@ describe('finding a ComfyUI on this computer for an app', () => {
     })
   })
 
+  it('says to switch workspaces when the only build is in another workspace', async () => {
+    mocks.records = [build({ workspaceId: 'team-1' })]
+
+    expect(await localState(WANT)).toEqual({
+      state: 'unsupported',
+      error: 'apps.local.noBuildsInWorkspace'
+    })
+  })
+
   it('says which ComfyUI the app needs when every build is older', async () => {
     mocks.records = [build({ version: 'v0.37.0' })]
 

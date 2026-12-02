@@ -102,11 +102,16 @@ async function buildsInSelectedWorkspace(): Promise<InstallationRecord[]> {
   return (await installations.list()).filter((inst) => isInstallationInWorkspace(inst, workspaceId))
 }
 
+function isUsable(inst: InstallationRecord): boolean {
+  return runsOnThisComputer(inst) && !isBeingChanged(inst.id)
+}
+
 export async function usableLocalBuilds(): Promise<LocalBuild[]> {
-  const usable = (await buildsInSelectedWorkspace()).filter(
-    (inst) => runsOnThisComputer(inst) && !isBeingChanged(inst.id)
-  )
-  return Promise.all(usable.map(describeBuild))
+  return Promise.all((await buildsInSelectedWorkspace()).filter(isUsable).map(describeBuild))
+}
+
+export async function usableLocalBuildsInAnyWorkspace(): Promise<LocalBuild[]> {
+  return Promise.all((await installations.list()).filter(isUsable).map(describeBuild))
 }
 
 export async function installingLocalBuilds(): Promise<LocalBuild[]> {

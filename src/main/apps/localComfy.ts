@@ -55,6 +55,7 @@ import {
   pickedBuild,
   runningPortOf,
   usableLocalBuilds,
+  usableLocalBuildsInAnyWorkspace,
   wantedVersion
 } from './localBuild'
 import type { LocalBuild, LocalChoice } from './localBuild'
@@ -278,10 +279,10 @@ function noteUse(): void {
     idleStoppable().length > 0 ? setTimeout(() => void stopIdleBuilds(), LOCAL_IDLE_STOP_MS) : null
 }
 
-function whyNoBuild(choice: Exclude<LocalChoice, { kind: 'build' }>): string {
-  return choice.kind === 'too-old'
-    ? i18n.t('apps.local.tooOld', { version: choice.wanted })
-    : i18n.t('apps.local.noBuilds')
+async function whyNoBuild(choice: Exclude<LocalChoice, { kind: 'build' }>): Promise<string> {
+  if (choice.kind === 'too-old') return i18n.t('apps.local.tooOld', { version: choice.wanted })
+  const elsewhere = (await usableLocalBuildsInAnyWorkspace()).length > 0
+  return i18n.t(elsewhere ? 'apps.local.noBuildsInWorkspace' : 'apps.local.noBuilds')
 }
 
 function stateOf(build: ChosenBuild): ComfyDesktopLocalComfy['state'] {
@@ -312,7 +313,8 @@ async function chooseTarget(page: WebContents, want: unknown): Promise<ChosenBui
   const installing = chooseInstallingBuild(await installingLocalBuilds(), wanted)
   if (installing) return rememberTarget(page, installing, true)
   const recheck = chooseLocalBuild(await usableLocalBuilds(), wanted, picked)
-  return recheck.kind === 'build' ? rememberTarget(page, recheck.build, false) : whyNoBuild(recheck)
+  if (recheck.kind === 'build') return rememberTarget(page, recheck.build, false)
+  return whyNoBuild(recheck)
 }
 
 export function pageBuildId(page: WebContents): string | null {
