@@ -19,6 +19,7 @@ import {
   trackById
 } from './tracks'
 import { readTourLink, stepQuery, withoutTourKeys } from './url'
+import { openOverview } from '../flowsOverview/overviewState'
 import type { Action, Target } from './types'
 
 const RETURN_KEY = 'comfy.design.flows.return'
@@ -484,7 +485,7 @@ export async function bootTour(): Promise<void> {
   if (!bootLink) return
   const track = trackById(bootLink.track)
   if (bootLink.index || !track) {
-    tour.index = true
+    openOverview()
     flowsHint.seen = true
     return
   }

@@ -1,0 +1,264 @@
+.flov-scrim {
+  display: grid;
+  place-items: center;
+  padding: 24px 12px;
+}
+.flov-panel {
+  display: flex;
+  width: 940px;
+  max-width: 100%;
+  max-height: calc(100vh - 48px);
+  flex-direction: column;
+  animation: tour-drop 140ms ease-out;
+}
+.flov-head {
+  padding-bottom: 6px;
+}
+.flov-body {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 18px;
+  padding: 4px 16px 16px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.flov-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.flov-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 12px;
+}
+.flov-grid.is-wide {
+  grid-template-columns: 1fr;
+}
+.flov-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+}
+.flov-card.has-areas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  align-items: start;
+  gap: 14px;
+}
+:root .proto-ui.proto-ui.proto-ui .flov-thumb {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 8;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--color-border-default);
+  border-radius: 10px;
+  background: oklch(0.965 0 0);
+  cursor: zoom-in;
+}
+.flov-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+  transition: scale 200ms ease-out;
+}
+:root .proto-ui.proto-ui.proto-ui .flov-thumb:hover {
+  border-color: var(--color-border-strong);
+}
+.flov-thumb:hover img {
+  scale: 1.02;
+}
+.flov-thumb-zoom {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border-radius: 6px;
+  background: oklch(0.2 0 0 / 0.72);
+  color: oklch(1 0 0);
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+.flov-thumb:hover .flov-thumb-zoom,
+.flov-thumb:focus-visible .flov-thumb-zoom {
+  opacity: 1;
+}
+.flov-text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.flov-title {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--color-base-foreground);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.flov-kicker {
+  margin-right: 6px;
+  color: var(--color-subtle-foreground);
+  font-weight: 500;
+}
+.flov-purpose {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--color-subtle-foreground);
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root .proto-ui.proto-ui.proto-ui .flov-figma {
+  display: inline-flex;
+  height: 22px;
+  align-items: center;
+  gap: 3px;
+  margin-top: 2px;
+  margin-left: -6px;
+  padding: 0 6px;
+  border-radius: 6px;
+  color: var(--color-muted-foreground);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+:root .proto-ui.proto-ui.proto-ui .flov-figma:hover {
+  background: var(--color-secondary-background-hover);
+  color: var(--color-base-foreground);
+}
+:root .proto-ui.proto-ui.proto-ui .flov-figma.is-bar {
+  height: 26px;
+  margin: 0;
+  padding: 0 8px;
+}
+.flov-areas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 8px 0 4px;
+}
+:root .proto-ui.proto-ui.proto-ui .flov-area {
+  display: inline-flex;
+  height: 24px;
+  align-items: center;
+  gap: 3px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--color-secondary-background);
+  color: var(--color-base-foreground);
+  font-size: 12px;
+  white-space: nowrap;
+}
+:root .proto-ui.proto-ui.proto-ui .flov-area:hover {
+  background: var(--color-secondary-background-hover);
+}
+.flov-area svg {
+  color: var(--color-subtle-foreground);
+}
+
+.flov-lightbox {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  background: oklch(0.14 0 0 / 0.9);
+  pointer-events: auto;
+  animation: tour-fade 140ms ease-out;
+}
+.flov-lightbox-bar {
+  display: flex;
+  height: 40px;
+  max-width: 100%;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px;
+  border-radius: 12px;
+}
+.flov-lightbox-title {
+  min-width: 0;
+  overflow: hidden;
+  margin-left: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.flov-lightbox-count {
+  margin: 0 4px 0 8px;
+  color: var(--color-subtle-foreground);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.flov-lightbox-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--color-border-default);
+}
+.flov-stage {
+  width: 100%;
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  border-radius: 10px;
+  overscroll-behavior: contain;
+  scrollbar-color: oklch(1 0 0 / 0.3) transparent;
+}
+.flov-stage:focus-visible {
+  outline: 2px solid oklch(1 0 0 / 0.6);
+  outline-offset: 2px;
+}
+.flov-full {
+  display: block;
+  width: 100%;
+  max-width: none;
+  height: auto;
+  border-radius: 10px;
+  cursor: zoom-in;
+  user-select: none;
+}
+.flov-stage.is-zoomed .flov-full {
+  width: 200%;
+  cursor: zoom-out;
+}
+
+@media (max-width: 640px) {
+  .flov-card.has-areas {
+    grid-template-columns: 1fr;
+  }
+  .flov-lightbox-count,
+  .flov-lightbox-sep {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .flov-panel,
+  .flov-lightbox {
+    animation: none;
+  }
+  .flov-thumb img,
+  .flov-thumb-zoom {
+    transition: none;
+  }
+}

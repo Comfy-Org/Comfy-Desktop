@@ -36,7 +36,7 @@ onBeforeUnmount(() => {
   >
     <span class="tour-hint-arrow" aria-hidden="true" />
     <p class="tour-hint-text">
-      New: <strong>Flows</strong> walks each flow from Figma, step by step, right here.
+      New: <strong>Flows</strong> shows every flow from Figma at a glance.
     </p>
     <button type="button" class="tour-icon-btn" aria-label="Dismiss hint" @click="emit('dismiss')">
       <X :size="13" />

@@ -5,7 +5,8 @@ import DropdownMenuContent from '../../ui/DropdownMenuContent.vue'
 import DropdownMenuItem from '../../ui/DropdownMenuItem.vue'
 import { tuner } from '../uiTuner'
 import { hint, inspect, lastEntry, setInspect, type EntryChoice } from './inspectState'
-import { exitTour, flowsHint, openIndex, tourOn } from '../tour/tourState'
+import { exitTour, flowsHint, tourOn } from '../tour/tourState'
+import { closeOverview, openOverview, overview } from '../flowsOverview/overviewState'
 
 const ITEMS = [
   {
@@ -25,7 +26,7 @@ const ITEMS = [
   {
     id: 'flows',
     label: 'Flows',
-    note: 'Walk each flow step by step',
+    note: 'Every flow, as in Figma',
     key: '',
     icon: Route
   }
@@ -35,7 +36,8 @@ function choose(id: EntryChoice): void {
   lastEntry.value = id
   if (id === 'flows') {
     if (tourOn.value) exitTour()
-    else openIndex()
+    else if (overview.open) closeOverview()
+    else openOverview()
   } else if (id === 'inspect') {
     tuner.open = false
     setInspect(!inspect.on)
@@ -45,7 +47,11 @@ function choose(id: EntryChoice): void {
   }
 }
 const isOn = (id: EntryChoice): boolean =>
-  id === 'inspect' ? inspect.on : id === 'flows' ? tourOn.value : tuner.open
+  id === 'inspect' ? inspect.on : id === 'flows' ? tourOn.value || overview.open : tuner.open
+
+function keepFocus(e: Event): void {
+  if (overview.open) e.preventDefault()
+}
 
 function opened(open: boolean): void {
   if (!open) return
@@ -59,7 +65,13 @@ function opened(open: boolean): void {
     <DropdownMenuTrigger as-child>
       <slot />
     </DropdownMenuTrigger>
-    <DropdownMenuContent align="end" class="w-64" aria-label="Prototype tools" data-proto-menu>
+    <DropdownMenuContent
+      align="end"
+      class="w-64"
+      aria-label="Prototype tools"
+      data-proto-menu
+      @close-auto-focus="keepFocus"
+    >
       <DropdownMenuItem
         v-for="item in ITEMS"
         :key="item.id"

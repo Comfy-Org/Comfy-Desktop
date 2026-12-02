@@ -14,6 +14,8 @@ import FlowsSteps from './FlowsSteps.vue'
 import FlowsCoach, { type CalloutSeen } from './FlowsCoach.vue'
 import FlowsHint from './FlowsHint.vue'
 import FlowsCard from './FlowsCard.vue'
+import FlowsOverview from '../flowsOverview/FlowsOverview.vue'
+import { overview } from '../flowsOverview/overviewState'
 import {
   advanceByPress,
   card,
@@ -84,6 +86,7 @@ const showHint = computed(
     inspectHintSeenAtLoad &&
     !flowsHint.seen &&
     !tourOn.value &&
+    !overview.open &&
     !inspect.on &&
     !tuner.open
 )
@@ -478,6 +481,7 @@ const isEdge = computed(() => currentTrack.value?.group === 'edge')
       </template>
       <FlowsIndex v-if="tour.index && !card.kind" />
       <FlowsCard v-if="card.kind" />
+      <FlowsOverview v-if="overview.open && !tourOn" />
       <FlowsHint v-if="showHint" @dismiss="flowsHint.seen = true" />
     </div>
   </Teleport>
