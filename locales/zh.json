@@ -384,8 +384,8 @@
     },
     "tooltip": {
       "openWithoutFiles": "添加缺失的文件后才能运行。",
-      "downloadBytes": "下载 {size}，然后在 {name} 中打开。",
-      "downloadFiles": "下载 {count} 个文件，然后在 {name} 中打开。 | 下载 {count} 个文件，然后在 {name} 中打开。"
+      "downloadBytes": "在 {name} 中打开，并在后台下载 {size}。",
+      "downloadFiles": "在 {name} 中打开，并在后台下载 {count} 个文件。 | 在 {name} 中打开，并在后台下载 {count} 个文件。"
     },
     "detail": {
       "author": "作者",

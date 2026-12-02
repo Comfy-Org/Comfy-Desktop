@@ -326,7 +326,7 @@ describe('opening a catalog workflow', () => {
     await expect.poll(tooltip).toContain("You can't run it until you add the missing files.")
 
     await userEvent.hover(dialog.get('[data-testid="catalog-workflow-action"]').element)
-    await expect.poll(tooltip).toContain('Downloads 34.0 GB, then opens in Flux Sandbox.')
+    await expect.poll(tooltip).toContain('Opens in Flux Sandbox and downloads 34.0 GB in the background.')
     dialog.unmount()
   })
 
