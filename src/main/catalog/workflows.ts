@@ -642,6 +642,7 @@ async function readSavedCatalogFile(): Promise<SavedCatalog | null> {
 }
 
 let catalogWrites: Promise<void> = Promise.resolve()
+let catalogSaves = 0
 
 async function writeSavedCatalog(contents: string): Promise<void> {
   try {
@@ -655,6 +656,7 @@ function saveCatalog(fetched: unknown[]): Promise<void> {
   const languages = shownLanguages()
   const items = fetched.flatMap((item) => savedFieldsOf(item, languages) ?? [])
   const saved = { issuer: CLOUD_CONFIG.issuer, items }
+  catalogSaves++
   savedCatalog = Promise.resolve(saved)
   const contents = JSON.stringify({ version: SAVED_CATALOG_VERSION, ...saved })
   catalogWrites = catalogWrites.then(() => writeSavedCatalog(contents))
@@ -681,9 +683,14 @@ async function fetchCatalogWorkflows(locale: string): Promise<ResolvedWorkflow[]
     .filter((item) => needsNoCustomNodes(item, templates))
     .map((item) => withTemplateFacts(item, templates))
   const workflows = uniqueWorkflows(workflowsFrom(items, locale))
-  if (workflows.length > 0 && (templates !== null || (await savedCatalogFor(locale)) === null)) {
+  if (workflows.length === 0) return workflows
+  if (templates !== null) {
     void saveCatalog(items)
+    return workflows
   }
+  const savesBefore = catalogSaves
+  const saved = await savedCatalogFor(locale)
+  if (saved === null && catalogSaves === savesBefore) void saveCatalog(items)
   return workflows
 }
 

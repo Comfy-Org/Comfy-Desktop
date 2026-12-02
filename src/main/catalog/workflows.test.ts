@@ -1165,6 +1165,52 @@ describe('the workflow catalog saved on disk', () => {
     warn.mockRestore()
   })
 
+  it('keeps a checked list saved by a language change while an unchecked load was still looking for a saved list', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    let finishRead: () => void = () => {}
+    mockedReadSaved.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishRead = () => resolve({ kind: 'absent' })
+        })
+    )
+    let templatesReadable = false
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (isTemplateIndexRequest(url)) {
+        if (!templatesReadable) throw new Error('HTTP 503')
+        return templateIndex([
+          UPSCALE_TEMPLATE,
+          { name: 'video_ltx_i2v', title: 'LTX: Image to Video', requiresCustomNodes: ['kjnodes'] }
+        ])
+      }
+      return {
+        items: [
+          catalogItem({ uid: 'native' }),
+          catalogItem({
+            uid: 'needs-nodes',
+            data: { title: 'LTX: Image to Video', template_name: 'video_ltx_i2v' }
+          })
+        ]
+      }
+    })
+
+    const englishLoad = listCatalogWorkflows('en')
+    await vi.waitFor(() => expect(mockedReadSaved).toHaveBeenCalledOnce())
+    templatesReadable = true
+    expect((await listCatalogWorkflows('zh-CN')).map(({ id }) => id)).toEqual(['native'])
+    await vi.waitFor(() => expect(mockedWriteSaved).toHaveBeenCalledOnce())
+
+    finishRead()
+    expect((await englishLoad).map(({ id }) => id)).toEqual(['native', 'needs-nodes'])
+    await new Promise((resolve) => setImmediate(resolve))
+
+    expect(mockedWriteSaved).toHaveBeenCalledOnce()
+    const saved = (await savedItems()) as { items: { uid: string }[] }
+    expect(saved.items.map(({ uid }) => uid)).toEqual(['native'])
+    expect((await savedCatalogWorkflows('en'))?.map(({ id }) => id)).toEqual(['native'])
+    warn.mockRestore()
+  })
+
   it('hands back the saved list after a restart without asking the catalog, ready to open', async () => {
     serveSavedFile(savedFile())
 
