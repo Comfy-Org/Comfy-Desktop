@@ -150,6 +150,7 @@ let page: HTMLElement
 let appPageClosed: () => void = () => {}
 let backToListAsked: (appId: string, stop: DraftClosingStop) => void = () => {}
 let appsListChanged: () => void = () => {}
+let catalogPagesArrived: (cards: CatalogWorkflow[]) => void = () => {}
 
 async function mountApps(
   apps: AppCard[] | Promise<AppCard[]> = [CUTOUT, HDR, GENJUTSU],
@@ -252,6 +253,12 @@ beforeEach(() => {
     onAppsListChanged: (listener: () => void) => {
       appsListChanged = listener
       return () => {}
+    },
+    onCatalogWorkflowsArriving: (listener: typeof catalogPagesArrived) => {
+      catalogPagesArrived = listener
+      return () => {
+        catalogPagesArrived = () => {}
+      }
     }
   }
 })
@@ -1621,6 +1628,39 @@ describe('Explore Workflows', () => {
     await flushPromises()
 
     await expect.poll(() => cardIds(wrapper).sort()).toEqual(['ltx-video', 'upscale-workflow'])
+    wrapper.unmount()
+  })
+
+  it('shows the cards of the pages loaded so far on a first load, then the whole list', async () => {
+    const fresh = deferred<CatalogWorkflow[]>()
+    listCatalogWorkflows.mockReturnValue(fresh.promise)
+    const wrapper = await mountWorkflows()
+
+    catalogPagesArrived([UPSCALE_WORKFLOW])
+    await flushPromises()
+    await expect.poll(() => cardIds(wrapper)).toEqual(['upscale-workflow'])
+    expect(lastShownCatalogWorkflows('en')).toBeNull()
+
+    fresh.resolve([UPSCALE_WORKFLOW, VIDEO_WORKFLOW])
+    await flushPromises()
+    catalogPagesArrived([UPSCALE_WORKFLOW])
+    await flushPromises()
+
+    await expect.poll(() => cardIds(wrapper).sort()).toEqual(['ltx-video', 'upscale-workflow'])
+    wrapper.unmount()
+  })
+
+  it('keeps the saved list on screen when pages arrive', async () => {
+    const fresh = deferred<CatalogWorkflow[]>()
+    savedCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW])
+    listCatalogWorkflows.mockReturnValue(fresh.promise)
+    const wrapper = await mountWorkflows()
+    await expect.poll(() => cardIds(wrapper).length).toBe(2)
+
+    catalogPagesArrived([PARTNER_WORKFLOW])
+    await flushPromises()
+
+    expect(cardIds(wrapper).sort()).toEqual(['ltx-video', 'upscale-workflow'])
     wrapper.unmount()
   })
 

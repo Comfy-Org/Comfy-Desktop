@@ -1442,6 +1442,7 @@ export interface ElectronApi {
   listHomeWorkflows(): Promise<CatalogWorkflow[]>
   listCatalogWorkflows(): Promise<CatalogWorkflow[]>
   savedCatalogWorkflows(): Promise<CatalogWorkflow[] | null>
+  onCatalogWorkflowsArriving(callback: (cards: CatalogWorkflow[]) => void): () => void
   openCatalogWorkflow(id: string): Promise<boolean>
   catalogLocalBuildVersions(): Promise<Record<string, string | null>>
   catalogWorkflowNeeds(id: string): Promise<CatalogWorkflowNeeds | null>

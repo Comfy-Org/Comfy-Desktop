@@ -612,7 +612,12 @@ async function templateIndexIfReadable(): Promise<TemplateIndex | null> {
   }
 }
 
-async function fetchCatalogItems(surface: string | null): Promise<unknown[]> {
+type PageArrived = (itemsSoFar: unknown[]) => void
+
+async function fetchCatalogItems(
+  surface: string | null,
+  pageArrived: PageArrived
+): Promise<unknown[]> {
   const items: unknown[] = []
   const seen = new Set<string>()
   let cursor: string | undefined
@@ -621,6 +626,7 @@ async function fetchCatalogItems(surface: string | null): Promise<unknown[]> {
       await fetchPage(catalogWorkflowsUrl(surface, CATALOG_PAGE_SIZE, cursor))
     )
     items.push(...page.items)
+    if (page.items.length > 0) pageArrived([...items])
     cursor = page.nextCursor ?? undefined
     if (cursor) {
       if (seen.size >= MAX_CATALOG_PAGES || seen.has(cursor)) {
@@ -691,17 +697,56 @@ async function savedCatalogFor(locale: string): Promise<ResolvedWorkflow[] | nul
   return workflows.length > 0 ? workflows : null
 }
 
-async function fetchDesktopCatalogItems(): Promise<unknown[]> {
-  const forDesktop = await fetchCatalogItems(DESKTOP_SURFACE)
-  return forDesktop.length > 0 ? forDesktop : fetchCatalogItems(null)
+async function fetchDesktopCatalogItems(pageArrived: PageArrived): Promise<unknown[]> {
+  const forDesktop = await fetchCatalogItems(DESKTOP_SURFACE, pageArrived)
+  return forDesktop.length > 0 ? forDesktop : fetchCatalogItems(null, pageArrived)
+}
+
+function listedItems(fetched: unknown[], templates: TemplateIndex | null): unknown[] {
+  return fetched
+    .filter((item) => needsNoCustomNodes(item, templates))
+    .map((item) => withTemplateFacts(item, templates))
+}
+
+type ArrivingListener = (locale: string, cards: CatalogWorkflow[]) => void
+
+const arrivingListeners = new Set<ArrivingListener>()
+
+export function onCatalogWorkflowsArriving(listener: ArrivingListener): () => void {
+  arrivingListeners.add(listener)
+  return () => arrivingListeners.delete(listener)
+}
+
+function announceArrivingPages(
+  locale: string,
+  readingTemplates: Promise<TemplateIndex | null>
+): PageArrived {
+  let nothingSaved: Promise<boolean> | null = null
+  let announced = Promise.resolve()
+  return (itemsSoFar) => {
+    announced = announced
+      .then(async () => {
+        if (arrivingListeners.size === 0) return
+        nothingSaved ??= savedCatalogFor(locale).then((saved) => saved === null)
+        if (!(await nothingSaved)) return
+        const items = listedItems(itemsSoFar, await readingTemplates)
+        const workflows = uniqueWorkflows(workflowsFrom(items, locale))
+        if (workflows.length === 0) return
+        rememberListed(workflows)
+        const cards = cardsOf(workflows)
+        for (const listener of arrivingListeners) listener(locale, cards)
+      })
+      .catch((err: unknown) => {
+        console.warn('[catalog] could not show the workflows loaded so far:', err)
+      })
+  }
 }
 
 async function fetchCatalogWorkflows(locale: string): Promise<ResolvedWorkflow[]> {
-  const fetched = await fetchDesktopCatalogItems()
-  const templates = await templateIndexIfReadable()
-  const items = fetched
-    .filter((item) => needsNoCustomNodes(item, templates))
-    .map((item) => withTemplateFacts(item, templates))
+  const readingTemplates = templateIndexIfReadable()
+  const fetched = await fetchDesktopCatalogItems(announceArrivingPages(locale, readingTemplates))
+  const templates = await readingTemplates
+  const items = listedItems(fetched, templates)
   const workflows = uniqueWorkflows(workflowsFrom(items, locale))
   if (workflows.length === 0) return workflows
   if (templates !== null) {
@@ -785,6 +830,16 @@ function workflowCache(
 const home = workflowCache(fetchHomeWorkflows)
 const catalog = workflowCache(fetchCatalogWorkflows, savedCatalogFor)
 
+let catalogWarmed = false
+
+export function warmCatalogWorkflows(locale: string): void {
+  if (catalogWarmed) return
+  catalogWarmed = true
+  catalog.cards(locale).catch((err: unknown) => {
+    console.warn('[catalog] could not load the workflow list ahead of time:', err)
+  })
+}
+
 export function listHomeWorkflows(locale: string): Promise<CatalogWorkflow[]> {
   return home.cards(locale)
 }
@@ -812,4 +867,6 @@ export function _resetCatalogWorkflowsForTest(): void {
   savedCatalog = null
   catalogWrites = Promise.resolve()
   catalogPagesForgotten = false
+  catalogWarmed = false
+  arrivingListeners.clear()
 }

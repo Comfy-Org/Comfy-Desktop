@@ -1,5 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, shallowRef, useId, useTemplateRef, watch } from 'vue'
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  reactive,
+  ref,
+  shallowRef,
+  useId,
+  useTemplateRef,
+  watch
+} from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useResizeObserver, useTimeoutFn } from '@vueuse/core'
 import { ArrowUpRight, Workflow } from '@lucide/vue'
@@ -170,8 +180,21 @@ const lastPage = computed(() =>
   Math.max(1, Math.ceil(matchingWorkflows.value.length / pageSize.value))
 )
 
+let loading = false
+let showingArrivingPages = false
+let stopArrivingPages: (() => void) | null = null
+
+function showArrivingPages(list: CatalogWorkflow[]): void {
+  if (!loading || (state.value === 'ready' && !showingArrivingPages)) return
+  showingArrivingPages = true
+  workflows.value = list
+  state.value = 'ready'
+  emit('loaded', list)
+}
+
 function showWorkflows(list: CatalogWorkflow[], shownIn: string): void {
   if (shownIn !== locale.value) return
+  showingArrivingPages = false
   rememberShownCatalogWorkflows(shownIn, list)
   if (state.value === 'ready' && sameCatalogWorkflows(workflows.value, list)) return
   workflows.value = list
@@ -184,12 +207,13 @@ async function showSavedWorkflows(): Promise<void> {
   const shownIn = locale.value
   try {
     const saved = await window.api.savedCatalogWorkflows()
-    if (saved && state.value !== 'ready') showWorkflows(saved, shownIn)
+    if (saved && (state.value !== 'ready' || showingArrivingPages)) showWorkflows(saved, shownIn)
   } catch {}
 }
 
 async function loadWorkflows(): Promise<void> {
   const shownIn = locale.value
+  loading = true
   if (state.value !== 'ready') {
     state.value = 'loading'
     skeletonsDue.value = false
@@ -200,6 +224,8 @@ async function loadWorkflows(): Promise<void> {
     showWorkflows(await window.api.listCatalogWorkflows(), shownIn)
   } catch {
     if (state.value !== 'ready' && shownIn === locale.value) state.value = 'failed'
+  } finally {
+    if (shownIn === locale.value) loading = false
   }
 }
 
@@ -207,8 +233,11 @@ watch(locale, () => void loadWorkflows())
 
 onMounted(() => {
   if (shownBefore) emit('loaded', shownBefore)
+  stopArrivingPages = window.api.onCatalogWorkflowsArriving(showArrivingPages)
   void loadWorkflows()
 })
+
+onBeforeUnmount(() => stopArrivingPages?.())
 </script>
 
 <template>

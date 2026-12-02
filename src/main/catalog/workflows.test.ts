@@ -21,7 +21,9 @@ import {
   listCatalogWorkflows,
   listedWorkflow,
   listHomeWorkflows,
-  savedCatalogWorkflows
+  onCatalogWorkflowsArriving,
+  savedCatalogWorkflows,
+  warmCatalogWorkflows
 } from './workflows'
 
 const mockedFetchJSON = vi.mocked(fetchJSON)
@@ -66,6 +68,14 @@ function catalogRequests(): string[] {
   return mockedFetchJSON.mock.calls
     .map(([url]) => url)
     .filter((url) => new URL(url).pathname === '/api/v1/catalog/items')
+}
+
+function serveCatalogPagesInTurn(...pages: unknown[]): void {
+  let next = 0
+  mockedFetchJSON.mockImplementation(async (url) => {
+    if (isTemplateIndexRequest(url)) throw new Error('HTTP 404')
+    return pages[Math.min(next++, pages.length - 1)]
+  })
 }
 
 function serveCatalog(pages: {
@@ -523,16 +533,12 @@ describe('opening an example workflow', () => {
 
 describe('the dedicated workflow catalog', () => {
   it('fetches following pages, even after an empty page, and makes their cards available to open', async () => {
-    mockedFetchJSON
-      .mockResolvedValueOnce({
-        items: [catalogItem({ uid: 'first' })],
-        has_more: true,
-        next_cursor: 'page-2'
-      })
-      .mockResolvedValueOnce({ items: [], has_more: true, next_cursor: 'page-3' })
-      .mockResolvedValueOnce({
-        items: [catalogItem({ uid: 'first' }), catalogItem({ uid: 'last' })]
-      })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    serveCatalogPagesInTurn(
+      { items: [catalogItem({ uid: 'first' })], has_more: true, next_cursor: 'page-2' },
+      { items: [], has_more: true, next_cursor: 'page-3' },
+      { items: [catalogItem({ uid: 'first' }), catalogItem({ uid: 'last' })] }
+    )
 
     expect((await listCatalogWorkflows('en')).map(({ id }) => id)).toEqual(['first', 'last'])
     expect(catalogRequests().map((url) => new URL(url).searchParams.get('cursor'))).toEqual([
@@ -541,24 +547,20 @@ describe('the dedicated workflow catalog', () => {
       'page-3'
     ])
     expect(hubUrlForListedWorkflow('last')).toBe('https://comfy.org/hub/workflows/last')
+    warn.mockRestore()
   })
 
   it('stops when the catalog hands back a cursor it already gave', async () => {
-    mockedFetchJSON
-      .mockResolvedValueOnce({
-        items: [catalogItem({ uid: 'a' })],
-        has_more: true,
-        next_cursor: 'p2'
-      })
-      .mockResolvedValueOnce({
-        items: [catalogItem({ uid: 'b' })],
-        has_more: true,
-        next_cursor: 'p3'
-      })
-      .mockResolvedValue({ items: [catalogItem({ uid: 'c' })], has_more: true, next_cursor: 'p2' })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    serveCatalogPagesInTurn(
+      { items: [catalogItem({ uid: 'a' })], has_more: true, next_cursor: 'p2' },
+      { items: [catalogItem({ uid: 'b' })], has_more: true, next_cursor: 'p3' },
+      { items: [catalogItem({ uid: 'c' })], has_more: true, next_cursor: 'p2' }
+    )
 
     await expect(listCatalogWorkflows('en')).rejects.toThrow('did not finish')
-    expect(mockedFetchJSON).toHaveBeenCalledTimes(3)
+    expect(catalogRequests()).toHaveLength(3)
+    warn.mockRestore()
   })
 
   it('lists only the workflows marked for Desktop, and leaves out ones that need custom nodes', async () => {
@@ -871,14 +873,17 @@ describe('the dedicated workflow catalog', () => {
 
   it('stops after a hundred pages when the catalog never says it is done', async () => {
     let page = 0
-    mockedFetchJSON.mockImplementation(async () => ({
-      items: [catalogItem({ uid: `w${page}` })],
-      has_more: true,
-      next_cursor: `p${++page}`
-    }))
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (isTemplateIndexRequest(url)) return templateIndex()
+      return {
+        items: [catalogItem({ uid: `w${page}` })],
+        has_more: true,
+        next_cursor: `p${++page}`
+      }
+    })
 
     await expect(listCatalogWorkflows('en')).rejects.toThrow('did not finish')
-    expect(mockedFetchJSON).toHaveBeenCalledTimes(101)
+    expect(catalogRequests()).toHaveLength(101)
   })
 
   it('retains the minimum version and exposes only supported launch routes', async () => {
@@ -971,6 +976,134 @@ it('uses a legacy workflow-version graph and its Cloud share as launch metadata'
   expect(listedWorkflow('shared-workflow')?.editorGraphUrl).toBe(
     'https://cloud.comfy.org/api/v1/catalog/media/shared-graph/version'
   )
+})
+
+describe('loading the workflow catalog sooner', () => {
+  function pageRequestsBy(cursor: string | null): number {
+    return catalogRequests().filter((url) => new URL(url).searchParams.get('cursor') === cursor)
+      .length
+  }
+
+  function servePagesWaitingOn(firstPage: Promise<void>, templates: () => Promise<unknown>): void {
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (isTemplateIndexRequest(url)) return templates()
+      if (new URL(url).searchParams.get('cursor') === 'p2') {
+        return { items: [catalogItem({ uid: 'second' })] }
+      }
+      await firstPage
+      return { items: [catalogItem({ uid: 'first' })], has_more: true, next_cursor: 'p2' }
+    })
+  }
+
+  function pageGate(): { opened: Promise<void>; open: () => void } {
+    let open: () => void = () => {}
+    const opened = new Promise<void>((resolve) => {
+      open = resolve
+    })
+    return { opened, open }
+  }
+
+  it('asks for the template list while the first catalog page is still on its way', async () => {
+    const gate = pageGate()
+    servePagesWaitingOn(gate.opened, async () => templateIndex())
+
+    const loading = listCatalogWorkflows('en')
+    await vi.waitFor(() => expect(pageRequestsBy(null)).toBe(1))
+
+    expect(mockedFetchJSON.mock.calls.some(([url]) => isTemplateIndexRequest(url))).toBe(true)
+    gate.open()
+    expect((await loading).map(({ id }) => id)).toEqual(['first', 'second'])
+  })
+
+  it('still lists the pages when the template list fails before they arrive', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const gate = pageGate()
+    servePagesWaitingOn(gate.opened, async () => {
+      throw new Error('HTTP 503')
+    })
+
+    const loading = listCatalogWorkflows('en')
+    await vi.waitFor(() => expect(warn).toHaveBeenCalled())
+    gate.open()
+
+    expect((await loading).map(({ id }) => id)).toEqual(['first', 'second'])
+    warn.mockRestore()
+  })
+
+  it('loads the list ahead of time once, and a later visit waits on that load instead of starting over', async () => {
+    const gate = pageGate()
+    servePagesWaitingOn(gate.opened, async () => templateIndex())
+
+    warmCatalogWorkflows('en')
+    warmCatalogWorkflows('en')
+    await vi.waitFor(() => expect(pageRequestsBy(null)).toBe(1))
+    const visit = listCatalogWorkflows('en')
+    gate.open()
+
+    expect((await visit).map(({ id }) => id)).toEqual(['first', 'second'])
+    expect(pageRequestsBy(null)).toBe(1)
+    expect(pageRequestsBy('p2')).toBe(1)
+  })
+
+  it('notes a failed ahead-of-time load without throwing it at anyone', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    mockedFetchJSON.mockRejectedValue(new Error('offline'))
+
+    warmCatalogWorkflows('en')
+
+    await vi.waitFor(() =>
+      expect(warn).toHaveBeenCalledWith(
+        '[catalog] could not load the workflow list ahead of time:',
+        expect.any(Error)
+      )
+    )
+    warn.mockRestore()
+  })
+
+  it('hands the cards loaded so far to listeners after each page, when nothing is saved yet', async () => {
+    servePagesWaitingOn(Promise.resolve(), async () => templateIndex())
+    const arrived: [string, string[]][] = []
+    const stop = onCatalogWorkflowsArriving((locale, cards) =>
+      arrived.push([locale, cards.map(({ id }) => id)])
+    )
+
+    await listCatalogWorkflows('en')
+    await vi.waitFor(() => expect(arrived).toHaveLength(2))
+    stop()
+
+    expect(arrived).toEqual([
+      ['en', ['first']],
+      ['en', ['first', 'second']]
+    ])
+    expect(hubUrlForListedWorkflow('first')).toBe('https://comfy.org/hub/workflows/first')
+  })
+
+  it('hands no pages to listeners when a saved list can show instead', async () => {
+    mockedReadSaved.mockResolvedValue({
+      kind: 'data',
+      data: JSON.stringify({
+        version: 3,
+        issuer: CLOUD_CONFIG.issuer,
+        items: [catalogItem({ uid: 'saved' })]
+      })
+    })
+    servePagesWaitingOn(Promise.resolve(), async () => templateIndex())
+    const arrived = vi.fn()
+    const stop = onCatalogWorkflowsArriving(arrived)
+
+    await listCatalogWorkflows('en')
+    stop()
+
+    expect(arrived).not.toHaveBeenCalled()
+  })
+
+  it('reads no saved list for arriving pages while no one is listening', async () => {
+    servePagesWaitingOn(Promise.resolve(), async () => templateIndex())
+
+    await listCatalogWorkflows('en')
+
+    expect(mockedReadSaved).not.toHaveBeenCalled()
+  })
 })
 
 describe('the workflow catalog saved on disk', () => {
@@ -1375,7 +1508,7 @@ describe('the workflow catalog saved on disk', () => {
 
   it('tries the catalog again on the next visit after falling back to the saved list', async () => {
     serveSavedFile(savedFile())
-    mockedFetchJSON.mockRejectedValueOnce(new Error('offline'))
+    mockedFetchJSON.mockRejectedValue(new Error('offline'))
     await listCatalogWorkflows('en')
 
     mockedFetchJSON.mockResolvedValue({ items: [catalogItem({ uid: 'back-online' })] })

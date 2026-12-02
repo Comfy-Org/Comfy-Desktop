@@ -436,6 +436,7 @@ function installMockApi(initial?: {
     listHomeWorkflows: vi.fn(async () => []),
     listCatalogWorkflows: vi.fn(async () => []),
     savedCatalogWorkflows: vi.fn(async () => null),
+    onCatalogWorkflowsArriving: vi.fn(() => () => {}),
     openCatalogWorkflow: vi.fn(async () => true),
     listApps: vi.fn(async () => []),
     listHiddenApps: vi.fn(async () => ({ apps: [] })),
