@@ -194,6 +194,9 @@ importers:
 
   packages/host-contract:
     dependencies:
+      '@types/semver':
+        specifier: ^7.8.0
+        version: 7.8.0
       semver:
         specifier: ^7.8.6
         version: 7.8.6
