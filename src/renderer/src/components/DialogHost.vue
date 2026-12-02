@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { LoaderCircle } from '@lucide/vue'
 import BasePrompt from './ui/BasePrompt.vue'
 import BaseActionSheet from './ui/BaseActionSheet.vue'
 import BaseAlert from './ui/BaseAlert.vue'
 import SnapshotDiffView from './SnapshotDiffView.vue'
 import { useDialogs } from '../composables/useDialogs'
+import { TID } from '../../../shared/testIds'
 
 const {
   state,
@@ -15,6 +18,8 @@ const {
   confirmSecondary,
   cancel
 } = useDialogs()
+
+const { t } = useI18n()
 
 const showPrompt = computed(() => state.open && state.kind === 'prompt')
 const showActionSheet = computed(() => state.open && state.kind === 'actionSheet')
@@ -68,7 +73,6 @@ const showConfirm = computed(() => state.open && state.kind === 'confirm')
     :button-label="state.confirm.confirmLabel"
     :tone="state.confirm.tone"
     :show-cancel="state.confirm.showCancel"
-    :cancel-label="state.confirm.cancelLabel"
     :secondary-label="state.confirm.secondaryLabel"
     :secondary-tone="state.confirm.secondaryTone"
     :show-close-icon="state.confirm.showCloseIcon"
@@ -77,7 +81,21 @@ const showConfirm = computed(() => state.open && state.kind === 'confirm')
     @secondary="confirmSecondary"
     @cancel="cancel"
   >
-    <template v-if="state.confirm.restoreDiff" #extra>
+    <template v-if="state.confirm.restoreDiffPending" #extra>
+      <p
+        :data-testid="TID.restoreDiffPending"
+        class="flex items-center gap-1.5 text-[12px] text-text-muted"
+        aria-live="polite"
+      >
+        <LoaderCircle
+          :size="12"
+          aria-hidden="true"
+          class="shrink-0 animate-spin [animation-duration:900ms] motion-reduce:animate-none"
+        />
+        {{ t('snapshots.restoreDiffChecking') }}
+      </p>
+    </template>
+    <template v-else-if="state.confirm.restoreDiff" #extra>
       <SnapshotDiffView :diff="state.confirm.restoreDiff" collapsible />
     </template>
   </BaseAlert>

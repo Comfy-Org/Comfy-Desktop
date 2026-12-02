@@ -6,11 +6,11 @@ import type {
   DraftClosingStop,
   AppPageStatus,
   AppRun,
+  CatalogWorkflow,
   ElectronApi,
   HomeTourReplayState,
   ResolvedTheme,
-  AdoptPromptRequest,
-  CatalogWorkflowDownload
+  AdoptPromptRequest
 } from '../types/ipc'
 
 export function buildElectronApi(): ElectronApi {
@@ -83,6 +83,9 @@ export function buildElectronApi(): ElectronApi {
     trackInstallation: (data) => ipcRenderer.invoke('track-installation', data),
     installInstance: (installationId, express) =>
       ipcRenderer.invoke('install-instance', installationId, express),
+    reinstallBuild: (installationId) => ipcRenderer.invoke('reinstall-build', installationId),
+    getInstallFailure: (installationId) =>
+      ipcRenderer.invoke('get-install-failure', installationId),
     updateInstallation: (installationId, data) =>
       ipcRenderer.invoke('update-installation', installationId, data),
 
@@ -129,6 +132,12 @@ export function buildElectronApi(): ElectronApi {
     trashAsset: (source, assetId) => ipcRenderer.invoke('assets:trash', source, assetId),
     listHomeWorkflows: () => ipcRenderer.invoke('catalog:list-home-workflows'),
     listCatalogWorkflows: () => ipcRenderer.invoke('catalog:list-workflows'),
+    savedCatalogWorkflows: () => ipcRenderer.invoke('catalog:saved-workflows'),
+    onCatalogWorkflowsArriving: (callback) => {
+      const handler = (_event: IpcRendererEvent, cards: CatalogWorkflow[]): void => callback(cards)
+      ipcRenderer.on('catalog:workflows-arriving', handler)
+      return () => ipcRenderer.removeListener('catalog:workflows-arriving', handler)
+    },
     openCatalogWorkflow: (id) => ipcRenderer.invoke('catalog:open-workflow', id),
     listRecentWorkflows: (buildIds, workspaceId) =>
       ipcRenderer.invoke('workflows:list-recent', buildIds, workspaceId),
@@ -138,16 +147,10 @@ export function buildElectronApi(): ElectronApi {
     catalogWorkflowNeeds: (id) => ipcRenderer.invoke('catalog:workflow-needs', id),
     launchCatalogWorkflow: (id, target, workspaceId, options) =>
       ipcRenderer.invoke('catalog:launch-workflow', id, target, workspaceId, options),
-    cancelCatalogWorkflowDownload: (id, build) =>
-      ipcRenderer.invoke('catalog:cancel-workflow-download', id, build),
-    onCatalogWorkflowDownload: (callback) => {
-      const handler = (_event: unknown, progress: CatalogWorkflowDownload): void =>
-        callback(progress)
-      ipcRenderer.on('catalog:workflow-download', handler)
-      return () => ipcRenderer.removeListener('catalog:workflow-download', handler)
-    },
     listApps: () => ipcRenderer.invoke('apps:list'),
     listHiddenApps: () => ipcRenderer.invoke('apps:list-hidden'),
+    openHiddenAppDraft: (appId) => ipcRenderer.invoke('apps:open-hidden-draft', appId),
+    openHiddenAppHubPage: (appId) => ipcRenderer.invoke('apps:open-hidden-hub-page', appId),
     showAppPage: (appId, placement) => ipcRenderer.invoke('apps:show-page', appId, placement),
     captureAppPage: () => ipcRenderer.invoke('apps:capture-page'),
     getAppRuns: () => ipcRenderer.invoke('apps:get-runs'),
@@ -255,15 +258,6 @@ export function buildElectronApi(): ElectronApi {
     releaseAttachHostPreview: () => ipcRenderer.invoke('release-attach-host-preview'),
     getRunningInstances: () => ipcRenderer.invoke('get-running-instances'),
     getLaunchingInstances: () => ipcRenderer.invoke('get-launching-instances'),
-    getAutoStartReady: () => ipcRenderer.invoke('get-auto-start-ready'),
-    dismissAutoStartReady: (installationId) =>
-      ipcRenderer.invoke('dismiss-auto-start-ready', installationId),
-    onAutoStartReadyChanged: (callback) => {
-      const handler = (_event: IpcRendererEvent, data: unknown) =>
-        callback(data as Parameters<typeof callback>[0])
-      ipcRenderer.on('auto-start-ready-changed', handler)
-      return () => ipcRenderer.removeListener('auto-start-ready-changed', handler)
-    },
     getStoppingInstances: () => ipcRenderer.invoke('get-stopping-instances'),
     getActiveOperations: () => ipcRenderer.invoke('get-active-operations'),
     getLastCrashError: (installationId: string) =>
@@ -365,7 +359,10 @@ export function buildElectronApi(): ElectronApi {
         ipcRenderer.invoke('comfybuilder:openSettingsPage', page, workspaceId),
       installBuild: (request) => ipcRenderer.invoke('comfybuilder:installBuild', request),
       promoteLocalInstance: (installationId) =>
-        ipcRenderer.invoke('comfybuilder:promoteLocalInstance', installationId)
+        ipcRenderer.invoke('comfybuilder:promoteLocalInstance', installationId),
+      openAgentApp: (app, prompt) => ipcRenderer.invoke('comfybuilder:openAgentApp', app, prompt),
+      prepareDeployHandoff: (installationId) =>
+        ipcRenderer.invoke('comfybuilder:prepareDeployHandoff', installationId)
     },
 
     listModelDownloads: () => ipcRenderer.invoke('model-download-list'),

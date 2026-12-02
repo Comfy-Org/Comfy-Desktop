@@ -3,13 +3,17 @@ import { userEvent } from 'vitest/browser'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
+import { defineComponent, h } from 'vue'
 import HomeView from './HomeView.vue'
 import { HOME_BUILD_TONES } from './home/homeBuild'
+import { provideBuildLogs } from '../composables/useBuildProgress'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
 import { useProgressStore } from '../stores/progressStore'
 import { useAuthStore } from '../stores/authStore'
 import { useSessionStore } from '../stores/sessionStore'
 import type { AppCard, Installation, RecentWorkflow, RecentWorkflowOpen } from '../types/ipc'
+
+vi.mock('../../../shared/catalogWorkflows', () => ({ catalogWorkflowsEnabled: () => true }))
 
 const listApps = vi.fn<() => Promise<AppCard[]>>()
 const getInstallations = vi.fn<() => Promise<Installation[]>>()
@@ -31,7 +35,8 @@ function build(over: Partial<Installation> & { id: string; name: string }): Inst
   return { sourceLabel: 'Standalone', sourceCategory: 'local', status: 'installed', ...over }
 }
 
-const UPSCALE_PICTURE = 'https://comfy.org/apps-media/upscale/v1'
+const UPSCALE_PICTURE =
+  'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
 const UPSCALE: AppCard = {
   id: 'upscale',
   title: 'Upscale and restore detail',
@@ -83,6 +88,7 @@ beforeEach(() => {
     listApps,
     listRecentWorkflows,
     openRecentWorkflow,
+    listHomeWorkflows: vi.fn().mockResolvedValue([]),
     getInstallations,
     onInstallationsChanged: vi.fn(() => () => {}),
     onInstallationsVersionsUpdated: vi.fn(() => () => {}),
@@ -112,86 +118,38 @@ async function openHome() {
   return wrapper
 }
 
-function arc(wrapper: VueWrapper): string[] {
-  return wrapper
-    .findAll('[data-testid="home-carousel-card"]:not([aria-hidden="true"])')
-    .map((card) => ({
-      offset: Number(card.attributes('data-arc-offset')),
-      text: card.get('[data-testid="home-carousel-name"]').text()
-    }))
-    .sort((left, right) => left.offset - right.offset)
-    .map((card) => `${card.offset}:${card.text}`)
+function appCards(wrapper: VueWrapper) {
+  return wrapper.findAll('[data-testid="home-apps"] [data-testid="home-row-card"]')
 }
 
-function cardAt(wrapper: VueWrapper, offset: number) {
-  return wrapper.get(`[data-testid="home-carousel-card"][data-arc-offset="${offset}"]`)
-}
-
-function pressCarouselAt(wrapper: VueWrapper, clientX: number): void {
-  wrapper
-    .get('[data-testid="home-carousel"]')
-    .element.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX, bubbles: true }))
-}
-
-async function openBuildMenu(wrapper: VueWrapper): Promise<void> {
-  await wrapper.get('[data-testid="home-open-build-menu"]').trigger('keydown', { key: 'ArrowDown' })
-  await flushPromises()
-}
-
-function buildOptions(): HTMLElement[] {
-  return [...document.querySelectorAll<HTMLElement>('[data-testid="home-open-build-option"]')]
-}
-
-describe('Home carousel', () => {
-  it('puts the first app in front with its neighbours on either side', async () => {
+describe('Home Apps row', () => {
+  it('shows every app in the row, in the order the website lists them', async () => {
     listApps.mockResolvedValue(SEVEN_APPS)
     const wrapper = await openHome()
 
-    expect(arc(wrapper)).toEqual(['-2:App 5', '-1:App 6', '0:App 0', '1:App 1', '2:App 2'])
+    expect(appCards(wrapper).map((card) => card.text())).toEqual(
+      SEVEN_APPS.map((entry) => entry.title)
+    )
   })
 
-  it('brings a side card to the front when it is clicked, without opening it', async () => {
+  it('keeps every card in reach of the keyboard', async () => {
     listApps.mockResolvedValue(SEVEN_APPS)
     const wrapper = await openHome()
 
-    await cardAt(wrapper, 1).trigger('click')
-
-    expect(cardAt(wrapper, 0).text()).toContain('App 1')
-    expect(wrapper.emitted('open-app')).toBeUndefined()
+    expect(appCards(wrapper).map((card) => card.attributes('tabindex'))).toEqual(
+      SEVEN_APPS.map(() => undefined)
+    )
+    expect(appCards(wrapper).map((card) => card.attributes('aria-hidden'))).toEqual(
+      SEVEN_APPS.map(() => undefined)
+    )
   })
 
-  it('slides a card two places away to the front as the same card, with the next ones already waiting off stage', async () => {
-    listApps.mockResolvedValue(SEVEN_APPS)
-    const wrapper = await openHome()
-    const twoAway = cardAt(wrapper, 2).element
-    const waitingOffStage = cardAt(wrapper, 3)
-    expect(waitingOffStage.text()).toBe('App 3')
-    expect(waitingOffStage.attributes('aria-hidden')).toBe('true')
-
-    await cardAt(wrapper, 2).trigger('click')
-
-    expect(cardAt(wrapper, 0).element).toBe(twoAway)
-    expect(cardAt(wrapper, 1).element).toBe(waitingOffStage.element)
-    expect(arc(wrapper)).toEqual(['-2:App 0', '-1:App 1', '0:App 2', '1:App 3', '2:App 4'])
-    expect(wrapper.emitted('open-app')).toBeUndefined()
-  })
-
-  it('keeps cards that are off stage out of reach of the keyboard and screen readers', async () => {
-    listApps.mockResolvedValue(SEVEN_APPS)
-    const wrapper = await openHome()
-
-    const offStage = wrapper.findAll('[data-testid="home-carousel-card"][aria-hidden="true"]')
-
-    expect(offStage.map((card) => card.text())).toEqual(['App 3', 'App 4'])
-    expect(offStage.map((card) => card.attributes('tabindex'))).toEqual(['-1', '-1'])
-  })
-
-  it('loads every picture up front and fades each in once it has loaded', async () => {
+  it('shows a still picture on each card and fades each in once it has loaded', async () => {
     listApps.mockResolvedValue(
       SEVEN_APPS.map((entry) => pictured(entry, `https://comfy.org/apps-media/${entry.id}/v1`))
     )
     const wrapper = await openHome()
-    const pictures = wrapper.findAll('[data-testid="home-carousel-card"] img')
+    const pictures = wrapper.findAll('[data-testid="home-apps"] [data-testid="home-row-card"] img')
 
     expect(pictures).toHaveLength(7)
     expect(pictures[4]!.attributes('data-loaded')).toBe('false')
@@ -202,168 +160,26 @@ describe('Home carousel', () => {
     expect(pictures[5]!.attributes('data-loaded')).toBe('false')
   })
 
-  it('opens the app in front when it is clicked', async () => {
+  it('opens the app that is clicked, wherever it sits in the row', async () => {
     listApps.mockResolvedValue(SEVEN_APPS)
     const wrapper = await openHome()
-    await cardAt(wrapper, -1).trigger('click')
 
-    await cardAt(wrapper, 0).trigger('click')
+    await appCards(wrapper)[6]!.trigger('click')
 
     expect(wrapper.emitted('open-app')).toEqual([[SEVEN_APPS[6]]])
   })
 
-  it('turns the carousel with the arrow keys', async () => {
+  it('shows the open arrow on hover of a card, and opens that app from it', async () => {
     listApps.mockResolvedValue(SEVEN_APPS)
     const wrapper = await openHome()
-    const carousel = wrapper.get('[data-testid="home-carousel"]')
+    const arrow = appCards(wrapper)[1]!.get('[data-testid="home-row-cta"]')
 
-    await carousel.trigger('keydown', { key: 'ArrowRight' })
-    await carousel.trigger('keydown', { key: 'ArrowRight' })
-    expect(cardAt(wrapper, 0).text()).toContain('App 2')
+    expect(arrow.classes()).toContain('group-hover/card:opacity-100')
+    expect(arrow.attributes('aria-hidden')).toBe('true')
 
-    await carousel.trigger('keydown', { key: 'ArrowLeft' })
-    expect(cardAt(wrapper, 0).text()).toContain('App 1')
-  })
+    await arrow.trigger('click')
 
-  it('turns the carousel with the previous and next arrows', async () => {
-    listApps.mockResolvedValue(SEVEN_APPS)
-    const wrapper = await openHome()
-    const next = wrapper.get('[data-testid="home-carousel-next"]')
-    const previous = wrapper.get('[data-testid="home-carousel-previous"]')
-
-    await next.trigger('click')
-    await next.trigger('click')
-    expect(cardAt(wrapper, 0).text()).toContain('App 2')
-
-    await previous.trigger('click')
-    await previous.trigger('click')
-    await previous.trigger('click')
-    expect(cardAt(wrapper, 0).text()).toContain('App 6')
-    expect(wrapper.emitted('open-app')).toBeUndefined()
-  })
-
-  it('stops the arrows at the ends of a short list and leaves them out for a single card', async () => {
-    listApps.mockResolvedValue([UPSCALE, TALK])
-    const wrapper = await openHome()
-    const next = wrapper.get('[data-testid="home-carousel-next"]')
-    const previous = wrapper.get('[data-testid="home-carousel-previous"]')
-
-    expect(previous.attributes('disabled')).toBeDefined()
-    expect(next.attributes('disabled')).toBeUndefined()
-
-    await next.trigger('click')
-    expect(cardAt(wrapper, 0).text()).toContain('Make your character talk')
-    expect(next.attributes('disabled')).toBeDefined()
-    expect(previous.attributes('disabled')).toBeUndefined()
-
-    listApps.mockResolvedValue([UPSCALE])
-    const single = await openHome()
-    expect(single.find('[data-testid="home-carousel-next"]').exists()).toBe(false)
-    expect(single.find('[data-testid="home-carousel-previous"]').exists()).toBe(false)
-  })
-
-  it('keeps keyboard focus on an arrow when the one in use reaches the end of a short list', async () => {
-    listApps.mockResolvedValue([UPSCALE, TALK])
-    const wrapper = await openHome()
-    const next = wrapper.get<HTMLButtonElement>('[data-testid="home-carousel-next"]')
-    const previous = wrapper.get<HTMLButtonElement>('[data-testid="home-carousel-previous"]')
-
-    next.element.focus()
-    await next.trigger('click')
-    await flushPromises()
-
-    expect(next.element.disabled).toBe(true)
-    expect(document.activeElement).toBe(previous.element)
-  })
-
-  it('turns with the arrow keys from an arrow button and moves card focus to the new front card', async () => {
-    listApps.mockResolvedValue(SEVEN_APPS)
-    const wrapper = await openHome()
-
-    const next = wrapper.get('[data-testid="home-carousel-next"]')
-    await next.trigger('keydown', { key: 'ArrowRight' })
-    expect(cardAt(wrapper, 0).text()).toContain('App 1')
-
-    const front = cardAt(wrapper, 0).element as HTMLButtonElement
-    front.focus()
-    await cardAt(wrapper, 0).trigger('keydown', { key: 'ArrowRight' })
-    await flushPromises()
-
-    expect(cardAt(wrapper, 0).text()).toContain('App 2')
-    expect(document.activeElement).toBe(cardAt(wrapper, 0).element)
-  })
-
-  it('shows the open arrow on hover of the front card only, and opens that app from it', async () => {
-    listApps.mockResolvedValue(SEVEN_APPS)
-    const wrapper = await openHome()
-    const front = cardAt(wrapper, 0).get('[data-testid="home-carousel-cta"]')
-    const side = cardAt(wrapper, 1).get('[data-testid="home-carousel-cta"]')
-
-    expect(front.classes()).toContain('group-hover/card:opacity-100')
-    expect(side.classes()).not.toContain('group-hover/card:opacity-100')
-    expect(front.attributes('aria-hidden')).toBe('true')
-
-    await front.trigger('click')
-
-    expect(wrapper.emitted('open-app')).toEqual([[SEVEN_APPS[0]]])
-  })
-
-  it('turns the carousel when it is dragged, and does not open the card the drag ends on', async () => {
-    listApps.mockResolvedValue(SEVEN_APPS)
-    const wrapper = await openHome()
-
-    pressCarouselAt(wrapper, 600)
-    window.dispatchEvent(new PointerEvent('pointermove', { clientX: 290 }))
-    await flushPromises()
-
-    expect(cardAt(wrapper, 0).text()).toContain('App 2')
-
-    window.dispatchEvent(new PointerEvent('pointerup', { clientX: 290 }))
-    await cardAt(wrapper, 0).trigger('click')
-
-    expect(wrapper.emitted('open-app')).toBeUndefined()
-
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    await cardAt(wrapper, 0).trigger('click')
-
-    expect(wrapper.emitted('open-app')).toEqual([[SEVEN_APPS[2]]])
-  })
-
-  it('drags back the other way to earlier cards', async () => {
-    listApps.mockResolvedValue(SEVEN_APPS)
-    const wrapper = await openHome()
-
-    pressCarouselAt(wrapper, 600)
-    window.dispatchEvent(new PointerEvent('pointermove', { clientX: 760 }))
-    await flushPromises()
-
-    expect(cardAt(wrapper, 0).text()).toContain('App 6')
-    window.dispatchEvent(new PointerEvent('pointerup'))
-  })
-
-  it('still opens the front card after a press that does not move', async () => {
-    listApps.mockResolvedValue(SEVEN_APPS)
-    const wrapper = await openHome()
-
-    pressCarouselAt(wrapper, 600)
-    window.dispatchEvent(new PointerEvent('pointerup', { clientX: 601 }))
-    await cardAt(wrapper, 0).trigger('click')
-
-    expect(wrapper.emitted('open-app')).toEqual([[SEVEN_APPS[0]]])
-  })
-
-  it('shows a short list once, without repeating cards around the arc', async () => {
-    listApps.mockResolvedValue([UPSCALE, TALK])
-    const wrapper = await openHome()
-
-    expect(arc(wrapper)).toEqual([
-      '0:Upscale and restore detailEnlarge an image and restore fine detail.',
-      '1:Make your character talk'
-    ])
-
-    await wrapper.get('[data-testid="home-carousel"]').trigger('keydown', { key: 'ArrowLeft' })
-
-    expect(cardAt(wrapper, 0).text()).toContain('Upscale and restore detail')
+    expect(wrapper.emitted('open-app')).toEqual([[SEVEN_APPS[1]]])
   })
 
   it('shows the picture when reduced motion is preferred', async () => {
@@ -376,20 +192,16 @@ describe('Home carousel', () => {
     listApps.mockResolvedValue([UPSCALE])
     const wrapper = await openHome()
 
-    expect(cardAt(wrapper, 0).get('img').attributes('src')).toBe(UPSCALE_PICTURE)
+    expect(appCards(wrapper)[0]!.get('img').attributes('src')).toBe(UPSCALE_PICTURE)
   })
 
   it('shows the picture on a card and a plain card when there is none', async () => {
     listApps.mockResolvedValue([UPSCALE, TALK])
     const wrapper = await openHome()
 
-    expect(cardAt(wrapper, 0).get('img').attributes('src')).toBe(UPSCALE_PICTURE)
-    expect(cardAt(wrapper, 1).find('img').exists()).toBe(false)
-
-    await cardAt(wrapper, 0).get('img').trigger('error')
-
-    expect(cardAt(wrapper, 0).find('img').exists()).toBe(false)
-    expect(cardAt(wrapper, 0).text()).toContain('Upscale and restore detail')
+    expect(appCards(wrapper)[0]!.get('img').attributes('src')).toBe(UPSCALE_PICTURE)
+    expect(appCards(wrapper)[1]!.find('img').exists()).toBe(false)
+    expect(appCards(wrapper)[0]!.text()).toContain('Upscale and restore detail')
   })
 })
 
@@ -589,7 +401,7 @@ describe('Home builds', () => {
       }
     ]
   ])(
-    "opens the build's Update tab from Update available with %s, without starting the build",
+    'opens the build page from Update available with %s, without starting the build',
     async (_how, activate) => {
       const openInstancePicker = vi.fn()
       Object.assign(window.api, { openInstancePicker })
@@ -598,17 +410,14 @@ describe('Home builds', () => {
 
       const link = wrapper.get<HTMLButtonElement>('[data-testid="build-update-open"]')
       expect(link.attributes('type')).toBe('button')
-      expect(link.attributes('aria-label')).toBe('Update available: open Update for My Local 1')
+      expect(link.attributes('aria-label')).toBe('Update available: open My Local 1')
       expect(link.text()).toBe('Update available')
       expect(link.find('svg').exists()).toBe(false)
       await activate(link.element)
       await flushPromises()
 
-      expect(openInstancePicker).toHaveBeenCalledExactlyOnceWith({
-        installationId: NEWEST.id,
-        initialTab: 'update',
-        autoAction: null
-      })
+      expect(wrapper.emitted('open-build')).toEqual([[expect.objectContaining({ id: NEWEST.id })]])
+      expect(openInstancePicker).not.toHaveBeenCalled()
       expect(wrapper.emitted('pick')).toBeUndefined()
     }
   )
@@ -630,6 +439,35 @@ describe('Home builds', () => {
     })
     await flushPromises()
 
+    expect(wrapper.find('[data-testid="build-update-open"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="build-update-note"]').exists()).toBe(false)
+  })
+
+  it('hides Update available while the build is still installing', async () => {
+    Object.assign(window.api, {
+      onInstallProgress: vi.fn(() => () => {}),
+      onComfyOutput: vi.fn(() => () => {})
+    })
+    getInstallations.mockResolvedValue([
+      {
+        ...NEWEST,
+        status: 'installing',
+        version: 'v0.42.1',
+        statusTag: { style: 'update', label: 'Update available: v0.46.3' }
+      }
+    ])
+    const wrapper = await openHome()
+
+    useProgressStore().startOperation({
+      installationId: NEWEST.id,
+      title: 'Installing',
+      opKind: 'install',
+      apiCall: () => new Promise(() => {})
+    })
+    await flushPromises()
+
+    const card = wrapper.get(`[data-testid="home-build-installing"][data-build-id="${NEWEST.id}"]`)
+    expect(card.get('[data-testid="home-build-detail"]').text()).toBe('v0.42.1')
     expect(wrapper.find('[data-testid="build-update-open"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="build-update-note"]').exists()).toBe(false)
   })
@@ -687,7 +525,7 @@ describe('Home builds', () => {
     expect(wrapper.get('[data-testid="home-build-status"]').text()).toBe('No setup needed')
   })
 
-  it("lists only the builds of the workspace picked in the sidebar, and opens that workspace's latest", async () => {
+  it('lists only the builds of the workspace picked in the sidebar', async () => {
     const teamBuild = build({
       id: 'team-build',
       name: 'Studio pipeline',
@@ -705,10 +543,6 @@ describe('Home builds', () => {
     await flushPromises()
 
     expect(names()).toEqual(['Studio pipeline'])
-
-    await wrapper.get('[data-testid="home-open-comfyui"]').trigger('click')
-
-    expect(wrapper.emitted('pick')).toEqual([[teamBuild]])
   })
 
   it('opens the build that is clicked', async () => {
@@ -739,177 +573,6 @@ describe('Home builds', () => {
     expect(names()).toEqual(['Comfy Cloud', 'Flux Sandbox'])
   })
 
-  it('opens the most recently used build from Open ComfyUI', async () => {
-    getInstallations.mockResolvedValue([OLDEST, NEWEST, CLOUD])
-    const wrapper = await openHome()
-
-    await wrapper.get('[data-testid="home-open-comfyui"]').trigger('click')
-
-    expect(wrapper.emitted('pick')).toEqual([[NEWEST]])
-  })
-
-  it('shows which build Open ComfyUI opens', async () => {
-    getInstallations.mockResolvedValue([OLDEST, NEWEST])
-    const wrapper = await openHome()
-
-    expect(wrapper.get('[data-testid="home-open-comfyui-build"]').text()).toBe('My Local 1')
-  })
-
-  it('marks Open ComfyUI with the kind of build it opens', async () => {
-    getInstallations.mockResolvedValue([CLOUD, OLDEST])
-    const wrapper = await openHome()
-
-    expect(
-      (wrapper.get('[data-testid="home-open-comfyui-icon"]').element as SVGElement).dataset.kind
-    ).toBe('cloud')
-  })
-
-  it('hides the Open ComfyUI tooltip while the build menu is open', async () => {
-    getInstallations.mockResolvedValue([OLDEST, NEWEST])
-    const wrapper = await openHome()
-    wrapper
-      .get('[data-testid="home-open-build"] .tooltip-wrap')
-      .element.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse', buttons: 0 }))
-    await vi.waitFor(() =>
-      expect(document.querySelector('.tooltip-bubble')?.textContent).toContain(
-        `Opens in ${NEWEST.name}`
-      )
-    )
-
-    await openBuildMenu(wrapper)
-
-    await vi.waitFor(() => expect(document.querySelector('.tooltip-bubble')).toBeNull())
-  })
-
-  it('lists every build of the workspace in the Open ComfyUI menu, with a dot on each open build, Comfy Cloud too', async () => {
-    getInstallations.mockResolvedValue([OLDEST, CLOUD, RUNNING, NEWEST])
-    const wrapper = await openHome()
-    for (const open of [RUNNING, CLOUD]) {
-      useSessionStore().runningInstances.set(open.id, {
-        installationId: open.id,
-        installationName: open.name,
-        mode: 'window'
-      })
-    }
-    await openBuildMenu(wrapper)
-
-    expect(buildOptions().map((option) => option.textContent?.trim())).toEqual([
-      'My Local 1',
-      'Video Lab',
-      'Comfy Cloud',
-      'Flux Sandbox'
-    ])
-    expect(buildOptions().map((option) => option.getAttribute('aria-checked'))).toEqual([
-      'true',
-      'false',
-      'false',
-      'false'
-    ])
-    expect(
-      buildOptions().map(
-        (option) =>
-          option
-            .querySelector('[data-testid="home-open-build-status-dot"]')
-            ?.getAttribute('data-tone') ?? null
-      )
-    ).toEqual([null, 'live', 'live', null])
-  })
-
-  it('marks a broken build red and keeps it from opening, with the reason on hover', async () => {
-    const BROKEN = build({
-      id: 'broken',
-      name: 'Broken Build',
-      statusTag: { style: 'danger', label: 'Install failed' }
-    })
-    getInstallations.mockResolvedValue([OLDEST, BROKEN])
-    const wrapper = await openHome()
-    await openBuildMenu(wrapper)
-
-    const broken = buildOptions()[1]!
-    expect(
-      broken.querySelector('[data-testid="home-open-build-status-dot"]')?.getAttribute('data-tone')
-    ).toBe('danger')
-    expect(broken.hasAttribute('data-disabled')).toBe(true)
-
-    broken.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
-    await flushPromises()
-    expect(wrapper.emitted('pick')).toBeUndefined()
-
-    broken
-      .closest('.tooltip-wrap')!
-      .dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse', buttons: 0 }))
-    await vi.waitFor(() =>
-      expect(document.querySelector('.tooltip-bubble')?.textContent).toContain('Install failed')
-    )
-  })
-
-  it('marks a build that did not start red, and still lets you open it', async () => {
-    getInstallations.mockResolvedValue([OLDEST, NEWEST])
-    const wrapper = await openHome()
-    useSessionStore().errorInstances.set(OLDEST.id, { installationName: OLDEST.name })
-    await openBuildMenu(wrapper)
-
-    const failed = buildOptions()[1]!
-    expect(
-      failed.querySelector('[data-testid="home-open-build-status-dot"]')?.getAttribute('data-tone')
-    ).toBe('danger')
-    failed.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
-    await flushPromises()
-    expect(wrapper.get('[data-testid="home-open-comfyui-build"]').text()).toBe(OLDEST.name)
-
-    await wrapper.get('[data-testid="home-open-comfyui"]').trigger('click')
-    expect(wrapper.emitted('pick')).toEqual([[OLDEST]])
-  })
-
-  it('aims Open ComfyUI at the build picked in the menu without opening it', async () => {
-    getInstallations.mockResolvedValue([OLDEST, NEWEST, CLOUD])
-    const wrapper = await openHome()
-    await openBuildMenu(wrapper)
-
-    buildOptions()[1]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
-    await flushPromises()
-
-    expect(wrapper.emitted('pick')).toBeUndefined()
-    expect(wrapper.get('[data-testid="home-open-comfyui-build"]').text()).toBe(CLOUD.name)
-    expect(
-      (wrapper.get('[data-testid="home-open-comfyui-icon"]').element as SVGElement).dataset.kind
-    ).toBe('cloud')
-
-    await wrapper.get('[data-testid="home-open-comfyui"]').trigger('click')
-
-    expect(wrapper.emitted('pick')).toEqual([[CLOUD]])
-  })
-
-  it('fills the picked build in the menu, with no check mark', async () => {
-    getInstallations.mockResolvedValue([OLDEST, NEWEST, CLOUD])
-    const wrapper = await openHome()
-    await openBuildMenu(wrapper)
-    buildOptions()[2]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
-    await flushPromises()
-
-    await openBuildMenu(wrapper)
-
-    expect(buildOptions().map((option) => option.getAttribute('aria-checked'))).toEqual([
-      'false',
-      'false',
-      'true'
-    ])
-    expect(buildOptions()[2]!.className).toContain('data-[state=checked]:bg-muted')
-    expect(document.querySelector('[data-testid="menu-radio-item-check"]')).toBeNull()
-  })
-
-  it('leaves the build menu out with one build, keeping the icon and no arrow', async () => {
-    getInstallations.mockResolvedValue([OLDEST])
-    const wrapper = await openHome()
-
-    expect(wrapper.get('[data-testid="home-open-comfyui-build"]').text()).toBe('Flux Sandbox')
-    expect(wrapper.find('[data-testid="home-open-build-menu"]').exists()).toBe(false)
-    expect(
-      (wrapper.get('[data-testid="home-open-comfyui-icon"]').element as SVGElement).dataset.kind
-    ).toBe('local')
-    expect(wrapper.get('[data-testid="home-open-comfyui"]').findAll('svg')).toHaveLength(1)
-  })
-
   it('goes to the full list from All builds', async () => {
     getInstallations.mockResolvedValue([NEWEST])
     const wrapper = await openHome()
@@ -919,14 +582,13 @@ describe('Home builds', () => {
     expect(wrapper.emitted('show-builds')).toHaveLength(1)
   })
 
-  it('offers New build in the builds row and leaves Open ComfyUI out when there is no build', async () => {
+  it('offers New build in the builds row when there is no build', async () => {
     const wrapper = await openHome()
 
     expect(
       wrapper.find('[data-testid="home-builds"] [data-testid="home-new-build"]').exists()
     ).toBe(true)
     expect(wrapper.find('[data-testid="home-build"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="home-open-comfyui"]').exists()).toBe(false)
 
     await wrapper.find('[data-testid="home-new-build"]').trigger('click')
     expect(wrapper.emitted('new-build')).toHaveLength(1)
@@ -956,7 +618,6 @@ describe('Home build cards during a stop or update', () => {
 
     expect(card.get('[data-testid="home-build-status"]').text()).toBe(label)
     expect(open.element.disabled).toBe(true)
-    expect(wrapper.find('[data-testid="home-open-comfyui"]').exists()).toBe(false)
     await card.trigger('click')
     expect(wrapper.emitted('pick')).toBeUndefined()
 
@@ -966,7 +627,6 @@ describe('Home build cards during a stop or update', () => {
     await flushPromises()
 
     expect(open.element.disabled).toBe(false)
-    expect(wrapper.find('[data-testid="home-open-comfyui"]').exists()).toBe(true)
     await open.trigger('click')
     expect(wrapper.emitted('pick')).toEqual([[RUNNING]])
   })
@@ -1231,8 +891,21 @@ describe('Home recent workflows', () => {
       'personal'
     )
     const first = wrapper.get('[data-testid="home-recent-workflow"]')
-    expect(first.text()).toContain('My Local 1')
-    expect(first.text()).toContain('5m ago')
+    expect(first.get('[data-testid="home-recent-workflow-meta"]').text()).toContain('My Local 1')
+    expect(first.get('[data-testid="home-recent-workflow-age"]').text()).toBe('5m')
+  })
+
+  it('leads Home as Recently used, above the Workflows and Apps rows', async () => {
+    getInstallations.mockResolvedValue([NEWEST])
+    listRecentWorkflows.mockResolvedValue([recent({ title: 'Wan loop' })])
+
+    const wrapper = await openHome()
+
+    expect(wrapper.get('#home-recent-workflows').text()).toBe('Recently used')
+    const order = wrapper
+      .findAll('[data-testid="home-view"] section')
+      .map((section) => section.attributes('data-testid'))
+    expect(order.slice(0, 3)).toEqual(['home-recent-workflows', 'home-workflows', 'home-apps'])
   })
 
   it('keeps up to ten workflows in one scrolling row', async () => {
@@ -1342,5 +1015,55 @@ describe('Home recent workflows', () => {
         expect(painted.filter((paint) => paint.includes(tone))).toEqual([])
       }
     }
+  })
+})
+
+describe('Home build whose install failed', () => {
+  const FAILED_TAG = { style: 'danger', label: 'Install failed' }
+
+  async function clickFailedBuild(failed: Installation) {
+    const viewLogs = vi.fn()
+    const openBuild = vi.fn()
+    getInstallations.mockResolvedValue([failed])
+    const Host = defineComponent({
+      setup() {
+        provideBuildLogs(viewLogs)
+        return () => h(HomeView, { onOpenBuild: openBuild })
+      }
+    })
+    const wrapper = mount(Host, { attachTo: document.body })
+    mounted.push(wrapper)
+    await flushPromises()
+    await wrapper.get('[data-testid="home-build-open"]').trigger('click')
+    return { viewLogs, openBuild }
+  }
+
+  it('opens why it failed when Desktop saved the failure', async () => {
+    const failed = build({
+      id: 'failed',
+      name: 'Surface build',
+      status: 'failed',
+      statusTag: FAILED_TAG,
+      installFailureSaved: true
+    })
+
+    const { viewLogs, openBuild } = await clickFailedBuild(failed)
+
+    expect(viewLogs).toHaveBeenCalledWith('failed')
+    expect(openBuild).not.toHaveBeenCalled()
+  })
+
+  it('opens the build page when nothing was saved, as before', async () => {
+    const failed = build({
+      id: 'failed',
+      name: 'Old build',
+      status: 'failed',
+      statusTag: FAILED_TAG
+    })
+
+    const { viewLogs, openBuild } = await clickFailedBuild(failed)
+
+    expect(viewLogs).not.toHaveBeenCalled()
+    expect(openBuild).toHaveBeenCalledWith(expect.objectContaining({ id: 'failed' }))
   })
 })

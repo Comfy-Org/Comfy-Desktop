@@ -1,13 +1,16 @@
-import { modelKey } from '../panel/workflowTargets'
-import type { ElectronApi } from '../types/ipc'
+import { catalogWorkflowsEnabled } from '../../../shared/catalogWorkflows'
 import type { BridgeSeed, FakeBridge } from './fakeBridge'
 import {
   EXPLORE_WORKFLOWS,
   HIDDEN_APP_CARDS,
   INSTALL_STEPS,
+  cloudBuild,
+  cloudDetailSections,
   WORKFLOW_NEEDS,
+  SAMPLE_DRAFT_QUESTION,
   everydayBuilds,
   localAssets,
+  localBuild,
   buildWithUpdate,
   managedBuildUpdateConfirm,
   standaloneUpdateConfirm,
@@ -27,6 +30,7 @@ export interface PreviewScenario {
   ready: string
   seed(machine: PreviewMachine): BridgeSeed
   arrange?(stage: PreviewStage): Promise<void>
+  needsCatalogWorkflows?: boolean
 }
 
 const FIRST_USE: BridgeSeed = { settings: { firstUseCompleted: false } }
@@ -53,6 +57,91 @@ function installThatKeepsRunning(bridge: FakeBridge): (installationId: string) =
     reportInstallProgress(bridge, installationId)
     return NEVER_SETTLES
   }
+}
+
+function installThatDropsTheConnection(
+  bridge: FakeBridge
+): (installationId: string) => Promise<void> {
+  return async (installationId) => {
+    reportInstallProgress(bridge, installationId)
+    bridge.emit('onComfyOutput', {
+      installationId,
+      text: "ERROR: ConnectionResetError(54, 'Connection reset by peer')\npip exited with code 2\n"
+    })
+    const build = bridge.installations.find((inst) => inst.id === installationId)
+    if (build) {
+      Object.assign(build, {
+        status: 'failed',
+        statusTag: INSTALL_FAILED_TAG,
+        installFailureSaved: true
+      })
+    }
+    bridge.reply({ getInstallFailure: async () => SAVED_INSTALL_FAILURE })
+    bridge.emit('onInstallationsChanged')
+    return { ok: false, message: 'pip exited with code 2' } as never
+  }
+}
+
+const INSTALL_FAILED_TAG = {
+  style: 'danger',
+  label: 'Install failed',
+  detail: "This build's install didn't finish. Open it to see why and try again."
+}
+
+const SAVED_INSTALL_FAILURE = {
+  message: 'pip exited with code 2',
+  steps: INSTALL_STEPS,
+  failedPhase: 'setup',
+  log: "[download] Downloading the ComfyUI bundle\n[extract] Unpacking the download\n[setup] Creating the Python environment\nERROR: ConnectionResetError(54, 'Connection reset by peer')\npip exited with code 2\n",
+  at: Date.parse('2026-11-26T15:24:10.000Z')
+}
+
+const FAILED_BUILD_NAME = 'Surface build'
+
+function failedBuildSeed(machine: PreviewMachine): BridgeSeed {
+  const failed = localBuild(machine, {
+    name: FAILED_BUILD_NAME,
+    status: 'failed',
+    statusTag: INSTALL_FAILED_TAG,
+    installFailureSaved: true
+  })
+  return {
+    installations: [failed, ...everydayBuilds(machine)],
+    replies: { getInstallFailure: async () => SAVED_INSTALL_FAILURE }
+  }
+}
+
+const CLOUD_BUILD_ID = cloudBuild().id
+
+function cloudStorageSeed(machine: PreviewMachine, autoDownloadOutputs: boolean): BridgeSeed {
+  const builds = everydayBuilds(machine).map((build) =>
+    build.id === CLOUD_BUILD_ID ? { ...build, autoDownloadOutputs } : build
+  )
+  return { installations: builds }
+}
+
+async function openCloudStorageTab(stage: PreviewStage): Promise<void> {
+  const { bridge } = stage
+  const sharedOutputDir = bridge.settings.outputDir
+  bridge.reply({
+    getDetailSections: async (installationId) => {
+      const build = bridge.installations.find((inst) => inst.id === installationId)
+      return build?.id === CLOUD_BUILD_ID ? cloudDetailSections(build, sharedOutputDir) : []
+    },
+    getBuildStorageSnapshot: async () => ({
+      sharedDirectoriesFields: [
+        { id: 'inputDir', label: 'Shared input', value: bridge.settings.inputDir },
+        { id: 'outputDir', label: 'Shared output', value: sharedOutputDir }
+      ],
+      modelsDirs: bridge.settings.modelsDirs.map((path, index) => ({
+        path,
+        isPrimary: index === 0
+      })),
+      modelsSystemDefault: bridge.settings.modelsDirs[0] ?? ''
+    })
+  })
+  await stage.click(`[data-testid="app-sidebar-build-${CLOUD_BUILD_ID}"]`)
+  await stage.click('[data-testid="settings-tab-config"]')
 }
 
 function runningBuildUpdateSeed(machine: PreviewMachine): BridgeSeed {
@@ -112,8 +201,6 @@ function exploreSeed(machine: PreviewMachine): BridgeSeed {
 
 const LTX_WORKFLOW_ID = 'ae574655-5f6e-44c4-bd2a-cb8aa4dbbbc9'
 
-const DOWNLOAD_STEPS = 12
-const DOWNLOAD_STEP_MS = 300
 const OPEN_MS = 800
 
 function pause(ms: number): Promise<void> {
@@ -124,47 +211,20 @@ function launchLikeDesktop(bridge: FakeBridge): void {
   const needs = structuredClone(WORKFLOW_NEEDS)
   bridge.reply({
     catalogWorkflowNeeds: async () => structuredClone(needs),
-    launchCatalogWorkflow: async (id, target, _workspaceId, options) => {
-      if (target.where === 'local' && options?.downloadMissing) {
-        const missing = new Set(needs.missingByBuild[target.build] ?? [])
-        const totalBytes = needs.models
-          .filter((model) => missing.has(modelKey(model)))
-          .reduce((total, model) => total + (model.sizeBytes ?? 0), 0)
-        for (let step = 1; step <= DOWNLOAD_STEPS; step += 1) {
-          await pause(DOWNLOAD_STEP_MS)
-          bridge.emit('onCatalogWorkflowDownload', {
-            id,
-            build: target.build,
-            receivedBytes: Math.round((totalBytes * step) / DOWNLOAD_STEPS),
-            totalBytes
-          })
-        }
-        needs.missingByBuild[target.build] = []
-      }
+    launchCatalogWorkflow: async (_id, target, _workspaceId, options) => {
       await pause(OPEN_MS)
+      if (target.where === 'local' && options?.downloadMissing) {
+        needs.missingByBuild[target.build] = []
+        needs.missingInputsByBuild[target.build] = []
+      }
       return { opened: true }
     }
   })
 }
 
-function downloadThatKeepsRunning(bridge: FakeBridge): ElectronApi['launchCatalogWorkflow'] {
-  return (id, target) => {
-    if (target.where === 'local') {
-      bridge.emit('onCatalogWorkflowDownload', {
-        id,
-        build: target.build,
-        receivedBytes: 4_100_000_000,
-        totalBytes: 38_593_133_384
-      })
-    }
-    return new Promise(() => {})
-  }
-}
-
 async function openExploreWorkflows({ bridge, click, see }: PreviewStage): Promise<void> {
   launchLikeDesktop(bridge)
-  await click('[data-testid="app-sidebar-apps"]')
-  await click('[data-testid="explore-workflows-tab"]')
+  await click('[data-testid="app-sidebar-workflows"]')
   await see('[data-testid="workflows-grid"]')
 }
 
@@ -174,7 +234,7 @@ async function openWorkflowPage(stage: PreviewStage): Promise<void> {
   await stage.see('[data-testid="workflow-needs-state"]')
 }
 
-export const SCENARIOS: PreviewScenario[] = [
+const ALL_SCENARIOS: PreviewScenario[] = [
   {
     id: 'first-use',
     title: 'First launch: Set up',
@@ -203,6 +263,26 @@ export const SCENARIOS: PreviewScenario[] = [
     }
   },
   {
+    id: 'install-failed',
+    title: 'Install failed, with its logs',
+    ready: '[data-testid="build-progress-failure-reason"]',
+    seed: () => FIRST_USE,
+    arrange: async (stage) => {
+      stage.bridge.reply({ installInstance: installThatDropsTheConnection(stage.bridge) })
+      await acceptTermsAndInstall(stage)
+      await stage.click('[data-testid="home-build-open"]')
+    }
+  },
+  {
+    id: 'install-failed-later',
+    title: 'A build whose install failed, opened after a restart',
+    ready: '[data-testid="build-progress-failure-reason"]',
+    seed: failedBuildSeed,
+    arrange: async (stage) => {
+      await stage.click(`[data-testid="home-build-open"][aria-label*="${FAILED_BUILD_NAME}"]`)
+    }
+  },
+  {
     id: 'home',
     title: 'Home with builds',
     ready: '[data-testid="home-builds"]',
@@ -221,28 +301,6 @@ export const SCENARIOS: PreviewScenario[] = [
           getLaunchingInstances: async () => [
             { installationId: autoStarted!.id, installationName: autoStarted!.name }
           ]
-        }
-      }
-    }
-  },
-  {
-    id: 'home-ready-toast',
-    title: 'Home once the Auto Start build is ready',
-    ready: '[data-testid="home-ready-toast"]',
-    seed: (machine) => {
-      const [autoStarted] = everydayBuilds(machine)
-      return {
-        installations: everydayBuilds(machine),
-        settings: { autoLaunchOnStartup: autoStarted!.id },
-        replies: {
-          getRunningInstances: async () => [
-            {
-              installationId: autoStarted!.id,
-              installationName: autoStarted!.name,
-              mode: 'console'
-            }
-          ],
-          getAutoStartReady: async () => autoStarted!.id
         }
       }
     }
@@ -296,23 +354,27 @@ export const SCENARIOS: PreviewScenario[] = [
   },
   {
     id: 'explore-workflows',
-    title: 'Explore: Workflows',
+    needsCatalogWorkflows: true,
+    title: 'Workflows',
     ready: '[data-testid="workflows-grid"]',
     seed: exploreSeed,
     arrange: openExploreWorkflows
   },
   {
     id: 'explore-workflow-filters',
-    title: 'Explore: Workflows, filters open',
-    ready: '[data-testid="explore-filter-useCase"]',
+    needsCatalogWorkflows: true,
+    title: 'Workflows, Video that runs on this computer',
+    ready: '[data-testid="workflow-filter-runsOn-local"][aria-pressed="true"]',
     seed: exploreSeed,
     arrange: async (stage) => {
       await openExploreWorkflows(stage)
-      await stage.press('[data-testid="explore-filters"]', 'Enter')
+      await stage.click('[data-testid="workflow-browse-video"]')
+      await stage.click('[data-testid="workflow-filter-runsOn-local"]')
     }
   },
   {
     id: 'workflow-page',
+    needsCatalogWorkflows: true,
     title: 'Workflow page',
     ready: '[data-testid="catalog-workflow-action"]',
     seed: exploreSeed,
@@ -320,6 +382,7 @@ export const SCENARIOS: PreviewScenario[] = [
   },
   {
     id: 'workflow-page-graph',
+    needsCatalogWorkflows: true,
     title: 'Workflow page: graph',
     ready: '[data-testid="workflow-graph-node"]',
     seed: exploreSeed,
@@ -330,6 +393,7 @@ export const SCENARIOS: PreviewScenario[] = [
   },
   {
     id: 'workflow-page-download',
+    needsCatalogWorkflows: true,
     title: 'Workflow page: models to download',
     ready: '[data-testid="catalog-workflow-note"]',
     seed: exploreSeed,
@@ -338,19 +402,6 @@ export const SCENARIOS: PreviewScenario[] = [
       await stage.press('[data-testid="catalog-workflow-target"]', 'Enter')
       await stage.click('[data-testid="catalog-workflow-target-local:inst-video-experiments"]')
       await stage.click('[data-testid="workflow-needs"]')
-    }
-  },
-  {
-    id: 'workflow-page-downloading',
-    title: 'Workflow page: downloading models',
-    ready: '[data-testid="catalog-workflow-progress"]',
-    seed: exploreSeed,
-    arrange: async (stage) => {
-      await openWorkflowPage(stage)
-      await stage.press('[data-testid="catalog-workflow-target"]', 'Enter')
-      await stage.click('[data-testid="catalog-workflow-target-local:inst-video-experiments"]')
-      stage.bridge.reply({ launchCatalogWorkflow: downloadThatKeepsRunning(stage.bridge) })
-      await stage.click('[data-testid="catalog-workflow-action"]')
     }
   },
   {
@@ -363,6 +414,22 @@ export const SCENARIOS: PreviewScenario[] = [
     }),
     arrange: async ({ click }) => {
       await click('[data-testid="app-sidebar-staff-apps"]')
+    }
+  },
+  {
+    id: 'staff-apps-draft',
+    title: 'Development page asking to open a draft app',
+    ready: '[role="alertdialog"] [data-testid="base-alert-action"]',
+    seed: (machine) => ({
+      installations: everydayBuilds(machine),
+      replies: {
+        listHiddenApps: async () => ({ apps: HIDDEN_APP_CARDS }),
+        openHiddenAppDraft: async () => SAMPLE_DRAFT_QUESTION
+      }
+    }),
+    arrange: async ({ click }) => {
+      await click('[data-testid="app-sidebar-staff-apps"]')
+      await click('[data-testid="staff-app-card-sample-app-delta"]')
     }
   },
   {
@@ -392,6 +459,20 @@ export const SCENARIOS: PreviewScenario[] = [
     arrange: async ({ click }) => {
       await click('[data-testid="app-sidebar-assets"]')
     }
+  },
+  {
+    id: 'cloud-storage',
+    title: 'Comfy Cloud build, Storage tab',
+    ready: '[data-testid="cloud-storage-output-dir"]',
+    seed: (machine) => cloudStorageSeed(machine, true),
+    arrange: openCloudStorageTab
+  },
+  {
+    id: 'cloud-storage-off',
+    title: 'Comfy Cloud build, Storage tab, outputs stay on Cloud',
+    ready: '[data-testid="cloud-storage-outputs-stay"]',
+    seed: (machine) => cloudStorageSeed(machine, false),
+    arrange: openCloudStorageTab
   },
   {
     id: 'signed-in',
@@ -433,6 +514,10 @@ export const SCENARIOS: PreviewScenario[] = [
     })
   }
 ]
+
+export const SCENARIOS = ALL_SCENARIOS.filter(
+  (scenario) => !scenario.needsCatalogWorkflows || catalogWorkflowsEnabled()
+)
 
 export function findScenario(id: string | null): PreviewScenario | undefined {
   return SCENARIOS.find((scenario) => scenario.id === id)

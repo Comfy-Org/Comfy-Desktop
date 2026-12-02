@@ -1,6 +1,7 @@
 import { i18n } from '../i18n'
 import type {
   ActionDef,
+  AppBadge,
   AppCard,
   HiddenAppCard,
   AssetSummary,
@@ -10,6 +11,7 @@ import type {
   DetailField,
   DetailSection,
   CatalogWorkflowNeeds,
+  DraftAppRequest,
   FieldOption,
   GPUInfo,
   Installation,
@@ -266,6 +268,90 @@ export function cloudBuild(overrides: Partial<Installation> = {}): Installation 
   }
 }
 
+export function cloudDetailSections(
+  installation: Installation,
+  sharedOutputDir: string
+): DetailSection[] {
+  const autoDownload = installation.autoDownloadOutputs !== false
+  const sharedOutput = installation.useSharedOutputDir !== false
+  const outputFields: DetailField[] = autoDownload
+    ? [
+        {
+          id: 'useSharedOutputDir',
+          label: 'Use shared output directory',
+          value: sharedOutput,
+          editable: true,
+          editType: 'boolean',
+          refreshSection: true,
+          nested: true,
+          tooltip:
+            'When enabled, downloaded outputs are saved to the shared output directory. Disable to use a custom output folder for this build.'
+        },
+        ...(sharedOutput
+          ? []
+          : [
+              {
+                id: 'outputDir',
+                label: 'Shared output',
+                value:
+                  typeof installation.outputDir === 'string'
+                    ? installation.outputDir
+                    : sharedOutputDir,
+                editable: true,
+                editType: 'path',
+                browseOnly: true,
+                nested: true,
+                tooltip: 'Custom local folder where outputs from this remote build will be saved.'
+              } satisfies DetailField
+            ])
+      ]
+    : []
+  return [
+    {
+      tab: 'status',
+      title: 'Connection info',
+      fields: [
+        { id: 'install-method', label: 'Install method', value: installation.sourceLabel },
+        { id: 'url', label: 'URL', value: 'https://cloud.comfy.org/' },
+        { id: 'added', label: 'Added', value: '9/18/2026' }
+      ]
+    },
+    {
+      tab: 'settings',
+      title: 'Launch settings',
+      fields: [
+        {
+          id: 'browserPartition',
+          label: 'Browser cache',
+          value:
+            typeof installation.browserPartition === 'string'
+              ? installation.browserPartition
+              : 'shared',
+          editable: true,
+          editType: 'select',
+          options: [
+            { value: 'shared', label: 'Shared' },
+            { value: 'unique', label: 'Separate' }
+          ],
+          tooltip:
+            'Controls whether this build shares browser cache (cookies, local storage) with other builds or keeps its own separate cache.'
+        },
+        {
+          id: 'autoDownloadOutputs',
+          label: 'Auto-download outputs',
+          value: autoDownload,
+          editable: true,
+          editType: 'boolean',
+          refreshSection: true,
+          tooltip:
+            'Automatically download output files (images, videos) from this remote build to a local directory after each workflow run.'
+        },
+        ...outputFields
+      ]
+    }
+  ]
+}
+
 export function everydayBuilds(machine: PreviewMachine): Installation[] {
   return [
     localBuild(machine, { name: 'ComfyUI' }),
@@ -311,7 +397,15 @@ export const APP_CARDS: AppCard[] = [
 function catalogWorkflow(
   workflow: Pick<
     CatalogWorkflow,
-    'id' | 'title' | 'description' | 'canOpenLocal' | 'canOpenCloud' | 'useCases' | 'models'
+    | 'id'
+    | 'title'
+    | 'description'
+    | 'canOpenLocal'
+    | 'canOpenCloud'
+    | 'useCases'
+    | 'models'
+    | 'badges'
+    | 'downloadBytes'
   >
 ): CatalogWorkflow {
   return {
@@ -330,6 +424,8 @@ function catalogWorkflow(
   }
 }
 
+const NO_TAGS = { makes: [], industries: [], runsOn: [], paid: false }
+
 export const HIDDEN_APP_CARDS: HiddenAppCard[] = [
   {
     id: 'sample-app-alpha',
@@ -337,7 +433,9 @@ export const HIDDEN_APP_CARDS: HiddenAppCard[] = [
     description: 'A made-up app for the preview, with a page to open.',
     covers: [],
     reasons: ['hub_only'],
-    page: 'live'
+    page: 'live',
+    stage: 'staging',
+    tags: { makes: ['picture'], industries: ['marketing'], runsOn: ['cloud'], paid: true }
   },
   {
     id: 'sample-app-beta',
@@ -345,17 +443,62 @@ export const HIDDEN_APP_CARDS: HiddenAppCard[] = [
     description: 'A made-up app for the preview that is off and still a draft.',
     covers: [],
     reasons: ['off', 'draft'],
-    page: 'missing'
+    page: 'missing',
+    stage: 'off',
+    tags: NO_TAGS
   },
   {
     id: 'sample-app-gamma',
     title: 'Sample app gamma',
-    description: 'A made-up app for the preview that is not published.',
+    description: 'A made-up app for the preview that is on the Apps tab.',
     covers: [],
-    reasons: ['unpublished'],
-    page: 'missing'
+    reasons: [],
+    page: 'live',
+    stage: 'production',
+    tags: { makes: ['video'], industries: ['vfx'], runsOn: ['cloud', 'local'], paid: false }
+  },
+  {
+    id: 'sample-app-delta',
+    title: 'Sample app delta',
+    description: 'A made-up app for the preview with no page yet and a draft page to open.',
+    covers: [],
+    reasons: ['off'],
+    page: 'missing',
+    stage: 'test',
+    tags: { makes: ['picture', 'video'], industries: [], runsOn: ['cloud'], paid: false },
+    opens: 'draft'
+  },
+  {
+    id: 'sample-app-epsilon',
+    title: 'Sample app epsilon',
+    description: 'A made-up app for the preview that is only on the Hub.',
+    covers: [],
+    reasons: ['hub_only'],
+    page: 'missing',
+    stage: 'off',
+    tags: NO_TAGS,
+    opens: 'hub'
   }
 ]
+
+export const SAMPLE_DRAFT_QUESTION: DraftAppRequest = {
+  kind: 'ask',
+  appId: 'draft-pr1-sample-app-delta-0a1b2c3d',
+  token: 'sample-question',
+  title: 'Open a draft app from comfy-website-preview-pr-1.vercel.app?',
+  message: '"Sample app delta". It is not published, and it runs with your Comfy Cloud account.'
+}
+
+const USES_CREDITS_BADGE: AppBadge = {
+  id: 'uses-credits',
+  style: 'chip',
+  text: { en: 'Uses credits' },
+  description: { en: "Runs on a partner's servers and costs Comfy credits" }
+}
+
+const PRO_BADGE: AppBadge = { id: 'pro', style: 'crown', text: { en: 'Pro' } }
+
+const NEW_BADGE: AppBadge = { id: 'new', style: 'label', text: { en: 'New' } }
 
 export const HOME_WORKFLOWS: CatalogWorkflow[] = [
   catalogWorkflow({
@@ -365,7 +508,9 @@ export const HOME_WORKFLOWS: CatalogWorkflow[] = [
     canOpenLocal: true,
     canOpenCloud: true,
     useCases: ['generate-images'],
-    models: ['Flux']
+    models: ['Flux'],
+    badges: [PRO_BADGE],
+    downloadBytes: 22_200_000_000
   }),
   catalogWorkflow({
     id: 'image-to-video',
@@ -374,7 +519,8 @@ export const HOME_WORKFLOWS: CatalogWorkflow[] = [
     canOpenLocal: false,
     canOpenCloud: true,
     useCases: ['generate-video'],
-    models: ['LTX-2.3']
+    models: ['LTX-2.3'],
+    badges: [USES_CREDITS_BADGE]
   })
 ]
 
@@ -512,7 +658,7 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
     title: 'Upscale and restore detail',
     description: 'Enlarge an image and restore fine detail with SeedVR2.',
     thumbnailUrl:
-      'https://comfy.org/catalog-media/4b6f519f-c652-45fc-9c4c-44299dbc45a5/a973d96a-4ad9-46e0-9fdf-5a9e28bd6e1b',
+      'https://comfy.org/catalog-media/201b2bb4-c0fb-4170-95ec-9571a6759d85/45897b59-1c17-4d16-a98c-514127f1e6d8',
     canOpenLocal: true,
     canOpenCloud: true,
     minComfyUIVersion: '0.3.66',
@@ -522,9 +668,12 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
     generationType: 'edit-images',
     useCases: ['edit-images', 'upscale-and-restore'],
     models: ['SeedVR2'],
-    uses: null,
-    license: null,
+    uses: 3100,
+    license: 'open-source',
     publishedAt: null,
+    makes: 'picture',
+    collection: { title: 'Image Tools', useCase: false },
+    downloadBytes: 8_200_000_000,
     media: [
       {
         url: 'https://comfy.org/catalog-media/5ef747eb-0a72-4469-aea3-7692e266550f/8d77fc67-da00-43a2-b2c4-aeace5493d99',
@@ -533,13 +682,14 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
         height: 1088
       },
       {
-        url: 'https://comfy.org/catalog-media/0ca2068a-41d7-44ef-98d1-35080ec1fa8e/b0b2ff3d-3c16-40eb-ab9f-fb05bc85ea5e',
+        url: 'https://comfy.org/catalog-media/201b2bb4-c0fb-4170-95ec-9571a6759d85/45897b59-1c17-4d16-a98c-514127f1e6d8',
         kind: 'image',
-        width: 400,
-        height: 400
+        width: 960,
+        height: 544
       }
     ],
-    tutorialUrl: null
+    tutorialUrl: null,
+    badges: [PRO_BADGE]
   },
   {
     id: '7f3360b0-367b-436c-a496-e04d12f39ead',
@@ -556,9 +706,12 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
     generationType: 'edit-images',
     useCases: ['edit-images', 'product-fashion-and-ads'],
     models: ['Qwen-Image-Edit'],
-    uses: null,
-    license: null,
+    uses: 15861,
+    license: 'open-source',
     publishedAt: null,
+    makes: 'picture',
+    collection: { title: 'Product & Ads', useCase: true },
+    downloadBytes: 26_700_000_000,
     media: [
       {
         url: 'https://comfy.org/catalog-media/af0fa3c5-e00c-417b-bf91-d20575dabb58/524dfd59-62e1-4463-bbbe-d1a50dd31086',
@@ -579,7 +732,8 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
         height: 752
       }
     ],
-    tutorialUrl: null
+    tutorialUrl: null,
+    badges: [NEW_BADGE]
   },
   {
     id: 'ad14ae6d-f3b8-464c-a88e-d768f799c242',
@@ -596,9 +750,12 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
     generationType: 'edit-images',
     useCases: ['edit-images'],
     models: ['FLUX.1 Fill'],
-    uses: null,
-    license: null,
+    uses: 2400,
+    license: 'open-source',
     publishedAt: null,
+    makes: 'picture',
+    collection: { title: 'Image Tools', useCase: false },
+    downloadBytes: 23_800_000_000,
     media: [
       {
         url: 'https://comfy.org/catalog-media/79a6f5c8-c031-4beb-826b-eb0a00028cce/538263a4-5d51-447c-bef9-fe83b9cdee77',
@@ -607,10 +764,10 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
         height: 1024
       },
       {
-        url: 'https://comfy.org/catalog-media/b7c1f635-6155-4c1c-aeb7-c25690f10c1a/7dce9e15-44f3-4ec6-8bf4-a645aa37c261',
+        url: 'https://comfy.org/catalog-media/87b9635b-fc44-4174-b615-b393824d76e7/c813f4c1-38d1-4773-af22-76afb939f1c9',
         kind: 'image',
-        width: 1024,
-        height: 1024
+        width: 960,
+        height: 960
       }
     ],
     tutorialUrl: null
@@ -630,9 +787,12 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
     generationType: 'animate-images',
     useCases: ['generate-video'],
     models: ['LTX-2.3'],
-    uses: null,
-    license: null,
+    uses: 17173,
+    license: 'open-source',
     publishedAt: null,
+    makes: 'video',
+    collection: { title: 'Video', useCase: false },
+    downloadBytes: 47_200_000_000,
     media: [
       {
         url: 'https://comfy.org/catalog-media/b4f91e9a-522c-405b-bfe5-6490d3ee6c80/9548616e-7676-45c5-a34c-b8641a1db949',
@@ -654,7 +814,7 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
     title: 'Copy movement from a video',
     description: 'Use a driving video to animate the character in your reference image.',
     thumbnailUrl:
-      'https://comfy.org/catalog-media/cb37a7ba-d6f2-4716-b400-74cb0ebdfb34/8d83c3a8-8832-4831-b8ff-3f87db096076',
+      'https://comfy.org/catalog-media/1696563d-25dd-474b-8d68-028f900d2192/c10a3a4a-502b-4b25-a663-aee01300418d',
     canOpenLocal: true,
     canOpenCloud: true,
     minComfyUIVersion: '0.13.0',
@@ -664,9 +824,12 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
     generationType: 'animate-images',
     useCases: ['animate-characters', 'vfx-and-motion-transfer'],
     models: ['Wan Animate'],
-    uses: null,
-    license: null,
+    uses: 5200,
+    license: 'open-source',
     publishedAt: null,
+    makes: 'video',
+    collection: { title: 'Character & Fashion', useCase: true },
+    downloadBytes: 38_000_000_000,
     media: [
       {
         url: 'https://comfy.org/catalog-media/6db777ba-81b1-42ae-9a11-0f2978933d00/5d899a6a-ba38-441a-8758-36b94dccf795',
@@ -675,10 +838,10 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
         height: 848
       },
       {
-        url: 'https://comfy.org/catalog-media/6fb4e71b-d55e-488a-8b8a-586692b7be77/e00b7cab-b1ec-4e18-8dc0-9f19f177b363',
+        url: 'https://comfy.org/catalog-media/1696563d-25dd-474b-8d68-028f900d2192/c10a3a4a-502b-4b25-a663-aee01300418d',
         kind: 'image',
-        width: 350,
-        height: 350
+        width: 956,
+        height: 848
       }
     ],
     tutorialUrl: null
@@ -699,9 +862,11 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
     generationType: 'generate-videos',
     useCases: ['generate-video'],
     models: ['MiniMax H3'],
-    uses: null,
-    license: null,
+    uses: 6582,
+    license: 'partner',
     publishedAt: null,
+    makes: 'video',
+    collection: { title: 'Video', useCase: false },
     media: [
       {
         url: 'https://comfy.org/catalog-media/6221478c-128e-49d6-aa76-828e2d5b61df/4e37a696-01b2-401b-a432-d79ede69b2db',
@@ -733,9 +898,12 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
     generationType: 'edit-videos',
     useCases: ['upscale-and-restore', 'edit-video'],
     models: ['SeedVR2'],
-    uses: null,
-    license: null,
+    uses: 1800,
+    license: 'open-source',
     publishedAt: null,
+    makes: 'video',
+    collection: { title: 'Video Tools', useCase: false },
+    downloadBytes: 9_100_000_000,
     media: [
       {
         url: 'https://comfy.org/catalog-media/e86cd870-dd13-4a27-8d14-11e879f86326/d06d29b6-7cb1-4664-814c-2e824764a2a9',
@@ -767,9 +935,12 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
     generationType: 'edit-images',
     useCases: ['edit-images'],
     models: ['FLUX.1 Fill'],
-    uses: null,
-    license: null,
+    uses: 900,
+    license: 'open-source',
     publishedAt: null,
+    makes: 'picture',
+    collection: { title: 'Image', useCase: false },
+    downloadBytes: 23_800_000_000,
     media: [
       {
         url: 'https://comfy.org/catalog-media/b10469d0-5621-43c8-9d13-026206aafc53/b2046af8-4b0c-40b3-948f-880ec1888feb',
@@ -909,11 +1080,16 @@ export const WORKFLOW_NEEDS: CatalogWorkflowNeeds = {
       sizeBytes: 9_447_702_218
     }
   ],
+  inputs: [{ filename: 'portrait.png', sizeBytes: 1_482_306 }],
   missingByBuild: {
     'inst-comfyui': [],
     'inst-video-experiments': [
       'checkpoints/ltx-2.3-22b-dev-fp8.safetensors',
       'text_encoders/gemma_3_12B_it_fp4_mixed.safetensors'
     ]
+  },
+  missingInputsByBuild: {
+    'inst-comfyui': [],
+    'inst-video-experiments': ['portrait.png']
   }
 }

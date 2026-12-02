@@ -319,7 +319,7 @@ onMounted(() => {
       class="gs-card min-w-0 flex-auto flex-row gap-0 overflow-hidden rounded-[16px] bg-[var(--modal-surface-bg)] [box-shadow:inset_0_0_0_1px_rgb(255_255_255/0.06)]"
     >
       <div
-        class="gs-nav m-2 mr-0 flex w-50 flex-[0_0_200px] flex-col gap-4 rounded-[14px] bg-[color-mix(in_oklch,var(--foreground)_6%,var(--modal-surface-bg))] pt-5 pr-2 pb-4 pl-4"
+        class="gs-nav m-2 mr-0 flex w-50 flex-[0_0_200px] flex-col gap-4 rounded-[8px] bg-[color-mix(in_oklch,var(--foreground)_6%,var(--modal-surface-bg))] px-2 pt-5 pb-4"
       >
         <h2
           class="gs-title m-0 px-2 font-sans text-[18px] leading-7 font-semibold tracking-[-0.01em] text-neutral-100"
@@ -362,6 +362,7 @@ onMounted(() => {
 
           <GlobalSettingsMicroSection :title="t('settings.appBehavior')">
             <SettingsSectionList
+              class="[&_.settings-v2-field:has(.ui-select-trigger)]:flex-row [&_.settings-v2-field:has(.ui-select-trigger)]:items-center [&_.settings-v2-field:has(.ui-select-trigger)]:justify-between [&_.settings-v2-field:has(.ui-select-trigger)]:gap-3 [&_.settings-v2-field:has(.ui-select-trigger)>:last-child]:w-40 [&_.settings-v2-field:has(.ui-select-trigger)>:last-child]:flex-none [&_.ui-select-trigger]:h-8"
               :sections="generalSections"
               @update-field="handleUpdateField"
               @open-path="handleOpenPath"

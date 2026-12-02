@@ -28,10 +28,10 @@ import BuildDeviceArt from '../../panel/home/BuildDeviceArt.vue'
 import BuildMenu, { type BuildMenuAnchor } from '../../panel/home/BuildMenu.vue'
 import BuildMetaLine from '../../panel/home/BuildMetaLine.vue'
 import BuildProgressBar from '../../panel/home/BuildProgressBar.vue'
-import { openInstallManager } from '../../lib/openInstallManager'
 import TruncatedText from '../../components/TruncatedText.vue'
 import { TID } from '../../../../shared/testIds'
 import { isBuildInstall } from '../../devplatform/buildState'
+import { joinDistinctFacts } from '../../lib/formatting'
 import type { Installation } from '../../types/ipc'
 
 interface Props {
@@ -231,7 +231,13 @@ const showsUpdateNote = computed(
     !isUpdating.value
 )
 
-const metaLine = computed(() => [leadingFact.value, trailingFact.value].filter(Boolean).join(' · '))
+const metaLine = computed(() => joinDistinctFacts([leadingFact.value, trailingFact.value]))
+
+const distinctTrailingFact = computed(() =>
+  joinDistinctFacts([leadingFact.value, trailingFact.value]) === leadingFact.value.trim()
+    ? ''
+    : trailingFact.value
+)
 
 const opensLogs = computed(
   () => isBusy.value || (!dangerTag.value && launchFailed(progressStore, inst.value.id))
@@ -438,10 +444,10 @@ function openContextMenu(event: MouseEvent): void {
         v-if="metaLine || showsUpdateNote"
         class="chooser-tile-meta-line mt-0.5"
         :text="leadingFact"
-        :trailing="trailingFact"
+        :trailing="distinctTrailingFact"
         :build-name="inst.name"
         :show-update="showsUpdateNote"
-        @open-update="openInstallManager(inst, { initialTab: 'update' })"
+        @open-update="emit('open-details', inst)"
       />
     </div>
 

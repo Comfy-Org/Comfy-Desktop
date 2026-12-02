@@ -24,6 +24,11 @@ fs.mkdirSync(adminUserDataPath, { recursive: true })
 fs.mkdirSync(xdgConfigHome, { recursive: true })
 fs.mkdirSync(xdgCacheHome, { recursive: true })
 
+const catalogWorkflows = vi.hoisted(() => ({ enabled: true }))
+vi.mock('../shared/catalogWorkflows', () => ({
+  catalogWorkflowsEnabled: () => catalogWorkflows.enabled
+}))
+
 let settings: {
   set: (key: string, value: unknown) => void
   get: (key: string) => unknown
@@ -566,6 +571,10 @@ describe('getTrackedSettingsTelemetryProperties (telemetry policy)', () => {
     expect(settings.getTrackedSettingsTelemetryProperties(['startPage'])).toEqual({
       setting_start_page: 'assets'
     })
+    settings.set('startPage', 'workflows')
+    expect(settings.getTrackedSettingsTelemetryProperties(['startPage'])).toEqual({
+      setting_start_page: 'workflows'
+    })
     fs.writeFileSync(settingsPath, JSON.stringify({ startPage: '/Users/me/secret' }), 'utf-8')
     expect(settings.getTrackedSettingsTelemetryProperties(['startPage'])).toEqual({
       setting_start_page: null
@@ -677,6 +686,10 @@ describe('getTrackedSettingsTelemetryProperties (telemetry policy)', () => {
 })
 
 describe('startPage', () => {
+  beforeEach(() => {
+    catalogWorkflows.enabled = true
+  })
+
   it('opens on Home when the setting is unset', () => {
     expect(settings.startPage()).toBe('home')
   })
@@ -692,6 +705,18 @@ describe('startPage', () => {
     settings.set('startPage', 'apps')
     fs.writeFileSync(settingsPath, JSON.stringify({ startPage: 'library' }), 'utf-8')
     expect(settings.startPage()).toBe('home')
+  })
+
+  it('opens on Workflows when it was picked', () => {
+    settings.set('startPage', 'workflows')
+    expect(settings.startPage()).toBe('workflows')
+  })
+
+  it('opens on Home while catalog workflows are turned off, and keeps Workflows saved', () => {
+    catalogWorkflows.enabled = false
+    settings.set('startPage', 'workflows')
+    expect(settings.startPage()).toBe('home')
+    expect(settings.get('startPage')).toBe('workflows')
   })
 
   it('stores nothing when Home is picked again', () => {

@@ -19,11 +19,10 @@
     "openInNewWindow": "在新窗口中打开",
     "builds": "构建",
     "navigation": "导航",
+    "create": "创作",
     "home": "主页",
     "apps": "应用",
-    "explore": "探索",
     "workflows": "工作流",
-    "backToApp": "返回{app}",
     "assets": "资产",
     "development": "开发",
     "collapse": "收起侧边栏",
@@ -31,7 +30,6 @@
     "signInTitle": "登录 Comfy",
     "signInBody": "免费开始使用 Comfy Cloud",
     "newBuild": "新建构建",
-    "noBuilds": "还没有构建",
     "crashed": "已崩溃",
     "crashedWithCode": "已崩溃（退出代码 {code}）",
     "crashedWithSignal": "已崩溃（{signal}）",
@@ -115,21 +113,62 @@
     "search": "搜索工作流",
     "failedTitle": "工作流未能加载",
     "failedBody": "请检查网络连接，然后重试。",
+    "partlyFailedTitle": "部分工作流未能加载",
     "emptyTitle": "暂无工作流",
     "emptyBody": "目录中的新工作流会显示在这里。",
     "noMatches": "没有与“{query}”匹配的工作流",
     "noFilterMatches": "换个筛选条件，或清除筛选查看全部工作流。",
+    "browse": {
+      "label": "浏览工作流",
+      "all": "全部工作流",
+      "useCases": "用途",
+      "categories": "类别",
+      "images": "图片",
+      "imageTools": "图片工具",
+      "video": "视频",
+      "videoTools": "视频工具",
+      "audio": "音频",
+      "3d": "3D",
+      "text": "文本"
+    },
     "filters": {
-      "label": "筛选",
-      "useCase": "用途",
-      "model": "模型",
       "runsOn": "运行位置",
-      "all": "全部",
+      "model": "模型",
       "clear": "清除筛选",
-      "runsOnOption": {
-        "local": "这台电脑",
-        "cloud": "Comfy Cloud"
-      }
+      "showAll": "显示全部 {count} 个",
+      "fewer": "收起",
+      "findModel": "查找模型",
+      "noModels": "没有匹配的模型",
+      "toggle": "筛选"
+    },
+    "sort": {
+      "label": "排序",
+      "recommended": "推荐",
+      "popular": "热门",
+      "newest": "最新",
+      "smallest": "下载最小",
+      "name": "名称"
+    },
+    "makes": {
+      "picture": "图片",
+      "video": "视频",
+      "sound": "音频",
+      "3d": "3D",
+      "text": "文本"
+    },
+    "runsOn": {
+      "local": "这台电脑（免费）",
+      "credits": "消耗积分"
+    },
+    "pills": {
+      "local": "免费 · 本机运行",
+      "credits": "消耗积分"
+    },
+    "badges": {
+      "usesCredits": "消耗积分",
+      "usesCreditsDescription": "在合作伙伴的服务器上运行，消耗 Comfy 积分",
+      "new": "新",
+      "newDescription": "最近 30 天内添加"
     },
     "layout": {
       "label": "布局",
@@ -140,12 +179,6 @@
         "small": "小",
         "medium": "中",
         "large": "大"
-      },
-      "sortBy": "排序",
-      "sorts": {
-        "popular": "热门",
-        "newest": "最新",
-        "name": "名称"
       }
     },
     "useCase": {
@@ -178,7 +211,8 @@
     "license": {
       "open-source": "开源",
       "partner": "合作伙伴 API"
-    }
+    },
+    "perPage": "每页工作流数"
   },
   "assets": {
     "kindLabel": "资产类型",
@@ -197,7 +231,7 @@
       "audio": "音频"
     },
     "refresh": "刷新资产",
-    "search": "按名称搜索…",
+    "search": "搜索资源",
     "viewOptions": "视图选项",
     "layoutLabel": "布局",
     "layout": {
@@ -214,7 +248,10 @@
     "showDetails": "文件详情",
     "emptyTitle": "暂无资产",
     "emptyBody": "打开一个应用来生成资产。",
+    "noPreview": "无预览",
     "loadFailed": "无法加载资产",
+    "loadFailedCloud": "请检查网络连接，然后重试。",
+    "loadFailedLocal": "请确认输出文件夹仍然存在，然后重试。",
     "download": "下载",
     "downloadFailed": "无法下载资产",
     "open": "打开",
@@ -234,28 +271,24 @@
     "deleteToTrash": "它会被移到废纸篓。",
     "deleteToRecycleBin": "它会被移到回收站。",
     "deleteFailed": "无法删除资产",
-    "noMatches": "没有匹配的资产",
-    "noMatchesHint": "试试其他类型或搜索词。",
+    "noMatchesQuery": "没有与“{query}”匹配的资源。",
+    "noMatchesType": "换一种类型，或显示全部类型。",
+    "showAllTypes": "显示全部类型",
     "signedOutTitle": "登录以查看你的资产",
     "signedOutBody": "你在 Comfy Cloud 中生成的资产会显示在这里。",
     "signIn": "登录 Comfy Cloud",
     "noCloudBuildTitle": "此工作区没有 Comfy Cloud 构建",
     "noCloudBuildBody": "重启 Comfy Desktop 以重新添加 Comfy Cloud。",
     "cloudScanLimit": "类型筛选涵盖当前排序下的前 {limit} 个云端输出。",
-    "pagination": {
-      "label": "页面",
-      "previous": "上一页",
-      "next": "下一页",
-      "page": "第 {page} 页",
-      "range": "第 {first}–{last} 个，共 {total} 个",
-      "rangeLowerBound": "第 {first}–{last} 个，至少 {total} 个",
-      "pageSize": "每页资产数"
-    },
+    "perPage": "每页资产数",
     "inspect": "查看 {name}",
     "detail": {
+      "title": "详细信息",
       "tags": "标签",
       "tagsHint": "标签在 ComfyUI 中编辑。",
       "createdAt": "创建于 {date}",
+      "imported": "已导入",
+      "importedAt": "导入于 {date}",
       "fit": "适应",
       "zoom": "缩放",
       "zoomLevel": "缩放：{level}",
@@ -295,8 +328,6 @@
     "zoomFit": "适应",
     "noPreview": "此工作流没有预览。",
     "noGraph": "此工作流没有可显示的节点图。",
-    "copyLink": "复制链接",
-    "linkCopied": "链接已复制",
     "more": "更多",
     "less": "收起",
     "openIn": "打开位置",
@@ -305,8 +336,8 @@
     "partnerOnly": "使用仅在 Comfy Cloud 上运行的合作伙伴模型。",
     "noTarget": "添加一个构建来打开此工作流，或在 Comfy Hub 上查看。",
     "downloadFailed": "部分模型未能下载。请检查下载列表后重试。",
+    "inputDownloadFailed": "无法下载 {name}，请重试。",
     "noDiskSpace": "磁盘空间不足，无法下载此工作流所需的模型。请释放空间后重试。",
-    "downloadCancelled": "下载已取消。",
     "status": {
       "outdated": "需要 ComfyUI {version} 或更高版本",
       "notOnCloud": "暂未上线 Cloud",
@@ -315,22 +346,23 @@
       "cloudReady": "模型已就绪",
       "running": "运行中",
       "stopped": "已停止",
-      "checking": "正在检查模型",
-      "everyModel": "模型齐全",
-      "missing": "缺少 {count} 个模型 | 缺少 {count} 个模型",
-      "unchecked": "未检查模型"
+      "checking": "正在检查文件",
+      "everyFile": "文件齐全",
+      "missing": "缺少 {count} 个文件 | 缺少 {count} 个文件",
+      "unchecked": "未检查文件"
     },
     "needs": {
       "partner": "Comfy Cloud 上的合作伙伴 API",
-      "checking": "正在检查模型…",
-      "none": "无需下载模型",
+      "checking": "正在检查文件…",
+      "none": "无需下载",
       "models": "{count} 个模型 | {count} 个模型",
+      "inputs": "{count} 个输入文件 | {count} 个输入文件",
       "state": {
         "installed": "已安装",
-        "downloads": "需先下载",
+        "downloads": "需要下载",
         "cloud": "在 Comfy Cloud 上"
       },
-      "failed": "无法检查模型",
+      "failed": "无法检查文件",
       "retry": "重试"
     },
     "action": {
@@ -338,16 +370,19 @@
       "runOnCloud": "在 Comfy Cloud 上运行",
       "downloadAndLaunch": "下载并启动",
       "openIn": "在 {name} 中打开",
-      "launch": "启动 {name}",
-      "downloading": "正在下载…",
-      "downloadingBytes": "正在下载 {done} / {total}",
-      "cancelDownload": "取消下载"
+      "launch": "启动 {name}"
+    },
+    "confirmDownload": {
+      "titleModels": "下载 {count} 个模型？ | 下载 {count} 个模型？",
+      "title": "下载 {size}？",
+      "body": "{name} 还缺少 {count} 个模型。下载一次后启动 {name}。 | {name} 还缺少 {count} 个模型。下载一次后启动 {name}。",
+      "confirm": "下载并启动"
     },
     "note": {
       "freeCredits": "新账号可获得免费积分。",
       "offline": "Comfy Cloud 需要网络连接。",
-      "downloadModels": "先下载 {count} 个模型，然后启动 {name}。 | 先下载 {count} 个模型，然后启动 {name}。",
-      "downloadBytes": "先下载 {size}，然后启动 {name}。"
+      "downloadFiles": "下载 {count} 个文件并在 {name} 中打开。模型可能在打开后才下载完。 | 下载 {count} 个文件并在 {name} 中打开。模型可能在打开后才下载完。",
+      "downloadBytes": "下载 {size} 并在 {name} 中打开。模型可能在打开后才下载完。"
     },
     "detail": {
       "author": "作者",
@@ -358,17 +393,20 @@
       "tutorial": "教程"
     }
   },
+  "runWhenReady": {
+    "waiting": "正在等待模型下载",
+    "waitingDetail": "已下载 {percent}%。下载完成后将运行工作流。",
+    "cancel": "取消",
+    "ready": "模型已下载",
+    "readyDetail": "点击运行以运行工作流。",
+    "failed": "无法下载模型",
+    "failedDetail": "工作流未运行。请查看下载，然后重试。"
+  },
   "home": {
     "title": "欢迎。开始创作吧！",
-    "openComfyUI": "打开 ComfyUI",
     "opensWhenReady": "启动中…就绪后打开",
-    "comfyReady": "ComfyUI 已就绪",
-    "comfyReadyOpen": "打开",
-    "comfyReadyDismiss": "关闭",
     "chooseBuildToOpen": "选择要打开的构建",
-    "openComfyUIIn": "在 {name} 中打开 ComfyUI",
     "opensIn": "在 {name} 中打开",
-    "allBuilds": "全部构建",
     "newBuildDetail": "在这台电脑上运行 ComfyUI",
     "turnOnAutoStart": "自动启动",
     "turnOffAutoStart": "关闭自动启动",
@@ -393,30 +431,28 @@
     "buildClickToViewLogs": "点击查看日志",
     "cloudHardware": "RTX 6000 Pro · 96 GB",
     "exampleWorkflows": "示例工作流",
-    "recentWorkflows": "最近的工作流",
+    "seeAll": "查看全部",
+    "recentlyUsed": "最近使用",
+    "ageNow": "刚刚",
+    "ageMinutes": "{count} 分钟",
+    "ageHours": "{count} 小时",
+    "ageDays": "{count} 天",
     "openRecentWorkflow": "在 {build} 中打开 {title}",
     "recentWorkflowOpenFailed": "无法打开工作流",
     "previousWorkflows": "上一组工作流",
     "nextWorkflows": "下一组工作流",
-    "carouselTabs": "浏览精选内容",
     "seeAllApps": "查看全部应用",
     "seeAllWorkflows": "查看全部工作流",
-    "showWorkflow": "显示 {title}",
     "openWorkflow": "打开 {title}",
-    "previousWorkflow": "上一个工作流",
-    "nextWorkflow": "下一个工作流",
     "workflowsUnavailable": "无法加载示例工作流。请检查网络连接后重试。",
     "appsUnavailable": "无法加载应用。请检查网络连接后重试。",
-    "showApp": "显示 {title}",
     "openApp": "打开 {title}",
-    "previousApp": "上一个应用",
-    "nextApp": "下一个应用",
     "retry": "重试"
   },
   "homeTour": {
     "buildsIntro": {
       "title": "构建用于运行 ComfyUI",
-      "body": "构建是一份可以打开的 ComfyUI。大多数人只需要一个。"
+      "body": "构建是一个 ComfyUI 安装。你可以从官方版本创建多个构建、添加已有的本地安装，或从企业工作区下载托管构建。"
     },
     "buildsRenamed": {
       "title": "实例现在叫作构建",
@@ -480,7 +516,7 @@
     "filterLocal": "本地",
     "filterCloud": "云端",
     "filterRemote": "远程",
-    "updateAvailableOpen": "有可用更新：打开 {name} 的更新",
+    "updateAvailableOpen": "有可用更新：打开 {name}",
     "updateShort": "更新",
     "migratePill": "迁移",
     "openInstall": "打开",
@@ -550,6 +586,12 @@
     "desktopUpdateDownloading": "正在下载更新…",
     "desktopUpdateReady": "桌面端更新已就绪",
     "desktopUpdateWithVersion": "{label}（v{version}）",
+    "desktopUpdateDesktopButton": "更新桌面端",
+    "desktopUpdateRestartButton": "重启以更新",
+    "desktopUpdateVersion": "v{version}",
+    "desktopUpdateReadyTooltip": "v{version} 将在重启时安装",
+    "desktopUpdateReadyManualTooltip": "v{version} 可以安装",
+    "desktopUpdateAvailableTooltip": "v{version} 可用",
     "installUpdateVersion": "ComfyUI {version}",
     "refreshInstanceTooltip": "刷新",
     "resetZoomTooltip": "将缩放重置为 100%",
@@ -573,13 +615,30 @@
     "appsMany": "{count} 个应用",
     "showApps": "显示应用"
   },
+  "runOverview": {
+    "cloud": "Comfy Cloud",
+    "thisComputer": "本机",
+    "running": "运行中",
+    "waiting": "等待中",
+    "next": "下一个",
+    "ahead": "前面还有 {n} 个任务 | 前面还有 {n} 个任务",
+    "stepOf": "第 {index} 步，共 {count} 步",
+    "done": "已完成",
+    "failed": "失败",
+    "stopped": "已停止",
+    "otherApps": "其他应用",
+    "finished": "已结束 · {count}",
+    "stopRun": "停止 {app} 的任务",
+    "stopping": "正在停止…",
+    "stopFailed": "未能停止，请重试。",
+    "openApp": "打开 {app}"
+  },
   "comfyUISettings": {
     "title": "设置",
     "tabConfig": "启动参数",
     "tabOverview": "概览",
     "tabSnapshots": "快照",
     "tabFolders": "文件夹",
-    "tabCloudStorage": "存储",
     "tabTerminal": "终端",
     "relaunch": "重启",
     "more": "更多",
@@ -647,7 +706,9 @@
     "argsUnexpected": "意外的参数：",
     "updateFieldTimeout": "无法连接到应用，请重试",
     "useSharedInput": "使用共享输入",
-    "useSharedOutput": "使用共享输出"
+    "useSharedOutput": "使用共享输出",
+    "cloudOutputsStay": "输出保留在 Comfy Cloud 上。",
+    "browserCacheHint": "与其他构建共享 Cookie 和本地存储，或单独保留。"
   },
   "comfyLifecycle": {
     "preparingTitle": "正在准备…",
@@ -726,6 +787,7 @@
     "browserPartition": "浏览器缓存",
     "partitionShared": "共享",
     "partitionUnique": "仅此构建独有",
+    "partitionSeparate": "独立",
     "startingComfyUI": "正在启动 ComfyUI",
     "portConflict": "如果端口被占用",
     "portConflictAsk": "询问如何处理",
@@ -783,7 +845,16 @@
     "clearFilters": "清除筛选",
     "clearSearch": "清除搜索",
     "copyToClipboard": "复制到剪贴板",
-    "exportHere": "导出到此处"
+    "exportHere": "导出到此处",
+    "pagination": {
+      "label": "页面",
+      "previous": "上一页",
+      "next": "下一页",
+      "page": "第 {page} 页",
+      "range": "第 {first}–{last} 个，共 {total} 个",
+      "rangeLowerBound": "第 {first}–{last} 个，至少 {total} 个",
+      "perPage": "每页 {count} 个"
+    }
   },
   "comfybuilder": {
     "build": "构建",
@@ -950,6 +1021,7 @@
     "computingCommitsAhead": "正在计算领先的提交…"
   },
   "buildOverview": {
+    "installing": "正在安装…",
     "notChecked": "尚未检查",
     "comfyui": "ComfyUI",
     "pytorch": "PyTorch",
@@ -1072,8 +1144,10 @@
     "autoInstallUpdates": "自动安装桌面端更新",
     "appBehavior": "应用行为",
     "generalSection": "常规",
-    "startPage": "Desktop 打开时显示",
+    "startPage": "起始页",
     "startPageDescription": "新的 Desktop 窗口打开时显示的页面。",
+    "openComfyInNewWindow": "在新窗口中打开 ComfyUI",
+    "openComfyInNewWindowDescription": "关闭后，ComfyUI 将改为在当前窗口中打开。",
     "confirmBeforeClosingWindow": "关闭窗口前确认",
     "confirmBeforeClosingWindowDescription": "关闭窗口会停止 ComfyUI 或退出 Comfy Desktop 时，先请求确认。",
     "warnBeforeRunningMultipleInstances": "运行多个构建前发出警告",
@@ -1287,6 +1361,16 @@
     "cancelMessage": "{name} 将停止安装，已下载的文件会被删除。",
     "cancelConfirm": "取消安装",
     "failedTitle": "ComfyUI 未能安装",
+    "failedReason": {
+      "network": "安装过程中网络连接中断，安装已停止。此电脑上的其他内容没有改变。",
+      "disk": "安装过程中此电脑的磁盘空间不足，安装已停止。请释放一些空间后重试。",
+      "permission": "Comfy Desktop 无法写入安装文件夹，安装已停止。此电脑上的其他内容没有改变。",
+      "locked": "安装文件夹中的某个文件正在使用中，安装无法继续。请关闭所有 ComfyUI 或 Python 窗口后重试。",
+      "unknown": "安装过程中出现问题，安装已停止。下方日志显示了具体情况。",
+      "noLogs": "此构建的安装未完成，且没有保存日志。"
+    },
+    "noLogsSaved": "此安装没有保存日志。",
+    "useCloudInstead": "改用云端",
     "launchFailedTitle": "ComfyUI 未能启动",
     "startAgain": "重试",
     "stepName": {
@@ -1768,6 +1852,7 @@
     "deleteErrorTitle": "无法删除快照",
     "restoreConfirmTitle": "恢复此快照？",
     "restoreConfirmMessage": "用此快照替换当前构建状态？将先创建备份。",
+    "restoreDiffChecking": "正在检查此次恢复将更改的内容…",
     "importConfirmTitle": "导入快照？",
     "importConfirmMessage": "文件中最新的快照将被应用。若能完全复现，则将其添加到此构建的历史记录中；否则将保存实际结果状态的快照。文件中较早的快照不会被导入。",
     "importConfirmLabel": "导入",
@@ -1906,11 +1991,11 @@
       "instanceCountLabel": "构建",
       "loadError": "无法加载工作区，请重试",
       "refresh": "刷新工作区",
-      "promoteToWorkspace": "上传构建",
-      "promoteToWorkspaceHint": "将此构建上传到 Comfy Developer Platform。",
+      "promoteToWorkspace": "部署到云端",
+      "promoteToWorkspaceHint": "在 Comfy Cloud 上运行此构建。",
       "readMore": "了解更多",
       "promoting": "正在创建…",
-      "promoteFailedTitle": "无法上传构建",
+      "promoteFailedTitle": "无法部署到云端",
       "promoteFailedMessage": "无法在 Comfy Developer Platform 中创建草稿。"
     },
     "workspaceMenu": {
@@ -1931,6 +2016,32 @@
     "build": {
       "version": "构建 v{version}",
       "loadError": "无法加载构建，请重试"
+    },
+    "deployToCloud": {
+      "title": "在 Comfy Cloud 上运行此构建",
+      "body": "将本地环境连同自定义节点和模型一起部署到 Comfy Cloud。",
+      "points": [
+        "带上你的自定义节点和模型",
+        "在强大的云端 GPU 上运行",
+        "仅在 GPU 工作节点运行期间付费，另加存储费用"
+      ],
+      "note": "为完成设置，你的自定义节点和模型名称会与 Comfy Cloud 共享。",
+      "readDocs": "阅读文档",
+      "setUpManually": "手动设置",
+      "useAgent": "使用你的智能体",
+      "openInClaude": "在 Claude 中打开",
+      "openInCodex": "在 Codex 中打开",
+      "copyPrompt": "复制提示词",
+      "copied": "已复制",
+      "agentFailedTitle": "无法打开你的智能体",
+      "agentFailedMessage": "请改为复制提示词，并粘贴到你的编程智能体中。",
+      "copyFailedTitle": "无法复制提示词",
+      "copyFailedMessage": "请重试，或手动设置。",
+      "prepareFailedTitle": "无法准备构建",
+      "prepareFailedMessage": "Desktop 无法为此构建创建快照。请重试，或手动设置。",
+      "preparing": "正在创建快照…",
+      "play": "播放",
+      "pause": "暂停"
     }
   },
   "errors": {
@@ -1948,6 +2059,11 @@
     "installNotReady": "此构建尚未准备好启动。它可能仍在安装，或安装已失败。",
     "installFailed": "安装失败",
     "installFailedDetail": "此构建的安装未完成。请删除后重新安装。",
+    "installFailedRetryDetail": "此构建的安装未完成。打开它查看原因并重试。",
+    "retryInstallUnavailable": "无法在此处重试此构建。请卸载后重新安装。",
+    "retryInstallFolderNotOwned": "{path} 处的文件夹不是 Comfy Desktop 创建的，因此不会替换它。请卸载此构建并在新文件夹中重新安装。",
+    "retryInstallMoveFailed": "Comfy Desktop 无法移开安装失败的文件，因此没有重试。{message}",
+    "retryInstallRestoreFailed": "Comfy Desktop 无法恢复之前安装失败的文件，它们仍在 {path}。{message}",
     "deleteInterrupted": "删除中断",
     "deleteInterruptedDetail": "此构建的上一次删除被中断。请打开它以继续或重试删除。",
     "deleteLocked": "文件无法删除，因为它正被另一个程序使用。请关闭可能正在打开此目录中文件的应用程序，然后重试。\n{path}",
@@ -2453,20 +2569,60 @@
   },
   "staffApps": {
     "title": "开发",
-    "body": "目录中不在“应用”页面上的应用。只有 Comfy 员工能看到此页面。",
+    "body": "目录中的应用，从未合并的拉取请求到“应用”页面。只有 Comfy 员工能看到此页面。",
     "search": "搜索开发中的应用",
     "noMatchesHint": "换个词试试。",
+    "noFilterMatchesHint": "换个词试试，或清除筛选。",
+    "hubFailed": "无法打开此 Hub 页面",
     "noPage": "comfy.org 上还没有页面",
     "pageUnchecked": "无法检查 comfy.org 上的页面",
+    "stages": {
+      "all": "全部",
+      "test": "测试",
+      "staging": "预发布",
+      "production": "正式",
+      "off": "已关闭"
+    },
+    "stageNotes": {
+      "test": "拉取请求尚未合并。打开预览。",
+      "staging": "已合并。还不在“应用”页面上。",
+      "production": "在“应用”页面上。",
+      "off": "comfy.org 上没有页面，也没有预览，或者无法检查页面。",
+      "offNoPage": "comfy.org 上没有页面，也没有预览。",
+      "offUnchecked": "无法检查 comfy.org 上的页面，所以阶段可能不对。"
+    },
+    "filters": {
+      "stage": "阶段",
+      "makes": "生成",
+      "industries": "行业",
+      "runsOn": "运行位置"
+    },
+    "tags": {
+      "paid": "付费",
+      "paidDescription": "使用需要积分的合作伙伴节点",
+      "makes": {
+        "picture": "图片",
+        "video": "视频",
+        "sound": "音频",
+        "3d": "3D"
+      },
+      "industries": {
+        "vfx": "视效",
+        "architecture": "建筑",
+        "marketing": "营销",
+        "photography": "摄影",
+        "social": "社交媒体"
+      },
+      "runsOn": {
+        "cloud": "Comfy Cloud",
+        "local": "这台电脑"
+      }
+    },
     "reason": {
-      "off": "已关闭",
-      "draft": "草稿",
       "hubOnly": "仅 Hub",
       "unpublished": "有未发布的修改"
     },
     "reasonDescription": {
-      "off": "已在目录中关闭",
-      "draft": "从未发布",
       "hubOnly": "未在 Desktop 中列出",
       "unpublished": "有已保存但未发布的修改"
     }

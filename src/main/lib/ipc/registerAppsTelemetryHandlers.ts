@@ -28,7 +28,7 @@ export async function trackFromAppsPage(event: IpcMainEvent, payload: unknown): 
   if (!isSamePage(loadedAppPage(event.sender), sentFrom)) return false
   const { name, props } = (payload && typeof payload === 'object' ? payload : {}) as TrackPayload
   if (name === 'run_started') refreshCreditBalanceAfterRun()
-  return trackAppPageEvent(name, props, sentFrom.appId)
+  return trackAppPageEvent(name, props, sentFrom.appId, sentFrom.pageTest ?? null)
 }
 
 export function registerAppsTelemetryHandlers(): void {

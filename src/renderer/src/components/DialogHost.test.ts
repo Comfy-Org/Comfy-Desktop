@@ -43,7 +43,7 @@ describe('DialogHost button colours', () => {
     await expect(shown).resolves.toBe(false)
   })
 
-  it('fills only the final button of a danger confirm red, next to a neutral Cancel', async () => {
+  it('fills the final button of a danger confirm red, with no Cancel beside it', async () => {
     const shown = dialogs.confirm({
       title: 'Delete snapshot?',
       message: 'This cannot be undone.',
@@ -51,9 +51,8 @@ describe('DialogHost button colours', () => {
       tone: 'danger'
     })
     const action = await actionButton()
-    const cancel = document.querySelector<HTMLButtonElement>('[data-testid="base-alert-cancel"]')!
     expect(action.getAttribute('data-variant')).toBe('destructive')
-    expect(cancel.getAttribute('data-variant')).toBe('secondary')
+    expect(document.querySelector('[data-testid="base-alert-cancel"]')).toBeNull()
     dialogs.cancel()
     await expect(shown).resolves.toBe(false)
   })
@@ -76,7 +75,30 @@ describe('DialogHost update confirm', () => {
     expect(document.querySelector('.base-alert-message')!.textContent).not.toMatch(
       /\p{Extended_Pictographic}/u
     )
-    document.querySelector<HTMLButtonElement>('[data-testid="base-alert-cancel"]')!.click()
+    document.querySelector<HTMLButtonElement>('[data-testid="base-alert-close-icon"]')!.click()
+    await expect(shown).resolves.toBe(false)
+  })
+})
+
+describe('DialogHost restore confirm', () => {
+  it('shows that it is checking the changes until the restore diff arrives', async () => {
+    let deliver!: (diff: null) => void
+    const diff = new Promise<null>((resolve) => {
+      deliver = resolve
+    })
+    const shown = dialogs.confirm({ title: 'Restore this snapshot?', restoreDiff: diff })
+    await actionButton()
+
+    expect(document.querySelector('[data-testid="restore-diff-pending"]')?.textContent).toContain(
+      'Checking what this restore will change'
+    )
+
+    deliver(null)
+    await flushPromises()
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-testid="restore-diff-pending"]')).toBeNull()
+    )
+    dialogs.cancel()
     await expect(shown).resolves.toBe(false)
   })
 })

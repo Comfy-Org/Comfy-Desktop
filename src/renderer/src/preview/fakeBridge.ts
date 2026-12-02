@@ -230,6 +230,8 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     probeInstallation: async () => [],
     trackInstallation: async () => ({ ok: true }),
     installInstance: async () => {},
+    reinstallBuild: async () => ({ ok: true }),
+    getInstallFailure: async () => null,
     updateInstallation: async (installationId, data) => {
       const target = installations.find((inst) => inst.id === installationId)
       if (target) Object.assign(target, data)
@@ -275,15 +277,17 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     trashAsset: async () => true,
     listHomeWorkflows: async () => HOME_WORKFLOWS,
     listCatalogWorkflows: async () => HOME_WORKFLOWS,
+    savedCatalogWorkflows: async () => null,
     openCatalogWorkflow: async () => true,
     listRecentWorkflows: async () => homeRecentWorkflows(),
     openRecentWorkflow: async () => ({ opened: true }),
     catalogLocalBuildVersions: async () => ({}),
     catalogWorkflowNeeds: async () => null,
     launchCatalogWorkflow: async () => ({ opened: true }),
-    cancelCatalogWorkflowDownload: async () => false,
     listApps: async () => APP_CARDS,
     listHiddenApps: async () => ({ apps: [] }),
+    openHiddenAppDraft: async () => null,
+    openHiddenAppHubPage: async () => true,
     showAppPage: async () => 'ready',
     captureAppPage: async () => null,
     getAppRuns: async () => [],
@@ -310,8 +314,6 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     releaseAttachHostPreview: async () => true,
     getRunningInstances: async () => [],
     getLaunchingInstances: async () => [],
-    getAutoStartReady: async () => null,
-    dismissAutoStartReady: async () => {},
     getStoppingInstances: async () => [],
     getActiveOperations: async () => [],
     getLastCrashError: async () => null,
@@ -466,6 +468,8 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     openSettingsPage: async () => {},
     installBuild: async () => ({ ok: false }),
     promoteLocalInstance: async () => ({ ok: false }),
+    openAgentApp: async () => false,
+    prepareDeployHandoff: async () => ({ ok: false, message: 'Not available in the preview.' }),
     ...seed.cloud
   }
 
@@ -477,10 +481,9 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
 
     onAppPageStatusChanged: listen('onAppPageStatusChanged'),
     onAppPageClosed: listen('onAppPageClosed'),
-    onAutoStartReadyChanged: listen('onAutoStartReadyChanged'),
     onAppBackToListAsked: listen('onAppBackToListAsked'),
     onAppsListChanged: listen('onAppsListChanged'),
-    onCatalogWorkflowDownload: listen('onCatalogWorkflowDownload'),
+    onCatalogWorkflowsArriving: listen('onCatalogWorkflowsArriving'),
     onOpenDraftApp: listen('onOpenDraftApp'),
     onAppRunsChanged: listen('onAppRunsChanged'),
     onOpenRunningApp: listen('onOpenRunningApp'),

@@ -97,15 +97,16 @@ describe('BaseAlert', async () => {
     expect(overlay.attributes('aria-labelledby')).toBeUndefined()
   })
 
-  it('renders cancel + primary when showCancel is true', async () => {
+  it('shows only the primary button in the footer; the round × is the way out', async () => {
     const wrapper = await mountAlert({ showCancel: true })
-    expect(wrapper.find('[data-testid="base-alert-cancel"]').text()).toBe('Cancel')
+    expect(wrapper.find('[data-testid="base-alert-cancel"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="base-alert-action"]').text()).toBe('OK')
+    expect(wrapper.find('[data-testid="base-alert-close-icon"]').exists()).toBe(true)
   })
 
-  it('emits `cancel` when the cancel button is clicked', async () => {
+  it('emits `cancel` when the × is clicked on a confirm', async () => {
     const wrapper = await mountAlert({ showCancel: true })
-    await wrapper.find('[data-testid="base-alert-cancel"]').trigger('click')
+    await wrapper.find('[data-testid="base-alert-close-icon"]').trigger('click')
     expect(wrapper.emitted('cancel')).toHaveLength(1)
     expect(wrapper.emitted('close')).toBeUndefined()
   })
@@ -130,16 +131,15 @@ describe('BaseAlert', async () => {
     expect(action.attributes('data-variant')).toBe('destructive')
   })
 
-  it('renders a secondary button between Cancel and Primary when secondaryLabel is set', async () => {
+  it('renders a secondary button before Primary when secondaryLabel is set', async () => {
     const wrapper = await mountAlert({
       showCancel: true,
       secondaryLabel: 'Close & Launch',
       buttonLabel: 'Launch'
     })
-    const cancel = wrapper.find('[data-testid="base-alert-cancel"]')
     const secondary = wrapper.find('[data-testid="base-alert-secondary"]')
     const primary = wrapper.find('[data-testid="base-alert-action"]')
-    expect(cancel.exists()).toBe(true)
+    expect(wrapper.find('[data-testid="base-alert-cancel"]').exists()).toBe(false)
     expect(secondary.text()).toBe('Close & Launch')
     expect(primary.text()).toBe('Launch')
   })

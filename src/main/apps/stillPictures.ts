@@ -13,7 +13,7 @@ interface StillBytes {
   bytes: Uint8Array
 }
 
-async function readCapped(response: Response): Promise<Uint8Array | null> {
+export async function readCapped(response: Response, maxBytes: number): Promise<Uint8Array | null> {
   const reader = response.body?.getReader()
   if (!reader) return null
   const chunks: Uint8Array[] = []
@@ -23,7 +23,7 @@ async function readCapped(response: Response): Promise<Uint8Array | null> {
       const { done, value } = await reader.read()
       if (done) break
       size += value.byteLength
-      if (size > MAX_STILL_BYTES) return null
+      if (size > maxBytes) return null
       chunks.push(value)
     }
   } finally {
@@ -44,7 +44,7 @@ export async function readStill(response: Response): Promise<StillBytes | null> 
     void response.body?.cancel().catch(() => {})
     return null
   }
-  const bytes = await readCapped(response)
+  const bytes = await readCapped(response, MAX_STILL_BYTES)
   return bytes ? { type, bytes } : null
 }
 

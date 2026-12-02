@@ -8,7 +8,7 @@ import Tooltip from '../../components/ui/Tooltip.vue'
 import WorkflowCover from './WorkflowCover.vue'
 import { useModal } from '../../composables/useModal'
 import { useAuthStore } from '../../stores/authStore'
-import { formatRelativeFromMs } from '../../lib/datetime'
+import { formatShortAge } from '../../lib/datetime'
 import { SECTION_TITLE_CLASS } from '../../lib/sectionTitle'
 import type { RecentWorkflow } from '../../types/ipc'
 
@@ -27,6 +27,9 @@ const now = ref(Date.now())
 
 const ROW_LIMIT = 10
 const EDGE_SLACK_PX = 2
+const ROW_GAP_PX = 14
+const ARROW_CLASS =
+  'size-8 rounded-lg text-subtle-foreground hover:bg-transparent hover:text-muted-foreground focus-visible:text-muted-foreground disabled:opacity-40'
 
 const shown = computed(() =>
   all.value
@@ -47,7 +50,10 @@ function measure(): void {
 }
 
 function page(direction: -1 | 1): void {
-  row.value?.scrollBy({ left: direction * (row.value.clientWidth + 15), behavior: 'smooth' })
+  row.value?.scrollBy({
+    left: direction * (row.value.clientWidth + ROW_GAP_PX),
+    behavior: 'smooth'
+  })
 }
 
 useResizeObserver(row, measure)
@@ -72,8 +78,8 @@ async function load(): Promise<void> {
   now.value = Date.now()
 }
 
-function editedLabel(workflow: RecentWorkflow): string {
-  return formatRelativeFromMs(workflow.modifiedAt, t, now.value)
+function ageLabel(workflow: RecentWorkflow): string {
+  return formatShortAge(workflow.modifiedAt, t, now.value)
 }
 
 async function open(workflow: RecentWorkflow): Promise<void> {
@@ -128,59 +134,58 @@ onBeforeUnmount(() => window.removeEventListener('focus', onFocus))
 <template>
   <section
     v-if="shown.length > 0"
-    class="@container/home-recents mt-[50px]"
     aria-labelledby="home-recent-workflows"
     data-testid="home-recent-workflows"
   >
-    <div class="mb-2.5 flex h-6 items-center justify-between">
+    <div class="mb-2.5 flex h-6 items-center justify-between gap-3">
       <h2 id="home-recent-workflows" class="m-0" :class="SECTION_TITLE_CLASS">
-        {{ t('home.recentWorkflows') }}
+        {{ t('home.recentlyUsed') }}
       </h2>
-      <div v-if="overflows" class="flex shrink-0 gap-1" data-testid="home-recent-workflows-arrows">
+      <div
+        v-if="overflows"
+        class="-my-1 -mr-1.5 flex shrink-0"
+        data-testid="home-recent-workflows-arrows"
+      >
         <Tooltip :text="t('home.previousWorkflows')">
           <Button
             type="button"
-            variant="secondary"
+            variant="muted-textonly"
             size="icon"
-            class="size-8 rounded-lg"
+            :class="ARROW_CLASS"
             :aria-label="t('home.previousWorkflows')"
             :disabled="atStart"
             data-testid="home-recent-workflows-previous"
             @click="page(-1)"
           >
-            <ChevronLeft :size="16" aria-hidden="true" />
+            <ChevronLeft :size="14" aria-hidden="true" />
           </Button>
         </Tooltip>
         <Tooltip :text="t('home.nextWorkflows')">
           <Button
             type="button"
-            variant="secondary"
+            variant="muted-textonly"
             size="icon"
-            class="size-8 rounded-lg"
+            :class="ARROW_CLASS"
             :aria-label="t('home.nextWorkflows')"
             :disabled="atEnd"
             data-testid="home-recent-workflows-next"
             @click="page(1)"
           >
-            <ChevronRight :size="16" aria-hidden="true" />
+            <ChevronRight :size="14" aria-hidden="true" />
           </Button>
         </Tooltip>
       </div>
     </div>
     <ul
       ref="row"
-      class="m-0 flex list-none snap-x snap-mandatory gap-[15px] overflow-x-auto scroll-smooth p-0 [scrollbar-width:none] motion-reduce:scroll-auto [&::-webkit-scrollbar]:hidden"
+      class="m-0 grid list-none auto-cols-[minmax(168px,calc((100%-70px)/6))] grid-flow-col snap-x snap-mandatory gap-3.5 overflow-x-auto scroll-smooth p-0 [scrollbar-width:none] motion-reduce:scroll-auto [&::-webkit-scrollbar]:hidden"
       data-testid="home-recent-workflows-row"
       @scroll.passive="measure"
     >
-      <li
-        v-for="workflow in shown"
-        :key="workflow.id"
-        class="min-w-0 shrink-0 basis-[calc((100%-45px)/4)] snap-start @max-[56rem]/home-recents:basis-[calc((100%-30px)/3)] @max-[40rem]/home-recents:basis-[calc((100%-15px)/2)]"
-      >
+      <li v-for="workflow in shown" :key="workflow.id" class="min-w-0 snap-start">
         <button
           type="button"
-          class="relative flex w-full flex-col overflow-hidden rounded-2xl bg-card bg-[linear-gradient(180deg,var(--build-card-sheen),transparent_40%)] [box-shadow:var(--build-card-highlight)] p-1.5 text-left outline-none transition-colors hover:bg-(--build-card-hover) focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:cursor-default"
+          class="relative flex w-full flex-col overflow-hidden rounded-card bg-card bg-[linear-gradient(180deg,var(--build-card-sheen),transparent_40%)] [box-shadow:var(--build-card-highlight)] p-1 text-left outline-none transition-colors hover:bg-(--build-card-hover) focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:cursor-default"
           :aria-label="
             t('home.openRecentWorkflow', { title: workflow.title, build: workflow.buildName })
           "
@@ -190,7 +195,7 @@ onBeforeUnmount(() => window.removeEventListener('focus', onFocus))
           :data-workflow-path="workflow.path"
           @click="open(workflow)"
         >
-          <span class="relative block aspect-[16/10] overflow-hidden rounded-xl">
+          <span class="relative block aspect-[16/10] overflow-hidden rounded-control">
             <WorkflowCover :name="workflow.title" />
             <span
               v-if="opening === workflow.id"
@@ -203,21 +208,28 @@ onBeforeUnmount(() => window.removeEventListener('focus', onFocus))
               />
             </span>
           </span>
-          <span class="flex min-w-0 flex-col px-1.5 pt-2.5 pb-1">
+          <span class="flex min-w-0 flex-col px-2 pt-2.5 pb-2">
             <span
               class="truncate text-[13px]/5 font-medium text-foreground"
               data-testid="home-recent-workflow-title"
               >{{ workflow.title }}</span
             >
-            <span class="mt-0.5 flex items-center gap-1.5 text-xs/4 text-muted-foreground">
-              <component
-                :is="workflow.where === 'cloud' ? Cloud : Laptop"
-                :size="12"
-                class="shrink-0"
-                aria-hidden="true"
-              />
-              <span class="min-w-0 flex-1 truncate">{{ workflow.buildName }}</span>
-              <span class="shrink-0">{{ editedLabel(workflow) }}</span>
+            <span
+              class="mt-1 flex items-center gap-2 text-[13px]/5 text-subtle-foreground"
+              data-testid="home-recent-workflow-meta"
+            >
+              <span class="flex min-w-0 flex-1 items-center gap-1.5">
+                <component
+                  :is="workflow.where === 'cloud' ? Cloud : Laptop"
+                  :size="13"
+                  class="shrink-0"
+                  aria-hidden="true"
+                />
+                <span class="truncate">{{ workflow.buildName }}</span>
+              </span>
+              <span class="shrink-0 tabular-nums" data-testid="home-recent-workflow-age">{{
+                ageLabel(workflow)
+              }}</span>
             </span>
           </span>
         </button>
