@@ -1945,6 +1945,9 @@ describe('Explore Workflows', () => {
 
     expect(cardIds(wrapper)).toEqual(['upscale-workflow'])
     expect(wrapper.get('[data-testid="workflows-partly-failed"]').isVisible()).toBe(true)
+    expect(wrapper.get('[data-testid="workflows-partly-failed"]').text()).toContain(
+      "Some workflows didn't load"
+    )
     expect(wrapper.get('[data-testid="workflows-retry"]').isVisible()).toBe(true)
 
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW])

@@ -113,6 +113,7 @@
     "search": "Search workflows",
     "failedTitle": "Workflows didn't load",
     "failedBody": "Check your internet connection, then try again.",
+    "partlyFailedTitle": "Some workflows didn't load",
     "emptyTitle": "No workflows yet",
     "emptyBody": "New catalog workflows will show up here.",
     "noMatches": "No workflows match “{query}”",

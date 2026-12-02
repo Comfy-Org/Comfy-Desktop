@@ -266,7 +266,9 @@ onBeforeUnmount(() => stopArrivingPages?.())
       data-testid="workflows-partly-failed"
     >
       <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span class="text-ui font-semibold text-foreground">{{ t('workflows.failedTitle') }}</span>
+        <span class="text-ui font-semibold text-foreground">{{
+          t('workflows.partlyFailedTitle')
+        }}</span>
         <span class="text-ui text-muted-foreground">{{ t('workflows.failedBody') }}</span>
       </div>
       <Button
