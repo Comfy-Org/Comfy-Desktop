@@ -14,8 +14,7 @@ describe('stopThenRun', () => {
         'studio',
         () => false,
         () => true,
-        run,
-        'did not stop'
+        run
       )
     ).resolves.toEqual({ ok: false, cancelled: true })
     expect(run).not.toHaveBeenCalled()
@@ -29,34 +28,9 @@ describe('stopThenRun', () => {
         'studio',
         () => false,
         () => false,
-        run,
-        'did not stop'
+        run
       )
     ).resolves.toEqual({ ok: true })
     expect(run).toHaveBeenCalledOnce()
-  })
-
-  it('skips the action and says so when the build is still running after the stop', async () => {
-    vi.useFakeTimers()
-    try {
-      const run = vi.fn(async () => ({ ok: true }))
-      const result = stopThenRun(
-        'studio',
-        () => true,
-        () => false,
-        run,
-        'did not stop'
-      )
-      await vi.advanceTimersByTimeAsync(10_100)
-
-      await expect(result).resolves.toEqual({
-        ok: false,
-        running: true,
-        message: 'did not stop'
-      })
-      expect(run).not.toHaveBeenCalled()
-    } finally {
-      vi.useRealTimers()
-    }
   })
 })

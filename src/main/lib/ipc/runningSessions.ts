@@ -12,7 +12,6 @@ export interface SessionInfo {
   sourceInstallationId?: string
   startedAt: number
   hadWindow?: boolean
-  stopRequested?: boolean
   flushTelemetry?: () => void
   getAcceleratorInfo?: () => AcceleratorSnapshot | null
   coreBetaArgs?: readonly BetaArgView[]

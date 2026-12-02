@@ -230,15 +230,6 @@ describe('useSessionStore', () => {
       expect(store.isRunning('inst-1')).toBe(true)
     })
 
-    it('shows a build that did not stop as running again, not stopping', () => {
-      handlers['instance-started']!({ installationId: 'inst-1', port: 8188, mode: 'window' })
-      handlers['instance-stopping']!({ installationId: 'inst-1' })
-      handlers['instance-started']!({ installationId: 'inst-1', port: 8188, mode: 'window' })
-
-      expect(store.isStopping('inst-1')).toBe(false)
-      expect(store.isRunning('inst-1')).toBe(true)
-    })
-
     it('records an error from the broadcast instance-crashed event', () => {
       handlers['instance-crashed']!({
         installationId: 'inst-1',

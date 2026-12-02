@@ -588,20 +588,6 @@ export function isCrashedExit(code: number | null, signal: NodeJS.Signals | null
   return code !== 0 || signal !== null
 }
 
-function exitCountsAsCrash(
-  sessionId: string,
-  code: number | null,
-  signal: NodeJS.Signals | null
-): boolean {
-  const session = _runningSessions.get(sessionId)
-  return !!session && !session.stopRequested && isCrashedExit(code, signal)
-}
-
-function sessionReplacedSince(sessionId: string, proc: ChildProcess): boolean {
-  const session = _runningSessions.get(sessionId)
-  return !!session && session.proc !== proc
-}
-
 const PROCESS_CLOSE_GRACE_MS = 1_000
 
 export function onProcessTerminated(
@@ -1690,8 +1676,7 @@ async function runLaunch(
 
     onProcessTerminated(proc, async (code, signal, { pipesHeld }) => {
       logStream.end()
-      if (sessionReplacedSince(sessionId, proc)) return
-      const crashed = exitCountsAsCrash(sessionId, code, signal)
+      const crashed = _runningSessions.has(sessionId) && isCrashedExit(code, signal)
       const lastStderr = lastNLines(getStderr(), 100)
       execTap.flushSummary()
       hwTap.flushSummary()
@@ -2435,8 +2420,7 @@ async function runLaunch(
         return
       }
       logStream.end()
-      if (sessionReplacedSince(sessionId, p)) return
-      const crashed = exitCountsAsCrash(sessionId, code, signal)
+      const crashed = _runningSessions.has(sessionId) && isCrashedExit(code, signal)
       const lastStderr = lastNLines(currentGetStderr(), 100)
       execTap.flushSummary()
       hwTap.flushSummary()

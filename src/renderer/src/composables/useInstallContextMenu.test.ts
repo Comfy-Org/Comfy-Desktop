@@ -355,7 +355,8 @@ describe('useInstallContextMenu - gated items say what to wait for', () => {
 
 function mountHarnessWithProgress(
   _inst: Installation,
-  onShowProgress: (opts: ShowProgressOpts) => void
+  onShowProgress: (opts: ShowProgressOpts) => void,
+  onManage?: (inst: Installation, options?: { autoAction?: string | null }) => void
 ): {
   menu: ReturnType<typeof useInstallContextMenu>
   session: ReturnType<typeof useSessionStore>
@@ -366,7 +367,7 @@ function mountHarnessWithProgress(
   let session!: ReturnType<typeof useSessionStore>
   _harnessSetup = () => {
     menu = useInstallContextMenu({
-      onManage: () => {},
+      onManage: onManage ?? (() => {}),
       onShowProgress
     })
     session = useSessionStore()
@@ -423,63 +424,21 @@ describe('useInstallContextMenu - delete fast path (regression for #582)', () =>
     expect(apiMock.runAction).not.toHaveBeenCalled()
   })
 
-  it('says a running build will be stopped first, in the same words as the build popup', async () => {
-    dialogsMock.confirm.mockResolvedValue('cancel')
-    const inst = makeInstall({ name: 'My Install' })
-    const { menu, session } = mountHarnessWithProgress(inst, vi.fn())
-    session.runningInstances.set(inst.id, { installationId: inst.id } as never)
-
-    await menu.triggerAction('delete', inst)
-
-    expect(dialogsMock.confirm.mock.calls[0][0].message).toBe(
-      'My Install is running and will be stopped first.\n\nThis permanently removes this ComfyUI build and all its files. This cannot be undone. Other installs are not affected.'
-    )
-  })
-
-  it('stops a running build, waits for it to exit, then uninstalls it', async () => {
-    dialogsMock.confirm.mockResolvedValue('primary')
+  it("hands a running build's Uninstall to the build popup's own Uninstall", async () => {
     const onShowProgress = vi.fn<(opts: ShowProgressOpts) => void>()
+    const onManage = vi.fn()
     const inst = makeInstall()
-    const { menu, session } = mountHarnessWithProgress(inst, onShowProgress)
+    const { menu, session } = mountHarnessWithProgress(inst, onShowProgress, onManage)
     session.runningInstances.set(inst.id, { installationId: inst.id } as never)
-    apiMock.stopComfyUI.mockImplementationOnce(async () => {
-      session.runningInstances.delete(inst.id)
-    })
 
+    expect(findItem(menu.ctxMenuItems.value, 'delete')?.disabled).toBeFalsy()
     await menu.triggerAction('delete', inst)
 
-    expect(onShowProgress).toHaveBeenCalledTimes(1)
+    expect(onManage).toHaveBeenCalledExactlyOnceWith(inst, { autoAction: 'delete' })
+    expect(dialogsMock.confirm).not.toHaveBeenCalled()
+    expect(onShowProgress).not.toHaveBeenCalled()
     expect(apiMock.stopComfyUI).not.toHaveBeenCalled()
-    await onShowProgress.mock.calls[0][0].apiCall()
-    expect(apiMock.stopComfyUI).toHaveBeenCalledWith(inst.id)
-    expect(apiMock.runAction).toHaveBeenCalledWith(inst.id, 'delete')
-    expect(apiMock.stopComfyUI.mock.invocationCallOrder[0]).toBeLessThan(
-      apiMock.runAction.mock.invocationCallOrder[0]
-    )
-  })
-
-  it('tells the person when the build did not stop, and uninstalls nothing', async () => {
-    dialogsMock.confirm.mockResolvedValue('primary')
-    modalMock.alert.mockClear()
-    const onShowProgress = vi.fn<(opts: ShowProgressOpts) => void>()
-    const inst = makeInstall()
-    const { menu, session } = mountHarnessWithProgress(inst, onShowProgress)
-    session.runningInstances.set(inst.id, { installationId: inst.id } as never)
-
-    await menu.triggerAction('delete', inst)
-    vi.useFakeTimers()
-    try {
-      const result = onShowProgress.mock.calls[0][0].apiCall()
-      await vi.advanceTimersByTimeAsync(10_100)
-      const message =
-        "The build didn't stop, so nothing was changed. Stop it from its menu, then try again."
-
-      await expect(result).resolves.toEqual({ ok: false, running: true, message })
-      expect(apiMock.runAction).not.toHaveBeenCalledWith(inst.id, 'delete')
-      expect(modalMock.alert).toHaveBeenCalledWith(expect.objectContaining({ message }))
-    } finally {
-      vi.useRealTimers()
-    }
+    expect(apiMock.runAction).not.toHaveBeenCalled()
   })
 
   it('uninstalls a stopped build without stopping it', async () => {

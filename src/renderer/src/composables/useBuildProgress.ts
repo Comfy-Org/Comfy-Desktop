@@ -4,7 +4,7 @@ import { useProgressStore, type Operation } from '../stores/progressStore'
 import { useModal } from './useModal'
 import { isUninstallOpKind, updatesBuildInPlace } from '../lib/progressOpKind'
 import { progressStepName } from '../lib/progressStatusLabel'
-import { useSessionStore, type ErrorInstance } from '../stores/sessionStore'
+import type { ErrorInstance } from '../stores/sessionStore'
 import type { Installation, ProgressStep } from '../types/ipc'
 
 export type BuildProgressKind = 'install' | 'launch' | 'uninstall' | 'update' | 'working'
@@ -230,7 +230,6 @@ export function useBuildProgress(build: () => Installation): {
   const i18n = useI18n()
   const { t } = i18n
   const progressStore = useProgressStore()
-  const sessionStore = useSessionStore()
   const view = useViewBuildLogs()
   const confirmStopTask = useConfirmStopTask()
 
@@ -241,17 +240,12 @@ export function useBuildProgress(build: () => Installation): {
     const current = progress.value
     if (!current) return ''
     if (current.cancelling) return t('installProgress.cancelling')
-    const phase = current.kind === 'uninstall' ? uninstallPhase(build().id) : current.phase
+    const phase =
+      current.kind === 'uninstall' ? t('uninstallProgress.removingFiles') : current.phase
     if (!phase) return t('installProgress.starting')
     if (current.percent === null) return phase
     return t('installProgress.detail', { phase, percent: current.percent })
   })
-
-  function uninstallPhase(installationId: string): string {
-    return sessionStore.isRunning(installationId) || sessionStore.isStopping(installationId)
-      ? t('chooser.statusStopping')
-      : t('uninstallProgress.removingFiles')
-  }
 
   function viewLogs(): void {
     view(build().id)

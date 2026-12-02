@@ -156,8 +156,7 @@ export function useListAction(uiSurface: string, callbacks: ListActionCallbacks)
               inst.id,
               isRunning,
               () => progressStore.operations.get(inst.id)?.cancelRequested === true,
-              runAction,
-              t('errors.buildDidNotStop')
+              runAction
             )
             if (result.cancelled) return result
             return wantsRelaunch ? relaunchAfterAction(inst.id, result) : result

@@ -31,8 +31,6 @@ import type { ContextMenuItem } from '../types/context-menu'
 import { productLink } from '../../../shared/productLink'
 import type { Installation, ShowProgressOpts } from '../types/ipc'
 import { progressTitle } from '../lib/progressTitle'
-import { augmentMessageWithStopWarning } from '../lib/stopWarning'
-import { stopThenRun } from '../lib/relaunchAfterAction'
 
 export type InstallMenuActionId =
   | 'manage'
@@ -378,44 +376,26 @@ export function useInstallContextMenu(
       if (hasTaskRunning(inst)) return
       opts.onManage?.(inst, { autoAction: 'remove' })
     } else if (id === 'delete') {
+      if (opts.onManage && sessionStore.isRunning(inst.id)) {
+        opts.onManage(inst, { autoAction: 'delete' })
+        return
+      }
       if (opts.onShowProgress) {
         const deleteLabel = t('actions.delete')
-        const deleteMessage = `${t('actions.deleteConfirmMessage')} ${t('actions.deleteConfirmDetail')}`
-        const isRunning = (): boolean => sessionStore.isRunning(inst.id)
-        const warnedStop = isRunning()
         const confirmed =
           actionOpts.confirmed === true ||
           (await dialogs.confirm({
             title: t('actions.deleteConfirmTitle'),
-            message: warnedStop
-              ? augmentMessageWithStopWarning(
-                  deleteMessage,
-                  t('errors.willStopRunning', { name: inst.name || 'ComfyUI' })
-                )
-              : deleteMessage,
+            message: `${t('actions.deleteConfirmMessage')} ${t('actions.deleteConfirmDetail')}`,
             hint: inst.installPath || undefined,
             confirmLabel: deleteLabel,
             tone: 'danger'
           })) === 'primary'
-        if (!confirmed || isBusyActionGated(inst) || (isRunning() && !warnedStop)) return
-        const runDelete = () => window.api.runAction(inst.id, 'delete')
+        if (!confirmed || isStoppedActionGated(inst)) return
         opts.onShowProgress({
           installationId: inst.id,
           title: progressTitle(deleteLabel, inst.name),
-          apiCall: isRunning()
-            ? async () => {
-                const didNotStop = t('errors.buildDidNotStop')
-                const result = await stopThenRun(
-                  inst.id,
-                  isRunning,
-                  () => progressStore.operations.get(inst.id)?.cancelRequested === true,
-                  runDelete,
-                  didNotStop
-                )
-                if (result.running) void modal.alert({ title: deleteLabel, message: didNotStop })
-                return result
-              }
-            : runDelete,
+          apiCall: () => window.api.runAction(inst.id, 'delete'),
           cancellable: true,
           returnTo: 'list',
           opKind: progressOpKindForActionId('delete'),

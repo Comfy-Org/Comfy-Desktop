@@ -88,6 +88,7 @@ beforeEach(() => {
     onAppPageClosed: vi.fn(() => () => {}),
     onAppBackToListAsked: vi.fn(() => () => {}),
     onAppsListChanged: vi.fn(() => () => {}),
+    openInstancePicker: vi.fn(),
     comfybuilder: {
       getAuthStatus: vi.fn().mockResolvedValue({ signedIn: false }),
       onAuthChanged: vi.fn(() => () => {}),
@@ -568,21 +569,17 @@ describe('Build menu', () => {
     }
   )
 
-  it('says a running build will be stopped first, then stops it before it uninstalls', async () => {
+  it("opens the build popup's own Uninstall for a running build", async () => {
     const tile = await mountTile('running')
-    mountDialogs()
     await tile.get('[data-testid="home-build-more"]').trigger('click')
     await shownMenu()
     document.querySelector<HTMLElement>('[data-testid="build-menu-delete"]')!.click()
-
-    const box = await confirmBox()
-    expect(box.textContent).toContain(`${BUILD.name} is running and will be stopped first.`)
-    box.querySelector<HTMLElement>('[data-testid="base-alert-action"]')!.click()
     await flushPromises()
 
-    expect(host.showProgress).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ installationId: BUILD.id, actionId: 'delete' })
+    expect(window.api.openInstancePicker).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ installationId: BUILD.id, autoAction: 'delete' })
     )
+    expect(host.showProgress).not.toHaveBeenCalled()
   })
 
   it('never uninstalls a build that started while the separate box was open', async () => {

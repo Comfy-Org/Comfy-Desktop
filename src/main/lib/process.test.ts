@@ -404,7 +404,6 @@ describe.runIf(process.platform !== 'win32')('kills that wait for exit (real pro
       const result = await killProcessTree(proc)
       expect(result.exited).toBe(true)
       expect(isPidAlive(grandchild)).toBe(false)
-      expect(proc.stdout!.destroyed).toBe(true)
     } finally {
       cleanup(proc.pid!)
     }

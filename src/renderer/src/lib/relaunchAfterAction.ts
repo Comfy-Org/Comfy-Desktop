@@ -15,11 +15,9 @@ export async function stopThenRun(
   installationId: string,
   isRunning: () => boolean,
   cancelRequested: () => boolean,
-  run: () => Promise<ActionResult>,
-  didNotStopMessage: string
+  run: () => Promise<ActionResult>
 ): Promise<ActionResult> {
   await stopAndWaitForExit(installationId, isRunning)
   if (cancelRequested()) return { ok: false, cancelled: true }
-  if (isRunning()) return { ok: false, running: true, message: didNotStopMessage }
   return run()
 }
