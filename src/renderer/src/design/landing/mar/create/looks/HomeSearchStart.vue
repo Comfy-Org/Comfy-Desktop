@@ -9,11 +9,12 @@ const recents = computed(() => ranSearches.value.slice(0, RAN_CAP))
 </script>
 
 <template>
-  <div v-if="recents.length" class="hss" @mousedown.prevent>
+  <div v-if="recents.length" class="hsd hss" @mousedown.prevent>
+    <p class="hss-head">Recent searches</p>
     <ul class="hss-group" aria-label="Recent searches">
       <li v-for="r in recents" :key="r" class="hss-recent">
         <button type="button" class="hss-recent-text" :title="r" @click="emit('fill', r)">
-          <History :size="13" aria-hidden="true" />
+          <History :size="14" aria-hidden="true" />
           <span>{{ r }}</span>
         </button>
         <button
@@ -22,7 +23,7 @@ const recents = computed(() => ranSearches.value.slice(0, RAN_CAP))
           :aria-label="`Remove “${r}” from recent searches`"
           @click="forget(r)"
         >
-          <X :size="12" />
+          <X :size="13" />
         </button>
       </li>
     </ul>
@@ -30,72 +31,73 @@ const recents = computed(() => ranSearches.value.slice(0, RAN_CAP))
 </template>
 
 <style>
-:root .proto-ui.proto-ui.proto-ui .hss {
-  position: absolute;
-  top: calc(100% + 12px);
-  left: 0;
-  display: flex;
-  width: 100%;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 6px;
-  padding: 0 18px;
-  overflow: hidden;
-  animation: cc-fade 160ms ease both;
+:root .proto-ui.proto-ui.proto-ui .hss-head {
+  margin: 0;
+  padding: 6px 8px 4px;
+  color: var(--color-subtle-foreground);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 :root .proto-ui.proto-ui.proto-ui .hss-group {
-  display: flex;
-  min-width: 0;
-  gap: 6px;
+  display: grid;
+  gap: 2px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-
-:root .proto-ui.proto-ui.proto-ui .hss-recent {
-  height: 26px;
-  border-radius: 999px;
-  background: transparent;
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--color-base-foreground) 10%, transparent);
-  color: var(--color-subtle-foreground);
-  font-size: 12px;
-  white-space: nowrap;
-  transition:
-    background-color 120ms ease,
-    color 120ms ease;
-}
-:root .proto-ui.proto-ui.proto-ui .hss-recent:hover {
-  background: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
-  color: var(--color-base-foreground);
-}
 :root .proto-ui.proto-ui.proto-ui .hss-recent {
   display: flex;
   min-width: 0;
+  height: 36px;
   align-items: center;
+  border-radius: calc(var(--hsd-radius) - var(--hsd-pad));
+  color: var(--color-muted-foreground);
+  transition:
+    background-color 100ms ease,
+    color 100ms ease;
+}
+:root .proto-ui.proto-ui.proto-ui .hss-recent:hover,
+:root .proto-ui.proto-ui.proto-ui .hss-recent:focus-within {
+  background: color-mix(in oklch, var(--color-base-foreground) 7%, transparent);
+  color: var(--color-base-foreground);
 }
 :root .proto-ui.proto-ui.proto-ui .hss-recent-text {
   display: flex;
   min-width: 0;
-  max-width: 180px;
   height: 100%;
+  flex: 1;
   align-items: center;
-  gap: 6px;
-  padding: 0 2px 0 10px;
+  gap: 10px;
+  padding: 0 8px;
   color: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+:root .proto-ui.proto-ui.proto-ui .hss-recent-text > svg {
+  flex: none;
+  color: var(--color-subtle-foreground);
 }
 :root .proto-ui.proto-ui.proto-ui .hss-recent-text > span {
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 :root .proto-ui.proto-ui.proto-ui .hss-forget {
   display: grid;
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
   flex: none;
   place-items: center;
-  margin-right: 2px;
-  border-radius: 999px;
+  margin-right: 5px;
+  border-radius: 6px;
   color: var(--color-subtle-foreground);
+  opacity: 0;
+  transition: opacity 100ms ease;
+}
+:root .proto-ui.proto-ui.proto-ui .hss-recent:is(:hover, :focus-within) .hss-forget {
+  opacity: 1;
 }
 :root .proto-ui.proto-ui.proto-ui .hss-forget:hover {
   background: color-mix(in oklch, var(--color-base-foreground) 10%, transparent);
@@ -104,10 +106,5 @@ const recents = computed(() => ranSearches.value.slice(0, RAN_CAP))
 :root .proto-ui.proto-ui.proto-ui .hss button:focus-visible {
   outline: none;
   box-shadow: 0 0 0 2px var(--color-border-focus);
-}
-@media (prefers-reduced-motion: reduce) {
-  :root .proto-ui.proto-ui.proto-ui .hss {
-    animation: none;
-  }
 }
 </style>
