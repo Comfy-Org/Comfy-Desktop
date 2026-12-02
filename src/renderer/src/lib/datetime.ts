@@ -46,6 +46,26 @@ export function formatRelativeFromMs(ms: number, t: Translator, now = Date.now()
   }
 }
 
+export function formatShortAge(ms: number, t: Translator, now = Date.now()): string {
+  if (!Number.isFinite(ms)) return ''
+  if (ms > now) return t('home.ageNow')
+  const step = relativeTime(ms, now)
+  switch (step.unit) {
+    case 'now':
+      return t('home.ageNow')
+    case 'minutes':
+      return t('home.ageMinutes', { count: step.count })
+    case 'hours':
+      return t('home.ageHours', { count: step.count })
+    case 'days':
+      return t('home.ageDays', { count: step.count })
+    case 'date':
+      return new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+    default:
+      return step satisfies never
+  }
+}
+
 export function formatLastUsed(
   lastUsedMs: number | undefined,
   now: number,

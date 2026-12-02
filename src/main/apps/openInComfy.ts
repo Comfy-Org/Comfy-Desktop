@@ -29,6 +29,7 @@ import {
   isComfyPage,
   MARK_PAGE_STALE_SCRIPT,
   openGraphScript,
+  openPersistedWorkflowScript,
   openWorkflowScript,
   readOpenRequest,
   REFRESH_MODEL_LISTS_SCRIPT,
@@ -348,6 +349,25 @@ async function openGraphIn(
   const target =
     place.where === 'local' ? await localTarget(null, place.build) : await cloudTarget()
   return openScriptIn(target, openGraphScript(graph, workflowName(name)))
+}
+
+export async function openSavedWorkflow(
+  place: WorkflowPlace,
+  savedPath: string,
+  scope: CatalogWorkflowScope
+): Promise<ComfyDesktopOpenInComfy> {
+  try {
+    const target =
+      place.where === 'local'
+        ? await localTarget(null, place.build, scope)
+        : await cloudTarget(scope)
+    return await openScriptIn(target, openPersistedWorkflowScript(savedPath), {
+      scope,
+      where: place.where
+    })
+  } catch {
+    return { opened: false, error: i18n.t('apps.local.openNotTaken') }
+  }
 }
 
 export async function openEmbeddedWorkflow(

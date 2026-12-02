@@ -5,18 +5,23 @@ import { createPinia, setActivePinia } from 'pinia'
 
 import { defineComponent, h } from 'vue'
 import HomeView from './HomeView.vue'
+import { HOME_BUILD_TONES } from './home/homeBuild'
 import { provideBuildLogs } from '../composables/useBuildProgress'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
 import { useProgressStore } from '../stores/progressStore'
 import { useAuthStore } from '../stores/authStore'
 import { useSessionStore } from '../stores/sessionStore'
-import type { AppCard, Installation } from '../types/ipc'
+import type { AppCard, Installation, RecentWorkflow, RecentWorkflowOpen } from '../types/ipc'
 
 vi.mock('../../../shared/catalogWorkflows', () => ({ catalogWorkflowsEnabled: () => true }))
 
 const listApps = vi.fn<() => Promise<AppCard[]>>()
 const getInstallations = vi.fn<() => Promise<Installation[]>>()
 const getAuthStatus = vi.fn<() => Promise<{ signedIn: boolean }>>()
+const listRecentWorkflows =
+  vi.fn<(buildIds: string[], workspaceId: string) => Promise<RecentWorkflow[]>>()
+const openRecentWorkflow =
+  vi.fn<(workflow: RecentWorkflowOpen) => Promise<{ opened: boolean; error?: string }>>()
 
 function app(id: string, title: string): AppCard {
   return { id, title, description: '', covers: [] }
@@ -77,8 +82,12 @@ beforeEach(() => {
   listApps.mockResolvedValue([])
   getInstallations.mockResolvedValue([])
   getAuthStatus.mockResolvedValue({ signedIn: false })
+  listRecentWorkflows.mockResolvedValue([])
+  openRecentWorkflow.mockResolvedValue({ opened: true })
   ;(window as unknown as { api: unknown }).api = {
     listApps,
+    listRecentWorkflows,
+    openRecentWorkflow,
     listHomeWorkflows: vi.fn().mockResolvedValue([]),
     getInstallations,
     onInstallationsChanged: vi.fn(() => () => {}),
@@ -109,84 +118,38 @@ async function openHome() {
   return wrapper
 }
 
-async function openAppsTab() {
-  const wrapper = await openHome()
-  await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
-  await flushPromises()
-  return wrapper
+function appCards(wrapper: VueWrapper) {
+  return wrapper.findAll('[data-testid="home-apps"] [data-testid="home-row-card"]')
 }
 
-function arc(wrapper: VueWrapper): string[] {
-  return wrapper
-    .findAll('[data-testid="home-carousel-card"]:not([aria-hidden="true"])')
-    .map((card) => ({
-      offset: Number(card.attributes('data-arc-offset')),
-      text: card.get('[data-testid="home-carousel-name"]').text()
-    }))
-    .sort((left, right) => left.offset - right.offset)
-    .map((card) => `${card.offset}:${card.text}`)
-}
-
-function cardAt(wrapper: VueWrapper, offset: number) {
-  return wrapper.get(`[data-testid="home-carousel-card"][data-arc-offset="${offset}"]`)
-}
-
-function pressCarouselAt(wrapper: VueWrapper, clientX: number): void {
-  wrapper
-    .get('[data-testid="home-carousel"]')
-    .element.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX, bubbles: true }))
-}
-
-describe('Home carousel', () => {
-  it('puts the first app in front with its neighbours on either side', async () => {
+describe('Home Apps row', () => {
+  it('shows every app in the row, in the order the website lists them', async () => {
     listApps.mockResolvedValue(SEVEN_APPS)
-    const wrapper = await openAppsTab()
+    const wrapper = await openHome()
 
-    expect(arc(wrapper)).toEqual(['-2:App 5', '-1:App 6', '0:App 0', '1:App 1', '2:App 2'])
+    expect(appCards(wrapper).map((card) => card.text())).toEqual(
+      SEVEN_APPS.map((entry) => entry.title)
+    )
   })
 
-  it('brings a side card to the front when it is clicked, without opening it', async () => {
+  it('keeps every card in reach of the keyboard', async () => {
     listApps.mockResolvedValue(SEVEN_APPS)
-    const wrapper = await openAppsTab()
+    const wrapper = await openHome()
 
-    await cardAt(wrapper, 1).trigger('click')
-
-    expect(cardAt(wrapper, 0).text()).toContain('App 1')
-    expect(wrapper.emitted('open-app')).toBeUndefined()
+    expect(appCards(wrapper).map((card) => card.attributes('tabindex'))).toEqual(
+      SEVEN_APPS.map(() => undefined)
+    )
+    expect(appCards(wrapper).map((card) => card.attributes('aria-hidden'))).toEqual(
+      SEVEN_APPS.map(() => undefined)
+    )
   })
 
-  it('slides a card two places away to the front as the same card, with the next ones already waiting off stage', async () => {
-    listApps.mockResolvedValue(SEVEN_APPS)
-    const wrapper = await openAppsTab()
-    const twoAway = cardAt(wrapper, 2).element
-    const waitingOffStage = cardAt(wrapper, 3)
-    expect(waitingOffStage.text()).toBe('App 3')
-    expect(waitingOffStage.attributes('aria-hidden')).toBe('true')
-
-    await cardAt(wrapper, 2).trigger('click')
-
-    expect(cardAt(wrapper, 0).element).toBe(twoAway)
-    expect(cardAt(wrapper, 1).element).toBe(waitingOffStage.element)
-    expect(arc(wrapper)).toEqual(['-2:App 0', '-1:App 1', '0:App 2', '1:App 3', '2:App 4'])
-    expect(wrapper.emitted('open-app')).toBeUndefined()
-  })
-
-  it('keeps cards that are off stage out of reach of the keyboard and screen readers', async () => {
-    listApps.mockResolvedValue(SEVEN_APPS)
-    const wrapper = await openAppsTab()
-
-    const offStage = wrapper.findAll('[data-testid="home-carousel-card"][aria-hidden="true"]')
-
-    expect(offStage.map((card) => card.text())).toEqual(['App 3', 'App 4'])
-    expect(offStage.map((card) => card.attributes('tabindex'))).toEqual(['-1', '-1'])
-  })
-
-  it('loads every picture up front and fades each in once it has loaded', async () => {
+  it('shows a still picture on each card and fades each in once it has loaded', async () => {
     listApps.mockResolvedValue(
       SEVEN_APPS.map((entry) => pictured(entry, `https://comfy.org/apps-media/${entry.id}/v1`))
     )
-    const wrapper = await openAppsTab()
-    const pictures = wrapper.findAll('[data-testid="home-carousel-card"] img')
+    const wrapper = await openHome()
+    const pictures = wrapper.findAll('[data-testid="home-apps"] [data-testid="home-row-card"] img')
 
     expect(pictures).toHaveLength(7)
     expect(pictures[4]!.attributes('data-loaded')).toBe('false')
@@ -197,168 +160,26 @@ describe('Home carousel', () => {
     expect(pictures[5]!.attributes('data-loaded')).toBe('false')
   })
 
-  it('opens the app in front when it is clicked', async () => {
+  it('opens the app that is clicked, wherever it sits in the row', async () => {
     listApps.mockResolvedValue(SEVEN_APPS)
-    const wrapper = await openAppsTab()
-    await cardAt(wrapper, -1).trigger('click')
+    const wrapper = await openHome()
 
-    await cardAt(wrapper, 0).trigger('click')
+    await appCards(wrapper)[6]!.trigger('click')
 
     expect(wrapper.emitted('open-app')).toEqual([[SEVEN_APPS[6]]])
   })
 
-  it('turns the carousel with the arrow keys', async () => {
+  it('shows the open arrow on hover of a card, and opens that app from it', async () => {
     listApps.mockResolvedValue(SEVEN_APPS)
-    const wrapper = await openAppsTab()
-    const carousel = wrapper.get('[data-testid="home-carousel"]')
+    const wrapper = await openHome()
+    const arrow = appCards(wrapper)[1]!.get('[data-testid="home-row-cta"]')
 
-    await carousel.trigger('keydown', { key: 'ArrowRight' })
-    await carousel.trigger('keydown', { key: 'ArrowRight' })
-    expect(cardAt(wrapper, 0).text()).toContain('App 2')
+    expect(arrow.classes()).toContain('group-hover/card:opacity-100')
+    expect(arrow.attributes('aria-hidden')).toBe('true')
 
-    await carousel.trigger('keydown', { key: 'ArrowLeft' })
-    expect(cardAt(wrapper, 0).text()).toContain('App 1')
-  })
+    await arrow.trigger('click')
 
-  it('turns the carousel with the previous and next arrows', async () => {
-    listApps.mockResolvedValue(SEVEN_APPS)
-    const wrapper = await openAppsTab()
-    const next = wrapper.get('[data-testid="home-carousel-next"]')
-    const previous = wrapper.get('[data-testid="home-carousel-previous"]')
-
-    await next.trigger('click')
-    await next.trigger('click')
-    expect(cardAt(wrapper, 0).text()).toContain('App 2')
-
-    await previous.trigger('click')
-    await previous.trigger('click')
-    await previous.trigger('click')
-    expect(cardAt(wrapper, 0).text()).toContain('App 6')
-    expect(wrapper.emitted('open-app')).toBeUndefined()
-  })
-
-  it('stops the arrows at the ends of a short list and leaves them out for a single card', async () => {
-    listApps.mockResolvedValue([UPSCALE, TALK])
-    const wrapper = await openAppsTab()
-    const next = wrapper.get('[data-testid="home-carousel-next"]')
-    const previous = wrapper.get('[data-testid="home-carousel-previous"]')
-
-    expect(previous.attributes('disabled')).toBeDefined()
-    expect(next.attributes('disabled')).toBeUndefined()
-
-    await next.trigger('click')
-    expect(cardAt(wrapper, 0).text()).toContain('Make your character talk')
-    expect(next.attributes('disabled')).toBeDefined()
-    expect(previous.attributes('disabled')).toBeUndefined()
-
-    listApps.mockResolvedValue([UPSCALE])
-    const single = await openAppsTab()
-    expect(single.find('[data-testid="home-carousel-next"]').exists()).toBe(false)
-    expect(single.find('[data-testid="home-carousel-previous"]').exists()).toBe(false)
-  })
-
-  it('keeps keyboard focus on an arrow when the one in use reaches the end of a short list', async () => {
-    listApps.mockResolvedValue([UPSCALE, TALK])
-    const wrapper = await openAppsTab()
-    const next = wrapper.get<HTMLButtonElement>('[data-testid="home-carousel-next"]')
-    const previous = wrapper.get<HTMLButtonElement>('[data-testid="home-carousel-previous"]')
-
-    next.element.focus()
-    await next.trigger('click')
-    await flushPromises()
-
-    expect(next.element.disabled).toBe(true)
-    expect(document.activeElement).toBe(previous.element)
-  })
-
-  it('turns with the arrow keys from an arrow button and moves card focus to the new front card', async () => {
-    listApps.mockResolvedValue(SEVEN_APPS)
-    const wrapper = await openAppsTab()
-
-    const next = wrapper.get('[data-testid="home-carousel-next"]')
-    await next.trigger('keydown', { key: 'ArrowRight' })
-    expect(cardAt(wrapper, 0).text()).toContain('App 1')
-
-    const front = cardAt(wrapper, 0).element as HTMLButtonElement
-    front.focus()
-    await cardAt(wrapper, 0).trigger('keydown', { key: 'ArrowRight' })
-    await flushPromises()
-
-    expect(cardAt(wrapper, 0).text()).toContain('App 2')
-    expect(document.activeElement).toBe(cardAt(wrapper, 0).element)
-  })
-
-  it('shows the open arrow on hover of the front card only, and opens that app from it', async () => {
-    listApps.mockResolvedValue(SEVEN_APPS)
-    const wrapper = await openAppsTab()
-    const front = cardAt(wrapper, 0).get('[data-testid="home-carousel-cta"]')
-    const side = cardAt(wrapper, 1).get('[data-testid="home-carousel-cta"]')
-
-    expect(front.classes()).toContain('group-hover/card:opacity-100')
-    expect(side.classes()).not.toContain('group-hover/card:opacity-100')
-    expect(front.attributes('aria-hidden')).toBe('true')
-
-    await front.trigger('click')
-
-    expect(wrapper.emitted('open-app')).toEqual([[SEVEN_APPS[0]]])
-  })
-
-  it('turns the carousel when it is dragged, and does not open the card the drag ends on', async () => {
-    listApps.mockResolvedValue(SEVEN_APPS)
-    const wrapper = await openAppsTab()
-
-    pressCarouselAt(wrapper, 600)
-    window.dispatchEvent(new PointerEvent('pointermove', { clientX: 290 }))
-    await flushPromises()
-
-    expect(cardAt(wrapper, 0).text()).toContain('App 2')
-
-    window.dispatchEvent(new PointerEvent('pointerup', { clientX: 290 }))
-    await cardAt(wrapper, 0).trigger('click')
-
-    expect(wrapper.emitted('open-app')).toBeUndefined()
-
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    await cardAt(wrapper, 0).trigger('click')
-
-    expect(wrapper.emitted('open-app')).toEqual([[SEVEN_APPS[2]]])
-  })
-
-  it('drags back the other way to earlier cards', async () => {
-    listApps.mockResolvedValue(SEVEN_APPS)
-    const wrapper = await openAppsTab()
-
-    pressCarouselAt(wrapper, 600)
-    window.dispatchEvent(new PointerEvent('pointermove', { clientX: 760 }))
-    await flushPromises()
-
-    expect(cardAt(wrapper, 0).text()).toContain('App 6')
-    window.dispatchEvent(new PointerEvent('pointerup'))
-  })
-
-  it('still opens the front card after a press that does not move', async () => {
-    listApps.mockResolvedValue(SEVEN_APPS)
-    const wrapper = await openAppsTab()
-
-    pressCarouselAt(wrapper, 600)
-    window.dispatchEvent(new PointerEvent('pointerup', { clientX: 601 }))
-    await cardAt(wrapper, 0).trigger('click')
-
-    expect(wrapper.emitted('open-app')).toEqual([[SEVEN_APPS[0]]])
-  })
-
-  it('shows a short list once, without repeating cards around the arc', async () => {
-    listApps.mockResolvedValue([UPSCALE, TALK])
-    const wrapper = await openAppsTab()
-
-    expect(arc(wrapper)).toEqual([
-      '0:Upscale and restore detailEnlarge an image and restore fine detail.',
-      '1:Make your character talk'
-    ])
-
-    await wrapper.get('[data-testid="home-carousel"]').trigger('keydown', { key: 'ArrowLeft' })
-
-    expect(cardAt(wrapper, 0).text()).toContain('Upscale and restore detail')
+    expect(wrapper.emitted('open-app')).toEqual([[SEVEN_APPS[1]]])
   })
 
   it('shows the picture when reduced motion is preferred', async () => {
@@ -369,22 +190,18 @@ describe('Home carousel', () => {
       removeEventListener: () => {}
     }))
     listApps.mockResolvedValue([UPSCALE])
-    const wrapper = await openAppsTab()
+    const wrapper = await openHome()
 
-    expect(cardAt(wrapper, 0).get('img').attributes('src')).toBe(UPSCALE_PICTURE)
+    expect(appCards(wrapper)[0]!.get('img').attributes('src')).toBe(UPSCALE_PICTURE)
   })
 
   it('shows the picture on a card and a plain card when there is none', async () => {
     listApps.mockResolvedValue([UPSCALE, TALK])
-    const wrapper = await openAppsTab()
+    const wrapper = await openHome()
 
-    expect(cardAt(wrapper, 0).get('img').attributes('src')).toBe(UPSCALE_PICTURE)
-    expect(cardAt(wrapper, 1).find('img').exists()).toBe(false)
-
-    await cardAt(wrapper, 0).get('img').trigger('error')
-
-    expect(cardAt(wrapper, 0).find('img').exists()).toBe(false)
-    expect(cardAt(wrapper, 0).text()).toContain('Upscale and restore detail')
+    expect(appCards(wrapper)[0]!.get('img').attributes('src')).toBe(UPSCALE_PICTURE)
+    expect(appCards(wrapper)[1]!.find('img').exists()).toBe(false)
+    expect(appCards(wrapper)[0]!.text()).toContain('Upscale and restore detail')
   })
 })
 
@@ -1031,6 +848,173 @@ describe('Home build auto start', () => {
     expect(statusOf(wrapper, OLDEST.id)).not.toContain('Auto start')
     expect(startingWithDesktop(wrapper)).toEqual([])
     expect(setSetting).not.toHaveBeenCalledWith('autoLaunchOnStartup', expect.anything())
+  })
+})
+
+function recent(over: Partial<RecentWorkflow> & { title: string }): RecentWorkflow {
+  return {
+    id: `${over.installationId ?? 'newest'}:${over.title}.json`,
+    path: `${over.title}.json`,
+    installationId: 'newest',
+    buildName: 'My Local 1',
+    where: 'local',
+    modifiedAt: NOW - 2 * HOUR_MS,
+    workspaceId: 'personal',
+    account: 'account-a',
+    ...over
+  }
+}
+
+function recentTitles(wrapper: VueWrapper): string[] {
+  return wrapper.findAll('[data-testid="home-recent-workflow-title"]').map((title) => title.text())
+}
+
+describe('Home recent workflows', () => {
+  it('shows the saved workflows of the builds in this workspace, with build and age', async () => {
+    getInstallations.mockResolvedValue([NEWEST, CLOUD])
+    listRecentWorkflows.mockResolvedValue([
+      recent({ title: 'Wan loop', modifiedAt: NOW - 5 * MINUTE_MS }),
+      recent({
+        title: 'Upscale',
+        installationId: 'cloud',
+        buildName: 'Comfy Cloud',
+        where: 'cloud'
+      }),
+      recent({ title: 'Elsewhere', installationId: 'uninstalled' })
+    ])
+
+    const wrapper = await openHome()
+
+    expect(recentTitles(wrapper)).toEqual(['Wan loop', 'Upscale'])
+    expect(listRecentWorkflows).toHaveBeenLastCalledWith(
+      expect.arrayContaining(['newest', 'cloud']),
+      'personal'
+    )
+    const first = wrapper.get('[data-testid="home-recent-workflow"]')
+    expect(first.get('[data-testid="home-recent-workflow-meta"]').text()).toContain('My Local 1')
+    expect(first.get('[data-testid="home-recent-workflow-age"]').text()).toBe('5m')
+  })
+
+  it('leads Home as Recently used, above the Workflows and Apps rows', async () => {
+    getInstallations.mockResolvedValue([NEWEST])
+    listRecentWorkflows.mockResolvedValue([recent({ title: 'Wan loop' })])
+
+    const wrapper = await openHome()
+
+    expect(wrapper.get('#home-recent-workflows').text()).toBe('Recently used')
+    const order = wrapper
+      .findAll('[data-testid="home-view"] section')
+      .map((section) => section.attributes('data-testid'))
+    expect(order.slice(0, 3)).toEqual(['home-recent-workflows', 'home-workflows', 'home-apps'])
+  })
+
+  it('keeps up to ten workflows in one scrolling row', async () => {
+    getInstallations.mockResolvedValue([NEWEST])
+    listRecentWorkflows.mockResolvedValue(
+      Array.from({ length: 12 }, (_, index) =>
+        recent({ title: `Flow ${index}`, modifiedAt: NOW - index * MINUTE_MS })
+      )
+    )
+
+    const wrapper = await openHome()
+
+    expect(recentTitles(wrapper)).toEqual(Array.from({ length: 10 }, (_, index) => `Flow ${index}`))
+    expect(wrapper.get('[data-testid="home-recent-workflows-row"]').classes()).toContain(
+      'overflow-x-auto'
+    )
+  })
+
+  it('hides the section when there are no saved workflows', async () => {
+    getInstallations.mockResolvedValue([NEWEST])
+
+    const wrapper = await openHome()
+
+    expect(wrapper.find('[data-testid="home-recent-workflows"]').exists()).toBe(false)
+  })
+
+  it('opens a saved workflow in its own build', async () => {
+    getInstallations.mockResolvedValue([NEWEST])
+    listRecentWorkflows.mockResolvedValue([
+      recent({ title: 'Wan loop', path: 'video/Wan loop.json' })
+    ])
+
+    const wrapper = await openHome()
+    await wrapper.get('[data-testid="home-recent-workflow"]').trigger('click')
+    await flushPromises()
+
+    expect(openRecentWorkflow).toHaveBeenCalledExactlyOnceWith({
+      installationId: 'newest',
+      path: 'video/Wan loop.json',
+      workspaceId: 'personal',
+      account: 'account-a'
+    })
+  })
+
+  it('drops the listed workflows when Home moves to another workspace, and lists that one', async () => {
+    getInstallations.mockResolvedValue([NEWEST, CLOUD])
+    listRecentWorkflows.mockResolvedValue([recent({ title: 'Personal portrait' })])
+    const wrapper = await openHome()
+    expect(recentTitles(wrapper)).toEqual(['Personal portrait'])
+
+    let answerTeam: (rows: RecentWorkflow[]) => void = () => {}
+    listRecentWorkflows.mockImplementation(() => new Promise((resolve) => (answerTeam = resolve)))
+    useDashboardScopeStore().selectedWorkspaceId = 'team-a'
+    await flushPromises()
+
+    expect(recentTitles(wrapper)).toEqual([])
+    expect(listRecentWorkflows).toHaveBeenLastCalledWith(['cloud'], 'team-a')
+
+    answerTeam([
+      recent({ title: 'Late personal row', installationId: 'cloud', workspaceId: 'personal' }),
+      recent({ title: 'Team upscale', installationId: 'cloud', workspaceId: 'team-a' })
+    ])
+    await flushPromises()
+
+    expect(recentTitles(wrapper)).toEqual(['Team upscale'])
+  })
+
+  it('drops the listed workflows when the signed-in account changes', async () => {
+    getInstallations.mockResolvedValue([NEWEST])
+    listRecentWorkflows.mockResolvedValue([recent({ title: 'Wan loop' })])
+    const wrapper = await openHome()
+    expect(recentTitles(wrapper)).toEqual(['Wan loop'])
+    const calls = listRecentWorkflows.mock.calls.length
+
+    listRecentWorkflows.mockReturnValue(new Promise(() => {}))
+    useAuthStore().status = { signedIn: true, email: 'someone@example.com' }
+    await flushPromises()
+
+    expect(recentTitles(wrapper)).toEqual([])
+    expect(listRecentWorkflows.mock.calls.length).toBeGreaterThan(calls)
+  })
+
+  it('paints no build tone on a workflow card, local or Cloud, leaving the icon as the cue', async () => {
+    getInstallations.mockResolvedValue([NEWEST, CLOUD])
+    listRecentWorkflows.mockResolvedValue([
+      recent({ title: 'Wan loop' }),
+      recent({
+        title: 'Upscale',
+        installationId: 'cloud',
+        buildName: 'Comfy Cloud',
+        where: 'cloud'
+      })
+    ])
+
+    const wrapper = await openHome()
+    const [local, cloud] = wrapper.findAll('[data-testid="home-recent-workflow"]')
+
+    expect(local!.find('.lucide-laptop').exists()).toBe(true)
+    expect(cloud!.find('.lucide-cloud').exists()).toBe(true)
+    const toneColors = Object.values(HOME_BUILD_TONES).map(({ tint }) => tint.split(' ').join(', '))
+    for (const card of [local!, cloud!]) {
+      const painted = [card.element, ...card.element.querySelectorAll('*')].map((element) => {
+        const style = getComputedStyle(element)
+        return `${style.backgroundColor} ${style.backgroundImage}`
+      })
+      for (const tone of toneColors) {
+        expect(painted.filter((paint) => paint.includes(tone))).toEqual([])
+      }
+    }
   })
 })
 
