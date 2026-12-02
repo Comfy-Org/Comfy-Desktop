@@ -48,11 +48,27 @@ const KNOWN_FAILURE_BUCKETS: Readonly<Record<string, string>> = {
   'No active workspace.': 'workspace',
   'Could not activate the instance workspace.': 'workspace',
   'The active workspace changed. Try again.': 'workspace',
-  'This instance cannot be promoted to a workspace.': 'not_promotable'
+  'Comfy Developer Platform created the draft in a different workspace.': 'workspace',
+  'This instance cannot be promoted to a workspace.': 'not_promotable',
+  'The instance changed. Try again.': 'instance_changed',
+  'Instance not found.': 'instance_changed',
+  'Promotion is already in progress.': 'busy'
 }
 
+const BUILD_LIMIT = /build limit/i
+const WORKSPACE = /workspace/gi
+const GENERIC_BUCKETS: ReadonlySet<string> = new Set(['other', 'unknown'])
+
 function failureBucket(failure: unknown): string {
-  return (typeof failure === 'string' && KNOWN_FAILURE_BUCKETS[failure]) || toErrorBucket(failure)
+  if (typeof failure === 'string' && KNOWN_FAILURE_BUCKETS[failure]) {
+    return KNOWN_FAILURE_BUCKETS[failure]
+  }
+  const text =
+    typeof failure === 'string' ? failure : String((failure as Error)?.message ?? failure)
+  if (BUILD_LIMIT.test(text)) return 'build_limit'
+  const bucket = toErrorBucket(text.replace(WORKSPACE, 'team'))
+  if (GENERIC_BUCKETS.has(bucket) && text.toLowerCase().includes('workspace')) return 'workspace'
+  return bucket
 }
 
 function reportFinished(

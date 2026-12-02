@@ -279,7 +279,15 @@ describe('Deploy to Cloud telemetry', () => {
     ['No active workspace.', 'workspace'],
     ['The active workspace changed. Try again.', 'workspace'],
     ['Not signed in.', 'auth'],
-    ['ENOENT: no such file /Users/me/projects/ComfyUI', 'path']
+    ['ENOENT: no such file /Users/me/projects/ComfyUI', 'path'],
+    ['ENOENT: no such file /Users/me/workspace/ComfyUI', 'path'],
+    ['Comfy Developer Platform created the draft in a different workspace.', 'workspace'],
+    ['The instance changed. Try again.', 'instance_changed'],
+    [
+      '/builds/from-snapshot failed: HTTP 409: workspace holds 10 builds against its build limit of 10',
+      'build_limit'
+    ],
+    ['ENOSPC: no space left on device', 'disk']
   ])('buckets "%s" as %s', async (message, bucket) => {
     apiMock.comfybuilder.promoteLocalInstance.mockResolvedValue({ ok: false, message })
     const inst = makeInstall()
