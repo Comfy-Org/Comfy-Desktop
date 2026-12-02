@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { DropdownMenuRadioGroup, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
 import { Check, ChevronDown, CircleAlert, Laptop } from 'lucide-vue-next'
 import DropdownMenuContent from '../../ui/DropdownMenuContent.vue'
@@ -23,7 +23,8 @@ const {
   align = 'start',
   side = 'bottom',
   selectedId,
-  disabled = false
+  disabled = false,
+  widthOf
 } = defineProps<{
   builds?: ProtoInstance[]
   hint?: (i: ProtoInstance) => string
@@ -34,6 +35,7 @@ const {
   side?: 'top' | 'bottom'
   selectedId?: string
   disabled?: boolean
+  widthOf?: string
 }>()
 const emit = defineEmits<{ pick: [build: ProtoInstance] }>()
 defineSlots<{
@@ -42,6 +44,21 @@ defineSlots<{
 }>()
 
 const open = ref(false)
+const anchor = ref<HTMLElement>()
+const matched = ref(0)
+watch(open, (now) => {
+  if (!now || !widthOf) return
+  matched.value = anchor.value?.closest<HTMLElement>(widthOf)?.offsetWidth ?? 0
+})
+const menuStyle = computed(() =>
+  matched.value && widthOf
+    ? {
+        width: `${matched.value}px`,
+        minWidth: `${matched.value}px`,
+        maxWidth: `${matched.value}px`
+      }
+    : undefined
+)
 const allowed = (i: ProtoInstance): boolean => !builds || builds.some((b) => b.id === i.id)
 const local = computed(() => localBuildChoices.value.filter(allowed))
 const cloud = computed(() => cloudBuildChoices.value.filter(allowed))
@@ -61,6 +78,7 @@ function choose(i: ProtoInstance): void {
 </script>
 
 <template>
+  <span ref="anchor" class="contents" />
   <DropdownMenuRoot v-model:open="open" :modal="false">
     <DropdownMenuTrigger as-child :disabled="disabled">
       <slot name="trigger" :build="current" :open="open">
@@ -96,6 +114,7 @@ function choose(i: ProtoInstance): void {
       :align="align"
       :side="side"
       class="mar-bsel-menu w-max max-w-[340px] min-w-[max(260px,var(--reka-dropdown-menu-trigger-width))]"
+      :style="menuStyle"
       aria-label="Builds"
       data-build-menu
     >

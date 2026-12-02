@@ -160,43 +160,42 @@ watch(
           </div>
         </template>
       </div>
-      <div v-if="allIndex >= 0" class="hsd-sep" role="separator" />
-      <div
-        v-if="allIndex >= 0"
-        :id="optionId(allIndex)"
-        role="option"
-        :aria-selected="active === allIndex"
-        class="hsd-all"
-        :class="active === allIndex && 'is-at'"
-        @pointermove="onPointer($event, allIndex)"
-        @click="emit('pick', allIndex)"
-      >
-        <span class="hsd-pic hsd-glyph hsd-ghost"><Search :size="15" /></span>
-        <span class="hsd-all-text"
-          >See all results<ChevronRight :size="14" aria-hidden="true"
-        /></span>
-        <span v-if="active === allIndex" class="hsd-trail">
-          <kbd class="hsd-key" aria-hidden="true">↵</kbd>
-        </span>
-      </div>
-      <div
-        v-if="agentLast >= 0"
-        :id="optionId(agentLast)"
-        role="option"
-        :aria-selected="active === agentLast"
-        class="hsd-all"
-        :class="active === agentLast && 'is-at'"
-        @pointermove="onPointer($event, agentLast)"
-        @click="emit('pick', agentLast)"
-      >
-        <span class="hsd-pic hsd-glyph hsd-ghost"><AgentChat :size="15" /></span>
-        <span class="hsd-name">
-          <span class="hsd-why">Ask the agent</span>
-          <span class="hsd-title">“{{ answer.query }}”</span>
-        </span>
-        <span v-if="active === agentLast" class="hsd-trail">
-          <kbd class="hsd-key" aria-hidden="true">↵</kbd>
-        </span>
+      <div v-if="allIndex >= 0 || agentLast >= 0" class="hsd-sep" role="separator" />
+      <div v-if="allIndex >= 0 || agentLast >= 0" class="hsd-foot">
+        <div
+          v-if="allIndex >= 0"
+          :id="optionId(allIndex)"
+          role="option"
+          :aria-selected="active === allIndex"
+          class="hsd-all"
+          :class="active === allIndex && 'is-at'"
+          @pointermove="onPointer($event, allIndex)"
+          @click="emit('pick', allIndex)"
+        >
+          <span class="hsd-pic hsd-glyph hsd-ghost"><Search :size="14" /></span>
+          <span class="hsd-all-text"
+            >See all results<ChevronRight :size="14" aria-hidden="true"
+          /></span>
+          <span v-if="active === allIndex" class="hsd-trail">
+            <kbd class="hsd-key" aria-hidden="true">↵</kbd>
+          </span>
+        </div>
+        <div
+          v-if="agentLast >= 0"
+          :id="optionId(agentLast)"
+          role="option"
+          :aria-selected="active === agentLast"
+          class="hsd-all"
+          :class="active === agentLast && 'is-at'"
+          @pointermove="onPointer($event, agentLast)"
+          @click="emit('pick', agentLast)"
+        >
+          <span class="hsd-pic hsd-glyph hsd-ghost"><AgentChat :size="14" /></span>
+          <span class="hsd-all-text">Ask the agent</span>
+          <span v-if="active === agentLast" class="hsd-trail">
+            <kbd class="hsd-key" aria-hidden="true">↵</kbd>
+          </span>
+        </div>
       </div>
     </div>
   </div>
@@ -390,8 +389,25 @@ watch(
     background-color 100ms ease,
     color 100ms ease;
 }
-:root .proto-ui.proto-ui.proto-ui .hsd-all .hsd-name {
-  font-weight: 400;
+:root .proto-ui.proto-ui.proto-ui .hsd-foot {
+  display: flex;
+  gap: 4px;
+}
+:root .proto-ui.proto-ui.proto-ui .hsd-foot > .hsd-all {
+  display: flex;
+  min-height: 32px;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0 10px;
+}
+:root .proto-ui.proto-ui.proto-ui .hsd-foot > .hsd-all .hsd-ghost {
+  width: auto;
+  height: auto;
+}
+:root .proto-ui.proto-ui.proto-ui .hsd-foot > .hsd-all .hsd-trail {
+  margin-left: auto;
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-all-text {
   display: inline-flex;

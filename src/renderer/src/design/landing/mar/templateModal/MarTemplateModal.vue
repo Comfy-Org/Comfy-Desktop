@@ -1844,6 +1844,7 @@ const savedMeta = computed<SavedMeta | undefined>(() => {
               :disabled="phase === 'busy'"
               side="top"
               align="end"
+              width-of=".mar-tpl3-split"
               @pick="m3Pick"
             >
               <template #trigger>
