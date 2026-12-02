@@ -157,15 +157,17 @@ const SHOW_OUTPUTS =
   `return detail.catch(function(){return null}).then(function(d){if(d&&d.outputs)return d.outputs;` +
   `return Promise.resolve(api.fetchApi('/history/'+encodeURIComponent(promptId)))` +
   `.then(function(r){return r&&r.ok?r.json():null}).then(function(h){return h&&h[promptId]&&h[promptId].outputs})})}` +
-  `function activeWorkflow(app){var workflows=app.extensionManager&&app.extensionManager.workflow;` +
-  `return (workflows&&workflows.activeWorkflow)||null}` +
-  `function showOutputs(app,promptId,local,ms){var api=app.api,loaded=activeWorkflow(app),live=true;` +
-  `if(!loaded||!api||typeof api.fetchApi!=='function')return;` +
+  `function showOutputs(app,promptId,local,ms){var api=app.api,graph=app.graph,live=true,owned={};` +
+  `if(!graph||!api||typeof api.fetchApi!=='function')return;` +
+  `Object.keys(local).forEach(function(id){owned[local[id]]=graph.getNodeById(local[id])});` +
+  `function stillOurs(id){var node=owned[id],current=app.graph;` +
+  `return !!node&&!!current&&current.getNodeById(id)===node}` +
   `setTimeout(function(){live=false},ms);` +
   `runOutputs(api,promptId).then(function(outputs){` +
-  `if(!outputs||!live||activeWorkflow(app)!==loaded)return;var shown={},any=false;` +
+  `if(!outputs||!live)return;var shown={},any=false;` +
   `Object.keys(app.nodeOutputs||{}).forEach(function(id){shown[id]=app.nodeOutputs[id]});` +
-  `Object.keys(outputs).forEach(function(id){if(local[id]===undefined)return;shown[local[id]]=outputs[id];any=true});` +
+  `Object.keys(outputs).forEach(function(id){if(local[id]===undefined||!stillOurs(local[id]))return;` +
+  `shown[local[id]]=outputs[id];any=true});` +
   `if(!any)return;app.nodeOutputs=shown;` +
   `if(app.canvas&&typeof app.canvas.setDirty==='function')app.canvas.setDirty(true,true)})` +
   `.catch(function(){})}`

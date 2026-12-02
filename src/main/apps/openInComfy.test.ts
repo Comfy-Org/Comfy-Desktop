@@ -578,7 +578,9 @@ describe('when the workflow does not open', () => {
       canvas: {},
       nodeOutputs: {},
       api: { getJobDetail: () => new Promise(() => {}), fetchApi: vi.fn() },
-      extensionManager: { workflow: { activeWorkflow: { path: 'workflows/Remove Background.json' } } },
+      extensionManager: {
+        workflow: { activeWorkflow: { path: 'workflows/Remove Background.json' } }
+      },
       loadApiJson: () => new Promise<void>((done) => setTimeout(done, LOAD_TIMEOUT_MS - 2_000))
     }
     studio.page = {

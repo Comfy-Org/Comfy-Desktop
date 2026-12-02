@@ -393,14 +393,18 @@ function comfyWithNodes(ids: string[], api: Record<string, unknown> = {}) {
     window: { app, LiteGraph, LGraphGroup: FakeGroup }
   }
   const node = (id: string) => nodes.find((one) => one.id === id)
+  const replaceNodes = () => {
+    nodes.splice(0, nodes.length, ...nodes.map((one) => ({ ...one })))
+  }
   const switchWorkflow = () => {
+    replaceNodes()
     workflows.activeWorkflow = { path: 'workflows/other.json' }
     app['nodeOutputs'] = {}
   }
   const passTime = (ms: number) => {
     timers.filter((timer) => timer.ms <= ms).forEach((timer) => timer.run())
   }
-  return { context, app, nodes, groups, fitted, node, switchWorkflow, passTime }
+  return { context, app, nodes, groups, fitted, node, replaceNodes, switchWorkflow, passTime }
 }
 
 function settled(): Promise<void> {
@@ -548,7 +552,10 @@ describe('the script that opens a run laid out the way the app author arranged i
   it('leaves the outputs off a workflow the person switched to before they came', async () => {
     const outputs = { save: { images: [{ filename: 'cut.png', type: 'output' }] } }
     const detail = deferred<{ outputs: typeof outputs }>()
-    const comfy = comfyWithNodes(['save'], { getJobDetail: () => detail.promise, fetchApi: vi.fn() })
+    const comfy = comfyWithNodes(['save'], {
+      getJobDetail: () => detail.promise,
+      fetchApi: vi.fn()
+    })
 
     expect(
       await runInNewContext(openWorkflowScript(view({ promptId: 'run-1' })), comfy.context)
@@ -560,10 +567,31 @@ describe('the script that opens a run laid out the way the app author arranged i
     expect(comfy.app['nodeOutputs']).toEqual({})
   })
 
+  it('leaves the outputs off the nodes of a workflow ComfyUI put in before making it the active one', async () => {
+    const outputs = { save: { images: [{ filename: 'cut.png', type: 'output' }] } }
+    const detail = deferred<{ outputs: typeof outputs }>()
+    const comfy = comfyWithNodes(['save'], {
+      getJobDetail: () => detail.promise,
+      fetchApi: vi.fn()
+    })
+
+    expect(
+      await runInNewContext(openWorkflowScript(view({ promptId: 'run-1' })), comfy.context)
+    ).toBe(true)
+    comfy.replaceNodes()
+    detail.resolve({ outputs })
+    await settled()
+
+    expect(comfy.app['nodeOutputs']).toEqual({})
+  })
+
   it('leaves the outputs off a workflow switched to after the five-second wait for them', async () => {
     const outputs = { save: { images: [{ filename: 'cut.png', type: 'output' }] } }
     const detail = deferred<{ outputs: typeof outputs }>()
-    const comfy = comfyWithNodes(['save'], { getJobDetail: () => detail.promise, fetchApi: vi.fn() })
+    const comfy = comfyWithNodes(['save'], {
+      getJobDetail: () => detail.promise,
+      fetchApi: vi.fn()
+    })
 
     expect(
       await runInNewContext(openWorkflowScript(view({ promptId: 'run-1' })), comfy.context)
@@ -579,7 +607,10 @@ describe('the script that opens a run laid out the way the app author arranged i
   it('leaves the outputs off once the five-second wait for them is over', async () => {
     const outputs = { save: { images: [{ filename: 'cut.png', type: 'output' }] } }
     const detail = deferred<{ outputs: typeof outputs }>()
-    const comfy = comfyWithNodes(['save'], { getJobDetail: () => detail.promise, fetchApi: vi.fn() })
+    const comfy = comfyWithNodes(['save'], {
+      getJobDetail: () => detail.promise,
+      fetchApi: vi.fn()
+    })
 
     expect(
       await runInNewContext(openWorkflowScript(view({ promptId: 'run-1' })), comfy.context)
@@ -594,7 +625,10 @@ describe('the script that opens a run laid out the way the app author arranged i
   it('shows outputs that come before the five-second wait is over', async () => {
     const outputs = { save: { images: [{ filename: 'cut.png', type: 'output' }] } }
     const detail = deferred<{ outputs: typeof outputs }>()
-    const comfy = comfyWithNodes(['save'], { getJobDetail: () => detail.promise, fetchApi: vi.fn() })
+    const comfy = comfyWithNodes(['save'], {
+      getJobDetail: () => detail.promise,
+      fetchApi: vi.fn()
+    })
 
     expect(
       await runInNewContext(openWorkflowScript(view({ promptId: 'run-1' })), comfy.context)
