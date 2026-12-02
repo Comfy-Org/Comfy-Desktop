@@ -144,6 +144,47 @@ async function openCloudStorageTab(stage: PreviewStage): Promise<void> {
   await stage.click('[data-testid="settings-tab-config"]')
 }
 
+const REMOTE_BUILD_ID = 'inst-remote-studio'
+
+function remoteBuild() {
+  return cloudBuild({
+    id: REMOTE_BUILD_ID,
+    name: 'Studio server',
+    sourceId: 'remote',
+    sourceLabel: 'Remote server',
+    sourceCategory: 'remote',
+    listPreview: 'http://192.168.1.20:8188/'
+  })
+}
+
+function remoteStorageSeed(machine: PreviewMachine): BridgeSeed {
+  return { installations: [...everydayBuilds(machine), remoteBuild()] }
+}
+
+async function openRemoteStorageTab(stage: PreviewStage): Promise<void> {
+  const { bridge } = stage
+  const sharedOutputDir = bridge.settings.outputDir
+  bridge.reply({
+    getDetailSections: async (installationId) => {
+      const build = bridge.installations.find((inst) => inst.id === installationId)
+      return build?.id === REMOTE_BUILD_ID ? cloudDetailSections(build, sharedOutputDir) : []
+    },
+    getBuildStorageSnapshot: async () => ({
+      sharedDirectoriesFields: [
+        { id: 'inputDir', label: 'Shared input', value: bridge.settings.inputDir },
+        { id: 'outputDir', label: 'Shared output', value: sharedOutputDir }
+      ],
+      modelsDirs: bridge.settings.modelsDirs.map((path, index) => ({
+        path,
+        isPrimary: index === 0
+      })),
+      modelsSystemDefault: bridge.settings.modelsDirs[0] ?? ''
+    })
+  })
+  await stage.click(`[data-testid="app-sidebar-build-${REMOTE_BUILD_ID}"]`)
+  await stage.click('[data-testid="settings-tab-config"]')
+}
+
 function runningBuildUpdateSeed(machine: PreviewMachine): BridgeSeed {
   const { installation, sections } = buildWithUpdate(machine, standaloneUpdateConfirm())
   return {
@@ -473,6 +514,13 @@ const ALL_SCENARIOS: PreviewScenario[] = [
     ready: '[data-testid="cloud-storage-outputs-stay"]',
     seed: (machine) => cloudStorageSeed(machine, false),
     arrange: openCloudStorageTab
+  },
+  {
+    id: 'remote-storage',
+    title: 'Remote build, Folders tab',
+    ready: '[data-testid="cloud-storage-output-dir"]',
+    seed: remoteStorageSeed,
+    arrange: openRemoteStorageTab
   },
   {
     id: 'signed-in',

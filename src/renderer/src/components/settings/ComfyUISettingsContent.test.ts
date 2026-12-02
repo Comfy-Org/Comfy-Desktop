@@ -1262,6 +1262,18 @@ describe('ComfyUISettingsContent', () => {
       w.unmount()
     })
 
+    it('gives a remote build the same Folders tab and layout as a cloud build', async () => {
+      const w = await mountContent({
+        initialTab: 'config',
+        pageActionsTarget: '#page-actions',
+        installation: { ...SAMPLE_INSTALL, sourceCategory: 'remote' }
+      })
+      expect(w.get(`[data-testid="${TID.settingsTab('config')}"]`).text()).toBe('Folders')
+      expect(w.findComponent({ name: 'CloudStoragePane' }).exists()).toBe(true)
+      expect(w.findComponent({ name: 'SettingsSectionList' }).exists()).toBe(false)
+      w.unmount()
+    })
+
     it('keeps the Update tab out of the stacked layout on the build page', async () => {
       expect(await stackedFor({ pageActionsTarget: '#page-actions', initialTab: 'update' })).toBe(
         false

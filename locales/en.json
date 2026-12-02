@@ -705,6 +705,7 @@
     "useSharedInput": "Use shared input",
     "useSharedOutput": "Use shared output",
     "cloudOutputsStay": "Outputs stay on Comfy Cloud.",
+    "remoteOutputsStay": "Outputs stay on the remote server.",
     "browserCacheHint": "Shares cookies and local storage with your other builds, or keeps them separate."
   },
   "comfyLifecycle": {
