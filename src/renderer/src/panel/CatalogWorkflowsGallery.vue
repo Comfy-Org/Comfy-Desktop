@@ -431,32 +431,21 @@ onBeforeUnmount(() => stopArrivingPages?.())
                 data-testid="workflow-tile-title"
                 >{{ workflow.title }}</span
               >
-              <span class="grid">
-                <span
-                  v-if="pills.length"
-                  class="flex h-4 min-w-0 items-center gap-1.5 overflow-hidden px-0.5 text-xs/4 whitespace-nowrap text-white/70 transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] [grid-area:1/1] motion-reduce:transition-none"
-                  :class="
-                    workflow.description && 'group-hover:opacity-0 group-focus-visible:opacity-0'
-                  "
-                  data-testid="workflow-tile-pills"
-                >
-                  <template v-for="(pill, index) in pills" :key="pill.kind">
-                    <span v-if="index > 0" class="text-white/40" aria-hidden="true">·</span>
-                    <span
-                      class="inline-flex min-w-0 items-center gap-1"
-                      :data-pill="pill.kind"
-                      data-testid="workflow-tile-pill"
-                    >
-                      <span class="truncate">{{ pill.text }}</span>
-                    </span>
-                  </template>
-                </span>
-                <span
-                  v-if="workflow.description"
-                  class="truncate self-center px-0.5 text-xs/4 text-white/85 opacity-0 transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] [grid-area:1/1] group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none"
-                  data-testid="workflow-tile-description"
-                  >{{ workflow.description }}</span
-                >
+              <span
+                v-if="pills.length"
+                class="flex h-4 min-w-0 items-center gap-1.5 overflow-hidden px-0.5 text-xs/4 whitespace-nowrap text-white/70"
+                data-testid="workflow-tile-pills"
+              >
+                <template v-for="(pill, index) in pills" :key="pill.kind">
+                  <span v-if="index > 0" class="text-white/40" aria-hidden="true">·</span>
+                  <span
+                    class="inline-flex min-w-0 items-center gap-1"
+                    :data-pill="pill.kind"
+                    data-testid="workflow-tile-pill"
+                  >
+                    <span class="truncate">{{ pill.text }}</span>
+                  </span>
+                </template>
               </span>
             </span>
           </button>

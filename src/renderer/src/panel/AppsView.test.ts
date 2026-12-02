@@ -1354,24 +1354,17 @@ describe('Explore Workflows', () => {
     wrapper.unmount()
   })
 
-  it('swaps the pills for the description while the mouse is over a card', async () => {
+  it('keeps the line under the title while the mouse is over a card, with no description', async () => {
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW])
     const wrapper = await mountWorkflows()
     const card = wrapper.get('[data-testid="workflow-card-upscale-workflow"]')
-    const pillsOpacity = () =>
-      getComputedStyle(card.get('[data-testid="workflow-tile-pills"]').element).opacity
-    const descriptionOpacity = () =>
-      getComputedStyle(card.get('[data-testid="workflow-tile-description"]').element).opacity
-    expect(pillsOpacity()).toBe('1')
-    expect(descriptionOpacity()).toBe('0')
 
     await userEvent.hover(card.element)
 
-    await expect.poll(pillsOpacity).toBe('0')
-    await expect.poll(descriptionOpacity).toBe('1')
-    expect(card.get('[data-testid="workflow-tile-description"]').text()).toBe(
-      UPSCALE_WORKFLOW.description
+    expect(getComputedStyle(card.get('[data-testid="workflow-tile-pills"]').element).opacity).toBe(
+      '1'
     )
+    expect(card.text()).not.toContain(UPSCALE_WORKFLOW.description)
     wrapper.unmount()
   })
 
@@ -1527,7 +1520,7 @@ describe('Explore Workflows', () => {
     expect(listCatalogWorkflows).toHaveBeenCalledOnce()
     const workflow = wrapper.get('[data-testid="workflow-card-upscale-workflow"]')
     expect(workflow.get('img').attributes('src')).toBe(COVER)
-    expect(workflow.text()).toContain(UPSCALE_WORKFLOW.description)
+    expect(workflow.text()).toContain(UPSCALE_WORKFLOW.title)
     await workflow.trigger('click')
     expect(wrapper.emitted('open-workflow')).toEqual([[UPSCALE_WORKFLOW]])
     expect(showAppPage).not.toHaveBeenCalled()
