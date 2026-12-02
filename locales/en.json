@@ -113,21 +113,62 @@
     "search": "Search workflows",
     "failedTitle": "Workflows didn't load",
     "failedBody": "Check your internet connection, then try again.",
+    "partlyFailedTitle": "Some workflows didn't load",
     "emptyTitle": "No workflows yet",
     "emptyBody": "New catalog workflows will show up here.",
     "noMatches": "No workflows match “{query}”",
     "noFilterMatches": "Try another filter, or clear them to see every workflow.",
+    "browse": {
+      "label": "Browse workflows",
+      "all": "All workflows",
+      "useCases": "Use cases",
+      "categories": "Categories",
+      "images": "Images",
+      "imageTools": "Image tools",
+      "video": "Video",
+      "videoTools": "Video tools",
+      "audio": "Audio",
+      "3d": "3D",
+      "text": "Text"
+    },
     "filters": {
-      "label": "Filters",
-      "useCase": "Use case",
-      "model": "Model",
       "runsOn": "Runs on",
-      "all": "All",
+      "model": "Model",
       "clear": "Clear filters",
-      "runsOnOption": {
-        "local": "This computer",
-        "cloud": "Comfy Cloud"
-      }
+      "showAll": "Show all {count}",
+      "fewer": "Show fewer",
+      "findModel": "Find a model",
+      "noModels": "No models match",
+      "toggle": "Filters"
+    },
+    "sort": {
+      "label": "Sort by",
+      "recommended": "Recommended",
+      "popular": "Popular",
+      "newest": "Newest",
+      "smallest": "Smallest download",
+      "name": "Name"
+    },
+    "makes": {
+      "picture": "Picture",
+      "video": "Video",
+      "sound": "Sound",
+      "3d": "3D",
+      "text": "Text"
+    },
+    "runsOn": {
+      "local": "This computer (free)",
+      "credits": "Uses credits"
+    },
+    "pills": {
+      "local": "Free · runs here",
+      "credits": "Uses credits"
+    },
+    "badges": {
+      "usesCredits": "Uses credits",
+      "usesCreditsDescription": "Runs on a partner's servers and costs Comfy credits",
+      "new": "New",
+      "newDescription": "Added in the last 30 days"
     },
     "layout": {
       "label": "Layout",
@@ -138,12 +179,6 @@
         "small": "Small",
         "medium": "Medium",
         "large": "Large"
-      },
-      "sortBy": "Sort by",
-      "sorts": {
-        "popular": "Popular",
-        "newest": "Newest",
-        "name": "Name"
       }
     },
     "useCase": {

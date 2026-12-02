@@ -29,6 +29,7 @@ import { useInstallationStore } from '../stores/installationStore'
 import { useSessionStore } from '../stores/sessionStore'
 import type { AppCard, AppCover, CatalogWorkflow, Installation } from '../types/ipc'
 import { SECTION_TITLE_CLASS } from '../lib/sectionTitle'
+import { workflowBadges } from './workflowBadges'
 
 type WorkflowState = 'idle' | 'loading' | 'ready' | 'empty' | 'unavailable'
 type HomeTab = 'workflows' | 'apps'
@@ -126,6 +127,17 @@ const tabs = computed(() => [
 const showWorkflows = computed(() => tab.value === 'workflows')
 const workflowState = ref<WorkflowState>('idle')
 const workflows = ref<CatalogWorkflow[]>([])
+const workflowCards = computed(() => {
+  const now = Date.now()
+  return workflows.value.map((workflow) => ({
+    ...workflow,
+    badges: workflowBadges(workflow, t, now)
+  }))
+})
+
+function openWorkflow(card: CatalogWorkflow): void {
+  emit('open-workflow', workflows.value.find(({ id }) => id === card.id) ?? card)
+}
 const workflowsLoading = computed(
   () => workflowState.value === 'idle' || workflowState.value === 'loading'
 )
@@ -198,9 +210,9 @@ onMounted(() => {
             <HomeCarousel
               v-else-if="workflowState === 'ready'"
               kind="workflows"
-              :cards="workflows"
+              :cards="workflowCards"
               :pictures-of="thumbnailOf"
-              @open="emit('open-workflow', $event)"
+              @open="openWorkflow"
             />
             <EmptyState
               v-else-if="workflowState === 'empty'"

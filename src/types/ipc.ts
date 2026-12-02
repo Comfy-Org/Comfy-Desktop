@@ -288,6 +288,13 @@ export interface CatalogWorkflowMedia {
 
 export type CatalogWorkflowLicense = 'open-source' | 'partner'
 
+export type CatalogWorkflowMakes = 'picture' | 'video' | 'sound' | '3d' | 'text'
+
+export interface CatalogWorkflowCollection {
+  title: string
+  useCase: boolean
+}
+
 export interface CatalogWorkflow {
   id: string
   title: string
@@ -308,6 +315,10 @@ export interface CatalogWorkflow {
   media: CatalogWorkflowMedia[]
   tutorialUrl: string | null
   badges?: AppBadge[]
+  makes?: CatalogWorkflowMakes
+  downloadBytes?: number
+  curatorRank?: number
+  collection?: CatalogWorkflowCollection
 }
 
 export interface CatalogWorkflowModel {
@@ -1431,6 +1442,7 @@ export interface ElectronApi {
   listHomeWorkflows(): Promise<CatalogWorkflow[]>
   listCatalogWorkflows(): Promise<CatalogWorkflow[]>
   savedCatalogWorkflows(): Promise<CatalogWorkflow[] | null>
+  onCatalogWorkflowsArriving(callback: (cards: CatalogWorkflow[]) => void): () => void
   openCatalogWorkflow(id: string): Promise<boolean>
   catalogLocalBuildVersions(): Promise<Record<string, string | null>>
   catalogWorkflowNeeds(id: string): Promise<CatalogWorkflowNeeds | null>
