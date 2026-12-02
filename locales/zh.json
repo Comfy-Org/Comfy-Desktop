@@ -375,7 +375,7 @@
     "confirmDownload": {
       "titleModels": "下载 {count} 个模型？ | 下载 {count} 个模型？",
       "title": "下载 {size}？",
-      "body": "{name} 还缺少 {count} 个模型。下载一次后启动 {name}。 | {name} 还缺少 {count} 个模型。下载一次后启动 {name}。",
+      "body": "{name} 还缺少 {count} 个模型。下载一次，工作流会在 {name} 中打开。 | {name} 还缺少 {count} 个模型。下载一次，工作流会在 {name} 中打开。",
       "confirm": "下载并打开"
     },
     "note": {

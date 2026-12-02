@@ -375,7 +375,7 @@
     "confirmDownload": {
       "titleModels": "Download {count} model? | Download {count} models?",
       "title": "Download {size}?",
-      "body": "{name} needs {count} model it doesn't have yet. It downloads once, then {name} launches. | {name} needs {count} models it doesn't have yet. They download once, then {name} launches.",
+      "body": "{name} needs {count} model it doesn't have yet. It downloads once, and the workflow opens in {name}. | {name} needs {count} models it doesn't have yet. They download once, and the workflow opens in {name}.",
       "confirm": "Download and open"
     },
     "note": {
