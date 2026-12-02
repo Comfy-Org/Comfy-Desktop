@@ -16,9 +16,11 @@ vi.mock('../../installations', () => ({
   get: (...a: unknown[]) => getInstallation(...a)
 }))
 
+import type * as DownloadModule from '../../lib/download'
+
 const downloadMock = vi.hoisted(() => vi.fn())
 vi.mock('../../lib/download', async (importOriginal) => {
-  const orig = await importOriginal<typeof import('../../lib/download')>()
+  const orig = await importOriginal<typeof DownloadModule>()
   return { ...orig, download: downloadMock }
 })
 
