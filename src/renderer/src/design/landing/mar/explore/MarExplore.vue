@@ -32,6 +32,7 @@ import ExampleTile from '../apps/ExampleTile.vue'
 import StarsGlyph from '../apps/StarsGlyph.vue'
 import MarSearchField from '../pages/MarSearchField.vue'
 import AssetLayoutMenu, { type AssetView } from '../assets/AssetLayoutMenu.vue'
+import { catalogName } from '../shell/sidebarSections'
 
 /**
  * Explore. One line holds everything that narrows the page: what you're
@@ -288,7 +289,15 @@ const CATALOG_PAGE = {
   },
   apps: { title: 'Apps', errorTitle: OFFLINE_COPY.appsTitle, errorText: OFFLINE_COPY.appsBody }
 }
-const pageTitle = computed(() => (only ? CATALOG_PAGE[only].title : asApps ? 'Apps' : 'Explore'))
+const pageTitle = computed(() =>
+  only === 'templates'
+    ? catalogName.value
+    : only
+      ? CATALOG_PAGE[only].title
+      : asApps
+        ? 'Apps'
+        : 'Explore'
+)
 const errorTitle = computed(() =>
   only ? CATALOG_PAGE[only].errorTitle : asApps ? OFFLINE_COPY.appsTitle : `Can't load Explore`
 )

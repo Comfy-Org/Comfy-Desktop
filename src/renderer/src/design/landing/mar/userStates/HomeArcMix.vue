@@ -26,6 +26,7 @@ import { can } from '../../milestones'
 import { CURATED_ROWS, type CuratedRowId } from '../explore/hubCatalog'
 import { curatedTemplates, homeTemplates } from './arcItems'
 import { homeWfRow } from '../home/homeWfRow'
+import { catalogName } from '../shell/sidebarSections'
 import { isCuratedRowId, startCollection } from '../explore/curatedRows'
 
 const { full = false, only } = defineProps<{ full?: boolean; only?: 'workflows' | 'apps' }>()
@@ -246,8 +247,8 @@ function scrollRow(by: number): void {
       v-model:tab="wfTab"
       :items="switchItems"
       all-label=""
-      title="Workflows"
-      heading="Workflows"
+      :title="catalogName"
+      :heading="catalogName"
       see-all="See all"
       :tabs="WF_TABS"
       corner
@@ -258,8 +259,8 @@ function scrollRow(by: number): void {
       v-else-if="only === 'workflows'"
       :items="HOME_TEMPLATES"
       all-label=""
-      title="Workflows"
-      heading="Workflows"
+      :title="catalogName"
+      :heading="catalogName"
       see-all="See all"
       corner
       data-home-wf="one"

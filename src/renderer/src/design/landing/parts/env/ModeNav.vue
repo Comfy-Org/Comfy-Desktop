@@ -22,7 +22,12 @@ import {
   Workflow
 } from 'lucide-vue-next'
 import { ComfyAssets } from '../../mar/icons/comfyIcons'
-import { yourWorkSidebar } from '../../mar/shell/sidebarSections'
+import {
+  buildsInFoot,
+  catalogName,
+  myLabels,
+  yourWorkSidebar
+} from '../../mar/shell/sidebarSections'
 import { HUB_PAGES, tplNavSeparate } from '../../mar/shell/tplNav'
 import Button from '../../ui/Button.vue'
 import Tooltip from '../../ui/Tooltip.vue'
@@ -72,7 +77,7 @@ const NAV = computed<Record<Mode, Item[]>>(() => ({
     // Explore comes with Milestone 3; at Milestone 2 apps live in Apps.
     ...(tplNavSeparate.value
       ? [
-          { page: HUB_PAGES.templates, label: 'Workflows', icon: LayoutTemplate },
+          { page: HUB_PAGES.templates, label: catalogName.value, icon: LayoutTemplate },
           { page: HUB_PAGES.apps, label: 'Apps', icon: AppWindow, prefix: 'app:' }
         ]
       : []),
@@ -108,7 +113,7 @@ const NAV = computed<Record<Mode, Item[]>>(() => ({
             : [
                 {
                   page: 'workflows' as Page,
-                  label: can.value.library && !yourWorkSidebar.value ? 'My workflows' : 'Workflows',
+                  label: can.value.library && myLabels.value ? 'My workflows' : 'Workflows',
                   icon: Workflow,
                   ...(can.value.library
                     ? { section: yourWorkSidebar.value ? 'My work' : 'Library' }
@@ -123,10 +128,10 @@ const NAV = computed<Record<Mode, Item[]>>(() => ({
             : []),
           {
             page: 'assets' as Page,
-            label: can.value.library && !yourWorkSidebar.value ? 'My assets' : 'Assets',
+            label: can.value.library && myLabels.value ? 'My assets' : 'Assets',
             icon: ComfyAssets
           },
-          ...((can.value.library && !yourWorkSidebar.value) ||
+          ...((can.value.library && !buildsInFoot.value) ||
           (!can.value.library &&
             !can.value.onboarding &&
             !(isNewUser.value && proto.fresh) &&
