@@ -5,6 +5,7 @@ type Version = typeof can.value
 const exploration = (): boolean => false
 const beforeOnboarding = (v: Version): boolean => !v.onboarding
 const withAssetsExtras = (v: Version): boolean => v.assetsExtras
+const beforeLibrary = (v: Version): boolean => !v.library
 
 const IN_VERSION: Record<string, (v: Version) => boolean> = {
   createLook: exploration,
@@ -17,6 +18,15 @@ const IN_VERSION: Record<string, (v: Version) => boolean> = {
   colour: exploration,
   look: exploration,
   direction: exploration,
+  homeArcMix: exploration,
+  exploreRows: exploration,
+  tplDetails: beforeLibrary,
+  comfyTpl: beforeLibrary,
+  comfyTplLook: beforeLibrary,
+  appsStage: beforeOnboarding,
+  appExamplesAt: beforeOnboarding,
+  appToComfy: beforeOnboarding,
+  openAnswer: beforeOnboarding,
   wfCase: beforeOnboarding,
   cover: beforeOnboarding,
   buildCard: beforeOnboarding,

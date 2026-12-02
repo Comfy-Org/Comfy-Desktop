@@ -4,7 +4,7 @@ import { FocusScope } from 'reka-ui'
 import { ChevronRight, X } from 'lucide-vue-next'
 import { look, THEMES } from '../../look'
 import { proto } from '../../useProto'
-import { MILESTONES, OTHER_VERSIONS, can } from '../../milestones'
+import { MILESTONES, can } from '../../milestones'
 import { contextCases, contextRows } from './options'
 import { moveFocus } from './focus'
 import InspectChoice from './InspectChoice.vue'
@@ -13,18 +13,8 @@ import InspectCases from './InspectCases.vue'
 
 const emit = defineEmits<{ close: [] }>()
 
-const MAIN = MILESTONES.filter((m) => m.group !== OTHER_VERSIONS).map((m) => ({
-  value: m.value,
-  label: m.label
-}))
-const OTHERS = MILESTONES.filter((m) => m.group === OTHER_VERSIONS).map((m) => ({
-  value: m.value,
-  label: m.label
-}))
+const versions = MILESTONES.map((m) => ({ value: m.value, label: m.label }))
 const version = computed(() => String(proto.milestone))
-const otherVersion = computed(() => OTHERS.some((m) => m.value === version.value))
-const othersOpen = ref(otherVersion.value)
-const versions = computed(() => [...MAIN, ...(othersOpen.value ? OTHERS : [])])
 const setVersion = (v: string): void => {
   proto.milestone = Number(v)
 }
@@ -75,14 +65,6 @@ function focusFirst(e: Event): void {
               data-ins-key="version"
               @pick="setVersion"
             />
-            <button
-              type="button"
-              class="ins-disclose"
-              :aria-expanded="othersOpen"
-              @click="othersOpen = !othersOpen"
-            >
-              <ChevronRight :size="13" :class="othersOpen && 'rotate-90'" />Other versions
-            </button>
           </div>
           <div v-if="can.design" class="ins-row">
             <div class="ins-row-head"><span class="ins-row-label">Theme</span></div>

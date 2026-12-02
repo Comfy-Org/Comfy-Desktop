@@ -43,30 +43,32 @@ import { appsProto } from './appFlow'
  * Every milestone from 1 on is drawn in the New UI (mar/). A milestone only
  * decides what is there, never how it looks.
  */
-export const OTHER_VERSIONS = 'Other versions'
-
 export const MILESTONES = [
   { value: '8.3', label: 'M1 · v1.2.0 (Nov 20)' },
   { value: '8.4', label: 'M2 · v1.2.3 (Nov 30)' },
   { value: '8.6', label: 'M3 · Next (Dec 7)' },
-  { value: '10', label: 'Future vision' },
-  { value: '4.5', label: 'Old 5 · Explore apps', group: OTHER_VERSIONS },
-  { value: '4.7', label: 'Old 6 · Explore', group: OTHER_VERSIONS },
-  { value: '5', label: 'Old 7 · Recents & Assets', group: OTHER_VERSIONS },
-  { value: '6', label: 'Old 8 · Learn & Builder', group: OTHER_VERSIONS },
-  { value: '7', label: 'Old 9 · One window', group: OTHER_VERSIONS },
-  { value: '8', label: 'Old 10 · Projects (future)', group: OTHER_VERSIONS },
-  { value: '9', label: 'Old 11 · Spaces (future)', group: OTHER_VERSIONS },
-  { value: '8.5', label: 'Draft · templates-only Workflows/Apps', group: OTHER_VERSIONS }
+  { value: '10', label: 'Future vision' }
 ]
 
 const DEFAULT_MILESTONE = '8.6'
+
+export const RETIRED_MILESTONES: Readonly<Record<string, string>> = {
+  '4.5': '8.4',
+  '4.7': '8.4',
+  '5': '8.6',
+  '6': '8.6',
+  '7': '10',
+  '8': '10',
+  '9': '10',
+  '8.5': '8.6'
+}
 
 const isListed = (m: number): boolean => MILESTONES.some((x) => Number(x.value) === m)
 
 export function toListedMilestone(value: string | number | null | undefined): number {
   const m = Number(value)
-  return isListed(m) ? m : Number(DEFAULT_MILESTONE)
+  if (isListed(m)) return m
+  return Number(RETIRED_MILESTONES[String(m)] ?? DEFAULT_MILESTONE)
 }
 
 // Each run of the app opens on the default milestone; within a run (a
@@ -74,9 +76,7 @@ export function toListedMilestone(value: string | number | null | undefined): nu
 const MILESTONE_KEY = 'comfy.design.milestone'
 // A shared link can open on one milestone: ?milestone=4.7 (Milestone 3).
 const fromUrl = new URLSearchParams(location.search).get('milestone')
-proto.milestone = toListedMilestone(
-  (fromUrl && isListed(Number(fromUrl)) ? fromUrl : null) ?? sessionStorage.getItem(MILESTONE_KEY)
-)
+proto.milestone = toListedMilestone(fromUrl ?? sessionStorage.getItem(MILESTONE_KEY))
 watch(
   () => proto.milestone,
   (m) => {
