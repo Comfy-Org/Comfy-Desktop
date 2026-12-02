@@ -8,7 +8,7 @@ import Skeleton from '@comfyorg/design-system/skeleton/Skeleton'
 import BasePagination from '../components/ui/BasePagination.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
 import { useVirtualMasonry } from '../composables/useVirtualMasonry'
-import type { CatalogWorkflow } from '../types/ipc'
+import type { AppBadge, CatalogWorkflow } from '../types/ipc'
 import AppBadges from './AppBadges.vue'
 import { badgeDescriptionIds } from './appCardBadges'
 import {
@@ -24,6 +24,8 @@ import {
   rememberShownCatalogWorkflows,
   sameCatalogWorkflows
 } from './shownCatalogWorkflows'
+import { useWorkflowLabels } from './useWorkflowLabels'
+import { workflowBadges } from './workflowBadges'
 
 type LoadState = 'loading' | 'ready' | 'failed'
 
@@ -50,7 +52,7 @@ const COVER_HEIGHT_PER_WIDTH = 316 / 505
 const {
   query,
   filters,
-  sort = 'popular',
+  sort = 'recommended',
   size = 'medium',
   scrollElement
 } = defineProps<{
@@ -69,6 +71,8 @@ const emit = defineEmits<{
 }>()
 
 const { t, locale } = useI18n()
+const labels = useWorkflowLabels()
+const openedAt = Date.now()
 
 const scroller = computed(() => scrollElement)
 const containerWidth = shallowRef(0)
@@ -105,8 +109,8 @@ function badgeIdPrefixFor(workflow: CatalogWorkflow): string {
   return `${badgeIdPrefix}-${workflow.id}`
 }
 
-function badgesDescribing(workflow: CatalogWorkflow): string | undefined {
-  return badgeDescriptionIds(badgeIdPrefixFor(workflow), workflow.badges)
+function badgesDescribing(workflow: CatalogWorkflow, badges: AppBadge[]): string | undefined {
+  return badgeDescriptionIds(badgeIdPrefixFor(workflow), badges)
 }
 
 function noteCardFocus(workflow: CatalogWorkflow, event: FocusEvent): void {
@@ -123,7 +127,10 @@ const page = ref(1)
 const pageSize = ref(DEFAULT_PAGE_SIZE)
 
 const matchingWorkflows = computed(() =>
-  sortWorkflows(filterWorkflows(workflows.value, filters, query), sort, locale.value)
+  sortWorkflows(filterWorkflows(workflows.value, filters, query), sort, locale.value, {
+    query,
+    now: openedAt
+  })
 )
 const pageWorkflows = computed(() =>
   matchingWorkflows.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value)
@@ -143,13 +150,13 @@ const { cards, galleryStyle, cardStyle, measureCard, scrollToTop } = useVirtualM
 const workflowCards = computed(() =>
   cards.value.flatMap((card) => {
     const workflow = pageWorkflows.value[card.index]
-    return workflow ? [{ card, workflow }] : []
+    if (!workflow) return []
+    const badges = workflowBadges(workflow, t, openedAt)
+    return [{ card, workflow, badges, tagLine: labels.tagLine(workflow) }]
   })
 )
 
-const listShape = computed(() =>
-  [query, sort, filters.useCase, filters.model, filters.runsOn, pageSize.value].join('\n')
-)
+const listShape = computed(() => [query, sort, JSON.stringify(filters), pageSize.value].join('\n'))
 watch(listShape, () => {
   page.value = 1
   scrollToTop()
@@ -287,7 +294,7 @@ onMounted(() => {
   <template v-else>
     <ul ref="gallery" class="m-0 list-none p-0" :style="galleryStyle" data-testid="workflows-grid">
       <li
-        v-for="{ card, workflow } in workflowCards"
+        v-for="{ card, workflow, badges, tagLine } in workflowCards"
         :key="String(card.key)"
         :ref="measureCard"
         :data-index="card.index"
@@ -296,7 +303,7 @@ onMounted(() => {
         <button
           type="button"
           class="group relative block aspect-[505/316] w-full cursor-pointer overflow-hidden rounded-card border-0 bg-[rgb(235_235_235/0.05)] p-0 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          :aria-describedby="badgesDescribing(workflow)"
+          :aria-describedby="badgesDescribing(workflow, badges)"
           :data-testid="`workflow-card-${workflow.id}`"
           @click="emit('open-workflow', workflow)"
           @focus="noteCardFocus(workflow, $event)"
@@ -322,8 +329,8 @@ onMounted(() => {
             </span>
           </span>
           <AppBadges
-            v-if="workflow.badges?.length"
-            :badges="workflow.badges"
+            v-if="badges.length"
+            :badges="badges"
             :description-id-prefix="badgeIdPrefixFor(workflow)"
             :revealed="keyboardFocusedId === workflow.id"
             :glass-picture="glassPictureFor(workflow)"
@@ -340,7 +347,29 @@ onMounted(() => {
           >
             <ArrowUpRight :size="16" :stroke-width="2.25" />
           </span>
-          <span class="absolute inset-x-3.5 bottom-3 grid">
+          <span v-if="tagLine" class="absolute inset-x-3.5 bottom-3 flex flex-col gap-1">
+            <span
+              class="truncate text-sm/[17px] font-semibold text-white"
+              data-testid="workflow-tile-title"
+              >{{ workflow.title }}</span
+            >
+            <span class="grid">
+              <span
+                class="truncate text-xs/4 text-white/70 transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] [grid-area:1/1] motion-reduce:transition-none"
+                :class="
+                  workflow.description && 'group-hover:opacity-0 group-focus-visible:opacity-0'
+                "
+                data-testid="workflow-tile-tags"
+                >{{ tagLine }}</span
+              >
+              <span
+                v-if="workflow.description"
+                class="truncate text-xs/4 text-white/78 opacity-0 transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] [grid-area:1/1] group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none"
+                >{{ workflow.description }}</span
+              >
+            </span>
+          </span>
+          <span v-else class="absolute inset-x-3.5 bottom-3 grid">
             <span
               class="truncate text-sm/[17px] font-semibold text-white transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] [grid-area:1/1] motion-reduce:transition-none"
               :class="

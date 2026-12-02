@@ -118,16 +118,33 @@
     "noMatches": "没有与“{query}”匹配的工作流",
     "noFilterMatches": "换个筛选条件，或清除筛选查看全部工作流。",
     "filters": {
-      "label": "筛选",
-      "useCase": "用途",
-      "model": "模型",
+      "makes": "生成",
       "runsOn": "运行位置",
-      "all": "全部",
+      "model": "模型",
       "clear": "清除筛选",
-      "runsOnOption": {
-        "local": "这台电脑",
-        "cloud": "Comfy Cloud"
-      }
+      "more": "还有 {count} 个",
+      "fewer": "收起"
+    },
+    "makes": {
+      "picture": "图片",
+      "video": "视频",
+      "sound": "音频",
+      "3d": "3D",
+      "text": "文本"
+    },
+    "runsOn": {
+      "local": "这台电脑（免费）",
+      "credits": "消耗积分"
+    },
+    "tags": {
+      "usesCredits": "消耗积分",
+      "download": "下载 {size}"
+    },
+    "badges": {
+      "usesCredits": "消耗积分",
+      "usesCreditsDescription": "在合作伙伴的服务器上运行，消耗 Comfy 积分",
+      "new": "新",
+      "newDescription": "最近 30 天内添加"
     },
     "layout": {
       "label": "布局",
@@ -141,8 +158,10 @@
       },
       "sortBy": "排序",
       "sorts": {
+        "recommended": "推荐",
         "popular": "热门",
         "newest": "最新",
+        "smallest": "下载最小",
         "name": "名称"
       }
     },

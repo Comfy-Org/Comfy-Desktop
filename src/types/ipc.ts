@@ -288,6 +288,8 @@ export interface CatalogWorkflowMedia {
 
 export type CatalogWorkflowLicense = 'open-source' | 'partner'
 
+export type CatalogWorkflowMakes = 'picture' | 'video' | 'sound' | '3d' | 'text'
+
 export interface CatalogWorkflow {
   id: string
   title: string
@@ -308,6 +310,9 @@ export interface CatalogWorkflow {
   media: CatalogWorkflowMedia[]
   tutorialUrl: string | null
   badges?: AppBadge[]
+  makes?: CatalogWorkflowMakes
+  downloadBytes?: number
+  curatorRank?: number
 }
 
 export interface CatalogWorkflowModel {

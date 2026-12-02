@@ -363,12 +363,12 @@ const ALL_SCENARIOS: PreviewScenario[] = [
   {
     id: 'explore-workflow-filters',
     needsCatalogWorkflows: true,
-    title: 'Workflows, filters open',
-    ready: '[data-testid="explore-filter-useCase"]',
+    title: 'Workflows, filtered to video',
+    ready: '[data-testid="workflow-filter-makes-video"][aria-pressed="true"]',
     seed: exploreSeed,
     arrange: async (stage) => {
       await openExploreWorkflows(stage)
-      await stage.press('[data-testid="explore-filters"]', 'Enter')
+      await stage.click('[data-testid="workflow-filter-makes-video"]')
     }
   },
   {

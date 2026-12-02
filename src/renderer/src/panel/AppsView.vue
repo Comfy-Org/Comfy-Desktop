@@ -12,10 +12,11 @@ import AppRequestModal from '../components/AppRequestModal.vue'
 import BaseInput from '../components/ui/BaseInput.vue'
 import CatalogWorkflowsGallery from './CatalogWorkflowsGallery.vue'
 import ExploreLayoutOptions from './ExploreLayoutOptions.vue'
-import ExploreWorkflowFilters from './ExploreWorkflowFilters.vue'
+import WorkflowFilterRows from './WorkflowFilterRows.vue'
 import {
+  activeFilterCount,
   CARD_SIZES,
-  NO_FILTERS,
+  noWorkflowFilters,
   WORKFLOW_SORTS,
   workflowFacets,
   type CardSize,
@@ -61,9 +62,10 @@ const query = computed({
 const workflowsVisited = ref(false)
 const listedWorkflows = ref<CatalogWorkflow[]>([])
 const facets = computed(() => workflowFacets(listedWorkflows.value))
-const filters = ref<WorkflowFilters>({ ...NO_FILTERS })
+const filters = ref<WorkflowFilters>(noWorkflowFilters())
+const workflowsFiltered = computed(() => activeFilterCount(filters.value) > 0)
 const storedSize = useLocalStorage<string>('comfy.desktop.explore.workflowSize', 'medium')
-const storedSort = useLocalStorage<string>('comfy.desktop.explore.workflowSort', 'popular')
+const storedSort = useLocalStorage<string>('comfy.desktop.explore.workflowOrder', 'recommended')
 const cardSize = computed<CardSize>({
   get: () =>
     CARD_SIZES.includes(storedSize.value as CardSize) ? (storedSize.value as CardSize) : 'medium',
@@ -75,7 +77,7 @@ const workflowSort = computed<WorkflowSort>({
   get: () =>
     WORKFLOW_SORTS.includes(storedSort.value as WorkflowSort)
       ? (storedSort.value as WorkflowSort)
-      : 'popular',
+      : 'recommended',
   set: (value) => {
     storedSort.value = value
   }
@@ -345,11 +347,17 @@ onBeforeUnmount(() => {
         class="mx-auto flex min-h-8 w-full max-w-300 shrink-0 flex-wrap items-center gap-2 px-10 py-3"
       >
         <div class="ml-auto flex min-w-0 items-center gap-2">
-          <ExploreWorkflowFilters
-            v-if="tab === 'workflows' && listedWorkflows.length > 0"
-            v-model="filters"
-            :facets="facets"
-          />
+          <Button
+            v-if="tab === 'workflows' && workflowsFiltered"
+            type="button"
+            variant="secondary"
+            size="unset"
+            class="h-[34px] rounded-[10px] px-3 text-[13px] font-normal"
+            data-testid="explore-clear-filters"
+            @click="filters = noWorkflowFilters()"
+          >
+            {{ t('workflows.filters.clear') }}
+          </Button>
           <div v-if="showsSearch" ref="searchField" class="w-[220px] min-w-0">
             <BaseInput
               v-model="query"
@@ -375,6 +383,13 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
+      <WorkflowFilterRows
+        v-if="tab === 'workflows' && listedWorkflows.length > 0"
+        v-model="filters"
+        :facets="facets"
+        class="mx-auto w-full max-w-300 shrink-0 px-10 pb-3"
+      />
+
       <div
         v-if="workflowsVisited"
         v-show="tab === 'workflows'"
@@ -387,7 +402,7 @@ onBeforeUnmount(() => {
           :size="cardSize"
           :scroll-element="scroller"
           @loaded="listedWorkflows = $event"
-          @clear-filters="filters = { ...NO_FILTERS }"
+          @clear-filters="filters = noWorkflowFilters()"
           @open-workflow="emit('open-workflow', $event)"
           @clear-search="queries.workflows = ''"
         />

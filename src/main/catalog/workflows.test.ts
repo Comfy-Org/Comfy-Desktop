@@ -534,9 +534,11 @@ describe('the dedicated workflow catalog', () => {
       })
 
     expect((await listCatalogWorkflows('en')).map(({ id }) => id)).toEqual(['first', 'last'])
-    expect(
-      mockedFetchJSON.mock.calls.map(([url]) => new URL(url).searchParams.get('cursor'))
-    ).toEqual([null, 'page-2', 'page-3'])
+    expect(catalogRequests().map((url) => new URL(url).searchParams.get('cursor'))).toEqual([
+      null,
+      'page-2',
+      'page-3'
+    ])
     expect(hubUrlForListedWorkflow('last')).toBe('https://comfy.org/hub/workflows/last')
   })
 
@@ -558,13 +560,119 @@ describe('the dedicated workflow catalog', () => {
     expect(mockedFetchJSON).toHaveBeenCalledTimes(3)
   })
 
-  it('keeps every Hub workflow, template or not, without asking for the template list', async () => {
-    mockedFetchJSON.mockResolvedValue({
-      items: [catalogItem({ uid: 'hub-pick', data: { title: 'A Hub favourite' } })]
+  it('lists only the workflows marked for Desktop, and leaves out ones that need custom nodes', async () => {
+    serveCatalog({
+      desktop: [
+        catalogItem({ uid: 'native' }),
+        catalogItem({ uid: 'not-a-template', data: { title: 'A Hub favourite' } }),
+        catalogItem({ uid: 'custom-in-list', data: { title: 'LTX: Image to Video' } }),
+        catalogItem({ uid: 'custom-in-catalog', data: { requires_custom_nodes: ['kjnodes'] } })
+      ],
+      everything: [catalogItem({ uid: 'hub-only' })],
+      templates: [
+        UPSCALE_TEMPLATE,
+        { name: 'video_ltx_i2v', title: 'LTX: Image to Video', requiresCustomNodes: ['kjnodes'] }
+      ]
     })
 
-    expect((await listCatalogWorkflows('en')).map((workflow) => workflow.id)).toEqual(['hub-pick'])
-    expect(mockedFetchJSON.mock.calls.some(([url]) => isTemplateIndexRequest(url))).toBe(false)
+    expect((await listCatalogWorkflows('en')).map(({ id }) => id)).toEqual([
+      'native',
+      'not-a-template'
+    ])
+    expect(catalogRequests().every((url) => url.includes('surface=desktop_starters'))).toBe(true)
+  })
+
+  it('lists every catalog workflow while none is marked for Desktop', async () => {
+    serveCatalog({ desktop: [], everything: [catalogItem({ uid: 'hub-only' })] })
+
+    expect((await listCatalogWorkflows('en')).map(({ id }) => id)).toEqual(['hub-only'])
+  })
+
+  it('adds what the template list knows: what it makes, its uses, date, download size, partner flag and curator rank', async () => {
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (isTemplateIndexRequest(url)) {
+        return [
+          {
+            title: 'Video',
+            type: 'video',
+            templates: [
+              {
+                name: 'video_wan_i2v',
+                title: 'Wan: Image to Video',
+                usage: 8895,
+                date: '2025-07-29',
+                size: 38_000_000_000,
+                openSource: true,
+                searchRank: 500,
+                models: ['Wan2.2']
+              },
+              {
+                name: 'api_kling_i2v',
+                title: 'Kling: Image to Video',
+                usage: 120,
+                size: 0,
+                openSource: false,
+                searchRank: 0
+              }
+            ]
+          },
+          { title: 'Mystery', type: 'hologram', templates: [{ name: 'odd', title: 'Odd' }] }
+        ]
+      }
+      return {
+        items: [
+          catalogItem({
+            uid: 'wan',
+            data: {
+              title: 'Wan: Image to Video',
+              template_name: 'video_wan_i2v',
+              usage: 3,
+              open_source: false,
+              date: '2020-01-01'
+            }
+          }),
+          catalogItem({ uid: 'kling', data: { title: 'Kling: Image to Video' } }),
+          catalogItem({ uid: 'odd', data: { title: 'Odd', size: 1_000 } }),
+          catalogItem({
+            uid: 'unlisted',
+            data: { title: 'Not in the list', usage: 40, size: 2_000 }
+          })
+        ]
+      }
+    })
+
+    const [wan, kling, odd, unlisted] = await listCatalogWorkflows('en')
+
+    expect(wan).toMatchObject({
+      makes: 'video',
+      uses: 8895,
+      publishedAt: '2025-07-29',
+      downloadBytes: 38_000_000_000,
+      license: 'open-source',
+      curatorRank: 500,
+      models: ['Wan2.2']
+    })
+    expect(kling).toMatchObject({ makes: 'video', uses: 120, license: 'partner' })
+    expect(kling).not.toHaveProperty('downloadBytes')
+    expect(kling).not.toHaveProperty('curatorRank')
+    expect(odd).not.toHaveProperty('makes')
+    expect(odd?.downloadBytes).toBe(1_000)
+    expect(unlisted).toMatchObject({ uses: 40, downloadBytes: 2_000 })
+    expect(unlisted).not.toHaveProperty('makes')
+  })
+
+  it('still lists the workflows, without what the template list adds, when it cannot be read', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (isTemplateIndexRequest(url)) throw new Error('HTTP 503')
+      return { items: [catalogItem({ uid: 'shown', data: { usage: 12 } })] }
+    })
+
+    const [shown] = await listCatalogWorkflows('en')
+
+    expect(shown).toMatchObject({ id: 'shown', uses: 12 })
+    expect(shown).not.toHaveProperty('makes')
+    warn.mockRestore()
   })
 
   it('carries the badges the catalog set on a workflow, in its order, and none on a workflow without them', async () => {
@@ -728,7 +836,7 @@ it('uses a legacy workflow-version graph and its Cloud share as launch metadata'
 describe('the workflow catalog saved on disk', () => {
   function savedFile(over: Record<string, unknown> = {}): string {
     return JSON.stringify({
-      version: 1,
+      version: 2,
       issuer: CLOUD_CONFIG.issuer,
       items: [catalogItem({ uid: 'saved' })],
       ...over
@@ -818,7 +926,7 @@ describe('the workflow catalog saved on disk', () => {
 
     await listCatalogWorkflows('en')
 
-    expect(await savedItems()).toEqual({ version: 1, issuer: CLOUD_CONFIG.issuer, items })
+    expect(await savedItems()).toEqual({ version: 2, issuer: CLOUD_CONFIG.issuer, items })
   })
 
   it('saves only what a card needs, and reads it back into the same cards in every language', async () => {
@@ -958,9 +1066,9 @@ describe('the workflow catalog saved on disk', () => {
 
   it.each([
     ['another cloud', savedFile({ issuer: 'https://staging.example.com' })],
-    ['an older format', savedFile({ version: 0 })],
+    ['an older format', savedFile({ version: 1 })],
     ['no items list', savedFile({ items: 'nope' })],
-    ['a damaged file', '{"version":1,'],
+    ['a damaged file', '{"version":2,'],
     ['no usable workflows', savedFile({ items: [{ uid: 'broken' }] })]
   ])('has no saved list when the file holds %s', async (_case, data) => {
     serveSavedFile(data)

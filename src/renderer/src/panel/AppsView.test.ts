@@ -108,6 +108,9 @@ const UPSCALE_WORKFLOW = catalogWorkflow({
   description: 'Restore a low-resolution picture.',
   useCases: ['upscale-and-restore'],
   models: ['SeedVR2'],
+  makes: 'picture',
+  uses: 900,
+  downloadBytes: 8_200_000_000,
   publishedAt: '2025-05-01'
 })
 const VIDEO_WORKFLOW = catalogWorkflow({
@@ -117,7 +120,17 @@ const VIDEO_WORKFLOW = catalogWorkflow({
   canOpenLocal: false,
   useCases: ['generate-video'],
   models: ['LTX-2.3'],
+  makes: 'video',
   publishedAt: '2026-01-16'
+})
+const PARTNER_WORKFLOW = catalogWorkflow({
+  id: 'kling-video',
+  title: 'Kling: Image to Video',
+  makes: 'video',
+  models: ['Kling'],
+  license: 'partner',
+  uses: 200,
+  publishedAt: '2025-08-01'
 })
 
 const listApps = vi.fn<() => Promise<AppCard[]>>()
@@ -1040,33 +1053,121 @@ describe('Explore Workflows', () => {
     return found
   }
 
-  it('narrows the workflows by use case and where they run, and clears the filters again', async () => {
+  function chip(wrapper: Awaited<ReturnType<typeof mountApps>>, testId: string) {
+    return wrapper.get(`[data-testid="workflow-filter-${testId}"]`)
+  }
+
+  it('shows chip rows with counts for what a workflow makes, where it runs and its model', async () => {
+    window.localStorage.clear()
+    listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])
+    const wrapper = await mountWorkflows()
+
+    const rowText = (group: string) =>
+      chip(wrapper, group)
+        .findAll('button')
+        .map((button) => button.text().replace(/\s+/g, ' '))
+    expect(rowText('makes')).toEqual(['Picture 1', 'Video 2'])
+    expect(rowText('runsOn')).toEqual(['This computer (free) 2', 'Uses credits 1'])
+    expect(rowText('model')).toEqual(['Kling 1', 'LTX 1', 'SeedVR 1'])
+    expect(wrapper.find('[data-testid="explore-clear-filters"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('narrows the workflows with any chip in a row and every row picked, and clears them again', async () => {
+    window.localStorage.clear()
+    listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])
+    const wrapper = await mountWorkflows()
+    expect(cardIds(wrapper)).toEqual(['upscale-workflow', 'kling-video', 'ltx-video'])
+
+    await chip(wrapper, 'makes-video').trigger('click')
+
+    await flushPromises()
+    expect(cardIds(wrapper)).toEqual(['kling-video', 'ltx-video'])
+    expect(chip(wrapper, 'makes-video').attributes('aria-pressed')).toBe('true')
+
+    await chip(wrapper, 'makes-picture').trigger('click')
+
+    await flushPromises()
+    expect(cardIds(wrapper)).toEqual(['upscale-workflow', 'kling-video', 'ltx-video'])
+
+    await chip(wrapper, 'runsOn-credits').trigger('click')
+
+    await flushPromises()
+    expect(cardIds(wrapper)).toEqual(['kling-video'])
+
+    await wrapper.get('[data-testid="explore-clear-filters"]').trigger('click')
+    await flushPromises()
+
+    expect(cardIds(wrapper)).toEqual(['upscale-workflow', 'kling-video', 'ltx-video'])
+    expect(chip(wrapper, 'makes-video').attributes('aria-pressed')).toBe('false')
+    wrapper.unmount()
+  })
+
+  it('offers a clear button when the chips match nothing', async () => {
     window.localStorage.clear()
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW])
     const wrapper = await mountWorkflows()
-    expect(cardIds(wrapper)).toEqual(['upscale-workflow', 'ltx-video'])
 
-    await userEvent.click(wrapper.get('[data-testid="explore-filters"]').element)
-    await userEvent.click(onMenu('explore-filter-useCase'))
-    await userEvent.click(onMenu('explore-filter-useCase-generate-video'))
+    await chip(wrapper, 'makes-picture').trigger('click')
+
     await flushPromises()
-
-    expect(cardIds(wrapper)).toEqual(['ltx-video'])
-    expect(wrapper.get('[data-testid="explore-filters-count"]').text()).toBe('1')
-    expect(onMenu('explore-filter-value-useCase').textContent?.trim()).toBe('Video generation')
-
-    await userEvent.click(onMenu('explore-filter-runsOn'))
-    await userEvent.click(onMenu('explore-filter-runsOn-local'))
+    await wrapper.get('input').setValue('ltx')
     await flushPromises()
-    await userEvent.keyboard('{Escape}')
 
     expect(cardIds(wrapper)).toEqual([])
-    expect(wrapper.get('[data-testid="explore-filters-count"]').text()).toBe('2')
     await wrapper.get('[data-testid="workflows-clear-filters"]').trigger('click')
     await flushPromises()
+    expect(cardIds(wrapper)).toEqual(['ltx-video'])
+    wrapper.unmount()
+  })
 
-    expect(cardIds(wrapper)).toEqual(['upscale-workflow', 'ltx-video'])
-    expect(wrapper.find('[data-testid="explore-filters-count"]').exists()).toBe(false)
+  it('shows the ten biggest model families and the rest behind a More chip', async () => {
+    window.localStorage.clear()
+    listCatalogWorkflows.mockResolvedValue(
+      Array.from({ length: 12 }, (_, index) =>
+        catalogWorkflow({
+          id: `workflow-${index}`,
+          title: `Workflow ${index}`,
+          models: [`Model${String.fromCharCode(65 + index)}`]
+        })
+      )
+    )
+    const wrapper = await mountWorkflows()
+    const modelChips = () =>
+      chip(wrapper, 'model').findAll('[data-testid^="workflow-filter-model-model"]')
+
+    expect(modelChips()).toHaveLength(10)
+    expect(chip(wrapper, 'model-more').text()).toBe('2 more')
+
+    await chip(wrapper, 'model-more').trigger('click')
+
+    await flushPromises()
+
+    expect(modelChips()).toHaveLength(12)
+    expect(chip(wrapper, 'model-more').text()).toBe('Fewer')
+    wrapper.unmount()
+  })
+
+  it('puts a card’s tags under its title: what it makes, its model and its download or credits', async () => {
+    window.localStorage.clear()
+    listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])
+    const wrapper = await mountWorkflows()
+
+    const tags = (id: string) =>
+      wrapper.get(`[data-testid="workflow-card-${id}"] [data-testid="workflow-tile-tags"]`).text()
+    expect(tags('upscale-workflow')).toBe('Picture · SeedVR2 · 8.2 GB download')
+    expect(tags('ltx-video')).toBe('Video · LTX-2.3')
+    expect(tags('kling-video')).toBe('Video · Kling · Uses credits')
+    const crown = wrapper
+      .get('[data-testid="workflow-card-kling-video"]')
+      .get('[data-testid="app-badges"] [data-badge-style="crown"]')
+    expect(crown.exists()).toBe(true)
+    expect(
+      wrapper
+        .get('[data-testid="workflow-card-upscale-workflow"]')
+        .find('[data-testid="app-badges"]')
+        .exists()
+    ).toBe(false)
     wrapper.unmount()
   })
 
@@ -1074,10 +1175,7 @@ describe('Explore Workflows', () => {
     window.localStorage.clear()
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW])
     const wrapper = await mountWorkflows()
-    await userEvent.click(wrapper.get('[data-testid="explore-filters"]').element)
-    await userEvent.click(onMenu('explore-filter-useCase'))
-    await userEvent.click(onMenu('explore-filter-useCase-generate-video'))
-    await userEvent.keyboard('{Escape}')
+    await wrapper.get('[data-testid="workflow-filter-makes-video"]').trigger('click')
     await flushPromises()
     expect(cardIds(wrapper)).toEqual(['ltx-video'])
     const search = wrapper.get('input').element
@@ -1135,7 +1233,7 @@ describe('Explore Workflows', () => {
     const wrapper = await mountWorkflows()
 
     const toolbarBottom = wrapper
-      .get('[data-testid="explore-filters"]')
+      .get('[data-testid="workflow-filters"]')
       .element.getBoundingClientRect().bottom
     const firstCardTop = wrapper
       .get('[data-testid="workflow-card-workflow-0"]')

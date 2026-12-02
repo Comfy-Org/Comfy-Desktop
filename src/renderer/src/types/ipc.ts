@@ -33,6 +33,7 @@ export type {
   CatalogWorkflow,
   CatalogWorkflowInput,
   CatalogWorkflowLicense,
+  CatalogWorkflowMakes,
   CatalogWorkflowMedia,
   CatalogWorkflowModel,
   CatalogWorkflowNeeds,

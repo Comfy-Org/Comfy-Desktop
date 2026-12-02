@@ -7,7 +7,12 @@ import { getAvailableLocales } from '../lib/i18n'
 import { cacheDir } from '../lib/paths'
 import { readFileSafeAsync, writeFileSafeAsync } from '../lib/safe-file'
 import { isTrustedCloudUrl } from '../lib/trustedCloudUrl'
-import type { CatalogWorkflow, CatalogWorkflowLicense, CatalogWorkflowMedia } from '../../types/ipc'
+import type {
+  CatalogWorkflow,
+  CatalogWorkflowLicense,
+  CatalogWorkflowMakes,
+  CatalogWorkflowMedia
+} from '../../types/ipc'
 import { badgesFrom } from './badges'
 
 // eslint-disable-next-line desktop/product-link-utm
@@ -26,7 +31,7 @@ const DESKTOP_SURFACE = 'desktop_starters'
 const FETCH_TIMEOUT_MS = 8000
 const CACHE_TTL_MS = 10 * 60 * 1000
 const SAVED_CATALOG_FILE = 'catalog-workflows.json'
-const SAVED_CATALOG_VERSION = 1
+const SAVED_CATALOG_VERSION = 2
 const SAVED_ITEM_FIELDS = ['uid', 'slug', 'deleted', 'enabled'] as const
 const SAVED_DATA_FIELDS = [
   'title',
@@ -45,7 +50,9 @@ const SAVED_DATA_FIELDS = [
   'website_media_types',
   'website_media_sizes',
   'works_on_cloud',
-  'cloud_share_url'
+  'cloud_share_url',
+  'size',
+  'template_index'
 ] as const
 const SAVED_TRANSLATION_FIELDS = ['title', 'description', 'long_description'] as const
 const MAX_TEXT_LENGTH = 4096
@@ -55,6 +62,14 @@ const VIDEO_TYPE_PREFIX = 'video/'
 const MAX_MEDIA = 6
 const MAX_LIST_ITEMS = 24
 const TUTORIAL_HOSTS = new Set(['docs.comfy.org', 'comfy.org', 'www.comfy.org'])
+const MAKES_BY_CATEGORY_TYPE = new Map<string, CatalogWorkflowMakes>([
+  ['image', 'picture'],
+  ['video', 'video'],
+  ['audio', 'sound'],
+  ['3d', '3d'],
+  ['llm', 'text']
+])
+const TEMPLATE_FACT_KEYS = ['usage', 'date', 'size', 'openSource', 'searchRank', 'models'] as const
 
 interface ResolvedWorkflow {
   card: CatalogWorkflow
@@ -94,6 +109,8 @@ function templateIndexUrl(): string {
 interface TemplateIndex {
   nativeByName: Map<string, boolean>
   nativeByTitle: Map<string, boolean>
+  factsByName: Map<string, JsonRecord>
+  factsByTitle: Map<string, JsonRecord>
 }
 
 function listsCustomNodes(value: unknown): boolean {
@@ -109,32 +126,77 @@ function noteTemplate(byKey: Map<string, boolean>, key: string, native: boolean)
   byKey.set(key, (byKey.get(key) ?? true) && native)
 }
 
+function factsOf(template: JsonRecord, categoryType: unknown): JsonRecord {
+  const facts: JsonRecord = picked(template, TEMPLATE_FACT_KEYS)
+  const makes = MAKES_BY_CATEGORY_TYPE.get(text(categoryType) ?? '')
+  return makes ? { ...facts, makes } : facts
+}
+
+function noteFacts(byKey: Map<string, JsonRecord>, key: string, facts: JsonRecord): void {
+  if (!byKey.has(key)) byKey.set(key, facts)
+}
+
 function parseTemplateIndex(raw: unknown): TemplateIndex {
   if (!Array.isArray(raw)) throw new Error('Template index is not a list of categories')
-  const index: TemplateIndex = { nativeByName: new Map(), nativeByTitle: new Map() }
-  for (const category of raw) {
-    const templates = asRecord(category)?.templates
+  const index: TemplateIndex = {
+    nativeByName: new Map(),
+    nativeByTitle: new Map(),
+    factsByName: new Map(),
+    factsByTitle: new Map()
+  }
+  for (const entry of raw) {
+    const category = asRecord(entry)
+    const templates = category?.templates
     if (!Array.isArray(templates)) continue
-    for (const entry of templates) {
-      const template = asRecord(entry)
+    for (const listed of templates) {
+      const template = asRecord(listed)
       if (!template) continue
       const native = !listsCustomNodes(template.requiresCustomNodes)
+      const facts = factsOf(template, category?.type)
       const name = text(template.name)
       const title = text(template.title)
-      if (name) noteTemplate(index.nativeByName, name, native)
-      if (title) noteTemplate(index.nativeByTitle, titleKey(title), native)
+      if (name) {
+        noteTemplate(index.nativeByName, name, native)
+        noteFacts(index.factsByName, name, facts)
+      }
+      if (title) {
+        noteTemplate(index.nativeByTitle, titleKey(title), native)
+        noteFacts(index.factsByTitle, titleKey(title), facts)
+      }
     }
   }
   return index
 }
 
+function nativeInIndex(data: JsonRecord, index: TemplateIndex): boolean | undefined {
+  const name = text(data.template_name)
+  if (name) return index.nativeByName.get(name)
+  const title = text(data.title)
+  return title === null ? undefined : index.nativeByTitle.get(titleKey(title))
+}
+
 function isNativeTemplate(item: unknown, index: TemplateIndex): boolean {
   const data = asRecord(asRecord(item)?.data)
   if (!data || listsCustomNodes(data.requires_custom_nodes)) return false
+  return nativeInIndex(data, index) === true
+}
+
+function needsNoCustomNodes(item: unknown, index: TemplateIndex | null): boolean {
+  const data = asRecord(asRecord(item)?.data)
+  if (!data || listsCustomNodes(data.requires_custom_nodes)) return false
+  return index === null || nativeInIndex(data, index) !== false
+}
+
+function withTemplateFacts(item: unknown, index: TemplateIndex | null): unknown {
+  const record = asRecord(item)
+  const data = asRecord(record?.data)
+  if (!record || !data || !index) return item
   const name = text(data.template_name)
-  if (name) return index.nativeByName.get(name) === true
   const title = text(data.title)
-  return title !== null && index.nativeByTitle.get(titleKey(title)) === true
+  const facts =
+    (name ? index.factsByName.get(name) : undefined) ??
+    (title ? index.factsByTitle.get(titleKey(title)) : undefined)
+  return facts ? { ...record, data: { ...data, template_index: facts } } : item
 }
 
 function translationFor(data: JsonRecord, locale: string): JsonRecord | null {
@@ -225,21 +287,41 @@ function textList(value: unknown): string[] {
   return [...new Set(items)].slice(0, MAX_LIST_ITEMS)
 }
 
-function modelsFor(data: JsonRecord, website: JsonRecord | null): string[] {
+function modelsFor(
+  data: JsonRecord,
+  website: JsonRecord | null,
+  facts: JsonRecord | null
+): string[] {
   const named = textList(website?.models)
   if (named.length > 0) return named
   const labels = Array.isArray(data.model_labels) ? data.model_labels : []
-  return textList(labels.map((label) => asRecord(label)?.display_name)).slice(0, 1)
+  const labelled = textList(labels.map((label) => asRecord(label)?.display_name)).slice(0, 1)
+  return labelled.length > 0 ? labelled : textList(facts?.models).slice(0, 1)
 }
 
-function licenseFor(data: JsonRecord): CatalogWorkflowLicense | null {
-  if (data.open_source === true) return 'open-source'
-  if (data.open_source === false) return 'partner'
+function licenseFor(data: JsonRecord, facts: JsonRecord | null): CatalogWorkflowLicense | null {
+  const openSource = typeof facts?.openSource === 'boolean' ? facts.openSource : data.open_source
+  if (openSource === true) return 'open-source'
+  if (openSource === false) return 'partner'
   return textList(data.tags).includes('API') ? 'partner' : null
 }
 
 function countFor(value: unknown): number | null {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null
+}
+
+function bytesFor(value: unknown): number | null {
+  const bytes = countFor(value)
+  return bytes !== null && bytes > 0 ? bytes : null
+}
+
+function rankFor(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value !== 0 ? value : null
+}
+
+function makesFor(value: unknown): CatalogWorkflowMakes | null {
+  const makes = text(value)
+  return [...MAKES_BY_CATEGORY_TYPE.values()].find((known) => known === makes) ?? null
 }
 
 function dateFor(value: unknown): string | null {
@@ -301,6 +383,10 @@ export function toCatalogWorkflow(item: unknown, locale: string): ResolvedWorkfl
   const openRequest = readOpenRequest({ prompt: cloud?.workflow, where: 'cloud', name: title })
   const cloudPrompt = typeof openRequest === 'string' ? null : openRequest.prompt
   const badges = badgesFrom(asRecord(data.configuration)?.badges)
+  const facts = asRecord(data.template_index)
+  const makes = makesFor(facts?.makes)
+  const downloadBytes = bytesFor(facts?.size) ?? bytesFor(data.size)
+  const curatorRank = rankFor(facts?.searchRank)
   return {
     hubUrl,
     editorGraphUrl,
@@ -316,10 +402,10 @@ export function toCatalogWorkflow(item: unknown, locale: string): ResolvedWorkfl
       author: authorFor(data, website),
       generationType: text(data.generation_type) ?? text(website?.modality),
       useCases: textList(website?.categories),
-      models: modelsFor(data, website),
-      uses: countFor(data.usage),
-      license: licenseFor(data),
-      publishedAt: dateFor(data.date),
+      models: modelsFor(data, website, facts),
+      uses: countFor(facts?.usage) ?? countFor(data.usage),
+      license: licenseFor(data, facts),
+      publishedAt: dateFor(facts?.date) ?? dateFor(data.date),
       media: mediaFor(data),
       tutorialUrl: tutorialUrlFor(data.documentation_url),
       canOpenLocal: editorGraphUrl !== null,
@@ -330,7 +416,10 @@ export function toCatalogWorkflow(item: unknown, locale: string): ResolvedWorkfl
           : cloudPrompt !== null ||
             website?.type === 'CLOUD' ||
             hasCloudShare(data.cloud_share_url)),
-      ...(badges && { badges })
+      ...(badges && { badges }),
+      ...(makes && { makes }),
+      ...(downloadBytes !== null && { downloadBytes }),
+      ...(curatorRank !== null && { curatorRank })
     }
   }
 }
@@ -402,15 +491,6 @@ function workflowsFrom(
   })
 }
 
-function parseCatalogPage(
-  raw: unknown,
-  locale: string,
-  keep: (item: unknown) => boolean = () => true
-): { workflows: ResolvedWorkflow[]; nextCursor: string | null } {
-  const { items, nextCursor } = catalogPage(raw)
-  return { workflows: workflowsFrom(items, locale, keep), nextCursor }
-}
-
 function uniqueWorkflows(workflows: ResolvedWorkflow[]): ResolvedWorkflow[] {
   const seen = new Set<string>()
   return workflows.filter(({ card }) => {
@@ -462,10 +542,14 @@ async function homeTemplates(
   let cursor: string | undefined
   for (let pages = 0; pages < MAX_HOME_CATALOG_PAGES; pages++) {
     const url = catalogWorkflowsUrl(surface, CATALOG_PAGE_SIZE, cursor)
-    const page = parseCatalogPage(await fetchPage(url), locale, (item) =>
-      isNativeTemplate(item, templates)
+    const page = catalogPage(await fetchPage(url))
+    const native = page.items.filter((item) => isNativeTemplate(item, templates))
+    found.push(
+      ...workflowsFrom(
+        native.map((item) => withTemplateFacts(item, templates)),
+        locale
+      )
     )
-    found.push(...page.workflows)
     if (page.nextCursor === null || uniqueWorkflows(found).length >= HOME_WORKFLOW_LIMIT) break
     cursor = page.nextCursor
   }
@@ -478,12 +562,23 @@ async function fetchHomeWorkflows(locale: string): Promise<ResolvedWorkflow[]> {
   return forDesktop.length > 0 ? forDesktop : homeTemplates(null, locale, templates)
 }
 
-async function fetchCatalogItems(): Promise<unknown[]> {
+async function templateIndexIfReadable(): Promise<TemplateIndex | null> {
+  try {
+    return await fetchTemplateIndex()
+  } catch (err) {
+    console.warn('[catalog] could not read the template list:', err)
+    return null
+  }
+}
+
+async function fetchCatalogItems(surface: string | null): Promise<unknown[]> {
   const items: unknown[] = []
   const seen = new Set<string>()
   let cursor: string | undefined
   do {
-    const page = catalogPage(await fetchPage(catalogWorkflowsUrl(null, CATALOG_PAGE_SIZE, cursor)))
+    const page = catalogPage(
+      await fetchPage(catalogWorkflowsUrl(surface, CATALOG_PAGE_SIZE, cursor))
+    )
     items.push(...page.items)
     cursor = page.nextCursor ?? undefined
     if (cursor) {
@@ -553,8 +648,17 @@ async function savedCatalogFor(locale: string): Promise<ResolvedWorkflow[] | nul
   return workflows.length > 0 ? workflows : null
 }
 
+async function fetchDesktopCatalogItems(): Promise<unknown[]> {
+  const forDesktop = await fetchCatalogItems(DESKTOP_SURFACE)
+  return forDesktop.length > 0 ? forDesktop : fetchCatalogItems(null)
+}
+
 async function fetchCatalogWorkflows(locale: string): Promise<ResolvedWorkflow[]> {
-  const items = await fetchCatalogItems()
+  const fetched = await fetchDesktopCatalogItems()
+  const templates = await templateIndexIfReadable()
+  const items = fetched
+    .filter((item) => needsNoCustomNodes(item, templates))
+    .map((item) => withTemplateFacts(item, templates))
   const workflows = uniqueWorkflows(workflowsFrom(items, locale))
   if (workflows.length > 0) void saveCatalog(items)
   return workflows
