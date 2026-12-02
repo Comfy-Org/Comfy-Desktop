@@ -954,51 +954,29 @@ it('takes the catalog’s own word on whether a workflow runs on Comfy Cloud', a
   ])
 })
 
-it('opens a workflow on Comfy Cloud when Cloud’s own template list includes it', async () => {
+it('treats a catalog template as on Comfy Cloud unless the catalog says it is not', async () => {
   const graphMedia = (uid: string) => ({
     website_media: { '$.workflow_files[0].file': `/catalog-media/${uid}/v1` },
     website_media_types: { '$.workflow_files[0].file': 'application/json' }
   })
-  serveCatalog({
-    desktop: [
+  mockedFetchJSON.mockResolvedValue({
+    items: [
       catalogItem({
         uid: 'tripo-image-to-model',
         data: { ...graphMedia('tripo'), template_name: 'api_tripo_image_to_model' }
       }),
       catalogItem({
-        uid: 'local-template',
-        data: { ...graphMedia('local'), template_name: 'local_only_template' }
+        uid: 'flux-klein',
+        data: { ...graphMedia('klein'), template_name: 'image_flux_klein', works_on_cloud: false }
       }),
-      catalogItem({
-        uid: 'opted-out',
-        data: {
-          ...graphMedia('opted-out'),
-          template_name: 'opted_out_template',
-          works_on_cloud: false
-        }
-      }),
-      catalogItem({
-        uid: 'not-a-template',
-        data: { ...graphMedia('hub'), template_name: 'hub_only_workflow' }
-      })
-    ],
-    everything: [],
-    templates: [
-      { name: 'api_tripo_image_to_model', title: 'Tripo: Image to Model' },
-      {
-        name: 'local_only_template',
-        title: 'Local only',
-        includeOnDistributions: ['local']
-      },
-      { name: 'opted_out_template', title: 'Opted out' }
+      catalogItem({ uid: 'community-workflow', data: graphMedia('community') })
     ]
   })
 
   expect(await listCatalogWorkflows('en')).toMatchObject([
     { id: 'tripo-image-to-model', canOpenCloud: true },
-    { id: 'local-template', canOpenCloud: false },
-    { id: 'opted-out', canOpenCloud: false },
-    { id: 'not-a-template', canOpenCloud: false }
+    { id: 'flux-klein', canOpenCloud: false },
+    { id: 'community-workflow', canOpenCloud: false }
   ])
 })
 
@@ -1288,6 +1266,27 @@ describe('the workflow catalog saved on disk', () => {
     expect(chinese.map(({ title }) => title)).toContain('Traditional Chinese title')
     expect(english[0]?.badges).toEqual([{ id: 'new', style: 'chip', text: { en: 'New' } }])
     expect([listedWorkflow('full'), listedWorkflow('fallback')]).toEqual(launch)
+  })
+
+  it('still offers Comfy Cloud for a saved template after a restart', async () => {
+    const template = catalogItem({
+      uid: 'template',
+      data: {
+        template_name: 'api_tripo_image_to_model',
+        website_media: { '$.workflow_files[0].file': '/catalog-media/graph/template' },
+        website_media_types: { '$.workflow_files[0].file': 'application/json' }
+      }
+    })
+    serveCatalog({ desktop: [template], everything: [], templates: [] })
+    await listCatalogWorkflows('en')
+    const saved = await savedItems()
+
+    _resetCatalogWorkflowsForTest()
+    serveSavedFile(JSON.stringify(saved))
+
+    expect(await savedCatalogWorkflows('en')).toMatchObject([
+      { id: 'template', canOpenCloud: true }
+    ])
   })
 
   it('leaves out items that are not catalog entries at all', async () => {

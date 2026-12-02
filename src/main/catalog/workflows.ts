@@ -52,6 +52,7 @@ const SAVED_DATA_FIELDS = [
   'website_media_sizes',
   'works_on_cloud',
   'cloud_share_url',
+  'template_name',
   'size',
   'template_index'
 ] as const
@@ -154,17 +155,11 @@ function collectionOf(category: JsonRecord | null): CatalogWorkflowCollection | 
   return title ? { title, useCase: category?.isEssential === true } : undefined
 }
 
-function isListedOnCloud(template: JsonRecord): boolean {
-  const distributions = template.includeOnDistributions
-  return !Array.isArray(distributions) || distributions.includes('cloud')
-}
-
 function factsOf(template: JsonRecord, category: JsonRecord | null): JsonRecord {
   const makes = makesOf(template, category?.type)
   const collection = collectionOf(category)
   return {
     ...picked(template, TEMPLATE_FACT_KEYS),
-    listedOnCloud: isListedOnCloud(template),
     ...(makes && { makes }),
     ...(collection && { collection })
   }
@@ -462,7 +457,7 @@ export function toCatalogWorkflow(item: unknown, locale: string): ResolvedWorkfl
           : cloudPrompt !== null ||
             website?.type === 'CLOUD' ||
             hasCloudShare(data.cloud_share_url) ||
-            facts?.listedOnCloud === true),
+            text(data.template_name) !== null),
       ...(badges && { badges }),
       ...(makes && { makes }),
       ...(downloadBytes !== null && { downloadBytes }),
