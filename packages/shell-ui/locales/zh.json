@@ -16,7 +16,7 @@
     }
   },
   "sidebar": {
-    "runtimeVersion": "显示运行时版本",
+    "runtimeVersion": "显示 Electron 版本",
     "openInNewWindow": "在新窗口中打开",
     "builds": "构建",
     "navigation": "导航",

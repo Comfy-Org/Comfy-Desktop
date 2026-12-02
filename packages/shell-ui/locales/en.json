@@ -16,7 +16,7 @@
     }
   },
   "sidebar": {
-    "runtimeVersion": "Show runtime version",
+    "runtimeVersion": "Show Electron version",
     "openInNewWindow": "Open in new window",
     "builds": "Builds",
     "navigation": "Navigation",
