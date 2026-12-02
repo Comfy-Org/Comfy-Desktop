@@ -351,6 +351,24 @@ describe('HomeRow keyboard and pointer', () => {
     expect(wrapper.emitted('open')).toEqual([[EIGHT_CARDS[3]]])
   })
 
+  it('stays at the end of the row when a drag reaches it', async () => {
+    const wrapper = mountRow(EIGHT_CARDS)
+    const row = track(wrapper)
+    const end = row.scrollWidth - row.clientWidth
+    const press = (type: string, clientX: number, target: EventTarget) =>
+      target.dispatchEvent(
+        new PointerEvent(type, { pointerType: 'mouse', button: 0, clientX, bubbles: true })
+      )
+
+    press('pointerdown', 900, cardAt(wrapper, 3).element)
+    press('pointermove', 900 - end - 400, window)
+    expect(row.scrollLeft, 'dragged to the end').toBe(end)
+    press('pointerup', 900 - end - 400, window)
+
+    await new Promise((resolve) => setTimeout(resolve, 800))
+    expect(row.scrollLeft, 'still at the end after letting go').toBe(end)
+  })
+
   it('still opens the card after a press that does not move', async () => {
     const wrapper = mountRow()
     const card = cardAt(wrapper, 0).element

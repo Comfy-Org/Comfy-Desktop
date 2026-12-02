@@ -118,8 +118,9 @@ function onDragMove(event: PointerEvent): void {
 
 function nearestCardStart(el: HTMLElement): number {
   const origin = el.getBoundingClientRect().left - el.scrollLeft
-  const starts = (cardButtons.value ?? []).map(
-    (button) => button.getBoundingClientRect().left - origin
+  const furthest = Math.max(0, el.scrollWidth - el.clientWidth)
+  const starts = (cardButtons.value ?? []).map((button) =>
+    Math.min(furthest, Math.max(0, button.getBoundingClientRect().left - origin))
   )
   return starts.reduce(
     (best, start) =>
