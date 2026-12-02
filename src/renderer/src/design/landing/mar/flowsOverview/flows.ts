@@ -77,11 +77,11 @@ export const OVERVIEW_FLOWS: readonly OverviewFlow[] = [
     group: 'journeys',
     kicker: 'Flow 4',
     title: 'Create',
-    purpose: 'Search for a match, ask the agent, or start blank',
+    purpose: 'Create for everyone: search, ask the agent, or start blank',
     node: '108:2',
     img: flow4,
     width: 3600,
-    height: 2768
+    height: 2245
   },
   {
     id: 'flow5',
@@ -92,7 +92,7 @@ export const OVERVIEW_FLOWS: readonly OverviewFlow[] = [
     node: '109:2',
     img: flow5,
     width: 3607,
-    height: 3908
+    height: 3935
   },
   {
     id: 'edge',
