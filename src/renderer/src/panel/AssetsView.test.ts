@@ -312,6 +312,31 @@ function clickTwice(element: Element): void {
 }
 
 describe('AssetsView', () => {
+  it('shows the full name of a build cut off in the picker, and no tooltip when it fits', async () => {
+    const long = 'Portable 2026-11 with the old frontend for client work and tests'
+    const wrapper = await mountAssets([], {
+      builds: [localBuild('long', long), localBuild('short', 'Lab')],
+      installationId: 'long'
+    })
+    await openBuildPicker(wrapper)
+    const nameOf = (id: string) =>
+      document.querySelector(`[data-testid="assets-build-${id}"] .tooltip-wrap`)!
+    const hover = async (id: string) => {
+      nameOf(id).dispatchEvent(
+        new PointerEvent('pointerenter', { pointerType: 'mouse', buttons: 0 })
+      )
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      await flushPromises()
+    }
+
+    await hover('short')
+    expect(document.querySelector('.tooltip-bubble'), 'a name that fits has no tooltip').toBeNull()
+
+    await hover('long')
+    expect(document.querySelector('.tooltip-bubble')?.textContent).toContain(long)
+    wrapper.unmount()
+  })
+
   it('shows each file name and its details under the card by default', async () => {
     const wrapper = await mountAssets([asset('a', 'forest.png', 'image', { sizeBytes: 2048 })])
 
@@ -693,6 +718,89 @@ describe('AssetsView', () => {
 
     expect(wrapper.get('[data-testid="assets-build-picker"]').text()).toBe('My Local 1')
     expect(listLocalAssets).toHaveBeenCalledExactlyOnceWith('mine')
+  })
+
+  it('explains a failed load and offers Try again, which loads the assets again', async () => {
+    const wrapper = await mountAssets(Promise.reject(new Error('folder gone')))
+
+    expect(wrapper.get('[data-testid="assets-empty"] h2').text()).toBe("Couldn't load assets")
+    expect(wrapper.get('[data-testid="assets-empty"] p').text()).toBe(
+      'Check that the output folder is still there, then try again.'
+    )
+    const retry = wrapper.get('[data-testid="assets-empty-action"]')
+    expect(retry.text()).toBe('Try again')
+    expect(retry.attributes('data-variant')).toBe('secondary')
+
+    listLocalAssets.mockClear()
+    listLocalAssets.mockResolvedValue([asset('b', 'forest.png', 'image')])
+    await retry.trigger('click')
+    await flushPromises()
+
+    expect(listLocalAssets).toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="assets-empty"]').exists()).toBe(false)
+  })
+
+  it('focuses the search with ⌘/ or Ctrl+/, like Apps and Workflows', async () => {
+    page.style.width = '1400px'
+    const wrapper = await mountAssets([asset('b', 'forest.png', 'image')])
+    const search = wrapper.get<HTMLInputElement>('input[placeholder="Search assets"]')
+    expect(wrapper.find('[data-testid="assets-search-shortcut"]').exists()).toBe(true)
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: '/', metaKey: true, bubbles: true }))
+    await flushPromises()
+
+    expect(document.activeElement).toBe(search.element)
+  })
+
+  it('shows the type placeholder with No preview when a picture or video does not load, until a refresh', async () => {
+    const gone = 'data:image/png;base64,gone'
+    const wrapper = await mountAssets([
+      asset('a', 'forest.png', 'image', { previewUrl: gone, thumbnailUrl: gone }),
+      asset('b', 'clip.mp4', 'video', { previewUrl: 'data:video/mp4;base64,gone' })
+    ])
+
+    await vi.waitFor(() =>
+      expect(wrapper.findAll('[data-testid="asset-no-preview"]')).toHaveLength(2)
+    )
+    expect(wrapper.find('img[alt="forest.png"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="asset-play"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="asset-no-preview"]').text()).toBe('No preview')
+
+    listLocalAssets.mockResolvedValue([
+      asset('a', 'forest.png', 'image', {
+        previewUrl:
+          'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+      })
+    ])
+    await wrapper.get('[data-testid="assets-refresh"]').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('img[alt="forest.png"]').exists()).toBe(true))
+    expect(wrapper.find('[data-testid="asset-no-preview"]').exists()).toBe(false)
+  })
+
+  it('shows the new picture a slow refresh brings, even when the old link fails again first', async () => {
+    const expired = 'data:image/png;base64,expired'
+    const wrapper = await mountAssets([
+      asset('a', 'forest.png', 'image', { previewUrl: expired, thumbnailUrl: expired })
+    ])
+    await vi.waitFor(() =>
+      expect(wrapper.find('[data-testid="asset-no-preview"]').exists()).toBe(true)
+    )
+
+    let answer: (assets: AssetSummary[]) => void = () => {}
+    listLocalAssets.mockReturnValue(new Promise<AssetSummary[]>((resolve) => (answer = resolve)))
+    await wrapper.get('[data-testid="assets-refresh"]').trigger('click')
+    await vi.waitFor(() =>
+      expect(wrapper.find('[data-testid="asset-no-preview"]').exists()).toBe(true)
+    )
+
+    answer([
+      asset('a', 'forest.png', 'image', {
+        previewUrl:
+          'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+      })
+    ])
+    await vi.waitFor(() => expect(wrapper.find('img[alt="forest.png"]').exists()).toBe(true))
+    expect(wrapper.find('[data-testid="asset-no-preview"]').exists()).toBe(false)
   })
 
   it('keeps an empty page in place while the builds refresh', async () => {
@@ -1289,7 +1397,11 @@ describe('AssetsView', () => {
       asset('a', 'surfer.mp4', 'video'),
       asset('b', 'forest.png', 'image')
     ])
-    const delays = () => wrapper.findAllComponents(Tooltip).map((tip) => tip.props('delayMs'))
+    const delays = () =>
+      wrapper
+        .get('[data-testid="assets-grid"]')
+        .findAllComponents(Tooltip)
+        .map((tip) => tip.props('delayMs'))
     expect(delays()).toEqual([600, 600])
 
     vi.useFakeTimers()
@@ -1693,8 +1805,13 @@ describe('AssetsView', () => {
     await wrapper.get('input').setValue('zzz')
 
     await vi.waitFor(() =>
-      expect(wrapper.get('[data-testid="assets-empty"]').text()).toContain('No matching assets')
+      expect(wrapper.get('[data-testid="assets-no-matches"]').text()).toContain('Nothing matches')
     )
+    expect(wrapper.get('[data-testid="assets-no-matches"]').text()).toContain(
+      'No assets match “zzz”.'
+    )
+    await wrapper.get('[data-testid="assets-clear-search"]').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('[data-testid="assets-grid"]').exists()).toBe(true))
   })
 
   it('reports a failed load', async () => {
@@ -3279,7 +3396,7 @@ describe('AssetsView Comfy Cloud pages', () => {
 
     expect(asked()).toContainEqual({ ...FIRST_PAGE, kind: 'audio' })
     expect(shownText(wrapper.get('[data-testid="assets-empty"]').element)).toBe(
-      'No matching assets Try another type or search.'
+      'Nothing matches Try another type, or show all types. Show all types'
     )
   })
 

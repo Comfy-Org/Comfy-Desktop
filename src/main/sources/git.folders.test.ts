@@ -76,6 +76,15 @@ function gitStorage(overrides: Record<string, unknown> = {}): Field[] {
 
 const valueOf = (fields: Field[], id: string): unknown => fields.find((f) => f.id === id)?.value
 
+describe('the migration offer on a git build', () => {
+  it('does not offer Migrate to Standalone', () => {
+    expect(gitSource.getStatusTag?.(record())).toBeUndefined()
+    expect(JSON.stringify(gitSource.getDetailSections(record()))).not.toContain(
+      'migrate-to-standalone'
+    )
+  })
+})
+
 describe('the Folders tab of a build added from an existing git clone', () => {
   it('has a Folders section, so the build page shows the Folders tab', () => {
     expect(gitStorage().length).toBeGreaterThan(0)

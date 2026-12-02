@@ -49,7 +49,6 @@ onUnmounted(() => {
     :title="spec?.title ?? ''"
     :message="spec?.message ?? ''"
     :button-label="spec?.confirmLabel ?? ''"
-    :cancel-label="spec?.cancelLabel ?? ''"
     :tone="tone"
     :secondary-label="spec?.secondaryLabel"
     :secondary-tone="spec?.secondaryStyle ?? 'default'"

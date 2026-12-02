@@ -23,6 +23,7 @@ import DesktopDialogSurface from '../components/ui/DesktopDialogSurface.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import type { LocalBuildVersions } from '../../../shared/catalogWorkflowCompatibility'
 import { productLink } from '../../../shared/productLink'
+import { useDialogs } from '../composables/useDialogs'
 import { useAuthStore } from '../stores/authStore'
 import { useSessionStore } from '../stores/sessionStore'
 import type {
@@ -317,13 +318,53 @@ watch(tab, () => {
   zoom.value = 'fit'
 })
 
+const dialogs = useDialogs()
+const CONFIRM_DOWNLOAD_ABOVE_BYTES = 1024 ** 3
+const confirmingDownload = ref(false)
+
+function downloadNeedsConfirm(): boolean {
+  const choice = selected.value
+  if (choice?.where !== 'local' || choice.state !== 'missing') return false
+  return missingBytes.value === null || missingBytes.value > CONFIRM_DOWNLOAD_ABOVE_BYTES
+}
+
+async function confirmDownloadThenRun(): Promise<void> {
+  const choice = selected.value
+  if (choice?.where !== 'local') return
+  const run = action.value.run
+  confirmingDownload.value = true
+  try {
+    const answer = await dialogs.confirm({
+      title:
+        missingBytes.value === null
+          ? t(
+              'workflowLaunch.confirmDownload.titleModels',
+              { count: choice.missing.length },
+              choice.missing.length
+            )
+          : t('workflowLaunch.confirmDownload.title', { size: formatBytes(missingBytes.value) }),
+      message: t(
+        'workflowLaunch.confirmDownload.body',
+        { count: choice.missing.length, name: choice.build.name },
+        choice.missing.length
+      ),
+      confirmLabel: t('workflowLaunch.confirmDownload.confirm')
+    })
+    if (answer === 'primary') run()
+  } finally {
+    confirmingDownload.value = false
+  }
+}
+
 useEventListener(window, 'keydown', (event: KeyboardEvent) => {
   if (event.key !== 'Enter' || event.defaultPrevented || pending.value) return
+  if (confirmingDownload.value) return
   const target = event.target as HTMLElement | null
   if (target?.closest('button, a, input, textarea, [role="menu"], [role="menuitem"]')) return
   if (action.value.disabled) return
   event.preventDefault()
-  action.value.run()
+  if (downloadNeedsConfirm()) void confirmDownloadThenRun()
+  else action.value.run()
 })
 
 onMounted(async () => {

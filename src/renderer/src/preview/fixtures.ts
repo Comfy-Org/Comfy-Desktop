@@ -422,6 +422,8 @@ function catalogWorkflow(
   }
 }
 
+const NO_TAGS = { makes: [], industries: [], runsOn: [], paid: false }
+
 export const HIDDEN_APP_CARDS: HiddenAppCard[] = [
   {
     id: 'sample-app-alpha',
@@ -429,7 +431,9 @@ export const HIDDEN_APP_CARDS: HiddenAppCard[] = [
     description: 'A made-up app for the preview, with a page to open.',
     covers: [],
     reasons: ['hub_only'],
-    page: 'live'
+    page: 'live',
+    stage: 'staging',
+    tags: { makes: ['picture'], industries: ['marketing'], runsOn: ['cloud'], paid: true }
   },
   {
     id: 'sample-app-beta',
@@ -437,15 +441,19 @@ export const HIDDEN_APP_CARDS: HiddenAppCard[] = [
     description: 'A made-up app for the preview that is off and still a draft.',
     covers: [],
     reasons: ['off', 'draft'],
-    page: 'missing'
+    page: 'missing',
+    stage: 'off',
+    tags: NO_TAGS
   },
   {
     id: 'sample-app-gamma',
     title: 'Sample app gamma',
-    description: 'A made-up app for the preview that is not published.',
+    description: 'A made-up app for the preview that is on the Apps tab.',
     covers: [],
-    reasons: ['unpublished'],
-    page: 'missing'
+    reasons: [],
+    page: 'live',
+    stage: 'production',
+    tags: { makes: ['video'], industries: ['vfx'], runsOn: ['cloud', 'local'], paid: false }
   },
   {
     id: 'sample-app-delta',
@@ -454,6 +462,8 @@ export const HIDDEN_APP_CARDS: HiddenAppCard[] = [
     covers: [],
     reasons: ['off'],
     page: 'missing',
+    stage: 'test',
+    tags: { makes: ['picture', 'video'], industries: [], runsOn: ['cloud'], paid: false },
     opens: 'draft'
   },
   {
@@ -463,6 +473,8 @@ export const HIDDEN_APP_CARDS: HiddenAppCard[] = [
     covers: [],
     reasons: ['hub_only'],
     page: 'missing',
+    stage: 'off',
+    tags: NO_TAGS,
     opens: 'hub'
   }
 ]
@@ -615,9 +627,12 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
     generationType: 'edit-images',
     useCases: ['edit-images', 'upscale-and-restore'],
     models: ['SeedVR2'],
-    uses: null,
-    license: null,
+    uses: 3100,
+    license: 'open-source',
     publishedAt: null,
+    makes: 'picture',
+    collection: { title: 'Image Tools', useCase: false },
+    downloadBytes: 8_200_000_000,
     media: [
       {
         url: 'https://comfy.org/catalog-media/5ef747eb-0a72-4469-aea3-7692e266550f/8d77fc67-da00-43a2-b2c4-aeace5493d99',
@@ -650,9 +665,12 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
     generationType: 'edit-images',
     useCases: ['edit-images', 'product-fashion-and-ads'],
     models: ['Qwen-Image-Edit'],
-    uses: null,
-    license: null,
+    uses: 15861,
+    license: 'open-source',
     publishedAt: null,
+    makes: 'picture',
+    collection: { title: 'Product & Ads', useCase: true },
+    downloadBytes: 26_700_000_000,
     media: [
       {
         url: 'https://comfy.org/catalog-media/af0fa3c5-e00c-417b-bf91-d20575dabb58/524dfd59-62e1-4463-bbbe-d1a50dd31086',
@@ -691,9 +709,12 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
     generationType: 'edit-images',
     useCases: ['edit-images'],
     models: ['FLUX.1 Fill'],
-    uses: null,
-    license: null,
+    uses: 2400,
+    license: 'open-source',
     publishedAt: null,
+    makes: 'picture',
+    collection: { title: 'Image Tools', useCase: false },
+    downloadBytes: 23_800_000_000,
     media: [
       {
         url: 'https://comfy.org/catalog-media/79a6f5c8-c031-4beb-826b-eb0a00028cce/538263a4-5d51-447c-bef9-fe83b9cdee77',
@@ -725,9 +746,12 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
     generationType: 'animate-images',
     useCases: ['generate-video'],
     models: ['LTX-2.3'],
-    uses: null,
-    license: null,
+    uses: 17173,
+    license: 'open-source',
     publishedAt: null,
+    makes: 'video',
+    collection: { title: 'Video', useCase: false },
+    downloadBytes: 47_200_000_000,
     media: [
       {
         url: 'https://comfy.org/catalog-media/b4f91e9a-522c-405b-bfe5-6490d3ee6c80/9548616e-7676-45c5-a34c-b8641a1db949',
@@ -742,8 +766,7 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
         height: 350
       }
     ],
-    tutorialUrl: null,
-    badges: [USES_CREDITS_BADGE]
+    tutorialUrl: null
   },
   {
     id: 'bb82a512-a81c-45aa-8045-d3cd34045035',
@@ -760,9 +783,12 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
     generationType: 'animate-images',
     useCases: ['animate-characters', 'vfx-and-motion-transfer'],
     models: ['Wan Animate'],
-    uses: null,
-    license: null,
+    uses: 5200,
+    license: 'open-source',
     publishedAt: null,
+    makes: 'video',
+    collection: { title: 'Character & Fashion', useCase: true },
+    downloadBytes: 38_000_000_000,
     media: [
       {
         url: 'https://comfy.org/catalog-media/6db777ba-81b1-42ae-9a11-0f2978933d00/5d899a6a-ba38-441a-8758-36b94dccf795',
@@ -795,9 +821,11 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
     generationType: 'generate-videos',
     useCases: ['generate-video'],
     models: ['MiniMax H3'],
-    uses: null,
-    license: null,
+    uses: 6582,
+    license: 'partner',
     publishedAt: null,
+    makes: 'video',
+    collection: { title: 'Video', useCase: false },
     media: [
       {
         url: 'https://comfy.org/catalog-media/6221478c-128e-49d6-aa76-828e2d5b61df/4e37a696-01b2-401b-a432-d79ede69b2db',
@@ -829,9 +857,12 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
     generationType: 'edit-videos',
     useCases: ['upscale-and-restore', 'edit-video'],
     models: ['SeedVR2'],
-    uses: null,
-    license: null,
+    uses: 1800,
+    license: 'open-source',
     publishedAt: null,
+    makes: 'video',
+    collection: { title: 'Video Tools', useCase: false },
+    downloadBytes: 9_100_000_000,
     media: [
       {
         url: 'https://comfy.org/catalog-media/e86cd870-dd13-4a27-8d14-11e879f86326/d06d29b6-7cb1-4664-814c-2e824764a2a9',
@@ -863,9 +894,12 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
     generationType: 'edit-images',
     useCases: ['edit-images'],
     models: ['FLUX.1 Fill'],
-    uses: null,
-    license: null,
+    uses: 900,
+    license: 'open-source',
     publishedAt: null,
+    makes: 'picture',
+    collection: { title: 'Image', useCase: false },
+    downloadBytes: 23_800_000_000,
     media: [
       {
         url: 'https://comfy.org/catalog-media/b10469d0-5621-43c8-9d13-026206aafc53/b2046af8-4b0c-40b3-948f-880ec1888feb',

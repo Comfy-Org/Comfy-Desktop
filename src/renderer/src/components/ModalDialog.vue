@@ -162,7 +162,6 @@ watch(
     :wide="isChoice"
     :test-id-root="state.testIds.root"
     :test-id-action="state.testIds.action"
-    :test-id-cancel="state.testIds.cancel"
     :test-id-secondary="state.testIds.secondary"
     @close="onBaseAlertClose"
     @cancel="onBaseAlertCancel"
