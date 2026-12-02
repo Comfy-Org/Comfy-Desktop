@@ -132,14 +132,12 @@
       "text": "Text"
     },
     "filters": {
+      "label": "Filters",
+      "useCase": "Use case",
       "runsOn": "Runs on",
       "model": "Model",
-      "clear": "Clear filters",
-      "showAll": "Show all {count}",
-      "fewer": "Show fewer",
-      "findModel": "Find a model",
-      "noModels": "No models match",
-      "toggle": "Filters"
+      "all": "All",
+      "clear": "Clear filters"
     },
     "sort": {
       "label": "Sort by",
@@ -158,10 +156,6 @@
     },
     "runsOn": {
       "local": "This computer (free)",
-      "credits": "Uses credits"
-    },
-    "pills": {
-      "local": "Free · runs here",
       "credits": "Uses credits"
     },
     "badges": {
