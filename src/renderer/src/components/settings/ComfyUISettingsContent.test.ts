@@ -9,6 +9,7 @@ import type { Installation } from '../../types/ipc'
 import { useSessionStore } from '../../stores/sessionStore'
 import { useAuthStore } from '../../stores/authStore'
 import { closeDeployToCloud, deployToCloudTarget } from '../../composables/useDeployToCloud'
+import { TELEMETRY_ACTION_EVENT_NAME, type TelemetryActionEventDetail } from '../../lib/telemetry'
 import '../../assets/main.css'
 import { TID } from '../../../../shared/testIds'
 import '../../assets/main.css'
@@ -1765,6 +1766,27 @@ describe('ComfyUISettingsContent', () => {
       await flushPromises()
 
       expect(deployToCloudTarget.value).toMatchObject({ id: LOCAL_BUILD.id })
+    })
+
+    it('reports the dialog as opened from the build page button', async () => {
+      const { target } = await mountPage(true)
+      const actions: TelemetryActionEventDetail[] = []
+      const listen = (event: Event) =>
+        actions.push((event as CustomEvent<TelemetryActionEventDetail>).detail)
+      window.addEventListener(TELEMETRY_ACTION_EVENT_NAME, listen)
+      onTestFinished(() => window.removeEventListener(TELEMETRY_ACTION_EVENT_NAME, listen))
+
+      deployButton(target)!.click()
+      await flushPromises()
+
+      expect(
+        actions.filter(({ actionName }) => actionName === 'comfy.desktop.deploy_to_cloud.opened')
+      ).toEqual([
+        {
+          actionName: 'comfy.desktop.deploy_to_cloud.opened',
+          context: { deploy_session_id: expect.any(String), entry: 'build_page_button' }
+        }
+      ])
     })
 
     it('is not offered when signed out', async () => {

@@ -675,7 +675,7 @@ const deployToCloudEntry = computed<BuildMenuEntry | undefined>(() =>
     : undefined
 )
 function handleDeployToCloud(): void {
-  void sharedMenu?.run(DEPLOY_TO_CLOUD_ACTION_ID)
+  void sharedMenu?.run(DEPLOY_TO_CLOUD_ACTION_ID, { deployEntry: 'build_page_button' })
 }
 
 const freshPageActions = computed<ActionDef[]>(() =>
