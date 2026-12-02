@@ -249,6 +249,13 @@ const COMPACT_RECENT_MIN = 168
 const recentColumns = computed(() => (can.value.library ? COMPACT_RECENT_COLUMNS : RECENT_COLUMNS))
 const recentMin = computed(() => (can.value.library ? COMPACT_RECENT_MIN : undefined))
 const recentHasRoom = computed(() => recent.value.length < recentColumns.value)
+const shortWhen = (when: string): string =>
+  when
+    .replace(/^yesterday$/i, '1d')
+    .replace(/^(\d+)\s*min(ute)?s?\s+ago$/i, '$1m')
+    .replace(/^(\d+)\s*hours?\s+ago$/i, '$1h')
+    .replace(/^(\d+)\s*days?\s+ago$/i, '$1d')
+const recentWhen = (when: string): string => (can.value.library ? shortWhen(when) : when)
 const allWorkflowsTip = computed(() => (can.value.library ? 'My workflows' : 'All workflows'))
 const recentsHidden = computed(() => can.value.catalogPages)
 const flowSections = computed(() =>
@@ -355,7 +362,7 @@ const flowSections = computed(() =>
               :src="r.src"
               :title="r.title"
               :meta="r.meta"
-              :right="r.when"
+              :right="recentWhen(r.when)"
               :app="r.app"
               :cover-kind="recentsCoverKind"
               @open="r.open()"
