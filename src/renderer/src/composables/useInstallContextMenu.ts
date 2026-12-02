@@ -116,6 +116,10 @@ export function useInstallContextMenu(
     )
   }
 
+  function hasPageUninstall(inst: Installation): boolean {
+    return inst.sourceId === 'standalone' || inst.sourceId === 'portable' || isBuildInstall(inst)
+  }
+
   function isBusyActionGated(inst: Installation): boolean {
     return sessionStore.isStopping(inst.id) || progressStore.getProgressInfo(inst.id) !== null
   }
@@ -260,8 +264,8 @@ export function useInstallContextMenu(
         id: 'delete',
         label: t('chooser.menuDelete'),
         icon: Trash2,
-        disabled: busyActionGated,
-        title: busyTitle,
+        disabled: hasPageUninstall(inst) ? busyActionGated : stoppedActionGated,
+        title: hasPageUninstall(inst) ? busyTitle : gatedTitle,
         style: 'danger'
       })
     }
@@ -376,8 +380,8 @@ export function useInstallContextMenu(
       if (hasTaskRunning(inst)) return
       opts.onManage?.(inst, { autoAction: 'remove' })
     } else if (id === 'delete') {
-      if (opts.onManage && sessionStore.isRunning(inst.id)) {
-        opts.onManage(inst, { autoAction: 'delete' })
+      if (sessionStore.isRunning(inst.id)) {
+        if (opts.onManage && hasPageUninstall(inst)) opts.onManage(inst, { autoAction: 'delete' })
         return
       }
       if (opts.onShowProgress) {

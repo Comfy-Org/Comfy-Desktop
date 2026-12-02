@@ -430,8 +430,12 @@ describe('useInstallContextMenu - delete fast path (regression for #582)', () =>
     const inst = makeInstall()
     const { menu, session } = mountHarnessWithProgress(inst, onShowProgress, onManage)
     session.runningInstances.set(inst.id, { installationId: inst.id } as never)
+    menu.openCardMenu(new MouseEvent('contextmenu', { clientX: 0, clientY: 0 }), inst)
 
-    expect(findItem(menu.ctxMenuItems.value, 'delete')?.disabled).toBeFalsy()
+    expect(findItem(menu.ctxMenuItems.value, 'delete')).toMatchObject({
+      disabled: false,
+      title: undefined
+    })
     await menu.triggerAction('delete', inst)
 
     expect(onManage).toHaveBeenCalledExactlyOnceWith(inst, { autoAction: 'delete' })
@@ -440,6 +444,28 @@ describe('useInstallContextMenu - delete fast path (regression for #582)', () =>
     expect(apiMock.stopComfyUI).not.toHaveBeenCalled()
     expect(apiMock.runAction).not.toHaveBeenCalled()
   })
+
+  it.each(['git', 'desktop'])(
+    'keeps Uninstall greyed for a running %s build, whose popup has no Uninstall',
+    async (sourceId) => {
+      const onShowProgress = vi.fn<(opts: ShowProgressOpts) => void>()
+      const onManage = vi.fn()
+      const inst = makeInstall({ sourceId })
+      const { menu, session } = mountHarnessWithProgress(inst, onShowProgress, onManage)
+      session.runningInstances.set(inst.id, { installationId: inst.id } as never)
+      menu.openCardMenu(new MouseEvent('contextmenu', { clientX: 0, clientY: 0 }), inst)
+
+      expect(findItem(menu.ctxMenuItems.value, 'delete')).toMatchObject({
+        disabled: true,
+        title: 'Stop the running build first.'
+      })
+      await menu.triggerAction('delete', inst)
+
+      expect(onManage).not.toHaveBeenCalled()
+      expect(dialogsMock.confirm).not.toHaveBeenCalled()
+      expect(onShowProgress).not.toHaveBeenCalled()
+    }
+  )
 
   it('uninstalls a stopped build without stopping it', async () => {
     dialogsMock.confirm.mockResolvedValue('primary')
