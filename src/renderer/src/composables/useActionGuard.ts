@@ -34,7 +34,11 @@ export function useActionGuard() {
         confirmLabel: t('errors.stopAndContinue')
       })
       if (!confirmed) return false
-      await window.api.cancelOperation(installationId)
+      if (starting && sessionStore.isRunning(installationId)) {
+        await window.api.stopComfyUI(installationId)
+      } else {
+        await window.api.cancelOperation(installationId)
+      }
       const deadline = Date.now() + 10_000
       while (
         (progressStore.getProgressInfo(installationId) !== null ||

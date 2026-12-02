@@ -34,8 +34,14 @@ vi.mock('../stores/progressStore', () => ({
 }))
 
 const mockCancelOperation = vi.hoisted(() => vi.fn())
-;(window as unknown as { api: { cancelOperation: typeof mockCancelOperation } }).api = {
-  cancelOperation: mockCancelOperation
+const mockStopComfyUI = vi.hoisted(() => vi.fn())
+;(
+  window as unknown as {
+    api: { cancelOperation: typeof mockCancelOperation; stopComfyUI: typeof mockStopComfyUI }
+  }
+).api = {
+  cancelOperation: mockCancelOperation,
+  stopComfyUI: mockStopComfyUI
 }
 
 import { useActionGuard } from './useActionGuard'
@@ -51,6 +57,7 @@ describe('useActionGuard.checkBeforeAction', () => {
     progressState.info.clear()
     mockConfirm.mockReset()
     mockCancelOperation.mockReset()
+    mockStopComfyUI.mockReset()
   })
 
   it('proceeds immediately when the install is idle', async () => {
@@ -122,6 +129,24 @@ describe('useActionGuard.checkBeforeAction', () => {
       message: '“Video Lab” is starting. Stop it to continue?',
       confirmLabel: 'Stop and continue'
     })
+  })
+
+  it('stops the build when it finished starting while Stop and continue was open', async () => {
+    sessionState.launching.add(INSTALL_ID)
+    mockConfirm.mockImplementation(async () => {
+      sessionState.launching.delete(INSTALL_ID)
+      sessionState.running.add(INSTALL_ID)
+      return true
+    })
+
+    const ok = await useActionGuard().checkBeforeAction(
+      { id: INSTALL_ID, name: 'Video Lab' },
+      'Open'
+    )
+
+    expect(ok).toBe(true)
+    expect(mockStopComfyUI, 'the now-running build is stopped').toHaveBeenCalledWith(INSTALL_ID)
+    expect(mockCancelOperation).not.toHaveBeenCalled()
   })
 
   it('names the build and the operation when something else is in progress', async () => {

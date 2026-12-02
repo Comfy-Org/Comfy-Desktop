@@ -1658,6 +1658,40 @@ describe('PanelApp', () => {
     expect(api.runAction).not.toHaveBeenCalled()
   })
 
+  it('drops a build waiting to start once another build is opened from its build page', async () => {
+    const other = { ...SAMPLE_INSTALL, id: 'other-id', name: 'Image Lab' }
+    mockState.installations = [SAMPLE_INSTALL, other]
+    const api = (window as unknown as { api: Record<string, ReturnType<typeof vi.fn>> }).api
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    const wrapper = mountPanel()
+    await flushPromises()
+    await showBuilds(wrapper)
+    const otherRunning = { installationId: 'other-id', installationName: 'Image Lab' }
+    api.onInstanceStarted.mock.calls.forEach(([listener]) =>
+      listener({ ...otherRunning, mode: 'console' })
+    )
+    const launching = { installationId: 'test-id', installationName: 'Test Install' }
+    api.onInstanceLaunching.mock.calls.forEach(([listener]) => listener(launching))
+    await flushPromises()
+
+    wrapper.findComponent({ name: 'ChooserView' }).vm.$emit('open-details', SAMPLE_INSTALL)
+    await flushPromises()
+    wrapper.findComponent({ name: 'BuildDetailsView' }).vm.$emit('launch', SAMPLE_INSTALL)
+    await flushPromises()
+    wrapper.findComponent({ name: 'ChooserView' }).vm.$emit('open-details', other)
+    await flushPromises()
+    wrapper.findComponent({ name: 'BuildDetailsView' }).vm.$emit('launch', other)
+    await flushPromises()
+    api.focusComfyWindow.mockClear()
+
+    api.onInstanceStarted.mock.calls.forEach(([listener]) =>
+      listener({ ...launching, mode: 'console' })
+    )
+    await flushPromises()
+
+    expect(api.focusComfyWindow, 'the first build no longer takes focus').not.toHaveBeenCalled()
+  })
+
   it('opens a build pressed on Home while it starts once it is ready, after the person moved on to Apps and Assets', async () => {
     mockState.installations = [SAMPLE_INSTALL]
     const api = (window as unknown as { api: Record<string, ReturnType<typeof vi.fn>> }).api

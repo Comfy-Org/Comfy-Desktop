@@ -523,6 +523,7 @@ function retryLaunch(id: string): void {
 
 async function launchFromBuildDetails(inst: Installation): Promise<void> {
   if (opensWhenReady.openWhenReady(inst)) return
+  opensWhenReady.forget()
   if (await focusRunningBuild(inst)) return
   await handleChooserPick(inst)
 }
