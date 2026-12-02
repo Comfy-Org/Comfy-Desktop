@@ -1,5 +1,6 @@
 // @vitest-environment node
 import type { WebContents } from 'electron'
+import { runInNewContext } from 'vm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 interface FakeBuild {
@@ -110,6 +111,7 @@ class FakeWindow {
   reloads: string[] = []
   windowKey = 7
   activePanel = 'comfy'
+  page: Record<string, unknown> | null = null
 
   constructor(comfyUrl: string) {
     this.comfyUrl = comfyUrl
@@ -138,6 +140,9 @@ class FakeWindow {
         }
         if (script === COMFY_STATE_SCRIPT) {
           return Promise.resolve(this.markedStale ? 'starting' : this.state)
+        }
+        if (this.page && script.includes('app.loadApiJson(data,name)')) {
+          return Promise.resolve(runInNewContext(script, this.page) as unknown)
         }
         if (!this.finishesLoading) return new Promise(() => {})
         this.loadedIntoAnEarlierRun ||= this.leftFromAnEarlierRun
@@ -562,6 +567,29 @@ describe('when the workflow does not open', () => {
     await vi.advanceTimersByTimeAsync(LOAD_TIMEOUT_MS + 1_000)
 
     expect(await opening).toEqual({ opened: false, error: 'apps.local.openNotTaken' })
+  })
+
+  it("says it opened a run whose graph loads just before the deadline, with the run's outputs still on the way", async () => {
+    vi.useFakeTimers()
+    runLocal(STUDIO.id, 8190, 'window')
+    const studio = windowFor(STUDIO.id, 'http://127.0.0.1:8190/')
+    const app = {
+      graph: { getNodeById: () => null },
+      canvas: {},
+      nodeOutputs: {},
+      api: { getJobDetail: () => new Promise(() => {}), fetchApi: vi.fn() },
+      extensionManager: { workflow: { activeWorkflow: { path: 'workflows/Remove Background.json' } } },
+      loadApiJson: () => new Promise<void>((done) => setTimeout(done, LOAD_TIMEOUT_MS - 2_000))
+    }
+    studio.page = {
+      window: { app },
+      setTimeout: (run: () => void, ms: number) => setTimeout(run, ms)
+    }
+
+    const opening = openInComfy(PAGE, { ...ON_THIS_COMPUTER, promptId: 'run-7' })
+    await vi.advanceTimersByTimeAsync(LOAD_TIMEOUT_MS + 1_000)
+
+    expect(await opening).toEqual({ opened: true })
   })
 
   it('gives up when no ComfyUI window appears', async () => {

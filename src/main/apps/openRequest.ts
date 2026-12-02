@@ -170,8 +170,7 @@ const LOAD_PROMPT = 'app.loadApiJson(data,name)'
 
 const LOAD_PROMPT_THEN_SHOW_RUN =
   `Promise.resolve(${LOAD_PROMPT}).then(function(r){if(r===false)return false;` +
-  `return new Promise(function(done){done(${SHOW_RUN_FUNCTION}(app,data,view))})` +
-  `.then(function(){return r},function(){return r})})`
+  `try{${SHOW_RUN_FUNCTION}(app,data,view)}catch(e){}return r})`
 
 export function openWorkflowScript(request: OpenRequest): string {
   const { layout, promptId } = request

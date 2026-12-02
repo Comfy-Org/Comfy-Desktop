@@ -17,6 +17,7 @@ import {
   workflowNameFromTitle
 } from './openRequest'
 import type { OpenRequest } from './openRequest'
+import { OUTPUTS_WAIT_MS } from './workflowLayout'
 import type { WorkflowLayout } from './workflowLayout'
 
 const PROMPT = {
@@ -365,13 +366,16 @@ function comfyWithNodes(ids: string[], api: Record<string, unknown> = {}) {
       else nodes.push(item)
     }
   }
+  const workflows = { activeWorkflow: { path: 'workflows/x.json' } as object }
   const app: Record<string, unknown> = {
     graph,
     canvas: { ds: { fitToBounds: (bounds: number[]) => fitted.push(bounds) }, setDirty: vi.fn() },
     api,
     nodeOutputs: {},
+    extensionManager: { workflow: workflows },
     loadApiJson: () => undefined
   }
+  const timers: { run: () => void; ms: number }[] = []
   const LiteGraph = {
     NODE_TITLE_HEIGHT: 30,
     registered_node_types: { MarkdownNote: {}, Note: {} },
@@ -385,11 +389,30 @@ function comfyWithNodes(ids: string[], api: Record<string, unknown> = {}) {
   }
   const context = {
     ...page(app),
-    setTimeout: (done: () => void) => done(),
+    setTimeout: (run: () => void, ms: number) => timers.push({ run, ms }),
     window: { app, LiteGraph, LGraphGroup: FakeGroup }
   }
   const node = (id: string) => nodes.find((one) => one.id === id)
-  return { context, app, nodes, groups, fitted, node }
+  const switchWorkflow = () => {
+    workflows.activeWorkflow = { path: 'workflows/other.json' }
+    app['nodeOutputs'] = {}
+  }
+  const passTime = (ms: number) => {
+    timers.filter((timer) => timer.ms <= ms).forEach((timer) => timer.run())
+  }
+  return { context, app, nodes, groups, fitted, node, switchWorkflow, passTime }
+}
+
+function settled(): Promise<void> {
+  return new Promise((done) => setImmediate(done))
+}
+
+function deferred<T>() {
+  let resolve: (value: T) => void = () => undefined
+  const promise = new Promise<T>((done) => {
+    resolve = done
+  })
+  return { promise, resolve }
 }
 
 describe('the script that opens a run laid out the way the app author arranged it', () => {
@@ -470,6 +493,7 @@ describe('the script that opens a run laid out the way the app author arranged i
     expect(
       await runInNewContext(openWorkflowScript(view({ promptId: 'run-1' })), comfy.context)
     ).toBe(true)
+    await settled()
     expect(getJobDetail).toHaveBeenCalledWith('run-1')
     expect(comfy.app['nodeOutputs']).toEqual(outputs)
   })
@@ -484,6 +508,7 @@ describe('the script that opens a run laid out the way the app author arranged i
     expect(
       await runInNewContext(openWorkflowScript(view({ promptId: 'run-1' })), comfy.context)
     ).toBe(true)
+    await settled()
     expect(fetchApi).toHaveBeenCalledWith('/history/run-1')
     expect(comfy.app['nodeOutputs']).toEqual(outputs)
   })
@@ -505,7 +530,80 @@ describe('the script that opens a run laid out the way the app author arranged i
     expect(
       await runInNewContext(openWorkflowScript(view({ layout, promptId: 'run-1' })), comfy.context)
     ).toBe(true)
+    await settled()
     expect(comfy.app['nodeOutputs']).toEqual({})
+  })
+
+  it("says it opened as soon as the graph loads, with the run's outputs still on the way", async () => {
+    const comfy = comfyWithNodes(['save'], {
+      getJobDetail: () => new Promise(() => undefined),
+      fetchApi: vi.fn()
+    })
+
+    expect(
+      await runInNewContext(openWorkflowScript(view({ promptId: 'run-1' })), comfy.context)
+    ).toBe(true)
+  })
+
+  it('leaves the outputs off a workflow the person switched to before they came', async () => {
+    const outputs = { save: { images: [{ filename: 'cut.png', type: 'output' }] } }
+    const detail = deferred<{ outputs: typeof outputs }>()
+    const comfy = comfyWithNodes(['save'], { getJobDetail: () => detail.promise, fetchApi: vi.fn() })
+
+    expect(
+      await runInNewContext(openWorkflowScript(view({ promptId: 'run-1' })), comfy.context)
+    ).toBe(true)
+    comfy.switchWorkflow()
+    detail.resolve({ outputs })
+    await settled()
+
+    expect(comfy.app['nodeOutputs']).toEqual({})
+  })
+
+  it('leaves the outputs off a workflow switched to after the five-second wait for them', async () => {
+    const outputs = { save: { images: [{ filename: 'cut.png', type: 'output' }] } }
+    const detail = deferred<{ outputs: typeof outputs }>()
+    const comfy = comfyWithNodes(['save'], { getJobDetail: () => detail.promise, fetchApi: vi.fn() })
+
+    expect(
+      await runInNewContext(openWorkflowScript(view({ promptId: 'run-1' })), comfy.context)
+    ).toBe(true)
+    comfy.passTime(OUTPUTS_WAIT_MS)
+    comfy.switchWorkflow()
+    detail.resolve({ outputs })
+    await settled()
+
+    expect(comfy.app['nodeOutputs']).toEqual({})
+  })
+
+  it('leaves the outputs off once the five-second wait for them is over', async () => {
+    const outputs = { save: { images: [{ filename: 'cut.png', type: 'output' }] } }
+    const detail = deferred<{ outputs: typeof outputs }>()
+    const comfy = comfyWithNodes(['save'], { getJobDetail: () => detail.promise, fetchApi: vi.fn() })
+
+    expect(
+      await runInNewContext(openWorkflowScript(view({ promptId: 'run-1' })), comfy.context)
+    ).toBe(true)
+    comfy.passTime(OUTPUTS_WAIT_MS)
+    detail.resolve({ outputs })
+    await settled()
+
+    expect(comfy.app['nodeOutputs']).toEqual({})
+  })
+
+  it('shows outputs that come before the five-second wait is over', async () => {
+    const outputs = { save: { images: [{ filename: 'cut.png', type: 'output' }] } }
+    const detail = deferred<{ outputs: typeof outputs }>()
+    const comfy = comfyWithNodes(['save'], { getJobDetail: () => detail.promise, fetchApi: vi.fn() })
+
+    expect(
+      await runInNewContext(openWorkflowScript(view({ promptId: 'run-1' })), comfy.context)
+    ).toBe(true)
+    comfy.passTime(OUTPUTS_WAIT_MS - 1)
+    detail.resolve({ outputs })
+    await settled()
+
+    expect(comfy.app['nodeOutputs']).toEqual(outputs)
   })
 
   it('places nothing when ComfyUI did not take the graph', async () => {
