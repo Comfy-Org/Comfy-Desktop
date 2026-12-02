@@ -36,19 +36,28 @@ interface ErrorDetail {
   code?: string
 }
 
+const ERROR_BODY_LIMIT = 16_384
+const REASON_LIMIT = 300
+const ERROR_CODE = /^[A-Z][A-Z0-9_]{0,63}$/
+
 async function errorDetail(res: Response): Promise<ErrorDetail> {
   try {
-    const text = (await res.text()).slice(0, 300)
-    if (!text) return { reason: '' }
-    const body = JSON.parse(text) as { message?: unknown; error?: unknown }
+    const text = await res.text()
+    if (!text || text.length > ERROR_BODY_LIMIT) return { reason: '' }
+    const body = JSON.parse(text) as { message?: unknown; error?: unknown; code?: unknown }
     const msg =
       typeof body.message === 'string'
         ? body.message
         : typeof body.error === 'string'
           ? body.error
           : ''
-    const code = typeof body.error === 'string' ? body.error : undefined
-    return { reason: msg ? `: ${msg}` : '', ...(code ? { code } : {}) }
+    const code = [body.code, body.error].find(
+      (value): value is string => typeof value === 'string' && ERROR_CODE.test(value)
+    )
+    return {
+      reason: msg ? `: ${msg.slice(0, REASON_LIMIT)}` : '',
+      ...(code ? { code } : {})
+    }
   } catch {
     return { reason: '' }
   }
@@ -259,12 +268,17 @@ export class ComfyBuilderClient {
         try {
           this.auth.onUnauthorized?.(token)
         } catch {}
-        throw new ComfyBuilderApiError('unauthorized', `Not authorized for ${path}${reason}`, 401)
+        throw new ComfyBuilderApiError(
+          'unauthorized',
+          `Not authorized for ${path}${reason}`,
+          401,
+          code
+        )
       }
       if (res.status === 403)
-        throw new ComfyBuilderApiError('forbidden', `Forbidden: ${path}${reason}`, 403)
+        throw new ComfyBuilderApiError('forbidden', `Forbidden: ${path}${reason}`, 403, code)
       if (res.status === 404)
-        throw new ComfyBuilderApiError('not-found', `${path} not found${reason}`, 404)
+        throw new ComfyBuilderApiError('not-found', `${path} not found${reason}`, 404, code)
       throw new ComfyBuilderApiError(
         'server',
         `${path} failed: HTTP ${res.status}${reason}`,

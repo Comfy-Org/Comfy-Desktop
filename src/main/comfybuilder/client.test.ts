@@ -262,6 +262,29 @@ describe('ComfyBuilderClient', () => {
     })
   })
 
+  it('keeps the Builder error code from a long body and on a 403', async () => {
+    vi.stubGlobal('fetch', mockFetch(403, { error: 'BUILD_LIMIT', message: 'x'.repeat(2_000) }))
+    const client = new ComfyBuilderClient({ auth: auth('t') })
+
+    const err = await client.createBuildDraft(snapshotExport()).catch((e: unknown) => e)
+
+    expect(err).toMatchObject({ kind: 'forbidden', code: 'BUILD_LIMIT' })
+    expect((err as Error).message.length).toBeLessThan(400)
+  })
+
+  it('takes no code from an error that is a sentence', async () => {
+    vi.stubGlobal(
+      'fetch',
+      mockFetch(409, { error: 'workspace holds 10 builds against its build limit of 10' })
+    )
+    const client = new ComfyBuilderClient({ auth: auth('t') })
+
+    const err = await client.createBuildDraft(snapshotExport()).catch((e: unknown) => e)
+
+    expect(err).toMatchObject({ kind: 'server', status: 409 })
+    expect((err as { code?: string }).code).toBeUndefined()
+  })
+
   it('keeps the Builder error code on a refused draft', async () => {
     vi.stubGlobal(
       'fetch',

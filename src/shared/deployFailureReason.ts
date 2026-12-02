@@ -22,25 +22,35 @@ export function isDeployFailureReason(value: unknown): value is DeployFailureRea
   return typeof value === 'string' && KNOWN_REASONS.has(value)
 }
 
-const FILESYSTEM_REASONS: Readonly<Record<string, DeployFailureReason>> = {
-  ENOSPC: 'disk',
-  EDQUOT: 'disk',
-  EACCES: 'permissions',
-  EPERM: 'permissions',
-  EROFS: 'permissions',
-  ENOENT: 'path',
-  ENOTDIR: 'path',
-  EISDIR: 'path',
-  ENAMETOOLONG: 'path'
-}
+const ERROR_CODE_REASONS: ReadonlyMap<string, DeployFailureReason> = new Map(
+  Object.entries({
+    ENOSPC: 'disk',
+    EDQUOT: 'disk',
+    EACCES: 'permissions',
+    EPERM: 'permissions',
+    EROFS: 'permissions',
+    ENOENT: 'path',
+    ENOTDIR: 'path',
+    EISDIR: 'path',
+    ENAMETOOLONG: 'path',
+    ECONNREFUSED: 'network',
+    ECONNRESET: 'network',
+    ENOTFOUND: 'network',
+    EAI_AGAIN: 'network',
+    ENETUNREACH: 'network',
+    ETIMEDOUT: 'network'
+  } satisfies Record<string, DeployFailureReason>)
+)
 
-const BUILDER_KIND_REASONS: Readonly<Record<string, DeployFailureReason>> = {
-  unauthorized: 'auth',
-  forbidden: 'auth',
-  network: 'network',
-  'not-found': 'builder',
-  server: 'builder'
-}
+const BUILDER_KIND_REASONS: ReadonlyMap<string, DeployFailureReason> = new Map(
+  Object.entries({
+    unauthorized: 'auth',
+    forbidden: 'auth',
+    network: 'network',
+    'not-found': 'builder',
+    server: 'builder'
+  } satisfies Record<string, DeployFailureReason>)
+)
 
 function stringField(record: Record<string, unknown> | null, key: string): string {
   const value = record?.[key]
@@ -55,8 +65,11 @@ export function deployFailureReasonOf(err: unknown): DeployFailureReason {
       : null
   if (stringField(record, 'name') === 'ComfyBuilderApiError') {
     if (stringField(record, 'code') === 'BUILD_LIMIT') return 'build_limit'
-    return BUILDER_KIND_REASONS[stringField(record, 'kind')] ?? 'builder'
+    return BUILDER_KIND_REASONS.get(stringField(record, 'kind')) ?? 'builder'
   }
-  const code = stringField(record, 'code') || stringField(cause, 'code')
-  return FILESYSTEM_REASONS[code] ?? 'other'
+  return (
+    ERROR_CODE_REASONS.get(stringField(record, 'code')) ??
+    ERROR_CODE_REASONS.get(stringField(cause, 'code')) ??
+    'other'
+  )
 }

@@ -317,7 +317,7 @@ export function registerDevPlatformHandlers(): void {
         return { ok: false, message: 'Not allowed.', reason: 'not_allowed' }
       }
       if (typeof installationId !== 'string')
-        return { ok: false, message: 'Instance not found.', reason: 'instance_changed' }
+        return { ok: false, message: 'Instance not found.', reason: 'not_allowed' }
       if (promoting.has(installationId) || _operationAborts.has(installationId)) {
         return { ok: false, message: i18n.t('chooser.busyActionGatedReason'), reason: 'busy' }
       }
@@ -442,6 +442,7 @@ export function registerDevPlatformHandlers(): void {
         const envelope = buildUploadEnvelope(inst.name, [{ filename, snapshot }], modelList)
         const draft = await getBuilderClient().createBuildDraft(envelope)
         if (draft.workspaceId !== workspaceId) {
+          console.warn('[dev-platform] Builder created the draft in a different workspace')
           return {
             ok: false,
             message: 'Comfy Developer Platform created the draft in a different workspace.',

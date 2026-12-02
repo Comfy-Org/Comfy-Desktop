@@ -56,6 +56,17 @@ describe('deployFailureReasonOf', () => {
       Object.assign(new Error('write failed'), { cause: { code: 'EPERM' } }),
       'permissions'
     ],
+    [
+      'a known code on the cause under an unknown outer code',
+      Object.assign(new Error('snapshot failed'), {
+        code: 'SNAPSHOT_FAILED',
+        cause: { code: 'ENOSPC' }
+      }),
+      'disk'
+    ],
+    ['a refused connection', fsError('ECONNREFUSED', 'connect ECONNREFUSED'), 'network'],
+    ['a code named after an Object member', fsError('constructor', 'odd'), 'other'],
+    ['a Builder kind named after an Object member', builderError('toString', 'odd'), 'builder'],
     ['an error with no code naming a build limit', new Error('Build limit reached'), 'other'],
     ['an error with no code naming a workspace', new Error('workspace gone'), 'other'],
     ['a thrown string', 'ENOSPC', 'other'],
