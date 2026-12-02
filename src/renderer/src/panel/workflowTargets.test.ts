@@ -75,6 +75,28 @@ describe('where a catalog workflow can open', () => {
     expect(choices[2]!.disabled).toBe(true)
   })
 
+  it('offers to update a build that is too old only when its update reaches the workflow’s minimum', () => {
+    const withUpdate = (id: string, version: string): Installation => ({
+      ...local(id),
+      statusTag: { style: 'update', label: `Update to ${version}`, version }
+    })
+    const choices = targetChoices(
+      context({
+        installations: [withUpdate('old', 'v0.3.66'), withUpdate('older', 'v0.3.65'), local('lab')],
+        versions: { old: '0.3.60', older: '0.3.50', lab: '0.3.60' }
+      })
+    )
+
+    expect(
+      choices.map(({ key, state, disabled, updateTo }) => [key, state, disabled, updateTo])
+    ).toEqual([
+      ['local:old', 'outdated', true, 'v0.3.66'],
+      ['local:older', 'outdated', true, null],
+      ['local:lab', 'outdated', true, null]
+    ])
+    expect(bestChoice(choices)).toBeNull()
+  })
+
   it('tells apart two models that share a filename in different folders', () => {
     const shared = 'diffusion_pytorch_model.safetensors'
     const [sandbox] = targetChoices(

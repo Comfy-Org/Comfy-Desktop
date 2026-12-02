@@ -25,8 +25,12 @@ import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import Tooltip from '../components/ui/Tooltip.vue'
 import type { LocalBuildVersions } from '../../../shared/catalogWorkflowCompatibility'
 import { productLink } from '../../../shared/productLink'
+import { buildProgressOf, inPlaceTaskLabel } from '../composables/useBuildProgress'
 import { useDialogs } from '../composables/useDialogs'
+import { useQuickUpdate } from '../composables/useQuickUpdate'
+import { openInstallManager } from '../lib/openInstallManager'
 import { useAuthStore } from '../stores/authStore'
+import { useProgressStore } from '../stores/progressStore'
 import { useSessionStore } from '../stores/sessionStore'
 import type {
   CatalogWorkflow,
@@ -37,6 +41,7 @@ import type {
 } from '../types/ipc'
 import WorkflowGraphPreview from './WorkflowGraphPreview.vue'
 import WorkflowResultPreview from './WorkflowResultPreview.vue'
+import { useBuildMenuHost } from './home/useBuildMenu'
 import { formatBytes, useWorkflowLabels } from './useWorkflowLabels'
 import {
   bestChoice,
@@ -65,6 +70,12 @@ const { t } = useI18n()
 const labels = useWorkflowLabels()
 const authStore = useAuthStore()
 const sessionStore = useSessionStore()
+const progressStore = useProgressStore()
+const buildMenuHost = useBuildMenuHost()
+const { runQuickUpdate } = useQuickUpdate({
+  onShowProgress: (opts) => void buildMenuHost.showProgress(opts),
+  onUnavailable: (inst) => openInstallManager(inst, { initialTab: 'update' })
+})
 const online = useOnline()
 
 const tab = ref<PreviewTab>('result')
@@ -78,6 +89,7 @@ const openingWithoutFiles = ref(false)
 const error = ref('')
 const aboutOpen = ref(false)
 const needsOpen = ref(false)
+const updatesAsked = new Set<string>()
 
 const tabs = computed(() => [
   { value: 'result' as const, label: t('workflowLaunch.result'), testId: 'workflow-tab-result' },
@@ -137,7 +149,19 @@ const missingBytes = computed(() =>
   selected.value ? knownBytes(missingFiles(selected.value)) : null
 )
 
+function updateProgress(choice: TargetChoice): ReturnType<typeof buildProgressOf> {
+  if (choice.where !== 'local') return null
+  const progress = buildProgressOf(progressStore, choice.build.id)
+  return progress?.kind === 'update' ? progress : null
+}
+
+function canUpdate(choice: TargetChoice): boolean {
+  return choice.updateTo !== null && !updateProgress(choice)
+}
+
 function choiceStatus(choice: TargetChoice): string {
+  const updating = updateProgress(choice)
+  if (updating) return inPlaceTaskLabel(updating, t) ?? t('updateProgress.status')
   switch (choice.state) {
     case 'outdated':
       return t('workflowLaunch.status.outdated', {
@@ -292,6 +316,29 @@ async function launch(
     openingWithoutFiles.value = false
   }
 }
+
+function updateBuild(choice: TargetChoice): void {
+  updatesAsked.add(choice.build.id)
+  void runQuickUpdate(choice.build)
+}
+
+const updatingBuilds = computed(() =>
+  choices.value.filter((choice) => updateProgress(choice)).map((choice) => choice.build.id)
+)
+
+watch(updatingBuilds, async (now, before) => {
+  const finished = before.filter((id) => !now.includes(id))
+  if (finished.length === 0) return
+  versions.value = await window.api.catalogLocalBuildVersions().catch(() => versions.value)
+  const updated = choices.value.find(
+    (choice) =>
+      choice.where === 'local' &&
+      finished.includes(choice.build.id) &&
+      updatesAsked.has(choice.build.id) &&
+      !choice.disabled
+  )
+  if (updated) pickedKey.value = updated.key
+})
 
 function openTutorial(): void {
   if (tutorialLink.value) void window.api.openExternal(tutorialLink.value)
@@ -593,17 +640,21 @@ onMounted(async () => {
                 :key="choice.key"
                 class="h-auto items-center gap-2.5 py-1.5"
                 :class="choice.key === selected?.key && 'bg-muted data-highlighted:bg-muted'"
-                :disabled="choice.disabled"
+                :disabled="choice.disabled && !canUpdate(choice)"
                 :data-testid="`catalog-workflow-target-${choice.key}`"
-                @select="pickedKey = choice.key"
+                @select="canUpdate(choice) ? updateBuild(choice) : (pickedKey = choice.key)"
               >
                 <component
                   :is="choice.where === 'cloud' ? Cloud : Laptop"
                   :size="15"
                   class="shrink-0"
+                  :class="canUpdate(choice) && 'opacity-50'"
                   aria-hidden="true"
                 />
-                <span class="flex min-w-0 flex-1 flex-col text-left">
+                <span
+                  class="flex min-w-0 flex-1 flex-col text-left"
+                  :class="canUpdate(choice) && 'opacity-50'"
+                >
                   <span class="truncate">{{ choice.build.name }}</span>
                   <span class="truncate text-[12px]/4 text-muted-foreground">{{
                     choiceStatus(choice)
@@ -615,6 +666,15 @@ onMounted(async () => {
                 >
                   {{ choiceSize(choice) }}
                 </span>
+                <Button
+                  v-if="canUpdate(choice)"
+                  as="span"
+                  variant="secondary"
+                  size="sm"
+                  :data-testid="`catalog-workflow-update-${choice.build.id}`"
+                >
+                  {{ t('workflowLaunch.action.update') }}
+                </Button>
               </MenuItem>
             </Menu>
             <p

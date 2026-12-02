@@ -46,6 +46,10 @@ export function provideBuildMenuHost(host: BuildMenuHost): void {
   provide(BUILD_MENU_HOST, host)
 }
 
+export function useBuildMenuHost(): BuildMenuHost {
+  return inject(BUILD_MENU_HOST, NO_HOST)
+}
+
 function withoutPageItems(items: BuildMenuEntry[]): BuildMenuEntry[] {
   const kept: BuildMenuEntry[] = []
   let pendingSeparator = false
