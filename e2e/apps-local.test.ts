@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
@@ -238,6 +238,30 @@ test.beforeAll(async () => {
   ctx = await launchApp(
     {
       profileDir,
+      onSetup: async ({ homeDir, appDataDir }) => {
+        const stateDir =
+          process.platform === 'linux'
+            ? path.join(homeDir, '.local', 'state', 'comfyui-desktop-2')
+            : appDataDir
+        const records = path.join(stateDir, 'comfy-procs')
+        await mkdir(records, { recursive: true })
+        await writeFile(
+          path.join(records, UPDATE_ID + '.json'),
+          JSON.stringify({
+            v: 1,
+            sessionKey: UPDATE_ID,
+            installationId: UPDATE_ID,
+            installPath: clone,
+            port: site.port,
+            bootId: 'previous-boot',
+            spawnedAt: 1,
+            desktopPid: 1,
+            desktopStartTime: null,
+            childPid: process.pid,
+            childStartTime: 'old-process'
+          })
+        )
+      },
       settings: { firstUseCompleted: true, telemetryEnabled: false, language: 'en' },
       installations: [
         {
@@ -291,7 +315,7 @@ test('An app page is offered the build on this computer, stopped, by name and ve
   expect(await getRunningSessionSnapshot(ctx.app, BUILD_ID)).toBeNull()
 })
 
-test('The hosted page updates only the selected local build through Desktop @linux @macos', async () => {
+test('The page updates the selected build even when an unrelated server uses its recorded port @linux @macos', async () => {
   const versions = (): Promise<Record<string, string>> =>
     appPage().evaluate(
       'window.comfyDesktopLocal.localBuilds().then(builds => Object.fromEntries(builds.map(build => [build.id, build.version])))'

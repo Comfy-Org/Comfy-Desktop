@@ -14,7 +14,9 @@ const mocks = vi.hoisted(() => ({
   current: vi.fn(),
   running: new Map<string, { port: number; proc: { pid: number }; sourceInstallationId: string }>(),
   readRecord: vi.fn(),
-  portListening: vi.fn(),
+  listeners: vi.fn(),
+  pidAlive: vi.fn(),
+  holderIsInstall: vi.fn(),
   stop: vi.fn(),
   captureRelaunch: vi.fn(),
   relaunch: vi.fn(),
@@ -31,9 +33,16 @@ vi.mock('./localComfy', () => ({
   captureRelaunchForUpdate: mocks.captureRelaunch,
   otherLaunchSettled: mocks.otherLaunchSettled
 }))
-vi.mock('../lib/comfyProcessRecord', () => ({ readRecord: mocks.readRecord }))
+vi.mock('../lib/comfyProcessRecord', () => ({
+  readRecord: mocks.readRecord,
+  holderIsInstall: mocks.holderIsInstall
+}))
+vi.mock('../lib/process', () => ({ findPidsByPort: mocks.listeners }))
+vi.mock('../lib/processIdentity', () => ({ isPidAlive: mocks.pidAlive }))
 vi.mock('./localBuild', () => ({
   installedVersion: async (inst: InstallationRecord) => inst.version,
+  versionOnDisk: async () => null,
+  recordedVersion: (inst: InstallationRecord) => inst.version,
   runsOnThisComputer: (inst: InstallationRecord) =>
     ['standalone', 'git', 'comfybuilder'].includes(inst.sourceId) && inst.status === 'installed'
 }))
@@ -43,7 +52,6 @@ vi.mock('../lib/ipc/shared', () => ({
   _isStopping: () => false,
   _operationAborts: mocks.operations,
   _runningSessions: mocks.running,
-  isPortListening: mocks.portListening,
   stopRunning: mocks.stop,
   sourceMap: {
     standalone: { getDetailSections: mocks.sections },
@@ -112,7 +120,7 @@ beforeEach(() => {
   mocks.stop.mockImplementation(async (id) => mocks.running.delete(id))
   mocks.captureRelaunch.mockReturnValue(mocks.relaunch)
   mocks.relaunch.mockResolvedValue(true)
-  mocks.portListening.mockResolvedValue(false)
+  mocks.listeners.mockResolvedValue([])
   mocks.operations.clear()
   mocks.sections.mockReturnValue([
     {
@@ -242,7 +250,7 @@ describe('updating an installation from an app', () => {
     await stopForUpdate()
     expect(await update()).toEqual({ state: 'done' })
     expect(mocks.confirm.mock.calls[0]?.[0].spec.confirmLabel).toBe('apps.local.updateRestart')
-    expect(mocks.portListening).toHaveBeenCalledWith(8188)
+    expect(mocks.listeners).toHaveBeenCalledWith(8188)
     expect(mocks.relaunch).toHaveBeenCalledExactlyOnceWith(mocks.records.get('lab'))
   })
 
@@ -316,38 +324,99 @@ describe('updating an installation from an app', () => {
     expect(mocks.dispatch.mock.calls.map(([, action]) => action)).toEqual(['check-update'])
   })
 
-  it('asks for a retry while the old port is still in use, including after the session was forgotten', async () => {
-    await stopForUpdate()
-    mocks.portListening.mockResolvedValue(true)
-    for (let attempt = 0; attempt < 2; attempt++) {
-      expect(await update()).toEqual({ state: 'failed', error: 'apps.local.updateStillRunning' })
-    }
-    expect(mocks.confirm).not.toHaveBeenCalled()
-    expect(mocks.dispatch).not.toHaveBeenCalled()
-    mocks.portListening.mockResolvedValue(false)
-    expect(await update()).toEqual({ state: 'done' })
-  })
-
-  it('checks the recorded process port again after confirmation even on a fresh update request', async () => {
-    mocks.readRecord.mockImplementation((id) =>
-      id === 'lab' ? { installationId: 'lab', installPath: chosen.installPath, port: 8191 } : null
-    )
+  it.each([
+    [{ installPath: '/replacement' }, 'failed', 'apps.local.openUnknownBuild'],
+    [{ updateChannel: 'nightly' }, 'failed', 'apps.local.updateOfferChanged'],
+    [{ version: '0.45.0' }, 'done', undefined]
+  ] as const)('rechecks %j after the final page check resolves', async (change, state, error) => {
     mocks.confirm.mockImplementationOnce(async () => {
-      mocks.portListening.mockResolvedValue(true)
+      mocks.current.mockImplementationOnce(async () => {
+        mocks.records.set('lab', { ...chosen, ...change })
+        return true
+      })
       return true
     })
-    expect(await update()).toEqual({ state: 'failed', error: 'apps.local.updateStillRunning' })
-    expect(mocks.portListening).toHaveBeenCalledWith(8191)
+    expect(await update()).toEqual(error ? { state, error } : { state })
     expect(mocks.dispatch.mock.calls.map(([, action]) => action)).toEqual(['check-update'])
   })
 
-  it('allows a stopped build to update after another Desktop build took its old port', async () => {
-    await stopForUpdate()
-    mocks.running.set('studio', { ...active, sourceInstallationId: 'studio' })
-    mocks.portListening.mockResolvedValue(true)
+  it('dispatches with the current installation after an unrelated edit during validation', async () => {
+    const renamed = { ...chosen, name: 'New name' }
+    mocks.confirm.mockImplementationOnce(async () => {
+      mocks.current.mockImplementationOnce(async () => {
+        mocks.records.set('lab', renamed)
+        return true
+      })
+      return true
+    })
     expect(await update()).toEqual({ state: 'done' })
-    expect(mocks.portListening).not.toHaveBeenCalled()
-    expect(mocks.stop).not.toHaveBeenCalled()
+    expect(mocks.dispatch).toHaveBeenLastCalledWith(
+      expect.objectContaining({ inst: renamed }),
+      'update-comfyui'
+    )
+  })
+
+  it('waits for the original build process to exit even after the session and listener are gone', async () => {
+    await stopForUpdate()
+    mocks.pidAlive.mockReturnValue(true)
+    mocks.holderIsInstall.mockResolvedValue(true)
+    expect(await update()).toEqual({ state: 'failed', error: 'apps.local.updateStillRunning' })
+    expect(mocks.holderIsInstall).toHaveBeenCalledWith(active.proc.pid, chosen.installPath)
+    expect(mocks.confirm).not.toHaveBeenCalled()
+    mocks.pidAlive.mockReturnValue(false)
+    expect(await update()).toEqual({ state: 'done' })
+  })
+
+  it('checks the identity of the process listening on the recorded port again after confirmation', async () => {
+    mocks.readRecord.mockImplementation((id) =>
+      id === 'lab'
+        ? { installationId: 'lab', installPath: chosen.installPath, childPid: 111, port: 8191 }
+        : null
+    )
+    mocks.confirm.mockImplementationOnce(async () => {
+      mocks.listeners.mockResolvedValue([4321])
+      mocks.pidAlive.mockImplementation((pid) => pid === 4321)
+      mocks.holderIsInstall.mockResolvedValue(true)
+      return true
+    })
+    expect(await update()).toEqual({ state: 'failed', error: 'apps.local.updateStillRunning' })
+    expect(mocks.holderIsInstall).toHaveBeenCalledWith(4321, chosen.installPath)
+    expect(mocks.dispatch.mock.calls.map(([, action]) => action)).toEqual(['check-update'])
+  })
+
+  it.each([{ listeners: [] }, { listeners: [5678] }])(
+    'ignores a stale record on a reserved or foreign-owned port ($listeners)',
+    async ({ listeners }) => {
+      mocks.readRecord.mockImplementation((id) =>
+        id === 'lab'
+          ? { installationId: 'lab', installPath: chosen.installPath, childPid: 111, port: 8191 }
+          : null
+      )
+      mocks.listeners.mockResolvedValue(listeners)
+      mocks.pidAlive.mockReturnValue(true)
+      mocks.holderIsInstall.mockResolvedValue(false)
+      expect(await update()).toEqual({ state: 'done' })
+      expect(mocks.listeners).toHaveBeenCalledWith(8191)
+      expect(mocks.stop).not.toHaveBeenCalled()
+    }
+  )
+
+  it('protects a surviving child of a performance-test process even after the original PID is gone', async () => {
+    mocks.readRecord.mockImplementation((id) =>
+      id === 'performance-test:lab'
+        ? {
+            installationId: 'lab',
+            installPath: chosen.installPath,
+            childPid: 111,
+            port: 8191,
+            lingering: [{ pid: 222, startTime: 'child-start' }]
+          }
+        : null
+    )
+    mocks.pidAlive.mockImplementation((pid) => pid === 222)
+    mocks.holderIsInstall.mockResolvedValue(true)
+    expect(await update()).toEqual({ state: 'failed', error: 'apps.local.updateStillRunning' })
+    expect(mocks.confirm).not.toHaveBeenCalled()
   })
 
   it('leaves both performance-test and normal sessions on the target build alone', async () => {

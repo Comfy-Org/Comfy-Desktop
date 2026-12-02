@@ -43,14 +43,18 @@ export function pickedBuild(want: unknown): string | null {
   return typeof build === 'string' && build !== '' ? build : null
 }
 
-async function versionOnDisk(inst: InstallationRecord): Promise<string | null> {
+export async function versionOnDisk(inst: InstallationRecord): Promise<string | null> {
   const file = path.join(resolveComfyDir(inst.installPath), VERSION_FILE)
   const text = await fsp.readFile(file, 'utf8').catch(() => null)
   return text === null ? null : releaseVersion(VERSION_LINE.exec(text)?.[1])
 }
 
+export function recordedVersion(inst: InstallationRecord): string | null {
+  return coreVerifiedSemver(inst) ?? coreSemver(inst)
+}
+
 export async function installedVersion(inst: InstallationRecord): Promise<string | null> {
-  return (await versionOnDisk(inst)) ?? coreVerifiedSemver(inst) ?? coreSemver(inst)
+  return (await versionOnDisk(inst)) ?? recordedVersion(inst)
 }
 
 export function runningPortOf(installationId: string): number | null {

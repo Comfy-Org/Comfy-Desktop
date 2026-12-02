@@ -9,8 +9,10 @@ import type { ComfyDesktopLocalUpdate } from '../../types/comfyDesktopBridge'
 import type { ActionDef, DetailSection } from '../../types/ipc'
 import * as installations from '../installations'
 import type { InstallationRecord } from '../installations'
-import { readRecord } from '../lib/comfyProcessRecord'
+import { holderIsInstall, readRecord } from '../lib/comfyProcessRecord'
 import { t } from '../lib/i18n'
+import { findPidsByPort } from '../lib/process'
+import { isPidAlive } from '../lib/processIdentity'
 import { openSystemModalAsync } from '../popups/systemModal'
 import { dispatchSessionAction } from '../lib/ipc/sessionActions'
 import {
@@ -18,24 +20,23 @@ import {
   _isStopping,
   _operationAborts,
   _runningSessions,
-  isPortListening,
   sourceMap
 } from '../lib/ipc/shared'
 import type { SessionInfo } from '../lib/ipc/shared'
 import { loadedAppPage, visibleAppHost } from './appPageView'
 import { captureRelaunchForUpdate, otherLaunchSettled } from './localComfy'
 import type { RelaunchUpdatedBuild } from './localComfy'
-import { installedVersion, runsOnThisComputer } from './localBuild'
+import { installedVersion, recordedVersion, runsOnThisComputer, versionOnDisk } from './localBuild'
 
 const pending = new Set<string>()
-const restartOffers = new Map<
-  string,
-  {
-    build: InstallationRecord
-    port: number
-    relaunch: RelaunchUpdatedBuild
-  }
->()
+interface RestartOffer {
+  build: InstallationRecord
+  pid: number
+  port: number
+  relaunch: RelaunchUpdatedBuild
+}
+
+const restartOffers = new Map<string, RestartOffer>()
 
 function failed(key: string, params?: Record<string, string>): ComfyDesktopLocalUpdate {
   return { state: 'failed', error: t(key, params) }
@@ -51,26 +52,27 @@ function updateBlocked(id: string, expected?: SessionInfo): ComfyDesktopLocalUpd
   return busy ? failed('apps.local.updateBusy') : null
 }
 
-async function stillListening(
+async function hasBuildProcess(
   inst: InstallationRecord,
-  previousPort?: number
-): Promise<ComfyDesktopLocalUpdate | null> {
-  const ports = new Set<number>()
-  if (previousPort) ports.add(previousPort)
+  previous?: RestartOffer
+): Promise<boolean> {
+  const pids = new Set<number>(previous ? [previous.pid] : [])
+  const ports = new Set<number>(previous ? [previous.port] : [])
   for (const key of [inst.id, performanceTestSessionKey(inst.id)]) {
     const record = readRecord(key)
-    if (record && record.installPath === inst.installPath && record.installationId === inst.id)
-      ports.add(record.port)
+    if (!record || record.installPath !== inst.installPath || record.installationId !== inst.id)
+      continue
+    pids.add(record.childPid)
+    for (const child of record.lingering ?? []) pids.add(child.pid)
+    ports.add(record.port)
   }
   for (const port of ports) {
-    const inOtherBuild = [..._runningSessions.entries()].some(
-      ([id, session]) =>
-        (session.sourceInstallationId ?? id) !== inst.id && session.port === port && !session.url
-    )
-    if (!inOtherBuild && (await isPortListening(port)))
-      return failed('apps.local.updateStillRunning')
+    for (const pid of await findPidsByPort(port)) pids.add(pid)
   }
-  return null
+  for (const pid of pids) {
+    if (isPidAlive(pid) && (await holderIsInstall(pid, inst.installPath))) return true
+  }
+  return false
 }
 
 function sameBuild(
@@ -164,16 +166,16 @@ async function requestUpdate(
   const validate = async (
     approved?: ActionDef
   ): Promise<InstallationRecord | ComfyDesktopLocalUpdate> => {
+    if (!(await current()) || !stillVisible()) return failed('apps.local.updateRefused')
+    const running = !session && (await hasBuildProcess(chosen, restart))
+    const diskVersion = minimum ? await versionOnDisk(chosen) : null
     const inst = await installations.get(id)
+    if (!stillVisible()) return failed('apps.local.updateRefused')
     if (!sameBuild(inst, chosen)) return failed('apps.local.openUnknownBuild')
-    if (minimum && meetsCatalogWorkflowMinimum(await installedVersion(inst), minimum))
+    if (minimum && meetsCatalogWorkflowMinimum(diskVersion ?? recordedVersion(inst), minimum))
       return { state: 'done' }
     if (inst.updateChannel !== chosen.updateChannel) return failed('apps.local.updateOfferChanged')
-    if (!session) {
-      const listening = await stillListening(inst, restart?.port)
-      if (listening) return listening
-    }
-    if (!(await current()) || !stillVisible()) return failed('apps.local.updateRefused')
+    if (running) return failed('apps.local.updateStillRunning')
     const blocked = updateBlocked(id, session)
     if (blocked) return blocked
     if (inst.lastLaunchedAt !== chosen.lastLaunchedAt)
@@ -203,6 +205,7 @@ async function requestUpdate(
     if (session.proc?.pid && !session.url && (session.sourceInstallationId ?? id) === id)
       restartOffers.set(id, {
         build: chosen,
+        pid: session.proc.pid,
         port: session.port,
         relaunch: captureRelaunchForUpdate(id, session.mode)
       })
