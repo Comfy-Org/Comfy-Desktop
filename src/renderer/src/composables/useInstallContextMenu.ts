@@ -21,7 +21,11 @@ import { useProgressStore } from '../stores/progressStore'
 import { useModal } from './useModal'
 import { useDialogs } from './useDialogs'
 import { useStopAction } from './useStopAction'
-import { isPromotingToWorkspace, openDeployToCloud } from './useDeployToCloud'
+import {
+  isPromotingToWorkspace,
+  openDeployToCloud,
+  type DeployToCloudEntry
+} from './useDeployToCloud'
 import type { AutoStartBuild } from './useAutoStartBuild'
 import { revealInFolderKey } from './usePlatform'
 import { progressOpKindForActionId, destroysInstanceForActionId } from '../lib/progressOpKind'
@@ -53,6 +57,11 @@ export interface ManageOpenOptions {
 }
 
 export { isPromotingToWorkspace }
+
+export interface InstallActionOptions {
+  confirmed?: boolean
+  deployEntry?: DeployToCloudEntry
+}
 
 export function useInstallContextMenu(
   opts: {
@@ -317,7 +326,7 @@ export function useInstallContextMenu(
   async function triggerAction(
     id: string,
     inst: Installation,
-    actionOpts: { confirmed?: boolean } = {}
+    actionOpts: InstallActionOptions = {}
   ): Promise<void> {
     if (id === 'manage') {
       opts.onManage?.(inst)
@@ -354,7 +363,7 @@ export function useInstallContextMenu(
       }
     } else if (id === 'promote-to-workspace') {
       if (isPromotingToWorkspace(inst)) return
-      openDeployToCloud(inst)
+      openDeployToCloud(inst, actionOpts.deployEntry)
     } else if (id === 'auto-start') {
       await opts.autoStart?.setStartsOnOpen(inst.id, !opts.autoStart.startsOnOpen(inst.id))
     } else if (id === 'copy-install') {

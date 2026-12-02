@@ -2,6 +2,7 @@ import { readonly, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useModal } from './useModal'
 import { deployToCloudPrompt } from '../lib/deployToCloudPrompt'
+import { emitTelemetryAction, toErrorBucket } from '../lib/telemetry'
 import type { AgentApp, DeployHandoff, Installation } from '../types/ipc'
 
 export type HandoffOutcome =
@@ -9,6 +10,53 @@ export type HandoffOutcome =
   | { kind: 'not-prepared'; message: string }
   | { kind: 'failed' }
   | { kind: 'abandoned' }
+
+export type DeployToCloudEntry = 'build_page_button' | 'build_menu'
+export type DeployToCloudPath = 'manual' | AgentApp | 'copy_prompt'
+type DeployToCloudOutcome = 'done' | 'not_prepared' | 'failed' | 'abandoned'
+
+const DEPLOY_TO_CLOUD_EVENTS = {
+  opened: 'comfy.desktop.deploy_to_cloud.opened',
+  dismissed: 'comfy.desktop.deploy_to_cloud.dismissed',
+  pathChosen: 'comfy.desktop.deploy_to_cloud.path_chosen',
+  finished: 'comfy.desktop.deploy_to_cloud.finished'
+} as const
+
+interface DeployVisit {
+  id: string
+  pathChosen: boolean
+}
+
+let visit: DeployVisit | null = null
+
+function newVisitId(): string {
+  return (
+    globalThis.crypto?.randomUUID?.() ??
+    `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+  )
+}
+
+function choosePath(path: DeployToCloudPath): { visitId: string | null; startedAt: number } {
+  if (visit) visit.pathChosen = true
+  const visitId = visit?.id ?? null
+  emitTelemetryAction(DEPLOY_TO_CLOUD_EVENTS.pathChosen, { deploy_session_id: visitId, path })
+  return { visitId, startedAt: Date.now() }
+}
+
+function reportFinished(
+  started: { visitId: string | null; startedAt: number },
+  path: DeployToCloudPath,
+  outcome: DeployToCloudOutcome,
+  failure?: unknown
+): void {
+  emitTelemetryAction(DEPLOY_TO_CLOUD_EVENTS.finished, {
+    deploy_session_id: started.visitId,
+    path,
+    outcome,
+    duration_ms: Date.now() - started.startedAt,
+    ...(failure === undefined ? {} : { error_bucket: toErrorBucket(failure) })
+  })
+}
 
 const promotingInstallationIds = ref<ReadonlySet<string>>(new Set())
 const deployTarget = ref<Installation | null>(null)
@@ -26,12 +74,24 @@ function setPromotingToWorkspace(installationId: string, promoting: boolean): vo
   promotingInstallationIds.value = next
 }
 
-export function openDeployToCloud(inst: Installation): void {
+export function openDeployToCloud(
+  inst: Installation,
+  entry: DeployToCloudEntry = 'build_menu'
+): void {
+  visit = { id: newVisitId(), pathChosen: false }
   deployTarget.value = inst
+  emitTelemetryAction(DEPLOY_TO_CLOUD_EVENTS.opened, { deploy_session_id: visit.id, entry })
 }
 
 export function closeDeployToCloud(): void {
   deployTarget.value = null
+}
+
+export function dismissDeployToCloud(): void {
+  if (deployTarget.value && visit && !visit.pathChosen) {
+    emitTelemetryAction(DEPLOY_TO_CLOUD_EVENTS.dismissed, { deploy_session_id: visit.id })
+  }
+  closeDeployToCloud()
 }
 
 export function useDeployToCloud() {
@@ -40,6 +100,7 @@ export function useDeployToCloud() {
 
   async function setUpManually(inst: Installation): Promise<boolean> {
     if (isPromotingToWorkspace(inst)) return false
+    const started = choosePath('manual')
     let failureMessage: string | null = null
     setPromotingToWorkspace(inst.id, true)
     try {
@@ -53,12 +114,15 @@ export function useDeployToCloud() {
       setPromotingToWorkspace(inst.id, false)
     }
     if (failureMessage) {
+      reportFinished(started, 'manual', 'failed', failureMessage)
       await modal.alert({
         title: t('devPlatform.workspace.promoteFailedTitle'),
         message: failureMessage
       })
+      return false
     }
-    return failureMessage === null
+    reportFinished(started, 'manual', 'done')
+    return true
   }
 
   async function prepare(inst: Installation): Promise<DeployHandoff | string> {
@@ -72,6 +136,22 @@ export function useDeployToCloud() {
   }
 
   async function handOff(
+    path: DeployToCloudPath,
+    inst: Installation,
+    stillWanted: () => boolean,
+    deliver: (prompt: string) => Promise<boolean>
+  ): Promise<HandoffOutcome> {
+    const started = choosePath(path)
+    const outcome = await deliverHandoff(inst, stillWanted, deliver)
+    if (outcome.kind === 'not-prepared') {
+      reportFinished(started, path, 'not_prepared', outcome.message)
+    } else {
+      reportFinished(started, path, outcome.kind)
+    }
+    return outcome
+  }
+
+  async function deliverHandoff(
     inst: Installation,
     stillWanted: () => boolean,
     deliver: (prompt: string) => Promise<boolean>
@@ -93,14 +173,16 @@ export function useDeployToCloud() {
     inst: Installation,
     stillWanted: () => boolean = () => true
   ): Promise<HandoffOutcome> {
-    return handOff(inst, stillWanted, (prompt) => window.api.comfybuilder.openAgentApp(app, prompt))
+    return handOff(app, inst, stillWanted, (prompt) =>
+      window.api.comfybuilder.openAgentApp(app, prompt)
+    )
   }
 
   function copyPrompt(
     inst: Installation,
     stillWanted: () => boolean = () => true
   ): Promise<HandoffOutcome> {
-    return handOff(inst, stillWanted, async (prompt) => {
+    return handOff('copy_prompt', inst, stillWanted, async (prompt) => {
       await navigator.clipboard.writeText(prompt)
       return true
     })
@@ -109,6 +191,7 @@ export function useDeployToCloud() {
   return {
     target: deployToCloudTarget,
     close: closeDeployToCloud,
+    dismiss: dismissDeployToCloud,
     setUpManually,
     openAgent,
     copyPrompt

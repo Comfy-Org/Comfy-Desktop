@@ -14,6 +14,7 @@ import { normalizeSha256 } from '../../comfybuilder/integrity'
 import { PLATFORM_SETTINGS_PATHS, PLATFORM_WEB_BASE_URL } from '../../devplatform/config'
 import type { PlatformSettingsPage } from '../../devplatform/config'
 import { productLink } from '../../../shared/productLink'
+import * as mainTelemetry from '../telemetry'
 import {
   getBuilderClient,
   getCloudSession,
@@ -411,6 +412,12 @@ export function registerDevPlatformHandlers(): void {
         if (draft.workspaceId !== workspaceId) {
           throw new Error('Comfy Developer Platform created the draft in a different workspace.')
         }
+        mainTelemetry.emit('comfy.desktop.deploy_to_cloud.draft_created', {
+          distribution_id: draft.buildId,
+          custom_node_count: snapshot.customNodes.length,
+          model_count: modelList.models.length,
+          models_truncated: modelList.truncated
+        })
         const latest = await installations.get(installationId)
         if (
           !latest ||

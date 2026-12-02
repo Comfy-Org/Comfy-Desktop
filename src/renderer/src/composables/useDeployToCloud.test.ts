@@ -6,10 +6,16 @@ import { stubWindowApi } from '../lib/stubWindowApi'
 
 const modalMock = vi.hoisted(() => ({ alert: vi.fn() }))
 vi.mock('./useModal', () => ({ useModal: () => modalMock }))
+vi.mock(import('../lib/telemetry'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  emitTelemetryAction: vi.fn()
+}))
 
+import { emitTelemetryAction } from '../lib/telemetry'
 import {
   closeDeployToCloud,
   deployToCloudTarget,
+  dismissDeployToCloud,
   isPromotingToWorkspace,
   openDeployToCloud,
   useDeployToCloud
@@ -216,5 +222,162 @@ describe('Use your agent', () => {
     const { deploy } = mountDeploy()
 
     await expect(deploy.copyPrompt(makeInstall())).resolves.toEqual({ kind: 'failed' })
+  })
+})
+
+describe('Deploy to Cloud telemetry', () => {
+  function events(name: string): Record<string, unknown>[] {
+    return vi
+      .mocked(emitTelemetryAction)
+      .mock.calls.filter(([event]) => event === name)
+      .map(([, context]) => context as Record<string, unknown>)
+  }
+
+  function openedSessionId(): string {
+    const [opened] = events('comfy.desktop.deploy_to_cloud.opened')
+    return opened!.deploy_session_id as string
+  }
+
+  it('reports opening from a build menu with a new id for each opening', () => {
+    openDeployToCloud(makeInstall())
+    openDeployToCloud(makeInstall())
+
+    const opened = events('comfy.desktop.deploy_to_cloud.opened')
+    expect(opened).toHaveLength(2)
+    expect(opened[0]).toEqual({ deploy_session_id: expect.any(String), entry: 'build_menu' })
+    expect(opened[0]!.deploy_session_id).not.toBe(opened[1]!.deploy_session_id)
+  })
+
+  it('reports opening from the build page button', async () => {
+    const { menu } = mountDeploy()
+
+    await menu.triggerAction('promote-to-workspace', makeInstall(), {
+      deployEntry: 'build_page_button'
+    })
+
+    expect(events('comfy.desktop.deploy_to_cloud.opened')).toEqual([
+      { deploy_session_id: expect.any(String), entry: 'build_page_button' }
+    ])
+  })
+
+  it('reports closing without picking a way to set it up', () => {
+    openDeployToCloud(makeInstall())
+    const id = openedSessionId()
+
+    dismissDeployToCloud()
+
+    expect(events('comfy.desktop.deploy_to_cloud.dismissed')).toEqual([{ deploy_session_id: id }])
+    expect(deployToCloudTarget.value).toBeNull()
+  })
+
+  it('does not report a dismissal once a way was picked', async () => {
+    const inst = makeInstall()
+    const { deploy } = mountDeploy()
+    openDeployToCloud(inst)
+    await deploy.copyPrompt(inst)
+
+    dismissDeployToCloud()
+
+    expect(events('comfy.desktop.deploy_to_cloud.dismissed')).toEqual([])
+  })
+
+  it('reports set up manually from pick to a created draft', async () => {
+    const inst = makeInstall()
+    const { deploy } = mountDeploy()
+    openDeployToCloud(inst)
+    const id = openedSessionId()
+    closeDeployToCloud()
+
+    await deploy.setUpManually(inst)
+
+    expect(events('comfy.desktop.deploy_to_cloud.path_chosen')).toEqual([
+      { deploy_session_id: id, path: 'manual' }
+    ])
+    expect(events('comfy.desktop.deploy_to_cloud.finished')).toEqual([
+      { deploy_session_id: id, path: 'manual', outcome: 'done', duration_ms: expect.any(Number) }
+    ])
+    expect(events('comfy.desktop.deploy_to_cloud.dismissed')).toEqual([])
+  })
+
+  it('reports a failed manual set up as an error bucket, never its message', async () => {
+    apiMock.comfybuilder.promoteLocalInstance.mockResolvedValue({
+      ok: false,
+      message: 'ENOENT: no such file /Users/me/ComfyUI-Installs/My Flux build'
+    })
+    const inst = makeInstall()
+    const { deploy } = mountDeploy()
+    openDeployToCloud(inst)
+
+    await deploy.setUpManually(inst)
+
+    const [finished] = events('comfy.desktop.deploy_to_cloud.finished')
+    expect(finished).toMatchObject({ path: 'manual', outcome: 'failed', error_bucket: 'path' })
+    expect(JSON.stringify(finished)).not.toContain('/Users/me')
+  })
+
+  it.each(['claude', 'codex'] as const)('reports handing the build to %s', async (app) => {
+    const inst = makeInstall()
+    const { deploy } = mountDeploy()
+    openDeployToCloud(inst)
+    const id = openedSessionId()
+
+    await deploy.openAgent(app, inst)
+
+    expect(events('comfy.desktop.deploy_to_cloud.path_chosen')).toEqual([
+      { deploy_session_id: id, path: app }
+    ])
+    expect(events('comfy.desktop.deploy_to_cloud.finished')).toEqual([
+      { deploy_session_id: id, path: app, outcome: 'done', duration_ms: expect.any(Number) }
+    ])
+  })
+
+  it('reports a build Desktop could not get ready', async () => {
+    apiMock.comfybuilder.prepareDeployHandoff.mockResolvedValue({
+      ok: false,
+      message: 'Not signed in.'
+    })
+    const inst = makeInstall()
+    const { deploy } = mountDeploy()
+    openDeployToCloud(inst)
+
+    await deploy.openAgent('claude', inst)
+
+    expect(events('comfy.desktop.deploy_to_cloud.finished')).toEqual([
+      expect.objectContaining({
+        path: 'claude',
+        outcome: 'not_prepared',
+        error_bucket: expect.any(String)
+      })
+    ])
+  })
+
+  it('reports an agent app that would not open and a copy the clipboard refused', async () => {
+    apiMock.comfybuilder.openAgentApp.mockResolvedValue(false)
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'))
+    const inst = makeInstall()
+    const { deploy } = mountDeploy()
+    openDeployToCloud(inst)
+
+    await deploy.openAgent('codex', inst)
+    await deploy.copyPrompt(inst)
+
+    expect(
+      events('comfy.desktop.deploy_to_cloud.finished').map(({ path, outcome }) => [path, outcome])
+    ).toEqual([
+      ['codex', 'failed'],
+      ['copy_prompt', 'failed']
+    ])
+  })
+
+  it('reports a hand-off the person walked away from', async () => {
+    const inst = makeInstall()
+    const { deploy } = mountDeploy()
+    openDeployToCloud(inst)
+
+    await deploy.copyPrompt(inst, () => false)
+
+    expect(events('comfy.desktop.deploy_to_cloud.finished')).toEqual([
+      expect.objectContaining({ path: 'copy_prompt', outcome: 'abandoned' })
+    ])
   })
 })

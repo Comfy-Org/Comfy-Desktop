@@ -53,7 +53,8 @@ const mocks = vi.hoisted(() => ({
   allowDesktopWorkspace: vi.fn(),
   creditBalanceAuthChanged: vi.fn(),
   cloudAuthChanged: vi.fn(),
-  reconcileCloudViewSession: vi.fn(async () => {})
+  reconcileCloudViewSession: vi.fn(async () => {}),
+  emitTelemetry: vi.fn()
 }))
 
 vi.mock('../../auth/cloudViewSession', () => ({
@@ -149,6 +150,11 @@ vi.mock('./shared', () => ({
   i18n: { t: mocks.translate }
 }))
 
+vi.mock(import('../telemetry'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  emit: mocks.emitTelemetry
+}))
+
 vi.mock('../installModelList', () => ({
   listInstallModels: mocks.listInstallModels
 }))
@@ -211,6 +217,15 @@ function registerHostWithView(key: number, sourceCategory: string | null, destro
   return comfyView.webContents
 }
 
+const SNAPSHOT = {
+  version: 2,
+  createdAt: '2026-08-21T00:00:00.000Z',
+  customNodes: [
+    { id: 'rgthree-comfy', type: 'cnr', dirName: 'rgthree-comfy' },
+    { id: 'comfyui-kjnodes', type: 'cnr', dirName: 'comfyui-kjnodes' }
+  ]
+}
+
 describe('registerDevPlatformHandlers', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -225,7 +240,7 @@ describe('registerDevPlatformHandlers', () => {
       installPath: '/installs/local-1'
     })
     mocks.saveSnapshot.mockResolvedValue('fresh.json')
-    mocks.loadSnapshot.mockResolvedValue({ version: 2, createdAt: '2026-08-21T00:00:00.000Z' })
+    mocks.loadSnapshot.mockResolvedValue(SNAPSHOT)
     mocks.getSnapshotCount.mockResolvedValue(3)
     mocks.listInstallModels.mockResolvedValue({
       models: [{ folder: 'loras', name: 'sdxl/detail.safetensors', size: 1024 }],
@@ -1265,7 +1280,7 @@ describe('registerDevPlatformHandlers', () => {
       [
         {
           filename: 'fresh.json',
-          snapshot: { version: 2, createdAt: '2026-08-21T00:00:00.000Z' }
+          snapshot: SNAPSHOT
         }
       ],
       {
@@ -1278,6 +1293,31 @@ describe('registerDevPlatformHandlers', () => {
     })
     expect(mocks.openExternal).toHaveBeenCalledExactlyOnceWith(
       'https://platform.comfy.org/profile/builds/build-1/draft?workspace=w1&utm_source=comfy_desktop&utm_medium=product&utm_campaign=promote_to_workspace'
+    )
+  })
+
+  it('reports the draft it made by the build id Platform reports, with counts and no names', async () => {
+    await handler('comfybuilder:promoteLocalInstance')({}, 'local-1')
+
+    expect(mocks.emitTelemetry).toHaveBeenCalledExactlyOnceWith(
+      'comfy.desktop.deploy_to_cloud.draft_created',
+      {
+        distribution_id: 'build-1',
+        custom_node_count: 2,
+        model_count: 1,
+        models_truncated: false
+      }
+    )
+  })
+
+  it('reports no draft when the builder refuses one', async () => {
+    mocks.createBuildDraft.mockRejectedValueOnce(new Error('Builder unavailable'))
+
+    await handler('comfybuilder:promoteLocalInstance')({}, 'local-1')
+
+    expect(mocks.emitTelemetry).not.toHaveBeenCalledWith(
+      'comfy.desktop.deploy_to_cloud.draft_created',
+      expect.anything()
     )
   })
 
