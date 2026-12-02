@@ -1073,16 +1073,27 @@ describe('Explore Workflows', () => {
     return words.join(' ').replace(/\s+/g, ' ')
   }
 
-  async function openMenu(
-    wrapper: Awaited<ReturnType<typeof mountApps>>,
-    testId: string
-  ): Promise<void> {
-    await userEvent.click(wrapper.get(`[data-testid="${testId}"]`).element)
+  type FilterMenu = 'useCase' | 'runsOn' | 'model'
+
+  async function closeFilters(): Promise<void> {
+    for (let tries = 0; tries < 3 && document.querySelector('[role="menu"]'); tries++) {
+      await userEvent.keyboard('{Escape}')
+      await flushPromises()
+    }
+  }
+
+  async function openFilters(wrapper: Awaited<ReturnType<typeof mountApps>>): Promise<void> {
+    await closeFilters()
+    await userEvent.click(wrapper.get('[data-testid="explore-filters"]').element)
     await flushPromises()
   }
 
-  async function closeMenu(): Promise<void> {
-    await userEvent.keyboard('{Escape}')
+  async function openFilter(
+    wrapper: Awaited<ReturnType<typeof mountApps>>,
+    menu: FilterMenu
+  ): Promise<void> {
+    await openFilters(wrapper)
+    await userEvent.click(onMenu(`explore-filter-${menu}`))
     await flushPromises()
   }
 
@@ -1097,21 +1108,38 @@ describe('Explore Workflows', () => {
     await flushPromises()
   }
 
-  function browseValue(wrapper: Awaited<ReturnType<typeof mountApps>>): string {
-    return wrapper.get('[data-testid="workflow-browse-value"]').text()
+  async function filterValue(
+    wrapper: Awaited<ReturnType<typeof mountApps>>,
+    menu: FilterMenu
+  ): Promise<string> {
+    await openFilters(wrapper)
+    const value = onMenu(`explore-filter-value-${menu}`).textContent?.trim() ?? ''
+    await closeFilters()
+    return value
   }
 
-  it('puts the filters in a row above the cards: a category, Runs on and Model, each with counts', async () => {
+  async function clearFromMenu(wrapper: Awaited<ReturnType<typeof mountApps>>): Promise<void> {
+    await openFilters(wrapper)
+    await pickOnMenu('explore-filters-clear')
+    await closeFilters()
+  }
+
+  function filterCount(wrapper: Awaited<ReturnType<typeof mountApps>>): string | null {
+    const badge = wrapper.find('[data-testid="explore-filters-count"]')
+    return badge.exists() ? badge.text() : null
+  }
+
+  it('keeps the filters in one Filters menu above the cards: Use case, Model and Runs on, each with counts', async () => {
     window.localStorage.clear()
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])
     const wrapper = await mountWorkflows()
 
-    const bar = wrapper.get('[data-testid="workflow-filter-bar"]').element.getBoundingClientRect()
+    const bar = wrapper.get('[data-testid="explore-filters"]').element.getBoundingClientRect()
     const firstCard = wrapper.get('[data-testid="workflows-grid"] > li').element
     expect(bar.bottom).toBeLessThanOrEqual(firstCard.getBoundingClientRect().top)
-    expect(browseValue(wrapper)).toBe('All workflows')
+    expect(await filterValue(wrapper, 'useCase')).toBe('All')
 
-    await openMenu(wrapper, 'workflow-browse-menu')
+    await openFilter(wrapper, 'useCase')
     expect(menuTexts('workflow-browse-')).toEqual([
       'All workflows 3',
       'Product & Ads 1',
@@ -1119,56 +1147,56 @@ describe('Explore Workflows', () => {
       'Video 1'
     ])
     expect(onMenu('workflow-browse-all').getAttribute('aria-checked')).toBe('true')
-    await closeMenu()
+    await closeFilters()
 
-    await openMenu(wrapper, 'workflow-filter-runsOn')
+    await openFilter(wrapper, 'runsOn')
     expect(menuTexts('workflow-filter-runsOn-')).toEqual([
       'This computer (free) 1',
       'Uses credits 1'
     ])
-    await closeMenu()
+    await closeFilters()
 
-    await openMenu(wrapper, 'workflow-filter-model')
+    await openFilter(wrapper, 'model')
     expect(menuTexts('workflow-filter-model-')).toEqual(['Kling 1', 'LTX 1', 'SeedVR 1'])
-    await closeMenu()
+    await closeFilters()
 
-    expect(wrapper.find('[data-testid="explore-clear-filters"]').exists()).toBe(false)
+    expect(filterCount(wrapper)).toBeNull()
     expect(wrapper.find('[data-testid="workflow-browse-column"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
-  it('shows one category at a time, names it on the button, and keeps it for next time', async () => {
+  it('shows one use case at a time, names it in the menu, and keeps it for next time', async () => {
     window.localStorage.clear()
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])
     const wrapper = await mountWorkflows()
 
-    await openMenu(wrapper, 'workflow-browse-menu')
+    await openFilter(wrapper, 'useCase')
     await pickOnMenu('workflow-browse-collection-product-ads')
 
     expect(cardIds(wrapper)).toEqual(['kling-video'])
-    expect(browseValue(wrapper)).toBe('Product & Ads')
-    await openMenu(wrapper, 'workflow-filter-model')
+    expect(await filterValue(wrapper, 'useCase')).toBe('Product & Ads')
+    await openFilter(wrapper, 'model')
     expect(menuTexts('workflow-filter-model-')).toEqual(['Kling 1'])
-    await closeMenu()
+    await closeFilters()
 
-    await openMenu(wrapper, 'workflow-browse-menu')
+    await openFilter(wrapper, 'useCase')
     await pickOnMenu('workflow-browse-video')
     expect(cardIds(wrapper)).toEqual(['ltx-video'])
     wrapper.unmount()
 
     const again = await mountWorkflows()
     expect(cardIds(again)).toEqual(['ltx-video'])
-    expect(browseValue(again)).toBe('Video')
+    expect(await filterValue(again, 'useCase')).toBe('Video')
     again.unmount()
   })
 
-  it('goes back to All when the kept category is no longer in the list', async () => {
+  it('goes back to All when the kept use case is no longer in the list', async () => {
     window.localStorage.setItem('comfy.desktop.explore.workflowBrowse', 'collection:Gone')
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW])
     const wrapper = await mountWorkflows()
 
     expect(cardIds(wrapper)).toEqual(['upscale-workflow', 'ltx-video'])
-    expect(browseValue(wrapper)).toBe('All workflows')
+    expect(await filterValue(wrapper, 'useCase')).toBe('All')
     wrapper.unmount()
   })
 
@@ -1178,44 +1206,41 @@ describe('Explore Workflows', () => {
     const wrapper = await mountWorkflows()
     expect(cardIds(wrapper)).toEqual(['upscale-workflow', 'kling-video', 'ltx-video'])
 
-    await openMenu(wrapper, 'workflow-filter-runsOn')
+    await openFilter(wrapper, 'runsOn')
     await pickOnMenu('workflow-filter-runsOn-credits')
     expect(cardIds(wrapper)).toEqual(['kling-video'])
     expect(onMenu('workflow-filter-runsOn-credits').getAttribute('aria-checked')).toBe('true')
     await pickOnMenu('workflow-filter-runsOn-local')
     expect(cardIds(wrapper)).toEqual(['upscale-workflow', 'kling-video'])
-    await closeMenu()
-    expect(wrapper.get('[data-testid="workflow-filter-runsOn-count"]').text()).toBe('2')
+    await closeFilters()
+    expect(filterCount(wrapper)).toBe('2')
 
-    await openMenu(wrapper, 'workflow-browse-menu')
+    await openFilter(wrapper, 'useCase')
     expect(menuTexts('workflow-browse-')).toContain('Video 0')
-    await closeMenu()
+    await closeFilters()
 
-    await openMenu(wrapper, 'workflow-filter-model')
+    await openFilter(wrapper, 'model')
     await pickOnMenu('workflow-filter-model-kling')
-    await closeMenu()
+    await closeFilters()
     expect(cardIds(wrapper)).toEqual(['kling-video'])
 
-    await wrapper.get('[data-testid="explore-clear-filters"]').trigger('click')
-    await flushPromises()
+    await clearFromMenu(wrapper)
 
     expect(cardIds(wrapper)).toEqual(['upscale-workflow', 'kling-video', 'ltx-video'])
-    expect(wrapper.find('[data-testid="workflow-filter-runsOn-count"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="explore-clear-filters"]').exists()).toBe(false)
+    expect(filterCount(wrapper)).toBeNull()
     wrapper.unmount()
   })
 
-  it('clears a picked category along with the filters', async () => {
+  it('clears a picked use case along with the filters', async () => {
     window.localStorage.clear()
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])
     const wrapper = await mountWorkflows()
-    await openMenu(wrapper, 'workflow-browse-menu')
+    await openFilter(wrapper, 'useCase')
     await pickOnMenu('workflow-browse-video')
 
-    await wrapper.get('[data-testid="explore-clear-filters"]').trigger('click')
-    await flushPromises()
+    await clearFromMenu(wrapper)
 
-    expect(browseValue(wrapper)).toBe('All workflows')
+    expect(await filterValue(wrapper, 'useCase')).toBe('All')
     expect(cardIds(wrapper)).toEqual(['upscale-workflow', 'kling-video', 'ltx-video'])
     wrapper.unmount()
   })
@@ -1225,7 +1250,7 @@ describe('Explore Workflows', () => {
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])
     const wrapper = await mountWorkflows()
 
-    await openMenu(wrapper, 'workflow-filter-runsOn')
+    await openFilter(wrapper, 'runsOn')
     await pickOnMenu('workflow-filter-runsOn-local')
 
     expect(cardIds(wrapper)).toEqual(['upscale-workflow'])
@@ -1237,9 +1262,9 @@ describe('Explore Workflows', () => {
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW])
     const wrapper = await mountWorkflows()
 
-    await openMenu(wrapper, 'workflow-filter-runsOn')
+    await openFilter(wrapper, 'runsOn')
     await pickOnMenu('workflow-filter-runsOn-local')
-    await closeMenu()
+    await closeFilters()
     await wrapper.get('input').setValue('ltx')
     await flushPromises()
 
@@ -1263,10 +1288,10 @@ describe('Explore Workflows', () => {
     )
     const wrapper = await mountWorkflows()
 
-    await openMenu(wrapper, 'workflow-filter-model')
+    await openFilter(wrapper, 'model')
     expect(menuTexts('workflow-filter-model-')).toHaveLength(12)
     await pickOnMenu('workflow-filter-model-modell')
-    await closeMenu()
+    await closeFilters()
 
     expect(cardIds(wrapper)).toEqual(['workflow-11'])
     wrapper.unmount()
@@ -1343,9 +1368,9 @@ describe('Explore Workflows', () => {
     window.localStorage.clear()
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW])
     const wrapper = await mountWorkflows()
-    await openMenu(wrapper, 'workflow-filter-runsOn')
+    await openFilter(wrapper, 'runsOn')
     await pickOnMenu('workflow-filter-runsOn-local')
-    await closeMenu()
+    await closeFilters()
     await flushPromises()
     expect(cardIds(wrapper)).toEqual(['upscale-workflow'])
     const search = wrapper.get('input').element
@@ -1403,7 +1428,7 @@ describe('Explore Workflows', () => {
     const wrapper = await mountWorkflows()
 
     const toolbarBottom = wrapper
-      .get('[data-testid="workflow-filter-bar"]')
+      .get('[data-testid="explore-filters"]')
       .element.getBoundingClientRect().bottom
     const firstCardTop = wrapper
       .get('[data-testid="workflow-card-workflow-0"]')
@@ -1422,8 +1447,7 @@ describe('Explore Workflows', () => {
 
     await userEvent.click(wrapper.get('[data-testid="explore-layout"]').element)
     await userEvent.click(onMenu('explore-size-large'))
-    await userEvent.keyboard('{Escape}')
-    await userEvent.click(wrapper.get('[data-testid="explore-sort"]').element)
+    await userEvent.click(onMenu('explore-sort'))
     onMenu('explore-sort-newest').click()
     await flushPromises()
 
@@ -1436,7 +1460,7 @@ describe('Explore Workflows', () => {
     again.unmount()
   })
 
-  it('shows the sort above the cards without opening a menu, and Popular puts the most used first', async () => {
+  it('keeps the sort with card size in the layout menu, and Popular puts the most used first', async () => {
     window.localStorage.clear()
     const staffPick = catalogWorkflow({
       id: 'staff-pick',
@@ -1452,21 +1476,16 @@ describe('Explore Workflows', () => {
     })
     listCatalogWorkflows.mockResolvedValue([mostUsed, staffPick])
     const wrapper = await mountWorkflows()
-
-    const sortButton = wrapper.get('[data-testid="explore-sort"]')
-    expect(sortButton.isVisible()).toBe(true)
-    expect(sortButton.attributes('aria-label')).toBe('Sort by: Recommended')
-    expect(sortButton.get('[data-testid="explore-sort-value"]').text()).toBe('Recommended')
-    const sortBox = sortButton.element.getBoundingClientRect()
-    const firstCard = wrapper.get('[data-testid="workflows-grid"] > li').element
-    expect(sortBox.bottom).toBeLessThanOrEqual(firstCard.getBoundingClientRect().top)
     expect(cardIds(wrapper)).toEqual(['staff-pick', 'most-used'])
 
-    await userEvent.click(sortButton.element)
+    await userEvent.click(wrapper.get('[data-testid="explore-layout"]').element)
+    expect(onMenu('explore-size').textContent).toContain('Size')
+    expect(onMenu('explore-sort-value').textContent?.trim()).toBe('Recommended')
+    await userEvent.click(onMenu('explore-sort'))
     expect(
-      [...document.body.querySelectorAll('[data-testid^="explore-sort-"]')]
-        .map((item) => item.getAttribute('data-testid'))
-        .filter((id) => id !== 'explore-sort-value')
+      [
+        ...document.body.querySelectorAll('[data-testid^="explore-sort-"][role="menuitemradio"]')
+      ].map((item) => item.getAttribute('data-testid'))
     ).toEqual([
       'explore-sort-recommended',
       'explore-sort-popular',
@@ -1479,21 +1498,9 @@ describe('Explore Workflows', () => {
     await flushPromises()
 
     expect(cardIds(wrapper)).toEqual(['most-used', 'staff-pick'])
-    expect(sortButton.get('[data-testid="explore-sort-value"]').text()).toBe('Popular')
-    expect(sortButton.attributes('aria-label')).toBe('Sort by: Popular')
-    wrapper.unmount()
-  })
-
-  it('keeps only card size in the layout menu, with no second sort there', async () => {
-    window.localStorage.clear()
-    listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW])
-    const wrapper = await mountWorkflows()
-
+    await closeFilters()
     await userEvent.click(wrapper.get('[data-testid="explore-layout"]').element)
-
-    expect(onMenu('explore-size').textContent).toContain('Size')
-    expect(document.body.querySelectorAll('[data-testid="explore-sort"]')).toHaveLength(1)
-    expect(document.body.querySelector('[data-testid="explore-sort-popular"]')).toBeNull()
+    expect(onMenu('explore-sort-value').textContent?.trim()).toBe('Popular')
     wrapper.unmount()
   })
 

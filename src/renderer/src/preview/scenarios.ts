@@ -368,9 +368,10 @@ const ALL_SCENARIOS: PreviewScenario[] = [
     seed: exploreSeed,
     arrange: async (stage) => {
       await openExploreWorkflows(stage)
-      await stage.click('[data-testid="workflow-browse-menu"]')
+      await stage.click('[data-testid="explore-filters"]')
+      await stage.click('[data-testid="explore-filter-useCase"]')
       await stage.click('[data-testid="workflow-browse-video"]')
-      await stage.click('[data-testid="workflow-filter-runsOn"]')
+      await stage.click('[data-testid="explore-filter-runsOn"]')
       await stage.click('[data-testid="workflow-filter-runsOn-local"]')
     }
   },
