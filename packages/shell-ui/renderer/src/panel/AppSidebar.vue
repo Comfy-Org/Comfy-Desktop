@@ -281,13 +281,6 @@ function noteFocusOut(event: FocusEvent): void {
 
 onBeforeUnmount(() => (sidebarFocused.value = false))
 
-const runtimeVersion = ref('')
-const runtimeHost = window.api as typeof window.api & { getElectronVersion?: () => Promise<string> }
-
-async function showRuntimeVersion(): Promise<void> {
-  runtimeVersion.value = (await runtimeHost.getElectronVersion?.()) ?? ''
-}
-
 function openSettings(): void {
   emitTelemetryAction('comfy.desktop.sidebar.settings_opened', { from_page: activePage })
   window.api.openGlobalSettings()
@@ -609,15 +602,6 @@ function openSettings(): void {
     </nav>
 
     <div class="mt-2 flex w-full shrink-0 flex-col gap-1">
-      <Button
-        v-if="runtimeHost.getElectronVersion"
-        variant="muted-textonly"
-        :aria-label="t('sidebar.runtimeVersion')"
-        @click="showRuntimeVersion"
-      >
-        <Laptop :size="15" aria-hidden="true" />
-        <span v-if="!collapsed">{{ runtimeVersion || t('sidebar.runtimeVersion') }}</span>
-      </Button>
       <SidebarDesktopUpdate :collapsed="collapsed" />
       <Tooltip
         :text="collapsed ? t('fileMenu.globalSettings') : undefined"
