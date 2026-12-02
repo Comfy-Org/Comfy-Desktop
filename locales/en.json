@@ -380,9 +380,12 @@
     },
     "note": {
       "freeCredits": "New accounts get free credits.",
-      "offline": "Comfy Cloud needs a connection.",
-      "downloadFiles": "Downloads {count} file and opens it in {name}. Models can finish after it opens. | Downloads {count} files and opens it in {name}. Models can finish after it opens.",
-      "downloadBytes": "Downloads {size} and opens it in {name}. Models can finish after it opens."
+      "offline": "Comfy Cloud needs a connection."
+    },
+    "tooltip": {
+      "openWithoutFiles": "You can't run it until you add the missing files.",
+      "downloadBytes": "Downloads {size}, then opens in {name}.",
+      "downloadFiles": "Downloads {count} file, then opens in {name}. | Downloads {count} files, then opens in {name}."
     },
     "detail": {
       "author": "Author",

@@ -380,9 +380,12 @@
     },
     "note": {
       "freeCredits": "新账号可获得免费积分。",
-      "offline": "Comfy Cloud 需要网络连接。",
-      "downloadFiles": "下载 {count} 个文件并在 {name} 中打开。模型可能在打开后才下载完。 | 下载 {count} 个文件并在 {name} 中打开。模型可能在打开后才下载完。",
-      "downloadBytes": "下载 {size} 并在 {name} 中打开。模型可能在打开后才下载完。"
+      "offline": "Comfy Cloud 需要网络连接。"
+    },
+    "tooltip": {
+      "openWithoutFiles": "添加缺失的文件后才能运行。",
+      "downloadBytes": "下载 {size}，然后在 {name} 中打开。",
+      "downloadFiles": "下载 {count} 个文件，然后在 {name} 中打开。 | 下载 {count} 个文件，然后在 {name} 中打开。"
     },
     "detail": {
       "author": "作者",

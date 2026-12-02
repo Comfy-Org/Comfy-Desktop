@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { userEvent } from 'vitest/browser'
 import type { ElectronApi } from '../../../types/ipc'
 import { useAuthStore } from '../stores/authStore'
 import { useSessionStore } from '../stores/sessionStore'
@@ -266,9 +267,7 @@ describe('opening a catalog workflow', () => {
       '2 models · 2 input files · 34.0 GB'
     )
     expect(dialog.get('[data-testid="workflow-needs-state"]').text()).toBe('Needs download')
-    expect(dialog.get('[data-testid="catalog-workflow-note"]').text()).toBe(
-      'Downloads 2 MB and opens it in Video Lab. Models can finish after it opens.'
-    )
+    expect(dialog.find('[data-testid="catalog-workflow-note"]').exists()).toBe(false)
     expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain(
       'Download and open'
     )
@@ -311,12 +310,24 @@ describe('opening a catalog workflow', () => {
     expect(skip.text()).toBe('Opening…')
     const action = dialog.get('[data-testid="catalog-workflow-action"]')
     expect(action.text()).toContain('Download and open')
-    expect(dialog.get('[data-testid="catalog-workflow-note"]').isVisible()).toBe(false)
     expect(action.attributes('disabled')).toBeDefined()
 
     finish({ opened: true })
     await flushPromises()
     expect(dialog.emitted('close')).toEqual([[]])
+  })
+
+  it('says on hover that a workflow opened without its files cannot run, and how much the other button downloads and where', async () => {
+    const dialog = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+    const tooltip = () => document.querySelector('.tooltip-bubble')?.textContent ?? ''
+
+    await userEvent.hover(dialog.get('[data-testid="catalog-workflow-open-without-files"]').element)
+    await expect.poll(tooltip).toContain("You can't run it until you add the missing files.")
+
+    await userEvent.hover(dialog.get('[data-testid="catalog-workflow-action"]').element)
+    await expect.poll(tooltip).toContain('Downloads 34.0 GB, then opens in Flux Sandbox.')
+    dialog.unmount()
   })
 
   it('offers opening without downloading only when the chosen build lacks files', async () => {

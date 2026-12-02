@@ -22,6 +22,7 @@ import MenuRadioItem from '@comfyorg/design-system/menu/MenuRadioItem'
 import Skeleton from '@comfyorg/design-system/skeleton/Skeleton'
 import DesktopDialogSurface from '../components/ui/DesktopDialogSurface.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
+import Tooltip from '../components/ui/Tooltip.vue'
 import type { LocalBuildVersions } from '../../../shared/catalogWorkflowCompatibility'
 import { productLink } from '../../../shared/productLink'
 import { useDialogs } from '../composables/useDialogs'
@@ -235,20 +236,23 @@ const skipDownloadChoice = computed(() => {
   return choice?.where === 'local' && choice.state === 'missing' ? choice : null
 })
 
+const downloadTooltip = computed(() => {
+  const choice = skipDownloadChoice.value
+  if (!choice) return undefined
+  const count = missingFiles(choice).length
+  return missingBytes.value === null
+    ? t('workflowLaunch.tooltip.downloadFiles', { count, name: choice.build.name }, count)
+    : t('workflowLaunch.tooltip.downloadBytes', {
+        size: formatBytes(missingBytes.value),
+        name: choice.build.name
+      })
+})
+
 const note = computed(() => {
   const choice = selected.value
   if (!choice) return t('workflowLaunch.noTarget')
   if (choice.state === 'signed-out') return t('workflowLaunch.note.freeCredits')
   if (choice.state === 'offline') return t('workflowLaunch.note.offline')
-  if (choice.state === 'missing') {
-    const count = missingFiles(choice).length
-    return missingBytes.value === null
-      ? t('workflowLaunch.note.downloadFiles', { count, name: choice.build.name }, count)
-      : t('workflowLaunch.note.downloadBytes', {
-          size: formatBytes(missingBytes.value),
-          name: choice.build.name
-        })
-  }
   return ''
 })
 
@@ -794,44 +798,52 @@ onMounted(async () => {
           >
             {{ error }}
           </p>
-          <Button
-            v-if="skipDownloadChoice"
-            variant="secondary"
-            size="unset"
-            class="h-9 w-full rounded-[10px] text-[13px]"
-            :disabled="pending"
-            data-testid="catalog-workflow-open-without-files"
-            @click="launch(skipDownloadChoice, false)"
-          >
-            {{
-              openingWithoutFiles
-                ? t('workflowLaunch.opening')
-                : t('workflowLaunch.action.openWithoutFiles')
-            }}
-          </Button>
           <p
-            v-if="note"
-            class="m-0 mt-1 text-[12px]/[17px] text-muted-foreground"
-            :class="{ invisible: openingWithoutFiles }"
+            v-else-if="note"
+            class="m-0 text-[12px]/[17px] text-muted-foreground"
             data-testid="catalog-workflow-note"
           >
             {{ note }}
           </p>
-          <button
-            type="button"
-            class="flex h-9 w-full items-center justify-center gap-2 rounded-[10px] border-0 bg-[rgb(240_240_240)] text-[13px] font-medium text-[rgb(20_20_20)] outline-none hover:bg-white focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:bg-[rgb(120_120_120)] disabled:text-[rgb(40_40_40)]"
-            :disabled="action.disabled || pending"
-            data-testid="catalog-workflow-action"
-            @click="action.run()"
+          <Tooltip
+            v-if="skipDownloadChoice"
+            class="w-full"
+            side="left"
+            :delay-ms="0"
+            :text="t('workflowLaunch.tooltip.openWithoutFiles')"
           >
-            {{ pending && !openingWithoutFiles ? t('workflowLaunch.opening') : action.label }}
-            <kbd
-              v-if="!pending && !action.disabled"
-              class="rounded-[5px] bg-[rgb(217_217_217)] px-1 font-[inherit] text-[11px]/4 text-[rgb(60_60_60)]"
-              aria-hidden="true"
-              >↵</kbd
+            <Button
+              variant="secondary"
+              size="unset"
+              class="h-9 w-full rounded-[10px] text-[13px]"
+              :disabled="pending"
+              data-testid="catalog-workflow-open-without-files"
+              @click="launch(skipDownloadChoice, false)"
             >
-          </button>
+              {{
+                openingWithoutFiles
+                  ? t('workflowLaunch.opening')
+                  : t('workflowLaunch.action.openWithoutFiles')
+              }}
+            </Button>
+          </Tooltip>
+          <Tooltip class="w-full" side="left" :delay-ms="0" :text="downloadTooltip">
+            <button
+              type="button"
+              class="flex h-9 w-full items-center justify-center gap-2 rounded-[10px] border-0 bg-[rgb(240_240_240)] text-[13px] font-medium text-[rgb(20_20_20)] outline-none hover:bg-white focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:bg-[rgb(120_120_120)] disabled:text-[rgb(40_40_40)]"
+              :disabled="action.disabled || pending"
+              data-testid="catalog-workflow-action"
+              @click="action.run()"
+            >
+              {{ pending && !openingWithoutFiles ? t('workflowLaunch.opening') : action.label }}
+              <kbd
+                v-if="!pending && !action.disabled"
+                class="rounded-[5px] bg-[rgb(217_217_217)] px-1 font-[inherit] text-[11px]/4 text-[rgb(60_60_60)]"
+                aria-hidden="true"
+                >↵</kbd
+              >
+            </button>
+          </Tooltip>
         </footer>
       </aside>
     </div>
