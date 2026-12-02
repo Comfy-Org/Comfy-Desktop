@@ -1334,6 +1334,7 @@ defineExpose({
                         :snapshot="globalSettingsSnapshot"
                         :sections="visibleSections"
                         :field-error-messages="fieldErrorMessages"
+                        :remote="installation?.sourceCategory === 'remote'"
                         @update-field="updateField"
                       />
                       <template v-else>

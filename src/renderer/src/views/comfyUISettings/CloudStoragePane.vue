@@ -13,10 +13,12 @@ interface Props {
   snapshot: StorageSnapshot
   sections: DetailSection[]
   fieldErrorMessages?: Map<string, string>
+  remote?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  fieldErrorMessages: () => new Map<string, string>()
+  fieldErrorMessages: () => new Map<string, string>(),
+  remote: false
 })
 
 const emit = defineEmits<{
@@ -159,7 +161,11 @@ function handleManageSharedDirs(): void {
           class="m-0 px-3 py-[7px] text-[13px] leading-[18px] text-text-muted"
           data-testid="cloud-storage-outputs-stay"
         >
-          {{ t('comfyUISettings.cloudOutputsStay') }}
+          {{
+            props.remote
+              ? t('comfyUISettings.remoteOutputsStay')
+              : t('comfyUISettings.cloudOutputsStay')
+          }}
         </p>
       </div>
     </GlobalSettingsMicroSection>

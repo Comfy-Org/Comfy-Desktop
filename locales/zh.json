@@ -649,6 +649,7 @@
     "useSharedInput": "使用共享输入",
     "useSharedOutput": "使用共享输出",
     "cloudOutputsStay": "输出保留在 Comfy Cloud 上。",
+    "remoteOutputsStay": "输出保留在远程服务器上。",
     "browserCacheHint": "与其他构建共享 Cookie 和本地存储，或单独保留。"
   },
   "comfyLifecycle": {
