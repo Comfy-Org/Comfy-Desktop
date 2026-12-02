@@ -967,7 +967,7 @@ const flow5: Track = {
       'Home, returning',
       'Returning users see a compact Recently used under the search, then Workflows and Apps.',
       '109:35',
-      { q: '&view=overview&homeUser=returning' },
+      { q: '&view=overview&homeUser=returning&m=8.7' },
       [
         [re('^Welcome'), 'Welcome back, with the search.'],
         [label('Recently used', ROW('recents')), 'Recently used: one click reopens a workflow.'],
@@ -998,7 +998,7 @@ const flow5: Track = {
       'My workflows',
       'Library › My workflows: every saved workflow, wherever it lives.',
       '109:82',
-      { q: '&view=workflows' },
+      { q: '&view=workflows&m=8.7' },
       [
         [button('Everywhere'), 'Everywhere ▾: This computer or Comfy Cloud, with counts.'],
         [button('Image'), 'Type tabs: All, Image, Video.'],
@@ -1035,7 +1035,7 @@ const flow5: Track = {
       'My assets',
       'Every output of a build, by type. Same cards as the app; “No preview” when a file has none.',
       '109:159',
-      { q: '&view=assets' },
+      { q: '&view=assets&m=8.7' },
       [
         [button('Video Lab'), 'Build ▾ (Video Lab), the compact build menu.'],
         [button('Images'), 'Type tabs: All, Images, Videos, 3D, Audio.'],
@@ -1073,7 +1073,7 @@ const flow5: Track = {
       'My builds',
       'Library › My builds: every build on this computer and in the cloud, with its state.',
       '109:243',
-      { q: '&view=environments' },
+      { q: '&view=environments&m=8.7' },
       [
         [button('New build'), 'New build (split, tonal).'],
         [button('This computer'), 'Tabs: All, This computer, Cloud.'],
@@ -1214,7 +1214,7 @@ const edge: Track = {
       trigger: 'No connection on Workflows',
       can: 'Tries again, or goes to My workflows: local workflows still open.',
       back: 'flow3/explore',
-      state: { q: '&net=offline&view=explore.workflows' },
+      state: { q: '&net=offline&view=explore.workflows&m=8.7' },
       callouts: [
         [
           re('^Can.t load workflows'),
@@ -1248,7 +1248,7 @@ const edge: Track = {
       trigger: 'Opens terraces-i2v-cloud with no connection',
       can: 'Tries again once online, or opens a workflow saved on this computer.',
       back: 'flow5/workflows',
-      state: { q: '&edge=e16', do: [{ until: re('needs a connection') }] },
+      state: { q: '&edge=e16&m=8.7', do: [{ until: re('needs a connection') }] },
       callouts: [
         [re('needs a connection'), '“Comfy Cloud needs a connection.”'],
         [button('Try again'), 'Try again.'],
@@ -1264,7 +1264,7 @@ const edge: Track = {
       trigger: 'My workflows can’t load the Cloud list',
       can: 'Tries again; workflows on this computer still open from their build.',
       back: 'flow5/workflows',
-      state: { q: '&pageState=error&view=workflows' },
+      state: { q: '&pageState=error&view=workflows&m=8.7' },
       callouts: [
         [re('reach Comfy Cloud$'), '“Can’t reach Comfy Cloud”: Cloud workflows are out of reach.'],
         [button('Try again'), 'Try again.']
@@ -1752,7 +1752,7 @@ const edge: Track = {
       trigger: 'Opens krea-street from My workflows',
       can: 'Downloads it from the notice or Issues; Run unlocks after.',
       back: 'flow3/issues',
-      state: { q: '&edge=e13', do: [{ until: button('See issues'), timeout: 20000 }] },
+      state: { q: '&edge=e13&m=8.7', do: [{ until: button('See issues'), timeout: 20000 }] },
       callouts: [
         [re('models? missing ·'), '“1 model missing · 11.9 GB”, with See issues and Download.'],
         [re('Missing model$'), 'The node that needs it.'],
@@ -1768,7 +1768,7 @@ const edge: Track = {
       trigger: 'Opens hero-shot-v4; its build is gone',
       can: 'Picks another build and opens it there.',
       back: 'flow5/reopened',
-      state: { q: '&edge=e14', do: [{ until: re('^Open (hero-shot-v4) on') }] },
+      state: { q: '&edge=e14&m=8.7', do: [{ until: re('^Open (hero-shot-v4) on') }] },
       callouts: [
         [re('^Open (hero-shot-v4) on'), '“Open hero-shot-v4 on”: pick another build.'],
         [re('no longer on this computer'), 'Why: the build it was saved in is gone.'],
@@ -1784,7 +1784,7 @@ const edge: Track = {
       trigger: 'Opens hero-shot-v4 on an older build',
       can: 'Updates the build, or opens it on another one.',
       back: 'flow5/reopened',
-      state: { q: '&edge=e15', do: [{ until: re('needs a newer ComfyUI') }] },
+      state: { q: '&edge=e15&m=8.7', do: [{ until: re('needs a newer ComfyUI') }] },
       callouts: [
         [
           re('needs a newer ComfyUI'),
@@ -1937,7 +1937,7 @@ const home: Track = {
       'Returning user',
       'The same rows, with a compact Recently used first. One click reopens a workflow.',
       '116:116',
-      { q: '&view=overview&homeUser=returning' },
+      { q: '&view=overview&homeUser=returning&m=8.7' },
       [
         [re('^Welcome'), '“Welcome back, Pablo.”'],
         [
@@ -2202,7 +2202,7 @@ const inspectTrack: Track = {
       'The same on any part: a Home row, the sidebar, a card, a menu.',
       '125:138',
       {
-        q: '&view=overview&homeUser=returning',
+        q: '&view=overview&homeUser=returning&m=8.7',
         do: [
           { run: 'inspectOn' },
           { wait: 300 },

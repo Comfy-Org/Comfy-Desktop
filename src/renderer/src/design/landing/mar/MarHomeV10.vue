@@ -55,7 +55,7 @@ import {
   recentInstances
 } from '../useProto'
 import type { ProtoInstance } from '../mock'
-import { can } from '../milestones'
+import { can, hidesRecents } from '../milestones'
 import { shownName } from '../account'
 import { TEMPLATES, thumb } from '../mock'
 import { mock } from './assets/mock'
@@ -196,42 +196,44 @@ type Recent = {
   open: () => void
 }
 const recent = computed<Recent[]>(() =>
-  [
-    ...allWorkflows.value.map((w): Recent => {
-      const env = w.envId ? instanceById(w.envId) : undefined
-      return {
-        id: w.id,
-        // The workflow's own picture, the one it has everywhere.
-        src: thumb(w.thumbId),
-        output: lastOutput(w),
-        title: w.name.replace(/\.json$/, ''),
-        meta: env?.name ?? '',
-        when: w.modified,
-        age: w.age,
-        open: () =>
-          can.value.library
-            ? openOwnWorkflow(w)
-            : can.value.onboarding && env
-              ? openInNewTab(env, w.name.replace(/\.json$/, ''))
-              : openDetail('workflow', w.id)
-      }
-    }),
-    // With the own workflows (Recents & Assets), the apps used lately mix in.
-    ...(can.value.workflows && !can.value.onboarding && !firstTime.value
-      ? USED_APPS.map(({ x, age, when }): Recent => ({
-          id: `app-${x.app}`,
-          src: x.after,
-          title: x.label,
-          meta: 'App',
-          when,
-          age,
-          app: true,
-          open: () => runExample(x)
-        }))
-      : [])
-  ]
-    .sort((a, b) => a.age - b.age)
-    .slice(0, 8)
+  hidesRecents.value
+    ? []
+    : [
+        ...allWorkflows.value.map((w): Recent => {
+          const env = w.envId ? instanceById(w.envId) : undefined
+          return {
+            id: w.id,
+            // The workflow's own picture, the one it has everywhere.
+            src: thumb(w.thumbId),
+            output: lastOutput(w),
+            title: w.name.replace(/\.json$/, ''),
+            meta: env?.name ?? '',
+            when: w.modified,
+            age: w.age,
+            open: () =>
+              can.value.library
+                ? openOwnWorkflow(w)
+                : can.value.onboarding && env
+                  ? openInNewTab(env, w.name.replace(/\.json$/, ''))
+                  : openDetail('workflow', w.id)
+          }
+        }),
+        // With the own workflows (Recents & Assets), the apps used lately mix in.
+        ...(can.value.workflows && !can.value.onboarding && !firstTime.value
+          ? USED_APPS.map(({ x, age, when }): Recent => ({
+              id: `app-${x.app}`,
+              src: x.after,
+              title: x.label,
+              meta: 'App',
+              when,
+              age,
+              app: true,
+              open: () => runExample(x)
+            }))
+          : [])
+      ]
+        .sort((a, b) => a.age - b.age)
+        .slice(0, 8)
 )
 const recentsFirst = computed(() => can.value.exploreApps)
 const homeEl = ref<HTMLElement>()

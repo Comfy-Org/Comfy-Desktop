@@ -5,7 +5,8 @@ import WorkflowCover from '../brand/WorkflowCover.vue'
 import CategoryChip from '../CategoryChip.vue'
 import MarSeg from '../pages/MarSeg.vue'
 import CreateBackdrop from './CreateBackdrop.vue'
-import { allWorkflows, type ProjectWorkflow } from '../../gallery'
+import type { ProjectWorkflow } from '../../gallery'
+import { recentWorkflows } from './ownRecents'
 import { activeInstance, instanceById } from '../../useProto'
 import { thumb } from '../../mock'
 import { NODE_TYPES, type NodeKind } from '../graph/canvasData'
@@ -43,7 +44,7 @@ const shelf = ref(SHELVES[0]!.id)
 const shelfOptions = SHELVES.map((s) => ({ value: s.id, label: s.label }))
 
 const q = computed(() => query.value.trim().toLowerCase())
-const workflows = computed(() => [...allWorkflows.value].sort((a, b) => a.age - b.age))
+const workflows = computed(() => [...recentWorkflows.value].sort((a, b) => a.age - b.age))
 const matches = (text: string): boolean => text.toLowerCase().includes(q.value)
 
 const starters = computed(() =>

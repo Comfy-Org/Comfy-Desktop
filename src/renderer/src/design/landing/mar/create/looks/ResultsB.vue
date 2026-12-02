@@ -2,7 +2,8 @@
 import { computed, nextTick, ref, watch, type Component } from 'vue'
 import { CornerDownLeft, Plus, Search } from 'lucide-vue-next'
 import WorkflowCover from '../../brand/WorkflowCover.vue'
-import { allWorkflows, type ProjectWorkflow } from '../../../gallery'
+import type { ProjectWorkflow } from '../../../gallery'
+import { recentWorkflows } from '../ownRecents'
 import { activeInstance } from '../../../useProto'
 import { can } from '../../../milestones'
 import { NODE_TYPES, type NodeKind } from '../../graph/canvasData'
@@ -30,7 +31,7 @@ const sections = computed<{ title: string; hits: Hit[] }[]>(() =>
   [
     {
       title: 'Your workflows',
-      hits: (can.value.catalogPages ? [] : [...allWorkflows.value])
+      hits: (can.value.catalogPages ? [] : [...recentWorkflows.value])
         .sort((a, b) => a.age - b.age)
         .filter((w) => matches(w.name))
         .slice(0, 5)
@@ -41,13 +42,11 @@ const sections = computed<{ title: string; hits: Hit[] }[]>(() =>
       hits: (searchStarters(q.value, 6).length
         ? searchStarters(q.value, 6)
         : quickPicks(q.value, 6)
-      ).map(
-        (starter): Hit => ({
-          id: `t:${starter.id}`,
-          type: 'template',
-          starter
-        })
-      )
+      ).map((starter): Hit => ({
+        id: `t:${starter.id}`,
+        type: 'template',
+        starter
+      }))
     },
     {
       title: 'Nodes',

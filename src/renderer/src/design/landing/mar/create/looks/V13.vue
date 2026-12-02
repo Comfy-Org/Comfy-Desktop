@@ -2,7 +2,8 @@
 import { computed, ref, watch } from 'vue'
 import { Plus } from 'lucide-vue-next'
 import WorkflowCover from '../../brand/WorkflowCover.vue'
-import { allWorkflows, type ProjectWorkflow } from '../../../gallery'
+import type { ProjectWorkflow } from '../../../gallery'
+import { recentWorkflows } from '../ownRecents'
 import { activeInstance } from '../../../useProto'
 import { thumb } from '../../../mock'
 import { MOCK } from '../../assets/mock'
@@ -53,7 +54,7 @@ const composer = ref<InstanceType<typeof CreateComposer>>()
 const flow = useCreateAgent()
 
 const q = computed(() => query.value.trim().toLowerCase())
-const workflows = computed(() => [...allWorkflows.value].sort((a, b) => a.age - b.age))
+const workflows = computed(() => [...recentWorkflows.value].sort((a, b) => a.age - b.age))
 const tpl = (starter: Starter): Item => ({ id: `t:${starter.id}`, type: 'template', starter })
 const wf = (workflow: ProjectWorkflow): Item => ({
   id: `w:${workflow.id}`,

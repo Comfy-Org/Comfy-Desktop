@@ -32,7 +32,7 @@ import {
   type Page
 } from '../../useProto'
 import { look } from '../../look'
-import { can } from '../../milestones'
+import { can, hidesRecents } from '../../milestones'
 import { newProject, projects } from '../pages/projectsStore'
 import { retry, shownState } from '../pages/pageState'
 import MarEmpty from '../pages/MarEmpty.vue'
@@ -95,7 +95,7 @@ const BASE_SCOPES: { value: Scope; label: string }[] = [
   { value: 'assets', label: 'Assets' }
 ]
 const SCOPES = computed(() =>
-  BASE_SCOPES.map((x) =>
+  BASE_SCOPES.filter((x) => x.value !== 'workflows' || !hidesRecents.value).map((x) =>
     can.value.library ? { ...x, label: LIBRARY_SCOPE_LABELS[x.value] ?? x.label } : x
   )
 )
@@ -162,7 +162,7 @@ const templates = computed(() =>
 )
 
 const workflows = computed<Item[]>(() =>
-  WORKFLOWS.map((w) => {
+  (hidesRecents.value ? [] : WORKFLOWS).map((w) => {
     const name = w.name.replace(/\.json$/, '')
     const on = instanceById(w.instanceId)
     return {

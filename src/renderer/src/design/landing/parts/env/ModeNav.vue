@@ -45,7 +45,7 @@ import {
 import { envStatus } from './env'
 import { stateOf } from '../../mar/build/buildFacts'
 import { uninstalled } from '../../mar/build/homeRun'
-import { can } from '../../milestones'
+import { can, hidesRecents } from '../../milestones'
 import { search } from '../../mar/search/search'
 import { openPageMenu } from '../../mar/shell/pageMenu'
 import { marNav, marPanelsOn } from '../../mar/shell/marShell'
@@ -67,6 +67,7 @@ interface Item {
   /** Group heading shown above the first item of a group. */
   section?: string
 }
+const librarySection = computed(() => (yourWorkSidebar.value ? 'My work' : 'Library'))
 const NAV = computed<Record<Mode, Item[]>>(() => ({
   agent: [],
   // Home from Milestone 4, Explore from 3 (4.7), Learn from 6; the builds follow in
@@ -108,7 +109,7 @@ const NAV = computed<Record<Mode, Item[]>>(() => ({
       : []),
     ...(can.value.projects
       ? [
-          ...(can.value.release
+          ...(can.value.release || hidesRecents.value
             ? []
             : [
                 {
@@ -116,7 +117,7 @@ const NAV = computed<Record<Mode, Item[]>>(() => ({
                   label: can.value.library && myLabels.value ? 'My workflows' : 'Workflows',
                   icon: Workflow,
                   ...(can.value.library
-                    ? { section: yourWorkSidebar.value ? 'My work' : 'Library' }
+                    ? { section: librarySection.value }
                     : can.value.onboarding
                       ? {}
                       : { section: 'Libraries' })
@@ -129,7 +130,8 @@ const NAV = computed<Record<Mode, Item[]>>(() => ({
           {
             page: 'assets' as Page,
             label: can.value.library && myLabels.value ? 'My assets' : 'Assets',
-            icon: ComfyAssets
+            icon: ComfyAssets,
+            ...(hidesRecents.value ? { section: librarySection.value } : {})
           },
           ...((can.value.library && !buildsInFoot.value) ||
           (!can.value.library &&

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import RecentList, { type RecentListRow } from '../../RecentList.vue'
-import { allWorkflows, type ProjectWorkflow } from '../../../gallery'
+import type { ProjectWorkflow } from '../../../gallery'
+import { recentWorkflows } from '../ownRecents'
 import { go } from '../../../useProto'
 import { openCatalog } from '../../explore/catalogNav'
 import { can } from '../../../milestones'
@@ -103,7 +104,7 @@ const overCanvas = computed(() => can.value.library && createInTab.value)
 const templatesLabel = computed(() => (can.value.library ? 'Workflow templates' : 'Templates'))
 
 const recents = computed<RecentRow[]>(() =>
-  (can.value.catalogPages ? [] : [...allWorkflows.value])
+  (can.value.catalogPages ? [] : [...recentWorkflows.value])
     .sort((a, b) => a.age - b.age)
     .slice(0, RECENTS)
     .map((workflow) => ({

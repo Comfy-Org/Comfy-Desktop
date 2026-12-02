@@ -1,4 +1,4 @@
-import { can } from '../../milestones'
+import { can, hidesRecents } from '../../milestones'
 import { proto } from '../../useProto'
 import { ENTRIES, isAvailable, isChanged, type TunerEntry } from '../tuner/catalog'
 import { inVersion } from '../tuner/scope'
@@ -161,9 +161,15 @@ function cantRunRows(id: string): CaseRow[] {
   return list.map(cantRunRow)
 }
 
+const caseApplies = (r: CaseRef): boolean => !(r.kind === 'edge' && r.recents && hidesRecents.value)
+
 export function caseRows(refs: readonly CaseRef[]): CaseRow[] {
-  return refs.flatMap((r) => (r.kind === 'edge' ? edgeRows(r.id) : cantRunRows(r.id)))
+  return refs
+    .filter(caseApplies)
+    .flatMap((r) => (r.kind === 'edge' ? edgeRows(r.id) : cantRunRows(r.id)))
 }
+
+const NO_OPTIONS: PartOptions = { design: [], state: [], cases: [], count: 0 }
 
 export interface PartOptions {
   design: OptionRow[]
@@ -173,6 +179,7 @@ export interface PartOptions {
 }
 
 export function optionsFor(part: InspectPart): PartOptions {
+  if (part.recents && hidesRecents.value) return NO_OPTIONS
   const design = [
     ...(part.homeRow ? homeRowOptions(part.homeRow) : []),
     ...(part.design ?? []).flatMap((k) => rowFor(k, 'design', true) ?? [])

@@ -34,9 +34,13 @@ export function readTourLink(
 
 export const TOUR_KEYS = ['flows', 'flowStep'] as const
 
+const DEFAULT_TOUR_MILESTONE = '8.6'
+const MILESTONE_IN_QUERY = /&m=([\d.]+)/
+
 export function stepQuery(track: string, step: number, q: string, theme: string): string {
-  const base = `share=1&m=8.6&theme=${theme}&tour=off`
-  return `${base}${q}&flows=${track}&flowStep=${step + 1}`
+  const m = MILESTONE_IN_QUERY.exec(q)?.[1] ?? DEFAULT_TOUR_MILESTONE
+  const base = `share=1&m=${m}&theme=${theme}&tour=off`
+  return `${base}${q.replace(MILESTONE_IN_QUERY, '')}&flows=${track}&flowStep=${step + 1}`
 }
 
 export function withoutTourKeys(search: string): string {

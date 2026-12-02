@@ -22,7 +22,7 @@ import { folderPicker } from './assets/folderPicker'
 import { ratingStyle } from './assets/ratingStyle'
 import { viewerOnScreen, viewerShortcut } from './assets/viewerShortcut'
 import { fullAssets } from './graph/fullAssets'
-import { can } from '../milestones'
+import { can, hidesRecents } from '../milestones'
 import { appsStage } from './apps/appsStage'
 import { appExamplesAt, appPage } from './apps/appPage'
 import { creditsState } from './credits'
@@ -169,6 +169,7 @@ export const when = {
   recentsCover: computed(
     () =>
       !can.value.catalogPages &&
+      !hidesRecents.value &&
       ((onHome.value && can.value.onboarding) || (createScreen.open && createLook.id === 'V15'))
   ),
   homeTour: computed(() => onHome.value && can.value.onboarding),

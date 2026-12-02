@@ -47,6 +47,7 @@ export const MILESTONES = [
   { value: '8.3', label: 'M1 · v1.2.0 (Nov 20)' },
   { value: '8.4', label: 'M2 · v1.2.3 (Nov 30)' },
   { value: '8.6', label: 'M3 · Next (Dec 7)' },
+  { value: '8.7', label: 'M4 · Recents' },
   { value: '10', label: 'Future vision' }
 ]
 
@@ -87,11 +88,13 @@ watch(
 )
 
 const FIRST_LAUNCH = (m: number): boolean => m === 8.3
-const ONBOARDING = (m: number): boolean => FIRST_LAUNCH(m) || m === 8.4 || m === 8.5 || m === 8.6
+const M4 = (m: number): boolean => m === 8.7
+const ONBOARDING = (m: number): boolean =>
+  FIRST_LAUNCH(m) || m === 8.4 || m === 8.5 || m === 8.6 || M4(m)
 const RELEASE = (m: number): boolean => FIRST_LAUNCH(m) || m === 8.4
-const LIBRARY = (m: number): boolean => m === 8.6
+const LIBRARY = (m: number): boolean => m === 8.6 || M4(m)
 const FUTURE_VISION = (m: number): boolean => m === 10
-const APP_ASSETS = (m: number): boolean => m === 8.4 || m === 8.6
+const APP_ASSETS = (m: number): boolean => m === 8.4 || m === 8.6 || M4(m)
 
 /** What the current milestone has. */
 export const can = computed(() => {
@@ -107,6 +110,7 @@ export const can = computed(() => {
     exploreApps: m >= 4.5,
     /** The person's own workflows: the library and Recently used. */
     workflows: m >= 5,
+    recents: M4(m) || FUTURE_VISION(m),
     /** Explore (Milestone 3), with the Hub's apps and workflows; Learn two after. */
     explore: m >= 4.7,
     /** A build's page: About and Update as one Overview tab, then Assets & Models. */
@@ -135,6 +139,8 @@ export const can = computed(() => {
     assetsExtras: !APP_ASSETS(m)
   }
 })
+
+export const hidesRecents = computed(() => can.value.library && !can.value.recents)
 
 /** Where the launcher lands: Home once there is one, else All builds. */
 export function landingPage(): Page {

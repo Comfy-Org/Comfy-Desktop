@@ -3,7 +3,8 @@ import type { CantRun } from '../templateModal/templateData'
 import type { HomeSectionId } from '../home/homeSections'
 
 export type CaseRef =
-  { kind: 'edge'; id: Exclude<EdgeCase, 'off'> } | { kind: 'cantRun'; id: CantRun | '*' }
+  | { kind: 'edge'; id: Exclude<EdgeCase, 'off'>; recents?: boolean }
+  | { kind: 'cantRun'; id: CantRun | '*' }
 
 export interface InspectPart {
   id: string
@@ -14,13 +15,16 @@ export interface InspectPart {
   state?: readonly string[]
   cases?: readonly CaseRef[]
   homeRow?: HomeSectionId
+  recents?: boolean
 }
 
 const edge = (...ids: Exclude<EdgeCase, 'off'>[]): CaseRef[] =>
   ids.map((id) => ({ kind: 'edge', id }))
 const EVERY_CANT_RUN: CaseRef = { kind: 'cantRun', id: '*' }
 const TEMPLATE_EDGES = edge('e2-out', 'e2-credits', 'e2-pick', 'e3', 'e11')
-const OWN_WORKFLOW_EDGES = edge('e13', 'e14', 'e15', 'e16')
+const ownWorkflowEdge = (...ids: Exclude<EdgeCase, 'off'>[]): CaseRef[] =>
+  ids.map((id) => ({ kind: 'edge', id, recents: true }))
+const OWN_WORKFLOW_EDGES = ownWorkflowEdge('e13', 'e14', 'e15', 'e16')
 
 export const inspectTarget = (id: string): string => `[data-inspect="${id}"]`
 
@@ -50,7 +54,7 @@ export const PARTS: readonly InspectPart[] = [
     target: inspectTarget('build-menu'),
     design: ['tplM3Look'],
     state: ['buildStart', 'account'],
-    cases: edge('e5', 'e2-pick', 'e14', 'e15')
+    cases: [...edge('e5', 'e2-pick'), ...ownWorkflowEdge('e14', 'e15')]
   },
   {
     id: 'home-header',
@@ -72,7 +76,8 @@ export const PARTS: readonly InspectPart[] = [
     label: 'Recently used row',
     target: '[data-home-section="recents"]',
     design: ['recentsCover', 'cover'],
-    homeRow: 'recents'
+    homeRow: 'recents',
+    recents: true
   },
   {
     id: 'home-workflows',
@@ -128,7 +133,7 @@ export const PARTS: readonly InspectPart[] = [
     id: 'canvas-issues',
     label: 'Issues',
     target: '[data-issues-panel], [data-issues-toast]',
-    cases: edge('e6', 'e13')
+    cases: [...edge('e6'), ...ownWorkflowEdge('e13')]
   },
   {
     id: 'canvas-templates',

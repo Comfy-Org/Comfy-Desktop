@@ -1,7 +1,7 @@
 import { computed, onScopeDispose, ref, watch, type Ref } from 'vue'
 import { EXPLORE, PROD_LIB_APPS, STARTER_APPS, type LibApp } from '../../appFlow'
 import { allWorkflows, type ProjectWorkflow } from '../../gallery'
-import { can } from '../../milestones'
+import { can, hidesRecents } from '../../milestones'
 import { thumb } from '../../mock'
 import { activeInstance, proto } from '../../useProto'
 import { MOCK } from '../assets/mock'
@@ -275,7 +275,7 @@ export const searchableApps = computed<{ app: LibApp; use: string }[]>(() =>
 )
 
 function workflowHits(q: Query): Found[] {
-  if (can.value.catalogPages) return []
+  if (can.value.catalogPages || hidesRecents.value) return []
   return [...allWorkflows.value]
     .sort((a, b) => a.age - b.age)
     .flatMap((workflow): Found[] => {

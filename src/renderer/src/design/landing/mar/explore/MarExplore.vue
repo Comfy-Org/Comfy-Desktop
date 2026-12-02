@@ -23,7 +23,7 @@ import { EXPLORE, PROD_LIB_APPS, STARTER_APPS, libApp, openAppPage } from '../..
 import { APP_EXAMPLES, openOn, type AppExample } from '../apps/appExamples'
 import { PROD_EXAMPLES, prodApp, prodClip, prodStill } from '../apps/prodApps'
 import { goIn, openDetail, toast } from '../../useProto'
-import { can } from '../../milestones'
+import { can, hidesRecents } from '../../milestones'
 import MarPage from '../pages/MarPage.vue'
 import { offline, OFFLINE_COPY } from '../offline/connection'
 import MarAppsPage from '../pages/MarAppsPage.vue'
@@ -304,6 +304,8 @@ const errorTitle = computed(() =>
 const errorText = computed(() => {
   if (only) return CATALOG_PAGE[only].errorText
   if (asApps) return OFFLINE_COPY.appsBody
+  if (can.value.learn && hidesRecents.value)
+    return 'Hub workflows, models and tutorials come from the internet. Check your connection and try again.'
   return can.value.learn
     ? `Hub workflows, models and tutorials come from the internet. Your own workflows are still in ${can.value.library ? 'My workflows' : 'Workflows'}.`
     : 'Apps and workflows come from the internet. Check your connection and try again.'

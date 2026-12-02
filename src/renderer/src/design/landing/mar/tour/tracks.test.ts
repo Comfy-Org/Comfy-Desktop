@@ -354,6 +354,12 @@ describe('Flows links', () => {
       'share=1&m=8.6&theme=light&tour=off&view=explore.workflows&flows=flow3&flowStep=2'
     )
   })
+
+  it('opens a step on the milestone its query names', () => {
+    expect(stepQuery('flow5', 0, '&view=workflows&m=8.7', 'dark')).toBe(
+      'share=1&m=8.7&theme=dark&tour=off&view=workflows&flows=flow5&flowStep=1'
+    )
+  })
 })
 
 describe('Flows coach mark placement', () => {

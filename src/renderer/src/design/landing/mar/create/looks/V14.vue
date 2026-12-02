@@ -2,7 +2,8 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { ArrowRight, Plus } from 'lucide-vue-next'
 import WorkflowCover from '../../brand/WorkflowCover.vue'
-import { allWorkflows, type ProjectWorkflow } from '../../../gallery'
+import type { ProjectWorkflow } from '../../../gallery'
+import { recentWorkflows } from '../ownRecents'
 import { activeInstance, proto } from '../../../useProto'
 import { thumb } from '../../../mock'
 import { MOCK } from '../../assets/mock'
@@ -85,14 +86,12 @@ function templateMeta(s: Starter): { meta: string; tone: string } {
 }
 
 const templates = computed<Card[]>(() => {
-  const all = SHELVES[0]!.starters().map(
-    (starter): Card => ({
-      id: starter.id,
-      type: 'template',
-      starter,
-      ...templateMeta(starter)
-    })
-  )
+  const all = SHELVES[0]!.starters().map((starter): Card => ({
+    id: starter.id,
+    type: 'template',
+    starter,
+    ...templateMeta(starter)
+  }))
   return [
     ...all.filter((c) => c.tone === 'ready'),
     ...all.filter((c) => c.tone === 'fetch'),
@@ -101,7 +100,7 @@ const templates = computed<Card[]>(() => {
 })
 
 const recents = computed<Card[]>(() =>
-  [...allWorkflows.value]
+  [...recentWorkflows.value]
     .sort((a, b) => a.age - b.age)
     .slice(0, SLOTS)
     .map((workflow) => ({
