@@ -112,6 +112,7 @@ const filtered = computed(() => activeFilterCount(filters) > 0)
 const shownBefore = lastShownCatalogWorkflows(locale.value)
 const state = ref<LoadState>(shownBefore ? 'ready' : 'loading')
 const workflows = ref<CatalogWorkflow[]>(shownBefore ?? [])
+const partialListFailed = ref(false)
 const skeletonsDue = ref(false)
 const { start: waitForSkeletons } = useTimeoutFn(
   () => (skeletonsDue.value = true),
@@ -207,6 +208,7 @@ function showArrivingPages(list: CatalogWorkflow[]): void {
 function showWorkflows(list: CatalogWorkflow[], shownIn: string): void {
   if (shownIn !== locale.value) return
   showingArrivingPages = false
+  partialListFailed.value = false
   rememberShownCatalogWorkflows(shownIn, list)
   if (state.value === 'ready' && sameCatalogWorkflows(workflows.value, list)) return
   workflows.value = list
@@ -226,6 +228,7 @@ async function showSavedWorkflows(): Promise<void> {
 async function loadWorkflows(): Promise<void> {
   const shownIn = locale.value
   loading = true
+  partialListFailed.value = false
   if (state.value !== 'ready') {
     state.value = 'loading'
     skeletonsDue.value = false
@@ -235,7 +238,9 @@ async function loadWorkflows(): Promise<void> {
   try {
     showWorkflows(await window.api.listCatalogWorkflows(), shownIn)
   } catch {
-    if (state.value !== 'ready' && shownIn === locale.value) state.value = 'failed'
+    if (shownIn !== locale.value) return
+    if (state.value !== 'ready') state.value = 'failed'
+    else if (showingArrivingPages) partialListFailed.value = true
   } finally {
     if (shownIn === locale.value) loading = false
   }
@@ -254,6 +259,27 @@ onBeforeUnmount(() => stopArrivingPages?.())
 
 <template>
   <div ref="frame" class="min-w-0">
+    <div
+      v-if="state === 'ready' && partialListFailed"
+      class="mb-4 flex items-center gap-3 rounded-card bg-white/5 px-4 py-3"
+      role="alert"
+      data-testid="workflows-partly-failed"
+    >
+      <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span class="text-ui font-semibold text-foreground">{{ t('workflows.failedTitle') }}</span>
+        <span class="text-ui text-muted-foreground">{{ t('workflows.failedBody') }}</span>
+      </div>
+      <Button
+        type="button"
+        variant="secondary"
+        size="md"
+        data-testid="workflows-retry"
+        @click="loadWorkflows"
+      >
+        {{ t('apps.retry') }}
+      </Button>
+    </div>
+
     <template v-if="state === 'loading'">
       <ul
         v-if="skeletonsDue"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Check, Search } from '@lucide/vue'
 import BaseInput from '../components/ui/BaseInput.vue'
@@ -65,6 +65,12 @@ const modelOptions = computed<FacetOption[]>(() => {
 })
 const hiddenModels = computed(() => Math.max(0, facets.model.length - MODEL_LIMIT))
 const showsModelSearch = computed(() => allModels.value && facets.model.length >= MODEL_SEARCH_FROM)
+
+watch(showsModelSearch, (shown) => {
+  if (shown) return
+  modelQuery.value = ''
+  if (hiddenModels.value === 0) allModels.value = false
+})
 
 function rowClass(picked: boolean): string[] {
   return [ROW_CLASS, picked ? PICKED_CLASS : UNPICKED_CLASS]

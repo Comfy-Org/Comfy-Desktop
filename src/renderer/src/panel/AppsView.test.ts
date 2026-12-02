@@ -1283,6 +1283,39 @@ describe('Explore Workflows', () => {
     wrapper.unmount()
   })
 
+  it('shows the models of a Browse pick with few families after a model search in a longer list', async () => {
+    window.localStorage.clear()
+    listCatalogWorkflows.mockResolvedValue([
+      ...Array.from({ length: 12 }, (_, index) =>
+        catalogWorkflow({
+          id: `workflow-${index}`,
+          title: `Workflow ${index}`,
+          models: [`Model${String.fromCharCode(65 + index)}`]
+        })
+      ),
+      PARTNER_WORKFLOW
+    ])
+    const wrapper = await mountWorkflows()
+    await chip(wrapper, 'model-more').trigger('click')
+    await flushPromises()
+    await chip(wrapper, 'model-search').get('input').setValue('modelk')
+    await flushPromises()
+    expect(rowTexts(wrapper, 'workflow-filter-model')).toEqual(['ModelK 1', 'Show fewer'])
+
+    await shelf(wrapper, 'collection-product-ads').trigger('click')
+    await flushPromises()
+
+    expect(rowTexts(wrapper, 'workflow-filter-model')).toEqual(['Kling 1'])
+    expect(wrapper.find('[data-testid="workflow-filter-model-none"]').exists()).toBe(false)
+
+    await shelf(wrapper, 'all').trigger('click')
+    await flushPromises()
+
+    expect(chip(wrapper, 'model-more').text()).toBe('Show all 13')
+    expect(wrapper.find('[data-testid="workflow-filter-model-search"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('keeps a picked model in the short list even when it is not among the biggest', async () => {
     window.localStorage.clear()
     listCatalogWorkflows.mockResolvedValue(
@@ -1892,6 +1925,34 @@ describe('Explore Workflows', () => {
     await flushPromises()
 
     await expect.poll(() => cardIds(wrapper).sort()).toEqual(['ltx-video', 'upscale-workflow'])
+    wrapper.unmount()
+  })
+
+  it('keeps the cards of the pages loaded so far and offers a retry when a later page fails', async () => {
+    let failLoad!: (error: Error) => void
+    listCatalogWorkflows.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        failLoad = reject
+      })
+    )
+    const wrapper = await mountWorkflows()
+    catalogPagesArrived([UPSCALE_WORKFLOW])
+    await flushPromises()
+    await expect.poll(() => cardIds(wrapper)).toEqual(['upscale-workflow'])
+
+    failLoad(new Error('HTTP 503'))
+    await flushPromises()
+
+    expect(cardIds(wrapper)).toEqual(['upscale-workflow'])
+    expect(wrapper.get('[data-testid="workflows-partly-failed"]').isVisible()).toBe(true)
+    expect(wrapper.get('[data-testid="workflows-retry"]').isVisible()).toBe(true)
+
+    listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW])
+    await wrapper.get('[data-testid="workflows-retry"]').trigger('click')
+    await flushPromises()
+
+    await expect.poll(() => cardIds(wrapper).sort()).toEqual(['ltx-video', 'upscale-workflow'])
+    expect(wrapper.find('[data-testid="workflows-partly-failed"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
