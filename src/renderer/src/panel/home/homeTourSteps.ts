@@ -6,7 +6,7 @@ export type HomeTourAnchor =
   | 'local-build'
   | 'all-builds'
   | 'new-build'
-  | 'apps-carousel'
+  | 'apps-row'
   | 'apps'
   | 'assets'
 
@@ -36,7 +36,7 @@ function step(
 const AFTER_BUILDS: HomeTourStep[] = [
   step('all-builds', 'allBuilds'),
   step('new-build', 'newBuild'),
-  step('apps-carousel', 'newApps', 'right', 'center'),
+  step('apps-row', 'newApps', 'top'),
   step('apps', 'allApps'),
   step('assets', 'assets')
 ]
