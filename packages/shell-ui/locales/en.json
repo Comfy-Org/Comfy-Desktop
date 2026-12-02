@@ -16,6 +16,7 @@
     }
   },
   "sidebar": {
+    "runtimeVersion": "Show runtime version",
     "openInNewWindow": "Open in new window",
     "builds": "Builds",
     "navigation": "Navigation",
