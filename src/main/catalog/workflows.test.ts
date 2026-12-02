@@ -954,6 +954,54 @@ it('takes the catalog’s own word on whether a workflow runs on Comfy Cloud', a
   ])
 })
 
+it('opens a workflow on Comfy Cloud when Cloud’s own template list includes it', async () => {
+  const graphMedia = (uid: string) => ({
+    website_media: { '$.workflow_files[0].file': `/catalog-media/${uid}/v1` },
+    website_media_types: { '$.workflow_files[0].file': 'application/json' }
+  })
+  serveCatalog({
+    desktop: [
+      catalogItem({
+        uid: 'tripo-image-to-model',
+        data: { ...graphMedia('tripo'), template_name: 'api_tripo_image_to_model' }
+      }),
+      catalogItem({
+        uid: 'local-template',
+        data: { ...graphMedia('local'), template_name: 'local_only_template' }
+      }),
+      catalogItem({
+        uid: 'opted-out',
+        data: {
+          ...graphMedia('opted-out'),
+          template_name: 'opted_out_template',
+          works_on_cloud: false
+        }
+      }),
+      catalogItem({
+        uid: 'not-a-template',
+        data: { ...graphMedia('hub'), template_name: 'hub_only_workflow' }
+      })
+    ],
+    everything: [],
+    templates: [
+      { name: 'api_tripo_image_to_model', title: 'Tripo: Image to Model' },
+      {
+        name: 'local_only_template',
+        title: 'Local only',
+        includeOnDistributions: ['local']
+      },
+      { name: 'opted_out_template', title: 'Opted out' }
+    ]
+  })
+
+  expect(await listCatalogWorkflows('en')).toMatchObject([
+    { id: 'tripo-image-to-model', canOpenCloud: true },
+    { id: 'local-template', canOpenCloud: false },
+    { id: 'opted-out', canOpenCloud: false },
+    { id: 'not-a-template', canOpenCloud: false }
+  ])
+})
+
 it('uses a legacy workflow-version graph and its Cloud share as launch metadata', async () => {
   mockedFetchJSON.mockResolvedValue({
     items: [
