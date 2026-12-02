@@ -1628,7 +1628,7 @@ const edge: Track = {
       callouts: [
         [re('^Open (hero-shot-v4) on'), '“Open hero-shot-v4 on”: pick another build.'],
         [re('no longer on this computer'), 'Why: the build it was saved in is gone.'],
-        [has('[role="dialog"]', 'Video Lab'), 'Every other build, with its version.']
+        [label('Video Lab', '[role="dialog"]'), 'Every other build, with its version.']
       ]
     }),
     edgeCase({
