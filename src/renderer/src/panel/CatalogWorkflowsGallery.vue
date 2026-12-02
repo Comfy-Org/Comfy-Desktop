@@ -27,6 +27,7 @@ import {
   filterWorkflows,
   mostUsesOf,
   sortWorkflows,
+  type BrowsePick,
   type CardSize,
   type WorkflowFilters,
   type WorkflowSort
@@ -73,7 +74,7 @@ const {
 } = defineProps<{
   query: string
   filters: WorkflowFilters
-  browse?: string
+  browse?: BrowsePick
   sort?: WorkflowSort
   size?: CardSize
   scrollElement: HTMLElement | null
@@ -181,7 +182,7 @@ const workflowCards = computed(() =>
 )
 
 const listShape = computed(() =>
-  [query, browse, sort, JSON.stringify(filters), pageSize.value].join('\n')
+  [query, JSON.stringify(browse), sort, JSON.stringify(filters), pageSize.value].join('\n')
 )
 watch(listShape, () => {
   page.value = 1

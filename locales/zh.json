@@ -137,7 +137,6 @@
       "runsOn": "运行位置",
       "model": "模型",
       "all": "全部",
-      "picked": "已选 {count} 项",
       "clear": "清除筛选"
     },
     "sort": {

@@ -15,7 +15,6 @@ import ExploreLayoutOptions from './ExploreLayoutOptions.vue'
 import ExploreWorkflowFilters from './ExploreWorkflowFilters.vue'
 import {
   activeFilterCount,
-  ALL_WORKFLOWS,
   browseOptions,
   CARD_SIZES,
   filterWorkflows,
@@ -68,16 +67,16 @@ const listedWorkflows = ref<CatalogWorkflow[]>([])
 const filters = ref<WorkflowFilters>(noWorkflowFilters())
 const storedSize = useLocalStorage<string>('comfy.desktop.explore.workflowSize', 'medium')
 const storedSort = useLocalStorage<string>('comfy.desktop.explore.workflowOrder', 'recommended')
-const storedBrowse = useLocalStorage<string>('comfy.desktop.explore.workflowBrowse', ALL_WORKFLOWS)
+const storedBrowse = useLocalStorage<string[]>('comfy.desktop.explore.workflowBrowsePicks', [])
 const browseList = computed(() =>
   browseOptions(listedWorkflows.value, filterWorkflows(listedWorkflows.value, filters.value, ''))
 )
-const workflowBrowse = computed<string>({
-  get: () =>
-    listedWorkflows.value.length === 0 ||
-    browseList.value.some((option) => option.value === storedBrowse.value)
-      ? storedBrowse.value
-      : ALL_WORKFLOWS,
+const workflowBrowse = computed<string[]>({
+  get: () => {
+    const picks = Array.isArray(storedBrowse.value) ? storedBrowse.value : []
+    if (listedWorkflows.value.length === 0) return picks
+    return picks.filter((pick) => browseList.value.some((option) => option.value === pick))
+  },
   set: (value) => {
     storedBrowse.value = value
   }
@@ -90,12 +89,12 @@ const facets = computed(() =>
   )
 )
 const workflowsFiltered = computed(
-  () => activeFilterCount(filters.value) > 0 || workflowBrowse.value !== ALL_WORKFLOWS
+  () => activeFilterCount(filters.value) > 0 || workflowBrowse.value.length > 0
 )
 
 function clearWorkflowFilters(): void {
   filters.value = noWorkflowFilters()
-  workflowBrowse.value = ALL_WORKFLOWS
+  workflowBrowse.value = []
 }
 const cardSize = computed<CardSize>({
   get: () =>

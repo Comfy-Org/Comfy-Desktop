@@ -1129,7 +1129,7 @@ describe('Explore Workflows', () => {
     return badge.exists() ? badge.text() : null
   }
 
-  it('keeps the filters in one Filters menu above the cards: Use case, Model and Runs on, each with counts', async () => {
+  it('keeps the filters in one Filters menu above the cards: Use case, Model and Runs on', async () => {
     window.localStorage.clear()
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])
     const wrapper = await mountWorkflows()
@@ -1140,24 +1140,15 @@ describe('Explore Workflows', () => {
     expect(await filterValue(wrapper, 'useCase')).toBe('All')
 
     await openFilter(wrapper, 'useCase')
-    expect(menuTexts('workflow-browse-')).toEqual([
-      'All workflows 3',
-      'Product & Ads 1',
-      'Image tools 1',
-      'Video 1'
-    ])
-    expect(onMenu('workflow-browse-all').getAttribute('aria-checked')).toBe('true')
+    expect(menuTexts('workflow-browse-')).toEqual(['Product & Ads', 'Image tools', 'Video'])
     await closeFilters()
 
     await openFilter(wrapper, 'runsOn')
-    expect(menuTexts('workflow-filter-runsOn-')).toEqual([
-      'This computer (free) 1',
-      'Uses credits 1'
-    ])
+    expect(menuTexts('workflow-filter-runsOn-')).toEqual(['This computer (free)', 'Uses credits'])
     await closeFilters()
 
     await openFilter(wrapper, 'model')
-    expect(menuTexts('workflow-filter-model-')).toEqual(['Kling 1', 'LTX 1', 'SeedVR 1'])
+    expect(menuTexts('workflow-filter-model-')).toEqual(['Kling', 'LTX', 'SeedVR'])
     await closeFilters()
 
     expect(filterCount(wrapper)).toBeNull()
@@ -1165,33 +1156,39 @@ describe('Explore Workflows', () => {
     wrapper.unmount()
   })
 
-  it('shows one use case at a time, names it in the menu, and keeps it for next time', async () => {
+  it('picks several use cases, counts them on the Use case row, and keeps them for next time', async () => {
     window.localStorage.clear()
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])
     const wrapper = await mountWorkflows()
 
     await openFilter(wrapper, 'useCase')
     await pickOnMenu('workflow-browse-collection-product-ads')
-
     expect(cardIds(wrapper)).toEqual(['kling-video'])
-    expect(await filterValue(wrapper, 'useCase')).toBe('Product & Ads')
-    await openFilter(wrapper, 'model')
-    expect(menuTexts('workflow-filter-model-')).toEqual(['Kling 1'])
+    expect(onMenu('workflow-browse-collection-product-ads').getAttribute('aria-checked')).toBe(
+      'true'
+    )
+    await pickOnMenu('workflow-browse-video')
     await closeFilters()
 
-    await openFilter(wrapper, 'useCase')
-    await pickOnMenu('workflow-browse-video')
-    expect(cardIds(wrapper)).toEqual(['ltx-video'])
+    expect(cardIds(wrapper)).toEqual(['kling-video', 'ltx-video'])
+    expect(await filterValue(wrapper, 'useCase')).toBe('2')
+    expect(filterCount(wrapper)).toBe('2')
+    await openFilter(wrapper, 'model')
+    expect(menuTexts('workflow-filter-model-')).toEqual(['Kling', 'LTX'])
+    await closeFilters()
     wrapper.unmount()
 
     const again = await mountWorkflows()
-    expect(cardIds(again)).toEqual(['ltx-video'])
-    expect(await filterValue(again, 'useCase')).toBe('Video')
+    expect(cardIds(again)).toEqual(['kling-video', 'ltx-video'])
+    expect(await filterValue(again, 'useCase')).toBe('2')
     again.unmount()
   })
 
   it('goes back to All when the kept use case is no longer in the list', async () => {
-    window.localStorage.setItem('comfy.desktop.explore.workflowBrowse', 'collection:Gone')
+    window.localStorage.setItem(
+      'comfy.desktop.explore.workflowBrowsePicks',
+      JSON.stringify(['collection:Gone'])
+    )
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW])
     const wrapper = await mountWorkflows()
 
@@ -1214,10 +1211,6 @@ describe('Explore Workflows', () => {
     expect(cardIds(wrapper)).toEqual(['upscale-workflow', 'kling-video'])
     await closeFilters()
     expect(filterCount(wrapper)).toBe('2')
-
-    await openFilter(wrapper, 'useCase')
-    expect(menuTexts('workflow-browse-')).toContain('Video 0')
-    await closeFilters()
 
     await openFilter(wrapper, 'model')
     await pickOnMenu('workflow-filter-model-kling')
