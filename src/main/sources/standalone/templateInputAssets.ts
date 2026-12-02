@@ -3,6 +3,7 @@ import path from 'path'
 import * as installations from '../../installations'
 import * as settings from '../../settings'
 import { download, downloadMetaPath, isDownloadComplete } from '../../lib/download'
+import { isSecurePublicDownloadUrl } from '../../lib/downloadUrlPolicy'
 import { stripQueryParams } from '../../lib/downloadFilename'
 import { installInputDir } from '../../lib/models'
 import { effectiveFolder } from '../../lib/outputFolders'
@@ -242,7 +243,7 @@ function fetchInputAsset(url: string, destPath: string, signal?: AbortSignal): P
   const active = inputTransfers.get(destPath)
   if (active) return raceTransferWithAbort(active, signal)
   if (isDownloadComplete(destPath)) return Promise.resolve<InputFetch>({ result: 'present' })
-  const transfer = download(url, destPath, null, { signal })
+  const transfer = download(url, destPath, null, { signal, validateUrl: isSecurePublicDownloadUrl })
     .then(
       (): InputFetch => ({ result: 'downloaded' }),
       (err: Error): InputFetch => {
