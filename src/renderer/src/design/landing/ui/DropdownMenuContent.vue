@@ -15,13 +15,14 @@ const {
   sideOffset = 6,
   ...rest
 } = defineProps<DropdownMenuContentProps & { class?: HTMLAttributes['class'] }>()
+defineOptions({ inheritAttrs: false })
 const forwarded = useForwardProps(rest)
 </script>
 
 <template>
   <DropdownMenuPortal :to="PORTAL_TO" defer>
     <DropdownMenuContent
-      v-bind="forwarded"
+      v-bind="{ ...forwarded, ...$attrs }"
       :side-offset="sideOffset"
       :class="cn(floatingSurface, 'min-w-56', className)"
     >
