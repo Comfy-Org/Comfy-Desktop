@@ -132,8 +132,12 @@
       "text": "文本"
     },
     "filters": {
+      "label": "筛选",
+      "useCase": "用途",
       "runsOn": "运行位置",
       "model": "模型",
+      "all": "全部",
+      "picked": "已选 {count} 项",
       "clear": "清除筛选"
     },
     "sort": {

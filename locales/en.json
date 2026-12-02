@@ -132,8 +132,12 @@
       "text": "Text"
     },
     "filters": {
+      "label": "Filters",
+      "useCase": "Use case",
       "runsOn": "Runs on",
       "model": "Model",
+      "all": "All",
+      "picked": "{count} selected",
       "clear": "Clear filters"
     },
     "sort": {

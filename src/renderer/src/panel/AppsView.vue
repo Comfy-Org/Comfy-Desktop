@@ -12,8 +12,7 @@ import AppRequestModal from '../components/AppRequestModal.vue'
 import BaseInput from '../components/ui/BaseInput.vue'
 import CatalogWorkflowsGallery from './CatalogWorkflowsGallery.vue'
 import ExploreLayoutOptions from './ExploreLayoutOptions.vue'
-import WorkflowFilterBar from './WorkflowFilterBar.vue'
-import WorkflowSortMenu from './WorkflowSortMenu.vue'
+import ExploreWorkflowFilters from './ExploreWorkflowFilters.vue'
 import {
   activeFilterCount,
   ALL_WORKFLOWS,
@@ -390,28 +389,14 @@ onBeforeUnmount(() => {
       <div
         class="mx-auto flex min-h-8 w-full max-w-300 shrink-0 flex-wrap items-center gap-2 px-10 py-3"
       >
-        <WorkflowFilterBar
-          v-if="tab === 'workflows' && listedWorkflows.length > 0"
-          v-model:browse="workflowBrowse"
-          v-model:filters="filters"
-          :options="browseList"
-          :facets="facets"
-        />
-        <Button
-          v-if="tab === 'workflows' && workflowsFiltered"
-          type="button"
-          variant="muted-textonly"
-          size="md"
-          class="text-[13px]"
-          data-testid="explore-clear-filters"
-          @click="clearWorkflowFilters"
-        >
-          {{ t('workflows.filters.clear') }}
-        </Button>
         <div class="ml-auto flex min-w-0 items-center gap-2">
-          <WorkflowSortMenu
+          <ExploreWorkflowFilters
             v-if="tab === 'workflows' && listedWorkflows.length > 0"
-            v-model:sort="workflowSort"
+            v-model:browse="workflowBrowse"
+            v-model:filters="filters"
+            :options="browseList"
+            :facets="facets"
+            @clear="clearWorkflowFilters"
           />
           <div v-if="showsSearch" ref="searchField" class="w-[220px] min-w-0">
             <BaseInput
@@ -430,7 +415,11 @@ onBeforeUnmount(() => {
               </template>
             </BaseInput>
           </div>
-          <ExploreLayoutOptions v-if="tab === 'workflows'" v-model:size="cardSize" />
+          <ExploreLayoutOptions
+            v-if="tab === 'workflows'"
+            v-model:size="cardSize"
+            v-model:sort="workflowSort"
+          />
         </div>
       </div>
 
