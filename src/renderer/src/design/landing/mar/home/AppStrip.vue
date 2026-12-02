@@ -46,7 +46,7 @@ const track = ref<HTMLElement>()
 const slides = ref<HTMLElement[]>([])
 const addSlide = ref<HTMLElement>()
 const cards = (): HTMLElement[] =>
-  addSlide.value ? [...slides.value, addSlide.value] : slides.value
+  addSlide.value ? [addSlide.value, ...slides.value] : slides.value
 const atStart = ref(true)
 const atEnd = ref(false)
 const hovered = ref<string>()
@@ -242,6 +242,25 @@ watch(ids, async () => {
       @pointercancel="up"
     >
       <button
+        v-if="addCard"
+        ref="addSlide"
+        type="button"
+        class="mar-strip-slide mar-strip-add"
+        :class="active === addCard.id && 'is-active'"
+        :aria-label="addCard.does ? `${addCard.label}: ${addCard.does}` : addCard.label"
+        @click="add"
+        @pointerenter="((hovered = addCard.id), emit('hover', addCard.id))"
+        @focus="emit('hover', addCard.id)"
+      >
+        <Plus :size="22" class="mar-strip-add-plus" aria-hidden="true" />
+        <span class="mar-strip-name">
+          <span class="mar-strip-name-title" :class="addCard.does && 'has-does'">{{
+            addCard.label
+          }}</span>
+          <span v-if="addCard.does" class="mar-strip-name-does">{{ addCard.does }}</span>
+        </span>
+      </button>
+      <button
         v-for="x in items"
         :id="slideId?.(x.id)"
         :key="x.id"
@@ -303,25 +322,6 @@ watch(ids, async () => {
         <span v-if="!corner" class="mar-strip-text">
           <span class="mar-strip-title">{{ x.label }}</span>
           <span v-if="x.does" class="mar-strip-does">{{ x.does }}</span>
-        </span>
-      </button>
-      <button
-        v-if="addCard"
-        ref="addSlide"
-        type="button"
-        class="mar-strip-slide mar-strip-add"
-        :class="active === addCard.id && 'is-active'"
-        :aria-label="addCard.does ? `${addCard.label}: ${addCard.does}` : addCard.label"
-        @click="add"
-        @pointerenter="((hovered = addCard.id), emit('hover', addCard.id))"
-        @focus="emit('hover', addCard.id)"
-      >
-        <Plus :size="22" class="mar-strip-add-plus" aria-hidden="true" />
-        <span class="mar-strip-name">
-          <span class="mar-strip-name-title" :class="addCard.does && 'has-does'">{{
-            addCard.label
-          }}</span>
-          <span v-if="addCard.does" class="mar-strip-name-does">{{ addCard.does }}</span>
         </span>
       </button>
     </div>

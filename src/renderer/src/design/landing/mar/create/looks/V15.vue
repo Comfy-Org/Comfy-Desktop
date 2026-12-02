@@ -125,7 +125,7 @@ const recentRows = computed<RecentListRow[]>(() =>
   }))
 )
 
-const cardIds = computed(() => [...templates.value.map((c) => c.id), BLANK])
+const cardIds = computed(() => [BLANK, ...templates.value.map((c) => c.id)])
 
 const order = computed(() => [...cardIds.value, ...recents.value.map((r) => r.id)])
 
@@ -494,10 +494,10 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
   inset: 0;
   z-index: -1;
   background: radial-gradient(
-      color-mix(in oklch, var(--color-base-foreground) 7%, transparent) 1px,
-      transparent 1.4px
+      color-mix(in oklch, var(--color-base-foreground) 6%, transparent) 0.6px,
+      transparent 1px
     )
-    0 0 / 22px 22px;
+    0 0 / 20px 20px;
   mask-image: radial-gradient(ellipse 70% 75% at 50% 40%, #000 20%, transparent 100%);
 }
 :root .proto-ui.proto-ui.proto-ui .v15-canvas.is-preview {
@@ -656,12 +656,12 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
   }
 }
 :root .proto-ui.proto-ui.proto-ui .v15.is-over-canvas .v15-canvas {
-  background-size: 22px 22px;
+  background-size: 20px 20px;
   background-image: radial-gradient(
-    color-mix(in oklch, var(--color-base-foreground) 16%, transparent) 1px,
-    transparent 1.4px
+    color-mix(in oklch, var(--color-base-foreground) 9%, transparent) 0.6px,
+    transparent 1px
   );
-  mask-image: none;
+  mask-image: radial-gradient(ellipse 55% 65% at 50% 45%, #000 15%, transparent 100%);
 }
 :root .proto-ui.proto-ui.proto-ui .v15-under {
   position: absolute;
