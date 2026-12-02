@@ -773,13 +773,12 @@ const flow4: Track = {
       'create',
       '01',
       'Create, in a new tab',
-      'One field to search workflows and apps or ask the agent; native workflow templates; recents.',
+      'One field to search workflows and apps or ask the agent; native workflow templates.',
       '108:44',
       { q: CREATE },
       [
         [CREATE_SEARCH, 'Search workflows and apps, or ask the agent (max 640 px wide).'],
         [text('Workflow templates'), 'Workflow templates: native only, with their download size.'],
-        [text('Recents'), 'Recents.'],
         [text('New tab'), 'Create opens as a New tab.'],
         ['[data-create-close]', 'Close: lands on the empty canvas, dimmed behind until then.']
       ],
