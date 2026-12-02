@@ -270,7 +270,7 @@ describe('opening a catalog workflow', () => {
       'Downloads 2 MB and opens it in Video Lab. Models can finish after it opens.'
     )
     expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain(
-      'Download and launch'
+      'Download and open'
     )
 
     await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
@@ -291,7 +291,7 @@ describe('opening a catalog workflow', () => {
     expect(dialog.emitted('close')).toEqual([[]])
   })
 
-  it('opens a build that lacks files without downloading them, from the button above Download and launch', async () => {
+  it('opens a build that lacks files without downloading them, from the button above Download and open', async () => {
     let finish: (value: { opened: boolean }) => void = () => {}
     launchCatalogWorkflow.mockImplementation(() => new Promise((resolve) => (finish = resolve)))
     const dialog = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
@@ -310,7 +310,8 @@ describe('opening a catalog workflow', () => {
     )
     expect(skip.text()).toBe('Opening…')
     const action = dialog.get('[data-testid="catalog-workflow-action"]')
-    expect(action.text()).toContain('Download and launch')
+    expect(action.text()).toContain('Download and open')
+    expect(dialog.find('[data-testid="catalog-workflow-note"]').exists()).toBe(false)
     expect(action.attributes('disabled')).toBeDefined()
 
     finish({ opened: true })
@@ -464,7 +465,7 @@ describe('a workflow that only runs on Comfy Cloud', () => {
     await flushPromises()
 
     const action = dialog.get('[data-testid="catalog-workflow-action"]')
-    expect(action.text()).toContain('Run on Comfy Cloud')
+    expect(action.text()).toContain('Open in Comfy Cloud')
     await action.trigger('click')
     await flushPromises()
     expect(launchCatalogWorkflow).toHaveBeenCalledWith(

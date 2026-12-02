@@ -367,17 +367,16 @@
     },
     "action": {
       "logIn": "Log in to Comfy Cloud",
-      "runOnCloud": "Run on Comfy Cloud",
-      "downloadAndLaunch": "Download and launch",
+      "openInCloud": "Open in Comfy Cloud",
+      "downloadAndOpen": "Download and open",
       "openWithoutFiles": "Open without downloading",
-      "openIn": "Open in {name}",
-      "launch": "Launch {name}"
+      "openIn": "Open in {name}"
     },
     "confirmDownload": {
       "titleModels": "Download {count} model? | Download {count} models?",
       "title": "Download {size}?",
       "body": "{name} needs {count} model it doesn't have yet. It downloads once, then {name} launches. | {name} needs {count} models it doesn't have yet. They download once, then {name} launches.",
-      "confirm": "Download and launch"
+      "confirm": "Download and open"
     },
     "note": {
       "freeCredits": "New accounts get free credits.",

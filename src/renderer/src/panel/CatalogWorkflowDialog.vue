@@ -210,7 +210,7 @@ const action = computed<{ label: string; disabled: boolean; run: () => void }>((
       return { label: t('workflowLaunch.action.logIn'), disabled: false, run: logIn }
     }
     return {
-      label: t('workflowLaunch.action.runOnCloud'),
+      label: t('workflowLaunch.action.openInCloud'),
       disabled: choice.state === 'offline',
       run: () => void launch(choice)
     }
@@ -218,15 +218,13 @@ const action = computed<{ label: string; disabled: boolean; run: () => void }>((
   const name = choice.build.name
   if (choice.state === 'missing') {
     return {
-      label: t('workflowLaunch.action.downloadAndLaunch'),
+      label: t('workflowLaunch.action.downloadAndOpen'),
       disabled: false,
       run: () => void launch(choice)
     }
   }
   return {
-    label: choice.running
-      ? t('workflowLaunch.action.openIn', { name })
-      : t('workflowLaunch.action.launch', { name }),
+    label: t('workflowLaunch.action.openIn', { name }),
     disabled: choice.state === 'checking' || choice.state === 'unchecked',
     run: () => void launch(choice)
   }
@@ -796,13 +794,6 @@ onMounted(async () => {
           >
             {{ error }}
           </p>
-          <p
-            v-else-if="note"
-            class="m-0 text-[12px]/[17px] text-muted-foreground"
-            data-testid="catalog-workflow-note"
-          >
-            {{ note }}
-          </p>
           <Button
             v-if="skipDownloadChoice"
             variant="secondary"
@@ -818,6 +809,13 @@ onMounted(async () => {
                 : t('workflowLaunch.action.openWithoutFiles')
             }}
           </Button>
+          <p
+            v-if="note && !error && !openingWithoutFiles"
+            class="m-0 text-[12px]/[17px] text-muted-foreground"
+            data-testid="catalog-workflow-note"
+          >
+            {{ note }}
+          </p>
           <button
             type="button"
             class="flex h-9 w-full items-center justify-center gap-2 rounded-[10px] border-0 bg-[rgb(240_240_240)] text-[13px] font-medium text-[rgb(20_20_20)] outline-none hover:bg-white focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:bg-[rgb(120_120_120)] disabled:text-[rgb(40_40_40)]"
