@@ -291,6 +291,44 @@ describe('opening a catalog workflow', () => {
     expect(dialog.emitted('close')).toEqual([[]])
   })
 
+  it('opens a build that lacks files without downloading them, from the button above Download and launch', async () => {
+    let finish: (value: { opened: boolean }) => void = () => {}
+    launchCatalogWorkflow.mockImplementation(() => new Promise((resolve) => (finish = resolve)))
+    const dialog = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+
+    const skip = dialog.get('[data-testid="catalog-workflow-open-without-files"]')
+    expect(skip.text()).toBe('Open without downloading')
+    await skip.trigger('click')
+    await flushPromises()
+
+    expect(launchCatalogWorkflow).toHaveBeenCalledWith(
+      'ltx',
+      { where: 'local', build: 'sandbox' },
+      'selected-workspace',
+      { downloadMissing: false }
+    )
+    expect(skip.text()).toBe('Opening…')
+    const action = dialog.get('[data-testid="catalog-workflow-action"]')
+    expect(action.text()).toContain('Download and launch')
+    expect(action.attributes('disabled')).toBeDefined()
+
+    finish({ opened: true })
+    await flushPromises()
+    expect(dialog.emitted('close')).toEqual([[]])
+  })
+
+  it('offers opening without downloading only when the chosen build lacks files', async () => {
+    const dialog = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
+    const skip = '[data-testid="catalog-workflow-open-without-files"]'
+
+    expect(dialog.find(skip).exists()).toBe(false)
+    await pickTarget(dialog, 'local:sandbox')
+    expect(dialog.find(skip).exists()).toBe(true)
+    await pickTarget(dialog, 'cloud')
+    expect(dialog.find(skip).exists()).toBe(false)
+  })
+
   it('stays open with the reason when the models cannot start downloading', async () => {
     launchCatalogWorkflow.mockResolvedValue({
       opened: false,

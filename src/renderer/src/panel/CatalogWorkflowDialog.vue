@@ -15,6 +15,7 @@ import {
   X
 } from '@lucide/vue'
 import { DropdownMenuRadioGroup } from 'reka-ui'
+import Button from '@comfyorg/design-system/button/Button'
 import Menu from '@comfyorg/design-system/menu/Menu'
 import MenuItem from '@comfyorg/design-system/menu/MenuItem'
 import MenuRadioItem from '@comfyorg/design-system/menu/MenuRadioItem'
@@ -72,6 +73,7 @@ const versions = ref<LocalBuildVersions>({})
 const needs = ref<CatalogWorkflowNeeds | null | undefined>(undefined)
 const pickedKey = ref<string | null>(null)
 const pending = ref(false)
+const openingWithoutFiles = ref(false)
 const error = ref('')
 const aboutOpen = ref(false)
 const needsOpen = ref(false)
@@ -230,6 +232,11 @@ const action = computed<{ label: string; disabled: boolean; run: () => void }>((
   }
 })
 
+const skipDownloadChoice = computed(() => {
+  const choice = selected.value
+  return choice?.where === 'local' && choice.state === 'missing' ? choice : null
+})
+
 const note = computed(() => {
   const choice = selected.value
   if (!choice) return t('workflowLaunch.noTarget')
@@ -252,10 +259,14 @@ async function loadNeeds(): Promise<void> {
   needs.value = await window.api.catalogWorkflowNeeds(props.workflow.id).catch(() => null)
 }
 
-async function launch(choice: TargetChoice): Promise<void> {
+async function launch(
+  choice: TargetChoice,
+  downloadMissing = choice.state === 'missing'
+): Promise<void> {
   if (pending.value) return
   pickedKey.value = choice.key
   pending.value = true
+  openingWithoutFiles.value = !downloadMissing && choice.state === 'missing'
   error.value = ''
   try {
     const target =
@@ -266,17 +277,18 @@ async function launch(choice: TargetChoice): Promise<void> {
       props.workflow.id,
       target,
       props.workspaceId,
-      { downloadMissing: choice.state === 'missing' }
+      { downloadMissing }
     )
     if (result.opened) emit('close')
     else {
       error.value = result.error || t('workflowLaunch.openFailed')
-      if (choice.state === 'missing') void loadNeeds()
+      if (downloadMissing) void loadNeeds()
     }
   } catch {
     error.value = t('workflowLaunch.openFailed')
   } finally {
     pending.value = false
+    openingWithoutFiles.value = false
   }
 }
 
@@ -791,6 +803,21 @@ onMounted(async () => {
           >
             {{ note }}
           </p>
+          <Button
+            v-if="skipDownloadChoice"
+            variant="secondary"
+            size="unset"
+            class="h-9 w-full rounded-[10px] text-[13px]"
+            :disabled="pending"
+            data-testid="catalog-workflow-open-without-files"
+            @click="launch(skipDownloadChoice, false)"
+          >
+            {{
+              openingWithoutFiles
+                ? t('workflowLaunch.opening')
+                : t('workflowLaunch.action.openWithoutFiles')
+            }}
+          </Button>
           <button
             type="button"
             class="flex h-9 w-full items-center justify-center gap-2 rounded-[10px] border-0 bg-[rgb(240_240_240)] text-[13px] font-medium text-[rgb(20_20_20)] outline-none hover:bg-white focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:bg-[rgb(120_120_120)] disabled:text-[rgb(40_40_40)]"
@@ -798,7 +825,7 @@ onMounted(async () => {
             data-testid="catalog-workflow-action"
             @click="action.run()"
           >
-            {{ pending ? t('workflowLaunch.opening') : action.label }}
+            {{ pending && !openingWithoutFiles ? t('workflowLaunch.opening') : action.label }}
             <kbd
               v-if="!pending && !action.disabled"
               class="rounded-[5px] bg-[rgb(217_217_217)] px-1 font-[inherit] text-[11px]/4 text-[rgb(60_60_60)]"

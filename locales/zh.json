@@ -369,6 +369,7 @@
       "logIn": "登录 Comfy Cloud",
       "runOnCloud": "在 Comfy Cloud 上运行",
       "downloadAndLaunch": "下载并启动",
+      "openWithoutFiles": "不下载直接打开",
       "openIn": "在 {name} 中打开",
       "launch": "启动 {name}"
     },

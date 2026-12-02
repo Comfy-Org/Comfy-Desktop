@@ -369,6 +369,7 @@
       "logIn": "Log in to Comfy Cloud",
       "runOnCloud": "Run on Comfy Cloud",
       "downloadAndLaunch": "Download and launch",
+      "openWithoutFiles": "Open without downloading",
       "openIn": "Open in {name}",
       "launch": "Launch {name}"
     },
