@@ -445,7 +445,7 @@ import {
 } from '../../agentRequirementsLaunch'
 import type { PrefetchRequest } from '../../agentRequirementsLaunch'
 import { getLogDir } from '../../logRotation'
-import en from '../../../../../packages/shell-ui/locales/en.json'
+import en from '@comfyorg/shell-ui/locales/en.json'
 
 const installOf = (sourceId: string) => ({ sourceId }) as InstallationRecord
 

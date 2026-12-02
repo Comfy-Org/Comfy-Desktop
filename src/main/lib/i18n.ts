@@ -1,5 +1,6 @@
 import path from 'path'
 import fs from 'fs'
+import { app } from 'electron'
 
 interface Messages {
   [key: string]: string | Messages
@@ -10,7 +11,9 @@ interface LocaleInfo {
   label: string
 }
 
-const localesDir = path.join(__dirname, '..', '..', 'packages', 'shell-ui', 'locales')
+const localesDir = app.isPackaged
+  ? path.join(app.getAppPath(), 'locales')
+  : path.dirname(require.resolve('@comfyorg/shell-ui/locales/en.json'))
 
 let currentLocale = 'en'
 let fallback: Messages = {}

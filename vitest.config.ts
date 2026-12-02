@@ -5,8 +5,8 @@ import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
 
 const RENDERER_TESTS_THAT_READ_FILES = [
-  'packages/shell-ui/renderer/csp.test.ts',
-  'packages/shell-ui/renderer/src/lib/localeCoverage.test.ts'
+  'node_modules/@comfyorg/shell-ui/renderer/csp.test.ts',
+  'node_modules/@comfyorg/shell-ui/renderer/src/lib/localeCoverage.test.ts'
 ]
 const INJECTED_PAGE_SCRIPT_TESTS = [
   'src/main/lib/comfyContentScript.test.ts',
@@ -24,8 +24,8 @@ export default defineConfig({
   plugins: [vue()],
   resolve: {
     alias: {
-      '@renderer': resolve(__dirname, 'packages/shell-ui/renderer/src'),
-      '@locales': resolve(__dirname, 'packages/shell-ui/locales')
+      '@renderer': resolve(__dirname, 'node_modules/@comfyorg/shell-ui/renderer/src'),
+      '@locales': resolve(__dirname, 'node_modules/@comfyorg/shell-ui/locales')
     }
   },
   test: {
@@ -53,7 +53,7 @@ export default defineConfig({
             'scripts/dev-app/**/*.test.mjs',
             ...RENDERER_TESTS_THAT_READ_FILES
           ],
-          exclude: ['node_modules', ...INJECTED_PAGE_SCRIPT_TESTS]
+          exclude: [...INJECTED_PAGE_SCRIPT_TESTS]
         }
       },
       {
@@ -77,9 +77,12 @@ export default defineConfig({
         test: {
           name: 'browser',
           sequence: { groupOrder: 1 },
-          include: ['packages/shell-ui/renderer/**/*.test.ts', ...INJECTED_PAGE_SCRIPT_TESTS],
-          exclude: ['node_modules', ...RENDERER_TESTS_THAT_READ_FILES],
-          setupFiles: ['./packages/shell-ui/vitest.setup.ts'],
+          include: [
+            'node_modules/@comfyorg/shell-ui/renderer/**/*.test.ts',
+            ...INJECTED_PAGE_SCRIPT_TESTS
+          ],
+          exclude: [...RENDERER_TESTS_THAT_READ_FILES],
+          setupFiles: ['./node_modules/@comfyorg/shell-ui/vitest.setup.ts'],
           browser: {
             enabled: true,
             headless: true,
