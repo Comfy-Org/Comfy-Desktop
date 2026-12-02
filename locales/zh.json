@@ -333,6 +333,12 @@
       "openIn": "在 {name} 中打开",
       "launch": "启动 {name}"
     },
+    "confirmDownload": {
+      "titleModels": "下载 {count} 个模型？ | 下载 {count} 个模型？",
+      "title": "下载 {size}？",
+      "body": "{name} 还缺少 {count} 个模型。下载一次后启动 {name}。 | {name} 还缺少 {count} 个模型。下载一次后启动 {name}。",
+      "confirm": "下载并启动"
+    },
     "note": {
       "freeCredits": "新账号可获得免费积分。",
       "offline": "Comfy Cloud 需要网络连接。",
