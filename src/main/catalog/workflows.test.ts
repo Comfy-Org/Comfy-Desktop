@@ -954,6 +954,44 @@ it('takes the catalog’s own word on whether a workflow runs on Comfy Cloud', a
   ])
 })
 
+it('counts a template on Comfy Cloud’s template list as on Cloud unless the catalog says no', async () => {
+  const graphMedia = (uid: string) => ({
+    website_media: { '$.workflow_files[0].file': `/catalog-media/${uid}/v1` },
+    website_media_types: { '$.workflow_files[0].file': 'application/json' }
+  })
+  serveCatalog({
+    desktop: [
+      catalogItem({
+        uid: 'new-template',
+        data: { ...graphMedia('new-template'), template_name: 'api_tripo_h3_5' }
+      }),
+      catalogItem({
+        uid: 'marked-no',
+        data: {
+          ...graphMedia('marked-no'),
+          template_name: 'audio_yue2_text2music',
+          works_on_cloud: false
+        }
+      }),
+      catalogItem({
+        uid: 'hub-only',
+        data: { ...graphMedia('hub-only'), title: 'Not a template' }
+      })
+    ],
+    everything: [],
+    templates: [
+      { name: 'api_tripo_h3_5', title: 'Tripo H3.5' },
+      { name: 'audio_yue2_text2music', title: 'YuE2 text to music' }
+    ]
+  })
+
+  expect(await listCatalogWorkflows('en')).toMatchObject([
+    { id: 'new-template', canOpenLocal: true, canOpenCloud: true },
+    { id: 'marked-no', canOpenLocal: true, canOpenCloud: false },
+    { id: 'hub-only', canOpenLocal: true, canOpenCloud: false }
+  ])
+})
+
 it('uses a legacy workflow-version graph and its Cloud share as launch metadata', async () => {
   mockedFetchJSON.mockResolvedValue({
     items: [

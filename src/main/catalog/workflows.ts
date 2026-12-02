@@ -453,7 +453,8 @@ export function toCatalogWorkflow(item: unknown, locale: string): ResolvedWorkfl
         (cloudPrompt !== null || editorGraphUrl !== null) &&
         (typeof data.works_on_cloud === 'boolean'
           ? data.works_on_cloud
-          : cloudPrompt !== null ||
+          : facts !== null ||
+            cloudPrompt !== null ||
             website?.type === 'CLOUD' ||
             hasCloudShare(data.cloud_share_url)),
       ...(badges && { badges }),
