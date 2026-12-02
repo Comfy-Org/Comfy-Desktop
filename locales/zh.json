@@ -370,7 +370,7 @@
       "openInCloud": "在 Comfy Cloud 中打开",
       "downloadAndOpen": "下载并打开",
       "openWithoutFiles": "不下载直接打开",
-      "openIn": "在 {name} 中打开"
+      "open": "打开"
     },
     "confirmDownload": {
       "titleModels": "下载 {count} 个模型？ | 下载 {count} 个模型？",

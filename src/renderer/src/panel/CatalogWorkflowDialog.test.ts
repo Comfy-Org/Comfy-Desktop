@@ -173,9 +173,8 @@ describe('opening a catalog workflow', () => {
     )
     expect(dialog.get('[data-testid="workflow-needs-summary"]').text()).toBe('2 models · 34.0 GB')
     expect(dialog.get('[data-testid="workflow-needs-state"]').text()).toBe('Installed')
-    expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain(
-      'Open in Video Lab'
-    )
+    expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).not.toContain('Video Lab')
+    expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain('Open')
 
     await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
     await flushPromises()

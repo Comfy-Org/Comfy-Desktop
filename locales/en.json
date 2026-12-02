@@ -370,7 +370,7 @@
       "openInCloud": "Open in Comfy Cloud",
       "downloadAndOpen": "Download and open",
       "openWithoutFiles": "Open without downloading",
-      "openIn": "Open in {name}"
+      "open": "Open"
     },
     "confirmDownload": {
       "titleModels": "Download {count} model? | Download {count} models?",

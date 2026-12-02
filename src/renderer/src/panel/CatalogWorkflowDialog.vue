@@ -216,7 +216,6 @@ const action = computed<{ label: string; disabled: boolean; run: () => void }>((
       run: () => void launch(choice)
     }
   }
-  const name = choice.build.name
   if (choice.state === 'missing') {
     return {
       label: t('workflowLaunch.action.downloadAndOpen'),
@@ -225,7 +224,7 @@ const action = computed<{ label: string; disabled: boolean; run: () => void }>((
     }
   }
   return {
-    label: t('workflowLaunch.action.openIn', { name }),
+    label: t('workflowLaunch.action.open'),
     disabled: choice.state === 'checking' || choice.state === 'unchecked',
     run: () => void launch(choice)
   }
