@@ -7,6 +7,7 @@ export type {
   HiddenAppOpening,
   HiddenAppPage,
   HiddenAppReason,
+  HiddenAppStage,
   HiddenAppsList,
   DraftAppRequest,
   DraftAppPasteAnswer,

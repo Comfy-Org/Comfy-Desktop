@@ -422,6 +422,8 @@ function catalogWorkflow(
   }
 }
 
+const NO_TAGS = { makes: [], industries: [], runsOn: [], paid: false }
+
 export const HIDDEN_APP_CARDS: HiddenAppCard[] = [
   {
     id: 'sample-app-alpha',
@@ -429,7 +431,9 @@ export const HIDDEN_APP_CARDS: HiddenAppCard[] = [
     description: 'A made-up app for the preview, with a page to open.',
     covers: [],
     reasons: ['hub_only'],
-    page: 'live'
+    page: 'live',
+    stage: 'staging',
+    tags: { makes: ['picture'], industries: ['marketing'], runsOn: ['cloud'], paid: true }
   },
   {
     id: 'sample-app-beta',
@@ -437,15 +441,19 @@ export const HIDDEN_APP_CARDS: HiddenAppCard[] = [
     description: 'A made-up app for the preview that is off and still a draft.',
     covers: [],
     reasons: ['off', 'draft'],
-    page: 'missing'
+    page: 'missing',
+    stage: 'off',
+    tags: NO_TAGS
   },
   {
     id: 'sample-app-gamma',
     title: 'Sample app gamma',
-    description: 'A made-up app for the preview that is not published.',
+    description: 'A made-up app for the preview that is on the Apps tab.',
     covers: [],
-    reasons: ['unpublished'],
-    page: 'missing'
+    reasons: [],
+    page: 'live',
+    stage: 'production',
+    tags: { makes: ['video'], industries: ['vfx'], runsOn: ['cloud', 'local'], paid: false }
   },
   {
     id: 'sample-app-delta',
@@ -454,6 +462,8 @@ export const HIDDEN_APP_CARDS: HiddenAppCard[] = [
     covers: [],
     reasons: ['off'],
     page: 'missing',
+    stage: 'test',
+    tags: { makes: ['picture', 'video'], industries: [], runsOn: ['cloud'], paid: false },
     opens: 'draft'
   },
   {
@@ -463,6 +473,8 @@ export const HIDDEN_APP_CARDS: HiddenAppCard[] = [
     covers: [],
     reasons: ['hub_only'],
     page: 'missing',
+    stage: 'off',
+    tags: NO_TAGS,
     opens: 'hub'
   }
 ]

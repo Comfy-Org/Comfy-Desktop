@@ -2050,13 +2050,17 @@ describe('PanelApp', () => {
     )
   })
 
+  const NO_STAFF_APP_TAGS = { makes: [], industries: [], runsOn: [], paid: false }
+
   const RELIGHT_STAFF_APP = {
     id: 'relight',
     title: 'Relight',
     description: 'Change the light in a photo.',
     covers: [],
     reasons: ['off' as const],
-    page: 'live' as const
+    page: 'live' as const,
+    stage: 'staging' as const,
+    tags: NO_STAFF_APP_TAGS
   }
 
   function tellPanelTheAppsListChanged(): void {
@@ -2463,6 +2467,8 @@ describe('PanelApp', () => {
           covers: [],
           reasons: ['off' as const],
           page: 'missing' as const,
+          stage: 'test' as const,
+          tags: NO_STAFF_APP_TAGS,
           opens: 'draft' as const
         }
       ]
@@ -2522,6 +2528,8 @@ describe('PanelApp', () => {
     covers: [],
     reasons: ['off' as const],
     page: 'missing' as const,
+    stage: 'test' as const,
+    tags: NO_STAFF_APP_TAGS,
     opens: 'draft' as const
   }
 
@@ -2692,6 +2700,39 @@ describe('PanelApp', () => {
     )
   })
 
+  it('goes back to Development, not Apps, from an app on the Apps tab opened from Development after a visit to Apps', async () => {
+    vi.mocked(window.api.listApps).mockResolvedValue([
+      { id: 'relight', title: 'Relight', description: 'Change the light in a photo.', covers: [] }
+    ])
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    vi.mocked(window.api.listHiddenApps).mockResolvedValue({
+      apps: [{ ...RELIGHT_STAFF_APP, reasons: [], stage: 'production' as const }]
+    })
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('[data-testid="app-sidebar-apps"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="app-card-relight"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="app-sidebar-staff-apps"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="staff-app-card-relight"]').trigger('click')
+    await vi.waitFor(() =>
+      expect(wrapper.find('[data-testid="app-page-host"]').exists()).toBe(true)
+    )
+    await flushPromises()
+    expect(wrapper.get('[data-testid="app-sidebar-staff-apps"]').attributes('aria-current')).toBe(
+      'page'
+    )
+
+    await goBackToAllAppsFromThePage()
+
+    expect(wrapper.find('[data-testid="staff-apps-view"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="apps-view"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="app-sidebar-staff-apps"]').attributes('aria-current')).toBe(
+      'page'
+    )
+  })
+
   it('still goes back to the Apps list from an app opened on Apps while staff see Development', async () => {
     vi.mocked(window.api.listApps).mockResolvedValue([
       { id: 'upscale', title: 'Upscale 4x', description: 'Enlarge a picture.', covers: [] }
@@ -2792,7 +2833,9 @@ describe('PanelApp', () => {
           description: '',
           covers: [],
           reasons: ['off'],
-          page: 'live' as const
+          page: 'live' as const,
+          stage: 'staging' as const,
+          tags: NO_STAFF_APP_TAGS
         }
       ]
     })
@@ -2818,7 +2861,9 @@ describe('PanelApp', () => {
           description: '',
           covers: [],
           reasons: ['draft'],
-          page: 'missing' as const
+          page: 'missing' as const,
+          stage: 'off' as const,
+          tags: NO_STAFF_APP_TAGS
         }
       ]
     })
