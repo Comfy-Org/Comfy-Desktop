@@ -1310,6 +1310,34 @@ describe('registerDevPlatformHandlers', () => {
     )
   })
 
+  it('still opens the draft when the snapshot lists no custom nodes', async () => {
+    mocks.loadSnapshot.mockResolvedValue({ version: 2, createdAt: '2026-08-21T00:00:00.000Z' })
+
+    await expect(handler('comfybuilder:promoteLocalInstance')({}, 'local-1')).resolves.toEqual({
+      ok: true
+    })
+
+    expect(mocks.emitTelemetry).toHaveBeenCalledWith(
+      'comfy.desktop.deploy_to_cloud.draft_created',
+      expect.objectContaining({ custom_node_count: 0 })
+    )
+    expect(mocks.openExternal).toHaveBeenCalledOnce()
+  })
+
+  it('reports no draft when the workspace changed while the builder made it', async () => {
+    mocks.createBuildDraft.mockImplementation(async () => {
+      mocks.status.mockReturnValue({ signedIn: true, workspaceId: 'w9', workspaceType: 'team' })
+      return { buildId: 'build-1', workspaceId: 'w1', editUrl: '' }
+    })
+
+    await handler('comfybuilder:promoteLocalInstance')({}, 'local-1')
+
+    expect(mocks.emitTelemetry).not.toHaveBeenCalledWith(
+      'comfy.desktop.deploy_to_cloud.draft_created',
+      expect.anything()
+    )
+  })
+
   it('reports no draft when the builder refuses one', async () => {
     mocks.createBuildDraft.mockRejectedValueOnce(new Error('Builder unavailable'))
 

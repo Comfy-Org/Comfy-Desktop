@@ -78,8 +78,9 @@ function openDocs(): void {
 function pickSetUpManually(): void {
   const inst = target.value
   if (!inst || preparing.value) return
+  const promotion = setUpManually(inst)
   close()
-  void setUpManually(inst)
+  void promotion
 }
 
 async function runHandoff(

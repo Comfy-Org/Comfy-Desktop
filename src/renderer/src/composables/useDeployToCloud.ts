@@ -40,7 +40,7 @@ function choosePath(path: DeployToCloudPath): { visitId: string | null; startedA
   if (visit) visit.pathChosen = true
   const visitId = visit?.id ?? null
   emitTelemetryAction(DEPLOY_TO_CLOUD_EVENTS.pathChosen, { deploy_session_id: visitId, path })
-  return { visitId, startedAt: Date.now() }
+  return { visitId, startedAt: performance.now() }
 }
 
 function reportFinished(
@@ -53,7 +53,7 @@ function reportFinished(
     deploy_session_id: started.visitId,
     path,
     outcome,
-    duration_ms: Date.now() - started.startedAt,
+    duration_ms: Math.round(performance.now() - started.startedAt),
     ...(failure === undefined ? {} : { error_bucket: toErrorBucket(failure) })
   })
 }
@@ -78,12 +78,14 @@ export function openDeployToCloud(
   inst: Installation,
   entry: DeployToCloudEntry = 'build_menu'
 ): void {
+  if (deployTarget.value) dismissDeployToCloud()
   visit = { id: newVisitId(), pathChosen: false }
   deployTarget.value = inst
   emitTelemetryAction(DEPLOY_TO_CLOUD_EVENTS.opened, { deploy_session_id: visit.id, entry })
 }
 
 export function closeDeployToCloud(): void {
+  visit = null
   deployTarget.value = null
 }
 

@@ -248,6 +248,24 @@ describe('Deploy to Cloud telemetry', () => {
     expect(opened[0]!.deploy_session_id).not.toBe(opened[1]!.deploy_session_id)
   })
 
+  it('ends the first opening as dismissed when the dialog moves to another build', async () => {
+    const inst = makeInstall()
+    const { deploy } = mountDeploy()
+    openDeployToCloud(makeInstall({ id: 'inst-0' }))
+    const firstId = openedSessionId()
+    openDeployToCloud(inst)
+    const secondId = events('comfy.desktop.deploy_to_cloud.opened')[1]!.deploy_session_id
+
+    await deploy.copyPrompt(inst)
+
+    expect(events('comfy.desktop.deploy_to_cloud.dismissed')).toEqual([
+      { deploy_session_id: firstId }
+    ])
+    expect(events('comfy.desktop.deploy_to_cloud.path_chosen')).toEqual([
+      { deploy_session_id: secondId, path: 'copy_prompt' }
+    ])
+  })
+
   it('reports opening from the build page button', async () => {
     const { menu } = mountDeploy()
 
@@ -286,9 +304,10 @@ describe('Deploy to Cloud telemetry', () => {
     const { deploy } = mountDeploy()
     openDeployToCloud(inst)
     const id = openedSessionId()
-    closeDeployToCloud()
 
-    await deploy.setUpManually(inst)
+    const promotion = deploy.setUpManually(inst)
+    closeDeployToCloud()
+    await promotion
 
     expect(events('comfy.desktop.deploy_to_cloud.path_chosen')).toEqual([
       { deploy_session_id: id, path: 'manual' }

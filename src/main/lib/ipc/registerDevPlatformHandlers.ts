@@ -412,12 +412,6 @@ export function registerDevPlatformHandlers(): void {
         if (draft.workspaceId !== workspaceId) {
           throw new Error('Comfy Developer Platform created the draft in a different workspace.')
         }
-        mainTelemetry.emit('comfy.desktop.deploy_to_cloud.draft_created', {
-          distribution_id: draft.buildId,
-          custom_node_count: snapshot.customNodes.length,
-          model_count: modelList.models.length,
-          models_truncated: modelList.truncated
-        })
         const latest = await installations.get(installationId)
         if (
           !latest ||
@@ -429,6 +423,12 @@ export function registerDevPlatformHandlers(): void {
         if (session.status().workspaceId !== workspaceId || session.currentSubject() !== subject) {
           return { ok: false, message: 'The active workspace changed. Try again.' }
         }
+        mainTelemetry.emit('comfy.desktop.deploy_to_cloud.draft_created', {
+          distribution_id: draft.buildId,
+          custom_node_count: Array.isArray(snapshot.customNodes) ? snapshot.customNodes.length : 0,
+          model_count: modelList.models.length,
+          models_truncated: modelList.truncated
+        })
         const url = new URL(
           `/profile/builds/${encodeURIComponent(draft.buildId)}/draft`,
           PLATFORM_WEB_BASE_URL
