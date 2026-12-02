@@ -34,14 +34,12 @@ vi.mock('../stores/progressStore', () => ({
 }))
 
 const mockCancelOperation = vi.hoisted(() => vi.fn())
-const mockStopComfyUI = vi.hoisted(() => vi.fn())
 ;(
   window as unknown as {
-    api: { cancelOperation: typeof mockCancelOperation; stopComfyUI: typeof mockStopComfyUI }
+    api: { cancelOperation: typeof mockCancelOperation }
   }
 ).api = {
-  cancelOperation: mockCancelOperation,
-  stopComfyUI: mockStopComfyUI
+  cancelOperation: mockCancelOperation
 }
 
 import { useActionGuard } from './useActionGuard'
@@ -57,7 +55,6 @@ describe('useActionGuard.checkBeforeAction', () => {
     progressState.info.clear()
     mockConfirm.mockReset()
     mockCancelOperation.mockReset()
-    mockStopComfyUI.mockReset()
   })
 
   it('proceeds immediately when the install is idle', async () => {
@@ -131,7 +128,7 @@ describe('useActionGuard.checkBeforeAction', () => {
     })
   })
 
-  it('stops the build when it finished starting while Stop and continue was open', async () => {
+  it('treats a build that finished starting while the warning was open as running, without stopping it', async () => {
     sessionState.launching.add(INSTALL_ID)
     mockConfirm.mockImplementation(async () => {
       sessionState.launching.delete(INSTALL_ID)
@@ -144,9 +141,17 @@ describe('useActionGuard.checkBeforeAction', () => {
       'Open'
     )
 
-    expect(ok).toBe(true)
-    expect(mockStopComfyUI, 'the now-running build is stopped').toHaveBeenCalledWith(INSTALL_ID)
-    expect(mockCancelOperation).not.toHaveBeenCalled()
+    expect(ok, 'the action goes on as for any running build').toBe(true)
+    expect(mockCancelOperation, 'there is no start left to cancel').not.toHaveBeenCalled()
+  })
+
+  it('offers Stop, not Stop and continue, when the caller will not continue the action', async () => {
+    sessionState.launching.add(INSTALL_ID)
+    mockConfirm.mockResolvedValue(false)
+
+    await useActionGuard().checkBeforeAction(INSTALL_ID, 'Update', { continues: false })
+
+    expect(mockConfirm.mock.calls[0]![0].confirmLabel).toBe('Stop')
   })
 
   it('names the build and the operation when something else is in progress', async () => {

@@ -414,7 +414,7 @@ export function useComfyUISettings(opts: UseComfyUISettingsOpts): UseComfyUISett
       }
       const result = await window.api.runAction(inst.id, mutableAction.id, mutableAction.data)
       if (result.running) {
-        await actionGuard.checkBeforeAction(inst, mutableAction.label)
+        await actionGuard.checkBeforeAction(inst, mutableAction.label, { continues: false })
         return
       }
       const resultValue = result.cancelled ? 'cancelled' : result.ok === false ? 'failed' : 'ok'

@@ -2061,6 +2061,7 @@
     "buildStarting": "“{name}” is starting. Stop it to continue?",
     "buildBusy": "“{name}” is busy: {operation}. Stop it to continue?",
     "stopAndContinue": "Stop and continue",
+    "stopOperation": "Stop",
     "stopRequired": "This build is currently running and must be stopped first.",
     "willStopRunning": "{name} is running and will be stopped first.",
     "willRestartRunning": "{name} is running and will restart.",

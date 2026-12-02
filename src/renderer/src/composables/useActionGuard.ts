@@ -11,7 +11,8 @@ export function useActionGuard() {
 
   async function checkBeforeAction(
     target: string | { id: string; name: string },
-    actionLabel: string
+    actionLabel: string,
+    { continues = true }: { continues?: boolean } = {}
   ): Promise<boolean> {
     const installationId = typeof target === 'string' ? target : target.id
     const name = typeof target === 'string' ? undefined : target.name
@@ -31,14 +32,11 @@ export function useActionGuard() {
       const confirmed = await modal.confirm({
         title: actionLabel,
         message,
-        confirmLabel: t('errors.stopAndContinue')
+        confirmLabel: continues ? t('errors.stopAndContinue') : t('errors.stopOperation')
       })
       if (!confirmed) return false
-      if (starting && sessionStore.isRunning(installationId)) {
-        await window.api.stopComfyUI(installationId)
-      } else {
-        await window.api.cancelOperation(installationId)
-      }
+      if (starting && sessionStore.isRunning(installationId)) return true
+      await window.api.cancelOperation(installationId)
       const deadline = Date.now() + 10_000
       while (
         (progressStore.getProgressInfo(installationId) !== null ||

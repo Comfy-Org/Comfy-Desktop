@@ -181,7 +181,7 @@ export function useListAction(uiSurface: string, callbacks: ListActionCallbacks)
       }
       const result = await runAction()
       if (result.running) {
-        await actionGuard.checkBeforeAction(inst, action.label)
+        await actionGuard.checkBeforeAction(inst, action.label, { continues: false })
         return
       }
       if (wantsRelaunch && result?.ok !== false) {
