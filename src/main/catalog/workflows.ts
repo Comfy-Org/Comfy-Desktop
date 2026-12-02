@@ -410,9 +410,7 @@ function templateShownOnCloud(facts: JsonRecord | null): boolean {
   if (!facts) return false
   const distributions = facts.includeOnDistributions
   return (
-    !Array.isArray(distributions) ||
-    distributions.length === 0 ||
-    distributions.includes('cloud')
+    !Array.isArray(distributions) || distributions.length === 0 || distributions.includes('cloud')
   )
 }
 
