@@ -77,6 +77,7 @@ vi.mock('../lib/models', () => ({
   resolveComfyDir: (installPath: string) => `${installPath}/ComfyUI`
 }))
 vi.mock('../lib/process', () => ({ COMFY_BOOT_TIMEOUT_MS: 300_000 }))
+vi.mock('../settings', () => ({ get: () => undefined }))
 vi.mock('./appsPages', () => ({
   appsPageAdmits: (page: unknown) => mocks.admits(page),
   liveAppsPages: () => mocks.pages

@@ -52,6 +52,7 @@ vi.mock('../lib/ipc/shared', async () => {
 })
 vi.mock('../lib/models', () => ({ resolveComfyDir: (installPath: string) => installPath }))
 vi.mock('../lib/process', () => ({ COMFY_BOOT_TIMEOUT_MS: 300_000 }))
+vi.mock('../settings', () => ({ get: () => undefined }))
 vi.mock('./appsPages', () => ({
   appsPageAdmits: async () => true,
   liveAppsPages: () => mocks.pages

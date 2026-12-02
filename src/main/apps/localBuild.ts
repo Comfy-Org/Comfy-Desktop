@@ -2,6 +2,11 @@ import { promises as fsp } from 'fs'
 import path from 'path'
 import semver from 'semver'
 
+import {
+  DASHBOARD_WORKSPACE_SETTING,
+  PERSONAL_WORKSPACE_ID,
+  isInstallationInWorkspace
+} from '../../shared/workspaces'
 import * as installations from '../installations'
 import type { InstallationRecord } from '../installations'
 import { isInstallRunning } from '../lib/ipc/installationVisibility'
@@ -9,6 +14,7 @@ import { resolveDownloadContextById } from '../lib/modelDownloadPaths'
 import { _hasActiveLaunch, _operationAborts, _runningSessions, sourceMap } from '../lib/ipc/shared'
 import { resolveComfyDir } from '../lib/models'
 import { coreSemver, coreVerifiedSemver } from '../lib/version'
+import * as settings from '../settings'
 
 const LEGACY_DESKTOP_SOURCE = 'desktop'
 const VERSION_FILE = 'comfyui_version.py'
@@ -91,15 +97,20 @@ async function describeBuild(inst: InstallationRecord): Promise<LocalBuild> {
   }
 }
 
+async function buildsInSelectedWorkspace(): Promise<InstallationRecord[]> {
+  const workspaceId = settings.get(DASHBOARD_WORKSPACE_SETTING) || PERSONAL_WORKSPACE_ID
+  return (await installations.list()).filter((inst) => isInstallationInWorkspace(inst, workspaceId))
+}
+
 export async function usableLocalBuilds(): Promise<LocalBuild[]> {
-  const usable = (await installations.list()).filter(
+  const usable = (await buildsInSelectedWorkspace()).filter(
     (inst) => runsOnThisComputer(inst) && !isBeingChanged(inst.id)
   )
   return Promise.all(usable.map(describeBuild))
 }
 
 export async function installingLocalBuilds(): Promise<LocalBuild[]> {
-  const installing = (await installations.list()).filter(isFirstInstallUnderWay)
+  const installing = (await buildsInSelectedWorkspace()).filter(isFirstInstallUnderWay)
   return Promise.all(installing.map(describeBuild))
 }
 
