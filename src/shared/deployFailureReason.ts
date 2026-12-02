@@ -8,6 +8,7 @@ export const DEPLOY_FAILURE_REASONS = [
   'build_limit',
   'builder',
   'network',
+  'timeout',
   'disk',
   'permissions',
   'path',
@@ -38,7 +39,13 @@ const ERROR_CODE_REASONS: ReadonlyMap<string, DeployFailureReason> = new Map(
     ENOTFOUND: 'network',
     EAI_AGAIN: 'network',
     ENETUNREACH: 'network',
-    ETIMEDOUT: 'network'
+    ETIMEDOUT: 'network',
+    REQUEST_FAILED: 'network',
+    REQUEST_TIMEOUT: 'timeout',
+    UND_ERR_SOCKET: 'network',
+    UND_ERR_CONNECT_TIMEOUT: 'timeout',
+    UND_ERR_HEADERS_TIMEOUT: 'timeout',
+    UND_ERR_BODY_TIMEOUT: 'timeout'
   } satisfies Record<string, DeployFailureReason>)
 )
 

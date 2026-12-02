@@ -64,6 +64,26 @@ describe('deployFailureReasonOf', () => {
       }),
       'disk'
     ],
+    [
+      'a fetch whose socket closed early',
+      Object.assign(new TypeError('fetch failed'), { cause: { code: 'UND_ERR_SOCKET' } }),
+      'network'
+    ],
+    [
+      'a fetch that could not connect in time',
+      Object.assign(new TypeError('fetch failed'), {
+        cause: { code: 'UND_ERR_CONNECT_TIMEOUT' }
+      }),
+      'timeout'
+    ],
+    [
+      'a request that timed out at its source',
+      Object.assign(new Error('The operation was aborted due to timeout'), {
+        name: 'TimeoutError',
+        code: 'REQUEST_TIMEOUT'
+      }),
+      'timeout'
+    ],
     ['a refused connection', fsError('ECONNREFUSED', 'connect ECONNREFUSED'), 'network'],
     ['a code named after an Object member', fsError('constructor', 'odd'), 'other'],
     ['a Builder kind named after an Object member', builderError('toString', 'odd'), 'builder'],
