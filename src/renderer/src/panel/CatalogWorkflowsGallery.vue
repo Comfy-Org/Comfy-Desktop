@@ -50,6 +50,7 @@ interface LanesByWidth {
 
 const SKELETON_CARD_COUNT = 8
 const SKELETON_DELAY_MS = 300
+const THUMBNAIL_RETRY_MS = 1500
 const PAGE_SIZES = [50, 100, 200] as const
 const DEFAULT_PAGE_SIZE = 100
 const WIDE_CONTAINER_PX = 560
@@ -119,6 +120,26 @@ const { start: waitForSkeletons } = useTimeoutFn(
   { immediate: false }
 )
 const thumbnailsThatFailed = reactive(new Set<string>())
+const thumbnailsLoaded = reactive(new Set<string>())
+const thumbnailsRetried = reactive(new Set<string>())
+
+function thumbnailSrc(workflow: CatalogWorkflow): string {
+  const url = workflow.thumbnailUrl ?? ''
+  if (!thumbnailsRetried.has(workflow.id) || !/^https?:/i.test(url)) return url
+  return `${url}${url.includes('?') ? '&' : '?'}retry=1`
+}
+
+function thumbnailAttempt(id: string): number {
+  return thumbnailsRetried.has(id) ? 2 : 1
+}
+
+function thumbnailFailed(id: string): void {
+  if (thumbnailsRetried.has(id)) {
+    thumbnailsThatFailed.add(id)
+    return
+  }
+  setTimeout(() => thumbnailsRetried.add(id), THUMBNAIL_RETRY_MS)
+}
 const keyboardFocusedId = ref<string | null>(null)
 const badgeIdPrefix = useId()
 
@@ -389,14 +410,24 @@ onBeforeUnmount(() => stopArrivingPages?.())
             <span
               class="absolute inset-0 block overflow-hidden transition-transform duration-600 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.04] group-focus-visible:scale-[1.04] motion-reduce:transition-none motion-reduce:group-hover:scale-100 motion-reduce:group-focus-visible:scale-100"
             >
-              <img
-                v-if="workflow.thumbnailUrl && !thumbnailsThatFailed.has(workflow.id)"
-                :src="workflow.thumbnailUrl"
-                alt=""
-                loading="lazy"
-                class="block size-full object-cover"
-                @error="thumbnailsThatFailed.add(workflow.id)"
-              />
+              <template v-if="workflow.thumbnailUrl && !thumbnailsThatFailed.has(workflow.id)">
+                <Skeleton
+                  v-if="!thumbnailsLoaded.has(workflow.id)"
+                  class="absolute inset-0 size-full rounded-none motion-reduce:animate-none"
+                  data-testid="workflow-cover-loading"
+                />
+                <img
+                  :key="thumbnailAttempt(workflow.id)"
+                  :src="thumbnailSrc(workflow)"
+                  :data-attempt="thumbnailAttempt(workflow.id)"
+                  alt=""
+                  loading="lazy"
+                  class="relative block size-full object-cover transition-opacity duration-300 motion-reduce:transition-none"
+                  :class="thumbnailsLoaded.has(workflow.id) ? 'opacity-100' : 'opacity-0'"
+                  @load="thumbnailsLoaded.add(workflow.id)"
+                  @error="thumbnailFailed(workflow.id)"
+                />
+              </template>
               <span
                 v-else
                 class="flex size-full items-center justify-center text-subtle-foreground"

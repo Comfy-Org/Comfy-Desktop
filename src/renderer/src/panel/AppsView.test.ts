@@ -1137,6 +1137,83 @@ describe('Explore Workflows', () => {
     return badge.exists() ? badge.text() : null
   }
 
+  it('shows a pulsing placeholder while a cover loads, then the cover', async () => {
+    window.localStorage.clear()
+    listCatalogWorkflows.mockResolvedValue([catalogWorkflow({ id: 'loads', title: 'Loads' })])
+    const wrapper = await mountWorkflows()
+    const card = () => wrapper.get('[data-testid="workflow-card-loads"]')
+
+    await expect
+      .poll(() => card().find('[data-testid="workflow-cover-loading"]').exists())
+      .toBe(false)
+    expect(card().get('img').classes()).toContain('opacity-100')
+    wrapper.unmount()
+  })
+
+  it('does not pulse the placeholder for people who ask for less motion', async () => {
+    window.localStorage.clear()
+    listCatalogWorkflows.mockResolvedValue([
+      catalogWorkflow({
+        id: 'broken',
+        title: 'Broken',
+        thumbnailUrl: 'data:image/png;base64,broken'
+      })
+    ])
+    const wrapper = await mountWorkflows()
+    const placeholder = wrapper.get(
+      '[data-testid="workflow-card-broken"] [data-testid="workflow-cover-loading"]'
+    )
+
+    expect(placeholder.classes()).toEqual(
+      expect.arrayContaining(['animate-pulse', 'motion-reduce:animate-none'])
+    )
+    wrapper.unmount()
+  })
+
+  it('tries a cover that fails once more before showing the icon', async () => {
+    window.localStorage.clear()
+    listCatalogWorkflows.mockResolvedValue([
+      catalogWorkflow({
+        id: 'broken',
+        title: 'Broken',
+        thumbnailUrl: 'data:image/png;base64,broken'
+      })
+    ])
+    const wrapper = await mountWorkflows()
+    const card = () => wrapper.get('[data-testid="workflow-card-broken"]')
+
+    const firstTryFailed = () => {
+      const img = card().find<HTMLImageElement>('img[data-attempt="1"]')
+      return img.exists() && img.element.complete && img.element.naturalWidth === 0
+    }
+    await expect.poll(firstTryFailed).toBe(true)
+    expect(card().find('[data-testid="workflow-card-no-cover"]').exists()).toBe(false)
+    expect(card().find('[data-testid="workflow-cover-loading"]').exists()).toBe(true)
+
+    await expect
+      .poll(() => card().find('[data-testid="workflow-card-no-cover"]').exists(), {
+        timeout: 5000
+      })
+      .toBe(true)
+    expect(card().find('[data-testid="workflow-cover-loading"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('shows a cover that loads on its second try', async () => {
+    window.localStorage.clear()
+    listCatalogWorkflows.mockResolvedValue([catalogWorkflow({ id: 'flaky', title: 'Flaky' })])
+    const wrapper = await mountWorkflows()
+    const card = () => wrapper.get('[data-testid="workflow-card-flaky"]')
+
+    await card().get('img').trigger('error')
+    await expect
+      .poll(() => card().find('img').attributes('data-attempt'), { timeout: 5000 })
+      .toBe('2')
+    await expect.poll(() => card().get('img').classes()).toContain('opacity-100')
+    expect(card().find('[data-testid="workflow-card-no-cover"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('keeps the filters in one Filters menu above the cards: Use case, Model and Runs on', async () => {
     window.localStorage.clear()
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])
@@ -1598,6 +1675,10 @@ describe('Explore Workflows', () => {
     const card = wrapper.get('[data-testid="workflow-card-upscale-workflow"]')
     expect(card.get('[data-testid="app-badge-glass-picture"]').attributes('src')).toBe(COVER)
 
+    await card.get('img[loading="lazy"]').trigger('error')
+    await expect
+      .poll(() => card.find('img[data-attempt="2"]').exists(), { timeout: 5000 })
+      .toBe(true)
     await card.get('img[loading="lazy"]').trigger('error')
 
     expect(card.find('[data-testid="app-badge-square"]').exists()).toBe(true)
