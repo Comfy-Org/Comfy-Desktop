@@ -17,10 +17,16 @@ import {
   workflowNameFromTitle
 } from './openRequest'
 import type { OpenRequest } from './openRequest'
+import type { WorkflowLayout } from './workflowLayout'
 
 const PROMPT = {
   pos: { class_type: 'CLIPTextEncode', inputs: { text: 'a fox', clip: ['clip', 0] } },
   save: { class_type: 'SaveImage', inputs: { images: ['decode', 0] } }
+}
+
+const LAYOUT = {
+  nodes: { save: { pos: [800, -40], size: [320, 400] } },
+  groups: [{ title: '2. Result', box: [780, -100, 360, 480], color: '#3f789e' }]
 }
 
 function accepted(raw: unknown): OpenRequest {
@@ -163,6 +169,30 @@ describe('a request to open a workflow in ComfyUI', () => {
       expect(readOpenRequest({ prompt: withKey, where: 'cloud' })).toBe('carries-keys')
     }
   )
+
+  it("takes the app author's layout and the run's prompt id with the graph", () => {
+    expect(
+      accepted({ prompt: PROMPT, where: 'local', name: 'x', layout: LAYOUT, promptId: 'run-1' })
+    ).toEqual({
+      prompt: PROMPT,
+      where: 'local',
+      name: 'x',
+      layout: { ...LAYOUT, notes: [] },
+      promptId: 'run-1'
+    })
+  })
+
+  it('opens the graph as before when the layout or the prompt id is wrong', () => {
+    const request = accepted({
+      prompt: PROMPT,
+      where: 'cloud',
+      name: 'x',
+      layout: { nodes: { save: { pos: ['far', 0] } } },
+      promptId: '../history'
+    })
+
+    expect(request).toEqual({ prompt: PROMPT, where: 'cloud', name: 'x' })
+  })
 })
 
 describe('the script that tells whether ComfyUI has finished starting', () => {
@@ -298,6 +328,193 @@ describe('the script that loads the workflow into the ComfyUI page', () => {
 
     expect(await runInNewContext(openWorkflowScript(request), refusing)).toBe(false)
     expect(await runInNewContext(openWorkflowScript(request), failing)).toBe(false)
+  })
+})
+
+interface FakeNode {
+  id: string
+  type: string
+  pos: number[]
+  size: number[]
+  widgets: { value: unknown }[]
+}
+
+class FakeGroup {
+  pos = [0, 0]
+  size = [140, 80]
+  color = '#3f789e'
+  constructor(public title: string) {}
+}
+
+function comfyWithNodes(ids: string[], api: Record<string, unknown> = {}) {
+  const nodes: FakeNode[] = ids.map((id) => ({
+    id,
+    type: 'X',
+    pos: [0, 0],
+    size: [100, 50],
+    widgets: []
+  }))
+  const groups: FakeGroup[] = []
+  const fitted: number[][] = []
+  const graph = {
+    _nodes: nodes,
+    _groups: groups,
+    getNodeById: (id: unknown) => nodes.find((node) => node.id === String(id)) ?? null,
+    add: (item: FakeNode | FakeGroup) => {
+      if (item instanceof FakeGroup) groups.push(item)
+      else nodes.push(item)
+    }
+  }
+  const app: Record<string, unknown> = {
+    graph,
+    canvas: { ds: { fitToBounds: (bounds: number[]) => fitted.push(bounds) }, setDirty: vi.fn() },
+    api,
+    nodeOutputs: {},
+    loadApiJson: () => undefined
+  }
+  const LiteGraph = {
+    NODE_TITLE_HEIGHT: 30,
+    registered_node_types: { MarkdownNote: {}, Note: {} },
+    createNode: (type: string): FakeNode => ({
+      id: `note-${nodes.length}`,
+      type,
+      pos: [0, 0],
+      size: [100, 50],
+      widgets: [{ value: '' }]
+    })
+  }
+  const context = {
+    ...page(app),
+    setTimeout: (done: () => void) => done(),
+    window: { app, LiteGraph, LGraphGroup: FakeGroup }
+  }
+  const node = (id: string) => nodes.find((one) => one.id === id)
+  return { context, app, nodes, groups, fitted, node }
+}
+
+describe('the script that opens a run laid out the way the app author arranged it', () => {
+  const view = (extra: Partial<OpenRequest>): OpenRequest => ({
+    ...accepted({ prompt: PROMPT, where: 'local', name: 'x' }),
+    ...extra
+  })
+
+  it('is the plain load when the request has no layout and no prompt id', () => {
+    const plain = accepted({ prompt: PROMPT, where: 'local', name: 'x' })
+
+    expect(openWorkflowScript(plain)).not.toContain('placeNodes')
+  })
+
+  it('moves the nodes the layout names and leaves the others where ComfyUI put them', async () => {
+    const comfy = comfyWithNodes(['pos', 'save'])
+    const layout: WorkflowLayout = {
+      nodes: { save: { pos: [800, -40], size: [320, 400] } },
+      groups: [],
+      notes: []
+    }
+
+    expect(await runInNewContext(openWorkflowScript(view({ layout })), comfy.context)).toBe(true)
+    expect(comfy.node('save')).toMatchObject({ pos: [800, -40], size: [320, 400] })
+    expect(comfy.node('pos')).toMatchObject({ pos: [0, 0], size: [100, 50] })
+  })
+
+  it('finds a node whose prompt id ComfyUI wrote with _ in place of :', async () => {
+    const comfy = comfyWithNodes(['12_5', '12_5_'])
+    const prompt = {
+      '12:5': { class_type: 'X', inputs: {} },
+      '12_5': { class_type: 'X', inputs: {} }
+    }
+    const layout: WorkflowLayout = {
+      nodes: { '12:5': { pos: [10, 20] }, '12_5': { pos: [30, 40] } },
+      groups: [],
+      notes: []
+    }
+    const request = { ...accepted({ prompt, where: 'local', name: 'x' }), layout }
+
+    expect(await runInNewContext(openWorkflowScript(request), comfy.context)).toBe(true)
+    expect(comfy.node('12_5_')?.pos).toEqual([10, 20])
+    expect(comfy.node('12_5')?.pos).toEqual([30, 40])
+  })
+
+  it('adds the groups and notes, then fits the view on all of it', async () => {
+    const comfy = comfyWithNodes(['pos', 'save'])
+    const layout: WorkflowLayout = {
+      nodes: { save: { pos: [400, 0], size: [200, 100] } },
+      groups: [{ title: '2. Result', box: [380, -60, 240, 180], color: '#335' }],
+      notes: [{ text: 'Your cut-out picture.', box: [-300, 200, 200, 80] }]
+    }
+
+    expect(await runInNewContext(openWorkflowScript(view({ layout })), comfy.context)).toBe(true)
+    expect(comfy.groups).toEqual([
+      expect.objectContaining({
+        title: '2. Result',
+        pos: [380, -60],
+        size: [240, 180],
+        color: '#335'
+      })
+    ])
+    expect(comfy.nodes.find((node) => node.type === 'MarkdownNote')).toMatchObject({
+      pos: [-300, 200],
+      size: [200, 80],
+      widgets: [{ value: 'Your cut-out picture.' }]
+    })
+    expect(comfy.fitted).toEqual([[-300, -60, 920, 340]])
+  })
+
+  it('shows the outputs of the run on its output nodes', async () => {
+    const outputs = {
+      save: { images: [{ filename: 'cut.png', subfolder: 'apps', type: 'output' }] }
+    }
+    const getJobDetail = vi.fn(async () => ({ outputs }))
+    const comfy = comfyWithNodes(['pos', 'save'], { getJobDetail, fetchApi: vi.fn() })
+
+    expect(
+      await runInNewContext(openWorkflowScript(view({ promptId: 'run-1' })), comfy.context)
+    ).toBe(true)
+    expect(getJobDetail).toHaveBeenCalledWith('run-1')
+    expect(comfy.app['nodeOutputs']).toEqual(outputs)
+  })
+
+  it('reads the outputs from the history on a ComfyUI that has no job details', async () => {
+    const outputs = {
+      save: { images: [{ filename: 'cut.webm', type: 'output' }], animated: [true] }
+    }
+    const fetchApi = vi.fn(async () => ({ ok: true, json: async () => ({ 'run-1': { outputs } }) }))
+    const comfy = comfyWithNodes(['save'], { fetchApi })
+
+    expect(
+      await runInNewContext(openWorkflowScript(view({ promptId: 'run-1' })), comfy.context)
+    ).toBe(true)
+    expect(fetchApi).toHaveBeenCalledWith('/history/run-1')
+    expect(comfy.app['nodeOutputs']).toEqual(outputs)
+  })
+
+  it('still says it opened when the run has no outputs to show or the layout cannot be placed', async () => {
+    const comfy = comfyWithNodes(['save'], {
+      getJobDetail: () => Promise.reject(new Error('gone')),
+      fetchApi: async () => ({ ok: false })
+    })
+    comfy.context.window.LiteGraph.createNode = () => {
+      throw new Error('no notes here')
+    }
+    const layout: WorkflowLayout = {
+      nodes: {},
+      groups: [],
+      notes: [{ text: 'x', box: [0, 0, 10, 10] }]
+    }
+
+    expect(
+      await runInNewContext(openWorkflowScript(view({ layout, promptId: 'run-1' })), comfy.context)
+    ).toBe(true)
+    expect(comfy.app['nodeOutputs']).toEqual({})
+  })
+
+  it('places nothing when ComfyUI did not take the graph', async () => {
+    const comfy = comfyWithNodes(['save'])
+    comfy.app['loadApiJson'] = () => false
+    const layout: WorkflowLayout = { nodes: { save: { pos: [5, 5] } }, groups: [], notes: [] }
+
+    expect(await runInNewContext(openWorkflowScript(view({ layout })), comfy.context)).toBe(false)
+    expect(comfy.node('save')?.pos).toEqual([0, 0])
   })
 })
 

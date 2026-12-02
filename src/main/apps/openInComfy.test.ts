@@ -235,6 +235,35 @@ describe('opening a run workflow in the ComfyUI on this computer', () => {
     expect(mocks.onLaunch).not.toHaveBeenCalled()
   })
 
+  it("loads it laid out the way the app author arranged it, with the run's outputs", async () => {
+    runLocal(STUDIO.id, 8190, 'window')
+    const studio = windowFor(STUDIO.id, 'http://127.0.0.1:8190/')
+    const layout = {
+      nodes: { '9': { pos: [480, 0] } },
+      groups: [{ title: '2. Result', box: [460, -60, 360, 300] }]
+    }
+
+    expect(await openInComfy(PAGE, { ...ON_THIS_COMPUTER, layout, promptId: 'run-7' })).toEqual({
+      opened: true
+    })
+
+    expect(studio.loaded()).toHaveLength(1)
+    expect(studio.loaded()[0]).toContain('placeNodes')
+    expect(studio.loaded()[0]).toContain('2. Result')
+    expect(studio.loaded()[0]).toContain('run-7')
+  })
+
+  it('opens the run without a layout that breaks the limits', async () => {
+    runLocal(STUDIO.id, 8190, 'window')
+    const studio = windowFor(STUDIO.id, 'http://127.0.0.1:8190/')
+    const layout = { nodes: { '9': { pos: [Infinity, 0] } } }
+
+    expect(await openInComfy(PAGE, { ...ON_THIS_COMPUTER, layout })).toEqual({ opened: true })
+
+    expect(studio.loaded()).toHaveLength(1)
+    expect(studio.loaded()[0]).not.toContain('placeNodes')
+  })
+
   it('maximizes a window still waiting for its first reveal before it shows it', async () => {
     runLocal(STUDIO.id, 8190, 'window')
     const studio = windowFor(STUDIO.id, 'http://127.0.0.1:8190/')
