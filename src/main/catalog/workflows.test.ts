@@ -1211,7 +1211,7 @@ describe('the workflow catalog saved on disk', () => {
   })
 
   it('hands back the list already loaded this session without reading the disk', async () => {
-    mockedFetchJSON.mockResolvedValue({ items: [catalogItem({ uid: 'loaded' })] })
+    serveCatalog({ desktop: [catalogItem({ uid: 'loaded' })], everything: [], templates: [] })
     await listCatalogWorkflows('en')
 
     expect((await savedCatalogWorkflows('en'))?.map(({ id }) => id)).toEqual(['loaded'])
