@@ -543,15 +543,23 @@ describe('the workflow page', () => {
     expect(details).toContain('Open source')
   })
 
-  it('lists each model the workflow needs with its size', async () => {
+  it('lists each model the workflow needs with its size, open from the start', async () => {
     const dialog = await mountDialog([LAB, CLOUD])
 
-    await dialog.get('[data-testid="workflow-needs"]').trigger('click')
-
+    expect(dialog.get('[data-testid="workflow-needs"]').attributes('aria-expanded')).toBe('true')
     expect(dialog.get('[data-testid="workflow-needs-list"]').text()).toContain(
       'ltx_fp8.safetensors'
     )
     expect(dialog.get('[data-testid="workflow-needs-list"]').text()).toContain('33.7 GB')
+  })
+
+  it('folds the file list away when its header is clicked', async () => {
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    await dialog.get('[data-testid="workflow-needs"]').trigger('click')
+
+    expect(dialog.get('[data-testid="workflow-needs"]').attributes('aria-expanded')).toBe('false')
+    expect(dialog.find('[data-testid="workflow-needs-list"]').exists()).toBe(false)
   })
 
   it('lists the input files next to the models, marking the ones the build lacks', async () => {
@@ -560,8 +568,6 @@ describe('the workflow page', () => {
       missingInputsByBuild: { lab: ['texture_fur.png'], sandbox: [], old: [] }
     })
     const dialog = await mountDialog([LAB, CLOUD])
-
-    await dialog.get('[data-testid="workflow-needs"]').trigger('click')
 
     const list = dialog.get('[data-testid="workflow-needs-list"]').text()
     expect(list).toContain('ltx_fp8.safetensors')
@@ -577,8 +583,6 @@ describe('the workflow page', () => {
   it('marks no file as present when the build could not be checked', async () => {
     catalogWorkflowNeeds.mockResolvedValue({ ...MATERIAL_NEEDS, missingInputsByBuild: {} })
     const dialog = await mountDialog([LAB])
-
-    await dialog.get('[data-testid="workflow-needs"]').trigger('click')
 
     const list = dialog.get('[data-testid="workflow-needs-list"]')
     expect(list.text()).toContain('leather_sofa.png')

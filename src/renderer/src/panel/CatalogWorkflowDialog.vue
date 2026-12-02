@@ -74,7 +74,7 @@ const pickedKey = ref<string | null>(null)
 const pending = ref(false)
 const error = ref('')
 const aboutOpen = ref(false)
-const needsOpen = ref(false)
+const needsOpen = ref(true)
 
 const tabs = computed(() => [
   { value: 'result' as const, label: t('workflowLaunch.result'), testId: 'workflow-tab-result' },
@@ -674,7 +674,7 @@ onMounted(async () => {
                 <li
                   v-for="model in models"
                   :key="`${model.directory}/${model.filename}`"
-                  class="flex h-7 items-center gap-2 text-[12px]"
+                  class="flex h-8 items-center gap-2 text-[13px]"
                 >
                   <Package :size="14" class="shrink-0 text-muted-foreground" aria-hidden="true" />
                   <span
@@ -683,18 +683,21 @@ onMounted(async () => {
                   >
                     {{ model.filename }}
                   </span>
-                  <span v-if="model.sizeBytes !== null" class="text-muted-foreground tabular-nums">
+                  <span
+                    v-if="model.sizeBytes !== null"
+                    class="text-[12px] text-muted-foreground tabular-nums"
+                  >
                     {{ formatBytes(model.sizeBytes) }}
                   </span>
                   <Download
                     v-if="selected?.where === 'local' && modelMissing(model)"
-                    :size="13"
+                    :size="14"
                     class="shrink-0 text-muted-foreground"
                     :aria-label="t('workflowLaunch.needs.state.downloads')"
                   />
                   <Check
                     v-else-if="selected?.state !== 'unchecked'"
-                    :size="13"
+                    :size="14"
                     class="shrink-0 text-muted-foreground"
                     aria-hidden="true"
                   />
@@ -702,7 +705,7 @@ onMounted(async () => {
                 <li
                   v-for="input in inputs"
                   :key="`input/${input.filename}`"
-                  class="flex h-7 items-center gap-2 text-[12px]"
+                  class="flex h-8 items-center gap-2 text-[13px]"
                   :data-testid="`workflow-needs-input-${input.filename}`"
                 >
                   <File :size="14" class="shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -712,18 +715,21 @@ onMounted(async () => {
                   >
                     {{ input.filename }}
                   </span>
-                  <span v-if="input.sizeBytes !== null" class="text-muted-foreground tabular-nums">
+                  <span
+                    v-if="input.sizeBytes !== null"
+                    class="text-[12px] text-muted-foreground tabular-nums"
+                  >
                     {{ formatBytes(input.sizeBytes) }}
                   </span>
                   <Download
                     v-if="selected?.where === 'local' && inputMissing(input)"
-                    :size="13"
+                    :size="14"
                     class="shrink-0 text-muted-foreground"
                     :aria-label="t('workflowLaunch.needs.state.downloads')"
                   />
                   <Check
                     v-else-if="selected?.state !== 'unchecked'"
-                    :size="13"
+                    :size="14"
                     class="shrink-0 text-muted-foreground"
                     aria-hidden="true"
                   />
