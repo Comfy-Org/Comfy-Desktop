@@ -243,7 +243,7 @@ const downloadTooltip = computed(() => {
   return missingBytes.value === null
     ? t('workflowLaunch.tooltip.downloadFiles', { count, name: choice.build.name }, count)
     : t('workflowLaunch.tooltip.downloadBytes', {
-        size: formatBytes(missingBytes.value),
+        size: formatBytes(missingBytes.value).replace(' ', '\u00a0'),
         name: choice.build.name
       })
 })

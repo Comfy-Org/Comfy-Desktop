@@ -323,12 +323,14 @@ describe('opening a catalog workflow', () => {
     const tooltip = () => document.querySelector('.tooltip-bubble')?.textContent ?? ''
 
     await userEvent.hover(dialog.get('[data-testid="catalog-workflow-open-without-files"]').element)
-    await expect.poll(tooltip).toContain("You can't run it until you add the missing files.")
+    await expect
+      .poll(tooltip)
+      .toContain("It won't run without its files. To run it, use Download and open.")
 
     await userEvent.hover(dialog.get('[data-testid="catalog-workflow-action"]').element)
     await expect
       .poll(tooltip)
-      .toContain('Opens in Flux Sandbox and downloads 34.0 GB in the background.')
+      .toContain('Opens in Flux Sandbox and downloads 34.0\u00a0GB in the background.')
     dialog.unmount()
   })
 
