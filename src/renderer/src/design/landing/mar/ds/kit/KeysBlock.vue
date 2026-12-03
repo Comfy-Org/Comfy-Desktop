@@ -16,7 +16,7 @@ const open = useMode().mode === 'details'
 <style>
 .ds-ia-keys-fold summary {
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   cursor: pointer;
 }
 .ds-ia-keys-fold[open] summary {

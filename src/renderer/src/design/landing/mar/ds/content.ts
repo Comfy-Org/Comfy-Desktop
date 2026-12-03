@@ -68,7 +68,7 @@ export const CONTENT: Record<string, Content> = {
       { name: 'height', selector: 'button', use: 'md; sm 28, lg 36' },
       { name: 'border-radius', selector: 'button', use: '--radius-control' },
       { name: 'padding-inline', selector: 'button', use: 'md' },
-      { name: 'font-size', selector: 'button', use: '--text-ui' },
+      { name: 'font-size', selector: 'button', use: '--text-sm' },
       fg('--color-inverted-background', 'Primary fill'),
       fg('--color-border-focus', 'Focus ring, 2px')
     ],
@@ -277,7 +277,7 @@ export const CONTENT: Record<string, Content> = {
     when: ['Moving between the app’s pages and builds.'],
     rules: [
       `Home, ${NAMES.catalog} and Apps; then the ${NAMES.myWork} caption with Assets and Builds, Builds keeping its list of builds. M4 adds ${NAMES.own} (your own) first in the group.`,
-      'Rows of 32, 13px, 15px icons; the current page and hover fill the row a step lighter.',
+      'Rows of 32, 14px (text-sm), 15px icons; the current page and hover fill the row a step lighter.',
       'Collapsed to the rail, the caption becomes a thin line so no icon moves; every row keeps a tooltip.'
     ],
     usedIn: ['The Home window, on every page.'],

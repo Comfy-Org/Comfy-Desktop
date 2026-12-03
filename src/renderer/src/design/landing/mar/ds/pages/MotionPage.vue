@@ -143,7 +143,7 @@ const sources = (src: [string, string][]): { where: string; code: string }[] =>
   display: flex;
   flex-direction: column;
   gap: 2px;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .ds-motion-card figcaption b {
   font-weight: 500;
@@ -151,7 +151,7 @@ const sources = (src: [string, string][]): { where: string; code: string }[] =>
 .ds-motion-card figcaption span,
 .ds-motion-card figcaption code {
   color: var(--color-muted-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .ds-motion {
   display: flex;
@@ -162,7 +162,7 @@ const sources = (src: [string, string][]): { where: string; code: string }[] =>
   padding: 8px 12px;
   border-radius: 10px;
   background: color-mix(in oklch, var(--color-base-foreground) 7%, transparent);
-  font-size: 12.5px;
+  font-size: var(--text-xs);
 }
 .ds-motion-eases {
   display: flex;
@@ -174,7 +174,7 @@ const sources = (src: [string, string][]): { where: string; code: string }[] =>
   grid-template-columns: 160px max-content 1fr;
   align-items: center;
   gap: 12px;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .ds-motion-ease span {
   color: var(--color-muted-foreground);
@@ -224,7 +224,7 @@ const sources = (src: [string, string][]): { where: string; code: string }[] =>
   padding: 2px 8px;
   border-radius: 6px;
   color: var(--color-muted-foreground);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 .ds-motion-replay:hover {
   background: color-mix(in oklch, var(--color-base-foreground) 7%, transparent);
@@ -235,7 +235,7 @@ const sources = (src: [string, string][]): { where: string; code: string }[] =>
   grid-template-columns: max-content 1fr;
   align-content: start;
   gap: 6px 12px;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .ds-motion-spec dt {
   color: var(--color-muted-foreground);
@@ -243,14 +243,14 @@ const sources = (src: [string, string][]): { where: string; code: string }[] =>
 .ds-motion-spec code,
 .ds-motion-src code {
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .ds-motion-spec .is-flag {
   color: oklch(0.8 0.14 75);
 }
 .ds-motion-src summary {
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   cursor: pointer;
 }
 .ds-motion-src figure {
@@ -265,7 +265,7 @@ const sources = (src: [string, string][]): { where: string; code: string }[] =>
   padding: 10px 12px;
   border-radius: 8px;
   background: color-mix(in oklch, var(--color-base-foreground) 5%, transparent);
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 1.5;
 }
 </style>

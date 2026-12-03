@@ -41,11 +41,24 @@ const USE: Record<string, string> = {
   '--radius-card': 'Cards',
   '--radius-control': 'Buttons, fields',
   '--radius-min': 'The smallest corner',
-  '--text-ui': 'Body, navigation, controls',
-  '--text-heading': 'Section titles',
-  '--text-title': 'Page titles',
-  '--text-display': 'Home’s greeting'
+  '--text-ui': 'Legacy: was body, navigation, controls (now text-sm)',
+  '--text-heading': 'Legacy: was section titles (now text-base)',
+  '--text-title': 'Legacy: was page titles (now text-2xl)',
+  '--text-display': 'Legacy: was Home’s greeting (now text-4xl)'
 }
+
+const SCALE: Tok[] =
+  kind === 'type'
+    ? [
+        { name: '--text-xs', use: 'Secondary: meta, hints, captions, badges, section labels' },
+        { name: '--text-sm', use: 'Primary: body, navigation, controls' },
+        { name: '--text-base', use: 'Card and section titles' },
+        { name: '--text-lg', use: 'Modal titles' },
+        { name: '--text-2xl', use: 'Page titles' },
+        { name: '--text-4xl', use: 'Hero headings' },
+        { name: '--text-6xl', use: 'Home’s greeting' }
+      ]
+    : []
 
 // Colours the code writes by hand, not as tokens (yet).
 const LOOSE: Tok[] =
@@ -76,16 +89,30 @@ function measure(name: string, raw: string): string {
   return px
 }
 
-const tokens = ref<Tok[]>([...parsed, ...MAR])
+const tokens = ref<Tok[]>(kind === 'type' ? SCALE : [...parsed, ...MAR])
+const legacy = ref<Tok[]>(kind === 'type' ? parsed : [])
+function valued(list: Tok[]): Tok[] {
+  const css = getComputedStyle(document.documentElement)
+  return list.map((t) => ({
+    ...t,
+    use: t.use || USE[t.name] || '',
+    value: measure(t.name, css.getPropertyValue(t.name).trim()),
+    lh: kind === 'type' ? lineHeight(t.name) : undefined
+  }))
+}
+function lineHeight(name: string): string {
+  const el = document.body.appendChild(document.createElement('p'))
+  el.style.fontSize = `var(${name})`
+  el.style.lineHeight = `var(${name}--line-height)`
+  const px = getComputedStyle(el).lineHeight
+  el.remove()
+  return px
+}
+const allTokens = computed(() => [...tokens.value, ...legacy.value])
 onMounted(() =>
   setTimeout(() => {
-    const css = getComputedStyle(document.documentElement)
-    tokens.value = tokens.value.map((t) => ({
-      ...t,
-      use: t.use || USE[t.name] || '',
-      value: measure(t.name, css.getPropertyValue(t.name).trim()),
-      lh: kind === 'type' ? css.getPropertyValue(`${t.name}--line-height`).trim() : undefined
-    }))
+    tokens.value = valued(tokens.value)
+    legacy.value = valued(legacy.value)
   }, 500)
 )
 
@@ -129,7 +156,7 @@ const short = (n: string): string => n.replace(PREFIX, '').replace('--mar-', 'ma
         </tr>
       </thead>
       <tbody>
-        <tr v-for="t in tokens" :key="t.name">
+        <tr v-for="t in allTokens" :key="t.name">
           <td>
             <code>{{ t.name }}</code>
           </td>
@@ -165,8 +192,8 @@ const short = (n: string): string => n.replace(PREFIX, '').replace('--mar-', 'ma
 
   <template v-else-if="kind === 'type'">
     <Section
-      title="Current tokens"
-      note="What the prototype and Desktop use today: Desktop's own sizes, 13px for body, navigation and controls. Not settled: see Proposed."
+      title="Scale"
+      note="The prototype uses the shared design system's scale: 14px (text-sm) for primary text, 12px (text-xs) for secondary, Tailwind's steps for headings. No 13px. Decided by Mar for the prototype; Desktop production pending confirmation in #design-system."
     >
       <div class="ds-tok-type">
         <p
@@ -179,18 +206,32 @@ const short = (n: string): string => n.replace(PREFIX, '').replace('--mar-', 'ma
       </div>
     </Section>
     <Section
-      title="Proposed, pending confirmation"
-      note="No separate Desktop type tokens: use the shared design system's scale (12, 14, 16 and up) and drop 13px. Desktop's own tokens mix 12, 13 and 14, and tailwind-merge reads text-ui as a colour, so it drops a component's colour. Open in #design-system."
+      title="Do and don’t"
+      note="Use a step from the scale, as a class (text-sm) or in CSS (var(--text-sm))."
     >
       <div class="ds-tok-dd">
         <figure class="is-do">
           <code>class="text-sm"</code>
-          <figcaption><b>Do</b> A size from the design-system scale.</figcaption>
+          <figcaption><b>Do</b> A size from the scale.</figcaption>
         </figure>
         <figure class="is-dont">
           <code>class="text-[13px]"</code>
           <figcaption><b>Don’t</b> Hard-code a size (text-[Npx]).</figcaption>
         </figure>
+      </div>
+    </Section>
+    <Section
+      title="Legacy"
+      note="Desktop's own tokens (text-ui 13/20, text-heading, text-title, text-display). Still defined in ui/tokens.css for the gallery and the title bar app; the prototype no longer uses them. tailwind-merge reads text-ui as a colour, so it drops a component's colour."
+    >
+      <div class="ds-tok-type is-legacy">
+        <p
+          v-for="t in legacy"
+          :key="t.name"
+          :style="{ fontSize: `var(${t.name})`, lineHeight: `var(${t.name}--line-height)` }"
+        >
+          <span>{{ short(t.name) }}</span>Make something beautiful
+        </p>
       </div>
     </Section>
   </template>
@@ -227,7 +268,7 @@ const short = (n: string): string => n.replace(PREFIX, '').replace('--mar-', 'ma
   background: color-mix(in oklch, var(--color-base-foreground) 5%, transparent);
   color: var(--color-base-foreground);
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
-  font-size: 14px;
+  font-size: var(--text-sm);
 }
 .ds-tok-dd .is-do code {
   box-shadow: inset 0 -3px 0 var(--color-status-running);
@@ -237,7 +278,7 @@ const short = (n: string): string => n.replace(PREFIX, '').replace('--mar-', 'ma
 }
 .ds-tok-dd figcaption {
   color: var(--color-muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .ds-tok-dd .is-do b {
   color: var(--color-status-running);
@@ -264,19 +305,22 @@ const short = (n: string): string => n.replace(PREFIX, '').replace('--mar-', 'ma
 .ds-tok-swatches figcaption,
 .ds-tok-radii figcaption {
   color: var(--color-muted-foreground);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 .ds-tok-type {
   display: flex;
   flex-direction: column;
   gap: 14px;
 }
+.ds-tok-type.is-legacy {
+  opacity: 0.6;
+}
 .ds-tok-type span {
   display: inline-block;
   width: 90px;
   color: var(--color-subtle-foreground);
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .ds-tok-radii {
   display: grid;

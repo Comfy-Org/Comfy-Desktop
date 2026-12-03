@@ -268,7 +268,7 @@ html.ds-play-frame #app {
   border-radius: var(--radius-panel);
   background: var(--color-app-background);
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .pg-knobs {
   display: flex;
@@ -283,7 +283,7 @@ html.ds-play-frame #app {
 }
 .pg-knob > span {
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .pg-body {
   display: grid;
@@ -340,7 +340,7 @@ html.ds-play-frame #app {
 }
 .pg-group h3 {
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 .pg-row {
@@ -351,7 +351,7 @@ html.ds-play-frame #app {
 }
 .pg-row > span {
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .pg-row > :last-child:is(button[role='switch']) {
   justify-self: end;
@@ -372,13 +372,13 @@ html.ds-play-frame #app {
 .pg-code-head > span {
   margin-right: auto;
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .pg-code pre {
   overflow-x: auto;
   padding: 12px 14px;
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   line-height: 1.6;
   white-space: pre-wrap;
 }

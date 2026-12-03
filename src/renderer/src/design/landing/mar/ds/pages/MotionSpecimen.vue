@@ -265,7 +265,7 @@ const sideScope = { [(VariantModes as { __scopeId?: string }).__scopeId ?? 'data
 .ds-mo-row {
   padding: 6px 8px;
   border-radius: 8px;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 /* A box that holds what the app places `fixed` (the transform makes it
    the containing block). */
@@ -321,7 +321,7 @@ const sideScope = { [(VariantModes as { __scopeId?: string }).__scopeId ?? 'data
 .ds-mo-pages figcaption {
   margin-top: 4px;
   color: var(--color-muted-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   text-align: center;
 }
 .ds-mo-pageside {
@@ -377,6 +377,6 @@ const sideScope = { [(VariantModes as { __scopeId?: string }).__scopeId ?? 'data
 }
 .ds-mo-still {
   color: var(--color-muted-foreground);
-  font-size: 12.5px;
+  font-size: var(--text-xs);
 }
 </style>

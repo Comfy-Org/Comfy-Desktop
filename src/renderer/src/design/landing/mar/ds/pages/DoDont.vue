@@ -311,7 +311,7 @@ const bar = (name: string): TitleBarState => ({
   gap: 4px;
   padding: 0 2px;
   color: var(--color-muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 20px;
   text-wrap: pretty;
 }
@@ -319,7 +319,7 @@ const bar = (name: string): TitleBarState => ({
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 .ds-dd-cell.is-do b {
@@ -351,7 +351,7 @@ const bar = (name: string): TitleBarState => ({
   gap: 8px;
   padding: 6px 8px;
   border-radius: 8px;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 /* A single choice: the pick fills its row, as ui/Select.vue does. */
 .ds-dd-mi.is-picked {
@@ -376,7 +376,7 @@ const bar = (name: string): TitleBarState => ({
   border-radius: 14px;
   background: var(--color-card-background);
   box-shadow: 0 12px 32px rgb(0 0 0 / 0.3);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .ds-dd-field {
   display: inline-flex;
@@ -386,7 +386,7 @@ const bar = (name: string): TitleBarState => ({
   padding: 0 10px;
   border-radius: var(--mar-tab-radius, 10px);
   background: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .ds-dd-chip {
   display: inline-flex;
@@ -396,18 +396,18 @@ const bar = (name: string): TitleBarState => ({
   padding: 0 10px;
   border-radius: 999px;
   background: color-mix(in oklch, var(--color-base-foreground) 9%, transparent);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .ds-dd-title {
   display: flex;
   align-items: baseline;
   gap: 10px;
-  font-size: 22px;
+  font-size: var(--text-2xl);
   font-weight: 600;
 }
 .ds-dd-aside {
   color: var(--color-subtle-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 400;
 }
 .ds-dd-media {
@@ -445,7 +445,7 @@ const bar = (name: string): TitleBarState => ({
   padding: 16px;
   border-radius: 14px;
   background: color-mix(in oklch, var(--color-base-foreground) 6%, var(--color-content-background));
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .ds-dd-panel.is-lined {
   background: transparent;
@@ -453,7 +453,7 @@ const bar = (name: string): TitleBarState => ({
 }
 .ds-dd-label {
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;

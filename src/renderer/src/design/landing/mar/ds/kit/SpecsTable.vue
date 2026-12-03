@@ -102,14 +102,14 @@ async function copy(text: string): Promise<void> {
   overflow: hidden;
   border-radius: 12px;
   box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 20px;
 }
 .ds-specs th {
   padding: 10px 14px;
   background: color-mix(in oklch, var(--color-base-foreground) 4%, transparent);
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.06em;
   text-align: left;
@@ -131,7 +131,7 @@ async function copy(text: string): Promise<void> {
 .ds-specs code {
   color: var(--color-base-foreground);
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .ds-specs td:nth-child(2) code {
   color: var(--color-muted-foreground);
@@ -148,6 +148,6 @@ async function copy(text: string): Promise<void> {
 }
 .ds-specs-none {
   color: var(--color-muted-foreground);
-  font-size: 12.5px;
+  font-size: var(--text-xs);
 }
 </style>

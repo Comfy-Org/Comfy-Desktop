@@ -40,7 +40,7 @@ const replay = (): void => setPlayback({ replay: Date.now() })
   background: var(--color-app-background);
   box-shadow: inset 0 0 0 1px var(--color-border-default);
   color: var(--color-muted-foreground);
-  font-size: 12.5px;
+  font-size: var(--text-xs);
 }
 .ds-motion-bar label {
   display: flex;

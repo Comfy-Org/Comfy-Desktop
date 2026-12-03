@@ -295,7 +295,7 @@ const FALLBACK = `/* Not in the app today. Where glass can't blur, or the person
 .ds-mat-doc h3 {
   margin-top: 6px;
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 .ds-mat-uses,
@@ -303,12 +303,12 @@ const FALLBACK = `/* Not in the app today. Where glass can't blur, or the person
   display: grid;
   grid-template-columns: minmax(150px, max-content) 1fr;
   gap: 8px 16px;
-  font-size: 12.5px;
+  font-size: var(--text-xs);
 }
 .ds-mat-uses code,
 .ds-mat-dups code {
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .ds-mat-dups > span {
   display: flex;
@@ -330,7 +330,7 @@ const FALLBACK = `/* Not in the app today. Where glass can't blur, or the person
 }
 .ds-mat-snips figcaption code {
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .ds-mat-code {
   overflow-x: auto;
@@ -339,12 +339,12 @@ const FALLBACK = `/* Not in the app today. Where glass can't blur, or the person
   background: color-mix(in oklch, var(--color-base-foreground) 4%, var(--color-content-background));
   box-shadow: inset 0 0 0 1px var(--color-border-default);
   color: var(--color-base-foreground);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   line-height: 1.5;
   white-space: pre;
 }
 .ds-mat-missing {
   color: var(--color-status-danger);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 </style>

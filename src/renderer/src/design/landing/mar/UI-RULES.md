@@ -48,7 +48,7 @@ DS's Motion page (`ds/motion.ts`).
   section on a page uses the same one.
 - **Folding works the same in every section.** The chevron sits before the
   label; a folded section's row shows a short summary of what's inside.
-- **One facts grid.** Label/value rows (label 12px muted, value 13px)
+- **One facts grid.** Label/value rows (label 12px muted, value 14px)
   share the same label column and the same three columns wherever they
   appear on a page (Runs, Results, System information).
 - **Numbers are tabular** and always carry their unit ("7.012 s"); the
@@ -61,13 +61,19 @@ DS's Motion page (`ds/motion.ts`).
 
 ## Type
 
-- **Never hard-code a size** (`text-[13px]`, `text-[12px]`…). Use a token.
-- **Sizes are being decided.** Today Desktop has its own tokens (`text-ui`
-  13/20, `text-heading` 16/24, `text-subtitle` 18/28, `text-title` 22/28,
-  `text-display` 34/40). Proposed, pending confirmation: no separate
-  Desktop type tokens; use the shared design system's scale (12, 14, 16
-  and up) and drop 13px (DECISIONS.md, Type scale). Don't refactor sizes
-  until it is confirmed.
+- **One scale: the shared design system's.** `text-sm` (14/20) for
+  primary text: body, navigation, controls. `text-xs` (12/16) for
+  secondary: meta, hints, captions, badges, section labels. Headings use
+  Tailwind's steps: `text-base` card and section titles, `text-lg` modal
+  titles, `text-2xl` page titles, `text-4xl` hero, `text-6xl` Home's
+  greeting. In CSS, `var(--text-sm)` and so on. No 13px.
+- **Never hard-code a size** (`text-[13px]`, `font-size: 13px`…). Use a
+  step of the scale.
+- **Desktop's own tokens are legacy.** `text-ui`, `text-heading`,
+  `text-title` and `text-display` stay defined in `ui/tokens.css` for the
+  gallery and the title bar app; new work doesn't use them. Production
+  adoption of the scale is pending confirmation (DECISIONS.md, Type
+  scale).
 - **Section titles are uppercase labels.** Small, letter-spaced, subtle
   colour, like "ASSET DETAILS", for every section and sub-section title in
   panels, menus and details. Field names in key/value rows stay sentence

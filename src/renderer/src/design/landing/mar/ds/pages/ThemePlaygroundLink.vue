@@ -29,7 +29,7 @@ const href = `${location.pathname}?playground`
   align-items: flex-start;
   gap: 16px;
   color: var(--color-muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 20px;
 }
 .pgl p {

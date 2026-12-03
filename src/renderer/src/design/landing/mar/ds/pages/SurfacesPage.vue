@@ -126,11 +126,11 @@ const VALUES: [string, string][] = [
   gap: 8px;
   padding: 16px;
   border-radius: 14px;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .ds-sf-label {
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -156,7 +156,7 @@ const VALUES: [string, string][] = [
   display: grid;
   gap: 14px;
   max-width: 760px;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .ds-sf-values div {
   display: grid;
@@ -169,6 +169,6 @@ const VALUES: [string, string][] = [
 .ds-sf-values dd {
   margin: 0;
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 </style>
