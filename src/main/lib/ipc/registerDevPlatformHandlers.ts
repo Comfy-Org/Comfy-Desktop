@@ -14,6 +14,7 @@ import { normalizeSha256 } from '../../comfybuilder/integrity'
 import { PLATFORM_SETTINGS_PATHS, PLATFORM_WEB_BASE_URL } from '../../devplatform/config'
 import type { PlatformSettingsPage } from '../../devplatform/config'
 import { productLink } from '../../../shared/productLink'
+import * as mainTelemetry from '../telemetry'
 import {
   getBuilderClient,
   getCloudSession,
@@ -200,6 +201,12 @@ export async function signOutOfCloud(host: ComfyWindowEntry | undefined): Promis
   clearVersionCache()
   broadcastAuthChanged(SIGNED_OUT)
   return SIGNED_OUT
+}
+
+function customNodeCount(snapshot: unknown): number {
+  if (!snapshot || typeof snapshot !== 'object') return 0
+  const nodes = (snapshot as { customNodes?: unknown }).customNodes
+  return Array.isArray(nodes) ? nodes.length : 0
 }
 
 export function registerDevPlatformHandlers(): void {
@@ -428,6 +435,12 @@ export function registerDevPlatformHandlers(): void {
         )
         url.searchParams.set('workspace', workspaceId)
         await openExternalUrl(productLink(url.toString(), 'promote_to_workspace'))
+        mainTelemetry.emit('comfy.desktop.deploy_to_cloud.draft_created', {
+          distribution_id: draft.buildId,
+          custom_node_count: customNodeCount(snapshot),
+          model_count: modelList.models.length,
+          models_truncated: modelList.truncated
+        })
         return { ok: true }
       } catch (err) {
         console.warn('[dev-platform] Failed to promote local instance:', err)

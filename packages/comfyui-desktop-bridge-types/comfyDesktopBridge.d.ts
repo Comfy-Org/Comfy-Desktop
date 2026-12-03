@@ -296,6 +296,46 @@ export interface ComfyDesktopOpenInComfyRequest {
   where: 'local' | 'cloud'
   name: string
   build?: string
+  /**
+   * Where the app's author placed the prompt's nodes, with the groups and
+   * notes around them. Desktop loads `prompt` as it does without it, then
+   * moves each node the layout names and adds the groups and notes. A layout
+   * that breaks the limits on `ComfyDesktopWorkflowLayout` is dropped and the
+   * prompt opens without it. Desktop builds that predate it ignore it.
+   */
+  layout?: ComfyDesktopWorkflowLayout
+  /**
+   * The `prompt_id` ComfyUI or Comfy Cloud gave this run. Desktop reads the
+   * run's outputs from the same place and shows them on the output nodes.
+   * At most 64 letters, digits and hyphens; Desktop ignores any other value.
+   */
+  promptId?: string
+}
+/**
+ * A layout for an app's prompt, in ComfyUI canvas units. At most 200 KB,
+ * 500 nodes, 50 groups and 50 notes. Coordinates stay within 100000 of 0 and
+ * a width or height is above 0 and at most 20000.
+ */
+export interface ComfyDesktopWorkflowLayout {
+  /** By the prompt's node id: the node's top left corner and, optionally, its width and height. */
+  nodes: Record<
+    string,
+    {
+      pos: [number, number]
+      size?: [number, number]
+    }
+  >
+  /** A group's title (at most 200 characters), box as `[x, y, width, height]` and color as `#rgb` or `#rrggbb`. */
+  groups?: {
+    title: string
+    box: [number, number, number, number]
+    color?: string
+  }[]
+  /** A note's text (at most 5000 characters) and box as `[x, y, width, height]`. */
+  notes?: {
+    text: string
+    box: [number, number, number, number]
+  }[]
 }
 /** Whether the workflow opened, and if not, why in words for the person. */
 export type ComfyDesktopOpenInComfy =

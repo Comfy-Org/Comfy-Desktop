@@ -81,6 +81,7 @@
     "pageFailedTitle": "{app} didn't load",
     "local": {
       "noBuilds": "Add a local build in Comfy Desktop to run apps on this computer.",
+      "noBuildsInWorkspace": "Your local builds are in another workspace. Switch workspaces in the sidebar to use one.",
       "tooOld": "This app needs ComfyUI {version} or newer. Update a local build in Comfy Desktop.",
       "couldNotStart": "Comfy Desktop could not start {name}.",
       "stillInstalling": "{name} is still installing. Try again once it finishes.",
@@ -90,6 +91,7 @@
       "openNotWorkflow": "This is not a workflow Comfy Desktop can open.",
       "openUnknownPlace": "Open it on Comfy Cloud or on this computer.",
       "openUnknownBuild": "That ComfyUI build is not on this computer.",
+      "buildInOtherWorkspace": "This build is in another workspace. Switch workspaces in the sidebar to use it.",
       "openCarriesKeys": "Comfy Desktop does not open a workflow that carries a Comfy key.",
       "openNoCloud": "Add Comfy Cloud in Comfy Desktop first.",
       "openCloudFailed": "Comfy Desktop could not open Comfy Cloud.",
@@ -132,14 +134,12 @@
       "text": "Text"
     },
     "filters": {
+      "label": "Filters",
+      "useCase": "Use case",
       "runsOn": "Runs on",
       "model": "Model",
-      "clear": "Clear filters",
-      "showAll": "Show all {count}",
-      "fewer": "Show fewer",
-      "findModel": "Find a model",
-      "noModels": "No models match",
-      "toggle": "Filters"
+      "all": "All",
+      "clear": "Clear filters"
     },
     "sort": {
       "label": "Sort by",
@@ -158,10 +158,6 @@
     },
     "runsOn": {
       "local": "This computer (free)",
-      "credits": "Uses credits"
-    },
-    "pills": {
-      "local": "Free · runs here",
       "credits": "Uses credits"
     },
     "badges": {
@@ -705,6 +701,7 @@
     "useSharedInput": "Use shared input",
     "useSharedOutput": "Use shared output",
     "cloudOutputsStay": "Outputs stay on Comfy Cloud.",
+    "remoteOutputsStay": "Outputs stay on the remote server.",
     "browserCacheHint": "Shares cookies and local storage with your other builds, or keeps them separate."
   },
   "comfyLifecycle": {
