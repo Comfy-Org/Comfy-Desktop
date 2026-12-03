@@ -6,11 +6,11 @@ import type {
   DraftClosingStop,
   AppPageStatus,
   AppRun,
+  CatalogWorkflow,
   ElectronApi,
   HomeTourReplayState,
   ResolvedTheme,
-  AdoptPromptRequest,
-  CatalogWorkflowDownload
+  AdoptPromptRequest
 } from '../types/ipc'
 
 export function buildElectronApi(): ElectronApi {
@@ -133,19 +133,16 @@ export function buildElectronApi(): ElectronApi {
     listHomeWorkflows: () => ipcRenderer.invoke('catalog:list-home-workflows'),
     listCatalogWorkflows: () => ipcRenderer.invoke('catalog:list-workflows'),
     savedCatalogWorkflows: () => ipcRenderer.invoke('catalog:saved-workflows'),
+    onCatalogWorkflowsArriving: (callback) => {
+      const handler = (_event: IpcRendererEvent, cards: CatalogWorkflow[]): void => callback(cards)
+      ipcRenderer.on('catalog:workflows-arriving', handler)
+      return () => ipcRenderer.removeListener('catalog:workflows-arriving', handler)
+    },
     openCatalogWorkflow: (id) => ipcRenderer.invoke('catalog:open-workflow', id),
     catalogLocalBuildVersions: () => ipcRenderer.invoke('catalog:local-build-versions'),
     catalogWorkflowNeeds: (id) => ipcRenderer.invoke('catalog:workflow-needs', id),
     launchCatalogWorkflow: (id, target, workspaceId, options) =>
       ipcRenderer.invoke('catalog:launch-workflow', id, target, workspaceId, options),
-    cancelCatalogWorkflowDownload: (id, build) =>
-      ipcRenderer.invoke('catalog:cancel-workflow-download', id, build),
-    onCatalogWorkflowDownload: (callback) => {
-      const handler = (_event: unknown, progress: CatalogWorkflowDownload): void =>
-        callback(progress)
-      ipcRenderer.on('catalog:workflow-download', handler)
-      return () => ipcRenderer.removeListener('catalog:workflow-download', handler)
-    },
     listApps: () => ipcRenderer.invoke('apps:list'),
     listHiddenApps: () => ipcRenderer.invoke('apps:list-hidden'),
     openHiddenAppDraft: (appId) => ipcRenderer.invoke('apps:open-hidden-draft', appId),
@@ -358,7 +355,10 @@ export function buildElectronApi(): ElectronApi {
         ipcRenderer.invoke('comfybuilder:openSettingsPage', page, workspaceId),
       installBuild: (request) => ipcRenderer.invoke('comfybuilder:installBuild', request),
       promoteLocalInstance: (installationId) =>
-        ipcRenderer.invoke('comfybuilder:promoteLocalInstance', installationId)
+        ipcRenderer.invoke('comfybuilder:promoteLocalInstance', installationId),
+      openAgentApp: (app, prompt) => ipcRenderer.invoke('comfybuilder:openAgentApp', app, prompt),
+      prepareDeployHandoff: (installationId) =>
+        ipcRenderer.invoke('comfybuilder:prepareDeployHandoff', installationId)
     },
 
     listModelDownloads: () => ipcRenderer.invoke('model-download-list'),

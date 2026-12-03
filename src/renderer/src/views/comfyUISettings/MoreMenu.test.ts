@@ -143,7 +143,7 @@ describe('MoreMenu', () => {
       )
 
       if (answer === 'Cancel') {
-        document.querySelector<HTMLElement>('[data-testid="base-alert-cancel"]')!.focus()
+        document.querySelector<HTMLElement>('[data-testid="base-alert-close-icon"]')!.focus()
         await userEvent.keyboard('{Enter}')
       } else {
         await userEvent.keyboard('{Escape}')

@@ -312,6 +312,31 @@ function clickTwice(element: Element): void {
 }
 
 describe('AssetsView', () => {
+  it('shows the full name of a build cut off in the picker, and no tooltip when it fits', async () => {
+    const long = 'Portable 2026-11 with the old frontend for client work and tests'
+    const wrapper = await mountAssets([], {
+      builds: [localBuild('long', long), localBuild('short', 'Lab')],
+      installationId: 'long'
+    })
+    await openBuildPicker(wrapper)
+    const nameOf = (id: string) =>
+      document.querySelector(`[data-testid="assets-build-${id}"] .tooltip-wrap`)!
+    const hover = async (id: string) => {
+      nameOf(id).dispatchEvent(
+        new PointerEvent('pointerenter', { pointerType: 'mouse', buttons: 0 })
+      )
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      await flushPromises()
+    }
+
+    await hover('short')
+    expect(document.querySelector('.tooltip-bubble'), 'a name that fits has no tooltip').toBeNull()
+
+    await hover('long')
+    expect(document.querySelector('.tooltip-bubble')?.textContent).toContain(long)
+    wrapper.unmount()
+  })
+
   it('shows each file name and its details under the card by default', async () => {
     const wrapper = await mountAssets([asset('a', 'forest.png', 'image', { sizeBytes: 2048 })])
 
@@ -695,6 +720,89 @@ describe('AssetsView', () => {
     expect(listLocalAssets).toHaveBeenCalledExactlyOnceWith('mine')
   })
 
+  it('explains a failed load and offers Try again, which loads the assets again', async () => {
+    const wrapper = await mountAssets(Promise.reject(new Error('folder gone')))
+
+    expect(wrapper.get('[data-testid="assets-empty"] h2').text()).toBe("Couldn't load assets")
+    expect(wrapper.get('[data-testid="assets-empty"] p').text()).toBe(
+      'Check that the output folder is still there, then try again.'
+    )
+    const retry = wrapper.get('[data-testid="assets-empty-action"]')
+    expect(retry.text()).toBe('Try again')
+    expect(retry.attributes('data-variant')).toBe('secondary')
+
+    listLocalAssets.mockClear()
+    listLocalAssets.mockResolvedValue([asset('b', 'forest.png', 'image')])
+    await retry.trigger('click')
+    await flushPromises()
+
+    expect(listLocalAssets).toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="assets-empty"]').exists()).toBe(false)
+  })
+
+  it('focuses the search with ⌘/ or Ctrl+/, like Apps and Workflows', async () => {
+    page.style.width = '1400px'
+    const wrapper = await mountAssets([asset('b', 'forest.png', 'image')])
+    const search = wrapper.get<HTMLInputElement>('input[placeholder="Search assets"]')
+    expect(wrapper.find('[data-testid="assets-search-shortcut"]').exists()).toBe(true)
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: '/', metaKey: true, bubbles: true }))
+    await flushPromises()
+
+    expect(document.activeElement).toBe(search.element)
+  })
+
+  it('shows the type placeholder with No preview when a picture or video does not load, until a refresh', async () => {
+    const gone = 'data:image/png;base64,gone'
+    const wrapper = await mountAssets([
+      asset('a', 'forest.png', 'image', { previewUrl: gone, thumbnailUrl: gone }),
+      asset('b', 'clip.mp4', 'video', { previewUrl: 'data:video/mp4;base64,gone' })
+    ])
+
+    await vi.waitFor(() =>
+      expect(wrapper.findAll('[data-testid="asset-no-preview"]')).toHaveLength(2)
+    )
+    expect(wrapper.find('img[alt="forest.png"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="asset-play"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="asset-no-preview"]').text()).toBe('No preview')
+
+    listLocalAssets.mockResolvedValue([
+      asset('a', 'forest.png', 'image', {
+        previewUrl:
+          'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+      })
+    ])
+    await wrapper.get('[data-testid="assets-refresh"]').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('img[alt="forest.png"]').exists()).toBe(true))
+    expect(wrapper.find('[data-testid="asset-no-preview"]').exists()).toBe(false)
+  })
+
+  it('shows the new picture a slow refresh brings, even when the old link fails again first', async () => {
+    const expired = 'data:image/png;base64,expired'
+    const wrapper = await mountAssets([
+      asset('a', 'forest.png', 'image', { previewUrl: expired, thumbnailUrl: expired })
+    ])
+    await vi.waitFor(() =>
+      expect(wrapper.find('[data-testid="asset-no-preview"]').exists()).toBe(true)
+    )
+
+    let answer: (assets: AssetSummary[]) => void = () => {}
+    listLocalAssets.mockReturnValue(new Promise<AssetSummary[]>((resolve) => (answer = resolve)))
+    await wrapper.get('[data-testid="assets-refresh"]').trigger('click')
+    await vi.waitFor(() =>
+      expect(wrapper.find('[data-testid="asset-no-preview"]').exists()).toBe(true)
+    )
+
+    answer([
+      asset('a', 'forest.png', 'image', {
+        previewUrl:
+          'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+      })
+    ])
+    await vi.waitFor(() => expect(wrapper.find('img[alt="forest.png"]').exists()).toBe(true))
+    expect(wrapper.find('[data-testid="asset-no-preview"]').exists()).toBe(false)
+  })
+
   it('keeps an empty page in place while the builds refresh', async () => {
     const wrapper = await mountAssets()
 
@@ -803,7 +911,10 @@ describe('AssetsView', () => {
       localPages.slice(readsBefore),
       'one read for the finished word, not one per key'
     ).toEqual([{ offset: 0, limit: 100, order: 'newest', search: 'light' }])
-    expect(wrapper.find('[data-testid="assets-pagination"]').text()).toContain('1–1 of 1')
+    expect(
+      wrapper.find('[data-testid="assets-pagination"]').exists(),
+      'one result needs no page bar'
+    ).toBe(false)
   })
 
   it('lists every output again from page 1 when the search is cleared', async () => {
@@ -1286,7 +1397,11 @@ describe('AssetsView', () => {
       asset('a', 'surfer.mp4', 'video'),
       asset('b', 'forest.png', 'image')
     ])
-    const delays = () => wrapper.findAllComponents(Tooltip).map((tip) => tip.props('delayMs'))
+    const delays = () =>
+      wrapper
+        .get('[data-testid="assets-grid"]')
+        .findAllComponents(Tooltip)
+        .map((tip) => tip.props('delayMs'))
     expect(delays()).toEqual([600, 600])
 
     vi.useFakeTimers()
@@ -1690,8 +1805,13 @@ describe('AssetsView', () => {
     await wrapper.get('input').setValue('zzz')
 
     await vi.waitFor(() =>
-      expect(wrapper.get('[data-testid="assets-empty"]').text()).toContain('No matching assets')
+      expect(wrapper.get('[data-testid="assets-no-matches"]').text()).toContain('Nothing matches')
     )
+    expect(wrapper.get('[data-testid="assets-no-matches"]').text()).toContain(
+      'No assets match “zzz”.'
+    )
+    await wrapper.get('[data-testid="assets-clear-search"]').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('[data-testid="assets-grid"]').exists()).toBe(true))
   })
 
   it('reports a failed load', async () => {
@@ -1789,6 +1909,108 @@ describe('AssetsView', () => {
     expect(document.activeElement).toBe(card.element)
   })
 
+  it('fills the window with the viewer and keeps its close button inside it', async () => {
+    const wrapper = await mountAssets([asset('/out/forest.png', 'forest.png', 'image')])
+
+    await wrapper.get('[data-testid="asset-open-/out/forest.png"]').trigger('click')
+    await flushPromises()
+
+    const box = viewer()!.getBoundingClientRect()
+    expect(box.width).toBeGreaterThan(window.innerWidth - 24)
+    expect(box.height).toBeGreaterThan(window.innerHeight - 24)
+
+    const close = viewer()!
+      .querySelector('[data-testid="output-detail-close"]')!
+      .getBoundingClientRect()
+    expect(close.right, 'the close button sits inside the viewer').toBeLessThanOrEqual(box.right)
+    expect(close.top).toBeGreaterThanOrEqual(box.top)
+  })
+
+  it('puts the round close button in the Details header, just after More, and nowhere on the picture', async () => {
+    const wrapper = await mountAssets([asset('/out/forest.png', 'forest.png', 'image')])
+
+    await wrapper.get('[data-testid="asset-open-/out/forest.png"]').trigger('click')
+    await flushPromises()
+
+    const stage = viewer()!.querySelector<HTMLElement>('[data-testid="output-detail-stage"]')!
+    const header = viewer()!.querySelector<HTMLElement>('[data-testid="output-detail-header"]')!
+    const more = viewer()!.querySelector<HTMLElement>('[data-testid="output-detail-more"]')!
+    const button = viewer()!.querySelector<HTMLElement>('[data-testid="output-detail-close"]')!
+    expect(header.contains(button), 'the close button belongs to the Details header').toBe(true)
+    expect(stage.contains(button), 'the picture area has no close button').toBe(false)
+
+    const close = button.getBoundingClientRect()
+    const beside = more.getBoundingClientRect()
+    expect(close.width).toBe(28)
+    expect(close.height).toBe(28)
+    expect(getComputedStyle(button).borderRadius).not.toBe('0px')
+    expect(close.left - beside.right, 'close sits right after More').toBe(2)
+    expect(close.top + close.height / 2).toBeCloseTo(beside.top + beside.height / 2, 0)
+    expect(button.getAttribute('aria-label')).toBe('Close')
+
+    button.click()
+    await flushPromises()
+    expect(viewer()).toBeNull()
+  })
+
+  it('offers zoom for a picture only, not for a video, a sound, a 3D file or a file with no viewer', async () => {
+    const wrapper = await mountAssets([
+      asset('/out/forest.png', 'forest.png', 'image', { previewUrl: 'comfy-output://forest' }),
+      asset('/out/surfer.mp4', 'surfer.mp4', 'video', { previewUrl: 'comfy-output://surfer' }),
+      asset('/out/voice.wav', 'voice.wav', 'audio', { previewUrl: 'comfy-output://voice' }),
+      asset('/out/bust.glb', 'bust.glb', '3d'),
+      asset('/out/notes.txt', 'notes.txt', null),
+      asset('/out/broken.png', 'broken.png', 'image')
+    ])
+    const zoom = (): Element | null => viewer()!.querySelector('[data-testid="output-detail-zoom"]')
+
+    await wrapper.get('[data-testid="asset-open-/out/forest.png"]').trigger('click')
+    await flushPromises()
+    expect(zoom(), 'a picture has zoom').not.toBeNull()
+    expect(shownText(zoom())).toBe('Fit')
+
+    const shown: Record<string, boolean> = {}
+    for (const name of ['surfer.mp4', 'voice.wav', 'bust.glb', 'notes.txt', 'broken.png']) {
+      await press('ArrowRight')
+      expect(viewerTitle()).toBe(name)
+      shown[name] = zoom() !== null
+    }
+    expect(shown).toEqual({
+      'surfer.mp4': false,
+      'voice.wav': false,
+      'bust.glb': false,
+      'notes.txt': false,
+      'broken.png': false
+    })
+
+    await press('ArrowRight')
+    expect(viewerTitle()).toBe('forest.png')
+    expect(zoom(), 'zoom comes back with the picture').not.toBeNull()
+  })
+
+  it('hides every Details row a file has no value for and never shows its path on disk', async () => {
+    const file = '/Users/me/output/2026-11/bare.png'
+    const wrapper = await mountAssets([
+      asset(file, 'bare.png', 'image', { sizeBytes: 2048, width: null, height: null })
+    ])
+
+    await wrapper.get(`[data-testid="asset-open-${file}"]`).trigger('click')
+    await flushPromises()
+
+    expect(shownText(viewer()!.querySelector('[data-testid="output-detail-subtitle"]'))).toBe(
+      'Image'
+    )
+    expect(shownText(viewer()!.querySelector('[data-testid="output-detail-facts"]'))).toBe(
+      'PNG 2 KB'
+    )
+    expect(viewer()!.innerHTML).not.toContain('/Users/me')
+    const panel = viewer()!.querySelector<HTMLElement>('[data-testid="output-detail-panel"]')!
+    const emptyRows = [...panel.querySelectorAll<HTMLElement>('p, span, h2')].filter(
+      (row) => row.children.length === 0 && !row.classList.contains('sr-only') && !shownText(row)
+    )
+    expect(emptyRows, 'no row is left on screen without a value').toEqual([])
+  })
+
   it('steps through the files in page order with the arrow keys and the filmstrip', async () => {
     const wrapper = await mountAssets([
       asset('new', 'new.png', 'image', { createdAt: '2026-11-03T00:00:00Z' }),
@@ -1814,6 +2036,118 @@ describe('AssetsView', () => {
     expect(viewerTitle()).toBe('mid.png')
   })
 
+  it('heads the panel with the type, when the file was made, and its format, size and pixels', async () => {
+    const wrapper = await mountAssets([
+      asset('/out/forest.png', 'forest.png', 'image', {
+        createdAt: '2026-11-03T08:00:00Z',
+        width: 960,
+        height: 645,
+        sizeBytes: 3 * 1024 * 1024
+      })
+    ])
+
+    await wrapper.get('[data-testid="asset-open-/out/forest.png"]').trigger('click')
+    await flushPromises()
+
+    const subtitle = shownText(viewer()!.querySelector('[data-testid="output-detail-subtitle"]'))
+    expect(subtitle).toMatch(/^Image · Created /)
+    const createdAt = new Date('2026-11-03T08:00:00Z')
+    expect(subtitle, 'the date shows hour and minute, not seconds').toContain(
+      createdAt.toLocaleString('en', {
+        year: 'numeric',
+        month: 'numeric',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit'
+      })
+    )
+    expect(subtitle).not.toMatch(/:\d\d:\d\d/)
+    expect(shownText(viewer()!.querySelector('[data-testid="output-detail-facts"]'))).toBe(
+      'PNG 960 × 645 3.0 MB'
+    )
+  })
+
+  it('says an uploaded input was imported rather than created', async () => {
+    window.localStorage.setItem('comfy.desktop.assets.place', 'cloud')
+    const wrapper = await mountAssets([], { builds: [cloudBuild('cloud')] })
+    await signInWith([
+      asset('c', 'reference.png', 'image', { tags: ['input'], createdAt: '2026-11-03T08:00:00Z' })
+    ])
+
+    await wrapper.get('[data-testid="asset-open-c"]').trigger('click')
+    await flushPromises()
+
+    expect(shownText(viewer()!.querySelector('[data-testid="output-detail-subtitle"]'))).toMatch(
+      /^Image · Imported /
+    )
+  })
+
+  it('leaves out the facts an audio or 3D file does not have, without empty rows', async () => {
+    const wrapper = await mountAssets([
+      asset('/out/voice.wav', 'voice.wav', 'audio', { width: 0, height: 0 }),
+      asset('/out/bust.glb', 'bust.glb', '3d', { sizeBytes: null })
+    ])
+
+    await wrapper.get('[data-testid="asset-open-/out/voice.wav"]').trigger('click')
+    await flushPromises()
+    expect(shownText(viewer()!.querySelector('[data-testid="output-detail-subtitle"]'))).toBe(
+      'Audio'
+    )
+    expect(shownText(viewer()!.querySelector('[data-testid="output-detail-facts"]'))).toBe(
+      'WAV 1 KB'
+    )
+
+    await press('ArrowRight')
+    expect(shownText(viewer()!.querySelector('[data-testid="output-detail-facts"]'))).toBe('GLB')
+  })
+
+  it('titles the panel Details, with More and Close at its top right', async () => {
+    const wrapper = await mountAssets([asset('/out/forest.png', 'forest.png', 'image')])
+
+    await wrapper.get('[data-testid="asset-open-/out/forest.png"]').trigger('click')
+    await flushPromises()
+
+    const header = viewer()!.querySelector<HTMLElement>('[data-testid="output-detail-header"]')!
+    expect(shownText(header)).toBe('Details')
+    const buttons = [...header.querySelectorAll('button')].map((button) =>
+      button.getAttribute('aria-label')
+    )
+    expect(buttons).toEqual(['More actions', 'Close'])
+  })
+
+  it('offers the card actions the panel has no button for under More, and runs them on the shown file', async () => {
+    copyAsset.mockResolvedValue(true)
+    const wrapper = await mountAssets([
+      asset('/out/forest.png', 'forest.png', 'image', { previewUrl: 'comfy-output://forest' })
+    ])
+
+    await wrapper.get('[data-testid="asset-open-/out/forest.png"]').trigger('click')
+    await flushPromises()
+    viewer()!
+      .querySelector<HTMLElement>('[data-testid="output-detail-more"]')!
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flushPromises()
+
+    const choices = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+    expect(choices.map((choice) => choice.textContent?.trim())).toEqual(['Open', 'Copy', 'Delete'])
+    choices[1]!.click()
+    await flushPromises()
+
+    expect(copyAsset).toHaveBeenCalledExactlyOnceWith('local', '/out/forest.png')
+  })
+
+  it('shows no More button for a Cloud file whose only action is the Download button', async () => {
+    window.localStorage.setItem('comfy.desktop.assets.place', 'cloud')
+    const wrapper = await mountAssets([], { builds: [cloudBuild('cloud')] })
+    await signInWith([asset('c', 'clip.mp4', 'video')])
+
+    await wrapper.get('[data-testid="asset-open-c"]').trigger('click')
+    await flushPromises()
+
+    expect(viewer()!.querySelector('[data-testid="output-detail-more"]')).toBeNull()
+    expect(viewer()!.querySelector('[data-testid="output-detail-close"]')).not.toBeNull()
+  })
+
   it('plays a video in the viewer with its controls', async () => {
     const wrapper = await mountAssets([
       asset('clip', 'surfer.mp4', 'video', { previewUrl: 'comfy-output://file/surfer' })
@@ -1827,16 +2161,19 @@ describe('AssetsView', () => {
     expect(video.controls).toBe(true)
   })
 
-  it('tells the real folder of a file on this computer in the viewer, and shows it in Finder', async () => {
+  it('names the folder and the build of a file on this computer, never its path, and shows it in Finder', async () => {
     const file = '/Users/me/output/2026-11/forest.png'
-    const wrapper = await mountAssets([asset(file, 'forest.png', 'image')])
+    const wrapper = await mountAssets([asset(file, 'forest.png', 'image')], {
+      builds: [localBuild('lab', 'Video Lab')]
+    })
 
     await wrapper.get(`[data-testid="asset-open-${file}"]`).trigger('click')
     await flushPromises()
 
     expect(shownText(viewer()!.querySelector('[data-testid="output-detail-saved-in"]'))).toBe(
-      'SAVED IN 2026-11 /Users/me/output'
+      'SAVED IN Video Lab 2026-11'
     )
+    expect(viewer()!.innerHTML).not.toContain('/Users/me')
     const show = viewer()!.querySelector<HTMLElement>(
       '[data-testid="output-detail-show-in-folder"]'
     )!
@@ -1908,6 +2245,308 @@ describe('AssetsView', () => {
 
     expect(document.querySelector('[data-testid="output-detail-download"]')).toBeNull()
     expect(document.querySelector('[data-testid="output-detail-show-in-folder"]')).not.toBeNull()
+  })
+})
+
+describe('AssetsView image zoom', () => {
+  const BIG_WIDTH = 4000
+  const BIG_HEIGHT = 3000
+
+  function bigPicture(id: string): AssetSummary {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${BIG_WIDTH}" height="${BIG_HEIGHT}"><rect width="100%" height="100%" fill="teal"/></svg>`
+    return asset(id, `${id}.svg`, 'image', {
+      previewUrl: `data:image/svg+xml,${encodeURIComponent(svg)}`
+    })
+  }
+
+  function stage(): HTMLElement {
+    return viewer()!.querySelector<HTMLElement>('[data-testid="output-detail-viewport"]')!
+  }
+
+  function image(): HTMLElement {
+    return viewer()!.querySelector<HTMLElement>('[data-testid="output-detail-image"]')!
+  }
+
+  function zoomLabel(): string {
+    return shownText(viewer()!.querySelector('[data-testid="output-detail-zoom"]'))
+  }
+
+  function pictureBox(): { left: number; top: number; width: number; height: number } {
+    const shown = /translate\((-?[\d.e-]+)px, (-?[\d.e-]+)px\) scale\(([\d.e-]+)\)/.exec(
+      image().style.transform
+    )
+    expect(shown, 'the picture is placed by a transform').not.toBeNull()
+    const [, x, y, scale] = shown!.map(Number)
+    const box = stage().getBoundingClientRect()
+    return {
+      left: box.left + x!,
+      top: box.top + y!,
+      width: BIG_WIDTH * scale!,
+      height: BIG_HEIGHT * scale!
+    }
+  }
+
+  function shownScale(): number {
+    return pictureBox().width / BIG_WIDTH
+  }
+
+  function pictureSpot(x: number, y: number): { u: number; v: number } {
+    const box = pictureBox()
+    return { u: (x - box.left) / box.width, v: (y - box.top) / box.height }
+  }
+
+  function spotOnPicture(u: number, v: number): { x: number; y: number } {
+    const box = pictureBox()
+    return { x: Math.round(box.left + box.width * u), y: Math.round(box.top + box.height * v) }
+  }
+
+  function spotOnStage(u: number, v: number): { x: number; y: number } {
+    const box = stage().getBoundingClientRect()
+    return { x: box.left + box.width * u, y: box.top + box.height * v }
+  }
+
+  async function openBig(wrapper: Awaited<ReturnType<typeof mountAssets>>): Promise<void> {
+    await wrapper.get('[data-testid="asset-open-big"]').trigger('click')
+    await flushPromises()
+    await vi.waitFor(() => expect(image().style.transform).toContain('scale('))
+  }
+
+  async function wheel(x: number, y: number, deltaY: number, ctrlKey = false): Promise<void> {
+    stage().dispatchEvent(
+      new WheelEvent('wheel', {
+        clientX: x,
+        clientY: y,
+        deltaY,
+        ctrlKey,
+        bubbles: true,
+        cancelable: true
+      })
+    )
+    await flushPromises()
+  }
+
+  async function drag(from: { x: number; y: number }, by: { x: number; y: number }): Promise<void> {
+    const target = stage()
+    const pointer = { pointerId: 1, button: 0, bubbles: true, cancelable: true }
+    target.dispatchEvent(
+      new PointerEvent('pointerdown', { ...pointer, clientX: from.x, clientY: from.y })
+    )
+    target.dispatchEvent(
+      new PointerEvent('pointermove', {
+        ...pointer,
+        clientX: from.x + by.x / 2,
+        clientY: from.y + by.y / 2
+      })
+    )
+    target.dispatchEvent(
+      new PointerEvent('pointermove', {
+        ...pointer,
+        clientX: from.x + by.x,
+        clientY: from.y + by.y
+      })
+    )
+    target.dispatchEvent(
+      new PointerEvent('pointerup', { ...pointer, clientX: from.x + by.x, clientY: from.y + by.y })
+    )
+    await flushPromises()
+  }
+
+  async function doubleClick(x: number, y: number): Promise<void> {
+    stage().dispatchEvent(new MouseEvent('dblclick', { clientX: x, clientY: y, bubbles: true }))
+    await flushPromises()
+  }
+
+  it('zooms with the wheel and a pinch around the point under the cursor, and shows the live percentage', async () => {
+    const wrapper = await mountAssets([bigPicture('big')])
+    await openBig(wrapper)
+    expect(zoomLabel()).toBe('Fit')
+    const fitScale = shownScale()
+
+    const at = spotOnPicture(0.3, 0.4)
+    const before = pictureSpot(at.x, at.y)
+    await wheel(at.x, at.y, -200)
+
+    expect(shownScale()).toBeGreaterThan(fitScale)
+    expect(zoomLabel()).toBe(`${Math.round(shownScale() * 100)}%`)
+    expect(pictureBox().width, 'the picture now runs past the stage sideways').toBeGreaterThan(
+      stage().getBoundingClientRect().width
+    )
+    expect(pictureSpot(at.x, at.y).u, 'the same spot stays under the cursor').toBeCloseTo(
+      before.u,
+      2
+    )
+
+    const pinched = shownScale()
+    await wheel(at.x, at.y, -20, true)
+    expect(shownScale(), 'a pinch zooms in too').toBeGreaterThan(pinched)
+
+    await wheel(at.x, at.y, 5000)
+    expect(zoomLabel(), 'zooming out stops at Fit').toBe('Fit')
+    expect(shownScale()).toBeCloseTo(fitScale, 5)
+
+    for (let turn = 0; turn < 10; turn++) await wheel(at.x, at.y, -2000)
+    expect(zoomLabel(), 'zoom stops at 800%').toBe('800%')
+  })
+
+  it('pans a zoomed picture by dragging it, and does not move a fitted one', async () => {
+    const wrapper = await mountAssets([bigPicture('big')])
+    await openBig(wrapper)
+    const middle = spotOnStage(0.5, 0.5)
+
+    expect(stage().className).not.toContain('cursor-grab')
+    const fitted = pictureBox()
+    await drag(middle, { x: -120, y: -60 })
+    expect(pictureBox().left).toBe(fitted.left)
+    expect(pictureBox().top).toBe(fitted.top)
+
+    await doubleClick(middle.x, middle.y)
+    expect(zoomLabel()).toBe('100%')
+    expect(stage().className).toContain('cursor-grab')
+    const zoomed = pictureBox()
+    await drag(middle, { x: -120, y: -60 })
+    expect(pictureBox().left).toBeCloseTo(zoomed.left - 120, 0)
+    expect(pictureBox().top).toBeCloseTo(zoomed.top - 60, 0)
+    expect(stage().className, 'the hand opens again when the drag ends').not.toContain(
+      'cursor-grabbing'
+    )
+
+    await drag(middle, { x: 100_000, y: 100_000 })
+    expect(pictureBox().left, 'the picture is not dragged off the stage').toBeCloseTo(
+      stage().getBoundingClientRect().left,
+      0
+    )
+  })
+
+  it('toggles Fit and 100% around the clicked point with a double-click', async () => {
+    const wrapper = await mountAssets([bigPicture('big')])
+    await openBig(wrapper)
+
+    const at = spotOnPicture(0.35, 0.45)
+    const before = pictureSpot(at.x, at.y)
+    await doubleClick(at.x, at.y)
+    expect(zoomLabel()).toBe('100%')
+    expect(shownScale()).toBeCloseTo(1, 5)
+    const after = pictureSpot(at.x, at.y)
+    expect(after.u).toBeCloseTo(before.u, 2)
+    expect(after.v).toBeCloseTo(before.v, 2)
+
+    await doubleClick(at.x, at.y)
+    expect(zoomLabel()).toBe('Fit')
+  })
+
+  it('zooms in with plus or equals, out with minus, back to Fit with zero, and still steps with the arrows', async () => {
+    const wrapper = await mountAssets([bigPicture('big'), picture('next', 300)])
+    await openBig(wrapper)
+    const fitScale = shownScale()
+
+    await press('+')
+    const once = shownScale()
+    expect(once).toBeGreaterThan(fitScale)
+    await press('=')
+    expect(shownScale()).toBeGreaterThan(once)
+    await press('-')
+    expect(shownScale()).toBeCloseTo(once, 5)
+    expect(zoomLabel()).toMatch(/^\d+%$/)
+    await press('0')
+    expect(zoomLabel()).toBe('Fit')
+
+    await press('=')
+    await press('ArrowRight')
+    expect(viewerTitle()).toBe('next.svg')
+    await press('ArrowLeft')
+    expect(viewerTitle()).toBe('big.svg')
+    await vi.waitFor(() => expect(image().style.transform).toContain('scale('))
+    expect(zoomLabel(), 'another file opens fitted').toBe('Fit')
+
+    await press('Escape')
+    expect(viewer()).toBeNull()
+  })
+
+  async function chooseZoom(label: string): Promise<void> {
+    viewer()!
+      .querySelector<HTMLElement>('[data-testid="output-detail-zoom"]')!
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flushPromises()
+    const choice = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(
+      (item) => item.textContent?.trim() === label
+    )
+    expect(choice, `the zoom menu offers ${label}`).toBeDefined()
+    choice!.click()
+    await flushPromises()
+  }
+
+  it('keeps a small picture at the 50% chosen in the menu when zooming out with minus or the wheel', async () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"/>'
+    const wrapper = await mountAssets([
+      asset('small', 'small.svg', 'image', {
+        previewUrl: `data:image/svg+xml,${encodeURIComponent(svg)}`
+      })
+    ])
+    await wrapper.get('[data-testid="asset-open-small"]').trigger('click')
+    await flushPromises()
+    await vi.waitFor(() => expect(image().style.transform).toContain('scale(1)'))
+
+    await chooseZoom('50%')
+    expect(zoomLabel()).toBe('50%')
+
+    await press('-')
+    expect(zoomLabel(), 'minus does not jump the picture up to Fit').toBe('50%')
+    const middle = spotOnStage(0.5, 0.5)
+    await wheel(middle.x, middle.y, 400)
+    expect(zoomLabel(), 'the wheel does not jump the picture up to Fit').toBe('50%')
+  })
+
+  it('keeps Fit when zero is pressed in the middle of a drag', async () => {
+    const wrapper = await mountAssets([bigPicture('big')])
+    await openBig(wrapper)
+    const middle = spotOnStage(0.5, 0.5)
+    await doubleClick(middle.x, middle.y)
+    expect(zoomLabel()).toBe('100%')
+
+    const pointer = { pointerId: 1, button: 0, bubbles: true, cancelable: true }
+    stage().dispatchEvent(
+      new PointerEvent('pointerdown', { ...pointer, clientX: middle.x, clientY: middle.y })
+    )
+    await press('0')
+    expect(zoomLabel()).toBe('Fit')
+    stage().dispatchEvent(
+      new PointerEvent('pointermove', { ...pointer, clientX: middle.x - 40, clientY: middle.y })
+    )
+    await flushPromises()
+    expect(zoomLabel(), 'moving the pointer does not bring the old zoom back').toBe('Fit')
+    stage().dispatchEvent(
+      new PointerEvent('pointerup', { ...pointer, clientX: middle.x - 40, clientY: middle.y })
+    )
+  })
+
+  it('leaves a video, a sound and a 3D file alone on wheel, drag, double-click and zoom keys', async () => {
+    const wrapper = await mountAssets([
+      asset('/out/surfer.mp4', 'surfer.mp4', 'video', { previewUrl: 'comfy-output://surfer' }),
+      asset('/out/voice.wav', 'voice.wav', 'audio', { previewUrl: 'comfy-output://voice' }),
+      asset('/out/bust.glb', 'bust.glb', '3d')
+    ])
+    await wrapper.get('[data-testid="asset-open-/out/surfer.mp4"]').trigger('click')
+    await flushPromises()
+
+    for (const name of ['surfer.mp4', 'voice.wav', 'bust.glb']) {
+      expect(viewerTitle()).toBe(name)
+      const middle = spotOnStage(0.5, 0.5)
+      const wheelEvent = new WheelEvent('wheel', {
+        clientX: middle.x,
+        clientY: middle.y,
+        deltaY: -400,
+        bubbles: true,
+        cancelable: true
+      })
+      stage().dispatchEvent(wheelEvent)
+      expect(wheelEvent.defaultPrevented, `${name} lets the wheel through`).toBe(false)
+      await doubleClick(middle.x, middle.y)
+      await press('=')
+      expect(stage().className).not.toContain('cursor-grab')
+      expect(viewer()!.querySelector('[data-testid="output-detail-zoom"]')).toBeNull()
+      expect(viewer()!.querySelector('[data-testid="output-detail-image"]')).toBeNull()
+      await press('ArrowRight')
+    }
   })
 })
 
@@ -2425,13 +3064,23 @@ describe('AssetsView Comfy Cloud pages', () => {
     expect(pages.find('[data-testid="assets-page-16"]').exists(), 'the last page').toBe(true)
   })
 
-  it('keeps the page bar when every Cloud output fits on one page', async () => {
+  it('hides the page bar when every Cloud output fits on the smallest page', async () => {
     cloudOutputs(30)
     const wrapper = await mountCloud()
 
     expect(assetNames(wrapper)).toHaveLength(30)
+    expect(wrapper.find('[data-testid="assets-pagination"]').exists()).toBe(false)
+  })
+
+  it('keeps the page bar on one page when a smaller page size would split it', async () => {
+    cloudOutputs(60)
+    const wrapper = await mountCloud()
+
     expect(shownText(wrapper.get('[data-testid="assets-pagination"]').element)).toContain(
-      '1–30 of 30'
+      '1–60 of 60'
+    )
+    expect(shownText(wrapper.get('[data-testid="assets-page-size"]').element)).toContain(
+      '100 per page'
     )
   })
 
@@ -2677,9 +3326,7 @@ describe('AssetsView Comfy Cloud pages', () => {
       'mesh-157.glb',
       'mesh-207.glb'
     ])
-    expect(shownText(wrapper.get('[data-testid="assets-pagination"]').element)).toContain(
-      '1–5 of 5'
-    )
+    expect(wrapper.find('[data-testid="assets-pagination"]').exists()).toBe(false)
 
     await wrapper.get('[data-testid="assets-kind-all"]').trigger('click')
     await flushPromises()
@@ -2709,9 +3356,7 @@ describe('AssetsView Comfy Cloud pages', () => {
     finishThreeD(outputPage(250, { ...FIRST_PAGE, kind: '3d' }))
     await flushPromises()
 
-    expect(shownText(wrapper.get('[data-testid="assets-pagination"]').element)).toContain(
-      '1–5 of 5'
-    )
+    expect(wrapper.find('[data-testid="assets-pagination"]').exists()).toBe(false)
   })
 
   it('searches every Comfy Cloud output by name, with or without a type', async () => {
@@ -2730,9 +3375,7 @@ describe('AssetsView Comfy Cloud pages', () => {
       'mesh-157.glb',
       'mesh-207.glb'
     ])
-    expect(shownText(wrapper.get('[data-testid="assets-pagination"]').element)).toContain(
-      '1–5 of 5'
-    )
+    expect(wrapper.find('[data-testid="assets-pagination"]').exists()).toBe(false)
 
     await wrapper.get('[data-testid="assets-kind-3d"]').trigger('click')
     await flushPromises()
@@ -2753,7 +3396,7 @@ describe('AssetsView Comfy Cloud pages', () => {
 
     expect(asked()).toContainEqual({ ...FIRST_PAGE, kind: 'audio' })
     expect(shownText(wrapper.get('[data-testid="assets-empty"]').element)).toBe(
-      'No matching assets Try another type or search.'
+      'Nothing matches Try another type, or show all types. Show all types'
     )
   })
 
@@ -2780,7 +3423,7 @@ describe('AssetsView Comfy Cloud pages', () => {
     await wrapper.get('[data-testid="assets-page-size"]').trigger('keydown', { key: 'ArrowDown' })
     await flushPromises()
     const twoHundred = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
-      (option) => option.textContent?.trim() === '200'
+      (option) => option.textContent?.trim() === '200 per page'
     )!
     twoHundred.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     await flushPromises()

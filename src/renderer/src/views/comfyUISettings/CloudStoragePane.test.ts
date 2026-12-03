@@ -91,9 +91,9 @@ function cloudSections(opts: {
   return [{ tab: 'settings', title: 'Launch settings', fields }]
 }
 
-function mountPane(sections: DetailSection[]) {
+function mountPane(sections: DetailSection[], remote = false) {
   return mount(CloudStoragePane, {
-    props: { snapshot: SNAPSHOT, sections },
+    props: { snapshot: SNAPSHOT, sections, remote },
     attachTo: document.body
   })
 }
@@ -127,6 +127,16 @@ describe('CloudStoragePane', () => {
     expect(row.get('.storage-dir-name').text()).toBe(OWN_OUTPUT)
     expect(row.get('.storage-dir-tag').text()).toBe('Build')
     expect(row.find('.storage-dir-shared-tag').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('says outputs stay on the remote server for a remote build with auto-download off', () => {
+    installApi()
+    const wrapper = mountPane(cloudSections({ autoDownload: false }), true)
+
+    expect(wrapper.get('[data-testid="cloud-storage-outputs-stay"]').text()).toBe(
+      'Outputs stay on the remote server.'
+    )
     wrapper.unmount()
   })
 

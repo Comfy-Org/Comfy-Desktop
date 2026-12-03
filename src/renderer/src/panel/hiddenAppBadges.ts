@@ -1,22 +1,14 @@
 import type { AppBadge, HiddenAppCard, HiddenAppReason } from '../types/ipc'
 
-interface ReasonWords {
+type Translate = (key: string) => string
+
+interface ChipWords {
   id: string
   text: string
   description: string
 }
 
-const REASON_WORDS: Record<HiddenAppReason, ReasonWords> = {
-  off: {
-    id: 'hidden-off',
-    text: 'staffApps.reason.off',
-    description: 'staffApps.reasonDescription.off'
-  },
-  draft: {
-    id: 'hidden-draft',
-    text: 'staffApps.reason.draft',
-    description: 'staffApps.reasonDescription.draft'
-  },
+const REASON_WORDS: Partial<Record<HiddenAppReason, ChipWords>> = {
   hub_only: {
     id: 'hidden-hub-only',
     text: 'staffApps.reason.hubOnly',
@@ -29,13 +21,7 @@ const REASON_WORDS: Record<HiddenAppReason, ReasonWords> = {
   }
 }
 
-const DRAFT_PAGE_WORDS: ReasonWords = {
-  id: 'hidden-draft-page',
-  text: 'staffApps.opens.draft',
-  description: 'staffApps.opensDescription.draft'
-}
-
-function chipOf(words: ReasonWords, t: (key: string) => string): AppBadge {
+function chipOf(words: ChipWords, t: Translate): AppBadge {
   return {
     id: words.id,
     style: 'chip',
@@ -44,12 +30,37 @@ function chipOf(words: ReasonWords, t: (key: string) => string): AppBadge {
   }
 }
 
+function paidCrown(t: Translate): AppBadge {
+  return {
+    id: 'hidden-paid',
+    style: 'crown',
+    text: { en: t('staffApps.tags.paid') },
+    description: { en: t('staffApps.tags.paidDescription') }
+  }
+}
+
+function stageNoteOf(app: Pick<HiddenAppCard, 'stage' | 'page'>): string {
+  if (app.stage !== 'off') return `staffApps.stageNotes.${app.stage}`
+  return app.page === 'unchecked'
+    ? 'staffApps.stageNotes.offUnchecked'
+    : 'staffApps.stageNotes.offNoPage'
+}
+
 export function hiddenAppBadges(
-  app: Pick<HiddenAppCard, 'reasons' | 'opens'>,
-  t: (key: string) => string
+  app: Pick<HiddenAppCard, 'stage' | 'page' | 'reasons' | 'tags'>,
+  t: Translate
 ): AppBadge[] {
-  const opensDraft = app.opens === 'draft'
-  const reasons = app.reasons.filter((reason) => !(opensDraft && reason === 'draft'))
-  const chips = reasons.map((reason) => chipOf(REASON_WORDS[reason], t))
-  return opensDraft ? [chipOf(DRAFT_PAGE_WORDS, t), ...chips] : chips
+  const stage = chipOf(
+    {
+      id: `hidden-stage-${app.stage}`,
+      text: `staffApps.stages.${app.stage}`,
+      description: stageNoteOf(app)
+    },
+    t
+  )
+  const reasons = app.reasons.flatMap((reason) => {
+    const words = REASON_WORDS[reason]
+    return words ? [chipOf(words, t)] : []
+  })
+  return [stage, ...reasons, ...(app.tags.paid ? [paidCrown(t)] : [])]
 }

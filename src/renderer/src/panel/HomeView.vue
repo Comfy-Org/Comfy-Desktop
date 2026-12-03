@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { AppWindow, ArrowRight, ChevronRight, Plus } from '@lucide/vue'
+import { AppWindow, ArrowRight, ChevronRight, Plus, Workflow } from '@lucide/vue'
 import Button from '@comfyorg/design-system/button/Button'
 import EmptyState from '../components/ui/EmptyState.vue'
 import Tooltip from '../components/ui/Tooltip.vue'
@@ -11,6 +11,7 @@ import HomeNewBuildTile from './home/HomeNewBuildTile.vue'
 import HomeCarousel from './home/HomeCarousel.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import { isCloudBuild } from './home/homeBuild'
+import { catalogWorkflowsEnabled } from '../../../shared/catalogWorkflows'
 import { useHomeApps } from './home/useHomeApps'
 import { useOpenComfyUI } from './home/useOpenComfyUI'
 import { useHomeTour } from './home/useHomeTour'
@@ -28,8 +29,9 @@ import { useInstallationStore } from '../stores/installationStore'
 import { useSessionStore } from '../stores/sessionStore'
 import type { AppCard, AppCover, CatalogWorkflow, Installation } from '../types/ipc'
 import { SECTION_TITLE_CLASS } from '../lib/sectionTitle'
+import { workflowBadges } from './workflowBadges'
 
-type WorkflowState = 'idle' | 'loading' | 'ready' | 'unavailable'
+type WorkflowState = 'idle' | 'loading' | 'ready' | 'empty' | 'unavailable'
 type HomeTab = 'workflows' | 'apps'
 
 const HOME_BUILD_LIMIT = 3
@@ -112,7 +114,8 @@ function openBuild(build: Installation): void {
 
 const { state: appsState, apps, loadApps } = useHomeApps()
 const { done: homeTourDone } = useHomeTour()
-const tabDuringTour = (tourDone: boolean): HomeTab => (tourDone ? 'workflows' : 'apps')
+const tabDuringTour = (tourDone: boolean): HomeTab =>
+  tourDone && catalogWorkflowsEnabled() ? 'workflows' : 'apps'
 const tab = ref<HomeTab>(tabDuringTour(homeTourDone.value))
 watch(homeTourDone, (tourDone) => {
   tab.value = tabDuringTour(tourDone)
@@ -124,6 +127,17 @@ const tabs = computed(() => [
 const showWorkflows = computed(() => tab.value === 'workflows')
 const workflowState = ref<WorkflowState>('idle')
 const workflows = ref<CatalogWorkflow[]>([])
+const workflowCards = computed(() => {
+  const now = Date.now()
+  return workflows.value.map((workflow) => ({
+    ...workflow,
+    badges: workflowBadges(workflow, t, now)
+  }))
+})
+
+function openWorkflow(card: CatalogWorkflow): void {
+  emit('open-workflow', workflows.value.find(({ id }) => id === card.id) ?? card)
+}
 const workflowsLoading = computed(
   () => workflowState.value === 'idle' || workflowState.value === 'loading'
 )
@@ -142,7 +156,7 @@ async function loadWorkflows(): Promise<void> {
   workflowState.value = 'loading'
   try {
     workflows.value = await window.api.listHomeWorkflows()
-    workflowState.value = workflows.value.length > 0 ? 'ready' : 'unavailable'
+    workflowState.value = workflows.value.length > 0 ? 'ready' : 'empty'
   } catch {
     workflows.value = []
     workflowState.value = 'unavailable'
@@ -150,7 +164,7 @@ async function loadWorkflows(): Promise<void> {
 }
 
 onMounted(() => {
-  void loadWorkflows()
+  if (catalogWorkflowsEnabled()) void loadWorkflows()
   if (installationStore.installations.length === 0) void installationStore.fetchInstallations()
 })
 </script>
@@ -173,7 +187,7 @@ onMounted(() => {
         :aria-label="showWorkflows ? t('home.exampleWorkflows') : t('sidebar.apps')"
         data-testid="home-featured"
       >
-        <div class="mb-5 flex justify-center">
+        <div v-if="catalogWorkflowsEnabled()" class="mb-5 flex justify-center">
           <SegmentedControl v-model="tab" :options="tabs" :label="t('home.carouselTabs')" />
         </div>
         <div
@@ -196,9 +210,17 @@ onMounted(() => {
             <HomeCarousel
               v-else-if="workflowState === 'ready'"
               kind="workflows"
-              :cards="workflows"
+              :cards="workflowCards"
               :pictures-of="thumbnailOf"
-              @open="emit('open-workflow', $event)"
+              @open="openWorkflow"
+            />
+            <EmptyState
+              v-else-if="workflowState === 'empty'"
+              class="h-75 justify-center"
+              data-testid="home-workflows-empty"
+              :icon="Workflow"
+              :title="t('workflows.emptyTitle')"
+              :text="t('workflows.emptyBody')"
             />
             <div
               v-else

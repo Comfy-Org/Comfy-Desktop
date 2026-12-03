@@ -281,7 +281,6 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     catalogLocalBuildVersions: async () => ({}),
     catalogWorkflowNeeds: async () => null,
     launchCatalogWorkflow: async () => ({ opened: true }),
-    cancelCatalogWorkflowDownload: async () => false,
     listApps: async () => APP_CARDS,
     listHiddenApps: async () => ({ apps: [] }),
     openHiddenAppDraft: async () => null,
@@ -466,6 +465,8 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     openSettingsPage: async () => {},
     installBuild: async () => ({ ok: false }),
     promoteLocalInstance: async () => ({ ok: false }),
+    openAgentApp: async () => false,
+    prepareDeployHandoff: async () => ({ ok: false, message: 'Not available in the preview.' }),
     ...seed.cloud
   }
 
@@ -479,7 +480,7 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     onAppPageClosed: listen('onAppPageClosed'),
     onAppBackToListAsked: listen('onAppBackToListAsked'),
     onAppsListChanged: listen('onAppsListChanged'),
-    onCatalogWorkflowDownload: listen('onCatalogWorkflowDownload'),
+    onCatalogWorkflowsArriving: listen('onCatalogWorkflowsArriving'),
     onOpenDraftApp: listen('onOpenDraftApp'),
     onAppRunsChanged: listen('onAppRunsChanged'),
     onOpenRunningApp: listen('onOpenRunningApp'),

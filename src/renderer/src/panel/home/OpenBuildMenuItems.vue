@@ -42,7 +42,6 @@ function problem(build: Installation): string | undefined {
         type="button"
         :value="build.id"
         :disabled="build.statusTag?.style === 'danger'"
-        :check="false"
         class="group ui-select-option w-full"
         data-testid="home-open-build-option"
         @select="emit('pick', build)"

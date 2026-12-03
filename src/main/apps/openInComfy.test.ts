@@ -1,5 +1,6 @@
 // @vitest-environment node
 import type { WebContents } from 'electron'
+import { runInNewContext } from 'vm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 interface FakeBuild {
@@ -13,6 +14,7 @@ interface FakeBuild {
 const mocks = vi.hoisted(() => ({
   records: [] as Record<string, unknown>[],
   builds: [] as FakeBuild[],
+  buildsInOtherWorkspaces: [] as FakeBuild[],
   sessions: new Map<string, Record<string, unknown>>(),
   windows: new Map<string, unknown>(),
   launchesUnderWay: new Set<string>(),
@@ -53,6 +55,7 @@ vi.mock('./appsCatalog', () => ({
 }))
 vi.mock('./localBuild', () => ({
   usableLocalBuilds: async () => mocks.builds,
+  usableLocalBuildsInAnyWorkspace: async () => [...mocks.builds, ...mocks.buildsInOtherWorkspaces],
   runningPortOf: (id: string) => (mocks.sessions.get(id)?.['port'] as number | undefined) ?? null,
   chooseLocalBuild: (builds: FakeBuild[]) => {
     const build = builds.find((one) => one.port !== null) ?? builds[0]
@@ -76,10 +79,15 @@ import {
   openCatalogInComfy,
   openEmbeddedWorkflow,
   openInComfy,
+  refreshModelListsIn,
   WINDOW_TIMEOUT_MS
 } from './openInComfy'
 import { _resetForTest as forgetRuns, finishRun, runAccepted } from './localAppEvents'
-import { COMFY_STATE_SCRIPT, MARK_PAGE_STALE_SCRIPT } from './openRequest'
+import {
+  COMFY_STATE_SCRIPT,
+  MARK_PAGE_STALE_SCRIPT,
+  REFRESH_MODEL_LISTS_SCRIPT
+} from './openRequest'
 import type { ComfyPageState } from './openRequest'
 
 const PAGE = {} as WebContents
@@ -105,6 +113,7 @@ class FakeWindow {
   reloads: string[] = []
   windowKey = 7
   activePanel = 'comfy'
+  page: Record<string, unknown> | null = null
 
   constructor(comfyUrl: string) {
     this.comfyUrl = comfyUrl
@@ -133,6 +142,9 @@ class FakeWindow {
         }
         if (script === COMFY_STATE_SCRIPT) {
           return Promise.resolve(this.markedStale ? 'starting' : this.state)
+        }
+        if (this.page && script.includes('app.loadApiJson(data,name)')) {
+          return Promise.resolve(runInNewContext(script, this.page) as unknown)
         }
         if (!this.finishesLoading) return new Promise(() => {})
         this.loadedIntoAnEarlierRun ||= this.leftFromAnEarlierRun
@@ -201,6 +213,7 @@ beforeEach(() => {
     { id: LAB.id, name: LAB.name, sourceId: 'standalone', status: 'installed' }
   ]
   mocks.builds = [{ ...STUDIO }, { ...LAB }]
+  mocks.buildsInOtherWorkspaces = []
   mocks.sessions.clear()
   mocks.windows.clear()
   mocks.launchesUnderWay.clear()
@@ -228,6 +241,35 @@ describe('opening a run workflow in the ComfyUI on this computer', () => {
     expect(mocks.setActivePanel).toHaveBeenCalledWith(7, 'comfy')
     expect(mocks.launchOnce).not.toHaveBeenCalled()
     expect(mocks.onLaunch).not.toHaveBeenCalled()
+  })
+
+  it("loads it laid out the way the app author arranged it, with the run's outputs", async () => {
+    runLocal(STUDIO.id, 8190, 'window')
+    const studio = windowFor(STUDIO.id, 'http://127.0.0.1:8190/')
+    const layout = {
+      nodes: { '9': { pos: [480, 0] } },
+      groups: [{ title: '2. Result', box: [460, -60, 360, 300] }]
+    }
+
+    expect(await openInComfy(PAGE, { ...ON_THIS_COMPUTER, layout, promptId: 'run-7' })).toEqual({
+      opened: true
+    })
+
+    expect(studio.loaded()).toHaveLength(1)
+    expect(studio.loaded()[0]).toContain('placeNodes')
+    expect(studio.loaded()[0]).toContain('2. Result')
+    expect(studio.loaded()[0]).toContain('run-7')
+  })
+
+  it('opens the run without a layout that breaks the limits', async () => {
+    runLocal(STUDIO.id, 8190, 'window')
+    const studio = windowFor(STUDIO.id, 'http://127.0.0.1:8190/')
+    const layout = { nodes: { '9': { pos: [Infinity, 0] } } }
+
+    expect(await openInComfy(PAGE, { ...ON_THIS_COMPUTER, layout })).toEqual({ opened: true })
+
+    expect(studio.loaded()).toHaveLength(1)
+    expect(studio.loaded()[0]).not.toContain('placeNodes')
   })
 
   it('maximizes a window still waiting for its first reveal before it shows it', async () => {
@@ -392,6 +434,42 @@ describe('opening a run workflow in the ComfyUI on this computer', () => {
     })
   })
 
+  it('opens in the build the page runs on after the sidebar moves to another workspace', async () => {
+    mocks.builds = [{ ...LAB }]
+    mocks.buildsInOtherWorkspaces = [{ ...STUDIO }]
+    runLocal(STUDIO.id, 8190, 'window')
+    runLocal(LAB.id, 8191, 'window')
+    const studio = windowFor(STUDIO.id, 'http://127.0.0.1:8190/')
+    const lab = windowFor(LAB.id, 'http://127.0.0.1:8191/')
+
+    expect(await openInComfy(PAGE, ON_THIS_COMPUTER)).toEqual({ opened: true })
+
+    expect(studio.loaded()).toHaveLength(1)
+    expect(lab.loaded()).toHaveLength(0)
+  })
+
+  it('says to switch workspaces for a named build that is in another workspace', async () => {
+    mocks.builds = [{ ...LAB }]
+    mocks.buildsInOtherWorkspaces = [{ ...STUDIO }]
+
+    expect(await openInComfy(PAGE, { ...ON_THIS_COMPUTER, build: STUDIO.id })).toEqual({
+      opened: false,
+      error: 'apps.local.buildInOtherWorkspace'
+    })
+    expect(mocks.launchOnce).not.toHaveBeenCalled()
+  })
+
+  it('says to switch workspaces when every build on this computer is in another workspace', async () => {
+    mocks.pageBuild = null
+    mocks.builds = []
+    mocks.buildsInOtherWorkspaces = [{ ...STUDIO }]
+
+    expect(await openInComfy(PAGE, ON_THIS_COMPUTER)).toEqual({
+      opened: false,
+      error: 'apps.local.noBuildsInWorkspace'
+    })
+  })
+
   it('says why the build did not start', async () => {
     mocks.launchOnce.mockResolvedValueOnce({ ok: false, message: 'Port 8188 is taken.' })
 
@@ -528,6 +606,31 @@ describe('when the workflow does not open', () => {
     await vi.advanceTimersByTimeAsync(LOAD_TIMEOUT_MS + 1_000)
 
     expect(await opening).toEqual({ opened: false, error: 'apps.local.openNotTaken' })
+  })
+
+  it("says it opened a run whose graph loads just before the deadline, with the run's outputs still on the way", async () => {
+    vi.useFakeTimers()
+    runLocal(STUDIO.id, 8190, 'window')
+    const studio = windowFor(STUDIO.id, 'http://127.0.0.1:8190/')
+    const app = {
+      graph: { getNodeById: () => null },
+      canvas: {},
+      nodeOutputs: {},
+      api: { getJobDetail: () => new Promise(() => {}), fetchApi: vi.fn() },
+      extensionManager: {
+        workflow: { activeWorkflow: { path: 'workflows/Remove Background.json' } }
+      },
+      loadApiJson: () => new Promise<void>((done) => setTimeout(done, LOAD_TIMEOUT_MS - 2_000))
+    }
+    studio.page = {
+      window: { app },
+      setTimeout: (run: () => void, ms: number) => setTimeout(run, ms)
+    }
+
+    const opening = openInComfy(PAGE, { ...ON_THIS_COMPUTER, promptId: 'run-7' })
+    await vi.advanceTimersByTimeAsync(LOAD_TIMEOUT_MS + 1_000)
+
+    expect(await opening).toEqual({ opened: true })
   })
 
   it('gives up when no ComfyUI window appears', async () => {
@@ -705,6 +808,16 @@ describe('opening a catalog graph in a workspace build', () => {
     expect(mocks.syncCloudWindowWorkspace).toHaveBeenLastCalledWith(entry, {
       pickerWorkspaceId: 'studio'
     })
+  })
+})
+
+describe('refreshing the model lists after a download', () => {
+  it('refreshes the open ComfyUI window of that build, and nothing when it has none', async () => {
+    const studio = windowFor(STUDIO.id, 'http://127.0.0.1:8188/')
+
+    expect(await refreshModelListsIn(STUDIO.id)).toBe(true)
+    expect(studio.scripts).toEqual([REFRESH_MODEL_LISTS_SCRIPT])
+    expect(await refreshModelListsIn(LAB.id)).toBe(false)
   })
 })
 

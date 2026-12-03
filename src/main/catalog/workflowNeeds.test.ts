@@ -6,17 +6,33 @@ const mocks = vi.hoisted(() => ({
   request: vi.fn(),
   listed: vi.fn(),
   builds: vi.fn(),
-  missing: vi.fn()
+  missing: vi.fn(),
+  missingInputs: vi.fn()
 }))
 
-vi.mock('electron', () => ({ net: { fetch: mocks.fetch, request: mocks.request } }))
+vi.mock('electron', () => ({
+  app: { getPath: () => '/nonexistent' },
+  ipcMain: { handle: vi.fn() },
+  net: { fetch: mocks.fetch, request: mocks.request }
+}))
+vi.mock('../settings', () => ({ get: () => undefined, defaults: { modelsDirs: [] } }))
 vi.mock('../lib/pythonEnv', () => ({ getActiveVenvDir: () => null }))
-vi.mock('../sources/standalone/envPaths', () => ({ findSitePackages: () => null }))
-vi.mock('../sources/standalone/curatedTemplates', () => ({ RAW_TEMPLATES_BASE: '' }))
+vi.mock('../sources/standalone/envPaths', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  findSitePackages: () => null
+}))
+vi.mock('../sources/standalone/curatedTemplates', () => ({
+  RAW_TEMPLATES_BASE: '',
+  TEMPLATE_INPUT_BASE: 'https://raw.example.test/input'
+}))
 vi.mock('../lib/fetch', () => ({ fetchJSON: vi.fn() }))
 vi.mock('./workflows', () => ({ listedWorkflow: mocks.listed }))
 vi.mock('../apps/localBuild', () => ({ usableLocalBuilds: mocks.builds }))
 vi.mock('../lib/modelDownloadPaths', () => ({ missingModelFiles: mocks.missing }))
+vi.mock('../sources/standalone/templateInputAssets', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  missingInputFiles: mocks.missingInputs
+}))
 
 import { _forgetEditorGraphsForTest } from './editorGraph'
 import { _forgetModelSizesForTest, catalogWorkflowNeeds } from './workflowNeeds'
@@ -26,6 +42,8 @@ const VAE = 'https://huggingface.co/Comfy-Org/repo/resolve/main/vae/ltx_vae.safe
 const UNET = 'https://huggingface.co/Comfy-Org/repo/resolve/main/unet/ltx_fp8.safetensors'
 const RENAMED = 'https://huggingface.co/Comfy-Org/renamed/resolve/main/unet/ltx_fp8.safetensors'
 const CDN = 'https://cdn.example.test/ltx_fp8.safetensors'
+const SOFA = 'https://raw.example.test/input/leather_sofa.png'
+const FUR = 'https://raw.example.test/input/texture_fur.png'
 
 interface Answer {
   status: number
@@ -97,6 +115,9 @@ beforeEach(() => {
   mocks.missing.mockImplementation(async (build: string, models: { filename: string }[]) =>
     build === 'sandbox' ? models : []
   )
+  mocks.missingInputs.mockImplementation(async (build: string, files: { filename: string }[]) =>
+    build === 'sandbox' ? files : []
+  )
 })
 
 describe('what a catalog workflow needs', () => {
@@ -107,11 +128,67 @@ describe('what a catalog workflow needs', () => {
         { filename: 'ltx_vae.safetensors', directory: 'vae', sizeBytes: null },
         { filename: 'ltx_fp8.safetensors', directory: 'diffusion_models', sizeBytes: 33700000000 }
       ],
+      inputs: [],
       missingByBuild: {
         lab: [],
         sandbox: ['vae/ltx_vae.safetensors', 'diffusion_models/ltx_fp8.safetensors']
-      }
+      },
+      missingInputsByBuild: { lab: [], sandbox: [] }
     })
+  })
+
+  it('lists the files the Load nodes read from the input folder, with their sizes and what each build is missing', async () => {
+    const material = {
+      nodes: [
+        { id: 1, type: 'LoadImage', mode: 0, widgets_values: ['leather_sofa.png', 'image'] },
+        { id: 2, type: 'LoadImage', mode: 4, widgets_values: ['bypassed.png', 'image'] },
+        { id: 3, type: 'LoadImage', mode: 2, widgets_values: ['muted.png', 'image'] },
+        { id: 4, type: 'Material', mode: 0 }
+      ],
+      links: [],
+      definitions: {
+        subgraphs: [
+          {
+            name: 'Material',
+            nodes: [{ id: 5, type: 'LoadImage', widgets_values: ['texture_fur.png', 'image'] }]
+          }
+        ]
+      }
+    }
+    mocks.fetch.mockImplementation(async () => Response.json(material))
+    answers = {
+      [SOFA]: { status: 200, headers: { 'content-length': ['812345'] } },
+      [FUR]: { status: 404 }
+    }
+    mocks.missingInputs.mockImplementation(async (build: string, files: { filename: string }[]) =>
+      build === 'sandbox' ? files.filter(({ filename }) => filename === 'texture_fur.png') : []
+    )
+
+    const needs = await catalogWorkflowNeeds('ltx')
+
+    expect(needs?.inputs).toEqual([
+      { filename: 'leather_sofa.png', sizeBytes: 812345 },
+      { filename: 'texture_fur.png', sizeBytes: null }
+    ])
+    expect(needs?.missingInputsByBuild).toEqual({ lab: [], sandbox: ['texture_fur.png'] })
+    expect(
+      mocks.missingInputs.mock.calls[0]?.[1].map(({ filename }: { filename: string }) => filename),
+      'a bypassed or muted Load node never runs, so its file is not needed'
+    ).toEqual(['leather_sofa.png', 'texture_fur.png'])
+  })
+
+  it('leaves out a build whose input folder could not be read, so it is not counted as having every file', async () => {
+    const material = {
+      nodes: [{ id: 1, type: 'LoadImage', mode: 0, widgets_values: ['leather_sofa.png', 'image'] }],
+      links: []
+    }
+    mocks.fetch.mockImplementation(async () => Response.json(material))
+    answers = { [SOFA]: { status: 200, headers: { 'content-length': ['812345'] } } }
+    mocks.missingInputs.mockImplementation(async (build: string) => (build === 'lab' ? null : []))
+
+    const needs = await catalogWorkflowNeeds('ltx')
+
+    expect(needs?.missingInputsByBuild).toEqual({ sandbox: [] })
   })
 
   it('needs only the models the loaders select, as ComfyUI reads them', async () => {
@@ -227,7 +304,9 @@ describe('what a catalog workflow needs', () => {
     expect(await catalogWorkflowNeeds('partner')).toEqual({
       graph: null,
       models: [],
-      missingByBuild: {}
+      inputs: [],
+      missingByBuild: {},
+      missingInputsByBuild: {}
     })
     expect(mocks.fetch).not.toHaveBeenCalled()
   })

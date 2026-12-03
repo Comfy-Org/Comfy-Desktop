@@ -23,7 +23,6 @@
     "home": "Home",
     "apps": "Apps",
     "workflows": "Workflows",
-    "backToApp": "Back to {app}",
     "assets": "Assets",
     "development": "Development",
     "collapse": "Collapse sidebar",
@@ -31,7 +30,6 @@
     "signInTitle": "Log in to Comfy",
     "signInBody": "Start on Comfy Cloud for free",
     "newBuild": "New build",
-    "noBuilds": "No builds yet",
     "crashed": "Crashed",
     "crashedWithCode": "Crashed (exit code {code})",
     "crashedWithSignal": "Crashed ({signal})",
@@ -83,6 +81,7 @@
     "pageFailedTitle": "{app} didn't load",
     "local": {
       "noBuilds": "Add a local build in Comfy Desktop to run apps on this computer.",
+      "noBuildsInWorkspace": "Your local builds are in another workspace. Switch workspaces in the sidebar to use one.",
       "tooOld": "This app needs ComfyUI {version} or newer. Update a local build in Comfy Desktop.",
       "couldNotStart": "Comfy Desktop could not start {name}.",
       "stillInstalling": "{name} is still installing. Try again once it finishes.",
@@ -92,6 +91,7 @@
       "openNotWorkflow": "This is not a workflow Comfy Desktop can open.",
       "openUnknownPlace": "Open it on Comfy Cloud or on this computer.",
       "openUnknownBuild": "That ComfyUI build is not on this computer.",
+      "buildInOtherWorkspace": "This build is in another workspace. Switch workspaces in the sidebar to use it.",
       "openCarriesKeys": "Comfy Desktop does not open a workflow that carries a Comfy key.",
       "openNoCloud": "Add Comfy Cloud in Comfy Desktop first.",
       "openCloudFailed": "Comfy Desktop could not open Comfy Cloud.",
@@ -115,21 +115,56 @@
     "search": "Search workflows",
     "failedTitle": "Workflows didn't load",
     "failedBody": "Check your internet connection, then try again.",
+    "partlyFailedTitle": "Some workflows didn't load",
     "emptyTitle": "No workflows yet",
     "emptyBody": "New catalog workflows will show up here.",
     "noMatches": "No workflows match “{query}”",
     "noFilterMatches": "Try another filter, or clear them to see every workflow.",
+    "browse": {
+      "label": "Browse workflows",
+      "all": "All workflows",
+      "useCases": "Use cases",
+      "categories": "Categories",
+      "images": "Images",
+      "imageTools": "Image tools",
+      "video": "Video",
+      "videoTools": "Video tools",
+      "audio": "Audio",
+      "3d": "3D",
+      "text": "Text"
+    },
     "filters": {
       "label": "Filters",
       "useCase": "Use case",
-      "model": "Model",
       "runsOn": "Runs on",
+      "model": "Model",
       "all": "All",
-      "clear": "Clear filters",
-      "runsOnOption": {
-        "local": "This computer",
-        "cloud": "Comfy Cloud"
-      }
+      "clear": "Clear filters"
+    },
+    "sort": {
+      "label": "Sort by",
+      "recommended": "Recommended",
+      "popular": "Popular",
+      "newest": "Newest",
+      "smallest": "Smallest download",
+      "name": "Name"
+    },
+    "makes": {
+      "picture": "Picture",
+      "video": "Video",
+      "sound": "Sound",
+      "3d": "3D",
+      "text": "Text"
+    },
+    "runsOn": {
+      "local": "This computer (free)",
+      "credits": "Uses credits"
+    },
+    "badges": {
+      "usesCredits": "Uses credits",
+      "usesCreditsDescription": "Runs on a partner's servers and costs Comfy credits",
+      "new": "New",
+      "newDescription": "Added in the last 30 days"
     },
     "layout": {
       "label": "Layout",
@@ -140,12 +175,6 @@
         "small": "Small",
         "medium": "Medium",
         "large": "Large"
-      },
-      "sortBy": "Sort by",
-      "sorts": {
-        "popular": "Popular",
-        "newest": "Newest",
-        "name": "Name"
       }
     },
     "useCase": {
@@ -198,7 +227,7 @@
       "audio": "Audio"
     },
     "refresh": "Refresh assets",
-    "search": "Search by name…",
+    "search": "Search assets",
     "viewOptions": "View options",
     "layoutLabel": "Layout",
     "layout": {
@@ -215,7 +244,10 @@
     "showDetails": "File details",
     "emptyTitle": "No assets yet",
     "emptyBody": "Open an app to make assets.",
+    "noPreview": "No preview",
     "loadFailed": "Couldn't load assets",
+    "loadFailedCloud": "Check your internet connection, then try again.",
+    "loadFailedLocal": "Check that the output folder is still there, then try again.",
     "download": "Download",
     "downloadFailed": "Couldn't download asset",
     "open": "Open",
@@ -235,8 +267,9 @@
     "deleteToTrash": "It moves to the Trash.",
     "deleteToRecycleBin": "It moves to the Recycle Bin.",
     "deleteFailed": "Couldn't delete asset",
-    "noMatches": "No matching assets",
-    "noMatchesHint": "Try another type or search.",
+    "noMatchesQuery": "No assets match “{query}”.",
+    "noMatchesType": "Try another type, or show all types.",
+    "showAllTypes": "Show all types",
     "signedOutTitle": "Log in to see your assets",
     "signedOutBody": "Assets that you make in Comfy Cloud show here.",
     "signIn": "Log in to Comfy Cloud",
@@ -246,9 +279,12 @@
     "perPage": "Assets per page",
     "inspect": "Inspect {name}",
     "detail": {
+      "title": "Details",
       "tags": "Tags",
       "tagsHint": "Tags are edited in ComfyUI.",
       "createdAt": "Created {date}",
+      "imported": "Imported",
+      "importedAt": "Imported {date}",
       "fit": "Fit",
       "zoom": "Zoom",
       "zoomLevel": "Zoom: {level}",
@@ -288,8 +324,6 @@
     "zoomFit": "Fit",
     "noPreview": "No preview for this workflow.",
     "noGraph": "The graph isn't available for this workflow.",
-    "copyLink": "Copy link",
-    "linkCopied": "Link copied",
     "more": "More",
     "less": "Less",
     "openIn": "Open in",
@@ -298,8 +332,8 @@
     "partnerOnly": "Uses a partner model that only runs on Comfy Cloud.",
     "noTarget": "Add a build to open this workflow, or view it on Comfy Hub.",
     "downloadFailed": "Some models didn't download. Check Downloads, then try again.",
+    "inputDownloadFailed": "Couldn't download {name}. Try again.",
     "noDiskSpace": "There is not enough disk space for this workflow's models. Free up space, then try again.",
-    "downloadCancelled": "Download cancelled.",
     "status": {
       "outdated": "Needs ComfyUI {version} or newer",
       "notOnCloud": "Not on Cloud yet",
@@ -308,22 +342,23 @@
       "cloudReady": "Every model ready",
       "running": "Running",
       "stopped": "Stopped",
-      "checking": "checking models",
-      "everyModel": "every model here",
-      "missing": "{count} model missing | {count} models missing",
-      "unchecked": "models not checked"
+      "checking": "checking files",
+      "everyFile": "every file here",
+      "missing": "{count} file missing | {count} files missing",
+      "unchecked": "files not checked"
     },
     "needs": {
       "partner": "Partner API on Comfy Cloud",
-      "checking": "Checking models…",
-      "none": "No model downloads",
+      "checking": "Checking files…",
+      "none": "Nothing to download",
       "models": "{count} model | {count} models",
+      "inputs": "{count} input file | {count} input files",
       "state": {
         "installed": "Installed",
-        "downloads": "Downloads first",
+        "downloads": "Needs download",
         "cloud": "On Comfy Cloud"
       },
-      "failed": "Couldn't check the models",
+      "failed": "Couldn't check the files",
       "retry": "Try again"
     },
     "action": {
@@ -331,16 +366,19 @@
       "runOnCloud": "Run on Comfy Cloud",
       "downloadAndLaunch": "Download and launch",
       "openIn": "Open in {name}",
-      "launch": "Launch {name}",
-      "downloading": "Downloading…",
-      "downloadingBytes": "Downloading {done} of {total}",
-      "cancelDownload": "Cancel download"
+      "launch": "Launch {name}"
+    },
+    "confirmDownload": {
+      "titleModels": "Download {count} model? | Download {count} models?",
+      "title": "Download {size}?",
+      "body": "{name} needs {count} model it doesn't have yet. It downloads once, then {name} launches. | {name} needs {count} models it doesn't have yet. They download once, then {name} launches.",
+      "confirm": "Download and launch"
     },
     "note": {
       "freeCredits": "New accounts get free credits.",
       "offline": "Comfy Cloud needs a connection.",
-      "downloadModels": "Downloads {count} model once, then launches {name}. | Downloads {count} models once, then launches {name}.",
-      "downloadBytes": "Downloads {size} once, then launches {name}."
+      "downloadFiles": "Downloads {count} file and opens it in {name}. Models can finish after it opens. | Downloads {count} files and opens it in {name}. Models can finish after it opens.",
+      "downloadBytes": "Downloads {size} and opens it in {name}. Models can finish after it opens."
     },
     "detail": {
       "author": "Author",
@@ -350,6 +388,15 @@
       "comfyui": "ComfyUI",
       "tutorial": "Tutorial"
     }
+  },
+  "runWhenReady": {
+    "waiting": "Waiting for models to download",
+    "waitingDetail": "{percent}% downloaded. The workflow runs when the download finishes.",
+    "cancel": "Cancel",
+    "ready": "Models downloaded",
+    "readyDetail": "Press Run to run the workflow.",
+    "failed": "Couldn't download the models",
+    "failedDetail": "The workflow didn't run. Check Downloads, then try again."
   },
   "home": {
     "title": "Welcome. Let's create!",
@@ -561,6 +608,24 @@
     "appsMany": "{count} apps",
     "showApps": "Show apps"
   },
+  "runOverview": {
+    "cloud": "Comfy Cloud",
+    "thisComputer": "This computer",
+    "running": "Running",
+    "waiting": "Waiting",
+    "next": "Next",
+    "ahead": "{n} run ahead | {n} runs ahead",
+    "stepOf": "Step {index} of {count}",
+    "done": "Done",
+    "failed": "Failed",
+    "stopped": "Stopped",
+    "otherApps": "Other apps",
+    "finished": "Finished · {count}",
+    "stopRun": "Stop the {app} run",
+    "stopping": "Stopping…",
+    "stopFailed": "Didn't stop. Try again.",
+    "openApp": "Open {app}"
+  },
   "comfyUISettings": {
     "title": "Settings",
     "tabConfig": "Startup arguments",
@@ -636,6 +701,7 @@
     "useSharedInput": "Use shared input",
     "useSharedOutput": "Use shared output",
     "cloudOutputsStay": "Outputs stay on Comfy Cloud.",
+    "remoteOutputsStay": "Outputs stay on the remote server.",
     "browserCacheHint": "Shares cookies and local storage with your other builds, or keeps them separate."
   },
   "comfyLifecycle": {
@@ -780,7 +846,8 @@
       "next": "Next page",
       "page": "Page {page}",
       "range": "{first}–{last} of {total}",
-      "rangeLowerBound": "{first}–{last} of {total}+"
+      "rangeLowerBound": "{first}–{last} of {total}+",
+      "perPage": "{count} per page"
     }
   },
   "comfybuilder": {
@@ -1073,6 +1140,8 @@
     "generalSection": "General",
     "startPage": "Start page",
     "startPageDescription": "The page a new Desktop window opens on.",
+    "openComfyInNewWindow": "Open ComfyUI in a new window",
+    "openComfyInNewWindowDescription": "When off, ComfyUI opens in this window instead.",
     "confirmBeforeClosingWindow": "Confirm before closing a window",
     "confirmBeforeClosingWindowDescription": "Ask before closing a window when that stops ComfyUI or quits Comfy Desktop.",
     "warnBeforeRunningMultipleInstances": "Warn before running multiple builds",
@@ -1916,11 +1985,11 @@
       "instanceCountLabel": "INSTANCES",
       "loadError": "Couldn't load workspaces. Retry",
       "refresh": "Refresh workspaces",
-      "promoteToWorkspace": "Upload build",
-      "promoteToWorkspaceHint": "Upload this build to Comfy Developer Platform.",
+      "promoteToWorkspace": "Deploy to Cloud",
+      "promoteToWorkspaceHint": "Run this build on Comfy Cloud.",
       "readMore": "Read more",
       "promoting": "Creating…",
-      "promoteFailedTitle": "Could not upload build",
+      "promoteFailedTitle": "Could not deploy to Cloud",
       "promoteFailedMessage": "Could not create a draft in Comfy Developer Platform."
     },
     "workspaceMenu": {
@@ -1941,6 +2010,32 @@
     "build": {
       "version": "Build v{version}",
       "loadError": "Couldn't load builds. Retry"
+    },
+    "deployToCloud": {
+      "title": "Run this build on Comfy Cloud",
+      "body": "Deploy your local setup to Comfy Cloud with your custom nodes and models.",
+      "points": [
+        "Bring your custom nodes and models",
+        "Run on powerful cloud GPUs",
+        "Pay only while your GPU workers are up, plus storage"
+      ],
+      "note": "Your custom node and model names are shared with Comfy Cloud to set this up.",
+      "readDocs": "Read the docs",
+      "setUpManually": "Set up manually",
+      "useAgent": "Use your agent",
+      "openInClaude": "Open in Claude",
+      "openInCodex": "Open in Codex",
+      "copyPrompt": "Copy prompt",
+      "copied": "Copied",
+      "agentFailedTitle": "Could not open your agent",
+      "agentFailedMessage": "Copy the prompt instead, and paste it into your coding agent.",
+      "copyFailedTitle": "Could not copy the prompt",
+      "copyFailedMessage": "Try again, or set up manually.",
+      "prepareFailedTitle": "Could not get the build ready",
+      "prepareFailedMessage": "Desktop could not take a snapshot of this build. Try again, or set up manually.",
+      "preparing": "Taking a snapshot…",
+      "play": "Play",
+      "pause": "Pause"
     }
   },
   "errors": {
@@ -2468,29 +2563,62 @@
   },
   "staffApps": {
     "title": "Development",
-    "body": "Apps in the catalog that are not on the Apps page. Only Comfy staff see this page.",
+    "body": "Apps in the catalog, from open pull requests to the Apps tab. Only Comfy staff see this page.",
     "search": "Search development apps",
     "noMatchesHint": "Try another word.",
+    "noFilterMatchesHint": "Try another word, or clear the filters.",
     "hubFailed": "Couldn't open this Hub page",
     "noPage": "No page on comfy.org yet",
     "pageUnchecked": "Couldn't check the page on comfy.org",
+    "stages": {
+      "all": "All",
+      "test": "Test",
+      "staging": "Staging",
+      "production": "Production",
+      "off": "Off"
+    },
+    "stageNotes": {
+      "test": "Open pull request. Opens the preview.",
+      "staging": "Merged. Not on the Apps tab yet.",
+      "production": "On the Apps tab.",
+      "off": "No page on comfy.org and no preview, or the page couldn't be checked.",
+      "offNoPage": "No page on comfy.org and no preview.",
+      "offUnchecked": "Couldn't check the page on comfy.org, so the stage may be wrong."
+    },
+    "filters": {
+      "stage": "Stage",
+      "makes": "Makes",
+      "industries": "Industry",
+      "runsOn": "Runs on"
+    },
+    "tags": {
+      "paid": "Paid",
+      "paidDescription": "Uses partner nodes that cost credits",
+      "makes": {
+        "picture": "Picture",
+        "video": "Video",
+        "sound": "Sound",
+        "3d": "3D"
+      },
+      "industries": {
+        "vfx": "VFX",
+        "architecture": "Architecture",
+        "marketing": "Marketing",
+        "photography": "Photography",
+        "social": "Social media"
+      },
+      "runsOn": {
+        "cloud": "Comfy Cloud",
+        "local": "This computer"
+      }
+    },
     "reason": {
-      "off": "Off",
-      "draft": "Draft",
       "hubOnly": "Hub only",
       "unpublished": "Unpublished edits"
     },
     "reasonDescription": {
-      "off": "Turned off in the catalog",
-      "draft": "Never published",
       "hubOnly": "Not listed for Desktop",
       "unpublished": "Has saved edits that are not published"
-    },
-    "opens": {
-      "draft": "Draft"
-    },
-    "opensDescription": {
-      "draft": "Opens its draft page from a website preview"
     }
   }
 }

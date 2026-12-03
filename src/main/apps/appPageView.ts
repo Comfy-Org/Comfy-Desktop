@@ -15,6 +15,7 @@ import type {
   RunningApp,
   TitleBarApps
 } from '../../types/ipc'
+import type { ComfyDesktopRun } from '../../types/comfyDesktopBridge'
 import { comfyWindows } from '../host/registry'
 import type { ComfyWindowEntry } from '../host/registry'
 import { attachSessionDownloadHandler } from '../lib/comfyDownloadManager'
@@ -28,6 +29,7 @@ import { pageTestGroupForListedApp, pageUrlForListedApp, titleForListedApp } fro
 import { currentAppsLocation } from './appsConfig'
 import { startAnsweringFromKeptCopies, stopAnsweringFromKeptCopies } from './appsOffline'
 import { registerAppsPage } from './appsPages'
+import { readReportedRuns } from '../../shared/reportedRuns'
 import { draftOf, draftPageUrl, draftSession, forgetDrafts, revokeDraft } from './draftApps'
 import { pageUrlForHiddenApp, titleForHiddenApp } from './hiddenApps'
 import type { DraftApp } from './draftApps'
@@ -86,6 +88,8 @@ interface HostedPage {
   outputs: ShownOutputs | null
   running: boolean
   finished: boolean
+  runs: ComfyDesktopRun[] | null
+  runLives: Map<string, number>
   staffTitle: string | null
   fromStaffList: boolean
   openedBy: string | null
@@ -180,6 +184,10 @@ function listedTitleOf(appId: string): string | null {
   return titleForListedApp(appId) ?? titleForHiddenApp(appId)
 }
 
+function titleOf(hosted: HostedPage, appId: string): string {
+  return listedTitleOf(appId) ?? hosted.staffTitle ?? appId
+}
+
 function runsOf(windowKey: number): AppRun[] {
   return pagesOf(windowKey).flatMap(({ appId, running, finished }) =>
     appId !== null && (running || finished) ? [{ appId, running, finished }] : []
@@ -192,7 +200,7 @@ function appsWhere(windowKey: number, matches: (run: AppRun) => boolean): Runnin
     if (appId === null || !(running || finished) || !matches({ appId, running, finished })) {
       return []
     }
-    return [{ id: appId, title: listedTitleOf(appId) ?? hosted.staffTitle ?? appId }]
+    return [{ id: appId, title: titleOf(hosted, appId) }]
   })
 }
 
@@ -207,16 +215,65 @@ export function titleBarApps(windowKey: number): TitleBarApps {
   }
 }
 
+export interface ReportedRun extends ComfyDesktopRun {
+  lifeId: number
+}
+
+export interface ReportedRunPage {
+  appId: string
+  title: string
+  page: WebContents
+  runs: ReportedRun[]
+}
+
+let runLivesStarted = 0
+
+const reportedRunsListeners = new Set<(windowKey: number) => void>()
+
+export function onReportedRunsChanged(listener: (windowKey: number) => void): () => void {
+  reportedRunsListeners.add(listener)
+  return () => reportedRunsListeners.delete(listener)
+}
+
+export function reportedRunPages(windowKey: number): ReportedRunPage[] {
+  return pagesOf(windowKey).flatMap((hosted) => {
+    const { appId, runs } = hosted
+    if (
+      appId === null ||
+      runs === null ||
+      !hosted.loaded ||
+      hosted.view.webContents.isDestroyed()
+    ) {
+      return []
+    }
+    return [
+      {
+        appId,
+        title: titleOf(hosted, appId),
+        page: hosted.view.webContents,
+        runs: runs.map((run) => ({ ...run, lifeId: hosted.runLives.get(run.id) ?? 0 }))
+      }
+    ]
+  })
+}
+
+function announceRunLists(windowKey: number): void {
+  for (const listener of reportedRunsListeners) listener(windowKey)
+}
+
 function announceRuns(windowKey: number): void {
   panelOf(windowKey)?.send(APP_RUNS_CHANNEL, runsOf(windowKey))
   const titleBar = comfyWindows.get(windowKey)?.titleBarView?.webContents
   if (titleBar && !titleBar.isDestroyed()) {
     titleBar.send(TITLE_BAR_APPS_CHANNEL, titleBarApps(windowKey))
   }
+  announceRunLists(windowKey)
 }
 
 function forgetRun(hosted: HostedPage): void {
-  if (!hosted.running && !hosted.finished) return
+  const hadRuns = hosted.runs !== null
+  hosted.runs = null
+  if (!hosted.running && !hosted.finished && !hadRuns) return
   hosted.running = false
   hosted.finished = false
   announceRuns(hosted.windowKey)
@@ -362,6 +419,13 @@ function moveWithinDocument(hosted: HostedPage, url: string): void {
   }
   hosted.loaded =
     appId !== null && isInLoadedRoute(hosted, url) ? loadedPageOf(hosted, appId) : null
+  if (!hosted.loaded) dropRunList(hosted)
+}
+
+function dropRunList(hosted: HostedPage): void {
+  if (hosted.runs === null) return
+  hosted.runs = null
+  announceRunLists(hosted.windowKey)
 }
 
 function dismissStaleOutputs(windowKey: number, hosted: HostedPage): void {
@@ -480,6 +544,7 @@ function closeForList(windowKey: number, hosted: HostedPage, pageStillShowsApp: 
     hosted.appId = null
     hosted.loaded = null
     hosted.routeBase = null
+    dropRunList(hosted)
   }
   conceal(hosted)
   panelOf(windowKey)?.send(APP_PAGE_CLOSED_CHANNEL)
@@ -553,6 +618,8 @@ function createHostedPage(
     outputs: null,
     running: false,
     finished: false,
+    runs: null,
+    runLives: new Map(),
     staffTitle: null,
     fromStaffList: false,
     openedBy: null,
@@ -756,8 +823,12 @@ function concealWhenPanelGoes(windowKey: number, panel: WebContents): void {
   })
 }
 
+function hostedPageOf(contents: WebContents): HostedPage | undefined {
+  return everyPage().find((hosted) => hosted.view.webContents === contents)
+}
+
 export function loadedAppPage(contents: WebContents): LoadedAppPage | null {
-  return everyPage().find((hosted) => hosted.view.webContents === contents)?.loaded ?? null
+  return hostedPageOf(contents)?.loaded ?? null
 }
 
 export async function showAppPage(
@@ -846,9 +917,46 @@ export async function captureAppPage(panel: WebContents): Promise<string | null>
 
 export function noteAppPageRunning(contents: WebContents, running: unknown): void {
   if (typeof running !== 'boolean') return
-  const hosted = everyPage().find((page) => page.view.webContents === contents)
+  const hosted = hostedPageOf(contents)
   if (!hosted || (running && !hosted.loaded)) return
   setRunning(hosted, running)
+}
+
+export function noteAppPageRuns(contents: WebContents, runs: unknown): void {
+  const hosted = hostedPageOf(contents)
+  if (!hosted) return
+  const next = hosted.loaded ? readReportedRuns(runs) : null
+  if (JSON.stringify(next) === JSON.stringify(hosted.runs)) return
+  hosted.runLives = nextRunLives(hosted.runs, hosted.runLives, next)
+  hosted.runs = next
+  announceRunLists(hosted.windowKey)
+}
+
+const isGoing = (run: ComfyDesktopRun): boolean => run.state === 'running' || run.state === 'queued'
+
+function nextRunLives(
+  previous: ComfyDesktopRun[] | null,
+  lives: Map<string, number>,
+  next: ComfyDesktopRun[] | null
+): Map<string, number> {
+  const nextLives = new Map<string, number>()
+  for (const run of next ?? []) {
+    const before = previous?.find(({ id }) => id === run.id)
+    const sameLife = before !== undefined && (isGoing(before) || !isGoing(run))
+    nextLives.set(run.id, (sameLife ? lives.get(run.id) : undefined) ?? ++runLivesStarted)
+  }
+  return nextLives
+}
+
+export function askPageToStopRun(windowKey: number, lifeId: unknown, runId: unknown): void {
+  const hosted = pagesOf(windowKey).find(
+    (page) =>
+      typeof runId === 'string' &&
+      page.runLives.get(runId) === lifeId &&
+      page.runs?.some((run) => run.id === runId && run.canStop === true) === true
+  )
+  if (!hosted || hosted.view.webContents.isDestroyed()) return
+  hosted.view.webContents.send('apps-page:stop-run', runId)
 }
 
 export function appSwitchStopsRun(panel: WebContents, appId: unknown): AppSwitchStop | null {

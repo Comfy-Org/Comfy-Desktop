@@ -4,6 +4,8 @@ import { useI18n } from 'vue-i18n'
 import ProgressModal from '../views/ProgressModal.vue'
 import ModalDialog from '../components/ModalDialog.vue'
 import DialogHost from '../components/DialogHost.vue'
+import { deployToCloudTarget } from '../composables/useDeployToCloud'
+import DeployToCloudDialog from '../components/deployToCloud/DeployToCloudDialog.vue'
 import FeedbackModal from '../components/FeedbackModal.vue'
 import AppSidebar from './AppSidebar.vue'
 import BuildProgressDialog from './BuildProgressDialog.vue'
@@ -28,7 +30,8 @@ import { useSessionStore } from '../stores/sessionStore'
 import { useInstallationStore } from '../stores/installationStore'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
 import { isInstallationInWorkspace } from '../../../shared/workspaces'
-import { isNewWindowDashboardPage } from '../../../shared/dashboardPages'
+import { isShownDashboardPage } from '../../../shared/dashboardPages'
+import { catalogWorkflowsEnabled } from '../../../shared/catalogWorkflows'
 import { seedLauncherPrefsFromUrl, useLauncherPrefs } from '../composables/useLauncherPrefs'
 import { useModal } from '../composables/useModal'
 import { useAdoptPromptBridge } from '../composables/useAdoptPromptBridge'
@@ -208,7 +211,7 @@ const liveStaffApps = computed(() => staffApps.apps.value.filter((app) => app.pa
 
 const urlDashboardPage = params.get('dashboardPage')
 const dashboardHomePage = ref<DashboardHomePage>(
-  isNewWindowDashboardPage(urlDashboardPage) ? urlDashboardPage : 'home'
+  isShownDashboardPage(urlDashboardPage) ? urlDashboardPage : 'home'
 )
 
 const sidebarPage = computed<DashboardPage | null>(() => {
@@ -382,6 +385,7 @@ watch(staffApps.shown, (shown) => {
 })
 
 async function runningAppCard(appId: string): Promise<AppCard | undefined> {
+  if (appInProgress.value?.id === appId) return appInProgress.value
   const apps = listedApps.value ?? (await window.api.listApps().catch(() => []))
   return (
     apps.find((listed) => listed.id === appId) ??
@@ -467,23 +471,13 @@ function handleSidebarClick(page: DashboardPage): void {
   handleSidebarNavigate(page)
 }
 
-function returnToApp(app: AppCard): void {
-  emitTelemetryAction(SIDEBAR_PAGE_OPENED_EVENT, {
-    page: 'apps',
-    from_page: sidebarPage.value,
-    to_app_in_progress: true
-  })
-  closeBuildDetails()
-  assetsFocusName.value = null
-  void openAppFromHome(app, returnPageOf(app))
-}
-
 function viewInAssets(name: string): void {
   handleSidebarNavigate('assets')
   assetsFocusName.value = name
 }
 
 function handleSidebarNavigate(page: DashboardPage): void {
+  if (page === 'workflows' && !catalogWorkflowsEnabled()) return
   closeBuildDetails()
   assetsFocusName.value = null
   if (page === 'apps' || page === 'workflows') {
@@ -544,8 +538,10 @@ const showPanelBody = computed(() => {
 
 const showSidebar = computed(() => showPanelBody.value && sidebarPage.value !== null)
 
+const deployToCloudOpen = computed(() => deployToCloudTarget.value !== null)
+
 const homeTourInterrupted = computed(
-  () => feedbackOpen.value || modal.state.visible || dialogs.state.open
+  () => feedbackOpen.value || modal.state.visible || dialogs.state.open || deployToCloudOpen.value
 )
 
 const homeTourCanShow = computed(
@@ -556,7 +552,8 @@ const homeTourCanShow = computed(
     !feedbackOpen.value &&
     buildProgressId.value === null &&
     !modal.state.visible &&
-    !dialogs.state.open
+    !dialogs.state.open &&
+    !deployToCloudOpen.value
 )
 
 const performanceTestRunActive = ref(false)
@@ -798,11 +795,8 @@ onUnmounted(() => {
         :active-page="sidebarPage"
         :active-build-id="sidebarBuildId"
         :make-room="appIsOpen"
-        :app-in-progress="appInProgress"
-        :app-home="appHome"
         :show-staff-apps="staffApps.shown.value"
         @navigate="handleSidebarClick"
-        @open-app="returnToApp"
         @open-build="openBuildFromSidebar"
         @create="handleChooserPick"
         @new-build="handleChooserShowNewInstall"
@@ -852,7 +846,7 @@ onUnmounted(() => {
             <StaffAppsView
               v-else-if="dashboardHomePage === 'staff-apps' && staffApps.shown.value"
               :apps="staffApps.apps.value"
-              @open-app="openAppFromHome"
+              @open-app="openAppFromHome($event, 'staff-apps')"
               @open-draft="openStaffDraft"
               @open-hub-page="openStaffHubPage"
             />
@@ -959,6 +953,7 @@ onUnmounted(() => {
     />
     <HomeTour :active="homeTourCanShow" :interrupted="homeTourInterrupted" />
 
+    <DeployToCloudDialog />
     <ModalDialog />
     <DialogHost />
     <MigrateConfirmTakeover ref="migrateTakeoverRef" />

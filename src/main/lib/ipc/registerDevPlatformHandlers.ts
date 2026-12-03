@@ -1,17 +1,20 @@
+import path from 'node:path'
 import { BrowserWindow, ipcMain } from 'electron'
 
 import { reconcileCloudViewSession } from '../../auth/cloudViewSession'
-import { comfyWindows } from '../../host/registry'
+import { comfyWindows, isPanelSender } from '../../host/registry'
 import type { ComfyWindowEntry } from '../../host/registry'
 import { broadcastEmbeddedSessionChanged } from '../embeddedSession'
 import { cloudAuthEvents } from '../cloudAuthEvents'
 import { creditBalanceAuthChanged } from './registerCreditBalanceHandlers'
 import { getViewWorkspaceGrants } from '../viewWorkspaceGrants'
-import { openExternalUrl } from '../openExternal'
+import { isAgentApp, openAgentApp, openExternalUrl } from '../openExternal'
 import { openSystemModalAsync } from '../../popups/systemModal'
 import { normalizeSha256 } from '../../comfybuilder/integrity'
 import { PLATFORM_SETTINGS_PATHS, PLATFORM_WEB_BASE_URL } from '../../devplatform/config'
 import type { PlatformSettingsPage } from '../../devplatform/config'
+import { productLink } from '../../../shared/productLink'
+import * as mainTelemetry from '../telemetry'
 import {
   getBuilderClient,
   getCloudSession,
@@ -37,6 +40,7 @@ import {
   defaultInstallDir,
   sourceMap,
   saveSnapshot,
+  snapshotsDir,
   loadSnapshot,
   getSnapshotCount,
   buildUploadEnvelope,
@@ -49,7 +53,11 @@ import * as settings from '../../settings'
 import { listInstallModels } from '../installModelList'
 import { COMFYBUILDER_INSTALL_DEFAULTS } from '../../sources/comfybuilder/constants'
 import type { InstallationRecord } from '../../installations'
-import type { InstallBuildRequest, InstallBuildResult } from '../../../types/ipc'
+import type {
+  DeployHandoffResult,
+  InstallBuildRequest,
+  InstallBuildResult
+} from '../../../types/ipc'
 import {
   isPersonalWorkspace,
   PERSONAL_WORKSPACE_ID,
@@ -67,7 +75,9 @@ export const DEVPLATFORM_CHANNELS = {
   openBuildsPage: 'comfybuilder:openBuildsPage',
   openSettingsPage: 'comfybuilder:openSettingsPage',
   installBuild: 'comfybuilder:installBuild',
-  promoteLocalInstance: 'comfybuilder:promoteLocalInstance'
+  promoteLocalInstance: 'comfybuilder:promoteLocalInstance',
+  openAgentApp: 'comfybuilder:openAgentApp',
+  prepareDeployHandoff: 'comfybuilder:prepareDeployHandoff'
 } as const
 
 const SIGNED_OUT: AuthStatus = { signedIn: false }
@@ -193,8 +203,24 @@ export async function signOutOfCloud(host: ComfyWindowEntry | undefined): Promis
   return SIGNED_OUT
 }
 
+function customNodeCount(snapshot: unknown): number {
+  if (!snapshot || typeof snapshot !== 'object') return 0
+  const nodes = (snapshot as { customNodes?: unknown }).customNodes
+  return Array.isArray(nodes) ? nodes.length : 0
+}
+
 export function registerDevPlatformHandlers(): void {
   const session = getCloudSession()
+
+  async function destinationWorkspaceId(
+    inst: InstallationRecord,
+    status: AuthStatus
+  ): Promise<string | undefined> {
+    if (inst.workspaceId && inst.workspaceId !== PERSONAL_WORKSPACE_ID) return inst.workspaceId
+    if (workspaceContextId(status) === PERSONAL_WORKSPACE_ID) return status.workspaceId
+    return (await session.listWorkspaces()).find(isPersonalWorkspace)?.id
+  }
+
   setUnauthorizedHandler(() => {
     getViewWorkspaceGrants().endAll()
     clearVersionCache()
@@ -237,7 +263,7 @@ export function registerDevPlatformHandlers(): void {
       }
       const url = new URL('/profile/builds', PLATFORM_WEB_BASE_URL)
       url.searchParams.set('workspace', workspaceId)
-      await openExternalUrl(url.toString())
+      await openExternalUrl(productLink(url.toString(), 'install_wizard_builds'))
     }
   )
 
@@ -255,7 +281,7 @@ export function registerDevPlatformHandlers(): void {
         PLATFORM_WEB_BASE_URL
       )
       url.searchParams.set('workspace', workspaceId)
-      await openExternalUrl(url.toString())
+      await openExternalUrl(productLink(url.toString(), 'sidebar_workspace_settings'))
     }
   )
 
@@ -268,6 +294,64 @@ export function registerDevPlatformHandlers(): void {
       )
       if (reached) getViewWorkspaceGrants().allowDesktop(workspaceId)
       return status
+    }
+  )
+
+  ipcMain.handle(
+    DEVPLATFORM_CHANNELS.openAgentApp,
+    async (event, app: unknown, prompt: unknown): Promise<boolean> => {
+      if (!isPanelSender(event.sender) || event.senderFrame !== event.sender.mainFrame) return false
+      if (!isAgentApp(app)) return false
+      if (typeof prompt !== 'string' || prompt.length === 0) return false
+      try {
+        await openAgentApp(app, prompt)
+        return true
+      } catch (err) {
+        console.warn(`[dev-platform] Could not open ${app}:`, (err as Error)?.name ?? 'Error')
+        return false
+      }
+    }
+  )
+
+  ipcMain.handle(
+    DEVPLATFORM_CHANNELS.prepareDeployHandoff,
+    async (event, installationId: unknown): Promise<DeployHandoffResult> => {
+      if (!isPanelSender(event.sender) || event.senderFrame !== event.sender.mainFrame) {
+        return { ok: false, message: 'Not allowed.' }
+      }
+      if (typeof installationId !== 'string') return { ok: false, message: 'Instance not found.' }
+      if (promoting.has(installationId) || _operationAborts.has(installationId)) {
+        return { ok: false, message: i18n.t('chooser.busyActionGatedReason') }
+      }
+      const captureSlot = new AbortController()
+      _operationAborts.set(installationId, captureSlot)
+      try {
+        const inst = await installations.get(installationId)
+        if (!inst) return { ok: false, message: 'Instance not found.' }
+        if (!isPromotableLocalInstallation(inst)) {
+          return { ok: false, message: 'This instance cannot be promoted to a workspace.' }
+        }
+        const status = session.status()
+        if (!status.signedIn) return { ok: false, message: 'Not signed in.' }
+        const workspaceId = await destinationWorkspaceId(inst, status)
+        if (!workspaceId) return { ok: false, message: 'No active workspace.' }
+        const workspace = (await session.listWorkspaces()).find(({ id }) => id === workspaceId)
+        const filename = await saveSnapshot(inst.installPath, inst, 'manual')
+        const snapshotCount = await getSnapshotCount(inst.installPath)
+        await installations.update(inst.id, { lastSnapshot: filename, snapshotCount })
+        return {
+          ok: true,
+          workspace: { id: workspaceId, name: workspace?.name ?? '' },
+          snapshotPath: path.join(snapshotsDir(inst.installPath), filename)
+        }
+      } catch (err) {
+        console.warn('[dev-platform] Could not prepare the agent hand-off:', (err as Error)?.name)
+        return { ok: false, message: (err as Error)?.message || String(err) }
+      } finally {
+        if (_operationAborts.get(installationId) === captureSlot) {
+          _operationAborts.delete(installationId)
+        }
+      }
     }
   )
 
@@ -292,15 +376,7 @@ export function registerDevPlatformHandlers(): void {
         const status = session.status()
         if (!status.signedIn) return { ok: false, message: 'Not signed in.' }
         const subject = session.currentSubject()
-        let workspaceId: string | undefined
-        if (!inst.workspaceId || inst.workspaceId === PERSONAL_WORKSPACE_ID) {
-          workspaceId =
-            workspaceContextId(status) === PERSONAL_WORKSPACE_ID
-              ? status.workspaceId
-              : (await session.listWorkspaces()).find(isPersonalWorkspace)?.id
-        } else {
-          workspaceId = inst.workspaceId
-        }
+        const workspaceId = await destinationWorkspaceId(inst, status)
         if (!workspaceId) return { ok: false, message: 'No active workspace.' }
         if (status.workspaceId !== workspaceId) {
           if (session.currentSubject() !== subject) {
@@ -358,7 +434,13 @@ export function registerDevPlatformHandlers(): void {
           PLATFORM_WEB_BASE_URL
         )
         url.searchParams.set('workspace', workspaceId)
-        await openExternalUrl(url.toString())
+        await openExternalUrl(productLink(url.toString(), 'promote_to_workspace'))
+        mainTelemetry.emit('comfy.desktop.deploy_to_cloud.draft_created', {
+          distribution_id: draft.buildId,
+          custom_node_count: customNodeCount(snapshot),
+          model_count: modelList.models.length,
+          models_truncated: modelList.truncated
+        })
         return { ok: true }
       } catch (err) {
         console.warn('[dev-platform] Failed to promote local instance:', err)
