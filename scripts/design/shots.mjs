@@ -18,13 +18,13 @@ import {
  *   pnpm design:shots                         -> design-shots/latest/
  *   pnpm design:shots --name before           -> design-shots/before/
  *   pnpm design:shots --against before        -> also marks what changed
- *   --directions original,a  --themes dark  --milestones 1,2,4,10
+ *   --directions original,a  --themes dark  --milestones 8.3,8.6
  */
 const args = parseArgs()
 const name = typeof args.name === 'string' ? args.name : 'latest'
 const directions = list(args.directions, ALL_DIRECTIONS)
 const themes = list(args.themes, ALL_THEMES)
-const milestones = list(args.milestones, ['1', '4'])
+const milestones = list(args.milestones, ['8.3', '8.4', '8.6', '8.7'])
 const against = typeof args.against === 'string' ? resolve(OUT_ROOT, args.against) : null
 
 const dir = outDir(name)

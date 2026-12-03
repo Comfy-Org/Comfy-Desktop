@@ -51,6 +51,13 @@ export async function startPreview() {
         viewport: { width: 1440, height: 900 },
         reducedMotion: 'reduce'
       })
+      await context.addInitScript(() => {
+        localStorage.setItem('comfy.design.mar.flowsHintSeen', '1')
+        localStorage.setItem(
+          'comfy.design.mar.homeTour',
+          JSON.stringify({ id: 'off', done: { new: true, updated: true } })
+        )
+      })
       if (milestone !== undefined) {
         await context.addInitScript(
           (m) => sessionStorage.setItem('comfy.design.milestone', m),
