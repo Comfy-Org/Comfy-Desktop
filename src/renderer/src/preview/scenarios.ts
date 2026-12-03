@@ -449,6 +449,22 @@ const ALL_SCENARIOS: PreviewScenario[] = [
     }
   },
   {
+    id: 'workflow-page-after-cloud-run',
+    needsCatalogWorkflows: true,
+    title: 'Workflow page: opened again after a run on Comfy Cloud',
+    ready: '[data-testid="catalog-workflow-action"]',
+    seed: exploreSeed,
+    arrange: async (stage) => {
+      await openWorkflowPage(stage)
+      await stage.press('[data-testid="catalog-workflow-target"]', 'Enter')
+      await stage.click('[data-testid="catalog-workflow-target-cloud"]')
+      await stage.click('[data-testid="catalog-workflow-action"]')
+      await pause(OPEN_MS * 2)
+      await stage.click(`[data-testid="workflow-card-${LTX_WORKFLOW_ID}"]`)
+      await stage.see('[data-testid="workflow-needs-state"]')
+    }
+  },
+  {
     id: 'staff-apps',
     title: 'Development page for staff',
     ready: '[data-testid="staff-apps-grid"]',

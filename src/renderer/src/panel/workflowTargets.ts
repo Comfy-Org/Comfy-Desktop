@@ -129,13 +129,32 @@ function preference(choice: TargetChoice): number {
   return 9 + missingFiles(choice).length
 }
 
-export function bestChoice(choices: readonly TargetChoice[]): TargetChoice | null {
+export type RunWhere = TargetChoice['where']
+
+export function isRunWhere(value: unknown): value is RunWhere {
+  return value === 'local' || value === 'cloud'
+}
+
+function canRunAt(choice: TargetChoice, where: RunWhere): boolean {
+  if (choice.disabled || choice.where !== where) return false
+  return where === 'local' || choice.state === 'cloud-ready'
+}
+
+function preferred(choices: readonly TargetChoice[]): TargetChoice | null {
   let best: TargetChoice | null = null
   for (const choice of choices) {
     if (choice.disabled) continue
     if (!best || preference(choice) < preference(best)) best = choice
   }
   return best
+}
+
+export function bestChoice(
+  choices: readonly TargetChoice[],
+  lastWhere: RunWhere | null = null
+): TargetChoice | null {
+  const atLastWhere = lastWhere ? choices.filter((choice) => canRunAt(choice, lastWhere)) : []
+  return preferred(atLastWhere.length > 0 ? atLastWhere : choices)
 }
 
 export function missingFiles(

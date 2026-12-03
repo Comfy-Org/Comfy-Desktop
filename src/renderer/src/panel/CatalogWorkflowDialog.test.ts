@@ -428,6 +428,64 @@ describe('opening a catalog workflow', () => {
     await close.trigger('click')
     expect(dialog.emitted('close')).toEqual([[]])
   })
+
+  it('offers Comfy Cloud next time after a run there, though a build has every model', async () => {
+    const first = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
+    expect(first.get('[data-testid="catalog-workflow-target"]').text()).toContain('Video Lab')
+    await pickTarget(first, 'cloud')
+    await first.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+    first.unmount()
+
+    const next = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
+
+    expect(next.get('[data-testid="catalog-workflow-target"]').text()).toContain('Comfy Cloud')
+    expect(next.get('[data-testid="catalog-workflow-action"]').text()).toContain(
+      'Run on Comfy Cloud'
+    )
+    next.unmount()
+  })
+
+  it('offers this computer next time after a run there, though the build lacks models', async () => {
+    catalogWorkflowNeeds.mockResolvedValue({
+      ...NEEDS,
+      missingByBuild: {
+        lab: ['vae/ltx_vae.safetensors'],
+        sandbox: ['diffusion_models/ltx_fp8.safetensors', 'vae/ltx_vae.safetensors'],
+        old: []
+      }
+    })
+    const first = await mountDialog([LAB, CLOUD])
+    expect(first.get('[data-testid="catalog-workflow-action"]').text()).toContain(
+      'Run on Comfy Cloud'
+    )
+    await pickTarget(first, 'local:lab')
+    await first.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+    first.unmount()
+
+    const next = await mountDialog([LAB, CLOUD])
+
+    expect(next.get('[data-testid="catalog-workflow-target"]').text()).toContain('Video Lab')
+    expect(next.get('[data-testid="catalog-workflow-action"]').text()).toContain(
+      'Download and launch'
+    )
+    next.unmount()
+  })
+
+  it('offers a build after a run on Comfy Cloud once the person is signed out', async () => {
+    const first = await mountDialog([LAB, CLOUD])
+    await pickTarget(first, 'cloud')
+    await first.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+    first.unmount()
+    useAuthStore().status = { signedIn: false }
+
+    const next = await mountDialog([LAB, CLOUD])
+
+    expect(next.get('[data-testid="catalog-workflow-target"]').text()).toContain('Video Lab')
+    next.unmount()
+  })
 })
 
 describe('a workflow that only runs on Comfy Cloud', () => {
