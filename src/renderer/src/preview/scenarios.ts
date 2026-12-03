@@ -250,7 +250,7 @@ function installThatReachesCustomNodes(
   }
 }
 
-async function pickCustomNodes({ click, see, bridge }: PreviewStage): Promise<void> {
+async function pickCustomNodes({ click, see, press, bridge }: PreviewStage): Promise<void> {
   await click('[data-testid="app-sidebar-new-build"]')
   await click('[data-testid="install-custom-nodes-toggle"]')
   await click('[data-testid="install-custom-node-rgthree-comfy"] [role="checkbox"]')
@@ -260,6 +260,8 @@ async function pickCustomNodes({ click, see, bridge }: PreviewStage): Promise<vo
   link.dispatchEvent(new Event('input', { bubbles: true }))
   await click('[data-testid="install-custom-node-add"]')
   await see('[data-testid="install-custom-node-linked"]')
+  await press('[data-testid="install-custom-node-link"]', 'Escape')
+  await see('[data-testid="install-custom-nodes-toggle"][data-state="closed"]')
   bridge.reply({ installInstance: installThatReachesCustomNodes(bridge) })
 }
 
@@ -439,9 +441,19 @@ const ALL_SCENARIOS: PreviewScenario[] = [
   {
     id: 'new-build-custom-nodes',
     title: 'New build, custom nodes picked',
-    ready: '[data-testid="install-custom-node-linked"]',
+    ready: '[data-testid="install-custom-nodes-toggle"][data-state="closed"]',
     seed: (machine) => ({ installations: everydayBuilds(machine) }),
     arrange: pickCustomNodes
+  },
+  {
+    id: 'new-build-custom-nodes-menu',
+    title: 'New build, custom nodes menu open',
+    ready: '[data-testid="install-custom-node-linked"]',
+    seed: (machine) => ({ installations: everydayBuilds(machine) }),
+    arrange: async (stage) => {
+      await pickCustomNodes(stage)
+      await stage.click('[data-testid="install-custom-nodes-toggle"]')
+    }
   },
   {
     id: 'install-steps-custom-nodes',

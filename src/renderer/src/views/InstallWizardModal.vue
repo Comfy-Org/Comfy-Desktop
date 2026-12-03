@@ -2057,6 +2057,10 @@ defineExpose({ open })
             >
           </SetupSummaryRow>
         </template>
+        <InstallCustomNodesPicker
+          v-if="offersCustomNodes && summaryRows.length > 0"
+          v-model="customNodeChoices"
+        />
         <div
           v-if="initializing && fieldSummaryRows.length === 0"
           class="config-loading h-4 text-[13px]/4 text-subtle-foreground"
@@ -2074,7 +2078,6 @@ defineExpose({ open })
           :estimated-size="estimatedInstallSize"
         />
       </div>
-      <InstallCustomNodesPicker v-if="offersCustomNodes" v-model="customNodeChoices" />
     </div>
 
     <div

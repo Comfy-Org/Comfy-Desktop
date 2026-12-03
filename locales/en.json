@@ -969,7 +969,8 @@
     "customNodes": {
       "title": "Custom nodes",
       "none": "None",
-      "selected": "{count} selected",
+      "edit": "Edit",
+      "more": "+{count} more",
       "lead": "Installed into this build right after ComfyUI. A node that fails to install doesn't stop the build.",
       "linkLabel": "Or add one from a GitHub link",
       "add": "Add",

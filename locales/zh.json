@@ -969,7 +969,8 @@
     "customNodes": {
       "title": "自定义节点",
       "none": "无",
-      "selected": "已选 {count} 个",
+      "edit": "编辑",
+      "more": "另 {count} 个",
       "lead": "在 ComfyUI 安装完成后立即安装到此构建中。某个节点安装失败不会中断构建。",
       "linkLabel": "或通过 GitHub 链接添加",
       "add": "添加",
