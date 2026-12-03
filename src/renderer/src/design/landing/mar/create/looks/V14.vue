@@ -413,7 +413,7 @@ useEscapeCloses(() => composer.value?.field)
 }
 :root .proto-ui.proto-ui.proto-ui .v14-title {
   color: var(--color-base-foreground);
-  font-size: 32px;
+  font-size: var(--text-3xl);
   font-weight: 650;
   letter-spacing: -0.022em;
   line-height: 38px;
@@ -463,7 +463,7 @@ useEscapeCloses(() => composer.value?.field)
   background: color-mix(in oklch, var(--color-secondary-background) 70%, transparent);
   box-shadow: inset 0 0 0 1px var(--color-border-default);
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   transition:
     background-color 140ms ease,
@@ -488,7 +488,7 @@ useEscapeCloses(() => composer.value?.field)
   padding: 0 14px;
   border-radius: 999px;
   color: var(--color-subtle-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   transition:
     background-color 140ms ease,
     color 140ms ease;
@@ -523,7 +523,7 @@ useEscapeCloses(() => composer.value?.field)
 }
 :root .proto-ui.proto-ui.proto-ui .v14-label {
   color: var(--color-base-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 :root .proto-ui.proto-ui.proto-ui .v14-all {
@@ -532,7 +532,7 @@ useEscapeCloses(() => composer.value?.field)
   gap: 4px;
   border-radius: 4px;
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   transition: color 140ms ease;
 }
@@ -606,7 +606,7 @@ useEscapeCloses(() => composer.value?.field)
 }
 :root .proto-ui.proto-ui.proto-ui .v14-name {
   color: var(--color-muted-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   font-weight: 500;
   transition: color 140ms ease;
 }
@@ -615,7 +615,7 @@ useEscapeCloses(() => composer.value?.field)
 }
 :root .proto-ui.proto-ui.proto-ui .v14-meta {
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 @keyframes v14-in {
   from {

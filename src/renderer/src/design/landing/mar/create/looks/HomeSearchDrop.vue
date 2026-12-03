@@ -315,7 +315,7 @@ watch(
   align-items: center;
   gap: 6px;
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   line-height: 18px;
   white-space: nowrap;
@@ -335,14 +335,14 @@ watch(
   border-radius: 4px;
   box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--color-base-foreground) 12%, transparent);
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 400;
   line-height: 16px;
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-does {
   overflow: hidden;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 400;
   line-height: 16px;
   text-overflow: ellipsis;
@@ -356,7 +356,7 @@ watch(
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-label {
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
   white-space: nowrap;
 }
@@ -369,13 +369,13 @@ watch(
   background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
   color: var(--color-muted-foreground);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 1;
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-none {
   padding: 8px 10px 6px 54px;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-sep {
   height: 1px;
@@ -384,7 +384,7 @@ watch(
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-all {
   color: var(--color-muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   transition:
     background-color 100ms ease,
     color 100ms ease;
@@ -423,7 +423,7 @@ watch(
   margin: 0;
   padding: 14px 10px 6px;
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.06em;
   line-height: 14px;
@@ -449,7 +449,7 @@ watch(
   border-radius: 4px;
   box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--color-base-foreground) 12%, transparent);
   color: var(--color-muted-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 16px;
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-signin {
@@ -469,7 +469,7 @@ watch(
   gap: 10px;
   padding: 6px 12px;
   color: var(--color-subtle-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 :root .proto-ui.proto-ui.proto-ui .hsd-spin {
   width: 14px;

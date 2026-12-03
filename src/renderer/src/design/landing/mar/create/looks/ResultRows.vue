@@ -102,7 +102,7 @@ const coverKind = computed(() => (can.value.onboarding ? recentsCover.id : undef
   backdrop-filter: blur(14px) saturate(1.5);
   color: #fff;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-xs);
   pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {

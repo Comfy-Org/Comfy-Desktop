@@ -21,7 +21,7 @@ import { Bot } from 'lucide-vue-next'
   background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
   backdrop-filter: blur(24px) saturate(1.2);
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   transition: background-color 140ms ease;
 }
 :root .proto-ui.proto-ui.proto-ui .ca-canvas-agent:hover {

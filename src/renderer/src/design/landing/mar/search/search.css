@@ -29,7 +29,7 @@
   overflow: hidden;
   border-radius: calc(var(--s-row) + var(--s-pad));
   color: var(--s-ink);
-  font-size: 13px;
+  font-size: var(--text-sm);
   background-color: color-mix(
     in oklch,
     color-mix(in oklch, var(--s-ink) 6%, var(--color-card-background)) 88%,
@@ -121,7 +121,7 @@
   background: transparent;
   box-shadow: none;
   color: var(--s-ink);
-  font-size: 15px;
+  font-size: var(--text-sm);
   outline: none;
 }
 .mar-search-field input::placeholder {
@@ -172,7 +172,7 @@
   background: color-mix(in oklch, var(--s-ink) 8%, transparent);
   color: var(--color-muted-foreground);
   font-family: inherit;
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   line-height: 1;
 }
@@ -208,7 +208,7 @@
   align-items: center;
   padding: 0 0 0 calc(var(--s-edge) - var(--s-pad));
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -269,7 +269,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 700;
 }
 .mar-search-label {
@@ -301,7 +301,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

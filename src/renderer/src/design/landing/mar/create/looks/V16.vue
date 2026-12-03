@@ -366,7 +366,7 @@ onBeforeUnmount(() => {
 :root .proto-ui.proto-ui.proto-ui .v16-title {
   margin-bottom: 8px;
   color: var(--color-base-foreground);
-  font-size: 30px;
+  font-size: var(--text-3xl);
   font-weight: 650;
   letter-spacing: -0.02em;
   line-height: 36px;
@@ -381,7 +381,7 @@ onBeforeUnmount(() => {
   padding: 0 14px;
   border-radius: 999px;
   color: var(--color-muted-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
 }
 :root .proto-ui.proto-ui.proto-ui .v16-blank:hover {
   background: var(--color-secondary-background);
@@ -398,7 +398,7 @@ onBeforeUnmount(() => {
 }
 :root .proto-ui.proto-ui.proto-ui .v16-stuck {
   color: var(--color-subtle-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   text-align: center;
 }
 :root .proto-ui.proto-ui.proto-ui .v16-dock-wrap.is-gone {
@@ -482,7 +482,7 @@ onBeforeUnmount(() => {
 :root .proto-ui.proto-ui.proto-ui .v16-tile-name {
   overflow: hidden;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

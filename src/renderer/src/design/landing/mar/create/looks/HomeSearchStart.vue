@@ -35,7 +35,7 @@ const recents = computed(() => ranSearches.value.slice(0, RAN_CAP))
   margin: 0;
   padding: 6px 8px 4px;
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -72,7 +72,7 @@ const recents = computed(() => ranSearches.value.slice(0, RAN_CAP))
   gap: 10px;
   padding: 0 8px;
   color: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-align: left;
 }
 :root .proto-ui.proto-ui.proto-ui .hss-recent-text > svg {

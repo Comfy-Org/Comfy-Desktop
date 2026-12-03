@@ -213,13 +213,13 @@ defineExpose({ verticalTarget, acrossTarget, revealActive })
   margin: 0;
   padding: 0 4px;
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .v15-fallback {
   margin: 0;
   padding: 0 4px;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .v15-fallback-link {
   color: var(--color-muted-foreground);

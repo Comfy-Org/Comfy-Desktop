@@ -894,7 +894,7 @@ useEscapeCloses(() => composer.value?.field)
   padding: 0 14px;
   border-radius: 999px;
   color: var(--color-muted-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
 }
 :root .proto-ui.proto-ui.proto-ui .v07-hero-blank:hover {
   background: var(--color-secondary-background);
@@ -902,7 +902,7 @@ useEscapeCloses(() => composer.value?.field)
 }
 :root .proto-ui.proto-ui.proto-ui .v07-stuck {
   color: var(--color-subtle-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
 }
 @media (prefers-reduced-motion: reduce) {
   :root .proto-ui.proto-ui.proto-ui .v07-hero {
@@ -937,7 +937,7 @@ useEscapeCloses(() => composer.value?.field)
   gap: 8px;
   padding: 0 10px 0 18px;
   color: var(--color-muted-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 :root .proto-ui.proto-ui.proto-ui .v07-agent-head > span {
@@ -961,7 +961,7 @@ useEscapeCloses(() => composer.value?.field)
   border-radius: 14px 14px 4px 14px;
   background: var(--color-secondary-background-hover);
   color: var(--color-base-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   line-height: 19px;
 }
 :root .proto-ui.proto-ui.proto-ui .v07-msg {
@@ -987,7 +987,7 @@ useEscapeCloses(() => composer.value?.field)
   gap: 12px;
   padding-top: 3px;
   color: var(--color-base-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   line-height: 20px;
 }
 :root .proto-ui.proto-ui.proto-ui .v07-steps {
@@ -999,7 +999,7 @@ useEscapeCloses(() => composer.value?.field)
   border-radius: var(--radius-card);
   background: var(--color-secondary-background);
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .v07-steps li {
   display: flex;
@@ -1043,7 +1043,7 @@ useEscapeCloses(() => composer.value?.field)
   align-items: center;
   gap: 6px;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .v07-choice > span {
   margin-right: 4px;
@@ -1054,7 +1054,7 @@ useEscapeCloses(() => composer.value?.field)
   border-radius: 999px;
   background: var(--color-secondary-background);
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .v07-choice button.is-on {
   background: var(--color-secondary-background-hover);
@@ -1072,7 +1072,7 @@ useEscapeCloses(() => composer.value?.field)
   border-radius: 999px;
   background: var(--color-secondary-background);
   color: var(--color-base-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 :root .proto-ui.proto-ui.proto-ui .v07-act:hover {
@@ -1108,7 +1108,7 @@ useEscapeCloses(() => composer.value?.field)
   background: transparent;
   color: var(--color-base-foreground);
   font: inherit;
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
 }
 :root .proto-ui.proto-ui.proto-ui .v07-agent-foot input::placeholder {
   color: var(--color-subtle-foreground);
@@ -1138,7 +1138,7 @@ useEscapeCloses(() => composer.value?.field)
   outline: 1.5px dashed var(--color-border-strong);
   outline-offset: -1.5px;
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .v07-out.is-empty {
   display: grid;
@@ -1146,7 +1146,7 @@ useEscapeCloses(() => composer.value?.field)
 }
 :root .proto-ui.proto-ui.proto-ui .v07-out-empty {
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .v07-tile.is-rec .v07-tile-pic {
   opacity: 1;
@@ -1232,7 +1232,7 @@ useEscapeCloses(() => composer.value?.field)
   gap: 7px;
   padding: 0 12px;
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 :root .proto-ui.proto-ui.proto-ui .v07-out {
@@ -1267,7 +1267,7 @@ useEscapeCloses(() => composer.value?.field)
   border-radius: 8px;
   background: var(--color-secondary-background);
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 17px;
 }
 :root .proto-ui.proto-ui.proto-ui .v07-widgets {
@@ -1284,7 +1284,7 @@ useEscapeCloses(() => composer.value?.field)
   padding: 0 10px;
   border-radius: 6px;
   background: var(--color-secondary-background);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .v07-widgets i {
   color: var(--color-subtle-foreground);
@@ -1300,7 +1300,7 @@ useEscapeCloses(() => composer.value?.field)
   display: grid;
   place-items: center;
   color: var(--color-subtle-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
 }
 :root .proto-ui.proto-ui.proto-ui .v07-detail {
   position: absolute;
@@ -1322,19 +1322,19 @@ useEscapeCloses(() => composer.value?.field)
 }
 :root .proto-ui.proto-ui.proto-ui .v07-detail-title {
   color: var(--color-base-foreground);
-  font-size: var(--text-heading);
+  font-size: var(--text-base);
   font-weight: 600;
   line-height: 22px;
 }
 :root .proto-ui.proto-ui.proto-ui .v07-detail-sub {
   margin-top: 2px;
   color: var(--color-subtle-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .v07-detail-line {
   margin-top: 10px;
   color: var(--color-muted-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   line-height: 19px;
 }
 :root .proto-ui.proto-ui.proto-ui .v07-ready {
@@ -1343,7 +1343,7 @@ useEscapeCloses(() => composer.value?.field)
   gap: 6px;
   margin-top: 14px;
   color: var(--color-base-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 :root .proto-ui.proto-ui.proto-ui .v07-ready.is-ready svg {
@@ -1363,7 +1363,7 @@ useEscapeCloses(() => composer.value?.field)
   border-radius: 999px;
   background: var(--color-inverted-background);
   color: var(--color-inverted-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 :root .proto-ui.proto-ui.proto-ui .v07-go:hover {
@@ -1386,7 +1386,7 @@ useEscapeCloses(() => composer.value?.field)
 }
 :root .proto-ui.proto-ui.proto-ui .v07-count {
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .v07-detail-kicker {
   display: inline-flex;
@@ -1394,7 +1394,7 @@ useEscapeCloses(() => composer.value?.field)
   gap: 6px;
   margin-bottom: 6px;
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 :root .proto-ui.proto-ui.proto-ui .v07-go.is-quiet {
@@ -1408,7 +1408,7 @@ useEscapeCloses(() => composer.value?.field)
 :root .proto-ui.proto-ui.proto-ui .v07-hero-title {
   margin-bottom: 8px;
   color: var(--color-base-foreground);
-  font-size: 30px;
+  font-size: var(--text-3xl);
   font-weight: 650;
   letter-spacing: -0.02em;
   line-height: 36px;
@@ -1473,7 +1473,7 @@ useEscapeCloses(() => composer.value?.field)
   flex: none;
   padding: 3px 0;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   transition: color 140ms ease;
 }
@@ -1548,7 +1548,7 @@ useEscapeCloses(() => composer.value?.field)
 :root .proto-ui.proto-ui.proto-ui .v07-tile-name {
   overflow: hidden;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

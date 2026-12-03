@@ -165,7 +165,7 @@ watch(
   gap: 8px;
   padding: 0 10px 0 18px;
   color: var(--color-muted-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 :root .proto-ui.proto-ui.proto-ui .ca-agent-head > span {
@@ -189,7 +189,7 @@ watch(
   border-radius: 14px 14px 4px 14px;
   background: var(--color-secondary-background-hover);
   color: var(--color-base-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   line-height: 19px;
 }
 :root .proto-ui.proto-ui.proto-ui .ca-msg {
@@ -215,7 +215,7 @@ watch(
   gap: 12px;
   padding-top: 3px;
   color: var(--color-base-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   line-height: 20px;
 }
 :root .proto-ui.proto-ui.proto-ui .ca-steps {
@@ -227,7 +227,7 @@ watch(
   border-radius: var(--radius-card);
   background: var(--color-secondary-background);
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .ca-steps li {
   display: flex;
@@ -271,7 +271,7 @@ watch(
   align-items: center;
   gap: 6px;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .ca-choice > span {
   margin-right: 4px;
@@ -282,7 +282,7 @@ watch(
   border-radius: 999px;
   background: var(--color-secondary-background);
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .ca-choice button.is-on {
   background: var(--color-secondary-background-hover);
@@ -300,7 +300,7 @@ watch(
   border-radius: 999px;
   background: var(--color-secondary-background);
   color: var(--color-base-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 :root .proto-ui.proto-ui.proto-ui .ca-act:hover {
@@ -336,7 +336,7 @@ watch(
   background: transparent;
   color: var(--color-base-foreground);
   font: inherit;
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
 }
 :root .proto-ui.proto-ui.proto-ui .ca-agent-foot input::placeholder {
   color: var(--color-subtle-foreground);

@@ -78,7 +78,7 @@ const emit = defineEmits<{ open: []; close: [] }>()
 :root .proto-ui.proto-ui.proto-ui .gp-label-open {
   height: 24px;
   color: var(--color-base-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .gp-label-hint {
   color: var(--color-muted-foreground);

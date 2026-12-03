@@ -131,10 +131,13 @@ defineExpose({ key })
             <component :is="icon(hit)" v-else :size="18" />
           </span>
           <span class="flex min-w-0 flex-1 flex-col">
-            <span class="truncate text-[14px] text-base-foreground">{{ title(hit) }}</span>
-            <span class="truncate text-ui text-subtle-foreground">{{ meta(hit) }}</span>
+            <span class="truncate text-sm text-base-foreground">{{ title(hit) }}</span>
+            <span class="truncate text-xs leading-5 text-subtle-foreground">{{ meta(hit) }}</span>
           </span>
-          <span v-if="hit.type === 'workflow'" class="shrink-0 text-ui text-subtle-foreground">
+          <span
+            v-if="hit.type === 'workflow'"
+            class="shrink-0 text-xs leading-5 text-subtle-foreground"
+          >
             {{ hit.workflow.modified }}
           </span>
           <CornerDownLeft
@@ -144,7 +147,7 @@ defineExpose({ key })
           />
         </button>
       </template>
-      <p v-if="!found" class="px-3 pt-2 pb-4 text-ui text-subtle-foreground">
+      <p v-if="!found" class="px-3 pt-2 pb-4 text-xs leading-5 text-subtle-foreground">
         No template, workflow or node matches “{{ query.trim() }}”.
       </p>
     </div>
@@ -167,8 +170,8 @@ defineExpose({ key })
         </template>
         <component :is="icon(current)" v-else :size="28" />
       </div>
-      <p class="mt-4 text-heading font-semibold text-base-foreground">{{ title(current) }}</p>
-      <p class="mt-1 text-ui text-muted-foreground">
+      <p class="mt-4 text-base font-semibold text-base-foreground">{{ title(current) }}</p>
+      <p class="mt-1 text-sm text-muted-foreground">
         <template v-if="current.type === 'template'">{{ current.starter.line }}.</template>
         <template v-else-if="current.type === 'workflow'"
           >On {{ meta(current) }}, edited {{ current.workflow.modified.toLowerCase() }}.</template
@@ -204,7 +207,7 @@ defineExpose({ key })
 :root .proto-ui.proto-ui.proto-ui .rb-sec {
   margin: 22px 12px 8px;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 :root .proto-ui.proto-ui.proto-ui .rb-sec:first-child {
@@ -283,7 +286,7 @@ defineExpose({ key })
   gap: 6px;
   margin-top: 12px;
   color: var(--color-base-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 :root .proto-ui.proto-ui.proto-ui .rb-ready.is-ready svg {

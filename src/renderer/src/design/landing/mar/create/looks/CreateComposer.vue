@@ -277,7 +277,7 @@ defineExpose({ focus, dismiss, field })
   background: transparent;
   color: var(--color-base-foreground);
   font: inherit;
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
 }
 :root .proto-ui.proto-ui.proto-ui .cc.is-hero .cc-field {
   height: 52px;
@@ -291,7 +291,7 @@ defineExpose({ focus, dismiss, field })
   box-shadow: inset 0 0 0 1px var(--color-border-focus);
 }
 :root .proto-ui.proto-ui.proto-ui .cc.is-hero .cc-field input {
-  font-size: 15px;
+  font-size: var(--text-sm);
 }
 :root .proto-ui.proto-ui.proto-ui .cc-field input::placeholder {
   color: var(--color-subtle-foreground);
@@ -315,7 +315,7 @@ defineExpose({ focus, dismiss, field })
   padding: 0 10px;
   border-radius: 999px;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .cc-ask:hover {
   background: var(--color-secondary-background-hover);
@@ -357,7 +357,7 @@ defineExpose({ focus, dismiss, field })
   background: var(--color-secondary-background);
   color: var(--color-subtle-foreground);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .cc-pop {
   position: absolute;
@@ -401,7 +401,7 @@ defineExpose({ focus, dismiss, field })
   min-width: 0;
   flex: 1;
   color: var(--color-base-foreground);
-  font-size: 14px;
+  font-size: var(--text-sm);
 }
 :root .proto-ui.proto-ui.proto-ui .cc-picks {
   display: grid;
@@ -439,14 +439,14 @@ defineExpose({ focus, dismiss, field })
 :root .proto-ui.proto-ui.proto-ui .cc-pick-name {
   overflow: hidden;
   color: var(--color-base-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 :root .proto-ui.proto-ui.proto-ui .cc-pick-model {
   overflow: hidden;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -461,7 +461,7 @@ defineExpose({ focus, dismiss, field })
   border-radius: 999px;
   background: var(--color-inverted-background);
   color: var(--color-inverted-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 :root .proto-ui.proto-ui.proto-ui .cc-build:hover {
@@ -469,7 +469,7 @@ defineExpose({ focus, dismiss, field })
 }
 :root .proto-ui.proto-ui.proto-ui .cc-link {
   color: var(--color-muted-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
 }
 :root .proto-ui.proto-ui.proto-ui .cc-link:hover {
   color: var(--color-base-foreground);
@@ -489,7 +489,7 @@ defineExpose({ focus, dismiss, field })
 :root .proto-ui.proto-ui.proto-ui .cc-chips-label {
   padding: 0 6px 0 4px;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .cc-chip {
   height: 30px;
@@ -497,7 +497,7 @@ defineExpose({ focus, dismiss, field })
   border-radius: 999px;
   background: var(--color-secondary-background);
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 :root .proto-ui.proto-ui.proto-ui .cc-chip:hover {

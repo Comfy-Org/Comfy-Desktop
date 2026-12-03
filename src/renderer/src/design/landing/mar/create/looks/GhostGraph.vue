@@ -175,7 +175,7 @@ const promptOf = computed(() => PROMPTS[source.value?.media ?? 'image'] ?? PROMP
   outline: 1.5px dashed var(--color-border-strong);
   outline-offset: -1.5px;
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .gg-out.is-empty {
   display: grid;
@@ -183,7 +183,7 @@ const promptOf = computed(() => PROMPTS[source.value?.media ?? 'image'] ?? PROMP
 }
 :root .proto-ui.proto-ui.proto-ui .gg-out-empty {
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .gg-stage {
   position: relative;
@@ -242,7 +242,7 @@ const promptOf = computed(() => PROMPTS[source.value?.media ?? 'image'] ?? PROMP
   gap: 7px;
   padding: 0 12px;
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 :root .proto-ui.proto-ui.proto-ui .gg-out {
@@ -277,7 +277,7 @@ const promptOf = computed(() => PROMPTS[source.value?.media ?? 'image'] ?? PROMP
   border-radius: 8px;
   background: var(--color-secondary-background);
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 17px;
 }
 :root .proto-ui.proto-ui.proto-ui .gg-widgets {
@@ -294,7 +294,7 @@ const promptOf = computed(() => PROMPTS[source.value?.media ?? 'image'] ?? PROMP
   padding: 0 10px;
   border-radius: 6px;
   background: var(--color-secondary-background);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .gg-widgets i {
   color: var(--color-subtle-foreground);

@@ -470,7 +470,7 @@ defineExpose({ shown, field })
 }
 :root .proto-ui.proto-ui.proto-ui .v15-name {
   color: var(--color-muted-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   font-weight: 500;
   transition: color 140ms ease;
 }
@@ -479,7 +479,7 @@ defineExpose({ shown, field })
 }
 :root .proto-ui.proto-ui.proto-ui .v15-meta {
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 @keyframes v15-fade {
   from {

@@ -224,7 +224,7 @@ defineExpose({ verticalTarget, acrossTarget, revealActive })
   min-width: 0;
   align-items: center;
   gap: 8px;
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   white-space: nowrap;
 }
 :root .proto-ui.proto-ui.proto-ui .rr-best-why {
@@ -233,7 +233,7 @@ defineExpose({ verticalTarget, acrossTarget, revealActive })
   border-radius: 5px;
   background: color-mix(in oklch, var(--color-base-foreground) 7%, transparent);
   color: var(--color-muted-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   line-height: 18px;
 }

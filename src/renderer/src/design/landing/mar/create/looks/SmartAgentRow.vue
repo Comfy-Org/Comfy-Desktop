@@ -67,14 +67,14 @@ const {
 }
 :root .proto-ui.proto-ui.proto-ui .v15-agent-name {
   color: var(--color-base-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 :root .proto-ui.proto-ui.proto-ui .v15-agent-does {
   display: -webkit-box;
   overflow: hidden;
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 1.45;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
@@ -90,7 +90,7 @@ const {
   background: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
   color: var(--color-subtle-foreground);
   font-family: inherit;
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 1;
   opacity: 0;
   transition: opacity 140ms ease;

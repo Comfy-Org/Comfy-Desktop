@@ -167,10 +167,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
 
     <div class="relative mx-auto flex w-full max-w-280 flex-col">
       <header class="mcs-hero">
-        <h1 class="heading-gradient text-center text-display font-bold tracking-[-0.02em]">
+        <h1 class="heading-gradient text-center text-4xl font-bold tracking-[-0.02em]">
           Create a workflow
         </h1>
-        <p class="mt-2 text-center text-body text-muted-foreground">
+        <p class="mt-2 text-center text-sm text-muted-foreground">
           Start from a template that already works, or pick up one of yours.
         </p>
         <div class="mcs-bar">
@@ -310,10 +310,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
                 <component :is="icon(hit)" v-else :size="18" />
               </span>
               <span class="flex min-w-0 flex-1 flex-col">
-                <span class="truncate text-body text-base-foreground">{{ title(hit) }}</span>
-                <span class="truncate text-ui text-subtle-foreground">{{ meta(hit) }}</span>
+                <span class="truncate text-sm text-base-foreground">{{ title(hit) }}</span>
+                <span class="truncate text-xs leading-5 text-subtle-foreground">{{
+                  meta(hit)
+                }}</span>
               </span>
-              <span v-if="hit.type === 'workflow'" class="shrink-0 text-ui text-subtle-foreground">
+              <span
+                v-if="hit.type === 'workflow'"
+                class="shrink-0 text-xs leading-5 text-subtle-foreground"
+              >
                 {{ hit.workflow.modified }}
               </span>
               <CornerDownLeft
@@ -323,7 +328,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
               />
             </button>
           </template>
-          <p v-if="!found" class="px-3 pt-2 pb-4 text-ui text-subtle-foreground">
+          <p v-if="!found" class="px-3 pt-2 pb-4 text-xs leading-5 text-subtle-foreground">
             No workflow, template or node matches “{{ query.trim() }}”.
           </p>
         </div>
@@ -345,8 +350,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
             </template>
             <component :is="icon(current)" v-else :size="28" />
           </div>
-          <p class="mt-4 text-heading font-medium text-base-foreground">{{ title(current) }}</p>
-          <p class="mt-1 text-ui text-muted-foreground">
+          <p class="mt-4 text-base font-medium text-base-foreground">{{ title(current) }}</p>
+          <p class="mt-1 text-sm text-muted-foreground">
             <template v-if="current.type === 'template'">{{ current.starter.line }}.</template>
             <template v-else-if="current.type === 'workflow'"
               >On {{ meta(current) }}, edited
@@ -447,7 +452,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
   box-shadow: none;
   color: var(--color-base-foreground);
   font: inherit;
-  font-size: 16px;
+  font-size: var(--text-base);
 }
 :root .proto-ui.proto-ui.proto-ui .mcs-field input::placeholder {
   color: var(--color-subtle-foreground);
@@ -458,7 +463,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
   background: var(--color-secondary-background-hover);
   color: var(--color-subtle-foreground);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .mcs-clear {
   display: grid;
@@ -482,7 +487,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
   background: color-mix(in oklch, var(--color-secondary-background) 82%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
   color: var(--color-muted-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   font-weight: 500;
   transition:
     background-color 140ms ease,
@@ -507,7 +512,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
 :root .proto-ui.proto-ui.proto-ui .mcs-sec {
   flex: none;
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -628,7 +633,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
 :root .proto-ui.proto-ui.proto-ui .mcs-tpl-title {
   max-width: 100%;
   overflow: hidden;
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -636,7 +641,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
 :root .proto-ui.proto-ui.proto-ui .mcs-tpl-model {
   max-width: 100%;
   overflow: hidden;
-  font-size: 12px;
+  font-size: var(--text-xs);
   opacity: 0.72;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -645,20 +650,20 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
   padding: 20px 22px 22px;
 }
 :root .proto-ui.proto-ui.proto-ui .mcs-tpl.is-feature .mcs-tpl-title {
-  font-size: var(--text-title);
-  line-height: var(--text-title--line-height);
+  font-size: var(--text-2xl);
+  line-height: var(--text-2xl--line-height);
   letter-spacing: -0.01em;
 }
 :root .proto-ui.proto-ui.proto-ui .mcs-tpl.is-feature .mcs-tpl-model {
   margin-top: 2px;
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
 }
 :root .proto-ui.proto-ui.proto-ui .mcs-tpl-line {
   display: -webkit-box;
   max-width: 44ch;
   margin-top: 8px;
   overflow: hidden;
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   line-height: 19px;
   opacity: 0.86;
   -webkit-box-orient: vertical;
@@ -674,7 +679,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
   border-radius: 999px;
   background: var(--mcs-glass);
   color: white;
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   white-space: nowrap;
   backdrop-filter: blur(14px) saturate(1.5);
@@ -733,7 +738,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
   margin-top: 10px;
   overflow: hidden;
   color: var(--color-base-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -744,7 +749,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
   gap: 6px;
   margin-top: 2px;
   color: var(--color-subtle-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .mcs-dot {
   width: 6px;
@@ -849,7 +854,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
   gap: 8px;
   margin-top: 16px;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 @keyframes mcs-rise {
   from {

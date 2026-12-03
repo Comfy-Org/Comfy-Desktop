@@ -569,7 +569,7 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
 }
 :root .proto-ui.proto-ui.proto-ui .v15-title {
   color: var(--color-base-foreground);
-  font-size: 32px;
+  font-size: var(--text-3xl);
   font-weight: 650;
   letter-spacing: -0.022em;
   line-height: 38px;
@@ -590,7 +590,7 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
   gap: 6px;
   margin: 14px 0 0;
   color: var(--color-subtle-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 :root .proto-ui.proto-ui.proto-ui .v15-blank-link {
   color: var(--color-muted-foreground);
@@ -614,7 +614,7 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
   box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--color-base-foreground) 14%, transparent);
   color: var(--color-subtle-foreground);
   font-family: inherit;
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .v15-strip {
   width: 100%;
