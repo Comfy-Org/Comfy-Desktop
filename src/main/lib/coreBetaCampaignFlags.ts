@@ -128,7 +128,6 @@ export async function getCoreBetaCampaigns({
   answers: Map<string, CampaignAnswer>
 }> {
   if (savedOnly) return readSavedCampaigns(betaEnabled)
-  if (!started && bootId !== null) await initCoreBetaCampaigns({ distinctId: bootId, betaEnabled })
   const read = <T>(flag: OpsFlag<T>): Promise<T> => (live ? flag.getLive() : flag.get())
   const entries = scopeCampaignRegistry(await read(registry), betaEnabled)
   if (bootId !== null) startCampaignFlags(entries, bootId)

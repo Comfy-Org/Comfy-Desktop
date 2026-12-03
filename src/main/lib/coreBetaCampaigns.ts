@@ -30,7 +30,7 @@ export const HOLD_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 
 const AGENT_PASS_THROUGH_FIELD = 'agent_requirements_override'
 
-const BETA_EXEMPT_ARG = '--enable-agent'
+const AGENT_ARG = '--enable-agent'
 
 export interface CampaignRegistryEntry {
   readonly key: string
@@ -85,8 +85,8 @@ export function parseCampaignRegistry(
   return entries
 }
 
-export function campaignArgInScope(arg: string, betaEnabled: boolean): boolean {
-  return betaEnabled || arg === BETA_EXEMPT_ARG
+function campaignArgInScope(arg: string, betaEnabled: boolean): boolean {
+  return betaEnabled || arg === AGENT_ARG
 }
 
 export function scopeCampaignRegistry(
@@ -366,8 +366,8 @@ export function enrolledAgentOverride(
 ): { override: unknown } | null {
   for (const { key, args } of campaigns.registry) {
     const answer = campaigns.answers.get(key)
-    if (!answer || !args.includes('--enable-agent')) continue
-    const candidate = answer.grants.find(({ grant }) => grant.arg === '--enable-agent')
+    if (!answer || !args.includes(AGENT_ARG)) continue
+    const candidate = answer.grants.find(({ grant }) => grant.arg === AGENT_ARG)
     if (!candidate || !candidateEligible(answer, key, candidate, records, now, idClass)) continue
     const payload = answer.payload
     return {

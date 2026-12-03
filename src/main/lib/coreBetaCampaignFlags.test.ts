@@ -141,12 +141,17 @@ describe('initCoreBetaFlags', () => {
       expect(call[1], 'the boot id').toBe('machine-hash')
   })
 
-  it('a first-time beta user with no saved registry gets campaigns in the same session', async () => {
-    serve({ desktop_campaigns: value(true, REGISTRY), [KEY]: value('enrol', AGENT) })
-    await initCoreBetaFlags({ distinctId: 'id', betaEnabled: false })
+  it('a user with no saved registry gets beta-only campaigns in the same session after turning beta on', async () => {
+    serve({
+      desktop_campaigns: value(true, MIXED),
+      [KEY]: value('enrol', AGENT),
+      [OTHER]: value('enrol', OTHER_GRANT)
+    })
+    await initCoreBetaFlags({ distinctId: 'id', ...BETA_OFF })
+    expect(fetchedKeys()).not.toContain(OTHER)
     const { registry, answers } = await getCoreBetaCampaigns(BETA_ON)
-    expect(registry).toEqual(REGISTRY)
-    expect(answers.get(KEY)).toMatchObject({ enrol: true, fetchedAt: NOW })
+    expect(registry).toEqual(MIXED)
+    expect(answers.get(OTHER)).toMatchObject({ enrol: true, fetchedAt: NOW })
   })
 
   it.each([

@@ -248,11 +248,11 @@ function coreBetaLogRecord(
   coreHead: string | null,
   optedIn: boolean
 ): string {
-  const consent = optedIn ? 'opted in' : 'beta off'
+  const [tag, consent] = optedIn ? ['[core-beta]', ', opted in'] : ['[core-campaign]', '']
   if (isCommitGrant(grant)) {
-    return `[core-beta] ${grant.arg} (core ${coreHead?.slice(0, 12)} in a granted commit range, ${consent})\n`
+    return `${tag} ${grant.arg} (core ${coreHead?.slice(0, 12)} in a granted commit range${consent})\n`
   }
-  return `[core-beta] ${grant.arg} (core ${coreVersion} >= ${grant.minCoreVersion}, ${consent})\n`
+  return `${tag} ${grant.arg} (core ${coreVersion} >= ${grant.minCoreVersion}${consent})\n`
 }
 
 function betaLabelledGrants(beta: CoreBetaLaunch): readonly CoreBetaGrant[] {
