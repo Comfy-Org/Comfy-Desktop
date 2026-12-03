@@ -257,14 +257,14 @@ earlier note here disagrees, this one stands.
   (v1.2.3, `m=8.4`), M3 · Latest (`m=8.6`, the default), M4 · Recents
   (`m=8.7`: M3 plus the person's own workflows). Future vision (`m=10`)
   stays in the prototype only; the design system covers M1 to M4.
-- **Sidebar:** Home, Workflows, Apps, then My work with Assets and Builds,
+- **Sidebar:** Home, Templates, Apps, then My work with Assets and Builds,
   Builds keeping its list of builds (team decision in #epd-desktop, option
-  B; Comfy-Desktop#2532). M4 adds My workflows to My work. Collapsed, the
+  B; Comfy-Desktop#2532). M4 adds Workflows (the person's own) to My work. Collapsed, the
   caption is a thin line. No Settings at the foot by default. Explore and
   Library are gone; Library and Templates on top stay as Inspect options.
-- **Home:** a Workflows row, then an Apps row, each with See all, then
+- **Home:** a Templates row, then an Apps row, each with See all, then
   Builds. Recently used (compact) is M4.
-- **Workflows page:** one Filters menu like Apps and Assets; cards carry
+- **Templates page:** one Filters menu like Apps and Assets; cards carry
   the premium crown and a "Video · model" line, and the download size for
   local ones (Comfy-Desktop#2511).
 - **Workflow details:** paused downloads, a muted signed-out line, one
@@ -278,16 +278,40 @@ earlier note here disagrees, this one stands.
   search; recent searches drop down from the empty field.
 - **Builds:** cards as in production, New build + in the header, the
   build menu exactly as wide as the Open split button.
-- **Names:** Workflow templates (Create, ComfyUI's dialog), My workflows
-  (the person's own, M4).
+- **Names:** Templates for the catalog, Workflows for the person's own
+  (M4, under My work); see Decided below.
 - **Inspect:** the first-time "Tap Inspect" hint is removed.
+
+### Decided: Templates (Dec 3, 2026)
+
+The catalog is **Templates** in M3 and M4: the sidebar (Home, Templates,
+Apps), Home's row, the page title and the search groups. In M4 the
+person's own workflows show as **Workflows** under My work. Pablo and
+Alexis approved it in #epd-desktop. The prototype and the design system
+read the name from `catalogName` (`shell/sidebarSections.ts`).
+
+### Type scale (open, Dec 3, 2026)
+
+Pablo's audit: Desktop has about 500 hard-coded sizes (`text-[13px]` 208
+times, `text-[12px]` 151, and 11, 14, 15, 12.5px) and only 48 uses of its
+own tokens (`text-ui` 13/20, `text-heading` 16/24, `text-subtitle` 18/28,
+`text-title` 22/28, `text-display` 34/40). The shared design system uses
+Tailwind's scale (`text-xs` 12/16, `text-sm` 14/20…), so Desktop mixes 12,
+13 and 14; and `cn` (tailwind-merge) only knows `text-xxs` and
+`text-xxxs` as sizes, so it reads `text-ui` as a colour and drops the
+component's colour (`cn('text-base-foreground', 'text-ui')` gives
+`'text-ui'`). Proposed by Mar, pending DrJKL's confirmation: no separate
+Desktop type tokens; the design system's scale; no 13px. Never hard-code
+`text-[Npx]`. The prototype's sizes are not refactored until it is
+confirmed. Thread:
+https://comfy-organization.slack.com/archives/C09A24D4692/p1796261120949479
 
 ### Open
 
-| Question                                                                            | Where it stands                                                                                                                      |
-| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Rename the Workflows catalog to Templates?                                          | Open. The prototype and the design system read the name from `catalogName` (`shell/sidebarSections.ts`), so it changes in one place. |
-| Page titles "My builds" and "My assets" under a sidebar that says Builds and Assets | Open, asked of Mar.                                                                                                                  |
-| Recently used on Home, Recents in Create, My workflows                              | M4 only, still open.                                                                                                                 |
-| Home tab: production writes "Home", the prototype draws an icon                     | Noted; the prototype is not changed.                                                                                                 |
-| Key hints (`kbd`)                                                                   | About ten local styles; not one design-system part yet.                                                                              |
+| Question                                                                            | Where it stands                                         |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Page titles "My builds" and "My assets" under a sidebar that says Builds and Assets | Open, asked of Mar.                                     |
+| Recently used on Home, Recents in Create, the person's own Workflows                | M4 only, still open.                                    |
+| Home tab: production writes "Home", the prototype draws an icon                     | Noted; the prototype is not changed.                    |
+| Type scale: the design system's scale, no 13px                                      | Proposed, pending confirmation (Type scale, above).     |
+| Key hints (`kbd`)                                                                   | About ten local styles; not one design-system part yet. |

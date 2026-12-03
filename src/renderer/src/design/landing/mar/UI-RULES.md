@@ -61,6 +61,13 @@ DS's Motion page (`ds/motion.ts`).
 
 ## Type
 
+- **Never hard-code a size** (`text-[13px]`, `text-[12px]`…). Use a token.
+- **Sizes are being decided.** Today Desktop has its own tokens (`text-ui`
+  13/20, `text-heading` 16/24, `text-subtitle` 18/28, `text-title` 22/28,
+  `text-display` 34/40). Proposed, pending confirmation: no separate
+  Desktop type tokens; use the shared design system's scale (12, 14, 16
+  and up) and drop 13px (DECISIONS.md, Type scale). Don't refactor sizes
+  until it is confirmed.
 - **Section titles are uppercase labels.** Small, letter-spaced, subtle
   colour, like "ASSET DETAILS", for every section and sub-section title in
   panels, menus and details. Field names in key/value rows stay sentence
@@ -173,19 +180,19 @@ DS's Motion page (`ds/motion.ts`).
   and gives its reason on hover.
 - **One submenu open at a time** (controlled `DropdownMenuSub`, see
   `graph/AssetFilterMenu.vue`).
-- **No filter chips** (Workflows, Apps, Assets): the Filters menu and its
+- **No filter chips** (Templates, Apps, Assets): the Filters menu and its
   badge say what's on; Clear filters (⌘⌫) is the menu's last line.
 - **A menu of groups is rows with values** (Assets' Layout menu): the
   uppercase group name on the left, what's picked on the right (All, or
   the names), a chevron opening its list, one level, one open at a time.
-  The Workflows page's Filters (Model, Tasks, Collection) and Layout
+  The Templates page's Filters (Model, Tasks, Collection) and Layout
   (Size, Sort by) follow it. A lone group (Type) just lists its choices. Each choice
   shows how many it would leave; a choice that leaves none is left out.
 - **Tabs stay.** Type tabs (All, Images, Videos, 3D, Audio) always show,
   empty or not, so the bar never shifts. An empty one says what lands there
   ("No 3D files yet"), never "Nothing matches", which is only for a search
   or a filter.
-- **Home is rows from M3:** a Workflows row, then an Apps row, each a
+- **Home is rows from M3:** a Templates row, then an Apps row, each a
   full-width strip with its uppercase label and See all › (it opens that
   page), then Builds. M4 adds a compact Recently used above them (short
   times, 12m or 1d, so the build name fits). M1 and M2 keep the apps arc.
@@ -199,13 +206,12 @@ DS's Motion page (`ds/motion.ts`).
   right-click hold the rest; problems are red text in the state line. New
   build is a tile of the same size on Home's row while there is room, and
   a + in the row's header; the Builds page has New build in its header.
-- **Names: Workflows, Workflow templates, My workflows.** The catalog page
-  and its sidebar row are Workflows; Create's row and ComfyUI's dialog say
-  Workflow templates; the person's own are My workflows (M4). Whether the
-  catalog becomes Templates is open (DECISIONS.md); the prototype and the
-  design system read the name from one place, `catalogName` in
-  `shell/sidebarSections.ts`.
-- **Workflow cards** (the Workflows page, ComfyUI's Templates dialog): the
+- **Names: Templates and Workflows** (decided Dec 3, 2026). The catalog
+  is Templates in M3 and M4: the sidebar row, Home's row, the page title
+  and the search groups. The person's own workflows are Workflows, under
+  My work (M4). The prototype and the design system read the catalog's
+  name from one place, `catalogName` in `shell/sidebarSections.ts`.
+- **Template cards** (the Templates page, ComfyUI's Templates dialog): the
   name, then one line, what it makes and the model ("Video · Wan 2.2"),
   and the download size on the right for a local one. Readiness is never
   on a card: it lives in Workflow details.
@@ -311,9 +317,9 @@ DS's Motion page (`ds/motion.ts`).
   "Untitled workflow", numbered from the second ("Untitled workflow 2").
 - **A build window names its build** next to Home, muted, with its Cloud
   or laptop icon: text, not a control (Comfy-Desktop#2509).
-- **Sidebar (M3):** Home, Workflows, Apps, then the My work caption with
+- **Sidebar (M3):** Home, Templates, Apps, then the My work caption with
   Assets and Builds; Builds keeps its list of builds (Comfy-Desktop#2532).
-  M4 adds My workflows first in My work. Credits and the workspace at the
+  M4 adds Workflows (the person's own) first in My work. Credits and the workspace at the
   foot. Collapsed, the caption becomes a thin line so no icon moves.
 - **Search (Home and Create):** results as you type, after a short pause;
   the first is highlighted, so Enter opens it. The list ends in a footer:
