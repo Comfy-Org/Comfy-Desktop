@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useEventListener, useOnline, useResizeObserver } from '@vueuse/core'
 import { BookOpen, Check, ChevronDown, CircleCheck, Cloud, Download, Laptop, X } from '@lucide/vue'
 import { DropdownMenuRadioGroup } from 'reka-ui'
+import Badge from '@comfyorg/design-system/badge/Badge'
 import Button from '@comfyorg/design-system/button/Button'
 import Menu from '@comfyorg/design-system/menu/Menu'
 import MenuItem from '@comfyorg/design-system/menu/MenuItem'
@@ -698,13 +699,15 @@ onMounted(loadBuildDetails)
           <section class="px-5 py-2.5" data-testid="workflow-needs">
             <div class="flex h-5 items-center gap-2">
               <h3 :class="CAPTION">{{ needsTitle }}</h3>
-              <span
+              <Badge
                 v-if="needsFiles"
-                class="grid h-5 min-w-5 place-items-center rounded-full bg-secondary px-1.5 text-xs text-muted-foreground tabular-nums"
+                variant="badge"
+                severity="secondary"
+                class="tabular-nums"
                 data-testid="workflow-needs-count"
               >
                 {{ fileCount }}
-              </span>
+              </Badge>
               <span
                 v-if="needsStateLine"
                 class="ml-auto truncate text-xs"
