@@ -534,6 +534,14 @@ describe('opening a catalog workflow', () => {
     return update
   }
 
+  function preflightThatWaits(): () => void {
+    let answer = () => {}
+    getDetailSections.mockReturnValueOnce(
+      new Promise((resolve) => (answer = () => resolve(UPDATE_SECTIONS)))
+    )
+    return () => answer()
+  }
+
   async function startUpdate(installations: Installation[]) {
     const dialog = await mountInPanel(installations)
     await openPicker(dialog)
@@ -718,6 +726,50 @@ describe('opening a catalog workflow', () => {
     await flushPromises()
 
     expect(dialog.find('[data-testid="catalog-workflow-error"]').exists()).toBe(false)
+    expect(dialog.find('[data-testid="catalog-workflow-target-progress"]').exists()).toBe(false)
+  })
+
+  it('keeps a target picked while the update gets ready instead of switching to the updated build', async () => {
+    const update = updateThatWaits()
+    const preflight = preflightThatWaits()
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2'), LAB, CLOUD])
+
+    await pickTarget(dialog, 'cloud')
+    preflight()
+    await flushPromises()
+    catalogLocalBuildVersions.mockResolvedValue({ lab: '0.16.0', old: '0.16.2' })
+    update.finish({ ok: true })
+    await flushPromises()
+
+    expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Comfy Cloud')
+  })
+
+  it('says nothing in a workspace another window switches to while the update gets ready and then cannot start', async () => {
+    showProgress.mockImplementation(() => {
+      throw new Error('progress view failed')
+    })
+    const preflight = preflightThatWaits()
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2'), LAB])
+
+    await dialog.setProps({ workspaceId: 'team-workspace' })
+    await flushPromises()
+    preflight()
+    await flushPromises()
+
+    expect(dialog.find('[data-testid="catalog-workflow-error"]').exists()).toBe(false)
+  })
+
+  it('leaves off the Open in box an update that starts after another window switches the workspace', async () => {
+    updateThatWaits()
+    const preflight = preflightThatWaits()
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2'), LAB])
+
+    await dialog.setProps({ workspaceId: 'team-workspace' })
+    await flushPromises()
+    preflight()
+    await flushPromises()
+
+    expect(useProgressStore().operations.has('old')).toBe(true)
     expect(dialog.find('[data-testid="catalog-workflow-target-progress"]').exists()).toBe(false)
   })
 

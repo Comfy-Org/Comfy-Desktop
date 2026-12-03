@@ -79,10 +79,16 @@ const sessionStore = useSessionStore()
 const progressStore = useProgressStore()
 const buildMenuHost = useBuildMenuHost()
 const updateRequests = ref(new Map<string, number>())
+const updateStarts = new Map<string, number>()
 let picks = 0
+let workspaceChanges = 0
 const { runQuickUpdate } = useQuickUpdate({
   onShowProgress: (opts) => {
-    updateRequests.value = new Map(updateRequests.value).set(opts.installationId, picks)
+    const picksAtStart = updateStarts.get(opts.installationId)
+    updateStarts.delete(opts.installationId)
+    if (picksAtStart !== undefined) {
+      updateRequests.value = new Map(updateRequests.value).set(opts.installationId, picksAtStart)
+    }
     void buildMenuHost.showProgress(opts)
   },
   onUnavailable: (inst) => openInstallManager(inst, { initialTab: 'update' })
@@ -474,8 +480,11 @@ async function launch(
 }
 
 function updateBuild(choice: TargetChoice): void {
+  const workspaceAtStart = workspaceChanges
   error.value = ''
+  updateStarts.set(choice.build.id, picks)
   runQuickUpdate(choice.build).catch(() => {
+    if (workspaceChanges !== workspaceAtStart) return
     forgetUpdate(choice.build.id)
     error.value = t('workflowLaunch.update.failed', { name: choice.build.name })
   })
@@ -621,7 +630,9 @@ function zoomLabel(value: Zoom): string {
 watch(
   () => props.workspaceId,
   () => {
+    workspaceChanges++
     pick(null)
+    updateStarts.clear()
     updateRequests.value = new Map()
     error.value = ''
     loadBuildDetails()
