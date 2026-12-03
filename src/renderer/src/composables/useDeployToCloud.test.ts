@@ -6,10 +6,16 @@ import { stubWindowApi } from '../lib/stubWindowApi'
 
 const modalMock = vi.hoisted(() => ({ alert: vi.fn() }))
 vi.mock('./useModal', () => ({ useModal: () => modalMock }))
+vi.mock(import('../lib/telemetry'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  emitTelemetryAction: vi.fn()
+}))
 
+import { emitTelemetryAction } from '../lib/telemetry'
 import {
   closeDeployToCloud,
   deployToCloudTarget,
+  dismissDeployToCloud,
   isPromotingToWorkspace,
   openDeployToCloud,
   useDeployToCloud
@@ -216,5 +222,216 @@ describe('Use your agent', () => {
     const { deploy } = mountDeploy()
 
     await expect(deploy.copyPrompt(makeInstall())).resolves.toEqual({ kind: 'failed' })
+  })
+})
+
+describe('Deploy to Cloud telemetry', () => {
+  function events(name: string): Record<string, unknown>[] {
+    return vi
+      .mocked(emitTelemetryAction)
+      .mock.calls.filter(([event]) => event === name)
+      .map(([, context]) => context as Record<string, unknown>)
+  }
+
+  function openedSessionId(): string {
+    const [opened] = events('comfy.desktop.deploy_to_cloud.opened')
+    return opened!.deploy_session_id as string
+  }
+
+  it('reports opening from a build menu with a new id for each opening', () => {
+    openDeployToCloud(makeInstall({ id: 'inst-a' }))
+    openDeployToCloud(makeInstall({ id: 'inst-b' }))
+
+    const opened = events('comfy.desktop.deploy_to_cloud.opened')
+    expect(opened).toHaveLength(2)
+    expect(opened[0]).toEqual({ deploy_session_id: expect.any(String), entry: 'build_menu' })
+    expect(opened[0]!.deploy_session_id).not.toBe(opened[1]!.deploy_session_id)
+  })
+
+  it('ends the first opening as dismissed when the dialog moves to another build', async () => {
+    const inst = makeInstall()
+    const { deploy } = mountDeploy()
+    openDeployToCloud(makeInstall({ id: 'inst-0' }))
+    const firstId = openedSessionId()
+    openDeployToCloud(inst)
+    const secondId = events('comfy.desktop.deploy_to_cloud.opened')[1]!.deploy_session_id
+
+    await deploy.copyPrompt(inst)
+
+    expect(events('comfy.desktop.deploy_to_cloud.dismissed')).toEqual([
+      { deploy_session_id: firstId }
+    ])
+    expect(events('comfy.desktop.deploy_to_cloud.path_chosen')).toEqual([
+      { deploy_session_id: secondId, path: 'copy_prompt' }
+    ])
+  })
+
+  it('reports nothing new when the dialog is asked to open on the build it already shows', () => {
+    const inst = makeInstall()
+    openDeployToCloud(inst)
+    openDeployToCloud(inst)
+
+    expect(events('comfy.desktop.deploy_to_cloud.opened')).toHaveLength(1)
+    expect(events('comfy.desktop.deploy_to_cloud.dismissed')).toEqual([])
+  })
+
+  it.each([
+    ['No active workspace.', 'workspace'],
+    ['The active workspace changed. Try again.', 'workspace'],
+    ['Not signed in.', 'auth'],
+    ['ENOENT: no such file /Users/me/projects/ComfyUI', 'path'],
+    ['ENOENT: no such file /Users/me/workspace/ComfyUI', 'path'],
+    ['Comfy Developer Platform created the draft in a different workspace.', 'workspace'],
+    ['The instance changed. Try again.', 'instance_changed'],
+    [
+      '/builds/from-snapshot failed: HTTP 409: workspace holds 10 builds against its build limit of 10',
+      'build_limit'
+    ],
+    ['ENOSPC: no space left on device', 'disk']
+  ])('buckets "%s" as %s', async (message, bucket) => {
+    apiMock.comfybuilder.promoteLocalInstance.mockResolvedValue({ ok: false, message })
+    const inst = makeInstall()
+    const { deploy } = mountDeploy()
+    openDeployToCloud(inst)
+
+    await deploy.setUpManually(inst)
+
+    expect(events('comfy.desktop.deploy_to_cloud.finished')[0]).toMatchObject({
+      error_bucket: bucket
+    })
+  })
+
+  it('reports opening from the build page button', async () => {
+    const { menu } = mountDeploy()
+
+    await menu.triggerAction('promote-to-workspace', makeInstall(), {
+      deployEntry: 'build_page_button'
+    })
+
+    expect(events('comfy.desktop.deploy_to_cloud.opened')).toEqual([
+      { deploy_session_id: expect.any(String), entry: 'build_page_button' }
+    ])
+  })
+
+  it('reports closing without picking a way to set it up', () => {
+    openDeployToCloud(makeInstall())
+    const id = openedSessionId()
+
+    dismissDeployToCloud()
+
+    expect(events('comfy.desktop.deploy_to_cloud.dismissed')).toEqual([{ deploy_session_id: id }])
+    expect(deployToCloudTarget.value).toBeNull()
+  })
+
+  it('does not report a dismissal once a way was picked', async () => {
+    const inst = makeInstall()
+    const { deploy } = mountDeploy()
+    openDeployToCloud(inst)
+    await deploy.copyPrompt(inst)
+
+    dismissDeployToCloud()
+
+    expect(events('comfy.desktop.deploy_to_cloud.dismissed')).toEqual([])
+  })
+
+  it('reports set up manually from pick to a created draft', async () => {
+    const inst = makeInstall()
+    const { deploy } = mountDeploy()
+    openDeployToCloud(inst)
+    const id = openedSessionId()
+
+    const promotion = deploy.setUpManually(inst)
+    closeDeployToCloud()
+    await promotion
+
+    expect(events('comfy.desktop.deploy_to_cloud.path_chosen')).toEqual([
+      { deploy_session_id: id, path: 'manual' }
+    ])
+    expect(events('comfy.desktop.deploy_to_cloud.finished')).toEqual([
+      { deploy_session_id: id, path: 'manual', outcome: 'done', duration_ms: expect.any(Number) }
+    ])
+    expect(events('comfy.desktop.deploy_to_cloud.dismissed')).toEqual([])
+  })
+
+  it('reports a failed manual set up as an error bucket, never its message', async () => {
+    apiMock.comfybuilder.promoteLocalInstance.mockResolvedValue({
+      ok: false,
+      message: 'ENOENT: no such file /Users/me/ComfyUI-Installs/My Flux build'
+    })
+    const inst = makeInstall()
+    const { deploy } = mountDeploy()
+    openDeployToCloud(inst)
+
+    await deploy.setUpManually(inst)
+
+    const [finished] = events('comfy.desktop.deploy_to_cloud.finished')
+    expect(finished).toMatchObject({ path: 'manual', outcome: 'failed', error_bucket: 'path' })
+    expect(JSON.stringify(finished)).not.toContain('/Users/me')
+  })
+
+  it.each(['claude', 'codex'] as const)('reports handing the build to %s', async (app) => {
+    const inst = makeInstall()
+    const { deploy } = mountDeploy()
+    openDeployToCloud(inst)
+    const id = openedSessionId()
+
+    await deploy.openAgent(app, inst)
+
+    expect(events('comfy.desktop.deploy_to_cloud.path_chosen')).toEqual([
+      { deploy_session_id: id, path: app }
+    ])
+    expect(events('comfy.desktop.deploy_to_cloud.finished')).toEqual([
+      { deploy_session_id: id, path: app, outcome: 'done', duration_ms: expect.any(Number) }
+    ])
+  })
+
+  it('reports a build Desktop could not get ready', async () => {
+    apiMock.comfybuilder.prepareDeployHandoff.mockResolvedValue({
+      ok: false,
+      message: 'Not signed in.'
+    })
+    const inst = makeInstall()
+    const { deploy } = mountDeploy()
+    openDeployToCloud(inst)
+
+    await deploy.openAgent('claude', inst)
+
+    expect(events('comfy.desktop.deploy_to_cloud.finished')).toEqual([
+      expect.objectContaining({
+        path: 'claude',
+        outcome: 'not_prepared',
+        error_bucket: expect.any(String)
+      })
+    ])
+  })
+
+  it('reports an agent app that would not open and a copy the clipboard refused', async () => {
+    apiMock.comfybuilder.openAgentApp.mockResolvedValue(false)
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'))
+    const inst = makeInstall()
+    const { deploy } = mountDeploy()
+    openDeployToCloud(inst)
+
+    await deploy.openAgent('codex', inst)
+    await deploy.copyPrompt(inst)
+
+    expect(
+      events('comfy.desktop.deploy_to_cloud.finished').map(({ path, outcome }) => [path, outcome])
+    ).toEqual([
+      ['codex', 'failed'],
+      ['copy_prompt', 'failed']
+    ])
+  })
+
+  it('reports a hand-off the person walked away from', async () => {
+    const inst = makeInstall()
+    const { deploy } = mountDeploy()
+    openDeployToCloud(inst)
+
+    await deploy.copyPrompt(inst, () => false)
+
+    expect(events('comfy.desktop.deploy_to_cloud.finished')).toEqual([
+      expect.objectContaining({ path: 'copy_prompt', outcome: 'abandoned' })
+    ])
   })
 })

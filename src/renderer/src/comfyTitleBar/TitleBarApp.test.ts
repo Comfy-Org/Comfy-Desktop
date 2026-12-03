@@ -284,6 +284,31 @@ describe('TitleBarApp', () => {
     expect(wrapper.find('.title-install-pill').exists()).toBe(false)
   })
 
+  it('names the build next to Home, with a cloud icon for Comfy Cloud', async () => {
+    const { default: TitleBarApp } = await import('./TitleBarApp.vue')
+    const wrapper = mount(TitleBarApp)
+    await flushPromises()
+    bridgeState.titleChangedCallbacks.forEach((cb) => cb('Comfy Cloud'))
+    bridgeState.sourceCategoryChangedCallbacks.forEach((cb) => cb('cloud'))
+    await flushPromises()
+
+    const name = wrapper.get('[data-testid="title-build-name"]')
+    expect(name.text()).toContain('Comfy Cloud')
+    expect(name.find('svg').exists(), 'the build type icon shows').toBe(true)
+    expect(wrapper.find('.title-center').element.children.length).toBe(0)
+  })
+
+  it('shows no build name in a window without a build', async () => {
+    bridgeState = installMockBridge({ installationId: null })
+    const { default: TitleBarApp } = await import('./TitleBarApp.vue')
+    const wrapper = mount(TitleBarApp)
+    await flushPromises()
+    bridgeState.titleChangedCallbacks.forEach((cb) => cb('Comfy Desktop'))
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="title-build-name"]').exists()).toBe(false)
+  })
+
   it('signals readiness so main can push initial state', async () => {
     const { default: TitleBarApp } = await import('./TitleBarApp.vue')
     mount(TitleBarApp)

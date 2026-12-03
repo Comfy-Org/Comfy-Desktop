@@ -405,6 +405,21 @@ onUnmounted(() => {
         <House :size="15" aria-hidden="true" />
         <span>{{ t('titleBar.home') }}</span>
       </button>
+      <div
+        v-if="showHomeButton && installLabel"
+        class="pointer-events-none flex min-w-0 items-center gap-1.5 text-[13px] leading-5 text-[var(--titlebar-icon)] opacity-60"
+        data-testid="title-build-name"
+      >
+        <span aria-hidden="true">·</span>
+        <component
+          :is="installTypeMeta.icon"
+          v-if="showInstallTypeIcon"
+          :size="14"
+          class="shrink-0"
+          aria-hidden="true"
+        />
+        <span class="max-w-60 min-w-0 truncate">{{ installLabel }}</span>
+      </div>
       <div v-if="isFirstUseLockdown" class="title-install-pill" :class="titleInstallPillClass">
         <div
           class="title-install-slot title-install-slot--leading inline-flex flex-[0_0_18px] items-center justify-center"
