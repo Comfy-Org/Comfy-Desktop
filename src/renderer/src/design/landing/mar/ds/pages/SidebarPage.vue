@@ -10,7 +10,7 @@ import Section from '../kit/Section.vue'
 import { NAMES } from '../names'
 
 const SIDEBAR: [number, number, number, number] = [0, 36, 268, 764]
-const RAIL: [number, number, number, number] = [0, 36, 120, 764]
+const RAIL: [number, number, number, number] = [0, 36, 268, 764]
 const COLLAPSED = { 'comfy.design.mar.nav.v3': { id: 'panels', collapsed: true } }
 const row = (label: string): string => `button::text(${label})`
 </script>
@@ -82,17 +82,15 @@ const row = (label: string): string => `button::text(${label})`
     <Cells :min="200">
       <AppShot label="M1 · First launch" milestone="8.3" :crop="SIDEBAR" />
       <AppShot label="M2 · Production" milestone="8.4" :crop="SIDEBAR" />
-      <AppShot label="M3 · Latest (default)" :crop="SIDEBAR" />
       <AppShot :label="`M4 · ${NAMES.own} joins My work`" milestone="8.7" :crop="SIDEBAR" />
     </Cells>
   </Section>
 
   <Section
     title="Inspect options"
-    note="Kept only to compare (Inspect › Sidebar): Library names everything “My …” under a Library caption; Templates on top moves Builds and Settings to the foot. Neither is a default."
+    note="Kept only to compare (Inspect › Sidebar), neither is a default: Library is one flat list with no caption; Templates on top puts a Library caption over Assets and moves Builds and Settings to the foot."
   >
     <Cells :min="200">
-      <AppShot label="My work (default)" :crop="SIDEBAR" />
       <AppShot label="Library" sidebar="library" :crop="SIDEBAR" />
       <AppShot label="Templates on top" sidebar="templates" :crop="SIDEBAR" />
     </Cells>
