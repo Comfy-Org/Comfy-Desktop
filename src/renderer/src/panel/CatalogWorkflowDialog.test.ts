@@ -10,6 +10,7 @@ import { useSessionStore } from '../stores/sessionStore'
 import type { CatalogWorkflow, CatalogWorkflowNeeds, Installation } from '../types/ipc'
 import '../assets/main.css'
 import { useDialogs } from '../composables/useDialogs'
+import { useModal } from '../composables/useModal'
 import CatalogWorkflowDialog from './CatalogWorkflowDialog.vue'
 import { provideBuildMenuHost } from './home/useBuildMenu'
 
@@ -517,30 +518,30 @@ describe('opening a catalog workflow', () => {
     return dialog
   }
 
-  it('shows the running update in the panel with a way to stop it, keeping the picked target', async () => {
+  it('shows the running update on the Open in box, keeping the picked target', async () => {
     updateThatWaits()
     const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2'), LAB])
-
-    expect(dialog.get('[data-testid="catalog-workflow-update-status"]').text()).toContain(
-      'Updating Old'
-    )
-    expect(dialog.find('[data-testid="catalog-workflow-update-stop"]').exists()).toBe(true)
-    expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Video Lab')
-    expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain('Open')
-  })
-
-  it('shows the running update above the main button, keeping the percent when the name is long', async () => {
-    updateThatWaits()
-    const longName = 'A build with a very long name that cannot fit on one line of the panel'
-    const dialog = await startUpdate([withUpdate({ ...OLD, name: longName }, 'v0.16.2'), LAB])
     useProgressStore().operations.get('old')!.flatPercent = 42
     await flushPromises()
 
-    const status = dialog.get('[data-testid="catalog-workflow-update-status"]')
-    expect(status.element.closest('footer')).not.toBeNull()
-    const percent = status.findAll('span').find((span) => span.text() === '· 42%')
-    expect(percent?.element.getBoundingClientRect().width).toBeGreaterThan(0)
-    expect(status.element.scrollWidth).toBeLessThanOrEqual(status.element.clientWidth)
+    const target = dialog.get('[data-testid="catalog-workflow-target"]')
+    expect(target.get('[data-testid="catalog-workflow-target-progress"]').text()).toBe(
+      'Updating · 42%'
+    )
+    expect(target.text()).toContain('Video Lab')
+    expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain('Open')
+  })
+
+  it('stops the update from the updating build in the picker, after asking', async () => {
+    updateThatWaits()
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2'), LAB])
+
+    await openPicker(dialog)
+    expect(onPage('catalog-workflow-stop-old').textContent?.trim()).toBe('Stop')
+    onPage('catalog-workflow-target-local:old').click()
+    await flushPromises()
+
+    expect(useModal().state.title).toBe('Stop updating?')
   })
 
   it('says so when the update fails, and offers Update again', async () => {
@@ -553,7 +554,7 @@ describe('opening a catalog workflow', () => {
     expect(dialog.get('[data-testid="catalog-workflow-error"]').text()).toBe(
       "Couldn't update Old. Try again."
     )
-    expect(dialog.find('[data-testid="catalog-workflow-update-status"]').exists()).toBe(false)
+    expect(dialog.find('[data-testid="catalog-workflow-target-progress"]').exists()).toBe(false)
     await openPicker(dialog)
     expect(onPage('catalog-workflow-update-old').textContent?.trim()).toBe('Update')
   })

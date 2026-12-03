@@ -339,8 +339,6 @@
     "inputDownloadFailed": "Couldn't download {name}. Try again.",
     "noDiskSpace": "There is not enough disk space for this workflow's models. Free up space, then try again.",
     "update": {
-      "running": "Updating {name}",
-      "percent": "· {percent}%",
       "stop": "Stop",
       "failed": "Couldn't update {name}. Try again.",
       "stillOld": "{name} updated, but this workflow needs ComfyUI {version} or newer."

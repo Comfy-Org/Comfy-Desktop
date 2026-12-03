@@ -11,6 +11,7 @@ import {
   Download,
   File,
   Laptop,
+  LoaderCircle,
   Package,
   X
 } from '@lucide/vue'
@@ -22,7 +23,6 @@ import MenuRadioItem from '@comfyorg/design-system/menu/MenuRadioItem'
 import Skeleton from '@comfyorg/design-system/skeleton/Skeleton'
 import DesktopDialogSurface from '../components/ui/DesktopDialogSurface.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
-import TruncatedText from '../components/TruncatedText.vue'
 import Tooltip from '../components/ui/Tooltip.vue'
 import type { LocalBuildVersions } from '../../../shared/catalogWorkflowCompatibility'
 import { productLink } from '../../../shared/productLink'
@@ -342,20 +342,19 @@ const panelUpdate = computed(() => {
   return null
 })
 
-const panelUpdateName = computed(() =>
-  panelUpdate.value
-    ? t('workflowLaunch.update.running', { name: panelUpdate.value.choice.build.name })
-    : ''
-)
+function canStop(choice: TargetChoice): boolean {
+  const progress = updateProgress(choice)
+  return !!progress?.cancellable && !progress.cancelling
+}
 
-const panelUpdatePercent = computed(() => {
-  const percent = panelUpdate.value?.progress.percent
-  return percent == null ? '' : t('workflowLaunch.update.percent', { percent })
-})
+function stopUpdate(choice: TargetChoice): void {
+  void confirmStopTask(choice.build.id, choice.build.name)
+}
 
-function stopUpdate(): void {
-  const update = panelUpdate.value
-  if (update) void confirmStopTask(update.choice.build.id, update.choice.build.name)
+function selectChoice(choice: TargetChoice): void {
+  if (canStop(choice)) stopUpdate(choice)
+  else if (canUpdate(choice)) updateBuild(choice)
+  else pickedKey.value = choice.key
 }
 
 const updatingBuilds = computed(() =>
@@ -700,7 +699,19 @@ onMounted(async () => {
                     >
                   </span>
                   <span
-                    v-if="shown && choiceSize(shown)"
+                    v-if="panelUpdate"
+                    class="flex shrink-0 items-center gap-1.5 text-[12px] text-muted-foreground tabular-nums"
+                    data-testid="catalog-workflow-target-progress"
+                  >
+                    <LoaderCircle
+                      :size="13"
+                      class="animate-spin [animation-duration:900ms] motion-reduce:animate-none"
+                      aria-hidden="true"
+                    />
+                    {{ updatingLabel(panelUpdate.progress) }}
+                  </span>
+                  <span
+                    v-else-if="shown && choiceSize(shown)"
                     class="text-[12px] text-muted-foreground tabular-nums"
                   >
                     {{ choiceSize(shown) }}
@@ -717,9 +728,9 @@ onMounted(async () => {
                 :key="choice.key"
                 class="h-auto items-center gap-2.5 py-1.5"
                 :class="choice.key === selected?.key && 'bg-muted data-highlighted:bg-muted'"
-                :disabled="choice.disabled && !canUpdate(choice)"
+                :disabled="choice.disabled && !canUpdate(choice) && !canStop(choice)"
                 :data-testid="`catalog-workflow-target-${choice.key}`"
-                @select="canUpdate(choice) ? updateBuild(choice) : (pickedKey = choice.key)"
+                @select="selectChoice(choice)"
               >
                 <component
                   :is="choice.where === 'cloud' ? Cloud : Laptop"
@@ -740,7 +751,16 @@ onMounted(async () => {
                   {{ choiceSize(choice) }}
                 </span>
                 <Button
-                  v-if="canUpdate(choice)"
+                  v-if="canStop(choice)"
+                  as="span"
+                  variant="secondary"
+                  size="sm"
+                  :data-testid="`catalog-workflow-stop-${choice.build.id}`"
+                >
+                  {{ t('workflowLaunch.update.stop') }}
+                </Button>
+                <Button
+                  v-else-if="canUpdate(choice)"
                   as="span"
                   variant="secondary"
                   size="sm"
@@ -930,29 +950,6 @@ onMounted(async () => {
           >
             {{ error }}
           </p>
-          <div
-            v-else-if="panelUpdate"
-            role="status"
-            class="flex items-center gap-2"
-            data-testid="catalog-workflow-update-status"
-          >
-            <span class="flex min-w-0 flex-1 gap-1 text-[12px]/4 text-muted-foreground">
-              <TruncatedText class="min-w-0" :text="panelUpdateName" />
-              <span v-if="panelUpdatePercent" class="shrink-0 tabular-nums">{{
-                panelUpdatePercent
-              }}</span>
-            </span>
-            <Button
-              v-if="panelUpdate.progress.cancellable"
-              variant="secondary"
-              size="sm"
-              :disabled="panelUpdate.progress.cancelling"
-              data-testid="catalog-workflow-update-stop"
-              @click="stopUpdate"
-            >
-              {{ t('workflowLaunch.update.stop') }}
-            </Button>
-          </div>
           <p
             v-else-if="note"
             class="m-0 text-[12px]/[17px] text-muted-foreground"
