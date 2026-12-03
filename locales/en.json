@@ -852,7 +852,7 @@
     "noGpuDetected": "No supported GPU detected",
     "unsupportedHardwareTitle": "Unsupported hardware",
     "nvidiaDriverWarningTitle": "Update NVIDIA driver",
-    "nvidiaDriverWarning": "Your NVIDIA driver ({driverVersion}) may be too old for the bundled PyTorch. Recommended minimum: {minimumVersion}. Please consider updating your NVIDIA drivers if you run into issues.",
+    "nvidiaDriverWarning": "Your NVIDIA driver ({driverVersion}) may be too old for GPU acceleration. Recommended minimum: {minimumVersion}. Please consider updating your NVIDIA drivers if you run into issues.",
     "nvidiaDriverContinue": "Continue anyway",
     "noOptions": "No options available",
     "latestStable": "Latest stable",
@@ -913,7 +913,9 @@
     "publicBuildsMeta": "Public builds",
     "saveChanges": "Save changes",
     "discardChanges": "Discard",
-    "requiredSpace": "Needs about {size}"
+    "requiredSpace": "Needs about {size}",
+    "oldNvidiaDriverCpu": "Your NVIDIA driver ({driverVersion}) is too old for GPU acceleration, so the CPU build is recommended. Update the driver to {minimumVersion} or newer to use the GPU.",
+    "legacyGpuCpu": "{model} isn't supported for GPU acceleration, so the CPU build is recommended."
   },
   "templateQuit": {
     "title": "Template models are still downloading",
@@ -1735,7 +1737,9 @@
     "snapshotDiffNodes": "Custom nodes:",
     "snapshotDiffPackages": "Pip packages:",
     "snapshotDiffNoChanges": "No differences. Environment matches this snapshot.",
-    "snapshotNoFile": "No snapshot file specified."
+    "snapshotNoFile": "No snapshot file specified.",
+    "setupTorchForDriver": "Installing PyTorch {version} for your NVIDIA driver…",
+    "setupTorchForDriverFailed": "Couldn't install a PyTorch your NVIDIA driver can run ({message}). Check your internet connection and try installing again, or update your NVIDIA driver."
   },
   "snapshots": {
     "emptyBody": "Snapshots are captured automatically when ComfyUI starts.",
