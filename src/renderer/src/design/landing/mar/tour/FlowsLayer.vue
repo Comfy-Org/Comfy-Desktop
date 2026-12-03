@@ -1,7 +1,5 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { can } from '../../milestones'
-import { tuner } from '../uiTuner'
 import { inspect, isTyping } from '../inspect/inspectState'
 import type { Box } from '../inspect/placement'
 import { badgeSpots, grow, placeCoach, type CoachSide } from './panelPlace'
@@ -12,7 +10,6 @@ import FlowsIndex from './FlowsIndex.vue'
 import FlowsBar from './FlowsBar.vue'
 import FlowsSteps from './FlowsSteps.vue'
 import FlowsCoach, { type CalloutSeen } from './FlowsCoach.vue'
-import FlowsHint from './FlowsHint.vue'
 import FlowsCard from './FlowsCard.vue'
 import FlowsOverview from '../flowsOverview/FlowsOverview.vue'
 import { overview } from '../flowsOverview/overviewState'
@@ -26,7 +23,6 @@ import {
   currentStep,
   currentTrack,
   exitTour,
-  flowsHint,
   markDirty,
   move,
   prime,
@@ -79,15 +75,6 @@ const primary = computed(() =>
 )
 const away = ref(false)
 const targetLabel = ref('')
-const showHint = computed(
-  () =>
-    can.value.design &&
-    !flowsHint.seen &&
-    !tourOn.value &&
-    !overview.open &&
-    !inspect.on &&
-    !tuner.open
-)
 const coachHint = computed(() => hintFor.value !== '' && hintFor.value === currentKey.value)
 
 const toBox = (r: DOMRect): Box => ({ left: r.left, top: r.top, width: r.width, height: r.height })
@@ -480,7 +467,6 @@ const isEdge = computed(() => currentTrack.value?.group === 'edge')
       <FlowsIndex v-if="tour.index && !card.kind" />
       <FlowsCard v-if="card.kind" />
       <FlowsOverview v-if="overview.open && !tourOn" />
-      <FlowsHint v-if="showHint" @dismiss="flowsHint.seen = true" />
     </div>
   </Teleport>
 </template>
