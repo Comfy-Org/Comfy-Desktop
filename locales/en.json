@@ -352,7 +352,7 @@
       "models": "{count} model | {count} models",
       "inputs": "{count} input file | {count} input files",
       "state": {
-        "installed": "Installed",
+        "installed": "All files downloaded",
         "downloads": "Needs download",
         "cloud": "On Comfy Cloud"
       },

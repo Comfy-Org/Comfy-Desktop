@@ -21,6 +21,7 @@ import MenuRadioItem from '@comfyorg/design-system/menu/MenuRadioItem'
 import Skeleton from '@comfyorg/design-system/skeleton/Skeleton'
 import DesktopDialogSurface from '../components/ui/DesktopDialogSurface.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
+import Tooltip from '../components/ui/Tooltip.vue'
 import type { LocalBuildVersions } from '../../../shared/catalogWorkflowCompatibility'
 import { productLink } from '../../../shared/productLink'
 import { useDialogs } from '../composables/useDialogs'
@@ -695,16 +696,24 @@ onMounted(async () => {
                   data-testid="workflow-needs-retry"
                   >{{ t('workflowLaunch.needs.retry') }}</span
                 >
-                <span
-                  v-if="needsState"
-                  class="text-[12px]"
-                  :class="
-                    needsState === 'installed' ? 'text-[rgb(89_211_140)]' : 'text-muted-foreground'
-                  "
-                  data-testid="workflow-needs-state"
-                >
-                  {{ t(`workflowLaunch.needs.state.${needsState}`) }}
-                </span>
+                <Tooltip v-if="needsState" :text="t(`workflowLaunch.needs.state.${needsState}`)">
+                  <span class="grid size-5 place-items-center" data-testid="workflow-needs-state">
+                    <CircleCheck
+                      v-if="needsState === 'installed'"
+                      :size="15"
+                      class="text-[rgb(89_211_140)]"
+                      aria-hidden="true"
+                    />
+                    <Download
+                      v-else-if="needsState === 'downloads'"
+                      :size="15"
+                      class="text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    <Cloud v-else :size="15" class="text-muted-foreground" aria-hidden="true" />
+                    <span class="sr-only">{{ t(`workflowLaunch.needs.state.${needsState}`) }}</span>
+                  </span>
+                </Tooltip>
                 <ChevronDown
                   v-if="needsFiles"
                   :size="14"
