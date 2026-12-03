@@ -10,9 +10,9 @@ DS's Motion page (`ds/motion.ts`).
 - **No lines.** No borders, strokes or dividers to separate things. Space
   and a fill do it. Exceptions: the title bar divider, the line above a
   modal footer, the divider between rows of one list card, and the
-  Milestone 13 sidebar's hairline over the Builds group: 1px, the
-  foreground at 8%, inset to the rows' 12px padding, centred in main's
-  18px gap.
+  line that stands for the My work caption on the collapsed sidebar
+  (and over Builds in M1 and M2): 1px, the foreground at 8%, inset to
+  the rows' 12px padding.
 - **Panels a step lighter.** A panel beside content (a sidebar, the asset
   view's details) is a fill a step lighter than what's behind it:
   `color-mix(in oklch, var(--color-base-foreground) 6%, var(--color-content-background))`,
@@ -173,36 +173,42 @@ DS's Motion page (`ds/motion.ts`).
   and gives its reason on hover.
 - **One submenu open at a time** (controlled `DropdownMenuSub`, see
   `graph/AssetFilterMenu.vue`).
-- **No filter chips** for now (Explore, Assets): the Filter menu and its
+- **No filter chips** (Workflows, Apps, Assets): the Filters menu and its
   badge say what's on; Clear filters (⌘⌫) is the menu's last line.
 - **A menu of groups is rows with values** (Assets' Layout menu): the
   uppercase group name on the left, what's picked on the right (All, or
   the names), a chevron opening its list, one level, one open at a time.
-  Explore's Filter (Use case, Model, Runs on) and Layout (Size, Sort by)
-  follow it. A lone group (Type) just lists its choices. Each choice
+  The Workflows page's Filters (Model, Tasks, Collection) and Layout
+  (Size, Sort by) follow it. A lone group (Type) just lists its choices. Each choice
   shows how many it would leave; a choice that leaves none is left out.
 - **Tabs stay.** Type tabs (All, Images, Videos, 3D, Audio) always show,
   empty or not, so the bar never shifts. An empty one says what lands there
   ("No 3D files yet"), never "Nothing matches", which is only for a search
   or a filter.
-- **Home's Apps | Workflows tabs are the design system's tabs** (MarSeg),
-  centred over the arc, from Milestone 3 (Milestone 2 is apps only, no
-  tabs). Each tab's See all opens Explore on that tab. The front card's
-  badge says what it makes (Image, Video, 3D, Audio), never App or
-  Workflow.
+- **Home is rows from M3:** a Workflows row, then an Apps row, each a
+  full-width strip with its uppercase label and See all › (it opens that
+  page), then Builds. M4 adds a compact Recently used above them (short
+  times, 12m or 1d, so the build name fits). M1 and M2 keep the apps arc.
 - **Arc cards show only their title** (two lines at most). Pointing at the
   front card fades a white arrow on a translucent grey rounded square (9px) into its top
   right corner; nothing
   moves or gets cut (Comfy-Desktop#2060).
-- **Builds are tiles from Milestone 2**, the same card as Home's builds:
-  the machine in the build's hue, the state on top, name, version, the
-  action and ⋯ on the right (Comfy-Desktop#2025). The action is Start or
-  Open only (Open when running, starting, errored, Cloud or Remote); Update
-  and Migrate are buttons before it; Stop lives in ⋯; problems are red text
-  in the state line.
-- **Templates, not Workflows,** for the Hub's catalog in Explore. Home's
-  tab says Workflows (Apps | Workflows). Workflows are otherwise the
-  person's own (Recent workflows, the Workflows library).
+- **Builds are cards from M2**, the same card on Home and on the Builds
+  page, as production has them: the machine in the build's hue, the state
+  on top, the name, one line (Comfy-Desktop#2025, #2163). No buttons; ⋯ and
+  right-click hold the rest; problems are red text in the state line. New
+  build is a tile of the same size on Home's row while there is room, and
+  a + in the row's header; the Builds page has New build in its header.
+- **Names: Workflows, Workflow templates, My workflows.** The catalog page
+  and its sidebar row are Workflows; Create's row and ComfyUI's dialog say
+  Workflow templates; the person's own are My workflows (M4). Whether the
+  catalog becomes Templates is open (DECISIONS.md); the prototype and the
+  design system read the name from one place, `catalogName` in
+  `shell/sidebarSections.ts`.
+- **Workflow cards** (the Workflows page, ComfyUI's Templates dialog): the
+  name, then one line, what it makes and the model ("Video · Wan 2.2"),
+  and the download size on the right for a local one. Readiness is never
+  on a card: it lives in Workflow details.
 - **Tools come with content.** Search, sort, filters, view tabs and actions
   that need content (Export All) show as soon as the page has one item
   anywhere, in any tab, and stay while it does:
@@ -240,7 +246,7 @@ DS's Motion page (`ds/motion.ts`).
 - **Premium is a gold crown.** An app or template that costs credits gets
   ComfyUI's crown, icon only, in a 28px glass square at the top left of its
   picture (a corner no other control uses), in the credits gold
-  (`--upgrade`, #e9c422). Hover is the usual one-line tooltip, "Premium app, runs with credits".
+  (`--upgrade`, #e9c422). Hover is the usual one-line tooltip, "Premium, runs with credits".
   Free ones get nothing.
 - **Badges explain on hover, no ? inside.** A badge (Downloads, Shared,
   Build) is the tooltip trigger itself, on hover and keyboard focus. The ?
@@ -261,8 +267,8 @@ DS's Motion page (`ds/motion.ts`).
   the person changes size.
 - **All apps opens on Rhythm** (Firefly's Quick actions): a row of big
   squares, then a row of one more, smaller, and again (3 then 4 at the
-  default size). The name sits on the picture, bottom left; nothing in
-  the corners at rest (no crown, no play mark). On hover the picture grows
+  default size). The name sits on the picture, bottom left; at rest only
+  the premium crown sits in a corner (top left), no play mark. On hover the picture grows
   4% and turns into what the app made (a clip plays), the name rises and
   its one line fades in, and Home's corner arrow fades in at the top right. Grid, in Layout, is the same
   square tile, every one the size of the small row.
@@ -294,15 +300,29 @@ DS's Motion page (`ds/motion.ts`).
   ones that change).
 - Respect `prefers-reduced-motion` on every transition.
 
-- **Title bar is tabs** (default): Home as an icon, then the build it
-  runs on (a filled pill; picking a build there switches it, never opens
-  a tab), a short divider, then one tab per open
-  workflow and app, so an open workflow stays in view on Home. The one
-  divider allowed by No lines. Pablo's
-  breadcrumb is one pick away (Prototype menu › Title bar).
-- **A tab is named after its workflow**, never its build (the pill says
-  where it runs). A new one is "Untitled workflow", numbered from the
-  second ("Untitled workflow 2").
+## Title bar, sidebar, search
+
+- **Title bar is tabs:** Home as an icon (hidden while Home is in front),
+  then one tab per open workflow, the New tab and each open app. The
+  icon on a tab says where it runs and carries its state (download ring,
+  starting, didn't start, ready). Production writes Home as text; the
+  prototype draws the icon.
+- **A tab is named after its workflow**, never its build. A new one is
+  "Untitled workflow", numbered from the second ("Untitled workflow 2").
+- **A build window names its build** next to Home, muted, with its Cloud
+  or laptop icon: text, not a control (Comfy-Desktop#2509).
+- **Sidebar (M3):** Home, Workflows, Apps, then the My work caption with
+  Assets and Builds; Builds keeps its list of builds (Comfy-Desktop#2532).
+  M4 adds My workflows first in My work. Credits and the workspace at the
+  foot. Collapsed, the caption becomes a thin line so no icon moves.
+- **Search (Home and Create):** results as you type, after a short pause;
+  the first is highlighted, so Enter opens it. The list ends in a footer:
+  See all results on the left, Ask the agent on the right. Never empty:
+  with no match, Ask the agent, a blank canvas and Browse all templates.
+  A focused, empty field offers recent searches.
+- **Create is a New tab, for every user:** "What do you want to make?",
+  the search, and "or start with a blank canvas" as a quiet link under it
+  (Esc does the same), never a card or a button.
 
 ## Links
 

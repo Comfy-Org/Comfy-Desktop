@@ -213,12 +213,16 @@ Each problem is stated once, with one way out.
 
 ## Milestones 13 and 14 split (2026-12-01)
 
+Superseded by M3 after the Dec 1 review, below.
+
 Recent tweaks mixed two product versions. Each now has its own milestone, and the Sidebar and Recently used tweaks are gone (old `sidebar=` and `recents=` links still open).
 
 - **Milestone 13** (`m=8.5`, the default): the sidebar is Home, Workflows, Apps, Assets, then Builds with its builds. Workflows and Apps are the template catalogs, Explore's two tabs split into two pages. Nothing of the person's own: no Recents on Home or in Create, no "Your workflows" in search, no workflows library. Links that opened Explore open Workflows or Apps.
 - **Milestone 14** (`m=8.6`): the sidebar is Home, Explore (templates and apps together), then Library: Workflows (the person's own), Assets, Builds. Recents are back on Home, in Create and in search; their See all opens Library › Workflows. Everything else as Milestone 13.
 
 ## Versions M1, M2, M3 (2026-12-01)
+
+The sidebar and Explore notes here are superseded by M3 after the Dec 1 review, below.
 
 - **Renamed to M1/M2/M3 (2026-12-01)** to match the Linear roadmap and release tags (Linear project "DESK: Desktop as a Platform": Milestone 1 Nov 20, Milestone 2 Nov 30, Milestone 3 Dec 7, Milestone 4 Dec 14; tags v1.2.0 Nov 20, v1.2.3 Nov 30). Labels only: every `m=` value stays, so old links open the same version. The picker reads **M1 · v1.2.0 (Nov 20)** (`m=8.3`), **M2 · v1.2.3 (Nov 30)** (`m=8.4`), **M3 · Next (Dec 7)** (`m=8.6`, still the default) and Future vision (`m=10`). Under Other versions the numbered entries read Old 5 to Old 11 (the "(Milestone N)" suffixes are gone), and M13 (draft) is **Draft · templates-only Workflows/Apps** (`m=8.5`). Code flags keep their names (`can.v1`, `can.release`).
 - Mapping for the notes below and older ones: V1 → M1, V2 → M2, V3 → M3; M13 (draft) → Draft; 5 to 11 → Old 5 to Old 11.
@@ -243,3 +247,47 @@ V3 only. Playground › Home sections (on V3's Home) lists what V3's Home shows 
 - A tweak only shows in the Playground where it changes the version and page on screen. On Home: Home sections and Recents cover in V3 only; Home tour in V1, V2, V3; Explore (`exploreRows`) only in M13, default the switch; Apps and templates (`arcMix`) only in M13 and Milestones 6 to 12. V3's Workflows and Apps are always two sliders.
 
 - **Default version (2026-12-01):** V3 · Next, now M3 · Next (Dec 7) (`m=8.6`), is the default when a link has no version.
+
+## M3 after the Dec 1 review (2026-12-03)
+
+What the prototype, the design system and UI-RULES.md now say. Where an
+earlier note here disagrees, this one stands.
+
+- **Versions:** M1 · First launch (v1.2.0, `m=8.3`), M2 · Production
+  (v1.2.3, `m=8.4`), M3 · Latest (`m=8.6`, the default), M4 · Recents
+  (`m=8.7`: M3 plus the person's own workflows). Future vision (`m=10`)
+  stays in the prototype only; the design system covers M1 to M4.
+- **Sidebar:** Home, Workflows, Apps, then My work with Assets and Builds,
+  Builds keeping its list of builds (team decision in #epd-desktop, option
+  B; Comfy-Desktop#2532). M4 adds My workflows to My work. Collapsed, the
+  caption is a thin line. No Settings at the foot by default. Explore and
+  Library are gone; Library and Templates on top stay as Inspect options.
+- **Home:** a Workflows row, then an Apps row, each with See all, then
+  Builds. Recently used (compact) is M4.
+- **Workflows page:** one Filters menu like Apps and Assets; cards carry
+  the premium crown and a "Video · model" line, and the download size for
+  local ones (Comfy-Desktop#2511).
+- **Workflow details:** paused downloads, a muted signed-out line, one
+  offline line. The same panel is used by ComfyUI's Templates dialog.
+- **Title bar:** a build window names its build next to Home with its
+  Cloud or laptop icon (Comfy-Desktop#2509, in review). The version pill
+  is a prototype control.
+- **Search:** results as you type, Enter picks the first, a footer with
+  See all results on the left and Ask the agent on the right.
+- **Create:** a New tab for every user; blank canvas is a link under the
+  search; recent searches drop down from the empty field.
+- **Builds:** cards as in production, New build + in the header, the
+  build menu exactly as wide as the Open split button.
+- **Names:** Workflow templates (Create, ComfyUI's dialog), My workflows
+  (the person's own, M4).
+- **Inspect:** the first-time "Tap Inspect" hint is removed.
+
+### Open
+
+| Question                                                                            | Where it stands                                                                                                                      |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Rename the Workflows catalog to Templates?                                          | Open. The prototype and the design system read the name from `catalogName` (`shell/sidebarSections.ts`), so it changes in one place. |
+| Page titles "My builds" and "My assets" under a sidebar that says Builds and Assets | Open, asked of Mar.                                                                                                                  |
+| Recently used on Home, Recents in Create, My workflows                              | M4 only, still open.                                                                                                                 |
+| Home tab: production writes "Home", the prototype draws an icon                     | Noted; the prototype is not changed.                                                                                                 |
+| Key hints (`kbd`)                                                                   | About ten local styles; not one design-system part yet.                                                                              |
