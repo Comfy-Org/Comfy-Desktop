@@ -6,6 +6,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import '../assets/main.css'
 import HomeView from './HomeView.vue'
 import type { Installation } from '../types/ipc'
+import { SECTION_TITLE_CLASS } from '../lib/sectionTitle'
 
 vi.mock('../../../shared/catalogWorkflows', () => ({ catalogWorkflowsEnabled: () => true }))
 
@@ -221,11 +222,11 @@ describe('New build next to All builds', () => {
     wrapper.unmount()
   })
 
-  it('shows the Builds title in the secondary text color, brighter than a plain section label', async () => {
+  it('shows the Builds title in the same gray as a plain section title', async () => {
     const wrapper = await homeAt(NORMAL_WINDOW_PAGE_WIDTH, FULL_ROW)
     const title = host.querySelector<HTMLElement>('[data-testid="home-all-builds"]')!
     const probe = document.createElement('span')
-    probe.className = 'text-muted-foreground'
+    probe.className = SECTION_TITLE_CLASS
     host.appendChild(probe)
 
     expect(getComputedStyle(title).color).toBe(getComputedStyle(probe).color)

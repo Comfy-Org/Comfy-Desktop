@@ -35,7 +35,8 @@ type WorkflowState = 'idle' | 'loading' | 'ready' | 'empty' | 'unavailable'
 const HOME_BUILD_LIMIT = 3
 const BRIGHTEN_ON_HOVER_CLASS =
   'text-muted-foreground hover:bg-transparent hover:text-foreground focus-visible:text-foreground'
-const BUILDS_TITLE_LINK_CLASS = '-my-1 h-8 gap-1'
+const BUILDS_TITLE_LINK_CLASS =
+  '-my-1 h-8 gap-1 hover:bg-transparent hover:text-foreground focus-visible:text-foreground'
 const ROW_HEADER_CLASS = 'mb-2.5 flex h-6 items-center justify-between gap-3'
 const SEE_ALL_CLASS =
   '-my-1 -mr-1.5 h-8 shrink-0 gap-1 rounded-lg pr-1.5 pl-2.5 text-xs font-normal text-subtle-foreground hover:bg-transparent hover:text-muted-foreground focus-visible:text-muted-foreground'
@@ -311,7 +312,7 @@ onMounted(() => {
               type="button"
               variant="muted-textonly"
               size="unset"
-              :class="[SECTION_TITLE_CLASS, BUILDS_TITLE_LINK_CLASS, BRIGHTEN_ON_HOVER_CLASS]"
+              :class="[SECTION_TITLE_CLASS, BUILDS_TITLE_LINK_CLASS]"
               data-testid="home-all-builds"
               @click="emit('show-builds')"
             >
