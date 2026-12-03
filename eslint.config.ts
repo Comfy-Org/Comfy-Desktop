@@ -9,6 +9,7 @@ import vueParser from 'vue-eslint-parser'
 
 import noComments from './scripts/eslint/no-comments'
 import noNewVueStyleBlocks from './scripts/eslint/no-new-vue-style-blocks'
+import noTypedTypeSizes from './scripts/eslint/no-typed-type-sizes'
 import productLinkUtm from './scripts/eslint/product-link-utm'
 
 const extraFileExtensions = ['.vue']
@@ -22,6 +23,7 @@ const desktop = {
   rules: {
     'no-comments': noComments,
     'no-new-vue-style-blocks': noNewVueStyleBlocks,
+    'no-typed-type-sizes': noTypedTypeSizes,
     'product-link-utm': productLinkUtm
   }
 }
@@ -109,6 +111,11 @@ export default defineConfig([
     files: ['./src/**/*.{ts,vue}'],
     ignores: ['./src/**/*.test.ts', './src/**/tests/**', './src/renderer/src/preview/fixtures.ts'],
     rules: { 'desktop/product-link-utm': 'error' }
+  },
+  {
+    files: ['./src/**/*.{ts,vue}'],
+    ignores: ['./src/**/*.test.ts', './src/**/tests/**', './src/**/*.d.ts'],
+    rules: { 'desktop/no-typed-type-sizes': 'error' }
   },
   {
     files: publishedApiSpecs,

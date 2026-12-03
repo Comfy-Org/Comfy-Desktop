@@ -83,3 +83,30 @@ Run the focused tests with:
 ```sh
 pnpm exec vitest run scripts/eslint/product-link-utm.test.ts
 ```
+
+# Theme type tokens
+
+The local ESLint rule `desktop/no-typed-type-sizes` rejects typed-in font sizes
+and line heights in `src`: arbitrary classes such as `text-[13px]`,
+`text-xs/[18px]` and `leading-[1.4]`, and `font-size` or `line-height` with a
+number in CSS strings. Use a type token from the theme in
+`src/renderer/src/assets/design-system-theme.css`, such as `text-ui`, or a
+Tailwind step such as `text-sm`. Variables (`text-[length:var(--x)]`,
+`font-size: var(--x)`) and keywords (`leading-[inherit]`) pass.
+
+`typed-type-sizes-baseline.json` freezes how many typed-in sizes each file had
+when the rule arrived. A file may keep that many and fails on one more. When a
+change removes some, lower the file's number, or drop the file at zero: the
+tests fail while a number is higher than what the file has, so a removed size
+cannot quietly come back.
+
+Design-system components merge the classes passed to them, and their merge
+does not know theme type tokens yet: `text-ui` on a design-system `Button`
+replaces the button's text color. Until the design system learns them, keep the
+existing size on those components and do not add new ones without asking.
+
+Run the focused tests with:
+
+```sh
+pnpm exec vitest run scripts/eslint/no-typed-type-sizes.test.ts
+```
