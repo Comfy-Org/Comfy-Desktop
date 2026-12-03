@@ -304,12 +304,24 @@ async function loadNeeds(): Promise<void> {
   if (request === needsRequest) needs.value = loaded
 }
 
-async function loadVersions({ keepOnError = false } = {}): Promise<void> {
+let newestVersionsRead: Promise<boolean> = Promise.resolve(true)
+
+function loadVersions({ keepOnError = false } = {}): Promise<boolean> {
   const request = ++versionsRequest
-  const loaded = await window.api.catalogLocalBuildVersions().catch(() => null)
-  if (request !== versionsRequest) return
-  if (loaded) versions.value = loaded
-  else if (!keepOnError) versions.value = {}
+  newestVersionsRead = window.api
+    .catalogLocalBuildVersions()
+    .catch(() => null)
+    .then((loaded) => {
+      if (request !== versionsRequest) return false
+      if (loaded) versions.value = loaded
+      else if (!keepOnError) versions.value = {}
+      return true
+    })
+  return newestVersionsRead
+}
+
+async function untilVersionsSettle(read: Promise<boolean>): Promise<void> {
+  while (!(await read)) read = newestVersionsRead
 }
 
 function loadBuildDetails(): void {
@@ -409,7 +421,7 @@ async function settleUpdate(id: string): Promise<void> {
     return
   }
   const workspaceAtRead = props.workspaceId
-  await loadVersions({ keepOnError: true })
+  await untilVersionsSettle(loadVersions({ keepOnError: true }))
   if (props.workspaceId !== workspaceAtRead) return
   const updated = choices.value.find((choice) => choice.key === `local:${id}`)
   if (!updated || updated.disabled) {

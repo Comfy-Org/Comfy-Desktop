@@ -675,6 +675,36 @@ describe('opening a catalog workflow', () => {
     expect(dialog.find('[data-testid="catalog-workflow-error"]').exists()).toBe(false)
   })
 
+  it('waits for the newest version read before judging a finished update', async () => {
+    const update = updateThatWaits()
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2'), LAB])
+    let finishOtherUpdate: (result: ActionResult) => void = () => {}
+    useProgressStore().startOperation({
+      installationId: 'lab',
+      title: 'Update',
+      opKind: 'update',
+      apiCall: () => new Promise<ActionResult>((resolve) => (finishOtherUpdate = resolve))
+    })
+    await flushPromises()
+    let answerFirstRead: (versions: Record<string, string | null>) => void = () => {}
+    let answerNewestRead: (versions: Record<string, string | null>) => void = () => {}
+    catalogLocalBuildVersions
+      .mockReturnValueOnce(new Promise((resolve) => (answerFirstRead = resolve)))
+      .mockReturnValueOnce(new Promise((resolve) => (answerNewestRead = resolve)))
+
+    update.finish({ ok: true })
+    await flushPromises()
+    finishOtherUpdate({ ok: true })
+    await flushPromises()
+    answerFirstRead({ lab: '0.16.0', old: '0.16.2' })
+    await flushPromises()
+    answerNewestRead({ lab: '0.16.0', old: '0.16.2' })
+    await flushPromises()
+
+    expect(dialog.find('[data-testid="catalog-workflow-error"]').exists()).toBe(false)
+    expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Old')
+  })
+
   it('opens the picker on the picked target, not on the first build that can update', async () => {
     const dialog = await mountInPanel([withUpdate({ ...OLD, lastLaunchedAt: 9 }, 'v0.16.2'), LAB])
     await openPicker(dialog)
