@@ -532,6 +532,34 @@ describe('opening a catalog workflow', () => {
     expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain('Open')
   })
 
+  it('keeps the progress and Stop in view when build names are long', async () => {
+    updateThatWaits()
+    const longName = (name: string) => `${name} with a very long name that cannot fit on one line`
+    const dialog = await startUpdate([
+      withUpdate({ ...OLD, name: longName('Old') }, 'v0.16.2'),
+      { ...LAB, name: longName('Video Lab') }
+    ])
+    useProgressStore().operations.get('old')!.flatPercent = 42
+    await flushPromises()
+
+    const fitsInside = (inner: Element, outer: Element) => {
+      const a = inner.getBoundingClientRect()
+      const b = outer.getBoundingClientRect()
+      return a.width > 0 && a.left >= b.left && a.right <= b.right
+    }
+    const target = dialog.get('[data-testid="catalog-workflow-target"]').element
+    const progress = dialog.get('[data-testid="catalog-workflow-target-progress"]').element
+    expect(progress.textContent?.trim()).toBe('Updating · 42%')
+    expect(progress.scrollWidth).toBeLessThanOrEqual(progress.clientWidth)
+    expect(fitsInside(progress, target)).toBe(true)
+    expect(target.scrollWidth).toBeLessThanOrEqual(target.clientWidth)
+
+    await openPicker(dialog)
+    const row = onPage('catalog-workflow-target-local:old')
+    expect(fitsInside(onPage('catalog-workflow-stop-old'), row)).toBe(true)
+    expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
+  })
+
   it('stops the update from the updating build in the picker, after asking', async () => {
     updateThatWaits()
     const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2'), LAB])
