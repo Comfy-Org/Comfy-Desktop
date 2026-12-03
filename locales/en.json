@@ -369,10 +369,12 @@
       "partner": "Partner API on Comfy Cloud",
       "checking": "Checking files…",
       "none": "Nothing to download",
-      "models": "{count} model | {count} models",
-      "inputs": "{count} input file | {count} input files",
+      "title": {
+        "models": "Models",
+        "files": "Files"
+      },
       "state": {
-        "installed": "All files downloaded",
+        "installed": "Downloaded",
         "downloads": "Needs download",
         "cloud": "On Comfy Cloud"
       },

@@ -160,103 +160,6 @@ afterEach(() => {
 })
 
 describe('opening a catalog workflow', () => {
-  it('closes a status tooltip opened by hover alone on the first Escape, and the dialog only on the next', async () => {
-    const dialog = mount(CatalogWorkflowDialog, {
-      props: { workflow: WORKFLOW, installations: [LAB, CLOUD], workspaceId: 'selected-workspace' },
-      attachTo: document.body
-    })
-    await flushPromises()
-
-    await userEvent.hover(onPage('workflow-needs-state'))
-    await expect
-      .poll(() => document.querySelector('.tooltip-bubble')?.textContent?.trim())
-      .toBe('All files downloaded')
-    expect(onPage('workflow-needs')).not.toBe(document.activeElement)
-
-    await userEvent.keyboard('{Escape}')
-
-    await expect.poll(() => document.querySelector('.tooltip-bubble')).toBe(null)
-    expect(dialog.emitted('close')).toBeUndefined()
-
-    await userEvent.hover(onPage('workflow-needs-state'), { position: { x: 2, y: 2 } })
-    await new Promise((resolve) => setTimeout(resolve, 300))
-    expect(document.querySelector('.tooltip-bubble')).toBe(null)
-
-    await userEvent.keyboard('{Escape}')
-
-    expect(dialog.emitted('close')).toHaveLength(1)
-    dialog.unmount()
-  })
-
-  it('closes a hovered status tooltip on Escape while the header has keyboard focus, and the dialog only on the next Escape', async () => {
-    const dialog = mount(CatalogWorkflowDialog, {
-      props: { workflow: WORKFLOW, installations: [LAB, CLOUD], workspaceId: 'selected-workspace' },
-      attachTo: document.body
-    })
-    await flushPromises()
-    const header = onPage('workflow-needs')
-
-    await userEvent.keyboard('{Shift}')
-    header.focus()
-    await userEvent.hover(onPage('workflow-needs-state'))
-    await expect
-      .poll(() => document.querySelector('.tooltip-bubble')?.textContent?.trim())
-      .toBe('All files downloaded')
-
-    await userEvent.keyboard('{Escape}')
-
-    await expect.poll(() => document.querySelector('.tooltip-bubble')).toBe(null)
-    expect(dialog.emitted('close')).toBeUndefined()
-
-    await userEvent.keyboard('{Escape}')
-
-    expect(dialog.emitted('close')).toHaveLength(1)
-    dialog.unmount()
-  })
-
-  it('closes the status tooltip on the first Escape and the dialog only on the second', async () => {
-    const dialog = mount(CatalogWorkflowDialog, {
-      props: { workflow: WORKFLOW, installations: [LAB, CLOUD], workspaceId: 'selected-workspace' },
-      attachTo: document.body
-    })
-    await flushPromises()
-    const header = onPage('workflow-needs')
-
-    await userEvent.keyboard('{Shift}')
-    header.focus()
-    await expect
-      .poll(() => document.querySelector('.tooltip-bubble')?.textContent?.trim())
-      .toBe('All files downloaded')
-
-    await userEvent.keyboard('{Escape}')
-
-    await expect.poll(() => document.querySelector('.tooltip-bubble')).toBe(null)
-    expect(dialog.emitted('close')).toBeUndefined()
-    expect(document.activeElement).toBe(header)
-
-    await userEvent.keyboard('{Escape}')
-
-    expect(dialog.emitted('close')).toHaveLength(1)
-    dialog.unmount()
-  })
-
-  it('says All files downloaded when the header gets keyboard focus, not only on hover', async () => {
-    const dialog = await mountDialog([LAB, CLOUD])
-    const header = dialog.get<HTMLButtonElement>('[data-testid="workflow-needs"]').element
-    expect(document.querySelector('.tooltip-bubble')).toBe(null)
-
-    await userEvent.keyboard('{Shift}')
-    header.focus()
-
-    await expect
-      .poll(() => document.querySelector('.tooltip-bubble')?.textContent?.trim())
-      .toBe('All files downloaded')
-
-    header.blur()
-
-    await expect.poll(() => document.querySelector('.tooltip-bubble')).toBe(null)
-  })
-
   it('offers the build that already has every model and opens the workflow there', async () => {
     useSessionStore().runningInstances.set(LAB.id, {
       installationId: LAB.id,
@@ -269,8 +172,9 @@ describe('opening a catalog workflow', () => {
     expect(dialog.get('[data-testid="catalog-workflow-target-status"]').text()).toBe(
       'Running · every file here'
     )
-    expect(dialog.get('[data-testid="workflow-needs-summary"]').text()).toBe('2 models · 34.0 GB')
-    expect(dialog.get('[data-testid="workflow-needs-state"]').text()).toBe('All files downloaded')
+    expect(dialog.get('[data-testid="workflow-needs"] h3').text()).toBe('Models')
+    expect(dialog.get('[data-testid="workflow-needs-count"]').text()).toBe('2')
+    expect(dialog.get('[data-testid="workflow-needs-state"]').text()).toBe('Downloaded · 34.0 GB')
     expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).not.toContain('Video Lab')
     expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain('Open')
 
@@ -360,10 +264,9 @@ describe('opening a catalog workflow', () => {
     expect(dialog.get('[data-testid="catalog-workflow-target-status"]').text()).toBe(
       'Stopped · 2 files missing'
     )
-    expect(dialog.get('[data-testid="workflow-needs-summary"]').text()).toBe(
-      '2 models · 2 input files · 34.0 GB'
-    )
-    expect(dialog.get('[data-testid="workflow-needs-state"]').text()).toBe('Needs download')
+    expect(dialog.get('[data-testid="workflow-needs"] h3').text()).toBe('Files')
+    expect(dialog.get('[data-testid="workflow-needs-count"]').text()).toBe('4')
+    expect(dialog.get('[data-testid="workflow-needs-state"]').text()).toBe('Needs download · 2 MB')
     expect(dialog.find('[data-testid="catalog-workflow-note"]').exists()).toBe(false)
     expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain(
       'Download and open'
@@ -669,7 +572,7 @@ describe('when the page cannot say everything yet', () => {
     expect(action.attributes('disabled')).toBeDefined()
     await action.trigger('click')
     expect(launchCatalogWorkflow).not.toHaveBeenCalled()
-    await dialog.get('[data-testid="workflow-needs"]').trigger('click')
+    await dialog.get('[data-testid="workflow-needs-retry"]').trigger('click')
     await flushPromises()
 
     expect(
@@ -677,7 +580,8 @@ describe('when the page cannot say everything yet', () => {
     ).toBeUndefined()
 
     expect(catalogWorkflowNeeds).toHaveBeenCalledTimes(2)
-    expect(dialog.get('[data-testid="workflow-needs-summary"]').text()).toBe('2 models · 34.0 GB')
+    expect(dialog.find('[data-testid="workflow-needs-summary"]').exists()).toBe(false)
+    expect(dialog.get('[data-testid="workflow-needs-count"]').text()).toBe('2')
   })
 
   it('shows why the only build cannot open it, and offers Comfy Hub instead', async () => {
@@ -701,7 +605,8 @@ describe('when the page cannot say everything yet', () => {
     const dialog = await mountDialog([LAB, CLOUD], cloudOnlyOpenSource)
 
     expect(dialog.text()).not.toContain('partner model')
-    expect(dialog.get('[data-testid="workflow-needs-summary"]').text()).toBe('2 models · 34.0 GB')
+    expect(dialog.find('[data-testid="workflow-needs-summary"]').exists()).toBe(false)
+    expect(dialog.get('[data-testid="workflow-needs-count"]').text()).toBe('2')
   })
 
   it('lets a short description over several lines be read in full', async () => {
@@ -733,40 +638,21 @@ describe('the workflow page', () => {
     expect(details).toContain('Open source')
   })
 
-  it('opens the file list when the picked build lacks files, listing each with its size', async () => {
+  it('lists each file with its size when the picked build lacks files', async () => {
     const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
     await pickTarget(dialog, 'local:sandbox')
 
-    expect(dialog.get('[data-testid="workflow-needs"]').attributes('aria-expanded')).toBe('true')
     const list = dialog.get('[data-testid="workflow-needs-list"]').text()
     expect(list).toContain('ltx_fp8.safetensors')
     expect(list).toContain('33.7 GB')
   })
 
-  it('opens the file list even when the build has every file', async () => {
+  it('lists the files even when the build has every file', async () => {
     const dialog = await mountDialog([LAB, CLOUD])
 
-    expect(dialog.get('[data-testid="workflow-needs"]').attributes('aria-expanded')).toBe('true')
     expect(dialog.get('[data-testid="workflow-needs-list"]').text()).toContain(
       'ltx_fp8.safetensors'
     )
-  })
-
-  it('folds an open list when its header is clicked', async () => {
-    const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
-    await pickTarget(dialog, 'local:sandbox')
-
-    await dialog.get('[data-testid="workflow-needs"]').trigger('click')
-
-    expect(dialog.get('[data-testid="workflow-needs"]').attributes('aria-expanded')).toBe('false')
-    expect(dialog.find('[data-testid="workflow-needs-list"]').exists()).toBe(false)
-  })
-
-  it('claims no open or folded list when there is no list to show', async () => {
-    catalogWorkflowNeeds.mockResolvedValue({ ...NEEDS, models: [], missingByBuild: {} })
-    const dialog = await mountDialog([LAB, CLOUD])
-
-    expect(dialog.get('[data-testid="workflow-needs"]').attributes('aria-expanded')).toBeUndefined()
   })
 
   it('shows the first six files of a long list, then all of them on request', async () => {
