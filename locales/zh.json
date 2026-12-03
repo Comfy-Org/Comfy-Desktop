@@ -381,22 +381,25 @@
     },
     "action": {
       "logIn": "登录 Comfy Cloud",
-      "runOnCloud": "在 Comfy Cloud 上运行",
-      "downloadAndLaunch": "下载并启动",
-      "openIn": "在 {name} 中打开",
-      "launch": "启动 {name}"
+      "openInCloud": "在 Comfy Cloud 中打开",
+      "downloadAndOpen": "下载并打开",
+      "openWithoutFiles": "不下载直接打开",
+      "open": "打开"
     },
     "confirmDownload": {
       "titleModels": "下载 {count} 个模型？ | 下载 {count} 个模型？",
       "title": "下载 {size}？",
-      "body": "{name} 还缺少 {count} 个模型。下载一次后启动 {name}。 | {name} 还缺少 {count} 个模型。下载一次后启动 {name}。",
-      "confirm": "下载并启动"
+      "body": "{name} 还缺少 {count} 个模型。下载一次，工作流会在 {name} 中打开。 | {name} 还缺少 {count} 个模型。下载一次，工作流会在 {name} 中打开。",
+      "confirm": "下载并打开"
     },
     "note": {
       "freeCredits": "新账号可获得免费积分。",
-      "offline": "Comfy Cloud 需要网络连接。",
-      "downloadFiles": "下载 {count} 个文件并在 {name} 中打开。模型可能在打开后才下载完。 | 下载 {count} 个文件并在 {name} 中打开。模型可能在打开后才下载完。",
-      "downloadBytes": "下载 {size} 并在 {name} 中打开。模型可能在打开后才下载完。"
+      "offline": "Comfy Cloud 需要网络连接。"
+    },
+    "tooltip": {
+      "openWithoutFiles": "没有这些文件就无法运行。要运行，请使用「下载并打开」。",
+      "downloadBytes": "在 {name} 中打开，并下载 {size}。",
+      "downloadFiles": "在 {name} 中打开，并下载 {count} 个文件。 | 在 {name} 中打开，并下载 {count} 个文件。"
     },
     "detail": {
       "author": "作者",

@@ -463,7 +463,7 @@ const ALL_SCENARIOS: PreviewScenario[] = [
     id: 'workflow-page-download',
     needsCatalogWorkflows: true,
     title: 'Workflow page: models to download',
-    ready: '[data-testid="catalog-workflow-note"]',
+    ready: '[data-testid="catalog-workflow-open-without-files"]',
     seed: exploreSeed,
     arrange: async (stage) => {
       await openWorkflowPage(stage)
