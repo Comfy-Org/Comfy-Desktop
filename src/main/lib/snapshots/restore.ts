@@ -804,6 +804,15 @@ async function runPostInstallScripts(
     }
   }
 
+  await runNodeInstallScript(nodePath, pythonPath, sendOutput, signal)
+}
+
+export async function runNodeInstallScript(
+  nodePath: string,
+  pythonPath: string,
+  sendOutput: (text: string) => void,
+  signal?: AbortSignal
+): Promise<void> {
   const installScript = path.join(nodePath, 'install.py')
   if (fs.existsSync(installScript)) {
     try {

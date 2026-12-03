@@ -38,8 +38,13 @@ vi.mock('../../lib/comfyui-releases', () => ({
   fetchLatestRelease: vi.fn(async () => ({ tag_name: 'v0.44.0' }))
 }))
 vi.mock('./updateOrchestrator', () => ({ runComfyUIUpdate: vi.fn() }))
+vi.mock('./customNodes', () => ({
+  installChosenCustomNodes: vi.fn(async () => []),
+  customNodeInstallSteps: vi.fn(() => [{ phase: 'custom-node:x', label: 'Install x' }])
+}))
 
-import { postInstall } from './install'
+import { installSteps, postInstall } from './install'
+import { installChosenCustomNodes } from './customNodes'
 import { runComfyUIUpdate } from './updateOrchestrator'
 import { emit } from '../../lib/telemetry'
 import type { InstallationRecord } from '../../installations'
@@ -147,6 +152,31 @@ describe('standalone postInstall ComfyUI update', () => {
     await run()
 
     expect(fs.existsSync(path.join(root, 'ComfyUI', 'user'))).toBe(false)
+  })
+
+  it.each([
+    ['applies', { ok: true }],
+    ['fails', { ok: false, message: 'No solution found' }]
+  ])('installs the chosen custom nodes last, when the update %s', async (_case, result) => {
+    vi.mocked(runComfyUIUpdate).mockResolvedValue({ ...result, installation })
+
+    await run()
+
+    expect(installChosenCustomNodes).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(installChosenCustomNodes).mock.calls[0]![0]).toBe(installation)
+    expect(vi.mocked(runComfyUIUpdate).mock.invocationCallOrder[0]!).toBeLessThan(
+      vi.mocked(installChosenCustomNodes).mock.invocationCallOrder[0]!
+    )
+  })
+
+  it('lists the custom node steps after the ComfyUI steps', () => {
+    expect(installSteps(installation).map((step) => step.phase)).toEqual([
+      'download',
+      'extract',
+      'setup',
+      'update',
+      'custom-node:x'
+    ])
   })
 
   it('counts nothing when the update applies', async () => {

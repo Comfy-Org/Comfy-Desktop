@@ -56,12 +56,12 @@ export async function getCnrInstallInfo(
 
 export async function installCnrNode(
   nodeId: string,
-  version: string,
+  version: string | undefined,
   customNodesDir: string,
   sendOutput: (text: string) => void
 ): Promise<string[]> {
   const startedAt = Date.now()
-  let resolvedVersion = version
+  let resolvedVersion = version ?? 'latest'
   try {
     if (!isSafePathComponent(nodeId)) {
       throw new Error(`Invalid node ID: ${nodeId}`)
@@ -69,12 +69,12 @@ export async function installCnrNode(
 
     const info = await getCnrInstallInfo(nodeId, version)
     if (!info) {
-      throw new Error(`Failed to get install info for ${nodeId}@${version}`)
+      throw new Error(`Failed to get install info for ${nodeId}@${resolvedVersion}`)
     }
     resolvedVersion = info.version
 
     const installPath = path.join(customNodesDir, nodeId)
-    const tmpZip = path.join(os.tmpdir(), `cnr-${nodeId}-${version}-${Date.now()}.zip`)
+    const tmpZip = path.join(os.tmpdir(), `cnr-${nodeId}-${info.version}-${Date.now()}.zip`)
 
     try {
       sendOutput(`Downloading ${nodeId}@${info.version}...\n`)

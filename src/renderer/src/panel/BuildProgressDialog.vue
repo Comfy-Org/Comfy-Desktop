@@ -141,7 +141,9 @@ const steps = computed<StepRow[]>(() => {
       activeIndex < 0
         ? 'pending'
         : index < activeIndex
-          ? 'done'
+          ? current.phaseErrors[step.phase]
+            ? 'failed'
+            : 'done'
           : index > activeIndex
             ? 'pending'
             : failed || current.phaseErrors[step.phase]

@@ -150,6 +150,32 @@ describe('BuildProgressDialog', () => {
     expect(stepStates(w)).toEqual(['done', 'done', 'active'])
   })
 
+  it('keeps a custom node that failed marked failed while the install goes on to the next', async () => {
+    const w = await openDialog()
+    progress({
+      phase: 'steps',
+      steps: [
+        ...STEPS,
+        { phase: 'custom-node:a', label: 'Install A' },
+        { phase: 'custom-node:b', label: 'Install B' }
+      ]
+    })
+    progress({ phase: 'setup', percent: 100, status: 'Done' })
+    progress({
+      phase: 'custom-node:a',
+      percent: 100,
+      status: "Couldn't install: git clone failed (exit 128)",
+      error: true
+    })
+    progress({ phase: 'custom-node:b', percent: -1, status: 'Downloading…' })
+    await flushPromises()
+
+    expect(stepStates(w)).toEqual(['done', 'done', 'done', 'failed', 'active'])
+    const failedNode = w.findAll('[data-testid="build-progress-step"]')[3]!
+    expect(failedNode.text()).toContain("Couldn't install: git clone failed (exit 128)")
+    expect(w.find('[role="dialog"]').attributes('aria-label')).toBe('Installing ComfyUI')
+  })
+
   it('names the failed step and its error, and offers Back instead of Cancel', async () => {
     const w = await openDialog()
     progress({ phase: 'extract', percent: 0 })

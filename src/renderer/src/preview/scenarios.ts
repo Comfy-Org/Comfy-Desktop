@@ -1,4 +1,5 @@
 import { catalogWorkflowsEnabled } from '../../../shared/catalogWorkflows'
+import { customNodeStepPhase, normalizeCustomNodeChoices } from '../../../shared/customNodeChoices'
 import type { BridgeSeed, FakeBridge } from './fakeBridge'
 import {
   EXPLORE_WORKFLOWS,
@@ -211,6 +212,57 @@ async function confirmUpdateFromBuildPage({ click }: PreviewStage): Promise<void
   await click('[data-testid="update-action-update-comfyui"]')
 }
 
+function installThatReachesCustomNodes(
+  bridge: FakeBridge
+): (installationId: string) => Promise<void> {
+  return (installationId) => {
+    const build = bridge.installations.find((inst) => inst.id === installationId)
+    const nodes = normalizeCustomNodeChoices(build?.customNodes)
+    const nodeSteps = nodes.map((choice) => ({
+      phase: customNodeStepPhase(choice),
+      label: `Install ${choice.name}`
+    }))
+    const send = (phase: string, percent: number, status: string, error?: boolean): void =>
+      bridge.emit('onInstallProgress', {
+        installationId,
+        phase,
+        percent,
+        status,
+        ...(error ? { error } : {})
+      })
+    bridge.emit('onInstallProgress', {
+      installationId,
+      phase: 'steps',
+      steps: [...INSTALL_STEPS, ...nodeSteps]
+    })
+    for (const step of INSTALL_STEPS) send(step.phase, 100, 'Done')
+    const [first, failing, current] = nodeSteps
+    if (first) send(first.phase, 100, 'Installed')
+    if (failing) {
+      send(failing.phase, 100, "Couldn't install: git clone failed (exit 128)", true)
+      bridge.emit('onComfyOutput', {
+        installationId,
+        text: `[custom-nodes] Could not install ${nodes[1]!.name}: git clone failed (exit 128): fatal: repository not found\n`
+      })
+    }
+    if (current) send(current.phase, -1, 'Installing its Python packages…')
+    return NEVER_SETTLES
+  }
+}
+
+async function pickCustomNodes({ click, see, bridge }: PreviewStage): Promise<void> {
+  await click('[data-testid="app-sidebar-new-build"]')
+  await click('[data-testid="install-custom-nodes-toggle"]')
+  await click('[data-testid="install-custom-node-rgthree-comfy"] [role="checkbox"]')
+  await click('[data-testid="install-custom-node-comfyui-videohelpersuite"] [role="checkbox"]')
+  const link = (await see('[data-testid="install-custom-node-link"]')) as HTMLInputElement
+  link.value = 'https://github.com/someone/ComfyUI-My-Nodes'
+  link.dispatchEvent(new Event('input', { bubbles: true }))
+  await click('[data-testid="install-custom-node-add"]')
+  await see('[data-testid="install-custom-node-linked"]')
+  bridge.reply({ installInstance: installThatReachesCustomNodes(bridge) })
+}
+
 async function acceptTermsAndInstall({ see, click }: PreviewStage): Promise<void> {
   await see('[data-testid="setup-version"]')
   await click('[data-testid="setup-consent-tos"] [role="checkbox"]')
@@ -382,6 +434,24 @@ const ALL_SCENARIOS: PreviewScenario[] = [
     seed: (machine) => ({ installations: everydayBuilds(machine) }),
     arrange: async ({ click }) => {
       await click('[data-testid="app-sidebar-new-build"]')
+    }
+  },
+  {
+    id: 'new-build-custom-nodes',
+    title: 'New build, custom nodes picked',
+    ready: '[data-testid="install-custom-node-linked"]',
+    seed: (machine) => ({ installations: everydayBuilds(machine) }),
+    arrange: pickCustomNodes
+  },
+  {
+    id: 'install-steps-custom-nodes',
+    title: 'Install steps with custom nodes, one failed',
+    ready: '[data-testid="build-progress-step"][data-state="failed"]',
+    seed: (machine) => ({ installations: everydayBuilds(machine) }),
+    arrange: async (stage) => {
+      await pickCustomNodes(stage)
+      await stage.click('.config-continue')
+      await stage.click('[data-testid="home-build-open"][aria-label*="ComfyUI 2"]')
     }
   },
   {

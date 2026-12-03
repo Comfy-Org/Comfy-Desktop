@@ -684,6 +684,75 @@ describe('InstallWizardModal heading', () => {
     }
   })
 
+  it('installs the custom nodes picked on the summary with the new build', async () => {
+    ;(window.api.getSources as ReturnType<typeof vi.fn>).mockResolvedValue([
+      {
+        id: 'standalone',
+        label: 'Standalone',
+        fields: [{ id: 'variant', label: 'Hardware', type: 'select' }]
+      }
+    ])
+    ;(window.api.getFieldOptions as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { value: 'cpu', label: 'CPU' }
+    ])
+    ;(window.api.buildInstallation as ReturnType<typeof vi.fn>).mockResolvedValue({
+      sourceId: 'standalone'
+    })
+    const wrapper = mountModal()
+    ;(wrapper.vm as unknown as { open: () => Promise<void> }).open()
+    await flushPromises()
+
+    const picker = wrapper.get('[data-testid="install-custom-nodes"]')
+    expect(picker.get('[data-testid="install-custom-nodes-summary"]').text()).toBe('None')
+    await picker.get('[data-testid="install-custom-nodes-toggle"]').trigger('click')
+    await wrapper
+      .get('[data-testid="install-custom-node-comfyui-kjnodes"] [role="checkbox"]')
+      .trigger('click')
+    await wrapper
+      .get('[data-testid="install-custom-node-link"]')
+      .setValue('https://github.com/someone/ComfyUI-Linked.git')
+    await picker.get('form').trigger('submit')
+    await flushPromises()
+    expect(picker.get('[data-testid="install-custom-nodes-summary"]').text()).toBe('2 selected')
+
+    await wrapper.get('.config-continue').trigger('click')
+    await flushPromises()
+
+    expect(window.api.addInstallation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sourceId: 'standalone',
+        customNodes: [
+          { kind: 'registry', id: 'comfyui-kjnodes', name: 'KJNodes' },
+          { kind: 'git', url: 'https://github.com/someone/ComfyUI-Linked', name: 'ComfyUI-Linked' }
+        ]
+      })
+    )
+  })
+
+  it('sends no custom nodes when none were picked', async () => {
+    ;(window.api.getSources as ReturnType<typeof vi.fn>).mockResolvedValue([
+      {
+        id: 'standalone',
+        label: 'Standalone',
+        fields: [{ id: 'variant', label: 'Hardware', type: 'select' }]
+      }
+    ])
+    ;(window.api.getFieldOptions as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { value: 'cpu', label: 'CPU' }
+    ])
+    const wrapper = mountModal()
+    ;(wrapper.vm as unknown as { open: () => Promise<void> }).open()
+    await flushPromises()
+
+    await wrapper.get('.config-continue').trigger('click')
+    await flushPromises()
+
+    expect(window.api.addInstallation).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(window.api.addInstallation).mock.calls[0]![0]).not.toHaveProperty(
+      'customNodes'
+    )
+  })
+
   it('notes the default hardware as Detected, like first run, even when no option is marked recommended', async () => {
     ;(window.api.getSources as ReturnType<typeof vi.fn>).mockResolvedValue([
       {

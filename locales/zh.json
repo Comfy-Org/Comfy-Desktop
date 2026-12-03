@@ -965,7 +965,27 @@
     "publicBuildsMeta": "公共构建",
     "saveChanges": "保存更改",
     "discardChanges": "放弃",
-    "requiredSpace": "约需 {size}"
+    "requiredSpace": "约需 {size}",
+    "customNodes": {
+      "title": "自定义节点",
+      "none": "无",
+      "selected": "已选 {count} 个",
+      "lead": "在 ComfyUI 安装完成后立即安装到此构建中。某个节点安装失败不会中断构建。",
+      "linkLabel": "或通过 GitHub 链接添加",
+      "add": "添加",
+      "remove": "移除 {name}",
+      "linkInvalid": "请粘贴仓库的 https 链接，例如 https://github.com/owner/repo。",
+      "linkDuplicate": "该节点已在列表中。",
+      "limit": "此处最多可选择 {count} 个自定义节点。",
+      "managerNote": "已包含 ComfyUI-Manager，之后可以继续添加更多节点。",
+      "curated": {
+        "rgthree": "实用增强节点：转接点、分组、种子和 Power LoRA 加载器。",
+        "kjnodes": "用于遮罩、图像、批次和模型的常用工具节点。",
+        "videoHelperSuite": "加载和保存视频，并将帧合成为视频。",
+        "impactPack": "检测、分割并修复面部和细节。",
+        "controlnetAux": "ControlNet 预处理器：深度、姿态、边缘等。"
+      }
+    }
   },
   "templateQuit": {
     "title": "模板模型仍在下载",
@@ -1787,7 +1807,12 @@
     "snapshotDiffNodes": "自定义节点：",
     "snapshotDiffPackages": "Pip 包：",
     "snapshotDiffNoChanges": "没有差异——环境与此快照匹配。",
-    "snapshotNoFile": "未指定快照文件。"
+    "snapshotNoFile": "未指定快照文件。",
+    "customNodeStep": "安装 {name}",
+    "customNodeFetching": "正在下载…",
+    "customNodeDependencies": "正在安装其 Python 包…",
+    "customNodeInstalled": "已安装",
+    "customNodeFailed": "安装失败：{reason}"
   },
   "snapshots": {
     "emptyBody": "ComfyUI 启动时会自动捕获快照。",

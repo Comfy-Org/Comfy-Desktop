@@ -83,6 +83,8 @@ import {
   toOptionCards
 } from '../lib/setupOptionCards'
 import InstallLocationRow from '../components/InstallLocationRow.vue'
+import InstallCustomNodesPicker from '../components/InstallCustomNodesPicker.vue'
+import type { CustomNodeChoice } from '../../../shared/customNodeChoices'
 import SetupFormRow from '../components/SetupFormRow.vue'
 import SetupSummaryRow from '../components/SetupSummaryRow.vue'
 import { SUMMARY_BOX_CLASS, SUMMARY_GRID_CLASS, SUMMARY_META_CLASS } from '../lib/setupSummary'
@@ -1009,6 +1011,11 @@ function handleTextAction(field: SourceField): void {
   }
 }
 
+const customNodeChoices = ref<CustomNodeChoice[]>([])
+const offersCustomNodes = computed(
+  () => !managedBuildMode.value && currentSource.value?.id === 'standalone'
+)
+
 let folderBrowsedWhileOpening: string | null = null
 let openingSession: number | null = null
 
@@ -1197,6 +1204,9 @@ async function handleSave(): Promise<void> {
     name,
     installPath: instPath.value,
     ...instData,
+    ...(offersCustomNodes.value && customNodeChoices.value.length > 0
+      ? { customNodes: customNodeChoices.value.map((choice) => ({ ...choice })) }
+      : {}),
     status: 'installing',
     ...(workspaceId.value ? { workspaceId: workspaceId.value } : {})
   })
@@ -2064,6 +2074,7 @@ defineExpose({ open })
           :estimated-size="estimatedInstallSize"
         />
       </div>
+      <InstallCustomNodesPicker v-if="offersCustomNodes" v-model="customNodeChoices" />
     </div>
 
     <div

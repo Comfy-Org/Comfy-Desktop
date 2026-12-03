@@ -965,7 +965,27 @@
     "publicBuildsMeta": "Public builds",
     "saveChanges": "Save changes",
     "discardChanges": "Discard",
-    "requiredSpace": "Needs about {size}"
+    "requiredSpace": "Needs about {size}",
+    "customNodes": {
+      "title": "Custom nodes",
+      "none": "None",
+      "selected": "{count} selected",
+      "lead": "Installed into this build right after ComfyUI. A node that fails to install doesn't stop the build.",
+      "linkLabel": "Or add one from a GitHub link",
+      "add": "Add",
+      "remove": "Remove {name}",
+      "linkInvalid": "Paste an https link to a repository, like https://github.com/owner/repo.",
+      "linkDuplicate": "That one is already on the list.",
+      "limit": "You can pick up to {count} custom nodes here.",
+      "managerNote": "ComfyUI-Manager is already included, so you can add more nodes later.",
+      "curated": {
+        "rgthree": "Quality-of-life nodes: reroutes, groups, seed and power lora loader.",
+        "kjnodes": "Everyday utility nodes for masks, images, batches and models.",
+        "videoHelperSuite": "Load and save video, and combine frames into video.",
+        "impactPack": "Detect, segment and fix faces and details.",
+        "controlnetAux": "Preprocessors for ControlNet: depth, pose, edges and more."
+      }
+    }
   },
   "templateQuit": {
     "title": "Template models are still downloading",
@@ -1787,7 +1807,12 @@
     "snapshotDiffNodes": "Custom nodes:",
     "snapshotDiffPackages": "Pip packages:",
     "snapshotDiffNoChanges": "No differences. Environment matches this snapshot.",
-    "snapshotNoFile": "No snapshot file specified."
+    "snapshotNoFile": "No snapshot file specified.",
+    "customNodeStep": "Install {name}",
+    "customNodeFetching": "Downloading…",
+    "customNodeDependencies": "Installing its Python packages…",
+    "customNodeInstalled": "Installed",
+    "customNodeFailed": "Couldn't install: {reason}"
   },
   "snapshots": {
     "emptyBody": "Snapshots are captured automatically when ComfyUI starts.",
