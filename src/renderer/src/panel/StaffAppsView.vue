@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { SECTION_TITLE_CLASS } from '../lib/sectionTitle'
 import { computed, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { AppWindow, Search } from '@lucide/vue'
@@ -50,7 +51,7 @@ const CHIP_CLASS =
   'inline-flex h-[30px] cursor-pointer items-center gap-1.5 rounded-[10px] border-0 px-3 text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none'
 const PICKED_CLASS = 'bg-foreground text-background'
 const UNPICKED_CLASS = 'bg-white/7 text-muted-foreground hover:bg-white/12 hover:text-foreground'
-const CAPTION = 'text-[11px] font-medium tracking-[0.08em] text-subtle-foreground uppercase'
+const CAPTION = SECTION_TITLE_CLASS
 const GRID_CLASS = 'm-0 grid list-none grid-cols-2 gap-3.5 p-0 @3xl:grid-cols-3 @5xl:grid-cols-4'
 
 const query = ref('')
