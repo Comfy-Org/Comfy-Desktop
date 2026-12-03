@@ -146,6 +146,16 @@ export function catalogWorkflowInputs(graph: JsonRecord): TemplateInputAsset[] {
   return resolveTemplateInputAssetsFromJson(graph)
 }
 
+const LOAD_3D_NODE_TYPES: ReadonlySet<unknown> = new Set(['Load3D', 'Load3DAdvanced'])
+
+export function catalogWorkflow3dInputs(graph: JsonRecord): number {
+  return new Set(
+    activeNodes(graph)
+      .filter((node) => LOAD_3D_NODE_TYPES.has(node.type))
+      .flatMap((node) => [...selectedNames(node)].slice(0, 1))
+  ).size
+}
+
 export async function knownDownloadBytes(files: readonly { url: string }[]): Promise<number> {
   const known = await Promise.all(files.slice(0, MAX_SIZE_LOOKUPS).map(({ url }) => sizeOf(url)))
   return known.reduce<number>((total, bytes) => total + (bytes ?? 0), 0)
@@ -167,8 +177,9 @@ async function describeModels(models: TemplateModelDownload[]): Promise<CatalogW
 
 async function describeInputs(inputs: TemplateInputAsset[]): Promise<CatalogWorkflowInput[]> {
   return Promise.all(
-    inputs.map(async ({ filename, url }, index) => ({
+    inputs.map(async ({ filename, mediaType, url }, index) => ({
       filename,
+      mediaType,
       sizeBytes: index < MAX_SIZE_LOOKUPS ? await sizeOf(url) : null
     }))
   )
@@ -209,7 +220,14 @@ export async function catalogWorkflowNeeds(id: unknown): Promise<CatalogWorkflow
   const workflow = typeof id === 'string' ? listedWorkflow(id) : undefined
   if (!workflow) return null
   if (!workflow.editorGraphUrl) {
-    return { graph: null, models: [], inputs: [], missingByBuild: {}, missingInputsByBuild: {} }
+    return {
+      graph: null,
+      models: [],
+      inputs: [],
+      inputs3d: 0,
+      missingByBuild: {},
+      missingInputsByBuild: {}
+    }
   }
   const graph = await fetchEditorGraph(workflow.editorGraphUrl)
   const models = catalogWorkflowModels(graph)
@@ -223,6 +241,7 @@ export async function catalogWorkflowNeeds(id: unknown): Promise<CatalogWorkflow
     graph,
     models: describedModels,
     inputs: describedInputs,
+    inputs3d: catalogWorkflow3dInputs(graph),
     missingByBuild: missing.models,
     missingInputsByBuild: missing.inputs
   }

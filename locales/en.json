@@ -368,16 +368,25 @@
     "needs": {
       "partner": "Partner API on Comfy Cloud",
       "checking": "Checking files…",
-      "none": "Nothing to download",
-      "models": "{count} model | {count} models",
-      "inputs": "{count} input file | {count} input files",
+      "none": "No models needed",
+      "title": {
+        "models": "Models",
+        "inputs": "Inputs"
+      },
+      "input": {
+        "image": "Image | {count} images",
+        "video": "Video | {count} videos",
+        "audio": "Audio | {count} audio files",
+        "3d": "3D model | {count} 3D models"
+      },
       "state": {
-        "installed": "Installed",
+        "installed": "Downloaded",
         "downloads": "Needs download",
         "cloud": "On Comfy Cloud"
       },
       "failed": "Couldn't check the files",
-      "retry": "Try again"
+      "retry": "Try again",
+      "showAll": "Show all {count} models"
     },
     "action": {
       "logIn": "Log in to Comfy Cloud",
