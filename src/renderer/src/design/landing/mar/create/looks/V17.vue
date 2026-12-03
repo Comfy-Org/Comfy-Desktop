@@ -247,6 +247,7 @@ useEscapeCloses(() => search.value?.field)
         :class="[leaving && 'is-leaving', flow.panel.value && 'is-hidden']"
         :aria-hidden="flow.panel.value"
       >
+        <h1 class="v17-title">What do you want to make?</h1>
         <div class="v17-actions" role="group" aria-label="Start">
           <button type="button" class="v17-chip" data-v17-chip="templates" @click="browseTemplates">
             <LayoutGrid :size="15" aria-hidden="true" />{{ templatesLabel }}
@@ -479,6 +480,14 @@ useEscapeCloses(() => search.value?.field)
   opacity: 0;
   pointer-events: none;
   transform: scale(0.98);
+}
+:root .proto-ui.proto-ui.proto-ui .v17-title {
+  margin-bottom: 20px;
+  color: var(--color-base-foreground);
+  font-size: var(--text-xl);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 28px;
 }
 :root .proto-ui.proto-ui.proto-ui .v17-actions {
   display: flex;
