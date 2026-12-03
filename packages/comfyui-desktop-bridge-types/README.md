@@ -107,6 +107,16 @@ build. A page can name the run that asks with the model's optional `run` key;
 model. Desktop pauses the download, keeping the part already saved, unless
 another run or window still waits for the file.
 
+A build from `localBuilds()` may include an `updateVersion` label from Desktop's
+last update check. When the person chooses to update that build, call
+`updateLocal({ build: id })`. Pass `minVersion` to update only when the installed
+ComfyUI needs a newer version. Desktop asks for confirmation before updating.
+For a running build, Desktop asks the person to let jobs finish and stop the
+build in Manage. When they retry, the confirmation offers to restart it after
+the update. The result has state `done`, `cancelled` or `failed`, with an
+`error` message on failure. Check for the method before offering an update on
+older Desktop versions, and refresh `localBuilds()` afterwards.
+
 `machine()` gives the operating system, and the memory of the graphics card or
 that there is no GPU when Desktop can read it. Desktop waits at most 5 seconds
 for the asynchronous part of that read; a driver tool that it waits for

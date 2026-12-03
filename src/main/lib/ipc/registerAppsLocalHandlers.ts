@@ -14,11 +14,13 @@ import {
   startLocal
 } from '../../apps/localComfy'
 import { machine } from '../../apps/machine'
+import { updateLocal } from '../../apps/updateLocal'
 import { localBuilds, localBuildsForEach, openInComfy } from '../../apps/openInComfy'
 import type {
   ComfyDesktopLocalBuild,
   ComfyDesktopLocalComfy,
   ComfyDesktopLocalDownload,
+  ComfyDesktopLocalUpdate,
   ComfyDesktopMachine,
   ComfyDesktopOpenInComfy
 } from '../../../types/comfyDesktopBridge'
@@ -29,6 +31,7 @@ import * as i18n from '../i18n'
 export const APPS_LOCAL_CHANNELS = {
   get: 'apps-local:get',
   start: 'apps-local:start',
+  update: 'apps-local:update',
   fetch: 'apps-local:fetch',
   download: 'apps-local:download',
   cancelDownload: 'apps-local:cancel-download',
@@ -97,6 +100,20 @@ export function registerAppsLocalHandlers(): void {
     const caller = await callerUnchanged(event)
     return caller ? startLocal(event.sender, want, caller.appId, caller.pageTest) : notOffered()
   })
+
+  ipcMain.handle(
+    APPS_LOCAL_CHANNELS.update,
+    async (event, request: unknown): Promise<ComfyDesktopLocalUpdate> => {
+      const page = loadedAppPage(event.sender)
+      const current = async (): Promise<boolean> =>
+        page !== null &&
+        !event.sender.isDestroyed() &&
+        (await isFromAppsPage(event)) &&
+        isSamePage(loadedAppPage(event.sender), page)
+      if (!(await current())) return { state: 'failed', error: i18n.t('apps.local.updateRefused') }
+      return updateLocal(event.sender, request, current)
+    }
+  )
 
   ipcMain.handle(APPS_LOCAL_CHANNELS.fetch, async (event, request: unknown) => {
     const caller = await callerUnchanged(event)

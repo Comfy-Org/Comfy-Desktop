@@ -606,6 +606,21 @@ export interface ModalDetailGroup {
   items: string[]
 }
 
+export interface SystemModalSpec {
+  id: string
+  title: string
+  message: string
+  hint?: string
+  note?: string
+  details?: ModalDetailGroup[]
+  confirmLabel: string
+  cancelLabel: string
+  confirmStyle?: 'primary' | 'danger'
+  secondaryLabel?: string
+  secondaryStyle?: 'primary' | 'danger' | 'default'
+  theme: { bg: string; text: string }
+}
+
 export interface ListAction {
   id: string
   label: string
