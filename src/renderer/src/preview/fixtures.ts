@@ -404,6 +404,7 @@ function catalogWorkflow(
     | 'useCases'
     | 'models'
     | 'badges'
+    | 'downloadBytes'
   >
 ): CatalogWorkflow {
   return {
@@ -507,7 +508,8 @@ export const HOME_WORKFLOWS: CatalogWorkflow[] = [
     canOpenCloud: true,
     useCases: ['generate-images'],
     models: ['Flux'],
-    badges: [PRO_BADGE]
+    badges: [PRO_BADGE],
+    downloadBytes: 22_200_000_000
   }),
   catalogWorkflow({
     id: 'image-to-video',
