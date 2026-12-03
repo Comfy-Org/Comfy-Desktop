@@ -21,7 +21,7 @@ function download(): void {
 </script>
 
 <template>
-  <div class="flex flex-col gap-3 rounded-card bg-secondary-background/40 p-3 text-ui">
+  <div class="flex flex-col gap-3 rounded-card bg-secondary-background/40 p-3 text-sm">
     <p class="flex items-center gap-2 font-medium">
       <Cloud v-if="run.kind === 'cloud'" :size="14" /><Laptop v-else :size="14" />
       {{

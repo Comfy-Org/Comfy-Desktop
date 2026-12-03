@@ -152,8 +152,7 @@ const isHere = (e: Entry): boolean => proto.activeTab === 'home' && proto.page =
       <Transition name="p01-pop">
         <div v-if="open === g.id" class="p01-panel" role="menu" :aria-label="g.title">
           <div class="p01-head">
-            <span>{{ g.title }}</span
-            ><span class="p01-count">{{ g.entries.length }}</span>
+            <span>{{ g.title }}</span><span class="p01-count">{{ g.entries.length }}</span>
           </div>
           <button
             v-for="e in g.entries"
@@ -262,7 +261,7 @@ const isHere = (e: Entry): boolean => proto.activeTab === 'home' && proto.page =
   align-items: center;
   justify-content: space-between;
   padding: 6px 8px 6px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 .p01-count {
@@ -288,7 +287,7 @@ const isHere = (e: Entry): boolean => proto.activeTab === 'home' && proto.page =
 .p01-meta {
   flex-shrink: 0;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .p01-pop-enter-active {
   transition:
@@ -344,7 +343,7 @@ const isHere = (e: Entry): boolean => proto.activeTab === 'home' && proto.page =
   padding: 0 8px;
   border-radius: 10px;
   color: var(--color-muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   transition:
     background-color 120ms ease,
     color 120ms ease;

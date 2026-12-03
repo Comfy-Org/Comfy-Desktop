@@ -52,21 +52,21 @@ const starting = computed(
   >
     <InstanceGlyph :inst="inst" size="lg" />
     <template v-if="state?.kind === 'error'">
-      <p class="flex items-center gap-2 text-body font-medium">
+      <p class="flex items-center gap-2 text-sm font-medium">
         <TriangleAlert :size="15" class="text-status-danger" />{{ START_COPY.failedTitle }}
       </p>
-      <p class="max-w-md text-ui text-muted-foreground">{{ state.message }}</p>
+      <p class="max-w-md text-sm text-muted-foreground">{{ state.message }}</p>
       <Button variant="secondary" size="sm" @click="closeTab(tab.id)">Close tab</Button>
     </template>
     <template v-else-if="real">
-      <p class="flex items-center gap-2 text-body font-medium">
+      <p class="flex items-center gap-2 text-sm font-medium">
         <Loader2 :size="15" class="animate-spin" />{{ START_COPY.title }}
       </p>
-      <p class="text-ui text-muted-foreground">{{ inst.name }}</p>
+      <p class="text-sm text-muted-foreground">{{ inst.name }}</p>
     </template>
     <template v-else>
-      <p class="text-body font-medium">{{ inst.name }}</p>
-      <p class="max-w-md text-ui text-muted-foreground">
+      <p class="text-sm font-medium">{{ inst.name }}</p>
+      <p class="max-w-md text-sm text-muted-foreground">
         ComfyUI opens here. Turn on Data: Mine in the app to open your real builds.
       </p>
     </template>

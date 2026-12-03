@@ -126,11 +126,11 @@ function onEscape(e: KeyboardEvent): void {
   >
     <header class="ccc-bar">
       <span class="ccc-mark">CCC</span>
-      <span class="text-ui text-muted-foreground">Comfy Control Center</span>
-      <span class="text-ui text-subtle-foreground" aria-hidden="true">/</span>
-      <span class="text-ui text-muted-foreground">Desktop</span>
-      <span class="text-ui text-subtle-foreground" aria-hidden="true">/</span>
-      <span class="text-ui">Home workflows</span>
+      <span class="text-sm text-muted-foreground">Comfy Control Center</span>
+      <span class="text-xs leading-5 text-subtle-foreground" aria-hidden="true">/</span>
+      <span class="text-sm text-muted-foreground">Desktop</span>
+      <span class="text-xs leading-5 text-subtle-foreground" aria-hidden="true">/</span>
+      <span class="text-sm">Home workflows</span>
       <span class="ccc-mock">Mock for reference</span>
       <span class="ml-auto flex items-center gap-2">
         <Button variant="ghost" size="sm" @click="closeCcc"
@@ -143,7 +143,7 @@ function onEscape(e: KeyboardEvent): void {
       <div class="ccc-head">
         <div class="min-w-0">
           <h1 class="ccc-title">Home workflows</h1>
-          <p class="text-ui text-muted-foreground">
+          <p class="text-sm text-muted-foreground">
             Home's {{ CATALOG_NAME }} row takes the first {{ HOME_ROW_PICKS.new }} New models, then
             the first {{ HOME_ROW_PICKS.trending }} Trending picks. The three lists also sort
             Recommended on the {{ CATALOG_NAME }} page. Native workflows only. Over
@@ -197,8 +197,8 @@ function onEscape(e: KeyboardEvent): void {
               <span class="ccc-pos">{{ i + 1 }}</span>
               <img class="ccc-thumb" :src="workflowThumb(w.id)" alt="" loading="lazy" />
               <span class="flex min-w-0 flex-1 flex-col">
-                <span class="truncate text-ui font-medium">{{ w.title }}</span>
-                <span class="truncate text-[12px] text-subtle-foreground">{{ w.id }}</span>
+                <span class="truncate text-sm font-medium">{{ w.title }}</span>
+                <span class="truncate text-xs text-subtle-foreground">{{ w.id }}</span>
               </span>
               <span v-if="i === 0 && isHeavy(w) && items.some((x) => !isHeavy(x))" class="ccc-flag"
                 >Not first on Home</span
@@ -227,7 +227,7 @@ function onEscape(e: KeyboardEvent): void {
           <ul class="ccc-add">
             <li v-for="w in addable" :key="w.id" class="ccc-add-row">
               <img class="ccc-thumb is-small" :src="workflowThumb(w.id)" alt="" loading="lazy" />
-              <span class="min-w-0 flex-1 truncate text-ui">{{ w.title }}</span>
+              <span class="min-w-0 flex-1 truncate text-sm">{{ w.title }}</span>
               <span class="ccc-cell is-num">{{ downloadSize(w) ?? '–' }}</span>
               <Button
                 variant="subtle"
@@ -262,7 +262,7 @@ function onEscape(e: KeyboardEvent): void {
   border-radius: 5px;
   background: var(--color-inverted-background);
   color: var(--color-inverted-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 700;
   letter-spacing: 0.04em;
 }
@@ -272,7 +272,7 @@ function onEscape(e: KeyboardEvent): void {
   border-radius: 999px;
   background: var(--color-secondary-background);
   color: var(--color-muted-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .ccc-main {
   display: flex;
@@ -291,7 +291,7 @@ function onEscape(e: KeyboardEvent): void {
 }
 .ccc-title {
   margin: 0 0 4px;
-  font-size: 20px;
+  font-size: var(--text-xl);
   font-weight: 600;
   line-height: 28px;
 }
@@ -318,7 +318,7 @@ function onEscape(e: KeyboardEvent): void {
   justify-content: space-between;
   margin-bottom: 8px;
   padding: 0 4px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 .ccc-list,
@@ -377,7 +377,7 @@ function onEscape(e: KeyboardEvent): void {
   width: 16px;
   flex-shrink: 0;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
@@ -397,7 +397,7 @@ function onEscape(e: KeyboardEvent): void {
   width: 52px;
   flex-shrink: 0;
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .ccc-cell.is-num {
   width: 120px;
@@ -416,7 +416,7 @@ function onEscape(e: KeyboardEvent): void {
   border-radius: 999px;
   background: var(--color-secondary-background);
   color: var(--color-muted-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .ccc-add-row {
   display: flex;

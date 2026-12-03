@@ -315,7 +315,7 @@ const flowSections = computed(() =>
           <BuildHealthRow v-if="p20.builds === 'health'" />
           <div v-if="parts.builds === 'mar'" class="mx-auto mt-8 w-full max-w-210">
             <div class="mb-2.5 flex items-center justify-between px-1">
-              <span class="text-ui text-muted-foreground">Or launch ComfyUI</span>
+              <span class="text-sm text-muted-foreground">Or launch ComfyUI</span>
               <Button variant="link" size="sm" @click="go('environments')">All builds</Button>
             </div>
             <div class="grid grid-cols-3 gap-2">
@@ -407,7 +407,7 @@ const flowSections = computed(() =>
         >
           <template #controls>
             <span
-              class="inline-flex h-5 items-center rounded-full bg-secondary-background px-2 text-ui text-muted-foreground"
+              class="inline-flex h-5 items-center rounded-full bg-secondary-background px-2 text-sm text-muted-foreground"
               >{{ EXAMPLES.length }}</span
             >
           </template>
@@ -423,7 +423,7 @@ const flowSections = computed(() =>
         >
           <template #controls>
             <span
-              class="inline-flex h-5 items-center rounded-full bg-secondary-background px-2 text-ui text-muted-foreground"
+              class="inline-flex h-5 items-center rounded-full bg-secondary-background px-2 text-sm text-muted-foreground"
               >{{ TEMPLATES.length }}</span
             >
           </template>
@@ -488,7 +488,7 @@ const flowSections = computed(() =>
           @link="go('explore')"
         >
           <template #controls>
-            <span class="text-ui text-subtle-foreground">{{ TEMPLATES.length }}</span>
+            <span class="text-xs leading-5 text-subtle-foreground">{{ TEMPLATES.length }}</span>
           </template>
         </SectionHeader>
         <div class="grid grid-cols-5 gap-3">
@@ -501,8 +501,10 @@ const flowSections = computed(() =>
           >
             <img :src="e.src" alt="" class="size-12 shrink-0 rounded-control object-cover" />
             <span class="min-w-0">
-              <span class="block truncate text-ui font-medium">{{ e.title }}</span>
-              <span class="block truncate text-ui text-subtle-foreground">{{ e.what }}</span>
+              <span class="block truncate text-sm font-medium">{{ e.title }}</span>
+              <span class="block truncate text-xs leading-5 text-subtle-foreground">{{
+                e.what
+              }}</span>
             </span>
           </button>
         </div>

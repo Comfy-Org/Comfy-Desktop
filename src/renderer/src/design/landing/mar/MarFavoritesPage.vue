@@ -109,8 +109,8 @@ const FAN = ['image_z_image_turbo', 'video_ltx2_5_i2v', 'image_qwen_image_edit_2
             ><FavoriteStar :id="a.id" kind="app" /></span
         ></span>
         <span class="flex flex-col gap-0.5 px-2 pt-2.5 pb-2 text-left">
-          <span class="truncate text-ui font-medium text-base-foreground">{{ a.name }}</span>
-          <span class="truncate text-ui text-subtle-foreground"
+          <span class="truncate text-sm font-medium text-base-foreground">{{ a.name }}</span>
+          <span class="truncate text-xs leading-5 text-subtle-foreground"
             >{{ a.owner }} · {{ a.runs.toLocaleString('en-US') }} runs</span
           >
         </span>

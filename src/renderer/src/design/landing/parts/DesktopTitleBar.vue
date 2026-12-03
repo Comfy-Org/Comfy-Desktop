@@ -45,7 +45,7 @@ import MarDownloadsMenu from '../mar/shell/MarDownloadsMenu.vue'
       </button>
       <button
         type="button"
-        class="absolute left-1/2 flex h-7 w-72 -translate-x-1/2 items-center gap-2 rounded-control border border-border-default bg-white/[0.03] px-3 text-ui text-base-foreground"
+        class="absolute left-1/2 flex h-7 w-72 -translate-x-1/2 items-center gap-2 rounded-control border border-border-default bg-white/[0.03] px-3 text-sm text-base-foreground"
         @click="toast('Instance picker')"
       >
         <ComfyCLogo :size="14" />

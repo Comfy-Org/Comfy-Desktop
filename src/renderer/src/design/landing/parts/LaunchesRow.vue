@@ -55,10 +55,9 @@ const list = computed(() => (tab.value === 'model' ? LAUNCHES : [...LAUNCHES].re
         >
           <Box :size="10" />{{ tab }}
         </Badge>
-        <span
-          class="absolute top-1/2 left-4 -translate-y-1/2 text-[22px] font-bold drop-shadow-lg"
-          >{{ l.title }}</span
-        >
+        <span class="absolute top-1/2 left-4 -translate-y-1/2 text-2xl font-bold drop-shadow-lg">{{
+          l.title
+        }}</span>
         <Badge variant="solid" size="sm" class="absolute bottom-3 left-3 font-semibold"
           >Try it now</Badge
         >

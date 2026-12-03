@@ -28,28 +28,28 @@ function newChat(): void {
     <!-- The way back to Home, in the mode you came from. -->
     <Button
       variant="ghost"
-      class="h-8 w-full justify-start gap-2.5 px-3 text-ui font-normal"
+      class="h-8 w-full justify-start gap-2.5 px-3 text-sm font-normal"
       title="Home"
       @click="goModeHome()"
       ><House :size="15" /><span class="sidebar-label text-left">Home</span></Button
     >
     <Button
       variant="ghost"
-      class="h-8 w-full justify-start gap-2.5 px-3 text-ui font-normal"
+      class="h-8 w-full justify-start gap-2.5 px-3 text-sm font-normal"
       @click="newChat"
       ><Plus :size="15" /><span class="sidebar-label text-left">New chat</span></Button
     >
   </nav>
   <div class="mt-5.5 flex flex-col">
     <div
-      class="flex h-6.5 items-center px-3 text-ui font-medium tracking-wider text-subtle-foreground uppercase"
+      class="flex h-6.5 items-center px-3 text-xs leading-5 font-medium tracking-wider text-subtle-foreground uppercase"
     >
       <span>Recent</span>
     </div>
     <Button
       v-if="current"
       variant="ghost"
-      class="h-8 w-full justify-start gap-2.5 bg-secondary-background-hover px-3 text-ui font-normal text-base-foreground"
+      class="h-8 w-full justify-start gap-2.5 bg-secondary-background-hover px-3 text-sm font-normal text-base-foreground"
       @click="go('agent')"
       ><MessageSquare :size="14" /><span class="sidebar-label text-left">{{
         current
@@ -60,7 +60,7 @@ function newChat(): void {
       v-for="r in RECENT"
       :key="r"
       variant="ghost"
-      class="h-8 w-full justify-start gap-2.5 px-3 text-ui font-normal"
+      class="h-8 w-full justify-start gap-2.5 px-3 text-sm font-normal"
       @click="toast(`Open “${r}”`)"
       ><MessageSquare :size="14" /><span class="sidebar-label text-left">{{ r }}</span></Button
     >

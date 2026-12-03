@@ -31,7 +31,7 @@ const options = [
     <h2
       :class="[
         'heading-gradient font-bold tracking-[-0.02em]',
-        hero ? 'text-display' : 'text-[30px] leading-9'
+        hero ? 'text-4xl' : 'text-3xl leading-9'
       ]"
     >
       {{
@@ -42,7 +42,7 @@ const options = [
           : 'Where should ComfyUI run?'
       }}
     </h2>
-    <p class="mt-2 text-ui text-muted-foreground">
+    <p class="mt-2 text-sm text-muted-foreground">
       Pick where ComfyUI runs. You can add the other later.
     </p>
 
@@ -55,8 +55,8 @@ const options = [
         class="flex flex-col items-center"
       >
         <Avatar size="lg"><component :is="o.icon" :size="18" /></Avatar>
-        <h3 class="mt-3 mb-1 text-heading font-semibold">{{ o.title }}</h3>
-        <p class="mb-4 max-w-56 text-ui leading-normal text-muted-foreground">{{ o.body }}</p>
+        <h3 class="mt-3 mb-1 text-base font-semibold">{{ o.title }}</h3>
+        <p class="mb-4 max-w-56 text-sm leading-normal text-muted-foreground">{{ o.body }}</p>
         <template v-if="o.key === 'cloud'">
           <Button
             v-if="proto.signedIn"

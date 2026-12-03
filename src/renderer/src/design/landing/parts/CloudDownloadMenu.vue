@@ -53,9 +53,11 @@ function save(folderId: string): void {
           <Folder :size="14" />
           <span class="flex min-w-0 flex-col">
             <span>{{ folderLabel(f) }}</span>
-            <span class="truncate font-mono text-ui text-subtle-foreground" :title="f.path">{{
-              shortPath(f.path)
-            }}</span>
+            <span
+              class="truncate font-mono text-xs leading-5 text-subtle-foreground"
+              :title="f.path"
+              >{{ shortPath(f.path) }}</span
+            >
           </span>
         </DropdownMenuItem>
         <DropdownMenuSeparator />

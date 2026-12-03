@@ -10,7 +10,7 @@ const spaces = computed(() => placementsOf({ kind, name }).spaces)
 </script>
 
 <template>
-  <span v-if="spaces.length" class="flex min-w-0 items-center gap-2 text-ui text-muted-foreground">
+  <span v-if="spaces.length" class="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
     <Tooltip :content="spaces.map((s) => s.name).join(', ')">
       <span class="flex items-center -space-x-1">
         <SpaceMark

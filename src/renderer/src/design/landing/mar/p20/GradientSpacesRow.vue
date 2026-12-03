@@ -32,7 +32,7 @@ const people = (n: number): string => (n === 1 ? '1 person' : `${n} people`)
   <section class="mt-10">
     <SectionHeader class="mar-sec" title="Spaces" link="All spaces" @link="go('spaces')">
       <template #controls>
-        <span class="text-ui text-subtle-foreground">{{ SPACES.length }}</span>
+        <span class="text-xs leading-5 text-subtle-foreground">{{ SPACES.length }}</span>
       </template>
     </SectionHeader>
     <div class="grid grid-cols-3 gap-3.5">
@@ -56,12 +56,10 @@ const people = (n: number): string => (n === 1 ? '1 person' : `${n} people`)
         <span v-else class="p07-orb" aria-hidden="true" />
         <span class="absolute top-[148px] right-[18px] left-[18px] flex flex-col gap-0.5">
           <span
-            class="truncate text-[17px] leading-[1.4] font-semibold tracking-[-0.01em] text-base-foreground"
+            class="truncate text-lg leading-[1.4] font-semibold tracking-[-0.01em] text-base-foreground"
             >{{ s.name }}</span
           >
-          <span class="truncate text-[12px] leading-[1.4] text-subtle-foreground">{{
-            s.domain
-          }}</span>
+          <span class="truncate text-xs leading-[1.4] text-subtle-foreground">{{ s.domain }}</span>
         </span>
         <span class="absolute right-[18px] bottom-[18px] left-[18px] flex items-center gap-2.5">
           <span class="flex shrink-0 items-center">
@@ -74,11 +72,11 @@ const people = (n: number): string => (n === 1 ? '1 person' : `${n} people`)
               :style="{ zIndex: 3 - k }"
             />
           </span>
-          <span class="min-w-0 flex-1 truncate text-[12px] leading-[1.4] text-muted-foreground"
+          <span class="min-w-0 flex-1 truncate text-xs leading-[1.4] text-muted-foreground"
             >{{ plural(tools(s), 'tool') }} · {{ people(s.members.length) }}</span
           >
           <span
-            class="p07-live inline-flex h-[22px] shrink-0 items-center gap-1.5 rounded-[7px] px-[7px] text-[11px] font-medium"
+            class="p07-live inline-flex h-[22px] shrink-0 items-center gap-1.5 rounded-[7px] px-[7px] text-xs font-medium"
           >
             <span class="size-1.5 rounded-full bg-current" />Live
           </span>

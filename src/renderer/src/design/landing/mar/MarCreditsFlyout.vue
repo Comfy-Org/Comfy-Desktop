@@ -121,7 +121,7 @@ const showAddCredits = computed(() => isOwner.value && !awaitingPayment.value &&
   justify-content: space-between;
   gap: 12px;
   color: var(--color-subtle-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
 }
 .mar-cf .mar-cf-bar {
   display: block;
@@ -138,7 +138,7 @@ const showAddCredits = computed(() => isOwner.value && !awaitingPayment.value &&
 }
 .mar-cf .mar-cf-note {
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
 }
 .mar-cf .mar-cf-skel {

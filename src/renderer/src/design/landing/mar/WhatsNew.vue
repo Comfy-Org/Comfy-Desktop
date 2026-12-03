@@ -56,14 +56,13 @@ const list = computed(() => (tab.value === 'model' ? LAUNCHES : [...LAUNCHES].re
         <MediaChip :icon="tab === 'model' ? ComfyModel : Sparkles" class="absolute top-3 left-3">
           {{ tab === 'model' ? 'Model' : 'Feature' }}
         </MediaChip>
-        <span
-          class="absolute top-1/2 left-4 -translate-y-1/2 text-[22px] font-bold drop-shadow-lg"
-          >{{ l.title }}</span
-        >
+        <span class="absolute top-1/2 left-4 -translate-y-1/2 text-2xl font-bold drop-shadow-lg">{{
+          l.title
+        }}</span>
         <!-- A real button, not a chip: control height and radius, an arrow,
              and it brightens with the card's hover. -->
         <span
-          class="absolute bottom-3 left-3 inline-flex h-8 items-center gap-1.5 rounded-control bg-inverted-background px-3 text-ui font-medium text-inverted-foreground shadow-[0_6px_20px_-8px_rgb(0_0_0/0.6)] transition-[background-color,transform] duration-200 group-hover:bg-inverted-background-hover group-active:scale-[0.98]"
+          class="absolute bottom-3 left-3 inline-flex h-8 items-center gap-1.5 rounded-control bg-inverted-background px-3 text-sm font-medium text-inverted-foreground shadow-[0_6px_20px_-8px_rgb(0_0_0/0.6)] transition-[background-color,transform] duration-200 group-hover:bg-inverted-background-hover group-active:scale-[0.98]"
           >Try it now<ArrowRight
             :size="14"
             class="transition-transform duration-200 group-hover:translate-x-0.5"

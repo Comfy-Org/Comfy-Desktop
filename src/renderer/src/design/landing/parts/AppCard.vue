@@ -20,8 +20,8 @@ const SHARED = {
     @click="toast(`Open ${app.name}`)"
     @keydown.enter="toast(`Open ${app.name}`)"
   >
-    <p class="truncate text-ui font-semibold">{{ app.name }}</p>
-    <p class="mt-1 flex items-center gap-1.5 text-ui text-subtle-foreground">
+    <p class="truncate text-sm font-semibold">{{ app.name }}</p>
+    <p class="mt-1 flex items-center gap-1.5 text-xs leading-5 text-subtle-foreground">
       <component :is="SHARED[app.shared].icon" :size="12" />{{ SHARED[app.shared].label }} ·
       {{ app.owner }}
     </p>

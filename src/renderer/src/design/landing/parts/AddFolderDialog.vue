@@ -30,10 +30,10 @@ function submit(): void {
 <template>
   <DialogRoot v-model:open="open">
     <DialogContent class="p-5">
-      <DialogTitle class="flex items-center gap-2 text-heading font-semibold"
+      <DialogTitle class="flex items-center gap-2 text-base font-semibold"
         ><FolderPlus :size="16" />Add a folder</DialogTitle
       >
-      <DialogDescription class="mt-1 mb-4 text-ui text-muted-foreground">
+      <DialogDescription class="mt-1 mb-4 text-sm text-muted-foreground">
         Its images, videos and audio show up alongside your build folders.
       </DialogDescription>
       <form @submit.prevent="submit">

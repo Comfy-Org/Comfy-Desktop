@@ -46,7 +46,7 @@ const row = cn(menuItem, 'items-start gap-2 py-2 pr-8 data-[state=checked]:bg-se
     <DropdownMenuContent align="end" class="w-64" aria-label="Prototype version">
       <div data-proto-version-menu data-inspect-ui>
         <DropdownMenuLabel
-          class="px-2.5 pt-1.5 pb-1 text-[11px] font-semibold tracking-[0.06em] text-subtle-foreground uppercase"
+          class="px-2.5 pt-1.5 pb-1 text-xs font-semibold tracking-[0.06em] text-subtle-foreground uppercase"
           >Version</DropdownMenuLabel
         >
         <DropdownMenuRadioGroup v-model="model" class="flex flex-col gap-0.5">
@@ -59,7 +59,7 @@ const row = cn(menuItem, 'items-start gap-2 py-2 pr-8 data-[state=checked]:bg-se
           >
             <span class="flex min-w-0 flex-1 flex-col">
               <span class="font-medium">{{ c.name }}</span>
-              <span class="text-[12px] leading-4 text-subtle-foreground">{{ c.note }}</span>
+              <span class="text-xs leading-4 text-subtle-foreground">{{ c.note }}</span>
             </span>
             <Check
               v-if="c.value === currentVersion"
@@ -84,7 +84,7 @@ const row = cn(menuItem, 'items-start gap-2 py-2 pr-8 data-[state=checked]:bg-se
   border-radius: 7px;
   box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--color-base-foreground) 13%, transparent);
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;

@@ -69,7 +69,7 @@ const MAR_STYLE = { '--app-title-weight': '600', '--app-title-spacing': '-0.02em
         )
       "
     >
-      <span class="flex min-w-0 items-center gap-2.5 text-ui font-medium">
+      <span class="flex min-w-0 items-center gap-2.5 text-sm font-medium">
         <SpaceMark v-if="kit" :brand="kit.brand" size="sm" />
         <ComfyCLogo v-else :size="18" />
         <span class="truncate">{{
@@ -90,24 +90,20 @@ const MAR_STYLE = { '--app-title-weight': '600', '--app-title-spacing': '-0.02em
           class="absolute inset-0 bg-[linear-gradient(180deg,transparent_30%,rgb(0_0_0/0.7))]"
         />
         <div :class="cn('absolute inset-x-0 bottom-0 text-white', compact ? 'p-4' : 'p-7')">
-          <h1 :class="compact ? 'text-title' : 'text-display'" :style="titleStyle">{{ name }}</h1>
-          <p class="mt-1 text-ui text-white/80">{{ blurb }}</p>
+          <h1 :class="compact ? 'text-2xl' : 'text-4xl'" :style="titleStyle">{{ name }}</h1>
+          <p class="mt-1 text-sm text-white/80">{{ blurb }}</p>
         </div>
       </div>
       <!-- Title -->
       <div v-else-if="theme.header === 'title'" :class="compact ? 'pt-2' : 'pt-10'">
-        <h1 :class="compact ? 'text-title' : 'text-display'" :style="titleStyle">{{ name }}</h1>
-        <p
-          :class="
-            cn('mt-2 text-muted-foreground', compact ? 'text-ui' : 'text-heading font-normal')
-          "
-        >
+        <h1 :class="compact ? 'text-2xl' : 'text-4xl'" :style="titleStyle">{{ name }}</h1>
+        <p :class="cn('mt-2 text-muted-foreground', compact ? 'text-sm' : 'text-base font-normal')">
           {{ blurb }}
         </p>
       </div>
       <p
         v-if="theme.header !== 'minimal'"
-        class="mt-4 flex items-center gap-2 text-ui text-subtle-foreground"
+        class="mt-4 flex items-center gap-2 text-xs leading-5 text-subtle-foreground"
       >
         <MemberAvatar :name="author" size="sm" />by {{ author }}
       </p>
@@ -135,7 +131,7 @@ const MAR_STYLE = { '--app-title-weight': '600', '--app-title-spacing': '-0.02em
       <footer
         :class="
           cn(
-            'flex items-center justify-between border-t border-border-default text-ui text-subtle-foreground',
+            'flex items-center justify-between border-t border-border-default text-xs leading-5 text-subtle-foreground',
             compact ? 'mt-8 pt-4' : 'mt-24 pt-6'
           )
         "

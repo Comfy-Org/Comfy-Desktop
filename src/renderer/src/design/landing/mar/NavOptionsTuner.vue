@@ -23,7 +23,7 @@ const what = (label: string): string => {
       class="flex items-center justify-between gap-3"
       :title="p.label"
     >
-      <span class="min-w-0 truncate text-ui text-base-foreground">{{ what(p.label) }}</span>
+      <span class="min-w-0 truncate text-sm text-base-foreground">{{ what(p.label) }}</span>
       <Switch v-model="ports[p.key]" :aria-label="p.label" />
     </div>
   </div>

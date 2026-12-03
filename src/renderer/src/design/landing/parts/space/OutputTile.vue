@@ -43,8 +43,10 @@ const blocked = computed(() =>
     </template>
     <div class="flex items-center gap-2">
       <div class="min-w-0 flex-1">
-        <p class="truncate text-ui font-medium">{{ out.tool }}</p>
-        <p class="truncate text-ui text-subtle-foreground">{{ out.by }} · {{ out.when }}</p>
+        <p class="truncate text-sm font-medium">{{ out.tool }}</p>
+        <p class="truncate text-xs leading-5 text-subtle-foreground">
+          {{ out.by }} · {{ out.when }}
+        </p>
       </div>
       <Tooltip
         :content="blocked || (space.policies.watermark ? 'Download (watermarked)' : 'Download')"

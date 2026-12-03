@@ -311,7 +311,7 @@ onBeforeUnmount(() => {
   background: color-mix(in oklch, var(--color-card-background) 72%, transparent);
   backdrop-filter: blur(28px) saturate(1.2);
   color: var(--color-base-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   -webkit-app-region: no-drag;
 }
 .p08-tabs {
@@ -419,7 +419,7 @@ onBeforeUnmount(() => {
 .p08-meta {
   flex-shrink: 0;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 .p08-pop-enter-active {
@@ -488,7 +488,7 @@ onBeforeUnmount(() => {
   gap: 4px;
   padding: 0 10px;
   color: var(--color-muted-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   white-space: nowrap;
   transition: color 150ms ease;
 }
@@ -509,7 +509,7 @@ onBeforeUnmount(() => {
   padding: 0 8px;
   border-radius: 10px;
   color: var(--color-muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   transition:
     background-color 120ms ease,
     color 120ms ease;
@@ -534,7 +534,7 @@ onBeforeUnmount(() => {
   border-radius: 10px;
   background: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
   color: var(--color-subtle-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   transition: background-color 150ms ease;
 }
 :root .proto-ui.proto-ui.proto-ui .p08-search:hover {
@@ -549,7 +549,7 @@ onBeforeUnmount(() => {
   border-radius: 6px;
   background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
   font-family: inherit;
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui :is(.p08-tab, .p08-item, .p08-search):focus-visible {
   outline: 2px solid var(--color-border-focus);

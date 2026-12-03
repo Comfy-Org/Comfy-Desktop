@@ -70,8 +70,8 @@ function play(e: MouseEvent, on: boolean): void {
       <!-- What it is (and which app made it), over a fade, on hover. -->
       <span class="mar-ex-tile-text">
         <span class="min-w-0 flex-1">
-          <span v-if="app" class="block truncate text-ui text-white/70">{{ app }}</span>
-          <span class="block truncate text-ui font-medium text-white">{{ x.title }}</span>
+          <span v-if="app" class="block truncate text-sm text-white/70">{{ app }}</span>
+          <span class="block truncate text-sm font-medium text-white">{{ x.title }}</span>
         </span>
         <!-- The same white action as Home's examples. -->
         <span class="mar-ex-tile-go" aria-hidden="true">{{ go }}</span>
@@ -128,7 +128,7 @@ function play(e: MouseEvent, on: boolean): void {
   background: rgb(14 14 16 / 0.28);
   backdrop-filter: blur(14px) saturate(1.5);
   color: #fff;
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   transition: opacity 200ms ease;
@@ -183,7 +183,7 @@ function play(e: MouseEvent, on: boolean): void {
     0 0 0 1px rgb(0 0 0 / 0.06),
     0 8px 20px -6px rgb(0 0 0 / 0.5);
   color: #111;
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: -0.005em;
 }

@@ -72,7 +72,7 @@ import { EXAMPLES, playLoop, runExample } from './examples'
   background: var(--color-media-overlay);
   backdrop-filter: blur(12px);
   color: rgb(255 255 255 / 0.92);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .mar-xrow-label {
   position: absolute;
@@ -84,7 +84,7 @@ import { EXAMPLES, playLoop, runExample } from './examples'
   flex-direction: column;
   gap: 2px;
   color: #fff;
-  font-size: 14px;
+  font-size: var(--text-sm);
   font-weight: 500;
   line-height: 1.3;
   text-align: left;
@@ -92,7 +92,7 @@ import { EXAMPLES, playLoop, runExample } from './examples'
 }
 .mar-xrow-runs {
   color: rgb(255 255 255 / 0.65);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 400;
 }
 .mar-xrow-run {
@@ -107,7 +107,7 @@ import { EXAMPLES, playLoop, runExample } from './examples'
   padding: 5px 10px;
   background: #fff;
   color: #111;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
   opacity: 0;
   transform: translateY(4px);

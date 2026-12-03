@@ -109,13 +109,13 @@ function add(): void {
         <div class="min-w-0 flex-1">
           <p
             :class="[
-              'flex items-center gap-1.5 truncate text-ui font-medium',
+              'flex items-center gap-1.5 truncate text-sm font-medium',
               !s.visible && 'text-subtle-foreground'
             ]"
           >
             <Pin v-if="s.pin" :size="12" class="shrink-0" />{{ s.title }}
           </p>
-          <p class="truncate text-ui text-subtle-foreground">
+          <p class="truncate text-xs leading-5 text-subtle-foreground">
             {{ hint(s) }}
           </p>
         </div>
@@ -135,7 +135,7 @@ function add(): void {
       ><Plus :size="14" />Add a section of picked tools</Button
     >
     <Card v-else padding="sm" class="flex flex-col gap-3">
-      <p class="text-ui font-medium">New section</p>
+      <p class="text-sm font-medium">New section</p>
       <Input v-model="title" placeholder="e.g. Start here" aria-label="Section title" />
       <div class="flex max-h-56 flex-col gap-0.5 overflow-y-auto">
         <label
@@ -147,7 +147,7 @@ function add(): void {
             :model-value="picked.includes(c.id)"
             @update:model-value="(v: boolean) => toggle(c.id, v)"
           />
-          <span class="truncate text-ui">{{ c.name }}</span>
+          <span class="truncate text-sm">{{ c.name }}</span>
         </label>
       </div>
       <div class="flex justify-end gap-2">

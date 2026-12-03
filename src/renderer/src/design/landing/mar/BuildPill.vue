@@ -33,8 +33,8 @@ const state = computed(() =>
       <LocationIcon :kind="inst.kind === 'cloud' ? 'cloud' : 'local'" :size="16" />
     </span>
     <span class="min-w-0 flex-1">
-      <span class="block truncate text-ui font-medium">{{ inst.name }}</span>
-      <span class="block truncate text-ui text-subtle-foreground">{{ where }}</span>
+      <span class="block truncate text-sm font-medium">{{ inst.name }}</span>
+      <span class="block truncate text-xs leading-5 text-subtle-foreground">{{ where }}</span>
     </span>
     <MarStatus :status="state" class="shrink-0" />
   </button>

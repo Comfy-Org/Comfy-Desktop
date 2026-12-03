@@ -271,7 +271,7 @@ function done(): void {
     <!-- Preview as: the one bit of chrome, so the creator knows -->
     <div
       v-if="as"
-      class="flex h-9 shrink-0 items-center gap-2 border-b border-border-default bg-secondary-background px-4 text-ui"
+      class="flex h-9 shrink-0 items-center gap-2 border-b border-border-default bg-secondary-background px-4 text-sm"
     >
       <Eye :size="13" class="text-muted-foreground" />
       <span class="text-muted-foreground">Previewing as</span>
@@ -312,8 +312,8 @@ function done(): void {
           <Link2Off v-if="access === 'gone'" :size="17" /><Lock v-else :size="17" />
         </span>
         <template v-if="access === 'gone'">
-          <h1 class="mt-5 text-title font-semibold">This link no longer works</h1>
-          <p class="mt-2 text-ui text-muted-foreground">
+          <h1 class="mt-5 text-2xl font-semibold">This link no longer works</h1>
+          <p class="mt-2 text-sm text-muted-foreground">
             {{ owner }} turned it off, or it reached its limit. Your past results are still in your
             account.
           </p>
@@ -323,8 +323,8 @@ function done(): void {
         </template>
         <!-- Signed out, and the link isn't open to anyone -->
         <template v-else-if="as === 'link'">
-          <h1 class="mt-5 text-title font-semibold">Sign in to open {{ app.name }}</h1>
-          <p class="mt-2 text-ui text-muted-foreground">
+          <h1 class="mt-5 text-2xl font-semibold">Sign in to open {{ app.name }}</h1>
+          <p class="mt-2 text-sm text-muted-foreground">
             It is shared with {{ app.team ? 'the Silverside team' : 'invited people' }}. Use the
             account it was shared with.
           </p>
@@ -333,8 +333,8 @@ function done(): void {
           }}</Button>
         </template>
         <template v-else>
-          <h1 class="mt-5 text-title font-semibold">You need access</h1>
-          <p class="mt-2 text-ui text-muted-foreground">
+          <h1 class="mt-5 text-2xl font-semibold">You need access</h1>
+          <p class="mt-2 text-sm text-muted-foreground">
             {{ app.name }} is shared with {{ app.team ? 'the Silverside team' : 'invited people' }}.
             You are signed in as {{ viewer.email }}.
           </p>
@@ -383,7 +383,7 @@ function done(): void {
               @click="toast('Opening the workflow in ComfyUI')"
               >Open in ComfyUI</Button
             >
-            <span v-if="me.signedIn" class="flex items-center gap-2 text-ui text-muted-foreground"
+            <span v-if="me.signedIn" class="flex items-center gap-2 text-sm text-muted-foreground"
               ><MemberAvatar :name="viewer.name" size="sm" />{{ viewer.email }}</span
             >
             <Button v-else variant="ghost" size="sm" @click="hostActions.signIn(signedIn)">{{
@@ -392,7 +392,7 @@ function done(): void {
           </span>
         </template>
         <template #below>
-          <p v-if="me.guest" class="mt-6 text-ui text-subtle-foreground">
+          <p v-if="me.guest" class="mt-6 text-xs leading-5 text-subtle-foreground">
             Results stay for 24 hours.
             <button
               type="button"
@@ -416,15 +416,15 @@ function done(): void {
           <div v-if="app.noAccount && sponsored" class="px-3 pb-3">
             <div class="my-5 h-px bg-border-default" />
             <Button variant="ghost" block @click="guest">Run without an account</Button>
-            <p class="mt-1 text-center text-ui text-subtle-foreground">
+            <p class="mt-1 text-center text-xs leading-5 text-subtle-foreground">
               Results stay for 24 hours.
             </p>
           </div>
         </template>
 
         <template v-else-if="sheet === 'credits'">
-          <DialogTitle class="text-heading font-semibold">Add credits to run</DialogTitle>
-          <DialogDescription class="mt-1 text-ui text-muted-foreground">
+          <DialogTitle class="text-base font-semibold">Add credits to run</DialogTitle>
+          <DialogDescription class="mt-1 text-sm text-muted-foreground">
             Each run of {{ app.name }} costs about {{ usd(app.cost) }}. You pay what it costs, no
             markup.
           </DialogDescription>
@@ -438,7 +438,7 @@ function done(): void {
               { value: '20', label: '$20' }
             ]"
           />
-          <p class="mt-3 text-ui text-subtle-foreground">
+          <p class="mt-3 text-xs leading-5 text-subtle-foreground">
             About {{ Math.floor(Number(topUp) / app.cost) }} runs.
           </p>
           <Button variant="primary" size="lg" block class="mt-6" @click="addCredits"

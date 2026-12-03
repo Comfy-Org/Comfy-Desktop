@@ -12,8 +12,8 @@ defineEmits<{ open: [] }>()
         <span class="mbr-new-plus nwt-plus"><Plus :size="18" /></span>
       </span>
     </template>
-    <p class="truncate text-ui font-medium">New workflow</p>
-    <p class="mt-1 truncate text-ui text-subtle-foreground">Blank, or from a template</p>
+    <p class="truncate text-sm font-medium">New workflow</p>
+    <p class="mt-1 truncate text-xs leading-5 text-subtle-foreground">Blank, or from a template</p>
   </MediaCard>
 </template>
 

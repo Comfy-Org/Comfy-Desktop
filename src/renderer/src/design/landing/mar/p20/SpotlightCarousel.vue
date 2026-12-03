@@ -109,11 +109,11 @@ onBeforeUnmount(() => cancelAnimationFrame(raf))
           aria-live="polite"
         >
           <h3
-            class="text-[32px] leading-[1.12] font-semibold tracking-[-0.03em] text-white/97 [text-wrap:balance]"
+            class="text-3xl leading-[1.12] font-semibold tracking-[-0.03em] text-white/97 [text-wrap:balance]"
           >
             {{ slide.title }}
           </h3>
-          <p class="text-[15px] leading-[1.4] text-white/78">{{ slide.line }}</p>
+          <p class="text-sm leading-[1.4] text-white/78">{{ slide.line }}</p>
           <div class="mt-1 flex items-center gap-3.5">
             <button type="button" class="p16-cta" @click="toast(slide.cta)">
               {{ slide.cta }}
@@ -210,7 +210,7 @@ onBeforeUnmount(() => cancelAnimationFrame(raf))
   border-radius: 11px;
   background-color: oklch(0.96 0.002 285);
   color: oklch(0.13 0.004 285);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
   transition: background-color 120ms ease;
 }
@@ -220,7 +220,7 @@ onBeforeUnmount(() => cancelAnimationFrame(raf))
 :root .proto-ui.proto-ui.proto-ui .p16-link {
   padding: 0;
   color: rgb(255 255 255 / 0.8);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   transition: color 120ms ease;
 }

@@ -43,7 +43,7 @@ import MarWorkspaceMenu from '../MarWorkspaceMenu.vue'
   border-radius: 9px;
   background: var(--color-base-foreground);
   color: var(--color-content-background);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 </style>

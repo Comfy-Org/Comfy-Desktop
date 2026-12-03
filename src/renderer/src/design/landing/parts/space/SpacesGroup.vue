@@ -12,7 +12,7 @@ import MarSpacesInvite from '../../mar/userStates/MarSpacesInvite.vue'
 /** Sidebar group in the Spaces variant: the spaces this workspace runs. */
 const itemClass = (active: boolean): string =>
   cn(
-    'h-8 w-full justify-start gap-2.5 px-3 text-ui font-normal',
+    'h-8 w-full justify-start gap-2.5 px-3 text-sm font-normal',
     active && 'bg-secondary-background-hover text-base-foreground'
   )
 </script>
@@ -42,7 +42,9 @@ const itemClass = (active: boolean): string =>
     >
       <SpaceMark :brand="s.brand" size="xs" />
       <span class="sidebar-label text-left">{{ s.name }}</span>
-      <span v-if="s.status === 'draft'" class="text-ui text-subtle-foreground">Draft</span>
+      <span v-if="s.status === 'draft'" class="text-xs leading-5 text-subtle-foreground"
+        >Draft</span
+      >
     </Button>
     <!-- None yet (a first-time user): an invitation. -->
     <MarSpacesInvite v-if="!SPACES.length" />

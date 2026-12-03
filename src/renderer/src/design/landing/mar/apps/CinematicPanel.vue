@@ -121,7 +121,7 @@ const hasReference = computed(() => Boolean(reference) && get('character') !== '
           @input="set('scene', ($event.target as HTMLTextAreaElement).value)"
         />
         <div class="flex items-center justify-end gap-2">
-          <label class="flex items-center gap-2 text-ui text-muted-foreground">
+          <label class="flex items-center gap-2 text-sm text-muted-foreground">
             <Switch
               :model-value="get('enhance') === 'On'"
               aria-label="AI prompt"
@@ -320,7 +320,7 @@ const hasReference = computed(() => Boolean(reference) && get('character') !== '
 }
 /* Section titles: the uppercase label (UI-RULES › Type). */
 .cine-title {
-  font-size: 10.5px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -341,7 +341,7 @@ const hasReference = computed(() => Boolean(reference) && get('character') !== '
   border: 0;
   background: transparent;
   color: var(--color-base-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 1.55;
   outline: none;
 }
@@ -373,7 +373,7 @@ const hasReference = computed(() => Boolean(reference) && get('character') !== '
   gap: 6px;
   border: 1px dashed var(--color-border-strong);
   background: transparent;
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   color: var(--color-muted-foreground);
 }
 .cine-source-replace {
@@ -385,7 +385,7 @@ const hasReference = computed(() => Boolean(reference) && get('character') !== '
   gap: 6px;
   background: rgb(0 0 0 / 0.5);
   color: white;
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   font-weight: 500;
   opacity: 0;
   transition: opacity 150ms;
@@ -443,7 +443,7 @@ const hasReference = computed(() => Boolean(reference) && get('character') !== '
   gap: 1px;
 }
 .cine-key {
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 14px;
   color: var(--color-subtle-foreground);
 }
@@ -454,13 +454,13 @@ const hasReference = computed(() => Boolean(reference) && get('character') !== '
   white-space: nowrap;
 }
 .cine-val {
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
   font-weight: 500;
   color: var(--color-base-foreground);
 }
 .cine-sub {
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 14px;
   color: var(--color-muted-foreground);
 }
@@ -525,7 +525,7 @@ const hasReference = computed(() => Boolean(reference) && get('character') !== '
   overflow: hidden;
   padding: 14px 7px 5px;
   background: linear-gradient(to top, rgb(0 0 0 / 0.62), transparent);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   line-height: 14px;
   color: rgb(255 255 255 / 0.94);
@@ -582,7 +582,7 @@ const hasReference = computed(() => Boolean(reference) && get('character') !== '
   padding: 0 8px 0 12px;
   background: color-mix(in oklch, var(--color-base-foreground) 5%, transparent);
   box-shadow: inset 0 0 0 1px transparent;
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   color: var(--color-muted-foreground);
   text-align: left;
   transition:
@@ -649,7 +649,7 @@ const hasReference = computed(() => Boolean(reference) && get('character') !== '
   padding: 0 12px;
   border-radius: var(--radius-control);
   background: var(--color-secondary-background);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   color: var(--color-base-foreground);
   outline: none;

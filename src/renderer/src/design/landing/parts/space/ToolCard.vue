@@ -22,8 +22,10 @@ const emit = defineEmits<{ open: [] }>()
     <template v-if="item.isNew" #top-right>
       <Badge variant="solid" size="md">New</Badge>
     </template>
-    <p class="truncate text-ui font-semibold">{{ item.name }}</p>
-    <p class="mt-1 line-clamp-2 text-ui text-muted-foreground">{{ item.blurb }}</p>
-    <p class="mt-2.5 text-ui text-subtle-foreground tabular-nums">{{ item.cost }} credits a run</p>
+    <p class="truncate text-sm font-semibold">{{ item.name }}</p>
+    <p class="mt-1 line-clamp-2 text-sm text-muted-foreground">{{ item.blurb }}</p>
+    <p class="mt-2.5 text-xs leading-5 text-subtle-foreground tabular-nums">
+      {{ item.cost }} credits a run
+    </p>
   </MediaCard>
 </template>

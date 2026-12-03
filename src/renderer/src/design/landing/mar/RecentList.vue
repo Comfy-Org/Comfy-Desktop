@@ -109,13 +109,13 @@ const emit = defineEmits<{ open: [row: RecentListRow]; hover: [id: string] }>()
 }
 :root .proto-ui.proto-ui.proto-ui .v15-file {
   color: var(--color-base-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 :root .proto-ui.proto-ui.proto-ui .v15-build,
 :root .proto-ui.proto-ui.proto-ui .v15-when {
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .v15-when {
   text-align: right;

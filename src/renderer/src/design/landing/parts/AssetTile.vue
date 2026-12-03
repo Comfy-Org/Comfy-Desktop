@@ -82,7 +82,7 @@ const bars = computed(() =>
       </Badge>
     </template>
 
-    <p class="truncate text-ui font-medium">{{ asset.name }}</p>
-    <p class="truncate text-ui text-subtle-foreground">{{ where }} · {{ asset.when }}</p>
+    <p class="truncate text-sm font-medium">{{ asset.name }}</p>
+    <p class="truncate text-xs leading-5 text-subtle-foreground">{{ where }} · {{ asset.when }}</p>
   </MediaCard>
 </template>

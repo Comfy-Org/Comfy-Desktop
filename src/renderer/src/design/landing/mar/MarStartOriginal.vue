@@ -43,7 +43,7 @@ function openCloud(): void {
     >
       <template #controls>
         <span
-          class="inline-flex h-5 items-center rounded-full bg-secondary-background px-2 text-ui text-muted-foreground"
+          class="inline-flex h-5 items-center rounded-full bg-secondary-background px-2 text-sm text-muted-foreground"
           >{{ EXAMPLES.length }}</span
         >
       </template>
@@ -99,8 +99,8 @@ function openCloud(): void {
       <button type="button" class="mar-start-way" data-home-tour="cloud-build" @click="openCloud">
         <span class="mar-start-icon"><Cloud :size="17" /></span>
         <span class="flex min-w-0 flex-1 flex-col text-left">
-          <span class="text-ui font-medium text-base-foreground">Comfy Cloud</span>
-          <span class="text-ui text-subtle-foreground">Fast GPUs, every model ready</span>
+          <span class="text-sm font-medium text-base-foreground">Comfy Cloud</span>
+          <span class="text-xs leading-5 text-subtle-foreground">Fast GPUs, every model ready</span>
         </span>
         <ArrowRight :size="15" class="mar-start-go" />
       </button>
@@ -114,8 +114,8 @@ function openCloud(): void {
       >
         <span class="mar-start-icon"><Laptop :size="17" /></span>
         <span class="flex min-w-0 flex-1 flex-col text-left">
-          <span class="text-ui font-medium text-base-foreground">This computer</span>
-          <span class="text-ui text-subtle-foreground">{{
+          <span class="text-sm font-medium text-base-foreground">This computer</span>
+          <span class="text-xs leading-5 text-subtle-foreground">{{
             onCloud
               ? 'Install the Desktop app, runs on your GPU'
               : 'Set up: runs on your GPU, works offline'

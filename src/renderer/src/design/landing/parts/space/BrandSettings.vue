@@ -20,7 +20,7 @@ function setColor(v: string): void {
 <template>
   <div class="flex flex-col gap-6">
     <section>
-      <p class="mb-2 text-ui font-medium">Logo</p>
+      <p class="mb-2 text-sm font-medium">Logo</p>
       <div
         class="flex items-center gap-3 rounded-control border border-border-default bg-black/20 p-3"
       >
@@ -30,14 +30,14 @@ function setColor(v: string): void {
         >
       </div>
       <Input v-model="brand.logo.name" class="mt-2" aria-label="Display name" />
-      <p class="mt-1.5 text-ui text-subtle-foreground">
+      <p class="mt-1.5 text-xs leading-5 text-subtle-foreground">
         Shown in the portal header, emails and the browser tab. Comfy only appears as "Powered by
         Comfy" in the footer.
       </p>
     </section>
 
     <section>
-      <p class="mb-2 text-ui font-medium">Brand colour</p>
+      <p class="mb-2 text-sm font-medium">Brand colour</p>
       <div class="flex flex-wrap gap-2.5">
         <button
           v-for="c in BRAND_SWATCHES"
@@ -68,21 +68,23 @@ function setColor(v: string): void {
       >
         <template #leading><Pipette :size="13" class="text-subtle-foreground" /></template>
       </Input>
-      <p class="mt-1.5 text-ui text-subtle-foreground">
+      <p class="mt-1.5 text-xs leading-5 text-subtle-foreground">
         Used for the logo, the home glow and primary buttons in the portal.
       </p>
     </section>
 
     <section>
-      <p class="mb-2 text-ui font-medium">Headline</p>
+      <p class="mb-2 text-sm font-medium">Headline</p>
       <Input v-model="brand.headline" placeholder="Hi {name}, what are we making today?" />
-      <p class="mt-1.5 text-ui text-subtle-foreground">Use {name} for the person's first name.</p>
+      <p class="mt-1.5 text-xs leading-5 text-subtle-foreground">
+        Use {name} for the person's first name.
+      </p>
     </section>
 
     <section>
-      <p class="mb-2 text-ui font-medium">Announcement</p>
+      <p class="mb-2 text-sm font-medium">Announcement</p>
       <Input v-model="brand.announcement" placeholder="New tools, changes, deadlines…" />
-      <p class="mt-1.5 text-ui text-subtle-foreground">
+      <p class="mt-1.5 text-xs leading-5 text-subtle-foreground">
         Shown at the top of the portal home when the Announcement section is on.
       </p>
     </section>

@@ -69,7 +69,7 @@ const emit = defineEmits<{ open: []; add: [] }>()
   border-radius: 8px;
   color: var(--color-muted-foreground);
   font-family: inherit;
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   line-height: 16px;
   letter-spacing: 0.09em;
@@ -79,7 +79,7 @@ const emit = defineEmits<{ open: []; add: [] }>()
 }
 :root .proto-ui.proto-ui.proto-ui .hsh-label {
   color: var(--color-muted-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   line-height: 16px;
   letter-spacing: 0.09em;

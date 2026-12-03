@@ -51,7 +51,7 @@ const meta = (r: RecentItem): string => [r.env?.name, r.w.modified].filter(Boole
           "
         />
         <span
-          class="absolute top-2 left-2 rounded-[7px] bg-media-overlay px-[7px] py-0.5 text-[11px] leading-[1.4] font-medium text-white/92 backdrop-blur-md"
+          class="absolute top-2 left-2 rounded-[7px] bg-media-overlay px-[7px] py-0.5 text-xs leading-[1.4] font-medium text-white/92 backdrop-blur-md"
           >{{ chip(r) }}</span
         >
         <!-- Playhead: only while the pointer scrubs a video. -->
@@ -69,14 +69,14 @@ const meta = (r: RecentItem): string => [r.env?.name, r.w.modified].filter(Boole
               :style="{ width: `${(at(r) ?? 0) * 100}%` }"
             />
           </span>
-          <span class="text-[11px] leading-[1.4] font-medium text-white/90 tabular-nums">{{
+          <span class="text-xs leading-[1.4] font-medium text-white/90 tabular-nums">{{
             clock((at(r) ?? 0) * clipSeconds(r.w.id))
           }}</span>
         </span>
       </span>
       <span class="mt-2.5 block min-w-0">
-        <span class="block truncate text-ui font-medium text-base-foreground">{{ r.title }}</span>
-        <span class="block truncate text-[12px] leading-[1.4] text-subtle-foreground">{{
+        <span class="block truncate text-sm font-medium text-base-foreground">{{ r.title }}</span>
+        <span class="block truncate text-xs leading-[1.4] text-subtle-foreground">{{
           meta(r)
         }}</span>
       </span>

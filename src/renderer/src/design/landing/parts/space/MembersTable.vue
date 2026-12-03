@@ -46,7 +46,7 @@ defineExpose({ invite: () => (open.value = true) })
   <!-- is-mar-*: hooks for Mar's one table (mar/table/table.css). -->
   <Card class="is-mar-table overflow-hidden">
     <div
-      class="is-mar-head grid h-10 grid-cols-[minmax(0,1fr)_160px_120px_80px] items-center gap-4 border-b border-border-default px-5 text-ui text-subtle-foreground"
+      class="is-mar-head grid h-10 grid-cols-[minmax(0,1fr)_160px_120px_80px] items-center gap-4 border-b border-border-default px-5 text-xs leading-5 text-subtle-foreground"
     >
       <span>{{ space.members.length }} people</span><span>Role</span><span>Last active</span
       ><span class="text-right">Runs</span>
@@ -59,25 +59,28 @@ defineExpose({ invite: () => (open.value = true) })
       <span class="flex min-w-0 items-center gap-3">
         <MemberAvatar :name="m.name" />
         <span class="min-w-0">
-          <span class="block truncate text-ui font-medium">{{ m.name }}</span>
-          <span class="block truncate text-ui text-subtle-foreground">{{ m.email }}</span>
+          <span class="block truncate text-sm font-medium">{{ m.name }}</span>
+          <span class="block truncate text-xs leading-5 text-subtle-foreground">{{ m.email }}</span>
         </span>
       </span>
       <Select v-model="m.role" variant="ghost" size="sm" :options="ROLES" />
-      <span class="text-ui text-muted-foreground">{{ m.lastActive }}</span>
-      <span class="text-right text-ui text-muted-foreground tabular-nums">{{ m.runs }}</span>
+      <span class="text-sm text-muted-foreground">{{ m.lastActive }}</span>
+      <span class="text-right text-sm text-muted-foreground tabular-nums">{{ m.runs }}</span>
     </div>
-    <div v-if="!space.members.length" class="px-5 py-8 text-center text-ui text-subtle-foreground">
+    <div
+      v-if="!space.members.length"
+      class="px-5 py-8 text-center text-xs leading-5 text-subtle-foreground"
+    >
       No one yet. Invite people to get started.
     </div>
   </Card>
 
   <DialogRoot v-model:open="open">
     <DialogContent size="md" class="p-5">
-      <DialogTitle class="flex items-center gap-2 text-heading font-semibold"
+      <DialogTitle class="flex items-center gap-2 text-base font-semibold"
         ><UserPlus :size="16" />Invite to {{ space.name }}</DialogTitle
       >
-      <DialogDescription class="mt-1 text-ui text-muted-foreground">
+      <DialogDescription class="mt-1 text-sm text-muted-foreground">
         They only see this space - never your workspace or other spaces.
       </DialogDescription>
       <div class="mt-5 flex flex-col gap-3">
@@ -87,7 +90,7 @@ defineExpose({ invite: () => (open.value = true) })
           aria-label="Emails"
         />
         <Select v-model="role" label="Role" :options="ROLES" />
-        <p class="text-ui text-subtle-foreground">
+        <p class="text-xs leading-5 text-subtle-foreground">
           Space admin: manage the team and see usage. Member: run tools. Viewer: browse and review
           outputs.
         </p>

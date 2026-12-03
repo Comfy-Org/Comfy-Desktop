@@ -40,8 +40,8 @@ import { shownCredits, shownEmail, shownWorkspace as workspace } from '../accoun
       >
         <WorkspaceAvatar :ws="workspace" />
         <span class="sidebar-label flex flex-col">
-          <span class="truncate text-ui font-medium">{{ workspace.name }}</span>
-          <span class="truncate text-ui font-normal text-subtle-foreground">{{
+          <span class="truncate text-sm font-medium">{{ workspace.name }}</span>
+          <span class="truncate text-xs leading-5 font-normal text-subtle-foreground">{{
             can.home ? workspace.plan : shownEmail
           }}</span>
         </span>

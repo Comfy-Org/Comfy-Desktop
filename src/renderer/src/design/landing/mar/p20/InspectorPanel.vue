@@ -235,7 +235,7 @@ async function copyPrompt(): Promise<void> {
   background: color-mix(in oklch, var(--color-card-background) 72%, transparent);
   backdrop-filter: blur(32px) saturate(1.2);
   color: var(--color-base-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   -webkit-app-region: no-drag;
 }
 .p14-scroll {
@@ -269,21 +269,21 @@ async function copyPrompt(): Promise<void> {
   background: var(--color-media-overlay);
   backdrop-filter: blur(12px);
   color: oklch(0.96 0 0);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 .p14-title {
   padding: 16px 0 14px;
 }
 .p14-title h2 {
-  font-size: 15px;
+  font-size: var(--text-base);
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 .p14-title p {
   margin-top: 2px;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .p14-prompt {
   padding: 10px 12px 12px;
@@ -295,7 +295,7 @@ async function copyPrompt(): Promise<void> {
   align-items: center;
   justify-content: space-between;
   color: var(--color-subtle-foreground);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 .p14-prompt p {
   margin-top: 4px;
@@ -313,7 +313,7 @@ async function copyPrompt(): Promise<void> {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  font-size: 12.5px;
+  font-size: var(--text-xs);
 }
 .p14-row dt {
   color: var(--color-subtle-foreground);
@@ -331,7 +331,7 @@ async function copyPrompt(): Promise<void> {
 .p14-label {
   padding-bottom: 8px;
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -398,7 +398,7 @@ async function copyPrompt(): Promise<void> {
   gap: 6px;
   padding: 0 14px;
   border-radius: 10px;
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   font-weight: 500;
   transition: background-color 150ms ease;
 }

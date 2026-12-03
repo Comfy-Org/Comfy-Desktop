@@ -433,7 +433,7 @@ function wheel(e: WheelEvent): void {
 }
 .mar-arc-title {
   color: #fff;
-  font-size: 14px;
+  font-size: var(--text-sm);
   font-weight: 500;
   letter-spacing: -0.01em;
   line-height: 1.2;
@@ -453,7 +453,7 @@ function wheel(e: WheelEvent): void {
   background: rgb(14 14 16 / 0.28);
   backdrop-filter: blur(14px) saturate(1.5);
   color: #fff;
-  font-size: 10px;
+  font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -500,7 +500,7 @@ function wheel(e: WheelEvent): void {
   overflow: hidden;
   align-self: end;
   color: rgb(255 255 255 / 0.78);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 1.3;
   opacity: 0;
   text-align: left;
@@ -631,7 +631,7 @@ function wheel(e: WheelEvent): void {
   gap: 6px;
   padding: 0 12px;
   border-radius: var(--radius-control);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   outline: none;
   transition:

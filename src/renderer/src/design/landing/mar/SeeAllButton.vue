@@ -25,7 +25,7 @@ const emit = defineEmits<{ click: [] }>()
   background: transparent;
   color: var(--color-subtle-foreground);
   font-family: inherit;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 400;
   outline: none;
   transition: color 160ms ease;

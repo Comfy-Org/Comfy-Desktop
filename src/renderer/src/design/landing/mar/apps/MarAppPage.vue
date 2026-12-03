@@ -540,7 +540,7 @@ function back(): void {
           <Button variant="ghost" size="icon-sm" aria-label="Back to Explore" @click="back"
             ><ChevronLeft :size="16"
           /></Button>
-          <h1 class="shrink-0 text-heading font-semibold">{{ name }}</h1>
+          <h1 class="shrink-0 text-base font-semibold">{{ name }}</h1>
         </div>
         <!-- What you give it and Run, on a lighter sheet under the name. -->
         <div class="mar-app-editor-sheet">
@@ -1023,8 +1023,8 @@ function back(): void {
           <!-- Nothing yet -->
           <div v-else-if="state === 'idle'" class="mar-app-editor-empty">
             <span><ImageIcon :size="18" /></span>
-            <p class="text-heading font-medium">Your {{ made }} appears here</p>
-            <p class="text-ui text-muted-foreground">Fill in the panel, then Run.</p>
+            <p class="text-base font-medium">Your {{ made }} appears here</p>
+            <p class="text-sm text-muted-foreground">Fill in the panel, then Run.</p>
           </div>
 
           <!-- Running: the steps over the blurred picture -->
@@ -1043,7 +1043,7 @@ function back(): void {
               <span class="text-subtle-foreground tabular-nums">{{ secs }} s</span>
             </span>
             <span class="mar-app-editor-bar-track"><span :style="{ width: `${pct}%` }" /></span>
-            <span class="text-[12px] text-subtle-foreground tabular-nums"
+            <span class="text-xs text-subtle-foreground tabular-nums"
               >{{ pct }}% · {{ count }} {{ count === 1 ? made : `${made}s` }}</span
             >
           </div>
@@ -1196,7 +1196,7 @@ function back(): void {
 }
 /* Section titles: the uppercase label (UI-RULES). */
 .mar-app-editor-group {
-  font-size: 10.5px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -1216,8 +1216,8 @@ function back(): void {
   padding-inline: 12px;
 }
 .mar-app-editor-label {
-  font-size: var(--text-ui);
-  line-height: var(--text-ui--line-height);
+  font-size: var(--text-sm);
+  line-height: 20px;
   font-weight: 500;
   color: var(--color-muted-foreground);
 }
@@ -1242,7 +1242,7 @@ function back(): void {
   gap: 6px;
   background: rgb(0 0 0 / 0.5);
   color: white;
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   font-weight: 500;
   opacity: 0;
   transition: opacity 150ms;
@@ -1261,7 +1261,7 @@ function back(): void {
   border: 1px dashed var(--color-border-strong);
   border-radius: var(--radius-card);
   color: var(--color-muted-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   transition: color 150ms;
 }
 .mar-app-editor-drop:hover {
@@ -1274,8 +1274,8 @@ function back(): void {
   border: 1px solid transparent;
   border-radius: var(--radius-card);
   background: var(--color-secondary-background);
-  font-size: var(--text-ui);
-  line-height: var(--text-ui--line-height);
+  font-size: var(--text-sm);
+  line-height: 20px;
   outline: none;
   transition: border-color 150ms;
 }
@@ -1331,7 +1331,7 @@ function back(): void {
   border-radius: var(--radius-card);
   background: var(--color-inverted-background);
   color: var(--color-inverted-foreground);
-  font-size: var(--text-heading);
+  font-size: var(--text-base);
   font-weight: 600;
   transition:
     background-color 150ms,
@@ -1362,7 +1362,7 @@ function back(): void {
   border-radius: var(--radius-control);
   background: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
   color: var(--color-muted-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   text-wrap: pretty;
 }
 :root .proto-ui.proto-ui.proto-ui .mar-app-editor-wait {
@@ -1375,7 +1375,7 @@ function back(): void {
   border-radius: var(--radius-control);
   background: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
   color: var(--color-muted-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   text-align: left;
   transition: background-color 0.15s;
 }
@@ -1396,15 +1396,15 @@ function back(): void {
   padding: 0 10px;
   border-radius: var(--radius-control);
   background: color-mix(in oklch, var(--color-inverted-foreground) 10%, transparent);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .mar-app-editor-payer {
   margin-top: 8px;
   text-align: center;
-  font-size: var(--text-ui);
-  line-height: var(--text-ui--line-height);
+  font-size: var(--text-sm);
+  line-height: 20px;
   color: var(--color-subtle-foreground);
 }
 
@@ -1515,7 +1515,7 @@ function back(): void {
   padding: 0 6px;
   background: transparent;
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-align: left;
 }
 .mar-app-share-url span {
@@ -1570,7 +1570,7 @@ function back(): void {
   grid-column: 1 / -1;
   margin-top: 6px;
   color: var(--color-muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 .mar-app-editor-when:not(:first-child) {
@@ -1580,7 +1580,7 @@ function back(): void {
   grid-column: 1 / -1;
   padding: 48px 0;
   color: var(--color-muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-align: center;
 }
 .mar-app-editor-grid > .mar-ex-tile {
@@ -1650,7 +1650,7 @@ function back(): void {
   align-items: center;
   gap: 8px;
   color: #fff;
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   font-weight: 500;
   white-space: nowrap;
 }
@@ -1686,7 +1686,7 @@ function back(): void {
   flex: 1;
 }
 .mar-app-editor-hero h2 {
-  font-size: 30px;
+  font-size: var(--text-3xl);
   font-weight: 650;
   line-height: 1.05;
   letter-spacing: -0.03em;
@@ -1695,12 +1695,12 @@ function back(): void {
 .mar-app-editor-hero-count {
   margin-top: 8px;
   color: var(--color-subtle-foreground);
-  font-size: 12.5px;
+  font-size: var(--text-xs);
 }
 .mar-app-editor-hero-blurb {
   margin-top: 6px;
   color: var(--color-muted-foreground);
-  font-size: 14px;
+  font-size: var(--text-sm);
   line-height: 1.45;
 }
 .mar-app-editor-hero-drift {
@@ -1871,7 +1871,7 @@ function back(): void {
   border-radius: 16px;
   background: oklch(0.2 0 0 / 0.62);
   backdrop-filter: blur(16px);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
 }
 .mar-app-editor-bar-track {
   display: block;
@@ -1952,7 +1952,7 @@ function back(): void {
   flex-shrink: 0;
   margin-right: 4px;
   color: var(--color-muted-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
 }
 .mar-app-editor-done {
   display: inline-flex;
@@ -1960,7 +1960,7 @@ function back(): void {
   gap: 6px;
   padding: 0 8px;
   color: var(--color-muted-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
 }
 .mar-app-editor-done > svg {
   color: var(--color-status-running, #3ccf7a);
@@ -2069,7 +2069,7 @@ function back(): void {
   padding: 0 12px;
   border-radius: var(--radius-control);
   background: var(--color-secondary-background);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   color: var(--color-base-foreground);
   outline: none;

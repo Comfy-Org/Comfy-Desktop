@@ -105,12 +105,14 @@ function open(): void {
       />
     </template>
     <div class="flex items-center gap-2">
-      <p class="min-w-0 flex-1 truncate text-ui font-semibold">{{ wf.name }}</p>
+      <p class="min-w-0 flex-1 truncate text-sm font-semibold">{{ wf.name }}</p>
       <Tooltip :content="`Opens in ${where}`">
         <span class="inline-flex"><LocationIcon :kind="wf.source" :size="16" /></span>
       </Tooltip>
     </div>
-    <div class="mt-1 flex h-5 items-center justify-between gap-2 text-ui text-subtle-foreground">
+    <div
+      class="mt-1 flex h-5 items-center justify-between gap-2 text-xs leading-5 text-subtle-foreground"
+    >
       <span class="truncate">{{ wf.modified }} · {{ where }}</span>
       <Badge v-if="wf.version" size="md" class="tabular-nums">v{{ wf.version }}</Badge>
     </div>

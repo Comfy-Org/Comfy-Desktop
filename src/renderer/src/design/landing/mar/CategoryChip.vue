@@ -18,7 +18,7 @@ const meta = computed(() => META[category])
 
 <template>
   <span
-    class="inline-flex h-6 items-center rounded-full bg-media-overlay px-1.5 text-[11px] leading-none font-medium text-white/92 backdrop-blur-md"
+    class="inline-flex h-6 items-center rounded-full bg-media-overlay px-1.5 text-xs leading-none font-medium text-white/92 backdrop-blur-md"
     :aria-label="meta.label"
   >
     <component :is="meta.icon" :size="12" aria-hidden="true" class="shrink-0" />

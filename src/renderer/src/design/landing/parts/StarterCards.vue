@@ -99,7 +99,7 @@ function pick(s: Starter): void {
           class="absolute inset-0 bg-[linear-gradient(180deg,transparent_45%,rgb(0_0_0/0.75))]"
         />
         <span class="shimmer pointer-events-none absolute inset-0" />
-        <span class="absolute inset-x-3 bottom-3 text-ui leading-snug font-medium text-white">{{
+        <span class="absolute inset-x-3 bottom-3 text-sm leading-snug font-medium text-white">{{
           s.label
         }}</span>
       </span>

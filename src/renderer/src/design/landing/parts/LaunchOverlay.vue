@@ -61,10 +61,10 @@ const finished = computed(() => done.value >= steps.value.length)
           ><InstanceGlyph :inst size="xl"
         /></span>
         <div>
-          <DialogTitle class="text-heading font-semibold">{{
+          <DialogTitle class="text-base font-semibold">{{
             finished ? 'ComfyUI is open' : 'Launching ComfyUI'
           }}</DialogTitle>
-          <p class="mt-0.5 text-ui text-subtle-foreground">
+          <p class="mt-0.5 text-xs leading-5 text-subtle-foreground">
             from {{ inst.name
             }}<template v-if="inst.version"> · {{ inst.channel }} {{ inst.version }}</template>
           </p>
@@ -105,7 +105,7 @@ const finished = computed(() => done.value >= steps.value.length)
         />
       </div>
 
-      <DialogDescription class="mt-3.5 flex gap-2 text-ui leading-normal text-muted-foreground">
+      <DialogDescription class="mt-3.5 flex gap-2 text-sm leading-normal text-muted-foreground">
         <AppWindow :size="14" class="mt-0.5 shrink-0" />
         {{
           finished

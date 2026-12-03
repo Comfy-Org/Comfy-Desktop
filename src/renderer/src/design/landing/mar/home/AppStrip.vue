@@ -413,7 +413,7 @@ watch(ids, async () => {
 }
 .mar-strip-title {
   overflow: hidden;
-  font-size: 15px;
+  font-size: var(--text-base);
   font-weight: 600;
   line-height: 1.25;
   text-overflow: ellipsis;
@@ -423,7 +423,7 @@ watch(ids, async () => {
 .mar-strip-does {
   overflow: hidden;
   color: rgb(255 255 255 / 0.78);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 1.3;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -493,7 +493,7 @@ watch(ids, async () => {
 }
 .mar-strip-key {
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 .mar-strip-slide:is(:hover, :focus-visible, .is-active) .mar-strip-cta {
@@ -519,7 +519,7 @@ watch(ids, async () => {
   right: 14px;
   bottom: 16px;
   color: rgb(255 255 255 / 0.62);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   line-height: 17px;
   pointer-events: none;
@@ -532,7 +532,7 @@ watch(ids, async () => {
   white-space: nowrap;
 }
 .mar-strip-name-title {
-  font-size: 14px;
+  font-size: var(--text-sm);
   font-weight: 500;
   line-height: 17px;
   transition: translate 300ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -540,7 +540,7 @@ watch(ids, async () => {
 .mar-strip-name-does {
   align-self: end;
   color: rgb(255 255 255 / 0.7);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   opacity: 0;
   translate: 0 6px;
@@ -622,7 +622,7 @@ watch(ids, async () => {
   border-radius: 8px;
   color: var(--color-muted-foreground);
   font-family: inherit;
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   line-height: 16px;
   letter-spacing: 0.09em;
@@ -635,7 +635,7 @@ watch(ids, async () => {
 :root .proto-ui.proto-ui.proto-ui .mar-strip-label {
   margin: 0;
   color: var(--color-muted-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   line-height: 16px;
   letter-spacing: 0.09em;
@@ -661,7 +661,7 @@ watch(ids, async () => {
   padding: 0 8px 0 10px;
   border-radius: 8px;
   color: var(--color-muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   outline: none;
   transition:

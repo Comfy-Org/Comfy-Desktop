@@ -69,16 +69,16 @@ function openCard(): void {
       </div>
     </div>
     <div class="min-w-0">
-      <p class="truncate text-heading font-semibold">{{ inst.name }}</p>
-      <p class="truncate text-ui text-muted-foreground">{{ subtitle }}</p>
+      <p class="truncate text-base font-semibold">{{ inst.name }}</p>
+      <p class="truncate text-sm text-muted-foreground">{{ subtitle }}</p>
       <p
         v-if="detailed"
-        class="mt-2.5 flex flex-wrap gap-x-2.5 gap-y-1 text-ui text-subtle-foreground"
+        class="mt-2.5 flex flex-wrap gap-x-2.5 gap-y-1 text-xs leading-5 text-subtle-foreground"
       >
         <span v-for="m in meta" :key="m">{{ m }}</span>
       </p>
     </div>
-    <div class="mt-auto flex items-center justify-between text-ui text-subtle-foreground">
+    <div class="mt-auto flex items-center justify-between text-xs leading-5 text-subtle-foreground">
       <span>{{ inst.lastUsed }}</span>
       <Button v-if="locked" variant="primary" size="sm" @click.stop="hostActions.signIn()"
         >Log in</Button

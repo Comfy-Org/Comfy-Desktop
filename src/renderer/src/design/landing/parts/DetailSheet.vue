@@ -117,7 +117,7 @@ function confirm(): void {
   <DialogRoot v-model:open="open">
     <DialogContent size="lg">
       <header class="px-6 pt-6 pb-4 pr-14">
-        <DialogTitle class="text-title font-semibold tracking-[-0.015em]">{{ title }}</DialogTitle>
+        <DialogTitle class="text-2xl font-semibold tracking-[-0.015em]">{{ title }}</DialogTitle>
         <DialogDescription class="mt-1.5 flex items-center gap-2 text-muted-foreground">
           <template v-if="template">
             <span
@@ -157,7 +157,7 @@ function confirm(): void {
           />
           <div
             v-if="tab === 'graph'"
-            class="absolute right-2 bottom-2 flex items-center rounded-control border border-border-default bg-card-background/80 p-0.5 text-ui text-muted-foreground backdrop-blur-sm"
+            class="absolute right-2 bottom-2 flex items-center rounded-control border border-border-default bg-card-background/80 p-0.5 text-sm text-muted-foreground backdrop-blur-sm"
           >
             <Button
               variant="ghost"
@@ -183,7 +183,7 @@ function confirm(): void {
         <div class="grid grid-cols-[1.4fr_1fr] gap-8 pt-5.5 pb-2">
           <section>
             <h3
-              class="mb-2.5 text-ui font-semibold tracking-wider text-subtle-foreground uppercase"
+              class="mb-2.5 text-xs leading-5 font-semibold tracking-wider text-subtle-foreground uppercase"
             >
               {{ template ? 'About this template' : 'About this workflow' }}
             </h3>
@@ -202,7 +202,7 @@ function confirm(): void {
                 settings you left it with.
               </p>
               <p
-                class="flex items-center gap-1.5 font-mono text-ui break-all text-subtle-foreground"
+                class="flex items-center gap-1.5 font-mono text-xs leading-5 break-all text-subtle-foreground"
               >
                 <Folder :size="12" />/Users/pablo/ComfyUI/{{
                   instanceById(workflow.instanceId)?.name
@@ -212,7 +212,7 @@ function confirm(): void {
           </section>
           <section>
             <h3
-              class="mb-2.5 text-ui font-semibold tracking-wider text-subtle-foreground uppercase"
+              class="mb-2.5 text-xs leading-5 font-semibold tracking-wider text-subtle-foreground uppercase"
             >
               Details
             </h3>
@@ -230,18 +230,18 @@ function confirm(): void {
               </div>
             </template>
             <h3
-              class="mt-4.5 mb-2.5 text-ui font-semibold tracking-wider text-subtle-foreground uppercase"
+              class="mt-4.5 mb-2.5 text-xs leading-5 font-semibold tracking-wider text-subtle-foreground uppercase"
             >
               Needs
             </h3>
-            <ul class="flex flex-col gap-2 text-ui text-muted-foreground">
+            <ul class="flex flex-col gap-2 text-sm text-muted-foreground">
               <template v-if="template">
                 <li
                   v-for="m in models"
                   :key="m.name"
                   class="grid grid-cols-[14px_minmax(0,1fr)_auto] items-center gap-2"
                 >
-                  <HardDrive :size="13" /><span class="truncate font-mono text-ui">{{
+                  <HardDrive :size="13" /><span class="truncate font-mono text-sm">{{
                     m.name
                   }}</span>
                   <span class="text-base-foreground tabular-nums">{{ m.size }}</span>
@@ -272,7 +272,7 @@ function confirm(): void {
                 </li>
               </template>
             </ul>
-            <p v-if="stats" class="mt-3.5 text-ui text-subtle-foreground">
+            <p v-if="stats" class="mt-3.5 text-xs leading-5 text-subtle-foreground">
               Added {{ stats.added }}
             </p>
           </section>
@@ -281,10 +281,11 @@ function confirm(): void {
 
       <footer class="border-t border-border-default bg-secondary-background/25 px-6 pt-4 pb-5">
         <div class="mb-2.5 flex items-baseline gap-3">
-          <span class="text-ui font-semibold tracking-wider text-subtle-foreground uppercase"
+          <span
+            class="text-xs leading-5 font-semibold tracking-wider text-subtle-foreground uppercase"
             >Open in</span
           >
-          <span class="text-ui text-muted-foreground">{{ explain }}</span>
+          <span class="text-sm text-muted-foreground">{{ explain }}</span>
         </div>
         <RadioGroupRoot
           v-model="selectedId"
@@ -305,7 +306,9 @@ function confirm(): void {
               <InstanceGlyph :inst="t.inst" />
               <span class="flex min-w-0 flex-1 flex-col">
                 <span class="font-medium">{{ t.inst.name }}</span>
-                <span class="truncate text-ui text-subtle-foreground">{{ t.fit.label }}</span>
+                <span class="truncate text-xs leading-5 text-subtle-foreground">{{
+                  t.fit.label
+                }}</span>
               </span>
               <Badge variant="solid" size="md">Log in</Badge>
             </Card>
@@ -319,7 +322,7 @@ function confirm(): void {
               <span class="flex min-w-0 flex-1 flex-col">
                 <span class="font-medium">{{ t.inst.name }}</span>
                 <span
-                  class="truncate text-ui text-subtle-foreground group-data-[state=checked]:text-muted-foreground"
+                  class="truncate text-xs leading-5 text-subtle-foreground group-data-[state=checked]:text-muted-foreground"
                 >
                   <span
                     v-if="recommended?.id === t.inst.id"

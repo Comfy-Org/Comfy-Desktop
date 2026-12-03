@@ -94,8 +94,8 @@ const requestThumbs = computed(() => tiles.slice(0, 3).map((t) => t.thumb))
         <span class="mar-ex-request-plus"><Plus :size="16" :stroke-width="2" /></span>
       </span>
       <span class="flex min-w-0 flex-1 flex-col">
-        <span class="text-[14px] font-semibold text-base-foreground">Missing an app?</span>
-        <span class="text-ui text-muted-foreground"
+        <span class="text-sm font-semibold text-base-foreground">Missing an app?</span>
+        <span class="text-sm text-muted-foreground"
           >Your ideas decide which apps we build next.</span
         >
       </span>
@@ -172,7 +172,7 @@ const requestThumbs = computed(() => tiles.slice(0, 3).map((t) => t.thumb))
   padding: 0 12px;
   border-radius: 9px;
   background: color-mix(in oklch, var(--color-base-foreground) 10%, transparent);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   white-space: nowrap;
 }

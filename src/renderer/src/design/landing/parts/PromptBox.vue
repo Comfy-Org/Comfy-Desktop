@@ -139,20 +139,20 @@ function accept(e: KeyboardEvent): void {
           class="h-16 w-22 rounded-control object-cover opacity-70"
         />
         <span
-          class="absolute bottom-1 left-1 rounded-min bg-media-overlay px-1.5 py-px text-[10px] text-white backdrop-blur-sm"
+          class="absolute bottom-1 left-1 rounded-min bg-media-overlay px-1.5 py-px text-xs text-white backdrop-blur-sm"
           >Example</span
         >
       </span>
       <button
         type="button"
-        class="flex h-16 w-28 flex-col items-center justify-center gap-1 rounded-control border border-dashed border-border-strong text-ui text-muted-foreground outline-none hover:bg-secondary-background hover:text-base-foreground focus-visible:ring-2 focus-visible:ring-border-focus"
+        class="flex h-16 w-28 flex-col items-center justify-center gap-1 rounded-control border border-dashed border-border-strong text-sm text-muted-foreground outline-none hover:bg-secondary-background hover:text-base-foreground focus-visible:ring-2 focus-visible:ring-border-focus"
         @click="fileInput?.click()"
       >
         <Upload :size="15" />{{ uploads.length ? 'Add more' : 'Upload yours' }}
       </button>
       <button
         type="button"
-        class="flex h-16 w-28 flex-col items-center justify-center gap-1 rounded-control border border-border-default bg-secondary-background/40 text-ui text-muted-foreground outline-none hover:bg-secondary-background hover:text-base-foreground focus-visible:ring-2 focus-visible:ring-border-focus"
+        class="flex h-16 w-28 flex-col items-center justify-center gap-1 rounded-control border border-border-default bg-secondary-background/40 text-sm text-muted-foreground outline-none hover:bg-secondary-background hover:text-base-foreground focus-visible:ring-2 focus-visible:ring-border-focus"
         @click="toast('Pick from Assets')"
       >
         <ComfyAssets :size="15" />From Assets
@@ -172,13 +172,13 @@ function accept(e: KeyboardEvent): void {
         v-model="text"
         :rows="chat ? 2 : 3"
         :aria-label="'Describe what to make, e.g. ' + EXAMPLES[0]"
-        class="block w-full resize-none bg-transparent text-[14px] leading-normal text-base-foreground outline-none"
+        class="block w-full resize-none bg-transparent text-sm leading-normal text-base-foreground outline-none"
         @keydown.enter.exact.prevent="submit"
         @keydown.tab="accept"
       />
       <div
         v-if="!text"
-        class="pointer-events-none absolute inset-0 pt-1 text-[14px] leading-normal"
+        class="pointer-events-none absolute inset-0 pt-1 text-sm leading-normal"
         aria-hidden="true"
       >
         <span v-if="chat" class="text-subtle-foreground">Ask anything…</span>

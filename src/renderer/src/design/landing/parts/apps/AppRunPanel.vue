@@ -134,7 +134,7 @@ defineExpose({ run })
           :value="values[prompt.id] ?? ''"
           :placeholder="prompt.placeholder ?? prompt.label"
           rows="2"
-          class="w-full resize-none bg-transparent px-1.5 pt-1 text-[15px] leading-6 outline-none placeholder:text-subtle-foreground"
+          class="w-full resize-none bg-transparent px-1.5 pt-1 text-sm leading-6 outline-none placeholder:text-subtle-foreground"
           @input="values[prompt.id] = ($event.target as HTMLTextAreaElement).value"
         />
         <div class="flex flex-wrap items-center gap-2">
@@ -216,14 +216,14 @@ defineExpose({ run })
           </Button>
         </div>
       </div>
-      <p class="text-center text-ui text-subtle-foreground">{{ payer }}</p>
+      <p class="text-center text-xs leading-5 text-subtle-foreground">{{ payer }}</p>
     </div>
 
     <!-- Side panel: inputs left or right -->
     <div v-else :class="cn('flex flex-col gap-5', layout === 'right' && 'order-2')">
       <TransitionGroup name="field" tag="div" class="flex flex-col gap-5">
         <div v-for="f in shown" :key="f.id" class="flex flex-col gap-2">
-          <span class="text-ui text-muted-foreground">{{ f.label }}</span>
+          <span class="text-sm text-muted-foreground">{{ f.label }}</span>
           <button
             v-if="f.kind === 'image'"
             type="button"
@@ -232,7 +232,7 @@ defineExpose({ run })
           >
             <img :src="thumb(thumbId)" alt="" class="size-full object-cover" />
             <span
-              class="absolute inset-0 flex items-center justify-center gap-1.5 bg-black/55 text-ui opacity-0 transition-opacity group-hover:opacity-100"
+              class="absolute inset-0 flex items-center justify-center gap-1.5 bg-black/55 text-sm opacity-0 transition-opacity group-hover:opacity-100"
               ><ImageUp :size="14" />Replace</span
             >
           </button>
@@ -261,7 +261,7 @@ defineExpose({ run })
           {{ state === 'running' ? 'Running' : runLabel }}
           <span v-if="cost" class="font-normal opacity-60">· about {{ usd(cost * count) }}</span>
         </Button>
-        <p class="text-center text-ui text-subtle-foreground">{{ payer }}</p>
+        <p class="text-center text-xs leading-5 text-subtle-foreground">{{ payer }}</p>
       </div>
     </div>
 
@@ -300,7 +300,7 @@ defineExpose({ run })
           />
           <span
             v-if="state === 'idle'"
-            class="absolute top-3 left-3 rounded-min bg-media-overlay px-2 py-0.5 text-ui text-muted-foreground backdrop-blur-sm"
+            class="absolute top-3 left-3 rounded-min bg-media-overlay px-2 py-0.5 text-sm text-muted-foreground backdrop-blur-sm"
             >Example</span
           >
           <ul
@@ -312,7 +312,7 @@ defineExpose({ run })
               :key="s"
               :class="
                 cn(
-                  'flex items-center gap-2 text-ui transition-opacity',
+                  'flex items-center gap-2 text-sm transition-opacity',
                   i < progress ? 'text-base-foreground' : 'text-subtle-foreground opacity-50'
                 )
               "
@@ -325,7 +325,7 @@ defineExpose({ run })
         </div>
       </div>
       <div v-if="state === 'done'" class="flex items-center gap-2">
-        <span class="flex-1 text-ui text-subtle-foreground"
+        <span class="flex-1 text-xs leading-5 text-subtle-foreground"
           >{{ results.length }} {{ results.length === 1 ? output : `${output}s` }} · 18 s ·
           {{ usd(cost * count) }}</span
         >

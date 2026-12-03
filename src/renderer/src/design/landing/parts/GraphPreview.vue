@@ -131,8 +131,7 @@ const wires = computed(() =>
           <span v-if="n.outs[r - 1]" class="gp-out">{{ n.outs[r - 1] }}<i /></span>
         </div>
         <div v-for="[k, v] in n.widgets" :key="k" class="gp-widget">
-          <span>{{ k }}</span
-          ><span>{{ v }}</span>
+          <span>{{ k }}</span><span>{{ v }}</span>
         </div>
         <div v-if="n.text" class="gp-text">{{ n.text }}</div>
         <img v-if="n.image && thumbId" class="gp-img" :src="thumb(thumbId)" alt="" />
@@ -178,7 +177,7 @@ const wires = computed(() =>
   box-shadow:
     0 0 0 1px rgba(255, 255, 255, 0.08),
     0 6px 16px rgba(0, 0, 0, 0.4);
-  font-size: 10.5px;
+  font-size: var(--text-xs);
   color: #c9c9c9;
 }
 .gp-title {
@@ -252,7 +251,7 @@ const wires = computed(() =>
   border-radius: 4px;
   background: #1c1c1e;
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
-  font-size: 9.5px;
+  font-size: var(--text-xs);
   line-height: 1.4;
   color: #bdbdbd;
 }

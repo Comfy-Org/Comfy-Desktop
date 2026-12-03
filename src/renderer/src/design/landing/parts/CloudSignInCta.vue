@@ -33,10 +33,10 @@ const preview = [
     </div>
     <div class="relative flex flex-col items-center gap-2">
       <Avatar size="xl" class="mb-1.5"><Cloud :size="18" /></Avatar>
-      <h2 class="text-heading font-semibold">{{ title }}</h2>
+      <h2 class="text-base font-semibold">{{ title }}</h2>
       <p class="mb-2.5 max-w-md leading-relaxed text-muted-foreground">{{ body }}</p>
       <Button variant="primary" @click="hostActions.signIn()">Log in</Button>
-      <p class="mt-1.5 text-ui text-subtle-foreground">
+      <p class="mt-1.5 text-xs leading-5 text-subtle-foreground">
         New accounts get free Comfy Cloud credits.
       </p>
     </div>

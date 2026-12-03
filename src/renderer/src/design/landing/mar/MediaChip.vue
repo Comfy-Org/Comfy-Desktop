@@ -9,7 +9,7 @@ defineProps<{ icon?: Component }>()
 
 <template>
   <span
-    class="inline-flex h-5 items-center gap-1 rounded-full bg-media-overlay px-2 text-[11px] leading-none font-medium text-white/92 backdrop-blur-md"
+    class="inline-flex h-5 items-center gap-1 rounded-full bg-media-overlay px-2 text-xs leading-none font-medium text-white/92 backdrop-blur-md"
   >
     <component :is="icon" v-if="icon" :size="10" aria-hidden="true" />
     <slot />

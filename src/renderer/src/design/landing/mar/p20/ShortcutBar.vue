@@ -142,7 +142,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   background: color-mix(in oklch, var(--color-card-background) 72%, transparent);
   backdrop-filter: blur(24px) saturate(1.2);
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   white-space: nowrap;
   -webkit-app-region: no-drag;
 }
@@ -165,7 +165,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   backdrop-filter: blur(28px) saturate(1.3);
   box-shadow: 0 20px 60px -20px rgb(0 0 0 / 0.7);
   color: var(--color-base-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   transform-origin: bottom left;
 }
 .p15-sheet-head {
@@ -174,7 +174,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   justify-content: space-between;
   padding: 4px 4px 6px 8px;
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -215,7 +215,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
   margin: 0 -6px;
   border-radius: 7px;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   transition: color 150ms ease;
 }
 :root .proto-ui.proto-ui.proto-ui .p15-hint:hover {
@@ -282,7 +282,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 }
 :root[data-mar-density='dense'][data-mar-ui='on'] .proto-ui.proto-ui.proto-ui .mar-side-label {
   padding: 12px 12px 4px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   letter-spacing: 0.06em;
 }
 :root[data-mar-density='dense'][data-mar-ui='on']
@@ -314,7 +314,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 :root[data-mar-density='dense'][data-mar-ui='on'] .mar-home h1.mar-greeting.mar-greeting {
   margin-bottom: 16px;
   padding-top: 0;
-  font-size: 26px;
+  font-size: var(--text-2xl);
   line-height: 32px;
   letter-spacing: -0.02em;
 }

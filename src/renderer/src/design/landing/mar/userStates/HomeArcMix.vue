@@ -420,7 +420,7 @@ function scrollRow(by: number): void {
   border-radius: 999px;
   background: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
   color: var(--color-muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   transition:
     background-color 140ms ease,
     color 140ms ease;

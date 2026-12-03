@@ -34,19 +34,19 @@ const max = (l: { credits: number }[]): number => Math.max(1, ...l.map((x) => x.
       :key="g.title"
       class="p-5"
     >
-      <p class="mb-3 text-ui font-medium">{{ g.title }}</p>
+      <p class="mb-3 text-sm font-medium">{{ g.title }}</p>
       <div
         v-for="r in g.rows"
         :key="r.name"
         class="grid grid-cols-[minmax(0,1fr)_100px] items-center gap-x-4 py-1.5"
       >
-        <span class="truncate text-ui">{{ r.name }}</span>
-        <span class="text-right text-ui text-muted-foreground tabular-nums">{{
+        <span class="truncate text-sm">{{ r.name }}</span>
+        <span class="text-right text-sm text-muted-foreground tabular-nums">{{
           fmt(r.credits)
         }}</span>
         <Meter :value="r.credits" :max="max(g.rows)" class="col-span-2 mt-1.5" />
       </div>
-      <p v-if="!g.rows.length" class="text-ui text-subtle-foreground">No usage yet.</p>
+      <p v-if="!g.rows.length" class="text-xs leading-5 text-subtle-foreground">No usage yet.</p>
     </component>
   </div>
 </template>

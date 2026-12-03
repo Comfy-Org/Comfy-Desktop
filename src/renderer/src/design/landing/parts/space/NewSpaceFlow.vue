@@ -134,7 +134,7 @@ const PAYERS: { value: Payer; label: string }[] = [
     >
       <!-- Steps -->
       <aside class="mar-wizard-rail flex flex-col gap-1 border-r border-border-default p-5">
-        <DialogTitle class="mb-0 text-heading font-semibold">New space</DialogTitle>
+        <DialogTitle class="mb-0 text-base font-semibold">New space</DialogTitle>
         <p class="mar-wizard-count">Step {{ step + 1 }} of {{ STEPS.length }}</p>
         <button
           v-for="(s, i) in STEPS"
@@ -145,7 +145,7 @@ const PAYERS: { value: Payer; label: string }[] = [
           :disabled="i > 0 && !name.trim()"
           :class="
             cn(
-              'mar-step flex h-8 items-center gap-2.5 rounded-control px-2 text-left text-ui text-muted-foreground outline-none hover:bg-secondary-background disabled:opacity-40',
+              'mar-step flex h-8 items-center gap-2.5 rounded-control px-2 text-left text-sm text-muted-foreground outline-none hover:bg-secondary-background disabled:opacity-40',
               step === i && 'bg-secondary-background-hover text-base-foreground'
             )
           "
@@ -154,7 +154,7 @@ const PAYERS: { value: Payer; label: string }[] = [
           <span
             :class="
               cn(
-                'inline-flex size-5 items-center justify-center rounded-full border border-border-strong text-ui',
+                'inline-flex size-5 items-center justify-center rounded-full border border-border-strong text-sm',
                 i < step && 'border-transparent bg-base-foreground text-inverted-foreground'
               )
             "
@@ -167,30 +167,32 @@ const PAYERS: { value: Payer; label: string }[] = [
         <div class="mar-wizard-body min-h-0 flex-1 overflow-y-auto p-6">
           <!-- 1 Name -->
           <template v-if="step === 0">
-            <h3 class="text-title font-semibold">Name your space</h3>
-            <DialogDescription class="mt-1 text-ui text-muted-foreground">
+            <h3 class="text-2xl font-semibold">Name your space</h3>
+            <DialogDescription class="mt-1 text-sm text-muted-foreground">
               One per team, customer or brand.
             </DialogDescription>
-            <label class="mt-6 block text-ui font-medium">Name</label>
+            <label class="mt-6 block text-sm font-medium">Name</label>
             <Input v-model="name" placeholder="e.g. Nike" class="mt-2" />
-            <label class="mt-5 block text-ui font-medium">Address</label>
+            <label class="mt-5 block text-sm font-medium">Address</label>
             <Input v-model="slug" mono class="mt-2" @update:model-value="slugEdited = true"
               ><template #trailing
-                ><span class="mar-suffix text-ui text-subtle-foreground">.comfy.app</span></template
+                ><span class="mar-suffix text-xs leading-5 text-subtle-foreground"
+                  >.comfy.app</span
+                ></template
               ></Input
             >
-            <p class="mt-1.5 text-ui text-subtle-foreground">
+            <p class="mt-1.5 text-xs leading-5 text-subtle-foreground">
               Members open the space here. You can connect your own domain later.
             </p>
           </template>
 
           <!-- 2 Brand -->
           <template v-else-if="step === 1">
-            <h3 class="text-title font-semibold">Make it theirs</h3>
-            <p class="mt-1 text-ui text-muted-foreground">You can change all of this later.</p>
+            <h3 class="text-2xl font-semibold">Make it theirs</h3>
+            <p class="mt-1 text-sm text-muted-foreground">You can change all of this later.</p>
             <div class="mt-6 grid grid-cols-2 gap-6">
               <div>
-                <p class="mb-2 text-ui font-medium">Colour</p>
+                <p class="mb-2 text-sm font-medium">Colour</p>
                 <div class="flex flex-wrap gap-2.5">
                   <button
                     v-for="c in BRAND_SWATCHES"
@@ -210,9 +212,9 @@ const PAYERS: { value: Payer; label: string }[] = [
                     <Check v-if="color === c" :size="14" class="text-white" />
                   </button>
                 </div>
-                <p class="mt-5 mb-2 text-ui font-medium">Logo</p>
+                <p class="mt-5 mb-2 text-sm font-medium">Logo</p>
                 <Button size="sm" @click="toast('Upload logo (SVG or PNG)')">Upload logo</Button>
-                <p class="mt-5 mb-2 text-ui font-medium">Headline</p>
+                <p class="mt-5 mb-2 text-sm font-medium">Headline</p>
                 <Input v-model="headline" />
               </div>
               <div
@@ -222,10 +224,10 @@ const PAYERS: { value: Payer; label: string }[] = [
                 }"
               >
                 <SpaceMark :brand size="lg" />
-                <p class="mt-4 text-heading font-semibold">
+                <p class="mt-4 text-base font-semibold">
                   {{ headline.replaceAll('{name}', 'Maya') }}
                 </p>
-                <p class="mt-2 text-ui text-subtle-foreground">
+                <p class="mt-2 text-xs leading-5 text-subtle-foreground">
                   {{ slug || 'your-space' }}.comfy.app
                 </p>
               </div>
@@ -234,8 +236,8 @@ const PAYERS: { value: Payer; label: string }[] = [
 
           <!-- 3 Tools -->
           <template v-else-if="step === 2">
-            <h3 class="text-title font-semibold">Add tools</h3>
-            <p class="mt-1 text-ui text-muted-foreground">
+            <h3 class="text-2xl font-semibold">Add tools</h3>
+            <p class="mt-1 text-sm text-muted-foreground">
               Each gets its own endpoint. Pick how members see it. You can add more anytime.
             </p>
             <div class="mt-5 flex flex-col gap-1">
@@ -250,8 +252,8 @@ const PAYERS: { value: Payer; label: string }[] = [
                 />
                 <img :src="thumb(t.thumbId)" alt="" class="h-8 w-11 rounded-min object-cover" />
                 <span class="min-w-0 flex-1">
-                  <span class="block truncate text-ui font-medium">{{ t.name }}</span>
-                  <span class="text-ui text-subtle-foreground">{{
+                  <span class="block truncate text-sm font-medium">{{ t.name }}</span>
+                  <span class="text-xs leading-5 text-subtle-foreground">{{
                     t.kind === 'app' ? 'App' : 'Workflow'
                   }}</span>
                 </span>
@@ -272,11 +274,11 @@ const PAYERS: { value: Payer; label: string }[] = [
 
           <!-- 4 People -->
           <template v-else-if="step === 3">
-            <h3 class="text-title font-semibold">Who gets in, and who pays</h3>
-            <p class="mt-1 text-ui text-muted-foreground">
+            <h3 class="text-2xl font-semibold">Who gets in, and who pays</h3>
+            <p class="mt-1 text-sm text-muted-foreground">
               Everyone signs in with a Comfy account. No download - it runs in the browser.
             </p>
-            <p class="mt-6 mb-2 text-ui font-medium">Access</p>
+            <p class="mt-6 mb-2 text-sm font-medium">Access</p>
             <SegmentedControl
               v-model="access"
               variant="contained"
@@ -287,9 +289,9 @@ const PAYERS: { value: Payer; label: string }[] = [
                 }))
               "
             />
-            <p class="mt-5 mb-2 text-ui font-medium">Who pays for runs</p>
+            <p class="mt-5 mb-2 text-sm font-medium">Who pays for runs</p>
             <SegmentedControl v-model="payer" variant="contained" :options="PAYERS" />
-            <p class="mt-1.5 text-ui text-subtle-foreground">
+            <p class="mt-1.5 text-xs leading-5 text-subtle-foreground">
               {{
                 payer === 'owner'
                   ? 'Runs use the space’s budget. Members never see a price.'
@@ -298,24 +300,24 @@ const PAYERS: { value: Payer; label: string }[] = [
                     : 'Members pay with their own Comfy credits, plus your markup.'
               }}
             </p>
-            <p class="mt-5 mb-2 text-ui font-medium">Invite people</p>
+            <p class="mt-5 mb-2 text-sm font-medium">Invite people</p>
             <Input v-model="invites" placeholder="maya@nike.com, tom@nike.com" />
-            <p class="mt-1.5 text-ui text-subtle-foreground">
+            <p class="mt-1.5 text-xs leading-5 text-subtle-foreground">
               Invites go out when the space goes live. They get a branded email with a sign-in link.
             </p>
           </template>
 
           <!-- 5 Review -->
           <template v-else>
-            <h3 class="text-title font-semibold">Ready</h3>
+            <h3 class="text-2xl font-semibold">Ready</h3>
             <div class="mt-5 flex items-center gap-3">
               <SpaceMark :brand size="md" />
               <div>
-                <p class="text-ui font-semibold">{{ name }}</p>
-                <p class="text-ui text-subtle-foreground">{{ slug }}.comfy.app</p>
+                <p class="text-sm font-semibold">{{ name }}</p>
+                <p class="text-xs leading-5 text-subtle-foreground">{{ slug }}.comfy.app</p>
               </div>
             </div>
-            <dl class="mt-5 grid grid-cols-[120px_minmax(0,1fr)] gap-y-2.5 text-ui">
+            <dl class="mt-5 grid grid-cols-[120px_minmax(0,1fr)] gap-y-2.5 text-sm">
               <dt class="text-muted-foreground">Tools</dt>
               <dd>{{ Object.keys(picked).length || 'None yet' }}</dd>
               <dt class="text-muted-foreground">Access</dt>

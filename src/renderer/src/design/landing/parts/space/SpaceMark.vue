@@ -17,10 +17,10 @@ const {
   class?: string
 }>()
 const SIZE = {
-  xs: 'size-4 rounded-min text-[9px] p-[2px]',
-  sm: 'size-6 rounded-control text-ui p-1',
-  md: 'size-8 rounded-control text-ui p-1.5',
-  lg: 'size-12 rounded-card text-title p-2'
+  xs: 'size-4 rounded-min text-xs p-[2px]',
+  sm: 'size-6 rounded-control text-sm p-1',
+  md: 'size-8 rounded-control text-sm p-1.5',
+  lg: 'size-12 rounded-card text-2xl p-2'
 }
 </script>
 
@@ -46,7 +46,7 @@ const SIZE = {
     <span
       v-if="named"
       :class="
-        cn('truncate font-semibold tracking-[-0.01em]', size === 'lg' ? 'text-title' : 'text-ui')
+        cn('truncate font-semibold tracking-[-0.01em]', size === 'lg' ? 'text-2xl' : 'text-sm')
       "
       >{{ brand.logo.name }}</span
     >

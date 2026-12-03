@@ -72,7 +72,7 @@ const vram = (n: number): string => (Number.isInteger(n) ? `${n}` : n.toFixed(1)
   <section class="mx-auto mt-8 w-full">
     <SectionHeader class="mar-sec" title="Your builds" link="All builds" @link="go('environments')">
       <template #controls>
-        <span class="text-ui text-subtle-foreground">{{ instances.length }}</span>
+        <span class="text-xs leading-5 text-subtle-foreground">{{ instances.length }}</span>
       </template>
     </SectionHeader>
     <!-- One, two or three builds always fill the row. -->
@@ -90,14 +90,14 @@ const vram = (n: number): string => (Number.isInteger(n) ? `${n}` : n.toFixed(1)
             <component :is="i.kind === 'cloud' ? Cloud : Laptop" :size="16" />
           </span>
           <span class="min-w-0 flex-1 leading-[1.4]">
-            <span class="block truncate text-[14px] font-semibold text-base-foreground">{{
+            <span class="block truncate text-sm font-semibold text-base-foreground">{{
               i.name
             }}</span>
-            <span class="block truncate text-[11px] text-subtle-foreground">{{ h.sub }}</span>
+            <span class="block truncate text-xs text-subtle-foreground">{{ h.sub }}</span>
           </span>
           <span
             :class="[
-              'inline-flex h-[22px] shrink-0 items-center gap-1.5 rounded-[7px] px-[7px] text-[11px] font-medium',
+              'inline-flex h-[22px] shrink-0 items-center gap-1.5 rounded-[7px] px-[7px] text-xs font-medium',
               h.live ? 'p18-running' : 'p18-quiet'
             ]"
           >
@@ -113,7 +113,7 @@ const vram = (n: number): string => (Number.isInteger(n) ? `${n}` : n.toFixed(1)
           :key="m.label"
           class="flex flex-col gap-1.5"
         >
-          <span class="flex items-center justify-between text-[12px] leading-[1.4]">
+          <span class="flex items-center justify-between text-xs leading-[1.4]">
             <span class="text-muted-foreground">{{ m.label }}</span>
             <span class="font-medium text-base-foreground tabular-nums">{{ m.value }}</span>
           </span>
@@ -133,7 +133,7 @@ const vram = (n: number): string => (Number.isInteger(n) ? `${n}` : n.toFixed(1)
         </div>
 
         <div class="flex items-center gap-2">
-          <span class="flex-1 truncate text-[12px] leading-[1.4] text-subtle-foreground">{{
+          <span class="flex-1 truncate text-xs leading-[1.4] text-subtle-foreground">{{
             h.footer
           }}</span>
           <button
@@ -185,7 +185,7 @@ const vram = (n: number): string => (Number.isInteger(n) ? `${n}` : n.toFixed(1)
   height: 32px;
   padding: 0 14px;
   border-radius: 9px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   color: var(--color-base-foreground);
   background-color: color-mix(in oklch, var(--color-base-foreground) 9%, transparent);

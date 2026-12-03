@@ -25,12 +25,12 @@ const { t } = defineProps<{ t: Tutorial }>()
     <template #bottom-right
       ><Badge variant="overlay" size="md" class="tabular-nums">{{ t.minutes }} min</Badge></template
     >
-    <span class="text-ui font-semibold tracking-wider text-subtle-foreground uppercase">{{
+    <span class="text-xs leading-5 font-semibold tracking-wider text-subtle-foreground uppercase">{{
       t.category
     }}</span>
-    <h3 class="mt-1.5 mb-1 text-[13.5px] font-semibold">{{ t.title }}</h3>
-    <p class="mb-3.5 text-ui leading-normal text-muted-foreground">{{ t.blurb }}</p>
-    <span class="mt-auto inline-flex items-center gap-1.5 text-ui"
+    <h3 class="mt-1.5 mb-1 text-sm font-semibold">{{ t.title }}</h3>
+    <p class="mb-3.5 text-sm leading-normal text-muted-foreground">{{ t.blurb }}</p>
+    <span class="mt-auto inline-flex items-center gap-1.5 text-sm"
       >Watch tutorial <SquareArrowOutUpRight :size="12"
     /></span>
   </MediaCard>

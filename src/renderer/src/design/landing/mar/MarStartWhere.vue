@@ -35,10 +35,10 @@ function openCloud(): void {
       <span class="mar-where-icon mar-row-icon"><Cloud :size="18" /></span>
       <span class="flex min-w-0 flex-1 flex-col gap-0.5 text-left">
         <span class="flex items-center gap-2">
-          <span class="text-ui font-medium text-base-foreground">Comfy Cloud</span>
+          <span class="text-sm font-medium text-base-foreground">Comfy Cloud</span>
           <span class="mar-where-tag">Recommended</span>
         </span>
-        <span class="text-ui text-subtle-foreground"
+        <span class="text-xs leading-5 text-subtle-foreground"
           >Ready in seconds. Fast GPUs, every model.</span
         >
       </span>
@@ -56,8 +56,8 @@ function openCloud(): void {
     >
       <span class="mar-where-icon mar-row-icon"><Laptop :size="18" /></span>
       <span class="flex min-w-0 flex-1 flex-col gap-0.5 text-left">
-        <span class="text-ui font-medium text-base-foreground">This computer</span>
-        <span class="text-ui text-subtle-foreground">{{
+        <span class="text-sm font-medium text-base-foreground">This computer</span>
+        <span class="text-xs leading-5 text-subtle-foreground">{{
           onCloud
             ? 'Get the Desktop app. Your own GPU, works offline.'
             : 'Your own GPU, works offline.'
@@ -80,7 +80,7 @@ function openCloud(): void {
   border-radius: 10px;
   background: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .mar-where {
   display: grid;
@@ -97,7 +97,7 @@ function openCloud(): void {
   padding: 1px 8px;
   background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
   color: var(--color-muted-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 18px;
 }
 .mar-where-cta {
@@ -110,7 +110,7 @@ function openCloud(): void {
   padding: 0 14px;
   background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   transition:
     background-color 160ms ease,

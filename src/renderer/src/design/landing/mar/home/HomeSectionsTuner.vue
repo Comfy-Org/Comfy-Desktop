@@ -123,7 +123,7 @@ function onKey(e: KeyboardEvent, id: HomeSectionId): void {
         :class="open && 'is-open'"
         aria-hidden="true"
       />
-      <span class="min-w-0 flex-1 truncate text-ui text-muted-foreground">{{ summary }}</span>
+      <span class="min-w-0 flex-1 truncate text-sm text-muted-foreground">{{ summary }}</span>
     </button>
     <TransitionGroup
       v-if="open"
@@ -156,7 +156,7 @@ function onKey(e: KeyboardEvent, id: HomeSectionId): void {
           <GripVertical :size="14" />
         </span>
         <span
-          class="min-w-0 flex-1 truncate text-ui"
+          class="min-w-0 flex-1 truncate text-sm"
           :class="s.shown ? 'text-base-foreground' : 'text-subtle-foreground line-through'"
           >{{ homeSectionLabel(s.id) }}</span
         >
@@ -167,7 +167,7 @@ function onKey(e: KeyboardEvent, id: HomeSectionId): void {
         />
       </li>
     </TransitionGroup>
-    <p v-if="open" class="text-ui text-subtle-foreground">
+    <p v-if="open" class="text-xs leading-5 text-subtle-foreground">
       Drag to reorder. The greeting stays on top.
     </p>
     <p class="sr-only" aria-live="polite">{{ announcement }}</p>

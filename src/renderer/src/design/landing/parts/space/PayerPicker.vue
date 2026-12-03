@@ -45,8 +45,8 @@ const allowance = computed({
     >
       <component :is="o.icon" :size="16" class="mt-0.5 shrink-0 text-muted-foreground" />
       <span class="min-w-0 flex-1">
-        <span class="block text-ui font-medium">{{ o.label }}</span>
-        <span class="block text-ui text-subtle-foreground">{{ o.hint }}</span>
+        <span class="block text-sm font-medium">{{ o.label }}</span>
+        <span class="block text-xs leading-5 text-subtle-foreground">{{ o.hint }}</span>
       </span>
       <span
         class="mt-0.5 size-3.5 shrink-0 rounded-full border border-border-strong"
@@ -54,10 +54,10 @@ const allowance = computed({
       />
     </RadioGroupItem>
     <div v-if="space.payer === 'split'" class="flex items-center gap-3 px-1 pt-1">
-      <span class="flex-1 text-ui text-muted-foreground">Covered per member each month</span>
+      <span class="flex-1 text-sm text-muted-foreground">Covered per member each month</span>
       <Input v-model="allowance" mono class="w-32"
         ><template #trailing
-          ><span class="text-ui text-subtle-foreground">credits</span></template
+          ><span class="text-xs leading-5 text-subtle-foreground">credits</span></template
         ></Input
       >
     </div>

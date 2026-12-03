@@ -166,10 +166,10 @@ const linkSays = computed(() => {
     >
       <header class="flex shrink-0 flex-col gap-2 px-4 pt-3.5 pb-3">
         <div class="flex items-center justify-between">
-          <h2 class="text-ui font-semibold">
+          <h2 class="text-sm font-semibold">
             Prototype
             <kbd
-              class="ml-1.5 rounded-[5px] bg-secondary-background px-1.5 py-px font-sans text-[11px] font-normal text-subtle-foreground"
+              class="ml-1.5 rounded-[5px] bg-secondary-background px-1.5 py-px font-sans text-xs font-normal text-subtle-foreground"
               >⌘.</kbd
             >
           </h2>
@@ -225,7 +225,7 @@ const linkSays = computed(() => {
           </div>
           <div
             v-if="changedCount || anyTweakChanged || filter === 'changed'"
-            class="flex h-5 items-center gap-1 text-ui"
+            class="flex h-5 items-center gap-1 text-sm"
             data-testid="tuner-changed"
           >
             <span class="mr-auto min-w-0 truncate text-subtle-foreground tabular-nums">
@@ -272,7 +272,7 @@ const linkSays = computed(() => {
             :changed="changedIn(screenRows)"
             @reset="resetRows(screenRows)"
           />
-          <p v-if="!screenRows.length" class="pt-1 text-ui text-subtle-foreground">
+          <p v-if="!screenRows.length" class="pt-1 text-xs leading-5 text-subtle-foreground">
             Nothing to tweak here
           </p>
           <Row
@@ -338,7 +338,7 @@ const linkSays = computed(() => {
               :key="a.id"
               class="flex flex-col pt-3"
             >
-              <h4 class="text-[11px] leading-4 font-medium text-subtle-foreground">
+              <h4 class="text-xs leading-4 font-medium text-subtle-foreground">
                 {{ a.title }}
               </h4>
               <Row
@@ -357,7 +357,10 @@ const linkSays = computed(() => {
           </template>
         </section>
 
-        <p v-if="filtering && !matchCount" class="py-6 text-center text-ui text-subtle-foreground">
+        <p
+          v-if="filtering && !matchCount"
+          class="py-6 text-center text-xs leading-5 text-subtle-foreground"
+        >
           {{
             filter === 'changed' && !query.trim()
               ? 'Everything is at its default'
@@ -368,7 +371,10 @@ const linkSays = computed(() => {
 
       <footer v-if="can.design" class="shrink-0 border-t border-border-default px-4 pt-3 pb-4">
         <div class="mb-1.5 flex items-center justify-between gap-2">
-          <p class="min-w-0 truncate text-ui text-subtle-foreground" :title="linkSays.all">
+          <p
+            class="min-w-0 truncate text-xs leading-5 text-subtle-foreground"
+            :title="linkSays.all"
+          >
             Link opens {{ pageName }} · {{ linkSays.line }}
           </p>
           <Button
@@ -395,7 +401,7 @@ const linkSays = computed(() => {
             aria-label="Share link"
             :title="linkUrl"
             data-testid="share-link"
-            class="mar-link block max-h-[60px] w-full resize-none overflow-y-auto bg-transparent p-0 font-mono text-[11px] leading-[15px] break-all text-muted-foreground outline-none [field-sizing:content]"
+            class="mar-link block max-h-[60px] w-full resize-none overflow-y-auto bg-transparent p-0 font-mono text-xs leading-[15px] break-all text-muted-foreground outline-none [field-sizing:content]"
             @focus="($event.target as HTMLTextAreaElement).select()"
             @click="($event.target as HTMLTextAreaElement).select()"
           />

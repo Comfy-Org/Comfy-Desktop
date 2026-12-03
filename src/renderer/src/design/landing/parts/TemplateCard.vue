@@ -19,6 +19,6 @@ const { t } = defineProps<{ t: Template }>()
       <CategoryChip :category="t.category" />
     </template>
     <template #top-right><FavoriteStar :id="t.id" /></template>
-    <p class="truncate text-ui font-medium">{{ t.title }}</p>
+    <p class="truncate text-sm font-medium">{{ t.title }}</p>
   </MediaCard>
 </template>

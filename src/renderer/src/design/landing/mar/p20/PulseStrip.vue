@@ -74,15 +74,15 @@ function path(values: number[]): string {
       :key="t.label"
       class="p10-tile relative h-30 min-w-0 overflow-hidden rounded-[16px] px-[18px] pt-4"
     >
-      <p class="text-[12px] leading-[1.4] text-muted-foreground">{{ t.label }}</p>
+      <p class="text-xs leading-[1.4] text-muted-foreground">{{ t.label }}</p>
       <p
-        class="mt-1.5 text-[28px] leading-[1.12] font-semibold tracking-[-0.02em] text-base-foreground tabular-nums"
+        class="mt-1.5 text-3xl leading-[1.12] font-semibold tracking-[-0.02em] text-base-foreground tabular-nums"
       >
         {{ t.value }}
       </p>
       <span
         :class="[
-          'absolute bottom-4 left-[18px] inline-flex h-[22px] items-center rounded-[6px] px-1.5 text-[11px] font-medium tabular-nums',
+          'absolute bottom-4 left-[18px] inline-flex h-[22px] items-center rounded-[6px] px-1.5 text-xs font-medium tabular-nums',
           t.up ? 'p10-up' : 'p10-flat'
         ]"
         >{{ t.delta }}</span

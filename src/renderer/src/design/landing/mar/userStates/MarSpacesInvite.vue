@@ -12,11 +12,11 @@ import { proto } from '../../useProto'
 <template>
   <button type="button" class="mar-spaces-invite" @click="proto.creatingSpace = true">
     <span class="mar-spaces-orbs" aria-hidden="true"><i /><i /><i /></span>
-    <span class="block text-ui font-medium text-base-foreground">Share with clients</span>
-    <span class="block text-ui text-subtle-foreground"
+    <span class="block text-sm font-medium text-base-foreground">Share with clients</span>
+    <span class="block text-xs leading-5 text-subtle-foreground"
       >Each gets a branded space with your apps.</span
     >
-    <span class="mt-1 inline-flex items-center gap-1 text-ui font-medium text-base-foreground"
+    <span class="mt-1 inline-flex items-center gap-1 text-sm font-medium text-base-foreground"
       ><Plus :size="13" />New space</span
     >
   </button>

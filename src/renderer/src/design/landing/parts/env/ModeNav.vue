@@ -234,7 +234,7 @@ function open(i: Item): void {
 <template>
   <div
     v-if="label"
-    class="mt-5 mb-1 px-3 text-ui font-medium tracking-wider text-subtle-foreground uppercase"
+    class="mt-5 mb-1 px-3 text-xs leading-5 font-medium tracking-wider text-subtle-foreground uppercase"
   >
     <span>{{ label }}</span>
   </div>
@@ -252,7 +252,7 @@ function open(i: Item): void {
       >
         <Button
           variant="ghost"
-          class="h-8 w-full justify-start gap-2.5 px-3 text-ui font-normal"
+          class="h-8 w-full justify-start gap-2.5 px-3 text-sm font-normal"
           @click="search.open = true"
         >
           <Search :size="15" />
@@ -268,7 +268,7 @@ function open(i: Item): void {
       />
       <div
         v-else-if="i.section"
-        class="mode-nav-section mt-5.5 flex h-6.5 items-center px-3 text-ui font-medium tracking-wider text-subtle-foreground uppercase"
+        class="mode-nav-section mt-5.5 flex h-6.5 items-center px-3 text-xs leading-5 font-medium tracking-wider text-subtle-foreground uppercase"
       >
         <Tooltip
           v-if="i.section === 'Libraries' || i.section === 'Library'"
@@ -287,7 +287,7 @@ function open(i: Item): void {
           :data-home-tour="tourAnchor(i)"
           :class="
             cn(
-              'h-8 w-full justify-start gap-2.5 px-3 text-ui font-normal',
+              'h-8 w-full justify-start gap-2.5 px-3 text-sm font-normal',
               active(i) && 'bg-secondary-background-hover text-base-foreground'
             )
           "
@@ -314,7 +314,7 @@ function open(i: Item): void {
         >
           <button
             type="button"
-            class="group/title -ml-1.5 inline-flex h-5.5 items-center gap-1.25 rounded-md px-1.5 text-ui font-medium tracking-wider text-subtle-foreground uppercase outline-none hover:text-base-foreground focus-visible:text-base-foreground aria-[current=page]:text-base-foreground"
+            class="group/title -ml-1.5 inline-flex h-5.5 items-center gap-1.25 rounded-md px-1.5 text-xs leading-5 font-medium tracking-wider text-subtle-foreground uppercase outline-none hover:text-base-foreground focus-visible:text-base-foreground aria-[current=page]:text-base-foreground"
             :aria-current="buildsActive ? 'page' : undefined"
             data-home-tour="all-builds"
             @click="open({ page: 'environments', label: 'Builds', icon: Server })"
@@ -354,7 +354,7 @@ function open(i: Item): void {
             data-home-tour="all-builds"
             :class="
               cn(
-                'h-8 w-full justify-start gap-2.5 px-3 text-ui font-normal',
+                'h-8 w-full justify-start gap-2.5 px-3 text-sm font-normal',
                 buildsActive && 'bg-secondary-background-hover text-base-foreground'
               )
             "
@@ -379,8 +379,8 @@ function open(i: Item): void {
             :class="
               cn(
                 can.v1
-                  ? 'h-8 w-full justify-start gap-2.5 px-3 text-ui font-normal'
-                  : 'h-7 w-full justify-start gap-2.5 px-3 text-[12.5px]/5 font-normal text-subtle-foreground',
+                  ? 'h-8 w-full justify-start gap-2.5 px-3 text-sm font-normal'
+                  : 'h-7 w-full justify-start gap-2.5 px-3 text-xs/5 font-normal text-subtle-foreground',
                 buildRowActive(b.page) && 'bg-secondary-background-hover text-base-foreground'
               )
             "

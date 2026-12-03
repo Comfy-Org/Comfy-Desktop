@@ -10,10 +10,10 @@ import { dialogs, flow, libApp } from '../../appFlow'
 <template>
   <DialogRoot v-model:open="dialogs.publish">
     <DialogContent size="lg" class="max-w-[560px] p-6">
-      <DialogTitle class="text-heading font-semibold">{{
+      <DialogTitle class="text-base font-semibold">{{
         libApp(flow.appId) ? 'Live' : 'Publish app'
       }}</DialogTitle>
-      <DialogDescription class="mb-5 text-ui text-muted-foreground">
+      <DialogDescription class="mb-5 text-sm text-muted-foreground">
         {{
           libApp(flow.appId)
             ? 'One link. It shows each person what they are allowed to do.'

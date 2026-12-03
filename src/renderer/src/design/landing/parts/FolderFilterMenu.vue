@@ -62,9 +62,11 @@ const folderName = (f: LocalFolder): string =>
       >
         <span class="flex min-w-0 flex-col">
           <span>{{ folderName(f) }}</span>
-          <span class="truncate font-mono text-ui text-subtle-foreground" :title="f.path">{{
-            shortPath(f.path)
-          }}</span>
+          <span
+            class="truncate font-mono text-xs leading-5 text-subtle-foreground"
+            :title="f.path"
+            >{{ shortPath(f.path) }}</span
+          >
         </span>
       </DropdownMenuCheckboxItem>
       <DropdownMenuSeparator />

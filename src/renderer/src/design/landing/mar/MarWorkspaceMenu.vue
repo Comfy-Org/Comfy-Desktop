@@ -90,10 +90,10 @@ function signOut(): void {
         <div class="flex items-center gap-3">
           <WorkspaceAvatar :ws="workspace" size="lg" />
           <span class="flex min-w-0 flex-col">
-            <span class="truncate text-ui font-medium text-base-foreground">{{
+            <span class="truncate text-sm font-medium text-base-foreground">{{
               workspace.name
             }}</span>
-            <span class="truncate text-ui text-subtle-foreground"
+            <span class="truncate text-xs leading-5 text-subtle-foreground"
               >{{ workspace.plan.replace(' plan', '')
               }}{{ workspace.role ? ` · ${role(workspace.role)}` : '' }}</span
             >
@@ -123,7 +123,7 @@ function signOut(): void {
         <Settings2 :size="15" class="text-subtle-foreground" />
         <span class="flex min-w-0 flex-col">
           <span>Settings</span>
-          <span class="truncate text-[12px] text-subtle-foreground">{{ shownEmail }}</span>
+          <span class="truncate text-xs text-subtle-foreground">{{ shownEmail }}</span>
         </span>
       </DropdownMenuItem>
       <DropdownMenuItem @select="signOut"
@@ -148,7 +148,7 @@ function signOut(): void {
   gap: 8px;
   padding: 0;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-align: left;
 }
 .mar-ws-menu .mar-ws-bar {

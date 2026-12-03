@@ -466,12 +466,12 @@ const toolsAt = computed(() => (tabbed.value ? 'toolbar' : 'actions'))
       >
         <span class="mar-ex-mark">{{ m.provider.charAt(0) }}</span>
         <span class="flex min-w-0 flex-1 flex-col text-left">
-          <span class="truncate text-ui font-medium text-base-foreground">{{ m.model }}</span>
-          <span class="truncate text-ui text-subtle-foreground">{{ m.provider }}</span>
+          <span class="truncate text-sm font-medium text-base-foreground">{{ m.model }}</span>
+          <span class="truncate text-xs leading-5 text-subtle-foreground">{{ m.provider }}</span>
         </span>
         <span class="flex flex-col items-end gap-1">
           <span class="mar-tag">{{ m.kind }}</span>
-          <span class="text-[12px] text-subtle-foreground tabular-nums">{{ m.price }}</span>
+          <span class="text-xs text-subtle-foreground tabular-nums">{{ m.price }}</span>
         </span>
       </button>
     </div>
@@ -492,8 +492,8 @@ const toolsAt = computed(() => (tabbed.value ? 'toolbar' : 'actions'))
           <span class="mar-ex-time"><Clock :size="11" />{{ t.minutes }} min</span></span
         >
         <span class="flex flex-col gap-0.5 px-2 pt-2.5 pb-2 text-left">
-          <span class="truncate text-ui font-medium text-base-foreground">{{ t.title }}</span>
-          <span class="line-clamp-2 text-ui text-subtle-foreground">{{ t.blurb }}</span>
+          <span class="truncate text-sm font-medium text-base-foreground">{{ t.title }}</span>
+          <span class="line-clamp-2 text-xs leading-5 text-subtle-foreground">{{ t.blurb }}</span>
         </span>
       </button>
     </div>
@@ -547,7 +547,7 @@ const toolsAt = computed(() => (tabbed.value ? 'toolbar' : 'actions'))
   align-items: center;
   gap: 6px;
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
 }
 .mar-ex-grid {
@@ -568,7 +568,7 @@ const toolsAt = computed(() => (tabbed.value ? 'toolbar' : 'actions'))
   justify-content: center;
   border-radius: 12px;
   background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
-  font-size: 15px;
+  font-size: var(--text-base);
   font-weight: 600;
 }
 .mar-ex-media {
@@ -594,7 +594,7 @@ const toolsAt = computed(() => (tabbed.value ? 'toolbar' : 'actions'))
   background: var(--color-media-overlay);
   backdrop-filter: blur(12px);
   color: rgb(255 255 255 / 0.92);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .mar-ex-play {
   top: 8px;
@@ -620,7 +620,7 @@ const toolsAt = computed(() => (tabbed.value ? 'toolbar' : 'actions'))
   border-radius: 999px;
   background: var(--color-secondary-background);
   color: var(--color-base-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   cursor: pointer;
   transition: background-color 160ms ease;
 }
@@ -634,7 +634,7 @@ const toolsAt = computed(() => (tabbed.value ? 'toolbar' : 'actions'))
 }
 :root .proto-ui.proto-ui.proto-ui .mar-ex-clear-all {
   color: var(--color-base-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-decoration: underline;
   text-underline-offset: 2px;
   opacity: 0.7;

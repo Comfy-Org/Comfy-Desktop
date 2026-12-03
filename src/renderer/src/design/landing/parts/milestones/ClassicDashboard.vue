@@ -106,9 +106,8 @@ function lines(i: ProtoInstance): MenuLine[] {
         <Button v-if="!proto.signedIn" variant="primary" @click="hostActions.signIn()"
           >Log in</Button
         >
-        <span v-else class="flex items-center gap-2 text-ui text-muted-foreground">
-          <Avatar size="sm">{{ shownEmail.charAt(0).toUpperCase() }}</Avatar
-          >{{ shownEmail }}
+        <span v-else class="flex items-center gap-2 text-sm text-muted-foreground">
+          <Avatar size="sm">{{ shownEmail.charAt(0).toUpperCase() }}</Avatar>{{ shownEmail }}
         </span>
       </div>
 
@@ -134,18 +133,19 @@ function lines(i: ProtoInstance): MenuLine[] {
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenuRoot>
-          <span class="text-ui font-medium tracking-wider text-subtle-foreground uppercase"
+          <span
+            class="text-xs leading-5 font-medium tracking-wider text-subtle-foreground uppercase"
             >Instances</span
           >
-          <span class="text-ui font-medium tabular-nums">{{ instances.length }}</span>
+          <span class="text-sm font-medium tabular-nums">{{ instances.length }}</span>
         </div>
 
         <div class="mt-10 grid w-full grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-3.5">
           <Card as="button" interactive class="mar-row-card" @click="hostActions.newInstance()">
             <span class="mar-row-icon"><Plus :size="18" /></span>
             <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span class="block truncate text-ui font-medium">New Instance</span>
-              <span class="block truncate text-ui text-subtle-foreground"
+              <span class="block truncate text-sm font-medium">New Instance</span>
+              <span class="block truncate text-xs leading-5 text-subtle-foreground"
                 >Set up a fresh ComfyUI instance</span
               >
             </span>
@@ -164,14 +164,16 @@ function lines(i: ProtoInstance): MenuLine[] {
               <LocationIcon :kind="i.kind === 'cloud' ? 'cloud' : 'local'" :size="18" />
             </span>
             <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span class="block truncate text-ui font-medium">{{ i.name }}</span>
-              <span class="block truncate text-ui text-subtle-foreground">{{ sub(i) }}</span>
+              <span class="block truncate text-sm font-medium">{{ i.name }}</span>
+              <span class="block truncate text-xs leading-5 text-subtle-foreground">{{
+                sub(i)
+              }}</span>
             </span>
             <MarStatus v-if="STATUS[i.state]" :status="STATUS[i.state]!" />
             <MarItemMenu :lines="lines(i)" :label="`${i.name} options`" />
           </Card>
         </div>
-        <p v-if="!shown.length" class="mt-6 text-ui text-muted-foreground">No matches.</p>
+        <p v-if="!shown.length" class="mt-6 text-sm text-muted-foreground">No matches.</p>
       </div>
     </main>
   </div>

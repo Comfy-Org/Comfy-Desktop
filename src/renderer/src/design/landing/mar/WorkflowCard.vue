@@ -28,8 +28,8 @@ defineEmits<{ open: [] }>()
       />
       <img v-else :src alt="" loading="lazy" class="size-full object-cover" />
     </template>
-    <p class="truncate text-ui font-medium">{{ title }}</p>
-    <p class="mt-1 flex items-center gap-2 text-ui text-subtle-foreground">
+    <p class="truncate text-sm font-medium">{{ title }}</p>
+    <p class="mt-1 flex items-center gap-2 text-xs leading-5 text-subtle-foreground">
       <span class="flex min-w-0 flex-1 items-center gap-1.5">
         <template v-if="coverKind === 'generic' && !app">
           <Cloud v-if="/cloud/i.test(meta)" :size="13" class="shrink-0" aria-hidden="true" />

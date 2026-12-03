@@ -13,8 +13,8 @@ import { proto } from '../../useProto'
 <template>
   <div class="flex min-h-[50vh] flex-col items-center justify-center text-center">
     <span class="mar-spaces-hero" aria-hidden="true"><i /><i /><i /></span>
-    <h2 class="text-heading font-semibold">Share your work with clients</h2>
-    <p class="mt-1.5 max-w-sm text-ui text-muted-foreground">
+    <h2 class="text-base font-semibold">Share your work with clients</h2>
+    <p class="mt-1.5 max-w-sm text-sm text-muted-foreground">
       Each client gets a space in their brand, with the apps you publish and a budget you set. They
       only see their own.
     </p>

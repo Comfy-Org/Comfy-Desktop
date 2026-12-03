@@ -80,8 +80,8 @@ function play(e: MouseEvent, on: boolean): void {
       ><ArrowUpRight :size="16" :stroke-width="2.25"
     /></span>
     <span class="mar-rt-text" :class="download && 'has-size'">
-      <span class="mar-rt-name">{{ name }}</span>
-      <span class="mar-rt-blurb">{{ blurb }}</span>
+      <span class="mar-rt-name" :title="name">{{ name }}</span>
+      <span class="mar-rt-blurb" :title="blurb">{{ blurb }}</span>
     </span>
     <span
       v-if="download"
@@ -211,7 +211,7 @@ function play(e: MouseEvent, on: boolean): void {
   right: 14px;
   bottom: 12px;
   color: rgb(255 255 255 / 0.62);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   line-height: 1.3;
   white-space: nowrap;
@@ -219,7 +219,7 @@ function play(e: MouseEvent, on: boolean): void {
 .mar-rt.is-big .mar-rt-size {
   right: 16px;
   bottom: 14px;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .mar-rt-name,
 .mar-rt-blurb {
@@ -232,17 +232,17 @@ function play(e: MouseEvent, on: boolean): void {
     transform 300ms var(--ease);
 }
 .mar-rt-name {
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
   line-height: 1.3;
 }
 .mar-rt.is-big .mar-rt-name {
-  font-size: 15px;
+  font-size: var(--text-base);
 }
 .mar-rt-blurb {
   align-self: end;
   color: rgb(255 255 255 / 0.78);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   opacity: 0;
   transform: translateY(6px);
 }

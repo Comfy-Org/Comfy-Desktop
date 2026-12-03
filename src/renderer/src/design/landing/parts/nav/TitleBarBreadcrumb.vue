@@ -31,7 +31,7 @@ function openSwitcher(e: MouseEvent): void {
 // Window controls: the title bar is a drag region except its buttons.
 const crumb = (active: boolean): string =>
   [
-    '[-webkit-app-region:no-drag] flex h-7 cursor-default items-center gap-2 rounded-control text-ui outline-none focus-visible:ring-2 focus-visible:ring-border-focus',
+    '[-webkit-app-region:no-drag] flex h-7 cursor-default items-center gap-2 rounded-control text-sm outline-none focus-visible:ring-2 focus-visible:ring-border-focus',
     active
       ? 'bg-secondary-background-hover text-base-foreground'
       : 'text-muted-foreground hover:bg-secondary-background hover:text-base-foreground'

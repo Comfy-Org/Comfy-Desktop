@@ -38,7 +38,7 @@ import MarCreditsFlyout from './MarCreditsFlyout.vue'
   border-radius: 12px;
   background: color-mix(in oklch, var(--color-base-foreground) 5%, transparent);
   color: var(--color-base-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-align: left;
 }
 .mar-credits-meter > span:first-child {
@@ -70,7 +70,7 @@ import MarCreditsFlyout from './MarCreditsFlyout.vue'
   border-radius: var(--radius-control);
   background: color-mix(in oklch, var(--color-base-foreground) 7%, transparent);
   color: var(--color-base-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }

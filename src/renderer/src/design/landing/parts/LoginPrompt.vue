@@ -19,7 +19,7 @@ const open = computed({
   <DialogRoot v-model:open="open">
     <DialogContent size="sm" class="items-center px-6 pt-7 pb-4.5 text-center">
       <Avatar size="xl" class="mb-3"><Cloud :size="18" /></Avatar>
-      <DialogTitle class="text-heading font-semibold">{{ proto.loginPrompt?.title }}</DialogTitle>
+      <DialogTitle class="text-base font-semibold">{{ proto.loginPrompt?.title }}</DialogTitle>
       <DialogDescription class="mt-2 mb-4.5 leading-relaxed text-muted-foreground">
         {{ proto.loginPrompt?.body }}
       </DialogDescription>

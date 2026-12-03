@@ -180,9 +180,10 @@ const count = computed(() => Math.min(ROW_SLOTS, filled.value + (newTile.value ?
               <LocationIcon :kind="i.kind === 'cloud' ? 'cloud' : 'local'" :size="18" />
             </span>
             <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span class="block truncate text-ui font-medium">{{ i.name }}</span>
+              <span class="block truncate text-sm font-medium">{{ i.name }}</span>
               <!-- Only the label truncates, so the running dot's halo isn't clipped. -->
-              <span class="flex min-w-0 items-center gap-1.5 text-ui text-subtle-foreground"
+              <span
+                class="flex min-w-0 items-center gap-1.5 text-xs leading-5 text-subtle-foreground"
                 ><StatusDot v-if="envStatus(i).live" status="running" /><span class="truncate">{{
                   envStatus(i).label
                 }}</span></span

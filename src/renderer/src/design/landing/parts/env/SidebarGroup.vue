@@ -79,7 +79,7 @@ const overviewPage = computed<Page>(() => (proto.projects ? 'projects' : 'enviro
 const overviewActive = computed(() => proto.page === overviewPage.value)
 const itemClass = (page: Page): string =>
   cn(
-    'h-8 w-full justify-start gap-2.5 px-3 text-ui font-normal',
+    'h-8 w-full justify-start gap-2.5 px-3 text-sm font-normal',
     proto.page === page && 'bg-secondary-background-hover text-base-foreground'
   )
 </script>
@@ -120,14 +120,14 @@ const itemClass = (page: Page): string =>
       <TriangleAlert v-if="flow.step === 'error'" :size="15" />
       <LoaderCircle v-else :size="15" class="mar-side-spin" />
       <span class="sidebar-label text-left">{{ flow.another ? flow.buildName : BUILD_NAME }}</span>
-      <span class="text-ui text-subtle-foreground tabular-nums">{{
+      <span class="text-xs leading-5 text-subtle-foreground tabular-nums">{{
         flow.step === 'error' ? 'Failed' : `${flow.percent}%`
       }}</span>
     </Button>
     <!-- None yet (a first-time user): say what goes here. -->
     <p
       v-if="!rows.length && !installingBehind"
-      class="flex h-8 items-center gap-2.5 px-3 text-ui text-subtle-foreground"
+      class="flex h-8 items-center gap-2.5 px-3 text-xs leading-5 text-subtle-foreground"
     >
       <Folder :size="15" />{{ proto.projects ? 'Group work by client' : 'No builds yet' }}
     </p>
@@ -171,10 +171,10 @@ const itemClass = (page: Page): string =>
            the tile only, as in Desktop's sidebar). -->
       <span
         v-else-if="r.envId && runs.get(r.envId) && runs.get(r.envId)!.kind !== 'start'"
-        class="text-ui text-subtle-foreground tabular-nums"
+        class="text-xs leading-5 text-subtle-foreground tabular-nums"
         >{{ runs.get(r.envId)!.percent }}%</span
       >
-      <span v-else-if="r.count" class="text-ui text-subtle-foreground tabular-nums">{{
+      <span v-else-if="r.count" class="text-xs leading-5 text-subtle-foreground tabular-nums">{{
         r.count
       }}</span>
     </Button>

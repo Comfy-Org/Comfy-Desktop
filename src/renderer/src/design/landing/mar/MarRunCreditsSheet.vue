@@ -39,14 +39,14 @@ function settle(ms: number): void {
 <template>
   <DialogRoot v-model:open="open">
     <DialogContent v-if="shown" size="sm" class="mar-rcs z-[63] p-6">
-      <DialogTitle class="pr-6 text-heading font-semibold">{{ shown.title }}</DialogTitle>
-      <DialogDescription class="mt-1 text-ui text-muted-foreground">
+      <DialogTitle class="pr-6 text-base font-semibold">{{ shown.title }}</DialogTitle>
+      <DialogDescription class="mt-1 text-sm text-muted-foreground">
         {{ shown.message }}
       </DialogDescription>
-      <p v-if="shown.balance" class="mt-4 text-ui text-subtle-foreground tabular-nums">
+      <p v-if="shown.balance" class="mt-4 text-xs leading-5 text-subtle-foreground tabular-nums">
         Balance · {{ creditsTotal }} credits
       </p>
-      <p v-if="!canAct && shown.memberNote" class="mt-4 text-ui text-subtle-foreground">
+      <p v-if="!canAct && shown.memberNote" class="mt-4 text-xs leading-5 text-subtle-foreground">
         {{ shown.memberNote }}
       </p>
       <Button

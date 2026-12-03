@@ -6,7 +6,7 @@ const { text } = defineProps<{ text?: string }>()
 </script>
 
 <template>
-  <h1 class="heading-gradient mb-5.5 pt-14 text-center text-display font-bold tracking-[-0.02em]">
+  <h1 class="heading-gradient mb-5.5 pt-14 text-center text-4xl font-bold tracking-[-0.02em]">
     {{
       text ??
       (proto.signedIn && shownName

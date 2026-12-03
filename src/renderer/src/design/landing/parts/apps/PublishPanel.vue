@@ -48,14 +48,14 @@ const ICON = { 'only-you': Lock, team: Users, link: Link2 }
       />
       <div class="flex min-w-0 flex-1 flex-col gap-2">
         <template v-if="live">
-          <p class="text-heading font-semibold">{{ d.name }}</p>
-          <p class="text-ui text-muted-foreground">{{ d.blurb }}</p>
+          <p class="text-base font-semibold">{{ d.name }}</p>
+          <p class="text-sm text-muted-foreground">{{ d.blurb }}</p>
         </template>
         <template v-else>
           <Input v-model="d.name" aria-label="Name" class="font-medium" />
           <Input v-model="d.blurb" aria-label="Description" />
         </template>
-        <p class="text-ui text-subtle-foreground">
+        <p class="text-xs leading-5 text-subtle-foreground">
           {{ d.fields.filter((f) => f.on).length }} inputs · 1 output · about {{ usd(d.cost) }} a
           run, at cost
         </p>
@@ -66,7 +66,7 @@ const ICON = { 'only-you': Lock, team: Users, link: Link2 }
     <div v-if="live" class="flex flex-col gap-3">
       <div class="flex items-center gap-3 rounded-card border border-border-default px-4 py-3">
         <span class="size-2 rounded-full bg-status-running" />
-        <span class="min-w-0 flex-1 truncate font-mono text-ui">comfy.org/a/{{ live.slug }}</span>
+        <span class="min-w-0 flex-1 truncate font-mono text-sm">comfy.org/a/{{ live.slug }}</span>
         <Button size="sm" variant="ghost" @click="copyLink(live)"><Copy :size="12" />Copy</Button>
       </div>
       <div class="flex justify-end gap-2">
@@ -81,7 +81,7 @@ const ICON = { 'only-you': Lock, team: Users, link: Link2 }
     <template v-else>
       <!-- Who can use it -->
       <div class="flex flex-col gap-2">
-        <p class="text-ui font-medium">Who can use it</p>
+        <p class="text-sm font-medium">Who can use it</p>
         <div class="flex flex-col rounded-card border border-border-default p-1">
           <button
             v-for="o in ACCESS_OPTIONS"
@@ -100,8 +100,8 @@ const ICON = { 'only-you': Lock, team: Users, link: Link2 }
           >
             <component :is="ICON[o.value]" :size="15" class="text-muted-foreground" />
             <span class="min-w-0 flex-1">
-              <span class="block text-ui font-medium">{{ o.label }}</span>
-              <span class="block text-ui text-subtle-foreground">{{ o.hint }}</span>
+              <span class="block text-sm font-medium">{{ o.label }}</span>
+              <span class="block text-xs leading-5 text-subtle-foreground">{{ o.hint }}</span>
             </span>
             <Check v-if="flow.access === o.value" :size="15" />
           </button>
@@ -115,7 +115,7 @@ const ICON = { 'only-you': Lock, team: Users, link: Link2 }
           :key="c"
           :class="
             cn(
-              'flex items-center gap-2 text-ui transition-opacity',
+              'flex items-center gap-2 text-sm transition-opacity',
               i < flow.checks ? 'text-muted-foreground' : 'opacity-40'
             )
           "
@@ -127,7 +127,7 @@ const ICON = { 'only-you': Lock, team: Users, link: Link2 }
       </ul>
 
       <div class="flex items-center justify-between gap-3">
-        <p class="text-ui text-subtle-foreground">You can change this at any time.</p>
+        <p class="text-xs leading-5 text-subtle-foreground">You can change this at any time.</p>
         <Button
           variant="primary"
           size="lg"

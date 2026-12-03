@@ -28,8 +28,10 @@ const open = computed(() => space.requests.filter((r) => r.status === 'new').len
     <div class="flex items-center gap-2.5">
       <SpaceMark :brand="space.brand" size="md" />
       <span class="min-w-0 flex-1">
-        <span class="block truncate text-ui font-semibold">{{ space.name }}</span>
-        <span class="block truncate text-ui text-subtle-foreground">{{ space.domain }}</span>
+        <span class="block truncate text-sm font-semibold">{{ space.name }}</span>
+        <span class="block truncate text-xs leading-5 text-subtle-foreground">{{
+          space.domain
+        }}</span>
       </span>
       <Badge v-if="space.status !== 'live'" variant="outline" size="sm" class="capitalize">{{
         space.status
@@ -56,11 +58,11 @@ const open = computed(() => space.requests.filter((r) => r.status === 'new').len
           </span>
           <span
             v-if="space.members.length > 6"
-            class="relative inline-flex size-7 items-center justify-center rounded-full bg-secondary-background text-ui ring-2 ring-card-background"
+            class="relative inline-flex size-7 items-center justify-center rounded-full bg-secondary-background text-sm ring-2 ring-card-background"
             >+{{ space.members.length - 6 }}</span
           >
         </span>
-        <span class="mar-space-meta text-ui text-subtle-foreground"
+        <span class="mar-space-meta text-xs leading-5 text-subtle-foreground"
           >{{ online }} online · {{ space.members.length }} people ·
           {{ space.catalog.filter((c) => c.visible).length }} tools</span
         >
@@ -69,7 +71,7 @@ const open = computed(() => space.requests.filter((r) => r.status === 'new').len
     </div>
     <div>
       <Meter :value="space.used" :max="space.budget" />
-      <p class="mt-1.5 flex justify-between text-ui text-subtle-foreground">
+      <p class="mt-1.5 flex justify-between text-xs leading-5 text-subtle-foreground">
         <span>{{ Math.round((space.used / space.budget) * 100) }}% of budget</span>
         <span v-if="open">{{ open }} new {{ open === 1 ? 'request' : 'requests' }}</span>
       </p>

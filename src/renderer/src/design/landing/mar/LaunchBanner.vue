@@ -140,7 +140,7 @@ onBeforeUnmount(() => cancelAnimationFrame(raf))
             class="absolute inset-0 flex flex-col items-center justify-center gap-5 px-8 pb-6 text-center"
           >
             <h3
-              class="text-[30px] leading-[1.15] font-medium tracking-[-0.015em] whitespace-pre-line text-white drop-shadow-sm"
+              class="text-3xl leading-[1.15] font-medium tracking-[-0.015em] whitespace-pre-line text-white drop-shadow-sm"
             >
               {{ slide.title }}
             </h3>

@@ -213,7 +213,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
   color: var(--color-base-foreground);
 }
 :root .mar-ex-filter .mar-ex-filter-label {
-  font-size: 11px;
+  font-size: var(--text-xs);
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -226,7 +226,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
   padding: 0 5px;
   border-radius: 999px;
   background: color-mix(in oklch, var(--color-base-foreground) 14%, transparent);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 </style>
@@ -266,7 +266,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
   border: 0;
   background: transparent;
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   outline: none;
 }
 .mar-ex-filter-find input::-webkit-search-cancel-button {
@@ -276,7 +276,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
   margin: 0;
   padding: 6px 8px 8px;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
 }
 .mar-ex-filter .mar-ex-filter-row[aria-checked='true'] {

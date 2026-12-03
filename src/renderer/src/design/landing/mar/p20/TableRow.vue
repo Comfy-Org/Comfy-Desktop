@@ -26,7 +26,7 @@ const open = (r: RecentItem): void => {
 <template>
   <div class="p13-sheet overflow-hidden rounded-[16px]" role="table" aria-label="Recently used">
     <div
-      class="p13-grid p13-head h-10 items-center pr-3 pl-4 text-[11px] font-medium tracking-[0.04em] text-subtle-foreground uppercase"
+      class="p13-grid p13-head h-10 items-center pr-3 pl-4 text-xs font-medium tracking-[0.04em] text-subtle-foreground uppercase"
       role="row"
     >
       <span role="columnheader">Name</span>
@@ -39,7 +39,7 @@ const open = (r: RecentItem): void => {
     <div
       v-for="r in rows"
       :key="r.w.id"
-      class="p13-grid p13-row h-[54px] cursor-default items-center pr-3 pl-4 text-ui outline-none"
+      class="p13-grid p13-row h-[54px] cursor-default items-center pr-3 pl-4 text-sm outline-none"
       role="row"
       tabindex="0"
       @click="open(r)"
@@ -114,7 +114,7 @@ const open = (r: RecentItem): void => {
   height: 22px;
   padding: 0 7px;
   border-radius: 7px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   backdrop-filter: blur(12px);
 }

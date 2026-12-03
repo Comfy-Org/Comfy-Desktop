@@ -30,7 +30,7 @@ defineProps<{ keys: string[] }>()
   background: color-mix(in oklch, var(--color-base-foreground) 9%, transparent);
   color: var(--color-muted-foreground);
   font-family: inherit;
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   line-height: 1;
 }

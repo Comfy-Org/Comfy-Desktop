@@ -64,8 +64,8 @@ const ROLES = [
           class="size-10 rounded-control border border-border-default object-cover"
         />
         <div class="min-w-0">
-          <DialogTitle class="text-heading font-semibold">Share {{ app.name }}</DialogTitle>
-          <DialogDescription class="text-ui text-muted-foreground"
+          <DialogTitle class="text-base font-semibold">Share {{ app.name }}</DialogTitle>
+          <DialogDescription class="text-sm text-muted-foreground"
             >People get access, not a copy. You can revoke it at any time.</DialogDescription
           >
         </div>
@@ -80,11 +80,11 @@ const ROLES = [
 
         <!-- People with access -->
         <div class="flex flex-col gap-1">
-          <p class="mb-1 text-ui font-medium">People with access</p>
+          <p class="mb-1 text-sm font-medium">People with access</p>
           <div class="flex h-10 items-center gap-3">
             <MemberAvatar name="Pablo" size="sm" />
-            <span class="flex-1 text-ui">Pablo (you)</span>
-            <span class="pr-2 text-ui text-subtle-foreground">Owner</span>
+            <span class="flex-1 text-sm">Pablo (you)</span>
+            <span class="pr-2 text-xs leading-5 text-subtle-foreground">Owner</span>
           </div>
           <div class="flex h-10 items-center gap-3">
             <span
@@ -92,14 +92,16 @@ const ROLES = [
               ><Users :size="12"
             /></span>
             <span class="min-w-0 flex-1">
-              <span class="block text-ui">Silverside team</span>
-              <span class="block text-ui text-subtle-foreground">8 people · team credits pay</span>
+              <span class="block text-sm">Silverside team</span>
+              <span class="block text-xs leading-5 text-subtle-foreground"
+                >8 people · team credits pay</span
+              >
             </span>
             <Switch v-model="app.team" aria-label="Share with the team" />
           </div>
           <div v-for="p in app.people" :key="p.email" class="flex h-10 items-center gap-3">
             <MemberAvatar :name="p.name" size="sm" />
-            <span class="min-w-0 flex-1 truncate text-ui">{{ p.email }}</span>
+            <span class="min-w-0 flex-1 truncate text-sm">{{ p.email }}</span>
             <Select
               :model-value="p.role"
               :options="ROLES"
@@ -120,14 +122,14 @@ const ROLES = [
 
         <!-- General access -->
         <div class="flex flex-col gap-2">
-          <p class="text-ui font-medium">General access</p>
+          <p class="text-sm font-medium">General access</p>
           <div class="flex items-center gap-3">
             <span
               class="inline-flex size-8 items-center justify-center rounded-control bg-secondary-background"
             >
               <Link2 v-if="app.link" :size="14" /><Lock v-else :size="14" />
             </span>
-            <span class="min-w-0 flex-1 text-ui text-muted-foreground">{{
+            <span class="min-w-0 flex-1 text-sm text-muted-foreground">{{
               app.link
                 ? 'Anyone with the link can run it. They sign in when they press Run.'
                 : 'Only the people above can open it.'
@@ -147,7 +149,7 @@ const ROLES = [
 
         <!-- Who pays -->
         <div v-if="outside" class="flex flex-col gap-2">
-          <p class="text-ui font-medium">Who pays when people outside the team run it</p>
+          <p class="text-sm font-medium">Who pays when people outside the team run it</p>
           <div class="flex flex-col rounded-card border border-border-default p-1">
             <button
               v-for="o in [
@@ -175,8 +177,8 @@ const ROLES = [
               @click="app.payer = o.value"
             >
               <span class="min-w-0 flex-1">
-                <span class="block text-ui font-medium">{{ o.label }}</span>
-                <span class="block text-ui text-subtle-foreground">{{ o.hint }}</span>
+                <span class="block text-sm font-medium">{{ o.label }}</span>
+                <span class="block text-xs leading-5 text-subtle-foreground">{{ o.hint }}</span>
               </span>
               <Check v-if="app.payer === o.value" :size="15" />
             </button>
@@ -186,21 +188,21 @@ const ROLES = [
             class="flex flex-col gap-3 rounded-card border border-border-default px-4 py-3"
           >
             <div class="flex items-center justify-between gap-3">
-              <span class="text-ui text-muted-foreground">Free runs per person</span>
+              <span class="text-sm text-muted-foreground">Free runs per person</span>
               <NumberField v-model="app.freeRuns" :min="1" :max="50" class="w-28" />
             </div>
             <div class="flex items-center justify-between gap-3">
-              <span class="text-ui text-muted-foreground"
+              <span class="text-sm text-muted-foreground"
                 >Stop at · {{ usd(app.spent) }} spent so far</span
               >
               <NumberField v-model="app.cap" :min="1" :max="1000" unit="$" class="w-28" />
             </div>
             <div class="flex items-center justify-between gap-3">
               <span class="min-w-0">
-                <span class="block text-ui text-muted-foreground"
+                <span class="block text-sm text-muted-foreground"
                   >Allow runs without an account</span
                 >
-                <span class="block text-ui text-subtle-foreground"
+                <span class="block text-xs leading-5 text-subtle-foreground"
                   >Results stay for 24 hours. Off for most apps.</span
                 >
               </span>

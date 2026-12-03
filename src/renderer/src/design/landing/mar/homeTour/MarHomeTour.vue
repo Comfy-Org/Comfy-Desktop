@@ -317,13 +317,13 @@ function focusNext(event: Event): void {
       >
         <div ref="card" class="flex flex-col gap-6 p-4" data-testid="home-tour">
           <div class="flex flex-col gap-2">
-            <h3 :id="titleId" class="text-heading font-semibold text-base-foreground">
+            <h3 :id="titleId" class="text-base font-semibold text-base-foreground">
               {{ step.title }}
             </h3>
-            <p :id="bodyId" class="text-ui text-muted-foreground">{{ message }}</p>
+            <p :id="bodyId" class="text-sm text-muted-foreground">{{ message }}</p>
           </div>
           <div class="flex items-center gap-3">
-            <span class="text-ui text-subtle-foreground tabular-nums">
+            <span class="text-xs leading-5 text-subtle-foreground tabular-nums">
               {{ HOME_TOUR_TEXT.progress(position.current, position.total) }}
             </span>
             <div class="ml-auto flex items-center gap-2" data-testid="home-tour-buttons">
