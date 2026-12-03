@@ -123,8 +123,6 @@
     "browse": {
       "label": "Browse workflows",
       "all": "All workflows",
-      "useCases": "Use cases",
-      "categories": "Categories",
       "images": "Images",
       "imageTools": "Image tools",
       "video": "Video",
@@ -135,7 +133,7 @@
     },
     "filters": {
       "label": "Filters",
-      "useCase": "Use case",
+      "category": "Category",
       "runsOn": "Runs on",
       "model": "Model",
       "all": "All",
@@ -167,15 +165,7 @@
       "newDescription": "Added in the last 30 days"
     },
     "layout": {
-      "label": "Layout",
-      "size": "Size",
-      "smaller": "Smaller cards",
-      "larger": "Larger cards",
-      "sizes": {
-        "small": "Small",
-        "medium": "Medium",
-        "large": "Large"
-      }
+      "label": "Layout"
     },
     "useCase": {
       "edit-images": "Image editing",
