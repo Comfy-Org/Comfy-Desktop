@@ -287,6 +287,8 @@
     "deleteFailed": "无法删除资产",
     "folderPickerLabel": "文件夹",
     "allFiles": "全部文件",
+    "findFolder": "查找文件夹...",
+    "noMatchingFolders": "没有匹配的文件夹",
     "noMatchesQuery": "没有与“{query}”匹配的资源。",
     "noMatchesType": "换一种类型，或显示全部类型。",
     "showAllTypes": "显示全部类型",

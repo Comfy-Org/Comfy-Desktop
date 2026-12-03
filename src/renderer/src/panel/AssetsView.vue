@@ -13,6 +13,8 @@ import {
   Box,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Cloud,
   Copy,
   Download,
@@ -36,6 +38,9 @@ import Menu from '@comfyorg/design-system/menu/Menu'
 import MenuItem from '@comfyorg/design-system/menu/MenuItem'
 import MenuRadioItem from '@comfyorg/design-system/menu/MenuRadioItem'
 import MenuSeparator from '@comfyorg/design-system/menu/MenuSeparator'
+import MenuSub from '@comfyorg/design-system/menu/MenuSub'
+import MenuSubContent from '@comfyorg/design-system/menu/MenuSubContent'
+import MenuSubTrigger from '@comfyorg/design-system/menu/MenuSubTrigger'
 import PopoverContent from '@comfyorg/design-system/popover/PopoverContent'
 import BaseInput from '../components/ui/BaseInput.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
@@ -352,10 +357,15 @@ function folderPathOf({ build, computer }: AssetBuild): string | null {
 interface FolderEntry {
   name: string
   path: string
-  count: number
+  parent: string
+  children: FolderEntry[]
 }
 
 const folder = ref('')
+const folderMenuOpen = ref(false)
+const folderQuery = ref('')
+const folderColumn = ref('')
+const folderColumnLift = ref(0)
 
 const placeFolder = computed(() => (selectedBuild.value ? folderPathOf(selectedBuild.value) : null))
 
@@ -380,25 +390,91 @@ function inCurrentFolder(asset: GalleryAsset): boolean {
   return dir === folder.value || dir?.startsWith(`${folder.value}/`) === true
 }
 
-const folderOptions = computed<FolderEntry[]>(() => {
+const folderPaths = computed<string[]>(() => {
   if (browsingFlat.value) return []
-  const counts = new Map<string, number>()
+  const paths = new Set<string>()
   for (const asset of assets.value) {
     if (kindFilter.value !== 'all' && asset.kind !== kindFilter.value) continue
     const dir = folderUnder(asset)
     if (!dir) continue
     const parts = dir.split('/')
-    for (let at = 0; at < parts.length; at++) {
-      const path = parts.slice(0, at + 1).join('/')
-      counts.set(path, (counts.get(path) ?? 0) + 1)
-    }
+    for (let at = 0; at < parts.length; at++) paths.add(parts.slice(0, at + 1).join('/'))
   }
-  return [...counts]
-    .map(([path, count]) => ({ name: path.split('/').at(-1)!, path, count }))
-    .toSorted((a, b) => a.path.localeCompare(b.path))
+  return [...paths].toSorted((a, b) => a.localeCompare(b))
 })
 
-const folderLabel = computed(() => (folder.value ? folder.value : t('assets.allFiles')))
+function parentOf(path: string): string {
+  return path.slice(0, Math.max(path.lastIndexOf('/'), 0))
+}
+
+function nameOf(path: string): string {
+  return path.split('/').at(-1) ?? path
+}
+
+const folderEntries = computed(() => {
+  const byPath = new Map<string, FolderEntry>()
+  for (const path of folderPaths.value) {
+    byPath.set(path, { name: nameOf(path), path, parent: parentOf(path), children: [] })
+  }
+  for (const entry of byPath.values()) byPath.get(entry.parent)?.children.push(entry)
+  return byPath
+})
+
+const topFolders = computed(() =>
+  [...folderEntries.value.values()].filter((entry) => entry.parent === '')
+)
+
+const folderSearching = computed(() => folderQuery.value.trim().length > 0)
+
+function matchesFolderQuery(text: string): boolean {
+  return text.toLowerCase().includes(folderQuery.value.trim().toLowerCase())
+}
+
+const foundFolders = computed(() =>
+  [...folderEntries.value.values()].filter((entry) => matchesFolderQuery(entry.path))
+)
+
+const allFilesFound = computed(() => matchesFolderQuery(t('assets.allFiles')))
+
+const folderLabel = computed(() => (folder.value ? nameOf(folder.value) : t('assets.allFiles')))
+
+function columnOf(top: FolderEntry): FolderEntry {
+  const shown = folderColumn.value
+  const inside = shown === top.path || shown.startsWith(`${top.path}/`)
+  return (inside && folderEntries.value.get(shown)) || top
+}
+
+function pickFolder(path: string): void {
+  folder.value = path
+  folderMenuOpen.value = false
+}
+
+function openFolderColumn(path: string, event: Event): void {
+  event.preventDefault()
+  folder.value = path
+  folderColumn.value = path
+}
+
+function liftFolderColumn(top: FolderEntry, event: Event): void {
+  const row = event.currentTarget
+  const menu = row instanceof HTMLElement ? row.closest('[role="menu"]') : null
+  if (row instanceof HTMLElement && menu) {
+    folderColumnLift.value = menu.getBoundingClientRect().top - row.getBoundingClientRect().top
+  }
+  if (folderColumn.value !== top.path && !folderColumn.value.startsWith(`${top.path}/`)) {
+    folderColumn.value = top.path
+  }
+}
+
+function keepFolderSearchKeys(event: KeyboardEvent): void {
+  if (event.key !== 'Escape') event.stopPropagation()
+}
+
+watch(folderMenuOpen, (open) => {
+  if (open) return
+  folderQuery.value = ''
+  folderColumn.value = ''
+})
 
 watch([() => selectedBuild.value?.build.id, listedSearch], () => {
   folder.value = ''
@@ -1457,53 +1533,155 @@ function extensionOf(name: string): string {
           data-testid="assets-build-picker-loading"
         />
         <Menu
-          v-if="folderOptions.length > 0"
+          v-if="folderPaths.length > 0"
+          v-model:open="folderMenuOpen"
           :modal="false"
           align="start"
-          class="z-20 max-h-80 min-w-60 overflow-y-auto"
+          :side-offset="6"
+          class="z-20 max-h-80 w-64 min-w-0"
           :aria-label="t('assets.folderPickerLabel')"
         >
           <template #trigger>
-            <Button
+            <button
               type="button"
-              variant="secondary"
-              size="md"
-              class="max-w-60 shrink-0 gap-1.5 text-[13px]"
+              class="flex h-[34px] max-w-60 shrink-0 items-center gap-2 rounded-[10px] bg-secondary pr-[13px] pl-[15px] text-[13px]/5 text-foreground outline-none backdrop-blur-[8px] transition-colors hover:bg-[rgb(238_238_238/0.1)] focus-visible:shadow-[0_0_0_2px_var(--color-ring)]"
               :aria-label="t('assets.folderPickerLabel')"
+              :title="folder || t('assets.allFiles')"
               data-testid="assets-folder-picker"
             >
               <Folder :size="14" class="shrink-0 text-muted-foreground" aria-hidden="true" />
-              <span class="truncate">{{ folderLabel }}</span>
-              <ChevronDown :size="14" class="shrink-0 text-muted-foreground" aria-hidden="true" />
-            </Button>
+              <span class="min-w-0 truncate">{{ folderLabel }}</span>
+              <ChevronDown :size="13" class="shrink-0 text-muted-foreground" aria-hidden="true" />
+            </button>
           </template>
-          <DropdownMenuRadioGroup :model-value="folder" class="flex flex-col gap-0.5">
-            <MenuRadioItem
-              as="button"
-              type="button"
-              value=""
-              class="w-full gap-2.5"
-              data-testid="assets-folder-all"
-              @select="folder = ''"
-            >
-              <span class="flex-1 text-left">{{ t('assets.allFiles') }}</span>
-              <Check v-if="folder === ''" :size="15" aria-hidden="true" />
-            </MenuRadioItem>
-            <MenuRadioItem
-              v-for="entry in folderOptions"
+          <BaseInput
+            v-model="folderQuery"
+            class="h-[34px] shrink-0 flex-row! gap-0! [&_input]:flex-1! [&_input]:text-ui"
+            :placeholder="t('assets.findFolder')"
+            :aria-label="t('assets.findFolder')"
+            data-testid="assets-folder-search"
+            @keydown="keepFolderSearchKeys"
+          >
+            <template #leading><Search :size="14" /></template>
+          </BaseInput>
+          <MenuSeparator class="-mx-1" />
+          <MenuItem
+            v-if="!folderSearching || allFilesFound"
+            class="w-full gap-3"
+            data-testid="assets-folder-all"
+            @select="pickFolder('')"
+          >
+            <span class="min-w-0 flex-1 truncate text-left">{{ t('assets.allFiles') }}</span>
+            <Check v-if="folder === ''" :size="15" class="shrink-0" aria-hidden="true" />
+          </MenuItem>
+          <template v-if="!folderSearching">
+            <template v-for="top in topFolders" :key="top.path">
+              <MenuSub v-if="top.children.length > 0">
+                <MenuSubTrigger
+                  class="w-full gap-3"
+                  :data-testid="`assets-folder-${top.path}`"
+                  @click="pickFolder(top.path)"
+                  @pointerenter="liftFolderColumn(top, $event)"
+                  @focus="liftFolderColumn(top, $event)"
+                >
+                  <span class="min-w-0 flex-1 truncate text-left">{{ top.name }}</span>
+                  <Check
+                    v-if="folder === top.path"
+                    :size="15"
+                    class="shrink-0"
+                    aria-hidden="true"
+                  />
+                  <ChevronRight
+                    :size="14"
+                    class="shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                </MenuSubTrigger>
+                <MenuSubContent
+                  :side-offset="8"
+                  :align-offset="folderColumnLift"
+                  :avoid-collisions="false"
+                  class="z-20 max-h-80 w-64 min-w-0"
+                  :data-testid="`assets-folder-column-${top.path}`"
+                >
+                  <template v-if="columnOf(top) !== top">
+                    <MenuItem
+                      class="w-full gap-2 text-muted-foreground"
+                      data-testid="assets-folder-back"
+                      @select="openFolderColumn(columnOf(top).parent, $event)"
+                    >
+                      <ChevronLeft :size="14" class="shrink-0" aria-hidden="true" />
+                      <span class="min-w-0 flex-1 truncate text-left">{{
+                        columnOf(top).name
+                      }}</span>
+                    </MenuItem>
+                    <MenuSeparator class="-mx-1" />
+                  </template>
+                  <MenuItem
+                    v-for="child in columnOf(top).children"
+                    :key="child.path"
+                    class="w-full gap-3"
+                    :data-testid="`assets-folder-${child.path}`"
+                    @select="
+                      child.children.length > 0
+                        ? openFolderColumn(child.path, $event)
+                        : pickFolder(child.path)
+                    "
+                  >
+                    <span class="min-w-0 flex-1 truncate text-left">{{ child.name }}</span>
+                    <Check
+                      v-if="folder === child.path"
+                      :size="15"
+                      class="shrink-0"
+                      aria-hidden="true"
+                    />
+                    <ChevronRight
+                      v-if="child.children.length > 0"
+                      :size="14"
+                      class="shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                  </MenuItem>
+                </MenuSubContent>
+              </MenuSub>
+              <MenuItem
+                v-else
+                class="w-full gap-3"
+                :data-testid="`assets-folder-${top.path}`"
+                @select="pickFolder(top.path)"
+              >
+                <span class="min-w-0 flex-1 truncate text-left">{{ top.name }}</span>
+                <Check v-if="folder === top.path" :size="15" class="shrink-0" aria-hidden="true" />
+              </MenuItem>
+            </template>
+          </template>
+          <template v-else>
+            <MenuItem
+              v-for="entry in foundFolders"
               :key="entry.path"
-              as="button"
-              type="button"
-              :value="entry.path"
-              class="w-full gap-2.5"
+              class="w-full gap-3"
               :data-testid="`assets-folder-${entry.path}`"
-              @select="folder = entry.path"
+              @select="pickFolder(entry.path)"
             >
-              <span class="min-w-0 flex-1 truncate text-left">{{ entry.path }}</span>
-              <span class="shrink-0 text-subtle-foreground tabular-nums">{{ entry.count }}</span>
-              <Check v-if="folder === entry.path" :size="15" aria-hidden="true" />
-            </MenuRadioItem>
-          </DropdownMenuRadioGroup>
+              <span class="flex min-w-0 flex-1 flex-col text-left">
+                <span class="truncate">{{ entry.name }}</span>
+                <span
+                  v-if="entry.parent"
+                  class="truncate text-xs text-subtle-foreground"
+                  data-testid="assets-folder-parent"
+                  >{{ entry.parent }}</span
+                >
+              </span>
+              <Check v-if="folder === entry.path" :size="15" class="shrink-0" aria-hidden="true" />
+            </MenuItem>
+            <p
+              v-if="foundFolders.length === 0 && !allFilesFound"
+              class="px-3 py-2 text-sm text-muted-foreground"
+              data-testid="assets-folder-none"
+            >
+              {{ t('assets.noMatchingFolders') }}
+            </p>
+          </template>
         </Menu>
         <span
           v-if="selectedBuild"
