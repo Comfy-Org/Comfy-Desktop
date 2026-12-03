@@ -744,22 +744,25 @@ describe('refreshCoreBetaFlags', () => {
   it('gives a launch that reads during a refresh the refreshed answer, not the previous one', async () => {
     serve({ desktop_campaigns: value(true, REGISTRY), [KEY]: value('hold', AGENT) })
     await initCoreBetaFlags({ distinctId: 'id', ...BETA_OFF })
-    let releaseRegistry!: () => void
-    const registryHeld = new Promise<void>((resolve) => (releaseRegistry = resolve))
+    let releaseAnswer!: () => void
+    const answerHeld = new Promise<void>((resolve) => (releaseAnswer = resolve))
     getOpsFlagResult.mockImplementation(async (key: string) => {
-      if (key === 'desktop_campaigns') {
-        await registryHeld
-        return value(true, REGISTRY)
+      if (key === KEY) {
+        await answerHeld
+        return value('enrol', AGENT)
       }
-      return key === KEY ? value('enrol', AGENT) : UNREACHABLE
+      return key === 'desktop_campaigns' ? value(true, REGISTRY) : UNREACHABLE
     })
 
     const refreshed = refreshCoreBetaFlags()
-    const launchRead = getCoreBetaCampaigns(BETA_OFF)
-    releaseRegistry()
-    const [{ answers }] = await Promise.all([launchRead, refreshed])
+    let read: Awaited<ReturnType<typeof getCoreBetaCampaigns>> | undefined
+    const launchRead = getCoreBetaCampaigns(BETA_OFF).then((result) => (read = result))
+    await vi.waitFor(() => expect(fetchedKeys()).toContain(KEY))
+    expect(read, 'the read waits for the pending answer').toBeUndefined()
+    releaseAnswer()
+    await Promise.all([launchRead, refreshed])
 
-    expect(answers.get(KEY)).toMatchObject({ enrol: true })
+    expect(read?.answers.get(KEY)).toMatchObject({ enrol: true })
   })
 
   it('re-fetches a campaign list that failed at boot, so turning beta on finds beta-only campaigns', async () => {

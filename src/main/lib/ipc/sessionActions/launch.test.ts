@@ -1157,6 +1157,63 @@ describe('buildLaunchArgs campaigns', () => {
     expect(built.beta.campaign.applied).toMatchObject([{ key: KEY, enrolledNow: true }])
   })
 
+  it.each([
+    ['on', true],
+    ['off', false]
+  ])(
+    "applies a mixed agent campaign's beta-only grant, and reports its held record, only with beta %s",
+    (_label, beta) => {
+      const other = 'desktop_core_beta_other'
+      const hashing = '--enable-asset-hashing'
+      const now = Date.now()
+      const built = build({
+        userArgs: ['--enable-assets'],
+        betaFlags: [],
+        betaEnabled: beta,
+        schema: schemaOf('enable-assets', 'enable-agent', 'enable-asset-hashing'),
+        campaign: {
+          registry: [
+            { key: KEY, args: ['--enable-agent', hashing] },
+            { key: other, args: [hashing] }
+          ],
+          answers: new Map([
+            [
+              KEY,
+              parseCampaignAnswer(
+                'enrol',
+                {
+                  grants: [
+                    {
+                      arg: '--enable-agent',
+                      min_core_version: '0.3.60',
+                      enrolment: { epoch: 1, epochs: [1] }
+                    },
+                    {
+                      arg: hashing,
+                      min_core_version: '0.3.0',
+                      enrolment: { epoch: 1, epochs: [1] }
+                    }
+                  ]
+                },
+                now
+              )!
+            ]
+          ]),
+          records: { [other]: { [hashing]: { epoch: 1, enrolledAt: now } } },
+          idClass: 'machine_derived',
+          now
+        }
+      })
+
+      expect(built.args).toContain('--enable-agent')
+      expect(built.args.includes(hashing), 'the beta-only grant').toBe(beta)
+      expect(
+        built.beta.campaign.misses.some((miss) => miss.arg === hashing),
+        'the held beta-only record'
+      ).toBe(beta)
+    }
+  )
+
   it("keeps slot #0's args when campaign planning throws", () => {
     const broken = { enrol: true, grants: null, payload: null }
     const built = build({ schema, campaign: campaign('enrol', broken) })

@@ -33,13 +33,11 @@ let registry = makeRegistryFlag()
 let campaigns = new Map<string, OpsFlag<CampaignAnswer | null>>()
 let bootId: string | null = null
 let savedOnly = false
-let started = false
 
 export async function initCoreBetaCampaigns(opts: {
   distinctId: string
   betaEnabled: boolean
 }): Promise<void> {
-  started = true
   const saved: unknown = readPersistedFile(CAMPAIGN_FLAGS_FILE).entries[CAMPAIGN_REGISTRY_KEY]
   const { value, payload } = (saved ?? {}) as {
     value?: FeatureFlagValue
@@ -95,7 +93,7 @@ export async function refreshCoreBetaFlags(): Promise<void> {
   if (bootId === null) return
   await Promise.all([
     refreshCoreBetaGrants(),
-    ...(started ? [registry, ...campaigns.values()].map((flag) => flag.refresh()) : [])
+    ...[registry, ...campaigns.values()].map((flag) => flag.refresh())
   ])
 }
 
@@ -162,5 +160,4 @@ export function _resetForTest(): void {
   campaigns = new Map()
   bootId = null
   savedOnly = false
-  started = false
 }
