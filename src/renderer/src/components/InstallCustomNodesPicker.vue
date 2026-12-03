@@ -123,43 +123,7 @@ function onLinkInput(value: string): void {
       >
         {{ t('newInstall.customNodes.fromGithub') }}
       </h3>
-      <div class="flex flex-col gap-3" data-testid="install-custom-node-links">
-        <ul
-          v-if="linkChoices.length > 0"
-          class="m-0 flex list-none flex-col gap-2.5 p-0"
-          aria-labelledby="install-custom-nodes-from-github"
-        >
-          <li
-            v-for="choice in linkChoices"
-            :key="choice.url"
-            class="flex items-start gap-2.5 text-[13px]/4"
-            data-testid="install-custom-node-linked"
-          >
-            <span
-              class="mt-px flex size-4 shrink-0 items-center justify-center rounded-[4px] bg-white/6 text-subtle-foreground"
-              aria-hidden="true"
-            >
-              <Link2 :size="11" />
-            </span>
-            <span class="flex min-w-0 flex-auto flex-col gap-0.5">
-              <span class="truncate text-foreground">{{ choice.name }}</span>
-              <span class="truncate text-xs/[15px] text-subtle-foreground" :title="choice.url">{{
-                choice.url
-              }}</span>
-            </span>
-            <Button
-              size="icon-sm"
-              variant="muted-textonly"
-              type="button"
-              class="-mt-1 shrink-0"
-              :aria-label="t('newInstall.customNodes.remove', { name: choice.name })"
-              :title="t('newInstall.customNodes.remove', { name: choice.name })"
-              @click="removeLink(choice.url)"
-            >
-              <X :size="14" aria-hidden="true" />
-            </Button>
-          </li>
-        </ul>
+      <div class="flex flex-col gap-2" data-testid="install-custom-node-links">
         <form class="flex flex-col" @submit.prevent="addLink">
           <label for="install-custom-node-link" class="sr-only">{{
             t('newInstall.customNodes.linkLabel')
@@ -202,6 +166,42 @@ function onLinkInput(value: string): void {
             {{ linkError }}
           </div>
         </form>
+        <ul
+          v-if="linkChoices.length > 0"
+          class="m-0 flex list-none flex-col overflow-hidden rounded-[10px] bg-white/4 p-0"
+          aria-labelledby="install-custom-nodes-from-github"
+        >
+          <li
+            v-for="choice in linkChoices"
+            :key="choice.url"
+            class="flex items-center gap-2.5 border-0 px-3 py-2.5 text-[13px]/4"
+            data-testid="install-custom-node-linked"
+          >
+            <span
+              class="flex size-4 shrink-0 items-center justify-center rounded-[4px] bg-white/6 text-subtle-foreground"
+              aria-hidden="true"
+            >
+              <Link2 :size="11" />
+            </span>
+            <span class="flex min-w-0 flex-auto flex-col gap-0.5">
+              <span class="truncate text-foreground">{{ choice.name }}</span>
+              <span class="truncate text-xs/[15px] text-subtle-foreground" :title="choice.url">{{
+                choice.url
+              }}</span>
+            </span>
+            <Button
+              size="icon-sm"
+              variant="muted-textonly"
+              type="button"
+              class="-my-1 shrink-0"
+              :aria-label="t('newInstall.customNodes.remove', { name: choice.name })"
+              :title="t('newInstall.customNodes.remove', { name: choice.name })"
+              @click="removeLink(choice.url)"
+            >
+              <X :size="14" aria-hidden="true" />
+            </Button>
+          </li>
+        </ul>
       </div>
     </section>
 
