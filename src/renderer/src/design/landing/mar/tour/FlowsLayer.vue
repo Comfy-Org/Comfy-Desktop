@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { can } from '../../milestones'
 import { tuner } from '../uiTuner'
-import { hint, inspect, isTyping } from '../inspect/inspectState'
+import { inspect, isTyping } from '../inspect/inspectState'
 import type { Box } from '../inspect/placement'
 import { badgeSpots, grow, placeCoach, type CoachSide } from './panelPlace'
 import { TOUR_UI, resolve, typedByTour } from './runner'
@@ -50,7 +50,6 @@ const CLICKABLE =
   'button, a[href], [role="button"], [role^="menuitem"], [role="option"], [role="tab"], [role="checkbox"], input, textarea, [data-model-row], [tabindex="0"]'
 const CONTEXT = '[role="menu"], [role="listbox"], [role="dialog"], aside, [data-node]'
 const CONTEXT_MAX_SHARE = 0.45
-const inspectHintSeenAtLoad = hint.seen
 
 interface Mark {
   n: number
@@ -83,7 +82,6 @@ const targetLabel = ref('')
 const showHint = computed(
   () =>
     can.value.design &&
-    inspectHintSeenAtLoad &&
     !flowsHint.seen &&
     !tourOn.value &&
     !overview.open &&

@@ -4,7 +4,7 @@ import { Check, Route, ScanSearch, SlidersHorizontal } from 'lucide-vue-next'
 import DropdownMenuContent from '../../ui/DropdownMenuContent.vue'
 import DropdownMenuItem from '../../ui/DropdownMenuItem.vue'
 import { tuner } from '../uiTuner'
-import { hint, inspect, lastEntry, setInspect, type EntryChoice } from './inspectState'
+import { inspect, lastEntry, setInspect, type EntryChoice } from './inspectState'
 import { exitTour, flowsHint, tourOn } from '../tour/tourState'
 import { closeOverview, openOverview, overview } from '../flowsOverview/overviewState'
 
@@ -55,7 +55,6 @@ function keepFocus(e: Event): void {
 
 function opened(open: boolean): void {
   if (!open) return
-  hint.seen = true
   flowsHint.seen = true
 }
 </script>

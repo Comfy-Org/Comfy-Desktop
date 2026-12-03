@@ -148,8 +148,6 @@ watch(
   }
 )
 
-export const inspectHintStep = computed(() => currentKey.value === 'inspect/hint' && !tour.index)
-
 const isHomeTourMode = (v: string): boolean => HOME_TOUR_MODES.some((m) => m.value === v)
 const bootLink = readTourLink(
   new URLSearchParams(location.search),

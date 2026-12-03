@@ -5,13 +5,11 @@ import { tuner } from '../uiTuner'
 import { PARTS, partById, partLabel } from './registry'
 import { optionsFor } from './options'
 import { chipPosition, type Box } from './placement'
-import { closeCard, hint, inspect, isTyping, openCard, setInspect } from './inspectState'
+import { closeCard, inspect, isTyping, openCard, setInspect } from './inspectState'
 import InspectBar from './InspectBar.vue'
 import InspectCard from './InspectCard.vue'
 import InspectChanges from './InspectChanges.vue'
 import InspectContext from './InspectContext.vue'
-import InspectHint from './InspectHint.vue'
-import { inspectHintStep, tourOn } from '../tour/tourState'
 import './inspect.css'
 
 interface Hit {
@@ -394,10 +392,6 @@ const chipText = (id: string): string => {
           @left="closeCard"
         />
       </template>
-      <InspectHint
-        v-else-if="!hint.seen && can.design && (!tourOn || inspectHintStep)"
-        @dismiss="hint.seen = true"
-      />
     </div>
   </Teleport>
 </template>

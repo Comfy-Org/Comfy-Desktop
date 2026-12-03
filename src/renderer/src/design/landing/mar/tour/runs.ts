@@ -1,6 +1,6 @@
 import { flow } from '../setup/setupFlow'
 import { templateDownloads } from '../downloads/templateDownloads'
-import { hint, setInspect } from '../inspect/inspectState'
+import { setInspect } from '../inspect/inspectState'
 import { tuner } from '../uiTuner'
 import { press, setTimeScale, sleep, waitFor, type RunAction } from './runner'
 import type { RunName } from './types'
@@ -37,9 +37,6 @@ export const RUNS: Record<RunName, RunAction> = {
   inspectOn: () => {
     tuner.open = false
     setInspect(true)
-  },
-  inspectHint: () => {
-    hint.seen = false
   },
   scrollTop,
   timeScale: (arg) => setTimeScale(Math.max(1, Number(arg ?? 1)))

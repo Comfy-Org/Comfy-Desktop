@@ -12,7 +12,6 @@ import DropdownMenuContent from '../ui/DropdownMenuContent.vue'
 import { cn } from '../ui/cn'
 import { menuItem } from '../ui/menu.styles'
 import { VERSION_CHOICES, currentChoice, currentVersion, pickVersion } from './versionMenu'
-import { hint } from './inspect/inspectState'
 import { flowsHint } from './tour/tourState'
 
 const short = computed(() => currentChoice.value?.short ?? currentVersion.value)
@@ -24,7 +23,6 @@ const model = computed({
 
 function opened(open: boolean): void {
   if (!open) return
-  hint.seen = true
   flowsHint.seen = true
 }
 
