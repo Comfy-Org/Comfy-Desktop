@@ -26,6 +26,7 @@ beforeEach(() => {
         getDiskSpace: vi.fn().mockResolvedValue({ free: 1e11, total: 1e12 }),
         validateInstallPath: vi.fn().mockResolvedValue([]),
         getFieldOptions: vi.fn().mockResolvedValue([]),
+        validateHardware: vi.fn().mockResolvedValue({ supported: true }),
         comfybuilder: {
           getAuthStatus: vi.fn().mockResolvedValue({ signedIn: false }),
           onAuthChanged: vi.fn(() => vi.fn()),
