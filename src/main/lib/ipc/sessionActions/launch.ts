@@ -140,7 +140,8 @@ import {
   type SessionKind
 } from '../../../../shared/performanceTestSession'
 import { migrateEnvLayout } from '../../../sources/standalone/install'
-import { writeComfyEnvironment } from '../../../sources/standalone/envPaths'
+import { getTorchVersion, writeComfyEnvironment } from '../../../sources/standalone/envPaths'
+import { nvidiaDriverTooOldHint } from '../../../sources/standalone/nvidiaDriverHint'
 import type { PersistedTorchStack } from '../../../sources/standalone/torchStackTypes'
 import type { WriteStream } from 'fs'
 import {
@@ -2200,7 +2201,9 @@ async function runLaunch(
         nextPort: await nextUnclaimedPort(lostPort)
       })
     }
-    return { ok: false, message: assetsFailure?.message || launchResult.message }
+    const driverHint = await nvidiaDriverTooOldHint(launchResult.stderr, getTorchVersion(inst))
+    const message = driverHint ? `${driverHint}\n\n${launchResult.message}` : launchResult.message
+    return { ok: false, message: assetsFailure?.message || message }
   }
   clearBootPhases(sessionId)
   let { proc } = launchResult
