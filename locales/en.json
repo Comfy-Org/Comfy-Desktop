@@ -358,7 +358,8 @@
       "percent": "{percent}%",
       "stop": "Stop",
       "failed": "Couldn't update {name}. Try again.",
-      "stillOld": "{name} updated, but this workflow needs ComfyUI {version} or newer."
+      "stillOld": "{name} updated, but this workflow needs ComfyUI {version} or newer.",
+      "unchecked": "{name} updated, but Desktop couldn't check its version. Open the workflow again to retry."
     },
     "status": {
       "outdated": "Needs ComfyUI {version} or newer",

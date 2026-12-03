@@ -75,10 +75,11 @@ const authStore = useAuthStore()
 const sessionStore = useSessionStore()
 const progressStore = useProgressStore()
 const buildMenuHost = useBuildMenuHost()
-const updateRequests = ref(new Map<string, string | null>())
+const updateRequests = ref(new Map<string, number>())
+let picks = 0
 const { runQuickUpdate } = useQuickUpdate({
   onShowProgress: (opts) => {
-    updateRequests.value = new Map(updateRequests.value).set(opts.installationId, pickedKey.value)
+    updateRequests.value = new Map(updateRequests.value).set(opts.installationId, picks)
     void buildMenuHost.showProgress(opts)
   },
   onUnavailable: (inst) => openInstallManager(inst, { initialTab: 'update' })
@@ -92,6 +93,11 @@ const shownPercent = ref<number | null>(null)
 const versions = ref<LocalBuildVersions>({})
 const needs = ref<CatalogWorkflowNeeds | null | undefined>(undefined)
 const pickedKey = ref<string | null>(null)
+
+function pick(key: string | null): void {
+  picks++
+  pickedKey.value = key
+}
 const pending = ref(false)
 const openingWithoutFiles = ref(false)
 const error = ref('')
@@ -304,24 +310,31 @@ async function loadNeeds(): Promise<void> {
   if (request === needsRequest) needs.value = loaded
 }
 
-let newestVersionsRead: Promise<boolean> = Promise.resolve(true)
+type VersionsRead = 'loaded' | 'failed' | 'superseded'
 
-function loadVersions({ keepOnError = false } = {}): Promise<boolean> {
+let newestVersionsRead: Promise<VersionsRead> = Promise.resolve('loaded')
+
+function loadVersions({ keepOnError = false } = {}): Promise<VersionsRead> {
   const request = ++versionsRequest
   newestVersionsRead = window.api
     .catalogLocalBuildVersions()
     .catch(() => null)
     .then((loaded) => {
-      if (request !== versionsRequest) return false
-      if (loaded) versions.value = loaded
-      else if (!keepOnError) versions.value = {}
-      return true
+      if (request !== versionsRequest) return 'superseded'
+      if (loaded) {
+        versions.value = loaded
+        return 'loaded'
+      }
+      if (!keepOnError) versions.value = {}
+      return 'failed'
     })
   return newestVersionsRead
 }
 
-async function untilVersionsSettle(read: Promise<boolean>): Promise<void> {
-  while (!(await read)) read = newestVersionsRead
+async function newestVersions(read: Promise<VersionsRead>): Promise<VersionsRead> {
+  let result = await read
+  while (result === 'superseded') result = await newestVersionsRead
+  return result
 }
 
 function loadBuildDetails(): void {
@@ -334,7 +347,7 @@ async function launch(
   downloadMissing = choice.state === 'missing'
 ): Promise<void> {
   if (pending.value) return
-  pickedKey.value = choice.key
+  pick(choice.key)
   pending.value = true
   openingWithoutFiles.value = !downloadMissing && choice.state === 'missing'
   error.value = ''
@@ -364,7 +377,9 @@ async function launch(
 
 function updateBuild(choice: TargetChoice): void {
   error.value = ''
-  void runQuickUpdate(choice.build)
+  runQuickUpdate(choice.build).catch(() => {
+    error.value = t('workflowLaunch.update.failed', { name: choice.build.name })
+  })
 }
 
 const panelUpdate = computed(() => {
@@ -397,7 +412,7 @@ function stopUpdate(choice: TargetChoice): void {
 function selectChoice(choice: TargetChoice): void {
   if (canStop(choice)) stopUpdate(choice)
   else if (canUpdate(choice)) updateBuild(choice)
-  else pickedKey.value = choice.key
+  else pick(choice.key)
 }
 
 const updatingBuilds = computed(() =>
@@ -411,7 +426,7 @@ function forgetUpdate(id: string): void {
 }
 
 async function settleUpdate(id: string): Promise<void> {
-  const pickedAtRequest = updateRequests.value.get(id) ?? null
+  const picksAtRequest = updateRequests.value.get(id)
   forgetUpdate(id)
   const operation = progressStore.operations.get(id)
   const name = props.installations.find((build) => build.id === id)?.name ?? ''
@@ -421,8 +436,12 @@ async function settleUpdate(id: string): Promise<void> {
     return
   }
   const workspaceAtRead = props.workspaceId
-  await untilVersionsSettle(loadVersions({ keepOnError: true }))
+  const read = await newestVersions(loadVersions({ keepOnError: true }))
   if (props.workspaceId !== workspaceAtRead) return
+  if (read === 'failed') {
+    error.value = t('workflowLaunch.update.unchecked', { name })
+    return
+  }
   const updated = choices.value.find((choice) => choice.key === `local:${id}`)
   if (!updated || updated.disabled) {
     error.value = t('workflowLaunch.update.stillOld', {
@@ -431,13 +450,15 @@ async function settleUpdate(id: string): Promise<void> {
     })
     return
   }
-  if (pickedKey.value === pickedAtRequest) pickedKey.value = updated.key
+  if (picks === picksAtRequest) pickedKey.value = updated.key
 }
 
 watch(updatingBuilds, (now, before) => {
-  const finished = before.filter((id) => !now.includes(id))
-  for (const id of finished) {
-    if (updateRequests.value.has(id)) void settleUpdate(id)
+  const left = before.filter((id) => !now.includes(id))
+  for (const id of left) {
+    const finished = progressStore.operations.get(id)?.finished ?? true
+    if (!finished) forgetUpdate(id)
+    else if (updateRequests.value.has(id)) void settleUpdate(id)
     else void loadVersions({ keepOnError: true })
   }
 })
@@ -481,7 +502,7 @@ function zoomLabel(value: Zoom): string {
 watch(
   () => props.workspaceId,
   () => {
-    pickedKey.value = null
+    pick(null)
     error.value = ''
     loadBuildDetails()
   }

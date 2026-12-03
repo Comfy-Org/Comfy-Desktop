@@ -651,6 +651,59 @@ describe('opening a catalog workflow', () => {
     expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Comfy Cloud')
   })
 
+  it('says the version could not be checked, not that the build is still too old, when that check fails after the update', async () => {
+    const update = updateThatWaits()
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2')])
+
+    catalogLocalBuildVersions.mockRejectedValue(new Error('read failed'))
+    update.finish({ ok: true })
+    await flushPromises()
+
+    expect(dialog.get('[data-testid="catalog-workflow-error"]').text()).toBe(
+      "Old updated, but Desktop couldn't check its version. Open the workflow again to retry."
+    )
+  })
+
+  it('says so when the update cannot start', async () => {
+    showProgress.mockImplementation(() => {
+      throw new Error('progress view failed')
+    })
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2')])
+
+    expect(dialog.get('[data-testid="catalog-workflow-error"]').text()).toBe(
+      "Couldn't update Old. Try again."
+    )
+  })
+
+  it('keeps a target picked again during the update, even when it is the one picked before', async () => {
+    const update = updateThatWaits()
+    const dialog = await mountInPanel([withUpdate(OLD, 'v0.16.2'), LAB, CLOUD])
+    await pickTarget(dialog, 'local:lab')
+    await openPicker(dialog)
+    onPage('catalog-workflow-target-local:old').click()
+    await flushPromises()
+
+    await pickTarget(dialog, 'cloud')
+    await pickTarget(dialog, 'local:lab')
+    catalogLocalBuildVersions.mockResolvedValue({ lab: '0.16.0', old: '0.16.2' })
+    update.finish({ ok: true })
+    await flushPromises()
+
+    expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Video Lab')
+  })
+
+  it('says nothing in a workspace another window switches to while an update still runs', async () => {
+    updateThatWaits()
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2'), LAB])
+    catalogLocalBuildVersions.mockResolvedValue({ team: '0.17.0' })
+
+    await dialog.setProps({ workspaceId: 'team-workspace', installations: [TEAM, CLOUD] })
+    await flushPromises()
+
+    expect(dialog.find('[data-testid="catalog-workflow-error"]').exists()).toBe(false)
+    expect(dialog.find('[data-testid="catalog-workflow-target-progress"]').exists()).toBe(false)
+  })
+
   it('offers the builds of the workspace another window switches to while an update settles, never the late answer from before', async () => {
     const update = updateThatWaits()
     const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2'), LAB])
