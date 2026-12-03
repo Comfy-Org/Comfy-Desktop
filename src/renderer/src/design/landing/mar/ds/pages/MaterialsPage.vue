@@ -176,7 +176,7 @@ const low = (n: number): boolean => n < 4.5
   overflow: hidden;
   border-radius: 12px;
   box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 .ds-mat-tr {
   display: contents;
@@ -198,7 +198,7 @@ const low = (n: number): boolean => n < 4.5
 .ds-mat-tr code {
   color: var(--color-base-foreground);
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
-  font-size: 10px;
+  font-size: var(--text-xs);
   line-height: 1.45;
 }
 .ds-mat-name {

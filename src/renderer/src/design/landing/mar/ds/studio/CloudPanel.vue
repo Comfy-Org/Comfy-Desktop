@@ -90,7 +90,7 @@ const LABEL: Record<CloudStatus, string> = {
 }
 .stcl-card h2 {
   margin: 0;
-  font-size: 22px;
+  font-size: var(--text-2xl);
   font-weight: 600;
 }
 .stcl-note {

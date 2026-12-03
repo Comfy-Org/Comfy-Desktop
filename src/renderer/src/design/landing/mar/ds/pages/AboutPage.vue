@@ -118,7 +118,7 @@ const LEVELS = [
   background: var(--color-app-background);
   box-shadow: inset 0 0 0 1px var(--color-border-default);
   color: var(--color-muted-foreground);
-  font-size: 14px;
+  font-size: var(--text-sm);
   line-height: 21px;
   text-decoration: none;
   transition:
@@ -130,7 +130,7 @@ const LEVELS = [
   box-shadow: inset 0 0 0 1px var(--color-border-strong);
 }
 .ds-part strong {
-  font-size: 15px;
+  font-size: var(--text-sm);
 }
 .ds-part span::first-letter {
   text-transform: uppercase;
@@ -142,7 +142,7 @@ const LEVELS = [
   margin-top: auto;
   padding-top: 8px;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .ds-doc a.ds-part:hover small {
   color: var(--color-base-foreground);

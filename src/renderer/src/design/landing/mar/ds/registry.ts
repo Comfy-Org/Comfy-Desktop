@@ -120,7 +120,7 @@ export const PAGES: DsPage[] = [
     group: 'Foundations',
     title: 'Type',
     source: 'ui/tokens.css',
-    use: 'Today: Desktop’s own sizes (13px for body). Proposed, pending confirmation: the design system’s scale (12, 14, 16…), no 13px, never text-[Npx].',
+    use: 'The shared scale: text-sm 14px primary, text-xs 12px secondary, Tailwind’s steps for headings; no 13px, never text-[Npx]. Desktop’s own tokens (text-ui…) are legacy.',
     component: tokens('type')
   },
   {

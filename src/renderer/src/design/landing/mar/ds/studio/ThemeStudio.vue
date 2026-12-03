@@ -213,7 +213,7 @@ html:has(.st) body {
   flex-direction: column;
   background: var(--color-app-background);
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .st-filters {
   position: absolute;
@@ -222,12 +222,12 @@ html:has(.st) body {
 }
 .st code {
   font-family: var(--ds-mono);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .st small {
   display: block;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 /* Toolbar */
@@ -340,7 +340,7 @@ html:has(.st) body {
 .st-group {
   margin: 14px 0 0;
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -388,7 +388,7 @@ html:has(.st) body {
   align-items: center;
   gap: 6px;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 /* Tokens */
@@ -414,7 +414,7 @@ html:has(.st) body {
   width: 34px;
   flex-shrink: 0;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .stt-out {
   display: flex;
@@ -446,7 +446,7 @@ html:has(.st) body {
 .sti-tag {
   flex-shrink: 0;
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .sti-tag.is-changes {
   color: var(--color-base-foreground);
@@ -490,7 +490,7 @@ html:has(.st) body {
   padding-bottom: 4px;
   border-radius: 6px;
   box-shadow: inset 0 0 0 1px var(--color-border-default);
-  font-size: 10.5px;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 .stp-l {
@@ -503,7 +503,7 @@ html:has(.st) body {
 .stp-knob output {
   color: var(--color-subtle-foreground);
   font-family: var(--ds-mono);
-  font-size: 10.5px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 .stp-curve {
@@ -601,7 +601,7 @@ html:has(.st) body {
 }
 .stc-head {
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .stc-row {
   padding: 6px 0;
@@ -618,7 +618,7 @@ html:has(.st) body {
 }
 .stc-score code {
   width: 30px;
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   text-align: right;
 }
 .stc-score.is-pass svg {
@@ -637,7 +637,7 @@ html:has(.st) body {
   justify-content: center;
   border-radius: 6px;
   box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--color-base-foreground) 12%, transparent);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 </style>

@@ -91,14 +91,14 @@ async function copy(): Promise<void> {
   overflow: hidden;
   border-radius: 12px;
   box-shadow: inset 0 0 0 1px var(--color-border-default);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 20px;
 }
 .ds-code-props th {
   padding: 10px 14px;
   background: var(--color-secondary-background);
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.06em;
   text-align: left;
@@ -115,11 +115,11 @@ async function copy(): Promise<void> {
 }
 .ds-code code {
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .ds-code-src {
   color: var(--color-subtle-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .ds-code-src code {
   padding: 2px 6px;

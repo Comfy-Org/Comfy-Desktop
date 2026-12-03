@@ -94,7 +94,7 @@ const inFlow = { position: 'relative', inset: 'auto', transform: 'none' } as con
 .ds-glass-row {
   padding: 6px 8px;
   border-radius: 8px;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .ds-glass-chips {
   display: flex;
@@ -104,7 +104,7 @@ const inFlow = { position: 'relative', inset: 'auto', transform: 'none' } as con
 .ds-glass-box {
   width: 100%;
   padding: 12px 14px;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .ds-glass-control,
 .ds-glass-control > div {
@@ -116,7 +116,7 @@ const inFlow = { position: 'relative', inset: 'auto', transform: 'none' } as con
   align-items: center;
   padding: 0 12px;
   border-radius: var(--mar-tab-radius, 10px);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .ds-glass-titlebar-host {
   width: 100%;
@@ -127,6 +127,6 @@ const inFlow = { position: 'relative', inset: 'auto', transform: 'none' } as con
   align-items: center;
   padding: 0 12px;
   border-radius: 10px;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 </style>

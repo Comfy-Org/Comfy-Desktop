@@ -94,7 +94,7 @@ const blocks = parse(rulesMd)
 .ds-doc h2.ds-rules-title {
   margin-top: 32px;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   line-height: 16px;
   letter-spacing: 0.08em;
@@ -106,6 +106,6 @@ const blocks = parse(rulesMd)
 .ds-rules-src {
   margin-top: 32px;
   color: var(--color-subtle-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 </style>

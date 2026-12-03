@@ -207,7 +207,7 @@ Each problem is stated once, with one way out.
   - The AI agent nudge and the login failure use it too. The nudge sits below the canvas's Run toolbar. Whether every toast should drop below it on a canvas is still open.
 - **Modals:** the round × sits outside the card. A modal footer keeps its line.
 - **Asset details:** the × stays beside More, as it was.
-- **Modal titles** are 18px semibold (`text-subtitle`, a new step in the type scale: 13 · 16 · 18 · 22 · 34). shadcn is the reference for components, but type sizes always come from our scale.
+- **Modal titles** are 18px semibold (`text-lg`; was `text-subtitle` before the prototype moved to the shared scale, see Type scale). shadcn is the reference for components, but type sizes always come from our scale.
 - **Sidebar motion** follows Desktop's main.
 - **Version shown:** the starting screen shows the ComfyUI version setup installed (v0.42.4).
 
@@ -290,7 +290,7 @@ person's own workflows show as **Workflows** under My work. Pablo and
 Alexis approved it in #epd-desktop. The prototype and the design system
 read the name from `catalogName` (`shell/sidebarSections.ts`).
 
-### Type scale (open, Dec 3, 2026)
+### Type scale (prototype decided, production pending, Dec 3, 2026)
 
 Pablo's audit: Desktop has about 500 hard-coded sizes (`text-[13px]` 208
 times, `text-[12px]` 151, and 11, 14, 15, 12.5px) and only 48 uses of its
@@ -300,10 +300,16 @@ Tailwind's scale (`text-xs` 12/16, `text-sm` 14/20…), so Desktop mixes 12,
 13 and 14; and `cn` (tailwind-merge) only knows `text-xxs` and
 `text-xxxs` as sizes, so it reads `text-ui` as a colour and drops the
 component's colour (`cn('text-base-foreground', 'text-ui')` gives
-`'text-ui'`). Proposed by Mar, pending DrJKL's confirmation: no separate
-Desktop type tokens; the design system's scale; no 13px. Never hard-code
-`text-[Npx]`. The prototype's sizes are not refactored until it is
-confirmed. Thread:
+`'text-ui'`).
+
+Decided by Mar for the prototype: the shared scale, no 13px. `text-sm`
+14px is primary, `text-xs` 12px secondary, Tailwind's steps for headings
+(`text-base`, `text-lg` modal titles, `text-2xl` page titles, `text-4xl`,
+`text-6xl` Home's greeting). Never hard-code `text-[Npx]`. The prototype
+moved to it in 64760c906; the design system pages use it too. Desktop's
+own tokens (`text-ui` and the rest) are legacy: still defined in
+`ui/tokens.css` for the gallery and the title bar app. Desktop production
+is pending DrJKL's confirmation in the thread:
 https://comfy-organization.slack.com/archives/C09A24D4692/p1796261120949479
 
 ### Open
@@ -313,5 +319,5 @@ https://comfy-organization.slack.com/archives/C09A24D4692/p1796261120949479
 | Page titles "My builds" and "My assets" under a sidebar that says Builds and Assets | Open, asked of Mar.                                     |
 | Recently used on Home, Recents in Create, the person's own Workflows                | M4 only, still open.                                    |
 | Home tab: production writes "Home", the prototype draws an icon                     | Noted; the prototype is not changed.                    |
-| Type scale: the design system's scale, no 13px                                      | Proposed, pending confirmation (Type scale, above).     |
+| Type scale in Desktop production: the design system's scale, no 13px                | Prototype moved; production pending DrJKL (Type scale). |
 | Key hints (`kbd`)                                                                   | About ten local styles; not one design-system part yet. |

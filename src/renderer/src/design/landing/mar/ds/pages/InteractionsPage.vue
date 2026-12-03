@@ -237,12 +237,12 @@ const KEYS = {
   display: grid;
   grid-template-columns: max-content 1fr;
   gap: 4px 14px;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .ds-ia-keys dt {
   color: var(--color-base-foreground);
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 .ds-ia-keys dd {
   color: var(--color-muted-foreground);
@@ -266,6 +266,6 @@ const KEYS = {
   align-items: center;
   gap: 6px;
   color: var(--color-subtle-foreground);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 </style>
