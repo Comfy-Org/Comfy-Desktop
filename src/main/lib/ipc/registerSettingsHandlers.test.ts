@@ -5,7 +5,7 @@ const mockSettingsSet = vi.fn((key: string, value: unknown) => {
   mockSettings[key] = value
 })
 
-const mockBeta = { resolved: false, effective: false }
+const mockBeta = { resolved: false }
 const catalogWorkflows = vi.hoisted(() => ({ enabled: true }))
 vi.mock('../../../shared/catalogWorkflows', () => ({
   catalogWorkflowsEnabled: () => catalogWorkflows.enabled
@@ -25,7 +25,10 @@ vi.mock('./shared', async () => {
       set: (key: string, value: unknown) => mockSettingsSet(key, value),
       getTrackedSettingsTelemetryProperties: () => ({}),
       resolveBetaFeaturesEnabled: () => mockBeta.resolved,
-      peekBetaFeaturesEnabled: () => mockBeta.effective
+      peekBetaFeaturesEnabled: () =>
+        typeof mockSettings.betaFeaturesEnabled === 'boolean'
+          ? mockSettings.betaFeaturesEnabled
+          : mockSettings.telemetryEnabled === true
     },
     i18n: {
       t: (key: string) => lookupEnMessage(key),
@@ -220,27 +223,36 @@ describe('applySettingSet beta enrolment consent', () => {
   })
 
   it.each([true, false])(
-    'sends the effective beta setting %s to flag evaluation and the campaign scope',
+    'sends the saved beta setting %s to flag evaluation, then to the campaign scope',
     (enabled) => {
       mockSettings.betaFeaturesEnabled = !enabled
       mockSettings.telemetryEnabled = true
-      mockBeta.effective = enabled
 
       applySettingSet('betaFeaturesEnabled', enabled)
 
       expect(setFlagEvaluationBetaFeatures).toHaveBeenCalledExactlyOnceWith(enabled)
       expect(setCoreBetaScope).toHaveBeenCalledExactlyOnceWith(enabled)
+      expect(
+        vi.mocked(setFlagEvaluationBetaFeatures).mock.invocationCallOrder[0],
+        'the property is set before the refresh reads it'
+      ).toBeLessThan(vi.mocked(setCoreBetaScope).mock.invocationCallOrder[0]!)
     }
   )
 
-  it('re-reads the effective beta setting when telemetry consent changes it', () => {
-    mockBeta.effective = true
+  it.each([
+    ['unset beta follows the new consent', undefined, true, true],
+    ['beta explicitly off stays off', false, true, false]
+  ])(
+    'sends the effective beta setting when telemetry consent changes: %s',
+    (_label, beta, consent, effective) => {
+      mockSettings.betaFeaturesEnabled = beta
 
-    applySettingSet('telemetryEnabled', true)
+      applySettingSet('telemetryEnabled', consent)
 
-    expect(setFlagEvaluationBetaFeatures).toHaveBeenCalledExactlyOnceWith(true)
-    expect(setCoreBetaScope).toHaveBeenCalledExactlyOnceWith(true)
-  })
+      expect(setFlagEvaluationBetaFeatures).toHaveBeenCalledExactlyOnceWith(effective)
+      expect(setCoreBetaScope).toHaveBeenCalledExactlyOnceWith(effective)
+    }
+  )
 
   it('leaves flag evaluation alone for an unrelated setting', () => {
     applySettingSet('theme', 'dark')

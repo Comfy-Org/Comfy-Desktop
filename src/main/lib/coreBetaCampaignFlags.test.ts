@@ -798,6 +798,24 @@ describe('setCoreBetaScope', () => {
     expect(fetchedKeys()).toContain(OTHER)
   })
 
+  it('requests no beta-only campaign when beta is turned off while boot is still discovering campaigns', async () => {
+    let releaseRegistry!: () => void
+    const registryHeld = new Promise<void>((resolve) => (releaseRegistry = resolve))
+    getOpsFlagResult.mockImplementation(async (key: string) => {
+      if (key === 'desktop_campaigns') await registryHeld
+      return everyone[key as keyof typeof everyone] ?? UNREACHABLE
+    })
+    const boot = initCoreBetaFlags({ distinctId: 'id', ...BETA_ON })
+    await vi.waitFor(() => expect(fetchedKeys()).toContain('desktop_campaigns'))
+
+    const turnedOff = setCoreBetaScope(false)
+    releaseRegistry()
+    await Promise.all([boot, turnedOff])
+
+    expect(fetchedKeys()).not.toContain(OTHER)
+    expect(fetchedKeys()).toContain(KEY)
+  })
+
   it('fetches nothing when the beta setting is unchanged', async () => {
     serve(everyone)
     await initCoreBetaFlags({ distinctId: 'id', ...BETA_OFF })

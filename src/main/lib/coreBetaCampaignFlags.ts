@@ -53,7 +53,7 @@ export async function initCoreBetaCampaigns(opts: {
   )
   await Promise.all([registry, ...campaigns.values()].map((flag) => flag.init({ distinctId })))
   await Promise.all(
-    startCampaignFlags(scopeCampaignRegistry(await registry.get(), betaEnabled), distinctId)
+    startCampaignFlags(scopeCampaignRegistry(await registry.get(), scopeBetaEnabled), distinctId)
   )
 }
 
