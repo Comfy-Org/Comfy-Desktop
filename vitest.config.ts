@@ -29,7 +29,7 @@ export default defineConfig({
     }
   },
   test: {
-    sequence: { hooks: 'list' },
+    sequence: { hooks: 'list', setupFiles: 'list' },
     globals: true,
     clearMocks: false,
     maxWorkers: 8,
@@ -51,6 +51,7 @@ export default defineConfig({
             'e2e/support/appShutdown.test.ts',
             'scripts/preview/**/*.test.mjs',
             'scripts/dev-app/**/*.test.mjs',
+            'src/renderer/csp.test.ts',
             ...RENDERER_TESTS_THAT_READ_FILES
           ],
           exclude: [...INJECTED_PAGE_SCRIPT_TESTS]
@@ -63,6 +64,7 @@ export default defineConfig({
           alias: [{ find: /^vue$/, replacement: VUE_BUILD_THAT_COMPILES_TEMPLATE_STUBS }]
         },
         optimizeDeps: {
+          exclude: ['@renderer'],
           include: [
             'three',
             'three/examples/jsm/controls/OrbitControls.js',
@@ -78,11 +80,15 @@ export default defineConfig({
           name: 'browser',
           sequence: { groupOrder: 1 },
           include: [
+            'src/renderer/src/**/*.test.ts',
             'node_modules/@comfyorg/shell-ui/renderer/**/*.test.ts',
             ...INJECTED_PAGE_SCRIPT_TESTS
           ],
           exclude: [...RENDERER_TESTS_THAT_READ_FILES],
-          setupFiles: ['./node_modules/@comfyorg/shell-ui/vitest.setup.ts'],
+          setupFiles: [
+            './node_modules/@comfyorg/shell-ui/vitest.setup.ts',
+            './src/renderer/src/vitest.setup.ts'
+          ],
           browser: {
             enabled: true,
             headless: true,
