@@ -294,6 +294,8 @@ export type CatalogWorkflowLicense = 'open-source' | 'partner'
 
 export type CatalogWorkflowMakes = 'picture' | 'video' | 'sound' | '3d' | 'text'
 
+export type CatalogWorkflowInputKind = 'image' | 'video' | 'audio' | '3d'
+
 export interface CatalogWorkflowCollection {
   title: string
   useCase: boolean
@@ -320,6 +322,7 @@ export interface CatalogWorkflow {
   tutorialUrl: string | null
   badges?: AppBadge[]
   makes?: CatalogWorkflowMakes
+  inputKinds?: Partial<Record<CatalogWorkflowInputKind, number>>
   downloadBytes?: number
   curatorRank?: number
   collection?: CatalogWorkflowCollection

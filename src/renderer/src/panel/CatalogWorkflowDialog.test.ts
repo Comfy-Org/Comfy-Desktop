@@ -588,24 +588,43 @@ describe('a workflow that only runs on Comfy Cloud', () => {
 })
 
 describe('when the page cannot say everything yet', () => {
-  it('shows the Models and Inputs sections at once, with placeholders until the files are checked', async () => {
+  it('shows the Models section and the inputs the template list names at once, while the files are checked', async () => {
     let answer: (needs: CatalogWorkflowNeeds) => void = () => {}
     catalogWorkflowNeeds.mockReturnValue(new Promise((resolve) => (answer = resolve)))
-    const dialog = await mountDialog([LAB, CLOUD])
+    const dialog = await mountDialog([LAB, CLOUD], { ...WORKFLOW, inputKinds: { image: 2 } })
 
     expect(dialog.get('[data-testid="workflow-needs"] h3').text()).toBe('Models')
     expect(dialog.get('[data-testid="workflow-needs-loading"]').attributes('aria-busy')).toBe(
       'true'
     )
     expect(dialog.get('[data-testid="workflow-inputs"] h3').text()).toBe('Inputs')
-    expect(dialog.find('[data-testid="workflow-inputs-loading"]').exists()).toBe(true)
+    expect(dialog.get('[data-testid="workflow-input-image"]').text()).toBe('2 images')
 
     answer(MATERIAL_NEEDS)
     await flushPromises()
 
     expect(dialog.find('[data-testid="workflow-needs-loading"]').exists()).toBe(false)
-    expect(dialog.find('[data-testid="workflow-inputs-loading"]').exists()).toBe(false)
     expect(dialog.get('[data-testid="workflow-input-image"]').text()).toBe('2 images')
+  })
+
+  it('shows no Inputs section while the files are checked unless the template list names inputs', async () => {
+    let answer: (needs: CatalogWorkflowNeeds) => void = () => {}
+    catalogWorkflowNeeds.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    const dialog = await mountDialog([LAB, CLOUD], { ...WORKFLOW, inputKinds: {} })
+
+    expect(dialog.find('[data-testid="workflow-inputs"]').exists()).toBe(false)
+
+    answer(NEEDS)
+    await flushPromises()
+
+    expect(dialog.find('[data-testid="workflow-inputs"]').exists()).toBe(false)
+  })
+
+  it('trusts the workflow itself over the template list once its files are checked', async () => {
+    const dialog = await mountDialog([LAB, CLOUD], { ...WORKFLOW, inputKinds: { video: 1 } })
+
+    expect(dialog.find('[data-testid="workflow-input-video"]').exists()).toBe(false)
+    expect(dialog.find('[data-testid="workflow-inputs"]').exists()).toBe(false)
   })
 
   it('says the model check failed, never that nothing is needed, and checks again on request', async () => {

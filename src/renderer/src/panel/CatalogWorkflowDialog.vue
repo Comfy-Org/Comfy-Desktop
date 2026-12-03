@@ -144,12 +144,23 @@ const INPUT_KINDS = [
   { mediaType: 'audio', icon: AudioLines },
   { mediaType: '3d', icon: Box }
 ] as const
-const inputCounts = computed<Record<(typeof INPUT_KINDS)[number]['mediaType'], number>>(() => ({
-  image: inputs.value.filter((input) => input.mediaType === 'image').length,
-  video: inputs.value.filter((input) => input.mediaType === 'video').length,
-  audio: inputs.value.filter((input) => input.mediaType === 'audio').length,
-  '3d': needs.value?.inputs3d ?? 0
-}))
+const inputCounts = computed<Record<(typeof INPUT_KINDS)[number]['mediaType'], number>>(() => {
+  if (!needs.value) {
+    const listed = props.workflow.inputKinds ?? {}
+    return {
+      image: listed.image ?? 0,
+      video: listed.video ?? 0,
+      audio: listed.audio ?? 0,
+      '3d': listed['3d'] ?? 0
+    }
+  }
+  return {
+    image: inputs.value.filter((input) => input.mediaType === 'image').length,
+    video: inputs.value.filter((input) => input.mediaType === 'video').length,
+    audio: inputs.value.filter((input) => input.mediaType === 'audio').length,
+    '3d': needs.value.inputs3d
+  }
+})
 const inputCount = computed(() =>
   Object.values(inputCounts.value).reduce((total, count) => total + count, 0)
 )
@@ -1034,19 +1045,10 @@ onMounted(loadBuildDetails)
             </ul>
           </section>
 
-          <section
-            v-if="needsLoading || inputChips.length > 0"
-            class="px-5 py-2.5"
-            data-testid="workflow-inputs"
-          >
+          <section v-if="inputChips.length > 0" class="px-5 py-2.5" data-testid="workflow-inputs">
             <div class="flex h-5 items-center gap-2">
               <h3 :class="CAPTION">{{ t('workflowLaunch.needs.title.inputs') }}</h3>
-              <Badge
-                v-if="inputChips.length > 0"
-                variant="badge"
-                severity="secondary"
-                class="tabular-nums"
-              >
+              <Badge variant="badge" severity="secondary" class="tabular-nums">
                 {{ inputCount }}
               </Badge>
               <span
@@ -1058,12 +1060,7 @@ onMounted(loadBuildDetails)
                 {{ inputsStateLine }}
               </span>
             </div>
-            <Skeleton
-              v-if="needsLoading"
-              class="mt-2.5 h-6 w-20 rounded-sm"
-              data-testid="workflow-inputs-loading"
-            />
-            <ul v-else class="m-0 mt-2.5 flex list-none flex-wrap gap-2 p-0">
+            <ul class="m-0 mt-2.5 flex list-none flex-wrap gap-2 p-0">
               <li v-for="chip in inputChips" :key="chip.mediaType" class="flex">
                 <Tag :label="chip.label" :data-testid="`workflow-input-${chip.mediaType}`">
                   <template #icon>
