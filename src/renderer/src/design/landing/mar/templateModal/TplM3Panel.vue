@@ -110,11 +110,10 @@ const moreModels = computed(() =>
 )
 const notice = computed(() => {
   if (!improved.value || !props.build || props.offline || props.issue) return ''
-  if (stopped.value)
-    return transferLine(stopped.value, 'stopped at', 'Retry here or on the canvas.')
+  if (stopped.value) return transferLine(stopped.value, 'stopped at', 'Retry on the canvas.')
   if (downloading.value)
     return `Opens now. ${transferring.value.length} ${transferring.value.length === 1 ? 'model keeps' : 'models keep'} downloading · ${transferPercent.value}%`
-  if (paused.value) return transferLine(paused.value, 'paused at', 'Resume here or on the canvas.')
+  if (paused.value) return transferLine(paused.value, 'paused at', 'Resume on the canvas.')
   if (!getsModels.value) return ''
   const models = missing.value === 1 ? 'the model' : `the ${missing.value} models`
   return `Opens now. Get ${models} from the canvas.`

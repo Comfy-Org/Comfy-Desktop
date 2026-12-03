@@ -369,6 +369,7 @@ const details = computed(() =>
         facts.value.imported ? 'Date imported' : 'Date created',
         headDate.value ? undefined : added.value
       ],
+      ['Saved in', improved.value ? savedLine.value : undefined],
       ['Length', facts.value.duration],
       ['Run time', facts.value.seconds ? `${facts.value.seconds.toFixed(1)}s` : undefined],
       ['Uploaded by', facts.value.uploadedBy ?? (hasRunData.value ? build : undefined)]
@@ -455,6 +456,7 @@ const hasMore = computed(
   () => !appViewer.value || opensInApp.value || copyable.value || onDisk.value
 )
 const savedTitle = computed(() => (onDisk.value ? build : 'Comfy Cloud assets'))
+const savedLine = computed(() => (onDisk.value ? `${build} / ${savedFolder.value}` : 'Comfy Cloud'))
 function openFile(): void {
   toast(`Opened ${asset.name}`)
   moreMenu.value = false
@@ -1087,7 +1089,7 @@ onBeforeUnmount(() => {
                 </ul>
               </section>
 
-              <section v-if="full && appViewer" class="mad-sec" aria-label="Saved in">
+              <section v-if="full && appViewer && !improved" class="mad-sec" aria-label="Saved in">
                 <h3 class="mad-label">Saved in</h3>
                 <div class="mad-location">
                   <span class="mad-location-icon"
@@ -1099,7 +1101,11 @@ onBeforeUnmount(() => {
                   </span>
                 </div>
               </section>
-              <section v-else-if="full && onDisk" class="mad-sec" aria-label="Saved in">
+              <section
+                v-else-if="full && onDisk && !improved"
+                class="mad-sec"
+                aria-label="Saved in"
+              >
                 <h3 class="mad-label">Saved in</h3>
                 <div class="mad-saved-in">
                   <span class="mad-saved">{{ savedFolder }}</span>
