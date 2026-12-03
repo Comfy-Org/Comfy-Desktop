@@ -97,6 +97,7 @@ function describeBuilds(
       id: build.id,
       name: build.name,
       ...(build.version === null ? {} : { version: build.version }),
+      ...(build.updateVersion ? { updateVersion: build.updateVersion } : {}),
       running: build.port !== null,
       ...busyWithOf(build.id, askingAppId)
     }))

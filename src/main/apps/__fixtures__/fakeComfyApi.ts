@@ -9,7 +9,11 @@ export interface FakeComfySeen {
   interrupted: string[]
 }
 
-export const FAKE_COMFY_API_SERVER = `
+export function fakeComfyApiServer(runningJob: string | null): string {
+  const running = runningJob
+    ? [[1, runningJob, { 3: { class_type: 'KSampler' } }, { client_id: 'their-window' }]]
+    : []
+  return `
 const http = require('node:http')
 const crypto = require('node:crypto')
 const args = process.argv.slice(2)
@@ -86,7 +90,7 @@ const server = http.createServer((req, res) => {
   seen.asked.push(req.method + ' ' + url.pathname)
   if (url.pathname === '/queue' && req.method === 'GET') {
     return json(res, {
-      queue_running: [[1, ${JSON.stringify(SOMEONE_ELSES_RUN)}, { 3: { class_type: 'KSampler' } }, { client_id: 'their-window' }]],
+      queue_running: ${JSON.stringify(running)},
       queue_pending: []
     })
   }
@@ -147,3 +151,4 @@ server.on('listening', () => {
 })
 server.listen(port, '127.0.0.1')
 `
+}

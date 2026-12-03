@@ -8,6 +8,7 @@ interface FakeBuild {
   name: string
   port: number | null
   version?: string | null
+  updateVersion?: string
   lastLaunchedAt?: number
 }
 
@@ -662,6 +663,14 @@ describe('the builds a page can pick from', () => {
     expect(await localBuilds()).toEqual([
       { id: STUDIO.id, name: STUDIO.name, version: '0.42.1', running: true },
       { id: LAB.id, name: LAB.name, running: false }
+    ])
+  })
+
+  it('includes only available update labels known to Desktop', async () => {
+    mocks.builds = [{ ...STUDIO, updateVersion: 'v0.43.0' }, LAB]
+    expect((await localBuilds()).map((build) => build.updateVersion)).toEqual([
+      'v0.43.0',
+      undefined
     ])
   })
 

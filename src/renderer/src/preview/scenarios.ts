@@ -304,6 +304,30 @@ const ALL_SCENARIOS: PreviewScenario[] = [
     }
   },
   {
+    id: 'installing-builds',
+    title: 'First build installing, on Builds',
+    ready: '.chooser-view [data-testid^="chooser-tile-progress-"]',
+    seed: () => FIRST_USE,
+    arrange: async (stage) => {
+      stage.bridge.reply({ installInstance: installThatKeepsRunning(stage.bridge) })
+      await acceptTermsAndInstall(stage)
+      await stage.see('[data-testid="home-build-progress"]')
+      await stage.click('[data-testid="app-sidebar-chooser"]')
+    }
+  },
+  {
+    id: 'installing-build-page',
+    title: 'First build installing, its build page',
+    ready: '.build-details-meta',
+    seed: () => FIRST_USE,
+    arrange: async (stage) => {
+      stage.bridge.reply({ installInstance: installThatKeepsRunning(stage.bridge) })
+      await acceptTermsAndInstall(stage)
+      await stage.see('[data-testid="home-build-progress"]')
+      await stage.click('[data-testid="app-sidebar-build-inst-1"]')
+    }
+  },
+  {
     id: 'install-failed',
     title: 'Install failed, with its logs',
     ready: '[data-testid="build-progress-failure-reason"]',
