@@ -73,7 +73,12 @@ const progressStore = useProgressStore()
 const installationStore = useInstallationStore()
 const confirmStopTask = useConfirmStopTask()
 
-const op = computed(() => progressStore.operations.get(installationId) ?? null)
+const op = computed(() => {
+  const current = progressStore.operations.get(installationId) ?? null
+  const cancelledInstall =
+    current?.opKind === 'install' && current.finished && current.result?.cancelled === true
+  return cancelledInstall ? null : current
+})
 const build = computed(() => installationStore.getById(installationId) ?? null)
 const logsRef = ref<HTMLElement | null>(null)
 const video = `./build-progress/${

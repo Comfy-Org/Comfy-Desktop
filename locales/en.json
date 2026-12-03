@@ -2087,7 +2087,6 @@
     "retryInstallUnavailable": "This build can't be tried again from here. Uninstall it and install it again.",
     "retryInstallFolderNotOwned": "Comfy Desktop didn't create the folder at {path}, so it won't replace it. Uninstall this build and install it again in a new folder.",
     "retryInstallMoveFailed": "Comfy Desktop couldn't move the failed install out of the way, so it didn't try again. {message}",
-    "retryInstallRestoreFailed": "Comfy Desktop couldn't put the earlier failed install back. It's still at {path}. {message}",
     "deleteInterrupted": "Uninstall interrupted",
     "deleteInterruptedDetail": "A previous uninstall of this build was interrupted. Open it to resume or retry the uninstall.",
     "deleteLocked": "A file could not be deleted because it is in use by another program. Close any applications that may have files open in this directory and try again.\n{path}",

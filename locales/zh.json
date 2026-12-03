@@ -2087,7 +2087,6 @@
     "retryInstallUnavailable": "无法在此处重试此构建。请卸载后重新安装。",
     "retryInstallFolderNotOwned": "{path} 处的文件夹不是 Comfy Desktop 创建的，因此不会替换它。请卸载此构建并在新文件夹中重新安装。",
     "retryInstallMoveFailed": "Comfy Desktop 无法移开安装失败的文件，因此没有重试。{message}",
-    "retryInstallRestoreFailed": "Comfy Desktop 无法恢复之前安装失败的文件，它们仍在 {path}。{message}",
     "deleteInterrupted": "删除中断",
     "deleteInterruptedDetail": "此构建的上一次删除被中断。请打开它以继续或重试删除。",
     "deleteLocked": "文件无法删除，因为它正被另一个程序使用。请关闭可能正在打开此目录中文件的应用程序，然后重试。\n{path}",

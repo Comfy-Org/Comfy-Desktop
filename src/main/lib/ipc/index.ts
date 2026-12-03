@@ -54,6 +54,13 @@ import {
   finalizeComfyBuilderRecovery,
   recoverComfyBuilderInstallation
 } from '../../sources/comfybuilder'
+import {
+  backfillInstalledOnce,
+  canTryInstallAgain,
+  discardSetAsideInstalls,
+  forgetFailureOfWorkingBuild,
+  showInterruptedRetryAsFailed
+} from '../installRetryRecovery'
 
 export {
   getAppVersion,
@@ -157,6 +164,29 @@ export function register(callbacks: RegisterCallbacks = {}): Promise<void> {
         }
       }
       if (recovered) all = await installations.list()
+      for (const inst of all) {
+        const source = sourceMap[inst.sourceId]
+        if (!source || source.skipInstall) continue
+        void discardSetAsideInstalls(inst)
+        forgetFailureOfWorkingBuild(inst)
+        try {
+          await backfillInstalledOnce(inst)
+        } catch (err) {
+          console.warn(`[ipc] Failed to mark ${inst.id} as installed once:`, err)
+        }
+        try {
+          if (await showInterruptedRetryAsFailed(inst)) {
+            recovered = true
+            recoveredInstallationIds.add(inst.id)
+          }
+        } catch (err) {
+          console.warn(
+            `[ipc] Failed to show an interrupted Try again as failed for ${inst.id}:`,
+            err
+          )
+        }
+      }
+      if (recovered) all = await installations.list()
       if (recovered) _broadcastToRenderer('installations-changed', {})
       return { all, recoveredInstallationIds }
     } catch (err) {
@@ -175,7 +205,8 @@ export function register(callbacks: RegisterCallbacks = {}): Promise<void> {
           source &&
           !source.skipInstall &&
           inst.installPath &&
-          !recoveredInstallationIds.has(inst.id)
+          !recoveredInstallationIds.has(inst.id) &&
+          !canTryInstallAgain(inst)
         )
       })
       const states = await Promise.all(

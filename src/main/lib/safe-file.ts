@@ -7,7 +7,7 @@ const RENAME_DELAY_MS = 100
 const READ_RETRIES = 3
 const READ_DELAY_MS = 50
 
-function isTransientFsError(err: unknown): boolean {
+export function isTransientFsError(err: unknown): boolean {
   const code = (err as NodeJS.ErrnoException)?.code
   return code !== undefined && TRANSIENT_FS_CODES.has(code)
 }

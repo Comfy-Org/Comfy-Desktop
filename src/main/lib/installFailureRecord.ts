@@ -1,6 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import { getAppLogDir } from './appLog'
+import { writeFileSafe } from './safe-file'
 import type { InstallFailure, ProgressStep } from '../../types/ipc'
 
 const FAILURES_DIR = 'install-failures'
@@ -58,9 +59,7 @@ export function saveInstallFailure(
   dir?: string
 ): void {
   try {
-    const file = failureFile(installationId, dir ?? getAppLogDir())
-    fs.mkdirSync(path.dirname(file), { recursive: true })
-    fs.writeFileSync(file, JSON.stringify(failure))
+    writeFileSafe(failureFile(installationId, dir ?? getAppLogDir()), JSON.stringify(failure))
   } catch (err) {
     console.warn('[install] could not save the failed install log', err)
   }
@@ -85,11 +84,7 @@ export function readInstallFailure(installationId: string, dir?: string): Instal
 }
 
 export function hasInstallFailure(installationId: string, dir?: string): boolean {
-  try {
-    return fs.existsSync(failureFile(installationId, dir ?? getAppLogDir()))
-  } catch {
-    return false
-  }
+  return readInstallFailure(installationId, dir) !== null
 }
 
 export function clearInstallFailure(installationId: string, dir?: string): void {

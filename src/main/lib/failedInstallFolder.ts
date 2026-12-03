@@ -1,6 +1,13 @@
 import fs from 'fs'
 import path from 'path'
 import { INSTALL_MARKER_FILE } from './installMarker'
+import { isTransientFsError } from './safe-file'
+
+const RENAME_ATTEMPTS = 6
+const RENAME_DELAY_MS = 250
+const RM_RETRIES = 5
+const RM_RETRY_DELAY_MS = 200
+const SET_ASIDE_TAG = 'failed'
 
 export class FolderNotOwnedError extends Error {
   constructor(readonly installPath: string) {
@@ -21,9 +28,49 @@ export function ownsInstallFolder(installPath: unknown, installationId: string):
   }
 }
 
+function isEmptyFolder(folder: string): boolean {
+  try {
+    return fs.readdirSync(folder).length === 0
+  } catch {
+    return false
+  }
+}
+
 export function setAsidePathFor(installPath: string, now: number): string {
   const resolved = path.resolve(installPath)
-  return path.join(path.dirname(resolved), `${path.basename(resolved)}.failed-${now}`)
+  return path.join(path.dirname(resolved), `${path.basename(resolved)}.${SET_ASIDE_TAG}-${now}`)
+}
+
+export async function findSetAsideFailedInstalls(
+  installPath: unknown,
+  installationId: string
+): Promise<string[]> {
+  if (typeof installPath !== 'string' || !installPath) return []
+  const resolved = path.resolve(installPath)
+  const parent = path.dirname(resolved)
+  const prefix = `${path.basename(resolved)}.${SET_ASIDE_TAG}-`
+  let names: string[]
+  try {
+    names = await fs.promises.readdir(parent)
+  } catch {
+    return []
+  }
+  return names
+    .filter((name) => name.startsWith(prefix) && /^\d+$/.test(name.slice(prefix.length)))
+    .map((name) => path.join(parent, name))
+    .filter((folder) => ownsInstallFolder(folder, installationId))
+}
+
+async function renameWithRetries(from: string, to: string): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await fs.promises.rename(from, to)
+      return
+    } catch (err) {
+      if (!isTransientFsError(err) || attempt >= RENAME_ATTEMPTS) throw err
+      await new Promise((resolve) => setTimeout(resolve, RENAME_DELAY_MS * attempt))
+    }
+  }
 }
 
 export async function setAsideFailedInstall(
@@ -31,18 +78,50 @@ export async function setAsideFailedInstall(
   installationId: string,
   now: () => number = Date.now
 ): Promise<string | null> {
-  if (!fs.existsSync(installPath)) return null
+  if (!fs.existsSync(installPath) || isEmptyFolder(installPath)) return null
   if (!ownsInstallFolder(installPath, installationId)) throw new FolderNotOwnedError(installPath)
   const setAside = setAsidePathFor(installPath, now())
-  await fs.promises.rename(installPath, setAside)
+  await renameWithRetries(installPath, setAside)
   return setAside
 }
 
-export async function restoreFailedInstall(installPath: string, setAside: string): Promise<void> {
-  await fs.promises.rm(installPath, { recursive: true, force: true })
-  await fs.promises.rename(setAside, installPath)
+export async function discardFailedInstall(folder: string): Promise<void> {
+  const options = {
+    recursive: true,
+    force: true,
+    maxRetries: RM_RETRIES,
+    retryDelay: RM_RETRY_DELAY_MS
+  }
+  let entries: string[]
+  try {
+    entries = await fs.promises.readdir(folder)
+  } catch {
+    return
+  }
+  const failures: unknown[] = []
+  for (const entry of entries) {
+    if (entry === INSTALL_MARKER_FILE) continue
+    try {
+      await fs.promises.rm(path.join(folder, entry), options)
+    } catch (err) {
+      failures.push(err)
+    }
+  }
+  if (failures.length > 0) {
+    throw new AggregateError(failures, `could not remove everything in ${folder}`)
+  }
+  await fs.promises.rm(folder, options)
 }
 
-export async function discardFailedInstall(setAside: string): Promise<void> {
-  await fs.promises.rm(setAside, { recursive: true, force: true })
+export async function discardSetAsideFailedInstalls(
+  installPath: unknown,
+  installationId: string
+): Promise<void> {
+  for (const folder of await findSetAsideFailedInstalls(installPath, installationId)) {
+    try {
+      await discardFailedInstall(folder)
+    } catch (err) {
+      console.warn('[install] could not remove a failed install folder', folder, err)
+    }
+  }
 }
