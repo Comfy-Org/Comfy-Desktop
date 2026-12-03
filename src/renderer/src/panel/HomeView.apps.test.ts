@@ -141,9 +141,7 @@ describe('Home carousel tabs', () => {
     ])
     expect(tabs(wrapper).map((tab) => tab.attributes('aria-pressed'))).toEqual(['true', 'false'])
     expect(arc(wrapper)).toEqual(['0:Upscale and restore detail'])
-    expect(wrapper.get('[data-testid="home-featured"]').attributes('aria-label')).toBe(
-      'Templates'
-    )
+    expect(wrapper.get('[data-testid="home-featured"]').attributes('aria-label')).toBe('Templates')
   })
 
   it('names the content under the switch after the picked tab and announces it when the tab changes', async () => {
