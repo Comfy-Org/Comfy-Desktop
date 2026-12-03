@@ -243,6 +243,7 @@ test('a background build update can cancel a hosted Home close @macos @windows',
       const native = new WebContentsPage(application, 'panel.html')
       const panelId = await waitForWebContents(application, 'panel.html')
       await native.waitForVisible('[data-testid="home-view"]')
+      await waitForWebContents(application, url)
       await page.evaluate('window.comfyDesktopHost.panelReady()')
       await expect.poll(() => visiblePanel(application)).toBe(url)
 
