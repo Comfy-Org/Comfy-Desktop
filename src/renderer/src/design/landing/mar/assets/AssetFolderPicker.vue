@@ -78,7 +78,13 @@ function pick(id: string): void {
         <span class="min-w-0 flex-1 truncate">{{ ALL }}</span>
         <Check v-if="model === ''" :size="14" class="shrink-0 text-base-foreground" />
       </DropdownMenuItem>
-      <AssetFolderBranch v-if="!searching" :nodes="tree" :picked="model" @pick="pick" />
+      <AssetFolderBranch
+        v-if="!searching"
+        :nodes="tree"
+        :picked="model"
+        @pick="pick"
+        @open="(id) => (model = id)"
+      />
       <template v-else>
         <DropdownMenuItem
           v-for="f in found"
