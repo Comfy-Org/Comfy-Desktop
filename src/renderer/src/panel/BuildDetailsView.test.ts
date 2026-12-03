@@ -89,8 +89,49 @@ describe('BuildDetailsView', () => {
     const { wrapper } = await mountDetails()
 
     expect(wrapper.get('h1').text()).toBe('Video Lab')
-    expect(wrapper.get('.build-details-meta').text()).toBe('This computer · Standalone · v0.38.0')
+    expect(wrapper.get('.build-details-meta').text()).toBe('This computer · v0.38.0')
     expect(wrapper.find('.build-details-status').exists()).toBe(false)
+  })
+
+  it('names the ComfyUI version a first install is getting, not the bundled one', async () => {
+    const { wrapper } = await mountDetails({
+      ...INSTALL,
+      status: 'installing',
+      version: 'v0.42.1',
+      autoUpdateComfyUI: true,
+      comfyVersionTag: 'v0.46.3'
+    })
+
+    expect(wrapper.get('.build-details-meta').text()).toBe(
+      'This computer · Getting ComfyUI v0.46.3'
+    )
+  })
+
+  it('still names the install type when it is not the usual one', async () => {
+    const { wrapper } = await mountDetails({
+      id: 'a',
+      name: 'Old Desktop',
+      sourceId: 'desktop',
+      sourceLabel: 'Legacy Desktop',
+      sourceCategory: 'local',
+      version: 'v0.30.0'
+    })
+
+    expect(wrapper.get('.build-details-meta').text()).toBe(
+      'This computer · Legacy Desktop · v0.30.0'
+    )
+  })
+
+  it('names Cloud once when where it runs and what it is are both Cloud', async () => {
+    const { wrapper } = await mountDetails({
+      id: 'a',
+      name: 'Comfy Cloud',
+      sourceId: 'cloud',
+      sourceLabel: 'Comfy Cloud',
+      sourceCategory: 'cloud'
+    })
+
+    expect(wrapper.get('.build-details-meta').text()).toBe('Cloud')
   })
 
   it('shows a running build as running', async () => {

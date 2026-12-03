@@ -1,3 +1,6 @@
+import { readPromptId, readWorkflowLayout, SHOW_RUN_FUNCTION } from './workflowLayout'
+import type { WorkflowLayout } from './workflowLayout'
+
 export const MAX_WORKFLOW_BYTES = 1_000_000
 const MAX_NODES = 500
 const BUILD_ID = /^[A-Za-z0-9_-]{1,64}$/
@@ -11,6 +14,8 @@ export interface OpenRequest {
   where: 'local' | 'cloud'
   name: string
   build?: string
+  layout?: WorkflowLayout
+  promptId?: string
 }
 
 export interface EditorWorkflowRequest {
@@ -18,7 +23,6 @@ export interface EditorWorkflowRequest {
   where: 'local' | 'cloud'
   name: string
   build?: string
-  refreshModels?: boolean
 }
 
 export type WorkflowRequest = OpenRequest | EditorWorkflowRequest
@@ -103,7 +107,16 @@ export function readOpenRequest(raw: unknown): OpenRequest | OpenRefusal {
   if (build !== undefined && (where !== 'local' || !isBuildId(build))) return 'unknown-build'
   if (!isApiWorkflow(prompt)) return 'not-a-workflow'
   if (carriesCredentials(prompt)) return 'carries-keys'
-  return { prompt, where, name: workflowName(name), ...(build === undefined ? {} : { build }) }
+  const layout = readWorkflowLayout(raw['layout'])
+  const promptId = readPromptId(raw['promptId'])
+  return {
+    prompt,
+    where,
+    name: workflowName(name),
+    ...(build === undefined ? {} : { build }),
+    ...(layout === null ? {} : { layout }),
+    ...(promptId === null ? {} : { promptId })
+  }
 }
 
 const STALE_PAGE_MARK = '__comfyDesktopStalePage'
@@ -135,38 +148,53 @@ const NAME_NO_WORKFLOW_USES =
   `&&!!workflows.getWorkflowByPath('workflows/'+candidate+'.json')};` +
   `var base=name;for(var copy=2;copy<1000&&inUse(name);copy++)name=base+' ('+copy+')';`
 
-function loadScript(call: string, data: Record<string, unknown>, name: string): string {
+function loadScript(
+  call: string,
+  data: Record<string, unknown>,
+  name: string,
+  view: Record<string, unknown> = {}
+): string {
   return (
-    `(function(dataText,name){` +
+    `(function(dataText,name,viewText){` +
     FIND_COMFY_APP +
     `if(!usable)return false;` +
     NAME_NO_WORKFLOW_USES +
-    `var data=JSON.parse(dataText);` +
+    `var data=JSON.parse(dataText);var view=JSON.parse(viewText);` +
     `return Promise.resolve(${call})` +
     `.then(function(r){return r!==false},function(){return false});` +
-    `})(${JSON.stringify(JSON.stringify(data))},${JSON.stringify(name)})`
+    `})(${JSON.stringify(JSON.stringify(data))},${JSON.stringify(name)},${JSON.stringify(JSON.stringify(view))})`
   )
 }
 
+const LOAD_PROMPT = 'app.loadApiJson(data,name)'
+
+const LOAD_PROMPT_THEN_SHOW_RUN =
+  `Promise.resolve(${LOAD_PROMPT}).then(function(r){if(r===false)return false;` +
+  `try{${SHOW_RUN_FUNCTION}(app,data,view)}catch(e){}return r})`
+
 export function openWorkflowScript(request: OpenRequest): string {
-  return loadScript('app.loadApiJson(data,name)', request.prompt, request.name)
+  const { layout, promptId } = request
+  if (layout === undefined && promptId === undefined) {
+    return loadScript(LOAD_PROMPT, request.prompt, request.name)
+  }
+  return loadScript(LOAD_PROMPT_THEN_SHOW_RUN, request.prompt, request.name, {
+    layout: layout ?? null,
+    promptId: promptId ?? null
+  })
 }
 
 const LOAD_GRAPH = `typeof app.loadGraphData==='function'?app.loadGraphData(data,true,true,name):false`
 
-const REFRESH_MODEL_LISTS =
-  `Promise.resolve(typeof app.refreshComboInNodes==='function'?app.refreshComboInNodes():null)` +
-  `.catch(function(){})`
+export const REFRESH_MODEL_LISTS_SCRIPT =
+  `(function(){${FIND_COMFY_APP}` +
+  `if(!usable||typeof app.refreshComboInNodes!=='function')return false;` +
+  `return Promise.resolve(app.refreshComboInNodes())` +
+  `.then(function(){if(typeof app.refreshMissingModels==='function')` +
+  `return app.refreshMissingModels({silent:true,reloadDefs:false})})` +
+  `.then(function(){return true},function(){return false})})()`
 
-export function openGraphScript(
-  graph: Record<string, unknown>,
-  name: string,
-  { refreshModels = false }: { refreshModels?: boolean } = {}
-): string {
-  const call = refreshModels
-    ? `${REFRESH_MODEL_LISTS}.then(function(){return ${LOAD_GRAPH}})`
-    : LOAD_GRAPH
-  return loadScript(call, graph, name)
+export function openGraphScript(graph: Record<string, unknown>, name: string): string {
+  return loadScript(LOAD_GRAPH, graph, name)
 }
 
 export function isComfyPage(pageUrl: string, comfyUrl: string): boolean {

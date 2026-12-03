@@ -499,11 +499,14 @@ describe('desktopFeatureFlags', () => {
 })
 
 describe('_resolveLaunchMode', () => {
-  it('allows a launch-scoped console override without changing the installation', () => {
-    const installation = { ...installOf('standalone'), launchMode: 'window' }
+  it.each([
+    ['window', 'console'],
+    ['console', 'window']
+  ])('overrides %s with %s for one launch', (configured, override) => {
+    const installation = { ...installOf('standalone'), launchMode: configured }
 
-    expect(_resolveLaunchMode(installation, { launchModeOverride: 'console' })).toBe('console')
-    expect(installation.launchMode).toBe('window')
+    expect(_resolveLaunchMode(installation, { launchModeOverride: override })).toBe(override)
+    expect(installation.launchMode).toBe(configured)
   })
 
   it('uses the persisted mode for unsupported overrides', () => {
@@ -1064,6 +1067,33 @@ describe('buildLaunchArgs user args', () => {
   it('passes --cuda-device with its value through', () => {
     const { args } = build({ userArgs: ['--cuda-device', '1'], schema, betaFlags: [] })
     expect(args.slice(-2)).toEqual(['--cuda-device', '1'])
+  })
+
+  it("passes every user --feature-flag after Desktop's, so the user's value wins", () => {
+    const userArgs = [
+      '--feature-flag',
+      'open_on_cloud_enabled=true',
+      '--feature-flag',
+      'show_signin_button=false'
+    ]
+    const { args } = build({
+      userArgs,
+      schema: {
+        args: [
+          {
+            name: 'feature-flag',
+            flag: '--feature-flag',
+            help: '',
+            type: 'value',
+            category: 'other',
+            hidden: true
+          }
+        ],
+        knownFlags: new Set(['feature-flag', 'list-feature-flags'])
+      },
+      betaFlags: []
+    })
+    expect(args).toEqual([...PREFIX, ...DESKTOP_FLAGS, ...userArgs])
   })
 })
 
@@ -3381,6 +3411,16 @@ describe('Performance Test guardrail', () => {
 
   const other = { sessionId: 'guard-other', name: 'Other Install' }
   const otherPerf = { sessionId: 'performance-test:guard-other', name: 'Other Install' }
+
+  it('refuses to start a performance session while its installation is being updated', async () => {
+    _operationAborts.set('guard-bench', new AbortController())
+    try {
+      expect(await handleLaunch(ctxFor('guard-bench', PERF))).toMatchObject({ ok: false })
+      expect(spawned).toBe(0)
+    } finally {
+      _operationAborts.delete('guard-bench')
+    }
+  })
 
   it('refuses while another installation is running, and names it', async () => {
     runSession('guard-other', 'Other Install')

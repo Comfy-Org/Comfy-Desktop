@@ -9,6 +9,7 @@ import type {
 import { en } from '../lib/i18nMessages'
 import {
   APP_CARDS,
+  BUNDLED_COMFY_TAG,
   HOME_WORKFLOWS,
   SOURCES,
   fieldOptionsFor,
@@ -141,8 +142,10 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
       sourceId,
       sourceLabel: SOURCES.find((source) => source.id === sourceId)?.label ?? sourceId,
       sourceCategory: SOURCES.find((source) => source.id === sourceId)?.category ?? 'local',
-      version: selections.comfyVersion?.value,
-      variant: selections.variant?.value
+      version: BUNDLED_COMFY_TAG,
+      variant: selections.variant?.value,
+      autoUpdateComfyUI: true,
+      ...(selections.comfyVersion?.value ? { comfyVersionTag: selections.comfyVersion.value } : {})
     }),
     getDefaultInstallDir: async () => machine.installRoot,
     detectGPU: async () => machine.gpu,
@@ -229,6 +232,8 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     probeInstallation: async () => [],
     trackInstallation: async () => ({ ok: true }),
     installInstance: async () => {},
+    reinstallBuild: async () => ({ ok: true }),
+    getInstallFailure: async () => null,
     updateInstallation: async (installationId, data) => {
       const target = installations.find((inst) => inst.id === installationId)
       if (target) Object.assign(target, data)
@@ -274,13 +279,15 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     trashAsset: async () => true,
     listHomeWorkflows: async () => HOME_WORKFLOWS,
     listCatalogWorkflows: async () => HOME_WORKFLOWS,
+    savedCatalogWorkflows: async () => null,
     openCatalogWorkflow: async () => true,
     catalogLocalBuildVersions: async () => ({}),
     catalogWorkflowNeeds: async () => null,
     launchCatalogWorkflow: async () => ({ opened: true }),
-    cancelCatalogWorkflowDownload: async () => false,
     listApps: async () => APP_CARDS,
     listHiddenApps: async () => ({ apps: [] }),
+    openHiddenAppDraft: async () => null,
+    openHiddenAppHubPage: async () => true,
     showAppPage: async () => 'ready',
     captureAppPage: async () => null,
     getAppRuns: async () => [],
@@ -307,8 +314,6 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     releaseAttachHostPreview: async () => true,
     getRunningInstances: async () => [],
     getLaunchingInstances: async () => [],
-    getAutoStartReady: async () => null,
-    dismissAutoStartReady: async () => {},
     getStoppingInstances: async () => [],
     getActiveOperations: async () => [],
     getLastCrashError: async () => null,
@@ -462,7 +467,17 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     openBuildsPage: async () => {},
     openSettingsPage: async () => {},
     installBuild: async () => ({ ok: false }),
-    promoteLocalInstance: async () => ({ ok: false }),
+    promoteLocalInstance: async () => ({
+      ok: false,
+      message: 'Not available in the preview.',
+      reason: 'other'
+    }),
+    openAgentApp: async () => false,
+    prepareDeployHandoff: async () => ({
+      ok: false,
+      message: 'Not available in the preview.',
+      reason: 'other'
+    }),
     ...seed.cloud
   }
 
@@ -474,10 +489,9 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
 
     onAppPageStatusChanged: listen('onAppPageStatusChanged'),
     onAppPageClosed: listen('onAppPageClosed'),
-    onAutoStartReadyChanged: listen('onAutoStartReadyChanged'),
     onAppBackToListAsked: listen('onAppBackToListAsked'),
     onAppsListChanged: listen('onAppsListChanged'),
-    onCatalogWorkflowDownload: listen('onCatalogWorkflowDownload'),
+    onCatalogWorkflowsArriving: listen('onCatalogWorkflowsArriving'),
     onOpenDraftApp: listen('onOpenDraftApp'),
     onAppRunsChanged: listen('onAppRunsChanged'),
     onOpenRunningApp: listen('onOpenRunningApp'),

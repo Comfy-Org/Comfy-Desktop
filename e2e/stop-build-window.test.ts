@@ -115,7 +115,7 @@ test('Home Stop closes only the confirmed build window after stopping ComfyUI @m
     expect(await ctx.panel.textOf('.base-alert-message-text')).toBe(
       'This will stop ComfyUI. Any unsaved work will be lost.'
     )
-    expect(await ctx.panel.click(byTestId(TID.baseAlertCancel))).toBe(true)
+    expect(await ctx.panel.click(byTestId(TID.baseAlertCloseIcon))).toBe(true)
     await ctx.panel.waitFor(async () => !(await ctx.panel.isVisible(byTestId(TID.baseAlertAction))))
     expect(await windowState()).toEqual(before)
     expect((await fetch(`http://127.0.0.1:${stoppedPort}/queue`)).ok).toBe(true)

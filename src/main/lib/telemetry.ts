@@ -23,6 +23,7 @@ import {
   rotatePersistedAnonymousDistinctId
 } from './anonymousIdentity'
 import { normalizePostHogUserId } from './opaqueIdentifier'
+import { decideTelemetryVolume, TELEMETRY_SAMPLE_RATE_PROPERTY } from './telemetryVolumePolicy'
 import type { CloudUserTier } from '../../types/ipc'
 import type { SmartAppControlState } from './smartAppControl'
 import { recordIpcInvocation } from './e2eOverrides'
@@ -838,10 +839,16 @@ export function capture(event: string, properties: TelemetryContext = {}): boole
   return captureEvent(event, properties, false)
 }
 
-function captureEvent(event: string, properties: TelemetryContext, forward: boolean): boolean {
-  recordIpcInvocation(`telemetry:${event}`, properties)
+function captureEvent(event: string, context: TelemetryContext, forward: boolean): boolean {
+  recordIpcInvocation(`telemetry:${event}`, context)
   if (!canEmit() || !distinctId) return false
   if (!isAllowedToFire(event)) return false
+  const volume = decideTelemetryVolume(event, installationIdProperty)
+  if (!volume.send) return false
+  const properties =
+    volume.sampleRate === null
+      ? context
+      : { ...context, [TELEMETRY_SAMPLE_RATE_PROPERTY]: volume.sampleRate }
   if (!_checkRateLimit(event)) return false
   if (firebaseWritesQuarantined()) {
     if (
@@ -1231,6 +1238,9 @@ export function forwardToRenderer(event: string, context: TelemetryContext = {})
   }
 }
 
+const FORWARDED_TOKEN_KEYS = ['code', 'outcome'] as const
+const FORWARDED_TOKEN = /^[a-z0-9_]{1,64}$/
+
 export function forwardExceptionToRenderer(context: TelemetryContext = {}, error?: Error): void {
   const allowedKeys = [
     'origin',
@@ -1247,6 +1257,10 @@ export function forwardExceptionToRenderer(context: TelemetryContext = {}, error
   for (const key of allowedKeys) {
     const value = context[key]
     if (!Array.isArray(value)) safeContext[key] = value
+  }
+  for (const key of FORWARDED_TOKEN_KEYS) {
+    const value = context[key]
+    if (typeof value === 'string' && FORWARDED_TOKEN.test(value)) safeContext[key] = value
   }
   const payload = {
     source: String(

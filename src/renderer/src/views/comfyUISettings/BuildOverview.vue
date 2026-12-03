@@ -14,6 +14,7 @@ import SplitButton from '../../components/ui/SplitButton.vue'
 import BaseCopyButton from '../../components/ui/BaseCopyButton.vue'
 import Tooltip from '../../components/ui/Tooltip.vue'
 import { formatRelativeFromMs } from '../../lib/datetime'
+import { getsNewerComfyOnInstall, installTargetTag } from '../../lib/installTarget'
 import { useSessionStore } from '../../stores/sessionStore'
 import type { ActionDef, Installation } from '../../types/ipc'
 import { TID } from '../../../../shared/testIds'
@@ -62,12 +63,17 @@ const switchAction = computed(() =>
 )
 const updateMenuOpen = ref(false)
 
-const comfyVersion = computed(() =>
-  splitVersion(
+const installing = computed(() => installation.status === 'installing')
+const comfyVersion = computed(() => {
+  if (installing.value && getsNewerComfyOnInstall(installation)) {
+    const tag = installTargetTag(installation)
+    return tag ? splitVersion(tag) : { main: t('home.buildGettingLatest'), rest: '' }
+  }
+  return splitVersion(
     model.channels.find((c) => c.value === model.currentChannel)?.installedVersion ??
       model.facts['comfyui-version']?.value
   )
-)
+})
 
 const lastChecked = computed(() => {
   const c = channel.value
@@ -85,9 +91,12 @@ const checkedText = computed(() =>
 )
 
 const switchHeadline = computed(() =>
-  t('channelCards.switchTo', { channel: channel.value?.label ?? '' })
+  installing.value
+    ? t('buildOverview.installing')
+    : t('channelCards.switchTo', { channel: channel.value?.label ?? '' })
 )
 const statusHeadline = computed(() => {
+  if (installing.value) return t('buildOverview.installing')
   if (channel.value?.updateAvailable) {
     return t('buildOverview.available', { version: channel.value.latestVersion ?? '' })
   }
@@ -435,9 +444,6 @@ function openLocation(): void {
             class="truncate text-[22px]/7 font-semibold tracking-[-0.01em] text-foreground tabular-nums"
             >{{ model.facts.python?.value ?? '—' }}</span
           >
-          <span class="truncate text-[12px]/4 text-muted-foreground">{{
-            installation.sourceLabel
-          }}</span>
         </section>
 
         <section

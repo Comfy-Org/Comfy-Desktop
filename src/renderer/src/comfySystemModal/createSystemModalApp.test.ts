@@ -47,6 +47,28 @@ afterEach(() => {
 })
 
 describe('system modal page', () => {
+  it('shows the version change, release notes and snapshot note from the Manage update action', async () => {
+    const { show } = mountModalPage()
+    show({
+      ...CLOSE_WINDOW_SPEC,
+      title: 'Update ComfyUI to v0.45.0?',
+      message: '**0.42.0** → **0.45.0**',
+      hint: 'Studio',
+      note: 'A snapshot will be created.',
+      details: [{ label: 'Release notes', items: ['Supports the new workflow.'] }],
+      confirmLabel: 'Update now'
+    })
+    const modal = page.getByRole('alertdialog', { name: 'Update ComfyUI to v0.45.0?' })
+    await expect.element(modal.getByText('0.45.0', { exact: true })).toBeVisible()
+    await expect.element(modal.getByText('Studio')).toBeVisible()
+    await expect.element(modal.getByText('Release notes')).toBeVisible()
+    await expect.element(modal.getByText('Supports the new workflow.')).toBeVisible()
+    await expect
+      .element(modal.getByTestId('base-alert-note'))
+      .toHaveTextContent('A snapshot will be created.')
+    await expect.element(modal.getByRole('button', { name: 'Update now' })).toBeVisible()
+  })
+
   it('shows the close window confirm, not only the dimmed backdrop', async () => {
     const { bridge, show } = mountModalPage()
 
@@ -54,16 +76,16 @@ describe('system modal page', () => {
     await nextTick()
 
     await expect.element(page.getByRole('alertdialog', { name: 'Close window' })).toBeVisible()
-    await expect.element(page.getByRole('button', { name: 'Cancel' })).toBeVisible()
+    await expect.element(page.getByRole('button', { name: 'Close', exact: true })).toBeVisible()
     expect(bridge.notifyRendered).toHaveBeenCalled()
     expect(bridge.notifyRenderFailed).not.toHaveBeenCalled()
   })
 
-  it('answers cancel when Cancel is pressed and confirm when Close window is pressed', async () => {
+  it('answers cancel when the × is pressed and confirm when Close window is pressed', async () => {
     const { bridge, show } = mountModalPage()
 
     show(CLOSE_WINDOW_SPEC)
-    await page.getByRole('button', { name: 'Cancel' }).click()
+    await page.getByRole('button', { name: 'Close', exact: true }).click()
     show({ ...CLOSE_WINDOW_SPEC, id: 'close-window-2' })
     await page
       .getByRole('alertdialog')

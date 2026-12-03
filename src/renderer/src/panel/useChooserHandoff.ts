@@ -1,5 +1,7 @@
 import { onUnmounted } from 'vue'
 import { useListAction } from '../composables/useListAction'
+import { isRestartingOtherThan } from './home/useBuildMenu'
+import { useProgressStore } from '../stores/progressStore'
 import { useSessionStore } from '../stores/sessionStore'
 import type { Installation, ShowProgressOpts } from '../types/ipc'
 import type { PanelKey } from './usePanelOverlays'
@@ -36,8 +38,17 @@ export interface ChooserHandoffApi {
   ) => Promise<ChooserLaunchOutcome>
 }
 
+async function opensComfyInNewWindow(): Promise<boolean> {
+  try {
+    return (await window.api.getSetting('openComfyInNewWindow')) !== false
+  } catch {
+    return true
+  }
+}
+
 export function useChooserHandoff(opts: ChooserHandoffOpts): ChooserHandoffApi {
   const sessionStore = useSessionStore()
+  const progressStore = useProgressStore()
   const { executeAction: executeChooserAction } = useListAction('chooser', {
     showProgress: opts.showProgress
   })
@@ -98,12 +109,25 @@ export function useChooserHandoff(opts: ChooserHandoffOpts): ChooserHandoffApi {
     try {
       await executeChooserAction(installation, launchAction, {
         ...launchHooks,
-        onGuardsPassed: () => prepareChooserHostHandoff(installation.id)
+        onGuardsPassed: async () => {
+          if (windowHasWorkInProgress(installation.id)) {
+            inPlaceLaunches.delete(installation.id)
+            return
+          }
+          await prepareChooserHostHandoff(installation.id)
+        }
       })
     } finally {
       inPlaceLaunches.delete(installation.id)
     }
     return 'launched'
+  }
+
+  function windowHasWorkInProgress(installationId: string): boolean {
+    return (
+      [...progressStore.operations.values()].some((op) => !op.finished) ||
+      isRestartingOtherThan(installationId)
+    )
   }
 
   function launchesInPlace(installationId: string): boolean {
@@ -119,7 +143,10 @@ export function useChooserHandoff(opts: ChooserHandoffOpts): ChooserHandoffApi {
       () => {
         void opts.switchPanel('new-install', 'chooser_pick')
       },
-      launchOpts
+      {
+        ...launchOpts,
+        inPlace: !windowHasWorkInProgress(installation.id) && !(await opensComfyInNewWindow())
+      }
     )
   }
 

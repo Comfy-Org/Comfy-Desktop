@@ -6,6 +6,7 @@ import DesktopDialogSurface from './DesktopDialogSurface.vue'
 import { linkify, handleModalLinkClick } from '../../lib/modalLinkify'
 import type { ModalDetailGroup } from '../../types/ipc'
 import { SECTION_TITLE_CLASS } from '../../lib/sectionTitle'
+import { MODAL_TITLE_CLASS } from '../../lib/modalTitle'
 
 interface Props {
   open: boolean
@@ -15,7 +16,6 @@ interface Props {
   note?: string
   buttonLabel?: string
   showCancel?: boolean
-  cancelLabel?: string
   tone?: 'primary' | 'danger'
   secondaryLabel?: string
   secondaryTone?: 'primary' | 'danger' | 'default'
@@ -29,7 +29,6 @@ interface Props {
   preventScroll?: boolean
   testIdRoot?: string
   testIdAction?: string
-  testIdCancel?: string
   testIdSecondary?: string
   testIdCloseIcon?: string
 }
@@ -40,7 +39,6 @@ const props = withDefaults(defineProps<Props>(), {
   note: '',
   buttonLabel: undefined,
   showCancel: false,
-  cancelLabel: undefined,
   tone: 'primary',
   secondaryLabel: undefined,
   secondaryTone: 'default',
@@ -54,7 +52,6 @@ const props = withDefaults(defineProps<Props>(), {
   preventScroll: true,
   testIdRoot: undefined,
   testIdAction: undefined,
-  testIdCancel: undefined,
   testIdSecondary: undefined,
   testIdCloseIcon: undefined
 })
@@ -127,7 +124,7 @@ const linkClass =
       <X :size="18" />
     </Button>
     <header class="base-alert-header relative mb-4 max-[860px]:pr-8">
-      <h2 :id="TITLE_ID" class="base-alert-title m-0 text-base leading-[1.3] font-semibold">
+      <h2 :id="TITLE_ID" class="base-alert-title m-0" :class="MODAL_TITLE_CLASS">
         {{ title }}
       </h2>
     </header>
@@ -195,16 +192,6 @@ const linkClass =
       class="base-alert-footer -mx-5 flex flex-wrap justify-end gap-2 border-t border-solid border-neutral-100/8 px-5 pt-4 [&>button]:max-w-60 [&>button]:min-w-24 [&>button]:overflow-hidden [&>button]:text-ellipsis [&>button]:whitespace-nowrap"
     >
       <slot name="footer">
-        <Button
-          v-if="showCancel"
-          type="button"
-          variant="secondary"
-          size="lg"
-          :data-testid="testIdCancel ?? 'base-alert-cancel'"
-          @click="emit('cancel')"
-        >
-          <span class="truncate">{{ cancelLabel ?? $t('common.cancel') }}</span>
-        </Button>
         <Button
           v-if="secondaryLabel"
           type="button"

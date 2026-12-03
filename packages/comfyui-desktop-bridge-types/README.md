@@ -48,6 +48,16 @@ account session, `window.comfyDesktopLocal`, a ComfyUI on this computer,
 `window.comfyDesktopOutputs`, Desktop's output dialog,
 `window.comfyDesktopAssets`, the person's pictures for the page's inputs, and
 `window.comfyDesktopRuns`, where the page says when a run starts and ends.
+`reportRun({ running, runs })` can also list the page's runs, with where each
+runs, its state and its step, for Desktop's run overview. Desktop builds
+before the run overview ignore `runs`.
+A run reported with `canStop: true` gets a Stop button there, and
+`onStopRequested(callback)` tells the page which run to stop. Desktop shows
+the run as stopping until it ends or leaves the list. Once the stop is under
+way, report that run without `canStop`, and once it has ended, with
+`state: 'stopped'`. If it still has `canStop` 5 seconds
+after the press, or gets it back later, Desktop says it did not stop and
+offers Stop again.
 
 ```ts
 import type {
@@ -92,7 +102,20 @@ history.
 Hugging Face into that build's models folder. While the person's first build
 is still installing, `getLocal()` answers `installing`: `localDownload()`
 works already, and `startLocal()` waits for the install, then starts the
-build.
+build. A page can name the run that asks with the model's optional `run` key;
+`cancelLocalDownload(model)` then gives up that run's `localDownload()` of the
+model. Desktop pauses the download, keeping the part already saved, unless
+another run or window still waits for the file.
+
+A build from `localBuilds()` may include an `updateVersion` label from Desktop's
+last update check. When the person chooses to update that build, call
+`updateLocal({ build: id })`. Pass `minVersion` to update only when the installed
+ComfyUI needs a newer version. Desktop asks for confirmation before updating.
+For a running build, Desktop asks the person to let jobs finish and stop the
+build in Manage. When they retry, the confirmation offers to restart it after
+the update. The result has state `done`, `cancelled` or `failed`, with an
+`error` message on failure. Check for the method before offering an update on
+older Desktop versions, and refresh `localBuilds()` afterwards.
 
 `machine()` gives the operating system, and the memory of the graphics card or
 that there is no GPU when Desktop can read it. Desktop waits at most 5 seconds
@@ -108,6 +131,17 @@ its window if needed, and resolves `{ opened: true }` once ComfyUI has loaded
 the workflow, or `{ opened: false, error }` with the reason in words. Both
 members are absent on Desktop builds that predate them, so a page checks for
 them and keeps its file download as the fallback.
+
+The request can also carry `layout` and `promptId`. `layout` is the app
+author's arrangement of the run's nodes, keyed by the prompt's node ids: a spot
+and size for each node, groups with a title and a box, and notes with text and a
+box. After ComfyUI loads the workflow, Desktop moves the named nodes, adds the
+groups and notes, and fits the view. A node the layout does not name stays where
+ComfyUI put it. `promptId` is the id ComfyUI or Comfy Cloud gave the run;
+Desktop reads that run's outputs and shows them on the output nodes. Desktop
+drops a layout that breaks the limits in the type, and a `promptId` that is not
+1 to 64 letters, digits and hyphens, and opens the workflow without it. Desktop
+builds that predate them ignore both.
 
 `track(name, props)` reports what the person does on the page, such as
 `track('click', { target: 'run' })`. Desktop sends it as

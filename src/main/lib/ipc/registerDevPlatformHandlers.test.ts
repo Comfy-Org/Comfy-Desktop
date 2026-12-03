@@ -1,3 +1,4 @@
+import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -42,14 +43,22 @@ const mocks = vi.hoisted(() => ({
   saveSnapshot: vi.fn(),
   loadSnapshot: vi.fn(),
   getSnapshotCount: vi.fn(),
-  buildExportEnvelope: vi.fn(),
+  buildUploadEnvelope: vi.fn(),
+  listInstallModels: vi.fn(),
+  settingsGet: vi.fn((_key: string): unknown => undefined),
   broadcastToRenderer: vi.fn(),
   operationAborts: new Map<string, AbortController>(),
   translate: vi.fn((key: string) => key),
   endViewGrants: vi.fn(),
   allowDesktopWorkspace: vi.fn(),
   creditBalanceAuthChanged: vi.fn(),
-  cloudAuthChanged: vi.fn()
+  cloudAuthChanged: vi.fn(),
+  reconcileCloudViewSession: vi.fn(async () => {}),
+  emitTelemetry: vi.fn()
+}))
+
+vi.mock('../../auth/cloudViewSession', () => ({
+  reconcileCloudViewSession: mocks.reconcileCloudViewSession
 }))
 
 vi.mock('../cloudAuthEvents', () => ({
@@ -132,12 +141,27 @@ vi.mock('./shared', () => ({
     cloud: { category: 'cloud' }
   },
   saveSnapshot: mocks.saveSnapshot,
+  snapshotsDir: (installPath: string) => `${installPath}/.launcher/snapshots`,
   loadSnapshot: mocks.loadSnapshot,
   getSnapshotCount: mocks.getSnapshotCount,
-  buildExportEnvelope: mocks.buildExportEnvelope,
+  buildUploadEnvelope: mocks.buildUploadEnvelope,
   _broadcastToRenderer: mocks.broadcastToRenderer,
   _operationAborts: mocks.operationAborts,
   i18n: { t: mocks.translate }
+}))
+
+vi.mock(import('../telemetry'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  emit: mocks.emitTelemetry
+}))
+
+vi.mock('../installModelList', () => ({
+  listInstallModels: mocks.listInstallModels
+}))
+
+vi.mock('../../settings', () => ({
+  get: mocks.settingsGet,
+  defaults: { modelsDirs: ['/shared/models'] }
 }))
 
 import type { WebContents } from 'electron'
@@ -160,13 +184,46 @@ function handler(channel: string): IpcHandler {
   return call![1] as IpcHandler
 }
 
+function hostedView(destroyed = false) {
+  return { webContents: { isDestroyed: () => destroyed } }
+}
+
 function registerHostWithPanel(key: number, opts: { destroyed?: boolean; none?: boolean } = {}) {
   const send = vi.fn()
   const panelView = opts.none
     ? null
     : { webContents: { isDestroyed: () => opts.destroyed ?? false, send } }
-  comfyWindows.set(key, { panelView } as unknown as ComfyWindowEntry)
+  comfyWindows.set(key, { panelView, comfyView: hostedView() } as unknown as ComfyWindowEntry)
   return send
+}
+
+function panelEvent(key = 1) {
+  const mainFrame = {}
+  const webContents = { isDestroyed: () => false, send: vi.fn(), mainFrame }
+  comfyWindows.set(key, {
+    panelView: { webContents },
+    comfyView: hostedView()
+  } as unknown as ComfyWindowEntry)
+  return { sender: webContents, senderFrame: mainFrame }
+}
+
+function registerHostWithView(key: number, sourceCategory: string | null, destroyed = false) {
+  const comfyView = hostedView(destroyed)
+  comfyWindows.set(key, {
+    panelView: null,
+    comfyView,
+    sourceCategory
+  } as unknown as ComfyWindowEntry)
+  return comfyView.webContents
+}
+
+const SNAPSHOT = {
+  version: 2,
+  createdAt: '2026-08-21T00:00:00.000Z',
+  customNodes: [
+    { id: 'rgthree-comfy', type: 'cnr', dirName: 'rgthree-comfy' },
+    { id: 'comfyui-kjnodes', type: 'cnr', dirName: 'comfyui-kjnodes' }
+  ]
 }
 
 describe('registerDevPlatformHandlers', () => {
@@ -183,9 +240,13 @@ describe('registerDevPlatformHandlers', () => {
       installPath: '/installs/local-1'
     })
     mocks.saveSnapshot.mockResolvedValue('fresh.json')
-    mocks.loadSnapshot.mockResolvedValue({ version: 2, createdAt: '2026-08-21T00:00:00.000Z' })
+    mocks.loadSnapshot.mockResolvedValue(SNAPSHOT)
     mocks.getSnapshotCount.mockResolvedValue(3)
-    mocks.buildExportEnvelope.mockReturnValue({ type: 'comfyui-desktop-2-snapshot' })
+    mocks.listInstallModels.mockResolvedValue({
+      models: [{ folder: 'loras', name: 'sdxl/detail.safetensors', size: 1024 }],
+      truncated: false
+    })
+    mocks.buildUploadEnvelope.mockReturnValue({ type: 'comfyui-desktop-2-snapshot' })
     mocks.listBuilds.mockResolvedValue([])
     mocks.listWorkspaces.mockResolvedValue([
       { id: 'w1', name: 'Personal', type: 'personal', role: 'owner' }
@@ -290,7 +351,7 @@ describe('registerDevPlatformHandlers', () => {
     await handler('comfybuilder:openBuildsPage')({}, 'w1')
 
     expect(mocks.openExternal).toHaveBeenCalledExactlyOnceWith(
-      'https://platform.comfy.org/profile/builds?workspace=w1'
+      'https://platform.comfy.org/profile/builds?workspace=w1&utm_source=comfy_desktop&utm_medium=product&utm_campaign=install_wizard_builds'
     )
   })
 
@@ -298,14 +359,23 @@ describe('registerDevPlatformHandlers', () => {
     await handler('comfybuilder:openBuildsPage')({}, 'w2')
 
     expect(mocks.openExternal).toHaveBeenCalledExactlyOnceWith(
-      'https://platform.comfy.org/profile/builds?workspace=w2'
+      'https://platform.comfy.org/profile/builds?workspace=w2&utm_source=comfy_desktop&utm_medium=product&utm_campaign=install_wizard_builds'
     )
   })
 
   it.each([
-    ['general', 'https://platform.comfy.org/settings/general?workspace=w1'],
-    ['people', 'https://platform.comfy.org/settings/people?workspace=w1'],
-    ['billing', 'https://platform.comfy.org/settings/billing?workspace=w1']
+    [
+      'general',
+      'https://platform.comfy.org/settings/general?workspace=w1&utm_source=comfy_desktop&utm_medium=product&utm_campaign=sidebar_workspace_settings'
+    ],
+    [
+      'people',
+      'https://platform.comfy.org/settings/people?workspace=w1&utm_source=comfy_desktop&utm_medium=product&utm_campaign=sidebar_workspace_settings'
+    ],
+    [
+      'billing',
+      'https://platform.comfy.org/settings/billing?workspace=w1&utm_source=comfy_desktop&utm_medium=product&utm_campaign=sidebar_workspace_settings'
+    ]
   ])('opens the Platform %s settings page for the workspace', async (page, url) => {
     await handler('comfybuilder:openSettingsPage')({}, page, 'w1')
 
@@ -333,6 +403,62 @@ describe('registerDevPlatformHandlers', () => {
       'A workspace is required to open Builds.'
     )
 
+    expect(mocks.openExternal).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['claude', 'claude://code/new?q=Deploy%20my%20build'],
+    ['codex', 'codex://new?prompt=Deploy%20my%20build']
+  ])('opens %s with the prompt Desktop wrote', async (app, url) => {
+    await expect(
+      handler('comfybuilder:openAgentApp')(panelEvent(), app, 'Deploy my build')
+    ).resolves.toBe(true)
+
+    expect(mocks.openExternal).toHaveBeenCalledExactlyOnceWith(url)
+  })
+
+  it.each([
+    ['an app Desktop does not know', 'vscode', 'Deploy my build'],
+    ['an empty prompt', 'claude', ''],
+    ['a prompt that is not text', 'codex', { prompt: 'x' }],
+    ['a prompt too long for a link', 'claude', 'x'.repeat(2_049)],
+    ['a prompt that grows too long once encoded', 'codex', '名'.repeat(300)]
+  ])('opens nothing for %s', async (_label, app, prompt) => {
+    await expect(handler('comfybuilder:openAgentApp')(panelEvent(), app, prompt)).resolves.toBe(
+      false
+    )
+
+    expect(mocks.openExternal).not.toHaveBeenCalled()
+  })
+
+  it('reports an agent app the OS could not open', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    mocks.openExternal.mockRejectedValueOnce(new Error('no handler'))
+
+    await expect(
+      handler('comfybuilder:openAgentApp')(panelEvent(), 'claude', 'Deploy')
+    ).resolves.toBe(false)
+  })
+
+  it('opens nothing when the ask comes from outside a panel', async () => {
+    const stranger = { mainFrame: {} }
+
+    await expect(
+      handler('comfybuilder:openAgentApp')(
+        { sender: stranger, senderFrame: stranger.mainFrame },
+        'claude',
+        'Deploy'
+      )
+    ).resolves.toBe(false)
+    expect(mocks.openExternal).not.toHaveBeenCalled()
+  })
+
+  it('opens nothing when the ask comes from a frame inside the panel', async () => {
+    const { sender } = panelEvent()
+
+    await expect(
+      handler('comfybuilder:openAgentApp')({ sender, senderFrame: {} }, 'claude', 'Deploy')
+    ).resolves.toBe(false)
     expect(mocks.openExternal).not.toHaveBeenCalled()
   })
 
@@ -392,12 +518,24 @@ describe('registerDevPlatformHandlers', () => {
     })
   })
 
+  it('syncs the Cloud sign-in of every hosted view when Desktop signs out, whatever source the view came from', async () => {
+    const cloud = registerHostWithView(1, 'cloud')
+    const remote = registerHostWithView(2, 'remote')
+    const local = registerHostWithView(3, 'local')
+    registerHostWithView(4, 'cloud', true)
+
+    await handler('comfybuilder:signOut')({})
+
+    expect(mocks.reconcileCloudViewSession.mock.calls).toEqual([[cloud], [remote], [local]])
+  })
+
   it('keeps the session and installation running when sign-out is cancelled', async () => {
     const abort = new AbortController()
     const sender = {}
     const parent = { isDestroyed: () => false }
     comfyWindows.set(1, {
       panelView: { webContents: sender },
+      comfyView: hostedView(),
       window: parent
     } as unknown as ComfyWindowEntry)
     mocks.operationAborts.set('install-1', abort)
@@ -426,6 +564,7 @@ describe('registerDevPlatformHandlers', () => {
     const sender = { isDestroyed: () => false, send: vi.fn() }
     comfyWindows.set(1, {
       panelView: { webContents: sender },
+      comfyView: hostedView(),
       window: { isDestroyed: () => false },
       lastTheme: { bg: '#171718', text: '#fff' }
     } as unknown as ComfyWindowEntry)
@@ -450,6 +589,7 @@ describe('registerDevPlatformHandlers', () => {
     const sender = { isDestroyed: () => false, send: vi.fn() }
     comfyWindows.set(1, {
       panelView: { webContents: sender },
+      comfyView: hostedView(),
       window: { isDestroyed: () => false },
       lastTheme: { bg: '#171718', text: '#fff' }
     } as unknown as ComfyWindowEntry)
@@ -619,6 +759,123 @@ describe('registerDevPlatformHandlers', () => {
     expect(win.webContents.send).toHaveBeenCalledExactlyOnceWith('comfybuilder:authChanged', status)
   })
 
+  describe('getting a build ready for an agent', () => {
+    it('takes a fresh snapshot and names it with the personal workspace', async () => {
+      await expect(
+        handler('comfybuilder:prepareDeployHandoff')(panelEvent(), 'local-1')
+      ).resolves.toEqual({
+        ok: true,
+        workspace: { id: 'w1', name: 'Personal' },
+        snapshotPath: path.join('/installs/local-1/.launcher/snapshots', 'fresh.json')
+      })
+
+      expect(mocks.saveSnapshot).toHaveBeenCalledExactlyOnceWith(
+        '/installs/local-1',
+        expect.objectContaining({ id: 'local-1' }),
+        'manual'
+      )
+      expect(mocks.update).toHaveBeenCalledWith('local-1', {
+        lastSnapshot: 'fresh.json',
+        snapshotCount: 3
+      })
+      expect(mocks.switchWorkspace).not.toHaveBeenCalled()
+      expect(mocks.createBuildDraft).not.toHaveBeenCalled()
+    })
+
+    it('names the team workspace the build belongs to, not the one Desktop is on', async () => {
+      mocks.get.mockResolvedValue({
+        id: 'local-1',
+        name: 'Local One',
+        sourceId: 'standalone',
+        workspaceId: 'w2',
+        status: 'installed',
+        installPath: '/installs/local-1'
+      })
+      mocks.listWorkspaces.mockResolvedValue([
+        { id: 'w1', name: 'Personal', type: 'personal', role: 'owner' },
+        { id: 'w2', name: 'Studio Team', type: 'team', role: 'member' }
+      ])
+
+      await expect(
+        handler('comfybuilder:prepareDeployHandoff')(panelEvent(), 'local-1')
+      ).resolves.toMatchObject({ ok: true, workspace: { id: 'w2', name: 'Studio Team' } })
+      expect(mocks.switchWorkspace).not.toHaveBeenCalled()
+    })
+
+    it('holds the build while it takes the snapshot, and lets go after', async () => {
+      let finishSnapshot: (filename: string) => void = () => {}
+      mocks.saveSnapshot.mockReturnValue(
+        new Promise<string>((resolve) => {
+          finishSnapshot = resolve
+        })
+      )
+
+      const preparing = handler('comfybuilder:prepareDeployHandoff')(panelEvent(), 'local-1')
+      expect(mocks.operationAborts.has('local-1')).toBe(true)
+      await expect(
+        handler('comfybuilder:prepareDeployHandoff')(panelEvent(2), 'local-1')
+      ).resolves.toEqual({ ok: false, message: 'chooser.busyActionGatedReason', reason: 'busy' })
+
+      finishSnapshot('fresh.json')
+      await expect(preparing).resolves.toMatchObject({ ok: true })
+      expect(mocks.operationAborts.has('local-1')).toBe(false)
+    })
+
+    it('takes no snapshot when the ask comes from outside a panel', async () => {
+      const stranger = { mainFrame: {} }
+
+      await expect(
+        handler('comfybuilder:prepareDeployHandoff')(
+          { sender: stranger, senderFrame: stranger.mainFrame },
+          'local-1'
+        )
+      ).resolves.toEqual({ ok: false, message: 'Not allowed.', reason: 'not_allowed' })
+      expect(mocks.saveSnapshot).not.toHaveBeenCalled()
+    })
+
+    it('takes no snapshot when signed out', async () => {
+      mocks.status.mockReturnValue({ signedIn: false })
+
+      await expect(
+        handler('comfybuilder:prepareDeployHandoff')(panelEvent(), 'local-1')
+      ).resolves.toEqual({ ok: false, message: 'Not signed in.', reason: 'auth' })
+      expect(mocks.saveSnapshot).not.toHaveBeenCalled()
+    })
+
+    it('takes no snapshot while another action holds the build', async () => {
+      mocks.operationAborts.set('local-1', new AbortController())
+
+      await expect(
+        handler('comfybuilder:prepareDeployHandoff')(panelEvent(), 'local-1')
+      ).resolves.toEqual({ ok: false, message: 'chooser.busyActionGatedReason', reason: 'busy' })
+      expect(mocks.saveSnapshot).not.toHaveBeenCalled()
+    })
+
+    it('gives a snapshot write refused under a folder named Build limit a permissions reason', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const message = "EACCES: permission denied, open '/Users/me/Build limit/s.json'"
+      mocks.saveSnapshot.mockRejectedValue(Object.assign(new Error(message), { code: 'EACCES' }))
+
+      await expect(
+        handler('comfybuilder:prepareDeployHandoff')(panelEvent(), 'local-1')
+      ).resolves.toEqual({ ok: false, message, reason: 'permissions' })
+    })
+
+    it('says why when the snapshot fails', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      mocks.saveSnapshot.mockRejectedValue(new Error('Could not inspect the Python environment.'))
+
+      await expect(
+        handler('comfybuilder:prepareDeployHandoff')(panelEvent(), 'local-1')
+      ).resolves.toEqual({
+        ok: false,
+        message: 'Could not inspect the Python environment.',
+        reason: 'other'
+      })
+      expect(mocks.update).not.toHaveBeenCalled()
+    })
+  })
+
   describe('promotion that moves to another workspace', () => {
     const inW2 = {
       id: 'local-1',
@@ -703,7 +960,8 @@ describe('registerDevPlatformHandlers', () => {
 
       await expect(handler('comfybuilder:promoteLocalInstance')({}, 'local-1')).resolves.toEqual({
         ok: false,
-        message: 'Could not activate the instance workspace.'
+        message: 'Could not activate the instance workspace.',
+        reason: 'workspace'
       })
 
       expect(mocks.allowDesktopWorkspace).not.toHaveBeenCalledWith('w2')
@@ -832,7 +1090,8 @@ describe('registerDevPlatformHandlers', () => {
 
       await expect(promotion).resolves.toEqual({
         ok: false,
-        message: 'Could not activate the instance workspace.'
+        message: 'Could not activate the instance workspace.',
+        reason: 'workspace'
       })
       await expect(grants.tokenFor(otherView, 'B')).resolves.toBeNull()
       await expect(grants.tokenFor(viewV, 'B')).resolves.toBe(
@@ -854,7 +1113,8 @@ describe('registerDevPlatformHandlers', () => {
 
       await expect(handler('comfybuilder:promoteLocalInstance')({}, 'local-1')).resolves.toEqual({
         ok: false,
-        message: 'Could not activate the instance workspace.'
+        message: 'Could not activate the instance workspace.',
+        reason: 'workspace'
       })
 
       expect(mocks.switchWorkspace).not.toHaveBeenCalled()
@@ -881,7 +1141,8 @@ describe('registerDevPlatformHandlers', () => {
 
         await expect(handler('comfybuilder:promoteLocalInstance')({}, 'local-1')).resolves.toEqual({
           ok: false,
-          message: 'The active workspace changed. Try again.'
+          message: 'The active workspace changed. Try again.',
+          reason: 'workspace'
         })
 
         expect(mocks.openExternal).not.toHaveBeenCalled()
@@ -1027,17 +1288,105 @@ describe('registerDevPlatformHandlers', () => {
       lastSnapshot: 'fresh.json',
       snapshotCount: 3
     })
-    expect(mocks.buildExportEnvelope).toHaveBeenCalledWith('Local One', [
+    expect(mocks.listInstallModels).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: 'local-1', installPath: '/installs/local-1' }),
+      ['/shared/models'],
+      expect.any(Function)
+    )
+    expect(mocks.buildUploadEnvelope).toHaveBeenCalledWith(
+      'Local One',
+      [
+        {
+          filename: 'fresh.json',
+          snapshot: SNAPSHOT
+        }
+      ],
       {
-        filename: 'fresh.json',
-        snapshot: { version: 2, createdAt: '2026-08-21T00:00:00.000Z' }
+        models: [{ folder: 'loras', name: 'sdxl/detail.safetensors', size: 1024 }],
+        truncated: false
       }
-    ])
+    )
     expect(mocks.createBuildDraft).toHaveBeenCalledExactlyOnceWith({
       type: 'comfyui-desktop-2-snapshot'
     })
     expect(mocks.openExternal).toHaveBeenCalledExactlyOnceWith(
-      'https://platform.comfy.org/profile/builds/build-1/draft?workspace=w1'
+      'https://platform.comfy.org/profile/builds/build-1/draft?workspace=w1&utm_source=comfy_desktop&utm_medium=product&utm_campaign=promote_to_workspace'
+    )
+  })
+
+  it('reports the draft it made by the build id Platform reports, with counts and no names', async () => {
+    await handler('comfybuilder:promoteLocalInstance')({}, 'local-1')
+
+    expect(mocks.emitTelemetry).toHaveBeenCalledExactlyOnceWith(
+      'comfy.desktop.deploy_to_cloud.draft_created',
+      {
+        distribution_id: 'build-1',
+        custom_node_count: 2,
+        model_count: 1,
+        models_truncated: false
+      }
+    )
+  })
+
+  it('still opens the draft when the snapshot lists no custom nodes', async () => {
+    mocks.loadSnapshot.mockResolvedValue({ version: 2, createdAt: '2026-08-21T00:00:00.000Z' })
+
+    await expect(handler('comfybuilder:promoteLocalInstance')({}, 'local-1')).resolves.toEqual({
+      ok: true
+    })
+
+    expect(mocks.emitTelemetry).toHaveBeenCalledWith(
+      'comfy.desktop.deploy_to_cloud.draft_created',
+      expect.objectContaining({ custom_node_count: 0 })
+    )
+    expect(mocks.openExternal).toHaveBeenCalledOnce()
+  })
+
+  it('still opens the draft when the snapshot file holds no object', async () => {
+    mocks.loadSnapshot.mockResolvedValue(null)
+
+    await expect(handler('comfybuilder:promoteLocalInstance')({}, 'local-1')).resolves.toEqual({
+      ok: true
+    })
+    expect(mocks.openExternal).toHaveBeenCalledOnce()
+  })
+
+  it('reports no draft when the workspace changed while the builder made it', async () => {
+    mocks.createBuildDraft.mockImplementation(async () => {
+      mocks.status.mockReturnValue({ signedIn: true, workspaceId: 'w9', workspaceType: 'team' })
+      return { buildId: 'build-1', workspaceId: 'w1', editUrl: '' }
+    })
+
+    await handler('comfybuilder:promoteLocalInstance')({}, 'local-1')
+
+    expect(mocks.emitTelemetry).not.toHaveBeenCalledWith(
+      'comfy.desktop.deploy_to_cloud.draft_created',
+      expect.anything()
+    )
+  })
+
+  it('reports no draft when the builder refuses one', async () => {
+    mocks.createBuildDraft.mockRejectedValueOnce(new Error('Builder unavailable'))
+
+    await handler('comfybuilder:promoteLocalInstance')({}, 'local-1')
+
+    expect(mocks.emitTelemetry).not.toHaveBeenCalledWith(
+      'comfy.desktop.deploy_to_cloud.draft_created',
+      expect.anything()
+    )
+  })
+
+  it('lists models from the shared folders the user chose', async () => {
+    mocks.settingsGet.mockImplementation((key: string) =>
+      key === 'modelsDirs' ? ['/mnt/library/models'] : undefined
+    )
+
+    await handler('comfybuilder:promoteLocalInstance')({}, 'local-1')
+
+    expect(mocks.listInstallModels).toHaveBeenCalledWith(
+      expect.anything(),
+      ['/mnt/library/models'],
+      expect.any(Function)
     )
   })
 
@@ -1046,7 +1395,7 @@ describe('registerDevPlatformHandlers', () => {
 
     const result = await handler('comfybuilder:promoteLocalInstance')({}, 'local-1')
 
-    expect(result).toEqual({ ok: false, message: 'chooser.busyActionGatedReason' })
+    expect(result).toEqual({ ok: false, message: 'chooser.busyActionGatedReason', reason: 'busy' })
     expect(mocks.saveSnapshot).not.toHaveBeenCalled()
   })
 
@@ -1079,22 +1428,26 @@ describe('registerDevPlatformHandlers', () => {
     await vi.waitFor(() => expect(mocks.saveSnapshot).toHaveBeenCalledOnce())
     const second = await handler('comfybuilder:promoteLocalInstance')({}, 'local-1')
 
-    expect(second).toEqual({ ok: false, message: 'Promotion is already in progress.' })
+    expect(second).toEqual({
+      ok: false,
+      message: 'Promotion is already in progress.',
+      reason: 'busy'
+    })
     finishCapture('fresh.json')
     await expect(first).resolves.toEqual({ ok: true })
     expect(mocks.createBuildDraft).toHaveBeenCalledOnce()
   })
 
   it.each([
-    ['signed out', { signedIn: false }, 'Not signed in.'],
-    ['missing an active workspace', { signedIn: true }, 'No active workspace.']
-  ])('refuses promotion when %s', async (_label, status, message) => {
+    ['signed out', { signedIn: false }, 'Not signed in.', 'auth'],
+    ['missing an active workspace', { signedIn: true }, 'No active workspace.', 'workspace']
+  ])('refuses promotion when %s', async (_label, status, message, reason) => {
     mocks.status.mockReturnValue(status)
     if (status.signedIn && !('workspaceId' in status)) mocks.listWorkspaces.mockResolvedValue([])
 
     const result = await handler('comfybuilder:promoteLocalInstance')({}, 'local-1')
 
-    expect(result).toEqual({ ok: false, message })
+    expect(result).toEqual({ ok: false, message, reason })
     expect(mocks.saveSnapshot).not.toHaveBeenCalled()
     expect(mocks.createBuildDraft).not.toHaveBeenCalled()
   })
@@ -1116,7 +1469,8 @@ describe('registerDevPlatformHandlers', () => {
 
     expect(result).toEqual({
       ok: false,
-      message: 'This instance cannot be promoted to a workspace.'
+      message: 'This instance cannot be promoted to a workspace.',
+      reason: 'not_promotable'
     })
     expect(mocks.saveSnapshot).not.toHaveBeenCalled()
     expect(mocks.createBuildDraft).not.toHaveBeenCalled()
@@ -1151,7 +1505,7 @@ describe('registerDevPlatformHandlers', () => {
     expect(mocks.allowDesktopWorkspace).toHaveBeenCalledExactlyOnceWith('w2')
     expect(mocks.createBuildDraft).toHaveBeenCalledOnce()
     expect(mocks.openExternal).toHaveBeenCalledExactlyOnceWith(
-      'https://platform.comfy.org/profile/builds/build-2/draft?workspace=w2'
+      'https://platform.comfy.org/profile/builds/build-2/draft?workspace=w2&utm_source=comfy_desktop&utm_medium=product&utm_campaign=promote_to_workspace'
     )
   })
 
@@ -1173,7 +1527,8 @@ describe('registerDevPlatformHandlers', () => {
 
     await expect(handler('comfybuilder:promoteLocalInstance')({}, 'local-1')).resolves.toEqual({
       ok: false,
-      message: 'Could not activate the instance workspace.'
+      message: 'Could not activate the instance workspace.',
+      reason: 'workspace'
     })
     expect(mocks.allowDesktopWorkspace).not.toHaveBeenCalled()
   })
@@ -1193,9 +1548,29 @@ describe('registerDevPlatformHandlers', () => {
 
     const result = await handler('comfybuilder:promoteLocalInstance')({}, 'local-1')
 
-    expect(result).toEqual({ ok: false, message: 'The active workspace changed. Try again.' })
+    expect(result).toEqual({
+      ok: false,
+      message: 'The active workspace changed. Try again.',
+      reason: 'workspace'
+    })
     expect(mocks.createBuildDraft).not.toHaveBeenCalled()
     expect(mocks.openExternal).not.toHaveBeenCalled()
+  })
+
+  it('does not upload if the active workspace changes while the models are listed', async () => {
+    mocks.listInstallModels.mockImplementationOnce(async () => {
+      mocks.status.mockReturnValue({ signedIn: true, workspaceId: 'w2', workspaceType: 'team' })
+      return { models: [], truncated: false }
+    })
+
+    const result = await handler('comfybuilder:promoteLocalInstance')({}, 'local-1')
+
+    expect(result).toEqual({
+      ok: false,
+      message: 'The active workspace changed. Try again.',
+      reason: 'workspace'
+    })
+    expect(mocks.createBuildDraft).not.toHaveBeenCalled()
   })
 
   it('does not upload if the instance gains workspace ownership during capture', async () => {
@@ -1210,7 +1585,11 @@ describe('registerDevPlatformHandlers', () => {
 
     const result = await handler('comfybuilder:promoteLocalInstance')({}, 'local-1')
 
-    expect(result).toEqual({ ok: false, message: 'The instance changed. Try again.' })
+    expect(result).toEqual({
+      ok: false,
+      message: 'The instance changed. Try again.',
+      reason: 'instance_changed'
+    })
     expect(mocks.createBuildDraft).not.toHaveBeenCalled()
     expect(mocks.openExternal).not.toHaveBeenCalled()
   })
@@ -1227,7 +1606,11 @@ describe('registerDevPlatformHandlers', () => {
 
     const result = await handler('comfybuilder:promoteLocalInstance')({}, 'local-1')
 
-    expect(result).toEqual({ ok: false, message: 'The active workspace changed. Try again.' })
+    expect(result).toEqual({
+      ok: false,
+      message: 'The active workspace changed. Try again.',
+      reason: 'workspace'
+    })
     expect(mocks.openExternal).not.toHaveBeenCalled()
   })
 
@@ -1246,7 +1629,11 @@ describe('registerDevPlatformHandlers', () => {
 
     const result = await handler('comfybuilder:promoteLocalInstance')({}, 'local-1')
 
-    expect(result).toEqual({ ok: false, message: 'The instance changed. Try again.' })
+    expect(result).toEqual({
+      ok: false,
+      message: 'The instance changed. Try again.',
+      reason: 'instance_changed'
+    })
     expect(mocks.openExternal).not.toHaveBeenCalled()
   })
 
@@ -1262,10 +1649,56 @@ describe('registerDevPlatformHandlers', () => {
 
     expect(result).toEqual({
       ok: false,
-      message: 'Comfy Developer Platform created the draft in a different workspace.'
+      message: 'Comfy Developer Platform created the draft in a different workspace.',
+      reason: 'workspace'
     })
     expect(mocks.openExternal).not.toHaveBeenCalled()
     warn.mockRestore()
+  })
+
+  it.each([
+    [
+      'a snapshot write refused under a folder named Build limit',
+      'saveSnapshot',
+      Object.assign(
+        new Error("EACCES: permission denied, open '/Users/me/Build limit/.launcher/s.json'"),
+        { code: 'EACCES' }
+      ),
+      'permissions'
+    ],
+    [
+      'a full disk under a folder named Build limit',
+      'saveSnapshot',
+      Object.assign(new Error("ENOSPC: no space left, write '/Users/me/Build limit/s.json'"), {
+        code: 'ENOSPC'
+      }),
+      'disk'
+    ],
+    [
+      'a missing file under a folder named workspace',
+      'saveSnapshot',
+      Object.assign(new Error("ENOENT: no such file, open '/Users/me/workspace/s.json'"), {
+        code: 'ENOENT'
+      }),
+      'path'
+    ],
+    [
+      "Builder's build limit refusal",
+      'createBuildDraft',
+      Object.assign(new Error('/v1/builds/from-snapshot failed: HTTP 409'), {
+        name: 'ComfyBuilderApiError',
+        kind: 'server',
+        code: 'BUILD_LIMIT'
+      }),
+      'build_limit'
+    ]
+  ] as const)('gives %s the reason %s', async (_case, step, err, reason) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    mocks[step].mockRejectedValueOnce(err)
+
+    const result = await handler('comfybuilder:promoteLocalInstance')({}, 'local-1')
+
+    expect(result).toEqual({ ok: false, message: err.message, reason })
   })
 
   it('returns a capture error without assigning workspace ownership', async () => {
@@ -1276,7 +1709,8 @@ describe('registerDevPlatformHandlers', () => {
 
     expect(result).toEqual({
       ok: false,
-      message: 'Could not inspect the Python environment.'
+      message: 'Could not inspect the Python environment.',
+      reason: 'other'
     })
     expect(mocks.update).not.toHaveBeenCalled()
     expect(mocks.createBuildDraft).not.toHaveBeenCalled()

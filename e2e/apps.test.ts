@@ -7,13 +7,18 @@ import { expect, test, type ElectronApplication } from '@playwright/test'
 import { launchApp, type AppContext } from './launchApp'
 import { WebContentsPage } from './support/cdpPages'
 import { getShellOpenExternalCalls } from './support/devHooks'
+import { catalogWorkflowsEnabled } from '../src/shared/catalogWorkflows'
 import { claimsOf, FakeCloud, reply, type BearerClaims } from './support/fakeCloud'
 
 const SIDEBAR_APPS = '[data-testid="app-sidebar-apps"]'
 const SIDEBAR_HOME = '[data-testid="app-sidebar-home"]'
 const HOME_VIEW = '[data-testid="home-view"]'
-const HOME_CAROUSEL_TITLES = '[data-testid="home-carousel-name"] > span:first-child'
-const HOME_APP_IN_FRONT = '[data-testid="home-carousel-card"][aria-current="true"]'
+const HOME_WORKFLOWS_ROW = '[data-testid="home-workflows"]'
+const HOME_APPS_ROW = '[data-testid="home-apps"]'
+const HOME_ROW_HEADINGS = `${HOME_WORKFLOWS_ROW} h2, ${HOME_APPS_ROW} h2`
+const HOME_WORKFLOW_TITLES = `${HOME_WORKFLOWS_ROW} [data-testid="home-row-title"]`
+const HOME_APP_TITLES = `${HOME_APPS_ROW} [data-testid="home-row-title"]`
+const HOME_FIRST_APP_CARD = `${HOME_APPS_ROW} [data-testid="home-row-card"]`
 const APPS_GRID = '[data-testid="apps-grid"]'
 const CUTOUT_CARD = '[data-testid="app-card-remove-background"]'
 const DOWN_CARD = '[data-testid="app-card-down-for-now"]'
@@ -251,12 +256,13 @@ test.beforeAll(async () => {
           website_media_types: { [CATALOG_WORKFLOW_FILE]: 'application/json' }
         }
       }
-      reply(res, 200, {
-        items:
-          url.searchParams.get('surface') === 'desktop_starters'
-            ? [featured]
-            : [featured, catalogOnly]
-      })
+      reply(res, 200, { items: [featured, catalogOnly] })
+      return true
+    }
+    if (url.pathname === '/templates/index.json') {
+      reply(res, 200, [
+        { title: 'Image', templates: [{ name: 'featured', title: FEATURED_WORKFLOW_TITLE }] }
+      ])
       return true
     }
     if (url.pathname !== '/api/prompt') return false
@@ -406,18 +412,24 @@ test('An app whose page is down says so, and Try again opens it once the site an
   expect(await new WebContentsPage(ctx.app, DOWN_PAGE).textOf('#title')).toBe('Down For Now page')
 })
 
-test("Home shows the website's apps, and the one in front opens inside Desktop, not in the browser @macos @windows @linux", async () => {
+test("Home shows the website's apps in their own row, and an app opens inside Desktop, not in the browser @macos @windows @linux", async () => {
   expect(await new WebContentsPage(ctx.app, DOWN_PAGE).click('#back')).toBe(true)
   await ctx.panel.waitForVisible(SIDEBAR_HOME)
   expect(await ctx.panel.click(SIDEBAR_HOME)).toBe(true)
   await ctx.panel.waitForVisible(HOME_VIEW)
+  if (catalogWorkflowsEnabled()) {
+    expect(await ctx.panel.allText(HOME_ROW_HEADINGS)).toEqual(['Templates', 'Apps'])
+  } else {
+    expect(await ctx.panel.exists(HOME_WORKFLOWS_ROW)).toBe(false)
+    expect(await ctx.panel.exists('[data-testid="app-sidebar-workflows"]')).toBe(false)
+  }
   await expect
-    .poll(() => ctx.panel.allText(HOME_CAROUSEL_TITLES), LONG_WAIT)
+    .poll(() => ctx.panel.allText(HOME_APP_TITLES), LONG_WAIT)
     .toEqual(['Remove Background', 'Down For Now'])
   await expect.poll(sidebarIsOpenAndStill, LONG_WAIT).toBe(true)
   const openedInBrowserBefore = await getShellOpenExternalCalls(ctx.app)
 
-  expect(await ctx.panel.click(HOME_APP_IN_FRONT)).toBe(true)
+  expect(await ctx.panel.click(HOME_FIRST_APP_CARD)).toBe(true)
 
   await expect
     .poll(async () => (await viewShowing(ctx.app, CUTOUT_PAGE))?.visible ?? false, LONG_WAIT)
@@ -443,6 +455,7 @@ test("Home shows the website's apps, and the one in front opens inside Desktop, 
 })
 
 test('Signed out, See all workflows on Home opens the full catalog, and a workflow logs in and loads into Comfy Cloud @macos @windows @linux', async () => {
+  test.skip(!catalogWorkflowsEnabled(), 'catalog workflows are turned off')
   expect(await cutoutPage().click('#back')).toBe(true)
   await ctx.panel.waitForVisible(SIDEBAR_HOME)
   expect(await ctx.panel.click(SIDEBAR_HOME)).toBe(true)
@@ -457,10 +470,8 @@ test('Signed out, See all workflows on Home opens the full catalog, and a workfl
       LONG_WAIT
     )
     .toBe(false)
-  await ctx.panel.waitForVisible('[data-testid="home-workflows-tab"]')
-  expect(await ctx.panel.click('[data-testid="home-workflows-tab"]')).toBe(true)
   await expect
-    .poll(() => ctx.panel.allText(HOME_CAROUSEL_TITLES), LONG_WAIT)
+    .poll(() => ctx.panel.allText(HOME_WORKFLOW_TITLES), LONG_WAIT)
     .toEqual([FEATURED_WORKFLOW_TITLE])
 
   expect(await ctx.panel.click('[data-testid="home-see-all-workflows"]')).toBe(true)
