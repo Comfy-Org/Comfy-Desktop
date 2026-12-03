@@ -35,6 +35,7 @@ let bootId: string | null = null
 let savedOnly = false
 let started = false
 let scopeBetaEnabled = false
+let campaignRefresh: Promise<void> = Promise.resolve()
 
 export async function initCoreBetaCampaigns(opts: {
   distinctId: string
@@ -101,7 +102,8 @@ export async function setCoreBetaScope(betaEnabled: boolean): Promise<void> {
 
 export async function refreshCoreBetaFlags(): Promise<void> {
   if (bootId === null) return
-  await Promise.all([refreshCoreBetaGrants(), started ? refreshCampaignFlags(bootId) : undefined])
+  if (started) campaignRefresh = refreshCampaignFlags(bootId)
+  await Promise.all([refreshCoreBetaGrants(), campaignRefresh])
 }
 
 async function refreshCampaignFlags(distinctId: string): Promise<void> {
@@ -143,6 +145,7 @@ export async function getCoreBetaCampaigns({
   answers: Map<string, CampaignAnswer>
 }> {
   if (savedOnly) return readSavedCampaigns(betaEnabled)
+  await campaignRefresh
   const read = <T>(flag: OpsFlag<T>): Promise<T> => (live ? flag.getLive() : flag.get())
   const entries = scopeCampaignRegistry(await read(registry), betaEnabled)
   if (bootId !== null) startCampaignFlags(entries, bootId)
@@ -179,4 +182,5 @@ export function _resetForTest(): void {
   savedOnly = false
   started = false
   scopeBetaEnabled = false
+  campaignRefresh = Promise.resolve()
 }

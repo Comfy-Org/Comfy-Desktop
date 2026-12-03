@@ -2047,6 +2047,10 @@ describe('core beta report placement', () => {
             port: 48237
           }
           launchHarness.waitForPort = async () => {}
+          launchHarness.busyPorts = []
+          onTestFinished(() => {
+            launchHarness.busyPorts = null
+          })
         }
         const id = `campaign-beta-off-${String(skip)}`
         onTestFinished(() => {
@@ -5021,6 +5025,9 @@ describe('agent requirements at launch', () => {
     ])('keeps the installed agent on with beta %s, installing nothing', async (label, beta) => {
       launchHarness.betaEnabled = beta
       const id = `agent-no-answer-kept-${label}`
+      onTestFinished(() => {
+        _runningSessions.delete(id)
+      })
       const res = await handleLaunch(ctxFor(id))
 
       expect(res.ok).toBe(true)

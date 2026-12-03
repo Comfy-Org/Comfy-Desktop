@@ -241,6 +241,7 @@ describe('applySettingSet beta enrolment consent', () => {
 
   it.each([
     ['unset beta follows the new consent', undefined, true, true],
+    ['unset beta drops with revoked consent', undefined, false, false],
     ['beta explicitly off stays off', false, true, false]
   ])(
     'sends the effective beta setting when telemetry consent changes: %s',

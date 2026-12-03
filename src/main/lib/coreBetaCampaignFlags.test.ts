@@ -816,6 +816,40 @@ describe('setCoreBetaScope', () => {
     expect(fetchedKeys()).toContain(KEY)
   })
 
+  it('gives a launch that reads during a refresh the refreshed answer, not the previous one', async () => {
+    serve({ desktop_campaigns: value(true, MIXED), [KEY]: value('hold', AGENT) })
+    await initCoreBetaFlags({ distinctId: 'id', ...BETA_ON })
+    let releaseRegistry!: () => void
+    const registryHeld = new Promise<void>((resolve) => (releaseRegistry = resolve))
+    getOpsFlagResult.mockImplementation(async (key: string) => {
+      if (key === 'desktop_campaigns') await registryHeld
+      return everyone[key as keyof typeof everyone] ?? UNREACHABLE
+    })
+
+    const refreshed = refreshCoreBetaFlags()
+    const launchRead = getCoreBetaCampaigns(BETA_ON)
+    releaseRegistry()
+    const [{ answers }] = await Promise.all([launchRead, refreshed])
+
+    expect(answers.get(KEY)).toMatchObject({ enrol: true })
+  })
+
+  it.each([
+    ['with no saved registry', false],
+    ['with a saved registry', true]
+  ])('fetches beta-only campaigns at a beta-on boot %s', async (_label, saved) => {
+    if (saved) {
+      seed('campaign-flags.json', {
+        desktop_campaigns: { value: true, payload: MIXED, fetchedAt: NOW }
+      })
+    }
+    serve(everyone)
+
+    await initCoreBetaFlags({ distinctId: 'id', ...BETA_ON })
+
+    expect(fetchedKeys()).toContain(OTHER)
+  })
+
   it('fetches nothing when the beta setting is unchanged', async () => {
     serve(everyone)
     await initCoreBetaFlags({ distinctId: 'id', ...BETA_OFF })
