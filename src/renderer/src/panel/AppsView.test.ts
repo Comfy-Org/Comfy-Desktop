@@ -1181,6 +1181,27 @@ describe('Explore Workflows', () => {
     wrapper.unmount()
   })
 
+  it('keeps Image tools and Video tools in the Category menu when the catalog marks them as getting started', async () => {
+    window.localStorage.clear()
+    listCatalogWorkflows.mockResolvedValue([
+      { ...UPSCALE_WORKFLOW, collection: { title: 'Image Tools', useCase: true } },
+      {
+        ...VIDEO_WORKFLOW,
+        id: 'video-upscale',
+        collection: { title: 'Video Tools', useCase: true }
+      },
+      PARTNER_WORKFLOW
+    ])
+    const wrapper = await mountWorkflows()
+
+    await openFilter(wrapper, 'category')
+    expect(menuTexts('workflow-browse-')).toEqual(['Image tools', 'Video tools'])
+    await pickOnMenu('workflow-browse-videotools')
+    await closeFilters()
+    expect(cardIds(wrapper)).toEqual(['video-upscale'])
+    wrapper.unmount()
+  })
+
   it('picks several categories, counts them on the Category row, and keeps them for next time', async () => {
     window.localStorage.clear()
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])

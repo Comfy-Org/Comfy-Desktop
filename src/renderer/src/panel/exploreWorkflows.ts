@@ -206,9 +206,7 @@ export function workflowFacets(
 export function browseValueOf(workflow: CatalogWorkflow): string | null {
   const collection = workflow.collection
   if (!collection) return null
-  const shelf = collection.useCase
-    ? undefined
-    : SHELF_BY_COLLECTION.get(collection.title.toLocaleLowerCase())
+  const shelf = SHELF_BY_COLLECTION.get(collection.title.toLocaleLowerCase())
   return shelf ?? `${COLLECTION_PREFIX}${collection.title}`
 }
 
