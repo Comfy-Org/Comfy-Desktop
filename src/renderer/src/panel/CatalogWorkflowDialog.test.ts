@@ -415,6 +415,27 @@ describe('opening a catalog workflow', () => {
     expect(dialog.emitted('close')).toBeUndefined()
   })
 
+  it('remembers the place even when the dialog closes as soon as the launch opens', async () => {
+    window.localStorage.removeItem('comfy.desktop.workflows.lastRunWhere')
+    launchCatalogWorkflow.mockResolvedValueOnce({ opened: true })
+    const dialog = mount(CatalogWorkflowDialog, {
+      props: {
+        workflow: WORKFLOW,
+        installations: [LAB, CLOUD],
+        workspaceId: 'selected-workspace',
+        onClose: () => dialog.unmount()
+      },
+      attachTo: document.body,
+      global: { stubs: { DesktopDialogSurface: { template: '<section><slot /></section>' } } }
+    })
+    await flushPromises()
+
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+
+    expect(window.localStorage.getItem('comfy.desktop.workflows.lastRunWhere')).toBe('local')
+  })
+
   it('does not remember the place when the launch fails', async () => {
     window.localStorage.removeItem('comfy.desktop.workflows.lastRunWhere')
     launchCatalogWorkflow.mockResolvedValueOnce({

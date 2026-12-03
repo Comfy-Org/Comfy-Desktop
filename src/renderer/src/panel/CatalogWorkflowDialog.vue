@@ -79,7 +79,7 @@ const pending = ref(false)
 const error = ref('')
 const aboutOpen = ref(false)
 const needsOpen = ref(false)
-const lastRunWhere = useLocalStorage<string>(LAST_RUN_WHERE_KEY, '')
+const lastRunWhere = useLocalStorage<string>(LAST_RUN_WHERE_KEY, '', { flush: 'sync' })
 
 const tabs = computed(() => [
   { value: 'result' as const, label: t('workflowLaunch.result'), testId: 'workflow-tab-result' },
