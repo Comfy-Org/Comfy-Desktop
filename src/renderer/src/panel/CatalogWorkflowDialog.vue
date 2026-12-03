@@ -1155,7 +1155,6 @@ onMounted(loadBuildDetails)
 
         <footer class="flex flex-col gap-2 px-5 pt-2 pb-4">
           <div data-testid="catalog-workflow-open-in">
-            <h3 :class="CAPTION">{{ t('workflowLaunch.openIn') }}</h3>
             <Menu
               v-if="choices.length > 0"
               v-model:open="pickerOpen"
@@ -1169,7 +1168,7 @@ onMounted(loadBuildDetails)
               <template #trigger>
                 <button
                   type="button"
-                  class="mt-2.5 flex h-[51px] w-full items-center gap-2.5 border-0 pr-5 pl-2 text-left outline-none hover:bg-card-hover focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                  class="flex h-[51px] w-full items-center gap-2.5 border-0 pr-5 pl-2 text-left outline-none hover:bg-card-hover focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                   :class="BOX"
                   :disabled="pending"
                   data-testid="catalog-workflow-target"
@@ -1275,7 +1274,7 @@ onMounted(loadBuildDetails)
             </Menu>
             <p
               v-else
-              class="m-0 mt-2.5 text-xs/5 text-muted-foreground"
+              class="m-0 text-xs/5 text-muted-foreground"
               data-testid="catalog-workflow-no-target"
             >
               {{ t('workflowLaunch.noLocalBuild') }}

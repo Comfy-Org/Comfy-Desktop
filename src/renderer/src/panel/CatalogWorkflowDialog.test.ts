@@ -1465,6 +1465,9 @@ describe('the workflow page', () => {
     const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
 
     const footer = dialog.get('footer')
+    expect(footer.find('h3').exists(), 'the picker needs no Open in title by the buttons').toBe(
+      false
+    )
     const picker = footer.get('[data-testid="catalog-workflow-target"]')
     const action = footer.get('[data-testid="catalog-workflow-action"]')
     expect(
