@@ -1310,6 +1310,46 @@ describe('buildLaunchArgs core beta injection', () => {
     ])
   })
 
+  it.each([
+    [
+      'version',
+      { arg: '--enable-agent', min_core_version: '0.3.60', enrolment: { epoch: 1, epochs: [1] } },
+      NO_CORE_COMMITS,
+      '[core-campaign] --enable-agent (core 0.3.81 >= 0.3.60)\n'
+    ],
+    [
+      'commit',
+      {
+        arg: '--enable-agent',
+        commit_ranges: [['a'.repeat(40), null]],
+        enrolment: { epoch: 1, epochs: [1] }
+      },
+      { head: 'e'.repeat(40), ancestry: new Map([['a'.repeat(40), true]]) },
+      '[core-campaign] --enable-agent (core eeeeeeeeeeee in a granted commit range)\n'
+    ]
+  ])(
+    'records a %s-bound agent campaign grant with beta off as a campaign, not a beta feature',
+    (_kind, grant, coreCommits, record) => {
+      const key = 'desktop_core_beta_agent'
+      const now = Date.now()
+      const built = build({
+        schema: schemaOf('enable-assets', 'enable-agent'),
+        betaEnabled: false,
+        coreCommits,
+        campaign: {
+          registry: [{ key, args: ['--enable-agent'] }],
+          answers: new Map([[key, parseCampaignAnswer('enrol', { grants: [grant] }, now)!]]),
+          records: {},
+          idClass: 'machine_derived',
+          now
+        }
+      })
+      expect(built.args).toContain('--enable-agent')
+      expect(built.beta.logRecords).toContain(record)
+      expect(built.beta.logRecords.join('')).not.toContain('[core-beta]')
+    }
+  )
+
   it('reports the core version the grants were matched against', () => {
     expect(build({ schema: schemaOf('enable-assets') }).beta.coreVersion).toBe('0.3.81')
   })
@@ -4168,17 +4208,24 @@ describe('agent requirements at launch', () => {
       pipHarness.installed = '[]'
     })
 
-    it('installs the overridden version the campaign applied, and reports it', async () => {
-      serveCampaign({ 'comfy-agent': '0.2.3' })
+    it.each([
+      ['on', true],
+      ['off', false]
+    ])(
+      'installs the overridden version the campaign applied with beta %s, and reports it',
+      async (_label, beta) => {
+        launchHarness.betaEnabled = beta
+        serveCampaign({ 'comfy-agent': '0.2.3' })
 
-      await launchAndPrint()
+        await launchAndPrint()
 
-      expect(spawnArgs).toContain('--enable-agent')
-      expect(installed).toEqual([OVERRIDDEN])
-      expect(overrideEvents()).toEqual([
-        expect.objectContaining({ decision: 'applied', pins: 'comfy-agent==0.2.3' })
-      ])
-    })
+        expect(spawnArgs).toContain('--enable-agent')
+        expect(installed).toEqual([OVERRIDDEN])
+        expect(overrideEvents()).toEqual([
+          expect.objectContaining({ decision: 'applied', pins: 'comfy-agent==0.2.3' })
+        ])
+      }
+    )
 
     it("defers to core file on a fresh install, then applies once core's packages are in", async () => {
       serveCampaign({ 'comfy-agent': '0.2.3' })
@@ -4987,8 +5034,10 @@ describe('agent requirements at launch', () => {
         })
       ])
       expect(sent.join('')).toContain('keeping the installed agent comfy-agent==0.1.0rc5')
-      expect(_runningSessions.get(id)?.coreBetaArgs ?? []).toEqual([])
-      expect(peekBetaActivationNotice(id)).toBeNull()
+      const session = _runningSessions.get(id)
+      expect(session, 'the kept launch registers its session').toBeDefined()
+      expect(session!.coreBetaArgs?.map((view) => view.arg)).not.toContain('--enable-agent')
+      expect(peekBetaActivationNotice(id)?.args ?? []).not.toContain('--enable-agent')
     })
 
     it('leaves the agent off on a core whose schema has no --enable-agent', async () => {
