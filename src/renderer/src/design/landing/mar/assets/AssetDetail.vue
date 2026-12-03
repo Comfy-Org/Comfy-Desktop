@@ -50,6 +50,7 @@ import { ratingStyle } from './ratingStyle'
 import StarRating from './StarRating.vue'
 import { viewerOnScreen, viewerShortcut } from './viewerShortcut'
 import { appAssetDetailOnScreen, assetDetailLook } from './assetDetailLook'
+import FileName from '../FileName.vue'
 
 /**
  * One asset, large (Better Asset Management PRD). One view for both
@@ -835,8 +836,8 @@ onBeforeUnmount(() => {
             </div>
             <header class="mad-head">
               <div class="mad-head-text">
-                <h2 class="mad-name" :class="full && 'is-clamped'" :title="asset.name">
-                  {{ asset.name }}
+                <h2 class="mad-name is-file" :title="asset.name">
+                  <FileName :name="asset.name" />
                 </h2>
                 <p v-if="titled" class="mad-sub">
                   <template v-for="(part, i) in metaParts" :key="part"
@@ -2010,6 +2011,15 @@ onBeforeUnmount(() => {
 }
 .mad-name {
   overflow-wrap: anywhere;
+}
+.mad-name.is-file {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: break-word;
+}
+.mad-name {
   font-size: var(--text-heading);
   font-weight: 600;
   line-height: var(--text-heading--line-height);
