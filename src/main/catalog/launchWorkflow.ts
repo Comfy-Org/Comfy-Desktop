@@ -4,7 +4,7 @@ import type { CatalogWorkflowTarget } from '../../types/ipc'
 import { PERSONAL_WORKSPACE_ID } from '../../shared/workspaces'
 import { catalogBuildRefusal, type CatalogBuildRules } from '../apps/catalogBuild'
 import { usableLocalBuilds } from '../apps/localBuild'
-import { openCatalogInComfy, refreshModelListsIn } from '../apps/openInComfy'
+import { openCatalogInComfy, refreshModelListsIn, updateRunGateIn } from '../apps/openInComfy'
 import { isBuildId, workflowNameFromTitle } from '../apps/openRequest'
 import { getCloudSession } from '../devplatform/session'
 import * as installations from '../installations'
@@ -29,6 +29,7 @@ import type { TemplateModelDownload } from '../sources/standalone/templateModels
 import type { InstallationRecord } from '../installations'
 import { fetchEditorGraph } from './editorGraph'
 import { catalogWorkflowInputs, catalogWorkflowModels, knownDownloadBytes } from './workflowNeeds'
+import { endGateDownload, noteGateDownload } from './runGate'
 import { listedWorkflow } from './workflows'
 
 function readTarget(value: unknown): CatalogWorkflowTarget | null {
@@ -59,7 +60,7 @@ function readOptions(value: unknown): { downloadMissing: boolean } {
   return { downloadMissing: (options as { downloadMissing?: unknown }).downloadMissing === true }
 }
 
-type DownloadStart = { failure: string } | { finished: Promise<boolean> }
+type DownloadStart = { failure: string } | { started: true }
 
 function downloadTaskId(id: string, build: string): string {
   return `catalog-workflow:${id}:${build}`
@@ -96,7 +97,7 @@ async function startMissingModels(
   graph: Record<string, unknown>,
   models: TemplateModelDownload[]
 ): Promise<DownloadStart> {
-  if (models.length === 0) return { finished: Promise.resolve(false) }
+  if (models.length === 0) return { started: true }
   const taskId = downloadTaskId(id, build)
   startTemplateDownloadTask(
     taskId,
@@ -106,15 +107,21 @@ async function startMissingModels(
     { sendOutput: () => {}, models, skipInputAssets: true },
     graph
   )
+  const files = models.map(({ filename }) => filename)
   return new Promise((resolveStart) => {
     let started = false
-    let resolveFinished: (downloaded: boolean) => void = () => {}
-    const finished = new Promise<boolean>((resolve) => (resolveFinished = resolve))
     const stop = subscribeTemplateDownload(taskId, (summary) => {
       const transferring = summary.status === 'downloading' && summary.receivedBytes > 0
       if (!started && (transferring || summary.status === 'done')) {
         started = true
-        resolveStart({ finished })
+        resolveStart({ started: true })
+      }
+      if (started && !isTerminal(summary.status)) {
+        const { receivedBytes, totalBytes } = summary
+        updateRunGateIn(
+          build,
+          noteGateDownload(build, taskId, { files, receivedBytes, totalBytes })
+        )
       }
       if (!isTerminal(summary.status)) return
       queueMicrotask(() => {
@@ -122,13 +129,18 @@ async function startMissingModels(
         forgetTemplateDownload(taskId)
       })
       if (!started) resolveStart({ failure: failureOf(summary) })
-      resolveFinished(summary.status === 'done')
+      void endModelDownload(build, taskId, summary.status === 'done')
     })
   })
 }
 
-type MissingFiles =
-  { failure: string } | { inputsDownloaded: boolean; modelsFinished: Promise<boolean> }
+async function endModelDownload(build: string, taskId: string, downloaded: boolean): Promise<void> {
+  if (downloaded) await refreshModelListsIn(build)
+  const gate = endGateDownload(build, taskId, downloaded)
+  if (gate) updateRunGateIn(build, gate)
+}
+
+type MissingFiles = { failure: string } | { inputsDownloaded: boolean }
 
 async function fetchMissingFiles(
   id: string,
@@ -148,7 +160,7 @@ async function fetchMissingFiles(
   if (!isCurrent()) return { failure: t('workflowLaunch.openFailed') }
   const started = await startMissingModels(installation, id, build, graph, models)
   if ('failure' in started) return started
-  return { inputsDownloaded: placed.downloaded, modelsFinished: started.finished }
+  return { inputsDownloaded: placed.downloaded }
 }
 
 interface CatalogLaunch {
@@ -230,15 +242,8 @@ async function openListedWorkflow(
       const files = await fetchMissingFiles(workflow.card.id, target.build, graph, scope.isCurrent)
       if ('failure' in files) return { opened: false, error: files.failure }
       if (!scope.isCurrent()) return { opened: false, error: t('workflowLaunch.openFailed') }
-      const build = target.build
-      if (files.inputsDownloaded) await refreshModelListsIn(build)
-      const opened = await openCatalogInComfy(page, { ...target, graph, name }, scope)
-      if (opened.opened) {
-        void files.modelsFinished.then((downloaded) => {
-          if (downloaded) return refreshModelListsIn(build)
-        })
-      }
-      return opened
+      if (files.inputsDownloaded) await refreshModelListsIn(target.build)
+      return await openCatalogInComfy(page, { ...target, graph, name }, scope)
     }
     if (graph) return await openCatalogInComfy(page, { ...target, graph, name }, scope)
     if (target.where === 'cloud' && workflow.cloudPrompt) {

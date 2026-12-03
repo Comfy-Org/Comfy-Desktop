@@ -272,6 +272,14 @@ export interface ComfyDesktopLocalModel {
    */
   run?: string
 }
+export type ComfyDesktopLocalUpdate =
+  | {
+      state: 'done' | 'cancelled'
+    }
+  | {
+      state: 'failed'
+      error: string
+    }
 export interface ComfyDesktopLocalDownload {
   state: 'done' | 'failed' | 'cancelled'
   error?: string
@@ -313,6 +321,46 @@ export interface ComfyDesktopOpenInComfyRequest {
   where: 'local' | 'cloud'
   name: string
   build?: string
+  /**
+   * Where the app's author placed the prompt's nodes, with the groups and
+   * notes around them. Desktop loads `prompt` as it does without it, then
+   * moves each node the layout names and adds the groups and notes. A layout
+   * that breaks the limits on `ComfyDesktopWorkflowLayout` is dropped and the
+   * prompt opens without it. Desktop builds that predate it ignore it.
+   */
+  layout?: ComfyDesktopWorkflowLayout
+  /**
+   * The `prompt_id` ComfyUI or Comfy Cloud gave this run. Desktop reads the
+   * run's outputs from the same place and shows them on the output nodes.
+   * At most 64 letters, digits and hyphens; Desktop ignores any other value.
+   */
+  promptId?: string
+}
+/**
+ * A layout for an app's prompt, in ComfyUI canvas units. At most 200 KB,
+ * 500 nodes, 50 groups and 50 notes. Coordinates stay within 100000 of 0 and
+ * a width or height is above 0 and at most 20000.
+ */
+export interface ComfyDesktopWorkflowLayout {
+  /** By the prompt's node id: the node's top left corner and, optionally, its width and height. */
+  nodes: Record<
+    string,
+    {
+      pos: [number, number]
+      size?: [number, number]
+    }
+  >
+  /** A group's title (at most 200 characters), box as `[x, y, width, height]` and color as `#rgb` or `#rrggbb`. */
+  groups?: {
+    title: string
+    box: [number, number, number, number]
+    color?: string
+  }[]
+  /** A note's text (at most 5000 characters) and box as `[x, y, width, height]`. */
+  notes?: {
+    text: string
+    box: [number, number, number, number]
+  }[]
 }
 /** Whether the workflow opened, and if not, why in words for the person. */
 export type ComfyDesktopOpenInComfy =
@@ -329,6 +377,8 @@ export interface ComfyDesktopLocalBuild {
   name: string
   /** Its ComfyUI version, such as `0.42.1`, when Desktop knows it. Absent on Desktop builds that predate it. */
   version?: string
+  /** The available update label from Desktop’s cached check for this build, when known. It may name a distribution version or a commit. */
+  updateVersion?: string
   /** True when it is running now. Absent on Desktop builds that predate it. */
   running?: boolean
   /**
@@ -382,6 +432,15 @@ export interface ComfyDesktopHostedLocalBridge {
   getLocal(want?: ComfyDesktopLocalRequirements): Promise<ComfyDesktopLocalComfy>
   /** Starts the ComfyUI if it is stopped, after its install finishes if it is installing, and resolves once it answers, or with the state and `error` if it could not start. */
   startLocal(want?: ComfyDesktopLocalRequirements): Promise<ComfyDesktopLocalComfy>
+  /**
+   * Asks for native confirmation and updates the named build using its configured
+   * source. The build must be stopped. If it is running, Desktop asks the person
+   * to stop it in Manage and offers to restart it when they retry the update.
+   * With a minimum, resolves as done once the installed
+   * ComfyUI satisfies it. Without one, requests the available update.
+   * Absent on Desktop builds that predate it.
+   */
+  updateLocal?(request: { build: string; minVersion?: string }): Promise<ComfyDesktopLocalUpdate>
   /** Rejects when no ComfyUI is running to forward to. */
   localFetch(request: ComfyDesktopLocalRequest): Promise<ComfyDesktopLocalAnswer>
   /** Downloads into the models folder of the build `getLocal` named, running, stopped or still installing, and resolves when the file is there. A build that keeps its models inside its own folder gets them once its install finishes. */

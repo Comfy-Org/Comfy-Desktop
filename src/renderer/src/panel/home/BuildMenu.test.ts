@@ -438,7 +438,9 @@ describe('Build menu', () => {
     await shownMenu()
     document.querySelector<HTMLElement>('[data-testid="build-menu-delete"]')!.click()
 
-    ;(await confirmBox()).querySelector<HTMLElement>('[data-testid="base-alert-cancel"]')!.click()
+    ;(await confirmBox())
+      .querySelector<HTMLElement>('[data-testid="base-alert-close-icon"]')!
+      .click()
     await flushPromises()
 
     expect(host.showProgress).not.toHaveBeenCalled()
@@ -461,11 +463,10 @@ describe('Build menu', () => {
     red[0]!.click()
     const box = await confirmBox()
     const action = box.querySelector<HTMLElement>('[data-testid="base-alert-action"]')!
-    const cancel = box.querySelector<HTMLElement>('[data-testid="base-alert-cancel"]')!
+    const cancel = box.querySelector<HTMLElement>('[data-testid="base-alert-close-icon"]')!
     expect(action.textContent?.trim()).toBe('Uninstall')
     expect(action.classList).toContain('bg-destructive')
-    expect(cancel.classList).not.toContain('bg-destructive')
-    expect(cancel.className).not.toMatch(/text-destructive/)
+    expect(box.querySelector('[data-testid="base-alert-cancel"]')).toBeNull()
 
     cancel.click()
     await flushPromises()
@@ -518,7 +519,7 @@ describe('Build menu', () => {
       await vi.waitFor(() => expect(box.contains(document.activeElement)).toBe(true))
 
       if (answer === 'Cancel') {
-        box.querySelector<HTMLElement>('[data-testid="base-alert-cancel"]')!.focus()
+        box.querySelector<HTMLElement>('[data-testid="base-alert-close-icon"]')!.focus()
         await userEvent.keyboard('{Enter}')
       } else {
         await userEvent.keyboard('{Escape}')

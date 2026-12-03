@@ -19,10 +19,12 @@ import Menu from '@comfyorg/design-system/menu/Menu'
 import MenuItem from '@comfyorg/design-system/menu/MenuItem'
 import MenuRadioItem from '@comfyorg/design-system/menu/MenuRadioItem'
 import Skeleton from '@comfyorg/design-system/skeleton/Skeleton'
+import ComfyCLogo from '../components/icons/ComfyCLogo.vue'
 import DesktopDialogSurface from '../components/ui/DesktopDialogSurface.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import type { LocalBuildVersions } from '../../../shared/catalogWorkflowCompatibility'
 import { productLink } from '../../../shared/productLink'
+import { useDialogs } from '../composables/useDialogs'
 import { useAuthStore } from '../stores/authStore'
 import { useSessionStore } from '../stores/sessionStore'
 import type {
@@ -50,6 +52,7 @@ type Zoom = 'fit' | number
 const ZOOM_OPTIONS: readonly Zoom[] = ['fit', 50, 100, 200]
 const CAPTION = 'm-0 text-[11px]/4 font-medium tracking-[0.08em] text-subtle-foreground uppercase'
 const BOX = 'rounded-[10px] bg-card'
+const COMFY_AUTHOR = /^comfy(ui| org)?$/i
 
 const props = defineProps<{
   workflow: CatalogWorkflow
@@ -80,6 +83,7 @@ const tabs = computed(() => [
   { value: 'graph' as const, label: t('workflowLaunch.graph'), testId: 'workflow-tab-graph' }
 ])
 
+const authorIsComfy = computed(() => COMFY_AUTHOR.test(props.workflow.author?.trim() ?? ''))
 const media = computed(() => props.workflow.media[0] ?? null)
 const fallbackMedia = computed(() =>
   props.workflow.thumbnailUrl
@@ -246,9 +250,25 @@ const note = computed(() => {
   return ''
 })
 
+let needsRequest = 0
+let versionsRequest = 0
+
 async function loadNeeds(): Promise<void> {
+  const request = ++needsRequest
   needs.value = undefined
-  needs.value = await window.api.catalogWorkflowNeeds(props.workflow.id).catch(() => null)
+  const loaded = await window.api.catalogWorkflowNeeds(props.workflow.id).catch(() => null)
+  if (request === needsRequest) needs.value = loaded
+}
+
+async function loadVersions(): Promise<void> {
+  const request = ++versionsRequest
+  const loaded = await window.api.catalogLocalBuildVersions().catch(() => ({}))
+  if (request === versionsRequest) versions.value = loaded
+}
+
+function loadBuildDetails(): void {
+  void loadNeeds()
+  void loadVersions()
 }
 
 async function launch(choice: TargetChoice): Promise<void> {
@@ -310,6 +330,7 @@ watch(
   () => {
     pickedKey.value = null
     error.value = ''
+    loadBuildDetails()
   }
 )
 
@@ -317,19 +338,56 @@ watch(tab, () => {
   zoom.value = 'fit'
 })
 
+const dialogs = useDialogs()
+const CONFIRM_DOWNLOAD_ABOVE_BYTES = 1024 ** 3
+const confirmingDownload = ref(false)
+
+function downloadNeedsConfirm(): boolean {
+  const choice = selected.value
+  if (choice?.where !== 'local' || choice.state !== 'missing') return false
+  return missingBytes.value === null || missingBytes.value > CONFIRM_DOWNLOAD_ABOVE_BYTES
+}
+
+async function confirmDownloadThenRun(): Promise<void> {
+  const choice = selected.value
+  if (choice?.where !== 'local') return
+  const run = action.value.run
+  confirmingDownload.value = true
+  try {
+    const answer = await dialogs.confirm({
+      title:
+        missingBytes.value === null
+          ? t(
+              'workflowLaunch.confirmDownload.titleModels',
+              { count: choice.missing.length },
+              choice.missing.length
+            )
+          : t('workflowLaunch.confirmDownload.title', { size: formatBytes(missingBytes.value) }),
+      message: t(
+        'workflowLaunch.confirmDownload.body',
+        { count: choice.missing.length, name: choice.build.name },
+        choice.missing.length
+      ),
+      confirmLabel: t('workflowLaunch.confirmDownload.confirm')
+    })
+    if (answer === 'primary') run()
+  } finally {
+    confirmingDownload.value = false
+  }
+}
+
 useEventListener(window, 'keydown', (event: KeyboardEvent) => {
   if (event.key !== 'Enter' || event.defaultPrevented || pending.value) return
+  if (confirmingDownload.value) return
   const target = event.target as HTMLElement | null
   if (target?.closest('button, a, input, textarea, [role="menu"], [role="menuitem"]')) return
   if (action.value.disabled) return
   event.preventDefault()
-  action.value.run()
+  if (downloadNeedsConfirm()) void confirmDownloadThenRun()
+  else action.value.run()
 })
 
-onMounted(async () => {
-  void loadNeeds()
-  versions.value = await window.api.catalogLocalBuildVersions().catch(() => ({}))
-})
+onMounted(loadBuildDetails)
 </script>
 
 <template>
@@ -433,8 +491,11 @@ onMounted(async () => {
                   v-if="workflow.author"
                   class="grid size-[18px] shrink-0 place-items-center rounded-full bg-white/10 text-[10px] font-semibold text-foreground uppercase"
                   aria-hidden="true"
-                  >{{ workflow.author.slice(0, 1) }}</span
+                  data-testid="catalog-workflow-author-avatar"
                 >
+                  <ComfyCLogo v-if="authorIsComfy" :size="10" />
+                  <template v-else>{{ workflow.author.slice(0, 1) }}</template>
+                </span>
                 <span v-if="workflow.author" class="truncate">{{ workflow.author }}</span>
                 <span
                   v-if="workflow.author && workflow.generationType"

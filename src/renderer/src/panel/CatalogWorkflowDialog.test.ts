@@ -6,6 +6,7 @@ import { useAuthStore } from '../stores/authStore'
 import { useSessionStore } from '../stores/sessionStore'
 import type { CatalogWorkflow, CatalogWorkflowNeeds, Installation } from '../types/ipc'
 import '../assets/main.css'
+import { useDialogs } from '../composables/useDialogs'
 import CatalogWorkflowDialog from './CatalogWorkflowDialog.vue'
 
 const launchCatalogWorkflow = vi.fn<ElectronApi['launchCatalogWorkflow']>()
@@ -51,6 +52,7 @@ function localBuild(id: string, name: string, lastLaunchedAt: number): Installat
 const LAB = localBuild('lab', 'Video Lab', 3)
 const SANDBOX = localBuild('sandbox', 'Flux Sandbox', 2)
 const OLD = localBuild('old', 'Old', 1)
+const TEAM = localBuild('team', 'Team Studio', 4)
 const CLOUD: Installation = {
   id: 'shared-cloud',
   name: 'Comfy Cloud',
@@ -187,6 +189,44 @@ describe('opening a catalog workflow', () => {
     expect(dialog.emitted('close')).toEqual([[]])
   })
 
+  it('asks before Enter starts a big download, and launches only once confirmed', async () => {
+    const dialogs = useDialogs()
+    const dialog = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+    const pressEnter = () =>
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+
+    pressEnter()
+    await flushPromises()
+    expect(launchCatalogWorkflow).not.toHaveBeenCalled()
+    expect(dialogs.state.kind).toBe('confirm')
+    expect(dialogs.state.confirm.title).toBe('Download 34.0 GB?')
+    pressEnter()
+    dialogs.cancel()
+    await flushPromises()
+    expect(launchCatalogWorkflow).not.toHaveBeenCalled()
+
+    pressEnter()
+    await flushPromises()
+    dialogs.confirmPrimary()
+    await flushPromises()
+    expect(launchCatalogWorkflow).toHaveBeenCalledTimes(1)
+    dialog.unmount()
+  })
+
+  it('starts a big download straight away when the button is clicked', async () => {
+    const dialogs = useDialogs()
+    const dialog = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+
+    expect(dialogs.state.kind).toBe('none')
+    expect(launchCatalogWorkflow).toHaveBeenCalledTimes(1)
+    dialog.unmount()
+  })
+
   it('asks for the missing models and closes as soon as the workflow opens', async () => {
     let finish: (value: { opened: boolean }) => void = () => {}
     launchCatalogWorkflow.mockImplementation(() => new Promise((resolve) => (finish = resolve)))
@@ -270,6 +310,20 @@ describe('opening a catalog workflow', () => {
     expect(dialog.emitted('close')).toBeUndefined()
   })
 
+  it('shows the Comfy logo for workflows by ComfyUI, and an initial for other authors', async () => {
+    const byComfy = await mountDialog([LAB, CLOUD], { ...WORKFLOW, author: 'ComfyUI' })
+    const comfyAvatar = byComfy.get('[data-testid="catalog-workflow-author-avatar"]')
+    expect(comfyAvatar.find('svg').exists()).toBe(true)
+    expect(comfyAvatar.text()).toBe('')
+    byComfy.unmount()
+
+    const byRob = await mountDialog([LAB, CLOUD], { ...WORKFLOW, author: 'Rob' })
+    const robAvatar = byRob.get('[data-testid="catalog-workflow-author-avatar"]')
+    expect(robAvatar.find('svg').exists()).toBe(false)
+    expect(robAvatar.text()).toBe('R')
+    byRob.unmount()
+  })
+
   it('names the close button in the reader’s language', async () => {
     const dialog = await mountDialog([LAB, CLOUD])
 
@@ -316,6 +370,33 @@ describe('opening a catalog workflow', () => {
       'ltx',
       { where: 'cloud' },
       'selected-workspace',
+      { downloadMissing: false }
+    )
+  })
+
+  it('offers the builds of the workspace another window switches to, never the old workspace’s late answer', async () => {
+    let answerOldWorkspace: (versions: Record<string, string | null>) => void = () => {}
+    catalogLocalBuildVersions
+      .mockReturnValueOnce(new Promise((resolve) => (answerOldWorkspace = resolve)))
+      .mockResolvedValueOnce({ team: '0.17.0' })
+    const teamNeeds = { ...NEEDS, missingByBuild: { team: [] }, missingInputsByBuild: { team: [] } }
+    catalogWorkflowNeeds.mockResolvedValueOnce(NEEDS).mockResolvedValueOnce(teamNeeds)
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    await dialog.setProps({ workspaceId: 'team-workspace', installations: [TEAM, CLOUD] })
+    answerOldWorkspace({ lab: '0.16.0' })
+    await flushPromises()
+
+    expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Team Studio')
+    expect(dialog.get('[data-testid="catalog-workflow-target-status"]').text()).toBe(
+      'Stopped · every file here'
+    )
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+    expect(launchCatalogWorkflow).toHaveBeenCalledWith(
+      'ltx',
+      { where: 'local', build: 'team' },
+      'team-workspace',
       { downloadMissing: false }
     )
   })

@@ -1,5 +1,5 @@
 import { useDetailActionPreflight } from './useDetailActionPreflight'
-import { currentChannelValue, findActionById } from '../lib/findAction'
+import { currentChannelValue, findActionById } from '../../../shared/findAction'
 import type { ActionDef, Installation, ShowProgressOpts } from '../types/ipc'
 
 export const QUICK_UPDATE_ACTION_ID = 'update-comfyui'

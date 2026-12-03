@@ -436,6 +436,7 @@ function installMockApi(initial?: {
     listHomeWorkflows: vi.fn(async () => []),
     listCatalogWorkflows: vi.fn(async () => []),
     savedCatalogWorkflows: vi.fn(async () => null),
+    onCatalogWorkflowsArriving: vi.fn(() => () => {}),
     openCatalogWorkflow: vi.fn(async () => true),
     listApps: vi.fn(async () => []),
     listHiddenApps: vi.fn(async () => ({ apps: [] })),
@@ -1339,7 +1340,7 @@ describe('PanelApp', () => {
     expect(wrapper.get('[data-testid="app-sidebar-home"]').attributes('aria-current')).toBe('page')
     expect(wrapper.find('[data-testid="app-sidebar-workflows"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="workflows-view"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="home-workflows-tab"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="home-workflows"]').exists()).toBe(false)
     expect(window.api.listHomeWorkflows).not.toHaveBeenCalled()
   })
 
@@ -1767,7 +1768,7 @@ describe('PanelApp', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="workflows-view"]').isVisible()).toBe(true)
-    expect(wrapper.get('h1').text()).toBe('Workflows')
+    expect(wrapper.get('h1').text()).toBe('Templates')
     expect(current()).toEqual(['app-sidebar-workflows'])
     expect(window.api.navigatePanel).toHaveBeenLastCalledWith('workflows')
 
@@ -1785,7 +1786,6 @@ describe('PanelApp', () => {
     const wrapper = mountPanel()
     await flushPromises()
 
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
     await wrapper.get('[data-testid="home-see-all-apps"]').trigger('click')
     await flushPromises()
 
@@ -1902,10 +1902,10 @@ describe('PanelApp', () => {
       'Upscale 4x is still making something. 3 other apps are already running, so switching stops it.'
     )
     expect(dialogButton('base-alert-action')!.textContent?.trim()).toBe('Switch')
-    expect(dialogButton('base-alert-cancel')!.textContent?.trim()).toBe('Stay')
+    expect(dialogButton('base-alert-cancel')).toBeNull()
     expect(wrapper.get('[data-testid="app-page-host"]').attributes('aria-label')).toBe('Upscale 4x')
 
-    dialogButton('base-alert-cancel')!.click()
+    dialogButton('base-alert-close-icon')!.click()
     await vi.waitFor(() => expect(dialogButton('base-alert-action')).toBeNull())
     expect(wrapper.get('[data-testid="app-page-host"]').attributes('aria-label')).toBe('Upscale 4x')
 
@@ -1939,18 +1939,17 @@ describe('PanelApp', () => {
     await wrapper.get('[data-testid="app-sidebar-apps"]').trigger('click')
     await flushPromises()
     await wrapper.get('[data-testid="app-card-cutout"]').trigger('click')
-    await vi.waitFor(() => expect(dialogButton('base-alert-cancel')).not.toBeNull())
+    await vi.waitFor(() => expect(dialogButton('base-alert-close-icon')).not.toBeNull())
     expect(window.api.appSwitchStopsRun).toHaveBeenLastCalledWith('cutout')
-    dialogButton('base-alert-cancel')!.click()
+    dialogButton('base-alert-close-icon')!.click()
     await flushPromises()
     expect(wrapper.find('[data-testid="app-page-host"]').exists()).toBe(false)
 
     await wrapper.get('[data-testid="app-sidebar-home"]').trigger('click')
     await flushPromises()
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
-    await wrapper.get('[data-testid="home-carousel-card"][aria-current="true"]').trigger('click')
-    await vi.waitFor(() => expect(dialogButton('base-alert-cancel')).not.toBeNull())
-    dialogButton('base-alert-cancel')!.click()
+    await wrapper.get('[data-testid="home-apps"] [data-testid="home-row-card"]').trigger('click')
+    await vi.waitFor(() => expect(dialogButton('base-alert-close-icon')).not.toBeNull())
+    dialogButton('base-alert-close-icon')!.click()
     await flushPromises()
     expect(wrapper.find('[data-testid="app-page-host"]').exists()).toBe(false)
   })
@@ -1998,9 +1997,9 @@ describe('PanelApp', () => {
       document.querySelector<HTMLElement>(`[data-testid="${testId}"]`)
 
     mockState.openRunningAppCallbacks.forEach((cb) => cb('cutout'))
-    await vi.waitFor(() => expect(dialogButton('base-alert-cancel')).not.toBeNull())
+    await vi.waitFor(() => expect(dialogButton('base-alert-close-icon')).not.toBeNull())
     expect(wrapper.find('.panel-comfy-lifecycle').exists()).toBe(true)
-    dialogButton('base-alert-cancel')!.click()
+    dialogButton('base-alert-close-icon')!.click()
     await flushPromises()
 
     expect(wrapper.find('.panel-comfy-lifecycle').exists()).toBe(true)
@@ -2050,13 +2049,17 @@ describe('PanelApp', () => {
     )
   })
 
+  const NO_STAFF_APP_TAGS = { makes: [], industries: [], runsOn: [], paid: false }
+
   const RELIGHT_STAFF_APP = {
     id: 'relight',
     title: 'Relight',
     description: 'Change the light in a photo.',
     covers: [],
     reasons: ['off' as const],
-    page: 'live' as const
+    page: 'live' as const,
+    stage: 'staging' as const,
+    tags: NO_STAFF_APP_TAGS
   }
 
   function tellPanelTheAppsListChanged(): void {
@@ -2277,10 +2280,8 @@ describe('PanelApp', () => {
     const wrapper = await openTheRelightDraftFromDevelopment()
     await wrapper.get('[data-testid="app-sidebar-home"]').trigger('click')
     await flushPromises()
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
-    await flushPromises()
 
-    await wrapper.get('[data-testid="home-carousel-card"][aria-current="true"]').trigger('click')
+    await wrapper.get('[data-testid="home-apps"] [data-testid="home-row-card"]').trigger('click')
     await vi.waitFor(() =>
       expect(wrapper.get('[data-testid="app-page-host"]').attributes('aria-label')).toBe('Relight')
     )
@@ -2463,6 +2464,8 @@ describe('PanelApp', () => {
           covers: [],
           reasons: ['off' as const],
           page: 'missing' as const,
+          stage: 'test' as const,
+          tags: NO_STAFF_APP_TAGS,
           opens: 'draft' as const
         }
       ]
@@ -2522,6 +2525,8 @@ describe('PanelApp', () => {
     covers: [],
     reasons: ['off' as const],
     page: 'missing' as const,
+    stage: 'test' as const,
+    tags: NO_STAFF_APP_TAGS,
     opens: 'draft' as const
   }
 
@@ -2692,6 +2697,39 @@ describe('PanelApp', () => {
     )
   })
 
+  it('goes back to Development, not Apps, from an app on the Apps tab opened from Development after a visit to Apps', async () => {
+    vi.mocked(window.api.listApps).mockResolvedValue([
+      { id: 'relight', title: 'Relight', description: 'Change the light in a photo.', covers: [] }
+    ])
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    vi.mocked(window.api.listHiddenApps).mockResolvedValue({
+      apps: [{ ...RELIGHT_STAFF_APP, reasons: [], stage: 'production' as const }]
+    })
+    const wrapper = mountPanel()
+    await flushPromises()
+    await wrapper.get('[data-testid="app-sidebar-apps"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="app-card-relight"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="app-sidebar-staff-apps"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="staff-app-card-relight"]').trigger('click')
+    await vi.waitFor(() =>
+      expect(wrapper.find('[data-testid="app-page-host"]').exists()).toBe(true)
+    )
+    await flushPromises()
+    expect(wrapper.get('[data-testid="app-sidebar-staff-apps"]').attributes('aria-current')).toBe(
+      'page'
+    )
+
+    await goBackToAllAppsFromThePage()
+
+    expect(wrapper.find('[data-testid="staff-apps-view"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="apps-view"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="app-sidebar-staff-apps"]').attributes('aria-current')).toBe(
+      'page'
+    )
+  })
+
   it('still goes back to the Apps list from an app opened on Apps while staff see Development', async () => {
     vi.mocked(window.api.listApps).mockResolvedValue([
       { id: 'upscale', title: 'Upscale 4x', description: 'Enlarge a picture.', covers: [] }
@@ -2792,7 +2830,9 @@ describe('PanelApp', () => {
           description: '',
           covers: [],
           reasons: ['off'],
-          page: 'live' as const
+          page: 'live' as const,
+          stage: 'staging' as const,
+          tags: NO_STAFF_APP_TAGS
         }
       ]
     })
@@ -2818,7 +2858,9 @@ describe('PanelApp', () => {
           description: '',
           covers: [],
           reasons: ['draft'],
-          page: 'missing' as const
+          page: 'missing' as const,
+          stage: 'off' as const,
+          tags: NO_STAFF_APP_TAGS
         }
       ]
     })
@@ -2910,14 +2952,13 @@ describe('PanelApp', () => {
     ])
     const wrapper = mountPanel()
     await flushPromises()
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
     expect(
       wrapper
-        .findAll('[data-testid="home-carousel-name"]')
-        .map((name) => name.text().replace('Enlarge a picture.', ''))
+        .findAll('[data-testid="home-apps"] [data-testid="home-row-title"]')
+        .map((title) => title.text())
     ).toEqual(['Upscale 4x', 'Remove Background'])
 
-    await wrapper.get('[data-testid="home-carousel-card"][aria-current="true"]').trigger('click')
+    await wrapper.get('[data-testid="home-apps"] [data-testid="home-row-card"]').trigger('click')
     await flushPromises()
 
     expect(wrapper.find('[data-testid="home-view"]').exists()).toBe(false)
@@ -2932,8 +2973,7 @@ describe('PanelApp', () => {
     ])
     const wrapper = mountPanel()
     await flushPromises()
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
-    await wrapper.get('[data-testid="home-carousel-card"][aria-current="true"]').trigger('click')
+    await wrapper.get('[data-testid="home-apps"] [data-testid="home-row-card"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="app-page-host"]').exists()).toBe(true)
 
@@ -2959,8 +2999,7 @@ describe('PanelApp', () => {
     ])
     const wrapper = mountPanel()
     await flushPromises()
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
-    await wrapper.get('[data-testid="home-carousel-card"][aria-current="true"]').trigger('click')
+    await wrapper.get('[data-testid="home-apps"] [data-testid="home-row-card"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="app-page-host"]').exists()).toBe(true)
     const appPageWentBackToAllApps = vi.mocked(window.api.onAppPageClosed).mock.calls.at(-1)![0]
@@ -2987,8 +3026,7 @@ describe('PanelApp', () => {
     ])
     const wrapper = mountPanel()
     await flushPromises()
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
-    await wrapper.get('[data-testid="home-carousel-card"][aria-current="true"]').trigger('click')
+    await wrapper.get('[data-testid="home-apps"] [data-testid="home-row-card"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="app-page-host"]').exists()).toBe(true)
 
@@ -3094,7 +3132,6 @@ describe('PanelApp', () => {
     await flushPromises()
     const events = captureTelemetry()
 
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
     await wrapper.get('[data-testid="home-see-all-apps"]').trigger('click')
     await flushPromises()
 
@@ -3131,7 +3168,9 @@ describe('PanelApp', () => {
     const wrapper = mountPanel()
     await flushPromises()
 
-    await wrapper.get('[data-testid="home-carousel-card"][aria-current="true"]').trigger('click')
+    await wrapper
+      .get('[data-testid="home-workflows"] [data-testid="home-row-card"]')
+      .trigger('click')
     expect(wrapper.get('[data-testid="workflow-dialog"]').text()).toBe(workflow.title)
     wrapper.findComponent({ name: 'CatalogWorkflowDialog' }).vm.$emit('close')
     await flushPromises()
@@ -5334,7 +5373,7 @@ describe('PanelApp', () => {
       expect(document.body.textContent).toContain('Close anyway?')
       expect(document.body.textContent).toContain('Remove Background is still making something.')
       expect(dialogButton('base-alert-action')!.textContent?.trim()).toBe('Close')
-      dialogButton('base-alert-cancel')!.click()
+      dialogButton('base-alert-close-icon')!.click()
       await flushPromises()
 
       expect(window.api.respondCloseRequest).toHaveBeenCalledWith({

@@ -1,5 +1,6 @@
 import type { FirstUseMode } from '../shared/firstUseMode'
 import type { GpuTier } from '../shared/gpuTier'
+import type { AppTags } from '../shared/appTags'
 import type { NewWindowDashboardPage } from '../shared/dashboardPages'
 export type { FirstUseMode }
 import type { PlatformSettingsPage } from '../main/devplatform/config'
@@ -198,9 +199,13 @@ export type HiddenAppPage = 'live' | 'missing' | 'unchecked'
 
 export type HiddenAppOpening = 'draft' | 'hub'
 
+export type HiddenAppStage = 'test' | 'staging' | 'production' | 'off'
+
 export interface HiddenAppCard extends AppCard {
   reasons: HiddenAppReason[]
   page: HiddenAppPage
+  stage: HiddenAppStage
+  tags: AppTags
   opens?: HiddenAppOpening
 }
 
@@ -283,6 +288,13 @@ export interface CatalogWorkflowMedia {
 
 export type CatalogWorkflowLicense = 'open-source' | 'partner'
 
+export type CatalogWorkflowMakes = 'picture' | 'video' | 'sound' | '3d' | 'text'
+
+export interface CatalogWorkflowCollection {
+  title: string
+  useCase: boolean
+}
+
 export interface CatalogWorkflow {
   id: string
   title: string
@@ -302,6 +314,11 @@ export interface CatalogWorkflow {
   publishedAt: string | null
   media: CatalogWorkflowMedia[]
   tutorialUrl: string | null
+  badges?: AppBadge[]
+  makes?: CatalogWorkflowMakes
+  downloadBytes?: number
+  curatorRank?: number
+  collection?: CatalogWorkflowCollection
 }
 
 export interface CatalogWorkflowModel {
@@ -587,6 +604,21 @@ export interface PromptDef {
 export interface ModalDetailGroup {
   label: string
   items: string[]
+}
+
+export interface SystemModalSpec {
+  id: string
+  title: string
+  message: string
+  hint?: string
+  note?: string
+  details?: ModalDetailGroup[]
+  confirmLabel: string
+  cancelLabel: string
+  confirmStyle?: 'primary' | 'danger'
+  secondaryLabel?: string
+  secondaryStyle?: 'primary' | 'danger' | 'default'
+  theme: { bg: string; text: string }
 }
 
 export interface ListAction {
@@ -1425,6 +1457,7 @@ export interface ElectronApi {
   listHomeWorkflows(): Promise<CatalogWorkflow[]>
   listCatalogWorkflows(): Promise<CatalogWorkflow[]>
   savedCatalogWorkflows(): Promise<CatalogWorkflow[] | null>
+  onCatalogWorkflowsArriving(callback: (cards: CatalogWorkflow[]) => void): () => void
   openCatalogWorkflow(id: string): Promise<boolean>
   catalogLocalBuildVersions(): Promise<Record<string, string | null>>
   catalogWorkflowNeeds(id: string): Promise<CatalogWorkflowNeeds | null>

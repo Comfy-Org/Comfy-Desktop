@@ -480,6 +480,7 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     onAppPageClosed: listen('onAppPageClosed'),
     onAppBackToListAsked: listen('onAppBackToListAsked'),
     onAppsListChanged: listen('onAppsListChanged'),
+    onCatalogWorkflowsArriving: listen('onCatalogWorkflowsArriving'),
     onOpenDraftApp: listen('onOpenDraftApp'),
     onAppRunsChanged: listen('onAppRunsChanged'),
     onOpenRunningApp: listen('onOpenRunningApp'),
