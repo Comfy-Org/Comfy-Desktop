@@ -255,18 +255,21 @@ describe('New build next to All builds', () => {
 })
 
 const QUIET_CONTROLS = [
-  ['the Builds title', 'home-all-builds', 'Builds', null],
-  ['the +', 'home-new-build-button', 'New build', null],
-  ['See all workflows', 'home-see-all-workflows', 'See all workflows', null],
-  ['See all apps', 'home-see-all-apps', 'See all apps', 'home-apps-tab']
+  ['the Builds title', 'home-all-builds', 'Builds'],
+  ['the +', 'home-new-build-button', 'New build']
 ] as const
 
-async function quietControl(testId: string, tabTestId: string | null): Promise<HTMLElement> {
-  if (tabTestId) {
-    host.querySelector<HTMLElement>(`[data-testid="${tabTestId}"]`)!.click()
-    await flushPromises()
-  }
+function quietControl(testId: string): HTMLElement {
   return host.querySelector<HTMLElement>(`[data-testid="${testId}"]`)!
+}
+
+function colorOf(className: string): string {
+  const probe = document.createElement('span')
+  probe.className = className
+  host.appendChild(probe)
+  const color = getComputedStyle(probe).color
+  probe.remove()
+  return color
 }
 
 function hoverFillClasses(el: HTMLElement): string[] {
@@ -275,12 +278,37 @@ function hoverFillClasses(el: HTMLElement): string[] {
   )
 }
 
+describe('Home row See all links', () => {
+  it.each([
+    ['home-see-all-workflows', 'See all workflows'],
+    ['home-see-all-apps', 'See all apps']
+  ] as const)(
+    '%s reads See all, is named for its list, and goes from the subtle to the muted text color on hover with no fill',
+    async (testId, name) => {
+      const wrapper = await homeAt(NORMAL_WINDOW_PAGE_WIDTH, FULL_ROW)
+      const link = quietControl(testId)
+
+      expect(link.textContent?.trim()).toBe('See all')
+      expect(browserPage.getByRole('button', { name, exact: true }).element()).toBe(link)
+      expect(hoverFillClasses(link), 'hover fill classes').toEqual([])
+      expect(getComputedStyle(link).color).toBe(colorOf('text-subtle-foreground'))
+
+      await userEvent.hover(link)
+
+      await expect.poll(() => getComputedStyle(link).color).toBe(colorOf('text-muted-foreground'))
+      expect(getComputedStyle(link).backgroundColor).toBe('rgba(0, 0, 0, 0)')
+      await userEvent.unhover(link)
+      wrapper.unmount()
+    }
+  )
+})
+
 describe('Home section links brighten on hover without a fill', () => {
   it.each(QUIET_CONTROLS)(
     '%s keeps its button role and name and has no hover fill class',
-    async (_control, testId, name, tabTestId) => {
+    async (_control, testId, name) => {
       const wrapper = await homeAt(NORMAL_WINDOW_PAGE_WIDTH, FULL_ROW)
-      const control = await quietControl(testId, tabTestId)
+      const control = quietControl(testId)
 
       expect(hoverFillClasses(control), 'hover fill classes').toEqual([])
       expect(control.classList.contains('hover:bg-transparent')).toBe(true)
@@ -291,9 +319,9 @@ describe('Home section links brighten on hover without a fill', () => {
 
   it.each(QUIET_CONTROLS)(
     '%s shows no background and turns the foreground color on hover',
-    async (_control, testId, _name, tabTestId) => {
+    async (_control, testId) => {
       const wrapper = await homeAt(NORMAL_WINDOW_PAGE_WIDTH, FULL_ROW)
-      const control = await quietControl(testId, tabTestId)
+      const control = quietControl(testId)
       const probe = document.createElement('span')
       probe.className = 'text-foreground'
       host.appendChild(probe)
