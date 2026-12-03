@@ -456,7 +456,7 @@ describe('opening a catalog workflow', () => {
   })
 
   it('leaves out the subtitle when the workflow has no generation type', async () => {
-    const dialog = await mountDialog([LAB, CLOUD], { ...WORKFLOW, generationType: undefined })
+    const dialog = await mountDialog([LAB, CLOUD], { ...WORKFLOW, generationType: null })
 
     expect(dialog.find('[data-testid="workflow-subtitle"]').exists()).toBe(false)
   })
