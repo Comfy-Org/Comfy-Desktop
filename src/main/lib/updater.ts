@@ -255,6 +255,19 @@ function updaterErrorMessage(args: unknown[]): string {
 
 type DesktopUpdateOperation = 'check' | 'download' | 'apply_restart'
 let _lastUpdateError: { key: string; at: number } | null = null
+const AUTOMATIC_UPDATE_ERROR_REPORT_INTERVAL_MS = 6 * 60 * 60 * 1000
+const _automaticUpdateErrorReportedAt = new Map<string, number>()
+
+function shouldReportUpdateError(key: string, userInitiated: boolean, now: number): boolean {
+  if (userInitiated) return true
+  const reportedAt = _automaticUpdateErrorReportedAt.get(key)
+  if (reportedAt !== undefined && now - reportedAt < AUTOMATIC_UPDATE_ERROR_REPORT_INTERVAL_MS) {
+    return false
+  }
+  _automaticUpdateErrorReportedAt.set(key, now)
+  return true
+}
+
 interface ActiveUpdateOperation {
   operation: DesktopUpdateOperation
   source: string
@@ -285,6 +298,7 @@ function emitDesktopUpdateError(
     'warn',
     `${operation} failed (source=${options.source}, target=${targetVersion ?? 'unknown'}): ${message}`
   )
+  if (!shouldReportUpdateError(key, options.userInitiated, now)) return
   const errorObject = Array.isArray(error)
     ? error.find((value): value is Error => value instanceof Error)
     : error instanceof Error

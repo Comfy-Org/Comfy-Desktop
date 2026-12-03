@@ -227,7 +227,8 @@ describe('Deploy to Cloud dialog', () => {
   it('stays open and says why when Desktop could not get the build ready', async () => {
     apiMock.comfybuilder.prepareDeployHandoff.mockResolvedValue({
       ok: false,
-      message: 'Sign in to Comfy Cloud first.'
+      message: 'Sign in to Comfy Cloud first.',
+      reason: 'auth'
     })
     mountDialog()
     openDeployToCloud(BUILD)

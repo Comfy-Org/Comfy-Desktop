@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, nextTick } from 'vue'
 import BaseAlert from '../components/ui/BaseAlert.vue'
-import { SECTION_TITLE_CLASS } from '../lib/sectionTitle'
 import {
   systemModalBridge,
   type SystemModalAction,
@@ -48,6 +47,9 @@ onUnmounted(() => {
     :open="!!spec"
     :title="spec?.title ?? ''"
     :message="spec?.message ?? ''"
+    :hint="spec?.hint"
+    :note="spec?.note"
+    :message-details="spec?.details"
     :button-label="spec?.confirmLabel ?? ''"
     :tone="tone"
     :secondary-label="spec?.secondaryLabel"
@@ -56,23 +58,5 @@ onUnmounted(() => {
     @close="ack('confirm')"
     @cancel="ack('cancel')"
     @secondary="ack('secondary')"
-  >
-    <template v-if="spec?.details && spec.details.length > 0" #default>
-      <p v-if="spec.message" class="system-modal-message mt-0 mr-0 mb-3 ml-0">{{ spec.message }}</p>
-      <div
-        v-for="(group, gi) in spec.details"
-        :key="`detail-${gi}`"
-        class="system-modal-detail-group [&+.system-modal-detail-group]:mt-2.5"
-      >
-        <p class="system-modal-detail-label mt-0 mr-0 mb-1 ml-0" :class="SECTION_TITLE_CLASS">
-          {{ group.label }}
-        </p>
-        <ul
-          class="system-modal-detail-items m-0 pl-[18px] text-[13px] text-neutral-100 [&>li]:leading-[1.5]"
-        >
-          <li v-for="(item, ii) in group.items" :key="`item-${ii}`">{{ item }}</li>
-        </ul>
-      </div>
-    </template>
-  </BaseAlert>
+  />
 </template>
