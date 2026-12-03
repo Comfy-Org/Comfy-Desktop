@@ -54,12 +54,12 @@ vi.mock('../globalSettingsEvents', () => ({
   globalSettingsEvents: { on: vi.fn(), emit: vi.fn() }
 }))
 vi.mock('../e2eOverrides', () => ({ recordIpcInvocation: vi.fn() }))
-vi.mock('../coreBetaCampaignFlags', () => ({ setCoreBetaScope: vi.fn() }))
+vi.mock('../coreBetaCampaignFlags', () => ({ refreshCoreBetaFlags: vi.fn() }))
 vi.mock('../../settings', () => ({}))
 
 import { globalSettingsEvents } from '../globalSettingsEvents'
 import { setFlagEvaluationBetaFeatures } from '../telemetry'
-import { setCoreBetaScope } from '../coreBetaCampaignFlags'
+import { refreshCoreBetaFlags } from '../coreBetaCampaignFlags'
 import { ipcMain } from './shared'
 import {
   applySettingSet,
@@ -219,11 +219,11 @@ describe('applySettingSet beta enrolment consent', () => {
   beforeEach(() => {
     resetMockSettings()
     vi.mocked(setFlagEvaluationBetaFeatures).mockClear()
-    vi.mocked(setCoreBetaScope).mockClear()
+    vi.mocked(refreshCoreBetaFlags).mockClear()
   })
 
   it.each([true, false])(
-    'sends the saved beta setting %s to flag evaluation, then to the campaign scope',
+    'sends the saved beta setting %s to flag evaluation, then re-evaluates the campaign flags',
     (enabled) => {
       mockSettings.betaFeaturesEnabled = !enabled
       mockSettings.telemetryEnabled = true
@@ -231,11 +231,11 @@ describe('applySettingSet beta enrolment consent', () => {
       applySettingSet('betaFeaturesEnabled', enabled)
 
       expect(setFlagEvaluationBetaFeatures).toHaveBeenCalledExactlyOnceWith(enabled)
-      expect(setCoreBetaScope).toHaveBeenCalledExactlyOnceWith(enabled)
+      expect(refreshCoreBetaFlags).toHaveBeenCalledOnce()
       expect(
         vi.mocked(setFlagEvaluationBetaFeatures).mock.invocationCallOrder[0],
         'the property is set before the refresh reads it'
-      ).toBeLessThan(vi.mocked(setCoreBetaScope).mock.invocationCallOrder[0]!)
+      ).toBeLessThan(vi.mocked(refreshCoreBetaFlags).mock.invocationCallOrder[0]!)
     }
   )
 
@@ -251,7 +251,7 @@ describe('applySettingSet beta enrolment consent', () => {
       applySettingSet('telemetryEnabled', consent)
 
       expect(setFlagEvaluationBetaFeatures).toHaveBeenCalledExactlyOnceWith(effective)
-      expect(setCoreBetaScope).toHaveBeenCalledExactlyOnceWith(effective)
+      expect(refreshCoreBetaFlags).toHaveBeenCalledOnce()
     }
   )
 
@@ -259,7 +259,7 @@ describe('applySettingSet beta enrolment consent', () => {
     applySettingSet('theme', 'dark')
 
     expect(setFlagEvaluationBetaFeatures).not.toHaveBeenCalled()
-    expect(setCoreBetaScope).not.toHaveBeenCalled()
+    expect(refreshCoreBetaFlags).not.toHaveBeenCalled()
   })
 
   it('keeps flag evaluation unchanged when a beta enrolment is refused', () => {
@@ -269,7 +269,7 @@ describe('applySettingSet beta enrolment consent', () => {
     applySettingSet('betaFeaturesEnabled', true)
 
     expect(setFlagEvaluationBetaFeatures).not.toHaveBeenCalled()
-    expect(setCoreBetaScope).not.toHaveBeenCalled()
+    expect(refreshCoreBetaFlags).not.toHaveBeenCalled()
   })
 
   it.each([
