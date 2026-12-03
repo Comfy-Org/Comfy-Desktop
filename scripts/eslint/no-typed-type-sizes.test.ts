@@ -41,6 +41,7 @@ describe('no typed-in type sizes', () => {
     'text-[0.8125rem]',
     'text-[12px]/[16px]',
     'text-xs/[18px]',
+    'text-xxs/[14px]',
     'leading-[1.4]',
     'leading-[18px]',
     'text-[length:13px]'

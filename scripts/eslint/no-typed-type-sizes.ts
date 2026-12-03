@@ -6,7 +6,7 @@ import baseline from './typed-type-sizes-baseline.json'
 const root = resolve(import.meta.dirname, '../..')
 const frozen: Record<string, number> = baseline
 
-const TYPE_STEP = '(?:[2-9]?xs|sm|base|lg|[2-9]?xl|ui|heading|subtitle|title|display)'
+const TYPE_STEP = '(?:[2-9]?xs|x{2,3}s|sm|base|lg|[2-9]?xl|ui|heading|subtitle|title|display)'
 const LENGTH = '[0-9.]+(?:px|rem|em|pt)'
 const LINE_HEIGHT = '[0-9.]+(?:px|rem|em|pt)?'
 const TYPED_TYPE_SIZE = new RegExp(
