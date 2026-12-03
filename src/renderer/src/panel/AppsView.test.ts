@@ -16,6 +16,7 @@ import {
 } from './shownCatalogWorkflows'
 import AppPageHost from './AppPageHost.vue'
 import DesktopDialogSurface from '../components/ui/DesktopDialogSurface.vue'
+import requestArt from '../assets/app-request/request-art.webp'
 import type {
   AppBadge,
   AppCard,
@@ -1204,9 +1205,12 @@ describe('Explore Workflows', () => {
     wrapper.unmount()
   })
 
-  it('shows a cover that loads on its second try', async () => {
+  it('shows a cover that loads on its second try from the same address', async () => {
     window.localStorage.clear()
-    listCatalogWorkflows.mockResolvedValue([catalogWorkflow({ id: 'flaky', title: 'Flaky' })])
+    const coverAddress = new URL(requestArt, window.location.href).href
+    listCatalogWorkflows.mockResolvedValue([
+      catalogWorkflow({ id: 'flaky', title: 'Flaky', thumbnailUrl: coverAddress })
+    ])
     const wrapper = await mountWorkflows()
     const card = () => wrapper.get('[data-testid="workflow-card-flaky"]')
 
@@ -1214,6 +1218,7 @@ describe('Explore Workflows', () => {
     await expect
       .poll(() => card().find('img').attributes('data-attempt'), { timeout: 5000 })
       .toBe('2')
+    expect(card().get('img').attributes('src')).toBe(coverAddress)
     await expect.poll(() => card().get('img').classes()).toContain('opacity-100')
     expect(card().find('[data-testid="workflow-card-no-cover"]').exists()).toBe(false)
     wrapper.unmount()

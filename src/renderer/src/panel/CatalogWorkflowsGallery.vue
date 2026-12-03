@@ -123,12 +123,6 @@ const thumbnailsThatFailed = reactive(new Set<string>())
 const thumbnailsLoaded = reactive(new Set<string>())
 const thumbnailsRetried = reactive(new Set<string>())
 
-function thumbnailSrc(workflow: CatalogWorkflow): string {
-  const url = workflow.thumbnailUrl ?? ''
-  if (!thumbnailsRetried.has(workflow.id) || !/^https?:/i.test(url)) return url
-  return `${url}${url.includes('?') ? '&' : '?'}retry=1`
-}
-
 function thumbnailAttempt(id: string): number {
   return thumbnailsRetried.has(id) ? 2 : 1
 }
@@ -418,7 +412,7 @@ onBeforeUnmount(() => stopArrivingPages?.())
                 />
                 <img
                   :key="thumbnailAttempt(workflow.id)"
-                  :src="thumbnailSrc(workflow)"
+                  :src="workflow.thumbnailUrl"
                   :data-attempt="thumbnailAttempt(workflow.id)"
                   alt=""
                   loading="lazy"
