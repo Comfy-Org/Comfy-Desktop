@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CloudOff, RotateCw, SearchX, Star } from 'lucide-vue-next'
+import { Box, CloudOff, RotateCw, SearchX, Server } from 'lucide-vue-next'
 import Button from '../../../ui/Button.vue'
 import { ComfyWorkflow } from '../../icons/comfyIcons'
 import MarEmpty from '../../pages/MarEmpty.vue'
@@ -12,25 +12,25 @@ import Section from '../kit/Section.vue'
 <template>
   <Section
     title="A page with nothing yet"
-    note="A fan of three pictures of what will live here, the place's icon on a round badge, a title, one line, and the one action that fills it (a quieter second is optional). Every library page uses it."
+    note="A fan of three pictures of what will live here, the place's icon on a round badge, a title, one line, and the one action that fills it (a quieter second is optional). Every page of items uses it."
   >
     <Cells :min="440">
       <Cell label="one action" fill>
         <MarEmpty
           :icon="ComfyWorkflow"
           title="No workflows yet"
-          text="Start from a template, or open ComfyUI and save what you make."
+          text="Start from a workflow template, or open ComfyUI and save what you make."
           action="Browse templates"
           :pics="EMPTY_PICS.workflows"
         />
       </Cell>
       <Cell label="with a second action" fill>
         <MarEmpty
-          :icon="Star"
-          title="Star things to keep them here"
-          text="Star a template, an app or an asset and it shows up here and in your sidebar."
-          action="Browse Explore"
-          second="Learn more"
+          :icon="Server"
+          title="Set up where your work runs"
+          text="Install ComfyUI on this computer, or run on Comfy Cloud with nothing to install."
+          action="Install on this computer"
+          second="Use Comfy Cloud"
           :pics="EMPTY_PICS.apps"
         />
       </Cell>
@@ -38,24 +38,24 @@ import Section from '../kit/Section.vue'
   </Section>
   <Section
     title="Inside a page"
-    note="`compact`: a project's or a space's empty tab. No pictures shows the badge alone."
+    note="`compact`: an empty tab inside a page. No pictures shows the badge alone."
   >
     <Cells :min="300">
       <Cell label="compact, with pictures" fill>
         <MarEmpty
           :icon="ComfyWorkflow"
-          title="No workflows in this project"
-          text="Move one here or start a new one."
+          title="No workflows yet"
+          text="Workflows you save show up here."
           action="New workflow"
-          :pics="EMPTY_PICS.projects"
+          :pics="EMPTY_PICS.workflows"
           compact
         />
       </Cell>
       <Cell label="compact, badge alone" fill>
         <MarEmpty
-          :icon="ComfyWorkflow"
-          title="Nothing here yet"
-          text="What you add shows up here."
+          :icon="Box"
+          title="No 3D files yet"
+          text="Models your runs make land here."
           compact
         />
       </Cell>

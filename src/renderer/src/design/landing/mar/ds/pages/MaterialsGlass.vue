@@ -3,7 +3,6 @@ import { Star } from 'lucide-vue-next'
 import MarStatus from '../../pages/MarStatus.vue'
 import MarSidebar from '../../shell/MarSidebar.vue'
 // Their stylesheets, which the app loads with the component.
-import '../../search/search.css'
 import '../../templateModal/templateModal.css'
 import '../../pages/MarSelectBar.vue'
 import '../../pages/MarItem.vue'
@@ -24,17 +23,9 @@ const inFlow = { position: 'relative', inset: 'auto', transform: 'none' } as con
 
 <template>
   <div v-if="id === 'menu'" role="menu" data-glass="menu" class="ds-glass-menu">
-    <div role="menuitem" class="ds-glass-row">Open in Cloud</div>
+    <div role="menuitem" class="ds-glass-row">Open</div>
     <div role="menuitem" class="ds-glass-row">Duplicate</div>
-    <div role="menuitem" class="ds-glass-row">Move to space</div>
-  </div>
-  <div
-    v-else-if="id === 'palette'"
-    data-glass="palette"
-    class="mar-search"
-    :style="{ width: '100%', padding: '14px 16px' }"
-  >
-    Search templates, workflows, spaces…
+    <div role="menuitem" class="ds-glass-row">Move to folder</div>
   </div>
   <div v-else-if="id === 'tooltip'" data-glass="tooltip" class="mar-tip">Open in Cloud ⌘O</div>
   <div
@@ -61,13 +52,6 @@ const inFlow = { position: 'relative', inset: 'auto', transform: 'none' } as con
     <button type="button" class="mar-star is-on" aria-label="Favorite">
       <Star :size="13" />
     </button>
-  </div>
-  <div
-    v-else-if="id === 'composer'"
-    data-glass="composer"
-    class="mar-prompt bg-card-background rounded-panel ds-glass-box"
-  >
-    Describe what to make…
   </div>
   <div v-else-if="id === 'control'" class="ds-glass-control">
     <span class="mar-backdrop" :style="{ display: 'none' }" />

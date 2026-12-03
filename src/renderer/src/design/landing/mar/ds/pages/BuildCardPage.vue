@@ -120,7 +120,12 @@ const STATES = [
   >
     <Cells :min="520">
       <AppShot label="Builds" page="environments" />
-      <AppShot label="New build · its menu" page="environments" run="builds-new-menu" />
+      <AppShot
+        label="New build · its menu"
+        page="environments"
+        run="builds-new-menu"
+        :crop="[760, 60, 520, 220]"
+      />
     </Cells>
   </Section>
 </template>

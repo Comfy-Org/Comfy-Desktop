@@ -39,6 +39,7 @@ export interface Content {
   pairs?: { id: string; do: string; dont: string }[]
   usedIn?: string[]
   open?: string[]
+  parts?: string[]
 }
 
 const fg = (n: string, use: string): Token => ({ name: n, use })
@@ -141,7 +142,7 @@ export const CONTENT: Record<string, Content> = {
     ],
     snippet: `<div class="mar-table" style="--mar-grid: 32px minmax(0, 1fr) 120px 88px">
   <div class="mar-table-head">
-    <span style="grid-column: span 2">Build</span><span>Runs on</span><span class="is-num">Deployments</span>
+    <span style="grid-column: span 2">Build</span><span>Runs on</span><span>Version</span>
   </div>
   <div class="mar-table-row" tabindex="0">
     <span class="is-center"><InstanceGlyph /></span>
@@ -149,23 +150,22 @@ export const CONTENT: Record<string, Content> = {
       <span class="mar-table-title">My Local 1</span><span class="mar-table-sub">On this computer</span>
     </span>
     <span class="mar-table-cell">This computer</span>
-    <span class="mar-table-cell is-num">2</span>
+    <span class="mar-table-cell">v0.37.4</span>
   </div>
 </div>
-<!-- Library pages: <div class="mar-table is-items" style="--mar-cols: …"> + MarItem layout="list" -->`
+<!-- Pages of items: <div class="mar-table is-items" style="--mar-cols: …"> + MarItem layout="list" -->`
   },
   items: {
     heroWidth: '280px',
     pairs: [{ id: 'hover', do: 'Hover lightens the surface.', dont: 'The card grows on hover.' }],
-    when: ['One thing in a library page, as a card or a list row.'],
+    when: ['One thing in a page of items, as a card or a list row.'],
     whenNot: ['A workflow template (Workflow card).', 'A build (Build card).'],
     rules: [
-      'Single click opens; selection is the check on hover.',
-      'Hover lightens the surface; the card never grows.',
-      'The star and ⋯ show on hover.',
+      'Single click opens; hover lightens the surface and shows ⋯, the card never grows.',
       'No picture yet: the canvas’s dot grid and the kind’s icon.',
-      'Double-click the name to rename it in place.'
+      'Where a page can select (My workflows, M4), the check shows on hover and a bar of actions rises at the foot.'
     ],
+    usedIn: ['Assets (cards).', 'Builds and My workflows (M4) as list rows.'],
     tokens: [
       { name: 'border-radius', selector: '.mar-item', use: '--radius-card' },
       { name: 'padding', selector: '.mar-item', use: 'Grid' },
@@ -193,7 +193,7 @@ export const CONTENT: Record<string, Content> = {
     rules: [
       'One family: radius 14 around 6 of padding, items at 8, a step lighter than the page; it grows from its trigger in 180ms. The prototype draws it in smoked glass; Desktop ships the solid popover look until every menu moves together.',
       'A menu of groups is rows with values: the uppercase name, what’s picked, a chevron. One level, one submenu open at a time.',
-      'A single choice fills the picked row and puts a check at its end.',
+      'A single choice fills the picked row; Desktop also puts a check at its end (UI-RULES).',
       'Red lines last, under a divider. One that asks first turns the menu into the question.',
       'A summary (workspace, credits) on a raised panel at the top.'
     ],
@@ -221,18 +221,15 @@ export const CONTENT: Record<string, Content> = {
     whenNot: ['Moving between pages: the sidebar.', 'Settings: a select or a switch.'],
     rules: [
       'Tabs left (where a page has scopes); Filters, search and Layout grouped right, Layout last. All share one corner.',
-      'Tabs stay: every type shows, empty or not, so the bar never shifts. An empty one says what lands there.',
-      'No counts on tabs, and none beside the title.',
       'No filter chips: the Filters menu and its badge say what’s on; Clear filters (⌘⌫) is its last line.',
       'Sort lives in the Layout menu (Size, Sort by), not a select of its own.'
     ],
+    parts: ['tabs', 'form-controls', 'menus'],
     tokens: [
       fg('--mar-tab-radius', 'Track and controls'),
-      fg('--mar-tab-item-radius', 'What sits in a track'),
-      { name: 'height', selector: '.mar-pseg-btn', use: 'Tab' },
-      { name: 'padding', selector: '.mar-pseg', use: 'Track' }
+      fg('--mar-tab-item-radius', 'What sits in a track')
     ],
-    play: 'tabs'
+    usedIn: ['Assets, Builds, Workflows, Apps, My workflows (M4).']
   },
   empty: {
     heroWidth: '100%',
@@ -267,9 +264,11 @@ export const CONTENT: Record<string, Content> = {
       fg('--color-muted-foreground', 'Tabs at rest, build name')
     ],
     usedIn: ['Every window: Home, a workflow’s tab, the New tab, an app.'],
-    open: ['Production names the Home tab with text (“Home”); the prototype draws it as an icon.']
+    open: ['Production names the Home tab with text (“Home”); the prototype draws it as an icon.'],
+    parts: ['buttons', 'tooltip', 'icons']
   },
   sidebar: {
+    heroWidth: '300px',
     when: ['Moving between the app’s pages and builds.'],
     rules: [
       `Home, ${NAMES.catalog} and Apps; then the ${NAMES.myWork} caption with Assets and Builds, Builds keeping its list of builds. M4 adds My workflows first in the group.`,
@@ -279,7 +278,8 @@ export const CONTENT: Record<string, Content> = {
     usedIn: ['The Home window, on every page.'],
     open: [
       `The catalog’s name (${NAMES.catalog} or Templates) is undecided; it comes from one place (mar/shell/sidebarSections.ts › catalogName).`
-    ]
+    ],
+    parts: ['buttons', 'split-button', 'tooltip', 'menus-summary']
   },
   search: {
     heroWidth: '100%',
@@ -298,7 +298,8 @@ export const CONTENT: Record<string, Content> = {
       { name: 'min-height', selector: '.hsd-all', use: 'Footer row' }
     ],
     usedIn: ['Home, under the greeting.', 'Create (the New tab), under the title.'],
-    open: ['Recent (your own workflows) in the results is M4.']
+    open: ['Recent (your own workflows) in the results is M4.'],
+    parts: ['form-controls', 'menus', 'icons']
   },
   icons: {
     pairs: [
@@ -371,17 +372,6 @@ export const CONTENT: Record<string, Content> = {
       'Small tiles (a list row) keep the wash and the icon.'
     ]
   },
-  'select-bar': {
-    heroWidth: '100%',
-    when: ['What you can do to everything selected in a library page.'],
-    whenNot: ['One item: its own ⋯ menu.'],
-    rules: [
-      'Inverted, at the foot, centred on the page’s column.',
-      'The count, Select all, the common actions; Esc lets go.',
-      'A submenu opens upward.',
-      'Delete last, in red.'
-    ]
-  },
   create: {
     heroWidth: '100%',
     when: ['Starting something new, from the sidebar’s Create or a new tab.'],
@@ -391,7 +381,8 @@ export const CONTENT: Record<string, Content> = {
       'Recent searches drop down from the focused, empty field.'
     ],
     usedIn: ['The New tab.'],
-    open: ['The Recents row (your own workflows) is M4.']
+    open: ['The Recents row (your own workflows) is M4.'],
+    parts: ['search', 'workflow-card']
   },
   'workflow-card': {
     heroWidth: '100%',
@@ -421,7 +412,8 @@ export const CONTENT: Record<string, Content> = {
       `The ${NAMES.catalog} page (M3, M4).`,
       'ComfyUI’s Templates dialog.',
       'Home’s rows use the same picture with the name and size only.'
-    ]
+    ],
+    parts: ['icons', 'tooltip']
   },
   'build-card': {
     heroWidth: '100%',
@@ -437,7 +429,8 @@ export const CONTENT: Record<string, Content> = {
       { name: 'font-size', selector: '.mbr-name', use: 'Name' },
       { name: 'font-size', selector: '.mbr-meta', use: 'Line' }
     ],
-    usedIn: ['Home › Builds (up to three, New build last while there is room).', 'Builds page.']
+    usedIn: ['Home › Builds (up to three, New build last while there is room).', 'Builds page.'],
+    parts: ['menus', 'status', 'tooltip']
   },
   'split-button': {
     when: ['One main action with a few close relatives: New build, Open on a build, Create.'],
@@ -454,7 +447,8 @@ export const CONTENT: Record<string, Content> = {
       { name: 'border-radius', selector: '.mar-split-main', use: '--radius-control' },
       fg('--color-inverted-background', 'Primary fill')
     ],
-    usedIn: ['Sidebar › Create.', 'Builds › New build.', 'Workflow details › Open on a build.']
+    usedIn: ['Sidebar › Create.', 'Builds › New build.', 'Workflow details › Open on a build.'],
+    parts: ['buttons', 'menus', 'tooltip']
   },
   'template-modal': {
     heroWidth: '100%',
@@ -463,6 +457,46 @@ export const CONTENT: Record<string, Content> = {
       'Readiness lives here, never on cards: each model’s state and action on its row; Download all when more than one is missing.',
       'One status line above Open when needed (offline, signed out, a problem); info lines are muted, amber only for real problems.'
     ],
-    usedIn: ['Workflow cards, search results and Home’s rows open it.', 'ComfyUI › Templates.']
+    usedIn: ['Workflow cards, search results and Home’s rows open it.', 'ComfyUI › Templates.'],
+    parts: ['split-button', 'buttons', 'tooltip', 'status']
+  },
+  tabs: {
+    heroWidth: '100%',
+    when: ['Switching a page’s scope or type: All, This computer, Cloud; Images, Videos.'],
+    whenNot: ['Moving between pages: the sidebar.', 'A setting: a select or a switch.'],
+    rules: [
+      'One tab control everywhere (MarSeg); the pill slides to the pick.',
+      'Every tab always shows, empty or not; an empty one says what lands there.',
+      'No counts on tabs, and none beside the page title.'
+    ],
+    tokens: [
+      fg('--mar-tab-radius', 'Track'),
+      fg('--mar-tab-item-radius', 'Pill and tabs'),
+      { name: 'height', selector: '.mar-pseg-btn', use: 'Tab' },
+      { name: 'padding', selector: '.mar-pseg', use: 'Track' }
+    ],
+    play: 'tabs',
+    usedIn: ['Assets (type), Builds (where), the Filters bar on every page with scopes.']
+  },
+  'form-controls': {
+    when: ['Typing a name or a value, picking one of a few, turning a setting on.'],
+    whenNot: [
+      'Searching Home or Create: Search.',
+      'More than about seven options, or options with pictures: a menu.'
+    ],
+    rules: [
+      'One shell for every field: 32px, the control corner, a 6% fill; focus is a ring on the shell.',
+      'A switch acts at once; a checkbox picks, or agrees before a button runs.',
+      'A select’s pick fills its row in the list.'
+    ],
+    tokens: [
+      fg('--radius-control', 'Field corner'),
+      fg('--color-secondary-background', 'Field fill'),
+      fg('--color-border-focus', 'Focus ring')
+    ],
+    usedIn: [
+      'Dialogs (New build, rename), Settings, build settings.',
+      'Page toolbars (the search field).'
+    ]
   }
 }

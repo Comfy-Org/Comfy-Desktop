@@ -15,7 +15,8 @@ const mode = (url.get('mode') ?? 'states') as DsMode
 const page = PAGES.find((p) => p.id === id)
 const content = CONTENT[id ?? ''] ?? {}
 // Patterns are whole pages and app frames: their example takes the column.
-const heroWidth = content.heroWidth ?? (page?.group === 'Patterns' ? '100%' : undefined)
+const heroWidth =
+  content.heroWidth ?? (page?.group === 'Organisms' || page?.group === 'Pages' ? '100%' : undefined)
 const total = ref(0)
 const showAll = ref(false)
 const ctx = {

@@ -1,6 +1,5 @@
 import { TEMPLATES } from '../../mock'
-import { deployEnv, hostActions, instances, openDetail } from '../../useProto'
-import { search } from '../search/search'
+import { hostActions, instances, openDetail } from '../../useProto'
 import { openCreateSurface } from '../create/createScreen'
 import { ranSearches } from '../create/routerSearch'
 import { HUB_WORKFLOWS } from '../explore/hubWorkflows'
@@ -13,27 +12,13 @@ import { markRunning } from '../build/homeRun'
  */
 export type AppAction =
   | 'template'
-  | 'deploy'
-  | 'search'
-  | 'search-typed'
-  | 'search-keys'
-  | 'search-none'
-  | 'search-scoped'
-  | 'search-tab'
-  | 'search-empty-keys'
   | 'graph'
-  | 'template-graph'
-  | 'template-needs'
   | 'asset'
   | 'asset-video'
   | 'asset-zoom'
   | 'asset-zoom-menu'
   | 'asset-more'
   | 'assets-filters'
-  | 'assets-layout'
-  | 'assets-select'
-  | 'explore-filters'
-  | 'explore-filter-rows'
   | 'home-search-recent'
   | 'home-search-typed'
   | 'home-search-keys'
@@ -66,17 +51,11 @@ const rowNamed = (text: string): HTMLElement | undefined =>
     el.textContent?.includes(text)
   )
 
-/** The page's Filters field (Explore's has no name of its own). */
+/** The page's Filters field (the Workflows page's has no name of its own). */
 const filtersButton = (): HTMLElement | null =>
   [...document.querySelectorAll<HTMLElement>('.mar-page button[aria-haspopup="menu"]')].find((b) =>
     b.textContent?.trim().startsWith('Filters')
   ) ?? null
-
-/** Picks one of the page's tabs by its name. */
-const exploreTab = (name: string): void =>
-  [...document.querySelectorAll<HTMLElement>('.mar-page button')]
-    .find((b) => b.textContent?.trim().startsWith(name))
-    ?.click()
 
 /** Opens an Assets card the way a click does: the first whose name ends
  *  in `ext` (a picture, a clip). */
@@ -87,33 +66,13 @@ function openAsset(ext: string): void {
   card?.click()
 }
 
-/** Opens the search, types each of `texts` in turn (a `\t` presses Tab,
- *  which moves to the next scope), then presses ↓ `down` times. */
-function searchFor(texts: string[] = [], down = 0): () => void {
-  return () => {
-    search.open = true
-    const steps: (() => void)[] = []
-    const field = (): HTMLInputElement | null =>
-      document.querySelector<HTMLInputElement>('.mar-search input')
-    const key = (k: string): void =>
-      void field()?.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }))
-    for (const text of texts)
-      steps.push(() => {
-        const input = field()
-        if (!input) return
-        if (text === '\t') return key('Tab')
-        input.value += text
-        input.dispatchEvent(new Event('input', { bubbles: true }))
-      })
-    for (let i = 0; i < down; i++) steps.push(() => key('ArrowDown'))
-    steps.forEach((step, i) => later(250 + 150 * i, step))
-  }
-}
-
 const SAMPLE_SEARCHES = ['upscale old family photo', 'wan 2.2', 'product shot on white marble']
 
 function fieldInput(): HTMLInputElement | null {
-  return document.querySelector<HTMLInputElement>('.cc-field input')
+  const shown = [...document.querySelectorAll<HTMLInputElement>('.cc-field input')].filter(
+    (i) => i.offsetParent !== null
+  )
+  return shown.at(-1) ?? null
 }
 
 function typeInField(text: string, down = 0): () => void {
@@ -151,35 +110,6 @@ function openCanvasTemplates(id: string): void {
 
 export const APP_ACTIONS: Record<AppAction, () => void> = {
   template: () => openDetail('template', TEMPLATES[0]!.id),
-  deploy: () => {
-    const local = instances.value.find((i) => i.kind === 'local' && !i.deployment)
-    if (local) deployEnv(local.id)
-  },
-  search: searchFor(),
-  'search-typed': searchFor(['pro']),
-  'search-keys': searchFor(['pro'], 2),
-  'search-none': searchFor(['zzqx']),
-  'search-scoped': searchFor(['\t', '\t', 're']),
-  'search-tab': searchFor(['pro', '\t']),
-  'search-empty-keys': searchFor([], 6),
-  // The workflow modal on its graph, and with What it needs unfolded.
-  'template-graph': () => {
-    openDetail('template', TEMPLATES[0]!.id)
-    later(500, () =>
-      $(
-        '.mar-tpl-views [role="radio"]:nth-of-type(2), .mar-tpl-views button:nth-of-type(2)'
-      )?.click()
-    )
-  },
-  'template-needs': () => {
-    openDetail('template', TEMPLATES[0]!.id)
-    later(500, () => {
-      const box = $<HTMLDetailsElement>('.mar-tpl-needs-box')
-      if (box) box.open = true
-    })
-  },
-  // The asset view (on Assets): a picture, a clip, zoomed in to the
-  // stage's edges, the zoom's menu, More.
   asset: () => openAsset('.png'),
   'asset-video': () => openAsset('.mp4'),
   'asset-zoom': () => {
@@ -199,34 +129,11 @@ export const APP_ACTIONS: Record<AppAction, () => void> = {
     openAsset('.png')
     later(500, () => $('.mad-head-more')?.click())
   },
-  // Assets' toolbar: Filters with a type on (the badge, Clear filters
-  // last), Layout with Sort by open, two cards picked (the selection bar).
   'assets-filters': () => {
     press($('button[aria-label="Filters"]'))
     later(300, () => openSub(rowNamed('More types')))
     later(600, () => $('[role="menu"] [role="menuitemcheckbox"]')?.click())
   },
-  'assets-layout': () => {
-    press($('button[aria-label="Layout"]'))
-    later(300, () => openSub(rowNamed('Sort by')))
-  },
-  'assets-select': () => {
-    const checks = document.querySelectorAll<HTMLElement>('.mar-item-check')
-    checks[0]?.click()
-    later(100, () => checks[2]?.click())
-  },
-  // Explore's Workflows: Filters as rows with values, then one row's list
-  // open (Use case, Model, Runs on).
-  'explore-filters': () => {
-    exploreTab('Workflows')
-    later(400, () => press(filtersButton()))
-  },
-  'explore-filter-rows': () => {
-    exploreTab('Workflows')
-    later(400, () => press(filtersButton()))
-    later(700, () => openSub(rowNamed('Model')))
-  },
-  // A local build's tab, which shows Mar's graph editor.
   graph: () => {
     const local = instances.value.find((i) => i.kind === 'local')
     if (local) hostActions.launch(local, 'Portrait relight')
@@ -238,11 +145,11 @@ export const APP_ACTIONS: Record<AppAction, () => void> = {
   create: () => openCreateSurface(),
   'create-recent': () => {
     openCreateSurface()
-    later(400, focusWithRecents)
+    later(1000, focusWithRecents)
   },
   'create-typed': () => {
     openCreateSurface()
-    later(400, typeInField('upscale'))
+    later(1000, typeInField('upscale'))
   },
   'workflow-details': () => openDetail('template', firstHub(false)),
   'workflow-details-menu': () => {

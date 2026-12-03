@@ -622,6 +622,26 @@ html.ds-app-frame #app {
   font-variant-numeric: tabular-nums;
   content: counter(ds-rule, decimal-leading-zero);
 }
+.ds-page-parts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  color: var(--color-subtle-foreground);
+  font-size: 13px;
+}
+.ds-page-parts a {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
+  color: var(--color-muted-foreground);
+  text-decoration: none;
+}
+.ds-page-parts a:hover {
+  background: color-mix(in oklch, var(--color-base-foreground) 10%, transparent);
+  color: var(--color-base-foreground);
+}
 .ds-used {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));

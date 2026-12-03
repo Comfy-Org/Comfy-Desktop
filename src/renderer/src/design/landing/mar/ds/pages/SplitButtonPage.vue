@@ -17,7 +17,7 @@ const STATES = [
   { label: 'chevron half · hover', force: 'hover', target: '.mar-split-more' },
   { label: 'main half · focus', force: 'focus', target: '.mar-split-main' }
 ]
-const DETAILS: [number, number, number, number] = [880, 380, 400, 420]
+const DETAILS: [number, number, number, number] = [780, 260, 500, 540]
 </script>
 
 <template>

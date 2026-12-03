@@ -4,13 +4,14 @@ import Cells from '../kit/Cells.vue'
 import Section from '../kit/Section.vue'
 import { NAMES } from '../names'
 
-const TOP: [number, number, number, number] = [240, 40, 800, 300]
+const TOP: [number, number, number, number] = [180, 40, 920, 300]
+const DROP: [number, number, number, number] = [180, 40, 920, 480]
 </script>
 
 <template>
   <Section
     title="Create"
-    :note="`Create opens a New tab for every user, from the sidebar's Create or ⌘T: the title “What do you want to make?”, the search, “or start with a blank canvas” under it, then the ${NAMES.catalogLong} row. Live.`"
+    :note="`Create opens a New tab for every user, from the sidebar's Create: the title “What do you want to make?”, the search, “or start with a blank canvas” under it, then the ${NAMES.catalogLong} row. Live.`"
   >
     <Cells :min="680">
       <AppShot label="New tab" run="create" />
@@ -23,8 +24,8 @@ const TOP: [number, number, number, number] = [240, 40, 800, 300]
   >
     <Cells :min="520">
       <AppShot label="the link under the search" run="create" :crop="TOP" />
-      <AppShot label="focused · recent searches drop down" run="create-recent" :crop="TOP" />
-      <AppShot label="typing · results drop down" run="create-typed" :crop="[240, 40, 800, 560]" />
+      <AppShot label="focused · recent searches drop down" run="create-recent" :crop="DROP" />
+      <AppShot label="typing · results drop down" run="create-typed" :crop="DROP" />
     </Cells>
   </Section>
 

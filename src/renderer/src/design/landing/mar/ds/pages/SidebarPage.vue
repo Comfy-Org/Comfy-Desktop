@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import MarCreateSquare from '../../create/MarCreateSquare.vue'
 import MarPanelsHead from '../../shell/MarPanelsHead.vue'
-import MarSignIn from '../../shell/MarSignIn.vue'
 import ModeNav from '../../../parts/env/ModeNav.vue'
 import WorkspaceMenu from '../../../parts/WorkspaceMenu.vue'
 import AppShot from '../kit/AppShot.vue'
@@ -19,7 +18,7 @@ const row = (label: string): string => `button::text(${label})`
 <template>
   <Section
     title="Put together"
-    :note="`The sidebar as M3 draws it, from its real parts: the Comfy wordmark and collapse toggle, Create, then Home, ${NAMES.catalog} and Apps, then the ${NAMES.myWork} group with Assets and Builds (Builds keeps its list of builds), and credits and the workspace at the foot.`"
+    :note="`Top to bottom: the wordmark and collapse toggle; Create (a split button); Home, ${NAMES.catalog}, Apps; the ${NAMES.myWork} caption with Assets and Builds, Builds keeping its builds (a green dot on the icon when one runs); credits and the workspace at the foot. Rows 32px, 13px text, 15px icons; build rows 28px, 12.5px.`"
   >
     <Cells :min="260">
       <Cell on="sidebar" class="ds-sidebar">
@@ -34,13 +33,13 @@ const row = (label: string): string => `button::text(${label})`
   </Section>
 
   <Section
-    title="Anatomy"
-    :note="`Top to bottom: head (wordmark, collapse), Create (split button: + Create, chevron for its other ways in), the pages (Home, ${NAMES.catalog}, Apps), the ${NAMES.myWork} caption, Assets, Builds and its builds (status dot on the icon), then the foot: credits, then the workspace. Rows are 32px, 13px text, 15px icons, 10px gap; build rows 28px, 12.5px, 16px icons.`"
+    title="In the app"
+    note="Live frames of the whole app, cropped to the sidebar: the default, a page current, and the sidebar collapsed to its rail. Collapsed, the My work caption becomes a thin line, so no icon moves; every row keeps a tooltip with its name."
   >
-    <Cells :min="240">
-      <Cell label="pages · Home current" on="sidebar" fill><ModeNav mode="create" /></Cell>
-      <Cell label="foot · credits and workspace" on="sidebar" fill><WorkspaceMenu /></Cell>
-      <Cell label="foot · signed out" on="sidebar" fill><MarSignIn /></Cell>
+    <Cells :min="200">
+      <AppShot label="M3 · Home (default)" :crop="SIDEBAR" />
+      <AppShot label="M3 · Builds current" page="environments" :crop="SIDEBAR" />
+      <AppShot label="collapsed · the caption is a line" :crop="RAIL" :seed="COLLAPSED" />
     </Cells>
   </Section>
 
@@ -73,17 +72,6 @@ const row = (label: string): string => `button::text(${label})`
       <Cell label="a build row · hover" on="sidebar" fill force="hover" :target="row('Video Lab')">
         <ModeNav mode="create" />
       </Cell>
-    </Cells>
-  </Section>
-
-  <Section
-    title="In the app"
-    note="Live frames of the whole app, cropped to the sidebar: the default, a page current, and the sidebar collapsed to its rail. Collapsed, the My work caption becomes a thin line, so no icon moves; every row keeps a tooltip with its name."
-  >
-    <Cells :min="200">
-      <AppShot label="M3 · Home (default)" :crop="SIDEBAR" />
-      <AppShot label="M3 · Builds current" page="environments" :crop="SIDEBAR" />
-      <AppShot label="collapsed · the caption is a line" :crop="RAIL" :seed="COLLAPSED" />
     </Cells>
   </Section>
 

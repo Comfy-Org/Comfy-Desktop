@@ -81,7 +81,7 @@ export const SPECS: PlaySpec[] = [
     id: 'item',
     name: 'Item (card or row)',
     from: 'mar/pages/MarItem.vue',
-    note: 'One thing in a library page. Hover it, select it, double-click its name.',
+    note: 'One thing on a page of items. Hover it, select it, double-click its name.',
     fixed: ':icon="ComfyWorkflow" :lines="lines"',
     controls: [
       { name: 'name', kind: 'text', default: 'Product shots', required: true },
@@ -122,21 +122,9 @@ export const SPECS: PlaySpec[] = [
     note: 'A page’s scopes; the indicator slides to the pick. Click a tab.',
     fixed: 'v-model="tab"',
     controls: [
-      { name: 'tabs', kind: 'text', default: 'All, Mine, Shared with me', role: 'options' },
-      { name: 'label', kind: 'text', default: 'Scope', required: true }
+      { name: 'tabs', kind: 'text', default: 'All, This computer, Cloud', role: 'options' },
+      { name: 'label', kind: 'text', default: 'Where', required: true }
     ]
-  },
-  {
-    id: 'card',
-    name: 'Card',
-    from: 'mar/WorkflowCard.vue',
-    note: 'Home’s recent work: the picture, the name, where it ran and when.',
-    controls: [
-      { name: 'title', kind: 'text', default: 'hero-shot-v4', required: true },
-      { name: 'meta', kind: 'text', default: 'My Local 1', required: true },
-      { name: 'right', kind: 'text', default: '12 min ago' }
-    ],
-    fixed: ':src="picture"'
   },
   {
     id: 'tooltip',
@@ -153,13 +141,6 @@ export const SPECS: PlaySpec[] = [
         cd: 'top'
       }
     ]
-  },
-  {
-    id: 'banner',
-    name: 'What’s new banner',
-    from: 'mar/LaunchBanner.vue',
-    note: 'One launch at a time on Home; the dots step through them.',
-    controls: []
   }
 ]
 
@@ -174,9 +155,7 @@ const TAGS: Record<string, string> = {
   item: 'MarItem',
   empty: 'MarEmpty',
   tabs: 'MarSeg',
-  card: 'WorkflowCard',
-  tooltip: 'Tooltip',
-  banner: 'LaunchBanner'
+  tooltip: 'Tooltip'
 }
 
 /** The Vue template for these values: only what differs from the default. */

@@ -15,7 +15,7 @@ const LINK = [
   { label: 'See all · hover', force: 'hover' },
   { label: 'See all · focus', force: 'focus' }
 ]
-const HOME_ROWS: [number, number, number, number] = [260, 380, 1020, 420]
+const HOME_ROWS: [number, number, number, number] = [260, 380, 1020, 600]
 </script>
 
 <template>
@@ -47,18 +47,13 @@ const HOME_ROWS: [number, number, number, number] = [260, 380, 1020, 420]
     :note="`${NAMES.catalog} first, then Apps, each a full-width row that scrolls sideways; arrows page it, the cards never grow. Card: Workflow card's picture with the name and, for workflows, the download size.`"
   >
     <Cells :min="520">
-      <AppShot label="M3 · the two rows" :crop="HOME_ROWS" />
-      <AppShot
-        label="first run · the same rows"
-        :seed="{ 'comfy.design.mar.user': { user: 'first', local: 'none' } }"
-        :crop="HOME_ROWS"
-      />
+      <AppShot label="M3 · the two rows" :height="1000" :crop="HOME_ROWS" />
     </Cells>
   </Section>
 
   <Section
     title="Recently used (M4)"
-    note="M4 only, and still open: your own recent workflows, compact (short times like 12m, 1d, so the build name fits), above the rows. A click opens the workflow in its tab, no modal."
+    note="M4 only, and still open: a returning user's own recent workflows, compact (short times like 12m, 1d, so the build name fits), above the rows. A click opens the workflow in its tab, no modal."
   >
     <Cells :min="200">
       <Cell label="idle" fill>
@@ -69,7 +64,13 @@ const HOME_ROWS: [number, number, number, number] = [260, 380, 1020, 420]
       </Cell>
     </Cells>
     <Cells :min="520">
-      <AppShot label="M4 · Home" milestone="8.7" :crop="[260, 100, 1020, 560]" />
+      <AppShot
+        label="M4 · a returning user"
+        milestone="8.7"
+        returning
+        :height="1000"
+        :crop="[260, 100, 1020, 620]"
+      />
     </Cells>
   </Section>
 </template>

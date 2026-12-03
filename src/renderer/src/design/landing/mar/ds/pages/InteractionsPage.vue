@@ -168,7 +168,7 @@ const KEYS = {
 
     <Section
       title="Select, rename, delete, undo"
-      note="The library pages' own wiring (useLibrary). Nothing asks first: a delete happens, and the toast offers it back."
+      note="The pages' own wiring (useLibrary). Nothing asks first: a delete happens, and the toast offers it back."
     >
       <div v-if="!details" class="ds-ia-lib proto-ui">
         <div class="ds-ia-grid">

@@ -59,7 +59,7 @@ const BROKEN = 'data:image/png;base64,AAAA'
 
   <Section
     title="Premium crown"
-    note="ComfyUI's crown in a 28px glass square, credits gold (#e9c422), icon only; hover says “Premium · runs with credits”. Top left of the picture, a corner nothing else uses. Free workflows and apps get nothing. The same glass in both themes: it sits on a picture."
+    note="ComfyUI's crown in a 28px glass square, credits gold (#e9c422), icon only; hover says “Premium, runs with credits”. Top left of the picture, a corner nothing else uses. Free workflows and apps get nothing. The same glass in both themes: it sits on a picture."
   >
     <Cells :min="160">
       <Cell label="on its own" on="bare"
@@ -74,7 +74,12 @@ const BROKEN = 'data:image/png;base64,AAAA'
   >
     <Cells :min="520">
       <AppShot :label="`${NAMES.catalog} page`" page="hub-workflows" />
-      <AppShot label="Filters open" page="hub-workflows" run="hub-filters" />
+      <AppShot
+        label="Filters open"
+        page="hub-workflows"
+        run="hub-filters"
+        :crop="[560, 60, 720, 320]"
+      />
     </Cells>
   </Section>
 </template>

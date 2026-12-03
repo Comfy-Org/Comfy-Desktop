@@ -5,6 +5,7 @@ import { goIn, type Mode, type Page } from '../../../useProto'
 import { pageState, type PageState } from '../../pages/pageState'
 import { APP_ACTIONS, type AppAction } from '../appActions'
 import { SIDEBAR_SECTIONS, sidebarSections } from '../../shell/sidebarSections'
+import { homeUser } from '../../home/homeUser'
 
 /** The whole prototype, routed and set up from the URL (kit/AppShot.vue). */
 const url = new URLSearchParams(location.search)
@@ -15,6 +16,7 @@ const run = APP_ACTIONS[url.get('run') as AppAction]
 
 const sidebar = SIDEBAR_SECTIONS.find((s) => s.value === url.get('sidebar'))
 if (sidebar) sidebarSections.id = sidebar.value
+if (url.get('homeUser') === 'returning') homeUser.id = 'returning'
 if (page) goIn(mode, page)
 if (state) pageState.id = state
 // Opened once the app is up, the way a person would open it.

@@ -28,7 +28,7 @@ export const GROUPS = ['', 'Foundations', 'Atoms', 'Molecules', 'Organisms', 'Pa
 
 const lazy = (load: () => Promise<{ default: Component }>): Component => defineAsyncComponent(load)
 
-/** A library page in its four Page states (pages/LibraryPage.vue). */
+/** A page of items in its four Page states (pages/LibraryPage.vue). */
 const library = (page: string): Component =>
   defineAsyncComponent(async () => {
     const { default: LibraryPage } = await import('./pages/LibraryPage.vue')
@@ -147,7 +147,7 @@ export const PAGES: DsPage[] = [
     group: 'Foundations',
     title: 'Materials · Blur',
     source:
-      'mar/menus/layers.css, mar/shell/marShell.css, mar/search/search.css, mar/templateModal/templateModal.css, mar/pages/ (MarStatus, MarItem, MarSelectBar), ui/tokens.css',
+      'mar/menus/layers.css, mar/shell/marShell.css, mar/create/looks/HomeSearchDrop.vue, mar/templateModal/templateModal.css, mar/pages/ (MarStatus, MarItem, MarSelectBar), ui/tokens.css',
     use: 'How blur is used, level by level, so it can be built exactly: the values, who uses them, the rules and the CSS.',
     component: lazy(() => import('./pages/MaterialsPage.vue')),
     doc: part('details'),
@@ -180,8 +180,8 @@ export const PAGES: DsPage[] = [
     group: 'Foundations',
     title: 'Interactions',
     source:
-      'mar/pages/library.ts, collection.ts, undo.ts, MarItem.vue, MarItemMenu.vue, MarSeg.vue; mar/search/MarSearch.vue; mar/graph/MarGraph.vue; mar/uiTuner.ts',
-    use: 'Keyboard and pointer: focus, menus, tabs, selection, rename, undo, ⌘K, ⌘., the graph.',
+      'mar/pages/library.ts, collection.ts, undo.ts, MarItem.vue, MarItemMenu.vue, MarSeg.vue; mar/create/SmartSearch.vue',
+    use: 'Keyboard and pointer: focus, tabs, menus, selection, rename, undo, search.',
     component: lazy(() => import('./pages/InteractionsPage.vue'))
   },
   {
@@ -242,6 +242,25 @@ export const PAGES: DsPage[] = [
     source: 'mar/create/looks/V15.vue (createScreen.ts, newTabOpens.ts)',
     use: 'The New tab, for every user: what to make, the search, a link to start with a blank canvas.',
     component: lazy(() => import('./pages/CreatePage.vue'))
+  },
+  {
+    id: 'tabs',
+    label: 'Tabs',
+    group: 'Atoms',
+    title: 'Tabs',
+    source: 'mar/pages/MarSeg.vue (motion/tabSlide.ts)',
+    use: 'Switch a page’s scope or type; the pill slides to the pick.',
+    component: lazy(() => import('./pages/TabsPage.vue'))
+  },
+  {
+    id: 'form-controls',
+    label: 'Form controls',
+    group: 'Atoms',
+    title: 'Form controls',
+    source:
+      'ui/Input.vue, ui/Select.vue, ui/Switch.vue, ui/Checkbox.vue, mar/pages/MarSearchField.vue (ui/field.variants.ts)',
+    use: 'Text field, search field, select, switch and checkbox: one field shell.',
+    component: lazy(() => import('./pages/FormControlsPage.vue'))
   },
   {
     id: 'workflow-card',
@@ -314,7 +333,7 @@ export const PAGES: DsPage[] = [
     group: 'Atoms',
     title: 'Menus',
     source:
-      'mar/pages/MarItemMenu.vue (menu.ts), mar/assets/AssetLayoutMenu.vue, ui/Select.vue, mar/CreateMenu.vue, mar/MarWorkspaceMenu.vue, mar/MarCreditsFlyout.vue, mar/runOn/MarRunOn.vue, parts/PromptBox.vue, parts/nav/SwitcherMenu.vue (menu family in mar/shell/marShell.css, layers in mar/menus/layers.css)',
+      'mar/pages/MarItemMenu.vue (menu.ts), ui/DropdownMenuContent.vue, ui/DropdownMenuItem.vue, mar/assets/AssetLayoutMenu.vue, ui/Select.vue (menu family in mar/shell/marShell.css, layers in mar/menus/layers.css)',
     use: 'Any list of actions or choices that opens from a trigger.',
     component: lazy(() => import('./pages/MenusPage.vue'))
   },
@@ -333,7 +352,7 @@ export const PAGES: DsPage[] = [
     group: 'Molecules',
     title: 'Items',
     source: 'mar/pages/MarItem.vue (MarItemMenu.vue, MarStatus.vue, FavoriteStar.vue)',
-    use: 'One thing in a library page, as a card or a list row: open, select, star, rename.',
+    use: 'One thing in a page of items, as a card or a list row: open, select, star, rename.',
     component: lazy(() => import('./pages/ItemsPage.vue'))
   },
   {
@@ -341,9 +360,8 @@ export const PAGES: DsPage[] = [
     label: 'Tables',
     group: 'Molecules',
     title: 'Tables',
-    source:
-      'mar/table/table.css (mar/deploy/DeploymentsTable.vue, MarItem list rows, is-mar-* hooks in shared parts)',
-    use: 'The one table: every list view (Builds, Workflows, Apps, Assets, Projects, Spaces, Space members and tools, Models, Deployments, Logs, API keys).',
+    source: 'mar/table/table.css (MarItem list rows, is-mar-* hooks in shared parts)',
+    use: 'The one table: every list view (Builds, My workflows, build settings).',
     component: lazy(() => import('./pages/TablesPage.vue'))
   },
   {
@@ -365,15 +383,7 @@ export const PAGES: DsPage[] = [
     use: 'Sound, 3D, text and data files: the kind drawn on a soft tile, the same on Desktop and in ComfyUI.',
     component: lazy(() => import('./pages/FileTilePage.vue'))
   },
-  {
-    id: 'select-bar',
-    label: 'Selection bar',
-    group: 'Molecules',
-    title: 'Selection bar',
-    source: 'mar/pages/MarSelectBar.vue (MarItemMenu.vue)',
-    use: 'What you can do to everything selected in a library page.',
-    component: lazy(() => import('./pages/SelectBarPage.vue'))
-  },
+
   {
     id: 'background',
     label: 'Home spotlight',
@@ -388,7 +398,7 @@ export const PAGES: DsPage[] = [
     label: 'User',
     group: 'Pages',
     title: 'First-time and Returning',
-    source: 'mar/userStates/ (userState.ts, ExampleArc.vue, MarSpacesEmpty.vue)',
+    source: 'mar/userStates/ (userState.ts)',
     use: 'Check every page for someone who has made nothing yet.',
     component: lazy(() => import('./pages/UserPage.vue'))
   },
@@ -398,7 +408,7 @@ export const PAGES: DsPage[] = [
     group: 'Organisms',
     title: 'Filters bar',
     source:
-      'mar/pages/MarSeg.vue, mar/graph/AssetFilterMenu.vue, mar/assets/AssetLayoutMenu.vue, mar/pages/MarSearchField.vue, mar/explore/MarExplore.vue, mar/pages/MarViewToggle.vue',
+      'mar/pages/MarSeg.vue, mar/graph/AssetFilterMenu.vue, mar/assets/AssetLayoutMenu.vue, mar/pages/MarSearchField.vue, mar/explore/MarExplore.vue',
     use: 'Narrow a page: tabs for its scopes on the left; Filters, search and Layout on the right.',
     component: lazy(() => import('./pages/TabsFiltersPage.vue'))
   },
@@ -417,7 +427,7 @@ export const PAGES: DsPage[] = [
     group: 'Organisms',
     title: 'Cards grid',
     source: 'mar/pages/MarItem.vue in mar/pages/MarWorkflowsPage.vue, MarAssetsPage.vue',
-    use: 'A library page’s items as a grid of cards, the toolbar above.',
+    use: 'A page of items’s items as a grid of cards, the toolbar above.',
     component: lazy(() => import('./pages/CardsGridPage.vue'))
   },
   {
@@ -463,5 +473,6 @@ export const ALIASES: Record<string, string> = {
   cards: 'default-view',
   'row-cards': 'build-card',
   prompt: 'search',
-  banner: 'default-view'
+  banner: 'default-view',
+  'select-bar': 'items'
 }

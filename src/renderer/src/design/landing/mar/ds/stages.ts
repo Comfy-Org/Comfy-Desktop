@@ -119,7 +119,7 @@ const layoutMenu = defineComponent(() => {
 
 /** An item's ⋯ (pages/MarItemMenu.vue): a tag's, as in ComfyUI's Assets
  *  sidebar (its Delete asks first, in the menu), and a card's, with
- *  Move to project's second panel. The red line gets its divider on its own. */
+ *  a submenu's second panel. The red line gets its divider on its own. */
 const TAG_LINES: MenuLine[] = [
   { label: 'Rename tag', icon: Pencil },
   {

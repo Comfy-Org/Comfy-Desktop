@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import Tooltip from '../ui/Tooltip.vue'
 
-const { label = 'Premium · runs with credits', tip = true } = defineProps<{
+const { label = 'Premium, runs with credits', tip = true } = defineProps<{
   label?: string
   tip?: boolean
 }>()
