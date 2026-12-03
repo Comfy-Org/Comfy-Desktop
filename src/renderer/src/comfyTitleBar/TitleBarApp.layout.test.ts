@@ -84,4 +84,12 @@ describe('TitleBarApp on a narrow Windows window', () => {
     expect(w.get('.title-zoom-reset').isVisible()).toBe(true)
     expect(w.get('[data-testid="title-running-apps"]').isVisible()).toBe(true)
   })
+
+  it('keeps the divider midway between the Home icon and the build icon', async () => {
+    const w = await mountCrowdedTitleBar()
+    const home = w.get('.title-home-button svg').element.getBoundingClientRect()
+    const divider = w.get('[data-testid="title-build-divider"]').element.getBoundingClientRect()
+    const buildIcon = w.get('[data-testid="title-build-name"] svg').element.getBoundingClientRect()
+    expect(divider.left - home.right).toBeCloseTo(buildIcon.left - divider.right, 0)
+  })
 })

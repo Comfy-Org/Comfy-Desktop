@@ -122,7 +122,7 @@ const titleInstallPillClass = [
 ].join(' ')
 
 const titleHomeButtonClass =
-  '[-webkit-app-region:no-drag] inline-flex h-7 shrink-0 items-center gap-2 rounded-control border border-solid border-transparent bg-transparent py-0 pr-2.5 pl-2 [font-family:inherit] text-[13px] leading-5 font-normal text-[var(--titlebar-icon)] opacity-85 cursor-pointer transition-[background-color,opacity] duration-[120ms] ease-[ease] [.title-bar.is-hover-active_&]:hover:opacity-100 [.title-bar.is-hover-active_&]:hover:bg-secondary [.title-bar.is-light.is-hover-active_&]:hover:bg-[rgba(0,0,0,0.06)] focus-visible:outline-2 focus-visible:[outline-style:solid] focus-visible:outline-[var(--focus-ring)] focus-visible:outline-offset-1'
+  '[-webkit-app-region:no-drag] inline-flex size-7 shrink-0 items-center justify-center rounded-control border border-solid border-transparent bg-transparent p-0 [font-family:inherit] text-[13px] leading-5 font-normal text-[var(--titlebar-icon)] opacity-85 cursor-pointer transition-[background-color,opacity] duration-[120ms] ease-[ease] [.title-bar.is-hover-active_&]:hover:opacity-100 [.title-bar.is-hover-active_&]:hover:bg-secondary [.title-bar.is-light.is-hover-active_&]:hover:bg-[rgba(0,0,0,0.06)] focus-visible:outline-2 focus-visible:[outline-style:solid] focus-visible:outline-[var(--focus-ring)] focus-visible:outline-offset-1'
 
 const titleDownloadsBadgeClass =
   'pointer-events-none absolute -top-1 -right-1 inline-flex h-3.5 min-w-3.5 items-center justify-center rounded-[999px] bg-[var(--action,#60a5fa)] px-1 py-0 text-[9px] leading-none font-bold text-white tabular-nums [box-shadow:0_0_0_2px_var(--titlebar-bg-active,var(--titlebar-bg,var(--neutral-900)))] [.title-bar:not(.is-light)_&:not(.is-unseen,.is-error)]:text-background [.title-bar.is-light_&:not(.is-unseen,.is-error)]:bg-[var(--titlebar-icon)] [.title-bar.is-light_&:not(.is-unseen,.is-error)]:text-[var(--titlebar-bg-active)] [&.is-unseen]:bg-[#22c55e] [&.is-error]:bg-[var(--danger)] [.title-downloads-tray.has-active_&]:animate-[title-downloads-pulse_1.6s_ease-in-out_infinite] [.title-downloads-tray.is-flashing_&]:[animation:title-downloads-flash_0.55s_cubic-bezier(0.2,0.9,0.3,1.4)_1,title-downloads-pulse_1.6s_ease-in-out_infinite_0.6s]'
@@ -401,17 +401,22 @@ onUnmounted(() => {
         type="button"
         class="title-home-button"
         :class="titleHomeButtonClass"
+        :aria-label="t('titleBar.home')"
+        v-bind="tooltipAttrs(t('titleBar.home'))"
         @click="handleHome"
       >
         <House :size="15" aria-hidden="true" />
-        <span>{{ t('titleBar.home') }}</span>
       </button>
       <div
         v-if="showHomeButton && hasReceivedTitle"
         class="pointer-events-none flex min-w-0 items-center gap-1.5 text-[13px] leading-5 text-[var(--titlebar-icon)] opacity-60"
         data-testid="title-build-name"
       >
-        <span aria-hidden="true">·</span>
+        <span
+          aria-hidden="true"
+          class="mr-[4.5px] h-3 w-px shrink-0 bg-current opacity-50"
+          data-testid="title-build-divider"
+        />
         <component
           :is="installTypeMeta.icon"
           v-if="showInstallTypeIcon"

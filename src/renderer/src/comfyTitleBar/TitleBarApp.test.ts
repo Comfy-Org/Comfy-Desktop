@@ -541,7 +541,8 @@ describe('TitleBarApp', () => {
       const leading = wrapper.find('.title-cluster')
       const home = leading.find('.title-home-button')
       expect(home.exists()).toBe(true)
-      expect(home.text()).toBe('Home')
+      expect(home.text()).toBe('')
+      expect(home.attributes('aria-label')).toBe('Home')
       expect(leading.find(menuButton).exists()).toBe(false)
       expect(leading.find('.title-refresh-button').exists()).toBe(false)
 
