@@ -86,6 +86,7 @@ const launchHarness = vi.hoisted(() => ({
   recordWriteThrows: false,
   idClass: 'machine_derived' as string,
   campaignFetches: 0,
+  campaignScopes: [] as unknown[],
   records: null as null | Map<string, Record<string, unknown>>,
   recordsUpdateThrows: false,
   recordsUpdateGate: null as null | Promise<void>,
@@ -96,8 +97,9 @@ const launchHarness = vi.hoisted(() => ({
 }))
 
 vi.mock('../../coreBetaCampaignFlags', () => ({
-  getCoreBetaCampaigns: async () => {
+  getCoreBetaCampaigns: async (opts: { betaEnabled: boolean }) => {
     launchHarness.campaignFetches++
+    launchHarness.campaignScopes.push(opts.betaEnabled)
     if (launchHarness.campaignsReject) throw new Error('campaign fetch failed')
     return launchHarness.campaigns
   },
@@ -1555,6 +1557,7 @@ describe('core beta report placement', () => {
     launchHarness.recordWriteThrows = false
     launchHarness.idClass = 'machine_derived'
     launchHarness.campaignFetches = 0
+    launchHarness.campaignScopes = []
     launchHarness.campaignsReject = false
     launchHarness.commits = null
     launchHarness.commitShas = []
@@ -1982,13 +1985,52 @@ describe('core beta report placement', () => {
       expect(spawnArgs).not.toContain('--enable-agent')
     })
 
-    it('fetches no campaign answer and applies none when beta is off', async () => {
+    it('applies the agent campaign with beta off, but shows it nowhere as a beta feature', async () => {
       launchHarness.betaEnabled = false
+      launchHarness.grants = [HASHING]
       serveCampaign('enrol')
-      await handleLaunch(ctxFor('campaign-beta-off'))
-      expect(spawnArgs).not.toContain('--enable-agent')
-      expect(launchHarness.recordWrites).toEqual([])
-      expect(launchHarness.campaignFetches, 'an opted-out launch never waits on campaigns').toBe(0)
+      const id = 'campaign-beta-off'
+      expect((await handleLaunch(ctxFor(id))).ok).toBe(true)
+      expect(launchHarness.campaignScopes, 'the campaigns are read in the beta-off scope').toEqual([
+        false
+      ])
+      expect(spawnArgs).toContain('--enable-agent')
+      expect(spawnArgs, 'slot #0 stays beta-only').not.toContain('--enable-asset-hashing')
+      expect(launchHarness.recordWrites).toEqual([[KEY, '--enable-agent', 1]])
+      expect(appliedEvent()).toMatchObject({ campaign_args: [`${KEY}:--enable-agent:1`] })
+      expect(_runningSessions.get(id)?.coreBetaArgs).toEqual([])
+      expect(peekBetaActivationNotice(id)).toBeNull()
+      expect(sent.join('')).toContain('[core-beta] --enable-agent')
+      expect(sent.join('')).not.toContain('opted in')
+    })
+
+    it('proves an agent campaign commit range against the live HEAD with beta off', async () => {
+      const head = gitInitComfyUI()
+      launchHarness.commits = null
+      launchHarness.betaEnabled = false
+      launchHarness.campaigns = {
+        registry: [{ key: KEY, args: ['--enable-agent'] }],
+        answers: new Map([
+          [
+            KEY,
+            parseCampaignAnswer(
+              'enrol',
+              {
+                grants: [
+                  {
+                    arg: '--enable-agent',
+                    commit_ranges: [[head, null]],
+                    enrolment: { epoch: 1, epochs: [1] }
+                  }
+                ]
+              },
+              Date.now()
+            )
+          ]
+        ])
+      }
+      await handleLaunch(ctxFor('campaign-commit-range-beta-off'))
+      expect(spawnArgs).toContain('--enable-agent')
     })
   })
 

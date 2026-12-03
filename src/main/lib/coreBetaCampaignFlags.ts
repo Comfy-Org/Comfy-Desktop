@@ -4,7 +4,8 @@ import {
   CAMPAIGN_REGISTRY_KEY,
   parseCampaignAnswer,
   parseCampaignRecords,
-  parseCampaignRegistry
+  parseCampaignRegistry,
+  scopeCampaignRegistry
 } from './coreBetaCampaigns'
 import type { CampaignAnswer, CampaignRecords, CampaignRegistryEntry } from './coreBetaCampaigns'
 import { makeOpsFlag, readPersistedFile, readPersistedResult, writePersistedEntry } from './opsFlag'
@@ -34,17 +35,25 @@ let bootId: string | null = null
 let savedOnly = false
 let started = false
 
-export async function initCoreBetaCampaigns(opts: { distinctId: string }): Promise<void> {
+export async function initCoreBetaCampaigns(opts: {
+  distinctId: string
+  betaEnabled: boolean
+}): Promise<void> {
   started = true
   const saved: unknown = readPersistedFile(CAMPAIGN_FLAGS_FILE).entries[CAMPAIGN_REGISTRY_KEY]
   const { value, payload } = (saved ?? {}) as {
     value?: FeatureFlagValue
     payload?: unknown
   }
-  const listed = parseCampaignRegistry(value, payload) ?? []
-  startCampaignFlags(listed, opts.distinctId)
-  await Promise.all([registry, ...campaigns.values()].map((flag) => flag.init(opts)))
-  await Promise.all(startCampaignFlags(await registry.get(), opts.distinctId))
+  const { distinctId, betaEnabled } = opts
+  startCampaignFlags(
+    scopeCampaignRegistry(parseCampaignRegistry(value, payload) ?? [], betaEnabled),
+    distinctId
+  )
+  await Promise.all([registry, ...campaigns.values()].map((flag) => flag.init({ distinctId })))
+  await Promise.all(
+    startCampaignFlags(scopeCampaignRegistry(await registry.get(), betaEnabled), distinctId)
+  )
 }
 
 function startCampaignFlags(
@@ -78,7 +87,7 @@ export async function initCoreBetaFlags(opts: {
   bootId = distinctId
   await Promise.all([
     initCoreBetaGrants({ distinctId }),
-    opts.betaEnabled && !savedOnly ? initCoreBetaCampaigns({ distinctId }) : undefined
+    savedOnly ? undefined : initCoreBetaCampaigns({ distinctId, betaEnabled: opts.betaEnabled })
   ])
 }
 
@@ -90,12 +99,15 @@ export async function refreshCoreBetaFlags(): Promise<void> {
   ])
 }
 
-function readSavedCampaigns(): {
+function readSavedCampaigns(betaEnabled: boolean): {
   registry: CampaignRegistryEntry[]
   answers: Map<string, CampaignAnswer>
 } {
   const saved = readPersistedResult(CAMPAIGN_FLAGS_FILE, CAMPAIGN_REGISTRY_KEY)
-  const registry = parseCampaignRegistry(saved?.value, saved?.payload) ?? []
+  const registry = scopeCampaignRegistry(
+    parseCampaignRegistry(saved?.value, saved?.payload) ?? [],
+    betaEnabled
+  )
   const answers = new Map<string, CampaignAnswer>()
   for (const { key } of registry) {
     const entry = readPersistedResult(CAMPAIGN_FLAGS_FILE, key)
@@ -105,14 +117,20 @@ function readSavedCampaigns(): {
   return { registry, answers }
 }
 
-export async function getCoreBetaCampaigns({ live = false } = {}): Promise<{
+export async function getCoreBetaCampaigns({
+  live = false,
+  betaEnabled
+}: {
+  live?: boolean
+  betaEnabled: boolean
+}): Promise<{
   registry: CampaignRegistryEntry[]
   answers: Map<string, CampaignAnswer>
 }> {
-  if (savedOnly) return readSavedCampaigns()
-  if (!started && bootId !== null) await initCoreBetaCampaigns({ distinctId: bootId })
+  if (savedOnly) return readSavedCampaigns(betaEnabled)
+  if (!started && bootId !== null) await initCoreBetaCampaigns({ distinctId: bootId, betaEnabled })
   const read = <T>(flag: OpsFlag<T>): Promise<T> => (live ? flag.getLive() : flag.get())
-  const entries = await read(registry)
+  const entries = scopeCampaignRegistry(await read(registry), betaEnabled)
   if (bootId !== null) startCampaignFlags(entries, bootId)
   const answers = new Map<string, CampaignAnswer>()
   for (const { key } of entries) {
