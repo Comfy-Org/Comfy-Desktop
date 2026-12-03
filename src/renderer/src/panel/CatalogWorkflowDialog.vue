@@ -55,7 +55,7 @@ type PreviewTab = 'result' | 'graph'
 type Zoom = 'fit' | number
 
 const ZOOM_OPTIONS: readonly Zoom[] = ['fit', 50, 100, 200]
-const CAPTION = 'm-0 text-[11px]/4 font-medium tracking-[0.08em] text-subtle-foreground uppercase'
+const CAPTION = 'm-0 text-xs font-medium tracking-[0.08em] text-subtle-foreground uppercase'
 const BOX = 'rounded-[10px] bg-card'
 const COMFY_AUTHOR = /^comfy(ui| org)?$/i
 
@@ -194,9 +194,11 @@ function choiceSize(choice: TargetChoice): string | null {
   return bytes === null ? null : formatBytes(bytes)
 }
 
+const needsLoading = computed(() => needs.value === undefined && !partnerOnly.value)
+
 const needsSummary = computed(() => {
   if (partnerOnly.value) return t('workflowLaunch.needs.partner')
-  if (needs.value === undefined) return t('workflowLaunch.needs.checking')
+  if (needs.value === undefined) return null
   if (needs.value === null) return t('workflowLaunch.needs.failed')
   return models.value.length > 0 ? null : t('workflowLaunch.needs.none')
 })
@@ -765,6 +767,24 @@ onMounted(loadBuildDetails)
               </button>
             </p>
             <ul
+              v-if="needsLoading"
+              class="m-0 mt-1.5 list-none p-0"
+              aria-busy="true"
+              data-testid="workflow-needs-loading"
+            >
+              <li class="sr-only">{{ t('workflowLaunch.needs.checking') }}</li>
+              <li
+                v-for="width in ['w-56', 'w-40', 'w-48']"
+                :key="width"
+                class="flex h-8 items-center gap-3"
+                aria-hidden="true"
+              >
+                <Skeleton :class="['h-3.5 rounded-sm', width]" />
+                <Skeleton class="ml-auto h-3 w-12 rounded-sm" />
+                <Skeleton class="size-4 rounded-sm" />
+              </li>
+            </ul>
+            <ul
               v-if="fileCount > 0"
               ref="needsList"
               tabindex="-1"
@@ -813,10 +833,19 @@ onMounted(loadBuildDetails)
             </ul>
           </section>
 
-          <section v-if="inputChips.length > 0" class="px-5 py-2.5" data-testid="workflow-inputs">
+          <section
+            v-if="needsLoading || inputChips.length > 0"
+            class="px-5 py-2.5"
+            data-testid="workflow-inputs"
+          >
             <div class="flex h-5 items-center gap-2">
               <h3 :class="CAPTION">{{ t('workflowLaunch.needs.title.inputs') }}</h3>
-              <Badge variant="badge" severity="secondary" class="tabular-nums">
+              <Badge
+                v-if="inputChips.length > 0"
+                variant="badge"
+                severity="secondary"
+                class="tabular-nums"
+              >
                 {{ inputCount }}
               </Badge>
               <span
@@ -828,7 +857,12 @@ onMounted(loadBuildDetails)
                 {{ inputsStateLine }}
               </span>
             </div>
-            <ul class="m-0 mt-2.5 flex list-none flex-wrap gap-2 p-0">
+            <Skeleton
+              v-if="needsLoading"
+              class="mt-2.5 h-6 w-20 rounded-sm"
+              data-testid="workflow-inputs-loading"
+            />
+            <ul v-else class="m-0 mt-2.5 flex list-none flex-wrap gap-2 p-0">
               <li v-for="chip in inputChips" :key="chip.mediaType" class="flex">
                 <Tag :label="chip.label" :data-testid="`workflow-input-${chip.mediaType}`">
                   <template #icon>
