@@ -97,38 +97,49 @@ const missingGb = computed(() =>
 )
 const getsModels = computed(() => local.value && missing.value > 0 && !props.offline)
 const openSuffix = computed(() =>
-  !improved.value && props.build && props.primaryLabel === 'Open'
-    ? `on ${props.build.name}`
-    : undefined
+  props.build && props.primaryLabel === 'Open' ? `on ${props.build.name}` : undefined
 )
-const targetStatus = computed(() => {
-  const b = props.build
-  if (!b) return ''
-  const run = b.state === 'running' ? 'Running' : ''
-  const files = ((): string => {
-    if (props.offline && b.kind === 'cloud') return 'Needs a connection'
-    if (props.partner && !props.models.length) return 'Partner model on Comfy Cloud'
-    if (allCloud.value) return 'Every model ready'
-    if (stopped.value) return `${stopped.value} stopped`
-    if (paused.value) return `${paused.value} paused`
-    if (downloading.value) return `${downloading.value} downloading`
-    if (missing.value)
-      return `${missing.value} ${missing.value === 1 ? 'model' : 'models'} missing · ${fmtGb(missingGb.value)}`
-    if (allInstalled.value) return 'Every model here'
-    return ''
-  })()
-  return [run, files].filter(Boolean).join(' · ')
+const MODELS_SHOWN = 4
+const allModels = ref(false)
+watch(
+  () => props.template.id,
+  () => (allModels.value = false)
+)
+const shownModels = computed(() =>
+  improved.value && !allModels.value ? props.models.slice(0, MODELS_SHOWN) : props.models
+)
+const moreModels = computed(() =>
+  improved.value ? Math.max(0, props.models.length - MODELS_SHOWN) : 0
+)
+const notice = computed(() => {
+  if (!improved.value || !props.build || props.offline || props.issue) return ''
+  if (stopped.value)
+    return transferLine(stopped.value, 'stopped at', 'Try again here or from the canvas.')
+  if (downloading.value)
+    return transferLine(
+      transferring.value.length,
+      'downloading ·',
+      'It opens now; downloads keep going in the background.'
+    )
+  if (paused.value)
+    return transferLine(paused.value, 'paused at', 'Resume here or from the canvas.')
+  if (!getsModels.value) return ''
+  const count = `${missing.value} ${missing.value === 1 ? 'model' : 'models'} missing`
+  const them = missing.value === 1 ? 'it' : 'them'
+  return `${count} · ${fmtGb(missingGb.value)}. It opens now; download ${them} from the canvas.`
 })
-const footNote = computed(() => {
-  const b = props.build
-  if (!improved.value || !b || props.offline || props.issue) return ''
-  if (pending.value && props.modelsNote && !missing.value) return props.modelsNote
-  if (getsModels.value)
-    return `Opens in ${b.name} now; download the ${fmtGb(missingGb.value)} of models from the canvas.`
-  if (props.primaryLabel !== 'Open') return ''
-  if (b.kind === 'cloud') return `Runs on ${b.name}. Nothing to download.`
-  return `Opens in ${b.name}.`
+const transferring = computed(() =>
+  props.models.filter((m) => ['downloading', 'paused', 'stopped'].includes(m.mark))
+)
+const transferPercent = computed(() => {
+  const rows = transferring.value
+  if (!rows.length) return 0
+  return Math.round((rows.reduce((n, m) => n + m.progress, 0) / rows.length) * 100)
 })
+function transferLine(count: number, state: string, next: string): string {
+  const models = `${count} ${count === 1 ? 'model' : 'models'}`
+  return `${models} ${state} ${transferPercent.value}%. ${next}`
+}
 const minComfy = computed(() => minComfyShownFor(props.template).replace(/^v/, ''))
 const allCloud = computed(
   () => props.models.length > 0 && props.models.every((m) => m.mark === 'cloud')
@@ -213,7 +224,7 @@ const compactUses = (uses: string): string => {
           @click="aboutOpen = !aboutOpen"
         >
           {{ aboutOpen ? 'Show less' : 'Show more'
-          }}<ChevronDown :size="14" :class="aboutOpen && 'is-open'" />
+          }}<ChevronDown :size="12" :class="aboutOpen && 'is-open'" />
         </button>
       </section>
 
@@ -227,6 +238,7 @@ const compactUses = (uses: string): string => {
           v-model:open="modelsOpen"
           :count="models.length"
           :label-id="`${id}-models`"
+          :collapsible="!improved"
           :controls="`${id}-model-rows`"
           data-tpl-m3-models-head
         >
@@ -247,9 +259,9 @@ const compactUses = (uses: string): string => {
             </button>
           </template>
         </MarModelsHeader>
-        <ul v-show="modelsOpen" :id="`${id}-model-rows`" class="mar-tpl3-rows">
+        <ul v-show="improved || modelsOpen" :id="`${id}-model-rows`" class="mar-tpl3-rows">
           <MarModelRow
-            v-for="m in models"
+            v-for="m in shownModels"
             :key="m.name"
             :filename="m.name"
             :type="m.type"
@@ -331,6 +343,18 @@ const compactUses = (uses: string): string => {
             <span v-else class="mar-tpl3-mark" />
           </MarModelRow>
         </ul>
+        <button
+          v-if="moreModels"
+          type="button"
+          class="mar-tpl3-more mar-tpl3-more-models"
+          :aria-expanded="allModels"
+          :aria-controls="`${id}-model-rows`"
+          data-tpl-m3-more-models
+          @click="allModels = !allModels"
+        >
+          {{ allModels ? 'Show less' : `Show ${moreModels} more`
+          }}<ChevronDown :size="12" :class="allModels && 'is-open'" />
+        </button>
       </section>
       <section v-else-if="partner" class="mar-tpl3-group mar-tpl3-card" data-tpl-m3-models>
         <h3 class="mar-tpl3-group-head"><span class="mar-tpl3-label">Models</span></h3>
@@ -398,9 +422,6 @@ const compactUses = (uses: string): string => {
     </div>
 
     <footer class="mar-tpl3-foot" :class="improved && 'is-improved'">
-      <div v-if="improved && build && $slots.picker" class="mad-pick mar-tpl3-target-pick">
-        <slot name="picker" :row="true" :status="targetStatus" />
-      </div>
       <div v-if="offline" class="mar-tpl3-flag" data-tone="info" role="status" data-tpl-m3-offline>
         <WifiOff :size="14" class="mar-tpl3-flag-icon" />
         <span class="mar-tpl3-flag-text">{{ OFFLINE_LINE }}</span>
@@ -428,9 +449,10 @@ const compactUses = (uses: string): string => {
           {{ issue.fixShort ?? issue.fix }}
         </button>
       </div>
-      <p v-else-if="footNote" class="mar-tpl3-note mar-tpl3-foot-note" data-tpl-m3-note>
-        {{ footNote }}
-      </p>
+      <div v-else-if="notice" class="mar-tpl3-flag" data-tone="info" role="status" data-tpl-m3-note>
+        <Info :size="14" class="mar-tpl3-flag-icon" />
+        <span class="mar-tpl3-flag-text">{{ notice }}</span>
+      </div>
       <MarSplitButton
         class="mar-tpl3-split"
         :label="primaryLabel"
@@ -445,9 +467,7 @@ const compactUses = (uses: string): string => {
         data-tpl-primary
         @run="emit('open')"
       >
-        <template v-if="$slots.picker && !improved" #more
-          ><slot name="picker" :row="false" status=""
-        /></template>
+        <template v-if="$slots.picker" #more><slot name="picker" /></template>
       </MarSplitButton>
     </footer>
   </aside>

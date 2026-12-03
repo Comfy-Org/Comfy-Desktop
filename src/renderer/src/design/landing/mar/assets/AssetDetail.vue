@@ -443,9 +443,12 @@ watch(
 )
 const metaParts = computed(() => [
   KIND[asset.type] ?? 'File',
-  ...chips.value,
+  ...(improved.value ? [] : chips.value),
   `${facts.value.imported ? 'Imported' : 'Created'} ${added.value}`
 ])
+const chipRow = computed(
+  () => chips.value.length > 0 && (titled.value ? improved.value : full.value && !showViewer.value)
+)
 const opensInApp = computed(() => onDisk.value && ['image', 'video', 'audio'].includes(asset.type))
 const copyable = computed(() => asset.type === 'image')
 const hasMore = computed(
@@ -868,7 +871,7 @@ onBeforeUnmount(() => {
                   >
                 </p>
                 <p v-else-if="full && !showViewer" class="mad-sub">{{ subtitle }}</p>
-                <div v-if="full && !showViewer && !titled && chips.length" class="mad-chips">
+                <div v-if="chipRow" class="mad-chips" data-asset-chips>
                   <span v-for="c in chips" :key="c" class="mad-tag mad-model">{{ c }}</span>
                 </div>
               </div>

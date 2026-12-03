@@ -87,7 +87,6 @@ import TplMainPanel, { type SavedMeta } from './TplMainPanel.vue'
 import TplM3Panel, { type M3Issue } from './TplM3Panel.vue'
 import TplExamplesStrip from './TplExamplesStrip.vue'
 import TplM3PanelPrevious from './TplM3PanelPrevious.vue'
-import TplTargetRow from './TplTargetRow.vue'
 import { tplM3Look } from './tplM3Look'
 import {
   M3_OPENS,
@@ -1837,7 +1836,7 @@ const savedMeta = computed<SavedMeta | undefined>(() => {
           @resume="m3Resume"
           @fix="m3Fix"
         >
-          <template #picker="{ row, status }">
+          <template #picker>
             <MarBuildSelect
               v-if="shown"
               :selected-id="shown.inst.id"
@@ -1845,14 +1844,12 @@ const savedMeta = computed<SavedMeta | undefined>(() => {
               :blocked="m3Blocked"
               :disabled="phase === 'busy'"
               side="top"
-              :align="row ? 'start' : 'end'"
-              :width-of="row ? '.mar-tpl3-target' : '.mar-tpl3-split'"
+              align="end"
+              width-of=".mar-tpl3-split"
               @pick="m3Pick"
             >
-              <template #trigger="{ open: menuOpen }">
-                <TplTargetRow v-if="row" :inst="shown.inst" :status="status" :open="menuOpen" />
+              <template #trigger>
                 <button
-                  v-else
                   type="button"
                   class="mar-split-more"
                   :aria-label="`Opens in ${shown.inst.name}. Change build`"

@@ -6,7 +6,6 @@ import type { ProtoInstance, Template } from '../../../mock'
 import { hostActions, toast } from '../../../useProto'
 import TplM3Panel, { type M3Issue } from '../../templateModal/TplM3Panel.vue'
 import MarBuildSelect from '../../builds/MarBuildSelect.vue'
-import TplTargetRow from '../../templateModal/TplTargetRow.vue'
 import {
   aboutFor,
   fmtGb,
@@ -217,21 +216,18 @@ function onOpenChange(v: boolean): void {
       @resume="resumeModel"
       @fix="fix"
     >
-      <template #picker="{ row, status }">
+      <template #picker>
         <MarBuildSelect
           v-if="shown"
           :selected-id="shown.inst.id"
           :hint="hint"
           :blocked="blocked"
           side="top"
-          :align="row ? 'start' : 'end'"
-          :width-of="row ? '.mar-tpl3-target' : undefined"
+          align="end"
           @pick="pick"
         >
-          <template #trigger="{ open: menuOpen }">
-            <TplTargetRow v-if="row" :inst="shown.inst" :status="status" :open="menuOpen" />
+          <template #trigger>
             <button
-              v-else
               type="button"
               class="mar-split-more"
               :aria-label="`Opens in ${shown.inst.name}. Change build`"

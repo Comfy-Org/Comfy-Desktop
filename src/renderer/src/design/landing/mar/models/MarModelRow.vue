@@ -90,7 +90,7 @@ const fullTitle = computed(() => `${filename}\n${detail.value}`)
 }
 .mar-model-row.is-compact .mar-model-text {
   flex-direction: row;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
 }
 .mar-model-row.is-compact .mar-model-name {
@@ -99,6 +99,7 @@ const fullTitle = computed(() => `${filename}\n${detail.value}`)
 }
 .mar-model-row.is-compact .mar-model-sub {
   flex: none;
+  line-height: 18px;
 }
 .mar-model-end {
   display: inline-flex;
