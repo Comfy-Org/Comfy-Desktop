@@ -7,6 +7,7 @@ import {
 } from './telemetry'
 import { normalizeExceptionContext, scrubAll } from '../../../shared/piiScrub'
 import { ERROR_MESSAGE_MAX, ERROR_STACK_MAX } from '../../../shared/errorEvent'
+import { isBenignBrowserErrorMessage } from '../../../shared/benignBrowserErrors'
 import { sessionKindOf } from '../../../shared/performanceTestSession'
 import {
   isDatadogMirroredEvent,
@@ -407,6 +408,7 @@ export function initializeRendererBootstrap(role: RendererRole = 'panel'): void 
   void initializeProviders()
 
   window.addEventListener('error', (event) => {
+    if (isBenignBrowserErrorMessage(event.message)) return
     const serialized = serializeUnknownError(event.error || event.message)
     reportRendererError({
       source: 'renderer-window-error',
