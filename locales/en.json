@@ -368,7 +368,7 @@
     "needs": {
       "partner": "Partner API on Comfy Cloud",
       "checking": "Checking files…",
-      "none": "Nothing to download",
+      "none": "No models needed",
       "title": {
         "models": "Models",
         "inputs": "Inputs"
@@ -386,7 +386,7 @@
       },
       "failed": "Couldn't check the files",
       "retry": "Try again",
-      "showAll": "Show all {count} files"
+      "showAll": "Show all {count} models"
     },
     "action": {
       "logIn": "Log in to Comfy Cloud",

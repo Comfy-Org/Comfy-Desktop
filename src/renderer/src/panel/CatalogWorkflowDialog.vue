@@ -160,8 +160,6 @@ const inputChips = computed(() =>
       : []
   })
 )
-const needsFiles = computed(() => models.value.length > 0 || inputs.value.length > 0)
-const totalBytes = computed(() => knownBytes([...models.value, ...inputs.value]))
 const shown = computed(() => selected.value ?? choices.value[0] ?? null)
 const missingBytes = computed(() =>
   selected.value ? knownBytes(missingFiles(selected.value)) : null
@@ -206,16 +204,18 @@ const needsSummary = computed(() => {
 
 const needsState = computed<'installed' | 'downloads' | 'cloud' | null>(() => {
   const choice = selected.value
-  if (!choice || !needsFiles.value) return null
+  if (!choice || models.value.length === 0) return null
   if (choice.where === 'cloud') return 'cloud'
-  if (choice.state === 'missing') return 'downloads'
-  return choice.state === 'ready' ? 'installed' : null
+  if (choice.state !== 'missing' && choice.state !== 'ready') return null
+  return choice.missing.length > 0 ? 'downloads' : 'installed'
 })
 
 const needsStateLine = computed(() => {
-  if (!needsFiles.value) return null
+  if (models.value.length === 0) return null
   const state = needsState.value
-  const bytes = state === 'downloads' ? missingBytes.value : totalBytes.value
+  const bytes = knownBytes(
+    state === 'downloads' && selected.value ? selected.value.missing : models.value
+  )
   return [
     state ? t(`workflowLaunch.needs.state.${state}`) : null,
     state === 'cloud' || bytes === null ? null : formatBytes(bytes)

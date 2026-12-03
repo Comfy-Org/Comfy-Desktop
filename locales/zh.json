@@ -368,7 +368,7 @@
     "needs": {
       "partner": "Comfy Cloud 上的合作伙伴 API",
       "checking": "正在检查文件…",
-      "none": "无需下载",
+      "none": "无需模型",
       "title": {
         "models": "模型",
         "inputs": "输入"
@@ -386,7 +386,7 @@
       },
       "failed": "无法检查文件",
       "retry": "重试",
-      "showAll": "显示全部 {count} 个文件"
+      "showAll": "显示全部 {count} 个模型"
     },
     "action": {
       "logIn": "登录 Comfy Cloud",
