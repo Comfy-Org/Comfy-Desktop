@@ -100,17 +100,16 @@ export const CONTENT: Record<string, Content> = {
     when: ['The state of a run, build or item, next to its name or on its picture.'],
     whenNot: ['Progress percentages: they live in the queue.', 'Decoration or categories.'],
     rules: [
-      'Running spins, Completed is a check, Failed an octagon, Draft a hollow dot.',
+      'Running spins, Queued a clock, Completed a check, Failed an octagon, Unsaved a hollow dot.',
       'Colour means status; nothing else is coloured.',
-      'On a picture: dark glass in both themes, light words, the colour in the icon.',
-      'On cards: top-left, moving right for the select check.'
+      'On a picture: dark glass in both themes, bottom left on a card.'
     ],
     tokens: [
       { name: 'height', selector: '.mar-status', use: '' },
       { name: 'padding', selector: '.mar-status', use: '' },
       { name: 'border-radius', selector: '.mar-status', use: '' },
       { name: 'font-size', selector: '.mar-status', use: '' },
-      fg('--color-status-running', 'Running, live'),
+      fg('--color-status-running', 'Running'),
       fg('--color-status-danger', 'Failed, over a limit'),
       fg('--color-media-overlay', 'Chip on a picture')
     ],
@@ -237,11 +236,17 @@ export const CONTENT: Record<string, Content> = {
     when: ['A place with nothing in it yet, no results, or an error.'],
     whenNot: ['A loading state: skeletons in the content’s shape.'],
     rules: [
-      'Three pictures of what will live here, the place’s icon, one line.',
-      'The one action that fills it; a second only if quieter.',
-      'Errors use the same design, with Try again.'
+      'The place’s icon on a small round badge, a title, one line. No pictures.',
+      'At most one action, the one that fills it; none when there is nothing to do.',
+      'No results and errors use the same layout; an error retries.'
     ],
-    play: 'empty'
+    play: 'empty',
+    usedIn: [
+      'Empty tabs and pages (Assets, Builds), no results, couldn’t load; production’s EmptyState.'
+    ],
+    open: [
+      'The prototype’s full-page empty states (MarPage: Assets, Workflows in M4) still draw three fanned pictures over the badge; production and this reference do not.'
+    ]
   },
   'title-bar': {
     heroWidth: '100%',
@@ -331,10 +336,10 @@ export const CONTENT: Record<string, Content> = {
   'asset-view': {
     rules: [
       'The picture fits the stage; zoomed, it fills it up to its rounded edges, never a box inside it.',
-      'Zoom (and Compare) bottom right in the menu glass; the percentage opens the slider and its shortcuts.',
+      'Zoom bottom right in the menu glass; the percentage opens the slider and its shortcuts.',
       'The details are a panel a step lighter, 14px corners, no stroke, no shadow.',
-      'More (⋯) at the top right by the name; the foot keeps Download and Open workflow.',
-      'Section titles are uppercase labels; field names stay sentence case.'
+      'More (⋯) and × at the top right by the name; the foot keeps Show in Finder (primary) and Open workflow.',
+      'A file name wraps only after _, -, . or /, two lines at most, the full name on hover.'
     ]
   },
   'media-badge': {
@@ -350,8 +355,7 @@ export const CONTENT: Record<string, Content> = {
     whenNot: ['A plain image in Assets: the picture says it.', 'A run’s state: Status chips.'],
     rules: [
       'Bottom left, 8px in: the light dark glass pill (rgb(14 14 16 / 0.28), blur 14px).',
-      'A video: its icon and length, counting while it plays on hover; the bar along the bottom scrubs.',
-      'On hover a title can take the corner (Apps tiles fade the badge).'
+      'A video: its icon and length, counting while it plays on hover; the bar along the bottom scrubs.'
     ],
     tokens: [
       { name: 'height', selector: '.mar-asset-len', use: 'Pill' },

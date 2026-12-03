@@ -17,7 +17,6 @@ import hillsFog from '../../assets/hills-fog.jpg'
 import Button from '../../../ui/Button.vue'
 import { ComfyWorkflow } from '../../icons/comfyIcons'
 import MarEmpty from '../../pages/MarEmpty.vue'
-import { EMPTY_PICS } from '../../pages/emptyArt'
 import MarItem from '../../pages/MarItem.vue'
 import MarSeg from '../../pages/MarSeg.vue'
 import MarStatus from '../../pages/MarStatus.vue'
@@ -238,7 +237,6 @@ const bar = (name: string): TitleBarState => ({
             title="No workflows yet"
             text="Start from a template."
             :action="side === 'do' ? 'Browse templates' : undefined"
-            :pics="side === 'do' ? EMPTY_PICS.workflows : []"
             compact
           >
             <template v-if="side === 'dont'">

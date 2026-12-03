@@ -184,16 +184,7 @@ export const PAGES: DsPage[] = [
     use: 'Keyboard and pointer: focus, tabs, menus, selection, rename, undo, search.',
     component: lazy(() => import('./pages/InteractionsPage.vue'))
   },
-  {
-    id: 'brand-imagery',
-    label: 'Brand imagery',
-    group: 'Foundations',
-    title: 'Brand imagery',
-    source:
-      'mar/brand/imagery.ts, GradedImage.vue, WorkflowGradient.vue; mar/shell/MarWires.vue, homeBackgrounds.css',
-    use: 'Any picture we make (tiles, covers, Home backgrounds): one grade, the link colours, one grain.',
-    component: lazy(() => import('./pages/BrandImageryPage.vue'))
-  },
+
   {
     id: 'title-bar',
     label: 'Title bar',
@@ -369,8 +360,7 @@ export const PAGES: DsPage[] = [
     label: 'Media badges',
     group: 'Atoms',
     title: 'Media badges',
-    source:
-      'mar/pages/MarAssetsPage.vue (.mar-asset-len, .mar-asset-seek), mar/explore/hub (Apps tiles)',
+    source: 'mar/pages/MarAssetsPage.vue (.mar-asset-len, .mar-asset-seek)',
     use: 'A video’s length over its picture, bottom left; only where it tells something.',
     component: lazy(() => import('./pages/MediaBadgePage.vue'))
   },
@@ -393,15 +383,7 @@ export const PAGES: DsPage[] = [
     use: 'Behind Home only; other pages stay plain or take their page photo.',
     component: lazy(() => import('./pages/BackgroundPage.vue'))
   },
-  {
-    id: 'user',
-    label: 'User',
-    group: 'Pages',
-    title: 'First-time and Returning',
-    source: 'mar/userStates/ (userState.ts)',
-    use: 'Check every page for someone who has made nothing yet.',
-    component: lazy(() => import('./pages/UserPage.vue'))
-  },
+
   {
     id: 'tabs-filters',
     label: 'Filters bar',
@@ -474,5 +456,7 @@ export const ALIASES: Record<string, string> = {
   'row-cards': 'build-card',
   prompt: 'search',
   banner: 'default-view',
-  'select-bar': 'items'
+  'select-bar': 'items',
+  'brand-imagery': 'colour',
+  user: 'default-view'
 }

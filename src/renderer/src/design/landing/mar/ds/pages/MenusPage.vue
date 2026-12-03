@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { CREDITS_STATES } from '../../credits'
 import type { AppAction } from '../appActions'
 import AppShot from '../kit/AppShot.vue'
 import Cells from '../kit/Cells.vue'
@@ -70,29 +69,6 @@ const CATALOG: { label: string; run: AppAction; crop: [number, number, number, n
   >
     <Cells :min="420">
       <Stage id="select-menu" label="single choice · the row filled" />
-    </Cells>
-  </Section>
-  <Section
-    title="Workspace"
-    note="From the sidebar's foot, upwards. The summary (workspace, credits, Add credits) is a raised panel at the top."
-  >
-    <Cells :min="300">
-      <Stage id="workspace-menu" label="open" />
-      <Stage id="workspace-menu-hover" label="row highlighted" />
-    </Cells>
-  </Section>
-  <Section
-    title="Credits flyout"
-    note="Opens from Credits in the sidebar. Every one of Alex's states (UI Playground › Credits state)."
-  >
-    <Cells :min="560">
-      <Stage
-        v-for="s in CREDITS_STATES"
-        id="credits-flyout"
-        :key="s.value"
-        :label="s.label"
-        :seed="{ 'comfy.design.mar.creditsState': s.value }"
-      />
     </Cells>
   </Section>
 </template>

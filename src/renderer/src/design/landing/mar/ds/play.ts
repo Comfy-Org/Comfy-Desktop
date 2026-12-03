@@ -31,21 +31,7 @@ export interface PlaySpec {
   fixed?: string
 }
 
-const STATUSES = [
-  'executing',
-  'completed',
-  'failed',
-  'queued',
-  'draft',
-  'running',
-  'launching',
-  'live',
-  'paused',
-  'stopped',
-  'shared',
-  'update',
-  'changes'
-]
+const STATUSES = ['executing', 'queued', 'completed', 'failed', 'draft']
 
 export const SPECS: PlaySpec[] = [
   {
@@ -101,17 +87,16 @@ export const SPECS: PlaySpec[] = [
     note: 'Every place with nothing in it, no results or an error.',
     fixed: ':icon="ComfyWorkflow"',
     controls: [
-      { name: 'title', kind: 'text', default: 'No workflows yet', required: true },
+      { name: 'title', kind: 'text', default: 'Nothing matches', required: true },
       {
         name: 'text',
         kind: 'text',
-        default: 'Start from a template, or open ComfyUI and save what you make.',
+        default: 'Try another word, or clear the filters.',
         required: true
       },
-      { name: 'action', kind: 'text', default: 'Browse templates' },
+      { name: 'action', kind: 'text', default: 'Clear filters' },
       { name: 'second', kind: 'text', default: '' },
-      { name: 'pictures', kind: 'bool', default: true, role: 'picture' },
-      { name: 'compact', kind: 'bool', default: false, group: 'Appearance' },
+      { name: 'compact', kind: 'bool', default: true, group: 'Appearance' },
       { name: 'tone', kind: 'select', options: ['', 'error'], default: '' }
     ]
   },
@@ -168,7 +153,7 @@ export function usage(spec: PlaySpec, values: Record<string, Value>): string {
     const x = v[c.name]
     if (c.role === 'slot') slot = String(x)
     else if (c.role === 'picture') {
-      if (x) attrs.push(spec.id === 'item' ? ':thumb="thumb(id)"' : ':pics="EMPTY_PICS.workflows"')
+      if (x) attrs.push(':thumb="thumb(id)"')
     } else if (c.role === 'options') {
       const opts = String(x)
         .split(',')

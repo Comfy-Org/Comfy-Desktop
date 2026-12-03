@@ -1,9 +1,7 @@
 <script setup lang="ts">
 import { Box, CloudOff, RotateCw, SearchX, Server } from 'lucide-vue-next'
 import Button from '../../../ui/Button.vue'
-import { ComfyWorkflow } from '../../icons/comfyIcons'
 import MarEmpty from '../../pages/MarEmpty.vue'
-import { EMPTY_PICS } from '../../pages/emptyArt'
 import Cell from '../kit/Cell.vue'
 import Cells from '../kit/Cells.vue'
 import Section from '../kit/Section.vue'
@@ -11,47 +9,28 @@ import Section from '../kit/Section.vue'
 
 <template>
   <Section
-    title="A page with nothing yet"
-    note="A fan of three pictures of what will live here, the place's icon on a round badge, a title, one line, and the one action that fills it (a quieter second is optional). Every page of items uses it."
+    title="Empty state"
+    note="The one empty state, as production draws it (EmptyState): the place's icon on a small round badge, a title, one line, and the action that fills it when there is one. No pictures."
   >
-    <Cells :min="440">
-      <Cell label="one action" fill>
-        <MarEmpty
-          :icon="ComfyWorkflow"
-          title="No workflows yet"
-          text="Start from a workflow template, or open ComfyUI and save what you make."
-          action="Browse templates"
-          :pics="EMPTY_PICS.workflows"
-        />
-      </Cell>
-      <Cell label="with a second action" fill>
+    <Cells :min="360">
+      <Cell label="nothing here yet" fill>
         <MarEmpty
           :icon="Server"
-          title="Set up where your work runs"
-          text="Install ComfyUI on this computer, or run on Comfy Cloud with nothing to install."
-          action="Install on this computer"
-          second="Use Comfy Cloud"
-          :pics="EMPTY_PICS.apps"
+          title="No cloud builds"
+          text="Set one up to run on Comfy Cloud with nothing to install."
+          action="Set up a cloud build"
+          compact
         />
       </Cell>
     </Cells>
   </Section>
+
   <Section
-    title="Inside a page"
-    note="`compact`: an empty tab inside a page. No pictures shows the badge alone."
+    title="States"
+    note="Empty, no results and couldn't load use the same layout. With nothing to do, no button. A problem uses the error tone: the badge reads as a problem, and the action retries."
   >
     <Cells :min="300">
-      <Cell label="compact, with pictures" fill>
-        <MarEmpty
-          :icon="ComfyWorkflow"
-          title="No workflows yet"
-          text="Workflows you save show up here."
-          action="New workflow"
-          :pics="EMPTY_PICS.workflows"
-          compact
-        />
-      </Cell>
-      <Cell label="compact, badge alone" fill>
+      <Cell label="empty, no action · an empty tab" fill>
         <MarEmpty
           :icon="Box"
           title="No 3D files yet"
@@ -59,13 +38,6 @@ import Section from '../kit/Section.vue'
           compact
         />
       </Cell>
-    </Cells>
-  </Section>
-  <Section
-    title="No results and errors"
-    note='`tone="error"`: the badge reads as a problem, not an invitation. The action clears or retries.'
-  >
-    <Cells :min="300">
       <Cell label="no results" fill>
         <MarEmpty
           :icon="SearchX"
@@ -79,8 +51,9 @@ import Section from '../kit/Section.vue'
       <Cell label="couldn't load" fill>
         <MarEmpty
           :icon="CloudOff"
-          title="Couldn't load your workflows"
+          title="Couldn't load your builds"
           text="Check your connection and try again."
+          compact
           tone="error"
         >
           <Button><RotateCw :size="14" />Try again</Button>

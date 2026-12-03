@@ -261,8 +261,7 @@ DS's Motion page (`ds/motion.ts`).
   No toast after a redirect, on opening things, or for pickers.
 - **Media badges bottom left**, the glass pill, 8px in: a video's icon and
   length, counting while it plays. Only where they tell something (no
-  badge on a plain image in Assets). On hover a title can take the corner
-  (Apps tiles fade the badge).
+  badge on a plain image in Assets).
 - **Files without a picture** (sound, 3D, text) draw their kind: the icon and
   extension on a soft tile, the same on Desktop and in ComfyUI.
 

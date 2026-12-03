@@ -11,7 +11,6 @@ import Switch from '../../../ui/Switch.vue'
 import Tooltip from '../../../ui/Tooltip.vue'
 import { ComfyWorkflow } from '../../icons/comfyIcons'
 import MarEmpty from '../../pages/MarEmpty.vue'
-import { EMPTY_PICS } from '../../pages/emptyArt'
 import MarItem from '../../pages/MarItem.vue'
 import MarSeg from '../../pages/MarSeg.vue'
 import MarStatus, { type ItemStatus } from '../../pages/MarStatus.vue'
@@ -178,7 +177,6 @@ onBeforeUnmount(() => ro?.disconnect())
               :text="s('text')"
               :action="s('action') || undefined"
               :second="s('second') || undefined"
-              :pics="b('pictures') ? EMPTY_PICS.workflows : []"
               :compact="b('compact')"
               :tone
             />

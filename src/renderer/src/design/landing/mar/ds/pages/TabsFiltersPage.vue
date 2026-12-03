@@ -37,7 +37,6 @@ const view = ref<'masonry' | 'rows' | 'grid'>('masonry')
 const size = ref(2)
 const sort = ref('newest')
 const query = ref('')
-const TUNING = 'comfy.design.uiTuning.v5'
 const TOOLBAR: [number, number, number, number] = [290, 172, 960, 60]
 const TITLE_ROW: [number, number, number, number] = [290, 80, 960, 80]
 </script>
@@ -130,26 +129,6 @@ const TITLE_ROW: [number, number, number, number] = [290, 80, 960, 80]
     <Cells :min="420">
       <Stage id="layout-menu" label="open" />
       <Stage id="layout-menu-sub" label="Sort by open" />
-    </Cells>
-  </Section>
-
-  <Section
-    title="Corners"
-    note="UI Playground › Corners moves every tab, filter and search together: Default (10 / 7, the default) or Soft (14 / 11). The tab track sits 2px above the control radius."
-  >
-    <Cells :min="520">
-      <AppShot
-        label="Soft · 14 / 11"
-        page="assets"
-        :crop="TOOLBAR"
-        :seed="{ [TUNING]: { radius: 'soft' } }"
-      />
-      <AppShot
-        label="Default · 10 / 7 (default)"
-        page="assets"
-        :crop="TOOLBAR"
-        :seed="{ [TUNING]: { radius: 'default' } }"
-      />
     </Cells>
   </Section>
 </template>
