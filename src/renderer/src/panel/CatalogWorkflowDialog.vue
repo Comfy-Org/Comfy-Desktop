@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useEventListener, useOnline, useResizeObserver } from '@vueuse/core'
 import {
@@ -192,16 +192,6 @@ const needsState = computed<'installed' | 'downloads' | 'cloud' | null>(() => {
   return choice.state === 'ready' ? 'installed' : null
 })
 
-const FILES_SHOWN = 6
-const fileCount = computed(() => models.value.length + inputs.value.length)
-const filesCut = computed(() => !showAllFiles.value && fileCount.value > FILES_SHOWN + 1)
-const shownModels = computed(() =>
-  filesCut.value ? models.value.slice(0, FILES_SHOWN) : models.value
-)
-const shownInputs = computed(() =>
-  filesCut.value ? inputs.value.slice(0, FILES_SHOWN - shownModels.value.length) : inputs.value
-)
-
 function modelMissing(wanted: CatalogWorkflowModel): boolean {
   const key = modelKey(wanted)
   return selected.value?.missing.some((model) => modelKey(model) === key) ?? false
@@ -210,6 +200,40 @@ function modelMissing(wanted: CatalogWorkflowModel): boolean {
 function inputMissing(wanted: CatalogWorkflowInput): boolean {
   return selected.value?.missingInputs.some((input) => input.filename === wanted.filename) ?? false
 }
+
+function missingFirst<T>(files: T[], missing: (file: T) => boolean): { lacked: T[]; held: T[] } {
+  return { lacked: files.filter(missing), held: files.filter((file) => !missing(file)) }
+}
+
+const needsList = ref<HTMLElement | null>(null)
+
+async function showAllFilesInList(): Promise<void> {
+  showAllFiles.value = true
+  await nextTick()
+  needsList.value?.focus()
+}
+
+const FILES_SHOWN = 6
+const fileCount = computed(() => models.value.length + inputs.value.length)
+const filesCut = computed(() => !showAllFiles.value && fileCount.value > FILES_SHOWN + 1)
+const shownFiles = computed(() => {
+  const model = missingFirst(models.value, modelMissing)
+  const input = missingFirst(inputs.value, inputMissing)
+  if (!filesCut.value) {
+    return { models: [...model.lacked, ...model.held], inputs: [...input.lacked, ...input.held] }
+  }
+  let room = FILES_SHOWN
+  function take<T>(files: T[]): T[] {
+    const taken = files.slice(0, room)
+    room -= taken.length
+    return taken
+  }
+  const lackedModels = take(model.lacked)
+  const lackedInputs = take(input.lacked)
+  const heldModels = take(model.held)
+  const heldInputs = take(input.held)
+  return { models: [...lackedModels, ...heldModels], inputs: [...lackedInputs, ...heldInputs] }
+})
 
 const action = computed<{ label: string; disabled: boolean; run: () => void }>(() => {
   const choice = selected.value
@@ -677,22 +701,15 @@ onMounted(async () => {
                   aria-hidden="true"
                 />
               </button>
-              <div
-                v-if="needs === undefined && !partnerOnly"
-                class="rounded-b-[10px] bg-sidebar-background px-3 py-1"
-                data-testid="workflow-needs-checking"
-              >
-                <div v-for="row in 3" :key="row" class="flex h-8 items-center">
-                  <Skeleton class="h-3.5 w-full rounded-[4px]" />
-                </div>
-              </div>
               <ul
-                v-else-if="needsOpen && needsFiles"
-                class="m-0 list-none bg-sidebar-background px-3 py-1 rounded-b-[10px]"
+                v-if="needsOpen && needsFiles"
+                ref="needsList"
+                tabindex="-1"
+                class="m-0 list-none rounded-b-[10px] bg-sidebar-background px-3 py-1 outline-none"
                 data-testid="workflow-needs-list"
               >
                 <li
-                  v-for="model in shownModels"
+                  v-for="model in shownFiles.models"
                   :key="`${model.directory}/${model.filename}`"
                   class="flex h-8 items-center gap-2 text-[13px]"
                 >
@@ -723,7 +740,7 @@ onMounted(async () => {
                   />
                 </li>
                 <li
-                  v-for="input in shownInputs"
+                  v-for="input in shownFiles.inputs"
                   :key="`input/${input.filename}`"
                   class="flex h-8 items-center gap-2 text-[13px]"
                   :data-testid="`workflow-needs-input-${input.filename}`"
@@ -757,9 +774,9 @@ onMounted(async () => {
                 <li v-if="filesCut">
                   <button
                     type="button"
-                    class="flex h-8 w-full items-center border-0 bg-transparent p-0 text-left text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:underline"
+                    class="flex h-8 w-full items-center rounded-md border-0 bg-transparent p-0 text-left text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                     data-testid="workflow-needs-show-all"
-                    @click="showAllFiles = true"
+                    @click="showAllFilesInList"
                   >
                     {{ t('workflowLaunch.needs.showAll', { count: fileCount }) }}
                   </button>

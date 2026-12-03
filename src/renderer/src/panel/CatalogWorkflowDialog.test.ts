@@ -579,14 +579,6 @@ describe('the workflow page', () => {
     expect(dialog.get('[data-testid="workflow-needs"]').attributes('aria-expanded')).toBeUndefined()
   })
 
-  it('holds the list’s place while the files are checked', async () => {
-    catalogWorkflowNeeds.mockReturnValue(new Promise(() => {}))
-    const dialog = await mountDialog([LAB, CLOUD])
-
-    expect(dialog.find('[data-testid="workflow-needs-checking"]').exists()).toBe(true)
-    expect(dialog.get('[data-testid="workflow-needs"]').attributes('aria-expanded')).toBeUndefined()
-  })
-
   it('shows the first six files of a long list, then all of them on request', async () => {
     const many = Array.from({ length: 9 }, (_, index) => ({
       filename: `lora_${index}.safetensors`,
@@ -609,6 +601,9 @@ describe('the workflow page', () => {
 
     expect(rows()).toHaveLength(9)
     expect(dialog.find('[data-testid="workflow-needs-show-all"]').exists()).toBe(false)
+    expect(document.activeElement, 'focus stays in the list once it grows').toBe(
+      dialog.get('[data-testid="workflow-needs-list"]').element
+    )
   })
 
   it('lists the input files next to the models, marking the ones the build lacks', async () => {
@@ -627,6 +622,30 @@ describe('the workflow page', () => {
     expect(sofa.text()).toContain('800 KB')
     expect(sofa.find('[aria-label="Needs download"]').exists()).toBe(false)
     expect(fur.find('[aria-label="Needs download"]').exists()).toBe(true)
+  })
+
+  it('lists the files a build lacks first, so a long list never hides one behind the cut', async () => {
+    const many = Array.from({ length: 8 }, (_, index) => ({
+      filename: `lora_${index}.safetensors`,
+      directory: 'loras',
+      sizeBytes: 100_000_000
+    }))
+    catalogWorkflowNeeds.mockResolvedValue({
+      ...MATERIAL_NEEDS,
+      models: many,
+      missingByBuild: { lab: ['loras/lora_7.safetensors'] },
+      missingInputsByBuild: { lab: ['texture_fur.png'] }
+    })
+    const dialog = await mountDialog([LAB, CLOUD])
+    await pickTarget(dialog, 'local:lab')
+
+    const names = dialog
+      .findAll('[data-testid="workflow-needs-list"] li span[title]')
+      .map((name) => name.text())
+    expect(names[0]).toBe('lora_7.safetensors')
+    expect(names).toContain('texture_fur.png')
+    expect(names).not.toContain('leather_sofa.png')
+    expect(names).toHaveLength(6)
   })
 
   it('marks no file as present when the build could not be checked', async () => {
