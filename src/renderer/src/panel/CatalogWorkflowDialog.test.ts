@@ -828,6 +828,20 @@ describe('opening a catalog workflow', () => {
 describe('a workflow that only runs on Comfy Cloud', () => {
   const PARTNER = { ...WORKFLOW, canOpenLocal: false, license: 'partner' as const }
 
+  it('keeps the inputs the template list names when the workflow has no graph to read', async () => {
+    catalogWorkflowNeeds.mockResolvedValue({
+      graph: null,
+      models: [],
+      inputs: [],
+      inputs3d: 0,
+      missingByBuild: {},
+      missingInputsByBuild: {}
+    })
+    const dialog = await mountDialog([LAB, CLOUD], { ...PARTNER, inputKinds: { image: 1 } })
+
+    expect(dialog.get('[data-testid="workflow-input-image"]').text()).toBe('Image')
+  })
+
   it('runs it on Comfy Cloud and says why', async () => {
     catalogWorkflowNeeds.mockResolvedValue({
       graph: null,
