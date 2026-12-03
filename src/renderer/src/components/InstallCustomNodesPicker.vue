@@ -234,8 +234,8 @@ function onLinkInput(value: string): void {
           <Tooltip
             v-if="node.flagged"
             :text="t('newInstall.customNodes.flagged')"
-            side="top"
-            align="end"
+            side="left"
+            align="center"
           >
             <span
               class="mt-px flex size-4 shrink-0 items-center justify-center text-[var(--warning)]"
