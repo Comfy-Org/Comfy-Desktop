@@ -987,7 +987,14 @@
         "videoHelperSuite": "Load and save video, and combine frames into video.",
         "impactPack": "Detect, segment and fix faces and details.",
         "controlnetAux": "Preprocessors for ControlNet: depth, pose, edges and more."
-      }
+      },
+      "searchPlaceholder": "Search custom nodes",
+      "results": "Results",
+      "searching": "Searching…",
+      "searchFailed": "Couldn't search right now. Check your connection, or add a pack from a GitHub link.",
+      "noResults": "No custom nodes match “{query}”.",
+      "flagged": "Flagged by the registry's safety scan. Check the pack before you install it.",
+      "downloads": "{count} downloads"
     }
   },
   "templateQuit": {

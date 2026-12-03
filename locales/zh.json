@@ -987,7 +987,14 @@
         "videoHelperSuite": "加载和保存视频，并将帧合成为视频。",
         "impactPack": "检测、分割并修复面部和细节。",
         "controlnetAux": "ControlNet 预处理器：深度、姿态、边缘等。"
-      }
+      },
+      "searchPlaceholder": "搜索自定义节点",
+      "results": "结果",
+      "searching": "正在搜索…",
+      "searchFailed": "暂时无法搜索。请检查网络连接，或通过 GitHub 链接添加。",
+      "noResults": "没有与“{query}”匹配的自定义节点。",
+      "flagged": "已被注册表的安全扫描标记。安装前请先检查此节点包。",
+      "downloads": "{count} 次下载"
     }
   },
   "templateQuit": {

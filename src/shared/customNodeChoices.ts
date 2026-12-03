@@ -33,6 +33,10 @@ export const CURATED_CUSTOM_NODES: readonly CuratedCustomNode[] = [
 export const MAX_CUSTOM_NODE_CHOICES = 12
 
 const REGISTRY_ID = /^[a-z0-9][a-z0-9._-]{0,99}$/i
+export function isRegistryNodeId(id: string): boolean {
+  return REGISTRY_ID.test(id)
+}
+
 const REPO_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/
 
 export function parseCustomNodeGitUrl(raw: string): { url: string; name: string } | null {
@@ -59,9 +63,10 @@ export function customNodeChoiceKey(choice: CustomNodeChoice): string {
 function normalizeOne(value: unknown): CustomNodeChoice | null {
   if (!value || typeof value !== 'object') return null
   const record = value as Record<string, unknown>
-  if (record.kind === 'registry' && typeof record.id === 'string' && REGISTRY_ID.test(record.id)) {
+  if (record.kind === 'registry' && typeof record.id === 'string' && isRegistryNodeId(record.id)) {
     const curated = CURATED_CUSTOM_NODES.find((node) => node.id === record.id)
-    return { kind: 'registry', id: record.id, name: curated?.name ?? record.id }
+    const name = typeof record.name === 'string' ? record.name.trim().slice(0, 100) : ''
+    return { kind: 'registry', id: record.id, name: curated?.name ?? (name || record.id) }
   }
   if (record.kind === 'git' && typeof record.url === 'string') {
     const parsed = parseCustomNodeGitUrl(record.url)
