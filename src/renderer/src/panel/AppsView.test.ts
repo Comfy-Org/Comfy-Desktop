@@ -1624,6 +1624,31 @@ describe('Explore Workflows', () => {
     kept.unmount()
   })
 
+  it('keeps two columns of cards on a medium window, so the titles fit', async () => {
+    window.localStorage.clear()
+    listCatalogWorkflows.mockResolvedValue(
+      Array.from({ length: 6 }, (_, index) =>
+        catalogWorkflow({ id: `workflow-${index}`, title: `Workflow ${index}` })
+      )
+    )
+    const cardsInFirstRow = (wrapper: Awaited<ReturnType<typeof mountWorkflows>>) => {
+      const tops = wrapper
+        .findAll('[data-testid="workflows-grid"] > li')
+        .map((card) => Math.round(card.element.getBoundingClientRect().top))
+      return tops.filter((top) => top === Math.min(...tops)).length
+    }
+
+    page.style.width = `${MEDIUM_PAGE_WIDTH}px`
+    const medium = await mountWorkflows()
+    await expect.poll(() => cardsInFirstRow(medium)).toBe(2)
+    medium.unmount()
+
+    page.style.width = `${WIDE_PAGE_WIDTH}px`
+    const wide = await mountWorkflows()
+    await expect.poll(() => cardsInFirstRow(wide)).toBeGreaterThan(2)
+    wide.unmount()
+  })
+
   it('keeps only the sort in the layout menu, and Popular puts the most used first', async () => {
     window.localStorage.clear()
     const staffPick = catalogWorkflow({
