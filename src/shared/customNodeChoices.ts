@@ -9,11 +9,6 @@ export interface CuratedCustomNode {
 
 export const CURATED_CUSTOM_NODES: readonly CuratedCustomNode[] = [
   {
-    id: 'rgthree-comfy',
-    name: 'rgthree-comfy',
-    descriptionKey: 'newInstall.customNodes.curated.rgthree'
-  },
-  {
     id: 'comfyui-kjnodes',
     name: 'KJNodes',
     descriptionKey: 'newInstall.customNodes.curated.kjnodes'

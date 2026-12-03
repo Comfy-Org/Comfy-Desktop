@@ -253,7 +253,7 @@ function installThatReachesCustomNodes(
 async function pickCustomNodes({ click, see, bridge }: PreviewStage): Promise<void> {
   await click('[data-testid="app-sidebar-new-build"]')
   await click('[data-testid="install-custom-nodes-toggle"]')
-  await click('[data-testid="install-custom-node-rgthree-comfy"] [role="checkbox"]')
+  await click('[data-testid="install-custom-node-comfyui-kjnodes"] [role="checkbox"]')
   await click('[data-testid="install-custom-node-comfyui-videohelpersuite"] [role="checkbox"]')
   await click('[data-testid="install-custom-node-link-open"]')
   const link = (await see('[data-testid="install-custom-node-link"]')) as HTMLInputElement

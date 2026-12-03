@@ -983,7 +983,6 @@
       "limit": "You can pick up to {count} custom nodes here.",
       "managerNote": "ComfyUI-Manager is already included, so you can add more nodes later.",
       "curated": {
-        "rgthree": "Quality-of-life nodes: reroutes, groups, seed and power lora loader.",
         "kjnodes": "Everyday utility nodes for masks, images, batches and models.",
         "videoHelperSuite": "Load and save video, and combine frames into video.",
         "impactPack": "Detect, segment and fix faces and details.",

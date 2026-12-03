@@ -983,7 +983,6 @@
       "limit": "此处最多可选择 {count} 个自定义节点。",
       "managerNote": "已包含 ComfyUI-Manager，之后可以继续添加更多节点。",
       "curated": {
-        "rgthree": "实用增强节点：转接点、分组、种子和 Power LoRA 加载器。",
         "kjnodes": "用于遮罩、图像、批次和模型的常用工具节点。",
         "videoHelperSuite": "加载和保存视频，并将帧合成为视频。",
         "impactPack": "检测、分割并修复面部和细节。",

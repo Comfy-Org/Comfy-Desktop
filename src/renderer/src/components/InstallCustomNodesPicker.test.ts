@@ -40,7 +40,7 @@ describe('InstallCustomNodesPicker', () => {
     const names = CURATED_CUSTOM_NODES.map((node) =>
       w.get(`[data-testid="install-custom-node-${node.id}"]`).text()
     )
-    expect(names[0]).toContain('rgthree-comfy')
+    expect(names[0]).toContain('KJNodes')
     expect(names.every((text) => text.length > 0)).toBe(true)
     expect(w.findAll('[role="checkbox"][data-state="checked"]')).toHaveLength(0)
     expect(w.text()).toContain('ComfyUI-Manager is already included')
@@ -114,7 +114,7 @@ describe('InstallCustomNodesPicker', () => {
     )
     expect(
       w
-        .get('[data-testid="install-custom-node-rgthree-comfy"] [role="checkbox"]')
+        .get('[data-testid="install-custom-node-comfyui-impact-pack"] [role="checkbox"]')
         .attributes('disabled')
     ).toBeDefined()
   })
