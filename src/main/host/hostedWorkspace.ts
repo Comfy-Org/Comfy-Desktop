@@ -20,6 +20,7 @@ interface HostedWorkspace {
   view: WebContentsView
   origin: string
   ready: boolean
+  homeSelected: boolean
   navigation: number
 }
 
@@ -45,7 +46,13 @@ export function attachHostedWorkspace(entry: ComfyWindowEntry): void {
   view.setVisible(false)
   entry.window.contentView.addChildView(view)
 
-  const workspace: HostedWorkspace = { view, origin: url.origin, ready: false, navigation: 0 }
+  const workspace: HostedWorkspace = {
+    view,
+    origin: url.origin,
+    ready: false,
+    homeSelected: true,
+    navigation: 0
+  }
   workspaces.set(entry, workspace)
   const contents = view.webContents
   const allows = (target: string): boolean => isHostedWorkspaceOrigin(target, workspace.origin)
@@ -92,10 +99,20 @@ export function destroyHostedWorkspace(entry: ComfyWindowEntry): void {
 export function layoutHostedWorkspace(entry: ComfyWindowEntry, bounds: Rectangle | null): boolean {
   const workspace = workspaces.get(entry)
   if (!workspace || workspace.view.webContents.isDestroyed()) return false
-  const show = bounds !== null && workspace.ready
+  const show = bounds !== null && workspace.ready && workspace.homeSelected
   if (show) workspace.view.setBounds(bounds)
   workspace.view.setVisible(show)
   return show
+}
+
+export function selectHostedWorkspaceHome(entry: ComfyWindowEntry, selected: boolean): void {
+  const workspace = workspaces.get(entry)
+  if (!workspace || workspace.homeSelected === selected) return
+  workspace.homeSelected = selected
+  entry.layoutViews()
+  if (entry.window.isFocused() && workspace.view.getVisible()) {
+    workspace.view.webContents.focus()
+  }
 }
 
 export function visibleHostedWorkspace(entry: ComfyWindowEntry): WebContentsView | undefined {

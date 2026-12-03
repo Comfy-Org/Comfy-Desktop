@@ -25,6 +25,7 @@ import type { NewWindowDashboardPage } from '../../shared/dashboardPages'
 import {
   attachHostedWorkspace,
   destroyHostedWorkspace,
+  selectHostedWorkspaceHome,
   visibleHostedWorkspace
 } from './hostedWorkspace'
 
@@ -259,7 +260,10 @@ export function registerPanelViewIpc(): void {
     if (!panel) return
     for (const [id, entry] of comfyWindows) {
       if (entry.panelView?.webContents !== event.sender) continue
-      if (entry.installationId === null) setActivePanel(id, panel)
+      if (entry.installationId === null) {
+        selectHostedWorkspaceHome(entry, page === 'home')
+        setActivePanel(id, panel)
+      }
       return
     }
   })

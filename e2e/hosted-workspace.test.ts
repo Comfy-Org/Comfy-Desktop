@@ -123,7 +123,11 @@ test('the hosted workspace admits only its configured origin and reveals on read
         (await stat(path.join(partitionPath, 'Partitions', 'pre-comfyui'))).isDirectory()
       ).toBe(true)
 
+      await native.click('[data-testid="app-sidebar-assets"]')
+      await native.waitForVisible('[data-testid="assets-view"]')
       await page.evaluate('window.comfyDesktopHost.panelReady()')
+      expect(await visiblePanel(application)).toContain('panel.html')
+      await native.click('[data-testid="app-sidebar-home"]')
       await expect.poll(() => visiblePanel(application)).toBe(url)
 
       for (const selector of ['#external', '#popup']) {
@@ -173,12 +177,36 @@ test('the hosted workspace admits only its configured origin and reveals on read
 })
 
 test('an unavailable hosted workspace leaves the packaged native panel usable @macos @windows', async () => {
-  const allowed = await serve((req) => req.socket.destroy())
+  const failure = Promise.withResolvers<() => void>()
+  let failing = false
+  const allowed = await serve((req) => {
+    if (failing) {
+      req.socket.destroy()
+      return
+    }
+    failure.resolve(() => {
+      failing = true
+      req.socket.destroy()
+    })
+  })
   const url = allowed.origin + '/workspace/'
   const { application, cleanup } = await launchHostedWorkspace(url)
   try {
     const native = new WebContentsPage(application, 'panel.html')
     await native.waitForVisible('[data-testid="home-view"]')
+    await expect.poll(() => visiblePanel(application)).toMatch(/^file:.*\/panel\.html/)
+    const failRequest = await failure.promise
+    const hostedId = await application.evaluate(({ session, webContents }) => {
+      const partition = session.fromPartition('persist:pre-comfyui')
+      return webContents.getAllWebContents().find((contents) => contents.session === partition)?.id
+    })
+    expect(hostedId).toBeDefined()
+    failRequest()
+    await expect
+      .poll(() =>
+        application.evaluate(({ webContents }, id) => webContents.fromId(id!) == null, hostedId)
+      )
+      .toBe(true)
     await expect.poll(() => visiblePanel(application)).toMatch(/^file:.*\/panel\.html/)
     expect(await native.evaluate('typeof window.api')).toBe('object')
     expect(await native.evaluate('typeof window.comfyDesktopHost')).toBe('undefined')

@@ -214,6 +214,10 @@ const dashboardHomePage = ref<DashboardHomePage>(
   isShownDashboardPage(urlDashboardPage) ? urlDashboardPage : 'home'
 )
 
+watch(dashboardHomePage, (page) => {
+  if (activePanel.value === 'chooser') window.api.navigatePanel(page)
+})
+
 const sidebarPage = computed<DashboardPage | null>(() => {
   const panel = activePanel.value
   if (panel === 'chooser') {
