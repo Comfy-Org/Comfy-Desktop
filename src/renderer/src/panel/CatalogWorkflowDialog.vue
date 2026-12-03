@@ -44,6 +44,7 @@ import {
   missingFiles,
   modelKey,
   targetChoices,
+  type RunWhere,
   type TargetChoice
 } from './workflowTargets'
 
@@ -274,6 +275,12 @@ function loadBuildDetails(): void {
   void loadVersions()
 }
 
+function rememberRunWhere(where: RunWhere): void {
+  try {
+    window.localStorage.setItem(LAST_RUN_WHERE_KEY, where)
+  } catch {}
+}
+
 async function launch(choice: TargetChoice): Promise<void> {
   if (pending.value) return
   pickedKey.value = choice.key
@@ -291,7 +298,7 @@ async function launch(choice: TargetChoice): Promise<void> {
       { downloadMissing: choice.state === 'missing' }
     )
     if (result.opened) {
-      window.localStorage.setItem(LAST_RUN_WHERE_KEY, choice.where)
+      rememberRunWhere(choice.where)
       emit('close')
     } else {
       error.value = result.error || t('workflowLaunch.openFailed')

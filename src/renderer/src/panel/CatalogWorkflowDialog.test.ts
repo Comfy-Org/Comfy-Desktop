@@ -450,6 +450,20 @@ describe('opening a catalog workflow', () => {
     expect(window.localStorage.getItem('comfy.desktop.workflows.lastRunWhere')).toBe('local')
   })
 
+  it('closes after a launch opens even when the place cannot be saved', async () => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('Storage is full')
+    })
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+    setItem.mockRestore()
+
+    expect(dialog.emitted('close')).toHaveLength(1)
+    expect(dialog.find('[role="alert"]').exists()).toBe(false)
+  })
+
   it('does not remember the place when the launch fails', async () => {
     window.localStorage.removeItem('comfy.desktop.workflows.lastRunWhere')
     launchCatalogWorkflow.mockResolvedValueOnce({
