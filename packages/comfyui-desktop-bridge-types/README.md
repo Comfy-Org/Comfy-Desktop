@@ -153,7 +153,9 @@ sends while the view loads another app is dropped.
   computer. When one request of the person takes several prompts, the page
   puts `continues: true` in `extra_data.comfy_app` of each prompt the request
   goes on from when it succeeds. Desktop then sends that prompt's
-  `run_finished` only when it does not succeed, so each request ends once.
+  `run_finished` only when it does not succeed. A request that stops after
+  such a prompt succeeds, because the page rejects its result or ComfyUI
+  refuses the next prompt, gets no `run_finished`.
 - Desktop keeps up to 16 properties. A key starts with a lowercase letter,
   then lowercase letters, digits and `_`, up to 32 characters in all
   (`^[a-z][a-z0-9_]{0,31}$`), so `{ Run: true }` is dropped. A value is a

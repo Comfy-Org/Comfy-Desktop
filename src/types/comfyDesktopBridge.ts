@@ -541,8 +541,9 @@ export interface ComfyDesktopHostedRunsBridge {
  * prompt a page sends to this computer. When one request of the person takes
  * several prompts, the page puts `continues: true` in `extra_data.comfy_app`
  * of each prompt the request goes on from when it succeeds; Desktop then sends
- * that prompt's `run_finished` only when it does not succeed, so each request
- * ends once.
+ * that prompt's `run_finished` only when it does not succeed. A request that
+ * stops after such a prompt succeeds, because the page rejects its result or
+ * ComfyUI refuses the next prompt, gets no `run_finished`.
  * Desktop sends at most 60 events a minute for one app and 1,000 page events
  * a session, and drops the rest. Desktop keeps at most 16
  * properties, each named `^[a-z][a-z0-9_]{0,31}$` with a boolean, a finite
