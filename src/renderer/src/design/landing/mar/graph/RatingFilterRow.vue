@@ -64,7 +64,7 @@ const SLOTS = Array.from({ length: MAX_STARS }, (_, i) => i + 1)
   min-width: 20px;
   flex: none;
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   text-align: right;
 }

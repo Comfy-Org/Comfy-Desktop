@@ -150,7 +150,7 @@ onMounted(() => input.value?.focus())
   background: transparent;
   color: var(--mg-text);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .ns-search input::placeholder {
   color: var(--mg-dim);
@@ -169,7 +169,7 @@ onMounted(() => input.value?.focus())
 .ns-cat {
   margin: 8px 8px 4px;
   color: var(--mg-dim);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 :root .proto-ui.proto-ui.proto-ui .ns-item {
@@ -203,13 +203,13 @@ onMounted(() => input.value?.focus())
   flex-direction: column;
 }
 .ns-title {
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
 }
 .ns-desc {
   overflow: hidden;
   color: var(--mg-dim);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   line-height: 15px;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -217,7 +217,7 @@ onMounted(() => input.value?.focus())
 .ns-none {
   padding: 16px;
   color: var(--mg-dim);
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-align: center;
 }
 .is-current .ns {

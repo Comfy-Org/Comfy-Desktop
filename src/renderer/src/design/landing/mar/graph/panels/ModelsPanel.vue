@@ -146,14 +146,14 @@ const folders = computed(() => {
   align-items: center;
   justify-content: space-between;
   margin: 0 0 6px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
 }
 .mp-file {
   margin: 0 0 8px;
   overflow: hidden;
   color: var(--rp-text);
-  font-size: 13px;
+  font-size: var(--text-sm);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -192,7 +192,7 @@ const folders = computed(() => {
 .mp-bar b {
   margin-left: auto;
   color: var(--rp-meta);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
@@ -205,7 +205,7 @@ const folders = computed(() => {
   border-radius: 999px;
   background: color-mix(in srgb, #e5484d 16%, transparent);
   color: #e5484d;
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 /* Files sit on a guide line under their folder. */

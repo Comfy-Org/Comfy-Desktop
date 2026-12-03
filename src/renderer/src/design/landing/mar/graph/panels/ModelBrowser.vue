@@ -211,13 +211,13 @@ const shown = computed(() => {
 }
 .mb-title {
   margin: 4px 0 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 .mb-sub {
   margin: 0;
   color: var(--rp-meta);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .mb-use {
   position: relative;
@@ -226,7 +226,7 @@ const shown = computed(() => {
 }
 .mb-info-title {
   margin: 0 0 14px;
-  font-size: 14px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 .mb-info-img {
@@ -243,7 +243,7 @@ const shown = computed(() => {
   grid-template-columns: auto 1fr;
   gap: 6px 12px;
   margin: 12px 0 0;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .mb-meta dt {
   color: var(--rp-meta);

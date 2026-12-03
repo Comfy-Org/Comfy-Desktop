@@ -783,7 +783,7 @@ const searching = computed(() => !!q.value.trim())
     0 10px 15px -3px rgb(0 0 0 / 0.4),
     0 4px 6px -4px rgb(0 0 0 / 0.4);
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .afm-search {
   display: flex;
@@ -799,7 +799,7 @@ const searching = computed(() => !!q.value.trim())
   border: 0;
   background: transparent;
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   outline: none;
 }
 .afm-search input::placeholder {
@@ -814,7 +814,7 @@ const searching = computed(() => !!q.value.trim())
 .afm-label {
   padding: 6px 12px 4px;
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
 }
 :root[data-mar-ui='on'] .afm:not(.is-ds) .afm-item,
@@ -860,7 +860,7 @@ const searching = computed(() => !!q.value.trim())
   padding: 0 5px;
   border-radius: 999px;
   background: color-mix(in oklch, var(--color-base-foreground) 14%, transparent);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 /* Desktop: the design system's insets and icon size, as in Select. */
@@ -878,7 +878,7 @@ const searching = computed(() => !!q.value.trim())
 :root .afm.is-ds .afm-label {
   padding: 8px 10px 4px;
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;

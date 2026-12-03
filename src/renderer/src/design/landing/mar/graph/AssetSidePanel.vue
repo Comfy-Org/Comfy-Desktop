@@ -180,7 +180,7 @@ function drop(t: string): void {
 .ap-side-empty {
   padding: 24px 16px;
   color: var(--rp-meta);
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-align: center;
 }
 .ap-side-hero {
@@ -217,14 +217,14 @@ function drop(t: string): void {
 }
 .ap-side-name {
   overflow-wrap: anywhere;
-  font-size: 14px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 .ap-side-rows {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .ap-side-rows div {
   display: flex;
@@ -250,7 +250,7 @@ function drop(t: string): void {
   padding: 0 4px 0 9px;
   border-radius: 999px;
   background: var(--rp-chip);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .ap-side-tag button {
   display: inline-flex;
@@ -286,12 +286,12 @@ function drop(t: string): void {
   border: 0;
   background: transparent;
   color: inherit;
-  font-size: 12px;
+  font-size: var(--text-xs);
   outline: none;
 }
 .ap-side-hint {
   color: var(--rp-meta);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .ap-side-foot {
   display: flex;
@@ -309,7 +309,7 @@ function drop(t: string): void {
   border-radius: 8px;
   background: var(--rp-chip);
   color: var(--rp-text);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 :root .proto-ui.proto-ui.proto-ui .ap-side-btn.is-icon {
   width: 32px;

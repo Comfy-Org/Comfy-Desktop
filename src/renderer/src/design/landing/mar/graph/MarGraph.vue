@@ -2440,7 +2440,7 @@ function addFromPanel(kind: NodeKind): void {
   background: var(--mg-canvas);
   color: var(--mg-text);
   font-family: Inter, var(--font-sans, system-ui), sans-serif;
-  font-size: 13px;
+  font-size: var(--text-sm);
   user-select: none;
 }
 :root[data-ds-theme='light'] .mg {
@@ -2585,13 +2585,13 @@ function addFromPanel(kind: NodeKind): void {
   background: transparent;
   color: var(--mg-muted);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 .mg-group-note {
   flex: 1;
   color: var(--mg-dim);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .mg-group-btn {
   display: inline-flex;
@@ -2638,7 +2638,7 @@ function addFromPanel(kind: NodeKind): void {
 .mg-selbar-count {
   margin-right: 6px;
   color: var(--mg-dim);
-  font-size: 12px;
+  font-size: var(--text-xs);
   white-space: nowrap;
 }
 :root .proto-ui.proto-ui.proto-ui .mg-selbar-btn {
@@ -2650,7 +2650,7 @@ function addFromPanel(kind: NodeKind): void {
   border-radius: var(--mar-tab-item-radius);
   background: transparent;
   color: var(--mg-text);
-  font-size: 12.5px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .mg-selbar-btn.is-icon {
   width: 30px;
@@ -2668,7 +2668,7 @@ function addFromPanel(kind: NodeKind): void {
   left: 50%;
   margin: 0;
   color: var(--mg-dim);
-  font-size: 13px;
+  font-size: var(--text-sm);
   pointer-events: none;
   translate: -50% -50%;
 }
@@ -2686,7 +2686,7 @@ function addFromPanel(kind: NodeKind): void {
   background: var(--mg-float);
   backdrop-filter: blur(24px) saturate(1.2);
   color: var(--mg-text);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 :root .proto-ui.proto-ui.proto-ui .mg-agent-btn:hover {
   background: var(--mg-node-on);
@@ -2710,7 +2710,7 @@ function addFromPanel(kind: NodeKind): void {
   border-radius: var(--mar-tab-item-radius);
   background: transparent;
   color: var(--mg-text);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 :root .proto-ui.proto-ui.proto-ui .mg-runmenu-item:hover:not(:disabled) {
   background: var(--mg-hover);
@@ -2721,14 +2721,14 @@ function addFromPanel(kind: NodeKind): void {
 .mg-runmenu-item kbd {
   color: var(--mg-dim);
   font: inherit;
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 .mg-runmenu-cost {
   margin: 4px 0 0;
   padding: 8px 10px 6px;
   box-shadow: inset 0 1px 0 color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
   color: var(--mg-dim);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .mg-tool:disabled {
   opacity: 0.35;
@@ -2838,7 +2838,7 @@ function addFromPanel(kind: NodeKind): void {
   border-radius: var(--mar-tab-item-radius);
   background: var(--mg-well);
   color: var(--mg-text);
-  font-size: 14px;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
 .mg-batch-n {
@@ -2899,7 +2899,7 @@ function addFromPanel(kind: NodeKind): void {
   backdrop-filter: blur(24px) saturate(1.2);
   box-shadow: 0 10px 30px rgb(0 0 0 / 0.22);
   color: var(--mg-text);
-  font-size: 13px;
+  font-size: var(--text-xs);
 }
 .mg-run-hint::before {
   content: '';
@@ -2952,7 +2952,7 @@ function addFromPanel(kind: NodeKind): void {
   border-radius: 0;
   background: transparent;
   color: var(--mg-run-text);
-  font-size: 14px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 :root .proto-ui.proto-ui.proto-ui .mg-run {
@@ -3032,7 +3032,7 @@ function addFromPanel(kind: NodeKind): void {
   background: var(--mg-float);
   backdrop-filter: blur(24px) saturate(1.2);
   color: var(--mg-text);
-  font-size: 14px;
+  font-size: var(--text-sm);
 }
 .mg-badge {
   margin-left: auto;
@@ -3040,7 +3040,7 @@ function addFromPanel(kind: NodeKind): void {
   border-radius: 999px;
   background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
   color: var(--mg-muted);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 .mg-hairline {
@@ -3089,7 +3089,7 @@ function addFromPanel(kind: NodeKind): void {
   backdrop-filter: blur(24px) saturate(1.2);
   box-shadow: 0 10px 30px rgb(0 0 0 / 0.22);
   color: var(--mg-text);
-  font-size: 13px;
+  font-size: var(--text-sm);
   translate: -50% 0;
 }
 .mg-toast img {
@@ -3104,7 +3104,7 @@ function addFromPanel(kind: NodeKind): void {
   border-radius: var(--mar-tab-item-radius);
   background: var(--mg-hover);
   color: var(--mg-text);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 .is-current .mg-toast {
@@ -3185,14 +3185,14 @@ function addFromPanel(kind: NodeKind): void {
 .mg-job-title {
   overflow: hidden;
   color: var(--mg-text);
-  font-size: 14px;
+  font-size: var(--text-sm);
   line-height: 20px;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 .mg-job-sub {
   color: var(--mg-muted);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
   font-variant-numeric: tabular-nums;
 }
@@ -3253,7 +3253,7 @@ function addFromPanel(kind: NodeKind): void {
   border-radius: var(--mar-tab-item-radius);
   background: transparent;
   color: var(--mg-muted);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .mg-foot-btn:hover {
   background: var(--mg-hover);
@@ -3340,7 +3340,7 @@ function addFromPanel(kind: NodeKind): void {
 .mg-zoom {
   min-width: 38px;
   color: var(--mg-muted);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
@@ -3375,7 +3375,7 @@ function addFromPanel(kind: NodeKind): void {
   padding-top: var(--mg-top);
   background: var(--mg-canvas);
   font-family: Inter, Arial, sans-serif;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 :root[data-ds-theme='light'] .mg.is-current {
   --mg-canvas: #e4e4e4;
@@ -3451,7 +3451,7 @@ function addFromPanel(kind: NodeKind): void {
   gap: 10px;
   padding: 0 10px 0 12px;
   border-radius: var(--mar-tab-item-radius) var(--mar-tab-item-radius) 0 0;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .mg-tab svg {
   opacity: 0.6;
@@ -3570,7 +3570,7 @@ function addFromPanel(kind: NodeKind): void {
   border-radius: var(--mar-tab-item-radius);
 }
 .mg-rail-label {
-  font-size: 9.5px;
+  font-size: var(--text-xs);
   line-height: 1;
 }
 .is-current .mg-rail-gap {
@@ -3693,7 +3693,7 @@ function addFromPanel(kind: NodeKind): void {
     inset 0 0 0 1px color-mix(in oklch, var(--color-base-foreground) 7%, transparent),
     0 1px 2px rgb(0 0 0 / 0.2),
     0 18px 48px -16px rgb(0 0 0 / 0.65);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 :root[data-ds-theme='light'][data-mar-graph='on']
   :is(.mg .rp-menu, .afm.afm.afm[role='menu'], .mg .ap-tagmenu) {
@@ -3713,7 +3713,7 @@ function addFromPanel(kind: NodeKind): void {
 :root[data-mar-graph='on'] :is(.mg .rp-menu .rp-menu-label, .afm .afm-label) {
   padding: 8px 10px 4px;
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;

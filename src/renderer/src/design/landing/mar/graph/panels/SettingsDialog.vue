@@ -293,13 +293,13 @@ const keybindings = computed(() =>
   justify-content: space-between;
   gap: 16px;
   box-shadow: inset 0 -1px 0 var(--rp-line);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .sd-row small,
 .sd-card small {
   display: block;
   color: var(--rp-meta);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 .sd-muted {
   color: var(--rp-meta);
@@ -314,7 +314,7 @@ const keybindings = computed(() =>
   background: var(--rp-chip);
 }
 .sd-card strong {
-  font-size: 15px;
+  font-size: var(--text-base);
 }
 .sd-member {
   display: flex;
@@ -329,7 +329,7 @@ const keybindings = computed(() =>
   justify-content: center;
   border-radius: 999px;
   background: var(--rp-chip-on);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-style: normal;
   font-weight: 600;
 }
@@ -369,7 +369,7 @@ const keybindings = computed(() =>
   box-shadow: none;
   color: var(--rp-text);
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .sd-field.is-num {
   width: 90px;

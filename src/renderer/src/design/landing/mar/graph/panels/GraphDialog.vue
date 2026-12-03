@@ -142,7 +142,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
     0 1px 2px rgb(0 0 0 / 0.2),
     0 28px 64px -20px rgb(0 0 0 / 0.6);
   color: var(--rp-text);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .rp-dialog.is-md {
   width: min(960px, 100%);
@@ -188,14 +188,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
   gap: 8px;
   margin: 0 0 12px;
   padding: 4px 8px;
-  font-size: 14px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 .rp-dialog-group {
   margin: 14px 0 4px;
   padding: 0 8px;
   color: var(--rp-label);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
 }
 .rp-dialog-main {
@@ -242,7 +242,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
   flex: none;
   padding: 10px 24px;
   color: var(--rp-meta);
-  font-size: 12px;
+  font-size: var(--text-xs);
   box-shadow: inset 0 1px 0 var(--rp-line);
 }
 .rp-filters {
@@ -261,7 +261,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
 }
 .rp-title-lg {
   margin: 0 0 14px;
-  font-size: 18px;
+  font-size: var(--text-lg);
   font-weight: 600;
 }
 :root[data-ds-theme='light'] .rp-dialog {

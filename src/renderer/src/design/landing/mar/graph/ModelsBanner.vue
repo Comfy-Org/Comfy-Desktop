@@ -90,7 +90,7 @@ function view(): void {
   background: color-mix(in oklch, var(--color-base-foreground) 8%, var(--color-content-background));
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.28);
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   white-space: nowrap;
   translate: -50% 0;
 }
@@ -111,7 +111,7 @@ function view(): void {
   border-radius: 8px;
   background: color-mix(in oklch, var(--color-base-foreground) 10%, transparent);
   color: var(--color-base-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 :root .proto-ui.proto-ui.proto-ui .mg-models-banner-view:hover {

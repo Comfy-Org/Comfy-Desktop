@@ -258,7 +258,7 @@ const bare = (file: string): string => file.replace(/\.[a-z0-9]+$/i, '')
   padding: 0 4px 0 12px;
   border-radius: var(--mar-tab-radius);
   background: var(--rp-chip);
-  font-size: 12.5px;
+  font-size: var(--text-xs);
 }
 .jp-summary-text {
   min-width: 0;
@@ -351,12 +351,12 @@ const bare = (file: string): string => file.replace(/\.[a-z0-9]+$/i, '')
 }
 .jp-name {
   color: var(--rp-text);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 .jp-meta {
   color: var(--rp-meta);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 .jp-row.is-failed .jp-name {

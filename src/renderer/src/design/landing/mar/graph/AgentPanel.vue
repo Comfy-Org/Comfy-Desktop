@@ -277,7 +277,7 @@ onBeforeUnmount(() => timers.forEach(clearTimeout))
 .ag-title {
   flex: 1;
   color: var(--mg-text);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 :root .proto-ui.proto-ui.proto-ui .ag-close {
@@ -303,7 +303,7 @@ onBeforeUnmount(() => timers.forEach(clearTimeout))
 .ag-hint {
   margin: 4px 2px 4px;
   color: var(--mg-dim);
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   line-height: 18px;
 }
 :root .proto-ui.proto-ui.proto-ui .ag-suggest {
@@ -311,7 +311,7 @@ onBeforeUnmount(() => timers.forEach(clearTimeout))
   border-radius: var(--mar-tab-radius);
   background: var(--mg-well);
   color: var(--mg-text);
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   text-align: left;
 }
 :root .proto-ui.proto-ui.proto-ui .ag-suggest:hover {
@@ -319,7 +319,7 @@ onBeforeUnmount(() => timers.forEach(clearTimeout))
 }
 .ag-msg p {
   margin: 0;
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   line-height: 18px;
 }
 .ag-msg.is-you {
@@ -342,7 +342,7 @@ onBeforeUnmount(() => timers.forEach(clearTimeout))
   align-items: center;
   gap: 7px;
   color: var(--mg-dim);
-  font-size: 12px;
+  font-size: var(--text-xs);
   transition: color 0.2s ease;
 }
 .ag-steps li.is-done {
@@ -377,7 +377,7 @@ onBeforeUnmount(() => timers.forEach(clearTimeout))
   background: transparent;
   color: var(--mg-text);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .ag-compose input::placeholder {
   color: var(--mg-dim);
@@ -453,7 +453,7 @@ onBeforeUnmount(() => timers.forEach(clearTimeout))
   border-radius: 999px;
   background: var(--mg-well);
   color: var(--mg-text);
-  font-size: 12.5px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .ag-change:hover {
   background: var(--mg-hover);

@@ -91,13 +91,13 @@ function opened(open: boolean): void {
               aria-label="Last used"
             />
           </span>
-          <span class="text-[12px] leading-4 text-subtle-foreground">{{
+          <span class="text-xs leading-4 text-subtle-foreground">{{
             isOn(item.id) ? 'On · select to turn off' : item.note
           }}</span>
         </span>
         <kbd
           v-if="item.key"
-          class="mt-0.5 rounded-[5px] bg-secondary-background px-1.5 py-px font-sans text-[11px] text-subtle-foreground"
+          class="mt-0.5 rounded-[5px] bg-secondary-background px-1.5 py-px font-sans text-xs text-subtle-foreground"
           >{{ item.key }}</kbd
         >
       </DropdownMenuItem>

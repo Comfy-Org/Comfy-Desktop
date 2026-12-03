@@ -118,7 +118,7 @@ function create(): void {
   border: 0;
   background: transparent;
   color: var(--rp-text);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 400;
   outline: none;
 }
@@ -139,7 +139,7 @@ function create(): void {
   border-radius: 6px;
   background: transparent;
   color: var(--rp-text);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 400;
   text-align: left;
 }
@@ -159,7 +159,7 @@ function create(): void {
 }
 .ap-tagmenu-n {
   color: var(--rp-meta);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 .ap-tagmenu-pad {
@@ -168,6 +168,6 @@ function create(): void {
 .ap-tagmenu-empty {
   padding: 10px 8px;
   color: var(--rp-meta);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 </style>

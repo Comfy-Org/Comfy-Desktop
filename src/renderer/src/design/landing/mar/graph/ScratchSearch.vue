@@ -224,7 +224,7 @@ onMounted(() => input.value?.focus())
 :root .proto-ui.proto-ui.proto-ui .ss-lead {
   margin: 0;
   color: var(--mg-text);
-  font-size: 18px;
+  font-size: var(--text-lg);
   font-weight: 500;
   letter-spacing: -0.01em;
   text-align: center;
@@ -263,7 +263,7 @@ onMounted(() => input.value?.focus())
   box-shadow: none;
   color: var(--mg-text);
   font: inherit;
-  font-size: 16px;
+  font-size: var(--text-base);
 }
 :root .proto-ui.proto-ui.proto-ui .ss-field input::placeholder {
   color: var(--mg-dim);
@@ -274,7 +274,7 @@ onMounted(() => input.value?.focus())
   background: var(--mg-well);
   color: var(--mg-dim);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .ss-list {
   min-height: 0;
@@ -285,7 +285,7 @@ onMounted(() => input.value?.focus())
 :root .proto-ui.proto-ui.proto-ui .ss-cat {
   margin: 10px 10px 4px;
   color: var(--mg-dim);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 :root .proto-ui.proto-ui.proto-ui .ss-rule {
@@ -334,7 +334,7 @@ onMounted(() => input.value?.focus())
 }
 :root .proto-ui.proto-ui.proto-ui .ss-title {
   overflow: hidden;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 18px;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -342,7 +342,7 @@ onMounted(() => input.value?.focus())
 :root .proto-ui.proto-ui.proto-ui .ss-desc {
   overflow: hidden;
   color: var(--mg-dim);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -355,7 +355,7 @@ onMounted(() => input.value?.focus())
   margin: 0;
   padding: 14px 10px 6px;
   color: var(--mg-dim);
-  font-size: 12.5px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .is-current .ss-card {
   background: var(--mg-chrome-2);

@@ -354,7 +354,7 @@ function onFile(): void {
   min-width: 32px;
   justify-content: center;
   color: var(--ih-accent);
-  font-size: 28px;
+  font-size: var(--text-3xl);
   font-weight: 800;
   line-height: 1;
 }
@@ -367,12 +367,12 @@ function onFile(): void {
   border-left: 1px solid var(--rp-line);
 }
 .mg-issues-hero-title {
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 .mg-issues-hero-hint {
   color: var(--rp-meta);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
 }
 .mg-issues-sec {
@@ -394,7 +394,7 @@ function onFile(): void {
   gap: 6px;
   margin: 0;
   color: var(--rp-label);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
 }
 .mg-issues-sec-n {
@@ -407,7 +407,7 @@ function onFile(): void {
   border-radius: 9px;
   background: color-mix(in oklch, var(--color-status-warning, #f5b14c) 20%, transparent);
   color: var(--color-status-warning, #f5b14c);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 .mg-issues-sec-n.is-error {
@@ -447,7 +447,7 @@ function onFile(): void {
 }
 .mg-issues-name {
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -459,7 +459,7 @@ function onFile(): void {
 }
 .mg-issues-meta {
   color: var(--rp-meta);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   line-height: 16px;
 }
 :root .proto-ui.proto-ui.proto-ui .mg-issues-node {
@@ -478,7 +478,7 @@ function onFile(): void {
 }
 :root .proto-ui.proto-ui.proto-ui .mg-issues-node.is-title {
   align-self: flex-start;
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-decoration: none;
 }
 :root .proto-ui.proto-ui.proto-ui .mg-issues-node.is-title:hover {
@@ -495,7 +495,7 @@ function onFile(): void {
   align-items: center;
   gap: 4px;
   color: var(--color-status-success, #3fb950);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .mg-issues-progress {
   display: flex;
@@ -520,7 +520,7 @@ function onFile(): void {
 .mg-issues-pct {
   min-width: 36px;
   color: var(--rp-meta);
-  font-size: 11px;
+  font-size: var(--text-xs);
   text-align: right;
 }
 .mg-issues-manual {
@@ -535,7 +535,7 @@ function onFile(): void {
   align-items: center;
   gap: 5px;
   color: var(--color-status-warning, #f5b14c);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 .mg-issues-tools {
   display: inline-flex;
@@ -545,7 +545,7 @@ function onFile(): void {
   padding: 12px 16px;
   border-top: 1px solid var(--rp-line);
   color: var(--rp-meta);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   line-height: 16px;
 }
 @media (prefers-reduced-motion: reduce) {

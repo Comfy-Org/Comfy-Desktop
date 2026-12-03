@@ -334,7 +334,7 @@ const nothing = computed(() =>
 .np-sub {
   margin: 0 0 6px;
   color: var(--rp-meta);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .np-grid {
   display: grid;
@@ -355,7 +355,7 @@ const nothing = computed(() =>
   background: var(--rp-raised);
   box-shadow: var(--rp-raised-shadow);
   color: var(--rp-text);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 15px;
   text-align: center;
   cursor: grab;

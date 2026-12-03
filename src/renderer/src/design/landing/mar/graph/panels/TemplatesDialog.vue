@@ -224,7 +224,7 @@ const CAT: Record<Template['category'], string> = {
 }
 :root .proto-ui.proto-ui.proto-ui .tdh-title {
   margin: 0 auto 0 0;
-  font-size: 18px;
+  font-size: var(--text-lg);
   font-weight: 600;
   line-height: 24px;
   letter-spacing: -0.01em;
@@ -290,7 +290,7 @@ const CAT: Record<Template['category'], string> = {
 .td-title {
   margin: 0;
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -305,6 +305,6 @@ const CAT: Record<Template['category'], string> = {
   border-radius: 4px;
   background: var(--rp-chip);
   color: var(--rp-meta);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 </style>

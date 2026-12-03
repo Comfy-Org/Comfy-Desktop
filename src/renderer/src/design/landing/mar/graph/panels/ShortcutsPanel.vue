@@ -107,7 +107,7 @@ const key = (k: string): string => (mac && k === 'Ctrl' ? '⌘' : mac && k === '
   justify-content: space-between;
   gap: 12px;
   color: var(--rp-text);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .sp-row + .sp-row {
   box-shadow: inset 0 1px 0 var(--rp-line);

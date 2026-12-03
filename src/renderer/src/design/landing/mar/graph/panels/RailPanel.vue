@@ -145,7 +145,7 @@ function nudge(e: KeyboardEvent): void {
     inset 0 0 0 1px var(--rp-ring),
     var(--rp-shadow);
   color: var(--rp-text);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 /* The right edge drags the width: a 6px strip, a hairline on hover. */
 .rp-resize {
@@ -207,7 +207,7 @@ function nudge(e: KeyboardEvent): void {
   overflow: hidden;
   margin: 0;
   color: var(--rp-text);
-  font-size: 14px;
+  font-size: var(--text-sm);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -328,7 +328,7 @@ function nudge(e: KeyboardEvent): void {
   margin: 0;
   padding: 14px 8px 6px;
   color: var(--rp-label);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
 }
 .rp-section .rp-count {
@@ -338,7 +338,7 @@ function nudge(e: KeyboardEvent): void {
   margin: 0;
   padding: 2px 8px 8px;
   color: var(--rp-meta);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 /* Rows: hover lifts a shade; the current one is a raised row, as the
@@ -353,7 +353,7 @@ function nudge(e: KeyboardEvent): void {
   border-radius: var(--mar-tab-item-radius);
   background: transparent;
   color: var(--rp-text);
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-align: left;
   transition: background-color 120ms ease;
 }
@@ -386,7 +386,7 @@ function nudge(e: KeyboardEvent): void {
 .rp-count {
   flex: none;
   color: var(--rp-meta);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 .rp-list {
@@ -397,7 +397,7 @@ function nudge(e: KeyboardEvent): void {
   border-radius: 999px;
   background: var(--rp-chip-on);
   color: var(--rp-meta);
-  font-size: 10px;
+  font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0.04em;
 }
@@ -411,7 +411,7 @@ function nudge(e: KeyboardEvent): void {
   border-radius: var(--mar-tab-item-radius);
   background: var(--rp-chip);
   color: var(--rp-text);
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 :root .proto-ui.proto-ui.proto-ui .rp-btn:hover:not(:disabled) {
@@ -433,7 +433,7 @@ function nudge(e: KeyboardEvent): void {
   gap: 8px;
   padding: 40px 24px;
   color: var(--rp-meta);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   text-align: center;
 }
@@ -482,7 +482,7 @@ function nudge(e: KeyboardEvent): void {
   margin: 0;
   padding: 8px 8px 4px;
   color: var(--rp-label);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
 }
 .rp-menu-sep {
@@ -493,7 +493,7 @@ function nudge(e: KeyboardEvent): void {
 .rp-row small {
   display: block;
   color: var(--rp-meta);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 .rp-row.is-danger,
 .rp-icon.is-danger:hover {
@@ -511,7 +511,7 @@ function nudge(e: KeyboardEvent): void {
   box-shadow: inset 0 -1px 0 var(--rp-line);
   color: var(--rp-text);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 @media (prefers-reduced-motion: reduce) {
   .rp-chev,

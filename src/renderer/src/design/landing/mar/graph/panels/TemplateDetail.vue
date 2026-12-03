@@ -700,14 +700,14 @@ function fallback(e: Event): void {
 }
 .ctd-title {
   margin: 0;
-  font-size: var(--text-heading);
+  font-size: var(--text-base);
   font-weight: 600;
-  line-height: var(--text-heading--line-height);
+  line-height: 24px;
 }
 .ctd-about {
   margin: 0;
   color: var(--rp-meta);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 20px;
   text-wrap: pretty;
 }
@@ -770,18 +770,18 @@ function fallback(e: Event): void {
   white-space: nowrap;
 }
 .ctd-model-name {
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .ctd-model-sub {
   color: var(--rp-meta);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .ctd-manual {
   display: inline-flex;
   align-items: center;
   gap: 3px;
   color: var(--rp-text);
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-decoration: none;
 }
 .ctd-manual:hover {
@@ -803,7 +803,7 @@ function fallback(e: Event): void {
   border-radius: 999px;
   background: var(--rp-chip);
   color: var(--rp-meta);
-  font-size: 12px;
+  font-size: var(--text-xs);
   white-space: nowrap;
 }
 .ctd-badge.is-bad {
@@ -835,7 +835,7 @@ function fallback(e: Event): void {
 }
 .ctd-bytes {
   color: var(--rp-meta);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 .ctd-cloud.mar-tpl-check-row {
@@ -864,7 +864,7 @@ function fallback(e: Event): void {
 :root .proto-ui.proto-ui.proto-ui .ctd-btn {
   height: 36px;
   padding: 0 16px;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 :root .proto-ui.proto-ui.proto-ui .ctd-btn:not(.is-inverted) {
   background: transparent;

@@ -139,7 +139,7 @@ const bad = (end: 'from' | 'to'): boolean => parse(typed.value[end]) === null
 }
 .rc-title {
   flex: 1;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 :root .afm.afm.proto-ui.proto-ui .rc-nav {
@@ -165,7 +165,7 @@ const bad = (end: 'from' | 'to'): boolean => parse(typed.value[end]) === null
 .rc-week {
   padding: 4px 0;
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   text-align: center;
 }
 :root .afm.afm.proto-ui.proto-ui .rc-day {
@@ -174,7 +174,7 @@ const bad = (end: 'from' | 'to'): boolean => parse(typed.value[end]) === null
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-base-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 :root .afm.afm.proto-ui.proto-ui .rc-day:hover {
@@ -212,7 +212,7 @@ const bad = (end: 'from' | 'to'): boolean => parse(typed.value[end]) === null
 .rc-cap {
   padding-left: 2px;
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 :root .afm.afm.proto-ui.proto-ui .rc-input {
   width: 100%;
@@ -222,7 +222,7 @@ const bad = (end: 'from' | 'to'): boolean => parse(typed.value[end]) === null
   border-radius: var(--radius-control);
   background: var(--color-secondary-background);
   color: var(--color-base-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   outline: none;
 }

@@ -117,7 +117,7 @@ const emit = defineEmits<{
     inset 3px 0 0 var(--it-accent),
     0 10px 30px rgb(0 0 0 / 0.28);
   color: var(--mg-text);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .mg-issue-toast.is-error {
   --it-accent: var(--color-status-danger, #e5484d);
@@ -160,7 +160,7 @@ const emit = defineEmits<{
   margin: 0;
   padding-left: 24px;
   color: var(--mg-muted);
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   line-height: 17px;
   overflow-wrap: anywhere;
 }
@@ -215,7 +215,7 @@ const emit = defineEmits<{
   border-radius: var(--mar-tab-item-radius);
   background: color-mix(in oklch, var(--color-base-foreground) 10%, transparent);
   color: var(--mg-text);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   white-space: nowrap;
 }

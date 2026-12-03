@@ -685,7 +685,7 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
   display: flex;
   flex-direction: column;
   color: var(--n-text);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
   filter: var(--n-shadow);
   /* Settings opening and closing, and a new result's row, grow it. */
@@ -818,7 +818,7 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
   min-width: 0;
   flex: 1;
   overflow: hidden;
-  font-size: 12px;
+  font-size: var(--text-xs);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -832,7 +832,7 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
   border-radius: var(--n-r-in);
   background: var(--n-widget);
   color: var(--n-slot-text);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -991,7 +991,7 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
   background: var(--n-widget);
   color: var(--n-text);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-align: left;
 }
 :root .proto-ui.proto-ui.proto-ui button.sg-w:hover,
@@ -1022,7 +1022,7 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
   background: transparent;
   color: var(--n-slot-text);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .sg-w.is-seg button.is-on {
   background: var(--n-widget-on);
@@ -1110,7 +1110,7 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
   background: transparent;
   color: var(--n-text);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-align: left;
 }
 .sg-menu-item > span:first-child {
@@ -1121,7 +1121,7 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
 }
 .sg-menu-note {
   color: var(--n-slot-text);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 
 /* ── Content. ── */
@@ -1138,7 +1138,7 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
 }
 .sg-note {
   color: var(--n-slot-text);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   line-height: 15px;
 }
 :root .proto-ui.proto-ui.proto-ui .sg-text {
@@ -1155,7 +1155,7 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
   box-shadow: none;
   color: var(--n-text);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 17px;
   resize: none;
   user-select: text;
@@ -1177,7 +1177,7 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
   right: 20px;
   bottom: 6px;
   color: var(--n-slot-text);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
@@ -1197,7 +1197,7 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
   background: var(--n-widget-on);
   color: var(--n-text);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .sg-frame {
   position: relative;
@@ -1220,7 +1220,7 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
   justify-content: center;
   gap: 8px;
   color: var(--n-slot-text);
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-align: center;
 }
 .sg-empty.is-working {
@@ -1275,7 +1275,7 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
   border-radius: var(--n-r-in);
   background: rgb(0 0 0 / 0.55);
   color: #fff;
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 14px;
   pointer-events: none;
 }
@@ -1321,7 +1321,7 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
 }
 .sg-audio-time {
   color: var(--n-slot-text);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -1385,7 +1385,7 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
   border-radius: var(--n-r-in);
   background: rgb(0 0 0 / 0.55);
   color: #fff;
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   backdrop-filter: blur(8px);
 }
@@ -1414,7 +1414,7 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
   justify-content: center;
   gap: 6px;
   color: var(--n-slot-text);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 .sg-cycler.is-off {
@@ -1478,7 +1478,7 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
   background: var(--n-widget);
   color: var(--n-text);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-align: left;
 }
 :root .proto-ui.proto-ui.proto-ui .sg-sum:hover {
@@ -1538,7 +1538,7 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
   border-radius: 0 0 var(--n-r) var(--n-r);
   background: var(--n-error);
   color: #fff;
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   line-height: 15px;
 }
 :root .proto-ui.proto-ui.proto-ui .sg-footer {
@@ -1551,7 +1551,7 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
   border-radius: 0 0 var(--n-r) var(--n-r);
   background: var(--n-error);
   color: #fff;
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   line-height: 15px;
   text-align: left;
   cursor: pointer;

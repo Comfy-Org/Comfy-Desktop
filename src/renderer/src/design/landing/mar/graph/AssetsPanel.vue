@@ -625,8 +625,7 @@ function upload(files: FileList | null | undefined): void {
                 :aria-checked="sort === o"
                 @click="sort = o"
               >
-                <span>{{ o }}</span
-                ><Check :size="14" :class="sort !== o && 'opacity-0'" />
+                <span>{{ o }}</span><Check :size="14" :class="sort !== o && 'opacity-0'" />
               </button>
             </template>
           </div>
@@ -699,8 +698,7 @@ function upload(files: FileList | null | undefined): void {
               @click="openSub(r.id, $event)"
               @mouseenter="openSub(r.id, $event)"
             >
-              <span class="ap-cap">{{ r.label }}</span
-              ><span class="ap-menu-val">{{ r.value }}</span
+              <span class="ap-cap">{{ r.label }}</span><span class="ap-menu-val">{{ r.value }}</span
               ><ChevronRight :size="14" />
             </button>
           </div>
@@ -722,8 +720,7 @@ function upload(files: FileList | null | undefined): void {
                 :aria-checked="sort === o"
                 @click="((sort = o), (menu = ''))"
               >
-                <span>{{ o }}</span
-                ><Check v-if="sort === o" :size="14" />
+                <span>{{ o }}</span><Check v-if="sort === o" :size="14" />
               </button>
             </template>
             <template v-else-if="sub === 'group'">
@@ -736,8 +733,7 @@ function upload(files: FileList | null | undefined): void {
                 :aria-checked="group === o.value"
                 @click="((group = o.value), (menu = ''))"
               >
-                <span>{{ o.label }}</span
-                ><Check v-if="group === o.value" :size="14" />
+                <span>{{ o.label }}</span><Check v-if="group === o.value" :size="14" />
               </button>
             </template>
             <template v-else>
@@ -750,8 +746,7 @@ function upload(files: FileList | null | undefined): void {
                 :aria-checked="d.on.value"
                 @click="d.on.value = !d.on.value"
               >
-                <span>{{ d.label }}</span
-                ><Check v-if="d.on.value" :size="14" />
+                <span>{{ d.label }}</span><Check v-if="d.on.value" :size="14" />
               </button>
             </template>
           </div>
@@ -792,8 +787,7 @@ function upload(files: FileList | null | undefined): void {
       >
         <template v-for="g in sections" :key="g.key">
           <p v-if="g.title" class="ap-group-head">
-            <span class="ap-group-name">{{ g.title }}</span
-            ><span>{{ g.items.length }}</span>
+            <span class="ap-group-name">{{ g.title }}</span><span>{{ g.items.length }}</span>
           </p>
           <div v-for="(col, ci) in g.cols" :key="ci" class="ap-col">
             <div
@@ -974,7 +968,7 @@ function upload(files: FileList | null | undefined): void {
   grid-column: 1 / -1;
   margin-top: 6px;
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -1012,7 +1006,7 @@ function upload(files: FileList | null | undefined): void {
   border-radius: 4px;
   background: var(--color-base-foreground);
   color: var(--color-content-background);
-  font-size: 9px;
+  font-size: var(--text-xs);
   font-weight: 700;
   letter-spacing: 0.06em;
   pointer-events: none;
@@ -1048,7 +1042,7 @@ function upload(files: FileList | null | undefined): void {
   padding-top: 6px;
 }
 :root .proto-ui.proto-ui.proto-ui .rp .ap-items.is-small .mar-item-name {
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .rp .mar-item.is-list {
   height: 52px;
@@ -1095,7 +1089,7 @@ function upload(files: FileList | null | undefined): void {
   border-radius: 12px;
   background: color-mix(in oklch, var(--color-content-background) 88%, transparent);
   color: var(--color-muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   pointer-events: none;
 }
 .ap-selbar {
@@ -1111,7 +1105,7 @@ function upload(files: FileList | null | undefined): void {
   border-radius: 10px;
   background: var(--color-base-foreground);
   color: var(--color-content-background);
-  font-size: 13px;
+  font-size: var(--text-sm);
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.3);
 }
 .ap-selbar span {
@@ -1133,7 +1127,7 @@ function upload(files: FileList | null | undefined): void {
   align-items: center;
   gap: 4px;
   color: var(--rp-meta);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 .ap-menu {
@@ -1227,12 +1221,12 @@ function upload(files: FileList | null | undefined): void {
   align-items: center;
   justify-content: center;
   padding: 0 8px;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 /* Size and Sort by read as the section labels, like Assets' Layout menu. */
 :root .proto-ui.proto-ui.proto-ui .ap-cap {
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -1243,7 +1237,7 @@ function upload(files: FileList | null | undefined): void {
   align-items: center;
   gap: 6px;
   padding: 6px 8px 4px;
-  font-size: 13px;
+  font-size: var(--text-xs);
 }
 .ap-size > span {
   flex: 1;
