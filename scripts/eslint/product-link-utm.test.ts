@@ -94,7 +94,7 @@ describe('product link utm', () => {
   it('points to productLink and the convention', () => {
     const [message] = lint("const a = 'https://comfy.org'\n")
     expect(message?.message).toContain('productLink')
-    expect(message?.message).toContain('src/shared/productLink.ts')
+    expect(message?.message).toContain('packages/host-contract/src/shared/productLink.ts')
     expect(message?.message).toContain(
       'https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/docs/guidance/product-links.md'
     )

@@ -8,7 +8,7 @@ import { useSessionStore } from '../stores/sessionStore'
 import { useProgressStore, type Operation } from '../stores/progressStore'
 import { provideBuildLogs } from '../composables/useBuildProgress'
 import type { Installation } from '../types/ipc'
-import { TID } from '../../../shared/testIds'
+import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 
 const SAMPLE_INSTALL: Installation = {
   id: 'inst-1',

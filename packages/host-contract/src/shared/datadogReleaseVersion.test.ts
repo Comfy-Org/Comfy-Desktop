@@ -2,9 +2,9 @@ import { createRequire } from 'node:module'
 import { describe, expect, it } from 'vitest'
 
 const require = createRequire(import.meta.url)
-const packageVersion = (require('../../package.json') as { version: string }).version
+const packageVersion = (require('../../../../package.json') as { version: string }).version
 const { normalizeDatadogVersion, resolveDatadogReleaseVersion } =
-  require('../../scripts/datadog-release-version.cjs') as {
+  require('../../../../scripts/datadog-release-version.cjs') as {
     normalizeDatadogVersion: (value: string) => string
     resolveDatadogReleaseVersion: (env: NodeJS.ProcessEnv) => string
   }

@@ -18,7 +18,7 @@ vi.mock('./managerConfig', async (importOriginal) => ({
 import { reconcileManagerConfigForLaunch } from './managerConfigLaunch'
 import { ensureManagerConfig } from './managerConfig'
 import * as telemetry from './telemetry'
-import { buildErrorFields } from '../../shared/errorEvent'
+import { buildErrorFields } from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
 
 const mockEnsure = vi.mocked(ensureManagerConfig)
 

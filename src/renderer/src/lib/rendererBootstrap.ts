@@ -5,14 +5,20 @@ import {
   type TelemetryActionEventDetail,
   type TelemetryContext
 } from './telemetry'
-import { normalizeExceptionContext, scrubAll } from '../../../shared/piiScrub'
-import { ERROR_MESSAGE_MAX, ERROR_STACK_MAX } from '../../../shared/errorEvent'
-import { sessionKindOf } from '../../../shared/performanceTestSession'
+import {
+  normalizeExceptionContext,
+  scrubAll
+} from '@comfyorg/desktop-host-contract/src/shared/piiScrub'
+import {
+  ERROR_MESSAGE_MAX,
+  ERROR_STACK_MAX
+} from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
+import { sessionKindOf } from '@comfyorg/desktop-host-contract/src/shared/performanceTestSession'
 import {
   isDatadogMirroredEvent,
   stripDatadogDroppedKeys,
   type RendererCohortContextKey
-} from '../../../shared/datadogMirroredEvents'
+} from '@comfyorg/desktop-host-contract/src/shared/datadogMirroredEvents'
 
 function serializeUnknownError(error: unknown): { message: string; stack?: string } {
   if (error instanceof Error) {

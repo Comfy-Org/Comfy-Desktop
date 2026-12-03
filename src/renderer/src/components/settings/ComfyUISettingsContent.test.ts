@@ -11,7 +11,7 @@ import { useAuthStore } from '../../stores/authStore'
 import { closeDeployToCloud, deployToCloudTarget } from '../../composables/useDeployToCloud'
 import { TELEMETRY_ACTION_EVENT_NAME, type TelemetryActionEventDetail } from '../../lib/telemetry'
 import '../../assets/main.css'
-import { TID } from '../../../../shared/testIds'
+import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 import '../../assets/main.css'
 import ComfyUISettingsContent from './ComfyUISettingsContent.vue'
 
@@ -1607,11 +1607,7 @@ describe('ComfyUISettingsContent', () => {
         'delete'
       ])
       const off = actions.filter((action) => action.enabled === false).map(({ id }) => id)
-      expect(off, 'actions that change the build files wait while it runs').toEqual([
-        'copy-install',
-        'restore-snapshot',
-        'delete'
-      ])
+      expect(off, 'Duplicate, Restore snapshot and Uninstall stop the build first').toEqual([])
 
       w.unmount()
       target.remove()

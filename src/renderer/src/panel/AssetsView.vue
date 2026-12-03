@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { SECTION_TITLE_CLASS } from '../lib/sectionTitle'
 import { computed, nextTick, onBeforeUnmount, reactive, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -55,7 +56,10 @@ import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
 import { useInstallationStore } from '../stores/installationStore'
 import { useSessionStore } from '../stores/sessionStore'
 import { isCloudBuild } from './home/homeBuild'
-import { installationWorkspaceId, isInstallationInWorkspace } from '../../../shared/workspaces'
+import {
+  installationWorkspaceId,
+  isInstallationInWorkspace
+} from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { useVirtualMasonry } from '../composables/useVirtualMasonry'
 import { formatBytes } from '../lib/downloadFormatters'
 import { formatPlaybackTime, formatRelativeFromMs } from '../lib/datetime'
@@ -1312,7 +1316,8 @@ function extensionOf(name: string): string {
           >
             <template v-for="group in placeGroups" :key="group.id">
               <div
-                class="px-[9px] pt-[12.5px] pb-[8.6px] text-[11px]/[15.4px] font-medium tracking-[0.88px] text-subtle-foreground uppercase"
+                class="px-[9px] pt-[12.5px] pb-[8.6px]"
+                :class="SECTION_TITLE_CLASS"
                 :data-testid="`assets-place-group-${group.id}`"
               >
                 {{ group.label }}

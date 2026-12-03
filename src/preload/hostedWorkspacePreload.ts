@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { HOSTED_WORKSPACE_CHANNELS as channels } from '../types/comfyDesktopHost'
-import type { ComfyDesktopHost } from '../types/comfyDesktopHost'
+import { HOSTED_WORKSPACE_CHANNELS as channels } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopHost'
+import type { ComfyDesktopHost } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopHost'
 
 if (process.isMainFrame) {
   const host: ComfyDesktopHost = {

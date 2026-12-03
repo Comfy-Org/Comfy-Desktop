@@ -222,7 +222,7 @@ describe('useInstallContextMenu - gated REQUIRES_STOPPED items', () => {
     expect(menu.isStoppedActionGated(inst)).toBe(false)
   })
 
-  it('disables REQUIRES_STOPPED items when the install is running', () => {
+  it('disables REQUIRES_STOPPED items when the install is running, except Duplicate, Restore snapshot and Uninstall, which stop it first', () => {
     const inst = makeInstall({ statusTag: { style: 'migrate', label: 'Migrate to Standalone' } })
     const { menu } = mountHarness(inst, ({ session }) => {
       session.runningInstances.set(inst.id, {
@@ -233,8 +233,9 @@ describe('useInstallContextMenu - gated REQUIRES_STOPPED items', () => {
     const items = menu.ctxMenuItems.value
 
     expect(findItem(items, 'migrate')?.disabled).toBe(true)
-    expect(findItem(items, 'restore-snapshot')?.disabled).toBe(true)
-    expect(findItem(items, 'delete')?.disabled).toBe(true)
+    expect(findItem(items, 'restore-snapshot')).toMatchObject({ disabled: false, title: undefined })
+    expect(findItem(items, 'copy-install')).toMatchObject({ disabled: false, title: undefined })
+    expect(findItem(items, 'delete')).toMatchObject({ disabled: false, title: undefined })
     expect(menu.isStoppedActionGated(inst)).toBe(true)
 
     expect(findItem(items, 'manage')?.disabled).toBeFalsy()
@@ -303,17 +304,20 @@ describe('useInstallContextMenu - gated items say what to wait for', () => {
     } as never
   }
 
-  function deleteTitle(mutate: (h: HarnessHandles) => void): string | undefined {
-    const inst = makeInstall()
-    const { menu } = mountHarness(inst, mutate)
-    const item = findItem(menu.ctxMenuItems.value, 'delete')
+  function gatedTitle(id: string, mutate: (h: HarnessHandles) => void): string | undefined {
+    const { menu } = mountHarness(makeInstall(), mutate)
+    const item = findItem(menu.ctxMenuItems.value, id)
     expect(item?.disabled).toBe(true)
     return item?.title
   }
 
+  function deleteTitle(mutate: (h: HarnessHandles) => void): string | undefined {
+    return gatedTitle('delete', mutate)
+  }
+
   it('asks to stop a running build first', () => {
     expect(
-      deleteTitle(({ session }) => {
+      gatedTitle('update', ({ session }) => {
         session.runningInstances.set('inst-1', { installationId: 'inst-1' } as never)
       })
     ).toBe('Stop the running build first.')
@@ -351,20 +355,26 @@ describe('useInstallContextMenu - gated items say what to wait for', () => {
 
 function mountHarnessWithProgress(
   _inst: Installation,
-  onShowProgress: (opts: ShowProgressOpts) => void
-): { menu: ReturnType<typeof useInstallContextMenu> } {
+  onShowProgress: (opts: ShowProgressOpts) => void,
+  onManage?: (inst: Installation, options?: { autoAction?: string | null }) => void
+): {
+  menu: ReturnType<typeof useInstallContextMenu>
+  session: ReturnType<typeof useSessionStore>
+} {
   const pinia = createPinia()
   setActivePinia(pinia)
   let menu!: ReturnType<typeof useInstallContextMenu>
+  let session!: ReturnType<typeof useSessionStore>
   _harnessSetup = () => {
     menu = useInstallContextMenu({
-      onManage: () => {},
+      onManage: onManage ?? (() => {}),
       onShowProgress
     })
+    session = useSessionStore()
   }
   mount(HarnessComponent, { global: { plugins: [pinia] } })
   _harnessSetup = null
-  return { menu }
+  return { menu, session }
 }
 
 describe('useInstallContextMenu - delete fast path (regression for #582)', () => {
@@ -412,6 +422,77 @@ describe('useInstallContextMenu - delete fast path (regression for #582)', () =>
     expect(opts.destroysInstance).toBe(true)
 
     expect(apiMock.runAction).not.toHaveBeenCalled()
+  })
+
+  it("hands a running build's Uninstall to the build popup's own Uninstall", async () => {
+    const onShowProgress = vi.fn<(opts: ShowProgressOpts) => void>()
+    const onManage = vi.fn()
+    const inst = makeInstall()
+    const { menu, session } = mountHarnessWithProgress(inst, onShowProgress, onManage)
+    session.runningInstances.set(inst.id, { installationId: inst.id } as never)
+    menu.openCardMenu(new MouseEvent('contextmenu', { clientX: 0, clientY: 0 }), inst)
+
+    expect(findItem(menu.ctxMenuItems.value, 'delete')).toMatchObject({
+      disabled: false,
+      title: undefined
+    })
+    await menu.triggerAction('delete', inst)
+
+    expect(onManage).toHaveBeenCalledExactlyOnceWith(inst, { autoAction: 'delete' })
+    expect(dialogsMock.confirm).not.toHaveBeenCalled()
+    expect(onShowProgress).not.toHaveBeenCalled()
+    expect(apiMock.stopComfyUI).not.toHaveBeenCalled()
+    expect(apiMock.runAction).not.toHaveBeenCalled()
+  })
+
+  it.each(['git', 'desktop'])(
+    'keeps Uninstall greyed for a running %s build, whose popup has no Uninstall',
+    async (sourceId) => {
+      const onShowProgress = vi.fn<(opts: ShowProgressOpts) => void>()
+      const onManage = vi.fn()
+      const inst = makeInstall({ sourceId })
+      const { menu, session } = mountHarnessWithProgress(inst, onShowProgress, onManage)
+      session.runningInstances.set(inst.id, { installationId: inst.id } as never)
+      menu.openCardMenu(new MouseEvent('contextmenu', { clientX: 0, clientY: 0 }), inst)
+
+      expect(findItem(menu.ctxMenuItems.value, 'delete')).toMatchObject({
+        disabled: true,
+        title: 'Stop the running build first.'
+      })
+      await menu.triggerAction('delete', inst)
+
+      expect(onManage).not.toHaveBeenCalled()
+      expect(dialogsMock.confirm).not.toHaveBeenCalled()
+      expect(onShowProgress).not.toHaveBeenCalled()
+    }
+  )
+
+  it('uninstalls a stopped build without stopping it', async () => {
+    dialogsMock.confirm.mockResolvedValue('primary')
+    const onShowProgress = vi.fn<(opts: ShowProgressOpts) => void>()
+    const inst = makeInstall()
+    const { menu } = mountHarnessWithProgress(inst, onShowProgress)
+
+    await menu.triggerAction('delete', inst)
+    await onShowProgress.mock.calls[0][0].apiCall()
+
+    expect(dialogsMock.confirm.mock.calls[0][0].message).not.toContain('will be stopped first')
+    expect(apiMock.stopComfyUI).not.toHaveBeenCalled()
+    expect(apiMock.runAction).toHaveBeenCalledWith(inst.id, 'delete')
+  })
+
+  it('does not uninstall when the build began stopping while the confirm was open', async () => {
+    const onShowProgress = vi.fn<(opts: ShowProgressOpts) => void>()
+    const inst = makeInstall()
+    const { menu, session } = mountHarnessWithProgress(inst, onShowProgress)
+    dialogsMock.confirm.mockImplementation(async () => {
+      session.stoppingInstances.add(inst.id)
+      return 'primary'
+    })
+
+    await menu.triggerAction('delete', inst)
+
+    expect(onShowProgress).not.toHaveBeenCalled()
   })
 
   it('on confirm cancel, does not emit showProgress and does not call runAction', async () => {

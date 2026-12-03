@@ -33,7 +33,10 @@ import {
 import { resolveTemplateModelsFromJson } from '../sources/standalone/templateModels'
 import type { InstallationRecord } from '../installations'
 import type { FieldOption } from '../types/sources'
-import type { DiskSpaceInfo, ExampleWorkflowDownload } from '../../types/ipc'
+import type {
+  DiskSpaceInfo,
+  ExampleWorkflowDownload
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 const BENCHMARKS_BASE = RAW_TEMPLATES_BASE.replace(/\/templates$/, '/benchmarks')
 const MODELS_PRESENT_BUDGET_MS = 2500
@@ -136,7 +139,9 @@ export async function loadPerformanceTestExampleArtifacts(
     ])
   } catch (error) {
     const message = (error as Error)?.message ?? ''
-    if (/\bnet::ERR_/.test(message)) throw new ExampleWorkflowFetchError('offline')
+    if (/\bnet::ERR_(?!CONTENT_DECODING_FAILED\b)/.test(message)) {
+      throw new ExampleWorkflowFetchError('offline')
+    }
     if (/^HTTP 404\b/.test(message)) throw new ExampleWorkflowFetchError('unavailable')
     throw error
   }

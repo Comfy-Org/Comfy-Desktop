@@ -18,7 +18,7 @@ import { peekBetaFeaturesEnabled } from '../settings'
 import type { CoreCheckout } from './version'
 import type { InstallationRecord } from '../installations'
 import type { LaunchCommand } from '../types/sources'
-import type { BetaArgView, CoreBetaArgs } from '../../types/ipc'
+import type { BetaArgView, CoreBetaArgs } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 export const PREVIEW_PROOF_BUDGET_MS = 5_000
 

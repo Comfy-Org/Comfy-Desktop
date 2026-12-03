@@ -1,7 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import { app } from 'electron'
-import type { DiskSpaceInfo, PathIssue } from '../../types/ipc'
+import type { DiskSpaceInfo, PathIssue } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import * as settings from '../settings'
 import * as installations from '../installations'
 

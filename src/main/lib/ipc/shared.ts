@@ -124,8 +124,13 @@ import {
 import type { SnapshotExportEnvelope, Snapshot } from '../snapshots'
 import { getVariantLabel, buildPinnedVariant } from '../../sources/standalone'
 import type { FieldOption, SourcePlugin } from '../../types/sources'
-import { REQUIRES_STOPPED } from '../../../types/ipc'
-import type { Theme, ResolvedTheme, QuitActiveItem, BetaArgView } from '../../../types/ipc'
+import { REQUIRES_STOPPED } from '@comfyorg/desktop-host-contract/src/types/ipc'
+import type {
+  Theme,
+  ResolvedTheme,
+  QuitActiveItem,
+  BetaArgView
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { findLockingProcesses } from '../file-lock-info'
 import { markStopRequested } from '../comfyProcessRecord'
 import type { LaunchCmd } from '../process'
@@ -133,7 +138,10 @@ import { getComfyArgsSchema, filterUnsupportedArgs, dropValuelessArgs } from '..
 import type { ComfyArgDef } from '../comfy-args'
 import { getComfyFeatureFlagRegistry } from '../comfy-feature-flags'
 import type { FeatureFlagRegistry } from '../comfy-feature-flags'
-import { sessionKindOf, type SessionKind } from '../../../shared/performanceTestSession'
+import {
+  sessionKindOf,
+  type SessionKind
+} from '@comfyorg/desktop-host-contract/src/shared/performanceTestSession'
 
 export {
   path,
@@ -273,7 +281,7 @@ export type {
   FeatureFlagRegistry
 }
 
-export { MSG_CANCELLED } from '../../../shared/operationStatus'
+export { MSG_CANCELLED } from '@comfyorg/desktop-host-contract/src/shared/operationStatus'
 
 export const MARKER_FILE = INSTALL_MARKER_FILE
 export const COMFYUI_REPO = 'Comfy-Org/ComfyUI'

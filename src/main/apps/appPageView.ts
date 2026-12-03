@@ -2,8 +2,12 @@ import { net, session } from 'electron'
 import type { Event, Session, WebContents, WebContentsView } from 'electron'
 import path from 'path'
 
-import { isAppsListUrl, isInAppsScope, isWebUrl } from '../../shared/appsLocation'
-import type { AppsLocation } from '../../shared/appsLocation'
+import {
+  isAppsListUrl,
+  isInAppsScope,
+  isWebUrl
+} from '@comfyorg/desktop-host-contract/src/shared/appsLocation'
+import type { AppsLocation } from '@comfyorg/desktop-host-contract/src/shared/appsLocation'
 import type {
   AppOutputAction,
   AppOutputs,
@@ -14,8 +18,8 @@ import type {
   DraftClosingStop,
   RunningApp,
   TitleBarApps
-} from '../../types/ipc'
-import type { ComfyDesktopRun } from '../../types/comfyDesktopBridge'
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
+import type { ComfyDesktopRun } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import { comfyWindows } from '../host/registry'
 import type { ComfyWindowEntry } from '../host/registry'
 import { attachSessionDownloadHandler } from '../lib/comfyDownloadManager'
@@ -29,7 +33,7 @@ import { pageTestGroupForListedApp, pageUrlForListedApp, titleForListedApp } fro
 import { currentAppsLocation } from './appsConfig'
 import { startAnsweringFromKeptCopies, stopAnsweringFromKeptCopies } from './appsOffline'
 import { registerAppsPage } from './appsPages'
-import { readReportedRuns } from '../../shared/reportedRuns'
+import { readReportedRuns } from '@comfyorg/desktop-host-contract/src/shared/reportedRuns'
 import { draftOf, draftPageUrl, draftSession, forgetDrafts, revokeDraft } from './draftApps'
 import { pageUrlForHiddenApp, titleForHiddenApp } from './hiddenApps'
 import type { DraftApp } from './draftApps'
@@ -825,6 +829,11 @@ function concealWhenPanelGoes(windowKey: number, panel: WebContents): void {
 
 function hostedPageOf(contents: WebContents): HostedPage | undefined {
   return everyPage().find((hosted) => hosted.view.webContents === contents)
+}
+
+export function visibleAppHost(contents: WebContents): ComfyWindowEntry | null {
+  const hosted = hostedPageOf(contents)
+  return hosted && isOnScreen(hosted) ? (comfyWindows.get(hosted.windowKey) ?? null) : null
 }
 
 export function loadedAppPage(contents: WebContents): LoadedAppPage | null {

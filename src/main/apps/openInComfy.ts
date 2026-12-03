@@ -3,8 +3,8 @@ import type { WebContents } from 'electron'
 import type {
   ComfyDesktopLocalBuild,
   ComfyDesktopOpenInComfy
-} from '../../types/comfyDesktopBridge'
-import { isInstallationInWorkspace } from '../../shared/workspaces'
+} from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
+import { isInstallationInWorkspace } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { syncCloudWindowWorkspace } from '../lib/cloudWorkspace'
 import { setActivePanel } from '../host/panelView'
 import { getEntryByInstallationId, maximizeIfPendingReveal } from '../host/registry'
@@ -97,6 +97,7 @@ function describeBuilds(
       id: build.id,
       name: build.name,
       ...(build.version === null ? {} : { version: build.version }),
+      ...(build.updateVersion ? { updateVersion: build.updateVersion } : {}),
       running: build.port !== null,
       ...busyWithOf(build.id, askingAppId)
     }))

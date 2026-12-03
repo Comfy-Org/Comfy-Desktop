@@ -1,7 +1,7 @@
 import type { WebContents } from 'electron'
-import type { ComfyDesktopOpenInComfy } from '../../types/comfyDesktopBridge'
-import type { CatalogWorkflowTarget } from '../../types/ipc'
-import { PERSONAL_WORKSPACE_ID } from '../../shared/workspaces'
+import type { ComfyDesktopOpenInComfy } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
+import type { CatalogWorkflowTarget } from '@comfyorg/desktop-host-contract/src/types/ipc'
+import { PERSONAL_WORKSPACE_ID } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { catalogBuildRefusal, type CatalogBuildRules } from '../apps/catalogBuild'
 import { usableLocalBuilds } from '../apps/localBuild'
 import { openCatalogInComfy, refreshModelListsIn, updateRunGateIn } from '../apps/openInComfy'
@@ -172,11 +172,12 @@ interface CatalogLaunch {
 
 const launchesUnderWay = new WeakMap<WebContents, Map<string, Promise<ComfyDesktopOpenInComfy>>>()
 
-function launchKey({ workflow, target, workspaceId }: CatalogLaunch): string {
+function launchKey({ workflow, target, workspaceId, downloadMissing }: CatalogLaunch): string {
   return JSON.stringify([
     workflow.card.id,
     target.where === 'local' ? target.build : null,
-    workspaceId
+    workspaceId,
+    downloadMissing
   ])
 }
 
