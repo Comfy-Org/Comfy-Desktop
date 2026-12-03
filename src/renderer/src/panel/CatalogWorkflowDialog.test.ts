@@ -642,8 +642,10 @@ describe('the workflow page', () => {
     const names = dialog
       .findAll('[data-testid="workflow-needs-list"] li span[title]')
       .map((name) => name.text())
-    expect(names[0]).toBe('lora_7.safetensors')
-    expect(names).toContain('texture_fur.png')
+    expect(names.slice(0, 2), 'missing files lead, before any file in place').toEqual([
+      'lora_7.safetensors',
+      'texture_fur.png'
+    ])
     expect(names).not.toContain('leather_sofa.png')
     expect(names).toHaveLength(6)
   })

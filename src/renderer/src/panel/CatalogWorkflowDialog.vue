@@ -201,9 +201,36 @@ function inputMissing(wanted: CatalogWorkflowInput): boolean {
   return selected.value?.missingInputs.some((input) => input.filename === wanted.filename) ?? false
 }
 
-function missingFirst<T>(files: T[], missing: (file: T) => boolean): { lacked: T[]; held: T[] } {
-  return { lacked: files.filter(missing), held: files.filter((file) => !missing(file)) }
+interface FileRow {
+  key: string
+  kind: 'model' | 'input'
+  filename: string
+  path: string
+  sizeBytes: number | null
+  missing: boolean
 }
+
+const fileRows = computed<FileRow[]>(() => {
+  const rows: FileRow[] = [
+    ...models.value.map((model) => ({
+      key: modelKey(model),
+      kind: 'model' as const,
+      filename: model.filename,
+      path: modelKey(model),
+      sizeBytes: model.sizeBytes,
+      missing: modelMissing(model)
+    })),
+    ...inputs.value.map((input) => ({
+      key: `input/${input.filename}`,
+      kind: 'input' as const,
+      filename: input.filename,
+      path: `input/${input.filename}`,
+      sizeBytes: input.sizeBytes,
+      missing: inputMissing(input)
+    }))
+  ]
+  return [...rows.filter((row) => row.missing), ...rows.filter((row) => !row.missing)]
+})
 
 const needsList = ref<HTMLElement | null>(null)
 
@@ -214,26 +241,11 @@ async function showAllFilesInList(): Promise<void> {
 }
 
 const FILES_SHOWN = 6
-const fileCount = computed(() => models.value.length + inputs.value.length)
+const fileCount = computed(() => fileRows.value.length)
 const filesCut = computed(() => !showAllFiles.value && fileCount.value > FILES_SHOWN + 1)
-const shownFiles = computed(() => {
-  const model = missingFirst(models.value, modelMissing)
-  const input = missingFirst(inputs.value, inputMissing)
-  if (!filesCut.value) {
-    return { models: [...model.lacked, ...model.held], inputs: [...input.lacked, ...input.held] }
-  }
-  let room = FILES_SHOWN
-  function take<T>(files: T[]): T[] {
-    const taken = files.slice(0, room)
-    room -= taken.length
-    return taken
-  }
-  const lackedModels = take(model.lacked)
-  const lackedInputs = take(input.lacked)
-  const heldModels = take(model.held)
-  const heldInputs = take(input.held)
-  return { models: [...lackedModels, ...heldModels], inputs: [...lackedInputs, ...heldInputs] }
-})
+const shownRows = computed(() =>
+  filesCut.value ? fileRows.value.slice(0, FILES_SHOWN) : fileRows.value
+)
 
 const action = computed<{ label: string; disabled: boolean; run: () => void }>(() => {
   const choice = selected.value
@@ -705,29 +717,34 @@ onMounted(async () => {
                 v-if="needsOpen && needsFiles"
                 ref="needsList"
                 tabindex="-1"
-                class="m-0 list-none rounded-b-[10px] bg-sidebar-background px-3 py-1 outline-none"
+                class="m-0 list-none rounded-b-[10px] bg-sidebar-background px-3 py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 data-testid="workflow-needs-list"
               >
                 <li
-                  v-for="model in shownFiles.models"
-                  :key="`${model.directory}/${model.filename}`"
+                  v-for="row in shownRows"
+                  :key="row.key"
                   class="flex h-8 items-center gap-2 text-[13px]"
+                  :data-testid="
+                    row.kind === 'input' ? `workflow-needs-input-${row.filename}` : undefined
+                  "
                 >
-                  <Package :size="14" class="shrink-0 text-muted-foreground" aria-hidden="true" />
-                  <span
-                    class="min-w-0 flex-1 truncate text-foreground"
-                    :title="`${model.directory}/${model.filename}`"
-                  >
-                    {{ model.filename }}
+                  <component
+                    :is="row.kind === 'model' ? Package : File"
+                    :size="14"
+                    class="shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <span class="min-w-0 flex-1 truncate text-foreground" :title="row.path">
+                    {{ row.filename }}
                   </span>
                   <span
-                    v-if="model.sizeBytes !== null"
+                    v-if="row.sizeBytes !== null"
                     class="text-[12px] text-muted-foreground tabular-nums"
                   >
-                    {{ formatBytes(model.sizeBytes) }}
+                    {{ formatBytes(row.sizeBytes) }}
                   </span>
                   <Download
-                    v-if="selected?.where === 'local' && modelMissing(model)"
+                    v-if="selected?.where === 'local' && row.missing"
                     :size="14"
                     class="shrink-0 text-muted-foreground"
                     :aria-label="t('workflowLaunch.needs.state.downloads')"
@@ -739,42 +756,10 @@ onMounted(async () => {
                     aria-hidden="true"
                   />
                 </li>
-                <li
-                  v-for="input in shownFiles.inputs"
-                  :key="`input/${input.filename}`"
-                  class="flex h-8 items-center gap-2 text-[13px]"
-                  :data-testid="`workflow-needs-input-${input.filename}`"
-                >
-                  <File :size="14" class="shrink-0 text-muted-foreground" aria-hidden="true" />
-                  <span
-                    class="min-w-0 flex-1 truncate text-foreground"
-                    :title="`input/${input.filename}`"
-                  >
-                    {{ input.filename }}
-                  </span>
-                  <span
-                    v-if="input.sizeBytes !== null"
-                    class="text-[12px] text-muted-foreground tabular-nums"
-                  >
-                    {{ formatBytes(input.sizeBytes) }}
-                  </span>
-                  <Download
-                    v-if="selected?.where === 'local' && inputMissing(input)"
-                    :size="14"
-                    class="shrink-0 text-muted-foreground"
-                    :aria-label="t('workflowLaunch.needs.state.downloads')"
-                  />
-                  <Check
-                    v-else-if="selected?.state !== 'unchecked'"
-                    :size="14"
-                    class="shrink-0 text-muted-foreground"
-                    aria-hidden="true"
-                  />
-                </li>
-                <li v-if="filesCut">
+                <li v-if="filesCut" class="flex h-8 items-center">
                   <button
                     type="button"
-                    class="flex h-8 w-full items-center rounded-md border-0 bg-transparent p-0 text-left text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                    class="-ml-1.5 flex h-7 items-center rounded-md border-0 bg-transparent px-1.5 text-left text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                     data-testid="workflow-needs-show-all"
                     @click="showAllFilesInList"
                   >
