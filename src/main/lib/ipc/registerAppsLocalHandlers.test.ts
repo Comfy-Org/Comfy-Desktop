@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   pages: [] as { send: ReturnType<typeof vi.fn>; isDestroyed: () => boolean }[],
   refusedPages: new Set<unknown>(),
   runsChanged: null as (() => void) | null,
+  settingsChanged: null as ((key: unknown) => void) | null,
   machine: vi.fn()
 }))
 
@@ -67,6 +68,13 @@ vi.mock('../../apps/openInComfy', () => ({
   openInComfy: mocks.openInComfy,
   localBuilds: mocks.localBuilds,
   localBuildsForEach: mocks.localBuildsForEach
+}))
+vi.mock('../globalSettingsEvents', () => ({
+  globalSettingsEvents: {
+    on: (event: string, listener: (key: unknown) => void) => {
+      if (event === 'changed') mocks.settingsChanged = listener
+    }
+  }
 }))
 vi.mock('../i18n', () => ({ t: (key: string) => key }))
 
@@ -327,5 +335,31 @@ describe('telling app pages that a build became busy or free', () => {
     await runsChange()
 
     expect(mocks.localBuildsForEach).not.toHaveBeenCalled()
+  })
+})
+
+describe('telling app pages that another workspace was picked in the sidebar', () => {
+  function settingChanges(key: string): Promise<void> {
+    mocks.settingsChanged?.(key)
+    return new Promise((resolve) => setTimeout(resolve, 0))
+  }
+
+  it('sends every open app page the builds of that workspace', async () => {
+    const page = { send: vi.fn(), isDestroyed: () => false }
+    mocks.pages = [page]
+
+    await settingChanges('dashboardWorkspaceId')
+
+    expect(page.send).toHaveBeenCalledExactlyOnceWith(APPS_LOCAL_CHANNELS.buildsChanged, BUILDS)
+  })
+
+  it('sends nothing when another setting changes', async () => {
+    const page = { send: vi.fn(), isDestroyed: () => false }
+    mocks.pages = [page]
+
+    await settingChanges('theme')
+
+    expect(mocks.localBuildsForEach).not.toHaveBeenCalled()
+    expect(page.send).not.toHaveBeenCalled()
   })
 })

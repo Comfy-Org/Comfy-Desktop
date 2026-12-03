@@ -285,7 +285,7 @@ export function applySettingSet(key: string, value: unknown): void {
     mainTelemetry.registerPersonProperties(trackedProps)
   }
   _broadcastToRenderer('settings-changed', { key })
-  globalSettingsEvents.emit('changed')
+  globalSettingsEvents.emit('changed', key)
 }
 
 export function registerSettingsHandlers(): void {

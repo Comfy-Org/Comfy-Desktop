@@ -213,9 +213,23 @@ export function browseValueOf(workflow: CatalogWorkflow): string | null {
   return shelf ?? `${COLLECTION_PREFIX}${collection.title}`
 }
 
-export function inBrowse(workflows: readonly CatalogWorkflow[], browse: string): CatalogWorkflow[] {
-  if (browse === ALL_WORKFLOWS) return [...workflows]
-  return workflows.filter((workflow) => browseValueOf(workflow) === browse)
+export type BrowsePick = string | readonly string[]
+
+function browsePicks(browse: BrowsePick): string[] {
+  const picks = typeof browse === 'string' ? [browse] : [...browse]
+  return picks.filter((pick) => pick !== ALL_WORKFLOWS)
+}
+
+export function inBrowse(
+  workflows: readonly CatalogWorkflow[],
+  browse: BrowsePick
+): CatalogWorkflow[] {
+  const picks = browsePicks(browse)
+  if (picks.length === 0) return [...workflows]
+  return workflows.filter((workflow) => {
+    const value = browseValueOf(workflow)
+    return value !== null && picks.includes(value)
+  })
 }
 
 function byCountThenLabel(a: BrowseOption, b: BrowseOption): number {
@@ -280,7 +294,7 @@ export function filterWorkflows(
   workflows: readonly CatalogWorkflow[],
   filters: WorkflowFilters,
   query: string,
-  browse: string = ALL_WORKFLOWS
+  browse: BrowsePick = ALL_WORKFLOWS
 ): CatalogWorkflow[] {
   const needle = normalizedQuery(query)
   return inBrowse(workflows, browse).filter(

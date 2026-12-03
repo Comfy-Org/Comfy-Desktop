@@ -9,6 +9,7 @@ import type { Installation } from '../../types/ipc'
 import { useSessionStore } from '../../stores/sessionStore'
 import { useAuthStore } from '../../stores/authStore'
 import { closeDeployToCloud, deployToCloudTarget } from '../../composables/useDeployToCloud'
+import { TELEMETRY_ACTION_EVENT_NAME, type TelemetryActionEventDetail } from '../../lib/telemetry'
 import '../../assets/main.css'
 import { TID } from '../../../../shared/testIds'
 import '../../assets/main.css'
@@ -1261,6 +1262,18 @@ describe('ComfyUISettingsContent', () => {
       w.unmount()
     })
 
+    it('gives a remote build the same Folders tab and layout as a cloud build', async () => {
+      const w = await mountContent({
+        initialTab: 'config',
+        pageActionsTarget: '#page-actions',
+        installation: { ...SAMPLE_INSTALL, sourceCategory: 'remote' }
+      })
+      expect(w.get(`[data-testid="${TID.settingsTab('config')}"]`).text()).toBe('Folders')
+      expect(w.findComponent({ name: 'CloudStoragePane' }).exists()).toBe(true)
+      expect(w.findComponent({ name: 'SettingsSectionList' }).exists()).toBe(false)
+      w.unmount()
+    })
+
     it('keeps the Update tab out of the stacked layout on the build page', async () => {
       expect(await stackedFor({ pageActionsTarget: '#page-actions', initialTab: 'update' })).toBe(
         false
@@ -1765,6 +1778,27 @@ describe('ComfyUISettingsContent', () => {
       await flushPromises()
 
       expect(deployToCloudTarget.value).toMatchObject({ id: LOCAL_BUILD.id })
+    })
+
+    it('reports the dialog as opened from the build page button', async () => {
+      const { target } = await mountPage(true)
+      const actions: TelemetryActionEventDetail[] = []
+      const listen = (event: Event) =>
+        actions.push((event as CustomEvent<TelemetryActionEventDetail>).detail)
+      window.addEventListener(TELEMETRY_ACTION_EVENT_NAME, listen)
+      onTestFinished(() => window.removeEventListener(TELEMETRY_ACTION_EVENT_NAME, listen))
+
+      deployButton(target)!.click()
+      await flushPromises()
+
+      expect(
+        actions.filter(({ actionName }) => actionName === 'comfy.desktop.deploy_to_cloud.opened')
+      ).toEqual([
+        {
+          actionName: 'comfy.desktop.deploy_to_cloud.opened',
+          context: { deploy_session_id: expect.any(String), entry: 'build_page_button' }
+        }
+      ])
     })
 
     it('is not offered when signed out', async () => {

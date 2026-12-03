@@ -81,6 +81,7 @@
     "pageFailedTitle": "{app}未能加载",
     "local": {
       "noBuilds": "请先在 Comfy Desktop 中添加一个本地构建，才能在这台电脑上运行应用。",
+      "noBuildsInWorkspace": "你的本地构建在其他工作区。请在侧边栏切换工作区后再使用。",
       "tooOld": "此应用需要 ComfyUI {version} 或更高版本。请在 Comfy Desktop 中更新一个本地构建。",
       "couldNotStart": "Comfy Desktop 无法启动{name}。",
       "stillInstalling": "{name}仍在安装中。安装完成后再试一次。",
@@ -107,6 +108,7 @@
       "updateRestartFailed": "此构建已更新，但 Desktop 无法重新启动它。请打开管理页面，查看构建日志并重新启动。",
       "updateBelowMinimum": "此构建仍需要 ComfyUI {version} 或更高版本。请在构建设置中查看可用渠道。",
       "openUnknownBuild": "这台电脑上没有这个 ComfyUI 构建。",
+      "buildInOtherWorkspace": "这个构建在其他工作区。请在侧边栏切换工作区后再使用。",
       "openCarriesKeys": "Comfy Desktop 不会打开带有 Comfy 密钥的工作流。",
       "openNoCloud": "请先在 Comfy Desktop 中添加 Comfy Cloud。",
       "openCloudFailed": "Comfy Desktop 无法打开 Comfy Cloud。",
@@ -149,14 +151,12 @@
       "text": "文本"
     },
     "filters": {
+      "label": "筛选",
+      "useCase": "用途",
       "runsOn": "运行位置",
       "model": "模型",
-      "clear": "清除筛选",
-      "showAll": "显示全部 {count} 个",
-      "fewer": "收起",
-      "findModel": "查找模型",
-      "noModels": "没有匹配的模型",
-      "toggle": "筛选"
+      "all": "全部",
+      "clear": "清除筛选"
     },
     "sort": {
       "label": "排序",
@@ -175,10 +175,6 @@
     },
     "runsOn": {
       "local": "这台电脑（免费）",
-      "credits": "消耗积分"
-    },
-    "pills": {
-      "local": "免费 · 本机运行",
       "credits": "消耗积分"
     },
     "badges": {
@@ -722,6 +718,7 @@
     "useSharedInput": "使用共享输入",
     "useSharedOutput": "使用共享输出",
     "cloudOutputsStay": "输出保留在 Comfy Cloud 上。",
+    "remoteOutputsStay": "输出保留在远程服务器上。",
     "browserCacheHint": "与其他构建共享 Cookie 和本地存储，或单独保留。"
   },
   "comfyLifecycle": {

@@ -15,6 +15,7 @@ interface FakeBuild {
 const mocks = vi.hoisted(() => ({
   records: [] as Record<string, unknown>[],
   builds: [] as FakeBuild[],
+  buildsInOtherWorkspaces: [] as FakeBuild[],
   sessions: new Map<string, Record<string, unknown>>(),
   windows: new Map<string, unknown>(),
   launchesUnderWay: new Set<string>(),
@@ -55,6 +56,7 @@ vi.mock('./appsCatalog', () => ({
 }))
 vi.mock('./localBuild', () => ({
   usableLocalBuilds: async () => mocks.builds,
+  usableLocalBuildsInAnyWorkspace: async () => [...mocks.builds, ...mocks.buildsInOtherWorkspaces],
   runningPortOf: (id: string) => (mocks.sessions.get(id)?.['port'] as number | undefined) ?? null,
   chooseLocalBuild: (builds: FakeBuild[]) => {
     const build = builds.find((one) => one.port !== null) ?? builds[0]
@@ -212,6 +214,7 @@ beforeEach(() => {
     { id: LAB.id, name: LAB.name, sourceId: 'standalone', status: 'installed' }
   ]
   mocks.builds = [{ ...STUDIO }, { ...LAB }]
+  mocks.buildsInOtherWorkspaces = []
   mocks.sessions.clear()
   mocks.windows.clear()
   mocks.launchesUnderWay.clear()
@@ -429,6 +432,42 @@ describe('opening a run workflow in the ComfyUI on this computer', () => {
     expect(await openInComfy(PAGE, ON_THIS_COMPUTER)).toEqual({
       opened: false,
       error: 'apps.local.noBuilds'
+    })
+  })
+
+  it('opens in the build the page runs on after the sidebar moves to another workspace', async () => {
+    mocks.builds = [{ ...LAB }]
+    mocks.buildsInOtherWorkspaces = [{ ...STUDIO }]
+    runLocal(STUDIO.id, 8190, 'window')
+    runLocal(LAB.id, 8191, 'window')
+    const studio = windowFor(STUDIO.id, 'http://127.0.0.1:8190/')
+    const lab = windowFor(LAB.id, 'http://127.0.0.1:8191/')
+
+    expect(await openInComfy(PAGE, ON_THIS_COMPUTER)).toEqual({ opened: true })
+
+    expect(studio.loaded()).toHaveLength(1)
+    expect(lab.loaded()).toHaveLength(0)
+  })
+
+  it('says to switch workspaces for a named build that is in another workspace', async () => {
+    mocks.builds = [{ ...LAB }]
+    mocks.buildsInOtherWorkspaces = [{ ...STUDIO }]
+
+    expect(await openInComfy(PAGE, { ...ON_THIS_COMPUTER, build: STUDIO.id })).toEqual({
+      opened: false,
+      error: 'apps.local.buildInOtherWorkspace'
+    })
+    expect(mocks.launchOnce).not.toHaveBeenCalled()
+  })
+
+  it('says to switch workspaces when every build on this computer is in another workspace', async () => {
+    mocks.pageBuild = null
+    mocks.builds = []
+    mocks.buildsInOtherWorkspaces = [{ ...STUDIO }]
+
+    expect(await openInComfy(PAGE, ON_THIS_COMPUTER)).toEqual({
+      opened: false,
+      error: 'apps.local.noBuildsInWorkspace'
     })
   })
 

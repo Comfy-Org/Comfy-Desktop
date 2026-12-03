@@ -24,6 +24,8 @@ import type {
   ComfyDesktopMachine,
   ComfyDesktopOpenInComfy
 } from '../../../types/comfyDesktopBridge'
+import { DASHBOARD_WORKSPACE_SETTING } from '../../../shared/workspaces'
+import { globalSettingsEvents } from '../globalSettingsEvents'
 import * as i18n from '../i18n'
 
 export const APPS_LOCAL_CHANNELS = {
@@ -156,4 +158,7 @@ export function registerAppsLocalHandlers(): void {
   })
 
   onRunsChanged(() => void announceBuilds())
+  globalSettingsEvents.on('changed', (key: unknown) => {
+    if (key === DASHBOARD_WORKSPACE_SETTING) void announceBuilds()
+  })
 }

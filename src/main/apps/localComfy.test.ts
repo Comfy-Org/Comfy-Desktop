@@ -77,6 +77,7 @@ vi.mock('../lib/models', () => ({
   resolveComfyDir: (installPath: string) => `${installPath}/ComfyUI`
 }))
 vi.mock('../lib/process', () => ({ COMFY_BOOT_TIMEOUT_MS: 300_000 }))
+vi.mock('../settings', () => ({ get: () => undefined }))
 vi.mock('./appsPages', () => ({
   appsPageAdmits: (page: unknown) => mocks.admits(page),
   liveAppsPages: () => mocks.pages
@@ -328,6 +329,15 @@ describe('finding a ComfyUI on this computer for an app', () => {
     expect(await localState(WANT)).toEqual({
       state: 'unsupported',
       error: 'apps.local.noBuilds'
+    })
+  })
+
+  it('says to switch workspaces when the only build is in another workspace', async () => {
+    mocks.records = [build({ workspaceId: 'team-1' })]
+
+    expect(await localState(WANT)).toEqual({
+      state: 'unsupported',
+      error: 'apps.local.noBuildsInWorkspace'
     })
   })
 

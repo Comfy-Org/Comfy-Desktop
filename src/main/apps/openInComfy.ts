@@ -20,7 +20,12 @@ import { titleForListedApp } from './appsCatalog'
 import { busyAppOn } from './localAppEvents'
 import { catalogBuildRefusal, type CatalogBuildRules } from './catalogBuild'
 import { _resetWorkspaceClaimsForTest, claimWindowForWorkspace } from './workspaceClaims'
-import { chooseLocalBuild, runningPortOf, usableLocalBuilds } from './localBuild'
+import {
+  chooseLocalBuild,
+  runningPortOf,
+  usableLocalBuilds,
+  usableLocalBuildsInAnyWorkspace
+} from './localBuild'
 import type { LocalBuild } from './localBuild'
 import { launchOnce, launchQuietly, otherLaunchSettled, pageBuildId } from './localComfy'
 import type { EmbeddedWorkflow } from '../lib/embeddedWorkflow'
@@ -128,17 +133,39 @@ function pickLocal(builds: LocalBuild[], wanted: string | null): LocalBuild | nu
   return choice.kind === 'build' ? choice.build : null
 }
 
+async function pageBuild(
+  page: WebContents | null,
+  builds: LocalBuild[]
+): Promise<LocalBuild | null> {
+  const id = page ? pageBuildId(page) : null
+  if (id === null) return null
+  const here = builds.find((build) => build.id === id)
+  if (here) return here
+  return (await usableLocalBuildsInAnyWorkspace()).find((build) => build.id === id) ?? null
+}
+
+async function missingBuildText(build: string | undefined): Promise<string> {
+  const everywhere = await usableLocalBuildsInAnyWorkspace()
+  if (build === undefined) {
+    return i18n.t(everywhere.length > 0 ? 'apps.local.noBuildsInWorkspace' : 'apps.local.noBuilds')
+  }
+  return i18n.t(
+    everywhere.some((one) => one.id === build)
+      ? 'apps.local.buildInOtherWorkspace'
+      : 'apps.local.openUnknownBuild'
+  )
+}
+
 async function localTarget(
   page: WebContents | null,
   build?: string,
   scope?: CatalogWorkflowScope
 ): Promise<Target> {
   const builds = await usableLocalBuilds()
-  const picked = pickLocal(builds, build ?? (page ? pageBuildId(page) : null))
-  if (build !== undefined && picked?.id !== build) {
-    return { error: i18n.t('apps.local.openUnknownBuild') }
-  }
-  if (!picked) return { error: i18n.t('apps.local.noBuilds') }
+  const remembered = build === undefined ? await pageBuild(page, builds) : null
+  const picked = remembered ?? pickLocal(builds, build ?? null)
+  if (build !== undefined && picked?.id !== build) return { error: await missingBuildText(build) }
+  if (!picked) return { error: await missingBuildText(undefined) }
   if (scope) {
     const refusal = await catalogBuildRefusal(picked, scope)
     if (refusal) return { error: refusal }

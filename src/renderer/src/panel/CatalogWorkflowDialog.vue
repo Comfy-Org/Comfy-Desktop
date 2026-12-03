@@ -247,9 +247,25 @@ const note = computed(() => {
   return ''
 })
 
+let needsRequest = 0
+let versionsRequest = 0
+
 async function loadNeeds(): Promise<void> {
+  const request = ++needsRequest
   needs.value = undefined
-  needs.value = await window.api.catalogWorkflowNeeds(props.workflow.id).catch(() => null)
+  const loaded = await window.api.catalogWorkflowNeeds(props.workflow.id).catch(() => null)
+  if (request === needsRequest) needs.value = loaded
+}
+
+async function loadVersions(): Promise<void> {
+  const request = ++versionsRequest
+  const loaded = await window.api.catalogLocalBuildVersions().catch(() => ({}))
+  if (request === versionsRequest) versions.value = loaded
+}
+
+function loadBuildDetails(): void {
+  void loadNeeds()
+  void loadVersions()
 }
 
 async function launch(choice: TargetChoice): Promise<void> {
@@ -311,6 +327,7 @@ watch(
   () => {
     pickedKey.value = null
     error.value = ''
+    loadBuildDetails()
   }
 )
 
@@ -367,10 +384,7 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
   else action.value.run()
 })
 
-onMounted(async () => {
-  void loadNeeds()
-  versions.value = await window.api.catalogLocalBuildVersions().catch(() => ({}))
-})
+onMounted(loadBuildDetails)
 </script>
 
 <template>
