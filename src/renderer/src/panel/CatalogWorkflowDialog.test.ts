@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { userEvent } from 'vitest/browser'
 import type { ElectronApi } from '../../../types/ipc'
 import { useAuthStore } from '../stores/authStore'
 import { useSessionStore } from '../stores/sessionStore'
@@ -158,6 +159,23 @@ afterEach(() => {
 })
 
 describe('opening a catalog workflow', () => {
+  it('says All files downloaded when the header gets keyboard focus, not only on hover', async () => {
+    const dialog = await mountDialog([LAB, CLOUD])
+    const header = dialog.get<HTMLButtonElement>('[data-testid="workflow-needs"]').element
+    expect(document.querySelector('.tooltip-bubble')).toBe(null)
+
+    await userEvent.keyboard('{Shift}')
+    header.focus()
+
+    await expect
+      .poll(() => document.querySelector('.tooltip-bubble')?.textContent?.trim())
+      .toBe('All files downloaded')
+
+    header.blur()
+
+    await expect.poll(() => document.querySelector('.tooltip-bubble')).toBe(null)
+  })
+
   it('offers the build that already has every model and opens the workflow there', async () => {
     useSessionStore().runningInstances.set(LAB.id, {
       installationId: LAB.id,

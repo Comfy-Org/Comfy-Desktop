@@ -76,6 +76,11 @@ const pending = ref(false)
 const error = ref('')
 const aboutOpen = ref(false)
 const needsOpen = ref(true)
+const needsHeaderKeyboardFocus = ref(false)
+function noteNeedsHeaderFocus(event: FocusEvent): void {
+  needsHeaderKeyboardFocus.value =
+    event.target instanceof Element && event.target.matches(':focus-visible')
+}
 const showAllFiles = ref(false)
 
 const tabs = computed(() => [
@@ -678,6 +683,8 @@ onMounted(async () => {
                 :aria-expanded="needsFiles ? needsOpen : undefined"
                 data-testid="workflow-needs"
                 @click="needs === null ? loadNeeds() : (needsOpen = !needsOpen)"
+                @focus="noteNeedsHeaderFocus"
+                @blur="needsHeaderKeyboardFocus = false"
               >
                 <span
                   class="min-w-0 flex-1 truncate"
@@ -696,7 +703,11 @@ onMounted(async () => {
                   data-testid="workflow-needs-retry"
                   >{{ t('workflowLaunch.needs.retry') }}</span
                 >
-                <Tooltip v-if="needsState" :text="t(`workflowLaunch.needs.state.${needsState}`)">
+                <Tooltip
+                  v-if="needsState"
+                  :text="t(`workflowLaunch.needs.state.${needsState}`)"
+                  :shown-while="needsHeaderKeyboardFocus"
+                >
                   <span class="grid size-5 place-items-center" data-testid="workflow-needs-state">
                     <CircleCheck
                       v-if="needsState === 'installed'"
