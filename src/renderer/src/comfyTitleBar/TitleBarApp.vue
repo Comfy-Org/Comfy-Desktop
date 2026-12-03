@@ -135,6 +135,7 @@ const isInstallLess = ref((bridge?.getInstallationId() ?? '') === '')
 
 const {
   installLabel,
+  hasReceivedTitle,
   sourceCategory,
   themeBg,
   themeText,
@@ -379,7 +380,7 @@ onUnmounted(() => {
 
 <template>
   <header
-    class="title-bar relative box-border grid h-screen w-screen grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-solid border-current border-b-[var(--border)] bg-[var(--titlebar-bg-active,var(--titlebar-bg))] px-3 py-0 font-sans text-[12px] leading-none font-normal text-text-muted select-none [-webkit-app-region:drag] [container:title-bar_/_inline-size] [&.is-mac]:pl-[78px] [&.is-mac.is-fullscreen]:pl-3 [&:not(.is-mac,.is-linux)]:pr-[140px] [&.is-linux]:[--title-controls-left:env(titlebar-area-x,0px)] [&.is-linux]:[--title-controls-right:calc(100vw_-_env(titlebar-area-x,0px)_-_env(titlebar-area-width,100vw))] [&.is-linux]:pl-[calc(var(--title-controls-left)_+_12px)] [&.is-linux]:pr-[calc(var(--title-controls-right)_+_12px)] [&:not(.is-light)]:border-b-border [&.is-light]:border-b-[color-mix(in_srgb,var(--titlebar-icon)_16%,transparent)]"
+    class="title-bar relative box-border grid h-screen w-screen grid-cols-[minmax(0,auto)_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-solid border-current border-b-[var(--border)] bg-[var(--titlebar-bg-active,var(--titlebar-bg))] px-3 py-0 font-sans text-[12px] leading-none font-normal text-text-muted select-none [-webkit-app-region:drag] [container:title-bar_/_inline-size] [&.is-mac]:pl-[78px] [&.is-mac.is-fullscreen]:pl-3 [&:not(.is-mac,.is-linux)]:pr-[140px] [&.is-linux]:[--title-controls-left:env(titlebar-area-x,0px)] [&.is-linux]:[--title-controls-right:calc(100vw_-_env(titlebar-area-x,0px)_-_env(titlebar-area-width,100vw))] [&.is-linux]:pl-[calc(var(--title-controls-left)_+_12px)] [&.is-linux]:pr-[calc(var(--title-controls-right)_+_12px)] [&:not(.is-light)]:border-b-border [&.is-light]:border-b-[color-mix(in_srgb,var(--titlebar-icon)_16%,transparent)]"
     :class="{
       'is-mac': isMac,
       'is-linux': isLinux,
@@ -394,7 +395,7 @@ onUnmounted(() => {
       '--titlebar-icon': themeText ?? undefined
     }"
   >
-    <div class="title-cluster flex items-center gap-1">
+    <div class="title-cluster flex min-w-0 items-center gap-1">
       <button
         v-if="showHomeButton"
         type="button"
@@ -406,7 +407,7 @@ onUnmounted(() => {
         <span>{{ t('titleBar.home') }}</span>
       </button>
       <div
-        v-if="showHomeButton && installLabel"
+        v-if="showHomeButton && hasReceivedTitle"
         class="pointer-events-none flex min-w-0 items-center gap-1.5 text-[13px] leading-5 text-[var(--titlebar-icon)] opacity-60"
         data-testid="title-build-name"
       >
