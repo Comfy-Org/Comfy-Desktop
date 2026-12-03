@@ -229,6 +229,72 @@ test('the hosted workspace admits only its configured origin and reveals on read
   }
 })
 
+test('a background build update can cancel a hosted Home close @macos @windows', async () => {
+  const server = await serve((_req, res) => {
+    res.setHeader('content-type', 'text/html')
+    res.end('<main>Hosted workspace</main>')
+  })
+  const url = server.origin + '/workspace/'
+
+  try {
+    const { application, cleanup } = await launchHostedWorkspace(url)
+    try {
+      const page = new WebContentsPage(application, url)
+      const native = new WebContentsPage(application, 'panel.html')
+      const panelId = await waitForWebContents(application, 'panel.html')
+      await native.waitForVisible('[data-testid="home-view"]')
+      await page.evaluate('window.comfyDesktopHost.panelReady()')
+      await expect.poll(() => visiblePanel(application)).toBe(url)
+
+      await native.evaluate(`window.__e2eRenderer.startInFlightOp({
+        installationId: 'local-build',
+        title: 'Updating Local build',
+        opKind: 'update',
+        cancellable: true
+      })`)
+      expect(
+        await native.evaluate(
+          "window.__e2eRenderer.getLaunchDiagnostics('local-build').progressOperation.finished"
+        )
+      ).toBe(false)
+      expect(await visiblePanel(application)).toBe(url)
+
+      await application.evaluate(({ BrowserWindow, WebContentsView }, panelId) => {
+        const win = BrowserWindow.getAllWindows().find((win) =>
+          win.contentView.children.some(
+            (child) => child instanceof WebContentsView && child.webContents.id === panelId
+          )
+        )
+        if (!win) throw new Error('No host window for the native panel')
+        win.close()
+      }, panelId)
+
+      await expect.poll(() => visiblePanel(application)).toContain('panel.html')
+      await native.waitForVisible('[role="alertdialog"]')
+      expect(await native.textOf('[role="alertdialog"]')).toContain('Local build')
+      expect(await native.click('[data-testid="base-alert-close-icon"]')).toBe(true)
+      await expect.poll(() => visiblePanel(application)).toBe(url)
+      expect(
+        await native.evaluate(`window.__e2eRenderer.settleInFlightOp({
+          installationId: 'local-build',
+          result: { ok: true }
+        })`)
+      ).toBe(true)
+      await expect
+        .poll(() =>
+          native.evaluate(
+            "window.__e2eRenderer.getLaunchDiagnostics('local-build').progressOperation?.finished"
+          )
+        )
+        .toBe(true)
+    } finally {
+      await cleanup()
+    }
+  } finally {
+    await server.close()
+  }
+})
+
 test('an unavailable hosted workspace leaves the packaged native panel usable @macos @windows', async () => {
   const failure = Promise.withResolvers<() => void>()
   let failing = false

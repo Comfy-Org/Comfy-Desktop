@@ -15,7 +15,7 @@ vi.mock('electron', () => ({
   nativeTheme: { on: vi.fn(), shouldUseDarkColors: false }
 }))
 
-import { ipcMain } from 'electron'
+import { ipcMain, type WebContentsView } from 'electron'
 import * as hostedWorkspace from './hostedWorkspace'
 import { _runningSessions } from '../lib/ipc/shared'
 import {
@@ -245,6 +245,43 @@ describe('comfy-window:navigate-panel', () => {
       expect(focus).toHaveBeenCalledOnce()
     } finally {
       selectHome.mockRestore()
+    }
+  })
+
+  it('focuses the native dialog on reveal and hosted Home on dismissal', () => {
+    const { entry, panelWc } = makeWindowWithPanel({ focused: true })
+    const hostedWc = makeWc()
+    const setNativeDialog = vi
+      .spyOn(hostedWorkspace, 'setHostedWorkspaceNativeDialog')
+      .mockReturnValue(true)
+    const visibleHosted = vi
+      .spyOn(hostedWorkspace, 'visibleHostedWorkspace')
+      .mockReturnValueOnce(undefined)
+      .mockReturnValueOnce({
+        webContents: hostedWc
+      } as unknown as WebContentsView)
+    const nativeFocus = vi.spyOn(panelWc, 'focus')
+    const hostedFocus = vi.spyOn(hostedWc, 'focus')
+
+    try {
+      registerPanelViewIpc()
+      const registered = vi
+        .mocked(ipcMain.on)
+        .mock.calls.find(([channel]) => channel === 'comfy-window:native-dialog')
+      const listener = registered?.[1] as (event: { sender: unknown }, open: boolean) => void
+
+      listener({ sender: panelWc }, true)
+      expect(setNativeDialog).toHaveBeenLastCalledWith(entry, true)
+      expect(nativeFocus).toHaveBeenCalledOnce()
+      expect(hostedFocus).not.toHaveBeenCalled()
+
+      listener({ sender: panelWc }, false)
+      expect(setNativeDialog).toHaveBeenLastCalledWith(entry, false)
+      expect(hostedFocus).toHaveBeenCalledOnce()
+      expect(nativeFocus).toHaveBeenCalledOnce()
+    } finally {
+      setNativeDialog.mockRestore()
+      visibleHosted.mockRestore()
     }
   })
 
