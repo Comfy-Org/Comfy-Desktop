@@ -7,14 +7,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const projectRoot = path.resolve(__dirname, '..')
 
 const DEFAULT_BUCKET = 'gs://comfy-org-fonts'
-const DEFAULT_OUTPUT_DIR = path.join(
-  projectRoot,
-  'packages',
-  'shell-ui',
-  'renderer',
-  'public',
-  'fonts'
-)
+const DEFAULT_OUTPUT_DIR = path.join(projectRoot, 'resources', 'fonts')
 
 const FONT_FILES = ['PPFormula-Extrabold.otf']
 

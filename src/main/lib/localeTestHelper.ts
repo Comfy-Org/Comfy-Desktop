@@ -6,7 +6,7 @@ type TestLocale = 'en' | 'zh'
 function readLocale(locale: TestLocale): Record<string, unknown> {
   return JSON.parse(
     fs.readFileSync(
-      path.resolve(__dirname, `../../../packages/shell-ui/locales/${locale}.json`),
+      path.resolve(__dirname, `../../../node_modules/@comfyorg/shell-ui/locales/${locale}.json`),
       'utf-8'
     )
   ) as Record<string, unknown>
