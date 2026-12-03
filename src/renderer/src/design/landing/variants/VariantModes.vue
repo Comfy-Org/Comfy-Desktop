@@ -26,7 +26,7 @@ import MarFavoritesGroup from '../mar/shell/MarFavoritesGroup.vue'
 import { FAVORITES_ON } from '../mar/favorites'
 import MarBuildsNav from '../mar/shell/MarBuildsNav.vue'
 import MarSideFoot from '../mar/shell/MarSideFoot.vue'
-import { buildsInFoot } from '../mar/shell/sidebarSections'
+import { buildsInFoot, sideFoot } from '../mar/shell/sidebarSections'
 import { marSidebarClosed } from '../mar/shell/marShell'
 import MarModeSeg from '../mar/modes/MarModeSeg.vue'
 import MarModeSwitch from '../mar/modes/MarModeSwitch.vue'
@@ -107,7 +107,10 @@ const MODES = computed(() => [
         <SpacesGroup v-if="proto.mode === 'create' && can.spaces" />
 
         <div class="mt-auto flex flex-col gap-2 pt-3">
-          <MarSideFoot v-if="can.library && proto.mode === 'create' && buildsInFoot" />
+          <MarSideFoot
+            v-if="can.library && proto.mode === 'create' && sideFoot"
+            :builds="buildsInFoot"
+          />
           <WorkspaceMenu />
         </div>
       </div>

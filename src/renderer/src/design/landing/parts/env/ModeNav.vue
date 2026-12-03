@@ -142,7 +142,7 @@ const NAV = computed<Record<Mode, Item[]>>(() => ({
             ? [
                 {
                   page: 'environments' as Page,
-                  label: can.value.library ? 'My builds' : 'Builds',
+                  label: can.value.library && myLabels.value ? 'My builds' : 'Builds',
                   icon: Server,
                   prefix: 'environment:'
                 }

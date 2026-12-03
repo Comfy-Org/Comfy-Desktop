@@ -1,13 +1,16 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { Server, Settings } from 'lucide-vue-next'
 import Button from '../../ui/Button.vue'
 import { cn } from '../../ui/cn'
 import { go, proto, type Page } from '../../useProto'
 
-const ROWS: { page: Page; label: string; icon: typeof Server }[] = [
+const { builds = true } = defineProps<{ builds?: boolean }>()
+const ALL_ROWS: { page: Page; label: string; icon: typeof Server }[] = [
   { page: 'environments', label: 'Builds', icon: Server },
   { page: 'settings' as Page, label: 'Settings', icon: Settings }
 ]
+const ROWS = computed(() => (builds ? ALL_ROWS : ALL_ROWS.filter((r) => r.page !== 'environments')))
 const on = (page: Page): boolean =>
   proto.activeTab === 'home' &&
   (proto.page === page || (page === 'environments' && proto.page.startsWith('environment:')))
