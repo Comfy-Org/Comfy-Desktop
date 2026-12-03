@@ -239,6 +239,16 @@ describe('desktop2-auth:request-sign-in telemetry', () => {
     })
   })
 
+  it('re-reads the state of the view that asked after a failed sign-in', async () => {
+    const event = { sender: { id: 7 } }
+    mocks.stateForSender.mockResolvedValue(SIGNED_OUT)
+    mocks.signInToCloud.mockRejectedValue(new SignInFailure('access_denied', 'cancelled'))
+
+    await requestSignIn()(event)
+
+    expect(mocks.stateForSender.mock.calls).toEqual([[event], [event]])
+  })
+
   it('resolves a sign-in a sign-out overtook without an error as plain signed-out', async () => {
     mocks.stateForSender.mockResolvedValueOnce(SIGNED_OUT).mockResolvedValue(SIGNED_OUT)
     mocks.signInToCloud.mockResolvedValue(undefined)
