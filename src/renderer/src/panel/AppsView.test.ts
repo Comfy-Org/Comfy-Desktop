@@ -1613,7 +1613,7 @@ describe('Explore Workflows', () => {
   it('heads the list Workflows and shows only workflows, with no switch to Apps', async () => {
     const wrapper = await mountWorkflows()
 
-    expect(wrapper.get('h1').text()).toBe('Workflows')
+    expect(wrapper.get('h1').text()).toBe('Templates')
     expect(wrapper.find('[data-testid="workflows-view"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="workflow-card-upscale-workflow"]').isVisible()).toBe(true)
     expect(wrapper.findAll(APP_CARDS).filter((card) => card.isVisible())).toEqual([])
@@ -1922,7 +1922,7 @@ describe('Explore Workflows', () => {
     expect(cardIds(wrapper)).toEqual(['upscale-workflow'])
     expect(wrapper.get('[data-testid="workflows-partly-failed"]').isVisible()).toBe(true)
     expect(wrapper.get('[data-testid="workflows-partly-failed"]').text()).toContain(
-      "Some workflows didn't load"
+      "Some templates didn't load"
     )
     expect(wrapper.get('[data-testid="workflows-retry"]').isVisible()).toBe(true)
 
