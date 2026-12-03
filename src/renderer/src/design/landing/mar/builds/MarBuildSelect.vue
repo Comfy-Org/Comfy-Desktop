@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { DropdownMenuRadioGroup, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui'
-import { Check, ChevronDown, CircleAlert, Laptop } from 'lucide-vue-next'
+import { Check, ChevronDown, Laptop } from 'lucide-vue-next'
 import DropdownMenuContent from '../../ui/DropdownMenuContent.vue'
 import DropdownMenuItem from '../../ui/DropdownMenuItem.vue'
 import LocationIcon from '../../ui/LocationIcon.vue'
@@ -140,10 +140,7 @@ function choose(i: ProtoInstance): void {
           @select="choose(i)"
         >
           <span v-if="blocked?.(i)" class="mar-bsel-hint">{{ blocked(i) }}</span>
-          <span v-else-if="hint(i)" class="mar-bsel-flag" data-build-flag>
-            <span class="mar-bsel-flag-text">{{ hint(i) }}</span>
-            <CircleAlert :size="14" aria-hidden="true" />
-          </span>
+          <span v-else-if="hint(i)" class="mar-bsel-hint" data-build-flag>{{ hint(i) }}</span>
           <Check v-if="i.id === current?.id" :size="14" class="mar-bsel-check" />
           <span v-else class="mar-bsel-check-slot" aria-hidden="true" />
         </BuildMenuRow>
@@ -203,33 +200,10 @@ function choose(i: ProtoInstance): void {
 .mar-bsel-hint {
   flex-shrink: 0;
   padding-left: 8px;
+  margin-right: 12px;
   color: var(--color-subtle-foreground);
   font-size: var(--text-xs);
   white-space: nowrap;
-}
-.mar-bsel-flag {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 6px;
-  padding-left: 8px;
-  color: var(--color-status-warning, #f5b14c);
-}
-[data-ds-theme='light'] .mar-bsel-flag {
-  color: var(--color-status-warning, #b86e00);
-}
-.mar-bsel-flag > svg {
-  flex-shrink: 0;
-}
-.mar-bsel-flag-text {
-  color: var(--color-subtle-foreground);
-  font-size: var(--text-xs);
-  white-space: nowrap;
-  opacity: 0;
-  transition: opacity 120ms ease;
-}
-:is([data-highlighted], :focus-visible) > .mar-bsel-flag > .mar-bsel-flag-text {
-  opacity: 1;
 }
 .mar-bsel-check-slot {
   width: 14px;

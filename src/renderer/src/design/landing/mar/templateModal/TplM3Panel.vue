@@ -161,6 +161,7 @@ const openTip = computed(
 const downloading = computed(() => props.models.filter((m) => m.mark === 'downloading').length)
 const stopped = computed(() => props.models.filter((m) => m.mark === 'stopped').length)
 const paused = computed(() => props.models.filter((m) => m.mark === 'paused').length)
+const totalInAction = computed(() => improved.value && missing.value > 1 && !props.offline)
 const modelsState = computed(() => {
   if (stopped.value) return `${stopped.value} stopped`
   if (paused.value) return `${paused.value} paused`
@@ -245,17 +246,17 @@ const compactUses = (uses: string): string => {
           <template #summary>
             <span v-if="modelsState" :class="allInstalled && 'mar-tpl3-ok'">{{ modelsState }}</span>
             <i v-if="modelsState" aria-hidden="true" />
-            <span>{{ total }}</span>
+            <span v-if="!totalInAction">{{ total }}</span>
           </template>
           <template v-if="missing > 1 && !offline" #actions>
             <button
               type="button"
               class="mar-tpl3-action"
-              :class="improved && 'is-button'"
+              :class="improved && 'is-underlined'"
               data-tpl-m3-download-all
               @click="emit('downloadAll')"
             >
-              Download all
+              {{ totalInAction ? `Download all · ${total}` : 'Download all' }}
             </button>
           </template>
         </MarModelsHeader>

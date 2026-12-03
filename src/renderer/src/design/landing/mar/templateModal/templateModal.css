@@ -2077,15 +2077,13 @@
 :root .proto-ui.proto-ui.proto-ui .mar-tpl3-action {
   margin-left: 4px;
 }
-:root .proto-ui.proto-ui.proto-ui .mar-tpl3-action.is-button {
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 8px;
-  background: color-mix(in oklch, var(--color-base-foreground) 9%, transparent);
+:root .proto-ui.proto-ui.proto-ui .mar-tpl3-action.is-underlined {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklch, var(--color-base-foreground) 40%, transparent);
+  text-underline-offset: 3px;
 }
-:root .proto-ui.proto-ui.proto-ui .mar-tpl3-action.is-button:hover {
-  background: color-mix(in oklch, var(--color-base-foreground) 14%, transparent);
-  text-decoration: none;
+:root .proto-ui.proto-ui.proto-ui .mar-tpl3-action.is-underlined:hover {
+  text-decoration-color: currentColor;
 }
 :root .proto-ui.proto-ui.proto-ui .mar-tpl3-action:hover,
 :root .proto-ui.proto-ui.proto-ui .mar-tpl3-link:hover {
