@@ -34,6 +34,7 @@ let campaigns = new Map<string, OpsFlag<CampaignAnswer | null>>()
 let bootId: string | null = null
 let savedOnly = false
 let started = false
+let scopeBetaEnabled = false
 
 export async function initCoreBetaCampaigns(opts: {
   distinctId: string
@@ -85,17 +86,31 @@ export async function initCoreBetaFlags(opts: {
   const distinctId = await opts.distinctId
   savedOnly = getIdClass() !== 'machine_derived'
   bootId = distinctId
+  scopeBetaEnabled = opts.betaEnabled
   await Promise.all([
     initCoreBetaGrants({ distinctId }),
     savedOnly ? undefined : initCoreBetaCampaigns({ distinctId, betaEnabled: opts.betaEnabled })
   ])
 }
 
+export async function setCoreBetaScope(betaEnabled: boolean): Promise<void> {
+  if (betaEnabled === scopeBetaEnabled) return
+  scopeBetaEnabled = betaEnabled
+  await refreshCoreBetaFlags()
+}
+
 export async function refreshCoreBetaFlags(): Promise<void> {
   if (bootId === null) return
+  await Promise.all([refreshCoreBetaGrants(), started ? refreshCampaignFlags(bootId) : undefined])
+}
+
+async function refreshCampaignFlags(distinctId: string): Promise<void> {
+  await registry.refresh()
+  const listed = scopeCampaignRegistry(await registry.get(), scopeBetaEnabled)
+  const startedInScope = listed.flatMap(({ key }) => campaigns.get(key) ?? [])
   await Promise.all([
-    refreshCoreBetaGrants(),
-    ...(started ? [registry, ...campaigns.values()].map((flag) => flag.refresh()) : [])
+    ...startedInScope.map((flag) => flag.refresh()),
+    ...startCampaignFlags(listed, distinctId)
   ])
 }
 
@@ -163,4 +178,5 @@ export function _resetForTest(): void {
   bootId = null
   savedOnly = false
   started = false
+  scopeBetaEnabled = false
 }

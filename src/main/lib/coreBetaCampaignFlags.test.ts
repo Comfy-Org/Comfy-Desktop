@@ -24,6 +24,7 @@ import {
   initCoreBetaFlags,
   readCampaignRecords,
   refreshCoreBetaFlags,
+  setCoreBetaScope,
   writeCampaignRecord
 } from './coreBetaCampaignFlags'
 import {
@@ -739,5 +740,79 @@ describe('refreshCoreBetaFlags', () => {
     expect(fetchedKeys().sort()).toEqual(
       ['desktop_campaigns', 'desktop_core_beta_features', KEY].sort()
     )
+  })
+})
+
+describe('setCoreBetaScope', () => {
+  const everyone = {
+    desktop_campaigns: value(true, MIXED),
+    [KEY]: value('enrol', AGENT),
+    [OTHER]: value('enrol', OTHER_GRANT)
+  }
+
+  it('re-evaluates the campaigns in scope when beta is turned on, so the next launch reads the new answers', async () => {
+    serve({ desktop_campaigns: value(true, MIXED), [KEY]: value('hold', AGENT) })
+    await initCoreBetaFlags({ distinctId: 'id', ...BETA_OFF })
+    serve(everyone)
+    getOpsFlagResult.mockClear()
+
+    await setCoreBetaScope(true)
+
+    expect(fetchedKeys().sort()).toEqual(
+      ['desktop_campaigns', 'desktop_core_beta_features', KEY, OTHER].sort()
+    )
+    const { answers } = await getCoreBetaCampaigns(BETA_ON)
+    expect(answers.get(KEY)).toMatchObject({ enrol: true })
+    expect(answers.get(OTHER)).toMatchObject({ enrol: true })
+  })
+
+  it('fetches the registry again when beta is turned on after a boot whose registry fetch failed', async () => {
+    serve({})
+    await initCoreBetaFlags({ distinctId: 'id', ...BETA_OFF })
+    serve(everyone)
+
+    await setCoreBetaScope(true)
+
+    expect((await getCoreBetaCampaigns(BETA_ON)).registry).toEqual(MIXED)
+  })
+
+  it('stops refreshing a beta-only campaign once beta is turned off', async () => {
+    serve(everyone)
+    await initCoreBetaFlags({ distinctId: 'id', ...BETA_ON })
+    getOpsFlagResult.mockClear()
+
+    await setCoreBetaScope(false)
+    await refreshCoreBetaFlags()
+
+    expect(fetchedKeys()).not.toContain(OTHER)
+    expect(fetchedKeys()).toContain(KEY)
+  })
+
+  it('keeps refreshing beta-only campaigns after a beta-on boot', async () => {
+    serve(everyone)
+    await initCoreBetaFlags({ distinctId: 'id', ...BETA_ON })
+    getOpsFlagResult.mockClear()
+
+    await refreshCoreBetaFlags()
+
+    expect(fetchedKeys()).toContain(OTHER)
+  })
+
+  it('fetches nothing when the beta setting is unchanged', async () => {
+    serve(everyone)
+    await initCoreBetaFlags({ distinctId: 'id', ...BETA_OFF })
+    getOpsFlagResult.mockClear()
+
+    await setCoreBetaScope(false)
+
+    expect(getOpsFlagResult).not.toHaveBeenCalled()
+  })
+
+  it('fetches nothing before boot has resolved the id', async () => {
+    serve(everyone)
+
+    await setCoreBetaScope(true)
+
+    expect(getOpsFlagResult).not.toHaveBeenCalled()
   })
 })

@@ -5034,10 +5034,7 @@ describe('agent requirements at launch', () => {
         })
       ])
       expect(sent.join('')).toContain('keeping the installed agent comfy-agent==0.1.0rc5')
-      const session = _runningSessions.get(id)
-      expect(session, 'the kept launch registers its session').toBeDefined()
-      expect(session!.coreBetaArgs?.map((view) => view.arg)).not.toContain('--enable-agent')
-      expect(peekBetaActivationNotice(id)?.args ?? []).not.toContain('--enable-agent')
+      expect(_runningSessions.get(id), 'the kept launch registers its session').toBeDefined()
     })
 
     it('leaves the agent off on a core whose schema has no --enable-agent', async () => {

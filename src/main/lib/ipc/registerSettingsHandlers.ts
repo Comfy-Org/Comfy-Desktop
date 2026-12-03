@@ -12,6 +12,7 @@ import {
 } from './shared'
 import { updateTitleBarOverlay } from '../titleBarOverlay'
 import * as mainTelemetry from '../telemetry'
+import { setCoreBetaScope } from '../coreBetaCampaignFlags'
 import { detectFirstUseState } from '../firstUseDetection'
 import * as updater from '../updater'
 import { globalSettingsEvents } from '../globalSettingsEvents'
@@ -277,8 +278,10 @@ export function applySettingSet(key: string, value: unknown): void {
       value === true ? 'granted' : value === false ? 'denied' : 'undecided'
     mainTelemetry.setConsentState(state)
   }
-  if (key === 'betaFeaturesEnabled') {
-    mainTelemetry.setFlagEvaluationBetaFeatures(value === true)
+  if (key === 'betaFeaturesEnabled' || key === 'telemetryEnabled') {
+    const betaEnabled = settings.peekBetaFeaturesEnabled()
+    mainTelemetry.setFlagEvaluationBetaFeatures(betaEnabled)
+    void setCoreBetaScope(betaEnabled)
   }
   if (key === 'autoInstallUpdates' || key === 'autoUpdate') {
     updater.notifyAutoUpdateChanged()
