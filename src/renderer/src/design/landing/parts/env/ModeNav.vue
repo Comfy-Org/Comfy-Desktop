@@ -69,6 +69,7 @@ interface Item {
 }
 const librarySection = computed(() => (yourWorkSidebar.value ? 'My work' : 'Library'))
 const flatM3 = computed(() => hidesRecents.value && myLabels.value)
+const myWorkGroup = computed(() => can.value.library && yourWorkSidebar.value)
 const NAV = computed<Record<Mode, Item[]>>(() => ({
   agent: [],
   // Home from Milestone 4, Explore from 3 (4.7), Learn from 6; the builds follow in
@@ -115,7 +116,10 @@ const NAV = computed<Record<Mode, Item[]>>(() => ({
             : [
                 {
                   page: 'workflows' as Page,
-                  label: can.value.library && myLabels.value ? 'My workflows' : 'Workflows',
+                  label:
+                    can.value.library && (myLabels.value || yourWorkSidebar.value)
+                      ? 'My workflows'
+                      : 'Workflows',
                   icon: Workflow,
                   ...(can.value.library
                     ? { section: librarySection.value }
@@ -134,7 +138,7 @@ const NAV = computed<Record<Mode, Item[]>>(() => ({
             icon: ComfyAssets,
             ...(hidesRecents.value && !flatM3.value ? { section: librarySection.value } : {})
           },
-          ...((can.value.library && !buildsInFoot.value && !flatM3.value) ||
+          ...((can.value.library && !buildsInFoot.value && !flatM3.value && !myWorkGroup.value) ||
           (!can.value.library &&
             !can.value.onboarding &&
             !(isNewUser.value && proto.fresh) &&
@@ -197,7 +201,7 @@ const buildsGroupOn = computed(
   () =>
     mode === 'create' &&
     can.value.onboarding &&
-    (!can.value.library || flatM3.value) &&
+    (!can.value.library || flatM3.value || myWorkGroup.value) &&
     !omit.includes('Builds')
 )
 const buildRows = computed(() =>
@@ -258,7 +262,14 @@ function open(i: Item): void {
         </Button>
       </Tooltip>
       <div
-        v-if="i.section"
+        v-if="i.section && railOn"
+        role="separator"
+        aria-orientation="horizontal"
+        class="mx-3 mt-2 mb-1.75 h-px shrink-0 bg-[color-mix(in_oklch,var(--color-base-foreground)_8%,transparent)]"
+        data-nav-section-line
+      />
+      <div
+        v-else-if="i.section"
         class="mode-nav-section mt-5.5 flex h-6.5 items-center px-3 text-ui font-medium tracking-wider text-subtle-foreground uppercase"
       >
         <Tooltip
@@ -293,7 +304,7 @@ function open(i: Item): void {
     </template>
     <template v-if="buildsGroupOn">
       <div
-        v-if="!can.v1 || railOn"
+        v-if="(!can.v1 || railOn) && !myWorkGroup"
         role="separator"
         aria-orientation="horizontal"
         class="mx-3 mt-2 mb-1.75 h-px shrink-0 bg-[color-mix(in_oklch,var(--color-base-foreground)_8%,transparent)]"
