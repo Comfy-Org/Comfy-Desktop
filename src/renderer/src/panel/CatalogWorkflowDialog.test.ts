@@ -178,6 +178,10 @@ describe('opening a catalog workflow', () => {
     await expect.poll(() => document.querySelector('.tooltip-bubble')).toBe(null)
     expect(dialog.emitted('close')).toBeUndefined()
 
+    await userEvent.hover(onPage('workflow-needs-state'), { position: { x: 2, y: 2 } })
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(document.querySelector('.tooltip-bubble')).toBe(null)
+
     await userEvent.keyboard('{Escape}')
 
     expect(dialog.emitted('close')).toHaveLength(1)

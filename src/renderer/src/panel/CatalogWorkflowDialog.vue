@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useEventListener, useOnline, useResizeObserver } from '@vueuse/core'
 import {
@@ -85,18 +85,12 @@ function noteNeedsHeaderFocus(event: FocusEvent): void {
   needsHeaderKeyboardFocus.value =
     event.target instanceof Element && event.target.matches(':focus-visible')
 }
-const needsStateIcon = ref<HTMLElement | null>(null)
-const needsStateTooltipKey = ref(0)
-function needsStateTooltipOpen(): boolean {
-  const state = needsStateIcon.value?.closest<HTMLElement>('.tooltip-wrap')?.dataset.state
-  return state !== undefined && state !== 'closed'
-}
+const needsStateTooltip = useTemplateRef<InstanceType<typeof Tooltip>>('needsStateTooltip')
 function dismissNeedsStateTooltip(event: KeyboardEvent): void {
-  if (!needsStateTooltipOpen()) return
+  if (!needsStateTooltip.value?.open) return
   event.preventDefault()
   event.stopPropagation()
-  needsHeaderKeyboardFocus.value = false
-  needsStateTooltipKey.value++
+  needsStateTooltip.value.close()
 }
 const showAllFiles = ref(false)
 
@@ -751,15 +745,11 @@ onMounted(loadBuildDetails)
                 >
                 <Tooltip
                   v-if="needsState"
-                  :key="needsStateTooltipKey"
+                  ref="needsStateTooltip"
                   :text="t(`workflowLaunch.needs.state.${needsState}`)"
                   :shown-while="needsHeaderKeyboardFocus"
                 >
-                  <span
-                    ref="needsStateIcon"
-                    class="grid size-5 place-items-center"
-                    data-testid="workflow-needs-state"
-                  >
+                  <span class="grid size-5 place-items-center" data-testid="workflow-needs-state">
                     <CircleCheck
                       v-if="needsState === 'installed'"
                       :size="15"

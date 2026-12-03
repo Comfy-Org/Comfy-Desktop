@@ -1,5 +1,15 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, onMounted, ref, useId, useSlots, watch } from 'vue'
+import {
+  computed,
+  inject,
+  onBeforeUnmount,
+  onMounted,
+  readonly,
+  ref,
+  useId,
+  useSlots,
+  watch
+} from 'vue'
 import SharedTooltip from '@comfyorg/design-system/tooltip/Tooltip'
 import TooltipContent from '@comfyorg/design-system/tooltip/TooltipContent'
 import TooltipProvider from '@comfyorg/design-system/tooltip/TooltipProvider'
@@ -41,13 +51,17 @@ const gateOpen = inject(TOOLTIP_GATE, () => true)
 const labelId = useId()
 const unavailable = computed(() => props.disabled || (!props.text && !slots.content))
 const dismissed = ref(false)
+const heldClosedUntilLeave = ref(false)
 function refresh(): void {
   const requested = wanted.value || (props.shownWhile && !dismissed.value)
   open.value = requested && !unavailable.value && gateOpen() && (props.shouldOpen?.() ?? true)
 }
 function setOpen(next: boolean): void {
-  wanted.value = next
+  wanted.value = next && !heldClosedUntilLeave.value
   refresh()
+}
+function release(): void {
+  heldClosedUntilLeave.value = false
 }
 watch(gateOpen, refresh)
 watch(
@@ -59,6 +73,7 @@ watch(
   { immediate: true }
 )
 function onFocusOut(event: FocusEvent): void {
+  release()
   setOpen(
     props.interactive &&
       event.relatedTarget instanceof Element &&
@@ -67,6 +82,7 @@ function onFocusOut(event: FocusEvent): void {
 }
 function close(): void {
   dismissed.value = true
+  heldClosedUntilLeave.value = true
   setOpen(false)
 }
 function onKeydown(event: KeyboardEvent): void {
@@ -76,6 +92,7 @@ function onKeydown(event: KeyboardEvent): void {
 }
 onMounted(() => window.addEventListener('blur', close))
 onBeforeUnmount(() => window.removeEventListener('blur', close))
+defineExpose({ open: readonly(open), close })
 </script>
 
 <template>
@@ -95,6 +112,7 @@ onBeforeUnmount(() => window.removeEventListener('blur', close))
           class="tooltip-wrap inline-flex"
           @focusin="setOpen(true)"
           @focusout="onFocusOut"
+          @pointerleave="release"
           @keydown="onKeydown"
         >
           <slot />

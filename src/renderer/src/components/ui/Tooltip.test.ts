@@ -213,4 +213,25 @@ describe('Tooltip shared adapter', () => {
     await flushPromises()
     expect(document.querySelector('.tooltip-bubble')).toBeNull()
   })
+
+  it('stays closed after close() while the pointer moves on the trigger, until the pointer leaves', async () => {
+    const wrapper = mountTooltip()
+    await hover(wrapper)
+    expect(wrapper.vm.open).toBe(true)
+
+    wrapper.vm.close()
+    await flushPromises()
+    expect(wrapper.vm.open).toBe(false)
+
+    const trigger = wrapper.get('.tooltip-wrap').element
+    trigger.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse', buttons: 0 }))
+    await hover(wrapper)
+    await vi.advanceTimersByTimeAsync(200)
+    await flushPromises()
+    expect(document.querySelector('.tooltip-bubble')).toBeNull()
+
+    await wrapper.get('.tooltip-wrap').trigger('pointerleave', { pointerType: 'mouse' })
+    await hover(wrapper)
+    expect(document.querySelector('.tooltip-bubble')?.textContent).toContain('Hello tooltip')
+  })
 })
