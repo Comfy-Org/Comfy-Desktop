@@ -312,6 +312,18 @@ async function loadNeeds(): Promise<void> {
 
 type VersionsRead = 'loaded' | 'failed' | 'superseded'
 
+function updateRunning(id: string): boolean {
+  return progressStore.operations.get(id)?.finished === false
+}
+
+function versionsOfRunningUpdates(): LocalBuildVersions {
+  return Object.fromEntries(
+    Object.entries(versions.value).filter(
+      ([id]) => updateRequests.value.has(id) && updateRunning(id)
+    )
+  )
+}
+
 let newestVersionsRead: Promise<VersionsRead> = Promise.resolve('loaded')
 
 function loadVersions({ keepOnError = false } = {}): Promise<VersionsRead> {
@@ -322,7 +334,7 @@ function loadVersions({ keepOnError = false } = {}): Promise<VersionsRead> {
     .then((loaded) => {
       if (request !== versionsRequest) return 'superseded'
       if (loaded) {
-        versions.value = loaded
+        versions.value = { ...versionsOfRunningUpdates(), ...loaded }
         return 'loaded'
       }
       if (!keepOnError) versions.value = {}
@@ -378,6 +390,7 @@ async function launch(
 function updateBuild(choice: TargetChoice): void {
   error.value = ''
   runQuickUpdate(choice.build).catch(() => {
+    forgetUpdate(choice.build.id)
     error.value = t('workflowLaunch.update.failed', { name: choice.build.name })
   })
 }
@@ -425,14 +438,25 @@ function forgetUpdate(id: string): void {
   updateRequests.value = requests
 }
 
+const settling = new Set<string>()
+
 async function settleUpdate(id: string): Promise<void> {
+  settling.add(id)
+  try {
+    await judgeUpdate(id)
+  } finally {
+    settling.delete(id)
+  }
+}
+
+async function judgeUpdate(id: string): Promise<void> {
   const picksAtRequest = updateRequests.value.get(id)
   forgetUpdate(id)
   const operation = progressStore.operations.get(id)
   const name = props.installations.find((build) => build.id === id)?.name ?? ''
   if (operation?.result?.cancelled) return
   if (operation?.error) {
-    error.value = t('workflowLaunch.update.failed', { name })
+    if (!operation.cancelRequested) error.value = t('workflowLaunch.update.failed', { name })
     return
   }
   const workspaceAtRead = props.workspaceId
@@ -450,17 +474,26 @@ async function settleUpdate(id: string): Promise<void> {
     })
     return
   }
+  if (needs.value === undefined || updated.state === 'unchecked') void loadNeeds()
   if (picks === picksAtRequest) pickedKey.value = updated.key
 }
 
 watch(updatingBuilds, (now, before) => {
-  const left = before.filter((id) => !now.includes(id))
-  for (const id of left) {
-    const finished = progressStore.operations.get(id)?.finished ?? true
-    if (!finished) forgetUpdate(id)
-    else if (updateRequests.value.has(id)) void settleUpdate(id)
-    else void loadVersions({ keepOnError: true })
-  }
+  const finishedElsewhere = before.filter(
+    (id) =>
+      !now.includes(id) && !updateRequests.value.has(id) && !settling.has(id) && !updateRunning(id)
+  )
+  if (finishedElsewhere.length > 0) void loadVersions({ keepOnError: true })
+})
+
+const finishedRequests = computed(() =>
+  [...updateRequests.value.keys()].filter(
+    (id) => progressStore.operations.get(id)?.finished === true
+  )
+)
+
+watch(finishedRequests, (ids) => {
+  for (const id of ids) void settleUpdate(id)
 })
 
 watch(pickerOpen, async (open) => {
@@ -503,6 +536,7 @@ watch(
   () => props.workspaceId,
   () => {
     pick(null)
+    updateRequests.value = new Map()
     error.value = ''
     loadBuildDetails()
   }

@@ -704,6 +704,88 @@ describe('opening a catalog workflow', () => {
     expect(dialog.find('[data-testid="catalog-workflow-target-progress"]').exists()).toBe(false)
   })
 
+  it('keeps the progress and Stop of a second update while the first one settles, then judges it when it finishes', async () => {
+    const finishes = new Map<string, (result: ActionResult) => void>()
+    showProgress.mockImplementation((opts) =>
+      useProgressStore().startOperation({
+        ...opts,
+        apiCall: () =>
+          new Promise<ActionResult>((resolve) => finishes.set(opts.installationId, resolve))
+      })
+    )
+    const OLDER = localBuild('older', 'Older', 0)
+    catalogLocalBuildVersions.mockResolvedValue({ old: '0.15.0', older: '0.15.0' })
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2'), withUpdate(OLDER, 'v0.16.2')])
+    await openPicker(dialog)
+    onPage('catalog-workflow-target-local:older').click()
+    await flushPromises()
+
+    catalogLocalBuildVersions.mockResolvedValue({ old: '0.16.2' })
+    finishes.get('old')!({ ok: true })
+    await flushPromises()
+
+    expect(dialog.find('[data-testid="catalog-workflow-error"]').exists()).toBe(false)
+    await openPicker(dialog)
+    expect(onPage('catalog-workflow-stop-older').textContent).toBe('Stop')
+
+    catalogLocalBuildVersions.mockResolvedValue({ old: '0.16.2', older: '0.15.5' })
+    finishes.get('older')!({ ok: true })
+    await flushPromises()
+
+    expect(dialog.get('[data-testid="catalog-workflow-error"]').text()).toBe(
+      'Older updated, but this workflow needs ComfyUI 0.16.0 or newer.'
+    )
+  })
+
+  it('waits for the update itself to finish when its build drops out of the list for a moment', async () => {
+    const update = updateThatWaits()
+    const updating = withUpdate(OLD, 'v0.16.2')
+    const dialog = await startUpdate([updating, LAB])
+
+    await dialog.setProps({ installations: [LAB] })
+    await flushPromises()
+    expect(dialog.find('[data-testid="catalog-workflow-error"]').exists()).toBe(false)
+
+    await dialog.setProps({ installations: [updating, LAB] })
+    catalogLocalBuildVersions.mockResolvedValue({ lab: '0.16.0', old: '0.16.2' })
+    update.finish({ ok: true })
+    await flushPromises()
+
+    expect(dialog.find('[data-testid="catalog-workflow-error"]').exists()).toBe(false)
+    expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Old')
+  })
+
+  it('checks the files of the updated build again when the first check left it out', async () => {
+    const update = updateThatWaits()
+    const needsWithoutOld = {
+      ...NEEDS,
+      missingByBuild: { lab: [] },
+      missingInputsByBuild: { lab: [] }
+    }
+    catalogWorkflowNeeds.mockResolvedValueOnce(needsWithoutOld)
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2')])
+
+    catalogLocalBuildVersions.mockResolvedValue({ old: '0.16.2' })
+    update.finish({ ok: true })
+    await flushPromises()
+
+    expect(catalogWorkflowNeeds).toHaveBeenCalledTimes(2)
+    expect(dialog.get('[data-testid="catalog-workflow-target-status"]').text()).toBe(
+      'Stopped · every file here'
+    )
+  })
+
+  it('says nothing when the update is stopped while its script runs and it reports a failure', async () => {
+    const update = updateThatWaits()
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2')])
+
+    useProgressStore().operations.get('old')!.cancelRequested = true
+    update.finish({ ok: false, message: 'Cancelled' })
+    await flushPromises()
+
+    expect(dialog.find('[data-testid="catalog-workflow-error"]').exists()).toBe(false)
+  })
+
   it('offers the builds of the workspace another window switches to while an update settles, never the late answer from before', async () => {
     const update = updateThatWaits()
     const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2'), LAB])
