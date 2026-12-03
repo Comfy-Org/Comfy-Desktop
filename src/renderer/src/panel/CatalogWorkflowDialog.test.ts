@@ -159,6 +159,32 @@ afterEach(() => {
 })
 
 describe('opening a catalog workflow', () => {
+  it('closes the status tooltip on the first Escape and the dialog only on the second', async () => {
+    const dialog = mount(CatalogWorkflowDialog, {
+      props: { workflow: WORKFLOW, installations: [LAB, CLOUD], workspaceId: 'selected-workspace' },
+      attachTo: document.body
+    })
+    await flushPromises()
+    const header = onPage('workflow-needs')
+
+    await userEvent.keyboard('{Shift}')
+    header.focus()
+    await expect
+      .poll(() => document.querySelector('.tooltip-bubble')?.textContent?.trim())
+      .toBe('All files downloaded')
+
+    await userEvent.keyboard('{Escape}')
+
+    await expect.poll(() => document.querySelector('.tooltip-bubble')).toBe(null)
+    expect(dialog.emitted('close')).toBeUndefined()
+    expect(document.activeElement).toBe(header)
+
+    await userEvent.keyboard('{Escape}')
+
+    expect(dialog.emitted('close')).toHaveLength(1)
+    dialog.unmount()
+  })
+
   it('says All files downloaded when the header gets keyboard focus, not only on hover', async () => {
     const dialog = await mountDialog([LAB, CLOUD])
     const header = dialog.get<HTMLButtonElement>('[data-testid="workflow-needs"]').element

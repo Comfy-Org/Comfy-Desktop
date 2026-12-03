@@ -81,6 +81,12 @@ function noteNeedsHeaderFocus(event: FocusEvent): void {
   needsHeaderKeyboardFocus.value =
     event.target instanceof Element && event.target.matches(':focus-visible')
 }
+function dismissNeedsStateTooltip(event: KeyboardEvent): void {
+  if (!needsHeaderKeyboardFocus.value || !needsState.value) return
+  event.preventDefault()
+  event.stopPropagation()
+  needsHeaderKeyboardFocus.value = false
+}
 const showAllFiles = ref(false)
 
 const tabs = computed(() => [
@@ -685,6 +691,7 @@ onMounted(async () => {
                 @click="needs === null ? loadNeeds() : (needsOpen = !needsOpen)"
                 @focus="noteNeedsHeaderFocus"
                 @blur="needsHeaderKeyboardFocus = false"
+                @keydown.esc="dismissNeedsStateTooltip"
               >
                 <span
                   class="min-w-0 flex-1 truncate"
