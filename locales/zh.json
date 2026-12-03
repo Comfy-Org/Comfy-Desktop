@@ -421,6 +421,8 @@
     "buildDidntStart": "未能启动",
     "buildCrashed": "已崩溃",
     "buildInstalling": "正在安装 ComfyUI",
+    "buildGettingVersion": "正在获取 ComfyUI {version}",
+    "buildGettingLatest": "正在获取最新版 ComfyUI",
     "buildStartingComfyUI": "正在启动 ComfyUI",
     "buildClickToStart": "点击启动",
     "buildClickToOpen": "点击打开",

@@ -9,6 +9,7 @@ import type {
 import { en } from '../lib/i18nMessages'
 import {
   APP_CARDS,
+  BUNDLED_COMFY_TAG,
   HOME_WORKFLOWS,
   SOURCES,
   fieldOptionsFor,
@@ -141,8 +142,10 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
       sourceId,
       sourceLabel: SOURCES.find((source) => source.id === sourceId)?.label ?? sourceId,
       sourceCategory: SOURCES.find((source) => source.id === sourceId)?.category ?? 'local',
-      version: selections.comfyVersion?.value,
-      variant: selections.variant?.value
+      version: BUNDLED_COMFY_TAG,
+      variant: selections.variant?.value,
+      autoUpdateComfyUI: true,
+      ...(selections.comfyVersion?.value ? { comfyVersionTag: selections.comfyVersion.value } : {})
     }),
     getDefaultInstallDir: async () => machine.installRoot,
     detectGPU: async () => machine.gpu,

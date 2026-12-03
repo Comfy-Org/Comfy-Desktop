@@ -437,6 +437,8 @@
     "nextApp": "Next app",
     "retry": "Try again",
     "buildInstalling": "Installing ComfyUI",
+    "buildGettingVersion": "Getting ComfyUI {version}",
+    "buildGettingLatest": "Getting the latest ComfyUI",
     "buildStartingComfyUI": "Starting ComfyUI",
     "buildClickToStart": "Click to start",
     "buildClickToOpen": "Click to open",
