@@ -35,7 +35,6 @@ import { useAuthStore } from '../stores/authStore'
 import { useSessionStore } from '../stores/sessionStore'
 import type {
   CatalogWorkflow,
-  CatalogWorkflowInput,
   CatalogWorkflowModel,
   CatalogWorkflowNeeds,
   Installation
@@ -248,38 +247,20 @@ function modelMissing(wanted: CatalogWorkflowModel): boolean {
   return selected.value?.missing.some((model) => modelKey(model) === key) ?? false
 }
 
-function inputMissing(wanted: CatalogWorkflowInput): boolean {
-  return selected.value?.missingInputs.some((input) => input.filename === wanted.filename) ?? false
-}
-
-interface FileRow {
+interface ModelRow {
   key: string
-  kind: 'model' | 'input'
   filename: string
-  path: string
   sizeBytes: number | null
   missing: boolean
 }
 
-const fileRows = computed<FileRow[]>(() => {
-  const rows: FileRow[] = [
-    ...models.value.map((model) => ({
-      key: modelKey(model),
-      kind: 'model' as const,
-      filename: model.filename,
-      path: modelKey(model),
-      sizeBytes: model.sizeBytes,
-      missing: modelMissing(model)
-    })),
-    ...inputs.value.map((input) => ({
-      key: `input/${input.filename}`,
-      kind: 'input' as const,
-      filename: input.filename,
-      path: `input/${input.filename}`,
-      sizeBytes: input.sizeBytes,
-      missing: inputMissing(input)
-    }))
-  ]
+const modelRows = computed<ModelRow[]>(() => {
+  const rows = models.value.map((model) => ({
+    key: modelKey(model),
+    filename: model.filename,
+    sizeBytes: model.sizeBytes,
+    missing: modelMissing(model)
+  }))
   return [...rows.filter((row) => row.missing), ...rows.filter((row) => !row.missing)]
 })
 
@@ -292,7 +273,6 @@ async function showAllFilesInList(): Promise<void> {
 }
 
 const FILES_SHOWN = 6
-const modelRows = computed(() => fileRows.value.filter((row) => row.kind === 'model'))
 const fileCount = computed(() => modelRows.value.length)
 const filesCut = computed(() => !showAllFiles.value && fileCount.value > FILES_SHOWN + 1)
 const shownRows = computed(() =>
@@ -796,7 +776,7 @@ onMounted(loadBuildDetails)
                 :key="row.key"
                 class="flex h-8 items-center gap-3 text-sm"
               >
-                <span class="min-w-0 flex-1 truncate text-foreground" :title="row.path">
+                <span class="min-w-0 flex-1 truncate text-foreground" :title="row.key">
                   {{ row.filename }}
                 </span>
                 <span
