@@ -5,6 +5,7 @@ import Switch from '../../ui/Switch.vue'
 import Select from '../../ui/Select.vue'
 import { DIRECTIONS, look } from '../../look'
 import { proto } from '../../useProto'
+import { prototypeGroups } from '../../prototypeOptions'
 import { can } from '../../milestones'
 import { KNOBS, tuning, type Tuning } from '../uiTuner'
 import { surface } from '../shell/surface'
@@ -147,6 +148,10 @@ function setKnob(key: keyof Tuning, value: string): void {
   ;(tuning as Record<string, string>)[key] = value
 }
 const onOff = (on: boolean): 'on' | 'off' => (on ? 'on' : 'off')
+/** Homepage Agent (DES-1328) rows (`ha:<group key>`) drive the same models as its prototypeOptions groups. */
+const homeAgentGroup = computed(() =>
+  k.startsWith('ha:') ? prototypeGroups.value.find((g) => `ha:${g.key}` === k) : undefined
+)
 </script>
 
 <template>
@@ -573,6 +578,22 @@ const onOff = (on: boolean): 'on' | 'off' => (on ? 'on' : 'off')
   />
   <Select v-else-if="k === 'look'" v-model="marLook.id" :options="LOOKS" class="w-full" />
   <Seg v-else-if="k === 'direction'" v-model="look.direction" label="UI" :options="DIRECTIONS" />
+  <template v-else-if="homeAgentGroup">
+    <Seg
+      v-if="homeAgentGroup.options.every((o) => o.label.length <= 12)"
+      :label="homeAgentGroup.label"
+      :options="homeAgentGroup.options"
+      :model-value="homeAgentGroup.model.value"
+      @update:model-value="(v) => homeAgentGroup && (homeAgentGroup.model.value = v)"
+    />
+    <Select
+      v-else
+      :model-value="homeAgentGroup.model.value"
+      :options="homeAgentGroup.options"
+      class="w-full"
+      @update:model-value="(v) => homeAgentGroup && v && (homeAgentGroup.model.value = v)"
+    />
+  </template>
   <Seg
     v-else-if="knob"
     :label="knob.label"

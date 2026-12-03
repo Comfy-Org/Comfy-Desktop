@@ -17,6 +17,15 @@ import { CREATE_INPUTS, createInput } from '../create/createInput'
 import { COMPOSER_SEARCHES, composerSearch } from '../create/composerSearch'
 import { AGENT_OPENS } from '../create/agentOpens'
 import { AGENT_ENTRIES } from '../create/agentEntry'
+import {
+  AGENT_BLOCKS,
+  AGENT_CREDITS,
+  AGENT_ENTRIES as HOME_AGENT_ENTRIES,
+  AGENT_PANELS,
+  HANDOFF_ROUTES,
+  WORKFLOW_CARDS
+} from '../homeAgent/homeAgent'
+import { COMPOSERS } from '../homeAgent/palette'
 import { COMPOSER_POSITIONS } from '../create/composerPos'
 import { FULL_ASSETS } from '../graph/fullAssets'
 import { APPS_STAGES } from '../apps/appsStage'
@@ -90,6 +99,7 @@ export const GROUPS = [
   { id: 'comfy', title: 'ComfyUI' },
   { id: 'assets', title: 'Assets' },
   { id: 'builds', title: 'Builds & setup' },
+  { id: 'homeAgent', title: 'Homepage Agent' },
   { id: 'look', title: 'Screen & look' }
 ] as const
 export type GroupId = (typeof GROUPS)[number]['id']
@@ -125,7 +135,21 @@ const smartLook = (): boolean =>
 const futureVision = (): boolean => can.value.futureVision
 const searchHere = (): boolean => when.searchTweaks.value
 
+/** Homepage Agent's switches (prototypeOptions' groups), as Playground rows:
+ *  `ha:<group key>`, drawn by TunerControl from the same models. */
+const homeAgentOn = (): boolean => can.value.homeAgent
+const HOME_AGENT_ENTRIES_ROWS: TunerEntry[] = [
+  { key: 'ha:handoffRoute', label: 'Hand-off route', options: HANDOFF_ROUTES },
+  { key: 'ha:composer', label: 'Composer', options: COMPOSERS },
+  { key: 'ha:agentEntry', label: 'Agent entry', options: HOME_AGENT_ENTRIES },
+  { key: 'ha:workflowCard', label: 'Workflow card', options: WORKFLOW_CARDS },
+  { key: 'ha:agentPanel', label: 'Agent panel', options: AGENT_PANELS },
+  { key: 'ha:agentState', label: 'Agent state', options: AGENT_BLOCKS },
+  { key: 'ha:agentCredits', label: 'Agent credits', options: AGENT_CREDITS }
+].map((e) => ({ ...e, group: 'homeAgent' as const, available: homeAgentOn }))
+
 export const ENTRIES: TunerEntry[] = [
+  ...HOME_AGENT_ENTRIES_ROWS,
   {
     key: 'surface',
     label: 'Surface',

@@ -29,10 +29,13 @@ async function fresh(options) {
     deviceScaleFactor: 2
   })
   const page = await ctx.newPage()
-  await page.goto(`${base}/design-landing.html?view=overview`)
+  await page.addInitScript(() =>
+    ['comfy.design.mar.inspectHintSeen', 'comfy.design.mar.flowsHintSeen'].forEach((k) => localStorage.setItem(k, '1'))
+  )
+  await page.goto(`${base}/design-landing.html?view=overview&milestone=4.6`)
   await page.getByText("Let's create!").first().waitFor()
-  await page.getByRole('button', { name: 'Prototype' }).click()
-  for (const o of options) await page.getByRole('radio', { name: o, exact: true }).click()
+  await page.waitForFunction(() => window.__protoPick)
+  for (const o of options) await page.evaluate((label) => window.__protoPick(label), o)
   await page.keyboard.press('Escape')
   await page.mouse.click(700, 70)
   return { ctx, page }

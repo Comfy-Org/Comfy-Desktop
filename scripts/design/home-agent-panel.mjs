@@ -27,8 +27,8 @@ async function shot(page, name, settle = 500) {
 }
 const check = (what, ok) => console.log(`${ok ? 'OK  ' : 'FAIL'} ${what}`)
 async function tune(page, opts) {
-  await page.getByRole('button', { name: 'Prototype' }).click()
-  for (const o of opts) await page.getByRole('radio', { name: o, exact: true }).click()
+  await page.waitForFunction(() => window.__protoPick)
+  for (const o of opts) await page.evaluate((label) => window.__protoPick(label), o)
   await page.keyboard.press('Escape')
   await page.mouse.click(700, 70)
 }
@@ -39,7 +39,10 @@ async function intoComfy(opts) {
   })
   const page = await ctx.newPage()
   page.on('pageerror', (e) => console.log('pageerror', e.message))
-  await page.goto(`${base}/design-landing.html?view=overview`)
+  await page.addInitScript(() =>
+    ['comfy.design.mar.inspectHintSeen', 'comfy.design.mar.flowsHintSeen'].forEach((k) => localStorage.setItem(k, '1'))
+  )
+  await page.goto(`${base}/design-landing.html?view=overview&milestone=4.6`)
   await page.getByText("Let's create!").first().waitFor()
   await tune(page, ['B · Hand off on result', 'Agent box', 'New', 'Free', ...opts])
   const box = page.locator('.mar-prompt textarea')

@@ -179,6 +179,15 @@ export const prototypeGroups = computed<PrototypeGroup[]>(() =>
   ].filter((g): g is PrototypeGroup => !!g)
 )
 
+/** Lets the Homepage Agent design scripts (scripts/design/home-agent-*.mjs) pick a switch by its label. */
+;(window as unknown as { __protoPick?: (label: string) => void }).__protoPick = (label) => {
+  for (const g of prototypeGroups.value) {
+    const o = g.options.find((x) => x.label === label)
+    if (o) return void (g.model.value = o.value)
+  }
+  throw new Error(`No prototype option labelled "${label}"`)
+}
+
 /** Set one switch, e.g. from the title bar's Prototype menu. */
 export function setPrototypeOption(key: string, value: string): void {
   const group = prototypeGroups.value.find((g) => g.key === key)
