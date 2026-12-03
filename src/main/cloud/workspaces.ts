@@ -51,12 +51,24 @@ function isWorkspaceRow(value: unknown): value is WorkspaceRow {
 export const REQUEST_TIMEOUT = 'REQUEST_TIMEOUT'
 export const REQUEST_FAILED = 'REQUEST_FAILED'
 
+const UNDICI_TIMEOUT_CODES: ReadonlySet<string> = new Set([
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT'
+])
+
+function causeCode(err: unknown): string {
+  const cause = err instanceof Error ? (err.cause as { code?: unknown } | undefined) : undefined
+  return typeof cause?.code === 'string' ? cause.code : ''
+}
+
 function requestFailure(err: unknown): Error {
   const name = err instanceof Error || err instanceof DOMException ? err.name : ''
   const message = err instanceof Error || err instanceof DOMException ? err.message : String(err)
+  const timedOut = name === 'TimeoutError' || UNDICI_TIMEOUT_CODES.has(causeCode(err))
   return Object.assign(new Error(message, { cause: err }), {
     ...(name ? { name } : {}),
-    code: name === 'TimeoutError' ? REQUEST_TIMEOUT : REQUEST_FAILED
+    code: timedOut ? REQUEST_TIMEOUT : REQUEST_FAILED
   })
 }
 

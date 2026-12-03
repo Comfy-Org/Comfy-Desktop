@@ -33,7 +33,7 @@ describe('listWorkspaces', () => {
       Object.assign(new TypeError('fetch failed'), {
         cause: { code: 'UND_ERR_CONNECT_TIMEOUT' }
       }),
-      'REQUEST_FAILED'
+      'REQUEST_TIMEOUT'
     ]
   ])('marks %s with a request code and keeps its message', async (_case, failure, code) => {
     vi.stubGlobal(
