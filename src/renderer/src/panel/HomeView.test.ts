@@ -434,6 +434,34 @@ describe('Home builds', () => {
     expect(wrapper.find('[data-testid="build-update-note"]').exists()).toBe(false)
   })
 
+  it('names the ComfyUI version the first install is getting, not the bundled one', async () => {
+    Object.assign(window.api, {
+      onInstallProgress: vi.fn(() => () => {}),
+      onComfyOutput: vi.fn(() => () => {})
+    })
+    getInstallations.mockResolvedValue([
+      {
+        ...NEWEST,
+        status: 'installing',
+        version: 'v0.42.1',
+        autoUpdateComfyUI: true,
+        comfyVersionTag: 'v0.46.3'
+      }
+    ])
+    const wrapper = await openHome()
+
+    useProgressStore().startOperation({
+      installationId: NEWEST.id,
+      title: 'Installing',
+      opKind: 'install',
+      apiCall: () => new Promise(() => {})
+    })
+    await flushPromises()
+
+    const card = wrapper.get(`[data-testid="home-build-installing"][data-build-id="${NEWEST.id}"]`)
+    expect(card.get('[data-testid="home-build-detail"]').text()).toBe('Getting ComfyUI v0.46.3')
+  })
+
   it('hides Update available while the build is still installing', async () => {
     Object.assign(window.api, {
       onInstallProgress: vi.fn(() => () => {}),
