@@ -27,6 +27,7 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'src/preload/index.ts'),
+          hostedWorkspacePreload: resolve(__dirname, 'src/preload/hostedWorkspacePreload.ts'),
           comfyPreload: resolve(__dirname, 'src/preload/comfyPreload.ts'),
           appsPreload: resolve(__dirname, 'src/preload/appsPreload.ts'),
           terminalPreload: resolve(__dirname, 'src/preload/terminalPreload.ts'),

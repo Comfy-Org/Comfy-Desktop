@@ -211,6 +211,7 @@ import {
   sendToPanelDeferred,
   setActivePanel
 } from './host/panelView'
+import { registerHostedWorkspaceIpc } from './host/hostedWorkspace'
 
 export type { ComfyPanelKey } from './host/registry'
 
@@ -1065,6 +1066,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       createChooser: (dashboardPage) => openChooserHostWindow('comfy', { dashboardPage })
     })
     registerPanelViewIpc()
+    registerHostedWorkspaceIpc()
     registerOutputFolderHandlers()
 
     migrateXdgPaths()

@@ -1,0 +1,189 @@
+import { stat } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import type { RequestListener } from 'node:http'
+import path from 'node:path'
+import { expect, test } from '@playwright/test'
+import type { ElectronApplication } from '@playwright/test'
+import { WebContentsPage, waitForWebContents } from './support/cdpPages'
+import { getShellOpenExternalCalls } from './support/devHooks'
+import { launchLauncherApp } from './support/electronHarness'
+import { evalWithRetry } from './support/evalRetry'
+
+async function serve(
+  listener: RequestListener
+): Promise<{ origin: string; close: () => Promise<void> }> {
+  const server = createServer(listener)
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', resolve)
+  })
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('Fixture server did not bind a port')
+  return {
+    origin: 'http://127.0.0.1:' + address.port,
+    close: () =>
+      new Promise((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()))
+        server.closeAllConnections()
+      })
+  }
+}
+
+async function launchHostedWorkspace(url: string) {
+  const previous = process.env['COMFY_WORKSPACE_URL']
+  process.env['COMFY_WORKSPACE_URL'] = url
+  try {
+    return await launchLauncherApp({
+      settings: { firstUseCompleted: true, startPage: 'home' },
+      installations: [
+        { id: 'local-build', name: 'Local build', sourceId: 'standalone' },
+        { id: 'remote-build', name: 'Remote build', sourceId: 'remote' }
+      ]
+    })
+  } finally {
+    if (previous === undefined) delete process.env['COMFY_WORKSPACE_URL']
+    else process.env['COMFY_WORKSPACE_URL'] = previous
+  }
+}
+
+function visiblePanel(app: ElectronApplication): Promise<string | undefined> {
+  return evalWithRetry(() =>
+    app.evaluate(({ BrowserWindow, WebContentsView }) =>
+      BrowserWindow.getAllWindows()
+        .flatMap((win) => win.contentView.children)
+        .filter((view) => view instanceof WebContentsView)
+        .find(
+          (view) =>
+            view.getVisible() && /\/(workspace\/|panel\.html)/.test(view.webContents.getURL())
+        )
+        ?.webContents.getURL()
+    )
+  )
+}
+
+test('the hosted workspace admits only its configured origin and reveals on readiness @macos @windows', async () => {
+  const refused = await serve((_req, res) => {
+    res.setHeader('content-type', 'text/html')
+    res.end('<main>Refused origin</main>')
+  })
+  const externalUrl = refused.origin + '/workspace/'
+  const allowed = await serve((req, res) => {
+    if (req.url === '/redirect') {
+      res.writeHead(302, { location: externalUrl }).end()
+      return
+    }
+    res.setHeader('content-type', 'text/html')
+    res.end(
+      '<main>Workspace fixture</main>' +
+        '<a id="external" href="' +
+        externalUrl +
+        '">External</a>' +
+        '<a id="popup" href="' +
+        externalUrl +
+        '" target="_blank">Popup</a>'
+    )
+  })
+  const url = allowed.origin + '/workspace/'
+
+  try {
+    const { application, cleanup } = await launchHostedWorkspace(url)
+    try {
+      const id = await waitForWebContents(application, url)
+      const page = new WebContentsPage(application, url)
+      const native = new WebContentsPage(application, 'panel.html')
+      await native.waitForVisible('[data-testid="home-view"]')
+      await expect.poll(() => visiblePanel(application)).toMatch(/^file:.*\/panel\.html/)
+      expect(await native.evaluate('typeof window.comfyDesktopHost')).toBe('undefined')
+      expect(await page.evaluate('Object.keys(window.comfyDesktopHost).sort()')).toEqual([
+        'builds',
+        'panelReady',
+        'version'
+      ])
+      expect(await page.evaluate('[typeof window.api, typeof require, typeof process]')).toEqual([
+        'undefined',
+        'undefined',
+        'undefined'
+      ])
+      expect(await page.evaluate('window.comfyDesktopHost.version()')).toMatch(/^\d+\.\d+\.\d+/)
+      expect(await page.evaluate('window.comfyDesktopHost.builds.list()')).toEqual([
+        { id: 'local-build', name: 'Local build' }
+      ])
+
+      const partitionPath = await application.evaluate(
+        ({ app, webContents, session }, contentsId) => {
+          const page = webContents.fromId(contentsId)!
+          if (page.session !== session.fromPartition('persist:pre-comfyui')) {
+            throw new Error('Hosted workspace is using the wrong session')
+          }
+          return app.getPath('userData')
+        },
+        id
+      )
+      expect(
+        (await stat(path.join(partitionPath, 'Partitions', 'pre-comfyui'))).isDirectory()
+      ).toBe(true)
+
+      await page.evaluate('window.comfyDesktopHost.panelReady()')
+      await expect.poll(() => visiblePanel(application)).toBe(url)
+
+      for (const selector of ['#external', '#popup']) {
+        await page.evaluate('document.querySelector(' + JSON.stringify(selector) + ').click()')
+      }
+      await expect
+        .poll(() => getShellOpenExternalCalls(application))
+        .toEqual([externalUrl, externalUrl])
+      expect(await page.url()).toBe(url)
+
+      await application.evaluate(
+        async ({ webContents }, { id, redirect }) => {
+          await webContents
+            .fromId(id)!
+            .loadURL(redirect)
+            .catch(() => {})
+        },
+        { id, redirect: allowed.origin + '/redirect' }
+      )
+      expect(await page.url()).toBe(url)
+      expect(await visiblePanel(application)).toBe(url)
+
+      await application.evaluate(
+        async ({ webContents }, { id, externalUrl }) => {
+          await webContents.fromId(id)!.loadURL(externalUrl)
+        },
+        { id, externalUrl }
+      )
+      const untrusted = new WebContentsPage(application, externalUrl)
+      for (const invocation of ['version()', 'builds.list()', 'panelReady()']) {
+        expect(
+          await untrusted.evaluate(
+            'window.comfyDesktopHost.' +
+              invocation +
+              '.then(() => "answered", (error) => error.message)'
+          )
+        ).toContain('Refused hosted workspace sender')
+      }
+      expect(await untrusted.evaluate('Notification.requestPermission()')).toBe('denied')
+      await expect.poll(() => visiblePanel(application)).toContain('panel.html')
+    } finally {
+      await cleanup()
+    }
+  } finally {
+    await Promise.all([allowed.close(), refused.close()])
+  }
+})
+
+test('an unavailable hosted workspace leaves the packaged native panel usable @macos @windows', async () => {
+  const allowed = await serve((req) => req.socket.destroy())
+  const url = allowed.origin + '/workspace/'
+  const { application, cleanup } = await launchHostedWorkspace(url)
+  try {
+    const native = new WebContentsPage(application, 'panel.html')
+    await native.waitForVisible('[data-testid="home-view"]')
+    await expect.poll(() => visiblePanel(application)).toMatch(/^file:.*\/panel\.html/)
+    expect(await native.evaluate('typeof window.api')).toBe('object')
+    expect(await native.evaluate('typeof window.comfyDesktopHost')).toBe('undefined')
+  } finally {
+    await cleanup()
+    await allowed.close()
+  }
+})
