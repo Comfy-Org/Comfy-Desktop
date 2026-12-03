@@ -211,4 +211,19 @@ describe('nvidiaDriverTooOldHint', () => {
       'errors.nvidiaDriverTooOldUpdateOrSwitch {"version":"580.88","series":"CUDA 12.6 (cu126)"}'
     )
   })
+
+  it('skips an offered series whose own entry does not support this GPU', async () => {
+    machine({ driver: '566.36', caps: [AMPERE], installed: 'cu130' })
+    vi.mocked(getCachedTorchStacks).mockReturnValue([
+      { packages: { torch: TORCH.cu130 } } as TorchStackEntry,
+      {
+        packages: { torch: TORCH.cu128 },
+        capWarning: { min: 5, max: 7, detected: [AMPERE] }
+      } as TorchStackEntry,
+      { packages: { torch: TORCH.cu126 } } as TorchStackEntry
+    ])
+    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone)).toBe(
+      'errors.nvidiaDriverTooOldUpdateOrSwitch {"version":"580.88","series":"CUDA 12.6 (cu126)"}'
+    )
+  })
 })

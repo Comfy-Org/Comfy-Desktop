@@ -33,6 +33,7 @@ function runnableSeriesLabel(
   installedSeries: string
 ): string | undefined {
   const runnable = getCachedTorchStacks(installation)
+    .filter((stack) => !stack.capWarning)
     .map((stack) => stack.packages.torch)
     .filter((torch) => {
       const series = torchLocalTag(torch)
