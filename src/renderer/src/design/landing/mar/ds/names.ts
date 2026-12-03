@@ -1,15 +1,14 @@
-import { catalogName } from '../shell/sidebarSections'
+import { catalogName, catalogNoun, ownWorkflowsName } from '../shell/sidebarSections'
 
 export const NAMES = {
   get catalog(): string {
     return catalogName.value
   },
   get catalogOne(): string {
-    return catalogName.value.replace(/s$/, '').toLowerCase()
+    return catalogNoun.value.replace(/s$/, '')
   },
-  catalogLong: 'Workflow templates',
   get own(): string {
-    return catalogName.value === 'Workflows' ? 'My workflows' : 'Workflows'
+    return ownWorkflowsName.value
   },
   myWork: 'My work',
   apps: 'Apps',

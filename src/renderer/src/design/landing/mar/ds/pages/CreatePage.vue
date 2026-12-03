@@ -11,7 +11,7 @@ const DROP: [number, number, number, number] = [180, 40, 920, 480]
 <template>
   <Section
     title="Create"
-    :note="`Create opens a New tab for every user, from the sidebar's Create: the title “What do you want to make?”, the search, “or start with a blank canvas” under it, then the ${NAMES.catalogLong} row. Live.`"
+    :note="`Create opens a New tab for every user, from the sidebar's Create: the title “What do you want to make?”, the search, “or start with a blank canvas” under it, then the ${NAMES.catalog} row. Live.`"
   >
     <Cells :min="680">
       <AppShot label="New tab" run="create" />
