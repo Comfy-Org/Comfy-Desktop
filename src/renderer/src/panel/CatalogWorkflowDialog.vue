@@ -1193,7 +1193,7 @@ onMounted(loadBuildDetails)
                       shown?.build.name
                     }}</span>
                     <span
-                      class="truncate text-[12px]/4 text-muted-foreground"
+                      class="truncate text-xs/4 text-muted-foreground"
                       data-testid="catalog-workflow-target-status"
                       >{{ shown ? choiceStatus(shown) : '' }}</span
                     >
@@ -1218,7 +1218,7 @@ onMounted(loadBuildDetails)
                   </span>
                   <span
                     v-else-if="shown && choiceSize(shown)"
-                    class="text-[12px] text-muted-foreground tabular-nums"
+                    class="text-xs text-muted-foreground tabular-nums"
                   >
                     {{ choiceSize(shown) }}
                   </span>
@@ -1246,14 +1246,11 @@ onMounted(loadBuildDetails)
                 />
                 <span class="flex min-w-0 flex-1 flex-col text-left">
                   <span class="truncate">{{ choice.build.name }}</span>
-                  <span class="truncate text-[12px]/4 text-muted-foreground">{{
+                  <span class="truncate text-xs/4 text-muted-foreground">{{
                     choiceStatus(choice)
                   }}</span>
                 </span>
-                <span
-                  v-if="choiceSize(choice)"
-                  class="text-[12px] text-muted-foreground tabular-nums"
-                >
+                <span v-if="choiceSize(choice)" class="text-xs text-muted-foreground tabular-nums">
                   {{ choiceSize(choice) }}
                 </span>
                 <Button
@@ -1278,7 +1275,7 @@ onMounted(loadBuildDetails)
             </Menu>
             <p
               v-else
-              class="m-0 mt-2.5 text-[12px]/[19px] text-muted-foreground"
+              class="m-0 mt-2.5 text-xs/5 text-muted-foreground"
               data-testid="catalog-workflow-no-target"
             >
               {{ t('workflowLaunch.noLocalBuild') }}
@@ -1295,7 +1292,7 @@ onMounted(loadBuildDetails)
             >
             <p
               v-if="partnerOnly"
-              class="m-0 mt-2 flex items-center gap-1.5 text-[12px]/4 text-muted-foreground"
+              class="m-0 mt-2 flex items-center gap-1.5 text-xs/4 text-muted-foreground"
             >
               <CircleCheck :size="13" class="shrink-0 text-[rgb(89_211_140)]" aria-hidden="true" />
               {{ t('workflowLaunch.partnerOnly') }}
