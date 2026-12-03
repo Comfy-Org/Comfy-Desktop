@@ -9,6 +9,8 @@ import {
   WORKFLOW_NEEDS,
   SAMPLE_DRAFT_QUESTION,
   everydayBuilds,
+  folderedAssets,
+  folderedOutputRoot,
   localAssets,
   localBuild,
   buildWithUpdate,
@@ -520,6 +522,32 @@ const ALL_SCENARIOS: PreviewScenario[] = [
               audio: count('audio'),
               '3d': count('3d')
             }
+          }
+        }
+      }
+    }),
+    arrange: async ({ click }) => {
+      await click('[data-testid="app-sidebar-assets"]')
+    }
+  },
+  {
+    id: 'assets-folders',
+    title: 'Assets saved in folders',
+    ready: '[data-testid="assets-folder-picker"]',
+    seed: (machine) => ({
+      installations: everydayBuilds(machine),
+      replies: {
+        listOutputFolders: async () => ({
+          home: '/Users/ada',
+          shared: folderedOutputRoot(machine),
+          ofBuild: {}
+        }),
+        listLocalAssets: async () => {
+          const assets = folderedAssets(machine)
+          return {
+            assets,
+            total: assets.length,
+            counts: { all: assets.length, image: assets.length, video: 0, audio: 0, '3d': 0 }
           }
         }
       }
