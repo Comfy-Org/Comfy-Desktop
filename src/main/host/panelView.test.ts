@@ -16,6 +16,7 @@ vi.mock('electron', () => ({
 }))
 
 import { ipcMain } from 'electron'
+import * as hostedWorkspace from './hostedWorkspace'
 import { _runningSessions } from '../lib/ipc/shared'
 import {
   comfyWindows,
@@ -76,13 +77,14 @@ function makeEntry(
     installationId?: string | null
     activePanel?: ComfyWindowEntry['activePanel']
     destroyed?: boolean
+    focused?: boolean
   } = {}
 ): {
   entry: ComfyWindowEntry
   titleBarWc: FakeWebContents
   layoutCalls: number
 } {
-  const window = makeWindow({ destroyed: opts.destroyed })
+  const window = makeWindow({ destroyed: opts.destroyed, focused: opts.focused })
   const titleBarWc = makeWc()
   const counters = { layout: 0 }
   const entry: ComfyWindowEntry = {
@@ -229,6 +231,21 @@ describe('comfy-window:navigate-panel', () => {
 
     expect(entry.activePanel).toBe(panel)
     expect(panelWc.sent.at(-1)?.channel).toBe('panel-switch')
+  })
+
+  it('moves focus to the native panel when hosted Home becomes hidden', () => {
+    const { entry, panelWc } = makeWindowWithPanel({ activePanel: 'comfy', focused: true })
+    const selectHome = vi.spyOn(hostedWorkspace, 'selectHostedWorkspaceHome').mockReturnValue(true)
+    const focus = vi.spyOn(panelWc, 'focus')
+
+    try {
+      navigate(panelWc, 'apps')
+
+      expect(selectHome).toHaveBeenCalledWith(entry, false)
+      expect(focus).toHaveBeenCalledOnce()
+    } finally {
+      selectHome.mockRestore()
+    }
   })
 
   it('leaves an install-backed window on its current panel', () => {

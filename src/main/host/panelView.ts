@@ -261,8 +261,9 @@ export function registerPanelViewIpc(): void {
     for (const [id, entry] of comfyWindows) {
       if (entry.panelView?.webContents !== event.sender) continue
       if (entry.installationId === null) {
-        selectHostedWorkspaceHome(entry, page === 'home')
+        const visibilityChanged = selectHostedWorkspaceHome(entry, page === 'home')
         setActivePanel(id, panel)
+        if (visibilityChanged) focusActiveBody(entry)
       }
       return
     }

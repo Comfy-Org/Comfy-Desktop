@@ -105,14 +105,13 @@ export function layoutHostedWorkspace(entry: ComfyWindowEntry, bounds: Rectangle
   return show
 }
 
-export function selectHostedWorkspaceHome(entry: ComfyWindowEntry, selected: boolean): void {
+export function selectHostedWorkspaceHome(entry: ComfyWindowEntry, selected: boolean): boolean {
   const workspace = workspaces.get(entry)
-  if (!workspace || workspace.homeSelected === selected) return
+  if (!workspace || workspace.homeSelected === selected) return false
+  const wasVisible = workspace.view.getVisible()
   workspace.homeSelected = selected
   entry.layoutViews()
-  if (entry.window.isFocused() && workspace.view.getVisible()) {
-    workspace.view.webContents.focus()
-  }
+  return wasVisible !== workspace.view.getVisible()
 }
 
 export function visibleHostedWorkspace(entry: ComfyWindowEntry): WebContentsView | undefined {
