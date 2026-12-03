@@ -126,7 +126,7 @@ export function useComfyUISettings(opts: UseComfyUISettingsOpts): UseComfyUISett
   }
   const runningActionIds = ref<Set<string>>(new Set())
   function sessionOf(installId: string): string {
-    return String(sessionStore.launchCount(installId))
+    return String(sessionStore.sessionEpoch(installId))
   }
 
   function restartBaselinesOf(installId: string): Map<string, unknown> | undefined {
@@ -321,7 +321,6 @@ export function useComfyUISettings(opts: UseComfyUISettingsOpts): UseComfyUISett
     if (liveField) liveField.value = value as DetailField['value']
 
     clearFieldError(installId, field.id)
-    const sessionAtEdit = sessionOf(installId)
 
     try {
       await withTimeout(
@@ -343,8 +342,7 @@ export function useComfyUISettings(opts: UseComfyUISettingsOpts): UseComfyUISett
     }
     if (
       field.requiresRestart &&
-      (sessionStore.isRunning(installId) || sessionStore.isLaunching(installId)) &&
-      sessionOf(installId) === sessionAtEdit
+      (sessionStore.isRunning(installId) || sessionStore.isLaunching(installId))
     ) {
       const baseline = restartBaselinesOf(installId)?.get(field.id) ?? priorValue
       if (restartFieldsEqual(value, baseline)) {

@@ -113,6 +113,7 @@ function hydrateSessionStoreFromSnapshot(): void {
     } else if (startedAt[id] !== undefined && current.startedAt !== startedAt[id]) {
       sessionStore.runningInstances.set(id, { ...current, startedAt: startedAt[id] })
     }
+    sessionStore.observeSessionStart(id, startedAt[id])
   }
   const nextLaunching = new Set(props.snapshot.launchingInstallationIds ?? [])
   for (const id of Array.from(sessionStore.launchingInstances.keys())) {
@@ -120,6 +121,7 @@ function hydrateSessionStoreFromSnapshot(): void {
   }
   for (const id of nextLaunching) {
     if (!sessionStore.launchingInstances.has(id)) {
+      sessionStore.beginSession(id)
       sessionStore.launchingInstances.set(id, { installationName: '' })
     }
   }

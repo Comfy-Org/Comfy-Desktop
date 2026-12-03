@@ -35,6 +35,11 @@ export interface ErrorInstance {
   startFailed?: boolean
 }
 
+interface SessionIdentity {
+  epoch: number
+  startedAt?: number
+}
+
 export const useSessionStore = defineStore('session', () => {
   const runningInstances = reactive(new Map<string, RunningInstance>())
   const launchingInstances = reactive(new Map<string, { installationName: string }>())
@@ -42,7 +47,7 @@ export const useSessionStore = defineStore('session', () => {
   const errorInstances = reactive(new Map<string, ErrorInstance>())
   const stoppingInstances = reactive(new Set<string>())
   const operationInstances = reactive(new Map<string, OperationInstance>())
-  const launchCounts = reactive(new Map<string, number>())
+  const sessionIdentities = reactive(new Map<string, SessionIdentity>())
   const stoppingTimeouts = new Map<string, ReturnType<typeof setTimeout>>()
   const sessions = reactive(new Map<string, SessionBuffer>())
 
@@ -57,12 +62,20 @@ export const useSessionStore = defineStore('session', () => {
     return runningInstances.has(installationId)
   }
 
-  function recordLaunch(installationId: string): void {
-    launchCounts.set(installationId, launchCount(installationId) + 1)
+  function sessionEpoch(installationId: string): number {
+    return sessionIdentities.get(installationId)?.epoch ?? 0
   }
 
-  function launchCount(installationId: string): number {
-    return launchCounts.get(installationId) ?? 0
+  function beginSession(installationId: string): void {
+    sessionIdentities.set(installationId, { epoch: sessionEpoch(installationId) + 1 })
+  }
+
+  function observeSessionStart(installationId: string, startedAt: number | undefined): void {
+    if (startedAt === undefined) return
+    const known = sessionIdentities.get(installationId)
+    if (known?.startedAt === startedAt) return
+    const epoch = known?.startedAt === undefined ? sessionEpoch(installationId) : known.epoch + 1
+    sessionIdentities.set(installationId, { epoch, startedAt })
   }
 
   function isLaunching(installationId: string): boolean {
@@ -150,7 +163,7 @@ export const useSessionStore = defineStore('session', () => {
     cleanups.push(
       window.api.onInstanceLaunching(
         (data: { installationId: string; installationName: string }) => {
-          if (!launchingInstances.has(data.installationId)) recordLaunch(data.installationId)
+          if (!launchingInstances.has(data.installationId)) beginSession(data.installationId)
           launchingInstances.set(data.installationId, { installationName: data.installationName })
           errorInstances.delete(data.installationId)
         }
@@ -161,6 +174,7 @@ export const useSessionStore = defineStore('session', () => {
       window.api.onInstanceStarted((data: RunningInstance) => {
         launchingInstances.delete(data.installationId)
         runningInstances.set(data.installationId, data)
+        observeSessionStart(data.installationId, data.startedAt)
         errorInstances.delete(data.installationId)
       }),
       window.api.onInstanceStopped((data: { installationId: string }) => {
@@ -218,6 +232,7 @@ export const useSessionStore = defineStore('session', () => {
     const instances = await window.api.getRunningInstances()
     for (const inst of instances) {
       runningInstances.set(inst.installationId, inst)
+      observeSessionStart(inst.installationId, inst.startedAt)
     }
 
     const launching = (await window.api.getLaunchingInstances?.()) ?? []
@@ -276,8 +291,9 @@ export const useSessionStore = defineStore('session', () => {
     hasErrors,
     isRunning,
     isLaunching,
-    recordLaunch,
-    launchCount,
+    sessionEpoch,
+    beginSession,
+    observeSessionStart,
     stoppingInstances,
     isStopping,
     setActiveSession,

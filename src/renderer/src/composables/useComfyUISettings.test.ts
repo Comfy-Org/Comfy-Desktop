@@ -993,7 +993,7 @@ describe('useComfyUISettings.updateField — optimistic write + restart-required
 
   it('keeps Restart to apply after leaving the build page and coming back, until the build restarts', async () => {
     const store = useSessionStore()
-    store.recordLaunch('a')
+    store.beginSession('a')
     markRunning('a')
     const first = await mountWithField('a', 'window')
     await first.composable.updateField(makeRestartField('launchMode', 'window'), 'console')
@@ -1004,16 +1004,16 @@ describe('useComfyUISettings.updateField — optimistic write + restart-required
     expect(back.composable.pendingRestartFieldIds.value.has('launchMode')).toBe(true)
     back.scope.stop()
 
-    store.recordLaunch('a')
+    store.beginSession('a')
     markRunning('a')
     const afterRestart = await mountWithField('a', 'console')
     expect(afterRestart.composable.pendingRestartFieldIds.value.size).toBe(0)
     afterRestart.scope.stop()
   })
 
-  it('does not mark a restart pending when the build restarted while the change was saving', async () => {
+  it('keeps Restart to apply for a save that finishes after the build began launching', async () => {
     const store = useSessionStore()
-    store.recordLaunch('a')
+    store.beginSession('a')
     markRunning('a')
     let finishSave!: () => void
     const { composable, scope } = await mountWithField('a', 'window', {
@@ -1025,11 +1025,40 @@ describe('useComfyUISettings.updateField — optimistic write + restart-required
       )
     })
     const saving = composable.updateField(makeRestartField('launchMode', 'window'), 'console')
-    store.recordLaunch('a')
+    store.runningInstances.delete('a')
+    store.beginSession('a')
+    store.launchingInstances.set('a', { installationName: 'A' })
+    await nextTick()
     finishSave()
     await saving
-    expect(composable.pendingRestartFieldIds.value.size).toBe(0)
+    expect(composable.pendingRestartFieldIds.value.has('launchMode')).toBe(true)
     scope.stop()
+  })
+
+  it('drops a pending restart when a snapshot shows the build restarted while the page was closed, and a later revert still needs a restart', async () => {
+    const store = useSessionStore()
+    function hydrateRunning(startedAt: number): void {
+      store.runningInstances.set('a', {
+        installationId: 'a',
+        installationName: 'A',
+        mode: '',
+        startedAt
+      })
+      store.observeSessionStart('a', startedAt)
+    }
+    hydrateRunning(100)
+    const first = await mountWithField('a', 'window')
+    await first.composable.updateField(makeRestartField('launchMode', 'window'), 'console')
+    expect(first.composable.pendingRestartFieldIds.value.has('launchMode')).toBe(true)
+    first.scope.stop()
+
+    hydrateRunning(200)
+    const back = await mountWithField('a', 'console')
+    expect(back.composable.pendingRestartFieldIds.value.size).toBe(0)
+
+    await back.composable.updateField(makeRestartField('launchMode', 'console'), 'window')
+    expect(back.composable.pendingRestartFieldIds.value.has('launchMode')).toBe(true)
+    back.scope.stop()
   })
 
   it('marks the field dirty when running, clears it when reverted to baseline', async () => {

@@ -273,6 +273,57 @@ describe('comfyTitlePopup/InstancePickerView', () => {
       expect(store.runningInstances.get('a')?.startedAt).toBe(200)
     })
 
+    it('begins a new build session when a snapshot shows the build restarted', async () => {
+      const snapshot = {
+        installs: [makeInstall({ id: 'a', name: 'Alpha' })],
+        activeInstallationId: null,
+        runningInstallationIds: ['a'],
+        runningSessionStartedAt: { a: 100 }
+      }
+      const wrapper = await mountPicker(snapshot)
+      const store = useSessionStore()
+      const before = store.sessionEpoch('a')
+
+      await wrapper.setProps({
+        snapshot: { ...wrapper.props('snapshot'), runningSessionStartedAt: { a: 100 } }
+      })
+      expect(store.sessionEpoch('a')).toBe(before)
+
+      await wrapper.setProps({
+        snapshot: { ...wrapper.props('snapshot'), runningSessionStartedAt: { a: 200 } }
+      })
+      expect(store.sessionEpoch('a')).toBe(before + 1)
+    })
+
+    it('counts a restart seen as launching and then running as one build session', async () => {
+      const wrapper = await mountPicker({
+        installs: [makeInstall({ id: 'a', name: 'Alpha' })],
+        activeInstallationId: null,
+        runningInstallationIds: ['a'],
+        runningSessionStartedAt: { a: 100 }
+      })
+      const store = useSessionStore()
+      const before = store.sessionEpoch('a')
+
+      await wrapper.setProps({
+        snapshot: {
+          ...wrapper.props('snapshot'),
+          runningInstallationIds: [],
+          launchingInstallationIds: ['a'],
+          runningSessionStartedAt: {}
+        }
+      })
+      await wrapper.setProps({
+        snapshot: {
+          ...wrapper.props('snapshot'),
+          runningInstallationIds: ['a'],
+          launchingInstallationIds: [],
+          runningSessionStartedAt: { a: 200 }
+        }
+      })
+      expect(store.sessionEpoch('a')).toBe(before + 1)
+    })
+
     it('selects a row on click without launching', async () => {
       const wrapper = await mountPicker({
         installs: [

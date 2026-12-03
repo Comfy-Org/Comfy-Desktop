@@ -210,15 +210,34 @@ describe('useSessionStore', () => {
       expect(store.launchingInstances.get('inst-1')?.installationName).toBe('My Install')
     })
 
-    it('counts each launch once, even when the launching event repeats', () => {
+    it('begins one session per launch, even when the launching event repeats', () => {
       const launching = { installationId: 'inst-1', installationName: 'My Install' }
       handlers['instance-launching']!(launching)
       handlers['instance-launching']!(launching)
       handlers['instance-started']!({ ...launching, port: 8188, mode: 'window' })
-      expect(store.launchCount('inst-1')).toBe(1)
+      expect(store.sessionEpoch('inst-1')).toBe(1)
 
       handlers['instance-launching']!(launching)
-      expect(store.launchCount('inst-1')).toBe(2)
+      expect(store.sessionEpoch('inst-1')).toBe(2)
+    })
+
+    it('adopts the first start time it sees for a session and begins a new session when it changes', () => {
+      store.observeSessionStart('inst-1', 100)
+      expect(store.sessionEpoch('inst-1')).toBe(0)
+      store.observeSessionStart('inst-1', 100)
+      store.observeSessionStart('inst-1', undefined)
+      expect(store.sessionEpoch('inst-1')).toBe(0)
+
+      store.observeSessionStart('inst-1', 200)
+      expect(store.sessionEpoch('inst-1')).toBe(1)
+    })
+
+    it('counts a launch followed by its start time as one session', () => {
+      const launching = { installationId: 'inst-1', installationName: 'My Install' }
+      store.observeSessionStart('inst-1', 100)
+      handlers['instance-launching']!(launching)
+      handlers['instance-started']!({ ...launching, port: 8188, mode: 'window', startedAt: 200 })
+      expect(store.sessionEpoch('inst-1')).toBe(1)
     })
 
     it('clears launching on instance-launch-failed event', () => {
