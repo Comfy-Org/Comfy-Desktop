@@ -1,32 +1,67 @@
-import { getWindowsGpuDriverVersions, vendorMatches } from '../../lib/gpu'
+import type { InstallationRecord } from '../../installations'
 import { t } from '../../lib/i18n'
-import { torchSeriesInfo } from './torchIndexManifest'
-import { torchLocalTag } from './torchStackTypes'
+import { getTorchVersion } from './envPaths'
+import {
+  nvidiaDriverMismatch,
+  refreshComputeCaps,
+  refreshNvidiaDriver,
+  seriesFitsDetectedGpu,
+  torchSeriesInfo
+} from './torchIndexManifest'
+import { getCachedTorchStacks } from './torchStackCatalog'
+import { isDevVersion, torchLocalTag } from './torchStackTypes'
+import { torchSeriesBase } from './updateSections'
 
 const DRIVER_TOO_OLD = /The NVIDIA driver on your system is too old/
-const TURING_OR_NEWER_NVIDIA = /\bRTX\b|\bGTX 16\d\d\b/i
-const NEWEST_TORCH_DRIVER = '580.88'
 
 export function isNvidiaDriverTooOld(output: string | undefined): boolean {
   return DRIVER_TOO_OLD.test(output ?? '')
 }
 
-export function driverHintFor(gpuNames: string[], requiredDriver: string | undefined): string {
-  const nvidia = gpuNames.filter((name) => vendorMatches('nvidia', name))
-  if (nvidia.length > 0 && !nvidia.some((name) => TURING_OR_NEWER_NVIDIA.test(name))) {
-    return t('errors.gpuNeedsOlderPytorch')
-  }
-  return t('errors.nvidiaDriverTooOld', { version: requiredDriver ?? NEWEST_TORCH_DRIVER })
+function fitsDetectedDriver(seriesId: string): boolean {
+  const info = torchSeriesInfo(seriesId)
+  const required = info?.minDriver?.[process.platform as 'win32' | 'linux' | 'darwin']
+  return !!required && !nvidiaDriverMismatch(info)
+}
+
+function cudaNumber(torch: string): number {
+  return Number(/^cu(\d+)$/.exec(torchLocalTag(torch))?.[1] ?? 0)
+}
+
+function runnableSeriesLabel(
+  installation: InstallationRecord,
+  installedSeries: string
+): string | undefined {
+  const runnable = getCachedTorchStacks(installation)
+    .map((stack) => stack.packages.torch)
+    .filter((torch) => {
+      const series = torchLocalTag(torch)
+      return (
+        !isDevVersion(torch) &&
+        series !== installedSeries &&
+        seriesFitsDetectedGpu(series) &&
+        fitsDetectedDriver(series)
+      )
+    })
+    .sort((a, b) => cudaNumber(b) - cudaNumber(a))
+  return runnable[0] ? torchSeriesBase(runnable[0]).label : undefined
 }
 
 export async function nvidiaDriverTooOldHint(
   output: string | undefined,
-  torchVersion: string | null
+  installation: InstallationRecord
 ): Promise<string | null> {
-  if (!isNvidiaDriverTooOld(output)) return null
-  const required =
-    torchSeriesInfo(torchLocalTag(torchVersion))?.minDriver?.[
-      process.platform as 'win32' | 'linux' | 'darwin'
-    ]
-  return driverHintFor([...(await getWindowsGpuDriverVersions()).keys()], required)
+  if (installation.sourceId !== 'standalone' || !isNvidiaDriverTooOld(output)) return null
+  await Promise.all([refreshNvidiaDriver(), refreshComputeCaps()])
+  const installedSeries = torchLocalTag(getTorchVersion(installation))
+  const mismatch = nvidiaDriverMismatch(torchSeriesInfo(installedSeries))
+  if (!mismatch) return t('errors.nvidiaDriverTooOld')
+  const series = runnableSeriesLabel(installation, installedSeries)
+  const update = seriesFitsDetectedGpu(installedSeries)
+  if (update && series) {
+    return t('errors.nvidiaDriverTooOldUpdateOrSwitch', { version: mismatch.required, series })
+  }
+  if (update) return t('errors.nvidiaDriverTooOldUpdate', { version: mismatch.required })
+  if (series) return t('errors.nvidiaDriverTooOldSwitch', { series })
+  return t('errors.nvidiaDriverTooOld')
 }

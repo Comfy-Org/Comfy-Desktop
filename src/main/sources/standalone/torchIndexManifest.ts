@@ -423,6 +423,17 @@ function capMismatch(
   return { min, max, detected: [..._computeCaps] }
 }
 
+export function seriesFitsDetectedGpu(seriesId: string): boolean {
+  if (_computeCaps == null || _computeCaps.length === 0) return false
+  return activeDefs().some(
+    (def) =>
+      def.indexTag === seriesId &&
+      def.platforms.includes(process.platform) &&
+      !!def.computeCap &&
+      !capMismatch(def)
+  )
+}
+
 function stackIdForDef(def: TorchIndexStackDef): string {
   return def.kind === 'amd-multi-arch-index'
     ? makeAmdIndexStackId(def.indexTag, def.packages.torch)

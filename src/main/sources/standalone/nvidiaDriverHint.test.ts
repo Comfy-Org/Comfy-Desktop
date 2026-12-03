@@ -1,7 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type * as GpuModule from '../../lib/gpu'
+import type * as EnvPathsModule from './envPaths'
+import type * as I18nModule from '../../lib/i18n'
 
-vi.mock('electron', () => ({ app: { getPath: () => '' } }))
+vi.mock('electron', () => ({
+  app: {
+    isPackaged: false,
+    getPath: () => '/tmp',
+    getVersion: () => '0.0.0-test',
+    getLocale: () => 'en'
+  },
+  ipcMain: { handle: vi.fn(), on: vi.fn(), off: vi.fn() },
+  dialog: {},
+  shell: {}
+}))
 vi.mock('../../lib/fetch', () => ({ fetchJSON: vi.fn(async () => null) }))
 vi.mock('../../lib/paths', async () => {
   const os = await import('os')
@@ -12,17 +23,33 @@ vi.mock('../../lib/paths', async () => {
   )
   return { dataDir: () => dir }
 })
-vi.mock('../../lib/i18n', () => ({
+vi.mock('../../lib/release-cache', () => ({
+  getEffectiveInfo: vi.fn(),
+  isUpdateAvailable: vi.fn(() => true)
+}))
+vi.mock('../../lib/git', () => ({ hasGitDir: vi.fn(() => true) }))
+vi.mock('../../lib/i18n', async (importOriginal) => ({
+  ...(await importOriginal<typeof I18nModule>()),
   t: (key: string, params?: Record<string, string>) =>
     params ? `${key} ${JSON.stringify(params)}` : key
 }))
-vi.mock('../../lib/gpu', async (importOriginal) => ({
-  ...(await importOriginal<typeof GpuModule>()),
-  getWindowsGpuDriverVersions: vi.fn(async () => new Map<string, string>())
+vi.mock('./envPaths', async (importOriginal) => ({
+  ...(await importOriginal<typeof EnvPathsModule>()),
+  getTorchVersion: vi.fn(() => null)
 }))
+vi.mock('./torchStackCatalog', () => ({ getCachedTorchStacks: vi.fn(() => []) }))
 
-import { getWindowsGpuDriverVersions } from '../../lib/gpu'
-import { driverHintFor, isNvidiaDriverTooOld, nvidiaDriverTooOldHint } from './nvidiaDriverHint'
+import type { InstallationRecord } from '../../installations'
+import { getTorchVersion } from './envPaths'
+import {
+  _setComputeCapProbeForTest,
+  _setNvidiaDriverProbeForTest,
+  _setRemoteDefsForTest
+} from './torchIndexManifest'
+import type { TorchIndexStackDef } from './torchIndexManifest'
+import { getCachedTorchStacks } from './torchStackCatalog'
+import type { TorchStackEntry } from './torchStackCatalog'
+import { isNvidiaDriverTooOld, nvidiaDriverTooOldHint } from './nvidiaDriverHint'
 
 const DRIVER_TOO_OLD_STDERR = [
   'Traceback (most recent call last):',
@@ -31,27 +58,61 @@ const DRIVER_TOO_OLD_STDERR = [
   'RuntimeError: The NVIDIA driver on your system is too old (found version 12040). Please update your GPU driver by downloading and installing a new version from the URL: http://www.nvidia.com/Download/index.aspx Alternatively, go to: https://pytorch.org to install a PyTorch version that has been compiled with your version of the CUDA driver.'
 ].join('\n')
 
-const UPDATE_DRIVER = (version: string): string =>
-  `errors.nvidiaDriverTooOld ${JSON.stringify({ version })}`
-const OLDER_PYTORCH = 'errors.gpuNeedsOlderPytorch'
+const TORCH = { cu126: '2.11.0+cu126', cu128: '2.11.0+cu128', cu130: '2.9.1+cu130' }
+
+function def(indexTag: string, computeCap: { min: number; max: number }): TorchIndexStackDef {
+  return {
+    indexTag,
+    accel: 'nvidia',
+    platforms: ['win32', 'linux'],
+    packages: { torch: TORCH[indexTag as keyof typeof TORCH] },
+    date: '2026-03-25',
+    computeCap
+  }
+}
+
+const CATALOG = [
+  def('cu126', { min: 5.0, max: 9.0 }),
+  def('cu128', { min: 7.5, max: 12.0 }),
+  def('cu130', { min: 7.5, max: 12.0 })
+]
+
+const PASCAL = 6.1
+const AMPERE = 8.6
+
+const standalone = { id: 'b1', sourceId: 'standalone' } as InstallationRecord
+const portable = { id: 'p1', sourceId: 'portable' } as InstallationRecord
 
 const realPlatform = process.platform
 function setPlatform(platform: NodeJS.Platform): void {
   Object.defineProperty(process, 'platform', { value: platform })
 }
 
-function gpus(...names: string[]): Map<string, string> {
-  return new Map(names.map((name) => [name.toLowerCase(), '31.0.15.6094']))
+function machine(opts: {
+  driver: string | null
+  caps: number[] | null
+  installed: keyof typeof TORCH
+}): void {
+  _setNvidiaDriverProbeForTest(async () => opts.driver)
+  _setComputeCapProbeForTest(async () => opts.caps)
+  vi.mocked(getTorchVersion).mockReturnValue(TORCH[opts.installed])
+  vi.mocked(getCachedTorchStacks).mockReturnValue(
+    Object.values(TORCH).map((torch) => ({ packages: { torch } }) as TorchStackEntry)
+  )
 }
 
 beforeEach(() => {
   setPlatform('win32')
+  _setRemoteDefsForTest(CATALOG)
 })
 
 afterEach(() => {
   setPlatform(realPlatform)
-  vi.clearAllMocks()
-  vi.mocked(getWindowsGpuDriverVersions).mockResolvedValue(new Map())
+  _setRemoteDefsForTest(null)
+  _setNvidiaDriverProbeForTest(undefined)
+  _setComputeCapProbeForTest(undefined)
+  vi.mocked(getTorchVersion).mockReturnValue(null)
+  vi.mocked(getCachedTorchStacks).mockReturnValue([])
 })
 
 describe('isNvidiaDriverTooOld', () => {
@@ -73,66 +134,86 @@ describe('isNvidiaDriverTooOld', () => {
   })
 })
 
-describe('driverHintFor', () => {
-  it.each(['NVIDIA GeForce RTX 3080', 'NVIDIA GeForce GTX 1660 SUPER', 'NVIDIA RTX A4000'])(
-    'tells %s to update the driver or switch to CUDA 12.8',
-    (name) => {
-      expect(driverHintFor([name], '580.88')).toBe(UPDATE_DRIVER('580.88'))
-    }
-  )
-
-  it.each(['NVIDIA GeForce GTX 1080', 'NVIDIA GeForce GTX 970', 'NVIDIA TITAN V'])(
-    'tells %s to switch to CUDA 12.6, without a driver update',
-    (name) => {
-      expect(driverHintFor([name], '580.88')).toBe(OLDER_PYTORCH)
-    }
-  )
-
-  it('asks for a driver update when one of several NVIDIA GPUs is RTX 20 or newer', () => {
-    expect(driverHintFor(['NVIDIA GeForce GTX 1080', 'NVIDIA GeForce RTX 2070'], '580.88')).toBe(
-      UPDATE_DRIVER('580.88')
-    )
-  })
-
-  it('asks for a driver update when no NVIDIA GPU name is known', () => {
-    expect(driverHintFor([], '580.88')).toBe(UPDATE_DRIVER('580.88'))
-    expect(driverHintFor(['Intel(R) UHD Graphics 770'], '580.88')).toBe(UPDATE_DRIVER('580.88'))
-  })
-
-  it('asks for 580.88 when the installed PyTorch has no known driver minimum', () => {
-    expect(driverHintFor([], undefined)).toBe(UPDATE_DRIVER('580.88'))
-  })
-})
-
 describe('nvidiaDriverTooOldHint', () => {
   it('adds no hint when the output is not the driver-too-old error', async () => {
-    expect(await nvidiaDriverTooOldHint('Traceback: something else', '2.9.1+cu130')).toBeNull()
-    expect(getWindowsGpuDriverVersions).not.toHaveBeenCalled()
+    machine({ driver: '512.15', caps: [AMPERE], installed: 'cu130' })
+    expect(await nvidiaDriverTooOldHint('Traceback: something else', standalone)).toBeNull()
   })
 
-  it("names the driver the installed PyTorch's CUDA series needs", async () => {
-    vi.mocked(getWindowsGpuDriverVersions).mockResolvedValue(gpus('NVIDIA GeForce RTX 4070'))
-    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, '2.9.1+cu130')).toBe(
-      UPDATE_DRIVER('580.88')
+  it('adds no hint for a portable build, whose Update tab cannot change PyTorch', async () => {
+    const driverProbe = vi.fn(async () => '512.15')
+    _setNvidiaDriverProbeForTest(driverProbe)
+    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, portable)).toBeNull()
+    expect(driverProbe).not.toHaveBeenCalled()
+  })
+
+  it('tells a GTX 1080 on CUDA 12.6 below 527.41 to update the driver, not to pick CUDA 12.6 again', async () => {
+    machine({ driver: '512.15', caps: [PASCAL], installed: 'cu126' })
+    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone)).toBe(
+      'errors.nvidiaDriverTooOldUpdate {"version":"527.41"}'
     )
-    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, '2.11.0+cu128')).toBe(
-      UPDATE_DRIVER('527.41')
+  })
+
+  it('gives a GTX 1080 on CUDA 13.0 below 527.41 generic advice, since no series runs on it at this driver', async () => {
+    machine({ driver: '512.15', caps: [PASCAL], installed: 'cu130' })
+    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone)).toBe(
+      'errors.nvidiaDriverTooOld'
     )
   })
 
-  it('falls back to 580.88 when the installed PyTorch is unknown', async () => {
-    vi.mocked(getWindowsGpuDriverVersions).mockResolvedValue(gpus('NVIDIA GeForce RTX 4070'))
-    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, null)).toBe(UPDATE_DRIVER('580.88'))
+  it('tells a GTX 1080 on Linux CUDA 13.0 to switch to CUDA 12.6, which its driver and GPU can run', async () => {
+    setPlatform('linux')
+    machine({ driver: '570.86.15', caps: [PASCAL], installed: 'cu130' })
+    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone)).toBe(
+      'errors.nvidiaDriverTooOldSwitch {"series":"CUDA 12.6 (cu126)"}'
+    )
   })
 
-  it('reads the GPU name from the Windows GPU list', async () => {
-    vi.mocked(getWindowsGpuDriverVersions).mockResolvedValue(gpus('NVIDIA GeForce GTX 1080 Ti'))
-    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, '2.9.1+cu130')).toBe(OLDER_PYTORCH)
+  it('gives generic advice on Linux when the GPU cannot be read', async () => {
+    setPlatform('linux')
+    machine({ driver: '570.86.15', caps: null, installed: 'cu130' })
+    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone)).toBe(
+      'errors.nvidiaDriverTooOld'
+    )
   })
 
-  it('asks for a driver update when the GPU list is empty', async () => {
-    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, '2.9.1+cu130')).toBe(
-      UPDATE_DRIVER('580.88')
+  it('gives generic advice when the driver cannot be read', async () => {
+    machine({ driver: null, caps: [AMPERE], installed: 'cu130' })
+    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone)).toBe(
+      'errors.nvidiaDriverTooOld'
+    )
+  })
+
+  it('gives generic advice when the installed PyTorch is unknown', async () => {
+    machine({ driver: '566.36', caps: [AMPERE], installed: 'cu130' })
+    vi.mocked(getTorchVersion).mockReturnValue(null)
+    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone)).toBe(
+      'errors.nvidiaDriverTooOld'
+    )
+  })
+
+  it('tells an RTX on CUDA 12.8 below 527.41 to update the driver, not to pick CUDA 12.8 again', async () => {
+    machine({ driver: '512.15', caps: [AMPERE], installed: 'cu128' })
+    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone)).toBe(
+      'errors.nvidiaDriverTooOldUpdate {"version":"527.41"}'
+    )
+  })
+
+  it('tells an RTX on CUDA 13.0 at 566 to update to 580.88 or switch to the newest CUDA 12 series', async () => {
+    machine({ driver: '566.36', caps: [AMPERE], installed: 'cu130' })
+    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone)).toBe(
+      'errors.nvidiaDriverTooOldUpdateOrSwitch {"version":"580.88","series":"CUDA 12.8 (cu128)"}'
+    )
+  })
+
+  it('names only series the Update tab offers this build', async () => {
+    machine({ driver: '566.36', caps: [AMPERE], installed: 'cu130' })
+    vi.mocked(getCachedTorchStacks).mockReturnValue([
+      { packages: { torch: TORCH.cu130 } } as TorchStackEntry,
+      { packages: { torch: TORCH.cu126 } } as TorchStackEntry
+    ])
+    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone)).toBe(
+      'errors.nvidiaDriverTooOldUpdateOrSwitch {"version":"580.88","series":"CUDA 12.6 (cu126)"}'
     )
   })
 })
