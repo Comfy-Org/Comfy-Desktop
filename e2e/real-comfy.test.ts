@@ -21,7 +21,8 @@ import {
   pickFromSetupDropdown,
   pickFromSetupDropdownByText,
   WHERE_IT_IS_DROPDOWN,
-  setupDropdownValue
+  setupDropdownValue,
+  showBuildsPage
 } from './support/chooserHelpers'
 import {
   armLaunchReadyHold,
@@ -2389,6 +2390,7 @@ test('dashboard kebab "Copy Installation" creates a real ~500MB copy @sec-copy @
   ).toBeLessThanOrEqual(1)
 
   await closeTitlePopupIfOpen(ctx.app)
+  await showBuildsPage(ctx.panel)
 })
 
 test('Manage drawer "Untrack" removes the install from the registry without touching disk @sec-copy @real-comfy', async () => {
