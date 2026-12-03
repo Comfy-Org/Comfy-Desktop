@@ -436,6 +436,20 @@ describe('opening a catalog workflow', () => {
     expect(window.localStorage.getItem('comfy.desktop.workflows.lastRunWhere')).toBe('local')
   })
 
+  it('remembers the place when the launch opens after the dialog was closed', async () => {
+    window.localStorage.removeItem('comfy.desktop.workflows.lastRunWhere')
+    let answerLaunch: (result: { opened: boolean }) => void = () => {}
+    launchCatalogWorkflow.mockReturnValueOnce(new Promise((resolve) => (answerLaunch = resolve)))
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    dialog.unmount()
+    answerLaunch({ opened: true })
+    await flushPromises()
+
+    expect(window.localStorage.getItem('comfy.desktop.workflows.lastRunWhere')).toBe('local')
+  })
+
   it('does not remember the place when the launch fails', async () => {
     window.localStorage.removeItem('comfy.desktop.workflows.lastRunWhere')
     launchCatalogWorkflow.mockResolvedValueOnce({

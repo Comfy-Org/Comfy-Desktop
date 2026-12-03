@@ -79,7 +79,7 @@ const pending = ref(false)
 const error = ref('')
 const aboutOpen = ref(false)
 const needsOpen = ref(false)
-const lastRunWhere = useLocalStorage<string>(LAST_RUN_WHERE_KEY, '', { flush: 'sync' })
+const lastRunWhere = useLocalStorage<string>(LAST_RUN_WHERE_KEY, '')
 
 const tabs = computed(() => [
   { value: 'result' as const, label: t('workflowLaunch.result'), testId: 'workflow-tab-result' },
@@ -291,7 +291,7 @@ async function launch(choice: TargetChoice): Promise<void> {
       { downloadMissing: choice.state === 'missing' }
     )
     if (result.opened) {
-      lastRunWhere.value = choice.where
+      window.localStorage.setItem(LAST_RUN_WHERE_KEY, choice.where)
       emit('close')
     } else {
       error.value = result.error || t('workflowLaunch.openFailed')
