@@ -123,6 +123,18 @@ describe('isNvidiaDriverTooOld', () => {
     ).toBe(false)
   })
 
+  it("does not match torch's CUDA warning when a different error stopped ComfyUI", () => {
+    expect(
+      isNvidiaDriverTooOld(
+        [
+          'C:\\ComfyUI\\torch\\cuda\\__init__.py:182: UserWarning: CUDA initialization: The NVIDIA driver on your system is too old (found version 12040).',
+          'Traceback (most recent call last):',
+          "ModuleNotFoundError: No module named 'comfy_extras'"
+        ].join('\n')
+      )
+    ).toBe(false)
+  })
+
   it('does not match other startup failures or missing output', () => {
     expect(isNvidiaDriverTooOld('RuntimeError: CUDA error: out of memory')).toBe(false)
     expect(isNvidiaDriverTooOld(undefined)).toBe(false)
@@ -209,6 +221,26 @@ describe('nvidiaDriverTooOldHint', () => {
     ])
     expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone)).toBe(
       'errors.nvidiaDriverTooOldUpdateOrSwitch {"version":"580.88","series":"CUDA 12.6 (cu126)"}'
+    )
+  })
+
+  it('skips an offered series whose own entry has no GPU range in the catalog', async () => {
+    machine({ driver: '566.36', caps: [AMPERE], installed: 'cu130' })
+    vi.mocked(getCachedTorchStacks).mockReturnValue([
+      { packages: { torch: TORCH.cu130 } } as TorchStackEntry,
+      { packages: { torch: '2.12.0+cu128' } } as TorchStackEntry,
+      { packages: { torch: TORCH.cu126 } } as TorchStackEntry
+    ])
+    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone)).toBe(
+      'errors.nvidiaDriverTooOldUpdateOrSwitch {"version":"580.88","series":"CUDA 12.6 (cu126)"}'
+    )
+  })
+
+  it('still offers the driver update for CUDA 13.0 when only the built-in catalog is loaded', async () => {
+    machine({ driver: '566.36', caps: [AMPERE], installed: 'cu130' })
+    _setRemoteDefsForTest(null)
+    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone)).toBe(
+      'errors.nvidiaDriverTooOldUpdateOrSwitch {"version":"580.88","series":"CUDA 12.8 (cu128)"}'
     )
   })
 

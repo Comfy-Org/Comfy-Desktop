@@ -1,3 +1,4 @@
+import { findExceptionLine } from '../../../shared/errorEvent'
 import type { InstallationRecord } from '../../installations'
 import { t } from '../../lib/i18n'
 import { getTorchVersion } from './envPaths'
@@ -5,7 +6,8 @@ import {
   nvidiaDriverMismatch,
   refreshComputeCaps,
   refreshNvidiaDriver,
-  seriesFitsDetectedGpu,
+  seriesMayFitDetectedGpu,
+  torchFitsDetectedGpu,
   torchSeriesInfo
 } from './torchIndexManifest'
 import { getCachedTorchStacks } from './torchStackCatalog'
@@ -15,7 +17,7 @@ import { torchSeriesBase } from './torchSeriesLabel'
 const DRIVER_TOO_OLD = /The NVIDIA driver on your system is too old/
 
 export function isNvidiaDriverTooOld(output: string | undefined): boolean {
-  return DRIVER_TOO_OLD.test(output ?? '')
+  return DRIVER_TOO_OLD.test(findExceptionLine(output ?? '') ?? '')
 }
 
 function fitsDetectedDriver(seriesId: string): boolean {
@@ -40,7 +42,7 @@ function runnableSeriesLabel(
       return (
         !isDevVersion(torch) &&
         series !== installedSeries &&
-        seriesFitsDetectedGpu(series) &&
+        torchFitsDetectedGpu(torch) &&
         fitsDetectedDriver(series)
       )
     })
@@ -58,7 +60,7 @@ export async function nvidiaDriverTooOldHint(
   const mismatch = nvidiaDriverMismatch(torchSeriesInfo(installedSeries))
   if (!mismatch) return t('errors.nvidiaDriverTooOld')
   const series = runnableSeriesLabel(installation, installedSeries)
-  const update = seriesFitsDetectedGpu(installedSeries)
+  const update = seriesMayFitDetectedGpu(installedSeries)
   if (update && series) {
     return t('errors.nvidiaDriverTooOldUpdateOrSwitch', { version: mismatch.required, series })
   }

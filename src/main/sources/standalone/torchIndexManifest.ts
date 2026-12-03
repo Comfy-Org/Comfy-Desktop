@@ -423,15 +423,21 @@ function capMismatch(
   return { min, max, detected: [..._computeCaps] }
 }
 
-export function seriesFitsDetectedGpu(seriesId: string): boolean {
-  if (_computeCaps == null || _computeCaps.length === 0) return false
-  return activeDefs().some(
-    (def) =>
-      def.indexTag === seriesId &&
-      def.platforms.includes(process.platform) &&
-      !!def.computeCap &&
-      !capMismatch(def)
+function gpuRangedDefs(match: (def: TorchIndexStackDef) => boolean): TorchIndexStackDef[] {
+  return activeDefs().filter(
+    (def) => match(def) && def.platforms.includes(process.platform) && !!def.computeCap
   )
+}
+
+export function seriesMayFitDetectedGpu(seriesId: string): boolean {
+  if (_computeCaps == null || _computeCaps.length === 0) return false
+  const defs = gpuRangedDefs((def) => def.indexTag === seriesId)
+  return defs.length === 0 || defs.some((def) => !capMismatch(def))
+}
+
+export function torchFitsDetectedGpu(torch: string): boolean {
+  if (_computeCaps == null || _computeCaps.length === 0) return false
+  return gpuRangedDefs((def) => def.packages.torch === torch).some((def) => !capMismatch(def))
 }
 
 function stackIdForDef(def: TorchIndexStackDef): string {
