@@ -7,6 +7,7 @@ import { ComfyModel, ComfyTemplate } from '../icons/comfyIcons'
 import { TEMPLATES, thumb, type Template } from '../../mock'
 import { PICTURES } from './panels/panelData'
 import { can } from '../../milestones'
+import { catalogName } from '../shell/sidebarSections'
 
 const emit = defineEmits<{
   node: [kind: NodeKind, model?: string]
@@ -56,7 +57,7 @@ const input = ref<HTMLInputElement>()
 
 const matches = (text: string, q: string): boolean => text.toLowerCase().includes(q)
 
-const templatesTitle = computed(() => (can.value.library ? 'Workflow templates' : 'Templates'))
+const templatesTitle = computed(() => (can.value.library ? catalogName.value : 'Templates'))
 const sections = computed<Section[]>(() => {
   const q = query.value.trim().toLowerCase()
   if (!q)

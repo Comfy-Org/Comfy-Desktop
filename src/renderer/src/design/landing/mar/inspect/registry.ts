@@ -1,6 +1,7 @@
 import type { EdgeCase } from '../edge/edgeStore'
 import type { CantRun } from '../templateModal/templateData'
 import type { HomeSectionId } from '../home/homeSections'
+import { CATALOG_NAME, OWN_WORKFLOWS_NAME } from '../shell/catalogNames'
 
 export type CaseRef =
   | { kind: 'edge'; id: Exclude<EdgeCase, 'off'>; recents?: boolean }
@@ -82,6 +83,7 @@ export const PARTS: readonly InspectPart[] = [
   {
     id: 'home-workflows',
     label: 'Workflows row',
+    libraryLabel: `${CATALOG_NAME} row`,
     target: '[data-home-section="workflows"]',
     design: ['homeWfRow', 'homeUser', 'exploreRows', 'homeArcMix'],
     state: ['connection'],
@@ -106,7 +108,6 @@ export const PARTS: readonly InspectPart[] = [
   {
     id: 'template-card',
     label: 'Template card',
-    libraryLabel: 'Workflow template card',
     target: '.mar-rt, [data-home-section] .mar-strip-slide:not(.mar-strip-add)',
     design: ['graphHover', 'tplDetails'],
     state: ['downloadScenario', 'wfCase', 'connection'],
@@ -115,7 +116,6 @@ export const PARTS: readonly InspectPart[] = [
   {
     id: 'template-details',
     label: 'Template details',
-    libraryLabel: 'Workflow template details',
     target: '[role="dialog"] aside.mad-side:not([aria-label="Asset details"])',
     design: ['tplDetails', 'tplM3Look', 'tplFeed', 'dlFooter'],
     state: ['downloadScenario', 'wfCase', 'connection', 'account', 'credits'],
@@ -138,7 +138,6 @@ export const PARTS: readonly InspectPart[] = [
   {
     id: 'canvas-templates',
     label: 'Templates dialog',
-    libraryLabel: 'Workflow templates dialog',
     target: `${inspectTarget('canvas-templates')} .rp-dialog`,
     design: ['newTabOpens', 'comfyTpl', 'comfyTplLook'],
     state: ['downloadScenario'],
@@ -147,7 +146,7 @@ export const PARTS: readonly InspectPart[] = [
   {
     id: 'explore-page',
     label: 'Explore page',
-    libraryLabel: 'Workflows and Apps page',
+    libraryLabel: `${CATALOG_NAME} and Apps page`,
     target: inspectTarget('explore'),
     state: ['pageState', 'downloadScenario'],
     cases: [EVERY_CANT_RUN]
@@ -155,15 +154,14 @@ export const PARTS: readonly InspectPart[] = [
   {
     id: 'explore-toolbar',
     label: 'Explore toolbar',
-    libraryLabel: 'Workflows and Apps toolbar',
+    libraryLabel: `${CATALOG_NAME} and Apps toolbar`,
     target: `${inspectTarget('explore')} .mar-page-bar`,
     design: ['tplNav'],
     state: ['connection']
   },
   {
     id: 'workflows-page',
-    label: 'Workflows page',
-    libraryLabel: 'My workflows page',
+    label: `${OWN_WORKFLOWS_NAME} page`,
     target: inspectTarget('workflows'),
     design: ['cover', 'tplNav'],
     state: ['pageState'],

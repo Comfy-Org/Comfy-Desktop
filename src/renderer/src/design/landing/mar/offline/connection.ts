@@ -16,6 +16,8 @@ export const CLOUD_HOST = 'cloud.comfy.org'
 export const OFFLINE_COPY = {
   homeApps: "Apps couldn't be loaded. Check your connection and try again.",
   homeWorkflows: "Example workflows couldn't be loaded. Check your connection and try again.",
+  homeCatalog: (name: string): string =>
+    `${name} couldn't be loaded. Check your connection and try again.`,
   retry: 'Try again',
   appsTitle: "Apps didn't load",
   appsBody: 'Check your internet connection, then try again.',

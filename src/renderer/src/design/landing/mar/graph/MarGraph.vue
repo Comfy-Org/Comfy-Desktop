@@ -71,6 +71,7 @@ import ShortcutsPanel from './panels/ShortcutsPanel.vue'
 import TemplatesDialog from './panels/TemplatesDialog.vue'
 import ModelsBanner from './ModelsBanner.vue'
 import { can } from '../../milestones'
+import { catalogName } from '../shell/sidebarSections'
 import {
   cancel as cancelDownload,
   downloadFor,
@@ -1622,7 +1623,7 @@ const RAIL: {
 ]
 const tip = (label: string, keys?: string): string => (keys ? `${label} (${keys})` : label)
 const railLabel = (r: (typeof RAIL)[number]): string =>
-  r.id === 'templates' && can.value.library ? 'Workflow templates' : r.label
+  r.id === 'templates' && can.value.library ? catalogName.value : r.label
 /** Out of the graph, back to the app's Home: the Comfy logo, as at the
  *  top of ComfyUI's sidebar. */
 function goHome(): void {

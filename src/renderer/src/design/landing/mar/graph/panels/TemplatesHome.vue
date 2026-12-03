@@ -17,6 +17,7 @@ import {
   useHubFilters
 } from '../../explore/hubBrowse'
 import { can } from '../../../milestones'
+import { catalogNoun } from '../../shell/sidebarSections'
 
 const emit = defineEmits<{ pick: [t: Template] }>()
 
@@ -69,7 +70,7 @@ function open(id: string): void {
         <MarSearchField
           v-model="query"
           shortcut
-          :placeholder="can.library ? 'Search workflows' : 'Search templates'"
+          :placeholder="can.library ? `Search ${catalogNoun}` : 'Search templates'"
         />
         <AssetLayoutMenu
           v-model:view="view"

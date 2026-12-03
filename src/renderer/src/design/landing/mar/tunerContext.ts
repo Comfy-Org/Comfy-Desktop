@@ -69,7 +69,7 @@ import { comfyTplLook } from './graph/comfyTplLook'
 import { comfyTpl } from './graph/comfyTpl'
 import { comfyTemplates } from './graph/graphOpen'
 import { tplM3Look } from './templateModal/tplM3Look'
-import { sidebarSections } from './shell/sidebarSections'
+import { catalogName, ownWorkflowsName, sidebarSections } from './shell/sidebarSections'
 import { tplNav } from './shell/tplNav'
 import { appAssetDetailOnScreen, assetDetailLook } from './assets/assetDetailLook'
 
@@ -305,14 +305,14 @@ const PAGE_NAMES: Record<string, string> = {
   logs: 'Logs',
   keys: 'API keys'
 }
-const LIBRARY_PAGE_NAMES: Record<string, string> = {
-  workflows: 'My workflows',
+const libraryPageNames = (): Record<string, string> => ({
+  workflows: ownWorkflowsName.value,
   assets: 'My assets',
   environments: 'My builds',
   instances: 'My builds',
-  'hub-workflows': 'Workflows',
+  'hub-workflows': catalogName.value,
   'hub-apps': 'Apps'
-}
+})
 const PREFIXES: [string, string][] = [
   ['project:', 'Project'],
   ['space:', 'Space'],
@@ -329,7 +329,7 @@ export const pageName = computed(() => {
   const p = proto.page
   if (firstRunPage.value) return 'Home · first run'
   const named =
-    (can.value.library ? LIBRARY_PAGE_NAMES[p] : undefined) ??
+    (can.value.library ? libraryPageNames()[p] : undefined) ??
     PAGE_NAMES[p] ??
     PREFIXES.find(([k]) => p.startsWith(k))?.[1]
   if (named) return named
