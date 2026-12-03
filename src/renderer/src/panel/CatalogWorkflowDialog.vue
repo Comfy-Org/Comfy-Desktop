@@ -202,27 +202,46 @@ const needsSummary = computed(() => {
   return models.value.length > 0 ? null : t('workflowLaunch.needs.none')
 })
 
-const needsState = computed<'installed' | 'downloads' | 'cloud' | null>(() => {
+type FilesState = 'installed' | 'downloads' | 'cloud'
+
+function filesState(lacked: readonly unknown[] | undefined): FilesState | null {
   const choice = selected.value
-  if (!choice || models.value.length === 0) return null
+  if (!choice) return null
   if (choice.where === 'cloud') return 'cloud'
   if (choice.state !== 'missing' && choice.state !== 'ready') return null
-  return choice.missing.length > 0 ? 'downloads' : 'installed'
-})
+  return lacked && lacked.length > 0 ? 'downloads' : 'installed'
+}
 
-const needsStateLine = computed(() => {
-  if (models.value.length === 0) return null
-  const state = needsState.value
-  const bytes = knownBytes(
-    state === 'downloads' && selected.value ? selected.value.missing : models.value
-  )
+function filesStateLine(
+  state: FilesState | null,
+  files: readonly { sizeBytes: number | null }[],
+  lacked: readonly { sizeBytes: number | null }[]
+): string {
+  const bytes = knownBytes(state === 'downloads' ? lacked : files)
   return [
     state ? t(`workflowLaunch.needs.state.${state}`) : null,
     state === 'cloud' || bytes === null ? null : formatBytes(bytes)
   ]
     .filter((part) => part !== null)
     .join(' · ')
-})
+}
+
+const needsState = computed(() =>
+  models.value.length > 0 ? filesState(selected.value?.missing) : null
+)
+const needsStateLine = computed(() =>
+  models.value.length > 0
+    ? filesStateLine(needsState.value, models.value, selected.value?.missing ?? [])
+    : null
+)
+const inputsState = computed(() =>
+  inputs.value.length > 0 ? filesState(selected.value?.missingInputs) : null
+)
+const inputsStateLine = computed(() =>
+  inputs.value.length > 0
+    ? filesStateLine(inputsState.value, inputs.value, selected.value?.missingInputs ?? [])
+    : null
+)
 
 function modelMissing(wanted: CatalogWorkflowModel): boolean {
   const key = modelKey(wanted)
@@ -820,6 +839,14 @@ onMounted(loadBuildDetails)
               <Badge variant="badge" severity="secondary" class="tabular-nums">
                 {{ inputCount }}
               </Badge>
+              <span
+                v-if="inputsStateLine"
+                class="ml-auto truncate text-xs"
+                :class="inputsState === 'installed' ? 'text-success' : 'text-muted-foreground'"
+                data-testid="workflow-inputs-state"
+              >
+                {{ inputsStateLine }}
+              </span>
             </div>
             <ul class="m-0 mt-2.5 flex list-none flex-wrap gap-2 p-0">
               <li v-for="chip in inputChips" :key="chip.mediaType" class="flex">

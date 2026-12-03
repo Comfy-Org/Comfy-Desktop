@@ -719,6 +719,23 @@ describe('the workflow page', () => {
     expect(dialog.get('[data-testid="workflow-needs-summary"]').text()).toBe('No models needed')
     expect(dialog.find('[data-testid="workflow-needs-state"]').exists()).toBe(false)
   })
+  it('says whether the example input files are downloaded, apart from the models', async () => {
+    catalogWorkflowNeeds.mockResolvedValue({
+      ...MATERIAL_NEEDS,
+      missingInputsByBuild: { lab: ['texture_fur.png'], sandbox: [], old: [] }
+    })
+    const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
+    await pickTarget(dialog, 'local:lab')
+
+    const state = () => dialog.get('[data-testid="workflow-inputs-state"]')
+    expect(state().text()).toBe('Needs download · 1 MB')
+    expect(dialog.get('[data-testid="workflow-needs-state"]').text()).toBe('Downloaded · 34.0 GB')
+
+    await pickTarget(dialog, 'local:sandbox')
+
+    expect(state().text()).toBe('Downloaded · 2 MB')
+    expect(state().classes()).toContain('text-success')
+  })
   it('names the kinds of input a workflow takes, one chip per kind with its count', async () => {
     catalogWorkflowNeeds.mockResolvedValue({
       ...MATERIAL_NEEDS,
