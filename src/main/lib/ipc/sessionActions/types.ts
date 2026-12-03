@@ -2,7 +2,7 @@ import type { InstallationRecord } from '../shared'
 import type { BlockingSession } from '../../../../types/ipc'
 
 export interface ActionContext {
-  event: Electron.IpcMainInvokeEvent
+  event: Pick<Electron.IpcMainInvokeEvent, 'sender'>
   installationId: string
   sessionId?: string
   inst: InstallationRecord

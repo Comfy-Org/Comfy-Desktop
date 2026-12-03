@@ -14,6 +14,8 @@ import { normalizeSha256 } from '../../comfybuilder/integrity'
 import { PLATFORM_SETTINGS_PATHS, PLATFORM_WEB_BASE_URL } from '../../devplatform/config'
 import type { PlatformSettingsPage } from '../../devplatform/config'
 import { productLink } from '../../../shared/productLink'
+import * as mainTelemetry from '../telemetry'
+import { deployFailureReasonOf } from '../../../shared/deployFailureReason'
 import {
   getBuilderClient,
   getCloudSession,
@@ -55,7 +57,8 @@ import type { InstallationRecord } from '../../installations'
 import type {
   DeployHandoffResult,
   InstallBuildRequest,
-  InstallBuildResult
+  InstallBuildResult,
+  PromoteLocalInstanceResult
 } from '../../../types/ipc'
 import {
   isPersonalWorkspace,
@@ -83,11 +86,6 @@ const SIGNED_OUT: AuthStatus = { signedIn: false }
 
 const COMFYBUILDER_SOURCE_ID = 'comfybuilder'
 const COMFYBUILDER_SOURCE_LABEL = 'ComfyBuilder'
-
-export interface PromoteLocalInstanceResult {
-  ok: boolean
-  message?: string
-}
 
 function isPromotableLocalInstallation(inst: InstallationRecord): boolean {
   return (
@@ -202,6 +200,12 @@ export async function signOutOfCloud(host: ComfyWindowEntry | undefined): Promis
   return SIGNED_OUT
 }
 
+function customNodeCount(snapshot: unknown): number {
+  if (!snapshot || typeof snapshot !== 'object') return 0
+  const nodes = (snapshot as { customNodes?: unknown }).customNodes
+  return Array.isArray(nodes) ? nodes.length : 0
+}
+
 export function registerDevPlatformHandlers(): void {
   const session = getCloudSession()
 
@@ -310,24 +314,29 @@ export function registerDevPlatformHandlers(): void {
     DEVPLATFORM_CHANNELS.prepareDeployHandoff,
     async (event, installationId: unknown): Promise<DeployHandoffResult> => {
       if (!isPanelSender(event.sender) || event.senderFrame !== event.sender.mainFrame) {
-        return { ok: false, message: 'Not allowed.' }
+        return { ok: false, message: 'Not allowed.', reason: 'not_allowed' }
       }
-      if (typeof installationId !== 'string') return { ok: false, message: 'Instance not found.' }
+      if (typeof installationId !== 'string')
+        return { ok: false, message: 'Instance not found.', reason: 'not_allowed' }
       if (promoting.has(installationId) || _operationAborts.has(installationId)) {
-        return { ok: false, message: i18n.t('chooser.busyActionGatedReason') }
+        return { ok: false, message: i18n.t('chooser.busyActionGatedReason'), reason: 'busy' }
       }
       const captureSlot = new AbortController()
       _operationAborts.set(installationId, captureSlot)
       try {
         const inst = await installations.get(installationId)
-        if (!inst) return { ok: false, message: 'Instance not found.' }
+        if (!inst) return { ok: false, message: 'Instance not found.', reason: 'instance_changed' }
         if (!isPromotableLocalInstallation(inst)) {
-          return { ok: false, message: 'This instance cannot be promoted to a workspace.' }
+          return {
+            ok: false,
+            message: 'This instance cannot be promoted to a workspace.',
+            reason: 'not_promotable'
+          }
         }
         const status = session.status()
-        if (!status.signedIn) return { ok: false, message: 'Not signed in.' }
+        if (!status.signedIn) return { ok: false, message: 'Not signed in.', reason: 'auth' }
         const workspaceId = await destinationWorkspaceId(inst, status)
-        if (!workspaceId) return { ok: false, message: 'No active workspace.' }
+        if (!workspaceId) return { ok: false, message: 'No active workspace.', reason: 'workspace' }
         const workspace = (await session.listWorkspaces()).find(({ id }) => id === workspaceId)
         const filename = await saveSnapshot(inst.installPath, inst, 'manual')
         const snapshotCount = await getSnapshotCount(inst.installPath)
@@ -339,7 +348,11 @@ export function registerDevPlatformHandlers(): void {
         }
       } catch (err) {
         console.warn('[dev-platform] Could not prepare the agent hand-off:', (err as Error)?.name)
-        return { ok: false, message: (err as Error)?.message || String(err) }
+        return {
+          ok: false,
+          message: (err as Error)?.message || String(err),
+          reason: deployFailureReasonOf(err)
+        }
       } finally {
         if (_operationAborts.get(installationId) === captureSlot) {
           _operationAborts.delete(installationId)
@@ -352,32 +365,44 @@ export function registerDevPlatformHandlers(): void {
     DEVPLATFORM_CHANNELS.promoteLocalInstance,
     async (_event, installationId: string): Promise<PromoteLocalInstanceResult> => {
       if (promoting.has(installationId)) {
-        return { ok: false, message: 'Promotion is already in progress.' }
+        return { ok: false, message: 'Promotion is already in progress.', reason: 'busy' }
       }
       if (_operationAborts.has(installationId)) {
-        return { ok: false, message: i18n.t('chooser.busyActionGatedReason') }
+        return { ok: false, message: i18n.t('chooser.busyActionGatedReason'), reason: 'busy' }
       }
       promoting.add(installationId)
       const captureSlot = new AbortController()
       _operationAborts.set(installationId, captureSlot)
       try {
         const inst = await installations.get(installationId)
-        if (!inst) return { ok: false, message: 'Instance not found.' }
+        if (!inst) return { ok: false, message: 'Instance not found.', reason: 'instance_changed' }
         if (!isPromotableLocalInstallation(inst)) {
-          return { ok: false, message: 'This instance cannot be promoted to a workspace.' }
+          return {
+            ok: false,
+            message: 'This instance cannot be promoted to a workspace.',
+            reason: 'not_promotable'
+          }
         }
         const status = session.status()
-        if (!status.signedIn) return { ok: false, message: 'Not signed in.' }
+        if (!status.signedIn) return { ok: false, message: 'Not signed in.', reason: 'auth' }
         const subject = session.currentSubject()
         const workspaceId = await destinationWorkspaceId(inst, status)
-        if (!workspaceId) return { ok: false, message: 'No active workspace.' }
+        if (!workspaceId) return { ok: false, message: 'No active workspace.', reason: 'workspace' }
         if (status.workspaceId !== workspaceId) {
           if (session.currentSubject() !== subject) {
-            return { ok: false, message: 'Could not activate the instance workspace.' }
+            return {
+              ok: false,
+              message: 'Could not activate the instance workspace.',
+              reason: 'workspace'
+            }
           }
           const { reached } = await switchAndAnnounce(workspaceId, 'chosen')
           if (!reached) {
-            return { ok: false, message: 'Could not activate the instance workspace.' }
+            return {
+              ok: false,
+              message: 'Could not activate the instance workspace.',
+              reason: 'workspace'
+            }
           }
           getViewWorkspaceGrants().allowDesktop(workspaceId)
         }
@@ -401,15 +426,28 @@ export function registerDevPlatformHandlers(): void {
           !isPromotableLocalInstallation(current) ||
           current.workspaceId !== inst.workspaceId
         ) {
-          return { ok: false, message: 'The instance changed. Try again.' }
+          return {
+            ok: false,
+            message: 'The instance changed. Try again.',
+            reason: 'instance_changed'
+          }
         }
         if (session.status().workspaceId !== workspaceId || session.currentSubject() !== subject) {
-          return { ok: false, message: 'The active workspace changed. Try again.' }
+          return {
+            ok: false,
+            message: 'The active workspace changed. Try again.',
+            reason: 'workspace'
+          }
         }
         const envelope = buildUploadEnvelope(inst.name, [{ filename, snapshot }], modelList)
         const draft = await getBuilderClient().createBuildDraft(envelope)
         if (draft.workspaceId !== workspaceId) {
-          throw new Error('Comfy Developer Platform created the draft in a different workspace.')
+          console.warn('[dev-platform] Builder created the draft in a different workspace')
+          return {
+            ok: false,
+            message: 'Comfy Developer Platform created the draft in a different workspace.',
+            reason: 'workspace'
+          }
         }
         const latest = await installations.get(installationId)
         if (
@@ -417,10 +455,18 @@ export function registerDevPlatformHandlers(): void {
           !isPromotableLocalInstallation(latest) ||
           latest.workspaceId !== inst.workspaceId
         ) {
-          return { ok: false, message: 'The instance changed. Try again.' }
+          return {
+            ok: false,
+            message: 'The instance changed. Try again.',
+            reason: 'instance_changed'
+          }
         }
         if (session.status().workspaceId !== workspaceId || session.currentSubject() !== subject) {
-          return { ok: false, message: 'The active workspace changed. Try again.' }
+          return {
+            ok: false,
+            message: 'The active workspace changed. Try again.',
+            reason: 'workspace'
+          }
         }
         const url = new URL(
           `/profile/builds/${encodeURIComponent(draft.buildId)}/draft`,
@@ -428,10 +474,20 @@ export function registerDevPlatformHandlers(): void {
         )
         url.searchParams.set('workspace', workspaceId)
         await openExternalUrl(productLink(url.toString(), 'promote_to_workspace'))
+        mainTelemetry.emit('comfy.desktop.deploy_to_cloud.draft_created', {
+          distribution_id: draft.buildId,
+          custom_node_count: customNodeCount(snapshot),
+          model_count: modelList.models.length,
+          models_truncated: modelList.truncated
+        })
         return { ok: true }
       } catch (err) {
         console.warn('[dev-platform] Failed to promote local instance:', err)
-        return { ok: false, message: (err as Error)?.message || String(err) }
+        return {
+          ok: false,
+          message: (err as Error)?.message || String(err),
+          reason: deployFailureReasonOf(err)
+        }
       } finally {
         promoting.delete(installationId)
         if (_operationAborts.get(installationId) === captureSlot) {

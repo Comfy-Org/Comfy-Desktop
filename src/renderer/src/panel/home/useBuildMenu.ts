@@ -7,7 +7,8 @@ import { buildProgressOf, launchFailed, useBuildProgress } from '../../composabl
 import { useCanPromoteToWorkspace } from '../../composables/useCanPromoteToWorkspace'
 import {
   isPromotingToWorkspace,
-  useInstallContextMenu
+  useInstallContextMenu,
+  type InstallActionOptions
 } from '../../composables/useInstallContextMenu'
 import { useModal } from '../../composables/useModal'
 import { useQuickUpdate } from '../../composables/useQuickUpdate'
@@ -249,7 +250,7 @@ export function useBuildMenu(
     await window.api.stopComfyUI(inst.id)
   }
 
-  async function run(id: string, opts: { confirmed?: boolean } = {}): Promise<void> {
+  async function run(id: string, opts: InstallActionOptions = {}): Promise<void> {
     const inst = build()
     switch (id) {
       case 'launch':

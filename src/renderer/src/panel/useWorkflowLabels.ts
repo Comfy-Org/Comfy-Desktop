@@ -28,9 +28,6 @@ export function useWorkflowLabels() {
 
   function pill(shown: WorkflowPill): string {
     if (shown.kind === 'makes') return t(`workflows.makes.${shown.makes}`)
-    if (shown.kind === 'local') return t('workflows.pills.local')
-    if (shown.kind === 'credits') return t('workflows.pills.credits')
-    if (shown.kind === 'size') return formatBytes(shown.bytes)
     return shown.model
   }
 

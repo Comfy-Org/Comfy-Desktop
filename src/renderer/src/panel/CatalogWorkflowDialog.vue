@@ -21,6 +21,7 @@ import Spinner from '@comfyorg/design-system/spinner/Spinner'
 import MenuItem from '@comfyorg/design-system/menu/MenuItem'
 import MenuRadioItem from '@comfyorg/design-system/menu/MenuRadioItem'
 import Skeleton from '@comfyorg/design-system/skeleton/Skeleton'
+import ComfyCLogo from '../components/icons/ComfyCLogo.vue'
 import DesktopDialogSurface from '../components/ui/DesktopDialogSurface.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import Tooltip from '../components/ui/Tooltip.vue'
@@ -59,6 +60,7 @@ type Zoom = 'fit' | number
 const ZOOM_OPTIONS: readonly Zoom[] = ['fit', 50, 100, 200]
 const CAPTION = 'm-0 text-[11px]/4 font-medium tracking-[0.08em] text-subtle-foreground uppercase'
 const BOX = 'rounded-[10px] bg-card'
+const COMFY_AUTHOR = /^comfy(ui| org)?$/i
 
 const props = defineProps<{
   workflow: CatalogWorkflow
@@ -102,6 +104,7 @@ const tabs = computed(() => [
   { value: 'graph' as const, label: t('workflowLaunch.graph'), testId: 'workflow-tab-graph' }
 ])
 
+const authorIsComfy = computed(() => COMFY_AUTHOR.test(props.workflow.author?.trim() ?? ''))
 const media = computed(() => props.workflow.media[0] ?? null)
 const fallbackMedia = computed(() =>
   props.workflow.thumbnailUrl
@@ -291,9 +294,25 @@ const note = computed(() => {
   return ''
 })
 
+let needsRequest = 0
+let versionsRequest = 0
+
 async function loadNeeds(): Promise<void> {
+  const request = ++needsRequest
   needs.value = undefined
-  needs.value = await window.api.catalogWorkflowNeeds(props.workflow.id).catch(() => null)
+  const loaded = await window.api.catalogWorkflowNeeds(props.workflow.id).catch(() => null)
+  if (request === needsRequest) needs.value = loaded
+}
+
+async function loadVersions(): Promise<void> {
+  const request = ++versionsRequest
+  const loaded = await window.api.catalogLocalBuildVersions().catch(() => ({}))
+  if (request === versionsRequest) versions.value = loaded
+}
+
+function loadBuildDetails(): void {
+  void loadNeeds()
+  void loadVersions()
 }
 
 async function launch(
@@ -456,6 +475,7 @@ watch(
   () => {
     pickedKey.value = null
     error.value = ''
+    loadBuildDetails()
   }
 )
 
@@ -512,10 +532,7 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
   else action.value.run()
 })
 
-onMounted(async () => {
-  void loadNeeds()
-  versions.value = await window.api.catalogLocalBuildVersions().catch(() => ({}))
-})
+onMounted(loadBuildDetails)
 </script>
 
 <template>
@@ -619,8 +636,11 @@ onMounted(async () => {
                   v-if="workflow.author"
                   class="grid size-[18px] shrink-0 place-items-center rounded-full bg-white/10 text-[10px] font-semibold text-foreground uppercase"
                   aria-hidden="true"
-                  >{{ workflow.author.slice(0, 1) }}</span
+                  data-testid="catalog-workflow-author-avatar"
                 >
+                  <ComfyCLogo v-if="authorIsComfy" :size="10" />
+                  <template v-else>{{ workflow.author.slice(0, 1) }}</template>
+                </span>
                 <span v-if="workflow.author" class="truncate">{{ workflow.author }}</span>
                 <span
                   v-if="workflow.author && workflow.generationType"

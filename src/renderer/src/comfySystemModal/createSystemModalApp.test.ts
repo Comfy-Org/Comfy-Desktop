@@ -47,6 +47,28 @@ afterEach(() => {
 })
 
 describe('system modal page', () => {
+  it('shows the version change, release notes and snapshot note from the Manage update action', async () => {
+    const { show } = mountModalPage()
+    show({
+      ...CLOSE_WINDOW_SPEC,
+      title: 'Update ComfyUI to v0.45.0?',
+      message: '**0.42.0** → **0.45.0**',
+      hint: 'Studio',
+      note: 'A snapshot will be created.',
+      details: [{ label: 'Release notes', items: ['Supports the new workflow.'] }],
+      confirmLabel: 'Update now'
+    })
+    const modal = page.getByRole('alertdialog', { name: 'Update ComfyUI to v0.45.0?' })
+    await expect.element(modal.getByText('0.45.0', { exact: true })).toBeVisible()
+    await expect.element(modal.getByText('Studio')).toBeVisible()
+    await expect.element(modal.getByText('Release notes')).toBeVisible()
+    await expect.element(modal.getByText('Supports the new workflow.')).toBeVisible()
+    await expect
+      .element(modal.getByTestId('base-alert-note'))
+      .toHaveTextContent('A snapshot will be created.')
+    await expect.element(modal.getByRole('button', { name: 'Update now' })).toBeVisible()
+  })
+
   it('shows the close window confirm, not only the dimmed backdrop', async () => {
     const { bridge, show } = mountModalPage()
 
