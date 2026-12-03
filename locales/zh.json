@@ -82,6 +82,7 @@
     "pageFailedTitle": "{app}未能加载",
     "local": {
       "noBuilds": "请先在 Comfy Desktop 中添加一个本地构建，才能在这台电脑上运行应用。",
+      "noBuildsInWorkspace": "你的本地构建在其他工作区。请在侧边栏切换工作区后再使用。",
       "tooOld": "此应用需要 ComfyUI {version} 或更高版本。请在 Comfy Desktop 中更新一个本地构建。",
       "couldNotStart": "Comfy Desktop 无法启动{name}。",
       "stillInstalling": "{name}仍在安装中。安装完成后再试一次。",
@@ -91,6 +92,7 @@
       "openNotWorkflow": "这不是 Comfy Desktop 能打开的工作流。",
       "openUnknownPlace": "请在 Comfy Cloud 或这台电脑上打开。",
       "openUnknownBuild": "这台电脑上没有这个 ComfyUI 构建。",
+      "buildInOtherWorkspace": "这个构建在其他工作区。请在侧边栏切换工作区后再使用。",
       "openCarriesKeys": "Comfy Desktop 不会打开带有 Comfy 密钥的工作流。",
       "openNoCloud": "请先在 Comfy Desktop 中添加 Comfy Cloud。",
       "openCloudFailed": "Comfy Desktop 无法打开 Comfy Cloud。",
