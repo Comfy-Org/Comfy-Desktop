@@ -368,7 +368,7 @@ async function cancel(): Promise<void> {
 
             <div
               v-if="!installFailed"
-              class="size-[272px] shrink-0 overflow-hidden rounded-xl bg-[#161619]"
+              class="min-h-[272px] w-[272px] shrink-0 overflow-hidden rounded-xl bg-[#161619]"
             >
               <video
                 class="size-full object-cover transition-opacity duration-200 motion-reduce:transition-none"
