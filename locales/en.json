@@ -403,7 +403,7 @@
       "downloadAndOpen": "Download and open",
       "openWithoutFiles": "Open without downloading",
       "open": "Open",
-      "update": "Update"
+      "update": "Needs update"
     },
     "confirmDownload": {
       "titleModels": "Download {count} model? | Download {count} models?",

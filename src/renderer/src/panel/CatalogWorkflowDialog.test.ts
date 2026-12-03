@@ -472,7 +472,7 @@ describe('opening a catalog workflow', () => {
     const old = onPage('catalog-workflow-target-local:old')
     expect(old.hasAttribute('data-disabled')).toBe(false)
     expect(old.textContent).toContain('Needs ComfyUI 0.16.0 or newer')
-    expect(onPage('catalog-workflow-update-old').textContent?.trim()).toBe('Update')
+    expect(onPage('catalog-workflow-update-old').textContent?.trim()).toBe('Needs update')
     expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Video Lab')
   })
 
@@ -629,7 +629,7 @@ describe('opening a catalog workflow', () => {
     )
     expect(dialog.find('[data-testid="catalog-workflow-target-progress"]').exists()).toBe(false)
     await openPicker(dialog)
-    expect(onPage('catalog-workflow-update-old').textContent?.trim()).toBe('Update')
+    expect(onPage('catalog-workflow-update-old').textContent?.trim()).toBe('Needs update')
   })
 
   it('says so when the update finishes but the build is still too old', async () => {

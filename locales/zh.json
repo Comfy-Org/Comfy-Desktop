@@ -403,7 +403,7 @@
       "downloadAndOpen": "下载并打开",
       "openWithoutFiles": "不下载直接打开",
       "open": "打开",
-      "update": "更新"
+      "update": "需要更新"
     },
     "confirmDownload": {
       "titleModels": "下载 {count} 个模型？ | 下载 {count} 个模型？",
