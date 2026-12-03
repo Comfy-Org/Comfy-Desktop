@@ -348,8 +348,21 @@ export interface CatalogWorkflowNeeds {
 
 export type CatalogWorkflowTarget = { where: 'cloud' } | { where: 'local'; build: string }
 
-export type CatalogWorkflowFile =
-  { kind: 'model'; directory: string; filename: string } | { kind: 'input'; filename: string }
+export interface CatalogWorkflowFile {
+  directory: string
+  filename: string
+}
+
+export type CatalogWorkflowFileDownload =
+  | { downloaded: true }
+  | { downloaded: false; error: string }
+  | { downloaded: false; cancelled: true }
+
+export interface CatalogWorkflowFileProgress extends CatalogWorkflowFile {
+  id: string
+  build: string
+  percent: number
+}
 
 export type AssetKind = 'image' | 'video' | 'audio' | '3d'
 
@@ -1481,12 +1494,11 @@ export interface ElectronApi {
     build: string,
     workspaceId: string,
     file: CatalogWorkflowFile
-  ): Promise<
-    | { downloaded: true }
-    | { downloaded: false; error: string }
-    | { downloaded: false; cancelled: true }
-  >
+  ): Promise<CatalogWorkflowFileDownload>
   cancelCatalogWorkflowFile(id: string, build: string, file: CatalogWorkflowFile): Promise<void>
+  onCatalogWorkflowFileProgress(
+    callback: (progress: CatalogWorkflowFileProgress) => void
+  ): () => void
   listApps(): Promise<AppCard[]>
   listHiddenApps(): Promise<HiddenAppsList>
   openHiddenAppDraft(appId: string): Promise<DraftAppRequest | null>

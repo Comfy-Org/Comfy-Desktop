@@ -390,7 +390,9 @@
       "downloadNamed": "下载 {name}",
       "cancelNamed": "取消下载 {name}",
       "downloadingCount": "{count} 个正在下载",
-      "downloadAll": "全部下载"
+      "downloadAll": "全部下载",
+      "percent": "{percent}%",
+      "downloadFailedNamed": "无法下载 {name}：{reason}"
     },
     "action": {
       "logIn": "登录 Comfy Cloud",

@@ -47,8 +47,11 @@ export function registerCatalogHandlers(): void {
 
   ipcMain.handle(
     'catalog:download-workflow-file',
-    (_event, id: unknown, build: unknown, workspaceId: unknown, file: unknown) =>
-      downloadCatalogWorkflowFile(id, build, workspaceId, file)
+    (event, id: unknown, build: unknown, workspaceId: unknown, file: unknown) =>
+      downloadCatalogWorkflowFile(id, build, workspaceId, file, (progress) => {
+        if (!event.sender.isDestroyed())
+          event.sender.send('catalog:workflow-file-progress', progress)
+      })
   )
 
   ipcMain.handle(

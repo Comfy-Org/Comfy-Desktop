@@ -390,7 +390,9 @@
       "downloadNamed": "Download {name}",
       "cancelNamed": "Cancel downloading {name}",
       "downloadingCount": "{count} downloading",
-      "downloadAll": "Download all"
+      "downloadAll": "Download all",
+      "percent": "{percent}%",
+      "downloadFailedNamed": "Couldn't download {name}: {reason}"
     },
     "action": {
       "logIn": "Log in to Comfy Cloud",
