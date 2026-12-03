@@ -548,7 +548,17 @@ export interface ComfyDesktopHostedRunsBridge {
  * `run_finished` (how a run on this computer ended, as `outcome`: `success`,
  * `failed`, `cancelled`, or `refused` when a partner API refused the run's
  * content) and `setup` (Desktop installing or starting the ComfyUI an app runs
- * on); it refuses `error` too.
+ * on); it refuses `error` too. One exception: a page reports how a run it
+ * sent to Comfy Cloud ended, which Desktop cannot see, as `run_finished` with
+ * `where: 'cloud'` and an `outcome` from the same list. Desktop keeps only
+ * those two properties, sends at most 20 such events a minute from all pages,
+ * and refuses any other `run_finished` from a page. Older Desktop builds drop
+ * it without telling the page. Desktop sends one `run_finished` for each
+ * prompt a page sends to this computer. When one request of the person takes
+ * several prompts, the page puts `continues: true` in `extra_data.comfy_app`
+ * of each prompt the request goes on from when it succeeds; Desktop then sends
+ * that prompt's `run_finished` only when it does not succeed, so each request
+ * ends once.
  * Desktop sends at most 60 events a minute for one app and 1,000 page events
  * a session, and drops the rest. Desktop keeps at most 16
  * properties, each named `^[a-z][a-z0-9_]{0,31}$` with a boolean, a finite
