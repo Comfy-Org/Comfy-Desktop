@@ -2,11 +2,14 @@ import type { WebContents } from 'electron'
 import { isDeepStrictEqual } from 'node:util'
 import semver from 'semver'
 
-import { meetsCatalogWorkflowMinimum } from '../../shared/catalogWorkflowCompatibility'
-import { currentChannelValue, findActionById } from '../../shared/findAction'
-import { performanceTestSessionKey } from '../../shared/performanceTestSession'
-import type { ComfyDesktopLocalUpdate } from '../../types/comfyDesktopBridge'
-import type { ActionDef, DetailSection } from '../../types/ipc'
+import { meetsCatalogWorkflowMinimum } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowCompatibility'
+import {
+  currentChannelValue,
+  findActionById
+} from '@comfyorg/desktop-host-contract/src/shared/findAction'
+import { performanceTestSessionKey } from '@comfyorg/desktop-host-contract/src/shared/performanceTestSession'
+import type { ComfyDesktopLocalUpdate } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
+import type { ActionDef, DetailSection } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import * as installations from '../installations'
 import type { InstallationRecord } from '../installations'
 import { holderIsInstall, readRecord } from '../lib/comfyProcessRecord'

@@ -1,11 +1,11 @@
-import type { KnownSettings } from '../../../main/settings'
+import type { KnownSettings } from '@comfyorg/desktop-host-contract/src/types/settings'
 import type {
   AuthStatus,
   ElectronApi,
   Installation,
   Unsubscribe,
   Workspace
-} from '../../../types/ipc'
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { en } from '../lib/i18nMessages'
 import {
   APP_CARDS,

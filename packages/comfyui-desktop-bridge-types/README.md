@@ -203,7 +203,7 @@ its own way to reach a local ComfyUI as the fallback, and sends no events.
 
 ## Provenance
 
-Generated from `src/types/comfyDesktopBridge.ts` in
+Generated from `packages/host-contract/src/types/comfyDesktopBridge.ts` in
 [Comfy-Org/Comfy-Desktop](https://github.com/Comfy-Org/Comfy-Desktop), which is
 the same file the preload implements. Edit that file, run
 `pnpm run bridge-types:gen`, and bump the version in this package's

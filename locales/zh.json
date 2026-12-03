@@ -368,16 +368,25 @@
     "needs": {
       "partner": "Comfy Cloud 上的合作伙伴 API",
       "checking": "正在检查文件…",
-      "none": "无需下载",
-      "models": "{count} 个模型 | {count} 个模型",
-      "inputs": "{count} 个输入文件 | {count} 个输入文件",
+      "none": "无需模型",
+      "title": {
+        "models": "模型",
+        "inputs": "输入"
+      },
+      "input": {
+        "image": "图片 | {count} 张图片",
+        "video": "视频 | {count} 个视频",
+        "audio": "音频 | {count} 个音频",
+        "3d": "3D 模型 | {count} 个 3D 模型"
+      },
       "state": {
-        "installed": "已安装",
+        "installed": "已下载",
         "downloads": "需要下载",
         "cloud": "在 Comfy Cloud 上"
       },
       "failed": "无法检查文件",
-      "retry": "重试"
+      "retry": "重试",
+      "showAll": "显示全部 {count} 个模型"
     },
     "action": {
       "logIn": "登录 Comfy Cloud",
@@ -921,7 +930,7 @@
     "noGpuDetected": "未检测到受支持的 GPU",
     "unsupportedHardwareTitle": "不受支持的硬件",
     "nvidiaDriverWarningTitle": "更新 NVIDIA 驱动",
-    "nvidiaDriverWarning": "你的 NVIDIA 驱动（{driverVersion}）可能对内置 PyTorch 来说过旧。建议最低版本：{minimumVersion}。如果遇到问题，请考虑更新 NVIDIA 驱动。",
+    "nvidiaDriverWarning": "你的 NVIDIA 驱动（{driverVersion}）可能过旧，无法使用 GPU 加速。建议最低版本：{minimumVersion}。如果遇到问题，请考虑更新 NVIDIA 驱动。",
     "nvidiaDriverContinue": "仍然继续",
     "noOptions": "没有可用选项",
     "latestStable": "最新稳定版",
@@ -982,7 +991,9 @@
     "publicBuildsMeta": "公共构建",
     "saveChanges": "保存更改",
     "discardChanges": "放弃",
-    "requiredSpace": "约需 {size}"
+    "requiredSpace": "约需 {size}",
+    "oldNvidiaDriverCpu": "你的 NVIDIA 驱动（{driverVersion}）版本过旧，无法使用 GPU 加速，因此推荐使用 CPU 版本。请将驱动更新到 {minimumVersion} 或更高版本以使用 GPU。",
+    "legacyGpuCpu": "{model} 不支持 GPU 加速，因此推荐使用 CPU 版本。"
   },
   "templateQuit": {
     "title": "模板模型仍在下载",
@@ -1804,7 +1815,9 @@
     "snapshotDiffNodes": "自定义节点：",
     "snapshotDiffPackages": "Pip 包：",
     "snapshotDiffNoChanges": "没有差异——环境与此快照匹配。",
-    "snapshotNoFile": "未指定快照文件。"
+    "snapshotNoFile": "未指定快照文件。",
+    "setupTorchForDriver": "正在为你的 NVIDIA 驱动安装 PyTorch {version}…",
+    "setupTorchForDriverFailed": "无法安装适用于你的 NVIDIA 驱动的 PyTorch（{message}）。请检查网络连接后重新安装，或更新 NVIDIA 驱动。"
   },
   "snapshots": {
     "emptyBody": "ComfyUI 启动时会自动捕获快照。",
@@ -2115,6 +2128,10 @@
     "priorProcessBusyConfirmMessage": "这将停止之前的 ComfyUI，并取消它正在处理的提示词。",
     "priorProcessStuck": "此构建之前的 ComfyUI（PID {pid}）在停止后没有退出。现在启动会失败，因为它仍占用此构建的数据库。请稍后重试，或手动结束该进程。",
     "comfyDbLocked": "另一个 ComfyUI 正在使用此构建的数据库，因此这个无法启动。请关闭另一个 ComfyUI 或启动它的应用，然后重试。如果希望两者同时运行，请使用 --database-url 启动参数为其中一个指定单独的数据库位置。",
+    "nvidiaDriverTooOld": "你的 NVIDIA 驱动对当前 PyTorch 来说太旧了。请更新 NVIDIA 驱动，或在“更新”标签页中选择其他 PyTorch。",
+    "nvidiaDriverTooOldUpdate": "你的 NVIDIA 驱动对当前 PyTorch 来说太旧了。请将驱动更新到 {version} 或更高版本。",
+    "nvidiaDriverTooOldSwitch": "你的 NVIDIA 驱动对当前 PyTorch 来说太旧了。请在“更新”标签页中将 PyTorch 切换为 {series}。",
+    "nvidiaDriverTooOldUpdateOrSwitch": "你的 NVIDIA 驱动对当前 PyTorch 来说太旧了。请将驱动更新到 {version} 或更高版本，或在“更新”标签页中将 PyTorch 切换为 {series}。",
     "priorScanUnavailablePid": "Comfy Desktop 无法检查此构建之前的 ComfyUI 是否仍在运行（无法读取进程列表），而端口 {port} 正被占用（PID {pid}）。现在启动可能会失败，因为之前的 ComfyUI 可能占用此构建的数据库。如果该进程是之前的 ComfyUI，请结束它，或稍后重试。",
     "priorScanUnavailable": "Comfy Desktop 无法检查此构建之前的 ComfyUI 是否仍在运行（无法读取进程列表），而端口 {port} 正被占用。现在启动可能会失败，因为之前的 ComfyUI 可能占用此构建的数据库。如果该进程是之前的 ComfyUI，请结束它，或稍后重试。",
     "priorScanRecent": "Comfy Desktop 无法检查此构建刚刚退出的 ComfyUI 是否正在重新启动（无法读取进程列表）。现在启动可能会失败，因为正在重新启动的 ComfyUI 可能已经占用此构建的数据库。请几分钟后重试。",

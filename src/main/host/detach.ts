@@ -6,7 +6,7 @@ import { _runningSessions, keepsComfyRunningWhenWindowCloses } from '../lib/ipc/
 import { COMFY_BG } from '../lib/theme'
 import { destroyPanelView, ensurePanelView } from './panelView'
 import { openSystemModalAsync } from '../popups/systemModal'
-import type { ModalDetailGroup } from '../../types/ipc'
+import type { ModalDetailGroup } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { recordDashboardSurface } from '../lib/lastSession'
 import * as settings from '../settings'
 import {

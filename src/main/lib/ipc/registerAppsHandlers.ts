@@ -49,16 +49,16 @@ import {
   runsPopupWindowKey,
   titlePopupOpens
 } from '../../popups/titlePopup'
-import { OPEN_RUNNING_APP_CHANNEL } from '../../../types/ipc'
+import { OPEN_RUNNING_APP_CHANNEL } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type {
   DraftAppRequest,
   RunningApp,
   TitleBarOpenApp,
   TitleBarRunOverview
-} from '../../../types/ipc'
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { cloudAuthEvents } from '../cloudAuthEvents'
 import { tryOpenExternalUrl } from '../openExternal'
-import { productLink } from '../../../shared/productLink'
+import { productLink } from '@comfyorg/desktop-host-contract/src/shared/productLink'
 import { sendSurveyResponse } from '../telemetry'
 
 const APP_REQUEST_SURVEY_ID = '01a1f22e-d672-0000-a5ce-85d8a1d81406'

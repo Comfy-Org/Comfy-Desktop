@@ -11,11 +11,18 @@ import {
   DEFAULT_POSTHOG_HOST,
   isPostHogFlagDisabled as isFlagDisabled,
   isPostHogFlagEnabled as isFlagEnabled
-} from '../../shared/posthogConfig'
-import { isDatadogMirroredEvent } from '../../shared/datadogMirroredEvents'
-import { bucketError as sharedBucketError } from '../../shared/errorBucket'
-import { buildErrorFields, ERROR_MESSAGE_MAX, ERROR_STACK_MAX } from '../../shared/errorEvent'
-import { normalizeExceptionContext, scrubAll } from '../../shared/piiScrub'
+} from '@comfyorg/desktop-host-contract/src/shared/posthogConfig'
+import { isDatadogMirroredEvent } from '@comfyorg/desktop-host-contract/src/shared/datadogMirroredEvents'
+import { bucketError as sharedBucketError } from '@comfyorg/desktop-host-contract/src/shared/errorBucket'
+import {
+  buildErrorFields,
+  ERROR_MESSAGE_MAX,
+  ERROR_STACK_MAX
+} from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
+import {
+  normalizeExceptionContext,
+  scrubAll
+} from '@comfyorg/desktop-host-contract/src/shared/piiScrub'
 import {
   clearPersistedUnmergeableAnonymousEpoch,
   hasPersistedUnmergeableAnonymousEpoch,
@@ -24,7 +31,7 @@ import {
 } from './anonymousIdentity'
 import { normalizePostHogUserId } from './opaqueIdentifier'
 import { decideTelemetryVolume, TELEMETRY_SAMPLE_RATE_PROPERTY } from './telemetryVolumePolicy'
-import type { CloudUserTier } from '../../types/ipc'
+import type { CloudUserTier } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type { SmartAppControlState } from './smartAppControl'
 import { recordIpcInvocation } from './e2eOverrides'
 import {

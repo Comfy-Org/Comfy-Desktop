@@ -13,9 +13,9 @@ import { openSystemModalAsync } from '../../popups/systemModal'
 import { normalizeSha256 } from '../../comfybuilder/integrity'
 import { PLATFORM_SETTINGS_PATHS, PLATFORM_WEB_BASE_URL } from '../../devplatform/config'
 import type { PlatformSettingsPage } from '../../devplatform/config'
-import { productLink } from '../../../shared/productLink'
+import { productLink } from '@comfyorg/desktop-host-contract/src/shared/productLink'
 import * as mainTelemetry from '../telemetry'
-import { deployFailureReasonOf } from '../../../shared/deployFailureReason'
+import { deployFailureReasonOf } from '@comfyorg/desktop-host-contract/src/shared/deployFailureReason'
 import {
   getBuilderClient,
   getCloudSession,
@@ -59,12 +59,12 @@ import type {
   InstallBuildRequest,
   InstallBuildResult,
   PromoteLocalInstanceResult
-} from '../../../types/ipc'
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 import {
   isPersonalWorkspace,
   PERSONAL_WORKSPACE_ID,
   workspaceContextId
-} from '../../../shared/workspaces'
+} from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 
 export const DEVPLATFORM_CHANNELS = {
   signIn: 'comfybuilder:signIn',

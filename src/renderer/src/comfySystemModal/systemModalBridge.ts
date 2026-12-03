@@ -1,6 +1,6 @@
-import type { SystemModalSpec } from '../../../types/ipc'
+import type { SystemModalSpec } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
-export type { SystemModalSpec } from '../../../types/ipc'
+export type { SystemModalSpec } from '@comfyorg/desktop-host-contract/src/types/ipc'
 export type SystemModalAction = 'confirm' | 'cancel' | 'secondary'
 
 export interface SystemModalBridge {

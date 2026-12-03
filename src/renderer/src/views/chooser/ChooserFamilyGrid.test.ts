@@ -6,7 +6,7 @@ import { createPinia, setActivePinia } from 'pinia'
 
 import '../../assets/main.css'
 import ChooserFamilyGrid from './ChooserFamilyGrid.vue'
-import { TID } from '../../../../shared/testIds'
+import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 import { useSessionStore } from '../../stores/sessionStore'
 import type { Installation } from '../../types/ipc'
 

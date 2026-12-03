@@ -103,8 +103,8 @@ describe('where a catalog workflow can open', () => {
         needs: {
           ...NEEDS,
           inputs: [
-            { filename: 'leather_sofa.png', sizeBytes: 800_000 },
-            { filename: 'texture_fur.png', sizeBytes: 1_200_000 }
+            { filename: 'leather_sofa.png', mediaType: 'image', sizeBytes: 800_000 },
+            { filename: 'texture_fur.png', mediaType: 'image', sizeBytes: 1_200_000 }
           ],
           missingInputsByBuild: {
             lab: ['leather_sofa.png', 'texture_fur.png'],
@@ -191,7 +191,7 @@ describe('where a catalog workflow can open', () => {
       context({
         needs: {
           ...NEEDS,
-          inputs: [{ filename: 'leather_sofa.png', sizeBytes: 800_000 }],
+          inputs: [{ filename: 'leather_sofa.png', mediaType: 'image', sizeBytes: 800_000 }],
           missingInputsByBuild: { sandbox: [], old: [] }
         }
       })

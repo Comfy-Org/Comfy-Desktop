@@ -7,7 +7,7 @@ import { __resetLauncherPrefsForTest } from '../composables/useLauncherPrefs'
 import { useModal } from '../composables/useModal'
 import { useOverlay } from '../composables/useOverlay'
 import { en } from '../lib/i18nMessages'
-import { TID } from '../../../shared/testIds'
+import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 import { progressOpKindForActionId } from '../lib/progressOpKind'
 import type {
   ActionResult,

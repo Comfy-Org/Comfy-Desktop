@@ -1,7 +1,7 @@
 import * as telemetry from './telemetry'
-import type { SessionKind } from '../../shared/performanceTestSession'
+import type { SessionKind } from '@comfyorg/desktop-host-contract/src/shared/performanceTestSession'
 import type { TelemetryValue } from './telemetry'
-import { DATADOG_GLOBAL_CONTEXT_KEYS } from '../../shared/datadogMirroredEvents'
+import { DATADOG_GLOBAL_CONTEXT_KEYS } from '@comfyorg/desktop-host-contract/src/shared/datadogMirroredEvents'
 import { createStreamLineBuffer, stripAnsi, stripLogLevelPrefix } from './stderrTail'
 
 export const ASSETS_EVENT_LINE =

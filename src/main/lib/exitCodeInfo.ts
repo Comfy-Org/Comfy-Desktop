@@ -1,4 +1,4 @@
-import type { CrashKind } from '../../types/ipc'
+import type { CrashKind } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 const NTSTATUS_KINDS: ReadonlyMap<number, CrashKind> = new Map([
   [0xc0000005, 'access-violation'],

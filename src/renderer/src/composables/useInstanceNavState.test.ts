@@ -32,9 +32,12 @@ vi.mock('../stores/sessionStore', () => ({
 }))
 
 import { useInstanceNavState } from './useInstanceNavState'
-import { decideNavigation, NAV_LABEL } from '../../../shared/navigation/navDecision'
+import {
+  decideNavigation,
+  NAV_LABEL
+} from '@comfyorg/desktop-host-contract/src/shared/navigation/navDecision'
 import type { Installation } from '../types/ipc'
-import type { Category, ViewKind } from '../../../shared/viewKind'
+import type { Category, ViewKind } from '@comfyorg/desktop-host-contract/src/shared/viewKind'
 
 function installation(id: string, sourceCategory: string): Installation {
   return { id, name: id, sourceCategory } as Installation

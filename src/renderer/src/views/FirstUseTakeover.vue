@@ -29,7 +29,7 @@ import {
   splitPathTail,
   type SetupPlan
 } from '../lib/setupPlan'
-import type { SystemInfo } from '../../../types/ipc'
+import type { SystemInfo } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { useModal } from '../composables/useModal'
 import { checkInstallLocation } from '../lib/installHelpers'
 
@@ -137,7 +137,9 @@ const hardwareNote = computed(() =>
     detected: hardwareDetected.value
   })
 )
-const machine = computed(() => machineName(systemInfo.value, cpuOnly.value))
+const machine = computed(() =>
+  machineName(systemInfo.value, cpuOnly.value && !hardwareWarning.value)
+)
 const memoryGb = computed(() =>
   systemInfo.value?.total_memory_gb ? Math.round(systemInfo.value.total_memory_gb) : null
 )
@@ -573,7 +575,7 @@ defineExpose({ open, resetContinue, browseInstallLocation })
                   SUMMARY_META_CLASS,
                   unsupportedReason || hardwareWarning ? 'text-[#f0b135]' : 'text-subtle-foreground'
                 ]"
-                :title="unsupportedReason || hardwareWarning || undefined"
+                :title="unsupportedReason || undefined"
               >
                 {{ hardwareNote ? t(hardwareNote) : '' }}
               </span>
@@ -634,6 +636,13 @@ defineExpose({ open, resetContinue, browseInstallLocation })
             </Button>
           </div>
         </section>
+        <p
+          v-if="hardwareWarning && !migrating"
+          class="mt-2 pl-5 text-xs/[15px] text-[#f0b135]"
+          data-testid="setup-hardware-warning"
+        >
+          {{ hardwareWarning }}
+        </p>
 
         <div class="mt-9 flex flex-col gap-2.5 pl-5">
           <label

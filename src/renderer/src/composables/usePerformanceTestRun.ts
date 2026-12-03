@@ -2,7 +2,7 @@ import { computed, onUnmounted, ref, shallowRef } from 'vue'
 import { useSessionStore } from '../stores/sessionStore'
 import { emitTelemetryAction } from '../lib/telemetry'
 import type { ActionResult, BlockingSession, RunPerformanceTestWorkflowResult } from '../types/ipc'
-import { performanceTestSessionKey } from '../../../shared/performanceTestSession'
+import { performanceTestSessionKey } from '@comfyorg/desktop-host-contract/src/shared/performanceTestSession'
 
 export interface PerformanceTestRunRequest {
   readonly installationId: string

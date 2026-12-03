@@ -756,6 +756,53 @@ describe('the dedicated workflow catalog', () => {
     ])
   })
 
+  it('counts the input files each kind of the template list names, once per file', async () => {
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (isTemplateIndexRequest(url)) {
+        return [
+          {
+            title: 'Video',
+            type: 'video',
+            templates: [
+              {
+                name: 'swap',
+                title: 'Swap',
+                io: {
+                  inputs: [
+                    { nodeId: 1, nodeType: 'LoadImage', file: 'face.png', mediaType: 'image' },
+                    { nodeId: 2, nodeType: 'LoadImage', file: 'face.png', mediaType: 'image' },
+                    { nodeId: 3, nodeType: 'LoadImage', file: 'body.png', mediaType: 'image' },
+                    { nodeId: 4, nodeType: 'LoadVideo', file: 'clip.mp4', mediaType: 'video' },
+                    { nodeId: 5, nodeType: 'Load3D', file: 'chair.glb', mediaType: '3d' },
+                    { nodeId: 6, nodeType: 'Odd', file: 'x.bin', mediaType: 'hologram' }
+                  ]
+                }
+              },
+              { name: 'prompt_only', title: 'Prompt only', io: { outputs: [] } },
+              { name: 'no_io', title: 'No io' }
+            ]
+          }
+        ]
+      }
+      return {
+        items: [
+          catalogItem({ uid: 'swap', data: { title: 'Swap', template_name: 'swap' } }),
+          catalogItem({
+            uid: 'prompt-only',
+            data: { title: 'Prompt only', template_name: 'prompt_only' }
+          }),
+          catalogItem({ uid: 'no-io', data: { title: 'No io', template_name: 'no_io' } })
+        ]
+      }
+    })
+
+    const [swap, promptOnly, noIo] = await listCatalogWorkflows('en')
+
+    expect(swap?.inputKinds).toEqual({ image: 2, video: 1, '3d': 1 })
+    expect(promptOnly?.inputKinds, 'the template list says it takes no files').toEqual({})
+    expect(noIo, 'the template list does not say').not.toHaveProperty('inputKinds')
+  })
+
   it('files each workflow under the template list category it sits in, and marks the use-case ones', async () => {
     mockedFetchJSON.mockImplementation(async (url) => {
       if (isTemplateIndexRequest(url)) {

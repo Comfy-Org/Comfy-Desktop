@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
-import type { ElectronApi } from '../../../types/ipc'
+import type { ElectronApi } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { useAuthStore } from '../stores/authStore'
 import { useSessionStore } from '../stores/sessionStore'
 import type { CatalogWorkflow, CatalogWorkflowNeeds, Installation } from '../types/ipc'
@@ -76,6 +76,7 @@ const NEEDS: CatalogWorkflowNeeds = {
     { filename: 'ltx_vae.safetensors', directory: 'vae', sizeBytes: 300_000_000 }
   ],
   inputs: [],
+  inputs3d: 0,
   missingByBuild: {
     lab: [],
     sandbox: ['diffusion_models/ltx_fp8.safetensors', 'vae/ltx_vae.safetensors'],
@@ -87,8 +88,8 @@ const NEEDS: CatalogWorkflowNeeds = {
 const MATERIAL_NEEDS: CatalogWorkflowNeeds = {
   ...NEEDS,
   inputs: [
-    { filename: 'leather_sofa.png', sizeBytes: 800_000 },
-    { filename: 'texture_fur.png', sizeBytes: 1_200_000 }
+    { filename: 'leather_sofa.png', mediaType: 'image', sizeBytes: 800_000 },
+    { filename: 'texture_fur.png', mediaType: 'image', sizeBytes: 1_200_000 }
   ],
   missingInputsByBuild: { lab: ['leather_sofa.png', 'texture_fur.png'], sandbox: [], old: [] }
 }
@@ -172,8 +173,9 @@ describe('opening a catalog workflow', () => {
     expect(dialog.get('[data-testid="catalog-workflow-target-status"]').text()).toBe(
       'Running · every file here'
     )
-    expect(dialog.get('[data-testid="workflow-needs-summary"]').text()).toBe('2 models · 34.0 GB')
-    expect(dialog.get('[data-testid="workflow-needs-state"]').text()).toBe('Installed')
+    expect(dialog.get('[data-testid="workflow-needs"] h3').text()).toBe('Models')
+    expect(dialog.get('[data-testid="workflow-needs-count"]').text()).toBe('2')
+    expect(dialog.get('[data-testid="workflow-needs-state"]').text()).toBe('Downloaded · 34.0 GB')
     expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).not.toContain('Video Lab')
     expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain('Open')
 
@@ -263,10 +265,12 @@ describe('opening a catalog workflow', () => {
     expect(dialog.get('[data-testid="catalog-workflow-target-status"]').text()).toBe(
       'Stopped · 2 files missing'
     )
-    expect(dialog.get('[data-testid="workflow-needs-summary"]').text()).toBe(
-      '2 models · 2 input files · 34.0 GB'
-    )
-    expect(dialog.get('[data-testid="workflow-needs-state"]').text()).toBe('Needs download')
+    expect(dialog.get('[data-testid="workflow-needs"] h3').text()).toBe('Models')
+    expect(dialog.get('[data-testid="workflow-needs-count"]').text()).toBe('2')
+    expect(
+      dialog.get('[data-testid="workflow-needs-state"]').text(),
+      'the Models header counts only models, which this build has'
+    ).toBe('Downloaded · 34.0 GB')
     expect(dialog.find('[data-testid="catalog-workflow-note"]').exists()).toBe(false)
     expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain(
       'Download and open'
@@ -484,6 +488,20 @@ describe('opening a catalog workflow', () => {
 describe('a workflow that only runs on Comfy Cloud', () => {
   const PARTNER = { ...WORKFLOW, canOpenLocal: false, license: 'partner' as const }
 
+  it('keeps the inputs the template list names when the workflow has no graph to read', async () => {
+    catalogWorkflowNeeds.mockResolvedValue({
+      graph: null,
+      models: [],
+      inputs: [],
+      inputs3d: 0,
+      missingByBuild: {},
+      missingInputsByBuild: {}
+    })
+    const dialog = await mountDialog([LAB, CLOUD], { ...PARTNER, inputKinds: { image: 1 } })
+
+    expect(dialog.get('[data-testid="workflow-input-image"]').text()).toBe('Image')
+  })
+
   it('runs it on Comfy Cloud and says why', async () => {
     catalogWorkflowNeeds.mockResolvedValue({
       graph: null,
@@ -558,6 +576,45 @@ describe('a workflow that only runs on Comfy Cloud', () => {
 })
 
 describe('when the page cannot say everything yet', () => {
+  it('shows the Models section and the inputs the template list names at once, while the files are checked', async () => {
+    let answer: (needs: CatalogWorkflowNeeds) => void = () => {}
+    catalogWorkflowNeeds.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    const dialog = await mountDialog([LAB, CLOUD], { ...WORKFLOW, inputKinds: { image: 2 } })
+
+    expect(dialog.get('[data-testid="workflow-needs"] h3').text()).toBe('Models')
+    expect(dialog.get('[data-testid="workflow-needs-loading"]').attributes('aria-busy')).toBe(
+      'true'
+    )
+    expect(dialog.get('[data-testid="workflow-inputs"] h3').text()).toBe('Inputs')
+    expect(dialog.get('[data-testid="workflow-input-image"]').text()).toBe('2 images')
+
+    answer(MATERIAL_NEEDS)
+    await flushPromises()
+
+    expect(dialog.find('[data-testid="workflow-needs-loading"]').exists()).toBe(false)
+    expect(dialog.get('[data-testid="workflow-input-image"]').text()).toBe('2 images')
+  })
+
+  it('shows no Inputs section while the files are checked unless the template list names inputs', async () => {
+    let answer: (needs: CatalogWorkflowNeeds) => void = () => {}
+    catalogWorkflowNeeds.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    const dialog = await mountDialog([LAB, CLOUD], { ...WORKFLOW, inputKinds: {} })
+
+    expect(dialog.find('[data-testid="workflow-inputs"]').exists()).toBe(false)
+
+    answer(NEEDS)
+    await flushPromises()
+
+    expect(dialog.find('[data-testid="workflow-inputs"]').exists()).toBe(false)
+  })
+
+  it('trusts the workflow itself over the template list once its files are checked', async () => {
+    const dialog = await mountDialog([LAB, CLOUD], { ...WORKFLOW, inputKinds: { video: 1 } })
+
+    expect(dialog.find('[data-testid="workflow-input-video"]').exists()).toBe(false)
+    expect(dialog.find('[data-testid="workflow-inputs"]').exists()).toBe(false)
+  })
+
   it('says the model check failed, never that nothing is needed, and checks again on request', async () => {
     catalogWorkflowNeeds.mockRejectedValueOnce(new Error('offline'))
     const dialog = await mountDialog([LAB])
@@ -572,7 +629,7 @@ describe('when the page cannot say everything yet', () => {
     expect(action.attributes('disabled')).toBeDefined()
     await action.trigger('click')
     expect(launchCatalogWorkflow).not.toHaveBeenCalled()
-    await dialog.get('[data-testid="workflow-needs"]').trigger('click')
+    await dialog.get('[data-testid="workflow-needs-retry"]').trigger('click')
     await flushPromises()
 
     expect(
@@ -580,7 +637,8 @@ describe('when the page cannot say everything yet', () => {
     ).toBeUndefined()
 
     expect(catalogWorkflowNeeds).toHaveBeenCalledTimes(2)
-    expect(dialog.get('[data-testid="workflow-needs-summary"]').text()).toBe('2 models · 34.0 GB')
+    expect(dialog.find('[data-testid="workflow-needs-summary"]').exists()).toBe(false)
+    expect(dialog.get('[data-testid="workflow-needs-count"]').text()).toBe('2')
   })
 
   it('shows why the only build cannot open it, and offers Comfy Hub instead', async () => {
@@ -604,7 +662,8 @@ describe('when the page cannot say everything yet', () => {
     const dialog = await mountDialog([LAB, CLOUD], cloudOnlyOpenSource)
 
     expect(dialog.text()).not.toContain('partner model')
-    expect(dialog.get('[data-testid="workflow-needs-summary"]').text()).toBe('2 models · 34.0 GB')
+    expect(dialog.find('[data-testid="workflow-needs-summary"]').exists()).toBe(false)
+    expect(dialog.get('[data-testid="workflow-needs-count"]').text()).toBe('2')
   })
 
   it('lets a short description over several lines be read in full', async () => {
@@ -636,45 +695,154 @@ describe('the workflow page', () => {
     expect(details).toContain('Open source')
   })
 
-  it('lists each model the workflow needs with its size', async () => {
-    const dialog = await mountDialog([LAB, CLOUD])
+  it('lists each file with its size when the picked build lacks files', async () => {
+    const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
 
-    await dialog.get('[data-testid="workflow-needs"]').trigger('click')
+    const list = dialog.get('[data-testid="workflow-needs-list"]').text()
+    expect(list).toContain('ltx_fp8.safetensors')
+    expect(list).toContain('33.7 GB')
+  })
+
+  it('lists the files even when the build has every file', async () => {
+    const dialog = await mountDialog([LAB, CLOUD])
 
     expect(dialog.get('[data-testid="workflow-needs-list"]').text()).toContain(
       'ltx_fp8.safetensors'
     )
-    expect(dialog.get('[data-testid="workflow-needs-list"]').text()).toContain('33.7 GB')
   })
 
-  it('lists the input files next to the models, marking the ones the build lacks', async () => {
+  it('shows the first six files of a long list, then all of them on request', async () => {
+    const many = Array.from({ length: 9 }, (_, index) => ({
+      filename: `lora_${index}.safetensors`,
+      directory: 'loras',
+      sizeBytes: 100_000_000
+    }))
+    catalogWorkflowNeeds.mockResolvedValue({
+      ...NEEDS,
+      models: many,
+      missingByBuild: { lab: many.map(({ filename }) => `loras/${filename}`) }
+    })
+    const dialog = await mountDialog([LAB, CLOUD])
+    await pickTarget(dialog, 'local:lab')
+    const rows = () => dialog.findAll('[data-testid="workflow-needs-list"] li')
+
+    expect(rows().map((row) => row.text())).toHaveLength(7)
+    expect(dialog.get('[data-testid="workflow-needs-show-all"]').text()).toBe('Show all 9 models')
+
+    await dialog.get('[data-testid="workflow-needs-show-all"]').trigger('click')
+
+    expect(rows()).toHaveLength(9)
+    expect(dialog.find('[data-testid="workflow-needs-show-all"]').exists()).toBe(false)
+    expect(document.activeElement, 'focus stays in the list once it grows').toBe(
+      dialog.get('[data-testid="workflow-needs-list"]').element
+    )
+  })
+
+  it('lists only the models, not the example input files that download with them', async () => {
     catalogWorkflowNeeds.mockResolvedValue({
       ...MATERIAL_NEEDS,
       missingInputsByBuild: { lab: ['texture_fur.png'], sandbox: [], old: [] }
     })
     const dialog = await mountDialog([LAB, CLOUD])
 
-    await dialog.get('[data-testid="workflow-needs"]').trigger('click')
-
     const list = dialog.get('[data-testid="workflow-needs-list"]').text()
     expect(list).toContain('ltx_fp8.safetensors')
-    expect(list).toContain('leather_sofa.png')
-    expect(list).toContain('texture_fur.png')
-    const sofa = dialog.get('[data-testid="workflow-needs-input-leather_sofa.png"]')
-    const fur = dialog.get('[data-testid="workflow-needs-input-texture_fur.png"]')
-    expect(sofa.text()).toContain('800 KB')
-    expect(sofa.find('[aria-label="Needs download"]').exists()).toBe(false)
-    expect(fur.find('[aria-label="Needs download"]').exists()).toBe(true)
+    expect(list).not.toContain('leather_sofa.png')
+    expect(list).not.toContain('texture_fur.png')
+    expect(dialog.get('[data-testid="workflow-needs-state"]').text()).toBe('Downloaded · 34.0 GB')
+  })
+  it('sizes the models still to download, leaving out the example input files', async () => {
+    catalogWorkflowNeeds.mockResolvedValue({
+      ...MATERIAL_NEEDS,
+      missingByBuild: { lab: [], sandbox: ['vae/ltx_vae.safetensors'], old: [] },
+      missingInputsByBuild: { lab: [], sandbox: ['texture_fur.png'], old: [] }
+    })
+    const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+
+    expect(dialog.get('[data-testid="workflow-needs-state"]').text()).toBe(
+      'Needs download · 300 MB'
+    )
+  })
+  it('says no models are needed, not that nothing downloads, when only input files are needed', async () => {
+    catalogWorkflowNeeds.mockResolvedValue({ ...MATERIAL_NEEDS, models: [] })
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    expect(dialog.get('[data-testid="workflow-needs-summary"]').text()).toBe('No models needed')
+    expect(dialog.find('[data-testid="workflow-needs-state"]').exists()).toBe(false)
+  })
+  it('says whether the example input files are downloaded, apart from the models', async () => {
+    catalogWorkflowNeeds.mockResolvedValue({
+      ...MATERIAL_NEEDS,
+      missingInputsByBuild: { lab: ['texture_fur.png'], sandbox: [], old: [] }
+    })
+    const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
+    await pickTarget(dialog, 'local:lab')
+
+    const state = () => dialog.get('[data-testid="workflow-inputs-state"]')
+    expect(state().text()).toBe('Needs download · 1 MB')
+    expect(dialog.get('[data-testid="workflow-needs-state"]').text()).toBe('Downloaded · 34.0 GB')
+
+    await pickTarget(dialog, 'local:sandbox')
+
+    expect(state().text()).toBe('Downloaded · 2 MB')
+    expect(state().classes()).toContain('text-success')
+  })
+  it('names the kinds of input a workflow takes, one chip per kind with its count', async () => {
+    catalogWorkflowNeeds.mockResolvedValue({
+      ...MATERIAL_NEEDS,
+      inputs: [
+        { filename: 'leather_sofa.png', mediaType: 'image', sizeBytes: 800_000 },
+        { filename: 'texture_fur.png', mediaType: 'image', sizeBytes: 1_200_000 },
+        { filename: 'voice.wav', mediaType: 'audio', sizeBytes: 300_000 }
+      ],
+      inputs3d: 1
+    })
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    const inputs = dialog.get('[data-testid="workflow-inputs"]')
+    expect(inputs.get('h3').text()).toBe('Inputs')
+    expect(inputs.get('.tabular-nums').text()).toBe('4')
+    expect(inputs.get('[data-testid="workflow-input-image"]').text()).toBe('2 images')
+    expect(inputs.get('[data-testid="workflow-input-audio"]').text()).toBe('Audio')
+    expect(inputs.get('[data-testid="workflow-input-3d"]').text()).toBe('3D model')
+    expect(inputs.find('[data-testid="workflow-input-video"]').exists()).toBe(false)
+  })
+  it('leaves out the inputs section when the workflow takes no input files', async () => {
+    catalogWorkflowNeeds.mockResolvedValue({ ...MATERIAL_NEEDS, inputs: [] })
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    expect(dialog.find('[data-testid="workflow-inputs"]').exists()).toBe(false)
+  })
+  it('lists the files a build lacks first, so a long list never hides one behind the cut', async () => {
+    const many = Array.from({ length: 8 }, (_, index) => ({
+      filename: `lora_${index}.safetensors`,
+      directory: 'loras',
+      sizeBytes: 100_000_000
+    }))
+    catalogWorkflowNeeds.mockResolvedValue({
+      ...MATERIAL_NEEDS,
+      models: many,
+      missingByBuild: { lab: ['loras/lora_7.safetensors'] },
+      missingInputsByBuild: { lab: ['texture_fur.png'] }
+    })
+    const dialog = await mountDialog([LAB, CLOUD])
+    await pickTarget(dialog, 'local:lab')
+
+    const names = dialog
+      .findAll('[data-testid="workflow-needs-list"] li span[title]')
+      .map((name) => name.text())
+    expect(names[0], 'missing models lead, before any model in place').toBe('lora_7.safetensors')
+    expect(names).toHaveLength(6)
   })
 
   it('marks no file as present when the build could not be checked', async () => {
     catalogWorkflowNeeds.mockResolvedValue({ ...MATERIAL_NEEDS, missingInputsByBuild: {} })
     const dialog = await mountDialog([LAB])
 
-    await dialog.get('[data-testid="workflow-needs"]').trigger('click')
-
     const list = dialog.get('[data-testid="workflow-needs-list"]')
-    expect(list.text()).toContain('leather_sofa.png')
+    expect(list.text()).toContain('ltx_fp8.safetensors')
     expect(list.find('svg[class*="lucide-check"]').exists()).toBe(false)
   })
 

@@ -1,10 +1,11 @@
+/// <reference types="node" />
 import type { FirstUseMode } from '../shared/firstUseMode'
 import type { GpuTier } from '../shared/gpuTier'
 import type { AppTags } from '../shared/appTags'
 import type { NewWindowDashboardPage } from '../shared/dashboardPages'
 import type { DeployFailureReason } from '../shared/deployFailureReason'
 export type { FirstUseMode }
-import type { PlatformSettingsPage } from '../main/devplatform/config'
+import type { PlatformSettingsPage } from '../shared/platformSettings'
 export type { PlatformSettingsPage }
 
 import type {
@@ -13,7 +14,7 @@ import type {
   WorkspaceSwitchFailure,
   WorkspaceSwitchIntent,
   WorkspaceSwitchStatus
-} from '../main/cloud/types'
+} from './cloudAuth'
 export type {
   AuthStatus,
   Workspace,
@@ -22,10 +23,10 @@ export type {
   WorkspaceSwitchStatus
 }
 
-import type { BetaActivationNotice } from '../main/lib/betaActivationNotice'
+import type { BetaActivationNotice } from './betaActivationNotice'
 export type { BetaActivationNotice }
 
-import type { KnownSettingKey, KnownSettings } from '../main/settings'
+import type { KnownSettingKey, KnownSettings } from './settings'
 import type { ComfyDesktopOpenInComfy, ComfyDesktopRun } from './comfyDesktopBridge'
 
 export interface CoachmarkBeakPayload {
@@ -294,6 +295,8 @@ export type CatalogWorkflowLicense = 'open-source' | 'partner'
 
 export type CatalogWorkflowMakes = 'picture' | 'video' | 'sound' | '3d' | 'text'
 
+export type CatalogWorkflowInputKind = 'image' | 'video' | 'audio' | '3d'
+
 export interface CatalogWorkflowCollection {
   title: string
   useCase: boolean
@@ -320,6 +323,7 @@ export interface CatalogWorkflow {
   tutorialUrl: string | null
   badges?: AppBadge[]
   makes?: CatalogWorkflowMakes
+  inputKinds?: Partial<Record<CatalogWorkflowInputKind, number>>
   downloadBytes?: number
   curatorRank?: number
   collection?: CatalogWorkflowCollection
@@ -333,6 +337,7 @@ export interface CatalogWorkflowModel {
 
 export interface CatalogWorkflowInput {
   filename: string
+  mediaType: 'image' | 'video' | 'audio'
   sizeBytes: number | null
 }
 
@@ -340,6 +345,7 @@ export interface CatalogWorkflowNeeds {
   graph: Record<string, unknown> | null
   models: CatalogWorkflowModel[]
   inputs: CatalogWorkflowInput[]
+  inputs3d: number
   missingByBuild: Record<string, string[]>
   missingInputsByBuild: Record<string, string[]>
 }
