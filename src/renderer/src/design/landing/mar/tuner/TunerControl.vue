@@ -15,6 +15,7 @@ import { BUILD_PAGES, buildPage } from '../build/buildPage'
 import { syncPrevious } from '../build/syncPrevious'
 import { assetsEverywhere } from '../assets/assetsEverywhere'
 import { FOLDER_PICKERS, folderPicker } from '../assets/folderPicker'
+import { FOLDER_VIEWS, folderView } from '../assets/folderView'
 import { RATING_STYLES, ratingStyle } from '../assets/ratingStyle'
 import { FOLDER_DEPTHS, folderDepth } from '../assets/folderDepth'
 import { assetFoldersShown } from '../assets/assetFolderSwitch'
@@ -425,6 +426,12 @@ const onOff = (on: boolean): 'on' | 'off' => (on ? 'on' : 'off')
     class="w-full"
   />
 
+  <Seg
+    v-else-if="k === 'folderView'"
+    v-model="folderView"
+    label="Folders"
+    :options="FOLDER_VIEWS"
+  />
   <Switch
     v-else-if="k === 'assetsEverywhere'"
     class="self-end"

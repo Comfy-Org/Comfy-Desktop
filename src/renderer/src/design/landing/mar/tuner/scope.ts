@@ -37,6 +37,7 @@ const IN_VERSION: Record<string, (v: Version) => boolean> = {
   assetFolderLayout: withAssetsExtras,
   rating: withAssetsExtras,
   folderPicker: withAssetsExtras,
+  folderView: withAssetsExtras,
   folderDepth: withAssetsExtras,
   viewerShortcut: withAssetsExtras
 }

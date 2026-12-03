@@ -9,6 +9,8 @@ import { buildPage } from '../build/buildPage'
 import { syncPrevious } from '../build/syncPrevious'
 import { assetsEverywhere } from '../assets/assetsEverywhere'
 import { folderPicker } from '../assets/folderPicker'
+import { folderView } from '../assets/folderView'
+import type { FolderView } from '../assets/folderView'
 import { ratingStyle } from '../assets/ratingStyle'
 import { folderDepth } from '../assets/folderDepth'
 import { assetFoldersShown } from '../assets/assetFolderSwitch'
@@ -168,6 +170,10 @@ export const ACCESSORS: Record<string, Accessor> = {
   assetFolderLayout: store(assetFolderLayout),
   rating: store(ratingStyle),
   folderPicker: store(folderPicker),
+  folderView: {
+    get: () => folderView.value,
+    set: (v) => (folderView.value = v as FolderView)
+  },
   folderDepth: store(folderDepth),
   viewerShortcut: store(viewerShortcut),
   buildCard: store(buildCard),

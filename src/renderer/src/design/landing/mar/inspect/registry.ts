@@ -178,13 +178,13 @@ export const PARTS: readonly InspectPart[] = [
     id: 'assets-toolbar',
     label: 'Assets toolbar',
     target: '.mar-asset-tools',
-    design: ['folderPicker', 'assetsEverywhere', 'assetFolders', 'assetFolderLayout']
+    design: ['folderView', 'assetsEverywhere']
   },
   {
     id: 'assets-grid',
     label: 'Assets grid',
     target: '.mar-asset-wall',
-    design: ['rating', 'assetFolders', 'folderDepth', 'assetFolderLayout'],
+    design: ['rating', 'folderView', 'folderDepth'],
     cases: edge('e17')
   },
   {

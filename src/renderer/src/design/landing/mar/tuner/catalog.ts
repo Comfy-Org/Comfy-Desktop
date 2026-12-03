@@ -7,7 +7,7 @@ import { DISPLAYS, SCREENS, screen } from '../screen'
 import { COVERS, RECENTS_COVERS } from '../cover'
 import { BUILD_CARDS } from '../pages/buildCard'
 import { BUILD_PAGES } from '../build/buildPage'
-import { FOLDER_PICKERS } from '../assets/folderPicker'
+import { FOLDER_VIEWS, folderView } from '../assets/folderView'
 import { RATING_STYLES } from '../assets/ratingStyle'
 import { FOLDER_DEPTHS } from '../assets/folderDepth'
 import { VIEWER_SHORTCUTS } from '../assets/viewerShortcut'
@@ -18,7 +18,6 @@ import { COMPOSER_SEARCHES, composerSearch } from '../create/composerSearch'
 import { AGENT_OPENS } from '../create/agentOpens'
 import { AGENT_ENTRIES } from '../create/agentEntry'
 import { COMPOSER_POSITIONS } from '../create/composerPos'
-import { ASSET_FOLDER_LAYOUTS } from '../assets/assetFolderLayout'
 import { FULL_ASSETS } from '../graph/fullAssets'
 import { APPS_STAGES } from '../apps/appsStage'
 import { APP_EXAMPLES_AT, APP_PAGE_LOOKS } from '../apps/appPage'
@@ -544,6 +543,15 @@ export const ENTRIES: TunerEntry[] = [
   },
 
   {
+    key: 'folderView',
+    label: 'Folders',
+    group: 'assets',
+    options: FOLDER_VIEWS,
+    applies: () => when.folderPicker.value,
+    isDefault: () => folderView.value === 'off',
+    reset: () => (folderView.value = 'off')
+  },
+  {
     key: 'assetDetailLook',
     label: 'Asset detail',
     group: 'assets',
@@ -561,36 +569,12 @@ export const ENTRIES: TunerEntry[] = [
     ...tweak('assetsEverywhere')
   },
   {
-    key: 'assetFolders',
-    label: 'Folders',
-    group: 'assets',
-    options: [{ label: 'On' }, { label: 'Off' }],
-    applies: () => when.assetFolders.value,
-    ...tweak('assetFolders')
-  },
-  {
-    key: 'assetFolderLayout',
-    label: 'Folders layout',
-    group: 'assets',
-    options: ASSET_FOLDER_LAYOUTS,
-    applies: () => when.assetFolderLayout.value,
-    ...tweak('assetFolderLayout')
-  },
-  {
     key: 'rating',
     label: 'Rating',
     group: 'assets',
     options: RATING_STYLES,
     applies: () => when.rating.value,
     ...tweak('rating')
-  },
-  {
-    key: 'folderPicker',
-    label: 'Folder picker',
-    group: 'assets',
-    options: FOLDER_PICKERS,
-    applies: () => when.folderPicker.value,
-    ...tweak('folderPicker')
   },
   {
     key: 'folderDepth',
@@ -764,15 +748,17 @@ export const ENTRIES: TunerEntry[] = [
     options: DIRECTIONS,
     available: () => DIRECTIONS.length > 1
   },
-  ...KNOBS.map((k): TunerEntry => ({
-    key: `knob:${k.key}`,
-    label: k.label,
-    group: 'look',
-    options: k.options,
-    stack: k.options.length > 2,
-    isDefault: () => tuning[k.key] === TUNING_DEFAULTS[k.key],
-    reset: () => Object.assign(tuning, { [k.key]: TUNING_DEFAULTS[k.key] })
-  }))
+  ...KNOBS.map(
+    (k): TunerEntry => ({
+      key: `knob:${k.key}`,
+      label: k.label,
+      group: 'look',
+      options: k.options,
+      stack: k.options.length > 2,
+      isDefault: () => tuning[k.key] === TUNING_DEFAULTS[k.key],
+      reset: () => Object.assign(tuning, { [k.key]: TUNING_DEFAULTS[k.key] })
+    })
+  )
 ]
 
 export const isAvailable = (e: TunerEntry): boolean => e.available?.() ?? true
