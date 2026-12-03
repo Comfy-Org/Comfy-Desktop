@@ -70,7 +70,7 @@ export const OVERVIEW_FLOWS: readonly OverviewFlow[] = [
     node: '107:2',
     img: flow3,
     width: 3600,
-    height: 1201
+    height: 1258
   },
   {
     id: 'flow4',
@@ -91,8 +91,8 @@ export const OVERVIEW_FLOWS: readonly OverviewFlow[] = [
     purpose: 'Continue work, find outputs, manage builds',
     node: '109:2',
     img: flow5,
-    width: 3607,
-    height: 3935
+    width: 3708,
+    height: 4135
   },
   {
     id: 'edge',
