@@ -1,7 +1,7 @@
 import path from 'path'
 import type { WebContents } from 'electron'
 
-import type { AppOutput, AppOutputs } from '../../types/ipc'
+import type { AppOutput, AppOutputs } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import * as installations from '../installations'
 import { comfyOutputPath } from '../lib/outputFolders'
 import { runPool } from '../sources/standalone/templateDownloadCore'

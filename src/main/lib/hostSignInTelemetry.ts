@@ -1,4 +1,4 @@
-import type { ComfyDesktop2AuthState } from '../../types/comfyDesktopBridge'
+import type { ComfyDesktop2AuthState } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import { SignInFailure } from '../cloud/signInFailure'
 import type { SignInFailureReason } from '../cloud/signInFailure'
 import * as mainTelemetry from './telemetry'

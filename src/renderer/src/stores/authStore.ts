@@ -7,8 +7,11 @@ import type {
   Workspace,
   WorkspaceSwitchFailure,
   WorkspaceSwitchIntent
-} from '../../../types/ipc'
-import { isPersonalWorkspace, PERSONAL_WORKSPACE_ID } from '../../../shared/workspaces'
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
+import {
+  isPersonalWorkspace,
+  PERSONAL_WORKSPACE_ID
+} from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import type { Build } from '../devplatform/types'
 
 export const useAuthStore = defineStore('auth', () => {

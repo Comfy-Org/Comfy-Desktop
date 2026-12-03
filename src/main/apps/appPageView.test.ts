@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IpcMainEvent, WebContents, WebFrameMain } from 'electron'
 
-import type { AppOutputs } from '../../types/ipc'
+import type { AppOutputs } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type { DraftApp } from './draftApps'
 import type { PageTestGroup } from './pageTest'
 

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { ComfyDesktop2AuthState } from '../../types/comfyDesktopBridge'
+import type { ComfyDesktop2AuthState } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import type * as WorkspaceTokenModule from '../cloud/workspaceToken'
 
 const mocks = vi.hoisted(() => ({

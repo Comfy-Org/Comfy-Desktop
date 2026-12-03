@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   ComfyDesktop2AuthState,
   ComfyDesktop2SignInFailure
-} from '../../../types/comfyDesktopBridge'
+} from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import { SignInFailure } from '../../cloud/signInFailure'
 
 const mocks = vi.hoisted(() => ({

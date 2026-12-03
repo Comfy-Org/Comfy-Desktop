@@ -3,7 +3,7 @@ import type { BrowserWindow } from 'electron'
 import { TITLEBAR_HEIGHT } from '../lib/titleBarOverlay'
 import { EmbeddedPopupView } from './embeddedPopupView'
 
-import type { SystemModalSpec } from '../../types/ipc'
+import type { SystemModalSpec } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 type SystemModalAction = 'confirm' | 'cancel' | 'secondary'
 

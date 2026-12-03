@@ -14,7 +14,7 @@ const createFeedbackWidget = vi.hoisted(() =>
 vi.mock('@typeform/embed', () => ({ createWidget: createFeedbackWidget }))
 
 const catalogWorkflows = vi.hoisted(() => ({ enabled: true }))
-vi.mock('../../../shared/catalogWorkflows', () => ({
+vi.mock('@comfyorg/desktop-host-contract/src/shared/catalogWorkflows', () => ({
   catalogWorkflowsEnabled: () => catalogWorkflows.enabled
 }))
 beforeEach(() => {
@@ -183,7 +183,7 @@ import { __resetLauncherPrefsForTest } from '../composables/useLauncherPrefs'
 import { useOverlay } from '../composables/useOverlay'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
 import { useProgressStore } from '../stores/progressStore'
-import { PERSONAL_WORKSPACE_ID } from '../../../shared/workspaces'
+import { PERSONAL_WORKSPACE_ID } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { TELEMETRY_ACTION_EVENT_NAME, type TelemetryActionEventDetail } from '../lib/telemetry'
 import { closeDeployToCloud, openDeployToCloud } from '../composables/useDeployToCloud'
 import type { Installation } from '../types/ipc'

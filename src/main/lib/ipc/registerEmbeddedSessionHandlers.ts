@@ -4,7 +4,7 @@ import { findEntryByComfySender } from '../../host/registry'
 import type {
   ComfyDesktop2AuthState,
   ComfyDesktop2SignInResult
-} from '../../../types/comfyDesktopBridge'
+} from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import { signInFailureReport } from '../../cloud/signInFailure'
 import {
   billingHandoffForSender,

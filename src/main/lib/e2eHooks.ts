@@ -3,7 +3,7 @@ import {
   getDownloadsTrayState,
   type DownloadsTrayState
 } from './comfyDownloadManager'
-import type { BetaArgView } from '../../types/ipc'
+import type { BetaArgView } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { isPermittedDownloadUrl, isSecurePublicDownloadUrl } from './downloadUrlPolicy'
 import { resolveRedirects, type ResolveRedirectsResult } from './redirectResolver'
 import { startModelTransfer, type ModelTransferOutcome } from './modelDownloadTransport'

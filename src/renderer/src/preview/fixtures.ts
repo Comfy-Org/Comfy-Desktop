@@ -17,7 +17,7 @@ import type {
   ProgressStep,
   Source,
   SystemInfo
-} from '../../../types/ipc'
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 export const GB = 1024 ** 3
 
@@ -181,6 +181,7 @@ export function isPreviewPlatform(value: string | null): value is PreviewPlatfor
 }
 
 export const LATEST_STABLE_TAG = 'v0.42.4'
+export const BUNDLED_COMFY_TAG = 'v0.42.1'
 
 export const RELEASE_OPTIONS: FieldOption[] = [
   {
@@ -1041,7 +1042,8 @@ export const WORKFLOW_NEEDS: CatalogWorkflowNeeds = {
       sizeBytes: 9_447_702_218
     }
   ],
-  inputs: [{ filename: 'portrait.png', sizeBytes: 1_482_306 }],
+  inputs: [{ filename: 'portrait.png', mediaType: 'image', sizeBytes: 1_482_306 }],
+  inputs3d: 0,
   missingByBuild: {
     'inst-comfyui': [],
     'inst-video-experiments': [

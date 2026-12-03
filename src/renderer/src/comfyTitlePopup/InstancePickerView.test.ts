@@ -3,7 +3,10 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useSessionStore } from '../stores/sessionStore'
 
-import { NAV_LABEL, type NavDecision } from '../../../shared/navigation/navDecision'
+import {
+  NAV_LABEL,
+  type NavDecision
+} from '@comfyorg/desktop-host-contract/src/shared/navigation/navDecision'
 import '../assets/main.css'
 import InstancePickerView from './InstancePickerView.vue'
 

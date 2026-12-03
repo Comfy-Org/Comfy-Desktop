@@ -1,4 +1,4 @@
-import { catalogWorkflowsEnabled } from '../../../shared/catalogWorkflows'
+import { catalogWorkflowsEnabled } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflows'
 import type { BridgeSeed, FakeBridge } from './fakeBridge'
 import {
   EXPLORE_WORKFLOWS,
@@ -304,6 +304,30 @@ const ALL_SCENARIOS: PreviewScenario[] = [
     }
   },
   {
+    id: 'installing-builds',
+    title: 'First build installing, on Builds',
+    ready: '.chooser-view [data-testid^="chooser-tile-progress-"]',
+    seed: () => FIRST_USE,
+    arrange: async (stage) => {
+      stage.bridge.reply({ installInstance: installThatKeepsRunning(stage.bridge) })
+      await acceptTermsAndInstall(stage)
+      await stage.see('[data-testid="home-build-progress"]')
+      await stage.click('[data-testid="app-sidebar-chooser"]')
+    }
+  },
+  {
+    id: 'installing-build-page',
+    title: 'First build installing, its build page',
+    ready: '.build-details-meta',
+    seed: () => FIRST_USE,
+    arrange: async (stage) => {
+      stage.bridge.reply({ installInstance: installThatKeepsRunning(stage.bridge) })
+      await acceptTermsAndInstall(stage)
+      await stage.see('[data-testid="home-build-progress"]')
+      await stage.click('[data-testid="app-sidebar-build-inst-1"]')
+    }
+  },
+  {
     id: 'install-failed',
     title: 'Install failed, with its logs',
     ready: '[data-testid="build-progress-failure-reason"]',
@@ -439,13 +463,12 @@ const ALL_SCENARIOS: PreviewScenario[] = [
     id: 'workflow-page-download',
     needsCatalogWorkflows: true,
     title: 'Workflow page: models to download',
-    ready: '[data-testid="catalog-workflow-note"]',
+    ready: '[data-testid="catalog-workflow-open-without-files"]',
     seed: exploreSeed,
     arrange: async (stage) => {
       await openWorkflowPage(stage)
       await stage.press('[data-testid="catalog-workflow-target"]', 'Enter')
       await stage.click('[data-testid="catalog-workflow-target-local:inst-video-experiments"]')
-      await stage.click('[data-testid="workflow-needs"]')
     }
   },
   {

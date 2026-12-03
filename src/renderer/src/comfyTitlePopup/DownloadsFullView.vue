@@ -25,7 +25,7 @@ import type {
   PopupDownloadAction,
   PopupDownloadEntry as DownloadEntry,
   PopupDownloadsState as DownloadsState
-} from '../../../preload/comfyTitlePopupPreload'
+} from '@comfyorg/desktop-host-contract/src/types/comfyTitlePopup'
 
 const { t } = useI18n()
 

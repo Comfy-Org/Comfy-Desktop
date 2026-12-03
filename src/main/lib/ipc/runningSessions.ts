@@ -1,7 +1,7 @@
 import type { ChildProcess } from 'child_process'
 import type { AcceleratorSnapshot } from '../hardwareTap'
 import type { ComfyFolders } from '../outputFolders'
-import type { BetaArgView } from '../../../types/ipc'
+import type { BetaArgView } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 export interface SessionInfo {
   proc: ChildProcess | null

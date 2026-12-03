@@ -77,22 +77,29 @@ import { createAssetsTap } from '../../assetsTap'
 import { createAgentTap } from '../../agentTap'
 import { createExecutionTap } from '../../executionTap'
 import { createHardwareTap } from '../../hardwareTap'
-import { createLaunchProgressTracker } from '../../launchProgress'
+import { createLaunchProgressTracker } from '@comfyorg/desktop-host-contract/src/shared/launchProgress'
 import {
   buildLaunchPhases,
   AGENT_REQUIREMENTS_PHASE,
   FRONTEND_RESTORE_PHASE
-} from '../../launchPhases'
+} from '@comfyorg/desktop-host-contract/src/shared/launchPhases'
 import { restageBuildModelsIfNeeded } from '../../../sources/comfybuilder/modelStagingTask'
 import { initializeModelDownloads } from '../../comfyDownloadManager'
-import type { PreLaunchPhase } from '../../launchPhases'
+import type { PreLaunchPhase } from '@comfyorg/desktop-host-contract/src/shared/launchPhases'
 import { scanCustomNodes } from '../../nodes'
-import type { LaunchProgressTracker } from '../../launchProgress'
+import type { LaunchProgressTracker } from '@comfyorg/desktop-host-contract/src/shared/launchProgress'
 import { clearCrash, recordCrash } from '../../crashBuffer'
 import { settleAutoStartOnFirstStart } from '../../firstBuildAutoStart'
-import type { BlockingSession, ComfyExitedData } from '../../../../types/ipc'
+import type {
+  BlockingSession,
+  ComfyExitedData
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 import * as telemetry from '../../telemetry'
-import { buildErrorFields, errorTail, findExceptionLine } from '../../../../shared/errorEvent'
+import {
+  buildErrorFields,
+  errorTail,
+  findExceptionLine
+} from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
 import {
   startBootPhases,
   recordBootPhase,
@@ -138,9 +145,10 @@ import {
   installationIdOf,
   sessionKindOf,
   type SessionKind
-} from '../../../../shared/performanceTestSession'
+} from '@comfyorg/desktop-host-contract/src/shared/performanceTestSession'
 import { migrateEnvLayout } from '../../../sources/standalone/install'
 import { writeComfyEnvironment } from '../../../sources/standalone/envPaths'
+import { nvidiaDriverTooOldHint } from '../../../sources/standalone/nvidiaDriverHint'
 import type { PersistedTorchStack } from '../../../sources/standalone/torchStackTypes'
 import type { WriteStream } from 'fs'
 import {
@@ -2200,7 +2208,9 @@ async function runLaunch(
         nextPort: await nextUnclaimedPort(lostPort)
       })
     }
-    return { ok: false, message: assetsFailure?.message || launchResult.message }
+    const driverHint = await nvidiaDriverTooOldHint(launchResult.stderr, inst)
+    const message = driverHint ? `${driverHint}\n\n${launchResult.message}` : launchResult.message
+    return { ok: false, message: assetsFailure?.message || message }
   }
   clearBootPhases(sessionId)
   let { proc } = launchResult

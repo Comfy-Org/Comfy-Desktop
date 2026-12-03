@@ -13,7 +13,7 @@ import type {
   ComfyDesktop2BillingHandoff,
   ComfyDesktop2BillingHandoffIntent,
   ComfyDesktop2BillingHandoffReceiver
-} from '../../types/comfyDesktopBridge'
+} from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import { appsPageAdmits, isAppsPageSender, liveAppsPages } from '../apps/appsPages'
 import { isEmbeddedSessionEnabled } from './embeddedSessionFlag'
 import * as mainTelemetry from './telemetry'
