@@ -16,7 +16,6 @@ import AppShot from '../kit/AppShot.vue'
 import Cell from '../kit/Cell.vue'
 import Cells from '../kit/Cells.vue'
 import Section from '../kit/Section.vue'
-import Stage from '../kit/Stage.vue'
 import KeysBlock from '../kit/KeysBlock.vue'
 import { useMode } from '../kit/mode'
 
@@ -39,9 +38,9 @@ const MENU: MenuLine[] = [
   { label: 'Rename', icon: Pencil },
   { label: 'Duplicate', icon: Copy },
   {
-    label: 'Move to project',
+    label: 'Move to folder',
     icon: FolderInput,
-    sub: [{ label: 'Hero shots' }, { label: 'Flux tests' }, { label: 'Product campaign' }]
+    sub: [{ label: 'Moodboards' }, { label: 'Client review' }, { label: 'Drafts' }]
   },
   'sep',
   { label: 'Delete', icon: Trash2, danger: true }
@@ -82,25 +81,17 @@ const KEYS = {
     ['↑ ↓', 'Move between items (roving focus; disabled ones are skipped).'],
     ['Home / End', 'First / last item.'],
     ['A–Z', 'Type-ahead: jump to the item that starts with it.'],
-    ['→ / ←', 'Open / close a submenu (Move to project).'],
+    ['→ / ←', 'Open / close a submenu (Move to folder).'],
     ['Enter / Space', 'Run the item.'],
     ['Esc', 'Close; focus goes back to the trigger.']
   ],
-  runOn: [
-    ['A–Z', 'Typing goes to the picker’s filter, ahead of the menu’s own type-ahead.'],
-    ['↓', 'From the filter into the list.']
-  ],
   search: [
-    ['⌘K / Ctrl+K', 'Open (anywhere) or close.'],
-    ['↑ ↓ (or Ctrl+P / Ctrl+N)', 'Move through results.'],
-    ['← →', 'Along a row of tiles, with the field empty.'],
-    ['Tab / ⇧Tab', 'Change scope.'],
-    ['Backspace', 'With the field empty: back to All.'],
-    ['Enter / ⌘Enter', 'Open / open it in Cloud (where it can).'],
-    ['⌘N, ⌘⇧P, ⌘⇧C, ⌘,, ⌘⇧L', 'New workflow, new project, Cloud, settings, theme.'],
-    ['Esc', 'Close.']
+    ['⌘/ / Ctrl+/', 'Focus the search on Home or in Create.'],
+    ['Type', 'Results follow after a short pause; the first is highlighted.'],
+    ['↑ ↓', 'Move through the results and the footer.'],
+    ['Enter', 'Open the highlighted result (the first, unless you moved).'],
+    ['Esc', 'Close the results; in Create, with the field empty, start a blank canvas.']
   ],
-  tuner: [['⌘. / Ctrl+.', 'Show or hide UI Playground; Esc closes it.']],
   rename: [
     ['Double-click the name, or ⋯ › Rename', 'The name becomes a field, selected.'],
     ['Enter', 'Save (with Undo in the toast).'],
@@ -113,19 +104,6 @@ const KEYS = {
     ['⌘A / Ctrl+A', 'Select all.'],
     ['Esc', 'Clear the selection.'],
     ['Delete / Backspace', 'Delete what’s selected; Undo in the toast (6s).']
-  ],
-  graph: [
-    ['Drag the canvas / a node', 'Pan / move it; drag from a slot to link.'],
-    ['⇧ or ⌘-click', 'Add a node to the selection.'],
-    ['⌘Z, ⌘⇧Z / ⌘Y', 'Undo, redo.'],
-    ['⌘A, ⌘C, ⌘V, ⌘D', 'Select all, copy, paste, duplicate.'],
-    ['⌘G', 'Group the selection.'],
-    ['⌘B, ⌘M, ⌥C', 'Bypass, mute, collapse.'],
-    ['⌘Enter', 'Run.'],
-    ['/ or N', 'Add a node (search at the centre).'],
-    ['A', 'Show or hide assets.'],
-    ['Delete', 'Remove the selection or the selected link.'],
-    ['Esc', 'Close the menu, clear the selection.']
   ]
 } as const
 </script>
@@ -179,15 +157,10 @@ const KEYS = {
         <Cell label="live: the item menu (⋯)" fill :height="300">
           <div class="ds-ia-row"><MarItemMenu :lines="MENU" /></div>
         </Cell>
-        <Stage v-if="!details" id="run-on-menu" label="live: Run on (type to filter)" />
       </Cells>
       <KeysBlock>
         <template v-for="[k, v] in KEYS.menu" :key="k"
           ><dt>{{ k }}</dt>
-          <dd>{{ v }}</dd></template
-        >
-        <template v-for="[k, v] in KEYS.runOn" :key="k"
-          ><dt>Run on · {{ k }}</dt>
           <dd>{{ v }}</dd></template
         >
       </KeysBlock>
@@ -230,34 +203,16 @@ const KEYS = {
       </KeysBlock>
     </Section>
 
-    <Section
-      title="⌘K search and ⌘. UI Playground"
-      note="Opens anywhere with ⌘K, or from the sidebar’s first row."
-    >
+    <Section title="Search" note="The one search on Home and in Create (Shell › Search).">
       <Cells v-if="!details" :min="520">
-        <AppShot label="live: the app" page="overview" />
+        <AppShot
+          label="live: Home, typed into"
+          run="home-search-typed"
+          :crop="[380, 220, 680, 480]"
+        />
       </Cells>
       <KeysBlock>
         <template v-for="[k, v] in KEYS.search" :key="k"
-          ><dt>{{ k }}</dt>
-          <dd>{{ v }}</dd></template
-        >
-        <template v-for="[k, v] in KEYS.tuner" :key="k"
-          ><dt>{{ k }}</dt>
-          <dd>{{ v }}</dd></template
-        >
-      </KeysBlock>
-    </Section>
-
-    <Section
-      title="Graph editor"
-      note="Pan, move, link and select with the pointer; the rest from the keyboard."
-    >
-      <Cells v-if="!details" :min="520">
-        <AppShot label="live: a build's graph" page="overview" run="graph" />
-      </Cells>
-      <KeysBlock>
-        <template v-for="[k, v] in KEYS.graph" :key="k"
           ><dt>{{ k }}</dt>
           <dd>{{ v }}</dd></template
         >

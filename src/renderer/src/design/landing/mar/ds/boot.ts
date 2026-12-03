@@ -20,12 +20,19 @@ import { createApp, type Component } from 'vue'
  * Mar's styles hang off <html> (`data-ds-theme`, `data-mar-ui`…), so a
  * theme can't be scoped to a pane: each theme renders in its own frame.
  */
+const QUIET_FRAME: Record<string, unknown> = {
+  'comfy.design.mar.homeTour': { id: 'off', done: { new: true, updated: true } },
+  'comfy.design.mar.flowsHintSeen': '1'
+}
+
 const url = new URLSearchParams(location.search)
 const frame = url.get('frame')
 
 async function boot(): Promise<void> {
   let root: Component
   if (frame === 'page' || frame === 'stage' || frame === 'app' || frame === 'play') {
+    for (const [k, v] of Object.entries(QUIET_FRAME))
+      localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v))
     for (const [k, v] of Object.entries(JSON.parse(url.get('seed') ?? '{}')))
       localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v))
     const theme = url.get('theme') === 'light' ? 'light' : 'dark'
