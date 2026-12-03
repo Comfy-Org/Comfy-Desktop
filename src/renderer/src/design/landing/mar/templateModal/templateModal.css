@@ -2160,10 +2160,14 @@
   gap: 6px;
 }
 .mar-tpl3-foot.is-improved .mar-tpl3-flag {
+  align-items: start;
   padding: 4px 10px;
   margin-bottom: 0;
   border-radius: 10px;
   background: color-mix(in oklch, var(--tone) 12%, transparent);
+}
+.mar-tpl3-foot.is-improved .mar-tpl3-flag-icon {
+  margin-top: 5.5px;
 }
 .mar-tpl3-foot.is-improved .mar-tpl3-flag[data-tone='info'] {
   background: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);

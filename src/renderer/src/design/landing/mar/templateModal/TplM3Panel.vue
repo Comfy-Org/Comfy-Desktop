@@ -26,7 +26,7 @@ import { CHECK_ICONS } from './checkTone'
 import type { Component } from 'vue'
 import { INPUT_ICONS } from './tplInputs'
 import type { InputRow, ModelMark, ModelRow } from './tplRequirements'
-import { fmtGb, minComfyShownFor, type TplInfo } from './templateData'
+import { minComfyShownFor, type TplInfo } from './templateData'
 import { detailImproved } from '../details/detailPanel'
 import './templateModal.css'
 
@@ -92,9 +92,6 @@ watch(
 )
 const improved = computed(() => detailImproved.value)
 const local = computed(() => props.build?.kind === 'local')
-const missingGb = computed(() =>
-  props.models.filter((m) => m.mark === 'missing').reduce((gb, m) => gb + gbOf(m.size), 0)
-)
 const getsModels = computed(() => local.value && missing.value > 0 && !props.offline)
 const openSuffix = computed(() =>
   props.build && props.primaryLabel === 'Open' ? `on ${props.build.name}` : undefined
@@ -114,19 +111,13 @@ const moreModels = computed(() =>
 const notice = computed(() => {
   if (!improved.value || !props.build || props.offline || props.issue) return ''
   if (stopped.value)
-    return transferLine(stopped.value, 'stopped at', 'Try again here or from the canvas.')
+    return transferLine(stopped.value, 'stopped at', 'Retry here or on the canvas.')
   if (downloading.value)
-    return transferLine(
-      transferring.value.length,
-      'downloading ·',
-      'It opens now; downloads keep going in the background.'
-    )
-  if (paused.value)
-    return transferLine(paused.value, 'paused at', 'Resume here or from the canvas.')
+    return `Opens now. ${transferring.value.length} ${transferring.value.length === 1 ? 'model keeps' : 'models keep'} downloading · ${transferPercent.value}%`
+  if (paused.value) return transferLine(paused.value, 'paused at', 'Resume here or on the canvas.')
   if (!getsModels.value) return ''
-  const count = `${missing.value} ${missing.value === 1 ? 'model' : 'models'} missing`
-  const them = missing.value === 1 ? 'it' : 'them'
-  return `${count} · ${fmtGb(missingGb.value)}. It opens now; download ${them} from the canvas.`
+  const models = missing.value === 1 ? 'the model' : `the ${missing.value} models`
+  return `Opens now. Get ${models} from the canvas.`
 })
 const transferring = computed(() =>
   props.models.filter((m) => ['downloading', 'paused', 'stopped'].includes(m.mark))
@@ -148,11 +139,6 @@ const allInstalled = computed(
   () => props.models.length > 0 && props.models.every((m) => m.mark === 'installed')
 )
 const missing = computed(() => props.models.filter((m) => m.mark === 'missing').length)
-const gbOf = (size: string): number => {
-  const n = parseFloat(size)
-  if (!Number.isFinite(n)) return 0
-  return /MB/i.test(size) ? n / 1000 : n
-}
 const pendingNote = computed(() => (pending.value ? props.modelsNote : ''))
 const openTip = computed(
   () =>
