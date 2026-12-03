@@ -37,7 +37,7 @@ import {
   rememberShownCatalogWorkflows,
   sameCatalogWorkflows
 } from './shownCatalogWorkflows'
-import { useWorkflowLabels } from './useWorkflowLabels'
+import { formatBytes, useWorkflowLabels } from './useWorkflowLabels'
 import { workflowBadges, workflowPills } from './workflowBadges'
 
 type LoadState = 'loading' | 'ready' | 'failed'
@@ -61,6 +61,7 @@ const LANES: Record<CardSize, LanesByWidth> = {
 }
 const CARD_GAP = 14
 const COVER_HEIGHT_PER_WIDTH = 316 / 505
+const DOWNLOAD_SIZE_CLASS = 'shrink-0 text-xs/4 whitespace-nowrap text-white/70 tabular-nums'
 
 const {
   query,
@@ -136,6 +137,10 @@ function noteCardFocus(workflow: CatalogWorkflow, event: FocusEvent): void {
     card instanceof HTMLElement && card.matches(':focus-visible') ? workflow.id : null
 }
 
+function downloadSizeOf(workflow: CatalogWorkflow): string | null {
+  return workflow.downloadBytes ? formatBytes(workflow.downloadBytes) : null
+}
+
 function glassPictureFor(workflow: CatalogWorkflow): string | null {
   return thumbnailsThatFailed.has(workflow.id) ? null : workflow.thumbnailUrl
 }
@@ -175,7 +180,7 @@ const workflowCards = computed(() =>
       kind: pill.kind,
       text: labels.pill(pill)
     }))
-    return [{ card, workflow, badges, pills }]
+    return [{ card, workflow, badges, pills, downloadSize: downloadSizeOf(workflow) }]
   })
 )
 
@@ -371,7 +376,7 @@ onBeforeUnmount(() => stopArrivingPages?.())
         data-testid="workflows-grid"
       >
         <li
-          v-for="{ card, workflow, badges, pills } in workflowCards"
+          v-for="{ card, workflow, badges, pills, downloadSize } in workflowCards"
           :key="String(card.key)"
           :ref="measureCard"
           :data-index="card.index"
@@ -426,26 +431,44 @@ onBeforeUnmount(() => stopArrivingPages?.())
               <ArrowUpRight :size="16" :stroke-width="2.25" />
             </span>
             <span class="absolute inset-x-3 bottom-3 flex flex-col gap-1">
-              <span
-                class="truncate px-0.5 text-sm/[17px] font-semibold text-white"
-                data-testid="workflow-tile-title"
-                >{{ workflow.title }}</span
-              >
+              <span class="flex min-w-0 items-baseline gap-3 px-0.5">
+                <span
+                  class="min-w-0 flex-1 truncate text-sm/[17px] font-semibold text-white"
+                  data-testid="workflow-tile-title"
+                  >{{ workflow.title }}</span
+                >
+                <span
+                  v-if="downloadSize && !pills.length"
+                  :class="DOWNLOAD_SIZE_CLASS"
+                  data-testid="workflow-tile-size"
+                  >{{ downloadSize }}</span
+                >
+              </span>
               <span
                 v-if="pills.length"
-                class="flex h-4 min-w-0 items-center gap-1.5 overflow-hidden px-0.5 text-xs/4 whitespace-nowrap text-white/70"
-                data-testid="workflow-tile-pills"
+                class="flex h-4 min-w-0 items-baseline gap-3 px-0.5 text-xs/4 whitespace-nowrap"
               >
-                <template v-for="(pill, index) in pills" :key="pill.kind">
-                  <span v-if="index > 0" class="text-white/40" aria-hidden="true">·</span>
-                  <span
-                    class="inline-flex min-w-0 items-center gap-1"
-                    :data-pill="pill.kind"
-                    data-testid="workflow-tile-pill"
-                  >
-                    <span class="truncate">{{ pill.text }}</span>
-                  </span>
-                </template>
+                <span
+                  class="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden text-white/70"
+                  data-testid="workflow-tile-pills"
+                >
+                  <template v-for="(pill, index) in pills" :key="pill.kind">
+                    <span v-if="index > 0" class="text-white/40" aria-hidden="true">·</span>
+                    <span
+                      class="inline-flex min-w-0 items-center gap-1"
+                      :data-pill="pill.kind"
+                      data-testid="workflow-tile-pill"
+                    >
+                      <span class="truncate">{{ pill.text }}</span>
+                    </span>
+                  </template>
+                </span>
+                <span
+                  v-if="downloadSize"
+                  :class="DOWNLOAD_SIZE_CLASS"
+                  data-testid="workflow-tile-size"
+                  >{{ downloadSize }}</span
+                >
               </span>
             </span>
           </button>

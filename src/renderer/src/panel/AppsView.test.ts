@@ -1331,6 +1331,55 @@ describe('Explore Workflows', () => {
     wrapper.unmount()
   })
 
+  it('shows each workflow’s download size on its card, and nothing when the size is unknown or zero', async () => {
+    window.localStorage.clear()
+    listCatalogWorkflows.mockResolvedValue([
+      UPSCALE_WORKFLOW,
+      VIDEO_WORKFLOW,
+      { ...PARTNER_WORKFLOW, downloadBytes: 0 },
+      catalogWorkflow({ id: 'bare', title: 'Bare', downloadBytes: 640_000_000 })
+    ])
+    const wrapper = await mountWorkflows()
+    const sizeOn = (id: string) =>
+      wrapper.get(`[data-testid="workflow-card-${id}"]`).find('[data-testid="workflow-tile-size"]')
+
+    expect(sizeOn('upscale-workflow').text()).toBe('8.2 GB')
+    expect(sizeOn('bare').text()).toBe('640 MB')
+    expect(sizeOn('ltx-video').exists(), 'unknown size').toBe(false)
+    expect(sizeOn('kling-video').exists(), 'zero size').toBe(false)
+    wrapper.unmount()
+  })
+
+  it('puts the size at the end of a card’s last line, where the title and line truncate before it', async () => {
+    listCatalogWorkflows.mockResolvedValue([
+      { ...UPSCALE_WORKFLOW, title: 'A very long workflow title '.repeat(8) },
+      catalogWorkflow({ id: 'bare', title: 'Bare', downloadBytes: 640_000_000 })
+    ])
+    const wrapper = await mountWorkflows()
+    const card = wrapper.get('[data-testid="workflow-card-upscale-workflow"]')
+    const cardBox = card.element.getBoundingClientRect()
+    const size = card.get('[data-testid="workflow-tile-size"]').element
+    const sizeBox = size.getBoundingClientRect()
+    const titleBox = card.get('[data-testid="workflow-tile-title"]').element.getBoundingClientRect()
+    const lineBox = card.get('[data-testid="workflow-tile-pills"]').element.getBoundingClientRect()
+
+    expect(
+      size.parentElement?.contains(card.get('[data-testid="workflow-tile-pills"]').element)
+    ).toBe(true)
+    expect(cardBox.right - sizeBox.right).toBeLessThan(20)
+    expect(lineBox.right).toBeLessThanOrEqual(sizeBox.left)
+    expect(titleBox.right).toBeLessThanOrEqual(cardBox.right)
+    expect(sizeBox.height, 'one line, no wrap').toBeLessThan(20)
+
+    const bare = wrapper.get('[data-testid="workflow-card-bare"]')
+    expect(
+      bare
+        .get('[data-testid="workflow-tile-size"]')
+        .element.parentElement?.contains(bare.get('[data-testid="workflow-tile-title"]').element)
+    ).toBe(true)
+    wrapper.unmount()
+  })
+
   it('keeps the line under a card’s title readable over a white picture, on the card’s dark fade', async () => {
     listCatalogWorkflows.mockResolvedValue([
       { ...UPSCALE_WORKFLOW, thumbnailUrl: picture('white') }
