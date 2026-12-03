@@ -4,9 +4,7 @@ export const TELEMETRY_SAMPLE_RATE_PROPERTY = 'telemetry_sample_rate'
 
 export const DROPPED_EVENTS: ReadonlySet<string> = new Set([
   'billing.capability_read.succeeded',
-  'app:named_values_shadow_diff_mismatch',
-  'app:named_values_shadow_diff_summary',
-  'app:agent_graph_projection'
+  'app:named_values_shadow_diff_mismatch'
 ])
 
 const ASSETS_SEEDER_SAMPLE_RATE = 0.025
