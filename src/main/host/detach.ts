@@ -6,7 +6,7 @@ import { _runningSessions, keepsComfyRunningWhenWindowCloses } from '../lib/ipc/
 import { COMFY_BG } from '../lib/theme'
 import { destroyPanelView, ensurePanelView } from './panelView'
 import { openSystemModalAsync } from '../popups/systemModal'
-import type { SystemModalDetailGroup } from '../popups/systemModal'
+import type { ModalDetailGroup } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { recordDashboardSurface } from '../lib/lastSession'
 import * as settings from '../settings'
 import {
@@ -177,9 +177,7 @@ export async function confirmAndCloseAllHostWindows(
     performQuit()
     return
   }
-  const details: SystemModalDetailGroup[] = [
-    { label: i18n.t('quitDesktop.openBuilds'), items: titles }
-  ]
+  const details: ModalDetailGroup[] = [{ label: i18n.t('quitDesktop.openBuilds'), items: titles }]
   if (ipc.hasActiveOperations()) {
     try {
       const items = await ipc.getActiveDetails()

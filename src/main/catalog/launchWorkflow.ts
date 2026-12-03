@@ -172,11 +172,12 @@ interface CatalogLaunch {
 
 const launchesUnderWay = new WeakMap<WebContents, Map<string, Promise<ComfyDesktopOpenInComfy>>>()
 
-function launchKey({ workflow, target, workspaceId }: CatalogLaunch): string {
+function launchKey({ workflow, target, workspaceId, downloadMissing }: CatalogLaunch): string {
   return JSON.stringify([
     workflow.card.id,
     target.where === 'local' ? target.build : null,
-    workspaceId
+    workspaceId,
+    downloadMissing
   ])
 }
 

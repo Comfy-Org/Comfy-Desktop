@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { userEvent } from 'vitest/browser'
 import type { ElectronApi } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { useAuthStore } from '../stores/authStore'
 import { useSessionStore } from '../stores/sessionStore'
@@ -52,6 +53,7 @@ function localBuild(id: string, name: string, lastLaunchedAt: number): Installat
 const LAB = localBuild('lab', 'Video Lab', 3)
 const SANDBOX = localBuild('sandbox', 'Flux Sandbox', 2)
 const OLD = localBuild('old', 'Old', 1)
+const TEAM = localBuild('team', 'Team Studio', 4)
 const CLOUD: Installation = {
   id: 'shared-cloud',
   name: 'Comfy Cloud',
@@ -172,9 +174,8 @@ describe('opening a catalog workflow', () => {
     )
     expect(dialog.get('[data-testid="workflow-needs-summary"]').text()).toBe('2 models · 34.0 GB')
     expect(dialog.get('[data-testid="workflow-needs-state"]').text()).toBe('Installed')
-    expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain(
-      'Open in Video Lab'
-    )
+    expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).not.toContain('Video Lab')
+    expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain('Open')
 
     await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
     await flushPromises()
@@ -266,11 +267,9 @@ describe('opening a catalog workflow', () => {
       '2 models · 2 input files · 34.0 GB'
     )
     expect(dialog.get('[data-testid="workflow-needs-state"]').text()).toBe('Needs download')
-    expect(dialog.get('[data-testid="catalog-workflow-note"]').text()).toBe(
-      'Downloads 2 MB and opens it in Video Lab. Models can finish after it opens.'
-    )
+    expect(dialog.find('[data-testid="catalog-workflow-note"]').exists()).toBe(false)
     expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain(
-      'Download and launch'
+      'Download and open'
     )
 
     await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
@@ -291,6 +290,59 @@ describe('opening a catalog workflow', () => {
     expect(dialog.emitted('close')).toEqual([[]])
   })
 
+  it('opens a build that lacks files without downloading them, from the button above Download and open', async () => {
+    let finish: (value: { opened: boolean }) => void = () => {}
+    launchCatalogWorkflow.mockImplementation(() => new Promise((resolve) => (finish = resolve)))
+    const dialog = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+
+    const skip = dialog.get('[data-testid="catalog-workflow-open-without-files"]')
+    expect(skip.text()).toBe('Open without downloading')
+    await skip.trigger('click')
+    await flushPromises()
+
+    expect(launchCatalogWorkflow).toHaveBeenCalledWith(
+      'ltx',
+      { where: 'local', build: 'sandbox' },
+      'selected-workspace',
+      { downloadMissing: false }
+    )
+    expect(skip.text()).toBe('Opening…')
+    const action = dialog.get('[data-testid="catalog-workflow-action"]')
+    expect(action.text()).toContain('Download and open')
+    expect(action.attributes('disabled')).toBeDefined()
+
+    finish({ opened: true })
+    await flushPromises()
+    expect(dialog.emitted('close')).toEqual([[]])
+  })
+
+  it('says on hover that a workflow opened without its files cannot run, and how much the other button downloads and where', async () => {
+    const dialog = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+    const tooltip = () => document.querySelector('.tooltip-bubble')?.textContent ?? ''
+
+    await userEvent.hover(dialog.get('[data-testid="catalog-workflow-open-without-files"]').element)
+    await expect
+      .poll(tooltip)
+      .toContain("It won't run without its files. To run it, use Download and open.")
+
+    await userEvent.hover(dialog.get('[data-testid="catalog-workflow-action"]').element)
+    await expect.poll(tooltip).toContain('Opens in Flux Sandbox and downloads 34.0\u00a0GB.')
+    dialog.unmount()
+  })
+
+  it('offers opening without downloading only when the chosen build lacks files', async () => {
+    const dialog = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
+    const skip = '[data-testid="catalog-workflow-open-without-files"]'
+
+    expect(dialog.find(skip).exists()).toBe(false)
+    await pickTarget(dialog, 'local:sandbox')
+    expect(dialog.find(skip).exists()).toBe(true)
+    await pickTarget(dialog, 'cloud')
+    expect(dialog.find(skip).exists()).toBe(false)
+  })
+
   it('stays open with the reason when the models cannot start downloading', async () => {
     launchCatalogWorkflow.mockResolvedValue({
       opened: false,
@@ -307,6 +359,20 @@ describe('opening a catalog workflow', () => {
     )
     expect(catalogWorkflowNeeds, 'the models are checked again').toHaveBeenCalledTimes(2)
     expect(dialog.emitted('close')).toBeUndefined()
+  })
+
+  it('shows the Comfy logo for workflows by ComfyUI, and an initial for other authors', async () => {
+    const byComfy = await mountDialog([LAB, CLOUD], { ...WORKFLOW, author: 'ComfyUI' })
+    const comfyAvatar = byComfy.get('[data-testid="catalog-workflow-author-avatar"]')
+    expect(comfyAvatar.find('svg').exists()).toBe(true)
+    expect(comfyAvatar.text()).toBe('')
+    byComfy.unmount()
+
+    const byRob = await mountDialog([LAB, CLOUD], { ...WORKFLOW, author: 'Rob' })
+    const robAvatar = byRob.get('[data-testid="catalog-workflow-author-avatar"]')
+    expect(robAvatar.find('svg').exists()).toBe(false)
+    expect(robAvatar.text()).toBe('R')
+    byRob.unmount()
   })
 
   it('names the close button in the reader’s language', async () => {
@@ -355,6 +421,33 @@ describe('opening a catalog workflow', () => {
       'ltx',
       { where: 'cloud' },
       'selected-workspace',
+      { downloadMissing: false }
+    )
+  })
+
+  it('offers the builds of the workspace another window switches to, never the old workspace’s late answer', async () => {
+    let answerOldWorkspace: (versions: Record<string, string | null>) => void = () => {}
+    catalogLocalBuildVersions
+      .mockReturnValueOnce(new Promise((resolve) => (answerOldWorkspace = resolve)))
+      .mockResolvedValueOnce({ team: '0.17.0' })
+    const teamNeeds = { ...NEEDS, missingByBuild: { team: [] }, missingInputsByBuild: { team: [] } }
+    catalogWorkflowNeeds.mockResolvedValueOnce(NEEDS).mockResolvedValueOnce(teamNeeds)
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    await dialog.setProps({ workspaceId: 'team-workspace', installations: [TEAM, CLOUD] })
+    answerOldWorkspace({ lab: '0.16.0' })
+    await flushPromises()
+
+    expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Team Studio')
+    expect(dialog.get('[data-testid="catalog-workflow-target-status"]').text()).toBe(
+      'Stopped · every file here'
+    )
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+    expect(launchCatalogWorkflow).toHaveBeenCalledWith(
+      'ltx',
+      { where: 'local', build: 'team' },
+      'team-workspace',
       { downloadMissing: false }
     )
   })
@@ -426,7 +519,7 @@ describe('a workflow that only runs on Comfy Cloud', () => {
     await flushPromises()
 
     const action = dialog.get('[data-testid="catalog-workflow-action"]')
-    expect(action.text()).toContain('Run on Comfy Cloud')
+    expect(action.text()).toContain('Open in Comfy Cloud')
     await action.trigger('click')
     await flushPromises()
     expect(launchCatalogWorkflow).toHaveBeenCalledWith(

@@ -107,6 +107,16 @@ build. A page can name the run that asks with the model's optional `run` key;
 model. Desktop pauses the download, keeping the part already saved, unless
 another run or window still waits for the file.
 
+A build from `localBuilds()` may include an `updateVersion` label from Desktop's
+last update check. When the person chooses to update that build, call
+`updateLocal({ build: id })`. Pass `minVersion` to update only when the installed
+ComfyUI needs a newer version. Desktop asks for confirmation before updating.
+For a running build, Desktop asks the person to let jobs finish and stop the
+build in Manage. When they retry, the confirmation offers to restart it after
+the update. The result has state `done`, `cancelled` or `failed`, with an
+`error` message on failure. Check for the method before offering an update on
+older Desktop versions, and refresh `localBuilds()` afterwards.
+
 `machine()` gives the operating system, and the memory of the graphics card or
 that there is no GPU when Desktop can read it. Desktop waits at most 5 seconds
 for the asynchronous part of that read; a driver tool that it waits for
@@ -121,6 +131,17 @@ its window if needed, and resolves `{ opened: true }` once ComfyUI has loaded
 the workflow, or `{ opened: false, error }` with the reason in words. Both
 members are absent on Desktop builds that predate them, so a page checks for
 them and keeps its file download as the fallback.
+
+The request can also carry `layout` and `promptId`. `layout` is the app
+author's arrangement of the run's nodes, keyed by the prompt's node ids: a spot
+and size for each node, groups with a title and a box, and notes with text and a
+box. After ComfyUI loads the workflow, Desktop moves the named nodes, adds the
+groups and notes, and fits the view. A node the layout does not name stays where
+ComfyUI put it. `promptId` is the id ComfyUI or Comfy Cloud gave the run;
+Desktop reads that run's outputs and shows them on the output nodes. Desktop
+drops a layout that breaks the limits in the type, and a `promptId` that is not
+1 to 64 letters, digits and hyphens, and opens the workflow without it. Desktop
+builds that predate them ignore both.
 
 `track(name, props)` reports what the person does on the page, such as
 `track('click', { target: 'run' })`. Desktop sends it as

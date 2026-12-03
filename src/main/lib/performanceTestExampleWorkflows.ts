@@ -139,7 +139,9 @@ export async function loadPerformanceTestExampleArtifacts(
     ])
   } catch (error) {
     const message = (error as Error)?.message ?? ''
-    if (/\bnet::ERR_/.test(message)) throw new ExampleWorkflowFetchError('offline')
+    if (/\bnet::ERR_(?!CONTENT_DECODING_FAILED\b)/.test(message)) {
+      throw new ExampleWorkflowFetchError('offline')
+    }
     if (/^HTTP 404\b/.test(message)) throw new ExampleWorkflowFetchError('unavailable')
     throw error
   }

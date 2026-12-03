@@ -499,11 +499,14 @@ describe('desktopFeatureFlags', () => {
 })
 
 describe('_resolveLaunchMode', () => {
-  it('allows a launch-scoped console override without changing the installation', () => {
-    const installation = { ...installOf('standalone'), launchMode: 'window' }
+  it.each([
+    ['window', 'console'],
+    ['console', 'window']
+  ])('overrides %s with %s for one launch', (configured, override) => {
+    const installation = { ...installOf('standalone'), launchMode: configured }
 
-    expect(_resolveLaunchMode(installation, { launchModeOverride: 'console' })).toBe('console')
-    expect(installation.launchMode).toBe('window')
+    expect(_resolveLaunchMode(installation, { launchModeOverride: override })).toBe(override)
+    expect(installation.launchMode).toBe(configured)
   })
 
   it('uses the persisted mode for unsupported overrides', () => {
@@ -3408,6 +3411,16 @@ describe('Performance Test guardrail', () => {
 
   const other = { sessionId: 'guard-other', name: 'Other Install' }
   const otherPerf = { sessionId: 'performance-test:guard-other', name: 'Other Install' }
+
+  it('refuses to start a performance session while its installation is being updated', async () => {
+    _operationAborts.set('guard-bench', new AbortController())
+    try {
+      expect(await handleLaunch(ctxFor('guard-bench', PERF))).toMatchObject({ ok: false })
+      expect(spawned).toBe(0)
+    } finally {
+      _operationAborts.delete('guard-bench')
+    }
+  })
 
   it('refuses while another installation is running, and names it', async () => {
     runSession('guard-other', 'Other Install')

@@ -26,6 +26,7 @@ import {
   _onComfyRestarted,
   _onModelFolderRelaunch,
   _operationAborts,
+  _hasActiveLaunch,
   _runningSessions,
   _pendingPorts,
   _reservePort,
@@ -755,7 +756,8 @@ export function _resolveLaunchMode(
   inst: InstallationRecord,
   actionData?: Record<string, unknown>
 ): string {
-  if (actionData?.launchModeOverride === 'console') return 'console'
+  const override = actionData?.launchModeOverride
+  if (override === 'console' || override === 'window') return override
   return (inst.launchMode as string | undefined) || 'window'
 }
 
@@ -966,7 +968,9 @@ export async function handleLaunch(ctx: ActionContext): Promise<ActionResult> {
   if (_runningSessions.has(sessionId)) {
     return { ok: false, message: i18n.t('errors.alreadyRunning') }
   }
-  if (_operationAborts.has(sessionId)) {
+  const sourceUnderMaintenance =
+    _operationAborts.has(installationId) && !_hasActiveLaunch(installationId)
+  if (_operationAborts.has(sessionId) || sourceUnderMaintenance) {
     return { ok: false, message: 'Another operation is already running for this installation.' }
   }
   const launch = _beginLaunch(sessionId, { local: isLocalSource(ctx.inst.sourceId) })

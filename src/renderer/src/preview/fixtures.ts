@@ -181,6 +181,7 @@ export function isPreviewPlatform(value: string | null): value is PreviewPlatfor
 }
 
 export const LATEST_STABLE_TAG = 'v0.42.4'
+export const BUNDLED_COMFY_TAG = 'v0.42.1'
 
 export const RELEASE_OPTIONS: FieldOption[] = [
   {
@@ -404,6 +405,7 @@ function catalogWorkflow(
     | 'useCases'
     | 'models'
     | 'badges'
+    | 'downloadBytes'
   >
 ): CatalogWorkflow {
   return {
@@ -507,7 +509,8 @@ export const HOME_WORKFLOWS: CatalogWorkflow[] = [
     canOpenCloud: true,
     useCases: ['generate-images'],
     models: ['Flux'],
-    badges: [PRO_BADGE]
+    badges: [PRO_BADGE],
+    downloadBytes: 22_200_000_000
   }),
   catalogWorkflow({
     id: 'image-to-video',

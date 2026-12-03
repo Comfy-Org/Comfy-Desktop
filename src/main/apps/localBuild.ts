@@ -2,6 +2,11 @@ import { promises as fsp } from 'fs'
 import path from 'path'
 import semver from 'semver'
 
+import {
+  DASHBOARD_WORKSPACE_SETTING,
+  PERSONAL_WORKSPACE_ID,
+  isInstallationInWorkspace
+} from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import * as installations from '../installations'
 import type { InstallationRecord } from '../installations'
 import { isInstallRunning } from '../lib/ipc/installationVisibility'
@@ -9,6 +14,7 @@ import { resolveDownloadContextById } from '../lib/modelDownloadPaths'
 import { _hasActiveLaunch, _operationAborts, _runningSessions, sourceMap } from '../lib/ipc/shared'
 import { resolveComfyDir } from '../lib/models'
 import { coreSemver, coreVerifiedSemver } from '../lib/version'
+import * as settings from '../settings'
 
 const LEGACY_DESKTOP_SOURCE = 'desktop'
 const VERSION_FILE = 'comfyui_version.py'
@@ -18,6 +24,7 @@ export interface LocalBuild {
   id: string
   name: string
   version: string | null
+  updateVersion?: string
   port: number | null
   starting: boolean
   lastLaunchedAt: number
@@ -42,14 +49,18 @@ export function pickedBuild(want: unknown): string | null {
   return typeof build === 'string' && build !== '' ? build : null
 }
 
-async function versionOnDisk(inst: InstallationRecord): Promise<string | null> {
+export async function versionOnDisk(inst: InstallationRecord): Promise<string | null> {
   const file = path.join(resolveComfyDir(inst.installPath), VERSION_FILE)
   const text = await fsp.readFile(file, 'utf8').catch(() => null)
   return text === null ? null : releaseVersion(VERSION_LINE.exec(text)?.[1])
 }
 
-async function installedVersion(inst: InstallationRecord): Promise<string | null> {
-  return (await versionOnDisk(inst)) ?? coreVerifiedSemver(inst) ?? coreSemver(inst)
+export function recordedVersion(inst: InstallationRecord): string | null {
+  return coreVerifiedSemver(inst) ?? coreSemver(inst)
+}
+
+export async function installedVersion(inst: InstallationRecord): Promise<string | null> {
+  return (await versionOnDisk(inst)) ?? recordedVersion(inst)
 }
 
 export function runningPortOf(installationId: string): number | null {
@@ -67,7 +78,7 @@ function isLocalBuild(inst: InstallationRecord): boolean {
   )
 }
 
-function runsOnThisComputer(inst: InstallationRecord): boolean {
+export function runsOnThisComputer(inst: InstallationRecord): boolean {
   return isLocalBuild(inst) && inst.status === 'installed'
 }
 
@@ -81,8 +92,10 @@ function isBeingChanged(installationId: string): boolean {
 }
 
 async function describeBuild(inst: InstallationRecord): Promise<LocalBuild> {
+  const tag = sourceMap[inst.sourceId]?.getStatusTag?.(inst)
   return {
     id: inst.id,
+    ...(tag?.style === 'update' && tag.version ? { updateVersion: tag.version } : {}),
     name: inst.name,
     version: await installedVersion(inst),
     port: runningPortOf(inst.id),
@@ -91,15 +104,25 @@ async function describeBuild(inst: InstallationRecord): Promise<LocalBuild> {
   }
 }
 
+async function buildsInSelectedWorkspace(): Promise<InstallationRecord[]> {
+  const workspaceId = settings.get(DASHBOARD_WORKSPACE_SETTING) || PERSONAL_WORKSPACE_ID
+  return (await installations.list()).filter((inst) => isInstallationInWorkspace(inst, workspaceId))
+}
+
+function isUsable(inst: InstallationRecord): boolean {
+  return runsOnThisComputer(inst) && !isBeingChanged(inst.id)
+}
+
 export async function usableLocalBuilds(): Promise<LocalBuild[]> {
-  const usable = (await installations.list()).filter(
-    (inst) => runsOnThisComputer(inst) && !isBeingChanged(inst.id)
-  )
-  return Promise.all(usable.map(describeBuild))
+  return Promise.all((await buildsInSelectedWorkspace()).filter(isUsable).map(describeBuild))
+}
+
+export async function usableLocalBuildsInAnyWorkspace(): Promise<LocalBuild[]> {
+  return Promise.all((await installations.list()).filter(isUsable).map(describeBuild))
 }
 
 export async function installingLocalBuilds(): Promise<LocalBuild[]> {
-  const installing = (await installations.list()).filter(isFirstInstallUnderWay)
+  const installing = (await buildsInSelectedWorkspace()).filter(isFirstInstallUnderWay)
   return Promise.all(installing.map(describeBuild))
 }
 

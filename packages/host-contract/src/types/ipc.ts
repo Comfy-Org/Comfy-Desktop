@@ -3,6 +3,7 @@ import type { FirstUseMode } from '../shared/firstUseMode'
 import type { GpuTier } from '../shared/gpuTier'
 import type { AppTags } from '../shared/appTags'
 import type { NewWindowDashboardPage } from '../shared/dashboardPages'
+import type { DeployFailureReason } from '../shared/deployFailureReason'
 export type { FirstUseMode }
 import type { PlatformSettingsPage } from '../shared/platformSettings'
 export type { PlatformSettingsPage }
@@ -96,12 +97,15 @@ export interface DeployHandoff {
   snapshotPath: string
 }
 
-export type DeployHandoffResult = ({ ok: true } & DeployHandoff) | { ok: false; message: string }
-
-export interface PromoteLocalInstanceResult {
-  ok: boolean
-  message?: string
+export interface DeployFailure {
+  ok: false
+  message: string
+  reason: DeployFailureReason
 }
+
+export type DeployHandoffResult = ({ ok: true } & DeployHandoff) | DeployFailure
+
+export type PromoteLocalInstanceResult = { ok: true } | DeployFailure
 
 export type Unsubscribe = () => void
 
@@ -605,6 +609,21 @@ export interface PromptDef {
 export interface ModalDetailGroup {
   label: string
   items: string[]
+}
+
+export interface SystemModalSpec {
+  id: string
+  title: string
+  message: string
+  hint?: string
+  note?: string
+  details?: ModalDetailGroup[]
+  confirmLabel: string
+  cancelLabel: string
+  confirmStyle?: 'primary' | 'danger'
+  secondaryLabel?: string
+  secondaryStyle?: 'primary' | 'danger' | 'default'
+  theme: { bg: string; text: string }
 }
 
 export interface ListAction {
