@@ -31,8 +31,12 @@ import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import Tooltip from '../components/ui/Tooltip.vue'
 import type { LocalBuildVersions } from '../../../shared/catalogWorkflowCompatibility'
 import { productLink } from '../../../shared/productLink'
+import { buildProgressOf, useConfirmStopTask } from '../composables/useBuildProgress'
 import { useDialogs } from '../composables/useDialogs'
+import { useQuickUpdate } from '../composables/useQuickUpdate'
+import { openInstallManager } from '../lib/openInstallManager'
 import { useAuthStore } from '../stores/authStore'
+import { useProgressStore } from '../stores/progressStore'
 import { useSessionStore } from '../stores/sessionStore'
 import type {
   CatalogWorkflow,
@@ -43,6 +47,7 @@ import type {
 } from '../types/ipc'
 import WorkflowGraphPreview from './WorkflowGraphPreview.vue'
 import WorkflowResultPreview from './WorkflowResultPreview.vue'
+import { useBuildMenuHost } from './home/useBuildMenu'
 import { formatBytes, useWorkflowLabels } from './useWorkflowLabels'
 import {
   bestChoice,
@@ -72,6 +77,17 @@ const { t } = useI18n()
 const labels = useWorkflowLabels()
 const authStore = useAuthStore()
 const sessionStore = useSessionStore()
+const progressStore = useProgressStore()
+const buildMenuHost = useBuildMenuHost()
+const updateRequests = ref(new Map<string, string | null>())
+const { runQuickUpdate } = useQuickUpdate({
+  onShowProgress: (opts) => {
+    updateRequests.value = new Map(updateRequests.value).set(opts.installationId, pickedKey.value)
+    void buildMenuHost.showProgress(opts)
+  },
+  onUnavailable: (inst) => openInstallManager(inst, { initialTab: 'update' })
+})
+const confirmStopTask = useConfirmStopTask()
 const online = useOnline()
 
 const tab = ref<PreviewTab>('result')
@@ -85,6 +101,7 @@ const openingWithoutFiles = ref(false)
 const error = ref('')
 const aboutOpen = ref(false)
 const showAllFiles = ref(false)
+const pickerOpen = ref(false)
 
 const tabs = computed(() => [
   { value: 'result' as const, label: t('workflowLaunch.result'), testId: 'workflow-tab-result' },
@@ -177,7 +194,25 @@ const missingBytes = computed(() =>
   selected.value ? knownBytes(missingFiles(selected.value)) : null
 )
 
+function updateProgress(choice: TargetChoice): ReturnType<typeof buildProgressOf> {
+  if (choice.where !== 'local') return null
+  const progress = buildProgressOf(progressStore, choice.build.id)
+  return progress?.kind === 'update' ? progress : null
+}
+
+function canUpdate(choice: TargetChoice): boolean {
+  return choice.updateTo !== null && !updateProgress(choice)
+}
+
+function updatingLabel(progress: NonNullable<ReturnType<typeof buildProgressOf>>): string {
+  return progress.percent === null
+    ? t('updateProgress.status')
+    : t('updateProgress.tileStatus', { percent: progress.percent })
+}
+
 function choiceStatus(choice: TargetChoice): string {
+  const updating = updateProgress(choice)
+  if (updating) return updatingLabel(updating)
   switch (choice.state) {
     case 'outdated':
       return t('workflowLaunch.status.outdated', {
@@ -503,10 +538,24 @@ async function loadNeeds(): Promise<void> {
   if (request === needsRequest) needs.value = loaded
 }
 
-async function loadVersions(): Promise<void> {
+let newestVersionsRead: Promise<boolean> = Promise.resolve(true)
+
+function loadVersions({ keepOnError = false } = {}): Promise<boolean> {
   const request = ++versionsRequest
-  const loaded = await window.api.catalogLocalBuildVersions().catch(() => ({}))
-  if (request === versionsRequest) versions.value = loaded
+  newestVersionsRead = window.api
+    .catalogLocalBuildVersions()
+    .catch(() => null)
+    .then((loaded) => {
+      if (request !== versionsRequest) return false
+      if (loaded) versions.value = loaded
+      else if (!keepOnError) versions.value = {}
+      return true
+    })
+  return newestVersionsRead
+}
+
+async function untilVersionsSettle(read: Promise<boolean>): Promise<void> {
+  while (!(await read)) read = newestVersionsRead
 }
 
 function loadBuildDetails(): void {
@@ -546,6 +595,96 @@ async function launch(
     openingWithoutFiles.value = false
   }
 }
+
+function updateBuild(choice: TargetChoice): void {
+  error.value = ''
+  void runQuickUpdate(choice.build)
+}
+
+const panelUpdate = computed(() => {
+  for (const choice of choices.value) {
+    const progress = updateProgress(choice)
+    if (progress && updateRequests.value.has(choice.build.id)) return { choice, progress }
+  }
+  return null
+})
+
+const panelUpdateAmount = computed(() => {
+  const percent = panelUpdate.value?.progress.percent ?? null
+  return t('workflowLaunch.update.amount', {
+    amount:
+      percent === null
+        ? t('updateProgress.status')
+        : t('workflowLaunch.update.percent', { percent })
+  })
+})
+
+function canStop(choice: TargetChoice): boolean {
+  const progress = updateProgress(choice)
+  return !!progress?.cancellable && !progress.cancelling
+}
+
+function stopUpdate(choice: TargetChoice): void {
+  void confirmStopTask(choice.build.id, choice.build.name)
+}
+
+function selectChoice(choice: TargetChoice): void {
+  if (canStop(choice)) stopUpdate(choice)
+  else if (canUpdate(choice)) updateBuild(choice)
+  else pickedKey.value = choice.key
+}
+
+const updatingBuilds = computed(() =>
+  choices.value.filter((choice) => updateProgress(choice)).map((choice) => choice.build.id)
+)
+
+function forgetUpdate(id: string): void {
+  const requests = new Map(updateRequests.value)
+  requests.delete(id)
+  updateRequests.value = requests
+}
+
+async function settleUpdate(id: string): Promise<void> {
+  const pickedAtRequest = updateRequests.value.get(id) ?? null
+  forgetUpdate(id)
+  const operation = progressStore.operations.get(id)
+  const name = props.installations.find((build) => build.id === id)?.name ?? ''
+  if (operation?.result?.cancelled) return
+  if (operation?.error) {
+    error.value = t('workflowLaunch.update.failed', { name })
+    return
+  }
+  const workspaceAtRead = props.workspaceId
+  await untilVersionsSettle(loadVersions({ keepOnError: true }))
+  if (props.workspaceId !== workspaceAtRead) return
+  const updated = choices.value.find((choice) => choice.key === `local:${id}`)
+  if (!updated || updated.disabled) {
+    error.value = t('workflowLaunch.update.stillOld', {
+      name,
+      version: props.workflow.minComfyUIVersion ?? ''
+    })
+    return
+  }
+  if (pickedKey.value === pickedAtRequest) pickedKey.value = updated.key
+}
+
+watch(updatingBuilds, (now, before) => {
+  const finished = before.filter((id) => !now.includes(id))
+  for (const id of finished) {
+    if (updateRequests.value.has(id)) void settleUpdate(id)
+    else void loadVersions({ keepOnError: true })
+  }
+})
+
+watch(pickerOpen, async (open) => {
+  if (!open || !selected.value) return
+  await nextTick()
+  requestAnimationFrame(() =>
+    document
+      .querySelector<HTMLElement>(`[data-testid="catalog-workflow-target-${selected.value?.key}"]`)
+      ?.focus()
+  )
+})
 
 function openTutorial(): void {
   if (tutorialLink.value) void window.api.openExternal(tutorialLink.value)
@@ -792,6 +931,7 @@ onMounted(loadBuildDetails)
             <h3 :class="CAPTION">{{ t('workflowLaunch.openIn') }}</h3>
             <Menu
               v-if="choices.length > 0"
+              v-model:open="pickerOpen"
               :modal="false"
               align="start"
               :side-offset="6"
@@ -831,7 +971,25 @@ onMounted(loadBuildDetails)
                     >
                   </span>
                   <span
-                    v-if="shown && choiceSize(shown)"
+                    v-if="panelUpdate"
+                    class="flex max-w-[40%] min-w-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums"
+                    data-testid="catalog-workflow-target-progress"
+                  >
+                    <Spinner
+                      class="size-3 shrink-0 motion-reduce:animate-none"
+                      aria-hidden="true"
+                    />
+                    <span class="flex min-w-0 gap-1">
+                      <span class="truncate">{{ panelUpdate.choice.build.name }}</span>
+                      <span
+                        class="shrink-0"
+                        data-testid="catalog-workflow-target-progress-amount"
+                        >{{ panelUpdateAmount }}</span
+                      >
+                    </span>
+                  </span>
+                  <span
+                    v-else-if="shown && choiceSize(shown)"
                     class="text-[12px] text-muted-foreground tabular-nums"
                   >
                     {{ choiceSize(shown) }}
@@ -848,9 +1006,9 @@ onMounted(loadBuildDetails)
                 :key="choice.key"
                 class="h-auto items-center gap-2.5 py-1.5"
                 :class="choice.key === selected?.key && 'bg-muted data-highlighted:bg-muted'"
-                :disabled="choice.disabled"
+                :disabled="choice.disabled && !canUpdate(choice) && !canStop(choice)"
                 :data-testid="`catalog-workflow-target-${choice.key}`"
-                @select="pickedKey = choice.key"
+                @select="selectChoice(choice)"
               >
                 <component
                   :is="choice.where === 'cloud' ? Cloud : Laptop"
@@ -870,6 +1028,24 @@ onMounted(loadBuildDetails)
                 >
                   {{ choiceSize(choice) }}
                 </span>
+                <Button
+                  v-if="canStop(choice)"
+                  as="span"
+                  variant="secondary"
+                  size="sm"
+                  :data-testid="`catalog-workflow-stop-${choice.build.id}`"
+                >
+                  {{ t('workflowLaunch.update.stop') }}
+                </Button>
+                <Button
+                  v-else-if="canUpdate(choice)"
+                  as="span"
+                  variant="secondary"
+                  size="sm"
+                  :data-testid="`catalog-workflow-update-${choice.build.id}`"
+                >
+                  {{ t('workflowLaunch.action.update') }}
+                </Button>
               </MenuItem>
             </Menu>
             <p
@@ -879,6 +1055,16 @@ onMounted(loadBuildDetails)
             >
               {{ t('workflowLaunch.noLocalBuild') }}
             </p>
+            <span
+              role="status"
+              class="sr-only"
+              data-testid="catalog-workflow-update-announcement"
+              >{{
+                panelUpdate
+                  ? t('workflowLaunch.update.running', { name: panelUpdate.choice.build.name })
+                  : ''
+              }}</span
+            >
             <p
               v-if="partnerOnly"
               class="m-0 mt-2 flex items-center gap-1.5 text-[12px]/4 text-muted-foreground"
