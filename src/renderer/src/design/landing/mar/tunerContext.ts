@@ -177,7 +177,8 @@ export const when = {
     () =>
       !can.value.catalogPages &&
       !hidesRecents.value &&
-      ((onHome.value && can.value.onboarding) || (createScreen.open && createLook.id === 'V15'))
+      ((onHome.value && can.value.onboarding) ||
+        (createScreen.open && (createLook.id === 'V15' || createLook.id === 'V17')))
   ),
   homeTour: computed(() => onHome.value && can.value.onboarding),
   createLook: computed(() => can.value.onboarding && createScreen.open),

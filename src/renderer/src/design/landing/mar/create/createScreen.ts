@@ -162,6 +162,16 @@ export function startWithAgentAsk(start: AgentStart): void {
   land(activeInstance.value, 'Untitled workflow', false)
 }
 
+export function startWithTemplates(): void {
+  graphOpen.scratch = true
+  graphOpen.templates = ''
+  land(activeInstance.value, 'Untitled workflow', false)
+}
+
+export function openFileWorkflow(name: string): void {
+  land(activeInstance.value, name, false)
+}
+
 export function startWithNodeSearch(): void {
   graphOpen.nodeSearch = true
   land(activeInstance.value, 'Untitled workflow', false)
