@@ -1447,6 +1447,23 @@ describe('the workflow page', () => {
     expect(list.find('svg[class*="lucide-check"]').exists()).toBe(false)
   })
 
+  it('puts the build picker just above the buttons, and opens its list upward', async () => {
+    const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
+
+    const footer = dialog.get('footer')
+    const picker = footer.get('[data-testid="catalog-workflow-target"]')
+    const action = footer.get('[data-testid="catalog-workflow-action"]')
+    expect(
+      picker.element.compareDocumentPosition(action.element) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+
+    picker.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flushPromises()
+
+    const list = onPage('catalog-workflow-target-local:lab').closest('[role="menu"]')
+    expect(list?.getAttribute('data-side')).toBe('top')
+  })
+
   it('opens the tutorial in the browser, not in a window of its own', async () => {
     const tutorialUrl = 'https://docs.comfy.org/tutorials/video/ltx'
     const dialog = await mountDialog([LAB, CLOUD], { ...WORKFLOW, tutorialUrl })
