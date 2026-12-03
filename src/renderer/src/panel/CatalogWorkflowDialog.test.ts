@@ -310,6 +310,20 @@ describe('opening a catalog workflow', () => {
     expect(dialog.emitted('close')).toBeUndefined()
   })
 
+  it('shows the Comfy logo for workflows by ComfyUI, and an initial for other authors', async () => {
+    const byComfy = await mountDialog([LAB, CLOUD], { ...WORKFLOW, author: 'ComfyUI' })
+    const comfyAvatar = byComfy.get('[data-testid="catalog-workflow-author-avatar"]')
+    expect(comfyAvatar.find('svg').exists()).toBe(true)
+    expect(comfyAvatar.text()).toBe('')
+    byComfy.unmount()
+
+    const byRob = await mountDialog([LAB, CLOUD], { ...WORKFLOW, author: 'Rob' })
+    const robAvatar = byRob.get('[data-testid="catalog-workflow-author-avatar"]')
+    expect(robAvatar.find('svg').exists()).toBe(false)
+    expect(robAvatar.text()).toBe('R')
+    byRob.unmount()
+  })
+
   it('names the close button in the reader’s language', async () => {
     const dialog = await mountDialog([LAB, CLOUD])
 
