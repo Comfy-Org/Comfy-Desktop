@@ -145,7 +145,7 @@ const INPUT_KINDS = [
   { mediaType: '3d', icon: Box }
 ] as const
 const inputCounts = computed<Record<(typeof INPUT_KINDS)[number]['mediaType'], number>>(() => {
-  if (!needs.value) {
+  if (!needs.value?.graph) {
     const listed = props.workflow.inputKinds ?? {}
     return {
       image: listed.image ?? 0,
