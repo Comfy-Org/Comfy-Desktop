@@ -359,7 +359,7 @@
       "stop": "停止",
       "failed": "无法更新 {name}，请重试。",
       "stillOld": "{name} 已更新，但此工作流需要 ComfyUI {version} 或更高版本。",
-      "unchecked": "{name} 已更新，但无法检查其版本。请重新打开此工作流再试。"
+      "unchecked": "{name} 已更新，但无法检查其版本。请关闭此页面后再回来查看。"
     },
     "status": {
       "outdated": "需要 ComfyUI {version} 或更高版本",

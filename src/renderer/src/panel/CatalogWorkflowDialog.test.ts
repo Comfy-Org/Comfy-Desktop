@@ -660,7 +660,7 @@ describe('opening a catalog workflow', () => {
     await flushPromises()
 
     expect(dialog.get('[data-testid="catalog-workflow-error"]').text()).toBe(
-      "Old updated, but Desktop couldn't check its version. Open the workflow again to retry."
+      "Old updated, but Desktop couldn't check its version. Close this page and come back to check again."
     )
   })
 
