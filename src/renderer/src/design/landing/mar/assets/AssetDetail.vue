@@ -370,7 +370,7 @@ const details = computed(() =>
         headDate.value ? undefined : added.value
       ],
       ['Saved in', improved.value ? savedLine.value : undefined],
-      ['Length', facts.value.duration],
+      ['Length', improved.value ? undefined : facts.value.duration],
       ['Run time', facts.value.seconds ? `${facts.value.seconds.toFixed(1)}s` : undefined],
       ['Uploaded by', facts.value.uploadedBy ?? (hasRunData.value ? build : undefined)]
     ] as [string, string | undefined][]
@@ -410,9 +410,12 @@ const extension = computed(() => {
   return dot >= 0 ? asset.name.slice(dot + 1).toUpperCase() : facts.value.format
 })
 const chips = computed(() =>
-  [extension.value, asset.type === '3d' ? undefined : dims.value, asset.size].filter(
-    (c): c is string => !!c
-  )
+  [
+    extension.value,
+    asset.type === '3d' ? undefined : dims.value,
+    improved.value ? facts.value.duration : undefined,
+    asset.size
+  ].filter((c): c is string => !!c)
 )
 const appViewer = computed(() => can.value.appAssets && !editable)
 const subtitle = computed(
@@ -2403,6 +2406,9 @@ onBeforeUnmount(() => {
   margin-top: 12px;
 }
 .mad-chips .mad-tag {
+  padding: 0 8px;
+  border-radius: 6px;
+  background: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
   font-variant-numeric: tabular-nums;
 }
 .mad-prompts {
