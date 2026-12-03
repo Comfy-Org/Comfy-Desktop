@@ -84,6 +84,7 @@ import {
 } from '../lib/setupOptionCards'
 import InstallLocationRow from '../components/InstallLocationRow.vue'
 import InstallCustomNodesPicker from '../components/InstallCustomNodesPicker.vue'
+import InstallCustomNodesRow from '../components/InstallCustomNodesRow.vue'
 import type { CustomNodeChoice } from '../../../shared/customNodeChoices'
 import SetupFormRow from '../components/SetupFormRow.vue'
 import SetupSummaryRow from '../components/SetupSummaryRow.vue'
@@ -133,7 +134,7 @@ const gpuName = ref('')
 const systemInfo = ref<SystemInfo | null>(null)
 const machineUnsupported = ref(false)
 const unsupportedReason = ref('')
-const view = ref<'summary' | 'change'>('summary')
+const view = ref<'summary' | 'change' | 'customNodes'>('summary')
 const localDeviceKind = useLocalDeviceKind()
 const hardwareWarning = ref('')
 const hardwarePickedByHand = ref(false)
@@ -1012,6 +1013,21 @@ function handleTextAction(field: SourceField): void {
 }
 
 const customNodeChoices = ref<CustomNodeChoice[]>([])
+const customNodeDraft = ref<CustomNodeChoice[]>([])
+
+function openCustomNodes(): void {
+  customNodeDraft.value = customNodeChoices.value.map((choice) => ({ ...choice }))
+  view.value = 'customNodes'
+}
+
+function saveCustomNodes(): void {
+  customNodeChoices.value = customNodeDraft.value
+  view.value = 'summary'
+}
+
+function discardCustomNodes(): void {
+  view.value = 'summary'
+}
 const offersCustomNodes = computed(
   () => !managedBuildMode.value && currentSource.value?.id === 'standalone'
 )
@@ -1829,10 +1845,12 @@ async function useExistingComfy(): Promise<void> {
 }
 
 const useTakeoverHost = computed(() => props.hideBackToDashboard)
-const modalTitle = computed(() =>
-  t(view.value === 'change' ? 'newInstall.changeSetupTitle' : 'newInstall.newBuildTitle')
-)
+const modalTitle = computed(() => {
+  if (view.value === 'customNodes') return t('newInstall.customNodes.title')
+  return t(view.value === 'change' ? 'newInstall.changeSetupTitle' : 'newInstall.newBuildTitle')
+})
 const modalLead = computed(() => {
+  if (view.value === 'customNodes') return t('newInstall.customNodes.lead')
   if (view.value !== 'change') return t('chooser.newInstallDesc')
   return t(
     startFrom.value === 'existing' ? 'newInstall.existingComfyLead' : 'newInstall.changeSetupLead'
@@ -1869,7 +1887,7 @@ defineExpose({ open })
     :dialog-label="ariaLabel"
     :title="modalTitle"
     :lead="modalLead"
-    :anchor-top="view === 'change'"
+    :anchor-top="view !== 'summary'"
     :brand-backdrop="useTakeoverHost"
     :closable="view === 'summary' && !hideBackToDashboard"
     data-testid="new-build-modal"
@@ -2057,9 +2075,10 @@ defineExpose({ open })
             >
           </SetupSummaryRow>
         </template>
-        <InstallCustomNodesPicker
+        <InstallCustomNodesRow
           v-if="offersCustomNodes && summaryRows.length > 0"
-          v-model="customNodeChoices"
+          :choices="customNodeChoices"
+          @edit="openCustomNodes"
         />
         <div
           v-if="initializing && fieldSummaryRows.length === 0"
@@ -2079,6 +2098,8 @@ defineExpose({ open })
         />
       </div>
     </div>
+
+    <InstallCustomNodesPicker v-else-if="view === 'customNodes'" v-model="customNodeDraft" />
 
     <div
       v-else
@@ -2432,7 +2453,29 @@ defineExpose({ open })
     </div>
 
     <template #footer>
-      <template v-if="view === 'change'">
+      <template v-if="view === 'customNodes'">
+        <span class="flex-1" />
+        <Button
+          size="lg"
+          variant="secondary"
+          type="button"
+          data-testid="custom-nodes-discard"
+          @click="discardCustomNodes"
+        >
+          {{ $t('newInstall.discardChanges') }}
+        </Button>
+        <Button
+          type="button"
+          size="lg"
+          variant="inverted"
+          class="min-w-[104px]"
+          data-testid="custom-nodes-save"
+          @click="saveCustomNodes"
+        >
+          {{ $t('newInstall.saveChanges') }}
+        </Button>
+      </template>
+      <template v-else-if="view === 'change'">
         <TermsConsentRow
           v-if="needsConsent && startFrom === 'existing'"
           class="config-consent mr-2 min-w-0"

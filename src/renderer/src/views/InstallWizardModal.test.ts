@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
 import InstallWizardModal from './InstallWizardModal.vue'
@@ -703,26 +703,26 @@ describe('InstallWizardModal heading', () => {
     ;(window.api.buildInstallation as ReturnType<typeof vi.fn>).mockResolvedValue({
       sourceId: 'standalone'
     })
-    const host = document.createElement('div')
-    document.body.append(host)
-    const wrapper = mountModal({}, { attachTo: host })
+    const wrapper = mountModal()
     ;(wrapper.vm as unknown as { open: () => Promise<void> }).open()
     await flushPromises()
 
-    const picker = wrapper.get('[data-testid="install-custom-nodes"]')
-    const page = new DOMWrapper(document.body)
-    expect(picker.get('[data-testid="install-custom-nodes-summary"]').text()).toBe('None')
-    await picker.get('[data-testid="install-custom-nodes-toggle"]').trigger('click')
-    await flushPromises()
-    await page
+    expect(wrapper.get('[data-testid="install-custom-nodes-summary"]').text()).toBe('None')
+    await wrapper.get('[data-testid="install-custom-nodes-toggle"]').trigger('click')
+    expect(
+      wrapper.find('[data-testid="config-summary"]').exists(),
+      'the page replaces the summary, like Change'
+    ).toBe(false)
+    await wrapper
       .get('[data-testid="install-custom-node-comfyui-kjnodes"] [role="checkbox"]')
       .trigger('click')
-    await page
+    await wrapper
       .get('[data-testid="install-custom-node-link"]')
       .setValue('https://github.com/someone/ComfyUI-Linked.git')
-    await page.get('[data-testid="install-custom-nodes-body"] form').trigger('submit')
+    await wrapper.get('[data-testid="install-custom-nodes-body"] form').trigger('submit')
+    await wrapper.get('[data-testid="custom-nodes-save"]').trigger('click')
     await flushPromises()
-    expect(picker.get('[data-testid="install-custom-nodes-summary"]').text()).toBe(
+    expect(wrapper.get('[data-testid="install-custom-nodes-summary"]').text()).toBe(
       'KJNodes, ComfyUI-Linked'
     )
 
@@ -738,8 +738,31 @@ describe('InstallWizardModal heading', () => {
         ]
       })
     )
-    wrapper.unmount()
-    host.remove()
+  })
+
+  it('drops the custom nodes ticked on the page when Discard is pressed', async () => {
+    ;(window.api.getSources as ReturnType<typeof vi.fn>).mockResolvedValue([
+      {
+        id: 'standalone',
+        label: 'Standalone',
+        fields: [{ id: 'variant', label: 'Hardware', type: 'select' }]
+      }
+    ])
+    ;(window.api.getFieldOptions as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { value: 'cpu', label: 'CPU' }
+    ])
+    const wrapper = mountModal()
+    ;(wrapper.vm as unknown as { open: () => Promise<void> }).open()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="install-custom-nodes-toggle"]').trigger('click')
+    await wrapper
+      .get('[data-testid="install-custom-node-comfyui-kjnodes"] [role="checkbox"]')
+      .trigger('click')
+    await wrapper.get('[data-testid="custom-nodes-discard"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="install-custom-nodes-summary"]').text()).toBe('None')
   })
 
   it('sends no custom nodes when none were picked', async () => {
