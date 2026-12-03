@@ -370,8 +370,7 @@
       "checking": "Checking files…",
       "none": "Nothing to download",
       "title": {
-        "models": "Models",
-        "files": "Files"
+        "models": "Models"
       },
       "state": {
         "installed": "Downloaded",

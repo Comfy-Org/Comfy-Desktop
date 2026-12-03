@@ -264,8 +264,8 @@ describe('opening a catalog workflow', () => {
     expect(dialog.get('[data-testid="catalog-workflow-target-status"]').text()).toBe(
       'Stopped · 2 files missing'
     )
-    expect(dialog.get('[data-testid="workflow-needs"] h3').text()).toBe('Files')
-    expect(dialog.get('[data-testid="workflow-needs-count"]').text()).toBe('4')
+    expect(dialog.get('[data-testid="workflow-needs"] h3').text()).toBe('Models')
+    expect(dialog.get('[data-testid="workflow-needs-count"]').text()).toBe('2')
     expect(dialog.get('[data-testid="workflow-needs-state"]').text()).toBe('Needs download · 2 MB')
     expect(dialog.find('[data-testid="catalog-workflow-note"]').exists()).toBe(false)
     expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain(
@@ -682,7 +682,7 @@ describe('the workflow page', () => {
     )
   })
 
-  it('lists the input files next to the models, marking the ones the build lacks', async () => {
+  it('lists only the models, not the example input files that download with them', async () => {
     catalogWorkflowNeeds.mockResolvedValue({
       ...MATERIAL_NEEDS,
       missingInputsByBuild: { lab: ['texture_fur.png'], sandbox: [], old: [] }
@@ -691,15 +691,10 @@ describe('the workflow page', () => {
 
     const list = dialog.get('[data-testid="workflow-needs-list"]').text()
     expect(list).toContain('ltx_fp8.safetensors')
-    expect(list).toContain('leather_sofa.png')
-    expect(list).toContain('texture_fur.png')
-    const sofa = dialog.get('[data-testid="workflow-needs-input-leather_sofa.png"]')
-    const fur = dialog.get('[data-testid="workflow-needs-input-texture_fur.png"]')
-    expect(sofa.text()).toContain('800 KB')
-    expect(sofa.find('[aria-label="Needs download"]').exists()).toBe(false)
-    expect(fur.find('[aria-label="Needs download"]').exists()).toBe(true)
+    expect(list).not.toContain('leather_sofa.png')
+    expect(list).not.toContain('texture_fur.png')
+    expect(dialog.get('[data-testid="workflow-needs-state"]').text()).toBe('Needs download · 1 MB')
   })
-
   it('lists the files a build lacks first, so a long list never hides one behind the cut', async () => {
     const many = Array.from({ length: 8 }, (_, index) => ({
       filename: `lora_${index}.safetensors`,
@@ -718,11 +713,7 @@ describe('the workflow page', () => {
     const names = dialog
       .findAll('[data-testid="workflow-needs-list"] li span[title]')
       .map((name) => name.text())
-    expect(names.slice(0, 2), 'missing files lead, before any file in place').toEqual([
-      'lora_7.safetensors',
-      'texture_fur.png'
-    ])
-    expect(names).not.toContain('leather_sofa.png')
+    expect(names[0], 'missing models lead, before any model in place').toBe('lora_7.safetensors')
     expect(names).toHaveLength(6)
   })
 
@@ -731,7 +722,7 @@ describe('the workflow page', () => {
     const dialog = await mountDialog([LAB])
 
     const list = dialog.get('[data-testid="workflow-needs-list"]')
-    expect(list.text()).toContain('leather_sofa.png')
+    expect(list.text()).toContain('ltx_fp8.safetensors')
     expect(list.find('svg[class*="lucide-check"]').exists()).toBe(false)
   })
 

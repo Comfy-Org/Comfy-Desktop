@@ -370,8 +370,7 @@
       "checking": "正在检查文件…",
       "none": "无需下载",
       "title": {
-        "models": "模型",
-        "files": "文件"
+        "models": "模型"
       },
       "state": {
         "installed": "已下载",

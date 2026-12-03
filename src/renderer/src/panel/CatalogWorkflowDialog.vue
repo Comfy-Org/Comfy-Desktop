@@ -164,14 +164,7 @@ const needsSummary = computed(() => {
   if (partnerOnly.value) return t('workflowLaunch.needs.partner')
   if (needs.value === undefined) return t('workflowLaunch.needs.checking')
   if (needs.value === null) return t('workflowLaunch.needs.failed')
-  return needsFiles.value ? null : t('workflowLaunch.needs.none')
-})
-
-const needsTitle = computed(() => {
-  if (!needsFiles.value) return t('workflowLaunch.whatItNeeds')
-  return inputs.value.length > 0
-    ? t('workflowLaunch.needs.title.files')
-    : t('workflowLaunch.needs.title.models')
+  return models.value.length > 0 ? null : t('workflowLaunch.needs.none')
 })
 
 const needsState = computed<'installed' | 'downloads' | 'cloud' | null>(() => {
@@ -243,10 +236,11 @@ async function showAllFilesInList(): Promise<void> {
 }
 
 const FILES_SHOWN = 6
-const fileCount = computed(() => fileRows.value.length)
+const modelRows = computed(() => fileRows.value.filter((row) => row.kind === 'model'))
+const fileCount = computed(() => modelRows.value.length)
 const filesCut = computed(() => !showAllFiles.value && fileCount.value > FILES_SHOWN + 1)
 const shownRows = computed(() =>
-  filesCut.value ? fileRows.value.slice(0, FILES_SHOWN) : fileRows.value
+  filesCut.value ? modelRows.value.slice(0, FILES_SHOWN) : modelRows.value
 )
 
 const action = computed<{ label: string; disabled: boolean; run: () => void }>(() => {
@@ -698,9 +692,9 @@ onMounted(loadBuildDetails)
 
           <section class="px-5 py-2.5" data-testid="workflow-needs">
             <div class="flex h-5 items-center gap-2">
-              <h3 :class="CAPTION">{{ needsTitle }}</h3>
+              <h3 :class="CAPTION">{{ t('workflowLaunch.needs.title.models') }}</h3>
               <Badge
-                v-if="needsFiles"
+                v-if="fileCount > 0"
                 variant="badge"
                 severity="secondary"
                 class="tabular-nums"
@@ -735,7 +729,7 @@ onMounted(loadBuildDetails)
               </button>
             </p>
             <ul
-              v-if="needsFiles"
+              v-if="fileCount > 0"
               ref="needsList"
               tabindex="-1"
               class="m-0 mt-1.5 list-none rounded-md p-0 outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -745,9 +739,6 @@ onMounted(loadBuildDetails)
                 v-for="row in shownRows"
                 :key="row.key"
                 class="flex h-8 items-center gap-3 text-sm"
-                :data-testid="
-                  row.kind === 'input' ? `workflow-needs-input-${row.filename}` : undefined
-                "
               >
                 <span class="min-w-0 flex-1 truncate text-foreground" :title="row.path">
                   {{ row.filename }}
