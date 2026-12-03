@@ -1768,7 +1768,7 @@ describe('PanelApp', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="workflows-view"]').isVisible()).toBe(true)
-    expect(wrapper.get('h1').text()).toBe('Workflows')
+    expect(wrapper.get('h1').text()).toBe('Templates')
     expect(current()).toEqual(['app-sidebar-workflows'])
     expect(window.api.navigatePanel).toHaveBeenLastCalledWith('workflows')
 

@@ -280,7 +280,7 @@ function hoverFillClasses(el: HTMLElement): string[] {
 
 describe('Home row See all links', () => {
   it.each([
-    ['home-see-all-workflows', 'See all workflows'],
+    ['home-see-all-workflows', 'See all templates'],
     ['home-see-all-apps', 'See all apps']
   ] as const)(
     '%s reads See all, is named for its list, and goes from the subtle to the muted text color on hover with no fill',

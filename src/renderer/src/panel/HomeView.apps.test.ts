@@ -141,7 +141,7 @@ describe('Home rows', () => {
     const wrapper = await openHome()
 
     for (const [kind, name] of [
-      ['workflows', 'Workflows'],
+      ['workflows', 'Templates'],
       ['apps', 'Apps']
     ] as const) {
       const section = wrapper.get(`[data-testid="home-${kind}"]`)
@@ -166,7 +166,7 @@ describe('Home rows', () => {
     const appsLink = wrapper.get('[data-testid="home-apps"] [data-testid="home-see-all-apps"]')
 
     expect([workflowsLink.text(), appsLink.text()]).toEqual(['See all', 'See all'])
-    expect(workflowsLink.attributes('aria-label')).toBe('See all workflows')
+    expect(workflowsLink.attributes('aria-label')).toBe('See all templates')
     expect(appsLink.attributes('aria-label')).toBe('See all apps')
 
     await workflowsLink.trigger('click')
@@ -327,7 +327,7 @@ describe('Home Workflows row', () => {
     const wrapper = await openHome()
 
     const unavailable = wrapper.get('[data-testid="home-workflows-unavailable"]')
-    expect(unavailable.text()).toContain("Example workflows couldn't be loaded")
+    expect(unavailable.text()).toContain("Templates couldn't be loaded")
     expect(wrapper.find('[data-testid="home-workflows-empty"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="home-see-all-workflows"]').exists()).toBe(true)
     expect(rowTitles(wrapper, 'apps')[0]).toBe('Genjutsu')
@@ -344,7 +344,7 @@ describe('Home Workflows row', () => {
     listHomeWorkflows.mockResolvedValue([])
     const wrapper = await openHome()
 
-    expect(wrapper.get('[data-testid="home-workflows-empty"]').text()).toContain('No workflows yet')
+    expect(wrapper.get('[data-testid="home-workflows-empty"]').text()).toContain('No templates yet')
     expect(wrapper.find('[data-testid="home-workflows-unavailable"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('Check your connection')
     expect(rowTitles(wrapper, 'workflows')).toEqual([])

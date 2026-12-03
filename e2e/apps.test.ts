@@ -418,7 +418,7 @@ test("Home shows the website's apps in their own row, and an app opens inside De
   expect(await ctx.panel.click(SIDEBAR_HOME)).toBe(true)
   await ctx.panel.waitForVisible(HOME_VIEW)
   if (catalogWorkflowsEnabled()) {
-    expect(await ctx.panel.allText(HOME_ROW_HEADINGS)).toEqual(['Workflows', 'Apps'])
+    expect(await ctx.panel.allText(HOME_ROW_HEADINGS)).toEqual(['Templates', 'Apps'])
   } else {
     expect(await ctx.panel.exists(HOME_WORKFLOWS_ROW)).toBe(false)
     expect(await ctx.panel.exists('[data-testid="app-sidebar-workflows"]')).toBe(false)

@@ -112,7 +112,7 @@ describe('AppSidebar', () => {
 
     expect(wrapper.findAll('nav button').map((row) => row.text())).toEqual([
       'Home',
-      'Workflows',
+      'Templates',
       'Apps',
       'Assets',
       'Builds',
@@ -151,9 +151,9 @@ describe('AppSidebar', () => {
   it('marks Workflows as the current page and opens it from its row', async () => {
     const wrapper = await mountSidebar('workflows')
 
-    expect(wrapper.findAll('[aria-current="page"]').map((row) => row.text())).toEqual(['Workflows'])
+    expect(wrapper.findAll('[aria-current="page"]').map((row) => row.text())).toEqual(['Templates'])
     expect(wrapper.get('[data-testid="app-sidebar-workflows"]').attributes('aria-label')).toBe(
-      'Workflows'
+      'Templates'
     )
 
     await wrapper.get('[data-testid="app-sidebar-workflows"]').trigger('click')
@@ -184,7 +184,7 @@ describe('AppSidebar', () => {
 
     expect(wrapper.findAll('nav button').map((row) => row.text())).toEqual([
       'Home',
-      'Workflows',
+      'Templates',
       'Apps',
       'Development',
       'Assets',
@@ -578,7 +578,7 @@ describe('AppSidebar', () => {
       await vi.waitFor(() => expect(shownTooltips()).not.toHaveLength(0))
       tooltipsOnTheWay.push(shownTooltips())
     }
-    expect(tooltipsOnTheWay).toEqual([['Home'], ['Workflows'], ['Apps']])
+    expect(tooltipsOnTheWay).toEqual([['Home'], ['Templates'], ['Apps']])
     wrapper.unmount()
   })
 
