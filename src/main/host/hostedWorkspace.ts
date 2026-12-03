@@ -21,6 +21,7 @@ interface HostedWorkspace {
   origin: string
   ready: boolean
   homeSelected: boolean
+  nativeDialogOpen: boolean
   navigation: number
 }
 
@@ -51,6 +52,7 @@ export function attachHostedWorkspace(entry: ComfyWindowEntry): void {
     origin: url.origin,
     ready: false,
     homeSelected: true,
+    nativeDialogOpen: false,
     navigation: 0
   }
   workspaces.set(entry, workspace)
@@ -99,7 +101,8 @@ export function destroyHostedWorkspace(entry: ComfyWindowEntry): void {
 export function layoutHostedWorkspace(entry: ComfyWindowEntry, bounds: Rectangle | null): boolean {
   const workspace = workspaces.get(entry)
   if (!workspace || workspace.view.webContents.isDestroyed()) return false
-  const show = bounds !== null && workspace.ready && workspace.homeSelected
+  const show =
+    bounds !== null && workspace.ready && workspace.homeSelected && !workspace.nativeDialogOpen
   if (show) workspace.view.setBounds(bounds)
   workspace.view.setVisible(show)
   return show
@@ -110,6 +113,15 @@ export function selectHostedWorkspaceHome(entry: ComfyWindowEntry, selected: boo
   if (!workspace || workspace.homeSelected === selected) return false
   const wasVisible = workspace.view.getVisible()
   workspace.homeSelected = selected
+  entry.layoutViews()
+  return wasVisible !== workspace.view.getVisible()
+}
+
+export function setHostedWorkspaceNativeDialog(entry: ComfyWindowEntry, open: boolean): boolean {
+  const workspace = workspaces.get(entry)
+  if (!workspace || workspace.nativeDialogOpen === open) return false
+  const wasVisible = workspace.view.getVisible()
+  workspace.nativeDialogOpen = open
   entry.layoutViews()
   return wasVisible !== workspace.view.getVisible()
 }

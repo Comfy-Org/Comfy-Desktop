@@ -130,6 +130,59 @@ test('the hosted workspace admits only its configured origin and reveals on read
       await native.click('[data-testid="app-sidebar-home"]')
       await expect.poll(() => visiblePanel(application)).toBe(url)
 
+      await application.evaluate(({ webContents }) => {
+        const panel = webContents
+          .getAllWebContents()
+          .find((contents) => contents.getURL().includes('/panel.html'))!
+        panel.send('app-update:prompt-restart', { version: '99.0.0' })
+      })
+      await expect.poll(() => visiblePanel(application)).toContain('panel.html')
+      await native.waitForVisible('[role="alertdialog"]')
+      expect(await native.click('[data-testid="base-alert-close-icon"]')).toBe(true)
+      await expect.poll(() => visiblePanel(application)).toBe(url)
+
+      await application.evaluate(({ webContents }) => {
+        const panel = webContents
+          .getAllWebContents()
+          .find((contents) => contents.getURL().includes('/panel.html'))!
+        panel.send('app-update:user-action-failed', {
+          message: 'Hosted workspace update fixture error'
+        })
+      })
+      await expect.poll(() => visiblePanel(application)).toContain('panel.html')
+      await native.waitForVisible('[role="alertdialog"]')
+      expect(await native.textOf('[role="alertdialog"]')).toContain(
+        'Hosted workspace update fixture error'
+      )
+      await native.click('[data-testid="base-alert-action"]')
+      await expect.poll(() => visiblePanel(application)).toBe(url)
+
+      await application.evaluate(({ BrowserWindow, WebContentsView }) => {
+        for (const win of BrowserWindow.getAllWindows()) {
+          const panel = win.contentView.children.find(
+            (child) =>
+              child instanceof WebContentsView && child.webContents.getURL().includes('/panel.html')
+          )
+          if (!(panel instanceof WebContentsView)) continue
+          panel.webContents.send('apps:runs-changed', [
+            { appId: 'fixture-a', running: true, finished: false },
+            { appId: 'fixture-b', running: true, finished: false }
+          ])
+          win.close()
+          return
+        }
+      })
+      await expect.poll(() => visiblePanel(application)).toContain('panel.html')
+      await native.waitForVisible('[role="alertdialog"]')
+      expect(await native.click('[data-testid="base-alert-close-icon"]')).toBe(true)
+      await expect.poll(() => visiblePanel(application)).toBe(url)
+      await application.evaluate(({ webContents }) => {
+        webContents
+          .getAllWebContents()
+          .find((contents) => contents.getURL().includes('/panel.html'))!
+          .send('apps:runs-changed', [])
+      })
+
       for (const selector of ['#external', '#popup']) {
         await page.evaluate('document.querySelector(' + JSON.stringify(selector) + ').click()')
       }

@@ -544,6 +544,11 @@ const showSidebar = computed(() => showPanelBody.value && sidebarPage.value !== 
 
 const deployToCloudOpen = computed(() => deployToCloudTarget.value !== null)
 
+watch(
+  () => modal.state.visible || dialogs.state.open,
+  (open) => window.api.setNativeDialogOpen(open)
+)
+
 const homeTourInterrupted = computed(
   () => feedbackOpen.value || modal.state.visible || dialogs.state.open || deployToCloudOpen.value
 )

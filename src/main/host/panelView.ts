@@ -26,6 +26,7 @@ import {
   attachHostedWorkspace,
   destroyHostedWorkspace,
   selectHostedWorkspaceHome,
+  setHostedWorkspaceNativeDialog,
   visibleHostedWorkspace
 } from './hostedWorkspace'
 
@@ -265,6 +266,15 @@ export function registerPanelViewIpc(): void {
         setActivePanel(id, panel)
         if (visibilityChanged) focusActiveBody(entry)
       }
+      return
+    }
+  })
+
+  ipcMain.on('comfy-window:native-dialog', (event, open: unknown) => {
+    if (typeof open !== 'boolean') return
+    for (const entry of comfyWindows.values()) {
+      if (entry.panelView?.webContents !== event.sender) continue
+      if (setHostedWorkspaceNativeDialog(entry, open)) focusActiveBody(entry)
       return
     }
   })
