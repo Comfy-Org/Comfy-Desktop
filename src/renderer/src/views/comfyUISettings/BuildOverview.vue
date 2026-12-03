@@ -64,14 +64,16 @@ const switchAction = computed(() =>
 const updateMenuOpen = ref(false)
 
 const installing = computed(() => installation.status === 'installing')
-const comfyVersion = computed(() =>
-  installing.value && getsNewerComfyOnInstall(installation)
-    ? splitVersion(installTargetTag(installation))
-    : splitVersion(
-        model.channels.find((c) => c.value === model.currentChannel)?.installedVersion ??
-          model.facts['comfyui-version']?.value
-      )
-)
+const comfyVersion = computed(() => {
+  if (installing.value && getsNewerComfyOnInstall(installation)) {
+    const tag = installTargetTag(installation)
+    return tag ? splitVersion(tag) : { main: t('home.buildGettingLatest'), rest: '' }
+  }
+  return splitVersion(
+    model.channels.find((c) => c.value === model.currentChannel)?.installedVersion ??
+      model.facts['comfyui-version']?.value
+  )
+})
 
 const lastChecked = computed(() => {
   const c = channel.value

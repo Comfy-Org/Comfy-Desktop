@@ -240,12 +240,14 @@ describe('BuildOverview — ComfyUI card', () => {
     expect(w.get('[data-testid="build-overview-comfyui-version"]').text()).toBe('v0.46.3')
   })
 
-  it('shows no version while a first install gets a ComfyUI it cannot name yet', () => {
+  it('says it is getting the latest ComfyUI while a first install cannot name the version yet', () => {
     const w = mountOverview({
       installation: { ...INSTALL, status: 'installing', autoUpdateComfyUI: true },
       model: model({ channels: [channel({ installedVersion: 'v0.42.1' })] })
     })
-    expect(w.get('[data-testid="build-overview-comfyui-version"]').text()).not.toContain('v0.42.1')
+    expect(w.get('[data-testid="build-overview-comfyui-version"]').text()).toBe(
+      'Getting the latest ComfyUI'
+    )
   })
 
   it('shows the installed version once the first install is done', () => {
