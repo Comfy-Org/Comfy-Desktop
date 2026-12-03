@@ -331,7 +331,7 @@ function lens(m: Mode): void {
     var(--color-content-background)
   );
   color: var(--color-base-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   line-height: 18px;
 }
@@ -344,7 +344,7 @@ function lens(m: Mode): void {
   border-radius: 999px;
   background: color-mix(in oklch, var(--color-base-foreground) 14%, transparent);
   color: var(--color-base-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
 }
 .mar-flyout {
@@ -362,7 +362,7 @@ function lens(m: Mode): void {
 .mar-flyout-head {
   padding: 0 8px 6px;
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -371,7 +371,7 @@ function lens(m: Mode): void {
   border-radius: 8px;
   padding: 6px 8px;
   color: var(--color-base-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   text-align: left;
   transition: background-color 150ms ease;
 }

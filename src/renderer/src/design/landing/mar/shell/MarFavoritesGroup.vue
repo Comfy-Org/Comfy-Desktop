@@ -23,7 +23,7 @@ function isActive(f: FavoriteItem): boolean {
 }
 const itemClass = (active: boolean): string =>
   cn(
-    'h-8 w-full justify-start gap-2.5 pr-9 pl-3 text-ui font-normal',
+    'h-8 w-full justify-start gap-2.5 pr-9 pl-3 text-sm font-normal',
     active && 'bg-secondary-background-hover text-base-foreground'
   )
 </script>

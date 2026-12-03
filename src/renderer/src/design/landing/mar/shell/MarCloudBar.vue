@@ -121,7 +121,7 @@ const path = computed(() =>
     var(--color-titlebar-background)
   );
   color: var(--color-base-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .mar-cloud-url {
   display: flex;
@@ -146,7 +146,7 @@ const path = computed(() =>
   border-radius: 999px;
   background: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .mar-cloud-tune {
   display: inline-flex;

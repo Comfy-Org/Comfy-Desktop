@@ -32,7 +32,7 @@ function openSwitcher(e: MouseEvent): void {
 }
 
 const base =
-  '[-webkit-app-region:no-drag] group flex h-7 min-w-0 shrink cursor-default items-center gap-2 rounded-control text-ui outline-none focus-visible:ring-2 focus-visible:ring-border-focus'
+  '[-webkit-app-region:no-drag] group flex h-7 min-w-0 shrink cursor-default items-center gap-2 rounded-control text-sm outline-none focus-visible:ring-2 focus-visible:ring-border-focus'
 const tab = (active: boolean): string =>
   [
     base,
@@ -145,7 +145,7 @@ const close = (active: boolean): string =>
       </button>
     </div>
 
-    <div v-if="state.assets" :class="[tab(state.assets.front), 'max-w-48 pr-1 pl-1.5']">
+    <div v-if="state.assets" :class="[tab(state.assets.front), 'max-w-52 pr-1 pl-1.5']">
       <button
         type="button"
         class="flex min-w-0 items-center gap-2 outline-none"
@@ -168,7 +168,7 @@ const close = (active: boolean): string =>
     <div
       v-for="a in state.apps ?? []"
       :key="a.id"
-      :class="[tab(state.appFront === a.id), 'max-w-48 pr-1 pl-1.5']"
+      :class="[tab(state.appFront === a.id), 'max-w-52 pr-1 pl-1.5']"
     >
       <button
         type="button"

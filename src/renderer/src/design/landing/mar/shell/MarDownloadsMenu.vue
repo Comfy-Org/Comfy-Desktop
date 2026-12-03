@@ -140,7 +140,7 @@ const ICON_BTN =
           <ArrowDownToLine :size="10" :stroke-width="2.4" />
         </DownloadRing>
         <ArrowDownToLine v-else :size="15" />
-        <span v-if="live.length" class="text-[12px] font-medium tabular-nums">{{ percent }}%</span>
+        <span v-if="live.length" class="text-xs font-medium tabular-nums">{{ percent }}%</span>
         <span
           v-if="needsAttention || unseenDone"
           aria-hidden="true"
@@ -154,19 +154,19 @@ const ICON_BTN =
       class="flex max-h-[520px] w-[380px] flex-col p-0 [--mar-dl-card:var(--color-secondary-background-hover)] [--mar-dl-rest:var(--color-secondary-background)]"
     >
       <header class="flex flex-none items-baseline justify-between gap-2 px-4 pt-4 pb-3">
-        <h2 class="m-0 text-[11px] font-semibold tracking-[0.04em] text-muted-foreground uppercase">
+        <h2 class="m-0 text-xs font-semibold tracking-[0.04em] text-muted-foreground uppercase">
           {{ DOWNLOAD_COPY.title }}
         </h2>
         <button
           type="button"
-          class="rounded-sm text-[12px] text-base-foreground hover:underline"
+          class="rounded-sm text-xs text-base-foreground hover:underline"
           :aria-label="DOWNLOAD_COPY.viewAllLabel"
           @click="viewAll"
         >
           {{ DOWNLOAD_COPY.viewAll }}
         </button>
       </header>
-      <div v-if="!rows.length" class="px-4 pt-4 pb-6 text-center text-[12px] text-muted-foreground">
+      <div v-if="!rows.length" class="px-4 pt-4 pb-6 text-center text-xs text-muted-foreground">
         {{ DOWNLOAD_COPY.empty }}
       </div>
       <ul
@@ -195,10 +195,10 @@ const ICON_BTN =
             />
           </span>
           <span class="flex min-w-0 flex-auto flex-col">
-            <span class="truncate text-[14px] leading-5 text-base-foreground" :title="r.name">{{
+            <span class="truncate text-sm leading-5 text-base-foreground" :title="r.name">{{
               r.name
             }}</span>
-            <span class="truncate text-[12px] leading-[1.2] text-muted-foreground tabular-nums">{{
+            <span class="truncate text-xs leading-[1.2] text-muted-foreground tabular-nums">{{
               r.line
             }}</span>
           </span>

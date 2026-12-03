@@ -35,7 +35,7 @@ const isOn = (r: Row): boolean =>
         :aria-current="isOn(r) ? 'page' : undefined"
         :class="
           cn(
-            'h-8 w-full justify-start gap-2.5 px-3 text-ui font-normal',
+            'h-8 w-full justify-start gap-2.5 px-3 text-sm font-normal',
             isOn(r) && 'bg-secondary-background-hover text-base-foreground'
           )
         "
@@ -53,7 +53,7 @@ const isOn = (r: Row): boolean =>
   margin: 20px 0 4px;
   padding: 0 12px;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 </style>

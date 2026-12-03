@@ -31,7 +31,7 @@ defineEmits<{ click: [] }>()
   padding: 0 6px;
   border-radius: 6px;
   color: var(--color-subtle-foreground);
-  font-size: var(--text-ui, 13px);
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.05em;
   text-transform: uppercase;

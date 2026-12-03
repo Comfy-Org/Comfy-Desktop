@@ -25,7 +25,7 @@ const on = (page: Page): boolean =>
       :aria-current="on(r.page) ? 'page' : undefined"
       :class="
         cn(
-          'h-8 w-full justify-start gap-2.5 px-3 text-ui font-normal',
+          'h-8 w-full justify-start gap-2.5 px-3 text-sm font-normal',
           on(r.page) && 'bg-secondary-background-hover text-base-foreground'
         )
       "

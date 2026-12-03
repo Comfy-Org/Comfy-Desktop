@@ -479,7 +479,7 @@ function newChat(): void {
   gap: 10px;
   border-radius: 10px;
   padding: 4px;
-  font-size: 14px;
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 .mar-side-ws:hover {
@@ -495,7 +495,7 @@ function newChat(): void {
   border-radius: 10px;
   background: color-mix(in oklch, var(--color-base-foreground) 10%, transparent);
   color: var(--color-base-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
 }
 .mar-side-icon {
@@ -537,7 +537,7 @@ function newChat(): void {
   align-items: center;
   padding: 14px 10px 6px;
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -561,7 +561,7 @@ function newChat(): void {
   padding: 0 10px;
   border-radius: 10px;
   color: var(--color-muted-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   text-align: left;
   transition:
     background-color 150ms ease,
@@ -596,7 +596,7 @@ function newChat(): void {
   gap: 8px;
   padding: 2px 8px 0;
   color: var(--color-base-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-align: left;
 }
 .mar-side-bar {
@@ -622,7 +622,7 @@ function newChat(): void {
   border-radius: var(--radius-control);
   background: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
   color: var(--color-base-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
@@ -632,7 +632,7 @@ function newChat(): void {
   background: color-mix(in oklch, var(--color-base-foreground) 7%, transparent);
   color: var(--color-subtle-foreground);
   font-family: inherit;
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .mar-side-thumb {
   width: 20px;
@@ -650,7 +650,7 @@ function newChat(): void {
   padding: 0 12px;
   border-radius: 12px;
   color: var(--color-base-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 .is-rail .mar-side-credits {
