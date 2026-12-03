@@ -200,6 +200,7 @@ describe('where a catalog workflow can open', () => {
 
     expect(lab.state).toBe('unchecked')
     expect(bestChoice(choices)?.key).not.toBe('local:lab')
+    expect(bestChoice(choices, 'local')?.key).not.toBe('local:lab')
   })
 
   it('picks the place the person ran on last, Comfy Cloud or this computer', () => {

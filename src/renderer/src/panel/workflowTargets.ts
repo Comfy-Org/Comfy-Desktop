@@ -137,7 +137,8 @@ export function isRunWhere(value: unknown): value is RunWhere {
 
 function canRunAt(choice: TargetChoice, where: RunWhere): boolean {
   if (choice.disabled || choice.where !== where) return false
-  return where === 'local' || choice.state === 'cloud-ready'
+  if (where === 'cloud') return choice.state === 'cloud-ready'
+  return choice.state !== 'unchecked'
 }
 
 function preferred(choices: readonly TargetChoice[]): TargetChoice | null {

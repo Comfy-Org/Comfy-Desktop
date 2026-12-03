@@ -415,6 +415,20 @@ describe('opening a catalog workflow', () => {
     expect(dialog.emitted('close')).toBeUndefined()
   })
 
+  it('does not remember the place when the launch fails', async () => {
+    window.localStorage.removeItem('comfy.desktop.workflows.lastRunWhere')
+    launchCatalogWorkflow.mockResolvedValueOnce({
+      opened: false,
+      error: 'Could not start Video Lab.'
+    })
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+
+    expect(window.localStorage.getItem('comfy.desktop.workflows.lastRunWhere') ?? '').toBe('')
+  })
+
   it('can be closed while the launch is still opening the build', async () => {
     launchCatalogWorkflow.mockReturnValue(new Promise(() => {}))
     const dialog = await mountDialog([LAB, CLOUD])

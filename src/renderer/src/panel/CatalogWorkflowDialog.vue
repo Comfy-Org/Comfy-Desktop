@@ -277,7 +277,6 @@ function loadBuildDetails(): void {
 async function launch(choice: TargetChoice): Promise<void> {
   if (pending.value) return
   pickedKey.value = choice.key
-  lastRunWhere.value = choice.where
   pending.value = true
   error.value = ''
   try {
@@ -291,8 +290,10 @@ async function launch(choice: TargetChoice): Promise<void> {
       props.workspaceId,
       { downloadMissing: choice.state === 'missing' }
     )
-    if (result.opened) emit('close')
-    else {
+    if (result.opened) {
+      lastRunWhere.value = choice.where
+      emit('close')
+    } else {
       error.value = result.error || t('workflowLaunch.openFailed')
       if (choice.state === 'missing') void loadNeeds()
     }
