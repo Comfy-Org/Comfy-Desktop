@@ -130,7 +130,7 @@
 @layer base {
   .proto-ui {
     font-family: 'Inter', system-ui, sans-serif;
-    font-size: var(--text-body);
+    font-size: var(--text-base);
     line-height: 1.4;
     color: var(--color-base-foreground);
     -webkit-font-smoothing: antialiased;

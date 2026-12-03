@@ -10,7 +10,7 @@ const emit = defineEmits<{ link: [] }>()
 
 <template>
   <div class="mb-3.5 flex items-center gap-3">
-    <h2 class="text-ui font-semibold">{{ title }}</h2>
+    <h2 class="text-sm font-semibold">{{ title }}</h2>
     <slot name="controls" />
     <Button v-if="link" variant="link" size="sm" class="ml-auto" @click="emit('link')">
       {{ link }}<slot name="link-icon"><ChevronRight :size="13" /></slot>

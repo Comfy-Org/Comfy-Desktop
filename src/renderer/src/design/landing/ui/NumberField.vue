@@ -71,7 +71,7 @@ const stepper =
       :class="cn(fieldInputClass, 'flex-[1_0_auto] text-center tabular-nums')"
       :style="{ width: `${chars + 1}ch` }"
     />
-    <span v-if="unit" class="shrink-0 text-ui text-subtle-foreground">{{ unit }}</span>
+    <span v-if="unit" class="shrink-0 text-xs leading-5 text-subtle-foreground">{{ unit }}</span>
     <NumberFieldIncrement :class="stepper"><Plus :size="12" /></NumberFieldIncrement>
   </NumberFieldRoot>
 </template>

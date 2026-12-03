@@ -103,7 +103,7 @@ const sections = computed(() =>
             <SelectSeparator v-if="s > 0" class="mx-1 my-1 h-px bg-border-default" />
             <SelectLabel
               v-if="section.group"
-              class="px-2 pt-1.5 pb-1 text-[11px] font-medium tracking-wider text-subtle-foreground uppercase"
+              class="px-2 pt-1.5 pb-1 text-xs font-medium tracking-wider text-subtle-foreground uppercase"
               >{{ section.group }}</SelectLabel
             >
             <SelectItem
@@ -126,7 +126,7 @@ const sections = computed(() =>
               <SelectItemText>{{ o.label }}</SelectItemText>
               <span
                 v-if="o.hint"
-                class="ml-auto max-w-40 truncate pl-4 text-ui font-normal text-subtle-foreground"
+                class="ml-auto max-w-40 truncate pl-4 text-xs leading-5 font-normal text-subtle-foreground"
                 >{{ o.hint }}</span
               >
             </SelectItem>

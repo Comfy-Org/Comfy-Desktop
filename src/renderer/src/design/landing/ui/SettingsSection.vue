@@ -20,8 +20,8 @@ const {
 <template>
   <section class="grid grid-cols-[minmax(0,15rem)_minmax(0,1fr)] gap-x-12 gap-y-3 py-8 first:pt-6">
     <header class="pt-1">
-      <h3 class="text-ui font-semibold">{{ title }}</h3>
-      <p v-if="description" class="mt-1.5 text-ui leading-relaxed text-muted-foreground">
+      <h3 class="text-sm font-semibold">{{ title }}</h3>
+      <p v-if="description" class="mt-1.5 text-sm leading-relaxed text-muted-foreground">
         {{ description }}
       </p>
       <div v-if="$slots.actions" class="mt-3"><slot name="actions" /></div>

@@ -36,8 +36,8 @@ const {
       ><component :is="icon" :size="18"
     /></Avatar>
     <div :class="layout === 'stack' ? 'flex flex-col items-center gap-1' : 'min-w-0'">
-      <p v-if="title" class="text-heading font-semibold">{{ title }}</p>
-      <p v-if="description" class="max-w-md text-ui leading-relaxed text-muted-foreground">
+      <p v-if="title" class="text-base font-semibold">{{ title }}</p>
+      <p v-if="description" class="max-w-md text-sm leading-relaxed text-muted-foreground">
         {{ description }}
       </p>
     </div>

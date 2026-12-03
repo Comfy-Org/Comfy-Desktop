@@ -6,7 +6,7 @@ const { title } = defineProps<{ title: string }>()
   <header class="flex items-end justify-between gap-6 pt-12 pb-8">
     <div class="min-w-0">
       <div class="flex items-center gap-3">
-        <h1 class="text-title font-semibold tracking-[-0.01em]">{{ title }}</h1>
+        <h1 class="text-2xl font-semibold tracking-[-0.01em]">{{ title }}</h1>
         <slot name="meta" />
       </div>
     </div>

@@ -11,9 +11,9 @@ export const badgeVariants = cva({
       solid: 'bg-inverted-background text-inverted-foreground'
     },
     size: {
-      sm: 'h-5 rounded-full px-2 text-ui',
-      md: 'h-6 rounded-min px-2 text-ui',
-      tag: 'h-6 rounded-control px-2.5 text-ui'
+      sm: 'h-5 rounded-full px-2 text-xs',
+      md: 'h-6 rounded-min px-2 text-xs',
+      tag: 'h-6 rounded-control px-2.5 text-xs'
     }
   },
   defaultVariants: { variant: 'default', size: 'sm' }

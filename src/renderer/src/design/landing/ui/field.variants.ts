@@ -5,7 +5,7 @@ import { cva, type VariantProps } from 'cva'
  *  drawn on the shell (focus-within), never on the native input. */
 export const fieldVariants = cva({
   base: [
-    'flex items-center gap-2 rounded-control border border-border-default bg-secondary-background text-ui text-base-foreground',
+    'flex items-center gap-2 rounded-control border border-border-default bg-secondary-background text-sm text-base-foreground',
     'transition-[border-color,background-color,box-shadow] duration-150',
     'hover:border-border-strong',
     'focus-within:border-border-focus focus-within:ring-2 focus-within:ring-border-focus/30',
@@ -21,4 +21,4 @@ export type FieldVariants = VariantProps<typeof fieldVariants>
 
 /** Native input inside a field shell: no chrome of its own. */
 export const fieldInputClass =
-  'min-w-0 flex-1 bg-transparent text-ui text-base-foreground outline-none placeholder:text-subtle-foreground'
+  'min-w-0 flex-1 bg-transparent text-sm text-base-foreground outline-none placeholder:text-subtle-foreground'

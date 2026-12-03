@@ -30,7 +30,7 @@ defineExpose({ focus: () => input.value?.focus(), select: () => input.value?.sel
       v-model="model"
       type="text"
       v-bind="$attrs"
-      :class="cn(fieldInputClass, mono && 'font-mono text-ui')"
+      :class="cn(fieldInputClass, mono && 'font-mono text-sm')"
     />
     <slot name="trailing" />
   </label>

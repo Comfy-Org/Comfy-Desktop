@@ -59,16 +59,18 @@ function onUpdate(v: unknown): void {
           'hover:text-base-foreground focus-visible:ring-2 focus-visible:ring-border-focus',
           'data-[state=on]:bg-secondary-background-hover data-[state=on]:text-base-foreground',
           variant === 'contained' ? 'rounded-control' : 'rounded-control',
-          size === 'sm' ? 'h-6 px-2 text-ui' : 'h-7 px-2.5 text-ui',
+          size === 'sm' ? 'h-6 px-2 text-sm' : 'h-7 px-2.5 text-sm',
           !o.label && (size === 'sm' ? 'w-6 px-0' : 'w-7 px-0')
         )
       "
     >
       <component :is="o.icon" v-if="o.icon" :size="13" />
       <span v-if="o.label">{{ o.label }}</span>
-      <span v-if="o.count !== undefined" class="text-ui text-subtle-foreground tabular-nums">{{
-        o.count
-      }}</span>
+      <span
+        v-if="o.count !== undefined"
+        class="text-xs leading-5 text-subtle-foreground tabular-nums"
+        >{{ o.count }}</span
+      >
     </ToggleGroupItem>
   </ToggleGroupRoot>
 </template>

@@ -15,7 +15,7 @@ const thumb =
 
 <template>
   <div v-if="label" class="flex items-center justify-between gap-3">
-    <label :for="id" class="cursor-pointer text-ui text-base-foreground">{{ label }}</label>
+    <label :for="id" class="cursor-pointer text-sm text-base-foreground">{{ label }}</label>
     <SwitchRoot :id v-model="model" :class="root"><SwitchThumb :class="thumb" /></SwitchRoot>
   </div>
   <SwitchRoot v-else v-model="model" :aria-label="ariaLabel" :class="root"

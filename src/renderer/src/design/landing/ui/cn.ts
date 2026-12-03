@@ -2,7 +2,7 @@ import { clsx, type ClassValue } from 'clsx'
 import { extendTailwindMerge } from 'tailwind-merge'
 
 /** Same helper as ComfyUI_frontend's `@comfyorg/tailwind-utils`, taught the
- *  prototype's custom scales so `text-ui` and `text-muted-foreground` don't
+ *  prototype's custom scales so `text-sm` and `text-muted-foreground` don't
  *  get merged as two colors. */
 const twMerge = extendTailwindMerge({
   extend: {

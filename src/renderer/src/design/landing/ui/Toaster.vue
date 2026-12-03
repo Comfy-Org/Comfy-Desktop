@@ -15,7 +15,7 @@ const open = computed({
   <ToastProvider :duration="2200">
     <ToastRoot
       v-model:open="open"
-      class="rounded-control bg-inverted-background px-3.5 py-2 text-ui font-medium text-inverted-foreground shadow-popover data-[state=open]:animate-pop-in"
+      class="rounded-control bg-inverted-background px-3.5 py-2 text-sm font-medium text-inverted-foreground shadow-popover data-[state=open]:animate-pop-in"
     >
       <ToastTitle>{{ proto.toast }}</ToastTitle>
     </ToastRoot>
