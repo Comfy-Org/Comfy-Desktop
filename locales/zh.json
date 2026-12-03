@@ -380,7 +380,12 @@
       },
       "failed": "无法检查文件",
       "retry": "重试",
-      "showAll": "显示全部 {count} 个文件"
+      "showAll": "显示全部 {count} 个文件",
+      "downloadNamed": "下载 {name}",
+      "downloading": "正在下载 {name}",
+      "cancelNamed": "取消下载 {name}",
+      "downloadingCount": "{count} 个正在下载",
+      "downloadAll": "全部下载"
     },
     "action": {
       "logIn": "登录 Comfy Cloud",

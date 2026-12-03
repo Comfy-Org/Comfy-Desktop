@@ -346,6 +346,9 @@ export interface CatalogWorkflowNeeds {
 
 export type CatalogWorkflowTarget = { where: 'cloud' } | { where: 'local'; build: string }
 
+export type CatalogWorkflowFile =
+  { kind: 'model'; directory: string; filename: string } | { kind: 'input'; filename: string }
+
 export type AssetKind = 'image' | 'video' | 'audio' | '3d'
 
 export type CloudAssetLookup =
@@ -1471,6 +1474,17 @@ export interface ElectronApi {
     workspaceId: string,
     options?: { downloadMissing?: boolean }
   ): Promise<ComfyDesktopOpenInComfy>
+  downloadCatalogWorkflowFile(
+    id: string,
+    build: string,
+    workspaceId: string,
+    file: CatalogWorkflowFile
+  ): Promise<
+    | { downloaded: true }
+    | { downloaded: false; error: string }
+    | { downloaded: false; cancelled: true }
+  >
+  cancelCatalogWorkflowFile(id: string, build: string, file: CatalogWorkflowFile): Promise<void>
   listApps(): Promise<AppCard[]>
   listHiddenApps(): Promise<HiddenAppsList>
   openHiddenAppDraft(appId: string): Promise<DraftAppRequest | null>

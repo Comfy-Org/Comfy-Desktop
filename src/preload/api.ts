@@ -143,6 +143,10 @@ export function buildElectronApi(): ElectronApi {
     catalogWorkflowNeeds: (id) => ipcRenderer.invoke('catalog:workflow-needs', id),
     launchCatalogWorkflow: (id, target, workspaceId, options) =>
       ipcRenderer.invoke('catalog:launch-workflow', id, target, workspaceId, options),
+    downloadCatalogWorkflowFile: (id, build, workspaceId, file) =>
+      ipcRenderer.invoke('catalog:download-workflow-file', id, build, workspaceId, file),
+    cancelCatalogWorkflowFile: (id, build, file) =>
+      ipcRenderer.invoke('catalog:cancel-workflow-file', id, build, file),
     listApps: () => ipcRenderer.invoke('apps:list'),
     listHiddenApps: () => ipcRenderer.invoke('apps:list-hidden'),
     openHiddenAppDraft: (appId) => ipcRenderer.invoke('apps:open-hidden-draft', appId),

@@ -9,6 +9,7 @@ import Menu from '@comfyorg/design-system/menu/Menu'
 import MenuItem from '@comfyorg/design-system/menu/MenuItem'
 import MenuRadioItem from '@comfyorg/design-system/menu/MenuRadioItem'
 import Skeleton from '@comfyorg/design-system/skeleton/Skeleton'
+import Spinner from '@comfyorg/design-system/spinner/Spinner'
 import ComfyCLogo from '../components/icons/ComfyCLogo.vue'
 import DesktopDialogSurface from '../components/ui/DesktopDialogSurface.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
@@ -20,6 +21,7 @@ import { useAuthStore } from '../stores/authStore'
 import { useSessionStore } from '../stores/sessionStore'
 import type {
   CatalogWorkflow,
+  CatalogWorkflowFile,
   CatalogWorkflowInput,
   CatalogWorkflowModel,
   CatalogWorkflowNeeds,
@@ -183,6 +185,14 @@ const needsState = computed<'installed' | 'downloads' | 'cloud' | null>(() => {
 
 const needsStateLine = computed(() => {
   if (!needsFiles.value) return null
+  if (downloadingCount.value > 0) {
+    return [
+      t('workflowLaunch.needs.downloadingCount', { count: downloadingCount.value }),
+      missingBytes.value === null ? null : formatBytes(missingBytes.value)
+    ]
+      .filter((part) => part !== null)
+      .join(' · ')
+  }
   const state = needsState.value
   const bytes = state === 'downloads' ? missingBytes.value : totalBytes.value
   return [
@@ -205,6 +215,7 @@ function inputMissing(wanted: CatalogWorkflowInput): boolean {
 interface FileRow {
   key: string
   kind: 'model' | 'input'
+  file: CatalogWorkflowFile
   filename: string
   path: string
   sizeBytes: number | null
@@ -216,6 +227,7 @@ const fileRows = computed<FileRow[]>(() => {
     ...models.value.map((model) => ({
       key: modelKey(model),
       kind: 'model' as const,
+      file: { kind: 'model' as const, directory: model.directory, filename: model.filename },
       filename: model.filename,
       path: modelKey(model),
       sizeBytes: model.sizeBytes,
@@ -224,6 +236,7 @@ const fileRows = computed<FileRow[]>(() => {
     ...inputs.value.map((input) => ({
       key: `input/${input.filename}`,
       kind: 'input' as const,
+      file: { kind: 'input' as const, filename: input.filename },
       filename: input.filename,
       path: `input/${input.filename}`,
       sizeBytes: input.sizeBytes,
@@ -232,6 +245,62 @@ const fileRows = computed<FileRow[]>(() => {
   ]
   return [...rows.filter((row) => row.missing), ...rows.filter((row) => !row.missing)]
 })
+
+const downloadingKeys = ref<ReadonlySet<string>>(new Set())
+const downloadingCount = computed(() => downloadingKeys.value.size)
+
+function markDownloading(key: string, downloading: boolean): void {
+  const next = new Set(downloadingKeys.value)
+  if (downloading) next.add(key)
+  else next.delete(key)
+  downloadingKeys.value = next
+}
+
+const downloadableRows = computed(() =>
+  selected.value?.where === 'local'
+    ? fileRows.value.filter((row) => row.missing && !downloadingKeys.value.has(row.key))
+    : []
+)
+
+async function refreshNeeds(): Promise<void> {
+  const fresh = await window.api.catalogWorkflowNeeds(props.workflow.id).catch(() => null)
+  if (fresh) needs.value = fresh
+}
+
+async function downloadFile(row: FileRow): Promise<void> {
+  const choice = selected.value
+  if (choice?.where !== 'local' || downloadingKeys.value.has(row.key)) return
+  markDownloading(row.key, true)
+  error.value = ''
+  try {
+    const result = await window.api
+      .downloadCatalogWorkflowFile(props.workflow.id, choice.build.id, props.workspaceId, row.file)
+      .catch(() => ({ downloaded: false as const, error: t('workflowLaunch.downloadFailed') }))
+    if ('error' in result) error.value = result.error
+    await refreshNeeds()
+  } finally {
+    markDownloading(row.key, false)
+  }
+}
+
+function downloadAllFiles(): void {
+  for (const row of downloadableRows.value) void downloadFile(row)
+}
+
+function cancelFileDownload(row: FileRow): void {
+  const choice = selected.value
+  if (choice?.where !== 'local') return
+  void window.api.cancelCatalogWorkflowFile(props.workflow.id, choice.build.id, row.file)
+}
+
+const downloadAllLabel = computed(() =>
+  [
+    t('workflowLaunch.needs.downloadAll'),
+    missingBytes.value === null ? null : formatBytes(missingBytes.value)
+  ]
+    .filter((part) => part !== null)
+    .join(' · ')
+)
 
 const needsList = ref<HTMLElement | null>(null)
 
@@ -705,8 +774,18 @@ onMounted(loadBuildDetails)
               >
                 {{ fileCount }}
               </span>
+              <button
+                v-if="downloadingCount === 0 && downloadableRows.length > 0"
+                type="button"
+                class="-mr-1 ml-auto h-6 truncate rounded-md border-0 bg-transparent px-1 text-xs text-foreground underline underline-offset-2 outline-none hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                :disabled="pending"
+                data-testid="workflow-needs-download-all"
+                @click="downloadAllFiles"
+              >
+                {{ downloadAllLabel }}
+              </button>
               <span
-                v-if="needsStateLine"
+                v-else-if="needsStateLine"
                 class="ml-auto truncate text-xs"
                 :class="needsState === 'installed' ? 'text-success' : 'text-muted-foreground'"
                 data-testid="workflow-needs-state"
@@ -741,7 +820,7 @@ onMounted(loadBuildDetails)
               <li
                 v-for="row in shownRows"
                 :key="row.key"
-                class="flex h-8 items-center gap-3 text-sm"
+                class="group/row flex h-8 items-center gap-3 text-sm"
                 :data-testid="
                   row.kind === 'input' ? `workflow-needs-input-${row.filename}` : undefined
                 "
@@ -756,12 +835,40 @@ onMounted(loadBuildDetails)
                   {{ formatBytes(row.sizeBytes) }}
                 </span>
                 <span class="grid size-4 shrink-0 place-items-center">
-                  <Download
-                    v-if="selected?.where === 'local' && row.missing"
-                    :size="16"
-                    class="text-muted-foreground"
-                    :aria-label="t('workflowLaunch.needs.state.downloads')"
+                  <button
+                    v-if="downloadingKeys.has(row.key) && row.kind === 'model'"
+                    type="button"
+                    class="group/cancel grid size-6 shrink-0 place-items-center rounded-md border-0 bg-transparent p-0 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                    :aria-label="t('workflowLaunch.needs.cancelNamed', { name: row.filename })"
+                    :data-testid="`workflow-needs-cancel-${row.filename}`"
+                    @click="cancelFileDownload(row)"
+                  >
+                    <Spinner
+                      class="size-4 group-hover/row:hidden group-focus-visible/cancel:hidden"
+                      aria-hidden="true"
+                    />
+                    <X
+                      :size="16"
+                      class="hidden group-hover/row:block group-focus-visible/cancel:block"
+                      aria-hidden="true"
+                    />
+                  </button>
+                  <Spinner
+                    v-else-if="downloadingKeys.has(row.key)"
+                    class="size-4"
+                    :aria-label="t('workflowLaunch.needs.downloading', { name: row.filename })"
                   />
+                  <button
+                    v-else-if="selected?.where === 'local' && row.missing"
+                    type="button"
+                    class="grid size-6 shrink-0 place-items-center rounded-md border-0 bg-transparent p-0 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                    :disabled="pending"
+                    :aria-label="t('workflowLaunch.needs.downloadNamed', { name: row.filename })"
+                    :data-testid="`workflow-needs-download-${row.filename}`"
+                    @click="downloadFile(row)"
+                  >
+                    <Download :size="16" aria-hidden="true" />
+                  </button>
                   <Check
                     v-else-if="selected?.state !== 'unchecked'"
                     :size="16"

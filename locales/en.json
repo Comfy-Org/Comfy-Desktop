@@ -380,7 +380,12 @@
       },
       "failed": "Couldn't check the files",
       "retry": "Try again",
-      "showAll": "Show all {count} files"
+      "showAll": "Show all {count} files",
+      "downloadNamed": "Download {name}",
+      "downloading": "Downloading {name}",
+      "cancelNamed": "Cancel downloading {name}",
+      "downloadingCount": "{count} downloading",
+      "downloadAll": "Download all"
     },
     "action": {
       "logIn": "Log in to Comfy Cloud",
