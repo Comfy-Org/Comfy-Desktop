@@ -94,6 +94,14 @@ number in CSS strings. Use a type token from the theme in
 Tailwind step such as `text-sm`. Variables (`text-[length:var(--x)]`,
 `font-size: var(--x)`) and keywords (`leading-[inherit]`) pass.
 
+Which one fits: outside design-system components, use the theme type token
+for the role, such as `text-ui`. On a design-system component, use a Tailwind
+step such as `text-sm` (see the last paragraph).
+
+The rule does not see the `font` shorthand (`[font:13px_…]`), `.css` files
+such as `main.css`, or numeric `fontSize` and `lineHeight` in style objects.
+Treat those the same way by hand.
+
 `typed-type-sizes-baseline.json` freezes how many typed-in sizes each file had
 when the rule arrived. A file may keep that many and fails on one more. When a
 change removes some, lower the file's number, or drop the file at zero: the

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { Linter } from 'eslint'
 import { parser as tsParser } from 'typescript-eslint'
@@ -47,7 +47,7 @@ describe('no typed-in type sizes', () => {
   ])('rejects the class %s', (value) => {
     const messages = lint(`<template><p class="${value}">a</p></template>`)
     expect(messages.map(({ ruleId, message }) => ({ ruleId, message }))).toEqual([
-      { ruleId, message: expect.stringContaining('Use a theme type token') }
+      { ruleId, message: expect.stringContaining('Use a type token or a Tailwind text step') }
     ])
   })
 
@@ -72,7 +72,10 @@ describe('no typed-in type sizes', () => {
     'leading-[normal]',
     'text-[length:var(--fs-body)]',
     'text-[var(--titlebar-icon)]',
-    'text-[#e5e5e5]'
+    'text-[#e5e5e5]',
+    'text-white/[0.5]',
+    'text-base-foreground/[0.6]',
+    'bg-ui/[0.5]'
   ])('allows %s', (value) => {
     expect(lint(`<template><p class="${value}">a</p></template>`)).toEqual([])
   })
@@ -103,6 +106,8 @@ describe('no typed-in type sizes', () => {
 
   it('keeps the frozen list exact, so removed sizes cannot come back', () => {
     const stale = Object.entries(baseline).flatMap(([file, allowed]) => {
+      if (!existsSync(resolve(root, file)))
+        return [`${file}: file is gone, remove it from the list`]
       const actual = findTypedTypeSizes(readFileSync(resolve(root, file), 'utf8')).length
       return actual === allowed ? [] : [`${file}: frozen ${allowed}, found ${actual}`]
     })
