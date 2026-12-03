@@ -80,18 +80,21 @@ function onFocusOut(event: FocusEvent): void {
       event.relatedTarget.closest('.tooltip-bubble--interactive') !== null
   )
 }
-function close(): void {
+function hide(): void {
   dismissed.value = true
-  heldClosedUntilLeave.value = true
   setOpen(false)
+}
+function close(): void {
+  heldClosedUntilLeave.value = true
+  hide()
 }
 function onKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Escape' || !open.value) return
   event.stopPropagation()
   close()
 }
-onMounted(() => window.addEventListener('blur', close))
-onBeforeUnmount(() => window.removeEventListener('blur', close))
+onMounted(() => window.addEventListener('blur', hide))
+onBeforeUnmount(() => window.removeEventListener('blur', hide))
 defineExpose({ open: readonly(open), close })
 </script>
 

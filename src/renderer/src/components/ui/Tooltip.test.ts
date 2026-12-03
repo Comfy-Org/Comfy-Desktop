@@ -214,6 +214,16 @@ describe('Tooltip shared adapter', () => {
     expect(document.querySelector('.tooltip-bubble')).toBeNull()
   })
 
+  it('opens on the first hover after the Electron window loses and regains focus', async () => {
+    const wrapper = mountTooltip()
+    window.dispatchEvent(new Event('blur'))
+    await flushPromises()
+
+    await hover(wrapper)
+
+    expect(document.querySelector('.tooltip-bubble')?.textContent).toContain('Hello tooltip')
+  })
+
   it('stays closed after close() while the pointer moves on the trigger, until the pointer leaves', async () => {
     const wrapper = mountTooltip()
     await hover(wrapper)
