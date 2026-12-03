@@ -107,9 +107,9 @@ export const OVERVIEW_FLOWS: readonly OverviewFlow[] = [
     areas: [
       { title: 'Network & account', node: '110:3' },
       { title: 'Template details states', node: '111:2' },
-      { title: 'My builds', node: '112:2' },
-      { title: 'My workflows', node: '112:175' },
-      { title: 'My assets', node: '112:288' },
+      { title: 'Builds', node: '112:2' },
+      { title: 'Workflows', node: '112:175' },
+      { title: 'Assets', node: '112:288' },
       { title: 'Search', node: '112:427' },
       { title: 'Downloads & disk', node: '114:2' }
     ]
