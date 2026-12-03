@@ -429,10 +429,27 @@ function gpuRangedDefs(match: (def: TorchIndexStackDef) => boolean): TorchIndexS
   )
 }
 
+function cudaSeriesNumber(seriesId: string): number | null {
+  const cu = /^cu(\d+)$/.exec(seriesId)?.[1]
+  return cu ? Number(cu) : null
+}
+
+function nearestLowerCudaRangedDefs(seriesId: string): TorchIndexStackDef[] {
+  const target = cudaSeriesNumber(seriesId)
+  if (target == null) return []
+  const lower = gpuRangedDefs((def) => {
+    const cu = cudaSeriesNumber(def.indexTag)
+    return cu != null && cu < target
+  })
+  const nearest = Math.max(...lower.map((def) => cudaSeriesNumber(def.indexTag)!))
+  return lower.filter((def) => cudaSeriesNumber(def.indexTag) === nearest)
+}
+
 export function seriesMayFitDetectedGpu(seriesId: string): boolean {
   if (_computeCaps == null || _computeCaps.length === 0) return false
   const defs = gpuRangedDefs((def) => def.indexTag === seriesId)
-  return defs.length === 0 || defs.some((def) => !capMismatch(def))
+  const ranged = defs.length > 0 ? defs : nearestLowerCudaRangedDefs(seriesId)
+  return ranged.some((def) => !capMismatch(def))
 }
 
 export function torchFitsDetectedGpu(torch: string): boolean {

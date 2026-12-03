@@ -244,6 +244,14 @@ describe('nvidiaDriverTooOldHint', () => {
     )
   })
 
+  it('tells a GTX 1080 on CUDA 13.0 with only the built-in catalog to switch, not to update the driver', async () => {
+    machine({ driver: '566.36', caps: [PASCAL], installed: 'cu130' })
+    _setRemoteDefsForTest(null)
+    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone)).toBe(
+      'errors.nvidiaDriverTooOldSwitch {"series":"CUDA 12.6 (cu126)"}'
+    )
+  })
+
   it('skips an offered series whose own entry does not support this GPU', async () => {
     machine({ driver: '566.36', caps: [AMPERE], installed: 'cu130' })
     vi.mocked(getCachedTorchStacks).mockReturnValue([
