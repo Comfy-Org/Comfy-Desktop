@@ -57,7 +57,7 @@ export const LEVELS: Level[] = [
     id: 'bar',
     name: 'Glass · floating bar',
     usedBy:
-      'The selection bar at the foot of a page of items while items are picked (My workflows, M4).',
+      'The selection bar at the foot of a page of items while items are picked (your workflows, M4).',
     defined: 'mar/pages/MarSelectBar.vue (.mar-selbar)',
     prefix: '--mar-glass-bar'
   },

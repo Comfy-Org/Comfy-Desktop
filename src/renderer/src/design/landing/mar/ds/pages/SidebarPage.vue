@@ -89,7 +89,7 @@ const row = (label: string): string => `button::text(${label})`
 
   <Section
     title="Inspect options"
-    note="Kept only to compare (Inspect › Sidebar): Library names everything “My …” under a Library caption; Templates on top puts the catalog first and Builds and Settings at the foot. Neither is a default."
+    note="Kept only to compare (Inspect › Sidebar): Library names everything “My …” under a Library caption; Templates on top moves Builds and Settings to the foot. Neither is a default."
   >
     <Cells :min="200">
       <AppShot label="My work (default)" :crop="SIDEBAR" />

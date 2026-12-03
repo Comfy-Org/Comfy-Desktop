@@ -140,7 +140,8 @@ export const APP_ACTIONS: Record<AppAction, () => void> = {
   create: () => openCreateSurface(),
   'create-recent': () => {
     openCreateSurface()
-    later(1000, focusWithRecents)
+    later(400, focusWithRecents)
+    later(1200, () => fieldInput()?.focus())
   },
   'create-typed': () => {
     openCreateSurface()
