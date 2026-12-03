@@ -17,6 +17,40 @@ function stub(status: number, body: unknown): void {
 describe('listWorkspaces', () => {
   afterEach(() => vi.unstubAllGlobals())
 
+  it.each([
+    [
+      'a timed-out request',
+      new DOMException('The operation was aborted due to timeout', 'TimeoutError'),
+      'REQUEST_TIMEOUT'
+    ],
+    [
+      'a socket closed early',
+      Object.assign(new TypeError('fetch failed'), { cause: { code: 'UND_ERR_SOCKET' } }),
+      'REQUEST_FAILED'
+    ],
+    [
+      'a connection that timed out',
+      Object.assign(new TypeError('fetch failed'), {
+        cause: { code: 'UND_ERR_CONNECT_TIMEOUT' }
+      }),
+      'REQUEST_TIMEOUT'
+    ]
+  ])('marks %s with a request code and keeps its message', async (_case, failure, code) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw failure
+      })
+    )
+
+    await expect(listWorkspaces('tok', { apiBase: 'https://cloud/api' })).rejects.toMatchObject({
+      message: failure.message,
+      name: failure.name,
+      code,
+      cause: failure
+    })
+  })
+
   it('maps the ingest response to camelCase Workspace[]', async () => {
     stub(200, {
       workspaces: [

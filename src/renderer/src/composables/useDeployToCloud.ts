@@ -2,12 +2,14 @@ import { readonly, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useModal } from './useModal'
 import { deployToCloudPrompt } from '../lib/deployToCloudPrompt'
-import { emitTelemetryAction, toErrorBucket } from '../lib/telemetry'
+import { emitTelemetryAction } from '../lib/telemetry'
+import { isDeployFailureReason } from '../../../shared/deployFailureReason'
+import type { DeployFailureReason } from '../../../shared/deployFailureReason'
 import type { AgentApp, DeployHandoff, Installation } from '../types/ipc'
 
 export type HandoffOutcome =
   | { kind: 'done' }
-  | { kind: 'not-prepared'; message: string }
+  | { kind: 'not-prepared'; message: string; reason: DeployFailureReason }
   | { kind: 'failed' }
   | { kind: 'abandoned' }
 
@@ -43,46 +45,22 @@ function choosePath(path: DeployToCloudPath): { visitId: string | null; startedA
   return { visitId, startedAt: performance.now() }
 }
 
-const KNOWN_FAILURE_BUCKETS: Readonly<Record<string, string>> = {
-  'Not signed in.': 'auth',
-  'No active workspace.': 'workspace',
-  'Could not activate the instance workspace.': 'workspace',
-  'The active workspace changed. Try again.': 'workspace',
-  'Comfy Developer Platform created the draft in a different workspace.': 'workspace',
-  'This instance cannot be promoted to a workspace.': 'not_promotable',
-  'The instance changed. Try again.': 'instance_changed',
-  'Instance not found.': 'instance_changed',
-  'Promotion is already in progress.': 'busy'
-}
-
-const BUILD_LIMIT = /build limit/i
-const WORKSPACE = /workspace/gi
-const GENERIC_BUCKETS: ReadonlySet<string> = new Set(['other', 'unknown'])
-
-function failureBucket(failure: unknown): string {
-  if (typeof failure === 'string' && KNOWN_FAILURE_BUCKETS[failure]) {
-    return KNOWN_FAILURE_BUCKETS[failure]
-  }
-  const text =
-    typeof failure === 'string' ? failure : String((failure as Error)?.message ?? failure)
-  if (BUILD_LIMIT.test(text)) return 'build_limit'
-  const bucket = toErrorBucket(text.replace(WORKSPACE, 'team'))
-  if (GENERIC_BUCKETS.has(bucket) && text.toLowerCase().includes('workspace')) return 'workspace'
-  return bucket
+function allowlistedReason(reason: unknown): DeployFailureReason {
+  return isDeployFailureReason(reason) ? reason : 'other'
 }
 
 function reportFinished(
   started: { visitId: string | null; startedAt: number },
   path: DeployToCloudPath,
   outcome: DeployToCloudOutcome,
-  failure?: unknown
+  reason?: DeployFailureReason
 ): void {
   emitTelemetryAction(DEPLOY_TO_CLOUD_EVENTS.finished, {
     deploy_session_id: started.visitId,
     path,
     outcome,
     duration_ms: Math.round(performance.now() - started.startedAt),
-    ...(failure === undefined ? {} : { error_bucket: failureBucket(failure) })
+    ...(reason === undefined ? {} : { error_bucket: reason })
   })
 }
 
@@ -132,23 +110,26 @@ export function useDeployToCloud() {
   async function setUpManually(inst: Installation): Promise<boolean> {
     if (isPromotingToWorkspace(inst)) return false
     const started = choosePath('manual')
-    let failureMessage: string | null = null
+    let failure: { message: string; reason: DeployFailureReason } | null = null
     setPromotingToWorkspace(inst.id, true)
     try {
       const result = await window.api.comfybuilder.promoteLocalInstance(inst.id)
       if (!result.ok) {
-        failureMessage = result.message || t('devPlatform.workspace.promoteFailedMessage')
+        failure = {
+          message: result.message || t('devPlatform.workspace.promoteFailedMessage'),
+          reason: allowlistedReason(result.reason)
+        }
       }
     } catch (err) {
-      failureMessage = (err as Error)?.message || String(err)
+      failure = { message: (err as Error)?.message || String(err), reason: 'other' }
     } finally {
       setPromotingToWorkspace(inst.id, false)
     }
-    if (failureMessage) {
-      reportFinished(started, 'manual', 'failed', failureMessage)
+    if (failure) {
+      reportFinished(started, 'manual', 'failed', failure.reason)
       await modal.alert({
         title: t('devPlatform.workspace.promoteFailedTitle'),
-        message: failureMessage
+        message: failure.message
       })
       return false
     }
@@ -156,13 +137,30 @@ export function useDeployToCloud() {
     return true
   }
 
-  async function prepare(inst: Installation): Promise<DeployHandoff | string> {
+  type PrepareFailure = { message: string; reason: DeployFailureReason }
+
+  async function prepare(
+    inst: Installation
+  ): Promise<{ ok: true; handoff: DeployHandoff } | ({ ok: false } & PrepareFailure)> {
     try {
       const result = await window.api.comfybuilder.prepareDeployHandoff(inst.id)
-      if (result.ok) return { workspace: result.workspace, snapshotPath: result.snapshotPath }
-      return result.message || t('devPlatform.deployToCloud.prepareFailedMessage')
+      if (result.ok) {
+        return {
+          ok: true,
+          handoff: { workspace: result.workspace, snapshotPath: result.snapshotPath }
+        }
+      }
+      return {
+        ok: false,
+        message: result.message || t('devPlatform.deployToCloud.prepareFailedMessage'),
+        reason: allowlistedReason(result.reason)
+      }
     } catch (err) {
-      return (err as Error)?.message || t('devPlatform.deployToCloud.prepareFailedMessage')
+      return {
+        ok: false,
+        message: (err as Error)?.message || t('devPlatform.deployToCloud.prepareFailedMessage'),
+        reason: 'other'
+      }
     }
   }
 
@@ -175,7 +173,7 @@ export function useDeployToCloud() {
     const started = choosePath(path)
     const outcome = await deliverHandoff(inst, stillWanted, deliver)
     if (outcome.kind === 'not-prepared') {
-      reportFinished(started, path, 'not_prepared', outcome.message)
+      reportFinished(started, path, 'not_prepared', outcome.reason)
     } else {
       reportFinished(started, path, outcome.kind)
     }
@@ -187,11 +185,13 @@ export function useDeployToCloud() {
     stillWanted: () => boolean,
     deliver: (prompt: string) => Promise<boolean>
   ): Promise<HandoffOutcome> {
-    const handoff = await prepare(inst)
+    const prepared = await prepare(inst)
     if (!stillWanted()) return { kind: 'abandoned' }
-    if (typeof handoff === 'string') return { kind: 'not-prepared', message: handoff }
+    if (!prepared.ok) {
+      return { kind: 'not-prepared', message: prepared.message, reason: prepared.reason }
+    }
     try {
-      return (await deliver(deployToCloudPrompt(inst, handoff)))
+      return (await deliver(deployToCloudPrompt(inst, prepared.handoff)))
         ? { kind: 'done' }
         : { kind: 'failed' }
     } catch {

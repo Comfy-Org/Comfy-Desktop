@@ -467,9 +467,17 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     openBuildsPage: async () => {},
     openSettingsPage: async () => {},
     installBuild: async () => ({ ok: false }),
-    promoteLocalInstance: async () => ({ ok: false }),
+    promoteLocalInstance: async () => ({
+      ok: false,
+      message: 'Not available in the preview.',
+      reason: 'other'
+    }),
     openAgentApp: async () => false,
-    prepareDeployHandoff: async () => ({ ok: false, message: 'Not available in the preview.' }),
+    prepareDeployHandoff: async () => ({
+      ok: false,
+      message: 'Not available in the preview.',
+      reason: 'other'
+    }),
     ...seed.cloud
   }
 
