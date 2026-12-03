@@ -265,6 +265,26 @@ async function pickCustomNodes({ click, see, bridge }: PreviewStage): Promise<vo
   bridge.reply({ installInstance: installThatReachesCustomNodes(bridge) })
 }
 
+const MANY_CUSTOM_NODE_LINKS = [
+  'ComfyUI-Easy-Use',
+  'ComfyUI-Custom-Scripts',
+  'ComfyUI_essentials',
+  'ComfyUI-Florence2',
+  'ComfyUI-WanVideoWrapper',
+  'ComfyUI-GGUF',
+  'ComfyUI_UltimateSDUpscale',
+  'ComfyUI-Frame-Interpolation'
+]
+
+async function addManyCustomNodeLinks({ click, see }: PreviewStage): Promise<void> {
+  for (const repo of MANY_CUSTOM_NODE_LINKS) {
+    const link = (await see('[data-testid="install-custom-node-link"]')) as HTMLInputElement
+    link.value = `https://github.com/someone/${repo}`
+    link.dispatchEvent(new Event('input', { bubbles: true }))
+    await click('[data-testid="install-custom-node-add"]')
+  }
+}
+
 async function acceptTermsAndInstall({ see, click }: PreviewStage): Promise<void> {
   await see('[data-testid="setup-version"]')
   await click('[data-testid="setup-consent-tos"] [role="checkbox"]')
@@ -453,6 +473,17 @@ const ALL_SCENARIOS: PreviewScenario[] = [
     arrange: async (stage) => {
       await pickCustomNodes(stage)
       await stage.click('[data-testid="install-custom-nodes-toggle"]')
+    }
+  },
+  {
+    id: 'new-build-custom-nodes-many',
+    title: 'New build, Custom nodes page with many links',
+    ready: '[data-testid="install-custom-node-linked"]:nth-child(9)',
+    seed: (machine) => ({ installations: everydayBuilds(machine) }),
+    arrange: async (stage) => {
+      await pickCustomNodes(stage)
+      await stage.click('[data-testid="install-custom-nodes-toggle"]')
+      await addManyCustomNodeLinks(stage)
     }
   },
   {
