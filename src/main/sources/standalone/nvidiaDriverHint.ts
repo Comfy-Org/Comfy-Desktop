@@ -1,4 +1,4 @@
-import { findExceptionLine } from '../../../shared/errorEvent'
+import { findExceptionLine } from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
 import type { InstallationRecord } from '../../installations'
 import { t } from '../../lib/i18n'
 import { getTorchVersion } from './envPaths'

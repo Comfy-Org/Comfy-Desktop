@@ -1,7 +1,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, type ComputedRef, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatRelativeFromMs } from '../lib/datetime'
-import { lastUsedAt } from '../../../shared/lastUsed'
+import { lastUsedAt } from '@comfyorg/desktop-host-contract/src/shared/lastUsed'
 import { scoreName } from '../utils/fuzzyMatch'
 import type { Installation } from '../types/ipc'
 

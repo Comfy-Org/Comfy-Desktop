@@ -1,4 +1,4 @@
-import type { NavDecision } from '../../../shared/navigation/navDecision'
+import type { NavDecision } from '@comfyorg/desktop-host-contract/src/shared/navigation/navDecision'
 import type { Installation } from '../types/ipc'
 
 export interface InstanceActionsBridge {

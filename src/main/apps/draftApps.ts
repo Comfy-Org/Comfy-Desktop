@@ -4,7 +4,7 @@ import type { Session } from 'electron'
 
 import { CLOUD_CONFIG } from '../cloud/config'
 import { currentAppsLocation } from './appsConfig'
-import type { AppCard } from '../../types/ipc'
+import type { AppCard } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 export const DRAFT_LINK_SCHEME = 'comfy'
 export const OPEN_DRAFT_CHANNEL = 'apps:open-draft'

@@ -22,7 +22,7 @@ export function toVariantBucket(variantId: string | undefined): string {
   return variantId.replace(/^(?:beta-)?(win|mac|linux)-/, '')
 }
 
-export { bucketError as toErrorBucket } from '../../../shared/errorBucket'
+export { bucketError as toErrorBucket } from '@comfyorg/desktop-host-contract/src/shared/errorBucket'
 
 export function toCountBucket(count: number): string {
   if (count <= 0) return '0'

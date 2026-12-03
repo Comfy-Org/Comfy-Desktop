@@ -1,5 +1,9 @@
-import { APP_INDUSTRIES, APP_MAKES, APP_RUNS_ON } from '../../../shared/appTags'
-import type { AppTags } from '../../../shared/appTags'
+import {
+  APP_INDUSTRIES,
+  APP_MAKES,
+  APP_RUNS_ON
+} from '@comfyorg/desktop-host-contract/src/shared/appTags'
+import type { AppTags } from '@comfyorg/desktop-host-contract/src/shared/appTags'
 import type { HiddenAppCard, HiddenAppStage } from '../types/ipc'
 
 export type TagGroup = 'makes' | 'industries' | 'runsOn'

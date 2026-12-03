@@ -3,8 +3,8 @@ import { useI18n } from 'vue-i18n'
 import { useModal } from './useModal'
 import { deployToCloudPrompt } from '../lib/deployToCloudPrompt'
 import { emitTelemetryAction } from '../lib/telemetry'
-import { isDeployFailureReason } from '../../../shared/deployFailureReason'
-import type { DeployFailureReason } from '../../../shared/deployFailureReason'
+import { isDeployFailureReason } from '@comfyorg/desktop-host-contract/src/shared/deployFailureReason'
+import type { DeployFailureReason } from '@comfyorg/desktop-host-contract/src/shared/deployFailureReason'
 import type { AgentApp, DeployHandoff, Installation } from '../types/ipc'
 
 export type HandoffOutcome =

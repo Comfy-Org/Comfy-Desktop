@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { installTypeMetaForInstall } from '../../lib/installTypeIcon'
-import { TID } from '../../../../shared/testIds'
+import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 import type { Installation } from '../../types/ipc'
 
 interface Props {

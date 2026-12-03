@@ -58,8 +58,11 @@ import {
   type SavedSetup,
   type SetupPlan
 } from '../lib/setupPlan'
-import { DEFAULT_INSTALL_NAME } from '../../../shared/defaultInstallName'
-import { PERSONAL_WORKSPACE_ID, workspaceContextId } from '../../../shared/workspaces'
+import { DEFAULT_INSTALL_NAME } from '@comfyorg/desktop-host-contract/src/shared/defaultInstallName'
+import {
+  PERSONAL_WORKSPACE_ID,
+  workspaceContextId
+} from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { emitTelemetryAction, toVariantBucket, toErrorBucket } from '../lib/telemetry'
 import {
   trackGuardrailBlocked,

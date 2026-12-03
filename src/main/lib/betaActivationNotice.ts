@@ -1,4 +1,5 @@
 import * as settings from '../settings'
+import type { BetaActivationNotice } from '@comfyorg/desktop-host-contract/src/types/betaActivationNotice'
 import type { CoreBetaGrant } from './coreBetaGrants'
 
 export const BETA_NOTICE_ANNOUNCED_ARGS_KEY = 'betaNoticeAnnouncedArgs'
@@ -12,11 +13,7 @@ export interface PendingBetaGrant {
   readonly description: string | null
 }
 
-export interface BetaActivationNotice {
-  readonly args: readonly string[]
-  readonly direction: 'enabled' | 'disabled'
-  readonly description: string | null
-}
+export type { BetaActivationNotice }
 
 const pendingByInstallation = new Map<string, PendingBetaGrant[]>()
 

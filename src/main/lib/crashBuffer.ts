@@ -1,4 +1,4 @@
-import type { ComfyExitedData } from '../../types/ipc'
+import type { ComfyExitedData } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 export const MAX_BUFFER_BYTES = 8 * 1024
 

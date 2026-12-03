@@ -1,7 +1,10 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { IpcRendererEvent } from 'electron'
 
-import type { ModalDetailGroup, SystemModalSpec } from '../types/ipc'
+import type {
+  ModalDetailGroup,
+  SystemModalSpec
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 export type SystemModalAction = 'confirm' | 'cancel' | 'secondary'
 

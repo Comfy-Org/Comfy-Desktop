@@ -3,7 +3,7 @@ import type {
   CatalogWorkflowInput,
   CatalogWorkflowModel,
   CatalogWorkflowNeeds
-} from '../../types/ipc'
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { usableLocalBuilds } from '../apps/localBuild'
 import { missingModelFiles } from '../lib/modelDownloadPaths'
 import {

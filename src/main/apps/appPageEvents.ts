@@ -1,4 +1,4 @@
-import { APP_ID_PATTERN } from '../../shared/appsLocation'
+import { APP_ID_PATTERN } from '@comfyorg/desktop-host-contract/src/shared/appsLocation'
 import * as mainTelemetry from '../lib/telemetry'
 import type { TelemetryContext } from '../lib/telemetry'
 import { pageTestPropertiesOf } from './pageTest'

@@ -4,7 +4,7 @@ import { execFile } from 'child_process'
 import { downloadAndExtract, downloadAndExtractMulti, stepLog } from '../../lib/installer'
 import type { InstallPhaseName, InstallPhaseStatus } from '../../lib/installer'
 import * as mainTelemetry from '../../lib/telemetry'
-import { buildErrorFields } from '../../../shared/errorEvent'
+import { buildErrorFields } from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
 import { copyDirWithProgress } from '../../lib/copy'
 import {
   readGitHead,
