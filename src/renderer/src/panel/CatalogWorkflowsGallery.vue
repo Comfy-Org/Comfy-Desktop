@@ -445,6 +445,7 @@ onBeforeUnmount(() => stopArrivingPages?.())
               class="absolute top-2 left-2 max-w-[calc(100%-1rem)]"
             />
             <span
+              v-if="thumbnailsLoaded.has(workflow.id)"
               class="pointer-events-none absolute inset-0 bg-[linear-gradient(to_top,rgb(0_0_0/0.8),rgb(0_0_0/0.65)_40%,transparent_75%)]"
               aria-hidden="true"
               data-testid="workflow-tile-scrim"

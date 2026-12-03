@@ -1137,7 +1137,7 @@ describe('Explore Workflows', () => {
     return badge.exists() ? badge.text() : null
   }
 
-  it('shows a pulsing placeholder while a cover loads, then the cover', async () => {
+  it('shows a pulsing placeholder while a cover loads, then the cover with its dark fade', async () => {
     window.localStorage.clear()
     listCatalogWorkflows.mockResolvedValue([catalogWorkflow({ id: 'loads', title: 'Loads' })])
     const wrapper = await mountWorkflows()
@@ -1147,6 +1147,7 @@ describe('Explore Workflows', () => {
       .poll(() => card().find('[data-testid="workflow-cover-loading"]').exists())
       .toBe(false)
     expect(card().get('img').classes()).toContain('opacity-100')
+    expect(card().find('[data-testid="workflow-tile-scrim"]').exists()).toBe(true)
     wrapper.unmount()
   })
 
@@ -1189,6 +1190,10 @@ describe('Explore Workflows', () => {
     await expect.poll(firstTryFailed).toBe(true)
     expect(card().find('[data-testid="workflow-card-no-cover"]').exists()).toBe(false)
     expect(card().find('[data-testid="workflow-cover-loading"]').exists()).toBe(true)
+    expect(
+      card().find('[data-testid="workflow-tile-scrim"]').exists(),
+      'no dark fade over the placeholder'
+    ).toBe(false)
 
     await expect
       .poll(() => card().find('[data-testid="workflow-card-no-cover"]').exists(), {
@@ -1414,6 +1419,7 @@ describe('Explore Workflows', () => {
     ])
     const wrapper = await mountWorkflows()
     const card = wrapper.get('[data-testid="workflow-card-upscale-workflow"]')
+    await expect.poll(() => card.find('[data-testid="workflow-tile-scrim"]').exists()).toBe(true)
     const cardBox = card.element.getBoundingClientRect()
     const line = card.get('[data-testid="workflow-tile-pills"]').element
     const lineTopShare = (cardBox.bottom - line.getBoundingClientRect().top) / cardBox.height
