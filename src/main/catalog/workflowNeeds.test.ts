@@ -167,8 +167,8 @@ describe('what a catalog workflow needs', () => {
     const needs = await catalogWorkflowNeeds('ltx')
 
     expect(needs?.inputs).toEqual([
-      { filename: 'leather_sofa.png', sizeBytes: 812345 },
-      { filename: 'texture_fur.png', sizeBytes: null }
+      { filename: 'leather_sofa.png', mediaType: 'image', sizeBytes: 812345 },
+      { filename: 'texture_fur.png', mediaType: 'image', sizeBytes: null }
     ])
     expect(needs?.missingInputsByBuild).toEqual({ lab: [], sandbox: ['texture_fur.png'] })
     expect(

@@ -370,7 +370,13 @@
       "checking": "Checking files…",
       "none": "Nothing to download",
       "title": {
-        "models": "Models"
+        "models": "Models",
+        "inputs": "Inputs"
+      },
+      "input": {
+        "image": "Image | {count} images",
+        "video": "Video | {count} videos",
+        "audio": "Audio | {count} audio files"
       },
       "state": {
         "installed": "Downloaded",

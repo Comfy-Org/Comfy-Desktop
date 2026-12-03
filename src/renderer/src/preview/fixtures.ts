@@ -1042,7 +1042,7 @@ export const WORKFLOW_NEEDS: CatalogWorkflowNeeds = {
       sizeBytes: 9_447_702_218
     }
   ],
-  inputs: [{ filename: 'portrait.png', sizeBytes: 1_482_306 }],
+  inputs: [{ filename: 'portrait.png', mediaType: 'image', sizeBytes: 1_482_306 }],
   missingByBuild: {
     'inst-comfyui': [],
     'inst-video-experiments': [

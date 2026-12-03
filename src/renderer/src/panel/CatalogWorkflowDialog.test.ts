@@ -87,8 +87,8 @@ const NEEDS: CatalogWorkflowNeeds = {
 const MATERIAL_NEEDS: CatalogWorkflowNeeds = {
   ...NEEDS,
   inputs: [
-    { filename: 'leather_sofa.png', sizeBytes: 800_000 },
-    { filename: 'texture_fur.png', sizeBytes: 1_200_000 }
+    { filename: 'leather_sofa.png', mediaType: 'image', sizeBytes: 800_000 },
+    { filename: 'texture_fur.png', mediaType: 'image', sizeBytes: 1_200_000 }
   ],
   missingInputsByBuild: { lab: ['leather_sofa.png', 'texture_fur.png'], sandbox: [], old: [] }
 }
@@ -694,6 +694,29 @@ describe('the workflow page', () => {
     expect(list).not.toContain('leather_sofa.png')
     expect(list).not.toContain('texture_fur.png')
     expect(dialog.get('[data-testid="workflow-needs-state"]').text()).toBe('Needs download · 1 MB')
+  })
+  it('names the kinds of input a workflow takes, one chip per kind with its count', async () => {
+    catalogWorkflowNeeds.mockResolvedValue({
+      ...MATERIAL_NEEDS,
+      inputs: [
+        { filename: 'leather_sofa.png', mediaType: 'image', sizeBytes: 800_000 },
+        { filename: 'texture_fur.png', mediaType: 'image', sizeBytes: 1_200_000 },
+        { filename: 'voice.wav', mediaType: 'audio', sizeBytes: 300_000 }
+      ]
+    })
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    const inputs = dialog.get('[data-testid="workflow-inputs"]')
+    expect(inputs.get('h3').text()).toBe('Inputs')
+    expect(inputs.get('[data-testid="workflow-input-image"]').text()).toBe('2 images')
+    expect(inputs.get('[data-testid="workflow-input-audio"]').text()).toBe('Audio')
+    expect(inputs.find('[data-testid="workflow-input-video"]').exists()).toBe(false)
+  })
+  it('leaves out the inputs section when the workflow takes no input files', async () => {
+    catalogWorkflowNeeds.mockResolvedValue({ ...MATERIAL_NEEDS, inputs: [] })
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    expect(dialog.find('[data-testid="workflow-inputs"]').exists()).toBe(false)
   })
   it('lists the files a build lacks first, so a long list never hides one behind the cut', async () => {
     const many = Array.from({ length: 8 }, (_, index) => ({

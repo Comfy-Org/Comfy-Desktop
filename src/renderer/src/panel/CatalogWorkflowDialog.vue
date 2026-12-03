@@ -2,10 +2,23 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useEventListener, useOnline, useResizeObserver } from '@vueuse/core'
-import { BookOpen, Check, ChevronDown, CircleCheck, Cloud, Download, Laptop, X } from '@lucide/vue'
+import {
+  AudioLines,
+  BookOpen,
+  Check,
+  ChevronDown,
+  CircleCheck,
+  Cloud,
+  Download,
+  Image,
+  Laptop,
+  Video,
+  X
+} from '@lucide/vue'
 import { DropdownMenuRadioGroup } from 'reka-ui'
 import Badge from '@comfyorg/design-system/badge/Badge'
 import Button from '@comfyorg/design-system/button/Button'
+import Tag from '@comfyorg/design-system/chip/Tag'
 import Menu from '@comfyorg/design-system/menu/Menu'
 import MenuItem from '@comfyorg/design-system/menu/MenuItem'
 import MenuRadioItem from '@comfyorg/design-system/menu/MenuRadioItem'
@@ -123,6 +136,19 @@ const selected = computed<TargetChoice | null>(
 
 const models = computed(() => needs.value?.models ?? [])
 const inputs = computed(() => needs.value?.inputs ?? [])
+const INPUT_KINDS = [
+  { mediaType: 'image', icon: Image },
+  { mediaType: 'video', icon: Video },
+  { mediaType: 'audio', icon: AudioLines }
+] as const
+const inputChips = computed(() =>
+  INPUT_KINDS.flatMap(({ mediaType, icon }) => {
+    const count = inputs.value.filter((input) => input.mediaType === mediaType).length
+    return count > 0
+      ? [{ mediaType, icon, label: t(`workflowLaunch.needs.input.${mediaType}`, count) }]
+      : []
+  })
+)
 const needsFiles = computed(() => models.value.length > 0 || inputs.value.length > 0)
 const totalBytes = computed(() => knownBytes([...models.value, ...inputs.value]))
 const shown = computed(() => selected.value ?? choices.value[0] ?? null)
@@ -773,6 +799,24 @@ onMounted(loadBuildDetails)
                 >
                   {{ t('workflowLaunch.needs.showAll', { count: fileCount }) }}
                 </button>
+              </li>
+            </ul>
+          </section>
+
+          <section v-if="inputChips.length > 0" class="px-5 py-2.5" data-testid="workflow-inputs">
+            <div class="flex h-5 items-center gap-2">
+              <h3 :class="CAPTION">{{ t('workflowLaunch.needs.title.inputs') }}</h3>
+              <Badge variant="badge" severity="secondary" class="tabular-nums">
+                {{ inputs.length }}
+              </Badge>
+            </div>
+            <ul class="m-0 mt-2.5 flex list-none flex-wrap gap-2 p-0">
+              <li v-for="chip in inputChips" :key="chip.mediaType" class="flex">
+                <Tag :label="chip.label" :data-testid="`workflow-input-${chip.mediaType}`">
+                  <template #icon>
+                    <component :is="chip.icon" :size="14" aria-hidden="true" />
+                  </template>
+                </Tag>
               </li>
             </ul>
           </section>
