@@ -11,13 +11,13 @@ import {
   Download,
   File,
   Laptop,
-  LoaderCircle,
   Package,
   X
 } from '@lucide/vue'
 import { DropdownMenuRadioGroup } from 'reka-ui'
 import Button from '@comfyorg/design-system/button/Button'
 import Menu from '@comfyorg/design-system/menu/Menu'
+import Spinner from '@comfyorg/design-system/spinner/Spinner'
 import MenuItem from '@comfyorg/design-system/menu/MenuItem'
 import MenuRadioItem from '@comfyorg/design-system/menu/MenuRadioItem'
 import Skeleton from '@comfyorg/design-system/skeleton/Skeleton'
@@ -703,11 +703,7 @@ onMounted(async () => {
                     class="flex shrink-0 items-center gap-1.5 text-[12px] text-muted-foreground tabular-nums"
                     data-testid="catalog-workflow-target-progress"
                   >
-                    <LoaderCircle
-                      :size="13"
-                      class="animate-spin [animation-duration:900ms] motion-reduce:animate-none"
-                      aria-hidden="true"
-                    />
+                    <Spinner class="size-3 motion-reduce:animate-none" aria-hidden="true" />
                     {{ updatingLabel(panelUpdate.progress) }}
                   </span>
                   <span
@@ -777,6 +773,16 @@ onMounted(async () => {
             >
               {{ t('workflowLaunch.noLocalBuild') }}
             </p>
+            <span
+              role="status"
+              class="sr-only"
+              data-testid="catalog-workflow-update-announcement"
+              >{{
+                panelUpdate
+                  ? t('workflowLaunch.update.running', { name: panelUpdate.choice.build.name })
+                  : ''
+              }}</span
+            >
             <p
               v-if="partnerOnly"
               class="m-0 mt-2 flex items-center gap-1.5 text-[12px]/4 text-muted-foreground"

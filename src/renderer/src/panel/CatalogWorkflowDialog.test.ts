@@ -530,6 +530,9 @@ describe('opening a catalog workflow', () => {
     )
     expect(target.text()).toContain('Video Lab')
     expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain('Open')
+    const announcement = dialog.get('[data-testid="catalog-workflow-update-announcement"]')
+    expect(announcement.attributes('role')).toBe('status')
+    expect(announcement.text()).toBe('Updating Old')
   })
 
   it('keeps the progress and Stop in view when build names are long', async () => {
