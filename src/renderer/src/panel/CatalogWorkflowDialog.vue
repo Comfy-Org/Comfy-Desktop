@@ -837,7 +837,7 @@ onMounted(loadBuildDetails)
                 >
                   {{ formatBytes(row.sizeBytes) }}
                 </span>
-                <span class="grid size-4 shrink-0 place-items-center">
+                <span class="flex size-4 shrink-0 items-center justify-center">
                   <button
                     v-if="downloadingKeys.has(row.key) && row.kind === 'model'"
                     type="button"
