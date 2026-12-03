@@ -182,7 +182,7 @@ async function newBuildSummary(): Promise<{ metrics: SummaryMetrics; box: HTMLEl
   await settle()
   const box = document.querySelector<HTMLElement>('.config-summary-list')!
   const rows = [...box.querySelectorAll<HTMLElement>('.config-summary-row')]
-  expect(rows).toHaveLength(3)
+  expect(rows).toHaveLength(4)
   return { metrics: measure(box, rows), box }
 }
 
@@ -362,7 +362,12 @@ describe.each([
     const { box } = await newBuildSummary()
     const newBuildLines = lines([...box.querySelectorAll<HTMLElement>('.config-summary-row')])
 
-    expect(newBuildLines.map(([label]) => label)).toEqual(['Hardware', 'Version', 'Location'])
+    expect(newBuildLines.map(([label]) => label)).toEqual([
+      'Hardware',
+      'Version',
+      'Location',
+      'Custom nodes'
+    ])
     expect(newBuildLines[0]).toEqual(firstRunLines[0])
     expect(newBuildLines[1]).toEqual(firstRunLines[1])
     expect(newBuildLines[0]).toEqual(['Hardware', 'Apple Silicon (MPS)', 'Detected'])
