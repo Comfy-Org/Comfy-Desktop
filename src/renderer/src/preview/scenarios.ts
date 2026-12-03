@@ -145,6 +145,7 @@ async function openCloudStorageTab(stage: PreviewStage): Promise<void> {
 }
 
 const REMOTE_BUILD_ID = 'inst-remote-studio'
+const SIDEBAR_FOLD_SETTLE_MS = 400
 
 function remoteBuild() {
   return cloudBuild({
@@ -373,6 +374,27 @@ const ALL_SCENARIOS: PreviewScenario[] = [
     seed: (machine) => ({ installations: everydayBuilds(machine) }),
     arrange: async ({ click }) => {
       await click('[data-testid="app-sidebar-chooser"]')
+    }
+  },
+  {
+    id: 'builds-every-place',
+    title: 'Builds on this computer, on Comfy Cloud and on a remote server',
+    ready: '[data-testid="app-sidebar-builds-group-remote"]',
+    seed: remoteStorageSeed,
+    arrange: async ({ click }) => {
+      await click('[data-testid="app-sidebar-chooser"]')
+    }
+  },
+  {
+    id: 'builds-every-place-folded',
+    title: 'Builds on every place, sidebar folded',
+    ready: '[data-testid="app-sidebar"][data-collapsed="true"]',
+    seed: remoteStorageSeed,
+    arrange: async ({ click, see }) => {
+      await click('[data-testid="app-sidebar-chooser"]')
+      await click('[data-testid="app-sidebar-toggle"]')
+      await see('[data-testid="app-sidebar"][data-collapsed="true"]')
+      await new Promise((settle) => setTimeout(settle, SIDEBAR_FOLD_SETTLE_MS))
     }
   },
   {

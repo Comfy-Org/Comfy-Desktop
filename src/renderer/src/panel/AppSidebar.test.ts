@@ -35,6 +35,14 @@ const CLOUD = build({
 })
 const NEW = build({ id: 'new', name: 'Video Lab', lastLaunchedAt: 300 })
 const TEAM = build({ id: 'team', name: 'Team Build', lastLaunchedAt: 400, workspaceId: 'ws-team' })
+const REMOTE = build({
+  id: 'remote',
+  name: 'Studio Server',
+  sourceId: 'remote',
+  sourceLabel: 'Remote',
+  sourceCategory: 'remote',
+  lastLaunchedAt: 500
+})
 
 const navigatePanel = vi.fn()
 const openGlobalSettings = vi.fn()
@@ -841,16 +849,55 @@ describe('AppSidebar', () => {
       expect((tooltip.props('shouldOpen') as () => boolean)()).toBe(true)
     })
 
-    it('lists the builds of the selected workspace, most recently used first', async () => {
+    it('lists the builds of the selected workspace, this computer before cloud, most recently used first', async () => {
       const wrapper = await mountSidebar('home', [OLD, TEAM, CLOUD, NEW])
 
-      expect(buildNames(wrapper)).toEqual(['Video Lab', 'Comfy Cloud', 'Flux Sandbox'])
+      expect(buildNames(wrapper)).toEqual(['Video Lab', 'Flux Sandbox', 'Comfy Cloud'])
+    })
+
+    it('splits the builds into This computer, Cloud and Remote, the words the Builds page filters by', async () => {
+      const wrapper = await mountSidebar('home', [OLD, CLOUD, NEW, REMOTE])
+
+      const groups = wrapper.findAll('[data-testid^="app-sidebar-builds-group-"]')
+      expect(
+        groups.map((group) => ({
+          title: group.get('[data-testid="app-sidebar-builds-title"]').text(),
+          builds: group.findAll('[data-testid^="app-sidebar-build-"]').map((row) => row.text())
+        }))
+      ).toEqual([
+        { title: 'This computer', builds: ['Video Lab', 'Flux Sandbox'] },
+        { title: 'Cloud', builds: ['Comfy Cloud'] },
+        { title: 'Remote', builds: ['Studio Server'] }
+      ])
+      for (const group of groups) {
+        const title = group.get('[data-testid="app-sidebar-builds-title"]')
+        expect(group.attributes('role')).toBe('group')
+        expect(group.attributes('aria-label'), 'group is named by its title').toBe(title.text())
+        expect(title.attributes('aria-hidden'), 'title is not read twice').toBe('true')
+      }
+    })
+
+    it('draws a remote server as a monitor, not as a laptop like a build on this computer', async () => {
+      const wrapper = await mountSidebar('home', [OLD, REMOTE])
+
+      const iconOf = (id: string) =>
+        wrapper.get(`[data-testid="app-sidebar-build-${id}"] svg`).classes()
+      expect(iconOf('old')).toContain('lucide-laptop')
+      expect(iconOf('remote')).toContain('lucide-monitor')
+    })
+
+    it('shows a heading only for a place that has builds', async () => {
+      const wrapper = await mountSidebar('home', [CLOUD])
+
+      expect(
+        wrapper.findAll('[data-testid="app-sidebar-builds-title"]').map((title) => title.text())
+      ).toEqual(['Cloud'])
     })
 
     it('follows the workspace picked in the sidebar', async () => {
       const wrapper = await mountSidebar('home', [OLD, TEAM, CLOUD])
 
-      expect(buildNames(wrapper)).toEqual(['Comfy Cloud', 'Flux Sandbox'])
+      expect(buildNames(wrapper)).toEqual(['Flux Sandbox', 'Comfy Cloud'])
 
       useDashboardScopeStore().selectedWorkspaceId = 'ws-team'
       await flushPromises()
@@ -860,7 +907,7 @@ describe('AppSidebar', () => {
       useDashboardScopeStore().selectedWorkspaceId = 'personal'
       await flushPromises()
 
-      expect(buildNames(wrapper)).toEqual(['Comfy Cloud', 'Flux Sandbox'])
+      expect(buildNames(wrapper)).toEqual(['Flux Sandbox', 'Comfy Cloud'])
     })
 
     it('marks only the open build, not the Builds title', async () => {
@@ -1130,6 +1177,7 @@ describe('AppSidebar', () => {
       const wrapper = await mountSidebar('home', [TEAM])
 
       expect(buildNames(wrapper)).toEqual([])
+      expect(wrapper.find('[data-testid="app-sidebar-builds-title"]').exists()).toBe(false)
       expect(wrapper.text()).not.toContain('No builds yet')
       expect(wrapper.find('[data-testid="app-sidebar-chooser"]').exists()).toBe(true)
     })

@@ -9,6 +9,7 @@ import {
   Images,
   Laptop,
   LoaderCircle,
+  Monitor,
   PanelsTopLeft,
   Plus,
   Server,
@@ -234,6 +235,34 @@ const buildRows = computed(() =>
 )
 
 const anyBuildStarting = computed(() => buildRows.value.some((row) => row.starting))
+
+type BuildPlace = 'local' | 'cloud' | 'remote'
+type BuildRow = (typeof buildRows.value)[number]
+
+const BUILD_PLACES: readonly { place: BuildPlace; titleKey: string }[] = [
+  { place: 'local', titleKey: 'chooser.filterThisComputer' },
+  { place: 'cloud', titleKey: 'chooser.filterCloud' },
+  { place: 'remote', titleKey: 'chooser.filterRemote' }
+]
+
+const BUILD_PLACE_ICONS: Record<BuildPlace, Component> = {
+  local: Laptop,
+  cloud: Cloud,
+  remote: Monitor
+}
+
+function buildPlace(build: Installation): BuildPlace {
+  if (isCloudBuild(build)) return 'cloud'
+  return build.sourceCategory === 'remote' ? 'remote' : 'local'
+}
+
+const buildGroups = computed<{ place: BuildPlace; title: string; rows: BuildRow[] }[]>(() =>
+  BUILD_PLACES.map(({ place, titleKey }) => ({
+    place,
+    title: t(titleKey),
+    rows: buildRows.value.filter((row) => buildPlace(row.build) === place)
+  })).filter((group) => group.rows.length > 0)
+)
 
 function navigate(page: DashboardPage): void {
   emit('navigate', page)
@@ -540,80 +569,96 @@ function openSettings(): void {
                   </Button>
                 </div>
                 <template v-if="buildRowsMounted">
-                  <Button
-                    v-for="{ build, install, starting, failure, live } in buildRows"
-                    :key="build.id"
-                    variant="muted-textonly"
-                    size="unset"
-                    class="h-7 w-full shrink-0 justify-start gap-2.5 rounded-lg px-3 text-[12.5px]/5 font-normal text-subtle-foreground hover:bg-secondary hover:text-foreground"
-                    :class="
-                      build.id === activeBuildId && 'bg-accent text-foreground hover:bg-accent'
-                    "
-                    :aria-current="build.id === activeBuildId ? 'page' : undefined"
-                    :data-testid="`app-sidebar-build-${build.id}`"
-                    @click="emit('open-build', build)"
-                    @contextmenu.prevent="openBuildMenu($event, build)"
+                  <div
+                    v-for="placeGroup in buildGroups"
+                    :key="placeGroup.place"
+                    role="group"
+                    :aria-label="placeGroup.title"
+                    class="flex shrink-0 flex-col gap-1"
+                    :data-testid="`app-sidebar-builds-group-${placeGroup.place}`"
                   >
-                    <LoaderCircle
-                      v-if="install"
-                      :size="16"
-                      class="shrink-0 animate-spin [animation-duration:900ms] motion-reduce:animate-none"
+                    <div
                       aria-hidden="true"
-                      data-testid="app-sidebar-build-installing"
-                    />
-                    <span v-else class="relative flex shrink-0">
-                      <component
-                        :is="isCloudBuild(build) ? Cloud : Laptop"
+                      class="mt-1.5 flex h-5 shrink-0 items-center px-3 text-[11px]/4 font-medium tracking-[0.55px] text-subtle-foreground uppercase"
+                      data-testid="app-sidebar-builds-title"
+                    >
+                      {{ placeGroup.title }}
+                    </div>
+                    <Button
+                      v-for="{ build, install, starting, failure, live } in placeGroup.rows"
+                      :key="build.id"
+                      variant="muted-textonly"
+                      size="unset"
+                      class="h-7 w-full shrink-0 justify-start gap-2.5 rounded-lg px-3 text-[12.5px]/5 font-normal text-subtle-foreground hover:bg-secondary hover:text-foreground"
+                      :class="
+                        build.id === activeBuildId && 'bg-accent text-foreground hover:bg-accent'
+                      "
+                      :aria-current="build.id === activeBuildId ? 'page' : undefined"
+                      :data-testid="`app-sidebar-build-${build.id}`"
+                      @click="emit('open-build', build)"
+                      @contextmenu.prevent="openBuildMenu($event, build)"
+                    >
+                      <LoaderCircle
+                        v-if="install"
                         :size="16"
+                        class="shrink-0 animate-spin [animation-duration:900ms] motion-reduce:animate-none"
                         aria-hidden="true"
+                        data-testid="app-sidebar-build-installing"
                       />
-                      <span
-                        v-if="starting"
-                        class="absolute -right-0.5 -bottom-0.5 size-2 animate-status-starting rounded-full bg-status-starting ring-2 motion-reduce:animate-none"
-                        :class="
-                          build.id === activeBuildId
-                            ? 'ring-[oklch(0.27_0_0)]'
-                            : 'ring-sidebar-background'
-                        "
-                        data-testid="app-sidebar-dot-starting"
-                        aria-hidden="true"
-                      />
-                      <span
-                        v-else-if="failure || live"
-                        class="absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2"
-                        :class="[
-                          failure ? 'bg-destructive' : 'bg-success',
-                          build.id === activeBuildId
-                            ? 'ring-[oklch(0.27_0_0)]'
-                            : 'ring-sidebar-background'
-                        ]"
-                        :data-testid="failure ? 'app-sidebar-dot-failed' : 'app-sidebar-dot-live'"
-                        aria-hidden="true"
-                      />
-                    </span>
-                    <Tooltip
-                      :text="failure ? `${build.name} · ${failure}` : build.name"
-                      :should-open="() => !!failure || buildNameClipped(build.id)"
-                      side="right"
-                      class="min-w-0 flex-1 items-center self-stretch"
-                    >
-                      <span
-                        :ref="(el) => rememberBuildName(build.id, el)"
-                        class="min-w-0 truncate text-left"
-                        >{{ build.name }}</span
+                      <span v-else class="relative flex shrink-0">
+                        <component
+                          :is="BUILD_PLACE_ICONS[buildPlace(build)]"
+                          :size="16"
+                          aria-hidden="true"
+                        />
+                        <span
+                          v-if="starting"
+                          class="absolute -right-0.5 -bottom-0.5 size-2 animate-status-starting rounded-full bg-status-starting ring-2 motion-reduce:animate-none"
+                          :class="
+                            build.id === activeBuildId
+                              ? 'ring-[oklch(0.27_0_0)]'
+                              : 'ring-sidebar-background'
+                          "
+                          data-testid="app-sidebar-dot-starting"
+                          aria-hidden="true"
+                        />
+                        <span
+                          v-else-if="failure || live"
+                          class="absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2"
+                          :class="[
+                            failure ? 'bg-destructive' : 'bg-success',
+                            build.id === activeBuildId
+                              ? 'ring-[oklch(0.27_0_0)]'
+                              : 'ring-sidebar-background'
+                          ]"
+                          :data-testid="failure ? 'app-sidebar-dot-failed' : 'app-sidebar-dot-live'"
+                          aria-hidden="true"
+                        />
+                      </span>
+                      <Tooltip
+                        :text="failure ? `${build.name} · ${failure}` : build.name"
+                        :should-open="() => !!failure || buildNameClipped(build.id)"
+                        side="right"
+                        class="min-w-0 flex-1 items-center self-stretch"
                       >
-                      <span v-if="failure" class="sr-only">· {{ failure }}</span>
-                    </Tooltip>
-                    <span v-if="starting" class="sr-only" role="status" aria-live="polite"
-                      >· {{ t('home.buildStarting') }}</span
-                    >
-                    <span
-                      v-else-if="install && install.percent !== null"
-                      class="shrink-0 text-xs/5 text-subtle-foreground tabular-nums"
-                      data-testid="app-sidebar-build-percent"
-                      >{{ t('installProgress.percent', { percent: install.percent }) }}</span
-                    >
-                  </Button>
+                        <span
+                          :ref="(el) => rememberBuildName(build.id, el)"
+                          class="min-w-0 truncate text-left"
+                          >{{ build.name }}</span
+                        >
+                        <span v-if="failure" class="sr-only">· {{ failure }}</span>
+                      </Tooltip>
+                      <span v-if="starting" class="sr-only" role="status" aria-live="polite"
+                        >· {{ t('home.buildStarting') }}</span
+                      >
+                      <span
+                        v-else-if="install && install.percent !== null"
+                        class="shrink-0 text-xs/5 text-subtle-foreground tabular-nums"
+                        data-testid="app-sidebar-build-percent"
+                        >{{ t('installProgress.percent', { percent: install.percent }) }}</span
+                      >
+                    </Button>
+                  </div>
                 </template>
               </div>
             </div>
