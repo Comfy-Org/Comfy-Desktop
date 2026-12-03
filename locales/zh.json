@@ -376,7 +376,8 @@
       "input": {
         "image": "图片 | {count} 张图片",
         "video": "视频 | {count} 个视频",
-        "audio": "音频 | {count} 个音频"
+        "audio": "音频 | {count} 个音频",
+        "3d": "3D 模型 | {count} 个 3D 模型"
       },
       "state": {
         "installed": "已下载",

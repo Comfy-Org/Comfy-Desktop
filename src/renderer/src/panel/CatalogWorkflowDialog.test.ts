@@ -76,6 +76,7 @@ const NEEDS: CatalogWorkflowNeeds = {
     { filename: 'ltx_vae.safetensors', directory: 'vae', sizeBytes: 300_000_000 }
   ],
   inputs: [],
+  inputs3d: 0,
   missingByBuild: {
     lab: [],
     sandbox: ['diffusion_models/ltx_fp8.safetensors', 'vae/ltx_vae.safetensors'],
@@ -702,14 +703,17 @@ describe('the workflow page', () => {
         { filename: 'leather_sofa.png', mediaType: 'image', sizeBytes: 800_000 },
         { filename: 'texture_fur.png', mediaType: 'image', sizeBytes: 1_200_000 },
         { filename: 'voice.wav', mediaType: 'audio', sizeBytes: 300_000 }
-      ]
+      ],
+      inputs3d: 1
     })
     const dialog = await mountDialog([LAB, CLOUD])
 
     const inputs = dialog.get('[data-testid="workflow-inputs"]')
     expect(inputs.get('h3').text()).toBe('Inputs')
+    expect(inputs.get('.tabular-nums').text()).toBe('4')
     expect(inputs.get('[data-testid="workflow-input-image"]').text()).toBe('2 images')
     expect(inputs.get('[data-testid="workflow-input-audio"]').text()).toBe('Audio')
+    expect(inputs.get('[data-testid="workflow-input-3d"]').text()).toBe('3D model')
     expect(inputs.find('[data-testid="workflow-input-video"]').exists()).toBe(false)
   })
   it('leaves out the inputs section when the workflow takes no input files', async () => {

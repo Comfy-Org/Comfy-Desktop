@@ -341,6 +341,7 @@ export interface CatalogWorkflowNeeds {
   graph: Record<string, unknown> | null
   models: CatalogWorkflowModel[]
   inputs: CatalogWorkflowInput[]
+  inputs3d: number
   missingByBuild: Record<string, string[]>
   missingInputsByBuild: Record<string, string[]>
 }

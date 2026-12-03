@@ -5,6 +5,7 @@ import { useEventListener, useOnline, useResizeObserver } from '@vueuse/core'
 import {
   AudioLines,
   BookOpen,
+  Box,
   Check,
   ChevronDown,
   CircleCheck,
@@ -139,11 +140,21 @@ const inputs = computed(() => needs.value?.inputs ?? [])
 const INPUT_KINDS = [
   { mediaType: 'image', icon: Image },
   { mediaType: 'video', icon: Video },
-  { mediaType: 'audio', icon: AudioLines }
+  { mediaType: 'audio', icon: AudioLines },
+  { mediaType: '3d', icon: Box }
 ] as const
+const inputCounts = computed<Record<(typeof INPUT_KINDS)[number]['mediaType'], number>>(() => ({
+  image: inputs.value.filter((input) => input.mediaType === 'image').length,
+  video: inputs.value.filter((input) => input.mediaType === 'video').length,
+  audio: inputs.value.filter((input) => input.mediaType === 'audio').length,
+  '3d': needs.value?.inputs3d ?? 0
+}))
+const inputCount = computed(() =>
+  Object.values(inputCounts.value).reduce((total, count) => total + count, 0)
+)
 const inputChips = computed(() =>
   INPUT_KINDS.flatMap(({ mediaType, icon }) => {
-    const count = inputs.value.filter((input) => input.mediaType === mediaType).length
+    const count = inputCounts.value[mediaType]
     return count > 0
       ? [{ mediaType, icon, label: t(`workflowLaunch.needs.input.${mediaType}`, count) }]
       : []
@@ -807,7 +818,7 @@ onMounted(loadBuildDetails)
             <div class="flex h-5 items-center gap-2">
               <h3 :class="CAPTION">{{ t('workflowLaunch.needs.title.inputs') }}</h3>
               <Badge variant="badge" severity="secondary" class="tabular-nums">
-                {{ inputs.length }}
+                {{ inputCount }}
               </Badge>
             </div>
             <ul class="m-0 mt-2.5 flex list-none flex-wrap gap-2 p-0">
