@@ -529,6 +529,20 @@ describe('opening a catalog workflow', () => {
     expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain('Open')
   })
 
+  it('shows the running update above the main button, keeping the percent when the name is long', async () => {
+    updateThatWaits()
+    const longName = 'A build with a very long name that cannot fit on one line of the panel'
+    const dialog = await startUpdate([withUpdate({ ...OLD, name: longName }, 'v0.16.2'), LAB])
+    useProgressStore().operations.get('old')!.flatPercent = 42
+    await flushPromises()
+
+    const status = dialog.get('[data-testid="catalog-workflow-update-status"]')
+    expect(status.element.closest('footer')).not.toBeNull()
+    const percent = status.findAll('span').find((span) => span.text() === '· 42%')
+    expect(percent?.element.getBoundingClientRect().width).toBeGreaterThan(0)
+    expect(status.element.scrollWidth).toBeLessThanOrEqual(status.element.clientWidth)
+  })
+
   it('says so when the update fails, and offers Update again', async () => {
     const update = updateThatWaits()
     const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2')])

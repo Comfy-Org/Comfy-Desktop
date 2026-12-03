@@ -22,6 +22,7 @@ import MenuRadioItem from '@comfyorg/design-system/menu/MenuRadioItem'
 import Skeleton from '@comfyorg/design-system/skeleton/Skeleton'
 import DesktopDialogSurface from '../components/ui/DesktopDialogSurface.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
+import TruncatedText from '../components/TruncatedText.vue'
 import Tooltip from '../components/ui/Tooltip.vue'
 import type { LocalBuildVersions } from '../../../shared/catalogWorkflowCompatibility'
 import { productLink } from '../../../shared/productLink'
@@ -341,13 +342,15 @@ const panelUpdate = computed(() => {
   return null
 })
 
-const panelUpdateText = computed(() => {
-  const update = panelUpdate.value
-  if (!update) return ''
-  const name = update.choice.build.name
-  return update.progress.percent === null
-    ? t('workflowLaunch.update.running', { name })
-    : t('workflowLaunch.update.runningPercent', { name, percent: update.progress.percent })
+const panelUpdateName = computed(() =>
+  panelUpdate.value
+    ? t('workflowLaunch.update.running', { name: panelUpdate.value.choice.build.name })
+    : ''
+)
+
+const panelUpdatePercent = computed(() => {
+  const percent = panelUpdate.value?.progress.percent
+  return percent == null ? '' : t('workflowLaunch.update.percent', { percent })
 })
 
 function stopUpdate(): void {
@@ -754,26 +757,6 @@ onMounted(async () => {
             >
               {{ t('workflowLaunch.noLocalBuild') }}
             </p>
-            <div
-              v-if="panelUpdate"
-              role="status"
-              class="mt-2 flex items-center gap-2"
-              data-testid="catalog-workflow-update-status"
-            >
-              <span class="min-w-0 flex-1 truncate text-[12px]/4 text-muted-foreground">{{
-                panelUpdateText
-              }}</span>
-              <Button
-                v-if="panelUpdate.progress.cancellable"
-                variant="secondary"
-                size="sm"
-                :disabled="panelUpdate.progress.cancelling"
-                data-testid="catalog-workflow-update-stop"
-                @click="stopUpdate"
-              >
-                {{ t('workflowLaunch.update.stop') }}
-              </Button>
-            </div>
             <p
               v-if="partnerOnly"
               class="m-0 mt-2 flex items-center gap-1.5 text-[12px]/4 text-muted-foreground"
@@ -947,6 +930,29 @@ onMounted(async () => {
           >
             {{ error }}
           </p>
+          <div
+            v-else-if="panelUpdate"
+            role="status"
+            class="flex items-center gap-2"
+            data-testid="catalog-workflow-update-status"
+          >
+            <span class="flex min-w-0 flex-1 gap-1 text-[12px]/4 text-muted-foreground">
+              <TruncatedText class="min-w-0" :text="panelUpdateName" />
+              <span v-if="panelUpdatePercent" class="shrink-0 tabular-nums">{{
+                panelUpdatePercent
+              }}</span>
+            </span>
+            <Button
+              v-if="panelUpdate.progress.cancellable"
+              variant="secondary"
+              size="sm"
+              :disabled="panelUpdate.progress.cancelling"
+              data-testid="catalog-workflow-update-stop"
+              @click="stopUpdate"
+            >
+              {{ t('workflowLaunch.update.stop') }}
+            </Button>
+          </div>
           <p
             v-else-if="note"
             class="m-0 text-[12px]/[17px] text-muted-foreground"
