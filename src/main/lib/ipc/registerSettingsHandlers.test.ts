@@ -41,7 +41,8 @@ vi.mock('./shared', async () => {
 vi.mock('../titleBarOverlay', () => ({ updateTitleBarOverlay: vi.fn() }))
 vi.mock('../telemetry', () => ({
   setConsentState: vi.fn(),
-  registerPersonProperties: vi.fn()
+  registerPersonProperties: vi.fn(),
+  setFlagEvaluationBetaFeatures: vi.fn()
 }))
 vi.mock('../firstUseDetection', () => ({ detectFirstUseState: vi.fn() }))
 vi.mock('../updater', () => ({ notifyAutoUpdateChanged: vi.fn() }))
@@ -52,6 +53,7 @@ vi.mock('../e2eOverrides', () => ({ recordIpcInvocation: vi.fn() }))
 vi.mock('../../settings', () => ({}))
 
 import { globalSettingsEvents } from '../globalSettingsEvents'
+import { setFlagEvaluationBetaFeatures } from '../telemetry'
 import { ipcMain } from './shared'
 import {
   applySettingSet,
@@ -208,7 +210,28 @@ describe('buildSettingsSections', () => {
 })
 
 describe('applySettingSet beta enrolment consent', () => {
-  beforeEach(resetMockSettings)
+  beforeEach(() => {
+    resetMockSettings()
+    vi.mocked(setFlagEvaluationBetaFeatures).mockClear()
+  })
+
+  it.each([true, false])('sends the saved beta setting %s to flag evaluation', (enabled) => {
+    mockSettings.betaFeaturesEnabled = !enabled
+    mockSettings.telemetryEnabled = true
+
+    applySettingSet('betaFeaturesEnabled', enabled)
+
+    expect(setFlagEvaluationBetaFeatures).toHaveBeenCalledExactlyOnceWith(enabled)
+  })
+
+  it('keeps flag evaluation unchanged when a beta enrolment is refused', () => {
+    mockSettings.betaFeaturesEnabled = false
+    mockSettings.telemetryEnabled = false
+
+    applySettingSet('betaFeaturesEnabled', true)
+
+    expect(setFlagEvaluationBetaFeatures).not.toHaveBeenCalled()
+  })
 
   it.each([
     [false, false],

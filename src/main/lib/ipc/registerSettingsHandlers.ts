@@ -277,6 +277,9 @@ export function applySettingSet(key: string, value: unknown): void {
       value === true ? 'granted' : value === false ? 'denied' : 'undecided'
     mainTelemetry.setConsentState(state)
   }
+  if (key === 'betaFeaturesEnabled') {
+    mainTelemetry.setFlagEvaluationBetaFeatures(value === true)
+  }
   if (key === 'autoInstallUpdates' || key === 'autoUpdate') {
     updater.notifyAutoUpdateChanged()
   }
