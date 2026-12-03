@@ -155,7 +155,7 @@ sends while the view loads another app is dropped.
   goes on from when it succeeds. Desktop then sends that prompt's
   `run_finished` only when it does not succeed. A request that stops after
   such a prompt succeeds, because the page rejects its result or ComfyUI
-  refuses the next prompt, gets no `run_finished`.
+  refuses the next prompt, gets no `run_finished` for how it ended.
 - Desktop keeps up to 16 properties. A key starts with a lowercase letter,
   then lowercase letters, digits and `_`, up to 32 characters in all
   (`^[a-z][a-z0-9_]{0,31}$`), so `{ Run: true }` is dropped. A value is a
