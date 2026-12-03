@@ -25,7 +25,7 @@ const { t } = useI18n()
 
 const linkDraft = ref('')
 const linkError = ref('')
-const linkFormOpen = ref(false)
+const linkFormOpen = ref(props.modelValue.length === 0)
 
 async function openLinkForm(): Promise<void> {
   linkFormOpen.value = true
@@ -94,7 +94,7 @@ function onLinkInput(value: string): void {
 <template>
   <div class="install-custom-nodes-picker mt-3 flex min-h-0 flex-col">
     <section
-      class="flex max-h-[min(560px,calc(100vh-320px))] min-h-[200px] flex-col overflow-y-auto rounded-[14px] bg-white/5 p-5"
+      class="flex flex-col rounded-[14px] bg-white/5 p-5"
       :aria-label="t('newInstall.customNodes.title')"
       data-testid="install-custom-nodes-body"
     >

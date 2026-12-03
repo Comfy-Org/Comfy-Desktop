@@ -255,7 +255,6 @@ async function pickCustomNodes({ click, see, bridge }: PreviewStage): Promise<vo
   await click('[data-testid="install-custom-nodes-toggle"]')
   await click('[data-testid="install-custom-node-comfyui-kjnodes"] [role="checkbox"]')
   await click('[data-testid="install-custom-node-comfyui-videohelpersuite"] [role="checkbox"]')
-  await click('[data-testid="install-custom-node-link-open"]')
   const link = (await see('[data-testid="install-custom-node-link"]')) as HTMLInputElement
   link.value = 'https://github.com/someone/ComfyUI-My-Nodes'
   link.dispatchEvent(new Event('input', { bubbles: true }))
@@ -466,6 +465,16 @@ const ALL_SCENARIOS: PreviewScenario[] = [
     ready: '[data-testid="install-custom-nodes-toggle"]',
     seed: (machine) => ({ installations: everydayBuilds(machine) }),
     arrange: pickCustomNodes
+  },
+  {
+    id: 'new-build-custom-nodes-empty',
+    title: 'New build, Custom nodes page with nothing picked',
+    ready: '[data-testid="install-custom-node-link"]',
+    seed: (machine) => ({ installations: everydayBuilds(machine) }),
+    arrange: async ({ click }) => {
+      await click('[data-testid="app-sidebar-new-build"]')
+      await click('[data-testid="install-custom-nodes-toggle"]')
+    }
   },
   {
     id: 'new-build-custom-nodes-page',

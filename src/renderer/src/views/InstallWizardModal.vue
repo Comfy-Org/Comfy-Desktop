@@ -1015,7 +1015,12 @@ function handleTextAction(field: SourceField): void {
 const customNodeChoices = ref<CustomNodeChoice[]>([])
 const customNodeDraft = ref<CustomNodeChoice[]>([])
 
+const customNodesHeight = ref<number | undefined>(undefined)
+
 function openCustomNodes(): void {
+  customNodesHeight.value =
+    document.querySelector('[data-testid="new-build-modal"]')?.getBoundingClientRect().height ||
+    undefined
   customNodeDraft.value = customNodeChoices.value.map((choice) => ({ ...choice }))
   view.value = 'customNodes'
 }
@@ -1887,7 +1892,8 @@ defineExpose({ open })
     :dialog-label="ariaLabel"
     :title="modalTitle"
     :lead="modalLead"
-    :anchor-top="view !== 'summary'"
+    :anchor-top="view === 'change'"
+    :locked-height="view === 'customNodes' ? customNodesHeight : undefined"
     :brand-backdrop="useTakeoverHost"
     :closable="view === 'summary' && !hideBackToDashboard"
     data-testid="new-build-modal"

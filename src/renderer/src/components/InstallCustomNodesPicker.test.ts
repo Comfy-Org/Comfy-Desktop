@@ -58,6 +58,13 @@ describe('InstallCustomNodesPicker', () => {
     expect(picked(w)).toEqual([])
   })
 
+  it('opens the GitHub link field when nothing is picked, and folds it behind Add from link otherwise', () => {
+    expect(mountPicker().find('[data-testid="install-custom-node-link"]').exists()).toBe(true)
+    const withPick = mountPicker([{ kind: 'registry', id: 'comfyui-kjnodes', name: 'KJNodes' }])
+    expect(withPick.find('[data-testid="install-custom-node-link"]').exists()).toBe(false)
+    expect(withPick.find('[data-testid="install-custom-node-link-open"]').exists()).toBe(true)
+  })
+
   it('adds a pasted GitHub link under its repository name, and removes it again', async () => {
     const w = mountPicker()
 
