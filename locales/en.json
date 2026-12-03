@@ -371,7 +371,13 @@
       "none": "Nothing to download",
       "title": {
         "models": "Models",
-        "files": "Files"
+        "inputs": "Inputs"
+      },
+      "input": {
+        "image": "Image | {count} images",
+        "video": "Video | {count} videos",
+        "audio": "Audio | {count} audio files",
+        "3d": "3D model | {count} 3D models"
       },
       "state": {
         "installed": "Downloaded",
@@ -382,7 +388,6 @@
       "retry": "Try again",
       "showAll": "Show all {count} files",
       "downloadNamed": "Download {name}",
-      "downloading": "Downloading {name}",
       "cancelNamed": "Cancel downloading {name}",
       "downloadingCount": "{count} downloading",
       "downloadAll": "Download all"

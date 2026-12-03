@@ -2,10 +2,24 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useEventListener, useOnline, useResizeObserver } from '@vueuse/core'
-import { BookOpen, Check, ChevronDown, CircleCheck, Cloud, Download, Laptop, X } from '@lucide/vue'
+import {
+  AudioLines,
+  BookOpen,
+  Box,
+  Check,
+  ChevronDown,
+  CircleCheck,
+  Cloud,
+  Download,
+  Image,
+  Laptop,
+  Video,
+  X
+} from '@lucide/vue'
 import { DropdownMenuRadioGroup } from 'reka-ui'
 import Badge from '@comfyorg/design-system/badge/Badge'
 import Button from '@comfyorg/design-system/button/Button'
+import Tag from '@comfyorg/design-system/chip/Tag'
 import Menu from '@comfyorg/design-system/menu/Menu'
 import MenuItem from '@comfyorg/design-system/menu/MenuItem'
 import MenuRadioItem from '@comfyorg/design-system/menu/MenuRadioItem'
@@ -125,6 +139,29 @@ const selected = computed<TargetChoice | null>(
 
 const models = computed(() => needs.value?.models ?? [])
 const inputs = computed(() => needs.value?.inputs ?? [])
+const INPUT_KINDS = [
+  { mediaType: 'image', icon: Image },
+  { mediaType: 'video', icon: Video },
+  { mediaType: 'audio', icon: AudioLines },
+  { mediaType: '3d', icon: Box }
+] as const
+const inputCounts = computed<Record<(typeof INPUT_KINDS)[number]['mediaType'], number>>(() => ({
+  image: inputs.value.filter((input) => input.mediaType === 'image').length,
+  video: inputs.value.filter((input) => input.mediaType === 'video').length,
+  audio: inputs.value.filter((input) => input.mediaType === 'audio').length,
+  '3d': needs.value?.inputs3d ?? 0
+}))
+const inputCount = computed(() =>
+  Object.values(inputCounts.value).reduce((total, count) => total + count, 0)
+)
+const inputChips = computed(() =>
+  INPUT_KINDS.flatMap(({ mediaType, icon }) => {
+    const count = inputCounts.value[mediaType]
+    return count > 0
+      ? [{ mediaType, icon, label: t(`workflowLaunch.needs.input.${mediaType}`, count) }]
+      : []
+  })
+)
 const needsFiles = computed(() => models.value.length > 0 || inputs.value.length > 0)
 const totalBytes = computed(() => knownBytes([...models.value, ...inputs.value]))
 const shown = computed(() => selected.value ?? choices.value[0] ?? null)
@@ -166,14 +203,7 @@ const needsSummary = computed(() => {
   if (partnerOnly.value) return t('workflowLaunch.needs.partner')
   if (needs.value === undefined) return t('workflowLaunch.needs.checking')
   if (needs.value === null) return t('workflowLaunch.needs.failed')
-  return needsFiles.value ? null : t('workflowLaunch.needs.none')
-})
-
-const needsTitle = computed(() => {
-  if (!needsFiles.value) return t('workflowLaunch.whatItNeeds')
-  return inputs.value.length > 0
-    ? t('workflowLaunch.needs.title.files')
-    : t('workflowLaunch.needs.title.models')
+  return models.value.length > 0 ? null : t('workflowLaunch.needs.none')
 })
 
 const needsState = computed<'installed' | 'downloads' | 'cloud' | null>(() => {
@@ -312,10 +342,11 @@ async function showAllFilesInList(): Promise<void> {
 }
 
 const FILES_SHOWN = 6
-const fileCount = computed(() => fileRows.value.length)
+const modelRows = computed(() => fileRows.value.filter((row) => row.kind === 'model'))
+const fileCount = computed(() => modelRows.value.length)
 const filesCut = computed(() => !showAllFiles.value && fileCount.value > FILES_SHOWN + 1)
 const shownRows = computed(() =>
-  filesCut.value ? fileRows.value.slice(0, FILES_SHOWN) : fileRows.value
+  filesCut.value ? modelRows.value.slice(0, FILES_SHOWN) : modelRows.value
 )
 
 const action = computed<{ label: string; disabled: boolean; run: () => void }>(() => {
@@ -767,9 +798,9 @@ onMounted(loadBuildDetails)
 
           <section class="px-5 py-2.5" data-testid="workflow-needs">
             <div class="flex h-5 items-center gap-2">
-              <h3 :class="CAPTION">{{ needsTitle }}</h3>
+              <h3 :class="CAPTION">{{ t('workflowLaunch.needs.title.models') }}</h3>
               <Badge
-                v-if="needsFiles"
+                v-if="fileCount > 0"
                 variant="badge"
                 severity="secondary"
                 class="tabular-nums"
@@ -814,7 +845,7 @@ onMounted(loadBuildDetails)
               </button>
             </p>
             <ul
-              v-if="needsFiles"
+              v-if="fileCount > 0"
               ref="needsList"
               tabindex="-1"
               class="m-0 mt-1.5 list-none rounded-md p-0 outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -824,9 +855,6 @@ onMounted(loadBuildDetails)
                 v-for="row in shownRows"
                 :key="row.key"
                 class="group/row flex h-8 items-center gap-3 text-sm"
-                :data-testid="
-                  row.kind === 'input' ? `workflow-needs-input-${row.filename}` : undefined
-                "
               >
                 <span class="min-w-0 flex-1 truncate text-foreground" :title="row.path">
                   {{ row.filename }}
@@ -839,7 +867,7 @@ onMounted(loadBuildDetails)
                 </span>
                 <span class="flex size-4 shrink-0 items-center justify-center">
                   <button
-                    v-if="downloadingKeys.has(row.key) && row.kind === 'model'"
+                    v-if="downloadingKeys.has(row.key)"
                     type="button"
                     class="group/cancel grid size-6 shrink-0 place-items-center rounded-md border-0 bg-transparent p-0 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                     :aria-label="t('workflowLaunch.needs.cancelNamed', { name: row.filename })"
@@ -856,11 +884,6 @@ onMounted(loadBuildDetails)
                       aria-hidden="true"
                     />
                   </button>
-                  <Spinner
-                    v-else-if="downloadingKeys.has(row.key)"
-                    class="size-4"
-                    :aria-label="t('workflowLaunch.needs.downloading', { name: row.filename })"
-                  />
                   <button
                     v-else-if="selected?.where === 'local' && row.missing"
                     type="button"
@@ -889,6 +912,24 @@ onMounted(loadBuildDetails)
                 >
                   {{ t('workflowLaunch.needs.showAll', { count: fileCount }) }}
                 </button>
+              </li>
+            </ul>
+          </section>
+
+          <section v-if="inputChips.length > 0" class="px-5 py-2.5" data-testid="workflow-inputs">
+            <div class="flex h-5 items-center gap-2">
+              <h3 :class="CAPTION">{{ t('workflowLaunch.needs.title.inputs') }}</h3>
+              <Badge variant="badge" severity="secondary" class="tabular-nums">
+                {{ inputCount }}
+              </Badge>
+            </div>
+            <ul class="m-0 mt-2.5 flex list-none flex-wrap gap-2 p-0">
+              <li v-for="chip in inputChips" :key="chip.mediaType" class="flex">
+                <Tag :label="chip.label" :data-testid="`workflow-input-${chip.mediaType}`">
+                  <template #icon>
+                    <component :is="chip.icon" :size="14" aria-hidden="true" />
+                  </template>
+                </Tag>
               </li>
             </ul>
           </section>

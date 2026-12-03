@@ -371,7 +371,13 @@
       "none": "无需下载",
       "title": {
         "models": "模型",
-        "files": "文件"
+        "inputs": "输入"
+      },
+      "input": {
+        "image": "图片 | {count} 张图片",
+        "video": "视频 | {count} 个视频",
+        "audio": "音频 | {count} 个音频",
+        "3d": "3D 模型 | {count} 个 3D 模型"
       },
       "state": {
         "installed": "已下载",
@@ -382,7 +388,6 @@
       "retry": "重试",
       "showAll": "显示全部 {count} 个文件",
       "downloadNamed": "下载 {name}",
-      "downloading": "正在下载 {name}",
       "cancelNamed": "取消下载 {name}",
       "downloadingCount": "{count} 个正在下载",
       "downloadAll": "全部下载"
