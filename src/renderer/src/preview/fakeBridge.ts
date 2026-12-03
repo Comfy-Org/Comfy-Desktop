@@ -284,6 +284,8 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     catalogLocalBuildVersions: async () => ({}),
     catalogWorkflowNeeds: async () => null,
     launchCatalogWorkflow: async () => ({ opened: true }),
+    prepareTemplateSearch: async () => undefined,
+    downloadTemplateSearch: async () => undefined,
     listApps: async () => APP_CARDS,
     listHiddenApps: async () => ({ apps: [] }),
     openHiddenAppDraft: async () => null,
@@ -489,6 +491,7 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
 
     onAppPageStatusChanged: listen('onAppPageStatusChanged'),
     onAppPageClosed: listen('onAppPageClosed'),
+    onTemplateSearchAvailability: listen('onTemplateSearchAvailability'),
     onAppBackToListAsked: listen('onAppBackToListAsked'),
     onAppsListChanged: listen('onAppsListChanged'),
     onCatalogWorkflowsArriving: listen('onCatalogWorkflowsArriving'),

@@ -346,6 +346,19 @@ export interface CatalogWorkflowNeeds {
 
 export type CatalogWorkflowTarget = { where: 'cloud' } | { where: 'local'; build: string }
 
+export type TemplateSearchUnavailableReason =
+  'runtime_unsupported' | 'update_desktop' | 'offline' | 'download_failed' | 'failed'
+
+export type TemplateSearchAvailability =
+  | { kind: 'off' }
+  | { kind: 'idle' }
+  | { kind: 'ready' }
+  | { kind: 'starting' }
+  | { kind: 'no_local_build' }
+  | { kind: 'waiting_for_build' }
+  | { kind: 'downloading'; received: number; total: number }
+  | { kind: 'unavailable'; reason: TemplateSearchUnavailableReason }
+
 export type AssetKind = 'image' | 'video' | 'audio' | '3d'
 
 export type CloudAssetLookup =
@@ -1471,6 +1484,11 @@ export interface ElectronApi {
     workspaceId: string,
     options?: { downloadMissing?: boolean }
   ): Promise<ComfyDesktopOpenInComfy>
+  prepareTemplateSearch(): Promise<void>
+  downloadTemplateSearch(): Promise<void>
+  onTemplateSearchAvailability(
+    callback: (availability: TemplateSearchAvailability) => void
+  ): () => void
   listApps(): Promise<AppCard[]>
   listHiddenApps(): Promise<HiddenAppsList>
   openHiddenAppDraft(appId: string): Promise<DraftAppRequest | null>

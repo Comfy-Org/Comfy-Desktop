@@ -10,7 +10,8 @@ import type {
   ElectronApi,
   HomeTourReplayState,
   ResolvedTheme,
-  AdoptPromptRequest
+  AdoptPromptRequest,
+  TemplateSearchAvailability
 } from '../types/ipc'
 
 export function buildElectronApi(): ElectronApi {
@@ -143,6 +144,14 @@ export function buildElectronApi(): ElectronApi {
     catalogWorkflowNeeds: (id) => ipcRenderer.invoke('catalog:workflow-needs', id),
     launchCatalogWorkflow: (id, target, workspaceId, options) =>
       ipcRenderer.invoke('catalog:launch-workflow', id, target, workspaceId, options),
+    prepareTemplateSearch: () => ipcRenderer.invoke('template-search:prepare'),
+    downloadTemplateSearch: () => ipcRenderer.invoke('template-search:download'),
+    onTemplateSearchAvailability: (callback) => {
+      const handler = (_event: IpcRendererEvent, availability: TemplateSearchAvailability): void =>
+        callback(availability)
+      ipcRenderer.on('template-search:availability', handler)
+      return () => ipcRenderer.removeListener('template-search:availability', handler)
+    },
     listApps: () => ipcRenderer.invoke('apps:list'),
     listHiddenApps: () => ipcRenderer.invoke('apps:list-hidden'),
     openHiddenAppDraft: (appId) => ipcRenderer.invoke('apps:open-hidden-draft', appId),

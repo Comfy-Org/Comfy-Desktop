@@ -39,6 +39,7 @@ export type {
   CatalogWorkflowModel,
   CatalogWorkflowNeeds,
   CatalogWorkflowTarget,
+  TemplateSearchAvailability,
   CloudAssetLookup,
   Unsubscribe,
   BetaActivationNotice,
