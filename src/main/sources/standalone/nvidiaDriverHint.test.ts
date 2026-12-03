@@ -23,11 +23,6 @@ vi.mock('../../lib/paths', async () => {
   )
   return { dataDir: () => dir }
 })
-vi.mock('../../lib/release-cache', () => ({
-  getEffectiveInfo: vi.fn(),
-  isUpdateAvailable: vi.fn(() => true)
-}))
-vi.mock('../../lib/git', () => ({ hasGitDir: vi.fn(() => true) }))
 vi.mock('../../lib/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof I18nModule>()),
   t: (key: string, params?: Record<string, string>) =>

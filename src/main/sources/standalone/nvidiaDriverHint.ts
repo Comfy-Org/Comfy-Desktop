@@ -10,7 +10,7 @@ import {
 } from './torchIndexManifest'
 import { getCachedTorchStacks } from './torchStackCatalog'
 import { isDevVersion, torchLocalTag } from './torchStackTypes'
-import { torchSeriesBase } from './updateSections'
+import { torchSeriesBase } from './torchSeriesLabel'
 
 const DRIVER_TOO_OLD = /The NVIDIA driver on your system is too old/
 
