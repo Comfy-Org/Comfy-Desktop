@@ -52,6 +52,7 @@ function localBuild(id: string, name: string, lastLaunchedAt: number): Installat
 const LAB = localBuild('lab', 'Video Lab', 3)
 const SANDBOX = localBuild('sandbox', 'Flux Sandbox', 2)
 const OLD = localBuild('old', 'Old', 1)
+const TEAM = localBuild('team', 'Team Studio', 4)
 const CLOUD: Installation = {
   id: 'shared-cloud',
   name: 'Comfy Cloud',
@@ -369,6 +370,33 @@ describe('opening a catalog workflow', () => {
       'ltx',
       { where: 'cloud' },
       'selected-workspace',
+      { downloadMissing: false }
+    )
+  })
+
+  it('offers the builds of the workspace another window switches to, never the old workspace’s late answer', async () => {
+    let answerOldWorkspace: (versions: Record<string, string | null>) => void = () => {}
+    catalogLocalBuildVersions
+      .mockReturnValueOnce(new Promise((resolve) => (answerOldWorkspace = resolve)))
+      .mockResolvedValueOnce({ team: '0.17.0' })
+    const teamNeeds = { ...NEEDS, missingByBuild: { team: [] }, missingInputsByBuild: { team: [] } }
+    catalogWorkflowNeeds.mockResolvedValueOnce(NEEDS).mockResolvedValueOnce(teamNeeds)
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    await dialog.setProps({ workspaceId: 'team-workspace', installations: [TEAM, CLOUD] })
+    answerOldWorkspace({ lab: '0.16.0' })
+    await flushPromises()
+
+    expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Team Studio')
+    expect(dialog.get('[data-testid="catalog-workflow-target-status"]').text()).toBe(
+      'Stopped · every file here'
+    )
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+    expect(launchCatalogWorkflow).toHaveBeenCalledWith(
+      'ltx',
+      { where: 'local', build: 'team' },
+      'team-workspace',
       { downloadMissing: false }
     )
   })
