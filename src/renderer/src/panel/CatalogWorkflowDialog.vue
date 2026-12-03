@@ -446,9 +446,10 @@ onMounted(async () => {
     overlay-class="fixed inset-0 z-50 flex bg-media-overlay p-2 backdrop-blur-md"
     content-class="flex size-full max-h-none max-w-none rounded-shell bg-content-background p-0 shadow-2xl ring-1 ring-white/10 text-foreground outline-none"
     data-testid="catalog-workflow-dialog"
+    @keydown.esc="dismissNeedsStateTooltip"
     @close="emit('close')"
   >
-    <div class="relative flex size-full" @keydown.esc="dismissNeedsStateTooltip">
+    <div class="relative flex size-full">
       <section class="relative flex min-w-0 flex-1 flex-col px-8 pt-[18px] pb-5">
         <header class="flex h-8 items-center">
           <SegmentedControl v-model="tab" :options="tabs" :label="t('workflowLaunch.preview')" />
