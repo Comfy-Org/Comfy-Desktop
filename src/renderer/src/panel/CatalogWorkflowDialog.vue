@@ -462,7 +462,7 @@ async function judgeUpdate(id: string): Promise<void> {
   const workspaceAtRead = props.workspaceId
   const read = await newestVersions(loadVersions({ keepOnError: true }))
   if (props.workspaceId !== workspaceAtRead) return
-  if (read === 'failed') {
+  if (read === 'failed' || versions.value[id] === null) {
     error.value = t('workflowLaunch.update.unchecked', { name })
     return
   }

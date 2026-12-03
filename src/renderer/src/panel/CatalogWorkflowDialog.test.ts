@@ -664,6 +664,19 @@ describe('opening a catalog workflow', () => {
     )
   })
 
+  it('says the version could not be checked when the updated build reports no version', async () => {
+    const update = updateThatWaits()
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2')])
+
+    catalogLocalBuildVersions.mockResolvedValue({ old: null })
+    update.finish({ ok: true })
+    await flushPromises()
+
+    expect(dialog.get('[data-testid="catalog-workflow-error"]').text()).toBe(
+      "Old updated, but Desktop couldn't check its version. Close this page and come back to check again."
+    )
+  })
+
   it('says so when the update cannot start', async () => {
     showProgress.mockImplementation(() => {
       throw new Error('progress view failed')
