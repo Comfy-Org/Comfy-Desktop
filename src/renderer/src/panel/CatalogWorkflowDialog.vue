@@ -74,7 +74,7 @@ const pickedKey = ref<string | null>(null)
 const pending = ref(false)
 const error = ref('')
 const aboutOpen = ref(false)
-const needsToggled = ref<boolean | null>(null)
+const needsOpen = ref(true)
 const showAllFiles = ref(false)
 
 const tabs = computed(() => [
@@ -191,8 +191,6 @@ const needsState = computed<'installed' | 'downloads' | 'cloud' | null>(() => {
   if (choice.state === 'missing') return 'downloads'
   return choice.state === 'ready' ? 'installed' : null
 })
-
-const needsOpen = computed(() => needsToggled.value ?? needsState.value === 'downloads')
 
 const FILES_SHOWN = 6
 const fileCount = computed(() => models.value.length + inputs.value.length)
@@ -642,7 +640,7 @@ onMounted(async () => {
                 :disabled="!needsFiles && needs !== null"
                 :aria-expanded="needsFiles ? needsOpen : undefined"
                 data-testid="workflow-needs"
-                @click="needs === null ? loadNeeds() : (needsToggled = !needsOpen)"
+                @click="needs === null ? loadNeeds() : (needsOpen = !needsOpen)"
               >
                 <span
                   class="min-w-0 flex-1 truncate"

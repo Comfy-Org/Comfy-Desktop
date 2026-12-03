@@ -553,13 +553,8 @@ describe('the workflow page', () => {
     expect(list).toContain('33.7 GB')
   })
 
-  it('keeps the list folded when the build has every file, and opens it on click', async () => {
+  it('opens the file list even when the build has every file', async () => {
     const dialog = await mountDialog([LAB, CLOUD])
-
-    expect(dialog.get('[data-testid="workflow-needs"]').attributes('aria-expanded')).toBe('false')
-    expect(dialog.find('[data-testid="workflow-needs-list"]').exists()).toBe(false)
-
-    await dialog.get('[data-testid="workflow-needs"]').trigger('click')
 
     expect(dialog.get('[data-testid="workflow-needs"]').attributes('aria-expanded')).toBe('true')
     expect(dialog.get('[data-testid="workflow-needs-list"]').text()).toContain(
@@ -637,8 +632,6 @@ describe('the workflow page', () => {
   it('marks no file as present when the build could not be checked', async () => {
     catalogWorkflowNeeds.mockResolvedValue({ ...MATERIAL_NEEDS, missingInputsByBuild: {} })
     const dialog = await mountDialog([LAB])
-
-    await dialog.get('[data-testid="workflow-needs"]').trigger('click')
 
     const list = dialog.get('[data-testid="workflow-needs-list"]')
     expect(list.text()).toContain('leather_sofa.png')
