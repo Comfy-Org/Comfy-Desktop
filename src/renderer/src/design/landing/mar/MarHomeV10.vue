@@ -56,6 +56,7 @@ import {
 } from '../useProto'
 import type { ProtoInstance } from '../mock'
 import { can, hidesRecents } from '../milestones'
+import { ownWorkflowsName } from './shell/sidebarSections'
 import { shownName } from '../account'
 import { TEMPLATES, thumb } from '../mock'
 import { mock } from './assets/mock'
@@ -258,7 +259,9 @@ const shortWhen = (when: string): string =>
     .replace(/^(\d+)\s*hours?\s+ago$/i, '$1h')
     .replace(/^(\d+)\s*days?\s+ago$/i, '$1d')
 const recentWhen = (when: string): string => (can.value.library ? shortWhen(when) : when)
-const allWorkflowsTip = computed(() => (can.value.library ? 'My workflows' : 'All workflows'))
+const allWorkflowsTip = computed(() =>
+  can.value.library ? ownWorkflowsName.value : 'All workflows'
+)
 const recentsHidden = computed(() => can.value.catalogPages)
 const flowSections = computed(() =>
   shownHomeSections.value.filter((id: HomeSectionId) => {

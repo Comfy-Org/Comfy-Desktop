@@ -1,5 +1,6 @@
 import { go, instanceById } from '../../useProto'
 import { can } from '../../milestones'
+import { catalogName, ownWorkflowsName } from '../shell/sidebarSections'
 import { thumb } from '../../mock'
 import type { Found } from './smartSearch'
 import { startQuery } from '../explore/exploreStart'
@@ -15,14 +16,14 @@ export const ROW_NAMES: Record<RowKind, string> = {
   apps: 'Apps'
 }
 
-const LIBRARY_ROW_NAMES: Record<RowKind, string> = {
-  workflows: 'My workflows',
-  templates: 'Workflow templates',
+const libraryRowNames = (): Record<RowKind, string> => ({
+  workflows: ownWorkflowsName.value,
+  templates: catalogName.value,
   apps: 'Apps'
-}
+})
 
 export const rowName = (id: RowKind): string =>
-  (can.value.library ? LIBRARY_ROW_NAMES : ROW_NAMES)[id]
+  (can.value.library ? libraryRowNames() : ROW_NAMES)[id]
 
 export const ROW_ORDER: RowKind[] = ['workflows', 'templates', 'apps']
 

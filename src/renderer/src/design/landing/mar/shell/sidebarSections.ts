@@ -1,4 +1,11 @@
 import { computed, reactive } from 'vue'
+import { can } from '../../milestones'
+import {
+  CATALOG_NAME,
+  LEGACY_CATALOG_NAME,
+  MY_WORKFLOWS_NAME,
+  OWN_WORKFLOWS_NAME
+} from './catalogNames'
 
 export type SidebarSections = 'yourWork' | 'library' | 'templates'
 
@@ -15,4 +22,11 @@ export const templatesOnTop = computed(() => sidebarSections.id === 'templates')
 export const myLabels = computed(() => sidebarSections.id === 'library')
 export const buildsInFoot = computed(() => sidebarSections.id === 'templates')
 export const sideFoot = computed(() => sidebarSections.id === 'templates')
-export const catalogName = computed(() => (templatesOnTop.value ? 'Templates' : 'Workflows'))
+
+export const catalogName = computed(() =>
+  can.value.library || templatesOnTop.value ? CATALOG_NAME : LEGACY_CATALOG_NAME
+)
+export const catalogNoun = computed(() => catalogName.value.toLowerCase())
+export const ownWorkflowsName = computed(() =>
+  can.value.library && myLabels.value ? MY_WORKFLOWS_NAME : OWN_WORKFLOWS_NAME
+)

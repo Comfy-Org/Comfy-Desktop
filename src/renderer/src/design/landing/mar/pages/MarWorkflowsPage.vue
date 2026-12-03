@@ -37,6 +37,7 @@ import { shownState } from './pageState'
 import type { MenuLine } from './menu'
 import { FAVORITES_ON } from '../favorites'
 import { can } from '../../milestones'
+import { catalogNoun, ownWorkflowsName } from '../shell/sidebarSections'
 import { openOwnWorkflow } from '../workflows/openOwn'
 import WorkflowWherePicker from '../workflows/WorkflowWherePicker.vue'
 
@@ -207,7 +208,7 @@ function lines(w: MarWorkflow): MenuLine[] {
 <template>
   <MarPage
     data-inspect="workflows"
-    :title="can.library && !fixedProject ? 'My workflows' : 'Workflows'"
+    :title="fixedProject ? 'Workflows' : ownWorkflowsName"
     :embedded="!!fixedProject"
     :toolbar-to="fixedProject ? '#mar-proj-tools' : undefined"
     :skeleton="view === 'grid' ? 'grid' : 'list'"
@@ -223,7 +224,7 @@ function lines(w: MarWorkflow): MenuLine[] {
       action: fixedProject
         ? 'New workflow'
         : can.library
-          ? 'Browse workflow templates'
+          ? `Browse ${catalogNoun}`
           : 'Browse templates',
       second: fixedProject ? undefined : 'Blank workflow'
     }"

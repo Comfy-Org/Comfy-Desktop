@@ -1,5 +1,6 @@
 import { computed, reactive } from 'vue'
 import { can } from '../../milestones'
+import { CATALOG_NAME } from '../shell/catalogNames'
 
 export type HomeSectionId = 'search' | 'recents' | 'workflows' | 'apps' | 'builds'
 
@@ -11,7 +12,7 @@ export interface HomeSectionSlot {
 export const HOME_SECTIONS: { id: HomeSectionId; label: string }[] = [
   { id: 'search', label: 'Search' },
   { id: 'recents', label: 'Recently used' },
-  { id: 'workflows', label: 'Workflow templates' },
+  { id: 'workflows', label: CATALOG_NAME },
   { id: 'apps', label: 'Apps' },
   { id: 'builds', label: 'Builds' }
 ]

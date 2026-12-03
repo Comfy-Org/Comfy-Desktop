@@ -33,6 +33,7 @@ import {
 } from '../../useProto'
 import { look } from '../../look'
 import { can, hidesRecents } from '../../milestones'
+import { catalogName, ownWorkflowsName } from '../shell/sidebarSections'
 import { newProject, projects } from '../pages/projectsStore'
 import { retry, shownState } from '../pages/pageState'
 import MarEmpty from '../pages/MarEmpty.vue'
@@ -80,11 +81,11 @@ interface Group {
   items: (Item & { index: number })[]
 }
 
-const LIBRARY_SCOPE_LABELS: Partial<Record<Scope, string>> = {
-  templates: 'Workflow templates',
-  workflows: 'My workflows',
+const libraryScopeLabels = (): Partial<Record<Scope, string>> => ({
+  templates: catalogName.value,
+  workflows: ownWorkflowsName.value,
   assets: 'My assets'
-}
+})
 const BASE_SCOPES: { value: Scope; label: string }[] = [
   { value: 'all', label: 'All' },
   { value: 'templates', label: 'Templates' },
@@ -96,7 +97,7 @@ const BASE_SCOPES: { value: Scope; label: string }[] = [
 ]
 const SCOPES = computed(() =>
   BASE_SCOPES.filter((x) => x.value !== 'workflows' || !hidesRecents.value).map((x) =>
-    can.value.library ? { ...x, label: LIBRARY_SCOPE_LABELS[x.value] ?? x.label } : x
+    can.value.library ? { ...x, label: libraryScopeLabels()[x.value] ?? x.label } : x
   )
 )
 const TYPE: Record<Kind, string> = {

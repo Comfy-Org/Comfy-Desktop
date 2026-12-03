@@ -1,4 +1,5 @@
 import type { Action, Area, Branch, Callout, Step, StepState, Target, Track } from './types'
+import { CATALOG_NAME as CATALOG, OWN_WORKFLOWS_NAME } from '../shell/catalogNames'
 
 type Pin = readonly [Target, string]
 
@@ -76,13 +77,13 @@ const onboarding: Track = {
       'home',
       '01',
       'First-run Home',
-      'Nothing installed yet: the search, a Workflows row, an Apps row, and two ways to run.',
+      `Nothing installed yet: the search, a ${CATALOG} row, an Apps row, and two ways to run.`,
       '115:52',
       { q: '&view=overview&user=first&local=none&setup=on' },
       [
         [re('^Welcome'), '“Welcome, Pablo.” No personal sections yet.'],
         [HOME_SEARCH, 'Search workflows and apps, or ask the agent.'],
-        [label('Workflows', ROW('workflows')), 'Workflows, each card with its size, then Apps.'],
+        [label(CATALOG, ROW('workflows')), `${CATALOG}, each card with its size, then Apps.`],
         [
           label('For ComfyUI users', '[data-home-tour="home-builds"]'),
           'For ComfyUI users: two ways to run.'
@@ -195,12 +196,12 @@ const main: Track = {
       'first',
       '01',
       'First launch',
-      'Home for a new user: search, a Workflows row and an Apps row, nothing personal yet.',
+      `Home for a new user: search, a ${CATALOG} row and an Apps row, nothing personal yet.`,
       '119:10',
       { q: '&view=overview&user=first&local=none' },
       [],
       {
-        action: 'Meet Home as a new user: search, Workflows, Apps.',
+        action: `Meet Home as a new user: search, ${CATALOG}, Apps.`,
         area: '1 · Get started and try an App',
         seeAlso: 'onboarding/home'
       }
@@ -209,7 +210,7 @@ const main: Track = {
       'home',
       '02',
       'Home',
-      'One Workflows row, then Apps and Builds; each card shows its download size.',
+      `One ${CATALOG} row, then Apps and Builds; each card shows its download size.`,
       '119:20',
       { q: '&view=overview' },
       [],
@@ -250,7 +251,7 @@ const main: Track = {
     step(
       'explore',
       '05',
-      'Workflows',
+      CATALOG,
       'Filters by Model and Tasks; every card shows its download size.',
       '119:49',
       { same: 'flow3/explore' },
@@ -382,7 +383,7 @@ const flow2: Track = {
       '124:42',
       { q: '&view=explore.apps', do: [{ hover: text('Remove Background') }] },
       [
-        [button('Apps'), 'Apps has its own sidebar entry, after Workflows.'],
+        [button('Apps'), `Apps has its own sidebar entry, after ${CATALOG}.`],
         [text('Remove Background'), 'Each card is an app; hover plays its preview.'],
         [button('Filters'), 'Filters.'],
         ['input[placeholder^="Search"]', 'Search apps (Ctrl /).']
@@ -545,8 +546,8 @@ const flow3: Track = {
     step(
       'explore',
       '01',
-      'Workflows',
-      'Workflow templates as a grid. Filters group Model and Tasks; applied filters show as chips.',
+      CATALOG,
+      `${CATALOG} as a grid. Filters group Model and Tasks; applied filters show as chips.`,
       '107:45',
       {
         q: '&view=explore.workflows',
@@ -563,7 +564,7 @@ const flow3: Track = {
         [button('Filters'), 'Filters: Model and Tasks, each with counts.'],
         [re('filter applied'), '“1 filter applied · Clear all filters”, with a chip per filter.'],
         [text(MOSS_TITLE), 'Each card shows its download size; a card opens the details.'],
-        [button('Workflows'), 'Workflows in the sidebar, Apps after it. Opens on Recommended.']
+        [button(CATALOG), `${CATALOG} in the sidebar, Apps after it. Opens on Recommended.`]
       ],
       { action: 'Open MOSS-Image: Text to Image.' }
     ),
@@ -745,11 +746,11 @@ const flow3: Track = {
       'comfy',
       '02b',
       'Same panel inside ComfyUI',
-      'ComfyUI › Workflow templates opens the same details panel, with the same Open on {build} button.',
+      `ComfyUI › ${CATALOG} opens the same details panel, with the same Open on {build} button.`,
       '107:362',
       { q: `&view=comfy.local-1.templates.${MOSS}`, do: [{ until: MODELS, timeout: 20000 }] },
       [
-        [re('Workflow templates'), '← Workflow templates goes back to the grid.'],
+        [has('.ctd-desk-back button', CATALOG), `← ${CATALOG} goes back to the grid.`],
         [MODELS, 'The same Models, Inputs and Details.'],
         [BUILD_BUTTON, 'Open on My Local 1, with the build menu.']
       ],
@@ -773,12 +774,12 @@ const flow4: Track = {
       'create',
       '01',
       'Create, in a new tab',
-      'One field to search workflows and apps or ask the agent; native workflow templates.',
+      'One field to search workflows and apps or ask the agent; native templates.',
       '108:44',
       { q: CREATE },
       [
         [CREATE_SEARCH, 'Search workflows and apps, or ask the agent (max 640 px wide).'],
-        [text('Workflow templates'), 'Workflow templates: native only, with their download size.'],
+        [text(CATALOG), `${CATALOG}: native only, with their download size.`],
         [text('New tab'), 'Create opens as a New tab.'],
         ['[data-create-close]', 'Close: lands on the empty canvas, dimmed behind until then.']
       ],
@@ -964,13 +965,13 @@ const flow5: Track = {
       'home',
       '01',
       'Home, returning',
-      'Returning users see a compact Recently used under the search, then Workflows and Apps.',
+      `Returning users see a compact Recently used under the search, then ${CATALOG} and Apps.`,
       '109:35',
       { q: '&view=overview&homeUser=returning&m=8.7' },
       [
         [re('^Welcome'), 'Welcome back, with the search.'],
         [label('Recently used', ROW('recents')), 'Recently used: one click reopens a workflow.'],
-        [label('Workflows', ROW('workflows')), 'Workflows, then Apps and Builds.']
+        [label(CATALOG, ROW('workflows')), `${CATALOG}, then Apps and Builds.`]
       ],
       {
         action: 'Reopen a workflow from Recently used.',
@@ -994,8 +995,8 @@ const flow5: Track = {
     step(
       'workflows',
       '02',
-      'My workflows',
-      'Library › My workflows: every saved workflow, wherever it lives.',
+      OWN_WORKFLOWS_NAME,
+      `My work › ${OWN_WORKFLOWS_NAME}: every saved workflow, wherever it lives.`,
       '109:82',
       { q: '&view=workflows&m=8.7' },
       [
@@ -1206,18 +1207,18 @@ const edge: Track = {
     edgeCase({
       id: 'N1',
       title: 'Offline while browsing',
-      action: 'Press Try again, or open My workflows.',
+      action: `Press Try again, or open ${OWN_WORKFLOWS_NAME}.`,
       figma: '110:72',
       area: NET,
       was: 'Nov: E1 · Offline',
-      trigger: 'No connection on Workflows',
-      can: 'Tries again, or goes to My workflows: local workflows still open.',
+      trigger: `No connection on ${CATALOG}`,
+      can: `Tries again, or goes to ${OWN_WORKFLOWS_NAME}: local workflows still open.`,
       back: 'flow3/explore',
       state: { q: '&net=offline&view=explore.workflows&m=8.7' },
       callouts: [
         [
-          re('^Can.t load workflows'),
-          '“Can’t load workflows”: workflow templates come from the internet.'
+          re(`^Can.t load\\s${CATALOG}`),
+          `“Can’t load ${CATALOG.toLowerCase()}”: ${CATALOG.toLowerCase()} come from the internet.`
         ],
         [button('Try again'), 'Try again.']
       ]
@@ -1260,7 +1261,7 @@ const edge: Track = {
       action: 'Press Try again; local workflows still open.',
       figma: '110:176',
       area: NET,
-      trigger: 'My workflows can’t load the Cloud list',
+      trigger: `${OWN_WORKFLOWS_NAME} can’t load the Cloud list`,
       can: 'Tries again; workflows on this computer still open from their build.',
       back: 'flow5/workflows',
       state: { q: '&pageState=error&view=workflows&m=8.7' },
@@ -1748,7 +1749,7 @@ const edge: Track = {
       action: 'Press See issues to download the model.',
       figma: '112:213',
       area: MINE,
-      trigger: 'Opens krea-street from My workflows',
+      trigger: `Opens krea-street from ${OWN_WORKFLOWS_NAME}`,
       can: 'Downloads it from the notice or Issues; Run unlocks after.',
       back: 'flow3/issues',
       state: { q: '&edge=e13&m=8.7', do: [{ until: button('See issues'), timeout: 20000 }] },
@@ -1883,17 +1884,17 @@ const edge: Track = {
     }),
     edgeCase({
       id: 'S2',
-      title: 'No results in Workflows',
+      title: `No results in ${CATALOG}`,
       action: 'Clear the search or the filters.',
       figma: '112:482',
       area: SEARCH,
-      trigger: 'Search “zebra” in Workflows',
+      trigger: `Search “zebra” in ${CATALOG}`,
       can: 'Clears the search or filters.',
       back: 'flow3/explore',
       state: {
         q: '&view=explore.workflows',
         do: [
-          { type: 'zebra', into: 'input[placeholder^="Search workflows"]' },
+          { type: 'zebra', into: `input[placeholder^="Search ${CATALOG.toLowerCase()}"]` },
           { until: re('^(No |Nothing)') }
         ]
       },
@@ -1907,28 +1908,27 @@ const home: Track = {
   group: 'reference',
   kicker: 'Home',
   title: 'Home · New vs returning',
-  purpose:
-    'Workflow-first Home: one curated Workflows row and Apps for new users, a compact Recently used first for returning ones.',
+  purpose: `Workflow-first Home: one curated ${CATALOG} row and Apps for new users, a compact Recently used first for returning ones.`,
   figma: '105:2',
   steps: [
     step(
       'new',
       '01',
       'New user',
-      'Workflow-first Home. No personal sections yet: search, then Workflows (set in CCC) and Apps.',
+      `Workflow-first Home. No personal sections yet: search, then ${CATALOG} (set in CCC) and Apps.`,
       '116:60',
       { q: '&view=overview&homeUser=new' },
       [
         [re('^Welcome'), '“Welcome, Pablo. Let’s create!” No Recently used yet.'],
         [HOME_SEARCH, 'Search workflows and apps, or ask the agent.'],
         [
-          label('Workflows', ROW('workflows')),
-          'Workflows: 3 new models, then small recommended ones, each with its size. See all opens the page.'
+          label(CATALOG, ROW('workflows')),
+          `${CATALOG}: 3 new models, then small recommended ones, each with its size. See all opens the page.`
         ],
         [label('Apps', ROW('apps')), 'Apps, its own row.'],
         [label('Builds', ROW('builds')), 'Builds, with + to add one.']
       ],
-      { action: 'Search, or browse Workflows and Apps.' }
+      { action: `Search, or browse ${CATALOG} and Apps.` }
     ),
     step(
       'returning',
@@ -1943,7 +1943,7 @@ const home: Track = {
           label('Recently used', ROW('recents')),
           'Recently used: the last workflows, where they run and when.'
         ],
-        [label('Workflows', ROW('workflows')), 'Workflows.'],
+        [label(CATALOG, ROW('workflows')), `${CATALOG}.`],
         [label('Apps', ROW('apps')), 'Apps.'],
         [label('Builds', ROW('builds')), 'Builds.']
       ],
@@ -1975,8 +1975,8 @@ const home: Track = {
     step(
       'collection',
       '04',
-      'See all opens Workflows',
-      '“See all” on the Workflows row opens the Workflows page; Newest and Popular are its sorts.',
+      `See all opens ${CATALOG}`,
+      `“See all” on the ${CATALOG} row opens the ${CATALOG} page; Newest and Popular are its sorts.`,
       '116:165',
       {
         q: '&view=overview&homeUser=new',
@@ -2004,7 +2004,7 @@ const cccTrack: Track = {
       'workflows',
       '01',
       'CCC › Home workflows',
-      'Mock for reference: the lists behind Home’s Workflows row and the Recommended sort. Native workflows only.',
+      `Mock for reference: the lists behind Home’s ${CATALOG} row and the Recommended sort. Native workflows only.`,
       '116:221',
       { q: '&view=ccc.workflows' },
       [

@@ -1,5 +1,6 @@
 import type { RouterAnswer, RouterHit, RouterOption } from './routerSearch'
 import { simonOn } from './simonSearch'
+import { catalogName } from '../shell/sidebarSections'
 
 export const HOME_RESULTS_CAP = 5
 const OWN_CAP = 1
@@ -16,12 +17,12 @@ export type HomeRow =
   | { id: 'blank'; kind: 'blank' }
   | { id: 'browse'; kind: 'browse' }
 
-export type HomeGroup = 'Recent' | 'Workflows' | 'Apps'
+export type HomeGroup = string
 
 /** The group a row sits under in Simon's tweak; the best match sits above all groups. */
 export function groupOf(row: HomeRow): HomeGroup | null {
   if (row.kind === 'found') return 'Recent'
-  if (row.kind === 'hit') return row.hit.kind === 'app' ? 'Apps' : 'Workflows'
+  if (row.kind === 'hit') return row.hit.kind === 'app' ? 'Apps' : catalogName.value
   return null
 }
 

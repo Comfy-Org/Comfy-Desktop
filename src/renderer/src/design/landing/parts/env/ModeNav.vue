@@ -25,6 +25,7 @@ import { ComfyAssets } from '../../mar/icons/comfyIcons'
 import {
   buildsInFoot,
   catalogName,
+  ownWorkflowsName,
   myLabels,
   yourWorkSidebar
 } from '../../mar/shell/sidebarSections'
@@ -116,10 +117,7 @@ const NAV = computed<Record<Mode, Item[]>>(() => ({
             : [
                 {
                   page: 'workflows' as Page,
-                  label:
-                    can.value.library && (myLabels.value || yourWorkSidebar.value)
-                      ? 'My workflows'
-                      : 'Workflows',
+                  label: ownWorkflowsName.value,
                   icon: Workflow,
                   ...(can.value.library
                     ? { section: librarySection.value }

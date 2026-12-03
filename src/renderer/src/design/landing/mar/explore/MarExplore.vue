@@ -32,7 +32,7 @@ import ExampleTile from '../apps/ExampleTile.vue'
 import StarsGlyph from '../apps/StarsGlyph.vue'
 import MarSearchField from '../pages/MarSearchField.vue'
 import AssetLayoutMenu, { type AssetView } from '../assets/AssetLayoutMenu.vue'
-import { catalogName } from '../shell/sidebarSections'
+import { catalogName, catalogNoun, ownWorkflowsName } from '../shell/sidebarSections'
 
 /**
  * Explore. One line holds everything that narrows the page: what you're
@@ -86,7 +86,7 @@ const TABS: { value: Tab; label: string; count: number; icon?: Component }[] = a
     ]
   : [
       ...(can.value.library
-        ? [{ value: 'templates' as const, label: 'Workflows', count: WORKFLOWS.length }]
+        ? [{ value: 'templates' as const, label: catalogName.value, count: WORKFLOWS.length }]
         : []),
       {
         value: 'apps',
@@ -96,7 +96,7 @@ const TABS: { value: Tab; label: string; count: number; icon?: Component }[] = a
       // No icons on Explore's tabs: the names say it.
       ...(can.value.library
         ? []
-        : [{ value: 'templates' as const, label: 'Workflows', count: WORKFLOWS.length }]),
+        : [{ value: 'templates' as const, label: catalogName.value, count: WORKFLOWS.length }]),
       // Models and Tutorials come with Learn (Milestone 3 is the Hub's apps
       // and templates only).
       ...(can.value.learn && !can.value.onboarding
@@ -136,7 +136,7 @@ const TYPES: Record<Tab, { value: string; label: string }[]> = {
 }
 watch(tab, clearFilters)
 const PLACEHOLDER: Record<Exclude<Tab, 'mine'>, string> = {
-  templates: 'Search workflows',
+  templates: `Search ${catalogNoun.value}`,
   models: 'Search models or providers',
   apps: 'Search apps',
   examples: 'Search',
@@ -283,9 +283,9 @@ const empty = computed(
 const tabbed = computed(() => !only && (asApps || can.value.explore))
 const CATALOG_PAGE = {
   templates: {
-    title: 'Workflows',
-    errorTitle: `Can't load workflows`,
-    errorText: 'Workflow templates come from the internet. Check your connection and try again.'
+    title: catalogName.value,
+    errorTitle: `Can't load ${catalogNoun.value}`,
+    errorText: `${can.value.library ? catalogName.value : 'Workflow templates'} come from the internet. Check your connection and try again.`
   },
   apps: { title: 'Apps', errorTitle: OFFLINE_COPY.appsTitle, errorText: OFFLINE_COPY.appsBody }
 }
@@ -301,13 +301,18 @@ const pageTitle = computed(() =>
 const errorTitle = computed(() =>
   only ? CATALOG_PAGE[only].errorTitle : asApps ? OFFLINE_COPY.appsTitle : `Can't load Explore`
 )
+const hubContent = computed(() =>
+  can.value.library
+    ? `${catalogName.value}, models and tutorials`
+    : 'Hub workflows, models and tutorials'
+)
 const errorText = computed(() => {
   if (only) return CATALOG_PAGE[only].errorText
   if (asApps) return OFFLINE_COPY.appsBody
   if (can.value.learn && hidesRecents.value)
-    return 'Hub workflows, models and tutorials come from the internet. Check your connection and try again.'
+    return `${hubContent.value} come from the internet. Check your connection and try again.`
   return can.value.learn
-    ? `Hub workflows, models and tutorials come from the internet. Your own workflows are still in ${can.value.library ? 'My workflows' : 'Workflows'}.`
+    ? `${hubContent.value} come from the internet. Your own workflows are still in ${ownWorkflowsName.value}.`
     : 'Apps and workflows come from the internet. Check your connection and try again.'
 })
 const toolsAt = computed(() => (tabbed.value ? 'toolbar' : 'actions'))

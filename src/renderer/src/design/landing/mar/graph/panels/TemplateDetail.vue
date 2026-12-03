@@ -38,6 +38,7 @@ import LocationIcon from '../../../ui/LocationIcon.vue'
 import { modelRowsFor, remainingGb, summarizeModels, type ModelRow } from './templateChecklist'
 import TemplateDetailM3 from './TemplateDetailM3.vue'
 import { can } from '../../../milestones'
+import { catalogName } from '../../shell/sidebarSections'
 import { tplM3Look } from '../../templateModal/tplM3Look'
 
 const { template, inst } = defineProps<{ template: Template; inst: ProtoInstance }>()
@@ -373,7 +374,7 @@ function fallback(e: Event): void {
       <header class="mad-bar">
         <div class="mar-pseg ctd-desk-back">
           <button type="button" class="mar-pseg-btn" @click="emit('back')">
-            <ArrowLeft :size="14" />{{ can.library ? 'Workflow templates' : 'Templates' }}
+            <ArrowLeft :size="14" />{{ can.library ? catalogName : 'Templates' }}
           </button>
         </div>
       </header>

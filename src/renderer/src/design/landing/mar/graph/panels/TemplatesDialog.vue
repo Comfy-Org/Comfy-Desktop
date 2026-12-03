@@ -16,6 +16,7 @@ import { comfyTpl } from '../comfyTpl'
 import { comfyTplLook } from '../comfyTplLook'
 import { hubById, hubTemplate } from '../../explore/hubWorkflows'
 import { can } from '../../../milestones'
+import { catalogName } from '../../shell/sidebarSections'
 import { tplM3Look } from '../../templateModal/tplM3Look'
 import { tplById } from '../../templateModal/templateData'
 
@@ -28,7 +29,7 @@ const { inst } = defineProps<{ inst?: ProtoInstance }>()
 const emit = defineEmits<{ close: []; pick: [t: Template] }>()
 
 const homeLook = computed(() => comfyTpl.id === 'home')
-const dialogTitle = computed(() => (can.value.library ? 'Workflow templates' : 'Templates'))
+const dialogTitle = computed(() => (can.value.library ? catalogName.value : 'Templates'))
 const m3Detail = computed(() => can.value.library && tplM3Look.id === 'new')
 const desktopLook = computed(() => comfyTplLook.id === 'desktop' || m3Detail.value)
 const detail = computed(() => {

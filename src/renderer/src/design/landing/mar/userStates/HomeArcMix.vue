@@ -26,7 +26,7 @@ import { can } from '../../milestones'
 import { CURATED_ROWS, type CuratedRowId } from '../explore/hubCatalog'
 import { curatedTemplates, homeTemplates } from './arcItems'
 import { homeWfRow } from '../home/homeWfRow'
-import { catalogName } from '../shell/sidebarSections'
+import { catalogName, catalogNoun } from '../shell/sidebarSections'
 import { isCuratedRowId, startCollection } from '../explore/curatedRows'
 
 const { full = false, only } = defineProps<{ full?: boolean; only?: 'workflows' | 'apps' }>()
@@ -37,10 +37,10 @@ const { full = false, only } = defineProps<{ full?: boolean; only?: 'workflows' 
  * set (about ten); everything else is one click away in Explore.
  */
 const kind = ref<'apps' | 'templates'>('templates')
-const KINDS: { value: 'apps' | 'templates'; label: string }[] = [
-  { value: 'templates', label: 'Workflows' },
+const KINDS = computed<{ value: 'apps' | 'templates'; label: string }[]>(() => [
+  { value: 'templates', label: catalogName.value },
   { value: 'apps', label: 'Apps' }
-]
+])
 
 type Topic = 'all' | ArcItem['topic']
 const topic = ref<Topic>('all')
@@ -94,7 +94,8 @@ const releaseArc = computed(() =>
 
 const allLabel = computed(() => {
   if (exploreTabs.value) return ''
-  if (mix.value === 'tabs') return kind.value === 'apps' ? 'See all apps' : 'See all workflows'
+  if (mix.value === 'tabs')
+    return kind.value === 'apps' ? 'See all apps' : `See all ${catalogNoun.value}`
   if (byTopic.value && topic.value !== 'all')
     return `See all ${TOPICS.value.find((t) => t.value === topic.value)?.label}`
   if (mix.value === 'row') return 'See all apps'
@@ -182,14 +183,14 @@ watch(
 )
 
 const stripTabs = computed<{ value: string; label: string }[]>(() => {
-  if (mix.value === 'tabs') return KINDS
+  if (mix.value === 'tabs') return KINDS.value
   if (byTopic.value) return TOPICS.value
   return []
 })
 const stripTitle = computed(() => {
-  if (mix.value === 'tabs') return 'Apps and workflows'
+  if (mix.value === 'tabs') return `Apps and ${catalogNoun.value}`
   if (byTopic.value) return 'Use case'
-  if (mix.value === 'mixed') return 'Apps and workflows'
+  if (mix.value === 'mixed') return `Apps and ${catalogNoun.value}`
   return 'Apps'
 })
 const stripTab = computed<string>({
@@ -284,8 +285,8 @@ function scrollRow(by: number): void {
       <AppStrip
         :items="FEATURED_TEMPLATES"
         all-label=""
-        title="Workflows"
-        heading="Workflows"
+        :title="catalogName"
+        :heading="catalogName"
         corner
         @heading="seeAll('templates')"
       />
@@ -360,16 +361,16 @@ function scrollRow(by: number): void {
     <section v-if="mix === 'row'" class="mar-arcmix-row">
       <SectionHeader
         class="mar-sec"
-        title="Workflows"
-        link="See all workflows"
+        :title="catalogName"
+        :link="`See all ${catalogNoun}`"
         @link="seeAll('templates')"
       >
         <template #controls>
           <span class="mar-arcmix-steps">
-            <button type="button" aria-label="Previous workflows" @click="scrollRow(-1)">
+            <button type="button" :aria-label="`Previous ${catalogNoun}`" @click="scrollRow(-1)">
               <ChevronLeft :size="16" />
             </button>
-            <button type="button" aria-label="Next workflows" @click="scrollRow(1)">
+            <button type="button" :aria-label="`Next ${catalogNoun}`" @click="scrollRow(1)">
               <ChevronRight :size="16" />
             </button>
           </span>

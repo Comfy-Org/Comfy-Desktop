@@ -49,6 +49,7 @@ import { EXPLORE_ROWS } from '../home/exploreRows'
 import { HOME_SECTIONS } from '../home/homeSections'
 import { HOME_USERS } from '../home/homeUser'
 import { HOME_WF_ROWS } from '../home/homeWfRow'
+import { CATALOG_NAME } from '../shell/catalogNames'
 import { TPL_DETAILS } from '../templateModal/tplDetails'
 import { TPL_FEEDS } from '../templateModal/tplFeed'
 import { TPL_M3_LOOKS } from '../templateModal/tplM3Look'
@@ -243,7 +244,7 @@ export const ENTRIES: TunerEntry[] = [
   },
   {
     key: 'homeWfRow',
-    label: 'Workflows on Home',
+    label: `${CATALOG_NAME} on Home`,
     group: 'home',
     options: HOME_WF_ROWS,
     applies: () => when.homeWfRow.value,

@@ -6,6 +6,7 @@ import { recentWorkflows } from '../ownRecents'
 import { go } from '../../../useProto'
 import { openCatalog } from '../../explore/catalogNav'
 import { can } from '../../../milestones'
+import { catalogName } from '../../shell/sidebarSections'
 import {
   closeCreate,
   createInTab,
@@ -101,7 +102,7 @@ const templates = computed<ArcItem[]>(() =>
   can.value.library ? homeTemplates() : featuredTemplates()
 )
 const overCanvas = computed(() => can.value.library && createInTab.value)
-const templatesLabel = computed(() => (can.value.library ? 'Workflow templates' : 'Templates'))
+const templatesLabel = computed(() => (can.value.library ? catalogName.value : 'Templates'))
 
 const recents = computed<RecentRow[]>(() =>
   (can.value.catalogPages ? [] : [...recentWorkflows.value])

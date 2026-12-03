@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { CATALOG_NAME } from '../shell/catalogNames'
 import { computed, nextTick, ref } from 'vue'
 import { ArrowLeft, GripVertical, House, Plus, RotateCcw, Trash2 } from 'lucide-vue-next'
 import Button from '../../ui/Button.vue'
@@ -143,10 +144,10 @@ function onEscape(e: KeyboardEvent): void {
         <div class="min-w-0">
           <h1 class="ccc-title">Home workflows</h1>
           <p class="text-ui text-muted-foreground">
-            Home's Workflows row takes the first {{ HOME_ROW_PICKS.new }} New models, then the first
-            {{ HOME_ROW_PICKS.trending }} Trending picks. The three lists also sort Recommended on
-            the Workflows page. Native workflows only. Over {{ HEAVY_FIRST_GB }} GB never leads a
-            row: Home shows the next one first.
+            Home's {{ CATALOG_NAME }} row takes the first {{ HOME_ROW_PICKS.new }} New models, then
+            the first {{ HOME_ROW_PICKS.trending }} Trending picks. The three lists also sort
+            Recommended on the {{ CATALOG_NAME }} page. Native workflows only. Over
+            {{ HEAVY_FIRST_GB }} GB never leads a row: Home shows the next one first.
           </p>
         </div>
         <div class="flex shrink-0 items-center gap-2">
