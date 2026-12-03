@@ -25,7 +25,6 @@ import MenuItem from '@comfyorg/design-system/menu/MenuItem'
 import MenuRadioItem from '@comfyorg/design-system/menu/MenuRadioItem'
 import Skeleton from '@comfyorg/design-system/skeleton/Skeleton'
 import Spinner from '@comfyorg/design-system/spinner/Spinner'
-import ComfyCLogo from '../components/icons/ComfyCLogo.vue'
 import DesktopDialogSurface from '../components/ui/DesktopDialogSurface.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import Tooltip from '../components/ui/Tooltip.vue'
@@ -64,7 +63,6 @@ type Zoom = 'fit' | number
 const ZOOM_OPTIONS: readonly Zoom[] = ['fit', 50, 100, 200]
 const CAPTION = 'm-0 text-xs font-medium tracking-[0.08em] text-subtle-foreground uppercase'
 const BOX = 'rounded-[10px] bg-card'
-const COMFY_AUTHOR = /^comfy(ui| org)?$/i
 
 const props = defineProps<{
   workflow: CatalogWorkflow
@@ -108,7 +106,6 @@ const tabs = computed(() => [
   { value: 'graph' as const, label: t('workflowLaunch.graph'), testId: 'workflow-tab-graph' }
 ])
 
-const authorIsComfy = computed(() => COMFY_AUTHOR.test(props.workflow.author?.trim() ?? ''))
 const media = computed(() => props.workflow.media[0] ?? null)
 const fallbackMedia = computed(() =>
   props.workflow.thumbnailUrl
@@ -872,26 +869,11 @@ onMounted(loadBuildDetails)
                 {{ workflow.title }}
               </h2>
               <p
-                class="m-0 mt-1.5 flex min-w-0 items-center gap-1.5 text-[12px]/[18px] text-muted-foreground"
+                v-if="workflow.generationType"
+                class="m-0 mt-1.5 truncate text-xs/4.5 text-muted-foreground"
+                data-testid="workflow-subtitle"
               >
-                <span
-                  v-if="workflow.author"
-                  class="grid size-[18px] shrink-0 place-items-center rounded-full bg-white/10 text-[10px] font-semibold text-foreground uppercase"
-                  aria-hidden="true"
-                  data-testid="catalog-workflow-author-avatar"
-                >
-                  <ComfyCLogo v-if="authorIsComfy" :size="10" />
-                  <template v-else>{{ workflow.author.slice(0, 1) }}</template>
-                </span>
-                <span v-if="workflow.author" class="truncate">{{ workflow.author }}</span>
-                <span
-                  v-if="workflow.author && workflow.generationType"
-                  class="size-[3px] shrink-0 rounded-full bg-current"
-                  aria-hidden="true"
-                />
-                <span v-if="workflow.generationType" class="truncate">{{
-                  labels.generation(workflow.generationType)
-                }}</span>
+                {{ labels.generation(workflow.generationType) }}
               </p>
             </div>
             <button

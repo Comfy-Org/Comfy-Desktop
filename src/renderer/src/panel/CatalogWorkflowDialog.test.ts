@@ -445,18 +445,20 @@ describe('opening a catalog workflow', () => {
     expect(dialog.emitted('close')).toBeUndefined()
   })
 
-  it('shows the Comfy logo for workflows by ComfyUI, and an initial for other authors', async () => {
-    const byComfy = await mountDialog([LAB, CLOUD], { ...WORKFLOW, author: 'ComfyUI' })
-    const comfyAvatar = byComfy.get('[data-testid="catalog-workflow-author-avatar"]')
-    expect(comfyAvatar.find('svg').exists()).toBe(true)
-    expect(comfyAvatar.text()).toBe('')
-    byComfy.unmount()
+  it('shows only what the workflow makes under the title, and the author only in the details', async () => {
+    const dialog = await mountDialog([LAB, CLOUD], { ...WORKFLOW, author: 'ComfyUI' })
 
-    const byRob = await mountDialog([LAB, CLOUD], { ...WORKFLOW, author: 'Rob' })
-    const robAvatar = byRob.get('[data-testid="catalog-workflow-author-avatar"]')
-    expect(robAvatar.find('svg').exists()).toBe(false)
-    expect(robAvatar.text()).toBe('R')
-    byRob.unmount()
+    expect(dialog.find('[data-testid="catalog-workflow-author-avatar"]').exists()).toBe(false)
+    const subtitle = dialog.get('[data-testid="workflow-subtitle"]')
+    expect(subtitle.text()).not.toContain('ComfyUI')
+    expect(subtitle.find('svg').exists()).toBe(false)
+    expect(dialog.text()).toContain('ComfyUI')
+  })
+
+  it('leaves out the subtitle when the workflow has no generation type', async () => {
+    const dialog = await mountDialog([LAB, CLOUD], { ...WORKFLOW, generationType: undefined })
+
+    expect(dialog.find('[data-testid="workflow-subtitle"]').exists()).toBe(false)
   })
 
   it('names the close button in the reader’s language', async () => {
