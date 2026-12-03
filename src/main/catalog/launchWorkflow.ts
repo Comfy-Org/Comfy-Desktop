@@ -82,10 +82,11 @@ async function refuseModelsInto(build: string, rules: CatalogBuildRules): Promis
   return local ? catalogBuildRefusal(local, rules) : t('apps.local.openUnknownBuild')
 }
 
-function failureOf(summary: TemplateDownloadSummary): string {
-  return summary.error === DISK_SPACE_ERROR
-    ? t('workflowLaunch.noDiskSpace')
-    : t('workflowLaunch.downloadFailed')
+function failureOf(
+  summary: TemplateDownloadSummary,
+  otherwise = t('workflowLaunch.downloadFailed')
+): string {
+  return summary.error === DISK_SPACE_ERROR ? t('workflowLaunch.noDiskSpace') : otherwise
 }
 
 type InputsPlaced = { failure: string } | { downloaded: boolean }
@@ -347,7 +348,11 @@ function downloadModel(
       graph,
       [model],
       (downloaded, summary) =>
-        finish(downloaded ? { downloaded } : { downloaded, error: failureOf(summary) })
+        finish(
+          downloaded
+            ? { downloaded }
+            : { downloaded, error: failureOf(summary, t('workflowLaunch.fileDownloadFailed')) }
+        )
     )
   })
 }
@@ -374,10 +379,10 @@ async function downloadOneFile(
     ? await fetchEditorGraph(workflow.editorGraphUrl).catch(() => null)
     : null
   if (task.signal.aborted) return CANCELLED
-  if (!graph) return { downloaded: false, error: t('workflowLaunch.downloadFailed') }
+  if (!graph) return { downloaded: false, error: t('workflowLaunch.fileDownloadFailed') }
   const installation = await installations.get(task.build)
   if (task.signal.aborted) return CANCELLED
-  if (!installation) return { downloaded: false, error: t('workflowLaunch.downloadFailed') }
+  if (!installation) return { downloaded: false, error: t('workflowLaunch.fileDownloadFailed') }
   const wanted = catalogWorkflowModels(graph).filter((model) => modelKey(model) === modelKey(file))
   if (wanted.length === 0) return { downloaded: false, error: t('workflowLaunch.unavailable') }
   const [missing] = await missingModelFiles(task.build, wanted)
@@ -412,7 +417,7 @@ export async function downloadCatalogWorkflowFile(
   try {
     return await downloadOneFile(workflow, task, workspaceId, file)
   } catch {
-    return { downloaded: false, error: t('workflowLaunch.downloadFailed') }
+    return { downloaded: false, error: t('workflowLaunch.fileDownloadFailed') }
   } finally {
     if (fileCancels.get(taskId) === controller) fileCancels.delete(taskId)
   }

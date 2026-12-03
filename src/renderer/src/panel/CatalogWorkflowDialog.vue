@@ -259,7 +259,7 @@ interface ModelRow {
   missing: boolean
 }
 
-const frozenOrder = ref<string[] | null>(null)
+const frozenOrder = ref<{ target: string; keys: readonly string[] } | null>(null)
 
 const modelRows = computed<ModelRow[]>(() => {
   const rows = models.value.map((model) => ({
@@ -270,7 +270,9 @@ const modelRows = computed<ModelRow[]>(() => {
     missing: modelMissing(model)
   }))
   const order = frozenOrder.value
-  if (order) return rows.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))
+  if (order && order.target === selected.value?.key) {
+    return rows.sort((a, b) => order.keys.indexOf(a.key) - order.keys.indexOf(b.key))
+  }
   return [...rows.filter((row) => row.missing), ...rows.filter((row) => !row.missing)]
 })
 
@@ -338,13 +340,18 @@ async function downloadFile(row: ModelRow): Promise<void> {
   const choice = selected.value
   if (choice?.where !== 'local' || isDownloading(row)) return
   const key = downloadKey(choice.build.id, row)
-  frozenOrder.value ??= modelRows.value.map(({ key: rowKey }) => rowKey)
+  if (frozenOrder.value?.target !== choice.key) {
+    frozenOrder.value = {
+      target: choice.key,
+      keys: modelRows.value.map(({ key: rowKey }) => rowKey)
+    }
+  }
   markDownloading(key, true)
   error.value = ''
   try {
     const result = await window.api
       .downloadCatalogWorkflowFile(props.workflow.id, choice.build.id, props.workspaceId, row.file)
-      .catch(() => ({ downloaded: false as const, error: t('workflowLaunch.downloadFailed') }))
+      .catch(() => ({ downloaded: false as const, error: t('workflowLaunch.fileDownloadFailed') }))
     if ('error' in result) {
       error.value = t('workflowLaunch.needs.downloadFailedNamed', {
         name: row.filename,
@@ -353,8 +360,21 @@ async function downloadFile(row: ModelRow): Promise<void> {
     }
     await refreshNeeds()
   } finally {
+    const focused = document.activeElement
     markDownloading(key, false)
+    await nextTick()
+    if (focused instanceof HTMLElement && !focused.isConnected) {
+      ;(rowButton('download', row) ?? needsList.value)?.focus()
+    }
   }
+}
+
+function rowButton(kind: 'download' | 'cancel', row: ModelRow): HTMLElement | null {
+  return (
+    needsList.value?.querySelector<HTMLElement>(
+      `[data-testid="workflow-needs-${kind}-${CSS.escape(row.filename)}"]`
+    ) ?? null
+  )
 }
 
 const downloadingStatus = ref<HTMLElement | null>(null)
@@ -362,11 +382,7 @@ const downloadingStatus = ref<HTMLElement | null>(null)
 async function downloadFromRow(row: ModelRow): Promise<void> {
   const download = downloadFile(row)
   await nextTick()
-  needsList.value
-    ?.querySelector<HTMLElement>(
-      `[data-testid="workflow-needs-cancel-${CSS.escape(row.filename)}"]`
-    )
-    ?.focus()
+  rowButton('cancel', row)?.focus()
   await download
 }
 
@@ -886,7 +902,7 @@ onMounted(loadBuildDetails)
                 v-else-if="downloadableRows.length > 0"
                 variant="link"
                 size="link"
-                class="ml-auto h-5 truncate py-0 text-xs/4"
+                class="ml-auto h-5 truncate py-0 text-xs/4 text-foreground underline underline-offset-2"
                 :disabled="pending"
                 data-testid="workflow-needs-download-all"
                 @click="downloadAllFiles"
@@ -954,14 +970,14 @@ onMounted(loadBuildDetails)
                 </span>
                 <span
                   v-if="rowProgress(row) !== null"
-                  class="text-xs text-muted-foreground tabular-nums"
+                  class="w-14 shrink-0 text-right text-xs text-muted-foreground tabular-nums"
                   :data-testid="`workflow-needs-percent-${row.filename}`"
                 >
                   {{ t('workflowLaunch.needs.percent', { percent: rowProgress(row) }) }}
                 </span>
                 <span
                   v-else-if="row.sizeBytes !== null"
-                  class="text-xs text-muted-foreground tabular-nums"
+                  class="w-14 shrink-0 text-right text-xs text-muted-foreground tabular-nums"
                 >
                   {{ formatBytes(row.sizeBytes) }}
                 </span>

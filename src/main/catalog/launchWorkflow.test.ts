@@ -738,7 +738,7 @@ describe('downloading one file a catalog workflow needs', () => {
 
     expect(
       await downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
-    ).toEqual({ downloaded: false, error: 'workflowLaunch.downloadFailed' })
+    ).toEqual({ downloaded: false, error: 'workflowLaunch.fileDownloadFailed' })
 
     expect(await buildIsMissing()).toEqual([MODEL.filename])
     expect(mocks.refresh).not.toHaveBeenCalled()

@@ -350,6 +350,7 @@
     "partnerOnly": "Uses a partner model that only runs on Comfy Cloud.",
     "noTarget": "Add a build to open this workflow, or view it on Comfy Hub.",
     "downloadFailed": "Some models didn't download. Check Downloads, then try again.",
+    "fileDownloadFailed": "Check Downloads, then try again.",
     "inputDownloadFailed": "Couldn't download {name}. Try again.",
     "noDiskSpace": "There is not enough disk space for this workflow's models. Free up space, then try again.",
     "status": {
@@ -392,7 +393,7 @@
       "downloadingCount": "{count} downloading",
       "downloadAll": "Download all",
       "percent": "{percent}%",
-      "downloadFailedNamed": "Couldn't download {name}: {reason}"
+      "downloadFailedNamed": "Couldn't download {name}. {reason}"
     },
     "action": {
       "logIn": "Log in to Comfy Cloud",
