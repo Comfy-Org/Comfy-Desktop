@@ -44,11 +44,17 @@ describe('no typed-in type sizes', () => {
     'text-xxs/[14px]',
     'leading-[1.4]',
     'leading-[18px]',
-    'text-[length:13px]'
+    'text-[length:13px]',
+    'text-ui',
+    'md:text-heading',
+    'text-subtitle',
+    'text-title',
+    'text-display',
+    'text-ui/[18px]'
   ])('rejects the class %s', (value) => {
     const messages = lint(`<template><p class="${value}">a</p></template>`)
     expect(messages.map(({ ruleId, message }) => ({ ruleId, message }))).toEqual([
-      { ruleId, message: expect.stringContaining('Use a type token or a Tailwind text step') }
+      { ruleId, message: expect.stringContaining('Use a design system text step') }
     ])
   })
 
@@ -64,9 +70,10 @@ describe('no typed-in type sizes', () => {
   })
 
   it.each([
-    'text-ui',
-    'text-heading',
     'text-sm',
+    'text-xs',
+    'text-base',
+    'text-2xs',
     'text-sm/5',
     'leading-none',
     'leading-[inherit]',
@@ -76,7 +83,9 @@ describe('no typed-in type sizes', () => {
     'text-[#e5e5e5]',
     'text-white/[0.5]',
     'text-base-foreground/[0.6]',
-    'bg-ui/[0.5]'
+    'bg-ui/[0.5]',
+    'text-title-foreground',
+    'text-ui-muted'
   ])('allows %s', (value) => {
     expect(lint(`<template><p class="${value}">a</p></template>`)).toEqual([])
   })
