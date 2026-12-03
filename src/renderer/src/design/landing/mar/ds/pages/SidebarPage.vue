@@ -77,13 +77,13 @@ const row = (label: string): string => `button::text(${label})`
 
   <Section
     title="By version"
-    note="What each version lists. M4 adds My workflows to the My work group, first. M1 and M2 are the releases as shipped: no My work group and no Workflows page."
+    :note="`What each version lists. M4 adds ${NAMES.own} (your own) to the My work group, first. M1 and M2 are the releases as shipped: no My work group and no ${NAMES.catalog} page.`"
   >
     <Cells :min="200">
       <AppShot label="M1 · First launch" milestone="8.3" :crop="SIDEBAR" />
       <AppShot label="M2 · Production" milestone="8.4" :crop="SIDEBAR" />
       <AppShot label="M3 · Latest (default)" :crop="SIDEBAR" />
-      <AppShot label="M4 · My workflows joins My work" milestone="8.7" :crop="SIDEBAR" />
+      <AppShot :label="`M4 · ${NAMES.own} joins My work`" milestone="8.7" :crop="SIDEBAR" />
     </Cells>
   </Section>
 

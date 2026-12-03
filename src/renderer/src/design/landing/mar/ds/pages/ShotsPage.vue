@@ -12,6 +12,7 @@ export interface Shot {
   run?: AppAction
   seed?: Record<string, unknown>
   crop?: [number, number, number, number]
+  milestone?: string
 }
 defineProps<{ title: string; note?: string; shots: Shot[] }>()
 </script>

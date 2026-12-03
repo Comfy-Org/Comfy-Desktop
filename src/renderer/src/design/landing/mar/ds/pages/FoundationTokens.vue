@@ -163,22 +163,37 @@ const short = (n: string): string => n.replace(PREFIX, '').replace('--mar-', 'ma
     </Section>
   </template>
 
-  <Section
-    v-else-if="kind === 'type'"
-    title="Type scale"
-    note="One size for body, navigation and controls; three above it."
-  >
-    <div class="ds-tok-type">
-      <p
-        v-for="t in tokens"
-        :key="t.name"
-        :style="{ fontSize: `var(${t.name})`, lineHeight: `var(${t.name}--line-height)` }"
-      >
-        <span>{{ short(t.name) }}</span
-        >Make something beautiful
-      </p>
-    </div>
-  </Section>
+  <template v-else-if="kind === 'type'">
+    <Section
+      title="Current tokens"
+      note="What the prototype and Desktop use today: Desktop's own sizes, 13px for body, navigation and controls. Not settled: see Proposed."
+    >
+      <div class="ds-tok-type">
+        <p
+          v-for="t in tokens"
+          :key="t.name"
+          :style="{ fontSize: `var(${t.name})`, lineHeight: `var(${t.name}--line-height)` }"
+        >
+          <span>{{ short(t.name) }}</span>Make something beautiful
+        </p>
+      </div>
+    </Section>
+    <Section
+      title="Proposed, pending confirmation"
+      note="No separate Desktop type tokens: use the shared design system's scale (12, 14, 16 and up) and drop 13px. Desktop's own tokens mix 12, 13 and 14, and tailwind-merge reads text-ui as a colour, so it drops a component's colour. Open in #design-system."
+    >
+      <div class="ds-tok-dd">
+        <figure class="is-do">
+          <code>class="text-sm"</code>
+          <figcaption><b>Do</b> A size from the design-system scale.</figcaption>
+        </figure>
+        <figure class="is-dont">
+          <code>class="text-[13px]"</code>
+          <figcaption><b>Don’t</b> Hard-code a size (text-[Npx]).</figcaption>
+        </figure>
+      </div>
+    </Section>
+  </template>
 
   <Section
     v-else
@@ -195,6 +210,41 @@ const short = (n: string): string => n.replace(PREFIX, '').replace('--mar-', 'ma
 </template>
 
 <style>
+.ds-tok-dd {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: 16px;
+}
+.ds-tok-dd figure {
+  display: flex;
+  margin: 0;
+  flex-direction: column;
+  gap: 10px;
+}
+.ds-tok-dd code {
+  padding: 28px 20px;
+  border-radius: 12px;
+  background: color-mix(in oklch, var(--color-base-foreground) 5%, transparent);
+  color: var(--color-base-foreground);
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 14px;
+}
+.ds-tok-dd .is-do code {
+  box-shadow: inset 0 -3px 0 var(--color-status-running);
+}
+.ds-tok-dd .is-dont code {
+  box-shadow: inset 0 -3px 0 var(--color-status-danger);
+}
+.ds-tok-dd figcaption {
+  color: var(--color-muted-foreground);
+  font-size: 13px;
+}
+.ds-tok-dd .is-do b {
+  color: var(--color-status-running);
+}
+.ds-tok-dd .is-dont b {
+  color: var(--color-status-danger);
+}
 .ds-tok-swatches {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));

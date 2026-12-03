@@ -42,8 +42,8 @@ const PREMIUM = hubTile(HUB_WORKFLOWS.find((w) => w.runs === 'cloud')!)
 const FREE = hubTile(HUB_WORKFLOWS.find((w) => w.runs !== 'cloud' && w.sizeGb > 0)!)
 const TABS = [
   { value: 'all', label: 'All' },
-  { value: 'mine', label: 'Mine' },
-  { value: 'shared', label: 'Shared' }
+  { value: 'local', label: 'This computer' },
+  { value: 'cloud', label: 'Cloud' }
 ]
 // Assets' type tabs, with and without their counts.
 const KINDS = [

@@ -38,17 +38,17 @@ const LIST = [
   { label: 'idle', props: { thumb: PIC } },
   { label: 'hover', props: { thumb: PIC }, force: 'hover' },
   {
-    label: 'selected (check over the thumbnail)',
+    label: 'selected, M4 (check over the thumbnail)',
     props: { thumb: PIC, selecting: true, selected: true }
   },
-  { label: 'no picture yet', props: { status: 'draft' } }
+  { label: 'no picture yet', props: {} }
 ] as const
 </script>
 
 <template>
   <Section
     title="Card"
-    note="One thing on a page of items (an asset, one of My workflows): the picture, the name, one quiet line. Hover lightens the surface and shows ⋯; it never grows. A state chip sits bottom left on the picture; with no picture yet, the canvas's dot grid and the kind's icon. Double-click the name to rename it."
+    note="One thing on a page of items (an asset; in M4, one of your workflows): the picture, the name, one quiet line. Hover lightens the surface and shows ⋯; it never grows. A state chip sits bottom left on the picture; with no picture yet, the canvas's dot grid and the kind's icon. Double-click the name to rename it."
   >
     <Cells :min="220">
       <Cell

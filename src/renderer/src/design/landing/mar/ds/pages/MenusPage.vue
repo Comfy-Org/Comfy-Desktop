@@ -8,7 +8,7 @@ import Stage from '../kit/Stage.vue'
 import { NAMES } from '../names'
 
 const CATALOG: { label: string; run: AppAction; crop: [number, number, number, number] }[] = [
-  { label: `${NAMES.catalog} · Filters`, run: 'hub-filters', crop: [680, 90, 580, 220] },
+  { label: `${NAMES.catalog} · Filters`, run: 'hub-filters', crop: [560, 60, 720, 280] },
   { label: `${NAMES.catalog} · a row open`, run: 'hub-filter-rows', crop: [560, 90, 700, 460] }
 ]
 </script>
@@ -66,16 +66,10 @@ const CATALOG: { label: string; run: AppAction; crop: [number, number, number, n
   </Section>
   <Section
     title="One choice marks its row"
-    note="A single-choice dropdown fills the picked row; Desktop also puts a check at its end, so the saved choice reads apart from the keyboard highlight. A multi-select checks each pick (Assets' Filters › More types)."
+    note="A single-choice dropdown fills the picked row; Desktop also puts a check at its end, so the saved choice reads apart from the keyboard highlight."
   >
     <Cells :min="420">
       <Stage id="select-menu" label="single choice · the row filled" />
-      <AppShot
-        label="multi-select · a check per pick"
-        page="assets"
-        run="assets-filters"
-        :crop="[600, 180, 560, 320]"
-      />
     </Cells>
   </Section>
   <Section

@@ -8,6 +8,7 @@ import '../../pages/MarSelectBar.vue'
 import '../../pages/MarItem.vue'
 import '../../pages/MarUndoToast.vue'
 import '../../FavoriteStar.vue'
+import { NAMES } from '../names'
 
 /**
  * One material, built with the selectors the app uses (so it takes the
@@ -75,7 +76,7 @@ const inFlow = { position: 'relative', inset: 'auto', transform: 'none' } as con
     v-bind="sideScope"
     :style="{ ...inFlow, width: '100%', height: 'auto', zIndex: 0 }"
   >
-    Home<br />Workflows<br />Assets
+    Home<br />{{ NAMES.catalog }}<br />Apps
   </div>
   <div v-else-if="id === 'titlebar'" class="proto-ui ds-glass-titlebar-host">
     <div data-glass="titlebar" class="glass-titlebar ds-glass-titlebar">My builds › Local</div>

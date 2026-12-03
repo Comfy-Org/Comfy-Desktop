@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { DialogRoot } from 'reka-ui'
+import { ChevronDown } from 'lucide-vue-next'
+import MarBuildSelect from '../../builds/MarBuildSelect.vue'
 import TplM3Panel, { type M3Issue } from '../../templateModal/TplM3Panel.vue'
 import {
   aboutFor,
@@ -94,7 +96,7 @@ const STATES = [
     note="What a workflow makes and what it needs, before it opens: the picture or graph on the stage, the panel beside it. Opened from a workflow card, a search result or Home's rows. Live."
   >
     <Cells :min="680">
-      <AppShot label="local build · models to download" run="workflow-details" />
+      <AppShot label="on a local build" run="workflow-details" />
     </Cells>
   </Section>
 
@@ -105,7 +107,24 @@ const STATES = [
     <Cells :min="380">
       <Cell v-for="s in STATES" :key="s.label" :label="s.label" on="bare" :height="660">
         <DialogRoot :open="true" :modal="false">
-          <div class="ds-wd"><TplM3Panel v-bind="s.props" /></div>
+          <div class="ds-wd">
+            <TplM3Panel v-bind="s.props">
+              <template #picker>
+                <MarBuildSelect
+                  :selected-id="s.props.build.id"
+                  side="top"
+                  align="end"
+                  width-of=".mar-tpl3-split"
+                >
+                  <template #trigger>
+                    <button type="button" class="mar-split-more" aria-label="Change build">
+                      <ChevronDown :size="14" />
+                    </button>
+                  </template>
+                </MarBuildSelect>
+              </template>
+            </TplM3Panel>
+          </div>
         </DialogRoot>
       </Cell>
     </Cells>
@@ -126,7 +145,8 @@ const STATES = [
 <style>
 .ds-wd {
   display: flex;
-  width: 400px;
+  width: 420px;
+  max-width: 100%;
   height: 640px;
 }
 .ds-wd > * {

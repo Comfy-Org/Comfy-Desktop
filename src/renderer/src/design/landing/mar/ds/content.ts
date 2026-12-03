@@ -159,13 +159,13 @@ export const CONTENT: Record<string, Content> = {
     heroWidth: '280px',
     pairs: [{ id: 'hover', do: 'Hover lightens the surface.', dont: 'The card grows on hover.' }],
     when: ['One thing in a page of items, as a card or a list row.'],
-    whenNot: ['A workflow template (Workflow card).', 'A build (Build card).'],
+    whenNot: [`A workflow template (${NAMES.catalogOne} card).`, 'A build (Build card).'],
     rules: [
       'Single click opens; hover lightens the surface and shows ⋯, the card never grows.',
       'No picture yet: the canvas’s dot grid and the kind’s icon.',
-      'Where a page can select (My workflows, M4), the check shows on hover and a bar of actions rises at the foot.'
+      `Where a page can select (${NAMES.own}, M4), the check shows on hover and a bar of actions rises at the foot.`
     ],
-    usedIn: ['Assets (cards).', 'Builds and My workflows (M4) as list rows.'],
+    usedIn: ['Assets (cards).', `Builds and ${NAMES.own} (M4) as list rows.`],
     tokens: [
       { name: 'border-radius', selector: '.mar-item', use: '--radius-card' },
       { name: 'padding', selector: '.mar-item', use: 'Grid' },
@@ -229,7 +229,7 @@ export const CONTENT: Record<string, Content> = {
       fg('--mar-tab-radius', 'Track and controls'),
       fg('--mar-tab-item-radius', 'What sits in a track')
     ],
-    usedIn: ['Assets, Builds, Workflows, Apps, My workflows (M4).']
+    usedIn: [`Assets, Builds, ${NAMES.catalog}, Apps, ${NAMES.own} (M4).`]
   },
   empty: {
     heroWidth: '100%',
@@ -271,13 +271,13 @@ export const CONTENT: Record<string, Content> = {
     heroWidth: '300px',
     when: ['Moving between the app’s pages and builds.'],
     rules: [
-      `Home, ${NAMES.catalog} and Apps; then the ${NAMES.myWork} caption with Assets and Builds, Builds keeping its list of builds. M4 adds My workflows first in the group.`,
+      `Home, ${NAMES.catalog} and Apps; then the ${NAMES.myWork} caption with Assets and Builds, Builds keeping its list of builds. M4 adds ${NAMES.own} (your own) first in the group.`,
       'Rows of 32, 13px, 15px icons; the current page and hover fill the row a step lighter.',
       'Collapsed to the rail, the caption becomes a thin line so no icon moves; every row keeps a tooltip.'
     ],
     usedIn: ['The Home window, on every page.'],
     open: [
-      `The catalog’s name (${NAMES.catalog} or Templates) is undecided; it comes from one place (mar/shell/sidebarSections.ts › catalogName).`
+      `Names follow one place, catalogName in mar/shell/sidebarSections.ts: the catalog is ${NAMES.catalog}, your own are ${NAMES.own} (M4).`
     ],
     parts: ['buttons', 'split-button', 'tooltip', 'menus-summary']
   },

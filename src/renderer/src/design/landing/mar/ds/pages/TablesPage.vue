@@ -6,6 +6,7 @@ import MarItem from '../../pages/MarItem.vue'
 import type { MenuLine } from '../../pages/menu'
 import Section from '../kit/Section.vue'
 import '../../table/table.css'
+import { NAMES } from '../names'
 
 const LINES: MenuLine[] = [
   { label: 'Rename', icon: Pencil },
@@ -39,7 +40,7 @@ const ROWS = [
     runs: 'Comfy Cloud',
     size: '640 KB',
     when: 'Yesterday',
-    status: 'shared'
+    status: 'completed'
   }
 ] as const
 </script>
@@ -47,7 +48,7 @@ const ROWS = [
 <template>
   <Section
     title="Item rows"
-    note="A page's list view (Builds, My workflows): picture, name over a quiet line, the page's columns, state, row tools. One grid for the head and the rows; numbers on the right; the other cells sit on the name's first line."
+    :note="`A page's list view (Builds, ${NAMES.own} in M4): picture, name over a quiet line, the page's columns, state, row tools. One grid for the head and the rows; numbers on the right; the other cells sit on the name's first line.`"
   >
     <div class="mar-table is-items" style="--mar-cols: minmax(0, 180px) 88px 112px">
       <div class="mar-table-head">

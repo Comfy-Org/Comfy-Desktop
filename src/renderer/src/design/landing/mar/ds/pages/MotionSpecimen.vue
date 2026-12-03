@@ -5,7 +5,6 @@ import portraitSun from '../../assets/portrait-sun.jpg'
 import Button from '../../../ui/Button.vue'
 import Tooltip from '../../../ui/Tooltip.vue'
 import VariantModes from '../../../variants/VariantModes.vue'
-import LaunchBanner from '../../LaunchBanner.vue'
 import { ComfyWorkflow } from '../../icons/comfyIcons'
 import MarItem from '../../pages/MarItem.vue'
 import MarSeg from '../../pages/MarSeg.vue'
@@ -91,8 +90,8 @@ onBeforeUnmount(() => {
 
 const TABS = [
   { value: 'all', label: 'All' },
-  { value: 'mine', label: 'Mine' },
-  { value: 'shared', label: 'Shared with me' }
+  { value: 'local', label: 'This computer' },
+  { value: 'cloud', label: 'Cloud' }
 ]
 const tab = computed(() => TABS[step.value % 3]!.value)
 const PROGRESS = [8, 35, 62, 100]
@@ -204,8 +203,6 @@ const sideScope = { [(VariantModes as { __scopeId?: string }).__scopeId ?? 'data
         <figcaption>{{ p.label }}</figcaption>
       </figure>
     </div>
-
-    <LaunchBanner v-else-if="id === 'banner'" :key="run" />
 
     <div v-else-if="id === 'card-hover'" class="ds-mo-card">
       <MarItem

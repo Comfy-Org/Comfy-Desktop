@@ -76,7 +76,7 @@ const LIBRARY: { page: string; label: string; source: string; use: string }[] = 
   },
   {
     page: 'workflows',
-    label: 'My workflows (M4)',
+    label: `${NAMES.own} (M4)`,
     source: 'mar/pages/MarWorkflowsPage.vue',
     use: 'M4 only, and open: your own saved workflows, where each runs and when it last ran.'
   },
@@ -120,7 +120,7 @@ export const PAGES: DsPage[] = [
     group: 'Foundations',
     title: 'Type',
     source: 'ui/tokens.css',
-    use: 'Four sizes: 13px for body, navigation and controls; 16, 22 and 34 above it.',
+    use: 'Today: Desktop’s own sizes (13px for body). Proposed, pending confirmation: the design system’s scale (12, 14, 16…), no 13px, never text-[Npx].',
     component: tokens('type')
   },
   {
@@ -264,12 +264,12 @@ export const PAGES: DsPage[] = [
   },
   {
     id: 'workflow-card',
-    label: 'Workflow card',
+    label: `${NAMES.catalogOne[0]!.toUpperCase()}${NAMES.catalogOne.slice(1)} card`,
     group: 'Molecules',
-    title: 'Workflow card',
+    title: `${NAMES.catalogOne[0]!.toUpperCase()}${NAMES.catalogOne.slice(1)} card`,
     source:
       'mar/apps/AppRhythmTile.vue, mar/PremiumCrown.vue (explore/hubBrowse.ts, ExploreTileGrid.vue)',
-    use: 'A workflow template on its page and in ComfyUI’s Templates dialog: picture, name, what it makes, its size or the premium crown.',
+    use: `A workflow template on the ${NAMES.catalog} page and in ComfyUI’s Templates dialog: picture, name, what it makes, its size or the premium crown.`,
     component: lazy(() => import('./pages/WorkflowCardPage.vue'))
   },
   {
@@ -352,7 +352,7 @@ export const PAGES: DsPage[] = [
     group: 'Molecules',
     title: 'Items',
     source: 'mar/pages/MarItem.vue (MarItemMenu.vue, MarStatus.vue, FavoriteStar.vue)',
-    use: 'One thing in a page of items, as a card or a list row: open, select, star, rename.',
+    use: 'One thing on a page of items, as a card or a list row: open, rename; select in M4.',
     component: lazy(() => import('./pages/ItemsPage.vue'))
   },
   {
@@ -361,7 +361,7 @@ export const PAGES: DsPage[] = [
     group: 'Molecules',
     title: 'Tables',
     source: 'mar/table/table.css (MarItem list rows, is-mar-* hooks in shared parts)',
-    use: 'The one table: every list view (Builds, My workflows, build settings).',
+    use: `The one table: every list view (Builds, ${NAMES.own} in M4, build settings).`,
     component: lazy(() => import('./pages/TablesPage.vue'))
   },
   {

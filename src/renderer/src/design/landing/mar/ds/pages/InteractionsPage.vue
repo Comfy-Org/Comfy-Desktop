@@ -28,8 +28,8 @@ const details = useMode().mode === 'details'
 const tab = ref('all')
 const TABS = [
   { value: 'all', label: 'All' },
-  { value: 'mine', label: 'Mine' },
-  { value: 'shared', label: 'Shared with me' }
+  { value: 'local', label: 'This computer' },
+  { value: 'cloud', label: 'Cloud' }
 ]
 const query = ref('')
 

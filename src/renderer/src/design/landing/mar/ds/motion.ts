@@ -177,20 +177,7 @@ export const MOTIONS: Motion[] = [
     reduced: 'No animation.',
     src: [['mar/motion/motion.css', '.mar-home > section,']]
   },
-  {
-    id: 'banner',
-    name: 'What’s new banner',
-    trigger: 'Always on Home: slides advance every 7s; the active dot fills; hover pauses.',
-    duration: 'dot 300ms width; picture swap 500ms; photo drift 14s, pan 18s',
-    easing: 'dot and swap: Tailwind default; drift cubic-bezier(0.37, 0, 0.63, 1); pan ease-in-out',
-    props: 'dot width and colour, picture opacity, photo transform',
-    reduced:
-      'No drift or pan; slides don’t advance (read once at load, so this preview can’t show it).',
-    src: [
-      ['mar/LaunchBanner.vue', 'const INTERVAL'],
-      ['mar/LaunchBanner.vue', 'animation: banner-drift']
-    ]
-  },
+
   {
     id: 'card-hover',
     name: 'Card hover and the state chip',

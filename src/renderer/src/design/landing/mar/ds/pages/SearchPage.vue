@@ -9,6 +9,7 @@ import AppShot from '../kit/AppShot.vue'
 import Cell from '../kit/Cell.vue'
 import Cells from '../kit/Cells.vue'
 import Section from '../kit/Section.vue'
+import { NAMES } from '../names'
 
 const empty = ref('')
 const typed = ref('upscale')
@@ -60,7 +61,7 @@ const CREATE: [number, number, number, number] = [300, 60, 680, 520]
 
   <Section
     title="Results"
-    note="Under the field, in the menu glass. The best match first (Best match, ↵), then results grouped under small uppercase headers (Workflows, Apps; Recent in M4). Each row: picture, name, then what it is and what it needs. ↑↓ move, the highlighted row shows ↵. While the engine answers: Finding templates…. With no match, Ask the agent leads, then Start with a blank canvas and Browse all templates: never empty."
+    :note="`Under the field, in the menu glass. The best match first (Best match, ↵), then results grouped under small uppercase headers (${NAMES.catalog}, Apps; Recent in M4). Each row: picture, name, then what it is and what it needs. ↑↓ move, the highlighted row shows ↵. While the engine answers: Finding templates…. With no match, Ask the agent leads, then Start with a blank canvas and Browse all templates: never empty.`"
   >
     <Cells :min="680">
       <Cell label="keyboard · a row highlighted" :height="520">

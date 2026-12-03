@@ -4,8 +4,13 @@ export const NAMES = {
   get catalog(): string {
     return catalogName.value
   },
+  get catalogOne(): string {
+    return catalogName.value.replace(/s$/, '').toLowerCase()
+  },
   catalogLong: 'Workflow templates',
-  own: 'My workflows',
+  get own(): string {
+    return catalogName.value === 'Workflows' ? 'My workflows' : 'Workflows'
+  },
   myWork: 'My work',
   apps: 'Apps',
   assets: 'Assets',
@@ -25,6 +30,6 @@ export const VERSIONS = [
     id: 'M4',
     name: 'M4 · Recents',
     m: '8.7',
-    note: 'M3 plus your own workflows: Recently used, Recents and My workflows.'
+    note: 'M3 plus your own workflows: Recently used, Recents, and your workflows under My work.'
   }
 ] as const

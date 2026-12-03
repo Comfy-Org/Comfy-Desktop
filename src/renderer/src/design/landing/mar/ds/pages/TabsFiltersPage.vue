@@ -82,7 +82,7 @@ const TITLE_ROW: [number, number, number, number] = [290, 80, 960, 80]
 
   <Section
     title="Filters"
-    note="One Filters field (graph/AssetFilterMenu.vue; the Workflows and Apps pages draw the same in explore/MarExplore.vue): an icon, Filters, a badge with how many are on, a chevron. No chips: the badge says what's on, and Clear filters (⌘⌫) is the menu's last line. On Workflows its groups are rows with values (Model, Tasks, Collection); see Menus."
+    :note="`One Filters field (graph/AssetFilterMenu.vue; the ${NAMES.catalog} and Apps pages draw the same in explore/MarExplore.vue): an icon, Filters, a badge with how many are on, a chevron. No chips: the badge says what's on, and Clear filters (⌘⌫) is the menu's last line. On ${NAMES.catalog} its groups are rows with values (Model, Tasks, Collection); see Menus.`"
   >
     <Cells :min="220">
       <Cell label="idle">
@@ -97,12 +97,6 @@ const TITLE_ROW: [number, number, number, number] = [290, 80, 960, 80]
     </Cells>
     <Cells :min="420">
       <AppShot
-        label="open · Assets (Clear filters last)"
-        page="assets"
-        run="assets-filters"
-        :crop="[600, 180, 560, 520]"
-      />
-      <AppShot
         :label="`open · ${NAMES.catalog} (rows with values)`"
         page="hub-workflows"
         run="hub-filters"
@@ -113,7 +107,7 @@ const TITLE_ROW: [number, number, number, number] = [290, 80, 960, 80]
 
   <Section
     title="Layout"
-    note="Last in the bar (assets/AssetLayoutMenu.vue): Layout as icon tabs, Size as − a stepped bar +, then Sort by, Group by and Show where the page has them, each a row with its value. It replaces the Sort select and the view menu; the Workflows and Apps grids keep Size and Sort by."
+    :note="`Last in the bar (assets/AssetLayoutMenu.vue): Layout as icon tabs, Size as − a stepped bar +, then Sort by, Group by and Show where the page has them, each a row with its value. It replaces the Sort select and the view menu; the ${NAMES.catalog} and Apps grids keep Size and Sort by.`"
   >
     <Cells :min="220">
       <Cell label="idle">

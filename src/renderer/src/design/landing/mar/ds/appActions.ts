@@ -18,7 +18,6 @@ export type AppAction =
   | 'asset-zoom'
   | 'asset-zoom-menu'
   | 'asset-more'
-  | 'assets-filters'
   | 'home-search-recent'
   | 'home-search-typed'
   | 'home-search-keys'
@@ -129,11 +128,7 @@ export const APP_ACTIONS: Record<AppAction, () => void> = {
     openAsset('.png')
     later(500, () => $('.mad-head-more')?.click())
   },
-  'assets-filters': () => {
-    press($('button[aria-label="Filters"]'))
-    later(300, () => openSub(rowNamed('More types')))
-    later(600, () => $('[role="menu"] [role="menuitemcheckbox"]')?.click())
-  },
+
   graph: () => {
     const local = instances.value.find((i) => i.kind === 'local')
     if (local) hostActions.launch(local, 'Portrait relight')

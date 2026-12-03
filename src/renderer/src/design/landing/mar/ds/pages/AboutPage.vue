@@ -70,16 +70,17 @@ const LEVELS = [
     <h2>Words</h2>
     <ul>
       <li>
-        <strong>{{ NAMES.catalog }}</strong> is the catalog of workflow templates (the page, the
-        sidebar row); <strong>{{ NAMES.catalogLong }}</strong> heads the row in Create.
-        <strong>{{ NAMES.own }}</strong> (M4) are the person's own. Whether the catalog is called
-        Workflows or Templates is open: the name comes from one place.
+        <strong>{{ NAMES.catalog }}</strong> is the catalog of workflow templates: the sidebar row,
+        Home's row, the page and the search groups. <strong>{{ NAMES.own }}</strong> are the
+        person's own, under My work (M4). Decided Dec 3, 2026; every page reads the name from one
+        place.
       </li>
       <li>
         <strong>{{ NAMES.myWork }}</strong> groups Assets and Builds in the sidebar;
         <strong>build</strong>, never instance.
       </li>
       <li>Spacing follows the Tailwind scale; there are no spacing tokens of our own.</li>
+      <li>Type sizes are being decided: see Type. Never hard-code <code>text-[Npx]</code>.</li>
     </ul>
 
     <details class="ds-fold">
