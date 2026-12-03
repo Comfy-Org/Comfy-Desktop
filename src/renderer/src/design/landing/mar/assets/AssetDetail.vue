@@ -29,7 +29,10 @@ import { onClickOutside, useResizeObserver } from '@vueuse/core'
 import ZoomControl from './ZoomControl.vue'
 import CompareSplit from './CompareSplit.vue'
 import { thumb } from '../../mock'
-import { toast } from '../../useProto'
+import { instances, toast } from '../../useProto'
+import type { ProtoInstance } from '../../mock'
+import MarBuildSelect from '../builds/MarBuildSelect.vue'
+import { detailImproved } from '../details/detailPanel'
 import { can } from '../../milestones'
 import { assets as desktopAssets, type MarAsset } from '../pages/assetsStore'
 import { graphLibrary } from '../graph/comfyLook'
@@ -362,7 +365,10 @@ const details = computed(() =>
       ['Type', full.value ? undefined : `${KIND[asset.type] ?? 'File'} · ${facts.value.format}`],
       ['Dimensions', full.value ? undefined : dims.value],
       ['Size', full.value ? undefined : asset.size],
-      [facts.value.imported ? 'Date imported' : 'Date created', added.value],
+      [
+        facts.value.imported ? 'Date imported' : 'Date created',
+        headDate.value ? undefined : added.value
+      ],
       ['Length', facts.value.duration],
       ['Run time', facts.value.seconds ? `${facts.value.seconds.toFixed(1)}s` : undefined],
       ['Uploaded by', facts.value.uploadedBy ?? (hasRunData.value ? build : undefined)]
@@ -413,6 +419,17 @@ const subtitle = computed(
     `${KIND[asset.type] ?? 'File'} · ${facts.value.imported ? 'Imported' : 'Created'} ${appViewer.value ? added.value : createdAt(asset).toLocaleString('en-US')}`
 )
 const alignedDetail = computed(() => appViewer.value && assetDetailLook.id === 'aligned')
+const improved = computed(() => detailImproved.value && appViewer.value)
+const headDate = computed(() => improved.value && (titled.value || !showViewer.value))
+const workflowBuilds = computed(() => instances.value.filter((i) => i.kind === 'local'))
+const workflowMenu = computed(() => improved.value && workflowBuilds.value.length > 1)
+const workflowBuildId = computed(
+  () => workflowBuilds.value.find((i) => i.name === build)?.id ?? workflowBuilds.value[0]?.id
+)
+function openWorkflowIn(i: ProtoInstance): void {
+  if (i.name === build) openWorkflow()
+  else toast(`Opening the workflow in ${i.name}`)
+}
 const titled = computed(() => alignedDetail.value && !viewer.value)
 let countedAppDetail = false
 watch(
@@ -836,7 +853,12 @@ onBeforeUnmount(() => {
             </div>
             <header class="mad-head">
               <div class="mad-head-text">
-                <h2 class="mad-name is-file" :title="asset.name">
+                <h2
+                  class="mad-name is-file"
+                  :class="improved && 'is-whole'"
+                  :title="asset.name"
+                  data-asset-name
+                >
                   <FileName :name="asset.name" />
                 </h2>
                 <p v-if="titled" class="mad-sub">
@@ -1232,8 +1254,42 @@ onBeforeUnmount(() => {
             </template>
           </div>
           <footer class="mad-actions">
+            <div
+              v-if="facts.workflow === 'available' && workflowMenu"
+              class="is-wf mad-wf-split"
+              data-asset-workflow-split
+            >
+              <button
+                type="button"
+                class="mad-btn mad-wf-main"
+                :title="`Open the workflow in ${build}`"
+                @click="openWorkflow"
+              >
+                <Workflow :size="14" /><span>Open workflow</span>
+              </button>
+              <MarBuildSelect
+                :builds="workflowBuilds"
+                :selected-id="workflowBuildId"
+                side="top"
+                align="end"
+                width-of=".mad-wf-split"
+                @pick="openWorkflowIn"
+              >
+                <template #trigger>
+                  <button
+                    type="button"
+                    class="mad-btn mad-wf-more"
+                    aria-label="Open the workflow in another build"
+                    title="Open the workflow in another build"
+                    data-asset-workflow-builds
+                  >
+                    <ChevronDown :size="14" />
+                  </button>
+                </template>
+              </MarBuildSelect>
+            </div>
             <button
-              v-if="facts.workflow === 'available'"
+              v-else-if="facts.workflow === 'available'"
               type="button"
               class="mad-btn is-wf"
               :title="editable ? 'Open as workflow in new tab' : `Open the workflow in ${build}`"
@@ -1854,6 +1910,20 @@ onBeforeUnmount(() => {
 .mad-actions > .is-wf {
   order: -1;
 }
+.mad-wf-split {
+  display: flex;
+  gap: 2px;
+}
+:root .proto-ui.proto-ui.proto-ui .mad-actions .mad-wf-split .mad-wf-main {
+  min-width: 0;
+  flex: 1;
+  border-radius: 10px 0 0 10px;
+}
+:root .proto-ui.proto-ui.proto-ui .mad-actions .mad-wf-split .mad-wf-more {
+  width: 36px;
+  padding: 0;
+  border-radius: 0 10px 10px 0;
+}
 /* More, by the name at the top right. */
 :root .proto-ui.proto-ui.proto-ui .mad-head .mad-head-more {
   width: 28px;
@@ -2018,6 +2088,11 @@ onBeforeUnmount(() => {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow-wrap: break-word;
+}
+.mad-name.is-file.is-whole {
+  display: block;
+  overflow: visible;
+  -webkit-line-clamp: unset;
 }
 .mad-name {
   font-size: var(--text-base);

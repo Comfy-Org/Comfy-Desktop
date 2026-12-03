@@ -2077,6 +2077,16 @@
 :root .proto-ui.proto-ui.proto-ui .mar-tpl3-action {
   margin-left: 4px;
 }
+:root .proto-ui.proto-ui.proto-ui .mar-tpl3-action.is-button {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: color-mix(in oklch, var(--color-base-foreground) 9%, transparent);
+}
+:root .proto-ui.proto-ui.proto-ui .mar-tpl3-action.is-button:hover {
+  background: color-mix(in oklch, var(--color-base-foreground) 14%, transparent);
+  text-decoration: none;
+}
 :root .proto-ui.proto-ui.proto-ui .mar-tpl3-action:hover,
 :root .proto-ui.proto-ui.proto-ui .mar-tpl3-link:hover {
   text-decoration: underline;
@@ -2147,6 +2157,18 @@
   position: relative;
   display: flex;
   width: 100%;
+}
+:root .proto-ui.proto-ui.proto-ui .mar-tpl3-foot.is-improved .mar-tpl3-split .mar-split-main {
+  border-radius: 10px;
+}
+.mar-tpl3-foot.is-improved .mar-tpl3-foot-note {
+  margin: 0;
+}
+.mar-tpl3-target-pick {
+  min-width: 0;
+}
+:root .proto-ui.proto-ui.proto-ui .mar-tpl3-target {
+  padding: 6px 10px 6px 6px;
 }
 :root .proto-ui.proto-ui.proto-ui .mar-tpl3-split :is(.mar-split-main, .mar-split-more) {
   height: 36px;

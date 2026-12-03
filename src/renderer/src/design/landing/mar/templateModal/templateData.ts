@@ -367,6 +367,8 @@ const MIN_COMFY: Record<string, string> = {
   [ANGLES_ID]: 'v0.38.0'
 }
 
+const CATALOG_MIN_COMFY = 'v0.22.0'
+
 /** The node packs each workflow loads beyond ComfyUI's own nodes. */
 const PACKS: Record<string, string[]> = {
   [ANGLES_ID]: ['ComfyUI-KJNodes', 'rgthree-comfy'],
@@ -394,6 +396,8 @@ export const minComfyFor = (t: Template): string =>
   legacyCase() === 'update' || legacyCase() === 'several' || caseIs(t, 'update')
     ? CASE_VERSION
     : (MIN_COMFY[t.id] ?? '')
+
+export const minComfyShownFor = (t: Template): string => minComfyFor(t) || CATALOG_MIN_COMFY
 
 export function packsFor(t: Template): string[] {
   const own = caseFor(t)?.packs ?? PACKS[t.id] ?? []

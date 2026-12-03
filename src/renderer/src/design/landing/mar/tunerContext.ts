@@ -69,6 +69,7 @@ import { comfyTplLook } from './graph/comfyTplLook'
 import { comfyTpl } from './graph/comfyTpl'
 import { comfyTemplates } from './graph/graphOpen'
 import { tplM3Look } from './templateModal/tplM3Look'
+import { detailPanel } from './details/detailPanel'
 import {
   catalogName,
   ownAssetsName,
@@ -246,6 +247,13 @@ export const when = {
       appAssetDetailOnScreen.count === 0
   ),
   assetDetailLook: computed(() => can.value.appAssets && appAssetDetailOnScreen.count > 0),
+  detailPanel: computed(
+    () =>
+      can.value.library &&
+      ((proto.detail?.kind === 'template' && tplDetails.id !== 'main') ||
+        comfyTemplates.open ||
+        appAssetDetailOnScreen.count > 0)
+  ),
   comfyTpl: computed(() => comfyTemplates.open),
   comfyTplLook: computed(() => comfyTemplates.open),
   downloadScenario: computed(
@@ -415,6 +423,7 @@ export const TWEAKS = {
   sidebarSections: one(sidebarSections, 'yourWork'),
   tplNav: one(tplNav, 'separate'),
   assetDetailLook: one(assetDetailLook, 'aligned'),
+  detailPanel: one(detailPanel, 'improved'),
   comfyTpl: one(comfyTpl, 'home'),
   comfyTplLook: one(comfyTplLook, 'desktop'),
   // The milestone picks the cover (cover.ts): the canvas, then the image.

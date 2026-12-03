@@ -56,6 +56,7 @@ import { TPL_M3_LOOKS } from '../templateModal/tplM3Look'
 import { SIDEBAR_SECTIONS } from '../shell/sidebarSections'
 import { TPL_NAVS } from '../shell/tplNav'
 import { ASSET_DETAIL_LOOKS } from '../assets/assetDetailLook'
+import { DETAIL_PANELS } from '../details/detailPanel'
 import { COMFY_TPL_LOOKS } from '../graph/comfyTplLook'
 import { COMFY_TPLS } from '../graph/comfyTpl'
 import { BLANK_STARTS } from '../graph/blankStart'
@@ -400,6 +401,15 @@ export const ENTRIES: TunerEntry[] = [
     applies: () => when.tplM3Look.value,
     available: () => can.value.library,
     ...tweak('tplM3Look')
+  },
+  {
+    key: 'detailPanel',
+    label: 'Details panels',
+    group: 'templates',
+    options: DETAIL_PANELS,
+    applies: () => when.detailPanel.value,
+    available: () => can.value.library,
+    ...tweak('detailPanel')
   },
   {
     key: 'tplFeed',

@@ -6,13 +6,15 @@ const {
   type,
   size,
   usedBy,
-  as = 'li'
+  as = 'li',
+  compact = false
 } = defineProps<{
   filename: string
   type: string
   size: string
   usedBy?: string
   as?: string
+  compact?: boolean
 }>()
 defineSlots<{ default?: () => unknown }>()
 
@@ -30,13 +32,13 @@ const fullTitle = computed(() => `${filename}\n${detail.value}`)
 </script>
 
 <template>
-  <component :is="as" class="mar-model-row" data-model-row>
+  <component :is="as" class="mar-model-row" :class="compact && 'is-compact'" data-model-row>
     <span class="mar-model-text" :title="fullTitle">
       <span class="mar-model-name"
         ><span class="mar-model-head">{{ head }}</span
         ><span class="mar-model-tail">{{ tail }}</span></span
       >
-      <span class="mar-model-sub">{{ detail }}</span>
+      <span class="mar-model-sub">{{ compact ? size : detail }}</span>
     </span>
     <span v-if="$slots.default" class="mar-model-end"><slot /></span>
   </component>
@@ -81,6 +83,22 @@ const fullTitle = computed(() => `${filename}\n${detail.value}`)
   line-height: 16px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.mar-model-row.is-compact {
+  min-height: 28px;
+  padding: 0;
+}
+.mar-model-row.is-compact .mar-model-text {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 8px;
+}
+.mar-model-row.is-compact .mar-model-name {
+  flex: 1;
+  font-weight: 400;
+}
+.mar-model-row.is-compact .mar-model-sub {
+  flex: none;
 }
 .mar-model-end {
   display: inline-flex;

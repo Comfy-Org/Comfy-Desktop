@@ -26,7 +26,8 @@ import { CHECK_ICONS } from './checkTone'
 import type { Component } from 'vue'
 import { INPUT_ICONS } from './tplInputs'
 import type { InputRow, ModelMark, ModelRow } from './tplRequirements'
-import type { TplInfo } from './templateData'
+import { fmtGb, minComfyShownFor, type TplInfo } from './templateData'
+import { detailImproved } from '../details/detailPanel'
 import './templateModal.css'
 
 export interface M3Issue {
@@ -89,9 +90,46 @@ watch(
   },
   { immediate: true }
 )
-const openSuffix = computed(() =>
-  props.build && props.primaryLabel === 'Open' ? `on ${props.build.name}` : undefined
+const improved = computed(() => detailImproved.value)
+const local = computed(() => props.build?.kind === 'local')
+const missingGb = computed(() =>
+  props.models.filter((m) => m.mark === 'missing').reduce((gb, m) => gb + gbOf(m.size), 0)
 )
+const getsModels = computed(() => local.value && missing.value > 0 && !props.offline)
+const openSuffix = computed(() =>
+  !improved.value && props.build && props.primaryLabel === 'Open'
+    ? `on ${props.build.name}`
+    : undefined
+)
+const targetStatus = computed(() => {
+  const b = props.build
+  if (!b) return ''
+  const run = b.state === 'running' ? 'Running' : ''
+  const files = ((): string => {
+    if (props.offline && b.kind === 'cloud') return 'Needs a connection'
+    if (props.partner && !props.models.length) return 'Partner model on Comfy Cloud'
+    if (allCloud.value) return 'Every model ready'
+    if (stopped.value) return `${stopped.value} stopped`
+    if (paused.value) return `${paused.value} paused`
+    if (downloading.value) return `${downloading.value} downloading`
+    if (missing.value)
+      return `${missing.value} ${missing.value === 1 ? 'model' : 'models'} missing · ${fmtGb(missingGb.value)}`
+    if (allInstalled.value) return 'Every model here'
+    return ''
+  })()
+  return [run, files].filter(Boolean).join(' · ')
+})
+const footNote = computed(() => {
+  const b = props.build
+  if (!improved.value || !b || props.offline || props.issue) return ''
+  if (pending.value && props.modelsNote && !missing.value) return props.modelsNote
+  if (getsModels.value)
+    return `Opens in ${b.name} now; download the ${fmtGb(missingGb.value)} of models from the canvas.`
+  if (props.primaryLabel !== 'Open') return ''
+  if (b.kind === 'cloud') return `Runs on ${b.name}. Nothing to download.`
+  return `Opens in ${b.name}.`
+})
+const minComfy = computed(() => minComfyShownFor(props.template).replace(/^v/, ''))
 const allCloud = computed(
   () => props.models.length > 0 && props.models.every((m) => m.mark === 'cloud')
 )
@@ -99,9 +137,15 @@ const allInstalled = computed(
   () => props.models.length > 0 && props.models.every((m) => m.mark === 'installed')
 )
 const missing = computed(() => props.models.filter((m) => m.mark === 'missing').length)
+const gbOf = (size: string): number => {
+  const n = parseFloat(size)
+  if (!Number.isFinite(n)) return 0
+  return /MB/i.test(size) ? n / 1000 : n
+}
 const pendingNote = computed(() => (pending.value ? props.modelsNote : ''))
 const openTip = computed(
-  () => props.openTooltip ?? (pendingNote.value || `${props.primaryLabel} (Enter)`)
+  () =>
+    props.openTooltip ?? ((!improved.value && pendingNote.value) || `${props.primaryLabel} (Enter)`)
 )
 const downloading = computed(() => props.models.filter((m) => m.mark === 'downloading').length)
 const stopped = computed(() => props.models.filter((m) => m.mark === 'stopped').length)
@@ -195,6 +239,7 @@ const compactUses = (uses: string): string => {
             <button
               type="button"
               class="mar-tpl3-action"
+              :class="improved && 'is-button'"
               data-tpl-m3-download-all
               @click="emit('downloadAll')"
             >
@@ -210,6 +255,7 @@ const compactUses = (uses: string): string => {
             :type="m.type"
             :size="m.size"
             :used-by="m.usedBy"
+            :compact="improved"
             :data-mark="m.mark"
             data-tpl-m3-model
           >
@@ -322,9 +368,17 @@ const compactUses = (uses: string): string => {
           <span :id="`${id}-details`" class="mar-tpl3-label">Details</span>
         </h3>
         <dl class="mar-tpl3-kv">
+          <div v-if="improved && info.model">
+            <dt>Model</dt>
+            <dd :title="info.model">{{ info.model }}</dd>
+          </div>
           <div>
             <dt>License</dt>
             <dd :title="info.license">{{ info.license }}</dd>
+          </div>
+          <div v-if="improved && !partner && minComfy" data-tpl-m3-min-comfy>
+            <dt>ComfyUI</dt>
+            <dd>{{ minComfy }}+</dd>
           </div>
           <div v-if="info.tutorial">
             <dt>Tutorial</dt>
@@ -343,7 +397,10 @@ const compactUses = (uses: string): string => {
       </section>
     </div>
 
-    <footer class="mar-tpl3-foot">
+    <footer class="mar-tpl3-foot" :class="improved && 'is-improved'">
+      <div v-if="improved && build && $slots.picker" class="mad-pick mar-tpl3-target-pick">
+        <slot name="picker" :row="true" :status="targetStatus" />
+      </div>
       <div v-if="offline" class="mar-tpl3-flag" data-tone="info" role="status" data-tpl-m3-offline>
         <WifiOff :size="14" class="mar-tpl3-flag-icon" />
         <span class="mar-tpl3-flag-text">{{ OFFLINE_LINE }}</span>
@@ -371,6 +428,9 @@ const compactUses = (uses: string): string => {
           {{ issue.fixShort ?? issue.fix }}
         </button>
       </div>
+      <p v-else-if="footNote" class="mar-tpl3-note mar-tpl3-foot-note" data-tpl-m3-note>
+        {{ footNote }}
+      </p>
       <MarSplitButton
         class="mar-tpl3-split"
         :label="primaryLabel"
@@ -380,12 +440,14 @@ const compactUses = (uses: string): string => {
         menu-label="Choose the build to open"
         :tooltip="openTip"
         tooltip-side="top"
-        :description="pendingNote || undefined"
+        :description="(!improved && pendingNote) || undefined"
         :style="{ '--p': progress }"
         data-tpl-primary
         @run="emit('open')"
       >
-        <template v-if="$slots.picker" #more><slot name="picker" /></template>
+        <template v-if="$slots.picker && !improved" #more
+          ><slot name="picker" :row="false" status=""
+        /></template>
       </MarSplitButton>
     </footer>
   </aside>

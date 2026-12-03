@@ -117,7 +117,7 @@ export const PARTS: readonly InspectPart[] = [
     id: 'template-details',
     label: 'Template details',
     target: '[role="dialog"] aside.mad-side:not([aria-label="Asset details"])',
-    design: ['tplDetails', 'tplM3Look', 'tplFeed', 'dlFooter'],
+    design: ['detailPanel', 'tplDetails', 'tplM3Look', 'tplFeed', 'dlFooter'],
     state: ['downloadScenario', 'wfCase', 'connection', 'account', 'credits'],
     cases: [EVERY_CANT_RUN, ...TEMPLATE_EDGES]
   },
@@ -191,7 +191,7 @@ export const PARTS: readonly InspectPart[] = [
     id: 'asset-detail',
     label: 'Asset detail',
     target: inspectTarget('asset-detail'),
-    design: ['assetDetailLook', 'viewerShortcut', 'rating']
+    design: ['detailPanel', 'assetDetailLook', 'viewerShortcut', 'rating']
   },
   {
     id: 'builds-page',

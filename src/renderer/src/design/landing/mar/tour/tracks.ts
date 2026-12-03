@@ -16,7 +16,7 @@ const button = (t: string, nth?: number): Target => has('button', t, nth)
 const MODELS = text('Models')
 const INPUTS = text('Inputs')
 const DETAILS = text('Details')
-const OPEN_ON: Target = { text: '^Open\\s*on', in: '[role="dialog"] button', match: 'regex' }
+const OPEN_ON: Target = { css: '[role="dialog"] [data-tpl-primary] .mar-split-main' }
 const BUILD_BUTTON = '[aria-label$="Change build"]'
 const MENU_ROW = (name: string): Target => has('[role="menu"] [role^="menuitem"]', name)
 const HOME_SEARCH: Target = { part: 'home-search' }
@@ -266,7 +266,7 @@ const main: Track = {
       'details',
       '06',
       'Template details',
-      'Models, Inputs and Details, then one “Open on {build}” button.',
+      'Models, Inputs and Details, then the build it opens in and one Open button.',
       '119:59',
       { same: 'flow3/details' },
       [],
@@ -579,16 +579,23 @@ const flow3: Track = {
         [MODELS, 'Models: each file with type, size and what uses it; Download all in the header.'],
         [INPUTS, 'Inputs as badges.'],
         [DETAILS, 'Details as key-value rows (license, tutorial).'],
-        [OPEN_ON, '“Open on My Local 1”: opens without downloading first.'],
+        [
+          BUILD_BUTTON,
+          'Opens in My Local 1: its state and what is missing; the row changes the build.'
+        ],
+        [
+          OPEN_ON,
+          '“Open”: the note above says it opens now and the models download from the canvas.'
+        ],
         [button('Graph'), 'Result | Graph preview, with the example outputs below.']
       ],
-      { action: 'Open the build menu with the chevron.' }
+      { action: 'Open the build menu from the build row.' }
     ),
     step(
       'build',
       '03',
       'Pick a build (optional)',
-      'The chevron opens the compact build menu, the same one as Create’s. Here the user picks My Local 1.',
+      'The build row opens the compact build menu, the same one as Create’s. Here the user picks My Local 1.',
       '107:119',
       { from: 'details', do: [{ click: BUILD_BUTTON }, { until: '[role="menu"]' }] },
       [
@@ -628,7 +635,7 @@ const flow3: Track = {
         do: [
           { click: MENU_ROW('My Local 1') },
           { wait: 500 },
-          { click: { text: '^Open\\s*on My Local 1', in: 'button', match: 'regex' } },
+          { click: OPEN_ON },
           { until: button('See issues'), timeout: 25000 },
           { wait: 600 }
         ]
@@ -746,13 +753,13 @@ const flow3: Track = {
       'comfy',
       '02b',
       'Same panel inside ComfyUI',
-      `ComfyUI › ${CATALOG} opens the same details panel, with the same Open on {build} button.`,
+      `ComfyUI › ${CATALOG} opens the same details panel, with the same build row and Open button.`,
       '107:362',
       { q: `&view=comfy.local-1.templates.${MOSS}`, do: [{ until: MODELS, timeout: 20000 }] },
       [
         [has('.ctd-desk-back button', CATALOG), `← ${CATALOG} goes back to the grid.`],
         [MODELS, 'The same Models, Inputs and Details.'],
-        [BUILD_BUTTON, 'Open on My Local 1, with the build menu.']
+        [BUILD_BUTTON, 'The build row: My Local 1, with the build menu.']
       ],
       { action: 'Open it on a build, the same as in Desktop.', area: 'Alternatives' }
     )
@@ -1286,7 +1293,7 @@ const edge: Track = {
           { css: '[role="dialog"] [data-model-row] .mar-model-end', nth: 0 },
           'A spinner on each model.'
         ],
-        [OPEN_ON, 'Open on My Local 1: opens now, finishes on the canvas.']
+        [OPEN_ON, 'Open: opens now; the note above says how far the download is.']
       ]
     }),
     edgeCase({
@@ -1315,7 +1322,7 @@ const edge: Track = {
       callouts: [
         [MODELS, 'Models: “3 paused · 22.2 GB”.'],
         [re('paused', -1), 'Each model: Paused, with ▷ to resume.'],
-        [OPEN_ON, 'Open on My Local 1: still opens; it finishes from the canvas.']
+        [OPEN_ON, 'Open: still opens; it finishes from the canvas.']
       ]
     }),
     edgeCase({
@@ -1581,7 +1588,7 @@ const edge: Track = {
       callouts: [
         [MODELS, 'Models: 1 to download.'],
         [re('non-commercial'), 'Licence: FLUX.2 Dev non-commercial.'],
-        [OPEN_ON, 'Open on My Local 1: opens now, the model downloads from the canvas.']
+        [OPEN_ON, 'Open: opens now, the model downloads from the canvas.']
       ]
     }),
     edgeCase({
@@ -2054,7 +2061,8 @@ const details: Track = {
         [INPUTS, 'Inputs as compact badges: a type icon and the name.'],
         [DETAILS, 'Details as key-value rows (License, Tutorial), like Assets.'],
         [re('may run out'), 'The memory warning is one line, with Use Cloud next to it.'],
-        [OPEN_ON, '“Open on {build}”; the chevron opens the same build menu as Apps and Assets.']
+        [BUILD_BUTTON, 'The build row opens the same build menu as Apps and Assets.'],
+        [OPEN_ON, 'One Open button; the note above says what it does.']
       ],
       { action: 'Compare Models, Inputs and Details.' }
     ),
@@ -2075,7 +2083,7 @@ const details: Track = {
       'cloud',
       '02',
       'States · Comfy Cloud',
-      'Nothing to download. “Open on Comfy Cloud”.',
+      'Nothing to download. “Open”, on Comfy Cloud.',
       '85:110',
       tpl(WAN, 'Comfy Cloud'),
       [
@@ -2088,7 +2096,7 @@ const details: Track = {
       'menu',
       '02',
       'States · Build menu',
-      'The Open chevron opens the shared build menu.',
+      'The build row opens the shared build menu.',
       '85:110',
       { from: 'after', do: [{ click: BUILD_BUTTON }, { until: '[role="menu"]' }] },
       [[{ css: '[role="menu"]' }, 'The shared build menu, with a state on each build.']],

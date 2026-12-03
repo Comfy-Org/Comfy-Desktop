@@ -46,6 +46,7 @@ import { tplM3Look } from '../templateModal/tplM3Look'
 import { sidebarSections } from '../shell/sidebarSections'
 import { tplNav } from '../shell/tplNav'
 import { assetDetailLook } from '../assets/assetDetailLook'
+import { detailPanel } from '../details/detailPanel'
 import { comfyTplLook } from '../graph/comfyTplLook'
 import { comfyTpl } from '../graph/comfyTpl'
 import { blankStart } from '../graph/blankStart'
@@ -161,6 +162,7 @@ export const ACCESSORS: Record<string, Accessor> = {
     set: (v) => (scenarioPick.want = v as Scenario)
   },
   assetDetailLook: store(assetDetailLook),
+  detailPanel: store(detailPanel),
   assetsEverywhere: store(assetsEverywhere),
   assetFolders: store(assetFoldersShown),
   assetFolderLayout: store(assetFolderLayout),

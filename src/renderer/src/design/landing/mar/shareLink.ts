@@ -32,6 +32,7 @@ import { TPL_M3_LOOKS, tplM3Look } from './templateModal/tplM3Look'
 import { SIDEBAR_SECTIONS, sidebarSections } from './shell/sidebarSections'
 import { TPL_NAVS, tplNav } from './shell/tplNav'
 import { ASSET_DETAIL_LOOKS, assetDetailLook } from './assets/assetDetailLook'
+import { DETAIL_PANELS, detailPanel } from './details/detailPanel'
 import { COMFY_TPL_LOOKS, comfyTplLook } from './graph/comfyTplLook'
 import { COMFY_TPLS, comfyTpl } from './graph/comfyTpl'
 import { BLANK_STARTS, blankStart } from './graph/blankStart'
@@ -198,6 +199,7 @@ const PARTS: Part[] = [
   one('sidebarSections', sidebarSections, 'yourWork', SIDEBAR_SECTIONS),
   one('tplNav', tplNav, 'separate', TPL_NAVS),
   one('assetDetail', assetDetailLook, 'aligned', ASSET_DETAIL_LOOKS),
+  one('detailPanel', detailPanel, 'improved', DETAIL_PANELS),
   one('comfyTpl', comfyTpl, 'home', COMFY_TPLS),
   one('comfyTplLook', comfyTplLook, 'desktop', COMFY_TPL_LOOKS),
   one('blankStart', blankStart, 'empty', BLANK_STARTS),

@@ -70,6 +70,7 @@ import { TPL_M3_LOOKS, tplM3Look } from '../templateModal/tplM3Look'
 import { SIDEBAR_SECTIONS, sidebarSections } from '../shell/sidebarSections'
 import { TPL_NAVS, tplNav } from '../shell/tplNav'
 import { ASSET_DETAIL_LOOKS, assetDetailLook } from '../assets/assetDetailLook'
+import { DETAIL_PANELS, detailPanel } from '../details/detailPanel'
 import { COMFY_TPL_LOOKS, comfyTplLook } from '../graph/comfyTplLook'
 import { COMFY_TPLS, comfyTpl } from '../graph/comfyTpl'
 import { BLANK_STARTS, blankStart } from '../graph/blankStart'
@@ -326,6 +327,12 @@ const onOff = (on: boolean): 'on' | 'off' => (on ? 'on' : 'off')
     v-model="tplNav.id"
     label="Templates in sidebar"
     :options="TPL_NAVS"
+  />
+  <Seg
+    v-else-if="k === 'detailPanel'"
+    v-model="detailPanel.id"
+    label="Details panels"
+    :options="DETAIL_PANELS"
   />
   <Seg
     v-else-if="k === 'assetDetailLook'"
