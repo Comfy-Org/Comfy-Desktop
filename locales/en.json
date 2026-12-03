@@ -967,6 +967,7 @@
     "discardChanges": "Discard",
     "requiredSpace": "Needs about {size}",
     "customNodes": {
+      "addFromLink": "Add from link",
       "fromGithub": "From GitHub",
       "popular": "Popular",
       "title": "Custom nodes",

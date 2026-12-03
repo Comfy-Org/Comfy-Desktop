@@ -967,6 +967,7 @@
     "discardChanges": "放弃",
     "requiredSpace": "约需 {size}",
     "customNodes": {
+      "addFromLink": "通过链接添加",
       "fromGithub": "来自 GitHub",
       "popular": "热门",
       "title": "自定义节点",

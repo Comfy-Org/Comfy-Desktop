@@ -716,6 +716,7 @@ describe('InstallWizardModal heading', () => {
     await wrapper
       .get('[data-testid="install-custom-node-comfyui-kjnodes"] [role="checkbox"]')
       .trigger('click')
+    await wrapper.get('[data-testid="install-custom-node-link-open"]').trigger('click')
     await wrapper
       .get('[data-testid="install-custom-node-link"]')
       .setValue('https://github.com/someone/ComfyUI-Linked.git')

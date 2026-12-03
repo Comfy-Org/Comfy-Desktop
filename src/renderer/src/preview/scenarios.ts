@@ -255,6 +255,7 @@ async function pickCustomNodes({ click, see, bridge }: PreviewStage): Promise<vo
   await click('[data-testid="install-custom-nodes-toggle"]')
   await click('[data-testid="install-custom-node-rgthree-comfy"] [role="checkbox"]')
   await click('[data-testid="install-custom-node-comfyui-videohelpersuite"] [role="checkbox"]')
+  await click('[data-testid="install-custom-node-link-open"]')
   const link = (await see('[data-testid="install-custom-node-link"]')) as HTMLInputElement
   link.value = 'https://github.com/someone/ComfyUI-My-Nodes'
   link.dispatchEvent(new Event('input', { bubbles: true }))
@@ -277,6 +278,7 @@ const MANY_CUSTOM_NODE_LINKS = [
 ]
 
 async function addManyCustomNodeLinks({ click, see }: PreviewStage): Promise<void> {
+  await click('[data-testid="install-custom-node-link-open"]')
   for (const repo of MANY_CUSTOM_NODE_LINKS) {
     const link = (await see('[data-testid="install-custom-node-link"]')) as HTMLInputElement
     link.value = `https://github.com/someone/${repo}`

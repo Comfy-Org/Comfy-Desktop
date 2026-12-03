@@ -27,6 +27,8 @@ async function toggleCurated(w: Picker, id: string): Promise<void> {
 }
 
 async function addLink(w: Picker, url: string): Promise<void> {
+  const open = w.find('[data-testid="install-custom-node-link-open"]')
+  if (open.exists()) await open.trigger('click')
   await w.get('[data-testid="install-custom-node-link"]').setValue(url)
   await w.get('form').trigger('submit')
   await flushPromises()
