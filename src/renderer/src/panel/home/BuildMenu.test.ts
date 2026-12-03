@@ -88,6 +88,7 @@ beforeEach(() => {
     onAppPageClosed: vi.fn(() => () => {}),
     onAppBackToListAsked: vi.fn(() => () => {}),
     onAppsListChanged: vi.fn(() => () => {}),
+    openInstancePicker: vi.fn(),
     comfybuilder: {
       getAuthStatus: vi.fn().mockResolvedValue({ signedIn: false }),
       onAuthChanged: vi.fn(() => () => {}),
@@ -552,6 +553,33 @@ describe('Build menu', () => {
     await flushPromises()
 
     expect(await shownMenu()).not.toContain('auto-start')
+  })
+
+  it.each(['copy-install', 'restore-snapshot', 'delete'])(
+    'offers %s for a running build, the same as the build popup',
+    async (id) => {
+      const tile = await mountTile('running')
+      await tile.get('[data-testid="home-build-more"]').trigger('click')
+      await shownMenu()
+
+      const item = document.querySelector<HTMLElement>(`[data-testid="build-menu-${id}"]`)!
+      expect(item.getAttribute('aria-disabled')).not.toBe('true')
+      expect(item.hasAttribute('data-disabled')).toBe(false)
+      expect(item.getAttribute('title')).toBeNull()
+    }
+  )
+
+  it("opens the build popup's own Uninstall for a running build", async () => {
+    const tile = await mountTile('running')
+    await tile.get('[data-testid="home-build-more"]').trigger('click')
+    await shownMenu()
+    document.querySelector<HTMLElement>('[data-testid="build-menu-delete"]')!.click()
+    await flushPromises()
+
+    expect(window.api.openInstancePicker).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ installationId: BUILD.id, autoAction: 'delete' })
+    )
+    expect(host.showProgress).not.toHaveBeenCalled()
   })
 
   it('never uninstalls a build that started while the separate box was open', async () => {

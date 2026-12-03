@@ -6,6 +6,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import '../assets/main.css'
 import HomeView from './HomeView.vue'
 import type { Installation } from '../types/ipc'
+import { SECTION_TITLE_CLASS } from '../lib/sectionTitle'
 
 vi.mock('@comfyorg/desktop-host-contract/src/shared/catalogWorkflows', () => ({
   catalogWorkflowsEnabled: () => true
@@ -223,18 +224,6 @@ describe('New build next to All builds', () => {
     wrapper.unmount()
   })
 
-  it('shows the Builds title in the secondary text color, brighter than a plain section label', async () => {
-    const wrapper = await homeAt(NORMAL_WINDOW_PAGE_WIDTH, FULL_ROW)
-    const title = host.querySelector<HTMLElement>('[data-testid="home-all-builds"]')!
-    const probe = document.createElement('span')
-    probe.className = 'text-muted-foreground'
-    host.appendChild(probe)
-
-    expect(getComputedStyle(title).color).toBe(getComputedStyle(probe).color)
-    probe.remove()
-    wrapper.unmount()
-  })
-
   it('names the + in a tooltip', async () => {
     const wrapper = await homeAt(NORMAL_WINDOW_PAGE_WIDTH, FULL_ROW)
 
@@ -315,6 +304,16 @@ describe('Home section links brighten on hover without a fill', () => {
       expect(hoverFillClasses(control), 'hover fill classes').toEqual([])
       expect(control.classList.contains('hover:bg-transparent')).toBe(true)
       expect(browserPage.getByRole('button', { name, exact: true }).element()).toBe(control)
+      wrapper.unmount()
+    }
+  )
+
+  it.each(QUIET_CONTROLS)(
+    '%s rests in the same gray as a plain section title',
+    async (_control, testId) => {
+      const wrapper = await homeAt(NORMAL_WINDOW_PAGE_WIDTH, FULL_ROW)
+
+      expect(getComputedStyle(quietControl(testId)).color).toBe(colorOf(SECTION_TITLE_CLASS))
       wrapper.unmount()
     }
   )

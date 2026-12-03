@@ -1607,11 +1607,7 @@ describe('ComfyUISettingsContent', () => {
         'delete'
       ])
       const off = actions.filter((action) => action.enabled === false).map(({ id }) => id)
-      expect(off, 'actions that change the build files wait while it runs').toEqual([
-        'copy-install',
-        'restore-snapshot',
-        'delete'
-      ])
+      expect(off, 'Duplicate, Restore snapshot and Uninstall stop the build first').toEqual([])
 
       w.unmount()
       target.remove()
