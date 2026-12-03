@@ -743,7 +743,7 @@ onMounted(async () => {
                 <li
                   v-for="row in shownRows"
                   :key="row.key"
-                  class="flex h-8 items-center gap-2 text-ui"
+                  class="flex h-8 items-center gap-2 text-sm"
                   :data-testid="
                     row.kind === 'input' ? `workflow-needs-input-${row.filename}` : undefined
                   "
@@ -779,7 +779,7 @@ onMounted(async () => {
                 <li v-if="filesCut" class="flex h-8 items-center">
                   <button
                     type="button"
-                    class="-ml-1.5 flex h-7 items-center rounded-md border-0 bg-transparent px-1.5 text-left text-ui text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                    class="-ml-1.5 flex h-7 items-center rounded-md border-0 bg-transparent px-1.5 text-left text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                     data-testid="workflow-needs-show-all"
                     @click="showAllFilesInList"
                   >
