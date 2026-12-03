@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue'
 import { ArrowUpRight, Workflow } from 'lucide-vue-next'
+import PremiumCrown from '../PremiumCrown.vue'
 
 /**
  * One app in the Apps gallery's Rhythm layout (Firefly's Quick actions):
@@ -18,7 +19,9 @@ const {
   video,
   big = false,
   wide = false,
-  download
+  download,
+  premium = false,
+  meta
 } = defineProps<{
   name: string
   blurb: string
@@ -29,6 +32,8 @@ const {
   big?: boolean
   wide?: boolean
   download?: string
+  premium?: boolean
+  meta?: string
 }>()
 
 const RETRY_MS = 1500
@@ -79,9 +84,11 @@ function play(e: MouseEvent, on: boolean): void {
     <span class="mar-rt-go" aria-hidden="true"
       ><ArrowUpRight :size="16" :stroke-width="2.25"
     /></span>
-    <span class="mar-rt-text" :class="download && 'has-size'">
+    <span v-if="premium" class="mar-rt-crown"><PremiumCrown /></span>
+    <span class="mar-rt-text" :class="[download && 'has-size', meta && 'has-meta']">
       <span class="mar-rt-name">{{ name }}</span>
-      <span class="mar-rt-blurb">{{ blurb }}</span>
+      <span v-if="meta" class="mar-rt-meta" data-card-meta>{{ meta }}</span>
+      <span v-else class="mar-rt-blurb">{{ blurb }}</span>
     </span>
     <span
       v-if="download"
@@ -246,8 +253,32 @@ function play(e: MouseEvent, on: boolean): void {
   opacity: 0;
   transform: translateY(6px);
 }
-.mar-rt:is(:hover, :focus-visible) .mar-rt-name {
+.mar-rt:is(:hover, :focus-visible) .mar-rt-text:not(.has-meta) .mar-rt-name {
   transform: translateY(-17px);
+}
+.mar-rt-text.has-meta {
+  gap: 2px;
+}
+.mar-rt-text.has-meta .mar-rt-name {
+  grid-area: auto;
+}
+.mar-rt-meta {
+  overflow: hidden;
+  color: rgb(255 255 255 / 0.72);
+  font-size: 11.5px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mar-rt.is-big .mar-rt-meta {
+  font-size: 12px;
+}
+.mar-rt-crown {
+  display: flex;
+  position: absolute;
+  z-index: 1;
+  top: 12px;
+  left: 12px;
 }
 .mar-rt:is(:hover, :focus-visible) .mar-rt-blurb {
   opacity: 1;
