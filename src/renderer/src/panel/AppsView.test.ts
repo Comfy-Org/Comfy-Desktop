@@ -1360,7 +1360,7 @@ describe('Explore Workflows', () => {
     wrapper.unmount()
   })
 
-  it('keeps the line under a card’s title readable over a white picture, on the card’s dark fade', async () => {
+  it('keeps the line above a card’s title readable over a white picture, on the card’s dark fade', async () => {
     listCatalogWorkflows.mockResolvedValue([
       { ...UPSCALE_WORKFLOW, thumbnailUrl: picture('white') }
     ])
@@ -1383,7 +1383,18 @@ describe('Explore Workflows', () => {
     wrapper.unmount()
   })
 
-  it('keeps the line under the title while the mouse is over a card, with no description', async () => {
+  it('puts the kind and model line above the card’s title', async () => {
+    listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW])
+    const wrapper = await mountWorkflows()
+    const card = wrapper.get('[data-testid="workflow-card-upscale-workflow"]')
+    const line = card.get('[data-testid="workflow-tile-pills"]').element.getBoundingClientRect()
+    const title = card.get('[data-testid="workflow-tile-title"]').element.getBoundingClientRect()
+
+    expect(line.bottom).toBeLessThanOrEqual(title.top)
+    wrapper.unmount()
+  })
+
+  it('keeps the line above the title while the mouse is over a card, with no description', async () => {
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW])
     const wrapper = await mountWorkflows()
     const card = wrapper.get('[data-testid="workflow-card-upscale-workflow"]')
