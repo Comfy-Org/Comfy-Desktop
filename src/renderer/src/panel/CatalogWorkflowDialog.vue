@@ -701,7 +701,7 @@ onMounted(async () => {
                     <CircleCheck
                       v-if="needsState === 'installed'"
                       :size="15"
-                      class="text-[rgb(89_211_140)]"
+                      class="text-success"
                       aria-hidden="true"
                     />
                     <Download
