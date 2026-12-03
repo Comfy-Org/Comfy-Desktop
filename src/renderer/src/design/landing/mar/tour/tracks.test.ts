@@ -155,9 +155,9 @@ describe('Flows tracks', () => {
       'Network & account',
       'Downloads & disk',
       'Template details states',
-      'My builds',
-      'My workflows',
-      'My assets',
+      'Builds',
+      'Workflows',
+      'Assets',
       'Search'
     ])
     for (const s of edge.steps)

@@ -25,10 +25,13 @@ import { ComfyAssets } from '../../mar/icons/comfyIcons'
 import {
   buildsInFoot,
   catalogName,
+  ownAssetsName,
+  ownBuildsName,
   ownWorkflowsName,
   myLabels,
   yourWorkSidebar
 } from '../../mar/shell/sidebarSections'
+import { OWN_ASSETS_NAME } from '../../mar/shell/catalogNames'
 import { HUB_PAGES, tplNavSeparate } from '../../mar/shell/tplNav'
 import Button from '../../ui/Button.vue'
 import Tooltip from '../../ui/Tooltip.vue'
@@ -132,7 +135,7 @@ const NAV = computed<Record<Mode, Item[]>>(() => ({
             : []),
           {
             page: 'assets' as Page,
-            label: can.value.library && myLabels.value && !flatM3.value ? 'My assets' : 'Assets',
+            label: flatM3.value ? OWN_ASSETS_NAME : ownAssetsName.value,
             icon: ComfyAssets,
             ...(hidesRecents.value && !flatM3.value ? { section: librarySection.value } : {})
           },
@@ -144,7 +147,7 @@ const NAV = computed<Record<Mode, Item[]>>(() => ({
             ? [
                 {
                   page: 'environments' as Page,
-                  label: can.value.library && myLabels.value ? 'My builds' : 'Builds',
+                  label: ownBuildsName.value,
                   icon: Server,
                   prefix: 'environment:'
                 }

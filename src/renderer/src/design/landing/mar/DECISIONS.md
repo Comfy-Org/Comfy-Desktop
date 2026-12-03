@@ -290,6 +290,19 @@ person's own workflows show as **Workflows** under My work. Pablo and
 Alexis approved it in #epd-desktop. The prototype and the design system
 read the name from `catalogName` (`shell/sidebarSections.ts`).
 
+### Decided: page titles and empty states (Dec 3, 2026)
+
+Page titles match the sidebar. With the My work sidebar the pages are
+**Assets**, **Builds** and, in M4, **Workflows**, and so are the back
+links, search groups, link tips and Inspect parts. Only the Library
+sidebar (an Inspect alternative) keeps "My assets", "My builds" and "My
+workflows". The names come from `ownAssetsName`, `ownBuildsName` and
+`ownWorkflowsName` (`shell/sidebarSections.ts`).
+
+Every empty state is production's simple one (`EmptyState`): an icon on
+a small round badge, a title, one line, and the action when there is
+one. The fan of three pictures is gone. Mar approved both.
+
 ### Type scale (open, Dec 3, 2026)
 
 Pablo's audit: Desktop has about 500 hard-coded sizes (`text-[13px]` 208
@@ -308,10 +321,9 @@ https://comfy-organization.slack.com/archives/C09A24D4692/p1796261120949479
 
 ### Open
 
-| Question                                                                            | Where it stands                                         |
-| ----------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| Page titles "My builds" and "My assets" under a sidebar that says Builds and Assets | Open, asked of Mar.                                     |
-| Recently used on Home, Recents in Create, the person's own Workflows                | M4 only, still open.                                    |
-| Home tab: production writes "Home", the prototype draws an icon                     | Noted; the prototype is not changed.                    |
-| Type scale: the design system's scale, no 13px                                      | Proposed, pending confirmation (Type scale, above).     |
-| Key hints (`kbd`)                                                                   | About ten local styles; not one design-system part yet. |
+| Question                                                             | Where it stands                                         |
+| -------------------------------------------------------------------- | ------------------------------------------------------- |
+| Recently used on Home, Recents in Create, the person's own Workflows | M4 only, still open.                                    |
+| Home tab: production writes "Home", the prototype draws an icon      | Noted; the prototype is not changed.                    |
+| Type scale: the design system's scale, no 13px                       | Proposed, pending confirmation (Type scale, above).     |
+| Key hints (`kbd`)                                                    | About ten local styles; not one design-system part yet. |

@@ -69,9 +69,6 @@ const state = computed(() =>
       ? 'live'
       : 'empty'
 )
-
-// Three text-free pieces for the empty fan.
-const FAN = ['image_z_image_turbo', 'video_ltx2_5_i2v', 'image_qwen_image_edit_2511'].map(thumb)
 </script>
 
 <template>
@@ -82,7 +79,6 @@ const FAN = ['image_z_image_turbo', 'video_ltx2_5_i2v', 'image_qwen_image_edit_2
       icon: Star,
       title: 'Star things to keep them here',
       text: 'Star a template, an app or an asset and it shows up here and in your sidebar, one click away.',
-      pics: FAN,
       action: 'Browse Explore'
     }"
     error-title="Can't load your favorites"

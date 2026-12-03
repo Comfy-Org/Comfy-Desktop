@@ -170,7 +170,6 @@ export const PARTS: readonly InspectPart[] = [
   {
     id: 'assets-page',
     label: 'Assets page',
-    libraryLabel: 'My assets page',
     target: inspectTarget('assets'),
     state: ['pageState'],
     cases: edge('e17')
@@ -178,14 +177,12 @@ export const PARTS: readonly InspectPart[] = [
   {
     id: 'assets-toolbar',
     label: 'Assets toolbar',
-    libraryLabel: 'My assets toolbar',
     target: '.mar-asset-tools',
     design: ['folderPicker', 'assetsEverywhere', 'assetFolders', 'assetFolderLayout']
   },
   {
     id: 'assets-grid',
     label: 'Assets grid',
-    libraryLabel: 'My assets grid',
     target: '.mar-asset-wall',
     design: ['rating', 'assetFolders', 'folderDepth', 'assetFolderLayout'],
     cases: edge('e17')
@@ -199,7 +196,6 @@ export const PARTS: readonly InspectPart[] = [
   {
     id: 'builds-page',
     label: 'Builds page',
-    libraryLabel: 'My builds page',
     target: inspectTarget('builds'),
     design: ['buildCard', 'syncPrevious', 'cover'],
     state: ['pageState', 'buildStart'],

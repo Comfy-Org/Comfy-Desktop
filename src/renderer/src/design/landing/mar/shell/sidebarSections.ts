@@ -3,7 +3,11 @@ import { can } from '../../milestones'
 import {
   CATALOG_NAME,
   LEGACY_CATALOG_NAME,
+  MY_ASSETS_NAME,
+  MY_BUILDS_NAME,
   MY_WORKFLOWS_NAME,
+  OWN_ASSETS_NAME,
+  OWN_BUILDS_NAME,
   OWN_WORKFLOWS_NAME
 } from './catalogNames'
 
@@ -27,6 +31,9 @@ export const catalogName = computed(() =>
   can.value.library || templatesOnTop.value ? CATALOG_NAME : LEGACY_CATALOG_NAME
 )
 export const catalogNoun = computed(() => catalogName.value.toLowerCase())
+const myNames = computed(() => can.value.library && myLabels.value)
 export const ownWorkflowsName = computed(() =>
-  can.value.library && myLabels.value ? MY_WORKFLOWS_NAME : OWN_WORKFLOWS_NAME
+  myNames.value ? MY_WORKFLOWS_NAME : OWN_WORKFLOWS_NAME
 )
+export const ownAssetsName = computed(() => (myNames.value ? MY_ASSETS_NAME : OWN_ASSETS_NAME))
+export const ownBuildsName = computed(() => (myNames.value ? MY_BUILDS_NAME : OWN_BUILDS_NAME))

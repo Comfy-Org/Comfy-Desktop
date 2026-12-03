@@ -959,8 +959,6 @@ function back(): void {
             Nothing matches “{{ histQuery }}”.
           </p>
         </div>
-        <!-- Nothing made yet: the empty state every page uses, its fan
-             of three from this app's own examples. -->
         <MarEmpty
           v-else-if="onHistoryGrid"
           class="mar-app-editor-none"
@@ -968,7 +966,6 @@ function back(): void {
           title="Nothing made here yet"
           text="Start from one in Inspiration, or fill in the panel and Run."
           action="Browse Inspiration"
-          :pics="examples.slice(0, 3).map((x) => x.after)"
           @action="stageView = 'gallery'"
         />
         <div v-show="showCanvas" class="mar-app-editor-canvas">

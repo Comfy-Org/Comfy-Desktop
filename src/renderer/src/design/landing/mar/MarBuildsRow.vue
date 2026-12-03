@@ -7,6 +7,7 @@ import LocationIcon from '../ui/LocationIcon.vue'
 import { envStatus } from '../parts/env/env'
 import { go, hostActions, instances, recentInstances } from '../useProto'
 import { can } from '../milestones'
+import { ownBuildsName } from './shell/sidebarSections'
 import HomeInstall from './setup/HomeInstall.vue'
 import { cardInBuilds, flow, installPending } from './setup/setupFlow'
 import BuildTile from './build/BuildTile.vue'
@@ -121,7 +122,7 @@ const count = computed(() => Math.min(ROW_SLOTS, filled.value + (newTile.value ?
   <section class="mbr-row mt-10" data-home-tour="home-builds">
     <HomeSectionHeader
       title="Builds"
-      :link-tip="can.library ? 'My builds' : 'All builds'"
+      :link-tip="ownBuildsName"
       add-label="New build"
       add-anchor="new-build"
       :add="addButton"

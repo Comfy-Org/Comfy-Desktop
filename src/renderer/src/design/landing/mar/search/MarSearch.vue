@@ -33,7 +33,7 @@ import {
 } from '../../useProto'
 import { look } from '../../look'
 import { can, hidesRecents } from '../../milestones'
-import { catalogName, ownWorkflowsName } from '../shell/sidebarSections'
+import { catalogName, ownAssetsName, ownWorkflowsName } from '../shell/sidebarSections'
 import { newProject, projects } from '../pages/projectsStore'
 import { retry, shownState } from '../pages/pageState'
 import MarEmpty from '../pages/MarEmpty.vue'
@@ -84,7 +84,7 @@ interface Group {
 const libraryScopeLabels = (): Partial<Record<Scope, string>> => ({
   templates: catalogName.value,
   workflows: ownWorkflowsName.value,
-  assets: 'My assets'
+  assets: ownAssetsName.value
 })
 const BASE_SCOPES: { value: Scope; label: string }[] = [
   { value: 'all', label: 'All' },

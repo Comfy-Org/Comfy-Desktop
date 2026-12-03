@@ -105,6 +105,7 @@ import { ratingStyle } from '../assets/ratingStyle'
 import CardStarRating from '../assets/CardStarRating.vue'
 // Favorites in Assets (the star and its sidebar row) arrive with Milestone 3.
 import { can } from '../../milestones'
+import { ownAssetsName } from '../shell/sidebarSections'
 import { BROKEN_PREVIEWS, edgeCase } from '../edge/edgeStore'
 import { GROUPS, groupAssets } from '../assets/assetGroups'
 import { assetView } from '../assets/assetView'
@@ -139,7 +140,6 @@ import {
   suggestedBuild
 } from '../assets/assetBuilds'
 import MarPage from './MarPage.vue'
-import { EMPTY_PICS } from './emptyArt'
 import MarEmpty from './MarEmpty.vue'
 import MarItem from './MarItem.vue'
 import MarSeg from './MarSeg.vue'
@@ -548,7 +548,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
 /** The title reads the view in ComfyUI's tab: the folder, label, Favorites
  *  or tags picked in its sidebar, else where files came from, else All. */
 const title = computed(() => {
-  if (!inGraph) return can.value.library ? 'My assets' : 'Assets'
+  if (!inGraph) return ownAssetsName.value
   if (folder.value) return folderName(folder.value) ?? 'Assets'
   if (label.value) return labelName(label.value) ?? 'Assets'
   if (favOnly.value) return 'Favorites'
@@ -1458,7 +1458,6 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
       text: fixedProject
         ? 'What this project’s workflows make lands here. Run one, or upload references to work from.'
         : 'Every image, video and sound your runs make lands here, with the workflow that made it. Run a template to see your first one.',
-      pics: EMPTY_PICS.assets,
       action: fixedProject ? 'Upload files' : 'Run a template',
       second: fixedProject ? undefined : 'Upload files'
     }"

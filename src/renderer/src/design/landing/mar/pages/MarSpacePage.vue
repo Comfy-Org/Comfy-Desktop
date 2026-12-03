@@ -27,7 +27,6 @@ import { shownState } from './pageState'
 import { go, toast } from '../../useProto'
 import MarPage from './MarPage.vue'
 import MarEmpty from './MarEmpty.vue'
-import { EMPTY_PICS } from './emptyArt'
 import MemberAvatar from '../../parts/MemberAvatar.vue'
 import MarEntityHeader from './MarEntityHeader.vue'
 import MarAddress from './MarAddress.vue'
@@ -259,7 +258,6 @@ const lines = computed<MenuLine[]>(() => {
       :icon="Wrench"
       title="No tools in this space yet"
       text="Publish an app or a workflow here and its members can run it, in their brand, without seeing a graph."
-      :pics="EMPTY_PICS.tools"
       action="Add a tool"
       compact
       @action="opened.catalog = true"
@@ -271,7 +269,6 @@ const lines = computed<MenuLine[]>(() => {
       :icon="Users"
       title="Nobody in this space yet"
       text="Invite the client’s team. They sign in at the space’s address and only ever see this space."
-      :pics="EMPTY_PICS.people"
       action="Invite people"
       compact
       @action="invite"
@@ -286,7 +283,6 @@ const lines = computed<MenuLine[]>(() => {
       :icon="Activity"
       title="Nothing has happened here yet"
       text="Runs, invites and requests from members show up here once the space is live and people use it."
-      :pics="EMPTY_PICS.activity"
       :action="space.status === 'draft' ? 'Go live' : 'Invite people'"
       compact
       @action="space.status === 'draft' ? goLive(space.id) : invite()"

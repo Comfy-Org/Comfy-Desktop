@@ -32,6 +32,7 @@ import { hostActions, instances, proto, toast } from '../../useProto'
 import SetupCancelConfirm from '../setup/SetupCancelConfirm.vue'
 import { BUILD_NAME, DETECTED, flow, installingBehind, showInstall } from '../setup/setupFlow'
 import { can } from '../../milestones'
+import { ownBuildsName } from '../shell/sidebarSections'
 import { buildsAsM1 } from '../build/buildsAsM1'
 import { deploymentsOf, versionsOf } from '../../parts/env/env'
 import { TEMPLATES, thumb, type ProtoInstance } from '../../mock'
@@ -600,7 +601,7 @@ const newLabel = computed(() =>
 
 <template>
   <MarPage
-    :title="can.library ? 'My builds' : 'Builds'"
+    :title="ownBuildsName"
     data-inspect="builds"
     :skeleton="view === 'grid' && !rowsOnly ? 'cards' : 'list'"
     :no-results="shown.length === 0 && filtered"

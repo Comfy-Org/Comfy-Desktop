@@ -863,7 +863,6 @@ function upload(files: FileList | null | undefined): void {
               : 'No files yet'
         "
         text="Upload files or generate content to see them here"
-        :pics="PICTURES.slice(0, 3).map((p) => p.src)"
       />
     </div>
     <div v-if="selected.size" class="ap-selbar" role="toolbar" aria-label="Selection">

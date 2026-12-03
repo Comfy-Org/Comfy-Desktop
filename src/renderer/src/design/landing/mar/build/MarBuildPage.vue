@@ -54,6 +54,7 @@ import {
 import { allWorkflows } from '../../gallery'
 import { deployEnv, go, goIn, hostActions, proto, toast, type Page } from '../../useProto'
 import { can } from '../../milestones'
+import { ownBuildsName } from '../shell/sidebarSections'
 import { buildsAsM1 } from './buildsAsM1'
 import { PROJECTS, type ProtoInstance } from '../../mock'
 import MarEntityHeader from '../pages/MarEntityHeader.vue'
@@ -363,7 +364,7 @@ const saveVersion = (): void => toast(`Saved ${env.name} v${versions.value.lengt
 <template>
   <div class="mar-bp mx-auto w-full max-w-440 px-11 pb-24">
     <MarEntityHeader
-      :back="marTabsOn && !mvp ? (can.library ? 'My builds' : 'Builds') : undefined"
+      :back="marTabsOn && !mvp ? ownBuildsName : undefined"
       :title="mvp ? state.name : env.name"
       :status="status.id"
       :status-label="status.label"

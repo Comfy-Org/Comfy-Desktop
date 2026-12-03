@@ -335,7 +335,7 @@ const main: Track = {
     step(
       'assets',
       '11',
-      'My assets',
+      'Assets',
       'Every output of a build, by type, with search.',
       '119:108',
       { same: 'flow5/assets' },
@@ -738,7 +738,7 @@ const flow3: Track = {
         ['[data-testid="downloads-trigger"]', 'The ring shows the downloads finished.']
       ],
       {
-        action: 'Save the result to My assets, or run again.',
+        action: 'Save the result to Assets, or run again.',
         next: [{ label: 'Done: first result on this computer' }]
       }
     ),
@@ -958,7 +958,7 @@ const flow5: Track = {
   kicker: 'Flow 5',
   title: 'Come back',
   purpose:
-    'A returning user continues a workflow, finds a past output in My assets and opens the workflow behind it, or manages builds.',
+    'A returning user continues a workflow, finds a past output in Assets and opens the workflow behind it, or manages builds.',
   figma: '109:2',
   steps: [
     step(
@@ -981,7 +981,7 @@ const flow5: Track = {
     decision(
       'what',
       'Continue, or find an output?',
-      'Continue a workflow, find a past output in My assets, or manage builds.',
+      'Continue a workflow, find a past output in Assets, or manage builds.',
       '109:38',
       'home',
       [
@@ -1032,7 +1032,7 @@ const flow5: Track = {
     step(
       'assets',
       '04',
-      'My assets',
+      'Assets',
       'Every output of a build, by type. Same cards as the app; “No preview” when a file has none.',
       '109:159',
       { q: '&view=assets&m=8.7' },
@@ -1070,8 +1070,8 @@ const flow5: Track = {
     step(
       'builds',
       '06',
-      'My builds',
-      'Library › My builds: every build on this computer and in the cloud, with its state.',
+      'Builds',
+      'My work › Builds: every build on this computer and in the cloud, with its state.',
       '109:243',
       { q: '&view=environments&m=8.7' },
       [
@@ -1149,21 +1149,21 @@ const AREAS: Area[] = [
   },
   {
     id: BUILDS,
-    title: 'My builds',
+    title: 'Builds',
     figma: '112:2',
     intro: 'Installing, starting and running a build: what happens when it can’t.'
   },
   {
     id: MINE,
-    title: 'My workflows',
+    title: OWN_WORKFLOWS_NAME,
     figma: '112:175',
     intro: 'Opening the user’s own workflows when the build or models don’t match.'
   },
   {
     id: ASSETS,
-    title: 'My assets',
+    title: 'Assets',
     figma: '112:288',
-    intro: 'My assets match the app: what shows when there is nothing, an error, or no preview.'
+    intro: 'Assets match the app: what shows when there is nothing, an error, or no preview.'
   },
   { id: SEARCH, title: 'Search', figma: '112:427', intro: 'Search with no good match.' }
 ]

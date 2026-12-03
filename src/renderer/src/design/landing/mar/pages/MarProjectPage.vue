@@ -12,7 +12,6 @@ import MarStatus, { type ItemStatus } from './MarStatus.vue'
 import MarSeg from './MarSeg.vue'
 import MarEntityHeader from './MarEntityHeader.vue'
 import MarEmpty from './MarEmpty.vue'
-import { EMPTY_PICS } from './emptyArt'
 import MarWorkflowsPage from './MarWorkflowsPage.vue'
 import MarAssetsPage from './MarAssetsPage.vue'
 import { projects } from './projectsStore'
@@ -426,7 +425,6 @@ function removePerson(m: string): void {
           :icon="Users"
           title="Work on this with someone"
           text="Invite people by email above. They see this project’s workflows and assets, nothing else."
-          :pics="EMPTY_PICS.people"
           compact
         />
       </div>

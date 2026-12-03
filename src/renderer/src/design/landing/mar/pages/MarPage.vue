@@ -23,8 +23,6 @@ export interface EmptyCopy {
   action: string
   /** A quieter second way in, e.g. "Browse templates". */
   second?: string
-  /** Three pictures of what will live here, fanned above the title. */
-  pics?: string[]
 }
 
 const {
@@ -160,7 +158,6 @@ const rows = computed(() => (skeleton === 'grid' ? 8 : skeleton === 'cards' ? 6 
       :text="empty.text"
       :action="empty.action"
       :second="empty.second"
-      :pics="empty.pics"
       :compact="embedded"
       @action="emit('action')"
       @second="emit('second')"

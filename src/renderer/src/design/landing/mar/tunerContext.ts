@@ -69,7 +69,13 @@ import { comfyTplLook } from './graph/comfyTplLook'
 import { comfyTpl } from './graph/comfyTpl'
 import { comfyTemplates } from './graph/graphOpen'
 import { tplM3Look } from './templateModal/tplM3Look'
-import { catalogName, ownWorkflowsName, sidebarSections } from './shell/sidebarSections'
+import {
+  catalogName,
+  ownAssetsName,
+  ownBuildsName,
+  ownWorkflowsName,
+  sidebarSections
+} from './shell/sidebarSections'
 import { tplNav } from './shell/tplNav'
 import { appAssetDetailOnScreen, assetDetailLook } from './assets/assetDetailLook'
 
@@ -307,9 +313,9 @@ const PAGE_NAMES: Record<string, string> = {
 }
 const libraryPageNames = (): Record<string, string> => ({
   workflows: ownWorkflowsName.value,
-  assets: 'My assets',
-  environments: 'My builds',
-  instances: 'My builds',
+  assets: ownAssetsName.value,
+  environments: ownBuildsName.value,
+  instances: ownBuildsName.value,
   'hub-workflows': catalogName.value,
   'hub-apps': 'Apps'
 })
