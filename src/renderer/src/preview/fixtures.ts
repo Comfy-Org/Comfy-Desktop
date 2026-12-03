@@ -1042,7 +1042,36 @@ export const WORKFLOW_NEEDS: CatalogWorkflowNeeds = {
       sizeBytes: 9_447_702_218
     }
   ],
-  inputs: [{ filename: 'portrait.png', mediaType: 'image', sizeBytes: 1_482_306 }],
+  inputs: [
+    {
+      filename: 'egyptian_queen.png',
+      mediaType: 'image',
+      sizeBytes: 1_482_306,
+      previewUrl:
+        'https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main/input/egyptian_queen.png'
+    },
+    {
+      filename: 'cactus_man.png',
+      mediaType: 'image',
+      sizeBytes: 1_482_306,
+      previewUrl:
+        'https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main/input/cactus_man.png'
+    },
+    {
+      filename: 'street_dance_drive.mp4',
+      mediaType: 'video',
+      sizeBytes: 3_482_306,
+      previewUrl:
+        'https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main/input/street_dance_drive.mp4'
+    },
+    {
+      filename: 'ltx_23_audio.mp3',
+      mediaType: 'audio',
+      sizeBytes: 482_306,
+      previewUrl:
+        'https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main/input/ltx_23_audio.mp3'
+    }
+  ],
   inputs3d: 0,
   missingByBuild: {
     'inst-comfyui': [],
@@ -1053,6 +1082,11 @@ export const WORKFLOW_NEEDS: CatalogWorkflowNeeds = {
   },
   missingInputsByBuild: {
     'inst-comfyui': [],
-    'inst-video-experiments': ['portrait.png']
+    'inst-video-experiments': [
+      'egyptian_queen.png',
+      'cactus_man.png',
+      'street_dance_drive.mp4',
+      'ltx_23_audio.mp3'
+    ]
   }
 }

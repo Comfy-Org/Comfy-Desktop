@@ -187,6 +187,54 @@ const inputChips = computed(() =>
   })
 )
 const shown = computed(() => selected.value ?? choices.value[0] ?? null)
+const MAX_PREVIEW_BYTES = 8 * 1024 * 1024
+const failedPreviews = ref(new Set<string>())
+const inputItems = computed(() => {
+  if (!needs.value?.graph) {
+    return INPUT_KINDS.flatMap(({ mediaType, icon }) =>
+      Array.from({ length: inputCounts.value[mediaType] }, (_, index) => ({
+        key: `${mediaType}-${index}`,
+        mediaType,
+        icon,
+        label: t(`workflowLaunch.needs.input.${mediaType}`, 1),
+        filename: null as string | null,
+        previewUrl: null as string | null,
+        loading: needsLoading.value && mediaType === 'image'
+      }))
+    )
+  }
+  const files = inputs.value.map((input) => {
+    const kind =
+      INPUT_KINDS.find(({ mediaType }) => mediaType === input.mediaType) ?? INPUT_KINDS[0]
+    const previewable =
+      input.mediaType === 'image' &&
+      !!input.previewUrl &&
+      (input.sizeBytes ?? 0) <= MAX_PREVIEW_BYTES &&
+      !failedPreviews.value.has(input.filename)
+    return {
+      key: input.filename,
+      mediaType: input.mediaType,
+      icon: kind.icon,
+      label: t(`workflowLaunch.needs.input.${input.mediaType}`, 1),
+      filename: input.filename as string | null,
+      previewUrl: previewable ? (input.previewUrl ?? null) : null,
+      loading: false
+    }
+  })
+  const models3d = Array.from({ length: needs.value.inputs3d }, (_, index) => ({
+    key: `3d-${index}`,
+    mediaType: '3d' as const,
+    icon: Box,
+    label: t('workflowLaunch.needs.input.3d', 1),
+    filename: null as string | null,
+    previewUrl: null as string | null,
+    loading: false
+  }))
+  return [...files, ...models3d]
+})
+function previewFailed(filename: string | null): void {
+  if (filename) failedPreviews.value = new Set([...failedPreviews.value, filename])
+}
 const missingBytes = computed(() =>
   selected.value ? knownBytes(missingFiles(selected.value)) : null
 )
@@ -1081,15 +1129,113 @@ onMounted(loadBuildDetails)
                 {{ inputsStateLine }}
               </span>
             </div>
-            <ul class="m-0 mt-2.5 flex list-none flex-wrap gap-2 p-0">
-              <li v-for="chip in inputChips" :key="chip.mediaType" class="flex">
-                <Tag :label="chip.label" :data-testid="`workflow-input-${chip.mediaType}`">
-                  <template #icon>
-                    <component :is="chip.icon" :size="14" aria-hidden="true" />
-                  </template>
-                </Tag>
-              </li>
-            </ul>
+            <div data-sketch="A">
+              <ul class="m-0 mt-2.5 flex list-none flex-wrap gap-2 p-0">
+                <li
+                  v-for="item in inputItems"
+                  :key="item.key"
+                  class="relative size-18 overflow-hidden rounded-lg bg-muted"
+                  :title="item.filename ?? undefined"
+                >
+                  <Skeleton v-if="item.loading" class="size-full rounded-lg" />
+                  <img
+                    v-else-if="item.previewUrl"
+                    :src="item.previewUrl"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    class="size-full object-cover"
+                    @error="previewFailed(item.filename)"
+                  />
+                  <div
+                    v-else
+                    class="flex size-full flex-col items-center justify-center gap-1 text-xs text-muted-foreground"
+                  >
+                    <component :is="item.icon" :size="18" aria-hidden="true" />
+                    {{ item.label }}
+                  </div>
+                  <Tag
+                    v-if="item.previewUrl"
+                    shape="overlay"
+                    :label="item.label"
+                    class="absolute bottom-1 left-1 h-5 px-1.5"
+                  >
+                    <template #icon>
+                      <component :is="item.icon" :size="12" aria-hidden="true" />
+                    </template>
+                  </Tag>
+                </li>
+              </ul>
+            </div>
+            <div data-sketch="B">
+              <ul class="m-0 mt-2.5 flex list-none flex-wrap gap-2 p-0">
+                <li v-for="item in inputItems" :key="item.key" class="flex">
+                  <Tag :label="item.label" class="h-8 pl-1">
+                    <template #icon>
+                      <Skeleton v-if="item.loading" class="size-6 rounded-sm" />
+                      <img
+                        v-else-if="item.previewUrl"
+                        :src="item.previewUrl"
+                        alt=""
+                        class="size-6 rounded-sm object-cover"
+                      />
+                      <span v-else class="grid size-6 place-items-center">
+                        <component :is="item.icon" :size="14" aria-hidden="true" />
+                      </span>
+                    </template>
+                  </Tag>
+                </li>
+              </ul>
+            </div>
+            <div data-sketch="C">
+              <ul class="m-0 mt-2.5 flex list-none flex-wrap gap-2 p-0">
+                <li v-for="item in inputItems" :key="item.key" class="flex w-18 flex-col gap-1.5">
+                  <div class="size-18 overflow-hidden rounded-lg bg-muted">
+                    <Skeleton v-if="item.loading" class="size-full rounded-lg" />
+                    <img
+                      v-else-if="item.previewUrl"
+                      :src="item.previewUrl"
+                      alt=""
+                      class="size-full object-cover"
+                    />
+                    <div v-else class="grid size-full place-items-center text-muted-foreground">
+                      <component :is="item.icon" :size="20" aria-hidden="true" />
+                    </div>
+                  </div>
+                  <span class="flex items-center gap-1 text-xs text-muted-foreground">
+                    <component :is="item.icon" :size="12" aria-hidden="true" />
+                    {{ item.label }}
+                  </span>
+                </li>
+              </ul>
+            </div>
+            <div data-sketch="D">
+              <ul class="m-0 mt-1.5 list-none p-0">
+                <li
+                  v-for="item in inputItems"
+                  :key="item.key"
+                  class="flex h-10 items-center gap-3 text-sm"
+                >
+                  <span class="size-8 shrink-0 overflow-hidden rounded-md bg-muted">
+                    <Skeleton v-if="item.loading" class="size-full rounded-md" />
+                    <img
+                      v-else-if="item.previewUrl"
+                      :src="item.previewUrl"
+                      alt=""
+                      class="size-full object-cover"
+                    />
+                    <span v-else class="grid size-full place-items-center text-muted-foreground">
+                      <component :is="item.icon" :size="14" aria-hidden="true" />
+                    </span>
+                  </span>
+                  <span class="min-w-0 flex-1 truncate">{{ item.filename ?? item.label }}</span>
+                  <span class="flex items-center gap-1 text-xs text-muted-foreground">
+                    <component :is="item.icon" :size="12" aria-hidden="true" />
+                    {{ item.label }}
+                  </span>
+                </li>
+              </ul>
+            </div>
           </section>
 
           <section class="px-5 pt-3 pb-4">
