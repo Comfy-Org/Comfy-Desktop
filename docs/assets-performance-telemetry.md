@@ -86,14 +86,15 @@ of Core's) gains a convention example when Core next changes its copy.
 
 `seeder.scan_started`, `seeder.scan_completed`, `seeder.scan_cancelled` and `seeder.marked_missing`
 come from 2.5% of installations (`src/main/lib/telemetryVolumePolicy.ts`). An installation is in or
-out of the sample for good, and for all four events together. Percentiles, per-scan values and
-ratios among these four events stay correct. Each kept event carries `telemetry_sample_rate`;
-divide counts of events or installations by it.
+out of the sample for good, and for all four events together, so the sample has no bias towards busy
+installations. Each kept event carries `telemetry_sample_rate`; divide counts of events or
+installations by it. Percentiles, ratios and scaled counts from these events are estimates from the
+sampled installations, with sampling error, and are not exact values for all installations.
 
 Seeder failures and every other assets event are not sampled. A ratio that mixes the two, such as
 failures per scan, is wrong on raw counts: weight each sampled event by
 `1 / telemetry_sample_rate` and each unsampled event by 1, or count failures only from
-installations that send `telemetry_sample_rate`.
+installations that also appear in the sampled seeder events.
 
 ## PostHog queries
 
