@@ -13,6 +13,7 @@ import {
   parseCustomNodeGitUrl,
   type CustomNodeChoice
 } from '../../../shared/customNodeChoices'
+import { SECTION_TITLE_CLASS } from '../lib/sectionTitle'
 
 const props = defineProps<{ modelValue: CustomNodeChoice[] }>()
 
@@ -86,7 +87,7 @@ function onLinkInput(value: string): void {
     >
       <h3
         id="install-custom-nodes-popular"
-        class="m-0 mb-3 text-xs/[15px] font-normal text-text-muted"
+        :class="['m-0 mb-3', SECTION_TITLE_CLASS]"
         data-testid="install-custom-nodes-popular"
       >
         {{ t('newInstall.customNodes.popular') }}
@@ -116,14 +117,17 @@ function onLinkInput(value: string): void {
         </li>
       </ul>
 
-      <h3
-        id="install-custom-nodes-from-github"
-        class="m-0 mt-6 mb-3 text-xs/[15px] font-normal text-text-muted"
-        data-testid="install-custom-nodes-from-github"
+      <div
+        class="mt-6 flex flex-col gap-3 rounded-[10px] bg-white/4 p-4"
+        data-testid="install-custom-node-links"
       >
-        {{ t('newInstall.customNodes.fromGithub') }}
-      </h3>
-      <div class="flex flex-col gap-2" data-testid="install-custom-node-links">
+        <h3
+          id="install-custom-nodes-from-github"
+          :class="['m-0', SECTION_TITLE_CLASS]"
+          data-testid="install-custom-nodes-from-github"
+        >
+          {{ t('newInstall.customNodes.fromGithub') }}
+        </h3>
         <form class="flex flex-col" @submit.prevent="addLink">
           <label for="install-custom-node-link" class="sr-only">{{
             t('newInstall.customNodes.linkLabel')
@@ -168,13 +172,13 @@ function onLinkInput(value: string): void {
         </form>
         <ul
           v-if="linkChoices.length > 0"
-          class="m-0 flex list-none flex-col overflow-hidden rounded-[10px] bg-white/4 p-0"
+          class="m-0 mt-1 flex list-none flex-col gap-3 p-0"
           aria-labelledby="install-custom-nodes-from-github"
         >
           <li
             v-for="choice in linkChoices"
             :key="choice.url"
-            class="flex items-center gap-2.5 border-0 px-3 py-2.5 text-[13px]/4"
+            class="flex items-center gap-2.5 text-[13px]/4"
             data-testid="install-custom-node-linked"
           >
             <span
