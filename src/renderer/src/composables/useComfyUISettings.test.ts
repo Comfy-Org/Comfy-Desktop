@@ -1011,6 +1011,21 @@ describe('useComfyUISettings.updateField — optimistic write + restart-required
     afterRestart.scope.stop()
   })
 
+  it('drops Restart to apply when the build stopped while the page was closed', async () => {
+    const store = useSessionStore()
+    store.beginSession('a')
+    markRunning('a')
+    const first = await mountWithField('a', 'window')
+    await first.composable.updateField(makeRestartField('launchMode', 'window'), 'console')
+    expect(first.composable.pendingRestartFieldIds.value.has('launchMode')).toBe(true)
+    first.scope.stop()
+
+    store.runningInstances.delete('a')
+    const stopped = await mountWithField('a', 'console')
+    expect(stopped.composable.pendingRestartFieldIds.value.size).toBe(0)
+    stopped.scope.stop()
+  })
+
   it('keeps Restart to apply for a save that finishes after the build began launching', async () => {
     const store = useSessionStore()
     store.beginSession('a')

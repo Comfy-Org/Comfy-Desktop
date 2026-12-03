@@ -131,7 +131,10 @@ export function useComfyUISettings(opts: UseComfyUISettingsOpts): UseComfyUISett
 
   function restartBaselinesOf(installId: string): Map<string, unknown> | undefined {
     const pending = pendingRestarts.value.get(installId)
-    return pending && pending.session === sessionOf(installId) ? pending.baselines : undefined
+    const buildIsUp = sessionStore.isRunning(installId) || sessionStore.isLaunching(installId)
+    return buildIsUp && pending && pending.session === sessionOf(installId)
+      ? pending.baselines
+      : undefined
   }
 
   function storeRestartBaselines(installId: string, baselines: Map<string, unknown>): void {
