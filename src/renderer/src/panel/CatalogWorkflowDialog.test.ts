@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { userEvent } from 'vitest/browser'
 import type { ElectronApi } from '../../../types/ipc'
 import { useAuthStore } from '../stores/authStore'
 import { useSessionStore } from '../stores/sessionStore'
@@ -173,9 +174,8 @@ describe('opening a catalog workflow', () => {
     )
     expect(dialog.get('[data-testid="workflow-needs-summary"]').text()).toBe('2 models · 34.0 GB')
     expect(dialog.get('[data-testid="workflow-needs-state"]').text()).toBe('Installed')
-    expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain(
-      'Open in Video Lab'
-    )
+    expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).not.toContain('Video Lab')
+    expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain('Open')
 
     await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
     await flushPromises()
@@ -267,11 +267,9 @@ describe('opening a catalog workflow', () => {
       '2 models · 2 input files · 34.0 GB'
     )
     expect(dialog.get('[data-testid="workflow-needs-state"]').text()).toBe('Needs download')
-    expect(dialog.get('[data-testid="catalog-workflow-note"]').text()).toBe(
-      'Downloads 2 MB and opens it in Video Lab. Models can finish after it opens.'
-    )
+    expect(dialog.find('[data-testid="catalog-workflow-note"]').exists()).toBe(false)
     expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain(
-      'Download and launch'
+      'Download and open'
     )
 
     await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
@@ -290,6 +288,59 @@ describe('opening a catalog workflow', () => {
     finish({ opened: true })
     await flushPromises()
     expect(dialog.emitted('close')).toEqual([[]])
+  })
+
+  it('opens a build that lacks files without downloading them, from the button above Download and open', async () => {
+    let finish: (value: { opened: boolean }) => void = () => {}
+    launchCatalogWorkflow.mockImplementation(() => new Promise((resolve) => (finish = resolve)))
+    const dialog = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+
+    const skip = dialog.get('[data-testid="catalog-workflow-open-without-files"]')
+    expect(skip.text()).toBe('Open without downloading')
+    await skip.trigger('click')
+    await flushPromises()
+
+    expect(launchCatalogWorkflow).toHaveBeenCalledWith(
+      'ltx',
+      { where: 'local', build: 'sandbox' },
+      'selected-workspace',
+      { downloadMissing: false }
+    )
+    expect(skip.text()).toBe('Opening…')
+    const action = dialog.get('[data-testid="catalog-workflow-action"]')
+    expect(action.text()).toContain('Download and open')
+    expect(action.attributes('disabled')).toBeDefined()
+
+    finish({ opened: true })
+    await flushPromises()
+    expect(dialog.emitted('close')).toEqual([[]])
+  })
+
+  it('says on hover that a workflow opened without its files cannot run, and how much the other button downloads and where', async () => {
+    const dialog = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+    const tooltip = () => document.querySelector('.tooltip-bubble')?.textContent ?? ''
+
+    await userEvent.hover(dialog.get('[data-testid="catalog-workflow-open-without-files"]').element)
+    await expect
+      .poll(tooltip)
+      .toContain("It won't run without its files. To run it, use Download and open.")
+
+    await userEvent.hover(dialog.get('[data-testid="catalog-workflow-action"]').element)
+    await expect.poll(tooltip).toContain('Opens in Flux Sandbox and downloads 34.0\u00a0GB.')
+    dialog.unmount()
+  })
+
+  it('offers opening without downloading only when the chosen build lacks files', async () => {
+    const dialog = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
+    const skip = '[data-testid="catalog-workflow-open-without-files"]'
+
+    expect(dialog.find(skip).exists()).toBe(false)
+    await pickTarget(dialog, 'local:sandbox')
+    expect(dialog.find(skip).exists()).toBe(true)
+    await pickTarget(dialog, 'cloud')
+    expect(dialog.find(skip).exists()).toBe(false)
   })
 
   it('stays open with the reason when the models cannot start downloading', async () => {
@@ -468,7 +519,7 @@ describe('a workflow that only runs on Comfy Cloud', () => {
     await flushPromises()
 
     const action = dialog.get('[data-testid="catalog-workflow-action"]')
-    expect(action.text()).toContain('Run on Comfy Cloud')
+    expect(action.text()).toContain('Open in Comfy Cloud')
     await action.trigger('click')
     await flushPromises()
     expect(launchCatalogWorkflow).toHaveBeenCalledWith(

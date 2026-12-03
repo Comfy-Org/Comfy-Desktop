@@ -91,6 +91,23 @@
       "modelRefused": "Comfy Desktop only downloads safetensors models from Hugging Face.",
       "openNotWorkflow": "This is not a workflow Comfy Desktop can open.",
       "openUnknownPlace": "Open it on Comfy Cloud or on this computer.",
+      "updateRefused": "Reopen the app in Comfy Desktop to request an update.",
+      "updateInvalid": "Choose a local build and a valid ComfyUI version.",
+      "updateConfirm": "Update {name}?",
+      "updateDetail": "Desktop will install the update from this build’s configured source.",
+      "updateRequiresStop": "Wait for jobs on {name} to finish, stop the build in Manage, then retry the update here.",
+      "updateRestart": "Update and restart",
+      "updateRestartDetail": "After the update, Desktop will restart the build you stopped.",
+      "updateOfferChanged": "The available update changed. Select Update again to review it.",
+      "updatePerformance": "A performance test is using this build. Try updating after it stops.",
+      "updateSessionChanged": "The build started or stopped while Desktop was checking it. Try the update again.",
+      "updateStillRunning": "ComfyUI is still running from this build. Wait for it to finish shutting down, then retry the update. If it stays running, restart your computer.",
+      "updateBusy": "Another operation is in progress for this build. Try again when it finishes.",
+      "updateUnavailable": "No update is available for this build on its current channel.",
+      "updateUnsupported": "Open this build’s settings in Comfy Desktop to manage its version.",
+      "updateFailed": "Comfy Desktop could not update this build. See the build logs for details.",
+      "updateRestartFailed": "This build was updated, but Desktop could not restart it. Open Manage to check the build logs and start it again.",
+      "updateBelowMinimum": "This build still needs ComfyUI {version} or newer. Check the available channels in its build settings.",
       "openUnknownBuild": "That ComfyUI build is not on this computer.",
       "buildInOtherWorkspace": "This build is in another workspace. Switch workspaces in the sidebar to use it.",
       "openCarriesKeys": "Comfy Desktop does not open a workflow that carries a Comfy key.",
@@ -364,22 +381,25 @@
     },
     "action": {
       "logIn": "Log in to Comfy Cloud",
-      "runOnCloud": "Run on Comfy Cloud",
-      "downloadAndLaunch": "Download and launch",
-      "openIn": "Open in {name}",
-      "launch": "Launch {name}"
+      "openInCloud": "Open in Comfy Cloud",
+      "downloadAndOpen": "Download and open",
+      "openWithoutFiles": "Open without downloading",
+      "open": "Open"
     },
     "confirmDownload": {
       "titleModels": "Download {count} model? | Download {count} models?",
       "title": "Download {size}?",
-      "body": "{name} needs {count} model it doesn't have yet. It downloads once, then {name} launches. | {name} needs {count} models it doesn't have yet. They download once, then {name} launches.",
-      "confirm": "Download and launch"
+      "body": "{name} needs {count} model it doesn't have yet. It downloads once, and the workflow opens in {name}. | {name} needs {count} models it doesn't have yet. They download once, and the workflow opens in {name}.",
+      "confirm": "Download and open"
     },
     "note": {
       "freeCredits": "New accounts get free credits.",
-      "offline": "Comfy Cloud needs a connection.",
-      "downloadFiles": "Downloads {count} file and opens it in {name}. Models can finish after it opens. | Downloads {count} files and opens it in {name}. Models can finish after it opens.",
-      "downloadBytes": "Downloads {size} and opens it in {name}. Models can finish after it opens."
+      "offline": "Comfy Cloud needs a connection."
+    },
+    "tooltip": {
+      "openWithoutFiles": "It won't run without its files. To run it, use Download and open.",
+      "downloadBytes": "Opens in {name} and downloads {size}.",
+      "downloadFiles": "Opens in {name} and downloads {count} file. | Opens in {name} and downloads {count} files."
     },
     "detail": {
       "author": "Author",
@@ -432,6 +452,8 @@
     "openApp": "Open {title}",
     "retry": "Try again",
     "buildInstalling": "Installing ComfyUI",
+    "buildGettingVersion": "Getting ComfyUI {version}",
+    "buildGettingLatest": "Getting the latest ComfyUI",
     "buildStartingComfyUI": "Starting ComfyUI",
     "buildClickToStart": "Click to start",
     "buildClickToOpen": "Click to open",

@@ -23,6 +23,7 @@ import {
   rotatePersistedAnonymousDistinctId
 } from './anonymousIdentity'
 import { normalizePostHogUserId } from './opaqueIdentifier'
+import { decideTelemetryVolume, TELEMETRY_SAMPLE_RATE_PROPERTY } from './telemetryVolumePolicy'
 import type { CloudUserTier } from '../../types/ipc'
 import type { SmartAppControlState } from './smartAppControl'
 import { recordIpcInvocation } from './e2eOverrides'
@@ -838,10 +839,16 @@ export function capture(event: string, properties: TelemetryContext = {}): boole
   return captureEvent(event, properties, false)
 }
 
-function captureEvent(event: string, properties: TelemetryContext, forward: boolean): boolean {
-  recordIpcInvocation(`telemetry:${event}`, properties)
+function captureEvent(event: string, context: TelemetryContext, forward: boolean): boolean {
+  recordIpcInvocation(`telemetry:${event}`, context)
   if (!canEmit() || !distinctId) return false
   if (!isAllowedToFire(event)) return false
+  const volume = decideTelemetryVolume(event, installationIdProperty)
+  if (!volume.send) return false
+  const properties =
+    volume.sampleRate === null
+      ? context
+      : { ...context, [TELEMETRY_SAMPLE_RATE_PROPERTY]: volume.sampleRate }
   if (!_checkRateLimit(event)) return false
   if (firebaseWritesQuarantined()) {
     if (

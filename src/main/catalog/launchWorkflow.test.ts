@@ -502,6 +502,30 @@ describe('launching workflows from the published catalog', () => {
     expect(await Promise.all([local, cloud])).toEqual([{ opened: true }, { opened: true }])
   })
 
+  it('downloads the missing models when Download and open is asked for while an open without downloading is under way', async () => {
+    let finishOpening: (result: { opened: true }) => void = () => {}
+    mocks.open.mockReturnValueOnce(new Promise((resolve) => (finishOpening = resolve)))
+    mocks.open.mockResolvedValue({ opened: true })
+
+    const withoutFiles = launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal', {
+      downloadMissing: false
+    })
+    await vi.waitFor(() => expect(mocks.open).toHaveBeenCalledOnce())
+    const withFiles = launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal', {
+      downloadMissing: true
+    })
+    await vi.waitFor(() => expect(mocks.open).toHaveBeenCalledTimes(2))
+    finishOpening({ opened: true })
+
+    expect(await Promise.all([withoutFiles, withFiles])).toEqual([
+      { opened: true },
+      { opened: true }
+    ])
+    expect(mocks.transfer.mock.calls.map(([job]) => (job as TransferRequest).filename)).toEqual([
+      MODEL.filename
+    ])
+  })
+
   it('says the disk is full when the models do not fit, before transferring anything', async () => {
     mocks.diskSpace.mockResolvedValue({ free: MODEL_BYTES.length, total: 1e15 })
 

@@ -251,6 +251,9 @@ export interface ComfyDesktopLocalModel {
   run?: string
 }
 
+export type ComfyDesktopLocalUpdate =
+  { state: 'done' | 'cancelled' } | { state: 'failed'; error: string }
+
 export interface ComfyDesktopLocalDownload {
   state: 'done' | 'failed' | 'cancelled'
   error?: string
@@ -333,6 +336,8 @@ export interface ComfyDesktopLocalBuild {
   name: string
   /** Its ComfyUI version, such as `0.42.1`, when Desktop knows it. Absent on Desktop builds that predate it. */
   version?: string
+  /** The available update label from Desktop’s cached check for this build, when known. It may name a distribution version or a commit. */
+  updateVersion?: string
   /** True when it is running now. Absent on Desktop builds that predate it. */
   running?: boolean
   /**
@@ -385,6 +390,15 @@ export interface ComfyDesktopHostedLocalBridge {
   getLocal(want?: ComfyDesktopLocalRequirements): Promise<ComfyDesktopLocalComfy>
   /** Starts the ComfyUI if it is stopped, after its install finishes if it is installing, and resolves once it answers, or with the state and `error` if it could not start. */
   startLocal(want?: ComfyDesktopLocalRequirements): Promise<ComfyDesktopLocalComfy>
+  /**
+   * Asks for native confirmation and updates the named build using its configured
+   * source. The build must be stopped. If it is running, Desktop asks the person
+   * to stop it in Manage and offers to restart it when they retry the update.
+   * With a minimum, resolves as done once the installed
+   * ComfyUI satisfies it. Without one, requests the available update.
+   * Absent on Desktop builds that predate it.
+   */
+  updateLocal?(request: { build: string; minVersion?: string }): Promise<ComfyDesktopLocalUpdate>
   /** Rejects when no ComfyUI is running to forward to. */
   localFetch(request: ComfyDesktopLocalRequest): Promise<ComfyDesktopLocalAnswer>
   /** Downloads into the models folder of the build `getLocal` named, running, stopped or still installing, and resolves when the file is there. A build that keeps its models inside its own folder gets them once its install finishes. */

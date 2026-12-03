@@ -15,6 +15,7 @@ import {
   X
 } from '@lucide/vue'
 import { DropdownMenuRadioGroup } from 'reka-ui'
+import Button from '@comfyorg/design-system/button/Button'
 import Menu from '@comfyorg/design-system/menu/Menu'
 import MenuItem from '@comfyorg/design-system/menu/MenuItem'
 import MenuRadioItem from '@comfyorg/design-system/menu/MenuRadioItem'
@@ -22,6 +23,7 @@ import Skeleton from '@comfyorg/design-system/skeleton/Skeleton'
 import ComfyCLogo from '../components/icons/ComfyCLogo.vue'
 import DesktopDialogSurface from '../components/ui/DesktopDialogSurface.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
+import Tooltip from '../components/ui/Tooltip.vue'
 import type { LocalBuildVersions } from '../../../shared/catalogWorkflowCompatibility'
 import { productLink } from '../../../shared/productLink'
 import { useDialogs } from '../composables/useDialogs'
@@ -74,6 +76,7 @@ const versions = ref<LocalBuildVersions>({})
 const needs = ref<CatalogWorkflowNeeds | null | undefined>(undefined)
 const pickedKey = ref<string | null>(null)
 const pending = ref(false)
+const openingWithoutFiles = ref(false)
 const error = ref('')
 const aboutOpen = ref(false)
 const needsOpen = ref(false)
@@ -211,26 +214,40 @@ const action = computed<{ label: string; disabled: boolean; run: () => void }>((
       return { label: t('workflowLaunch.action.logIn'), disabled: false, run: logIn }
     }
     return {
-      label: t('workflowLaunch.action.runOnCloud'),
+      label: t('workflowLaunch.action.openInCloud'),
       disabled: choice.state === 'offline',
       run: () => void launch(choice)
     }
   }
-  const name = choice.build.name
   if (choice.state === 'missing') {
     return {
-      label: t('workflowLaunch.action.downloadAndLaunch'),
+      label: t('workflowLaunch.action.downloadAndOpen'),
       disabled: false,
       run: () => void launch(choice)
     }
   }
   return {
-    label: choice.running
-      ? t('workflowLaunch.action.openIn', { name })
-      : t('workflowLaunch.action.launch', { name }),
+    label: t('workflowLaunch.action.open'),
     disabled: choice.state === 'checking' || choice.state === 'unchecked',
     run: () => void launch(choice)
   }
+})
+
+const skipDownloadChoice = computed(() => {
+  const choice = selected.value
+  return choice?.where === 'local' && choice.state === 'missing' ? choice : null
+})
+
+const downloadTooltip = computed(() => {
+  const choice = skipDownloadChoice.value
+  if (!choice) return undefined
+  const count = missingFiles(choice).length
+  return missingBytes.value === null
+    ? t('workflowLaunch.tooltip.downloadFiles', { count, name: choice.build.name }, count)
+    : t('workflowLaunch.tooltip.downloadBytes', {
+        size: formatBytes(missingBytes.value).replace(' ', '\u00a0'),
+        name: choice.build.name
+      })
 })
 
 const note = computed(() => {
@@ -238,15 +255,6 @@ const note = computed(() => {
   if (!choice) return t('workflowLaunch.noTarget')
   if (choice.state === 'signed-out') return t('workflowLaunch.note.freeCredits')
   if (choice.state === 'offline') return t('workflowLaunch.note.offline')
-  if (choice.state === 'missing') {
-    const count = missingFiles(choice).length
-    return missingBytes.value === null
-      ? t('workflowLaunch.note.downloadFiles', { count, name: choice.build.name }, count)
-      : t('workflowLaunch.note.downloadBytes', {
-          size: formatBytes(missingBytes.value),
-          name: choice.build.name
-        })
-  }
   return ''
 })
 
@@ -271,10 +279,14 @@ function loadBuildDetails(): void {
   void loadVersions()
 }
 
-async function launch(choice: TargetChoice): Promise<void> {
+async function launch(
+  choice: TargetChoice,
+  downloadMissing = choice.state === 'missing'
+): Promise<void> {
   if (pending.value) return
   pickedKey.value = choice.key
   pending.value = true
+  openingWithoutFiles.value = !downloadMissing && choice.state === 'missing'
   error.value = ''
   try {
     const target =
@@ -285,17 +297,18 @@ async function launch(choice: TargetChoice): Promise<void> {
       props.workflow.id,
       target,
       props.workspaceId,
-      { downloadMissing: choice.state === 'missing' }
+      { downloadMissing }
     )
     if (result.opened) emit('close')
     else {
       error.value = result.error || t('workflowLaunch.openFailed')
-      if (choice.state === 'missing') void loadNeeds()
+      if (downloadMissing) void loadNeeds()
     }
   } catch {
     error.value = t('workflowLaunch.openFailed')
   } finally {
     pending.value = false
+    openingWithoutFiles.value = false
   }
 }
 
@@ -811,21 +824,46 @@ onMounted(loadBuildDetails)
           >
             {{ note }}
           </p>
-          <button
-            type="button"
-            class="flex h-9 w-full items-center justify-center gap-2 rounded-[10px] border-0 bg-[rgb(240_240_240)] text-[13px] font-medium text-[rgb(20_20_20)] outline-none hover:bg-white focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:bg-[rgb(120_120_120)] disabled:text-[rgb(40_40_40)]"
-            :disabled="action.disabled || pending"
-            data-testid="catalog-workflow-action"
-            @click="action.run()"
+          <Tooltip
+            v-if="skipDownloadChoice"
+            class="w-full"
+            side="left"
+            :delay-ms="0"
+            :text="t('workflowLaunch.tooltip.openWithoutFiles')"
           >
-            {{ pending ? t('workflowLaunch.opening') : action.label }}
-            <kbd
-              v-if="!pending && !action.disabled"
-              class="rounded-[5px] bg-[rgb(217_217_217)] px-1 font-[inherit] text-[11px]/4 text-[rgb(60_60_60)]"
-              aria-hidden="true"
-              >↵</kbd
+            <Button
+              variant="secondary"
+              size="unset"
+              class="h-9 w-full rounded-[10px] text-[13px]"
+              :disabled="pending"
+              data-testid="catalog-workflow-open-without-files"
+              @click="launch(skipDownloadChoice, false)"
             >
-          </button>
+              {{
+                openingWithoutFiles
+                  ? t('workflowLaunch.opening')
+                  : t('workflowLaunch.action.openWithoutFiles')
+              }}
+            </Button>
+          </Tooltip>
+          <Tooltip class="w-full" side="left" :delay-ms="0" :text="downloadTooltip">
+            <Button
+              variant="inverted"
+              size="unset"
+              class="h-9 w-full rounded-[10px] text-[13px]"
+              :disabled="action.disabled || pending"
+              data-testid="catalog-workflow-action"
+              @click="action.run()"
+            >
+              {{ pending && !openingWithoutFiles ? t('workflowLaunch.opening') : action.label }}
+              <kbd
+                v-if="!pending && !action.disabled"
+                class="rounded-[5px] bg-background/15 px-1 font-[inherit] text-[11px]/4 text-background/70"
+                aria-hidden="true"
+                >↵</kbd
+              >
+            </Button>
+          </Tooltip>
         </footer>
       </aside>
     </div>
