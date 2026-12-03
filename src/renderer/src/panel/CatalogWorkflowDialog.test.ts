@@ -159,6 +159,32 @@ afterEach(() => {
 })
 
 describe('opening a catalog workflow', () => {
+  it('closes a hovered status tooltip on Escape while the header has keyboard focus, and the dialog only on the next Escape', async () => {
+    const dialog = mount(CatalogWorkflowDialog, {
+      props: { workflow: WORKFLOW, installations: [LAB, CLOUD], workspaceId: 'selected-workspace' },
+      attachTo: document.body
+    })
+    await flushPromises()
+    const header = onPage('workflow-needs')
+
+    await userEvent.keyboard('{Shift}')
+    header.focus()
+    await userEvent.hover(onPage('workflow-needs-state'))
+    await expect
+      .poll(() => document.querySelector('.tooltip-bubble')?.textContent?.trim())
+      .toBe('All files downloaded')
+
+    await userEvent.keyboard('{Escape}')
+
+    await expect.poll(() => document.querySelector('.tooltip-bubble')).toBe(null)
+    expect(dialog.emitted('close')).toBeUndefined()
+
+    await userEvent.keyboard('{Escape}')
+
+    expect(dialog.emitted('close')).toHaveLength(1)
+    dialog.unmount()
+  })
+
   it('closes the status tooltip on the first Escape and the dialog only on the second', async () => {
     const dialog = mount(CatalogWorkflowDialog, {
       props: { workflow: WORKFLOW, installations: [LAB, CLOUD], workspaceId: 'selected-workspace' },

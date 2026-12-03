@@ -81,11 +81,18 @@ function noteNeedsHeaderFocus(event: FocusEvent): void {
   needsHeaderKeyboardFocus.value =
     event.target instanceof Element && event.target.matches(':focus-visible')
 }
+const needsStateIcon = ref<HTMLElement | null>(null)
+const needsStateTooltipKey = ref(0)
+function needsStateTooltipOpen(): boolean {
+  const state = needsStateIcon.value?.closest<HTMLElement>('.tooltip-wrap')?.dataset.state
+  return state !== undefined && state !== 'closed'
+}
 function dismissNeedsStateTooltip(event: KeyboardEvent): void {
-  if (!needsHeaderKeyboardFocus.value || !needsState.value) return
+  if (!needsStateTooltipOpen()) return
   event.preventDefault()
   event.stopPropagation()
   needsHeaderKeyboardFocus.value = false
+  needsStateTooltipKey.value++
 }
 const showAllFiles = ref(false)
 
@@ -441,7 +448,7 @@ onMounted(async () => {
     data-testid="catalog-workflow-dialog"
     @close="emit('close')"
   >
-    <div class="relative flex size-full">
+    <div class="relative flex size-full" @keydown.esc="dismissNeedsStateTooltip">
       <section class="relative flex min-w-0 flex-1 flex-col px-8 pt-[18px] pb-5">
         <header class="flex h-8 items-center">
           <SegmentedControl v-model="tab" :options="tabs" :label="t('workflowLaunch.preview')" />
@@ -691,7 +698,6 @@ onMounted(async () => {
                 @click="needs === null ? loadNeeds() : (needsOpen = !needsOpen)"
                 @focus="noteNeedsHeaderFocus"
                 @blur="needsHeaderKeyboardFocus = false"
-                @keydown.esc="dismissNeedsStateTooltip"
               >
                 <span
                   class="min-w-0 flex-1 truncate"
@@ -712,10 +718,15 @@ onMounted(async () => {
                 >
                 <Tooltip
                   v-if="needsState"
+                  :key="needsStateTooltipKey"
                   :text="t(`workflowLaunch.needs.state.${needsState}`)"
                   :shown-while="needsHeaderKeyboardFocus"
                 >
-                  <span class="grid size-5 place-items-center" data-testid="workflow-needs-state">
+                  <span
+                    ref="needsStateIcon"
+                    class="grid size-5 place-items-center"
+                    data-testid="workflow-needs-state"
+                  >
                     <CircleCheck
                       v-if="needsState === 'installed'"
                       :size="15"
