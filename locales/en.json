@@ -967,6 +967,7 @@
     "discardChanges": "Discard",
     "requiredSpace": "Needs about {size}",
     "customNodes": {
+      "popular": "Popular",
       "title": "Custom nodes",
       "none": "None",
       "edit": "Edit",

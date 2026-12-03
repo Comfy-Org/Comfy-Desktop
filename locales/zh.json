@@ -967,6 +967,7 @@
     "discardChanges": "放弃",
     "requiredSpace": "约需 {size}",
     "customNodes": {
+      "popular": "热门",
       "title": "自定义节点",
       "none": "无",
       "edit": "编辑",

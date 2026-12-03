@@ -84,7 +84,17 @@ function onLinkInput(value: string): void {
       :aria-label="t('newInstall.customNodes.title')"
       data-testid="install-custom-nodes-body"
     >
-      <ul class="m-0 flex list-none flex-col gap-2.5 p-0">
+      <h3
+        id="install-custom-nodes-popular"
+        class="m-0 mb-3 text-xs/[15px] font-normal text-text-muted"
+        data-testid="install-custom-nodes-popular"
+      >
+        {{ t('newInstall.customNodes.popular') }}
+      </h3>
+      <ul
+        class="m-0 flex list-none flex-col gap-2.5 p-0"
+        aria-labelledby="install-custom-nodes-popular"
+      >
         <li v-for="node in CURATED_CUSTOM_NODES" :key="node.id">
           <label
             class="flex cursor-pointer items-start gap-2.5 text-[13px]/4"
