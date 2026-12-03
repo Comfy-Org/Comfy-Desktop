@@ -134,7 +134,7 @@ describe('Home carousel tabs', () => {
     expect(wrapper.findAll('[data-testid="home-carousel"]')).toHaveLength(1)
     expect(wrapper.find('[data-testid="home-workflows"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="home-apps"]').exists()).toBe(false)
-    expect(tabs(wrapper).map((tab) => tab.text())).toEqual(['Workflows', 'Apps'])
+    expect(tabs(wrapper).map((tab) => tab.text())).toEqual(['Templates', 'Apps'])
     expect(tabs(wrapper).map((tab) => tab.attributes('data-testid'))).toEqual([
       'home-workflows-tab',
       'home-apps-tab'
@@ -142,7 +142,7 @@ describe('Home carousel tabs', () => {
     expect(tabs(wrapper).map((tab) => tab.attributes('aria-pressed'))).toEqual(['true', 'false'])
     expect(arc(wrapper)).toEqual(['0:Upscale and restore detail'])
     expect(wrapper.get('[data-testid="home-featured"]').attributes('aria-label')).toBe(
-      'Example workflows'
+      'Templates'
     )
   })
 
@@ -152,7 +152,7 @@ describe('Home carousel tabs', () => {
 
     expect(panel().attributes('role')).toBe('region')
     expect(panel().attributes('aria-live')).toBe('polite')
-    expect(panel().attributes('aria-label')).toBe('Example workflows')
+    expect(panel().attributes('aria-label')).toBe('Templates')
 
     await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
 
@@ -206,7 +206,7 @@ describe('Home carousel tabs', () => {
     const wrapper = await openHome()
     const seeAll = () => wrapper.findAll('[data-testid^="home-see-all-"]')
 
-    expect(seeAll().map((link) => link.text())).toEqual(['See all workflows'])
+    expect(seeAll().map((link) => link.text())).toEqual(['See all templates'])
     await seeAll()[0]!.trigger('click')
     expect(wrapper.emitted('show-workflows')).toEqual([[]])
 
@@ -401,9 +401,9 @@ describe('Home on the Workflows tab', () => {
     const wrapper = await openHome()
 
     const unavailable = wrapper.get('[data-testid="home-workflows-unavailable"]')
-    expect(unavailable.text()).toContain("Example workflows couldn't be loaded")
+    expect(unavailable.text()).toContain("Templates couldn't be loaded")
     expect(wrapper.find('[data-testid="home-workflows-empty"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="home-see-all-workflows"]').text()).toBe('See all workflows')
+    expect(wrapper.get('[data-testid="home-see-all-workflows"]').text()).toBe('See all templates')
 
     listHomeWorkflows.mockResolvedValue([UPSCALE_WORKFLOW])
     await unavailable.get('button').trigger('click')
@@ -417,7 +417,7 @@ describe('Home on the Workflows tab', () => {
     listHomeWorkflows.mockResolvedValue([])
     const wrapper = await openHome()
 
-    expect(wrapper.get('[data-testid="home-workflows-empty"]').text()).toContain('No workflows yet')
+    expect(wrapper.get('[data-testid="home-workflows-empty"]').text()).toContain('No templates yet')
     expect(wrapper.find('[data-testid="home-workflows-unavailable"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('Check your connection')
     expect(wrapper.find('[data-testid="home-carousel-card"]').exists()).toBe(false)

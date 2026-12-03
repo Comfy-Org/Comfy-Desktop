@@ -416,7 +416,7 @@ test("Home shows the website's apps, and the one in front opens inside Desktop, 
   expect(await ctx.panel.click(SIDEBAR_HOME)).toBe(true)
   await ctx.panel.waitForVisible(HOME_VIEW)
   if (catalogWorkflowsEnabled()) {
-    expect(await ctx.panel.allText(HOME_TABS)).toEqual(['Workflows', 'Apps'])
+    expect(await ctx.panel.allText(HOME_TABS)).toEqual(['Templates', 'Apps'])
     expect(
       await ctx.panel.evaluate<string | null>(
         `document.querySelector('[data-testid="home-workflows-tab"]')?.getAttribute('aria-pressed') ?? null`

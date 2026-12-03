@@ -257,7 +257,7 @@ describe('New build next to All builds', () => {
 const QUIET_CONTROLS = [
   ['the Builds title', 'home-all-builds', 'Builds', null],
   ['the +', 'home-new-build-button', 'New build', null],
-  ['See all workflows', 'home-see-all-workflows', 'See all workflows', null],
+  ['See all templates', 'home-see-all-workflows', 'See all templates', null],
   ['See all apps', 'home-see-all-apps', 'See all apps', 'home-apps-tab']
 ] as const
 
