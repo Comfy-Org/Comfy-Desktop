@@ -772,6 +772,54 @@ describe('Set up, the first screen', () => {
     expect(w.emitted('install')).toHaveLength(1)
   })
 
+  it('names the GPU it set aside and shows why the CPU build is recommended', async () => {
+    const warning =
+      'Your NVIDIA driver (520.00) is too old for GPU acceleration, so the CPU build is recommended.'
+    installApi({
+      platform: 'win32',
+      hardware: { supported: true, warning },
+      variant: { value: 'win-cpu', label: 'CPU', size: 0.9 * GB }
+    })
+    vi.mocked(window.api.getSystemInfo).mockResolvedValue({
+      gpu_label: 'NVIDIA',
+      gpu_model: 'NVIDIA Tesla T4',
+      cpu_model: 'Intel Xeon Platinum 8581C',
+      total_memory_gb: 32,
+      gpu_tier: 'mid'
+    } as Awaited<ReturnType<typeof window.api.getSystemInfo>>)
+    const w = await mountSetup()
+
+    expect(text(w, 'setup-machine-name')).toBe('NVIDIA Tesla T4')
+    expect(text(w, 'setup-hardware')).toBe('CPU')
+    expect(text(w, 'setup-hardware-warning')).toBe(warning)
+  })
+
+  it('shows no hardware warning line while migrating a legacy Desktop', async () => {
+    installApi({
+      platform: 'win32',
+      hardware: { supported: true, warning: 'the CPU build is recommended' },
+      variant: { value: 'win-cpu', label: 'CPU', size: 0.9 * GB }
+    })
+    const w = await mountSetup({ hasLegacyDesktop: true })
+
+    expect(w.find('[data-testid="setup-hardware-warning"]').exists()).toBe(false)
+  })
+
+  it('names the CPU, with no warning line, on a machine without a usable GPU', async () => {
+    installApi({ variant: { value: 'win-cpu', label: 'CPU', size: 0.9 * GB } })
+    vi.mocked(window.api.getSystemInfo).mockResolvedValue({
+      gpu_label: 'Intel',
+      gpu_model: 'Microsoft Basic Display Adapter',
+      cpu_model: 'Intel Xeon Platinum 8581C',
+      total_memory_gb: 32,
+      gpu_tier: 'low'
+    } as Awaited<ReturnType<typeof window.api.getSystemInfo>>)
+    const w = await mountSetup()
+
+    expect(text(w, 'setup-machine-name')).toBe('Intel Xeon Platinum 8581C')
+    expect(w.find('[data-testid="setup-hardware-warning"]').exists()).toBe(false)
+  })
+
   it('does not install on hardware ComfyUI cannot run on, and says why', async () => {
     const reason =
       'ComfyUI requires Apple Silicon (M1/M2/M3) Mac. Intel-based Macs are not supported.'

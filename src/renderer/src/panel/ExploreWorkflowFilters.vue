@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { SECTION_TITLE_CLASS } from '../lib/sectionTitle'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Check, ChevronDown, ListFilter } from '@lucide/vue'
@@ -27,7 +28,7 @@ interface BrowseSection {
   options: BrowseOption[]
 }
 
-const CAPTION = 'text-[11px] font-medium tracking-[0.08em] text-subtle-foreground uppercase'
+const CAPTION = SECTION_TITLE_CLASS
 const SECTION_CAPTION = `px-3 pt-1.5 pb-1 ${CAPTION}`
 const ITEM_CLASS =
   'flex min-h-8 cursor-default items-center gap-2 rounded-md px-3 py-1.5 text-sm outline-none data-disabled:opacity-50 data-highlighted:bg-accent'

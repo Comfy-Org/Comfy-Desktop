@@ -34,7 +34,7 @@ type WorkflowState = 'idle' | 'loading' | 'ready' | 'empty' | 'unavailable'
 
 const HOME_BUILD_LIMIT = 3
 const BRIGHTEN_ON_HOVER_CLASS =
-  'text-muted-foreground hover:bg-transparent hover:text-foreground focus-visible:text-foreground'
+  'text-subtle-foreground hover:bg-transparent hover:text-foreground focus-visible:text-foreground'
 const BUILDS_TITLE_LINK_CLASS = '-my-1 h-8 gap-1'
 const ROW_HEADER_CLASS = 'mb-2.5 flex h-6 items-center justify-between gap-3'
 const SEE_ALL_CLASS =
