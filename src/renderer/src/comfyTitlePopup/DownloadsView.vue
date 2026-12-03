@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { SECTION_TITLE_CLASS } from '../lib/sectionTitle'
 import Button from '@comfyorg/design-system/button/Button'
 import { computed, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -190,9 +191,7 @@ function progressStyle(d: DownloadEntry): Record<string, string> | undefined {
     <header
       class="downloads-head flex flex-none items-baseline justify-between gap-2 px-4 pt-4 pb-3"
     >
-      <h2
-        class="downloads-title m-0 text-[11px] font-semibold tracking-[0.04em] text-text-muted uppercase"
-      >
+      <h2 class="downloads-title m-0" :class="SECTION_TITLE_CLASS">
         {{ t('downloadsPopup.title') }}
       </h2>
       <Button
