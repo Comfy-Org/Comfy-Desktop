@@ -138,7 +138,10 @@ function installPython(installation: InstallationRecord): string | undefined {
   return typeof v === 'string' && v.length > 0 ? v : undefined
 }
 
-function entryPythonCompatible(installation: InstallationRecord, e: TorchStackEntry): boolean {
+export function entryPythonCompatible(
+  installation: InstallationRecord,
+  e: TorchStackEntry
+): boolean {
   if (!e.pythonAbis || e.pythonAbis.length === 0) return true
   const python = installPython(installation)
   return e.pythonAbis.some((abi) => pythonAbiCompatible(python, abi))

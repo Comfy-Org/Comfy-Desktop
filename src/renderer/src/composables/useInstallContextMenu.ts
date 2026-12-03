@@ -125,9 +125,22 @@ export function useInstallContextMenu(
     )
   }
 
+  function hasPageUninstall(inst: Installation): boolean {
+    return inst.sourceId === 'standalone' || inst.sourceId === 'portable' || isBuildInstall(inst)
+  }
+
+  function isBusyActionGated(inst: Installation): boolean {
+    return sessionStore.isStopping(inst.id) || progressStore.getProgressInfo(inst.id) !== null
+  }
+
   function stoppedActionGatedReason(inst: Installation): string | undefined {
+    if (sessionStore.isRunning(inst.id) && !sessionStore.isStopping(inst.id))
+      return t('chooser.stoppedActionGatedReason')
+    return busyActionGatedReason(inst)
+  }
+
+  function busyActionGatedReason(inst: Installation): string | undefined {
     if (sessionStore.isStopping(inst.id)) return t('chooser.gatedReasonStopping')
-    if (sessionStore.isRunning(inst.id)) return t('chooser.stoppedActionGatedReason')
     const op = progressStore.operations.get(inst.id)
     if (!op || op.finished) return undefined
     if (op.opKind === 'install' || op.chainSpan === 'install')
@@ -143,6 +156,8 @@ export function useInstallContextMenu(
     const supportsSnapshotActions =
       isInstalled(inst) && hasInstallPath(inst) && isLocalLikeInstall(inst) && !isBuildInstall(inst)
     const gatedTitle = stoppedActionGated ? stoppedActionGatedReason(inst) : undefined
+    const busyActionGated = isBusyActionGated(inst)
+    const busyTitle = busyActionGated ? busyActionGatedReason(inst) : undefined
 
     if (opts.onManage) {
       items.push({
@@ -180,8 +195,8 @@ export function useInstallContextMenu(
         id: 'copy-install',
         label: t('actions.copyInstallation'),
         icon: Copy,
-        disabled: stoppedActionGated,
-        title: gatedTitle
+        disabled: busyActionGated,
+        title: busyTitle
       })
     }
 
@@ -208,8 +223,8 @@ export function useInstallContextMenu(
         id: 'restore-snapshot',
         label: t('chooser.menuRestoreSnapshot'),
         icon: History,
-        disabled: stoppedActionGated,
-        title: gatedTitle
+        disabled: busyActionGated,
+        title: busyTitle
       })
     }
 
@@ -258,8 +273,8 @@ export function useInstallContextMenu(
         id: 'delete',
         label: t('chooser.menuDelete'),
         icon: Trash2,
-        disabled: stoppedActionGated,
-        title: gatedTitle,
+        disabled: hasPageUninstall(inst) ? busyActionGated : stoppedActionGated,
+        title: hasPageUninstall(inst) ? busyTitle : gatedTitle,
         style: 'danger'
       })
     }
@@ -374,6 +389,10 @@ export function useInstallContextMenu(
       if (hasTaskRunning(inst)) return
       opts.onManage?.(inst, { autoAction: 'remove' })
     } else if (id === 'delete') {
+      if (sessionStore.isRunning(inst.id)) {
+        if (opts.onManage && hasPageUninstall(inst)) opts.onManage(inst, { autoAction: 'delete' })
+        return
+      }
       if (opts.onShowProgress) {
         const deleteLabel = t('actions.delete')
         const confirmed =

@@ -294,6 +294,8 @@ export type CatalogWorkflowLicense = 'open-source' | 'partner'
 
 export type CatalogWorkflowMakes = 'picture' | 'video' | 'sound' | '3d' | 'text'
 
+export type CatalogWorkflowInputKind = 'image' | 'video' | 'audio' | '3d'
+
 export interface CatalogWorkflowCollection {
   title: string
   useCase: boolean
@@ -320,6 +322,7 @@ export interface CatalogWorkflow {
   tutorialUrl: string | null
   badges?: AppBadge[]
   makes?: CatalogWorkflowMakes
+  inputKinds?: Partial<Record<CatalogWorkflowInputKind, number>>
   downloadBytes?: number
   curatorRank?: number
   collection?: CatalogWorkflowCollection
@@ -333,6 +336,7 @@ export interface CatalogWorkflowModel {
 
 export interface CatalogWorkflowInput {
   filename: string
+  mediaType: 'image' | 'video' | 'audio'
   sizeBytes: number | null
 }
 
@@ -340,6 +344,7 @@ export interface CatalogWorkflowNeeds {
   graph: Record<string, unknown> | null
   models: CatalogWorkflowModel[]
   inputs: CatalogWorkflowInput[]
+  inputs3d: number
   missingByBuild: Record<string, string[]>
   missingInputsByBuild: Record<string, string[]>
 }
