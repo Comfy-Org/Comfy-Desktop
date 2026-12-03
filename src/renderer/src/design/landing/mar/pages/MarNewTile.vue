@@ -107,7 +107,7 @@ const emit = defineEmits<{ create: []; alt: [] }>()
   transform: scale(0.97);
 }
 .mar-add-label {
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 /* The caption: the same room a card gives its name and meta line. */
@@ -125,7 +125,7 @@ const emit = defineEmits<{ create: []; alt: [] }>()
   padding: 0 8px;
   border-radius: var(--radius-control);
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   outline: none;
   transition:

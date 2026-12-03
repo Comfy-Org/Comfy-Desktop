@@ -108,7 +108,7 @@ function step(d: number): void {
   border-radius: var(--mar-tab-radius, 10px);
   background: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 :root .proto-ui.proto-ui.proto-ui .mar-view-trigger:hover,
 :root .proto-ui.proto-ui.proto-ui .mar-view-trigger[data-state='open'] {
@@ -147,12 +147,12 @@ function step(d: number): void {
 }
 .mar-view-title {
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 .mar-view-sub {
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .mar-view-layouts {
   display: grid;
@@ -189,12 +189,12 @@ function step(d: number): void {
   margin-bottom: 4px;
 }
 .mar-view-layout-name {
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 .mar-view-layout-hint {
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 1.3;
   text-align: center;
 }

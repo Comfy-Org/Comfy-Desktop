@@ -106,7 +106,7 @@ onBeforeUnmount(() => watcher.disconnect())
   background: var(--color-base-foreground);
   color: var(--color-content-background);
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.3);
-  font-size: 13px;
+  font-size: var(--text-sm);
   transform: translateX(-50%);
 }
 .mar-selbar-n {

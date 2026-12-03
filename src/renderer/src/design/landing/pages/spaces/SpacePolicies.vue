@@ -54,10 +54,10 @@ const p = computed(() => spaceById(spaceId)!.policies)
         hint="Inputs, outputs and models stay in this space."
         layout="inline"
       >
-        <span class="text-ui text-muted-foreground">Never</span>
+        <span class="text-sm text-muted-foreground">Never</span>
       </SettingsRow>
       <SettingsRow label="Used to train models" layout="inline">
-        <span class="text-ui text-muted-foreground">Never</span>
+        <span class="text-sm text-muted-foreground">Never</span>
       </SettingsRow>
     </SettingsSection>
   </div>

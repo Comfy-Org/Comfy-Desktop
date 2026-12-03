@@ -45,7 +45,7 @@ const open = (p: string): void => {
     >
       <SpaceMark :brand="space.brand" size="lg" />
       <h1
-        :class="['mt-5 text-display text-white', theme?.uppercase && 'uppercase']"
+        :class="['mt-5 text-4xl text-white', theme?.uppercase && 'uppercase']"
         :style="theme ? THEME_FONT[theme.font] : undefined"
       >
         {{ headline }}
@@ -61,8 +61,8 @@ const open = (p: string): void => {
       >
         <Megaphone :size="16" class="mt-0.5 shrink-0 text-(--brand)" />
         <div>
-          <p class="text-ui text-subtle-foreground">From {{ STUDIO.name }}</p>
-          <p class="mt-0.5 text-ui">{{ space.brand.announcement }}</p>
+          <p class="text-xs leading-5 text-subtle-foreground">From {{ STUDIO.name }}</p>
+          <p class="mt-0.5 text-sm">{{ space.brand.announcement }}</p>
         </div>
       </Card>
 
@@ -98,8 +98,8 @@ const open = (p: string): void => {
           >
             <img :src="thumb(o.thumbId)" alt="" class="size-12 rounded-control object-cover" />
             <span class="min-w-0">
-              <span class="block truncate text-ui font-medium">{{ o.tool }}</span>
-              <span class="text-ui text-subtle-foreground">{{ o.when }}</span>
+              <span class="block truncate text-sm font-medium">{{ o.tool }}</span>
+              <span class="text-xs leading-5 text-subtle-foreground">{{ o.when }}</span>
             </span>
           </Card>
         </div>
@@ -127,7 +127,7 @@ const open = (p: string): void => {
                 ><PlayCircle :size="11" />{{ g.minutes }} min</Badge
               ></template
             >
-            <p class="text-ui font-medium">{{ g.title }}</p>
+            <p class="text-sm font-medium">{{ g.title }}</p>
           </MediaCard>
         </div>
       </section>
@@ -139,8 +139,8 @@ const open = (p: string): void => {
       >
         <MessageSquarePlus :size="20" class="shrink-0 text-muted-foreground" />
         <div class="flex-1">
-          <p class="text-ui font-semibold">Need something that isn't here?</p>
-          <p class="text-ui text-muted-foreground">
+          <p class="text-sm font-semibold">Need something that isn't here?</p>
+          <p class="text-sm text-muted-foreground">
             Describe it and {{ STUDIO.name }} builds it into your space.
           </p>
         </div>
@@ -151,15 +151,15 @@ const open = (p: string): void => {
         <SectionHeader :title="s.title" link="Usage" @link="open('usage')" />
         <Card class="flex items-center gap-6 p-5">
           <div class="flex-1">
-            <p class="text-ui text-muted-foreground">
-              <span class="text-heading font-semibold text-base-foreground tabular-nums">{{
+            <p class="text-sm text-muted-foreground">
+              <span class="text-base font-semibold text-base-foreground tabular-nums">{{
                 fmt(space.budget - space.used)
               }}</span>
               of {{ fmt(space.budget) }} credits left this month
             </p>
             <Meter :value="space.used" :max="space.budget" class="mt-3" />
           </div>
-          <p class="text-ui text-subtle-foreground">Resets Nov 1</p>
+          <p class="text-xs leading-5 text-subtle-foreground">Resets Nov 1</p>
         </Card>
       </section>
     </template>

@@ -40,11 +40,11 @@ const cta = computed(() =>
       <img :src="thumb(next.thumbId)" alt="" class="size-full object-cover" />
       <span class="mar-learn-play" aria-hidden="true"><Play :size="18" fill="currentColor" /></span>
       <span class="mar-learn-next-text">
-        <span class="text-ui opacity-75">{{
+        <span class="text-sm opacity-75">{{
           allDone ? 'Course complete' : `Lesson ${nextIdx + 1} of ${lessons.length}`
         }}</span>
-        <span class="mt-0.5 text-[17px] font-semibold tracking-[-0.01em]">{{ next.title }}</span>
-        <span class="mt-0.5 text-ui opacity-75">{{ next.blurb }}</span>
+        <span class="mt-0.5 text-lg font-semibold tracking-[-0.01em]">{{ next.title }}</span>
+        <span class="mt-0.5 text-sm opacity-75">{{ next.blurb }}</span>
       </span>
       <span v-if="(next.progress ?? 0) > 0 && !allDone" class="mar-learn-bar"
         ><span :style="{ width: `${(next.progress ?? 0) * 100}%` }"
@@ -54,8 +54,8 @@ const cta = computed(() =>
     <!-- The whole course. -->
     <div class="flex min-w-0 flex-col pt-2.5">
       <div class="flex items-baseline justify-between gap-3 px-2">
-        <p class="text-ui font-medium">ComfyUI basics</p>
-        <p class="text-ui text-subtle-foreground tabular-nums">
+        <p class="text-sm font-medium">ComfyUI basics</p>
+        <p class="text-xs leading-5 text-subtle-foreground tabular-nums">
           {{ done }} of {{ lessons.length }} done · {{ total }} min
         </p>
       </div>
@@ -93,7 +93,7 @@ const cta = computed(() =>
         <Button variant="primary" @click="$emit('open', next)"
           ><Play :size="13" fill="currentColor" />{{ cta }}</Button
         >
-        <span v-if="!allDone" class="text-ui text-subtle-foreground tabular-nums"
+        <span v-if="!allDone" class="text-xs leading-5 text-subtle-foreground tabular-nums"
           >{{ left }} min{{ (next.progress ?? 0) > 0 ? ' left' : '' }}</span
         >
       </div>
@@ -172,7 +172,7 @@ const cta = computed(() =>
   gap: 12px;
   padding: 0 10px 0 8px;
   border-radius: var(--radius-control);
-  font-size: var(--text-ui, 13px);
+  font-size: var(--text-sm);
   transition: background-color 150ms ease;
 }
 :root .proto-ui.proto-ui.proto-ui .mar-learn-row:hover {
@@ -189,7 +189,7 @@ const cta = computed(() =>
   place-items: center;
   border-radius: 999px;
   color: var(--color-muted-foreground);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--color-base-foreground) 18%, transparent);
 }

@@ -104,7 +104,7 @@
   max-width: 100%;
   overflow: hidden;
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   line-height: 18px;
   text-overflow: ellipsis;
@@ -119,7 +119,7 @@
   max-width: 100%;
   overflow: hidden;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -134,7 +134,7 @@
   padding: 0 6px;
   border-radius: 6px;
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   white-space: nowrap;
 }
@@ -162,7 +162,7 @@
   border-radius: 999px;
   background: var(--color-secondary-background);
   color: var(--color-base-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   white-space: nowrap;
 }
 :root .proto-ui.proto-ui.proto-ui .flov-area:hover {
@@ -198,7 +198,7 @@
   min-width: 0;
   overflow: hidden;
   margin-left: 6px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -206,7 +206,7 @@
 .flov-lightbox-count {
   margin: 0 4px 0 8px;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }

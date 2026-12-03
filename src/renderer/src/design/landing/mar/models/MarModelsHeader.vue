@@ -89,7 +89,7 @@ function toggle(): void {
 }
 .mar-models-label {
   color: color-mix(in oklch, var(--color-muted-foreground) 85%, transparent);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -108,7 +108,7 @@ function toggle(): void {
   border-radius: 999px;
   background: color-mix(in oklch, var(--color-base-foreground) 7%, transparent);
   color: var(--color-muted-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
@@ -118,7 +118,7 @@ function toggle(): void {
   align-items: center;
   gap: 6px;
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }

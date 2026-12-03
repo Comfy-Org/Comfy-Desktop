@@ -38,13 +38,13 @@ const payNote = computed(() =>
           class="inline-flex size-12 items-center justify-center rounded-card bg-secondary-background-hover"
           ><ComfyCLogo :size="26"
         /></span>
-        <h1 class="mt-5 text-title font-semibold">Log in to Comfy</h1>
-        <p class="mt-1 text-ui text-muted-foreground">to join the {{ space.name }} Space</p>
+        <h1 class="mt-5 text-2xl font-semibold">Log in to Comfy</h1>
+        <p class="mt-1 text-sm text-muted-foreground">to join the {{ space.name }} Space</p>
         <div
           class="mt-4 flex items-center gap-2 rounded-full border border-border-default py-1 pr-3 pl-1"
         >
           <SpaceMark :brand="space.brand" size="xs" />
-          <span class="text-ui">{{ space.name }} Space · by {{ STUDIO.name }}</span>
+          <span class="text-sm">{{ space.name }} Space · by {{ STUDIO.name }}</span>
         </div>
       </div>
 
@@ -65,7 +65,7 @@ const payNote = computed(() =>
 
       <div
         v-if="!space.policies.sso"
-        class="my-5 flex items-center gap-3 text-ui text-subtle-foreground"
+        class="my-5 flex items-center gap-3 text-xs leading-5 text-subtle-foreground"
       >
         <span class="h-px flex-1 bg-border-default" />or<span
           class="h-px flex-1 bg-border-default"
@@ -85,10 +85,10 @@ const payNote = computed(() =>
         >
       </div>
 
-      <p class="mt-6 text-center text-ui text-subtle-foreground">
+      <p class="mt-6 text-center text-xs leading-5 text-subtle-foreground">
         Uses your Comfy account - one account for every space you're in. New here? We'll create it.
       </p>
-      <p class="mt-2 text-center text-ui text-subtle-foreground">{{ payNote }}</p>
+      <p class="mt-2 text-center text-xs leading-5 text-subtle-foreground">{{ payNote }}</p>
     </Card>
   </div>
 </template>

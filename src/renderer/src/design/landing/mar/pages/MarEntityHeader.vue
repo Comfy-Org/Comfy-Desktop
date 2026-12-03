@@ -63,7 +63,7 @@ const emit = defineEmits<{ back: []; status: [] }>()
   padding: 0 8px;
   border-radius: var(--radius-control);
   color: var(--color-muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .mar-eh-crumb:hover {
   background: color-mix(in oklch, var(--color-base-foreground) 7%, transparent);
@@ -110,7 +110,7 @@ const emit = defineEmits<{ back: []; status: [] }>()
   overflow: hidden;
   margin: 0;
   color: var(--color-base-foreground);
-  font-size: 30px;
+  font-size: var(--text-3xl);
   font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.15;
@@ -124,7 +124,7 @@ const emit = defineEmits<{ back: []; status: [] }>()
   gap: 10px;
   margin-top: 6px;
   color: var(--color-muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-xs);
   white-space: nowrap;
   /* Clips at the edge instead of running under the actions; the inset
      keeps the links' hover fill whole. */

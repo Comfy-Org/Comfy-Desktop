@@ -339,7 +339,7 @@ watch(
   align-items: center;
   gap: 4px;
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .mar-args-input {
   height: 40px;

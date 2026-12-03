@@ -92,11 +92,11 @@ function copy(text: string, what: string): void {
 
     <Card class="grid grid-cols-4 divide-x divide-border-default">
       <div v-for="s in stats" :key="s.label" class="flex min-w-0 flex-col gap-1 px-5 py-4">
-        <span class="text-ui text-subtle-foreground">{{ s.label }}</span>
-        <span class="text-[22px] leading-7 font-semibold tracking-[-0.01em] tabular-nums">{{
+        <span class="text-xs leading-5 text-subtle-foreground">{{ s.label }}</span>
+        <span class="text-2xl leading-7 font-semibold tracking-[-0.01em] tabular-nums">{{
           s.value
         }}</span>
-        <span class="truncate text-ui text-subtle-foreground">{{ s.hint }}</span>
+        <span class="truncate text-xs leading-5 text-subtle-foreground">{{ s.hint }}</span>
       </div>
     </Card>
 
@@ -104,18 +104,18 @@ function copy(text: string, what: string): void {
       <!-- How you call it -->
       <Card class="flex flex-col">
         <header class="px-5 pt-4 pb-3">
-          <h2 class="text-ui font-semibold">Endpoint</h2>
-          <p class="mt-0.5 text-ui text-subtle-foreground">
+          <h2 class="text-sm font-semibold">Endpoint</h2>
+          <p class="mt-0.5 text-xs leading-5 text-subtle-foreground">
             POST inputs, get outputs back. Authenticate with a workspace API key.
           </p>
         </header>
         <div class="flex flex-1 flex-col gap-4 px-5 pb-5">
           <div class="flex flex-col gap-1.5">
-            <span class="text-ui text-muted-foreground">URL</span>
+            <span class="text-sm text-muted-foreground">URL</span>
             <div
               class="flex h-9 items-center gap-2 rounded-control border border-border-default bg-secondary-background/60 pr-1 pl-3"
             >
-              <code class="min-w-0 flex-1 truncate font-mono text-ui">{{ dep.endpoint }}</code>
+              <code class="min-w-0 flex-1 truncate font-mono text-sm">{{ dep.endpoint }}</code>
               <Button
                 variant="ghost"
                 size="icon-sm"
@@ -126,12 +126,11 @@ function copy(text: string, what: string): void {
             </div>
           </div>
           <div class="flex flex-col gap-1.5">
-            <span class="text-ui text-muted-foreground">Example request</span>
+            <span class="text-sm text-muted-foreground">Example request</span>
             <div class="relative">
               <pre
-                class="overflow-x-auto rounded-control border border-border-default bg-secondary-background/60 py-3 pr-12 pl-3 font-mono text-ui leading-relaxed text-muted-foreground"
-                >{{ curl }}</pre
-              >
+                class="overflow-x-auto rounded-control border border-border-default bg-secondary-background/60 py-3 pr-12 pl-3 font-mono text-sm leading-relaxed text-muted-foreground"
+                >{{ curl }}</pre>
               <Button
                 variant="ghost"
                 size="icon-sm"
@@ -146,7 +145,7 @@ function copy(text: string, what: string): void {
         <footer
           class="flex items-center justify-between gap-3 border-t border-border-default px-5 py-3"
         >
-          <span class="text-ui text-muted-foreground">Sent as Authorization: Bearer</span>
+          <span class="text-sm text-muted-foreground">Sent as Authorization: Bearer</span>
           <Button size="sm" @click="go('keys')"><KeyRound :size="13" />Manage keys</Button>
         </footer>
       </Card>
@@ -155,14 +154,14 @@ function copy(text: string, what: string): void {
         <!-- What it serves -->
         <Card class="flex flex-col">
           <header class="px-5 pt-4 pb-3">
-            <h2 class="text-ui font-semibold">Source</h2>
-            <p class="mt-0.5 text-ui text-subtle-foreground">
+            <h2 class="text-sm font-semibold">Source</h2>
+            <p class="mt-0.5 text-xs leading-5 text-subtle-foreground">
               Change the version to roll forward or back.
             </p>
           </header>
           <dl class="flex flex-col gap-3 px-5 pb-4">
             <div v-if="env" class="flex items-center justify-between gap-3">
-              <dt class="text-ui text-muted-foreground">Build</dt>
+              <dt class="text-sm text-muted-foreground">Build</dt>
               <dd>
                 <Button
                   variant="ghost"
@@ -174,7 +173,7 @@ function copy(text: string, what: string): void {
               </dd>
             </div>
             <div class="flex items-center justify-between gap-3">
-              <dt class="text-ui text-muted-foreground">Version</dt>
+              <dt class="text-sm text-muted-foreground">Version</dt>
               <dd class="min-w-0">
                 <Select v-model="version" size="sm" class="max-w-56" :options="versionOptions" />
               </dd>
@@ -184,7 +183,7 @@ function copy(text: string, what: string): void {
             v-if="env"
             class="flex items-center justify-between gap-3 border-t border-border-default px-5 py-3"
           >
-            <span class="text-ui text-muted-foreground">Save a version there, then deploy it</span>
+            <span class="text-sm text-muted-foreground">Save a version there, then deploy it</span>
             <Button size="sm" @click="hostActions.launch(env)"
               ><SquareArrowOutUpRight :size="13" />Open in ComfyUI</Button
             >
@@ -194,19 +193,19 @@ function copy(text: string, what: string): void {
         <!-- What it runs on -->
         <Card class="flex flex-1 flex-col">
           <header class="px-5 pt-4 pb-3">
-            <h2 class="text-ui font-semibold">Scaling</h2>
-            <p class="mt-0.5 text-ui text-subtle-foreground">
+            <h2 class="text-sm font-semibold">Scaling</h2>
+            <p class="mt-0.5 text-xs leading-5 text-subtle-foreground">
               Workers start on demand. A cold start takes about 40 seconds.
             </p>
           </header>
           <dl class="mt-auto grid grid-cols-2 border-t border-border-default">
             <div class="flex flex-col gap-0.5 px-5 py-3">
-              <dt class="text-ui text-subtle-foreground">GPU</dt>
-              <dd class="text-ui font-medium">{{ dep.gpu }}</dd>
+              <dt class="text-xs leading-5 text-subtle-foreground">GPU</dt>
+              <dd class="text-sm font-medium">{{ dep.gpu }}</dd>
             </div>
             <div class="flex flex-col gap-0.5 border-l border-border-default px-5 py-3">
-              <dt class="text-ui text-subtle-foreground">Workers · min–max</dt>
-              <dd class="text-ui font-medium tabular-nums">{{ dep.workers }}</dd>
+              <dt class="text-xs leading-5 text-subtle-foreground">Workers · min–max</dt>
+              <dd class="text-sm font-medium tabular-nums">{{ dep.workers }}</dd>
             </div>
           </dl>
         </Card>

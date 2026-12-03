@@ -369,8 +369,8 @@ defineExpose({ run, runFromKey })
         class="z-[70] overflow-visible px-5 pt-5 pb-4"
         data-tpl-main-confirm
       >
-        <DialogTitle class="text-heading font-semibold">{{ confirmTitle }}</DialogTitle>
-        <DialogDescription class="mt-4 text-ui leading-relaxed text-muted-foreground">
+        <DialogTitle class="text-base font-semibold">{{ confirmTitle }}</DialogTitle>
+        <DialogDescription class="mt-4 text-sm leading-relaxed text-muted-foreground">
           {{ confirmBody }}
         </DialogDescription>
         <div class="mt-8 flex justify-end">

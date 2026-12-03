@@ -114,7 +114,7 @@ function copyLink(): void {
   background: var(--color-card-background);
   color: var(--color-muted-foreground);
   box-shadow: var(--shadow-popover);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   line-height: 1.45;
   pointer-events: auto;
 }

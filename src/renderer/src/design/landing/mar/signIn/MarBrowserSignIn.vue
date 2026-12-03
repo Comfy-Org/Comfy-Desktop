@@ -119,7 +119,7 @@ const host = computed(() => {
             <span class="size-3 rounded-full bg-secondary-background-hover" />
           </span>
           <span
-            class="mx-auto flex h-7 w-full max-w-md items-center justify-center gap-1.5 rounded-control bg-secondary-background text-ui text-muted-foreground"
+            class="mx-auto flex h-7 w-full max-w-md items-center justify-center gap-1.5 rounded-control bg-secondary-background text-sm text-muted-foreground"
           >
             <Lock :size="12" />{{ host }}
           </span>
@@ -130,7 +130,7 @@ const host = computed(() => {
           <div class="mx-auto flex max-w-[400px] flex-col px-6 pt-10 pb-8">
             <ol
               v-if="showSteps"
-              class="-mx-16 mb-8 flex items-center justify-center gap-2 text-ui whitespace-nowrap"
+              class="-mx-16 mb-8 flex items-center justify-center gap-2 text-sm whitespace-nowrap"
               aria-label="Account setup"
               data-testid="browser-steps"
             >
@@ -141,7 +141,7 @@ const host = computed(() => {
                 :aria-current="i === stepIndex ? 'step' : undefined"
               >
                 <span
-                  class="inline-flex size-5 items-center justify-center rounded-full text-[11px] font-medium"
+                  class="inline-flex size-5 items-center justify-center rounded-full text-xs font-medium"
                   :class="
                     i < stepIndex
                       ? 'bg-status-running text-inverted-foreground'
@@ -171,10 +171,10 @@ const host = computed(() => {
                 aria-hidden="true"
                 ><ComfyCLogo :size="20"
               /></span>
-              <DialogTitle class="mt-5 text-center text-title font-semibold">{{
+              <DialogTitle class="mt-5 text-center text-2xl font-semibold">{{
                 SIGN_UP_COPY.title
               }}</DialogTitle>
-              <DialogDescription class="mt-1 text-center text-ui text-muted-foreground">{{
+              <DialogDescription class="mt-1 text-center text-sm text-muted-foreground">{{
                 SIGN_UP_COPY.body
               }}</DialogDescription>
 
@@ -188,7 +188,7 @@ const host = computed(() => {
                 >
                 <Button size="lg" block @click="createAccount">{{ SIGN_UP_COPY.apple }}</Button>
               </div>
-              <div class="my-5 flex items-center gap-3 text-ui text-subtle-foreground">
+              <div class="my-5 flex items-center gap-3 text-xs leading-5 text-subtle-foreground">
                 <span class="h-px flex-1 bg-border-default" />or<span
                   class="h-px flex-1 bg-border-default"
                 />
@@ -199,7 +199,7 @@ const host = computed(() => {
               <Button variant="primary" size="lg" block class="mt-2" @click="createAccount">{{
                 SIGN_UP_COPY.email
               }}</Button>
-              <p class="mt-6 text-center text-ui text-subtle-foreground">
+              <p class="mt-6 text-center text-xs leading-5 text-subtle-foreground">
                 {{ SIGN_UP_COPY.haveAccount }}
                 <button
                   type="button"
@@ -217,16 +217,16 @@ const host = computed(() => {
                 aria-hidden="true"
                 ><ComfyCLogo :size="20"
               /></span>
-              <DialogTitle class="mt-5 text-center text-title font-semibold">{{
+              <DialogTitle class="mt-5 text-center text-2xl font-semibold">{{
                 TOP_UP_COPY.title
               }}</DialogTitle>
-              <DialogDescription class="mt-1 text-center text-ui text-muted-foreground">{{
+              <DialogDescription class="mt-1 text-center text-sm text-muted-foreground">{{
                 TOP_UP_COPY.body
               }}</DialogDescription>
 
               <p
                 id="browser-amount-label"
-                class="mt-8 mb-2 text-ui font-medium text-muted-foreground"
+                class="mt-8 mb-2 text-sm font-medium text-muted-foreground"
               >
                 {{ TOP_UP_COPY.amountLabel }}
               </p>
@@ -238,7 +238,7 @@ const host = computed(() => {
               />
 
               <div
-                class="mt-6 flex items-center gap-3 rounded-control bg-card-background px-3 py-2.5 text-ui"
+                class="mt-6 flex items-center gap-3 rounded-control bg-card-background px-3 py-2.5 text-sm"
               >
                 <CreditCard :size="15" class="text-subtle-foreground" />
                 <span class="flex-1">{{ TOP_UP_COPY.card }}</span>
@@ -261,10 +261,10 @@ const host = computed(() => {
 
             <template v-else-if="browserSignIn.step === 'paid'">
               <CircleCheck :size="44" class="self-center text-status-running" aria-hidden="true" />
-              <DialogTitle class="mt-5 text-center text-title font-semibold">{{
+              <DialogTitle class="mt-5 text-center text-2xl font-semibold">{{
                 TOP_UP_COPY.paidTitle(usd(browserSignIn.added))
               }}</DialogTitle>
-              <DialogDescription class="mt-1 text-center text-ui text-muted-foreground">{{
+              <DialogDescription class="mt-1 text-center text-sm text-muted-foreground">{{
                 TOP_UP_COPY.paidBody
               }}</DialogDescription>
               <Button
@@ -287,14 +287,14 @@ const host = computed(() => {
                   ><ComfyCLogo :size="20"
                 /></span>
               </div>
-              <DialogTitle class="mt-5 text-center text-title font-semibold"
+              <DialogTitle class="mt-5 text-center text-2xl font-semibold"
                 >Comfy Desktop wants access</DialogTitle
               >
-              <DialogDescription class="mt-1 text-center text-ui text-muted-foreground"
+              <DialogDescription class="mt-1 text-center text-sm text-muted-foreground"
                 >Sign in to Comfy Cloud to continue</DialogDescription
               >
 
-              <p id="browser-ws-label" class="mt-8 mb-2 text-ui font-medium text-muted-foreground">
+              <p id="browser-ws-label" class="mt-8 mb-2 text-sm font-medium text-muted-foreground">
                 Workspace
               </p>
               <div
@@ -318,8 +318,8 @@ const host = computed(() => {
                 >
                   <Avatar size="lg">{{ w.initial }}</Avatar>
                   <span class="min-w-0 flex-1">
-                    <span class="block text-ui font-medium">{{ w.name }}</span>
-                    <span class="block text-ui text-subtle-foreground"
+                    <span class="block text-sm font-medium">{{ w.name }}</span>
+                    <span class="block text-xs leading-5 text-subtle-foreground"
                       >{{ w.plan }} · {{ roleLabel(w.role) }}</span
                     >
                   </span>
@@ -327,10 +327,10 @@ const host = computed(() => {
                 </button>
               </div>
 
-              <p class="mt-6 mb-2 text-ui font-medium text-muted-foreground">
+              <p class="mt-6 mb-2 text-sm font-medium text-muted-foreground">
                 Comfy Desktop will be able to
               </p>
-              <ul class="flex flex-col gap-1.5 text-ui">
+              <ul class="flex flex-col gap-1.5 text-sm">
                 <li v-for="p in CONSENT_PERMISSIONS" :key="p.scope" class="flex items-center gap-2">
                   <Check :size="14" class="text-status-running" />{{ p.plain }}
                 </li>
@@ -338,7 +338,7 @@ const host = computed(() => {
 
               <button
                 type="button"
-                class="mt-4 inline-flex items-center gap-1 self-start rounded-min text-ui text-subtle-foreground outline-none hover:text-base-foreground focus-visible:ring-2 focus-visible:ring-border-focus"
+                class="mt-4 inline-flex items-center gap-1 self-start rounded-min text-xs leading-5 text-subtle-foreground outline-none hover:text-base-foreground focus-visible:ring-2 focus-visible:ring-border-focus"
                 :aria-expanded="details"
                 data-testid="browser-signin-details"
                 @click="details = !details"
@@ -351,19 +351,17 @@ const host = computed(() => {
               </button>
               <div
                 v-if="details"
-                class="mt-2 flex flex-col gap-3 rounded-control bg-card-background p-3 text-ui"
+                class="mt-2 flex flex-col gap-3 rounded-control bg-card-background p-3 text-sm"
               >
                 <div>
                   <p class="text-subtle-foreground">Permissions</p>
-                  <ul
-                    class="mt-1 flex flex-col gap-0.5 font-mono text-[12px] text-muted-foreground"
-                  >
+                  <ul class="mt-1 flex flex-col gap-0.5 font-mono text-xs text-muted-foreground">
                     <li v-for="p in CONSENT_PERMISSIONS" :key="p.scope">{{ p.scope }}</li>
                   </ul>
                 </div>
                 <div>
                   <p class="text-subtle-foreground">You’ll be redirected to</p>
-                  <p class="mt-1 font-mono text-[12px] break-all text-muted-foreground">
+                  <p class="mt-1 font-mono text-xs break-all text-muted-foreground">
                     {{ FAKE_CALLBACK_URL }}
                   </p>
                 </div>

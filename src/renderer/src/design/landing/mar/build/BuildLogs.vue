@@ -99,14 +99,14 @@ onBeforeUnmount(() => clearInterval(timer))
   <DialogRoot v-model:open="open">
     <DialogContent size="lg" class="mar-wizard mss w-[min(760px,calc(100vw-48px))] p-0">
       <div v-if="live" class="mar-wizard-body mss-body">
-        <DialogTitle as="h3" class="text-title font-semibold"
+        <DialogTitle as="h3" class="text-2xl font-semibold"
           >{{ inst?.name ?? 'ComfyUI' }} logs</DialogTitle
         >
         <pre ref="box" class="mss-logs mbl-live">{{ liveText }}</pre>
       </div>
       <template v-else>
         <div class="mar-wizard-body mss-body mss-body-inst">
-          <DialogTitle as="h3" class="text-title font-semibold"
+          <DialogTitle as="h3" class="text-2xl font-semibold"
             >{{ updating ? 'Updating' : 'Starting' }} {{ inst?.name ?? 'ComfyUI' }}</DialogTitle
           >
           <BuildProgress v-model:logs="logsOpen" :steps :now :log />

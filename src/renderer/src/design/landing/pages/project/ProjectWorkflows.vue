@@ -174,7 +174,7 @@ function addFolder(path: string): void {
   <template v-else>
     <p
       v-if="!proto.signedIn"
-      class="mt-1 mb-1 flex items-center gap-1 text-ui text-subtle-foreground"
+      class="mt-1 mb-1 flex items-center gap-1 text-xs leading-5 text-subtle-foreground"
     >
       Showing this computer only.
       <Button

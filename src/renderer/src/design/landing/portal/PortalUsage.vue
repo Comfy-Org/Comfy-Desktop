@@ -15,14 +15,14 @@ const space = computed(() => currentSpace.value)
   <div class="mx-auto w-full max-w-280 px-10 pb-16">
     <PageHeader title="Usage" />
     <Card class="mb-3.5 p-5">
-      <p class="text-ui text-muted-foreground">
-        <span class="text-title font-semibold text-base-foreground tabular-nums">{{
+      <p class="text-sm text-muted-foreground">
+        <span class="text-2xl font-semibold text-base-foreground tabular-nums">{{
           fmt(space.budget - space.used)
         }}</span>
         of {{ fmt(space.budget) }} credits left · resets Nov 1
       </p>
       <Meter :value="space.used" :max="space.budget" class="mt-4" />
-      <p v-if="space.billing.hardStop" class="mt-3 text-ui text-subtle-foreground">
+      <p v-if="space.billing.hardStop" class="mt-3 text-xs leading-5 text-subtle-foreground">
         Runs pause when credits run out. Ask {{ STUDIO.name }} for more.
       </p>
     </Card>

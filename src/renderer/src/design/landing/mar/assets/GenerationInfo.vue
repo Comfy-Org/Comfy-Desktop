@@ -172,7 +172,7 @@ const unnamed = computed(
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .gi-sources i {
   width: 6px;
@@ -193,7 +193,7 @@ const unnamed = computed(
 }
 .gi-gap {
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .gi-rows {
   display: flex;
@@ -206,7 +206,7 @@ const unnamed = computed(
   align-items: baseline;
   justify-content: space-between;
   gap: 16px;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .gi-rows dt {
   flex: none;
@@ -232,13 +232,13 @@ const unnamed = computed(
 }
 .gi-k {
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 /* Titles read like the panel's section labels: small, uppercase. */
 .gi-title {
   color: var(--color-muted-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -273,7 +273,7 @@ const unnamed = computed(
   padding: 7px 10px;
   border-radius: 8px;
   background: var(--gi-fill);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
@@ -291,7 +291,7 @@ const unnamed = computed(
   padding: 0;
   background: transparent;
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 :root .proto-ui.proto-ui.proto-ui .gi-more:hover {
@@ -317,12 +317,12 @@ const unnamed = computed(
   width: 84px;
   flex: none;
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .gi-model {
   min-width: 0;
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -343,11 +343,11 @@ const unnamed = computed(
 }
 .gi-params dt {
   color: var(--color-muted-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .gi-params dd {
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -364,7 +364,7 @@ const unnamed = computed(
   padding: 0;
   background: transparent;
   color: var(--color-muted-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -384,7 +384,7 @@ const unnamed = computed(
   background: var(--gi-fill);
   color: var(--color-muted-foreground);
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 1.5;
 }
 .gi-skel {

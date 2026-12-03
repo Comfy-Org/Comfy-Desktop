@@ -274,7 +274,7 @@ function toList(e: KeyboardEvent): void {
   padding: 0 8px 0 7px;
   background: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   line-height: 1;
   outline: none;
@@ -282,11 +282,11 @@ function toList(e: KeyboardEvent): void {
 }
 /* Beats the prototype's reset on buttons and inputs (.proto-ui x3). */
 :root .proto-ui.proto-ui.proto-ui .mar-ro-trigger {
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 :root .proto-ui.proto-ui.proto-ui .mar-ro-filter input {
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 /* One build: nothing to pick, so it's just where this runs. */
 .mar-ro-trigger.is-static {
@@ -334,7 +334,7 @@ function toList(e: KeyboardEvent): void {
   gap: 10px;
   padding: 10px;
   color: var(--color-base-foreground);
-  font-size: var(--text-ui, 13px);
+  font-size: var(--text-sm);
   line-height: 1.35;
 }
 .mar-ro-current .mar-ro-tile {
@@ -411,7 +411,7 @@ function toList(e: KeyboardEvent): void {
 .mar-ro-meta {
   overflow: hidden;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -421,7 +421,7 @@ function toList(e: KeyboardEvent): void {
   align-items: center;
   gap: 4px;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   white-space: nowrap;
 }
 .mar-ro-hint.is-action {
@@ -469,7 +469,7 @@ function toList(e: KeyboardEvent): void {
   flex: 1;
   background: transparent;
   color: var(--color-base-foreground);
-  font-size: var(--text-ui, 13px);
+  font-size: var(--text-sm);
   outline: none;
 }
 .mar-ro-filter input::placeholder {
@@ -478,6 +478,6 @@ function toList(e: KeyboardEvent): void {
 .mar-ro-empty {
   padding: 10px 10px 8px;
   color: var(--color-subtle-foreground);
-  font-size: var(--text-ui, 13px);
+  font-size: var(--text-sm);
 }
 </style>

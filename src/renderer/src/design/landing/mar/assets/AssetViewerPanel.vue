@@ -158,8 +158,7 @@ const histogram = computed(() => {
               :aria-expanded="gamutMenu"
               @click="gamutMenu = !gamutMenu"
             >
-              <span>{{ exrView.gamut }}</span
-              ><ChevronDown :size="13" />
+              <span>{{ exrView.gamut }}</span><ChevronDown :size="13" />
             </button>
             <div v-if="gamutMenu" class="mad-menu is-down" role="menu">
               <button
@@ -288,7 +287,7 @@ const histogram = computed(() => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .mav-row.is-stack {
   flex-direction: column;
@@ -308,7 +307,7 @@ const histogram = computed(() => {
 }
 .mav-value {
   min-width: 52px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
@@ -375,7 +374,7 @@ const histogram = computed(() => {
   border-radius: 8px;
   background: transparent;
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .mav-head-btn:hover {
   background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
@@ -388,7 +387,7 @@ const histogram = computed(() => {
   align-items: center;
   gap: 10px;
   color: var(--color-base-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   cursor: pointer;
 }
 .mav-check input {
@@ -438,7 +437,7 @@ const histogram = computed(() => {
   justify-content: space-between;
   margin-top: -4px;
   color: var(--color-muted-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 .mav-swatches {

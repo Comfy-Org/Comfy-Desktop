@@ -35,8 +35,8 @@ function copy(text: string, what: string): void {
     <header class="flex items-start gap-3">
       <ModelTile :model :size="44" />
       <div class="min-w-0 flex-1">
-        <h2 class="text-[17px] leading-tight font-semibold">{{ model.name }}</h2>
-        <p class="mt-1 truncate font-mono text-[11px] text-subtle-foreground">{{ model.file }}</p>
+        <h2 class="text-lg leading-tight font-semibold">{{ model.name }}</h2>
+        <p class="mt-1 truncate font-mono text-xs text-subtle-foreground">{{ model.file }}</p>
       </div>
       <Button
         size="sm"
@@ -51,7 +51,7 @@ function copy(text: string, what: string): void {
       /></Button>
     </header>
 
-    <p class="mt-4 text-ui leading-relaxed text-muted-foreground">{{ model.description }}</p>
+    <p class="mt-4 text-sm leading-relaxed text-muted-foreground">{{ model.description }}</p>
 
     <div class="mt-4"><ModelStatus :model wide /></div>
 
@@ -71,13 +71,13 @@ function copy(text: string, what: string): void {
       <dt>License</dt>
       <dd>{{ model.license }}</dd>
       <dt>Folder</dt>
-      <dd class="font-mono text-[11px]">{{ model.folder }}</dd>
+      <dd class="font-mono text-xs">{{ model.folder }}</dd>
       <template v-if="model.installed">
         <dt>Added</dt>
         <dd>{{ model.addedAt }}</dd>
       </template>
       <dt>SHA256</dt>
-      <dd class="font-mono text-[11px]">{{ model.sha256 }}</dd>
+      <dd class="font-mono text-xs">{{ model.sha256 }}</dd>
     </dl>
 
     <section v-if="model.triggers?.length" class="mt-5">
@@ -96,11 +96,11 @@ function copy(text: string, what: string): void {
       <h3 class="mm-h">Used by</h3>
       <p
         v-if="!model.usedBy.length && !model.workflows.length"
-        class="mt-2 text-ui text-subtle-foreground"
+        class="mt-2 text-xs leading-5 text-subtle-foreground"
       >
         Nothing loads it yet.
       </p>
-      <ul v-else class="mt-2 flex flex-col gap-1 text-ui">
+      <ul v-else class="mt-2 flex flex-col gap-1 text-sm">
         <li v-for="b in model.usedBy" :key="b" class="mm-used">
           <span class="mm-used-kind">Build</span>{{ MODEL_BUILDS[b] ?? b }}
         </li>
@@ -145,7 +145,7 @@ function copy(text: string, what: string): void {
   grid-template-columns: 96px minmax(0, 1fr);
   gap: 8px 12px;
   margin-top: 18px;
-  font-size: 13px;
+  font-size: var(--text-xs);
 }
 .mm-meta dt {
   color: var(--color-subtle-foreground);
@@ -164,7 +164,7 @@ function copy(text: string, what: string): void {
 }
 .mm-h {
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -173,7 +173,7 @@ function copy(text: string, what: string): void {
   padding: 3px 9px;
   border-radius: 999px;
   background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .mm-used {
   display: flex;
@@ -184,7 +184,7 @@ function copy(text: string, what: string): void {
   width: 64px;
   flex-shrink: 0;
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .mm-fav-on {
   fill: currentColor;

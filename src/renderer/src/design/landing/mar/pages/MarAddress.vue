@@ -58,7 +58,7 @@ const open = (): void => toast(`Opening ${address}`)
   padding: 0 6px;
   border-radius: var(--radius-control);
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-decoration: underline;
   text-decoration-color: color-mix(in oklch, var(--color-base-foreground) 25%, transparent);
   text-underline-offset: 3px;

@@ -1404,7 +1404,7 @@ onBeforeUnmount(() => {
   border-radius: 8px;
   background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 :root .proto-ui.proto-ui.proto-ui .mad-back:hover {
   background: color-mix(in oklch, var(--color-base-foreground) 12%, transparent);
@@ -1413,7 +1413,7 @@ onBeforeUnmount(() => {
   min-width: 0;
   flex: 1;
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1548,7 +1548,7 @@ onBeforeUnmount(() => {
 }
 .mad-time {
   flex: none;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 :root .proto-ui.proto-ui.proto-ui .mad-viewer-btn {
@@ -1566,7 +1566,7 @@ onBeforeUnmount(() => {
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
   color: color-mix(in oklch, var(--color-base-foreground) 70%, transparent);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
@@ -1584,7 +1584,7 @@ onBeforeUnmount(() => {
   border-radius: 4px;
   color: color-mix(in oklch, var(--color-base-foreground) 45%, transparent);
   font-family: inherit;
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   transition:
     border-color 150ms ease,
@@ -1635,7 +1635,7 @@ onBeforeUnmount(() => {
   gap: 6px;
   padding: 0 12px 0 10px;
   background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 :root .proto-ui.proto-ui.proto-ui .mad-icon:hover {
@@ -1678,7 +1678,7 @@ onBeforeUnmount(() => {
   border-radius: 6px;
   background: transparent;
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-align: left;
 }
 :root .proto-ui.proto-ui.proto-ui .mad-menu button:hover {
@@ -1960,7 +1960,7 @@ onBeforeUnmount(() => {
   height: 44px;
   align-items: center;
   color: var(--color-base-foreground);
-  font-size: 14px;
+  font-size: var(--text-sm);
   font-weight: 600;
   user-select: none;
 }
@@ -1975,7 +1975,7 @@ onBeforeUnmount(() => {
   border-radius: 0;
   background: transparent;
   color: var(--color-muted-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   font-weight: 500;
   transition: color 140ms ease;
 }
@@ -2010,9 +2010,9 @@ onBeforeUnmount(() => {
 }
 .mad-name {
   overflow-wrap: anywhere;
-  font-size: var(--text-heading);
+  font-size: var(--text-base);
   font-weight: 600;
-  line-height: var(--text-heading--line-height);
+  line-height: 24px;
 }
 /* The details panel has room, so the five stars read a size up. */
 .mad-stars button svg {
@@ -2032,7 +2032,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 5px;
   color: var(--color-muted-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -2048,7 +2048,7 @@ onBeforeUnmount(() => {
   align-items: baseline;
   justify-content: space-between;
   gap: 16px;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .mad-rows dt {
   flex: none;
@@ -2075,7 +2075,7 @@ onBeforeUnmount(() => {
   border-radius: 8px;
   background: var(--mad-fill);
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 :root .proto-ui.proto-ui.proto-ui .mad-select:hover,
 :root .proto-ui.proto-ui.proto-ui .mad-select[aria-expanded='true'] {
@@ -2112,7 +2112,7 @@ onBeforeUnmount(() => {
   padding: 0 9px;
   border-radius: 999px;
   background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .mad-tag-t {
   min-width: 0;
@@ -2147,7 +2147,7 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   background: transparent;
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .mad-tag-add:hover {
   background: var(--mad-fill);
@@ -2165,7 +2165,7 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
   color: var(--color-base-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   outline: none;
 }
 :root .proto-ui.proto-ui.proto-ui .mad-tag-field::placeholder {
@@ -2200,7 +2200,7 @@ onBeforeUnmount(() => {
   border-radius: 8px;
   background: var(--color-base-foreground);
   color: var(--color-content-background);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 400;
   letter-spacing: 0;
   line-height: 1.45;
@@ -2245,7 +2245,7 @@ onBeforeUnmount(() => {
   border-radius: 8px;
   background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 :root .proto-ui.proto-ui.proto-ui .mad-btn:hover {
   background: color-mix(in oklch, var(--color-base-foreground) 12%, transparent);
@@ -2299,8 +2299,8 @@ onBeforeUnmount(() => {
 .mad-sub {
   margin-top: 4px;
   color: var(--color-muted-foreground);
-  font-size: var(--text-ui);
-  line-height: var(--text-ui--line-height);
+  font-size: var(--text-xs);
+  line-height: 20px;
 }
 .mad-chips {
   display: flex;
@@ -2323,7 +2323,7 @@ onBeforeUnmount(() => {
   padding: 10px 34px 10px 12px;
   border-radius: 10px;
   background: var(--mad-fill);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.55;
   overflow-wrap: anywhere;
   user-select: text;
@@ -2374,7 +2374,7 @@ onBeforeUnmount(() => {
   padding: 0;
   background: transparent;
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .mad-prompt-more:hover {
   color: var(--color-base-foreground);
@@ -2395,12 +2395,12 @@ onBeforeUnmount(() => {
   padding: 7px 10px;
   border-radius: 8px;
   background: var(--mad-fill);
-  font-size: 12.5px;
+  font-size: var(--text-xs);
 }
 .mad-model-role {
   flex: none;
   color: var(--color-muted-foreground);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 .mad-model-name {
   min-width: 0;
@@ -2427,7 +2427,7 @@ onBeforeUnmount(() => {
 }
 .mad-saved {
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2505,7 +2505,7 @@ onBeforeUnmount(() => {
   line-height: 18px;
 }
 .mad-location .mad-saved.is-parent {
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
 }
 

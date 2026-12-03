@@ -27,7 +27,11 @@ const templateName = computed(() => (caseOpen.value ? caseTemplateName(caseOpen.
 
 <template>
   <Select v-model="pick" :options="options" class="w-full" />
-  <p v-if="templateName" class="truncate text-ui text-subtle-foreground" :title="templateName">
+  <p
+    v-if="templateName"
+    class="truncate text-xs leading-5 text-subtle-foreground"
+    :title="templateName"
+  >
     {{ templateName }}
   </p>
 </template>

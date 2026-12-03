@@ -36,12 +36,12 @@ defineProps<{ items: { who: string; what: string; when: string }[] }>()
   align-items: start;
   gap: 10px;
   min-height: 40px;
-  font-size: var(--text-ui, 13px);
+  font-size: var(--text-sm);
   line-height: 20px;
 }
 .mar-tl-when {
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-align: right;
   font-variant-numeric: tabular-nums;
 }

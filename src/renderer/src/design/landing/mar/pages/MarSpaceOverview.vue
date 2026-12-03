@@ -168,8 +168,8 @@ const ISOLATION = computed(() => [
       <div v-for="t in tools" :key="t.id" class="mar-so-tool">
         <img :src="thumb(t.thumbId)" alt="" class="mar-so-thumb" />
         <div class="min-w-0 flex-1">
-          <p class="truncate text-ui font-medium">{{ t.name }}</p>
-          <p class="truncate text-ui text-subtle-foreground">
+          <p class="truncate text-sm font-medium">{{ t.name }}</p>
+          <p class="truncate text-xs leading-5 text-subtle-foreground">
             {{ FLAVOR_LABEL[t.flavor] }} · {{ t.cost }} credits a run
           </p>
         </div>
@@ -188,8 +188,8 @@ const ISOLATION = computed(() => [
       </div>
       <div v-for="r in space.requests" :key="r.id" class="mar-so-row">
         <div class="min-w-0 flex-1">
-          <p class="truncate text-ui font-medium">{{ r.title }}</p>
-          <p class="text-ui text-subtle-foreground">{{ r.by }} · {{ r.when }}</p>
+          <p class="truncate text-sm font-medium">{{ r.title }}</p>
+          <p class="text-xs leading-5 text-subtle-foreground">{{ r.by }} · {{ r.when }}</p>
         </div>
         <Select v-model="r.status" variant="ghost" size="sm" class="w-32" :options="STATUS" />
       </div>
@@ -246,7 +246,7 @@ const ISOLATION = computed(() => [
   align-items: center;
   gap: 7px;
   color: var(--color-muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .mar-so-label > svg {
   color: var(--color-subtle-foreground);
@@ -254,7 +254,7 @@ const ISOLATION = computed(() => [
 .mar-so-value {
   margin-top: 12px;
   color: var(--color-base-foreground);
-  font-size: 28px;
+  font-size: var(--text-3xl);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
@@ -263,7 +263,7 @@ const ISOLATION = computed(() => [
 /* A zero is a sentence, not a big "0". */
 .mar-so-value.is-empty {
   color: var(--color-muted-foreground);
-  font-size: 17px;
+  font-size: var(--text-lg);
   font-weight: 500;
   letter-spacing: -0.01em;
   line-height: 1.3;
@@ -271,7 +271,7 @@ const ISOLATION = computed(() => [
 .mar-so-of {
   margin-left: 2px;
   color: var(--color-subtle-foreground);
-  font-size: 15px;
+  font-size: var(--text-base);
   font-weight: 500;
   letter-spacing: 0;
 }
@@ -281,7 +281,7 @@ const ISOLATION = computed(() => [
   overflow: hidden;
   max-width: 100%;
   color: var(--color-subtle-foreground);
-  font-size: 13px;
+  font-size: var(--text-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -294,7 +294,7 @@ const ISOLATION = computed(() => [
   padding: 0 8px;
   border-radius: var(--radius-control);
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 :root .proto-ui.proto-ui.proto-ui .mar-so-act:hover {
   background: color-mix(in oklch, var(--color-base-foreground) 7%, transparent);
@@ -365,13 +365,13 @@ const ISOLATION = computed(() => [
 }
 .mar-so-title {
   color: var(--color-base-foreground);
-  font-size: 14px;
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 .mar-so-count {
   margin-left: 8px;
   color: var(--color-subtle-foreground);
-  font-size: 13px;
+  font-size: var(--text-xs);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
@@ -393,7 +393,7 @@ const ISOLATION = computed(() => [
 .mar-so-runs {
   flex-shrink: 0;
   color: var(--color-muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
 /* Isolation: each value under its label, wrapping, two to a row. */
@@ -405,7 +405,7 @@ const ISOLATION = computed(() => [
 }
 .mar-so-fact {
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--text-xs);
 }
 .mar-so-fact dt {
   display: flex;

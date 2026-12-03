@@ -21,7 +21,7 @@ defineEmits<{ reset: [] }>()
           >
             <span
               :class="[
-                'min-w-0 text-ui leading-tight',
+                'min-w-0 text-sm leading-tight',
                 stack && 'truncate',
                 changed ? 'text-base-foreground' : 'text-subtle-foreground'
               ]"

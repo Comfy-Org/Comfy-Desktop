@@ -91,30 +91,33 @@ function downloadAll(ids: string[]): void {
         <div v-for="x in models" :key="x.id" class="mm-env-row">
           <ModelTile :model="x" :size="30" />
           <span class="min-w-0">
-            <span class="block truncate text-ui font-medium">{{ x.name }}</span>
-            <span class="block truncate font-mono text-[11px] text-subtle-foreground">{{
+            <span class="block truncate text-sm font-medium">{{ x.name }}</span>
+            <span class="block truncate font-mono text-xs text-subtle-foreground">{{
               x.file
             }}</span>
           </span>
-          <span class="text-ui text-muted-foreground">{{ TYPE_LABEL[x.type] }}</span>
-          <span class="text-right text-ui text-subtle-foreground tabular-nums">{{
+          <span class="text-sm text-muted-foreground">{{ TYPE_LABEL[x.type] }}</span>
+          <span class="text-right text-xs leading-5 text-subtle-foreground tabular-nums">{{
             fmtSize(x.sizeGb)
           }}</span>
           <ModelStatus :model="x" />
         </div>
-        <p v-if="!models.length" class="px-3 py-6 text-center text-ui text-subtle-foreground">
+        <p
+          v-if="!models.length"
+          class="px-3 py-6 text-center text-xs leading-5 text-subtle-foreground"
+        >
           {{ q ? 'No models match.' : 'No workflow in this build loads a model yet.' }}
         </p>
       </div>
-      <p class="mt-2 px-1 text-[12px] text-subtle-foreground">
+      <p class="mt-2 px-1 text-xs text-subtle-foreground">
         {{ fmtSize(size) }} in the shared models folder. Other builds use the same files, so nothing
         is downloaded twice.
       </p>
     </template>
     <div v-else class="mm-env-list mar-surface">
       <div v-for="n in nodes" :key="n.name" class="mm-env-row is-node">
-        <span class="flex-1 truncate text-ui">{{ n.name }}</span>
-        <span class="text-ui text-subtle-foreground tabular-nums">v{{ n.version }}</span>
+        <span class="flex-1 truncate text-sm">{{ n.name }}</span>
+        <span class="text-xs leading-5 text-subtle-foreground tabular-nums">v{{ n.version }}</span>
         <Badge v-if="!n.updated"><ArrowDownToLine :size="11" />Update</Badge>
         <span v-else class="w-16" />
       </div>
@@ -131,7 +134,7 @@ function downloadAll(ids: string[]): void {
   padding: 12px 14px;
   border-radius: 14px;
   background: color-mix(in oklch, var(--color-status-warning, #f5b14c) 11%, transparent);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .mm-env-alert > svg {
   color: var(--color-status-warning, #f5b14c);

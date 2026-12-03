@@ -63,8 +63,8 @@ const logLines = computed(() =>
       >
         <Wrench :size="24" />
       </span>
-      <h2 class="m-0 mt-3 text-[18px] font-semibold">{{ REPAIR_COPY.repairing(inst.name) }}</h2>
-      <p class="m-0 mt-1 text-[13px] text-muted-foreground">{{ buildLine }}</p>
+      <h2 class="m-0 mt-3 text-lg font-semibold">{{ REPAIR_COPY.repairing(inst.name) }}</h2>
+      <p class="m-0 mt-1 text-sm text-muted-foreground">{{ buildLine }}</p>
       <div
         class="mt-5 h-1 w-64 overflow-hidden rounded-full bg-secondary-background-hover"
         role="progressbar"
@@ -76,7 +76,7 @@ const logLines = computed(() =>
           :style="{ transform: `scaleX(${repairing / 100})` }"
         />
       </div>
-      <p class="m-0 mt-3 text-[13px] text-base-foreground tabular-nums" aria-live="polite">
+      <p class="m-0 mt-3 text-sm text-base-foreground tabular-nums" aria-live="polite">
         {{ REPAIR_COPY.repairSteps }} {{ repairing }}%
       </p>
     </div>
@@ -92,15 +92,15 @@ const logLines = computed(() =>
       >
         <TriangleAlert :size="26" />
       </span>
-      <h2 class="m-0 text-[18px] font-semibold">
+      <h2 class="m-0 text-lg font-semibold">
         {{ again ? REPAIR_COPY.againTitle : failure.title }}
       </h2>
-      <p class="m-0 text-[13px] leading-5 text-muted-foreground">
+      <p class="m-0 text-sm leading-5 text-muted-foreground">
         {{ again ? REPAIR_COPY.againMessage : failure.message }}
       </p>
       <pre
         v-if="logLines"
-        class="m-0 mt-1 max-h-36 w-full overflow-auto rounded-control bg-secondary-background p-3 text-left font-mono text-[11px] leading-[1.5] whitespace-pre-wrap text-muted-foreground"
+        class="m-0 mt-1 max-h-36 w-full overflow-auto rounded-control bg-secondary-background p-3 text-left font-mono text-xs leading-[1.5] whitespace-pre-wrap text-muted-foreground"
         >{{ logLines }}</pre>
       <div v-if="again" class="mt-2 flex flex-col items-center gap-2" data-start-again>
         <div class="flex items-center gap-2">

@@ -238,11 +238,11 @@ function save(): void {
 .bo-label,
 .bo-hint {
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .bo-num {
   color: var(--color-base-foreground);
-  font-size: 22px;
+  font-size: var(--text-2xl);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
@@ -269,7 +269,7 @@ function save(): void {
   margin-top: auto;
   padding-top: 20px;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .bo-fact {
   display: grid;
@@ -284,13 +284,13 @@ function save(): void {
   align-items: center;
   gap: 2px;
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .bo-path > .truncate {
   margin-right: auto;
   padding-right: 12px;
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 @media (max-width: 760px) {
   .bo-grid {

@@ -615,8 +615,10 @@ function confirmDelete(): void {
                     :title="`Edit session ${row.run.session}`"
                     @click="rename(row.run)"
                   >
-                    <span class="truncate">{{ row.run.session }}</span
-                    ><Pencil :size="12" class="bench-name-pen" />
+                    <span class="truncate">{{ row.run.session }}</span><Pencil
+                      :size="12"
+                      class="bench-name-pen"
+                    />
                   </button>
                   <span class="mar-table-sub"
                     >{{ row.run.date }} · {{ plural(row.run.durations.length, 'run') }}</span
@@ -771,10 +773,10 @@ function confirmDelete(): void {
 
     <DialogRoot :open="Boolean(deleting)" @update:open="(v: boolean) => !v && (deleting = null)">
       <DialogContent size="md" class="px-6 pt-6 pb-5">
-        <DialogTitle class="pr-8 text-heading font-semibold"
+        <DialogTitle class="pr-8 text-base font-semibold"
           >Delete {{ deleting?.workflow }}?</DialogTitle
         >
-        <DialogDescription class="mt-2 text-ui leading-relaxed text-muted-foreground">
+        <DialogDescription class="mt-2 text-sm leading-relaxed text-muted-foreground">
           This will permanently delete all files for session {{ deleting?.session }}. This cannot be
           undone.
         </DialogDescription>

@@ -36,7 +36,7 @@ const { option } = defineProps<{ option: number }>()
         >
           <span class="cv-laptop" aria-hidden="true"></span>
           <span class="grid cv-grow">
-            <span class="cv-val" style="font-size: 15px; font-weight: 600"
+            <span class="cv-val" style="font-size: var(--text-base); font-weight: 600"
               >{{ D.chip }} · {{ D.memGb }} GB</span
             >
             <span class="cv-meta">Detected. Uses the {{ D.build }} build.</span>
@@ -92,7 +92,7 @@ const { option } = defineProps<{ option: number }>()
           ComfyUI <span class="cv-token">{{ D.version }} Stable</span> installs to
           <span class="cv-token">{{ D.path }}</span> and runs on
           <span class="cv-token">{{ D.build }}</span> on your {{ D.chip }}.
-          <span class="cv-meta" style="display: block; margin-top: 8px; font-size: 13px"
+          <span class="cv-meta" style="display: block; margin-top: 8px; font-size: var(--text-xs)"
             >{{ D.downloadGb }} GB download · ~{{ REQUIRED_GB }} GB required · {{ D.freeGb }} GB
             free</span
           >
@@ -119,8 +119,9 @@ const { option } = defineProps<{ option: number }>()
               <span class="cv-meta">~{{ REQUIRED_GB }} GB required</span>
             </dd>
             <dd v-else>
-              <span class="cv-val">{{ D.path }}</span
-              ><span class="cv-meta">{{ D.freeGb }} GB free · ~{{ REQUIRED_GB }} GB required</span>
+              <span class="cv-val">{{ D.path }}</span><span class="cv-meta"
+                >{{ D.freeGb }} GB free · ~{{ REQUIRED_GB }} GB required</span
+              >
             </dd>
             <span v-if="option === 3" class="cv-btn is-sm">Done</span>
             <span v-else class="cv-btn is-ghost is-sm">Change</span>

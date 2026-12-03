@@ -83,7 +83,7 @@ function download(): void {
   align-items: center;
   gap: 5px;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .mm-progress {
   display: flex;
@@ -99,7 +99,7 @@ function download(): void {
 .mm-progress-label {
   overflow: hidden;
   color: var(--color-muted-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;

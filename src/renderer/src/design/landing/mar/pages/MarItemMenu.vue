@@ -173,7 +173,7 @@ watch(open, (o) => {
   margin: 0;
   padding: 6px 8px 4px;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
 }
 .mar-menu-ask {
@@ -186,7 +186,7 @@ watch(open, (o) => {
 .mar-menu-ask-text {
   margin: 0;
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
 }
 .mar-menu-ask-actions {
@@ -199,7 +199,7 @@ watch(open, (o) => {
   padding: 0 10px;
   border-radius: 8px;
   color: var(--color-muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 :root .proto-ui.proto-ui.proto-ui .mar-menu-ask-btn:hover,
 :root .proto-ui.proto-ui.proto-ui .mar-menu-ask-btn:focus-visible {
@@ -216,6 +216,6 @@ watch(open, (o) => {
 .mar-menu-hint {
   color: var(--color-subtle-foreground);
   font-family: inherit;
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 </style>

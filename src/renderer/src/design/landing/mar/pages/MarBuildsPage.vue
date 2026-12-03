@@ -947,7 +947,7 @@ const newLabel = computed(() =>
   padding: 12px 8px 0;
 }
 :root .proto-ui.proto-ui.proto-ui .mar-build .mar-item-name {
-  font-size: 14px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 /* The chip's inset on the strip. */
@@ -991,7 +991,7 @@ const newLabel = computed(() =>
   padding-top: 12px;
   border-top: 1px solid color-mix(in oklch, var(--color-base-foreground) 9%, transparent);
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 18px;
 }
 .mar-build-row {
@@ -1013,7 +1013,7 @@ const newLabel = computed(() =>
 }
 .mar-build-gpu {
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 .mar-build-spec .is-error {
@@ -1154,13 +1154,13 @@ const newLabel = computed(() =>
 }
 :root .proto-ui.proto-ui.proto-ui .mar-bc-row .mar-item-name {
   flex-shrink: 0;
-  font-size: 14px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 .mar-bc-row .mar-item-meta {
   gap: 10px;
   color: var(--color-muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-xs);
 }
 .mar-bc-specs-text {
   min-width: 0;
@@ -1178,7 +1178,7 @@ const newLabel = computed(() =>
 :root .proto-ui.proto-ui.proto-ui .mar-bc-note {
   flex-shrink: 0;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   white-space: pre;
 }
 :root .proto-ui.proto-ui.proto-ui .mar-bc-note::before {
@@ -1196,7 +1196,7 @@ const newLabel = computed(() =>
   border-radius: 6px;
   background: color-mix(in oklch, var(--color-status-warning, #f5b14c) 14%, transparent);
   color: var(--color-status-warning, #f5b14c);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 :root .proto-ui.proto-ui.proto-ui .mar-bc-update:not(:disabled) {
@@ -1228,7 +1228,7 @@ const newLabel = computed(() =>
   border: 0;
   border-radius: 6px;
   font-family: inherit;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
   cursor: pointer;
   backdrop-filter: blur(12px);
@@ -1255,7 +1255,7 @@ const newLabel = computed(() =>
   border-radius: 5px;
   background: var(--color-base-foreground);
   color: var(--color-base-background, #000);
-  font-size: 10px;
+  font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -1313,7 +1313,7 @@ const newLabel = computed(() =>
   align-items: center;
   gap: 7px;
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 :is(.mar-bc-row, .mar-build) .mar-bc-badge.is-ok {

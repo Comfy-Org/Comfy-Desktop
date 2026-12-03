@@ -106,7 +106,7 @@ const picked = computed(() => options.find((o) => o.value === model.value) ?? op
   border-radius: 4px;
   background: color-mix(in oklch, var(--color-base-foreground) 16%, transparent);
   color: var(--color-muted-foreground);
-  font-size: 10px;
+  font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0.04em;
   line-height: 14px;

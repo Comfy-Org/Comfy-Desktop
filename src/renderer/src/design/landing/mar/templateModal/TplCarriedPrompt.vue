@@ -37,7 +37,7 @@ import { carried } from '../create/carriedText'
   background: transparent;
   color: var(--color-base-foreground);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.55;
   resize: none;
   outline: none;

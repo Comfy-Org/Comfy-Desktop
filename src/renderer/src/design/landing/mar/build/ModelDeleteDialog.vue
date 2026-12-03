@@ -35,10 +35,10 @@ function confirm(): void {
 <template>
   <DialogRoot v-model:open="open">
     <DialogContent size="md" class="px-6 pt-6 pb-5">
-      <DialogTitle class="pr-8 text-heading font-semibold">
+      <DialogTitle class="pr-8 text-base font-semibold">
         {{ models.length === 1 ? `Delete ${models[0]?.name}?` : `Delete ${models.length} models?` }}
       </DialogTitle>
-      <DialogDescription class="mt-2 text-ui leading-relaxed text-muted-foreground">
+      <DialogDescription class="mt-2 text-sm leading-relaxed text-muted-foreground">
         Frees {{ fmtSize(size) }}. The file{{ models.length === 1 ? '' : 's' }} go{{
           models.length === 1 ? 'es' : ''
         }}
@@ -73,7 +73,7 @@ function confirm(): void {
   border-radius: 12px;
   background: color-mix(in oklch, var(--color-status-warning, #f5b14c) 12%, transparent);
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.45;
 }
 .mm-del-warn svg {

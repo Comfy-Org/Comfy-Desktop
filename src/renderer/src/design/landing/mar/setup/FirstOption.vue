@@ -135,8 +135,8 @@ const detail = (): (typeof WAYS)[number] => WAYS.find((w) => w.id === s.runOn) ?
   overflow: hidden;
   background: oklch(0.12 0.003 285);
   color: var(--color-muted-foreground);
-  font-size: var(--text-ui);
-  line-height: var(--text-ui--line-height);
+  font-size: var(--text-sm);
+  line-height: 20px;
 }
 .fo-amb {
   position: absolute;
@@ -164,7 +164,7 @@ const detail = (): (typeof WAYS)[number] => WAYS.find((w) => w.id === s.runOn) ?
 }
 .fo-title {
   color: var(--ink);
-  font-size: var(--text-title, 24px);
+  font-size: var(--text-2xl);
   font-weight: 600;
   letter-spacing: -0.01em;
 }
@@ -228,7 +228,7 @@ const detail = (): (typeof WAYS)[number] => WAYS.find((w) => w.id === s.runOn) ?
 }
 .fo-name {
   color: var(--ink);
-  font-size: 15px;
+  font-size: var(--text-base);
   font-weight: 600;
   letter-spacing: -0.01em;
 }
@@ -286,7 +286,7 @@ const detail = (): (typeof WAYS)[number] => WAYS.find((w) => w.id === s.runOn) ?
   display: grid;
   gap: 8px;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
 }
 .fo-consent [role='checkbox'] {
@@ -339,7 +339,7 @@ const detail = (): (typeof WAYS)[number] => WAYS.find((w) => w.id === s.runOn) ?
   padding-top: 170px;
 }
 .v3 .fo-title {
-  font-size: 32px;
+  font-size: var(--text-3xl);
   line-height: 1.15;
 }
 .v3 .fo-ways {
@@ -377,7 +377,7 @@ const detail = (): (typeof WAYS)[number] => WAYS.find((w) => w.id === s.runOn) ?
   padding-top: 8px;
 }
 .v4 .fo-title {
-  font-size: 32px;
+  font-size: var(--text-3xl);
   line-height: 1.15;
 }
 .v4 .fo-ways {

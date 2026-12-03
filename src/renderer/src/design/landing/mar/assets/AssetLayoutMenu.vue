@@ -184,8 +184,7 @@ const showLabel = computed(() => {
             :class="menuItem"
             @select.prevent="d.on.value = !d.on.value"
           >
-            <span class="flex-1">{{ d.label }}</span
-            ><Check v-if="d.on.value" :size="14" />
+            <span class="flex-1">{{ d.label }}</span><Check v-if="d.on.value" :size="14" />
           </DropdownMenuItem>
         </DropdownMenuSubContent>
       </DropdownMenuSub>
@@ -216,7 +215,7 @@ const showLabel = computed(() => {
 :root .alm.alm.proto-ui.proto-ui .alm-label {
   padding: 8px 10px 4px;
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -257,7 +256,7 @@ const showLabel = computed(() => {
   align-items: center;
   justify-content: center;
   padding: 0 8px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 400;
   border-radius: 6px;
   background: transparent;
@@ -277,7 +276,7 @@ const showLabel = computed(() => {
   gap: 6px;
   height: var(--alm-row-height);
   padding: 0 10px;
-  font-size: 13px;
+  font-size: var(--text-xs);
 }
 .alm-size > span {
   flex: 1;
@@ -323,12 +322,12 @@ const showLabel = computed(() => {
   height: var(--alm-row-height);
   background: transparent;
   box-shadow: none;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 /* Size and Sort by read as the section labels. */
 :root .alm.alm.proto-ui.proto-ui .alm-cap {
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;

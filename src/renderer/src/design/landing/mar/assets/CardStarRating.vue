@@ -204,7 +204,7 @@ function onFocusStar(n: number): void {
 }
 .mar-rate-count {
   min-width: 7px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
   line-height: 1;
   font-variant-numeric: tabular-nums;

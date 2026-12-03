@@ -117,10 +117,10 @@ const details = ref(false)
         <img :src="cover" alt="" />
       </span>
       <InstanceGlyph v-else :inst="inst" size="lg" />
-      <h2 class="m-0 mt-4 max-w-full truncate text-[18px] font-semibold" :title="title">
+      <h2 class="m-0 mt-4 max-w-full truncate text-lg font-semibold" :title="title">
         {{ title }}
       </h2>
-      <p class="m-0 mt-1 text-[13px] text-muted-foreground tabular-nums" aria-live="polite">
+      <p class="m-0 mt-1 text-sm text-muted-foreground tabular-nums" aria-live="polite">
         {{ subtitle }}
       </p>
 
@@ -149,7 +149,7 @@ const details = ref(false)
               <span class="min-w-0 flex-1 truncate">{{ s.label }}</span>
               <span
                 v-if="s.percent !== undefined && s.state !== 'done'"
-                class="text-[12px] text-muted-foreground tabular-nums"
+                class="text-xs text-muted-foreground tabular-nums"
                 >{{ s.percent }}%</span
               >
             </span>
@@ -164,12 +164,12 @@ const details = ref(false)
             >
               <span :style="{ transform: `scaleX(${s.progress})` }" />
             </span>
-            <span v-if="s.note" class="text-[12px] text-muted-foreground">{{ s.note }}</span>
+            <span v-if="s.note" class="text-xs text-muted-foreground">{{ s.note }}</span>
           </span>
         </li>
       </ol>
 
-      <div class="mt-5 flex items-center gap-5 text-[13px]">
+      <div class="mt-5 flex items-center gap-5 text-sm">
         <button type="button" class="mar-opening-link" @click="cancelStart(inst)">
           {{ START_COPY.cancel }}
         </button>
@@ -259,7 +259,7 @@ const details = ref(false)
   align-items: flex-start;
   gap: 12px;
   padding: 9px 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--color-base-foreground);
 }
@@ -306,7 +306,7 @@ const details = ref(false)
   padding: 0;
   background: none;
   color: var(--color-muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 :root .proto-ui.proto-ui.proto-ui .mar-opening-link:hover {
   color: var(--color-base-foreground);
@@ -327,7 +327,7 @@ const details = ref(false)
   border-radius: 14px;
   background: color-mix(in oklch, var(--color-base-foreground) 6%, var(--color-content-background));
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 18px;
   text-align: left;
 }

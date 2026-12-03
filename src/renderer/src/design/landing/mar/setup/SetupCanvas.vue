@@ -470,7 +470,7 @@ const approved = (p: Page): number => (p.notes ?? []).filter((n) => verdicts[n.i
   padding: 24px 40px 40px;
   background: oklch(0.16 0.003 285);
   color: var(--color-muted-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
 }
 .mss-canvas-head {
   display: flex;
@@ -487,7 +487,7 @@ const approved = (p: Page): number => (p.notes ?? []).filter((n) => verdicts[n.i
 .mss-canvas-group {
   margin: 0 6px 0 14px;
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -505,7 +505,7 @@ const approved = (p: Page): number => (p.notes ?? []).filter((n) => verdicts[n.i
 }
 .mss-canvas-title h1 {
   color: var(--color-base-foreground);
-  font-size: var(--text-title, 24px);
+  font-size: var(--text-2xl);
   font-weight: 600;
   letter-spacing: -0.01em;
 }
@@ -594,7 +594,7 @@ const approved = (p: Page): number => (p.notes ?? []).filter((n) => verdicts[n.i
   justify-content: center;
   border-radius: 999px;
   background: oklch(1 0 0 / 0.08);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 .mss-canvas-notes li.is-yes .mss-canvas-n {

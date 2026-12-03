@@ -345,7 +345,7 @@ const hasResult = computed(() => phase.value === 'done' && !!chart.value)
                 >
                 <DropdownMenuItem @select="importWorkflow()"
                   ><Upload :size="15" />Import API workflow<span
-                    class="ml-auto pl-4 text-[12px] text-subtle-foreground"
+                    class="ml-auto pl-4 text-xs text-subtle-foreground"
                     >or drop the .json</span
                   ></DropdownMenuItem
                 >
@@ -452,7 +452,7 @@ const hasResult = computed(() => phase.value === 'done' && !!chart.value)
           <div v-else-if="chart" class="mar-pt-summary-grid">
             <div class="flex flex-col gap-2.5">
               <span class="mar-pt-median">{{ chart.median }}</span>
-              <span class="text-[12.5px] text-muted-foreground"
+              <span class="text-xs text-muted-foreground"
                 >Median run · {{ chart.count }} measured · 0 failed</span
               >
             </div>
@@ -467,8 +467,8 @@ const hasResult = computed(() => phase.value === 'done' && !!chart.value)
             </dl>
           </div>
           <div v-else class="pt-1 pb-1.5">
-            <p class="m-0 mb-1.5 text-[15px] font-medium text-base-foreground">No results yet</p>
-            <p class="m-0 text-ui text-muted-foreground">
+            <p class="m-0 mb-1.5 text-sm font-medium text-base-foreground">No results yet</p>
+            <p class="m-0 text-sm text-muted-foreground">
               Choose a workflow and press Run. Results stay here until the next run.
             </p>
           </div>
@@ -509,7 +509,7 @@ const hasResult = computed(() => phase.value === 'done' && !!chart.value)
       <DialogContent size="md">
         <div class="flex flex-col gap-1.5 px-5 pt-5">
           <DialogTitle class="m-0 text-base font-semibold">Choose an example workflow</DialogTitle>
-          <DialogDescription class="m-0 text-ui text-muted-foreground"
+          <DialogDescription class="m-0 text-sm text-muted-foreground"
             >Missing models will be downloaded automatically.</DialogDescription
           >
         </div>
@@ -522,8 +522,8 @@ const hasResult = computed(() => phase.value === 'done' && !!chart.value)
             :class="picked === e.file && 'is-on'"
             @click="picked = e.file"
           >
-            <span class="text-ui font-medium text-base-foreground">{{ e.title }}</span>
-            <span class="text-[12px] text-muted-foreground">{{ e.text }} · {{ e.file }}</span>
+            <span class="text-sm font-medium text-base-foreground">{{ e.title }}</span>
+            <span class="text-xs text-muted-foreground">{{ e.text }} · {{ e.file }}</span>
           </button>
         </div>
         <div class="flex justify-end gap-2 px-5 pb-5">

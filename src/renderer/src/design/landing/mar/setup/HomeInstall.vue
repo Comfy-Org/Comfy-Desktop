@@ -217,7 +217,7 @@ const install = (): void => (blocked.value ? changeFromHome() : installInBackgro
   align-items: center;
   gap: 4px;
   margin-top: 14px;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .mss-home-packs-pick {
   display: flex;
@@ -231,7 +231,7 @@ const install = (): void => (blocked.value ? changeFromHome() : installInBackgro
   border-radius: 6px;
   background: transparent;
   color: var(--color-subtle-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-decoration: underline;
   text-underline-offset: 3px;
 }

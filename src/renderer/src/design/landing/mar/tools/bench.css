@@ -59,7 +59,7 @@
 }
 .bench-menu-title {
   padding: 6px 10px 4px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -96,14 +96,14 @@
 }
 :root .proto-ui.proto-ui.proto-ui .bench-group-toggle.is-label {
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 :root .proto-ui.proto-ui.proto-ui .bench-group-toggle.is-named {
   color: var(--color-base-foreground);
-  font-size: 14px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 .bench-chevron {
@@ -123,13 +123,13 @@
 :root .proto-ui.proto-ui.proto-ui .bench-group-meta {
   flex-shrink: 0;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 .bench-note {
   margin: 0 0 8px 16px;
   color: var(--color-muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-xs);
 }
 
 /* Table: the one table (table.css), in its own grid. On a narrow window
@@ -211,7 +211,7 @@
   padding: 0 4px;
   border-radius: 6px;
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   line-height: 18px;
   cursor: text;
@@ -237,7 +237,7 @@
   border-radius: 6px;
   background: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   outline: none;
   box-shadow: 0 0 0 2px var(--color-border-focus);
@@ -310,7 +310,7 @@
   justify-content: flex-end;
   gap: 4px;
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -325,7 +325,7 @@
   border-radius: 6px;
   background: color-mix(in oklch, var(--color-status-success, #4ade80) 14%, transparent);
   color: var(--color-status-success, #4ade80);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
 }
 .bench-pill.is-baseline {
@@ -374,7 +374,7 @@
   margin-top: 6px;
   padding-left: 12px;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 /* Floating selection bar */
@@ -393,7 +393,7 @@
   background: #f5f5f5;
   box-shadow: var(--shadow-popover);
   color: #171717;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 :root .proto-ui.proto-ui.proto-ui .bench-selection-btn {
   display: inline-flex;

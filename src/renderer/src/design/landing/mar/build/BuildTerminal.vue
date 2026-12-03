@@ -40,8 +40,7 @@ function restart(): void {
     <div ref="screen" class="mar-term-screen" @click="($refs.input as HTMLInputElement)?.focus()">
       <p v-for="(l, i) in lines" :key="i">{{ l }}</p>
       <div v-if="!ended" class="mar-term-line">
-        <span>{{ prompt }}</span
-        ><input
+        <span>{{ prompt }}</span><input
           ref="input"
           v-model="cmd"
           aria-label="Shell input"
@@ -72,7 +71,7 @@ function restart(): void {
   padding: 0 12px;
   border-bottom: 1px solid oklch(1 0 0 / 0.08);
   color: oklch(1 0 0 / 0.55);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .mar-term-head i {
   width: 9px;
@@ -89,7 +88,7 @@ function restart(): void {
   padding: 12px 14px;
   color: oklch(0.9 0 0);
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 19px;
   cursor: text;
 }
@@ -116,7 +115,7 @@ function restart(): void {
   margin-top: 12px;
   color: oklch(1 0 0 / 0.6);
   font-family: var(--font-sans, inherit);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 :root .proto-ui.proto-ui.proto-ui .mar-term-ended button {
   margin-top: 6px;

@@ -162,7 +162,7 @@ defineExpose({ open })
 :root .proto-ui.proto-ui.proto-ui .zc-pct {
   gap: 6px;
   padding: 0 8px 0 10px;
-  font-size: 13px;
+  font-size: var(--text-xs);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
@@ -287,7 +287,7 @@ defineExpose({ open })
   border-radius: 7px;
   background: transparent;
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-align: left;
 }
 :root .proto-ui.proto-ui.proto-ui .zc-row:hover {
@@ -298,6 +298,6 @@ defineExpose({ open })
   gap: 4px;
   color: var(--color-subtle-foreground);
   font-family: inherit;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 </style>

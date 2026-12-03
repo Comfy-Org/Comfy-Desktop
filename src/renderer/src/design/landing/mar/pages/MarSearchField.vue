@@ -76,7 +76,7 @@ function onEsc(e: KeyboardEvent): void {
   background: transparent;
   box-shadow: none;
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   outline: none;
 }
 :root .proto-ui.proto-ui.proto-ui .mar-pfind input::-webkit-search-cancel-button {
@@ -89,7 +89,7 @@ function onEsc(e: KeyboardEvent): void {
   background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
   color: var(--color-subtle-foreground);
   font-family: inherit;
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .mar-pfind-x {
   display: inline-flex;

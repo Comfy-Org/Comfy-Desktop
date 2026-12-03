@@ -179,7 +179,7 @@ function addFolder(path: string): void {
           @click="selected = new Set()"
           ><X :size="14"
         /></Button>
-        <span class="text-ui font-medium">{{ selected.size }} selected</span>
+        <span class="text-sm font-medium">{{ selected.size }} selected</span>
         <Button
           variant="link"
           size="sm"
@@ -207,7 +207,7 @@ function addFolder(path: string): void {
     <template v-else>
       <p
         v-if="!proto.signedIn && !scope"
-        class="mt-1 mb-1 flex items-center gap-1 text-ui text-subtle-foreground"
+        class="mt-1 mb-1 flex items-center gap-1 text-xs leading-5 text-subtle-foreground"
       >
         Showing this computer only.
         <Button

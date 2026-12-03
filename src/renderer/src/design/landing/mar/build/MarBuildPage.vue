@@ -698,13 +698,13 @@ const saveVersion = (): void => toast(`Saved ${env.name} v${versions.value.lengt
 .mar-bp-alert-title {
   margin: 0;
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 .mar-bp-alert-text {
   margin: 2px 0 0;
   color: var(--color-muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .mar-bp-rename {
   min-width: 0;
@@ -717,7 +717,7 @@ const saveVersion = (): void => toast(`Saved ${env.name} v${versions.value.lengt
   background: color-mix(in oklch, var(--color-base-foreground) 7%, transparent);
   color: var(--color-base-foreground);
   font: inherit;
-  font-size: var(--text-display, 28px);
+  font-size: var(--text-4xl);
   font-weight: 600;
 }
 .mar-bp-row {

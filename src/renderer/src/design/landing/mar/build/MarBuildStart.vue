@@ -191,7 +191,7 @@ const LINKS = [
       <div class="mar-bs-card-head">
         <h2 id="bs-first-call" class="mar-bs-h2">Make your first call</h2>
         <div class="mar-bs-progress" aria-live="polite">
-          <span class="text-[12px] text-muted-foreground">{{ progressLabel }}</span>
+          <span class="text-xs text-muted-foreground">{{ progressLabel }}</span>
           <span class="mar-bs-progress-bars" aria-hidden="true">
             <span v-for="(d, i) in stepsDone" :key="i" :class="d && 'is-done'"><i /></span>
           </span>
@@ -298,8 +298,7 @@ const LINKS = [
                 <p class="mar-bs-step-title">Queue a workflow</p>
                 <p class="mar-bs-step-body">
                   Export any workflow with File › Export (API), then run the script. It posts to
-                  <code class="mar-bs-inline">{{ HOST.replace('http://', '') }}</code
-                  >.
+                  <code class="mar-bs-inline">{{ HOST.replace('http://', '') }}</code>.
                 </p>
               </template>
             </div>
@@ -410,7 +409,7 @@ const LINKS = [
       <div class="mar-bs-product mar-surface">
         <div class="flex min-w-0 flex-col">
           <h3 class="mar-bs-h2">{{ p.title }}</h3>
-          <p class="mt-2 max-w-md text-ui text-muted-foreground">{{ p.body }}</p>
+          <p class="mt-2 max-w-md text-sm text-muted-foreground">{{ p.body }}</p>
           <ul class="mar-bs-facts">
             <li v-for="f in p.facts" :key="f"><Check :size="14" />{{ f }}</li>
           </ul>
@@ -440,7 +439,7 @@ const LINKS = [
         <div class="mar-bs-usage mar-surface">
           <div class="flex items-end justify-between gap-3">
             <div>
-              <p class="text-[12px] text-muted-foreground">Credits left</p>
+              <p class="text-xs text-muted-foreground">Credits left</p>
               <p class="mar-bs-big mt-1.5">{{ balance.toLocaleString('en-US') }}</p>
             </div>
             <Button variant="primary" @click="go('billing')">Add credits</Button>
@@ -455,9 +454,9 @@ const LINKS = [
               <span><i />API nodes {{ USAGE.apiNodes }}</span>
               <span><i />Comfy Cloud {{ USAGE.cloud }}</span>
             </div>
-            <span class="text-[12px] text-subtle-foreground">{{ used }} this month</span>
+            <span class="text-xs text-subtle-foreground">{{ used }} this month</span>
           </div>
-          <p class="text-[12px] text-subtle-foreground">Runs on your GPU don't use credits.</p>
+          <p class="text-xs text-subtle-foreground">Runs on your GPU don't use credits.</p>
         </div>
       </section>
 
@@ -469,8 +468,8 @@ const LINKS = [
           <button v-for="l in LINKS" :key="l.title" type="button" class="mar-bs-ql" @click="l.run">
             <span class="mar-bs-ql-icon"><component :is="l.icon" :size="16" /></span>
             <span class="min-w-0">
-              <span class="block text-ui font-medium text-base-foreground">{{ l.title }}</span>
-              <span class="block truncate text-[12px] text-muted-foreground">{{ l.body }}</span>
+              <span class="block text-sm font-medium text-base-foreground">{{ l.title }}</span>
+              <span class="block truncate text-xs text-muted-foreground">{{ l.body }}</span>
             </span>
             <ArrowRight :size="14" class="mar-bs-ql-arrow" />
           </button>

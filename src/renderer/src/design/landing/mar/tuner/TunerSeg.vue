@@ -28,7 +28,7 @@ const model = defineModel<T>({ required: true })
       :aria-label="o.icon ? o.label : undefined"
       :title="o.icon ? o.label : undefined"
       :class="[
-        'h-7 min-w-0 truncate rounded-[7px] text-ui outline-none focus-visible:ring-2 focus-visible:ring-border-focus',
+        'h-7 min-w-0 truncate rounded-[7px] text-sm outline-none focus-visible:ring-2 focus-visible:ring-border-focus',
         o.icon
           ? 'inline-flex w-9 items-center justify-center'
           : ['flex-1', options.length > 3 ? 'px-1' : 'px-1.5'],

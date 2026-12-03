@@ -118,7 +118,7 @@ watch(
 }
 .mar-tpl-ex-count {
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 .mar-tpl-ex-row {

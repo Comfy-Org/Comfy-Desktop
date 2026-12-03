@@ -28,7 +28,7 @@ const panel = ref<'sections' | 'brand'>('sections')
             :key="n"
             class="size-2.5 rounded-full bg-secondary-background-hover"
         /></span>
-        <span class="flex-1 truncate text-center text-ui text-subtle-foreground">{{
+        <span class="flex-1 truncate text-center text-xs leading-5 text-subtle-foreground">{{
           space.domain
         }}</span>
         <Button variant="ghost" size="sm" @click="previewSpace(space.id)"
@@ -44,7 +44,7 @@ const panel = ref<'sections' | 'brand'>('sections')
         <div :class="['pointer-events-none relative', editing ? '[zoom:0.66]' : '[zoom:0.82]']">
           <div class="flex h-15 items-center gap-6 px-6">
             <SpaceMark :brand="space.brand" size="sm" named />
-            <span class="flex gap-5 text-ui text-muted-foreground"
+            <span class="flex gap-5 text-sm text-muted-foreground"
               ><span class="text-base-foreground">Home</span><span>Tools</span><span>Library</span
               ><span>Requests</span></span
             >

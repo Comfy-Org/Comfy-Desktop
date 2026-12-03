@@ -279,7 +279,7 @@ function lines(s: Space): MenuLine[] {
 }
 .mar-space-line {
   overflow: hidden;
-  font-size: 15px;
+  font-size: var(--text-base);
   font-weight: 600;
   letter-spacing: -0.01em;
   text-overflow: ellipsis;

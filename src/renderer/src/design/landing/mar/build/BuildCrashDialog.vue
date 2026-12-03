@@ -34,10 +34,10 @@ const LOG = [
   <DialogRoot v-model:open="open">
     <DialogContent size="lg" class="mar-crash">
       <div class="flex flex-col gap-1 px-6 pt-6">
-        <DialogTitle class="m-0 text-[15px] font-semibold"
+        <DialogTitle class="m-0 text-sm font-semibold"
           >{{ build?.name }} stopped with an error</DialogTitle
         >
-        <DialogDescription class="m-0 text-ui text-muted-foreground">{{
+        <DialogDescription class="m-0 text-sm text-muted-foreground">{{
           build?.error
         }}</DialogDescription>
       </div>
@@ -67,7 +67,7 @@ const LOG = [
   background: color-mix(in oklch, var(--color-base-foreground) 5%, transparent);
   color: var(--color-muted-foreground);
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 18px;
   white-space: pre;
 }

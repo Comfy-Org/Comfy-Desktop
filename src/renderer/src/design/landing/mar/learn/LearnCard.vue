@@ -45,13 +45,13 @@ const kind = computed(() => (t.kind === 'graph' ? 'Node graph' : 'App'))
         <template v-else>{{ t.minutes }} min</template>
       </Badge>
     </template>
-    <p class="flex items-center gap-2 text-ui font-medium">
+    <p class="flex items-center gap-2 text-sm font-medium">
       <span class="min-w-0 flex-1 truncate">{{ t.title }}</span>
       <span class="shrink-0 text-subtle-foreground" :title="kind" :aria-label="kind" role="img">
         <GraphIcon v-if="t.kind === 'graph'" :size="13" /><AppIcon v-else :size="13" />
       </span>
     </p>
-    <p class="mt-1 truncate text-ui text-subtle-foreground">{{ t.blurb }}</p>
+    <p class="mt-1 truncate text-xs leading-5 text-subtle-foreground">{{ t.blurb }}</p>
   </MediaCard>
 </template>
 

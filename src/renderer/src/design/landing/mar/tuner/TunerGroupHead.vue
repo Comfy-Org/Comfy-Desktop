@@ -38,13 +38,15 @@ defineEmits<{ toggle: []; reset: [] }>()
         aria-hidden="true"
       />
       <span
-        class="shrink-0 text-[11px] font-medium tracking-[0.06em] text-muted-foreground uppercase"
+        class="shrink-0 text-xs font-medium tracking-[0.06em] text-muted-foreground uppercase"
         >{{ title }}</span
       >
-      <span v-if="note" class="min-w-0 truncate text-ui text-subtle-foreground">{{ note }}</span>
+      <span v-if="note" class="min-w-0 truncate text-xs leading-5 text-subtle-foreground">{{
+        note
+      }}</span>
       <span
         v-if="!open && count !== undefined"
-        class="shrink-0 text-ui text-subtle-foreground tabular-nums"
+        class="shrink-0 text-xs leading-5 text-subtle-foreground tabular-nums"
         >{{ count }}</span
       >
       <span
@@ -58,7 +60,7 @@ defineEmits<{ toggle: []; reset: [] }>()
     <button
       v-if="changed"
       type="button"
-      class="shrink-0 rounded-[5px] px-1 text-ui text-subtle-foreground outline-none hover:text-base-foreground focus-visible:ring-2 focus-visible:ring-border-focus"
+      class="shrink-0 rounded-[5px] px-1 text-xs leading-5 text-subtle-foreground outline-none hover:text-base-foreground focus-visible:ring-2 focus-visible:ring-border-focus"
       @click="$emit('reset')"
     >
       Reset

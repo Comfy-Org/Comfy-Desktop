@@ -154,10 +154,10 @@ function copy(): void {
           >
             <span class="flex items-center justify-between">
               <MarStatus status="failed" :label="String(f.code)" />
-              <span class="text-ui text-subtle-foreground">{{ f.when }}</span>
+              <span class="text-xs leading-5 text-subtle-foreground">{{ f.when }}</span>
             </span>
-            <span class="line-clamp-2 text-left text-ui text-base-foreground">{{ f.error }}</span>
-            <span class="truncate font-mono text-[12px] text-subtle-foreground">{{
+            <span class="line-clamp-2 text-left text-sm text-base-foreground">{{ f.error }}</span>
+            <span class="truncate font-mono text-xs text-subtle-foreground">{{
               f.deployment
             }}</span>
           </button>
@@ -181,19 +181,19 @@ function copy(): void {
             @click="go(`deployment:${d.id}`)"
           >
             <span class="flex items-center justify-between gap-3">
-              <span class="truncate font-mono text-ui text-base-foreground">{{ d.name }}</span>
+              <span class="truncate font-mono text-sm text-base-foreground">{{ d.name }}</span>
               <MarStatus
                 :status="d.status === 'running' ? 'running' : 'stopped'"
                 :label="d.status === 'running' ? 'Running' : 'Idle'"
               />
             </span>
-            <span class="truncate text-ui text-subtle-foreground"
+            <span class="truncate text-xs leading-5 text-subtle-foreground"
               >{{ envById(d.envId)?.name }} · {{ d.version }} · {{ d.stage }}</span
             >
             <span class="mt-3 flex items-end justify-between gap-3">
               <span class="flex flex-col text-left">
                 <span class="mar-build-num">{{ fmtCompact(d.requests7d) }}</span>
-                <span class="text-[12px] text-subtle-foreground"
+                <span class="text-xs text-subtle-foreground"
                   >requests · {{ fmt(d.spend7d) }} credits</span
                 >
               </span>
@@ -233,10 +233,10 @@ function copy(): void {
 }
 .mar-build-label {
   color: var(--color-muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .mar-build-value {
-  font-size: 34px;
+  font-size: var(--text-4xl);
   font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.1;
@@ -245,7 +245,7 @@ function copy(): void {
 .mar-build-value small {
   margin-left: 4px;
   color: var(--color-subtle-foreground);
-  font-size: 14px;
+  font-size: var(--text-sm);
   font-weight: 500;
   letter-spacing: 0;
 }
@@ -255,7 +255,7 @@ function copy(): void {
   gap: 6px;
   margin-top: auto;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .mar-build-spark {
   width: 100%;
@@ -301,7 +301,7 @@ function copy(): void {
     color-mix(in oklch, var(--color-status-danger, #f87171) 70%, transparent);
 }
 .mar-build-num {
-  font-size: 24px;
+  font-size: var(--text-2xl);
   font-weight: 600;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
@@ -318,7 +318,7 @@ function copy(): void {
   background: color-mix(in oklch, var(--color-content-background) 70%, transparent);
   color: var(--color-muted-foreground);
   font-family: ui-monospace, monospace;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.7;
 }
 </style>

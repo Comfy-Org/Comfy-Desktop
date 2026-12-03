@@ -12,7 +12,7 @@ const text = computed(() => HELP[k]?.() ?? '')
 </script>
 
 <template>
-  <p v-if="text" class="truncate text-[11px] leading-4 text-subtle-foreground" :title="text">
+  <p v-if="text" class="truncate text-xs leading-4 text-subtle-foreground" :title="text">
     {{ text }}
   </p>
 </template>

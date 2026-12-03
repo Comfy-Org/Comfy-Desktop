@@ -63,15 +63,15 @@ const fmt = (n: number): string => n.toLocaleString('en-US')
   </div>
 
   <div class="mt-7 mb-6">
-    <p class="text-[40px] leading-none font-semibold tracking-[-0.02em] tabular-nums">
+    <p class="text-4xl leading-none font-semibold tracking-[-0.02em] tabular-nums">
       {{ fmt(total) }}
     </p>
-    <p class="mt-2 text-ui text-muted-foreground">credits spent</p>
+    <p class="mt-2 text-sm text-muted-foreground">credits spent</p>
   </div>
 
   <Card class="overflow-hidden">
     <div
-      class="grid h-11 grid-cols-[minmax(0,1fr)_90px_110px_minmax(220px,0.9fr)] items-center gap-4 border-b border-border-default bg-secondary-background/40 px-5 text-ui text-subtle-foreground"
+      class="grid h-11 grid-cols-[minmax(0,1fr)_90px_110px_minmax(220px,0.9fr)] items-center gap-4 border-b border-border-default bg-secondary-background/40 px-5 text-xs leading-5 text-subtle-foreground"
     >
       <span>Member</span><span class="text-right">Runs</span><span class="text-right">Credits</span
       ><span class="text-right">Limit</span>
@@ -82,13 +82,15 @@ const fmt = (n: number): string => n.toLocaleString('en-US')
       class="grid min-h-15 grid-cols-[minmax(0,1fr)_90px_110px_minmax(220px,0.9fr)] items-center gap-4 border-b border-border-default px-5 last:border-b-0"
     >
       <div class="min-w-0">
-        <p class="truncate text-ui">{{ r.name }}</p>
-        <p v-if="r.email" class="truncate text-ui text-subtle-foreground">{{ r.email }}</p>
+        <p class="truncate text-sm">{{ r.name }}</p>
+        <p v-if="r.email" class="truncate text-xs leading-5 text-subtle-foreground">
+          {{ r.email }}
+        </p>
       </div>
       <span class="text-right text-muted-foreground tabular-nums">{{ r.runs }}</span>
       <span class="text-right font-medium tabular-nums">{{ fmt(r.credits) }}</span>
       <div class="flex items-center justify-end gap-3">
-        <span class="text-ui text-subtle-foreground tabular-nums"
+        <span class="text-xs leading-5 text-subtle-foreground tabular-nums"
           >{{ fmt(r.credits) }} of {{ fmt(r.limit) }}</span
         >
         <Meter :value="r.credits" :max="r.limit" class="w-32" />

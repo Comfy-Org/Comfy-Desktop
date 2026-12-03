@@ -59,14 +59,7 @@ import {
  * Select); the info panel after the frontend's ModelInfoPanel.
  */
 type Scope =
-  | 'all'
-  | 'installed'
-  | 'available'
-  | 'downloads'
-  | 'favorites'
-  | 'missing'
-  | 'unused'
-  | 'partner'
+  'all' | 'installed' | 'available' | 'downloads' | 'favorites' | 'missing' | 'unused' | 'partner'
 const scope = ref<Scope>('installed')
 const q = ref('')
 const facet = ref<{
@@ -359,7 +352,7 @@ const lowDisk = computed(() => freeGb.value < 120)
       <section class="mm-disk">
         <div class="flex items-baseline justify-between">
           <span class="mm-h">Disk</span>
-          <span class="text-[11px] text-subtle-foreground tabular-nums"
+          <span class="text-xs text-subtle-foreground tabular-nums"
             >{{ fmtSize(freeGb) }} free</span
           >
         </div>
@@ -376,11 +369,11 @@ const lowDisk = computed(() => freeGb.value < 120)
             title="Everything else"
           />
         </div>
-        <p class="mt-1.5 text-[11px] text-subtle-foreground">
+        <p class="mt-1.5 text-xs text-subtle-foreground">
           Models use <b class="font-medium text-muted-foreground">{{ fmtSize(usedGb) }}</b>
         </p>
         <p class="mm-h mt-3">Saved to</p>
-        <p class="mt-1 truncate font-mono text-[11px] text-muted-foreground" :title="MODELS_FOLDER">
+        <p class="mt-1 truncate font-mono text-xs text-muted-foreground" :title="MODELS_FOLDER">
           {{ MODELS_FOLDER }}
         </p>
         <button class="mm-change" @click="toast('Pick another folder')">Change…</button>
@@ -461,10 +454,12 @@ const lowDisk = computed(() => freeGb.value < 120)
           <span class="mm-partner-mark"><ComfyModel :size="16" /></span>
           <span class="min-w-0">
             <span class="block truncate font-medium">{{ r.model }}</span>
-            <span class="block text-[12px] text-subtle-foreground">{{ r.provider }}</span>
+            <span class="block text-xs text-subtle-foreground">{{ r.provider }}</span>
           </span>
-          <span class="text-ui text-muted-foreground">{{ r.kind }}</span>
-          <span class="text-right text-ui text-subtle-foreground tabular-nums">{{ r.price }}</span>
+          <span class="text-sm text-muted-foreground">{{ r.kind }}</span>
+          <span class="text-right text-xs leading-5 text-subtle-foreground tabular-nums">{{
+            r.price
+          }}</span>
         </div>
       </div>
 
@@ -522,7 +517,7 @@ const lowDisk = computed(() => freeGb.value < 120)
                     class="mm-fav shrink-0"
                   />
                 </span>
-                <span class="block truncate font-mono text-[11px] text-subtle-foreground">{{
+                <span class="block truncate font-mono text-xs text-subtle-foreground">{{
                   x.file
                 }}</span>
               </span>
@@ -558,7 +553,7 @@ const lowDisk = computed(() => freeGb.value < 120)
                 <ModelTile :model="x" />
                 <span class="min-w-0">
                   <span class="block truncate font-medium">{{ x.name }}</span>
-                  <span class="block truncate font-mono text-[11px] text-subtle-foreground">{{
+                  <span class="block truncate font-mono text-xs text-subtle-foreground">{{
                     x.file
                   }}</span>
                 </span>
@@ -592,7 +587,7 @@ const lowDisk = computed(() => freeGb.value < 120)
               <Star v-if="modelsState.favorites.includes(x.id)" :size="13" class="mm-fav" />
             </div>
             <p class="mt-3 truncate font-medium">{{ x.name }}</p>
-            <p class="mt-0.5 truncate text-[12px] text-subtle-foreground">
+            <p class="mt-0.5 truncate text-xs text-subtle-foreground">
               {{ TYPE_LABEL[x.type] }} · {{ x.base }} · {{ fmtSize(x.sizeGb) }}
             </p>
             <div class="mt-3"><ModelStatus :model="x" wide /></div>
@@ -683,7 +678,7 @@ const lowDisk = computed(() => freeGb.value < 120)
   padding: 0 10px;
   border-radius: 8px;
   color: var(--color-muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-align: left;
 }
 :root .proto-ui.proto-ui.proto-ui .mm-rail-row:hover {
@@ -705,7 +700,7 @@ const lowDisk = computed(() => freeGb.value < 120)
   padding: 0 10px;
   border-radius: 8px;
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.06em;
   text-align: left;
@@ -717,11 +712,11 @@ const lowDisk = computed(() => freeGb.value < 120)
 .mm-none {
   padding: 4px 10px;
   color: var(--color-subtle-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .mm-n {
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 .mm-live {
@@ -765,7 +760,7 @@ const lowDisk = computed(() => freeGb.value < 120)
 }
 .mm-h {
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -774,12 +769,12 @@ const lowDisk = computed(() => freeGb.value < 120)
   margin-top: 4px;
   padding: 0;
   color: var(--color-muted-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 .mm-title {
-  font-size: 40px;
+  font-size: var(--text-4xl);
   font-weight: 600;
   letter-spacing: -0.03em;
   line-height: 1.1;
@@ -792,7 +787,7 @@ const lowDisk = computed(() => freeGb.value < 120)
   padding: 12px 14px;
   border-radius: 14px;
   background: color-mix(in oklch, var(--color-status-warning, #f5b14c) 11%, transparent);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .mm-alert.is-ok {
   background: color-mix(in oklch, var(--color-status-running, #4ade80) 11%, transparent);
@@ -809,7 +804,7 @@ const lowDisk = computed(() => freeGb.value < 120)
   padding: 0 10px;
   border-radius: var(--radius-control);
   background: color-mix(in oklch, var(--color-base-foreground) 9%, transparent);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .mm-list {
   overflow: hidden;
@@ -829,7 +824,7 @@ const lowDisk = computed(() => freeGb.value < 120)
   padding: 8px 12px;
   border-radius: 8px;
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--text-sm);
   transition: background-color 120ms ease;
 }
 .mm-row + .mm-row::before {
@@ -898,7 +893,7 @@ const lowDisk = computed(() => freeGb.value < 120)
   padding: 14px;
   border-radius: 16px;
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .mm-card.is-open,
 .mm-card.is-picked {

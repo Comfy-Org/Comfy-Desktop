@@ -154,18 +154,18 @@ const emit = defineEmits<{ action: []; second: [] }>()
 :root .proto-ui.proto-ui.proto-ui .mar-empty-h {
   margin: 0;
   color: var(--color-base-foreground);
-  font-size: 18px;
+  font-size: var(--text-lg);
   font-weight: 600;
   line-height: 1.25;
 }
 :root .proto-ui.proto-ui.proto-ui .is-compact .mar-empty-h {
-  font-size: 15px;
+  font-size: var(--text-base);
 }
 .mar-empty-p {
   max-width: 24rem;
   margin: 0;
   color: var(--color-muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.5;
   text-wrap: pretty;
 }

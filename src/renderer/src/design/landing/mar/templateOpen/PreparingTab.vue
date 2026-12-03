@@ -109,7 +109,7 @@ function tryCloud(): void {
           class="size-12 shrink-0 rounded-control object-cover"
         />
         <div class="min-w-0">
-          <p class="m-0 flex items-center gap-1.5 truncate text-body font-medium">
+          <p class="m-0 flex items-center gap-1.5 truncate text-sm font-medium">
             <CircleAlert
               v-if="d?.status === 'failed'"
               :size="14"
@@ -121,7 +121,7 @@ function tryCloud(): void {
               class="shrink-0 text-muted-foreground"
             /><span class="truncate" :title="title">{{ title }}</span>
           </p>
-          <p class="m-0 text-ui text-muted-foreground tabular-nums">{{ line }}</p>
+          <p class="m-0 text-sm text-muted-foreground tabular-nums">{{ line }}</p>
         </div>
       </div>
       <div

@@ -82,7 +82,7 @@ const open = (p: string): void => {
     <!-- Studio preview: you're seeing exactly what members see. -->
     <div
       v-if="proto.previewing"
-      class="flex h-11 shrink-0 items-center gap-2 border-b border-border-default bg-secondary-background px-5 text-ui text-muted-foreground"
+      class="flex h-11 shrink-0 items-center gap-2 border-b border-border-default bg-secondary-background px-5 text-sm text-muted-foreground"
     >
       <Eye :size="13" />Previewing <span class="text-base-foreground">{{ space.name }}</span> as
       {{ user.name }} · {{ ROLE_LABEL[user.role] }}
@@ -139,8 +139,8 @@ const open = (p: string): void => {
               cn(
                 'font-normal',
                 expanded
-                  ? 'h-8 w-full justify-start gap-2.5 px-2.5 text-ui'
-                  : 'h-auto w-full flex-col gap-1 px-0 py-2 text-[10.5px] leading-none',
+                  ? 'h-8 w-full justify-start gap-2.5 px-2.5 text-sm'
+                  : 'h-auto w-full flex-col gap-1 px-0 py-2 text-xs leading-none',
                 active(n.page) && 'bg-secondary-background-hover text-base-foreground'
               )
             "
@@ -159,8 +159,8 @@ const open = (p: string): void => {
                 cn(
                   'font-normal text-muted-foreground',
                   expanded
-                    ? 'h-8 w-full justify-start gap-2.5 px-2.5 text-ui'
-                    : 'h-auto w-full flex-col gap-1 px-0 py-2 text-[10.5px] leading-none'
+                    ? 'h-8 w-full justify-start gap-2.5 px-2.5 text-sm'
+                    : 'h-auto w-full flex-col gap-1 px-0 py-2 text-xs leading-none'
                 )
               "
               @click="open('usage')"
@@ -180,7 +180,7 @@ const open = (p: string): void => {
                     'w-full font-normal',
                     expanded
                       ? 'h-12 justify-start gap-2.5 px-2'
-                      : 'h-auto flex-col gap-1 px-0 py-2 text-[10.5px] leading-none'
+                      : 'h-auto flex-col gap-1 px-0 py-2 text-xs leading-none'
                   )
                 "
                 aria-label="Switch space"
@@ -188,8 +188,8 @@ const open = (p: string): void => {
                 <SpaceMark :brand="space.brand" :size="expanded ? 'md' : 'sm'" />
                 <template v-if="expanded">
                   <span class="min-w-0 flex-1 text-left">
-                    <span class="block truncate text-ui">{{ space.name }}</span>
-                    <span class="block truncate text-ui text-subtle-foreground"
+                    <span class="block truncate text-sm">{{ space.name }}</span>
+                    <span class="block truncate text-xs leading-5 text-subtle-foreground"
                       >{{ user.name }} · {{ ROLE_LABEL[user.role] }}</span
                     >
                   </span>
@@ -204,8 +204,8 @@ const open = (p: string): void => {
               <div class="flex items-center gap-2.5 px-2 pt-1.5 pb-2.5">
                 <SpaceMark :brand="space.brand" size="md" />
                 <span class="flex min-w-0 flex-col">
-                  <span class="truncate text-ui font-medium">{{ space.name }}</span>
-                  <span class="text-ui tracking-wide text-subtle-foreground uppercase">
+                  <span class="truncate text-sm font-medium">{{ space.name }}</span>
+                  <span class="text-xs leading-5 tracking-wide text-subtle-foreground uppercase">
                     Space · {{ ROLE_LABEL[user.role] }}
                   </span>
                 </span>
@@ -242,7 +242,7 @@ const open = (p: string): void => {
         <PortalTeam v-else-if="proto.portalPage === 'team'" />
         <PortalUsage v-else-if="proto.portalPage === 'usage'" />
         <PortalHome v-else :space />
-        <p class="pb-6 text-center text-ui text-subtle-foreground">
+        <p class="pb-6 text-center text-xs leading-5 text-subtle-foreground">
           {{ STUDIO.name }} for {{ space.name }} · Powered by Comfy
         </p>
       </main>

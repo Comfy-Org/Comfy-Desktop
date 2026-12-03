@@ -33,12 +33,12 @@ const list = computed(() =>
   <Card class="divide-y divide-border-default">
     <div v-for="(a, i) in list" :key="i" class="flex items-center gap-3 px-5 py-3">
       <MemberAvatar :name="a.who" size="sm" />
-      <p class="min-w-0 flex-1 truncate text-ui">
+      <p class="min-w-0 flex-1 truncate text-sm">
         <span class="font-medium">{{ a.who }}</span>
         <span class="ml-1 text-muted-foreground">{{ a.what }}</span>
       </p>
       <Badge v-if="a.studio" size="sm">Studio</Badge>
-      <span class="w-24 text-right text-ui text-subtle-foreground">{{ a.when }}</span>
+      <span class="w-24 text-right text-xs leading-5 text-subtle-foreground">{{ a.when }}</span>
     </div>
   </Card>
 </template>

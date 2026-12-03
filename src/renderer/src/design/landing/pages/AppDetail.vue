@@ -124,7 +124,7 @@ function revokeAll(): void {
   <div class="mx-auto w-full max-w-300 px-10 pb-16">
     <button
       type="button"
-      class="mt-8 inline-flex items-center gap-1 text-ui text-muted-foreground outline-none hover:text-base-foreground focus-visible:text-base-foreground"
+      class="mt-8 inline-flex items-center gap-1 text-sm text-muted-foreground outline-none hover:text-base-foreground focus-visible:text-base-foreground"
       @click="go(back.page)"
     >
       <ChevronLeft :size="14" />{{ back.label }}
@@ -139,20 +139,20 @@ function revokeAll(): void {
         />
         <div class="min-w-0">
           <div class="flex items-center gap-2.5">
-            <h1 class="truncate text-title font-semibold tracking-[-0.01em]">{{ app.name }}</h1>
+            <h1 class="truncate text-2xl font-semibold tracking-[-0.01em]">{{ app.name }}</h1>
             <Badge v-if="app.state === 'draft'">Draft</Badge>
             <Badge v-else variant="outline"
               ><span class="size-1.5 rounded-full bg-status-running" />Live</Badge
             >
           </div>
-          <p class="mt-1 truncate text-ui text-muted-foreground">
+          <p class="mt-1 truncate text-sm text-muted-foreground">
             {{ app.blurb }} · by {{ app.owner === 'You' ? 'you' : app.owner }}
           </p>
           <!-- The app is a website: its URL, one click away -->
           <div v-if="app.state === 'live'" class="mt-2 flex items-center gap-1">
             <button
               type="button"
-              class="inline-flex items-center gap-1.5 rounded-min font-mono text-ui text-base-foreground underline decoration-border-strong underline-offset-4 outline-none hover:decoration-base-foreground focus-visible:ring-2 focus-visible:ring-border-focus"
+              class="inline-flex items-center gap-1.5 rounded-min font-mono text-sm text-base-foreground underline decoration-border-strong underline-offset-4 outline-none hover:decoration-base-foreground focus-visible:ring-2 focus-visible:ring-border-focus"
               @click="openAppUrl(app.id)"
             >
               <Globe :size="13" class="text-muted-foreground" />comfy.org/a/{{ app.slug }}
@@ -161,7 +161,7 @@ function revokeAll(): void {
               ><Copy :size="12"
             /></Button>
           </div>
-          <p v-else class="mt-2 text-ui text-subtle-foreground">
+          <p v-else class="mt-2 text-xs leading-5 text-subtle-foreground">
             No URL yet. Publish it to get one.
           </p>
         </div>
@@ -234,7 +234,7 @@ function revokeAll(): void {
         <section>
           <SectionHeader title="Latest runs" />
           <div
-            class="flex h-10 items-center gap-6 border-b border-border-default text-ui text-subtle-foreground"
+            class="flex h-10 items-center gap-6 border-b border-border-default text-xs leading-5 text-subtle-foreground"
           >
             <span class="flex-1">Who ran it</span><span class="w-36">When</span
             ><span class="w-20 text-right">Cost</span><span class="w-44">Paid by</span>
@@ -245,17 +245,20 @@ function revokeAll(): void {
             class="flex min-h-14 items-center gap-6 border-b border-border-default py-3"
           >
             <span class="flex min-w-0 flex-1 items-center gap-2.5">
-              <MemberAvatar :name="r.who" size="sm" /><span class="truncate text-ui">{{
+              <MemberAvatar :name="r.who" size="sm" /><span class="truncate text-sm">{{
                 r.who
               }}</span>
             </span>
-            <span class="w-36 text-ui text-muted-foreground">{{ r.when }}</span>
-            <span class="w-20 text-right text-ui text-muted-foreground tabular-nums">{{
+            <span class="w-36 text-sm text-muted-foreground">{{ r.when }}</span>
+            <span class="w-20 text-right text-sm text-muted-foreground tabular-nums">{{
               usd(r.cost)
             }}</span>
-            <span class="w-44 truncate text-ui text-muted-foreground">{{ r.paidBy }}</span>
+            <span class="w-44 truncate text-sm text-muted-foreground">{{ r.paidBy }}</span>
           </div>
-          <p v-if="!app.history.length" class="py-12 text-center text-ui text-subtle-foreground">
+          <p
+            v-if="!app.history.length"
+            class="py-12 text-center text-xs leading-5 text-subtle-foreground"
+          >
             No runs yet. Share the link to get the first one.
           </p>
         </section>
@@ -269,42 +272,44 @@ function revokeAll(): void {
             class="flex min-h-14 items-center gap-6 border-b border-border-default py-3 border-t"
           >
             <span class="min-w-0 flex-1">
-              <span class="block text-ui font-medium">Who can use it</span>
-              <span class="block text-ui text-subtle-foreground"
+              <span class="block text-sm font-medium">Who can use it</span>
+              <span class="block text-xs leading-5 text-subtle-foreground"
                 >Everyone else gets “You need access”.</span
               >
             </span>
-            <span class="text-ui">{{
+            <span class="text-sm">{{
               app.state === 'draft' ? 'Not published' : accessLabel(app)
             }}</span>
             <Button size="sm" @click="dialogs.share = app.id">Change</Button>
           </div>
           <div class="flex min-h-14 items-center gap-6 border-b border-border-default py-3">
             <span class="min-w-0 flex-1">
-              <span class="block text-ui font-medium">Who pays</span>
-              <span class="block text-ui text-subtle-foreground">Charged at cost, no markup.</span>
+              <span class="block text-sm font-medium">Who pays</span>
+              <span class="block text-xs leading-5 text-subtle-foreground"
+                >Charged at cost, no markup.</span
+              >
             </span>
-            <span class="text-ui">{{ payerLabel(app) }}</span>
+            <span class="text-sm">{{ payerLabel(app) }}</span>
           </div>
           <div
             v-if="app.payer === 'you' && (app.link || app.people.length)"
             class="flex min-h-14 items-center gap-6 border-b border-border-default py-3"
           >
             <span class="min-w-0 flex-1">
-              <span class="block text-ui font-medium">Free runs you pay for</span>
-              <span class="block text-ui text-subtle-foreground"
+              <span class="block text-sm font-medium">Free runs you pay for</span>
+              <span class="block text-xs leading-5 text-subtle-foreground"
                 >{{ app.freeRuns }} per person, up to the cap.</span
               >
             </span>
             <Meter :value="app.spent" :max="app.cap" class="w-48" />
-            <span class="w-32 text-right text-ui tabular-nums"
+            <span class="w-32 text-right text-sm tabular-nums"
               >{{ usd(app.spent) }} of {{ usd(app.cap) }}</span
             >
           </div>
           <div class="flex min-h-14 items-center gap-6 border-b border-border-default py-3">
             <span class="min-w-0 flex-1">
-              <span class="block text-ui font-medium">Runs without an account</span>
-              <span class="block text-ui text-subtle-foreground"
+              <span class="block text-sm font-medium">Runs without an account</span>
+              <span class="block text-xs leading-5 text-subtle-foreground"
                 >Only for free runs you pay for. Results stay for 24 hours.</span
               >
             </span>
@@ -324,10 +329,10 @@ function revokeAll(): void {
             class="flex min-h-14 items-center gap-6 border-b border-border-default py-3 border-t"
           >
             <span class="flex min-w-0 flex-1 items-center gap-2.5">
-              <MemberAvatar name="Pablo" size="sm" /><span class="text-ui">Pablo (you)</span>
-              <span class="text-ui text-subtle-foreground">pablo@silverside.studio</span>
+              <MemberAvatar name="Pablo" size="sm" /><span class="text-sm">Pablo (you)</span>
+              <span class="text-xs leading-5 text-subtle-foreground">pablo@silverside.studio</span>
             </span>
-            <span class="text-ui text-muted-foreground">Owner</span>
+            <span class="text-sm text-muted-foreground">Owner</span>
           </div>
           <div
             v-if="app.team"
@@ -338,10 +343,12 @@ function revokeAll(): void {
                 class="inline-flex size-5 items-center justify-center rounded-full bg-secondary-background"
                 ><Users :size="11"
               /></span>
-              <span class="text-ui">Silverside team</span>
-              <span class="text-ui text-subtle-foreground">8 people · team credits pay</span>
+              <span class="text-sm">Silverside team</span>
+              <span class="text-xs leading-5 text-subtle-foreground"
+                >8 people · team credits pay</span
+              >
             </span>
-            <span class="text-ui text-muted-foreground">Can run</span>
+            <span class="text-sm text-muted-foreground">Can run</span>
           </div>
           <div
             v-for="pp in app.people"
@@ -349,12 +356,12 @@ function revokeAll(): void {
             class="flex min-h-14 items-center gap-6 border-b border-border-default py-3"
           >
             <span class="flex min-w-0 flex-1 items-center gap-2.5">
-              <MemberAvatar :name="pp.name" size="sm" /><span class="truncate text-ui">{{
+              <MemberAvatar :name="pp.name" size="sm" /><span class="truncate text-sm">{{
                 pp.email
               }}</span>
-              <span class="text-ui text-subtle-foreground">Outside the team</span>
+              <span class="text-xs leading-5 text-subtle-foreground">Outside the team</span>
             </span>
-            <span class="text-ui text-muted-foreground">{{ pp.role }}</span>
+            <span class="text-sm text-muted-foreground">{{ pp.role }}</span>
           </div>
         </section>
 
@@ -363,8 +370,8 @@ function revokeAll(): void {
             class="flex min-h-14 items-center gap-6 border-b border-border-default py-3 border-t"
           >
             <span class="min-w-0 flex-1">
-              <span class="block text-ui font-medium">Revoke all access</span>
-              <span class="block text-ui text-subtle-foreground"
+              <span class="block text-sm font-medium">Revoke all access</span>
+              <span class="block text-xs leading-5 text-subtle-foreground"
                 >Runs in progress stop. People keep their past results.</span
               >
             </span>
@@ -376,7 +383,7 @@ function revokeAll(): void {
       <!-- Versions -->
       <section v-else-if="tab === 'versions'">
         <div
-          class="flex h-10 items-center gap-6 border-b border-border-default text-ui text-subtle-foreground border-t"
+          class="flex h-10 items-center gap-6 border-b border-border-default text-xs leading-5 text-subtle-foreground border-t"
         >
           <span class="flex-1">Version</span><span class="w-40">Published</span
           ><span class="w-28" />
@@ -386,14 +393,14 @@ function revokeAll(): void {
           class="flex min-h-14 items-center gap-6 border-b border-border-default py-3"
         >
           <span class="min-w-0 flex-1">
-            <span class="flex items-center gap-2 text-ui font-medium"
+            <span class="flex items-center gap-2 text-sm font-medium"
               >Draft<Badge>Unpublished changes</Badge></span
             >
-            <span class="block text-ui text-subtle-foreground"
+            <span class="block text-xs leading-5 text-subtle-foreground"
               >Only you see it. People keep version {{ app.version }} until you publish.</span
             >
           </span>
-          <span class="w-40 text-ui text-muted-foreground">Not yet</span>
+          <span class="w-40 text-sm text-muted-foreground">Not yet</span>
           <span class="flex w-28 justify-end"
             ><Button size="sm" variant="primary" @click="publishUpdate">Publish</Button></span
           >
@@ -404,14 +411,14 @@ function revokeAll(): void {
           class="flex min-h-14 items-center gap-6 border-b border-border-default py-3"
         >
           <span class="min-w-0 flex-1">
-            <span class="flex items-center gap-2 text-ui font-medium"
+            <span class="flex items-center gap-2 text-sm font-medium"
               >Version {{ v }}<Badge v-if="v === app.version" variant="outline">Live</Badge></span
             >
-            <span class="block text-ui text-subtle-foreground">{{
+            <span class="block text-xs leading-5 text-subtle-foreground">{{
               NOTES[(app.version - v) % NOTES.length]
             }}</span>
           </span>
-          <span class="w-40 text-ui text-muted-foreground">{{
+          <span class="w-40 text-sm text-muted-foreground">{{
             v === app.version ? app.updated : `${(app.version - v) * 9} days earlier`
           }}</span>
           <span class="flex w-28 justify-end">
@@ -434,21 +441,21 @@ function revokeAll(): void {
             class="flex min-h-14 items-center gap-6 border-b border-border-default py-3 border-t"
           >
             <span class="min-w-0 flex-1">
-              <span class="block text-ui font-medium">URL</span>
-              <span class="block text-ui text-subtle-foreground"
+              <span class="block text-sm font-medium">URL</span>
+              <span class="block text-xs leading-5 text-subtle-foreground"
                 >Takes only the inputs below, by name. Each call is charged to the API key’s
                 workspace.</span
               >
             </span>
-            <code class="truncate font-mono text-ui">POST {{ endpoint }}</code>
+            <code class="truncate font-mono text-sm">POST {{ endpoint }}</code>
             <Button variant="ghost" size="icon-sm" aria-label="Copy URL" @click="toast('Copied')"
               ><Copy :size="13"
             /></Button>
           </div>
           <div class="flex min-h-14 items-center gap-6 border-b border-border-default py-3">
             <span class="min-w-0 flex-1">
-              <span class="block text-ui font-medium">API keys</span>
-              <span class="block text-ui text-subtle-foreground"
+              <span class="block text-sm font-medium">API keys</span>
+              <span class="block text-xs leading-5 text-subtle-foreground"
                 >Keys belong to the workspace.</span
               >
             </span>
@@ -461,7 +468,7 @@ function revokeAll(): void {
         <section>
           <SectionHeader title="Inputs" />
           <div
-            class="flex h-10 items-center gap-6 border-b border-border-default text-ui text-subtle-foreground border-t"
+            class="flex h-10 items-center gap-6 border-b border-border-default text-xs leading-5 text-subtle-foreground border-t"
           >
             <span class="w-40">Name</span><span class="w-32">Type</span
             ><span class="flex-1">Shown as</span>
@@ -471,9 +478,9 @@ function revokeAll(): void {
             :key="f.id"
             class="flex min-h-14 items-center gap-6 border-b border-border-default py-3"
           >
-            <code class="w-40 font-mono text-ui">{{ f.id }}</code>
-            <span class="w-32 text-ui text-muted-foreground">{{ KIND_LABEL[f.kind] }}</span>
-            <span class="flex-1 text-ui text-muted-foreground">{{ f.label }}</span>
+            <code class="w-40 font-mono text-sm">{{ f.id }}</code>
+            <span class="w-32 text-sm text-muted-foreground">{{ KIND_LABEL[f.kind] }}</span>
+            <span class="flex-1 text-sm text-muted-foreground">{{ f.label }}</span>
           </div>
         </section>
 
@@ -496,9 +503,8 @@ function revokeAll(): void {
             </template>
           </SectionHeader>
           <pre
-            class="overflow-x-auto rounded-control border border-border-default bg-black/30 p-4 font-mono text-ui leading-relaxed text-muted-foreground"
-            >{{ code }}</pre
-          >
+            class="overflow-x-auto rounded-control border border-border-default bg-black/30 p-4 font-mono text-sm leading-relaxed text-muted-foreground"
+            >{{ code }}</pre>
         </section>
       </div>
     </div>

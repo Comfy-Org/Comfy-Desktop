@@ -101,7 +101,7 @@ watch(open, (o) => {
   gap: 6px;
   background: var(--color-inverted-background);
   color: var(--color-inverted-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   white-space: nowrap;
   transition: background-color 150ms ease;

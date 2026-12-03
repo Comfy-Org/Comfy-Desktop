@@ -41,10 +41,10 @@ function submit(): void {
 <template>
   <DialogRoot v-model:open="open">
     <DialogContent size="md" class="px-6 pt-6 pb-5">
-      <DialogTitle class="text-heading font-semibold">{{
+      <DialogTitle class="text-base font-semibold">{{
         search ? `Find ${search}` : 'Add a model from a link'
       }}</DialogTitle>
-      <DialogDescription class="mt-2 text-ui leading-relaxed text-muted-foreground">
+      <DialogDescription class="mt-2 text-sm leading-relaxed text-muted-foreground">
         {{
           search
             ? 'Search Civitai or Hugging Face for it, then paste the link to the file here.'
@@ -63,7 +63,7 @@ function submit(): void {
         <Input v-model="url" placeholder="https://huggingface.co/…/model.safetensors" autofocus>
           <template #leading><Link :size="14" class="shrink-0 text-subtle-foreground" /></template>
         </Input>
-        <p v-if="error" class="mt-2 text-ui text-status-danger">{{ error }}</p>
+        <p v-if="error" class="mt-2 text-sm text-status-danger">{{ error }}</p>
         <div class="mt-5 flex justify-end gap-2">
           <Button type="button" variant="ghost" @click="open = false">Cancel</Button>
           <Button type="submit" variant="primary" :disabled="!url.trim() || Boolean(error)"

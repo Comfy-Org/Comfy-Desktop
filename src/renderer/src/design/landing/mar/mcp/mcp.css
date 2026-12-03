@@ -48,7 +48,7 @@
   padding: 20px 20px 4px;
 }
 .mcp-title {
-  font-size: 18px;
+  font-size: var(--text-lg);
   font-weight: 600;
   line-height: 24px;
   text-wrap: balance;
@@ -56,7 +56,7 @@
 .mcp-lead,
 .mcp-body {
   color: var(--color-muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 20px;
   text-wrap: pretty;
 }
@@ -79,7 +79,7 @@
   display: flex;
   align-items: baseline;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   line-height: 20px;
 }
@@ -102,7 +102,7 @@
   flex: 1;
   padding-block: 2px;
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 20px;
   overflow-wrap: anywhere;
 }
@@ -127,12 +127,12 @@
 }
 .mcp-hint {
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 18px;
 }
 :root .proto-ui.proto-ui.proto-ui .mcp-link {
   color: var(--color-base-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 :root .proto-ui.proto-ui.proto-ui .mcp-link:hover {
@@ -146,7 +146,7 @@
   background: color-mix(in oklch, var(--color-base-foreground) 5%, transparent);
 }
 .mcp-terminal-title {
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   line-height: 20px;
 }
@@ -169,7 +169,7 @@
   border-radius: 10px;
   background: color-mix(in oklch, var(--color-base-foreground) 5%, transparent);
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .mcp-agent:hover {
   background: color-mix(in oklch, var(--color-base-foreground) 9%, transparent);
@@ -186,7 +186,7 @@
 .mcp-agent-meta,
 .mcp-agent-go {
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .mcp-agent-go {
   margin-left: auto;

@@ -280,13 +280,13 @@ function changeTorch(v: string, copy: boolean): void {
 }
 .mar-bo-label {
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
 }
 .mar-bo-big {
   overflow: hidden;
   color: var(--color-base-foreground);
-  font-size: 22px;
+  font-size: var(--text-2xl);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
@@ -296,7 +296,7 @@ function changeTorch(v: string, copy: boolean): void {
 }
 .mar-bo-note {
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
 }
 .mar-bo-strong {
@@ -312,7 +312,7 @@ function changeTorch(v: string, copy: boolean): void {
   padding: 4px 8px;
   border-radius: var(--radius-control);
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
   transition:
     background-color 140ms ease,
@@ -334,7 +334,7 @@ function changeTorch(v: string, copy: boolean): void {
   margin-top: auto;
   padding-top: 12px;
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
 }
 .mar-bo-status > :last-child {
@@ -344,7 +344,7 @@ function changeTorch(v: string, copy: boolean): void {
   margin: 0;
   padding: 6px 12px 4px;
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.09em;
   line-height: 16px;
@@ -372,14 +372,14 @@ function changeTorch(v: string, copy: boolean): void {
   padding-right: 12px;
   color: var(--color-base-foreground);
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .mar-bo-value {
   overflow: hidden;
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

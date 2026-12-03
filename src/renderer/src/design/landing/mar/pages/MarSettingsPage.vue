@@ -611,7 +611,7 @@ function act(s: Setting): void {
   padding: 0 10px;
   border-radius: 9px;
   color: var(--color-muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-align: left;
 }
 :root .proto-ui.proto-ui.proto-ui .mar-set-tab:hover {
@@ -631,7 +631,7 @@ function act(s: Setting): void {
 .mar-set-title {
   margin: 12px 0 4px;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 .mar-set-row {
@@ -643,7 +643,7 @@ function act(s: Setting): void {
 .mar-set-name {
   margin: 0;
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 .mar-set-where {
@@ -654,7 +654,7 @@ function act(s: Setting): void {
 .mar-set-hint {
   margin: 2px 0 0;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .mar-set-row.is-changed .mar-set-name::before {
   display: inline-block;
@@ -685,11 +685,11 @@ function act(s: Setting): void {
   background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
   color: var(--color-muted-foreground);
   font-family: inherit;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .mar-set-value {
   color: var(--color-muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
 /* Folders (Comfy-Desktop#2175): uppercase section titles, each list in a
@@ -699,7 +699,7 @@ function act(s: Setting): void {
   align-items: center;
   gap: 6px;
   margin-top: 20px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -734,14 +734,14 @@ function act(s: Setting): void {
   color: var(--color-base-foreground);
   direction: rtl;
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .mar-set-kind {
   color: var(--color-muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .mar-set-tag {
   display: inline-flex;
@@ -751,13 +751,13 @@ function act(s: Setting): void {
   border-radius: 999px;
   background: color-mix(in oklch, var(--color-base-foreground) 9%, transparent);
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .mar-set-use {
   padding: 3px 8px;
   border-radius: 8px;
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 :root .proto-ui.proto-ui.proto-ui .mar-set-use:hover,
 :root .proto-ui.proto-ui.proto-ui .mar-set-icon:hover,
@@ -783,7 +783,7 @@ function act(s: Setting): void {
   padding: 0 10px;
   border-radius: 9px;
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-align: left;
 }
 </style>

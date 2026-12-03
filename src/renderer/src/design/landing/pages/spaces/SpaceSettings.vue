@@ -41,7 +41,7 @@ function useCustom(): void {
       <SettingsRow label="Comfy address" hint="Always works, even with a custom domain.">
         <Input v-model="sub" mono
           ><template #trailing
-            ><span class="text-ui text-subtle-foreground">.comfy.app</span></template
+            ><span class="text-xs leading-5 text-subtle-foreground">.comfy.app</span></template
           ></Input
         >
       </SettingsRow>
@@ -53,7 +53,7 @@ function useCustom(): void {
       </SettingsRow>
       <div v-if="custom" class="flex flex-col gap-2 px-5 py-4">
         <div class="flex items-center gap-2">
-          <span class="flex-1 text-ui font-medium">DNS record</span>
+          <span class="flex-1 text-sm font-medium">DNS record</span>
           <Badge size="md"
             ><StatusDot :status="verified ? 'running' : 'idle'" />{{
               verified ? 'Verified · SSL on' : 'Not found yet'
@@ -61,7 +61,7 @@ function useCustom(): void {
           >
         </div>
         <div
-          class="grid grid-cols-[64px_minmax(0,1fr)_minmax(0,1fr)_28px] items-center gap-3 rounded-control bg-black/20 px-3 py-2 font-mono text-ui"
+          class="grid grid-cols-[64px_minmax(0,1fr)_minmax(0,1fr)_28px] items-center gap-3 rounded-control bg-black/20 px-3 py-2 font-mono text-sm"
         >
           <span class="text-subtle-foreground">CNAME</span>
           <span class="truncate">{{ custom.split('.')[0] }}</span>
@@ -74,7 +74,7 @@ function useCustom(): void {
             ><Copy :size="12"
           /></Button>
         </div>
-        <p class="text-ui text-subtle-foreground">
+        <p class="text-xs leading-5 text-subtle-foreground">
           Add this at your DNS provider. Certificates renew automatically.
         </p>
       </div>

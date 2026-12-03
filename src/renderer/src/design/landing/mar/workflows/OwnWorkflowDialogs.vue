@@ -33,10 +33,10 @@ function anotherBuild(): void {
 <template>
   <DialogRoot v-model:open="pickOpen">
     <DialogContent size="sm" class="px-5 pt-5 pb-4">
-      <DialogTitle class="pr-8 text-heading font-semibold">
+      <DialogTitle class="pr-8 text-base font-semibold">
         {{ OWN_COPY.pickTitle(pickName) }}
       </DialogTitle>
-      <DialogDescription class="mt-1.5 text-ui leading-relaxed text-muted-foreground">
+      <DialogDescription class="mt-1.5 text-sm leading-relaxed text-muted-foreground">
         {{ OWN_COPY.pickBody }}
       </DialogDescription>
       <div v-if="ownOpen.pick" class="mt-3 flex flex-col gap-0.5">
@@ -59,12 +59,12 @@ function anotherBuild(): void {
 
   <DialogRoot v-model:open="newerOpen">
     <DialogContent size="sm" class="px-5 pt-5 pb-4">
-      <DialogTitle class="pr-8 text-heading font-semibold">
+      <DialogTitle class="pr-8 text-base font-semibold">
         {{ OWN_COPY.newerTitle(newerName) }}
       </DialogTitle>
       <DialogDescription
         v-if="ownOpen.newer"
-        class="mt-1.5 text-ui leading-relaxed text-muted-foreground"
+        class="mt-1.5 text-sm leading-relaxed text-muted-foreground"
       >
         {{
           OWN_COPY.newerBody(ownOpen.newer.env.name, NEWER_COMFY, ownOpen.newer.env.version ?? '')

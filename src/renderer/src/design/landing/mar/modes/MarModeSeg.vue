@@ -83,7 +83,7 @@ const named = (v: T): boolean =>
   padding: 0 12px;
   border-radius: var(--mar-tab-item-radius, 7px);
   color: var(--color-muted-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   white-space: nowrap;
   transition: color 160ms ease;
 }

@@ -87,7 +87,7 @@ const ARTIFACT_LABEL: Record<string, string> = {
   <div class="mar-agent relative flex h-full flex-col">
     <header class="flex h-14 shrink-0 items-center gap-2 px-6">
       <AgentChat :size="16" class="text-muted-foreground" />
-      <h1 class="text-ui font-semibold">Agent</h1>
+      <h1 class="text-sm font-semibold">Agent</h1>
       <Button v-if="!empty" variant="ghost" size="sm" class="ml-auto" @click="newChat">
         <Plus :size="14" />New chat
       </Button>
@@ -95,7 +95,7 @@ const ARTIFACT_LABEL: Record<string, string> = {
 
     <!-- Start: what to make, one sentence or one example. -->
     <div v-if="empty" class="flex flex-1 flex-col items-center justify-center px-6 pb-24">
-      <h2 class="mb-6 text-center text-display font-semibold tracking-[-0.02em]">
+      <h2 class="mb-6 text-center text-4xl font-semibold tracking-[-0.02em]">
         What do you want to make?
       </h2>
       <form class="mar-composer w-full max-w-180" @submit.prevent="send()">
@@ -103,11 +103,11 @@ const ARTIFACT_LABEL: Record<string, string> = {
           v-model="text"
           rows="2"
           placeholder="Describe a workflow, an app, or the images you need"
-          class="w-full resize-none bg-transparent text-ui outline-none placeholder:text-subtle-foreground"
+          class="w-full resize-none bg-transparent text-sm outline-none placeholder:text-subtle-foreground"
           @keydown.enter.exact.prevent="send()"
         />
         <div class="flex items-center justify-between">
-          <span class="text-ui text-subtle-foreground"
+          <span class="text-xs leading-5 text-subtle-foreground"
             >Runs on
             <b class="font-medium text-muted-foreground">{{ activeInstance.name }}</b></span
           >
@@ -116,7 +116,7 @@ const ARTIFACT_LABEL: Record<string, string> = {
           </button>
         </div>
       </form>
-      <p class="mt-10 mb-2 text-ui text-subtle-foreground">Or start from an example</p>
+      <p class="mt-10 mb-2 text-xs leading-5 text-subtle-foreground">Or start from an example</p>
       <StarterCards
         size="sm"
         :on-select="(s) => runTask(s.label, 'output', s.thumbId)"
@@ -148,10 +148,11 @@ const ARTIFACT_LABEL: Record<string, string> = {
                   </li>
                 </ol>
 
-                <p v-if="!m.pending" class="text-ui leading-relaxed">
+                <p v-if="!m.pending" class="text-sm leading-relaxed">
                   <template v-for="(p, i) in parts(m.text)" :key="i">
-                    <b v-if="p.bold" class="font-semibold">{{ p.text }}</b
-                    ><template v-else>{{ p.text }}</template>
+                    <b v-if="p.bold" class="font-semibold">{{ p.text }}</b><template v-else>{{
+                      p.text
+                    }}</template>
                   </template>
                 </p>
 
@@ -181,10 +182,10 @@ const ARTIFACT_LABEL: Record<string, string> = {
                   </div>
                   <div class="flex items-center gap-3 p-3">
                     <span class="min-w-0 flex-1">
-                      <span class="block truncate text-ui font-medium">{{
+                      <span class="block truncate text-sm font-medium">{{
                         flow.draft?.source.name ?? agent.workflow?.name ?? 'product-lifestyle'
                       }}</span>
-                      <span class="block text-ui text-subtle-foreground"
+                      <span class="block text-xs leading-5 text-subtle-foreground"
                         >9 nodes · Flux 2 dev · tested</span
                       >
                     </span>
@@ -217,8 +218,8 @@ const ARTIFACT_LABEL: Record<string, string> = {
                       class="size-12 rounded-control object-cover"
                     />
                     <span class="min-w-0 flex-1">
-                      <span class="block truncate text-ui font-medium">{{ flow.draft.name }}</span>
-                      <span class="block truncate text-ui text-subtle-foreground">{{
+                      <span class="block truncate text-sm font-medium">{{ flow.draft.name }}</span>
+                      <span class="block truncate text-xs leading-5 text-subtle-foreground">{{
                         flow.draft.blurb
                       }}</span>
                     </span>
@@ -286,11 +287,11 @@ const ARTIFACT_LABEL: Record<string, string> = {
             v-model="text"
             rows="1"
             :placeholder="busy ? 'The agent is working…' : 'Reply to the agent'"
-            class="w-full resize-none bg-transparent text-ui outline-none placeholder:text-subtle-foreground"
+            class="w-full resize-none bg-transparent text-sm outline-none placeholder:text-subtle-foreground"
             @keydown.enter.exact.prevent="send()"
           />
           <div class="flex items-center justify-between">
-            <span class="text-ui text-subtle-foreground"
+            <span class="text-xs leading-5 text-subtle-foreground"
               >Runs on
               <b class="font-medium text-muted-foreground">{{ activeInstance.name }}</b></span
             >
@@ -351,7 +352,7 @@ const ARTIFACT_LABEL: Record<string, string> = {
   padding: 10px 14px;
   background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
   backdrop-filter: blur(20px);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   line-height: 1.55;
   white-space: pre-wrap;
 }
@@ -378,7 +379,7 @@ const ARTIFACT_LABEL: Record<string, string> = {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   animation: mar-in 260ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 .mar-steps li.is-done {
@@ -428,14 +429,14 @@ const ARTIFACT_LABEL: Record<string, string> = {
   padding: 3px 10px;
   background: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .mar-chip {
   border-radius: var(--radius-control);
   padding: 6px 12px;
   background: color-mix(in oklch, var(--color-base-foreground) 5%, transparent);
   color: var(--color-muted-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   transition:
     background-color 150ms ease,
     color 150ms ease;

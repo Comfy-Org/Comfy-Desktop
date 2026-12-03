@@ -85,7 +85,7 @@ function toggle(p: NodePack, v: boolean): void {
 .mss-nodes-head {
   padding: 10px 12px 4px;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 :root .proto-ui.proto-ui.proto-ui .mss-nodes-row {
@@ -110,7 +110,7 @@ function toggle(p: NodePack, v: boolean): void {
 .mss-nodes-name {
   overflow: hidden;
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -123,17 +123,17 @@ function toggle(p: NodePack, v: boolean): void {
 .mss-nodes-adds {
   overflow: hidden;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .mss-nodes-mb {
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .mss-nodes-empty {
   padding: 16px 12px;
   color: var(--color-subtle-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 </style>

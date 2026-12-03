@@ -53,7 +53,7 @@ defineEmits<{ retry: [] }>()
   gap: 10px;
   margin: 0;
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 20px;
 }
 .mss-attach-msg > svg {
@@ -68,7 +68,7 @@ defineEmits<{ retry: [] }>()
 .mss-attach-meta {
   padding-left: 39px;
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
 }
 @keyframes mss-tray-in {

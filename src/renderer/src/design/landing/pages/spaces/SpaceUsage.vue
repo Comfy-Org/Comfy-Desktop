@@ -41,12 +41,12 @@ const billed = computed(() => Math.round(space.value.used * (1 + space.value.bil
     >
       <div class="flex items-end gap-6 px-5 py-5">
         <div class="flex-1">
-          <p class="text-ui text-subtle-foreground">Total this month</p>
-          <p class="mt-1 text-title font-semibold tabular-nums">
+          <p class="text-xs leading-5 text-subtle-foreground">Total this month</p>
+          <p class="mt-1 text-2xl font-semibold tabular-nums">
             {{ fmt(space.used) }}
-            <span class="text-ui font-normal text-muted-foreground">credits</span>
+            <span class="text-sm font-normal text-muted-foreground">credits</span>
           </p>
-          <p class="mt-0.5 text-ui text-subtle-foreground">
+          <p class="mt-0.5 text-xs leading-5 text-subtle-foreground">
             ≈ ${{ fmt(Math.round(space.used / 100)) }} ·
             {{ Math.round((space.used / space.budget) * 100) }}% of the
             {{ fmt(space.budget) }} budget
@@ -94,7 +94,7 @@ const billed = computed(() => Math.round(space.value.used * (1 + space.value.bil
         <Meter :value="seats" :max="included" class="w-40" />
       </SettingsRow>
       <SettingsRow label="Free viewers" layout="inline">
-        <span class="text-ui text-muted-foreground tabular-nums">{{ viewers }}</span>
+        <span class="text-sm text-muted-foreground tabular-nums">{{ viewers }}</span>
       </SettingsRow>
     </SettingsSection>
     <SettingsSection
@@ -118,7 +118,7 @@ const billed = computed(() => Math.round(space.value.used * (1 + space.value.bil
         :hint="`${fmt(space.used)} credits + ${space.billing.markup}%`"
         layout="inline"
       >
-        <span class="text-heading font-semibold tabular-nums">{{ fmt(billed) }}</span>
+        <span class="text-base font-semibold tabular-nums">{{ fmt(billed) }}</span>
       </SettingsRow>
       <div class="flex items-center gap-3 px-5 py-4">
         <Switch

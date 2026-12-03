@@ -292,8 +292,8 @@ function removePerson(m: string): void {
         <img :src="latest.src" alt="" />
         <span class="mar-proj-latest-cap">
           <span class="mar-proj-eyebrow">Latest output</span>
-          <span class="truncate text-ui font-medium text-white">{{ latest.name }}</span>
-          <span class="text-ui text-white/70">{{ latest.when }}</span>
+          <span class="truncate text-sm font-medium text-white">{{ latest.name }}</span>
+          <span class="text-sm text-white/70">{{ latest.when }}</span>
         </span>
         <MarStatus
           v-if="latest.status && latest.status !== 'shared'"
@@ -309,11 +309,11 @@ function removePerson(m: string): void {
           <li v-for="(e, i) in activity" :key="i" class="mar-proj-event">
             <MemberAvatar :name="e.who" size="sm" />
             <span class="flex min-w-0 flex-1 flex-col">
-              <span class="truncate text-ui text-muted-foreground">
+              <span class="truncate text-sm text-muted-foreground">
                 <b class="font-medium text-base-foreground">{{ e.who }}</b> {{ e.verb }}
                 <span class="mar-proj-event-when">· {{ e.when }}</span>
               </span>
-              <span class="truncate text-ui text-base-foreground">{{ e.what }}</span>
+              <span class="truncate text-sm text-base-foreground">{{ e.what }}</span>
             </span>
             <span class="mar-proj-event-thumb">
               <img v-if="e.thumbId" :src="thumb(e.thumbId)" alt="" />
@@ -465,7 +465,7 @@ function removePerson(m: string): void {
   background: var(--color-content-background);
   box-shadow: inset 0 0 0 1px var(--color-border-focus);
   color: var(--color-base-foreground);
-  font-size: 30px;
+  font-size: var(--text-3xl);
   font-weight: 600;
   letter-spacing: -0.02em;
   outline: none;
@@ -483,7 +483,7 @@ function removePerson(m: string): void {
   border-color: transparent;
   background: transparent;
   padding: 0 6px;
-  font-size: 13px;
+  font-size: var(--text-xs);
 }
 
 /* Latest output and recent activity */
@@ -545,7 +545,7 @@ function removePerson(m: string): void {
 :root .proto-ui.proto-ui.proto-ui .mar-proj-eyebrow {
   margin: 0;
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -641,7 +641,7 @@ function removePerson(m: string): void {
   border: 0;
   background: transparent;
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   outline: none;
 }
 .mar-invite-field input::placeholder {
@@ -650,7 +650,7 @@ function removePerson(m: string): void {
 .mar-people-note {
   margin: 10px 2px 28px;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 /* Members follow the one table; rows hold a role picker, so their cells
    stay centred, and nothing opens on a click. */
@@ -682,7 +682,7 @@ function removePerson(m: string): void {
   background: transparent;
   backdrop-filter: none;
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 :root .proto-ui.proto-ui.proto-ui :is(.mar-person-role, .mar-invite) button[role='combobox']:hover,
 :root

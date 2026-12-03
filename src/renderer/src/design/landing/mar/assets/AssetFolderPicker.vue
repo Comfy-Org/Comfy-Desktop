@@ -102,7 +102,7 @@ function pick(id: string): void {
               <span class="min-w-0 truncate">{{ f.name }}</span>
               <span
                 v-if="searching && f.above"
-                class="min-w-0 truncate text-[11px] text-subtle-foreground"
+                class="min-w-0 truncate text-xs text-subtle-foreground"
                 >{{ f.above }}</span
               >
             </span>

@@ -130,21 +130,21 @@ const WAYS = [
   gap: 3px;
 }
 .mss-way-title {
-  font-size: 18px;
+  font-size: var(--text-lg);
   font-weight: 600;
   letter-spacing: -0.015em;
   line-height: 24px;
 }
 .mss-way-tag {
   color: var(--color-muted-foreground);
-  font-size: 14px;
+  font-size: var(--text-sm);
   line-height: 20px;
 }
 .mss-way-desc {
   margin-top: 12px;
   max-width: 34ch;
   color: var(--color-subtle-foreground);
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   line-height: 18px;
   text-wrap: pretty;
 }

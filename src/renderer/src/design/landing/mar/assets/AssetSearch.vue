@@ -107,12 +107,12 @@ function onEsc(e: KeyboardEvent): void {
   width: 240px;
   flex-direction: column;
   gap: 1px;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .asr-label {
   padding: 8px 8px 4px;
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -150,6 +150,6 @@ function onEsc(e: KeyboardEvent): void {
   background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
   color: var(--color-subtle-foreground);
   font-family: inherit;
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 </style>

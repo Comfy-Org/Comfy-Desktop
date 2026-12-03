@@ -281,12 +281,12 @@ function lines(p: MarProject): MenuLine[] {
   border-radius: 999px;
   background: var(--color-media-overlay);
   color: rgb(255 255 255 / 0.9);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .mar-proj-none {
   padding: 56px 0;
   color: var(--color-subtle-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-align: center;
 }
 </style>

@@ -180,7 +180,7 @@ const WAVE = computed(() =>
   opacity: 0.7;
 }
 .ac-ext {
-  font-size: clamp(11px, 6cqw, 14px);
+  font-size: clamp(var(--text-xs), 6cqw, var(--text-sm));
   font-weight: 600;
   letter-spacing: 0.01em;
   line-height: 1;
@@ -188,7 +188,7 @@ const WAVE = computed(() =>
 .ac-none {
   margin-top: -2px;
   color: var(--color-muted-foreground);
-  font-size: clamp(11px, 5.5cqw, 13px);
+  font-size: clamp(var(--text-xs), 5.5cqw, var(--text-sm));
   line-height: 1.2;
 }
 .ac-icon {

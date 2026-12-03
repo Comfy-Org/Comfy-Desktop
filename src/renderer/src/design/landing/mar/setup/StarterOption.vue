@@ -154,7 +154,7 @@ const layout = { 1: 1, 2: 2, 3: 3, 4: 1, 5: 1, 6: 2 }[option] ?? 1
   background: var(--color-media-overlay, rgb(0 0 0 / 0.45));
   backdrop-filter: blur(12px);
   color: rgb(255 255 255 / 0.92);
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 14px;
   white-space: nowrap;
 }
@@ -188,7 +188,7 @@ const layout = { 1: 1, 2: 2, 3: 3, 4: 1, 5: 1, 6: 2 }[option] ?? 1
   left: 14px;
   z-index: 1;
   color: #fff;
-  font-size: 14px;
+  font-size: var(--text-sm);
   font-weight: 500;
   line-height: 1.3;
   text-wrap: balance;
@@ -211,7 +211,7 @@ const layout = { 1: 1, 2: 2, 3: 3, 4: 1, 5: 1, 6: 2 }[option] ?? 1
   grid-row: span 2;
 }
 .sx.is-2 .sx-card:first-child .sx-name {
-  font-size: 18px;
+  font-size: var(--text-lg);
 }
 .sx.is-2 .sx-card:nth-child(4) {
   grid-column: span 2;
@@ -254,7 +254,7 @@ const layout = { 1: 1, 2: 2, 3: 3, 4: 1, 5: 1, 6: 2 }[option] ?? 1
   color: #fff;
 }
 .sx-feature-name {
-  font-size: 22px;
+  font-size: var(--text-2xl);
   font-weight: 600;
   letter-spacing: -0.01em;
 }
@@ -262,7 +262,7 @@ const layout = { 1: 1, 2: 2, 3: 3, 4: 1, 5: 1, 6: 2 }[option] ?? 1
   color: rgb(255 255 255 / 0.7);
 }
 .sx.is-3 .sx-name {
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 /* Title line: the lead on the left, the filters (5) on the right. */

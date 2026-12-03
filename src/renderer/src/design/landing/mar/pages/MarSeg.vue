@@ -55,7 +55,7 @@ const model = defineModel<T>({ required: true })
   padding: 0 11px;
   border-radius: var(--mar-tab-item-radius, 7px);
   color: var(--color-muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   white-space: nowrap;
   transition:
     background-color 140ms ease,

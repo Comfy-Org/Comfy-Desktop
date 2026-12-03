@@ -168,7 +168,7 @@ function choose(i: ProtoInstance): void {
   transition: background-color 120ms ease;
 }
 :root .proto-ui.proto-ui.proto-ui .mar-bsel-pill {
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 .mar-bsel-pill:hover,
@@ -204,7 +204,7 @@ function choose(i: ProtoInstance): void {
   flex-shrink: 0;
   padding-left: 8px;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   white-space: nowrap;
 }
 .mar-bsel-flag {
@@ -223,7 +223,7 @@ function choose(i: ProtoInstance): void {
 }
 .mar-bsel-flag-text {
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   white-space: nowrap;
   opacity: 0;
   transition: opacity 120ms ease;

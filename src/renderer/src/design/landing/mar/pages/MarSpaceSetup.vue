@@ -199,19 +199,19 @@ const ISOLATION = computed(() => [
 }
 .mar-ss-title {
   color: var(--color-base-foreground);
-  font-size: 17px;
+  font-size: var(--text-lg);
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 .mar-ss-sub {
   margin-top: 2px;
   color: var(--color-subtle-foreground);
-  font-size: 13px;
+  font-size: var(--text-xs);
 }
 .mar-ss-progress {
   flex-shrink: 0;
   color: var(--color-muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
 .mar-ss-bar {
@@ -260,7 +260,7 @@ const ISOLATION = computed(() => [
 }
 .mar-ss-step-title {
   color: var(--color-base-foreground);
-  font-size: 14px;
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 .is-done .mar-ss-step-title {
@@ -269,7 +269,7 @@ const ISOLATION = computed(() => [
 .mar-ss-step-text {
   margin-top: 1px;
   color: var(--color-subtle-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .is-done .mar-ss-step-text {
   overflow: hidden;
@@ -299,7 +299,7 @@ const ISOLATION = computed(() => [
 .mar-ss-site-headline {
   max-width: 100%;
   color: var(--site-fg);
-  font-size: 18px;
+  font-size: var(--text-lg);
   font-weight: 600;
   letter-spacing: -0.01em;
   line-height: 1.25;
@@ -336,7 +336,7 @@ const ISOLATION = computed(() => [
   gap: 6px 20px;
   padding: 0 4px;
   color: var(--color-subtle-foreground);
-  font-size: 13px;
+  font-size: var(--text-xs);
 }
 .mar-ss-iso > span {
   display: inline-flex;

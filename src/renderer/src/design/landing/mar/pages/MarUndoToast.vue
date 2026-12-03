@@ -61,7 +61,7 @@ const ICONS = { success: CircleCheck, info: Info, warning: TriangleAlert, error:
     color-mix(in oklab, var(--color-card-background) 70%, transparent)
   );
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   line-height: 18px;
   box-shadow: 0 16px 40px -12px rgb(0 0 0 / 0.5);

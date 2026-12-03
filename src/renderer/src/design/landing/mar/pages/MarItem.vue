@@ -294,7 +294,7 @@ function click(e: MouseEvent): void {
 .mar-item.is-card .mar-item-meta {
   gap: 8px;
   margin-top: 2px;
-  font-size: 13px;
+  font-size: var(--text-xs);
 }
 .mar-item-where {
   display: flex;
@@ -476,7 +476,7 @@ function click(e: MouseEvent): void {
 .mar-item-name {
   overflow: hidden;
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -488,7 +488,7 @@ function click(e: MouseEvent): void {
   gap: 6px;
   overflow: hidden;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -506,7 +506,7 @@ function click(e: MouseEvent): void {
     inset 0 0 0 1px color-mix(in oklch, var(--color-base-foreground) 22%, transparent),
     0 0 0 3px color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   outline: none;
 }
@@ -517,7 +517,7 @@ function click(e: MouseEvent): void {
   flex-shrink: 0;
   overflow: hidden;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

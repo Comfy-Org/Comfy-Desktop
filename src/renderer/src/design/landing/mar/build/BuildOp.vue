@@ -13,8 +13,7 @@ const { op, id, name } = defineProps<{ op: BuildOp; id: string; name: string }>(
       <p class="mar-op-title">{{ op.title }}</p>
       <p class="mar-op-sub">{{ name }}</p>
       <div class="mar-op-bar-head">
-        <span>{{ op.step }}</span
-        ><span class="tabular-nums">{{ op.pct }}%</span>
+        <span>{{ op.step }}</span><span class="tabular-nums">{{ op.pct }}%</span>
       </div>
       <div class="mar-op-bar"><i :style="{ width: `${op.pct}%` }" /></div>
       <Button v-if="op.cancellable" class="mt-5" @click="cancelOp(id)">Cancel</Button>
@@ -68,13 +67,13 @@ const { op, id, name } = defineProps<{ op: BuildOp; id: string; name: string }>(
 .mar-op-title {
   margin: 0;
   color: var(--color-base-foreground);
-  font-size: 14px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 .mar-op-sub {
   margin: 2px 0 0;
   color: var(--color-muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-xs);
 }
 .mar-op-bar-head {
   display: flex;
@@ -82,7 +81,7 @@ const { op, id, name } = defineProps<{ op: BuildOp; id: string; name: string }>(
   justify-content: space-between;
   margin: 18px 0 6px;
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .mar-op-bar {
   position: relative;

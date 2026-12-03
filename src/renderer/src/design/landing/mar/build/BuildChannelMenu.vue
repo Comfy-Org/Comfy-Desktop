@@ -74,7 +74,7 @@ function setChannel(c: (typeof CHANNELS)[number]): void {
   margin: 0;
   padding: 6px 8px 4px;
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -92,12 +92,12 @@ function setChannel(c: (typeof CHANNELS)[number]): void {
 }
 .bus-hint {
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .bus-safe {
   flex-shrink: 0;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   white-space: nowrap;
 }
 </style>

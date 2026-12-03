@@ -18,7 +18,7 @@ function retry(): void {
     class="flex h-75 flex-col items-center justify-center gap-3"
     :data-testid="`home-${kind}-failed`"
   >
-    <p class="m-0 text-[13px]/5 text-muted-foreground">
+    <p class="m-0 text-sm/5 text-muted-foreground">
       {{
         kind === 'apps'
           ? OFFLINE_COPY.homeApps

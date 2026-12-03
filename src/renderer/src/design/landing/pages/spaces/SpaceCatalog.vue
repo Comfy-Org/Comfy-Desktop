@@ -121,7 +121,7 @@ function remove(id: string): void {
 
 <template>
   <div class="mt-8 mb-3 flex items-center justify-between">
-    <p class="text-ui text-muted-foreground">
+    <p class="text-sm text-muted-foreground">
       {{ space.catalog.filter((c) => c.visible).length }} of {{ space.catalog.length }} visible to
       members. Hidden items keep their history.
     </p>
@@ -130,7 +130,7 @@ function remove(id: string): void {
   <!-- is-mar-*: hooks for Mar's one table (mar/table/table.css). -->
   <Card class="is-mar-table overflow-hidden">
     <div
-      class="is-mar-head grid h-10 grid-cols-[minmax(0,1fr)_170px_190px_220px_64px_76px] items-center gap-4 border-b border-border-default px-4 text-ui text-subtle-foreground"
+      class="is-mar-head grid h-10 grid-cols-[minmax(0,1fr)_170px_190px_220px_64px_76px] items-center gap-4 border-b border-border-default px-4 text-xs leading-5 text-subtle-foreground"
     >
       <span>Tool</span><span>Shown as</span><span>Version</span><span>Endpoint</span
       ><span class="text-right">Cost</span><span class="text-right">Visible</span>
@@ -147,10 +147,10 @@ function remove(id: string): void {
           class="h-10 w-14 shrink-0 rounded-control object-cover"
         />
         <span class="min-w-0">
-          <span class="flex items-center gap-2 truncate text-ui font-medium"
+          <span class="flex items-center gap-2 truncate text-sm font-medium"
             >{{ c.name }}<Badge v-if="c.isNew" size="sm">New</Badge></span
           >
-          <span class="block truncate text-ui text-subtle-foreground"
+          <span class="block truncate text-xs leading-5 text-subtle-foreground"
             >{{ c.source }} · {{ c.runs.toLocaleString('en-US') }} runs</span
           >
         </span>
@@ -176,14 +176,14 @@ function remove(id: string): void {
         class="min-w-0 rounded-control px-2 py-1 text-left outline-none hover:bg-secondary-background focus-visible:ring-2 focus-visible:ring-border-focus"
         @click="editing = c.id"
       >
-        <span class="flex items-center gap-1.5 truncate font-mono text-ui"
+        <span class="flex items-center gap-1.5 truncate font-mono text-sm"
           ><StatusDot :status="c.endpoint?.warm ? 'running' : 'idle'" />{{ c.endpoint?.name }}</span
         >
-        <span class="block truncate text-ui text-subtle-foreground"
+        <span class="block truncate text-xs leading-5 text-subtle-foreground"
           >{{ c.endpoint?.gpu.split(' · ')[0] }} · {{ c.endpoint?.region }}</span
         >
       </button>
-      <span class="text-right text-ui text-muted-foreground tabular-nums">{{ c.cost }} cr</span>
+      <span class="text-right text-sm text-muted-foreground tabular-nums">{{ c.cost }} cr</span>
       <span class="flex items-center justify-end gap-1">
         <Switch v-model="c.visible" :aria-label="`Visible to members: ${c.name}`" />
         <DropdownMenuRoot :modal="false">
@@ -212,14 +212,14 @@ function remove(id: string): void {
 
   <DialogRoot v-model:open="open">
     <DialogContent size="md" class="p-5">
-      <DialogTitle class="text-heading font-semibold">Add to {{ space.name }}</DialogTitle>
-      <DialogDescription class="mt-1 text-ui text-muted-foreground">
+      <DialogTitle class="text-base font-semibold">Add to {{ space.name }}</DialogTitle>
+      <DialogDescription class="mt-1 text-sm text-muted-foreground">
         Pick something from your studio and how members should see it.
       </DialogDescription>
       <div class="mt-5 grid grid-cols-[96px_minmax(0,1fr)] items-center gap-x-3 gap-y-3">
-        <span class="text-ui text-muted-foreground">From</span>
+        <span class="text-sm text-muted-foreground">From</span>
         <Select v-model="source" :options="sources" />
-        <span class="text-ui text-muted-foreground">Show as</span>
+        <span class="text-sm text-muted-foreground">Show as</span>
         <SegmentedControl
           v-model="flavor"
           variant="contained"
@@ -229,25 +229,25 @@ function remove(id: string): void {
           ]"
         />
         <span />
-        <p class="text-ui text-subtle-foreground">
+        <p class="text-xs leading-5 text-subtle-foreground">
           {{
             flavor === 'app'
               ? 'A form with the inputs you choose and a Generate button. No graph.'
               : 'The graph, locked. Members see how it works and changes only the inputs you expose.'
           }}
         </p>
-        <span class="text-ui text-muted-foreground">Name</span>
+        <span class="text-sm text-muted-foreground">Name</span>
         <Input v-model="name" placeholder="Name members see" />
-        <span class="text-ui text-muted-foreground">Version</span>
+        <span class="text-sm text-muted-foreground">Version</span>
         <Select v-model="version" :options="VERSIONS" />
-        <span class="text-ui text-muted-foreground">GPU</span>
+        <span class="text-sm text-muted-foreground">GPU</span>
         <Select v-model="gpu" :options="GPU_OPTIONS" />
-        <span class="text-ui text-muted-foreground">Region</span>
+        <span class="text-sm text-muted-foreground">Region</span>
         <Select v-model="region" :options="REGION_OPTIONS" />
-        <span class="text-ui text-muted-foreground">Cost</span>
+        <span class="text-sm text-muted-foreground">Cost</span>
         <Input v-model="cost" mono aria-label="Credits per run"
           ><template #trailing
-            ><span class="text-ui text-subtle-foreground">credits a run</span></template
+            ><span class="text-xs leading-5 text-subtle-foreground">credits a run</span></template
           ></Input
         >
       </div>
@@ -259,16 +259,16 @@ function remove(id: string): void {
   </DialogRoot>
   <DialogRoot :open="!!editItem" @update:open="(o: boolean) => !o && (editing = null)">
     <DialogContent v-if="editItem?.endpoint" size="md" class="p-5">
-      <DialogTitle class="text-heading font-semibold">Endpoint · {{ editItem.name }}</DialogTitle>
-      <DialogDescription class="mt-1 text-ui text-muted-foreground">
+      <DialogTitle class="text-base font-semibold">Endpoint · {{ editItem.name }}</DialogTitle>
+      <DialogDescription class="mt-1 text-sm text-muted-foreground">
         Each tool runs on its own endpoint, so you can size and place it on its own.
       </DialogDescription>
       <div class="mt-5 grid grid-cols-[96px_minmax(0,1fr)] items-center gap-x-3 gap-y-3">
-        <span class="text-ui text-muted-foreground">Name</span>
+        <span class="text-sm text-muted-foreground">Name</span>
         <Input v-model="editItem.endpoint.name" mono />
-        <span class="text-ui text-muted-foreground">GPU</span>
+        <span class="text-sm text-muted-foreground">GPU</span>
         <Select v-model="editItem.endpoint.gpu" :options="GPU_OPTIONS" />
-        <span class="text-ui text-muted-foreground">Region</span>
+        <span class="text-sm text-muted-foreground">Region</span>
         <Select v-model="editItem.endpoint.region" :options="REGION_OPTIONS" />
       </div>
       <Switch

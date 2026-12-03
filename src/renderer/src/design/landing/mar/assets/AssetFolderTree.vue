@@ -51,7 +51,7 @@ const MAX_LEVELS = 8
 
 function ancestors(id: string): AssetFolder[] {
   const out: AssetFolder[] = []
-  for (let f = folders.find((x) => x.id === id); f?.parent; ) {
+  for (let f = folders.find((x) => x.id === id); f?.parent;) {
     const up = folders.find((x) => x.id === f!.parent)
     if (!up) break
     out.unshift(up)
@@ -381,7 +381,7 @@ function drop(id: string): void {
   background: transparent;
   color: var(--color-muted-foreground);
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 400;
   text-align: left;
 }
@@ -415,7 +415,7 @@ function drop(id: string): void {
 .mar-ftree-n {
   color: var(--color-subtle-foreground);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 .mar-ftree-head {
@@ -429,7 +429,7 @@ function drop(id: string): void {
   align-items: baseline;
   gap: 6px;
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -530,7 +530,7 @@ function drop(id: string): void {
   border-radius: var(--radius-control);
   background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   outline: none;
 }
 .mar-ftree-naming input:focus {

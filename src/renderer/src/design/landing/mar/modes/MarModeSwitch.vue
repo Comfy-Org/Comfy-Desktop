@@ -40,7 +40,7 @@ const HINT: Record<string, string> = {
         <component :is="o.icon" :size="15" />
         <span class="flex min-w-0 flex-1 flex-col">
           <span>{{ o.label }}</span>
-          <span class="text-[12px] text-subtle-foreground">{{ HINT[o.value] }}</span>
+          <span class="text-xs text-subtle-foreground">{{ HINT[o.value] }}</span>
         </span>
         <Check v-if="model === o.value" :size="14" />
       </DropdownMenuItem>
@@ -100,7 +100,7 @@ const HINT: Record<string, string> = {
   padding: 0 8px;
   border-radius: 10px;
   color: var(--color-base-foreground);
-  font-size: 17px;
+  font-size: var(--text-lg);
   font-weight: 600;
   letter-spacing: -0.01em;
 }
@@ -142,13 +142,13 @@ const HINT: Record<string, string> = {
   background: color-mix(in oklch, var(--color-base-foreground) 7%, transparent);
 }
 .mms-name {
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 .mms-hint {
   overflow: hidden;
   color: var(--color-subtle-foreground);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

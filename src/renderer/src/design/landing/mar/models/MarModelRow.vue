@@ -61,7 +61,7 @@ const fullTitle = computed(() => `${filename}\n${detail.value}`)
   display: flex;
   min-width: 0;
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   line-height: 18px;
   white-space: nowrap;
@@ -76,7 +76,7 @@ const fullTitle = computed(() => `${filename}\n${detail.value}`)
 .mar-model-sub {
   overflow: hidden;
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   line-height: 16px;
   text-overflow: ellipsis;

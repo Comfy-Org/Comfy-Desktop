@@ -2344,7 +2344,7 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
   gap: 8px;
   margin: 0 0 12px;
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -2415,7 +2415,7 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
   border: 0;
   background: transparent;
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   outline: none;
 }
 /* Tag (the selection bar): the panel's picker over the bar, on the
@@ -2473,7 +2473,7 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
 .mar-anav-label {
   padding: 18px 10px 6px;
   color: var(--color-subtle-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -2487,7 +2487,7 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 400;
   text-align: left;
 }
@@ -2511,7 +2511,7 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
 }
 .mar-anav-n {
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 .mar-anav-dot {
@@ -2606,7 +2606,7 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
   border-radius: 6px;
   background: transparent;
   color: inherit;
-  font-size: 15px;
+  font-size: var(--text-base);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2664,7 +2664,7 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
   border-radius: var(--radius-control);
   background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
   color: var(--color-base-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   outline: none;
 }
 .mar-anav-naming input:focus {
@@ -2691,7 +2691,7 @@ useEventListener(window, 'scroll', markStuck, { capture: true, passive: true })
   background: rgb(14 14 16 / 0.28);
   backdrop-filter: blur(14px) saturate(1.5);
   color: #fff;
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }

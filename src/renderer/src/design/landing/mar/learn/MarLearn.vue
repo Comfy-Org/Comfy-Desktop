@@ -104,19 +104,19 @@ const open = (t: Tutorial): void => toast(`Watch: ${t.title}`)
   display: flex;
   align-items: baseline;
   gap: 8px;
-  font-size: 17px;
+  font-size: var(--text-lg);
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 .mar-learn-head h2 > span {
   color: var(--color-subtle-foreground);
-  font-size: var(--text-ui, 13px);
+  font-size: var(--text-sm);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 .mar-learn-head p {
   color: var(--color-subtle-foreground);
-  font-size: var(--text-ui, 13px);
+  font-size: var(--text-sm);
 }
 /* Tracks share rows: a short track takes only the columns it needs, so
    two small ones sit side by side instead of leaving half a row empty. */

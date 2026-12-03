@@ -47,26 +47,28 @@ function send(): void {
     >
       <MemberAvatar :name="m.name" size="lg" />
       <div class="min-w-0 flex-1">
-        <p class="truncate text-ui font-medium">
+        <p class="truncate text-sm font-medium">
           {{ m.name }} <span v-if="m.you" class="font-normal text-subtle-foreground">(You)</span>
         </p>
-        <p class="truncate text-ui text-subtle-foreground">{{ m.email }}</p>
+        <p class="truncate text-xs leading-5 text-subtle-foreground">{{ m.email }}</p>
       </div>
       <Badge v-if="m.role === 'owner'" size="tag">Owner</Badge>
       <Select v-else v-model="roles[m.id]!" variant="ghost" :options="roleOptions" />
     </div>
   </Card>
 
-  <h3 class="mt-7 mb-3 text-ui font-semibold tracking-wider text-subtle-foreground uppercase">
+  <h3
+    class="mt-7 mb-3 text-xs leading-5 font-semibold tracking-wider text-subtle-foreground uppercase"
+  >
     General access
   </h3>
   <Card class="flex items-center gap-3.5 px-4 py-3.5">
     <Lock :size="18" class="shrink-0 text-subtle-foreground" />
     <div class="min-w-0 flex-1">
-      <p class="text-ui font-medium">
+      <p class="text-sm font-medium">
         {{ access === 'restricted' ? 'Only invited people' : 'Everyone in the workspace' }}
       </p>
-      <p class="text-ui text-muted-foreground">
+      <p class="text-sm text-muted-foreground">
         {{
           access === 'restricted'
             ? 'Only the people listed above can see this project.'
@@ -83,7 +85,7 @@ function send(): void {
       ]"
     />
   </Card>
-  <p class="mt-5 text-ui text-subtle-foreground">
+  <p class="mt-5 text-xs leading-5 text-subtle-foreground">
     Workflows and apps in this project can also be shared or published one by one.
   </p>
 </template>

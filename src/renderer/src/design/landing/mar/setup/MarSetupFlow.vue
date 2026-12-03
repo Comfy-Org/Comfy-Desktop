@@ -677,7 +677,7 @@ const installLog = computed(() => [
       <template v-if="flow.step === 'setup'">
         <div :key="flow.step" class="mar-wizard-body mss-body">
           <template v-if="!unsupported">
-            <DialogTitle as="h3" class="text-title font-semibold">{{
+            <DialogTitle as="h3" class="text-2xl font-semibold">{{
               newBuild ? 'New build' : `Install ComfyUI on ${DETECTED.noun}`
             }}</DialogTitle>
             <DialogDescription>{{
@@ -782,7 +782,7 @@ const installLog = computed(() => [
                can't be picked; Cloud is on the first screen, Remote Connection
                under Change. -->
           <template v-else>
-            <DialogTitle as="h3" class="text-title font-semibold">{{
+            <DialogTitle as="h3" class="text-2xl font-semibold">{{
               UNSUPPORTED.title
             }}</DialogTitle>
             <DialogDescription>{{ UNSUPPORTED.body }}</DialogDescription>
@@ -829,7 +829,7 @@ const installLog = computed(() => [
           >
           <!-- Today's low-space warning: it asks, it doesn't block. -->
           <template v-if="flow.confirmLowDisk">
-            <span class="mr-auto grid text-ui">
+            <span class="mr-auto grid text-sm">
               <span class="font-medium text-base-foreground">Low Disk Space</span>
               <span class="text-subtle-foreground"
                 >The target drive only has {{ freeLabel(free) }} free. This operation may require
@@ -873,7 +873,7 @@ const installLog = computed(() => [
       <!-- Change: every field filled in with what fits this computer. -->
       <template v-else-if="flow.step === 'change'">
         <div :key="flow.step" class="mar-wizard-body mss-body">
-          <DialogTitle as="h3" class="text-title font-semibold">Change setup</DialogTitle>
+          <DialogTitle as="h3" class="text-2xl font-semibold">Change setup</DialogTitle>
           <DialogDescription
             >Everything here is already set to what fits this computer.</DialogDescription
           >
@@ -938,7 +938,7 @@ const installLog = computed(() => [
               <span class="mss-form-label"><HardDrive :size="15" />Location</span>
               <Input :model-value="where" readonly aria-label="Location">
                 <template #trailing>
-                  <span class="text-ui whitespace-nowrap text-subtle-foreground"
+                  <span class="text-xs leading-5 whitespace-nowrap text-subtle-foreground"
                     >{{ freeLabel(free) }} free</span
                   >
                   <Button
@@ -1048,7 +1048,7 @@ const installLog = computed(() => [
            with the registry a search away. Skip installs plain ComfyUI. -->
       <template v-else-if="flow.step === 'nodes'">
         <div :key="flow.step" class="mar-wizard-body mss-body">
-          <DialogTitle as="h3" class="text-title font-semibold">Add custom nodes</DialogTitle>
+          <DialogTitle as="h3" class="text-2xl font-semibold">Add custom nodes</DialogTitle>
           <DialogDescription
             >The most used node packs, tested on {{ DETECTED.noun }}, are picked. Add more now or
             later from the Manager.</DialogDescription
@@ -1080,7 +1080,7 @@ const installLog = computed(() => [
       <!-- Template: today's starter-workflow step, after Set up. -->
       <template v-else-if="flow.step === 'template'">
         <div :key="flow.step" class="mar-wizard-body mss-body">
-          <DialogTitle as="h3" class="text-title font-semibold"
+          <DialogTitle as="h3" class="text-2xl font-semibold"
             >Choose a starter workflow</DialogTitle
           >
           <DialogDescription
@@ -1134,7 +1134,7 @@ const installLog = computed(() => [
             ><ArrowLeft :size="14" />Back</Button
           >
           <!-- Today's block: the picked workflow's models don't fit. -->
-          <span v-if="starterBlocked" class="mx-2 grid min-w-0 flex-1 text-ui">
+          <span v-if="starterBlocked" class="mx-2 grid min-w-0 flex-1 text-sm">
             <span class="font-medium text-base-foreground"
               >Not Enough Space for Template Models</span
             >
@@ -1163,7 +1163,7 @@ const installLog = computed(() => [
            bar. Error: today's Operation failed, in place. -->
       <template v-else>
         <div :key="failed ? 'error' : 'installing'" class="mar-wizard-body mss-body mss-body-inst">
-          <DialogTitle as="h3" class="text-title font-semibold">{{
+          <DialogTitle as="h3" class="text-2xl font-semibold">{{
             failed ? INSTALL_FAILED.title : 'Installing ComfyUI'
           }}</DialogTitle>
           <DialogDescription v-if="failed" data-edge-reason>{{

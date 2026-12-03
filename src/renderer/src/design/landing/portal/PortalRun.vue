@@ -85,10 +85,10 @@ function generate(): void {
     <header class="flex items-end justify-between gap-6 pt-12 pb-8">
       <div>
         <div class="flex items-center gap-2.5">
-          <h1 class="text-title font-semibold tracking-[-0.01em]">{{ item.name }}</h1>
+          <h1 class="text-2xl font-semibold tracking-[-0.01em]">{{ item.name }}</h1>
           <Badge size="md">{{ FLAVOR_LABEL[item.flavor] }}</Badge>
         </div>
-        <p class="mt-1 text-ui text-muted-foreground">{{ item.blurb }}</p>
+        <p class="mt-1 text-sm text-muted-foreground">{{ item.blurb }}</p>
       </div>
       <SegmentedControl
         v-if="item.flavor === 'workflow'"
@@ -105,7 +105,7 @@ function generate(): void {
       <Card class="flex flex-col gap-4 self-start p-4">
         <button
           type="button"
-          class="relative flex aspect-[4/3] items-center justify-center overflow-hidden rounded-control border border-dashed border-border-strong bg-black/20 text-ui text-muted-foreground outline-none hover:bg-black/30 focus-visible:ring-2 focus-visible:ring-border-focus disabled:cursor-not-allowed"
+          class="relative flex aspect-[4/3] items-center justify-center overflow-hidden rounded-control border border-dashed border-border-strong bg-black/20 text-sm text-muted-foreground outline-none hover:bg-black/30 focus-visible:ring-2 focus-visible:ring-border-focus disabled:cursor-not-allowed"
           :disabled="!space.policies.uploads"
           @click="uploaded = true"
         >
@@ -124,12 +124,12 @@ function generate(): void {
           </span>
         </button>
         <label class="flex flex-col gap-1.5">
-          <span class="text-ui font-medium">Describe it</span>
+          <span class="text-sm font-medium">Describe it</span>
           <textarea
             v-model="prompt"
             rows="3"
             placeholder="e.g. on a marble counter, morning light"
-            class="resize-none rounded-control border border-border-default bg-secondary-background px-3 py-2 text-ui outline-none placeholder:text-subtle-foreground focus-visible:ring-2 focus-visible:ring-border-focus"
+            class="resize-none rounded-control border border-border-default bg-secondary-background px-3 py-2 text-sm outline-none placeholder:text-subtle-foreground focus-visible:ring-2 focus-visible:ring-border-focus"
           />
         </label>
         <Select
@@ -158,12 +158,12 @@ function generate(): void {
         <BrandButton size="lg" :disabled="running" @click="generate">
           <Sparkles :size="14" />{{ running ? 'Generating…' : `Generate · ${cost} credits` }}
         </BrandButton>
-        <p v-if="payNote" class="-mt-2 text-center text-ui text-subtle-foreground">
+        <p v-if="payNote" class="-mt-2 text-center text-xs leading-5 text-subtle-foreground">
           {{ payNote }}
         </p>
         <p
           v-if="space.policies.approval || space.policies.watermark"
-          class="flex items-center gap-1.5 text-ui text-subtle-foreground"
+          class="flex items-center gap-1.5 text-xs leading-5 text-subtle-foreground"
         >
           <ShieldCheck :size="12" />{{
             [
@@ -204,8 +204,8 @@ function generate(): void {
           class="flex aspect-[16/10] flex-col items-center justify-center gap-2 text-center"
         >
           <Sparkles :size="20" class="text-subtle-foreground" />
-          <p class="text-ui">Results show up here</p>
-          <p class="text-ui text-subtle-foreground">
+          <p class="text-sm">Results show up here</p>
+          <p class="text-xs leading-5 text-subtle-foreground">
             {{ item.runs.toLocaleString('en-US') }} runs in {{ space.name }} so far
           </p>
         </Card>

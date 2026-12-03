@@ -54,9 +54,11 @@ const nodes = computed(() =>
           :key="m.name"
           class="grid min-h-11 grid-cols-[minmax(0,1fr)_120px_90px] items-center gap-4 rounded-control px-3 hover:bg-secondary-background"
         >
-          <span class="truncate font-mono text-ui">{{ m.name }}</span>
-          <span class="text-ui text-muted-foreground capitalize">{{ m.kind }}</span>
-          <span class="text-right text-ui text-subtle-foreground tabular-nums">{{ m.size }}</span>
+          <span class="truncate font-mono text-sm">{{ m.name }}</span>
+          <span class="text-sm text-muted-foreground capitalize">{{ m.kind }}</span>
+          <span class="text-right text-xs leading-5 text-subtle-foreground tabular-nums">{{
+            m.size
+          }}</span>
         </div>
       </template>
       <template v-else>
@@ -65,8 +67,10 @@ const nodes = computed(() =>
           :key="n.name"
           class="flex min-h-11 items-center gap-4 rounded-control px-3 hover:bg-secondary-background"
         >
-          <span class="flex-1 truncate text-ui">{{ n.name }}</span>
-          <span class="text-ui text-subtle-foreground tabular-nums">v{{ n.version }}</span>
+          <span class="flex-1 truncate text-sm">{{ n.name }}</span>
+          <span class="text-xs leading-5 text-subtle-foreground tabular-nums"
+            >v{{ n.version }}</span
+          >
           <Badge v-if="!n.updated"><ArrowDownToLine :size="11" />Update</Badge>
           <span v-else class="w-16" />
         </div>

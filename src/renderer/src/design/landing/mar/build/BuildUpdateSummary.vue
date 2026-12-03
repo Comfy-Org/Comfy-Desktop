@@ -77,12 +77,12 @@ const picked = computed<Channel>({
 .bus-hint-line {
   margin: 8px 0 0;
   color: var(--color-muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-xs);
 }
 .bus-safe {
   flex-shrink: 0;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   white-space: nowrap;
 }
 </style>

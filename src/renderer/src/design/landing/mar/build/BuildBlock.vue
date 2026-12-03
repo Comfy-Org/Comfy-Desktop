@@ -57,7 +57,7 @@ const {
 .mar-bb-title {
   margin: 0;
   color: var(--color-muted-foreground);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0.06em;
   line-height: 16px;

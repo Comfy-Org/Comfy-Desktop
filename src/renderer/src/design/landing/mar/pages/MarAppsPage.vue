@@ -349,7 +349,7 @@ function lines(a: LibApp): MenuLine[] {
 .mar-apps-none {
   padding: 56px 0;
   color: var(--color-subtle-foreground);
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-align: center;
 }
 </style>

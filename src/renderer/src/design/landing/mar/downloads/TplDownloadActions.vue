@@ -186,7 +186,7 @@ const ICON =
           class="shrink-0 text-status-running"
         />
         <span
-          class="min-w-0 flex-auto truncate text-[13px] font-medium text-base-foreground tabular-nums"
+          class="min-w-0 flex-auto truncate text-sm font-medium text-base-foreground tabular-nums"
           :title="title"
           >{{ title }}</span
         >
@@ -225,7 +225,7 @@ const ICON =
       </div>
       <p
         v-if="detail"
-        class="m-0 text-[12px] leading-[18px] text-muted-foreground tabular-nums"
+        class="m-0 text-xs leading-[18px] text-muted-foreground tabular-nums"
         :class="download.status === 'failed' && 'text-status-danger'"
       >
         {{ detail }}
@@ -234,7 +234,7 @@ const ICON =
     <button
       v-if="primary"
       type="button"
-      class="mar-dl-row flex h-10 w-full items-center justify-center gap-1.5 text-[13px] font-medium text-base-foreground"
+      class="mar-dl-row flex h-10 w-full items-center justify-center gap-1.5 text-sm font-medium text-base-foreground"
       data-tpl-primary
       :data-download-action="download.status"
       @click="primary.run(download.id)"

@@ -236,7 +236,7 @@
     min-width: 0;
     margin: 0;
     overflow: hidden;
-    font-size: var(--text-ui);
+    font-size: var(--text-sm);
     line-height: 20px;
     color: var(--color-muted-foreground);
     text-overflow: ellipsis;
@@ -294,21 +294,21 @@
     box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.14);
   }
   .mss-stage-title {
-    font-size: 15px;
+    font-size: var(--text-base);
     font-weight: 600;
     line-height: 22px;
     letter-spacing: -0.015em;
     text-shadow: 0 1px 12px oklch(0 0 0 / 0.3);
   }
   .mss-stage-title.is-big {
-    font-size: 17px;
+    font-size: var(--text-lg);
     line-height: 22px;
     letter-spacing: -0.02em;
   }
   .mss-stage-sub {
     color: oklch(1 0 0 / 0.72);
-    font-size: var(--text-ui);
-    line-height: var(--text-ui--line-height);
+    font-size: var(--text-xs);
+    line-height: 20px;
   }
   .mss-stage-foot {
     display: grid;
@@ -329,7 +329,7 @@
     backdrop-filter: blur(16px) saturate(1.3);
     box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.1);
     color: oklch(1 0 0 / 0.92);
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 500;
     white-space: nowrap;
   }
@@ -371,8 +371,8 @@
     align-items: center;
     gap: 16px;
     padding: 14px 16px;
-    font-size: var(--text-ui);
-    line-height: var(--text-ui--line-height);
+    font-size: var(--text-sm);
+    line-height: 20px;
   }
   .mss-row + .mss-row {
     box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.06);
@@ -445,7 +445,7 @@
   }
   .mss-sum-key {
     color: var(--color-subtle-foreground);
-    font-size: 12px;
+    font-size: var(--text-xs);
     line-height: 16px;
   }
   .mss-sum-val {
@@ -453,8 +453,8 @@
     min-width: 0;
     flex-direction: column;
     color: var(--color-base-foreground);
-    font-size: var(--text-ui);
-    line-height: var(--text-ui--line-height);
+    font-size: var(--text-sm);
+    line-height: 20px;
   }
   .mss-ok,
   .mss-bad {
@@ -502,8 +502,8 @@
     align-items: center;
     gap: 10px;
     color: var(--color-muted-foreground);
-    font-size: var(--text-ui);
-    line-height: var(--text-ui--line-height);
+    font-size: var(--text-sm);
+    line-height: 20px;
     cursor: pointer;
   }
   .mss-link {
@@ -593,8 +593,8 @@
     align-items: center;
     gap: 10px;
     color: var(--color-subtle-foreground);
-    font-size: var(--text-ui);
-    line-height: var(--text-ui--line-height);
+    font-size: var(--text-sm);
+    line-height: 20px;
     opacity: 0.4;
     transition:
       opacity 300ms ease,
@@ -651,8 +651,8 @@
     padding: 2px 4px;
     border-radius: 6px;
     color: var(--color-subtle-foreground);
-    font-size: var(--text-ui);
-    line-height: var(--text-ui--line-height);
+    font-size: var(--text-sm);
+    line-height: 20px;
     outline: none;
   }
   .mss-logs-toggle:hover {
@@ -762,8 +762,8 @@
     --brand-surface-border-hover: rgba(255, 255, 255, 0.18);
     --brand-surface-blur: 75px;
     /* The Home's scale: 13px body, 15px card title (mar-arc-title). */
-    --takeover-fs-body: var(--text-ui);
-    --takeover-fs-lead: 15px;
+    --takeover-fs-body: var(--text-sm);
+    --takeover-fs-lead: var(--text-base);
     --neutral-300: #8a8688;
   }
   /* The takeover is drawn dark in both themes (it comes before the app, so
@@ -825,7 +825,7 @@
   }
   .mss-first .choice-card__tagline {
     padding: 8px 16px;
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .mss-first .choice-card__body {
     padding: 14px 16px 16px;
@@ -945,7 +945,7 @@
   /* The Home pages' title (pages/MarPage.vue): 24px semibold, left. */
   .mss-first-title {
     color: var(--color-base-foreground);
-    font-size: 28px;
+    font-size: var(--text-3xl);
     line-height: 34px;
     font-weight: 600;
     letter-spacing: -0.01em;
@@ -953,8 +953,8 @@
   }
   .mss-first-lead {
     margin-top: 6px;
-    font-size: var(--text-ui);
-    line-height: var(--text-ui--line-height);
+    font-size: var(--text-sm);
+    line-height: 20px;
   }
   .mss-first-cards {
     display: grid;
@@ -1009,7 +1009,7 @@
   .mss-first-consent .mss-check {
     gap: 10px;
     color: var(--color-subtle-foreground);
-    font-size: 12px;
+    font-size: var(--text-xs);
     line-height: 16px;
   }
   .mss-first-consent .mss-link {
@@ -1205,7 +1205,7 @@
 :root[data-mar-ui='on'] .mar-wizard.mss-in-takeover .mar-wizard-body > h3 {
   padding-right: 0;
   color: var(--color-base-foreground);
-  font-size: var(--text-title, 24px);
+  font-size: var(--text-2xl);
   font-weight: 600;
   letter-spacing: -0.01em;
   text-align: left;
@@ -1213,8 +1213,8 @@
 :root[data-mar-ui='on'] .mar-wizard.mss-in-takeover .mar-wizard-body > h3 + :is(p, [id]) {
   margin-top: 6px;
   margin-bottom: 24px;
-  font-size: var(--text-ui);
-  line-height: var(--text-ui--line-height);
+  font-size: var(--text-sm);
+  line-height: 20px;
   text-align: left;
 }
 :root[data-mar-ui='on'] .mar-wizard.mss-in-takeover .mar-wizard-foot {
@@ -1265,13 +1265,13 @@
   border-radius: 14px;
   background: oklch(0.6 0 0 / 0.06);
   box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.07);
-  font-size: var(--text-ui);
-  line-height: var(--text-ui--line-height);
+  font-size: var(--text-sm);
+  line-height: 20px;
 }
 .mss-machine-title {
   overflow: hidden;
   color: var(--color-base-foreground);
-  font-size: 15px;
+  font-size: var(--text-base);
   font-weight: 600;
   letter-spacing: -0.01em;
   text-overflow: ellipsis;
@@ -1302,7 +1302,7 @@
   gap: 0;
 }
 .mss-row.is-change .mss-row-meta {
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 /* ── Fixed frame (audit) ─────────────────────────────────────────────
@@ -1323,7 +1323,7 @@
   margin: 0;
   padding: 0;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
   list-style: none;
   transform: translateX(-50%);
@@ -1342,7 +1342,7 @@
   justify-content: center;
   border-radius: 999px;
   box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--color-base-foreground) 18%, transparent);
-  font-size: 10px;
+  font-size: var(--text-xs);
   font-style: normal;
   font-variant-numeric: tabular-nums;
 }
@@ -1409,8 +1409,8 @@
 }
 .mss-col .mss-first-consent .mss-check {
   gap: 10px;
-  font-size: var(--text-ui);
-  line-height: var(--text-ui--line-height);
+  font-size: var(--text-sm);
+  line-height: 20px;
 }
 .mss-col .mss-first-consent .mss-check [role='checkbox'] {
   width: 16px;
@@ -1424,8 +1424,8 @@
 }
 .mss-terms {
   color: var(--color-muted-foreground);
-  font-size: var(--text-ui);
-  line-height: var(--text-ui--line-height);
+  font-size: var(--text-sm);
+  line-height: 20px;
 }
 .mss-terms .mss-link {
   color: var(--color-base-foreground);
@@ -1511,7 +1511,7 @@
   align-items: center;
   gap: 10px;
   color: var(--color-muted-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
 }
 .mss-form-label svg {
   flex: none;
@@ -1522,12 +1522,12 @@
   justify-content: space-between;
   gap: 12px;
   color: var(--color-subtle-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-xs);
 }
 .mss-form-aside {
   margin: 24px 0 20px;
   color: var(--color-subtle-foreground);
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   line-height: 18px;
 }
 .mss-form-aside .mss-link {
@@ -1594,7 +1594,7 @@
   gap: 8px;
   overflow: hidden;
   color: var(--color-base-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   font-weight: 500;
   line-height: 20px;
   white-space: nowrap;
@@ -1602,7 +1602,7 @@
 .mss-opt-meta {
   overflow: hidden;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1633,7 +1633,7 @@
   gap: 8px;
   margin: 0;
   color: var(--color-muted-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
 }
 .mss-foot .mss-pitch b {
   color: var(--color-base-foreground);
@@ -1695,7 +1695,7 @@
   gap: 12px;
   padding-bottom: 14px;
   color: var(--color-subtle-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   line-height: 22px;
   transition: color 300ms ease;
 }
@@ -1756,7 +1756,7 @@
 .mss-inst-detail {
   margin-top: 2px;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 400;
   line-height: 16px;
 }
@@ -1819,7 +1819,7 @@
   height: 109px;
 }
 .mss-machine.is-hero .mss-machine-title {
-  font-size: 22px;
+  font-size: var(--text-2xl);
   line-height: 28px;
 }
 /* The one Change, on the computer it changes. */
@@ -1834,7 +1834,7 @@
   gap: 5px;
   margin-bottom: 4px;
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
 }
 /* A problem (Error, Folder not found) says so in red, as Desktop's tile. */
@@ -1855,14 +1855,14 @@
   height: 96px;
 }
 .mss-machine.is-hero.mss-home-inst .mss-machine-title {
-  font-size: 20px;
+  font-size: var(--text-xl);
   line-height: 26px;
   letter-spacing: -0.015em;
 }
 .mss-foot-sum {
   margin-right: 8px;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 /* The steps keep the panel's height, so the title doesn't move as the
  * download's bar comes and goes. */
@@ -2042,7 +2042,7 @@
   background: var(--color-media-overlay);
   backdrop-filter: blur(12px);
   color: rgb(255 255 255 / 0.92);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 500;
   line-height: 1;
 }
@@ -2072,7 +2072,7 @@
   min-width: 0;
   position: relative;
   padding: 10px 32px 8px 8px;
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   line-height: 20px;
 }
 .mss-wf-name {
@@ -2085,7 +2085,7 @@
 .mss-wf-task {
   overflow: hidden;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2118,7 +2118,7 @@
   border-radius: 4px;
   background: oklch(0.6 0 0 / 0.16);
   color: var(--color-muted-foreground);
-  font-size: 10px;
+  font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0.04em;
   line-height: 14px;
@@ -2248,7 +2248,7 @@ body:has(.mss-first) [data-reka-popper-content-wrapper] {
   overflow: hidden;
   margin-top: 4px;
   color: var(--color-base-foreground);
-  font-size: 15px;
+  font-size: var(--text-base);
   font-weight: 600;
   line-height: 21px;
   text-overflow: ellipsis;
@@ -2258,7 +2258,7 @@ body:has(.mss-first) [data-reka-popper-content-wrapper] {
   overflow: hidden;
   margin-top: 2px;
   color: var(--color-subtle-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 17px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2323,7 +2323,7 @@ body:has(.mss-first) [data-reka-popper-content-wrapper] {
 .mbr-new-name {
   overflow: hidden;
   color: var(--color-base-foreground);
-  font-size: 15px;
+  font-size: var(--text-base);
   font-weight: 600;
   line-height: 20px;
   text-overflow: ellipsis;
@@ -2332,7 +2332,7 @@ body:has(.mss-first) [data-reka-popper-content-wrapper] {
 .mbr-new-meta {
   overflow: hidden;
   color: var(--color-muted-foreground);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 16px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2357,7 +2357,7 @@ body:has(.mss-first) [data-reka-popper-content-wrapper] {
   gap: 4px;
 }
 .mss-summary.is-stacked .mss-row-meta {
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 /* Home's build tiles (build/BuildTile.vue): one height in every state and
@@ -2498,8 +2498,8 @@ body:has(.mss-first) [data-reka-popper-content-wrapper] {
 :root .proto-ui.proto-ui.proto-ui .mss-summary.is-plain .mss-row dt,
 :root .proto-ui.proto-ui.proto-ui .mss-newbuild-name .mss-form-label {
   color: var(--color-muted-foreground);
-  font-size: var(--text-ui);
-  line-height: var(--text-ui--line-height);
+  font-size: var(--text-sm);
+  line-height: 20px;
 }
 :root .proto-ui.proto-ui.proto-ui .mss-browse-outline {
   color: var(--color-base-foreground);

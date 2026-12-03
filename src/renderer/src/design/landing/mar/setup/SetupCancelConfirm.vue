@@ -19,10 +19,10 @@ const install = (): boolean => flow.takeover || flow.background
   <DialogRoot v-model:open="flow.confirmCancel">
     <DialogContent size="sm" class="mss-confirm" :closable="false">
       <div class="px-6 pt-6 pb-5">
-        <DialogTitle class="text-heading font-semibold">{{
+        <DialogTitle class="text-base font-semibold">{{
           install() ? 'Cancel install?' : en.overlay.cancelCurrentTitle
         }}</DialogTitle>
-        <DialogDescription class="mt-2 text-ui leading-relaxed text-muted-foreground">
+        <DialogDescription class="mt-2 text-sm leading-relaxed text-muted-foreground">
           Unfinished steps are rolled back where possible.
         </DialogDescription>
       </div>

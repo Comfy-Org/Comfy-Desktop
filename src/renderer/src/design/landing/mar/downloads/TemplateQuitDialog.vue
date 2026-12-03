@@ -24,12 +24,12 @@ function quit(): void {
 <template>
   <DialogRoot v-model:open="open">
     <DialogContent size="sm" class="p-5" :closable="false" data-template-quit>
-      <DialogTitle class="flex items-center gap-2 text-heading font-semibold"
+      <DialogTitle class="flex items-center gap-2 text-base font-semibold"
         ><TriangleAlert :size="16" class="shrink-0 text-comfy-yellow" />{{
           TEMPLATE_QUIT_COPY.title
         }}</DialogTitle
       >
-      <DialogDescription class="mt-2 mb-5 text-ui text-muted-foreground">
+      <DialogDescription class="mt-2 mb-5 text-sm text-muted-foreground">
         {{ TEMPLATE_QUIT_COPY.message }}
       </DialogDescription>
       <div class="flex justify-end gap-2">

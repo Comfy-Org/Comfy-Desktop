@@ -57,8 +57,8 @@ function send(): void {
     <Card v-if="space.requests.length" class="divide-y divide-border-default">
       <div v-for="r in space.requests" :key="r.id" class="flex items-center gap-4 px-5 py-4">
         <div class="min-w-0 flex-1">
-          <p class="truncate text-ui font-medium">{{ r.title }}</p>
-          <p class="mt-0.5 text-ui text-subtle-foreground">
+          <p class="truncate text-sm font-medium">{{ r.title }}</p>
+          <p class="mt-0.5 text-xs leading-5 text-subtle-foreground">
             {{ r.by }} · {{ r.when }}<template v-if="r.note"> · {{ r.note }}</template>
           </p>
         </div>
@@ -76,8 +76,8 @@ function send(): void {
 
     <DialogRoot v-model:open="open">
       <DialogContent size="md" class="p-5">
-        <DialogTitle class="text-heading font-semibold">Request a tool</DialogTitle>
-        <DialogDescription class="mt-1 text-ui text-muted-foreground">
+        <DialogTitle class="text-base font-semibold">Request a tool</DialogTitle>
+        <DialogDescription class="mt-1 text-sm text-muted-foreground">
           {{ STUDIO.name }} gets this and replies here.
         </DialogDescription>
         <div class="mt-5 flex flex-col gap-3">
@@ -86,7 +86,7 @@ function send(): void {
             v-model="details"
             rows="4"
             placeholder="What goes in, what should come out, any examples…"
-            class="resize-none rounded-control border border-border-default bg-secondary-background px-3 py-2 text-ui outline-none placeholder:text-subtle-foreground focus-visible:ring-2 focus-visible:ring-border-focus"
+            class="resize-none rounded-control border border-border-default bg-secondary-background px-3 py-2 text-sm outline-none placeholder:text-subtle-foreground focus-visible:ring-2 focus-visible:ring-border-focus"
           />
           <Button variant="secondary" class="self-start" @click="toast('Attach examples')"
             >Attach examples</Button

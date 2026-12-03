@@ -206,7 +206,7 @@ const rows = computed(() => (skeleton === 'grid' ? 8 : skeleton === 'cards' ? 6 
 }
 .mar-page-title {
   margin: 0;
-  font-size: var(--text-title, 24px);
+  font-size: var(--text-2xl);
   font-weight: 600;
   letter-spacing: -0.01em;
 }
