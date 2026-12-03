@@ -1,19 +1,135 @@
 <script setup lang="ts">
-import ShotsPage, { type Shot } from './ShotsPage.vue'
+import { DialogRoot } from 'reka-ui'
+import TplM3Panel, { type M3Issue } from '../../templateModal/TplM3Panel.vue'
+import {
+  aboutFor,
+  fmtGb,
+  infoFor,
+  mediaFor,
+  needsFor,
+  totalGb
+} from '../../templateModal/templateData'
+import {
+  inputRowsFor,
+  modelRowsFor,
+  type ModelMark,
+  type ModelRow
+} from '../../templateModal/tplRequirements'
+import { HUB_WORKFLOWS, hubTemplate } from '../../explore/hubWorkflows'
+import '../../assets/AssetDetail.vue'
+import { instances } from '../../../useProto'
+import AppShot from '../kit/AppShot.vue'
+import Cell from '../kit/Cell.vue'
+import Cells from '../kit/Cells.vue'
+import Section from '../kit/Section.vue'
 
-/** The workflow modal (templateModal/MarTemplateModal.vue), opened the way
- *  Explore opens it, in the asset view's format. */
-const SHOTS: Shot[] = [
-  { label: 'Result', page: 'overview', run: 'template' },
-  { label: 'Graph', page: 'overview', run: 'template-graph' },
-  { label: 'What it needs, unfolded', page: 'overview', run: 'template-needs' }
+const localWf = hubTemplate(HUB_WORKFLOWS.find((w) => w.runs !== 'cloud' && w.sizeGb > 0)!)
+const partnerWf = hubTemplate(HUB_WORKFLOWS.find((w) => w.runs === 'cloud')!)
+const local = instances.value.find((i) => i.kind === 'local')!
+const cloud = instances.value.find((i) => i.kind === 'cloud')!
+const rows = (mark: Exclude<ModelMark, 'downloading' | 'paused' | 'stopped'>): ModelRow[] =>
+  modelRowsFor(needsFor(localWf), mark)
+const live = (mark: 'downloading' | 'paused'): ModelRow[] =>
+  rows('missing').map((r, i) => (i === 0 ? { ...r, mark, progress: 0.38 } : r))
+const SIGNED_OUT: M3Issue = {
+  tone: 'info',
+  text: 'New accounts get free credits.',
+  short: 'New accounts get free credits.'
+}
+const base = {
+  template: localWf,
+  info: infoFor(localWf),
+  about: aboutFor(localWf)[0] ?? '',
+  total: fmtGb(totalGb(localWf)),
+  inputs: inputRowsFor(localWf, mediaFor(localWf)),
+  modelsNote: '',
+  partner: false,
+  primaryDisabled: false,
+  progress: 0,
+  build: local
+}
+const STATES = [
+  {
+    label: 'models to download',
+    props: { ...base, models: rows('missing'), primaryLabel: 'Download and open' }
+  },
+  {
+    label: 'downloading · a ring per model',
+    props: { ...base, models: live('downloading'), primaryLabel: 'Open' }
+  },
+  {
+    label: 'paused · Resume on the row',
+    props: { ...base, models: live('paused'), primaryLabel: 'Open' }
+  },
+  {
+    label: 'installed · ready',
+    props: { ...base, models: rows('installed'), primaryLabel: 'Open' }
+  },
+  {
+    label: 'offline · one muted line, no download buttons',
+    props: { ...base, models: rows('missing'), primaryLabel: 'Open', offline: true }
+  },
+  {
+    label: 'partner · Cloud, signed out',
+    props: {
+      ...base,
+      template: partnerWf,
+      info: infoFor(partnerWf),
+      about: aboutFor(partnerWf)[0] ?? '',
+      inputs: inputRowsFor(partnerWf, mediaFor(partnerWf)),
+      models: [],
+      partner: true,
+      total: '',
+      build: cloud,
+      issue: SIGNED_OUT,
+      primaryLabel: 'Log in to run on Cloud'
+    }
+  }
 ]
 </script>
 
 <template>
-  <ShotsPage
-    title="Template modal"
-    note="The asset view's format: the stage runs to the frame's edges (Result or Graph, zoom bottom right, both in the menu glass), the panel beside it a step lighter. At the top right by the name, a couple of quick actions as icons (Favorite, Copy link) instead of a menu. Open in comes first, What it needs straight under it (it changes with the build) and unfolds downward. The foot keeps only the main action."
-    :shots="SHOTS"
-  />
+  <Section
+    title="Workflow details"
+    note="What a workflow makes and what it needs, before it opens: the picture or graph on the stage, the panel beside it. Opened from a workflow card, a search result or Home's rows. Live."
+  >
+    <Cells :min="680">
+      <AppShot label="local build · models to download" run="workflow-details" />
+    </Cells>
+  </Section>
+
+  <Section
+    title="The panel"
+    note="One component (templateModal/TplM3Panel.vue) in two places: this modal, and ComfyUI's Templates dialog on the canvas. Top to bottom: the name and × , ComfyUI · use case · uses, the description (Show more), Models (count, state, total size, Download all; one row per model with its own action), Inputs as badges, Details. The foot: one status line when needed, then Open as a split button whose chevron picks the build."
+  >
+    <Cells :min="380">
+      <Cell v-for="s in STATES" :key="s.label" :label="s.label" on="bare" :height="660">
+        <DialogRoot :open="true" :modal="false">
+          <div class="ds-wd"><TplM3Panel v-bind="s.props" /></div>
+        </DialogRoot>
+      </Cell>
+    </Cells>
+  </Section>
+
+  <Section
+    title="Both placements"
+    note="The same panel, the same rules. In ComfyUI's Templates dialog, Open on the current build replaces the canvas's workflow; another build opens like the modal does."
+  >
+    <Cells :min="520">
+      <AppShot label="Home · the modal" run="workflow-details" />
+      <AppShot label="ComfyUI · Templates dialog" run="canvas-template-detail" />
+      <AppShot label="partner workflow · Cloud" run="workflow-details-partner" />
+    </Cells>
+  </Section>
 </template>
+
+<style>
+.ds-wd {
+  display: flex;
+  width: 400px;
+  height: 640px;
+}
+.ds-wd > * {
+  flex: 1;
+}
+</style>

@@ -622,6 +622,30 @@ html.ds-app-frame #app {
   font-variant-numeric: tabular-nums;
   content: counter(ds-rule, decimal-leading-zero);
 }
+.ds-used {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: 8px 40px;
+  margin-bottom: 48px;
+}
+.ds-used .ds-h2 {
+  grid-column: 1 / -1;
+}
+.ds-used ul {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 20px;
+  padding-left: 18px;
+  color: var(--color-muted-foreground);
+  font-size: 14px;
+  line-height: 22px;
+  list-style: disc;
+}
+.ds-used li::marker {
+  color: var(--color-subtle-foreground);
+}
 /* The hero: one example, centred, with room around it. */
 .ds-section.is-hero {
   gap: 0;

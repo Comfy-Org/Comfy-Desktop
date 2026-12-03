@@ -18,7 +18,9 @@ const {
   seed,
   width = 1280,
   height = 800,
-  crop
+  crop,
+  milestone,
+  sidebar
 } = defineProps<{
   label?: string
   page?: string
@@ -29,8 +31,10 @@ const {
   width?: number
   height?: number
   crop?: [x: number, y: number, w: number, h: number]
+  milestone?: string
+  sidebar?: 'yourWork' | 'library' | 'templates'
 }>()
-const src = frameUrl('app', { page, mode, pageState, run }, seed)
+const src = frameUrl('app', { page, mode, pageState, run, milestone, sidebar }, seed)
 
 const [cx, cy, cw, ch] = crop ?? [0, 0, width, height]
 const box = ref<HTMLElement>()
