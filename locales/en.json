@@ -357,7 +357,8 @@
         "cloud": "On Comfy Cloud"
       },
       "failed": "Couldn't check the files",
-      "retry": "Try again"
+      "retry": "Try again",
+      "showAll": "Show all {count} files"
     },
     "action": {
       "logIn": "Log in to Comfy Cloud",

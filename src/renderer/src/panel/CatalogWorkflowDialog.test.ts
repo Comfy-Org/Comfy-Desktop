@@ -543,23 +543,77 @@ describe('the workflow page', () => {
     expect(details).toContain('Open source')
   })
 
-  it('lists each model the workflow needs with its size, open from the start', async () => {
+  it('opens the file list when the picked build lacks files, listing each with its size', async () => {
+    const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+
+    expect(dialog.get('[data-testid="workflow-needs"]').attributes('aria-expanded')).toBe('true')
+    const list = dialog.get('[data-testid="workflow-needs-list"]').text()
+    expect(list).toContain('ltx_fp8.safetensors')
+    expect(list).toContain('33.7 GB')
+  })
+
+  it('keeps the list folded when the build has every file, and opens it on click', async () => {
     const dialog = await mountDialog([LAB, CLOUD])
+
+    expect(dialog.get('[data-testid="workflow-needs"]').attributes('aria-expanded')).toBe('false')
+    expect(dialog.find('[data-testid="workflow-needs-list"]').exists()).toBe(false)
+
+    await dialog.get('[data-testid="workflow-needs"]').trigger('click')
 
     expect(dialog.get('[data-testid="workflow-needs"]').attributes('aria-expanded')).toBe('true')
     expect(dialog.get('[data-testid="workflow-needs-list"]').text()).toContain(
       'ltx_fp8.safetensors'
     )
-    expect(dialog.get('[data-testid="workflow-needs-list"]').text()).toContain('33.7 GB')
   })
 
-  it('folds the file list away when its header is clicked', async () => {
-    const dialog = await mountDialog([LAB, CLOUD])
+  it('folds an open list when its header is clicked', async () => {
+    const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
 
     await dialog.get('[data-testid="workflow-needs"]').trigger('click')
 
     expect(dialog.get('[data-testid="workflow-needs"]').attributes('aria-expanded')).toBe('false')
     expect(dialog.find('[data-testid="workflow-needs-list"]').exists()).toBe(false)
+  })
+
+  it('claims no open or folded list when there is no list to show', async () => {
+    catalogWorkflowNeeds.mockResolvedValue({ ...NEEDS, models: [], missingByBuild: {} })
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    expect(dialog.get('[data-testid="workflow-needs"]').attributes('aria-expanded')).toBeUndefined()
+  })
+
+  it('holds the list’s place while the files are checked', async () => {
+    catalogWorkflowNeeds.mockReturnValue(new Promise(() => {}))
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    expect(dialog.find('[data-testid="workflow-needs-checking"]').exists()).toBe(true)
+    expect(dialog.get('[data-testid="workflow-needs"]').attributes('aria-expanded')).toBeUndefined()
+  })
+
+  it('shows the first six files of a long list, then all of them on request', async () => {
+    const many = Array.from({ length: 9 }, (_, index) => ({
+      filename: `lora_${index}.safetensors`,
+      directory: 'loras',
+      sizeBytes: 100_000_000
+    }))
+    catalogWorkflowNeeds.mockResolvedValue({
+      ...NEEDS,
+      models: many,
+      missingByBuild: { lab: many.map(({ filename }) => `loras/${filename}`) }
+    })
+    const dialog = await mountDialog([LAB, CLOUD])
+    await pickTarget(dialog, 'local:lab')
+    const rows = () => dialog.findAll('[data-testid="workflow-needs-list"] li')
+
+    expect(rows().map((row) => row.text())).toHaveLength(7)
+    expect(dialog.get('[data-testid="workflow-needs-show-all"]').text()).toBe('Show all 9 files')
+
+    await dialog.get('[data-testid="workflow-needs-show-all"]').trigger('click')
+
+    expect(rows()).toHaveLength(9)
+    expect(dialog.find('[data-testid="workflow-needs-show-all"]').exists()).toBe(false)
   })
 
   it('lists the input files next to the models, marking the ones the build lacks', async () => {
@@ -583,6 +637,8 @@ describe('the workflow page', () => {
   it('marks no file as present when the build could not be checked', async () => {
     catalogWorkflowNeeds.mockResolvedValue({ ...MATERIAL_NEEDS, missingInputsByBuild: {} })
     const dialog = await mountDialog([LAB])
+
+    await dialog.get('[data-testid="workflow-needs"]').trigger('click')
 
     const list = dialog.get('[data-testid="workflow-needs-list"]')
     expect(list.text()).toContain('leather_sofa.png')

@@ -74,7 +74,8 @@ const pickedKey = ref<string | null>(null)
 const pending = ref(false)
 const error = ref('')
 const aboutOpen = ref(false)
-const needsOpen = ref(true)
+const needsToggled = ref<boolean | null>(null)
+const showAllFiles = ref(false)
 
 const tabs = computed(() => [
   { value: 'result' as const, label: t('workflowLaunch.result'), testId: 'workflow-tab-result' },
@@ -190,6 +191,18 @@ const needsState = computed<'installed' | 'downloads' | 'cloud' | null>(() => {
   if (choice.state === 'missing') return 'downloads'
   return choice.state === 'ready' ? 'installed' : null
 })
+
+const needsOpen = computed(() => needsToggled.value ?? needsState.value === 'downloads')
+
+const FILES_SHOWN = 6
+const fileCount = computed(() => models.value.length + inputs.value.length)
+const filesCut = computed(() => !showAllFiles.value && fileCount.value > FILES_SHOWN + 1)
+const shownModels = computed(() =>
+  filesCut.value ? models.value.slice(0, FILES_SHOWN) : models.value
+)
+const shownInputs = computed(() =>
+  filesCut.value ? inputs.value.slice(0, FILES_SHOWN - shownModels.value.length) : inputs.value
+)
 
 function modelMissing(wanted: CatalogWorkflowModel): boolean {
   const key = modelKey(wanted)
@@ -627,9 +640,9 @@ onMounted(async () => {
                 type="button"
                 class="flex h-10 w-full items-center gap-2 rounded-[10px] border-0 bg-transparent px-3 text-left outline-none hover:bg-white/4 focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:hover:bg-transparent"
                 :disabled="!needsFiles && needs !== null"
-                :aria-expanded="needsOpen"
+                :aria-expanded="needsFiles ? needsOpen : undefined"
                 data-testid="workflow-needs"
-                @click="needs === null ? loadNeeds() : (needsOpen = !needsOpen)"
+                @click="needs === null ? loadNeeds() : (needsToggled = !needsOpen)"
               >
                 <span
                   class="min-w-0 flex-1 truncate"
@@ -666,13 +679,22 @@ onMounted(async () => {
                   aria-hidden="true"
                 />
               </button>
+              <div
+                v-if="needs === undefined && !partnerOnly"
+                class="rounded-b-[10px] bg-sidebar-background px-3 py-1"
+                data-testid="workflow-needs-checking"
+              >
+                <div v-for="row in 3" :key="row" class="flex h-8 items-center">
+                  <Skeleton class="h-3.5 w-full rounded-[4px]" />
+                </div>
+              </div>
               <ul
-                v-if="needsOpen && needsFiles"
+                v-else-if="needsOpen && needsFiles"
                 class="m-0 list-none bg-sidebar-background px-3 py-1 rounded-b-[10px]"
                 data-testid="workflow-needs-list"
               >
                 <li
-                  v-for="model in models"
+                  v-for="model in shownModels"
                   :key="`${model.directory}/${model.filename}`"
                   class="flex h-8 items-center gap-2 text-[13px]"
                 >
@@ -703,7 +725,7 @@ onMounted(async () => {
                   />
                 </li>
                 <li
-                  v-for="input in inputs"
+                  v-for="input in shownInputs"
                   :key="`input/${input.filename}`"
                   class="flex h-8 items-center gap-2 text-[13px]"
                   :data-testid="`workflow-needs-input-${input.filename}`"
@@ -733,6 +755,16 @@ onMounted(async () => {
                     class="shrink-0 text-muted-foreground"
                     aria-hidden="true"
                   />
+                </li>
+                <li v-if="filesCut">
+                  <button
+                    type="button"
+                    class="flex h-8 w-full items-center border-0 bg-transparent p-0 text-left text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:underline"
+                    data-testid="workflow-needs-show-all"
+                    @click="showAllFiles = true"
+                  >
+                    {{ t('workflowLaunch.needs.showAll', { count: fileCount }) }}
+                  </button>
                 </li>
               </ul>
             </div>

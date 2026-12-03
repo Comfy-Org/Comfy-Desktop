@@ -357,7 +357,8 @@
         "cloud": "在 Comfy Cloud 上"
       },
       "failed": "无法检查文件",
-      "retry": "重试"
+      "retry": "重试",
+      "showAll": "显示全部 {count} 个文件"
     },
     "action": {
       "logIn": "登录 Comfy Cloud",
