@@ -340,6 +340,8 @@
     "noDiskSpace": "磁盘空间不足，无法下载此工作流所需的模型。请释放空间后重试。",
     "update": {
       "running": "正在更新 {name}",
+      "amount": "· {amount}",
+      "percent": "{percent}%",
       "stop": "停止",
       "failed": "无法更新 {name}，请重试。",
       "stillOld": "{name} 已更新，但此工作流需要 ComfyUI {version} 或更高版本。"

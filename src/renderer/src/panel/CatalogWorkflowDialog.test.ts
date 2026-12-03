@@ -525,8 +525,10 @@ describe('opening a catalog workflow', () => {
     await flushPromises()
 
     const target = dialog.get('[data-testid="catalog-workflow-target"]')
-    expect(target.get('[data-testid="catalog-workflow-target-progress"]').text()).toBe(
-      'Updating · 42%'
+    const progress = target.get('[data-testid="catalog-workflow-target-progress"]')
+    expect(progress.text()).toContain('Old')
+    expect(progress.get('[data-testid="catalog-workflow-target-progress-amount"]').text()).toBe(
+      '· 42%'
     )
     expect(target.text()).toContain('Video Lab')
     expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain('Open')
@@ -552,9 +554,13 @@ describe('opening a catalog workflow', () => {
     }
     const target = dialog.get('[data-testid="catalog-workflow-target"]').element
     const progress = dialog.get('[data-testid="catalog-workflow-target-progress"]').element
-    expect(progress.textContent?.trim()).toBe('Updating · 42%')
-    expect(progress.scrollWidth).toBeLessThanOrEqual(progress.clientWidth)
+    const amount = dialog.get('[data-testid="catalog-workflow-target-progress-amount"]').element
+    expect(amount.textContent?.trim()).toBe('· 42%')
+    expect(fitsInside(amount, progress)).toBe(true)
     expect(fitsInside(progress, target)).toBe(true)
+    const pickedName = dialog.get('[data-testid="catalog-workflow-target"] .truncate').element
+    expect(pickedName.getBoundingClientRect().width).toBeGreaterThan(0)
+    expect(pickedName.scrollWidth).toBeGreaterThan(pickedName.clientWidth)
     expect(target.scrollWidth).toBeLessThanOrEqual(target.clientWidth)
 
     await openPicker(dialog)

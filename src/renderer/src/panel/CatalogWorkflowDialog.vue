@@ -342,6 +342,16 @@ const panelUpdate = computed(() => {
   return null
 })
 
+const panelUpdateAmount = computed(() => {
+  const percent = panelUpdate.value?.progress.percent ?? null
+  return t('workflowLaunch.update.amount', {
+    amount:
+      percent === null
+        ? t('updateProgress.status')
+        : t('workflowLaunch.update.percent', { percent })
+  })
+})
+
 function canStop(choice: TargetChoice): boolean {
   const progress = updateProgress(choice)
   return !!progress?.cancellable && !progress.cancelling
@@ -700,11 +710,21 @@ onMounted(async () => {
                   </span>
                   <span
                     v-if="panelUpdate"
-                    class="flex shrink-0 items-center gap-1.5 text-[12px] text-muted-foreground tabular-nums"
+                    class="flex max-w-[40%] min-w-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums"
                     data-testid="catalog-workflow-target-progress"
                   >
-                    <Spinner class="size-3 motion-reduce:animate-none" aria-hidden="true" />
-                    {{ updatingLabel(panelUpdate.progress) }}
+                    <Spinner
+                      class="size-3 shrink-0 motion-reduce:animate-none"
+                      aria-hidden="true"
+                    />
+                    <span class="flex min-w-0 gap-1">
+                      <span class="truncate">{{ panelUpdate.choice.build.name }}</span>
+                      <span
+                        class="shrink-0"
+                        data-testid="catalog-workflow-target-progress-amount"
+                        >{{ panelUpdateAmount }}</span
+                      >
+                    </span>
                   </span>
                   <span
                     v-else-if="shown && choiceSize(shown)"
