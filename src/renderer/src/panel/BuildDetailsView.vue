@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { LoaderCircle, OctagonAlert } from '@lucide/vue'
 import ComfyUISettingsContent from '../components/settings/ComfyUISettingsContent.vue'
@@ -70,12 +70,15 @@ const settingsHidden = computed(
     cardReplacesSettings.value || uninstallFailure.value !== null || operationFailure.value !== null
 )
 
-const startedActionNonce = ref(0)
-watch(settingsHidden, (hidden) => {
-  if (hidden) startedActionNonce.value = request.nonce
-})
+const startedRequest = ref<{ installationId: string; nonce: number } | null>(null)
+function acknowledgeStartedAction(installationId: string, nonce: number): void {
+  startedRequest.value = { installationId, nonce }
+}
 const pendingAction = computed(() =>
-  request.nonce === startedActionNonce.value ? null : request.autoAction
+  startedRequest.value?.installationId === installation.id &&
+  startedRequest.value.nonce === request.nonce
+    ? null
+    : request.autoAction
 )
 
 const typeMeta = computed(() => installTypeMetaForInstall(installation))
@@ -264,6 +267,7 @@ onUnmounted(() => unsubscribeSettings?.())
           @navigate-list="emit('back')"
           @request-close="emit('back')"
           @primary-action="handlePrimaryAction"
+          @auto-action-started="acknowledgeStartedAction"
         />
       </template>
     </div>

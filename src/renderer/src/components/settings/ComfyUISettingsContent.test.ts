@@ -1637,6 +1637,7 @@ describe('ComfyUISettingsContent', () => {
       await flushPromises()
 
       expect(document.activeElement).toBe(target.querySelector('.build-details-title-name'))
+      expect(w.emitted('auto-action-started')).toEqual([[RUNNING_INSTALL.id, 1]])
 
       w.unmount()
       target.remove()
@@ -1680,6 +1681,7 @@ describe('ComfyUISettingsContent', () => {
       expect(useComfyUISettingsState.runActionStub).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'remove' })
       )
+      expect(w.emitted('auto-action-started')).toEqual([[RUNNING_INSTALL.id, 1]])
 
       w.unmount()
       target.remove()
@@ -1712,6 +1714,10 @@ describe('ComfyUISettingsContent', () => {
       await flushPromises()
 
       expect(useComfyUISettingsState.runActionStub).not.toHaveBeenCalled()
+      expect(
+        w.emitted('auto-action-started'),
+        'Forget waits for the operation, so the request stays pending'
+      ).toBeUndefined()
 
       w.unmount()
       target.remove()

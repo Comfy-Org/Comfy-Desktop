@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, shallowRef } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
@@ -23,7 +23,14 @@ vi.mock('../components/settings/ComfyUISettingsContent.vue', () => ({
       'autoAction',
       'autoActionNonce'
     ],
-    emits: ['show-progress', 'navigate-list', 'request-close', 'request-dismiss', 'primary-action'],
+    emits: [
+      'show-progress',
+      'navigate-list',
+      'request-close',
+      'request-dismiss',
+      'primary-action',
+      'auto-action-started'
+    ],
     template:
       '<div data-testid="settings-content"><Teleport defer :to="pageTitleTarget">{{ installation.name }}</Teleport></div>'
   }
@@ -85,16 +92,30 @@ async function mountDetails(
   installation: Installation = INSTALL,
   request: BuildPageRequest = NO_BUILD_PAGE_REQUEST
 ) {
+  const shown = shallowRef({ installation, request })
   const Host = defineComponent({
     setup() {
       provideBuildLogs(viewBuildLogs)
-      return () => h(BuildDetailsView, { installation, request })
+      return () => h(BuildDetailsView, shown.value)
     }
   })
   const host = mount(Host, { attachTo: document.body })
   const wrapper = host.getComponent(BuildDetailsView)
   await flushPromises()
-  return { wrapper, host, content: wrapper.findComponent({ name: 'ComfyUISettingsContent' }) }
+  const currentContent = () => wrapper.findComponent({ name: 'ComfyUISettingsContent' })
+  async function show(next: Installation, nextRequest: BuildPageRequest): Promise<void> {
+    shown.value = { installation: next, request: nextRequest }
+    await flushPromises()
+  }
+  async function startRequestedAction(): Promise<void> {
+    currentContent().vm.$emit(
+      'auto-action-started',
+      shown.value.installation.id,
+      shown.value.request.nonce
+    )
+    await flushPromises()
+  }
+  return { wrapper, host, content: currentContent(), currentContent, show, startRequestedAction }
 }
 
 describe('BuildDetailsView', () => {
@@ -359,32 +380,133 @@ describe('BuildDetailsView', () => {
     expect(content.props('autoActionNonce')).toBe(3)
   })
 
-  it('does not run the requested action again when the settings come back after its task', async () => {
-    const { wrapper } = await mountDetails(INSTALL, {
+  describe('the action a build page request asks for', () => {
+    const OTHER: Installation = { ...INSTALL, id: 'b', name: 'Portrait Lab' }
+    const COPY_REQUEST: BuildPageRequest = {
       initialTab: 'update',
       tabNonce: 1,
       autoAction: 'copy',
       nonce: 1
+    }
+
+    function setOperation(id: string, op: Partial<Operation>): void {
+      useProgressStore().operations.set(id, {
+        opKind: 'copy',
+        title: 'Duplicate',
+        finished: false,
+        cancelRequested: false,
+        cancellable: true,
+        error: null,
+        ...op
+      } as unknown as Operation)
+    }
+
+    it('does not run the requested action again when the settings come back after its task', async () => {
+      const { currentContent, startRequestedAction } = await mountDetails(INSTALL, COPY_REQUEST)
+      expect(currentContent().props('autoAction')).toBe('copy')
+      await startRequestedAction()
+
+      setOperation('a', {})
+      await flushPromises()
+      expect(currentContent().exists(), 'the task replaces the settings').toBe(false)
+
+      useProgressStore().operations.delete('a')
+      await flushPromises()
+
+      expect(currentContent().exists()).toBe(true)
+      expect(currentContent().props('autoAction'), 'Copy does not ask for a name again').toBeNull()
     })
-    const content = () => wrapper.findComponent({ name: 'ComfyUISettingsContent' })
-    expect(content().props('autoAction')).toBe('copy')
 
-    useProgressStore().operations.set('a', {
-      opKind: 'copy',
-      title: 'Duplicate',
-      finished: false,
-      cancelRequested: false,
-      cancellable: true,
-      error: null
-    } as unknown as Operation)
-    await flushPromises()
-    expect(content().exists(), 'the task replaces the settings').toBe(false)
+    it('does not ask for the Copy name again after the name prompt was cancelled', async () => {
+      const { currentContent, startRequestedAction } = await mountDetails(INSTALL, COPY_REQUEST)
+      await startRequestedAction()
+      expect(currentContent().props('autoAction'), 'the cancelled prompt stays closed').toBeNull()
 
-    useProgressStore().operations.delete('a')
-    await flushPromises()
+      setOperation('a', { opKind: 'update', title: 'Update' })
+      await flushPromises()
+      useProgressStore().operations.delete('a')
+      await flushPromises()
 
-    expect(content().exists()).toBe(true)
-    expect(content().props('autoAction'), 'Copy does not ask for a name again').toBeNull()
+      expect(
+        currentContent().props('autoAction'),
+        'a later task does not reopen the prompt'
+      ).toBeNull()
+    })
+
+    it('does not ask for the Copy name again once its failure is dismissed', async () => {
+      const { wrapper, currentContent, startRequestedAction } = await mountDetails(
+        INSTALL,
+        COPY_REQUEST
+      )
+      await startRequestedAction()
+
+      setOperation('a', { finished: true, error: 'Not enough disk space' })
+      await flushPromises()
+      expect(currentContent().exists(), 'the failure replaces the settings').toBe(false)
+
+      await wrapper.get('[data-testid="build-operation-dismiss"]').trigger('click')
+
+      expect(currentContent().exists()).toBe(true)
+      expect(currentContent().props('autoAction'), 'Copy does not ask for a name again').toBeNull()
+    })
+
+    it('keeps the requested action until the settings that start it are shown', async () => {
+      const { wrapper, currentContent, show } = await mountDetails(INSTALL, NO_BUILD_PAGE_REQUEST)
+      setOperation('a', { finished: true, error: 'Not enough disk space' })
+      await show(INSTALL, COPY_REQUEST)
+      expect(currentContent().exists()).toBe(false)
+
+      await wrapper.get('[data-testid="build-operation-dismiss"]').trigger('click')
+
+      expect(currentContent().props('autoAction')).toBe('copy')
+      expect(currentContent().props('autoActionNonce')).toBe(1)
+    })
+
+    it.each([
+      ['a failure', { finished: true, error: 'Not enough disk space' }],
+      ['a running task', {}]
+    ])(
+      'opens the name editor on another build that shows %s once it clears',
+      async (_label, op) => {
+        const { wrapper, currentContent, show, startRequestedAction } = await mountDetails(
+          INSTALL,
+          COPY_REQUEST
+        )
+        await startRequestedAction()
+        setOperation('b', op)
+
+        await show(OTHER, { initialTab: 'update', tabNonce: 1, autoAction: 'rename', nonce: 2 })
+        expect(currentContent().exists(), 'the other build shows its task first').toBe(false)
+
+        if (op.finished) {
+          await wrapper.get('[data-testid="build-operation-dismiss"]').trigger('click')
+        } else {
+          useProgressStore().operations.delete('b')
+          await flushPromises()
+        }
+
+        expect(currentContent().props('installation')).toEqual(OTHER)
+        expect(currentContent().props('autoAction')).toBe('rename')
+        expect(currentContent().props('autoActionNonce')).toBe(2)
+
+        await startRequestedAction()
+        expect(currentContent().props('autoAction')).toBeNull()
+      }
+    )
+
+    it('runs a new request on another build that was started on the first one', async () => {
+      const { currentContent, show, startRequestedAction } = await mountDetails(INSTALL, {
+        ...COPY_REQUEST,
+        autoAction: 'rename'
+      })
+      await startRequestedAction()
+      expect(currentContent().props('autoAction')).toBeNull()
+
+      await show(OTHER, { initialTab: 'update', tabNonce: 1, autoAction: 'rename', nonce: 2 })
+
+      expect(currentContent().props('autoAction')).toBe('rename')
+      expect(currentContent().props('autoActionNonce')).toBe(2)
+    })
   })
 
   it('launches the build from the primary action', async () => {

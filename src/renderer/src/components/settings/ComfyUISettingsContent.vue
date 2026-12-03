@@ -125,6 +125,7 @@ const emit = defineEmits<{
   'op-cancel': []
   'op-retry': []
   'op-dismiss': []
+  'auto-action-started': [installationId: string, nonce: number]
 }>()
 
 const { t } = useI18n()
@@ -203,6 +204,7 @@ watch(
 
     if (autoAction === 'rename') {
       consumedAutoActionKey.value = key
+      emit('auto-action-started', installId, props.autoActionNonce)
       await nextTick()
       if (props.installation?.id === installId && canRename.value) titleEdit.value?.focus()
       return
@@ -213,6 +215,7 @@ watch(
     if (autoAction === 'remove' && props.activeOperation?.done === false) return
 
     consumedAutoActionKey.value = key
+    emit('auto-action-started', installId, props.autoActionNonce)
     await nextTick()
 
     if (props.installation?.id !== installId) return
