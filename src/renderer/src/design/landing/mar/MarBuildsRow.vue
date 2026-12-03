@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Plus } from 'lucide-vue-next'
 import Card from '../ui/Card.vue'
 import HomeSectionHeader from './HomeSectionHeader.vue'
 import StatusDot from '../ui/StatusDot.vue'
@@ -11,6 +10,7 @@ import { can } from '../milestones'
 import HomeInstall from './setup/HomeInstall.vue'
 import { cardInBuilds, flow, installPending } from './setup/setupFlow'
 import BuildTile from './build/BuildTile.vue'
+import NewBuildTile from './build/NewBuildTile.vue'
 import { instanceMenu } from './build/buildMenu'
 import {
   autoStart,
@@ -150,22 +150,12 @@ const count = computed(() => Math.min(ROW_SLOTS, filled.value + (newTile.value ?
             @open="open(i)"
           >
           </BuildTile>
-          <button
+          <NewBuildTile
             v-if="newTile"
-            type="button"
-            class="mbr-card mbr-new"
             :class="!tileFitsNarrow && can.onboarding && !can.v1 && 'is-wide-only'"
             data-home-tour="new-build"
-            @click="hostActions.newInstance()"
-          >
-            <span class="mbr-new-plus" aria-hidden="true"
-              ><Plus :size="20" :stroke-width="2.25"
-            /></span>
-            <span class="mbr-text grid min-w-0 flex-1 gap-0.5">
-              <span class="mbr-new-name">New build</span>
-              <span class="mbr-new-meta">Run ComfyUI on this computer</span>
-            </span>
-          </button>
+            @open="hostActions.newInstance()"
+          />
         </template>
         <template v-else>
           <Card

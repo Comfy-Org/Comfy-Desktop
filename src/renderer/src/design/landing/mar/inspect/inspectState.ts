@@ -3,7 +3,6 @@ import { reactive, ref, watch } from 'vue'
 export type EntryChoice = 'inspect' | 'playground' | 'flows'
 
 const ENTRY_KEY = 'comfy.design.mar.protoEntry'
-const HINT_KEY = 'comfy.design.mar.inspectHintSeen'
 
 function read(key: string): string | null {
   try {
@@ -35,12 +34,6 @@ export const lastEntry = ref<EntryChoice>(
 )
 watch(lastEntry, (v) => write(ENTRY_KEY, v))
 
-export const hint = reactive({ seen: read(HINT_KEY) === '1' })
-watch(
-  () => hint.seen,
-  (v) => v && write(HINT_KEY, '1')
-)
-
 export function closeCard(): void {
   inspect.part = ''
   inspect.anchor = null
@@ -48,7 +41,6 @@ export function closeCard(): void {
 
 export function setInspect(on: boolean): void {
   inspect.on = on
-  hint.seen = true
   if (on) lastEntry.value = 'inspect'
   else {
     closeCard()

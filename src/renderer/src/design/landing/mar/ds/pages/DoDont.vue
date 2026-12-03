@@ -17,11 +17,14 @@ import hillsFog from '../../assets/hills-fog.jpg'
 import Button from '../../../ui/Button.vue'
 import { ComfyWorkflow } from '../../icons/comfyIcons'
 import MarEmpty from '../../pages/MarEmpty.vue'
-import { EMPTY_PICS } from '../../pages/emptyArt'
 import MarItem from '../../pages/MarItem.vue'
 import MarSeg from '../../pages/MarSeg.vue'
 import MarStatus from '../../pages/MarStatus.vue'
 import MarTitleTabs from '../../shell/MarTitleTabs.vue'
+import AppRhythmTile from '../../apps/AppRhythmTile.vue'
+import PremiumCrown from '../../PremiumCrown.vue'
+import { hubTile } from '../../explore/hubBrowse'
+import { HUB_WORKFLOWS } from '../../explore/hubWorkflows'
 import type { TitleBarState } from '../../../titleBarBridge'
 import { CONTENT } from '../content'
 // The type tabs' counts and the media badge are styled by the Assets page.
@@ -34,10 +37,12 @@ import '../../pages/MarAssetsPage.vue'
 const { page } = defineProps<{ page: string }>()
 
 const pairs = computed(() => CONTENT[page]?.pairs ?? [])
+const PREMIUM = hubTile(HUB_WORKFLOWS.find((w) => w.runs === 'cloud')!)
+const FREE = hubTile(HUB_WORKFLOWS.find((w) => w.runs !== 'cloud' && w.sizeGb > 0)!)
 const TABS = [
   { value: 'all', label: 'All' },
-  { value: 'mine', label: 'Mine' },
-  { value: 'shared', label: 'Shared' }
+  { value: 'local', label: 'This computer' },
+  { value: 'cloud', label: 'Cloud' }
 ]
 // Assets' type tabs, with and without their counts.
 const KINDS = [
@@ -50,13 +55,12 @@ const PLACES = ['All places', 'This computer', 'Comfy Cloud']
 /** The tabs title bar (shell/MarTitleTabs.vue): a workflow's tab, named
  *  after the workflow or, wrongly, after its build. */
 const bar = (name: string): TitleBarState => ({
-  milestone: 10,
+  milestone: 8.6,
   home: false,
   menuOpen: false,
   front: null,
   builds: [],
   options: [],
-  runsOn: { name: 'My Local 1', kind: 'local' },
   tabs: [{ id: 'w', name, build: 'My Local 1', kind: 'local' }],
   tabFront: 'w'
 })
@@ -163,6 +167,10 @@ const bar = (name: string): TitleBarState => ({
               ><template v-else>PNG</template></span
             >
           </div>
+          <div v-else-if="p.id === 'crown'" class="ds-dd-card">
+            <AppRhythmTile v-bind="side === 'do' ? PREMIUM : FREE" wide />
+            <span v-if="side === 'dont'" class="ds-dd-crown-at"><PremiumCrown /></span>
+          </div>
           <div v-else-if="p.id === 'named'" class="ds-dd-bar">
             <MarTitleTabs :state="bar(side === 'do' ? 'Portrait relight' : 'My Local 1')" />
           </div>
@@ -229,7 +237,6 @@ const bar = (name: string): TitleBarState => ({
             title="No workflows yet"
             text="Start from a template."
             :action="side === 'do' ? 'Browse templates' : undefined"
-            :pics="side === 'do' ? EMPTY_PICS.workflows : []"
             compact
           >
             <template v-if="side === 'dont'">
@@ -244,7 +251,7 @@ const bar = (name: string): TitleBarState => ({
             <div role="menuitem" class="ds-dd-mi">Open in Cloud</div>
             <template v-if="side === 'do'">
               <div role="menuitem" class="ds-dd-mi">Duplicate</div>
-              <div role="menuitem" class="ds-dd-mi">Move to project</div>
+              <div role="menuitem" class="ds-dd-mi">Move to folder</div>
             </template>
           </div>
           <div v-else-if="page === 'icons'" class="ds-dd-row">
@@ -410,6 +417,17 @@ const bar = (name: string): TitleBarState => ({
   border-radius: 12px;
   background-position: center 30%;
   background-size: cover;
+}
+.ds-dd-card {
+  position: relative;
+  width: 280px;
+}
+.ds-dd-crown-at {
+  position: absolute;
+  z-index: 2;
+  top: 12px;
+  right: 12px;
+  display: flex;
 }
 .ds-dd-bar {
   display: flex;

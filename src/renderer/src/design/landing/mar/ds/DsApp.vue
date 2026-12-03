@@ -6,7 +6,7 @@ import Button from '../../ui/Button.vue'
 import MarSearchField from '../pages/MarSearchField.vue'
 import MarSeg from '../pages/MarSeg.vue'
 import { CONTENT } from './content'
-import { GROUPS, PAGES, type DsPage } from './registry'
+import { ALIASES, GROUPS, PAGES, type DsPage } from './registry'
 import AboutPage from './pages/AboutPage.vue'
 import CodeTab from './pages/CodeTab.vue'
 import PlaygroundTab from './pages/PlaygroundTab.vue'
@@ -28,6 +28,11 @@ function readHash(): { id: string; tab: string } {
     const to = Object.keys(CONTENT).find((k) => CONTENT[k]!.play === c) ?? 'buttons'
     history.replaceState(null, '', `#/${to}?tab=playground`)
     return { id: to, tab: 'playground' }
+  }
+  const alias = path ? ALIASES[path] : undefined
+  if (alias) {
+    history.replaceState(null, '', `#/${alias}${query ? `?${query}` : ''}`)
+    return { id: alias, tab: new URLSearchParams(query ?? '').get('tab') ?? '' }
   }
   const id = PAGES.some((p) => p.id === path) ? path! : PAGES[0]!.id
   return { id, tab: new URLSearchParams(query ?? '').get('tab') ?? '' }
@@ -65,6 +70,9 @@ watch(theme, (t) => (document.documentElement.dataset.dsTheme = t === 'light' ? 
 
 const page = computed(() => PAGES.find((p) => p.id === current.value)!)
 const content = computed(() => CONTENT[current.value] ?? {})
+const parts = computed(() =>
+  (content.value.parts ?? []).flatMap((id) => PAGES.filter((p) => p.id === id))
+)
 const kind = computed(() =>
   page.value.group === 'Foundations'
     ? 'foundation'
@@ -87,7 +95,7 @@ const tabs = computed(() => {
     ...(c.play ? [{ value: 'playground', label: 'Playground' }] : []),
     { value: 'states', label: 'States' },
     ...(c.tokens?.length ? [{ value: 'specs', label: 'Specs' }] : []),
-    ...(page.value.group === 'Components' || c.play || c.snippet
+    ...(page.value.group === 'Atoms' || page.value.group === 'Molecules' || c.play || c.snippet
       ? [{ value: 'code', label: 'Code' }]
       : [])
   ]
@@ -104,22 +112,14 @@ const active = computed({
   }
 })
 
-// The nav: Foundations in reading order; Components and Patterns A–Z, the
-// library pages in a group of their own.
-const LIBRARY = 'Library pages'
-const isLibrary = (p: DsPage): boolean => p.id.startsWith('lib-')
 const byLabel = (a: DsPage, b: DsPage): number => a.label.localeCompare(b.label)
-const SECTIONS = GROUPS.flatMap((g) => {
+const SORTED = new Set(['Atoms', 'Molecules', 'Organisms'])
+const SECTIONS = GROUPS.map((g) => {
   const inGroup = PAGES.filter((p) => p.group === g)
-  if (g === 'Patterns')
-    return [
-      { group: g, pages: inGroup.filter((p) => !isLibrary(p)).sort(byLabel) },
-      { group: LIBRARY, pages: inGroup.filter(isLibrary).sort(byLabel) }
-    ]
-  return [{ group: g, pages: g === 'Components' ? [...inGroup].sort(byLabel) : inGroup }]
+  return { group: g, pages: SORTED.has(g) ? [...inGroup].sort(byLabel) : inGroup }
 })
-const navLabel = (p: DsPage): string => p.label.replace(/^Library · /, '')
-const sectionOf = (p: DsPage): string => (isLibrary(p) ? LIBRARY : p.group)
+const navLabel = (p: DsPage): string => p.label.replace(/^Page · /, '')
+const sectionOf = (p: DsPage): string => p.group
 
 const query = ref('')
 // A search finds a page by its name first, then by what it holds: its id,
@@ -147,7 +147,7 @@ function onMeta(e: MessageEvent): void {
 }
 const bare = computed(
   () =>
-    page.value.group === 'Patterns' &&
+    (page.value.group === 'Organisms' || page.value.group === 'Pages') &&
     single.value[page.value.id] &&
     tabs.value.every((t) => t.value === 'overview' || t.value === 'states')
 )
@@ -163,7 +163,8 @@ const anchors = computed(() => {
       { title: 'Example', id: 'ds-example' },
       ...(c.when || c.whenNot ? [{ title: 'When to use', id: 'ds-when' }] : []),
       ...(c.pairs?.length ? [{ title: 'Do and don’t', id: 'ds-dodont' }] : []),
-      ...(c.rules?.length ? [{ title: 'Rules', id: 'ds-rules' }] : [])
+      ...(c.rules?.length ? [{ title: 'Rules', id: 'ds-rules' }] : []),
+      ...(c.usedIn?.length || c.open?.length ? [{ title: 'Used in', id: 'ds-used' }] : [])
     ].map((a) => ({ title: a.title, go: () => scrollTo(document.getElementById(a.id), 0) }))
   }
   return frameSections.value.map((s) => ({ title: s.title, go: () => scrollTo(s.frame, s.top) }))
@@ -254,6 +255,10 @@ onBeforeUnmount(() => {
             <p v-if="page.source" class="ds-page-src">
               <code>{{ page.source.split(',')[0] }}</code>
             </p>
+            <p v-if="parts.length" class="ds-page-parts">
+              <span>Built from</span>
+              <a v-for="p in parts" :key="p.id" :href="`#/${p.id}`">{{ navLabel(p) }}</a>
+            </p>
             <div v-if="!bare && !page.custom" class="ds-page-tabs">
               <MarSeg v-model="active" :options="tabs" label="Page sections" />
             </div>
@@ -320,6 +325,24 @@ onBeforeUnmount(() => {
               <ol>
                 <li v-for="r in content.rules" :key="r">{{ r }}</li>
               </ol>
+            </div>
+            <div
+              v-if="content.usedIn?.length || content.open?.length"
+              id="ds-used"
+              class="ds-read ds-used"
+            >
+              <template v-if="content.usedIn?.length">
+                <h2 class="ds-h2">Used in</h2>
+                <ul>
+                  <li v-for="u in content.usedIn" :key="u">{{ u }}</li>
+                </ul>
+              </template>
+              <template v-if="content.open?.length">
+                <h2 class="ds-h2">Open</h2>
+                <ul>
+                  <li v-for="o in content.open" :key="o">{{ o }}</li>
+                </ul>
+              </template>
             </div>
           </template>
           <PlaygroundTab

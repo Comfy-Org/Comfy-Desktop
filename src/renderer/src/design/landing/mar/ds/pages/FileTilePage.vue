@@ -37,7 +37,7 @@ const FILES: { name: string; type: MarAsset['type']; label: string }[] = [
   </Section>
   <Section title="In place" note="Assets' wall, a text filter on (Filters › More types › Text).">
     <Cells :min="520">
-      <AppShot label="Assets" page="assets" run="assets-filters" :crop="[290, 228, 600, 300]" />
+      <AppShot label="Assets" page="assets" :crop="[290, 228, 600, 300]" />
     </Cells>
   </Section>
 </template>

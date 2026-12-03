@@ -2124,18 +2124,8 @@ const inspectTrack: Track = {
   figma: '125:2',
   steps: [
     step(
-      'hint',
-      '01',
-      'First-time hint',
-      'On the first visit a hint points at the sliders icon. It goes away once the menu opens.',
-      '125:21',
-      { q: '&view=overview', do: [{ run: 'inspectHint' }, { until: '[data-ins-hint]' }] },
-      [['[data-ins-hint]', '“Tap Inspect, then any outlined part to see its options.”']],
-      { action: 'Click the sliders icon to open the menu.', at: '[data-proto-entry]' }
-    ),
-    step(
       'menu',
-      '02',
+      '01',
       'Entry menu',
       'Inspect comes first; Playground is the classic panel with every option.',
       '125:51',
@@ -2152,7 +2142,7 @@ const inspectTrack: Track = {
     ),
     step(
       'bar',
-      '03',
+      '02',
       'Inspect bar',
       'Inspect · click an outlined part · Esc to exit, then the context, Changes and Exit.',
       '125:101',
@@ -2174,7 +2164,7 @@ const inspectTrack: Track = {
     ),
     step(
       'hover',
-      '04',
+      '03',
       'Template details · 29',
       'Hover over the template details panel: an outline, and a chip with its name and number of options.',
       '125:124',
@@ -2196,7 +2186,7 @@ const inspectTrack: Track = {
     ),
     step(
       'row',
-      '05',
+      '04',
       'Recently used row · 2',
       'The same on any part: a Home row, the sidebar, a card, a menu.',
       '125:138',
@@ -2214,7 +2204,7 @@ const inspectTrack: Track = {
     ),
     step(
       'card',
-      '06',
+      '05',
       'Card: Design and State',
       'Template details: its options, grouped. Picking an option applies it live.',
       '125:184',
@@ -2245,7 +2235,7 @@ const inspectTrack: Track = {
     ),
     step(
       'cases',
-      '07',
+      '06',
       'Card: Edge cases',
       'Build menu: the menu stays open while its card is open.',
       '125:221',
@@ -2273,7 +2263,7 @@ const inspectTrack: Track = {
     ),
     step(
       'changes',
-      '08',
+      '07',
       'Changes',
       'Every option off its default, with its value. Reset one, Reset all, or copy the link.',
       '125:267',
@@ -2296,7 +2286,7 @@ const inspectTrack: Track = {
     ),
     step(
       'context',
-      '09',
+      '08',
       'Context',
       'Settings that apply everywhere, not to one part.',
       '125:318',

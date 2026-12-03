@@ -117,7 +117,7 @@ export const MOTIONS: Motion[] = [
   {
     id: 'undo',
     name: 'Undo toast',
-    trigger: 'Delete, move or archive on a library page. Stays 6s with Undo, 2.6s without.',
+    trigger: 'Delete or move on a page of items. Stays 6s with Undo, 2.6s without.',
     duration: '200ms opacity, 260ms transform (in and out)',
     easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
     props: 'opacity, transform: translateX(12px) → none',
@@ -127,7 +127,7 @@ export const MOTIONS: Motion[] = [
   {
     id: 'modal',
     name: 'Modal and scrim',
-    trigger: 'Opening a template, Deploy as API.',
+    trigger: 'Opening Workflow details.',
     duration: 'modal 220ms, scrim 200ms',
     easing: 'modal cubic-bezier(0.16, 1, 0.3, 1); scrim ease-out',
     props:
@@ -138,16 +138,7 @@ export const MOTIONS: Motion[] = [
       ['mar/templateModal/templateModal.css', ".mar-tpl-scrim[data-state='open'] {"]
     ]
   },
-  {
-    id: 'palette',
-    name: '⌘K palette open',
-    trigger: '⌘K, or the sidebar’s Search row.',
-    duration: 'in: scrim 160ms, palette 200ms transform + 160ms opacity; out: 110ms',
-    easing: 'transform cubic-bezier(0.16, 1, 0.3, 1); opacity ease',
-    props: 'scrim opacity; palette opacity and transform translateY(-6px) scale(0.985) → none',
-    reduced: 'Fades only (transform: none).',
-    src: [['mar/search/search.css', '.mar-search-enter-active,']]
-  },
+
   {
     id: 'sidebar',
     name: 'Sidebar collapse',
@@ -158,21 +149,12 @@ export const MOTIONS: Motion[] = [
     reduced: 'Fades only (opacity 200ms).',
     src: [['variants/VariantModes.vue', '.sidebar-slide {']]
   },
-  {
-    id: 'prompt',
-    name: 'Prompt opens while typing',
-    trigger: 'Focus in Home’s prompt.',
-    duration: '320ms',
-    easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-    props: 'min-height: 1 line → 3 lines (over the content, not pushing it)',
-    reduced: 'Jumps (transition: none).',
-    src: [['mar/shell/marShell.css', '.mar-prompt textarea {']]
-  },
+
   {
     id: 'page',
     name: 'Page transition',
     trigger:
-      'A page opens from the sidebar, a breadcrumb, a back link or ⌘K. Fade and rise. In only: the old page goes at once; the sidebar, title bar and panels stay still; the new page starts at the top; a click mid-way cancels it.',
+      'A page opens from the sidebar, a See all or a back link. Fade and rise. In only: the old page goes at once; the sidebar, title bar and panels stay still; the new page starts at the top; a click mid-way cancels it.',
     duration:
       'Fade --mar-page-fade 160ms; Rise --mar-page-in 240ms; Stagger 240ms each, --mar-page-step 40ms apart, 5 beats at most (400ms)',
     easing: 'Fade ease-out; Rise and Stagger var(--mar-ease-page)',
@@ -195,24 +177,11 @@ export const MOTIONS: Motion[] = [
     reduced: 'No animation.',
     src: [['mar/motion/motion.css', '.mar-home > section,']]
   },
-  {
-    id: 'banner',
-    name: 'What’s new banner',
-    trigger: 'Always on Home: slides advance every 7s; the active dot fills; hover pauses.',
-    duration: 'dot 300ms width; picture swap 500ms; photo drift 14s, pan 18s',
-    easing: 'dot and swap: Tailwind default; drift cubic-bezier(0.37, 0, 0.63, 1); pan ease-in-out',
-    props: 'dot width and colour, picture opacity, photo transform',
-    reduced:
-      'No drift or pan; slides don’t advance (read once at load, so this preview can’t show it).',
-    src: [
-      ['mar/LaunchBanner.vue', 'const INTERVAL'],
-      ['mar/LaunchBanner.vue', 'animation: banner-drift']
-    ]
-  },
+
   {
     id: 'card-hover',
     name: 'Card hover and the state chip',
-    trigger: 'Pointer over a library card.',
+    trigger: 'Pointer over a card on a page of items.',
     duration: 'surface 160ms; chip 160ms; star and ⋯ 140ms',
     easing: 'ease',
     props: 'background-color, box-shadow (no size change); the chip steps 26px right for the check',

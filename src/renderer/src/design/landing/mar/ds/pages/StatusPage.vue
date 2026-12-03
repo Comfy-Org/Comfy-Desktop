@@ -6,17 +6,6 @@ import Cells from '../kit/Cells.vue'
 import Section from '../kit/Section.vue'
 
 const RUNS: ItemStatus[] = ['executing', 'queued', 'completed', 'failed']
-const OTHERS: ItemStatus[] = [
-  'running',
-  'launching',
-  'live',
-  'paused',
-  'stopped',
-  'draft',
-  'shared',
-  'update',
-  'changes'
-]
 </script>
 
 <template>
@@ -30,7 +19,7 @@ const OTHERS: ItemStatus[] = [
   </Section>
   <Section
     title="On a picture"
-    note="The same tint in the words' colour, over the picture blurred and dimmed, in both themes. On cards they sit bottom-left: top-left is the select check's. Shared is not a chip on a card but a people icon on the meta line."
+    note="The same tint in the words' colour, over the picture blurred and dimmed, in both themes. On cards they sit bottom left."
   >
     <Cells :min="140">
       <Cell v-for="s in RUNS" :key="s" :label="s" on="bare">
@@ -41,12 +30,11 @@ const OTHERS: ItemStatus[] = [
     </Cells>
   </Section>
   <Section
-    title="Builds, apps and items"
-    note="Live and running are the only green; updates and changes the only amber."
+    title="Unsaved"
+    note="A workflow with changes not saved yet (My work › Workflows, M4): a hollow dot, as production marks it."
   >
     <Cells :min="140">
-      <Cell v-for="s in OTHERS" :key="s" :label="s"><MarStatus :status="s" /></Cell>
-      <Cell label="custom label"><MarStatus status="queued" label="Queued · 2nd" /></Cell>
+      <Cell label="draft"><MarStatus status="draft" label="Unsaved" /></Cell>
     </Cells>
   </Section>
 </template>

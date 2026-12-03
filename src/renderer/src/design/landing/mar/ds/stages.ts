@@ -1,13 +1,8 @@
 import { defineComponent, h, ref, type Component } from 'vue'
-import { Bell, Copy, Download, FolderInput, Pencil, Trash2 } from 'lucide-vue-next'
+import { Bell, Copy, Download, Pencil, Trash2 } from 'lucide-vue-next'
 import Button from '../../ui/Button.vue'
 import Tooltip from '../../ui/Tooltip.vue'
-import CreateMenu from '../CreateMenu.vue'
 import WorkspaceMenu from '../../parts/WorkspaceMenu.vue'
-import PromptBox from '../../parts/PromptBox.vue'
-import DesktopTitleBar from '../../parts/DesktopTitleBar.vue'
-import SwitcherMenu from '../../parts/nav/SwitcherMenu.vue'
-import DeployedTo from '../../parts/space/DeployedTo.vue'
 import Select from '../../ui/Select.vue'
 import AssetLayoutMenu from '../assets/AssetLayoutMenu.vue'
 import { GROUPS } from '../assets/assetGroups'
@@ -124,7 +119,7 @@ const layoutMenu = defineComponent(() => {
 
 /** An item's ⋯ (pages/MarItemMenu.vue): a tag's, as in ComfyUI's Assets
  *  sidebar (its Delete asks first, in the menu), and a card's, with
- *  Move to project's second panel. The red line gets its divider on its own. */
+ *  a submenu's second panel. The red line gets its divider on its own. */
 const TAG_LINES: MenuLine[] = [
   { label: 'Rename tag', icon: Pencil },
   {
@@ -137,11 +132,7 @@ const TAG_LINES: MenuLine[] = [
 const CARD_LINES: MenuLine[] = [
   { label: 'Rename', icon: Pencil },
   { label: 'Duplicate', icon: Copy },
-  {
-    label: 'Move to project',
-    icon: FolderInput,
-    sub: [{ label: 'Hero shots' }, { label: 'My first project' }, { label: 'Flux tests' }]
-  },
+  { label: 'Download', icon: Download },
   { label: 'Delete', icon: Trash2, danger: true }
 ]
 const itemMenu = (lines: MenuLine[]): Component =>
@@ -165,18 +156,6 @@ const select = defineComponent(() => {
 })
 
 export const STAGES = {
-  'create-menu': {
-    component: CreateMenu,
-    height: 150,
-    place: 'top-right',
-    open: pressMenu()
-  },
-  'create-menu-hover': {
-    component: CreateMenu,
-    height: 150,
-    place: 'top-right',
-    open: pressMenu(undefined, 0)
-  },
   'workspace-menu': {
     component: defineComponent(() => () => h('div', { class: 'w-55' }, h(WorkspaceMenu))),
     height: 560,
@@ -191,28 +170,6 @@ export const STAGES = {
     place: 'bottom-left',
     on: 'sidebar',
     open: pressMenu(WORKSPACE, 1)
-  },
-  'run-on-menu': {
-    component: defineComponent(
-      () => () =>
-        h(
-          'div',
-          { class: 'mar-prompt-slot w-[560px]' },
-          h(PromptBox, { target: true, class: 'mar-prompt' })
-        )
-    ),
-    height: 600,
-    place: 'top-center',
-    open: pressMenu()
-  },
-  'build-switch': {
-    component: defineComponent(() => () => [h(DesktopTitleBar), h(SwitcherMenu, { top: 44 })]),
-    height: 420,
-    place: 'top-left',
-    on: 'bare',
-    // The build pill opens it (tabs title bar); the breadcrumb's crumb did.
-    open: (root) =>
-      root.querySelector<HTMLElement>('header button[title="Where your work runs"]')?.click()
   },
   'credits-flyout': {
     component: defineComponent(() => () => h('div', { class: 'w-55' }, h(WorkspaceMenu))),
@@ -253,12 +210,6 @@ export const STAGES = {
     place: 'top-left',
     open: clickThen('.mar-kebab')
   },
-  'item-menu-sub': {
-    component: itemMenu(CARD_LINES),
-    height: 240,
-    place: 'top-left',
-    open: clickThen('.mar-kebab', subOpen('Move to project'))
-  },
   'select-menu': {
     component: select,
     height: 190,
@@ -271,15 +222,8 @@ export const STAGES = {
   'tip-short': { component: tip('Notifications'), height: 110, open: focusTip },
   'tip-shortcut': { component: tip('Downloads (⌘⇧D)', Download), height: 110, open: focusTip },
   'tip-long': {
-    component: tip('Not in a space yet. Add it to a space to share it with your team.'),
+    component: tip('Stop the running build first. Update needs it stopped, so nothing is lost.'),
     height: 140,
-    open: focusTip
-  },
-  'tip-draft': {
-    component: defineComponent(
-      () => () => h(DeployedTo, { kind: 'workflow', name: 'mar-ds-sample' })
-    ),
-    height: 90,
     open: focusTip
   }
 } satisfies Record<string, StageDef>

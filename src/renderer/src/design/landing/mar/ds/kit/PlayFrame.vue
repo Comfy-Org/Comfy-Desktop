@@ -3,18 +3,14 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { TooltipProvider } from 'reka-ui'
 import { Bell, Check, Copy, Link, Pencil, Trash2 } from 'lucide-vue-next'
 import lakeFog from '../../assets/lake-fog.jpg'
-import portraitSun from '../../assets/portrait-sun.jpg'
 import { thumb } from '../../../mock'
 import Button from '../../../ui/Button.vue'
 import Input from '../../../ui/Input.vue'
 import Select from '../../../ui/Select.vue'
 import Switch from '../../../ui/Switch.vue'
 import Tooltip from '../../../ui/Tooltip.vue'
-import LaunchBanner from '../../LaunchBanner.vue'
-import WorkflowCard from '../../WorkflowCard.vue'
 import { ComfyWorkflow } from '../../icons/comfyIcons'
 import MarEmpty from '../../pages/MarEmpty.vue'
-import { EMPTY_PICS } from '../../pages/emptyArt'
 import MarItem from '../../pages/MarItem.vue'
 import MarSeg from '../../pages/MarSeg.vue'
 import MarStatus, { type ItemStatus } from '../../pages/MarStatus.vue'
@@ -174,13 +170,6 @@ onBeforeUnmount(() => ro?.disconnect())
               :lines="LINES"
               @rename="renamed = $event"
             />
-            <WorkflowCard
-              v-else-if="spec.id === 'card'"
-              :src="portraitSun"
-              :title="s('title')"
-              :meta="s('meta')"
-              :right="s('right') || undefined"
-            />
             <MarEmpty
               v-else-if="spec.id === 'empty'"
               :icon="ComfyWorkflow"
@@ -188,7 +177,6 @@ onBeforeUnmount(() => ro?.disconnect())
               :text="s('text')"
               :action="s('action') || undefined"
               :second="s('second') || undefined"
-              :pics="b('pictures') ? EMPTY_PICS.workflows : []"
               :compact="b('compact')"
               :tone
             />
@@ -207,7 +195,6 @@ onBeforeUnmount(() => ro?.disconnect())
                 ><Bell :size="15"
               /></Button>
             </Tooltip>
-            <LaunchBanner v-else-if="spec.id === 'banner'" />
           </div>
         </div>
 
@@ -333,10 +320,7 @@ html.ds-play-frame #app {
 .is-item .pg-fit.is-list {
   width: 520px;
 }
-.is-card .pg-fit {
-  width: 300px;
-}
-.pg-stage:is(.is-empty, .is-banner) .pg-fit {
+.pg-stage.is-empty .pg-fit {
   width: 100%;
 }
 .pg-inspector {

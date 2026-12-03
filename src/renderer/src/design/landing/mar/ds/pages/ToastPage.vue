@@ -23,10 +23,13 @@ const TONES = [
 
 <template>
   <div class="proto-ui ds-toast-page">
-    <Section title="Over a picture" note="The tone over a blurred card. No border.">
+    <Section
+      title="Tones"
+      note="Green when it went well, grey to inform, amber to take care, red when it failed. At most one action (Undo when it can be undone), and × closes it. Glass in its tone, no border."
+    >
       <Cells :min="300">
         <Cell v-for="t in TONES" :key="t.id" :label="t.label" fill>
-          <div class="ds-toast-photo" :style="{ backgroundImage: `url(${portraitGarden})` }">
+          <div class="ds-toast-plain">
             <div class="mar-undo is-still" :class="`is-${t.id}`">
               <component :is="t.icon" :size="16" class="mar-undo-icon" />
               <span class="mar-undo-text">{{ t.text }}</span>
@@ -50,20 +53,6 @@ const TONES = [
           <X :size="13" class="ds-toast-x" />
         </div>
       </div>
-    </Section>
-    <Section title="Over the page">
-      <Cells :min="300">
-        <Cell v-for="t in TONES" :key="t.id" :label="t.label" fill>
-          <div class="ds-toast-plain">
-            <div class="mar-undo is-still" :class="`is-${t.id}`">
-              <component :is="t.icon" :size="16" class="mar-undo-icon" />
-              <span class="mar-undo-text">{{ t.text }}</span>
-              <button v-if="t.undo" type="button" class="mar-undo-btn">Undo</button>
-              <X :size="13" class="ds-toast-x" />
-            </div>
-          </div>
-        </Cell>
-      </Cells>
     </Section>
   </div>
 </template>

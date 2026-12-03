@@ -38,6 +38,8 @@ export interface Tile {
   preview?: string
   video?: string
   download?: string
+  premium?: boolean
+  meta?: string
 }
 
 export const WF_SORTS = [
@@ -64,13 +66,24 @@ const WF_PREVIEW = new Map<string, string>(
   })
 )
 
+const MEDIA_LABEL: Record<HubWorkflow['media'], string> = {
+  image: 'Image',
+  video: 'Video',
+  audio: 'Audio',
+  '3d': '3D'
+}
+
+export const hubMeta = (w: HubWorkflow): string => `${MEDIA_LABEL[w.media]} · ${w.family}`
+
 export const hubTile = (w: HubWorkflow): Tile => ({
   id: w.id,
   name: w.title,
   blurb: hubLine(w),
   thumb: workflowThumb(w.id),
   preview: WF_PREVIEW.get(w.id),
-  download: can.value.library ? downloadSize(w) : undefined
+  download: can.value.library ? downloadSize(w) : undefined,
+  premium: can.value.library && w.runs === 'cloud',
+  meta: can.value.library ? hubMeta(w) : undefined
 })
 
 export const hubSearched = (query: string, list: HubWorkflow[] = HUB_WORKFLOWS): HubWorkflow[] => {

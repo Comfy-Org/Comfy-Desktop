@@ -5,7 +5,6 @@ import portraitSun from '../../assets/portrait-sun.jpg'
 import Button from '../../../ui/Button.vue'
 import Tooltip from '../../../ui/Tooltip.vue'
 import VariantModes from '../../../variants/VariantModes.vue'
-import LaunchBanner from '../../LaunchBanner.vue'
 import { ComfyWorkflow } from '../../icons/comfyIcons'
 import MarItem from '../../pages/MarItem.vue'
 import MarSeg from '../../pages/MarSeg.vue'
@@ -15,7 +14,6 @@ import { notify } from '../../pages/undo'
 import { onPlayback, previewReduced, readPlayback } from '../kit/playback'
 import { playPageIn, type PageTransition } from '../../motion/pageIn'
 // Their stylesheets, as the app loads them with the component.
-import '../../search/search.css'
 import '../../templateModal/templateModal.css'
 import '../../pages/MarAssetsPage.vue'
 import '../../graph/MarGraph.vue'
@@ -35,17 +33,7 @@ let timer: ReturnType<typeof setTimeout> | undefined
 let stopListening: (() => void) | undefined
 
 // Flips `on` forever for transitions; replays enter animations on demand.
-const LOOPED = [
-  'tab-pill',
-  'sidebar',
-  'prompt',
-  'card-hover',
-  'press',
-  'progress',
-  'palette',
-  'graph',
-  'page'
-]
+const LOOPED = ['tab-pill', 'sidebar', 'card-hover', 'press', 'progress', 'graph', 'page']
 // Toasts leave on their own: they come back once they're gone.
 const AGAIN = ['toast', 'undo']
 const step = ref(0)
@@ -102,8 +90,8 @@ onBeforeUnmount(() => {
 
 const TABS = [
   { value: 'all', label: 'All' },
-  { value: 'mine', label: 'Mine' },
-  { value: 'shared', label: 'Shared with me' }
+  { value: 'local', label: 'This computer' },
+  { value: 'cloud', label: 'Cloud' }
 ]
 const tab = computed(() => TABS[step.value % 3]!.value)
 const PROGRESS = [8, 35, 62, 100]
@@ -140,7 +128,7 @@ const sideScope = { [(VariantModes as { __scopeId?: string }).__scopeId ?? 'data
       <div :key="run" role="menu" data-state="open" class="ds-mo-menu">
         <div role="menuitem" class="ds-mo-row">Open in Cloud</div>
         <div role="menuitem" class="ds-mo-row">Duplicate</div>
-        <div role="menuitem" class="ds-mo-row">Move to project</div>
+        <div role="menuitem" class="ds-mo-row">Move to folder</div>
       </div>
     </div>
 
@@ -177,20 +165,6 @@ const sideScope = { [(VariantModes as { __scopeId?: string }).__scopeId ?? 'data
       </template>
     </div>
 
-    <div v-else-if="id === 'palette'" class="ds-mo-box">
-      <Transition name="mar-search">
-        <div
-          v-if="on"
-          class="mar-search-scrim"
-          :style="{ position: 'absolute', paddingTop: '24px' }"
-        >
-          <div class="mar-search" :style="{ width: '80%', padding: '14px 16px' }">
-            Search templates, workflows, spaces…
-          </div>
-        </div>
-      </Transition>
-    </div>
-
     <div v-else-if="id === 'sidebar'" class="ds-mo-box ds-mo-shell">
       <aside
         v-bind="sideScope"
@@ -202,10 +176,6 @@ const sideScope = { [(VariantModes as { __scopeId?: string }).__scopeId ?? 'data
         <span class="ds-mo-line" /><span class="ds-mo-line" /><span class="ds-mo-line" />
       </aside>
       <div class="ds-mo-content" />
-    </div>
-
-    <div v-else-if="id === 'prompt'" class="mar-prompt bg-card-background ds-mo-prompt">
-      <textarea v-bind="force('focus')" placeholder="Describe what to make…" tabindex="-1" />
     </div>
 
     <div v-else-if="id === 'home-rise'" :key="run" class="mar-home ds-mo-home">
@@ -233,8 +203,6 @@ const sideScope = { [(VariantModes as { __scopeId?: string }).__scopeId ?? 'data
         <figcaption>{{ p.label }}</figcaption>
       </figure>
     </div>
-
-    <LaunchBanner v-else-if="id === 'banner'" :key="run" />
 
     <div v-else-if="id === 'card-hover'" class="ds-mo-card">
       <MarItem
@@ -324,16 +292,6 @@ const sideScope = { [(VariantModes as { __scopeId?: string }).__scopeId ?? 'data
   margin: 8px;
   border-radius: 10px;
   background: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
-}
-.ds-mo-prompt {
-  width: 100%;
-  align-self: flex-start;
-}
-.ds-mo-prompt textarea {
-  width: 100%;
-  resize: none;
-  background: transparent;
-  outline: none;
 }
 .ds-mo-home {
   width: 100%;

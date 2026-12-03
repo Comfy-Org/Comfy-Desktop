@@ -1,49 +1,130 @@
 <script setup lang="ts">
-import ModeNav from '../../../parts/env/ModeNav.vue'
+import { onBeforeUnmount, ref } from 'vue'
+import SmartSearch from '../../create/SmartSearch.vue'
+import HomeSearchDrop from '../../create/looks/HomeSearchDrop.vue'
+import HomeSearchStart from '../../create/looks/HomeSearchStart.vue'
+import { homeRows } from '../../create/homeSearch'
+import { ranSearches, route } from '../../create/routerSearch'
+import AppShot from '../kit/AppShot.vue'
 import Cell from '../kit/Cell.vue'
 import Cells from '../kit/Cells.vue'
 import Section from '../kit/Section.vue'
-import ShotsPage, { type Shot } from './ShotsPage.vue'
+import { NAMES } from '../names'
 
-// The palette, in app pixels (640 wide, 15% from the top of 1280 × 800).
-const PALETTE: Shot['crop'] = [296, 96, 688, 680]
-const SHOTS: Shot[] = [
-  {
-    label: 'empty · recent, suggested templates, actions with shortcuts',
-    run: 'search',
-    crop: PALETTE
-  },
-  { label: 'keyboard · ↓ moves through one list', run: 'search-empty-keys', crop: PALETTE },
-  { label: 'typing · grouped, 3 per group, “See all in …”', run: 'search-typed', crop: PALETTE },
-  { label: 'active row · the footer says what ↵ and ⌘↵ do', run: 'search-keys', crop: PALETTE },
-  { label: 'scoped · Tab to Workflows, then typing', run: 'search-scoped', crop: PALETTE },
-  { label: 'scoped · Tab keeps the query', run: 'search-tab', crop: PALETTE },
-  {
-    label: 'no results · the shared empty state, docs as the way out',
-    run: 'search-none',
-    crop: PALETTE
-  }
-]
+const empty = ref('')
+const typed = ref('upscale')
+const none = ref('zzqx')
+const found = route('upscale')
+const nothing = route('zzqx')
+const foundRows = homeRows(found)
+const noneRows = homeRows(nothing)
+const allAt = foundRows.findIndex((r) => r.kind === 'all')
+const agentAt = foundRows.findIndex((r) => r.kind === 'agent')
+const before = [...ranSearches.value]
+ranSearches.value = ['upscale old family photo', 'wan 2.2', 'product shot on white marble']
+onBeforeUnmount(() => (ranSearches.value = before))
+const HOME: [number, number, number, number] = [380, 220, 680, 480]
+const CREATE: [number, number, number, number] = [300, 60, 680, 520]
 </script>
 
 <template>
   <Section
-    title="Sidebar row"
-    note="Search heads Create's nav, with its shortcut; Build's sidebar has none. It opens the palette, like ⌘K anywhere."
+    title="Search"
+    note="One field on Home and in Create. It searches as you type (after a 200ms pause), Enter opens the first result, and the list ends in a footer: See all results on the left, Ask the agent on the right."
   >
-    <Cells :min="240">
-      <Cell label="idle" on="sidebar" fill><ModeNav mode="create" /></Cell>
-      <Cell label="Search hover" on="sidebar" fill force="hover" target="nav > button:first-child">
-        <ModeNav mode="create" />
-      </Cell>
-      <Cell label="Search focus" on="sidebar" fill force="focus" target="nav > button:first-child">
-        <ModeNav mode="create" />
+    <Cells :min="680">
+      <Cell label="typing · first result picked" :height="520">
+        <div class="ds-sf">
+          <SmartSearch v-model="typed" list-id="ds-sf-hero" compact />
+          <HomeSearchDrop :answer="found" :rows="foundRows" :active="0" list-id="ds-sf-hero" />
+        </div>
       </Cell>
     </Cells>
   </Section>
-  <ShotsPage
-    title="Palette"
-    note="One list: a small picture, the name, the type and where it lives. Scopes are the New UI tab group: Tab / ⇧Tab, ←→ on an empty field or ⌘1–7; ⌫ on an empty field goes back to All. The footer says what ↵ does for the row you are on. Live: type in it."
-    :shots="SHOTS"
-  />
+
+  <Section
+    title="Field"
+    note="A rounded field with a faint edge and no shadow: the agent icon, the placeholder, ⌘/ (Ctrl /) to focus it. Focus brightens the edge; typed, a × clears it. It is not focused when the page opens."
+  >
+    <Cells :min="420">
+      <Cell label="idle">
+        <div class="ds-sf"><SmartSearch v-model="empty" list-id="ds-sf-1" compact /></div>
+      </Cell>
+      <Cell label="focus" force="focus" target=".cc-field">
+        <div class="ds-sf"><SmartSearch v-model="empty" list-id="ds-sf-2" compact /></div>
+      </Cell>
+      <Cell label="typed">
+        <div class="ds-sf"><SmartSearch v-model="typed" list-id="ds-sf-3" compact /></div>
+      </Cell>
+    </Cells>
+  </Section>
+
+  <Section
+    title="Results"
+    :note="`Under the field, in the menu glass. The best match first (Best match, ↵), then results grouped under small uppercase headers (${NAMES.catalog}, Apps; Recent in M4). Each row: picture, name, then what it is and what it needs. ↑↓ move, the highlighted row shows ↵. While the engine answers: Finding templates…. With no match, Ask the agent leads, then Start with a blank canvas and Browse all templates: never empty.`"
+  >
+    <Cells :min="680">
+      <Cell label="keyboard · a row highlighted" :height="520">
+        <div class="ds-sf">
+          <SmartSearch v-model="typed" list-id="ds-sf-4" compact />
+          <HomeSearchDrop :answer="found" :rows="foundRows" :active="2" list-id="ds-sf-4" />
+        </div>
+      </Cell>
+      <Cell label="footer · See all results highlighted" :height="520">
+        <div class="ds-sf">
+          <SmartSearch v-model="typed" list-id="ds-sf-5" compact />
+          <HomeSearchDrop :answer="found" :rows="foundRows" :active="allAt" list-id="ds-sf-5" />
+        </div>
+      </Cell>
+      <Cell v-if="agentAt >= 0" label="footer · Ask the agent highlighted" :height="520">
+        <div class="ds-sf">
+          <SmartSearch v-model="typed" list-id="ds-sf-6" compact />
+          <HomeSearchDrop :answer="found" :rows="foundRows" :active="agentAt" list-id="ds-sf-6" />
+        </div>
+      </Cell>
+      <Cell label="no match" :height="300">
+        <div class="ds-sf">
+          <SmartSearch v-model="none" list-id="ds-sf-7" compact />
+          <HomeSearchDrop :answer="nothing" :rows="noneRows" :active="0" list-id="ds-sf-7" />
+        </div>
+      </Cell>
+      <Cell label="loading · Finding templates…" :height="200">
+        <div class="ds-sf">
+          <SmartSearch v-model="typed" list-id="ds-sf-8" compact />
+          <HomeSearchDrop :answer="null" :rows="[]" :active="0" list-id="ds-sf-8" finding />
+        </div>
+      </Cell>
+      <Cell label="focused, empty · recent searches" :height="260">
+        <div class="ds-sf">
+          <SmartSearch v-model="empty" list-id="ds-sf-9" compact />
+          <HomeSearchStart />
+        </div>
+      </Cell>
+    </Cells>
+  </Section>
+
+  <Section
+    title="In the app"
+    note="Live frames: Home and Create, typed into, and the recent searches a focused empty field offers (up to three, each with × to forget it)."
+  >
+    <Cells :min="420">
+      <AppShot label="Home · typing" run="home-search-typed" :crop="HOME" />
+      <AppShot label="Home · ↓ twice" run="home-search-keys" :crop="HOME" />
+      <AppShot label="Home · no match" run="home-search-none" :crop="HOME" />
+      <AppShot label="Create · recent searches" run="create-recent" :crop="CREATE" />
+    </Cells>
+  </Section>
 </template>
+
+<style>
+.ds-sf {
+  position: relative;
+  width: 640px;
+  max-width: 100%;
+  align-self: flex-start;
+}
+:root .proto-ui.proto-ui.proto-ui .ds-sf > .v15-ask {
+  width: 100%;
+  margin-top: 0;
+}
+</style>

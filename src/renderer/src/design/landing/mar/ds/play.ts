@@ -31,21 +31,7 @@ export interface PlaySpec {
   fixed?: string
 }
 
-const STATUSES = [
-  'executing',
-  'completed',
-  'failed',
-  'queued',
-  'draft',
-  'running',
-  'launching',
-  'live',
-  'paused',
-  'stopped',
-  'shared',
-  'update',
-  'changes'
-]
+const STATUSES = ['executing', 'queued', 'completed', 'failed', 'draft']
 
 export const SPECS: PlaySpec[] = [
   {
@@ -81,7 +67,7 @@ export const SPECS: PlaySpec[] = [
     id: 'item',
     name: 'Item (card or row)',
     from: 'mar/pages/MarItem.vue',
-    note: 'One thing in a library page. Hover it, select it, double-click its name.',
+    note: 'One thing on a page of items. Hover it, select it, double-click its name.',
     fixed: ':icon="ComfyWorkflow" :lines="lines"',
     controls: [
       { name: 'name', kind: 'text', default: 'Product shots', required: true },
@@ -101,17 +87,16 @@ export const SPECS: PlaySpec[] = [
     note: 'Every place with nothing in it, no results or an error.',
     fixed: ':icon="ComfyWorkflow"',
     controls: [
-      { name: 'title', kind: 'text', default: 'No workflows yet', required: true },
+      { name: 'title', kind: 'text', default: 'Nothing matches', required: true },
       {
         name: 'text',
         kind: 'text',
-        default: 'Start from a template, or open ComfyUI and save what you make.',
+        default: 'Try another word, or clear the filters.',
         required: true
       },
-      { name: 'action', kind: 'text', default: 'Browse templates' },
+      { name: 'action', kind: 'text', default: 'Clear filters' },
       { name: 'second', kind: 'text', default: '' },
-      { name: 'pictures', kind: 'bool', default: true, role: 'picture' },
-      { name: 'compact', kind: 'bool', default: false, group: 'Appearance' },
+      { name: 'compact', kind: 'bool', default: true, group: 'Appearance' },
       { name: 'tone', kind: 'select', options: ['', 'error'], default: '' }
     ]
   },
@@ -122,21 +107,9 @@ export const SPECS: PlaySpec[] = [
     note: 'A page’s scopes; the indicator slides to the pick. Click a tab.',
     fixed: 'v-model="tab"',
     controls: [
-      { name: 'tabs', kind: 'text', default: 'All, Mine, Shared with me', role: 'options' },
-      { name: 'label', kind: 'text', default: 'Scope', required: true }
+      { name: 'tabs', kind: 'text', default: 'All, This computer, Cloud', role: 'options' },
+      { name: 'label', kind: 'text', default: 'Where', required: true }
     ]
-  },
-  {
-    id: 'card',
-    name: 'Card',
-    from: 'mar/WorkflowCard.vue',
-    note: 'Home’s recent work: the picture, the name, where it ran and when.',
-    controls: [
-      { name: 'title', kind: 'text', default: 'hero-shot-v4', required: true },
-      { name: 'meta', kind: 'text', default: 'My Local 1', required: true },
-      { name: 'right', kind: 'text', default: '12 min ago' }
-    ],
-    fixed: ':src="picture"'
   },
   {
     id: 'tooltip',
@@ -153,13 +126,6 @@ export const SPECS: PlaySpec[] = [
         cd: 'top'
       }
     ]
-  },
-  {
-    id: 'banner',
-    name: 'What’s new banner',
-    from: 'mar/LaunchBanner.vue',
-    note: 'One launch at a time on Home; the dots step through them.',
-    controls: []
   }
 ]
 
@@ -174,9 +140,7 @@ const TAGS: Record<string, string> = {
   item: 'MarItem',
   empty: 'MarEmpty',
   tabs: 'MarSeg',
-  card: 'WorkflowCard',
-  tooltip: 'Tooltip',
-  banner: 'LaunchBanner'
+  tooltip: 'Tooltip'
 }
 
 /** The Vue template for these values: only what differs from the default. */
@@ -189,7 +153,7 @@ export function usage(spec: PlaySpec, values: Record<string, Value>): string {
     const x = v[c.name]
     if (c.role === 'slot') slot = String(x)
     else if (c.role === 'picture') {
-      if (x) attrs.push(spec.id === 'item' ? ':thumb="thumb(id)"' : ':pics="EMPTY_PICS.workflows"')
+      if (x) attrs.push(':thumb="thumb(id)"')
     } else if (c.role === 'options') {
       const opts = String(x)
         .split(',')

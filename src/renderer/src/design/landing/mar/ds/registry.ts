@@ -1,4 +1,5 @@
 import { defineAsyncComponent, defineComponent, h, type Component } from 'vue'
+import { NAMES } from './names'
 
 /**
  * The pages, in nav order. `source` is where the component lives (paths
@@ -23,11 +24,11 @@ export interface DsPage {
 }
 
 /** Where a page sits in the nav, in this order. */
-export const GROUPS = ['', 'Foundations', 'Components', 'Patterns'] as const
+export const GROUPS = ['', 'Foundations', 'Atoms', 'Molecules', 'Organisms', 'Pages'] as const
 
 const lazy = (load: () => Promise<{ default: Component }>): Component => defineAsyncComponent(load)
 
-/** A library page in its four Page states (pages/LibraryPage.vue). */
+/** A page of items in its four Page states (pages/LibraryPage.vue). */
 const library = (page: string): Component =>
   defineAsyncComponent(async () => {
     const { default: LibraryPage } = await import('./pages/LibraryPage.vue')
@@ -50,54 +51,47 @@ const tokens = (kind: 'colour' | 'type' | 'radius'): Component =>
 
 const LIBRARY: { page: string; label: string; source: string; use: string }[] = [
   {
-    page: 'workflows',
-    label: 'Workflows',
-    source: 'mar/pages/MarWorkflowsPage.vue',
-    use: 'Every saved workflow: where it runs, its last run.'
+    page: 'hub-workflows',
+    label: NAMES.catalog,
+    source: 'mar/explore/MarExplore.vue (hub-workflows), mar/explore/ExploreTileGrid.vue',
+    use: 'The workflow templates: cards in rows of 3 then 4, Filters, search and Layout in the header.'
   },
   {
-    page: 'apps',
+    page: 'hub-apps',
     label: 'Apps',
-    source: 'mar/pages/MarAppsPage.vue',
-    use: 'Apps made from workflows, to run without the graph.'
+    source: 'mar/explore/MarExplore.vue (hub-apps)',
+    use: 'Apps to run without the graph, the same grid as the workflows.'
   },
   {
     page: 'assets',
     label: 'Assets',
     source: 'mar/pages/MarAssetsPage.vue',
-    use: 'Every output and upload, runs in flight first.'
+    use: 'Every output and upload on the picked build, runs in flight first.'
   },
   {
     page: 'environments',
     label: 'Builds',
     source: 'mar/pages/MarBuildsPage.vue',
-    use: 'The ComfyUI builds, local and cloud: their state and actions.'
+    use: 'Every build, local and Cloud, as cards: state, name, one line; New build in the header.'
   },
   {
-    page: 'projects',
-    label: 'Projects',
-    source: 'mar/pages/MarProjectsPage.vue',
-    use: 'Work grouped by project.'
-  },
-  {
-    page: 'spaces',
-    label: 'Spaces',
-    source: 'mar/pages/MarSpacesPage.vue',
-    use: "Client spaces: who's in, how busy, the budget."
-  },
-  {
-    page: 'favorites',
-    label: 'Favorites',
-    source: 'mar/MarFavoritesPage.vue',
-    use: 'Everything starred, in one place.'
+    page: 'workflows',
+    label: `${NAMES.own} (M4)`,
+    source: 'mar/pages/MarWorkflowsPage.vue',
+    use: 'M4 only, and open: your own saved workflows, where each runs and when it last ran.'
   },
   {
     page: 'settings',
     label: 'Settings',
     source: 'mar/pages/MarSettingsPage.vue',
-    use: 'Opened from the workspace menu.'
+    use: 'Desktop settings, opened from the workspace menu.'
   }
 ]
+
+const LIBRARY_IDS: Record<string, string> = {
+  'hub-workflows': 'lib-hub-workflows',
+  'hub-apps': 'lib-apps'
+}
 
 export const PAGES: DsPage[] = [
   { id: 'about', label: 'About', group: '', title: 'Comfy Desktop · Design system' },
@@ -126,7 +120,7 @@ export const PAGES: DsPage[] = [
     group: 'Foundations',
     title: 'Type',
     source: 'ui/tokens.css',
-    use: 'Four sizes: 13px for body, navigation and controls; 16, 22 and 34 above it.',
+    use: 'Today: Desktop’s own sizes (13px for body). Proposed, pending confirmation: the design system’s scale (12, 14, 16…), no 13px, never text-[Npx].',
     component: tokens('type')
   },
   {
@@ -153,7 +147,7 @@ export const PAGES: DsPage[] = [
     group: 'Foundations',
     title: 'Materials · Blur',
     source:
-      'mar/menus/layers.css, mar/shell/marShell.css, mar/search/search.css, mar/templateModal/templateModal.css, mar/pages/ (MarStatus, MarItem, MarSelectBar), ui/tokens.css',
+      'mar/menus/layers.css, mar/shell/marShell.css, mar/create/looks/HomeSearchDrop.vue, mar/templateModal/templateModal.css, mar/pages/ (MarStatus, MarItem, MarSelectBar), ui/tokens.css',
     use: 'How blur is used, level by level, so it can be built exactly: the values, who uses them, the rules and the CSS.',
     component: lazy(() => import('./pages/MaterialsPage.vue')),
     doc: part('details'),
@@ -186,80 +180,112 @@ export const PAGES: DsPage[] = [
     group: 'Foundations',
     title: 'Interactions',
     source:
-      'mar/pages/library.ts, collection.ts, undo.ts, MarItem.vue, MarItemMenu.vue, MarSeg.vue; mar/search/MarSearch.vue; mar/graph/MarGraph.vue; mar/uiTuner.ts',
-    use: 'Keyboard and pointer: focus, menus, tabs, selection, rename, undo, ⌘K, ⌘., the graph.',
+      'mar/pages/library.ts, collection.ts, undo.ts, MarItem.vue, MarItemMenu.vue, MarSeg.vue; mar/create/SmartSearch.vue',
+    use: 'Keyboard and pointer: focus, tabs, menus, selection, rename, undo, search.',
     component: lazy(() => import('./pages/InteractionsPage.vue'))
   },
-  {
-    id: 'default-view',
-    label: 'Home',
-    group: 'Patterns',
-    title: 'Default view',
-    source: 'LandingPrototypes.vue',
-    use: 'To check a component in place, next to everything around it.',
-    component: lazy(() => import('./pages/DefaultViewPage.vue'))
-  },
-  {
-    id: 'background',
-    label: 'Home spotlight',
-    group: 'Patterns',
-    title: 'Home spotlight',
-    source: 'mar/shell/MarBackdrop.vue, .is-spotlight in mar/shell/marShell.css',
-    use: 'Behind Home only; other pages stay plain or take their page photo.',
-    component: lazy(() => import('./pages/BackgroundPage.vue'))
-  },
-  {
-    id: 'brand-imagery',
-    label: 'Brand imagery',
-    group: 'Foundations',
-    title: 'Brand imagery',
-    source:
-      'mar/brand/imagery.ts, GradedImage.vue, WorkflowGradient.vue; mar/shell/MarWires.vue, homeBackgrounds.css',
-    use: 'Any picture we make (tiles, covers, Home backgrounds): one grade, the link colours, one grain.',
-    component: lazy(() => import('./pages/BrandImageryPage.vue'))
-  },
-  {
-    id: 'user',
-    label: 'User',
-    group: 'Patterns',
-    title: 'First-time and Returning',
-    source: 'mar/userStates/ (userState.ts, ExampleArc.vue, MarSpacesEmpty.vue)',
-    use: 'Check every page for someone who has made nothing yet.',
-    component: lazy(() => import('./pages/UserPage.vue'))
-  },
+
   {
     id: 'title-bar',
     label: 'Title bar',
-    group: 'Components',
+    group: 'Organisms',
     title: 'Title bar',
     source:
-      'mar/shell/MarTitleTabs.vue (titleTabs.ts), parts/DesktopTitleBar.vue, parts/nav/TitleBarBreadcrumb.vue, parts/nav/SwitcherMenu.vue',
-    use: 'Tabs: Home, the build pill (where things run, and switching builds), then every open workflow and app.',
+      'mar/shell/MarTitleTabs.vue (titleBarBridge.ts, titleTabs.ts), parts/DesktopTitleBar.vue, mar/MarVersionPill.vue',
+    use: 'The window’s top: Home and the open tabs on the left, the app’s icons on the right.',
     component: lazy(() => import('./pages/TitleBarPage.vue'))
   },
   {
     id: 'sidebar',
     label: 'Sidebar',
-    group: 'Components',
+    group: 'Organisms',
     title: 'Sidebar',
     source:
-      'mar/modes/MarModeSwitch.vue, mar/modes/MarModeSeg.vue, parts/env/ModeNav.vue, mar/shell/MarFavoritesGroup.vue, mar/shell/MarSignIn.vue, mar/shell/MarGroupTitle.vue, parts/env/SidebarGroup.vue, parts/space/SpacesGroup.vue, parts/WorkspaceMenu.vue',
-    use: 'Navigation between lenses, pages, projects and spaces; credits and the workspace at the foot.',
+      'parts/env/ModeNav.vue (mar/shell/sidebarSections.ts), variants/VariantModes.vue, mar/shell/MarPanelsHead.vue, mar/create/MarCreateSquare.vue, parts/WorkspaceMenu.vue',
+    use: `Home, ${NAMES.catalog} and Apps, then My work (Assets, Builds and its builds); credits and the workspace at the foot.`,
     component: lazy(() => import('./pages/SidebarPage.vue'))
+  },
+  {
+    id: 'default-view',
+    label: 'Home',
+    group: 'Organisms',
+    title: 'Home',
+    source:
+      'mar/MarHomeV10.vue, mar/HomeSectionHeader.vue, mar/home/AppStrip.vue, mar/WorkflowCard.vue',
+    use: `The greeting, the search, a ${NAMES.catalog} row and an Apps row (each with See all), then Builds.`,
+    component: lazy(() => import('./pages/DefaultViewPage.vue'))
   },
   {
     id: 'search',
     label: 'Search',
-    group: 'Components',
-    title: 'Global search',
-    source: 'mar/search/MarSearch.vue (search.ts), parts/env/ModeNav.vue (the sidebar row)',
-    use: "Find anything or run a quick action: ⌘K anywhere, or the first row of Create's sidebar.",
+    group: 'Molecules',
+    title: 'Search',
+    source:
+      'mar/create/SmartSearch.vue, mar/create/looks/HomeSearchDrop.vue, HomeSearchStart.vue, CreateComposer.vue (routerSearch.ts, homeSearch.ts)',
+    use: 'One field on Home and in Create: results as you type, Enter opens the first, a footer with See all results and Ask the agent.',
     component: lazy(() => import('./pages/SearchPage.vue'))
+  },
+  {
+    id: 'create',
+    label: 'Create',
+    group: 'Organisms',
+    title: 'Create',
+    source: 'mar/create/looks/V15.vue (createScreen.ts, newTabOpens.ts)',
+    use: 'The New tab, for every user: what to make, the search, a link to start with a blank canvas.',
+    component: lazy(() => import('./pages/CreatePage.vue'))
+  },
+  {
+    id: 'tabs',
+    label: 'Tabs',
+    group: 'Atoms',
+    title: 'Tabs',
+    source: 'mar/pages/MarSeg.vue (motion/tabSlide.ts)',
+    use: 'Switch a page’s scope or type; the pill slides to the pick.',
+    component: lazy(() => import('./pages/TabsPage.vue'))
+  },
+  {
+    id: 'form-controls',
+    label: 'Form controls',
+    group: 'Atoms',
+    title: 'Form controls',
+    source:
+      'ui/Input.vue, ui/Select.vue, ui/Switch.vue, ui/Checkbox.vue, mar/pages/MarSearchField.vue (ui/field.variants.ts)',
+    use: 'Text field, search field, select, switch and checkbox: one field shell.',
+    component: lazy(() => import('./pages/FormControlsPage.vue'))
+  },
+  {
+    id: 'workflow-card',
+    label: `${NAMES.catalogOne[0]!.toUpperCase()}${NAMES.catalogOne.slice(1)} card`,
+    group: 'Molecules',
+    title: `${NAMES.catalogOne[0]!.toUpperCase()}${NAMES.catalogOne.slice(1)} card`,
+    source:
+      'mar/apps/AppRhythmTile.vue, mar/PremiumCrown.vue (explore/hubBrowse.ts, ExploreTileGrid.vue)',
+    use: `A workflow template on the ${NAMES.catalog} page and in ComfyUI’s Templates dialog: picture, name, what it makes, its size or the premium crown.`,
+    component: lazy(() => import('./pages/WorkflowCardPage.vue'))
+  },
+  {
+    id: 'build-card',
+    label: 'Build card',
+    group: 'Molecules',
+    title: 'Build card',
+    source:
+      'mar/build/BuildTile.vue, mar/build/NewBuildTile.vue (BuildDeviceArt.vue, buildMenu.ts, setup/setup.css)',
+    use: 'One build on Home and on Builds: the whole card is the action, ⋯ for the rest. New build is the same size.',
+    component: lazy(() => import('./pages/BuildCardPage.vue'))
+  },
+  {
+    id: 'split-button',
+    label: 'Split button',
+    group: 'Molecules',
+    title: 'Split button',
+    source: 'mar/pages/MarSplitButton.vue, mar/builds/MarBuildSelect.vue (BuildMenuRow.vue)',
+    use: 'One action and its close relatives: New build, Open on a build, Create.',
+    component: lazy(() => import('./pages/SplitButtonPage.vue'))
   },
   {
     id: 'tooltip',
     label: 'Tooltip',
-    group: 'Components',
+    group: 'Atoms',
     title: 'Tooltip',
     source: 'ui/Tooltip.vue (.mar-tip in mar/shell/marShell.css)',
     use: 'Name an icon-only control or explain a state; never for text already on screen.',
@@ -268,7 +294,7 @@ export const PAGES: DsPage[] = [
   {
     id: 'toast',
     label: 'Toast',
-    group: 'Components',
+    group: 'Molecules',
     title: 'Toast',
     source: 'mar/pages/MarUndoToast.vue, mar/pages/undo.ts',
     use: 'Say that something changed on the page you stay on. Never after a redirect, on opening things, or for pickers.',
@@ -277,53 +303,16 @@ export const PAGES: DsPage[] = [
   {
     id: 'icons',
     label: 'Icons',
-    group: 'Components',
+    group: 'Foundations',
     title: 'Production icons',
     source: 'mar/icons/ (comfyIcons.ts, kindIcons.ts, agentChat.ts)',
     use: 'Where production already has the concept, use its icon; otherwise lucide.',
     component: lazy(() => import('./pages/IconsPage.vue'))
   },
   {
-    id: 'prompt',
-    label: 'Prompt box',
-    group: 'Components',
-    title: 'Prompt box',
-    source: 'parts/PromptBox.vue with .mar-prompt (mar/shell/marShell.css)',
-    use: "Home's one place to type: what to make, and on which build.",
-    component: lazy(() => import('./pages/PromptPage.vue'))
-  },
-  {
-    id: 'cards',
-    label: 'Cards',
-    group: 'Components',
-    title: 'Cards',
-    source:
-      'ui/SectionHeader.vue, mar/WorkflowCard.vue (ui/MediaCard.vue), parts/space/SpaceCard.vue, parts/space/DeployedTo.vue',
-    use: 'Recently used for workflows, Spaces for spaces; the Draft chip where a workflow is in no space.',
-    component: lazy(() => import('./pages/CardsPage.vue'))
-  },
-  {
-    id: 'row-cards',
-    label: 'Row cards',
-    group: 'Components',
-    title: 'Row cards',
-    source: 'mar/MarStartWhere.vue, mar/MarBuildsRow.vue (.mar-row-card in mar/shell/marShell.css)',
-    use: 'A short list of places or builds, each with its action at the end.',
-    component: lazy(() => import('./pages/RowCardsPage.vue'))
-  },
-  {
-    id: 'banner',
-    label: "What's new",
-    group: 'Components',
-    title: "What's new",
-    source: 'mar/LaunchBanner.vue',
-    use: 'One launch at a time on Home; the dots step through the others.',
-    component: lazy(() => import('./pages/BannerPage.vue'))
-  },
-  {
     id: 'buttons',
     label: 'Buttons',
-    group: 'Components',
+    group: 'Atoms',
     title: 'Buttons',
     source: 'ui/Button.vue, ui/button.variants.ts',
     use: 'Primary once per surface; ghost for rows and icons; link for section links.',
@@ -332,27 +321,17 @@ export const PAGES: DsPage[] = [
   {
     id: 'menus',
     label: 'Menus',
-    group: 'Components',
+    group: 'Atoms',
     title: 'Menus',
     source:
-      'mar/pages/MarItemMenu.vue (menu.ts), mar/assets/AssetLayoutMenu.vue, ui/Select.vue, mar/CreateMenu.vue, mar/MarWorkspaceMenu.vue, mar/MarCreditsFlyout.vue, mar/runOn/MarRunOn.vue, parts/PromptBox.vue, parts/nav/SwitcherMenu.vue (menu family in mar/shell/marShell.css, layers in mar/menus/layers.css)',
+      'mar/pages/MarItemMenu.vue (menu.ts), ui/DropdownMenuContent.vue, ui/DropdownMenuItem.vue, mar/assets/AssetLayoutMenu.vue, ui/Select.vue (menu family in mar/shell/marShell.css, layers in mar/menus/layers.css)',
     use: 'Any list of actions or choices that opens from a trigger.',
     component: lazy(() => import('./pages/MenusPage.vue'))
   },
   {
-    id: 'tabs-filters',
-    label: 'Filters bar',
-    group: 'Patterns',
-    title: 'Filters bar',
-    source:
-      'mar/pages/MarSeg.vue, mar/graph/AssetFilterMenu.vue, mar/assets/AssetLayoutMenu.vue, mar/pages/MarSearchField.vue, mar/explore/MarExplore.vue, mar/pages/MarViewToggle.vue',
-    use: 'Narrow a page: tabs for its scopes on the left; Filters, search and Layout on the right.',
-    component: lazy(() => import('./pages/TabsFiltersPage.vue'))
-  },
-  {
     id: 'status',
     label: 'Status chips',
-    group: 'Components',
+    group: 'Atoms',
     title: 'Status chips',
     source: 'mar/pages/MarStatus.vue',
     use: 'The state of a run, build or item, next to its name or on its picture.',
@@ -361,26 +340,64 @@ export const PAGES: DsPage[] = [
   {
     id: 'items',
     label: 'Items',
-    group: 'Components',
+    group: 'Molecules',
     title: 'Items',
     source: 'mar/pages/MarItem.vue (MarItemMenu.vue, MarStatus.vue, FavoriteStar.vue)',
-    use: 'One thing in a library page, as a card or a list row: open, select, star, rename.',
+    use: 'One thing on a page of items, as a card or a list row: open, rename; select in M4.',
     component: lazy(() => import('./pages/ItemsPage.vue'))
   },
   {
     id: 'tables',
     label: 'Tables',
-    group: 'Components',
+    group: 'Molecules',
     title: 'Tables',
-    source:
-      'mar/table/table.css (mar/deploy/DeploymentsTable.vue, MarItem list rows, is-mar-* hooks in shared parts)',
-    use: 'The one table: every list view (Builds, Workflows, Apps, Assets, Projects, Spaces, Space members and tools, Models, Deployments, Logs, API keys).',
+    source: 'mar/table/table.css (MarItem list rows, is-mar-* hooks in shared parts)',
+    use: `The one table: every list view (Builds, ${NAMES.own} in M4, build settings).`,
     component: lazy(() => import('./pages/TablesPage.vue'))
+  },
+  {
+    id: 'media-badge',
+    label: 'Media badges',
+    group: 'Atoms',
+    title: 'Media badges',
+    source: 'mar/pages/MarAssetsPage.vue (.mar-asset-len, .mar-asset-seek)',
+    use: 'A video’s length over its picture, bottom left; only where it tells something.',
+    component: lazy(() => import('./pages/MediaBadgePage.vue'))
+  },
+  {
+    id: 'file-tile',
+    label: 'Files without a picture',
+    group: 'Atoms',
+    title: 'Files without a picture',
+    source: 'mar/assets/AssetCover.vue',
+    use: 'Sound, 3D, text and data files: the kind drawn on a soft tile, the same on Desktop and in ComfyUI.',
+    component: lazy(() => import('./pages/FileTilePage.vue'))
+  },
+
+  {
+    id: 'background',
+    label: 'Home spotlight',
+    group: 'Organisms',
+    title: 'Home spotlight',
+    source: 'mar/shell/MarBackdrop.vue, .is-spotlight in mar/shell/marShell.css',
+    use: 'Behind Home only; other pages stay plain or take their page photo.',
+    component: lazy(() => import('./pages/BackgroundPage.vue'))
+  },
+
+  {
+    id: 'tabs-filters',
+    label: 'Filters bar',
+    group: 'Organisms',
+    title: 'Filters bar',
+    source:
+      'mar/pages/MarSeg.vue, mar/graph/AssetFilterMenu.vue, mar/assets/AssetLayoutMenu.vue, mar/pages/MarSearchField.vue, mar/explore/MarExplore.vue',
+    use: 'Narrow a page: tabs for its scopes on the left; Filters, search and Layout on the right.',
+    component: lazy(() => import('./pages/TabsFiltersPage.vue'))
   },
   {
     id: 'empty',
     label: 'Empty states',
-    group: 'Patterns',
+    group: 'Molecules',
     title: 'Empty states',
     source: 'mar/pages/MarEmpty.vue (pictures in mar/pages/emptyArt.ts)',
     use: 'Every place with nothing in it, no results, or an error: one design everywhere.',
@@ -389,113 +406,57 @@ export const PAGES: DsPage[] = [
   {
     id: 'cards-grid',
     label: 'Cards grid',
-    group: 'Patterns',
+    group: 'Organisms',
     title: 'Cards grid',
     source: 'mar/pages/MarItem.vue in mar/pages/MarWorkflowsPage.vue, MarAssetsPage.vue',
-    use: 'A library page’s items as a grid of cards, the toolbar above.',
+    use: 'A page of items’s items as a grid of cards, the toolbar above.',
     component: lazy(() => import('./pages/CardsGridPage.vue'))
   },
   {
     id: 'menus-summary',
     label: 'Menus with summary',
-    group: 'Patterns',
+    group: 'Molecules',
     title: 'Menus with summary',
     source: 'mar/MarWorkspaceMenu.vue, mar/MarCreditsFlyout.vue (mar/menus/layers.css)',
     use: 'A menu that first says where you are or what you have, then offers what to do.',
     component: lazy(() => import('./pages/MenusSummaryPage.vue'))
   },
   {
-    id: 'media-badge',
-    label: 'Media badges',
-    group: 'Components',
-    title: 'Media badges',
-    source:
-      'mar/pages/MarAssetsPage.vue (.mar-asset-len, .mar-asset-seek), mar/explore/hub (Apps tiles)',
-    use: 'A video’s length over its picture, bottom left; only where it tells something.',
-    component: lazy(() => import('./pages/MediaBadgePage.vue'))
-  },
-  {
-    id: 'file-tile',
-    label: 'Files without a picture',
-    group: 'Components',
-    title: 'Files without a picture',
-    source: 'mar/assets/AssetCover.vue',
-    use: 'Sound, 3D, text and data files: the kind drawn on a soft tile, the same on Desktop and in ComfyUI.',
-    component: lazy(() => import('./pages/FileTilePage.vue'))
-  },
-  {
-    id: 'select-bar',
-    label: 'Selection bar',
-    group: 'Components',
-    title: 'Selection bar',
-    source: 'mar/pages/MarSelectBar.vue (MarItemMenu.vue)',
-    use: 'What you can do to everything selected in a library page.',
-    component: lazy(() => import('./pages/SelectBarPage.vue'))
-  },
-  {
-    id: 'activity',
-    label: 'Recent activity',
-    group: 'Components',
-    title: 'Recent activity',
-    source: 'mar/activity/MarActivityTimeline.vue',
-    use: 'What happened lately in a space or project, newest first.',
-    component: lazy(() => import('./pages/ActivityPage.vue'))
-  },
-  ...LIBRARY.map((l) => ({
-    id: `lib-${l.page}`,
-    label: `Library · ${l.label}`,
-    group: 'Patterns',
-    title: `Library · ${l.label}`,
-    source: `${l.source} (shell: mar/pages/MarPage.vue, pageState.ts)`,
-    use: l.use,
-    component: library(l.page)
-  })),
-  {
-    id: 'project-space',
-    label: 'Page header',
-    group: 'Patterns',
-    title: 'Page header',
-    source:
-      'mar/pages/MarProjectPage.vue, mar/pages/MarSpacePage.vue, mar/pages/MarSpaceSetup.vue, mar/pages/MarEntityHeader.vue, mar/pages/MarAddress.vue, mar/pages/MarSplitButton.vue',
-    use: 'One project or one space: what it holds, its latest output and activity.',
-    component: lazy(() => import('./pages/ProjectSpacePage.vue'))
-  },
-  {
-    id: 'template-modal',
-    label: 'Template modal',
-    group: 'Patterns',
-    title: 'Template modal',
-    source:
-      'mar/templateModal/ (MarTemplateModal.vue, TplGraph.vue, templateModal.css), mar/assets/ZoomControl.vue',
-    use: 'Opening any workflow from Explore: see what it makes, then open it where it runs.',
-    component: lazy(() => import('./pages/TemplateModalPage.vue'))
-  },
-  {
     id: 'asset-view',
     label: 'Asset view',
-    group: 'Patterns',
+    group: 'Organisms',
     title: 'Asset view',
     source: 'mar/assets/AssetDetail.vue (ZoomControl.vue, CompareSplit.vue, GenerationInfo.vue)',
     use: 'One asset, full screen: the picture or clip on the stage, its details beside it.',
     component: lazy(() => import('./pages/AssetViewPage.vue'))
   },
   {
-    id: 'build',
-    label: 'Build and deploy',
-    group: 'Patterns',
-    title: 'Build and deploy',
+    id: 'template-modal',
+    label: 'Workflow details',
+    group: 'Organisms',
+    title: 'Workflow details',
     source:
-      'mar/build/ (MarBuildStart.vue, MarModelsPage.vue, ModelTile.vue), mar/deploy/MarDeployModal.vue',
-    use: 'The Build lens: a first call, the models, and shipping a build as an API.',
-    component: lazy(() => import('./pages/BuildPage.vue'))
+      'mar/templateModal/TplM3Panel.vue in MarTemplateModal.vue and mar/graph/panels/TemplateDetailM3.vue (tplRequirements.ts, tplM3State.ts)',
+    use: 'Before a workflow opens: what it makes, the models and inputs it needs, and Open on a build. One panel, in the modal and in ComfyUI’s Templates dialog.',
+    component: lazy(() => import('./pages/TemplateModalPage.vue'))
   },
-  {
-    id: 'graph',
-    label: 'Graph editor',
-    group: 'Patterns',
-    title: 'Graph editor',
-    source: 'mar/graph/ (MarGraph.vue, CanvasNode.vue, canvasData.ts)',
-    use: 'A build’s tab: the workflow’s graph, with the way back Home.',
-    component: lazy(() => import('./pages/GraphPage.vue'))
-  }
+  ...LIBRARY.map((l) => ({
+    id: LIBRARY_IDS[l.page] ?? `lib-${l.page}`,
+    label: `Page · ${l.label}`,
+    group: 'Pages',
+    title: l.label,
+    source: `${l.source} (shell: mar/pages/MarPage.vue, pageState.ts)`,
+    use: l.use,
+    component: library(l.page)
+  }))
 ]
+
+export const ALIASES: Record<string, string> = {
+  cards: 'default-view',
+  'row-cards': 'build-card',
+  prompt: 'search',
+  banner: 'default-view',
+  'select-bar': 'items',
+  'brand-imagery': 'colour',
+  user: 'default-view'
+}

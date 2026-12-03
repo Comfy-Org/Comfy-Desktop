@@ -142,6 +142,7 @@ import Avatar from '../../ui/Avatar.vue'
 // wears them, so the two read as one view. Imported for its styles.
 import '../assets/AssetDetail.vue'
 import './templateModal.css'
+import FileName from '../FileName.vue'
 
 /**
  * Mar's template modal, in the asset view's format: the output (or its
@@ -1865,9 +1866,9 @@ const savedMeta = computed<SavedMeta | undefined>(() => {
           <div class="mad-body">
             <header class="mad-head">
               <div class="mad-head-text">
-                <DialogTitle class="mad-name" :class="full && 'is-clamped'">{{
-                  template.title
-                }}</DialogTitle>
+                <DialogTitle class="mad-name is-file" :title="template.title"
+                  ><FileName :name="template.title"
+                /></DialogTitle>
                 <DialogDescription v-if="saved" class="mar-tpl-by">
                   <LocationIcon :kind="saved.source === 'cloud' ? 'cloud' : 'local'" :size="12" />{{
                     savedIn?.name ?? (saved.source === 'cloud' ? 'Comfy Cloud' : 'This computer')

@@ -7,6 +7,7 @@ import type { MarAsset } from '../pages/assetsStore'
 import { factsFor } from '../assets/assetFacts'
 import { saveFile } from '../assets/saveFile'
 import { addTag, removeTag, tagsOf } from '../assets/assetTags'
+import FileName from '../FileName.vue'
 
 /**
  * Asset details on the right of the canvas (Media Assets › Show details),
@@ -101,7 +102,11 @@ function drop(t: string): void {
           />
         </div>
         <div class="ap-side-sec">
-          <p class="ap-side-name">{{ one ? one.name : `${assets.length} assets selected` }}</p>
+          <p class="ap-side-name" :title="one?.name">
+            <FileName v-if="one" :name="one.name" /><template v-else
+              >{{ assets.length }} assets selected</template
+            >
+          </p>
           <dl v-if="one" class="ap-side-rows">
             <div v-for="[k, v] in rows" :key="k">
               <dt>{{ k }}</dt>
@@ -216,7 +221,11 @@ function drop(t: string): void {
   border-top: 0;
 }
 .ap-side-name {
-  overflow-wrap: anywhere;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: break-word;
   font-size: var(--text-sm);
   font-weight: 600;
 }

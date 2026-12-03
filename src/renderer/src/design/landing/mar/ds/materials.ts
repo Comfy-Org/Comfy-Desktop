@@ -25,18 +25,12 @@ export const LEVELS: Level[] = [
     id: 'menu',
     name: 'Glass · menu',
     usedBy:
-      'Every dropdown, select and popover: Create, workspace menu, credits flyout, run-on picker, build switcher, View menu, item kebab menus.',
+      'Every dropdown, select and popover: the workspace menu, credits flyout, build menu, Filters and Layout, item ⋯ menus.',
     defined:
       'mar/shell/marShell.css (the family: radius, padding, ring, shadow) + mar/menus/layers.css (surface and blur; loads after it)',
     prefix: '--mar-glass-menu'
   },
-  {
-    id: 'palette',
-    name: 'Glass · palette',
-    usedBy: 'The ⌘K search palette.',
-    defined: 'mar/search/search.css (.mar-search)',
-    prefix: '--mar-glass-palette'
-  },
+
   {
     id: 'tooltip',
     name: 'Glass · tooltip',
@@ -47,9 +41,8 @@ export const LEVELS: Level[] = [
   {
     id: 'modal',
     name: 'Glass · modal',
-    usedBy: 'Template modal, Deploy as API, the install wizard.',
-    defined:
-      'mar/templateModal/templateModal.css (.mar-tpl), mar/deploy/deploy.css (.mar-dep), mar/shell/marShell.css (.mar-wizard)',
+    usedBy: 'Workflow details, the install wizard.',
+    defined: 'mar/templateModal/templateModal.css (.mar-tpl), mar/shell/marShell.css (.mar-wizard)',
     prefix: '--mar-glass-modal'
   },
   {
@@ -57,13 +50,14 @@ export const LEVELS: Level[] = [
     name: 'Scrim',
     usedBy: 'Behind every modal.',
     defined:
-      'mar/templateModal/templateModal.css (.mar-tpl-scrim), mar/deploy/deploy.css (.mar-dep-scrim), mar/shell/marShell.css (wizard), ui/DialogContent.vue (Pablo’s dialogs)',
+      'mar/templateModal/templateModal.css (.mar-tpl-scrim), mar/shell/marShell.css (wizard), ui/DialogContent.vue (Pablo’s dialogs)',
     prefix: '--mar-scrim'
   },
   {
     id: 'bar',
     name: 'Glass · floating bar',
-    usedBy: 'The select bar at the foot of a library page while items are picked.',
+    usedBy:
+      'The selection bar at the foot of a page of items while items are picked (your workflows, M4).',
     defined: 'mar/pages/MarSelectBar.vue (.mar-selbar)',
     prefix: '--mar-glass-bar'
   },
@@ -76,13 +70,7 @@ export const LEVELS: Level[] = [
       'mar/pages/MarStatus.vue (.on-media), mar/FavoriteStar.vue, mar/pages/MarItemMenu.vue, mar/pages/MarItem.vue, mar/MediaChip.vue, mar/CategoryChip.vue; token --color-media-overlay (ui/tokens.css, the New UI value in mar/shell/marShell.css)',
     prefix: '--mar-glass-chip'
   },
-  {
-    id: 'composer',
-    name: 'Surface · prompt',
-    usedBy: 'Home’s prompt box.',
-    defined: 'mar/shell/marShell.css (.mar-prompt.bg-card-background, .mar-composer)',
-    prefix: '--mar-glass-composer'
-  },
+
   {
     id: 'control',
     name: 'Surface · control on the page',
@@ -93,7 +81,7 @@ export const LEVELS: Level[] = [
   {
     id: 'card',
     name: 'Card · on the page',
-    usedBy: 'Workflow, space and row cards; library grid items.',
+    usedBy: 'Cards and grid items on a page.',
     defined:
       'mar/shell/marShell.css (.proto-main .bg-card-background, .mar-surface), mar/pages/MarItem.vue (.mar-item.is-grid)',
     note: 'Blurred today; the rule says solid. See the proposal below.'
@@ -101,8 +89,7 @@ export const LEVELS: Level[] = [
   {
     id: 'panel',
     name: 'Glass · sidebar',
-    usedBy:
-      'The floating sidebar (UI Playground › Navigation). The default (Classic) sidebar is solid.',
+    usedBy: 'The floating sidebar.',
     defined: 'mar/shell/MarSidebar.vue (.mar-side, scoped)',
     prefix: '--mar-glass-panel',
     note: 'Not in the default view.'

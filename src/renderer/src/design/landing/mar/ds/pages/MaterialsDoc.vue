@@ -14,10 +14,6 @@ const SNIPPETS: Record<string, Ref[]> = {
     ['mar/menus/layers.css', "[role='menu']", 1],
     ['mar/shell/marShell.css', 'blur(28px) saturate(1.3)']
   ],
-  palette: [
-    ['mar/search/search.css', '.mar-search {'],
-    ['mar/search/search.css', "[data-ds-theme='light'] .mar-search {"]
-  ],
   tooltip: [
     ['mar/shell/marShell.css', '.mar-tip {', 0],
     ['mar/shell/marShell.css', '.mar-tip {', 1]
@@ -36,7 +32,6 @@ const SNIPPETS: Record<string, Ref[]> = {
     ['mar/MediaChip.vue', 'backdrop-blur-md', 0, false],
     ['ui/badge.variants.ts', 'backdrop-blur-sm', 0, false]
   ],
-  composer: [['mar/shell/marShell.css', '.mar-prompt.bg-card-background']],
   control: [
     ['mar/shell/marShell.css', 'blur(16px) saturate(1.2)'],
     ['mar/shell/marShell.css', 'backdrop-filter: blur(16px);', 0],
@@ -75,9 +70,8 @@ const PROPOSAL = `/* Proposal, not in the app: one place for every material
   --mar-blur-control: 16px;
   --mar-blur-tip: 20px;
   --mar-blur-surface: 24px; /* cards today; gone if cards go solid */
-  --mar-blur-prompt: 28px;
   --mar-blur-float: 32px;   /* menu, modal; the select bar's 30 → 32 */
-  --mar-blur-max: 40px;     /* palette, sidebar: the ceiling */
+  --mar-blur-max: 40px;     /* the floating sidebar: the ceiling */
 
   /* Shared pieces. */
   --mar-glass-ink: var(--color-base-foreground);
@@ -91,9 +85,6 @@ const PROPOSAL = `/* Proposal, not in the app: one place for every material
   --mar-glass-menu-tint: 6%;
   --mar-glass-menu-alpha: 74%;
   --mar-glass-menu-saturate: 1.8;
-  --mar-glass-palette-tint: 6%;
-  --mar-glass-palette-alpha: 86%;
-  --mar-glass-palette-saturate: 1.8;
   --mar-glass-tip-tint: 8%;
   --mar-glass-tip-alpha: 94%;
   --mar-glass-modal-tint: 5%;
@@ -108,9 +99,6 @@ const PROPOSAL = `/* Proposal, not in the app: one place for every material
   --mar-glass-menu-tint: 3%;
   --mar-glass-menu-alpha: 78%;
   --mar-glass-menu-saturate: 1.6;
-  --mar-glass-palette-tint: 2%;
-  --mar-glass-palette-alpha: 84%;
-  --mar-glass-palette-saturate: 1.6;
   --mar-glass-modal-alpha: 94%; /* the wizard's light value */
   --mar-glass-drop-sm: 0 8px 24px -10px rgb(0 0 0 / 0.18);
   --mar-glass-drop-lg: 0 28px 64px -20px rgb(0 0 0 / 0.28);
@@ -136,7 +124,6 @@ const FALLBACK = `/* Not in the app today. Where glass can't blur, or the person
 @supports not (backdrop-filter: blur(1px)) {
   :root[data-mar-ui='on'] {
     --mar-glass-menu-alpha: 100%;
-    --mar-glass-palette-alpha: 100%;
     --mar-glass-tip-alpha: 100%;
     --mar-glass-modal-alpha: 100%;
     --mar-glass-bar-alpha: 100%;
@@ -146,7 +133,6 @@ const FALLBACK = `/* Not in the app today. Where glass can't blur, or the person
 @media (prefers-reduced-transparency: reduce) {
   :root[data-mar-ui='on'] {
     --mar-glass-menu-alpha: 100%;
-    --mar-glass-palette-alpha: 100%;
     --mar-glass-tip-alpha: 100%;
     --mar-glass-modal-alpha: 100%;
     --mar-glass-bar-alpha: 100%;
@@ -176,9 +162,9 @@ const FALLBACK = `/* Not in the app today. Where glass can't blur, or the person
       <ul>
         <li>
           <strong>Blur only on what floats over content</strong>: menus, selects, popovers,
-          tooltips, the ⌘K palette, modals and their scrim, the select bar, chips on a picture. What
-          sits in the page (cards, rows, sections, the toolbar) is a solid surface: the foreground
-          at low opacity or the card colour, no <code>backdrop-filter</code>.
+          tooltips, search results, modals and their scrim, the selection bar, chips on a picture.
+          What sits in the page (cards, rows, sections, the toolbar) is a solid surface: the
+          foreground at low opacity or the card colour, no <code>backdrop-filter</code>.
         </li>
         <li>
           <strong>Cards on the page blur today:</strong>
@@ -187,9 +173,9 @@ const FALLBACK = `/* Not in the app today. Where glass can't blur, or the person
           blur per card while it scrolls.
         </li>
         <li>
-          <strong>40px is the ceiling</strong> (palette, sidebar). Past it nothing looks different
-          and it costs more. Saturate goes with the blur: 1.2–1.3 for surfaces, 1.8 only for menus
-          and the palette (1.6 in light).
+          <strong>40px is the ceiling</strong> (the floating sidebar). Past it nothing looks
+          different and it costs more. Saturate goes with the blur: 1.2–1.3 for surfaces, 1.8 only
+          for menus (1.6 in light).
         </li>
         <li>
           <strong>Glass is mostly opaque</strong>: 74% (menus, dark) to 94% (tooltips). Below that,
@@ -200,9 +186,9 @@ const FALLBACK = `/* Not in the app today. Where glass can't blur, or the person
         </li>
         <li>
           <strong>No blur inside blur.</strong> What sits on glass (the menu's raised panel
-          <code>.mar-menu-panel</code>, its current pick, the palette's list) is a tint only, with
-          <code>backdrop-filter: none</code> (as <code>.mar-search-list</code> does). A blur inside
-          a blur samples what is already blurred: twice the cost and a muddy edge.
+          <code>.mar-menu-panel</code>, its current pick) is a tint only, with
+          <code>backdrop-filter: none</code>. A blur inside a blur samples what is already blurred:
+          twice the cost and a muddy edge.
         </li>
         <li>
           <strong>No top highlight.</strong> No surface gets a lighter top edge: no

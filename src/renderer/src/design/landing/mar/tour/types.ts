@@ -12,7 +12,6 @@ export const RUN_NAMES = [
   'finishDownloads',
   'pickBuild',
   'inspectOn',
-  'inspectHint',
   'scrollTop',
   'timeScale'
 ] as const

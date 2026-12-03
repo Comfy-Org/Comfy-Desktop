@@ -33,7 +33,7 @@ import Section from '../kit/Section.vue'
   </Section>
   <Section
     title="In place"
-    note="Only where it tells something: a video's length. No badge on a plain image in Assets; a file without a picture draws its kind instead (Files without a picture). On Apps tiles a title takes the corner on hover and the badge fades."
+    note="Only where it tells something: a video's length. No badge on a plain image in Assets; a file without a picture draws its kind instead (Files without a picture)."
   >
     <Cells :min="520">
       <AppShot label="Assets" page="assets" :crop="[290, 228, 960, 400]" />

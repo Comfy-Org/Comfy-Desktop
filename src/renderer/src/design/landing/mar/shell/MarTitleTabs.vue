@@ -65,6 +65,16 @@ const close = (active: boolean): string =>
     >
       <Home :size="15" />
     </button>
+    <span
+      v-if="state.buildName"
+      class="flex min-w-0 shrink items-center gap-1.5 pr-1 pl-0.5 text-sm text-muted-foreground"
+      :title="state.buildName.name"
+      data-title-build-name
+    >
+      <span class="text-subtle-foreground" aria-hidden="true">·</span>
+      <LocationIcon :kind="state.buildName.kind" :size="14" class="shrink-0" />
+      <span class="max-w-48 truncate">{{ state.buildName.name }}</span>
+    </span>
     <button
       v-if="state.runsOn"
       type="button"

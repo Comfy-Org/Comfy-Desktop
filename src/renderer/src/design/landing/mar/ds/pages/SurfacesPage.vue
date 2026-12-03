@@ -25,7 +25,7 @@ const VALUES: [string, string][] = [
   ['Controls on a stage', 'the menu glass (menus/layers.css)'],
   [
     'Lines allowed',
-    'the hairline over a red menu line, and the short divider after the title bar’s build pill'
+    'the hairline over a red menu line, a modal footer’s line, and the My work line on the collapsed sidebar'
   ]
 ]
 </script>
@@ -62,7 +62,7 @@ const VALUES: [string, string][] = [
     >
       <Cells :min="420">
         <AppShot label="Home's sidebar" page="overview" :crop="[0, 36, 400, 764]" />
-        <AppShot label="beside a library page" page="assets" :crop="[0, 36, 640, 380]" />
+        <AppShot label="beside a page of items" page="assets" :crop="[0, 36, 640, 380]" />
       </Cells>
     </Section>
     <Section

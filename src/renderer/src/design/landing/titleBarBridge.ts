@@ -67,6 +67,7 @@ export interface TitleBarState {
   }[]
   tabFront?: string | null
   runsOn?: { name: string; kind: 'local' | 'cloud' }
+  buildName?: { name: string; kind: 'local' | 'cloud' }
   agent?: boolean
   /** Mar's proposal (mar/build/buildNav.ts): where the page on view sits,
    *  after Home - each step a page to go back to, the last one current. */
