@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, type PropType } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
 import type { ActionResult, ElectronApi, ShowProgressOpts } from '../../../types/ipc'
@@ -135,17 +135,22 @@ function withUpdate(build: Installation, version: string): Installation {
 
 async function mountInPanel(installations: Installation[]) {
   const Panel = defineComponent({
-    setup() {
+    props: {
+      installations: { type: Array as PropType<Installation[]>, required: true },
+      workspaceId: { type: String, required: true }
+    },
+    setup(props) {
       provideBuildMenuHost({ launch: () => {}, openDetails: () => {}, showProgress })
       return () =>
         h(CatalogWorkflowDialog, {
           workflow: WORKFLOW,
-          installations,
-          workspaceId: 'selected-workspace'
+          installations: props.installations,
+          workspaceId: props.workspaceId
         })
     }
   })
   const panel = mount(Panel, {
+    props: { installations, workspaceId: 'selected-workspace' },
     attachTo: document.body,
     global: { stubs: { DesktopDialogSurface: { template: '<section><slot /></section>' } } }
   })
@@ -644,6 +649,30 @@ describe('opening a catalog workflow', () => {
     await flushPromises()
 
     expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Comfy Cloud')
+  })
+
+  it('offers the builds of the workspace another window switches to while an update settles, never the late answer from before', async () => {
+    const update = updateThatWaits()
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2'), LAB])
+    let answerBeforeSwitch: (versions: Record<string, string | null>) => void = () => {}
+    catalogLocalBuildVersions
+      .mockReturnValueOnce(new Promise((resolve) => (answerBeforeSwitch = resolve)))
+      .mockResolvedValueOnce({ team: '0.17.0' })
+    const teamNeeds = { ...NEEDS, missingByBuild: { team: [] }, missingInputsByBuild: { team: [] } }
+    catalogWorkflowNeeds.mockResolvedValueOnce(teamNeeds)
+
+    update.finish({ ok: true })
+    await flushPromises()
+    await dialog.setProps({ workspaceId: 'team-workspace', installations: [TEAM, CLOUD] })
+    await flushPromises()
+    answerBeforeSwitch({ old: '0.16.2' })
+    await flushPromises()
+
+    expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Team Studio')
+    expect(dialog.get('[data-testid="catalog-workflow-target-status"]').text()).toBe(
+      'Stopped · every file here'
+    )
+    expect(dialog.find('[data-testid="catalog-workflow-error"]').exists()).toBe(false)
   })
 
   it('opens the picker on the picked target, not on the first build that can update', async () => {

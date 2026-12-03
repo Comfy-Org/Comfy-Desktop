@@ -304,10 +304,12 @@ async function loadNeeds(): Promise<void> {
   if (request === needsRequest) needs.value = loaded
 }
 
-async function loadVersions(): Promise<void> {
+async function loadVersions({ keepOnError = false } = {}): Promise<void> {
   const request = ++versionsRequest
-  const loaded = await window.api.catalogLocalBuildVersions().catch(() => ({}))
-  if (request === versionsRequest) versions.value = loaded
+  const loaded = await window.api.catalogLocalBuildVersions().catch(() => null)
+  if (request !== versionsRequest) return
+  if (loaded) versions.value = loaded
+  else if (!keepOnError) versions.value = {}
 }
 
 function loadBuildDetails(): void {
@@ -390,14 +392,6 @@ const updatingBuilds = computed(() =>
   choices.value.filter((choice) => updateProgress(choice)).map((choice) => choice.build.id)
 )
 
-let versionsRead = 0
-
-async function readVersions(): Promise<void> {
-  const read = ++versionsRead
-  const latest = await window.api.catalogLocalBuildVersions().catch(() => null)
-  if (latest && read === versionsRead) versions.value = latest
-}
-
 function forgetUpdate(id: string): void {
   const requests = new Map(updateRequests.value)
   requests.delete(id)
@@ -414,7 +408,9 @@ async function settleUpdate(id: string): Promise<void> {
     error.value = t('workflowLaunch.update.failed', { name })
     return
   }
-  await readVersions()
+  const workspaceAtRead = props.workspaceId
+  await loadVersions({ keepOnError: true })
+  if (props.workspaceId !== workspaceAtRead) return
   const updated = choices.value.find((choice) => choice.key === `local:${id}`)
   if (!updated || updated.disabled) {
     error.value = t('workflowLaunch.update.stillOld', {
@@ -430,7 +426,7 @@ watch(updatingBuilds, (now, before) => {
   const finished = before.filter((id) => !now.includes(id))
   for (const id of finished) {
     if (updateRequests.value.has(id)) void settleUpdate(id)
-    else void readVersions()
+    else void loadVersions({ keepOnError: true })
   }
 })
 
