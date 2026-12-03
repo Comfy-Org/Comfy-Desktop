@@ -905,7 +905,7 @@ onMounted(loadBuildDetails)
             </button>
           </header>
 
-          <section v-if="about" class="px-5 pt-3 pb-2.5">
+          <section v-if="about" class="px-5 pt-3 pb-3">
             <div class="text-[13px]/5 text-muted-foreground">
               <p
                 ref="aboutText"
@@ -927,7 +927,7 @@ onMounted(loadBuildDetails)
             </div>
           </section>
 
-          <section class="px-5 py-2.5" data-testid="workflow-needs">
+          <section class="px-5 py-3" data-testid="workflow-needs">
             <div class="flex h-5 items-center gap-2">
               <h3 :class="CAPTION">{{ t('workflowLaunch.needs.title.models') }}</h3>
               <Badge
@@ -1084,7 +1084,7 @@ onMounted(loadBuildDetails)
             </ul>
           </section>
 
-          <section v-if="inputChips.length > 0" class="px-5 py-2.5" data-testid="workflow-inputs">
+          <section v-if="inputChips.length > 0" class="px-5 py-3" data-testid="workflow-inputs">
             <div class="flex h-5 items-center gap-2">
               <h3 :class="CAPTION">{{ t('workflowLaunch.needs.title.inputs') }}</h3>
               <Badge variant="badge" severity="secondary" class="tabular-nums">
@@ -1110,7 +1110,7 @@ onMounted(loadBuildDetails)
             </ul>
           </section>
 
-          <section class="px-5 pt-2.5 pb-4">
+          <section class="px-5 pt-3 pb-4">
             <h3 :class="CAPTION">{{ t('workflowLaunch.details') }}</h3>
             <dl
               class="m-0 mt-2.5 flex flex-col gap-1.5 text-[12px]/[17px]"
