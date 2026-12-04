@@ -8,7 +8,11 @@ import type { CatalogWorkflowLaunch } from '@comfyorg/desktop-host-contract/src/
 import { isInstallationInWorkspace } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { syncCloudWindowWorkspace } from '../lib/cloudWorkspace'
 import { setActivePanel } from '../host/panelView'
-import { getEntryByInstallationId, maximizeIfPendingReveal } from '../host/registry'
+import {
+  getEntryByInstallationId,
+  maximizeIfPendingReveal,
+  unhostedLaunches
+} from '../host/registry'
 import type { ComfyWindowEntry } from '../host/registry'
 import * as installations from '../installations'
 import type { InstallationRecord } from '../installations'
@@ -230,7 +234,8 @@ async function showWindowWhileStarting(
   if (!(await startsOrSettles(installationId, launch))) return false
   const installation = await installations.get(installationId)
   if (!installation || !scope.isCurrent() || !isMarkedStarting(installationId)) return false
-  if (liveEntry(installationId) || !_onBuildStarting) return false
+  if (!_onBuildStarting || !unhostedLaunches([installationId]).includes(installationId))
+    return false
   _onBuildStarting(installation)
   noteStartHadWindow(installationId)
   return true
