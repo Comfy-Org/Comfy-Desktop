@@ -249,6 +249,9 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
   }
 
   const args = ['.']
+  if (options?.posthogPort !== undefined) {
+    args.unshift('-r', path.resolve('e2e/support/blockExternalTelemetry.cjs'))
+  }
   if (isBackgroundRun() && !FOREGROUND_PROJECTS.includes(test.info().project.name)) {
     args.unshift(
       '-r',
