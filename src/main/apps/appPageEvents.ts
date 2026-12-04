@@ -152,11 +152,14 @@ export function trackAppPageEvent(
   pageTest: PageTestGroup | null = null
 ): boolean {
   try {
+    const now = Date.now()
     if (name === 'run_finished' && isPlainRecord(props) && props['where'] === 'local') {
-      return endLocalRequest(props, appId)
+      if (appId === null || !isUnderPageLimits(appId, RUN_FINISHED_EVENT, now)) return false
+      if (!endLocalRequest(props, appId)) return false
+      countSent(appId, RUN_FINISHED_EVENT, now)
+      return true
     }
     const checked = checkAppPageEvent(name, props, appId, pageTest)
-    const now = Date.now()
     if (!checked || appId === null || !isUnderPageLimits(appId, checked.event, now)) return false
     const sent = mainTelemetry.capture(checked.event, checked.properties)
     if (sent) countSent(appId, checked.event, now)
