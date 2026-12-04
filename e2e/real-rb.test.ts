@@ -11,6 +11,7 @@ import {
   shownPrice,
   wait
 } from './support/realSteps'
+import { expectNoBug } from './support/realKnown'
 
 let a: RealApp
 const wanted = paidWanted('RB')
@@ -125,6 +126,7 @@ test('@real-apps remove background: BiRefNet picture', async () => {
   await a.set('#picModel-birefnet', true)
   await wait(1500)
   await paidRun(a, 'birefnet', 'BiRefNet on the catalog tiger picture (1600 x 904)')
+  expectNoBug(a.bugs(), 'run-birefnet')
 })
 
 test('@real-apps remove background: RMBG 3.0 picture', async () => {
@@ -133,6 +135,7 @@ test('@real-apps remove background: RMBG 3.0 picture', async () => {
   await a.set('#picModel-rmbg3', true)
   await wait(1500)
   await paidRun(a, 'rmbg', 'RMBG 3.0 on the catalog tiger picture (1600 x 904)')
+  expectNoBug(a.bugs(), 'run-rmbg')
 })
 
 test('@real-apps remove background: 1 x 1 picture', async () => {
@@ -150,6 +153,7 @@ test('@real-apps remove background: 1 x 1 picture', async () => {
     `A 1 x 1 picture: Remove background ${tried.sent ? 'sends a run' : `is refused: "${tried.status}"`}`
   )
   if (tried.sent) await paidRun(a, 'tiny', 'BiRefNet on a 1 x 1 picture')
+  expectNoBug(a.bugs(), 'run-tiny')
 })
 
 test('@real-apps remove background: BiRefNet video, 1 s', async () => {
@@ -159,6 +163,7 @@ test('@real-apps remove background: BiRefNet video, 1 s', async () => {
   await a.set('#method-birefnet', true)
   const note = await trimTo('min')
   await paidRun(a, 'video', `BiRefNet on the catalog samurai clip, ${note}`)
+  expectNoBug(a.bugs(), 'run-video')
 })
 
 test('@real-apps remove background: Bria video, see-through, 1 s', async () => {
@@ -168,4 +173,5 @@ test('@real-apps remove background: Bria video, see-through, 1 s', async () => {
   await a.set('#bg-transparent', true)
   const note = await trimTo('min')
   await paidRun(a, 'bria', `Bria on the catalog samurai clip, see-through, ${note}`)
+  expectNoBug(a.bugs(), 'run-bria')
 })

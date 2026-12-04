@@ -1,5 +1,6 @@
 import { media, type MediaSpec } from './realMedia'
 import type { RealApp, RunOptions, RunResult } from './realApp'
+import { currentTier, recordSpend } from './realSpend'
 
 export const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -54,7 +55,7 @@ export const inputsMatching = (graph: Graph | null, key: RegExp): Record<string,
 export function paidWanted(prefix: string): (id: string) => boolean {
   const only = (process.env[`${prefix}_RUNS`] ?? '').split(',').filter(Boolean)
   const paid = process.env[`${prefix}_PAID`] === '1'
-  return (id) => paid && (!only.length || only.includes(id))
+  return (id) => paid && currentTier() !== 'free' && (!only.length || only.includes(id))
 }
 
 export async function clickText(a: RealApp, selector: string, text: string): Promise<boolean> {
@@ -140,6 +141,7 @@ export async function paidRun(
   const after = await a.settledCents()
   const cents =
     before !== null && after !== null ? Math.round((before - after) * 10000) / 10000 : null
+  recordSpend(id, cents)
   const files: PaidOutcome['files'] = []
   for (const take of result.takes) {
     for (const f of await a.takeFiles(take.id, `${id}-${result.takes.indexOf(take)}`)) {

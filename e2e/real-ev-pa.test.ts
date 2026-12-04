@@ -12,6 +12,7 @@ import {
   graphOf,
   typesOf
 } from './support/realSteps'
+import { expectNoBug } from './support/realKnown'
 
 const SKATE_CLIP = CATALOG_MEDIA.skateClip
 const SONUS = CATALOG_MEDIA.sonus
@@ -115,6 +116,7 @@ test.describe('extend video', () => {
       'ev-pika',
       `Pika H3 Flex 480p, add 4 s to the catalog skate clip (${await a.text('#trimLength')} kept)`
     )
+    expectNoBug(a.bugs(), 'run-ev-pika')
   })
 
   test('@real-apps extend video: H3 Turbo, a clip with no sound', async () => {
@@ -139,6 +141,7 @@ test.describe('extend video', () => {
       'ev-silent',
       'MiniMax H3 Turbo 480p, add 4 s to a clip that has no sound track'
     )
+    expectNoBug(a.bugs(), 'run-ev-silent')
   })
 
   test('@real-apps extend video: Seedance 2.5, 480p, add 4 s', async () => {
@@ -155,6 +158,7 @@ test.describe('extend video', () => {
       'ev-seedance',
       `Seedance 2.5 480p, add 4 s to the catalog skate clip (${await a.text('#trimLength')} kept)`
     )
+    expectNoBug(a.bugs(), 'run-ev-seedance')
   })
 })
 
@@ -282,6 +286,7 @@ test.describe('product ads', () => {
       'pa-h3-card',
       await a.js(`document.querySelector('#history .card')?.innerText ?? ''`)
     )
+    expectNoBug(a.bugs(), 'run-pa-h3')
   })
 
   test('@real-apps product ads: Seedance 2.5, 4 s, two photos', async () => {
@@ -307,5 +312,6 @@ test.describe('product ads', () => {
       'pa-seedance-card',
       await a.js(`document.querySelector('#history .card')?.innerText ?? ''`)
     )
+    expectNoBug(a.bugs(), 'run-pa-seedance')
   })
 })

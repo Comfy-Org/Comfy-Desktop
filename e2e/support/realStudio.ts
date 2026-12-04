@@ -1,6 +1,7 @@
 import type { AppContext } from '../launchApp'
 import type { WebContentsPage } from './cdpPages'
 import { openRealApp, type Finding, type Verdict } from './realApp'
+import { P2I_RESERVE_CENTS, spendGate } from './realSpend'
 
 export { PROFILE_DIR, type Finding, type Verdict } from './realApp'
 export const APP_PAGE = '/apps/prompt-to-image/desktop.html'
@@ -98,6 +99,7 @@ export async function openStudio(evidenceName: string): Promise<Studio> {
       await studio.dismissFailures()
       const versionsBefore = await studio.versions()
       const stages: string[] = []
+      await spendGate(app.balanceCents, P2I_RESERVE_CENTS, 'prompt to image')
       const startedAt = Date.now()
       await page.click('#run')
       let status = { text: '', error: false }

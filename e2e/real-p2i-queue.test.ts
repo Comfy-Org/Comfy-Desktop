@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { openStudio, type Studio } from './support/realStudio'
+import { expectKnownBug } from './support/realKnown'
 
 let s: Studio
 
@@ -189,6 +190,7 @@ test('Cancel on a running job stops it, leaves no version, and the form is usabl
 })
 
 test('losing the network mid-run ends in a clear message, not a stuck job, and Retry works once back online @real-apps', async () => {
+  expectKnownBug('real-p2i-queue', 'offline-lost-run-charged')
   await cheap('A yellow umbrella on a rainy street.')
   await s.set('model', 'moss')
   await s.set('ratio', '1:1')

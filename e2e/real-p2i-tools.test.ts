@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { openStudio, type Studio } from './support/realStudio'
+import { expectKnownBug } from './support/realKnown'
 
 let s: Studio
 
@@ -312,6 +313,7 @@ test('Board: every picture has a card; Remove takes it off and Undo brings it ba
 
 test('Board variations: Preview prompts writes the asked number, one of them generates, and "Use prompt" gives back the prompt that was shown @real-apps', async () => {
   test.skip((await s.versions()) < 1, 'needs a picture')
+  expectKnownBug('real-p2i-tools', 'variation-use-prompt-returns-boilerplate')
   await cheap('placeholder')
   await s.set('model', 'qwen')
   await s.set('ratio', 'small')

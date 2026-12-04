@@ -1,5 +1,6 @@
 import { test } from '@playwright/test'
 import { openStudio, type Studio } from './support/realStudio'
+import { expectKnownBug, expectNoBug } from './support/realKnown'
 
 let s: Studio
 
@@ -34,6 +35,7 @@ const visibleCards = (): Promise<string[]> =>
 
 test('Board: after removing two pictures one after the other, Undo brings back both @real-apps', async () => {
   test.skip((await s.versions()) < 3, 'needs three pictures')
+  expectKnownBug('real-p2i-free', 'board-undo-only-last')
   await s.click('board-view')
   await wait(1200)
   const start = Number(await s.text('board-count'))
@@ -77,6 +79,8 @@ test('Board: after removing two pictures one after the other, Undo brings back b
     `"Add to Board" in the Image tab brought the Board back to ${await s.text('board-count')} of ${start}`,
     {}
   )
+  expectNoBug(s.bugs(), 'board-undo-only-last')
+  expectNoBug(s.bugs(), 'board-restore-from-image-tab')
 })
 
 test('keyboard: Alt+1 while typing a prompt does not take the cursor away @real-apps', async () => {
@@ -94,6 +98,7 @@ test('keyboard: Alt+1 while typing a prompt does not take the cursor away @real-
       : `Alt+1 pressed while typing in the prompt (already on the Image tab) moves focus from #${before} to #${after}; the next keys typed go nowhere`,
     { before, after, view: await view() }
   )
+  expectNoBug(s.bugs(), 'alt-1-steals-focus-while-typing')
 })
 
 test('"New image" on the Board: the Generate button stops saying "to Board" once you go back to normal work @real-apps', async () => {
@@ -124,6 +129,7 @@ test('"New image" on the Board: the Generate button stops saying "to Board" once
   await s.click('board-view')
   await wait(400)
   await s.click('image-view')
+  expectNoBug(s.bugs(), 'generate-to-board-sticky')
 })
 
 test('Board: Esc while writing the variation instruction does not throw the text away @real-apps', async () => {
@@ -164,6 +170,7 @@ test('Board: Esc while writing the variation instruction does not throw the text
   )
   await wait(400)
   await s.click('image-view')
+  expectNoBug(s.bugs(), 'esc-discards-variation-instruction')
 })
 
 test('Edit image: the brush size you pick is still there after a reload @real-apps', async () => {
@@ -190,9 +197,11 @@ test('Edit image: the brush size you pick is still there after a reload @real-ap
   )
   await s.set('size', was)
   await s.set('create', true)
+  expectNoBug(s.bugs(), 'brush-size-not-saved')
 })
 
 test('a damaged saved draft does not lock you out of the project @real-apps', async () => {
+  expectKnownBug('real-p2i-free', 'damaged-draft-loras-is-a-number')
   const versions = await s.versions()
   const key = await s.js<string | null>(
     `Object.keys(localStorage).find((k) => k.endsWith('riff:studio-draft:v1') && (localStorage.getItem('riff:current-project') === 'main' ? k === 'riff:studio-draft:v1' : k.includes(localStorage.getItem('riff:current-project')))) ?? null`
@@ -239,4 +248,5 @@ test('a damaged saved draft does not lock you out of the project @real-apps', as
     `After putting the draft back, the project shows ${await s.versions()} of ${versions} pictures`,
     {}
   )
+  expectNoBug(s.bugs(), /^damaged-draft-/)
 })

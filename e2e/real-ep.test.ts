@@ -1,13 +1,20 @@
 import { test } from '@playwright/test'
 import { media, type MediaSpec } from './support/realMedia'
 import { openRealApp, type RealApp } from './support/realApp'
-import { CATALOG_MEDIA, clickText, paidRun, press, wait } from './support/realSteps'
+import {
+  CATALOG_MEDIA,
+  clickText,
+  paidRun,
+  paidWanted,
+  press,
+  wait,
+  type PaidOutcome
+} from './support/realSteps'
+import { expectKnownBug, expectNoBug } from './support/realKnown'
 
 let a: RealApp
 const COWBOY = CATALOG_MEDIA.cowboy
-const ONLY = (process.env['EP_RUNS'] ?? '').split(',').filter(Boolean)
-const PAID = process.env['EP_PAID'] === '1'
-const wanted = (id: string): boolean => PAID && (!ONLY.length || ONLY.includes(id))
+const wanted = paidWanted('EP')
 
 test.describe.configure({ mode: 'serial' })
 
@@ -78,6 +85,8 @@ test('@real-apps extend picture: tiny and thin pictures', async () => {
     `8000 x 400 picture loads as "${String(strip['meta'])}" (over the 256 px rule after shrinking), frame note ${JSON.stringify(strip['note'])}; pressing Extend: "${got.status}", runs sent ${got.sent}`,
     { strip, got }
   )
+  expectNoBug(a.bugs(), 'tiny-picture')
+  expectNoBug(a.bugs(), 'thin-picture-shrunk-then-blocked')
 })
 
 test('@real-apps extend picture: same shape at 1x', async () => {
@@ -91,6 +100,7 @@ test('@real-apps extend picture: same shape at 1x', async () => {
     `1600 x 900 picture with ratio Original at 1x: note ${JSON.stringify(f['note'])}; Extend: "${got.status}", runs sent ${got.sent}`,
     { f, got }
   )
+  expectNoBug(a.bugs(), 'same-shape-refused')
 })
 
 test('@real-apps extend picture: result size and the original', async () => {
@@ -155,10 +165,14 @@ test('@real-apps extend picture: price on the button', async () => {
   )
 })
 
-async function extendRun(id: string, setup: () => Promise<void>, label: string): Promise<void> {
+async function extendRun(
+  id: string,
+  setup: () => Promise<void>,
+  label: string
+): Promise<PaidOutcome> {
   await setup()
   const planned = await frame()
-  await paidRun(a, id, `${label}; planned ${JSON.stringify(planned['size'])}`)
+  return paidRun(a, id, `${label}; planned ${JSON.stringify(planned['size'])}`)
 }
 
 test('@real-apps extend picture: Qwen 1K, tall', async () => {
@@ -177,10 +191,12 @@ test('@real-apps extend picture: Qwen 1K, tall', async () => {
     },
     'Qwen Image 2.1, 1K, 9:16, the catalog cowboy picture, empty prompt'
   )
+  expectNoBug(a.bugs(), 'run-qwen')
 })
 
 test('@real-apps extend picture: MiniMax H3, two pictures', async () => {
   test.skip(!wanted('h3'))
+  expectKnownBug('real-ep', 'run-h3')
   test.setTimeout(900_000)
   await extendRun(
     'h3',
@@ -194,6 +210,7 @@ test('@real-apps extend picture: MiniMax H3, two pictures', async () => {
     },
     'MiniMax H3 Image, 1K, 1:1, 2 pictures, with a prompt'
   )
+  expectNoBug(a.bugs(), 'run-h3')
 })
 
 test('@real-apps extend picture: Ideogram', async () => {
@@ -212,12 +229,14 @@ test('@real-apps extend picture: Ideogram', async () => {
     },
     'Ideogram Precise Edit, 1K, 9:16, the catalog cowboy picture, empty prompt'
   )
+  expectNoBug(a.bugs(), 'run-ideogram')
 })
 
 test('@real-apps extend picture: see-through picture', async () => {
   test.skip(!wanted('alpha'))
+  expectKnownBug('real-ep', 'alpha-kept')
   test.setTimeout(900_000)
-  await extendRun(
+  const out = await extendRun(
     'alpha',
     async () => {
       await picture({
@@ -236,4 +255,19 @@ test('@real-apps extend picture: see-through picture', async () => {
     },
     'Qwen 1K 16:9 from a PNG that is see-through apart from a red figure'
   )
+  const clear = (field: string): number =>
+    Number(
+      (out.files.find((f) => f.field === field)?.probe as { seeThrough?: number } | null)
+        ?.seeThrough ?? 0
+    )
+  const input = clear('input')
+  const result = clear('pictures.0')
+  await a.finding(
+    'alpha-kept',
+    input > 0 && result === 0 ? 'bug' : 'pass',
+    `A picture that is ${Math.round(input * 100)}% see-through comes back ${Math.round(result * 100)}% see-through`,
+    { input, result }
+  )
+  expectNoBug(a.bugs(), 'run-alpha')
+  expectNoBug(a.bugs(), 'alpha-kept')
 })

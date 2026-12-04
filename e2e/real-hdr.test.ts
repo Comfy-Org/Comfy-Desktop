@@ -8,6 +8,7 @@ import {
   shownPrice,
   wait
 } from './support/realSteps'
+import { expectKnownBug, expectNoBug } from './support/realKnown'
 
 let a: RealApp
 const wanted = paidWanted('HDR')
@@ -88,6 +89,7 @@ test('@real-apps sdr to hdr: picture, Normal', async () => {
     }
   })()`)
   await a.note('picture-card', card)
+  expectNoBug(a.bugs(), 'run-picture')
 })
 
 test('@real-apps sdr to hdr: video, 1 s', async () => {
@@ -96,10 +98,12 @@ test('@real-apps sdr to hdr: video, 1 s', async () => {
   await loadFiles(a, [{ kind: 'url', name: 'car.mp4', url: CAR }], { remove: REMOVE })
   const note = await shortest()
   await paidRun(a, 'video', `Catalog burning-car clip (1280 x 720), ${note}`)
+  expectNoBug(a.bugs(), 'run-video')
 })
 
 test('@real-apps sdr to hdr: odd-sized video, 1 s', async () => {
   test.skip(!wanted('odd'))
+  expectKnownBug('real-hdr', 'run-odd')
   test.setTimeout(900_000)
   await loadFiles(
     a,
@@ -117,6 +121,7 @@ test('@real-apps sdr to hdr: odd-sized video, 1 s', async () => {
   )
   const note = await shortest()
   await paidRun(a, 'odd', `A 641 x 361 WebM clip, ${note}`)
+  expectNoBug(a.bugs(), 'run-odd')
 })
 
 test('@real-apps sdr to hdr: video with ProRes, 1 s', async () => {
@@ -128,4 +133,5 @@ test('@real-apps sdr to hdr: video with ProRes, 1 s', async () => {
   await wait(1000)
   await paidRun(a, 'prores', `Catalog burning-car clip with Save in ProRes, ${note}`)
   await a.set('#prores', false)
+  expectNoBug(a.bugs(), 'run-prores')
 })

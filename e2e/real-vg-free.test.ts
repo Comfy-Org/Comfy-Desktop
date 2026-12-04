@@ -2,6 +2,7 @@ import { test } from '@playwright/test'
 import { media } from './support/realMedia'
 import { openRealApp, type RealApp } from './support/realApp'
 import { clickText, inputsMatching, nodesOf, textsOf, wait, type Graph } from './support/realSteps'
+import { expectKnownBug, expectNoBug } from './support/realKnown'
 
 let a: RealApp
 
@@ -103,6 +104,8 @@ test('@real-apps video generator: whitespace prompt is refused', async () => {
     sent === 0 ? 'pass' : 'bug',
     `Prompt of only spaces: status "${status}", runs sent ${sent}`
   )
+  expectNoBug(a.bugs(), 'choose-cloud')
+  expectNoBug(a.bugs(), 'whitespace-prompt')
 })
 
 test('@real-apps video generator: empty prompt', async () => {
@@ -129,10 +132,11 @@ test('@real-apps video generator: seed above 2^31', async () => {
     const got = await heldSubmit()
     results[typed] = { shown, sent: Object.values(inputsMatching(got.graph, /seed/i)) }
   }
-  const wrapped = (results['2147483648'] as { sent: unknown[] }).sent.includes(0)
+  const sentAbove = (results['2147483648'] as { sent: unknown[] }).sent
+  const wrapped = sentAbove.includes(0)
   await a.finding(
     'seed-wraps',
-    wrapped ? 'odd' : 'pass',
+    wrapped ? 'odd' : sentAbove.length ? 'pass' : 'info',
     `Seed typed 2147483648 is sent as ${JSON.stringify((results['2147483648'] as { sent: unknown[] }).sent)}; 4294967295 as ${JSON.stringify((results['4294967295'] as { sent: unknown[] }).sent)} (the box keeps showing what was typed)`,
     results
   )
@@ -156,6 +160,7 @@ test('@real-apps video generator: Turbo after switching model', async () => {
 })
 
 test('@real-apps video generator: example with a first frame', async () => {
+  expectKnownBug('real-vg-free', 'example-first-frame-not-loaded')
   await clickText(a, '[role="tab"], .ds-tab', 'Examples')
   await wait(1500)
   const used = await a.js<boolean>(`(() => {
@@ -183,9 +188,11 @@ test('@real-apps video generator: example with a first frame', async () => {
       : 'Could not find the Cockpit example',
     { chips: state, images, status: got.status }
   )
+  expectNoBug(a.bugs(), 'example-first-frame-not-loaded')
 })
 
 test('@real-apps video generator: first frame and references at the same time', async () => {
+  expectKnownBug('real-vg-free', 'hidden-frame-with-refs')
   await clickText(a, '[role="tab"], .ds-tab', 'Create')
   await model('pika')
   await a.set('#prompt', 'The figure in @image1 walks toward the figure in @image2.')
@@ -220,6 +227,7 @@ test('@real-apps video generator: first frame and references at the same time', 
     `Pika with 2 references, switch to LTX 2.3, add a first frame, switch back to Pika: chips show ${JSON.stringify((back['picks'] as unknown[]).length)} items, first frame shown: ${startShown}, removable: ${JSON.stringify((back['picks'] as { key: string; removable: boolean }[]).find((p) => p.key === 'start')?.removable)}; the run sends ${images.length} pictures (${images.map((n) => String(n.inputs['image'])).join(', ')})`,
     { withRefs, onLtx, ltxFrame, back, images, status: got.status }
   )
+  expectNoBug(a.bugs(), 'hidden-frame-with-refs')
 })
 
 test('@real-apps video generator: checks before a run', async () => {
@@ -264,6 +272,7 @@ test('@real-apps video generator: checks before a run', async () => {
       got
     )
   }
+  expectNoBug(a.bugs(), /^check-/)
 })
 
 test('@real-apps video generator: partner model prices', async () => {

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { openStudio, type Studio } from './support/realStudio'
+import { expectKnownBug, expectNoBug } from './support/realKnown'
 
 let s: Studio
 
@@ -37,6 +38,7 @@ const form = async (): Promise<{
 })
 
 test('free: a MiniMax-only size does not follow you to a model that cannot make it @real-apps', async () => {
+  expectKnownBug('real-p2i-hunches', 'size-carried-to-other-model')
   await createMode()
   await s.set('model', 'minimax')
   await s.set('ratio', '21:9')
@@ -57,9 +59,11 @@ test('free: a MiniMax-only size does not follow you to a model that cannot make 
   await s.set('ratio', '1:1')
   await s.set('model', 'moss-turbo')
   await s.set('ratio', 'small')
+  expectNoBug(s.bugs(), 'size-carried-to-other-model')
 })
 
 test('free: Qwen CFG comes back after the negative prompt is removed and added again @real-apps', async () => {
+  expectKnownBug('real-p2i-hunches', 'qwen-cfg-empty-after-toggle')
   await createMode()
   await s.set('model', 'qwen')
   await s.set('ratio', 'small')
@@ -85,9 +89,11 @@ test('free: Qwen CFG comes back after the negative prompt is removed and added a
   await s.click('reset-sampling').catch(() => {})
   await s.set('negative-prompt', '')
   await s.set('model', 'moss-turbo')
+  expectNoBug(s.bugs(), 'qwen-cfg-empty-after-toggle')
 })
 
 test('free: a picture longer than 16,384 pixels on one side can be imported but then every edit is refused @real-apps', async () => {
+  expectKnownBug('real-p2i-hunches', 'edit-long-side-over-16384')
   await createMode()
   const before = await s.versions()
   await s.chooseFiles(
@@ -130,9 +136,11 @@ test('free: a picture longer than 16,384 pixels on one side can be imported but 
     await s.js(`(() => { document.querySelector('#jobs li button')?.click(); return true })()`)
     await s.waitIdle(120_000).catch(() => {})
   }
+  expectNoBug(s.bugs(), 'edit-long-side-over-16384')
 })
 
 test('editing a picture MiniMax just made at its default size: is it too big to upload? @real-apps', async () => {
+  expectKnownBug('real-p2i-hunches', 'edit-own-minimax-output')
   await createMode()
   const found = await s.js<{
     index: number
@@ -171,6 +179,7 @@ test('editing a picture MiniMax just made at its default size: is it too big to 
   if (run.ok) await s.saveArt('edit-minimax-output')
   await s.dismissFailures()
   await s.set('create', true)
+  expectNoBug(s.bugs(), 'edit-own-minimax-output')
 })
 
 test('pressing Enter in the Seed box: does it start a paid run? @real-apps', async () => {
@@ -219,6 +228,8 @@ test('pressing Enter in the Seed box: does it start a paid run? @real-apps', asy
       : 'A run failed',
     { first, second, recipe1, recipe2, versionsAdded: (await s.versions()) - before }
   )
+  expectNoBug(s.bugs(), 'enter-in-seed-starts-run')
+  expectNoBug(s.bugs(), 'typed-seed-replaced-on-repeat')
 })
 
 test('prompt rewrites that the page throws away after paying for them @real-apps', async () => {
@@ -263,9 +274,12 @@ test('prompt rewrites that the page throws away after paying for them @real-apps
     { expandFailed, afterExpand }
   )
   await s.dismissFailures()
+  expectNoBug(s.bugs(), 'compress-one-letter')
+  expectNoBug(s.bugs(), 'expand-free-words')
 })
 
 test('closing Desktop in the middle of a run: is the picture lost and still charged? @real-apps', async () => {
+  expectKnownBug('real-p2i-hunches', 'quit-mid-run')
   await createMode()
   await s.set('model', 'moss')
   await s.set('ratio', '1:1')
@@ -310,4 +324,5 @@ test('closing Desktop in the middle of a run: is the picture lost and still char
     { state, quitPrompt, after, balanceBefore, balanceAfter, charged }
   )
   expect(true).toBe(true)
+  expectNoBug(s.bugs(), 'quit-mid-run')
 })

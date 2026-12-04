@@ -14,6 +14,7 @@ import {
   nodesOf,
   textsOf
 } from './support/realSteps'
+import { expectKnownBug, expectNoBug } from './support/realKnown'
 
 const SKATE_CLIP = CATALOG_MEDIA.skateClip
 const SKATER = CATALOG_MEDIA.skater
@@ -142,6 +143,7 @@ test.describe('character swap', () => {
       'cs-wan',
       `Wan 3.0 480p, ${shown}, catalog skate clip and the catalog woman picture`
     )
+    expectNoBug(a.bugs(), 'run-cs-wan')
   })
 
   test('@real-apps character swap: Pika H3 Flex on Comfy Cloud', async () => {
@@ -152,6 +154,7 @@ test.describe('character swap', () => {
     await wait(1000)
     const shown = await span(a, 0)
     await paidRun(a, 'cs-pika', `Pika H3 Flex 480p on Comfy Cloud, ${shown}`)
+    expectNoBug(a.bugs(), 'run-cs-pika')
   })
 
   test('@real-apps character swap: Seedance 2.5 from an example', async () => {
@@ -168,6 +171,7 @@ test.describe('character swap', () => {
       'cs-seedance',
       `Seedance 2.5 480p, ${shown}, from the example "Skating a coastal road" (Use clicked: ${used})`
     )
+    expectNoBug(a.bugs(), 'run-cs-seedance')
   })
 })
 
@@ -211,6 +215,7 @@ test.describe('product swap', () => {
       tried.sent ? 'bug' : 'pass',
       `Empty prompt: "${tried.status}", runs sent ${tried.sent}`
     )
+    expectNoBug(a.bugs(), 'empty-prompt')
   })
 
   test('@real-apps product swap: H3 + Pika from an example', async () => {
@@ -231,6 +236,7 @@ test.describe('product swap', () => {
       'ps-h3',
       `MiniMax H3 + Pika H3 Flex 480p, ${shown}, from the example "Swap the suitcase" (Use clicked: ${used}; ${names.join(' | ')})`
     )
+    expectNoBug(a.bugs(), 'run-ps-h3')
   })
 
   test('@real-apps product swap: H3 + Pika with a silent clip', async () => {
@@ -256,10 +262,12 @@ test.describe('product swap', () => {
       'ps-silent',
       `MiniMax H3 + Pika H3 Flex 480p, ${shown}, a clip with no sound track`
     )
+    expectNoBug(a.bugs(), 'run-ps-silent')
   })
 
   test('@real-apps product swap: Seedance 2.5 Flash', async () => {
     test.skip(!wanted('flash'))
+    expectKnownBug('real-ps', 'flash-sound')
     test.setTimeout(1_200_000)
     await a.reopen()
     await a.chooseCloud()
@@ -268,10 +276,19 @@ test.describe('product swap', () => {
     await a.set('#model', 'flash')
     await a.set('#quality', '480p')
     const shown = await span(a, 0)
-    await paidRun(
+    const out = await paidRun(
       a,
       'ps-flash',
       `Seedance 2.5 Flash 480p, ${shown}, catalog suitcase clip and picture`
     )
+    const sound = (field: string): boolean =>
+      !!(out.files.find((f) => f.field === field)?.probe as { audio?: unknown } | null)?.audio
+    await a.finding(
+      'flash-sound',
+      sound('source') && !sound('result') ? 'bug' : 'pass',
+      `Source clip has sound: ${sound('source')}; result has sound: ${sound('result')}`
+    )
+    expectNoBug(a.bugs(), 'run-ps-flash')
+    expectNoBug(a.bugs(), 'flash-sound')
   })
 })

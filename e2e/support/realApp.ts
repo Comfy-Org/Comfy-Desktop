@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { launchApp, type AppContext } from '../launchApp'
 import { findWebContentsId, waitForWebContents, WebContentsPage } from './cdpPages'
+import { currentTier, reserveForShown, spendGate } from './realSpend'
 import { captureHostWindow } from './windowCapture'
 
 export const PROFILE_DIR =
@@ -147,8 +148,11 @@ async function launchOnApp(appId: string, pagePath: string): Promise<AppContext>
 }
 
 async function recordNetwork(ctx: AppContext, pagePath: string): Promise<void> {
-  const pageId = await findWebContentsId(ctx.app, pagePath)
-  await ctx.app.evaluate(({ webContents }, id) => {
+  const target = {
+    id: await findWebContentsId(ctx.app, pagePath),
+    locked: currentTier() === 'free'
+  }
+  await ctx.app.evaluate(({ webContents }, { id, locked }) => {
     const wc = webContents.fromId(id!)!
     interface Seen {
       url: string
@@ -159,7 +163,8 @@ async function recordNetwork(ctx: AppContext, pagePath: string): Promise<void> {
       requests: new Map<string, Seen>(),
       bad: new Map<string, Record<string, unknown>>(),
       submits: [] as { at: string; url: string; held: boolean; body: string | null }[],
-      hold: false,
+      hold: locked,
+      locked,
       pendingFiles: null as string[] | null,
       chooserOpened: 0
     }
@@ -341,8 +346,28 @@ async function recordNetwork(ctx: AppContext, pagePath: string): Promise<void> {
         flatten: true
       })
       .catch(() => {})
-  }, pageId)
+  }, target)
 }
+
+async function mustBeSignedIn(page: WebContentsPage): Promise<void> {
+  const status = (): Promise<string> =>
+    page.evaluate<string>(
+      `Promise.resolve(window.comfyDesktopAuth?.getState?.()).then((s) => s?.status ?? 'no sign-in bridge')`
+    )
+  await page
+    .waitFor(async () => (await status()) === 'signed_in', { timeout: 60_000 })
+    .catch(async () => {
+      throw new Error(`the test profile is not signed in to Comfy Cloud: ${await status()}`)
+    })
+}
+
+async function balanceOf(ctx: AppContext): Promise<number | null> {
+  const state = await ctx.panel.evaluate<{ status: string; cents?: number }>(
+    `window.api.refreshCreditBalance()`
+  )
+  return state.status === 'ready' && typeof state.cents === 'number' ? state.cents : null
+}
+
 export async function openRealApp(
   appId: string,
   evidenceName: string,
@@ -363,6 +388,8 @@ export async function openRealApp(
     await recordNetwork(ctx, pagePath)
   }
   await ready()
+  if (process.env['REAL_APPS_REQUIRE_SIGN_IN'] === '1') await mustBeSignedIn(page)
+  if (currentTier() === 'paid') await spendGate(() => balanceOf(ctx), 0, `open ${appId}`)
   const findings: Finding[] = await readFile(path.join(dir, 'findings.json'), 'utf8').then(
     (text) => JSON.parse(text) as Finding[],
     () => []
@@ -466,12 +493,7 @@ export async function openRealApp(
         sha: got.sha
       }
     },
-    async balanceCents() {
-      const state = await ctx.panel.evaluate<{ status: string; cents?: number }>(
-        `window.api.refreshCreditBalance()`
-      )
-      return state.status === 'ready' && typeof state.cents === 'number' ? state.cents : null
-    },
+    balanceCents: () => balanceOf(ctx),
     async settledCents() {
       await new Promise((resolve) => setTimeout(resolve, 31_000))
       return app.balanceCents()
@@ -650,6 +672,8 @@ export async function openRealApp(
       const before = new Set((await app.takes()).map((t) => t.id))
       const startedAt = Date.now()
       const submitsBefore = (await app.submits(0)).length
+      const shown = await js<string>(`document.getElementById('goPrice')?.title ?? ''`)
+      await spendGate(app.balanceCents, reserveForShown(shown), `run ${appId}`)
       await app.click(go)
       const timeline: string[] = []
       let fresh: TakeSummary[] = []
@@ -892,8 +916,9 @@ export async function openRealApp(
     },
     async holdRuns(on) {
       await ctx.app.evaluate((_electron, value) => {
-        const store = (globalThis as unknown as { __net?: { hold: boolean } }).__net
-        if (store) store.hold = value
+        const store = (globalThis as unknown as { __net?: { hold: boolean; locked: boolean } })
+          .__net
+        if (store) store.hold = store.locked || value
       }, on)
     },
     submits: (sinceMs = 0) =>
