@@ -360,6 +360,15 @@ async function onModelFolderRelaunch({
   await navigatorFor(entry).showSplash(theme)
 }
 
+function dropRelaunchState(entry: ComfyWindowEntry, installationId: string): void {
+  const state = relaunchStates.get(installationId)
+  if (!state) return
+  relaunchStates.delete(installationId)
+  if (!entry.comfyView.webContents.isDestroyed()) {
+    entry.comfyView.webContents.off('will-navigate', state.navBlocker)
+  }
+}
+
 function onComfyRestarted({
   installationId,
   process: _proc
@@ -471,6 +480,7 @@ function onLaunch({
     }
 
     if (openedWhileStarting) {
+      dropRelaunchState(existing, installationId)
       revealReusedComfy()
       if (!existing.comfyView.webContents.isDestroyed()) {
         navigatorFor(existing).startOpening(comfyUrl)
