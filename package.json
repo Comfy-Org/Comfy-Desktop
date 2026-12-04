@@ -59,6 +59,7 @@
     "test:e2e:windows:focus": "playwright test --project=windows-focus --pass-with-no-tests",
     "test:e2e:hardware-acceleration": "playwright test --project=windows e2e/hardware-acceleration.test.ts",
     "test:e2e:linux": "playwright test --project=linux",
+    "test:e2e:real-apps": "playwright test --project=real-apps",
     "test:e2e:real-comfy": "playwright test --project=real-comfy",
     "test:e2e:real-comfy:install": "playwright test --project=real-comfy e2e/real-comfy.test.ts --grep \"@sec-setup|@sec-meta\"",
     "test:e2e:real-comfy:models": "playwright test --project=real-comfy e2e/real-comfy.test.ts --grep \"@sec-setup|@sec-models\"",
