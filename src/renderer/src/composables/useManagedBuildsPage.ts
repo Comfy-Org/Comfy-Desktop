@@ -61,6 +61,20 @@ function updatedTime(build: DevPlatformBuild): number {
   return Number.isNaN(time) ? 0 : time
 }
 
+function isParked(build: DevPlatformCloudBuild): boolean {
+  return build.status === 'stopped' || build.status === 'stopping'
+}
+
+function deploymentTime(build: DevPlatformCloudBuild): number {
+  const time = Date.parse(build.updatedAt)
+  return Number.isNaN(time) ? 0 : time
+}
+
+function byRunningThenNewestStop(a: DevPlatformCloudBuild, b: DevPlatformCloudBuild): number {
+  const parked = Number(isParked(a)) - Number(isParked(b))
+  return parked || deploymentTime(b) - deploymentTime(a)
+}
+
 interface ManagedBuildsPageOptions {
   searchQuery: Ref<string>
   activeFilter: Ref<FilterKey>
@@ -130,7 +144,7 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
 
   const shownCloudBuilds = computed(() =>
     opts.activeFilter.value === 'all' || opts.activeFilter.value === 'cloud'
-      ? cloudBuilds.value.filter((build) => matchesSearch(build.name))
+      ? cloudBuilds.value.filter((build) => matchesSearch(build.name)).sort(byRunningThenNewestStop)
       : []
   )
 

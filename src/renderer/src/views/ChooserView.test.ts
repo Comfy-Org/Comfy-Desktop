@@ -1791,6 +1791,35 @@ describe('ChooserView managed builds', () => {
     })
   })
 
+  it('lists running Cloud builds first, then stopped ones with the latest stop first', async () => {
+    const deployment = (id: string, status: string, day: number) => ({
+      ...hunyuanOnCloud,
+      deploymentId: id,
+      buildId: `cloud-only-${id}`,
+      status,
+      updatedAt: `2026-12-0${day}T00:00:00Z`
+    })
+    installManagedApi(true, [
+      deployment('dstopped-old', 'stopped', 2),
+      deployment('djust-stopped', 'stopped', 9),
+      deployment('drunning-old', 'running', 1),
+      deployment('drunning-new', 'running', 5)
+    ])
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    expect(
+      wrapper
+        .findAll('[data-testid^="managed-build-cloud-d"]')
+        .map((card) => card.attributes('data-testid'))
+    ).toEqual([
+      'managed-build-cloud-drunning-new',
+      'managed-build-cloud-drunning-old',
+      'managed-build-cloud-djust-stopped',
+      'managed-build-cloud-dstopped-old'
+    ])
+  })
+
   it('shows the 4 most recent Cloud builds, then Show all', async () => {
     const cloudBuilds = Array.from({ length: 6 }, (_, index) => ({
       ...hunyuanOnCloud,
