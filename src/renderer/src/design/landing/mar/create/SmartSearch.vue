@@ -19,6 +19,7 @@ import { routerSearch } from './composerSearch'
 import { remember, useRouterSearch, type RouterOption } from './routerSearch'
 import { seeAllRow } from './resultRows'
 import { simonAgent, simonOn } from './simonSearch'
+import { can } from '../../milestones'
 import { carryToApp, carryToTemplate } from './carriedText'
 
 const SMART_PLACEHOLDER = 'Describe what you want to make, or search templates and apps'
@@ -173,6 +174,19 @@ function dropAct(index: number): void {
   query.value = ''
 }
 
+/** Homepage Agent (DES-1328): the last row holds See all results and Ask
+ *  the agent side by side, so ← and → move between them while one is
+ *  highlighted. Otherwise they move the caret as usual. */
+function footerSwitch(step: 1 | -1): boolean {
+  if (!can.value.homeAgent || !dropShown.value) return false
+  const rows = dropRows.value
+  const kind = rows[dropActive.value]?.kind
+  if (kind !== 'all' && kind !== 'agent') return false
+  const to = rows.findIndex((r) => r.kind === (step === 1 ? 'agent' : 'all'))
+  if (to >= 0) dropActive.value = to
+  return true
+}
+
 function dropKey(e: KeyboardEvent): boolean {
   if (e.isComposing) return false
   const vertical = e.key === 'ArrowDown' || e.key === 'ArrowUp'
@@ -188,6 +202,9 @@ function dropKey(e: KeyboardEvent): boolean {
       const n = dropRows.value.length
       dropActive.value = (dropActive.value + (e.key === 'ArrowDown' ? 1 : -1) + n) % n
     }
+  } else if (across(e) && footerSwitch(across(e) as 1 | -1)) {
+    e.preventDefault()
+    return true
   } else if (e.key === 'Enter' && query.value.trim()) {
     if (e.repeat) return true
     const fresh = !dropShown.value || router.waiting.value
