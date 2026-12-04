@@ -563,6 +563,11 @@ export function resolveBetaFeaturesEnabled(): boolean {
   return enabled
 }
 
+export function isAgentEnabled(): boolean {
+  const { settings, unreadable } = loadOutcome()
+  return !unreadable && settings.agentEnabled !== false
+}
+
 export function peekBetaFeaturesEnabled(): boolean {
   maybeSeedFromEnv()
   const read = readFileSafe(dataPath, { restore: false })

@@ -37,6 +37,7 @@ let settings: {
   resolveBetaFeaturesEnabled: () => boolean
   readSettled: (signal?: AbortSignal) => Promise<Record<string, unknown> | null>
   peekBetaFeaturesEnabled: () => boolean
+  isAgentEnabled: () => boolean
   startPage: () => string
   telemetryConsent: () => boolean | undefined
   getTrackedSettingsTelemetryProperties: (
@@ -765,6 +766,30 @@ describe('locked settings.json served from .bak (issue #1367)', () => {
 
     vi.restoreAllMocks()
     expect(readPersistedSettings()).toEqual({ pypiMirror: 'https://newer.example' })
+  })
+})
+
+describe('isAgentEnabled', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('is on until the user turns it off', () => {
+    expect(settings.isAgentEnabled()).toBe(true)
+    settings.set('agentEnabled', false)
+    expect(settings.isAgentEnabled()).toBe(false)
+  })
+
+  it('stays off while settings.json is unreadable, whatever the backup holds', () => {
+    fs.mkdirSync(path.dirname(settingsPath), { recursive: true })
+    fs.writeFileSync(settingsPath, JSON.stringify({ agentEnabled: false }))
+    fs.writeFileSync(settingsPath + '.bak', JSON.stringify({}))
+    failReads(settingsPath)
+    expect(settings.isAgentEnabled(), 'primary unreadable, backup readable').toBe(false)
+
+    vi.restoreAllMocks()
+    failReads(settingsPath, settingsPath + '.bak')
+    expect(settings.isAgentEnabled(), 'both unreadable').toBe(false)
   })
 })
 

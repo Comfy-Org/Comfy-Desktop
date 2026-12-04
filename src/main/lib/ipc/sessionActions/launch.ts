@@ -164,6 +164,7 @@ import type { CoreBetaGrant, CoreCommitState } from '../../coreBetaGrants'
 import { coreSemver, formatComfyVersion } from '../../version'
 import type { CoreCheckout } from '../../version'
 import {
+  AGENT_OFF_ARG,
   coreVersionState,
   plannedUserArgs,
   resolveCoreCheckout,
@@ -1339,7 +1340,7 @@ async function runLaunch(
     const split = splitLaunchCommand(launchCmd)
     if (split) {
       const { prefixArgs, mainPyAbs, comfyuiDir } = split
-      const userArgs = plannedUserArgs(split.userArgs, settings.get('agentEnabled') !== false)
+      const userArgs = plannedUserArgs(split.userArgs, settings.isAgentEnabled())
       const revision = inst.comfyVersion?.commit ?? (inst.version as string | undefined)
       const checkout = resolveCoreCheckout(comfyuiDir)
       coreCommit = launchedCoreCommit(inst, checkout)
@@ -1421,8 +1422,8 @@ async function runLaunch(
           !!campaigns &&
           heldArgUnanswered(built.beta.campaign.misses, campaigns, '--enable-agent') &&
           !built.args.includes('--enable-agent') &&
-          !built.args.includes('--disable-agent') &&
-          !userArgs.includes('--disable-agent') &&
+          !built.args.includes(AGENT_OFF_ARG) &&
+          !userArgs.includes(AGENT_OFF_ARG) &&
           filterUnsupportedArgs(['--enable-agent'], schema).length > 0
         desktopAddedAssets =
           built.args.includes('--enable-assets') && !userArgs.includes('--enable-assets')

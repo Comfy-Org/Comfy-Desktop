@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const harness = vi.hoisted(() => ({
   records: new Map<string, Record<string, unknown>>(),
   betaEnabled: true,
-  agentEnabled: undefined as boolean | undefined,
+  agentEnabled: true,
   mirrors: { pypiMirror: undefined as string | undefined, useChineseMirrors: false },
   answers: new Map<string, unknown>(),
   registry: [] as { key: string; args: string[] }[],
@@ -30,7 +30,7 @@ vi.mock('../installations', () => ({
 vi.mock('../settings', () => ({
   getMirrorConfig: () => harness.mirrors,
   peekBetaFeaturesEnabled: () => harness.betaEnabled,
-  get: (key: string) => (key === 'agentEnabled' ? harness.agentEnabled : undefined)
+  isAgentEnabled: () => harness.agentEnabled
 }))
 
 vi.mock('./coreBetaCampaignFlags', () => ({
@@ -122,7 +122,7 @@ beforeEach(() => {
   vi.spyOn(telemetry, 'emit').mockImplementation((() => {}) as unknown as typeof telemetry.emit)
   harness.records = new Map([['a', { id: 'a', installPath: '/a' }]])
   harness.betaEnabled = true
-  harness.agentEnabled = undefined
+  harness.agentEnabled = true
   harness.mirrors = { pypiMirror: undefined, useChineseMirrors: false }
   harness.answers = new Map()
   harness.registry = [{ key: 'agent', args: ['--enable-agent'] }]
@@ -239,6 +239,7 @@ describe('prefetchEnrolledAgents', () => {
 
   it('downloads nothing, and reads no campaign, when the Comfy Agent setting is off', async () => {
     harness.answers = new Map([['agent', ENROL]])
+    harness.plannable = new Set()
     harness.agentEnabled = false
 
     await prefetchEnrolledAgents()

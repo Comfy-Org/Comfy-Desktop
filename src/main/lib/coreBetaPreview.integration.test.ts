@@ -14,7 +14,7 @@ vi.mock('electron', () => ({
 }))
 const h = vi.hoisted(() => ({ dir: '', grants: [] as CoreBetaGrant[] }))
 vi.mock('./paths', () => ({ configDir: () => h.dir }))
-vi.mock('../settings', () => ({ peekBetaFeaturesEnabled: () => true, get: () => undefined }))
+vi.mock('../settings', () => ({ peekBetaFeaturesEnabled: () => true, isAgentEnabled: () => true }))
 vi.mock('./coreBetaGrants', async (importOriginal) => ({
   ...(await importOriginal<typeof CoreBetaGrantsModule>()),
   getCoreBetaGrantsAsync: async () => h.grants

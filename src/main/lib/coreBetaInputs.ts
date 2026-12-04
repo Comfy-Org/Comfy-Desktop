@@ -39,7 +39,7 @@ export function splitLaunchCommand(launchCmd: Pick<LaunchCommand, 'args' | 'cwd'
   }
 }
 
-const AGENT_OFF_ARG = '--disable-agent'
+export const AGENT_OFF_ARG = '--disable-agent'
 
 export function plannedUserArgs(userArgs: string[], agentEnabled: boolean): string[] {
   return agentEnabled ? userArgs : [...userArgs, AGENT_OFF_ARG]

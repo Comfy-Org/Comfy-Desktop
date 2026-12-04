@@ -12,7 +12,7 @@ import type * as CoreBetaAncestryModule from './coreBetaAncestry'
 const h = vi.hoisted(() => ({
   grants: [] as CoreBetaGrant[],
   betaEnabled: true,
-  agentEnabled: undefined as boolean | undefined,
+  agentEnabled: true,
   schema: null as ComfyArgsSchema | null,
   checkout: { kind: 'not-git' } as CoreCheckout,
   prove: vi.fn(),
@@ -34,7 +34,7 @@ vi.mock('./coreBetaGrants', async (importOriginal) => ({
 }))
 vi.mock('../settings', () => ({
   peekBetaFeaturesEnabled: () => h.betaEnabled,
-  get: (key: string) => (key === 'agentEnabled' ? h.agentEnabled : undefined)
+  isAgentEnabled: () => h.agentEnabled
 }))
 vi.mock('./comfy-args', async (importOriginal) => ({
   ...(await importOriginal<typeof ComfyArgsModule>()),
@@ -107,7 +107,7 @@ beforeEach(() => {
   _resetForTest()
   h.grants = [versionGrant, commitGrant]
   h.betaEnabled = true
-  h.agentEnabled = undefined
+  h.agentEnabled = true
   h.schema = SCHEMA
   h.checkout = { kind: 'head', commit: HEAD }
   h.prove.mockReset()

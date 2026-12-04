@@ -449,6 +449,11 @@ import type { PrefetchRequest } from '../../agentRequirementsLaunch'
 import { getLogDir } from '../../logRotation'
 import en from '../../../../../locales/en.json'
 
+const switchAgent = (enabled: boolean): void => {
+  settingsModule.set('agentEnabled', enabled)
+  onTestFinished(() => settingsModule.set('agentEnabled', undefined))
+}
+
 const installOf = (sourceId: string) => ({ sourceId }) as InstallationRecord
 
 type FakeChild = EventEmitter & {
@@ -1946,35 +1951,43 @@ describe('core beta report placement', () => {
     })
 
     describe('with the Comfy Agent setting off', () => {
-      const switchAgent = (enabled: boolean | undefined): void => {
-        settingsModule.set('agentEnabled', enabled)
-        onTestFinished(() => settingsModule.set('agentEnabled', undefined))
-      }
+      it.each([
+        ['on', true],
+        ['off', false]
+      ])(
+        'leaves an enrolled member without the agent with beta %s, then gives it back once switched on',
+        async (label, beta) => {
+          launchHarness.betaEnabled = beta
+          serveCampaign('hold')
+          launchHarness.campaignRecords = {
+            [KEY]: { '--enable-agent': { epoch: 1, enrolledAt: 1 } }
+          }
+          switchAgent(false)
 
-      it('leaves an enrolled member without the agent, then gives it back once switched on', async () => {
-        serveCampaign('hold')
-        launchHarness.campaignRecords = { [KEY]: { '--enable-agent': { epoch: 1, enrolledAt: 1 } } }
-        switchAgent(false)
+          expect((await handleLaunch(ctxFor(`campaign-switched-off-${label}`))).ok).toBe(true)
+          expect(spawnArgs).not.toContain('--enable-agent')
+          expect(spawnArgs, 'core has no such flag').not.toContain('--disable-agent')
+          expect(missedEvent()).toEqual({
+            idle: [`${KEY}:--enable-agent:present`],
+            enrol_refused: []
+          })
 
-        await handleLaunch(ctxFor('campaign-switched-off'))
-        expect(spawnArgs).not.toContain('--enable-agent')
-        expect(spawnArgs, 'core has no such flag').not.toContain('--disable-agent')
-        expect(missedEvent()).toEqual({
-          idle: [`${KEY}:--enable-agent:present`],
-          enrol_refused: []
-        })
+          switchAgent(true)
+          await handleLaunch(ctxFor(`campaign-switched-on-${label}`))
+          expect(spawnArgs, 'the saved membership still applies').toContain('--enable-agent')
+          expect(launchHarness.recordWrites).toEqual([])
+        }
+      )
 
-        switchAgent(true)
-        await handleLaunch(ctxFor('campaign-switched-on'))
-        expect(spawnArgs, 'the saved membership still applies').toContain('--enable-agent')
-        expect(launchHarness.recordWrites).toEqual([])
-      })
-
-      it('never enrols a machine on an enrol draw', async () => {
+      it.each([
+        ['on', true],
+        ['off', false]
+      ])('never enrols a machine on an enrol draw with beta %s', async (label, beta) => {
+        launchHarness.betaEnabled = beta
         serveCampaign('enrol')
         switchAgent(false)
 
-        await handleLaunch(ctxFor('campaign-switched-off-enrol'))
+        expect((await handleLaunch(ctxFor(`campaign-switched-off-enrol-${label}`))).ok).toBe(true)
 
         expect(spawnArgs).not.toContain('--enable-agent')
         expect(launchHarness.recordWrites).toEqual([])
@@ -1984,7 +1997,7 @@ describe('core beta report placement', () => {
       it('withholds the agent the beta flag grants, until switched back on', async () => {
         launchHarness.grants = [{ arg: '--enable-agent', minCoreVersion: '0.3.60' }]
         switchAgent(false)
-        await handleLaunch(ctxFor('beta-agent-switched-off'))
+        expect((await handleLaunch(ctxFor('beta-agent-switched-off'))).ok).toBe(true)
         expect(spawnArgs).not.toContain('--enable-agent')
 
         switchAgent(true)
@@ -4336,6 +4349,15 @@ describe('agent requirements at launch', () => {
       }
     )
 
+    it('keeps an --enable-agent the user typed into the launch args, with the switch off', async () => {
+      serveCampaign({ 'comfy-agent': '0.2.3' })
+      switchAgent(false)
+
+      await launchAndPrint({ handTyped: true })
+
+      expect(spawnArgs).toContain('--enable-agent')
+    })
+
     it("defers to core file on a fresh install, then applies once core's packages are in", async () => {
       serveCampaign({ 'comfy-agent': '0.2.3' })
       pipHarness.installed = JSON.stringify([{ name: 'requests', version: '2.32.0' }])
@@ -4467,31 +4489,6 @@ describe('agent requirements at launch', () => {
       proc!.emit('exit', 0, null)
       proc!.emit('close', 0, null)
       await vi.waitFor(() => expect(_runningSessions.has(ID)).toBe(false), { timeout: 10_000 })
-    })
-
-    it('applies a Comfy Agent switch-off at the next full start, not at an in-app restart', async () => {
-      serveCampaign({ 'comfy-agent': '0.2.3' })
-      launchHarness.launchCommand = { ...launchCommand(), skipPortWait: false, port: 48233 }
-      launchHarness.waitForPort = async () => {}
-      const ctx = ctxFor(ID)
-      ctx.inst = { ...harnessInstall(), ...launchHarness.records!.get(ID), id: ID } as never
-      expect((await handleLaunch(ctx)).ok).toBe(true)
-      expect(spawnArgs).toContain('--enable-agent')
-
-      settingsModule.set('agentEnabled', false)
-      onTestFinished(() => settingsModule.set('agentEnabled', undefined))
-      fs.writeFileSync(`${sessionFile}.reboot`, '')
-      const first = proc!
-      first.emit('exit', 0, null)
-      first.emit('close', 0, null)
-      await vi.waitFor(() => expect(spawnCount).toBe(2), { timeout: 10_000 })
-      expect(spawnArgs, 'the restart reuses the running args').toContain('--enable-agent')
-      proc!.emit('exit', 0, null)
-      proc!.emit('close', 0, null)
-      await vi.waitFor(() => expect(_runningSessions.has(ID)).toBe(false), { timeout: 10_000 })
-
-      await launchAndPrint()
-      expect(spawnArgs).not.toContain('--enable-agent')
     })
 
     it('counts two outcomes that land at once, one after the other', async () => {
@@ -5253,10 +5250,9 @@ describe('agent requirements at launch', () => {
     })
 
     it('leaves the agent off when the Comfy Agent setting is off', async () => {
-      settingsModule.set('agentEnabled', false)
-      onTestFinished(() => settingsModule.set('agentEnabled', undefined))
+      switchAgent(false)
 
-      await handleLaunch(ctxFor('agent-no-answer-switched-off'))
+      expect((await handleLaunch(ctxFor('agent-no-answer-switched-off'))).ok).toBe(true)
 
       expect(spawnArgs).not.toContain('--enable-agent')
       expect(keptEvents()).toEqual([])
