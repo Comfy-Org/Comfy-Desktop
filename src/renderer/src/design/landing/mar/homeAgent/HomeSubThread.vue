@@ -7,6 +7,8 @@ import MarGraph from '../graph/MarGraph.vue'
 import CreateComposer from '../create/looks/CreateComposer.vue'
 import HomeSubActors from './HomeSubActors.vue'
 import HomeSubStatus from './HomeSubStatus.vue'
+import HomeChatHeader from './HomeChatHeader.vue'
+import { comfyArrow, newChatOnBuild } from './homeAgent'
 import {
   answerSub,
   paneWorkflow,
@@ -14,6 +16,9 @@ import {
   selectSubChat,
   selectedSub,
   subagents,
+  stopSubScenario,
+  subBuild,
+  openSubWorkflow,
   subScenario,
   undoSub
 } from './subagents'
@@ -31,6 +36,11 @@ const sub = computed(() => selectedSub.value)
 const waiting = computed(() => subagents.subs.filter((s) => s.status === 'needs'))
 const nameOf = (id?: string) => subagents.subs.find((s) => s.id === id)
 
+function newOn(id: string): void {
+  stopSubScenario()
+  newChatOnBuild(id)
+}
+
 function send(): void {
   const t = text.value.trim()
   if (!t) return
@@ -47,25 +57,28 @@ function send(): void {
 <template>
   <div class="hst" data-testid="sub-thread">
     <section class="hst-chat">
-      <header class="flex h-14 shrink-0 items-center gap-2 px-6">
-        <template v-if="sub">
+      <HomeChatHeader
+        :title="sub ? `${sub.name} · ${sub.task}` : subagents.title"
+        :build="subBuild"
+        locked
+        :renamable="!sub"
+        @rename="(t) => (subagents.title = t)"
+        @new-on="newOn"
+      >
+        <template #lead>
           <Button
+            v-if="sub"
             variant="ghost"
             size="icon-sm"
-            :aria-label="`Back to ${subScenario?.title}`"
+            :aria-label="`Back to ${subagents.title}`"
             @click="selectSubChat('lead')"
           >
             <ArrowLeft :size="15" />
           </Button>
-          <span class="hst-dot" :style="{ '--h': String(sub.hue) }" aria-hidden="true" />
-          <h1 class="m-0 text-sm font-semibold">{{ sub.name }} · {{ sub.task }}</h1>
-          <HomeSubStatus :status="sub.status" :hue="sub.hue" />
+          <span v-if="sub" class="hst-dot" :style="{ '--h': String(sub.hue) }" aria-hidden="true" />
         </template>
-        <template v-else>
-          <AgentChat :size="16" class="text-muted-foreground" />
-          <h1 class="m-0 text-sm font-semibold">{{ subScenario?.title }}</h1>
-        </template>
-      </header>
+        <HomeSubStatus v-if="sub" :status="sub.status" :hue="sub.hue" />
+      </HomeChatHeader>
 
       <div class="hst-scroll">
         <div class="mx-auto flex w-full max-w-180 flex-col gap-4 px-6 pb-6">
@@ -208,6 +221,9 @@ function send(): void {
           </button>
         </div>
         <span v-else class="min-w-0 truncate">{{ paneWorkflow }}</span>
+        <Button variant="secondary" size="sm" class="ml-auto shrink-0" @click="openSubWorkflow()">
+          Open in ComfyUI<component :is="comfyArrow" :size="13" />
+        </Button>
       </header>
       <div class="hst-pane-body">
         <div class="hst-canvas" aria-hidden="true">

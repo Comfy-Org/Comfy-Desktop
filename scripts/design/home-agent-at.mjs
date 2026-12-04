@@ -179,7 +179,7 @@ const heads = async (page) =>
 }
 
 // ComfyUI's panel, both layouts: a Nodes section.
-for (const layout of ['Mar', 'Prod layout']) {
+for (const layout of ['Popover', 'Side panel']) {
   const { ctx, page } = await chat('M2 · Agent full screen', [layout])
   await page
     .getByRole('button', { name: /^Continue in ComfyUI/ })
@@ -193,7 +193,7 @@ for (const layout of ['Mar', 'Prod layout']) {
   await list(page).waitFor()
   const h = await heads(page)
   check(`${layout}: Nodes too (${h.join(', ')})`, h.includes('Nodes'))
-  await shot(page, `panel-${layout === 'Prod layout' ? 'prod' : 'mar'}`)
+  await shot(page, `panel-${layout === 'Side panel' ? 'prod' : 'mar'}`)
   await ctx.close()
 }
 

@@ -5,9 +5,16 @@ import Button from '../../ui/Button.vue'
 import Input from '../../ui/Input.vue'
 import MarItemMenu from '../pages/MarItemMenu.vue'
 import type { MenuLine } from '../pages/menu'
-import { toast } from '../../useProto'
 import { homeAgentFullScreen, openSavedChat } from './homeAgent'
-import { archiveChat, deleteChat, renameChat, togglePin, type RecentRow } from './recentChats'
+import {
+  archiveChat,
+  deleteChat,
+  openDemoChat,
+  renameChat,
+  togglePin,
+  type RecentRow
+} from './recentChats'
+import { subagents } from './subagents'
 
 /**
  * One chat in the agent sidebar's Recent (milestone 12): the row opens it;
@@ -20,11 +27,12 @@ const editing = ref(false)
 const draft = ref('')
 const field = ref<InstanceType<typeof Input>>()
 
-const on = computed(() => row.kind === 'open')
+const on = computed(() => row.kind === 'open' && !subagents.shown)
 function openChat(): void {
+  subagents.shown = false
   if (row.kind === 'open') homeAgentFullScreen()
   else if (row.kind === 'kept') openSavedChat()
-  else toast(`Open “${row.title}”`)
+  else openDemoChat(row.key)
 }
 async function startRename(): Promise<void> {
   draft.value = row.title
@@ -76,6 +84,7 @@ const lines = computed<MenuLine[]>(() => [
       variant="ghost"
       class="h-8 w-full justify-start gap-2.5 px-3 pr-9 text-sm font-normal"
       :class="on && 'bg-secondary-background-hover text-base-foreground'"
+      :title="row.build ? `${row.title} · ${row.build}` : row.title"
       @click="openChat"
       ><MessageSquare :size="14" /><span class="sidebar-label truncate text-left">{{
         row.title

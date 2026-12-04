@@ -16,6 +16,7 @@ import {
 } from '../../mar/homeAgent/homeAgent'
 import HomeAgentRecentRow from '../../mar/homeAgent/HomeAgentRecentRow.vue'
 import HomeSubNav from '../../mar/homeAgent/HomeSubNav.vue'
+import { subagents } from '../../mar/homeAgent/subagents'
 import { recentRows } from '../../mar/homeAgent/recentChats'
 
 const pinnedRows = computed(() => recentRows.value.filter((r) => r.pinned))
@@ -37,6 +38,7 @@ function newChat(): void {
   // Milestone 12: an empty agent chat, its composer ready (Alex 11-11;
   // it used to land on Home).
   if (can.value.homeAgent) {
+    subagents.shown = false
     newHomeAgentChat()
     homeAgentFullScreen()
     return
@@ -61,6 +63,7 @@ function newChat(): void {
       ></Button
     >
     <Button
+      v-if="!can.homeAgent"
       variant="ghost"
       class="h-8 w-full justify-start gap-2.5 px-3 text-sm font-normal"
       @click="newChat"

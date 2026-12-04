@@ -15,13 +15,13 @@ import { rollUp, selectSubChat, sortedSubs, subagents, subScenario } from './sub
     <button
       type="button"
       class="hsn-row"
-      :class="subagents.selected === 'lead' && 'is-on'"
-      :aria-current="subagents.selected === 'lead' ? 'page' : undefined"
+      :class="subagents.shown && subagents.selected === 'lead' && 'is-on'"
+      :aria-current="subagents.shown && subagents.selected === 'lead' ? 'page' : undefined"
       @click="selectSubChat('lead')"
     >
       <MessageSquare :size="14" class="mt-0.5 shrink-0" />
       <span class="flex min-w-0 flex-col">
-        <span class="truncate">{{ subScenario.title }}</span>
+        <span class="truncate">{{ subagents.title }}</span>
         <span v-if="rollUp" class="truncate text-xs leading-4 text-subtle-foreground">{{
           rollUp
         }}</span>
@@ -32,8 +32,8 @@ import { rollUp, selectSubChat, sortedSubs, subagents, subScenario } from './sub
       :key="s.id"
       type="button"
       class="hsn-row is-sub"
-      :class="subagents.selected === s.id && 'is-on'"
-      :aria-current="subagents.selected === s.id ? 'page' : undefined"
+      :class="subagents.shown && subagents.selected === s.id && 'is-on'"
+      :aria-current="subagents.shown && subagents.selected === s.id ? 'page' : undefined"
       :data-sub="s.id"
       @click="selectSubChat(s.id)"
     >

@@ -11,7 +11,7 @@ import { creditBalance, creditsOut } from '../../account'
 import type { ProtoInstance } from '../../mock'
 import { firstTime } from '../userStates/userState'
 import { chatTitles, numbered } from './names'
-import { subCanvas } from './subagents'
+import { subCanvas, subagents } from './subagents'
 import { LIB, flow, resetFlow, startFrom, type Field, type HomeAppDraft } from '../../appFlow'
 import { createCanvas, createNode, type Link } from '../graph/canvasData'
 import { mock } from '../assets/mock'
@@ -284,8 +284,8 @@ watch(
  *  today's prod lays it out (docked right, default), or Mar's floating box. */
 export type AgentPanelLayout = 'prod' | 'mar'
 export const AGENT_PANELS: { value: AgentPanelLayout; label: string }[] = [
-  { value: 'mar', label: 'Mar' },
-  { value: 'prod', label: 'Prod layout' }
+  { value: 'mar', label: 'Popover' },
+  { value: 'prod', label: 'Side panel' }
 ]
 export const agentPanel = reactive({ layout: 'prod' as AgentPanelLayout })
 
@@ -643,6 +643,7 @@ function workflowTitle(prompt: string): string {
     .split(/\s+/)
     .filter(Boolean)
     .slice(0, 4)
+  if (!words.length || /^workflows?$/i.test(words.join(' '))) return 'Text to image workflow'
   // A pronoun or a stub ("for this") names nothing.
   if (
     !words.length ||
@@ -787,6 +788,22 @@ export function openSavedChat(): void {
   // Set aside mid-run: it's still running.
   homeAgent.busy = homeAgent.messages.some((m) => m.pending)
   inComfyStill()
+  goFullScreen()
+}
+
+/** The Agent page's New chat (its sidebar button): an empty chat. */
+export function newAgentPageChat(): void {
+  subagents.shown = false
+  newHomeAgentChat()
+  goFullScreen()
+}
+
+/** A chat stays on one build (Alex 12-04): another build is a new chat. */
+export function newChatOnBuild(id: string): void {
+  subagents.shown = false
+  newHomeAgentChat()
+  proto.activeInstanceId = id
+  homeAgent.envId = ''
   goFullScreen()
 }
 

@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { chromium } from 'playwright'
 
 /**
- * Milestone 12 · ComfyUI's Agent panel, Prod layout (Alex 11-11): its
+ * Milestone 12 · ComfyUI's Agent panel, Side panel (Alex 11-11): its
  * edges line up with the canvas toolbars, on the Run toolbar's surface; a
  * workflow chat's lines make sense inside ComfyUI; the title bar's ✦ Agent
  * toggles the panel in a ComfyUI tab. Files: dock-NN-<moment>.png.
@@ -42,7 +42,7 @@ await page.addInitScript(() =>
 await page.goto(`${base}/design-landing.html?view=overview&milestone=4.6&homeBox=ours`)
 await page.getByText("Let's create!").first().waitFor()
 await page.waitForFunction(() => window.__protoPick)
-for (const o of ['Workflow builds beside chat', 'New', 'Free', 'Prod layout', 'Row'])
+for (const o of ['Workflow builds beside chat', 'New', 'Free', 'Side panel', 'Row'])
   await page.evaluate((label) => window.__protoPick(label), o)
 await page.keyboard.press('Escape')
 await page.mouse.click(700, 70)

@@ -4,8 +4,8 @@ import { chromium } from 'playwright'
 
 /**
  * Milestone 12 · ComfyUI's Agent panel (Alex 11-11), Prototype menu ›
- * Agent panel: "Prod layout" (docked right, prod's header, empty state and
- * composer) and "Mar" (her floating box), both on Mar's floating surface.
+ * Agent panel: "Side panel" (docked right, prod's header, empty state and
+ * composer) and "Popover" (her floating box), both on Mar's floating surface.
  * Continued from Home (B › Show workflow › Open in ComfyUI), Prod's empty
  * state (+), a starter sent from the panel. Files: panel-NN-<moment>.png.
  *
@@ -64,7 +64,7 @@ async function intoComfy(opts) {
 
 // 1 · Mar's box, continued from Home.
 {
-  const { ctx, page } = await intoComfy(['Mar'])
+  const { ctx, page } = await intoComfy(['Popover'])
   check('Mar: no From Home badge', (await page.getByText('From Home').count()) === 0)
   check(
     'Mar: no Home icon',
@@ -74,10 +74,10 @@ async function intoComfy(opts) {
   await ctx.close()
 }
 
-// 2 · Prod layout, continued; then + gives its empty state; a starter
+// 2 · Side panel, continued; then + gives its empty state; a starter
 // sent from the panel runs there.
 {
-  const { ctx, page } = await intoComfy(['Prod layout'])
+  const { ctx, page } = await intoComfy(['Side panel'])
   const panel = page.locator('aside.ha-panel')
   check('Prod: Comfy Agent header', (await panel.getByText('Comfy Agent').count()) === 1)
   check('Prod: chat title row', (await panel.getByText('Oak at golden hour').count()) > 0)
@@ -99,9 +99,9 @@ async function intoComfy(opts) {
   await ctx.close()
 }
 
-// 3 · Light theme, Prod layout.
+// 3 · Light theme, Side panel.
 {
-  const { ctx, page } = await intoComfy(['Prod layout'])
+  const { ctx, page } = await intoComfy(['Side panel'])
   await page.evaluate(() =>
     globalThis.document.documentElement.setAttribute('data-ds-theme', 'light')
   )
@@ -112,7 +112,7 @@ async function intoComfy(opts) {
 // 4 · Reviewer: after a panel new chat, the kept chat gets back into
 // ComfyUI (full screen › Recent › its graph's Open in ComfyUI).
 {
-  const { ctx, page } = await intoComfy(['Prod layout'])
+  const { ctx, page } = await intoComfy(['Side panel'])
   const panel = page.locator('aside.ha-panel')
   await panel.getByRole('button', { name: 'New chat' }).click()
   await panel.locator('textarea').fill('Create an image of a lighthouse at dusk')

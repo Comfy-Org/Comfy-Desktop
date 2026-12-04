@@ -1,5 +1,8 @@
 import { computed, reactive } from 'vue'
-import { proto, toast } from '../../useProto'
+import { activeInstance, instances, proto, toast } from '../../useProto'
+import { DEMO_CHATS } from './demoChats'
+import { Archive, Pin, PinOff, Trash2 } from 'lucide-vue-next'
+import type { MenuLine } from '../pages/menu'
 import { notify } from '../pages/undo'
 import {
   dropOpenChat,
@@ -22,15 +25,20 @@ export interface RecentRow {
   title: string
   kind: 'open' | 'kept' | 'demo'
   pinned: boolean
+  /** The build it runs on (a chat stays on one), for its tooltip. */
+  build?: string
 }
 
 const demos = reactive(
-  [
-    'Seasonal backgrounds for Nike',
-    'Coca-Cola shade swatches app',
-    'Upscale Porsche renders to 4K'
-  ].map((title, i) => ({ key: `demo-${i}`, title, pinned: false, gone: false }))
+  DEMO_CHATS.map((c, i) => ({
+    key: `demo-${i}`,
+    title: c.title,
+    build: c.build.name,
+    pinned: false,
+    gone: false
+  }))
 )
+const buildName = (id: string): string | undefined => instances.value.find((i) => i.id === id)?.name
 // A chat's pin follows it (open or kept) by its message list.
 const pins = reactive(new WeakSet<HomeAgentMessage[]>())
 
@@ -41,13 +49,22 @@ export const recentRows = computed<RecentRow[]>(() => {
       key: 'open',
       title: homeAgent.title,
       kind: 'open',
-      pinned: pins.has(homeAgent.messages)
+      pinned: pins.has(homeAgent.messages),
+      build: buildName(homeAgent.envId) ?? activeInstance.value.name
     })
   const kept = savedChat.value
   if (kept)
-    rows.push({ key: 'kept', title: kept.title, kind: 'kept', pinned: pins.has(kept.messages) })
+    rows.push({
+      key: 'kept',
+      title: kept.title,
+      kind: 'kept',
+      pinned: pins.has(kept.messages),
+      build: buildName(kept.envId)
+    })
+  const shown = new Set(rows.map((r) => r.title))
   for (const d of demos)
-    if (!d.gone) rows.push({ key: d.key, title: d.title, kind: 'demo', pinned: d.pinned })
+    if (!d.gone && !shown.has(d.title))
+      rows.push({ key: d.key, title: d.title, kind: 'demo', pinned: d.pinned, build: d.build })
   return rows
 })
 
@@ -119,4 +136,40 @@ function remove(r: RecentRow): () => void {
   return () => {
     if (d) d.gone = false
   }
+}
+
+/** A demo chat from Recent: it opens as the chat, its build with it. */
+export function openDemoChat(key: string): void {
+  const i = demos.findIndex((d) => d.key === key)
+  const c = DEMO_CHATS[i]
+  if (!c) return
+  const snap = c.snapshot()
+  snap.title = demos[i]!.title
+  restoreChat(snap)
+  proto.activeInstanceId = c.build.id
+}
+
+const openRow = (): RecentRow | undefined => recentRows.value.find((r) => r.kind === 'open')
+
+/** The Agent page header's ⋯ for the open chat (after its Rename). */
+export function chatMenuLines(): MenuLine[] {
+  const r = openRow()
+  if (!r) return []
+  return [
+    { label: r.pinned ? 'Unpin' : 'Pin', icon: r.pinned ? PinOff : Pin, run: () => togglePin(r) },
+    'sep',
+    { label: 'Archive', icon: Archive, run: () => archiveChat(r) },
+    {
+      label: 'Delete',
+      icon: Trash2,
+      danger: true,
+      confirm: { text: `Delete “${r.title}”? This can't be undone.`, yes: 'Delete' },
+      run: () => deleteChat(r)
+    }
+  ]
+}
+
+export function renameOpenChat(title: string): void {
+  const r = openRow()
+  if (r) renameChat(r, title)
 }

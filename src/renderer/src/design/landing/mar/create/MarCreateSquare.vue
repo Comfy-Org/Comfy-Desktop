@@ -6,10 +6,14 @@ import Tooltip from '../../ui/Tooltip.vue'
 import { marNav, marPanelsOn } from '../shell/marShell'
 import MarOpenBuildButton from '../MarOpenBuildButton.vue'
 import { can } from '../../milestones'
-import { activeInstance, hostActions } from '../../useProto'
+import { activeInstance, hostActions, proto } from '../../useProto'
+import { newAgentPageChat } from '../homeAgent/homeAgent'
 import { createScreen, openCreate } from './createScreen'
 
 const rail = computed(() => marPanelsOn.value && marNav.collapsed)
+/** Homepage Agent (DES-1328): on the Agent page, New chat takes Create's
+ *  place, so the header's build chip is the page's only build list. */
+const agentPage = computed(() => can.value.homeAgent && proto.mode === 'agent')
 
 function create(): void {
   if (can.value.createOpensBuild) hostActions.launch(activeInstance.value)
@@ -19,7 +23,17 @@ function create(): void {
 
 <template>
   <div class="mcq" :class="rail && 'is-rail'">
-    <Tooltip v-if="rail" content="Create" side="right">
+    <template v-if="agentPage">
+      <Tooltip v-if="rail" content="New chat" side="right">
+        <Button variant="primary" size="icon" aria-label="New chat" @click="newAgentPageChat()">
+          <Plus :size="16" :stroke-width="2.25" />
+        </Button>
+      </Tooltip>
+      <Button v-else variant="primary" size="md" block @click="newAgentPageChat()">
+        <Plus :size="16" :stroke-width="2.25" />New chat
+      </Button>
+    </template>
+    <Tooltip v-else-if="rail" content="Create" side="right">
       <Button
         variant="primary"
         size="icon"

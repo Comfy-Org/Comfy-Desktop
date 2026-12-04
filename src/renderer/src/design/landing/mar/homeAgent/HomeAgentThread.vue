@@ -5,9 +5,11 @@ import { AgentChat } from '../icons/agentChat'
 import Button from '../../ui/Button.vue'
 import MarRunOn from '../runOn/MarRunOn.vue'
 import CreateComposer from '../create/looks/CreateComposer.vue'
+import HomeChatHeader from './HomeChatHeader.vue'
+import { chatMenuLines, renameOpenChat as renameOpen } from './recentChats'
+import { newChatOnBuild } from './homeAgent'
 import HomeStartLine from './HomeStartLine.vue'
 import { homeStart, startsSubagents, whenBuildReady } from './homeAsk'
-import { buildPicker } from './buildPicker'
 import { m4HomeBox } from './palette'
 import LocationIcon from '../../ui/LocationIcon.vue'
 import HomeAgentGraph from './HomeAgentGraph.vue'
@@ -65,7 +67,8 @@ const fold = (id: number): void => {
 
 // No build yet: the picker asks (Alex 11-11: no line under the box).
 const unpicked = computed(() => (needsPick.value ? 'Choose where' : undefined))
-const pickerInComposer = computed(() => !m4HomeBox.value || buildPicker.at === 'composer')
+const pickerInComposer = computed(() => !m4HomeBox.value)
+const chatLines = computed(() => chatMenuLines())
 const startBox = ref<HTMLTextAreaElement | null>(null)
 // A new chat opens ready to type.
 watch(startBox, (el) => el?.focus())
@@ -204,26 +207,22 @@ function parts(t: string): { text: string; bold: boolean }[] {
     </div>
     <!-- With the side panel open, the header ends at its left edge (54%),
          so its right end (Workflows · N) stays in view. -->
-    <header
-      class="flex h-14 shrink-0 items-center gap-2 px-6"
+    <HomeChatHeader
       :class="split && homeAgent.graphOpen && 'ha-head-split'"
+      :title="homeAgent.title"
+      :build="chatBuild ?? activeInstance"
+      :locked="locked"
+      :unpicked
+      :lines="chatLines"
+      @picked="pickedBuild()"
+      @rename="renameOpen"
+      @new-on="newChatOnBuild"
     >
-      <AgentChat :size="16" class="text-muted-foreground" />
-      <h1 class="text-sm font-semibold">{{ homeAgent.title || 'Agent' }}</h1>
-      <span
-        v-if="m4HomeBox && buildPicker.at === 'header'"
-        data-testid="agent-build-picker"
-        class="flex items-center gap-1.5 text-sm text-subtle-foreground"
-        >·
-        <span v-if="locked && chatBuild" class="flex items-center gap-1 text-muted-foreground"
-          ><LocationIcon :kind="chatBuild.kind" :size="14" />{{ chatBuild.name }}</span
-        ><MarRunOn v-else :unpicked @picked="pickedBuild()"
-      /></span>
-      <span v-if="status" class="text-sm text-subtle-foreground">· {{ status }}</span>
+      <span v-if="status" class="text-sm text-subtle-foreground">{{ status }}</span>
       <!-- Alex 11-11, in-chat switcher: this chat's workflows, once one is
            wired. B and D: the side panel (pressed while open); B2 (no side
            panel): a list that continues in ComfyUI. -->
-      <span v-if="showWorkflows && !promoting" class="ml-auto">
+      <span v-if="showWorkflows && !promoting">
         <Button
           variant="ghost"
           size="sm"
@@ -239,14 +238,14 @@ function parts(t: string): { text: string; bold: boolean }[] {
         >
       </span>
       <!-- B2: the way to ComfyUI, where Mar had New chat; its build's state. -->
-      <span v-if="showContinue" class="ml-auto flex items-center gap-2.5">
+      <span v-if="showContinue" class="flex items-center gap-2.5">
         <HomeAgentWorkflowList v-if="showWorkflows" mode="header" />
         <span class="ha-continue-status text-sm text-subtle-foreground">{{ continueStatus }}</span>
         <Button variant="secondary" size="sm" @click="continueInComfy()">
           Continue in ComfyUI<component :is="comfyArrow" :size="13" />
         </Button>
       </span>
-    </header>
+    </HomeChatHeader>
 
     <!-- New chat (sidebar): Mar's agent start, in her words, with this
          chat's composer; sending starts the chat here. -->
@@ -450,7 +449,7 @@ function parts(t: string): { text: string; bold: boolean }[] {
                             ? 'Back in. The agent picked up your prompt.'
                             : 'Your prompt is saved. Sign in and the agent starts right away.'
                           : m.setupDone
-                            ? 'You can change this anytime in Runs on.'
+                            ? 'This chat stays on it. Another build is a new chat.'
                             : "ComfyUI isn't on this computer yet. Cloud works now; this computer takes a few minutes to set up."
                       }}</span>
                       <span v-if="!m.setupDone" class="mt-3 flex flex-wrap gap-2">

@@ -54,7 +54,9 @@ const ADMIN = ['usage', 'billing', 'limits', 'people', 'provider-keys']
   <!-- Its Make an app continues in the same chat (Alex 11-12, "Yes,
        merge them"): Mar's builder's turns, the app in the side panel. -->
   <HomeSubThread
-    v-else-if="proto.page === 'agent' && can.homeAgent && subagents.scenario !== 'off'"
+    v-else-if="
+      proto.page === 'agent' && can.homeAgent && subagents.scenario !== 'off' && subagents.shown
+    "
   />
   <HomeAgentThread v-else-if="proto.page === 'agent' && can.homeAgent" />
   <MarHomeV10 v-else-if="proto.page === 'overview' && can.home" />

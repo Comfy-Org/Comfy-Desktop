@@ -69,7 +69,7 @@ await page.addInitScript(() =>
 )
 await page.goto(`${base}/design-landing.html?view=overview&milestone=4.6&homeBox=ours`)
 await page.getByText("Let's create!").first().waitFor()
-await tune(page, ['Workflow beside chat, on click', 'New', 'Free', 'Prod layout', 'Row'])
+await tune(page, ['Workflow beside chat, on click', 'New', 'Free', 'Side panel', 'Row'])
 const box = page.locator('.mar-prompt textarea')
 await box.fill('Create an image of a tree')
 await box.press('Enter')

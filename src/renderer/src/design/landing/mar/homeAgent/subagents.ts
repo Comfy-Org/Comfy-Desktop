@@ -1,6 +1,6 @@
 import { computed, reactive } from 'vue'
 import { createNode, type Link } from '../graph/canvasData'
-import { go, proto, toast } from '../../useProto'
+import { activeInstance, go, hostActions, instances, proto, toast } from '../../useProto'
 import { thumb } from '../../mock'
 
 /**
@@ -161,15 +161,30 @@ export const subagents = reactive({
   scenario: 'off' as SubScenario,
   lead: [] as LeadLine[],
   subs: [] as SubAgent[],
+  /** The Agent page is showing the lead or a subchat (not another chat). */
+  shown: false,
   /** The chat shown: the lead, or a subchat's id. */
   selected: 'lead',
   /** The workflow the pane shows while the lead is selected. */
-  leadWorkflow: ''
+  leadWorkflow: '',
+  /** The lead chat's name (its header's Rename changes it). */
+  title: '',
+  /** The build the whole run stays on (Alex 12-04: one chat, one build):
+   *  the lead, its subchats and every workflow they make. */
+  buildId: ''
 })
 
 export const subScenario = computed(() =>
   subagents.scenario === 'off' ? undefined : SCENARIOS[subagents.scenario]
 )
+/** The run's build. */
+export const subBuild = computed(
+  () => instances.value.find((i) => i.id === subagents.buildId) ?? activeInstance.value
+)
+/** Opens the pane's workflow as a tab in the run's build's ComfyUI. */
+export function openSubWorkflow(): void {
+  hostActions.launch(subBuild.value, paneWorkflow.value)
+}
 export const selectedSub = computed(() => subagents.subs.find((s) => s.id === subagents.selected))
 /** The workflow in the pane. */
 export const paneWorkflow = computed(() => selectedSub.value?.workflow ?? subagents.leadWorkflow)
@@ -246,9 +261,12 @@ export function startSubScenario(id: SubScenario): void {
   subagents.lead = []
   subagents.subs = []
   subagents.selected = 'lead'
+  subagents.shown = true
   const s = subScenario.value
   if (!s) return
   subagents.leadWorkflow = s.workflows[0] ?? ''
+  subagents.title = s.title
+  subagents.buildId = activeInstance.value.id
   subagents.lead.push({ kind: 'you', text: s.prompt })
   proto.mode = 'agent'
   go('agent')
@@ -271,6 +289,7 @@ export function answerSub(id: string, choice: string): void {
 
 export function selectSubChat(id: string): void {
   subagents.selected = id
+  subagents.shown = true
   proto.mode = 'agent'
   go('agent')
 }
@@ -296,6 +315,7 @@ export function stopSubScenario(): void {
   subagents.lead = []
   subagents.subs = []
   subagents.selected = 'lead'
+  subagents.shown = false
 }
 
 /** Which scenario a prompt asks for, if any. */
