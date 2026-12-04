@@ -15,10 +15,13 @@ vi.mock('../../lib/comfyui-releases', () => ({
   getLatestStableTag: vi.fn()
 }))
 
+vi.mock('./gpuFallback', () => ({ detectGpuFallback: vi.fn(async () => null) }))
+
 import en from '../../../../locales/en.json'
 import { standalone, buildPinnedVariant } from './index'
 import { fetchJSON } from '../../lib/fetch'
 import { getLatestStableTag } from '../../lib/comfyui-releases'
+import { detectGpuFallback } from './gpuFallback'
 import { PLATFORM_PREFIX } from './envPaths'
 import type { FieldOption } from '../../types/sources'
 import type { InstallationRecord } from '../../installations'
@@ -472,6 +475,40 @@ describe('standalone.getFieldOptions variant version display', () => {
     const card = variants.find((o) => o.value === vendorId)!
     expect(card.description).toContain('ComfyUI 0.20.1')
     expect(card.description).not.toContain('nightly')
+  })
+})
+
+describe('standalone.getFieldOptions variant recommendation', () => {
+  const PREFIX = PLATFORM_PREFIX[process.platform] || 'win-'
+
+  async function recommendedVariant(gpu: string): Promise<string | undefined> {
+    const gpuBuild = makeR2Releases(['v0.20.1-env1'], { vendorId: VENDOR_ID })
+    const cpuBuild = makeR2Releases(['v0.20.1-env1'], { vendorId: `${PREFIX}cpu${ARCH_SUFFIX}` })
+    const latest = { ...gpuBuild.latest, ...cpuBuild.latest }
+    const vendorReleases = { ...gpuBuild.vendorReleases, ...cpuBuild.vendorReleases }
+    mockedFetchJSON.mockImplementation((url: string) => {
+      if (url.includes('latest.json')) return Promise.resolve(latest)
+      const id = Object.keys(vendorReleases).find((v) => url.includes(`/${v}/`))!
+      return Promise.resolve(vendorReleases[id]!)
+    })
+    mockedGetLatestStableTag.mockResolvedValue('v0.22.3')
+    const releases = await standalone.getFieldOptions!('release', {}, { includeLatestStable: true })
+    const release = releases.find((o) => o.value === 'stable')!
+    const variants = await standalone.getFieldOptions!('variant', { release }, { gpu })
+    return variants.find((o) => o.recommended)?.value
+  }
+
+  it('recommends the GPU build for a GPU with no fallback', async () => {
+    expect(await recommendedVariant('nvidia')).toBe(VENDOR_ID)
+  })
+
+  it('recommends the CPU build when the GPU build cannot start on this machine', async () => {
+    vi.mocked(detectGpuFallback).mockResolvedValueOnce({
+      kind: 'old-nvidia-driver',
+      driverVersion: '512.15',
+      minimumVersion: '527.41'
+    })
+    expect(await recommendedVariant('nvidia')).toBe(`${PREFIX}cpu${ARCH_SUFFIX}`)
   })
 })
 
