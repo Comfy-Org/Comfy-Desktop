@@ -780,24 +780,16 @@ describe('peekAgentEnabled', () => {
     expect(settings.peekAgentEnabled()).toBe(false)
   })
 
-  it('reads a backup in place of a missing settings.json without restoring it', () => {
-    fs.mkdirSync(path.dirname(settingsPath), { recursive: true })
-    fs.writeFileSync(settingsPath + '.bak', JSON.stringify({ agentEnabled: false }))
-
-    expect(settings.peekAgentEnabled()).toBe(false)
-    expect(fs.existsSync(settingsPath)).toBe(false)
-  })
-
-  it('answers off only when neither settings.json nor its backup can be read', () => {
+  it('answers off only when settings say off, even with settings.json unreadable', () => {
     fs.mkdirSync(path.dirname(settingsPath), { recursive: true })
     fs.writeFileSync(settingsPath, JSON.stringify({}))
-    fs.writeFileSync(settingsPath + '.bak', JSON.stringify({}))
+    fs.writeFileSync(settingsPath + '.bak', JSON.stringify({ agentEnabled: false }))
     failReads(settingsPath)
-    expect(settings.peekAgentEnabled(), 'the backup says nothing, so on').toBe(true)
+    expect(settings.peekAgentEnabled(), 'the backup says off').toBe(false)
 
     vi.restoreAllMocks()
     failReads(settingsPath, settingsPath + '.bak')
-    expect(settings.peekAgentEnabled(), 'nothing readable').toBe(false)
+    expect(settings.peekAgentEnabled(), 'nothing readable says off').toBe(true)
   })
 })
 

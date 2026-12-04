@@ -289,6 +289,11 @@ describe('previewCoreBetaArgs', () => {
   })
 
   it('lists no agent, from the beta flag or a campaign, while the Comfy Agent setting is off', async () => {
+    h.grants = [versionGrant, { arg: '--enable-agent', minCoreVersion: '0.3.80' }]
+    await expect(preview(), 'the beta flag grants it with the switch on').resolves.toContainEqual({
+      arg: '--enable-agent',
+      name: null
+    })
     h.agentEnabled = false
     await expect(preview()).resolves.toEqual([
       { arg: '--enable-asset-hashing', name: 'Asset hashing' }

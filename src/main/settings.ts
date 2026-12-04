@@ -583,8 +583,7 @@ export function peekBetaFeaturesEnabled(): boolean {
 }
 
 export function peekAgentEnabled(): boolean {
-  const peek = peekStoredSettings()
-  return peek !== null && peek.stored.agentEnabled !== false
+  return peekStoredSettings()?.stored.agentEnabled !== false
 }
 
 function betaFeaturesEnabledIn(settings: Partial<Settings>, unreadable: boolean): boolean {
