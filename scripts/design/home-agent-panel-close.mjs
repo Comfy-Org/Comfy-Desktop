@@ -33,7 +33,7 @@ async function fresh(expand = 'Manual') {
   await page.goto(`${base}/design-landing.html?view=overview&milestone=4.6&homeBox=ours`)
   await page.getByText("Let's create!").first().waitFor()
   await page.waitForFunction(() => window.__protoPick)
-  for (const o of ['D · Split, graph grows', expand, 'New'])
+  for (const o of ['Workflow builds beside chat', expand, 'New'])
     await page.evaluate((label) => window.__protoPick(label), o)
   await page.keyboard.press('Escape')
   await page.mouse.click(700, 70)

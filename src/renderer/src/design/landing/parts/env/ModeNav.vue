@@ -54,7 +54,7 @@ import { search } from '../../mar/search/search'
 import { openPageMenu } from '../../mar/shell/pageMenu'
 import { marNav, marPanelsOn } from '../../mar/shell/marShell'
 import { AgentChat } from '../../mar/icons/agentChat'
-import { agentEntry, openAgent } from '../../mar/homeAgent/homeAgent'
+import { openAgent } from '../../mar/homeAgent/homeAgent'
 
 /**
  * Navigation for one lens. Create: make things. Build: ship them as an API.
@@ -223,16 +223,8 @@ const buildRowActive = (page: Page): boolean => proto.activeTab === 'home' && pr
 const railOn = computed(() => marPanelsOn.value && marNav.collapsed)
 const RAIL_TOOLTIP_DELAY_MS = 100
 
-// Milestone 12 · Prototype menu › Agent entry: an Agent row in Create.
-const agentRow = computed(() =>
-  mode !== 'create' || !can.value.homeAgent
-    ? null
-    : agentEntry.at === 'row'
-      ? 'top'
-      : agentEntry.at === 'rowLow'
-        ? 'low'
-        : null
-)
+/** Homepage Agent (DES-1328): the Agent row, right under Home. */
+const agentRow = computed(() => mode === 'create' && can.value.homeAgent)
 // In a workflow (Sidebar navigation) no launcher page is current.
 const active = (i: Item): boolean =>
   proto.activeTab === 'home' &&
@@ -255,9 +247,8 @@ function open(i: Item): void {
   </div>
   <nav class="flex flex-col gap-px" :aria-label="mode === 'create' ? 'Create' : 'Build'">
     <template v-for="(i, idx) in NAV[mode].filter((n) => !omit.includes(n.label))" :key="i.label">
-      <!-- Homepage Agent · Agent entry: under Home, or before Assets (below Learn). -->
       <Tooltip
-        v-if="(agentRow === 'top' && idx === 1) || (agentRow === 'low' && i.label === 'Assets')"
+        v-if="agentRow && idx === 1"
         content="Agent"
         side="right"
         :delay="RAIL_TOOLTIP_DELAY_MS"

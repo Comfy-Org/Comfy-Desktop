@@ -34,15 +34,15 @@ const page = await ctx.newPage()
 page.on('pageerror', (e) => console.log('pageerror', e.message))
 await page.addInitScript(() =>
   Object.entries({
-      'comfy.design.mar.inspectHintSeen': '1',
-      'comfy.design.mar.flowsHintSeen': '1',
-      'comfy.design.mar.homeTour': '{"id":"off"}'
-    }).forEach(([k, v]) => localStorage.setItem(k, v))
+    'comfy.design.mar.inspectHintSeen': '1',
+    'comfy.design.mar.flowsHintSeen': '1',
+    'comfy.design.mar.homeTour': '{"id":"off"}'
+  }).forEach(([k, v]) => localStorage.setItem(k, v))
 )
 await page.goto(`${base}/design-landing.html?view=overview&milestone=4.6&homeBox=ours`)
 await page.getByText("Let's create!").first().waitFor()
 await page.waitForFunction(() => window.__protoPick)
-for (const o of ['D · Split, graph grows', 'Agent box', 'New', 'Free', 'Prod layout', 'Row'])
+for (const o of ['Workflow builds beside chat', 'New', 'Free', 'Prod layout', 'Row'])
   await page.evaluate((label) => window.__protoPick(label), o)
 await page.keyboard.press('Escape')
 await page.mouse.click(700, 70)

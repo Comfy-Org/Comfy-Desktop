@@ -54,11 +54,11 @@ export type SplitExpand = 'manual' | 'auto'
 export const HANDOFF_ROUTES: { value: HandoffRoute; label: string }[] = [
   // Route A (hand off on send) removed from the menu, Alex 11-11; a saved
   // 'send' falls back to B (saved() only takes listed routes).
-  { value: 'result', label: 'B · Hand off on result' },
+  { value: 'result', label: 'Workflow on request' },
   // Alex 11-10: no graph beside the chat; ComfyUI promoted instead.
-  { value: 'promote', label: 'B2 · No preview, promote ComfyUI' },
+  { value: 'promote', label: 'Workflow in ComfyUI only' },
   // Route C (auto hand-off) removed from the menu, Alex 11-11.
-  { value: 'split', label: 'D · Split, graph grows' }
+  { value: 'split', label: 'Workflow builds beside chat' }
 ]
 
 /** Playground › Ask the agent opens: where the Home box's "Ask the agent"
@@ -264,13 +264,6 @@ watch(
 /** Prototype menu › Agent entry (Alex 11-11): where the way into the agent
  *  sits. Mar's milestone 11 top-bar button always; a sidebar row under Home
  *  (default) or after Learn. */
-export type AgentEntry = 'top' | 'row' | 'rowLow'
-export const AGENT_ENTRIES: { value: AgentEntry; label: string }[] = [
-  { value: 'top', label: 'Top bar' },
-  { value: 'row', label: 'Sidebar row' },
-  { value: 'rowLow', label: 'Sidebar, below Learn' }
-]
-export const agentEntry = reactive({ at: 'row' as AgentEntry })
 
 /** Prototype menu › Agent panel (Alex 11-11): ComfyUI's Agent panel as
  *  today's prod lays it out (docked right, default), or Mar's floating box. */
@@ -1917,7 +1910,7 @@ function appDraft(): HomeAppDraft {
     changes
   }
 }
-// ── B2 · No preview, promote ComfyUI (Alex 11-10) ──
+// ── Workflow in ComfyUI only (Alex 11-10) ──
 
 export const promoting = computed(() => homeAgent.route === 'promote')
 

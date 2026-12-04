@@ -16,10 +16,10 @@ const tag = process.env.TAG ?? 'after'
 mkdirSync(out, { recursive: true })
 
 const ROUTES = [
-  ['B', ['B · Hand off on result']],
-  ['D', ['D · Split, graph grows', 'Manual']],
+  ['B', ['Workflow on request']],
+  ['D', ['Workflow builds beside chat', 'Manual']],
   ['C', ['C · Auto hand-off']],
-  ['D-auto', ['D · Split, graph grows', 'Auto']]
+  ['D-auto', ['Workflow builds beside chat', 'Auto']]
 ]
 const only = process.env.ONLY?.split(',')
 const browser = await chromium.launch(

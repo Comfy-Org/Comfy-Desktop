@@ -62,14 +62,14 @@ const page = await ctx.newPage()
 page.on('pageerror', (e) => console.log('pageerror', e.message))
 await page.addInitScript(() =>
   Object.entries({
-      'comfy.design.mar.inspectHintSeen': '1',
-      'comfy.design.mar.flowsHintSeen': '1',
-      'comfy.design.mar.homeTour': '{"id":"off"}'
-    }).forEach(([k, v]) => localStorage.setItem(k, v))
+    'comfy.design.mar.inspectHintSeen': '1',
+    'comfy.design.mar.flowsHintSeen': '1',
+    'comfy.design.mar.homeTour': '{"id":"off"}'
+  }).forEach(([k, v]) => localStorage.setItem(k, v))
 )
 await page.goto(`${base}/design-landing.html?view=overview&milestone=4.6&homeBox=ours`)
 await page.getByText("Let's create!").first().waitFor()
-await tune(page, ['B · Hand off on result', 'Agent box', 'New', 'Free', 'Prod layout', 'Row'])
+await tune(page, ['Workflow on request', 'New', 'Free', 'Prod layout', 'Row'])
 const box = page.locator('.mar-prompt textarea')
 await box.fill('Create an image of a tree')
 await box.press('Enter')
@@ -137,7 +137,7 @@ await ctx.close()
   )
   await p2.goto(`${base}/design-landing.html?view=overview&milestone=4.6&homeBox=ours`)
   await p2.getByText("Let's create!").first().waitFor()
-  await tune(p2, ['B · Hand off on result', 'Agent box', 'New', 'Free', 'Row'])
+  await tune(p2, ['Workflow on request', 'New', 'Free', 'Row'])
   const b2 = p2.locator('.mar-prompt textarea')
   await b2.fill('Build me a workflow that upscales images')
   await b2.press('Enter')

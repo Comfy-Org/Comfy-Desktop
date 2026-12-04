@@ -48,7 +48,7 @@ async function chat(route) {
   await page.goto(`${base}/design-landing.html?view=overview&milestone=4.6&homeBox=ours`)
   await page.getByText("Let's create!").first().waitFor()
   await page.waitForFunction(() => window.__protoPick)
-  for (const o of [route, 'Agent box', 'New', 'Using credits', 'Row'])
+  for (const o of [route, 'New', 'Using credits', 'Row'])
     await page.evaluate((label) => window.__protoPick(label), o)
   await page.keyboard.press('Escape')
   await page.mouse.click(700, 70)
@@ -160,7 +160,7 @@ async function build(page, route) {
 
 // B: full flow, the switcher, a reply after it's live, kept with New chat.
 {
-  const { ctx, page } = await chat('B · Hand off on result')
+  const { ctx, page } = await chat('Workflow on request')
   await build(page, 'b')
   const sw = () =>
     page
@@ -225,14 +225,14 @@ async function build(page, route) {
 
 // D: to publish.
 {
-  const { ctx, page } = await chat('D · Split, graph grows')
+  const { ctx, page } = await chat('Workflow builds beside chat')
   await build(page, 'd')
   await ctx.close()
 }
 
 // B2: no side panel, except for the app.
 {
-  const { ctx, page } = await chat('B2 · No preview, promote ComfyUI')
+  const { ctx, page } = await chat('Workflow in ComfyUI only')
   check('B2: no side panel before', (await page.locator('.ha-graph').count()) === 0)
   await build(page, 'b2')
   await page.locator('.ha-graph-head').getByRole('button', { name: 'Close workflow' }).click()
@@ -253,7 +253,7 @@ async function build(page, route) {
 
 // ComfyUI's Agent panel: Make an app goes to the full-screen chat.
 {
-  const { ctx, page } = await chat('B2 · No preview, promote ComfyUI')
+  const { ctx, page } = await chat('Workflow in ComfyUI only')
   await reply(page, 'Build a workflow that upscales these', /Here's the workflow, tested/)
   await page
     .getByRole('button', { name: /^Continue in ComfyUI/ })

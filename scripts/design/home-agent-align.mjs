@@ -42,7 +42,7 @@ async function chat(route) {
   await page.goto(`${base}/design-landing.html?view=overview&milestone=4.6&homeBox=ours`)
   await page.getByText("Let's create!").first().waitFor()
   await page.waitForFunction(() => window.__protoPick)
-  for (const o of [route, 'Agent box', 'New', 'Using credits', 'Row'])
+  for (const o of [route, 'New', 'Using credits', 'Row'])
     await page.evaluate((label) => window.__protoPick(label), o)
   await page.keyboard.press('Escape')
   await page.mouse.click(700, 70)
@@ -82,7 +82,7 @@ const lefts = (page, scope = '') =>
 
 // Full screen (B): image, then variants, then a workflow row.
 {
-  const { ctx, page } = await chat('B · Hand off on result')
+  const { ctx, page } = await chat('Workflow on request')
   const a = await lefts(page)
   check(`image: actions at the card's left edge (${a.actions} = ${a.card})`, a.actions === a.card)
   await shot(page, 'b-image')
@@ -115,7 +115,7 @@ const lefts = (page, scope = '') =>
 
 // B2: Open workflow in ComfyUI on the left too; then ComfyUI's panel.
 {
-  const { ctx, page } = await chat('B2 · No preview, promote ComfyUI')
+  const { ctx, page } = await chat('Workflow in ComfyUI only')
   await reply(page, 'make it warmer', /Here's the new version/)
   const a = await lefts(page)
   check(`B2: actions at the card's left edge (${a.actions} = ${a.card})`, a.actions === a.card)

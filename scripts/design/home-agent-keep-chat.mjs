@@ -63,7 +63,7 @@ const check = (what, ok) => console.log(`${ok ? 'OK  ' : 'FAIL'} ${what}`)
 
 // 1 · Route B: a tree with a variant → New chat → back from Recent.
 {
-  const { ctx, page } = await fresh(['B · Hand off on result', 'Agent box', 'New', 'Free'])
+  const { ctx, page } = await fresh(['Workflow on request', 'New', 'Free'])
   await homeSend(page, 'Create an image of a tree')
   await result(page)
   await page.getByRole('button', { name: /^Regenerate/ }).click()
@@ -81,7 +81,7 @@ const check = (what, ok) => console.log(`${ok ? 'OK  ' : 'FAIL'} ${what}`)
 // 2 · Route D, a workflow: kept, then swapped back; its panel, card and
 // Make an app still work.
 {
-  const { ctx, page } = await fresh(['D · Split, graph grows', 'Agent box', 'New', 'Free'])
+  const { ctx, page } = await fresh(['Workflow builds beside chat', 'New', 'Free'])
   await homeSend(page, 'Build me a workflow that upscales images')
   await result(page)
   await newChat(page)
@@ -107,33 +107,13 @@ const check = (what, ok) => console.log(`${ok ? 'OK  ' : 'FAIL'} ${what}`)
   await ctx.close()
 }
 
-// 3 · P2's Chat with the agent keeps the chat too.
-{
-  const { ctx, page } = await fresh([
-    'B · Hand off on result',
-    'P2 · Hybrid typeahead',
-    'New',
-    'Free'
-  ])
-  await homeSend(page, 'Create an image of a tree')
-  await result(page)
-  await page.getByRole('button', { name: 'Home', exact: true }).first().click()
-  await page.locator('.mar-prompt textarea').click()
-  await page.keyboard.press('ArrowDown')
-  await page.keyboard.press('Enter')
-  await page.getByText('What do you want to make?', { exact: true }).waitFor()
-  check('palette path keeps oak', (await recentRow(page, 'Oak at golden hour').count()) > 0)
-  await shot(page, 'palette-chat-keeps-oak')
-  await ctx.close()
-}
-
 // 4 · The reviewer's race (B and D): New chat ~1.5 s into a tree run, a
 // workflow in the new chat; the kept chat finishes as a tree, not a card.
 for (const [k, route] of [
-  ['B', 'B · Hand off on result'],
-  ['D', 'D · Split, graph grows']
+  ['B', 'Workflow on request'],
+  ['D', 'Workflow builds beside chat']
 ]) {
-  const { ctx, page } = await fresh([route, 'Agent box', 'New', 'Free'])
+  const { ctx, page } = await fresh([route, 'New', 'Free'])
   await homeSend(page, 'Create an image of a tree')
   await page.waitForTimeout(1500)
   await newChat(page)
@@ -154,10 +134,13 @@ for (const [k, route] of [
 
 // 5 · A prompt from Home keeps the open chat too (Alex: "Yes, keep it too").
 {
-  const { ctx, page } = await fresh(['B · Hand off on result', 'Agent box', 'New', 'Free'])
+  const { ctx, page } = await fresh(['Workflow on request', 'New', 'Free'])
   await homeSend(page, 'Create an image of a tree')
   await result(page)
-  await page.getByRole('button', { name: 'Home', exact: true }).first().click()
+  await page
+    .getByRole('button', { name: /^(Back to home|Home)$/ })
+    .first()
+    .click()
   await homeSend(page, 'Build me a workflow that upscales images')
   await result(page)
   check('Home send keeps oak', (await recentRow(page, 'Oak at golden hour').count()) > 0)

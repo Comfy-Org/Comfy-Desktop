@@ -20,7 +20,6 @@ import { AGENT_ENTRIES } from '../create/agentEntry'
 import {
   AGENT_BLOCKS,
   AGENT_CREDITS,
-  AGENT_ENTRIES as HOME_AGENT_ENTRIES,
   AGENT_PANELS,
   CREDITS_POPOVER,
   ASK_OPENS,
@@ -28,7 +27,6 @@ import {
   homeAgent,
   WORKFLOW_CARDS
 } from '../homeAgent/homeAgent'
-import { COMPOSERS } from '../homeAgent/palette'
 import { BUILD_PICKERS } from '../homeAgent/buildPicker'
 import { COMPOSER_POSITIONS } from '../create/composerPos'
 import { FULL_ASSETS } from '../graph/fullAssets'
@@ -145,8 +143,6 @@ const homeAgentOn = (): boolean => can.value.homeAgent
 const HOME_AGENT_ENTRIES_ROWS: TunerEntry[] = [
   { key: 'ha:askOpens', label: 'Ask the agent opens', options: ASK_OPENS },
   { key: 'ha:handoffRoute', label: 'Hand-off route', options: HANDOFF_ROUTES },
-  { key: 'ha:composer', label: 'Composer', options: COMPOSERS },
-  { key: 'ha:agentEntry', label: 'Agent entry', options: HOME_AGENT_ENTRIES },
   { key: 'ha:workflowCard', label: 'Workflow card', options: WORKFLOW_CARDS },
   { key: 'ha:agentPanel', label: 'Agent panel', options: AGENT_PANELS },
   { key: 'ha:agentState', label: 'Agent state', options: AGENT_BLOCKS },
@@ -156,8 +152,7 @@ const HOME_AGENT_ENTRIES_ROWS: TunerEntry[] = [
 ].map((e) => ({
   ...e,
   group: 'homeAgent' as const,
-  available:
-    e.key === 'ha:handoffRoute' ? () => homeAgentOn() && !homeAgent.m4Handoff : homeAgentOn
+  available: e.key === 'ha:handoffRoute' ? () => homeAgentOn() && !homeAgent.m4Handoff : homeAgentOn
 }))
 
 export const ENTRIES: TunerEntry[] = [

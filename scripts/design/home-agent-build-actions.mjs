@@ -18,9 +18,9 @@ const browser = await chromium.launch(
 )
 const BUILD = 'Build me a workflow that upscales images'
 const ALL = [
-  ['B', ['B · Hand off on result']],
+  ['B', ['Workflow on request']],
   ['C', ['C · Auto hand-off']],
-  ['D', ['D · Split, graph grows', 'Manual']]
+  ['D', ['Workflow builds beside chat', 'Manual']]
 ]
 const only = process.env.ONLY?.split(',')
 const ROUTES = only ? ALL.filter(([k]) => only.includes(k)) : ALL
@@ -40,8 +40,7 @@ for (const [key, opts] of ROUTES) {
   await page.goto(`${base}/design-landing.html?view=overview&milestone=4.6&homeBox=ours`)
   await page.getByText("Let's create!").first().waitFor()
   await page.waitForFunction(() => window.__protoPick)
-  for (const o of [...opts, 'Agent box', 'New'])
-    await page.evaluate((label) => window.__protoPick(label), o)
+  for (const o of [...opts, 'New']) await page.evaluate((label) => window.__protoPick(label), o)
   await page.keyboard.press('Escape')
   await page.mouse.click(700, 70)
   const box = page.locator('.mar-prompt textarea')

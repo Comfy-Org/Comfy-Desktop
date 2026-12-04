@@ -7,12 +7,10 @@ import { marUser, setUser } from './mar/userStates/userState'
 import {
   AGENT_BLOCKS,
   AGENT_CREDITS,
-  AGENT_ENTRIES,
   AGENT_PANELS,
   WORKFLOW_CARDS,
   workflowCard,
   agentPanel,
-  agentEntry,
   agentBlock,
   agentCredits,
   CREDITS_POPOVER,
@@ -21,7 +19,6 @@ import {
   homeAgent,
   type HandoffRoute
 } from './mar/homeAgent/homeAgent'
-import { COMPOSERS, palette, type Composer } from './mar/homeAgent/palette'
 import { BUILD_PICKERS, buildPicker, type BuildPickerAt } from './mar/homeAgent/buildPicker'
 
 /**
@@ -61,10 +58,6 @@ const handoffRoute = computed({
     homeAgent.route = v as HandoffRoute
   }
 })
-const composer = computed({
-  get: () => palette.composer as string,
-  set: (v) => (palette.composer = v as Composer)
-})
 // Free agent credits (Alex 11-11): each moment without sending prompts.
 const agentCreditsState = computed({
   get: () => agentCredits.value as string,
@@ -77,10 +70,6 @@ const creditsPopover = computed({
 const buildPickerAt = computed({
   get: () => buildPicker.at as string,
   set: (v) => (buildPicker.at = v as BuildPickerAt)
-})
-const agentEntryAt = computed({
-  get: () => agentEntry.at as string,
-  set: (v) => (agentEntry.at = v as typeof agentEntry.at)
 })
 const agentPanelLayout = computed({
   get: () => agentPanel.layout as string,
@@ -150,20 +139,6 @@ export const prototypeGroups = computed<PrototypeGroup[]>(() =>
       label: 'Hand-off route',
       model: handoffRoute,
       options: HANDOFF_ROUTES
-    },
-    // D · Expand (Manual / Auto) removed, Alex 11-11: Manual it is.
-    can.value.homeAgent && {
-      key: 'composer',
-      label: 'Composer',
-      model: composer,
-      options: COMPOSERS
-    },
-    // Alex 11-11: where the way into the agent sits.
-    can.value.homeAgent && {
-      key: 'agentEntry',
-      label: 'Agent entry',
-      model: agentEntryAt,
-      options: AGENT_ENTRIES
     },
     // Alex 11-11: a "build" chat's result, as a row or a card.
     can.value.homeAgent && {

@@ -74,27 +74,4 @@ async function fresh(opts = []) {
   await ctx.close()
 }
 
-// 2 · The palette's empty-focus list, P2 and P3; Enter on an empty box.
-for (const [p, opt] of [
-  ['P2', 'P2 · Hybrid typeahead'],
-  ['P3', 'P3 · Router decides']
-]) {
-  const { ctx, page } = await fresh([opt, 'New'])
-  await page.locator('.mar-prompt textarea').click()
-  await shot(page, `palette-${p}`)
-  // Nothing highlighted on an empty box: Enter does nothing.
-  const agentStart = () => page.getByText('What do you want to make?', { exact: true }).count()
-  await page.keyboard.press('Enter')
-  await page.waitForTimeout(600)
-  console.log(p, 'Enter on empty opens the agent:', (await agentStart()) > 0)
-  // ↓ reaches "Chat with the agent"; Enter opens the empty agent chat.
-  await page.keyboard.press('ArrowDown')
-  await shot(page, `palette-${p}-agent-row`, 200)
-  await page.keyboard.press('Enter')
-  await page.waitForTimeout(800)
-  console.log(p, '↓ Enter opens the agent:', (await agentStart()) > 0)
-  if (p === 'P2') await shot(page, 'palette-agent-chat')
-  await ctx.close()
-}
-
 await browser.close()

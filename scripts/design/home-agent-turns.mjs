@@ -68,18 +68,7 @@ async function reply(page, text) {
   await box.press('Enter')
 }
 const usage = (page) => page.locator('.ha-usage').first()
-const B = 'B · Hand off on result'
-
-// 1 · Home, P2's palette open: "Free" stays in the box; Ask agent · free.
-{
-  const { ctx, page } = await fresh(['P2 · Hybrid typeahead', 'New', 'Free'])
-  const box = page.locator('.mar-prompt textarea')
-  await box.click()
-  await box.fill('Create an image of a tree')
-  check('palette Ask agent · free', (await page.getByText('on Cloud · free').count()) > 0)
-  await shot(page, 'home-p2-free')
-  await ctx.close()
-}
+const B = 'Workflow on request'
 
 // 2 · The ring low and almost used, and its popover; Using credits and its.
 for (const [k, state] of [
@@ -87,7 +76,7 @@ for (const [k, state] of [
   ['almost', 'Free, almost used'],
   ['using-credits', 'Using credits']
 ]) {
-  const { ctx, page } = await fresh(['Agent box', 'New', state])
+  const { ctx, page } = await fresh(['New', state])
   await usage(page).hover()
   await page.waitForTimeout(500)
   await shot(page, `home-${k}-popover`, 100)
@@ -99,7 +88,7 @@ for (const [k, state] of [
   ['signed-out', 'Signed out'],
   ['no-build', 'No build']
 ]) {
-  const { ctx, page } = await fresh(['Agent box', 'Returning', state])
+  const { ctx, page } = await fresh(['Returning', state])
   const line = await page.getByText(/Send anyway/).count()
   check(`${k}: nothing under the box`, line === 0)
   await shot(page, `home-${k}`)
@@ -114,7 +103,7 @@ for (const [k, state] of [
 // 4 · Almost used: the next run pauses partway; Continue finishes it on
 // credits (13,853 → 13,822); the chat composer then says Using credits.
 {
-  const { ctx, page } = await fresh([B, 'Agent box', 'New', 'Free, almost used'])
+  const { ctx, page } = await fresh([B, 'New', 'Free, almost used'])
   await homeSend(page, 'Create an image of a tree')
   await page.getByText('Your free agent credits are used up').waitFor({ timeout: 15000 })
   await shot(page, 'paused-mid-turn')
@@ -130,7 +119,7 @@ for (const [k, state] of [
 
 // 5 · Using credits, not yet OK'd: the card before the turn; Cancel.
 {
-  const { ctx, page } = await fresh([B, 'Agent box', 'New', 'Using credits'])
+  const { ctx, page } = await fresh([B, 'New', 'Using credits'])
   await homeSend(page, 'Create an image of a tree')
   await page.getByText('Your free agent credits are used up').waitFor()
   await shot(page, 'before-turn-card')
@@ -142,7 +131,7 @@ for (const [k, state] of [
 // 6 · ComfyUI's panel (route A is gone: B › Show workflow › Open in
 // ComfyUI): almost used, a reply in the panel pauses there.
 {
-  const { ctx, page } = await fresh([B, 'Agent box', 'New', 'Free'])
+  const { ctx, page } = await fresh([B, 'New', 'Free'])
   await homeSend(page, 'Create an image of a tree')
   await done(page)
   await page.getByRole('button', { name: 'Show workflow' }).click()
@@ -173,7 +162,7 @@ for (const [k, state] of [
 // 7 · Out of credits and almost used: the pause asks for credits; Add
 // credits › dialog › lands › it finishes by itself.
 {
-  const { ctx, page } = await fresh([B, 'Agent box', 'New', 'Free, almost used', 'Out of credits'])
+  const { ctx, page } = await fresh([B, 'New', 'Free, almost used', 'Out of credits'])
   await homeSend(page, 'Create an image of a tree')
   await page.getByText("You're out of credits").waitFor({ timeout: 15000 })
   await shot(page, 'paused-out-of-credits')
@@ -193,21 +182,8 @@ for (const [k, state] of [
   await ctx.close()
 }
 
-// 8 · P3, Using credits: Ask agent · uses credits. New chat: Free in its box.
 {
-  const { ctx, page } = await fresh(['P3 · Router decides', 'New', 'Using credits'])
-  const box = page.locator('.mar-prompt textarea')
-  await box.click()
-  await box.fill('Build me a workflow that upscales images')
-  check(
-    'P3 Ask agent · uses credits',
-    (await page.getByText('on Cloud · uses credits').count()) > 0
-  )
-  await shot(page, 'p3-uses-credits')
-  await ctx.close()
-}
-{
-  const { ctx, page } = await fresh([B, 'Agent box', 'New', 'Free'])
+  const { ctx, page } = await fresh([B, 'New', 'Free'])
   await homeSend(page, 'Create an image of a tree')
   await done(page)
   await page.getByRole('button', { name: 'New chat' }).first().click()
@@ -219,7 +195,7 @@ for (const [k, state] of [
 // 9 · Reviewer: No build › "Choose where" picks Comfy Cloud and resolves
 // the pick card; a reply at "almost" pauses before anything generates.
 {
-  const { ctx, page } = await fresh([B, 'Agent box', 'Returning', 'No build', 'Free'])
+  const { ctx, page } = await fresh([B, 'Returning', 'No build', 'Free'])
   await homeSend(page, 'Create an image of a tree')
   await page.getByText('Pick where to run it').first().waitFor()
   await page.getByRole('button', { name: 'Choose where' }).last().click()

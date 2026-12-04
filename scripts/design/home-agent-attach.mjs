@@ -47,7 +47,7 @@ async function chat(route, extra = []) {
   await page.goto(`${base}/design-landing.html?view=overview&milestone=4.6&homeBox=ours`)
   await page.getByText("Let's create!").first().waitFor()
   await page.waitForFunction(() => window.__protoPick)
-  for (const o of [route, 'Agent box', 'New', 'Using credits', 'Row', ...extra])
+  for (const o of [route, 'New', 'Using credits', 'Row', ...extra])
     await page.evaluate((label) => window.__protoPick(label), o)
   await page.keyboard.press('Escape')
   await page.mouse.click(700, 70)
@@ -87,7 +87,7 @@ async function dragFiles(page, selector, type) {
 const chips = (page) => page.locator('.mar-dock [data-ref]')
 
 {
-  const { ctx, page } = await chat('B · Hand off on result')
+  const { ctx, page } = await chat('Workflow on request')
   // 1 · From the computer.
   await dragFiles(page, '.mar-agent', 'dragover')
   await page.waitForTimeout(200)

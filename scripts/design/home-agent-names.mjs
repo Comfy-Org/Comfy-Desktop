@@ -42,7 +42,7 @@ async function chat(route) {
   await page.goto(`${base}/design-landing.html?view=overview&milestone=4.6&homeBox=ours`)
   await page.getByText("Let's create!").first().waitFor()
   await page.waitForFunction(() => window.__protoPick)
-  for (const o of [route, 'Agent box', 'New', 'Using credits', 'Row'])
+  for (const o of [route, 'New', 'Using credits', 'Row'])
     await page.evaluate((label) => window.__protoPick(label), o)
   await page.keyboard.press('Escape')
   await page.mouse.click(700, 70)
@@ -63,7 +63,7 @@ async function reply(page, text, wait) {
 }
 
 {
-  const { ctx, page } = await chat('B · Hand off on result')
+  const { ctx, page } = await chat('Workflow on request')
   // The same workflow twice in one chat.
   await reply(page, 'Build a workflow that upscales these', /Here's the workflow, tested/)
   await reply(page, 'Build a workflow that upscales these', /Here's the workflow, tested/)

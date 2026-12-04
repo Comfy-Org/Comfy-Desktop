@@ -24,10 +24,10 @@ const browser = await chromium.launch(
 // [key, tune options]. D's Expand: Manual (default) stays in the split and
 // runs there; Auto zooms into ComfyUI once wired. ONLY=D,D-auto picks some.
 const ALL_ROUTES = [
-  ['B', ['B · Hand off on result']],
+  ['B', ['Workflow on request']],
   ['C', ['C · Auto hand-off']],
-  ['D', ['D · Split, graph grows', 'Manual']],
-  ['D-auto', ['D · Split, graph grows', 'Auto']]
+  ['D', ['Workflow builds beside chat', 'Manual']],
+  ['D-auto', ['Workflow builds beside chat', 'Auto']]
 ]
 const only = process.env.ONLY?.split(',')
 const ROUTES = only ? ALL_ROUTES.filter(([k]) => only.includes(k)) : ALL_ROUTES
@@ -177,7 +177,7 @@ for (const [key, label] of ROUTES) {
 if (!only || only.includes('assets')) {
   const { ctx, page } = await fresh()
   const shot = shooter('assets-new')
-  await tune(page, 'B · Hand off on result', 'New')
+  await tune(page, 'Workflow on request', 'New')
   await send(page)
   // The card appears during the run, MarItem's own chip on it.
   await page
@@ -233,7 +233,7 @@ for (const [key, label] of ROUTES) {
 if (!only || only.includes('D-auto')) {
   const { ctx, page } = await fresh()
   const shot = shooter('D-expand-early')
-  await tune(page, 'D · Split, graph grows', 'Auto')
+  await tune(page, 'Workflow builds beside chat', 'Auto')
   await send(page)
   await page.waitForTimeout(2000)
   await page.locator('.ha-graph-expand').click()

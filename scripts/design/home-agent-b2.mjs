@@ -17,7 +17,7 @@ mkdirSync(out, { recursive: true })
 const browser = await chromium.launch(
   process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {}
 )
-const B2 = 'B2 · No preview, promote ComfyUI'
+const B2 = 'Workflow in ComfyUI only'
 let n = 0
 async function shot(page, name, settle = 400) {
   await page.waitForTimeout(settle)
@@ -40,7 +40,7 @@ async function fresh(opts) {
   )
   await page.goto(`${base}/design-landing.html?view=overview&milestone=4.6&homeBox=ours`)
   await page.getByText("Let's create!").first().waitFor()
-  await tune(page, [B2, 'Agent box', ...opts])
+  await tune(page, [B2, ...opts])
   return { ctx, page }
 }
 async function tune(page, opts) {

@@ -32,15 +32,15 @@ const page = await ctx.newPage()
 page.on('pageerror', (e) => console.log('pageerror', e.message))
 await page.addInitScript(() =>
   Object.entries({
-      'comfy.design.mar.inspectHintSeen': '1',
-      'comfy.design.mar.flowsHintSeen': '1',
-      'comfy.design.mar.homeTour': '{"id":"off"}'
-    }).forEach(([k, v]) => localStorage.setItem(k, v))
+    'comfy.design.mar.inspectHintSeen': '1',
+    'comfy.design.mar.flowsHintSeen': '1',
+    'comfy.design.mar.homeTour': '{"id":"off"}'
+  }).forEach(([k, v]) => localStorage.setItem(k, v))
 )
 await page.goto(`${base}/design-landing.html?view=overview&milestone=4.6&homeBox=ours`)
 await page.getByText("Let's create!").first().waitFor()
 await page.waitForFunction(() => window.__protoPick)
-for (const o of ['B · Hand off on result', 'Agent box', 'New', 'Free', 'Row'])
+for (const o of ['Workflow on request', 'New', 'Free', 'Row'])
   await page.evaluate((label) => window.__protoPick(label), o)
 await page.keyboard.press('Escape')
 await page.mouse.click(700, 70)
@@ -105,7 +105,7 @@ await shot(page, 'workflow-row-trimmed')
   await p2.goto(`${base}/design-landing.html?view=overview&milestone=4.6&homeBox=ours`)
   await p2.getByText("Let's create!").first().waitFor()
   await p2.waitForFunction(() => window.__protoPick)
-  for (const o of ['B · Hand off on result', 'Agent box', 'Returning', 'Ready', 'Free'])
+  for (const o of ['Workflow on request', 'Returning', 'Ready', 'Free'])
     await p2.evaluate((label) => window.__protoPick(label), o)
   await p2.keyboard.press('Escape')
   await p2.mouse.click(700, 70)
@@ -115,7 +115,10 @@ await shot(page, 'workflow-row-trimmed')
   await p2.getByText(/Here's your tree/).waitFor({ timeout: 30000 })
   const first = (await p2.locator('.mar-dock').textContent()) ?? ''
   const startedOn = /My Local 1/.test(first) ? 'My Local 1' : 'Comfy Cloud'
-  await p2.getByRole('button', { name: 'Home', exact: true }).first().click()
+  await p2
+    .getByRole('button', { name: /^(Back to home|Home)$/ })
+    .first()
+    .click()
   await p2.locator('.mar-prompt .mar-ro-trigger').first().click()
   await p2
     .getByRole('menuitem', { name: startedOn === 'My Local 1' ? /Comfy Cloud/ : /My Local 1/ })

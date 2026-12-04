@@ -47,7 +47,7 @@ async function chat(route, extra = []) {
   await page.goto(`${base}/design-landing.html?view=overview&milestone=4.6&homeBox=ours`)
   await page.getByText("Let's create!").first().waitFor()
   await page.waitForFunction(() => window.__protoPick)
-  for (const o of [route, 'Agent box', 'New', 'Using credits', 'Row', ...extra])
+  for (const o of [route, 'New', 'Using credits', 'Row', ...extra])
     await page.evaluate((label) => window.__protoPick(label), o)
   await page.keyboard.press('Escape')
   await page.mouse.click(700, 70)
@@ -72,7 +72,7 @@ const heads = async (page) =>
 
 // Full screen (B): the list, filtered, chips, the reply.
 {
-  const { ctx, page } = await chat('B · Hand off on result')
+  const { ctx, page } = await chat('Workflow on request')
   await reply(page, 'Create an image of a lighthouse at dusk', /Here's a new one/)
   await reply(page, 'Build a workflow that upscales these', /Here's the workflow, tested/)
   const box = page.locator('.mar-dock textarea')
@@ -180,7 +180,7 @@ const heads = async (page) =>
 
 // ComfyUI's panel, both layouts: a Nodes section.
 for (const layout of ['Mar', 'Prod layout']) {
-  const { ctx, page } = await chat('B2 · No preview, promote ComfyUI', [layout])
+  const { ctx, page } = await chat('Workflow in ComfyUI only', [layout])
   await page
     .getByRole('button', { name: /^Continue in ComfyUI/ })
     .first()

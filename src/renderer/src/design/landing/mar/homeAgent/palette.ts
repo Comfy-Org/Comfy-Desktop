@@ -1,4 +1,4 @@
-import { computed, nextTick, reactive, watch, type Component } from 'vue'
+import { computed, nextTick, reactive, type Component } from 'vue'
 import {
   BookOpen,
   Coins,
@@ -33,10 +33,8 @@ import {
   homeAgentFullScreen,
   newHomeAgentChat,
   quickRunResult,
-  saved,
   startHomeAgent,
   turnWord,
-  store,
   type HomeAgentResult
 } from './homeAgent'
 
@@ -54,15 +52,10 @@ import {
  * it costs or waits; Tab (or the row's chip) changes that row's build.
  */
 export type Composer = 'm4' | 'agent' | 'hybrid' | 'router'
-export const COMPOSERS: { value: Composer; label: string }[] = [
-  { value: 'm4', label: 'M4 search box' },
-  { value: 'agent', label: 'Agent box' },
-  { value: 'hybrid', label: 'P2 · Hybrid typeahead' },
-  { value: 'router', label: 'P3 · Router decides' }
-]
-const KEY = 'design.homeAgent.composer.v2'
 
-/** `?homeBox=ours` opens on our Agent box and hand-off (the design scripts). */
+/** Home's box is Mar's M4 search box (Alex 12-04: the only composer).
+ *  `?homeBox=ours` opens on our earlier Agent box and hand-off, for the
+ *  design scripts. */
 export const OUR_HOME_BOX = new URLSearchParams(location.search).get('homeBox') === 'ours'
 
 export interface QuickRun {
@@ -76,7 +69,7 @@ export interface QuickRun {
 }
 
 export const palette = reactive({
-  composer: OUR_HOME_BOX ? 'agent' : saved<Composer>(KEY, COMPOSERS, 'm4'),
+  composer: (OUR_HOME_BOX ? 'agent' : 'm4') as Composer,
   /** The Home box's text (Home v-models PromptBox to it). */
   text: '',
   open: false,
@@ -87,13 +80,6 @@ export const palette = reactive({
   /** P3: an app running the prompt, instead of Home. */
   run: null as QuickRun | null
 })
-watch(
-  () => palette.composer,
-  (v) => {
-    store(KEY, v)
-    palette.run = null
-  }
-)
 export const paletteOn = computed(
   () => can.value.homeAgent && palette.composer !== 'agent' && palette.composer !== 'm4'
 )

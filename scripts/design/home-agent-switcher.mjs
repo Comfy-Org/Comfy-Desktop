@@ -42,7 +42,7 @@ async function chat(route) {
   await page.goto(`${base}/design-landing.html?view=overview&milestone=4.6&homeBox=ours`)
   await page.getByText("Let's create!").first().waitFor()
   await page.waitForFunction(() => window.__protoPick)
-  for (const o of [route, 'Agent box', 'New', 'Using credits', 'Row'])
+  for (const o of [route, 'New', 'Using credits', 'Row'])
     await page.evaluate((label) => window.__protoPick(label), o)
   await page.keyboard.press('Escape')
   await page.mouse.click(700, 70)
@@ -66,7 +66,7 @@ const workflowsBtn = (page) => page.getByRole('button', { name: /^Workflows · \
 // B: three workflows (a "build", a new subject); "make it warmer" updates
 // in place.
 {
-  const { ctx, page } = await chat('B · Hand off on result')
+  const { ctx, page } = await chat('Workflow on request')
   // Driver 11-12: "for this" is the workflow that made the picture: shown,
   // no new entry, no new count.
   await reply(page, 'Build me a workflow for this', /This is the workflow that made it/)
@@ -183,7 +183,7 @@ const workflowsBtn = (page) => page.getByRole('button', { name: /^Workflows · \
 
 // D: two workflows, the side panel's switcher.
 {
-  const { ctx, page } = await chat('D · Split, graph grows')
+  const { ctx, page } = await chat('Workflow builds beside chat')
   await reply(page, 'Create an image of a lighthouse at dusk', /Here's a new one/)
   check(
     'D: "Workflows · 2"',
@@ -200,7 +200,7 @@ const workflowsBtn = (page) => page.getByRole('button', { name: /^Workflows · \
 
 // B2: no side panel; the header's list continues in ComfyUI.
 {
-  const { ctx, page } = await chat('B2 · No preview, promote ComfyUI')
+  const { ctx, page } = await chat('Workflow in ComfyUI only')
   await reply(
     page,
     'Build a workflow from this',
