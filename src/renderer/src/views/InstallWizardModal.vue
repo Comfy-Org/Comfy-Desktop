@@ -601,7 +601,7 @@ async function open(opts: OpenOpts = {}): Promise<void> {
     await authStore.fetchStatus().catch(() => authStore.status)
     if (!authStore.isSignedIn) {
       workspaceId.value = PERSONAL_WORKSPACE_ID
-    } else {
+    } else if (!managedBuildsStore.enabled || requestedBuildId) {
       workspaceInstallMode.value = 'managed'
     }
     if (

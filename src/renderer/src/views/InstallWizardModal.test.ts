@@ -8,6 +8,7 @@ import PathDiskInfo from '../components/PathDiskInfo.vue'
 import { useModal } from '../composables/useModal'
 import { useAuthStore } from '../stores/authStore'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
+import { useManagedBuildsStore } from '../stores/managedBuildsStore'
 import type { SavedSetup } from '../lib/setupPlan'
 
 function mountModal(
@@ -1009,6 +1010,41 @@ describe('InstallWizardModal workspace Builds', () => {
     await showChangeSetup(wrapper)
     return wrapper
   }
+
+  async function openWithManagedBuilds(requestedBuildId?: string) {
+    ;(window.api.getSources as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: 'standalone', label: 'Standalone', fields: [] }
+    ])
+    signInToWorkspace([
+      { id: 'first', name: 'First Build', state: 'installable' },
+      { id: 'second', name: 'Second Build', state: 'installable' }
+    ])
+    const wrapper = mountModal()
+    await flushPromises()
+    const managedBuilds = useManagedBuildsStore()
+    managedBuilds.enabled = true
+    if (requestedBuildId) managedBuilds.requestInstall(requestedBuildId)
+    await (
+      wrapper.vm as unknown as { open: (opts: { workspaceId: string }) => Promise<void> }
+    ).open({ workspaceId: 'w1' })
+    await flushPromises()
+    await showChangeSetup(wrapper)
+    return wrapper
+  }
+
+  it('starts a plain ComfyUI install in a team workspace while managed builds are on', async () => {
+    const wrapper = await openWithManagedBuilds()
+
+    expect(sourceChecked(wrapper, 'workspace-install-source-managed')).toBe('false')
+    expect(sourceChecked(wrapper, 'install-source-standalone')).toBe('true')
+  })
+
+  it('picks the build whose Install was clicked while managed builds are on', async () => {
+    const wrapper = await openWithManagedBuilds('second')
+
+    expect(sourceChecked(wrapper, 'workspace-install-source-managed')).toBe('true')
+    expect(workspaceBuildSelect(wrapper).props('modelValue')).toBe('second')
+  })
 
   it('shows compatible Builds even when their releases are already installed', async () => {
     ;(window.api.getSources as ReturnType<typeof vi.fn>).mockResolvedValue([
