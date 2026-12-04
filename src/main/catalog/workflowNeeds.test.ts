@@ -138,7 +138,7 @@ describe('what a catalog workflow needs', () => {
     })
   })
 
-  it('lists the files the Load nodes read from the input folder, with their sizes and what each build is missing', async () => {
+  it('lists the files the Load nodes read from the input folder, with their sizes, a link to show them and what each build is missing', async () => {
     const material = {
       nodes: [
         { id: 1, type: 'LoadImage', mode: 0, widgets_values: ['leather_sofa.png', 'image'] },
@@ -168,8 +168,8 @@ describe('what a catalog workflow needs', () => {
     const needs = await catalogWorkflowNeeds('ltx')
 
     expect(needs?.inputs).toEqual([
-      { filename: 'leather_sofa.png', mediaType: 'image', sizeBytes: 812345 },
-      { filename: 'texture_fur.png', mediaType: 'image', sizeBytes: null }
+      { filename: 'leather_sofa.png', mediaType: 'image', sizeBytes: 812345, previewUrl: SOFA },
+      { filename: 'texture_fur.png', mediaType: 'image', sizeBytes: null, previewUrl: FUR }
     ])
     expect(needs?.missingInputsByBuild).toEqual({ lab: [], sandbox: ['texture_fur.png'] })
     expect(

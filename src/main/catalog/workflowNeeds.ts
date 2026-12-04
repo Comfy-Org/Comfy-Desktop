@@ -177,10 +177,11 @@ async function describeModels(models: TemplateModelDownload[]): Promise<CatalogW
 
 async function describeInputs(inputs: TemplateInputAsset[]): Promise<CatalogWorkflowInput[]> {
   return Promise.all(
-    inputs.map(async ({ filename, mediaType, url }, index) => ({
+    inputs.map(async ({ filename, mediaType, url, previewUrl }, index) => ({
       filename,
       mediaType,
-      sizeBytes: index < MAX_SIZE_LOOKUPS ? await sizeOf(url) : null
+      sizeBytes: index < MAX_SIZE_LOOKUPS ? await sizeOf(url) : null,
+      previewUrl
     }))
   )
 }

@@ -374,10 +374,10 @@
         "inputs": "Inputs"
       },
       "input": {
-        "image": "Image | {count} images",
-        "video": "Video | {count} videos",
-        "audio": "Audio | {count} audio files",
-        "3d": "3D model | {count} 3D models"
+        "image": "Image",
+        "video": "Video",
+        "audio": "Audio",
+        "3d": "3D model"
       },
       "state": {
         "installed": "Downloaded",

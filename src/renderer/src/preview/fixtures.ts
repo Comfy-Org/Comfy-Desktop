@@ -969,7 +969,7 @@ export const WORKFLOW_NEEDS: CatalogWorkflowNeeds = {
       }),
       previewNode(2, 'LoadImage', [0, 200], {
         outputs: [['IMAGE', 'IMAGE']],
-        widgets: [['image', 'portrait.png']]
+        widgets: [['image', 'egyptian_queen.png']]
       }),
       previewNode(3, 'CLIPTextEncode', [300, 0], {
         inputs: [['clip', 'CLIP']],
@@ -1047,7 +1047,15 @@ export const WORKFLOW_NEEDS: CatalogWorkflowNeeds = {
       sizeBytes: 9_447_702_218
     }
   ],
-  inputs: [{ filename: 'portrait.png', mediaType: 'image', sizeBytes: 1_482_306 }],
+  inputs: [
+    {
+      filename: 'egyptian_queen.png',
+      mediaType: 'image',
+      sizeBytes: 1_482_306,
+      previewUrl:
+        'https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main/input/egyptian_queen.png'
+    }
+  ],
   inputs3d: 0,
   missingByBuild: {
     'inst-comfyui': [],
@@ -1058,6 +1066,6 @@ export const WORKFLOW_NEEDS: CatalogWorkflowNeeds = {
   },
   missingInputsByBuild: {
     'inst-comfyui': [],
-    'inst-video-experiments': ['portrait.png']
+    'inst-video-experiments': ['egyptian_queen.png']
   }
 }

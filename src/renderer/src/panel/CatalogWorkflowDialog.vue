@@ -25,7 +25,6 @@ import {
 } from '@lucide/vue'
 import Badge from '@comfyorg/design-system/badge/Badge'
 import Button from '@comfyorg/design-system/button/Button'
-import Tag from '@comfyorg/design-system/chip/Tag'
 import Menu from '@comfyorg/design-system/menu/Menu'
 import Spinner from '@comfyorg/design-system/spinner/Spinner'
 import MenuItem from '@comfyorg/design-system/menu/MenuItem'
@@ -44,6 +43,7 @@ import { useSessionStore } from '../stores/sessionStore'
 import type {
   CatalogWorkflow,
   CatalogWorkflowFile,
+  CatalogWorkflowInput,
   CatalogWorkflowModel,
   CatalogWorkflowNeeds,
   Installation
@@ -194,14 +194,54 @@ const inputCounts = computed<Record<(typeof INPUT_KINDS)[number]['mediaType'], n
 const inputCount = computed(() =>
   Object.values(inputCounts.value).reduce((total, count) => total + count, 0)
 )
-const inputChips = computed(() =>
+const MAX_PREVIEW_BYTES = 4 * 1024 * 1024
+const failedPreviews = ref<ReadonlySet<string>>(new Set())
+const previewResolutions = ref<Readonly<Record<string, string>>>({})
+const inputTiles = computed(() =>
   INPUT_KINDS.flatMap(({ mediaType, icon }) => {
-    const count = inputCounts.value[mediaType]
-    return count > 0
-      ? [{ mediaType, icon, label: t(`workflowLaunch.needs.input.${mediaType}`, count) }]
-      : []
+    const files = inputs.value.filter((input) => input.mediaType === mediaType)
+    return Array.from({ length: inputCounts.value[mediaType] }, (_, index) => {
+      const file = files[index] ?? null
+      return {
+        key: file?.filename ?? `${mediaType}-${index}`,
+        mediaType,
+        icon,
+        label: t(`workflowLaunch.needs.input.${mediaType}`),
+        filename: file?.filename ?? null,
+        loading: mediaType === 'image' && needsLoading.value,
+        previewUrl: file ? previewUrlOf(file) : null,
+        details: file ? inputDetails(file) : undefined
+      }
+    })
   })
 )
+
+function previewUrlOf(file: CatalogWorkflowInput): string | null {
+  const small = file.sizeBytes !== null && file.sizeBytes <= MAX_PREVIEW_BYTES
+  return file.mediaType === 'image' && small && !failedPreviews.value.has(file.filename)
+    ? file.previewUrl
+    : null
+}
+
+function inputDetails(file: CatalogWorkflowInput): string {
+  const size = file.sizeBytes === null ? null : formatBytes(file.sizeBytes)
+  return [file.filename, previewResolutions.value[file.filename], size]
+    .filter((part) => !!part)
+    .join(' · ')
+}
+
+function rememberResolution(filename: string | null, event: Event): void {
+  const image = event.currentTarget
+  if (!filename || !(image instanceof HTMLImageElement)) return
+  previewResolutions.value = {
+    ...previewResolutions.value,
+    [filename]: `${image.naturalWidth} × ${image.naturalHeight}`
+  }
+}
+
+function dropPreview(filename: string | null): void {
+  if (filename) failedPreviews.value = new Set([...failedPreviews.value, filename])
+}
 const shown = computed(() => selected.value ?? choices.value[0] ?? null)
 const missingBytes = computed(() =>
   selected.value ? knownBytes(missingFiles(selected.value)) : null
@@ -1090,7 +1130,7 @@ onMounted(loadBuildDetails)
             </ul>
           </section>
 
-          <section v-if="inputChips.length > 0" class="px-5 py-3" data-testid="workflow-inputs">
+          <section v-if="inputTiles.length > 0" class="px-5 py-3" data-testid="workflow-inputs">
             <div class="flex h-5 items-center gap-2">
               <h3 :class="CAPTION">{{ t('workflowLaunch.needs.title.inputs') }}</h3>
               <Badge variant="badge" severity="secondary" class="tabular-nums">
@@ -1106,12 +1146,34 @@ onMounted(loadBuildDetails)
               </span>
             </div>
             <ul class="m-0 mt-2.5 flex list-none flex-wrap gap-2 p-0">
-              <li v-for="chip in inputChips" :key="chip.mediaType" class="flex">
-                <Tag :label="chip.label" :data-testid="`workflow-input-${chip.mediaType}`">
-                  <template #icon>
-                    <component :is="chip.icon" :size="14" aria-hidden="true" />
-                  </template>
-                </Tag>
+              <li v-for="tile in inputTiles" :key="tile.key" class="flex">
+                <Tooltip :text="tile.details" align="start" :delay-ms="0">
+                  <span
+                    class="grid size-18 overflow-hidden rounded-lg bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    :tabindex="tile.details ? 0 : undefined"
+                    :data-testid="`workflow-input-${tile.mediaType}`"
+                  >
+                    <Skeleton v-if="tile.loading" class="size-full rounded-lg" />
+                    <img
+                      v-else-if="tile.previewUrl"
+                      :src="tile.previewUrl"
+                      :alt="tile.filename ?? tile.label"
+                      loading="lazy"
+                      decoding="async"
+                      class="size-full object-cover"
+                      data-testid="workflow-input-preview"
+                      @load="rememberResolution(tile.filename, $event)"
+                      @error="dropPreview(tile.filename)"
+                    />
+                    <span
+                      v-else
+                      class="flex flex-col items-center justify-center gap-1 text-xs text-muted-foreground"
+                    >
+                      <component :is="tile.icon" :size="18" aria-hidden="true" />
+                      {{ tile.label }}
+                    </span>
+                  </span>
+                </Tooltip>
               </li>
             </ul>
           </section>
