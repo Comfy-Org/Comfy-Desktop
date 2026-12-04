@@ -37,7 +37,7 @@ let settings: {
   resolveBetaFeaturesEnabled: () => boolean
   readSettled: (signal?: AbortSignal) => Promise<Record<string, unknown> | null>
   peekBetaFeaturesEnabled: () => boolean
-  isAgentEnabled: () => boolean
+  peekAgentEnabled: () => boolean
   startPage: () => string
   telemetryConsent: () => boolean | undefined
   getTrackedSettingsTelemetryProperties: (
@@ -769,27 +769,35 @@ describe('locked settings.json served from .bak (issue #1367)', () => {
   })
 })
 
-describe('isAgentEnabled', () => {
+describe('peekAgentEnabled', () => {
   afterEach(() => {
     vi.restoreAllMocks()
   })
 
   it('is on until the user turns it off', () => {
-    expect(settings.isAgentEnabled()).toBe(true)
+    expect(settings.peekAgentEnabled()).toBe(true)
     settings.set('agentEnabled', false)
-    expect(settings.isAgentEnabled()).toBe(false)
+    expect(settings.peekAgentEnabled()).toBe(false)
   })
 
-  it('stays off while settings.json is unreadable, whatever the backup holds', () => {
+  it('reads a backup in place of a missing settings.json without restoring it', () => {
     fs.mkdirSync(path.dirname(settingsPath), { recursive: true })
-    fs.writeFileSync(settingsPath, JSON.stringify({ agentEnabled: false }))
+    fs.writeFileSync(settingsPath + '.bak', JSON.stringify({ agentEnabled: false }))
+
+    expect(settings.peekAgentEnabled()).toBe(false)
+    expect(fs.existsSync(settingsPath)).toBe(false)
+  })
+
+  it('answers off only when neither settings.json nor its backup can be read', () => {
+    fs.mkdirSync(path.dirname(settingsPath), { recursive: true })
+    fs.writeFileSync(settingsPath, JSON.stringify({}))
     fs.writeFileSync(settingsPath + '.bak', JSON.stringify({}))
     failReads(settingsPath)
-    expect(settings.isAgentEnabled(), 'primary unreadable, backup readable').toBe(false)
+    expect(settings.peekAgentEnabled(), 'the backup says nothing, so on').toBe(true)
 
     vi.restoreAllMocks()
     failReads(settingsPath, settingsPath + '.bak')
-    expect(settings.isAgentEnabled(), 'both unreadable').toBe(false)
+    expect(settings.peekAgentEnabled(), 'nothing readable').toBe(false)
   })
 })
 

@@ -563,15 +563,10 @@ export function resolveBetaFeaturesEnabled(): boolean {
   return enabled
 }
 
-export function isAgentEnabled(): boolean {
-  const { settings, unreadable } = loadOutcome()
-  return !unreadable && settings.agentEnabled !== false
-}
-
-export function peekBetaFeaturesEnabled(): boolean {
+function peekStoredSettings(): { stored: Partial<Settings>; primaryUnreadable: boolean } | null {
   maybeSeedFromEnv()
   const read = readFileSafe(dataPath, { restore: false })
-  if (read.kind === 'unreadable') return false
+  if (read.kind === 'unreadable') return null
   let stored: Partial<Settings> = {}
   if (read.kind === 'data') {
     try {
@@ -579,7 +574,17 @@ export function peekBetaFeaturesEnabled(): boolean {
       if (obj && typeof obj === 'object' && !Array.isArray(obj)) stored = obj as Partial<Settings>
     } catch {}
   }
-  return betaFeaturesEnabledIn(stored, read.kind === 'data' && read.primaryUnreadable === true)
+  return { stored, primaryUnreadable: read.kind === 'data' && read.primaryUnreadable === true }
+}
+
+export function peekBetaFeaturesEnabled(): boolean {
+  const peek = peekStoredSettings()
+  return peek !== null && betaFeaturesEnabledIn(peek.stored, peek.primaryUnreadable)
+}
+
+export function peekAgentEnabled(): boolean {
+  const peek = peekStoredSettings()
+  return peek !== null && peek.stored.agentEnabled !== false
 }
 
 function betaFeaturesEnabledIn(settings: Partial<Settings>, unreadable: boolean): boolean {

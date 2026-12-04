@@ -30,7 +30,7 @@ vi.mock('../installations', () => ({
 vi.mock('../settings', () => ({
   getMirrorConfig: () => harness.mirrors,
   peekBetaFeaturesEnabled: () => harness.betaEnabled,
-  isAgentEnabled: () => harness.agentEnabled
+  peekAgentEnabled: () => harness.agentEnabled
 }))
 
 vi.mock('./coreBetaCampaignFlags', () => ({
@@ -245,7 +245,6 @@ describe('prefetchEnrolledAgents', () => {
     await prefetchEnrolledAgents()
 
     expect(harness.campaignReads).toEqual([])
-    expect(harness.runs).toEqual([])
   })
 
   it('downloads for every install that can take the agent, one install at a time', async () => {

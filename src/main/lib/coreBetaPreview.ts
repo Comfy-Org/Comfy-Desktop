@@ -19,7 +19,7 @@ import { getCoreBetaCampaigns, readCampaignRecords } from './coreBetaCampaignFla
 import { getIdClass } from './deviceId'
 import { peekComfyArgsSchema } from './comfy-args'
 import { withoutPygit2Breaker } from './git'
-import { isAgentEnabled, peekBetaFeaturesEnabled } from '../settings'
+import { peekAgentEnabled, peekBetaFeaturesEnabled } from '../settings'
 import type { CoreCheckout } from './version'
 import type { InstallationRecord } from '../installations'
 import type { LaunchCommand } from '../types/sources'
@@ -95,7 +95,7 @@ export async function previewCoreBetaArgs(
   const split = splitLaunchCommand(launchCmd)
   if (!split) return []
   if (!peekBetaFeaturesEnabled()) return []
-  const userArgs = plannedUserArgs(split.userArgs, isAgentEnabled())
+  const userArgs = plannedUserArgs(split.userArgs, peekAgentEnabled())
   const [grants, campaigns] = await Promise.all([
     getCoreBetaGrantsAsync(),
     getCoreBetaCampaigns({ betaEnabled: true })

@@ -1329,7 +1329,10 @@ async function runLaunch(
     return { ok: false, message: i18n.t('errors.noEnvFound') }
   }
   const launchCmd = launchCmdRaw
-  const storageSettings =
+  const storageSettings: Pick<
+    settings.Settings,
+    'modelsDirs' | 'inputDir' | 'outputDir' | 'agentEnabled'
+  > | null =
     !launchCmd.skipSharedPaths && launchCmd.args
       ? await settings.readSettled(abort.signal)
       : settings.defaults
@@ -1340,7 +1343,7 @@ async function runLaunch(
     const split = splitLaunchCommand(launchCmd)
     if (split) {
       const { prefixArgs, mainPyAbs, comfyuiDir } = split
-      const userArgs = plannedUserArgs(split.userArgs, settings.isAgentEnabled())
+      const userArgs = plannedUserArgs(split.userArgs, storageSettings.agentEnabled !== false)
       const revision = inst.comfyVersion?.commit ?? (inst.version as string | undefined)
       const checkout = resolveCoreCheckout(comfyuiDir)
       coreCommit = launchedCoreCommit(inst, checkout)

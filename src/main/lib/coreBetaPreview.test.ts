@@ -34,7 +34,7 @@ vi.mock('./coreBetaGrants', async (importOriginal) => ({
 }))
 vi.mock('../settings', () => ({
   peekBetaFeaturesEnabled: () => h.betaEnabled,
-  isAgentEnabled: () => h.agentEnabled
+  peekAgentEnabled: () => h.agentEnabled
 }))
 vi.mock('./comfy-args', async (importOriginal) => ({
   ...(await importOriginal<typeof ComfyArgsModule>()),

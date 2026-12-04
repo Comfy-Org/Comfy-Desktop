@@ -4349,6 +4349,17 @@ describe('agent requirements at launch', () => {
       }
     )
 
+    it('installs nothing for the agent when the switch is off', async () => {
+      serveCampaign({ 'comfy-agent': '0.2.3' })
+      switchAgent(false)
+
+      await launchAndPrint()
+
+      expect(spawnArgs).not.toContain('--enable-agent')
+      expect(installed).toEqual([])
+      expect(overrideEvents()).toEqual([])
+    })
+
     it('keeps an --enable-agent the user typed into the launch args, with the switch off', async () => {
       serveCampaign({ 'comfy-agent': '0.2.3' })
       switchAgent(false)
