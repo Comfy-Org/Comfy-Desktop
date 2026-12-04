@@ -2169,7 +2169,8 @@ onBeforeUnmount(() => {
   margin: 16px 20px 0;
 }
 .mad-body.is-titled .mad-sec + .mad-sec {
-  padding-top: 12px;
+  margin-top: 24px;
+  padding-top: 16px;
   border-top: 1px solid color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
 }
 .mad-body.is-titled .mad-sec > .mad-label {

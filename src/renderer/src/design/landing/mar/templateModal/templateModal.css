@@ -2302,8 +2302,8 @@
   color: oklch(0.47 0.12 155);
 }
 .mar-tpl3-body.is-ruled .mar-tpl3-group {
-  margin-top: 16px;
-  padding-top: 12px;
+  margin-top: 24px;
+  padding-top: 16px;
   border-top: 1px solid color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
 }
 :root .proto-ui.proto-ui.proto-ui .mar-tpl-stage-step {
