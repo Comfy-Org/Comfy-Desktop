@@ -61,7 +61,11 @@ vi.mock('../lib/download', async (importOriginal) => ({
 }))
 
 import { _forgetEditorGraphsForTest } from './editorGraph'
-import { launchCatalogWorkflow } from './launchWorkflow'
+import {
+  cancelCatalogWorkflowFile,
+  downloadCatalogWorkflowFile,
+  launchCatalogWorkflow
+} from './launchWorkflow'
 import { _resetRunGatesForTest } from './runGate'
 import { _forgetModelSizesForTest } from './workflowNeeds'
 import { missingModelFiles, resolveDownloadContextById } from '../lib/modelDownloadPaths'
@@ -657,5 +661,123 @@ describe('launching workflows from the published catalog', () => {
 
     expect(mocks.transfer).not.toHaveBeenCalled()
     expect(mocks.open).not.toHaveBeenCalled()
+  })
+})
+
+describe('downloading one file a catalog workflow needs', () => {
+  const ONE_MODEL = { directory: MODEL.directory, filename: MODEL.filename }
+
+  it('downloads only the asked model into the build, answers once it is in place, and refreshes the lists', async () => {
+    transfersModels('completesLater')
+    expect(await buildIsMissing()).toEqual([MODEL.filename])
+
+    expect(
+      await downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
+    ).toEqual({ downloaded: true })
+
+    expect(await buildIsMissing()).toEqual([])
+    expect(mocks.transfer.mock.calls.map(([job]) => (job as TransferRequest).filename)).toEqual([
+      MODEL.filename
+    ])
+    expect(mocks.refresh).toHaveBeenCalledExactlyOnceWith('inst-local')
+    expect(mocks.open, 'downloading a file opens nothing').not.toHaveBeenCalled()
+    expect(hasActiveTemplateDownloads()).toBe(false)
+  })
+
+  it('stops a model download on cancel and answers that it was cancelled, not failed', async () => {
+    transfersModels('hangs')
+    const download = downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
+    await vi.waitFor(() => expect(mocks.transfer).toHaveBeenCalled())
+
+    cancelCatalogWorkflowFile('catalog-id', 'inst-local', ONE_MODEL)
+
+    expect(await download).toEqual({ downloaded: false, cancelled: true })
+    expect(hasActiveTemplateDownloads()).toBe(false)
+    expect(mocks.refresh).not.toHaveBeenCalled()
+  })
+
+  it('reports how far the model has come, with the build and file it belongs to', async () => {
+    transfersModels('hangs')
+    const progress = vi.fn()
+    void downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL, progress)
+
+    await vi.waitFor(() => expect(progress).toHaveBeenCalled())
+
+    expect(progress).toHaveBeenCalledExactlyOnceWith({
+      id: 'catalog-id',
+      build: 'inst-local',
+      ...ONE_MODEL,
+      percent: 25
+    })
+    cancelCatalogWorkflowFile('catalog-id', 'inst-local', ONE_MODEL)
+  })
+
+  it('starts nothing when the cancel comes before the download has started', async () => {
+    transfersModels('hangs')
+    const download = downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
+
+    cancelCatalogWorkflowFile('catalog-id', 'inst-local', ONE_MODEL)
+
+    expect(await download).toEqual({ downloaded: false, cancelled: true })
+    expect(mocks.transfer).not.toHaveBeenCalled()
+    expect(hasActiveTemplateDownloads()).toBe(false)
+  })
+
+  it('downloads nothing when the build already has the model', async () => {
+    await putModelInBuild()
+
+    expect(
+      await downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
+    ).toEqual({ downloaded: true })
+
+    expect(mocks.transfer).not.toHaveBeenCalled()
+  })
+
+  it('says the download failed when the model does not arrive', async () => {
+    transfersModels('failsAfterBytes')
+
+    expect(
+      await downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
+    ).toEqual({ downloaded: false, error: 'workflowLaunch.fileDownloadFailed' })
+
+    expect(await buildIsMissing()).toEqual([MODEL.filename])
+    expect(mocks.refresh).not.toHaveBeenCalled()
+  })
+
+  it('downloads nothing the workflow does not use, or for a bad build, workflow or file', async () => {
+    mocks.fetch.mockImplementation(async () => Response.json(WITH_INPUTS))
+    for (const [id, build, file] of [
+      ['catalog-id', 'inst-local', { directory: 'input', filename: SOFA }],
+      [
+        'catalog-id',
+        'inst-local',
+        { directory: 'diffusion_models', filename: 'z_image_bf16.safetensors' }
+      ],
+      ['catalog-id', '../build', ONE_MODEL],
+      ['other-id', 'inst-local', ONE_MODEL],
+      ['catalog-id', 'inst-local', { filename: MODEL.filename }],
+      ['catalog-id', 'inst-local', { directory: MODEL.directory, filename: '' }]
+    ] as const) {
+      expect(
+        await downloadCatalogWorkflowFile(id, build, 'personal', file),
+        JSON.stringify([id, build, file])
+      ).toEqual({ downloaded: false, error: 'workflowLaunch.unavailable' })
+    }
+    expect(mocks.transfer).not.toHaveBeenCalled()
+    expect(mocks.download).not.toHaveBeenCalled()
+  })
+
+  it('downloads nothing into a build from another workspace', async () => {
+    mocks.installation.mockResolvedValueOnce({
+      id: 'inst-local',
+      installPath: buildDir,
+      workspaceId: 'team-b'
+    })
+
+    expect(
+      await downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
+    ).toEqual({ downloaded: false, error: 'apps.local.openUnknownBuild' })
+
+    expect(mocks.transfer).not.toHaveBeenCalled()
   })
 })

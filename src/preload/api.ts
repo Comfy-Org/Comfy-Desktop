@@ -7,6 +7,7 @@ import type {
   AppPageStatus,
   AppRun,
   CatalogWorkflow,
+  CatalogWorkflowFileProgress,
   ElectronApi,
   HomeTourReplayState,
   ResolvedTheme,
@@ -144,6 +145,16 @@ export function buildElectronApi(): ElectronApi {
     catalogWorkflowNeeds: (id) => ipcRenderer.invoke('catalog:workflow-needs', id),
     launchCatalogWorkflow: (id, target, workspaceId, options) =>
       ipcRenderer.invoke('catalog:launch-workflow', id, target, workspaceId, options),
+    downloadCatalogWorkflowFile: (id, build, workspaceId, file) =>
+      ipcRenderer.invoke('catalog:download-workflow-file', id, build, workspaceId, file),
+    cancelCatalogWorkflowFile: (id, build, file) =>
+      ipcRenderer.invoke('catalog:cancel-workflow-file', id, build, file),
+    onCatalogWorkflowFileProgress: (callback) => {
+      const handler = (_event: IpcRendererEvent, progress: CatalogWorkflowFileProgress): void =>
+        callback(progress)
+      ipcRenderer.on('catalog:workflow-file-progress', handler)
+      return () => ipcRenderer.removeListener('catalog:workflow-file-progress', handler)
+    },
     listApps: () => ipcRenderer.invoke('apps:list'),
     listHiddenApps: () => ipcRenderer.invoke('apps:list-hidden'),
     openHiddenAppDraft: (appId) => ipcRenderer.invoke('apps:open-hidden-draft', appId),

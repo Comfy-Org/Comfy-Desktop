@@ -1,5 +1,8 @@
 import type { WebContents } from 'electron'
 import type {
+  CatalogWorkflowFile,
+  CatalogWorkflowFileDownload,
+  CatalogWorkflowFileProgress,
   CatalogWorkflowLaunch,
   CatalogWorkflowTarget
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
@@ -18,6 +21,7 @@ import {
   type TemplateDownloadSummary
 } from '../sources/standalone/templateDownloadCore'
 import {
+  cancelTemplateDownload,
   forgetTemplateDownload,
   startTemplateDownloadTask,
   subscribeTemplateDownload
@@ -30,7 +34,12 @@ import {
 import type { TemplateModelDownload } from '../sources/standalone/templateModels'
 import type { InstallationRecord } from '../installations'
 import { fetchEditorGraph } from './editorGraph'
-import { catalogWorkflowInputs, catalogWorkflowModels, knownDownloadBytes } from './workflowNeeds'
+import {
+  catalogWorkflowInputs,
+  catalogWorkflowModels,
+  knownDownloadBytes,
+  modelKey
+} from './workflowNeeds'
 import { endGateDownload, noteGateDownload } from './runGate'
 import { listedWorkflow } from './workflows'
 
@@ -73,10 +82,11 @@ async function refuseModelsInto(build: string, rules: CatalogBuildRules): Promis
   return local ? catalogBuildRefusal(local, rules) : t('apps.local.openUnknownBuild')
 }
 
-function failureOf(summary: TemplateDownloadSummary): string {
-  return summary.error === DISK_SPACE_ERROR
-    ? t('workflowLaunch.noDiskSpace')
-    : t('workflowLaunch.downloadFailed')
+function failureOf(
+  summary: TemplateDownloadSummary,
+  otherwise = t('workflowLaunch.downloadFailed')
+): string {
+  return summary.error === DISK_SPACE_ERROR ? t('workflowLaunch.noDiskSpace') : otherwise
 }
 
 type InputsPlaced = { failure: string } | { downloaded: boolean }
@@ -94,18 +104,31 @@ async function downloadInputs(
 
 async function startMissingModels(
   installation: InstallationRecord,
-  id: string,
-  build: string,
+  {
+    id,
+    build,
+    taskId = downloadTaskId(id, build),
+    signal,
+    onProgress = () => {}
+  }: {
+    id: string
+    build: string
+    taskId?: string
+    signal?: AbortSignal
+    onProgress?: (receivedBytes: number, totalBytes: number) => void
+  },
   graph: Record<string, unknown>,
-  models: TemplateModelDownload[]
+  models: TemplateModelDownload[],
+  onEnd: (downloaded: boolean, summary: TemplateDownloadSummary) => void = () => {}
 ): Promise<DownloadStart> {
   if (models.length === 0) return { started: true }
-  const taskId = downloadTaskId(id, build)
+  const totalBytes = await knownDownloadBytes(models)
+  if (signal?.aborted) return { failure: t('workflowLaunch.downloadFailed') }
   startTemplateDownloadTask(
     taskId,
     installation,
     id,
-    await knownDownloadBytes(models),
+    totalBytes,
     { sendOutput: () => {}, models, skipInputAssets: true },
     graph
   )
@@ -120,6 +143,7 @@ async function startMissingModels(
       }
       if (started && !isTerminal(summary.status)) {
         const { receivedBytes, totalBytes } = summary
+        onProgress(receivedBytes, totalBytes)
         updateRunGateIn(
           build,
           noteGateDownload(build, taskId, { files, receivedBytes, totalBytes })
@@ -131,7 +155,8 @@ async function startMissingModels(
         forgetTemplateDownload(taskId)
       })
       if (!started) resolveStart({ failure: failureOf(summary) })
-      void endModelDownload(build, taskId, summary.status === 'done')
+      const downloaded = summary.status === 'done'
+      void endModelDownload(build, taskId, downloaded).finally(() => onEnd(downloaded, summary))
     })
   })
 }
@@ -160,7 +185,7 @@ async function fetchMissingFiles(
   const placed = await downloadInputs(installation, inputs ?? wantedInputs)
   if ('failure' in placed) return placed
   if (!isCurrent()) return { failure: t('workflowLaunch.openFailed') }
-  const started = await startMissingModels(installation, id, build, graph, models)
+  const started = await startMissingModels(installation, { id, build }, graph, models)
   if ('failure' in started) return started
   return { inputsDownloaded: placed.downloaded }
 }
@@ -259,5 +284,141 @@ async function openListedWorkflow(
     return { opened: false, error: t('workflowLaunch.openFailed') }
   } catch {
     return { opened: false, error: t('workflowLaunch.openFailed') }
+  }
+}
+
+type FileDownload = CatalogWorkflowFileDownload
+
+const CANCELLED: FileDownload = { downloaded: false, cancelled: true }
+
+const fileCancels = new Map<string, AbortController>()
+
+function fileTaskId(id: string, build: string, model: CatalogWorkflowFile): string {
+  return `${downloadTaskId(id, build)}:${modelKey(model)}`
+}
+
+function readFile(value: unknown): CatalogWorkflowFile | null {
+  if (typeof value !== 'object' || value === null) return null
+  const { filename, directory } = value as Record<string, unknown>
+  return typeof filename === 'string' &&
+    filename.length > 0 &&
+    typeof directory === 'string' &&
+    directory.length > 0
+    ? { filename, directory }
+    : null
+}
+
+interface FileTask {
+  id: string
+  build: string
+  taskId: string
+  signal: AbortSignal
+  onPercent: (percent: number) => void
+}
+
+function downloadModel(
+  installation: InstallationRecord,
+  task: FileTask,
+  graph: Record<string, unknown>,
+  model: TemplateModelDownload
+): Promise<FileDownload> {
+  return new Promise((resolveDownload) => {
+    let settled = false
+    const finish = (result: FileDownload): void => {
+      if (settled) return
+      settled = true
+      resolveDownload(result)
+    }
+    const { id, build, taskId, signal } = task
+    signal.addEventListener('abort', () => {
+      cancelTemplateDownload(taskId)
+      void endModelDownload(build, taskId, false).finally(() => finish(CANCELLED))
+    })
+    let shownPercent = -1
+    const onProgress = (receivedBytes: number, totalBytes: number): void => {
+      if (totalBytes <= 0) return
+      const percent = Math.min(99, Math.floor((receivedBytes / totalBytes) * 100))
+      if (percent === shownPercent) return
+      shownPercent = percent
+      task.onPercent(percent)
+    }
+    void startMissingModels(
+      installation,
+      { id, build, taskId, signal, onProgress },
+      graph,
+      [model],
+      (downloaded, summary) =>
+        finish(
+          downloaded
+            ? { downloaded }
+            : { downloaded, error: failureOf(summary, t('workflowLaunch.fileDownloadFailed')) }
+        )
+    )
+  })
+}
+
+export function cancelCatalogWorkflowFile(id: unknown, build: unknown, rawFile: unknown): void {
+  const file = readFile(rawFile)
+  if (typeof id !== 'string' || !isBuildId(build) || !file) return
+  fileCancels.get(fileTaskId(id, build, file))?.abort()
+}
+
+async function downloadOneFile(
+  workflow: NonNullable<ReturnType<typeof listedWorkflow>>,
+  task: FileTask,
+  workspaceId: string,
+  file: CatalogWorkflowFile
+): Promise<FileDownload> {
+  const refusal = await refuseModelsInto(task.build, {
+    workspaceId,
+    minComfyUIVersion: workflow.card.minComfyUIVersion
+  })
+  if (task.signal.aborted) return CANCELLED
+  if (refusal) return { downloaded: false, error: refusal }
+  const graph = workflow.editorGraphUrl
+    ? await fetchEditorGraph(workflow.editorGraphUrl).catch(() => null)
+    : null
+  if (task.signal.aborted) return CANCELLED
+  if (!graph) return { downloaded: false, error: t('workflowLaunch.fileDownloadFailed') }
+  const installation = await installations.get(task.build)
+  if (task.signal.aborted) return CANCELLED
+  if (!installation) return { downloaded: false, error: t('workflowLaunch.fileDownloadFailed') }
+  const wanted = catalogWorkflowModels(graph).filter((model) => modelKey(model) === modelKey(file))
+  if (wanted.length === 0) return { downloaded: false, error: t('workflowLaunch.unavailable') }
+  const [missing] = await missingModelFiles(task.build, wanted)
+  if (task.signal.aborted) return CANCELLED
+  return missing ? downloadModel(installation, task, graph, missing) : { downloaded: true }
+}
+
+export async function downloadCatalogWorkflowFile(
+  id: unknown,
+  rawBuild: unknown,
+  rawWorkspaceId: unknown,
+  rawFile: unknown,
+  onProgress: (progress: CatalogWorkflowFileProgress) => void = () => {}
+): Promise<FileDownload> {
+  const workflow = typeof id === 'string' ? listedWorkflow(id) : undefined
+  const workspaceId = readWorkspaceId(rawWorkspaceId)
+  const file = readFile(rawFile)
+  if (!workflow?.card.canOpenLocal || !isBuildId(rawBuild) || !workspaceId || !file) {
+    return { downloaded: false, error: t('workflowLaunch.unavailable') }
+  }
+  const taskId = fileTaskId(workflow.card.id, rawBuild, file)
+  const controller = new AbortController()
+  fileCancels.set(taskId, controller)
+  const build = rawBuild
+  const task: FileTask = {
+    id: workflow.card.id,
+    build,
+    taskId,
+    signal: controller.signal,
+    onPercent: (percent) => onProgress({ id: workflow.card.id, build, ...file, percent })
+  }
+  try {
+    return await downloadOneFile(workflow, task, workspaceId, file)
+  } catch {
+    return { downloaded: false, error: t('workflowLaunch.fileDownloadFailed') }
+  } finally {
+    if (fileCancels.get(taskId) === controller) fileCancels.delete(taskId)
   }
 }
