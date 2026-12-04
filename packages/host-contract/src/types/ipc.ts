@@ -1,5 +1,6 @@
 /// <reference types="node" />
 import type { FirstUseMode } from '../shared/firstUseMode'
+import type { CustomNodeSearchResult } from '../shared/customNodeSearch'
 import type { GpuTier } from '../shared/gpuTier'
 import type { AppTags } from '../shared/appTags'
 import type { NewWindowDashboardPage } from '../shared/dashboardPages'
@@ -1340,6 +1341,7 @@ export interface ElectronApi {
     selections: Record<string, FieldOption>
   ): Promise<Record<string, unknown>>
   getDefaultInstallDir(): Promise<string>
+  searchCustomNodes?(query: string): Promise<CustomNodeSearchResult[]>
   detectGPU(): Promise<GPUInfo | null>
   validateHardware(): Promise<HardwareValidation>
   checkNvidiaDriver(): Promise<NvidiaDriverCheck | null>
