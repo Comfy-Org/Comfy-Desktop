@@ -1,8 +1,9 @@
+import sharedZh from '@locales/zh.json'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { nextTick } from 'vue'
-import zh from '@locales/zh.json'
-import { resetAppLocale, switchAppLocaleToChinese } from '../lib/switchAppLocale'
+import { setChromeTestLocale } from '../chromeTestLocale'
+import chromeZh from '../locales/zh.json'
 
 interface MockDownloadEntry {
   url: string
@@ -124,10 +125,10 @@ describe('comfyTitlePopup/DownloadsView', () => {
   })
 
   describe('status lines in the app language', () => {
-    afterEach(resetAppLocale)
+    afterEach(() => setChromeTestLocale('en'))
 
     it('writes the percent, the time left and the finished state in Chinese', async () => {
-      switchAppLocaleToChinese()
+      setChromeTestLocale('zh')
       const { default: DownloadsView } = await import('./DownloadsView.vue')
       const state: MockDownloadsState = {
         active: [
@@ -156,9 +157,9 @@ describe('comfyTitlePopup/DownloadsView', () => {
       await flushPromises()
 
       const subtitles = wrapper.findAll('.downloads-item-sub').map((sub) => sub.text())
-      expect(subtitles).toContain(`42% · ${zh.downloadsPopup.timeLeftUnderMinute}`)
-      expect(subtitles).toContain(zh.downloadsPopup.statusWaiting)
-      expect(subtitles).toContain(zh.downloadsPopup.statusDownloaded)
+      expect(subtitles).toContain(`42% · ${chromeZh.downloadsPopup.timeLeftUnderMinute}`)
+      expect(subtitles).toContain(chromeZh.downloadsPopup.statusWaiting)
+      expect(subtitles).toContain(chromeZh.downloadsPopup.statusDownloaded)
     })
   })
 
@@ -603,18 +604,18 @@ describe('comfyTitlePopup/DownloadsView', () => {
     })
 
     describe('in the app language', () => {
-      afterEach(resetAppLocale)
+      afterEach(() => setChromeTestLocale('en'))
 
       it('renames the reveal action in Chinese when the app switches to Chinese while open', async () => {
         const wrapper = await mountRows()
         const reveal = wrapper.get('.is-completed .downloads-item-reveal')
         expect(reveal.attributes('aria-label')).toBe('Show in Finder')
 
-        switchAppLocaleToChinese()
+        setChromeTestLocale('zh')
         await nextTick()
 
-        expect(reveal.attributes('aria-label')).toBe(zh.assets.showInFinder)
-        expect(reveal.attributes('title')).toBe(zh.assets.showInFinder)
+        expect(reveal.attributes('aria-label')).toBe(sharedZh.assets.showInFinder)
+        expect(reveal.attributes('title')).toBe(sharedZh.assets.showInFinder)
       })
     })
 

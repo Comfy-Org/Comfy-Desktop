@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { installPickerSettingsApiShim } from './pickerSettingsApiShim'
-import { useStopAction } from '../composables/useStopAction'
+import { useStopAction } from '@renderer/composables/useStopAction'
 
 vi.mock('vue-i18n', async (importOriginal) =>
-  (await import('../lib/vueI18nWithAppMessages')).vueI18nWithAppMessages(importOriginal)
+  (await import('@renderer/lib/vueI18nWithAppMessages')).vueI18nWithAppMessages(importOriginal)
 )
 
 afterEach(() => {
