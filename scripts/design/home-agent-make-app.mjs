@@ -160,7 +160,7 @@ async function build(page, route) {
 
 // B: full flow, the switcher, a reply after it's live, kept with New chat.
 {
-  const { ctx, page } = await chat('Workflow on request')
+  const { ctx, page } = await chat('Workflow beside chat, on click')
   await build(page, 'b')
   const sw = () =>
     page

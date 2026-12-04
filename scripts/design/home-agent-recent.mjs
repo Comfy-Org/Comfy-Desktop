@@ -40,7 +40,7 @@ await page.addInitScript(() =>
 await page.goto(`${base}/design-landing.html?view=overview&milestone=4.6&homeBox=ours`)
 await page.getByText("Let's create!").first().waitFor()
 await page.waitForFunction(() => window.__protoPick)
-for (const o of ['Workflow on request', 'New', 'Free'])
+for (const o of ['Workflow beside chat, on click', 'New', 'Free'])
   await page.evaluate((label) => window.__protoPick(label), o)
 await page.keyboard.press('Escape')
 await page.mouse.click(700, 70)

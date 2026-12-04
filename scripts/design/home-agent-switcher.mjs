@@ -66,7 +66,7 @@ const workflowsBtn = (page) => page.getByRole('button', { name: /^Workflows · \
 // B: three workflows (a "build", a new subject); "make it warmer" updates
 // in place.
 {
-  const { ctx, page } = await chat('Workflow on request')
+  const { ctx, page } = await chat('Workflow beside chat, on click')
   // Driver 11-12: "for this" is the workflow that made the picture: shown,
   // no new entry, no new count.
   await reply(page, 'Build me a workflow for this', /This is the workflow that made it/)

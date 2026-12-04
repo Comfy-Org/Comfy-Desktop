@@ -87,7 +87,7 @@ async function dragFiles(page, selector, type) {
 const chips = (page) => page.locator('.mar-dock [data-ref]')
 
 {
-  const { ctx, page } = await chat('Workflow on request')
+  const { ctx, page } = await chat('Workflow beside chat, on click')
   // 1 · From the computer.
   await dragFiles(page, '.mar-agent', 'dragover')
   await page.waitForTimeout(200)

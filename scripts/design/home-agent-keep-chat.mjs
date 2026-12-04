@@ -63,7 +63,7 @@ const check = (what, ok) => console.log(`${ok ? 'OK  ' : 'FAIL'} ${what}`)
 
 // 1 · Route B: a tree with a variant → New chat → back from Recent.
 {
-  const { ctx, page } = await fresh(['Workflow on request', 'New', 'Free'])
+  const { ctx, page } = await fresh(['Workflow beside chat, on click', 'New', 'Free'])
   await homeSend(page, 'Create an image of a tree')
   await result(page)
   await page.getByRole('button', { name: /^Regenerate/ }).click()
@@ -110,7 +110,7 @@ const check = (what, ok) => console.log(`${ok ? 'OK  ' : 'FAIL'} ${what}`)
 // 4 · The reviewer's race (B and D): New chat ~1.5 s into a tree run, a
 // workflow in the new chat; the kept chat finishes as a tree, not a card.
 for (const [k, route] of [
-  ['B', 'Workflow on request'],
+  ['B', 'Workflow beside chat, on click'],
   ['D', 'Workflow builds beside chat']
 ]) {
   const { ctx, page } = await fresh([route, 'New', 'Free'])
@@ -134,7 +134,7 @@ for (const [k, route] of [
 
 // 5 · A prompt from Home keeps the open chat too (Alex: "Yes, keep it too").
 {
-  const { ctx, page } = await fresh(['Workflow on request', 'New', 'Free'])
+  const { ctx, page } = await fresh(['Workflow beside chat, on click', 'New', 'Free'])
   await homeSend(page, 'Create an image of a tree')
   await result(page)
   await page

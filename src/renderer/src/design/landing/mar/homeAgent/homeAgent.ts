@@ -55,7 +55,7 @@ export const HANDOFF_ROUTES: { value: HandoffRoute; label: string }[] = [
   { value: 'promote', label: 'Workflow in ComfyUI only' },
   // Route A (hand off on send) removed from the menu, Alex 11-11; a saved
   // 'send' falls back to B (saved() only takes listed routes).
-  { value: 'result', label: 'Workflow on request' },
+  { value: 'result', label: 'Workflow beside chat, on click' },
   // Route C (auto hand-off) removed from the menu, Alex 11-11.
   { value: 'split', label: 'Workflow builds beside chat' }
 ]
@@ -168,7 +168,7 @@ export interface HomeAgentMessage {
   nudge?: boolean
 }
 
-const ROUTE_KEY = 'comfy.design.homeAgent.route'
+const ROUTE_KEY = 'comfy.design.homeAgent.route.v2'
 export function saved<T extends string>(key: string, options: { value: T }[], fallback: T): T {
   try {
     const v = localStorage.getItem(key)
@@ -194,7 +194,7 @@ export const CREDITS_POPOVER = [
 export const homeAgent = reactive({
   // Alex 11-11: carousel only; the other layouts stay in code, off the menu.
   apps: 'carousel' as HomeApps,
-  route: saved<HandoffRoute>(ROUTE_KEY, HANDOFF_ROUTES, 'result'),
+  route: saved<HandoffRoute>(ROUTE_KEY, HANDOFF_ROUTES, 'promote'),
   /** Playground › Agent credits popover: the prompt bar's ✦ Free chip and
    *  its usage popover. Off by default (Alex 12-03: likely to be removed);
    *  `?homeBox=ours` (our old Home, for the design scripts) has it on. */

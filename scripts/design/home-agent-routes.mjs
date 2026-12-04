@@ -24,7 +24,7 @@ const browser = await chromium.launch(
 // [key, tune options]. D's Expand: Manual (default) stays in the split and
 // runs there; Auto zooms into ComfyUI once wired. ONLY=D,D-auto picks some.
 const ALL_ROUTES = [
-  ['B', ['Workflow on request']],
+  ['B', ['Workflow beside chat, on click']],
   ['C', ['C · Auto hand-off']],
   ['D', ['Workflow builds beside chat', 'Manual']],
   ['D-auto', ['Workflow builds beside chat', 'Auto']]
@@ -177,7 +177,7 @@ for (const [key, label] of ROUTES) {
 if (!only || only.includes('assets')) {
   const { ctx, page } = await fresh()
   const shot = shooter('assets-new')
-  await tune(page, 'Workflow on request', 'New')
+  await tune(page, 'Workflow beside chat, on click', 'New')
   await send(page)
   // The card appears during the run, MarItem's own chip on it.
   await page

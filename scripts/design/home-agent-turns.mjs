@@ -68,7 +68,7 @@ async function reply(page, text) {
   await box.press('Enter')
 }
 const usage = (page) => page.locator('.ha-usage').first()
-const B = 'Workflow on request'
+const B = 'Workflow beside chat, on click'
 
 // 2 · The ring low and almost used, and its popover; Using credits and its.
 for (const [k, state] of [

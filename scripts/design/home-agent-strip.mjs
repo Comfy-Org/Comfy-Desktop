@@ -16,7 +16,7 @@ const tag = process.env.TAG ?? 'after'
 mkdirSync(out, { recursive: true })
 
 const ROUTES = [
-  ['B', ['Workflow on request']],
+  ['B', ['Workflow beside chat, on click']],
   ['D', ['Workflow builds beside chat', 'Manual']],
   ['C', ['C · Auto hand-off']],
   ['D-auto', ['Workflow builds beside chat', 'Auto']]

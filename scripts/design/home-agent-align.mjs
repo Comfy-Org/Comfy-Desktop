@@ -82,7 +82,7 @@ const lefts = (page, scope = '') =>
 
 // Full screen (B): image, then variants, then a workflow row.
 {
-  const { ctx, page } = await chat('Workflow on request')
+  const { ctx, page } = await chat('Workflow beside chat, on click')
   const a = await lefts(page)
   check(`image: actions at the card's left edge (${a.actions} = ${a.card})`, a.actions === a.card)
   await shot(page, 'b-image')

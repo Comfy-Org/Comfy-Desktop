@@ -18,7 +18,7 @@ const browser = await chromium.launch(
 )
 const BUILD = 'Build me a workflow that upscales images'
 const ALL = [
-  ['B', ['Workflow on request']],
+  ['B', ['Workflow beside chat, on click']],
   ['C', ['C · Auto hand-off']],
   ['D', ['Workflow builds beside chat', 'Manual']]
 ]

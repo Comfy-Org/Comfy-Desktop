@@ -63,7 +63,7 @@ async function reply(page, text, wait) {
 }
 
 {
-  const { ctx, page } = await chat('Workflow on request')
+  const { ctx, page } = await chat('Workflow beside chat, on click')
   // The same workflow twice in one chat.
   await reply(page, 'Build a workflow that upscales these', /Here's the workflow, tested/)
   await reply(page, 'Build a workflow that upscales these', /Here's the workflow, tested/)

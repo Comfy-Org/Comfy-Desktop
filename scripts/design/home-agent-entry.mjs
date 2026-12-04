@@ -52,7 +52,7 @@ const agentRow = (page) =>
 const topAgent = (page) => page.locator('button[aria-label="Agent"][aria-pressed]')
 
 {
-  const { ctx, page } = await fresh(['Workflow on request', 'New', 'Free'])
+  const { ctx, page } = await fresh(['Workflow beside chat, on click', 'New', 'Free'])
   check('no title-bar Agent on Home', (await topAgent(page).count()) === 0)
   check('sidebar row', (await agentRow(page).count()) === 1)
   await shot(page, 'sidebar-row-home')

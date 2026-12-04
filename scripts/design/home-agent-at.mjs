@@ -72,7 +72,7 @@ const heads = async (page) =>
 
 // Full screen (B): the list, filtered, chips, the reply.
 {
-  const { ctx, page } = await chat('Workflow on request')
+  const { ctx, page } = await chat('Workflow beside chat, on click')
   await reply(page, 'Create an image of a lighthouse at dusk', /Here's a new one/)
   await reply(page, 'Build a workflow that upscales these', /Here's the workflow, tested/)
   const box = page.locator('.mar-dock textarea')
