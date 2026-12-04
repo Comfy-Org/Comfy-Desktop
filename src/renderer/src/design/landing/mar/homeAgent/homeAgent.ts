@@ -61,10 +61,12 @@ export const HANDOFF_ROUTES: { value: HandoffRoute; label: string }[] = [
   { value: 'split', label: 'D · Split, graph grows' }
 ]
 
-/** Playground › Hand-off route: M4's hand-off first, then our routes. */
-export const HANDOFF_OPTIONS: { value: string; label: string }[] = [
-  { value: 'm4', label: 'M4 · Opens ComfyUI' },
-  ...HANDOFF_ROUTES
+/** Playground › Ask the agent opens: where the Home box's "Ask the agent"
+ *  takes you. M1: ComfyUI, the prompt handed to its agent (Mar's M4). M2:
+ *  our full-screen agent, on the Hand-off route below. */
+export const ASK_OPENS = [
+  { value: 'comfy', label: 'M1 · In ComfyUI' },
+  { value: 'agent', label: 'M2 · Agent full screen' }
 ]
 
 /** Prototype menu › Agent state: what's missing before the agent can run. */
@@ -198,9 +200,9 @@ export const homeAgent = reactive({
    *  its usage popover. Off by default (Alex 12-03: likely to be removed);
    *  `?homeBox=ours` (our old Home, for the design scripts) has it on. */
   creditsPopover: new URLSearchParams(location.search).get('homeBox') === 'ours',
-  /** Hand-off route › M4: a Home prompt opens ComfyUI with the prompt handed
-   *  to the agent there (Mar's M4). Off: our flow, on the `route` above.
-   *  `?homeBox=ours` starts with it off. */
+  /** Ask the agent opens › M1: a Home prompt opens ComfyUI with the prompt
+   *  handed to the agent there (Mar's M4). Off (M2): our full-screen agent,
+   *  on the `route` above. `?homeBox=ours` starts with it off. */
   m4Handoff: new URLSearchParams(location.search).get('homeBox') !== 'ours',
   // Alex 11-11: Manual only; the Auto path stays in code, off the menu.
   splitExpand: 'manual' as SplitExpand,

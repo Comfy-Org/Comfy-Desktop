@@ -16,7 +16,8 @@ import {
   agentBlock,
   agentCredits,
   CREDITS_POPOVER,
-  HANDOFF_OPTIONS,
+  ASK_OPENS,
+  HANDOFF_ROUTES,
   homeAgent,
   type HandoffRoute
 } from './mar/homeAgent/homeAgent'
@@ -49,11 +50,15 @@ const user = computed({
 })
 // Milestone 12 (DES-1328): the hand-off route, and what's missing
 // before the agent can run.
+const askOpens = computed({
+  get: () => (homeAgent.m4Handoff ? 'comfy' : 'agent'),
+  set: (v) => (homeAgent.m4Handoff = v === 'comfy')
+})
 const handoffRoute = computed({
-  get: () => (homeAgent.m4Handoff ? 'm4' : homeAgent.route),
+  get: () => homeAgent.route as string,
   set: (v) => {
-    homeAgent.m4Handoff = v === 'm4'
-    if (v !== 'm4') homeAgent.route = v as HandoffRoute
+    homeAgent.m4Handoff = false
+    homeAgent.route = v as HandoffRoute
   }
 })
 const composer = computed({
@@ -135,10 +140,16 @@ export const prototypeGroups = computed<PrototypeGroup[]>(() =>
     },
     // Home apps (A–D) removed, Alex 11-11: the carousel it is.
     can.value.homeAgent && {
+      key: 'askOpens',
+      label: 'Ask the agent opens',
+      model: askOpens,
+      options: ASK_OPENS
+    },
+    can.value.homeAgent && {
       key: 'handoffRoute',
       label: 'Hand-off route',
       model: handoffRoute,
-      options: HANDOFF_OPTIONS
+      options: HANDOFF_ROUTES
     },
     // D · Expand (Manual / Auto) removed, Alex 11-11: Manual it is.
     can.value.homeAgent && {

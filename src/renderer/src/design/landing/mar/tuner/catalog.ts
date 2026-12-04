@@ -23,7 +23,9 @@ import {
   AGENT_ENTRIES as HOME_AGENT_ENTRIES,
   AGENT_PANELS,
   CREDITS_POPOVER,
-  HANDOFF_OPTIONS,
+  ASK_OPENS,
+  HANDOFF_ROUTES,
+  homeAgent,
   WORKFLOW_CARDS
 } from '../homeAgent/homeAgent'
 import { COMPOSERS } from '../homeAgent/palette'
@@ -141,7 +143,8 @@ const searchHere = (): boolean => when.searchTweaks.value
  *  `ha:<group key>`, drawn by TunerControl from the same models. */
 const homeAgentOn = (): boolean => can.value.homeAgent
 const HOME_AGENT_ENTRIES_ROWS: TunerEntry[] = [
-  { key: 'ha:handoffRoute', label: 'Hand-off route', options: HANDOFF_OPTIONS },
+  { key: 'ha:askOpens', label: 'Ask the agent opens', options: ASK_OPENS },
+  { key: 'ha:handoffRoute', label: 'Hand-off route', options: HANDOFF_ROUTES },
   { key: 'ha:composer', label: 'Composer', options: COMPOSERS },
   { key: 'ha:agentEntry', label: 'Agent entry', options: HOME_AGENT_ENTRIES },
   { key: 'ha:workflowCard', label: 'Workflow card', options: WORKFLOW_CARDS },
@@ -150,7 +153,12 @@ const HOME_AGENT_ENTRIES_ROWS: TunerEntry[] = [
   { key: 'ha:agentCredits', label: 'Agent credits', options: AGENT_CREDITS },
   { key: 'ha:buildPicker', label: 'Build picker', options: BUILD_PICKERS },
   { key: 'ha:creditsPopover', label: 'Agent credits popover', options: CREDITS_POPOVER }
-].map((e) => ({ ...e, group: 'homeAgent' as const, available: homeAgentOn }))
+].map((e) => ({
+  ...e,
+  group: 'homeAgent' as const,
+  available:
+    e.key === 'ha:handoffRoute' ? () => homeAgentOn() && !homeAgent.m4Handoff : homeAgentOn
+}))
 
 export const ENTRIES: TunerEntry[] = [
   ...HOME_AGENT_ENTRIES_ROWS,
