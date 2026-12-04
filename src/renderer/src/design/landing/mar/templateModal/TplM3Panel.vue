@@ -179,7 +179,7 @@ const compactUses = (uses: string): string => {
 
 <template>
   <aside class="mad-side mar-tpl3" aria-label="Workflow details" data-tpl-m3>
-    <div class="mad-body mar-tpl3-body">
+    <div class="mad-body mar-tpl3-body" :class="improved && 'is-ruled'">
       <header class="mad-head mar-tpl3-head">
         <div class="mad-head-text">
           <DialogTitle class="mad-name">{{ template.title }}</DialogTitle>
@@ -253,7 +253,6 @@ const compactUses = (uses: string): string => {
             :type="m.type"
             :size="m.size"
             :used-by="m.usedBy"
-            :compact="improved"
             :data-mark="m.mark"
             data-tpl-m3-model
           >

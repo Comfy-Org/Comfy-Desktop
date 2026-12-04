@@ -2308,3 +2308,8 @@
 :root[data-ds-theme='light'] .mar-tpl3-ok {
   color: oklch(0.47 0.12 155);
 }
+.mar-tpl3-body.is-ruled .mar-tpl3-group {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
+}

@@ -129,6 +129,7 @@ const modelLink = (file: string): string =>
   hubPage(file) ??
   `https://huggingface.co/models?search=${encodeURIComponent(file.replace(/\.[^.]+$/, ''))}`
 const modelRows = computed(() => embedded.value.models.map((m) => ({ file: m, ...modelFacts(m) })))
+const mainPrompt = computed(() => embedded.value.prompts.find((p) => !isNegative(p)))
 const modelsSize = computed(() => modelsTotal(embedded.value.models))
 const modelsOpen = ref(true)
 watch(
@@ -372,7 +373,7 @@ const details = computed(() =>
       ['Saved in', improved.value ? savedLine.value : undefined],
       ['Length', improved.value ? undefined : facts.value.duration],
       ['Run time', facts.value.seconds ? `${facts.value.seconds.toFixed(1)}s` : undefined],
-      ['Uploaded by', facts.value.uploadedBy ?? (hasRunData.value ? build : undefined)]
+      ['Uploaded by', facts.value.uploadedBy ?? (hasRunData.value && !alignedDetail.value ? build : undefined)]
     ] as [string, string | undefined][]
   ).filter((r): r is [string, string] => !!r[1])
 )
@@ -424,7 +425,7 @@ const subtitle = computed(
 )
 const alignedDetail = computed(() => appViewer.value && assetDetailLook.id === 'aligned')
 const improved = computed(() => detailImproved.value && appViewer.value)
-const headDate = computed(() => improved.value && (titled.value || !showViewer.value))
+const headDate = computed(() => improved.value && !titled.value && !showViewer.value)
 const workflowBuilds = computed(() => instances.value.filter((i) => i.kind === 'local'))
 const workflowMenu = computed(() => improved.value && workflowBuilds.value.length > 1)
 const workflowBuildId = computed(
@@ -447,11 +448,11 @@ watch(
 )
 const metaParts = computed(() => [
   KIND[asset.type] ?? 'File',
-  ...(improved.value ? [] : chips.value),
-  `${facts.value.imported ? 'Imported' : 'Created'} ${added.value}`
+  ...chips.value,
+  ...(improved.value ? [] : [`${facts.value.imported ? 'Imported' : 'Created'} ${added.value}`])
 ])
 const chipRow = computed(
-  () => chips.value.length > 0 && (titled.value ? improved.value : full.value && !showViewer.value)
+  () => chips.value.length > 0 && !titled.value && full.value && !showViewer.value
 )
 const opensInApp = computed(() => onDisk.value && ['image', 'video', 'audio'].includes(asset.type))
 const copyable = computed(() => asset.type === 'image')
@@ -990,7 +991,22 @@ onBeforeUnmount(() => {
             />
             <template v-else>
               <section
-                v-if="full && !appViewer && embedded.prompts.length"
+                v-if="full && alignedDetail && mainPrompt"
+                class="mad-sec mad-about"
+                aria-label="Prompt"
+              >
+                <p :class="!openPrompts.has(0) && 'is-clamped'">{{ mainPrompt }}</p>
+                <button
+                  v-if="mainPrompt.length > LONG_PROMPT"
+                  type="button"
+                  class="mad-about-more"
+                  @click="togglePrompt(0)"
+                >
+                  {{ openPrompts.has(0) ? 'Show less' : 'Show more' }}
+                </button>
+              </section>
+              <section
+                v-else-if="full && !appViewer && embedded.prompts.length"
                 class="mad-sec"
                 aria-label="Prompts"
               >
@@ -1117,7 +1133,7 @@ onBeforeUnmount(() => {
               </section>
 
               <section v-if="details.length" class="mad-sec">
-                <h3 class="mad-label">Asset details</h3>
+                <h3 class="mad-label">{{ alignedDetail ? 'Details' : 'Asset details' }}</h3>
                 <dl class="mad-rows">
                   <div v-for="[k, v] in details" :key="k">
                     <dt>{{ k }}</dt>
@@ -2008,7 +2024,7 @@ onBeforeUnmount(() => {
   gap: 4px;
 }
 .mad-body.is-titled .mad-head {
-  padding: 18px 14px 12px 20px;
+  padding: 18px 14px 0 20px;
 }
 .mad-body.is-titled .mad-head-tools {
   position: static;
@@ -2116,6 +2132,29 @@ onBeforeUnmount(() => {
   width: 17px;
   height: 17px;
 }
+.mad-about > p {
+  color: var(--color-muted-foreground);
+  font-size: var(--text-xs);
+  line-height: 18px;
+  text-wrap: pretty;
+}
+.mad-about > p.is-clamped {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+:root .proto-ui.proto-ui.proto-ui .mad-about-more {
+  height: auto;
+  padding: 0;
+  background: transparent;
+  color: var(--color-muted-foreground);
+  font-size: var(--text-xs);
+  line-height: 18px;
+}
+:root .proto-ui.proto-ui.proto-ui .mad-about-more:hover {
+  color: var(--color-base-foreground);
+}
 .mad-sec {
   display: flex;
   min-width: 0;
@@ -2123,6 +2162,25 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 10px;
   padding: 14px 20px;
+}
+.mad-body.is-titled .mad-sec {
+  gap: 2px;
+  padding: 0;
+  margin: 16px 20px 0;
+}
+.mad-body.is-titled .mad-sec + .mad-sec {
+  padding-top: 12px;
+  border-top: 1px solid color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
+}
+.mad-body.is-titled .mad-sec > .mad-label {
+  min-height: 36px;
+}
+.mad-body.is-titled .mad-sec > .mad-rows {
+  margin-top: 4px;
+}
+.mad-body.is-titled .mad-sec.mad-about {
+  align-items: flex-start;
+  gap: 6px;
 }
 .mad-label {
   display: flex;
