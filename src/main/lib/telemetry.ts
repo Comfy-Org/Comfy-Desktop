@@ -382,9 +382,10 @@ export function initTelemetry(opts: InitOptions): void {
     client: 'desktop'
   }
 
-  suppressEmit = !opts.isPackaged
-
   const cfg = readPostHogConfig(opts.isPackaged)
+  const localTestTransport =
+    process.env['E2E'] === '1' && /^http:\/\/127\.0\.0\.1:\d+$/.test(cfg.host)
+  suppressEmit = !opts.isPackaged && !localTestTransport
   if (!cfg.enabled) return
 
   try {
