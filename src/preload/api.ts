@@ -367,7 +367,8 @@ export function buildElectronApi(): ElectronApi {
       openCloudBuild: (deploymentId) =>
         ipcRenderer.invoke('comfybuilder:openCloudBuild', deploymentId),
       cloudBuildLink: (deploymentId) =>
-        ipcRenderer.invoke('comfybuilder:cloudBuildLink', deploymentId)
+        ipcRenderer.invoke('comfybuilder:cloudBuildLink', deploymentId),
+      hasWorkspaceBuilds: () => ipcRenderer.invoke('comfybuilder:hasWorkspaceBuilds')
     },
 
     listModelDownloads: () => ipcRenderer.invoke('model-download-list'),

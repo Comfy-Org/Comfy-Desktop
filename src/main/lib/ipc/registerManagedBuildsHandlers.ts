@@ -17,6 +17,7 @@ import type {
 
 export const MANAGED_BUILDS_CHANNELS = {
   listCloudBuilds: 'comfybuilder:listCloudBuilds',
+  hasWorkspaceBuilds: 'comfybuilder:hasWorkspaceBuilds',
   runCloudBuildAction: 'comfybuilder:runCloudBuildAction',
   openOnPlatform: 'comfybuilder:openOnPlatform',
   openCloudBuild: 'comfybuilder:openCloudBuild',
@@ -87,6 +88,17 @@ export function registerManagedBuildsHandlers(): void {
       return listCloudBuilds(builder, getDeployClient(), await builder.listBuilds())
     }
   )
+
+  ipcMain.handle(MANAGED_BUILDS_CHANNELS.hasWorkspaceBuilds, async (event): Promise<boolean> => {
+    if (!isTopFramePanel(event)) return false
+    if (!(await isManagedBuildsEnabled())) return false
+    if (!signedInWorkspaceId()) return false
+    try {
+      return (await getBuilderClient().listBuilds()).length > 0
+    } catch {
+      return false
+    }
+  })
 
   ipcMain.handle(
     MANAGED_BUILDS_CHANNELS.runCloudBuildAction,

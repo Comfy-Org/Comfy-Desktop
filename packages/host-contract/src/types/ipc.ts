@@ -1663,6 +1663,7 @@ export interface ElectronApi {
     openOnPlatform(target: PlatformPageTarget): Promise<void>
     openCloudBuild(deploymentId: string): Promise<void>
     cloudBuildLink(deploymentId: string): Promise<string | null>
+    hasWorkspaceBuilds(): Promise<boolean>
   }
 
   checkForUpdate(): Promise<{ available: boolean; version?: string; error?: string }>

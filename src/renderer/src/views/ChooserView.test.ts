@@ -1735,7 +1735,8 @@ describe('ChooserView managed builds', () => {
       runCloudBuildAction: vi.fn().mockResolvedValue({ ok: true }),
       openOnPlatform: vi.fn().mockResolvedValue(undefined),
       openCloudBuild: vi.fn().mockResolvedValue(undefined),
-      cloudBuildLink: vi.fn().mockResolvedValue(null)
+      cloudBuildLink: vi.fn().mockResolvedValue(null),
+      hasWorkspaceBuilds: vi.fn().mockResolvedValue(true)
     })
     return api
   }
@@ -1847,6 +1848,25 @@ describe('ChooserView managed builds', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-testid="managed-build-cloud-start"]').exists()).toBe(false)
+  })
+
+  it('holds a loading card while the workspace builds are still arriving', async () => {
+    const api = installManagedApi(true)
+    let finishCloudBuilds!: (builds: unknown[]) => void
+    api.comfybuilder.listCloudBuilds.mockReturnValue(
+      new Promise((resolve) => {
+        finishCloudBuilds = resolve
+      })
+    )
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-testid="managed-build-loading"]')).toHaveLength(1)
+
+    finishCloudBuilds([])
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="managed-build-loading"]').exists()).toBe(false)
   })
 
   it('opens a running Cloud build in Cloud', async () => {

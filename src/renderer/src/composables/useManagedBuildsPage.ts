@@ -26,9 +26,10 @@ export interface ManagedBuildsSection {
   availableBuilds: DevPlatformBuild[]
   hiddenCount: number
   collapsible: boolean
+  loadingTiles: number
 }
 
-type SectionContent = Omit<ManagedBuildsSection, 'hiddenCount' | 'collapsible'>
+type SectionContent = Omit<ManagedBuildsSection, 'hiddenCount' | 'collapsible' | 'loadingTiles'>
 
 function sectionSize(section: SectionContent): number {
   return section.installations.length + section.cloudBuilds.length + section.availableBuilds.length
@@ -50,7 +51,8 @@ function previewOf(section: SectionContent): ManagedBuildsSection {
   return {
     ...preview,
     hiddenCount: sectionSize(section) - sectionSize(preview),
-    collapsible: false
+    collapsible: false,
+    loadingTiles: 0
   }
 }
 
@@ -156,12 +158,22 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
     expandedSections.value = next
   }
 
+  const showsLoadingTile = computed(
+    () =>
+      active.value &&
+      store.workspaceHasBuilds &&
+      opts.activeFilter.value !== 'local' &&
+      ((store.cloudBuildsLoading && !store.cloudBuildsLoaded) ||
+        (authStore.loadingBuilds && !authStore.buildsLoaded))
+  )
+
   const hasManagedBuilds = computed(
-    () => cloudBuilds.value.length > 0 || availableBuilds.value.length > 0
+    () => cloudBuilds.value.length > 0 || availableBuilds.value.length > 0 || showsLoadingTile.value
   )
 
   const showsNothing = computed(
     () =>
+      !showsLoadingTile.value &&
       opts.scopedVisibleInstalls.value.length === 0 &&
       shownCloudBuilds.value.length === 0 &&
       shownAvailableBuilds.value.length === 0
@@ -202,19 +214,49 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
     })
     const listsEverything =
       opts.activeFilter.value !== 'all' || opts.searchQuery.value.trim() !== ''
-    return sections
+    const shown: ManagedBuildsSection[] = sections
       .filter((section) => sectionSize(section) > 0)
       .map((section) =>
         listsEverything
-          ? { ...section, hiddenCount: 0, collapsible: false }
+          ? { ...section, hiddenCount: 0, collapsible: false, loadingTiles: 0 }
           : expandedSections.value.has(section.key)
             ? {
                 ...section,
                 hiddenCount: 0,
-                collapsible: sectionSize(section) > SECTION_PREVIEW_LIMIT
+                collapsible: sectionSize(section) > SECTION_PREVIEW_LIMIT,
+                loadingTiles: 0
               }
             : previewOf(section)
       )
+    if (!showsLoadingTile.value) return shown
+    const last = shown.at(-1)
+    if (!last) {
+      return [
+        {
+          key: 'builds',
+          installations: [],
+          cloudBuilds: [],
+          availableBuilds: [],
+          hiddenCount: 0,
+          collapsible: false,
+          loadingTiles: 1
+        }
+      ]
+    }
+    if (last.hiddenCount === 0 && sectionSize(last) < SECTION_PREVIEW_LIMIT) {
+      last.loadingTiles = 1
+    } else if (!shown.some((section) => section.key === 'available')) {
+      shown.push({
+        key: 'available',
+        installations: [],
+        cloudBuilds: [],
+        availableBuilds: [],
+        hiddenCount: 0,
+        collapsible: false,
+        loadingTiles: 1
+      })
+    }
+    return shown
   })
 
   const workspaceBadge = computed(() => {

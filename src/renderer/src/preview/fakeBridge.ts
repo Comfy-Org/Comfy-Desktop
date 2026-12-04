@@ -484,6 +484,7 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     openOnPlatform: async () => {},
     openCloudBuild: async () => {},
     cloudBuildLink: async () => null,
+    hasWorkspaceBuilds: async () => false,
     ...seed.cloud
   }
 

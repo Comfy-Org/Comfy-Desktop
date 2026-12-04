@@ -7,6 +7,9 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
   const api = (window as Window & { api: ElectronApi }).api
   const enabled = ref(false)
   const cloudBuilds = ref<DevPlatformCloudBuild[]>([])
+  const cloudBuildsLoading = ref(false)
+  const cloudBuildsLoaded = ref(false)
+  const workspaceHasBuilds = ref(false)
   const pendingInstallBuildId = ref<string | null>(null)
   let enabledRequest: Promise<boolean> | undefined
   let fetchGeneration = 0
@@ -31,11 +34,23 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
       cloudBuilds.value = []
       return cloudBuilds.value
     }
+    cloudBuildsLoading.value = true
+    void Promise.resolve()
+      .then(() => api.comfybuilder.hasWorkspaceBuilds())
+      .then((hasBuilds) => {
+        if (generation === fetchGeneration) workspaceHasBuilds.value = hasBuilds
+      })
+      .catch(() => {})
     try {
       const next = await api.comfybuilder.listCloudBuilds()
       if (generation === fetchGeneration) cloudBuilds.value = next
     } catch {
       if (generation === fetchGeneration) cloudBuilds.value = []
+    } finally {
+      if (generation === fetchGeneration) {
+        cloudBuildsLoading.value = false
+        cloudBuildsLoaded.value = true
+      }
     }
     return cloudBuilds.value
   }
@@ -43,6 +58,9 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
   function clearCloudBuilds(): void {
     fetchGeneration += 1
     cloudBuilds.value = []
+    cloudBuildsLoading.value = false
+    cloudBuildsLoaded.value = false
+    workspaceHasBuilds.value = false
   }
 
   function forgetCloudBuild(deploymentId: string): void {
@@ -62,6 +80,9 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
   return {
     enabled,
     cloudBuilds,
+    cloudBuildsLoading,
+    cloudBuildsLoaded,
+    workspaceHasBuilds,
     resolveEnabled,
     fetchCloudBuilds,
     clearCloudBuilds,

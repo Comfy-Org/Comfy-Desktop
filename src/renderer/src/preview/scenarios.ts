@@ -567,6 +567,25 @@ const ALL_SCENARIOS: PreviewScenario[] = [
     }
   },
   {
+    id: 'managed-builds-loading',
+    title: 'Builds page while managed builds load',
+    ready: '[data-testid="managed-build-loading"]',
+    seed: (machine) => {
+      const seed = managedBuildsSeed(machine, true)
+      return {
+        ...seed,
+        cloud: {
+          ...seed.cloud,
+          hasWorkspaceBuilds: async () => true,
+          listCloudBuilds: () => new Promise(() => {})
+        }
+      }
+    },
+    arrange: async ({ click }) => {
+      await click('[data-testid="app-sidebar-chooser"]')
+    }
+  },
+  {
     id: 'managed-builds-flag-off',
     title: 'Builds page with managed builds, flag off',
     ready: '.chooser-view',
@@ -736,6 +755,7 @@ function managedBuildsSeed(machine: PreviewMachine, enabled: boolean, many = fal
         },
         ...extra.builds
       ],
+      hasWorkspaceBuilds: async () => enabled,
       listCloudBuilds: async () =>
         enabled
           ? [

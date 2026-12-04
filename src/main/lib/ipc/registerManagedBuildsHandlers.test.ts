@@ -157,6 +157,16 @@ describe('registerManagedBuildsHandlers', () => {
     expect(mocks.openExternalUrl).not.toHaveBeenCalled()
   })
 
+  it('tells whether the workspace has any builds, quietly false on failure', async () => {
+    await expect(call(MANAGED_BUILDS_CHANNELS.hasWorkspaceBuilds)).resolves.toBe(true)
+    mocks.listBuilds.mockResolvedValueOnce([])
+    await expect(call(MANAGED_BUILDS_CHANNELS.hasWorkspaceBuilds)).resolves.toBe(false)
+    mocks.listBuilds.mockRejectedValueOnce(new Error('offline'))
+    await expect(call(MANAGED_BUILDS_CHANNELS.hasWorkspaceBuilds)).resolves.toBe(false)
+    mocks.enabled = false
+    await expect(call(MANAGED_BUILDS_CHANNELS.hasWorkspaceBuilds)).resolves.toBe(false)
+  })
+
   it('ignores a malformed Platform target', async () => {
     await call(MANAGED_BUILDS_CHANNELS.openOnPlatform, { kind: 'build', buildId: '' })
     await call(MANAGED_BUILDS_CHANNELS.openOnPlatform, { kind: 'other' })

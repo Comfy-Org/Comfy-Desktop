@@ -408,6 +408,7 @@ const gridHandlers = {
             :installations="section.installations"
             :cloud-builds="section.cloudBuilds"
             :available-builds="section.availableBuilds"
+            :loading-tiles="section.loadingTiles"
             :managed="managedBuilds.gridContext.value"
             :show-free-runs-pill="showCloudFreeRunsPill"
             :show-why-cloud="showWhyCloud"
