@@ -8,13 +8,18 @@ import {
   toBetaArgView
 } from './coreBetaGrants'
 import type { CoreCommitState } from './coreBetaGrants'
-import { coreVersionState, resolveCoreCheckout, splitLaunchCommand } from './coreBetaInputs'
+import {
+  coreVersionState,
+  plannedUserArgs,
+  resolveCoreCheckout,
+  splitLaunchCommand
+} from './coreBetaInputs'
 import { campaignCandidateGrants, campaignPresentArgs, planCampaignArgs } from './coreBetaCampaigns'
 import { getCoreBetaCampaigns, readCampaignRecords } from './coreBetaCampaignFlags'
 import { getIdClass } from './deviceId'
 import { peekComfyArgsSchema } from './comfy-args'
 import { withoutPygit2Breaker } from './git'
-import { peekBetaFeaturesEnabled } from '../settings'
+import { get as getSetting, peekBetaFeaturesEnabled } from '../settings'
 import type { CoreCheckout } from './version'
 import type { InstallationRecord } from '../installations'
 import type { LaunchCommand } from '../types/sources'
@@ -90,6 +95,7 @@ export async function previewCoreBetaArgs(
   const split = splitLaunchCommand(launchCmd)
   if (!split) return []
   if (!peekBetaFeaturesEnabled()) return []
+  const userArgs = plannedUserArgs(split.userArgs, getSetting('agentEnabled') !== false)
   const [grants, campaigns] = await Promise.all([
     getCoreBetaGrantsAsync(),
     getCoreBetaCampaigns({ betaEnabled: true })
@@ -112,15 +118,11 @@ export async function previewCoreBetaArgs(
   const checkout = resolveCoreCheckout(split.comfyuiDir)
   const core = coreVersionState(inst, checkout)
   const [floor, granted] = await Promise.all([
+    previewCommits(split.comfyuiDir, checkout, assetsFloorShas(grants, userArgs, schema, core)),
     previewCommits(
       split.comfyuiDir,
       checkout,
-      assetsFloorShas(grants, split.userArgs, schema, core)
-    ),
-    previewCommits(
-      split.comfyuiDir,
-      checkout,
-      commitGrantShas([...grants, ...campaignGrants], split.userArgs)
+      commitGrantShas([...grants, ...campaignGrants], userArgs)
     )
   ])
   const commits = {
@@ -130,7 +132,7 @@ export async function previewCoreBetaArgs(
   const plan = planCoreBetaArgs({
     grants,
     betaEnabled: true,
-    userArgs: split.userArgs,
+    userArgs,
     core,
     commits,
     schema
@@ -141,7 +143,7 @@ export async function previewCoreBetaArgs(
     idClass: getIdClass(),
     now: Date.now(),
     betaEnabled: true,
-    presentArgs: campaignPresentArgs(split.userArgs, plan),
+    presentArgs: campaignPresentArgs(userArgs, plan),
     core,
     commits,
     schema

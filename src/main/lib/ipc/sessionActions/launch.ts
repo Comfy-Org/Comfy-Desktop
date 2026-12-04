@@ -163,7 +163,12 @@ import { armBetaActivationNotice, clearBetaActivationClaim } from '../../betaAct
 import type { CoreBetaGrant, CoreCommitState } from '../../coreBetaGrants'
 import { coreSemver, formatComfyVersion } from '../../version'
 import type { CoreCheckout } from '../../version'
-import { coreVersionState, resolveCoreCheckout, splitLaunchCommand } from '../../coreBetaInputs'
+import {
+  coreVersionState,
+  plannedUserArgs,
+  resolveCoreCheckout,
+  splitLaunchCommand
+} from '../../coreBetaInputs'
 import { resolveCoreCommitState } from '../../coreBetaAncestry'
 import {
   appliedPassThrough,
@@ -1333,7 +1338,8 @@ async function runLaunch(
   if (launchCmd.cmd && launchCmd.args && launchCmd.cwd) {
     const split = splitLaunchCommand(launchCmd)
     if (split) {
-      const { prefixArgs, userArgs, mainPyAbs, comfyuiDir } = split
+      const { prefixArgs, mainPyAbs, comfyuiDir } = split
+      const userArgs = plannedUserArgs(split.userArgs, settings.get('agentEnabled') !== false)
       const revision = inst.comfyVersion?.commit ?? (inst.version as string | undefined)
       const checkout = resolveCoreCheckout(comfyuiDir)
       coreCommit = launchedCoreCommit(inst, checkout)

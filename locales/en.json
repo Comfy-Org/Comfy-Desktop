@@ -1188,6 +1188,8 @@
     "hardwareAccelerationDescription": "Uses the GPU to render Comfy Desktop. Restart Comfy Desktop for changes to take effect.",
     "hideCloudFromPicker": "Hide Cloud from the build picker",
     "hideCloudFromPickerDescription": "For local-only users. Hides the Cloud row from Home. Cloud remains fully functional; you can re-enable this any time.",
+    "agentEnabled": "Comfy Agent",
+    "agentEnabledDescription": "Starts ComfyUI with Comfy Agent when it is available to you. Takes effect the next time you start ComfyUI.",
     "checkForUpdates": "Check for updates",
     "checkingForUpdates": "Checking…",
     "telemetry": "Telemetry",

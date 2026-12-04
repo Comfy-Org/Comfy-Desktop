@@ -608,6 +608,16 @@ describe('getTrackedSettingsTelemetryProperties (telemetry policy)', () => {
     })
   })
 
+  it('agentEnabled: unset reports on and explicit false reports off', () => {
+    expect(settings.getTrackedSettingsTelemetryProperties(['agentEnabled'])).toEqual({
+      setting_agent_enabled: true
+    })
+    settings.set('agentEnabled', false)
+    expect(settings.getTrackedSettingsTelemetryProperties(['agentEnabled'])).toEqual({
+      setting_agent_enabled: false
+    })
+  })
+
   it('Windows-only installUpdatesOnStartup: default-on true on win32, false when opted out', () => {
     withPlatform('win32', () => {
       expect(settings.getTrackedSettingsTelemetryProperties(['installUpdatesOnStartup'])).toEqual({

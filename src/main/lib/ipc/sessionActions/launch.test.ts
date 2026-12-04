@@ -1945,6 +1945,54 @@ describe('core beta report placement', () => {
       })
     })
 
+    describe('with the Comfy Agent setting off', () => {
+      const switchAgent = (enabled: boolean | undefined): void => {
+        settingsModule.set('agentEnabled', enabled)
+        onTestFinished(() => settingsModule.set('agentEnabled', undefined))
+      }
+
+      it('leaves an enrolled member without the agent, then gives it back once switched on', async () => {
+        serveCampaign('hold')
+        launchHarness.campaignRecords = { [KEY]: { '--enable-agent': { epoch: 1, enrolledAt: 1 } } }
+        switchAgent(false)
+
+        await handleLaunch(ctxFor('campaign-switched-off'))
+        expect(spawnArgs).not.toContain('--enable-agent')
+        expect(spawnArgs, 'core has no such flag').not.toContain('--disable-agent')
+        expect(missedEvent()).toEqual({
+          idle: [`${KEY}:--enable-agent:present`],
+          enrol_refused: []
+        })
+
+        switchAgent(true)
+        await handleLaunch(ctxFor('campaign-switched-on'))
+        expect(spawnArgs, 'the saved membership still applies').toContain('--enable-agent')
+        expect(launchHarness.recordWrites).toEqual([])
+      })
+
+      it('never enrols a machine on an enrol draw', async () => {
+        serveCampaign('enrol')
+        switchAgent(false)
+
+        await handleLaunch(ctxFor('campaign-switched-off-enrol'))
+
+        expect(spawnArgs).not.toContain('--enable-agent')
+        expect(launchHarness.recordWrites).toEqual([])
+        expect(reportedEvents()).not.toContain('comfy.desktop.core_beta.enrolled')
+      })
+
+      it('withholds the agent the beta flag grants, until switched back on', async () => {
+        launchHarness.grants = [{ arg: '--enable-agent', minCoreVersion: '0.3.60' }]
+        switchAgent(false)
+        await handleLaunch(ctxFor('beta-agent-switched-off'))
+        expect(spawnArgs).not.toContain('--enable-agent')
+
+        switchAgent(true)
+        await handleLaunch(ctxFor('beta-agent-switched-on'))
+        expect(spawnArgs).toContain('--enable-agent')
+      })
+    })
+
     it('never enrols a random_fallback launch', async () => {
       launchHarness.idClass = 'random_fallback'
       serveCampaign('enrol')
@@ -4421,6 +4469,31 @@ describe('agent requirements at launch', () => {
       await vi.waitFor(() => expect(_runningSessions.has(ID)).toBe(false), { timeout: 10_000 })
     })
 
+    it('applies a Comfy Agent switch-off at the next full start, not at an in-app restart', async () => {
+      serveCampaign({ 'comfy-agent': '0.2.3' })
+      launchHarness.launchCommand = { ...launchCommand(), skipPortWait: false, port: 48233 }
+      launchHarness.waitForPort = async () => {}
+      const ctx = ctxFor(ID)
+      ctx.inst = { ...harnessInstall(), ...launchHarness.records!.get(ID), id: ID } as never
+      expect((await handleLaunch(ctx)).ok).toBe(true)
+      expect(spawnArgs).toContain('--enable-agent')
+
+      settingsModule.set('agentEnabled', false)
+      onTestFinished(() => settingsModule.set('agentEnabled', undefined))
+      fs.writeFileSync(`${sessionFile}.reboot`, '')
+      const first = proc!
+      first.emit('exit', 0, null)
+      first.emit('close', 0, null)
+      await vi.waitFor(() => expect(spawnCount).toBe(2), { timeout: 10_000 })
+      expect(spawnArgs, 'the restart reuses the running args').toContain('--enable-agent')
+      proc!.emit('exit', 0, null)
+      proc!.emit('close', 0, null)
+      await vi.waitFor(() => expect(_runningSessions.has(ID)).toBe(false), { timeout: 10_000 })
+
+      await launchAndPrint()
+      expect(spawnArgs).not.toContain('--enable-agent')
+    })
+
     it('counts two outcomes that land at once, one after the other', async () => {
       serveCampaign({ 'comfy-agent': '0.2.3' })
       launchHarness.launchCommand = { ...launchCommand(), skipPortWait: false, port: 48233 }
@@ -5174,6 +5247,16 @@ describe('agent requirements at launch', () => {
         skipPortWait: true
       }
       await handleLaunch(ctxFor('agent-no-answer-opted-out'))
+
+      expect(spawnArgs).not.toContain('--enable-agent')
+      expect(keptEvents()).toEqual([])
+    })
+
+    it('leaves the agent off when the Comfy Agent setting is off', async () => {
+      settingsModule.set('agentEnabled', false)
+      onTestFinished(() => settingsModule.set('agentEnabled', undefined))
+
+      await handleLaunch(ctxFor('agent-no-answer-switched-off'))
 
       expect(spawnArgs).not.toContain('--enable-agent')
       expect(keptEvents()).toEqual([])

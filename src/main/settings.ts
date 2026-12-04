@@ -149,6 +149,10 @@ const SETTINGS_SCHEMA = {
   chineseMirrorsPrompted: { nullable: false, telemetry: { policy: 'omit' } },
   telemetryEnabled: { nullable: false, telemetry: { policy: 'omit' } },
   betaFeaturesEnabled: { nullable: false, telemetry: { policy: 'omit' } },
+  agentEnabled: {
+    nullable: false,
+    telemetry: { policy: 'value', toTelemetry: (raw) => raw !== false }
+  },
   firstUseCompleted: { nullable: false, telemetry: { policy: 'omit' } },
   minimaxAnnouncementSeen: { nullable: false, telemetry: { policy: 'omit' } },
   cloudNodesAnnouncementSeen: { nullable: false, telemetry: { policy: 'omit' } },
