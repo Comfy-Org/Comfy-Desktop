@@ -517,6 +517,25 @@ function onLaunch({
 
   if (launchHadWindow(installationId)) return
 
+  if (!openInstallWindow(installation, comfyUrl, !url)) return
+
+  if (proc) {
+    proc.on('exit', () => {})
+  }
+}
+
+function onBuildStarting(installation: InstallationRecord): void {
+  const existing = getEntryByInstallationId(installation.id)
+  if (existing && !existing.window.isDestroyed()) return
+  openInstallWindow(installation, '', true)
+}
+
+function openInstallWindow(
+  installation: InstallationRecord,
+  comfyUrl: string,
+  isLocal: boolean
+): boolean {
+  const installationId = installation.id
   const initialSourceCategory = sourceMap[installation.sourceId]?.category ?? null
 
   const { entry } = createHostWindow({
@@ -539,17 +558,14 @@ function onLaunch({
     initialSourceCategory
   })
 
-  const attached = attachInstall(entry, { installation, comfyUrl, isLocal: !url })
+  const attached = attachInstall(entry, { installation, comfyUrl, isLocal })
   if (!attached) {
     entry.window.destroy()
-    return
+    return false
   }
 
   prewarmAttachedPanel(entry)
-
-  if (proc) {
-    proc.on('exit', () => {})
-  }
+  return true
 }
 
 ipcMain.handle('quit-app', () => quitApp())
@@ -1640,6 +1656,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     cleanupTempDownloads()
     await ipc.register({
       onLaunch,
+      onBuildStarting,
       onStop,
       onComfyExited,
       onInstanceStarted: (info) => {

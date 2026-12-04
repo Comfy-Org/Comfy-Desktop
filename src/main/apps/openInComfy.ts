@@ -14,7 +14,14 @@ import type { InstallationRecord } from '../installations'
 import * as i18n from '../lib/i18n'
 import { runGateScript, type RunGateState } from '../lib/comfyRunGateScript'
 import type { ActionResult } from '../lib/ipc/sessionActions/types'
-import { _hasActiveLaunch, _onLaunch, _runningSessions } from '../lib/ipc/shared'
+import {
+  _getLaunchingInstallationIds,
+  _hasActiveLaunch,
+  _onBuildStarting,
+  _onLaunch,
+  _runningSessions,
+  sessionLifecycleEvents
+} from '../lib/ipc/shared'
 import type { SessionInfo } from '../lib/ipc/shared'
 import { titleForListedApp } from './appsCatalog'
 import { busyAppOn } from './localAppEvents'
@@ -172,11 +179,46 @@ async function localTarget(
     if (!scope.isCurrent()) return { error: i18n.t('workflowLaunch.openFailed') }
   }
   if (runningPortOf(picked.id) !== null) return { id: picked.id }
-  const launched = await launchOnce(picked.id)
+  const launching = launchOnce(picked.id)
+  if (scope) void showWindowWhileStarting(picked.id, launching, scope)
+  const launched = await launching
   if (runningPortOf(picked.id) !== null) return { id: picked.id }
   return {
     error: launched.message || i18n.t('apps.local.couldNotStart', { name: picked.name })
   }
+}
+
+function isMarkedStarting(installationId: string): boolean {
+  return _getLaunchingInstallationIds().includes(installationId)
+}
+
+function startsOrSettles(installationId: string, launch: Promise<unknown>): Promise<boolean> {
+  return new Promise((resolve) => {
+    const finish = (starting: boolean): void => {
+      sessionLifecycleEvents.off('changed', check)
+      resolve(starting)
+    }
+    function check(): void {
+      if (isMarkedStarting(installationId)) finish(true)
+    }
+    sessionLifecycleEvents.on('changed', check)
+    launch.then(
+      () => finish(false),
+      () => finish(false)
+    )
+    check()
+  })
+}
+
+async function showWindowWhileStarting(
+  installationId: string,
+  launch: Promise<unknown>,
+  scope: CatalogWorkflowScope
+): Promise<void> {
+  if (!(await startsOrSettles(installationId, launch))) return
+  if (!scope.isCurrent() || liveEntry(installationId)) return
+  const installation = await installations.get(installationId)
+  if (installation && isMarkedStarting(installationId)) _onBuildStarting?.(installation)
 }
 
 function isUsableCloud(inst: InstallationRecord): boolean {
@@ -246,7 +288,7 @@ async function showWindow(installationId: string): Promise<boolean> {
   if (open && showsSession(installationId, session)) return true
   const installation = await installations.get(installationId)
   if (!installation || !_onLaunch) return false
-  if (open) await markPageStale(open)
+  if (open?.comfyUrl) await markPageStale(open)
   _onLaunch({
     port: session.port,
     url: session.url,

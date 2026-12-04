@@ -52,6 +52,7 @@ import {
   type SessionInfo
 } from '../lib/ipc/shared'
 import { attachInstall, setAttachFactories } from './attach'
+import { navigatorFor } from './buildNavigator'
 import { comfyWindows, getEntryByInstallationId, nextWindowKey } from './registry'
 import type { ComfyWindowEntry } from './registry'
 
@@ -267,5 +268,24 @@ describe('a build page waiting on the user', () => {
     sendFromPage('desktop2-attention-needed', true)
 
     expect(flashFrame.mock.calls).toEqual([[true], [false], [true]])
+  })
+})
+
+describe('a window opened while its build is still starting', () => {
+  it('loads no page, even on a refresh, until the build runs and gives it an address', () => {
+    const entry = openWindow()
+    const loadURL = vi.fn(async () => {})
+    Object.assign(entry.comfyView.webContents, { loadURL, stop: vi.fn() })
+    const installation = {
+      id: STUDIO,
+      name: 'Studio',
+      sourceId: 'standalone'
+    } as InstallationRecord
+
+    attachInstall(entry, { installation, comfyUrl: '', isLocal: true })
+    navigatorFor(entry).refresh()
+
+    expect(getEntryByInstallationId(STUDIO), 'the window belongs to the build').toBe(entry)
+    expect(loadURL, 'nothing to load before ComfyUI runs').not.toHaveBeenCalled()
   })
 })
