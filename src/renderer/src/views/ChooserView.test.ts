@@ -1790,6 +1790,37 @@ describe('ChooserView managed builds', () => {
     })
   })
 
+  it('shows the 4 most recent Cloud builds, then Show all', async () => {
+    const cloudBuilds = Array.from({ length: 6 }, (_, index) => ({
+      ...hunyuanOnCloud,
+      deploymentId: `d${index}`,
+      buildId: `cloud-only-${index}`,
+      updatedAt: `2026-12-0${6 - index}T00:00:00Z`
+    }))
+    installManagedApi(true, cloudBuilds)
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    const cloudCards = () =>
+      wrapper
+        .findAll('[data-testid^="managed-build-cloud-d"]')
+        .map((card) => card.attributes('data-testid'))
+    expect(cloudCards()).toEqual([
+      'managed-build-cloud-d0',
+      'managed-build-cloud-d1',
+      'managed-build-cloud-d2',
+      'managed-build-cloud-d3'
+    ])
+    const showAll = wrapper.get('[data-testid="managed-builds-show-all"]')
+    expect(showAll.text()).toBe('Show all 6')
+
+    await showAll.trigger('click')
+    await flushPromises()
+
+    expect(cloudCards()).toHaveLength(6)
+    expect(wrapper.find('[data-testid="managed-builds-show-all"]').exists()).toBe(false)
+  })
+
   it('opens a running Cloud build in Cloud', async () => {
     const api = installManagedApi(true, [hunyuanOnCloud])
     const wrapper = mountChooser()

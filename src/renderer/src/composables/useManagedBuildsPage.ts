@@ -1,4 +1,4 @@
-import { computed, type Ref } from 'vue'
+import { computed, ref, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '../stores/authStore'
 import { useManagedBuildsStore } from '../stores/managedBuildsStore'
@@ -17,12 +17,41 @@ import type {
 
 const MANAGED_SOURCE_ID = 'comfybuilder'
 const MERGED_GRID_LIMIT = 2
+const SECTION_PREVIEW_LIMIT = 4
 
 export interface ManagedBuildsSection {
   key: 'builds' | 'local' | 'cloud' | 'available'
   installations: Installation[]
   cloudBuilds: DevPlatformCloudBuild[]
   availableBuilds: DevPlatformBuild[]
+  hiddenCount: number
+}
+
+type SectionContent = Omit<ManagedBuildsSection, 'hiddenCount'>
+
+function sectionSize(section: SectionContent): number {
+  return section.installations.length + section.cloudBuilds.length + section.availableBuilds.length
+}
+
+function previewOf(section: SectionContent): ManagedBuildsSection {
+  let room = SECTION_PREVIEW_LIMIT
+  const take = <T>(items: T[]): T[] => {
+    const shown = items.slice(0, Math.max(room, 0))
+    room -= shown.length
+    return shown
+  }
+  const preview = {
+    key: section.key,
+    installations: take(section.installations),
+    cloudBuilds: take(section.cloudBuilds),
+    availableBuilds: take(section.availableBuilds)
+  }
+  return { ...preview, hiddenCount: sectionSize(section) - sectionSize(preview) }
+}
+
+function updatedTime(build: DevPlatformBuild): number {
+  const time = build.updatedAt ? Date.parse(build.updatedAt) : NaN
+  return Number.isNaN(time) ? 0 : time
 }
 
 interface ManagedBuildsPageOptions {
@@ -100,9 +129,21 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
 
   const shownAvailableBuilds = computed(() =>
     opts.activeFilter.value === 'all'
-      ? availableBuilds.value.filter((build) => matchesSearch(build.name))
+      ? availableBuilds.value
+          .filter((build) => matchesSearch(build.name))
+          .sort((a, b) => updatedTime(b) - updatedTime(a))
       : []
   )
+
+  const expandedSections = ref(new Set<ManagedBuildsSection['key']>())
+
+  watch(opts.selectedWorkspaceId, () => {
+    expandedSections.value = new Set()
+  })
+
+  function showAll(key: ManagedBuildsSection['key']): void {
+    expandedSections.value = new Set([...expandedSections.value, key])
+  }
 
   const hasManagedBuilds = computed(
     () => cloudBuilds.value.length > 0 || availableBuilds.value.length > 0
@@ -118,7 +159,7 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
   const sections = computed<ManagedBuildsSection[]>(() => {
     const installs = opts.scopedVisibleInstalls.value
     const cloud = shownCloudBuilds.value
-    const sections: ManagedBuildsSection[] = []
+    const sections: SectionContent[] = []
     if (cloud.length === 0 || installs.length + cloud.length <= MERGED_GRID_LIMIT) {
       sections.push({
         key: 'builds',
@@ -148,11 +189,15 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
       cloudBuilds: [],
       availableBuilds: shownAvailableBuilds.value
     })
-    return sections.filter(
-      (section) =>
-        section.installations.length + section.cloudBuilds.length + section.availableBuilds.length >
-        0
-    )
+    const listsEverything =
+      opts.activeFilter.value !== 'all' || opts.searchQuery.value.trim() !== ''
+    return sections
+      .filter((section) => sectionSize(section) > 0)
+      .map((section) =>
+        listsEverything || expandedSections.value.has(section.key)
+          ? { ...section, hiddenCount: 0 }
+          : previewOf(section)
+      )
   })
 
   const workspaceBadge = computed(() => {
@@ -307,6 +352,7 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
     sections,
     gridContext,
     handlers,
+    showAll,
     refresh
   }
 }

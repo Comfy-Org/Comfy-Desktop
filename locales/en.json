@@ -2078,6 +2078,7 @@
       "pause": "Pause"
     },
     "managedBuilds": {
+      "showAll": "Show all {count}",
       "notInstalled": "Not installed",
       "notAvailableHere": "Not available on this computer",
       "install": "Install",

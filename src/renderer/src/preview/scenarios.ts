@@ -558,6 +558,15 @@ const ALL_SCENARIOS: PreviewScenario[] = [
     }
   },
   {
+    id: 'managed-builds-many',
+    title: 'Builds page with many managed and Cloud builds',
+    ready: '[data-testid="managed-builds-sections"]',
+    seed: (machine) => managedBuildsSeed(machine, true, true),
+    arrange: async ({ click }) => {
+      await click('[data-testid="app-sidebar-chooser"]')
+    }
+  },
+  {
     id: 'managed-builds-flag-off',
     title: 'Builds page with managed builds, flag off',
     ready: '.chooser-view',
@@ -617,7 +626,41 @@ export function findScenario(id: string | null): PreviewScenario | undefined {
 
 const SILVERSIDE = 'w-silverside'
 
-function managedBuildsSeed(machine: PreviewMachine, enabled: boolean): BridgeSeed {
+const MANY_BUILD_NAMES = [
+  'Sticker pack',
+  'Depth maps',
+  'Character sheets',
+  'Brand kit',
+  'Room planner',
+  'Logo lab',
+  'Storyboard',
+  'Texture forge'
+]
+
+function manyManagedBuilds(many: boolean) {
+  if (!many) return { builds: [], cloudBuilds: [] }
+  const builds = MANY_BUILD_NAMES.map((name, index) => ({
+    id: `b-many-${index}`,
+    name,
+    version: String(index + 1),
+    state: 'installable' as const,
+    creatorName: 'Jonah',
+    sizeBytes: 9_200_000_000,
+    updatedAt: `2026-11-${String(20 - index).padStart(2, '0')}T10:00:00.000Z`
+  }))
+  const cloudBuilds = MANY_BUILD_NAMES.map((name, index) => ({
+    deploymentId: `d-many-${index}`,
+    buildId: `b-cloud-${index}`,
+    name: `${name} on Cloud`,
+    version: index + 1,
+    status: index % 3 === 0 ? ('running' as const) : ('stopped' as const),
+    updatedAt: `2026-11-${String(28 - index).padStart(2, '0')}T10:00:00.000Z`
+  }))
+  return { builds, cloudBuilds }
+}
+
+function managedBuildsSeed(machine: PreviewMachine, enabled: boolean, many = false): BridgeSeed {
+  const extra = manyManagedBuilds(many)
   return {
     installations: [
       localBuild(machine, {
@@ -690,7 +733,8 @@ function managedBuildsSeed(machine: PreviewMachine, enabled: boolean): BridgeSee
           state: 'installable',
           creatorName: 'Priya',
           sizeBytes: 31_000_000_000
-        }
+        },
+        ...extra.builds
       ],
       listCloudBuilds: async () =>
         enabled
@@ -703,7 +747,8 @@ function managedBuildsSeed(machine: PreviewMachine, enabled: boolean): BridgeSee
                 version: 2,
                 status: 'running',
                 updatedAt: '2026-12-02T03:10:00.000Z'
-              }
+              },
+              ...extra.cloudBuilds
             ]
           : []
     }

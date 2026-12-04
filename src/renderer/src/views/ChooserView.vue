@@ -11,10 +11,13 @@ import { useInstallList } from '../composables/useInstallList'
 import { useInstallingBuilds } from '../composables/useBuildProgress'
 import { useModal } from '../composables/useModal'
 import { useCloudGate } from '../composables/useCloudGate'
-import { useManagedBuildsPage } from '../composables/useManagedBuildsPage'
+import {
+  useManagedBuildsPage,
+  type ManagedBuildsSection
+} from '../composables/useManagedBuildsPage'
 import { useManagedBuildsStore } from '../stores/managedBuildsStore'
 import { emitTelemetryAction } from '../lib/telemetry'
-import { Plus, RefreshCw, Search, Server } from '@lucide/vue'
+import { ChevronDown, Plus, RefreshCw, Search, Server } from '@lucide/vue'
 import WhyTryCloudModal from '../components/WhyTryCloudModal.vue'
 import BaseInput from '../components/ui/BaseInput.vue'
 import BaseSelect from '../components/ui/BaseSelect.vue'
@@ -112,6 +115,10 @@ const managedBuilds = useManagedBuildsPage({
   selectedManagedWorkspaceId,
   requestInstall: () => emit('show-new-install')
 })
+
+function sectionShownCount(section: ManagedBuildsSection): number {
+  return section.installations.length + section.cloudBuilds.length + section.availableBuilds.length
+}
 
 let buildPrefetchGeneration = 0
 watch(
@@ -391,19 +398,39 @@ const gridHandlers = {
         class="flex flex-col gap-10"
         data-testid="managed-builds-sections"
       >
-        <ChooserFamilyGrid
+        <div
           v-for="section in managedBuilds.sections.value"
           :key="section.key"
+          class="flex flex-col items-center gap-3"
           :data-testid="`managed-builds-section-${section.key}`"
-          :installations="section.installations"
-          :cloud-builds="section.cloudBuilds"
-          :available-builds="section.availableBuilds"
-          :managed="managedBuilds.gridContext.value"
-          :show-free-runs-pill="showCloudFreeRunsPill"
-          :show-why-cloud="showWhyCloud"
-          :logged-out="authStore.isSignedOut"
-          v-on="{ ...gridHandlers, ...managedBuilds.handlers }"
-        />
+        >
+          <ChooserFamilyGrid
+            :installations="section.installations"
+            :cloud-builds="section.cloudBuilds"
+            :available-builds="section.availableBuilds"
+            :managed="managedBuilds.gridContext.value"
+            :show-free-runs-pill="showCloudFreeRunsPill"
+            :show-why-cloud="showWhyCloud"
+            :logged-out="authStore.isSignedOut"
+            v-on="{ ...gridHandlers, ...managedBuilds.handlers }"
+          />
+          <Button
+            v-if="section.hiddenCount > 0"
+            type="button"
+            variant="secondary"
+            size="md"
+            class="gap-1.5 px-3 text-[13px]/5"
+            data-testid="managed-builds-show-all"
+            @click="managedBuilds.showAll(section.key)"
+          >
+            {{
+              t('devPlatform.managedBuilds.showAll', {
+                count: section.hiddenCount + sectionShownCount(section)
+              })
+            }}
+            <ChevronDown :size="14" aria-hidden="true" />
+          </Button>
+        </div>
       </div>
 
       <ChooserFamilyGrid
