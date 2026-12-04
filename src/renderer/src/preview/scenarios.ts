@@ -1,4 +1,4 @@
-import { catalogWorkflowsEnabled } from '../../../shared/catalogWorkflows'
+import { catalogWorkflowsEnabled } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflows'
 import type { BridgeSeed, FakeBridge } from './fakeBridge'
 import {
   EXPLORE_WORKFLOWS,

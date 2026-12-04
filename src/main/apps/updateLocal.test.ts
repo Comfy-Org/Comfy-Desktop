@@ -1,7 +1,7 @@
 import type { WebContents } from 'electron'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { DetailSection } from '../../types/ipc'
+import type { DetailSection } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type { InstallationRecord } from '../installations'
 
 const mocks = vi.hoisted(() => ({

@@ -3,7 +3,11 @@ import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent, h, type PropType } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
-import type { ActionResult, ElectronApi, ShowProgressOpts } from '../../../types/ipc'
+import type {
+  ActionResult,
+  ElectronApi,
+  ShowProgressOpts
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { useAuthStore } from '../stores/authStore'
 import { useProgressStore } from '../stores/progressStore'
 import { useSessionStore } from '../stores/sessionStore'

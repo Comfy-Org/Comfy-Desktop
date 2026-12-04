@@ -29,7 +29,7 @@ vi.mock('./appsConfig', () => ({
 }))
 
 import { getCloudSession } from '../devplatform/session'
-import type { DraftAppRequest } from '../../types/ipc'
+import type { DraftAppRequest } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import {
   _resetForTest,
   draftCards,

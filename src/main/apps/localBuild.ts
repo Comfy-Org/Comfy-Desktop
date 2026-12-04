@@ -6,7 +6,7 @@ import {
   DASHBOARD_WORKSPACE_SETTING,
   PERSONAL_WORKSPACE_ID,
   isInstallationInWorkspace
-} from '../../shared/workspaces'
+} from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import * as installations from '../installations'
 import type { InstallationRecord } from '../installations'
 import { isInstallRunning } from '../lib/ipc/installationVisibility'

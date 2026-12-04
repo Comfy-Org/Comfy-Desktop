@@ -56,7 +56,10 @@ import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
 import { useInstallationStore } from '../stores/installationStore'
 import { useSessionStore } from '../stores/sessionStore'
 import { isCloudBuild } from './home/homeBuild'
-import { installationWorkspaceId, isInstallationInWorkspace } from '../../../shared/workspaces'
+import {
+  installationWorkspaceId,
+  isInstallationInWorkspace
+} from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { useVirtualMasonry } from '../composables/useVirtualMasonry'
 import { formatBytes } from '../lib/downloadFormatters'
 import { formatPlaybackTime, formatRelativeFromMs } from '../lib/datetime'

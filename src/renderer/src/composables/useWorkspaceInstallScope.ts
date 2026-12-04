@@ -2,7 +2,7 @@ import { computed, watch, type Ref } from 'vue'
 import { useAuthStore } from '../stores/authStore'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
 import type { Installation } from '../types/ipc'
-import { isInstallationInWorkspace } from '../../../shared/workspaces'
+import { isInstallationInWorkspace } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 
 export function useWorkspaceInstallScope(installations: Ref<Installation[]>) {
   const authStore = useAuthStore()

@@ -29,7 +29,7 @@ import {
   splitPathTail,
   type SetupPlan
 } from '../lib/setupPlan'
-import type { SystemInfo } from '../../../types/ipc'
+import type { SystemInfo } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { useModal } from '../composables/useModal'
 import { checkInstallLocation } from '../lib/installHelpers'
 

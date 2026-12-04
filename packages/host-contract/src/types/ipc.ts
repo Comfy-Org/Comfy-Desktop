@@ -1,10 +1,11 @@
+/// <reference types="node" />
 import type { FirstUseMode } from '../shared/firstUseMode'
 import type { GpuTier } from '../shared/gpuTier'
 import type { AppTags } from '../shared/appTags'
 import type { NewWindowDashboardPage } from '../shared/dashboardPages'
 import type { DeployFailureReason } from '../shared/deployFailureReason'
 export type { FirstUseMode }
-import type { PlatformSettingsPage } from '../main/devplatform/config'
+import type { PlatformSettingsPage } from '../shared/platformSettings'
 export type { PlatformSettingsPage }
 
 import type {
@@ -13,7 +14,7 @@ import type {
   WorkspaceSwitchFailure,
   WorkspaceSwitchIntent,
   WorkspaceSwitchStatus
-} from '../main/cloud/types'
+} from './cloudAuth'
 export type {
   AuthStatus,
   Workspace,
@@ -22,10 +23,10 @@ export type {
   WorkspaceSwitchStatus
 }
 
-import type { BetaActivationNotice } from '../main/lib/betaActivationNotice'
+import type { BetaActivationNotice } from './betaActivationNotice'
 export type { BetaActivationNotice }
 
-import type { KnownSettingKey, KnownSettings } from '../main/settings'
+import type { KnownSettingKey, KnownSettings } from './settings'
 import type { ComfyDesktopOpenInComfy, ComfyDesktopRun } from './comfyDesktopBridge'
 
 export interface CoachmarkBeakPayload {

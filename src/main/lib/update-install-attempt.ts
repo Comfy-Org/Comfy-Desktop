@@ -2,7 +2,7 @@ import fs from 'fs'
 import path from 'path'
 import { configDir } from './paths'
 import { readFileWithRetrySync, writeFileSafe } from './safe-file'
-import { errorTail } from '../../shared/errorEvent'
+import { errorTail } from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
 
 export type InstallAttemptSource = 'install_call' | 'startup_install'
 

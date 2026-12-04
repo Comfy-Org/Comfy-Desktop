@@ -8,7 +8,10 @@ import {
 import type { VideoController } from '../../lib/gpu'
 import { t } from '../../lib/i18n'
 import type { InstallationRecord } from '../../installations'
-import type { HardwareValidation, NvidiaDriverCheck } from '../../../types/ipc'
+import type {
+  HardwareValidation,
+  NvidiaDriverCheck
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { getTorchVersion } from './envPaths'
 import type { TorchSeriesInfo } from './torchIndexManifest'
 import {

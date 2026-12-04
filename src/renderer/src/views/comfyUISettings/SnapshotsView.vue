@@ -14,8 +14,8 @@ import {
   Trash2,
   Upload
 } from '@lucide/vue'
-import { TID } from '../../../../shared/testIds'
-import { MSG_CANCELLED } from '../../../../shared/operationStatus'
+import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
+import { MSG_CANCELLED } from '@comfyorg/desktop-host-contract/src/shared/operationStatus'
 import { useDialogs } from '../../composables/useDialogs'
 import { useActionGuard } from '../../composables/useActionGuard'
 import { emitTelemetryAction, toCountBucket } from '../../lib/telemetry'

@@ -4,7 +4,10 @@ import os from 'os'
 import path from 'path'
 import { EventEmitter } from 'events'
 import type { TelemetryValue } from './telemetry'
-import { DEFAULT_POSTHOG_API_KEY, DEFAULT_POSTHOG_HOST } from '../../shared/posthogConfig'
+import {
+  DEFAULT_POSTHOG_API_KEY,
+  DEFAULT_POSTHOG_HOST
+} from '@comfyorg/desktop-host-contract/src/shared/posthogConfig'
 import { installationSampleBucket } from './telemetryVolumePolicy'
 
 vi.mock('electron', () => ({

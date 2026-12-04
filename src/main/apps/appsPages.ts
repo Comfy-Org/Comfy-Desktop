@@ -1,6 +1,6 @@
 import type { WebContents, WebFrameMain } from 'electron'
 
-import { isInAppsScope } from '../../shared/appsLocation'
+import { isInAppsScope } from '@comfyorg/desktop-host-contract/src/shared/appsLocation'
 import { currentAppsLocation } from './appsConfig'
 
 export type AppsPageAdmits = () => Promise<boolean>

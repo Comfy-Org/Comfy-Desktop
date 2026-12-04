@@ -14,7 +14,7 @@ import type {
   CatalogWorkflowLicense,
   CatalogWorkflowMakes,
   CatalogWorkflowMedia
-} from '../../types/ipc'
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { badgesFrom } from './badges'
 
 // eslint-disable-next-line desktop/product-link-utm

@@ -12,7 +12,7 @@ import type {
   ComfyDesktopLocalBuild,
   ComfyDesktopLocalEvent,
   ComfyDesktopOutputAction
-} from '../types/comfyDesktopBridge'
+} from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import { createRunReporter } from './appRunWatcher'
 
 const auth: Required<ComfyDesktopHostedAuthBridge> = {
