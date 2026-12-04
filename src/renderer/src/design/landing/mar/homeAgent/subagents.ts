@@ -1,0 +1,384 @@
+import { computed, reactive } from 'vue'
+import { createNode, type Link } from '../graph/canvasData'
+import { go, proto, toast } from '../../useProto'
+import { thumb } from '../../mock'
+
+/**
+ * Homepage Agent (DES-1328) · M3 with subagents (Alex 12-04): a lead chat
+ * splits a request into subchats, each an agent working on a workflow in
+ * the ComfyUI pane beside the chat (DES-1270 round 30's actors, TapNow's
+ * front desk). All mocked: two scripted scenarios on timers.
+ */
+export type SubScenario = 'off' | 'twoWorkflows' | 'twoAgents'
+export const SUB_SCENARIOS: { value: SubScenario; label: string }[] = [
+  { value: 'off', label: 'Off' },
+  { value: 'twoWorkflows', label: 'Two workflows' },
+  { value: 'twoAgents', label: 'Two agents, one workflow' }
+]
+
+export type SubStatus = 'working' | 'needs' | 'done' | 'failed'
+export interface SubChoice {
+  label: string
+  note?: string
+  cost?: number
+}
+export interface SubAgent {
+  id: string
+  name: string
+  /** The agent's hue (Mar's oklch(… var(--h)) pattern). */
+  hue: number
+  task: string
+  workflow: string
+  /** The node group it works on. */
+  nodes: string[]
+  steps: string[]
+  after: string[]
+  question?: { text: string; choices: SubChoice[] }
+  result: string
+  brief: string
+  status: SubStatus
+  step: string
+  answer?: string
+  undone?: boolean
+  /** Steps it has finished, for its thread. */
+  log: string[]
+  replies: { from: 'you' | 'agent'; text: string }[]
+}
+export interface LeadLine {
+  kind: 'you' | 'agent' | 'started' | 'summary'
+  text: string
+  sub?: string
+}
+
+type Script = Omit<SubAgent, 'status' | 'step' | 'log' | 'replies'> & {
+  /** When it asks (ms after it starts), if it asks. */
+  asksAt?: number
+  /** When it finishes (ms after it starts, or after your answer). */
+  doneAt: number
+}
+interface Scenario {
+  prompt: string
+  title: string
+  plan: string
+  summary: string
+  /** The workflows the pane can show, in switcher order. */
+  workflows: string[]
+  subs: Script[]
+}
+
+export const SCENARIOS: Record<Exclude<SubScenario, 'off'>, Scenario> = {
+  twoWorkflows: {
+    prompt: 'Make a product shot and a matching video',
+    title: 'Product shot + video',
+    plan: "On it. I'll split this into two tasks and run them side by side.",
+    summary: 'Both are ready: the product shot on marble, and a 5 s video that matches it.',
+    workflows: ['Product shot', 'Product video'],
+    subs: [
+      {
+        id: 'ada',
+        name: 'Ada',
+        hue: 245,
+        task: 'Product shot',
+        workflow: 'Product shot',
+        nodes: ['ps-bg', 'ps-gen'],
+        steps: ['Cutting out the sneaker…', 'Setting up a marble pedestal…', 'Rendering the shot…'],
+        after: [],
+        result: 'Sneaker on marble, 4:5 · 2 nodes added',
+        brief: 'Make a clean product shot of the sneaker on a marble pedestal, soft daylight.',
+        doneAt: 6000
+      },
+      {
+        id: 'milo',
+        name: 'Milo',
+        hue: 305,
+        task: 'Matching video',
+        workflow: 'Product video',
+        nodes: ['pv-vid'],
+        steps: ['Reading the product shot…', 'Choosing a camera move…'],
+        after: ['Rendering 5 s of video…'],
+        question: {
+          text: 'Which camera move for the video?',
+          choices: [
+            { label: 'Slow orbit', note: 'Recommended', cost: 12 },
+            { label: 'Push in', cost: 10 },
+            { label: 'Keep it still', cost: 6 }
+          ]
+        },
+        result: '5 s video, 16:9, matches the shot',
+        brief: 'Make a 5 s video that matches the product shot: same sneaker, same light.',
+        asksAt: 2600,
+        doneAt: 2500
+      }
+    ]
+  },
+  twoAgents: {
+    prompt: 'Fix the faces and upscale the result',
+    title: 'Faces + upscale',
+    plan: 'On it. Two agents will work on this workflow at once: one on the faces, one on the upscale.',
+    summary: 'Both are done: the faces are fixed and the result is upscaled 4×.',
+    workflows: ['Portrait fix'],
+    subs: [
+      {
+        id: 'ada',
+        name: 'Ada',
+        hue: 245,
+        task: 'Fix the faces',
+        workflow: 'Portrait fix',
+        nodes: ['pf-face'],
+        steps: ['Finding the faces…', 'Adding a face detailer…', 'Matching skin tones…'],
+        after: [],
+        result: 'Face detailer added · 2 faces fixed',
+        brief: 'Fix the faces in the generated portrait. Keep the pose and the light.',
+        doneAt: 6000
+      },
+      {
+        id: 'milo',
+        name: 'Milo',
+        hue: 305,
+        task: 'Upscale the result',
+        workflow: 'Portrait fix',
+        nodes: ['pf-up', 'pf-out'],
+        steps: ['Checking the output size…'],
+        after: ['Swapping the upscaler…'],
+        question: {
+          text: 'Which upscaler should I use?',
+          choices: [
+            { label: '4x-UltraSharp', note: 'Recommended', cost: 8 },
+            { label: 'RealESRGAN 2×', cost: 4 },
+            { label: 'Keep the current size' }
+          ]
+        },
+        result: 'Upscaled 4× with 4x-UltraSharp',
+        brief: 'Upscale the fixed portrait. Ask me before picking a model.',
+        asksAt: 2400,
+        doneAt: 2500
+      }
+    ]
+  }
+}
+
+export const subagents = reactive({
+  scenario: 'off' as SubScenario,
+  lead: [] as LeadLine[],
+  subs: [] as SubAgent[],
+  /** The chat shown: the lead, or a subchat's id. */
+  selected: 'lead',
+  /** The workflow the pane shows while the lead is selected. */
+  leadWorkflow: ''
+})
+
+export const subScenario = computed(() =>
+  subagents.scenario === 'off' ? undefined : SCENARIOS[subagents.scenario]
+)
+export const selectedSub = computed(() => subagents.subs.find((s) => s.id === subagents.selected))
+/** The workflow in the pane. */
+export const paneWorkflow = computed(() => selectedSub.value?.workflow ?? subagents.leadWorkflow)
+
+const ORDER: Record<SubStatus, number> = { needs: 0, failed: 1, working: 2, done: 3 }
+/** Subchats for the sidebar: needs-you first among siblings. */
+export const sortedSubs = computed(() =>
+  [...subagents.subs].sort((a, b) => ORDER[a.status] - ORDER[b.status])
+)
+/** "2 working · 1 needs you" under the lead. */
+export const rollUp = computed(() => {
+  const n = (s: SubStatus): number => subagents.subs.filter((x) => x.status === s).length
+  return [
+    n('needs') && `${n('needs')} needs you`,
+    n('failed') && `${n('failed')} failed`,
+    n('working') && `${n('working')} working`
+  ]
+    .filter(Boolean)
+    .join(' · ')
+})
+
+let timers: ReturnType<typeof setTimeout>[] = []
+const later = (ms: number, run: () => void): void => {
+  timers.push(setTimeout(run, ms))
+}
+function clearTimers(): void {
+  timers.forEach(clearTimeout)
+  timers = []
+}
+
+function walk(sub: SubAgent, steps: string[], every: number): void {
+  steps.forEach((step, i) => later(i * every, () => sub.status === 'working' && (sub.step = step)))
+  steps.forEach((step, i) =>
+    later((i + 1) * every, () => sub.status === 'working' && sub.log.push(step))
+  )
+}
+
+function finish(sub: SubAgent): void {
+  if (sub.status !== 'working') return
+  sub.status = 'done'
+  sub.step = ''
+  if (subagents.subs.every((s) => s.status === 'done') && subScenario.value)
+    subagents.lead.push({ kind: 'summary', text: subScenario.value.summary })
+}
+
+function launch(script: Script): void {
+  subagents.subs.push({
+    ...script,
+    status: 'working',
+    step: script.steps[0] ?? '',
+    log: [],
+    replies: []
+  })
+  const live = subagents.subs[subagents.subs.length - 1]!
+  subagents.lead.push({ kind: 'started', text: `${script.name}: ${script.task}`, sub: script.id })
+  if (script.asksAt !== undefined) {
+    walk(live, script.steps, Math.max(800, script.asksAt / Math.max(1, script.steps.length)))
+    later(script.asksAt, () => {
+      if (live.status === 'working') {
+        live.status = 'needs'
+        live.step = live.question?.text ?? ''
+      }
+    })
+  } else {
+    walk(live, script.steps, script.doneAt / (script.steps.length + 0.5))
+    later(script.doneAt, () => finish(live))
+  }
+}
+
+/** Starts a scenario on the Agent page, its lead selected. */
+export function startSubScenario(id: SubScenario): void {
+  clearTimers()
+  subagents.scenario = id
+  subagents.lead = []
+  subagents.subs = []
+  subagents.selected = 'lead'
+  const s = subScenario.value
+  if (!s) return
+  subagents.leadWorkflow = s.workflows[0] ?? ''
+  subagents.lead.push({ kind: 'you', text: s.prompt })
+  proto.mode = 'agent'
+  go('agent')
+  later(700, () => subagents.lead.push({ kind: 'agent', text: s.plan }))
+  s.subs.forEach((script, i) => later(1100 + i * 300, () => launch(script)))
+}
+
+/** Your answer to a subagent's question (canvas popover or its thread). */
+export function answerSub(id: string, choice: string): void {
+  const sub = subagents.subs.find((s) => s.id === id)
+  const script = subScenario.value?.subs.find((s) => s.id === id)
+  if (!sub || !script || sub.status !== 'needs') return
+  sub.answer = choice
+  sub.status = 'working'
+  sub.log.push(`You picked: ${choice}`)
+  sub.step = script.after[0] ?? 'Working…'
+  walk(sub, script.after, script.doneAt / (script.after.length + 0.5))
+  later(script.doneAt, () => finish(sub))
+}
+
+export function selectSubChat(id: string): void {
+  subagents.selected = id
+  proto.mode = 'agent'
+  go('agent')
+}
+
+export function undoSub(id: string): void {
+  const sub = subagents.subs.find((s) => s.id === id)
+  if (!sub) return
+  sub.undone = true
+  toast(`Undid ${sub.name}'s change`)
+}
+
+/** A message typed into a subchat: noted, and folded into its work. */
+export function replyToSub(id: string, text: string): void {
+  const sub = subagents.subs.find((s) => s.id === id)
+  if (!sub || !text.trim()) return
+  sub.replies.push({ from: 'you', text })
+  later(600, () => sub.replies.push({ from: 'agent', text: "Got it. I'll fold that in." }))
+}
+
+export function stopSubScenario(): void {
+  clearTimers()
+  subagents.scenario = 'off'
+  subagents.lead = []
+  subagents.subs = []
+  subagents.selected = 'lead'
+}
+
+/** Which scenario a prompt asks for, if any. */
+export function scenarioFor(prompt: string): SubScenario {
+  const p = prompt.toLowerCase()
+  if (/product shot/.test(p) && /video/.test(p)) return 'twoWorkflows'
+  if (/face/.test(p) && /upscale/.test(p)) return 'twoAgents'
+  return 'off'
+}
+
+const link = (from: string, to: string, inp = 0): Link => ({
+  id: `${from}>${to}:${inp}`,
+  from,
+  out: 0,
+  to,
+  in: inp
+})
+
+/** The scenarios' graphs, by workflow title (MarGraph seeds from these). */
+export function subCanvas(workflow: string): ReturnType<typeof productShot> | undefined {
+  if (workflow === 'Product shot') return productShot()
+  if (workflow === 'Product video') return productVideo()
+  if (workflow === 'Portrait fix') return portraitFix()
+  return undefined
+}
+
+function productShot(): { nodes: ReturnType<typeof createNode>[]; links: Link[]; groups: [] } {
+  const src = createNode('image', 40, 60, 'ps-src')
+  src.image = thumb('template_product_placement')
+  src.chip = 'sneaker.png'
+  const bg = createNode('removeBg', 430, 60, 'ps-bg')
+  const prompt = createNode('prompt', 40, 420, 'ps-prompt')
+  prompt.text = 'Sneaker on a marble pedestal, soft daylight, studio look'
+  const gen = createNode('generate', 820, 60, 'ps-gen')
+  gen.title = 'Product shot'
+  gen.chip = '4:5 · 1K'
+  const out = createNode('output', 430, 540, 'ps-out')
+  return {
+    nodes: [src, bg, prompt, gen, out],
+    links: [
+      link('ps-src', 'ps-bg'),
+      link('ps-bg', 'ps-gen', 1),
+      link('ps-prompt', 'ps-gen'),
+      link('ps-gen', 'ps-out')
+    ],
+    groups: []
+  }
+}
+
+function productVideo(): { nodes: ReturnType<typeof createNode>[]; links: Link[]; groups: [] } {
+  const shot = createNode('image', 40, 60, 'pv-src')
+  shot.title = 'Product shot'
+  shot.image = thumb('template_product_placement')
+  const prompt = createNode('prompt', 40, 380, 'pv-prompt')
+  prompt.text = 'Slow orbit around the sneaker, same soft daylight'
+  const vid = createNode('generateVideo', 420, 60, 'pv-vid')
+  vid.title = 'Generate video'
+  const out = createNode('output', 860, 60, 'pv-out')
+  return {
+    nodes: [shot, prompt, vid, out],
+    links: [link('pv-src', 'pv-vid', 1), link('pv-prompt', 'pv-vid'), link('pv-vid', 'pv-out')],
+    groups: []
+  }
+}
+
+function portraitFix(): { nodes: ReturnType<typeof createNode>[]; links: Link[]; groups: [] } {
+  const prompt = createNode('prompt', 40, 60, 'pf-prompt')
+  prompt.text = 'Portrait of two friends laughing, golden hour, 85 mm'
+  const gen = createNode('generate', 420, 60, 'pf-gen')
+  gen.title = 'Generate'
+  gen.chip = '4:5 · 1K'
+  const face = createNode('workflow', 800, 60, 'pf-face')
+  face.title = 'Face detailer'
+  const up = createNode('upscale', 420, 860, 'pf-up')
+  const out = createNode('output', 800, 860, 'pf-out')
+  return {
+    nodes: [prompt, gen, face, up, out],
+    links: [
+      link('pf-prompt', 'pf-gen'),
+      link('pf-gen', 'pf-face'),
+      link('pf-face', 'pf-up'),
+      link('pf-up', 'pf-out')
+    ],
+    groups: []
+  }
+}

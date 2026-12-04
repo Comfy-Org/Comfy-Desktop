@@ -29,6 +29,7 @@ import {
   WORKFLOW_CARDS
 } from '../homeAgent/homeAgent'
 import { BUILD_PICKERS } from '../homeAgent/buildPicker'
+import { SUB_SCENARIOS } from '../homeAgent/subagents'
 import { COMPOSER_POSITIONS } from '../create/composerPos'
 import { FULL_ASSETS } from '../graph/fullAssets'
 import { APPS_STAGES } from '../apps/appsStage'
@@ -142,10 +143,11 @@ const searchHere = (): boolean => when.searchTweaks.value
  *  `ha:<group key>`, drawn by TunerControl from the same models. */
 const homeAgentOn = (): boolean => can.value.homeAgent
 /** Rows that only matter past M1: the routes on M3, the panel on M2 and M3. */
-const M3_ONLY = ['ha:handoffRoute']
+const M3_ONLY = ['ha:handoffRoute', 'ha:subagents']
 const NOT_M1 = ['ha:agentPanel']
 const HOME_AGENT_ENTRIES_ROWS: TunerEntry[] = [
   { key: 'ha:askOpens', label: 'Ask the agent opens', options: ASK_OPENS },
+  { key: 'ha:subagents', label: 'Subagents', options: SUB_SCENARIOS },
   { key: 'ha:handoffRoute', label: 'Hand-off route', options: BESIDE_ROUTES },
   { key: 'ha:workflowCard', label: 'Workflow card', options: WORKFLOW_CARDS },
   { key: 'ha:agentPanel', label: 'Agent panel', options: AGENT_PANELS },

@@ -11,6 +11,7 @@ import { creditBalance, creditsOut } from '../../account'
 import type { ProtoInstance } from '../../mock'
 import { firstTime } from '../userStates/userState'
 import { chatTitles, numbered } from './names'
+import { subCanvas } from './subagents'
 import { LIB, flow, resetFlow, startFrom, type Field, type HomeAppDraft } from '../../appFlow'
 import { createCanvas, createNode, type Link } from '../graph/canvasData'
 import { mock } from '../assets/mock'
@@ -1681,6 +1682,8 @@ const TREE_PROMPT =
  *  the picture in Output once it has run. Undefined for anything else,
  *  which keeps Mar's canvas. */
 export function agentCanvas(workflow: string): ReturnType<typeof createCanvas> | undefined {
+  const sub = subCanvas(workflow)
+  if (sub) return sub
   // The entry this graph is (the panel's or a tab's), else the chat's.
   const w =
     homeAgent.workflows.find((x) => x.title === workflow) ??

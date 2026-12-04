@@ -23,6 +23,13 @@ import {
   type HandoffRoute
 } from './mar/homeAgent/homeAgent'
 import { BUILD_PICKERS, buildPicker, type BuildPickerAt } from './mar/homeAgent/buildPicker'
+import {
+  SUB_SCENARIOS,
+  startSubScenario,
+  stopSubScenario,
+  subagents,
+  type SubScenario
+} from './mar/homeAgent/subagents'
 
 /**
  * The prototype's switches, shown in the Prototype panel (DevBar, browser
@@ -51,6 +58,10 @@ const user = computed({
 // Milestone 12 (DES-1328): the hand-off route, and what's missing
 // before the agent can run.
 const askOpens = computed({ get: askOpensOf, set: setAskOpens })
+const subScenarioPick = computed({
+  get: () => subagents.scenario as string,
+  set: (v) => (v === 'off' ? stopSubScenario() : startSubScenario(v as SubScenario))
+})
 const handoffRoute = computed({
   get: () => homeAgent.route as string,
   set: (v) => {
@@ -133,6 +144,12 @@ export const prototypeGroups = computed<PrototypeGroup[]>(() =>
       label: 'Ask the agent opens',
       model: askOpens,
       options: ASK_OPENS
+    },
+    can.value.homeAgent && {
+      key: 'subagents',
+      label: 'Subagents',
+      model: subScenarioPick,
+      options: SUB_SCENARIOS
     },
     can.value.homeAgent && {
       key: 'handoffRoute',

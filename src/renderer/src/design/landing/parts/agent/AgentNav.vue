@@ -15,6 +15,7 @@ import {
   savedChat
 } from '../../mar/homeAgent/homeAgent'
 import HomeAgentRecentRow from '../../mar/homeAgent/HomeAgentRecentRow.vue'
+import HomeSubNav from '../../mar/homeAgent/HomeSubNav.vue'
 import { recentRows } from '../../mar/homeAgent/recentChats'
 
 const pinnedRows = computed(() => recentRows.value.filter((r) => r.pinned))
@@ -84,6 +85,7 @@ function newChat(): void {
     <!-- Milestone 12: the open chat, the kept one and the demos, each with
          a ⋯ (Rename, Pin, Archive, Delete). -->
     <template v-if="can.homeAgent">
+      <HomeSubNav />
       <HomeAgentRecentRow v-for="r in unpinnedRows" :key="r.key" :row="r" />
     </template>
     <template v-else>

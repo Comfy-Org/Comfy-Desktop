@@ -5,7 +5,8 @@ import { START_TICK_MS, beginStart, cancelRun, nowOf, runs } from '../build/home
 import { startFailures } from '../build/comfyStart'
 import { agentStart } from '../create/looks/v07Agent'
 import { startWithAgentAsk } from '../create/createScreen'
-import { homeAgent, startHomeAgent, titleFor } from './homeAgent'
+import { askOpensOf, homeAgent, startHomeAgent, titleFor } from './homeAgent'
+import { scenarioFor, startSubScenario } from './subagents'
 
 /**
  * A prompt sent to the agent on the Homepage Agent milestone (DES-1328).
@@ -46,7 +47,18 @@ export function whenBuildReady(prompt: string, send: () => void): void {
 }
 
 export function askFromHome(prompt: string): void {
-  whenBuildReady(prompt, () => (homeAgent.m4Handoff ? openInComfy(prompt) : startHomeAgent(prompt)))
+  whenBuildReady(prompt, () => {
+    if (homeAgent.m4Handoff) return openInComfy(prompt)
+    if (!startsSubagents(prompt)) startHomeAgent(prompt)
+  })
+}
+
+/** M3: a request two agents can split (subagents.ts's scenarios). */
+export function startsSubagents(prompt: string): boolean {
+  const scenario = scenarioFor(prompt)
+  if (askOpensOf() !== 'beside' || scenario === 'off') return false
+  startSubScenario(scenario)
+  return true
 }
 
 function settle(): (() => void) | null {

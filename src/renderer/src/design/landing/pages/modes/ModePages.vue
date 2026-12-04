@@ -5,6 +5,8 @@ import { libApp } from '../../appFlow'
 import AdminPages from './AdminPages.vue'
 import MarAgent from '../../mar/agent/MarAgent.vue'
 import HomeAgentHome from '../../mar/homeAgent/HomeAgentHome.vue'
+import HomeSubThread from '../../mar/homeAgent/HomeSubThread.vue'
+import { subagents } from '../../mar/homeAgent/subagents'
 import HomeAgentThread from '../../mar/homeAgent/HomeAgentThread.vue'
 import MarBuildOverview from '../../mar/build/MarBuildOverview.vue'
 import MarBuildPage from '../../mar/build/MarBuildPage.vue'
@@ -51,6 +53,9 @@ const ADMIN = ['usage', 'billing', 'limits', 'people', 'provider-keys']
   <HomeAgentHome v-else-if="proto.page === 'overview' && can.homeAgent" />
   <!-- Its Make an app continues in the same chat (Alex 11-12, "Yes,
        merge them"): Mar's builder's turns, the app in the side panel. -->
+  <HomeSubThread
+    v-else-if="proto.page === 'agent' && can.homeAgent && subagents.scenario !== 'off'"
+  />
   <HomeAgentThread v-else-if="proto.page === 'agent' && can.homeAgent" />
   <MarHomeV10 v-else-if="proto.page === 'overview' && can.home" />
   <AppDetail v-else-if="app && can.exploreApps" :id="app.id" :key="app.id" />

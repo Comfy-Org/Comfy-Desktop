@@ -6,7 +6,7 @@ import Button from '../../ui/Button.vue'
 import MarRunOn from '../runOn/MarRunOn.vue'
 import CreateComposer from '../create/looks/CreateComposer.vue'
 import HomeStartLine from './HomeStartLine.vue'
-import { homeStart, whenBuildReady } from './homeAsk'
+import { homeStart, startsSubagents, whenBuildReady } from './homeAsk'
 import { buildPicker } from './buildPicker'
 import { m4HomeBox } from './palette'
 import LocationIcon from '../../ui/LocationIcon.vue'
@@ -122,7 +122,7 @@ function start(): void {
   const picked = refs.value
   text.value = ''
   refs.value = []
-  whenBuildReady(prompt, () => startHomeAgent(prompt, false, picked))
+  whenBuildReady(prompt, () => startsSubagents(prompt) || startHomeAgent(prompt, false, picked))
 }
 
 // While the app is being built, the composer talks to Mar's builder.
