@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent, h, type PropType } from 'vue'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
 import type {
   ActionResult,
@@ -15,6 +15,8 @@ import type { CatalogWorkflow, CatalogWorkflowNeeds, Installation } from '../typ
 import '../assets/main.css'
 import { useDialogs } from '../composables/useDialogs'
 import { useModal } from '../composables/useModal'
+import { TELEMETRY_ACTION_EVENT_NAME, type TelemetryActionEventDetail } from '../lib/telemetry'
+import type { TemplatePage } from './exploreWorkflows'
 import CatalogWorkflowDialog from './CatalogWorkflowDialog.vue'
 import CatalogWorkflowExamples from './CatalogWorkflowExamples.vue'
 import WorkflowResultPreview from './WorkflowResultPreview.vue'
@@ -117,14 +119,29 @@ function bridge(known: Record<string, unknown>): Record<string, unknown> {
   })
 }
 
-async function mountDialog(installations: Installation[], workflow = WORKFLOW) {
+async function mountDialog(
+  installations: Installation[],
+  workflow = WORKFLOW,
+  fromPage: TemplatePage = 'home'
+) {
   const dialog = mount(CatalogWorkflowDialog, {
-    props: { workflow, installations, workspaceId: 'selected-workspace' },
+    props: { workflow, installations, workspaceId: 'selected-workspace', fromPage },
     attachTo: document.body,
     global: { stubs: { DesktopDialogSurface: { template: '<section><slot /></section>' } } }
   })
   await flushPromises()
   return dialog
+}
+
+function captureOpenEvents(): TelemetryActionEventDetail[] {
+  const events: TelemetryActionEventDetail[] = []
+  const listen: EventListener = (event) => {
+    const detail = (event as CustomEvent<TelemetryActionEventDetail>).detail
+    if (detail.actionName === 'comfy.desktop.templates.open') events.push(detail)
+  }
+  window.addEventListener(TELEMETRY_ACTION_EVENT_NAME, listen)
+  onTestFinished(() => window.removeEventListener(TELEMETRY_ACTION_EVENT_NAME, listen))
+  return events
 }
 
 const UPDATE_SECTIONS = [
@@ -254,6 +271,7 @@ describe('opening a catalog workflow', () => {
   it('asks before Enter starts a big download, and launches only once confirmed', async () => {
     const dialogs = useDialogs()
     const dialog = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
+    const opens = captureOpenEvents()
     await pickTarget(dialog, 'local:sandbox')
     const pressEnter = () =>
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
@@ -267,12 +285,14 @@ describe('opening a catalog workflow', () => {
     dialogs.cancel()
     await flushPromises()
     expect(launchCatalogWorkflow).not.toHaveBeenCalled()
+    expect(opens).toEqual([])
 
     pressEnter()
     await flushPromises()
     dialogs.confirmPrimary()
     await flushPromises()
     expect(launchCatalogWorkflow).toHaveBeenCalledTimes(1)
+    expect(opens).toHaveLength(1)
     dialog.unmount()
   })
 
@@ -293,6 +313,7 @@ describe('opening a catalog workflow', () => {
     let finish: (value: { opened: boolean }) => void = () => {}
     launchCatalogWorkflow.mockImplementation(() => new Promise((resolve) => (finish = resolve)))
     const dialog = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
+    const opens = captureOpenEvents()
 
     await pickTarget(dialog, 'local:sandbox')
 
@@ -308,6 +329,18 @@ describe('opening a catalog workflow', () => {
       'selected-workspace',
       { downloadMissing: true }
     )
+    expect(opens).toEqual([
+      {
+        actionName: 'comfy.desktop.templates.open',
+        context: {
+          template_id: 'ltx',
+          from_page: 'home',
+          where: 'local',
+          download: true,
+          missing_files: 2
+        }
+      }
+    ])
     expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain('Opening')
 
     finish({ opened: true })
@@ -447,6 +480,7 @@ describe('opening a catalog workflow', () => {
     let finish: (value: { opened: boolean }) => void = () => {}
     launchCatalogWorkflow.mockImplementation(() => new Promise((resolve) => (finish = resolve)))
     const dialog = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
+    const opens = captureOpenEvents()
     await pickTarget(dialog, 'local:sandbox')
 
     const skip = dialog.get('[data-testid="catalog-workflow-open-without-files"]')
@@ -460,6 +494,18 @@ describe('opening a catalog workflow', () => {
       'selected-workspace',
       { downloadMissing: false }
     )
+    expect(opens).toEqual([
+      {
+        actionName: 'comfy.desktop.templates.open',
+        context: {
+          template_id: 'ltx',
+          from_page: 'home',
+          where: 'local',
+          download: false,
+          missing_files: 2
+        }
+      }
+    ])
     expect(skip.text()).toBe('Opening…')
     const action = dialog.get('[data-testid="catalog-workflow-action"]')
     expect(action.text()).toContain('Download and open')
@@ -1252,7 +1298,8 @@ describe('a workflow that only runs on Comfy Cloud', () => {
       missingByBuild: {},
       missingInputsByBuild: {}
     })
-    const dialog = await mountDialog([LAB, CLOUD], PARTNER)
+    const dialog = await mountDialog([LAB, CLOUD], PARTNER, 'templates')
+    const opens = captureOpenEvents()
 
     expect(dialog.text()).toContain('Uses a partner model that only runs on Comfy Cloud.')
     expect(dialog.get('[data-testid="workflow-needs-summary"]').text()).toBe(
@@ -1267,6 +1314,18 @@ describe('a workflow that only runs on Comfy Cloud', () => {
       'selected-workspace',
       { downloadMissing: false }
     )
+    expect(opens).toEqual([
+      {
+        actionName: 'comfy.desktop.templates.open',
+        context: {
+          template_id: 'ltx',
+          from_page: 'templates',
+          where: 'cloud',
+          download: false,
+          missing_files: 0
+        }
+      }
+    ])
   })
 
   it('stays open after signing in moves Desktop to another workspace, and offers Comfy Cloud there', async () => {
