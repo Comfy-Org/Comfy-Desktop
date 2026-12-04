@@ -340,6 +340,7 @@ export interface CatalogWorkflowInput {
   filename: string
   mediaType: 'image' | 'video' | 'audio'
   sizeBytes: number | null
+  previewUrl: string
 }
 
 export interface CatalogWorkflowNeeds {
