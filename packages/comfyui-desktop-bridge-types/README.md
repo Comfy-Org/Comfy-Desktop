@@ -188,7 +188,9 @@ sends while the view loads another app is dropped.
   `platform`, `arch`, `client`, `installation_id` and `sac_state`.
 - Desktop sends at most 60 events a minute for one app and 1,000 page events a
   session. Events telemetry did not send, as while consent is off, do not
-  count.
+  count, except a This computer `run_finished` that waits for its prompt:
+  Desktop counts it when it takes it, even if telemetry later does not send
+  it.
 - Desktop's telemetry also sends at most 60 of one event name a minute, shared
   by every app. If one app sends 60 `click` events in a minute, a `click` from
   another app in that minute is dropped too.
