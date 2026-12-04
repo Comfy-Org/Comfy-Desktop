@@ -549,6 +549,24 @@ const ALL_SCENARIOS: PreviewScenario[] = [
     arrange: openRemoteStorageTab
   },
   {
+    id: 'managed-builds',
+    title: 'Builds page with managed and Cloud builds',
+    ready: '[data-testid="managed-builds-sections"]',
+    seed: (machine) => managedBuildsSeed(machine, true),
+    arrange: async ({ click }) => {
+      await click('[data-testid="app-sidebar-chooser"]')
+    }
+  },
+  {
+    id: 'managed-builds-flag-off',
+    title: 'Builds page with managed builds, flag off',
+    ready: '.chooser-view',
+    seed: (machine) => managedBuildsSeed(machine, false),
+    arrange: async ({ click }) => {
+      await click('[data-testid="app-sidebar-chooser"]')
+    }
+  },
+  {
     id: 'signed-in',
     title: 'Signed in to a team workspace',
     ready: '[data-testid="workspace-switcher-trigger"]',
@@ -595,4 +613,99 @@ export const SCENARIOS = ALL_SCENARIOS.filter(
 
 export function findScenario(id: string | null): PreviewScenario | undefined {
   return SCENARIOS.find((scenario) => scenario.id === id)
+}
+
+const SILVERSIDE = 'w-silverside'
+
+function managedBuildsSeed(machine: PreviewMachine, enabled: boolean): BridgeSeed {
+  return {
+    installations: [
+      localBuild(machine, {
+        name: 'Product shots',
+        sourceId: 'comfybuilder',
+        sourceLabel: 'Silverside',
+        distributionId: 'b-product-shots',
+        distributionVersion: '3',
+        version: 'v0.46.3',
+        workspaceId: SILVERSIDE,
+        lastLaunchedAt: Date.parse('2026-12-01T19:10:00.000Z'),
+        statusTag: { style: 'update', label: 'Update available', version: '4' }
+      }),
+      localBuild(machine, {
+        name: 'ComfyUI',
+        workspaceId: SILVERSIDE,
+        lastLaunchedAt: Date.parse('2026-11-30T10:00:00.000Z')
+      }),
+      cloudBuild()
+    ],
+    auth: {
+      signedIn: true,
+      email: 'someone@comfy.org',
+      workspaceId: SILVERSIDE,
+      workspaceName: 'Silverside',
+      workspaceType: 'team'
+    },
+    settings: { dashboardWorkspaceId: SILVERSIDE },
+    workspaces: [
+      { id: 'w-personal', name: 'Personal Workspace', type: 'personal', role: 'owner' },
+      {
+        id: SILVERSIDE,
+        name: 'Silverside',
+        type: 'team',
+        role: 'owner',
+        subscriptionTier: 'CREATOR'
+      }
+    ],
+    replies: { getManagedBuildsEnabled: async () => enabled },
+    cloud: {
+      listBuilds: async () => [
+        {
+          id: 'b-product-shots',
+          name: 'Product shots',
+          version: '4',
+          state: 'update-available',
+          installedVersion: 3,
+          creatorName: 'Maya'
+        },
+        {
+          id: 'b-hunyuan-video',
+          name: 'Hunyuan video',
+          version: '2',
+          state: 'installable',
+          creatorName: 'Jonah',
+          sizeBytes: 22_800_000_000
+        },
+        {
+          id: 'b-video-upscale',
+          name: 'Video upscale',
+          version: '2',
+          state: 'installable',
+          creatorName: 'Maya',
+          sizeBytes: 18_400_000_000
+        },
+        {
+          id: 'b-flux-lora-lab',
+          name: 'Flux LoRA lab',
+          version: '5',
+          state: 'installable',
+          creatorName: 'Priya',
+          sizeBytes: 31_000_000_000
+        }
+      ],
+      listCloudBuilds: async () =>
+        enabled
+          ? [
+              {
+                deploymentId: 'd-hunyuan-video',
+                buildId: 'b-hunyuan-video',
+                name: 'Hunyuan video',
+                deploymentName: 'default',
+                version: 2,
+                status: 'running',
+                updatedAt: '2026-12-02T03:10:00.000Z'
+              }
+            ]
+          : []
+    }
+  }
 }

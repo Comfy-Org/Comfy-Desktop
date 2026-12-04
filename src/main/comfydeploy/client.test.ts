@@ -1,0 +1,97 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ComfyDeployClient } from './client'
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' }
+  })
+}
+
+function deployment(id: string, extra: Record<string, unknown> = {}) {
+  return {
+    id,
+    status: 'ready',
+    releaseId: 'rel-1',
+    createdAt: '2026-12-01T00:00:00Z',
+    updatedAt: '2026-12-01T00:00:00Z',
+    ...extra
+  }
+}
+
+function client(onUnauthorized = vi.fn()) {
+  return new ComfyDeployClient({
+    baseUrl: 'https://deploy.test/',
+    auth: { getAccessToken: async () => 'tok', onUnauthorized }
+  })
+}
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('ComfyDeployClient', () => {
+  it('pages through deployments of a build and drops deleted ones', async () => {
+    const f = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse(200, {
+          deployments: [deployment('d1'), deployment('d2', { deletedAt: '2026-12-02T00:00:00Z' })],
+          hasMore: true,
+          nextCursor: 'c1'
+        })
+      )
+      .mockResolvedValueOnce(jsonResponse(200, { deployments: [deployment('d3')], hasMore: false }))
+    vi.stubGlobal('fetch', f)
+
+    const live = await client().listLiveDeployments('build-1')
+
+    expect(live.map((d) => d.id)).toEqual(['d1', 'd3'])
+    expect(f).toHaveBeenNthCalledWith(
+      1,
+      'https://deploy.test/v1/deployments?buildId=build-1&limit=100',
+      expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer tok' }) })
+    )
+    expect(f).toHaveBeenNthCalledWith(
+      2,
+      'https://deploy.test/v1/deployments?buildId=build-1&limit=100&after=c1',
+      expect.anything()
+    )
+  })
+
+  it('sends start, stop and delete to the deployment', async () => {
+    const f = vi.fn(async (_url: string, _init: RequestInit) => new Response(null, { status: 202 }))
+    vi.stubGlobal('fetch', f)
+    const c = client()
+
+    await c.startDeployment('d 1')
+    await c.stopDeployment('d1')
+    await c.deleteDeployment('d1')
+
+    expect(f.mock.calls.map((call) => [call[1].method, call[0]])).toEqual([
+      ['POST', 'https://deploy.test/v1/deployments/d%201/start'],
+      ['POST', 'https://deploy.test/v1/deployments/d1/stop'],
+      ['DELETE', 'https://deploy.test/v1/deployments/d1']
+    ])
+  })
+
+  it('reports a 401 to the token provider and throws unauthorized', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse(401, {}))
+    )
+    const onUnauthorized = vi.fn()
+
+    await expect(client(onUnauthorized).stopDeployment('d1')).rejects.toMatchObject({
+      kind: 'unauthorized'
+    })
+    expect(onUnauthorized).toHaveBeenCalledWith('tok')
+  })
+
+  it('refuses to call the API when signed out', async () => {
+    const f = vi.fn()
+    vi.stubGlobal('fetch', f)
+    const signedOut = new ComfyDeployClient({ auth: { getAccessToken: async () => null } })
+
+    await expect(signedOut.listLiveDeployments('b')).rejects.toMatchObject({ kind: 'unauthorized' })
+    expect(f).not.toHaveBeenCalled()
+  })
+})

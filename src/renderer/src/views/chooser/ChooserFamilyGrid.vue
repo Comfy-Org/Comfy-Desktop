@@ -1,17 +1,32 @@
 <script setup lang="ts">
 import { onBeforeUpdate, useTemplateRef, type ComponentPublicInstance } from 'vue'
 import ChooserInstallTile from './ChooserInstallTile.vue'
+import ChooserAvailableBuildTile from './ChooserAvailableBuildTile.vue'
+import ChooserCloudBuildTile, { type CloudBuildMenuAction } from './ChooserCloudBuildTile.vue'
 import { useAutoStartBuild } from '../../composables/useAutoStartBuild'
-import type { Installation } from '../../types/ipc'
+import type { DevPlatformBuild, DevPlatformCloudBuild, Installation } from '../../types/ipc'
+
+export interface ManagedBuildsGridContext {
+  badgeFor: (installation: Installation) => { name: string; tier: string | null } | undefined
+  runsOnCloud: (installation: Installation) => boolean
+  installsHere: (buildId: string) => boolean
+  showsDeploymentName: (cloudBuild: DevPlatformCloudBuild) => boolean
+}
 
 const props = withDefaults(
   defineProps<{
     installations: Installation[]
+    cloudBuilds?: DevPlatformCloudBuild[]
+    availableBuilds?: DevPlatformBuild[]
+    managed?: ManagedBuildsGridContext
     showFreeRunsPill?: boolean
     showWhyCloud?: boolean
     loggedOut?: boolean
   }>(),
   {
+    cloudBuilds: () => [],
+    availableBuilds: () => [],
+    managed: undefined,
     showFreeRunsPill: false,
     showWhyCloud: false,
     loggedOut: false
@@ -22,6 +37,11 @@ const emit = defineEmits<{
   pick: [installation: Installation]
   'open-details': [installation: Installation]
   'why-cloud': []
+  'run-installation-on-cloud': [installation: Installation]
+  'run-build-on-cloud': [build: DevPlatformBuild]
+  'install-build': [build: DevPlatformBuild]
+  'open-cloud-build': [cloudBuild: DevPlatformCloudBuild]
+  'cloud-build-action': [cloudBuild: DevPlatformCloudBuild, action: CloudBuildMenuAction]
 }>()
 
 const autoStart = useAutoStartBuild()
@@ -99,9 +119,28 @@ function unlockTileSize(el: Element): void {
         :show-why-cloud="props.showWhyCloud && installation.sourceCategory === 'cloud'"
         :auto-start="autoStart.startsOnOpen(installation.id)"
         :logged-out="props.loggedOut"
+        :workspace-badge="props.managed?.badgeFor(installation)"
+        :run-on-cloud="props.managed?.runsOnCloud(installation) ?? false"
         @why-cloud="emit('why-cloud')"
         @pick="emit('pick', $event)"
         @open-details="emit('open-details', $event)"
+        @run-on-cloud="emit('run-installation-on-cloud', $event)"
+      />
+      <ChooserCloudBuildTile
+        v-for="cloudBuild in props.cloudBuilds"
+        :key="`cloud-build:${cloudBuild.deploymentId}`"
+        :cloud-build="cloudBuild"
+        :installs-here="props.managed?.installsHere(cloudBuild.buildId) ?? false"
+        :show-deployment-name="props.managed?.showsDeploymentName(cloudBuild) ?? false"
+        @open="emit('open-cloud-build', $event)"
+        @action="(target, action) => emit('cloud-build-action', target, action)"
+      />
+      <ChooserAvailableBuildTile
+        v-for="build in props.availableBuilds"
+        :key="`available-build:${build.id}`"
+        :build="build"
+        @install="emit('install-build', $event)"
+        @run-on-cloud="emit('run-build-on-cloud', $event)"
       />
     </TransitionGroup>
   </div>

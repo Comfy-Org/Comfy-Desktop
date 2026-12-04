@@ -33,6 +33,7 @@ import Button from '@comfyorg/design-system/button/Button'
 import { useModal } from '../composables/useModal'
 import { useAuthStore } from '../stores/authStore'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
+import { useManagedBuildsStore } from '../stores/managedBuildsStore'
 
 import type {
   InstallBuildResult,
@@ -146,6 +147,8 @@ const sourceError = ref('')
 const workspaceId = ref<string | null>(null)
 const selectedBuildId = ref('')
 const selectedBuildTargetId = ref('')
+const managedBuildsStore = useManagedBuildsStore()
+let requestedBuildId: string | null = null
 const managedWorkspaceId = computed(() => {
   if (!authStore.isSignedIn || !workspaceId.value) return null
   if (workspaceId.value !== PERSONAL_WORKSPACE_ID) return workspaceId.value
@@ -558,6 +561,7 @@ async function open(opts: OpenOpts = {}): Promise<void> {
   workspaceInstallMode.value = 'public'
   selectedBuildId.value = ''
   selectedBuildTargetId.value = ''
+  requestedBuildId = managedBuildsStore.takePendingInstall()
   cameFromSetup.value = opts.cameFromSetup === true
   needsConsent.value = cameFromSetup.value && opts.needsConsent === true
   consentAccepted.value = false
@@ -673,7 +677,10 @@ async function initializeManagedBuilds(gen: number, refreshBuilds: boolean): Pro
     }
     if (refreshBuilds || !authStore.buildsLoaded) await authStore.fetchBuilds()
     if (gen !== modeGeneration || !managedBuildMode.value) return
-    selectedBuildId.value = workspaceBuilds.value[0]?.id ?? ''
+    selectedBuildId.value =
+      workspaceBuilds.value.find((build) => build.id === requestedBuildId)?.id ??
+      workspaceBuilds.value[0]?.id ??
+      ''
     suggestManagedBuildName(selectedBuild.value)
   } catch {
     if (gen === modeGeneration && managedBuildMode.value) emit('close')

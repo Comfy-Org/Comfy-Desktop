@@ -1,0 +1,305 @@
+import { computed, type Ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useAuthStore } from '../stores/authStore'
+import { useManagedBuildsStore } from '../stores/managedBuildsStore'
+import { useModal } from './useModal'
+import { emitTelemetryAction } from '../lib/telemetry'
+import { PERSONAL_WORKSPACE_ID } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
+import type { FilterKey } from './useInstallList'
+import type { ManagedBuildsGridContext } from '../views/chooser/ChooserFamilyGrid.vue'
+import type { CloudBuildMenuAction } from '../views/chooser/ChooserCloudBuildTile.vue'
+import type {
+  CloudBuildAction,
+  DevPlatformBuild,
+  DevPlatformCloudBuild,
+  Installation
+} from '../types/ipc'
+
+const MANAGED_SOURCE_ID = 'comfybuilder'
+const MERGED_GRID_LIMIT = 2
+
+export interface ManagedBuildsSection {
+  key: 'builds' | 'local' | 'cloud' | 'available'
+  installations: Installation[]
+  cloudBuilds: DevPlatformCloudBuild[]
+  availableBuilds: DevPlatformBuild[]
+}
+
+interface ManagedBuildsPageOptions {
+  searchQuery: Ref<string>
+  activeFilter: Ref<FilterKey>
+  scopedInstalls: Ref<Installation[]>
+  scopedVisibleInstalls: Ref<Installation[]>
+  selectedWorkspaceId: Ref<string>
+  selectedManagedWorkspaceId: Ref<string | null>
+  requestInstall: () => void
+}
+
+export function managedBuildIdOf(inst: Installation): string | null {
+  if (inst.sourceId !== MANAGED_SOURCE_ID) return null
+  return typeof inst.distributionId === 'string' && inst.distributionId ? inst.distributionId : null
+}
+
+function isAvailableBuild(build: DevPlatformBuild): boolean {
+  return (
+    (build.state === 'installable' || build.state === 'platform-mismatch') &&
+    build.installedVersion === undefined
+  )
+}
+
+export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
+  const { t } = useI18n()
+  const modal = useModal()
+  const authStore = useAuthStore()
+  const store = useManagedBuildsStore()
+
+  const active = computed(
+    () =>
+      store.enabled &&
+      authStore.isSignedIn &&
+      opts.selectedManagedWorkspaceId.value !== null &&
+      authStore.status.workspaceId === opts.selectedManagedWorkspaceId.value
+  )
+
+  const installedBuildIds = computed(
+    () =>
+      new Set(
+        opts.scopedInstalls.value.map(managedBuildIdOf).filter((id): id is string => id !== null)
+      )
+  )
+
+  const cloudBuilds = computed(() =>
+    active.value
+      ? store.cloudBuilds.filter((build) => !installedBuildIds.value.has(build.buildId))
+      : []
+  )
+
+  const deployedBuildIds = computed(() => new Set(store.cloudBuilds.map((build) => build.buildId)))
+
+  const availableBuilds = computed(() =>
+    active.value
+      ? authStore.builds.filter(
+          (build) =>
+            isAvailableBuild(build) &&
+            !installedBuildIds.value.has(build.id) &&
+            !deployedBuildIds.value.has(build.id)
+        )
+      : []
+  )
+
+  function matchesSearch(name: string): boolean {
+    const query = opts.searchQuery.value.trim().toLocaleLowerCase()
+    return !query || name.toLocaleLowerCase().includes(query)
+  }
+
+  const shownCloudBuilds = computed(() =>
+    opts.activeFilter.value === 'all' || opts.activeFilter.value === 'cloud'
+      ? cloudBuilds.value.filter((build) => matchesSearch(build.name))
+      : []
+  )
+
+  const shownAvailableBuilds = computed(() =>
+    opts.activeFilter.value === 'all'
+      ? availableBuilds.value.filter((build) => matchesSearch(build.name))
+      : []
+  )
+
+  const hasManagedBuilds = computed(
+    () => cloudBuilds.value.length > 0 || availableBuilds.value.length > 0
+  )
+
+  const showsNothing = computed(
+    () =>
+      opts.scopedVisibleInstalls.value.length === 0 &&
+      shownCloudBuilds.value.length === 0 &&
+      shownAvailableBuilds.value.length === 0
+  )
+
+  const sections = computed<ManagedBuildsSection[]>(() => {
+    const installs = opts.scopedVisibleInstalls.value
+    const cloud = shownCloudBuilds.value
+    const sections: ManagedBuildsSection[] = []
+    if (cloud.length === 0 || installs.length + cloud.length <= MERGED_GRID_LIMIT) {
+      sections.push({
+        key: 'builds',
+        installations: installs,
+        cloudBuilds: cloud,
+        availableBuilds: []
+      })
+    } else {
+      sections.push(
+        {
+          key: 'local',
+          installations: installs.filter((inst) => inst.sourceCategory !== 'cloud'),
+          cloudBuilds: [],
+          availableBuilds: []
+        },
+        {
+          key: 'cloud',
+          installations: installs.filter((inst) => inst.sourceCategory === 'cloud'),
+          cloudBuilds: cloud,
+          availableBuilds: []
+        }
+      )
+    }
+    sections.push({
+      key: 'available',
+      installations: [],
+      cloudBuilds: [],
+      availableBuilds: shownAvailableBuilds.value
+    })
+    return sections.filter(
+      (section) =>
+        section.installations.length + section.cloudBuilds.length + section.availableBuilds.length >
+        0
+    )
+  })
+
+  const workspaceBadge = computed(() => {
+    const id = opts.selectedWorkspaceId.value
+    const workspace =
+      id === PERSONAL_WORKSPACE_ID
+        ? authStore.personalWorkspace
+        : authStore.workspaces.find((candidate) => candidate.id === id)
+    return workspace
+      ? { name: workspace.name, tier: workspace.subscriptionTier ?? null }
+      : undefined
+  })
+
+  const deploymentCounts = computed(() => {
+    const counts = new Map<string, number>()
+    for (const build of store.cloudBuilds) {
+      counts.set(build.buildId, (counts.get(build.buildId) ?? 0) + 1)
+    }
+    return counts
+  })
+
+  const gridContext = computed<ManagedBuildsGridContext | undefined>(() =>
+    active.value
+      ? {
+          badgeFor: (inst) => (managedBuildIdOf(inst) ? workspaceBadge.value : undefined),
+          runsOnCloud: (inst) => managedBuildIdOf(inst) !== null && inst.status === 'installed',
+          installsHere: (buildId) =>
+            authStore.builds.some((build) => build.id === buildId && build.state === 'installable'),
+          showsDeploymentName: (cloudBuild) =>
+            (deploymentCounts.value.get(cloudBuild.buildId) ?? 0) > 1
+        }
+      : undefined
+  )
+
+  async function refresh(): Promise<void> {
+    if (!(await store.resolveEnabled())) return
+    if (!active.value) {
+      store.clearCloudBuilds()
+      return
+    }
+    await store.fetchCloudBuilds()
+  }
+
+  async function alertFailure(name: string, message: string): Promise<void> {
+    await modal.alert({
+      title: t('devPlatform.managedBuilds.actionFailedTitle', { name }),
+      message
+    })
+  }
+
+  async function runCloudAction(
+    cloudBuild: DevPlatformCloudBuild,
+    action: CloudBuildAction
+  ): Promise<boolean> {
+    try {
+      const result = await window.api.comfybuilder.runCloudBuildAction(
+        cloudBuild.deploymentId,
+        action
+      )
+      if (result.ok) return true
+      await alertFailure(cloudBuild.name, result.message)
+    } catch (err) {
+      await alertFailure(cloudBuild.name, (err as Error)?.message || String(err))
+    }
+    return false
+  }
+
+  async function openCloudBuild(cloudBuild: DevPlatformCloudBuild): Promise<void> {
+    if (cloudBuild.status === 'stopped' && !(await runCloudAction(cloudBuild, 'start'))) return
+    await window.api.comfybuilder.openCloudBuild(cloudBuild.deploymentId)
+    if (cloudBuild.status === 'stopped') void store.fetchCloudBuilds()
+  }
+
+  async function runBuildOnCloud(buildId: string, entry: string): Promise<void> {
+    const deployed = store.cloudBuilds.find(
+      (build) => build.buildId === buildId && build.status !== 'failed'
+    )
+    emitTelemetryAction('comfy.desktop.managed_builds.run_on_cloud', {
+      entry,
+      target: deployed ? 'cloud' : 'platform'
+    })
+    if (deployed) await openCloudBuild(deployed)
+    else await window.api.comfybuilder.openOnPlatform({ kind: 'build', buildId })
+  }
+
+  function installBuild(buildId: string, entry: string): void {
+    emitTelemetryAction('comfy.desktop.managed_builds.install_clicked', { entry })
+    store.requestInstall(buildId)
+    opts.requestInstall()
+  }
+
+  async function deleteCloudBuild(cloudBuild: DevPlatformCloudBuild): Promise<void> {
+    const confirmed = await modal.confirm({
+      title: t('devPlatform.managedBuilds.deleteTitle', { name: cloudBuild.name }),
+      message: t('devPlatform.managedBuilds.deleteMessage'),
+      confirmLabel: t('devPlatform.managedBuilds.deleteConfirm'),
+      confirmStyle: 'danger'
+    })
+    if (!confirmed) return
+    if (!(await runCloudAction(cloudBuild, 'delete'))) return
+    store.forgetCloudBuild(cloudBuild.deploymentId)
+    void store.fetchCloudBuilds()
+  }
+
+  async function onCloudBuildAction(
+    cloudBuild: DevPlatformCloudBuild,
+    action: CloudBuildMenuAction
+  ): Promise<void> {
+    emitTelemetryAction('comfy.desktop.managed_builds.cloud_action', { action })
+    if (action === 'start') return openCloudBuild(cloudBuild)
+    if (action === 'install') return installBuild(cloudBuild.buildId, 'cloud_build_menu')
+    if (action === 'manage') {
+      return window.api.comfybuilder.openOnPlatform({
+        kind: 'deployment',
+        deploymentId: cloudBuild.deploymentId
+      })
+    }
+    if (action === 'copy-link') {
+      const link = await window.api.comfybuilder.cloudBuildLink(cloudBuild.deploymentId)
+      if (link) await navigator.clipboard.writeText(link)
+      return
+    }
+    if (action === 'delete') return deleteCloudBuild(cloudBuild)
+    if (await runCloudAction(cloudBuild, 'stop')) void store.fetchCloudBuilds()
+  }
+
+  const handlers = {
+    'run-installation-on-cloud': (inst: Installation) => {
+      const buildId = managedBuildIdOf(inst)
+      if (buildId) void runBuildOnCloud(buildId, 'installed_build')
+    },
+    'run-build-on-cloud': (build: DevPlatformBuild) =>
+      void runBuildOnCloud(build.id, 'available_build'),
+    'install-build': (build: DevPlatformBuild) => installBuild(build.id, 'available_build'),
+    'open-cloud-build': (cloudBuild: DevPlatformCloudBuild) => void openCloudBuild(cloudBuild),
+    'cloud-build-action': (cloudBuild: DevPlatformCloudBuild, action: CloudBuildMenuAction) =>
+      void onCloudBuildAction(cloudBuild, action)
+  }
+
+  return {
+    active,
+    hasCloudBuilds: computed(() => cloudBuilds.value.length > 0),
+    hasManagedBuilds,
+    showsNothing,
+    sections,
+    gridContext,
+    handlers,
+    refresh
+  }
+}

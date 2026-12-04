@@ -73,6 +73,25 @@ export interface DevPlatformBuild {
   installedVersion?: number
 }
 
+export type DevPlatformCloudBuildStatus = 'running' | 'starting' | 'stopping' | 'stopped' | 'failed'
+
+export interface DevPlatformCloudBuild {
+  deploymentId: string
+  buildId: string
+  name: string
+  deploymentName?: string
+  version?: number
+  status: DevPlatformCloudBuildStatus
+  updatedAt: string
+}
+
+export type CloudBuildAction = 'start' | 'stop' | 'delete'
+
+export type CloudBuildActionResult = { ok: true } | { ok: false; message: string }
+
+export type PlatformPageTarget =
+  { kind: 'build'; buildId: string } | { kind: 'deployment'; deploymentId: string }
+
 export type AddFailureReason = 'location'
 
 export interface InstallBuildResult {
@@ -1609,6 +1628,7 @@ export interface ElectronApi {
   refreshCreditBalance(): Promise<CreditBalanceState>
   onCreditBalanceChanged(callback: (state: CreditBalanceState) => void): Unsubscribe
   getCloudFreeRunsEnabled(): Promise<boolean>
+  getManagedBuildsEnabled(): Promise<boolean>
   quitApp(): Promise<void>
   relaunchApp(): Promise<void>
   resetZoom(): Promise<void>
@@ -1635,6 +1655,14 @@ export interface ElectronApi {
     promoteLocalInstance(installationId: string): Promise<PromoteLocalInstanceResult>
     openAgentApp(app: AgentApp, prompt: string): Promise<boolean>
     prepareDeployHandoff(installationId: string): Promise<DeployHandoffResult>
+    listCloudBuilds(): Promise<DevPlatformCloudBuild[]>
+    runCloudBuildAction(
+      deploymentId: string,
+      action: CloudBuildAction
+    ): Promise<CloudBuildActionResult>
+    openOnPlatform(target: PlatformPageTarget): Promise<void>
+    openCloudBuild(deploymentId: string): Promise<void>
+    cloudBuildLink(deploymentId: string): Promise<string | null>
   }
 
   checkForUpdate(): Promise<{ available: boolean; version?: string; error?: string }>

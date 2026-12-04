@@ -2076,6 +2076,33 @@
       "preparing": "Taking a snapshot…",
       "play": "Play",
       "pause": "Pause"
+    },
+    "managedBuilds": {
+      "notInstalled": "Not installed",
+      "notAvailableHere": "Not available on this computer",
+      "install": "Install",
+      "runOnCloud": "Run on Cloud",
+      "comfyCloud": "Comfy Cloud",
+      "sizeGb": "{size} GB",
+      "status": {
+        "running": "Running",
+        "starting": "Starting",
+        "stopping": "Stopping",
+        "stopped": "Stopped",
+        "failed": "Needs attention"
+      },
+      "menu": {
+        "start": "Start",
+        "stop": "Stop",
+        "installHere": "Install on this computer",
+        "manageOnPlatform": "Manage on Platform",
+        "copyLink": "Copy link",
+        "delete": "Delete"
+      },
+      "deleteTitle": "Delete {name} on Comfy Cloud?",
+      "deleteMessage": "Its Cloud server and the models it holds are released. The build stays in your workspace, so you can run it on Cloud again.",
+      "deleteConfirm": "Delete",
+      "actionFailedTitle": "Couldn't change {name} on Comfy Cloud"
     }
   },
   "errors": {

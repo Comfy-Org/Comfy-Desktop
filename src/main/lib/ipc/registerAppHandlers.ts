@@ -43,6 +43,7 @@ import { isOpenableExternalUrl, openExternalUrl } from '../openExternal'
 import { getCachedWorkspaceName } from '../../cloud/tokenStore'
 import { getCloudSession } from '../../devplatform/session'
 import { getCloudFreeRunsEnabledAsync } from '../cloudFreeRuns'
+import { isManagedBuildsEnabled } from '../managedBuildsFlag'
 import { getUserTierAsync } from '../userTier'
 import { getStableTags } from '../comfyui-releases'
 import { defaultBenchmarksDir } from '../paths'
@@ -90,6 +91,8 @@ export function registerAppHandlers(): void {
   ipcMain.handle('get-cloud-user-tier', () => getUserTierAsync())
 
   ipcMain.handle('get-cloud-free-runs-enabled', () => getCloudFreeRunsEnabledAsync())
+
+  ipcMain.handle('get-managed-builds-enabled', () => isManagedBuildsEnabled())
 
   ipcMain.handle('get-sources', () =>
     sources

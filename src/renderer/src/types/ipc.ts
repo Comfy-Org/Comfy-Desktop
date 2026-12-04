@@ -124,6 +124,10 @@ export type {
   CloudUserTier,
   CreditBalanceState,
   InstallBuildResult,
+  CloudBuildAction,
+  DevPlatformBuild,
+  DevPlatformCloudBuild,
+  DevPlatformCloudBuildStatus,
   ElectronApi
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
 export {

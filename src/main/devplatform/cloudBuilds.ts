@@ -1,0 +1,68 @@
+import type { ComfyBuilderClient } from '../comfybuilder/client'
+import type { Build } from '../comfybuilder/types'
+import type { ComfyDeployClient, DeploymentStatus } from '../comfydeploy/client'
+import { runPool } from '../sources/standalone/templateDownloadCore'
+import type {
+  DevPlatformCloudBuild,
+  DevPlatformCloudBuildStatus
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
+
+const BUILD_CONCURRENCY = 6
+
+const STATUS_BY_DEPLOYMENT: Record<DeploymentStatus, DevPlatformCloudBuildStatus> = {
+  queued: 'starting',
+  provisioning: 'starting',
+  starting: 'starting',
+  ready: 'running',
+  unhealthy: 'failed',
+  stopping: 'stopping',
+  stop_failed: 'failed',
+  stopped: 'stopped',
+  failed: 'failed'
+}
+
+export function cloudBuildStatus(status: string): DevPlatformCloudBuildStatus {
+  return STATUS_BY_DEPLOYMENT[status as DeploymentStatus] ?? 'failed'
+}
+
+async function cloudBuildsOf(
+  builder: Pick<ComfyBuilderClient, 'listVersions'>,
+  deploy: Pick<ComfyDeployClient, 'listLiveDeployments'>,
+  build: Build
+): Promise<DevPlatformCloudBuild[]> {
+  const deployments = await deploy.listLiveDeployments(build.id)
+  if (deployments.length === 0) return []
+  const versions = await builder.listVersions(build.id)
+  const versionOf = new Map(versions.map((version) => [version.id, version.version]))
+  return deployments.map((deployment) => {
+    const version = versionOf.get(deployment.releaseId)
+    return {
+      deploymentId: deployment.id,
+      buildId: build.id,
+      name: build.name,
+      ...(deployment.name ? { deploymentName: deployment.name } : {}),
+      ...(version !== undefined ? { version } : {}),
+      status: cloudBuildStatus(deployment.status),
+      updatedAt: deployment.updatedAt
+    }
+  })
+}
+
+export async function listCloudBuilds(
+  builder: Pick<ComfyBuilderClient, 'listVersions'>,
+  deploy: Pick<ComfyDeployClient, 'listLiveDeployments'>,
+  builds: readonly Build[]
+): Promise<DevPlatformCloudBuild[]> {
+  const perBuild: DevPlatformCloudBuild[][] = new Array(builds.length).fill([])
+  await runPool(builds, BUILD_CONCURRENCY, async (build, index) => {
+    try {
+      perBuild[index] = await cloudBuildsOf(builder, deploy, build)
+    } catch (err) {
+      console.warn(
+        '[dev-platform] Could not list Cloud deployments of a build:',
+        (err as Error)?.name
+      )
+    }
+  })
+  return perBuild.flat().sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+}

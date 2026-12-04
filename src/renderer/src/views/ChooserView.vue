@@ -11,6 +11,8 @@ import { useInstallList } from '../composables/useInstallList'
 import { useInstallingBuilds } from '../composables/useBuildProgress'
 import { useModal } from '../composables/useModal'
 import { useCloudGate } from '../composables/useCloudGate'
+import { useManagedBuildsPage } from '../composables/useManagedBuildsPage'
+import { useManagedBuildsStore } from '../stores/managedBuildsStore'
 import { emitTelemetryAction } from '../lib/telemetry'
 import { Plus, RefreshCw, Search, Server } from '@lucide/vue'
 import WhyTryCloudModal from '../components/WhyTryCloudModal.vue'
@@ -58,6 +60,8 @@ const authStore = useAuthStore()
 const modal = useModal()
 const dashboardScope = useDashboardScopeStore()
 void dashboardScope.initialize()
+const managedBuildsStore = useManagedBuildsStore()
+void managedBuildsStore.resolveEnabled()
 
 onMounted(() => {
   if (installationStore.installations.length === 0) {
@@ -75,29 +79,7 @@ defineExpose({ activeFilter })
 const selectedManagedWorkspaceId = computed(() =>
   authStore.sessionWorkspaceFor(dashboardScope.selectedWorkspaceId)
 )
-
-let buildPrefetchGeneration = 0
-watch(
-  [() => authStore.isSignedIn, selectedManagedWorkspaceId],
-  async ([signedIn, workspaceId]) => {
-    const generation = ++buildPrefetchGeneration
-    if (!signedIn || !workspaceId) return
-    const intent = dashboardScope.takeChosenSelection() ? 'chosen' : 'restored'
-    try {
-      if (authStore.status.workspaceId !== workspaceId) {
-        await authStore.switchWorkspace(workspaceId, intent)
-      }
-      if (
-        generation !== buildPrefetchGeneration ||
-        selectedManagedWorkspaceId.value !== workspaceId ||
-        authStore.status.workspaceId !== workspaceId
-      )
-        return
-      await authStore.fetchBuilds()
-    } catch {}
-  },
-  { immediate: true }
-)
+const selectedWorkspaceId = computed(() => dashboardScope.selectedWorkspaceId)
 
 function installationIsInSelectedScope(inst: Installation): boolean {
   return isInstallationInWorkspace(inst, dashboardScope.selectedWorkspaceId)
@@ -121,6 +103,40 @@ const scopedVisibleInstalls = computed(() => {
 })
 const scopedInstalls = computed(() => effectiveInstalls.value.filter(installationIsInSelectedScope))
 
+const managedBuilds = useManagedBuildsPage({
+  searchQuery,
+  activeFilter,
+  scopedInstalls,
+  scopedVisibleInstalls,
+  selectedWorkspaceId,
+  selectedManagedWorkspaceId,
+  requestInstall: () => emit('show-new-install')
+})
+
+let buildPrefetchGeneration = 0
+watch(
+  [() => authStore.isSignedIn, selectedManagedWorkspaceId],
+  async ([signedIn, workspaceId]) => {
+    const generation = ++buildPrefetchGeneration
+    managedBuildsStore.clearCloudBuilds()
+    if (!signedIn || !workspaceId) return
+    const intent = dashboardScope.takeChosenSelection() ? 'chosen' : 'restored'
+    try {
+      if (authStore.status.workspaceId !== workspaceId) {
+        await authStore.switchWorkspace(workspaceId, intent)
+      }
+      if (
+        generation !== buildPrefetchGeneration ||
+        selectedManagedWorkspaceId.value !== workspaceId ||
+        authStore.status.workspaceId !== workspaceId
+      )
+        return
+      await Promise.all([authStore.fetchBuilds(), managedBuilds.refresh()])
+    } catch {}
+  },
+  { immediate: true }
+)
+
 const whereOptions = computed(() => {
   const has = (category: string): boolean =>
     scopedInstalls.value.some((inst) => inst.sourceCategory === category)
@@ -128,7 +144,8 @@ const whereOptions = computed(() => {
     { value: 'all', label: t('chooser.filterAll') },
     { value: 'local', label: t('chooser.filterThisComputer') }
   ]
-  if (has('cloud')) options.push({ value: 'cloud', label: t('chooser.filterCloud') })
+  if (has('cloud') || managedBuilds.hasCloudBuilds.value)
+    options.push({ value: 'cloud', label: t('chooser.filterCloud') })
   if (has('remote')) options.push({ value: 'remote', label: t('chooser.filterRemote') })
   return options
 })
@@ -139,12 +156,14 @@ watch(whereOptions, (options) => {
 const hasFilters = computed(
   () => searchQuery.value.trim().length > 0 || activeFilter.value !== 'all'
 )
-const hasNoBuilds = computed(() => scopedInstalls.value.length === 0)
+const hasNoBuilds = computed(
+  () => scopedInstalls.value.length === 0 && !managedBuilds.hasManagedBuilds.value
+)
 const showNoMatches = computed(
-  () => !hasNoBuilds.value && scopedVisibleInstalls.value.length === 0 && hasFilters.value
+  () => !hasNoBuilds.value && managedBuilds.showsNothing.value && hasFilters.value
 )
 const showNoBuilds = computed(
-  () => hasNoBuilds.value || (scopedVisibleInstalls.value.length === 0 && !hasFilters.value)
+  () => hasNoBuilds.value || (managedBuilds.showsNothing.value && !hasFilters.value)
 )
 
 function clearFilters(): void {
@@ -160,7 +179,7 @@ async function refreshWorkspace(): Promise<void> {
   if (selected && authStore.status.workspaceId !== selected) {
     await authStore.switchWorkspace(selected).catch(() => {})
   }
-  await Promise.all([authStore.fetchWorkspaces(), authStore.fetchBuilds()])
+  await Promise.all([authStore.fetchWorkspaces(), authStore.fetchBuilds(), managedBuilds.refresh()])
 }
 
 async function pickInstall(inst: Installation): Promise<void> {
@@ -366,6 +385,26 @@ const gridHandlers = {
         :title="t('chooser.noBuildsTitle')"
         :text="t('chooser.noBuildsBody')"
       />
+
+      <div
+        v-else-if="managedBuilds.active.value"
+        class="flex flex-col gap-10"
+        data-testid="managed-builds-sections"
+      >
+        <ChooserFamilyGrid
+          v-for="section in managedBuilds.sections.value"
+          :key="section.key"
+          :data-testid="`managed-builds-section-${section.key}`"
+          :installations="section.installations"
+          :cloud-builds="section.cloudBuilds"
+          :available-builds="section.availableBuilds"
+          :managed="managedBuilds.gridContext.value"
+          :show-free-runs-pill="showCloudFreeRunsPill"
+          :show-why-cloud="showWhyCloud"
+          :logged-out="authStore.isSignedOut"
+          v-on="{ ...gridHandlers, ...managedBuilds.handlers }"
+        />
+      </div>
 
       <ChooserFamilyGrid
         v-else

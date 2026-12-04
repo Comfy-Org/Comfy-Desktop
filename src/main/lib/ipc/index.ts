@@ -43,6 +43,7 @@ import {
 import { registerAssetsHandlers } from '../assets'
 import { registerAssetWorkflowHandlers } from '../assetWorkflows'
 import { registerEmbeddedSessionHandlers } from './registerEmbeddedSessionHandlers'
+import { registerManagedBuildsHandlers } from './registerManagedBuildsHandlers'
 import { registerCatalogHandlers } from './registerCatalogHandlers'
 import { registerAppsHandlers } from './registerAppsHandlers'
 import { registerAppsLocalHandlers } from './registerAppsLocalHandlers'
@@ -300,6 +301,7 @@ export function register(callbacks: RegisterCallbacks = {}): Promise<void> {
   registerCrashHandlers()
   registerTelemetryHandlers()
   registerDevPlatformHandlers()
+  registerManagedBuildsHandlers()
   registerCreditBalanceHandlers()
   registerAssetsHandlers()
   registerAssetWorkflowHandlers()
