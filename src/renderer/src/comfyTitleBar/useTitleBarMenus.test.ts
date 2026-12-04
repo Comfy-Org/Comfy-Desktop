@@ -4,7 +4,7 @@ import { mount } from '@vue/test-utils'
 import { useTitleBarMenus } from './useTitleBarMenus'
 
 vi.mock('vue-i18n', async (importOriginal) =>
-  (await import('@renderer/lib/vueI18nWithAppMessages')).vueI18nWithAppMessages(importOriginal)
+  (await import('../lib/vueI18nWithAppMessages')).vueI18nWithAppMessages(importOriginal)
 )
 
 type TitleMenuKind = 'menu' | 'downloads' | 'instance-picker'

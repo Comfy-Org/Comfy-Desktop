@@ -1,0 +1,576 @@
+export interface LegalDocBlock {
+  kind: 'h2' | 'h3' | 'p' | 'ul'
+  text?: string
+  items?: string[]
+}
+
+export interface LegalDoc {
+  effectiveDate: string
+  appliesTo: string
+  blocks: LegalDocBlock[]
+}
+
+export type LegalDocId = 'eula' | 'tos' | 'privacy' | 'notices'
+
+export const EULA: LegalDoc = {
+  effectiveDate: '2026-05-19',
+  appliesTo: 'Comfy Desktop',
+  blocks: [
+    {
+      kind: 'p',
+      text: 'This End-User License Agreement is a binding agreement between you and Comfy Org governing your installation and use of the Comfy Desktop application. By installing or using the Desktop App, you accept this EULA. If you do not agree, do not install or use the Desktop App.'
+    },
+
+    { kind: 'h2', text: '1. Definitions' },
+    {
+      kind: 'ul',
+      items: [
+        '**"Desktop App"** — the Comfy Desktop application, including all binaries, installers, signed packages, scripts, configuration, and bundled assets we distribute under the name "Comfy Desktop," "ComfyUI Desktop," "ComfyUI Desktop 2.0," "Comfy Desktop 2," or any successor naming.',
+        '**"Comfy Org," "we," "us," "our"** — the publisher of the Desktop App.',
+        '**"You"** — the individual or entity installing or using the Desktop App.',
+        '**"Source Code"** — the open-source source code published at github.com/Comfy-Org/Comfy-Desktop.',
+        '**"Your Content"** — workflows, prompts, models, generated outputs, configurations, or other data you create, import, or store using the Desktop App.'
+      ]
+    },
+
+    { kind: 'h2', text: '2. License grant' },
+    {
+      kind: 'p',
+      text: 'Subject to this EULA, we grant you a **worldwide, non-exclusive, royalty-free, revocable** license to:'
+    },
+    {
+      kind: 'ul',
+      items: [
+        'Install the Desktop App on any number of devices you own or control.',
+        'Use the Desktop App for personal, internal-business, or commercial purposes.',
+        'Make backup copies of the installed Desktop App.'
+      ]
+    },
+    {
+      kind: 'p',
+      text: '**Source code**: the Source Code from which the Desktop App is compiled is separately licensed under the **MIT License** — that license is unaffected by this EULA, and nothing here limits the rights granted by MIT with respect to the Source Code itself.'
+    },
+    {
+      kind: 'p',
+      text: 'This EULA governs only your use of the **compiled binary** we distribute (which includes auto-update behavior, bundled dependencies, telemetry endpoints, branding, and signed installers) — components that are not part of the open-source Source Code.'
+    },
+
+    { kind: 'h2', text: '3. Permitted use and restrictions' },
+    {
+      kind: 'p',
+      text: 'You may use the Desktop App for any lawful purpose. You agree **not to**:'
+    },
+    {
+      kind: 'ul',
+      items: [
+        'Use the Desktop App in violation of any applicable law, regulation, or third-party right.',
+        "Use the Desktop App to generate or distribute content that is illegal in your jurisdiction, including but not limited to child sexual abuse material (CSAM), non-consensual intimate imagery, or material that infringes another person's intellectual property.",
+        "Remove, alter, or obscure any copyright, trademark, or other proprietary notices in the Desktop App's user interface.",
+        'Use the Comfy Org name, logo, or branding to imply endorsement or affiliation that does not exist (see Section 8, Trademarks).',
+        'Distribute modified compiled binaries under our trademarks (you may modify and redistribute the **Source Code** under the MIT License, but the resulting binaries must not be branded as "ComfyUI Desktop," "Comfy Desktop," or any confusingly similar name).'
+      ]
+    },
+
+    { kind: 'h2', text: '4. Updates and auto-update' },
+    {
+      kind: 'p',
+      text: 'The Desktop App includes an automatic update mechanism that may, from time to time:'
+    },
+    {
+      kind: 'ul',
+      items: [
+        'Check our update servers for new versions.',
+        'Download and install updates automatically or after your confirmation, depending on your settings.',
+        "Update bundled dependencies (Python runtime, app frameworks) as part of the app's normal operation."
+      ]
+    },
+    {
+      kind: 'p',
+      text: 'You can disable automatic updates in Settings. If you do, you accept responsibility for keeping the Desktop App up to date and acknowledge that security fixes will not be applied automatically.'
+    },
+    {
+      kind: 'p',
+      text: 'We may discontinue support for older versions of the Desktop App at any time without notice. Discontinued versions may stop working with our cloud services, partner APIs, or model formats.'
+    },
+
+    { kind: 'h2', text: '5. Data collection' },
+    {
+      kind: 'p',
+      text: 'The Desktop App collects telemetry (usage analytics and crash reports) as described in the Privacy Policy linked from the same consent screen. Before you sign in to Comfy Cloud, this data is keyed only by a local device ID; if you sign in, it is linked to your Comfy account. You can turn telemetry off at any time in **Settings → Telemetry**. Doing so does not affect your ability to use the Desktop App.'
+    },
+    {
+      kind: 'p',
+      text: 'Your workflows, models, prompts, and generated outputs are **not** transmitted to us and remain on your local machine.'
+    },
+    {
+      kind: 'p',
+      text: 'If you separately sign in to **Comfy Cloud** from within the Desktop App, that activity is governed by the Comfy Org Terms of Service at comfy.org/terms and the Comfy Cloud privacy notice — not by this EULA.'
+    },
+
+    { kind: 'h2', text: '6. Your Content' },
+    {
+      kind: 'p',
+      text: 'You retain **all rights** to Your Content. We claim no ownership, license, or interest in:'
+    },
+    {
+      kind: 'ul',
+      items: [
+        'Workflows you create or import',
+        'Prompts you write',
+        'Models you install',
+        'Images, videos, audio, or other outputs you generate',
+        'Configurations and settings'
+      ]
+    },
+    {
+      kind: 'p',
+      text: 'You are responsible for ensuring that Your Content complies with applicable law and the licenses of the models you use.'
+    },
+
+    { kind: 'h2', text: '7. Third-party components' },
+    {
+      kind: 'p',
+      text: 'The Desktop App bundles open-source components governed by their own licenses. See the **Third-Party Notices** document for the full list and attributions.'
+    },
+    {
+      kind: 'p',
+      text: "The Desktop App also installs and manages **ComfyUI, custom nodes, and AI models** on your machine at your direction. Those components are **not part of the Desktop App's distributed binary** and are governed by their own licenses, which apply directly between you and the respective authors. Comfy Org is not a party to those agreements."
+    },
+
+    { kind: 'h2', text: '8. Trademarks' },
+    {
+      kind: 'p',
+      text: '"Comfy," "ComfyUI," "Comfy Desktop," "Comfy Cloud," and the Comfy logo are trademarks of Comfy Org. Nothing in this EULA grants you a license to use those marks. You may make non-commercial, descriptive references to the Desktop App in articles, tutorials, and reviews.'
+    },
+
+    { kind: 'h2', text: '9. Disclaimer of warranty' },
+    {
+      kind: 'p',
+      text: '**THE DESKTOP APP IS PROVIDED "AS-IS" AND "AS-AVAILABLE," WITHOUT WARRANTIES OF ANY KIND**, whether express, implied, or statutory, including (but not limited to) merchantability, fitness for a particular purpose, title, non-infringement, accuracy, or uninterrupted operation.'
+    },
+    {
+      kind: 'p',
+      text: 'We do not warrant that the Desktop App will be error-free, secure, or compatible with your hardware, operating system, or third-party software. Generative AI models bundled with or installed by the Desktop App may produce inaccurate, biased, offensive, or otherwise unsuitable outputs; we make no representation about output quality or fitness. Some jurisdictions do not allow exclusion of certain implied warranties, so some exclusions may not apply to you.'
+    },
+
+    { kind: 'h2', text: '10. Limitation of liability' },
+    {
+      kind: 'p',
+      text: '**TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW**, Comfy Org will not be liable for indirect, incidental, special, consequential, exemplary, or punitive damages, or for loss of profits, revenue, data, goodwill, or business opportunity arising from or related to the Desktop App. Our total cumulative liability for all claims will not exceed **the greater of (a) USD 100 or (b) the total amount you paid us for the Desktop App in the 12 months preceding the claim** (which is USD 0 for most users because the Desktop App is free).'
+    },
+
+    { kind: 'h2', text: '11. Term and termination' },
+    {
+      kind: 'p',
+      text: 'This EULA takes effect when you install or use the Desktop App and continues until terminated.'
+    },
+    {
+      kind: 'p',
+      text: '**You may terminate** this EULA at any time by uninstalling the Desktop App. Uninstalling stops new telemetry collection; past telemetry records remain subject to the retention terms in the Privacy Policy.'
+    },
+    {
+      kind: 'p',
+      text: '**We may terminate** this EULA if you materially breach it. Upon termination, you must stop using the Desktop App and uninstall it. Sections that by their nature survive termination (Sections 6, 7, 8, 9, 10, 12, 13, 14, 18, 19) will survive.'
+    },
+
+    { kind: 'h2', text: '12. Export and sanctions compliance' },
+    {
+      kind: 'p',
+      text: 'You represent that you are not located in, and will not use the Desktop App from, a country subject to a comprehensive U.S. embargo, and that you are not on a U.S. government denied-party list. You agree to comply with all applicable export-control and sanctions laws when using the Desktop App.'
+    },
+
+    { kind: 'h2', text: '13. Governing law and disputes' },
+    {
+      kind: 'p',
+      text: 'This EULA is governed by the laws of the **State of Delaware, USA**, excluding its conflict-of-law rules. Any dispute will be resolved exclusively in the state or federal courts located in Delaware, and you consent to the personal jurisdiction of those courts. If you are a consumer in a jurisdiction that grants non-waivable consumer rights, this section does not override those rights.'
+    },
+
+    { kind: 'h2', text: '14. Assignment' },
+    {
+      kind: 'p',
+      text: 'You may not assign or transfer this EULA without our prior written consent. We may assign this EULA to any successor entity (e.g. in connection with a merger, acquisition, or sale of substantially all of our assets) provided the successor agrees to be bound by these terms.'
+    },
+
+    { kind: 'h2', text: '15. Changes to this EULA' },
+    {
+      kind: 'p',
+      text: "We may update this EULA from time to time. The **Effective date** at the top reflects the latest version. Material changes will be surfaced in the Desktop App (e.g. on first launch after the change). Your continued use of the Desktop App after the Effective date means you accept the updated EULA. If you don't agree, uninstall."
+    },
+
+    { kind: 'h2', text: '16. Contact' },
+    {
+      kind: 'ul',
+      items: [
+        'EULA / commercial questions: **legal@comfy.org**',
+        'Privacy questions: **privacy@comfy.org**',
+        'General: **comfy.org**'
+      ]
+    }
+  ]
+}
+
+export const TOS: LegalDoc = {
+  effectiveDate: '2026-05-19',
+  appliesTo: 'Comfy Desktop',
+  blocks: [
+    {
+      kind: 'p',
+      text: 'These Terms of Service govern your use of the Comfy Desktop application. They apply alongside the End-User License Agreement (EULA), which grants your license to install and run the Desktop App binary. The EULA covers the technical license; these Terms cover usage.'
+    },
+
+    { kind: 'h2', text: '1. Acceptance' },
+    {
+      kind: 'p',
+      text: 'By installing or using Comfy Desktop (the "Desktop App"), you agree to these Terms of Service and the EULA. If you don\'t agree, don\'t install or use the Desktop App.'
+    },
+
+    { kind: 'h2', text: '2. Acceptable use' },
+    { kind: 'p', text: 'You agree **not to**:' },
+    {
+      kind: 'ul',
+      items: [
+        "Use the Desktop App to generate or distribute content that is illegal in your jurisdiction, including (without limitation) child sexual abuse material (CSAM), non-consensual intimate imagery, or material that infringes another person's intellectual property.",
+        'Use the Desktop App to harass, threaten, defame, or impersonate any person.',
+        'Use the Desktop App in violation of applicable export-control, sanctions, or privacy laws.',
+        "Attempt to interfere with the Desktop App's update servers, telemetry endpoints, or any of our other services.",
+        'Use the Desktop App to develop or train systems that compete with the Desktop App by reverse-engineering the proprietary portions of the distributed binary (this restriction does not apply to use of the open-source Source Code, which is governed by MIT).'
+      ]
+    },
+
+    { kind: 'h2', text: '3. Your Content' },
+    {
+      kind: 'p',
+      text: 'You retain **all rights** to the workflows, prompts, models, and generated outputs you produce using the Desktop App (collectively, "Your Content"). We claim no ownership, license, or interest in Your Content, and we do not see, store, or have any access to it — see the Privacy Policy.'
+    },
+    {
+      kind: 'p',
+      text: 'You are responsible for ensuring Your Content complies with applicable law and the licenses of the models you use. Comfy Org has no role in moderating Your Content, because we never see it.'
+    },
+
+    { kind: 'h2', text: '4. Third-party models and custom nodes' },
+    {
+      kind: 'p',
+      text: 'The Desktop App installs ComfyUI, custom nodes, and AI models on your machine at your direction at runtime. Those components are governed by their own licenses, which apply directly between you and their respective authors. Comfy Org is not a party to those agreements, does not distribute those components, and is not responsible for their behavior, outputs, or licensing.'
+    },
+    {
+      kind: 'p',
+      text: 'You agree to comply with the license terms of every model and custom node you install. Many model licenses restrict commercial use, certain content categories, or specific kinds of training — check each before using it.'
+    },
+
+    { kind: 'h2', text: '5. Comfy Cloud' },
+    {
+      kind: 'p',
+      text: 'If you sign in to Comfy Cloud from the Desktop App, your use of Comfy Cloud is governed by the **Comfy Org Terms of Service** at comfy.org/terms — not by these Desktop Terms. Comfy Cloud has its own pricing, privacy notice, and acceptable-use rules.'
+    },
+
+    { kind: 'h2', text: '6. Telemetry and privacy' },
+    {
+      kind: 'p',
+      text: 'The Desktop App collects usage analytics and crash reports if you opt in on the first-launch consent screen. Before you sign in to Comfy Cloud, this data is keyed by a local device ID; if you sign in, it is linked to your Comfy account. You can turn this off at any time in **Settings → Telemetry**. Workflows, prompts, models, and outputs are never collected. See the Privacy Policy for details.'
+    },
+
+    { kind: 'h2', text: '7. Disclaimer of warranty' },
+    {
+      kind: 'p',
+      text: '**THE DESKTOP APP IS PROVIDED "AS-IS" AND "AS-AVAILABLE,"** without warranties of any kind. Generative AI outputs may be inaccurate, biased, offensive, or otherwise unsuitable. We make no representation about output quality, fitness for a particular purpose, or compatibility with your hardware. See Section 9 of the EULA for the full disclaimer.'
+    },
+
+    { kind: 'h2', text: '8. Limitation of liability' },
+    {
+      kind: 'p',
+      text: '**TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW**, Comfy Org will not be liable for indirect, incidental, special, consequential, or punitive damages, or for loss of profits, revenue, data, or business opportunity arising from or related to your use of the Desktop App. Our total cumulative liability is capped per Section 10 of the EULA.'
+    },
+
+    { kind: 'h2', text: '9. Term and termination' },
+    {
+      kind: 'p',
+      text: 'These Terms take effect when you install or use the Desktop App and continue until terminated. You may terminate by uninstalling the app. We may terminate or suspend your access if you materially breach these Terms or the EULA. Sections 2 (acceptable use), 3 (Your Content), 4 (third-party models), 7 (warranty), 8 (liability), 10 (governing law) survive termination.'
+    },
+
+    { kind: 'h2', text: '10. Governing law and disputes' },
+    {
+      kind: 'p',
+      text: 'These Terms are governed by the laws of the **State of Delaware, USA**, excluding its conflict-of-law rules. Any dispute will be resolved exclusively in the state or federal courts located in Delaware. If you are a consumer in a jurisdiction that grants non-waivable consumer rights, this section does not override those rights.'
+    },
+
+    { kind: 'h2', text: '11. Changes to these Terms' },
+    {
+      kind: 'p',
+      text: 'We may update these Terms from time to time. The **Effective date** at the top reflects the latest version. Material changes will be surfaced in the Desktop App on first launch after the change. Continued use after the Effective date means you accept the updated Terms.'
+    },
+
+    { kind: 'h2', text: '12. Contact' },
+    {
+      kind: 'ul',
+      items: [
+        'Terms questions: **legal@comfy.org**',
+        'Privacy questions: **privacy@comfy.org**',
+        'General: **comfy.org**'
+      ]
+    }
+  ]
+}
+
+export const PRIVACY_POLICY: LegalDoc = {
+  effectiveDate: '2026-06-03',
+  appliesTo: 'Comfy Desktop',
+  blocks: [
+    {
+      kind: 'p',
+      text: 'This Privacy Policy describes the personal data we process when you use Comfy Desktop, the purposes and lawful bases for that processing, the recipients of the data, and the rights available to you.'
+    },
+
+    { kind: 'h2', text: 'Controller' },
+    {
+      kind: 'p',
+      text: 'Comfy Organization Inc ("Comfy Org", "we", "us") is the data controller for personal data processed in connection with your use of Comfy Desktop. We are established in San Francisco, USA. For privacy enquiries: **support@comfy.org**.'
+    },
+
+    { kind: 'h2', text: 'Personal data we process' },
+    {
+      kind: 'p',
+      text: 'If you have enabled telemetry, either on the first-run consent screen or at Settings → Telemetry, we process the following categories of data:'
+    },
+    {
+      kind: 'ul',
+      items: [
+        '**Device identifier.** A pseudonymous identifier generated locally on first run. Before you sign in to Comfy Cloud it is not linked to your name, email address, or hardware. When you sign in, it is associated with your Comfy account.',
+        '**Technical metadata.** Application version, operating system, and processor architecture.',
+        '**Approximate location (country only).** Derived from your IP address at the moment your telemetry is received. We retain only the country; the IP address itself and any finer location (city, region, coordinates) are discarded on receipt and not stored.',
+        '**Product usage events.** Feature interactions, navigation between views, installation and update milestones, and approximate timing.',
+        '**Custom node identifiers.** Public package names of custom nodes you install through Manager (for example, "comfyui-impact-pack"). The local installation path is not transmitted.',
+        '**Crash and error diagnostics.** Stack traces, error messages, and short stdout/stderr fragments captured at the moment of failure.'
+      ]
+    },
+    {
+      kind: 'p',
+      text: 'Before crash or error diagnostic data is transmitted, we apply automated redaction to home-directory paths and to well-known credential patterns (Bearer tokens, OpenAI `sk-*` and Hugging Face `hf_*` keys, basic-auth URLs, and `KEY=` / `SECRET=` environment assignments).'
+    },
+    { kind: 'p', text: 'We do **not** process:' },
+    {
+      kind: 'ul',
+      items: [
+        'Workflow content (the graph, the nodes you connect, their parameters)',
+        'Prompts you write',
+        'Generated images, video, or audio',
+        'Model weights, or the local filenames under which you save them',
+        'Network activity outside the application'
+      ]
+    },
+    {
+      kind: 'p',
+      text: 'Your workflow files, your models, the outputs you generate, the list of installations you create, and your local settings remain on your device. They are not transmitted to Comfy Org, and they are not accessible to us.'
+    },
+
+    { kind: 'h2', text: 'Purposes and lawful bases' },
+    {
+      kind: 'p',
+      text: 'We process personal data on the following lawful bases under GDPR and UK GDPR:'
+    },
+    {
+      kind: 'ul',
+      items: [
+        'Product usage analytics: consent under Article 6(1)(a).',
+        'Crash and error diagnostics: consent under Article 6(1)(a).',
+        'Delivery of software updates and integrity verification: legitimate interests under Article 6(1)(f).',
+        'Authentication when you sign in to Comfy Cloud: performance of a contract under Article 6(1)(b).'
+      ]
+    },
+    {
+      kind: 'p',
+      text: 'Consent for analytics and crash diagnostics is opt-in, and you may withdraw it at any time at Settings → Telemetry. Withdrawal does not affect the lawfulness of processing carried out before withdrawal. To object to processing on the basis of legitimate interests, contact **support@comfy.org**.'
+    },
+    {
+      kind: 'p',
+      text: 'We do not carry out automated decision-making, including profiling, that produces legal or similarly significant effects. We do not sell personal data, and we do not share personal data for cross-context behavioural advertising.'
+    },
+
+    { kind: 'h2', text: 'Recipients' },
+    {
+      kind: 'p',
+      text: 'We engage the following processors under Data Processing Agreements:'
+    },
+    {
+      kind: 'ul',
+      items: [
+        '**PostHog** (product usage analytics)',
+        '**Datadog** (crash and error diagnostics)',
+        '**ToDesktop** (application distribution and software updates)',
+        '**Comfy Org analytics warehouse** (long-term aggregate analytics, operated by Comfy Org)'
+      ]
+    },
+
+    { kind: 'h2', text: 'International transfers' },
+    {
+      kind: 'p',
+      text: 'Comfy Organization Inc is established in the United States. Personal data of users in the EU, UK, EEA, or other jurisdictions outside the United States may be transferred to the United States and to other locations where our processors operate. Where required, we rely on the European Commission Standard Contractual Clauses (and the UK International Data Transfer Addendum where applicable) as the transfer mechanism under Chapter V GDPR.'
+    },
+
+    { kind: 'h2', text: 'Retention' },
+    {
+      kind: 'ul',
+      items: [
+        'Product usage analytics: up to **24 months** from the event, then aggregated or deleted.',
+        'Crash and error diagnostics: **15 days** at full fidelity, then sampled or aggregated.',
+        'Aggregate analytics: up to **36 months** in aggregated form.',
+        'Update-server logs: **90 days**.',
+        'Local device identifier: stored on your device only, and removed when you uninstall the application.'
+      ]
+    },
+
+    { kind: 'h2', text: 'Your rights' },
+    {
+      kind: 'p',
+      text: 'If you are in the EU, UK, or EEA, you have the following rights under GDPR and UK GDPR: access, rectification, erasure, restriction of processing, objection, portability, and withdrawal of consent.'
+    },
+    {
+      kind: 'p',
+      text: 'If you are a California resident, you have rights under CCPA and CPRA: to know what we collect, to delete, to correct, and to limit use of sensitive personal information. We do not sell personal information, and we do not share it for cross-context behavioural advertising.'
+    },
+    {
+      kind: 'p',
+      text: "You also have the right to lodge a complaint with your supervisory authority, such as the UK Information Commissioner's Office, your EU member-state data protection authority, or the California Privacy Protection Agency."
+    },
+    {
+      kind: 'p',
+      text: 'To exercise any of these rights, contact **support@comfy.org**. If you have signed in to Comfy Cloud, your account verifies your identity. If you have not signed in, please tell us your approximate install date, platform, and application version, and we will attempt to match these against our records. We aim to respond within 30 days.'
+    },
+
+    { kind: 'h2', text: 'Children' },
+    {
+      kind: 'p',
+      text: 'Comfy Desktop is not intended for, and we do not knowingly collect personal data from, individuals under 13 years of age.'
+    },
+
+    { kind: 'h2', text: 'Changes' },
+    {
+      kind: 'p',
+      text: 'We will revise this Privacy Policy when our processing changes materially. The **Effective** date at the top of this policy reflects the date of the most recent revision.'
+    },
+
+    { kind: 'h2', text: 'Contact' },
+    {
+      kind: 'p',
+      text: 'For any privacy enquiry, contact **support@comfy.org**.'
+    }
+  ]
+}
+
+export const THIRD_PARTY_NOTICES: LegalDoc = {
+  effectiveDate: '2026-05-19',
+  appliesTo: 'Comfy Desktop',
+  blocks: [
+    { kind: 'h2', text: 'About this document' },
+    {
+      kind: 'p',
+      text: 'Comfy Desktop is built on top of, and bundles, third-party open-source software. This document lists the major components, their licenses, and the required attribution notices. A complete auto-generated list (including transitive dependencies) is produced as part of the build pipeline before GA.'
+    },
+    {
+      kind: 'p',
+      text: 'The Desktop App is distributed as a single application that statically and dynamically links many open-source libraries. The MIT License (under which our own source code is released, see `/LICENSE`) and most of the licenses below permit this kind of bundling. Where a license requires inclusion of copyright notices, those notices are reproduced below; the original license text is referenced by URL.'
+    },
+
+    { kind: 'h2', text: 'Application framework' },
+    {
+      kind: 'ul',
+      items: [
+        '**Electron** — MIT — github.com/electron/electron (bundles Chromium, V8, Node.js, each under its own license)',
+        '**Chromium** (bundled by Electron) — BSD-3-Clause and others — chromium.googlesource.com',
+        '**V8** (bundled by Electron) — BSD-3-Clause — v8.dev',
+        '**Node.js** (bundled by Electron) — MIT and others — github.com/nodejs/node'
+      ]
+    },
+
+    { kind: 'h2', text: 'UI framework (bundled by Vite into the renderer)' },
+    {
+      kind: 'ul',
+      items: [
+        '**Vue.js** — MIT — github.com/vuejs/core',
+        '**Pinia** — MIT — github.com/vuejs/pinia',
+        '**@vueuse/core** — MIT — github.com/vueuse/vueuse',
+        '**Vue I18n** — MIT — github.com/intlify/vue-i18n',
+        '**Tailwind CSS** — MIT — github.com/tailwindlabs/tailwindcss',
+        '**Lucide Icons (Vue bindings)** — ISC — github.com/lucide-icons/lucide'
+      ]
+    },
+
+    { kind: 'h2', text: 'Runtime services' },
+    {
+      kind: 'ul',
+      items: [
+        '**electron-updater** — MIT — github.com/electron-userland/electron-builder',
+        '**Datadog Browser RUM** — Apache License 2.0 — github.com/DataDog/browser-sdk',
+        '**PostHog (Node)** — MIT — github.com/PostHog/posthog-js-lite'
+      ]
+    },
+
+    { kind: 'h2', text: 'Distribution and packaging' },
+    {
+      kind: 'ul',
+      items: [
+        '**ToDesktop runtime** — proprietary, used under SaaS terms with no redistribution restrictions on the runtime files bundled into our app — todesktop.com',
+        '**7zip-bin** — MIT (wrapper) + LGPL-2.1 with linking exception + BSD-3-Clause (7-Zip core) + unRAR restriction (RAR decoder may not be used to develop programs able to decode any RAR archive) — github.com/develar/7zip-bin · 7-zip.org/license.txt'
+      ]
+    },
+
+    { kind: 'h2', text: 'File and data utilities' },
+    {
+      kind: 'ul',
+      items: [
+        '**smol-toml** — BSD-3-Clause — github.com/squirrelchat/smol-toml',
+        '**tar** — ISC — github.com/isaacs/node-tar',
+        '**systeminformation** — MIT — github.com/sebhildebrandt/systeminformation'
+      ]
+    },
+
+    { kind: 'h2', text: 'Bundled Python runtime' },
+    {
+      kind: 'p',
+      text: 'The Desktop App bundles a minimal "bootstrap" Python environment so the first ComfyUI installation can proceed without the user installing Python separately. The bootstrap is built from the following components, each redistributed under its own license:'
+    },
+    {
+      kind: 'ul',
+      items: [
+        '**python-build-standalone** (CPython distribution) — MIT (distribution build scripts + binary artifacts) + Python Software Foundation License v2 (the embedded CPython interpreter and standard library) — github.com/astral-sh/python-build-standalone',
+        '**pygit2** (bundled into the bootstrap via pip) — GPL v2 with a linking exception (permits combining pygit2 with software under different licenses, including proprietary) — github.com/libgit2/pygit2',
+        '**libgit2** (bundled by the pygit2 wheel) — GPL v2 with a linking exception — github.com/libgit2/libgit2'
+      ]
+    },
+    {
+      kind: 'p',
+      text: "Only this lightweight bootstrap environment is part of the Desktop App's distributed binary; full Python environments used by individual ComfyUI installs are created on-disk at runtime, are not part of our binary, and are governed by their components' licenses directly."
+    },
+
+    { kind: 'h2', text: 'Components Desktop installs but does NOT bundle' },
+    {
+      kind: 'p',
+      text: 'Comfy Desktop is a **shell** that installs and manages ComfyUI environments. The following components are downloaded and set up on your machine at runtime (per your action). They are **not part of the Comfy Desktop binary** and are governed by their own licenses, which apply directly between you and the respective authors:'
+    },
+    {
+      kind: 'ul',
+      items: [
+        '**ComfyUI core** — downloaded from github.com/comfyanonymous/ComfyUI under its own license.',
+        '**ComfyUI custom nodes** — installed at your direction from the ComfyUI Manager catalog or other sources, each under its own license.',
+        '**AI models** (checkpoints, LoRAs, VAEs) — downloaded at your direction from sources like Hugging Face, Civitai, or partner APIs. Each model has its own license terms.',
+        '**Python packages** installed into ComfyUI environments by ComfyUI Manager or pip — each under its own license.'
+      ]
+    },
+    {
+      kind: 'p',
+      text: 'Comfy Org does not control the licensing of these components and is not a party to the agreements between you and their respective authors.'
+    },
+
+    { kind: 'h2', text: 'Contact' },
+    {
+      kind: 'p',
+      text: 'For any question about third-party components or attributions, email **legal@comfy.org**.'
+    }
+  ]
+}
+
+export const LEGAL_DOCS: Record<LegalDocId, LegalDoc> = {
+  eula: EULA,
+  tos: TOS,
+  privacy: PRIVACY_POLICY,
+  notices: THIRD_PARTY_NOTICES
+}

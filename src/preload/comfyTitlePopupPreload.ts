@@ -260,7 +260,6 @@ const bridge: ComfyTitlePopupBridge = {
   globalSettingsOpenExternal: (url) => {
     ipcRenderer.send('comfy-titlepopup:global-settings-open-external', { url })
   },
-  globalSettingsRuntimeVersion: () => ipcRenderer.invoke('comfy-titlepopup:runtime-version'),
   globalSettingsCheckForUpdate: () =>
     ipcRenderer.invoke('comfy-titlepopup:global-settings-check-for-update'),
   globalSettingsDownloadUpdate: () =>

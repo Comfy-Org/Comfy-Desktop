@@ -1,8 +1,7 @@
-import sharedZh from '@locales/zh.json'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { setChromeTestLocale } from '../chromeTestLocale'
-import chromeZh from '../locales/zh.json'
+import zh from '@locales/zh.json'
+import { resetAppLocale, switchAppLocaleToChinese } from '../lib/switchAppLocale'
 import type {
   PopupDownloadAction,
   PopupDownloadsState
@@ -130,7 +129,7 @@ describe('DownloadsFullView shared controls', () => {
 })
 
 describe('DownloadsFullView reveal action', () => {
-  afterEach(() => setChromeTestLocale('en'))
+  afterEach(resetAppLocale)
 
   const revealButton = (view: VueWrapper) =>
     view
@@ -144,17 +143,17 @@ describe('DownloadsFullView reveal action', () => {
   })
 
   it('translates the reveal action with the app locale', async () => {
-    setChromeTestLocale('zh')
+    switchAppLocaleToChinese()
     const view = await mountView()
-    expect(revealButton(view).text()).toBe(sharedZh.assets.showInFinder)
+    expect(revealButton(view).text()).toBe(zh.assets.showInFinder)
   })
 })
 
 describe('DownloadsFullView status lines', () => {
-  afterEach(() => setChromeTestLocale('en'))
+  afterEach(resetAppLocale)
 
   it('writes a paused download in the app language', async () => {
-    setChromeTestLocale('zh')
+    switchAppLocaleToChinese()
     const view = await mountView({
       active: [
         {
@@ -170,7 +169,7 @@ describe('DownloadsFullView status lines', () => {
 
     const row = view.findAll('.dlm-row').find((r) => r.text().includes('paused.bin'))!
     expect(row.get('.dlm-sub').text()).toBe(
-      chromeZh.downloadsPopup.statusPaused.replace('{progress}', '25%')
+      zh.downloadsPopup.statusPaused.replace('{progress}', '25%')
     )
   })
 
@@ -221,7 +220,7 @@ describe('DownloadsFullView status lines', () => {
   })
 
   it('writes time left and how long ago a download finished in the app language', async () => {
-    setChromeTestLocale('zh')
+    switchAppLocaleToChinese()
     const view = await mountView(timedState())
     expect(subtitles(view)).toEqual({
       secs: '50% · 剩余约 45 秒',
