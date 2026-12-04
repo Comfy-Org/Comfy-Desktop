@@ -21,11 +21,6 @@ const config = {
   rules: { [ruleId]: 'error' }
 } satisfies Linter.Config
 
-function readRendererFixture(file: string) {
-  const entry = file.replace('src/renderer/', '@comfyorg/shell-ui/renderer/')
-  return readFileSync(require.resolve(entry), 'utf8')
-}
-
 function lint(source: string, file = 'src/renderer/src/NewComponent.vue') {
   return linter.verify(source, config, { filename: resolve(root, file) })
 }
@@ -40,8 +35,8 @@ function expectForbidden(source: string, file?: string, count = 1) {
   }
 }
 
-const frozenFile = 'src/renderer/src/comfyTitlePopup/globalSettings/GitHubLinkCard.vue'
-const frozenSource = readRendererFixture(frozenFile)
+const frozenFile = 'src/renderer/src/comfyTitleBar/TitleBarApp.vue'
+const frozenSource = readFileSync(resolve(root, frozenFile), 'utf8')
 const frozenBlock = frozenSource.slice(frozenSource.indexOf('<style>')).trim()
 
 describe('no new Vue style blocks', () => {
@@ -76,13 +71,13 @@ describe('no new Vue style blocks', () => {
   })
 
   it.each(Object.keys(exceptions))('preserves the exact exception in %s', (file) => {
-    expect(lint(readRendererFixture(file), file)).toEqual([])
+    expect(lint(readFileSync(resolve(root, file), 'utf8'), file)).toEqual([])
   })
 
   it.each(Object.entries(exceptions))(
     'keeps the %s exception backed by its existing block',
     (file, { sha256 }) => {
-      const blocks = readRendererFixture(file).match(/<style\b[\s\S]*?<\/style>/g)
+      const blocks = readFileSync(resolve(root, file), 'utf8').match(/<style\b[\s\S]*?<\/style>/g)
       expect(blocks?.map(fingerprintStyleBlock)).toContain(sha256)
     }
   )
@@ -103,13 +98,13 @@ describe('no new Vue style blocks', () => {
     'src/renderer/src/NewComponent.vue',
     'src/renderer/src/comfyTitlePopup/NewComponent.vue',
     'src/renderer/src/views/GitHubLinkCard.vue',
-    'another-checkout/src/renderer/src/comfyTitlePopup/globalSettings/GitHubLinkCard.vue'
+    'another-checkout/src/renderer/src/comfyTitleBar/TitleBarApp.vue'
   ])('does not transfer an exception to %s', (file) => {
     expectForbidden(frozenBlock, file)
   })
 
   it.each([
-    frozenBlock.replace('200%', '300%'),
+    frozenBlock.replace('0.55', '0.56'),
     frozenBlock.replace('</style>', '.new { color: red }\n</style>'),
     frozenBlock.replace('<style>', '<style scoped>'),
     '<style src="./replacement.css" />'

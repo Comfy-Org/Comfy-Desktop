@@ -53,7 +53,7 @@ export default defineConfig([
       parserOptions: {
         ...commonParserOptions,
         projectService: {
-          allowDefaultProject: ['eslint.config.ts', 'vitest.config.ts']
+          allowDefaultProject: ['eslint.config.ts', 'vitest.config.ts', 'vitest.setup.ts']
         }
       }
     }
@@ -107,7 +107,12 @@ export default defineConfig([
   },
   {
     files: ['./src/**/*.{ts,vue}', './packages/host-contract/src/**/*.ts'],
-    ignores: ['./src/**/*.test.ts', './packages/**/*.test.ts', './src/**/tests/**'],
+    ignores: [
+      './src/**/*.test.ts',
+      './packages/**/*.test.ts',
+      './src/**/tests/**',
+      './src/renderer/src/preview/fixtures.ts'
+    ],
     rules: { 'desktop/product-link-utm': 'error' }
   },
   {
@@ -142,7 +147,7 @@ export default defineConfig([
   },
   {
     files: ['./src/**/*.{ts,vue}'],
-    ignores: ['./src/main/lib/openExternal.ts', './src/**/*.test.ts', './packages/**/*.test.ts'],
+    ignores: ['./src/main/lib/openExternal.ts', './src/**/*.test.ts'],
     rules: {
       'no-restricted-properties': [
         'error',

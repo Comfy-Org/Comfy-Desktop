@@ -831,6 +831,11 @@ function hostedPageOf(contents: WebContents): HostedPage | undefined {
   return everyPage().find((hosted) => hosted.view.webContents === contents)
 }
 
+export function visibleAppHost(contents: WebContents): ComfyWindowEntry | null {
+  const hosted = hostedPageOf(contents)
+  return hosted && isOnScreen(hosted) ? (comfyWindows.get(hosted.windowKey) ?? null) : null
+}
+
 export function loadedAppPage(contents: WebContents): LoadedAppPage | null {
   return hostedPageOf(contents)?.loaded ?? null
 }

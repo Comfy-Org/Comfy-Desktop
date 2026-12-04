@@ -26,6 +26,7 @@ import {
   _onComfyRestarted,
   _onModelFolderRelaunch,
   _operationAborts,
+  _hasActiveLaunch,
   _runningSessions,
   _pendingPorts,
   _reservePort,
@@ -147,6 +148,7 @@ import {
 } from '@comfyorg/desktop-host-contract/src/shared/performanceTestSession'
 import { migrateEnvLayout } from '../../../sources/standalone/install'
 import { writeComfyEnvironment } from '../../../sources/standalone/envPaths'
+import { nvidiaDriverTooOldHint } from '../../../sources/standalone/nvidiaDriverHint'
 import type { PersistedTorchStack } from '../../../sources/standalone/torchStackTypes'
 import type { WriteStream } from 'fs'
 import {
@@ -755,7 +757,8 @@ export function _resolveLaunchMode(
   inst: InstallationRecord,
   actionData?: Record<string, unknown>
 ): string {
-  if (actionData?.launchModeOverride === 'console') return 'console'
+  const override = actionData?.launchModeOverride
+  if (override === 'console' || override === 'window') return override
   return (inst.launchMode as string | undefined) || 'window'
 }
 
@@ -966,7 +969,9 @@ export async function handleLaunch(ctx: ActionContext): Promise<ActionResult> {
   if (_runningSessions.has(sessionId)) {
     return { ok: false, message: i18n.t('errors.alreadyRunning') }
   }
-  if (_operationAborts.has(sessionId)) {
+  const sourceUnderMaintenance =
+    _operationAborts.has(installationId) && !_hasActiveLaunch(installationId)
+  if (_operationAborts.has(sessionId) || sourceUnderMaintenance) {
     return { ok: false, message: 'Another operation is already running for this installation.' }
   }
   const launch = _beginLaunch(sessionId, { local: isLocalSource(ctx.inst.sourceId) })
@@ -2203,7 +2208,9 @@ async function runLaunch(
         nextPort: await nextUnclaimedPort(lostPort)
       })
     }
-    return { ok: false, message: assetsFailure?.message || launchResult.message }
+    const driverHint = await nvidiaDriverTooOldHint(launchResult.stderr, inst)
+    const message = driverHint ? `${driverHint}\n\n${launchResult.message}` : launchResult.message
+    return { ok: false, message: assetsFailure?.message || message }
   }
   clearBootPhases(sessionId)
   let { proc } = launchResult

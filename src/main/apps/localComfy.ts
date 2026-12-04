@@ -55,6 +55,7 @@ import {
   pickedBuild,
   runningPortOf,
   usableLocalBuilds,
+  usableLocalBuildsInAnyWorkspace,
   wantedVersion
 } from './localBuild'
 import type { LocalBuild, LocalChoice } from './localBuild'
@@ -278,10 +279,10 @@ function noteUse(): void {
     idleStoppable().length > 0 ? setTimeout(() => void stopIdleBuilds(), LOCAL_IDLE_STOP_MS) : null
 }
 
-function whyNoBuild(choice: Exclude<LocalChoice, { kind: 'build' }>): string {
-  return choice.kind === 'too-old'
-    ? i18n.t('apps.local.tooOld', { version: choice.wanted })
-    : i18n.t('apps.local.noBuilds')
+async function whyNoBuild(choice: Exclude<LocalChoice, { kind: 'build' }>): Promise<string> {
+  if (choice.kind === 'too-old') return i18n.t('apps.local.tooOld', { version: choice.wanted })
+  const elsewhere = (await usableLocalBuildsInAnyWorkspace()).length > 0
+  return i18n.t(elsewhere ? 'apps.local.noBuildsInWorkspace' : 'apps.local.noBuilds')
 }
 
 function stateOf(build: ChosenBuild): ComfyDesktopLocalComfy['state'] {
@@ -312,7 +313,8 @@ async function chooseTarget(page: WebContents, want: unknown): Promise<ChosenBui
   const installing = chooseInstallingBuild(await installingLocalBuilds(), wanted)
   if (installing) return rememberTarget(page, installing, true)
   const recheck = chooseLocalBuild(await usableLocalBuilds(), wanted, picked)
-  return recheck.kind === 'build' ? rememberTarget(page, recheck.build, false) : whyNoBuild(recheck)
+  if (recheck.kind === 'build') return rememberTarget(page, recheck.build, false)
+  return whyNoBuild(recheck)
 }
 
 export function pageBuildId(page: WebContents): string | null {
@@ -411,12 +413,37 @@ async function launchWithoutWindow(
     throw err
   }
   endStartStep(step, result)
-  if (result.ok) {
-    startedHere.add(installationId)
-    if (keepRunning) keptRunning.add(installationId)
-    else keptRunning.delete(installationId)
-  }
+  if (result.ok) trackAppLaunch(installationId, keepRunning)
   return result
+}
+
+function trackAppLaunch(id: string, keepRunning: boolean): void {
+  startedHere.add(id)
+  if (keepRunning) keptRunning.add(id)
+  else keptRunning.delete(id)
+}
+
+export type RelaunchUpdatedBuild = (updated: InstallationRecord) => Promise<boolean>
+
+export function captureRelaunchForUpdate(id: string, mode: string): RelaunchUpdatedBuild {
+  const appStarted = startedHere.has(id)
+  const keepRunning = keptRunning.has(id)
+  const windowClosed = runsWithItsWindowClosed(id)
+  const launchMode = getEntryByInstallationId(id) ? 'window' : windowClosed ? 'console' : mode
+  return async (updated: InstallationRecord): Promise<boolean> => {
+    const result = await launchQuietly(updated, {
+      launchModeOverride: launchMode,
+      autoPortOnConflict: appStarted
+    })
+    if (!result.ok) return false
+    if (appStarted) {
+      trackAppLaunch(id, keepRunning)
+      noteUse()
+    }
+    const session = _runningSessions.get(id)
+    if (session && windowClosed) session.hadWindow = true
+    return true
+  }
 }
 
 export function isRunningForAppsOnly(installationId: string): boolean {
@@ -634,7 +661,9 @@ async function sendRun(
   if (isRecord(started) && typeof started['prompt_id'] === 'string') {
     rememberBounded(ownRuns, started['prompt_id'], buildId, MAX_RUNS_REMEMBERED)
     const queueNumber = typeof started['number'] === 'number' ? started['number'] : undefined
-    runAccepted(started['prompt_id'], buildId, appId, submittedAt, queueNumber, pageTest)
+    const tag = call.extraData['comfy_app']
+    const continues = isRecord(tag) && tag['continues'] === true
+    runAccepted(started['prompt_id'], buildId, appId, submittedAt, queueNumber, pageTest, continues)
   }
   return answer
 }

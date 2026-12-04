@@ -3,6 +3,7 @@ import type { FirstUseMode } from '../shared/firstUseMode'
 import type { GpuTier } from '../shared/gpuTier'
 import type { AppTags } from '../shared/appTags'
 import type { NewWindowDashboardPage } from '../shared/dashboardPages'
+import type { DeployFailureReason } from '../shared/deployFailureReason'
 export type { FirstUseMode }
 import type { PlatformSettingsPage } from '../shared/platformSettings'
 export type { PlatformSettingsPage }
@@ -96,12 +97,15 @@ export interface DeployHandoff {
   snapshotPath: string
 }
 
-export type DeployHandoffResult = ({ ok: true } & DeployHandoff) | { ok: false; message: string }
-
-export interface PromoteLocalInstanceResult {
-  ok: boolean
-  message?: string
+export interface DeployFailure {
+  ok: false
+  message: string
+  reason: DeployFailureReason
 }
+
+export type DeployHandoffResult = ({ ok: true } & DeployHandoff) | DeployFailure
+
+export type PromoteLocalInstanceResult = { ok: true } | DeployFailure
 
 export type Unsubscribe = () => void
 
@@ -291,6 +295,8 @@ export type CatalogWorkflowLicense = 'open-source' | 'partner'
 
 export type CatalogWorkflowMakes = 'picture' | 'video' | 'sound' | '3d' | 'text'
 
+export type CatalogWorkflowInputKind = 'image' | 'video' | 'audio' | '3d'
+
 export interface CatalogWorkflowCollection {
   title: string
   useCase: boolean
@@ -317,6 +323,7 @@ export interface CatalogWorkflow {
   tutorialUrl: string | null
   badges?: AppBadge[]
   makes?: CatalogWorkflowMakes
+  inputKinds?: Partial<Record<CatalogWorkflowInputKind, number>>
   downloadBytes?: number
   curatorRank?: number
   collection?: CatalogWorkflowCollection
@@ -330,6 +337,7 @@ export interface CatalogWorkflowModel {
 
 export interface CatalogWorkflowInput {
   filename: string
+  mediaType: 'image' | 'video' | 'audio'
   sizeBytes: number | null
 }
 
@@ -337,6 +345,7 @@ export interface CatalogWorkflowNeeds {
   graph: Record<string, unknown> | null
   models: CatalogWorkflowModel[]
   inputs: CatalogWorkflowInput[]
+  inputs3d: number
   missingByBuild: Record<string, string[]>
   missingInputsByBuild: Record<string, string[]>
 }
@@ -605,6 +614,21 @@ export interface PromptDef {
 export interface ModalDetailGroup {
   label: string
   items: string[]
+}
+
+export interface SystemModalSpec {
+  id: string
+  title: string
+  message: string
+  hint?: string
+  note?: string
+  details?: ModalDetailGroup[]
+  confirmLabel: string
+  cancelLabel: string
+  confirmStyle?: 'primary' | 'danger'
+  secondaryLabel?: string
+  secondaryStyle?: 'primary' | 'danger' | 'default'
+  theme: { bg: string; text: string }
 }
 
 export interface ListAction {

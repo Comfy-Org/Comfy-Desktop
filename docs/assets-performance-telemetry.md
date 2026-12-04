@@ -82,6 +82,24 @@ its reviewed allowlist.
 The shared line fixture (`src/main/lib/__fixtures__/assets-event-lines.txt`, a byte-identical copy
 of Core's) gains a convention example when Core next changes its copy.
 
+### Sampled seeder events
+
+`seeder.scan_started`, `seeder.scan_completed`, `seeder.scan_cancelled` and `seeder.marked_missing`
+come from 2.5% of installations (`src/main/lib/telemetryVolumePolicy.ts`). An installation is in or
+out of the sample for good, and for all four events together, so the sample has no bias towards busy
+installations. Each kept event carries `telemetry_sample_rate`. Percentiles, ratios and scaled
+counts from these events are estimates from the sampled installations, with sampling error, and are
+not exact values for all installations.
+
+Count with weights, not by dividing every count by the rate: weight an event that carries
+`telemetry_sample_rate` by `1 / telemetry_sample_rate`, and any other event by 1. The rule covers
+the two cases where events without the property sit next to sampled ones:
+
+- Desktop versions from before sampling send these four events from every installation, with no
+  `telemetry_sample_rate`. During the rollout a query sees both.
+- Seeder failures and every other assets event are not sampled. A ratio that mixes the two, such as
+  failures per scan, is wrong on raw counts.
+
 ## PostHog queries
 
 Boot duration by Desktop version, recorded Core version, beta opt-in and Assets argument:

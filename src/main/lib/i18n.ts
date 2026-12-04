@@ -16,8 +16,18 @@ const localeFiles = import.meta.glob<Messages>(
     import: 'default'
   }
 )
+const desktopLocales = import.meta.glob<Messages>('../../renderer/src/locales/*.json', {
+  eager: true,
+  import: 'default'
+})
 const locales = new Map(
-  Object.entries(localeFiles).map(([file, data]) => [path.basename(file, '.json'), data])
+  Object.entries(localeFiles).map(([file, data]) => {
+    const locale = path.basename(file, '.json')
+    return [
+      locale,
+      deepMerge(data, desktopLocales[`../../renderer/src/locales/${locale}.json`] || {})
+    ]
+  })
 )
 
 let currentLocale = 'en'
@@ -32,8 +42,10 @@ function deepMerge(base: Messages, override: Messages): Messages {
     if (
       typeof resultVal === 'object' &&
       resultVal !== null &&
+      !Array.isArray(resultVal) &&
       typeof overrideVal === 'object' &&
-      overrideVal !== null
+      overrideVal !== null &&
+      !Array.isArray(overrideVal)
     ) {
       result[key] = deepMerge(resultVal as Messages, overrideVal as Messages)
     } else if (overrideVal !== undefined) {

@@ -37,6 +37,7 @@ interface Run {
   buildId: string
   appId: string | null
   pageTest: PageTestGroup | null
+  continues: boolean
   submittedAt: number
   queueNumber?: number
   startedAt?: number
@@ -122,6 +123,7 @@ function timesOf(run: Run, end: RunEnd): TelemetryContext {
 }
 
 function sendRunFinished(run: Run, end: RunEnd): void {
+  if (run.continues && end.outcome === 'success') return
   try {
     mainTelemetry.capture(RUN_FINISHED_EVENT, {
       ...appIdOf(run.appId, run.pageTest),
@@ -157,7 +159,8 @@ export function runAccepted(
   appId: string | null,
   submittedAt: number,
   queueNumber?: number,
-  pageTest: PageTestGroup | null = null
+  pageTest: PageTestGroup | null = null,
+  continues = false
 ): void {
   if (runs.has(promptId)) return
   const early = earlyRuns.get(promptId)
@@ -166,6 +169,7 @@ export function runAccepted(
     buildId,
     appId,
     pageTest,
+    continues,
     submittedAt,
     queueNumber,
     startedAt: early?.startedAt

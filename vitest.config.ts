@@ -39,7 +39,6 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'node',
-          env: { DESKTOP_SOURCE_ROOT: resolve(__dirname, 'src') },
           sequence: { groupOrder: 0 },
           environment: 'node',
           include: [

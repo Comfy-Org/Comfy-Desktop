@@ -913,6 +913,34 @@ describe('startup update install + session-end guard (issue #1065)', () => {
     })
   })
 
+  it('reports a repeating automatic check error once per six hours', async () => {
+    const updater = await bootUpdater()
+    const clock = vi.spyOn(Date, 'now')
+    const start = 1_800_000_000_000
+    const failPeriodicCheckAt = async (at: number, message: string): Promise<void> => {
+      clock.mockReturnValue(at)
+      fakeUpdater.checkForUpdates.mockRejectedValueOnce(new Error(message))
+      await expect(updater.runCheck('periodic')).rejects.toThrow(message)
+    }
+
+    try {
+      await failPeriodicCheckAt(start, 'read-only volume')
+      await failPeriodicCheckAt(start + 10 * 60 * 1000, 'read-only volume')
+      await failPeriodicCheckAt(start + 20 * 60 * 1000, 'net::ERR_INTERNET_DISCONNECTED')
+      await failPeriodicCheckAt(start + 30 * 60 * 1000, 'read-only volume')
+      expect(
+        findEmitCalls('comfy.desktop.app_update.error').map(
+          (call) => (call[1] as { error_message?: string } | undefined)?.error_message
+        )
+      ).toEqual(['read-only volume', 'net::ERR_INTERNET_DISCONNECTED'])
+
+      await failPeriodicCheckAt(start + 6 * 60 * 60 * 1000, 'read-only volume')
+      expect(findEmitCalls('comfy.desktop.app_update.error')).toHaveLength(3)
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
   it('transitions an automatic check error to download after update-available', async () => {
     const updater = await bootUpdater()
     const failure = new Error('download connection reset')

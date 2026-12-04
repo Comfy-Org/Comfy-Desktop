@@ -94,5 +94,19 @@
     "skipOnboarding": "跳过引导",
     "performanceTest": "性能测试",
     "resetZoom": "重置缩放（{percent}%）"
+  },
+  "errors": {
+    "nvidiaDriverTooOld": "你的 NVIDIA 驱动对当前 PyTorch 来说太旧了。请更新 NVIDIA 驱动，或在“更新”标签页中选择其他 PyTorch。",
+    "nvidiaDriverTooOldSwitch": "你的 NVIDIA 驱动对当前 PyTorch 来说太旧了。请在“更新”标签页中将 PyTorch 切换为 {series}。",
+    "nvidiaDriverTooOldUpdate": "你的 NVIDIA 驱动对当前 PyTorch 来说太旧了。请将驱动更新到 {version} 或更高版本。",
+    "nvidiaDriverTooOldUpdateOrSwitch": "你的 NVIDIA 驱动对当前 PyTorch 来说太旧了。请将驱动更新到 {version} 或更高版本，或在“更新”标签页中将 PyTorch 切换为 {series}。"
+  },
+  "newInstall": {
+    "legacyGpuCpu": "{model} 不支持 GPU 加速，因此推荐使用 CPU 版本。",
+    "oldNvidiaDriverCpu": "你的 NVIDIA 驱动（{driverVersion}）版本过旧，无法使用 GPU 加速，因此推荐使用 CPU 版本。请将驱动更新到 {minimumVersion} 或更高版本以使用 GPU。"
+  },
+  "standalone": {
+    "setupTorchForDriver": "正在为你的 NVIDIA 驱动安装 PyTorch {version}…",
+    "setupTorchForDriverFailed": "无法安装适用于你的 NVIDIA 驱动的 PyTorch（{message}）。请检查网络连接后重新安装，或更新 NVIDIA 驱动。"
   }
 }

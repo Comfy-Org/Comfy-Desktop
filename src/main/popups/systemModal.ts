@@ -3,26 +3,7 @@ import type { BrowserWindow } from 'electron'
 import { TITLEBAR_HEIGHT } from '../lib/titleBarOverlay'
 import { EmbeddedPopupView } from './embeddedPopupView'
 
-type SystemModalConfirmStyle = 'primary' | 'danger'
-type SystemModalSecondaryStyle = 'primary' | 'danger' | 'default'
-
-export interface SystemModalDetailGroup {
-  label: string
-  items: string[]
-}
-
-export interface SystemModalSpec {
-  id: string
-  title: string
-  message: string
-  details?: SystemModalDetailGroup[]
-  confirmLabel: string
-  cancelLabel: string
-  confirmStyle?: SystemModalConfirmStyle
-  secondaryLabel?: string
-  secondaryStyle?: SystemModalSecondaryStyle
-  theme: { bg: string; text: string }
-}
+import type { SystemModalSpec } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 type SystemModalAction = 'confirm' | 'cancel' | 'secondary'
 
@@ -67,7 +48,7 @@ function nativeDialogDetail(spec: SystemModalSpec): string {
   const groups = (spec.details ?? []).map((group) =>
     [group.label, ...group.items.map((item) => `• ${item}`)].join('\n')
   )
-  return [spec.message, ...groups].filter((part) => part.length > 0).join('\n\n')
+  return [spec.message, ...groups, spec.hint, spec.note].filter(Boolean).join('\n\n')
 }
 
 async function askWithNativeDialog(
