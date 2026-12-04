@@ -203,14 +203,11 @@ function marTabs(): Pick<TitleBarState, 'tabs' | 'tabFront' | 'runsOn' | 'agent'
       runs && titleBarPicksBuild.value
         ? { name: stateOf(runs).name, kind: kindOf(runs.id) }
         : undefined,
-    // Homepage Agent has Mar's Future vision agent button too (Agent entry).
-    // Homepage Agent: in a ComfyUI tab, pressed while its Agent panel is open.
-    agent:
-      can.value.homeAgent && proto.activeTab !== 'home' && !appsProto.front
-        ? comfyAgentOpen.value
-        : can.value.agent || can.value.homeAgent
-          ? proto.mode === 'agent' && proto.activeTab === 'home'
-          : undefined,
+    agent: can.value.homeAgent
+      ? homeAgentTitleButton()
+      : can.value.agent
+        ? proto.mode === 'agent' && proto.activeTab === 'home'
+        : undefined,
     agentLabel: can.value.homeAgent
   }
 }
@@ -220,6 +217,13 @@ function marTabs(): Pick<TitleBarState, 'tabs' | 'tabFront' | 'runsOn' | 'agent'
  *  own window), `close:<id>` (close it here), `folder:<id>` (its install
  *  folder), `settings:<id>` (the app's Manage dialog for it), or a build id
  *  to open here / bring to the front. */
+/** Homepage Agent (DES-1328): the title bar's Agent button belongs to the
+ *  ComfyUI window (Alex 12-04), so it shows only in a ComfyUI tab, pressed
+ *  while its Agent panel is open. Home reaches the agent by the sidebar row. */
+function homeAgentTitleButton(): boolean | undefined {
+  return proto.activeTab !== 'home' && !appsProto.front ? comfyAgentOpen.value : undefined
+}
+
 export function openFromMenu(id: string): void {
   if (id === 'home') {
     appsProto.front = ''

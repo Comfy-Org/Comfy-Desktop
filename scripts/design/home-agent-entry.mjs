@@ -3,9 +3,9 @@ import { resolve } from 'node:path'
 import { chromium } from 'playwright'
 
 /**
- * Homepage Agent · the Agent row under Home (Alex 12-04: the only entry) and
- * the title bar's Agent button; each opens the latest chat, else the New
- * chat empty state.
+ * Homepage Agent · the Agent row under Home (Alex 12-04: the only entry on
+ * Home; the title bar's Agent button is ComfyUI's). It opens the latest
+ * chat, else the New chat empty state.
  * Files: entry-NN-<moment>.png.
  *
  *   node scripts/design/home-agent-entry.mjs [outDir] [baseUrl]
@@ -53,7 +53,7 @@ const topAgent = (page) => page.locator('button[aria-label="Agent"][aria-pressed
 
 {
   const { ctx, page } = await fresh(['Workflow on request', 'New', 'Free'])
-  check('top-bar button', (await topAgent(page).count()) > 0)
+  check('no title-bar Agent on Home', (await topAgent(page).count()) === 0)
   check('sidebar row', (await agentRow(page).count()) === 1)
   await shot(page, 'sidebar-row-home')
   await agentRow(page).click()
@@ -71,7 +71,6 @@ const topAgent = (page) => page.locator('button[aria-label="Agent"][aria-pressed
   await page.getByText(/Here's your tree/).waitFor()
   check('row opens the latest chat', true)
   await shot(page, 'row-opens-latest-chat')
-  await topAgent(page).click()
   await ctx.close()
 }
 

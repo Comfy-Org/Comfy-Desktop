@@ -341,7 +341,11 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
       <span class="v15-under-rail"><i v-for="n in 7" :key="n" /></span>
       <span class="v15-under-zoom" />
     </div>
-    <Tooltip v-if="overCanvas" content="Close and start on the empty canvas" side="left">
+    <Tooltip
+      v-if="overCanvas && !flow.panel.value"
+      content="Close and start on the empty canvas"
+      side="left"
+    >
       <button
         type="button"
         class="v15-close"
