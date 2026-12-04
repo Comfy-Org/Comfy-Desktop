@@ -427,17 +427,44 @@ export function _hasActiveLocalLaunch(): boolean {
 
 export const sessionLifecycleEvents = new EventEmitter()
 
-export function snapshotRestoreFailureResult(
-  installationId: string,
-  restoreError: string
-): { ok: false; message: string } {
-  const message = i18n.t('standalone.snapshotRestoreAfterInstallFailed', { message: restoreError })
+function appendInstallResultToLog(installationId: string, message: string): void {
   try {
     appendLog(installationId, `\n${message}\n`)
   } catch (err) {
-    console.warn('Failed to append snapshot restore failure to app log:', err)
+    console.warn('Failed to append the install result to the app log:', err)
   }
+}
+
+function customNodeWarningsMessage(warnings: readonly string[]): string {
+  return i18n.t('standalone.customNodesFailedAfterInstall', {
+    nodes: warnings.map((warning) => `• ${warning}`).join('\n')
+  })
+}
+
+export function snapshotRestoreFailureResult(
+  installationId: string,
+  restoreError: string,
+  warnings: readonly string[] = []
+): { ok: false; message: string } {
+  const restoreMessage = i18n.t('standalone.snapshotRestoreAfterInstallFailed', {
+    message: restoreError
+  })
+  const message =
+    warnings.length > 0
+      ? `${restoreMessage}\n\n${customNodeWarningsMessage(warnings)}`
+      : restoreMessage
+  appendInstallResultToLog(installationId, message)
   return { ok: false, message }
+}
+
+export function installSucceededResult(
+  installationId: string,
+  warnings: readonly string[]
+): { ok: true; message?: string } {
+  if (warnings.length === 0) return { ok: true }
+  const message = customNodeWarningsMessage(warnings)
+  appendInstallResultToLog(installationId, message)
+  return { ok: true, message }
 }
 
 export function _getLaunchingInstallationIds(): string[] {

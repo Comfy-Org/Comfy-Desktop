@@ -30,6 +30,7 @@ import {
   getComfyArgsSchema,
   COMFYUI_REPO,
   snapshotRestoreFailureResult,
+  installSucceededResult,
   makeSendOutput
 } from './shared'
 import type { ComfyVersion, ComfyArgDef, InstallationRecord } from './shared'
@@ -386,6 +387,7 @@ export function registerInstallationHandlers(): void {
       invalidateModelDownloadStartupPass()
 
       let snapshotRestoreError: string | null = null
+      let installWarnings: string[] = []
 
       const cache = createCache(
         settings.get('cacheDir') as string,
@@ -405,7 +407,13 @@ export function registerInstallationHandlers(): void {
         if (source.postInstall) {
           const update = (data: Record<string, unknown>): Promise<void> =>
             installations.update(installationId, data).then(() => {})
-          await source.postInstall(inst, { sendProgress, sendOutput, update, signal: abort.signal })
+          const postInstallResult = await source.postInstall(inst, {
+            sendProgress,
+            sendOutput,
+            update,
+            signal: abort.signal
+          })
+          installWarnings = postInstallResult?.warnings ?? []
         }
         if (!isComfyUpdate) await seedNewInstallComfySettings(inst)
 
@@ -528,9 +536,9 @@ export function registerInstallationHandlers(): void {
         if (!snapshotRestoreError) await startFirstBuildWithDesktop(installationId)
       }
       if (snapshotRestoreError) {
-        return snapshotRestoreFailureResult(installationId, snapshotRestoreError)
+        return snapshotRestoreFailureResult(installationId, snapshotRestoreError, installWarnings)
       }
-      return { ok: true }
+      return installSucceededResult(installationId, installWarnings)
     }
 
     await installations.update(installationId, { status: 'failed' })

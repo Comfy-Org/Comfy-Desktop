@@ -59,6 +59,7 @@ import { applyTorchStackTransaction, preflightDiskSpace } from './torchStackTran
 import { t } from '../../lib/i18n'
 import type { TorchStackEntry } from './torchStackCatalog'
 import type { InstallationRecord } from '../../installations'
+import type { PostInstallResult } from '../../types/sources'
 
 describe('standalone postInstall ComfyUI update', () => {
   let root: string
@@ -180,6 +181,42 @@ describe('standalone postInstall ComfyUI update', () => {
     )
   })
 
+  it('returns the custom nodes that failed as warnings, keeping those after them that installed', async () => {
+    vi.mocked(runComfyUIUpdate).mockResolvedValue({ ok: true, installation })
+    vi.mocked(installChosenCustomNodes).mockResolvedValueOnce([
+      {
+        key: 'registry:broken',
+        name: 'Broken Pack',
+        ok: false,
+        error: 'install.py failed (exit 2)'
+      },
+      { key: 'registry:good', name: 'Good Pack', ok: true }
+    ])
+
+    const result = await postInstall(installation, {
+      sendProgress: () => {},
+      sendOutput: () => {},
+      update: async () => {}
+    })
+
+    expect(result).toEqual({ warnings: ['Broken Pack: install.py failed (exit 2)'] })
+  })
+
+  it('returns no warnings when every chosen custom node installs', async () => {
+    vi.mocked(runComfyUIUpdate).mockResolvedValue({ ok: true, installation })
+    vi.mocked(installChosenCustomNodes).mockResolvedValueOnce([
+      { key: 'registry:good', name: 'Good Pack', ok: true }
+    ])
+
+    const result = await postInstall(installation, {
+      sendProgress: () => {},
+      sendOutput: () => {},
+      update: async () => {}
+    })
+
+    expect(result).toEqual({ warnings: [] })
+  })
+
   it('lists the custom node steps after the ComfyUI steps', () => {
     expect(installSteps(installation).map((step) => step.phase)).toEqual([
       'download',
@@ -234,7 +271,7 @@ describe('standalone postInstall PyTorch for an older NVIDIA driver', () => {
 
   const progress: Array<[string, string]> = []
   let output = ''
-  const run = (signal?: AbortSignal): Promise<void> => {
+  const run = (signal?: AbortSignal): Promise<PostInstallResult> => {
     progress.length = 0
     output = ''
     return postInstall(installation, {

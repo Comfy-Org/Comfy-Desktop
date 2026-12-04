@@ -111,8 +111,32 @@ describe('installCnrNode cancellation', () => {
     const abort = new AbortController()
     try {
       await installCnrNode('some-pack', undefined, dir, () => {}, abort.signal)
+      expect(cnrMocks.fetchJSON).toHaveBeenCalledWith(
+        'https://api.comfy.org/nodes/some-pack/install',
+        { signal: abort.signal }
+      )
       expect(cnrMocks.download.mock.calls[0]![3]).toMatchObject({ signal: abort.signal })
       expect(cnrMocks.extract.mock.calls[0]![3]).toEqual({ signal: abort.signal })
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('stops as cancelled when the registry lookup is cancelled, before any download', async () => {
+    vi.clearAllMocks()
+    const abort = new AbortController()
+    cnrMocks.fetchJSON.mockImplementation(
+      (_url: string, opts: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          opts.signal.addEventListener('abort', () => reject(new Error('Cancelled')))
+        })
+    )
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cnr-signal-'))
+    try {
+      const installing = installCnrNode('some-pack', undefined, dir, () => {}, abort.signal)
+      abort.abort()
+      await expect(installing).rejects.toThrow('Cancelled')
+      expect(cnrMocks.download).not.toHaveBeenCalled()
     } finally {
       fs.rmSync(dir, { recursive: true, force: true })
     }

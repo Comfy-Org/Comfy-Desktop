@@ -112,6 +112,7 @@
     "customNodeFetching": "正在下载…",
     "customNodeDependencies": "正在安装其 Python 包…",
     "customNodeInstalled": "已安装",
-    "customNodeFailed": "安装失败：{reason}"
+    "customNodeFailed": "安装失败：{reason}",
+    "customNodesFailedAfterInstall": "ComfyUI 已安装，但以下自定义节点未能安装：\n{nodes}"
   }
 }

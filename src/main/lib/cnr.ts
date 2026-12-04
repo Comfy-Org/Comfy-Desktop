@@ -37,19 +37,21 @@ function walkDir(dir: string, base: string = ''): string[] {
 
 export async function getCnrInstallInfo(
   nodeId: string,
-  version?: string
+  version?: string,
+  signal?: AbortSignal
 ): Promise<CnrInstallInfo | null> {
   try {
     let url = `https://api.comfy.org/nodes/${encodeURIComponent(nodeId)}/install`
     if (version) {
       url += `?version=${encodeURIComponent(version)}`
     }
-    const data = (await fetchJSON(url)) as Record<string, unknown>
+    const data = (await fetchJSON(url, { signal })) as Record<string, unknown>
     if (!data || typeof data.downloadUrl !== 'string' || typeof data.version !== 'string') {
       return null
     }
     return { downloadUrl: data.downloadUrl as string, version: data.version as string }
-  } catch {
+  } catch (err) {
+    if (signal?.aborted) throw err
     return null
   }
 }
@@ -68,7 +70,7 @@ export async function installCnrNode(
       throw new Error(`Invalid node ID: ${nodeId}`)
     }
 
-    const info = await getCnrInstallInfo(nodeId, version)
+    const info = await getCnrInstallInfo(nodeId, version, signal)
     if (!info) {
       throw new Error(`Failed to get install info for ${nodeId}@${resolvedVersion}`)
     }

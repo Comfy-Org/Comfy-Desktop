@@ -112,6 +112,7 @@
     "customNodeFetching": "Downloading…",
     "customNodeDependencies": "Installing its Python packages…",
     "customNodeInstalled": "Installed",
-    "customNodeFailed": "Couldn't install: {reason}"
+    "customNodeFailed": "Couldn't install: {reason}",
+    "customNodesFailedAfterInstall": "ComfyUI is installed, but these custom nodes couldn't be installed:\n{nodes}"
   }
 }

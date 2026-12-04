@@ -12,6 +12,7 @@ import type * as ReleasesModule from '../comfyui-releases'
 import type * as SnapshotsModule from '../snapshots'
 import type * as MigrationModule from '../standaloneMigration'
 import type * as AppLogModule from '../appLog'
+import type * as CnrModule from '../cnr'
 import type { DownloadProgress } from '../download'
 import type { ExtractProgress } from '../extract'
 import type { InstallationRecord } from '../../installations'
@@ -31,7 +32,20 @@ const h = vi.hoisted(() => ({
   updateScriptRuns: [] as string[][],
   restoredSnapshots: [] as string[],
   settings: new Map<string, unknown>(),
-  logDir: ''
+  logDir: '',
+  unreachableRegistryNodes: new Set<string>()
+}))
+
+vi.mock('../cnr', async (importOriginal) => ({
+  ...(await importOriginal<typeof CnrModule>()),
+  installCnrNode: vi.fn(async (nodeId: string, _version: unknown, customNodesDir: string) => {
+    if (h.unreachableRegistryNodes.has(nodeId)) {
+      throw new Error(`Failed to get install info for ${nodeId}@latest`)
+    }
+    fs.mkdirSync(path.join(customNodesDir, nodeId), { recursive: true })
+    fs.writeFileSync(path.join(customNodesDir, nodeId, '__init__.py'), '')
+    return ['__init__.py']
+  })
 }))
 
 vi.mock('../appLog', async (importOriginal) => ({
@@ -432,6 +446,7 @@ describe.skipIf(!gitAvailable())('installing a standalone build', () => {
     h.updateScriptRuns = []
     h.restoredSnapshots = []
     h.settings.clear()
+    h.unreachableRegistryNodes.clear()
     h.logDir = path.join(root, 'logs')
     buildBundle(root)
     clearVersionCache()
@@ -455,7 +470,9 @@ describe.skipIf(!gitAvailable())('installing a standalone build', () => {
     return standaloneRecord(installId, installPath, pick)
   }
 
-  async function install(record: Record<string, unknown>): Promise<{ ok: boolean }> {
+  async function install(
+    record: Record<string, unknown>
+  ): Promise<{ ok: boolean; message?: string }> {
     h.records.set(installId, record)
     const registered = h.handle.mock.calls.find(([channel]) => channel === 'install-instance')
     expect(registered, 'install-instance is registered').toBeDefined()
@@ -664,6 +681,46 @@ describe.skipIf(!gitAvailable())('installing a standalone build', () => {
       expect(result.ok).toBe(false)
       expect(record().status).toBe('failed')
       expect(readInstallFailure(installId)).not.toBeNull()
+    })
+  })
+
+  describe('installing the chosen custom nodes', () => {
+    const chosen = [
+      { kind: 'registry', id: 'broken-pack', name: 'Broken Pack' },
+      { kind: 'registry', id: 'good-pack', name: 'Good Pack' }
+    ]
+
+    it('finishes with a warning that names a node that failed before one that installed', async () => {
+      h.unreachableRegistryNodes.add('broken-pack')
+
+      const result = await install({
+        ...picked({ release: 'stable', comfyVersion: NEWEST_STABLE_TAG }),
+        customNodes: chosen
+      })
+
+      expect(result.ok, 'ComfyUI itself installed').toBe(true)
+      expect(result.message).toContain("these custom nodes couldn't be installed")
+      expect(result.message).toContain(
+        'Broken Pack: Failed to get install info for broken-pack@latest'
+      )
+      expect(result.message, 'the node that installed is not listed').not.toContain('Good Pack')
+      expect(record().status).toBe('installed')
+      expect(fs.existsSync(path.join(installPath, 'ComfyUI', 'custom_nodes', 'good-pack'))).toBe(
+        true
+      )
+      expect(
+        getLogsBuffer(installId).join(''),
+        'the build’s saved log keeps the warning'
+      ).toContain("these custom nodes couldn't be installed")
+    })
+
+    it('finishes without a warning when every chosen node installs', async () => {
+      const result = await install({
+        ...picked({ release: 'stable', comfyVersion: NEWEST_STABLE_TAG }),
+        customNodes: chosen
+      })
+
+      expect(result).toEqual({ ok: true })
     })
   })
 
