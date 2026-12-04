@@ -338,6 +338,7 @@ export type RestartCallback = (info: RestartCallbackInfo) => void
 export type ModelFolderRelaunchCallback = (info: { installationId: string }) => void | Promise<void>
 export type LocaleCallback = () => void
 export type ThemeChangedCallback = () => void
+export type BuildStartingCallback = (installation: InstallationRecord) => void
 
 export interface RegisterCallbacks {
   onLaunch?: LaunchCallback
@@ -348,6 +349,7 @@ export interface RegisterCallbacks {
   onModelFolderRelaunch?: ModelFolderRelaunchCallback
   onLocaleChanged?: LocaleCallback
   onThemeChanged?: ThemeChangedCallback
+  onBuildStarting?: BuildStartingCallback
 }
 
 export type CopyReason = 'copy' | 'copy-update' | 'copy-pytorch'
@@ -364,6 +366,7 @@ export let _onComfyRestarted: RestartCallback | null = null
 export let _onModelFolderRelaunch: ModelFolderRelaunchCallback | null = null
 export let _onLocaleChanged: LocaleCallback | null = null
 export let _onThemeChanged: ThemeChangedCallback | null = null
+export let _onBuildStarting: BuildStartingCallback | null = null
 
 export const _operationAborts = new Map<string, AbortController>()
 export { _runningSessions }
@@ -538,6 +541,7 @@ export function setCallbacks(callbacks: RegisterCallbacks): void {
   _onModelFolderRelaunch = callbacks.onModelFolderRelaunch ?? null
   _onLocaleChanged = callbacks.onLocaleChanged ?? null
   _onThemeChanged = callbacks.onThemeChanged ?? null
+  _onBuildStarting = callbacks.onBuildStarting ?? null
 }
 
 export async function syncOemSeedBestEffort(): Promise<void> {
@@ -1534,10 +1538,10 @@ export function keepsComfyRunningWhenWindowCloses(): boolean {
 export function noteWindowClosed(installationId: string): void {
   const session = _runningSessions.get(installationId)
   if (session) session.hadWindow = true
-  noteStartWindowClosed(installationId)
+  noteStartHadWindow(installationId)
 }
 
-export function noteStartWindowClosed(installationId: string): void {
+export function noteStartHadWindow(installationId: string): void {
   const launch = _activeLaunches.get(installationId)
   if (launch) launch.hadWindow = true
 }
