@@ -14,7 +14,7 @@ const emit = defineEmits<{ remove: [] }>()
 
 <template>
   <span
-    class="inline-flex h-6 max-w-56 items-center gap-1.5 rounded-control bg-base-foreground/8 pr-1 pl-1 text-ui text-base-foreground"
+    class="inline-flex h-6 max-w-56 items-center gap-1.5 rounded-control bg-base-foreground/8 pr-1 pl-1 text-sm text-base-foreground"
     :class="!removable && 'pr-2'"
     :data-ref="r.kind"
   >

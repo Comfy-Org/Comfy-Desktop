@@ -20,7 +20,7 @@ const { m, compact = false } = defineProps<{ m: HomeAgentMessage; compact?: bool
         ><component :is="m.cancelled ? X : m.setupDone ? Check : Coins" :size="14"
       /></span>
       <span class="min-w-0 flex-1">
-        <span class="block text-ui font-medium">{{
+        <span class="block text-sm font-medium">{{
           m.cancelled
             ? m.midTurn
               ? 'Stopped'
@@ -31,7 +31,7 @@ const { m, compact = false } = defineProps<{ m: HomeAgentMessage; compact?: bool
                 ? "You're out of credits"
                 : 'Your free agent credits are used up'
         }}</span>
-        <span class="block text-ui text-subtle-foreground">{{
+        <span class="block text-sm text-subtle-foreground">{{
           m.cancelled
             ? m.midTurn
               ? 'Nothing more was spent.'

@@ -59,7 +59,7 @@ function pick(r: Row): void {
 </script>
 
 <template>
-  <span v-if="mode === 'switch' && rows.length < 2" class="truncate text-ui font-medium">{{
+  <span v-if="mode === 'switch' && rows.length < 2" class="truncate text-sm font-medium">{{
     current
   }}</span>
   <DropdownMenuRoot v-else :modal="false">
@@ -103,12 +103,12 @@ function pick(r: Row): void {
         /></span>
         <span class="flex min-w-0 flex-1 flex-col">
           <span class="truncate">{{ r.title }}</span>
-          <span class="truncate text-ui text-subtle-foreground">{{ r.meta }}</span>
+          <span class="truncate text-sm text-subtle-foreground">{{ r.meta }}</span>
         </span>
         <Check v-if="mode === 'switch' && isOn(r)" :size="14" class="shrink-0" />
         <span
           v-if="mode === 'header' && r.kind === 'workflow'"
-          class="hidden shrink-0 items-center gap-1 text-ui text-muted-foreground group-data-highlighted:flex"
+          class="hidden shrink-0 items-center gap-1 text-sm text-muted-foreground group-data-highlighted:flex"
           >Continue in ComfyUI<component :is="comfyArrow" :size="12"
         /></span>
       </DropdownMenuItem>

@@ -131,7 +131,7 @@ defineExpose({ openPicker })
           type="text"
           placeholder="Search your assets"
           aria-label="Search your assets"
-          class="h-8 w-full rounded-control bg-base-foreground/6 px-2.5 text-ui outline-none placeholder:text-subtle-foreground"
+          class="h-8 w-full rounded-control bg-base-foreground/6 px-2.5 text-sm outline-none placeholder:text-subtle-foreground"
         />
       </div>
       <div class="min-h-0 flex-1 overflow-y-auto px-3 pb-3" role="listbox" aria-label="Your assets">
@@ -162,7 +162,7 @@ defineExpose({ openPicker })
             <span class="truncate text-[12px] text-muted-foreground">{{ it.label }}</span>
           </button>
         </div>
-        <p v-if="!items.length" class="py-6 text-center text-ui text-subtle-foreground">
+        <p v-if="!items.length" class="py-6 text-center text-sm text-subtle-foreground">
           No matches
         </p>
       </div>

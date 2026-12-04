@@ -61,6 +61,12 @@ export const HANDOFF_ROUTES: { value: HandoffRoute; label: string }[] = [
   { value: 'split', label: 'D · Split, graph grows' }
 ]
 
+/** Playground › Hand-off route: M4's hand-off first, then our routes. */
+export const HANDOFF_OPTIONS: { value: string; label: string }[] = [
+  { value: 'm4', label: 'M4 · Opens ComfyUI' },
+  ...HANDOFF_ROUTES
+]
+
 /** Prototype menu › Agent state: what's missing before the agent can run. */
 export type AgentBlock = 'ready' | 'signedOut' | 'noBuild' | 'noCredits'
 export const AGENT_BLOCKS: { value: AgentBlock; label: string }[] = [
@@ -178,10 +184,24 @@ export function store(key: string, v: string): void {
   }
 }
 
+/** Playground › Agent credits popover: a switch. */
+export const CREDITS_POPOVER = [
+  { value: 'off', label: 'Off' },
+  { value: 'on', label: 'On' }
+]
+
 export const homeAgent = reactive({
   // Alex 11-11: carousel only; the other layouts stay in code, off the menu.
   apps: 'carousel' as HomeApps,
   route: saved<HandoffRoute>(ROUTE_KEY, HANDOFF_ROUTES, 'result'),
+  /** Playground › Agent credits popover: the prompt bar's ✦ Free chip and
+   *  its usage popover. Off by default (Alex 12-03: likely to be removed);
+   *  `?homeBox=ours` (our old Home, for the design scripts) has it on. */
+  creditsPopover: new URLSearchParams(location.search).get('homeBox') === 'ours',
+  /** Hand-off route › M4: a Home prompt opens ComfyUI with the prompt handed
+   *  to the agent there (Mar's M4). Off: our flow, on the `route` above.
+   *  `?homeBox=ours` starts with it off. */
+  m4Handoff: new URLSearchParams(location.search).get('homeBox') !== 'ours',
   // Alex 11-11: Manual only; the Auto path stays in code, off the menu.
   splitExpand: 'manual' as SplitExpand,
   messages: [] as HomeAgentMessage[],

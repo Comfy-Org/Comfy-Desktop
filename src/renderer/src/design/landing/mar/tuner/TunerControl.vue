@@ -579,8 +579,15 @@ const homeAgentGroup = computed(() =>
   <Select v-else-if="k === 'look'" v-model="marLook.id" :options="LOOKS" class="w-full" />
   <Seg v-else-if="k === 'direction'" v-model="look.direction" label="UI" :options="DIRECTIONS" />
   <template v-else-if="homeAgentGroup">
+    <Switch
+      v-if="homeAgentGroup.options.map((o) => o.value).join() === 'off,on'"
+      class="self-end"
+      :model-value="homeAgentGroup.model.value === 'on'"
+      :aria-label="homeAgentGroup.label"
+      @update:model-value="(v) => homeAgentGroup && (homeAgentGroup.model.value = onOff(v))"
+    />
     <Seg
-      v-if="homeAgentGroup.options.every((o) => o.label.length <= 12)"
+      v-else-if="homeAgentGroup.options.every((o) => o.label.length <= 12)"
       :label="homeAgentGroup.label"
       :options="homeAgentGroup.options"
       :model-value="homeAgentGroup.model.value"

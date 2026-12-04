@@ -75,7 +75,7 @@ function reopen(): void {
           class="mt-4 grid w-full grid-cols-4 [&>*]:w-full"
           aria-label="Amount"
         />
-        <label class="mt-4 block text-ui text-muted-foreground" for="ha-ac-amount"
+        <label class="mt-4 block text-sm text-muted-foreground" for="ha-ac-amount"
           >Or enter an amount</label
         >
         <Input
@@ -90,13 +90,13 @@ function reopen(): void {
         >
           <template #leading><span class="text-muted-foreground">$</span></template>
         </Input>
-        <p class="mt-1.5 min-h-5 text-ui text-status-danger" aria-live="polite">
+        <p class="mt-1.5 min-h-5 text-sm text-status-danger" aria-live="polite">
           {{ amountError }}
         </p>
         <div class="mt-3 flex items-center justify-between gap-4">
           <div class="flex min-w-0 flex-col">
-            <span class="text-ui font-semibold tabular-nums">{{ credits }}</span>
-            <span class="text-ui text-muted-foreground tabular-nums">{{
+            <span class="text-sm font-semibold tabular-nums">{{ credits }}</span>
+            <span class="text-sm text-muted-foreground tabular-nums">{{
               pickedCents === undefined ? '' : `${money(pickedCents)}, paid at checkout`
             }}</span>
           </div>
@@ -113,10 +113,10 @@ function reopen(): void {
 
       <!-- Checkout is open in the browser; credits land when it's paid. -->
       <template v-else>
-        <DialogDescription class="mt-2 text-ui leading-relaxed text-muted-foreground">
+        <DialogDescription class="mt-2 text-sm leading-relaxed text-muted-foreground">
           Credits are added to this workspace as soon as your payment goes through.
         </DialogDescription>
-        <dl class="mt-4 flex flex-col gap-1 rounded-control bg-secondary-background p-3 text-ui">
+        <dl class="mt-4 flex flex-col gap-1 rounded-control bg-secondary-background p-3 text-sm">
           <div class="flex justify-between">
             <dt class="text-muted-foreground">Credits</dt>
             <dd class="tabular-nums">

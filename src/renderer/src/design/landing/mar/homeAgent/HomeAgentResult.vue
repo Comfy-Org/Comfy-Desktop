@@ -527,7 +527,7 @@ function openWorkflow(): void {
   align-items: center;
   gap: 6px;
   color: var(--color-subtle-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
 }
 .ha-result-cost {
   margin-left: 2px;

@@ -180,7 +180,7 @@ watch(
       v-if="prod"
       class="flex h-12 shrink-0 items-center gap-2 border-b border-border-default px-4"
     >
-      <h2 class="text-ui font-normal whitespace-nowrap">Comfy Agent</h2>
+      <h2 class="text-sm font-normal whitespace-nowrap">Comfy Agent</h2>
       <Button
         variant="ghost"
         size="icon-xs"
@@ -246,7 +246,7 @@ watch(
         @click="toast('Chat history')"
         ><History :size="13"
       /></Button>
-      <span class="truncate text-ui text-muted-foreground">{{
+      <span class="truncate text-sm text-muted-foreground">{{
         homeAgent.title || 'Untitled'
       }}</span>
     </div>
@@ -349,7 +349,7 @@ watch(
     <template v-if="prod">
       <div class="px-3 pb-1.5">
         <span
-          class="inline-flex h-6 items-center gap-1.5 rounded-control bg-secondary-background px-2 text-ui text-muted-foreground"
+          class="inline-flex h-6 items-center gap-1.5 rounded-control bg-secondary-background px-2 text-sm text-muted-foreground"
           ><i class="size-1.5 rounded-full bg-base-foreground" aria-label="Unsaved" />Unsaved
           Workflow</span
         >
@@ -362,7 +362,7 @@ watch(
         @drop="drop"
         @submit.prevent="send()"
       >
-        <p v-if="note" class="text-ui text-subtle-foreground" role="status">{{ note }}</p>
+        <p v-if="note" class="text-sm text-subtle-foreground" role="status">{{ note }}</p>
         <HomeAgentMention
           ref="mention"
           v-model:text="draft"
@@ -384,7 +384,7 @@ watch(
           v-model="draft"
           rows="2"
           placeholder="Describe what you want to create"
-          class="w-full resize-none bg-transparent text-ui outline-none placeholder:text-subtle-foreground"
+          class="w-full resize-none bg-transparent text-sm outline-none placeholder:text-subtle-foreground"
           @input="mention?.onInput()"
           @click="mention?.onInput()"
           @keydown="onKey"
@@ -430,7 +430,7 @@ watch(
           @remove="refs = refs.filter((x) => x.key !== r.key)"
         />
       </div>
-      <p v-if="note" class="px-3 pb-1.5 text-ui text-subtle-foreground" role="status">{{ note }}</p>
+      <p v-if="note" class="px-3 pb-1.5 text-sm text-subtle-foreground" role="status">{{ note }}</p>
       <form
         class="ag-compose relative"
         :class="overBox && 'ring-1 ring-border-focus'"

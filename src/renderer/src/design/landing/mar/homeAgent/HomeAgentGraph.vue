@@ -183,7 +183,7 @@ watch(
   padding: 0 8px 0 16px;
   border-bottom: 1px solid color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
   color: var(--color-muted-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   transition: opacity 300ms ease;
 }
 .ha-graph-status {
@@ -205,7 +205,7 @@ watch(
   border-radius: var(--radius-control);
   background: var(--color-inverted-background);
   color: var(--color-inverted-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
 }
 :root .proto-ui.proto-ui.proto-ui .ha-graph-expand.is-quiet {
   background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);

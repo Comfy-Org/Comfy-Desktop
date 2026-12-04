@@ -69,7 +69,7 @@ const ARTIFACT_LABEL: Record<string, string> = {
           </li>
         </ol>
 
-        <p v-if="!m.pending" class="text-ui leading-relaxed">
+        <p v-if="!m.pending" class="text-sm leading-relaxed">
           <template v-for="(p, i) in parts(m.text)" :key="i">
             <b v-if="p.bold" class="font-semibold">{{ p.text }}</b
             ><template v-else>{{ p.text }}</template>
@@ -88,8 +88,8 @@ const ARTIFACT_LABEL: Record<string, string> = {
               class="size-12 rounded-control object-cover"
             />
             <span class="min-w-0 flex-1">
-              <span class="block truncate text-ui font-medium">{{ flow.draft.name }}</span>
-              <span class="block truncate text-ui text-subtle-foreground">{{
+              <span class="block truncate text-sm font-medium">{{ flow.draft.name }}</span>
+              <span class="block truncate text-sm text-subtle-foreground">{{
                 flow.draft.blurb
               }}</span>
             </span>
@@ -153,7 +153,7 @@ const ARTIFACT_LABEL: Record<string, string> = {
       v-for="c in chips"
       :key="c"
       type="button"
-      class="rounded-control bg-base-foreground/5 px-3 py-1.5 text-ui text-muted-foreground transition-colors hover:bg-base-foreground/9 hover:text-base-foreground"
+      class="rounded-control bg-base-foreground/5 px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-base-foreground/9 hover:text-base-foreground"
       @click="flowSend(c)"
     >
       {{ c }}

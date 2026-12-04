@@ -66,7 +66,7 @@ function newChat(): void {
   <!-- Milestone 12: pinned chats above Recent (Alex 11-11, the ⋯ menu). -->
   <div v-if="can.homeAgent && pinnedRows.length" class="mt-5.5 flex flex-col">
     <div
-      class="flex h-6.5 items-center px-3 text-ui font-medium tracking-wider text-subtle-foreground uppercase"
+      class="flex h-6.5 items-center px-3 text-sm font-medium tracking-wider text-subtle-foreground uppercase"
     >
       <span>Pinned</span>
     </div>
@@ -87,7 +87,7 @@ function newChat(): void {
       <Button
         v-if="current"
         variant="ghost"
-        class="h-8 w-full justify-start gap-2.5 bg-secondary-background-hover px-3 text-ui font-normal text-base-foreground"
+        class="h-8 w-full justify-start gap-2.5 bg-secondary-background-hover px-3 text-sm font-normal text-base-foreground"
         @click="go('agent')"
         ><MessageSquare :size="14" /><span class="sidebar-label text-left">{{
           current

@@ -1,4 +1,11 @@
 <script setup lang="ts">
+import HomeAgentComposer from './homeAgent/HomeAgentComposer.vue'
+import HomeAgentUsage from './homeAgent/HomeAgentUsage.vue'
+import MarRunOn from './runOn/MarRunOn.vue'
+import { askFromHome } from './homeAgent/homeAsk'
+import { m4HomeBox } from './homeAgent/palette'
+import { buildPicker } from './homeAgent/buildPicker'
+import { needsPick, pickedBuild } from './homeAgent/homeAgent'
 import { computed, ref } from 'vue'
 import { useResizeObserver } from '@vueuse/core'
 import Greeting from '../parts/Greeting.vue'
@@ -134,6 +141,7 @@ const smartOnHome = computed(
     can.value.onboarding &&
     !can.value.release &&
     !can.value.agent &&
+    !(can.value.homeAgent && !m4HomeBox.value) &&
     !gated.value &&
     (!sectioned.value || shownHomeSections.value.includes('search'))
 )
@@ -143,6 +151,7 @@ function setHomeSearch(el: unknown): void {
 }
 
 function homeAsk(a: AgentAnswer): void {
+  if (can.value.homeAgent) return askFromHome(a.prompt)
   if (agentOpens.id === 'comfy') startWithAgentAsk(agentStart(a.prompt))
   else openCreateAsking(a.prompt)
 }
@@ -221,16 +230,18 @@ const recent = computed<Recent[]>(() =>
         }),
         // With the own workflows (Recents & Assets), the apps used lately mix in.
         ...(can.value.workflows && !can.value.onboarding && !firstTime.value
-          ? USED_APPS.map(({ x, age, when }): Recent => ({
-              id: `app-${x.app}`,
-              src: x.after,
-              title: x.label,
-              meta: 'App',
-              when,
-              age,
-              app: true,
-              open: () => runExample(x)
-            }))
+          ? USED_APPS.map(
+              ({ x, age, when }): Recent => ({
+                id: `app-${x.app}`,
+                src: x.after,
+                title: x.label,
+                meta: 'App',
+                when,
+                age,
+                app: true,
+                open: () => runExample(x)
+              })
+            )
           : [])
       ]
         .sort((a, b) => a.age - b.age)
@@ -297,7 +308,8 @@ const flowSections = computed(() =>
       <div :class="['flex flex-1 flex-col', !tight ? 'justify-center pt-10' : '']">
         <Greeting :text="greeting" :class="['mar-greeting', tight ? 'mb-4! pt-0!' : '']" />
         <!-- One line tall; while you type it grows over what's below. -->
-        <div v-if="can.agent && !gated" class="mar-prompt-slot">
+        <HomeAgentComposer v-if="can.homeAgent && !m4HomeBox && !gated" />
+        <div v-else-if="can.agent && !gated" class="mar-prompt-slot">
           <PromptBox target class="mar-prompt" />
         </div>
         <div v-else-if="smartOnHome && searchLeads" class="mar-smart-slot">
@@ -309,7 +321,27 @@ const flowSections = computed(() =>
             @key="homeSearchKey"
             @ask="homeAsk"
             @workflow="openWorkflow"
-          />
+          >
+            <template v-if="m4HomeBox" #end>
+              <HomeAgentUsage />
+              <MarRunOn
+                v-if="buildPicker.at === 'composer'"
+                :unpicked="needsPick ? 'Choose where' : undefined"
+                @picked="pickedBuild()"
+              />
+            </template>
+          </SmartSearch>
+        </div>
+        <div
+          v-if="m4HomeBox && buildPicker.at === 'header' && !gated"
+          class="relative z-1 mx-auto h-0 w-full max-w-160"
+        >
+          <div
+            data-testid="home-build-picker"
+            class="absolute -top-3 right-1 flex items-center gap-1.5 text-sm text-subtle-foreground"
+          >
+            Runs on <MarRunOn :unpicked="needsPick ? 'Choose where' : undefined" @picked="pickedBuild()" />
+          </div>
         </div>
         <template v-if="!firstRun">
           <BuildHealthRow v-if="p20.builds === 'health'" />
@@ -343,7 +375,16 @@ const flowSections = computed(() =>
             @key="homeSearchKey"
             @ask="homeAsk"
             @workflow="openWorkflow"
-          />
+          >
+            <template v-if="m4HomeBox" #end>
+              <HomeAgentUsage />
+              <MarRunOn
+                v-if="buildPicker.at === 'composer'"
+                :unpicked="needsPick ? 'Choose where' : undefined"
+                @picked="pickedBuild()"
+              />
+            </template>
+          </SmartSearch>
         </div>
         <section v-else-if="id === 'recents'" data-home-section="recents">
           <HomeSectionHeader

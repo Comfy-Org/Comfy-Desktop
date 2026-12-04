@@ -39,13 +39,13 @@ function back(): void {
     <Button variant="ghost" size="sm" class="-ml-2" @click="back"
       ><ArrowLeft :size="14" />Home</Button
     >
-    <p class="mt-6 text-ui text-subtle-foreground">{{ run.app }} · an app</p>
+    <p class="mt-6 text-sm text-subtle-foreground">{{ run.app }} · an app</p>
     <h1 class="mt-1 text-[22px] leading-tight font-medium text-base-foreground">
       “{{ run.prompt }}”
     </h1>
 
     <div
-      class="mar-surface mt-5 flex items-center gap-2.5 rounded-card px-3.5 py-2.5 text-ui"
+      class="mar-surface mt-5 flex items-center gap-2.5 rounded-card px-3.5 py-2.5 text-sm"
       role="status"
     >
       <Check v-if="done" :size="15" class="text-status-running" />
@@ -65,7 +65,7 @@ function back(): void {
       />
     </div>
 
-    <p class="mt-6 flex flex-wrap items-center gap-x-2 text-ui text-muted-foreground">
+    <p class="mt-6 flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
       <MessageSquare :size="14" />Want changes, or more than one step?
       <Button variant="link" size="sm" class="px-0" @click="askAgent">Ask the agent instead</Button>
     </p>

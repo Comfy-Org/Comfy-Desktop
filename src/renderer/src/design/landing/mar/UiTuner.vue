@@ -63,6 +63,7 @@ const visible = (e: TunerEntry): boolean =>
 const placed = (place: Place): TunerEntry[] =>
   ENTRIES.filter((e) => isAvailable(e) && placeOf(e) === place)
 const screenRows = computed(() => placed('screen'))
+const homeAgentRows = computed(() => placed('homeAgent'))
 const globalRows = computed(() => placed('global'))
 const moreRows = computed(() => placed('more'))
 const moreAreas = computed(() =>
@@ -73,7 +74,10 @@ const moreAreas = computed(() =>
 const shown = (rows: TunerEntry[]): TunerEntry[] => rows.filter(visible)
 const matchCount = computed(
   () =>
-    shown(screenRows.value).length + shown(globalRows.value).length + shown(moreRows.value).length
+    shown(screenRows.value).length +
+    shown(homeAgentRows.value).length +
+    shown(globalRows.value).length +
+    shown(moreRows.value).length
 )
 const changedIn = (rows: TunerEntry[]): number => rows.filter(isChanged).length
 function resetRows(rows: TunerEntry[]): void {
@@ -279,6 +283,33 @@ const linkSays = computed(() => {
             v-for="e in ENTRIES"
             :key="e.key"
             :show="screenRows.includes(e) && visible(e)"
+            :label="e.label"
+            :stack="e.stack"
+            :changed="isChanged(e)"
+            @reset="e.reset?.()"
+          >
+            <TunerControl :k="e.key" />
+            <template #help><TunerHelp :k="e.key" /></template>
+          </Row>
+        </section>
+
+        <section
+          v-if="filtering ? shown(homeAgentRows).length : homeAgentRows.length"
+          aria-label="Homepage Agent"
+          class="flex flex-col"
+          data-testid="tuner-home-agent"
+        >
+          <GroupHead
+            title="Homepage Agent"
+            :foldable="false"
+            open
+            :changed="changedIn(homeAgentRows)"
+            @reset="resetRows(homeAgentRows)"
+          />
+          <Row
+            v-for="e in homeAgentRows"
+            :key="e.key"
+            :show="visible(e)"
             :label="e.label"
             :stack="e.stack"
             :changed="isChanged(e)"

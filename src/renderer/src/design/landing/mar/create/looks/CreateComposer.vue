@@ -140,6 +140,7 @@ defineExpose({ focus, dismiss, field })
         @focus="focused = true"
         @blur="focused = false"
       />
+      <slot name="end" />
       <button
         v-if="(bare || combo) && query"
         type="button"

@@ -48,11 +48,8 @@ export const MILESTONES = [
   { value: '8.4', label: 'M2 · v1.2.3 (Nov 30)' },
   { value: '8.6', label: 'M3 · Next (Dec 7)' },
   { value: '8.7', label: 'M4 · Recents' },
-  { value: '10', label: 'Future vision' },
-  // DES-1328 (Alex's prototype): old milestone 5's Home with the agent as
-  // its focus. 4.6 keeps every `m >= n` check at that milestone's; `homeAgent`
-  // below switches the agent pieces on. Open it with ?milestone=4.6.
-  { value: '4.6', label: 'Homepage Agent (DES-1328)' }
+  { value: '8.75', label: 'M4 + Homepage Agent (DES-1328)' },
+  { value: '10', label: 'Future vision' }
 ]
 
 const DEFAULT_MILESTONE = '8.6'
@@ -65,7 +62,8 @@ export const RETIRED_MILESTONES: Readonly<Record<string, string>> = {
   '7': '10',
   '8': '10',
   '9': '10',
-  '8.5': '8.6'
+  '8.5': '8.6',
+  '4.6': '8.75'
 }
 
 const isListed = (m: number): boolean => MILESTONES.some((x) => Number(x.value) === m)
@@ -91,8 +89,12 @@ watch(
   { flush: 'sync' }
 )
 
+/** DES-1328 (Alex's prototype): M4 with the agent leading Home. */
+export const HOME_AGENT = 8.75
+
 const FIRST_LAUNCH = (m: number): boolean => m === 8.3
-const M4 = (m: number): boolean => m === 8.7
+/** M4 · Recents, and DES-1328's Homepage Agent on top of it (8.75). */
+const M4 = (m: number): boolean => m === 8.7 || m === HOME_AGENT
 const ONBOARDING = (m: number): boolean =>
   FIRST_LAUNCH(m) || m === 8.4 || m === 8.5 || m === 8.6 || M4(m)
 const RELEASE = (m: number): boolean => FIRST_LAUNCH(m) || m === 8.4
@@ -115,15 +117,13 @@ export const can = computed(() => {
     /** The person's own workflows: the library and Recently used. */
     workflows: m >= 5,
     recents: M4(m) || FUTURE_VISION(m),
-    /** Explore (Milestone 3), with the Hub's apps and workflows; Learn two after.
-     *  Homepage Agent (4.6) has Search, Explore and Learn too (Alex 11-11: its
-     *  sidebar is old milestone 6's). */
-    explore: m >= 4.7 || m === 4.6,
+    /** Explore (Milestone 3), with the Hub's apps and workflows; Learn two after. */
+    explore: m >= 4.7,
     /** A build's page: About and Update as one Overview tab, then Assets & Models. */
     buildOverview: m >= 4.7,
-    learn: m >= 6 || m === 4.6,
+    learn: m >= 6,
     /** Search (⌘K) comes with Learn, not with Explore. */
-    search: m >= 6 || m === 4.6,
+    search: m >= 6,
     builder: m >= 6,
     /** The Create / Build switch: Latest & Onboarding drops it for one sidebar. */
     lensSwitch: m >= 6 && !ONBOARDING(m) && !FUTURE_VISION(m),
@@ -143,9 +143,8 @@ export const can = computed(() => {
     futureVision: FUTURE_VISION(m),
     appAssets: APP_ASSETS(m),
     assetsExtras: !APP_ASSETS(m),
-    /** DES-1328: Home leads with the agent (mar/homeAgent), on milestone
-     *  5's Home. Only this milestone. */
-    homeAgent: m === 4.6
+    /** DES-1328: Home leads with the agent (mar/homeAgent), on M4's Home. */
+    homeAgent: m === HOME_AGENT
   }
 })
 

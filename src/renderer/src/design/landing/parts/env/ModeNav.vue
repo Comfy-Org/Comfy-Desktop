@@ -268,7 +268,7 @@ function open(i: Item): void {
           :aria-current="proto.mode === 'agent' ? 'page' : undefined"
           :class="
             cn(
-              'h-8 w-full justify-start gap-2.5 px-3 text-ui font-normal',
+              'h-8 w-full justify-start gap-2.5 px-3 text-sm font-normal',
               proto.mode === 'agent' && 'bg-secondary-background-hover text-base-foreground'
             )
           "
@@ -290,7 +290,7 @@ function open(i: Item): void {
       >
         <Button
           variant="ghost"
-          class="h-8 w-full justify-start gap-2.5 px-3 text-ui font-normal"
+          class="h-8 w-full justify-start gap-2.5 px-3 text-sm font-normal"
           @click="search.open = true"
         >
           <Search :size="15" />

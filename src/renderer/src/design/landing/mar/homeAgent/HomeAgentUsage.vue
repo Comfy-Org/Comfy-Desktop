@@ -41,11 +41,11 @@ onBeforeUnmount(() => clearTimeout(t))
 </script>
 
 <template>
-  <span class="inline-flex">
+  <span v-if="!proto.signedIn || homeAgent.creditsPopover" class="inline-flex">
     <button
       v-if="!proto.signedIn"
       type="button"
-      class="ha-usage inline-flex items-center gap-1.5 rounded-control text-ui whitespace-nowrap text-subtle-foreground hover:text-base-foreground focus-visible:text-base-foreground"
+      class="ha-usage inline-flex items-center gap-1.5 rounded-control text-sm whitespace-nowrap text-subtle-foreground hover:text-base-foreground focus-visible:text-base-foreground"
       @click="hostActions.signIn()"
     >
       Sign in to run
@@ -54,7 +54,7 @@ onBeforeUnmount(() => clearTimeout(t))
       <PopoverTrigger as-child>
         <button
           type="button"
-          class="ha-usage inline-flex items-center gap-1.5 rounded-control text-ui whitespace-nowrap text-subtle-foreground hover:text-base-foreground focus-visible:text-base-foreground"
+          class="ha-usage inline-flex items-center gap-1.5 rounded-control text-sm whitespace-nowrap text-subtle-foreground hover:text-base-foreground focus-visible:text-base-foreground"
           :aria-label="
             onFree ? `Free agent credits, ${used}% used` : 'Using credits for agent turns'
           "
@@ -84,10 +84,10 @@ onBeforeUnmount(() => clearTimeout(t))
         <!-- Hover keeps it open (the listeners on a real element). -->
         <div class="p-3" @mouseenter="show" @mouseleave="hide">
           <template v-if="onFree">
-            <p class="text-ui font-medium">Free agent credits</p>
+            <p class="text-sm font-medium">Free agent credits</p>
             <Meter :value="used" :max="100" :class="almost ? 'mt-2.5 ha-meter-almost' : 'mt-2.5'" />
-            <p class="mt-1.5 text-ui text-muted-foreground tabular-nums">{{ used }}% used</p>
-            <p class="mt-2 text-ui text-muted-foreground">
+            <p class="mt-1.5 text-sm text-muted-foreground tabular-nums">{{ used }}% used</p>
+            <p class="mt-2 text-sm text-muted-foreground">
               After that, agent turns use your credits ({{ shownCredits ?? '0' }}).
             </p>
             <Button variant="link" size="sm" class="mt-2" @click="go('billing')"
@@ -95,11 +95,11 @@ onBeforeUnmount(() => clearTimeout(t))
             /></Button>
           </template>
           <template v-else>
-            <p class="text-ui font-medium">Agent turns use your credits</p>
-            <p class="mt-1 text-ui text-muted-foreground tabular-nums">
+            <p class="text-sm font-medium">Agent turns use your credits</p>
+            <p class="mt-1 text-sm text-muted-foreground tabular-nums">
               {{ shownCredits ?? '0' }} credits left
             </p>
-            <p v-if="homeAgent.spent" class="mt-0.5 text-ui text-muted-foreground tabular-nums">
+            <p v-if="homeAgent.spent" class="mt-0.5 text-sm text-muted-foreground tabular-nums">
               This chat: {{ homeAgent.spent.toLocaleString('en-US') }} credit{{
                 homeAgent.spent === 1 ? '' : 's'
               }}

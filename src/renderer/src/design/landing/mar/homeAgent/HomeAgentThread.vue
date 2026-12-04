@@ -4,6 +4,9 @@ import { ArrowUp, ArrowUpRight, Check, ChevronDown, Cloud, Laptop, LogIn } from 
 import { AgentChat } from '../icons/agentChat'
 import Button from '../../ui/Button.vue'
 import MarRunOn from '../runOn/MarRunOn.vue'
+import CreateComposer from '../create/looks/CreateComposer.vue'
+import { buildPicker } from './buildPicker'
+import { m4HomeBox } from './palette'
 import LocationIcon from '../../ui/LocationIcon.vue'
 import HomeAgentGraph from './HomeAgentGraph.vue'
 import HomeAgentWorkflowList from './HomeAgentWorkflowList.vue'
@@ -60,6 +63,7 @@ const fold = (id: number): void => {
 
 // No build yet: the picker asks (Alex 11-11: no line under the box).
 const unpicked = computed(() => (needsPick.value ? 'Choose where' : undefined))
+const pickerInComposer = computed(() => !m4HomeBox.value || buildPicker.at === 'composer')
 const startBox = ref<HTMLTextAreaElement | null>(null)
 // A new chat opens ready to type.
 watch(startBox, (el) => el?.focus())
@@ -201,8 +205,17 @@ function parts(t: string): { text: string; bold: boolean }[] {
       :class="split && homeAgent.graphOpen && 'ha-head-split'"
     >
       <AgentChat :size="16" class="text-muted-foreground" />
-      <h1 class="text-ui font-semibold">{{ homeAgent.title || 'Agent' }}</h1>
-      <span v-if="status" class="text-ui text-subtle-foreground">· {{ status }}</span>
+      <h1 class="text-sm font-semibold">{{ homeAgent.title || 'Agent' }}</h1>
+      <span
+        v-if="m4HomeBox && buildPicker.at === 'header'"
+        data-testid="agent-build-picker"
+        class="flex items-center gap-1.5 text-sm text-subtle-foreground"
+        >·
+        <span v-if="locked && chatBuild" class="flex items-center gap-1 text-muted-foreground"
+          ><LocationIcon :kind="chatBuild.kind" :size="14" />{{ chatBuild.name }}</span
+        ><MarRunOn v-else :unpicked @picked="pickedBuild()"
+      /></span>
+      <span v-if="status" class="text-sm text-subtle-foreground">· {{ status }}</span>
       <!-- Alex 11-11, in-chat switcher: this chat's workflows, once one is
            wired. B and D: the side panel (pressed while open); B2 (no side
            panel): a list that continues in ComfyUI. -->
@@ -224,7 +237,7 @@ function parts(t: string): { text: string; bold: boolean }[] {
       <!-- B2: the way to ComfyUI, where Mar had New chat; its build's state. -->
       <span v-if="showContinue" class="ml-auto flex items-center gap-2.5">
         <HomeAgentWorkflowList v-if="showWorkflows" mode="header" />
-        <span class="ha-continue-status text-ui text-subtle-foreground">{{ continueStatus }}</span>
+        <span class="ha-continue-status text-sm text-subtle-foreground">{{ continueStatus }}</span>
         <Button variant="secondary" size="sm" @click="continueInComfy()">
           Continue in ComfyUI<component :is="comfyArrow" :size="13" />
         </Button>
@@ -242,7 +255,25 @@ function parts(t: string): { text: string; bold: boolean }[] {
       </h2>
       <!-- max-w-180's width, without the split's margin rule (it would
            push this centred box off the heading). -->
+      <div v-if="m4HomeBox" class="v15-ask" data-testid="agent-m4-box">
+        <CreateComposer
+          v-model="text"
+          class="v15-composer"
+          mode="agent"
+          placeholder="Describe what you want to make…"
+          hero
+          send
+          external
+          @ask="start()"
+        >
+          <template #end>
+            <HomeAgentUsage />
+            <MarRunOn v-if="pickerInComposer" :unpicked @picked="pickedBuild()" />
+          </template>
+        </CreateComposer>
+      </div>
       <form
+        v-else
         class="mar-composer relative w-full max-w-[45rem]"
         :class="overBox && 'ha-drop-box'"
         @dragover.stop="dragOver($event, true)"
@@ -256,7 +287,7 @@ function parts(t: string): { text: string; bold: boolean }[] {
           v-model:refs="refs"
           :field="() => startBox"
         />
-        <p v-if="note" class="text-ui text-subtle-foreground" role="status">{{ note }}</p>
+        <p v-if="note" class="text-sm text-subtle-foreground" role="status">{{ note }}</p>
         <div v-if="refs.length" class="flex flex-wrap gap-1.5">
           <HomeAgentRefChip
             v-for="r in refs"
@@ -271,13 +302,13 @@ function parts(t: string): { text: string; bold: boolean }[] {
           v-model="text"
           rows="2"
           placeholder="Describe an image, or a workflow to build…"
-          class="w-full resize-none bg-transparent text-ui outline-none placeholder:text-subtle-foreground"
+          class="w-full resize-none bg-transparent text-sm outline-none placeholder:text-subtle-foreground"
           @input="mention?.onInput()"
           @click="mention?.onInput()"
           @keydown="onKey($event, start)"
         />
         <div class="flex items-center justify-between">
-          <span class="flex items-center gap-1.5 text-ui text-subtle-foreground"
+          <span class="flex items-center gap-1.5 text-sm text-subtle-foreground"
             ><HomeAgentAttach v-model:refs="refs" @note="say" /><Button
               variant="ghost"
               size="icon-sm"
@@ -315,14 +346,14 @@ function parts(t: string): { text: string; bold: boolean }[] {
             <div v-else class="flex gap-3">
               <span class="mar-avatar"><AgentChat :size="14" /></span>
               <div class="flex min-w-0 flex-1 flex-col gap-3 pt-1">
-                <p v-if="m.intro" class="text-ui leading-relaxed">{{ m.intro }}</p>
+                <p v-if="m.intro" class="text-sm leading-relaxed">{{ m.intro }}</p>
 
                 <!-- What the agent did, step by step; one line once done. -->
                 <template v-if="m.steps?.length">
                   <button
                     v-if="!m.pending && !unfolded.includes(m.id)"
                     type="button"
-                    class="flex items-center gap-2 self-start text-ui text-subtle-foreground hover:text-base-foreground"
+                    class="flex items-center gap-2 self-start text-sm text-subtle-foreground hover:text-base-foreground"
                     @click="fold(m.id)"
                   >
                     <Check :size="12" class="text-status-running" />{{ m.steps.length }}
@@ -351,7 +382,7 @@ function parts(t: string): { text: string; bold: boolean }[] {
                      card and no Open in ComfyUI here. The viewer's Open
                      workflow (or, in D, the graph's button) leads in. -->
 
-                <p v-if="!m.pending && m.text" class="text-ui leading-relaxed">
+                <p v-if="!m.pending && m.text" class="text-sm leading-relaxed">
                   <template v-for="(p, i) in parts(m.text)" :key="i">
                     <b v-if="p.bold" class="font-semibold">{{ p.text }}</b
                     ><template v-else>{{ p.text }}</template>
@@ -370,7 +401,7 @@ function parts(t: string): { text: string; bold: boolean }[] {
                 <!-- B2, once a chat: a one-setting change is yours to make. -->
                 <p
                   v-if="m.nudge && !m.pending"
-                  class="flex flex-wrap items-center gap-2 text-ui text-muted-foreground"
+                  class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"
                 >
                   You can also change this directly in ComfyUI.
                   <Button variant="secondary" size="sm" @click="continueInComfy()">
@@ -386,7 +417,7 @@ function parts(t: string): { text: string; bold: boolean }[] {
                      credits, under the latest reply only. -->
                 <p
                   v-if="spentLine && m.id === latestAgent && !m.pending"
-                  class="text-ui text-subtle-foreground tabular-nums"
+                  class="text-sm text-subtle-foreground tabular-nums"
                 >
                   {{ spentLine }}
                 </p>
@@ -399,7 +430,7 @@ function parts(t: string): { text: string; bold: boolean }[] {
                         :size="14"
                     /></span>
                     <span class="min-w-0 flex-1">
-                      <span class="block text-ui font-medium">{{
+                      <span class="block text-sm font-medium">{{
                         m.setup === 'signin'
                           ? m.setupDone
                             ? 'Signed in'
@@ -408,7 +439,7 @@ function parts(t: string): { text: string; bold: boolean }[] {
                             ? 'Runs on Comfy Cloud'
                             : 'Pick where to run it'
                       }}</span>
-                      <span class="block text-ui text-subtle-foreground">{{
+                      <span class="block text-sm text-subtle-foreground">{{
                         m.setup === 'signin'
                           ? m.setupDone
                             ? 'Back in. The agent picked up your prompt.'
@@ -437,7 +468,7 @@ function parts(t: string): { text: string; bold: boolean }[] {
                       </span>
                       <span
                         v-if="m.setup === 'pick' && !m.setupDone"
-                        class="mt-2 block text-ui text-subtle-foreground"
+                        class="mt-2 block text-sm text-subtle-foreground"
                         >Comfy Cloud · about 6 credits per image · ready now</span
                       >
                     </span>
@@ -464,7 +495,7 @@ function parts(t: string): { text: string; bold: boolean }[] {
             v-model:refs="refs"
             :field="() => field"
           />
-          <p v-if="note" class="text-ui text-subtle-foreground" role="status">{{ note }}</p>
+          <p v-if="note" class="text-sm text-subtle-foreground" role="status">{{ note }}</p>
           <div v-if="refs.length" class="flex flex-wrap gap-1.5">
             <HomeAgentRefChip
               v-for="r in refs"
@@ -487,7 +518,7 @@ function parts(t: string): { text: string; bold: boolean }[] {
                     ? 'Ask for a change to the app…'
                     : 'Ask for a change…'
             "
-            class="w-full resize-none bg-transparent text-ui outline-none placeholder:text-subtle-foreground"
+            class="w-full resize-none bg-transparent text-sm outline-none placeholder:text-subtle-foreground"
             @input="mention?.onInput()"
             @click="mention?.onInput()"
             @keydown="onKey($event, send)"
@@ -497,7 +528,7 @@ function parts(t: string): { text: string; bold: boolean }[] {
                  picked. Another build is a new chat from Home. -->
             <span
               v-if="locked && chatBuild"
-              class="flex items-center gap-1.5 text-ui text-subtle-foreground"
+              class="flex items-center gap-1.5 text-sm text-subtle-foreground"
               ><HomeAgentAttach v-model:refs="refs" @note="say" /><Button
                 variant="ghost"
                 size="icon-sm"
@@ -505,12 +536,14 @@ function parts(t: string): { text: string; bold: boolean }[] {
                 title="Reference (@)"
                 @click="mention?.openAt()"
                 ><AtSign :size="14" /></Button
-              >Runs on
-              <span class="flex items-center gap-1 text-muted-foreground"
-                ><LocationIcon :kind="chatBuild.kind" :size="14" />{{ chatBuild.name }}</span
+              ><template v-if="pickerInComposer"
+                >Runs on
+                <span class="flex items-center gap-1 text-muted-foreground"
+                  ><LocationIcon :kind="chatBuild.kind" :size="14" />{{ chatBuild.name }}</span
+                ></template
               ></span
             >
-            <span v-else class="flex items-center gap-1.5 text-ui text-subtle-foreground"
+            <span v-else class="flex items-center gap-1.5 text-sm text-subtle-foreground"
               ><HomeAgentAttach v-model:refs="refs" @note="say" /><Button
                 variant="ghost"
                 size="icon-sm"
@@ -518,8 +551,9 @@ function parts(t: string): { text: string; bold: boolean }[] {
                 title="Reference (@)"
                 @click="mention?.openAt()"
                 ><AtSign :size="14" /></Button
-              >Runs on <MarRunOn :unpicked @picked="pickedBuild()"
-            /></span>
+              ><template v-if="pickerInComposer"
+                >Runs on <MarRunOn :unpicked @picked="pickedBuild()" /></template
+            ></span>
             <span class="flex items-center gap-3">
               <HomeAgentUsage />
               <button
@@ -576,7 +610,7 @@ function parts(t: string): { text: string; bold: boolean }[] {
 }
 .ha-drop small {
   color: var(--color-subtle-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
   font-weight: 400;
 }
 /* The composer, as a drop target. */
@@ -632,7 +666,7 @@ function parts(t: string): { text: string; bold: boolean }[] {
   gap: 8px;
   background: var(--color-content-background);
   color: var(--color-muted-foreground);
-  font-size: var(--text-ui);
+  font-size: var(--text-sm);
 }
 .ha-move b {
   color: var(--color-base-foreground);

@@ -74,7 +74,7 @@ const lines = computed<MenuLine[]>(() => [
     <Button
       v-else
       variant="ghost"
-      class="h-8 w-full justify-start gap-2.5 px-3 pr-9 text-ui font-normal"
+      class="h-8 w-full justify-start gap-2.5 px-3 pr-9 text-sm font-normal"
       :class="on && 'bg-secondary-background-hover text-base-foreground'"
       @click="openChat"
       ><MessageSquare :size="14" /><span class="sidebar-label truncate text-left">{{

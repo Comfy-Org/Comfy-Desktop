@@ -324,7 +324,9 @@ defineExpose({ shown, field })
       @pointerdown="routing && !query && (startOpen = true)"
       @click="dropping && query.trim() && router.flush()"
       @focusout="startOpen = false"
-    />
+    >
+      <template v-if="$slots.end" #end><slot name="end" /></template>
+    </CreateComposer>
     <HomeSearchStart v-if="starting" @fill="fill" />
     <HomeSearchStart v-if="startShown" @fill="fill" />
     <HomeSearchDrop

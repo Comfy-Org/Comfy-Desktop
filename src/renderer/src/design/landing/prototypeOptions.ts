@@ -15,11 +15,13 @@ import {
   agentEntry,
   agentBlock,
   agentCredits,
-  HANDOFF_ROUTES,
+  CREDITS_POPOVER,
+  HANDOFF_OPTIONS,
   homeAgent,
   type HandoffRoute
 } from './mar/homeAgent/homeAgent'
 import { COMPOSERS, palette, type Composer } from './mar/homeAgent/palette'
+import { BUILD_PICKERS, buildPicker, type BuildPickerAt } from './mar/homeAgent/buildPicker'
 
 /**
  * The prototype's switches, shown in the Prototype panel (DevBar, browser
@@ -48,8 +50,11 @@ const user = computed({
 // Milestone 12 (DES-1328): the hand-off route, and what's missing
 // before the agent can run.
 const handoffRoute = computed({
-  get: () => homeAgent.route as string,
-  set: (v) => (homeAgent.route = v as HandoffRoute)
+  get: () => (homeAgent.m4Handoff ? 'm4' : homeAgent.route),
+  set: (v) => {
+    homeAgent.m4Handoff = v === 'm4'
+    if (v !== 'm4') homeAgent.route = v as HandoffRoute
+  }
 })
 const composer = computed({
   get: () => palette.composer as string,
@@ -59,6 +64,14 @@ const composer = computed({
 const agentCreditsState = computed({
   get: () => agentCredits.value as string,
   set: (v) => (agentCredits.value = v as typeof agentCredits.value)
+})
+const creditsPopover = computed({
+  get: () => (homeAgent.creditsPopover ? 'on' : 'off'),
+  set: (v) => (homeAgent.creditsPopover = v === 'on')
+})
+const buildPickerAt = computed({
+  get: () => buildPicker.at as string,
+  set: (v) => (buildPicker.at = v as BuildPickerAt)
 })
 const agentEntryAt = computed({
   get: () => agentEntry.at as string,
@@ -125,7 +138,7 @@ export const prototypeGroups = computed<PrototypeGroup[]>(() =>
       key: 'handoffRoute',
       label: 'Hand-off route',
       model: handoffRoute,
-      options: HANDOFF_ROUTES
+      options: HANDOFF_OPTIONS
     },
     // D · Expand (Manual / Auto) removed, Alex 11-11: Manual it is.
     can.value.homeAgent && {
@@ -166,6 +179,18 @@ export const prototypeGroups = computed<PrototypeGroup[]>(() =>
       label: 'Agent credits',
       model: agentCreditsState,
       options: AGENT_CREDITS
+    },
+    can.value.homeAgent && {
+      key: 'buildPicker',
+      label: 'Build picker',
+      model: buildPickerAt,
+      options: BUILD_PICKERS
+    },
+    can.value.homeAgent && {
+      key: 'creditsPopover',
+      label: 'Agent credits popover',
+      model: creditsPopover,
+      options: CREDITS_POPOVER
     },
     liveAvailable && {
       key: 'data',

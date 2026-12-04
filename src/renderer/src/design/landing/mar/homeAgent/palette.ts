@@ -53,13 +53,17 @@ import {
  * Rows are mocked from keywords. Runnable rows say where they run and what
  * it costs or waits; Tab (or the row's chip) changes that row's build.
  */
-export type Composer = 'agent' | 'hybrid' | 'router'
+export type Composer = 'm4' | 'agent' | 'hybrid' | 'router'
 export const COMPOSERS: { value: Composer; label: string }[] = [
+  { value: 'm4', label: 'M4 search box' },
   { value: 'agent', label: 'Agent box' },
   { value: 'hybrid', label: 'P2 · Hybrid typeahead' },
   { value: 'router', label: 'P3 · Router decides' }
 ]
-const KEY = 'design.homeAgent.composer.v1'
+const KEY = 'design.homeAgent.composer.v2'
+
+/** `?homeBox=ours` opens on our Agent box and hand-off (the design scripts). */
+export const OUR_HOME_BOX = new URLSearchParams(location.search).get('homeBox') === 'ours'
 
 export interface QuickRun {
   app: string
@@ -72,7 +76,7 @@ export interface QuickRun {
 }
 
 export const palette = reactive({
-  composer: saved<Composer>(KEY, COMPOSERS, 'agent'),
+  composer: OUR_HOME_BOX ? 'agent' : saved<Composer>(KEY, COMPOSERS, 'm4'),
   /** The Home box's text (Home v-models PromptBox to it). */
   text: '',
   open: false,
@@ -90,7 +94,11 @@ watch(
     palette.run = null
   }
 )
-export const paletteOn = computed(() => can.value.homeAgent && palette.composer !== 'agent')
+export const paletteOn = computed(
+  () => can.value.homeAgent && palette.composer !== 'agent' && palette.composer !== 'm4'
+)
+/** Home shows Mar's M4 search box, with the build picker added. */
+export const m4HomeBox = computed(() => can.value.homeAgent && palette.composer === 'm4')
 
 export type Group = 'Best match' | 'Ask agent' | 'Apps & templates' | 'Yours' | 'Actions' | 'Help'
 export interface Row {
