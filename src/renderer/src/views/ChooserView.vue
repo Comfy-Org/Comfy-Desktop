@@ -17,7 +17,7 @@ import {
 } from '../composables/useManagedBuildsPage'
 import { useManagedBuildsStore } from '../stores/managedBuildsStore'
 import { emitTelemetryAction } from '../lib/telemetry'
-import { ChevronDown, Plus, RefreshCw, Search, Server } from '@lucide/vue'
+import { ChevronDown, ChevronUp, Plus, RefreshCw, Search, Server } from '@lucide/vue'
 import WhyTryCloudModal from '../components/WhyTryCloudModal.vue'
 import BaseInput from '../components/ui/BaseInput.vue'
 import BaseSelect from '../components/ui/BaseSelect.vue'
@@ -429,6 +429,18 @@ const gridHandlers = {
               })
             }}
             <ChevronDown :size="14" aria-hidden="true" />
+          </Button>
+          <Button
+            v-else-if="section.collapsible"
+            type="button"
+            variant="secondary"
+            size="md"
+            class="gap-1.5 px-3 text-[13px]/5"
+            data-testid="managed-builds-show-less"
+            @click="managedBuilds.showLess(section.key)"
+          >
+            {{ t('devPlatform.managedBuilds.showLess') }}
+            <ChevronUp :size="14" aria-hidden="true" />
           </Button>
         </div>
       </div>

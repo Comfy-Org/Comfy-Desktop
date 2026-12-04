@@ -25,9 +25,10 @@ export interface ManagedBuildsSection {
   cloudBuilds: DevPlatformCloudBuild[]
   availableBuilds: DevPlatformBuild[]
   hiddenCount: number
+  collapsible: boolean
 }
 
-type SectionContent = Omit<ManagedBuildsSection, 'hiddenCount'>
+type SectionContent = Omit<ManagedBuildsSection, 'hiddenCount' | 'collapsible'>
 
 function sectionSize(section: SectionContent): number {
   return section.installations.length + section.cloudBuilds.length + section.availableBuilds.length
@@ -46,7 +47,11 @@ function previewOf(section: SectionContent): ManagedBuildsSection {
     cloudBuilds: take(section.cloudBuilds),
     availableBuilds: take(section.availableBuilds)
   }
-  return { ...preview, hiddenCount: sectionSize(section) - sectionSize(preview) }
+  return {
+    ...preview,
+    hiddenCount: sectionSize(section) - sectionSize(preview),
+    collapsible: false
+  }
 }
 
 function updatedTime(build: DevPlatformBuild): number {
@@ -145,6 +150,12 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
     expandedSections.value = new Set([...expandedSections.value, key])
   }
 
+  function showLess(key: ManagedBuildsSection['key']): void {
+    const next = new Set(expandedSections.value)
+    next.delete(key)
+    expandedSections.value = next
+  }
+
   const hasManagedBuilds = computed(
     () => cloudBuilds.value.length > 0 || availableBuilds.value.length > 0
   )
@@ -194,9 +205,15 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
     return sections
       .filter((section) => sectionSize(section) > 0)
       .map((section) =>
-        listsEverything || expandedSections.value.has(section.key)
-          ? { ...section, hiddenCount: 0 }
-          : previewOf(section)
+        listsEverything
+          ? { ...section, hiddenCount: 0, collapsible: false }
+          : expandedSections.value.has(section.key)
+            ? {
+                ...section,
+                hiddenCount: 0,
+                collapsible: sectionSize(section) > SECTION_PREVIEW_LIMIT
+              }
+            : previewOf(section)
       )
   })
 
@@ -353,6 +370,7 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
     gridContext,
     handlers,
     showAll,
+    showLess,
     refresh
   }
 }

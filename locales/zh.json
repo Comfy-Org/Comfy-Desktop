@@ -2078,6 +2078,7 @@
       "pause": "暂停"
     },
     "managedBuilds": {
+      "showLess": "收起",
       "showAll": "显示全部 {count} 个",
       "notInstalled": "未安装",
       "notAvailableHere": "此电脑不可用",

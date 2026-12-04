@@ -1819,6 +1819,12 @@ describe('ChooserView managed builds', () => {
 
     expect(cloudCards()).toHaveLength(6)
     expect(wrapper.find('[data-testid="managed-builds-show-all"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="managed-builds-show-less"]').trigger('click')
+    await flushPromises()
+
+    expect(cloudCards()).toHaveLength(4)
+    expect(wrapper.find('[data-testid="managed-builds-show-less"]').exists()).toBe(false)
   })
 
   it('opens a running Cloud build in Cloud', async () => {
