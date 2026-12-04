@@ -988,6 +988,18 @@ describe('opening a catalog workflow', () => {
     expect(dialog.emitted('close')).toBeUndefined()
   })
 
+  it('stays open with no message when the person closed the window their build was starting in', async () => {
+    launchCatalogWorkflow.mockResolvedValueOnce({ opened: false, dismissed: true })
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+
+    expect(dialog.find('[role="alert"]').exists()).toBe(false)
+    expect(dialog.emitted('close')).toBeUndefined()
+    expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).not.toContain('Opening')
+  })
+
   it('can be closed while the launch is still opening the build', async () => {
     launchCatalogWorkflow.mockReturnValue(new Promise(() => {}))
     const dialog = await mountDialog([LAB, CLOUD])

@@ -840,7 +840,7 @@ describe('opening a catalog graph in a workspace build', () => {
     expect(mocks.noteStartHadWindow).toHaveBeenCalledWith(STUDIO.id)
   })
 
-  it('leaves a window the person closed while the build started closed, and opens nothing', async () => {
+  it('leaves a window the person closed while the build started closed, opens nothing, and reports no error', async () => {
     const build = stoppedBuildThatStartsOnCue()
 
     const opening = openCatalogInComfy(PAGE, inStudio, scope)
@@ -850,7 +850,7 @@ describe('opening a catalog graph in a workspace build', () => {
     mocks.windows.delete(STUDIO.id)
     build.start()
 
-    expect(await opening).toEqual({ opened: false, error: 'workflowLaunch.openFailed' })
+    expect(await opening).toEqual({ opened: false, dismissed: true })
     expect(mocks.onLaunch, 'no window comes back').not.toHaveBeenCalled()
     expect(mocks.windows.has(STUDIO.id)).toBe(false)
   })

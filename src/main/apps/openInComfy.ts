@@ -4,6 +4,7 @@ import type {
   ComfyDesktopLocalBuild,
   ComfyDesktopOpenInComfy
 } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
+import type { CatalogWorkflowLaunch } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { isInstallationInWorkspace } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { syncCloudWindowWorkspace } from '../lib/cloudWorkspace'
 import { setActivePanel } from '../host/panelView'
@@ -59,6 +60,7 @@ const READY_POLL_MS = 500
 const WINDOWLESS_MODES: ReadonlySet<string> = new Set(['console', 'external'])
 
 type Target = { id: string } | { error: string }
+type StartWindowClosed = { startWindowClosed: true }
 
 export interface CatalogWorkflowScope extends CatalogBuildRules {
   isCurrent: () => boolean
@@ -164,11 +166,17 @@ async function missingBuildText(build: string | undefined): Promise<string> {
   )
 }
 
+async function localTarget(page: WebContents | null, build?: string): Promise<Target>
+async function localTarget(
+  page: WebContents,
+  build: string | undefined,
+  scope: CatalogWorkflowScope
+): Promise<Target | StartWindowClosed>
 async function localTarget(
   page: WebContents | null,
   build?: string,
   scope?: CatalogWorkflowScope
-): Promise<Target> {
+): Promise<Target | StartWindowClosed> {
   const builds = await usableLocalBuilds()
   const remembered = build === undefined ? await pageBuild(page, builds) : null
   const picked = remembered ?? pickLocal(builds, build ?? null)
@@ -186,9 +194,7 @@ async function localTarget(
     : Promise.resolve(false)
   const launched = await launching
   if (runningPortOf(picked.id) !== null) {
-    if ((await shownWhileStarting) && !liveEntry(picked.id)) {
-      return { error: i18n.t('workflowLaunch.openFailed') }
-    }
+    if ((await shownWhileStarting) && !liveEntry(picked.id)) return { startWindowClosed: true }
     return { id: picked.id }
   }
   return {
@@ -456,12 +462,13 @@ export async function openCatalogInComfy(
   page: WebContents,
   request: WorkflowRequest,
   scope: CatalogWorkflowScope
-): Promise<ComfyDesktopOpenInComfy> {
+): Promise<CatalogWorkflowLaunch> {
   try {
     const target =
       request.where === 'local'
         ? await localTarget(page, request.build, scope)
         : await cloudTarget(scope)
+    if ('startWindowClosed' in target) return { opened: false, dismissed: true }
     return await openScriptIn(target, catalogScript(request), { scope, where: request.where })
   } catch {
     return { opened: false, error: i18n.t('workflowLaunch.openFailed') }
