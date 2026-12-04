@@ -66,6 +66,27 @@ describe('credit balance handlers', () => {
     expect(fetchMock).toHaveBeenCalledOnce()
   })
 
+  it('reads the balance only once after a run starts, so a run still going at one minute is read before it is charged', async () => {
+    handlers.refreshCreditBalanceAfterRun()
+    await vi.advanceTimersByTimeAsync(172_000)
+
+    expect(fetchMock).toHaveBeenCalledOnce()
+  })
+
+  it.fails(
+    'known gap: still reads the balance a minute after a run starts when it was read under 30 seconds before',
+    async () => {
+      handlers.refreshCreditBalanceAfterRun()
+      await vi.advanceTimersByTimeAsync(handlers.AFTER_RUN_REFRESH_DELAY_MS - 10_000)
+      await mocks.handlers.get('credit-balance:refresh')?.()
+      expect(fetchMock).toHaveBeenCalledOnce()
+
+      await vi.advanceTimersByTimeAsync(10_000)
+
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+    }
+  )
+
   it('hands a refused token to the session so a revoked workspace token is dropped', async () => {
     fetchMock.mockResolvedValueOnce(new Response('{}', { status: 401 }))
 
