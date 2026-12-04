@@ -672,6 +672,7 @@ export interface ActionResult {
   running?: boolean
   newInstallationId?: string
   blockingSessions?: BlockingSession[]
+  nvidiaDriverHint?: NvidiaDriverLaunchHint
 }
 
 export interface BlockingSession {
@@ -848,10 +849,27 @@ export interface GPUInfo {
   model?: string | null
 }
 
+export type GpuFallback =
+  | { kind: 'old-nvidia-driver'; driverVersion: string; minimumVersion: string; gpuName?: string }
+  | { kind: 'legacy-gpu'; model: string }
+
 export interface HardwareValidation {
   supported: boolean
   error?: string
   warning?: string
+  gpuFallback?: GpuFallback
+}
+
+export interface NvidiaDriverTorchSwitch {
+  torch: string
+  series: string
+  label: string
+}
+
+export interface NvidiaDriverLaunchHint {
+  message: string
+  minimumDriverVersion?: string
+  torchSwitch?: NvidiaDriverTorchSwitch
 }
 
 export interface NvidiaDriverCheck {
