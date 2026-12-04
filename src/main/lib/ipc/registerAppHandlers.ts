@@ -39,6 +39,7 @@ import type { FieldOption } from './shared'
 import type { InstallationRecord } from '../../installations'
 import * as mainTelemetry from '../telemetry'
 import { getDeviceId } from '../deviceId'
+import { searchCustomNodes } from '../customNodeSearch'
 import { isOpenableExternalUrl, openExternalUrl } from '../openExternal'
 import { getCachedWorkspaceName } from '../../cloud/tokenStore'
 import { getCloudSession } from '../../devplatform/session'
@@ -156,6 +157,8 @@ export function registerAppHandlers(): void {
   )
 
   ipcMain.handle('get-default-install-dir', () => defaultInstallDir())
+
+  ipcMain.handle('search-custom-nodes', (_event, query: unknown) => searchCustomNodes(query))
 
   ipcMain.handle('browse-folder', async (_event, defaultPath?: string) => {
     const win = BrowserWindow.fromWebContents(_event.sender)

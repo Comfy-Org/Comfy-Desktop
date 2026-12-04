@@ -107,6 +107,11 @@
   },
   "standalone": {
     "setupTorchForDriver": "正在为你的 NVIDIA 驱动安装 PyTorch {version}…",
-    "setupTorchForDriverFailed": "无法安装适用于你的 NVIDIA 驱动的 PyTorch（{message}）。请检查网络连接后重新安装，或更新 NVIDIA 驱动。"
+    "setupTorchForDriverFailed": "无法安装适用于你的 NVIDIA 驱动的 PyTorch（{message}）。请检查网络连接后重新安装，或更新 NVIDIA 驱动。",
+    "customNodeStep": "安装 {name}",
+    "customNodeFetching": "正在下载…",
+    "customNodeDependencies": "正在安装其 Python 包…",
+    "customNodeInstalled": "已安装",
+    "customNodeFailed": "安装失败：{reason}"
   }
 }

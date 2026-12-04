@@ -11,12 +11,7 @@ import {
 } from '../git'
 import { rewriteCloneUrl } from '../github-mirror'
 import { scanCustomNodes, nodeKey } from '../nodes'
-import {
-  pipFreeze,
-  runUvPip as sharedRunUvPip,
-  installFilteredRequirements,
-  type PipMirrorConfig
-} from '../pip'
+import { pipFreeze, runUvPip, installFilteredRequirements, type PipMirrorConfig } from '../pip'
 import { installCnrNode, switchCnrVersion, isSafePathComponent } from '../cnr'
 import { killProcTree } from '../process'
 import { formatComfyVersion } from '../version'
@@ -279,8 +274,6 @@ export function preexistingOnDisk(sitePackages: string, packageNames: string[]):
     return stems.some(({ stem, versioned }) => stemBelongsTo(stem, normalized, versioned))
   })
 }
-
-const runUvPip = sharedRunUvPip
 
 export async function restoreComfyUIVersion(
   installPath: string,
@@ -804,6 +797,15 @@ async function runPostInstallScripts(
     }
   }
 
+  await runNodeInstallScript(nodePath, pythonPath, sendOutput, signal)
+}
+
+export async function runNodeInstallScript(
+  nodePath: string,
+  pythonPath: string,
+  sendOutput: (text: string) => void,
+  signal?: AbortSignal
+): Promise<void> {
   const installScript = path.join(nodePath, 'install.py')
   if (fs.existsSync(installScript)) {
     try {
