@@ -855,6 +855,34 @@ describe('opening a catalog graph in a workspace build', () => {
     expect(mocks.windows.has(STUDIO.id)).toBe(false)
   })
 
+  it('reports no error when the build stops because the person closed the window it was starting in', async () => {
+    const build = stoppedBuildThatStartsOnCue()
+
+    const opening = openCatalogInComfy(PAGE, inStudio, scope)
+    await vi.waitFor(() => expect(mocks.lifecycleListeners.size).toBe(1))
+    markStarting(STUDIO.id)
+    await vi.waitFor(() => expect(mocks.onBuildStarting).toHaveBeenCalled())
+    mocks.windows.delete(STUDIO.id)
+    build.fail()
+
+    expect(await opening).toEqual({ opened: false, dismissed: true })
+  })
+
+  it('still opens the workflow when the early window could not be made', async () => {
+    const build = stoppedBuildThatStartsOnCue()
+    mocks.onBuildStarting.mockImplementation(() => {
+      throw new Error('no window')
+    })
+
+    const opening = openCatalogInComfy(PAGE, inStudio, scope)
+    await vi.waitFor(() => expect(mocks.lifecycleListeners.size).toBe(1))
+    markStarting(STUDIO.id)
+    await vi.waitFor(() => expect(mocks.onBuildStarting).toHaveBeenCalled())
+    build.start()
+
+    expect(await opening).toEqual({ opened: true })
+  })
+
   it('opens no early window when the build fails before it starts, and says why', async () => {
     const build = stoppedBuildThatStartsOnCue()
 

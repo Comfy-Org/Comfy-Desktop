@@ -190,13 +190,11 @@ async function localTarget(
   if (runningPortOf(picked.id) !== null) return { id: picked.id }
   const launching = launchOnce(picked.id)
   const shownWhileStarting = scope
-    ? showWindowWhileStarting(picked.id, launching, scope)
+    ? showWindowWhileStarting(picked.id, launching, scope).catch(() => false)
     : Promise.resolve(false)
   const launched = await launching
-  if (runningPortOf(picked.id) !== null) {
-    if ((await shownWhileStarting) && !liveEntry(picked.id)) return { startWindowClosed: true }
-    return { id: picked.id }
-  }
+  if ((await shownWhileStarting) && !liveEntry(picked.id)) return { startWindowClosed: true }
+  if (runningPortOf(picked.id) !== null) return { id: picked.id }
   return {
     error: launched.message || i18n.t('apps.local.couldNotStart', { name: picked.name })
   }
