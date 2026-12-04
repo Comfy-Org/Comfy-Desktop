@@ -971,6 +971,19 @@ describe('opening a Cloud deployment in the Comfy Cloud window', () => {
     )
   })
 
+  it('reopens a closed Comfy Cloud window straight at the deployment while Cloud still runs', async () => {
+    mocks.records.push(CLOUD)
+    runCloud(CLOUD.id)
+
+    expect(await openCloudDeployment('ws-1', 'd2')).toBe(true)
+
+    expect(mocks.onLaunch).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ url: `${CLOUD_URL}?workspace=ws-1&deployment=d2` })
+    )
+    expect(mocks.navigatorOpen).not.toHaveBeenCalled()
+    expect((mocks.windows.get(CLOUD.id) as FakeWindow).comfyUrl).toBe(CLOUD_URL)
+  })
+
   it('says no when there is no Comfy Cloud to open it in', async () => {
     expect(await openCloudDeployment('ws-1', 'd1')).toBe(false)
     expect(mocks.launchQuietly).not.toHaveBeenCalled()

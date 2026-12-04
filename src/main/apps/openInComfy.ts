@@ -241,7 +241,7 @@ async function markPageStale(entry: ComfyWindowEntry): Promise<void> {
   )
 }
 
-async function showWindow(installationId: string): Promise<boolean> {
+async function showWindow(installationId: string, openAt?: string): Promise<boolean> {
   const session = _runningSessions.get(installationId)
   if (!session) return false
   const open = liveEntry(installationId)
@@ -251,7 +251,7 @@ async function showWindow(installationId: string): Promise<boolean> {
   if (open) await markPageStale(open)
   _onLaunch({
     port: session.port,
-    url: session.url,
+    url: openAt ?? session.url,
     process: session.proc,
     installation,
     mode: 'window'
@@ -260,8 +260,11 @@ async function showWindow(installationId: string): Promise<boolean> {
   return true
 }
 
-async function windowFor(installationId: string): Promise<ComfyWindowEntry | null> {
-  if (!(await showWindow(installationId))) return null
+async function windowFor(
+  installationId: string,
+  openAt?: string
+): Promise<ComfyWindowEntry | null> {
+  if (!(await showWindow(installationId, openAt))) return null
   const giveUpAt = Date.now() + WINDOW_TIMEOUT_MS
   for (;;) {
     const entry = liveEntry(installationId)
@@ -446,17 +449,18 @@ export async function openCloudDeployment(
   try {
     const inst = await cloudInstallation()
     if (!inst) return false
-    const openedAtDeployment = await launchCloudAt(inst, workspaceId, deploymentId)
+    const launchedAtDeployment = await launchCloudAt(inst, workspaceId, deploymentId)
     const session = _runningSessions.get(inst.id)
-    if (!session) return false
-    const entry = await windowFor(inst.id)
-    const launchUrl = session.url
-    if (!entry || !launchUrl || !isTrustedCloudUrl(launchUrl)) return false
+    const launchUrl = session?.url
+    if (!launchUrl || !isTrustedCloudUrl(launchUrl)) return false
+    const deploymentUrl = deploymentPageUrl(launchUrl, workspaceId, deploymentId)
+    const windowWasOpen = liveEntry(inst.id) !== null
+    const entry = await windowFor(inst.id, deploymentUrl)
+    if (!entry) return false
+    const openedAtDeployment = launchedAtDeployment || !windowWasOpen
     if (openedAtDeployment) entry.comfyUrl = launchUrl
     bringForward(entry)
-    if (!openedAtDeployment) {
-      await navigatorFor(entry).open(deploymentPageUrl(launchUrl, workspaceId, deploymentId))
-    }
+    if (!openedAtDeployment) await navigatorFor(entry).open(deploymentUrl)
     return true
   } catch {
     return false
