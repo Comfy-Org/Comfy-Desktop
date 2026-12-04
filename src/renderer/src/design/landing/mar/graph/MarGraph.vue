@@ -108,6 +108,8 @@ import type { Template } from '../../mock'
 import AgentPanel from './AgentPanel.vue'
 import McpSetupModal from '../mcp/McpSetupModal.vue'
 import HomeAgentPanel from '../homeAgent/HomeAgentPanel.vue'
+import HomeSubPanel from '../homeAgent/HomeSubPanel.vue'
+import { subOfWorkflow } from '../homeAgent/subagents'
 import {
   agentCanvas,
   agentOutput,
@@ -1242,6 +1244,10 @@ function onIssueDownload(act: 'pause' | 'resume' | 'cancel' | 'retry'): void {
 startFromScratch()
 // Homepage Agent (DES-1328): opened from the Home chat, the Agent panel is open on it.
 const fromHome = computed(() => milestoneCan.value.homeAgent && homeAgent.handoff)
+/** Homepage Agent · M2/M3: this tab's workflow belongs to a workflow chat;
+ *  its panel opens on that chat (the same thread as on Desktop). */
+const subChat = computed(() => (milestoneCan.value.homeAgent ? subOfWorkflow(workflow) : undefined))
+if (subChat.value) comfyAgent.tab = proto.activeTab
 const agent = ref(fromHome.value)
 // Homepage Agent: the panel's open state is shared with the title bar's
 // ✦ Agent, which toggles it in a ComfyUI tab.
@@ -1632,9 +1638,7 @@ watch(shownWorkflow, () => {
   appEdited.value = false
   delete copiedTabs[proto.activeTab]
   engine.cancelAll()
-  const fresh = scratch.value
-    ? { nodes: [], links: [], groups: [] }
-    : seed(shownWorkflow.value)
+  const fresh = scratch.value ? { nodes: [], links: [], groups: [] } : seed(shownWorkflow.value)
   sNodes.splice(0, sNodes.length, ...fresh.nodes)
   links.splice(0, links.length, ...fresh.links)
   groups.splice(0, groups.length, ...fresh.groups)
@@ -2084,7 +2088,8 @@ function addFromPanel(kind: NodeKind): void {
       :start="settingsAt"
       @close="dialog = ''"
     />
-    <HomeAgentPanel v-if="agent && fromHome" @close="agent = false" />
+    <HomeSubPanel v-if="agent && subChat" :sub="subChat" @close="agent = false" />
+    <HomeAgentPanel v-else-if="agent && fromHome" @close="agent = false" />
     <AgentPanel
       v-else-if="agent"
       :start="agentStart"

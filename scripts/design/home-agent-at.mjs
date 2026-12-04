@@ -180,7 +180,7 @@ const heads = async (page) =>
 
 // ComfyUI's panel, both layouts: a Nodes section.
 for (const layout of ['Popover', 'Side panel']) {
-  const { ctx, page } = await chat('M2 · Agent full screen', [layout])
+  const { ctx, page } = await chat('M2 · Orchestrator', [layout])
   await page
     .getByRole('button', { name: /^Continue in ComfyUI/ })
     .first()

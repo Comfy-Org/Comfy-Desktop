@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ArrowLeft, Check, ChevronDown, Coins, LoaderCircle } from 'lucide-vue-next'
+import { ArrowLeft, ChevronDown } from 'lucide-vue-next'
 import { ComfyWorkflow } from '../icons/comfyIcons'
 import MarItemMenu from '../pages/MarItemMenu.vue'
 import type { MenuLine } from '../pages/menu'
@@ -13,20 +13,19 @@ import CreateComposer from '../create/looks/CreateComposer.vue'
 import HomeSubActors from './HomeSubActors.vue'
 import HomeSubStatus from './HomeSubStatus.vue'
 import HomeChatHeader from './HomeChatHeader.vue'
-import { comfyArrow } from './homeAgent'
+import { comfyArrow, homeAgent } from './homeAgent'
+import HomeSubBody from './HomeSubBody.vue'
 import {
-  answerSub,
   paneWorkflow,
   replyToSub,
   selectSubChat,
   selectedSub,
   subagents,
   runWorkflows,
+  sortedSubs,
   showWorkflow,
   subBuild,
-  openSubWorkflow,
-  subScenario,
-  undoSub
+  openSubWorkflow
 } from './subagents'
 
 /**
@@ -48,15 +47,19 @@ const STATUS: Record<string, string> = {
   done: 'Done',
   failed: 'Failed'
 }
+/** Workflows ⌄: the orchestrator's workflow chats, needs-you first. M2
+ *  opens the chat; M3 shows its workflow in the canvas pane. */
 const workflowLines = computed<MenuLine[]>(() =>
-  runWorkflows.value.map((w) => ({
-    label: w.title,
-    hint: [w.agents.map((a) => a.name).join(', '), w.status && STATUS[w.status]]
-      .filter(Boolean)
-      .join(' · '),
-    checked: paneWorkflow.value === w.title,
-    run: () => showWorkflow(w.title)
+  sortedSubs.value.map((x) => ({
+    label: x.task,
+    hint: `${x.name} · ${STATUS[x.status]}`,
+    checked: homeAgent.canvas ? paneWorkflow.value === x.workflow : sub.value?.id === x.id,
+    run: () => (homeAgent.canvas ? showWorkflow(x.workflow) : selectSubChat(x.id))
   }))
+)
+/** One workflow: Continue in ComfyUI; several: it names the current one. */
+const continueLabel = computed(() =>
+  runWorkflows.value.length > 1 ? `Open ${paneWorkflow.value} in ComfyUI` : 'Continue in ComfyUI'
 )
 function continueWhenReady(): void {
   whenBuildReady('Continue in ComfyUI', openSubWorkflow, {
@@ -104,17 +107,17 @@ function send(): void {
       <MarItemMenu :lines="workflowLines" label="Workflows" align="end">
         <template #trigger>
           <Button variant="ghost" size="sm" class="gap-1.5" data-testid="workflows-menu">
-            <ComfyWorkflow :size="14" />Workflows · {{ runWorkflows.length
+            <ComfyWorkflow :size="14" />Workflows · {{ subagents.subs.length
             }}<ChevronDown :size="13" />
           </Button>
         </template>
       </MarItemMenu>
       <Button variant="secondary" size="sm" @click="continueWhenReady()">
-        Continue in ComfyUI<component :is="comfyArrow" :size="13" />
+        {{ continueLabel }}<component :is="comfyArrow" :size="13" />
       </Button>
     </HomeChatHeader>
     <div class="hst-body">
-      <section class="hst-chat">
+      <section class="hst-chat" :class="!homeAgent.canvas && 'is-wide'">
         <div class="hst-scroll">
           <div class="mx-auto flex w-full max-w-180 flex-col gap-4 px-6 pb-6">
             <template v-if="!sub">
@@ -143,70 +146,7 @@ function send(): void {
               </template>
             </template>
 
-            <template v-else>
-              <div class="hst-via">
-                <span class="text-subtle-foreground"
-                  >You said this · via {{ subScenario?.title }}</span
-                >
-                <span class="text-base-foreground">“{{ subScenario?.prompt }}”</span>
-              </div>
-              <div class="flex gap-3">
-                <span class="mar-avatar"><AgentChat :size="14" /></span>
-                <div class="flex min-w-0 flex-col gap-2 pt-1 text-sm">
-                  <p class="m-0 text-muted-foreground">Brief: {{ sub.brief }}</p>
-                  <ul class="m-0 flex list-none flex-col gap-1.5 p-0">
-                    <li v-for="(s, i) in sub.log" :key="i" class="flex items-center gap-2">
-                      <Check :size="13" class="text-status-running" />{{ s }}
-                    </li>
-                    <li
-                      v-if="sub.status === 'working' && sub.step"
-                      class="flex items-center gap-2 text-muted-foreground"
-                    >
-                      <LoaderCircle :size="13" class="motion-safe:animate-spin" />{{ sub.step }}
-                    </li>
-                  </ul>
-                  <div v-if="sub.status === 'needs' && sub.question" class="hst-ask">
-                    <p class="m-0 text-base-foreground">{{ sub.question.text }}</p>
-                    <button
-                      v-for="c in sub.question.choices"
-                      :key="c.label"
-                      type="button"
-                      class="hst-choice"
-                      @click="answerSub(sub.id, c.label)"
-                    >
-                      <span class="text-base-foreground">{{ c.label }}</span>
-                      <span v-if="c.note" class="text-subtle-foreground">{{ c.note }}</span>
-                      <span v-if="c.cost" class="ml-auto flex items-center gap-1 tabular-nums"
-                        ><Coins :size="12" />{{ c.cost }}</span
-                      >
-                    </button>
-                  </div>
-                  <p
-                    v-if="sub.status === 'done'"
-                    class="m-0 flex items-center gap-2 text-base-foreground"
-                  >
-                    <Check :size="14" class="text-status-running" />{{
-                      sub.undone ? 'Undone' : sub.result
-                    }}
-                    <Button
-                      v-if="!sub.undone"
-                      variant="ghost"
-                      size="sm"
-                      class="ml-1"
-                      @click="undoSub(sub.id)"
-                      >Undo</Button
-                    >
-                  </p>
-                </div>
-              </div>
-              <template v-for="(r, i) in sub.replies" :key="`r${i}`">
-                <div v-if="r.from === 'you'" class="mar-bubble self-end">{{ r.text }}</div>
-                <div v-else class="flex gap-3">
-                  <span class="mar-avatar"><AgentChat :size="14" /></span>
-                  <p class="m-0 pt-1 text-sm">{{ r.text }}</p>
-                </div>
-              </template>
-            </template>
+            <HomeSubBody v-else :sub="sub" />
           </div>
         </div>
 
@@ -236,7 +176,7 @@ function send(): void {
         </div>
       </section>
 
-      <section class="hst-pane" aria-label="Workflow">
+      <section v-if="homeAgent.canvas" class="hst-pane" aria-label="Workflow">
         <header class="hst-pane-head">
           <span class="min-w-0 truncate">{{ paneWorkflow }}</span>
         </header>
@@ -271,6 +211,9 @@ function send(): void {
   min-width: 0;
   flex-direction: column;
 }
+.hst-chat.is-wide {
+  width: 100%;
+}
 .hst-scroll {
   flex: 1;
   min-height: 0;
@@ -302,37 +245,6 @@ function send(): void {
 :root .proto-ui.proto-ui.proto-ui .hst-started:hover,
 :root .proto-ui.proto-ui.proto-ui .hst-waiting:hover {
   background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
-}
-.hst-via {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  align-self: flex-end;
-  max-width: 80%;
-  padding: 8px 12px;
-  border-left: 2px solid color-mix(in oklch, var(--color-base-foreground) 14%, transparent);
-  font-size: var(--text-sm);
-}
-.hst-ask {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 12px;
-  border-radius: var(--radius-card, 12px);
-  background: color-mix(in oklch, var(--color-base-foreground) 4%, transparent);
-}
-:root .proto-ui.proto-ui.proto-ui .hst-choice {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 10px;
-  border-radius: var(--radius-control, 8px);
-  background: color-mix(in oklch, var(--color-base-foreground) 5%, transparent);
-  color: var(--color-muted-foreground);
-  text-align: left;
-}
-:root .proto-ui.proto-ui.proto-ui .hst-choice:hover {
-  background: color-mix(in oklch, var(--color-base-foreground) 10%, transparent);
 }
 .hst-pane {
   position: absolute;

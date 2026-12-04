@@ -232,7 +232,7 @@ async function build(page, route) {
 
 // B2: no side panel, except for the app.
 {
-  const { ctx, page } = await chat('M2 · Agent full screen')
+  const { ctx, page } = await chat('M2 · Orchestrator')
   check('B2: no side panel before', (await page.locator('.ha-graph').count()) === 0)
   await build(page, 'b2')
   await page.locator('.ha-graph-head').getByRole('button', { name: 'Close workflow' }).click()
@@ -253,7 +253,7 @@ async function build(page, route) {
 
 // ComfyUI's Agent panel: Make an app goes to the full-screen chat.
 {
-  const { ctx, page } = await chat('M2 · Agent full screen')
+  const { ctx, page } = await chat('M2 · Orchestrator')
   await reply(page, 'Build a workflow that upscales these', /Here's the workflow, tested/)
   await page
     .getByRole('button', { name: /^Continue in ComfyUI/ })

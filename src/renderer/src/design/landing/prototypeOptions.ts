@@ -16,7 +16,6 @@ import {
   CREDITS_POPOVER,
   ASK_OPENS,
   askOpensOf,
-  BESIDE_ROUTES,
   setAskOpens,
   HANDOFF_ROUTES,
   homeAgent,
@@ -155,7 +154,7 @@ export const prototypeGroups = computed<PrototypeGroup[]>(() =>
       key: 'handoffRoute',
       label: 'Hand-off route',
       model: handoffRoute,
-      options: askOpensOf() === 'beside' ? BESIDE_ROUTES : HANDOFF_ROUTES
+      options: HANDOFF_ROUTES
     },
     // Alex 11-11: a "build" chat's result, as a row or a card.
     can.value.homeAgent && {

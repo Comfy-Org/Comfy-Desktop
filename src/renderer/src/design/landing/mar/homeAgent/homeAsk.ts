@@ -13,7 +13,8 @@ import { startFailures } from '../build/comfyStart'
 import { agentStart } from '../create/looks/v07Agent'
 import { startWithAgentAsk } from '../create/createScreen'
 import { askOpensOf, homeAgent, startHomeAgent, titleFor } from './homeAgent'
-import { scenarioFor, startSubScenario } from './subagents'
+import { orchestrate } from './subagents'
+import { OUR_HOME_BOX } from './palette'
 
 /**
  * A prompt sent to the agent on the Homepage Agent milestone (DES-1328).
@@ -95,11 +96,11 @@ export function askFromHome(prompt: string): void {
   })
 }
 
-/** M3: a request two agents can split (subagents.ts's scenarios). */
+/** M2/M3: the prompt goes to the orchestrator (subagents.ts). The old
+ *  single chat stays for M1's Agent page and the design scripts. */
 export function startsSubagents(prompt: string): boolean {
-  const scenario = scenarioFor(prompt)
-  if (askOpensOf() !== 'beside' || scenario === 'off') return false
-  startSubScenario(scenario)
+  if (OUR_HOME_BOX || askOpensOf() === 'comfy') return false
+  orchestrate(prompt)
   return true
 }
 

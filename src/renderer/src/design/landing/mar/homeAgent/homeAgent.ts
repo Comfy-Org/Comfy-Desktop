@@ -66,22 +66,20 @@ export const HANDOFF_ROUTES: { value: HandoffRoute; label: string }[] = [
  *  our full-screen agent, on the Hand-off route below. */
 export const ASK_OPENS = [
   { value: 'comfy', label: 'M1 · In ComfyUI' },
-  { value: 'agent', label: 'M2 · Agent full screen' },
-  { value: 'beside', label: 'M3 · Agent + ComfyUI beside chat' }
+  { value: 'agent', label: 'M2 · Orchestrator' },
+  { value: 'beside', label: 'M3 · M2 plus canvas' }
 ]
-/** M3's Hand-off routes: the workflow beside the chat (Alex 12-04). M2 is
- *  Workflow in ComfyUI only and has no choice. */
-export const BESIDE_ROUTES = HANDOFF_ROUTES.filter((r) => r.value !== 'promote')
 
-/** Ask the agent opens, from the hand-off and route. */
+/** Ask the agent opens (Alex 12-04): M1 ComfyUI's own agent; M2 the
+ *  Desktop chat as orchestrator, its workflow chats nested and synced with
+ *  ComfyUI; M3 the same plus the canvas beside the chat. */
 export function askOpensOf(): 'comfy' | 'agent' | 'beside' {
   if (homeAgent.m4Handoff) return 'comfy'
-  return homeAgent.route === 'promote' ? 'agent' : 'beside'
+  return homeAgent.canvas ? 'beside' : 'agent'
 }
 export function setAskOpens(v: string): void {
   homeAgent.m4Handoff = v === 'comfy'
-  if (v === 'agent') homeAgent.route = 'promote'
-  else if (v === 'beside' && homeAgent.route === 'promote') homeAgent.route = 'result'
+  homeAgent.canvas = v === 'beside'
 }
 
 /** Prototype menu › Agent state: what's missing before the agent can run. */
@@ -219,6 +217,8 @@ export const homeAgent = reactive({
    *  handed to the agent there (Mar's M4). Off (M2): our full-screen agent,
    *  on the `route` above. `?homeBox=ours` starts with it off. */
   m4Handoff: new URLSearchParams(location.search).get('homeBox') !== 'ours',
+  /** M3: the orchestrator with the canvas beside its chat. */
+  canvas: false,
   // Alex 11-11: Manual only; the Auto path stays in code, off the menu.
   splitExpand: 'manual' as SplitExpand,
   messages: [] as HomeAgentMessage[],

@@ -9,11 +9,12 @@ import { thumb } from '../../mock'
  * the ComfyUI pane beside the chat (DES-1270 round 30's actors, TapNow's
  * front desk). All mocked: two scripted scenarios on timers.
  */
-export type SubScenario = 'off' | 'twoWorkflows' | 'twoAgents'
+export type SubScenario = 'off' | 'twoWorkflows' | 'twoAgents' | 'flowsUp' | 'custom'
 export const SUB_SCENARIOS: { value: SubScenario; label: string }[] = [
   { value: 'off', label: 'Off' },
   { value: 'twoWorkflows', label: 'Two workflows' },
-  { value: 'twoAgents', label: 'Two agents, one workflow' }
+  { value: 'twoAgents', label: 'Two agents, one workflow' },
+  { value: 'flowsUp', label: 'Request flows up' }
 ]
 
 export type SubStatus = 'working' | 'needs' | 'done' | 'failed'
@@ -42,7 +43,9 @@ export interface SubAgent {
   undone?: boolean
   /** Steps it has finished, for its thread. */
   log: string[]
-  replies: { from: 'you' | 'agent'; text: string }[]
+  replies: { from: 'you' | 'agent'; text: string; startedSub?: string }[]
+  /** Context you added to its brief. */
+  extra: string[]
 }
 export interface LeadLine {
   kind: 'you' | 'agent' | 'started' | 'summary'
@@ -50,7 +53,7 @@ export interface LeadLine {
   sub?: string
 }
 
-type Script = Omit<SubAgent, 'status' | 'step' | 'log' | 'replies'> & {
+type Script = Omit<SubAgent, 'status' | 'step' | 'log' | 'replies' | 'extra'> & {
   /** When it asks (ms after it starts), if it asks. */
   asksAt?: number
   /** When it finishes (ms after it starts, or after your answer). */
@@ -64,9 +67,14 @@ interface Scenario {
   /** The workflows the pane can show, in switcher order. */
   workflows: string[]
   subs: Script[]
+  /** One workflow: no plan line; its workflow chat opens, nested. */
+  oneShot?: boolean
+  /** Scripted: you ask a workflow chat for something else. */
+  flowUp?: { sub: string; at: number; text: string }
 }
 
-export const SCENARIOS: Record<Exclude<SubScenario, 'off'>, Scenario> = {
+export const SCENARIOS: Record<Exclude<SubScenario, 'off' | 'custom'>, Scenario> = {
+  flowsUp: undefined as unknown as Scenario,
   twoWorkflows: {
     prompt: 'Make a product shot and a matching video',
     title: 'Product shot + video',
@@ -156,9 +164,21 @@ export const SCENARIOS: Record<Exclude<SubScenario, 'off'>, Scenario> = {
     ]
   }
 }
+SCENARIOS.flowsUp = {
+  prompt: 'Make a product shot of the sneaker on marble',
+  title: 'Sneaker product shot',
+  plan: '',
+  summary: 'Both are ready: the product shot, and the video Ada asked for.',
+  workflows: ['Product shot', 'Product video'],
+  subs: [SCENARIOS.twoWorkflows.subs[0]!],
+  oneShot: true,
+  flowUp: { sub: 'ada', at: 3800, text: 'Also make a matching video' }
+}
 
 export const subagents = reactive({
   scenario: 'off' as SubScenario,
+  /** A run from any prompt (one workflow chat). */
+  custom: null as Scenario | null,
   lead: [] as LeadLine[],
   subs: [] as SubAgent[],
   /** The Agent page is showing the lead or a subchat (not another chat). */
@@ -177,8 +197,14 @@ export const subagents = reactive({
 })
 
 export const subScenario = computed(() =>
-  subagents.scenario === 'off' ? undefined : SCENARIOS[subagents.scenario]
+  subagents.scenario === 'off'
+    ? undefined
+    : subagents.scenario === 'custom'
+      ? (subagents.custom ?? undefined)
+      : SCENARIOS[subagents.scenario]
 )
+/** Each launched chat's script, for its answers. */
+const scripts = new Map<string, Script>()
 /** The run's build. */
 export const subBuild = computed(
   () => instances.value.find((i) => i.id === subagents.buildId) ?? activeInstance.value
@@ -230,17 +256,20 @@ function finish(sub: SubAgent): void {
   if (sub.status !== 'working') return
   sub.status = 'done'
   sub.step = ''
-  if (subagents.subs.every((s) => s.status === 'done') && subScenario.value)
+  if (subagents.subs.every((s) => s.status === 'done') && subScenario.value?.summary)
     subagents.lead.push({ kind: 'summary', text: subScenario.value.summary })
 }
 
 function launch(script: Script): void {
+  if (scripts.has(script.id)) return
+  scripts.set(script.id, script)
   subagents.subs.push({
     ...script,
     status: 'working',
     step: script.steps[0] ?? '',
     log: [],
-    replies: []
+    replies: [],
+    extra: []
   })
   const live = subagents.subs[subagents.subs.length - 1]!
   subagents.lead.push({ kind: 'started', text: `${script.name}: ${script.task}`, sub: script.id })
@@ -261,11 +290,13 @@ function launch(script: Script): void {
 /** Starts a scenario on the Agent page, its lead selected. */
 export function startSubScenario(id: SubScenario): void {
   clearTimers()
+  scripts.clear()
   subagents.scenario = id
   subagents.lead = []
   subagents.subs = []
   subagents.selected = 'lead'
   subagents.shown = true
+  subagents.paneOverride = ''
   const s = subScenario.value
   if (!s) return
   subagents.leadWorkflow = s.workflows[0] ?? ''
@@ -274,14 +305,102 @@ export function startSubScenario(id: SubScenario): void {
   subagents.lead.push({ kind: 'you', text: s.prompt })
   proto.mode = 'agent'
   go('agent')
-  later(700, () => subagents.lead.push({ kind: 'agent', text: s.plan }))
-  s.subs.forEach((script, i) => later(1100 + i * 300, () => launch(script)))
+  if (s.oneShot) {
+    launch(s.subs[0]!)
+    subagents.selected = s.subs[0]!.id
+  } else {
+    later(700, () => subagents.lead.push({ kind: 'agent', text: s.plan }))
+    s.subs.forEach((script, i) => later(1100 + i * 300, () => launch(script)))
+  }
+  const up = s.flowUp
+  if (up) later(up.at, () => replyToSub(up.sub, up.text))
+}
+
+/** M2/M3: a prompt to the orchestrator. A scripted request runs its
+ *  scenario; anything else starts one workflow chat and opens it. */
+export function orchestrate(prompt: string): void {
+  const known = scenarioFor(prompt)
+  if (known !== 'off') return startSubScenario(known)
+  const title = taskTitle(prompt)
+  subagents.custom = {
+    prompt,
+    title,
+    plan: '',
+    summary: '',
+    workflows: [title],
+    oneShot: true,
+    subs: [genericScript('ada', 'Ada', 245, title, prompt)]
+  }
+  startSubScenario('custom')
+}
+
+function taskTitle(prompt: string): string {
+  const t = prompt
+    .replace(
+      /^\s*(please\s+)?(also\s+)?(create|make|generate|build|render|do)\s+(me\s+)?(an?\s+|the\s+)?((image|picture|photo)\s+of\s+)?(an?\s+|the\s+)?/i,
+      ''
+    )
+    .replace(/[^\p{L}\p{N}\s'-]/gu, '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 6)
+    .join(' ')
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) : 'New workflow'
+}
+
+const NAMES = [
+  ['milo', 'Milo', 305],
+  ['juno', 'Juno', 20],
+  ['rex', 'Rex', 160]
+] as const
+function genericScript(id: string, name: string, hue: number, task: string, brief: string): Script {
+  return {
+    id,
+    name,
+    hue,
+    task,
+    workflow: task,
+    nodes: ['gen'],
+    steps: ['Reading the brief…', 'Picking the nodes…', 'Wiring the workflow…', 'Test run…'],
+    after: [],
+    result: `${task} · ready`,
+    brief,
+    doneAt: 5200
+  }
+}
+
+/** A workflow chat asked for another workflow: it asks the orchestrator,
+ *  which starts a sibling chat (requests flow up). */
+function flowUp(from: SubAgent, text: string): void {
+  const task = taskTitle(text)
+  const known = SCENARIOS.twoWorkflows.subs.find(
+    (x) => x.id !== from.id && /video/i.test(text) && /video/i.test(x.task)
+  )
+  const pick = NAMES.find(([id]) => !scripts.has(id))
+  const script =
+    known && !scripts.has(known.id)
+      ? known
+      : genericScript(
+          pick?.[0] ?? `w${scripts.size}`,
+          pick?.[1] ?? 'Ivy',
+          pick?.[2] ?? 90,
+          task,
+          text
+        )
+  later(700, () => {
+    from.replies.push({
+      from: 'agent',
+      text: 'Asked the orchestrator to start',
+      startedSub: script.id
+    })
+    launch(script)
+  })
 }
 
 /** Your answer to a subagent's question (canvas popover or its thread). */
 export function answerSub(id: string, choice: string): void {
   const sub = subagents.subs.find((s) => s.id === id)
-  const script = subScenario.value?.subs.find((s) => s.id === id)
+  const script = scripts.get(id)
   if (!sub || !script || sub.status !== 'needs') return
   sub.answer = choice
   sub.status = 'working'
@@ -311,11 +430,25 @@ export function replyToSub(id: string, text: string): void {
   const sub = subagents.subs.find((s) => s.id === id)
   if (!sub || !text.trim()) return
   sub.replies.push({ from: 'you', text })
+  if (/\balso\b/i.test(text)) return flowUp(sub, text)
   later(600, () => sub.replies.push({ from: 'agent', text: "Got it. I'll fold that in." }))
+}
+
+/** Edit brief › Add context: a line under the brief, for this chat only. */
+export function addBriefContext(id: string, text: string): void {
+  const sub = subagents.subs.find((s) => s.id === id)
+  if (sub && text.trim()) sub.extra.push(text.trim())
+}
+/** The workflow chat working on a ComfyUI tab's workflow (the selected
+ *  one first), for that tab's Agent panel. */
+export function subOfWorkflow(workflow: string): SubAgent | undefined {
+  const on = subagents.subs.filter((s) => s.workflow === workflow)
+  return on.find((s) => s.id === subagents.selected) ?? on[0]
 }
 
 export function stopSubScenario(): void {
   clearTimers()
+  scripts.clear()
   subagents.scenario = 'off'
   subagents.lead = []
   subagents.subs = []
@@ -412,6 +545,8 @@ function portraitFix(): { nodes: ReturnType<typeof createNode>[]; links: Link[];
  *  and status, needs-you first. */
 export const runWorkflows = computed(() =>
   (subScenario.value?.workflows ?? [])
+    .concat(subagents.subs.map((s) => s.workflow))
+    .filter((w, i, all) => all.indexOf(w) === i && subagents.subs.some((s) => s.workflow === w))
     .map((w) => {
       const on = subagents.subs.filter((s) => s.workflow === w)
       const top = [...on].sort((a, b) => ORDER[a.status] - ORDER[b.status])[0]

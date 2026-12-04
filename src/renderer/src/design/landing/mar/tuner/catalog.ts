@@ -23,8 +23,6 @@ import {
   AGENT_PANELS,
   CREDITS_POPOVER,
   ASK_OPENS,
-  askOpensOf,
-  BESIDE_ROUTES,
   homeAgent,
   WORKFLOW_CARDS
 } from '../homeAgent/homeAgent'
@@ -142,13 +140,11 @@ const searchHere = (): boolean => when.searchTweaks.value
 /** Homepage Agent's switches (prototypeOptions' groups), as Playground rows:
  *  `ha:<group key>`, drawn by TunerControl from the same models. */
 const homeAgentOn = (): boolean => can.value.homeAgent
-/** Rows that only matter past M1: the routes on M3, the panel on M2 and M3. */
-const M3_ONLY = ['ha:handoffRoute', 'ha:subagents']
-const NOT_M1 = ['ha:agentPanel']
+/** Rows that only matter past M1 (M2 and M3). */
+const NOT_M1 = ['ha:agentPanel', 'ha:subagents']
 const HOME_AGENT_ENTRIES_ROWS: TunerEntry[] = [
   { key: 'ha:askOpens', label: 'Ask the agent opens', options: ASK_OPENS },
   { key: 'ha:subagents', label: 'Subagents', options: SUB_SCENARIOS },
-  { key: 'ha:handoffRoute', label: 'Hand-off route', options: BESIDE_ROUTES },
   { key: 'ha:workflowCard', label: 'Workflow card', options: WORKFLOW_CARDS },
   { key: 'ha:agentPanel', label: 'Agent panel', options: AGENT_PANELS },
   { key: 'ha:agentState', label: 'Agent state', options: AGENT_BLOCKS },
@@ -158,11 +154,7 @@ const HOME_AGENT_ENTRIES_ROWS: TunerEntry[] = [
 ].map((e) => ({
   ...e,
   group: 'homeAgent' as const,
-  available: M3_ONLY.includes(e.key)
-    ? () => homeAgentOn() && askOpensOf() === 'beside'
-    : NOT_M1.includes(e.key)
-      ? () => homeAgentOn() && !homeAgent.m4Handoff
-      : homeAgentOn
+  available: NOT_M1.includes(e.key) ? () => homeAgentOn() && !homeAgent.m4Handoff : homeAgentOn
 }))
 
 export const ENTRIES: TunerEntry[] = [

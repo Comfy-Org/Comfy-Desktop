@@ -115,7 +115,7 @@ const lefts = (page, scope = '') =>
 
 // B2: Open workflow in ComfyUI on the left too; then ComfyUI's panel.
 {
-  const { ctx, page } = await chat('M2 · Agent full screen')
+  const { ctx, page } = await chat('M2 · Orchestrator')
   await reply(page, 'make it warmer', /Here's the new version/)
   const a = await lefts(page)
   check(`B2: actions at the card's left edge (${a.actions} = ${a.card})`, a.actions === a.card)

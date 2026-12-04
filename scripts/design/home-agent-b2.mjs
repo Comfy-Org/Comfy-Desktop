@@ -17,7 +17,7 @@ mkdirSync(out, { recursive: true })
 const browser = await chromium.launch(
   process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {}
 )
-const B2 = 'M2 · Agent full screen'
+const B2 = 'M2 · Orchestrator'
 let n = 0
 async function shot(page, name, settle = 400) {
   await page.waitForTimeout(settle)
