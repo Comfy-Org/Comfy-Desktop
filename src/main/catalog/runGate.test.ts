@@ -49,15 +49,15 @@ describe('run gate state for a build', () => {
     noteGateDownload('lab', 'first', { files: ['a.safetensors'], receivedBytes: 1, totalBytes: 2 })
     noteGateDownload('lab', 'second', { files: ['a.safetensors'], receivedBytes: 1, totalBytes: 2 })
 
-    expect(endGateDownload('lab', 'first', true)?.downloading).toEqual(['a.safetensors'])
-    expect(endGateDownload('lab', 'second', true)?.downloading).toEqual([])
+    expect(endGateDownload('lab', 'first', 'downloaded')?.downloading).toEqual(['a.safetensors'])
+    expect(endGateDownload('lab', 'second', 'downloaded')?.downloading).toEqual([])
     expect(hasRunGate('lab')).toBe(false)
   })
 
   it('names the files of a download that stopped, until a new download of them starts', () => {
     noteGateDownload('lab', 'first', { files: ['a.safetensors'], receivedBytes: 1, totalBytes: 2 })
 
-    expect(endGateDownload('lab', 'first', false)?.failed).toEqual(['a.safetensors'])
+    expect(endGateDownload('lab', 'first', 'failed')?.failed).toEqual(['a.safetensors'])
 
     const retried = noteGateDownload('lab', 'again', {
       files: ['a.safetensors'],
@@ -67,7 +67,22 @@ describe('run gate state for a build', () => {
     expect(retried.failed).toEqual([])
   })
 
+  it('names the files of a cancelled download apart from failed ones, until they download again', () => {
+    noteGateDownload('lab', 'first', { files: ['a.safetensors'], receivedBytes: 1, totalBytes: 2 })
+
+    const cancelled = endGateDownload('lab', 'first', 'cancelled')
+    expect(cancelled?.cancelled).toEqual(['a.safetensors'])
+    expect(cancelled?.failed).toEqual([])
+
+    const retried = noteGateDownload('lab', 'again', {
+      files: ['a.safetensors'],
+      receivedBytes: 0,
+      totalBytes: 2
+    })
+    expect(retried.cancelled).toEqual([])
+  })
+
   it('has nothing to tell the window about a download it never tracked', () => {
-    expect(endGateDownload('lab', 'unknown', false)).toBeNull()
+    expect(endGateDownload('lab', 'unknown', 'failed')).toBeNull()
   })
 })

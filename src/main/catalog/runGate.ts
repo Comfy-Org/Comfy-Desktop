@@ -9,6 +9,15 @@ interface GateDownload {
 
 const downloadsByBuild = new Map<string, Map<string, GateDownload>>()
 const failedByBuild = new Map<string, Set<string>>()
+const cancelledByBuild = new Map<string, Set<string>>()
+
+export type GateOutcome = 'downloaded' | 'failed' | 'cancelled'
+
+function remember(byBuild: Map<string, Set<string>>, build: string, files: string[]): void {
+  const names = byBuild.get(build) ?? new Set<string>()
+  byBuild.set(build, names)
+  for (const name of files) names.add(name)
+}
 
 export function noteGateDownload(
   build: string,
@@ -18,26 +27,25 @@ export function noteGateDownload(
   const downloads = downloadsByBuild.get(build) ?? new Map<string, GateDownload>()
   downloadsByBuild.set(build, downloads)
   downloads.set(taskId, download)
-  const failed = failedByBuild.get(build)
-  for (const name of download.files) failed?.delete(name)
+  for (const name of download.files) {
+    failedByBuild.get(build)?.delete(name)
+    cancelledByBuild.get(build)?.delete(name)
+  }
   return runGateState(build)
 }
 
 export function endGateDownload(
   build: string,
   taskId: string,
-  downloaded: boolean
+  outcome: GateOutcome
 ): RunGateState | null {
   const downloads = downloadsByBuild.get(build)
   const ended = downloads?.get(taskId)
   if (!downloads || !ended) return null
   downloads.delete(taskId)
   if (downloads.size === 0) downloadsByBuild.delete(build)
-  if (!downloaded) {
-    const failed = failedByBuild.get(build) ?? new Set<string>()
-    failedByBuild.set(build, failed)
-    for (const name of ended.files) failed.add(name)
-  }
+  if (outcome === 'failed') remember(failedByBuild, build, ended.files)
+  if (outcome === 'cancelled') remember(cancelledByBuild, build, ended.files)
   return runGateState(build)
 }
 
@@ -53,6 +61,7 @@ export function runGateState(build: string): RunGateState {
   return {
     downloading: [...new Set(downloads.flatMap(({ files }) => files))],
     failed: [...(failedByBuild.get(build) ?? [])],
+    cancelled: [...(cancelledByBuild.get(build) ?? [])],
     text: {
       waiting: t('runWhenReady.waiting'),
       waitingDetail: t('runWhenReady.waitingDetail', { percent }),
@@ -60,7 +69,9 @@ export function runGateState(build: string): RunGateState {
       ready: t('runWhenReady.ready'),
       readyDetail: t('runWhenReady.readyDetail'),
       failed: t('runWhenReady.failed'),
-      failedDetail: t('runWhenReady.failedDetail')
+      failedDetail: t('runWhenReady.failedDetail'),
+      cancelled: t('runWhenReady.cancelled'),
+      cancelledDetail: t('runWhenReady.cancelledDetail')
     }
   }
 }
@@ -68,4 +79,5 @@ export function runGateState(build: string): RunGateState {
 export function _resetRunGatesForTest(): void {
   downloadsByBuild.clear()
   failedByBuild.clear()
+  cancelledByBuild.clear()
 }

@@ -434,7 +434,9 @@
     "ready": "模型已下载",
     "readyDetail": "点击运行以运行工作流。",
     "failed": "无法下载模型",
-    "failedDetail": "工作流未运行。请查看下载，然后重试。"
+    "failedDetail": "工作流未运行。请查看下载，然后重试。",
+    "cancelled": "下载已取消",
+    "cancelledDetail": "工作流未运行。"
   },
   "home": {
     "title": "欢迎。开始创作吧！",

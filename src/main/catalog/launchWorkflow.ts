@@ -40,7 +40,7 @@ import {
   knownDownloadBytes,
   modelKey
 } from './workflowNeeds'
-import { endGateDownload, noteGateDownload } from './runGate'
+import { endGateDownload, noteGateDownload, type GateOutcome } from './runGate'
 import { listedWorkflow } from './workflows'
 
 function readTarget(value: unknown): CatalogWorkflowTarget | null {
@@ -156,14 +156,25 @@ async function startMissingModels(
       })
       if (!started) resolveStart({ failure: failureOf(summary) })
       const downloaded = summary.status === 'done'
-      void endModelDownload(build, taskId, downloaded).finally(() => onEnd(downloaded, summary))
+      void endModelDownload(build, taskId, outcomeOf(summary)).finally(() =>
+        onEnd(downloaded, summary)
+      )
     })
   })
 }
 
-async function endModelDownload(build: string, taskId: string, downloaded: boolean): Promise<void> {
-  if (downloaded) await refreshModelListsIn(build)
-  const gate = endGateDownload(build, taskId, downloaded)
+function outcomeOf(summary: TemplateDownloadSummary): GateOutcome {
+  if (summary.status === 'done') return 'downloaded'
+  return summary.status === 'cancelled' ? 'cancelled' : 'failed'
+}
+
+async function endModelDownload(
+  build: string,
+  taskId: string,
+  outcome: GateOutcome
+): Promise<void> {
+  if (outcome === 'downloaded') await refreshModelListsIn(build)
+  const gate = endGateDownload(build, taskId, outcome)
   if (gate) updateRunGateIn(build, gate)
 }
 
@@ -332,7 +343,7 @@ function downloadModel(
     const { id, build, taskId, signal } = task
     signal.addEventListener('abort', () => {
       cancelTemplateDownload(taskId)
-      void endModelDownload(build, taskId, false).finally(() => finish(CANCELLED))
+      void endModelDownload(build, taskId, 'cancelled').finally(() => finish(CANCELLED))
     })
     let shownPercent = -1
     const onProgress = (receivedBytes: number, totalBytes: number): void => {

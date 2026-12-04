@@ -689,11 +689,24 @@ describe('downloading one file a catalog workflow needs', () => {
     const download = downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
     await vi.waitFor(() => expect(mocks.transfer).toHaveBeenCalled())
 
+    await vi.waitFor(() =>
+      expect(mocks.runGate).toHaveBeenLastCalledWith(
+        'inst-local',
+        expect.objectContaining({ downloading: [MODEL.filename] })
+      )
+    )
     cancelCatalogWorkflowFile('catalog-id', 'inst-local', ONE_MODEL)
 
     expect(await download).toEqual({ downloaded: false, cancelled: true })
     expect(hasActiveTemplateDownloads()).toBe(false)
     expect(mocks.refresh).not.toHaveBeenCalled()
+    expect(
+      mocks.runGate,
+      'a run waiting on the model hears it was cancelled, not that it failed'
+    ).toHaveBeenLastCalledWith(
+      'inst-local',
+      expect.objectContaining({ downloading: [], failed: [], cancelled: [MODEL.filename] })
+    )
   })
 
   it('answers every request for the same model when it is cancelled', async () => {
