@@ -457,14 +457,25 @@ export function snapshotRestoreFailureResult(
   return { ok: false, message }
 }
 
-export function installSucceededResult(
+function customNodesFailedResult(
   installationId: string,
   warnings: readonly string[]
-): { ok: true; message?: string } {
-  if (warnings.length === 0) return { ok: true }
+): { ok: false; message: string } {
   const message = customNodeWarningsMessage(warnings)
   appendInstallResultToLog(installationId, message)
-  return { ok: true, message }
+  return { ok: false, message }
+}
+
+export function finishedInstallResult(
+  installationId: string,
+  snapshotRestoreError: string | null,
+  warnings: readonly string[]
+): { ok: boolean; message?: string } {
+  if (snapshotRestoreError) {
+    return snapshotRestoreFailureResult(installationId, snapshotRestoreError, warnings)
+  }
+  if (warnings.length > 0) return customNodesFailedResult(installationId, warnings)
+  return { ok: true }
 }
 
 export function _getLaunchingInstallationIds(): string[] {

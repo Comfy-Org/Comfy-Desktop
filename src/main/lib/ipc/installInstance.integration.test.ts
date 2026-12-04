@@ -14,6 +14,7 @@ import type * as MigrationModule from '../standaloneMigration'
 import type * as AppLogModule from '../appLog'
 import type * as CnrModule from '../cnr'
 import type { DownloadProgress } from '../download'
+import { FAILED_THEN_INSTALLED_CUSTOM_NODES } from '../../sources/standalone/__fixtures__/failedThenInstalledCustomNodes'
 import type { ExtractProgress } from '../extract'
 import type { InstallationRecord } from '../../installations'
 
@@ -685,36 +686,47 @@ describe.skipIf(!gitAvailable())('installing a standalone build', () => {
   })
 
   describe('installing the chosen custom nodes', () => {
-    const chosen = [
-      { kind: 'registry', id: 'broken-pack', name: 'Broken Pack' },
-      { kind: 'registry', id: 'good-pack', name: 'Good Pack' }
-    ]
+    const scenario = FAILED_THEN_INSTALLED_CUSTOM_NODES
+    const chosen = scenario.choices
 
-    it('finishes with a warning that names a node that failed before one that installed', async () => {
-      h.unreachableRegistryNodes.add('broken-pack')
+    function customNodeProgress(): Record<string, unknown>[] {
+      return progressEvents()
+        .filter((event) => event.phase.startsWith('custom-node:'))
+        .map(({ installationId: _id, ...event }) => event)
+    }
+
+    it('fails the install with every failed node, kept on the build, when one failed before one installed', async () => {
+      for (const nodeId of scenario.unreachableRegistryNodes) h.unreachableRegistryNodes.add(nodeId)
 
       const result = await install({
         ...picked({ release: 'stable', comfyVersion: NEWEST_STABLE_TAG }),
         customNodes: chosen
       })
 
-      expect(result.ok, 'ComfyUI itself installed').toBe(true)
-      expect(result.message).toContain("these custom nodes couldn't be installed")
-      expect(result.message).toContain(
-        'Broken Pack: Failed to get install info for broken-pack@latest'
+      expect(result, 'the progress screen only shows a message on a failed result').toEqual(
+        scenario.result
       )
-      expect(result.message, 'the node that installed is not listed').not.toContain('Good Pack')
-      expect(record().status).toBe('installed')
+      expect(stepList()).toEqual(expect.arrayContaining([...scenario.steps]))
+      expect(customNodeProgress()).toEqual(scenario.progress)
+      expect(
+        progressEvents().some((event) => event.phase === 'done'),
+        'the steps are not marked done'
+      ).toBe(false)
+      expect(record().status, 'ComfyUI itself stays usable').toBe('installed')
       expect(fs.existsSync(path.join(installPath, 'ComfyUI', 'custom_nodes', 'good-pack'))).toBe(
         true
       )
       expect(
+        h.settings.get('autoLaunchOnStartup') ?? 'none',
+        'the build does not start over the failure'
+      ).toBe('none')
+      expect(
         getLogsBuffer(installId).join(''),
-        'the build’s saved log keeps the warning'
-      ).toContain("these custom nodes couldn't be installed")
+        'the build’s saved log keeps the failure'
+      ).toContain(scenario.result.message)
     })
 
-    it('finishes without a warning when every chosen node installs', async () => {
+    it('finishes without a message when every chosen node installs', async () => {
       const result = await install({
         ...picked({ release: 'stable', comfyVersion: NEWEST_STABLE_TAG }),
         customNodes: chosen

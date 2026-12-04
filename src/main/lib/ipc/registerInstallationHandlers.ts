@@ -29,8 +29,7 @@ import {
   sanitizeEnvVars,
   getComfyArgsSchema,
   COMFYUI_REPO,
-  snapshotRestoreFailureResult,
-  installSucceededResult,
+  finishedInstallResult,
   makeSendOutput
 } from './shared'
 import type { ComfyVersion, ComfyArgDef, InstallationRecord } from './shared'
@@ -438,7 +437,9 @@ export function registerInstallationHandlers(): void {
           }
         }
 
-        if (!snapshotRestoreError) sendProgress('done', { percent: 100, status: 'Complete' })
+        if (!snapshotRestoreError && installWarnings.length === 0) {
+          sendProgress('done', { percent: 100, status: 'Complete' })
+        }
       } catch (err) {
         _operationAborts.delete(installationId)
         abortModelStaging(installationId)
@@ -533,12 +534,11 @@ export function registerInstallationHandlers(): void {
           method: express ? 'express' : 'manual',
           express: !!express
         })
-        if (!snapshotRestoreError) await startFirstBuildWithDesktop(installationId)
+        if (!snapshotRestoreError && installWarnings.length === 0) {
+          await startFirstBuildWithDesktop(installationId)
+        }
       }
-      if (snapshotRestoreError) {
-        return snapshotRestoreFailureResult(installationId, snapshotRestoreError, installWarnings)
-      }
-      return installSucceededResult(installationId, installWarnings)
+      return finishedInstallResult(installationId, snapshotRestoreError, installWarnings)
     }
 
     await installations.update(installationId, { status: 'failed' })
