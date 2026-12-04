@@ -47,7 +47,7 @@ const fullTitle = computed(() => `${filename}\n${detail.value}`)
 <style>
 .mar-model-row {
   display: grid;
-  min-height: 48px;
+  min-height: 44px;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   column-gap: 12px;
@@ -63,9 +63,9 @@ const fullTitle = computed(() => `${filename}\n${detail.value}`)
   display: flex;
   min-width: 0;
   color: var(--color-base-foreground);
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
   font-weight: 500;
-  line-height: 18px;
+  line-height: 16px;
   white-space: nowrap;
 }
 .mar-model-head {
