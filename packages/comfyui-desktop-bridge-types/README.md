@@ -172,8 +172,8 @@ sends while the view loads another app is dropped.
   `outcome`, when that prompt of this app succeeds or has already succeeded,
   and drops it when that prompt fails or is cancelled, since Desktop reports
   that end itself. Desktop keeps the 50 most recent such prompts that
-  succeeded, and drops the page's report for an older one, which then gets no
-  `run_finished`. It counts the report against the page
+  succeeded with no report yet, and drops the page's report for an older one,
+  which then gets no `run_finished`. It counts the report against the page
   limits when it takes it, so one that waits for its prompt is sent later
   than it is counted. Older Desktop builds drop it, and the request gets no
   `run_finished` for how it ended.
