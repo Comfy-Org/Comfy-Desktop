@@ -3,10 +3,30 @@ import path from 'path'
 
 type TestLocale = 'en' | 'zh'
 
-function readLocale(locale: TestLocale): Record<string, unknown> {
-  return JSON.parse(
-    fs.readFileSync(path.resolve(__dirname, `../../../locales/${locale}.json`), 'utf-8')
-  ) as Record<string, unknown>
+type Tree = Record<string, unknown>
+
+function readJson(file: string): Tree {
+  return JSON.parse(fs.readFileSync(path.resolve(__dirname, file), 'utf-8')) as Tree
+}
+
+function isTree(value: unknown): value is Tree {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function mergeTrees(base: Tree, override: Tree): Tree {
+  const merged: Tree = { ...base }
+  for (const [key, value] of Object.entries(override)) {
+    const current = merged[key]
+    merged[key] = isTree(current) && isTree(value) ? mergeTrees(current, value) : value
+  }
+  return merged
+}
+
+function readLocale(locale: TestLocale): Tree {
+  return mergeTrees(
+    readJson(`../../../node_modules/@comfyorg/shell-ui/locales/${locale}.json`),
+    readJson(`../../renderer/src/locales/${locale}.json`)
+  )
 }
 
 const messagesByLocale: Record<TestLocale, Record<string, unknown>> = {
