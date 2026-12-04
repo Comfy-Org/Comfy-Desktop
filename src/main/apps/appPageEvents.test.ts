@@ -43,6 +43,7 @@ import {
   checkAppPageEvent,
   trackAppPageEvent
 } from './appPageEvents'
+import { _resetForTest as _resetRunsForTest, noteRunMessage, runAccepted } from './localAppEvents'
 import type { PageTestGroup } from './pageTest'
 
 const APP = 'remove-background'
@@ -286,6 +287,27 @@ describe('trackAppPageEvent through Desktop telemetry', () => {
     expect(trackAppPageEvent('click', {}, null)).toBe(false)
 
     expect(appCaptures()).toEqual([])
+  })
+
+  it('sends once how a request ended after a step it continued from succeeded, and keeps the prompt id off the wire', () => {
+    telemetry.setConsentState('granted')
+    telemetry.bindAnonymousId('anon-1', 'anon-1', {})
+    _resetRunsForTest()
+    const promptId = '0b1c2d3e-aaaa-bbbb-cccc-0123456789ab'
+    runAccepted(promptId, 'studio', APP, 1_000, undefined, null, true)
+    noteRunMessage({ type: 'execution_start', data: { prompt_id: promptId, timestamp: 2_000 } })
+    noteRunMessage({ type: 'execution_success', data: { prompt_id: promptId, timestamp: 3_000 } })
+    const end = { where: 'local', outcome: 'failed', prompt_id: promptId }
+
+    expect(trackAppPageEvent('run_finished', end, APP)).toBe(true)
+    expect(trackAppPageEvent('run_finished', end, APP)).toBe(false)
+    expect(trackAppPageEvent('run_finished', end, 'product-ads')).toBe(false)
+
+    expect(appCaptures().map((c) => c.properties)).toEqual([
+      expect.objectContaining({ app_id: APP, where: 'local', outcome: 'failed' })
+    ])
+    expect(JSON.stringify(sdkCaptures)).not.toContain(promptId)
+    _resetRunsForTest()
   })
 })
 

@@ -3,7 +3,7 @@ import * as mainTelemetry from '../lib/telemetry'
 import type { TelemetryContext } from '../lib/telemetry'
 import { pageTestPropertiesOf } from './pageTest'
 import type { PageTestGroup } from './pageTest'
-import { RUN_FINISHED_EVENT } from './localAppEvents'
+import { pageEndedRun, RUN_FINISHED_EVENT } from './localAppEvents'
 import type { RunOutcome } from './localAppEvents'
 
 export const APP_PAGE_EVENT_PREFIX = 'comfy.desktop.apps.'
@@ -72,12 +72,22 @@ function pagePropertiesOf(props: unknown): TelemetryContext {
   return properties
 }
 
+function isRunOutcome(value: unknown): value is RunOutcome {
+  return typeof value === 'string' && RUN_OUTCOMES.has(value)
+}
+
 function cloudRunFinishedOf(props: unknown): TelemetryContext | null {
   if (!isPlainRecord(props) || props['where'] !== 'cloud') return null
   const outcome = props['outcome']
-  return typeof outcome === 'string' && RUN_OUTCOMES.has(outcome)
-    ? { where: 'cloud', outcome }
-    : null
+  return isRunOutcome(outcome) ? { where: 'cloud', outcome } : null
+}
+
+function endLocalRequest(props: Record<string, unknown>, appId: string | null): boolean {
+  if (appId === null || !APP_ID_PATTERN.test(appId)) return false
+  const { outcome, prompt_id: promptId } = props
+  return (
+    isRunOutcome(outcome) && typeof promptId === 'string' && pageEndedRun(promptId, appId, outcome)
+  )
 }
 
 function pageEventPropertiesOf(name: string, props: unknown): TelemetryContext | null {
@@ -142,6 +152,9 @@ export function trackAppPageEvent(
   pageTest: PageTestGroup | null = null
 ): boolean {
   try {
+    if (name === 'run_finished' && isPlainRecord(props) && props['where'] === 'local') {
+      return endLocalRequest(props, appId)
+    }
     const checked = checkAppPageEvent(name, props, appId, pageTest)
     const now = Date.now()
     if (!checked || appId === null || !isUnderPageLimits(appId, checked.event, now)) return false
