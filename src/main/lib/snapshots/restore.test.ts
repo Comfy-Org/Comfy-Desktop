@@ -33,11 +33,15 @@ vi.mock('../../settings', () => ({
 }))
 
 import fs from 'fs'
+import os from 'os'
+import path from 'path'
 import {
   isProtectedPackage,
   buildProtectedConstraints,
   protectedPackageDrift,
-  describePackageRevert
+  describePackageRevert,
+  runNodeInstallScript,
+  runRequiredNodeInstallScript
 } from './restore'
 import type { RestoreRevertOutcome } from './types'
 import { pipFreeze } from '../pip'
@@ -268,5 +272,59 @@ describe('describePackageRevert', () => {
     expect(describePackageRevert(outcome({ restoredFromBackup: true }))).toBe(
       'The package changes this restore made were reverted.'
     )
+  })
+})
+
+describe('install.py runners', () => {
+  let nodeDir: string
+
+  function writeFakePython(exitCode: number): string {
+    const fakePython = path.join(nodeDir, 'fake-python')
+    fs.writeFileSync(fakePython, `#!/bin/sh\nexit ${exitCode}\n`, { mode: 0o755 })
+    return fakePython
+  }
+
+  function setUp(withScript: boolean): void {
+    nodeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'install-py-'))
+    if (withScript) fs.writeFileSync(path.join(nodeDir, 'install.py'), '')
+  }
+
+  afterEach(() => {
+    fs.rmSync(nodeDir, { recursive: true, force: true })
+  })
+
+  it('treats a node without install.py as installed', async () => {
+    setUp(false)
+    await expect(
+      runRequiredNodeInstallScript(nodeDir, path.join(nodeDir, 'missing-python'), () => {})
+    ).resolves.toBeUndefined()
+  })
+
+  it('fails when install.py cannot start, while the restore runner carries on', async () => {
+    setUp(true)
+    const missingPython = path.join(nodeDir, 'missing-python')
+    await expect(runRequiredNodeInstallScript(nodeDir, missingPython, () => {})).rejects.toThrow(
+      'install.py could not start'
+    )
+    await expect(runNodeInstallScript(nodeDir, missingPython, () => {})).resolves.toBeUndefined()
+  })
+
+  it.runIf(process.platform !== 'win32')(
+    'fails when install.py exits non-zero, while the restore runner carries on',
+    async () => {
+      setUp(true)
+      const failingPython = writeFakePython(3)
+      await expect(runRequiredNodeInstallScript(nodeDir, failingPython, () => {})).rejects.toThrow(
+        'install.py failed (exit 3)'
+      )
+      await expect(runNodeInstallScript(nodeDir, failingPython, () => {})).resolves.toBeUndefined()
+    }
+  )
+
+  it.runIf(process.platform !== 'win32')('succeeds when install.py exits 0', async () => {
+    setUp(true)
+    await expect(
+      runRequiredNodeInstallScript(nodeDir, writeFakePython(0), () => {})
+    ).resolves.toBeUndefined()
   })
 })
