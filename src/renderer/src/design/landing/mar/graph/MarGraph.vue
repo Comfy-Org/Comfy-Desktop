@@ -1242,11 +1242,14 @@ function onIssueDownload(act: 'pause' | 'resume' | 'cancel' | 'retry'): void {
   else retryDownload(id)
 }
 startFromScratch()
-// Homepage Agent (DES-1328): opened from the Home chat, the Agent panel is open on it.
+/** Homepage Agent (DES-1328): opened from the Home chat, the Agent panel is open on it. */
 const fromHome = computed(() => milestoneCan.value.homeAgent && homeAgent.handoff)
 /** Homepage Agent · M2/M3: this tab's workflow belongs to a workflow chat;
- *  its panel opens on that chat (the same thread as on Desktop). */
-const subChat = computed(() => (milestoneCan.value.homeAgent ? subOfWorkflow(workflow) : undefined))
+ *  its panel opens on that chat (the same thread as on Desktop). Only in a
+ *  ComfyUI tab: M3's canvas pane already sits beside that chat. */
+const subChat = computed(() =>
+  milestoneCan.value.homeAgent && proto.activeTab !== 'home' ? subOfWorkflow(workflow) : undefined
+)
 if (subChat.value) comfyAgent.tab = proto.activeTab
 const agent = ref(fromHome.value)
 // Homepage Agent: the panel's open state is shared with the title bar's

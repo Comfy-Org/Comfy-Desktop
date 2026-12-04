@@ -1,6 +1,6 @@
 import { computed, reactive } from 'vue'
 import { createNode, type Link } from '../graph/canvasData'
-import { activeInstance, go, hostActions, instances, proto, toast } from '../../useProto'
+import { activeInstance, closeTab, go, hostActions, instances, proto, toast } from '../../useProto'
 import { thumb } from '../../mock'
 
 /**
@@ -287,8 +287,16 @@ function launch(script: Script): void {
   }
 }
 
+/** A new run is a new chat: the last run's workflow tabs close, so the
+ *  title bar doesn't keep its workflow's name. */
+function closeRunTabs(): void {
+  const made = new Set(subagents.subs.map((s) => s.workflow))
+  proto.tabs.filter((t) => made.has(t.workflow)).forEach((t) => closeTab(t.id))
+}
+
 /** Starts a scenario on the Agent page, its lead selected. */
 export function startSubScenario(id: SubScenario): void {
+  closeRunTabs()
   clearTimers()
   scripts.clear()
   subagents.scenario = id
@@ -477,7 +485,25 @@ export function subCanvas(workflow: string): ReturnType<typeof productShot> | un
   if (workflow === 'Product shot') return productShot()
   if (workflow === 'Product video') return productVideo()
   if (workflow === 'Portrait fix') return portraitFix()
-  return undefined
+  const sub = subagents.subs.find((s) => s.workflow === workflow)
+  return sub ? promptGraph(sub) : undefined
+}
+
+/** Any other workflow chat's graph: its prompt into a generate node, so the
+ *  canvas matches what was asked (video asks get a video node). */
+function promptGraph(sub: SubAgent): ReturnType<typeof productShot> {
+  const prompt = createNode('prompt', 40, 60, 'pg-prompt')
+  prompt.text = sub.brief
+  const video = /\b(video|clip|animat\w*)\b/i.test(sub.brief)
+  const gen = createNode(video ? 'generateVideo' : 'generate', 420, 60, 'pg-gen')
+  gen.title = sub.workflow
+  if (!video) gen.chip = '4:5 · 1K'
+  const out = createNode('output', 800, 60, 'pg-out')
+  return {
+    nodes: [prompt, gen, out],
+    links: [link('pg-prompt', 'pg-gen'), link('pg-gen', 'pg-out')],
+    groups: []
+  }
 }
 
 function productShot(): { nodes: ReturnType<typeof createNode>[]; links: Link[]; groups: [] } {
