@@ -298,6 +298,7 @@ interface SetupTelemetryOptions {
 }
 
 type PostHogEnvName =
+  | 'E2E'
   | 'POSTHOG_API_KEY'
   | 'POSTHOG_HOST'
   | 'POSTHOG_ENABLED'
@@ -308,6 +309,7 @@ type PostHogEnvName =
   | 'POSTHOG_EXCEPTIONS'
 
 const postHogEnvNames: PostHogEnvName[] = [
+  'E2E',
   'POSTHOG_API_KEY',
   'POSTHOG_HOST',
   'POSTHOG_ENABLED',
@@ -733,6 +735,22 @@ describe('telemetry PostHog client options', () => {
       apiKey: 'scoped-key',
       options: { host: 'https://scoped-posthog.example' }
     })
+  })
+
+  it.each([
+    ['emits in E2E with a loopback host', '1', 'http://127.0.0.1:4321', 1],
+    ['suppresses E2E events with the default host', '1', undefined, 0],
+    ['suppresses loopback events outside E2E', undefined, 'http://127.0.0.1:4321', 0]
+  ])('%s in an unpackaged build', (_title, e2e, host, expectedCount) => {
+    setupTelemetry({
+      isPackaged: false,
+      env: { E2E: e2e, COMFY_DESKTOP_POSTHOG_HOST: host }
+    })
+
+    const event = 'comfy.desktop.sidebar.page_opened'
+    telemetry.capture(event, { from_page: 'home', page: 'apps' })
+
+    expect(captured.filter((call) => call.event === event)).toHaveLength(expectedCount)
   })
 
   it('honors the product-scoped disable switch during unpackaged development', () => {
