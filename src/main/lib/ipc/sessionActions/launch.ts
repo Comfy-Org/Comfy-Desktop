@@ -191,6 +191,13 @@ import {
 } from '../../startupArgFolders'
 import type { ComfyArgsSchema } from '../../comfy-args'
 
+function withCloudDeployment(url: string | undefined, deploymentId: unknown): string | undefined {
+  if (!url || typeof deploymentId !== 'string' || !deploymentId) return url
+  const withDeployment = new URL(url)
+  withDeployment.searchParams.set('deployment', deploymentId)
+  return withDeployment.href
+}
+
 export function desktopFeatureFlags(inst: InstallationRecord): Record<string, string> {
   const flags: Record<string, string> = {
     show_signin_button: 'true',
@@ -1598,7 +1605,7 @@ async function runLaunch(
     if (_onLaunch) {
       _onLaunch({
         port: launchCmd.port!,
-        url: launchCmd.url,
+        url: withCloudDeployment(launchCmd.url, actionData?.cloudDeploymentId),
         process: null,
         installation: inst,
         mode

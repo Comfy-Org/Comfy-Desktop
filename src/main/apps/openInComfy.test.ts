@@ -26,7 +26,12 @@ const mocks = vi.hoisted(() => ({
   onLaunch: vi.fn(),
   setActivePanel: vi.fn(),
   syncCloudWindowWorkspace: vi.fn(),
-  maximizeIfPendingReveal: vi.fn()
+  maximizeIfPendingReveal: vi.fn(),
+  navigatorOpen: vi.fn(async (_url: string) => 'loaded')
+}))
+
+vi.mock('../host/buildNavigator', () => ({
+  navigatorFor: () => ({ open: mocks.navigatorOpen })
 }))
 
 vi.mock('../lib/cloudWorkspace', () => ({
@@ -78,6 +83,7 @@ import {
   localBuildsForEach,
   NO_WORKFLOW_GRACE_MS,
   openCatalogInComfy,
+  openCloudDeployment,
   openEmbeddedWorkflow,
   openInComfy,
   refreshModelListsIn,
@@ -928,5 +934,45 @@ describe('opening the workflow saved in a file', () => {
         'x'
       )
     ).toEqual({ opened: false, error: 'apps.local.openUnknownBuild' })
+  })
+})
+
+describe('opening a Cloud deployment in the Comfy Cloud window', () => {
+  it('starts Comfy Cloud straight at the deployment, then keeps plain Cloud as its address', async () => {
+    mocks.records.push(CLOUD)
+    mocks.launchQuietly.mockImplementation(async (inst: { id: string }) => {
+      runCloud(inst.id)
+      windowFor(inst.id, `${CLOUD_URL}?workspace=ws-1&deployment=d1`)
+      return { ok: true }
+    })
+
+    expect(await openCloudDeployment('ws-1', 'd1')).toBe(true)
+
+    expect(mocks.launchQuietly).toHaveBeenCalledWith(CLOUD, {
+      pickerWorkspaceId: 'ws-1',
+      cloudDeploymentId: 'd1'
+    })
+    expect(mocks.navigatorOpen).not.toHaveBeenCalled()
+    expect((mocks.windows.get(CLOUD.id) as FakeWindow).comfyUrl).toBe(CLOUD_URL)
+    expect((mocks.windows.get(CLOUD.id) as FakeWindow).shown).toBe(true)
+  })
+
+  it('moves an open Comfy Cloud window to the deployment in one load', async () => {
+    mocks.records.push(CLOUD)
+    runCloud(CLOUD.id)
+    windowFor(CLOUD.id, CLOUD_URL)
+
+    expect(await openCloudDeployment('ws-2', 'd1')).toBe(true)
+
+    expect(mocks.launchQuietly).not.toHaveBeenCalled()
+    expect(mocks.syncCloudWindowWorkspace).not.toHaveBeenCalled()
+    expect(mocks.navigatorOpen).toHaveBeenCalledExactlyOnceWith(
+      `${CLOUD_URL}?workspace=ws-2&deployment=d1`
+    )
+  })
+
+  it('says no when there is no Comfy Cloud to open it in', async () => {
+    expect(await openCloudDeployment('ws-1', 'd1')).toBe(false)
+    expect(mocks.launchQuietly).not.toHaveBeenCalled()
   })
 })

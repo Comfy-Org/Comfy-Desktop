@@ -424,19 +424,39 @@ function deploymentPageUrl(comfyUrl: string, workspaceId: string, deploymentId: 
   return url.href
 }
 
+async function cloudInstallation(): Promise<InstallationRecord | undefined> {
+  return (await installations.list()).find(isUsableCloud)
+}
+
+async function launchCloudAt(
+  inst: InstallationRecord,
+  workspaceId: string,
+  deploymentId: string
+): Promise<boolean> {
+  if (_hasActiveLaunch(inst.id)) await otherLaunchSettled(inst.id)
+  if (_runningSessions.has(inst.id)) return false
+  await launchQuietly(inst, { pickerWorkspaceId: workspaceId, cloudDeploymentId: deploymentId })
+  return _runningSessions.has(inst.id)
+}
+
 export async function openCloudDeployment(
   workspaceId: string,
   deploymentId: string
 ): Promise<boolean> {
   try {
-    const target = await cloudTarget()
-    if ('error' in target) return false
-    const entry = await windowFor(target.id)
-    if (!entry) return false
-    if (!(await syncCloudWindowWorkspace(entry, { pickerWorkspaceId: workspaceId }))) return false
-    if (!isTrustedCloudUrl(entry.comfyUrl)) return false
+    const inst = await cloudInstallation()
+    if (!inst) return false
+    const openedAtDeployment = await launchCloudAt(inst, workspaceId, deploymentId)
+    const session = _runningSessions.get(inst.id)
+    if (!session) return false
+    const entry = await windowFor(inst.id)
+    const launchUrl = session.url
+    if (!entry || !launchUrl || !isTrustedCloudUrl(launchUrl)) return false
+    if (openedAtDeployment) entry.comfyUrl = launchUrl
     bringForward(entry)
-    await navigatorFor(entry).open(deploymentPageUrl(entry.comfyUrl, workspaceId, deploymentId))
+    if (!openedAtDeployment) {
+      await navigatorFor(entry).open(deploymentPageUrl(launchUrl, workspaceId, deploymentId))
+    }
     return true
   } catch {
     return false
