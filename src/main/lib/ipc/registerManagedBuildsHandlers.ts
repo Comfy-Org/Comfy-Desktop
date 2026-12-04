@@ -3,6 +3,7 @@ import type { IpcMainInvokeEvent } from 'electron'
 
 import { isPanelSender } from '../../host/registry'
 import { openExternalUrl } from '../openExternal'
+import { openCloudDeployment } from '../../apps/openInComfy'
 import { isManagedBuildsEnabled } from '../managedBuildsFlag'
 import { CLOUD_WEB_BASE_URL, PLATFORM_WEB_BASE_URL } from '../../devplatform/config'
 import { getBuilderClient, getCloudSession, getDeployClient } from '../../devplatform/session'
@@ -136,6 +137,7 @@ export function registerManagedBuildsHandlers(): void {
       if (!(await isManagedBuildsEnabled())) return
       const workspaceId = signedInWorkspaceId()
       if (!workspaceId) return
+      if (await openCloudDeployment(workspaceId, deploymentId)) return
       await openExternalUrl(productLink(cloudBuildUrl(workspaceId, deploymentId), LINK_CAMPAIGN))
     }
   )

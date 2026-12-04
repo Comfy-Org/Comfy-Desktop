@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   enabled: true,
   signedIn: true,
   openExternalUrl: vi.fn(async (_url: string) => {}),
+  openCloudDeployment: vi.fn(async (_workspaceId: string, _deploymentId: string) => false),
   startDeployment: vi.fn(async (_id: string) => {}),
   stopDeployment: vi.fn(async (_id: string) => {}),
   deleteDeployment: vi.fn(async (_id: string) => {}),
@@ -22,6 +23,7 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../../host/registry', () => ({ isPanelSender: () => mocks.isPanel }))
 vi.mock('../openExternal', () => ({ openExternalUrl: mocks.openExternalUrl }))
+vi.mock('../../apps/openInComfy', () => ({ openCloudDeployment: mocks.openCloudDeployment }))
 vi.mock('../managedBuildsFlag', () => ({ isManagedBuildsEnabled: () => mocks.enabled }))
 vi.mock('../../devplatform/config', () => ({
   CLOUD_WEB_BASE_URL: 'https://cloud.comfy.org',
@@ -142,6 +144,15 @@ describe('registerManagedBuildsHandlers', () => {
     await expect(call(MANAGED_BUILDS_CHANNELS.cloudBuildLink, 'd1')).resolves.toBe(
       'https://cloud.comfy.org/?workspace=ws-1&deployment=d1'
     )
+  })
+
+  it('opens a Cloud build in the Cloud window when it can, not the browser', async () => {
+    mocks.openCloudDeployment.mockResolvedValueOnce(true)
+
+    await call(MANAGED_BUILDS_CHANNELS.openCloudBuild, 'd1')
+
+    expect(mocks.openCloudDeployment).toHaveBeenCalledWith('ws-1', 'd1')
+    expect(mocks.openExternalUrl).not.toHaveBeenCalled()
   })
 
   it('answers only the top-frame panel and only while the flag is on', async () => {

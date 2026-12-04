@@ -6,6 +6,8 @@ import type {
 } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import { isInstallationInWorkspace } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { syncCloudWindowWorkspace } from '../lib/cloudWorkspace'
+import { navigatorFor } from '../host/buildNavigator'
+import { isTrustedCloudUrl } from '../lib/trustedCloudUrl'
 import { setActivePanel } from '../host/panelView'
 import { getEntryByInstallationId, maximizeIfPendingReveal } from '../host/registry'
 import type { ComfyWindowEntry } from '../host/registry'
@@ -412,6 +414,32 @@ export async function openCatalogInComfy(
     return await openScriptIn(target, catalogScript(request), { scope, where: request.where })
   } catch {
     return { opened: false, error: i18n.t('workflowLaunch.openFailed') }
+  }
+}
+
+function deploymentPageUrl(comfyUrl: string, workspaceId: string, deploymentId: string): string {
+  const url = new URL(comfyUrl)
+  url.searchParams.set('workspace', workspaceId)
+  url.searchParams.set('deployment', deploymentId)
+  return url.href
+}
+
+export async function openCloudDeployment(
+  workspaceId: string,
+  deploymentId: string
+): Promise<boolean> {
+  try {
+    const target = await cloudTarget()
+    if ('error' in target) return false
+    const entry = await windowFor(target.id)
+    if (!entry) return false
+    if (!(await syncCloudWindowWorkspace(entry, { pickerWorkspaceId: workspaceId }))) return false
+    if (!isTrustedCloudUrl(entry.comfyUrl)) return false
+    bringForward(entry)
+    await navigatorFor(entry).open(deploymentPageUrl(entry.comfyUrl, workspaceId, deploymentId))
+    return true
+  } catch {
+    return false
   }
 }
 
