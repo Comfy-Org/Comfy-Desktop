@@ -1,12 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { ArrowUp, Check, ChevronLeft, ChevronRight, Plus, Upload, X } from 'lucide-vue-next'
-import { AgentChat } from '../../icons/agentChat'
+import { computed, nextTick, ref, watch } from 'vue'
+import { ChevronLeft, ChevronRight, Plus } from 'lucide-vue-next'
 import WorkflowCover from '../../brand/WorkflowCover.vue'
 import type { ProjectWorkflow } from '../../../gallery'
 import { recentWorkflows } from '../ownRecents'
-import { activeInstance } from '../../../useProto'
-import { mock, MOCK } from '../../assets/mock'
+import { MOCK } from '../../assets/mock'
 import { thumb } from '../../../mock'
 import { NODE_TYPES, type NodeKind } from '../../graph/canvasData'
 import { NODE_ICONS } from '../../graph/nodeIcons'
@@ -18,10 +16,9 @@ import {
   startWithAgentAsk,
   startWithNode
 } from '../createScreen'
-import { readiness, searchStarters, SHELVES, type Starter } from '../createStarters'
-import { graphFor, reducedMotion, useEscapeCloses } from './lookKitB'
-import { agentStart, answer, quickPicks, type AgentAnswer } from './v07Agent'
-import { agentOpens } from '../agentOpens'
+import { searchStarters, SHELVES, type Starter } from '../createStarters'
+import { useEscapeCloses } from './lookKitB'
+import { agentStart, quickPicks, type AgentAnswer } from './v07Agent'
 import CreateComposer from './CreateComposer.vue'
 import ResultsB from './ResultsB.vue'
 import { composerPos } from '../composerPos'
@@ -33,10 +30,6 @@ type Item =
   | { id: string; type: 'workflow'; workflow: ProjectWorkflow }
   | { id: string; type: 'node'; node: NodeKind }
 
-const STAGE_W = 1000
-const STAGE_H = 440
-const COL_X = [30, 360, 680]
-const NODE_W = [230, 230, 300]
 const BLANK: Item = { id: 'blank', type: 'blank' }
 const YOURS = 'yours'
 
@@ -96,10 +89,8 @@ const items = computed<Item[]>(() => {
     const found = searchStarters(q.value, 8).length
       ? searchStarters(q.value, 8)
       : quickPicks(q.value, 6)
-    const rec = last.value?.rec
-    const list = rec && !found.some((s) => s.id === rec.id) ? [rec, ...found] : found
     const seen = new Set<string>()
-    const unique = list.filter((s) => (seen.has(s.poster) ? false : (seen.add(s.poster), true)))
+    const unique = found.filter((s) => (seen.has(s.poster) ? false : (seen.add(s.poster), true)))
     return [
       BLANK,
       ...workflows.value
@@ -140,191 +131,9 @@ const lastOutput = (w: ProjectWorkflow): string | undefined =>
   MOCK[w.name] ?? (w.thumbId ? thumb(w.thumbId) : undefined)
 
 const navigated = ref(false)
-const BUILD_STEP_MS = 700
-const TYPE_STEP_MS = 24
-let timer: ReturnType<typeof setTimeout> | undefined
-let typer: ReturnType<typeof setInterval> | undefined
-
-interface Exchange {
-  id: number
-  prompt: string
-  reply: string
-  typed: number
-  rec: Starter | null
-  choice: string | null
-}
-
-const panel = ref(false)
-const talk = ref<Exchange[]>([])
-const last = computed(() => talk.value.at(-1))
-const followUp = ref('')
-const panelField = ref<HTMLInputElement>()
-const scroller = ref<HTMLElement>()
-const build = ref<{ starter: Starter; shown: number; total: number; prompt: string } | null>(null)
-const built = computed(() => !!build.value && build.value.shown >= build.value.total)
-const agentGraph = computed(() => !!build.value && hover.value < 0)
-const recId = computed(() => last.value?.rec?.id)
-const heroAway = computed(() => agentGraph.value && panel.value)
-const heroTop = computed(() => !heroAway.value && !!current.value)
-const bandGone = computed(
-  () => center.value && createInput.id === 'agent' && (panel.value || !!build.value)
-)
-
-function discard(): void {
-  stopBuild()
-  talk.value = []
-  composer.value?.focus()
-}
-
-const current = computed<Item | undefined>(() =>
-  build.value ? tpl(build.value.starter) : undefined
-)
-
-function stopBuild(): void {
-  clearTimeout(timer)
-  build.value = null
-}
-
-function scrollDown(): void {
-  scroller.value?.scrollTo({ top: scroller.value.scrollHeight, behavior: 'smooth' })
-}
-
-function step(): void {
-  const b = build.value
-  if (!b || b.shown >= b.total) return
-  timer = setTimeout(() => {
-    if (!build.value) return
-    build.value.shown += 1
-    step()
-    nextTick(scrollDown)
-  }, BUILD_STEP_MS)
-}
-
-function startBuild(starter: Starter, prompt: string): void {
-  stopBuild()
-  const total = graphFor(starter).nodes.length
-  build.value = { starter, total, prompt, shown: reducedMotion() ? total : 1 }
-  step()
-}
-
-function replyFor(a: AgentAnswer, prev: Starter | null): { text: string; rec: Starter | null } {
-  const rec = a.picks[0] ?? prev
-  if (!rec)
-    return {
-      text: `I couldn’t match “${a.prompt}” to a template yet. You can start blank and add nodes yourself.`,
-      rec: null
-    }
-  const lead = a.understood ? `${a.understood}.` : 'Got it.'
-  return {
-    text: `${lead} I’d start from ${rec.model} ${rec.makes}, and I’m setting it up on the canvas now.`,
-    rec
-  }
-}
-
-function stream(): void {
-  clearInterval(typer)
-  typer = setInterval(() => {
-    const e = last.value
-    if (!e || e.typed >= e.reply.length) {
-      clearInterval(typer)
-      return
-    }
-    e.typed = Math.min(e.reply.length, e.typed + 3)
-  }, TYPE_STEP_MS)
-}
 
 function onAsk(a: AgentAnswer): void {
-  if (agentOpens.id === 'comfy') {
-    startWithAgentAsk(agentStart(a.prompt))
-    return
-  }
-  const { text, rec } = replyFor(a, last.value?.rec ?? null)
-  talk.value.push({
-    id: talk.value.length,
-    prompt: a.prompt,
-    reply: text,
-    typed: reducedMotion() ? text.length : 0,
-    rec,
-    choice: null
-  })
-  panel.value = true
-  hover.value = -1
-  pinned.value = -1
-  stream()
-  if (rec) startBuild(rec, a.prompt)
-  nextTick(scrollDown)
-}
-
-function refine(): void {
-  const text = followUp.value.trim()
-  if (!text) return
-  followUp.value = ''
-  onAsk(answer(text))
-}
-
-function changeSomething(): void {
-  panelField.value?.focus()
-}
-
-function closePanel(): void {
-  clearInterval(typer)
-  panel.value = false
-  composer.value?.focus()
-}
-
-onBeforeUnmount(() => {
-  clearTimeout(timer)
-  clearInterval(typer)
-})
-
-const STEP_LABEL: Partial<Record<NodeKind, string>> = {
-  image: 'Adding your photo input',
-  prompt: 'Adding the prompt',
-  output: 'Wiring to Output'
-}
-const steps = computed(() =>
-  build.value
-    ? graphFor(build.value.starter).nodes.map((n) => STEP_LABEL[n.kind] ?? `Adding ${n.title}`)
-    : []
-)
-
-const PLAIN = ['photo', 'image', 'picture', 'pic']
-const subject = computed(() => {
-  const word = /\bmy ([a-z]+)/i.exec(build.value?.prompt ?? '')?.[1]?.toLowerCase()
-  return word && !PLAIN.includes(word) ? word : null
-})
-const dropLabel = computed(() =>
-  subject.value ? `Drop your ${subject.value} photo` : 'Drop your photo'
-)
-const promptFill = computed(() => {
-  const b = build.value
-  if (!b) return ''
-  if (b.starter.media === 'video')
-    return subject.value
-      ? `Your ${subject.value}, gentle camera push-in`
-      : 'Gentle camera push-in, soft natural light'
-  return b.prompt.charAt(0).toUpperCase() + b.prompt.slice(1)
-})
-const outLabel = computed(() =>
-  build.value?.starter.media === 'video' ? 'Your video appears here' : 'Your image appears here'
-)
-
-function questionOf(e: Exchange): { label: string; options: string[] } {
-  return e.rec?.media === 'video'
-    ? { label: 'Length', options: ['5 s', '10 s'] }
-    : { label: 'Runs on', options: [activeInstance.value.name, 'Comfy Cloud'] }
-}
-const choiceOf = (e: Exchange): string => e.choice ?? questionOf(e).options[0]!
-
-function resultLine(e: Exchange): string {
-  const rec = e.rec!
-  const choice = choiceOf(e)
-  const cost =
-    choice === 'Comfy Cloud'
-      ? 'Runs on Comfy Cloud, nothing to download'
-      : readiness(rec.template).label
-  const length = choice === '10 s' ? ' · 10 s clip' : ''
-  return `${rec.makes} · ${build.value?.total ?? 0} nodes · ${cost}${length}`
+  startWithAgentAsk(agentStart(a.prompt))
 }
 
 function nameOf(item: Item): string {
@@ -345,104 +154,6 @@ function pick(item: Item): void {
   else startBlank()
 }
 
-interface Placed {
-  key: string
-  kind: NodeKind
-  title: string
-  left: number
-  top: number
-  w: number
-  h: number
-  col: number
-}
-
-const heightOf = (kind: NodeKind, col: number): number =>
-  col === 2 ? 250 : kind === 'image' ? 150 : kind === 'prompt' ? 104 : 120
-
-const graph = computed(() => {
-  const item = current.value
-  if (!item || item.type === 'blank') return { nodes: [] as Placed[], wires: [] as string[] }
-  if (item.type === 'node') {
-    const h = heightOf(item.node, 1)
-    return {
-      nodes: [
-        {
-          key: item.node,
-          kind: item.node,
-          title: NODE_TYPES[item.node].title,
-          left: COL_X[1]!,
-          top: STAGE_H / 2 - h / 2,
-          w: NODE_W[1]!,
-          h,
-          col: 1
-        }
-      ],
-      wires: []
-    }
-  }
-  const starter =
-    item.type === 'template'
-      ? item.starter
-      : ({ makes: item.workflow.name, model: 'Your workflow', media: 'image' } as Starter)
-  const g = graphFor(starter)
-  const nodes: Placed[] = g.nodes.map((n, i) => {
-    const col = n.x < 300 ? 0 : n.x < 600 ? 1 : 2
-    const h = heightOf(n.kind, col)
-    return {
-      key: `${i}-${n.kind}`,
-      kind: n.kind,
-      title: n.title,
-      left: COL_X[col]!,
-      top: n.y + 20 - h / 2,
-      w: NODE_W[col]!,
-      h,
-      col
-    }
-  })
-  const shown = agentGraph.value ? build.value!.shown : nodes.length
-  const wires = g.wires
-    .filter(([a, b]) => a < shown && b < shown)
-    .map(([a, b]) => {
-      const s = nodes[a]!
-      const t = nodes[b]!
-      const x1 = s.left + s.w
-      const y1 = s.top + s.h / 2
-      const x2 = t.left
-      const y2 = t.top + t.h / 2
-      const mid = (x1 + x2) / 2
-      return `M${x1} ${y1} C${mid} ${y1} ${mid} ${y2} ${x2} ${y2}`
-    })
-  return { nodes: nodes.slice(0, shown), wires }
-})
-
-const pct = (n: number, of: number): string => `${(n / of) * 100}%`
-const box = (n: Placed) => ({
-  left: pct(n.left, STAGE_W),
-  top: pct(n.top, STAGE_H),
-  width: pct(n.w, STAGE_W),
-  height: pct(n.h, STAGE_H)
-})
-
-const outputOf = computed(() => {
-  const item = current.value
-  if (item?.type === 'template') return { src: item.starter.poster, clip: item.starter.clip }
-  if (item?.type === 'workflow') {
-    const src = lastOutput(item.workflow)
-    return src ? { src, clip: undefined } : undefined
-  }
-  return undefined
-})
-
-const PROMPTS: Record<string, string> = {
-  image: 'A ceramic vase on wet marble, morning light, 85mm',
-  video: 'Slow push in, wings unfold, soft wind',
-  audio: 'Warm lo-fi piano loop, vinyl crackle'
-}
-const promptOf = computed(() => {
-  const item = current.value
-  return item?.type === 'template' ? (PROMPTS[item.starter.media] ?? PROMPTS.image) : PROMPTS.image
-})
-
 function key(e: KeyboardEvent): void {
   if (center.value && createInput.id === 'search' && query.value.trim() && e.key !== 'Escape') {
     results.value?.key(e)
@@ -451,9 +162,7 @@ function key(e: KeyboardEvent): void {
   const last = items.value.length - 1
   const sideways = !query.value && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')
   if (e.key === 'Escape') {
-    if (panel.value) closePanel()
-    else if (center.value && build.value) discard()
-    else if (query.value) query.value = ''
+    if (query.value) query.value = ''
     else closeCreate()
   } else if (e.key === 'Enter') {
     const item = items.value[hover.value]
@@ -486,78 +195,14 @@ useEscapeCloses(() => composer.value?.field)
     <div class="v07-canvas" aria-hidden="true" />
 
     <div class="v07-main">
-      <div class="v07-stage-wrap" :class="agentGraph && 'is-agent'">
-        <div class="v07-stage">
-          <svg
-            :key="`w-${current?.id}`"
-            class="v07-wires"
-            :viewBox="`0 0 ${STAGE_W} ${STAGE_H}`"
-            preserveAspectRatio="none"
-            aria-hidden="true"
-          >
-            <path v-for="d in graph.wires" :key="d" :d class="v07-wire" />
-            <path v-for="d in graph.wires" :key="`p${d}`" :d class="v07-pulse" pathLength="100" />
-          </svg>
-          <div
-            v-for="(n, i) in graph.nodes"
-            :key="`${current?.id}-${n.key}`"
-            class="v07-node"
-            :class="[`is-col${n.col}`, `is-${n.kind}`]"
-            :style="[box(n), { '--i': i }]"
-          >
-            <p class="v07-node-head">
-              <component :is="NODE_ICONS[n.kind]" :size="12" />
-              <span class="truncate">{{ n.title }}</span>
-            </p>
-            <div v-if="n.col === 2" class="v07-out" :class="agentGraph && 'is-empty'">
-              <p v-if="agentGraph" class="v07-out-empty">{{ outLabel }}</p>
-              <template v-else-if="outputOf">
-                <img :src="outputOf.src" alt="" />
-                <video
-                  v-if="outputOf.clip"
-                  :key="outputOf.clip"
-                  :src="outputOf.clip"
-                  muted
-                  loop
-                  playsinline
-                  autoplay
-                  class="motion-reduce:hidden"
-                />
-              </template>
-              <WorkflowCover
-                v-else-if="current?.type === 'workflow'"
-                :name="current.workflow.name"
-              />
-            </div>
-            <div v-else-if="n.kind === 'image' && agentGraph" class="v07-drop">
-              <Upload :size="16" />
-              <span>{{ dropLabel }}</span>
-            </div>
-            <img
-              v-else-if="n.kind === 'image'"
-              :src="mock('asset-actor-ref')"
-              alt=""
-              class="v07-in-pic"
-            />
-            <p v-else-if="n.kind === 'prompt'" class="v07-prompt">
-              {{ agentGraph ? promptFill : promptOf }}
-            </p>
-            <div v-else class="v07-widgets">
-              <span><i>steps</i><b>20</b></span>
-              <span><i>cfg</i><b>4.0</b></span>
-              <span><i>seed</i><b>randomize</b></span>
-            </div>
-          </div>
-          <p v-if="current?.type === 'blank'" class="v07-empty">
-            An empty canvas on {{ activeInstance.name }}. Double-click to add your first node.
-          </p>
-        </div>
+      <div class="v07-stage-wrap">
+        <div class="v07-stage" />
 
-        <p v-if="!current && !center" class="v07-empty is-hint">
+        <p v-if="!center" class="v07-empty is-hint">
           Pick a starting point below, or describe what you want to make
         </p>
-        <div v-if="center" class="v07-hero" :class="[heroAway && 'is-away', heroTop && 'is-top']">
-          <h1 v-if="!heroTop" class="v07-hero-title">What do you want to make?</h1>
+        <div v-if="center" class="v07-hero">
+          <h1 class="v07-hero-title">What do you want to make?</h1>
           <CreateComposer
             ref="composer"
             v-model="query"
@@ -577,16 +222,13 @@ useEscapeCloses(() => composer.value?.field)
           <div v-if="createInput.id === 'search' && query.trim()" class="v07-hero-drop">
             <ResultsB ref="results" :query />
           </div>
-          <button v-else-if="!heroTop" type="button" class="v07-hero-blank" @click="startBlank">
+          <button v-else type="button" class="v07-hero-blank" @click="startBlank">
             <Plus :size="14" />Start with a blank canvas
-          </button>
-          <button v-else-if="build && !panel" type="button" class="v07-hero-blank" @click="discard">
-            <X :size="14" />Clear the canvas and start over
           </button>
         </div>
       </div>
 
-      <div class="v07-dock-wrap" :class="bandGone && 'is-gone'" :aria-hidden="bandGone">
+      <div class="v07-dock-wrap">
         <div class="v07-band">
           <div class="v07-bar">
             <CreateComposer
@@ -650,7 +292,6 @@ useEscapeCloses(() => composer.value?.field)
                 :class="[
                   slot.index === hover && 'is-at',
                   slot.index === pinned && 'is-on',
-                  slot.item.type === 'template' && slot.item.starter.id === recId && 'is-rec',
                   `is-${slot.item.type}`
                 ]"
                 :aria-pressed="slot.index === pinned"
@@ -694,117 +335,10 @@ useEscapeCloses(() => composer.value?.field)
         </div>
       </div>
     </div>
-
-    <Transition name="v07-dock">
-      <aside v-if="panel" class="v07-agent" aria-label="Agent">
-        <header class="v07-agent-head">
-          <AgentChat :size="15" />
-          <span>Agent</span>
-          <button type="button" class="v07-icon-btn" aria-label="Close agent" @click="closePanel">
-            <X :size="14" />
-          </button>
-        </header>
-        <div ref="scroller" class="v07-agent-log" aria-live="polite">
-          <template v-for="(e, i) in talk" :key="e.id">
-            <p class="v07-msg-user">{{ e.prompt }}</p>
-            <div class="v07-msg">
-              <span class="v07-msg-avatar"><AgentChat :size="13" /></span>
-              <div class="v07-msg-body">
-                <p>{{ e.reply.slice(0, e.typed) }}</p>
-                <template v-if="i === talk.length - 1 && build && e.rec">
-                  <ol class="v07-steps">
-                    <li
-                      v-for="(label, k) in steps"
-                      :key="label"
-                      :class="k < build.shown ? 'is-done' : k === build.shown ? 'is-active' : ''"
-                    >
-                      <Check v-if="k < build.shown" :size="12" />
-                      <i v-else class="v07-step-dot" />
-                      {{ label }}
-                    </li>
-                  </ol>
-                  <div v-if="built" class="v07-result">
-                    <p class="v07-result-line">{{ resultLine(e) }}</p>
-                    <div class="v07-acts">
-                      <button
-                        type="button"
-                        class="v07-act is-primary"
-                        @click="openTemplate(e.rec.template)"
-                      >
-                        Use this workflow
-                      </button>
-                      <button type="button" class="v07-act" @click="changeSomething">
-                        Change something
-                      </button>
-                    </div>
-                    <div class="v07-choice">
-                      <span>{{ questionOf(e).label }}</span>
-                      <button
-                        v-for="o in questionOf(e).options"
-                        :key="o"
-                        type="button"
-                        :class="choiceOf(e) === o && 'is-on'"
-                        :aria-pressed="choiceOf(e) === o"
-                        @click="e.choice = o"
-                      >
-                        {{ o }}
-                      </button>
-                    </div>
-                  </div>
-                </template>
-                <button
-                  v-else-if="!e.rec && e.typed >= e.reply.length"
-                  type="button"
-                  class="v07-act"
-                  @click="startBlank"
-                >
-                  Start blank
-                </button>
-              </div>
-            </div>
-          </template>
-        </div>
-        <form class="v07-agent-foot" @submit.prevent="refine">
-          <input
-            ref="panelField"
-            v-model="followUp"
-            type="text"
-            placeholder="Ask for a change…"
-            aria-label="Ask the agent for a change"
-          />
-          <button
-            type="submit"
-            class="v07-agent-send"
-            aria-label="Send"
-            :disabled="!followUp.trim()"
-          >
-            <ArrowUp :size="14" />
-          </button>
-        </form>
-      </aside>
-    </Transition>
   </section>
 </template>
 
 <style>
-:root .proto-ui.proto-ui.proto-ui .v07-agent > * {
-  min-width: 352px;
-}
-:root .proto-ui.proto-ui.proto-ui .v07-dock-enter-active,
-:root .proto-ui.proto-ui.proto-ui .v07-dock-leave-active {
-  overflow: hidden;
-  transition: width 280ms var(--ease-out-expo);
-}
-:root .proto-ui.proto-ui.proto-ui .v07-dock-enter-from,
-:root .proto-ui.proto-ui.proto-ui .v07-dock-leave-to {
-  width: 0;
-}
-@media (prefers-reduced-motion: reduce) {
-  :root .proto-ui.proto-ui.proto-ui .v07-dock-enter-active,
-  :root .proto-ui.proto-ui.proto-ui .v07-dock-leave-active {
-    transition: none;
-  }
-}
 :root .proto-ui.proto-ui.proto-ui .v07 {
   isolation: isolate;
   overflow: hidden;
@@ -835,9 +369,6 @@ useEscapeCloses(() => composer.value?.field)
   background: var(--color-secondary-background-hover);
   color: var(--color-base-foreground);
 }
-:root .proto-ui.proto-ui.proto-ui .v07-stage-wrap.is-agent {
-  padding-right: 48px;
-}
 :root .proto-ui.proto-ui.proto-ui .v07-composer + .v07-pager {
   margin-left: auto;
 }
@@ -858,17 +389,6 @@ useEscapeCloses(() => composer.value?.field)
 }
 :root .proto-ui.proto-ui.proto-ui .v07-hero > * {
   pointer-events: auto;
-}
-:root .proto-ui.proto-ui.proto-ui .v07-hero.is-away {
-  opacity: 0;
-  transform: translateY(-16px);
-}
-:root .proto-ui.proto-ui.proto-ui .v07-hero.is-away > * {
-  pointer-events: none;
-}
-:root .proto-ui.proto-ui.proto-ui .v07-hero.is-top {
-  justify-content: flex-start;
-  padding-top: 20px;
 }
 :root .proto-ui.proto-ui.proto-ui .v07-hero-field {
   width: min(640px, 100%);
@@ -916,256 +436,6 @@ useEscapeCloses(() => composer.value?.field)
   flex: 1;
   flex-direction: column;
 }
-:root .proto-ui.proto-ui.proto-ui .v07-agent {
-  display: flex;
-  width: 380px;
-  flex: none;
-  flex-direction: column;
-  border-left: 1px solid var(--color-border-default);
-  background: color-mix(
-    in oklch,
-    var(--color-base-foreground) 2.5%,
-    var(--color-content-background)
-  );
-  overflow: hidden;
-}
-:root .proto-ui.proto-ui.proto-ui .v07-agent-head {
-  display: flex;
-  height: 52px;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-  padding: 0 10px 0 18px;
-  color: var(--color-muted-foreground);
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-:root .proto-ui.proto-ui.proto-ui .v07-agent-head > span {
-  flex: 1;
-  color: var(--color-base-foreground);
-}
-:root .proto-ui.proto-ui.proto-ui .v07-agent-log {
-  display: flex;
-  min-height: 0;
-  flex: 1;
-  flex-direction: column;
-  gap: 14px;
-  overflow-y: auto;
-  padding: 8px 18px 18px;
-  scrollbar-width: thin;
-}
-:root .proto-ui.proto-ui.proto-ui .v07-msg-user {
-  align-self: flex-end;
-  max-width: 85%;
-  padding: 8px 12px;
-  border-radius: 14px 14px 4px 14px;
-  background: var(--color-secondary-background-hover);
-  color: var(--color-base-foreground);
-  font-size: var(--text-sm);
-  line-height: 19px;
-}
-:root .proto-ui.proto-ui.proto-ui .v07-msg {
-  display: flex;
-  gap: 10px;
-}
-:root .proto-ui.proto-ui.proto-ui .v07-msg-avatar {
-  display: grid;
-  width: 26px;
-  height: 26px;
-  flex: none;
-  place-items: center;
-  border-radius: 999px;
-  background: var(--color-secondary-background);
-  color: var(--color-muted-foreground);
-}
-:root .proto-ui.proto-ui.proto-ui .v07-msg-body {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 12px;
-  padding-top: 3px;
-  color: var(--color-base-foreground);
-  font-size: var(--text-sm);
-  line-height: 20px;
-}
-:root .proto-ui.proto-ui.proto-ui .v07-steps {
-  display: flex;
-  align-self: stretch;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
-  border-radius: var(--radius-card);
-  background: var(--color-secondary-background);
-  color: var(--color-subtle-foreground);
-  font-size: var(--text-xs);
-}
-:root .proto-ui.proto-ui.proto-ui .v07-steps li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-:root .proto-ui.proto-ui.proto-ui .v07-steps li.is-done {
-  color: var(--color-muted-foreground);
-}
-:root .proto-ui.proto-ui.proto-ui .v07-steps li.is-done svg {
-  color: var(--color-status-running);
-}
-:root .proto-ui.proto-ui.proto-ui .v07-steps li.is-active {
-  color: var(--color-base-foreground);
-}
-:root .proto-ui.proto-ui.proto-ui .v07-step-dot {
-  width: 12px;
-  height: 12px;
-  flex: none;
-  border-radius: 999px;
-  box-shadow: inset 0 0 0 1.5px currentColor;
-  opacity: 0.6;
-}
-:root .proto-ui.proto-ui.proto-ui .v07-steps li.is-active .v07-step-dot {
-  animation: v07-blink 1s ease-in-out infinite;
-}
-:root .proto-ui.proto-ui.proto-ui .v07-result {
-  display: flex;
-  align-self: stretch;
-  flex-direction: column;
-  gap: 12px;
-  animation: v07-fade 300ms ease both;
-}
-:root .proto-ui.proto-ui.proto-ui .v07-result-line {
-  color: var(--color-base-foreground);
-  font-weight: 600;
-}
-:root .proto-ui.proto-ui.proto-ui .v07-choice {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  color: var(--color-subtle-foreground);
-  font-size: var(--text-xs);
-}
-:root .proto-ui.proto-ui.proto-ui .v07-choice > span {
-  margin-right: 4px;
-}
-:root .proto-ui.proto-ui.proto-ui .v07-choice button {
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 999px;
-  background: var(--color-secondary-background);
-  color: var(--color-muted-foreground);
-  font-size: var(--text-xs);
-}
-:root .proto-ui.proto-ui.proto-ui .v07-choice button.is-on {
-  background: var(--color-secondary-background-hover);
-  box-shadow: inset 0 0 0 1px var(--color-border-strong);
-  color: var(--color-base-foreground);
-}
-:root .proto-ui.proto-ui.proto-ui .v07-acts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-:root .proto-ui.proto-ui.proto-ui .v07-act {
-  height: 32px;
-  padding: 0 14px;
-  border-radius: 999px;
-  background: var(--color-secondary-background);
-  color: var(--color-base-foreground);
-  font-size: var(--text-sm);
-  font-weight: 500;
-}
-:root .proto-ui.proto-ui.proto-ui .v07-act:hover {
-  background: var(--color-secondary-background-hover);
-}
-:root .proto-ui.proto-ui.proto-ui .v07-act.is-primary {
-  background: var(--color-inverted-background);
-  color: var(--color-inverted-foreground);
-  font-weight: 600;
-}
-:root .proto-ui.proto-ui.proto-ui .v07-act.is-primary:hover {
-  background: var(--color-inverted-background-hover);
-}
-:root .proto-ui.proto-ui.proto-ui .v07-agent-foot {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-  margin: 0 14px 16px;
-  padding: 0 6px 0 14px;
-  height: 44px;
-  border-radius: 999px;
-  background: var(--color-secondary-background);
-}
-:root .proto-ui.proto-ui.proto-ui .v07-agent-foot:focus-within {
-  box-shadow: inset 0 0 0 1px var(--color-border-focus);
-}
-:root .proto-ui.proto-ui.proto-ui .v07-agent-foot input {
-  min-width: 0;
-  flex: 1;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: var(--color-base-foreground);
-  font: inherit;
-  font-size: var(--text-sm);
-}
-:root .proto-ui.proto-ui.proto-ui .v07-agent-foot input::placeholder {
-  color: var(--color-subtle-foreground);
-}
-:root .proto-ui.proto-ui.proto-ui .v07-agent-send {
-  display: grid;
-  width: 30px;
-  height: 30px;
-  place-items: center;
-  border-radius: 999px;
-  background: var(--color-inverted-background);
-  color: var(--color-inverted-foreground);
-}
-:root .proto-ui.proto-ui.proto-ui .v07-agent-send:disabled {
-  opacity: 0.3;
-}
-:root .proto-ui.proto-ui.proto-ui .v07-drop {
-  display: flex;
-  min-height: 0;
-  flex: 1;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  margin: 0 6px 6px;
-  border-radius: 8px;
-  outline: 1.5px dashed var(--color-border-strong);
-  outline-offset: -1.5px;
-  color: var(--color-muted-foreground);
-  font-size: var(--text-xs);
-}
-:root .proto-ui.proto-ui.proto-ui .v07-out.is-empty {
-  display: grid;
-  place-items: center;
-}
-:root .proto-ui.proto-ui.proto-ui .v07-out-empty {
-  color: var(--color-subtle-foreground);
-  font-size: var(--text-xs);
-}
-:root .proto-ui.proto-ui.proto-ui .v07-tile.is-rec .v07-tile-pic {
-  opacity: 1;
-  box-shadow:
-    0 0 0 2px var(--color-content-background),
-    0 0 0 4px var(--color-border-focus);
-}
-@keyframes v07-blink {
-  50% {
-    opacity: 0.2;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  :root .proto-ui.proto-ui.proto-ui .v07-agent,
-  :root .proto-ui.proto-ui.proto-ui .v07-result,
-  :root .proto-ui.proto-ui.proto-ui .v07-steps li.is-active .v07-step-dot {
-    animation: none;
-  }
-}
 :root .proto-ui.proto-ui.proto-ui .v07-stage-wrap {
   position: relative;
   display: flex;
@@ -1181,118 +451,6 @@ useEscapeCloses(() => composer.value?.field)
   max-width: 900px;
   max-height: 100%;
   aspect-ratio: 1000 / 440;
-}
-:root .proto-ui.proto-ui.proto-ui .v07-wires {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-:root .proto-ui.proto-ui.proto-ui .v07-wire,
-:root .proto-ui.proto-ui.proto-ui .v07-pulse {
-  fill: none;
-  stroke-width: 2;
-  stroke-linecap: round;
-  vector-effect: non-scaling-stroke;
-}
-:root .proto-ui.proto-ui.proto-ui .v07-wire {
-  stroke: color-mix(in oklch, var(--color-base-foreground) 22%, transparent);
-  animation: v07-fade 400ms ease both 120ms;
-}
-:root .proto-ui.proto-ui.proto-ui .v07-pulse {
-  stroke: color-mix(in oklch, var(--color-base-foreground) 70%, transparent);
-  stroke-dasharray: 5 95;
-  animation: v07-flow 2.6s linear infinite;
-}
-:root .proto-ui.proto-ui.proto-ui .v07-node {
-  position: absolute;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  border-radius: 12px;
-  background: color-mix(in oklch, var(--color-card-background) 72%, transparent);
-  box-shadow:
-    inset 0 0 0 1px color-mix(in oklch, var(--color-base-foreground) 12%, transparent),
-    0 16px 40px -20px oklch(0 0 0 / 0.7);
-  backdrop-filter: blur(6px);
-  animation: v07-ghost 420ms var(--ease-out-expo) both;
-  animation-delay: calc(var(--i, 0) * 60ms);
-}
-:root .proto-ui.proto-ui.proto-ui .v07-node.is-col2 {
-  box-shadow:
-    inset 0 0 0 1px color-mix(in oklch, var(--color-base-foreground) 22%, transparent),
-    0 30px 60px -24px oklch(0 0 0 / 0.8);
-}
-:root .proto-ui.proto-ui.proto-ui .v07-node-head {
-  display: flex;
-  height: 30px;
-  flex: none;
-  align-items: center;
-  gap: 7px;
-  padding: 0 12px;
-  color: var(--color-muted-foreground);
-  font-size: var(--text-xs);
-  font-weight: 500;
-}
-:root .proto-ui.proto-ui.proto-ui .v07-out {
-  position: relative;
-  min-height: 0;
-  flex: 1;
-  margin: 0 6px 6px;
-  overflow: hidden;
-  border-radius: 8px;
-  background: var(--color-secondary-background);
-}
-:root .proto-ui.proto-ui.proto-ui .v07-out > img,
-:root .proto-ui.proto-ui.proto-ui .v07-out > video {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-:root .proto-ui.proto-ui.proto-ui .v07-in-pic {
-  min-height: 0;
-  flex: 1;
-  margin: 0 6px 6px;
-  border-radius: 8px;
-  object-fit: cover;
-  opacity: 0.8;
-}
-:root .proto-ui.proto-ui.proto-ui .v07-prompt {
-  margin: 0 6px 6px;
-  flex: 1;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--color-secondary-background);
-  color: var(--color-muted-foreground);
-  font-size: var(--text-xs);
-  line-height: 17px;
-}
-:root .proto-ui.proto-ui.proto-ui .v07-widgets {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 0 6px 6px;
-}
-:root .proto-ui.proto-ui.proto-ui .v07-widgets span {
-  display: flex;
-  height: 22px;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 10px;
-  border-radius: 6px;
-  background: var(--color-secondary-background);
-  font-size: var(--text-xs);
-}
-:root .proto-ui.proto-ui.proto-ui .v07-widgets i {
-  color: var(--color-subtle-foreground);
-  font-style: normal;
-}
-:root .proto-ui.proto-ui.proto-ui .v07-widgets b {
-  color: var(--color-muted-foreground);
-  font-weight: 500;
 }
 :root .proto-ui.proto-ui.proto-ui .v07-empty {
   position: absolute;
@@ -1413,15 +571,6 @@ useEscapeCloses(() => composer.value?.field)
   letter-spacing: -0.02em;
   line-height: 36px;
   text-align: center;
-}
-:root .proto-ui.proto-ui.proto-ui .v07-dock-wrap.is-gone {
-  max-height: 0;
-  padding-top: 0;
-  padding-bottom: 0;
-  border-top-color: transparent;
-  opacity: 0;
-  transform: translateY(24px);
-  pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
   :root .proto-ui.proto-ui.proto-ui .v07-dock-wrap.v07-dock-wrap {
@@ -1564,23 +713,9 @@ useEscapeCloses(() => composer.value?.field)
 :root .proto-ui.proto-ui.proto-ui .v07-empty.is-hint {
   animation: v07-fade 400ms ease both;
 }
-@keyframes v07-ghost {
-  from {
-    opacity: 0;
-    transform: translateY(6px) scale(0.98);
-  }
-}
 @keyframes v07-fade {
   from {
     opacity: 0;
-  }
-}
-@keyframes v07-flow {
-  from {
-    stroke-dashoffset: 100;
-  }
-  to {
-    stroke-dashoffset: 0;
   }
 }
 @media (max-width: 1100px) {
@@ -1593,14 +728,8 @@ useEscapeCloses(() => composer.value?.field)
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  :root .proto-ui.proto-ui.proto-ui .v07-node,
-  :root .proto-ui.proto-ui.proto-ui .v07-wire,
-  :root .proto-ui.proto-ui.proto-ui .v07-detail,
-  :root .proto-ui.proto-ui.proto-ui .v07-pulse {
+  :root .proto-ui.proto-ui.proto-ui .v07-detail {
     animation: none;
-  }
-  :root .proto-ui.proto-ui.proto-ui .v07-pulse {
-    display: none;
   }
   :root .proto-ui.proto-ui.proto-ui .v07-tile-pic,
   :root .proto-ui.proto-ui.proto-ui .v07-tile-name {

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Upload } from 'lucide-vue-next'
 import WorkflowCover from '../../brand/WorkflowCover.vue'
 import { mock } from '../../assets/mock'
 import { NODE_ICONS } from '../../graph/nodeIcons'
@@ -8,21 +7,9 @@ import type { NodeKind } from '../../graph/canvasData'
 import type { Starter } from '../createStarters'
 import { graphFor } from './lookKitB'
 
-export interface GhostAgent {
-  shown: number
-  drop: string
-  prompt: string
-  out: string
-}
-
-const {
-  starter = null,
-  workflow = null,
-  agent = null
-} = defineProps<{
+const { starter = null, workflow = null } = defineProps<{
   starter?: Starter | null
   workflow?: { name: string; cover?: string } | null
-  agent?: GhostAgent | null
 }>()
 
 const STAGE_W = 1000
@@ -80,20 +67,17 @@ const graph = computed(() => {
       col
     }
   })
-  const shown = agent ? agent.shown : nodes.length
-  const wires = g.wires
-    .filter(([a, b]) => a < shown && b < shown)
-    .map(([a, b]) => {
-      const p = nodes[a]!
-      const t = nodes[b]!
-      const x1 = p.left + p.w
-      const y1 = p.top + p.h / 2
-      const x2 = t.left
-      const y2 = t.top + t.h / 2
-      const mid = (x1 + x2) / 2
-      return `M${x1} ${y1} C${mid} ${y1} ${mid} ${y2} ${x2} ${y2}`
-    })
-  return { nodes: nodes.slice(0, shown), wires }
+  const wires = g.wires.map(([a, b]) => {
+    const p = nodes[a]!
+    const t = nodes[b]!
+    const x1 = p.left + p.w
+    const y1 = p.top + p.h / 2
+    const x2 = t.left
+    const y2 = t.top + t.h / 2
+    const mid = (x1 + x2) / 2
+    return `M${x1} ${y1} C${mid} ${y1} ${mid} ${y2} ${x2} ${y2}`
+  })
+  return { nodes, wires }
 })
 
 const pct = (n: number, of: number): string => `${(n / of) * 100}%`
@@ -128,9 +112,8 @@ const promptOf = computed(() => PROMPTS[source.value?.media ?? 'image'] ?? PROMP
         <component :is="NODE_ICONS[n.kind]" :size="12" />
         <span class="truncate">{{ n.title }}</span>
       </p>
-      <div v-if="n.col === 2" class="gg-out" :class="agent && 'is-empty'">
-        <p v-if="agent" class="gg-out-empty">{{ agent.out }}</p>
-        <template v-else-if="starter">
+      <div v-if="n.col === 2" class="gg-out">
+        <template v-if="starter">
           <img :src="starter.poster" alt="" />
           <video
             v-if="starter.clip"
@@ -146,12 +129,8 @@ const promptOf = computed(() => PROMPTS[source.value?.media ?? 'image'] ?? PROMP
         <img v-else-if="workflow?.cover" :src="workflow.cover" alt="" />
         <WorkflowCover v-else-if="workflow" :name="workflow.name" />
       </div>
-      <div v-else-if="n.kind === 'image' && agent" class="gg-drop">
-        <Upload :size="16" />
-        <span>{{ agent.drop }}</span>
-      </div>
       <img v-else-if="n.kind === 'image'" :src="mock('asset-actor-ref')" alt="" class="gg-in-pic" />
-      <p v-else-if="n.kind === 'prompt'" class="gg-prompt">{{ agent ? agent.prompt : promptOf }}</p>
+      <p v-else-if="n.kind === 'prompt'" class="gg-prompt">{{ promptOf }}</p>
       <div v-else class="gg-widgets">
         <span><i>steps</i><b>20</b></span>
         <span><i>cfg</i><b>4.0</b></span>
@@ -162,29 +141,6 @@ const promptOf = computed(() => PROMPTS[source.value?.media ?? 'image'] ?? PROMP
 </template>
 
 <style>
-:root .proto-ui.proto-ui.proto-ui .gg-drop {
-  display: flex;
-  min-height: 0;
-  flex: 1;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  margin: 0 6px 6px;
-  border-radius: 8px;
-  outline: 1.5px dashed var(--color-border-strong);
-  outline-offset: -1.5px;
-  color: var(--color-muted-foreground);
-  font-size: var(--text-xs);
-}
-:root .proto-ui.proto-ui.proto-ui .gg-out.is-empty {
-  display: grid;
-  place-items: center;
-}
-:root .proto-ui.proto-ui.proto-ui .gg-out-empty {
-  color: var(--color-subtle-foreground);
-  font-size: var(--text-xs);
-}
 :root .proto-ui.proto-ui.proto-ui .gg-stage {
   position: relative;
   width: 100%;

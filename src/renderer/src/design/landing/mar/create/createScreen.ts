@@ -14,7 +14,6 @@ export const createScreen = reactive({
   open: false,
   after: null as string | null,
   back: 'home',
-  ask: '',
   query: ''
 })
 
@@ -49,11 +48,6 @@ export function openCreateSurface(): void {
   }
   if (proto.activeTab !== NEW_TAB_ID) createScreen.back = proto.activeTab
   proto.activeTab = NEW_TAB_ID
-}
-
-export function openCreateAsking(prompt: string): void {
-  createScreen.ask = prompt
-  openCreate()
 }
 
 function backTab(): string {

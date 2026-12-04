@@ -11,7 +11,6 @@ import {
   closeCreate,
   createInTab,
   createScreen,
-  openTemplate,
   openWorkflow,
   startBlank,
   startWithAgent,
@@ -19,7 +18,6 @@ import {
 } from '../createScreen'
 import HomeSectionHeader from '../../HomeSectionHeader.vue'
 import { createInput } from '../createInput'
-import { agentOpens } from '../agentOpens'
 import { agentInResults } from '../agentEntry'
 import { graphHover } from '../graphHover'
 import { composerSearch } from '../composerSearch'
@@ -30,11 +28,8 @@ import AppStrip from '../../home/AppStrip.vue'
 import { featuredTemplates, homeTemplates, type ArcItem } from '../../userStates/arcItems'
 import { X } from 'lucide-vue-next'
 import Tooltip from '../../../ui/Tooltip.vue'
-import { agentStart, answer, type AgentAnswer } from './v07Agent'
-import { useCreateAgent } from './createAgent'
-import CreateAgentPanel from './CreateAgentPanel.vue'
+import { agentStart, type AgentAnswer } from './v07Agent'
 import CanvasAgentButton from './CanvasAgentButton.vue'
-import GhostGraph from './GhostGraph.vue'
 import GraphPreview, { type GraphPreviewItem } from './GraphPreview.vue'
 import { useGraphPreview } from './graphPreview'
 import ResultsB from './ResultsB.vue'
@@ -74,7 +69,6 @@ const results = ref<InstanceType<typeof ResultsB>>()
 const navigated = ref(false)
 const hover = ref('')
 const leaving = ref(false)
-const flow = useCreateAgent()
 const {
   preview,
   dragging,
@@ -176,7 +170,7 @@ function fitOf(box: StageBox): number {
 function peek(id: string): void {
   if (!graphOn.value) return
   const item = previewOf(id)
-  const box = item && !flow.panel.value && !leaving.value ? stageFor(item.kind) : null
+  const box = item && !leaving.value ? stageFor(item.kind) : null
   if (!item || !box) return endSoon()
   stage.value = box
   show(item, fitOf(box))
@@ -232,13 +226,11 @@ function openLibrary(): void {
 }
 
 function onAsk(a: AgentAnswer): void {
-  if (agentOpens.id === 'comfy') leave(() => startWithAgentAsk(agentStart(a.prompt)))
-  else flow.ask(a)
+  leave(() => startWithAgentAsk(agentStart(a.prompt)))
 }
 
 function openCanvasAgent(): void {
-  if (agentOpens.id === 'comfy') leave(startWithAgent)
-  else flow.open(query.value.trim())
+  leave(startWithAgent)
 }
 
 watch(
@@ -250,17 +242,6 @@ watch(
       query.value = text
       search.value?.field?.focus()
     })
-  },
-  { immediate: true }
-)
-
-watch(
-  () => createScreen.ask,
-  (prompt) => {
-    if (!prompt) return
-    createScreen.ask = ''
-    query.value = prompt
-    onAsk(answer(prompt))
   },
   { immediate: true }
 )
@@ -288,7 +269,6 @@ function key(e: KeyboardEvent): void {
   if (e.key === 'Escape') {
     e.preventDefault()
     if (preview.value) endPreview()
-    else if (flow.panel.value) flow.close()
     else if (query.value) query.value = ''
     else if (overCanvas.value) pickBlank()
     else closeCreate()
@@ -361,19 +341,6 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
 
     <div ref="main" class="v15-main">
       <div
-        v-if="flow.build.value"
-        class="v15-built"
-        :class="!flow.panel.value && 'is-faint'"
-        aria-hidden="true"
-      >
-        <GhostGraph :starter="flow.build.value.starter" :agent="flow.ghost.value" />
-      </div>
-      <div
-        class="v15-scrim"
-        :class="(!flow.build.value || leaving || flow.panel.value || preview) && 'is-hidden'"
-        aria-hidden="true"
-      />
-      <div
         v-if="graphOn"
         class="v15-graph"
         :class="[preview && 'is-preview', dragging && 'is-dragging']"
@@ -398,11 +365,9 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
         class="v15-over"
         :class="[
           leaving && 'is-leaving',
-          flow.panel.value && 'is-hidden',
           graphOn && 'has-graph',
           preview && ['is-peek', `is-peek-${preview.kind}`]
         ]"
-        :aria-hidden="flow.panel.value"
       >
         <h1 class="v15-title">What do you want to make?</h1>
         <SmartSearch
@@ -411,7 +376,6 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
           :list-id="LIST_ID"
           :smart
           :compact="simonOn()"
-          :suspended="flow.panel.value"
           :mode="createInput.id"
           :placeholder
           :navigated
@@ -477,16 +441,7 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
       </div>
     </div>
 
-    <CanvasAgentButton v-if="!agentInResults() && !flow.panel.value" @click="openCanvasAgent" />
-
-    <Transition name="ca-dock">
-      <CreateAgentPanel
-        v-if="flow.panel.value"
-        :flow
-        @close="flow.close()"
-        @use="(s) => openTemplate(s.template)"
-      />
-    </Transition>
+    <CanvasAgentButton v-if="!agentInResults()" @click="openCanvasAgent" />
   </section>
 </template>
 
@@ -521,31 +476,6 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
   padding: 64px 48px;
   scrollbar-width: thin;
 }
-:root .proto-ui.proto-ui.proto-ui .v15-built {
-  position: absolute;
-  inset: 48px 40px;
-  display: grid;
-  place-items: center;
-  transition: opacity 300ms ease;
-}
-:root .proto-ui.proto-ui.proto-ui .v15-built.is-faint {
-  opacity: 0.2;
-}
-:root .proto-ui.proto-ui.proto-ui .v15-scrim {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  background: radial-gradient(
-    ellipse 46% 58% at 50% 50%,
-    color-mix(in oklch, var(--color-content-background) 92%, transparent) 45%,
-    transparent 85%
-  );
-  pointer-events: none;
-  transition: opacity 260ms ease;
-}
-:root .proto-ui.proto-ui.proto-ui .v15-scrim.is-hidden {
-  opacity: 0;
-}
 :root .proto-ui.proto-ui.proto-ui .v15-over {
   position: relative;
   z-index: 2;
@@ -561,8 +491,7 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
     transform 220ms var(--ease-out-expo);
   animation: v15-in 520ms var(--ease-out-expo) both;
 }
-:root .proto-ui.proto-ui.proto-ui .v15-over.is-leaving,
-:root .proto-ui.proto-ui.proto-ui .v15-over.is-hidden {
+:root .proto-ui.proto-ui.proto-ui .v15-over.is-leaving {
   opacity: 0;
   pointer-events: none;
   transform: scale(0.98);
@@ -686,8 +615,6 @@ useEscapeCloses(() => search.value?.field, endOnEscape)
 @media (prefers-reduced-motion: reduce) {
   :root .proto-ui.proto-ui.proto-ui .v15-over,
   :root .proto-ui.proto-ui.proto-ui .v15-drop,
-  :root .proto-ui.proto-ui.proto-ui .v15-scrim,
-  :root .proto-ui.proto-ui.proto-ui .v15-built,
   :root .proto-ui.proto-ui.proto-ui .v15-over.has-graph .v15-title,
   :root .proto-ui.proto-ui.proto-ui .v15-over.has-graph .v15-ask,
   :root .proto-ui.proto-ui.proto-ui .v15-over.has-graph .v15-section {

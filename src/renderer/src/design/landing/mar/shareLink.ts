@@ -53,7 +53,6 @@ import { createOverHome, createTabFront, openCreateSurface } from './create/crea
 import { CREATE_LOOKS } from './create/looks'
 import { CREATE_INPUTS, createInput } from './create/createInput'
 import { COMPOSER_SEARCHES, composerSearch } from './create/composerSearch'
-import { AGENT_OPENS, agentOpens } from './create/agentOpens'
 import { AGENT_ENTRIES, agentEntry } from './create/agentEntry'
 import { COMPOSER_POSITIONS, composerPos } from './create/composerPos'
 import { ASSET_FOLDER_LAYOUTS, assetFolderLayout } from './assets/assetFolderLayout'
@@ -216,7 +215,6 @@ const PARTS: Part[] = [
   one('createLook', createLook, DEFAULT_CREATE_LOOK, CREATE_LOOKS),
   one('createInput', createInput, 'agent', CREATE_INPUTS),
   one('composerSearch', composerSearch, 'router', COMPOSER_SEARCHES),
-  one('agentOpens', agentOpens, 'create', AGENT_OPENS),
   one('agentEntry', agentEntry, 'current', AGENT_ENTRIES),
   one('composer', composerPos, 'bottom', COMPOSER_POSITIONS),
   one('graphHover', graphHover, 'off', OFF_ON),

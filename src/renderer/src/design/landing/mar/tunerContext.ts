@@ -41,7 +41,6 @@ import { homeTour } from './homeTour/homeTour'
 import { createLook, DEFAULT_CREATE_LOOK } from './create/createLook'
 import { createInput } from './create/createInput'
 import { composerSearch } from './create/composerSearch'
-import { agentOpens } from './create/agentOpens'
 import { agentEntry } from './create/agentEntry'
 import { composerPos } from './create/composerPos'
 import { graphHover } from './create/graphHover'
@@ -439,7 +438,6 @@ export const TWEAKS = {
   newTabOpens: one(newTabOpens, 'create'),
   createInput: one(createInput, 'agent'),
   composerSearch: one(composerSearch, 'router'),
-  agentOpens: one(agentOpens, 'create'),
   agentEntry: one(agentEntry, 'current'),
   composerPos: one(composerPos, 'bottom'),
   graphHover: one(graphHover, 'off'),

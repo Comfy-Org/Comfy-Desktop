@@ -13,9 +13,8 @@ import { FOLDER_DEPTHS } from '../assets/folderDepth'
 import { VIEWER_SHORTCUTS } from '../assets/viewerShortcut'
 import { createLook } from '../create/createLook'
 import { CREATE_LOOKS } from '../create/looks'
-import { CREATE_INPUTS, createInput } from '../create/createInput'
+import { CREATE_INPUTS } from '../create/createInput'
 import { COMPOSER_SEARCHES, composerSearch } from '../create/composerSearch'
-import { AGENT_OPENS } from '../create/agentOpens'
 import { AGENT_ENTRIES } from '../create/agentEntry'
 import { COMPOSER_POSITIONS } from '../create/composerPos'
 import { FULL_ASSETS } from '../graph/fullAssets'
@@ -313,15 +312,6 @@ export const ENTRIES: TunerEntry[] = [
     available: futureVision,
     applies: () => searchHere() && (createLook.id === 'V15' || createLook.id === 'V16'),
     ...tweak('agentEntry')
-  },
-  {
-    key: 'agentOpens',
-    label: 'Agent opens',
-    group: 'search',
-    options: AGENT_OPENS,
-    available: futureVision,
-    applies: () => searchHere() && (createInput.id === 'agent' || smartLook()),
-    ...tweak('agentOpens')
   },
   {
     key: 'createInput',

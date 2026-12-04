@@ -17,7 +17,6 @@ import {
   createInTab,
   createScreen,
   openFileWorkflow,
-  openTemplate,
   openWorkflow,
   startBlank,
   startWithAgent,
@@ -26,14 +25,10 @@ import {
   startWithTemplates
 } from '../createScreen'
 import { recentWorkflows } from '../ownRecents'
-import { agentOpens } from '../agentOpens'
 import { edited, lastOutput } from '../smartSearch'
 import SmartSearch from '../SmartSearch.vue'
-import { agentStart, answer, type AgentAnswer } from './v07Agent'
-import { useCreateAgent } from './createAgent'
+import { agentStart, type AgentAnswer } from './v07Agent'
 import { buildOf, reducedMotion, useEscapeCloses } from './lookKitB'
-import CreateAgentPanel from './CreateAgentPanel.vue'
-import GhostGraph from './GhostGraph.vue'
 
 interface RecentRow {
   id: string
@@ -53,7 +48,6 @@ const search = ref<InstanceType<typeof SmartSearch>>()
 const picker = ref<HTMLInputElement>()
 const hover = ref('')
 const leaving = ref(false)
-const flow = useCreateAgent()
 
 const overCanvas = computed(() => can.value.library && createInTab.value)
 const templatesLabel = computed(() => (can.value.library ? catalogName.value : 'Templates'))
@@ -126,18 +120,12 @@ function onFile(e: Event): void {
 }
 
 function onAsk(a: AgentAnswer): void {
-  if (agentOpens.id === 'comfy') leave(() => startWithAgentAsk(agentStart(a.prompt)))
-  else flow.ask(a)
+  leave(() => startWithAgentAsk(agentStart(a.prompt)))
 }
 
 function askAgent(): void {
   const text = query.value.trim()
-  if (agentOpens.id === 'comfy') {
-    leave(text ? () => startWithAgentAsk(agentStart(text)) : startWithAgent)
-    return
-  }
-  if (text) onAsk(answer(text))
-  else flow.open('')
+  leave(text ? () => startWithAgentAsk(agentStart(text)) : startWithAgent)
 }
 
 function openRecent(id: string): void {
@@ -168,8 +156,7 @@ function move(step: 1 | -1): void {
 function key(e: KeyboardEvent): void {
   if (e.key === 'Escape') {
     e.preventDefault()
-    if (flow.panel.value) flow.close()
-    else if (query.value) query.value = ''
+    if (query.value) query.value = ''
     else if (overCanvas.value) pickBlank()
     else closeCreate()
     return
@@ -191,17 +178,6 @@ watch(
       query.value = text
       search.value?.field?.focus()
     })
-  },
-  { immediate: true }
-)
-
-watch(
-  () => createScreen.ask,
-  (prompt) => {
-    if (!prompt) return
-    createScreen.ask = ''
-    query.value = prompt
-    onAsk(answer(prompt))
   },
   { immediate: true }
 )
@@ -233,20 +209,7 @@ useEscapeCloses(() => search.value?.field)
     <div class="v17-canvas" aria-hidden="true" />
 
     <div class="v17-main">
-      <div
-        v-if="flow.build.value"
-        class="v17-built"
-        :class="!flow.panel.value && 'is-faint'"
-        aria-hidden="true"
-      >
-        <GhostGraph :starter="flow.build.value.starter" :agent="flow.ghost.value" />
-      </div>
-
-      <div
-        class="v17-over"
-        :class="[leaving && 'is-leaving', flow.panel.value && 'is-hidden']"
-        :aria-hidden="flow.panel.value"
-      >
+      <div class="v17-over" :class="leaving && 'is-leaving'">
         <div class="v17-actions" role="group" aria-label="Start">
           <button type="button" class="v17-chip" data-v17-chip="templates" @click="browseTemplates">
             <LayoutGrid :size="15" aria-hidden="true" />{{ templatesLabel }}
@@ -282,7 +245,6 @@ useEscapeCloses(() => search.value?.field)
           v-model="query"
           :list-id="LIST_ID"
           compact
-          :suspended="flow.panel.value"
           @key="key"
           @ask="onAsk"
           @workflow="(w) => leave(() => openWorkflow(w))"
@@ -336,15 +298,6 @@ useEscapeCloses(() => search.value?.field)
         </SmartSearch>
       </div>
     </div>
-
-    <Transition name="ca-dock">
-      <CreateAgentPanel
-        v-if="flow.panel.value"
-        :flow
-        @close="flow.close()"
-        @use="(s) => openTemplate(s.template)"
-      />
-    </Transition>
   </section>
 </template>
 
@@ -450,16 +403,6 @@ useEscapeCloses(() => search.value?.field)
   padding: clamp(56px, 16vh, 148px) 48px 64px;
   scrollbar-width: thin;
 }
-:root .proto-ui.proto-ui.proto-ui .v17-built {
-  position: absolute;
-  inset: 48px 40px;
-  display: grid;
-  place-items: center;
-  transition: opacity 300ms ease;
-}
-:root .proto-ui.proto-ui.proto-ui .v17-built.is-faint {
-  opacity: 0.2;
-}
 :root .proto-ui.proto-ui.proto-ui .v17-over {
   position: relative;
   z-index: 2;
@@ -474,8 +417,7 @@ useEscapeCloses(() => search.value?.field)
     transform 220ms var(--ease-out-expo);
   animation: v17-in 520ms var(--ease-out-expo) both;
 }
-:root .proto-ui.proto-ui.proto-ui .v17-over.is-leaving,
-:root .proto-ui.proto-ui.proto-ui .v17-over.is-hidden {
+:root .proto-ui.proto-ui.proto-ui .v17-over.is-leaving {
   opacity: 0;
   pointer-events: none;
   transform: scale(0.98);
@@ -567,7 +509,6 @@ useEscapeCloses(() => search.value?.field)
 }
 @media (prefers-reduced-motion: reduce) {
   :root .proto-ui.proto-ui.proto-ui .v17-over,
-  :root .proto-ui.proto-ui.proto-ui .v17-built,
   :root .proto-ui.proto-ui.proto-ui .v17-chip,
   :root .proto-ui.proto-ui.proto-ui .v17-close,
   :root .proto-ui.proto-ui.proto-ui .v17-starts {

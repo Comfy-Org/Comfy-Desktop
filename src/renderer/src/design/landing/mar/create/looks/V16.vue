@@ -10,13 +10,9 @@ import {
   startWithAgentAsk
 } from '../createScreen'
 import { SHELVES, type Starter } from '../createStarters'
-import { agentOpens } from '../agentOpens'
 import { agentInResults } from '../agentEntry'
-import { agentStart, answer, type AgentAnswer } from './v07Agent'
-import { useCreateAgent } from './createAgent'
-import CreateAgentPanel from './CreateAgentPanel.vue'
+import { agentStart, type AgentAnswer } from './v07Agent'
 import CanvasAgentButton from './CanvasAgentButton.vue'
-import GhostGraph from './GhostGraph.vue'
 import GraphPreview, { type GraphPreviewItem } from './GraphPreview.vue'
 import { useGraphPreview } from './graphPreview'
 import SmartSearch from '../SmartSearch.vue'
@@ -36,7 +32,6 @@ const query = ref('')
 const search = ref<InstanceType<typeof SmartSearch>>()
 const dock = ref<HTMLElement>()
 const navigated = ref(false)
-const flow = useCreateAgent()
 
 function topUp(own: Starter[]): Starter[] {
   const keys = (s: Starter): string[] => [s.id, s.poster, s.makes.toLowerCase()]
@@ -79,8 +74,8 @@ const previewItem = computed<GraphPreviewItem | null>(() => {
   return c ? { id: c.id, name: c.name, starter: c.starter, workflow: null } : null
 })
 const searching = computed(() => !!search.value?.shown)
-const heroHidden = computed(() => !!preview.value || flow.panel.value)
-const bandGone = computed(() => flow.panel.value || searching.value)
+const heroHidden = computed(() => !!preview.value)
+const bandGone = computed(() => searching.value)
 
 watch(query, () => {
   navigated.value = false
@@ -88,7 +83,7 @@ watch(query, () => {
 })
 
 function showPreview(c: Card): void {
-  if (flow.panel.value || query.value.trim()) return stay()
+  if (query.value.trim()) return stay()
   show(c)
 }
 
@@ -115,14 +110,12 @@ function onDockKey(e: KeyboardEvent): void {
 
 function onAsk(a: AgentAnswer): void {
   endPreview()
-  if (agentOpens.id === 'comfy') startWithAgentAsk(agentStart(a.prompt))
-  else flow.ask(a)
+  startWithAgentAsk(agentStart(a.prompt))
 }
 
 function openCanvasAgent(): void {
   endPreview()
-  if (agentOpens.id === 'comfy') startWithAgent()
-  else flow.open(query.value.trim())
+  startWithAgent()
 }
 
 watch(
@@ -138,22 +131,10 @@ watch(
   { immediate: true }
 )
 
-watch(
-  () => createScreen.ask,
-  (prompt) => {
-    if (!prompt) return
-    createScreen.ask = ''
-    query.value = prompt
-    onAsk(answer(prompt))
-  },
-  { immediate: true }
-)
-
 function key(e: KeyboardEvent): void {
   if (e.key === 'Escape') {
     e.preventDefault()
     if (preview.value) endPreview()
-    else if (flow.panel.value) flow.close()
     else if (query.value) query.value = ''
     else closeCreate()
   }
@@ -162,7 +143,6 @@ function key(e: KeyboardEvent): void {
 function onWindowKey(e: KeyboardEvent): void {
   if (e.key !== 'Escape' || document.activeElement === search.value?.field) return
   if (preview.value) endPreview()
-  else if (flow.panel.value) flow.close()
   else closeCreate()
 }
 
@@ -194,15 +174,6 @@ onBeforeUnmount(() => {
         @pointercancel="onUp"
         @wheel="onWheel"
       >
-        <div
-          v-if="flow.build.value"
-          class="v16-built"
-          :class="[!flow.panel.value && 'is-faint', preview && 'is-gone']"
-          aria-hidden="true"
-        >
-          <GhostGraph :starter="flow.build.value.starter" :agent="flow.ghost.value" />
-        </div>
-
         <GraphPreview
           :item="previewItem"
           :pan="panStyle"
@@ -216,7 +187,6 @@ onBeforeUnmount(() => {
             ref="search"
             v-model="query"
             :list-id="LIST_ID"
-            :suspended="flow.panel.value"
             :navigated
             @key="key"
             @ask="onAsk"
@@ -229,7 +199,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div v-if="!agentInResults() && !flow.panel.value" class="v16-agent-at">
+      <div v-if="!agentInResults()" class="v16-agent-at">
         <CanvasAgentButton @click="openCanvasAgent" />
       </div>
 
@@ -263,15 +233,6 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </div>
-
-    <Transition name="ca-dock">
-      <CreateAgentPanel
-        v-if="flow.panel.value"
-        :flow
-        @close="flow.close()"
-        @use="(s) => openTemplate(s.template)"
-      />
-    </Transition>
   </section>
 </template>
 
@@ -323,23 +284,6 @@ onBeforeUnmount(() => {
 :root .proto-ui.proto-ui.proto-ui .v16-stage.is-dragging {
   cursor: grabbing;
   user-select: none;
-}
-:root .proto-ui.proto-ui.proto-ui .v16-built {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-}
-:root .proto-ui.proto-ui.proto-ui .v16-built {
-  display: grid;
-  place-items: center;
-  padding: 48px;
-  transition: opacity 180ms ease;
-}
-:root .proto-ui.proto-ui.proto-ui .v16-built.is-faint {
-  opacity: 0.2;
-}
-:root .proto-ui.proto-ui.proto-ui .v16-built.is-gone {
-  opacity: 0;
 }
 :root .proto-ui.proto-ui.proto-ui .v16-hero {
   position: relative;
@@ -492,7 +436,6 @@ onBeforeUnmount(() => {
 @media (prefers-reduced-motion: reduce) {
   :root .proto-ui.proto-ui.proto-ui .v16-hero,
   :root .proto-ui.proto-ui.proto-ui .v16-title,
-  :root .proto-ui.proto-ui.proto-ui .v16-built,
   :root .proto-ui.proto-ui.proto-ui .v16-dock-wrap,
   :root .proto-ui.proto-ui.proto-ui .v16-tile-pic,
   :root .proto-ui.proto-ui.proto-ui .v16-tile-name {

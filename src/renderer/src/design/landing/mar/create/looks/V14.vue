@@ -19,13 +19,9 @@ import {
 } from '../createScreen'
 import { readiness, SHELVES, type Starter } from '../createStarters'
 import { createInput } from '../createInput'
-import { agentOpens } from '../agentOpens'
 import { playIn, reducedMotion, stopIn, useEscapeCloses } from './lookKitB'
 import { agentStart, type AgentAnswer } from './v07Agent'
-import { useCreateAgent } from './createAgent'
 import CreateComposer from './CreateComposer.vue'
-import CreateAgentPanel from './CreateAgentPanel.vue'
-import GhostGraph from './GhostGraph.vue'
 import ResultsB from './ResultsB.vue'
 
 type Card =
@@ -53,7 +49,6 @@ const results = ref<InstanceType<typeof ResultsB>>()
 const navigated = ref(false)
 const hover = ref('')
 const leaving = ref(false)
-const flow = useCreateAgent()
 watch(query, () => (navigated.value = false))
 
 const lastOutput = (w: ProjectWorkflow): string | undefined =>
@@ -86,12 +81,14 @@ function templateMeta(s: Starter): { meta: string; tone: string } {
 }
 
 const templates = computed<Card[]>(() => {
-  const all = SHELVES[0]!.starters().map((starter): Card => ({
-    id: starter.id,
-    type: 'template',
-    starter,
-    ...templateMeta(starter)
-  }))
+  const all = SHELVES[0]!.starters().map(
+    (starter): Card => ({
+      id: starter.id,
+      type: 'template',
+      starter,
+      ...templateMeta(starter)
+    })
+  )
   return [
     ...all.filter((c) => c.tone === 'ready'),
     ...all.filter((c) => c.tone === 'fetch'),
@@ -147,8 +144,7 @@ async function suggest(text: string): Promise<void> {
 }
 
 function onAsk(a: AgentAnswer): void {
-  if (agentOpens.id === 'comfy') leave(() => startWithAgentAsk(agentStart(a.prompt)))
-  else flow.ask(a)
+  leave(() => startWithAgentAsk(agentStart(a.prompt)))
 }
 
 function moveAcross(step: number): void {
@@ -169,8 +165,7 @@ function moveRow(step: number): void {
 function key(e: KeyboardEvent): void {
   if (e.key === 'Escape') {
     e.preventDefault()
-    if (flow.panel.value) flow.close()
-    else if (query.value) query.value = ''
+    if (query.value) query.value = ''
     else closeCreate()
     return
   }
@@ -209,25 +204,9 @@ useEscapeCloses(() => composer.value?.field)
     <div class="v14-canvas" aria-hidden="true" />
 
     <div class="v14-main">
-      <div
-        v-if="flow.build.value"
-        class="v14-built"
-        :class="!flow.panel.value && 'is-faint'"
-        aria-hidden="true"
-      >
-        <GhostGraph :starter="flow.build.value.starter" :agent="flow.ghost.value" />
-      </div>
-      <div
-        class="v14-scrim"
-        :class="(leaving || flow.panel.value) && 'is-hidden'"
-        aria-hidden="true"
-      />
+      <div class="v14-scrim" :class="leaving && 'is-hidden'" aria-hidden="true" />
 
-      <div
-        class="v14-over"
-        :class="[leaving && 'is-leaving', flow.panel.value && 'is-hidden']"
-        :aria-hidden="flow.panel.value"
-      >
+      <div class="v14-over" :class="leaving && 'is-leaving'">
         <h1 class="v14-title">What do you want to make?</h1>
         <div class="v14-ask">
           <CreateComposer
@@ -326,15 +305,6 @@ useEscapeCloses(() => composer.value?.field)
         </div>
       </div>
     </div>
-
-    <Transition name="ca-dock">
-      <CreateAgentPanel
-        v-if="flow.panel.value"
-        :flow
-        @close="flow.close()"
-        @use="(s) => openTemplate(s.template)"
-      />
-    </Transition>
   </section>
 </template>
 
@@ -364,16 +334,6 @@ useEscapeCloses(() => composer.value?.field)
   justify-content: center;
   overflow-y: auto;
   padding: 40px 40px;
-}
-:root .proto-ui.proto-ui.proto-ui .v14-built {
-  position: absolute;
-  inset: 48px 40px;
-  display: grid;
-  place-items: center;
-  transition: opacity 300ms ease;
-}
-:root .proto-ui.proto-ui.proto-ui .v14-built.is-faint {
-  opacity: 0.2;
 }
 :root .proto-ui.proto-ui.proto-ui .v14-scrim {
   position: absolute;
@@ -405,8 +365,7 @@ useEscapeCloses(() => composer.value?.field)
     transform 220ms var(--ease-out-expo);
   animation: v14-in 520ms var(--ease-out-expo) both;
 }
-:root .proto-ui.proto-ui.proto-ui .v14-over.is-leaving,
-:root .proto-ui.proto-ui.proto-ui .v14-over.is-hidden {
+:root .proto-ui.proto-ui.proto-ui .v14-over.is-leaving {
   opacity: 0;
   pointer-events: none;
   transform: scale(0.98);
@@ -637,8 +596,7 @@ useEscapeCloses(() => composer.value?.field)
   :root .proto-ui.proto-ui.proto-ui .v14-over,
   :root .proto-ui.proto-ui.proto-ui .v14-drop,
   :root .proto-ui.proto-ui.proto-ui .v14-pic,
-  :root .proto-ui.proto-ui.proto-ui .v14-scrim,
-  :root .proto-ui.proto-ui.proto-ui .v14-built {
+  :root .proto-ui.proto-ui.proto-ui .v14-scrim {
     animation: none;
     transition: none;
   }

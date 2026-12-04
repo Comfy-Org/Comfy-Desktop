@@ -19,13 +19,9 @@ import {
 } from '../createScreen'
 import { readiness, searchStarters, SHELVES, type Starter } from '../createStarters'
 import { createInput } from '../createInput'
-import { agentOpens } from '../agentOpens'
 import { buildOf, useEscapeCloses } from './lookKitB'
 import { agentStart, quickPicks, type AgentAnswer } from './v07Agent'
-import { useCreateAgent } from './createAgent'
 import CreateComposer from './CreateComposer.vue'
-import CreateAgentPanel from './CreateAgentPanel.vue'
-import GhostGraph from './GhostGraph.vue'
 
 type Item =
   | { id: string; type: 'blank' }
@@ -51,7 +47,6 @@ const shelf = ref('popular')
 const hover = ref(-1)
 const navigated = ref(false)
 const composer = ref<InstanceType<typeof CreateComposer>>()
-const flow = useCreateAgent()
 
 const q = computed(() => query.value.trim().toLowerCase())
 const workflows = computed(() => [...recentWorkflows.value].sort((a, b) => a.age - b.age))
@@ -130,16 +125,14 @@ function pick(item: Item): void {
 }
 
 function onAsk(a: AgentAnswer): void {
-  if (agentOpens.id === 'comfy') startWithAgentAsk(agentStart(a.prompt))
-  else flow.ask(a)
+  startWithAgentAsk(agentStart(a.prompt))
 }
 
 function key(e: KeyboardEvent): void {
   const last = items.value.length - 1
   const sideways = !query.value && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')
   if (e.key === 'Escape') {
-    if (flow.panel.value) flow.close()
-    else if (query.value) query.value = ''
+    if (query.value) query.value = ''
     else closeCreate()
   } else if (e.key === 'Enter') {
     if (current.value) pick(current.value)
@@ -163,16 +156,7 @@ useEscapeCloses(() => composer.value?.field)
     <div class="v13-canvas" aria-hidden="true" />
 
     <div class="v13-main">
-      <div
-        v-if="flow.build.value"
-        class="v13-built"
-        :class="!flow.panel.value && 'is-faint'"
-        aria-hidden="true"
-      >
-        <GhostGraph :starter="flow.build.value.starter" :agent="flow.ghost.value" />
-      </div>
-
-      <div class="v13-col" :class="flow.panel.value && 'is-hidden'" :aria-hidden="flow.panel.value">
+      <div class="v13-col">
         <h1 class="v13-title">What do you want to make?</h1>
         <CreateComposer
           ref="composer"
@@ -247,15 +231,6 @@ useEscapeCloses(() => composer.value?.field)
         <p class="v13-line" aria-live="polite">{{ line }}</p>
       </div>
     </div>
-
-    <Transition name="ca-dock">
-      <CreateAgentPanel
-        v-if="flow.panel.value"
-        :flow
-        @close="flow.close()"
-        @use="(s) => openTemplate(s.template)"
-      />
-    </Transition>
   </section>
 </template>
 
@@ -285,20 +260,6 @@ useEscapeCloses(() => composer.value?.field)
   justify-content: center;
   padding: 48px 32px;
 }
-:root .proto-ui.proto-ui.proto-ui .v13-built {
-  position: absolute;
-  inset: 32px 24px;
-  display: grid;
-  place-items: center;
-  pointer-events: none;
-}
-:root .proto-ui.proto-ui.proto-ui .v13-built .gg-stage {
-  width: min(1240px, 100%);
-  max-width: none;
-}
-:root .proto-ui.proto-ui.proto-ui .v13-built.is-faint {
-  opacity: 0.2;
-}
 :root .proto-ui.proto-ui.proto-ui .v13-col {
   position: relative;
   z-index: 2;
@@ -309,10 +270,6 @@ useEscapeCloses(() => composer.value?.field)
   align-items: center;
   text-align: center;
   transition: opacity 260ms ease;
-}
-:root .proto-ui.proto-ui.proto-ui .v13-col.is-hidden {
-  opacity: 0;
-  pointer-events: none;
 }
 :root .proto-ui.proto-ui.proto-ui .v13-title {
   color: var(--color-base-foreground);

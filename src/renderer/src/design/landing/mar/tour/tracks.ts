@@ -322,12 +322,12 @@ const main: Track = {
       'agent',
       '10',
       'The agent builds it',
-      'A plan, nodes on the canvas, then Use this workflow.',
+      'A plan, then the nodes built on the canvas in ComfyUI.',
       '119:98',
       { same: 'flow4/ready' },
       [],
       {
-        action: 'Review the plan, then press Use this workflow.',
+        action: 'Review the plan, then press Run or ask for a change.',
         area: '3 · Create and find your work',
         seeAlso: 'flow4/ready'
       }
@@ -867,19 +867,19 @@ const flow4: Track = {
       'building',
       '05',
       'The agent builds it',
-      'The agent says its plan and checks off each step as nodes land on the canvas.',
+      'The New tab becomes a ComfyUI tab. The agent says its plan and checks off each step as nodes land on the canvas.',
       '108:161',
       {
         from: 'nomatch',
         do: [
           { click: has('[role="option"]', 'Ask the agent') },
-          { until: 'aside.ca-agent' },
+          { until: 'aside.ag .ag-steps' },
           { wait: 400 }
         ]
       },
       [
-        ['aside.ca-agent .ca-agent-head', 'Agent panel.'],
-        ['aside.ca-agent .ca-agent-log', 'Steps: photo input, prompt, MiniMax, wiring.']
+        ['aside.ag .ag-head', 'Agent panel.'],
+        ['aside.ag .ag-steps', 'Steps: photo input, prompt, MiniMax.']
       ],
       { action: 'Watch the agent check off each step.', area: 'No strong match: the agent' }
     ),
@@ -887,47 +887,31 @@ const flow4: Track = {
       'ready',
       '06',
       'Ready to use',
-      'A summary of what it built and what it needs. Keep it, or ask for a change.',
+      'A summary of what it built and what it needs. Run it, or ask for a change.',
       '108:198',
       {
         from: 'building',
-        do: [{ until: button('Use this workflow'), timeout: 20000 }, { wait: 400 }]
+        do: [{ until: button('Change something'), timeout: 20000 }, { wait: 400 }]
       },
       [
         [
           re('^(Image to Video) · \\d+ nodes'),
-          'Image to Video · 4 nodes · Needs 18.6 GB · ~4 min.'
+          'Image to Video · 3 nodes · Needs 18.6 GB · ~4 min.'
         ],
-        [button('Use this workflow'), 'Use this workflow, or Change something.'],
+        [button('Change something'), 'Change something.'],
         ['input[placeholder^="Ask for a change"]', 'Ask for a change.'],
-        [text('MiniMax'), 'Nodes wired on the canvas.']
-      ],
-      { action: 'Press Use this workflow.', area: 'No strong match: the agent' }
-    ),
-    step(
-      'used',
-      '07',
-      'Use this workflow',
-      'It opens the matching template’s details, on a build that has its model.',
-      '108:219',
-      {
-        from: 'ready',
-        do: [{ click: button('Use this workflow') }, { until: MODELS, timeout: 8000 }]
-      },
-      [
-        [MODELS, 'Models: Installed on Video Lab.'],
-        [OPEN_ON, 'Open on Video Lab.']
+        [text('MiniMax'), 'Nodes wired on the canvas.'],
+        ['.mg-run', 'Run.']
       ],
       {
-        action: 'Open it on Video Lab.',
-        at: OPEN_ON,
+        action: 'Press Run, or ask for a change.',
         area: 'No strong match: the agent',
-        next: [{ label: 'Opens on the canvas (as Flow 3 · 04)', to: 'flow3/canvas' }]
+        next: [{ label: 'Done: it runs on the canvas' }]
       }
     ),
     step(
       'blank',
-      '08',
+      '07',
       'Blank canvas',
       'An empty canvas: double-click to add a node, or ask the agent to build a workflow.',
       '108:245',

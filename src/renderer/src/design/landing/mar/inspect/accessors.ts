@@ -20,7 +20,6 @@ import { graphHover } from '../create/graphHover'
 import { simonAgent, simonSearch } from '../create/simonSearch'
 import { createInput } from '../create/createInput'
 import { composerSearch } from '../create/composerSearch'
-import { agentOpens } from '../create/agentOpens'
 import { agentEntry } from '../create/agentEntry'
 import { composerPos } from '../create/composerPos'
 import { assetFolderLayout } from '../assets/assetFolderLayout'
@@ -132,7 +131,6 @@ export const ACCESSORS: Record<string, Accessor> = {
   createLook: store(createLook),
   composerSearch: store(composerSearch),
   agentEntry: store(agentEntry),
-  agentOpens: store(agentOpens),
   createInput: store(createInput),
   composerPos: store(composerPos),
   simonSearch: store(simonSearch),

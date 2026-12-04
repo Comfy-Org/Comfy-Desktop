@@ -65,14 +65,8 @@ import MarHomeTour from './homeTour/MarHomeTour.vue'
 import HomeSectionHeader from './HomeSectionHeader.vue'
 import { openOwnWorkflow } from './workflows/openOwn'
 import NewWorkflowTile from './NewWorkflowTile.vue'
-import {
-  openCreate,
-  openCreateAsking,
-  openWorkflow,
-  startWithAgentAsk
-} from './create/createScreen'
+import { openCreate, openWorkflow, startWithAgentAsk } from './create/createScreen'
 import SmartSearch from './create/SmartSearch.vue'
-import { agentOpens } from './create/agentOpens'
 import { agentStart, type AgentAnswer } from './create/looks/v07Agent'
 import { onHome } from './tunerContext'
 import { search } from './search/search'
@@ -143,8 +137,7 @@ function setHomeSearch(el: unknown): void {
 }
 
 function homeAsk(a: AgentAnswer): void {
-  if (agentOpens.id === 'comfy') startWithAgentAsk(agentStart(a.prompt))
-  else openCreateAsking(a.prompt)
+  startWithAgentAsk(agentStart(a.prompt))
 }
 
 function homeSearchKey(e: KeyboardEvent): void {
@@ -221,16 +214,18 @@ const recent = computed<Recent[]>(() =>
         }),
         // With the own workflows (Recents & Assets), the apps used lately mix in.
         ...(can.value.workflows && !can.value.onboarding && !firstTime.value
-          ? USED_APPS.map(({ x, age, when }): Recent => ({
-              id: `app-${x.app}`,
-              src: x.after,
-              title: x.label,
-              meta: 'App',
-              when,
-              age,
-              app: true,
-              open: () => runExample(x)
-            }))
+          ? USED_APPS.map(
+              ({ x, age, when }): Recent => ({
+                id: `app-${x.app}`,
+                src: x.after,
+                title: x.label,
+                meta: 'App',
+                when,
+                age,
+                app: true,
+                open: () => runExample(x)
+              })
+            )
           : [])
       ]
         .sort((a, b) => a.age - b.age)

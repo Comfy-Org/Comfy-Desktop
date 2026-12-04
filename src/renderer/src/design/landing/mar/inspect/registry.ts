@@ -46,7 +46,7 @@ export const PARTS: readonly InspectPart[] = [
     id: 'create',
     label: 'Create button',
     target: '.mcq',
-    design: ['newTabOpens', 'createLook', 'blankStart', 'agentOpens'],
+    design: ['newTabOpens', 'createLook', 'blankStart'],
     state: ['account']
   },
   {
@@ -224,7 +224,6 @@ export const PARTS: readonly InspectPart[] = [
       'createLook',
       'composerSearch',
       'agentEntry',
-      'agentOpens',
       'createInput',
       'composerPos',
       'graphHover',

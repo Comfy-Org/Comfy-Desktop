@@ -26,7 +26,6 @@ import { simonAgent, simonSearch } from '../create/simonSearch'
 import { CREATE_LOOKS } from '../create/looks'
 import { CREATE_INPUTS, createInput } from '../create/createInput'
 import { COMPOSER_SEARCHES, composerSearch } from '../create/composerSearch'
-import { AGENT_OPENS, agentOpens } from '../create/agentOpens'
 import { AGENT_ENTRIES, agentEntry } from '../create/agentEntry'
 import { COMPOSER_POSITIONS, composerPos } from '../create/composerPos'
 import { ASSET_FOLDER_LAYOUTS, assetFolderLayout } from '../assets/assetFolderLayout'
@@ -264,12 +263,6 @@ const onOff = (on: boolean): 'on' | 'off' => (on ? 'on' : 'off')
     v-model="agentEntry.id"
     label="Ask the agent"
     :options="AGENT_ENTRIES"
-  />
-  <Seg
-    v-else-if="k === 'agentOpens'"
-    v-model="agentOpens.id"
-    label="Agent opens"
-    :options="AGENT_OPENS"
   />
   <Seg
     v-else-if="k === 'composerPos'"
