@@ -51,11 +51,11 @@ export type HandoffRoute = 'send' | 'result' | 'promote' | 'auto' | 'split'
  *  ComfyUI once wired and runs in the panel. */
 export type SplitExpand = 'manual' | 'auto'
 export const HANDOFF_ROUTES: { value: HandoffRoute; label: string }[] = [
+  // Alex 11-10: no graph beside the chat; ComfyUI promoted instead.
+  { value: 'promote', label: 'Workflow in ComfyUI only' },
   // Route A (hand off on send) removed from the menu, Alex 11-11; a saved
   // 'send' falls back to B (saved() only takes listed routes).
   { value: 'result', label: 'Workflow on request' },
-  // Alex 11-10: no graph beside the chat; ComfyUI promoted instead.
-  { value: 'promote', label: 'Workflow in ComfyUI only' },
   // Route C (auto hand-off) removed from the menu, Alex 11-11.
   { value: 'split', label: 'Workflow builds beside chat' }
 ]
