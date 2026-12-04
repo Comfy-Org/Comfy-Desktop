@@ -1128,6 +1128,19 @@ describe('Explore Workflows', () => {
     return value
   }
 
+  function captureSearches(): TelemetryActionEventDetail['context'][] {
+    const searches: TelemetryActionEventDetail['context'][] = []
+    const listen: EventListener = (event) => {
+      const detail = (event as CustomEvent<TelemetryActionEventDetail>).detail
+      if (detail.actionName === 'comfy.desktop.templates.search') searches.push(detail.context)
+    }
+    window.addEventListener(TELEMETRY_ACTION_EVENT_NAME, listen)
+    onTestFinished(() => window.removeEventListener(TELEMETRY_ACTION_EVENT_NAME, listen))
+    return searches
+  }
+
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 1500))
+
   async function clearFromMenu(wrapper: Awaited<ReturnType<typeof mountApps>>): Promise<void> {
     await openFilters(wrapper)
     await pickOnMenu('explore-filters-clear')
@@ -1338,14 +1351,7 @@ describe('Explore Workflows', () => {
     window.localStorage.clear()
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])
     const wrapper = await mountWorkflows()
-    const searches: TelemetryActionEventDetail['context'][] = []
-    const listen: EventListener = (event) => {
-      const detail = (event as CustomEvent<TelemetryActionEventDetail>).detail
-      if (detail.actionName === 'comfy.desktop.templates.search') searches.push(detail.context)
-    }
-    window.addEventListener(TELEMETRY_ACTION_EVENT_NAME, listen)
-    onTestFinished(() => window.removeEventListener(TELEMETRY_ACTION_EVENT_NAME, listen))
-    const settled = () => new Promise((resolve) => setTimeout(resolve, 1500))
+    const searches = captureSearches()
 
     await wrapper.get('input').setValue('  Video ')
     await openFilter(wrapper, 'model')
@@ -1374,6 +1380,33 @@ describe('Explore Workflows', () => {
     await wrapper.get('input').setValue('')
     await settled()
     expect(searches, 'clearing the search').toHaveLength(2)
+    wrapper.unmount()
+  })
+
+  it('reports a search made while the catalog loads only once it arrives, with its real matches', async () => {
+    window.localStorage.clear()
+    let answer: (workflows: CatalogWorkflow[]) => void = () => {}
+    listCatalogWorkflows.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    const wrapper = await mountWorkflows()
+    const searches = captureSearches()
+
+    await wrapper.get('input').setValue('video')
+    await settled()
+    expect(searches, 'while the catalog loads').toEqual([])
+
+    answer([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])
+    await flushPromises()
+    await settled()
+    expect(searches).toEqual([
+      {
+        query: 'video',
+        filter_runs_on: [],
+        filter_model: [],
+        sort: 'recommended',
+        active_filters: 0,
+        result_count: 2
+      }
+    ])
     wrapper.unmount()
   })
 
