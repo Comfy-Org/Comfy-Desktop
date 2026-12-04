@@ -126,10 +126,12 @@ const templateSearch = computed(() => ({
   active_filters: activeFilterCount(filters.value)
 }))
 let lastTemplateSearch = templateSearch.value
+const catalogLoaded = computed(() => listedWorkflows.value.length > 0)
 
 watchDebounced(
-  templateSearch,
-  (search) => {
+  [templateSearch, catalogLoaded],
+  ([search, loaded]) => {
+    if (!loaded) return
     const previous = lastTemplateSearch
     lastTemplateSearch = search
     if (JSON.stringify(search) === JSON.stringify(previous)) return
