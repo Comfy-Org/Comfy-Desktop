@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ArrowLeft, Check, Coins, LoaderCircle } from 'lucide-vue-next'
+import { ArrowLeft, Check, ChevronDown, Coins, LoaderCircle } from 'lucide-vue-next'
+import { ComfyWorkflow } from '../icons/comfyIcons'
+import MarItemMenu from '../pages/MarItemMenu.vue'
+import type { MenuLine } from '../pages/menu'
+import HomeStartLine from './HomeStartLine.vue'
+import { homeStart, whenBuildReady } from './homeAsk'
 import { AgentChat } from '../icons/agentChat'
 import Button from '../../ui/Button.vue'
 import MarGraph from '../graph/MarGraph.vue'
@@ -8,7 +13,7 @@ import CreateComposer from '../create/looks/CreateComposer.vue'
 import HomeSubActors from './HomeSubActors.vue'
 import HomeSubStatus from './HomeSubStatus.vue'
 import HomeChatHeader from './HomeChatHeader.vue'
-import { comfyArrow, newChatOnBuild } from './homeAgent'
+import { comfyArrow } from './homeAgent'
 import {
   answerSub,
   paneWorkflow,
@@ -16,7 +21,8 @@ import {
   selectSubChat,
   selectedSub,
   subagents,
-  stopSubScenario,
+  runWorkflows,
+  showWorkflow,
   subBuild,
   openSubWorkflow,
   subScenario,
@@ -36,9 +42,28 @@ const sub = computed(() => selectedSub.value)
 const waiting = computed(() => subagents.subs.filter((s) => s.status === 'needs'))
 const nameOf = (id?: string) => subagents.subs.find((s) => s.id === id)
 
-function newOn(id: string): void {
-  stopSubScenario()
-  newChatOnBuild(id)
+const STATUS: Record<string, string> = {
+  needs: 'Needs you',
+  working: 'Working',
+  done: 'Done',
+  failed: 'Failed'
+}
+const workflowLines = computed<MenuLine[]>(() =>
+  runWorkflows.value.map((w) => ({
+    label: w.title,
+    hint: [w.agents.map((a) => a.name).join(', '), w.status && STATUS[w.status]]
+      .filter(Boolean)
+      .join(' · '),
+    checked: paneWorkflow.value === w.title,
+    run: () => showWorkflow(w.title)
+  }))
+)
+function continueWhenReady(): void {
+  whenBuildReady('Continue in ComfyUI', openSubWorkflow, {
+    build: subBuild.value,
+    kind: 'action',
+    keepStart: true
+  })
 }
 
 function send(): void {
@@ -56,192 +81,189 @@ function send(): void {
 
 <template>
   <div class="hst" data-testid="sub-thread">
-    <section class="hst-chat">
-      <HomeChatHeader
-        :title="sub ? `${sub.name} · ${sub.task}` : subagents.title"
-        :build="subBuild"
-        locked
-        :renamable="!sub"
-        @rename="(t) => (subagents.title = t)"
-        @new-on="newOn"
-      >
-        <template #lead>
-          <Button
-            v-if="sub"
-            variant="ghost"
-            size="icon-sm"
-            :aria-label="`Back to ${subagents.title}`"
-            @click="selectSubChat('lead')"
-          >
-            <ArrowLeft :size="15" />
-          </Button>
-          <span v-if="sub" class="hst-dot" :style="{ '--h': String(sub.hue) }" aria-hidden="true" />
-        </template>
-        <HomeSubStatus v-if="sub" :status="sub.status" :hue="sub.hue" />
-      </HomeChatHeader>
-
-      <div class="hst-scroll">
-        <div class="mx-auto flex w-full max-w-180 flex-col gap-4 px-6 pb-6">
-          <template v-if="!sub">
-            <template v-for="(l, i) in subagents.lead" :key="i">
-              <div v-if="l.kind === 'you'" class="mar-bubble self-end">{{ l.text }}</div>
-              <div v-else-if="l.kind === 'agent' || l.kind === 'summary'" class="flex gap-3">
-                <span class="mar-avatar"><AgentChat :size="14" /></span>
-                <p class="m-0 pt-1 text-sm leading-relaxed">{{ l.text }}</p>
-              </div>
-              <button
-                v-else-if="nameOf(l.sub)"
-                type="button"
-                class="hst-started"
-                :data-started="l.sub"
-                @click="selectSubChat(l.sub!)"
-              >
-                <span class="hst-dot" :style="{ '--h': String(nameOf(l.sub)!.hue) }" />
-                <span class="text-subtle-foreground">Started</span>
-                <span class="min-w-0 truncate text-base-foreground">{{ l.text }}</span>
-                <HomeSubStatus
-                  class="ml-auto"
-                  :status="nameOf(l.sub)!.status"
-                  :hue="nameOf(l.sub)!.hue"
-                />
-              </button>
-            </template>
-          </template>
-
-          <template v-else>
-            <div class="hst-via">
-              <span class="text-subtle-foreground"
-                >You said this · via {{ subScenario?.title }}</span
-              >
-              <span class="text-base-foreground">“{{ subScenario?.prompt }}”</span>
-            </div>
-            <div class="flex gap-3">
-              <span class="mar-avatar"><AgentChat :size="14" /></span>
-              <div class="flex min-w-0 flex-col gap-2 pt-1 text-sm">
-                <p class="m-0 text-muted-foreground">Brief: {{ sub.brief }}</p>
-                <ul class="m-0 flex list-none flex-col gap-1.5 p-0">
-                  <li v-for="(s, i) in sub.log" :key="i" class="flex items-center gap-2">
-                    <Check :size="13" class="text-status-running" />{{ s }}
-                  </li>
-                  <li
-                    v-if="sub.status === 'working' && sub.step"
-                    class="flex items-center gap-2 text-muted-foreground"
-                  >
-                    <LoaderCircle :size="13" class="motion-safe:animate-spin" />{{ sub.step }}
-                  </li>
-                </ul>
-                <div v-if="sub.status === 'needs' && sub.question" class="hst-ask">
-                  <p class="m-0 text-base-foreground">{{ sub.question.text }}</p>
-                  <button
-                    v-for="c in sub.question.choices"
-                    :key="c.label"
-                    type="button"
-                    class="hst-choice"
-                    @click="answerSub(sub.id, c.label)"
-                  >
-                    <span class="text-base-foreground">{{ c.label }}</span>
-                    <span v-if="c.note" class="text-subtle-foreground">{{ c.note }}</span>
-                    <span v-if="c.cost" class="ml-auto flex items-center gap-1 tabular-nums"
-                      ><Coins :size="12" />{{ c.cost }}</span
-                    >
-                  </button>
-                </div>
-                <p
-                  v-if="sub.status === 'done'"
-                  class="m-0 flex items-center gap-2 text-base-foreground"
-                >
-                  <Check :size="14" class="text-status-running" />{{
-                    sub.undone ? 'Undone' : sub.result
-                  }}
-                  <Button
-                    v-if="!sub.undone"
-                    variant="ghost"
-                    size="sm"
-                    class="ml-1"
-                    @click="undoSub(sub.id)"
-                    >Undo</Button
-                  >
-                </p>
-              </div>
-            </div>
-            <template v-for="(r, i) in sub.replies" :key="`r${i}`">
-              <div v-if="r.from === 'you'" class="mar-bubble self-end">{{ r.text }}</div>
-              <div v-else class="flex gap-3">
-                <span class="mar-avatar"><AgentChat :size="14" /></span>
-                <p class="m-0 pt-1 text-sm">{{ r.text }}</p>
-              </div>
-            </template>
-          </template>
-        </div>
-      </div>
-
-      <div class="mx-auto flex w-full max-w-180 flex-col gap-2 px-6 pb-5">
-        <button
-          v-for="w in sub ? [] : waiting"
-          :key="w.id"
-          type="button"
-          class="hst-waiting"
-          @click="selectSubChat(w.id)"
+    <HomeChatHeader
+      :title="sub ? `${sub.name} · ${sub.task}` : subagents.title"
+      :build="subBuild"
+      locked
+      :renamable="!sub"
+      @rename="(t) => (subagents.title = t)"
+    >
+      <template #lead>
+        <Button
+          v-if="sub"
+          variant="ghost"
+          size="icon-sm"
+          :aria-label="`Back to ${subagents.title}`"
+          @click="selectSubChat('lead')"
         >
-          <span class="hst-dot" :style="{ '--h': String(w.hue) }" />
-          <span class="shrink-0 text-base-foreground">{{ w.name }}</span>
-          <span class="min-w-0 truncate text-subtle-foreground">{{ w.question?.text }}</span>
-          <span class="ml-auto shrink-0 text-base-foreground">Answer</span>
-        </button>
-        <CreateComposer
-          v-model="text"
-          class="v15-composer"
-          mode="agent"
-          :placeholder="sub ? `Message ${sub.name}…` : 'Ask for a change…'"
-          send
-          external
-          @ask="send()"
-        />
-      </div>
-    </section>
-
-    <section class="hst-pane" aria-label="Workflow">
-      <header class="hst-pane-head">
-        <div
-          v-if="!sub && (subScenario?.workflows.length ?? 0) > 1"
-          class="hst-switch"
-          role="tablist"
-          aria-label="Workflows"
-        >
-          <button
-            v-for="w in subScenario?.workflows"
-            :key="w"
-            type="button"
-            role="tab"
-            :aria-selected="paneWorkflow === w"
-            :class="paneWorkflow === w && 'is-on'"
-            @click="subagents.leadWorkflow = w"
-          >
-            {{ w }}
-          </button>
-        </div>
-        <span v-else class="min-w-0 truncate">{{ paneWorkflow }}</span>
-        <Button variant="secondary" size="sm" class="ml-auto shrink-0" @click="openSubWorkflow()">
-          Open in ComfyUI<component :is="comfyArrow" :size="13" />
+          <ArrowLeft :size="15" />
         </Button>
-      </header>
-      <div class="hst-pane-body">
-        <div class="hst-canvas" aria-hidden="true">
-          <MarGraph :key="paneWorkflow" :workflow="paneWorkflow" />
+        <span v-if="sub" class="hst-dot" :style="{ '--h': String(sub.hue) }" aria-hidden="true" />
+      </template>
+      <HomeSubStatus v-if="sub" :status="sub.status" :hue="sub.hue" />
+      <MarItemMenu :lines="workflowLines" label="Workflows" align="end">
+        <template #trigger>
+          <Button variant="ghost" size="sm" class="gap-1.5" data-testid="workflows-menu">
+            <ComfyWorkflow :size="14" />Workflows · {{ runWorkflows.length
+            }}<ChevronDown :size="13" />
+          </Button>
+        </template>
+      </MarItemMenu>
+      <Button variant="secondary" size="sm" @click="continueWhenReady()">
+        Continue in ComfyUI<component :is="comfyArrow" :size="13" />
+      </Button>
+    </HomeChatHeader>
+    <div class="hst-body">
+      <section class="hst-chat">
+        <div class="hst-scroll">
+          <div class="mx-auto flex w-full max-w-180 flex-col gap-4 px-6 pb-6">
+            <template v-if="!sub">
+              <template v-for="(l, i) in subagents.lead" :key="i">
+                <div v-if="l.kind === 'you'" class="mar-bubble self-end">{{ l.text }}</div>
+                <div v-else-if="l.kind === 'agent' || l.kind === 'summary'" class="flex gap-3">
+                  <span class="mar-avatar"><AgentChat :size="14" /></span>
+                  <p class="m-0 pt-1 text-sm leading-relaxed">{{ l.text }}</p>
+                </div>
+                <button
+                  v-else-if="nameOf(l.sub)"
+                  type="button"
+                  class="hst-started"
+                  :data-started="l.sub"
+                  @click="selectSubChat(l.sub!)"
+                >
+                  <span class="hst-dot" :style="{ '--h': String(nameOf(l.sub)!.hue) }" />
+                  <span class="text-subtle-foreground">Started</span>
+                  <span class="min-w-0 truncate text-base-foreground">{{ l.text }}</span>
+                  <HomeSubStatus
+                    class="ml-auto"
+                    :status="nameOf(l.sub)!.status"
+                    :hue="nameOf(l.sub)!.hue"
+                  />
+                </button>
+              </template>
+            </template>
+
+            <template v-else>
+              <div class="hst-via">
+                <span class="text-subtle-foreground"
+                  >You said this · via {{ subScenario?.title }}</span
+                >
+                <span class="text-base-foreground">“{{ subScenario?.prompt }}”</span>
+              </div>
+              <div class="flex gap-3">
+                <span class="mar-avatar"><AgentChat :size="14" /></span>
+                <div class="flex min-w-0 flex-col gap-2 pt-1 text-sm">
+                  <p class="m-0 text-muted-foreground">Brief: {{ sub.brief }}</p>
+                  <ul class="m-0 flex list-none flex-col gap-1.5 p-0">
+                    <li v-for="(s, i) in sub.log" :key="i" class="flex items-center gap-2">
+                      <Check :size="13" class="text-status-running" />{{ s }}
+                    </li>
+                    <li
+                      v-if="sub.status === 'working' && sub.step"
+                      class="flex items-center gap-2 text-muted-foreground"
+                    >
+                      <LoaderCircle :size="13" class="motion-safe:animate-spin" />{{ sub.step }}
+                    </li>
+                  </ul>
+                  <div v-if="sub.status === 'needs' && sub.question" class="hst-ask">
+                    <p class="m-0 text-base-foreground">{{ sub.question.text }}</p>
+                    <button
+                      v-for="c in sub.question.choices"
+                      :key="c.label"
+                      type="button"
+                      class="hst-choice"
+                      @click="answerSub(sub.id, c.label)"
+                    >
+                      <span class="text-base-foreground">{{ c.label }}</span>
+                      <span v-if="c.note" class="text-subtle-foreground">{{ c.note }}</span>
+                      <span v-if="c.cost" class="ml-auto flex items-center gap-1 tabular-nums"
+                        ><Coins :size="12" />{{ c.cost }}</span
+                      >
+                    </button>
+                  </div>
+                  <p
+                    v-if="sub.status === 'done'"
+                    class="m-0 flex items-center gap-2 text-base-foreground"
+                  >
+                    <Check :size="14" class="text-status-running" />{{
+                      sub.undone ? 'Undone' : sub.result
+                    }}
+                    <Button
+                      v-if="!sub.undone"
+                      variant="ghost"
+                      size="sm"
+                      class="ml-1"
+                      @click="undoSub(sub.id)"
+                      >Undo</Button
+                    >
+                  </p>
+                </div>
+              </div>
+              <template v-for="(r, i) in sub.replies" :key="`r${i}`">
+                <div v-if="r.from === 'you'" class="mar-bubble self-end">{{ r.text }}</div>
+                <div v-else class="flex gap-3">
+                  <span class="mar-avatar"><AgentChat :size="14" /></span>
+                  <p class="m-0 pt-1 text-sm">{{ r.text }}</p>
+                </div>
+              </template>
+            </template>
+          </div>
         </div>
-        <HomeSubActors :key="paneWorkflow" :workflow="paneWorkflow" />
-      </div>
-    </section>
+
+        <div class="mx-auto flex w-full max-w-180 flex-col gap-2 px-6 pb-5">
+          <button
+            v-for="w in sub ? [] : waiting"
+            :key="w.id"
+            type="button"
+            class="hst-waiting"
+            @click="selectSubChat(w.id)"
+          >
+            <span class="hst-dot" :style="{ '--h': String(w.hue) }" />
+            <span class="shrink-0 text-base-foreground">{{ w.name }}</span>
+            <span class="min-w-0 truncate text-subtle-foreground">{{ w.question?.text }}</span>
+            <span class="ml-auto shrink-0 text-base-foreground">Answer</span>
+          </button>
+          <HomeStartLine v-if="homeStart.build" class="px-1" />
+          <CreateComposer
+            v-model="text"
+            class="v15-composer"
+            mode="agent"
+            :placeholder="sub ? `Message ${sub.name}…` : 'Ask for a change…'"
+            send
+            external
+            @ask="send()"
+          />
+        </div>
+      </section>
+
+      <section class="hst-pane" aria-label="Workflow">
+        <header class="hst-pane-head">
+          <span class="min-w-0 truncate">{{ paneWorkflow }}</span>
+        </header>
+        <div class="hst-pane-body">
+          <div class="hst-canvas" aria-hidden="true">
+            <MarGraph :key="paneWorkflow" :workflow="paneWorkflow" />
+          </div>
+          <HomeSubActors :key="paneWorkflow" :workflow="paneWorkflow" />
+        </div>
+      </section>
+    </div>
   </div>
 </template>
 
 <style scoped src="../agent/agentThread.css"></style>
 <style scoped>
 .hst {
-  position: relative;
   display: flex;
   height: 100%;
   min-height: 0;
+  flex-direction: column;
+}
+.hst-body {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  flex: 1;
 }
 .hst-chat {
   display: flex;
@@ -314,7 +336,7 @@ function send(): void {
 }
 .hst-pane {
   position: absolute;
-  top: 8px;
+  top: 0;
   right: 16px;
   bottom: 16px;
   left: 54%;
@@ -335,23 +357,6 @@ function send(): void {
   border-bottom: 1px solid color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
   color: var(--color-muted-foreground);
   font-size: var(--text-sm);
-}
-:root .proto-ui.proto-ui.proto-ui .hst-switch {
-  display: flex;
-  gap: 2px;
-  padding: 2px;
-  border-radius: var(--radius-control, 8px);
-  background: color-mix(in oklch, var(--color-base-foreground) 6%, transparent);
-}
-:root .proto-ui.proto-ui.proto-ui .hst-switch button {
-  height: 26px;
-  padding: 0 10px;
-  border-radius: calc(var(--radius-control, 8px) - 2px);
-  color: var(--color-muted-foreground);
-}
-:root .proto-ui.proto-ui.proto-ui .hst-switch button.is-on {
-  background: var(--color-content-background);
-  color: var(--color-base-foreground);
 }
 .hst-pane-body {
   position: relative;

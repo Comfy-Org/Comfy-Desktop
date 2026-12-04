@@ -23,7 +23,8 @@ const {
   icon,
   pickOnly = false,
   run,
-  tooltip
+  tooltip,
+  menuLabel = 'Choose the build to open'
 } = defineProps<{
   target: ProtoInstance
   label?: string
@@ -31,6 +32,7 @@ const {
   pickOnly?: boolean
   run?: () => void
   tooltip?: string
+  menuLabel?: string
 }>()
 const emit = defineEmits<{ pick: [build: ProtoInstance] }>()
 
@@ -50,7 +52,7 @@ const problem = (i: ProtoInstance): string | undefined =>
     :label
     :icon="icon ?? (target.kind === 'cloud' ? Cloud : Laptop)"
     :tooltip="tooltip ?? `Opens in ${target.name}`"
-    menu-label="Choose the build to open"
+    :menu-label="menuLabel"
     @run="run ? run() : hostActions.launch(target)"
   >
     <template v-if="recentInstances.length > 1" #menu>

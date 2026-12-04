@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch, watchEffect } from 'vue'
 import { ArrowUp, ArrowUpRight, Check, ChevronDown, Cloud, Laptop, LogIn } from 'lucide-vue-next'
 import { AgentChat } from '../icons/agentChat'
 import Button from '../../ui/Button.vue'
@@ -7,9 +7,8 @@ import MarRunOn from '../runOn/MarRunOn.vue'
 import CreateComposer from '../create/looks/CreateComposer.vue'
 import HomeChatHeader from './HomeChatHeader.vue'
 import { chatMenuLines, renameOpenChat as renameOpen } from './recentChats'
-import { newChatOnBuild } from './homeAgent'
 import HomeStartLine from './HomeStartLine.vue'
-import { homeStart, startsSubagents, whenBuildReady } from './homeAsk'
+import { homeStart, startInBackground, startsSubagents, whenBuildReady } from './homeAsk'
 import { m4HomeBox } from './palette'
 import LocationIcon from '../../ui/LocationIcon.vue'
 import HomeAgentGraph from './HomeAgentGraph.vue'
@@ -33,7 +32,6 @@ import {
   continueInComfy,
   chatBuild,
   spentLine,
-  continueStatus,
   homeAgent,
   comfyArrow,
   promoting,
@@ -125,17 +123,37 @@ function start(): void {
   const picked = refs.value
   text.value = ''
   refs.value = []
-  whenBuildReady(prompt, () => startsSubagents(prompt) || startHomeAgent(prompt, false, picked))
+  whenBuildReady(prompt, () => startsSubagents(prompt) || startHomeAgent(prompt, false, picked), {
+    keepStart: true
+  })
 }
+
+/** The chat's build: a follow-up or Continue waits for it to be up. */
+const thisBuild = computed(() => chatBuild.value ?? activeInstance.value)
+function continueWhenReady(): void {
+  whenBuildReady('Continue in ComfyUI', continueInComfy, {
+    build: thisBuild.value,
+    kind: 'action',
+    keepStart: true
+  })
+}
+watchEffect(() => {
+  if (!homeAgent.messages.length) startInBackground(activeInstance.value)
+})
 
 // While the app is being built, the composer talks to Mar's builder.
 const busy = computed(() => homeAgent.busy || flow.busy)
 function send(): void {
   if ((!text.value.trim() && !refs.value.length) || busy.value) return
-  if (appBuilding.value) flowSend(text.value)
-  else replyHomeAgent(text.value, refs.value)
+  const said = text.value
+  const picked = refs.value
   text.value = ''
   refs.value = []
+  if (appBuilding.value) return flowSend(said)
+  whenBuildReady(said, () => replyHomeAgent(said, picked), {
+    build: thisBuild.value,
+    keepStart: true
+  })
 }
 
 watch(
@@ -216,7 +234,6 @@ function parts(t: string): { text: string; bold: boolean }[] {
       :lines="chatLines"
       @picked="pickedBuild()"
       @rename="renameOpen"
-      @new-on="newChatOnBuild"
     >
       <span v-if="status" class="text-sm text-subtle-foreground">{{ status }}</span>
       <!-- Alex 11-11, in-chat switcher: this chat's workflows, once one is
@@ -240,8 +257,7 @@ function parts(t: string): { text: string; bold: boolean }[] {
       <!-- B2: the way to ComfyUI, where Mar had New chat; its build's state. -->
       <span v-if="showContinue" class="flex items-center gap-2.5">
         <HomeAgentWorkflowList v-if="showWorkflows" mode="header" />
-        <span class="ha-continue-status text-sm text-subtle-foreground">{{ continueStatus }}</span>
-        <Button variant="secondary" size="sm" @click="continueInComfy()">
+        <Button variant="secondary" size="sm" @click="continueWhenReady()">
           Continue in ComfyUI<component :is="comfyArrow" :size="13" />
         </Button>
       </span>
@@ -408,7 +424,7 @@ function parts(t: string): { text: string; bold: boolean }[] {
                   class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"
                 >
                   You can also change this directly in ComfyUI.
-                  <Button variant="secondary" size="sm" @click="continueInComfy()">
+                  <Button variant="secondary" size="sm" @click="continueWhenReady()">
                     Continue in ComfyUI<component :is="comfyArrow" :size="13" />
                   </Button>
                 </p>
@@ -485,6 +501,7 @@ function parts(t: string): { text: string; bold: boolean }[] {
       </div>
 
       <div class="mar-dock">
+        <HomeStartLine v-if="homeStart.build" class="mx-auto mb-2 w-full max-w-180 px-1" />
         <form
           class="mar-composer relative mx-auto w-full max-w-180"
           :class="overBox && 'ha-drop-box'"

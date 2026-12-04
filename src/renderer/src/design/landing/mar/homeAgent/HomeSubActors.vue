@@ -42,12 +42,21 @@ function measure(): void {
     boxes[s.id] = { x: left, y: top, w: right - left, h: bottom - top }
   }
 }
-let tick: ReturnType<typeof setInterval> | undefined
-onMounted(() => {
+/** Shown once the graph has laid out and fitted: the boxes stopped moving. */
+const settled = ref(false)
+let stable = 0
+let last = ''
+let frame = 0
+function track(): void {
   measure()
-  tick = setInterval(measure, 200)
-})
-onBeforeUnmount(() => clearInterval(tick))
+  const now = JSON.stringify(boxes)
+  stable = now === last && now !== '{}' ? stable + 1 : 0
+  last = now
+  if (stable >= 4) settled.value = true
+  frame = requestAnimationFrame(track)
+}
+onMounted(() => (frame = requestAnimationFrame(track)))
+onBeforeUnmount(() => cancelAnimationFrame(frame))
 
 const hue = (s: SubAgent): Record<string, string> => ({ '--h': String(s.hue) })
 /** The tag's left edge: the group's, pulled in so tag and step stay in the pane. */
@@ -65,7 +74,7 @@ function toThread(s: SubAgent): void {
 </script>
 
 <template>
-  <div ref="root" class="hsa" data-testid="sub-actors">
+  <div ref="root" class="hsa" :class="settled && 'is-settled'" data-testid="sub-actors">
     <template v-for="s in actors" :key="s.id">
       <template v-if="boxes[s.id]">
         <div
@@ -160,19 +169,19 @@ function toThread(s: SubAgent): void {
   position: absolute;
   inset: 0;
   z-index: 2;
+  opacity: 0;
   pointer-events: none;
+  transition: opacity 150ms ease;
+}
+.hsa.is-settled {
+  opacity: 1;
 }
 .hsa-ring {
   position: absolute;
   border: 1.5px dashed oklch(0.68 0.13 var(--h));
   border-radius: 14px;
   opacity: 0.55;
-  transition:
-    opacity 600ms ease,
-    left 200ms ease,
-    top 200ms ease,
-    width 200ms ease,
-    height 200ms ease;
+  transition: opacity 600ms ease;
 }
 .hsa-ring.is-needs,
 .hsa-ring.is-failed {
@@ -183,9 +192,6 @@ function toThread(s: SubAgent): void {
 }
 .hsa-anchor {
   position: absolute;
-  transition:
-    left 200ms ease,
-    top 200ms ease;
 }
 .hsa-actor,
 .hsa-result {
@@ -308,12 +314,11 @@ function toThread(s: SubAgent): void {
 @keyframes hsa-in {
   from {
     opacity: 0;
-    transform: translateY(4px);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .hsa-ring,
-  .hsa-anchor {
+  .hsa,
+  .hsa-ring {
     transition: none;
   }
   .hsa-actor,

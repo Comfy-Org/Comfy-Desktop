@@ -167,6 +167,8 @@ export const subagents = reactive({
   selected: 'lead',
   /** The workflow the pane shows while the lead is selected. */
   leadWorkflow: '',
+  /** Workflows ⌄ picked one: the pane shows it, whichever chat is open. */
+  paneOverride: '',
   /** The lead chat's name (its header's Rename changes it). */
   title: '',
   /** The build the whole run stays on (Alex 12-04: one chat, one build):
@@ -187,7 +189,9 @@ export function openSubWorkflow(): void {
 }
 export const selectedSub = computed(() => subagents.subs.find((s) => s.id === subagents.selected))
 /** The workflow in the pane. */
-export const paneWorkflow = computed(() => selectedSub.value?.workflow ?? subagents.leadWorkflow)
+export const paneWorkflow = computed(
+  () => subagents.paneOverride || selectedSub.value?.workflow || subagents.leadWorkflow
+)
 
 const ORDER: Record<SubStatus, number> = { needs: 0, failed: 1, working: 2, done: 3 }
 /** Subchats for the sidebar: needs-you first among siblings. */
@@ -288,6 +292,7 @@ export function answerSub(id: string, choice: string): void {
 }
 
 export function selectSubChat(id: string): void {
+  subagents.paneOverride = ''
   subagents.selected = id
   subagents.shown = true
   proto.mode = 'agent'
@@ -401,4 +406,19 @@ function portraitFix(): { nodes: ReturnType<typeof createNode>[]; links: Link[];
     ],
     groups: []
   }
+}
+
+/** Workflows ⌄ (the header): each workflow this run made, with its agent
+ *  and status, needs-you first. */
+export const runWorkflows = computed(() =>
+  (subScenario.value?.workflows ?? [])
+    .map((w) => {
+      const on = subagents.subs.filter((s) => s.workflow === w)
+      const top = [...on].sort((a, b) => ORDER[a.status] - ORDER[b.status])[0]
+      return { title: w, agents: on, status: top?.status }
+    })
+    .sort((a, b) => (a.status ? ORDER[a.status] : 9) - (b.status ? ORDER[b.status] : 9))
+)
+export function showWorkflow(w: string): void {
+  subagents.paneOverride = w
 }

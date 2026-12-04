@@ -19,7 +19,10 @@ import { cancelHomeStart, homeStart, homeStartLeft } from './homeAsk'
     <LoaderCircle :size="14" class="shrink-0 motion-safe:animate-spin" />
     <span class="shrink-0 text-base-foreground">Starting {{ homeStart.build.name }}…</span>
     <span class="shrink-0">about {{ homeStartLeft }} s</span>
-    <span class="min-w-0 truncate">· “{{ homeStart.prompt }}” sends when it's ready</span>
+    <span v-if="homeStart.kind === 'message'" class="min-w-0 truncate"
+      >· “{{ homeStart.prompt }}” sends when it's ready</span
+    >
+    <span v-else class="min-w-0 truncate">· {{ homeStart.prompt }} when it's ready</span>
     <Button variant="link" size="sm" class="ml-auto shrink-0" @click="cancelHomeStart()">
       Cancel
     </Button>

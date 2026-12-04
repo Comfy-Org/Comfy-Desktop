@@ -1,7 +1,14 @@
 import { computed, reactive, watch } from 'vue'
 import type { ProtoInstance } from '../../mock'
 import { activeInstance, proto, toast } from '../../useProto'
-import { START_TICK_MS, beginStart, cancelRun, nowOf, runs } from '../build/homeRun'
+import {
+  START_TICK_MS,
+  beginStart,
+  cancelRun,
+  nowOf,
+  restartAfterFailure,
+  runs
+} from '../build/homeRun'
 import { startFailures } from '../build/comfyStart'
 import { agentStart } from '../create/looks/v07Agent'
 import { startWithAgentAsk } from '../create/createScreen'
@@ -17,8 +24,33 @@ import { scenarioFor, startSubScenario } from './subagents'
  */
 export const homeStart = reactive({
   build: null as ProtoInstance | null,
-  prompt: ''
+  prompt: '',
+  /** What waits: a message (quoted) or an action ("Continue in ComfyUI"). */
+  kind: 'message' as 'message' | 'action',
+  /** Cancel drops only what waits; the build keeps starting (Agent page). */
+  keepStart: false
 })
+
+/** A build's state for the Agent page's chip (Cloud is always ready). */
+export type BuildNow = 'running' | 'starting' | 'stopped' | 'failed'
+export function buildNowOf(i: ProtoInstance): BuildNow {
+  if (i.kind !== 'local') return 'running'
+  if (startFailures.has(i.id)) return 'failed'
+  const now = nowOf(i)
+  return now === 'running' ? 'running' : now === 'starting' ? 'starting' : 'stopped'
+}
+/** Seconds left on a build's start. */
+export function startLeft(i: ProtoInstance): number {
+  const run = runs.get(i.id)
+  return Math.max(1, Math.ceil(((100 - (run?.percent ?? 0)) * START_TICK_MS) / 1000))
+}
+/** A new chat's stopped build starts quietly (Alex 12-04). */
+export function startInBackground(i: ProtoInstance): void {
+  if (buildNowOf(i) === 'stopped') beginStart(i)
+}
+export function retryStart(i: ProtoInstance): void {
+  restartAfterFailure(i)
+}
 
 /** Seconds left on the start, from Mar's start progress. */
 export const homeStartLeft = computed(() => {
@@ -36,12 +68,22 @@ function openInComfy(prompt: string): void {
 
 let pending: (() => void) | null = null
 
-/** Runs `send` now if the picked build is up; else starts it and waits. */
-export function whenBuildReady(prompt: string, send: () => void): void {
-  const build = activeInstance.value
+/** Runs `send` now if the build is up; else starts it and waits. */
+export function whenBuildReady(
+  prompt: string,
+  send: () => void,
+  opts: { build?: ProtoInstance; kind?: 'message' | 'action'; keepStart?: boolean } = {}
+): void {
+  const build = opts.build ?? activeInstance.value
   if (!needsStart(build)) return send()
+  if (startFailures.has(build.id)) restartAfterFailure(build)
   pending = send
-  Object.assign(homeStart, { build, prompt })
+  Object.assign(homeStart, {
+    build,
+    prompt,
+    kind: opts.kind ?? 'message',
+    keepStart: opts.keepStart ?? false
+  })
   beginStart(build)
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
 }
@@ -69,7 +111,7 @@ function settle(): (() => void) | null {
 }
 
 export function cancelHomeStart(): void {
-  if (homeStart.build) cancelRun(homeStart.build)
+  if (homeStart.build && !homeStart.keepStart) cancelRun(homeStart.build)
   settle()
 }
 

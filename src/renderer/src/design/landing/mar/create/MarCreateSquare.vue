@@ -7,7 +7,7 @@ import { marNav, marPanelsOn } from '../shell/marShell'
 import MarOpenBuildButton from '../MarOpenBuildButton.vue'
 import { can } from '../../milestones'
 import { activeInstance, hostActions, proto } from '../../useProto'
-import { newAgentPageChat } from '../homeAgent/homeAgent'
+import { newAgentPageChat, newChatOnBuild } from '../homeAgent/homeAgent'
 import { createScreen, openCreate } from './createScreen'
 
 const rail = computed(() => marPanelsOn.value && marNav.collapsed)
@@ -29,9 +29,18 @@ function create(): void {
           <Plus :size="16" :stroke-width="2.25" />
         </Button>
       </Tooltip>
-      <Button v-else variant="primary" size="md" block @click="newAgentPageChat()">
-        <Plus :size="16" :stroke-width="2.25" />New chat
-      </Button>
+      <MarOpenBuildButton
+        v-else
+        class="mcq-split"
+        :target="activeInstance"
+        label="New chat"
+        :icon="Plus"
+        :run="newAgentPageChat"
+        :tooltip="`New chat on ${activeInstance.name}`"
+        menu-label="Start a new chat on"
+        pick-only
+        @pick="(b) => newChatOnBuild(b.id)"
+      />
     </template>
     <Tooltip v-else-if="rail" content="Create" side="right">
       <Button
