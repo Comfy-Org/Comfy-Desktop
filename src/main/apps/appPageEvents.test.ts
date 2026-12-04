@@ -38,6 +38,7 @@ import {
   APP_PAGE_EVENT_PREFIX,
   DESKTOP_APP_EVENTS,
   MAX_PAGE_EVENT_PROPERTIES,
+  PAGE_RUN_FINISHED_PER_MINUTE,
   UNLIMITED_EVENT_NAMES,
   _resetPageEventLimitsForTest,
   checkAppPageEvent,
@@ -307,6 +308,30 @@ describe('trackAppPageEvent through Desktop telemetry', () => {
       expect.objectContaining({ app_id: APP, where: 'local', outcome: 'failed' })
     ])
     expect(JSON.stringify(sdkCaptures)).not.toContain(promptId)
+    _resetRunsForTest()
+  })
+
+  it('counts a local request end against the page run_finished budget, and refuses it once that is spent', () => {
+    telemetry.setConsentState('granted')
+    telemetry.bindAnonymousId('anon-1', 'anon-1', {})
+    _resetRunsForTest()
+    const promptId = '0b1c2d3e-aaaa-bbbb-cccc-0123456789ab'
+    runAccepted(promptId, 'studio', APP, 1_000, undefined, null, true)
+    noteRunMessage({ type: 'execution_start', data: { prompt_id: promptId, timestamp: 2_000 } })
+    noteRunMessage({ type: 'execution_success', data: { prompt_id: promptId, timestamp: 3_000 } })
+    for (let i = 0; i < PAGE_RUN_FINISHED_PER_MINUTE; i++) {
+      trackAppPageEvent('run_finished', { where: 'cloud', outcome: 'success' }, APP)
+    }
+    const before = appCaptures().length
+
+    expect(
+      trackAppPageEvent(
+        'run_finished',
+        { where: 'local', outcome: 'failed', prompt_id: promptId },
+        APP
+      )
+    ).toBe(false)
+    expect(appCaptures()).toHaveLength(before)
     _resetRunsForTest()
   })
 })
