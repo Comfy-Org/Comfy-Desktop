@@ -1,10 +1,14 @@
-import { contextBridge } from 'electron'
+import { contextBridge, ipcRenderer } from 'electron'
 import { buildElectronApi } from './api'
 
 const api = buildElectronApi()
+const desktopPanelHost = {
+  setNativeDialogOpen: (open: boolean) => ipcRenderer.send('comfy-window:native-dialog', open)
+}
 
 if (process.contextIsolated) {
   contextBridge.exposeInMainWorld('api', api)
+  contextBridge.exposeInMainWorld('desktopPanelHost', desktopPanelHost)
 } else {
-  ;(globalThis as Record<string, unknown>).api = api
+  Object.assign(globalThis, { api, desktopPanelHost })
 }

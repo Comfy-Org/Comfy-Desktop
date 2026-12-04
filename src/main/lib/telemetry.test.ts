@@ -969,6 +969,34 @@ describe('ops-flag person targeting', () => {
     }
   )
 
+  it.each([
+    [true, 'on'],
+    [false, 'off']
+  ] as const)(
+    'sends beta_features with beta %s, with or without consent',
+    async (enabled, value) => {
+      for (const consent of ['granted', 'denied', null] as const) {
+        setupTelemetry({ consent })
+        telemetry.setFlagEvaluationBetaFeatures(enabled)
+
+        await evaluate()
+
+        expect(lastPersonProperties(), `consent ${consent}`).toEqual({
+          ...BASE_PROPS,
+          beta_features: value
+        })
+      }
+    }
+  )
+
+  it('sends no beta_features before the setting has been read', async () => {
+    setupTelemetry({ consent: 'granted' })
+
+    await evaluate()
+
+    expect(lastPersonProperties()).not.toHaveProperty('beta_features')
+  })
+
   it('sends no sac_state before it has been read', async () => {
     setupTelemetry({ consent: 'granted' })
 

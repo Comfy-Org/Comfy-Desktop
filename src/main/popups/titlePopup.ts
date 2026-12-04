@@ -2212,6 +2212,11 @@ export function registerTitlePopupIpc(bindings: TitlePopupHostBindings): void {
     }
   )
 
+  ipcMain.handle('comfy-titlepopup:runtime-version', (event) => {
+    if (!isGlobalSettingsSender(event.sender)) throw new Error('Settings popup required')
+    return `Electron ${process.versions.electron} · ${process.platform} ${process.arch}`
+  })
+
   ipcMain.handle('comfy-titlepopup:global-settings-check-for-update', async (event) => {
     const popupEntry = titlePopupsByWebContents.get(event.sender.id)
     if (!popupEntry || popupEntry.kind !== 'global-settings') {

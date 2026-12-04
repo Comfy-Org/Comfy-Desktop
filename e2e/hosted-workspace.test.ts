@@ -75,6 +75,11 @@ test('the hosted workspace admits only its configured origin and reveals on read
     res.setHeader('content-type', 'text/html')
     res.end(
       '<main>Workspace fixture</main>' +
+        '<button id="list-builds">List local builds</button><output id="local-builds"></output>' +
+        '<script>document.querySelector("#list-builds").onclick = async () => {' +
+        'const builds = await window.comfyDesktopHost.builds.list();' +
+        'document.querySelector("#local-builds").textContent = builds.map(({ name }) => name).join(", ");' +
+        '};</script>' +
         '<a id="external" href="' +
         externalUrl +
         '">External</a>' +
@@ -129,6 +134,8 @@ test('the hosted workspace admits only its configured origin and reveals on read
       expect(await visiblePanel(application)).toContain('panel.html')
       await native.click('[data-testid="app-sidebar-home"]')
       await expect.poll(() => visiblePanel(application)).toBe(url)
+      expect(await page.click('#list-builds')).toBe(true)
+      await expect.poll(() => page.textOf('#local-builds')).toBe('Local build')
 
       await application.evaluate(({ webContents }) => {
         const panel = webContents
@@ -296,7 +303,7 @@ test('a background build update can cancel a hosted Home close @macos @windows',
   }
 })
 
-test('an unavailable hosted workspace leaves the packaged native panel usable @macos @windows', async () => {
+test('an unavailable hosted workspace leaves the native panel usable @macos @windows', async () => {
   const failure = Promise.withResolvers<() => void>()
   let failing = false
   const allowed = await serve((req) => {
@@ -332,6 +339,55 @@ test('an unavailable hosted workspace leaves the packaged native panel usable @m
     expect(await native.evaluate('typeof window.comfyDesktopHost')).toBe('undefined')
   } finally {
     await cleanup()
+    await allowed.close()
+  }
+})
+
+test('losing the hosted network before reload returns to the native panel @macos @windows', async () => {
+  const allowed = await serve((_req, res) => {
+    res.setHeader('content-type', 'text/html')
+    res.setHeader('cache-control', 'no-store')
+    res.end('<main>Hosted workspace</main>')
+  })
+  const url = allowed.origin + '/workspace/'
+  try {
+    const { application, cleanup } = await launchHostedWorkspace(url)
+    try {
+      const id = await waitForWebContents(application, url)
+      const page = new WebContentsPage(application, url)
+      const native = new WebContentsPage(application, 'panel.html')
+      await native.waitForVisible('[data-testid="home-view"]')
+      await page.evaluate('window.comfyDesktopHost.panelReady()')
+      await expect.poll(() => visiblePanel(application)).toBe(url)
+      expect(await page.evaluate('navigator.onLine')).toBe(true)
+
+      await application.evaluate(async ({ webContents }, id) => {
+        const hosted = webContents.fromId(id)!
+        hosted.debugger.attach('1.3')
+        await hosted.debugger.sendCommand('Network.enable')
+        await hosted.debugger.sendCommand('Network.emulateNetworkConditions', {
+          offline: true,
+          latency: 0,
+          downloadThroughput: -1,
+          uploadThroughput: -1
+        })
+      }, id)
+      await expect.poll(() => page.evaluate('navigator.onLine')).toBe(false)
+      const loadError = await application.evaluate(({ webContents }, id) => {
+        const hosted = webContents.fromId(id)!
+        return new Promise<string>((resolve) => {
+          hosted.once('did-fail-load', (_event, _code, description) => resolve(description))
+          hosted.reloadIgnoringCache()
+        })
+      }, id)
+      expect(loadError).toBe('ERR_INTERNET_DISCONNECTED')
+      await expect.poll(() => visiblePanel(application)).toMatch(/^file:.*\/panel\.html/)
+      expect(await native.click('[data-testid="app-sidebar-assets"]')).toBe(true)
+      await native.waitForVisible('[data-testid="assets-view"]')
+    } finally {
+      await cleanup()
+    }
+  } finally {
     await allowed.close()
   }
 })
