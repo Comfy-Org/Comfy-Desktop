@@ -2,7 +2,7 @@
 import { onBeforeUpdate, useTemplateRef, type ComponentPublicInstance } from 'vue'
 import ChooserInstallTile from './ChooserInstallTile.vue'
 import ChooserAvailableBuildTile from './ChooserAvailableBuildTile.vue'
-import Skeleton from '@comfyorg/design-system/skeleton/Skeleton'
+import ChooserSkeletonTile from './ChooserSkeletonTile.vue'
 import ChooserCloudBuildTile, { type CloudBuildMenuAction } from './ChooserCloudBuildTile.vue'
 import { useAutoStartBuild } from '../../composables/useAutoStartBuild'
 import type { DevPlatformBuild, DevPlatformCloudBuild, Installation } from '../../types/ipc'
@@ -145,12 +145,7 @@ function unlockTileSize(el: Element): void {
         @install="emit('install-build', $event)"
         @run-on-cloud="emit('run-build-on-cloud', $event)"
       />
-      <Skeleton
-        v-for="slot in props.loadingTiles"
-        :key="`loading:${slot}`"
-        class="h-25 rounded-2xl"
-        data-testid="managed-build-loading"
-      />
+      <ChooserSkeletonTile v-for="slot in props.loadingTiles" :key="`loading:${slot}`" />
     </TransitionGroup>
   </div>
 </template>
