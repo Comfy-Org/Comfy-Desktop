@@ -140,6 +140,8 @@ const searchHere = (): boolean => when.searchTweaks.value
 /** Homepage Agent's switches (prototypeOptions' groups), as Playground rows:
  *  `ha:<group key>`, drawn by TunerControl from the same models. */
 const homeAgentOn = (): boolean => can.value.homeAgent
+/** Rows that only matter on M2 (our full-screen chat and its hand-off). */
+const M2_ONLY = ['ha:handoffRoute', 'ha:agentPanel']
 const HOME_AGENT_ENTRIES_ROWS: TunerEntry[] = [
   { key: 'ha:askOpens', label: 'Ask the agent opens', options: ASK_OPENS },
   { key: 'ha:handoffRoute', label: 'Hand-off route', options: HANDOFF_ROUTES },
@@ -152,7 +154,7 @@ const HOME_AGENT_ENTRIES_ROWS: TunerEntry[] = [
 ].map((e) => ({
   ...e,
   group: 'homeAgent' as const,
-  available: e.key === 'ha:handoffRoute' ? () => homeAgentOn() && !homeAgent.m4Handoff : homeAgentOn
+  available: M2_ONLY.includes(e.key) ? () => homeAgentOn() && !homeAgent.m4Handoff : homeAgentOn
 }))
 
 export const ENTRIES: TunerEntry[] = [
