@@ -44,6 +44,9 @@ const tone = HOME_BUILD_TONES.tide
 const statusLabel = computed(() => t(`devPlatform.managedBuilds.status.${cloudBuild.status}`))
 const isRunning = computed(() => cloudBuild.status === 'running')
 const isStopped = computed(() => cloudBuild.status === 'stopped')
+const isChanging = computed(
+  () => cloudBuild.status === 'starting' || cloudBuild.status === 'stopping'
+)
 const STOPPED_GLOW = '#6b6b6b'
 const canStart = computed(() => cloudBuild.status === 'stopped')
 const canStop = computed(() => cloudBuild.status !== 'stopped' && cloudBuild.status !== 'stopping')
@@ -148,6 +151,12 @@ function select(action: CloudBuildMenuAction): void {
         <span
           v-if="isRunning"
           class="size-1.5 shrink-0 rounded-full bg-[#59d38c] shadow-[0_0_0_3px_rgb(89_211_140/0.36)]"
+          aria-hidden="true"
+        />
+        <span
+          v-else-if="isChanging"
+          class="size-1.5 shrink-0 animate-status-starting rounded-full bg-status-starting shadow-[0_0_0_3px_rgb(245_158_11/0.36)] motion-reduce:animate-none"
+          data-testid="managed-build-cloud-changing"
           aria-hidden="true"
         />
         <span class="truncate" data-testid="managed-build-cloud-status">{{ statusLabel }}</span>
