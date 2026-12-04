@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { House, MessageSquare, Plus } from 'lucide-vue-next'
+import { ArrowLeft, House, MessageSquare, Plus } from 'lucide-vue-next'
 import Button from '../../ui/Button.vue'
 import { agent, resetAgent } from '../../agent'
 import { flow, resetFlow } from '../../appFlow'
@@ -52,9 +52,12 @@ function newChat(): void {
     <Button
       variant="ghost"
       class="h-8 w-full justify-start gap-2.5 px-3 text-sm font-normal"
-      title="Home"
+      :title="can.homeAgent ? 'Back to home' : 'Home'"
       @click="goModeHome()"
-      ><House :size="15" /><span class="sidebar-label text-left">Home</span></Button
+      ><ArrowLeft v-if="can.homeAgent" :size="15" /><House v-else :size="15" /><span
+        class="sidebar-label text-left"
+        >{{ can.homeAgent ? 'Back to home' : 'Home' }}</span
+      ></Button
     >
     <Button
       variant="ghost"
