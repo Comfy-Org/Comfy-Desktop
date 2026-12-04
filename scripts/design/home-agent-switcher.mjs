@@ -200,7 +200,7 @@ const workflowsBtn = (page) => page.getByRole('button', { name: /^Workflows · \
 
 // B2: no side panel; the header's list continues in ComfyUI.
 {
-  const { ctx, page } = await chat('Workflow in ComfyUI only')
+  const { ctx, page } = await chat('M2 · Agent full screen')
   await reply(
     page,
     'Build a workflow from this',

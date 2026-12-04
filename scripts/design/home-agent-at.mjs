@@ -180,7 +180,7 @@ const heads = async (page) =>
 
 // ComfyUI's panel, both layouts: a Nodes section.
 for (const layout of ['Mar', 'Prod layout']) {
-  const { ctx, page } = await chat('Workflow in ComfyUI only', [layout])
+  const { ctx, page } = await chat('M2 · Agent full screen', [layout])
   await page
     .getByRole('button', { name: /^Continue in ComfyUI/ })
     .first()

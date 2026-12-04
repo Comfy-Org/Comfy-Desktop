@@ -15,6 +15,9 @@ import {
   agentCredits,
   CREDITS_POPOVER,
   ASK_OPENS,
+  askOpensOf,
+  BESIDE_ROUTES,
+  setAskOpens,
   HANDOFF_ROUTES,
   homeAgent,
   type HandoffRoute
@@ -47,10 +50,7 @@ const user = computed({
 })
 // Milestone 12 (DES-1328): the hand-off route, and what's missing
 // before the agent can run.
-const askOpens = computed({
-  get: () => (homeAgent.m4Handoff ? 'comfy' : 'agent'),
-  set: (v) => (homeAgent.m4Handoff = v === 'comfy')
-})
+const askOpens = computed({ get: askOpensOf, set: setAskOpens })
 const handoffRoute = computed({
   get: () => homeAgent.route as string,
   set: (v) => {
@@ -138,7 +138,7 @@ export const prototypeGroups = computed<PrototypeGroup[]>(() =>
       key: 'handoffRoute',
       label: 'Hand-off route',
       model: handoffRoute,
-      options: HANDOFF_ROUTES
+      options: askOpensOf() === 'beside' ? BESIDE_ROUTES : HANDOFF_ROUTES
     },
     // Alex 11-11: a "build" chat's result, as a row or a card.
     can.value.homeAgent && {
