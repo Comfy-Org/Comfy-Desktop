@@ -5,6 +5,8 @@ import { AgentChat } from '../icons/agentChat'
 import Button from '../../ui/Button.vue'
 import MarRunOn from '../runOn/MarRunOn.vue'
 import CreateComposer from '../create/looks/CreateComposer.vue'
+import HomeStartLine from './HomeStartLine.vue'
+import { homeStart, whenBuildReady } from './homeAsk'
 import { buildPicker } from './buildPicker'
 import { m4HomeBox } from './palette'
 import LocationIcon from '../../ui/LocationIcon.vue'
@@ -116,9 +118,11 @@ function dragLeave(e: DragEvent, box = false): void {
 }
 function start(): void {
   if (!text.value.trim()) return
-  startHomeAgent(text.value, false, refs.value)
+  const prompt = text.value
+  const picked = refs.value
   text.value = ''
   refs.value = []
+  whenBuildReady(prompt, () => startHomeAgent(prompt, false, picked))
 }
 
 // While the app is being built, the composer talks to Mar's builder.
@@ -327,6 +331,7 @@ function parts(t: string): { text: string; bold: boolean }[] {
           </span>
         </div>
       </form>
+      <HomeStartLine v-if="homeStart.build" class="mt-3 w-full max-w-[40rem] px-1" />
     </div>
 
     <template v-else>

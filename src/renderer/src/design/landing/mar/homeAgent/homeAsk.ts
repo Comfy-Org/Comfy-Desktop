@@ -1,18 +1,18 @@
 import { computed, reactive, watch } from 'vue'
 import type { ProtoInstance } from '../../mock'
-import { activeInstance } from '../../useProto'
+import { activeInstance, proto, toast } from '../../useProto'
 import { START_TICK_MS, beginStart, cancelRun, nowOf, runs } from '../build/homeRun'
 import { startFailures } from '../build/comfyStart'
 import { agentStart } from '../create/looks/v07Agent'
 import { startWithAgentAsk } from '../create/createScreen'
-import { homeAgent, startHomeAgent } from './homeAgent'
+import { homeAgent, startHomeAgent, titleFor } from './homeAgent'
 
 /**
- * A prompt sent from Home on the Homepage Agent milestone (DES-1328).
- * Ask the agent opens › M1: ComfyUI opens on the picked build with the
- * prompt handed to its agent. A local build that isn't running starts
- * first, and Home says so (Alex 12-04: the agent needs a running build, so
- * the message waits on Home until ComfyUI is up). M2 starts our chat.
+ * A prompt sent to the agent on the Homepage Agent milestone (DES-1328).
+ * The agent needs a running build (Alex 12-04), so a local build that isn't
+ * running starts first and the message waits where it was sent, with
+ * "Starting …" and Cancel (HomeStartLine). Then Ask the agent opens › M1:
+ * ComfyUI on the build with the prompt handed to its agent; M2: our chat.
  */
 export const homeStart = reactive({
   build: null as ProtoInstance | null,
@@ -29,20 +29,36 @@ const needsStart = (i: ProtoInstance): boolean => i.kind === 'local' && nowOf(i)
 
 function openInComfy(prompt: string): void {
   startWithAgentAsk(agentStart(prompt))
+  const tab = proto.tabs.find((t) => t.id === proto.activeTab)
+  if (tab?.workflow === 'Untitled workflow') tab.workflow = titleFor(prompt)
 }
 
-export function askFromHome(prompt: string): void {
-  if (!homeAgent.m4Handoff) return startHomeAgent(prompt)
+let pending: (() => void) | null = null
+
+/** Runs `send` now if the picked build is up; else starts it and waits. */
+export function whenBuildReady(prompt: string, send: () => void): void {
   const build = activeInstance.value
-  if (!needsStart(build)) return openInComfy(prompt)
+  if (!needsStart(build)) return send()
+  pending = send
   Object.assign(homeStart, { build, prompt })
   beginStart(build)
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
 }
 
+export function askFromHome(prompt: string): void {
+  whenBuildReady(prompt, () => (homeAgent.m4Handoff ? openInComfy(prompt) : startHomeAgent(prompt)))
+}
+
+function settle(): (() => void) | null {
+  const send = pending
+  pending = null
+  Object.assign(homeStart, { build: null, prompt: '' })
+  return send
+}
+
 export function cancelHomeStart(): void {
   if (homeStart.build) cancelRun(homeStart.build)
-  Object.assign(homeStart, { build: null, prompt: '' })
+  settle()
 }
 
 watch(
@@ -52,8 +68,10 @@ watch(
   },
   (s) => {
     if (!s || (s.now !== 'running' && !s.failed)) return
-    const prompt = homeStart.prompt
-    Object.assign(homeStart, { build: null, prompt: '' })
-    openInComfy(prompt)
+    const name = homeStart.build?.name ?? 'the build'
+    const send = settle()
+    if (s.failed && !homeAgent.m4Handoff)
+      return toast(`Couldn't start ${name}. Your message wasn't sent.`)
+    send?.()
   }
 )

@@ -639,7 +639,8 @@ function workflowTitle(prompt: string): string {
   return t.charAt(0).toUpperCase() + t.slice(1)
 }
 
-function titleFor(prompt: string): string {
+/** A chat's name from its first prompt ("Create an image of a lighthouse" → "Lighthouse"). */
+export function titleFor(prompt: string): string {
   if (isBuild(prompt)) return workflowTitle(prompt)
   if (isTree(prompt)) return 'Oak at golden hour'
   if (/sneaker|shoe/i.test(prompt) && /marble/i.test(prompt)) return 'Sneaker on marble'
