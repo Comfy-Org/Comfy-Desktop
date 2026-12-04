@@ -90,7 +90,10 @@ export async function previewCoreBetaArgs(
   const split = splitLaunchCommand(launchCmd)
   if (!split) return []
   if (!peekBetaFeaturesEnabled()) return []
-  const [grants, campaigns] = await Promise.all([getCoreBetaGrantsAsync(), getCoreBetaCampaigns()])
+  const [grants, campaigns] = await Promise.all([
+    getCoreBetaGrantsAsync(),
+    getCoreBetaCampaigns({ betaEnabled: true })
+  ])
   const records = campaigns.answers.size > 0 ? readCampaignRecords() : {}
   const campaignGrants = campaignCandidateGrants(
     campaigns.registry,

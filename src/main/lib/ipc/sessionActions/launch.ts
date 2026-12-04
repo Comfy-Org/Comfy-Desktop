@@ -253,12 +253,18 @@ function noCoreBeta(optedIn: boolean): CoreBetaLaunch {
 function coreBetaLogRecord(
   grant: CoreBetaGrant,
   coreVersion: string | null,
-  coreHead: string | null
+  coreHead: string | null,
+  optedIn: boolean
 ): string {
+  const [tag, consent] = optedIn ? ['[core-beta]', ', opted in'] : ['[core-campaign]', '']
   if (isCommitGrant(grant)) {
-    return `[core-beta] ${grant.arg} (core ${coreHead?.slice(0, 12)} in a granted commit range, opted in)\n`
+    return `${tag} ${grant.arg} (core ${coreHead?.slice(0, 12)} in a granted commit range${consent})\n`
   }
-  return `[core-beta] ${grant.arg} (core ${coreVersion} >= ${grant.minCoreVersion}, opted in)\n`
+  return `${tag} ${grant.arg} (core ${coreVersion} >= ${grant.minCoreVersion}${consent})\n`
+}
+
+function betaLabelledGrants(beta: CoreBetaLaunch): readonly CoreBetaGrant[] {
+  return beta.optedIn ? beta.applied : []
 }
 
 export function buildLaunchArgs(input: {
@@ -326,7 +332,9 @@ export function buildLaunchArgs(input: {
       droppedUnsupported: plan.droppedUnsupported,
       logRecords: [
         `${plan.assetsRecord}\n`,
-        ...applied.map((grant) => coreBetaLogRecord(grant, coreVersion, input.coreCommits.head)),
+        ...applied.map((grant) =>
+          coreBetaLogRecord(grant, coreVersion, input.coreCommits.head, input.betaEnabled)
+        ),
         ...plan.withheld.map((line) => `${line}\n`),
         ...plan.droppedUnsupported.map(
           (arg) => `[core-beta] ${arg} withheld: not supported by this core\n`
@@ -338,7 +346,7 @@ export function buildLaunchArgs(input: {
   }
 }
 
-async function loadCampaignInputs(): Promise<
+async function loadCampaignInputs(betaEnabled: boolean): Promise<
   | (Awaited<ReturnType<typeof getCoreBetaCampaigns>> & {
       records: CampaignRecords
       grants: CoreBetaGrant[]
@@ -346,7 +354,7 @@ async function loadCampaignInputs(): Promise<
   | null
 > {
   try {
-    const campaigns = await getCoreBetaCampaigns()
+    const campaigns = await getCoreBetaCampaigns({ betaEnabled })
     const records = readCampaignRecords()
     const grants = campaignCandidateGrants(
       campaigns.registry,
@@ -1180,7 +1188,7 @@ async function runLaunch(
     if (coreBetaReported) return
     coreBetaReported = true
     coreBeta = { ...coreBeta, campaign: recordCampaignEnrolments(coreBeta.campaign) }
-    armBetaActivationNotice(installationId, coreBeta.applied)
+    armBetaActivationNotice(installationId, betaLabelledGrants(coreBeta))
     try {
       emitCoreBetaTelemetry({
         appliedArgs: coreBeta.applied.map((grant) => grant.arg),
@@ -1357,7 +1365,7 @@ async function runLaunch(
 
         const [betaFlags, campaigns] = await Promise.all([
           getCoreBetaGrantsAsync(),
-          betaEnabled ? loadCampaignInputs() : null
+          loadCampaignInputs(betaEnabled)
         ])
         const campaignGrants = campaigns?.grants ?? []
         const core = coreVersionState(inst, checkout)
@@ -1371,7 +1379,7 @@ async function runLaunch(
           resolveCoreCommitState(
             comfyuiDir,
             checkout,
-            betaEnabled ? commitGrantShas([...betaFlags, ...campaignGrants], userArgs) : [],
+            commitGrantShas([...(betaEnabled ? betaFlags : []), ...campaignGrants], userArgs),
             abort.signal
           )
         ])
@@ -1672,7 +1680,7 @@ async function runLaunch(
         port: 0,
         mode,
         installationName: inst.name,
-        coreBetaArgs: coreBeta.applied.map(toBetaArgView),
+        coreBetaArgs: betaLabelledGrants(coreBeta).map(toBetaArgView),
         launchFolders: launchFoldersOf(inst, launchCmd),
         getAcceleratorInfo: () => hwTap.getAcceleratorInfo(),
         flushTelemetry: () => {
@@ -2226,7 +2234,7 @@ async function runLaunch(
       port: launchCmd.port!,
       mode,
       installationName: inst.name,
-      coreBetaArgs: coreBeta.applied.map(toBetaArgView),
+      coreBetaArgs: betaLabelledGrants(coreBeta).map(toBetaArgView),
       launchFolders: launchFoldersOf(inst, launchCmd),
       getAcceleratorInfo: () => hwTap.getAcceleratorInfo(),
       flushTelemetry: () => {
