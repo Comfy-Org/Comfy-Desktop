@@ -97,3 +97,24 @@ describe('custom-node pack download URL policy', () => {
     }
   })
 })
+
+describe('installCnrNode cancellation', () => {
+  it('hands the abort signal to the download and the extraction', async () => {
+    vi.clearAllMocks()
+    cnrMocks.fetchJSON.mockResolvedValue({
+      downloadUrl: 'https://cdn.comfy.org/pack.zip',
+      version: '1.0.0'
+    })
+    cnrMocks.download.mockResolvedValue('')
+    cnrMocks.extract.mockResolvedValue(undefined)
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cnr-signal-'))
+    const abort = new AbortController()
+    try {
+      await installCnrNode('some-pack', undefined, dir, () => {}, abort.signal)
+      expect(cnrMocks.download.mock.calls[0]![3]).toMatchObject({ signal: abort.signal })
+      expect(cnrMocks.extract.mock.calls[0]![3]).toEqual({ signal: abort.signal })
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})

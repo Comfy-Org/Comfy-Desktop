@@ -68,6 +68,24 @@ describe('normalizeCustomNodeChoices', () => {
     ).toHaveLength(2)
   })
 
+  it('drops a later choice that would install into a folder already taken', () => {
+    const choices = normalizeCustomNodeChoices([
+      { kind: 'git', url: 'https://github.com/a/b' },
+      { kind: 'git', url: 'https://github.com/c/b' },
+      { kind: 'registry', id: 'comfyui-kjnodes' },
+      { kind: 'git', url: 'https://github.com/kijai/ComfyUI-KJNodes' },
+      { kind: 'git', url: 'https://github.com/d/B' }
+    ])
+    expect(choices).toEqual([
+      { kind: 'git', url: 'https://github.com/a/b', name: 'b' },
+      { kind: 'registry', id: 'comfyui-kjnodes', name: 'KJNodes' }
+    ])
+    expect(choices.map(customNodeStepPhase)).toEqual([
+      'custom-node:b',
+      'custom-node:comfyui-kjnodes'
+    ])
+  })
+
   it(`stops at ${MAX_CUSTOM_NODE_CHOICES} choices`, () => {
     const many = Array.from({ length: MAX_CUSTOM_NODE_CHOICES + 5 }, (_, i) => ({
       kind: 'git',

@@ -109,7 +109,7 @@ async function algoliaHits(query: string, config: AlgoliaConfig): Promise<JsonRe
   const hits = await queryAlgolia([query], config)
   const fallbacks = packSearchFallbacks(query)
   if (hits.length > 0 || fallbacks.length === 0) return hits
-  return queryAlgolia(fallbacks, config).catch(() => [])
+  return queryAlgolia(fallbacks, config)
 }
 
 async function searchAlgolia(

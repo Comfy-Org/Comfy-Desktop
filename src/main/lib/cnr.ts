@@ -58,7 +58,8 @@ export async function installCnrNode(
   nodeId: string,
   version: string | undefined,
   customNodesDir: string,
-  sendOutput: (text: string) => void
+  sendOutput: (text: string) => void,
+  signal?: AbortSignal
 ): Promise<string[]> {
   const startedAt = Date.now()
   let resolvedVersion = version ?? 'latest'
@@ -78,11 +79,14 @@ export async function installCnrNode(
 
     try {
       sendOutput(`Downloading ${nodeId}@${info.version}...\n`)
-      await download(info.downloadUrl, tmpZip, null, { validateUrl: isSecurePublicDownloadUrl })
+      await download(info.downloadUrl, tmpZip, null, {
+        validateUrl: isSecurePublicDownloadUrl,
+        signal
+      })
 
       sendOutput(`Extracting ${nodeId}@${info.version}...\n`)
       await fs.promises.mkdir(installPath, { recursive: true })
-      await extract(tmpZip, installPath)
+      await extract(tmpZip, installPath, null, { signal })
 
       const files = walkDir(installPath)
       await fs.promises.writeFile(path.join(installPath, TRACKING_FILE), files.join('\n') + '\n')

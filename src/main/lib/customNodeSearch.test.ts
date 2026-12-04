@@ -136,10 +136,23 @@ describe('searchCustomNodes', () => {
     ])
   })
 
-  it('keeps an empty answer when the retry fails', async () => {
+  it('falls back to the registry when the repository-name retry fails', async () => {
     fetchMock
       .mockResolvedValueOnce(json({ results: [{ hits: [] }] }))
       .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(json({ nodes: [registryNode('comfyui-kjnodes', 4)] }))
+
+    const results = await searchCustomNodes('kijai/ComfyUI-KJNodes', ALGOLIA)
+
+    expect(results.map((result) => result.id)).toEqual(['comfyui-kjnodes'])
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(new URL(fetchCall(2)[0]).pathname).toBe('/nodes/search')
+  })
+
+  it('keeps an empty answer when the repository-name retry finds nothing', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json({ results: [{ hits: [] }] }))
+      .mockResolvedValueOnce(json({ results: [{ hits: [] }, { hits: [] }] }))
     expect(await searchCustomNodes('kijai/ComfyUI-KJNodes', ALGOLIA)).toEqual([])
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })

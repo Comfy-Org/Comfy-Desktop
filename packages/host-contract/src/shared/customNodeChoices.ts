@@ -77,14 +77,14 @@ function normalizeOne(value: unknown): CustomNodeChoice | null {
 
 export function normalizeCustomNodeChoices(value: unknown): CustomNodeChoice[] {
   if (!Array.isArray(value)) return []
-  const seen = new Set<string>()
+  const takenFolders = new Set<string>()
   const choices: CustomNodeChoice[] = []
   for (const item of value) {
     const choice = normalizeOne(item)
     if (!choice) continue
-    const key = customNodeChoiceKey(choice)
-    if (seen.has(key)) continue
-    seen.add(key)
+    const folder = customNodeDirName(choice).toLowerCase()
+    if (takenFolders.has(folder)) continue
+    takenFolders.add(folder)
     choices.push(choice)
     if (choices.length >= MAX_CUSTOM_NODE_CHOICES) break
   }

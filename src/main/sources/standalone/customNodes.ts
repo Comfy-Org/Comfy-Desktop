@@ -7,7 +7,10 @@ import { gitClone, isGitAvailable, isPygit2Configured } from '../../lib/git'
 import { rewriteCloneUrl } from '../../lib/github-mirror'
 import { installFilteredRequirements, pipFreeze, type PipMirrorConfig } from '../../lib/pip'
 import { getActivePythonPath, getActiveUvPath } from '../../lib/pythonEnv'
-import { buildProtectedConstraints, runNodeInstallScript } from '../../lib/snapshots/restore'
+import {
+  buildProtectedConstraints,
+  runRequiredNodeInstallScript
+} from '../../lib/snapshots/restore'
 import * as settings from '../../settings'
 import {
   customNodeChoiceKey,
@@ -58,7 +61,7 @@ async function fetchNode(choice: CustomNodeChoice, ctx: NodeInstallContext): Pro
 
   if (choice.kind === 'registry') {
     try {
-      await installCnrNode(choice.id, undefined, ctx.customNodesDir, ctx.sendOutput)
+      await installCnrNode(choice.id, undefined, ctx.customNodesDir, ctx.sendOutput, ctx.signal)
     } catch (err) {
       await fs.promises.rm(dest, { recursive: true, force: true }).catch(() => {})
       throw err
@@ -106,7 +109,7 @@ async function installNodeDependencies(
     )
     if (code !== 0) throw new Error(`Installing its requirements failed (exit ${code})`)
   }
-  await runNodeInstallScript(nodePath, python.pythonPath, sendOutput, signal)
+  await runRequiredNodeInstallScript(nodePath, python.pythonPath, sendOutput, signal)
 }
 
 function onceAsync<T>(fn: () => Promise<T>): () => Promise<T> {
