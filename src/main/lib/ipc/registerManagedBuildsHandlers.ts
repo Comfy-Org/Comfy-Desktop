@@ -73,13 +73,14 @@ async function runAction(deploymentId: string, action: CloudBuildAction): Promis
   const deploy = getDeployClient()
   if (action === 'start') await deploy.startDeployment(deploymentId)
   else if (action === 'stop') await deploy.stopDeployment(deploymentId)
-  else await deploy.deleteDeployment(deploymentId)
+  else if (action === 'delete') await deploy.deleteDeployment(deploymentId)
 }
 
 export function registerManagedBuildsHandlers(): void {
   ipcMain.handle(
     MANAGED_BUILDS_CHANNELS.listCloudBuilds,
-    async (): Promise<DevPlatformCloudBuild[]> => {
+    async (event): Promise<DevPlatformCloudBuild[]> => {
+      if (!isTopFramePanel(event)) return []
       if (!(await isManagedBuildsEnabled())) return []
       if (!signedInWorkspaceId()) return []
       const builder = getBuilderClient()
@@ -108,7 +109,7 @@ export function registerManagedBuildsHandlers(): void {
   ipcMain.handle(
     MANAGED_BUILDS_CHANNELS.openOnPlatform,
     async (event, target: unknown): Promise<void> => {
-      if (!isTopFramePanel(event)) return
+      if (!isTopFramePanel(event) || !(await isManagedBuildsEnabled())) return
       const parsed = parsePlatformTarget(target)
       const workspaceId = signedInWorkspaceId()
       if (!parsed || !workspaceId) return
@@ -120,6 +121,7 @@ export function registerManagedBuildsHandlers(): void {
     MANAGED_BUILDS_CHANNELS.openCloudBuild,
     async (event, deploymentId: unknown): Promise<void> => {
       if (!isTopFramePanel(event) || !isOpaqueId(deploymentId)) return
+      if (!(await isManagedBuildsEnabled())) return
       const workspaceId = signedInWorkspaceId()
       if (!workspaceId) return
       await openExternalUrl(productLink(cloudBuildUrl(workspaceId, deploymentId), LINK_CAMPAIGN))
@@ -128,8 +130,9 @@ export function registerManagedBuildsHandlers(): void {
 
   ipcMain.handle(
     MANAGED_BUILDS_CHANNELS.cloudBuildLink,
-    (event, deploymentId: unknown): string | null => {
+    async (event, deploymentId: unknown): Promise<string | null> => {
       if (!isTopFramePanel(event) || !isOpaqueId(deploymentId)) return null
+      if (!(await isManagedBuildsEnabled())) return null
       const workspaceId = signedInWorkspaceId()
       return workspaceId ? cloudBuildUrl(workspaceId, deploymentId) : null
     }

@@ -42,6 +42,23 @@ export interface ComfyDeployClientOptions {
 
 type Method = 'GET' | 'POST' | 'DELETE'
 
+const REASON_LIMIT = 300
+
+async function serverReason(res: Response): Promise<string | undefined> {
+  try {
+    const body = JSON.parse(await res.text()) as { message?: unknown; error?: unknown }
+    const reason =
+      typeof body.message === 'string'
+        ? body.message
+        : typeof body.error === 'string'
+          ? body.error
+          : ''
+    return reason.trim() ? reason.trim().slice(0, REASON_LIMIT) : undefined
+  } catch {
+    return undefined
+  }
+}
+
 export class ComfyDeployClient {
   private readonly baseUrl: string
   private readonly auth: TokenProvider
@@ -56,6 +73,7 @@ export class ComfyDeployClient {
   async listLiveDeployments(buildId: string): Promise<DeploymentSummary[]> {
     const token = await this.accessToken()
     const live: DeploymentSummary[] = []
+    const seen = new Set<string>()
     let cursor: string | undefined
     for (let page = 0; page < MAX_PAGES; page++) {
       const query = new URLSearchParams({ buildId, limit: String(PAGE_LIMIT) })
@@ -65,9 +83,15 @@ export class ComfyDeployClient {
         `/v1/deployments?${query}`,
         token
       )
-      live.push(...(body.deployments ?? []).filter((deployment) => !deployment.deletedAt))
-      cursor = body.hasMore ? body.nextCursor || undefined : undefined
-      if (!cursor) break
+      for (const deployment of body.deployments ?? []) {
+        if (!deployment.deletedAt && !seen.has(deployment.id)) {
+          seen.add(deployment.id)
+          live.push(deployment)
+        }
+      }
+      const next = body.hasMore ? body.nextCursor || undefined : undefined
+      if (!next || next === cursor) break
+      cursor = next
     }
     return live
   }
@@ -105,15 +129,32 @@ export class ComfyDeployClient {
       throw new ComfyBuilderApiError('network', `Request to ${path} failed: ${detail}`)
     }
     if (!res.ok) {
+      const reason = await serverReason(res)
       if (res.status === 401) {
         try {
           this.auth.onUnauthorized?.(token)
         } catch {}
         throw new ComfyBuilderApiError('unauthorized', `Not authorized for ${path}`, 401)
       }
-      if (res.status === 403) throw new ComfyBuilderApiError('forbidden', `Forbidden: ${path}`, 403)
-      if (res.status === 404) throw new ComfyBuilderApiError('not-found', `${path} not found`, 404)
-      throw new ComfyBuilderApiError('server', `${path} failed: HTTP ${res.status}`, res.status)
+      if (res.status === 403) {
+        throw new ComfyBuilderApiError(
+          'forbidden',
+          reason ?? 'You don’t have access to this deployment.',
+          403
+        )
+      }
+      if (res.status === 404) {
+        throw new ComfyBuilderApiError(
+          'not-found',
+          reason ?? 'This deployment no longer exists.',
+          404
+        )
+      }
+      throw new ComfyBuilderApiError(
+        'server',
+        reason ?? `Comfy Cloud couldn’t complete this (HTTP ${res.status}).`,
+        res.status
+      )
     }
     if (method !== 'GET') return undefined as T
     let body: unknown

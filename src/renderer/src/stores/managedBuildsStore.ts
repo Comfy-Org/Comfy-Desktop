@@ -18,7 +18,10 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
         enabled.value = value === true
         return enabled.value
       })
-      .catch(() => false)
+      .catch(() => {
+        enabledRequest = undefined
+        return false
+      })
     return enabledRequest
   }
 

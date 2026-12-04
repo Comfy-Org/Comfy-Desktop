@@ -276,20 +276,27 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
       return
     }
     if (action === 'delete') return deleteCloudBuild(cloudBuild)
-    if (await runCloudAction(cloudBuild, 'stop')) void store.fetchCloudBuilds()
+    if (action === 'stop' && (await runCloudAction(cloudBuild, 'stop'))) {
+      void store.fetchCloudBuilds()
+    }
+  }
+
+  function reportFailures(name: string, task: Promise<void>): void {
+    task.catch((err: unknown) => alertFailure(name, (err as Error)?.message || String(err)))
   }
 
   const handlers = {
     'run-installation-on-cloud': (inst: Installation) => {
       const buildId = managedBuildIdOf(inst)
-      if (buildId) void runBuildOnCloud(buildId, 'installed_build')
+      if (buildId) reportFailures(inst.name, runBuildOnCloud(buildId, 'installed_build'))
     },
     'run-build-on-cloud': (build: DevPlatformBuild) =>
-      void runBuildOnCloud(build.id, 'available_build'),
+      reportFailures(build.name, runBuildOnCloud(build.id, 'available_build')),
     'install-build': (build: DevPlatformBuild) => installBuild(build.id, 'available_build'),
-    'open-cloud-build': (cloudBuild: DevPlatformCloudBuild) => void openCloudBuild(cloudBuild),
+    'open-cloud-build': (cloudBuild: DevPlatformCloudBuild) =>
+      reportFailures(cloudBuild.name, openCloudBuild(cloudBuild)),
     'cloud-build-action': (cloudBuild: DevPlatformCloudBuild, action: CloudBuildMenuAction) =>
-      void onCloudBuildAction(cloudBuild, action)
+      reportFailures(cloudBuild.name, onCloudBuildAction(cloudBuild, action))
   }
 
   return {

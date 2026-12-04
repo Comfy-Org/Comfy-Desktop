@@ -82,6 +82,37 @@ describe('listCloudBuilds', () => {
     expect(builder.listVersions).not.toHaveBeenCalledWith('b3')
   })
 
+  it('keeps deployments when their versions cannot be listed', async () => {
+    const deploy = {
+      listLiveDeployments: vi.fn(async () => [
+        {
+          id: 'd1',
+          status: 'ready' as const,
+          releaseId: 'r1',
+          createdAt: '',
+          updatedAt: 'not a date'
+        },
+        {
+          id: 'd2',
+          status: 'stopped' as const,
+          releaseId: 'r1',
+          createdAt: '',
+          updatedAt: '2026-12-03T00:00:00Z'
+        }
+      ])
+    }
+    const builder = {
+      listVersions: vi.fn(async () => {
+        throw new Error('timeout')
+      })
+    }
+
+    const result = await listCloudBuilds(builder, deploy, [build('b1', 'A')])
+
+    expect(result.map((cloudBuild) => cloudBuild.deploymentId)).toEqual(['d2', 'd1'])
+    expect(result.every((cloudBuild) => cloudBuild.version === undefined)).toBe(true)
+  })
+
   it('skips a build whose deployments cannot be listed', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const deploy = {

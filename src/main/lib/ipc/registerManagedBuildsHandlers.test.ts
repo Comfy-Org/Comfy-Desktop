@@ -144,6 +144,19 @@ describe('registerManagedBuildsHandlers', () => {
     )
   })
 
+  it('answers only the top-frame panel and only while the flag is on', async () => {
+    mocks.isPanel = false
+    await expect(call(MANAGED_BUILDS_CHANNELS.listCloudBuilds)).resolves.toEqual([])
+    await expect(call(MANAGED_BUILDS_CHANNELS.cloudBuildLink, 'd1')).resolves.toBeNull()
+    mocks.isPanel = true
+    mocks.enabled = false
+    await call(MANAGED_BUILDS_CHANNELS.openOnPlatform, { kind: 'build', buildId: 'b1' })
+    await call(MANAGED_BUILDS_CHANNELS.openCloudBuild, 'd1')
+    await expect(call(MANAGED_BUILDS_CHANNELS.cloudBuildLink, 'd1')).resolves.toBeNull()
+    expect(mocks.listCloudBuilds).not.toHaveBeenCalled()
+    expect(mocks.openExternalUrl).not.toHaveBeenCalled()
+  })
+
   it('ignores a malformed Platform target', async () => {
     await call(MANAGED_BUILDS_CHANNELS.openOnPlatform, { kind: 'build', buildId: '' })
     await call(MANAGED_BUILDS_CHANNELS.openOnPlatform, { kind: 'other' })

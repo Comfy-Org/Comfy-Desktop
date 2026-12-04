@@ -73,6 +73,29 @@ describe('ComfyDeployClient', () => {
     ])
   })
 
+  it('stops paging when the cursor repeats and drops duplicate deployments', async () => {
+    const page = { deployments: [deployment('d1')], hasMore: true, nextCursor: 'same' }
+    const f = vi.fn(async () => jsonResponse(200, page))
+    vi.stubGlobal('fetch', f)
+
+    const live = await client().listLiveDeployments('build-1')
+
+    expect(live.map((d) => d.id)).toEqual(['d1'])
+    expect(f).toHaveBeenCalledTimes(2)
+  })
+
+  it('surfaces the server reason instead of the API path when an action fails', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse(409, { message: 'Deployment is already stopping' }))
+    )
+
+    await expect(client().stopDeployment('d1')).rejects.toMatchObject({
+      kind: 'server',
+      message: 'Deployment is already stopping'
+    })
+  })
+
   it('reports a 401 to the token provider and throws unauthorized', async () => {
     vi.stubGlobal(
       'fetch',

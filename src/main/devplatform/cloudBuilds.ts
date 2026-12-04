@@ -21,6 +21,11 @@ const STATUS_BY_DEPLOYMENT: Record<DeploymentStatus, DevPlatformCloudBuildStatus
   failed: 'failed'
 }
 
+function timeOf(value: string): number {
+  const time = Date.parse(value)
+  return Number.isNaN(time) ? 0 : time
+}
+
 export function cloudBuildStatus(status: string): DevPlatformCloudBuildStatus {
   return STATUS_BY_DEPLOYMENT[status as DeploymentStatus] ?? 'failed'
 }
@@ -32,7 +37,7 @@ async function cloudBuildsOf(
 ): Promise<DevPlatformCloudBuild[]> {
   const deployments = await deploy.listLiveDeployments(build.id)
   if (deployments.length === 0) return []
-  const versions = await builder.listVersions(build.id)
+  const versions = await builder.listVersions(build.id).catch(() => [])
   const versionOf = new Map(versions.map((version) => [version.id, version.version]))
   return deployments.map((deployment) => {
     const version = versionOf.get(deployment.releaseId)
@@ -64,5 +69,5 @@ export async function listCloudBuilds(
       )
     }
   })
-  return perBuild.flat().sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+  return perBuild.flat().sort((a, b) => timeOf(b.updatedAt) - timeOf(a.updatedAt))
 }
