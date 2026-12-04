@@ -1229,11 +1229,36 @@ describe('agentTap Local authoring events', () => {
       occurred_at: '2026-10-09T12:00:00Z',
       offer_key: AUTHORING_KEY,
       outcome: 'refused',
+      pack_session_key: AUTHORING_KEY,
       reason: 'route_changed',
       route: 'capability_gap',
       stage: 'mutation',
       ...context
     })
+  })
+
+  it('forwards a consent refusal that names no offer, without either key', () => {
+    ingest(
+      relayed(
+        AUTHORING_CONSENT.replace(` offer_key=${AUTHORING_KEY}`, '')
+          .replace(` pack_session_key=${AUTHORING_KEY}`, '')
+          .replace('reason=route_changed', 'reason=no_offer')
+      )
+    )
+    expect(captured.map((c) => c.event)).toEqual(['agent_authoring_consent'])
+    expect(captured[0]?.ctx).toMatchObject({ reason: 'no_offer', stage: 'mutation' })
+    expect(captured[0]?.ctx).not.toHaveProperty('offer_key')
+    expect(captured[0]?.ctx).not.toHaveProperty('pack_session_key')
+  })
+
+  it.each([
+    ['pack_session_key', THREAD],
+    ['pack_session_key', AUTHORING_KEY.toUpperCase()],
+    ['pack_session_key', AUTHORING_KEY.slice(1)],
+    ['offer_key', 'g'.repeat(64)]
+  ])('drops a consent record whose %s is %s', (key, value) => {
+    ingest(relayed(AUTHORING_CONSENT.replace(`${key}=${AUTHORING_KEY}`, `${key}=${value}`)))
+    expect(captured).toEqual([])
   })
 
   it('forwards a successful install without the optional failure class', () => {

@@ -401,7 +401,8 @@ export const AUTHORING_EVENTS: ReadonlyMap<string, ProductEvent> = new Map([
         reason: strictOneOf(
           'not_local no_card no_offer not_accepted expired target_changed route_changed consumed in_flight'
         ),
-        offer_key: hex64
+        offer_key: hex64,
+        pack_session_key: hex64
       },
       'event_schema_version occurred_at stage outcome',
       TURNS_PER_HOUR * 5
