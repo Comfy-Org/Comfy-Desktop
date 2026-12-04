@@ -582,8 +582,12 @@ export interface ComfyDesktopHostedRunsBridge {
  * `where: 'local'`, an `outcome` and the `prompt_id` of the last such prompt.
  * Desktop sends that `outcome` once, with only `where` and `outcome`, when
  * that prompt of this app succeeds or has already succeeded, and drops it
- * otherwise, since Desktop then reports the prompt's own end. Older Desktop
- * builds drop it, and the request gets no `run_finished` for how it ended.
+ * otherwise, since Desktop then reports the prompt's own end. Desktop keeps the
+ * 50 most recent such prompts that succeeded, and drops the page's report for
+ * an older one. It counts the report against the page limits when it takes
+ * it, so one that waits for its prompt is sent later than it is counted.
+ * Older Desktop builds drop it, and the request gets no `run_finished` for
+ * how it ended.
  * Desktop sends at most 60 events a minute for one app and 1,000 page events
  * a session, and drops the rest. Desktop keeps at most 16
  * properties, each named `^[a-z][a-z0-9_]{0,31}$` with a boolean, a finite

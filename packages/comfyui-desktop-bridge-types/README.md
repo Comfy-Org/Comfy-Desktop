@@ -171,8 +171,11 @@ sends while the view loads another app is dropped.
   continued prompt. Desktop sends that `outcome` once, with only `where` and
   `outcome`, when that prompt of this app succeeds or has already succeeded,
   and drops it otherwise, since Desktop then reports the prompt's own end.
-  Older Desktop builds drop it, and the request gets no `run_finished` for
-  how it ended.
+  Desktop keeps the 50 most recent such prompts that succeeded, and drops the
+  page's report for an older one. It counts the report against the page
+  limits when it takes it, so one that waits for its prompt is sent later
+  than it is counted. Older Desktop builds drop it, and the request gets no
+  `run_finished` for how it ended.
 - Desktop keeps up to 16 properties. A key starts with a lowercase letter,
   then lowercase letters, digits and `_`, up to 32 characters in all
   (`^[a-z][a-z0-9_]{0,31}$`), so `{ Run: true }` is dropped. A value is a
