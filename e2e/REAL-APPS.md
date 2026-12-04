@@ -17,7 +17,7 @@ Desktop shell against a fake apps site and a fake cloud.
   `POST /api/prompt` and fails it before it reaches Comfy Cloud, so a test can assert on the exact
   graph a click would have sent (prompt text, seed, picture inputs, durations) without paying.
 - **They are not for normal CI.** They need a signed-in account and some cost money. They carry the
-  tag `@real-apps` and run only in the Playwright project `real-apps`. The `windows`, `macos` and
+  tag `@real-apps` and run only in the Playwright projects `real-apps*` (see Tiers and CI below). The `windows`, `macos` and
   `linux` projects do not pick them up.
 - **They find controls by element id or by visible text.** The pages have few `data-testid`
   attributes and their source is not in this repository, so a change to a page can break these
@@ -96,6 +96,91 @@ Run one file at a time. Two Desktops cannot share the profile folder.
 Run `real-p2i-models.test.ts` with `P2I_MODELS=minimax` first, or that test skips. Options for
 `real-p2i-models.test.ts`: `P2I_MODELS=moss,qwen`, `P2I_PROMPTS=text,hands`, `P2I_RATIO=16:9`,
 `P2I_SPEND_CAP_CENTS=250`.
+
+## Tiers, the spend cap and known bugs
+
+| Project                                    | What runs                                                                                                                | Spends credits                                     |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
+| `real-apps-free` + `real-apps-free-titled` | the tour, every app file whose paid runs are opt-in, `real-p2i-free`, and the `free:` tests of the Prompt to Image files | never: every `POST /api/prompt` is held and failed |
+| `real-apps-paid`                           | the files with paid runs; the `<APP>_PAID=1` switches and `<APP>_RUNS` still pick the runs in the per-app files          | yes, up to `REAL_APPS_SPEND_CAP_CENTS`             |
+| `real-apps-session`                        | puts a CI sign-in into the test profile and reads the rotated one back (see CI below)                                    | no                                                 |
+| `real-apps-report`                         | writes `real-evidence/summary.md` and fails when a bug is found that `e2e/support/realKnownBugs.ts` does not list        | no                                                 |
+| `real-apps`                                | everything tagged `@real-apps`, as before                                                                                | yes, without a cap unless `REAL_APPS_TIER` is set  |
+
+```sh
+pnpm run test:e2e:real-apps:free
+REAL_APPS_SPEND_CAP_CENTS=30 RB_PAID=1 RB_RUNS=birefnet pnpm exec playwright test --project=real-apps-paid e2e/real-rb.test.ts
+pnpm run test:e2e:real-apps:report
+```
+
+- **Free tier.** The run hold of `support/realApp.ts` is locked on, so a test cannot send a run even
+  by mistake, and the `<APP>_PAID` switches are ignored.
+- **Paid tier.** Without `REAL_APPS_SPEND_CAP_CENTS` every paid test skips. Before each run, and when
+  a file opens, the spend so far is checked against the cap: the larger of the runs recorded in
+  `real-evidence/spend-ledger.json` (`REAL_APPS_SPEND_LEDGER`) and the drop in the credit balance
+  since the first check. A run starts only if 2.5 times the estimate the page shows still fits
+  (Bria was charged 2.07 times its estimate on 2026-12-04); with no estimate shown it reserves 50
+  cents, and a Prompt to Image run reserves 10. Delete the ledger to start a new budget.
+- **Known bugs.** A test that reproduces a bug listed in `support/realKnownBugs.ts` is marked with
+  `expectKnownBug` (Playwright `test.fail`) and asserts that the bug is gone, so it passes while
+  the bug is there and fails once it is fixed. Remove the entry then. `odd` findings never fail a
+  test; the report lists them.
+- `REAL_APPS_REQUIRE_SIGN_IN=1` makes every file fail at once when the profile is signed out,
+  instead of producing checks that pass because nothing was sent.
+
+## CI
+
+`.github/workflows/real-apps.yml` runs the free tier every night on `windows-latest` and either
+tier by hand (`workflow_dispatch`, input `tier`). A paid dispatch names its runs as `APP:run` pairs
+(`RB:birefnet HDR:picture P2I:smoke`) and a cap from 1 to 300 cents, and waits for approval in the
+environment `real-apps-paid`. Free and paid never run at the same time.
+`.github/workflows/real-apps-checks.yml` runs the unit tests of this tooling, the E2E typecheck and
+`playwright --list` of each tier on pull requests that touch these files.
+
+Signed-in state, without any secret in the repository:
+
+- Desktop keeps the Comfy Cloud session encrypted with the operating system (DPAPI on Windows), so
+  a profile cannot be copied to a runner. Instead the environment `real-apps` holds
+  `REAL_APPS_CLOUD_REFRESH_TOKEN`, the refresh token of a **dedicated CI account** with a small
+  balance and a spending limit set on Comfy Cloud. Restrict the environment to the default branch.
+- Each run seeds a fresh profile with it (`real-apps-session`, through Desktop's own `safeStorage`),
+  and Desktop rotates it on first use. At the end the rotated token is read back, after Desktop has
+  used it, and written over the secret with `gh secret set --env real-apps`, authenticated by
+  `REAL_APPS_SECRET_WRITER`: a fine-grained token for this repository only, allowed to write
+  environment secrets. If Desktop could not use the sign-in, nothing is written.
+- The workflow deletes the profile and the token file at the end and uploads only text evidence
+  (findings, network problems, the summary, the spend ledger), never screenshots or traces, because
+  artifacts of a public repository are public.
+- If a run dies between the rotation and the write-back, the secret is stale and the next run fails
+  at sign-in. Re-seed it: sign in a local profile with `REAL_APPS_SIGN_IN=1`, run
+  `REAL_APPS_ROTATED_TOKEN_FILE=token.txt pnpm exec playwright test --project=real-apps-session -g "save the rotated"`,
+  then `gh secret set REAL_APPS_CLOUD_REFRESH_TOKEN --env real-apps < token.txt` and delete the
+  file.
+- Simpler, if a self-hosted Windows runner is available: sign its profile in once by hand, point
+  `REAL_APPS_PROFILE_DIR` at it and drop the seed and write-back steps. Never let pull requests
+  run on that runner.
+
+| File                        | What it checks                                                                                                                                                                              | Spends credits                                                   |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `real-p2i-smoke.test.ts`    | The page opens in Desktop; one cheap run produces a picture                                                                                                                                 | 1 run                                                            |
+| `real-p2i-free.test.ts`     | Board undo, keyboard focus, Esc in the variation panel, brush size after reload, a damaged saved draft                                                                                      | no                                                               |
+| `real-p2i-inputs.test.ts`   | Out-of-range seeds, steps, CFG and sizes; empty prompt; markup in a prompt; Chinese, emoji and right-to-left text; a 30,000-character prompt; seed 0 and the largest seed; odd custom sizes | about 15 cheap runs (the first test is free)                     |
+| `real-p2i-queue.test.ts`    | Double submit, settings frozen at submit, cost of one run, cancel, network loss mid-run, leaving the page mid-run                                                                           | about 8 runs                                                     |
+| `real-p2i-edit.test.ts`     | Importing good and bad files, whole-image edit, masked edit, changing the output shape, MiniMax edit                                                                                        | 5 edits (the import test is free)                                |
+| `real-p2i-projects.test.ts` | Project names, a run that finishes in another project, deleting a project mid-run, Export PNG and Ctrl+S, state after a restart                                                             | 2 runs                                                           |
+| `real-p2i-tools.test.ts`    | Expand, Compress, Undo, Regenerate, Reuse settings, arrow keys, Board remove and undo, Board variations                                                                                     | 3 prompt rewrites, about 5 runs                                  |
+| `real-p2i-hunches.test.ts`  | Weak spots found by reading the page code                                                                                                                                                   | about 6 runs, 2 prompt rewrites (the first three tests are free) |
+| `real-p2i-models.test.ts`   | Every text-to-image model renders three capability prompts                                                                                                                                  | 27 runs, the most expensive file                                 |
+
+`real-p2i-hunches.test.ts` has one test that needs a 4096 x 4096 picture already in the project.
+Run `real-p2i-models.test.ts` with `P2I_MODELS=minimax` first, or that test skips.
+
+Options for `real-p2i-models.test.ts`:
+
+- `P2I_MODELS=moss,qwen` runs only those models (ids are the values of the Model select).
+- `P2I_PROMPTS=text,hands` runs only those prompts (`text`, `count`, `hands`, `wide`).
+- `P2I_RATIO=16:9` uses another Output size value.
+- `P2I_SPEND_CAP_CENTS=250` stops the matrix once that much has been spent.
 
 ## What a run leaves behind
 
