@@ -661,7 +661,9 @@ async function sendRun(
   if (isRecord(started) && typeof started['prompt_id'] === 'string') {
     rememberBounded(ownRuns, started['prompt_id'], buildId, MAX_RUNS_REMEMBERED)
     const queueNumber = typeof started['number'] === 'number' ? started['number'] : undefined
-    runAccepted(started['prompt_id'], buildId, appId, submittedAt, queueNumber, pageTest)
+    const tag = call.extraData['comfy_app']
+    const continues = isRecord(tag) && tag['continues'] === true
+    runAccepted(started['prompt_id'], buildId, appId, submittedAt, queueNumber, pageTest, continues)
   }
   return answer
 }

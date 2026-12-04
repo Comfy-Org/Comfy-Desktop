@@ -2006,6 +2006,28 @@ describe('run_finished, for an app run on this computer', () => {
     expect(JSON.stringify(mocks.captured)).not.toContain('/home/someone')
   })
 
+  it('sends nothing when a step the page continues with another prompt succeeds, so one request ends once', async () => {
+    await runFromApp({ comfy_app: { name: 'Product Ads', continues: true } })
+    hear('execution_start', { timestamp: t0 })
+    hear('execution_success', { timestamp: t0 + 1_000 })
+
+    expect(captured(RUN_FINISHED)).toEqual([])
+  })
+
+  it.each([
+    ['execution_error', 'failed'],
+    ['execution_interrupted', 'cancelled']
+  ])(
+    'reports a continued step that ends with %s as %s, since the request ends there',
+    async (type, outcome) => {
+      await runFromApp({ comfy_app: { name: 'Product Ads', continues: true } })
+      hear('execution_start', { timestamp: t0 })
+      hear(type, { timestamp: t0 + 1_000 })
+
+      expect(captured(RUN_FINISHED)).toEqual([expect.objectContaining({ app_id: APP, outcome })])
+    }
+  )
+
   it('sends nothing for a graph ComfyUI refused, which never got a prompt id', async () => {
     comfy.promptAnswer = { status: 400, body: { error: { type: 'prompt_no_outputs' } } }
 
