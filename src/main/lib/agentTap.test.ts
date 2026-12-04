@@ -1309,7 +1309,7 @@ describe('agentTap Local authoring events', () => {
   })
 
   it('never reads an authoring record inside the agent’s relayed output', () => {
-    ingest(`[INFO] [comfy-agent] ${AUTHORING_INSTALL}\n`)
+    ingest(`[INFO] [comfy-agent] ${relayed(AUTHORING_INSTALL)}`)
     expect(captured).toEqual([])
     expect(parseAgentEventLine(relayed(AUTHORING_INSTALL).trimEnd())).toBeNull()
   })
