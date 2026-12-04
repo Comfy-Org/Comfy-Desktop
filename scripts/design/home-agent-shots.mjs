@@ -40,9 +40,13 @@ async function fresh() {
   })
   const page = await ctx.newPage()
   await page.addInitScript(() =>
-    ['comfy.design.mar.inspectHintSeen', 'comfy.design.mar.flowsHintSeen'].forEach((k) => localStorage.setItem(k, '1'))
+    Object.entries({
+      'comfy.design.mar.inspectHintSeen': '1',
+      'comfy.design.mar.flowsHintSeen': '1',
+      'comfy.design.mar.homeTour': '{"id":"off"}'
+    }).forEach(([k, v]) => localStorage.setItem(k, v))
   )
-  await page.goto(`${base}/design-landing.html?view=overview&milestone=4.6`)
+  await page.goto(`${base}/design-landing.html?view=overview&milestone=4.6&homeBox=ours`)
   await page.getByText("Let's create!").first().waitFor()
   return { ctx, page }
 }
