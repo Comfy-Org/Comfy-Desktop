@@ -572,15 +572,14 @@ const flow3: Track = {
       'details',
       '02',
       'Template details',
-      'Result or Graph on the left; Models, Inputs and Details on the right. One button opens it on a build.',
+      'The example on the left; Models, Inputs and Details on the right. One button opens it on a build.',
       '107:89',
       { from: 'explore', do: [{ click: text(MOSS_TITLE) }, { until: MODELS }] },
       [
         [MODELS, 'Models: each file with type, size and what uses it; Download all in the header.'],
         [INPUTS, 'Inputs as badges.'],
         [DETAILS, 'Details as key-value rows (license, tutorial).'],
-        [OPEN_ON, '“Open on My Local 1”: opens without downloading first.'],
-        [button('Graph'), 'Result | Graph preview, with the example outputs below.']
+        [OPEN_ON, '“Open on My Local 1”: opens without downloading first.']
       ],
       { action: 'Open the build menu with the chevron.' }
     ),

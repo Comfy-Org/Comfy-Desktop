@@ -9,6 +9,8 @@ import {
   BookOpen,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Coins,
   Copy,
   Cpu,
@@ -75,14 +77,12 @@ import {
   type Target
 } from './templateData'
 import { bestTarget, needsDownload, targetsFor } from './runReadiness'
-import { graphFor } from './graphSpec'
 import { examplesFor } from './tplExamples'
 import { INPUT_ICONS, inputsFor } from './tplInputs'
 import TplNeedsChips from './TplNeedsChips.vue'
 import TplCarriedPrompt from './TplCarriedPrompt.vue'
 import { carriedFor } from '../create/carriedText'
 import { firstResultFor, fmtDuration } from './firstResult'
-import TplGraph from './TplGraph.vue'
 import TplMainPanel, { type SavedMeta } from './TplMainPanel.vue'
 import TplM3Panel, { type M3Issue } from './TplM3Panel.vue'
 import TplExamplesStrip from './TplExamplesStrip.vue'
@@ -189,9 +189,6 @@ const media = computed(() => {
 const info = computed(() => (template.value ? infoFor(template.value) : undefined))
 const needs = computed(() => (template.value ? needsFor(template.value) : []))
 const total = computed(() => (template.value ? totalGb(template.value) : 0))
-const graph = computed(() =>
-  template.value && media.value ? graphFor(template.value, media.value) : undefined
-)
 const mainLook = computed(() => tplDetails.id === 'main')
 const m3 = computed(() => can.value.library && !saved.value && !mainLook.value)
 const m3Previous = computed(() => m3.value && tplM3Look.id === 'previous')
@@ -213,6 +210,11 @@ function pickExample(i: number): void {
   feedPick.value = undefined
   exampleAt.value = i
   zoom.value = 100
+}
+const stageSteps = computed(() => !feedPick.value && examples.value.length > 1)
+function stepExample(by: -1 | 1): void {
+  const i = exampleAt.value + by
+  if (i >= 0 && i < examples.value.length) pickExample(i)
 }
 const stripOn = computed(() => tplFeed.id === 'strip')
 const feedItems = computed(() =>
@@ -669,7 +671,6 @@ const buildTone = computed<IssueTone>(() =>
 const [DefineBuildMenu, BuildMenu] = createReusableTemplate<{ up?: boolean; bare?: boolean }>()
 const [DefineNeedsList, NeedsList] = createReusableTemplate()
 const [DefineRunCard, RunCard] = createReusableTemplate()
-const view = ref<'result' | 'graph'>('result')
 const phase = ref<'idle' | 'busy'>('idle')
 const progress = ref(0)
 let timer: ReturnType<typeof setInterval> | undefined
@@ -693,7 +694,6 @@ watch(
       (m3.value ? undefined : best.value) ??
       targets.value.find((x) => !x.disabled)
     )?.inst.id
-    view.value = 'result'
     exampleAt.value = 0
     feedPick.value = undefined
     feedSort.value = 'recent'
@@ -938,8 +938,17 @@ function onEscape(e: KeyboardEvent): void {
 /** Enter launches from nowhere in particular; on a control it keeps its
  *  own meaning (on the primary, it is the primary). */
 function onKey(e: KeyboardEvent): void {
-  if (e.key !== 'Enter' || e.isComposing) return
   const el = e.target as HTMLElement
+  if (
+    (e.key === 'ArrowLeft' || e.key === 'ArrowRight') &&
+    stageSteps.value &&
+    !el.closest('input, textarea, [role="tab"], [role="radio"], [role="slider"], nav')
+  ) {
+    e.preventDefault()
+    stepExample(e.key === 'ArrowLeft' ? -1 : 1)
+    return
+  }
+  if (e.key !== 'Enter' || e.isComposing) return
   if (!el.closest('button, a, input, textarea, [role="tab"]')) {
     e.preventDefault()
     primaryRun()
@@ -1053,19 +1062,9 @@ watch(
   { immediate: true }
 )
 
-// The graph's zoom: a percentage of the fitted size, read in real size.
 const zoom = ref(100)
-const graphFit = ref(1)
 const zoomCtl = ref<InstanceType<typeof ZoomControl>>()
-watch(view, () => (zoom.value = 100))
 
-const VIEWS: { value: 'result' | 'graph'; label: string }[] = [
-  { value: 'result', label: 'Result' },
-  { value: 'graph', label: 'Graph' }
-]
-// The graph takes the whole stage so zoomed in it runs to the edges; it
-// fits inside the room the picture has (under the bar, over the zoom).
-const GRAPH_PAD = { t: 64, r: 32, b: 72, l: 32 }
 const full = computed(() => can.value.onboarding)
 const mainAbout = computed(() =>
   template.value && !saved.value ? (aboutFor(template.value)[0] ?? '') : ''
@@ -1507,18 +1506,41 @@ const savedMeta = computed<SavedMeta | undefined>(() => {
         </DefineRunCard>
         <section class="mad-stage" @pointerdown.self="open = false">
           <header class="mad-bar">
-            <MarSeg v-model="view" :options="VIEWS" label="Preview" class="mar-tpl-views" />
             <span
-              v-if="view === 'result' && !hasFeed && !feedPick && example?.madeWith"
+              v-if="!hasFeed && !feedPick && example?.madeWith"
               class="mar-tpl-made-with"
               >Made with {{ example.madeWith }}</span
             >
           </header>
           <div
-            v-if="view === 'result' && !hasFeed"
+            v-if="!hasFeed"
             class="mad-view"
             :class="(examples.length > 0 || stripFeed.length > 0) && 'has-strip'"
           >
+            <template v-if="stageSteps">
+              <button
+                v-if="exampleAt > 0"
+                type="button"
+                class="mar-tpl-stage-step is-prev"
+                aria-label="Previous example"
+                title="Previous example (←)"
+                data-tpl-stage-prev
+                @click="stepExample(-1)"
+              >
+                <ChevronLeft :size="20" />
+              </button>
+              <button
+                v-if="exampleAt < examples.length - 1"
+                type="button"
+                class="mar-tpl-stage-step is-next"
+                aria-label="Next example"
+                title="Next example (→)"
+                data-tpl-stage-next
+                @click="stepExample(1)"
+              >
+                <ChevronRight :size="20" />
+              </button>
+            </template>
             <div class="mad-fit" :class="natural > 0 && 'is-natural'" :style="fitStyle">
               <div ref="mediaEl" class="mad-media" :style="{ scale: zoom / 100 }">
                 <video
@@ -1552,7 +1574,7 @@ const savedMeta = computed<SavedMeta | undefined>(() => {
               </div>
             </div>
           </div>
-          <div v-else-if="view === 'result'" ref="feedEl" class="mar-tpl-feed" data-tpl-feed>
+          <div v-else ref="feedEl" class="mar-tpl-feed" data-tpl-feed>
             <div v-if="!stripOn" class="mar-tpl-feed-hero">
               <div class="mad-fit" :class="natural > 0 && 'is-natural'" :style="fitStyle">
                 <div class="mad-media">
@@ -1654,15 +1676,9 @@ const savedMeta = computed<SavedMeta | undefined>(() => {
               </div>
             </section>
           </div>
-          <!-- The graph takes the picture's place, fitted to the same area. -->
-          <div v-else-if="graph" class="mar-tpl-gview">
-            <TplGraph v-model:zoom="zoom" v-model:fit="graphFit" :spec="graph" :pad="GRAPH_PAD" />
-          </div>
-          <!-- Zoom, where the asset view keeps it, bottom right, for the
-               picture and the graph alike. -->
-          <footer v-if="!hasFeed || view !== 'result'" class="mad-foot">
+          <footer v-if="!hasFeed" class="mad-foot">
             <div
-              v-if="view === 'result' && stripFeed.length"
+              v-if="stripFeed.length"
               ref="stripWrap"
               class="mar-tpl-strip"
               :class="stripHover && 'is-hover'"
@@ -1728,7 +1744,7 @@ const savedMeta = computed<SavedMeta | undefined>(() => {
               >
             </div>
             <TplExamplesStrip
-              v-else-if="view === 'result' && examples.length"
+              v-else-if="examples.length"
               :examples="examples"
               :at="exampleAt"
               @pick="pickExample"
@@ -1737,7 +1753,7 @@ const savedMeta = computed<SavedMeta | undefined>(() => {
             <ZoomControl
               ref="zoomCtl"
               v-model="zoom"
-              :fit="view === 'graph' ? graphFit : picFit"
+              :fit="picFit"
               keys
             />
           </footer>

@@ -2313,3 +2313,36 @@
   padding-top: 12px;
   border-top: 1px solid color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
 }
+:root .proto-ui.proto-ui.proto-ui .mar-tpl-stage-step {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  display: grid;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--color-content-background) 70%, transparent);
+  backdrop-filter: blur(8px);
+  color: var(--color-base-foreground);
+  opacity: 0.8;
+  place-items: center;
+  transition:
+    opacity 150ms ease,
+    background-color 150ms ease;
+  translate: 0 -50%;
+}
+:root .proto-ui.proto-ui.proto-ui .mar-tpl-stage-step:hover {
+  background: color-mix(in oklch, var(--color-content-background) 92%, transparent);
+  opacity: 1;
+}
+.mar-tpl-stage-step:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 2px;
+}
+.mar-tpl-stage-step.is-prev {
+  left: 12px;
+}
+.mar-tpl-stage-step.is-next {
+  right: 12px;
+}
