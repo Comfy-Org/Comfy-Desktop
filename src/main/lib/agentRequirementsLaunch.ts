@@ -405,7 +405,7 @@ export async function installAgentRequirements(
     try {
       return await runSource(withGo ?? reqPath, reqPath, tempName, constraints, network)
     } finally {
-      if (withGo) void fs.promises.unlink(withGo).catch(() => {})
+      if (withGo) await fs.promises.unlink(withGo).catch(() => {})
     }
   }
   const runSource = async (
