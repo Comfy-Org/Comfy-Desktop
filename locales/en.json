@@ -95,7 +95,7 @@
       "updateInvalid": "Choose a local build and a valid ComfyUI version.",
       "updateConfirm": "Update {name}?",
       "updateDetail": "Desktop will install the update from this build’s configured source.",
-      "updateRequiresStop": "Wait for jobs on {name} to finish, stop the build in Manage, then retry the update here.",
+      "updateRequiresStop": "When jobs on {name} finish, choose More (…) → Stop in Manage. Then return here and select Update to update and restart the build.",
       "updateRestart": "Update and restart",
       "updateRestartDetail": "After the update, Desktop will restart the build you stopped.",
       "updateOfferChanged": "The available update changed. Select Update again to review it.",

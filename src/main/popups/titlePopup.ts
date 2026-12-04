@@ -57,6 +57,7 @@ import { getCachedGithubStarCount, getGithubStarCount } from '../lib/githubStars
 import {
   comfyWindows,
   findEntryByComfySender,
+  findEntryByHostWindow,
   findEntryByTitleBarSender,
   getEntryByInstallationId,
   hostInstallEvents,
@@ -1243,47 +1244,20 @@ function openDownloadsFullForHost(
   })
 }
 
-function openInstancePickerForHost(
+export async function openInstancePickerForHost(
   parentEntry: ComfyWindowEntry,
-  parentEntryId: number,
-  bindings: TitlePopupHostBindings,
-  titleBarSender: Electron.WebContents,
-  anchor: { x: number; y: number },
-  selectedInstallationId?: string | null,
-  initialTab?: string | null,
-  autoAction?: string | null
-): void {
-  const show = (): void =>
-    showInstancePickerForHost(
-      parentEntry,
-      parentEntryId,
-      bindings,
-      titleBarSender,
-      anchor,
-      selectedInstallationId,
-      initialTab,
-      autoAction
-    )
+  selectedInstallationId: string | null,
+  initialTab: string | null,
+  options: { autoAction?: string | null; canShow?: (selectedId: string | null) => boolean } = {}
+): Promise<void> {
+  const bindings = activeBindings
+  if (!bindings) return
   if (
     selectedInstallationId &&
     !cachedInstallsForPicker.some((install) => install.id === selectedInstallationId)
   ) {
-    void refreshCachedInstallsForPicker().then(show)
-    return
+    await refreshCachedInstallsForPicker()
   }
-  show()
-}
-
-function showInstancePickerForHost(
-  parentEntry: ComfyWindowEntry,
-  parentEntryId: number,
-  bindings: TitlePopupHostBindings,
-  titleBarSender: Electron.WebContents,
-  anchor: { x: number; y: number },
-  selectedInstallationId?: string | null,
-  initialTab?: string | null,
-  autoAction?: string | null
-): void {
   if (parentEntry.window.isDestroyed()) return
   const allInstalls = cachedInstallsForPicker.slice()
   const runningInstallationIds = bindings.getRunningInstallationIds()
@@ -1301,7 +1275,11 @@ function showInstancePickerForHost(
     selectedInstallationId ?? null,
     selectedInstallationId ?? null
   )
-  if (selectedInstallationId && selectedInstallationId !== initialSelectedId) autoAction = null
+  if (options.canShow && !options.canShow(initialSelectedId)) return
+  const autoAction =
+    selectedInstallationId && selectedInstallationId !== initialSelectedId
+      ? null
+      : options.autoAction
   const autoActionNonce = autoAction ? (_pickerAutoActionNonce += 1) : _pickerAutoActionNonce
   const popupEntry = ensureTitlePopup(parentEntry.window)
   const pickerSelectionEpoch = popupEntry.pickerSelectionEpoch + 1
@@ -1338,12 +1316,12 @@ function showInstancePickerForHost(
   })
   openTitlePopup({
     parent: parentEntry.window,
-    parentEntryId,
+    parentEntryId: parentEntry.windowKey,
     kind: 'instance-picker',
     snapshot,
-    anchor,
+    anchor: { x: 0, y: TITLEBAR_HEIGHT },
     theme: parentEntry.lastTheme,
-    titleBarSender
+    titleBarSender: parentEntry.titleBarView.webContents
   })
 
   const ensuredEntry = titlePopupsByParent.get(parentEntry.window.id)
@@ -1569,15 +1547,7 @@ export function registerTitlePopupIpc(bindings: TitlePopupHostBindings): void {
   ipcMain.handle('desktop2-open-terminal', (event): boolean => {
     const parentEntry = findEntryByComfySender(event.sender)
     if (!isLocalInstall(parentEntry)) return false
-    openInstancePickerForHost(
-      parentEntry,
-      parentEntry.windowKey,
-      bindings,
-      parentEntry.titleBarView.webContents,
-      { x: 0, y: TITLEBAR_HEIGHT },
-      parentEntry.installationId,
-      'console'
-    )
+    void openInstancePickerForHost(parentEntry, parentEntry.installationId, 'console')
     return true
   })
 
@@ -1818,31 +1788,16 @@ export function registerTitlePopupIpc(bindings: TitlePopupHostBindings): void {
       recordIpcInvocation('comfy-window:open-instance-picker-for-install', payload)
       const win = BrowserWindow.fromWebContents(event.sender)
       if (!win || win.isDestroyed()) return
-      let parentEntryId: number | undefined
-      let parentEntry: ComfyWindowEntry | undefined
-      for (const [id, e] of comfyWindows) {
-        if (e.window === win) {
-          parentEntryId = id
-          parentEntry = e
-          break
-        }
-      }
-      if (parentEntryId === undefined || !parentEntry) return
+      const parentEntry = findEntryByHostWindow(win)
+      if (!parentEntry) return
       const requestedId = payload?.installationId
       const selectedInstallationId =
         typeof requestedId === 'string' && requestedId.length > 0 ? requestedId : null
       const initialTab = typeof payload?.initialTab === 'string' ? payload.initialTab : null
       const autoAction = typeof payload?.autoAction === 'string' ? payload.autoAction : null
-      openInstancePickerForHost(
-        parentEntry,
-        parentEntryId,
-        bindings,
-        parentEntry.titleBarView.webContents,
-        { x: 0, y: TITLEBAR_HEIGHT },
-        selectedInstallationId,
-        initialTab,
+      void openInstancePickerForHost(parentEntry, selectedInstallationId, initialTab, {
         autoAction
-      )
+      })
     }
   )
 
