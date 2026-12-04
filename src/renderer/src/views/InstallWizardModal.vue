@@ -149,6 +149,7 @@ const selectedBuildId = ref('')
 const selectedBuildTargetId = ref('')
 const managedBuildsStore = useManagedBuildsStore()
 let requestedBuildId: string | null = null
+const installsRequestedBuild = ref(false)
 const managedWorkspaceId = computed(() => {
   if (!authStore.isSignedIn || !workspaceId.value) return null
   if (workspaceId.value !== PERSONAL_WORKSPACE_ID) return workspaceId.value
@@ -562,6 +563,7 @@ async function open(opts: OpenOpts = {}): Promise<void> {
   selectedBuildId.value = ''
   selectedBuildTargetId.value = ''
   requestedBuildId = managedBuildsStore.takePendingInstall()
+  installsRequestedBuild.value = requestedBuildId !== null
   cameFromSetup.value = opts.cameFromSetup === true
   needsConsent.value = cameFromSetup.value && opts.needsConsent === true
   consentAccepted.value = false
@@ -1838,10 +1840,21 @@ async function useExistingComfy(): Promise<void> {
 }
 
 const useTakeoverHost = computed(() => props.hideBackToDashboard)
-const modalTitle = computed(() =>
-  t(view.value === 'change' ? 'newInstall.changeSetupTitle' : 'newInstall.newBuildTitle')
+const requestedBuildTitle = computed(() =>
+  view.value !== 'change' &&
+  installsRequestedBuild.value &&
+  managedBuildMode.value &&
+  selectedBuild.value
+    ? t('newInstall.installBuildTitle', { name: selectedBuild.value.name })
+    : null
+)
+const modalTitle = computed(
+  () =>
+    requestedBuildTitle.value ??
+    t(view.value === 'change' ? 'newInstall.changeSetupTitle' : 'newInstall.newBuildTitle')
 )
 const modalLead = computed(() => {
+  if (requestedBuildTitle.value) return ''
   if (view.value !== 'change') return t('chooser.newInstallDesc')
   return t(
     startFrom.value === 'existing' ? 'newInstall.existingComfyLead' : 'newInstall.changeSetupLead'

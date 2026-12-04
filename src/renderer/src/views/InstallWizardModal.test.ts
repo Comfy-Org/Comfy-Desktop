@@ -1073,6 +1073,23 @@ describe('InstallWizardModal workspace Builds', () => {
     expect(summary).not.toContain('Select a build')
   })
 
+  it('names the build in the title, with no lead, when its Install was clicked', async () => {
+    const wrapper = await openWithManagedBuilds('second')
+    await wrapper.get('[data-testid="config-discard-changes"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('.setup-modal-title').text()).toBe('Install Second Build')
+    expect(wrapper.find('.setup-modal-lead').exists()).toBe(false)
+  })
+
+  it('keeps the New build title for a plain install while managed builds are on', async () => {
+    const wrapper = await openWithManagedBuilds()
+    await wrapper.get('[data-testid="config-discard-changes"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('.setup-modal-title').text()).toBe('New build')
+  })
+
   it('shows compatible Builds even when their releases are already installed', async () => {
     ;(window.api.getSources as ReturnType<typeof vi.fn>).mockResolvedValue([
       { id: 'standalone', label: 'Standalone', fields: [] },

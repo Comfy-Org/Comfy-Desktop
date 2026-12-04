@@ -976,6 +976,7 @@
     "buildSize": "大小",
     "buildTarget": "发布目标",
     "newBuildTitle": "新建构建",
+    "installBuildTitle": "安装 {name}",
     "changeSetupTitle": "更改设置",
     "changeSetupLead": "这里的所有选项都已按这台电脑预先设置。",
     "change": "更改",
