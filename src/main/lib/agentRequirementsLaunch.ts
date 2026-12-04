@@ -27,7 +27,8 @@ import {
   parseInstalled,
   parseAgentRequirementsOverride,
   pinsOverBareLines,
-  placeholderAgentFloor
+  placeholderAgentFloor,
+  withAgentGoExtra
 } from './agentRequirementsOverride'
 import type {
   AgentOverrideState,
@@ -400,11 +401,25 @@ export async function installAgentRequirements(
   sendOutput('\nInstalling agent requirements…\n')
   let onlineLeft = ONLINE_BUDGET_MS
   const run: CachedRun = async (reqPath, tempName, constraints, network = true) => {
+    const withGo = reqPath === plan.reqPath ? await writeCoreWithAgentGo(plan, tempName) : null
+    try {
+      return await runSource(withGo ?? reqPath, reqPath, tempName, constraints, network)
+    } finally {
+      if (withGo) void fs.promises.unlink(withGo).catch(() => {})
+    }
+  }
+  const runSource = async (
+    source: string,
+    reqPath: string,
+    tempName: string,
+    constraints: { name: string; text: string } | undefined,
+    network: boolean
+  ): Promise<CachedResult> => {
     const extraArgs = constraints ? ['--constraint', constraints.name] : []
     const cacheHoldsAll = (): Promise<BoundedResult> =>
-      checkCache(plan, reqPath, tempName, CACHE_CHECK_TIMEOUT_MS, () => {}, signal, extraArgs)
+      checkCache(plan, source, tempName, CACHE_CHECK_TIMEOUT_MS, () => {}, signal, extraArgs)
     const fromCache = (output = sendOutput): Promise<BoundedResult> =>
-      runBoundedInstall(plan, reqPath, tempName, OFFLINE_TIMEOUT_MS, output, signal, {
+      runBoundedInstall(plan, source, tempName, OFFLINE_TIMEOUT_MS, output, signal, {
         extraArgs: [OFFLINE, ...extraArgs]
       })
     const checked = await cacheHoldsAll()
@@ -415,7 +430,7 @@ export async function installAgentRequirements(
     const startedAt = Date.now()
     const fetched = await fetchForLaunch(
       plan,
-      reqPath,
+      source,
       constraints?.text,
       onlineLeft,
       sendOutput,
@@ -457,8 +472,8 @@ export async function installAgentRequirements(
         ? []
         : [
             floor && floorQueued && floor.coreText === coreText
-              ? { text: coreText, constraints: floor.agentFloor }
-              : { text: coreText }
+              ? { text: withAgentGoExtra(coreText), constraints: floor.agentFloor }
+              : { text: withAgentGoExtra(coreText) }
           ]),
       ...(overrideStep ? [overrideStep] : [])
     ]
@@ -516,6 +531,22 @@ export async function installAgentRequirements(
     await run(plan.reqPath, `.launch-agent-reqs-${attemptTag()}.txt`, undefined, false)
   }
   return retried
+}
+
+async function writeCoreWithAgentGo(
+  plan: AgentRequirementsInstall,
+  tempName: string
+): Promise<string | null> {
+  try {
+    const coreText = await fs.promises.readFile(plan.reqPath, 'utf-8')
+    const withGo = withAgentGoExtra(coreText)
+    if (withGo === coreText) return null
+    const at = path.join(plan.installPath, tempName.replace(/\.txt$/, '') + '-core.txt')
+    await fs.promises.writeFile(at, withGo, 'utf-8')
+    return at
+  } catch {
+    return null
+  }
 }
 
 async function installedPlaceholderFloor(
@@ -809,7 +840,9 @@ async function preparePrefetch(
       const ready = await prepareOverride(plan, parsed.pins, state, signal, true)
       if (ready.kind === 'ready') {
         const { coreText, text, constraints, listed } = ready
-        const core = coreFileInstalled(coreText, listed) ? [] : [{ text: coreText }]
+        const core = coreFileInstalled(coreText, listed)
+          ? []
+          : [{ text: withAgentGoExtra(coreText) }]
         return {
           plan,
           steps: [...core, { text, constraints }],
@@ -819,7 +852,7 @@ async function preparePrefetch(
       }
     }
     const text = await fs.promises.readFile(plan.reqPath, 'utf-8')
-    return { plan, steps: [{ text }], signature: 'core', eager: true }
+    return { plan, steps: [{ text: withAgentGoExtra(text) }], signature: 'core', eager: true }
   } catch {
     return null
   }

@@ -4156,6 +4156,7 @@ describe('agent requirements at launch', () => {
     const KEY = 'desktop_core_beta_agent'
     const ID = 'agent-override-inst'
     const CORE_FILE = 'comfy-agent==0.2.0\ncomfy-cli==1.21.0\n'
+    const CORE_WITH_GO = 'comfy-agent[go-nonfree]==0.2.0\ncomfy-cli==1.21.0\n'
     const OVERRIDDEN = 'comfy-agent==0.2.3\ncomfy-cli==1.21.0\n'
     let proc: FakeChild | null = null
     let spawnCount = 0
@@ -4294,7 +4295,7 @@ describe('agent requirements at launch', () => {
 
       await launchAndPrint({ lines: ['[agent-event] agent_started duration_ms=1'] })
 
-      expect(installed).toEqual([CORE_FILE])
+      expect(installed).toEqual([CORE_WITH_GO])
       expect(overrideEvents()).toEqual([
         expect.objectContaining({ decision: 'refused', reason: 'core_first' })
       ])
@@ -4306,7 +4307,7 @@ describe('agent requirements at launch', () => {
       ])
       await launchAndPrint({ lines: ['[agent-event] agent_started duration_ms=1'] })
 
-      expect(installed).toEqual([CORE_FILE, OVERRIDDEN])
+      expect(installed).toEqual([CORE_WITH_GO, OVERRIDDEN])
       expect(overrideEvents().at(-1)).toEqual(
         expect.objectContaining({ decision: 'applied', pins: 'comfy-agent==0.2.3' })
       )
@@ -4329,7 +4330,7 @@ describe('agent requirements at launch', () => {
 
       await launchAndPrint()
 
-      expect(installed).toEqual([CORE_FILE])
+      expect(installed).toEqual([CORE_WITH_GO])
       expect(overrideEvents()).toEqual([])
     })
 
@@ -4339,7 +4340,7 @@ describe('agent requirements at launch', () => {
       await launchAndPrint({ handTyped: true })
 
       expect(spawnArgs).toContain('--enable-agent')
-      expect(installed).toEqual([CORE_FILE])
+      expect(installed).toEqual([CORE_WITH_GO])
       expect(overrideEvents()).toEqual([])
     })
 
@@ -4348,7 +4349,7 @@ describe('agent requirements at launch', () => {
 
       await launchAndPrint()
 
-      expect(installed).toEqual([CORE_FILE])
+      expect(installed).toEqual([CORE_WITH_GO])
       expect(overrideEvents()).toEqual([
         expect.objectContaining({ decision: 'refused', reason: 'bad_version' })
       ])
@@ -4371,7 +4372,7 @@ describe('agent requirements at launch', () => {
 
       installed = []
       await launchAndPrint()
-      expect(installed).toEqual([CORE_FILE])
+      expect(installed).toEqual([CORE_WITH_GO])
     })
 
     it('goes back to core file through the standalone launch path too', async () => {
@@ -4537,7 +4538,7 @@ describe('agent requirements at launch', () => {
       expect(
         installed,
         "not latched, so it is tried again: the cache check, the network, then core file's check and install"
-      ).toEqual([OVERRIDDEN, OVERRIDDEN, CORE_FILE, CORE_FILE])
+      ).toEqual([OVERRIDDEN, OVERRIDDEN, CORE_WITH_GO, CORE_WITH_GO])
       expect(overrideState()).toBeUndefined()
       expect(prefetchHarness.requests.map((r) => r.request)).toEqual(
         Array(3).fill(
