@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   otherLaunchSettled: vi.fn(),
   onLaunch: vi.fn(),
   onBuildStarting: vi.fn(),
+  noteStartHadWindow: vi.fn(),
   starting: new Set<string>(),
   lifecycleListeners: new Set<() => void>(),
   setActivePanel: vi.fn(),
@@ -52,6 +53,7 @@ vi.mock('../lib/i18n', () => ({
 vi.mock('../lib/ipc/shared', () => ({
   _onLaunch: (info: unknown) => mocks.onLaunch(info),
   _onBuildStarting: (installation: unknown) => mocks.onBuildStarting(installation),
+  noteStartHadWindow: (id: string) => mocks.noteStartHadWindow(id),
   _getLaunchingInstallationIds: () => [...mocks.starting],
   sessionLifecycleEvents: {
     on: (_event: string, listener: () => void) => mocks.lifecycleListeners.add(listener),
@@ -825,6 +827,34 @@ describe('opening a catalog graph in a workspace build', () => {
     expect(mocks.lifecycleListeners.size, 'stops listening once the window is open').toBe(0)
   })
 
+  it('tells a start that fails after its early window opened to show why in that window', async () => {
+    const build = stoppedBuildThatStartsOnCue()
+
+    const opening = openCatalogInComfy(PAGE, inStudio, scope)
+    await vi.waitFor(() => expect(mocks.lifecycleListeners.size).toBe(1))
+    markStarting(STUDIO.id)
+    await vi.waitFor(() => expect(mocks.onBuildStarting).toHaveBeenCalled())
+    build.fail()
+
+    expect(await opening).toEqual({ opened: false, error: 'Port 8190 is in use' })
+    expect(mocks.noteStartHadWindow).toHaveBeenCalledWith(STUDIO.id)
+  })
+
+  it('leaves a window the person closed while the build started closed, and opens nothing', async () => {
+    const build = stoppedBuildThatStartsOnCue()
+
+    const opening = openCatalogInComfy(PAGE, inStudio, scope)
+    await vi.waitFor(() => expect(mocks.lifecycleListeners.size).toBe(1))
+    markStarting(STUDIO.id)
+    await vi.waitFor(() => expect(mocks.onBuildStarting).toHaveBeenCalled())
+    mocks.windows.delete(STUDIO.id)
+    build.start()
+
+    expect(await opening).toEqual({ opened: false, error: 'workflowLaunch.openFailed' })
+    expect(mocks.onLaunch, 'no window comes back').not.toHaveBeenCalled()
+    expect(mocks.windows.has(STUDIO.id)).toBe(false)
+  })
+
   it('opens no early window when the build fails before it starts, and says why', async () => {
     const build = stoppedBuildThatStartsOnCue()
 
@@ -834,6 +864,7 @@ describe('opening a catalog graph in a workspace build', () => {
 
     expect(await opening).toEqual({ opened: false, error: 'Port 8190 is in use' })
     expect(mocks.onBuildStarting).not.toHaveBeenCalled()
+    expect(mocks.noteStartHadWindow).not.toHaveBeenCalled()
     expect(mocks.lifecycleListeners.size).toBe(0)
   })
 

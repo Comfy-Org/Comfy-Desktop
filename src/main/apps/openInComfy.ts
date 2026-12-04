@@ -18,6 +18,7 @@ import {
   _getLaunchingInstallationIds,
   _hasActiveLaunch,
   _onBuildStarting,
+  noteStartHadWindow,
   _onLaunch,
   _runningSessions,
   sessionLifecycleEvents
@@ -180,9 +181,16 @@ async function localTarget(
   }
   if (runningPortOf(picked.id) !== null) return { id: picked.id }
   const launching = launchOnce(picked.id)
-  if (scope) void showWindowWhileStarting(picked.id, launching, scope)
+  const shownWhileStarting = scope
+    ? showWindowWhileStarting(picked.id, launching, scope)
+    : Promise.resolve(false)
   const launched = await launching
-  if (runningPortOf(picked.id) !== null) return { id: picked.id }
+  if (runningPortOf(picked.id) !== null) {
+    if ((await shownWhileStarting) && !liveEntry(picked.id)) {
+      return { error: i18n.t('workflowLaunch.openFailed') }
+    }
+    return { id: picked.id }
+  }
   return {
     error: launched.message || i18n.t('apps.local.couldNotStart', { name: picked.name })
   }
@@ -194,12 +202,12 @@ function isMarkedStarting(installationId: string): boolean {
 
 function startsOrSettles(installationId: string, launch: Promise<unknown>): Promise<boolean> {
   return new Promise((resolve) => {
+    const check = (): void => {
+      if (isMarkedStarting(installationId)) finish(true)
+    }
     const finish = (starting: boolean): void => {
       sessionLifecycleEvents.off('changed', check)
       resolve(starting)
-    }
-    function check(): void {
-      if (isMarkedStarting(installationId)) finish(true)
     }
     sessionLifecycleEvents.on('changed', check)
     launch.then(
@@ -214,11 +222,14 @@ async function showWindowWhileStarting(
   installationId: string,
   launch: Promise<unknown>,
   scope: CatalogWorkflowScope
-): Promise<void> {
-  if (!(await startsOrSettles(installationId, launch))) return
-  if (!scope.isCurrent() || liveEntry(installationId)) return
+): Promise<boolean> {
+  if (!(await startsOrSettles(installationId, launch))) return false
   const installation = await installations.get(installationId)
-  if (installation && isMarkedStarting(installationId)) _onBuildStarting?.(installation)
+  if (!installation || !scope.isCurrent() || !isMarkedStarting(installationId)) return false
+  if (liveEntry(installationId) || !_onBuildStarting) return false
+  _onBuildStarting(installation)
+  noteStartHadWindow(installationId)
+  return true
 }
 
 function isUsableCloud(inst: InstallationRecord): boolean {

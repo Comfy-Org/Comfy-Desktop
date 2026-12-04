@@ -1504,6 +1504,10 @@ export function noteWindowClosed(installationId: string): void {
 }
 
 export function noteStartWindowClosed(installationId: string): void {
+  noteStartHadWindow(installationId)
+}
+
+export function noteStartHadWindow(installationId: string): void {
   const launch = _activeLaunches.get(installationId)
   if (launch) launch.hadWindow = true
 }

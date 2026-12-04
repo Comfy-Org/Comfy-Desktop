@@ -459,6 +459,7 @@ function onLaunch({
   const existing = getEntryByInstallationId(installationId)
   if (existing && !existing.window.isDestroyed()) {
     consumeAttachClaim(installationId)
+    const openedWhileStarting = existing.comfyUrl === ''
     existing.comfyUrl = comfyUrl
 
     const revealReusedComfy = (): void => {
@@ -469,7 +470,12 @@ function onLaunch({
       refreshComfyTabBody(installationId)
     }
 
-    if (!existing.comfyView.webContents.isDestroyed()) {
+    if (openedWhileStarting) {
+      revealReusedComfy()
+      if (!existing.comfyView.webContents.isDestroyed()) {
+        navigatorFor(existing).startOpening(comfyUrl)
+      }
+    } else if (!existing.comfyView.webContents.isDestroyed()) {
       existing.comfyView.setBackgroundColor(SPLASH_DARK.bg)
       void navigatorFor(existing).reopenBehindSplash({
         url: comfyUrl,
@@ -525,8 +531,6 @@ function onLaunch({
 }
 
 function onBuildStarting(installation: InstallationRecord): void {
-  const existing = getEntryByInstallationId(installation.id)
-  if (existing && !existing.window.isDestroyed()) return
   openInstallWindow(installation, '', true)
 }
 
