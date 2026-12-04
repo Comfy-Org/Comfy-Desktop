@@ -382,10 +382,13 @@ export function initTelemetry(opts: InitOptions): void {
     client: 'desktop'
   }
 
-  const cfg = readPostHogConfig(opts.isPackaged)
-  const localTestTransport =
-    process.env['E2E'] === '1' && /^http:\/\/127\.0\.0\.1:\d+$/.test(cfg.host)
-  suppressEmit = !opts.isPackaged && !localTestTransport
+  const e2ePort =
+    !opts.isPackaged && process.env['E2E'] === '1' ? Number(process.env['E2E_POSTHOG_PORT']) : 0
+  const captureLocally = Number.isInteger(e2ePort) && e2ePort > 0 && e2ePort <= 65_535
+  const cfg = captureLocally
+    ? { apiKey: 'phc_desktop_e2e', host: `http://127.0.0.1:${e2ePort}`, enabled: true }
+    : readPostHogConfig(opts.isPackaged)
+  suppressEmit = !opts.isPackaged && !captureLocally
   if (!cfg.enabled) return
 
   try {
