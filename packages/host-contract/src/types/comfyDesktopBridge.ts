@@ -549,7 +549,7 @@ export interface ComfyDesktopHostedRunsBridge {
  * on); it refuses `error` too. One exception: a page reports how a run it
  * sent to Comfy Cloud ended, which Desktop cannot see, as `run_finished` with
  * `where: 'cloud'` and an `outcome` from the same list. Desktop keeps only
- * those two properties, sends at most 20 page `run_finished` a minute from all
+ * those two properties, takes at most 20 page `run_finished` a minute from all
  * pages, Cloud and This computer together, and refuses any other
  * `run_finished` from a page but the one below. Older Desktop builds drop it
  * without telling the page. Desktop sends one `run_finished` for each prompt a
@@ -560,10 +560,10 @@ export interface ComfyDesktopHostedRunsBridge {
  * request ends with no later prompt, the page sends `run_finished` with
  * `where: 'local'`, an `outcome` and the `prompt_id` of the last such prompt.
  * Desktop sends that `outcome` once, with only `where` and `outcome`, when
- * that prompt of this app succeeds or has already succeeded, and drops it
- * otherwise, since Desktop then reports the prompt's own end. Desktop keeps the
- * 50 most recent such prompts that succeeded, and drops the page's report for
- * an older one. It counts the report against the page limits when it takes
+ * that prompt of this app succeeds or has already succeeded. It drops it when
+ * that prompt fails or is cancelled, since Desktop reports that end itself.
+ * Desktop keeps the 50 most recent such prompts that succeeded, and drops the
+ * page's report for an older one, which then gets no `run_finished`. It counts the report against the page limits when it takes
  * it, so one that waits for its prompt is sent later than it is counted.
  * Older Desktop builds drop it, and the request gets no `run_finished` for
  * how it ended.
