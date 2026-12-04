@@ -2,7 +2,6 @@ import { reactive } from 'vue'
 import type { ProtoInstance } from '../../mock'
 import { proto } from '../../useProto'
 import { shownCredits } from '../../account'
-import { asleep } from '../homeAgent/asleep'
 
 /**
  * Data for the prompt's Run on picker (Mar's proposal): what each build
@@ -34,7 +33,6 @@ function gpuText(i: ProtoInstance): string {
 const isComfyCloud = (i: ProtoInstance): boolean => i.kind === 'cloud' && !i.deployment
 
 function state(i: ProtoInstance): string {
-  if (asleep.has(i.id)) return 'Asleep'
   if (i.state === 'running') return 'Running'
   if (i.state === 'launching') return 'Starting'
   if (i.state === 'error') return 'Failed to start'
@@ -56,7 +54,6 @@ export function runOnMeta(i: ProtoInstance): string {
 export function runOnHint(i: ProtoInstance): string {
   if (isComfyCloud(i)) return proto.signedIn ? '~3 credits a run' : 'Log in'
   if (i.state === 'running' || i.state === 'launching') return ''
-  if (asleep.has(i.id)) return 'starts when you send'
   return i.deployment ? '~20 s to start' : '~15 s to start'
 }
 

@@ -3,7 +3,6 @@ import { ArrowRight, ArrowUpRight } from 'lucide-vue-next'
 import { onCloud } from '../shell/surface'
 import { can } from '../../milestones'
 import { INSTANCES, thumb, USER } from '../../mock'
-import { asleep } from './asleep'
 import { assets, type MarAsset } from '../pages/assetsStore'
 import { knownFacts } from '../assets/assetFacts'
 import treeSrc from './tree.webp'
@@ -340,8 +339,9 @@ export const agentBlock = computed<AgentBlock>({
   }
 })
 
-// Video Lab is asleep in this milestone (the wireframes' Builds and Runs
-// on agree); leaving the milestone gives it back its mock state.
+// Video Lab is stopped in this milestone, so a pick can need a start (Alex
+// 12-04: "Stopped", not "Asleep"); leaving the milestone gives it back its
+// mock state.
 const SLEEPERS = ['local-video']
 const awakeState = new Map<string, ProtoInstance['state']>()
 watch(
@@ -353,10 +353,8 @@ watch(
       if (on) {
         if (!awakeState.has(id)) awakeState.set(id, inst.state)
         inst.state = 'stopped'
-        asleep.add(id)
       } else {
         if (awakeState.has(id)) inst.state = awakeState.get(id)!
-        asleep.delete(id)
       }
     }
   },
@@ -927,7 +925,6 @@ function next(): void {
 function needsStart(i: ProtoInstance): boolean {
   return !isCloud(i) && i.state !== 'running'
 }
-const startWord = (i: ProtoInstance): string => (asleep.has(i.id) ? 'Woke' : 'Started')
 
 /** Open the build's ComfyUI tab with the Agent panel on this chat. */
 function handOffNow(): void {
@@ -975,7 +972,7 @@ function run(): void {
   const build1 = [
     'Read your prompt',
     // Full screen covers the start-up (route A shows it on the canvas).
-    ...(!inComfy && needsStart(build) ? [`${startWord(build)} ${build.name}`] : []),
+    ...(!inComfy && needsStart(build) ? [`Started ${build.name}`] : []),
     'Searched 214 templates and your workflows',
     homeAgent.kind === 'workflow'
       ? agentGraph() === 'upscale'

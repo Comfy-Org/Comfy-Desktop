@@ -25,7 +25,6 @@ import {
   requireLogin,
   toast
 } from '../../useProto'
-import { asleep } from './asleep'
 import { goModeHome } from '../modes/home'
 import {
   onFree,
@@ -102,10 +101,10 @@ export interface Row {
 // ── Where a row runs ──
 
 /** The builds a row can run on, in Tab's order: the composer's, Comfy
- *  Cloud, then your awake local builds (Video Lab sleeps this milestone). */
+ *  Cloud, then your local builds. */
 export const rowBuilds = computed(() => {
   const ok = instances.value.filter(
-    (i) => !i.deployment && !asleep.has(i.id) && (i.kind === 'local' || i.id === 'cloud')
+    (i) => !i.deployment && (i.kind === 'local' || i.id === 'cloud')
   )
   const first = [activeInstance.value, ok.find((i) => i.id === 'cloud')]
   return [...new Set([...first, ...ok].filter((i): i is ProtoInstance => !!i))].filter(
@@ -132,7 +131,6 @@ export function whereText(row: Row): string {
     return `on Cloud · ~${row.credits} credit${row.credits === 1 ? '' : 's'}`
   }
   if (b.state === 'running') return `on ${short(b)} · free, ready`
-  if (asleep.has(b.id)) return `on ${short(b)} · starts when you send`
   return `on ${short(b)} · starts in ~20 s`
 }
 /** Tab: the row's next build. */

@@ -1,7 +1,6 @@
 import { computed } from 'vue'
 import { instances, isNewUser, proto } from '../../useProto'
 import { SPACES } from '../../spaces'
-import { asleep } from '../../mar/homeAgent/asleep'
 import {
   DEPLOYMENTS,
   ENV_STATS,
@@ -129,7 +128,6 @@ export function envStatus(e: ProtoInstance): EnvStatus {
       ? { label: 'Always on', live: true, start: 'Opens instantly' }
       : { label: 'Log in to use', live: false, start: 'Needs an account' }
   if (k === 'cloud') return { label: 'Ready', live: false, start: 'Opens on Comfy Cloud in ~40 s' }
-  if (asleep.has(e.id)) return { label: 'Asleep', live: false, start: 'Wakes when you send' }
   if (e.state === 'running') return { label: 'Running', live: true, start: 'Already running' }
   if (e.state === 'update')
     return { label: 'Update available', live: false, start: 'Starts in ~20 s' }
