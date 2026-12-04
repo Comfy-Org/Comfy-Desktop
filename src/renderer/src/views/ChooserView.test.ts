@@ -1827,6 +1827,28 @@ describe('ChooserView managed builds', () => {
     expect(wrapper.find('[data-testid="managed-builds-show-less"]').exists()).toBe(false)
   })
 
+  it('starts a stopped Cloud build from its Start button, then opens it', async () => {
+    const api = installManagedApi(true, [{ ...hunyuanOnCloud, status: 'stopped' }])
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    await wrapper
+      .get('[data-testid="managed-build-cloud-d1"] [data-testid="managed-build-cloud-start"]')
+      .trigger('click')
+    await flushPromises()
+
+    expect(api.comfybuilder.runCloudBuildAction).toHaveBeenCalledWith('d1', 'start')
+    expect(api.comfybuilder.openCloudBuild).toHaveBeenCalledWith('d1')
+  })
+
+  it('offers Start on hover only for a stopped Cloud build', async () => {
+    installManagedApi(true, [hunyuanOnCloud])
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="managed-build-cloud-start"]').exists()).toBe(false)
+  })
+
   it('opens a running Cloud build in Cloud', async () => {
     const api = installManagedApi(true, [hunyuanOnCloud])
     const wrapper = mountChooser()

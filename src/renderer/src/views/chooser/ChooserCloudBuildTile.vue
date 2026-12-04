@@ -43,6 +43,8 @@ const tone = HOME_BUILD_TONES.tide
 
 const statusLabel = computed(() => t(`devPlatform.managedBuilds.status.${cloudBuild.status}`))
 const isRunning = computed(() => cloudBuild.status === 'running')
+const isStopped = computed(() => cloudBuild.status === 'stopped')
+const STOPPED_GLOW = '#6b6b6b'
 const canStart = computed(() => cloudBuild.status === 'stopped')
 const canStop = computed(() => cloudBuild.status !== 'stopped' && cloudBuild.status !== 'stopping')
 
@@ -122,6 +124,7 @@ function select(action: CloudBuildMenuAction): void {
       @click.stop="emit('open', cloudBuild)"
     />
     <span
+      v-if="!isStopped"
       class="pointer-events-none absolute inset-0 origin-[8%_0%] transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover/tile:scale-[2.6] group-has-[:focus-visible]/tile:scale-[2.6] motion-reduce:transition-none"
       :style="{
         background: `radial-gradient(60% 130% at 8% 0%, rgb(${tone.tint} / 0.3), rgb(${tone.tint} / 0) 70%)`
@@ -131,11 +134,15 @@ function select(action: CloudBuildMenuAction): void {
     <BuildDeviceArt
       class="chooser-tile-icon pointer-events-none relative shrink-0"
       kind="cloud"
-      :glow="tone.glow"
+      :glow="isStopped ? STOPPED_GLOW : tone.glow"
     />
     <div
-      class="chooser-tile-body pointer-events-none relative flex min-w-0 flex-1 flex-col group-hover/tile:pr-10 group-focus-within/tile:pr-10"
-      :class="menuOpen && 'pr-10'"
+      class="chooser-tile-body pointer-events-none relative flex min-w-0 flex-1 flex-col"
+      :class="
+        isStopped
+          ? ['group-hover/tile:pr-32 group-focus-within/tile:pr-32', menuOpen && 'pr-32']
+          : ['group-hover/tile:pr-10 group-focus-within/tile:pr-10', menuOpen && 'pr-10']
+      "
     >
       <div class="flex h-4 min-w-0 items-center gap-1.5 text-xs/4 text-muted-foreground">
         <span
@@ -155,6 +162,19 @@ function select(action: CloudBuildMenuAction): void {
         metaLine
       }}</span>
     </div>
+    <Button
+      v-if="isStopped"
+      type="button"
+      variant="secondary"
+      size="md"
+      class="absolute top-1/2 right-[50px] -translate-y-1/2 gap-1.5 px-3 text-[13px]/5 opacity-0 transition-opacity duration-150 group-hover/tile:opacity-100 group-focus-within/tile:opacity-100 focus-visible:opacity-100 motion-reduce:transition-none"
+      :class="menuOpen && 'opacity-100'"
+      data-testid="managed-build-cloud-start"
+      @click.stop="emit('action', cloudBuild, 'start')"
+    >
+      <Play :size="14" aria-hidden="true" />
+      {{ t('devPlatform.managedBuilds.menu.start') }}
+    </Button>
     <Button
       type="button"
       variant="muted-textonly"
