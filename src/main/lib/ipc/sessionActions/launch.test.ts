@@ -86,6 +86,7 @@ const launchHarness = vi.hoisted(() => ({
   recordWriteThrows: false,
   idClass: 'machine_derived' as string,
   campaignFetches: 0,
+  campaignScopes: [] as unknown[],
   records: null as null | Map<string, Record<string, unknown>>,
   recordsUpdateThrows: false,
   recordsUpdateGate: null as null | Promise<void>,
@@ -96,8 +97,9 @@ const launchHarness = vi.hoisted(() => ({
 }))
 
 vi.mock('../../coreBetaCampaignFlags', () => ({
-  getCoreBetaCampaigns: async () => {
+  getCoreBetaCampaigns: async (opts: { betaEnabled: boolean }) => {
     launchHarness.campaignFetches++
+    launchHarness.campaignScopes.push(opts.betaEnabled)
     if (launchHarness.campaignsReject) throw new Error('campaign fetch failed')
     return launchHarness.campaigns
   },
@@ -1152,6 +1154,63 @@ describe('buildLaunchArgs campaigns', () => {
     expect(built.beta.campaign.applied).toMatchObject([{ key: KEY, enrolledNow: true }])
   })
 
+  it.each([
+    ['on', true],
+    ['off', false]
+  ])(
+    "applies a mixed agent campaign's beta-only grant, and reports its held record, only with beta %s",
+    (_label, beta) => {
+      const other = 'desktop_core_beta_other'
+      const hashing = '--enable-asset-hashing'
+      const now = Date.now()
+      const built = build({
+        userArgs: ['--enable-assets'],
+        betaFlags: [],
+        betaEnabled: beta,
+        schema: schemaOf('enable-assets', 'enable-agent', 'enable-asset-hashing'),
+        campaign: {
+          registry: [
+            { key: KEY, args: ['--enable-agent', hashing] },
+            { key: other, args: [hashing] }
+          ],
+          answers: new Map([
+            [
+              KEY,
+              parseCampaignAnswer(
+                'enrol',
+                {
+                  grants: [
+                    {
+                      arg: '--enable-agent',
+                      min_core_version: '0.3.60',
+                      enrolment: { epoch: 1, epochs: [1] }
+                    },
+                    {
+                      arg: hashing,
+                      min_core_version: '0.3.0',
+                      enrolment: { epoch: 1, epochs: [1] }
+                    }
+                  ]
+                },
+                now
+              )!
+            ]
+          ]),
+          records: { [other]: { [hashing]: { epoch: 1, enrolledAt: now } } },
+          idClass: 'machine_derived',
+          now
+        }
+      })
+
+      expect(built.args).toContain('--enable-agent')
+      expect(built.args.includes(hashing), 'the beta-only grant').toBe(beta)
+      expect(
+        built.beta.campaign.misses.some((miss) => miss.arg === hashing),
+        'the held beta-only record'
+      ).toBe(beta)
+    }
+  )
+
   it("keeps slot #0's args when campaign planning throws", () => {
     const broken = { enrol: true, grants: null, payload: null }
     const built = build({ schema, campaign: campaign('enrol', broken) })
@@ -1304,6 +1363,46 @@ describe('buildLaunchArgs core beta injection', () => {
       '[core-beta] --enable-assets (core eeeeeeeeeeee in a granted commit range, opted in)\n'
     ])
   })
+
+  it.each([
+    [
+      'version',
+      { arg: '--enable-agent', min_core_version: '0.3.60', enrolment: { epoch: 1, epochs: [1] } },
+      NO_CORE_COMMITS,
+      '[core-campaign] --enable-agent (core 0.3.81 >= 0.3.60)\n'
+    ],
+    [
+      'commit',
+      {
+        arg: '--enable-agent',
+        commit_ranges: [['a'.repeat(40), null]],
+        enrolment: { epoch: 1, epochs: [1] }
+      },
+      { head: 'e'.repeat(40), ancestry: new Map([['a'.repeat(40), true]]) },
+      '[core-campaign] --enable-agent (core eeeeeeeeeeee in a granted commit range)\n'
+    ]
+  ])(
+    'records a %s-bound agent campaign grant with beta off as a campaign, not a beta feature',
+    (_kind, grant, coreCommits, record) => {
+      const key = 'desktop_core_beta_agent'
+      const now = Date.now()
+      const built = build({
+        schema: schemaOf('enable-assets', 'enable-agent'),
+        betaEnabled: false,
+        coreCommits,
+        campaign: {
+          registry: [{ key, args: ['--enable-agent'] }],
+          answers: new Map([[key, parseCampaignAnswer('enrol', { grants: [grant] }, now)!]]),
+          records: {},
+          idClass: 'machine_derived',
+          now
+        }
+      })
+      expect(built.args).toContain('--enable-agent')
+      expect(built.beta.logRecords).toContain(record)
+      expect(built.beta.logRecords.join('')).not.toContain('[core-beta]')
+    }
+  )
 
   it('reports the core version the grants were matched against', () => {
     expect(build({ schema: schemaOf('enable-assets') }).beta.coreVersion).toBe('0.3.81')
@@ -1552,6 +1651,7 @@ describe('core beta report placement', () => {
     launchHarness.recordWriteThrows = false
     launchHarness.idClass = 'machine_derived'
     launchHarness.campaignFetches = 0
+    launchHarness.campaignScopes = []
     launchHarness.campaignsReject = false
     launchHarness.commits = null
     launchHarness.commitShas = []
@@ -1881,9 +1981,13 @@ describe('core beta report placement', () => {
       })
     })
 
-    it('proves a campaign commit range against the live HEAD', async () => {
+    it.each([
+      ['on', true],
+      ['off', false]
+    ])('proves a campaign commit range against the live HEAD with beta %s', async (label, beta) => {
       const head = gitInitComfyUI()
       launchHarness.commits = null
+      launchHarness.betaEnabled = beta
       launchHarness.campaigns = {
         registry: [{ key: KEY, args: ['--enable-agent'] }],
         answers: new Map([
@@ -1905,7 +2009,7 @@ describe('core beta report placement', () => {
           ]
         ])
       }
-      await handleLaunch(ctxFor('campaign-commit-range'))
+      await handleLaunch(ctxFor(`campaign-commit-range-${label}`))
       expect(spawnArgs).toContain('--enable-agent')
     })
 
@@ -1979,14 +2083,49 @@ describe('core beta report placement', () => {
       expect(spawnArgs).not.toContain('--enable-agent')
     })
 
-    it('fetches no campaign answer and applies none when beta is off', async () => {
-      launchHarness.betaEnabled = false
-      serveCampaign('enrol')
-      await handleLaunch(ctxFor('campaign-beta-off'))
-      expect(spawnArgs).not.toContain('--enable-agent')
-      expect(launchHarness.recordWrites).toEqual([])
-      expect(launchHarness.campaignFetches, 'an opted-out launch never waits on campaigns').toBe(0)
-    })
+    it.each([
+      ['skip-port', true],
+      ['port-wait', false]
+    ])(
+      'applies the agent campaign with beta off on the %s path, but shows it nowhere as a beta feature',
+      async (_path, skip) => {
+        launchHarness.betaEnabled = false
+        launchHarness.grants = [HASHING]
+        serveCampaign('enrol')
+        if (!skip) {
+          launchHarness.launchCommand = {
+            cmd: process.execPath,
+            args: ['-s', path.join(installDir, 'ComfyUI', 'main.py'), '--listen'],
+            cwd: installDir,
+            skipPortWait: false,
+            port: 48237
+          }
+          launchHarness.waitForPort = async () => {}
+          launchHarness.busyPorts = []
+          onTestFinished(() => {
+            launchHarness.busyPorts = null
+          })
+        }
+        const id = `campaign-beta-off-${String(skip)}`
+        onTestFinished(() => {
+          _runningSessions.delete(id)
+        })
+        expect((await handleLaunch(ctxFor(id))).ok).toBe(true)
+        expect(
+          launchHarness.campaignScopes,
+          'the campaigns are read in the beta-off scope'
+        ).toEqual([false])
+        expect(spawnArgs).toContain('--enable-agent')
+        expect(spawnArgs, 'slot #0 stays beta-only').not.toContain('--enable-asset-hashing')
+        expect(launchHarness.recordWrites).toEqual([[KEY, '--enable-agent', 1]])
+        expect(appliedEvent()).toMatchObject({ campaign_args: [`${KEY}:--enable-agent:1`] })
+        expect(_runningSessions.get(id)?.coreBetaArgs).toEqual([])
+        expect(peekBetaActivationNotice(id)).toBeNull()
+        expect(sent.join('')).toContain('[core-campaign] --enable-agent')
+        expect(sent.join('')).not.toContain('[core-beta] --enable-agent')
+        expect(sent.join('')).not.toContain('opted in')
+      }
+    )
   })
 
   it('reports on a launch that reaches the skip-port spawn', async () => {
@@ -3257,6 +3396,10 @@ describe('core beta report placement', () => {
       )
       expect((await handleLaunch(ctxFor('harness-equivalence'))).ok).toBe(true)
 
+      expect(launchHarness.campaignScopes, 'preview and launch read the beta-on scope').toEqual([
+        true,
+        true
+      ])
       expect(preview.map((view) => view.arg)).toEqual(['--enable-asset-hashing', '--enable-agent'])
       expect(preview).toEqual(_runningSessions.get('harness-equivalence')?.coreBetaArgs)
     })
@@ -4113,17 +4256,24 @@ describe('agent requirements at launch', () => {
       pipHarness.installed = '[]'
     })
 
-    it('installs the overridden version the campaign applied, and reports it', async () => {
-      serveCampaign({ 'comfy-agent': '0.2.3' })
+    it.each([
+      ['on', true],
+      ['off', false]
+    ])(
+      'installs the overridden version the campaign applied with beta %s, and reports it',
+      async (_label, beta) => {
+        launchHarness.betaEnabled = beta
+        serveCampaign({ 'comfy-agent': '0.2.3' })
 
-      await launchAndPrint()
+        await launchAndPrint()
 
-      expect(spawnArgs).toContain('--enable-agent')
-      expect(installed).toEqual([OVERRIDDEN])
-      expect(overrideEvents()).toEqual([
-        expect.objectContaining({ decision: 'applied', pins: 'comfy-agent==0.2.3' })
-      ])
-    })
+        expect(spawnArgs).toContain('--enable-agent')
+        expect(installed).toEqual([OVERRIDDEN])
+        expect(overrideEvents()).toEqual([
+          expect.objectContaining({ decision: 'applied', pins: 'comfy-agent==0.2.3' })
+        ])
+      }
+    )
 
     it("defers to core file on a fresh install, then applies once core's packages are in", async () => {
       serveCampaign({ 'comfy-agent': '0.2.3' })
@@ -4913,8 +5063,16 @@ describe('agent requirements at launch', () => {
       pipHarness.installed = '[]'
     })
 
-    it('keeps the installed agent on, installing nothing', async () => {
-      const res = await handleLaunch(ctxFor('agent-no-answer-kept'))
+    it.each([
+      ['on', true],
+      ['off', false]
+    ])('keeps the installed agent on with beta %s, installing nothing', async (label, beta) => {
+      launchHarness.betaEnabled = beta
+      const id = `agent-no-answer-kept-${label}`
+      onTestFinished(() => {
+        _runningSessions.delete(id)
+      })
+      const res = await handleLaunch(ctxFor(id))
 
       expect(res.ok).toBe(true)
       expect(spawnArgs).toContain('--enable-agent')
@@ -4927,6 +5085,7 @@ describe('agent requirements at launch', () => {
         })
       ])
       expect(sent.join('')).toContain('keeping the installed agent comfy-agent==0.1.0rc5')
+      expect(_runningSessions.get(id), 'the kept launch registers its session').toBeDefined()
     })
 
     it('leaves the agent off on a core whose schema has no --enable-agent', async () => {

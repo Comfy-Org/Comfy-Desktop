@@ -64,6 +64,7 @@ export function _resetForTest(): void {
   flagEvaluationUserTier = null
   flagEvaluationSacState = null
   flagEvaluationAppVersion = null
+  flagEvaluationBetaFeatures = null
   pendingSessionStart = null
   pendingFirstLaunch = null
   pendingPersonSet = null
@@ -198,6 +199,12 @@ let flagEvaluationSacState: SmartAppControlState | null = null
 
 let flagEvaluationAppVersion: string | null = null
 
+let flagEvaluationBetaFeatures: boolean | null = null
+
+export function setFlagEvaluationBetaFeatures(enabled: boolean): void {
+  flagEvaluationBetaFeatures = enabled
+}
+
 export function setFlagEvaluationStaff(isStaff: boolean): void {
   flagEvaluationStaff = isStaff
 }
@@ -220,6 +227,9 @@ function opsFlagPersonProperties(): Record<string, string> {
   if (flagEvaluationAppVersion) properties['app_version'] = flagEvaluationAppVersion
   properties['platform'] = process.platform
   if (flagEvaluationSacState) properties['sac_state'] = flagEvaluationSacState
+  if (flagEvaluationBetaFeatures !== null) {
+    properties['beta_features'] = flagEvaluationBetaFeatures ? 'on' : 'off'
+  }
   if (sendsStaffProperty(flagEvaluationStaff)) properties['comfy_staff'] = 'true'
   if (consentState === 'granted' && flagEvaluationUserTier) {
     properties['user_tier'] = flagEvaluationUserTier
