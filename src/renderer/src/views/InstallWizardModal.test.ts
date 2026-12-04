@@ -1046,6 +1046,33 @@ describe('InstallWizardModal workspace Builds', () => {
     expect(workspaceBuildSelect(wrapper).props('modelValue')).toBe('second')
   })
 
+  it('shows the build whose Install was clicked at once, while the builds refresh behind it', async () => {
+    ;(window.api.getSources as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: 'standalone', label: 'Standalone', fields: [] }
+    ])
+    signInToWorkspace([
+      { id: 'first', name: 'First Build', state: 'installable' },
+      { id: 'second', name: 'Second Build', state: 'installable' }
+    ])
+    const wrapper = mountModal()
+    await flushPromises()
+    await useAuthStore().fetchBuilds()
+    ;(window.api.comfybuilder.listBuilds as ReturnType<typeof vi.fn>).mockReturnValue(
+      new Promise(() => {})
+    )
+    const managedBuilds = useManagedBuildsStore()
+    managedBuilds.enabled = true
+    managedBuilds.requestInstall('second')
+    void (wrapper.vm as unknown as { open: (opts: { workspaceId: string }) => Promise<void> }).open(
+      { workspaceId: 'w1' }
+    )
+    await flushPromises()
+
+    const summary = wrapper.get('[data-testid="config-summary"]').text()
+    expect(summary).toContain('Second Build')
+    expect(summary).not.toContain('Select a build')
+  })
+
   it('shows compatible Builds even when their releases are already installed', async () => {
     ;(window.api.getSources as ReturnType<typeof vi.fn>).mockResolvedValue([
       { id: 'standalone', label: 'Standalone', fields: [] },

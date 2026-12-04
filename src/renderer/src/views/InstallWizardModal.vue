@@ -675,8 +675,17 @@ async function initializeManagedBuilds(gen: number, refreshBuilds: boolean): Pro
       emit('close')
       return
     }
+    const knownRequestedBuild = authStore.buildsLoaded
+      ? workspaceBuilds.value.find((build) => build.id === requestedBuildId)
+      : undefined
+    if (knownRequestedBuild) {
+      selectedBuildId.value = knownRequestedBuild.id
+      suggestManagedBuildName(knownRequestedBuild)
+    }
     if (refreshBuilds || !authStore.buildsLoaded) await authStore.fetchBuilds()
     if (gen !== modeGeneration || !managedBuildMode.value) return
+    const stillListed = workspaceBuilds.value.some((build) => build.id === selectedBuildId.value)
+    if (knownRequestedBuild && stillListed) return
     selectedBuildId.value =
       workspaceBuilds.value.find((build) => build.id === requestedBuildId)?.id ??
       workspaceBuilds.value[0]?.id ??
