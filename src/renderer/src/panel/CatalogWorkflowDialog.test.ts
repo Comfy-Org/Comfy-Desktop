@@ -540,18 +540,20 @@ describe('opening a catalog workflow', () => {
     expect(dialog.emitted('close')).toBeUndefined()
   })
 
-  it('shows the Comfy logo for workflows by ComfyUI, and an initial for other authors', async () => {
-    const byComfy = await mountDialog([LAB, CLOUD], { ...WORKFLOW, author: 'ComfyUI' })
-    const comfyAvatar = byComfy.get('[data-testid="catalog-workflow-author-avatar"]')
-    expect(comfyAvatar.find('svg').exists()).toBe(true)
-    expect(comfyAvatar.text()).toBe('')
-    byComfy.unmount()
+  it('shows only what the workflow makes under the title, and the author only in the details', async () => {
+    const dialog = await mountDialog([LAB, CLOUD], { ...WORKFLOW, author: 'ComfyUI' })
 
-    const byRob = await mountDialog([LAB, CLOUD], { ...WORKFLOW, author: 'Rob' })
-    const robAvatar = byRob.get('[data-testid="catalog-workflow-author-avatar"]')
-    expect(robAvatar.find('svg').exists()).toBe(false)
-    expect(robAvatar.text()).toBe('R')
-    byRob.unmount()
+    expect(dialog.find('[data-testid="catalog-workflow-author-avatar"]').exists()).toBe(false)
+    const subtitle = dialog.get('[data-testid="workflow-subtitle"]')
+    expect(subtitle.text()).not.toContain('ComfyUI')
+    expect(subtitle.find('svg').exists()).toBe(false)
+    expect(dialog.text()).toContain('ComfyUI')
+  })
+
+  it('leaves out the subtitle when the workflow has no generation type', async () => {
+    const dialog = await mountDialog([LAB, CLOUD], { ...WORKFLOW, generationType: null })
+
+    expect(dialog.find('[data-testid="workflow-subtitle"]').exists()).toBe(false)
   })
 
   it('names the close button in the reader’s language', async () => {
@@ -2167,6 +2169,41 @@ describe('the workflow page', () => {
     const list = dialog.get('[data-testid="workflow-needs-list"]')
     expect(list.text()).toContain('ltx_fp8.safetensors')
     expect(list.find('svg[class*="lucide-check"]').exists()).toBe(false)
+  })
+
+  it('puts the build picker just above the buttons, and opens its list upward', async () => {
+    const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
+
+    const footer = dialog.get('footer')
+    expect(footer.find('h3').exists(), 'the picker needs no Open in title by the buttons').toBe(
+      false
+    )
+    const picker = footer.get('[data-testid="catalog-workflow-target"]')
+    expect(picker.text(), 'screen readers still hear what the picker is for').toMatch(/^Open in/)
+    const action = footer.get('[data-testid="catalog-workflow-action"]')
+    expect(
+      picker.element.compareDocumentPosition(action.element) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+
+    picker.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flushPromises()
+
+    const list = onPage('catalog-workflow-target-local:lab').closest('[role="menu"]')
+    expect(list?.getAttribute('data-side')).toBe('top')
+  })
+
+  it('fades the page out above the picker only while more of it is below', async () => {
+    const dialog = await mountDialog([LAB, CLOUD])
+    const content = dialog.get<HTMLElement>('[data-testid="catalog-workflow-content"]').element
+    const fade = () => dialog.find('[data-testid="catalog-workflow-content-fade"]').exists()
+
+    content.style.height = '120px'
+    content.style.flex = 'none'
+    await expect.poll(fade, { message: 'a short window cuts the page off' }).toBe(true)
+
+    content.scrollTop = content.scrollHeight
+    content.dispatchEvent(new Event('scroll'))
+    await expect.poll(fade, { message: 'nothing is left below at the end' }).toBe(false)
   })
 
   it('opens the tutorial in the browser, not in a window of its own', async () => {
