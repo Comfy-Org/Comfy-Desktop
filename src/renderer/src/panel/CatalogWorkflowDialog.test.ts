@@ -1836,6 +1836,71 @@ describe('the workflow page', () => {
     expect(names()).toEqual(before)
   })
 
+  it('keeps each build its own row order when downloads run on two builds', async () => {
+    let finishFp8: (value: { downloaded: true }) => void = () => {}
+    downloadCatalogWorkflowFile.mockImplementation((_id, build, _workspace, file) =>
+      build === 'sandbox' && file.filename === 'ltx_fp8.safetensors'
+        ? new Promise((resolve) => (finishFp8 = resolve))
+        : new Promise(() => {})
+    )
+    catalogWorkflowNeeds.mockResolvedValue({
+      ...NEEDS,
+      missingByBuild: { ...NEEDS.missingByBuild, lab: ['vae/ltx_vae.safetensors'] }
+    })
+    const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+    await dialog.get('[data-testid="workflow-needs-download-ltx_fp8.safetensors"]').trigger('click')
+    await pickTarget(dialog, 'local:lab')
+    await dialog.get('[data-testid="workflow-needs-download-ltx_vae.safetensors"]').trigger('click')
+    await pickTarget(dialog, 'local:sandbox')
+
+    catalogWorkflowNeeds.mockResolvedValue({
+      ...NEEDS,
+      missingByBuild: {
+        ...NEEDS.missingByBuild,
+        lab: ['vae/ltx_vae.safetensors'],
+        sandbox: ['vae/ltx_vae.safetensors']
+      }
+    })
+    finishFp8({ downloaded: true })
+    await flushPromises()
+
+    expect(
+      dialog
+        .findAll('[data-testid="workflow-needs-list"] li span[title]')
+        .map((name) => name.text())
+    ).toEqual(['ltx_fp8.safetensors', 'ltx_vae.safetensors'])
+  })
+
+  it('keeps the newest file check when an older one answers last', async () => {
+    const finishers = new Map<string, (value: { downloaded: true }) => void>()
+    downloadCatalogWorkflowFile.mockImplementation(
+      (_id, _build, _workspace, file) =>
+        new Promise((resolve) => finishers.set(file.filename, resolve))
+    )
+    const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+    await dialog.get('[data-testid="workflow-needs-download-all"]').trigger('click')
+    let answerOlderCheck: (value: CatalogWorkflowNeeds) => void = () => {}
+    catalogWorkflowNeeds
+      .mockReturnValueOnce(new Promise((resolve) => (answerOlderCheck = resolve)))
+      .mockResolvedValueOnce({ ...NEEDS, missingByBuild: { ...NEEDS.missingByBuild, sandbox: [] } })
+
+    finishers.get('ltx_fp8.safetensors')?.({ downloaded: true })
+    await flushPromises()
+    finishers.get('ltx_vae.safetensors')?.({ downloaded: true })
+    await flushPromises()
+    answerOlderCheck({
+      ...NEEDS,
+      missingByBuild: { ...NEEDS.missingByBuild, sandbox: ['vae/ltx_vae.safetensors'] }
+    })
+    await flushPromises()
+
+    expect(
+      dialog.find('[data-testid="workflow-needs-download-ltx_vae.safetensors"]').exists()
+    ).toBe(false)
+  })
+
   it('cancels a model download from its row, without calling it a failure', async () => {
     let finish: (value: { downloaded: false; cancelled: true }) => void = () => {}
     downloadCatalogWorkflowFile.mockReturnValue(new Promise((resolve) => (finish = resolve)))

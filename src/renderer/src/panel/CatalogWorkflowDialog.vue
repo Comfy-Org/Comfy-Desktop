@@ -301,7 +301,7 @@ interface ModelRow {
   missing: boolean
 }
 
-const frozenOrder = ref<{ target: string; keys: readonly string[] } | null>(null)
+const frozenOrders = ref<ReadonlyMap<string, readonly string[]>>(new Map())
 
 const modelRows = computed<ModelRow[]>(() => {
   const rows = models.value.map((model) => ({
@@ -311,10 +311,8 @@ const modelRows = computed<ModelRow[]>(() => {
     sizeBytes: model.sizeBytes,
     missing: modelMissing(model)
   }))
-  const order = frozenOrder.value
-  if (order && order.target === selected.value?.key) {
-    return rows.sort((a, b) => order.keys.indexOf(a.key) - order.keys.indexOf(b.key))
-  }
+  const order = selected.value ? frozenOrders.value.get(selected.value.key) : undefined
+  if (order) return rows.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))
   return [...rows.filter((row) => row.missing), ...rows.filter((row) => !row.missing)]
 })
 
@@ -356,7 +354,7 @@ onBeforeUnmount(stopProgress)
 watch(
   () => selected.value?.key,
   () => {
-    if (downloads.value.size === 0) frozenOrder.value = null
+    if (downloads.value.size === 0) frozenOrders.value = new Map()
   }
 )
 
@@ -374,19 +372,20 @@ const downloadableRows = computed(() =>
 )
 
 async function refreshNeeds(): Promise<void> {
+  const request = ++needsRequest
   const fresh = await window.api.catalogWorkflowNeeds(props.workflow.id).catch(() => null)
-  if (fresh) needs.value = fresh
+  if (fresh && request === needsRequest) needs.value = fresh
 }
 
 async function downloadFile(row: ModelRow): Promise<void> {
   const choice = selected.value
   if (choice?.where !== 'local' || isDownloading(row)) return
   const key = downloadKey(choice.build.id, row)
-  if (frozenOrder.value?.target !== choice.key) {
-    frozenOrder.value = {
-      target: choice.key,
-      keys: modelRows.value.map(({ key: rowKey }) => rowKey)
-    }
+  if (!frozenOrders.value.has(choice.key)) {
+    frozenOrders.value = new Map(frozenOrders.value).set(
+      choice.key,
+      modelRows.value.map(({ key: rowKey }) => rowKey)
+    )
   }
   markDownloading(key, true)
   error.value = ''

@@ -696,6 +696,21 @@ describe('downloading one file a catalog workflow needs', () => {
     expect(mocks.refresh).not.toHaveBeenCalled()
   })
 
+  it('answers every request for the same model when it is cancelled', async () => {
+    transfersModels('hangs')
+    const first = downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
+    await vi.waitFor(() => expect(mocks.transfer).toHaveBeenCalled())
+    const second = downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
+
+    cancelCatalogWorkflowFile('catalog-id', 'inst-local', ONE_MODEL)
+
+    expect(await Promise.all([first, second])).toEqual([
+      { downloaded: false, cancelled: true },
+      { downloaded: false, cancelled: true }
+    ])
+    expect(hasActiveTemplateDownloads()).toBe(false)
+  })
+
   it('reports how far the model has come, with the build and file it belongs to', async () => {
     transfersModels('hangs')
     const progress = vi.fn()

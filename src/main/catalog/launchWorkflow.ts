@@ -291,7 +291,7 @@ type FileDownload = CatalogWorkflowFileDownload
 
 const CANCELLED: FileDownload = { downloaded: false, cancelled: true }
 
-const fileCancels = new Map<string, AbortController>()
+const fileCancels = new Map<string, Set<AbortController>>()
 
 function fileTaskId(id: string, build: string, model: CatalogWorkflowFile): string {
   return `${downloadTaskId(id, build)}:${modelKey(model)}`
@@ -360,7 +360,7 @@ function downloadModel(
 export function cancelCatalogWorkflowFile(id: unknown, build: unknown, rawFile: unknown): void {
   const file = readFile(rawFile)
   if (typeof id !== 'string' || !isBuildId(build) || !file) return
-  fileCancels.get(fileTaskId(id, build, file))?.abort()
+  for (const controller of fileCancels.get(fileTaskId(id, build, file)) ?? []) controller.abort()
 }
 
 async function downloadOneFile(
@@ -405,7 +405,9 @@ export async function downloadCatalogWorkflowFile(
   }
   const taskId = fileTaskId(workflow.card.id, rawBuild, file)
   const controller = new AbortController()
-  fileCancels.set(taskId, controller)
+  const controllers = fileCancels.get(taskId) ?? new Set<AbortController>()
+  controllers.add(controller)
+  fileCancels.set(taskId, controllers)
   const build = rawBuild
   const task: FileTask = {
     id: workflow.card.id,
@@ -419,6 +421,8 @@ export async function downloadCatalogWorkflowFile(
   } catch {
     return { downloaded: false, error: t('workflowLaunch.fileDownloadFailed') }
   } finally {
-    if (fileCancels.get(taskId) === controller) fileCancels.delete(taskId)
+    controllers.delete(controller)
+    if (controllers.size === 0 && fileCancels.get(taskId) === controllers)
+      fileCancels.delete(taskId)
   }
 }
