@@ -1,4 +1,4 @@
-import { computed, ref, watch, type Ref } from 'vue'
+import { computed, onScopeDispose, ref, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '../stores/authStore'
 import { useManagedBuildsStore } from '../stores/managedBuildsStore'
@@ -74,6 +74,9 @@ function byRunningThenNewestStop(a: DevPlatformCloudBuild, b: DevPlatformCloudBu
   const parked = Number(isParked(a)) - Number(isParked(b))
   return parked || deploymentTime(b) - deploymentTime(a)
 }
+
+export const CHANGING_DEPLOYMENT_POLL_MS = 5000
+export const CHANGING_DEPLOYMENT_POLL_LIMIT = 60
 
 interface ManagedBuildsPageOptions {
   searchQuery: Ref<string>
@@ -155,6 +158,42 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
           .sort((a, b) => updatedTime(b) - updatedTime(a))
       : []
   )
+
+  const hasChangingDeployment = computed(() =>
+    cloudBuilds.value.some((build) => build.status === 'starting' || build.status === 'stopping')
+  )
+
+  let changingPoll: ReturnType<typeof setTimeout> | undefined
+  let changingPolls = 0
+
+  function stopChangingPoll(): void {
+    clearTimeout(changingPoll)
+    changingPoll = undefined
+  }
+
+  function scheduleChangingPoll(): void {
+    stopChangingPoll()
+    if (!active.value || !hasChangingDeployment.value) return
+    if (changingPolls >= CHANGING_DEPLOYMENT_POLL_LIMIT) return
+    changingPoll = setTimeout(() => {
+      changingPolls += 1
+      void store.fetchCloudBuilds({ keepOnFailure: true }).finally(scheduleChangingPoll)
+    }, CHANGING_DEPLOYMENT_POLL_MS)
+  }
+
+  watch(
+    [active, hasChangingDeployment, opts.selectedWorkspaceId],
+    ([isActive, changing]) => {
+      if (!isActive || !changing) {
+        stopChangingPoll()
+        changingPolls = 0
+        return
+      }
+      if (changingPoll === undefined) scheduleChangingPoll()
+    },
+    { immediate: true }
+  )
+  onScopeDispose(stopChangingPoll)
 
   const expandedSections = ref(new Set<ManagedBuildsSection['key']>())
 

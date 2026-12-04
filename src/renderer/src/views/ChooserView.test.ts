@@ -1890,6 +1890,29 @@ describe('ChooserView managed builds', () => {
     expect(wrapper.find('[data-testid="managed-build-cloud-changing"]').exists()).toBe(false)
   })
 
+  it('re-checks a stopping Cloud build until it shows Stopped, then stops checking', async () => {
+    vi.useFakeTimers()
+    try {
+      const api = installManagedApi(true, [{ ...hunyuanOnCloud, status: 'stopping' }])
+      const wrapper = mountChooser()
+      await flushPromises()
+      const status = () => wrapper.get('[data-testid="managed-build-cloud-status"]').text()
+      expect(status()).toBe('Stopping')
+      const fetchesBefore = api.comfybuilder.listCloudBuilds.mock.calls.length
+
+      api.comfybuilder.listCloudBuilds.mockResolvedValue([{ ...hunyuanOnCloud, status: 'stopped' }])
+      await vi.advanceTimersByTimeAsync(5000)
+      await flushPromises()
+
+      expect(status()).toBe('Stopped')
+      expect(api.comfybuilder.listCloudBuilds).toHaveBeenCalledTimes(fetchesBefore + 1)
+      await vi.advanceTimersByTimeAsync(20000)
+      expect(api.comfybuilder.listCloudBuilds).toHaveBeenCalledTimes(fetchesBefore + 1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('offers Start on hover only for a stopped Cloud build', async () => {
     installManagedApi(true, [hunyuanOnCloud])
     const wrapper = mountChooser()
