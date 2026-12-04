@@ -570,11 +570,11 @@ export interface ComfyDesktopHostedRunsBridge {
  * on); it refuses `error` too. One exception: a page reports how a run it
  * sent to Comfy Cloud ended, which Desktop cannot see, as `run_finished` with
  * `where: 'cloud'` and an `outcome` from the same list. Desktop keeps only
- * those two properties, sends at most 20 such events a minute from all pages,
- * and refuses any other `run_finished` from a page but the one below. Older
- * Desktop builds drop it without telling the page. Desktop sends one
- * `run_finished` for each
- * prompt a page sends to this computer. When one request of the person takes
+ * those two properties, sends at most 20 page `run_finished` a minute from all
+ * pages, Cloud and This computer together, and refuses any other
+ * `run_finished` from a page but the one below. Older Desktop builds drop it
+ * without telling the page. Desktop sends one `run_finished` for each prompt a
+ * page sends to this computer. When one request of the person takes
  * several prompts, the page puts `continues: true` in `extra_data.comfy_app`
  * of each prompt the request goes on from when it succeeds; Desktop then sends
  * that prompt's `run_finished` only when it does not succeed. When the

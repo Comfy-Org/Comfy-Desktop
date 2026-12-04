@@ -127,14 +127,16 @@ function timesOf(run: Run, end: RunEnd): TelemetryContext {
   }
 }
 
-function captureRunFinished(properties: TelemetryContext): void {
+function captureRunFinished(properties: TelemetryContext): boolean {
   try {
-    mainTelemetry.capture(RUN_FINISHED_EVENT, properties)
-  } catch {}
+    return mainTelemetry.capture(RUN_FINISHED_EVENT, properties)
+  } catch {
+    return false
+  }
 }
 
-function sendPageEnd(run: RunLabels, outcome: RunOutcome): void {
-  captureRunFinished({ ...appIdOf(run.appId, run.pageTest), where: 'local', outcome })
+function sendPageEnd(run: RunLabels, outcome: RunOutcome): boolean {
+  return captureRunFinished({ ...appIdOf(run.appId, run.pageTest), where: 'local', outcome })
 }
 
 function sendRunFinished(promptId: string, run: Run, end: RunEnd): void {
@@ -161,8 +163,7 @@ export function pageEndedRun(promptId: string, appId: string, outcome: RunOutcom
   const continued = continuedRuns.get(promptId)
   if (continued?.appId !== appId) return false
   continuedRuns.delete(promptId)
-  sendPageEnd(continued, outcome)
-  return true
+  return sendPageEnd(continued, outcome)
 }
 
 export function finishRun(promptId: string, end: RunEnd): void {
