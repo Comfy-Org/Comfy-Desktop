@@ -4,6 +4,7 @@ import type {
   ComfyDesktopLocalBuild,
   ComfyDesktopOpenInComfy
 } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
+import type { CatalogWorkflowLaunch } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { isInstallationInWorkspace } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { syncCloudWindowWorkspace } from '../lib/cloudWorkspace'
 import { setActivePanel } from '../host/panelView'
@@ -14,7 +15,15 @@ import type { InstallationRecord } from '../installations'
 import * as i18n from '../lib/i18n'
 import { runGateScript, type RunGateState } from '../lib/comfyRunGateScript'
 import type { ActionResult } from '../lib/ipc/sessionActions/types'
-import { _hasActiveLaunch, _onLaunch, _runningSessions } from '../lib/ipc/shared'
+import {
+  _getLaunchingInstallationIds,
+  _hasActiveLaunch,
+  _onBuildStarting,
+  noteStartHadWindow,
+  _onLaunch,
+  _runningSessions,
+  sessionLifecycleEvents
+} from '../lib/ipc/shared'
 import type { SessionInfo } from '../lib/ipc/shared'
 import { titleForListedApp } from './appsCatalog'
 import { busyAppOn } from './localAppEvents'
@@ -51,6 +60,7 @@ const READY_POLL_MS = 500
 const WINDOWLESS_MODES: ReadonlySet<string> = new Set(['console', 'external'])
 
 type Target = { id: string } | { error: string }
+type StartWindowClosed = { startWindowClosed: true }
 
 export interface CatalogWorkflowScope extends CatalogBuildRules {
   isCurrent: () => boolean
@@ -156,11 +166,17 @@ async function missingBuildText(build: string | undefined): Promise<string> {
   )
 }
 
+async function localTarget(page: WebContents | null, build?: string): Promise<Target>
+async function localTarget(
+  page: WebContents,
+  build: string | undefined,
+  scope: CatalogWorkflowScope
+): Promise<Target | StartWindowClosed>
 async function localTarget(
   page: WebContents | null,
   build?: string,
   scope?: CatalogWorkflowScope
-): Promise<Target> {
+): Promise<Target | StartWindowClosed> {
   const builds = await usableLocalBuilds()
   const remembered = build === undefined ? await pageBuild(page, builds) : null
   const picked = remembered ?? pickLocal(builds, build ?? null)
@@ -172,11 +188,52 @@ async function localTarget(
     if (!scope.isCurrent()) return { error: i18n.t('workflowLaunch.openFailed') }
   }
   if (runningPortOf(picked.id) !== null) return { id: picked.id }
-  const launched = await launchOnce(picked.id)
+  const launching = launchOnce(picked.id)
+  const shownWhileStarting = scope
+    ? showWindowWhileStarting(picked.id, launching, scope).catch(() => false)
+    : Promise.resolve(false)
+  const launched = await launching
+  if ((await shownWhileStarting) && !liveEntry(picked.id)) return { startWindowClosed: true }
   if (runningPortOf(picked.id) !== null) return { id: picked.id }
   return {
     error: launched.message || i18n.t('apps.local.couldNotStart', { name: picked.name })
   }
+}
+
+function isMarkedStarting(installationId: string): boolean {
+  return _getLaunchingInstallationIds().includes(installationId)
+}
+
+function startsOrSettles(installationId: string, launch: Promise<unknown>): Promise<boolean> {
+  return new Promise((resolve) => {
+    const check = (): void => {
+      if (isMarkedStarting(installationId)) finish(true)
+    }
+    const finish = (starting: boolean): void => {
+      sessionLifecycleEvents.off('changed', check)
+      resolve(starting)
+    }
+    sessionLifecycleEvents.on('changed', check)
+    launch.then(
+      () => finish(false),
+      () => finish(false)
+    )
+    check()
+  })
+}
+
+async function showWindowWhileStarting(
+  installationId: string,
+  launch: Promise<unknown>,
+  scope: CatalogWorkflowScope
+): Promise<boolean> {
+  if (!(await startsOrSettles(installationId, launch))) return false
+  const installation = await installations.get(installationId)
+  if (!installation || !scope.isCurrent() || !isMarkedStarting(installationId)) return false
+  if (liveEntry(installationId) || !_onBuildStarting) return false
+  _onBuildStarting(installation)
+  noteStartHadWindow(installationId)
+  return true
 }
 
 function isUsableCloud(inst: InstallationRecord): boolean {
@@ -246,7 +303,7 @@ async function showWindow(installationId: string): Promise<boolean> {
   if (open && showsSession(installationId, session)) return true
   const installation = await installations.get(installationId)
   if (!installation || !_onLaunch) return false
-  if (open) await markPageStale(open)
+  if (open?.comfyUrl) await markPageStale(open)
   _onLaunch({
     port: session.port,
     url: session.url,
@@ -403,12 +460,13 @@ export async function openCatalogInComfy(
   page: WebContents,
   request: WorkflowRequest,
   scope: CatalogWorkflowScope
-): Promise<ComfyDesktopOpenInComfy> {
+): Promise<CatalogWorkflowLaunch> {
   try {
     const target =
       request.where === 'local'
         ? await localTarget(page, request.build, scope)
         : await cloudTarget(scope)
+    if ('startWindowClosed' in target) return { opened: false, dismissed: true }
     return await openScriptIn(target, catalogScript(request), { scope, where: request.where })
   } catch {
     return { opened: false, error: i18n.t('workflowLaunch.openFailed') }

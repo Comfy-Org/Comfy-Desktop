@@ -360,6 +360,15 @@ async function onModelFolderRelaunch({
   await navigatorFor(entry).showSplash(theme)
 }
 
+function dropRelaunchState(entry: ComfyWindowEntry, installationId: string): void {
+  const state = relaunchStates.get(installationId)
+  if (!state) return
+  relaunchStates.delete(installationId)
+  if (!entry.comfyView.webContents.isDestroyed()) {
+    entry.comfyView.webContents.off('will-navigate', state.navBlocker)
+  }
+}
+
 function onComfyRestarted({
   installationId,
   process: _proc
@@ -459,6 +468,7 @@ function onLaunch({
   const existing = getEntryByInstallationId(installationId)
   if (existing && !existing.window.isDestroyed()) {
     consumeAttachClaim(installationId)
+    const openedWhileStarting = existing.comfyUrl === ''
     existing.comfyUrl = comfyUrl
 
     const revealReusedComfy = (): void => {
@@ -469,7 +479,13 @@ function onLaunch({
       refreshComfyTabBody(installationId)
     }
 
-    if (!existing.comfyView.webContents.isDestroyed()) {
+    if (openedWhileStarting) {
+      dropRelaunchState(existing, installationId)
+      revealReusedComfy()
+      if (!existing.comfyView.webContents.isDestroyed()) {
+        navigatorFor(existing).startOpening(comfyUrl)
+      }
+    } else if (!existing.comfyView.webContents.isDestroyed()) {
       existing.comfyView.setBackgroundColor(SPLASH_DARK.bg)
       void navigatorFor(existing).reopenBehindSplash({
         url: comfyUrl,
@@ -517,6 +533,23 @@ function onLaunch({
 
   if (launchHadWindow(installationId)) return
 
+  if (!openInstallWindow(installation, comfyUrl, !url)) return
+
+  if (proc) {
+    proc.on('exit', () => {})
+  }
+}
+
+function onBuildStarting(installation: InstallationRecord): void {
+  openInstallWindow(installation, '', true)
+}
+
+function openInstallWindow(
+  installation: InstallationRecord,
+  comfyUrl: string,
+  isLocal: boolean
+): boolean {
+  const installationId = installation.id
   const initialSourceCategory = sourceMap[installation.sourceId]?.category ?? null
 
   const { entry } = createHostWindow({
@@ -539,17 +572,14 @@ function onLaunch({
     initialSourceCategory
   })
 
-  const attached = attachInstall(entry, { installation, comfyUrl, isLocal: !url })
+  const attached = attachInstall(entry, { installation, comfyUrl, isLocal })
   if (!attached) {
     entry.window.destroy()
-    return
+    return false
   }
 
   prewarmAttachedPanel(entry)
-
-  if (proc) {
-    proc.on('exit', () => {})
-  }
+  return true
 }
 
 ipcMain.handle('quit-app', () => quitApp())
@@ -1640,6 +1670,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     cleanupTempDownloads()
     await ipc.register({
       onLaunch,
+      onBuildStarting,
       onStop,
       onComfyExited,
       onInstanceStarted: (info) => {
