@@ -352,6 +352,15 @@
     "downloadFailed": "部分模型未能下载。请检查下载列表后重试。",
     "inputDownloadFailed": "无法下载 {name}，请重试。",
     "noDiskSpace": "磁盘空间不足，无法下载此工作流所需的模型。请释放空间后重试。",
+    "update": {
+      "running": "正在更新 {name}",
+      "amount": "· {amount}",
+      "percent": "{percent}%",
+      "stop": "停止",
+      "failed": "无法更新 {name}，请重试。",
+      "stillOld": "{name} 已更新，但此工作流需要 ComfyUI {version} 或更高版本。",
+      "unchecked": "{name} 已更新，但无法检查其版本。请关闭此页面后再回来查看。"
+    },
     "status": {
       "outdated": "需要 ComfyUI {version} 或更高版本",
       "notOnCloud": "暂未上线 Cloud",
@@ -393,7 +402,8 @@
       "openInCloud": "在 Comfy Cloud 中打开",
       "downloadAndOpen": "下载并打开",
       "openWithoutFiles": "不下载直接打开",
-      "open": "打开"
+      "open": "打开",
+      "update": "更新"
     },
     "confirmDownload": {
       "titleModels": "下载 {count} 个模型？ | 下载 {count} 个模型？",

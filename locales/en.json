@@ -352,6 +352,15 @@
     "downloadFailed": "Some models didn't download. Check Downloads, then try again.",
     "inputDownloadFailed": "Couldn't download {name}. Try again.",
     "noDiskSpace": "There is not enough disk space for this workflow's models. Free up space, then try again.",
+    "update": {
+      "running": "Updating {name}",
+      "amount": "· {amount}",
+      "percent": "{percent}%",
+      "stop": "Stop",
+      "failed": "Couldn't update {name}. Try again.",
+      "stillOld": "{name} updated, but this workflow needs ComfyUI {version} or newer.",
+      "unchecked": "{name} updated, but Desktop couldn't check its version. Close this page and come back to check again."
+    },
     "status": {
       "outdated": "Needs ComfyUI {version} or newer",
       "notOnCloud": "Not on Cloud yet",
@@ -393,7 +402,8 @@
       "openInCloud": "Open in Comfy Cloud",
       "downloadAndOpen": "Download and open",
       "openWithoutFiles": "Open without downloading",
-      "open": "Open"
+      "open": "Open",
+      "update": "Update"
     },
     "confirmDownload": {
       "titleModels": "Download {count} model? | Download {count} models?",

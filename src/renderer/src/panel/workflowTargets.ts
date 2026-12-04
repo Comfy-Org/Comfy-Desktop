@@ -1,5 +1,7 @@
+import semver from 'semver'
 import {
   isCompatibleLocalWorkflowBuild,
+  meetsCatalogWorkflowMinimum,
   type LocalBuildVersions
 } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowCompatibility'
 import type {
@@ -31,6 +33,7 @@ export interface TargetChoice {
   missing: CatalogWorkflowModel[]
   missingInputs: CatalogWorkflowInput[]
   disabled: boolean
+  updateTo: string | null
 }
 
 export interface TargetContext {
@@ -51,6 +54,21 @@ function lastUsed(build: Installation): number {
   return typeof build.lastLaunchedAt === 'number' ? build.lastLaunchedAt : 0
 }
 
+const SOURCE_TAGGING_BUILD_REVISIONS = 'comfybuilder'
+
+function updateReaching(build: Installation, minimum: string | null): string | null {
+  const tag = build.statusTag
+  if (
+    tag?.style !== 'update' ||
+    !tag.version ||
+    build.sourceId === SOURCE_TAGGING_BUILD_REVISIONS
+  ) {
+    return null
+  }
+  const version = semver.valid(tag.version.replace(/^v/, ''))
+  return meetsCatalogWorkflowMinimum(version, minimum) ? tag.version : null
+}
+
 function localChoice(build: Installation, context: TargetContext): TargetChoice {
   const { workflow, versions, needs } = context
   const running = context.isRunning(build.id)
@@ -60,10 +78,16 @@ function localChoice(build: Installation, context: TargetContext): TargetChoice 
     build,
     running,
     missing: [],
-    missingInputs: []
+    missingInputs: [],
+    updateTo: null
   }
   if (!isCompatibleLocalWorkflowBuild(build, versions, workflow.minComfyUIVersion)) {
-    return { ...base, state: 'outdated', disabled: true }
+    return {
+      ...base,
+      state: 'outdated',
+      disabled: true,
+      updateTo: updateReaching(build, workflow.minComfyUIVersion)
+    }
   }
   if (needs === undefined) return { ...base, state: 'checking', disabled: false }
   const checked = needs?.missingByBuild[build.id]
@@ -96,7 +120,8 @@ function cloudChoice(build: Installation, context: TargetContext): TargetChoice 
     build,
     running: false,
     missing: [],
-    missingInputs: []
+    missingInputs: [],
+    updateTo: null
   }
   if (!context.workflow.canOpenCloud) return { ...base, state: 'not-on-cloud', disabled: true }
   if (!context.online) return { ...base, state: 'offline', disabled: false }
