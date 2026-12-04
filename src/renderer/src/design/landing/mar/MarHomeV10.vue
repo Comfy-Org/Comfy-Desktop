@@ -2,9 +2,10 @@
 import HomeAgentComposer from './homeAgent/HomeAgentComposer.vue'
 import HomeAgentUsage from './homeAgent/HomeAgentUsage.vue'
 import MarRunOn from './runOn/MarRunOn.vue'
-import { askFromHome } from './homeAgent/homeAsk'
 import { m4HomeBox } from './homeAgent/palette'
 import { buildPicker } from './homeAgent/buildPicker'
+import HomeStartLine from './homeAgent/HomeStartLine.vue'
+import { askFromHome, homeStart } from './homeAgent/homeAsk'
 import { needsPick, pickedBuild } from './homeAgent/homeAgent'
 import { computed, ref } from 'vue'
 import { useResizeObserver } from '@vueuse/core'
@@ -333,14 +334,17 @@ const flowSections = computed(() =>
           </SmartSearch>
         </div>
         <div
-          v-if="m4HomeBox && buildPicker.at === 'header' && !gated"
+          v-if="m4HomeBox && !gated && (homeStart.build || buildPicker.at === 'header')"
           class="relative z-1 mx-auto h-0 w-full max-w-160"
         >
+          <HomeStartLine v-if="homeStart.build" class="absolute inset-x-1 -top-3" />
           <div
+            v-else
             data-testid="home-build-picker"
             class="absolute -top-3 right-1 flex items-center gap-1.5 text-sm text-subtle-foreground"
           >
-            Runs on <MarRunOn :unpicked="needsPick ? 'Choose where' : undefined" @picked="pickedBuild()" />
+            Runs on
+            <MarRunOn :unpicked="needsPick ? 'Choose where' : undefined" @picked="pickedBuild()" />
           </div>
         </div>
         <template v-if="!firstRun">
