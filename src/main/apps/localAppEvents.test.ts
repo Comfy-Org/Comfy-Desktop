@@ -172,6 +172,15 @@ describe('run_finished', () => {
     ])
   })
 
+  it('refuses the page’s outcome for another app’s continued step that is still running', () => {
+    runAccepted(RUN, BUILD, 'remove-background', T0, undefined, null, true)
+    noteRunMessage(message('execution_start', { timestamp: T0 }))
+
+    expect(pageEndedRun(RUN, APP, 'failed')).toBe(false)
+    noteRunMessage(message('execution_success', { timestamp: T0 + 1_000 }))
+    expect(sent(RUN_FINISHED_EVENT)).toEqual([])
+  })
+
   it.each([
     ['a step that was not continued', () => runAccepted(RUN, BUILD, APP, T0)],
     [
