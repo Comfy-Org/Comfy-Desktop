@@ -165,7 +165,9 @@ async function startMissingModels(
 
 function outcomeOf(summary: TemplateDownloadSummary): GateOutcome {
   if (summary.status === 'done') return 'downloaded'
-  return summary.status === 'cancelled' ? 'cancelled' : 'failed'
+  const cancelled =
+    summary.status === 'cancelled' || (summary.status === 'error' && summary.cancelledInDownloads)
+  return cancelled ? 'cancelled' : 'failed'
 }
 
 async function endModelDownload(

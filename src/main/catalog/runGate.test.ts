@@ -82,6 +82,17 @@ describe('run gate state for a build', () => {
     expect(retried.cancelled).toEqual([])
   })
 
+  it('clears a cancelled or failed mark when another download of the same file finishes', () => {
+    noteGateDownload('lab', 'row', { files: ['a.safetensors'], receivedBytes: 1, totalBytes: 2 })
+    noteGateDownload('lab', 'open', { files: ['a.safetensors'], receivedBytes: 1, totalBytes: 2 })
+    endGateDownload('lab', 'row', 'cancelled')
+
+    const finished = endGateDownload('lab', 'open', 'downloaded')
+
+    expect(finished?.cancelled).toEqual([])
+    expect(finished?.failed).toEqual([])
+  })
+
   it('has nothing to tell the window about a download it never tracked', () => {
     expect(endGateDownload('lab', 'unknown', 'failed')).toBeNull()
   })

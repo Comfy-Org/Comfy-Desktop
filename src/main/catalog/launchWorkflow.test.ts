@@ -124,7 +124,13 @@ const WITH_INPUTS = {
 let buildDir = ''
 
 type Transfer =
-  'completes' | 'completesLater' | 'fails' | 'failsLater' | 'failsAfterBytes' | 'hangs'
+  | 'completes'
+  | 'completesLater'
+  | 'fails'
+  | 'failsLater'
+  | 'failsAfterBytes'
+  | 'cancelledInDownloads'
+  | 'hangs'
 
 interface TransferRequest {
   url: string
@@ -164,6 +170,13 @@ function transfersModels(how: Transfer): void {
       job.onProgress(MODEL_BYTES.length / 4, MODEL_BYTES.length)
       const completion = new Promise((resolve) =>
         setTimeout(() => resolve({ status: 'error', error: 'HTTP 503' }), 700)
+      )
+      return { ...handle, completion }
+    }
+    if (how === 'cancelledInDownloads') {
+      job.onProgress(MODEL_BYTES.length / 4, MODEL_BYTES.length)
+      const completion = new Promise((resolve) =>
+        setTimeout(() => resolve({ status: 'cancelled' }), 700)
       )
       return { ...handle, completion }
     }
@@ -432,6 +445,23 @@ describe('launching workflows from the published catalog', () => {
       { timeout: 5000 }
     )
     expect(mocks.refresh).not.toHaveBeenCalled()
+  })
+
+  it('tells the ComfyUI window a model was cancelled when it is cancelled in Downloads', async () => {
+    transfersModels('cancelledInDownloads')
+
+    expect(
+      await launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal', { downloadMissing: true })
+    ).toEqual({ opened: true })
+
+    await vi.waitFor(
+      () =>
+        expect(mocks.runGate).toHaveBeenLastCalledWith(
+          'inst-local',
+          expect.objectContaining({ downloading: [], failed: [], cancelled: [MODEL.filename] })
+        ),
+      { timeout: 5000 }
+    )
   })
 
   it('does not wait for a running download before opening the graph', async () => {

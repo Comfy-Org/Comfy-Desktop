@@ -375,6 +375,7 @@ async function runTask(
         if (signal.aborted) return
         f.failed = true
         if (err instanceof ModelJobCancelledError) {
+          f.cancelled = true
           sendOutput(`[templates] ${f.name} was cancelled in Downloads.\n`)
         } else {
           sendOutput(describeDownloadFailure(f.name, (err as Error).message))

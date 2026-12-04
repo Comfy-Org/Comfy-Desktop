@@ -13,6 +13,13 @@ const cancelledByBuild = new Map<string, Set<string>>()
 
 export type GateOutcome = 'downloaded' | 'failed' | 'cancelled'
 
+function forget(build: string, files: string[]): void {
+  for (const name of files) {
+    failedByBuild.get(build)?.delete(name)
+    cancelledByBuild.get(build)?.delete(name)
+  }
+}
+
 function remember(byBuild: Map<string, Set<string>>, build: string, files: string[]): void {
   const names = byBuild.get(build) ?? new Set<string>()
   byBuild.set(build, names)
@@ -27,10 +34,7 @@ export function noteGateDownload(
   const downloads = downloadsByBuild.get(build) ?? new Map<string, GateDownload>()
   downloadsByBuild.set(build, downloads)
   downloads.set(taskId, download)
-  for (const name of download.files) {
-    failedByBuild.get(build)?.delete(name)
-    cancelledByBuild.get(build)?.delete(name)
-  }
+  forget(build, download.files)
   return runGateState(build)
 }
 
@@ -44,6 +48,7 @@ export function endGateDownload(
   if (!downloads || !ended) return null
   downloads.delete(taskId)
   if (downloads.size === 0) downloadsByBuild.delete(build)
+  forget(build, ended.files)
   if (outcome === 'failed') remember(failedByBuild, build, ended.files)
   if (outcome === 'cancelled') remember(cancelledByBuild, build, ended.files)
   return runGateState(build)
