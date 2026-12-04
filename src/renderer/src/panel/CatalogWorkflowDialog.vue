@@ -374,7 +374,8 @@ const downloadableRows = computed(() =>
 async function refreshNeeds(): Promise<void> {
   const request = ++needsRequest
   const fresh = await window.api.catalogWorkflowNeeds(props.workflow.id).catch(() => null)
-  if (fresh && request === needsRequest) needs.value = fresh
+  if (request !== needsRequest) return
+  if (fresh || needs.value === undefined) needs.value = fresh
 }
 
 async function downloadFile(row: ModelRow): Promise<void> {

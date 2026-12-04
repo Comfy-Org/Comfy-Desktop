@@ -1901,6 +1901,23 @@ describe('the workflow page', () => {
     ).toBe(false)
   })
 
+  it('offers a retry when the newest file check fails while the list is loading', async () => {
+    let finish: (value: { downloaded: true }) => void = () => {}
+    downloadCatalogWorkflowFile.mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+    await dialog.get('[data-testid="workflow-needs-download-ltx_fp8.safetensors"]').trigger('click')
+    catalogWorkflowNeeds
+      .mockReturnValueOnce(new Promise(() => {}))
+      .mockRejectedValueOnce(new Error('offline'))
+
+    await dialog.setProps({ workspaceId: 'team-workspace' })
+    finish({ downloaded: true })
+    await flushPromises()
+
+    expect(dialog.find('[data-testid="workflow-needs-retry"]').exists()).toBe(true)
+  })
+
   it('cancels a model download from its row, without calling it a failure', async () => {
     let finish: (value: { downloaded: false; cancelled: true }) => void = () => {}
     downloadCatalogWorkflowFile.mockReturnValue(new Promise((resolve) => (finish = resolve)))
