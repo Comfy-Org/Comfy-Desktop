@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { AppWindow, Plus, Search } from '@lucide/vue'
-import { useEventListener, useLocalStorage } from '@vueuse/core'
+import { useEventListener, useLocalStorage, watchDebounced } from '@vueuse/core'
 import { stillsOf } from '@comfyorg/desktop-host-contract/src/shared/appStills'
 import Button from '@comfyorg/design-system/button/Button'
 import Skeleton from '@comfyorg/design-system/skeleton/Skeleton'
@@ -17,6 +17,7 @@ import {
   activeFilterCount,
   browseOptions,
   CARD_SIZES,
+  FILTER_GROUPS,
   filterWorkflows,
   inBrowse,
   noWorkflowFilters,
@@ -27,6 +28,7 @@ import {
   type WorkflowSort
 } from './exploreWorkflows'
 import EmptyState from '../components/ui/EmptyState.vue'
+import { emitTelemetryAction } from '../lib/telemetry'
 import { PAGE_SPOTLIGHT_CLASS } from '../lib/pageSpotlight'
 import { shortcutBelongsToOverlay } from '../lib/pageShortcuts'
 import { badgeDescriptionIds } from './appCardBadges'
@@ -38,6 +40,9 @@ type LoadState = 'loading' | 'ready' | 'failed'
 type ExploreTab = 'apps' | 'workflows'
 
 const SKELETON_CARD_COUNT = 7
+const TEMPLATE_SEARCH_EVENT = 'comfy.desktop.templates.search'
+const SEARCH_SETTLE_MS = 1000
+const MAX_QUERY_LENGTH = 100
 
 const { revisit = 0, tab = 'apps' } = defineProps<{ revisit?: number; tab?: ExploreTab }>()
 
@@ -48,7 +53,7 @@ const emit = defineEmits<{
   'current-app': [app: AppCard | null]
   'apps-loaded': [apps: AppCard[]]
   'view-in-assets': [name: string]
-  'open-workflow': [workflow: CatalogWorkflow]
+  'open-workflow': [workflow: CatalogWorkflow, position: number]
 }>()
 
 const { t } = useI18n()
@@ -112,6 +117,39 @@ const workflowSort = computed<WorkflowSort>({
     storedSort.value = value
   }
 })
+const templateSearch = computed(() => ({
+  query: queries.workflows.trim().toLocaleLowerCase().slice(0, MAX_QUERY_LENGTH),
+  ...Object.fromEntries(
+    FILTER_GROUPS.map((group) => [
+      `filter_${group.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)}`,
+      [...filters.value[group]].sort()
+    ])
+  ),
+  sort: workflowSort.value,
+  active_filters: activeFilterCount(filters.value)
+}))
+let lastTemplateSearch = templateSearch.value
+
+watchDebounced(
+  templateSearch,
+  (search) => {
+    const previous = lastTemplateSearch
+    lastTemplateSearch = search
+    if (JSON.stringify(search) === JSON.stringify(previous)) return
+    const cleared = search.query === '' && search.active_filters === 0
+    if (cleared && search.sort === previous.sort) return
+    emitTelemetryAction(TEMPLATE_SEARCH_EVENT, {
+      ...search,
+      result_count: filterWorkflows(
+        listedWorkflows.value,
+        filters.value,
+        queries.workflows,
+        workflowBrowse.value
+      ).length
+    })
+  },
+  { debounce: SEARCH_SETTLE_MS }
+)
 const searchField = ref<HTMLElement | null>(null)
 const scroller = ref<HTMLElement | null>(null)
 const searchShortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ /' : 'Ctrl /'
@@ -437,7 +475,7 @@ onBeforeUnmount(() => {
           :scroll-element="scroller"
           @loaded="listedWorkflows = $event"
           @clear-filters="clearWorkflowFilters"
-          @open-workflow="emit('open-workflow', $event)"
+          @open-workflow="(workflow, position) => emit('open-workflow', workflow, position)"
           @clear-search="queries.workflows = ''"
         />
       </div>

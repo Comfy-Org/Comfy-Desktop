@@ -35,6 +35,7 @@ import { buildProgressOf, useConfirmStopTask } from '../composables/useBuildProg
 import { useDialogs } from '../composables/useDialogs'
 import { useQuickUpdate } from '../composables/useQuickUpdate'
 import { openInstallManager } from '../lib/openInstallManager'
+import { emitTelemetryAction } from '../lib/telemetry'
 import { useAuthStore } from '../stores/authStore'
 import { useProgressStore } from '../stores/progressStore'
 import { useSessionStore } from '../stores/sessionStore'
@@ -44,6 +45,7 @@ import type {
   CatalogWorkflowNeeds,
   Installation
 } from '../types/ipc'
+import type { TemplatePage } from './exploreWorkflows'
 import WorkflowGraphPreview from './WorkflowGraphPreview.vue'
 import WorkflowResultPreview from './WorkflowResultPreview.vue'
 import { useBuildMenuHost } from './home/useBuildMenu'
@@ -69,6 +71,7 @@ const props = defineProps<{
   workflow: CatalogWorkflow
   installations: Installation[]
   workspaceId: string
+  fromPage: TemplatePage
 }>()
 
 const emit = defineEmits<{ close: [] }>()
@@ -451,6 +454,13 @@ async function launch(
   downloadMissing = choice.state === 'missing'
 ): Promise<void> {
   if (pending.value) return
+  emitTelemetryAction('comfy.desktop.templates.open', {
+    template_id: props.workflow.id,
+    from_page: props.fromPage,
+    where: choice.where,
+    download: downloadMissing,
+    missing_files: choice.where === 'local' ? missingFiles(choice).length : 0
+  })
   pick(choice.key)
   pending.value = true
   openingWithoutFiles.value = !downloadMissing && choice.state === 'missing'
