@@ -97,7 +97,10 @@ export default defineConfig({
     root: desktopRendererRoot,
     publicDir: resolve(rendererRoot, 'public'),
     server: { fs: { allow: [rendererRoot, resolve(rendererRoot, '..'), __dirname] } },
-    optimizeDeps: { exclude: ['@comfyorg/shell-ui'] },
+    optimizeDeps: {
+      exclude: ['@comfyorg/shell-ui'],
+      include: ['@typeform/embed', 'semver']
+    },
     build: {
       sourcemap: 'hidden',
       rollupOptions: {
