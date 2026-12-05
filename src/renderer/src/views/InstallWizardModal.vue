@@ -164,7 +164,10 @@ const managedBuildMode = computed(
 )
 const localInstallMode = computed(() => !managedBuildMode.value)
 const setupPicked = computed(
-  () => !initializing.value || (localInstallMode.value && currentSource.value !== null)
+  () =>
+    !initializing.value ||
+    (localInstallMode.value && currentSource.value !== null) ||
+    (managedBuildMode.value && selectedBuildId.value !== '')
 )
 
 type InstallSourceTab =
@@ -270,6 +273,16 @@ const selectedBuildTargetOptions = computed<FieldOption[]>(() =>
     data: { variantId: targetVariantId(target) }
   }))
 )
+
+function buildReleaseSummary(build: Build): string | undefined {
+  const details = [
+    build.version ? t('newInstall.buildReleaseValue', { version: build.version }) : undefined,
+    build.creatorName
+      ? t('newInstall.buildCreatorValue', { creator: build.creatorName })
+      : undefined
+  ].filter((detail): detail is string => Boolean(detail))
+  return details.length ? details.join(' | ') : undefined
+}
 
 function buildOptionDescription(build: Build): string | undefined {
   const details = [
@@ -1767,7 +1780,7 @@ const fieldSummaryRows = computed<SummaryRow[]>(() => {
         icon: Package,
         label: t('newInstall.workspaceBuildLabel'),
         value: selectedBuild.value?.name ?? t('newInstall.selectWorkspaceBuild'),
-        meta: selectedBuild.value ? buildOptionDescription(selectedBuild.value) : undefined
+        meta: selectedBuild.value ? buildReleaseSummary(selectedBuild.value) : undefined
       }
     ]
     const target = selectedBuildTargetOptions.value.find(

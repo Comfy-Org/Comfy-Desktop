@@ -155,7 +155,11 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
     opts.activeFilter.value === 'all'
       ? availableBuilds.value
           .filter((build) => matchesSearch(build.name))
-          .sort((a, b) => updatedTime(b) - updatedTime(a))
+          .sort(
+            (a, b) =>
+              Number(a.state !== 'installable') - Number(b.state !== 'installable') ||
+              updatedTime(b) - updatedTime(a)
+          )
       : []
   )
 
@@ -377,8 +381,21 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
     return false
   }
 
+  async function changeCloudBuild(
+    cloudBuild: DevPlatformCloudBuild,
+    action: 'start' | 'stop'
+  ): Promise<boolean> {
+    store.markCloudBuildStatus(
+      cloudBuild.deploymentId,
+      action === 'start' ? 'starting' : 'stopping'
+    )
+    if (await runCloudAction(cloudBuild, action)) return true
+    store.markCloudBuildStatus(cloudBuild.deploymentId, cloudBuild.status)
+    return false
+  }
+
   async function openCloudBuild(cloudBuild: DevPlatformCloudBuild): Promise<void> {
-    if (cloudBuild.status === 'stopped' && !(await runCloudAction(cloudBuild, 'start'))) return
+    if (cloudBuild.status === 'stopped' && !(await changeCloudBuild(cloudBuild, 'start'))) return
     await window.api.comfybuilder.openCloudBuild(cloudBuild.deploymentId)
     if (cloudBuild.status === 'stopped') void store.fetchCloudBuilds()
   }
@@ -433,7 +450,7 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
       return
     }
     if (action === 'delete') return deleteCloudBuild(cloudBuild)
-    if (action === 'stop' && (await runCloudAction(cloudBuild, 'stop'))) {
+    if (action === 'stop' && (await changeCloudBuild(cloudBuild, 'stop'))) {
       void store.fetchCloudBuilds()
     }
   }

@@ -1791,6 +1791,42 @@ describe('ChooserView managed builds', () => {
     })
   })
 
+  it('shows Starting at once while a stopped Cloud build starts', async () => {
+    const api = installManagedApi(true, [{ ...hunyuanOnCloud, status: 'stopped' }])
+    api.comfybuilder.runCloudBuildAction.mockReturnValue(new Promise(() => {}))
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    await wrapper
+      .get('[data-testid="managed-build-cloud-d1"] [data-testid="managed-build-cloud-start"]')
+      .trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="managed-build-cloud-status"]').text()).toBe('Starting')
+    expect(wrapper.find('[data-testid="managed-build-cloud-changing"]').exists()).toBe(true)
+  })
+
+  it('lists builds that install here before builds not available on this computer', async () => {
+    const api = installManagedApi(true)
+    api.comfybuilder.listBuilds.mockResolvedValue([
+      makeBuild({
+        id: 'b-elsewhere',
+        name: 'Newer elsewhere',
+        state: 'platform-mismatch',
+        updatedAt: '2026-12-05T00:00:00Z'
+      }),
+      makeBuild({ id: 'b-here', name: 'Older here', updatedAt: '2026-12-01T00:00:00Z' })
+    ])
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    expect(
+      wrapper
+        .findAll('[data-testid^="managed-build-available-"]')
+        .map((tile) => tile.attributes('data-testid'))
+    ).toEqual(['managed-build-available-b-here', 'managed-build-available-b-elsewhere'])
+  })
+
   it('lists running Cloud builds first, then stopped ones with the latest stop first', async () => {
     const deployment = (id: string, status: string, day: number) => ({
       ...hunyuanOnCloud,

@@ -8,11 +8,11 @@ import Skeleton from '@comfyorg/design-system/skeleton/Skeleton'
     data-testid="managed-build-loading"
     aria-hidden="true"
   >
-    <Skeleton class="h-[57px] w-[88px] shrink-0 rounded-lg" />
+    <Skeleton class="h-[57px] w-[88px] shrink-0 rounded-lg motion-reduce:animate-none" />
     <div class="flex min-w-0 flex-1 flex-col">
-      <Skeleton class="h-3 w-20 rounded-sm" />
-      <Skeleton class="mt-2.5 h-4 w-44 max-w-full rounded-sm" />
-      <Skeleton class="mt-2 h-3 w-32 max-w-full rounded-sm" />
+      <Skeleton class="h-3 w-20 rounded-sm motion-reduce:animate-none" />
+      <Skeleton class="mt-2.5 h-4 w-44 max-w-full rounded-sm motion-reduce:animate-none" />
+      <Skeleton class="mt-2 h-3 w-32 max-w-full rounded-sm motion-reduce:animate-none" />
     </div>
   </div>
 </template>

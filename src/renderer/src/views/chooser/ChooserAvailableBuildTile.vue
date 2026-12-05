@@ -55,7 +55,14 @@ const metaLine = computed(() =>
       :kind="localDeviceKind"
       :glow="AVAILABLE_GLOW"
     />
-    <div class="chooser-tile-body relative flex min-w-0 flex-1 flex-col">
+    <div
+      class="chooser-tile-body relative flex min-w-0 flex-1 flex-col"
+      :class="
+        installsHere
+          ? 'group-hover/tile:pr-[220px] group-focus-within/tile:pr-[220px]'
+          : 'group-hover/tile:pr-[128px] group-focus-within/tile:pr-[128px]'
+      "
+    >
       <div class="flex h-4 min-w-0 items-center text-xs/4 text-muted-foreground">
         <span class="truncate">{{ statusLabel }}</span>
       </div>
@@ -72,7 +79,7 @@ const metaLine = computed(() =>
       >
     </div>
     <div
-      class="flex shrink-0 items-center gap-2 opacity-0 transition-opacity duration-150 group-hover/tile:opacity-100 group-focus-within/tile:opacity-100 motion-reduce:transition-none"
+      class="absolute right-[18px] flex items-center gap-2 opacity-0 transition-opacity duration-150 group-hover/tile:opacity-100 group-focus-within/tile:opacity-100 motion-reduce:transition-none"
     >
       <Button
         v-if="installsHere"

@@ -1,7 +1,7 @@
 import { ref } from 'vue'
 import { defineStore } from 'pinia'
 
-import type { DevPlatformCloudBuild, ElectronApi } from '../types/ipc'
+import type { DevPlatformCloudBuild, DevPlatformCloudBuildStatus, ElectronApi } from '../types/ipc'
 
 export const useManagedBuildsStore = defineStore('managedBuilds', () => {
   const api = (window as Window & { api: ElectronApi }).api
@@ -65,6 +65,12 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
     workspaceHasBuilds.value = false
   }
 
+  function markCloudBuildStatus(deploymentId: string, status: DevPlatformCloudBuildStatus): void {
+    cloudBuilds.value = cloudBuilds.value.map((build) =>
+      build.deploymentId === deploymentId ? { ...build, status } : build
+    )
+  }
+
   function forgetCloudBuild(deploymentId: string): void {
     cloudBuilds.value = cloudBuilds.value.filter((build) => build.deploymentId !== deploymentId)
   }
@@ -89,6 +95,7 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
     fetchCloudBuilds,
     clearCloudBuilds,
     forgetCloudBuild,
+    markCloudBuildStatus,
     requestInstall,
     takePendingInstall
   }

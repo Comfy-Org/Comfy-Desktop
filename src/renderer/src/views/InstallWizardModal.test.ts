@@ -1071,6 +1071,37 @@ describe('InstallWizardModal workspace Builds', () => {
     const summary = wrapper.get('[data-testid="config-summary"]').text()
     expect(summary).toContain('Second Build')
     expect(summary).not.toContain('Select a build')
+    expect(
+      wrapper.get('[data-testid="config-change-setup"]').attributes('disabled')
+    ).toBeUndefined()
+  })
+
+  it('keeps the build description out of the Release summary', async () => {
+    ;(window.api.getSources as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: 'standalone', label: 'Standalone', fields: [] }
+    ])
+    signInToWorkspace([
+      {
+        id: 'second',
+        name: 'Second Build',
+        state: 'installable',
+        description: 'Ping someone at their inbox',
+        version: 2
+      }
+    ])
+    const wrapper = mountModal()
+    await flushPromises()
+    const managedBuilds = useManagedBuildsStore()
+    managedBuilds.enabled = true
+    managedBuilds.requestInstall('second')
+    await (
+      wrapper.vm as unknown as { open: (opts: { workspaceId: string }) => Promise<void> }
+    ).open({ workspaceId: 'w1' })
+    await flushPromises()
+
+    const summary = wrapper.get('[data-testid="config-summary"]').text()
+    expect(summary).toContain('Second Build')
+    expect(summary).not.toContain('Ping someone')
   })
 
   it('names the build in the title, with no lead, when its Install was clicked', async () => {
