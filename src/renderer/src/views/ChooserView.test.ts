@@ -2227,6 +2227,19 @@ describe('ChooserView managed builds', () => {
     expect(wrapper.find('[data-testid="managed-build-loading"]').exists()).toBe(false)
   })
 
+  it('fills the rest of the row with loading cards', async () => {
+    const api = installManagedApi(true)
+    api.comfybuilder.listBuilds.mockResolvedValue([
+      makeBuild({ id: 'b-installed', name: 'Product shots', installedVersion: 3 }),
+      makeBuild({ id: 'b-available', name: 'Video upscale' })
+    ])
+    api.comfybuilder.listCloudBuilds.mockReturnValue(new Promise(() => {}))
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-testid="managed-build-loading"]')).toHaveLength(2)
+  })
+
   it('opens a running Cloud build in Cloud', async () => {
     const api = installManagedApi(true, [hunyuanOnCloud])
     const wrapper = mountChooser()

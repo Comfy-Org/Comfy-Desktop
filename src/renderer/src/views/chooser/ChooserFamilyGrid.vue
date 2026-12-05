@@ -146,7 +146,11 @@ function unlockTileSize(el: Element): void {
         @install="emit('install-build', $event)"
         @run-on-cloud="emit('run-build-on-cloud', $event)"
       />
-      <ChooserSkeletonTile v-for="slot in props.loadingTiles" :key="`loading:${slot}`" />
+      <ChooserSkeletonTile
+        v-for="slot in props.loadingTiles"
+        :key="`loading:${slot}`"
+        :class="slot > 1 && '@max-[40rem]/builds:hidden'"
+      />
     </TransitionGroup>
   </div>
 </template>

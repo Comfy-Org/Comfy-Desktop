@@ -21,6 +21,11 @@ import type {
 const MANAGED_SOURCE_ID = 'comfybuilder'
 const MERGED_GRID_LIMIT = 2
 const SECTION_PREVIEW_LIMIT = 4
+const GRID_COLUMNS = 2
+
+function tilesToFillRow(shownTiles: number): number {
+  return GRID_COLUMNS - (shownTiles % GRID_COLUMNS)
+}
 
 export interface ManagedBuildsSection {
   key: 'builds' | 'local' | 'cloud'
@@ -375,11 +380,11 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
           availableBuilds: [],
           hiddenCount: 0,
           collapsible: false,
-          loadingTiles: 1
+          loadingTiles: GRID_COLUMNS
         }
       ]
     }
-    if (target.hiddenCount === 0) target.loadingTiles = 1
+    if (target.hiddenCount === 0) target.loadingTiles = tilesToFillRow(sectionSize(target))
     return shown
   })
 
