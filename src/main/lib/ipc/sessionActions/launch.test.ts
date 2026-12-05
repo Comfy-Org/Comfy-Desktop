@@ -449,6 +449,9 @@ import {
 } from '../../agentRequirementsLaunch'
 import type { PrefetchRequest } from '../../agentRequirementsLaunch'
 import { getLogDir } from '../../logRotation'
+import { AGENT_AUTO_OPEN_STATE_FILE, COMPLETED_WORKFLOW_SETTING } from '../../agentAutoOpen'
+import { readPersistedFile } from '../../opsFlag'
+import { configDir } from '../../paths'
 import en from '../../../../../locales/en.json'
 
 const installOf = (sourceId: string) => ({ sourceId }) as InstallationRecord
@@ -6384,5 +6387,116 @@ describe('describeLockHolder', () => {
 
   it('says so when nothing was found', () => {
     expect(describeLockHolder(null)).toBe('holder not identified')
+  })
+})
+
+describe('completed workflow record across a build launch and stop', () => {
+  let installDir = ''
+  let child: FakeChild | null = null
+  let recordedAtSpawn = false
+
+  const settingsFile = (): string =>
+    path.join(installDir, 'ComfyUI', 'user', 'default', 'comfy.settings.json')
+
+  const writeCompletedWorkflow = (): void => {
+    fs.mkdirSync(path.dirname(settingsFile()), { recursive: true })
+    fs.writeFileSync(settingsFile(), JSON.stringify({ [COMPLETED_WORKFLOW_SETTING]: true }))
+  }
+
+  const recorded = (): boolean =>
+    readPersistedFile(AGENT_AUTO_OPEN_STATE_FILE, true).entries['completedWorkflow'] === true
+
+  const ctxFor = (installationId: string): ActionContext => ({
+    event: {
+      sender: { isDestroyed: () => false, send: () => {} }
+    } as unknown as Electron.IpcMainInvokeEvent,
+    installationId,
+    inst: {
+      id: installationId,
+      name: 'Record',
+      sourceId: 'harness-source',
+      installPath: installDir,
+      version: '0.17.0'
+    } as unknown as InstallationRecord,
+    actionData: {}
+  })
+
+  async function launchBuild(id: string): Promise<void> {
+    expect((await handleLaunch(ctxFor(id))).ok).toBe(true)
+    expect(child, 'ComfyUI was spawned').not.toBeNull()
+  }
+
+  async function stopBuild(id: string): Promise<void> {
+    child!.emit('exit', 0, null)
+    child!.emit('close', 0, null)
+    await vi.waitFor(() => expect(_runningSessions.has(id)).toBe(false), { timeout: 10_000 })
+  }
+
+  beforeEach(() => {
+    installDir = fs.mkdtempSync(path.join(os.tmpdir(), 'completed-workflow-launch-'))
+    fs.mkdirSync(path.join(installDir, 'ComfyUI'), { recursive: true })
+    for (const file of [AGENT_AUTO_OPEN_STATE_FILE, `${AGENT_AUTO_OPEN_STATE_FILE}.bak`]) {
+      fs.rmSync(path.join(configDir(), file), { force: true })
+    }
+    child = null
+    ownership.prior = null
+    ownership.onResolve = null
+    launchHarness.schemaThrows = false
+    launchHarness.registryThrows = false
+    launchHarness.betaEnabled = true
+    launchHarness.betaEnabledThrows = false
+    launchHarness.readSettled = null
+    launchHarness.schemaNames = ['listen', 'feature-flag']
+    launchHarness.grants = []
+    launchHarness.duringResourceAcquire = null
+    launchHarness.waitForPort = async () => {}
+    launchHarness.busyPorts = []
+    launchHarness.spawn = () => {
+      const proc = new EventEmitter() as FakeChild
+      proc.stdout = new EventEmitter()
+      proc.stderr = new EventEmitter()
+      proc.pid = 4245
+      proc.killed = false
+      proc.kill = () => true
+      child = proc
+      recordedAtSpawn = recorded()
+      return proc
+    }
+    launchHarness.launchCommand = {
+      cmd: process.execPath,
+      args: ['-s', path.join(installDir, 'ComfyUI', 'main.py')],
+      cwd: installDir,
+      skipPortWait: false,
+      port: 48261
+    }
+    for (const kind of ['emit', 'capture'] as const) {
+      vi.spyOn(telemetry, kind).mockImplementation((() => {}) as unknown as typeof telemetry.emit)
+    }
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    launchHarness.waitForPort = null
+    launchHarness.busyPorts = null
+    fs.rmSync(installDir, { recursive: true, force: true })
+  })
+
+  it('records a workflow the build completed when its ComfyUI stops', async () => {
+    await launchBuild('completed-on-stop')
+    expect(recorded(), 'nothing completed yet').toBe(false)
+
+    writeCompletedWorkflow()
+    await stopBuild('completed-on-stop')
+
+    await vi.waitFor(() => expect(recorded()).toBe(true))
+  })
+
+  it('records a workflow completed in a session Desktop never saw stop, when the build launches again', async () => {
+    writeCompletedWorkflow()
+
+    await launchBuild('completed-before-launch')
+
+    expect(recordedAtSpawn, 'recorded before ComfyUI starts').toBe(true)
+    await stopBuild('completed-before-launch')
   })
 })

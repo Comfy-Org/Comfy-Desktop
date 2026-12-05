@@ -797,6 +797,14 @@ export interface ComfyDesktop2Bridge {
    *  Undefined outside cloud-hosted pages or when the id is not
    *  machine-derived. Absent on Desktop builds predating it. */
   getInstallId?(): string | undefined
+  /** Whether the hosted frontend may open the agent panel or its consent card by
+   *  itself on this page. Desktop answers `true` at most once per device, on a local
+   *  installation page, while this launch's `agent_auto_open` flag is on, once Desktop
+   *  has recorded a completed workflow (it records one when a build's ComfyUI stops or
+   *  that build is launched again). The first `true` uses up the device's one yes, so
+   *  ask only when the agent would open. The answer holds for the life of the page.
+   *  Absent on Desktop builds predating it, which the frontend treats as `false`. */
+  shouldAutoOpenAgent?(): boolean
   openTerminal?: () => Promise<boolean>
   /** Opens a model provider access page in the hosted frontend's browser session.
    *  Resolves `true` when the host has taken ownership of the request.

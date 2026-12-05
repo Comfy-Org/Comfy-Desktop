@@ -455,3 +455,19 @@ describe('comfyPreload auth bridge', () => {
     expect(mocks.removeListener).toHaveBeenCalledWith('desktop2-auth:changed', handler)
   })
 })
+
+describe('comfyPreload agent auto-open bridge', () => {
+  it("asks Desktop once per page and keeps that page's answer", () => {
+    mocks.sendSync.mockClear()
+    mocks.sendSync.mockReturnValueOnce(true).mockReturnValue(false)
+    const { shouldAutoOpenAgent } = hostedBridge()
+
+    expect(shouldAutoOpenAgent?.()).toBe(true)
+    expect(shouldAutoOpenAgent?.(), 'a second ask on the same page').toBe(true)
+
+    const asks = mocks.sendSync.mock.calls.filter(
+      ([channel]) => channel === 'desktop2-should-auto-open-agent'
+    )
+    expect(asks).toHaveLength(1)
+  })
+})
