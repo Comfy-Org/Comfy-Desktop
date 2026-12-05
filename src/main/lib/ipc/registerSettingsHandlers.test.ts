@@ -184,6 +184,19 @@ describe('buildSettingsSections', () => {
     ).toBe(false)
   })
 
+  it('offers a default-on Comfy Agent switch with beta features off', () => {
+    const agentField = (): { id?: string; value?: unknown } | undefined =>
+      buildSettingsSections()
+        .flatMap((s) => (s.fields as { id?: string; value?: unknown }[] | undefined) ?? [])
+        .find((field) => field.id === 'agentEnabled')
+
+    mockSettings.betaFeaturesEnabled = false
+    expect(agentField()).toMatchObject({ label: 'Comfy Agent', type: 'boolean', value: true })
+
+    mockSettings.agentEnabled = false
+    expect(agentField()?.value).toBe(false)
+  })
+
   it('offers hardware acceleration under Advanced with its restart notice in the tooltip only', () => {
     const sections = buildSettingsSections()
     const generalFields =

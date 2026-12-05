@@ -1210,6 +1210,8 @@
     "hardwareAccelerationDescription": "使用 GPU 渲染 Comfy Desktop. 更改将在重启 Comfy Desktop 后生效.",
     "hideCloudFromPicker": "在构建选择器中隐藏云端",
     "hideCloudFromPickerDescription": "面向仅使用本地的用户——从仪表板隐藏云端卡片（以及试用云端 CTA）。云端功能仍完全可用；你可以随时重新启用。",
+    "agentEnabled": "Comfy Agent",
+    "agentEnabledDescription": "在 Comfy Agent 可用时，启动 ComfyUI 时一并启用它。下次启动 ComfyUI 时生效。",
     "checkForUpdates": "检查更新",
     "checkingForUpdates": "正在检查…",
     "telemetry": "遥测",
