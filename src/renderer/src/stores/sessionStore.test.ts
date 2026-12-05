@@ -240,6 +240,23 @@ describe('useSessionStore', () => {
       expect(store.sessionEpoch('inst-1')).toBe(1)
     })
 
+    it('begins a new session for a start that came without a launching event', () => {
+      const remote = {
+        installationId: 'inst-1',
+        installationName: 'Remote',
+        port: 0,
+        mode: 'remote'
+      }
+      handlers['instance-started']!(remote)
+      const connected = store.sessionEpoch('inst-1')
+      handlers['instance-started']!(remote)
+      expect(store.sessionEpoch('inst-1')).toBe(connected)
+
+      handlers['instance-stopped']!({ installationId: 'inst-1' })
+      handlers['instance-started']!(remote)
+      expect(store.sessionEpoch('inst-1')).toBe(connected + 1)
+    })
+
     it('clears launching on instance-launch-failed event', () => {
       handlers['instance-launching']!({ installationId: 'inst-1', installationName: 'My Install' })
       handlers['instance-launch-failed']!({ installationId: 'inst-1' })

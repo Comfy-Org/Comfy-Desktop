@@ -35,9 +35,28 @@ interface PendingRestart {
 }
 
 const pendingRestarts = ref<Map<string, PendingRestart>>(new Map())
+interface FieldSaves {
+  savedValue: unknown
+  inFlight: number
+}
+
+const fieldSaves = new Map<string, FieldSaves>()
+
+function beginFieldSave(saveKey: string, currentValue: unknown): FieldSaves {
+  const saves = fieldSaves.get(saveKey) ?? { savedValue: currentValue, inFlight: 0 }
+  saves.inFlight++
+  fieldSaves.set(saveKey, saves)
+  return saves
+}
+
+function endFieldSave(saveKey: string, saves: FieldSaves): void {
+  saves.inFlight--
+  if (saves.inFlight === 0 && fieldSaves.get(saveKey) === saves) fieldSaves.delete(saveKey)
+}
 
 export function __resetPendingRestartsForTest(): void {
   pendingRestarts.value = new Map()
+  fieldSaves.clear()
 }
 
 export interface UseComfyUISettingsOpts {
@@ -314,6 +333,17 @@ export function useComfyUISettings(opts: UseComfyUISettingsOpts): UseComfyUISett
     errorMessages.value = next
   }
 
+  function settleRestartAfterFailedSave(
+    installId: string,
+    fieldId: string,
+    savedValue: unknown
+  ): void {
+    const baselines = restartBaselinesOf(installId)
+    if (!baselines || !baselines.has(fieldId)) return
+    if (restartFieldsEqual(savedValue, baselines.get(fieldId)))
+      clearRestartDirty(installId, fieldId)
+  }
+
   async function updateField(field: DetailField, value: unknown): Promise<void> {
     const inst = toValue(opts.installation)
     if (!inst) return
@@ -324,6 +354,8 @@ export function useComfyUISettings(opts: UseComfyUISettingsOpts): UseComfyUISett
     if (liveField) liveField.value = value as DetailField['value']
 
     clearFieldError(installId, field.id)
+    const saveKey = `${installId}:${field.id}`
+    const saves = beginFieldSave(saveKey, priorValue)
 
     try {
       await withTimeout(
@@ -333,7 +365,8 @@ export function useComfyUISettings(opts: UseComfyUISettingsOpts): UseComfyUISett
     } catch (err: unknown) {
       const live = findFieldInSections(field.id)
       if (live) live.value = priorValue as DetailField['value']
-      clearRestartDirty(installId, field.id)
+      endFieldSave(saveKey, saves)
+      settleRestartAfterFailedSave(installId, field.id, saves.savedValue)
       const isTimeout = (err as { isTimeout?: boolean })?.isTimeout === true
       const message = isTimeout
         ? t('comfyUISettings.updateFieldTimeout')
@@ -343,11 +376,14 @@ export function useComfyUISettings(opts: UseComfyUISettingsOpts): UseComfyUISett
       setFieldError(installId, field.id, message)
       return
     }
+    const savedBefore = saves.savedValue
+    saves.savedValue = value
+    endFieldSave(saveKey, saves)
     if (
       field.requiresRestart &&
       (sessionStore.isRunning(installId) || sessionStore.isLaunching(installId))
     ) {
-      const baseline = restartBaselinesOf(installId)?.get(field.id) ?? priorValue
+      const baseline = restartBaselinesOf(installId)?.get(field.id) ?? savedBefore
       if (restartFieldsEqual(value, baseline)) {
         clearRestartDirty(installId, field.id)
       } else {

@@ -172,6 +172,9 @@ export const useSessionStore = defineStore('session', () => {
         launchingInstances.delete(data.installationId)
       }),
       window.api.onInstanceStarted((data: RunningInstance) => {
+        const startedUnannounced =
+          !launchingInstances.has(data.installationId) && !runningInstances.has(data.installationId)
+        if (startedUnannounced) beginSession(data.installationId)
         launchingInstances.delete(data.installationId)
         runningInstances.set(data.installationId, data)
         observeSessionStart(data.installationId, data.startedAt)

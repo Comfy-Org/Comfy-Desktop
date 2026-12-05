@@ -1286,6 +1286,61 @@ describe('useComfyUISettings.updateField — optimistic write + restart-required
     }
   })
 
+  it("keeps a newer page's Restart to apply when a closed page's save of the same field times out", async () => {
+    vi.useFakeTimers()
+    try {
+      const store = useSessionStore()
+      store.beginSession('a')
+      markRunning('a')
+      const closed = await mountWithField('a', 'window', {
+        updateInstallation: vi.fn().mockReturnValue(new Promise<void>(() => {}))
+      })
+      const stalled = closed.composable.updateField(
+        makeRestartField('launchMode', 'window'),
+        'console'
+      )
+      closed.scope.stop()
+
+      const newer = await mountWithField('a', 'window')
+      await newer.composable.updateField(makeRestartField('launchMode', 'window'), 'console')
+      expect(newer.composable.pendingRestartFieldIds.value.has('launchMode')).toBe(true)
+
+      await vi.advanceTimersByTimeAsync(5_001)
+      await stalled
+      expect(newer.composable.pendingRestartFieldIds.value.has('launchMode')).toBe(true)
+      newer.scope.stop()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('shows no Restart to apply when a change is reverted while its save stalls and then times out', async () => {
+    vi.useFakeTimers()
+    try {
+      const updateInstallation = vi
+        .fn()
+        .mockReturnValueOnce(new Promise<void>(() => {}))
+        .mockResolvedValue(undefined)
+      const { composable, scope } = await mountWithField('a', 'window', { updateInstallation })
+      useSessionStore().beginSession('a')
+      markRunning('a')
+
+      const stalled = composable.updateField(makeRestartField('launchMode', 'window'), 'console')
+      await composable.updateField(makeRestartField('launchMode', 'console'), 'window')
+      expect(composable.pendingRestartFieldIds.value.has('launchMode')).toBe(false)
+
+      await vi.advanceTimersByTimeAsync(5_001)
+      await stalled
+      expect(composable.pendingRestartFieldIds.value.has('launchMode')).toBe(false)
+      expect(composable.fieldErrorMessages.value.get('launchMode')).toBe(
+        "Couldn't reach app. Try again"
+      )
+      scope.stop()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('clears the per-install dirty + error entries when the install transitions to not-running', async () => {
     const updateInstallation = vi
       .fn()

@@ -146,8 +146,7 @@ function fewBuilds(count: number): MockInstall[] {
   )
 }
 
-async function mountPicker(snapshot: MockSnapshot) {
-  const pinia = createPinia()
+async function mountPicker(snapshot: MockSnapshot, pinia = createPinia()) {
   const enriched = {
     selectedInstallationId: snapshot.activeInstallationId,
     selectedSettings: null,
@@ -325,6 +324,34 @@ describe('comfyTitlePopup/InstancePickerView', () => {
         }
       })
       expect(store.sessionEpoch('a')).toBe(before + 1)
+    })
+
+    it('does not count a launch it stopped watching as the build it finds running when it opens again', async () => {
+      const pinia = createPinia()
+      const installs = [makeInstall({ id: 'a', name: 'Alpha' })]
+      const watching = await mountPicker(
+        {
+          installs,
+          activeInstallationId: null,
+          runningInstallationIds: [],
+          launchingInstallationIds: ['a']
+        },
+        pinia
+      )
+      const store = useSessionStore()
+      const watchedLaunch = store.sessionEpoch('a')
+      watching.unmount()
+
+      await mountPicker(
+        {
+          installs,
+          activeInstallationId: null,
+          runningInstallationIds: ['a'],
+          runningSessionStartedAt: { a: 200 }
+        },
+        pinia
+      )
+      expect(store.sessionEpoch('a')).not.toBe(watchedLaunch)
     })
 
     it('selects a row on click without launching', async () => {
