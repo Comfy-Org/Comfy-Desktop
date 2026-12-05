@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useEventListener } from '@vueuse/core'
+import { useEventListener, useResizeObserver } from '@vueuse/core'
 import { ChevronLeft, ChevronRight, Film } from '@lucide/vue'
 import type { CatalogWorkflowMedia } from '../types/ipc'
 
@@ -36,14 +36,20 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
   step(event.key === 'ArrowLeft' ? -1 : 1)
 })
 
+function revealSelected(): void {
+  strip.value?.children[at]?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+}
+
 watch(
   () => at,
   async () => {
     await nextTick()
-    strip.value?.children[at]?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    revealSelected()
   },
   { immediate: true }
 )
+
+useResizeObserver(strip, revealSelected)
 
 const stepClass =
   'grid size-7 shrink-0 place-items-center rounded-full border-0 bg-transparent p-0 text-foreground outline-none hover:bg-white/8 focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-35'

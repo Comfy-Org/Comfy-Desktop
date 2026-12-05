@@ -16,6 +16,7 @@ import '../assets/main.css'
 import { useDialogs } from '../composables/useDialogs'
 import { useModal } from '../composables/useModal'
 import CatalogWorkflowDialog from './CatalogWorkflowDialog.vue'
+import CatalogWorkflowExamples from './CatalogWorkflowExamples.vue'
 import WorkflowResultPreview from './WorkflowResultPreview.vue'
 import { provideBuildMenuHost } from './home/useBuildMenu'
 
@@ -1266,6 +1267,29 @@ describe('the workflow page', () => {
     )
     expect(targets).toContain(`workflow-example-${EXAMPLES.length - 1}`)
     scrolled.mockRestore()
+  })
+
+  it('scrolls the picked example back into view when the strip narrows', async () => {
+    const host = document.createElement('div')
+    host.style.cssText = 'width: 400px'
+    document.body.append(host)
+    const strip = mount(CatalogWorkflowExamples, {
+      attachTo: host,
+      props: { examples: EXAMPLES, at: EXAMPLES.length - 1 }
+    })
+    await flushPromises()
+    const nav = strip.get('nav').element
+    const picked = strip.get(`[data-testid="workflow-example-${EXAMPLES.length - 1}"]`).element
+
+    host.style.width = '120px'
+
+    await vi.waitFor(() =>
+      expect(picked.getBoundingClientRect().right).toBeLessThanOrEqual(
+        nav.getBoundingClientRect().right
+      )
+    )
+    strip.unmount()
+    host.remove()
   })
 
   it('steps through the examples with the arrows and stops at each end', async () => {
