@@ -443,6 +443,7 @@ async function launchCloudAt(
 }
 
 function showTitleIn(entry: ComfyWindowEntry, title: string): void {
+  entry.titleBarOverride = title
   entry.titleBarText = title
   const titleBar = entry.titleBarView.webContents
   if (!titleBar.isDestroyed()) titleBar.send('comfy-titlebar:title-changed', title)
