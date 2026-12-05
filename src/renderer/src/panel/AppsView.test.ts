@@ -1595,8 +1595,7 @@ describe('Explore Workflows', () => {
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW])
     const wrapper = await mountWorkflows()
 
-    await userEvent.click(wrapper.get('[data-testid="explore-layout"]').element)
-    await userEvent.click(onMenu('explore-sort'))
+    await userEvent.click(wrapper.get('[data-testid="explore-sort"]').element)
     onMenu('explore-sort-newest').click()
     await flushPromises()
 
@@ -1649,7 +1648,7 @@ describe('Explore Workflows', () => {
     wide.unmount()
   })
 
-  it('keeps only the sort in the layout menu, and Popular puts the most used first', async () => {
+  it('shows the sort as its own button in the toolbar, one click from the choices, and Popular puts the most used first', async () => {
     window.localStorage.clear()
     const staffPick = catalogWorkflow({
       id: 'staff-pick',
@@ -1666,12 +1665,13 @@ describe('Explore Workflows', () => {
     listCatalogWorkflows.mockResolvedValue([mostUsed, staffPick])
     const wrapper = await mountWorkflows()
     expect(cardIds(wrapper)).toEqual(['staff-pick', 'most-used'])
+    expect(wrapper.find('[data-testid="explore-layout"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="explore-sort"]').attributes('aria-label')).toBe(
+      'Sort by: Recommended'
+    )
 
-    await userEvent.click(wrapper.get('[data-testid="explore-layout"]').element)
+    await userEvent.click(wrapper.get('[data-testid="explore-sort"]').element)
     expect(document.body.querySelector('[data-testid^="explore-size"]')).toBeNull()
-    expect(document.body.textContent).not.toContain('Size')
-    expect(onMenu('explore-sort-value').textContent?.trim()).toBe('Recommended')
-    await userEvent.click(onMenu('explore-sort'))
     expect(
       [
         ...document.body.querySelectorAll('[data-testid^="explore-sort-"][role="menuitemradio"]')
@@ -1688,9 +1688,9 @@ describe('Explore Workflows', () => {
     await flushPromises()
 
     expect(cardIds(wrapper)).toEqual(['most-used', 'staff-pick'])
-    await closeFilters()
-    await userEvent.click(wrapper.get('[data-testid="explore-layout"]').element)
-    expect(onMenu('explore-sort-value').textContent?.trim()).toBe('Popular')
+    expect(wrapper.get('[data-testid="explore-sort"]').attributes('aria-label')).toBe(
+      'Sort by: Popular'
+    )
     wrapper.unmount()
   })
 

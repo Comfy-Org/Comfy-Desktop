@@ -182,9 +182,6 @@
       "new": "新",
       "newDescription": "最近 30 天内添加"
     },
-    "layout": {
-      "label": "布局"
-    },
     "useCase": {
       "edit-images": "图像编辑",
       "upscale-and-restore": "放大与修复",
