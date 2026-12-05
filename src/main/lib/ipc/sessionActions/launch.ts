@@ -140,6 +140,7 @@ import {
   type PriorProcessOutcome
 } from '../../comfyProcessRecord'
 import { identifyDbLockHolder, isDbLockFailure, type DbLockHolder } from '../../comfyDbLock'
+import { comfySettingsFile, recordCompletedWorkflow } from '../../agentAutoOpen'
 import { isNewerAssetDbFailure, parseAssetsStartupFailure } from '../../assetsStartupFailure'
 import {
   installationIdOf,
@@ -1930,6 +1931,8 @@ async function runLaunch(
   )
 
   const bootId = randomUUID()
+  const settingsFile = comfySettingsFile(launchCmd)
+  void recordCompletedWorkflow(settingsFile)
 
   async function spawnComfy(): Promise<{
     proc: ChildProcess
@@ -1944,6 +1947,7 @@ async function runLaunch(
       showWindow: launchCmd.showWindow
     })
     reportCoreBetaLaunchOnSpawn(p)
+    onProcessTerminated(p, () => recordCompletedWorkflow(settingsFile))
     trackSpawn(p, {
       sessionKey: sessionId,
       installationId,

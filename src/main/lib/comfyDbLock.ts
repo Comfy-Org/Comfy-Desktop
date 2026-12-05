@@ -36,17 +36,27 @@ export function databaseCandidates(cwd: string, args: readonly string[]): string
     if (!m || m[1] === ':memory:') return []
     return [path.resolve(cwd, m[1]!)]
   }
+  const comfyDir = comfyDirOf(cwd, args)
+  const userDir = comfyUserDirectory(cwd, args)
+  const out = [userDir && path.join(userDir, 'comfyui.db')]
+  if (comfyDir) out.push(path.join(comfyDir, 'user', 'comfyui.db'))
+  return [...new Set(out.filter((p): p is string => !!p))]
+}
+
+function comfyDirOf(cwd: string, args: readonly string[]): string | null {
   const sIdx = args.indexOf('-s')
   const mainPy = sIdx >= 0 ? args[sIdx + 1] : undefined
-  const comfyDir = mainPy ? path.dirname(path.resolve(cwd, mainPy)) : null
+  return mainPy ? path.dirname(path.resolve(cwd, mainPy)) : null
+}
+
+export function comfyUserDirectory(cwd: string, args: readonly string[]): string | null {
+  const comfyDir = comfyDirOf(cwd, args)
   const userDir =
     argValue(args, '--user-directory') ??
     (argValue(args, '--base-directory')
       ? path.join(argValue(args, '--base-directory')!, 'user')
       : comfyDir && path.join(comfyDir, 'user'))
-  const out = [userDir && path.join(path.resolve(cwd, userDir), 'comfyui.db')]
-  if (comfyDir) out.push(path.join(comfyDir, 'user', 'comfyui.db'))
-  return [...new Set(out.filter((p): p is string => !!p))]
+  return userDir && path.resolve(cwd, userDir)
 }
 
 export interface DbLockHolder {
