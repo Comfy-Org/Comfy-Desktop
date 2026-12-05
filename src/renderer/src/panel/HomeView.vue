@@ -380,6 +380,18 @@ onMounted(() => {
             <HomeNewBuildTile @open="emit('new-build')" />
           </li>
         </ul>
+        <div class="mt-4 flex justify-center">
+          <Button
+            type="button"
+            variant="secondary"
+            size="md"
+            class="px-3 text-[13px]/5"
+            data-testid="home-see-all-builds"
+            @click="emit('show-builds')"
+          >
+            {{ t('home.seeAllBuilds') }}
+          </Button>
+        </div>
       </section>
     </div>
   </div>

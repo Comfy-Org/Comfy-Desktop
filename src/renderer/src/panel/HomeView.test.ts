@@ -629,6 +629,17 @@ describe('Home builds', () => {
     expect(wrapper.emitted('show-builds')).toHaveLength(1)
   })
 
+  it('goes to the full list from See all builds under the builds row', async () => {
+    getInstallations.mockResolvedValue([NEWEST])
+    const wrapper = await openHome()
+
+    const seeAll = wrapper.get('[data-testid="home-see-all-builds"]')
+    expect(seeAll.text()).toBe('See all builds')
+    await seeAll.trigger('click')
+
+    expect(wrapper.emitted('show-builds')).toHaveLength(1)
+  })
+
   it('offers New build in the builds row when there is no build', async () => {
     const wrapper = await openHome()
 
