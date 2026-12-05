@@ -5,7 +5,7 @@
 >
 import { onBeforeUnmount, reactive, ref, useId, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { usePreferredReducedMotion } from '@vueuse/core'
+import { useEventListener, usePreferredReducedMotion } from '@vueuse/core'
 import { ArrowUpRight, ImageOff } from '@lucide/vue'
 import AppBadges from '../AppBadges.vue'
 import { badgeDescriptionIds, glassPictureOf } from '../appCardBadges'
@@ -13,6 +13,10 @@ import CoverRotation from '../../components/CoverRotation.vue'
 import type { AppCard, AppCover } from '../../types/ipc'
 
 const DRAG_START_PIXELS = 6
+const EDGE_TOLERANCE_PIXELS = 1
+const WHEEL_LINE_PIXELS = 40
+const HOVER_SCROLLBAR_CLASS =
+  'pb-1.5 [--row-thumb:transparent] focus-within:[--row-thumb:rgb(255_255_255/0.25)] hover:[--row-thumb:rgb(255_255_255/0.25)] [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-(--row-thumb) [&::-webkit-scrollbar-thumb:hover]:bg-white/45 [&::-webkit-scrollbar-track]:bg-transparent'
 const EASE_OUT = 'ease-[cubic-bezier(0.22,1,0.36,1)]'
 
 const {
@@ -97,9 +101,16 @@ let dragStartX = 0
 let scrollStart = 0
 let clickBelongsToDrag = false
 
+function pressesScrollbar(event: PointerEvent, el: HTMLElement): boolean {
+  return event.clientY > el.getBoundingClientRect().top + el.clientHeight
+}
+
 function startDrag(event: PointerEvent): void {
   if (event.pointerType !== 'mouse' || event.button !== 0 || !track.value) return
+  if (pressesScrollbar(event, track.value)) return
   pressed = true
+  scrollGoal = null
+  wheelRaw = null
   dragStartX = event.clientX
   scrollStart = track.value.scrollLeft
   window.addEventListener('pointermove', onDragMove)
@@ -146,6 +157,81 @@ function stopDrag(): void {
 
 onBeforeUnmount(stopDrag)
 
+interface CardSpan {
+  start: number
+  end: number
+}
+
+let scrollGoal: number | null = null
+
+function furthestOf(el: HTMLElement): number {
+  return Math.max(0, el.scrollWidth - el.clientWidth)
+}
+
+function cardSpans(el: HTMLElement): CardSpan[] {
+  const origin = el.getBoundingClientRect().left - el.scrollLeft
+  return (cardButtons.value ?? [])
+    .map((button) => {
+      const box = button.getBoundingClientRect()
+      return { start: box.left - origin, end: box.right - origin }
+    })
+    .toSorted((a, b) => a.start - b.start)
+}
+
+function firstStartFrom(el: HTMLElement, position: number): number {
+  const furthest = furthestOf(el)
+  const start = cardSpans(el).find((span) => span.start >= position - EDGE_TOLERANCE_PIXELS)
+  return Math.min(furthest, start?.start ?? furthest)
+}
+
+function lastStartUpTo(el: HTMLElement, position: number): number {
+  const start = cardSpans(el).findLast((span) => span.start <= position + EDGE_TOLERANCE_PIXELS)
+  return Math.min(furthestOf(el), Math.max(0, start?.start ?? 0))
+}
+
+function scrollRowTo(el: HTMLElement, left: number): void {
+  if (Math.abs(left - el.scrollLeft) <= EDGE_TOLERANCE_PIXELS) {
+    scrollGoal = null
+    return
+  }
+  scrollGoal = left
+  el.scrollTo({ left, behavior: scrollBehavior() })
+}
+
+function wheelPixels(event: WheelEvent, el: HTMLElement): number {
+  if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) return event.deltaY * WHEEL_LINE_PIXELS
+  if (event.deltaMode === WheelEvent.DOM_DELTA_PAGE) return event.deltaY * el.clientWidth
+  return event.deltaY
+}
+
+let wheelRaw: number | null = null
+
+function scrollWithWheel(event: WheelEvent): void {
+  const el = track.value
+  if (!el || event.ctrlKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return
+  const furthest = furthestOf(el)
+  if (furthest <= 0) return
+  const delta = wheelPixels(event, el)
+  const raw = Math.min(furthest, Math.max(0, (wheelRaw ?? el.scrollLeft) + delta))
+  const target = delta > 0 ? firstStartFrom(el, raw) : lastStartUpTo(el, raw)
+  const settled =
+    scrollGoal === null || Math.abs(scrollGoal - el.scrollLeft) <= EDGE_TOLERANCE_PIXELS
+  if (settled && Math.abs(target - el.scrollLeft) <= EDGE_TOLERANCE_PIXELS) {
+    wheelRaw = null
+    return
+  }
+  event.preventDefault()
+  wheelRaw = raw
+  if (target !== scrollGoal) scrollRowTo(el, target)
+}
+
+function forgetScrollGoal(): void {
+  scrollGoal = null
+  wheelRaw = null
+}
+
+useEventListener(track, 'scrollend', forgetScrollGoal)
+
 function open(card: Card): void {
   if (clickBelongsToDrag) return
   emit('open', card)
@@ -155,13 +241,17 @@ function open(card: Card): void {
 <template>
   <ul
     ref="track"
-    class="m-0 flex list-none gap-2.5 overflow-x-auto overscroll-x-contain p-0 outline-none select-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-    :class="dragging ? 'cursor-grabbing' : 'cursor-grab snap-x snap-mandatory'"
+    class="m-0 flex list-none gap-2.5 overflow-x-auto overscroll-x-contain px-0 pt-0 outline-none select-none"
+    :class="[
+      HOVER_SCROLLBAR_CLASS,
+      dragging ? 'cursor-grabbing' : 'cursor-grab snap-x snap-mandatory'
+    ]"
     role="list"
     :aria-label="label"
     data-testid="home-row"
     :data-row-kind="kind"
     @pointerdown="startDrag"
+    @wheel="scrollWithWheel"
     @keydown.left="focusNeighbour($event, -1)"
     @keydown.right="focusNeighbour($event, 1)"
   >
