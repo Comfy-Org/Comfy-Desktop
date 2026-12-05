@@ -313,6 +313,77 @@ describe('opening a catalog workflow', () => {
     expect(dialog.emitted('close')).toEqual([[]])
   })
 
+  it('says the build is starting while it boots, then Opening while the workflow loads', async () => {
+    let finish: (result: { opened: true }) => void = () => {}
+    launchCatalogWorkflow.mockImplementation(() => new Promise((resolve) => (finish = resolve)))
+    const sessions = useSessionStore()
+    const dialog = await mountDialog([LAB, CLOUD])
+    const action = () => dialog.get('[data-testid="catalog-workflow-action"]')
+    const note = () => dialog.find('[data-testid="catalog-workflow-note"]')
+
+    await action().trigger('click')
+    await flushPromises()
+    expect(action().text(), 'before Desktop starts the build').toBe('Opening…')
+    expect(action().find('svg.animate-spin').exists()).toBe(true)
+    expect(note().exists()).toBe(false)
+
+    sessions.launchingInstances.set(LAB.id, { installationName: LAB.name })
+    await flushPromises()
+    expect(action().text()).toBe('Starting Video Lab…')
+    expect(action().find('svg.animate-spin').exists()).toBe(true)
+    expect(action().attributes('disabled')).toBeDefined()
+    expect(note().text()).toBe(
+      "ComfyUI can take a minute to start. The workflow opens when it's ready."
+    )
+
+    sessions.launchingInstances.delete(LAB.id)
+    sessions.runningInstances.set(LAB.id, {
+      installationId: LAB.id,
+      installationName: LAB.name,
+      mode: 'window'
+    })
+    await flushPromises()
+    expect(action().text(), 'once the build runs').toBe('Opening…')
+    expect(note().exists()).toBe(false)
+
+    finish({ opened: true })
+    await flushPromises()
+    expect(dialog.emitted('close')).toEqual([[]])
+  })
+
+  it('says the build is starting on the button that opens it without downloading', async () => {
+    launchCatalogWorkflow.mockReturnValue(new Promise(() => {}))
+    const dialog = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+
+    const skip = dialog.get('[data-testid="catalog-workflow-open-without-files"]')
+    await skip.trigger('click')
+    await flushPromises()
+    useSessionStore().launchingInstances.set(SANDBOX.id, { installationName: SANDBOX.name })
+    await flushPromises()
+
+    expect(skip.text()).toBe('Starting Flux Sandbox…')
+    expect(skip.find('svg.animate-spin').exists()).toBe(true)
+    expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain(
+      'Download and open'
+    )
+    dialog.unmount()
+  })
+
+  it('says nothing about starting for a build that another launch is starting while Comfy Cloud opens', async () => {
+    launchCatalogWorkflow.mockReturnValue(new Promise(() => {}))
+    useSessionStore().launchingInstances.set(LAB.id, { installationName: LAB.name })
+    const dialog = await mountDialog([LAB, CLOUD])
+    await pickTarget(dialog, 'cloud')
+
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+
+    expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toBe('Opening…')
+    expect(dialog.find('[data-testid="catalog-workflow-note"]').exists()).toBe(false)
+    dialog.unmount()
+  })
+
   it('counts the input files a build lacks as missing, and shows Opening while they download', async () => {
     let finish: (result: { opened: true }) => void = () => {}
     launchCatalogWorkflow.mockReturnValue(new Promise((resolve) => (finish = resolve)))

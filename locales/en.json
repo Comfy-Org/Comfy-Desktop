@@ -333,6 +333,7 @@
     "unavailable": "You can view this workflow on Comfy Hub.",
     "openHub": "View on Comfy Hub",
     "opening": "Opening…",
+    "startingBuild": "Starting {name}…",
     "openFailed": "Couldn't open the workflow. Try again.",
     "hubFailed": "Couldn't open this workflow on Comfy Hub. Try again.",
     "preview": "Preview",
@@ -413,7 +414,8 @@
     },
     "note": {
       "freeCredits": "New accounts get free credits.",
-      "offline": "Comfy Cloud needs a connection."
+      "offline": "Comfy Cloud needs a connection.",
+      "opensWhenReady": "ComfyUI can take a minute to start. The workflow opens when it's ready."
     },
     "tooltip": {
       "openWithoutFiles": "It won't run without its files. To run it, use Download and open.",
