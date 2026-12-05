@@ -524,7 +524,7 @@ describe('updateSections — PyTorch picker', () => {
     expect(action!.confirm?.message).not.toContain('standalone.pytorchCapConfirmWarning')
   })
 
-  it('offers Copy & Change PyTorch beside Change PyTorch, carrying the stackId and a name prompt', () => {
+  it('offers Duplicate & change PyTorch beside Change PyTorch, carrying the stackId and a name prompt', () => {
     vi.mocked(getCachedTorchStacks).mockReturnValue([indexEntry()])
     const options = getPytorchOptions(
       baseInstall({ name: 'My Comfy', variant: 'win-nvidia' } as Partial<InstallationRecord>)

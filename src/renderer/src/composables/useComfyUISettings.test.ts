@@ -695,9 +695,9 @@ describe('useComfyUISettings.runAction — stop-warning augment + self-stopping 
 
     await composable.runAction({
       id: 'copy-update',
-      label: 'Copy & update',
+      label: 'Duplicate & update',
       showProgress: true,
-      confirm: { message: 'Copy & update?' }
+      confirm: { message: 'Duplicate & update?' }
     } as ActionDef)
 
     const opts = onShowProgress.mock.calls[0]?.[0] as ShowProgressOpts
@@ -724,14 +724,14 @@ describe('useComfyUISettings.runAction — stop-warning augment + self-stopping 
 
     await composable.runAction({
       id: 'copy-pytorch',
-      label: 'Copy & change PyTorch',
+      label: 'Duplicate & change PyTorch',
       showProgress: true,
       data: { stackId: 'pytorch-index:cu126:2.11.0' },
-      prompt: { title: 'Copy & change PyTorch', message: 'Name the copy.', field: 'name' }
+      prompt: { title: 'Duplicate & change PyTorch', message: 'Name the duplicate.', field: 'name' }
     } as ActionDef)
 
     const promptArg = dialogsSpies.prompt.mock.calls[0]![0] as { message: string }
-    expect(promptArg.message).toBe('A is running and will be stopped first.\n\nName the copy.')
+    expect(promptArg.message).toBe('A is running and will be stopped first.\n\nName the duplicate.')
 
     const opts = onShowProgress.mock.calls[0]?.[0] as ShowProgressOpts
     expect(opts.triggersInstanceStart).toBe(false)
