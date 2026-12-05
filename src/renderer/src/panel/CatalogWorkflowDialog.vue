@@ -13,6 +13,7 @@ import {
   Download,
   Image,
   Laptop,
+  LoaderCircle,
   Video,
   X
 } from '@lucide/vue'
@@ -101,6 +102,7 @@ function pick(key: string | null): void {
 }
 const pending = ref(false)
 const openingWithoutFiles = ref(false)
+const launchedBuild = ref<Installation | null>(null)
 const error = ref('')
 const aboutOpen = ref(false)
 const pickerOpen = ref(false)
@@ -366,7 +368,20 @@ const downloadTooltip = computed(() => {
       })
 })
 
+const startingBuildName = computed(() => {
+  const build = launchedBuild.value
+  if (!build || sessionStore.isRunning(build.id) || !sessionStore.isLaunching(build.id)) return null
+  return build.name
+})
+
+const pendingLabel = computed(() =>
+  startingBuildName.value === null
+    ? t('workflowLaunch.opening')
+    : t('workflowLaunch.startingBuild', { name: startingBuildName.value })
+)
+
 const note = computed(() => {
+  if (startingBuildName.value !== null) return t('workflowLaunch.note.opensWhenReady')
   const choice = selected.value
   if (!choice) return t('workflowLaunch.noTarget')
   if (choice.state === 'signed-out') return t('workflowLaunch.note.freeCredits')
@@ -442,6 +457,7 @@ async function launch(
   pick(choice.key)
   pending.value = true
   openingWithoutFiles.value = !downloadMissing && choice.state === 'missing'
+  launchedBuild.value = choice.where === 'local' ? choice.build : null
   error.value = ''
   try {
     const target =
@@ -466,6 +482,7 @@ async function launch(
   } finally {
     pending.value = false
     openingWithoutFiles.value = false
+    launchedBuild.value = null
   }
 }
 
@@ -1080,7 +1097,10 @@ onMounted(loadBuildDetails)
           </section>
         </div>
 
-        <footer class="flex flex-col gap-2 px-5 pt-2 pb-4">
+        <footer class="relative flex flex-col gap-2 px-5 pt-2 pb-4">
+          <p role="status" class="sr-only" data-testid="catalog-workflow-note-status">
+            {{ error ? '' : note }}
+          </p>
           <p
             v-if="error"
             role="alert"
@@ -1091,6 +1111,7 @@ onMounted(loadBuildDetails)
           </p>
           <p
             v-else-if="note"
+            aria-hidden="true"
             class="m-0 text-[12px]/[17px] text-muted-foreground"
             data-testid="catalog-workflow-note"
           >
@@ -1111,11 +1132,13 @@ onMounted(loadBuildDetails)
               data-testid="catalog-workflow-open-without-files"
               @click="launch(skipDownloadChoice, false)"
             >
-              {{
-                openingWithoutFiles
-                  ? t('workflowLaunch.opening')
-                  : t('workflowLaunch.action.openWithoutFiles')
-              }}
+              <LoaderCircle
+                v-if="openingWithoutFiles"
+                :size="15"
+                class="animate-spin [animation-duration:900ms] motion-reduce:animate-none"
+                aria-hidden="true"
+              />
+              {{ openingWithoutFiles ? pendingLabel : t('workflowLaunch.action.openWithoutFiles') }}
             </Button>
           </Tooltip>
           <Tooltip class="w-full" side="left" :delay-ms="0" :text="downloadTooltip">
@@ -1127,7 +1150,13 @@ onMounted(loadBuildDetails)
               data-testid="catalog-workflow-action"
               @click="action.run()"
             >
-              {{ pending && !openingWithoutFiles ? t('workflowLaunch.opening') : action.label }}
+              <LoaderCircle
+                v-if="pending && !openingWithoutFiles"
+                :size="15"
+                class="animate-spin [animation-duration:900ms] motion-reduce:animate-none"
+                aria-hidden="true"
+              />
+              {{ pending && !openingWithoutFiles ? pendingLabel : action.label }}
               <kbd
                 v-if="!pending && !action.disabled"
                 class="rounded-[5px] bg-background/15 px-1 font-[inherit] text-[11px]/4 text-background/70"

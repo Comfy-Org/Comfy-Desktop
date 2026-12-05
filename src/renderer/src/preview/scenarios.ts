@@ -263,6 +263,20 @@ function launchLikeDesktop(bridge: FakeBridge): void {
   })
 }
 
+function launchThatKeepsStarting(bridge: FakeBridge): void {
+  bridge.reply({
+    launchCatalogWorkflow: async (_id, target) => {
+      if (target.where === 'local') {
+        bridge.emit('onInstanceLaunching', {
+          installationId: target.build,
+          installationName: 'ComfyUI'
+        })
+      }
+      return new Promise<never>(() => {})
+    }
+  })
+}
+
 async function openExploreWorkflows({ bridge, click, see }: PreviewStage): Promise<void> {
   launchLikeDesktop(bridge)
   await click('[data-testid="app-sidebar-workflows"]')
@@ -458,6 +472,18 @@ const ALL_SCENARIOS: PreviewScenario[] = [
       await openWorkflowPage(stage)
       await stage.press('[data-testid="catalog-workflow-target"]', 'Enter')
       await stage.click('[data-testid="catalog-workflow-target-local:inst-video-experiments"]')
+    }
+  },
+  {
+    id: 'workflow-page-starting',
+    needsCatalogWorkflows: true,
+    title: 'Workflow page: opening on a build that is still starting',
+    ready: '[data-testid="catalog-workflow-note"]',
+    seed: exploreSeed,
+    arrange: async (stage) => {
+      await openWorkflowPage(stage)
+      launchThatKeepsStarting(stage.bridge)
+      await stage.click('[data-testid="catalog-workflow-action"]')
     }
   },
   {

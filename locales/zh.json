@@ -323,6 +323,7 @@
     "unavailable": "你可以在 Comfy Hub 查看此工作流。",
     "openHub": "在 Comfy Hub 查看",
     "opening": "正在打开…",
+    "startingBuild": "正在启动 {name}…",
     "openFailed": "无法打开工作流，请重试。",
     "hubFailed": "无法在 Comfy Hub 打开此工作流，请重试。",
     "zoom": "缩放",
@@ -405,7 +406,8 @@
     },
     "note": {
       "freeCredits": "新账号可获得免费积分。",
-      "offline": "Comfy Cloud 需要网络连接。"
+      "offline": "Comfy Cloud 需要网络连接。",
+      "opensWhenReady": "ComfyUI 启动可能需要一点时间，准备好后会打开工作流。"
     },
     "tooltip": {
       "openWithoutFiles": "没有这些文件就无法运行。要运行，请使用「下载并打开」。",
