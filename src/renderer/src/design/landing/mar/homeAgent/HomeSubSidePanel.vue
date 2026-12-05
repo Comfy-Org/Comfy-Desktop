@@ -276,7 +276,6 @@ function show(m: Made): void {
   flex: none;
   flex-direction: column;
   min-height: 0;
-  margin: 0 12px 12px 0;
   overflow: hidden;
   border-radius: var(--radius-panel, 16px);
   background: color-mix(in oklch, var(--color-base-foreground) 4%, transparent);

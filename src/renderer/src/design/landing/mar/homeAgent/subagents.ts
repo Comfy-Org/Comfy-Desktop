@@ -287,7 +287,7 @@ function finish(sub: SubAgent): void {
   sub.step = ''
   sub.finishedAt = Date.now()
   if (sub.task === VAGUE) {
-    sub.task = 'Text to image'
+    sub.task = uniqueTask('Text to image', sub.id)
     sub.result = sub.result.replace(VAGUE, sub.task)
     if (subagents.title === VAGUE_LEAD)
       subagents.title = `${VAGUE_LEAD} for ${sub.task.toLowerCase()}`
@@ -421,6 +421,44 @@ function genericScript(id: string, hue: number, task: string, brief: string): Sc
     brief,
     doneAt: 5200
   }
+}
+
+/** A title no other workflow chat has: "Name (2)" for a repeat. */
+function uniqueTask(task: string, self?: string): string {
+  const taken = (t: string): boolean => subagents.subs.some((s) => s.id !== self && s.task === t)
+  if (!taken(task)) return task
+  let n = 2
+  while (taken(`${task} (${n})`)) n++
+  return `${task} (${n})`
+}
+
+/** A message to the orchestrator: a new request starts a sibling workflow
+ *  chat, as the first one did; anything else is noted for the agents. */
+export function askOrchestrator(text: string): void {
+  subagents.lead.push({ kind: 'you', text })
+  const asks =
+    /\b(create|make|generate|build|render|add|another|new)\b/i.test(text) && !/\?\s*$/.test(text)
+  if (!asks) {
+    later(600, () =>
+      subagents.lead.push({ kind: 'agent', text: "Noted. I'll pass that to the agents." })
+    )
+    return
+  }
+  const pick = SLOTS.find(([id]) => !scripts.has(id))
+  const title = taskTitle(text)
+  const script = genericScript(
+    pick?.[0] ?? `w${scripts.size}`,
+    pick?.[1] ?? 90,
+    title === VAGUE ? title : uniqueTask(title),
+    text
+  )
+  later(600, () => {
+    subagents.lead.push({
+      kind: 'agent',
+      text: "On it. I've started another workflow chat for this."
+    })
+    launch(script)
+  })
 }
 
 /** A workflow chat asked for another workflow: it asks the orchestrator,

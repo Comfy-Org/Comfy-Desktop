@@ -22,6 +22,7 @@ import {
   subagents,
   runWorkflows,
   arrivals,
+  askOrchestrator,
   togglePanel,
   subBuild,
   openSubWorkflow
@@ -59,11 +60,7 @@ function send(): void {
   if (!t) return
   text.value = ''
   if (sub.value) return replyToSub(sub.value.id, t)
-  subagents.lead.push({ kind: 'you', text: t })
-  setTimeout(
-    () => subagents.lead.push({ kind: 'agent', text: "Noted. I'll pass that to the agents." }),
-    600
-  )
+  askOrchestrator(t)
 }
 </script>
 
@@ -98,7 +95,7 @@ function send(): void {
     <div class="hst-body">
       <section class="hst-chat" :class="!homeAgent.canvas && 'is-wide'">
         <div class="hst-scroll">
-          <div class="mx-auto flex w-full max-w-180 flex-col gap-4 px-6 pb-6">
+          <div class="flex w-full flex-col gap-4 pb-6">
             <template v-if="!sub">
               <template v-for="(l, i) in subagents.lead" :key="i">
                 <div v-if="l.kind === 'you'" class="mar-bubble self-end">{{ l.text }}</div>
@@ -142,7 +139,7 @@ function send(): void {
           </div>
         </div>
 
-        <div class="mx-auto flex w-full max-w-180 flex-col gap-2 px-6 pb-5">
+        <div class="flex w-full flex-col gap-2 pt-2">
           <button
             v-for="w in sub ? [] : waiting"
             :key="w.id"
@@ -214,6 +211,8 @@ function send(): void {
   display: flex;
   min-height: 0;
   flex: 1;
+  gap: 16px;
+  padding: 10px var(--mar-page-x, 44px) 16px;
 }
 .hst-chat {
   display: flex;
@@ -261,7 +260,6 @@ function send(): void {
   display: flex;
   min-width: 0;
   flex: 46 1 0;
-  margin: 0 16px 16px 2%;
   flex-direction: column;
   overflow: hidden;
   border-radius: var(--radius-panel, 16px);
