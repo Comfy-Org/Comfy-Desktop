@@ -396,7 +396,7 @@ describe('ComfyUISettingsContent', () => {
       })
       expect(w.find('[data-testid="snapshots-view-stub"]').exists()).toBe(false)
       expect(w.find('.op-overlay').exists()).toBe(true)
-      expect(w.find('.op-title').text()).toBe('Copying…')
+      expect(w.find('.op-title').text()).toBe('Duplicating…')
     })
 
     it('switches to the op home tab when selecting an already-operating install', async () => {
@@ -439,14 +439,14 @@ describe('ComfyUISettingsContent', () => {
         }
       })
       expect(w.find('.op-overlay').exists()).toBe(true)
-      expect(w.find('.op-title').text()).toBe('Copying…')
+      expect(w.find('.op-title').text()).toBe('Duplicating…')
     })
   })
 
   describe('overlay title — per-action labels', () => {
     it.each([
-      ['copy', { actionData: {} }, 'Copying…', 'Copy complete'],
-      ['copy-update', { actionData: {} }, 'Copying & updating…', 'Copy complete'],
+      ['copy', { actionData: {} }, 'Duplicating…', 'Duplicate complete'],
+      ['copy-update', { actionData: {} }, 'Duplicating & updating…', 'Duplicate complete'],
       ['delete', { actionData: {} }, 'Deleting…', 'Deleted'],
       ['release-update', { actionData: {} }, 'Updating…', 'Update complete'],
       ['migrate-to-standalone', { actionData: {} }, 'Migrating…', 'Migration complete']
