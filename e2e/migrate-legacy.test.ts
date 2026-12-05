@@ -5,7 +5,7 @@ import path from 'node:path'
 import { resolve } from 'node:path'
 import { test, expect } from '@playwright/test'
 import { launchApp, type AppContext } from './launchApp'
-import { closeTitlePopupIfOpen, titlePopupPage, waitForWebContents } from './support/cdpPages'
+import { isPopupVisible } from './support/cdpPages'
 import { expectChooserVisible, pickFromBuildsTileMenu } from './support/chooserHelpers'
 import { getIpcInvocations, resetIpcInvocations } from './support/devHooks'
 import { byTestId, TID } from './support/testIds'
@@ -99,13 +99,16 @@ test('chooser kebab Migrate opens the real adoption confirm; Cancel backs out cl
 
   await pickFromBuildsTileMenu(ctx.panel, legacyInstallId, 'migrate')
 
-  await waitForWebContents(ctx.app, 'comfyTitlePopup.html')
-  const popup = titlePopupPage(ctx.app)
-  await popup.waitForVisible(byTestId(TID.modalConfirm), { timeout: 15_000 })
-  await popup.waitForVisible(byTestId(TID.modalCancel))
+  const page = ctx.panel
+  await page.waitForVisible(byTestId(TID.modalConfirm), { timeout: 15_000 })
+  await page.waitForVisible(byTestId(TID.modalCancel))
+  expect(
+    await isPopupVisible(ctx.app, 'comfyTitlePopup.html'),
+    'Migrate opens on the build page, not in the build popup'
+  ).toBe(false)
 
-  expect(await popup.click(byTestId(TID.modalCancel))).toBe(true)
-  await popup.waitFor(async () => !(await popup.exists(byTestId(TID.modalConfirm))), {
+  expect(await page.click(byTestId(TID.modalCancel))).toBe(true)
+  await page.waitFor(async () => !(await page.exists(byTestId(TID.modalConfirm))), {
     timeout: 10_000,
     message: 'adoption confirm never dismissed after Cancel'
   })
@@ -120,8 +123,6 @@ test('chooser kebab Migrate opens the real adoption confirm; Cancel backs out cl
   const desktop = installs.find((i) => i.id === legacyInstallId)
   expect(desktop, 'legacy desktop record must survive a cancelled migrate').toBeDefined()
   expect(desktop!.sourceId).toBe('desktop')
-
-  await closeTitlePopupIfOpen(ctx.app)
 })
 
 test('standalone source exposes a CPU variant the migration variant pick can pin @real-comfy', async () => {

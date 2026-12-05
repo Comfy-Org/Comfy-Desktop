@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import '@renderer/assets/main.css'
+import '../assets/main.css'
 
 type Callback = (value: unknown) => void
 

@@ -9,6 +9,7 @@ import type { VideoController } from '../../lib/gpu'
 import { t } from '../../lib/i18n'
 import type { InstallationRecord } from '../../installations'
 import type {
+  GpuFallback,
   HardwareValidation,
   NvidiaDriverCheck
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
@@ -32,10 +33,6 @@ const LEGACY_GPU_NAMES: Partial<Record<string, RegExp>> = {
 }
 
 const AMD_VEGA_IGPU_DEVICE = /dev_(15dd|15d8|1636|1638|164c|15e7)/i
-
-type GpuFallback =
-  | { kind: 'old-nvidia-driver'; driverVersion: string; minimumVersion: string }
-  | { kind: 'legacy-gpu'; model: string }
 
 export function isLegacyGpu(controller: VideoController): boolean {
   const vendor = vendorOfPnpId(controller.pnpDeviceId)
@@ -68,19 +65,38 @@ export function checkNvidiaDriverForInstall(): Promise<NvidiaDriverCheck | null>
   return checkNvidiaDriver(oldestSupportedNvidiaDriver() ?? undefined)
 }
 
+async function nvidiaGpuName(): Promise<string | undefined> {
+  const controllers = await listWindowsVideoControllers()
+  return controllers.find((c) => vendorOfPnpId(c.pnpDeviceId) === 'nvidia' && c.name)?.name
+}
+
+async function noTorchRunsOnNvidiaGpu(): Promise<boolean> {
+  await refreshComputeCaps()
+  const stacks = indexStacksForVariant('nvidia').filter(
+    (entry) => !isDevVersion(entry.packages.torch)
+  )
+  return stacks.length > 0 && stacks.every((entry) => !!entry.capWarning)
+}
+
+async function nvidiaDriverFallback(): Promise<GpuFallback | null> {
+  const check = await checkNvidiaDriverForInstall()
+  if (!check || check.supported) return null
+  const gpuName = await nvidiaGpuName()
+  if (await noTorchRunsOnNvidiaGpu()) {
+    return { kind: 'legacy-gpu', model: gpuName ?? 'NVIDIA' }
+  }
+  return {
+    kind: 'old-nvidia-driver',
+    driverVersion: check.driverVersion,
+    minimumVersion: check.minimumVersion,
+    ...(gpuName ? { gpuName } : {})
+  }
+}
+
 export async function detectGpuFallback(): Promise<GpuFallback | null> {
   if (process.platform !== 'win32') return null
   const gpu = await detectGPUCached()
-  if (gpu?.id === 'nvidia') {
-    const check = await checkNvidiaDriverForInstall()
-    return check && !check.supported
-      ? {
-          kind: 'old-nvidia-driver',
-          driverVersion: check.driverVersion,
-          minimumVersion: check.minimumVersion
-        }
-      : null
-  }
+  if (gpu?.id === 'nvidia') return nvidiaDriverFallback()
   if (gpu?.id !== 'amd' && gpu?.id !== 'intel') return null
   const model = onlyLegacyGpuOf(await listWindowsVideoControllers(), gpu.id)
   return model === null ? null : { kind: 'legacy-gpu', model: model || gpu.label }
@@ -99,7 +115,12 @@ function gpuFallbackWarning(fallback: GpuFallback | null): string | undefined {
 export async function withGpuFallbackWarning(
   result: HardwareValidation
 ): Promise<HardwareValidation> {
-  return { warning: gpuFallbackWarning(await detectGpuFallback()), ...result }
+  const fallback = await detectGpuFallback()
+  return {
+    warning: gpuFallbackWarning(fallback),
+    ...(fallback && !result.warning ? { gpuFallback: fallback } : {}),
+    ...result
+  }
 }
 
 export interface DriverTorchSwitch {

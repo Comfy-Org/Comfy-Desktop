@@ -1,9 +1,0 @@
-:root[data-theme='light'] {
-  --titlebar-bg: #171718;
-  --titlebar-icon: var(--legacy-color-text-muted);
-}
-
-:root[data-theme='dark'] {
-  --titlebar-bg: var(--color-window-background);
-  --titlebar-icon: var(--color-muted-foreground);
-}

@@ -373,7 +373,7 @@ export { _runningSessions }
 export type { SessionInfo }
 export const _pendingPorts = new Map<number, string>()
 
-const _launchingInstances = new Map<string, { installationName: string }>()
+const _launchingInstances = new Map<string, { installationName: string; startedAt: number }>()
 
 interface ActiveLaunch {
   abort: AbortController
@@ -485,6 +485,15 @@ export function _getLaunchingInstallationIds(): string[] {
   return Array.from(_launchingInstances.keys())
 }
 
+export function _getLaunchingSessionStartedAt(): Record<string, number> {
+  return Object.fromEntries(
+    Array.from(_launchingInstances, ([installationId, { startedAt }]) => [
+      installationId,
+      startedAt
+    ])
+  )
+}
+
 export function _getLaunchingInstances(): { installationId: string; installationName: string }[] {
   return Array.from(_launchingInstances.entries()).map(
     ([installationId, { installationName }]) => ({
@@ -495,8 +504,12 @@ export function _getLaunchingInstances(): { installationId: string; installation
 }
 
 export function _markLaunching(installationId: string, installationName: string): void {
-  const wasNew = !_launchingInstances.has(installationId)
-  _launchingInstances.set(installationId, { installationName })
+  const known = _launchingInstances.get(installationId)
+  const wasNew = known === undefined
+  _launchingInstances.set(installationId, {
+    installationName,
+    startedAt: known?.startedAt ?? Date.now()
+  })
   _broadcastToRenderer('instance-launching', { installationId, installationName })
   if (wasNew) sessionLifecycleEvents.emit('changed')
 }
