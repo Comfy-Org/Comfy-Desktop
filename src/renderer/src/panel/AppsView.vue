@@ -11,8 +11,8 @@ import AppCardTile from './AppCardTile.vue'
 import AppRequestModal from '../components/AppRequestModal.vue'
 import BaseInput from '../components/ui/BaseInput.vue'
 import CatalogWorkflowsGallery from './CatalogWorkflowsGallery.vue'
-import ExploreLayoutOptions from './ExploreLayoutOptions.vue'
 import ExploreWorkflowFilters from './ExploreWorkflowFilters.vue'
+import SortMenu from './SortMenu.vue'
 import {
   activeFilterCount,
   browseOptions,
@@ -105,6 +105,9 @@ const workflowSort = computed<WorkflowSort>({
     storedSort.value = value
   }
 })
+const workflowSortOptions = computed(() =>
+  WORKFLOW_SORTS.map((value) => ({ value, label: t(`workflows.sort.${value}`) }))
+)
 const searchField = ref<HTMLElement | null>(null)
 const scroller = ref<HTMLElement | null>(null)
 const searchShortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ /' : 'Ctrl /'
@@ -407,7 +410,13 @@ onBeforeUnmount(() => {
               </template>
             </BaseInput>
           </div>
-          <ExploreLayoutOptions v-if="tab === 'workflows'" v-model:sort="workflowSort" />
+          <SortMenu
+            v-if="tab === 'workflows'"
+            v-model="workflowSort"
+            :label="t('workflows.sort.label')"
+            :options="workflowSortOptions"
+            test-id="explore-sort"
+          />
         </div>
       </div>
 

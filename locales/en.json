@@ -182,9 +182,6 @@
       "new": "New",
       "newDescription": "Added in the last 30 days"
     },
-    "layout": {
-      "label": "Layout"
-    },
     "useCase": {
       "edit-images": "Image editing",
       "upscale-and-restore": "Upscale & restore",

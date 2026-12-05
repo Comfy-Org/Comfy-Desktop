@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { userEvent } from 'vitest/browser'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
@@ -518,6 +519,29 @@ describe('AssetsView', () => {
       16 / 9
     )
     expect(wrapper.get('[data-testid="asset-a"]').text()).not.toContain('a.svg')
+  })
+
+  it('sorts from its own button beside the view options, which keep only layout and what cards show', async () => {
+    window.localStorage.removeItem('comfy.desktop.assets.sort')
+    const wrapper = await mountAssets([picture('a', 300)])
+    const sortButton = wrapper.get('[data-testid="assets-sort"]')
+    const viewOptions = wrapper.get('[data-testid="assets-view-options"]')
+
+    expect(sortButton.element.nextElementSibling, 'sort sits right before the view options').toBe(
+      viewOptions.element
+    )
+    expect(sortButton.attributes('aria-label')).toBe('Sort by: Newest first')
+
+    await userEvent.click(viewOptions.element)
+    expect(document.body.querySelector('[role="menu"]')?.textContent).not.toContain('Sort by')
+    await userEvent.keyboard('{Escape}')
+
+    await userEvent.click(sortButton.element)
+    document.body.querySelector<HTMLElement>('[data-testid="assets-sort-oldest"]')!.click()
+    await flushPromises()
+
+    expect(window.localStorage.getItem('comfy.desktop.assets.sort')).toBe('oldest')
+    expect(sortButton.attributes('aria-label')).toBe('Sort by: Oldest first')
   })
 
   it('shows the files of a local build without it running or a Cloud login', async () => {
