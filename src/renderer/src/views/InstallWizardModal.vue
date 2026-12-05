@@ -34,6 +34,7 @@ import { useModal } from '../composables/useModal'
 import { useBuildNameCheck } from '../composables/useBuildNameCheck'
 import { useAuthStore } from '../stores/authStore'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
+import { useManagedBuildsStore } from '../stores/managedBuildsStore'
 
 import type {
   InstallBuildResult,
@@ -147,6 +148,9 @@ const sourceError = ref('')
 const workspaceId = ref<string | null>(null)
 const selectedBuildId = ref('')
 const selectedBuildTargetId = ref('')
+const managedBuildsStore = useManagedBuildsStore()
+let requestedBuildId: string | null = null
+const installsRequestedBuild = ref(false)
 const managedWorkspaceId = computed(() => {
   if (!authStore.isSignedIn || !workspaceId.value) return null
   if (workspaceId.value !== PERSONAL_WORKSPACE_ID) return workspaceId.value
@@ -161,7 +165,10 @@ const managedBuildMode = computed(
 )
 const localInstallMode = computed(() => !managedBuildMode.value)
 const setupPicked = computed(
-  () => !initializing.value || (localInstallMode.value && currentSource.value !== null)
+  () =>
+    !initializing.value ||
+    (localInstallMode.value && currentSource.value !== null) ||
+    (managedBuildMode.value && selectedBuildId.value !== '')
 )
 
 type InstallSourceTab =
@@ -267,6 +274,16 @@ const selectedBuildTargetOptions = computed<FieldOption[]>(() =>
     data: { variantId: targetVariantId(target) }
   }))
 )
+
+function buildReleaseSummary(build: Build): string | undefined {
+  const details = [
+    build.version ? t('newInstall.buildReleaseValue', { version: build.version }) : undefined,
+    build.creatorName
+      ? t('newInstall.buildCreatorValue', { creator: build.creatorName })
+      : undefined
+  ].filter((detail): detail is string => Boolean(detail))
+  return details.length ? details.join(' | ') : undefined
+}
 
 function buildOptionDescription(build: Build): string | undefined {
   const details = [
@@ -555,6 +572,8 @@ async function open(opts: OpenOpts = {}): Promise<void> {
   workspaceInstallMode.value = 'public'
   selectedBuildId.value = ''
   selectedBuildTargetId.value = ''
+  requestedBuildId = managedBuildsStore.takePendingInstall()
+  installsRequestedBuild.value = requestedBuildId !== null
   cameFromSetup.value = opts.cameFromSetup === true
   needsConsent.value = cameFromSetup.value && opts.needsConsent === true
   consentAccepted.value = false
@@ -594,7 +613,7 @@ async function open(opts: OpenOpts = {}): Promise<void> {
     await authStore.fetchStatus().catch(() => authStore.status)
     if (!authStore.isSignedIn) {
       workspaceId.value = PERSONAL_WORKSPACE_ID
-    } else {
+    } else if (!managedBuildsStore.enabled || requestedBuildId) {
       workspaceInstallMode.value = 'managed'
     }
     if (
@@ -668,9 +687,21 @@ async function initializeManagedBuilds(gen: number, refreshBuilds: boolean): Pro
       emit('close')
       return
     }
+    const knownRequestedBuild = authStore.buildsLoaded
+      ? workspaceBuilds.value.find((build) => build.id === requestedBuildId)
+      : undefined
+    if (knownRequestedBuild) {
+      selectedBuildId.value = knownRequestedBuild.id
+      suggestManagedBuildName(knownRequestedBuild)
+    }
     if (refreshBuilds || !authStore.buildsLoaded) await authStore.fetchBuilds()
     if (gen !== modeGeneration || !managedBuildMode.value) return
-    selectedBuildId.value = workspaceBuilds.value[0]?.id ?? ''
+    const stillListed = workspaceBuilds.value.some((build) => build.id === selectedBuildId.value)
+    if (knownRequestedBuild && stillListed) return
+    selectedBuildId.value =
+      workspaceBuilds.value.find((build) => build.id === requestedBuildId)?.id ??
+      workspaceBuilds.value[0]?.id ??
+      ''
     suggestManagedBuildName(selectedBuild.value)
   } catch {
     if (gen === modeGeneration && managedBuildMode.value) emit('close')
@@ -1761,7 +1792,7 @@ const fieldSummaryRows = computed<SummaryRow[]>(() => {
         icon: Package,
         label: t('newInstall.workspaceBuildLabel'),
         value: selectedBuild.value?.name ?? t('newInstall.selectWorkspaceBuild'),
-        meta: selectedBuild.value ? buildOptionDescription(selectedBuild.value) : undefined
+        meta: selectedBuild.value ? buildReleaseSummary(selectedBuild.value) : undefined
       }
     ]
     const target = selectedBuildTargetOptions.value.find(
@@ -1834,10 +1865,21 @@ async function useExistingComfy(): Promise<void> {
 }
 
 const useTakeoverHost = computed(() => props.hideBackToDashboard)
-const modalTitle = computed(() =>
-  t(view.value === 'change' ? 'newInstall.changeSetupTitle' : 'newInstall.newBuildTitle')
+const requestedBuildTitle = computed(() =>
+  view.value !== 'change' &&
+  installsRequestedBuild.value &&
+  managedBuildMode.value &&
+  selectedBuild.value
+    ? t('newInstall.installBuildTitle', { name: selectedBuild.value.name })
+    : null
+)
+const modalTitle = computed(
+  () =>
+    requestedBuildTitle.value ??
+    t(view.value === 'change' ? 'newInstall.changeSetupTitle' : 'newInstall.newBuildTitle')
 )
 const modalLead = computed(() => {
+  if (requestedBuildTitle.value) return ''
   if (view.value !== 'change') return t('chooser.newInstallDesc')
   return t(
     startFrom.value === 'existing' ? 'newInstall.existingComfyLead' : 'newInstall.changeSetupLead'

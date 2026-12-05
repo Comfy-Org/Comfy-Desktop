@@ -106,7 +106,7 @@ describe('homeBuildDetail', () => {
 
   it('shows the build release, not the source, while a custom build installs', () => {
     const installing = local({ sourceId: 'comfybuilder', distributionVersion: '3' })
-    expect(homeBuildDetail(installing, t)).toBe('Build v3')
+    expect(homeBuildDetail(installing, t)).toBe('Version 3')
   })
 
   it('shows the ComfyUI version once a custom build knows it', () => {

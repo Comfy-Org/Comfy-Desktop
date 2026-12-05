@@ -29,6 +29,8 @@ import BuildMenu, { type BuildMenuAnchor } from '../../panel/home/BuildMenu.vue'
 import BuildMetaLine from '../../panel/home/BuildMetaLine.vue'
 import BuildProgressBar from '../../panel/home/BuildProgressBar.vue'
 import TruncatedText from '../../components/TruncatedText.vue'
+import WorkspaceAvatar from '../../components/WorkspaceAvatar.vue'
+import RunOnCloudButton from './RunOnCloudButton.vue'
 import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 import { isBuildInstall } from '../../devplatform/buildState'
 import { joinDistinctFacts } from '../../lib/formatting'
@@ -43,17 +45,21 @@ interface Props {
   showFreeRunsPill?: boolean
   autoStart?: boolean
   loggedOut?: boolean
+  workspaceBadge?: { name: string; tier: string | null }
+  runOnCloud?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
   lifecycleStatus: undefined,
-  showMenu: true
+  showMenu: true,
+  workspaceBadge: undefined
 })
 
 const emit = defineEmits<{
   pick: [installation: Installation]
   'open-details': [installation: Installation]
   'why-cloud': []
+  'run-on-cloud': [installation: Installation]
 }>()
 
 const { t, locale } = useI18n()
@@ -228,9 +234,10 @@ const trailingFact = computed(() =>
     : shownVersion.value || ''
 )
 
-const leadingFact = computed(() =>
-  isFromBuild.value ? inst.value.version || '' : sourceLabel.value
-)
+const leadingFact = computed(() => {
+  if (props.workspaceBadge) return props.workspaceBadge.name
+  return isFromBuild.value ? inst.value.version || '' : sourceLabel.value
+})
 
 const showsUpdateNote = computed(
   () =>
@@ -365,21 +372,28 @@ function openContextMenu(event: MouseEvent): void {
     >
       <Server :size="22" class="text-muted-foreground" aria-hidden="true" />
     </span>
-    <BuildDeviceArt
-      v-else
-      class="chooser-tile-icon pointer-events-none relative shrink-0"
-      :kind="buildDeviceKind(inst, localDeviceKind)"
-      :glow="toneStyle.glow"
-    />
+    <span v-else class="pointer-events-none relative shrink-0">
+      <BuildDeviceArt
+        class="chooser-tile-icon pointer-events-none relative shrink-0"
+        :kind="buildDeviceKind(inst, localDeviceKind)"
+        :glow="toneStyle.glow"
+      />
+      <WorkspaceAvatar
+        v-if="props.workspaceBadge"
+        class="absolute -right-1 -bottom-1 ring-2 ring-card"
+        :workspace-name="props.workspaceBadge.name"
+        :subscription-tier="props.workspaceBadge.tier"
+        size="sm"
+      />
+    </span>
 
     <div
       class="chooser-tile-body pointer-events-none relative flex min-w-0 flex-1 flex-col"
       :class="
-        canOpenMenu && [
-          'group-hover/tile:pr-10',
-          'group-focus-within/tile:pr-10',
-          menuOpen && 'pr-10'
-        ]
+        canOpenMenu &&
+        (props.runOnCloud
+          ? ['group-hover/tile:pr-24', 'group-focus-within/tile:pr-24', menuOpen && 'pr-24']
+          : ['group-hover/tile:pr-10', 'group-focus-within/tile:pr-10', menuOpen && 'pr-10'])
       "
     >
       <div class="flex h-4 min-w-0 items-center gap-1.5 text-xs/4 text-muted-foreground">
@@ -460,6 +474,13 @@ function openContextMenu(event: MouseEvent): void {
       />
     </div>
 
+    <div
+      v-if="props.runOnCloud && canActivate"
+      class="absolute top-1/2 right-[50px] -translate-y-1/2 opacity-0 transition-opacity duration-150 group-hover/tile:opacity-100 group-focus-within/tile:opacity-100 motion-reduce:transition-none"
+      :class="menuOpen && 'opacity-100'"
+    >
+      <RunOnCloudButton expands @run="emit('run-on-cloud', inst)" />
+    </div>
     <Button
       v-if="canOpenMenu"
       type="button"

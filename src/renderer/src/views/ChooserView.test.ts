@@ -9,11 +9,13 @@ import ChooserView from './ChooserView.vue'
 import BaseSelect from '../components/ui/BaseSelect.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import WhyTryCloudModal from '../components/WhyTryCloudModal.vue'
+import BuildDeviceArt from '../panel/home/BuildDeviceArt.vue'
 import DeployToCloudDialog from '../components/deployToCloud/DeployToCloudDialog.vue'
 import { closeDeployToCloud } from '../composables/useDeployToCloud'
 import { useSessionStore } from '../stores/sessionStore'
 import { useAuthStore } from '../stores/authStore'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
+import { useManagedBuildsStore } from '../stores/managedBuildsStore'
 import { PERSONAL_WORKSPACE_ID } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 import { provideBuildMenuHost, type BuildMenuHost } from '../panel/home/useBuildMenu'
@@ -1020,7 +1022,7 @@ describe('ChooserView', () => {
     const tile = wrapper.findAll('.chooser-tile').find((t) => t.text().includes('BuiltThing'))!
     const meta = tile.find('.chooser-tile-meta-line').text()
     expect(meta).toContain('v0.28.2')
-    expect(meta).toContain('Build v7')
+    expect(meta).toContain('Version 7')
     expect(meta).not.toContain('Standalone')
   })
 
@@ -1729,5 +1731,542 @@ describe('ChooserView - why-Cloud explainer', () => {
     await flushPromises()
 
     expect(await offersWhyCloud(wrapper)).toBe(false)
+  })
+})
+
+describe('ChooserView managed builds', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    mockModal.alert.mockClear()
+  })
+
+  function installManagedApi(
+    enabled: boolean,
+    cloudBuilds: unknown[] = [],
+    role = 'owner'
+  ): MockApi {
+    const api = installMockApiSignedIn(
+      [
+        makeInstall({
+          id: 'product-shots',
+          name: 'Product shots',
+          sourceId: 'comfybuilder',
+          distributionId: 'b-installed',
+          workspaceId: 'w1',
+          status: 'installed',
+          installPath: '/installs/product-shots'
+        })
+      ],
+      [
+        makeBuild({ id: 'b-installed', name: 'Product shots', installedVersion: 3 }),
+        makeBuild({ id: 'b-available', name: 'Video upscale' }),
+        makeBuild({ id: 'b-deployed', name: 'Hunyuan video' })
+      ],
+      { id: 'w1', name: 'Silverside' }
+    )
+    api.comfybuilder.getAuthStatus.mockResolvedValue({
+      signedIn: true,
+      workspaceType: 'team',
+      workspaceId: 'w1',
+      role
+    })
+    Object.assign(api, { getManagedBuildsEnabled: vi.fn().mockResolvedValue(enabled) })
+    Object.assign(api.comfybuilder, {
+      listCloudBuilds: vi.fn().mockResolvedValue(cloudBuilds),
+      runCloudBuildAction: vi.fn().mockResolvedValue({ ok: true }),
+      openOnPlatform: vi.fn().mockResolvedValue(undefined),
+      openCloudBuild: vi.fn().mockResolvedValue(undefined),
+      cloudBuildLink: vi.fn().mockResolvedValue(null),
+      hasWorkspaceBuilds: vi.fn().mockResolvedValue(true)
+    })
+    return api
+  }
+
+  const hunyuanOnCloud = {
+    deploymentId: 'd1',
+    buildId: 'b-deployed',
+    name: 'Hunyuan video',
+    version: 2,
+    status: 'running',
+    updatedAt: '2026-12-01T00:00:00Z'
+  }
+
+  it('keeps today’s Builds page while the flag is off', async () => {
+    const api = installManagedApi(false, [hunyuanOnCloud])
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="managed-builds-sections"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="managed-build-available-b-available"]').exists()).toBe(false)
+    expect(api.comfybuilder.listCloudBuilds).not.toHaveBeenCalled()
+  })
+
+  it('shows Cloud builds and not-installed builds of the workspace when the flag is on', async () => {
+    installManagedApi(true, [hunyuanOnCloud])
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="managed-builds-sections"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="managed-build-cloud-d1"]').text()).toContain('Running')
+    expect(wrapper.find('[data-testid="managed-build-available-b-available"]').text()).toContain(
+      'Not installed'
+    )
+    expect(wrapper.find('[data-testid="managed-build-available-b-deployed"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="managed-build-available-b-installed"]').exists()).toBe(false)
+  })
+
+  it('runs a not-installed build on Cloud through its Platform build page', async () => {
+    const api = installManagedApi(true)
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    await wrapper
+      .get('[data-testid="managed-build-available-b-available"]')
+      .get('[data-testid="managed-build-run-on-cloud"]')
+      .trigger('click')
+    await flushPromises()
+
+    expect(api.comfybuilder.openOnPlatform).toHaveBeenCalledWith({
+      kind: 'build',
+      buildId: 'b-available'
+    })
+  })
+
+  it('shows Starting at once while a stopped Cloud build starts', async () => {
+    const api = installManagedApi(true, [{ ...hunyuanOnCloud, status: 'stopped' }])
+    api.comfybuilder.runCloudBuildAction.mockReturnValue(new Promise(() => {}))
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    await wrapper
+      .get('[data-testid="managed-build-cloud-d1"] [data-testid="managed-build-cloud-start"]')
+      .trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="managed-build-cloud-status"]').text()).toBe('Starting')
+    expect(wrapper.find('[data-testid="managed-build-cloud-changing"]').exists()).toBe(true)
+  })
+
+  it('lists builds that install here before builds not available on this computer', async () => {
+    const api = installManagedApi(true)
+    api.comfybuilder.listBuilds.mockResolvedValue([
+      makeBuild({
+        id: 'b-elsewhere',
+        name: 'Newer elsewhere',
+        state: 'platform-mismatch',
+        targetOs: ['mac'],
+        updatedAt: '2026-12-05T00:00:00Z'
+      }),
+      makeBuild({ id: 'b-here', name: 'Older here', updatedAt: '2026-12-01T00:00:00Z' })
+    ])
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    expect(
+      wrapper
+        .findAll('[data-testid^="managed-build-available-"]')
+        .map((tile) => tile.attributes('data-testid'))
+    ).toEqual(['managed-build-available-b-here', 'managed-build-available-b-elsewhere'])
+  })
+
+  it('lists running Cloud builds first, then stopped ones with the latest stop first', async () => {
+    const deployment = (id: string, status: string, day: number) => ({
+      ...hunyuanOnCloud,
+      deploymentId: id,
+      buildId: `cloud-only-${id}`,
+      status,
+      updatedAt: `2026-12-0${day}T00:00:00Z`
+    })
+    installManagedApi(true, [
+      deployment('dstopped-old', 'stopped', 2),
+      deployment('djust-stopped', 'stopped', 9),
+      deployment('drunning-old', 'running', 1),
+      deployment('drunning-new', 'running', 5)
+    ])
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    expect(
+      wrapper
+        .findAll('[data-testid^="managed-build-cloud-d"]')
+        .map((card) => card.attributes('data-testid'))
+    ).toEqual([
+      'managed-build-cloud-drunning-new',
+      'managed-build-cloud-drunning-old',
+      'managed-build-cloud-djust-stopped',
+      'managed-build-cloud-dstopped-old'
+    ])
+  })
+
+  it('shows the 4 most recent Cloud builds, then Show all', async () => {
+    const cloudBuilds = Array.from({ length: 6 }, (_, index) => ({
+      ...hunyuanOnCloud,
+      deploymentId: `d${index}`,
+      buildId: `cloud-only-${index}`,
+      updatedAt: `2026-12-0${6 - index}T00:00:00Z`
+    }))
+    installManagedApi(true, cloudBuilds)
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    const cloudCards = () =>
+      wrapper
+        .findAll('[data-testid^="managed-build-cloud-d"]')
+        .map((card) => card.attributes('data-testid'))
+    expect(cloudCards()).toEqual([
+      'managed-build-cloud-d0',
+      'managed-build-cloud-d1',
+      'managed-build-cloud-d2',
+      'managed-build-cloud-d3'
+    ])
+    const showAll = wrapper.get('[data-testid="managed-builds-show-all"]')
+    expect(showAll.text()).toBe('Show all 6')
+
+    await showAll.trigger('click')
+    await flushPromises()
+
+    expect(cloudCards()).toHaveLength(6)
+    expect(wrapper.find('[data-testid="managed-builds-show-all"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="managed-builds-show-less"]').trigger('click')
+    await flushPromises()
+
+    expect(cloudCards()).toHaveLength(4)
+    expect(wrapper.find('[data-testid="managed-builds-show-less"]').exists()).toBe(false)
+  })
+
+  it('starts a stopped Cloud build from its Start button and opens it once it is running', async () => {
+    vi.useFakeTimers()
+    try {
+      const api = installManagedApi(true, [{ ...hunyuanOnCloud, status: 'stopped' }])
+      const wrapper = mountChooser()
+      await flushPromises()
+
+      api.comfybuilder.listCloudBuilds.mockResolvedValue([
+        { ...hunyuanOnCloud, status: 'starting' }
+      ])
+      await wrapper
+        .get('[data-testid="managed-build-cloud-d1"] [data-testid="managed-build-cloud-start"]')
+        .trigger('click')
+      await flushPromises()
+
+      expect(api.comfybuilder.runCloudBuildAction).toHaveBeenCalledWith('d1', 'start')
+      expect(wrapper.get('[data-testid="managed-build-cloud-status"]').text()).toBe('Starting')
+      await vi.advanceTimersByTimeAsync(3000)
+      await flushPromises()
+      expect(api.comfybuilder.openCloudBuild).not.toHaveBeenCalled()
+
+      api.comfybuilder.listCloudBuilds.mockResolvedValue([hunyuanOnCloud])
+      await vi.advanceTimersByTimeAsync(3000)
+      await flushPromises()
+
+      expect(api.comfybuilder.openCloudBuild).toHaveBeenCalledWith('d1', 'Hunyuan video')
+      expect(mockModal.alert).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('says it did not start, and opens nothing, when a started Cloud build never runs', async () => {
+    vi.useFakeTimers()
+    try {
+      const api = installManagedApi(true, [{ ...hunyuanOnCloud, status: 'stopped' }])
+      const wrapper = mountChooser()
+      await flushPromises()
+
+      api.comfybuilder.listCloudBuilds.mockResolvedValue([
+        { ...hunyuanOnCloud, status: 'starting' }
+      ])
+      await wrapper
+        .get('[data-testid="managed-build-cloud-d1"] [data-testid="managed-build-cloud-start"]')
+        .trigger('click')
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(5 * 60 * 1000)
+      await flushPromises()
+
+      expect(api.comfybuilder.openCloudBuild).not.toHaveBeenCalled()
+      expect(mockModal.alert).toHaveBeenCalledWith({
+        title: expect.stringContaining('Hunyuan video'),
+        message: "It didn't start. Try again, or check it on Platform."
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('hides Start and Run on Cloud for a workspace member, and keeps Install', async () => {
+    installManagedApi(true, [{ ...hunyuanOnCloud, status: 'stopped' }], 'member')
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="managed-build-cloud-start"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="managed-build-run-on-cloud"]').exists()).toBe(false)
+    expect(
+      wrapper
+        .get('[data-testid="managed-build-available-b-available"]')
+        .find('[data-testid="managed-build-install"]')
+        .exists()
+    ).toBe(true)
+  })
+
+  it('opens a stopped Cloud build for a member without starting it', async () => {
+    const api = installManagedApi(true, [{ ...hunyuanOnCloud, status: 'stopped' }], 'member')
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    await wrapper
+      .get('[data-testid="managed-build-cloud-d1"] [data-testid="managed-build-cloud-open"]')
+      .trigger('click')
+    await flushPromises()
+
+    expect(api.comfybuilder.runCloudBuildAction).not.toHaveBeenCalled()
+    expect(api.comfybuilder.openCloudBuild).toHaveBeenCalledWith('d1', 'Hunyuan video')
+  })
+
+  it('sends the deployment name for the Cloud window title', async () => {
+    const api = installManagedApi(true, [{ ...hunyuanOnCloud, deploymentName: 'hunyuan-prod' }])
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    await wrapper
+      .get('[data-testid="managed-build-cloud-d1"] [data-testid="managed-build-cloud-open"]')
+      .trigger('click')
+    await flushPromises()
+
+    expect(api.comfybuilder.openCloudBuild).toHaveBeenCalledWith('d1', 'hunyuan-prod')
+  })
+
+  it('puts a not-deployed Cloud-only build in Cloud with the Cloud art, and an uninstalled build in Local', async () => {
+    const api = installManagedApi(true, [hunyuanOnCloud])
+    api.comfybuilder.listBuilds.mockResolvedValue([
+      makeBuild({ id: 'b-installed', name: 'Product shots', installedVersion: 3 }),
+      makeBuild({ id: 'b-available', name: 'Video upscale', targetOs: ['linux', 'windows'] }),
+      makeBuild({ id: 'b-deployed', name: 'Hunyuan video' }),
+      makeBuild({
+        id: 'b-cloud-only',
+        name: 'Flux pro',
+        state: 'platform-mismatch',
+        runsOnCloud: true
+      })
+    ])
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    const local = wrapper.get('[data-testid="managed-builds-section-local"]')
+    const cloud = wrapper.get('[data-testid="managed-builds-section-cloud"]')
+    expect(local.find('[data-testid="managed-build-available-b-available"]').exists()).toBe(true)
+    expect(cloud.find('[data-testid="managed-build-available-b-cloud-only"]').exists()).toBe(true)
+    const artOf = (id: string) =>
+      wrapper
+        .get(`[data-testid="managed-build-available-${id}"]`)
+        .findComponent(BuildDeviceArt)
+        .props('kind')
+    expect(artOf('b-cloud-only')).toBe('cloud')
+    expect(artOf('b-available')).not.toBe('cloud')
+  })
+
+  it('leaves out a build with no built artifact for any computer or for Cloud', async () => {
+    const api = installManagedApi(true)
+    api.comfybuilder.listBuilds.mockResolvedValue([
+      makeBuild({ id: 'b-available', name: 'Video upscale' }),
+      makeBuild({ id: 'b-never-built', name: 'Bad pin', state: 'platform-mismatch' }),
+      makeBuild({
+        id: 'b-mac-only',
+        name: 'Mac only',
+        state: 'platform-mismatch',
+        targetOs: ['mac']
+      })
+    ])
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="managed-build-available-b-never-built"]').exists()).toBe(
+      false
+    )
+    expect(wrapper.find('[data-testid="managed-build-available-b-mac-only"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="managed-build-available-b-available"]').exists()).toBe(true)
+  })
+
+  it('shows Deploying with the amber dot while a new deployment is being set up', async () => {
+    installManagedApi(true, [{ ...hunyuanOnCloud, status: 'deploying' }])
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="managed-build-cloud-status"]').text()).toBe('Deploying')
+    expect(wrapper.find('[data-testid="managed-build-cloud-changing"]').exists()).toBe(true)
+  })
+
+  it('checks Cloud again when Desktop comes back into focus', async () => {
+    const api = installManagedApi(true)
+    mountChooser()
+    await flushPromises()
+    const fetchesBefore = api.comfybuilder.listCloudBuilds.mock.calls.length
+
+    api.comfybuilder.listCloudBuilds.mockResolvedValue([{ ...hunyuanOnCloud, status: 'deploying' }])
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+
+    expect(api.comfybuilder.listCloudBuilds).toHaveBeenCalledTimes(fetchesBefore + 1)
+  })
+
+  it('looks for the new deployment after sending a build to Platform to run on Cloud', async () => {
+    vi.useFakeTimers()
+    try {
+      const api = installManagedApi(true)
+      const wrapper = mountChooser()
+      await flushPromises()
+
+      await wrapper
+        .get('[data-testid="managed-build-available-b-available"]')
+        .get('[data-testid="managed-build-run-on-cloud"]')
+        .trigger('click')
+      await flushPromises()
+      const fetchesBefore = api.comfybuilder.listCloudBuilds.mock.calls.length
+
+      api.comfybuilder.listCloudBuilds.mockResolvedValue([
+        { ...hunyuanOnCloud, buildId: 'b-available', status: 'deploying' }
+      ])
+      await vi.advanceTimersByTimeAsync(10_000)
+      await flushPromises()
+
+      expect(api.comfybuilder.listCloudBuilds).toHaveBeenCalledTimes(fetchesBefore + 1)
+      expect(wrapper.get('[data-testid="managed-build-cloud-status"]').text()).toBe('Deploying')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('names the deployment on every Cloud card under the build name', async () => {
+    installManagedApi(true, [{ ...hunyuanOnCloud, deploymentName: 'hunyuan-prod' }])
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    const card = wrapper.get('[data-testid="managed-build-cloud-d1"]')
+    expect(card.get('.chooser-tile-name').text()).toBe('Hunyuan video')
+    expect(card.get('.chooser-tile-meta-line').text()).toContain('hunyuan-prod')
+  })
+
+  it('keeps one Builds grid while loading a workspace it has not seen yet', async () => {
+    const api = installManagedApi(true)
+    api.comfybuilder.listCloudBuilds.mockReturnValue(new Promise(() => {}))
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="managed-builds-section-builds"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="managed-builds-section-cloud"]').exists()).toBe(false)
+  })
+
+  it('splits Local and Cloud while loading a workspace it knows has several Cloud builds', async () => {
+    const cloudBuilds = Array.from({ length: 3 }, (_, index) => ({
+      ...hunyuanOnCloud,
+      deploymentId: `d${index}`,
+      buildId: `cloud-only-${index}`
+    }))
+    const api = installManagedApi(true, cloudBuilds)
+    const pinia = createPinia()
+    const mountWithSharedStores = () => {
+      const wrapper = mount(ChooserView, { attachTo: document.body, global: { plugins: [pinia] } })
+      mountedRoots.add(wrapper)
+      return wrapper
+    }
+    const first = mountWithSharedStores()
+    await flushPromises()
+    expect(first.find('[data-testid="managed-builds-section-cloud"]').exists()).toBe(true)
+    first.unmount()
+
+    useManagedBuildsStore(pinia).clearCloudBuilds()
+    api.comfybuilder.listCloudBuilds.mockReturnValue(new Promise(() => {}))
+    const wrapper = mountWithSharedStores()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="managed-builds-section-local"]').exists()).toBe(true)
+    expect(
+      wrapper
+        .find('[data-testid="managed-builds-section-cloud"] [data-testid="managed-build-loading"]')
+        .exists()
+    ).toBe(true)
+  })
+
+  it.each(['stopping', 'starting'])('shows the amber dot on a %s Cloud build', async (status) => {
+    installManagedApi(true, [{ ...hunyuanOnCloud, status }])
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="managed-build-cloud-changing"]').exists()).toBe(true)
+  })
+
+  it('shows no amber dot on a running or stopped Cloud build', async () => {
+    installManagedApi(true, [
+      hunyuanOnCloud,
+      { ...hunyuanOnCloud, deploymentId: 'd2', buildId: 'b2', status: 'stopped' }
+    ])
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="managed-build-cloud-changing"]').exists()).toBe(false)
+  })
+
+  it('re-checks a stopping Cloud build until it shows Stopped, then stops checking', async () => {
+    vi.useFakeTimers()
+    try {
+      const api = installManagedApi(true, [{ ...hunyuanOnCloud, status: 'stopping' }])
+      const wrapper = mountChooser()
+      await flushPromises()
+      const status = () => wrapper.get('[data-testid="managed-build-cloud-status"]').text()
+      expect(status()).toBe('Stopping')
+      const fetchesBefore = api.comfybuilder.listCloudBuilds.mock.calls.length
+
+      api.comfybuilder.listCloudBuilds.mockResolvedValue([{ ...hunyuanOnCloud, status: 'stopped' }])
+      await vi.advanceTimersByTimeAsync(5000)
+      await flushPromises()
+
+      expect(status()).toBe('Stopped')
+      expect(api.comfybuilder.listCloudBuilds).toHaveBeenCalledTimes(fetchesBefore + 1)
+      await vi.advanceTimersByTimeAsync(20000)
+      expect(api.comfybuilder.listCloudBuilds).toHaveBeenCalledTimes(fetchesBefore + 1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('offers Start on hover only for a stopped Cloud build', async () => {
+    installManagedApi(true, [hunyuanOnCloud])
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="managed-build-cloud-start"]').exists()).toBe(false)
+  })
+
+  it('holds a loading card while the workspace builds are still arriving', async () => {
+    const api = installManagedApi(true)
+    let finishCloudBuilds!: (builds: unknown[]) => void
+    api.comfybuilder.listCloudBuilds.mockReturnValue(
+      new Promise((resolve) => {
+        finishCloudBuilds = resolve
+      })
+    )
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-testid="managed-build-loading"]')).toHaveLength(1)
+
+    finishCloudBuilds([])
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="managed-build-loading"]').exists()).toBe(false)
+  })
+
+  it('opens a running Cloud build in Cloud', async () => {
+    const api = installManagedApi(true, [hunyuanOnCloud])
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    await wrapper
+      .get('[data-testid="managed-build-cloud-d1"] [data-testid="managed-build-cloud-open"]')
+      .trigger('click')
+    await flushPromises()
+
+    expect(api.comfybuilder.runCloudBuildAction).not.toHaveBeenCalled()
+    expect(api.comfybuilder.openCloudBuild).toHaveBeenCalledWith('d1', 'Hunyuan video')
   })
 })

@@ -167,14 +167,20 @@ export class ComfyBuilderClient {
 
   async getVersion(
     versionId: string
-  ): Promise<{ version: number | undefined; artifacts: Artifact[] }> {
+  ): Promise<{ version: number | undefined; artifacts: Artifact[]; hasCloudImage: boolean }> {
     const token = await this.accessToken()
     const id = encodeURIComponent(versionId)
     const body = await this.get<ReleaseDetailResponse>(`/v1/releases/${id}`, token)
-    const artifacts = (body.artifacts ?? [])
-      .filter((artifact) => !artifact.imageRef && !artifact.imageDigest)
+    const all = body.artifacts ?? []
+    const isCloudImage = (artifact: ReleaseArtifact): boolean =>
+      Boolean(artifact.imageRef || artifact.imageDigest)
+    const artifacts = all
+      .filter((artifact) => !isCloudImage(artifact))
       .map((artifact) => ({ ...artifact, accelVariant: artifact.accelVariant ?? '' }))
-    return { version: body.version, artifacts }
+    const hasCloudImage = all.some(
+      (artifact) => isCloudImage(artifact) && artifact.status === 'ready'
+    )
+    return { version: body.version, artifacts, hasCloudImage }
   }
 
   async fetchModelManifest(versionId: string): Promise<ModelManifest> {

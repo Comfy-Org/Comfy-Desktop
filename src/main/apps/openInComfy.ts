@@ -7,6 +7,8 @@ import type {
 import type { CatalogWorkflowLaunch } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { isInstallationInWorkspace } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { syncCloudWindowWorkspace } from '../lib/cloudWorkspace'
+import { navigatorFor } from '../host/buildNavigator'
+import { isTrustedCloudUrl } from '../lib/trustedCloudUrl'
 import { setActivePanel } from '../host/panelView'
 import {
   getEntryByInstallationId,
@@ -301,7 +303,7 @@ async function markPageStale(entry: ComfyWindowEntry): Promise<void> {
   )
 }
 
-async function showWindow(installationId: string): Promise<boolean> {
+async function showWindow(installationId: string, openAt?: string): Promise<boolean> {
   const session = _runningSessions.get(installationId)
   if (!session) return false
   const open = liveEntry(installationId)
@@ -311,7 +313,7 @@ async function showWindow(installationId: string): Promise<boolean> {
   if (open?.comfyUrl) await markPageStale(open)
   _onLaunch({
     port: session.port,
-    url: session.url,
+    url: openAt ?? session.url,
     process: session.proc,
     installation,
     mode: 'window'
@@ -320,8 +322,11 @@ async function showWindow(installationId: string): Promise<boolean> {
   return true
 }
 
-async function windowFor(installationId: string): Promise<ComfyWindowEntry | null> {
-  if (!(await showWindow(installationId))) return null
+async function windowFor(
+  installationId: string,
+  openAt?: string
+): Promise<ComfyWindowEntry | null> {
+  if (!(await showWindow(installationId, openAt))) return null
   const giveUpAt = Date.now() + WINDOW_TIMEOUT_MS
   for (;;) {
     const entry = liveEntry(installationId)
@@ -475,6 +480,61 @@ export async function openCatalogInComfy(
     return await openScriptIn(target, catalogScript(request), { scope, where: request.where })
   } catch {
     return { opened: false, error: i18n.t('workflowLaunch.openFailed') }
+  }
+}
+
+function deploymentPageUrl(comfyUrl: string, workspaceId: string, deploymentId: string): string {
+  const url = new URL(comfyUrl)
+  url.searchParams.set('workspace', workspaceId)
+  url.searchParams.set('deployment', deploymentId)
+  return url.href
+}
+
+async function cloudInstallation(): Promise<InstallationRecord | undefined> {
+  return (await installations.list()).find(isUsableCloud)
+}
+
+async function launchCloudAt(
+  inst: InstallationRecord,
+  workspaceId: string,
+  deploymentId: string
+): Promise<boolean> {
+  if (_hasActiveLaunch(inst.id)) await otherLaunchSettled(inst.id)
+  if (_runningSessions.has(inst.id)) return false
+  await launchQuietly(inst, { pickerWorkspaceId: workspaceId, cloudDeploymentId: deploymentId })
+  return _runningSessions.has(inst.id)
+}
+
+function showTitleIn(entry: ComfyWindowEntry, title: string): void {
+  entry.titleBarText = title
+  const titleBar = entry.titleBarView.webContents
+  if (!titleBar.isDestroyed()) titleBar.send('comfy-titlebar:title-changed', title)
+}
+
+export async function openCloudDeployment(
+  workspaceId: string,
+  deploymentId: string,
+  deploymentTitle: string | null = null
+): Promise<boolean> {
+  try {
+    const inst = await cloudInstallation()
+    if (!inst) return false
+    const launchedAtDeployment = await launchCloudAt(inst, workspaceId, deploymentId)
+    const session = _runningSessions.get(inst.id)
+    const launchUrl = session?.url
+    if (!launchUrl || !isTrustedCloudUrl(launchUrl)) return false
+    const deploymentUrl = deploymentPageUrl(launchUrl, workspaceId, deploymentId)
+    const windowWasOpen = liveEntry(inst.id) !== null
+    const entry = await windowFor(inst.id, deploymentUrl)
+    if (!entry) return false
+    const openedAtDeployment = launchedAtDeployment || !windowWasOpen
+    if (openedAtDeployment) entry.comfyUrl = launchUrl
+    if (deploymentTitle) showTitleIn(entry, deploymentTitle)
+    bringForward(entry)
+    if (!openedAtDeployment) await navigatorFor(entry).open(deploymentUrl)
+    return true
+  } catch {
+    return false
   }
 }
 

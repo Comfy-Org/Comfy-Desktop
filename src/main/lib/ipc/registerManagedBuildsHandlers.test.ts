@@ -1,0 +1,209 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+type Handler = (event: unknown, ...args: unknown[]) => Promise<unknown> | unknown
+
+const mocks = vi.hoisted(() => ({
+  handlers: new Map<string, Handler>(),
+  isPanel: true,
+  enabled: true,
+  signedIn: true,
+  role: 'owner' as string | undefined,
+  openExternalUrl: vi.fn(async (_url: string) => {}),
+  openCloudDeployment: vi.fn(async (_workspaceId: string, _deploymentId: string) => false),
+  startDeployment: vi.fn(async (_id: string) => {}),
+  stopDeployment: vi.fn(async (_id: string) => {}),
+  deleteDeployment: vi.fn(async (_id: string) => {}),
+  listBuilds: vi.fn(async () => [{ id: 'b1', name: 'Build' }]),
+  listCloudBuilds: vi.fn(async (): Promise<unknown[]> => [{ deploymentId: 'd1' }])
+}))
+
+vi.mock('electron', () => ({
+  ipcMain: {
+    handle: (channel: string, handler: Handler) => mocks.handlers.set(channel, handler)
+  }
+}))
+vi.mock('../../host/registry', () => ({ isPanelSender: () => mocks.isPanel }))
+vi.mock('../openExternal', () => ({ openExternalUrl: mocks.openExternalUrl }))
+vi.mock('../../apps/openInComfy', () => ({ openCloudDeployment: mocks.openCloudDeployment }))
+vi.mock('../managedBuildsFlag', () => ({ isManagedBuildsEnabled: () => mocks.enabled }))
+vi.mock('../../devplatform/config', () => ({
+  CLOUD_WEB_BASE_URL: 'https://cloud.comfy.org',
+  PLATFORM_WEB_BASE_URL: 'https://platform.comfy.org'
+}))
+vi.mock('../../devplatform/session', () => ({
+  getBuilderClient: () => ({ listBuilds: mocks.listBuilds }),
+  getDeployClient: () => ({
+    startDeployment: mocks.startDeployment,
+    stopDeployment: mocks.stopDeployment,
+    deleteDeployment: mocks.deleteDeployment
+  }),
+  getCloudSession: () => ({
+    isSignedIn: () => mocks.signedIn,
+    status: () => ({ workspaceId: 'ws-1', role: mocks.role })
+  })
+}))
+vi.mock('../../devplatform/cloudBuilds', () => ({ listCloudBuilds: mocks.listCloudBuilds }))
+
+import {
+  MANAGED_BUILDS_CHANNELS,
+  cloudBuildUrl,
+  platformPageUrl,
+  registerManagedBuildsHandlers
+} from './registerManagedBuildsHandlers'
+
+const MAIN_FRAME = {}
+const EVENT = { sender: { mainFrame: MAIN_FRAME }, senderFrame: MAIN_FRAME }
+
+function call(channel: string, ...args: unknown[]): Promise<unknown> {
+  const handler = mocks.handlers.get(channel)
+  if (!handler) throw new Error(`No handler for ${channel}`)
+  return Promise.resolve(handler(EVENT, ...args))
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  mocks.handlers.clear()
+  mocks.isPanel = true
+  mocks.enabled = true
+  mocks.signedIn = true
+  mocks.role = 'owner'
+  registerManagedBuildsHandlers()
+})
+
+describe('managed builds URLs', () => {
+  it('opens a deployment in the Cloud editor of its workspace', () => {
+    expect(cloudBuildUrl('ws 1', 'd1')).toBe(
+      'https://cloud.comfy.org/?workspace=ws+1&deployment=d1'
+    )
+  })
+
+  it('links builds and deployments to their Platform pages', () => {
+    expect(platformPageUrl('ws-1', { kind: 'build', buildId: 'b/1' })).toBe(
+      'https://platform.comfy.org/profile/builds/b%2F1?workspace=ws-1'
+    )
+    expect(platformPageUrl('ws-1', { kind: 'deployment', deploymentId: 'd1' })).toBe(
+      'https://platform.comfy.org/profile/deployments/d1?workspace=ws-1'
+    )
+  })
+})
+
+describe('registerManagedBuildsHandlers', () => {
+  it('lists Cloud builds only when the flag is on and the user is signed in', async () => {
+    await expect(call(MANAGED_BUILDS_CHANNELS.listCloudBuilds)).resolves.toEqual([
+      { deploymentId: 'd1' }
+    ])
+    mocks.enabled = false
+    await expect(call(MANAGED_BUILDS_CHANNELS.listCloudBuilds)).resolves.toEqual([])
+    mocks.enabled = true
+    mocks.signedIn = false
+    await expect(call(MANAGED_BUILDS_CHANNELS.listCloudBuilds)).resolves.toEqual([])
+    expect(mocks.listCloudBuilds).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['start', 'startDeployment'],
+    ['stop', 'stopDeployment'],
+    ['delete', 'deleteDeployment']
+  ] as const)('runs %s on the deployment', async (action, method) => {
+    await expect(call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', action)).resolves.toEqual({
+      ok: true
+    })
+    expect(mocks[method]).toHaveBeenCalledWith('d1')
+  })
+
+  it.each(['member', undefined])(
+    'refuses to start a deployment for a %s, but still stops one',
+    async (role) => {
+      mocks.role = role
+      await expect(
+        call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', 'start')
+      ).resolves.toMatchObject({ ok: false })
+      expect(mocks.startDeployment).not.toHaveBeenCalled()
+      await expect(
+        call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', 'stop')
+      ).resolves.toEqual({ ok: true })
+    }
+  )
+
+  it('starts a deployment for an admin', async () => {
+    mocks.role = 'admin'
+    await expect(call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', 'start')).resolves.toEqual(
+      { ok: true }
+    )
+  })
+
+  it('refuses unknown actions, other senders and a disabled flag', async () => {
+    await expect(
+      call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', 'restart')
+    ).resolves.toMatchObject({ ok: false })
+    mocks.isPanel = false
+    await expect(
+      call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', 'stop')
+    ).resolves.toMatchObject({ ok: false })
+    mocks.isPanel = true
+    mocks.enabled = false
+    await expect(
+      call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', 'stop')
+    ).resolves.toMatchObject({ ok: false })
+    expect(mocks.stopDeployment).not.toHaveBeenCalled()
+  })
+
+  it('returns the API error message when an action fails', async () => {
+    mocks.stopDeployment.mockRejectedValueOnce(new Error('Deployment is busy'))
+    await expect(call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', 'stop')).resolves.toEqual({
+      ok: false,
+      message: 'Deployment is busy'
+    })
+  })
+
+  it('opens Platform and Cloud links with a campaign, and copies a plain link', async () => {
+    await call(MANAGED_BUILDS_CHANNELS.openOnPlatform, { kind: 'build', buildId: 'b1' })
+    await call(MANAGED_BUILDS_CHANNELS.openCloudBuild, 'd1')
+
+    const [platformUrl, cloudUrl] = mocks.openExternalUrl.mock.calls.map(([url]) => new URL(url))
+    expect(platformUrl!.pathname).toBe('/profile/builds/b1')
+    expect(platformUrl!.searchParams.get('utm_campaign')).toBe('desktop_managed_builds')
+    expect(cloudUrl!.searchParams.get('deployment')).toBe('d1')
+    await expect(call(MANAGED_BUILDS_CHANNELS.cloudBuildLink, 'd1')).resolves.toBe(
+      'https://cloud.comfy.org/?workspace=ws-1&deployment=d1'
+    )
+  })
+
+  it('opens a Cloud build in the Cloud window when it can, not the browser', async () => {
+    mocks.openCloudDeployment.mockResolvedValueOnce(true)
+
+    await call(MANAGED_BUILDS_CHANNELS.openCloudBuild, 'd1', 'hunyuan-prod')
+
+    expect(mocks.openCloudDeployment).toHaveBeenCalledWith('ws-1', 'd1', 'hunyuan-prod')
+    expect(mocks.openExternalUrl).not.toHaveBeenCalled()
+  })
+
+  it('answers only the top-frame panel and only while the flag is on', async () => {
+    mocks.isPanel = false
+    await expect(call(MANAGED_BUILDS_CHANNELS.listCloudBuilds)).resolves.toEqual([])
+    await expect(call(MANAGED_BUILDS_CHANNELS.cloudBuildLink, 'd1')).resolves.toBeNull()
+    mocks.isPanel = true
+    mocks.enabled = false
+    await call(MANAGED_BUILDS_CHANNELS.openOnPlatform, { kind: 'build', buildId: 'b1' })
+    await call(MANAGED_BUILDS_CHANNELS.openCloudBuild, 'd1')
+    await expect(call(MANAGED_BUILDS_CHANNELS.cloudBuildLink, 'd1')).resolves.toBeNull()
+    expect(mocks.listCloudBuilds).not.toHaveBeenCalled()
+    expect(mocks.openExternalUrl).not.toHaveBeenCalled()
+  })
+
+  it('tells whether the workspace has any builds, quietly false on failure', async () => {
+    await expect(call(MANAGED_BUILDS_CHANNELS.hasWorkspaceBuilds)).resolves.toBe(true)
+    mocks.listBuilds.mockResolvedValueOnce([])
+    await expect(call(MANAGED_BUILDS_CHANNELS.hasWorkspaceBuilds)).resolves.toBe(false)
+    mocks.listBuilds.mockRejectedValueOnce(new Error('offline'))
+    await expect(call(MANAGED_BUILDS_CHANNELS.hasWorkspaceBuilds)).resolves.toBe(false)
+    mocks.enabled = false
+    await expect(call(MANAGED_BUILDS_CHANNELS.hasWorkspaceBuilds)).resolves.toBe(false)
+  })
+
+  it('ignores a malformed Platform target', async () => {
+    await call(MANAGED_BUILDS_CHANNELS.openOnPlatform, { kind: 'build', buildId: '' })
+    await call(MANAGED_BUILDS_CHANNELS.openOnPlatform, { kind: 'other' })
+    expect(mocks.openExternalUrl).not.toHaveBeenCalled()
+  })
+})
