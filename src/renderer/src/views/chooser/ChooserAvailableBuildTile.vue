@@ -7,13 +7,17 @@ import BuildDeviceArt from '../../panel/home/BuildDeviceArt.vue'
 import TruncatedText from '../../components/TruncatedText.vue'
 import { useLocalDeviceKind } from '../../composables/useLocalDeviceKind'
 import { joinDistinctFacts } from '../../lib/formatting'
+import { isCloudOnlyBuild } from '../../lib/cloudOnlyBuild'
 import RunOnCloudButton from './RunOnCloudButton.vue'
 import type { DevPlatformBuild } from '../../types/ipc'
 
 const AVAILABLE_GLOW = '#6b6b6b'
 const BYTES_PER_GB = 1e9
 
-const { build } = defineProps<{ build: DevPlatformBuild }>()
+const { build, runsOnCloud = true } = defineProps<{
+  build: DevPlatformBuild
+  runsOnCloud?: boolean
+}>()
 const emit = defineEmits<{
   install: [build: DevPlatformBuild]
   'run-on-cloud': [build: DevPlatformBuild]
@@ -23,6 +27,16 @@ const { t } = useI18n()
 const localDeviceKind = useLocalDeviceKind()
 
 const installsHere = computed(() => build.state === 'installable')
+const actionsPadding = computed(() => {
+  if (installsHere.value && runsOnCloud) {
+    return 'group-hover/tile:pr-[220px] group-focus-within/tile:pr-[220px]'
+  }
+  if (installsHere.value || runsOnCloud) {
+    return 'group-hover/tile:pr-[128px] group-focus-within/tile:pr-[128px]'
+  }
+  return ''
+})
+const artKind = computed(() => (isCloudOnlyBuild(build) ? 'cloud' : localDeviceKind.value))
 
 const statusLabel = computed(() =>
   t(
@@ -52,17 +66,10 @@ const metaLine = computed(() =>
   >
     <BuildDeviceArt
       class="chooser-tile-icon pointer-events-none relative shrink-0 opacity-40"
-      :kind="localDeviceKind"
+      :kind="artKind"
       :glow="AVAILABLE_GLOW"
     />
-    <div
-      class="chooser-tile-body relative flex min-w-0 flex-1 flex-col"
-      :class="
-        installsHere
-          ? 'group-hover/tile:pr-[220px] group-focus-within/tile:pr-[220px]'
-          : 'group-hover/tile:pr-[128px] group-focus-within/tile:pr-[128px]'
-      "
-    >
+    <div class="chooser-tile-body relative flex min-w-0 flex-1 flex-col" :class="actionsPadding">
       <div class="flex h-4 min-w-0 items-center text-xs/4 text-muted-foreground">
         <span class="truncate">{{ statusLabel }}</span>
       </div>
@@ -94,7 +101,7 @@ const metaLine = computed(() =>
         <Download :size="14" aria-hidden="true" />
         {{ t('devPlatform.managedBuilds.install') }}
       </Button>
-      <RunOnCloudButton @run="emit('run-on-cloud', build)" />
+      <RunOnCloudButton v-if="runsOnCloud" @run="emit('run-on-cloud', build)" />
     </div>
   </div>
 </template>

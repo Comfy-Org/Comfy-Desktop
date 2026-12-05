@@ -1661,7 +1661,7 @@ export interface ElectronApi {
       action: CloudBuildAction
     ): Promise<CloudBuildActionResult>
     openOnPlatform(target: PlatformPageTarget): Promise<void>
-    openCloudBuild(deploymentId: string): Promise<void>
+    openCloudBuild(deploymentId: string, title?: string): Promise<void>
     cloudBuildLink(deploymentId: string): Promise<string | null>
     hasWorkspaceBuilds(): Promise<boolean>
   }

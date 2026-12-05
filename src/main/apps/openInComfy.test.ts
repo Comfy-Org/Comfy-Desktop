@@ -121,6 +121,8 @@ class FakeWindow {
   windowKey = 7
   activePanel = 'comfy'
   page: Record<string, unknown> | null = null
+  titleBarText = 'Comfy Cloud'
+  titleBarView = { webContents: { isDestroyed: () => false, send: vi.fn() } }
 
   constructor(comfyUrl: string) {
     this.comfyUrl = comfyUrl
@@ -982,6 +984,20 @@ describe('opening a Cloud deployment in the Comfy Cloud window', () => {
     )
     expect(mocks.navigatorOpen).not.toHaveBeenCalled()
     expect((mocks.windows.get(CLOUD.id) as FakeWindow).comfyUrl).toBe(CLOUD_URL)
+  })
+
+  it('shows the deployment name in the Comfy Cloud title bar', async () => {
+    mocks.records.push(CLOUD)
+    runCloud(CLOUD.id)
+    const cloudWindow = windowFor(CLOUD.id, CLOUD_URL)
+
+    expect(await openCloudDeployment('ws-1', 'd1', 'hunyuan-prod')).toBe(true)
+
+    expect(cloudWindow.titleBarText).toBe('hunyuan-prod')
+    expect(cloudWindow.titleBarView.webContents.send).toHaveBeenCalledWith(
+      'comfy-titlebar:title-changed',
+      'hunyuan-prod'
+    )
   })
 
   it('says no when there is no Comfy Cloud to open it in', async () => {

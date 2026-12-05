@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   isPanel: true,
   enabled: true,
   signedIn: true,
+  role: 'owner' as string | undefined,
   openExternalUrl: vi.fn(async (_url: string) => {}),
   openCloudDeployment: vi.fn(async (_workspaceId: string, _deploymentId: string) => false),
   startDeployment: vi.fn(async (_id: string) => {}),
@@ -38,7 +39,7 @@ vi.mock('../../devplatform/session', () => ({
   }),
   getCloudSession: () => ({
     isSignedIn: () => mocks.signedIn,
-    status: () => ({ workspaceId: 'ws-1' })
+    status: () => ({ workspaceId: 'ws-1', role: mocks.role })
   })
 }))
 vi.mock('../../devplatform/cloudBuilds', () => ({ listCloudBuilds: mocks.listCloudBuilds }))
@@ -65,6 +66,7 @@ beforeEach(() => {
   mocks.isPanel = true
   mocks.enabled = true
   mocks.signedIn = true
+  mocks.role = 'owner'
   registerManagedBuildsHandlers()
 })
 
@@ -109,6 +111,27 @@ describe('registerManagedBuildsHandlers', () => {
     expect(mocks[method]).toHaveBeenCalledWith('d1')
   })
 
+  it.each(['member', undefined])(
+    'refuses to start a deployment for a %s, but still stops one',
+    async (role) => {
+      mocks.role = role
+      await expect(
+        call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', 'start')
+      ).resolves.toMatchObject({ ok: false })
+      expect(mocks.startDeployment).not.toHaveBeenCalled()
+      await expect(
+        call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', 'stop')
+      ).resolves.toEqual({ ok: true })
+    }
+  )
+
+  it('starts a deployment for an admin', async () => {
+    mocks.role = 'admin'
+    await expect(call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', 'start')).resolves.toEqual(
+      { ok: true }
+    )
+  })
+
   it('refuses unknown actions, other senders and a disabled flag', async () => {
     await expect(
       call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', 'restart')
@@ -149,9 +172,9 @@ describe('registerManagedBuildsHandlers', () => {
   it('opens a Cloud build in the Cloud window when it can, not the browser', async () => {
     mocks.openCloudDeployment.mockResolvedValueOnce(true)
 
-    await call(MANAGED_BUILDS_CHANNELS.openCloudBuild, 'd1')
+    await call(MANAGED_BUILDS_CHANNELS.openCloudBuild, 'd1', 'hunyuan-prod')
 
-    expect(mocks.openCloudDeployment).toHaveBeenCalledWith('ws-1', 'd1')
+    expect(mocks.openCloudDeployment).toHaveBeenCalledWith('ws-1', 'd1', 'hunyuan-prod')
     expect(mocks.openExternalUrl).not.toHaveBeenCalled()
   })
 

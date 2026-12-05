@@ -4,6 +4,8 @@ import { useAuthStore } from '../stores/authStore'
 import { useManagedBuildsStore } from '../stores/managedBuildsStore'
 import { useModal } from './useModal'
 import { emitTelemetryAction } from '../lib/telemetry'
+import { isCloudOnlyBuild } from '../lib/cloudOnlyBuild'
+import { canStartDeployments } from '@comfyorg/desktop-host-contract/src/shared/workspaceRoles'
 import { PERSONAL_WORKSPACE_ID } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import type { FilterKey } from './useInstallList'
 import type { ManagedBuildsGridContext } from '../views/chooser/ChooserFamilyGrid.vue'
@@ -20,7 +22,7 @@ const MERGED_GRID_LIMIT = 2
 const SECTION_PREVIEW_LIMIT = 4
 
 export interface ManagedBuildsSection {
-  key: 'builds' | 'local' | 'cloud' | 'available'
+  key: 'builds' | 'local' | 'cloud'
   installations: Installation[]
   cloudBuilds: DevPlatformCloudBuild[]
   availableBuilds: DevPlatformBuild[]
@@ -154,15 +156,17 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
   )
 
   const shownAvailableBuilds = computed(() =>
-    opts.activeFilter.value === 'all'
-      ? availableBuilds.value
-          .filter((build) => matchesSearch(build.name))
-          .sort(
-            (a, b) =>
-              Number(a.state !== 'installable') - Number(b.state !== 'installable') ||
-              updatedTime(b) - updatedTime(a)
-          )
-      : []
+    availableBuilds.value
+      .filter((build) => matchesSearch(build.name))
+      .filter((build) => {
+        if (opts.activeFilter.value === 'all') return true
+        return (opts.activeFilter.value === 'cloud') === isCloudOnlyBuild(build)
+      })
+      .sort(
+        (a, b) =>
+          Number(a.state !== 'installable') - Number(b.state !== 'installable') ||
+          updatedTime(b) - updatedTime(a)
+      )
   )
 
   const hasChangingDeployment = computed(() =>
@@ -261,43 +265,42 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
   })
 
   function awaitsCloudBuilds(section: SectionContent): boolean {
-    return section.key === 'cloud' && sectionSize(section) === 0 && showsLoadingTile.value
+    return section.key === 'cloud' && section.cloudBuilds.length === 0 && showsLoadingTile.value
   }
 
   const sections = computed<ManagedBuildsSection[]>(() => {
     const installs = opts.scopedVisibleInstalls.value
     const cloud = shownCloudBuilds.value
-    const cloudCount = cloudCountForLayout.value
-    const sections: SectionContent[] = []
-    if (cloudCount === 0 || installs.length + cloudCount <= MERGED_GRID_LIMIT) {
-      sections.push({
-        key: 'builds',
-        installations: installs,
-        cloudBuilds: cloud,
-        availableBuilds: []
-      })
-    } else {
-      sections.push(
-        {
-          key: 'local',
-          installations: installs.filter((inst) => inst.sourceCategory !== 'cloud'),
-          cloudBuilds: [],
-          availableBuilds: []
-        },
-        {
-          key: 'cloud',
-          installations: installs.filter((inst) => inst.sourceCategory === 'cloud'),
-          cloudBuilds: cloud,
-          availableBuilds: []
-        }
-      )
-    }
-    sections.push({
-      key: 'available',
-      installations: [],
-      cloudBuilds: [],
-      availableBuilds: shownAvailableBuilds.value
-    })
+    const cloudOnly = shownAvailableBuilds.value.filter(isCloudOnlyBuild)
+    const localAvailable = shownAvailableBuilds.value.filter((build) => !isCloudOnlyBuild(build))
+    const localInstalls = installs.filter((inst) => inst.sourceCategory !== 'cloud')
+    const cloudInstalls = installs.filter((inst) => inst.sourceCategory === 'cloud')
+    const localCount = localInstalls.length + localAvailable.length
+    const cloudCount = cloudInstalls.length + cloudCountForLayout.value + cloudOnly.length
+    const sections: SectionContent[] =
+      localCount === 0 || cloudCount === 0 || localCount + cloudCount <= MERGED_GRID_LIMIT
+        ? [
+            {
+              key: 'builds',
+              installations: [...localInstalls, ...cloudInstalls],
+              cloudBuilds: cloud,
+              availableBuilds: [...localAvailable, ...cloudOnly]
+            }
+          ]
+        : [
+            {
+              key: 'local',
+              installations: localInstalls,
+              cloudBuilds: [],
+              availableBuilds: localAvailable
+            },
+            {
+              key: 'cloud',
+              installations: cloudInstalls,
+              cloudBuilds: cloud,
+              availableBuilds: cloudOnly
+            }
+          ]
     const listsEverything =
       opts.activeFilter.value !== 'all' || opts.searchQuery.value.trim() !== ''
     const shown: ManagedBuildsSection[] = sections
@@ -315,13 +318,8 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
             : previewOf(section)
       )
     if (!showsLoadingTile.value) return shown
-    const emptyCloud = shown.find(awaitsCloudBuilds)
-    if (emptyCloud) {
-      emptyCloud.loadingTiles = 1
-      return shown
-    }
-    const last = shown.at(-1)
-    if (!last) {
+    const target = shown.find(awaitsCloudBuilds) ?? shown.at(-1)
+    if (!target) {
       return [
         {
           key: 'builds',
@@ -334,19 +332,7 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
         }
       ]
     }
-    if (last.hiddenCount === 0 && sectionSize(last) < SECTION_PREVIEW_LIMIT) {
-      last.loadingTiles = 1
-    } else if (!shown.some((section) => section.key === 'available')) {
-      shown.push({
-        key: 'available',
-        installations: [],
-        cloudBuilds: [],
-        availableBuilds: [],
-        hiddenCount: 0,
-        collapsible: false,
-        loadingTiles: 1
-      })
-    }
+    if (target.hiddenCount === 0) target.loadingTiles = 1
     return shown
   })
 
@@ -361,13 +347,19 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
       : undefined
   })
 
+  const startsDeployments = computed(() => canStartDeployments(authStore.status.role))
+
   const gridContext = computed<ManagedBuildsGridContext | undefined>(() =>
     active.value
       ? {
           badgeFor: (inst) => (managedBuildIdOf(inst) ? workspaceBadge.value : undefined),
-          runsOnCloud: (inst) => managedBuildIdOf(inst) !== null && inst.status === 'installed',
+          runsOnCloud: (inst) =>
+            startsDeployments.value &&
+            managedBuildIdOf(inst) !== null &&
+            inst.status === 'installed',
           installsHere: (buildId) =>
-            authStore.builds.some((build) => build.id === buildId && build.state === 'installable')
+            authStore.builds.some((build) => build.id === buildId && build.state === 'installable'),
+          startsDeployments: startsDeployments.value
         }
       : undefined
   )
@@ -435,13 +427,24 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
   }
 
   async function openCloudBuild(cloudBuild: DevPlatformCloudBuild): Promise<void> {
-    if (cloudBuild.status === 'stopped' && !(await changeCloudBuild(cloudBuild, 'start'))) return
-    const needsStart = cloudBuild.status === 'stopped' || cloudBuild.status === 'starting'
+    const startsHere = startsDeployments.value
+    if (
+      startsHere &&
+      cloudBuild.status === 'stopped' &&
+      !(await changeCloudBuild(cloudBuild, 'start'))
+    ) {
+      return
+    }
+    const needsStart =
+      startsHere && (cloudBuild.status === 'stopped' || cloudBuild.status === 'starting')
     if (needsStart && !(await waitUntilRunning(cloudBuild.deploymentId))) {
       await alertFailure(cloudBuild.name, t('devPlatform.managedBuilds.startTimedOut'))
       return
     }
-    await window.api.comfybuilder.openCloudBuild(cloudBuild.deploymentId)
+    await window.api.comfybuilder.openCloudBuild(
+      cloudBuild.deploymentId,
+      cloudBuild.deploymentName ?? cloudBuild.name
+    )
   }
 
   async function runBuildOnCloud(buildId: string, entry: string): Promise<void> {

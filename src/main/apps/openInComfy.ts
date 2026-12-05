@@ -442,9 +442,16 @@ async function launchCloudAt(
   return _runningSessions.has(inst.id)
 }
 
+function showTitleIn(entry: ComfyWindowEntry, title: string): void {
+  entry.titleBarText = title
+  const titleBar = entry.titleBarView.webContents
+  if (!titleBar.isDestroyed()) titleBar.send('comfy-titlebar:title-changed', title)
+}
+
 export async function openCloudDeployment(
   workspaceId: string,
-  deploymentId: string
+  deploymentId: string,
+  deploymentTitle: string | null = null
 ): Promise<boolean> {
   try {
     const inst = await cloudInstallation()
@@ -459,6 +466,7 @@ export async function openCloudDeployment(
     if (!entry) return false
     const openedAtDeployment = launchedAtDeployment || !windowWasOpen
     if (openedAtDeployment) entry.comfyUrl = launchUrl
+    if (deploymentTitle) showTitleIn(entry, deploymentTitle)
     bringForward(entry)
     if (!openedAtDeployment) await navigatorFor(entry).open(deploymentUrl)
     return true

@@ -24,9 +24,14 @@ interface MenuEntry {
   danger?: boolean
 }
 
-const { cloudBuild, installsHere = false } = defineProps<{
+const {
+  cloudBuild,
+  installsHere = false,
+  startsDeployments = true
+} = defineProps<{
   cloudBuild: DevPlatformCloudBuild
   installsHere?: boolean
+  startsDeployments?: boolean
 }>()
 const emit = defineEmits<{
   open: [cloudBuild: DevPlatformCloudBuild]
@@ -43,7 +48,7 @@ const isChanging = computed(
   () => cloudBuild.status === 'starting' || cloudBuild.status === 'stopping'
 )
 const STOPPED_GLOW = '#6b6b6b'
-const canStart = computed(() => cloudBuild.status === 'stopped')
+const canStart = computed(() => cloudBuild.status === 'stopped' && startsDeployments)
 const canStop = computed(() => cloudBuild.status !== 'stopped' && cloudBuild.status !== 'stopping')
 
 const metaLine = computed(() =>
@@ -56,13 +61,21 @@ const metaLine = computed(() =>
   ])
 )
 
+const startEntries = computed<MenuEntry[]>(() =>
+  startsDeployments
+    ? [
+        {
+          id: 'start',
+          label: t('devPlatform.managedBuilds.menu.start'),
+          icon: Play,
+          disabled: !canStart.value
+        }
+      ]
+    : []
+)
+
 const menuItems = computed<MenuEntry[]>(() => [
-  {
-    id: 'start',
-    label: t('devPlatform.managedBuilds.menu.start'),
-    icon: Play,
-    disabled: !canStart.value
-  },
+  ...startEntries.value,
   {
     id: 'stop',
     label: t('devPlatform.managedBuilds.menu.stop'),
@@ -167,7 +180,7 @@ function select(action: CloudBuildMenuAction): void {
       }}</span>
     </div>
     <Button
-      v-if="isStopped"
+      v-if="isStopped && startsDeployments"
       type="button"
       variant="secondary"
       size="md"

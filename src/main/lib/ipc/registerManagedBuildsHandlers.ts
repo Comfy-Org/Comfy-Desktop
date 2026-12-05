@@ -7,6 +7,7 @@ import { openCloudDeployment } from '../../apps/openInComfy'
 import { isManagedBuildsEnabled } from '../managedBuildsFlag'
 import { CLOUD_WEB_BASE_URL, PLATFORM_WEB_BASE_URL } from '../../devplatform/config'
 import { getBuilderClient, getCloudSession, getDeployClient } from '../../devplatform/session'
+import { canStartDeployments } from '@comfyorg/desktop-host-contract/src/shared/workspaceRoles'
 import { listCloudBuilds } from '../../devplatform/cloudBuilds'
 import { productLink } from '@comfyorg/desktop-host-contract/src/shared/productLink'
 import type {
@@ -30,6 +31,14 @@ const CLOUD_BUILD_ACTIONS: ReadonlySet<CloudBuildAction> = new Set(['start', 'st
 
 function isOpaqueId(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0 && value.length <= 500
+}
+
+const WINDOW_TITLE_MAX_LENGTH = 200
+
+function windowTitleOf(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const title = value.trim()
+  return title.length > 0 && title.length <= WINDOW_TITLE_MAX_LENGTH ? title : null
 }
 
 function isTopFramePanel(event: IpcMainInvokeEvent): boolean {
@@ -110,6 +119,9 @@ export function registerManagedBuildsHandlers(): void {
         return { ok: false, message: 'Unknown Cloud build.' }
       }
       if (!signedInWorkspaceId()) return { ok: false, message: 'Not signed in.' }
+      if (action === 'start' && !canStartDeployments(getCloudSession().status().role)) {
+        return { ok: false, message: 'Only workspace owners and admins can start deployments.' }
+      }
       try {
         await runAction(deploymentId, action as CloudBuildAction)
         return { ok: true }
@@ -132,12 +144,12 @@ export function registerManagedBuildsHandlers(): void {
 
   ipcMain.handle(
     MANAGED_BUILDS_CHANNELS.openCloudBuild,
-    async (event, deploymentId: unknown): Promise<void> => {
+    async (event, deploymentId: unknown, title: unknown): Promise<void> => {
       if (!isTopFramePanel(event) || !isOpaqueId(deploymentId)) return
       if (!(await isManagedBuildsEnabled())) return
       const workspaceId = signedInWorkspaceId()
       if (!workspaceId) return
-      if (await openCloudDeployment(workspaceId, deploymentId)) return
+      if (await openCloudDeployment(workspaceId, deploymentId, windowTitleOf(title))) return
       await openExternalUrl(productLink(cloudBuildUrl(workspaceId, deploymentId), LINK_CAMPAIGN))
     }
   )

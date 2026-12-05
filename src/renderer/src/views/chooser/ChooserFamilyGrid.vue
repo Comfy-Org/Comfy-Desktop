@@ -11,6 +11,7 @@ export interface ManagedBuildsGridContext {
   badgeFor: (installation: Installation) => { name: string; tier: string | null } | undefined
   runsOnCloud: (installation: Installation) => boolean
   installsHere: (buildId: string) => boolean
+  startsDeployments: boolean
 }
 
 const props = withDefaults(
@@ -133,6 +134,7 @@ function unlockTileSize(el: Element): void {
         :key="`cloud-build:${cloudBuild.deploymentId}`"
         :cloud-build="cloudBuild"
         :installs-here="props.managed?.installsHere(cloudBuild.buildId) ?? false"
+        :starts-deployments="props.managed?.startsDeployments ?? true"
         @open="emit('open-cloud-build', $event)"
         @action="(target, action) => emit('cloud-build-action', target, action)"
       />
@@ -140,6 +142,7 @@ function unlockTileSize(el: Element): void {
         v-for="build in props.availableBuilds"
         :key="`available-build:${build.id}`"
         :build="build"
+        :runs-on-cloud="props.managed?.startsDeployments ?? true"
         @install="emit('install-build', $event)"
         @run-on-cloud="emit('run-build-on-cloud', $event)"
       />
