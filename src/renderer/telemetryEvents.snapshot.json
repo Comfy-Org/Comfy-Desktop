@@ -3,10 +3,6 @@
   "comfy.desktop.action.result",
   "comfy.desktop.args.builder.opened",
   "comfy.desktop.args.changed",
-  "comfy.desktop.assets.layout",
-  "comfy.desktop.assets.place",
-  "comfy.desktop.assets.show",
-  "comfy.desktop.assets.sort",
   "comfy.desktop.comfyui.boot_log",
   "comfy.desktop.dashboard.why_cloud_action",
   "comfy.desktop.dashboard.why_cloud_opened",
@@ -15,7 +11,6 @@
   "comfy.desktop.deploy_to_cloud.opened",
   "comfy.desktop.deploy_to_cloud.path_chosen",
   "comfy.desktop.exception.error",
-  "comfy.desktop.explore.workflow",
   "comfy.desktop.feedback.opened",
   "comfy.desktop.feedback.submitted",
   "comfy.desktop.first_use.abandoned",
@@ -46,7 +41,6 @@
   "comfy.desktop.session.installs_inventory",
   "comfy.desktop.session.system_info",
   "comfy.desktop.settings.changed",
-  "comfy.desktop.sidebar.collapsed",
   "comfy.desktop.sidebar.page_opened",
   "comfy.desktop.sidebar.settings_opened",
   "comfy.desktop.snapshot.flow",
@@ -54,6 +48,5 @@
   "comfy.desktop.telemetry.session_cap_hit",
   "comfy.desktop.track_existing.saved",
   "comfy.desktop.view.opened",
-  "comfy.desktop.workflows.last",
   "comfy.desktop.workspace.refresh"
 ]

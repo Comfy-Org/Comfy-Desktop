@@ -78,7 +78,7 @@ const FIRST_USE_FUNNEL: readonly ExpectedEvent[] = [
 
 async function startPostHogCollector() {
   const events: PostHogEvent[] = []
-  const payloads: string[] = []
+  const payloads: unknown[] = []
   const errors: unknown[] = []
   const server = createServer(async (request, response) => {
     response.setHeader('Content-Type', 'application/json')
@@ -86,14 +86,13 @@ async function startPostHogCollector() {
       if (request.method === 'POST' && request.url === '/batch/') {
         const body = await buffer(request)
         const json = request.headers['content-encoding'] === 'gzip' ? gunzipSync(body) : body
-        const payload = json.toString()
-        const { api_key, batch } = JSON.parse(payload) as {
+        const payload = JSON.parse(json.toString()) as {
           api_key: string
           batch: PostHogEvent[]
         }
-        expect(api_key).toBe('phc_desktop_e2e')
+        expect(payload.api_key).toBe('phc_desktop_e2e')
         payloads.push(payload)
-        events.push(...batch)
+        events.push(...payload.batch)
       }
       response.end('{}')
     } catch (error) {
@@ -220,13 +219,36 @@ function onTheWire(expected: readonly ExpectedEvent[]): unknown[] {
   )
 }
 
+function containsLocalPath(value: unknown, normalizedPath: string): boolean {
+  if (typeof value === 'string') {
+    if (value.replaceAll('\\', '/').includes(normalizedPath)) return true
+    if (!/^\s*[[{]/.test(value)) return false
+    let decoded: unknown
+    try {
+      decoded = JSON.parse(value)
+    } catch {
+      return false
+    }
+    return containsLocalPath(decoded, normalizedPath)
+  }
+  if (Array.isArray(value)) return value.some((entry) => containsLocalPath(entry, normalizedPath))
+  if (value === null || typeof value !== 'object') return false
+  return Object.entries(value).some(
+    ([key, entry]) =>
+      key.replaceAll('\\', '/').includes(normalizedPath) || containsLocalPath(entry, normalizedPath)
+  )
+}
+
 function expectWireInvariants(collector: Collector, localPaths: string[]): void {
   expect(collector.errors).toEqual([])
   const { events } = collector
   expect(new Set(events.map(({ distinct_id }) => distinct_id)).size).toBe(1)
   expect(events[0]?.distinct_id).toMatch(/.+/)
   expect(new Set(events.map(({ uuid }) => uuid)).size).toBe(events.length)
-  for (const { event, properties } of events) {
+  for (const { event, properties, uuid } of events) {
+    expect(uuid, `${event} carries a valid UUID`).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+    )
     expect(properties, `${event} carries the Desktop default properties`).toEqual(
       expect.objectContaining({
         client: 'desktop',
@@ -238,14 +260,11 @@ function expectWireInvariants(collector: Collector, localPaths: string[]): void 
       })
     )
   }
-  const sent = collector.payloads.join('\n')
   for (const localPath of localPaths) {
-    for (const spelling of [
-      JSON.stringify(localPath).slice(1, -1),
-      localPath.replaceAll('\\', '/')
-    ]) {
-      expect(sent.includes(spelling), `${spelling} stays off the wire`).toBe(false)
-    }
+    expect(
+      containsLocalPath(collector.payloads, localPath.replaceAll('\\', '/')),
+      `${localPath} stays off the wire`
+    ).toBe(false)
   }
 }
 

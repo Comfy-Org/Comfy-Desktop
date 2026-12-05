@@ -15,10 +15,13 @@ function shellUiPackageDir(): string | null {
 }
 
 const shellUiDir = shellUiPackageDir()
-const rendererRoots = [
-  path.resolve(__dirname, 'src'),
-  ...(shellUiDir ? [path.join(shellUiDir, 'renderer', 'src')] : [])
-]
+const desktopRendererDir = path.resolve(__dirname, 'src')
+const rendererRoots = shellUiDir
+  ? [
+      ...(fs.existsSync(desktopRendererDir) ? [desktopRendererDir] : []),
+      path.join(shellUiDir, 'renderer', 'src')
+    ]
+  : [desktopRendererDir]
 
 function isRendererSource(file: string): boolean {
   return /\.(ts|vue)$/.test(file) && !/\.(test|d)\.ts$/.test(file)
@@ -48,7 +51,14 @@ const preloadApi = readRepoFile('src/preload/api.ts')
 
 describe('renderer telemetry contract', () => {
   it('keeps every PostHog event name the renderer sends', async () => {
-    const eventNames = matches(source, /['"`](comfy\.desktop\.[a-z0-9_]+(?:\.[a-z0-9_]+)*)/g)
+    const rendererWithoutStorageKeys = source.replace(
+      /\buseLocalStorage(?:<[^>\n]*>)?\(\s*(['"`]).*?\1/g,
+      ''
+    )
+    const eventLiterals = rendererWithoutStorageKeys.matchAll(
+      /(['"`])(comfy\.desktop\.[a-z0-9_]+(?:\.[a-z0-9_]+)*)\1/g
+    )
+    const eventNames = [...new Set(Array.from(eventLiterals, (match) => match[2]))].sort()
 
     await expect(`${JSON.stringify(eventNames, null, 2)}\n`).toMatchFileSnapshot(
       './telemetryEvents.snapshot.json'
