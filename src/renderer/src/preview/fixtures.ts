@@ -652,8 +652,8 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
       {
         url: sampleMedia('upscale-and-restore-result.webp'),
         kind: 'image',
-        width: 1200,
-        height: 680
+        width: 1280,
+        height: 726
       },
       {
         url: sampleMedia('upscale-and-restore.webp'),
@@ -689,20 +689,20 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
       {
         url: sampleMedia('change-material-result.webp'),
         kind: 'image',
-        width: 1200,
-        height: 1200
+        width: 1280,
+        height: 1280
       },
       {
         url: sampleMedia('change-material-input.webp'),
         kind: 'image',
-        width: 1200,
-        height: 648
+        width: 1280,
+        height: 692
       },
       {
         url: sampleMedia('change-material-reference.webp'),
         kind: 'image',
-        width: 1200,
-        height: 648
+        width: 1280,
+        height: 692
       }
     ],
     tutorialUrl: null,
@@ -768,8 +768,8 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
       {
         url: sampleMedia('image-to-video-result.mp4'),
         kind: 'video',
-        width: 960,
-        height: 528
+        width: 720,
+        height: 396
       },
       {
         url: sampleMedia('image-to-video-input.webp'),
@@ -804,8 +804,8 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
       {
         url: sampleMedia('motion-transfer-result.mp4'),
         kind: 'video',
-        width: 956,
-        height: 848
+        width: 720,
+        height: 638
       },
       {
         url: sampleMedia('motion-transfer.webp'),
@@ -840,14 +840,14 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
       {
         url: sampleMedia('video-from-references-result.mp4'),
         kind: 'video',
-        width: 864,
-        height: 480
+        width: 720,
+        height: 400
       },
       {
         url: sampleMedia('video-from-references-reference.mp4'),
         kind: 'video',
-        width: 960,
-        height: 536
+        width: 720,
+        height: 402
       }
     ],
     tutorialUrl: null
@@ -876,8 +876,8 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
       {
         url: sampleMedia('upscale-video-result.mp4'),
         kind: 'video',
-        width: 960,
-        height: 1280
+        width: 540,
+        height: 720
       },
       {
         url: sampleMedia('upscale-video-input.webp'),
@@ -912,11 +912,11 @@ export const EXPLORE_WORKFLOWS: CatalogWorkflow[] = [
       {
         url: sampleMedia('extend-image-borders-result.webp'),
         kind: 'image',
-        width: 1200,
-        height: 937
+        width: 1280,
+        height: 1000
       },
       {
-        url: sampleMedia('extend-image-borders.webp'),
+        url: sampleMedia('extend-image-borders-input.webp'),
         kind: 'image',
         width: 400,
         height: 400
