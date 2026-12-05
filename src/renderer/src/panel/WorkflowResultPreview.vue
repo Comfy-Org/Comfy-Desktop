@@ -34,10 +34,15 @@ watch(
 
 const fitScale = computed(() => {
   if (!natural.value || frameWidth.value === 0 || frameHeight.value === 0) return 1
-  return Math.min(frameWidth.value / natural.value.width, frameHeight.value / natural.value.height)
+  return Math.min(
+    1,
+    frameWidth.value / natural.value.width,
+    frameHeight.value / natural.value.height
+  )
 })
 const scale = computed(() => (zoom === 'fit' ? fitScale.value : zoom / 100))
 const placeholderSide = computed(() => Math.min(frameWidth.value, frameHeight.value))
+const showsCard = computed(() => Boolean(media && media.url === poster))
 const boxSize = computed(() => {
   if (natural.value) {
     return {
@@ -45,7 +50,7 @@ const boxSize = computed(() => {
       height: `${natural.value.height * scale.value}px`
     }
   }
-  if (poster && placeholderSide.value > 0) {
+  if (poster && !showsCard.value && placeholderSide.value > 0) {
     return { width: `${placeholderSide.value}px`, height: `${placeholderSide.value}px` }
   }
   return { maxWidth: '100%', maxHeight: '100%' }
@@ -88,7 +93,7 @@ function measure(event: Event): void {
         :style="boxSize"
       >
         <img
-          v-if="poster && !loaded"
+          v-if="poster && !loaded && !showsCard"
           :src="poster"
           alt=""
           class="absolute inset-0 size-full object-cover"
@@ -99,7 +104,7 @@ function measure(event: Event): void {
           :src="media.url"
           :poster="poster ?? undefined"
           class="relative block size-full object-contain transition-opacity duration-300 motion-reduce:transition-none"
-          :class="loaded ? 'opacity-100' : 'opacity-0'"
+          :class="loaded || showsCard ? 'opacity-100' : 'opacity-0'"
           autoplay
           muted
           loop
@@ -113,11 +118,19 @@ function measure(event: Event): void {
           :src="media.url"
           alt=""
           class="relative block size-full object-contain transition-opacity duration-300 motion-reduce:transition-none"
-          :class="loaded ? 'opacity-100' : 'opacity-0'"
+          :class="loaded || showsCard ? 'opacity-100' : 'opacity-0'"
           data-testid="workflow-result-media"
           @load="arrive"
           @error="broken = true"
         />
+      </div>
+      <div
+        v-else-if="broken"
+        class="m-auto flex items-center justify-center rounded-[10px] bg-secondary p-4 text-center"
+        :style="boxSize"
+        data-testid="workflow-result-unavailable"
+      >
+        <slot name="unavailable" />
       </div>
       <img
         v-else-if="poster"

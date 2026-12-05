@@ -449,17 +449,6 @@ const ALL_SCENARIOS: PreviewScenario[] = [
     arrange: openWorkflowPage
   },
   {
-    id: 'workflow-page-graph',
-    needsCatalogWorkflows: true,
-    title: 'Workflow page: graph',
-    ready: '[data-testid="workflow-graph-node"]',
-    seed: exploreSeed,
-    arrange: async (stage) => {
-      await openWorkflowPage(stage)
-      await stage.click('[data-testid="workflow-tab-graph"]')
-    }
-  },
-  {
     id: 'workflow-page-download',
     needsCatalogWorkflows: true,
     title: 'Workflow page: models to download',
