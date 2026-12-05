@@ -30,6 +30,7 @@ import {
   isDevVersion
 } from './torchStackTypes'
 import { getCachedTorchStacks } from './torchStackCatalog'
+import { torchSeriesBase } from './torchSeriesLabel'
 import type { TorchStackEntry } from './torchStackCatalog'
 import { torchSeriesInfo, nvidiaDriverMismatch } from './torchIndexManifest'
 import type { InstallationRecord } from '../../installations'
@@ -156,18 +157,6 @@ function compareStackDisplay(a: TorchStackEntry, b: TorchStackEntry): number {
   )
   if (byVersion !== 0) return byVersion
   return b.date.localeCompare(a.date)
-}
-
-function torchSeriesBase(torch: string | null | undefined): { id: string; label: string } {
-  const tag = torchLocalTag(torch)
-  const cu = /^cu(\d{2,})$/.exec(tag)?.[1]
-  if (cu) return { id: tag, label: `CUDA ${cu.slice(0, -1)}.${cu.slice(-1)} (${tag})` }
-  const rocm = /^rocm([\d.]+)$/.exec(tag)?.[1]
-  if (rocm) return { id: tag, label: `ROCm ${rocm}` }
-  if (tag === 'xpu') return { id: 'xpu', label: 'Intel XPU' }
-  if (tag === 'cpu') return { id: 'cpu', label: 'CPU' }
-  if (tag === '') return { id: 'default', label: t('standalone.pytorchSeriesDefault') }
-  return { id: tag, label: tag }
 }
 
 function buildPytorchSection(

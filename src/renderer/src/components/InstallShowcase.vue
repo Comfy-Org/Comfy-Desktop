@@ -2,7 +2,7 @@
 import { ArrowRight } from '@lucide/vue'
 import Button from '@comfyorg/design-system/button/Button'
 import { useShowcaseCarousel } from '../composables/useShowcaseCarousel'
-import { TID } from '../../../shared/testIds'
+import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 
 defineProps<{ canOfferCloud: boolean }>()
 

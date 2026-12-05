@@ -1,7 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import { getAppLogDir } from './appLog'
-import type { InstallFailure, ProgressStep } from '../../types/ipc'
+import type { InstallFailure, ProgressStep } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 const FAILURES_DIR = 'install-failures'
 export const INSTALL_FAILURE_LOG_TAIL_CHARS = 200_000

@@ -1,4 +1,4 @@
-import type { CoachmarkBeakPayload } from '../types/ipc'
+import type { CoachmarkBeakPayload } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { contextBridge, ipcRenderer } from 'electron'
 import type { IpcRendererEvent } from 'electron'
 

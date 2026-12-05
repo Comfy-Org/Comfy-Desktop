@@ -126,4 +126,36 @@ describe('homeBuildDetail', () => {
     const standard = local({ sourceId: 'standalone', sourceLabel: 'Standalone' })
     expect(homeBuildDetail(standard, t)).toBe('Standalone')
   })
+
+  describe('while the first install gets a newer ComfyUI', () => {
+    const firstInstall = (fields: Record<string, unknown> = {}): Installation =>
+      local({
+        sourceId: 'standalone',
+        sourceLabel: 'Standalone',
+        version: 'v0.42.1',
+        autoUpdateComfyUI: true,
+        comfyVersionTag: 'v0.46.3',
+        ...fields
+      })
+
+    it('names the version it is getting, not the bundled one', () => {
+      expect(homeBuildDetail(firstInstall(), t, true)).toBe('Getting ComfyUI v0.46.3')
+    })
+
+    it('says it is getting the latest ComfyUI when the version is not known yet', () => {
+      expect(homeBuildDetail(firstInstall({ comfyVersionTag: undefined }), t, true)).toBe(
+        'Getting the latest ComfyUI'
+      )
+    })
+
+    it('keeps the bundled version when the install does not update ComfyUI', () => {
+      expect(homeBuildDetail(firstInstall({ autoUpdateComfyUI: undefined }), t, true)).toBe(
+        'v0.42.1'
+      )
+    })
+
+    it('shows the installed version once the install is done', () => {
+      expect(homeBuildDetail(firstInstall({ version: 'v0.46.3' }), t)).toBe('v0.46.3')
+    })
+  })
 })

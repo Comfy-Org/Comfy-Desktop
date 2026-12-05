@@ -31,11 +31,15 @@ import {
   i18n
 } from './shared'
 import si from 'systeminformation'
-import type { RunPerformanceTestWorkflowResult, SystemInfo } from '../../../types/ipc'
+import type {
+  RunPerformanceTestWorkflowResult,
+  SystemInfo
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type { FieldOption } from './shared'
 import type { InstallationRecord } from '../../installations'
 import * as mainTelemetry from '../telemetry'
 import { getDeviceId } from '../deviceId'
+import { searchCustomNodes } from '../customNodeSearch'
 import { isOpenableExternalUrl, openExternalUrl } from '../openExternal'
 import { getCachedWorkspaceName } from '../../cloud/tokenStore'
 import { getCloudSession } from '../../devplatform/session'
@@ -43,10 +47,17 @@ import { getCloudFreeRunsEnabledAsync } from '../cloudFreeRuns'
 import { getUserTierAsync } from '../userTier'
 import { getStableTags } from '../comfyui-releases'
 import { defaultBenchmarksDir } from '../paths'
-import { deriveGpuTier } from '../../../shared/gpuTier'
+import { deriveGpuTier } from '@comfyorg/desktop-host-contract/src/shared/gpuTier'
+import {
+  checkNvidiaDriverForInstall,
+  withGpuFallbackWarning
+} from '../../sources/standalone/gpuFallback'
 import { setHardwareProbe } from '../agentClientContext'
-import { PERSONAL_WORKSPACE_ID } from '../../../shared/workspaces'
-import { installationIdOf, sessionKindOf } from '../../../shared/performanceTestSession'
+import { PERSONAL_WORKSPACE_ID } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
+import {
+  installationIdOf,
+  sessionKindOf
+} from '@comfyorg/desktop-host-contract/src/shared/performanceTestSession'
 import {
   calculatePerformanceTestStatistics,
   deletePerformanceTestBenchmark,
@@ -128,9 +139,9 @@ export function registerAppHandlers(): void {
       arch: process.arch,
       reason: result.supported ? null : (result.error ?? 'unsupported')
     })
-    return result
+    return withGpuFallbackWarning(result)
   })
-  ipcMain.handle('check-nvidia-driver', () => checkNvidiaDriver())
+  ipcMain.handle('check-nvidia-driver', () => checkNvidiaDriverForInstall())
 
   ipcMain.handle(
     'build-installation',
@@ -146,6 +157,8 @@ export function registerAppHandlers(): void {
   )
 
   ipcMain.handle('get-default-install-dir', () => defaultInstallDir())
+
+  ipcMain.handle('search-custom-nodes', (_event, query: unknown) => searchCustomNodes(query))
 
   ipcMain.handle('browse-folder', async (_event, defaultPath?: string) => {
     const win = BrowserWindow.fromWebContents(_event.sender)

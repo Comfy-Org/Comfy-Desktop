@@ -82,16 +82,67 @@ describe('checkAppPageEvent', () => {
     expect(checkAppPageEvent(name, {}, APP)).toBeNull()
   })
 
-  it.each([...DESKTOP_APP_EVENTS])('refuses %s, which only Desktop sends', (name) => {
-    expect(['app_opened', 'app_page_failed', 'run_finished', 'setup']).toContain(name)
-    expect(checkAppPageEvent(name, {}, APP)).toBeNull()
-  })
+  it.each([...DESKTOP_APP_EVENTS])(
+    'refuses %s with no Comfy Cloud run end, as Desktop sends it itself',
+    (name) => {
+      expect(['app_opened', 'app_page_failed', 'run_finished', 'setup']).toContain(name)
+      expect(checkAppPageEvent(name, {}, APP)).toBeNull()
+    }
+  )
 
   it.each(['run_finished', 'setup'])(
     'refuses %s from a page, so a page cannot forge how a run or setup ended',
     (name) => {
       expect(DESKTOP_APP_EVENTS.has(name)).toBe(true)
       expect(checkAppPageEvent(name, { where: 'local', outcome: 'success' }, APP)).toBeNull()
+    }
+  )
+
+  it('takes run_finished for a Comfy Cloud run with only where and outcome, dropping what Desktop measures itself', () => {
+    expect(
+      checkAppPageEvent(
+        'run_finished',
+        {
+          where: 'cloud',
+          outcome: 'cancelled',
+          run_seconds: 5,
+          queue_seconds: 2,
+          error_class: 'comfyui_exited',
+          model: 'h3'
+        },
+        APP
+      )
+    ).toEqual({
+      event: 'comfy.desktop.apps.run_finished',
+      properties: { where: 'cloud', outcome: 'cancelled', app_id: APP }
+    })
+  })
+
+  it('keeps where on a Comfy Cloud run_finished that names more properties than Desktop keeps', () => {
+    const many = Object.fromEntries(
+      Array.from({ length: MAX_PAGE_EVENT_PROPERTIES }, (_, i) => [`p${i}`, i])
+    )
+    expect(
+      checkAppPageEvent('run_finished', { ...many, where: 'cloud', outcome: 'success' }, APP)
+        ?.properties
+    ).toEqual({ where: 'cloud', outcome: 'success', app_id: APP })
+  })
+
+  it.each([
+    ['no where', { outcome: 'success' }],
+    ['where in capitals', { where: 'Cloud', outcome: 'success' }],
+    ['no outcome', { where: 'cloud' }],
+    ['an outcome Desktop does not send', { where: 'cloud', outcome: 'done' }],
+    ['an outcome that is not text', { where: 'cloud', outcome: 1 }],
+    ['no properties', undefined]
+  ])('refuses run_finished from a page with %s', (_why, props) => {
+    expect(checkAppPageEvent('run_finished', props, APP)).toBeNull()
+  })
+
+  it.each(['app_opened', 'app_page_failed', 'setup'])(
+    'refuses %s with where cloud, which lets only run_finished through',
+    (name) => {
+      expect(checkAppPageEvent(name, { where: 'cloud', outcome: 'success' }, APP)).toBeNull()
     }
   )
 

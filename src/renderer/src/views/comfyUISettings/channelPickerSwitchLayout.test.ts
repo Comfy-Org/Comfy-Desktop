@@ -5,7 +5,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import '../../assets/main.css'
 import SettingsSectionList from './SettingsSectionList.vue'
 import type { ActionDef, DetailFieldOption, DetailSection } from '../../types/ipc'
-import { TID } from '../../../../shared/testIds'
+import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 
 interface Box {
   what: string
