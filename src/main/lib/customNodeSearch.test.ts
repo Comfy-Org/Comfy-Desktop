@@ -50,7 +50,14 @@ describe('searchCustomNodes', () => {
                 name: 'ComfyUI Impact Pack',
                 description: 'Detailers',
                 total_install: 3_700_000,
-                latest_version_status: 'NodeVersionStatusFlagged'
+                latest_version_status: 'flagged'
+              },
+              {
+                id: 'comfyui-impact-subpack',
+                name: 'ComfyUI Impact Subpack',
+                description: 'Detectors',
+                total_install: 2_400_000,
+                latest_version_status: 'active'
               },
               { id: '../escape', name: 'Bad' },
               { id: 'comfyui-impact-pack', name: 'Duplicate' }
@@ -69,6 +76,13 @@ describe('searchCustomNodes', () => {
         description: 'Detailers',
         downloads: 3_700_000,
         flagged: true
+      },
+      {
+        id: 'comfyui-impact-subpack',
+        name: 'ComfyUI Impact Subpack',
+        description: 'Detectors',
+        downloads: 2_400_000,
+        flagged: false
       }
     ])
     const [url, init] = fetchCall(0)

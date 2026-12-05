@@ -994,7 +994,38 @@
     "discardChanges": "Discard",
     "requiredSpace": "Needs about {size}",
     "oldNvidiaDriverCpu": "Your NVIDIA driver ({driverVersion}) is too old for GPU acceleration, so the CPU build is recommended. Update the driver to {minimumVersion} or newer to use the GPU.",
-    "legacyGpuCpu": "{model} isn't supported for GPU acceleration, so the CPU build is recommended."
+    "legacyGpuCpu": "{model} isn't supported for GPU acceleration, so the CPU build is recommended.",
+    "customNodes": {
+      "addFromLink": "Add from link",
+      "fromGithub": "From GitHub",
+      "popular": "Popular",
+      "title": "Custom nodes",
+      "none": "None",
+      "edit": "Edit",
+      "more": "+{count} more",
+      "lead": "Installed into this build right after ComfyUI. A node that fails to install doesn't stop the build.",
+      "linkLabel": "Or add one from a GitHub link",
+      "add": "Add",
+      "remove": "Remove {name}",
+      "linkInvalid": "Paste an https link to a repository, like https://github.com/owner/repo.",
+      "linkDuplicate": "That one is already on the list.",
+      "folderTaken": "It would install into the same folder as {name}, which is already on the list.",
+      "limit": "You can pick up to {count} custom nodes here.",
+      "managerNote": "ComfyUI-Manager is already included, so you can add more nodes later.",
+      "curated": {
+        "kjnodes": "Everyday utility nodes for masks, images, batches and models.",
+        "videoHelperSuite": "Load and save video, and combine frames into video.",
+        "impactPack": "Detect, segment and fix faces and details.",
+        "controlnetAux": "Preprocessors for ControlNet: depth, pose, edges and more."
+      },
+      "searchPlaceholder": "Search custom nodes",
+      "results": "Results",
+      "searching": "Searching…",
+      "searchFailed": "Couldn't search right now. Check your connection, or add a pack from a GitHub link.",
+      "noResults": "No custom nodes match “{query}”.",
+      "flagged": "Flagged by the registry's safety scan. Check the pack before you install it.",
+      "downloads": "{count} downloads"
+    }
   },
   "templateQuit": {
     "title": "Template models are still downloading",
@@ -1375,6 +1406,7 @@
   },
   "installProgress": {
     "detail": "{phase} · {percent}%",
+    "installedWithWarningsTitle": "ComfyUI is installed",
     "starting": "Starting…",
     "cancelling": "Cancelling…",
     "percent": "{percent}%",

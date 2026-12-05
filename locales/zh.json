@@ -994,7 +994,38 @@
     "discardChanges": "放弃",
     "requiredSpace": "约需 {size}",
     "oldNvidiaDriverCpu": "你的 NVIDIA 驱动（{driverVersion}）版本过旧，无法使用 GPU 加速，因此推荐使用 CPU 版本。请将驱动更新到 {minimumVersion} 或更高版本以使用 GPU。",
-    "legacyGpuCpu": "{model} 不支持 GPU 加速，因此推荐使用 CPU 版本。"
+    "legacyGpuCpu": "{model} 不支持 GPU 加速，因此推荐使用 CPU 版本。",
+    "customNodes": {
+      "addFromLink": "通过链接添加",
+      "fromGithub": "来自 GitHub",
+      "popular": "热门",
+      "title": "自定义节点",
+      "none": "无",
+      "edit": "编辑",
+      "more": "另 {count} 个",
+      "lead": "在 ComfyUI 安装完成后立即安装到此构建中。某个节点安装失败不会中断构建。",
+      "linkLabel": "或通过 GitHub 链接添加",
+      "add": "添加",
+      "remove": "移除 {name}",
+      "linkInvalid": "请粘贴仓库的 https 链接，例如 https://github.com/owner/repo。",
+      "linkDuplicate": "该节点已在列表中。",
+      "folderTaken": "它会安装到与列表中已有的 {name} 相同的文件夹。",
+      "limit": "此处最多可选择 {count} 个自定义节点。",
+      "managerNote": "已包含 ComfyUI-Manager，之后可以继续添加更多节点。",
+      "curated": {
+        "kjnodes": "用于遮罩、图像、批次和模型的常用工具节点。",
+        "videoHelperSuite": "加载和保存视频，并将帧合成为视频。",
+        "impactPack": "检测、分割并修复面部和细节。",
+        "controlnetAux": "ControlNet 预处理器：深度、姿态、边缘等。"
+      },
+      "searchPlaceholder": "搜索自定义节点",
+      "results": "结果",
+      "searching": "正在搜索…",
+      "searchFailed": "暂时无法搜索。请检查网络连接，或通过 GitHub 链接添加。",
+      "noResults": "没有与“{query}”匹配的自定义节点。",
+      "flagged": "已被注册表的安全扫描标记。安装前请先检查此节点包。",
+      "downloads": "{count} 次下载"
+    }
   },
   "templateQuit": {
     "title": "模板模型仍在下载",
@@ -1375,6 +1406,7 @@
   },
   "installProgress": {
     "detail": "{phase} · {percent}%",
+    "installedWithWarningsTitle": "ComfyUI 已安装",
     "starting": "正在开始…",
     "cancelling": "正在取消…",
     "percent": "{percent}%",

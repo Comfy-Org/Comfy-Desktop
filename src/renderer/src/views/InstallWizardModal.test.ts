@@ -3524,3 +3524,183 @@ describe('InstallWizardModal Change setup', () => {
     expect(wrapper.emitted('navigate-list')).toHaveLength(1)
   })
 })
+
+describe('InstallWizardModal custom nodes', () => {
+  const searchCustomNodes = vi.fn(async () => [
+    {
+      id: 'comfyui-impact-subpack',
+      name: 'ComfyUI Impact Subpack',
+      description: 'Extra detector nodes.',
+      downloads: 2_400_000,
+      flagged: false
+    }
+  ])
+
+  async function openStandaloneSummary(host: { searchCustomNodes?: typeof searchCustomNodes }) {
+    Object.assign(window.api, host)
+    ;(window.api.getSources as ReturnType<typeof vi.fn>).mockResolvedValue([
+      {
+        id: 'standalone',
+        label: 'Standalone',
+        fields: [{ id: 'variant', label: 'Hardware', type: 'select' }]
+      },
+      { id: 'git', label: 'Git', fields: [] }
+    ])
+    ;(window.api.getFieldOptions as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { value: 'cpu', label: 'CPU' }
+    ])
+    const wrapper = mountModal()
+    const opening = (wrapper.vm as unknown as { open: () => Promise<void> }).open()
+    await flushPromises()
+    return { wrapper, opening }
+  }
+
+  async function install(wrapper: ReturnType<typeof mountModal>): Promise<void> {
+    await wrapper.get('.config-continue').trigger('click')
+    await flushPromises()
+  }
+
+  function installedWith(): Record<string, unknown> {
+    expect(window.api.addInstallation).toHaveBeenCalledTimes(1)
+    return vi.mocked(window.api.addInstallation).mock.calls[0]![0] as Record<string, unknown>
+  }
+
+  it('hides the Custom nodes row on a Desktop that cannot install custom nodes, and sends none', async () => {
+    const { wrapper, opening } = await openStandaloneSummary({})
+
+    const labels = wrapper.findAll('.config-summary-row').map((row) => row.get('span').text())
+    expect(labels).toEqual(['Hardware', 'Version', 'Location'])
+    expect(wrapper.find('[data-testid="install-custom-nodes"]').exists()).toBe(false)
+
+    await install(wrapper)
+    expect(installedWith()).not.toHaveProperty('customNodes')
+    await opening
+  })
+
+  it('adds a Custom nodes row after Location when the Desktop can install custom nodes', async () => {
+    const { wrapper, opening } = await openStandaloneSummary({ searchCustomNodes })
+
+    const labels = wrapper.findAll('.config-summary-row').map((row) => row.get('span').text())
+    expect(labels).toEqual(['Hardware', 'Version', 'Location', 'Custom nodes'])
+    expect(wrapper.get('[data-testid="install-custom-nodes-summary"]').text()).toBe('None')
+    await opening
+  })
+
+  it('installs the Popular packs, search results and GitHub links picked on the Custom nodes page', async () => {
+    const { wrapper, opening } = await openStandaloneSummary({ searchCustomNodes })
+
+    await wrapper.get('[data-testid="install-custom-nodes-toggle"]').trigger('click')
+    expect(
+      wrapper.find('[data-testid="config-summary"]').exists(),
+      'the page replaces the summary, like Change'
+    ).toBe(false)
+    await wrapper
+      .get('[data-testid="install-custom-node-comfyui-kjnodes"] [role="checkbox"]')
+      .trigger('click')
+    await wrapper
+      .get('[data-testid="install-custom-node-link"]')
+      .setValue('https://github.com/someone/ComfyUI-Linked.git')
+    await wrapper.get('[data-testid="install-custom-nodes-body"] form').trigger('submit')
+    await wrapper.get('[data-testid="install-custom-node-search"] input').setValue('impact')
+    await vi.waitFor(() =>
+      wrapper.get('[data-testid="install-custom-node-comfyui-impact-subpack"]')
+    )
+    expect(searchCustomNodes).toHaveBeenCalledWith('impact')
+    await wrapper
+      .get('[data-testid="install-custom-node-comfyui-impact-subpack"] [role="checkbox"]')
+      .trigger('click')
+    await wrapper.get('[data-testid="custom-nodes-save"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="install-custom-nodes-summary"]').text()).toBe(
+      'KJNodes, ComfyUI-Linked +1 more'
+    )
+    await install(wrapper)
+    expect(installedWith()).toMatchObject({
+      sourceId: 'standalone',
+      customNodes: [
+        { kind: 'registry', id: 'comfyui-kjnodes', name: 'KJNodes' },
+        { kind: 'git', url: 'https://github.com/someone/ComfyUI-Linked', name: 'ComfyUI-Linked' },
+        { kind: 'registry', id: 'comfyui-impact-subpack', name: 'ComfyUI Impact Subpack' }
+      ]
+    })
+    await opening
+  })
+
+  it('still warns about a flagged pack picked from search when the Custom nodes page is reopened', async () => {
+    const searchFlagged = vi.fn(async () => [
+      {
+        id: 'comfyui-risky-pack',
+        name: 'Risky Pack',
+        description: 'Flagged by the registry.',
+        downloads: 1_000,
+        flagged: true
+      }
+    ])
+    const { wrapper, opening } = await openStandaloneSummary({ searchCustomNodes: searchFlagged })
+
+    await wrapper.get('[data-testid="install-custom-nodes-toggle"]').trigger('click')
+    await wrapper.get('[data-testid="install-custom-node-search"] input').setValue('risky')
+    await vi.waitFor(() => wrapper.get('[data-testid="install-custom-node-comfyui-risky-pack"]'))
+    await wrapper
+      .get('[data-testid="install-custom-node-comfyui-risky-pack"] [role="checkbox"]')
+      .trigger('click')
+    await wrapper.get('[data-testid="custom-nodes-save"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="install-custom-nodes-toggle"]').trigger('click')
+    await flushPromises()
+
+    expect(
+      wrapper.find('[data-testid="install-custom-node-flagged-comfyui-risky-pack"]').exists()
+    ).toBe(true)
+    await opening
+  })
+
+  it('installs the saved custom nodes even if the source changes while the install is being prepared', async () => {
+    const { wrapper, opening } = await openStandaloneSummary({ searchCustomNodes })
+    await wrapper.get('[data-testid="install-custom-nodes-toggle"]').trigger('click')
+    await wrapper
+      .get('[data-testid="install-custom-node-comfyui-kjnodes"] [role="checkbox"]')
+      .trigger('click')
+    await wrapper.get('[data-testid="custom-nodes-save"]').trigger('click')
+    await flushPromises()
+    let finishBuild: (data: Record<string, unknown>) => void = () => {}
+    vi.mocked(window.api.buildInstallation).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishBuild = resolve as (data: Record<string, unknown>) => void
+        })
+    )
+
+    await wrapper.get('.config-continue').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="config-change-setup"]').trigger('click')
+    await flushPromises()
+    await pickSource(wrapper, 'install-source-git')
+    expect(sourceChecked(wrapper, 'install-source-git')).toBe('true')
+    finishBuild({ sourceId: 'standalone' })
+    await flushPromises()
+
+    expect(installedWith()).toMatchObject({
+      sourceId: 'standalone',
+      customNodes: [{ kind: 'registry', id: 'comfyui-kjnodes', name: 'KJNodes' }]
+    })
+    await opening
+  })
+
+  it('drops the packs ticked on the page when Discard is pressed', async () => {
+    const { wrapper, opening } = await openStandaloneSummary({ searchCustomNodes })
+
+    await wrapper.get('[data-testid="install-custom-nodes-toggle"]').trigger('click')
+    await wrapper
+      .get('[data-testid="install-custom-node-comfyui-kjnodes"] [role="checkbox"]')
+      .trigger('click')
+    await wrapper.get('[data-testid="custom-nodes-discard"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="install-custom-nodes-summary"]').text()).toBe('None')
+    await install(wrapper)
+    expect(installedWith()).not.toHaveProperty('customNodes')
+    await opening
+  })
+})
