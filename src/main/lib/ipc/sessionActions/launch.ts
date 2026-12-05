@@ -2217,8 +2217,13 @@ async function runLaunch(
       })
     }
     const driverHint = await nvidiaDriverTooOldHint(launchResult.stderr, inst)
-    const message = driverHint ? `${driverHint}\n\n${launchResult.message}` : launchResult.message
-    return { ok: false, message: assetsFailure?.message || message }
+    if (assetsFailure?.message) return { ok: false, message: assetsFailure.message }
+    if (!driverHint) return { ok: false, message: launchResult.message }
+    return {
+      ok: false,
+      message: `${driverHint.message}\n\n${launchResult.message}`,
+      nvidiaDriverHint: driverHint
+    }
   }
   clearBootPhases(sessionId)
   let { proc } = launchResult

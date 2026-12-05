@@ -156,14 +156,14 @@ describe('nvidiaDriverTooOldHint', () => {
 
   it('tells a GTX 1080 on CUDA 12.6 below 527.41 to update the driver, not to pick CUDA 12.6 again', async () => {
     machine({ driver: '512.15', caps: [PASCAL], installed: 'cu126' })
-    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone)).toBe(
+    expect((await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone))?.message).toBe(
       'errors.nvidiaDriverTooOldUpdate {"version":"527.41"}'
     )
   })
 
   it('gives a GTX 1080 on CUDA 13.0 below 527.41 generic advice, since no series runs on it at this driver', async () => {
     machine({ driver: '512.15', caps: [PASCAL], installed: 'cu130' })
-    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone)).toBe(
+    expect((await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone))?.message).toBe(
       'errors.nvidiaDriverTooOld'
     )
   })
@@ -171,7 +171,7 @@ describe('nvidiaDriverTooOldHint', () => {
   it('tells a GTX 1080 on Linux CUDA 13.0 to switch to CUDA 12.6, which its driver and GPU can run', async () => {
     setPlatform('linux')
     machine({ driver: '570.86.15', caps: [PASCAL], installed: 'cu130' })
-    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone)).toBe(
+    expect((await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone))?.message).toBe(
       'errors.nvidiaDriverTooOldSwitch {"series":"CUDA 12.6 (cu126)"}'
     )
   })
@@ -179,14 +179,14 @@ describe('nvidiaDriverTooOldHint', () => {
   it('gives generic advice on Linux when the GPU cannot be read', async () => {
     setPlatform('linux')
     machine({ driver: '570.86.15', caps: null, installed: 'cu130' })
-    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone)).toBe(
+    expect((await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone))?.message).toBe(
       'errors.nvidiaDriverTooOld'
     )
   })
 
   it('gives generic advice when the driver cannot be read', async () => {
     machine({ driver: null, caps: [AMPERE], installed: 'cu130' })
-    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone)).toBe(
+    expect((await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone))?.message).toBe(
       'errors.nvidiaDriverTooOld'
     )
   })
@@ -194,21 +194,21 @@ describe('nvidiaDriverTooOldHint', () => {
   it('gives generic advice when the installed PyTorch is unknown', async () => {
     machine({ driver: '566.36', caps: [AMPERE], installed: 'cu130' })
     vi.mocked(getTorchVersion).mockReturnValue(null)
-    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone)).toBe(
+    expect((await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone))?.message).toBe(
       'errors.nvidiaDriverTooOld'
     )
   })
 
   it('tells an RTX on CUDA 12.8 below 527.41 to update the driver, not to pick CUDA 12.8 again', async () => {
     machine({ driver: '512.15', caps: [AMPERE], installed: 'cu128' })
-    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone)).toBe(
+    expect((await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone))?.message).toBe(
       'errors.nvidiaDriverTooOldUpdate {"version":"527.41"}'
     )
   })
 
   it('tells an RTX on CUDA 13.0 at 566 to update to 580.88 or switch to the newest CUDA 12 series', async () => {
     machine({ driver: '566.36', caps: [AMPERE], installed: 'cu130' })
-    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone)).toBe(
+    expect((await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone))?.message).toBe(
       'errors.nvidiaDriverTooOldUpdateOrSwitch {"version":"580.88","series":"CUDA 12.8 (cu128)"}'
     )
   })
@@ -219,7 +219,7 @@ describe('nvidiaDriverTooOldHint', () => {
       { packages: { torch: TORCH.cu130 } } as TorchStackEntry,
       { packages: { torch: TORCH.cu126 } } as TorchStackEntry
     ])
-    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone)).toBe(
+    expect((await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone))?.message).toBe(
       'errors.nvidiaDriverTooOldUpdateOrSwitch {"version":"580.88","series":"CUDA 12.6 (cu126)"}'
     )
   })
@@ -231,7 +231,7 @@ describe('nvidiaDriverTooOldHint', () => {
       { packages: { torch: '2.12.0+cu128' } } as TorchStackEntry,
       { packages: { torch: TORCH.cu126 } } as TorchStackEntry
     ])
-    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone)).toBe(
+    expect((await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone))?.message).toBe(
       'errors.nvidiaDriverTooOldUpdateOrSwitch {"version":"580.88","series":"CUDA 12.6 (cu126)"}'
     )
   })
@@ -239,7 +239,7 @@ describe('nvidiaDriverTooOldHint', () => {
   it('still offers the driver update for CUDA 13.0 when only the built-in catalog is loaded', async () => {
     machine({ driver: '566.36', caps: [AMPERE], installed: 'cu130' })
     _setRemoteDefsForTest(null)
-    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone)).toBe(
+    expect((await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone))?.message).toBe(
       'errors.nvidiaDriverTooOldUpdateOrSwitch {"version":"580.88","series":"CUDA 12.8 (cu128)"}'
     )
   })
@@ -247,7 +247,7 @@ describe('nvidiaDriverTooOldHint', () => {
   it('tells a GTX 1080 on CUDA 13.0 with only the built-in catalog to switch, not to update the driver', async () => {
     machine({ driver: '566.36', caps: [PASCAL], installed: 'cu130' })
     _setRemoteDefsForTest(null)
-    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone)).toBe(
+    expect((await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone))?.message).toBe(
       'errors.nvidiaDriverTooOldSwitch {"series":"CUDA 12.6 (cu126)"}'
     )
   })
@@ -262,8 +262,35 @@ describe('nvidiaDriverTooOldHint', () => {
       } as TorchStackEntry,
       { packages: { torch: TORCH.cu126 } } as TorchStackEntry
     ])
-    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone)).toBe(
+    expect((await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone))?.message).toBe(
       'errors.nvidiaDriverTooOldUpdateOrSwitch {"version":"580.88","series":"CUDA 12.6 (cu126)"}'
     )
+  })
+
+  it('hands the driver minimum and the PyTorch to switch to over as data for the banner', async () => {
+    machine({ driver: '566.36', caps: [AMPERE], installed: 'cu130' })
+    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone)).toEqual({
+      message:
+        'errors.nvidiaDriverTooOldUpdateOrSwitch {"version":"580.88","series":"CUDA 12.8 (cu128)"}',
+      minimumDriverVersion: '580.88',
+      torchSwitch: { torch: TORCH.cu128, series: 'cu128', label: 'CUDA 12.8 (cu128)' }
+    })
+  })
+
+  it('hands over only the switch when a driver update cannot help this GPU', async () => {
+    setPlatform('linux')
+    machine({ driver: '570.86.15', caps: [PASCAL], installed: 'cu130' })
+    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone)).toEqual({
+      message: 'errors.nvidiaDriverTooOldSwitch {"series":"CUDA 12.6 (cu126)"}',
+      torchSwitch: { torch: TORCH.cu126, series: 'cu126', label: 'CUDA 12.6 (cu126)' }
+    })
+  })
+
+  it('hands over only the driver minimum when no other PyTorch runs today', async () => {
+    machine({ driver: '512.15', caps: [AMPERE], installed: 'cu128' })
+    expect(await nvidiaDriverTooOldHint(DRIVER_TOO_OLD_STDERR, standalone)).toEqual({
+      message: 'errors.nvidiaDriverTooOldUpdate {"version":"527.41"}',
+      minimumDriverVersion: '527.41'
+    })
   })
 })
