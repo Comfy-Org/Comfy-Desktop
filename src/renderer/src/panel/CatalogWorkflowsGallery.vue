@@ -451,7 +451,7 @@ onBeforeUnmount(() => stopArrivingPages?.())
             >
               <ArrowUpRight :size="16" :stroke-width="2.25" />
             </span>
-            <span class="absolute inset-x-3 bottom-3 flex flex-col gap-1">
+            <span class="absolute inset-x-3 bottom-3 flex flex-col-reverse gap-1">
               <span
                 class="truncate px-0.5 text-sm/[17px] font-semibold text-white"
                 data-testid="workflow-tile-title"

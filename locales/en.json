@@ -141,8 +141,6 @@
     "browse": {
       "label": "Browse templates",
       "all": "All templates",
-      "useCases": "Use cases",
-      "categories": "Categories",
       "images": "Images",
       "imageTools": "Image tools",
       "video": "Video",
@@ -153,7 +151,7 @@
     },
     "filters": {
       "label": "Filters",
-      "useCase": "Use case",
+      "category": "Category",
       "runsOn": "Runs on",
       "model": "Model",
       "all": "All",
@@ -185,15 +183,7 @@
       "newDescription": "Added in the last 30 days"
     },
     "layout": {
-      "label": "Layout",
-      "size": "Size",
-      "smaller": "Smaller cards",
-      "larger": "Larger cards",
-      "sizes": {
-        "small": "Small",
-        "medium": "Medium",
-        "large": "Large"
-      }
+      "label": "Layout"
     },
     "useCase": {
       "edit-images": "Image editing",
@@ -2161,6 +2151,12 @@
     "operationInProgress": "\"{operation}\" is currently in progress for this build. Would you like to cancel it?",
     "operationInProgressGeneric": "Another operation is currently in progress for this build. Would you like to cancel it?",
     "cancelOperation": "Cancel operation",
+    "buildStarting": "“{name}” is starting. Stop it to continue?",
+    "buildBusy": "“{name}” is busy: {operation}. Stop it to continue?",
+    "buildStartingStopOnly": "“{name}” is starting. Stop it?",
+    "buildBusyStopOnly": "“{name}” is busy: {operation}. Stop it?",
+    "stopAndContinue": "Stop and continue",
+    "stopOperation": "Stop",
     "stopRequired": "This build is currently running and must be stopped first.",
     "willStopRunning": "{name} is running and will be stopped first.",
     "willRestartRunning": "{name} is running and will restart.",
