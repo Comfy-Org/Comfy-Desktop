@@ -47,6 +47,7 @@ const isRunning = computed(() => cloudBuild.status === 'running')
 const isStopped = computed(() => cloudBuild.status === 'stopped')
 const isChanging = computed(() => isChangingStatus(cloudBuild.status))
 const STOPPED_GLOW = '#6b6b6b'
+const canOpen = computed(() => startsDeployments || cloudBuild.status === 'running')
 const canStart = computed(() => cloudBuild.status === 'stopped' && startsDeployments)
 const canStop = computed(() => cloudBuild.status !== 'stopped' && cloudBuild.status !== 'stopping')
 
@@ -123,10 +124,12 @@ function select(action: CloudBuildMenuAction): void {
 
 <template>
   <div
-    class="chooser-tile chooser-tile--cloud-build group/tile relative flex h-25 min-w-0 cursor-pointer items-center gap-[18px] overflow-hidden rounded-2xl bg-card bg-[linear-gradient(180deg,var(--build-card-sheen),transparent_40%)] [box-shadow:var(--build-card-highlight)] px-[18px] transition-colors select-none hover:bg-(--build-card-hover)"
+    class="chooser-tile chooser-tile--cloud-build group/tile relative flex h-25 min-w-0 items-center gap-[18px] overflow-hidden rounded-2xl bg-card bg-[linear-gradient(180deg,var(--build-card-sheen),transparent_40%)] [box-shadow:var(--build-card-highlight)] px-[18px] transition-colors select-none"
+    :class="canOpen && 'cursor-pointer hover:bg-(--build-card-hover)'"
     :data-testid="`managed-build-cloud-${cloudBuild.deploymentId}`"
   >
     <button
+      v-if="canOpen"
       type="button"
       class="absolute inset-0 rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       :aria-label="`${cloudBuild.name}, ${t('chooser.openInstall')}`"

@@ -1980,18 +1980,30 @@ describe('ChooserView managed builds', () => {
     ).toBe(true)
   })
 
-  it('opens a stopped Cloud build for a member without starting it', async () => {
-    const api = installManagedApi(true, [{ ...hunyuanOnCloud, status: 'stopped' }], 'member')
+  it('lets a member open only a running Cloud build', async () => {
+    const api = installManagedApi(
+      true,
+      [
+        { ...hunyuanOnCloud, status: 'stopped' },
+        { ...hunyuanOnCloud, deploymentId: 'd2', buildId: 'b2' }
+      ],
+      'member'
+    )
     const wrapper = mountChooser()
     await flushPromises()
 
+    expect(
+      wrapper
+        .find('[data-testid="managed-build-cloud-d1"] [data-testid="managed-build-cloud-open"]')
+        .exists()
+    ).toBe(false)
     await wrapper
-      .get('[data-testid="managed-build-cloud-d1"] [data-testid="managed-build-cloud-open"]')
+      .get('[data-testid="managed-build-cloud-d2"] [data-testid="managed-build-cloud-open"]')
       .trigger('click')
     await flushPromises()
 
     expect(api.comfybuilder.runCloudBuildAction).not.toHaveBeenCalled()
-    expect(api.comfybuilder.openCloudBuild).toHaveBeenCalledWith('d1', 'Hunyuan video')
+    expect(api.comfybuilder.openCloudBuild).toHaveBeenCalledExactlyOnceWith('d2', 'Hunyuan video')
   })
 
   it('sends the deployment name for the Cloud window title', async () => {

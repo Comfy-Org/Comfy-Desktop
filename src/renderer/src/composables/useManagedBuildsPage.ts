@@ -480,6 +480,7 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
 
   async function openCloudBuild(cloudBuild: DevPlatformCloudBuild): Promise<void> {
     const startsHere = startsDeployments.value
+    if (!startsHere && cloudBuild.status !== 'running') return
     if (
       startsHere &&
       cloudBuild.status === 'stopped' &&
