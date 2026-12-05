@@ -16,6 +16,8 @@ import '../assets/main.css'
 import { useDialogs } from '../composables/useDialogs'
 import { useModal } from '../composables/useModal'
 import CatalogWorkflowDialog from './CatalogWorkflowDialog.vue'
+import CatalogWorkflowExamples from './CatalogWorkflowExamples.vue'
+import WorkflowResultPreview from './WorkflowResultPreview.vue'
 import { provideBuildMenuHost } from './home/useBuildMenu'
 
 const launchCatalogWorkflow = vi.fn<ElectronApi['launchCatalogWorkflow']>()
@@ -1319,19 +1321,181 @@ describe('when the page cannot say everything yet', () => {
 })
 
 describe('the workflow page', () => {
-  it('draws the workflow’s graph and lists its details', async () => {
+  it('lists the workflow’s details and shows no graph', async () => {
     const dialog = await mountDialog([LAB, CLOUD])
-
-    await dialog.get('[data-testid="workflow-tab-graph"]').trigger('click')
     await flushPromises()
 
-    expect(
-      dialog.findAll('[data-testid="workflow-graph-node"]').map((node) => node.text())
-    ).toEqual(['UNETLoader', 'SaveVideo'])
+    expect(dialog.find('[data-testid="workflow-tab-graph"]').exists()).toBe(false)
     const details = dialog.get('[data-testid="workflow-details"]').text()
     expect(details).toContain('ComfyUI')
     expect(details).toContain('17,826')
     expect(details).toContain('Open source')
+  })
+
+  it('opens on the picture its card shows, not another example', async () => {
+    const card = 'https://comfy.org/workflows/media/card.webp'
+    const other = 'https://comfy.org/workflows/media/other.mp4'
+    const withExamples = {
+      ...WORKFLOW,
+      thumbnailUrl: card,
+      media: [
+        { url: other, kind: 'video' as const, width: 1280, height: 720 },
+        { url: card, kind: 'image' as const, width: 512, height: 512 }
+      ]
+    }
+    const dialog = await mountDialog([LAB, CLOUD], withExamples)
+
+    const shown = dialog.get('[data-testid="workflow-result-media"]')
+    expect(shown.element.tagName).toBe('IMG')
+    expect(shown.attributes('src')).toBe(card)
+  })
+
+  const EXAMPLES = [
+    {
+      url: 'https://comfy.org/workflows/media/one.webp',
+      kind: 'image' as const,
+      width: 64,
+      height: 64
+    },
+    {
+      url: 'https://comfy.org/workflows/media/two.webp',
+      kind: 'image' as const,
+      width: 64,
+      height: 64
+    },
+    {
+      url: 'https://comfy.org/workflows/media/three.webp',
+      kind: 'image' as const,
+      width: 64,
+      height: 64
+    }
+  ]
+
+  function pickedExample(dialog: Awaited<ReturnType<typeof mountDialog>>): number {
+    return dialog
+      .findAll('[data-testid^="workflow-example-"][aria-current]')
+      .findIndex((thumb) => thumb.attributes('aria-current') === 'true')
+  }
+
+  it('scrolls the strip to the example the page opens on', async () => {
+    const scrolled = vi.spyOn(HTMLElement.prototype, 'scrollIntoView')
+    const last = EXAMPLES[EXAMPLES.length - 1]!
+    await mountDialog([LAB, CLOUD], { ...WORKFLOW, thumbnailUrl: last.url, media: EXAMPLES })
+    await flushPromises()
+
+    const targets = scrolled.mock.contexts.map((element) =>
+      (element as HTMLElement).getAttribute('data-testid')
+    )
+    expect(targets).toContain(`workflow-example-${EXAMPLES.length - 1}`)
+    scrolled.mockRestore()
+  })
+
+  it('scrolls the picked example back into view when the strip narrows', async () => {
+    const host = document.createElement('div')
+    host.style.cssText = 'width: 400px'
+    document.body.append(host)
+    const strip = mount(CatalogWorkflowExamples, {
+      attachTo: host,
+      props: { examples: EXAMPLES, at: EXAMPLES.length - 1 }
+    })
+    await flushPromises()
+    const nav = strip.get('nav').element
+    const picked = strip.get(`[data-testid="workflow-example-${EXAMPLES.length - 1}"]`).element
+
+    host.style.width = '120px'
+
+    await vi.waitFor(() =>
+      expect(picked.getBoundingClientRect().right).toBeLessThanOrEqual(
+        nav.getBoundingClientRect().right
+      )
+    )
+    strip.unmount()
+    host.remove()
+  })
+
+  it('steps through the examples with the arrows and stops at each end', async () => {
+    const dialog = await mountDialog([LAB, CLOUD], { ...WORKFLOW, media: EXAMPLES })
+    const previous = dialog.get('[data-testid="workflow-example-previous"]')
+    const next = dialog.get('[data-testid="workflow-example-next"]')
+
+    expect(pickedExample(dialog)).toBe(0)
+    expect(previous.attributes('disabled')).toBeDefined()
+    expect(dialog.get('[data-testid="workflow-example-count"]').text()).toBe('1 of 3')
+
+    await next.trigger('click')
+    await next.trigger('click')
+
+    expect(pickedExample(dialog)).toBe(2)
+    expect(next.attributes('disabled')).toBeDefined()
+    expect(dialog.get('[data-testid="workflow-example-count"]').text()).toBe('3 of 3')
+
+    await previous.trigger('click')
+    expect(pickedExample(dialog)).toBe(1)
+    expect(dialog.findComponent(WorkflowResultPreview).props('media')?.url).toBe(EXAMPLES[1]?.url)
+  })
+
+  it('jumps to an example picked from the strip', async () => {
+    const dialog = await mountDialog([LAB, CLOUD], { ...WORKFLOW, media: EXAMPLES })
+
+    await dialog.get('[data-testid="workflow-example-2"]').trigger('click')
+
+    expect(pickedExample(dialog)).toBe(2)
+    expect(dialog.get('[data-testid="workflow-example-2"]').attributes('aria-current')).toBe('true')
+  })
+
+  it('moves between examples with the left and right arrow keys', async () => {
+    const dialog = await mountDialog([LAB, CLOUD], { ...WORKFLOW, media: EXAMPLES })
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', cancelable: true }))
+    await flushPromises()
+    expect(pickedExample(dialog)).toBe(1)
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', cancelable: true }))
+    await flushPromises()
+    expect(pickedExample(dialog)).toBe(0)
+  })
+
+  it('leaves the arrow keys to a text field that has focus', async () => {
+    const dialog = await mountDialog([LAB, CLOUD], { ...WORKFLOW, media: EXAMPLES })
+    const field = document.createElement('input')
+    document.body.append(field)
+
+    field.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true })
+    )
+    await flushPromises()
+
+    expect(pickedExample(dialog)).toBe(0)
+    field.remove()
+  })
+
+  it('says a picked example could not load instead of showing the card picture in its place', async () => {
+    const card = `data:image/svg+xml,${encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="red"/></svg>'
+    )}`
+    const dialog = await mountDialog([LAB, CLOUD], {
+      ...WORKFLOW,
+      thumbnailUrl: card,
+      media: [
+        { url: 'data:image/png;base64,broken', kind: 'image' as const, width: 64, height: 64 }
+      ]
+    })
+
+    await dialog.get('[data-testid="workflow-example-1"]').trigger('click')
+
+    await vi.waitFor(() =>
+      expect(dialog.get('[data-testid="workflow-result-unavailable"]').text()).toBe(
+        "This example couldn't load."
+      )
+    )
+    expect(pickedExample(dialog)).toBe(1)
+    expect(dialog.find('[data-testid="workflow-result-placeholder"]').exists()).toBe(false)
+  })
+
+  it('shows no example controls when there is only one picture', async () => {
+    const dialog = await mountDialog([LAB, CLOUD], { ...WORKFLOW, media: EXAMPLES.slice(0, 1) })
+
+    expect(dialog.find('[data-testid="workflow-examples"]').exists()).toBe(false)
   })
 
   it('lists each file with its size when the picked build lacks files', async () => {
