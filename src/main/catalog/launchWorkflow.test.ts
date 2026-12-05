@@ -696,6 +696,27 @@ describe('launching workflows from the published catalog', () => {
 
 describe('downloading one file a catalog workflow needs', () => {
   const ONE_MODEL = { directory: MODEL.directory, filename: MODEL.filename }
+  const SECOND_MODEL = { directory: 'loras', filename: 'second.safetensors' }
+
+  function useTwoModelGraph(): void {
+    const second = {
+      id: 6,
+      type: 'LoraLoader',
+      widgets_values: [SECOND_MODEL.filename, 1, 1],
+      properties: {
+        models: [
+          {
+            name: SECOND_MODEL.filename,
+            url: 'https://huggingface.co/Comfy-Org/repo/resolve/main/second.safetensors',
+            directory: SECOND_MODEL.directory
+          }
+        ]
+      }
+    }
+    mocks.fetch.mockImplementation(async () =>
+      Response.json({ ...GRAPH, nodes: [...GRAPH.nodes, second] })
+    )
+  }
 
   it('downloads only the asked model into the build, answers once it is in place, and refreshes the lists', async () => {
     transfersModels('completesLater')
@@ -752,6 +773,50 @@ describe('downloading one file a catalog workflow needs', () => {
       { downloaded: false, cancelled: true }
     ])
     expect(hasActiveTemplateDownloads()).toBe(false)
+  })
+
+  it('answers cancelled, not failed, when the model is cancelled in Downloads', async () => {
+    transfersModels('cancelledInDownloads')
+
+    expect(
+      await downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
+    ).toEqual({ downloaded: false, cancelled: true })
+  })
+
+  it('says the disk is full instead of starting a model that does not fit next to the ones still downloading', async () => {
+    useTwoModelGraph()
+    transfersModels('hangs')
+    mocks.diskSpace.mockResolvedValue({ free: MODEL_BYTES.length * 1.5, total: 1e15 })
+    const first = downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
+    await vi.waitFor(() => expect(mocks.transfer).toHaveBeenCalledOnce())
+
+    const second = await downloadCatalogWorkflowFile(
+      'catalog-id',
+      'inst-local',
+      'personal',
+      SECOND_MODEL
+    )
+    cancelCatalogWorkflowFile('catalog-id', 'inst-local', ONE_MODEL)
+
+    expect(second).toEqual({ downloaded: false, error: 'workflowLaunch.noDiskSpace' })
+    expect(mocks.transfer).toHaveBeenCalledOnce()
+    expect(await first).toEqual({ downloaded: false, cancelled: true })
+  })
+
+  it('starts the next model once the space the earlier one needed is free again', async () => {
+    useTwoModelGraph()
+    transfersModels('hangs')
+    mocks.diskSpace.mockResolvedValue({ free: MODEL_BYTES.length * 1.5, total: 1e15 })
+    const first = downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
+    await vi.waitFor(() => expect(mocks.transfer).toHaveBeenCalledOnce())
+    cancelCatalogWorkflowFile('catalog-id', 'inst-local', ONE_MODEL)
+    await first
+
+    const second = downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', SECOND_MODEL)
+    await vi.waitFor(() => expect(mocks.transfer).toHaveBeenCalledTimes(2))
+    cancelCatalogWorkflowFile('catalog-id', 'inst-local', SECOND_MODEL)
+
+    expect(await second).toEqual({ downloaded: false, cancelled: true })
   })
 
   it('reports how far the model has come, with the build and file it belongs to', async () => {
