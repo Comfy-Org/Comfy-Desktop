@@ -107,6 +107,16 @@ build. A page can name the run that asks with the model's optional `run` key;
 model. Desktop pauses the download, keeping the part already saved, unless
 another run or window still waits for the file.
 
+A build from `localBuilds()` may include an `updateVersion` label from Desktop's
+last update check. When the person chooses to update that build, call
+`updateLocal({ build: id })`. Pass `minVersion` to update only when the installed
+ComfyUI needs a newer version. Desktop asks for confirmation before updating.
+For a running build, Desktop asks the person to let jobs finish and stop the
+build in Manage. When they retry, the confirmation offers to restart it after
+the update. The result has state `done`, `cancelled` or `failed`, with an
+`error` message on failure. Check for the method before offering an update on
+older Desktop versions, and refresh `localBuilds()` afterwards.
+
 `machine()` gives the operating system, and the memory of the graphics card or
 that there is no GPU when Desktop can read it. Desktop waits at most 5 seconds
 for the asynchronous part of that read; a driver tool that it waits for
@@ -142,7 +152,20 @@ sends while the view loads another app is dropped.
 - A name starts with a lowercase letter, then lowercase letters, digits and
   `_`, up to 48 characters in all (`^[a-z][a-z0-9_]{0,47}$`), so `2_click` is
   dropped. `app_opened`, `app_page_failed`, `run_finished` and `setup` are
-  Desktop's own and are refused, and so is `error`.
+  Desktop's own and are refused, and so is `error`. One exception: a page
+  reports how a run it sent to Comfy Cloud ended, which Desktop cannot see, as
+  `run_finished` with `where: 'cloud'` and an `outcome` of `success`,
+  `failed`, `cancelled` or `refused`. Desktop keeps only those two
+  properties, sends at most 20 such events a minute from all pages, and refuses
+  any other `run_finished` from a page. Older Desktop builds drop it without
+  telling the page.
+- Desktop sends one `run_finished` for each prompt a page sends to this
+  computer. When one request of the person takes several prompts, the page
+  puts `continues: true` in `extra_data.comfy_app` of each prompt the request
+  goes on from when it succeeds. Desktop then sends that prompt's
+  `run_finished` only when it does not succeed. A request that stops after
+  such a prompt succeeds, because the page rejects its result or ComfyUI
+  refuses the next prompt, gets no `run_finished` for how it ended.
 - Desktop keeps up to 16 properties. A key starts with a lowercase letter,
   then lowercase letters, digits and `_`, up to 32 characters in all
   (`^[a-z][a-z0-9_]{0,31}$`), so `{ Run: true }` is dropped. A value is a
@@ -180,7 +203,7 @@ its own way to reach a local ComfyUI as the fallback, and sends no events.
 
 ## Provenance
 
-Generated from `src/types/comfyDesktopBridge.ts` in
+Generated from `packages/host-contract/src/types/comfyDesktopBridge.ts` in
 [Comfy-Org/Comfy-Desktop](https://github.com/Comfy-Org/Comfy-Desktop), which is
 the same file the preload implements. Edit that file, run
 `pnpm run bridge-types:gen`, and bump the version in this package's

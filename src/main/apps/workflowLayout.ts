@@ -1,4 +1,4 @@
-import type { ComfyDesktopWorkflowLayout } from '../../types/comfyDesktopBridge'
+import type { ComfyDesktopWorkflowLayout } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 
 export type WorkflowLayout = Required<ComfyDesktopWorkflowLayout>
 type Box = [number, number, number, number]

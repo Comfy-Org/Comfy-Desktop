@@ -8,8 +8,8 @@ import {
   AGENT_REQUIREMENTS_PHASE,
   FRONTEND_RESTORE_PHASE,
   buildLaunchPhases
-} from '../../../main/lib/launchPhases'
-import { createLaunchProgressTracker } from '../../../main/lib/launchProgress'
+} from '@comfyorg/desktop-host-contract/src/shared/launchPhases'
+import { createLaunchProgressTracker } from '@comfyorg/desktop-host-contract/src/shared/launchProgress'
 
 const modal = vi.hoisted(() => ({ confirm: vi.fn(), alert: vi.fn() }))
 vi.mock('../composables/useModal', () => ({ useModal: () => modal }))

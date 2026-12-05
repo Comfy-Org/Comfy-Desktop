@@ -1,9 +1,12 @@
+/// <reference types="node" />
 import type { FirstUseMode } from '../shared/firstUseMode'
+import type { CustomNodeSearchResult } from '../shared/customNodeSearch'
 import type { GpuTier } from '../shared/gpuTier'
 import type { AppTags } from '../shared/appTags'
 import type { NewWindowDashboardPage } from '../shared/dashboardPages'
+import type { DeployFailureReason } from '../shared/deployFailureReason'
 export type { FirstUseMode }
-import type { PlatformSettingsPage } from '../main/devplatform/config'
+import type { PlatformSettingsPage } from '../shared/platformSettings'
 export type { PlatformSettingsPage }
 
 import type {
@@ -12,7 +15,7 @@ import type {
   WorkspaceSwitchFailure,
   WorkspaceSwitchIntent,
   WorkspaceSwitchStatus
-} from '../main/cloud/types'
+} from './cloudAuth'
 export type {
   AuthStatus,
   Workspace,
@@ -21,10 +24,10 @@ export type {
   WorkspaceSwitchStatus
 }
 
-import type { BetaActivationNotice } from '../main/lib/betaActivationNotice'
+import type { BetaActivationNotice } from './betaActivationNotice'
 export type { BetaActivationNotice }
 
-import type { KnownSettingKey, KnownSettings } from '../main/settings'
+import type { KnownSettingKey, KnownSettings } from './settings'
 import type { ComfyDesktopOpenInComfy, ComfyDesktopRun } from './comfyDesktopBridge'
 
 export interface CoachmarkBeakPayload {
@@ -95,12 +98,15 @@ export interface DeployHandoff {
   snapshotPath: string
 }
 
-export type DeployHandoffResult = ({ ok: true } & DeployHandoff) | { ok: false; message: string }
-
-export interface PromoteLocalInstanceResult {
-  ok: boolean
-  message?: string
+export interface DeployFailure {
+  ok: false
+  message: string
+  reason: DeployFailureReason
 }
+
+export type DeployHandoffResult = ({ ok: true } & DeployHandoff) | DeployFailure
+
+export type PromoteLocalInstanceResult = { ok: true } | DeployFailure
 
 export type Unsubscribe = () => void
 
@@ -290,6 +296,8 @@ export type CatalogWorkflowLicense = 'open-source' | 'partner'
 
 export type CatalogWorkflowMakes = 'picture' | 'video' | 'sound' | '3d' | 'text'
 
+export type CatalogWorkflowInputKind = 'image' | 'video' | 'audio' | '3d'
+
 export interface CatalogWorkflowCollection {
   title: string
   useCase: boolean
@@ -316,6 +324,7 @@ export interface CatalogWorkflow {
   tutorialUrl: string | null
   badges?: AppBadge[]
   makes?: CatalogWorkflowMakes
+  inputKinds?: Partial<Record<CatalogWorkflowInputKind, number>>
   downloadBytes?: number
   curatorRank?: number
   collection?: CatalogWorkflowCollection
@@ -329,6 +338,7 @@ export interface CatalogWorkflowModel {
 
 export interface CatalogWorkflowInput {
   filename: string
+  mediaType: 'image' | 'video' | 'audio'
   sizeBytes: number | null
 }
 
@@ -336,11 +346,15 @@ export interface CatalogWorkflowNeeds {
   graph: Record<string, unknown> | null
   models: CatalogWorkflowModel[]
   inputs: CatalogWorkflowInput[]
+  inputs3d: number
   missingByBuild: Record<string, string[]>
   missingInputsByBuild: Record<string, string[]>
 }
 
 export type CatalogWorkflowTarget = { where: 'cloud' } | { where: 'local'; build: string }
+
+export type CatalogWorkflowLaunch =
+  ComfyDesktopOpenInComfy | { opened: false; error: ''; dismissed: true }
 
 export type AssetKind = 'image' | 'video' | 'audio' | '3d'
 
@@ -604,6 +618,21 @@ export interface PromptDef {
 export interface ModalDetailGroup {
   label: string
   items: string[]
+}
+
+export interface SystemModalSpec {
+  id: string
+  title: string
+  message: string
+  hint?: string
+  note?: string
+  details?: ModalDetailGroup[]
+  confirmLabel: string
+  cancelLabel: string
+  confirmStyle?: 'primary' | 'danger'
+  secondaryLabel?: string
+  secondaryStyle?: 'primary' | 'danger' | 'default'
+  theme: { bg: string; text: string }
 }
 
 export interface ListAction {
@@ -1315,6 +1344,7 @@ export interface ElectronApi {
     selections: Record<string, FieldOption>
   ): Promise<Record<string, unknown>>
   getDefaultInstallDir(): Promise<string>
+  searchCustomNodes?(query: string): Promise<CustomNodeSearchResult[]>
   detectGPU(): Promise<GPUInfo | null>
   validateHardware(): Promise<HardwareValidation>
   checkNvidiaDriver(): Promise<NvidiaDriverCheck | null>
@@ -1451,7 +1481,7 @@ export interface ElectronApi {
     target: CatalogWorkflowTarget,
     workspaceId: string,
     options?: { downloadMissing?: boolean }
-  ): Promise<ComfyDesktopOpenInComfy>
+  ): Promise<CatalogWorkflowLaunch>
   listApps(): Promise<AppCard[]>
   listHiddenApps(): Promise<HiddenAppsList>
   openHiddenAppDraft(appId: string): Promise<DraftAppRequest | null>

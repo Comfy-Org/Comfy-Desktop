@@ -1,7 +1,7 @@
 import { app, ipcMain } from 'electron'
 
 import { findEntryByComfySender } from '../../host/registry'
-import type { ComfyDesktop2AuthState } from '../../../types/comfyDesktopBridge'
+import type { ComfyDesktop2AuthState } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import {
   billingHandoffForSender,
   cloudOriginForSender,

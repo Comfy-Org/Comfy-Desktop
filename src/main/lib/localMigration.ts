@@ -10,7 +10,7 @@ import type { MigrationTools, StandaloneTargetSelection } from './standaloneMigr
 import type { Snapshot, SnapshotExportEnvelope } from './snapshots'
 import type { InstallationRecord } from '../installations'
 import * as i18n from './i18n'
-import { DEFAULT_INSTALL_NAME } from '../../shared/defaultInstallName'
+import { DEFAULT_INSTALL_NAME } from '@comfyorg/desktop-host-contract/src/shared/defaultInstallName'
 
 function findPortablePython(installPath: string): string | null {
   const direct = path.join(installPath, 'python_embeded', 'python.exe')

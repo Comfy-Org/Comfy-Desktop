@@ -1,6 +1,6 @@
 import type { Session } from 'electron'
 
-import type { AppsLocation } from '../../shared/appsLocation'
+import type { AppsLocation } from '@comfyorg/desktop-host-contract/src/shared/appsLocation'
 import { appsListUrl, savedListBody } from './appsCatalog'
 import { currentAppsLocation } from './appsConfig'
 

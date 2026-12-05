@@ -4,7 +4,7 @@ import { execFile, spawn } from 'child_process'
 import type { ChildProcess } from 'child_process'
 import { killProcTree } from './process'
 import { stripAnsi } from './stderrTail'
-import { scrubAll } from '../../shared/piiScrub'
+import { scrubAll } from '@comfyorg/desktop-host-contract/src/shared/piiScrub'
 
 export const PYTORCH_RE = /^(torch|torchvision|torchaudio|torchsde)(\s*[<>=!~;[#]|$)/i
 

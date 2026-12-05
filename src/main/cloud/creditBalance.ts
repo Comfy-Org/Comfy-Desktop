@@ -1,4 +1,4 @@
-import type { CreditBalanceState } from '../../types/ipc'
+import type { CreditBalanceState } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { CLOUD_CONFIG } from './config'
 
 export const CREDIT_BALANCE_MIN_INTERVAL_MS = 30_000

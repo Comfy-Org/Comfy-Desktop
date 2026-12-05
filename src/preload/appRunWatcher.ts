@@ -1,4 +1,4 @@
-import { MAX_REPORTED_RUNS } from '../shared/reportedRuns'
+import { MAX_REPORTED_RUNS } from '@comfyorg/desktop-host-contract/src/shared/reportedRuns'
 
 export const RUN_TOAST_SELECTOR = '.cs-toasts .cs-toast'
 

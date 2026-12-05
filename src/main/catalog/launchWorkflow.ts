@@ -1,7 +1,9 @@
 import type { WebContents } from 'electron'
-import type { ComfyDesktopOpenInComfy } from '../../types/comfyDesktopBridge'
-import type { CatalogWorkflowTarget } from '../../types/ipc'
-import { PERSONAL_WORKSPACE_ID } from '../../shared/workspaces'
+import type {
+  CatalogWorkflowLaunch,
+  CatalogWorkflowTarget
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
+import { PERSONAL_WORKSPACE_ID } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { catalogBuildRefusal, type CatalogBuildRules } from '../apps/catalogBuild'
 import { usableLocalBuilds } from '../apps/localBuild'
 import { openCatalogInComfy, refreshModelListsIn, updateRunGateIn } from '../apps/openInComfy'
@@ -170,13 +172,14 @@ interface CatalogLaunch {
   downloadMissing: boolean
 }
 
-const launchesUnderWay = new WeakMap<WebContents, Map<string, Promise<ComfyDesktopOpenInComfy>>>()
+const launchesUnderWay = new WeakMap<WebContents, Map<string, Promise<CatalogWorkflowLaunch>>>()
 
-function launchKey({ workflow, target, workspaceId }: CatalogLaunch): string {
+function launchKey({ workflow, target, workspaceId, downloadMissing }: CatalogLaunch): string {
   return JSON.stringify([
     workflow.card.id,
     target.where === 'local' ? target.build : null,
-    workspaceId
+    workspaceId,
+    downloadMissing
   ])
 }
 
@@ -186,7 +189,7 @@ export async function launchCatalogWorkflow(
   rawTarget: unknown,
   rawWorkspaceId: unknown,
   rawOptions?: unknown
-): Promise<ComfyDesktopOpenInComfy> {
+): Promise<CatalogWorkflowLaunch> {
   const target = readTarget(rawTarget)
   const { downloadMissing } = readOptions(rawOptions)
   const workspaceId = readWorkspaceId(rawWorkspaceId)
@@ -202,7 +205,7 @@ export async function launchCatalogWorkflow(
 
   const launch = { workflow, target, workspaceId, downloadMissing }
   const key = launchKey(launch)
-  const underWay = launchesUnderWay.get(page) ?? new Map<string, Promise<ComfyDesktopOpenInComfy>>()
+  const underWay = launchesUnderWay.get(page) ?? new Map<string, Promise<CatalogWorkflowLaunch>>()
   launchesUnderWay.set(page, underWay)
   const same = underWay.get(key)
   if (same) return same
@@ -216,7 +219,7 @@ export async function launchCatalogWorkflow(
 async function openListedWorkflow(
   page: WebContents,
   { workflow, target, workspaceId, downloadMissing }: CatalogLaunch
-): Promise<ComfyDesktopOpenInComfy> {
+): Promise<CatalogWorkflowLaunch> {
   const session = getCloudSession()
   const subject = session.currentSubject()
   const scope = {
