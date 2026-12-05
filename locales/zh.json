@@ -95,7 +95,7 @@
       "updateInvalid": "请选择本地构建和有效的 ComfyUI 版本。",
       "updateConfirm": "更新{name}？",
       "updateDetail": "Desktop 将通过此构建配置的来源安装更新。",
-      "updateRequiresStop": "请等待 {name} 的任务完成，在“管理”中停止此构建，然后回到这里重试更新。",
+      "updateRequiresStop": "等 {name} 的任务完成后，在“管理”中选择“更多 (…)”→“停止”。然后回到这里，选择“更新”以更新并重启此构建。",
       "updateRestart": "更新并重启",
       "updateRestartDetail": "更新完成后，Desktop 将重新启动你停止的构建。",
       "updateOfferChanged": "可用更新已更改。请再次选择更新以查看详情。",
