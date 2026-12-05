@@ -1081,7 +1081,8 @@ async function handOffInstall(result: InstallBuildResult, failureTitle: string):
 
 async function handleWorkspaceBuildSave(): Promise<void> {
   const build = selectedBuild.value
-  if (!build || !(await validateSelectedInstallRoot())) return
+  if (!build || (await freeBuildName()) === null) return
+  if (!(await validateSelectedInstallRoot())) return
 
   if (instPath.value && estimatedInstallSize.value > 0) {
     try {

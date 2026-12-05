@@ -1504,6 +1504,38 @@ describe('InstallWizardModal workspace Builds', () => {
     expect(window.api.buildInstallation).not.toHaveBeenCalled()
   })
 
+  it('does not install the team build under a numbered name when Install is clicked before the name check answers', async () => {
+    signInToWorkspace([{ id: 'ready', name: 'Ready Build', state: 'installable' }])
+    ;(window.api.comfybuilder.installBuild as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: true,
+      entry: { id: 'managed-1', name: 'ComfyUI (1)' }
+    })
+    const wrapper = await openWorkspaceModal()
+    await wrapper.get('[data-testid="config-save-changes"]').trigger('click')
+    await flushPromises()
+
+    const editTimeAnswer = Promise.withResolvers<string>()
+    window.api.getUniqueName = vi.fn(async (base: string) =>
+      base === 'ComfyUI' ? 'ComfyUI (1)' : base
+    )
+    ;(window.api.getUniqueName as ReturnType<typeof vi.fn>).mockReturnValueOnce(
+      editTimeAnswer.promise
+    )
+
+    await wrapper.get('#inst-name-standalone').setValue('ComfyUI')
+    await flushPromises()
+    expect(wrapper.find('#inst-name-standalone-error').exists()).toBe(false)
+
+    await wrapper.get('.config-continue').trigger('click')
+    await flushPromises()
+
+    expect(window.api.getUniqueName).toHaveBeenLastCalledWith('ComfyUI')
+    expect(window.api.comfybuilder.installBuild).not.toHaveBeenCalled()
+    expect(wrapper.get('#inst-name-standalone-error').text()).toBe(
+      'A build named "ComfyUI" already exists. Please choose a different name.'
+    )
+  })
+
   it('saves a team build picked in first-use Change back to Set up without installing it', async () => {
     signInToWorkspace([
       {
