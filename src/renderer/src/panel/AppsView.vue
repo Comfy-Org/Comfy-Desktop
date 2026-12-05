@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useId, w
 import { useI18n } from 'vue-i18n'
 import { AppWindow, Plus, Search } from '@lucide/vue'
 import { useEventListener, useLocalStorage } from '@vueuse/core'
-import { stillsOf } from '../../../shared/appStills'
+import { stillsOf } from '@comfyorg/desktop-host-contract/src/shared/appStills'
 import Button from '@comfyorg/design-system/button/Button'
 import Skeleton from '@comfyorg/design-system/skeleton/Skeleton'
 import AppPageHost from './AppPageHost.vue'
@@ -14,8 +14,12 @@ import CatalogWorkflowsGallery from './CatalogWorkflowsGallery.vue'
 import ExploreLayoutOptions from './ExploreLayoutOptions.vue'
 import ExploreWorkflowFilters from './ExploreWorkflowFilters.vue'
 import {
+  activeFilterCount,
+  browseOptions,
   CARD_SIZES,
-  NO_FILTERS,
+  filterWorkflows,
+  inBrowse,
+  noWorkflowFilters,
   WORKFLOW_SORTS,
   workflowFacets,
   type CardSize,
@@ -60,10 +64,38 @@ const query = computed({
 })
 const workflowsVisited = ref(false)
 const listedWorkflows = ref<CatalogWorkflow[]>([])
-const facets = computed(() => workflowFacets(listedWorkflows.value))
-const filters = ref<WorkflowFilters>({ ...NO_FILTERS })
+const filters = ref<WorkflowFilters>(noWorkflowFilters())
 const storedSize = useLocalStorage<string>('comfy.desktop.explore.workflowSize', 'medium')
-const storedSort = useLocalStorage<string>('comfy.desktop.explore.workflowSort', 'popular')
+const storedSort = useLocalStorage<string>('comfy.desktop.explore.workflowOrder', 'recommended')
+const storedBrowse = useLocalStorage<string[]>('comfy.desktop.explore.workflowBrowsePicks', [])
+const browseList = computed(() =>
+  browseOptions(listedWorkflows.value, filterWorkflows(listedWorkflows.value, filters.value, ''))
+)
+const workflowBrowse = computed<string[]>({
+  get: () => {
+    const picks = Array.isArray(storedBrowse.value) ? storedBrowse.value : []
+    if (listedWorkflows.value.length === 0) return picks
+    return picks.filter((pick) => browseList.value.some((option) => option.value === pick))
+  },
+  set: (value) => {
+    storedBrowse.value = value
+  }
+})
+const facets = computed(() =>
+  workflowFacets(
+    inBrowse(listedWorkflows.value, workflowBrowse.value),
+    filters.value,
+    listedWorkflows.value
+  )
+)
+const workflowsFiltered = computed(
+  () => activeFilterCount(filters.value) > 0 || workflowBrowse.value.length > 0
+)
+
+function clearWorkflowFilters(): void {
+  filters.value = noWorkflowFilters()
+  workflowBrowse.value = []
+}
 const cardSize = computed<CardSize>({
   get: () =>
     CARD_SIZES.includes(storedSize.value as CardSize) ? (storedSize.value as CardSize) : 'medium',
@@ -75,7 +107,7 @@ const workflowSort = computed<WorkflowSort>({
   get: () =>
     WORKFLOW_SORTS.includes(storedSort.value as WorkflowSort)
       ? (storedSort.value as WorkflowSort)
-      : 'popular',
+      : 'recommended',
   set: (value) => {
     storedSort.value = value
   }
@@ -89,6 +121,18 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
   if (shortcutBelongsToOverlay(event)) return
   event.preventDefault()
   searchField.value?.querySelector('input')?.focus()
+})
+
+function isTyping(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && (target.tagName === 'INPUT' || target.isContentEditable)
+}
+
+useEventListener(window, 'keydown', (event: KeyboardEvent) => {
+  if (event.key !== 'Backspace' || !(event.metaKey || event.ctrlKey)) return
+  if (tab !== 'workflows' || openApp.value || !workflowsFiltered.value) return
+  if (isTyping(event.target) || shortcutBelongsToOverlay(event)) return
+  event.preventDefault()
+  clearWorkflowFilters()
 })
 const showsSearch = computed(
   () =>
@@ -347,8 +391,11 @@ onBeforeUnmount(() => {
         <div class="ml-auto flex min-w-0 items-center gap-2">
           <ExploreWorkflowFilters
             v-if="tab === 'workflows' && listedWorkflows.length > 0"
-            v-model="filters"
+            v-model:browse="workflowBrowse"
+            v-model:filters="filters"
+            :options="browseList"
             :facets="facets"
+            @clear="clearWorkflowFilters"
           />
           <div v-if="showsSearch" ref="searchField" class="w-[220px] min-w-0">
             <BaseInput
@@ -379,15 +426,17 @@ onBeforeUnmount(() => {
         v-if="workflowsVisited"
         v-show="tab === 'workflows'"
         class="mx-auto w-full max-w-300 shrink-0 px-10 pb-10"
+        data-testid="workflows-main"
       >
         <CatalogWorkflowsGallery
           :query="queries.workflows"
           :filters="filters"
+          :browse="workflowBrowse"
           :sort="workflowSort"
           :size="cardSize"
           :scroll-element="scroller"
           @loaded="listedWorkflows = $event"
-          @clear-filters="filters = { ...NO_FILTERS }"
+          @clear-filters="clearWorkflowFilters"
           @open-workflow="emit('open-workflow', $event)"
           @clear-search="queries.workflows = ''"
         />

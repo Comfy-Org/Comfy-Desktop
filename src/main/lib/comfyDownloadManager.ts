@@ -11,7 +11,7 @@ import { expectedPartitionFor } from '../host/partition'
 import { TEMP_DIR_NAME } from './models'
 import { _broadcastToRenderer } from './ipc/shared'
 import { ALLOWED_EXTENSIONS, stripQueryParams } from './downloadFilename'
-import type { ComfyTemplateInputReference } from '../../types/comfyDesktopBridge'
+import type { ComfyTemplateInputReference } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import {
   buildExistenceCandidates,
   collectModelScanRoots,
@@ -32,6 +32,17 @@ import { startModelTransfer, type ModelTransferHandle } from './modelDownloadTra
 import { ModelDownloadTelemetry, type ModelDownloadSource } from './modelDownloadTelemetry'
 import { isQuitInProgress } from './quit-state'
 import { createSpeedMeter, type SpeedMeter } from './downloadSpeed'
+import { resolveRedirects } from './redirectResolver'
+import {
+  downloadUrlPolicyByName,
+  downloadUrlPolicyName,
+  isPermittedChain,
+  isPermittedDownloadUrl,
+  isPermittedPageDownloadChain,
+  isSameOrigin,
+  isSecurePublicDownloadUrl,
+  type DownloadUrlCheck
+} from './downloadUrlPolicy'
 
 export const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.gif']
 
@@ -113,6 +124,9 @@ interface PendingDownload {
   installationId?: string | null
   expectedSize?: number
   sha256?: string
+  validateUrl?: DownloadUrlCheck
+  fetchUrl?: string
+  sentCredentials?: boolean
   explicitSession?: Electron.Session
   progressSubscribers?: Set<(receivedBytes: number, totalBytes: number) => void>
   settleJob?: (outcome: ModelJobOutcome) => void
@@ -299,6 +313,7 @@ interface RetryParams {
   installationId?: string | null
   savePath?: string
   sha256?: string
+  validateUrl?: DownloadUrlCheck
   destinationBaseDir?: string
   modelSource?: ModelDownloadSource
   appId?: string | null
@@ -625,7 +640,14 @@ function resolveServerFilename(item: Electron.DownloadItem): string | null {
 function findPendingForItem(item: Electron.DownloadItem): PendingDownload | undefined {
   const candidates = [...item.getURLChain(), item.getURL()].filter(Boolean)
   for (const u of candidates) {
-    const pending = activeJobsForUrl(u).find((p) => p.kind === 'asset' && !p.item)
+    for (const pending of pendingDownloads.values()) {
+      if (pending.kind === 'asset' && !pending.item && pending.fetchUrl === u) return pending
+    }
+  }
+  for (const u of candidates) {
+    const pending = activeJobsForUrl(u).find(
+      (p) => p.kind === 'asset' && !p.item && p.fetchUrl === undefined
+    )
     if (pending) return pending
   }
   return undefined
@@ -641,6 +663,7 @@ export interface ModelJobOptions {
   session?: Electron.Session
   expectedSize?: number
   sha256?: string
+  validateUrl?: DownloadUrlCheck
   destinationBaseDir?: string
   bypassRootLockFor?: string
   source?: ModelDownloadSource
@@ -721,6 +744,33 @@ function addInstallationSubscriber(
   }
   contents.once('destroyed', unsubscribe)
   contents.on('did-navigate', unsubscribe)
+}
+
+function adoptJoinerUrlPolicy(
+  existing: PendingDownload,
+  joiner: DownloadUrlCheck | undefined
+): boolean {
+  if (joiner === undefined || joiner === existing.validateUrl) return true
+  const name = downloadUrlPolicyName(joiner)
+  if (existing.validateUrl !== undefined || name === undefined) return false
+  if (existing.transport && !existing.suspended) return false
+  if (
+    !existing.starting &&
+    !ensureStagedPlaceholder(existing.savePath, {
+      version: 2,
+      url: existing.url,
+      expectedSize: existing.expectedSize ?? 0,
+      directory: existing.directory,
+      filename: existing.filename,
+      urlPolicy: name
+    })
+  ) {
+    return false
+  }
+  existing.validateUrl = joiner
+  const retry = retryParamsById.get(existing.id)
+  if (retry) retry.validateUrl = joiner
+  return true
 }
 
 function joinModelJob(
@@ -920,6 +970,7 @@ async function runModelTransport(pending: PendingDownload): Promise<void> {
     session: sess,
     expectedSize: pending.expectedSize,
     sha256: pending.sha256,
+    ...(pending.validateUrl ? { validateUrl: pending.validateUrl } : {}),
     onProgress: ({ receivedBytes, totalBytes }) => {
       if (gen !== pending.attemptGen) return
       pending.telemetry?.updateBytes(receivedBytes, totalBytes)
@@ -1021,6 +1072,7 @@ export async function startManagedModelJob(opts: ModelJobOptions): Promise<Model
     installationId: resolvedInstallId,
     savePath,
     sha256,
+    validateUrl: opts.validateUrl,
     destinationBaseDir: opts.destinationBaseDir,
     modelSource: opts.source,
     appId: opts.appId
@@ -1053,6 +1105,10 @@ export async function startManagedModelJob(opts: ModelJobOptions): Promise<Model
     if (!isModelPathLocked(candidatePath, lockExemptKey)) return null
     const error = 'The model directory is busy while the installation is being updated'
     return rejectJob(error)
+  }
+
+  if (!(opts.validateUrl ?? isPermittedDownloadUrl)(url)) {
+    return rejectJob('The download URL is not allowed')
   }
 
   if (!isPathContained(savePath, baseDir)) {
@@ -1134,6 +1190,11 @@ export async function startManagedModelJob(opts: ModelJobOptions): Promise<Model
         const error = `Another download is already writing ${filename} from a different source`
         return rejectJob(error)
       }
+      if (!adoptJoinerUrlPolicy(active, opts.validateUrl)) {
+        return rejectJob(
+          `Another download is already writing ${filename} under a less strict URL policy`
+        )
+      }
       retryParamsById.delete(id)
       createdAtById.delete(id)
       return joinModelJob(active, opts, resolvedInstallId)
@@ -1165,6 +1226,7 @@ export async function startManagedModelJob(opts: ModelJobOptions): Promise<Model
     installationId: resolvedInstallId,
     expectedSize: opts.expectedSize,
     sha256,
+    validateUrl: opts.validateUrl,
     explicitSession: opts.session,
     progressSubscribers: opts.onProgress ? new Set([opts.onProgress]) : undefined,
     settleJob,
@@ -1209,7 +1271,8 @@ export async function startManagedModelJob(opts: ModelJobOptions): Promise<Model
       directory,
       filename,
       installationId: resolvedInstallId ?? undefined,
-      sha256
+      sha256,
+      urlPolicy: downloadUrlPolicyName(pending.validateUrl)
     })
     pending.starting = false
     if (!staged) {
@@ -1238,7 +1301,8 @@ export async function startModelDownload(
     window: win,
     senderContents,
     installationId,
-    source: 'comfyui'
+    source: 'comfyui',
+    validateUrl: isSecurePublicDownloadUrl
   })
   const active = pendingDownloads.get(handle.id)
   if (active) return true
@@ -1250,6 +1314,7 @@ export async function startModelDownload(
 export interface AssetDownloadOptions {
   existingFilePolicy?: 'deduplicate' | 'skip'
   templateInput?: ComfyTemplateInputReference
+  validateUrl?: DownloadUrlCheck
 }
 
 export type AssetDownloadAdmission =
@@ -1290,8 +1355,13 @@ export async function startManagedAssetDownload(
   outputDir: string,
   authToken?: string,
   senderContents?: Electron.WebContents,
-  { existingFilePolicy = 'deduplicate', templateInput }: AssetDownloadOptions = {}
+  {
+    existingFilePolicy = 'deduplicate',
+    templateInput,
+    validateUrl = isPermittedDownloadUrl
+  }: AssetDownloadOptions = {}
 ): Promise<AssetDownloadAdmission> {
+  if (!validateUrl(url)) return { status: 'not-started' }
   const safeFilename = sanitizeAssetFilename(filename, outputDir)
   if (!safeFilename) return { status: 'not-started' }
   if (existingFilePolicy === 'skip' && safeFilename !== filename) {
@@ -1332,6 +1402,7 @@ export async function startManagedAssetDownload(
     requestedSavePath,
     preserveRequestedFilename: existingFilePolicy === 'skip',
     templateInput,
+    validateUrl,
     outputDir,
     window: win,
     senderContents: senderContents !== win.webContents ? senderContents : undefined,
@@ -1397,17 +1468,39 @@ export async function startManagedAssetDownload(
     senderContents,
     savePath: requestedSavePath,
     existingFilePolicy,
-    templateInput
+    templateInput,
+    validateUrl
   })
 
   const sess = (senderContents || win.webContents).session
   attachSessionDownloadHandler(sess)
-  const downloadOptions = authToken
-    ? { headers: { Authorization: `Bearer ${authToken}` } }
-    : undefined
-  sess.downloadURL(url, downloadOptions)
+  const headers = authToken ? { Authorization: `Bearer ${authToken}` } : undefined
+  const abort = new AbortController()
+  pending.abort = abort
 
   reportProgress(pending.lastProgress)
+  void (async () => {
+    const resolved = await resolveRedirects({
+      url,
+      session: sess,
+      headers,
+      validateUrl,
+      validateHop: isPermittedDownloadUrl,
+      signal: abort.signal
+    })
+    if (abort.signal.aborted || pendingDownloads.get(pending.id) !== pending || pending.item) {
+      return
+    }
+    pending.abort = undefined
+    if (!resolved.ok) {
+      reportProgress({ ...pending.lastProgress, status: 'error', error: resolved.error })
+      unregisterPending(pending)
+      return
+    }
+    pending.fetchUrl = resolved.url
+    pending.sentCredentials = !!headers && resolved.sendCredentials
+    sess.downloadURL(resolved.url, pending.sentCredentials ? { headers } : undefined)
+  })()
   return { status: 'accepted', downloadId: pending.id }
 }
 
@@ -1724,6 +1817,29 @@ export function attachSessionDownloadHandler(sess: Electron.Session): void {
     if (pending) {
       pending.item = item
 
+      const chain = item.getURLChain()
+      const followed = chain.length > 0 ? chain : [item.getURL()]
+      if (pending.sentCredentials && followed.some((hop) => !isSameOrigin(hop, pending.url))) {
+        item.cancel()
+        reportProgress({
+          ...pending.lastProgress,
+          status: 'error',
+          error: 'Download failed: an authenticated download was redirected to another origin'
+        })
+        unregisterPending(pending)
+        return
+      }
+      if (!isPermittedChain(followed, isPermittedDownloadUrl)) {
+        item.cancel()
+        reportProgress({
+          ...pending.lastProgress,
+          status: 'error',
+          error: 'Download failed: redirected to a URL that is not allowed'
+        })
+        unregisterPending(pending)
+        return
+      }
+
       if (pending.tempPath && pending.outputDir && !pending.preserveRequestedFilename) {
         const serverName = resolveServerFilename(item)
         if (serverName) {
@@ -1761,6 +1877,11 @@ export function attachSessionDownloadHandler(sess: Electron.Session): void {
       item.setSavePath(pending.tempPath!)
       attachDownloadListeners(item, pending)
     } else {
+      const generalChain = item.getURLChain()
+      if (!isPermittedPageDownloadChain(generalChain.length > 0 ? generalChain : [item.getURL()])) {
+        item.cancel()
+        return
+      }
       const suggestedName = item.getFilename()
       const downloadsDir = app.getPath('downloads')
       const remembered = settings.get('lastSaveDialogDir')
@@ -1983,7 +2104,8 @@ export function retryDownload(ref: string): boolean {
       sender,
       {
         existingFilePolicy: params.existingFilePolicy ?? 'deduplicate',
-        templateInput: params.templateInput
+        templateInput: params.templateInput,
+        validateUrl: params.validateUrl
       }
     )
   } else {
@@ -1995,6 +2117,7 @@ export function retryDownload(ref: string): boolean {
       senderContents: sender,
       installationId: params.installationId,
       sha256: params.sha256,
+      validateUrl: params.validateUrl,
       destinationBaseDir: params.destinationBaseDir,
       source: params.modelSource,
       appId: params.appId,
@@ -2355,6 +2478,7 @@ async function doInitializeModelDownloads(): Promise<ModelDownloadStartupSafety>
       installationId: meta.installationId ?? null,
       expectedSize: meta.expectedSize > 0 ? meta.expectedSize : undefined,
       sha256: meta.sha256,
+      validateUrl: downloadUrlPolicyByName(meta.urlPolicy),
       settleJob,
       completion,
       lastProgress: progress,
@@ -2370,6 +2494,7 @@ async function doInitializeModelDownloads(): Promise<ModelDownloadStartupSafety>
       installationId: meta.installationId ?? null,
       savePath: finalPath,
       sha256: meta.sha256,
+      validateUrl: downloadUrlPolicyByName(meta.urlPolicy),
       destinationBaseDir: deriveDestinationBaseDir(finalPath, meta.directory)
     })
     reportProgress(progress)

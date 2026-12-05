@@ -6,7 +6,7 @@ import type {
   Ref,
   WatchSource
 } from 'vue'
-import { useResizeObserver } from '@vueuse/core'
+import { useMutationObserver, useResizeObserver } from '@vueuse/core'
 import { useVirtualizer } from '@tanstack/vue-virtual'
 import type { VirtualItem } from '@tanstack/vue-virtual'
 
@@ -41,8 +41,17 @@ export function useVirtualMasonry(options: VirtualMasonryOptions) {
     galleryTop.value =
       list.getBoundingClientRect().top - view.getBoundingClientRect().top + view.scrollTop
   }
+  const scrollerContent = shallowRef<HTMLElement[]>([])
+  function listScrollerContent(): void {
+    scrollerContent.value = Array.from(scroller.value?.children ?? []).filter(
+      (child): child is HTMLElement => child instanceof HTMLElement
+    )
+  }
   useResizeObserver(scroller, measureGallery)
   useResizeObserver(gallery, measureGallery)
+  useResizeObserver(scrollerContent, measureGallery)
+  useMutationObserver(scroller, listScrollerContent, { childList: true })
+  watch(scroller, listScrollerContent, { immediate: true, flush: 'post' })
   watch(gallery, measureGallery, { flush: 'post' })
 
   const lanes = computed(() => {

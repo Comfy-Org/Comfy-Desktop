@@ -4,7 +4,11 @@ import os from 'os'
 import path from 'path'
 import { EventEmitter } from 'events'
 import type { TelemetryValue } from './telemetry'
-import { DEFAULT_POSTHOG_API_KEY, DEFAULT_POSTHOG_HOST } from '../../shared/posthogConfig'
+import {
+  DEFAULT_POSTHOG_API_KEY,
+  DEFAULT_POSTHOG_HOST
+} from '@comfyorg/desktop-host-contract/src/shared/posthogConfig'
+import { installationSampleBucket } from './telemetryVolumePolicy'
 
 vi.mock('electron', () => ({
   app: {
@@ -572,6 +576,55 @@ describe('telemetry default event properties', () => {
   })
 })
 
+describe('telemetry volume policy', () => {
+  const SAMPLED_EVENT = 'comfy.desktop.comfyui.assets.seeder.scan_completed'
+  const candidates = Array.from({ length: 200 }, (_, index) => `volume-install-${index}`)
+  const sampledIn = candidates.find((id) => installationSampleBucket(id) < 0.025)!
+  const sampledOut = candidates.find((id) => installationSampleBucket(id) >= 0.025)!
+
+  it('never sends a dropped event', () => {
+    setupTelemetry({ bind: sampledIn })
+    captured.length = 0
+
+    expect(telemetry.capture('billing.capability_read.succeeded', {})).toBe(false)
+    telemetry.emit('app:named_values_shadow_diff_mismatch', {})
+
+    expect(captured).toEqual([])
+  })
+
+  it('sends a sampled event from a sampled-in installation with its sample rate', () => {
+    setupTelemetry({ bind: sampledIn })
+    captured.length = 0
+
+    expect(telemetry.capture(SAMPLED_EVENT, { elapsed_ms: 12 })).toBe(true)
+
+    expect(captured).toHaveLength(1)
+    expect(captured[0]!.properties).toMatchObject({
+      elapsed_ms: 12,
+      telemetry_sample_rate: 0.025,
+      installation_id: sampledIn
+    })
+  })
+
+  it('drops a sampled event from a sampled-out installation without spending its rate budget', () => {
+    setupTelemetry({ bind: sampledOut })
+    captured.length = 0
+
+    for (let i = 0; i < 100; i++) telemetry.capture(SAMPLED_EVENT, {})
+
+    expect(captured).toEqual([])
+  })
+
+  it('leaves events outside the policy without a sample rate', () => {
+    setupTelemetry({ bind: sampledOut })
+    captured.length = 0
+
+    telemetry.capture('comfy.desktop.test.event', {})
+
+    expect(captured[0]!.properties).not.toHaveProperty('telemetry_sample_rate')
+  })
+})
+
 describe('telemetry PostHog client options', () => {
   function constructorOptions(): Record<string, unknown> {
     expect(posthogConstructorCalls).toHaveLength(1)
@@ -915,6 +968,34 @@ describe('ops-flag person targeting', () => {
       expect(lastPersonProperties()).toEqual({ ...BASE_PROPS, sac_state: 'on' })
     }
   )
+
+  it.each([
+    [true, 'on'],
+    [false, 'off']
+  ] as const)(
+    'sends beta_features with beta %s, with or without consent',
+    async (enabled, value) => {
+      for (const consent of ['granted', 'denied', null] as const) {
+        setupTelemetry({ consent })
+        telemetry.setFlagEvaluationBetaFeatures(enabled)
+
+        await evaluate()
+
+        expect(lastPersonProperties(), `consent ${consent}`).toEqual({
+          ...BASE_PROPS,
+          beta_features: value
+        })
+      }
+    }
+  )
+
+  it('sends no beta_features before the setting has been read', async () => {
+    setupTelemetry({ consent: 'granted' })
+
+    await evaluate()
+
+    expect(lastPersonProperties()).not.toHaveProperty('beta_features')
+  })
 
   it('sends no sac_state before it has been read', async () => {
     setupTelemetry({ consent: 'granted' })
@@ -2781,6 +2862,50 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
       'context'
     ] as Record<string, unknown>
     expect(forwardedContext).not.toHaveProperty('error_message')
+  })
+
+  it('forwards short snake_case code and outcome tokens so rejected edits can be told apart', () => {
+    const target = makeStubWebContents()
+    telemetry.registerTelemetryRelayTarget(target.wc)
+
+    telemetry.forwardExceptionToRenderer(
+      {
+        origin: 'renderer',
+        error_type: 'error_applying_agent_widget_edit',
+        code: 'opaque_widgets',
+        outcome: 'host_rejected'
+      },
+      new Error('error_applying_agent_widget_edit')
+    )
+
+    expect(target.sends[0]).toMatchObject({
+      channel: 'dd-error',
+      data: {
+        context: {
+          error_type: 'error_applying_agent_widget_edit',
+          code: 'opaque_widgets',
+          outcome: 'host_rejected'
+        }
+      }
+    })
+  })
+
+  it.each([
+    ['free text', 'Widget seed on node 12 was rejected'],
+    ['a path', '/home/someone/ComfyUI/models'],
+    ['an over-long token', 'a'.repeat(65)],
+    ['a number', 404]
+  ])('drops a code that is %s', (_label, code) => {
+    const target = makeStubWebContents()
+    telemetry.registerTelemetryRelayTarget(target.wc)
+
+    telemetry.forwardExceptionToRenderer({ origin: 'renderer', code, outcome: 'Host Rejected' })
+
+    const forwardedContext = (target.sends[0]!.data as Record<string, unknown>)[
+      'context'
+    ] as Record<string, unknown>
+    expect(forwardedContext).not.toHaveProperty('code')
+    expect(forwardedContext).not.toHaveProperty('outcome')
   })
 
   it('suppresses the PostHog exception copy unless the product-scoped flag opts in', () => {

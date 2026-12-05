@@ -1,4 +1,8 @@
-import type { AppOutput, AppOutputAction, AppOutputs } from '../../types/ipc'
+import type {
+  AppOutput,
+  AppOutputAction,
+  AppOutputs
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 export interface ComfyOutputFile {
   filename: string

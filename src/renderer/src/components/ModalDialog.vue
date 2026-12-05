@@ -6,7 +6,7 @@ import DesktopDialogSurface from './ui/DesktopDialogSurface.vue'
 import { useI18n } from 'vue-i18n'
 import Button from '@comfyorg/design-system/button/Button'
 import { useModal, type ModalOption } from '../composables/useModal'
-import { TID } from '../../../shared/testIds'
+import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 import InfoTooltip from './InfoTooltip.vue'
 import MigrateConfirmBody from './MigrateConfirmBody.vue'
 import BaseAlert from './ui/BaseAlert.vue'
@@ -162,7 +162,6 @@ watch(
     :wide="isChoice"
     :test-id-root="state.testIds.root"
     :test-id-action="state.testIds.action"
-    :test-id-cancel="state.testIds.cancel"
     :test-id-secondary="state.testIds.secondary"
     @close="onBaseAlertClose"
     @cancel="onBaseAlertCancel"

@@ -423,6 +423,40 @@ function capMismatch(
   return { min, max, detected: [..._computeCaps] }
 }
 
+function gpuRangedDefs(match: (def: TorchIndexStackDef) => boolean): TorchIndexStackDef[] {
+  return activeDefs().filter(
+    (def) => match(def) && def.platforms.includes(process.platform) && !!def.computeCap
+  )
+}
+
+function cudaSeriesNumber(seriesId: string): number | null {
+  const cu = /^cu(\d+)$/.exec(seriesId)?.[1]
+  return cu ? Number(cu) : null
+}
+
+function nearestLowerCudaRangedDefs(seriesId: string): TorchIndexStackDef[] {
+  const target = cudaSeriesNumber(seriesId)
+  if (target == null) return []
+  const lower = gpuRangedDefs((def) => {
+    const cu = cudaSeriesNumber(def.indexTag)
+    return cu != null && cu < target
+  })
+  const nearest = Math.max(...lower.map((def) => cudaSeriesNumber(def.indexTag)!))
+  return lower.filter((def) => cudaSeriesNumber(def.indexTag) === nearest)
+}
+
+export function seriesMayFitDetectedGpu(seriesId: string): boolean {
+  if (_computeCaps == null || _computeCaps.length === 0) return false
+  const defs = gpuRangedDefs((def) => def.indexTag === seriesId)
+  const ranged = defs.length > 0 ? defs : nearestLowerCudaRangedDefs(seriesId)
+  return ranged.some((def) => !capMismatch(def))
+}
+
+export function torchFitsDetectedGpu(torch: string): boolean {
+  if (_computeCaps == null || _computeCaps.length === 0) return false
+  return gpuRangedDefs((def) => def.packages.torch === torch).some((def) => !capMismatch(def))
+}
+
 function stackIdForDef(def: TorchIndexStackDef): string {
   return def.kind === 'amd-multi-arch-index'
     ? makeAmdIndexStackId(def.indexTag, def.packages.torch)

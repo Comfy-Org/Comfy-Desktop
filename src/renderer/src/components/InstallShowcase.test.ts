@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import InstallShowcase from './InstallShowcase.vue'
-import { TID } from '../../../shared/testIds'
+import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 import { SHOWCASE_CARDS } from '../lib/installShowcase'
 import { SHOWCASE_INTERVAL_MS } from '../composables/useShowcaseCarousel'
 

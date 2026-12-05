@@ -15,7 +15,7 @@ import { popupLocaleSource } from './pickerSettingsApiShim'
 import { useAppLocale } from '../lib/useAppLocale'
 import type { DetailSection, SnapshotListData, TitleBarRunOverview } from '../types/ipc'
 import { RUNNING_APP_ITEM } from '../types/ipc'
-import type { PopupDownloadsState as DownloadsState } from '../../../preload/comfyTitlePopupPreload'
+import type { PopupDownloadsState as DownloadsState } from '@comfyorg/desktop-host-contract/src/types/comfyTitlePopup'
 
 interface MenuItem {
   id?: string

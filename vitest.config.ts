@@ -11,6 +11,7 @@ const RENDERER_TESTS_THAT_READ_FILES = [
 const INJECTED_PAGE_SCRIPT_TESTS = [
   'src/main/lib/comfyContentScript.test.ts',
   'src/main/lib/comfyTerminalContentScript.test.ts',
+  'src/main/lib/comfyRunGateScript.test.ts',
   'src/main/auth/cloudViewSession/pageScripts.test.ts',
   'src/preload/appRunWatcher.test.ts',
   'e2e/support/clickAim.test.ts'
@@ -43,7 +44,7 @@ export default defineConfig({
           include: [
             'src/main/**/*.test.ts',
             'src/preload/**/*.test.ts',
-            'src/shared/**/*.test.ts',
+            'packages/host-contract/src/shared/**/*.test.ts',
             'scripts/eslint/**/*.test.ts',
             'e2e/support/videoRecording.test.ts',
             'e2e/support/appShutdown.test.ts',

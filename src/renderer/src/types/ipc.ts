@@ -7,6 +7,7 @@ export type {
   HiddenAppOpening,
   HiddenAppPage,
   HiddenAppReason,
+  HiddenAppStage,
   HiddenAppsList,
   DraftAppRequest,
   DraftAppPasteAnswer,
@@ -30,8 +31,10 @@ export type {
   LocalAssetPageRequest,
   OutputFolderPaths,
   CatalogWorkflow,
+  CatalogWorkflowCollection,
   CatalogWorkflowInput,
   CatalogWorkflowLicense,
+  CatalogWorkflowMakes,
   CatalogWorkflowMedia,
   CatalogWorkflowModel,
   CatalogWorkflowNeeds,
@@ -122,5 +125,9 @@ export type {
   CreditBalanceState,
   InstallBuildResult,
   ElectronApi
-} from '../../../types/ipc'
-export { LOCAL_ASSETS_SOURCE, REQUIRES_STOPPED, RUNNING_APP_ITEM } from '../../../types/ipc'
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
+export {
+  LOCAL_ASSETS_SOURCE,
+  REQUIRES_STOPPED,
+  RUNNING_APP_ITEM
+} from '@comfyorg/desktop-host-contract/src/types/ipc'

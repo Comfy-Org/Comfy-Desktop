@@ -12,7 +12,7 @@ import type {
   ComfyDesktopLocalBuild,
   ComfyDesktopLocalEvent,
   ComfyDesktopOutputAction
-} from '../types/comfyDesktopBridge'
+} from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import { createRunReporter } from './appRunWatcher'
 
 const auth: Required<ComfyDesktopHostedAuthBridge> = {
@@ -34,6 +34,7 @@ const auth: Required<ComfyDesktopHostedAuthBridge> = {
 const local: ComfyDesktopHostedLocalBridge = {
   getLocal: (want) => ipcRenderer.invoke('apps-local:get', want),
   startLocal: (want) => ipcRenderer.invoke('apps-local:start', want),
+  updateLocal: (request) => ipcRenderer.invoke('apps-local:update', request),
   localFetch: (request) => ipcRenderer.invoke('apps-local:fetch', request),
   localDownload: (model) => ipcRenderer.invoke('apps-local:download', model),
   cancelLocalDownload: (model) => ipcRenderer.invoke('apps-local:cancel-download', model),

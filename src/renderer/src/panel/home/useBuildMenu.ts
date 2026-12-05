@@ -7,7 +7,8 @@ import { buildProgressOf, launchFailed, useBuildProgress } from '../../composabl
 import { useCanPromoteToWorkspace } from '../../composables/useCanPromoteToWorkspace'
 import {
   isPromotingToWorkspace,
-  useInstallContextMenu
+  useInstallContextMenu,
+  type InstallActionOptions
 } from '../../composables/useInstallContextMenu'
 import { useModal } from '../../composables/useModal'
 import { useQuickUpdate } from '../../composables/useQuickUpdate'
@@ -46,6 +47,10 @@ export function provideBuildMenuHost(host: BuildMenuHost): void {
   provide(BUILD_MENU_HOST, host)
 }
 
+export function useBuildMenuHost(): BuildMenuHost {
+  return inject(BUILD_MENU_HOST, NO_HOST)
+}
+
 function withoutPageItems(items: BuildMenuEntry[]): BuildMenuEntry[] {
   const kept: BuildMenuEntry[] = []
   let pendingSeparator = false
@@ -68,7 +73,7 @@ export function isRestartingOtherThan(installationId: string): boolean {
 
 export function useRestartBuild(): (inst: Installation) => Promise<void> {
   const { t } = useI18n()
-  const host = inject(BUILD_MENU_HOST, NO_HOST)
+  const host = useBuildMenuHost()
   const modal = useModal()
   const sessionStore = useSessionStore()
 
@@ -121,7 +126,7 @@ export function useBuildMenu(
   opts: { whyCloud?: () => boolean; onPage?: boolean } = {}
 ) {
   const { t } = useI18n()
-  const host = inject(BUILD_MENU_HOST, NO_HOST)
+  const host = useBuildMenuHost()
   const restart = useRestartBuild()
   const sessionStore = useSessionStore()
   const progressStore = useProgressStore()
@@ -245,7 +250,7 @@ export function useBuildMenu(
     await window.api.stopComfyUI(inst.id)
   }
 
-  async function run(id: string, opts: { confirmed?: boolean } = {}): Promise<void> {
+  async function run(id: string, opts: InstallActionOptions = {}): Promise<void> {
     const inst = build()
     switch (id) {
       case 'launch':

@@ -34,9 +34,8 @@ export async function startAgentPrefetch(
 
 export async function prefetchEnrolledAgents(): Promise<void> {
   try {
-    if (!settings.peekBetaFeaturesEnabled()) return
     const enrolled = enrolledAgentOverride(
-      await getCoreBetaCampaigns({ live: true }),
+      await getCoreBetaCampaigns({ live: true, betaEnabled: settings.peekBetaFeaturesEnabled() }),
       readCampaignRecords(),
       Date.now(),
       getIdClass()

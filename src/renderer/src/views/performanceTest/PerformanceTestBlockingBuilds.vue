@@ -5,7 +5,10 @@ import { Square } from '@lucide/vue'
 import Button from '@comfyorg/design-system/button/Button'
 import { useDialogs } from '../../composables/useDialogs'
 import { useSessionStore } from '../../stores/sessionStore'
-import { installationIdOf, sessionKindOf } from '../../../../shared/performanceTestSession'
+import {
+  installationIdOf,
+  sessionKindOf
+} from '@comfyorg/desktop-host-contract/src/shared/performanceTestSession'
 import type { BlockingSession } from '../../types/ipc'
 
 const props = defineProps<{

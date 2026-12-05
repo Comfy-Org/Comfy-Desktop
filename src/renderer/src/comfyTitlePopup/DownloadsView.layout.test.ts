@@ -4,7 +4,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 
 import '../assets/main.css'
 import DownloadsView from './DownloadsView.vue'
-import type { PopupDownloadsState } from '../../../preload/comfyTitlePopupPreload'
+import type { PopupDownloadsState } from '@comfyorg/desktop-host-contract/src/types/comfyTitlePopup'
 
 const state: PopupDownloadsState = {
   active: [],

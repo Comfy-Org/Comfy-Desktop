@@ -14,8 +14,8 @@ import { closeDeployToCloud } from '../composables/useDeployToCloud'
 import { useSessionStore } from '../stores/sessionStore'
 import { useAuthStore } from '../stores/authStore'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
-import { PERSONAL_WORKSPACE_ID } from '../../../shared/workspaces'
-import { TID } from '../../../shared/testIds'
+import { PERSONAL_WORKSPACE_ID } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
+import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 import { provideBuildMenuHost, type BuildMenuHost } from '../panel/home/useBuildMenu'
 import type { DevPlatformBuild, Installation } from '../types/ipc'
 
@@ -469,6 +469,25 @@ describe('ChooserView', () => {
 
     expect(autoStartWrites()).toEqual(['b', 'none'])
     expect(startsWithDesktop('b')).toBe(false)
+  })
+
+  it('names the ComfyUI version a first install is getting, not the bundled one', async () => {
+    installMockApi([
+      makeInstall({
+        id: 'a',
+        name: 'Alpha',
+        status: 'installing',
+        version: 'v0.42.1',
+        autoUpdateComfyUI: true,
+        comfyVersionTag: 'v0.46.3'
+      })
+    ])
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    expect(wrapper.get('.chooser-tile-meta-line').text()).toBe(
+      'Standalone · Getting ComfyUI v0.46.3'
+    )
   })
 
   it('names the update briefly in the meta line, keeps the last-used line on top and Launch first in its menu', async () => {

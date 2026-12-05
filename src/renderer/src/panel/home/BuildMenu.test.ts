@@ -20,7 +20,7 @@ import { useInstallationStore } from '../../stores/installationStore'
 import { useProgressStore, type Operation } from '../../stores/progressStore'
 import { useSessionStore } from '../../stores/sessionStore'
 import type { Installation } from '../../types/ipc'
-import { performanceTestSessionKey } from '../../../../shared/performanceTestSession'
+import { performanceTestSessionKey } from '@comfyorg/desktop-host-contract/src/shared/performanceTestSession'
 import { DESTRUCTIVE_MENU_ITEM_CLASS } from '../../lib/destructiveStyles'
 
 const BUILD: Installation = {
@@ -88,6 +88,7 @@ beforeEach(() => {
     onAppPageClosed: vi.fn(() => () => {}),
     onAppBackToListAsked: vi.fn(() => () => {}),
     onAppsListChanged: vi.fn(() => () => {}),
+    openInstancePicker: vi.fn(),
     comfybuilder: {
       getAuthStatus: vi.fn().mockResolvedValue({ signedIn: false }),
       onAuthChanged: vi.fn(() => () => {}),
@@ -438,7 +439,9 @@ describe('Build menu', () => {
     await shownMenu()
     document.querySelector<HTMLElement>('[data-testid="build-menu-delete"]')!.click()
 
-    ;(await confirmBox()).querySelector<HTMLElement>('[data-testid="base-alert-cancel"]')!.click()
+    ;(await confirmBox())
+      .querySelector<HTMLElement>('[data-testid="base-alert-close-icon"]')!
+      .click()
     await flushPromises()
 
     expect(host.showProgress).not.toHaveBeenCalled()
@@ -461,11 +464,10 @@ describe('Build menu', () => {
     red[0]!.click()
     const box = await confirmBox()
     const action = box.querySelector<HTMLElement>('[data-testid="base-alert-action"]')!
-    const cancel = box.querySelector<HTMLElement>('[data-testid="base-alert-cancel"]')!
+    const cancel = box.querySelector<HTMLElement>('[data-testid="base-alert-close-icon"]')!
     expect(action.textContent?.trim()).toBe('Uninstall')
     expect(action.classList).toContain('bg-destructive')
-    expect(cancel.classList).not.toContain('bg-destructive')
-    expect(cancel.className).not.toMatch(/text-destructive/)
+    expect(box.querySelector('[data-testid="base-alert-cancel"]')).toBeNull()
 
     cancel.click()
     await flushPromises()
@@ -518,7 +520,7 @@ describe('Build menu', () => {
       await vi.waitFor(() => expect(box.contains(document.activeElement)).toBe(true))
 
       if (answer === 'Cancel') {
-        box.querySelector<HTMLElement>('[data-testid="base-alert-cancel"]')!.focus()
+        box.querySelector<HTMLElement>('[data-testid="base-alert-close-icon"]')!.focus()
         await userEvent.keyboard('{Enter}')
       } else {
         await userEvent.keyboard('{Escape}')
@@ -551,6 +553,33 @@ describe('Build menu', () => {
     await flushPromises()
 
     expect(await shownMenu()).not.toContain('auto-start')
+  })
+
+  it.each(['copy-install', 'restore-snapshot', 'delete'])(
+    'offers %s for a running build, the same as the build popup',
+    async (id) => {
+      const tile = await mountTile('running')
+      await tile.get('[data-testid="home-build-more"]').trigger('click')
+      await shownMenu()
+
+      const item = document.querySelector<HTMLElement>(`[data-testid="build-menu-${id}"]`)!
+      expect(item.getAttribute('aria-disabled')).not.toBe('true')
+      expect(item.hasAttribute('data-disabled')).toBe(false)
+      expect(item.getAttribute('title')).toBeNull()
+    }
+  )
+
+  it("opens the build popup's own Uninstall for a running build", async () => {
+    const tile = await mountTile('running')
+    await tile.get('[data-testid="home-build-more"]').trigger('click')
+    await shownMenu()
+    document.querySelector<HTMLElement>('[data-testid="build-menu-delete"]')!.click()
+    await flushPromises()
+
+    expect(window.api.openInstancePicker).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ installationId: BUILD.id, autoAction: 'delete' })
+    )
+    expect(host.showProgress).not.toHaveBeenCalled()
   })
 
   it('never uninstalls a build that started while the separate box was open', async () => {

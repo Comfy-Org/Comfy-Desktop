@@ -6,16 +6,28 @@ import {
   hubUrlForListedWorkflow,
   listCatalogWorkflows,
   listHomeWorkflows,
-  savedCatalogWorkflows
+  onCatalogWorkflowsArriving,
+  savedCatalogWorkflows,
+  warmCatalogWorkflows
 } from '../../catalog/workflows'
-import { productLink } from '../../../shared/productLink'
+import { productLink } from '@comfyorg/desktop-host-contract/src/shared/productLink'
 import { getLocale } from '../i18n'
 import { tryOpenExternalUrl } from '../openExternal'
 
 export function registerCatalogHandlers(): void {
-  ipcMain.handle('catalog:list-home-workflows', () => listHomeWorkflows(getLocale()))
+  ipcMain.handle('catalog:list-home-workflows', () => {
+    const locale = getLocale()
+    return listHomeWorkflows(locale).finally(() => warmCatalogWorkflows(locale))
+  })
 
-  ipcMain.handle('catalog:list-workflows', () => listCatalogWorkflows(getLocale()))
+  ipcMain.handle('catalog:list-workflows', (event) => {
+    const locale = getLocale()
+    const stopForwarding = onCatalogWorkflowsArriving((arrivingIn, cards) => {
+      if (arrivingIn !== locale || event.sender.isDestroyed()) return
+      event.sender.send('catalog:workflows-arriving', cards)
+    })
+    return listCatalogWorkflows(locale).finally(stopForwarding)
+  })
 
   ipcMain.handle('catalog:saved-workflows', () => savedCatalogWorkflows(getLocale()))
 

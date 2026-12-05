@@ -31,7 +31,7 @@ Comfy Desktop is the official desktop application for **ComfyUI**, the node-base
 - 📦 **Isolated, GPU-ready environments** — each install ships a relocatable Python with PyTorch and GPU wheels prebuilt. No pip/uv failures, no CUDA roulette at install time.
 - 🔄 **One-click updates** — update ComfyUI (and custom nodes) to the latest version in place. No terminal, no git, no re-downloading the multi-gigabyte environment.
 - 📸 **Snapshots & rollback** — back up an install and restore it if an update or a custom node breaks something.
-- 📥 **Bring your existing setup** — adopt and migrate existing ComfyUI installations (portable, git, or a previous desktop install) in place.
+- 📥 **Bring your existing setup** — migrate a portable ComfyUI or a previous desktop install into a new standalone install, or track a git clone and run it as it is.
 - 🖥️ **Cross-platform** — Windows, macOS, and Linux.
 - ⬆️ **Built-in auto-updates** — the app keeps itself current.
 - 🛠️ **Works without system Git** — bundles a tiny Python + `pygit2` bootstrap so clones work on a clean machine.
@@ -150,7 +150,7 @@ pnpm run preview:shots --scenario first-use --platform win32 --size 800x563
 
 The preview mounts the real `PanelApp` in a browser against a fake of the preload bridge, so a screen can be opened by URL (`?scenario=home&platform=win32`) and edits hot-reload. `--platform` takes `darwin`, `win32` or `linux` and can be repeated, as can `--scenario`.
 
-- [`src/renderer/src/preview/fakeBridge.ts`](src/renderer/src/preview/fakeBridge.ts) is the fake. It is typed as `ElectronApi`, so a bridge method added in `src/types/ipc.ts` fails the type-check until the fake answers it.
+- [`src/renderer/src/preview/fakeBridge.ts`](src/renderer/src/preview/fakeBridge.ts) is the fake. It is typed as `ElectronApi`, so a bridge method added in `packages/host-contract/src/types/ipc.ts` fails the type-check until the fake answers it.
 - [`src/renderer/src/preview/scenarios.ts`](src/renderer/src/preview/scenarios.ts) lists the screens. A scenario seeds the bridge (builds, settings, replies), optionally clicks its way to a state, and names the element that shows the screen is drawn.
 - [`src/renderer/src/preview/fixtures.ts`](src/renderer/src/preview/fixtures.ts) holds the builds, machines and install steps the scenarios share.
 

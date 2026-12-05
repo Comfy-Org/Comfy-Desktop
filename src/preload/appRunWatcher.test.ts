@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { MAX_REPORTED_RUNS } from '../shared/reportedRuns'
+import { MAX_REPORTED_RUNS } from '@comfyorg/desktop-host-contract/src/shared/reportedRuns'
 import { createRunReporter, watchAppRun } from './appRunWatcher'
 
 const toasts = document.createElement('div')

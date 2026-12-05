@@ -14,9 +14,10 @@ import SplitButton from '../../components/ui/SplitButton.vue'
 import BaseCopyButton from '../../components/ui/BaseCopyButton.vue'
 import Tooltip from '../../components/ui/Tooltip.vue'
 import { formatRelativeFromMs } from '../../lib/datetime'
+import { getsNewerComfyOnInstall, installTargetTag } from '../../lib/installTarget'
 import { useSessionStore } from '../../stores/sessionStore'
 import type { ActionDef, Installation } from '../../types/ipc'
-import { TID } from '../../../../shared/testIds'
+import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 import { channelAction, splitVersion, type BuildOverviewModel } from './overviewModel'
 import { SECTION_TITLE_CLASS } from '../../lib/sectionTitle'
 import RevealFolderButton from '../../components/RevealFolderButton.vue'
@@ -62,12 +63,17 @@ const switchAction = computed(() =>
 )
 const updateMenuOpen = ref(false)
 
-const comfyVersion = computed(() =>
-  splitVersion(
+const installing = computed(() => installation.status === 'installing')
+const comfyVersion = computed(() => {
+  if (installing.value && getsNewerComfyOnInstall(installation)) {
+    const tag = installTargetTag(installation)
+    return tag ? splitVersion(tag) : { main: t('home.buildGettingLatest'), rest: '' }
+  }
+  return splitVersion(
     model.channels.find((c) => c.value === model.currentChannel)?.installedVersion ??
       model.facts['comfyui-version']?.value
   )
-)
+})
 
 const lastChecked = computed(() => {
   const c = channel.value
@@ -84,7 +90,6 @@ const checkedText = computed(() =>
     : ''
 )
 
-const installing = computed(() => installation.status === 'installing')
 const switchHeadline = computed(() =>
   installing.value
     ? t('buildOverview.installing')

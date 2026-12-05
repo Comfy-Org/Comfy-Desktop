@@ -1,4 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const catalogWorkflows = vi.hoisted(() => ({ enabled: true }))
+vi.mock('./catalogWorkflows', () => ({
+  catalogWorkflowsEnabled: () => catalogWorkflows.enabled
+}))
 
 import { isNewWindowDashboardPage, isShownDashboardPage } from './dashboardPages'
 
@@ -19,13 +24,25 @@ describe('isNewWindowDashboardPage', () => {
 })
 
 describe('isShownDashboardPage', () => {
-  it.each(['home', 'apps', 'assets', 'chooser'])('accepts the sidebar page %s', (page) => {
-    expect(isShownDashboardPage(page)).toBe(true)
+  beforeEach(() => {
+    catalogWorkflows.enabled = true
+  })
+
+  it.each(['home', 'workflows', 'apps', 'assets', 'chooser'])(
+    'accepts the sidebar page %s',
+    (page) => {
+      expect(isShownDashboardPage(page)).toBe(true)
+    }
+  )
+
+  it.each(['benchmarks', '', null, undefined])('rejects %s', (page) => {
+    expect(isShownDashboardPage(page)).toBe(false)
   })
 
   it.each(['workflows', 'benchmarks', '', null, undefined])(
     'rejects %s while catalog workflows are turned off',
     (page) => {
+      catalogWorkflows.enabled = false
       expect(isShownDashboardPage(page)).toBe(false)
     }
   )

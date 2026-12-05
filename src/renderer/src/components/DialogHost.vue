@@ -7,7 +7,7 @@ import BaseActionSheet from './ui/BaseActionSheet.vue'
 import BaseAlert from './ui/BaseAlert.vue'
 import SnapshotDiffView from './SnapshotDiffView.vue'
 import { useDialogs } from '../composables/useDialogs'
-import { TID } from '../../../shared/testIds'
+import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 
 const {
   state,
@@ -73,7 +73,6 @@ const showConfirm = computed(() => state.open && state.kind === 'confirm')
     :button-label="state.confirm.confirmLabel"
     :tone="state.confirm.tone"
     :show-cancel="state.confirm.showCancel"
-    :cancel-label="state.confirm.cancelLabel"
     :secondary-label="state.confirm.secondaryLabel"
     :secondary-tone="state.confirm.secondaryTone"
     :show-close-icon="state.confirm.showCloseIcon"

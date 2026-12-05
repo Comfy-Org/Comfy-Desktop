@@ -6,9 +6,9 @@ import {
   recordExposure,
   type ExperimentExposureSource
 } from '../experiments'
-import { normalizeExceptionContext } from '../../../shared/piiScrub'
+import { normalizeExceptionContext } from '@comfyorg/desktop-host-contract/src/shared/piiScrub'
 import { reportFirebaseAuthState } from '../firebaseAuthIdentity'
-import type { ComfyDesktop2FirebaseAuthState } from '../../../types/comfyDesktopBridge'
+import type { ComfyDesktop2FirebaseAuthState } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import { normalizePostHogUserId } from '../opaqueIdentifier'
 
 interface CapturePayload {

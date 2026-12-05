@@ -34,9 +34,15 @@ import type { Component } from 'vue'
 import { useComfyUISettings } from '../../composables/useComfyUISettings'
 import { useSessionStore } from '../../stores/sessionStore'
 import { useInstanceNavState } from '../../composables/useInstanceNavState'
-import { decideNavigation, type NavDecision } from '../../../../shared/navigation/navDecision'
-import type { Category, ViewKind } from '../../../../shared/viewKind'
-import { currentChannelValue, findActionById } from '../../lib/findAction'
+import {
+  decideNavigation,
+  type NavDecision
+} from '@comfyorg/desktop-host-contract/src/shared/navigation/navDecision'
+import type { Category, ViewKind } from '@comfyorg/desktop-host-contract/src/shared/viewKind'
+import {
+  currentChannelValue,
+  findActionById
+} from '@comfyorg/desktop-host-contract/src/shared/findAction'
 import MoreMenu, { type MenuAction } from '../../views/comfyUISettings/MoreMenu.vue'
 import ArgsBuilderPage from '../../views/comfyUISettings/ArgsBuilderPage.vue'
 import SnapshotsView from '../../views/comfyUISettings/SnapshotsView.vue'
@@ -60,7 +66,7 @@ import {
   operationSuccessLabel
 } from '../../lib/progressStatusLabel'
 import type { ActionDef, DetailField, Installation, ShowProgressOpts } from '../../types/ipc'
-import { TID } from '../../../../shared/testIds'
+import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 import { useBuildMenu, type BuildMenuEntry } from '../../panel/home/useBuildMenu'
 
 export type ComfyUISettingsTab = PickerTab
@@ -309,7 +315,10 @@ const showConsoleTab = computed(
     isTabAllowedForCategory('console', installation.value.sourceCategory)
 )
 
-const isCloud = computed(() => installation.value?.sourceCategory === 'cloud')
+const usesFoldersLayout = computed(() => {
+  const category = installation.value?.sourceCategory
+  return category === 'cloud' || category === 'remote'
+})
 
 function tabHasContent(tab: TabSpec): boolean {
   if (tab.key === 'console') return showConsoleTab.value
@@ -318,7 +327,9 @@ function tabHasContent(tab: TabSpec): boolean {
 }
 
 function tabLabelKey(tab: TabSpec): string {
-  return isCloud.value && tab.key === 'config' ? 'comfyUISettings.tabFolders' : tab.labelKey
+  return usesFoldersLayout.value && tab.key === 'config'
+    ? 'comfyUISettings.tabFolders'
+    : tab.labelKey
 }
 
 const tabs = computed<TabDef[]>(() =>
@@ -344,10 +355,10 @@ const diskFree = computed(() =>
     : null
 )
 
-const isCloudStorageTab = computed(() => isCloud.value && activeTab.value === 'config')
+const isCloudStorageTab = computed(() => usesFoldersLayout.value && activeTab.value === 'config')
 
 const isStartupArgsPage = computed(
-  () => isPage.value && activeTab.value === 'config' && !isCloud.value
+  () => isPage.value && activeTab.value === 'config' && !usesFoldersLayout.value
 )
 
 function availableTab(wanted: ComfyUISettingsTab): ComfyUISettingsTab {
@@ -675,7 +686,7 @@ const deployToCloudEntry = computed<BuildMenuEntry | undefined>(() =>
     : undefined
 )
 function handleDeployToCloud(): void {
-  void sharedMenu?.run(DEPLOY_TO_CLOUD_ACTION_ID)
+  void sharedMenu?.run(DEPLOY_TO_CLOUD_ACTION_ID, { deployEntry: 'build_page_button' })
 }
 
 const freshPageActions = computed<ActionDef[]>(() =>
@@ -1329,6 +1340,7 @@ defineExpose({
                         :snapshot="globalSettingsSnapshot"
                         :sections="visibleSections"
                         :field-error-messages="fieldErrorMessages"
+                        :remote="installation?.sourceCategory === 'remote'"
                         @update-field="updateField"
                       />
                       <template v-else>

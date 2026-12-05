@@ -12,14 +12,15 @@ import {
 } from './shared'
 import { updateTitleBarOverlay } from '../titleBarOverlay'
 import * as mainTelemetry from '../telemetry'
+import { refreshCoreBetaFlags } from '../coreBetaCampaignFlags'
 import { detectFirstUseState } from '../firstUseDetection'
 import * as updater from '../updater'
 import { globalSettingsEvents } from '../globalSettingsEvents'
 import { acknowledgeBetaActivationNotice, peekBetaActivationNotice } from '../betaActivationNotice'
 import { recordIpcInvocation } from '../e2eOverrides'
-import type { SettingsSection } from '../../../types/ipc'
-import { isShownDashboardPage } from '../../../shared/dashboardPages'
-import { catalogWorkflowsEnabled } from '../../../shared/catalogWorkflows'
+import type { SettingsSection } from '@comfyorg/desktop-host-contract/src/types/ipc'
+import { isShownDashboardPage } from '@comfyorg/desktop-host-contract/src/shared/dashboardPages'
+import { catalogWorkflowsEnabled } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflows'
 
 export function buildSettingsSections(): SettingsSection[] {
   const s = settings.getAll()
@@ -277,6 +278,10 @@ export function applySettingSet(key: string, value: unknown): void {
       value === true ? 'granted' : value === false ? 'denied' : 'undecided'
     mainTelemetry.setConsentState(state)
   }
+  if (key === 'betaFeaturesEnabled' || key === 'telemetryEnabled') {
+    mainTelemetry.setFlagEvaluationBetaFeatures(settings.peekBetaFeaturesEnabled())
+    void refreshCoreBetaFlags()
+  }
   if (key === 'autoInstallUpdates' || key === 'autoUpdate') {
     updater.notifyAutoUpdateChanged()
   }
@@ -285,7 +290,7 @@ export function applySettingSet(key: string, value: unknown): void {
     mainTelemetry.registerPersonProperties(trackedProps)
   }
   _broadcastToRenderer('settings-changed', { key })
-  globalSettingsEvents.emit('changed')
+  globalSettingsEvents.emit('changed', key)
 }
 
 export function registerSettingsHandlers(): void {

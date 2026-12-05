@@ -7,7 +7,7 @@ import { __resetLauncherPrefsForTest } from '../composables/useLauncherPrefs'
 import { useModal } from '../composables/useModal'
 import { useOverlay } from '../composables/useOverlay'
 import { en } from '../lib/i18nMessages'
-import { TID } from '../../../shared/testIds'
+import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 import { progressOpKindForActionId } from '../lib/progressOpKind'
 import type {
   ActionResult,
@@ -465,19 +465,15 @@ describe('a port conflict when a build starts', () => {
     expect(onPage(TID.progressPortConflictKill)).not.toBeNull()
   })
 
-  it('puts its choices in the dialog footer, next to Cancel', async () => {
+  it('puts its choices in the dialog footer, with no Cancel beside them', async () => {
     await startIntoConflict()
 
     const footer = document.querySelector('.base-alert-footer')
     expect(footer).not.toBeNull()
     expect(footer!.contains(onPage(TID.progressPortConflictUsePort))).toBe(true)
     expect(footer!.contains(onPage(TID.progressPortConflictKill))).toBe(true)
-    expect(footer!.contains(onPage(TID.baseAlertCancel))).toBe(true)
-    const boxes = [
-      TID.baseAlertCancel,
-      TID.progressPortConflictKill,
-      TID.progressPortConflictUsePort
-    ].map((id) => {
+    expect(onPage(TID.baseAlertCancel)).toBeNull()
+    const boxes = [TID.progressPortConflictKill, TID.progressPortConflictUsePort].map((id) => {
       const button = onPage(id)!
       expect(button.checkVisibility({ visibilityProperty: true }), `${id} is visible`).toBe(true)
       return button.getBoundingClientRect()
@@ -509,7 +505,7 @@ describe('a port conflict when a build starts', () => {
 
     await press(TID.progressPortConflictKill)
     await vi.waitFor(() => expect(document.body.textContent).toContain('Stop existing process'))
-    await press(TID.baseAlertCancel)
+    await press(TID.baseAlertCloseIcon)
 
     await vi.waitFor(() => expect(onPage(TID.progressPortConflictUsePort)).not.toBeNull())
     expect(desktop.portKills).toHaveLength(0)
@@ -609,9 +605,9 @@ describe('closing the Desktop window while a task runs', () => {
     await startPull()
 
     const answer = desktop.askToClose()
-    await vi.waitFor(() => expect(onPage(TID.baseAlertCancel)).not.toBeNull())
+    await vi.waitFor(() => expect(onPage(TID.baseAlertCloseIcon)).not.toBeNull())
     expect(document.body.textContent).toContain('Stop now?')
-    await press(TID.baseAlertCancel)
+    await press(TID.baseAlertCloseIcon)
 
     await expect(answer).resolves.toEqual({ cleared: false })
     expect(desktop.cancelled).toEqual([])
@@ -632,7 +628,7 @@ describe('closing the Desktop window while a task runs', () => {
     await vi.waitFor(() =>
       expect(document.body.textContent).toContain("This task can't be stopped")
     )
-    expect(onPage(TID.baseAlertCancel), 'no Stop is offered').toBeNull()
+    expect(onPage(TID.baseAlertCancel), 'no Cancel button is offered').toBeNull()
     await press(TID.baseAlertAction)
 
     await expect(answer).resolves.toEqual({ cleared: false })
@@ -688,7 +684,7 @@ describe('closing the Desktop window while a task runs', () => {
     })
     await flushPromises()
     expect(onPage(TID.progressPortConflictUsePort), 'the stop question stays up').toBeNull()
-    await press(TID.baseAlertCancel)
+    await press(TID.baseAlertCloseIcon)
 
     await expect(answer).resolves.toEqual({ cleared: false })
     await vi.waitFor(() => expect(onPage(TID.progressPortConflictUsePort)).not.toBeNull())

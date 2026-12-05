@@ -77,6 +77,7 @@ vi.mock('../lib/models', () => ({
   resolveComfyDir: (installPath: string) => `${installPath}/ComfyUI`
 }))
 vi.mock('../lib/process', () => ({ COMFY_BOOT_TIMEOUT_MS: 300_000 }))
+vi.mock('../settings', () => ({ get: () => undefined }))
 vi.mock('./appsPages', () => ({
   appsPageAdmits: (page: unknown) => mocks.admits(page),
   liveAppsPages: () => mocks.pages
@@ -328,6 +329,15 @@ describe('finding a ComfyUI on this computer for an app', () => {
     expect(await localState(WANT)).toEqual({
       state: 'unsupported',
       error: 'apps.local.noBuilds'
+    })
+  })
+
+  it('says to switch workspaces when the only build is in another workspace', async () => {
+    mocks.records = [build({ workspaceId: 'team-1' })]
+
+    expect(await localState(WANT)).toEqual({
+      state: 'unsupported',
+      error: 'apps.local.noBuildsInWorkspace'
     })
   })
 
@@ -1508,6 +1518,53 @@ describe('a ComfyUI that Desktop started for apps', () => {
   })
 })
 
+describe('restarting a build after an app update', () => {
+  it.each([false, true])(
+    'restores the background build and its keep-running setting (%s)',
+    async (keepRunning) => {
+      const inst = build() as unknown as InstallationRecord
+      startsWhenLaunched()
+      if (keepRunning) await local.startWithDesktop(inst)
+      else await startLocal(WANT)
+      const relaunch = local.captureRelaunchForUpdate(STUDIO, 'console')
+      mocks.sessions.delete(STUDIO)
+      sessionLifecycleEvents.emit('changed')
+
+      expect(await relaunch(inst)).toBe(true)
+      expect(launches[1]).toMatchObject({
+        installationId: STUDIO,
+        actionData: { launchModeOverride: 'console', autoPortOnConflict: true }
+      })
+      expect(local.isRunningForAppsOnly(STUDIO)).toBe(true)
+      await vi.advanceTimersByTimeAsync(LOCAL_IDLE_STOP_MS)
+      expect(stopped).toEqual(keepRunning ? [] : [STUDIO])
+    }
+  )
+
+  it('keeps a previously closed build window closed and available to reopen', async () => {
+    startsWhenLaunched()
+    mocks.sessions.set(STUDIO, { port: PORT, mode: 'window' })
+    const relaunch = local.captureRelaunchForUpdate(STUDIO, 'window')
+    mocks.sessions.delete(STUDIO)
+
+    expect(await relaunch(build() as unknown as InstallationRecord)).toBe(true)
+    expect(launches[0]).toMatchObject({ actionData: { launchModeOverride: 'console' } })
+    expect(local.runsWithItsWindowClosed(STUDIO)).toBe(true)
+  })
+
+  it('restores an open window for a build first launched in the background', async () => {
+    startsWhenLaunched()
+    await startLocal(WANT)
+    mocks.windows.set(STUDIO, { window: {} })
+    const relaunch = local.captureRelaunchForUpdate(STUDIO, 'console')
+    mocks.sessions.delete(STUDIO)
+    sessionLifecycleEvents.emit('changed')
+
+    expect(await relaunch(build() as unknown as InstallationRecord)).toBe(true)
+    expect(launches[1]).toMatchObject({ actionData: { launchModeOverride: 'window' } })
+  })
+})
+
 describe('the Auto start build, started when Desktop opens', () => {
   const startWithDesktop = () => local.startWithDesktop(build() as unknown as InstallationRecord)
 
@@ -1948,6 +2005,28 @@ describe('run_finished, for an app run on this computer', () => {
     expect(captured(RUN_FINISHED)).toEqual([expect.objectContaining({ app_id: APP, outcome })])
     expect(JSON.stringify(mocks.captured)).not.toContain('/home/someone')
   })
+
+  it('sends nothing when a step the page continues with another prompt succeeds, so one request ends once', async () => {
+    await runFromApp({ comfy_app: { name: 'Product Ads', continues: true } })
+    hear('execution_start', { timestamp: t0 })
+    hear('execution_success', { timestamp: t0 + 1_000 })
+
+    expect(captured(RUN_FINISHED)).toEqual([])
+  })
+
+  it.each([
+    ['execution_error', 'failed'],
+    ['execution_interrupted', 'cancelled']
+  ])(
+    'reports a continued step that ends with %s as %s, since the request ends there',
+    async (type, outcome) => {
+      await runFromApp({ comfy_app: { name: 'Product Ads', continues: true } })
+      hear('execution_start', { timestamp: t0 })
+      hear(type, { timestamp: t0 + 1_000 })
+
+      expect(captured(RUN_FINISHED)).toEqual([expect.objectContaining({ app_id: APP, outcome })])
+    }
+  )
 
   it('sends nothing for a graph ComfyUI refused, which never got a prompt id', async () => {
     comfy.promptAnswer = { status: 400, body: { error: { type: 'prompt_no_outputs' } } }
@@ -2518,5 +2597,24 @@ describe('a model download an app asked for', () => {
     expect(await local.localDownload(asContents(page), BIREFNET, APP)).toEqual({ state: 'done' })
 
     expect(started).toEqual([expect.objectContaining({ source: 'app', appId: APP })])
+  })
+
+  it('downloads it under the HTTPS policy, redirect hops included', async () => {
+    const started: Record<string, unknown>[] = []
+    mocks.startModelJob = async (options) => {
+      started.push(options)
+      return {
+        id: 'job',
+        release: vi.fn(),
+        completion: Promise.resolve({ status: 'completed', savePath: '/models/x' })
+      }
+    }
+    running()
+    await localState(WANT)
+    await local.localDownload(asContents(page), BIREFNET, APP)
+    const validateUrl = started[0]!.validateUrl as (url: string) => boolean
+    expect(validateUrl('https://cdn-lfs.hf.co/x.safetensors')).toBe(true)
+    expect(validateUrl('http://cdn-lfs.hf.co/x.safetensors')).toBe(false)
+    expect(validateUrl('http://169.254.169.254/latest/meta-data/')).toBe(false)
   })
 })

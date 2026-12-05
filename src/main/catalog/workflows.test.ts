@@ -21,7 +21,9 @@ import {
   listCatalogWorkflows,
   listedWorkflow,
   listHomeWorkflows,
-  savedCatalogWorkflows
+  onCatalogWorkflowsArriving,
+  savedCatalogWorkflows,
+  warmCatalogWorkflows
 } from './workflows'
 
 const mockedFetchJSON = vi.mocked(fetchJSON)
@@ -66,6 +68,14 @@ function catalogRequests(): string[] {
   return mockedFetchJSON.mock.calls
     .map(([url]) => url)
     .filter((url) => new URL(url).pathname === '/api/v1/catalog/items')
+}
+
+function serveCatalogPagesInTurn(...pages: unknown[]): void {
+  let next = 0
+  mockedFetchJSON.mockImplementation(async (url) => {
+    if (isTemplateIndexRequest(url)) throw new Error('HTTP 404')
+    return pages[Math.min(next++, pages.length - 1)]
+  })
 }
 
 function serveCatalog(pages: {
@@ -113,7 +123,8 @@ describe('Home example workflows from the Comfy content catalog', () => {
         license: null,
         publishedAt: null,
         media: [],
-        tutorialUrl: null
+        tutorialUrl: null,
+        collection: { title: 'Image', useCase: false }
       }
     ])
   })
@@ -446,6 +457,24 @@ describe('Home example workflows from the Comfy content catalog', () => {
       1
     )
   })
+
+  it('asks the catalog again right away after it answered with no workflows', async () => {
+    serveCatalog({ desktop: [], everything: [] })
+    expect(await listHomeWorkflows('en')).toEqual([])
+
+    serveCatalog({ desktop: [catalogItem({ uid: 'arrived-later' })], everything: [] })
+
+    expect((await listHomeWorkflows('en')).map(({ id }) => id)).toEqual(['arrived-later'])
+  })
+
+  it('reports a failure, not an empty list, when the catalog fails after answering with no workflows', async () => {
+    serveCatalog({ desktop: [], everything: [] })
+    expect(await listHomeWorkflows('en')).toEqual([])
+
+    mockedFetchJSON.mockRejectedValue(new Error('HTTP 503'))
+
+    await expect(listHomeWorkflows('en')).rejects.toThrow('HTTP 503')
+  })
 })
 
 describe('opening an example workflow', () => {
@@ -504,61 +533,404 @@ describe('opening an example workflow', () => {
 
 describe('the dedicated workflow catalog', () => {
   it('fetches following pages, even after an empty page, and makes their cards available to open', async () => {
-    mockedFetchJSON
-      .mockResolvedValueOnce({
-        items: [catalogItem({ uid: 'first' })],
-        has_more: true,
-        next_cursor: 'page-2'
-      })
-      .mockResolvedValueOnce({ items: [], has_more: true, next_cursor: 'page-3' })
-      .mockResolvedValueOnce({
-        items: [catalogItem({ uid: 'first' }), catalogItem({ uid: 'last' })]
-      })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    serveCatalogPagesInTurn(
+      { items: [catalogItem({ uid: 'first' })], has_more: true, next_cursor: 'page-2' },
+      { items: [], has_more: true, next_cursor: 'page-3' },
+      { items: [catalogItem({ uid: 'first' }), catalogItem({ uid: 'last' })] }
+    )
 
     expect((await listCatalogWorkflows('en')).map(({ id }) => id)).toEqual(['first', 'last'])
-    expect(
-      mockedFetchJSON.mock.calls.map(([url]) => new URL(url).searchParams.get('cursor'))
-    ).toEqual([null, 'page-2', 'page-3'])
+    expect(catalogRequests().map((url) => new URL(url).searchParams.get('cursor'))).toEqual([
+      null,
+      'page-2',
+      'page-3'
+    ])
     expect(hubUrlForListedWorkflow('last')).toBe('https://comfy.org/hub/workflows/last')
+    warn.mockRestore()
   })
 
   it('stops when the catalog hands back a cursor it already gave', async () => {
-    mockedFetchJSON
-      .mockResolvedValueOnce({
-        items: [catalogItem({ uid: 'a' })],
-        has_more: true,
-        next_cursor: 'p2'
-      })
-      .mockResolvedValueOnce({
-        items: [catalogItem({ uid: 'b' })],
-        has_more: true,
-        next_cursor: 'p3'
-      })
-      .mockResolvedValue({ items: [catalogItem({ uid: 'c' })], has_more: true, next_cursor: 'p2' })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    serveCatalogPagesInTurn(
+      { items: [catalogItem({ uid: 'a' })], has_more: true, next_cursor: 'p2' },
+      { items: [catalogItem({ uid: 'b' })], has_more: true, next_cursor: 'p3' },
+      { items: [catalogItem({ uid: 'c' })], has_more: true, next_cursor: 'p2' }
+    )
 
     await expect(listCatalogWorkflows('en')).rejects.toThrow('did not finish')
-    expect(mockedFetchJSON).toHaveBeenCalledTimes(3)
+    expect(catalogRequests()).toHaveLength(3)
+    warn.mockRestore()
   })
 
-  it('keeps every Hub workflow, template or not, without asking for the template list', async () => {
-    mockedFetchJSON.mockResolvedValue({
-      items: [catalogItem({ uid: 'hub-pick', data: { title: 'A Hub favourite' } })]
+  it('lists only the workflows marked for Desktop, and leaves out ones that need custom nodes', async () => {
+    serveCatalog({
+      desktop: [
+        catalogItem({ uid: 'native' }),
+        catalogItem({ uid: 'not-a-template', data: { title: 'A Hub favourite' } }),
+        catalogItem({ uid: 'custom-in-list', data: { title: 'LTX: Image to Video' } }),
+        catalogItem({ uid: 'custom-in-catalog', data: { requires_custom_nodes: ['kjnodes'] } })
+      ],
+      everything: [catalogItem({ uid: 'hub-only' })],
+      templates: [
+        UPSCALE_TEMPLATE,
+        { name: 'video_ltx_i2v', title: 'LTX: Image to Video', requiresCustomNodes: ['kjnodes'] }
+      ]
     })
 
-    expect((await listCatalogWorkflows('en')).map((workflow) => workflow.id)).toEqual(['hub-pick'])
-    expect(mockedFetchJSON.mock.calls.some(([url]) => isTemplateIndexRequest(url))).toBe(false)
+    expect((await listCatalogWorkflows('en')).map(({ id }) => id)).toEqual([
+      'native',
+      'not-a-template'
+    ])
+    expect(catalogRequests().every((url) => url.includes('surface=desktop_starters'))).toBe(true)
+  })
+
+  it('lists every catalog workflow while none is marked for Desktop', async () => {
+    serveCatalog({ desktop: [], everything: [catalogItem({ uid: 'hub-only' })] })
+
+    expect((await listCatalogWorkflows('en')).map(({ id }) => id)).toEqual(['hub-only'])
+  })
+
+  it('adds what the template list knows: what it makes, its uses, date, download size, partner flag and curator rank', async () => {
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (isTemplateIndexRequest(url)) {
+        return [
+          {
+            title: 'Video',
+            type: 'video',
+            templates: [
+              {
+                name: 'video_wan_i2v',
+                title: 'Wan: Image to Video',
+                usage: 8895,
+                date: '2025-07-29',
+                size: 38_000_000_000,
+                openSource: true,
+                searchRank: 500,
+                models: ['Wan2.2']
+              },
+              {
+                name: 'api_kling_i2v',
+                title: 'Kling: Image to Video',
+                usage: 120,
+                size: 0,
+                openSource: false,
+                searchRank: 0
+              }
+            ]
+          },
+          { title: 'Mystery', type: 'hologram', templates: [{ name: 'odd', title: 'Odd' }] }
+        ]
+      }
+      return {
+        items: [
+          catalogItem({
+            uid: 'wan',
+            data: {
+              title: 'Wan: Image to Video',
+              template_name: 'video_wan_i2v',
+              usage: 3,
+              open_source: false,
+              date: '2020-01-01'
+            }
+          }),
+          catalogItem({ uid: 'kling', data: { title: 'Kling: Image to Video' } }),
+          catalogItem({ uid: 'odd', data: { title: 'Odd', size: 1_000 } }),
+          catalogItem({
+            uid: 'unlisted',
+            data: { title: 'Not in the list', usage: 40, size: 2_000 }
+          })
+        ]
+      }
+    })
+
+    const [wan, kling, odd, unlisted] = await listCatalogWorkflows('en')
+
+    expect(wan).toMatchObject({
+      makes: 'video',
+      uses: 8895,
+      publishedAt: '2025-07-29',
+      downloadBytes: 38_000_000_000,
+      license: 'open-source',
+      curatorRank: 500,
+      models: ['Wan2.2']
+    })
+    expect(kling).toMatchObject({ makes: 'video', uses: 120, license: 'partner' })
+    expect(kling).not.toHaveProperty('downloadBytes')
+    expect(kling).not.toHaveProperty('curatorRank')
+    expect(odd).not.toHaveProperty('makes')
+    expect(odd?.downloadBytes).toBe(1_000)
+    expect(unlisted).toMatchObject({ uses: 40, downloadBytes: 2_000 })
+    expect(unlisted).not.toHaveProperty('makes')
+  })
+
+  it('takes what a workflow makes from its own outputs over its category, the richest kind first', async () => {
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (isTemplateIndexRequest(url)) {
+        return [
+          {
+            title: 'Character & Fashion',
+            type: 'image',
+            templates: [
+              {
+                name: 'template_ltx2_3_ic_lora_ingredients',
+                title: 'LTX-2.3 IC-LoRA: Reference Sheet Control',
+                mediaType: 'image',
+                models: ['LTX-2.3'],
+                io: {
+                  inputs: [{ nodeId: 724, nodeType: 'LoadImage', mediaType: 'image' }],
+                  outputs: [{ nodeId: 68, nodeType: 'SaveVideo', mediaType: 'video' }]
+                }
+              },
+              {
+                name: 'templates_purz_wan22_animate_auto_full_scene',
+                title: 'Wan Animate 2.2 Character Replacement Workflow',
+                io: {
+                  outputs: [
+                    { nodeType: 'SaveImage', mediaType: 'image' },
+                    { nodeType: 'SaveVideo', mediaType: 'video' }
+                  ]
+                }
+              },
+              {
+                name: 'image_portrait',
+                title: 'Portrait',
+                io: { outputs: [{ nodeType: 'SaveImage', mediaType: 'image' }] }
+              },
+              { name: 'image_no_outputs', title: 'No outputs listed' }
+            ]
+          },
+          {
+            title: '3D Model',
+            type: '3d',
+            templates: [
+              {
+                name: 'templates_shane_single_image_to_3d_model',
+                title: 'Single Image to 3D model',
+                io: { outputs: [{ nodeType: 'SaveImage', mediaType: 'image' }] }
+              }
+            ]
+          }
+        ]
+      }
+      return {
+        items: [
+          catalogItem({
+            uid: 'ltx-ingredients',
+            data: { title: 'LTX ingredients', template_name: 'template_ltx2_3_ic_lora_ingredients' }
+          }),
+          catalogItem({
+            uid: 'wan-animate',
+            data: {
+              title: 'Wan animate',
+              template_name: 'templates_purz_wan22_animate_auto_full_scene'
+            }
+          }),
+          catalogItem({
+            uid: 'portrait',
+            data: { title: 'Portrait', template_name: 'image_portrait' }
+          }),
+          catalogItem({
+            uid: 'no-outputs',
+            data: { title: 'No outputs', template_name: 'image_no_outputs' }
+          }),
+          catalogItem({
+            uid: 'image-to-3d',
+            data: {
+              title: 'Image to 3D',
+              template_name: 'templates_shane_single_image_to_3d_model'
+            }
+          })
+        ]
+      }
+    })
+
+    const makes = (await listCatalogWorkflows('en')).map(({ id, makes }) => [id, makes])
+
+    expect(makes).toEqual([
+      ['ltx-ingredients', 'video'],
+      ['wan-animate', 'video'],
+      ['portrait', 'picture'],
+      ['no-outputs', 'picture'],
+      ['image-to-3d', '3d']
+    ])
+  })
+
+  it('counts the input files each kind of the template list names, once per file', async () => {
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (isTemplateIndexRequest(url)) {
+        return [
+          {
+            title: 'Video',
+            type: 'video',
+            templates: [
+              {
+                name: 'swap',
+                title: 'Swap',
+                io: {
+                  inputs: [
+                    { nodeId: 1, nodeType: 'LoadImage', file: 'face.png', mediaType: 'image' },
+                    { nodeId: 2, nodeType: 'LoadImage', file: 'face.png', mediaType: 'image' },
+                    { nodeId: 3, nodeType: 'LoadImage', file: 'body.png', mediaType: 'image' },
+                    { nodeId: 4, nodeType: 'LoadVideo', file: 'clip.mp4', mediaType: 'video' },
+                    { nodeId: 5, nodeType: 'Load3D', file: 'chair.glb', mediaType: '3d' },
+                    { nodeId: 6, nodeType: 'Odd', file: 'x.bin', mediaType: 'hologram' }
+                  ]
+                }
+              },
+              { name: 'prompt_only', title: 'Prompt only', io: { outputs: [] } },
+              { name: 'no_io', title: 'No io' }
+            ]
+          }
+        ]
+      }
+      return {
+        items: [
+          catalogItem({ uid: 'swap', data: { title: 'Swap', template_name: 'swap' } }),
+          catalogItem({
+            uid: 'prompt-only',
+            data: { title: 'Prompt only', template_name: 'prompt_only' }
+          }),
+          catalogItem({ uid: 'no-io', data: { title: 'No io', template_name: 'no_io' } })
+        ]
+      }
+    })
+
+    const [swap, promptOnly, noIo] = await listCatalogWorkflows('en')
+
+    expect(swap?.inputKinds).toEqual({ image: 2, video: 1, '3d': 1 })
+    expect(promptOnly?.inputKinds, 'the template list says it takes no files').toEqual({})
+    expect(noIo, 'the template list does not say').not.toHaveProperty('inputKinds')
+  })
+
+  it('files each workflow under the template list category it sits in, and marks the use-case ones', async () => {
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (isTemplateIndexRequest(url)) {
+        return [
+          {
+            title: 'Image Tools',
+            category: 'Foundation',
+            type: 'image',
+            templates: [{ name: 'image_upscale', title: 'Upscale' }]
+          },
+          {
+            title: 'Product & Ads',
+            category: 'Applied',
+            isEssential: true,
+            type: 'image',
+            templates: [{ name: 'product_grid', title: 'Product grid' }]
+          },
+          { templates: [{ name: 'untitled_category', title: 'No category title' }] }
+        ]
+      }
+      return {
+        items: [
+          catalogItem({
+            uid: 'upscale',
+            data: { title: 'Upscale', template_name: 'image_upscale' }
+          }),
+          catalogItem({
+            uid: 'product',
+            data: { title: 'Product grid', template_name: 'product_grid' }
+          }),
+          catalogItem({
+            uid: 'untitled',
+            data: { title: 'No category title', template_name: 'untitled_category' }
+          }),
+          catalogItem({ uid: 'unlisted', data: { title: 'Not in the list' } })
+        ]
+      }
+    })
+
+    const [upscale, product, untitled, unlisted] = await listCatalogWorkflows('en')
+
+    expect(upscale?.collection).toEqual({ title: 'Image Tools', useCase: false })
+    expect(product?.collection).toEqual({ title: 'Product & Ads', useCase: true })
+    expect(untitled).not.toHaveProperty('collection')
+    expect(unlisted).not.toHaveProperty('collection')
+  })
+
+  it('still lists the workflows, without what the template list adds, when it cannot be read', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (isTemplateIndexRequest(url)) throw new Error('HTTP 503')
+      return { items: [catalogItem({ uid: 'shown', data: { usage: 12 } })] }
+    })
+
+    const [shown] = await listCatalogWorkflows('en')
+
+    expect(shown).toMatchObject({ id: 'shown', uses: 12 })
+    expect(shown).not.toHaveProperty('makes')
+    warn.mockRestore()
+  })
+
+  it('carries the badges the catalog set on a workflow, in its order, and none on a workflow without them', async () => {
+    const crown = {
+      id: 'uses-credits',
+      style: 'crown',
+      text: { en: 'Uses credits', 'zh-CN': '使用积分' },
+      description: { en: 'Runs a paid partner model on Comfy Cloud' }
+    }
+    const chip = { id: 'new', style: 'chip', text: { en: 'New' } }
+    mockedFetchJSON.mockResolvedValue({
+      items: [
+        catalogItem({ uid: 'badged', data: { configuration: { badges: [crown, chip] } } }),
+        catalogItem({ uid: 'no-configuration' }),
+        catalogItem({ uid: 'no-badges', data: { configuration: { surfaces: ['desktop'] } } }),
+        catalogItem({ uid: 'not-a-list', data: { configuration: { badges: 'crown' } } }),
+        catalogItem({ uid: 'empty-list', data: { configuration: { badges: [] } } })
+      ]
+    })
+
+    const [badged, noConfiguration, noBadges, notAList, emptyList] =
+      await listCatalogWorkflows('en')
+
+    expect(badged?.badges).toEqual([crown, chip])
+    expect(noConfiguration).not.toHaveProperty('badges')
+    expect(noBadges).not.toHaveProperty('badges')
+    expect(notAList).not.toHaveProperty('badges')
+    expect(emptyList?.badges).toEqual([])
+  })
+
+  it('drops a badge Desktop cannot draw and keeps the rest of the workflow', async () => {
+    const chip = { id: 'new', style: 'chip', text: { en: 'New' } }
+    mockedFetchJSON.mockResolvedValue({
+      items: [
+        catalogItem({
+          uid: 'badged',
+          data: {
+            configuration: {
+              badges: [
+                { id: 'ribbon', style: 'ribbon', text: { en: 'Hot' } },
+                { id: 'no-english', style: 'label', text: { 'zh-CN': '新' } },
+                chip
+              ]
+            }
+          }
+        })
+      ]
+    })
+
+    const [workflow] = await listCatalogWorkflows('en')
+
+    expect(workflow?.id).toBe('badged')
+    expect(workflow?.title).toBe('Upscale and restore detail')
+    expect(workflow?.badges).toEqual([chip])
   })
 
   it('stops after a hundred pages when the catalog never says it is done', async () => {
     let page = 0
-    mockedFetchJSON.mockImplementation(async () => ({
-      items: [catalogItem({ uid: `w${page}` })],
-      has_more: true,
-      next_cursor: `p${++page}`
-    }))
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (isTemplateIndexRequest(url)) return templateIndex()
+      return {
+        items: [catalogItem({ uid: `w${page}` })],
+        has_more: true,
+        next_cursor: `p${++page}`
+      }
+    })
 
     await expect(listCatalogWorkflows('en')).rejects.toThrow('did not finish')
-    expect(mockedFetchJSON).toHaveBeenCalledTimes(101)
+    expect(catalogRequests()).toHaveLength(101)
   })
 
   it('retains the minimum version and exposes only supported launch routes', async () => {
@@ -653,10 +1025,138 @@ it('uses a legacy workflow-version graph and its Cloud share as launch metadata'
   )
 })
 
+describe('loading the workflow catalog sooner', () => {
+  function pageRequestsBy(cursor: string | null): number {
+    return catalogRequests().filter((url) => new URL(url).searchParams.get('cursor') === cursor)
+      .length
+  }
+
+  function servePagesWaitingOn(firstPage: Promise<void>, templates: () => Promise<unknown>): void {
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (isTemplateIndexRequest(url)) return templates()
+      if (new URL(url).searchParams.get('cursor') === 'p2') {
+        return { items: [catalogItem({ uid: 'second' })] }
+      }
+      await firstPage
+      return { items: [catalogItem({ uid: 'first' })], has_more: true, next_cursor: 'p2' }
+    })
+  }
+
+  function pageGate(): { opened: Promise<void>; open: () => void } {
+    let open: () => void = () => {}
+    const opened = new Promise<void>((resolve) => {
+      open = resolve
+    })
+    return { opened, open }
+  }
+
+  it('asks for the template list while the first catalog page is still on its way', async () => {
+    const gate = pageGate()
+    servePagesWaitingOn(gate.opened, async () => templateIndex())
+
+    const loading = listCatalogWorkflows('en')
+    await vi.waitFor(() => expect(pageRequestsBy(null)).toBe(1))
+
+    expect(mockedFetchJSON.mock.calls.some(([url]) => isTemplateIndexRequest(url))).toBe(true)
+    gate.open()
+    expect((await loading).map(({ id }) => id)).toEqual(['first', 'second'])
+  })
+
+  it('still lists the pages when the template list fails before they arrive', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const gate = pageGate()
+    servePagesWaitingOn(gate.opened, async () => {
+      throw new Error('HTTP 503')
+    })
+
+    const loading = listCatalogWorkflows('en')
+    await vi.waitFor(() => expect(warn).toHaveBeenCalled())
+    gate.open()
+
+    expect((await loading).map(({ id }) => id)).toEqual(['first', 'second'])
+    warn.mockRestore()
+  })
+
+  it('loads the list ahead of time once, and a later visit waits on that load instead of starting over', async () => {
+    const gate = pageGate()
+    servePagesWaitingOn(gate.opened, async () => templateIndex())
+
+    warmCatalogWorkflows('en')
+    warmCatalogWorkflows('en')
+    await vi.waitFor(() => expect(pageRequestsBy(null)).toBe(1))
+    const visit = listCatalogWorkflows('en')
+    gate.open()
+
+    expect((await visit).map(({ id }) => id)).toEqual(['first', 'second'])
+    expect(pageRequestsBy(null)).toBe(1)
+    expect(pageRequestsBy('p2')).toBe(1)
+  })
+
+  it('notes a failed ahead-of-time load without throwing it at anyone', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    mockedFetchJSON.mockRejectedValue(new Error('offline'))
+
+    warmCatalogWorkflows('en')
+
+    await vi.waitFor(() =>
+      expect(warn).toHaveBeenCalledWith(
+        '[catalog] could not load the workflow list ahead of time:',
+        expect.any(Error)
+      )
+    )
+    warn.mockRestore()
+  })
+
+  it('hands the cards loaded so far to listeners after each page, when nothing is saved yet', async () => {
+    servePagesWaitingOn(Promise.resolve(), async () => templateIndex())
+    const arrived: [string, string[]][] = []
+    const stop = onCatalogWorkflowsArriving((locale, cards) =>
+      arrived.push([locale, cards.map(({ id }) => id)])
+    )
+
+    await listCatalogWorkflows('en')
+    await vi.waitFor(() => expect(arrived).toHaveLength(2))
+    stop()
+
+    expect(arrived).toEqual([
+      ['en', ['first']],
+      ['en', ['first', 'second']]
+    ])
+    expect(hubUrlForListedWorkflow('first')).toBe('https://comfy.org/hub/workflows/first')
+  })
+
+  it('hands no pages to listeners when a saved list can show instead', async () => {
+    mockedReadSaved.mockResolvedValue({
+      kind: 'data',
+      data: JSON.stringify({
+        version: 3,
+        issuer: CLOUD_CONFIG.issuer,
+        items: [catalogItem({ uid: 'saved' })]
+      })
+    })
+    servePagesWaitingOn(Promise.resolve(), async () => templateIndex())
+    const arrived = vi.fn()
+    const stop = onCatalogWorkflowsArriving(arrived)
+
+    await listCatalogWorkflows('en')
+    stop()
+
+    expect(arrived).not.toHaveBeenCalled()
+  })
+
+  it('reads no saved list for arriving pages while no one is listening', async () => {
+    servePagesWaitingOn(Promise.resolve(), async () => templateIndex())
+
+    await listCatalogWorkflows('en')
+
+    expect(mockedReadSaved).not.toHaveBeenCalled()
+  })
+})
+
 describe('the workflow catalog saved on disk', () => {
   function savedFile(over: Record<string, unknown> = {}): string {
     return JSON.stringify({
-      version: 1,
+      version: 3,
       issuer: CLOUD_CONFIG.issuer,
       items: [catalogItem({ uid: 'saved' })],
       ...over
@@ -716,6 +1216,13 @@ describe('the workflow catalog saved on disk', () => {
       },
       local: { not: 'saved' }
     },
+    configuration: {
+      badges: [
+        { id: 'new', style: 'chip', text: { en: 'New' }, tone: 'not saved' },
+        { id: 'ribbon', style: 'ribbon', text: { en: 'Not saved' } }
+      ],
+      surfaces: ['not saved']
+    },
     examples: [{ prompt: 'not saved' }],
     inputSchema: { not: 'saved' },
     faq: [{ q: 'not saved' }]
@@ -733,13 +1240,16 @@ describe('the workflow catalog saved on disk', () => {
 
   it('saves the catalog items once the full list has loaded', async () => {
     const items = [catalogItem({ uid: 'first' }), catalogItem({ uid: 'second' })]
-    mockedFetchJSON
-      .mockResolvedValueOnce({ items: [items[0]], has_more: true, next_cursor: 'p2' })
-      .mockResolvedValueOnce({ items: [items[1]] })
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (isTemplateIndexRequest(url)) return templateIndex([])
+      return new URL(url).searchParams.get('cursor') === 'p2'
+        ? { items: [items[1]] }
+        : { items: [items[0]], has_more: true, next_cursor: 'p2' }
+    })
 
     await listCatalogWorkflows('en')
 
-    expect(await savedItems()).toEqual({ version: 1, issuer: CLOUD_CONFIG.issuer, items })
+    expect(await savedItems()).toEqual({ version: 3, issuer: CLOUD_CONFIG.issuer, items })
   })
 
   it('saves only what a card needs, and reads it back into the same cards in every language', async () => {
@@ -747,7 +1257,7 @@ describe('the workflow catalog saved on disk', () => {
     const fallback = catalogItem({ uid: 'fallback', data: FALLBACK_FIELDS })
     const deleted = { ...catalogItem({ uid: 'deleted' }), deleted: true }
     const disabled = { ...catalogItem({ uid: 'disabled' }), enabled: false }
-    mockedFetchJSON.mockResolvedValue({ items: [full, fallback, deleted, disabled] })
+    serveCatalog({ desktop: [full, fallback, deleted, disabled], everything: [], templates: [] })
     const english = await listCatalogWorkflows('en')
     const chinese = await listCatalogWorkflows('zh')
     const launch = [listedWorkflow('full'), listedWorkflow('fallback')]
@@ -758,6 +1268,10 @@ describe('the workflow catalog saved on disk', () => {
     expect(savedData).not.toHaveProperty('inputSchema')
     expect(savedData).not.toHaveProperty('faq')
     expect(savedData.compatibility).not.toHaveProperty('local')
+    expect(savedData.configuration).toEqual({
+      badges: [{ id: 'new', style: 'chip', text: { en: 'New' } }]
+    })
+    expect(saved.items[1]!.data).not.toHaveProperty('configuration')
     expect(savedData.translations).toEqual({
       'zh-CN': {
         title: EVERY_FIELD.translations['zh-CN'].title,
@@ -771,12 +1285,15 @@ describe('the workflow catalog saved on disk', () => {
     expect(await savedCatalogWorkflows('en')).toEqual(english)
     expect(await savedCatalogWorkflows('zh')).toEqual(chinese)
     expect(chinese.map(({ title }) => title)).toContain('Traditional Chinese title')
+    expect(english[0]?.badges).toEqual([{ id: 'new', style: 'chip', text: { en: 'New' } }])
     expect([listedWorkflow('full'), listedWorkflow('fallback')]).toEqual(launch)
   })
 
   it('leaves out items that are not catalog entries at all', async () => {
-    mockedFetchJSON.mockResolvedValue({
-      items: [catalogItem({ uid: 'kept' }), 'junk', { uid: 'x' }]
+    serveCatalog({
+      desktop: [catalogItem({ uid: 'kept' }), 'junk', { uid: 'x' }],
+      everything: [],
+      templates: []
     })
 
     await listCatalogWorkflows('en')
@@ -815,7 +1332,7 @@ describe('the workflow catalog saved on disk', () => {
           finishFirstWrite = resolve
         })
     )
-    mockedFetchJSON.mockResolvedValue({ items: [catalogItem({ uid: 'shown' })] })
+    serveCatalog({ desktop: [catalogItem({ uid: 'shown' })], everything: [], templates: [] })
 
     await Promise.all([listCatalogWorkflows('en'), listCatalogWorkflows('zh')])
     await vi.waitFor(() => expect(mockedWriteSaved).toHaveBeenCalledOnce())
@@ -837,9 +1354,88 @@ describe('the workflow catalog saved on disk', () => {
   it('still lists the workflows when the list cannot be saved', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     mockedWriteSaved.mockRejectedValue(new Error('disk full'))
-    mockedFetchJSON.mockResolvedValue({ items: [catalogItem({ uid: 'shown' })] })
+    serveCatalog({ desktop: [catalogItem({ uid: 'shown' })], everything: [], templates: [] })
 
     expect((await listCatalogWorkflows('en')).map(({ id }) => id)).toEqual(['shown'])
+    await vi.waitFor(() => expect(mockedWriteSaved).toHaveBeenCalled())
+    warn.mockRestore()
+  })
+
+  it('keeps the saved list when the template list cannot be read', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    serveSavedFile(savedFile())
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (isTemplateIndexRequest(url)) throw new Error('HTTP 503')
+      return { items: [catalogItem({ uid: 'shown' })] }
+    })
+
+    expect((await listCatalogWorkflows('en')).map(({ id }) => id)).toEqual(['shown'])
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(mockedWriteSaved).not.toHaveBeenCalled()
+    expect((await savedCatalogWorkflows('zh-CN'))?.map(({ id }) => id)).toEqual(['saved'])
+    warn.mockRestore()
+  })
+
+  it('saves the first list even when the template list cannot be read, so a later offline start has it', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (isTemplateIndexRequest(url)) throw new Error('HTTP 503')
+      return { items: [catalogItem({ uid: 'shown' })] }
+    })
+
+    expect((await listCatalogWorkflows('en')).map(({ id }) => id)).toEqual(['shown'])
+    const saved = await savedItems()
+    expect((saved as { items: unknown[] }).items).toEqual([catalogItem({ uid: 'shown' })])
+
+    _resetCatalogWorkflowsForTest()
+    serveSavedFile(JSON.stringify(saved))
+    expect((await savedCatalogWorkflows('en'))?.map(({ id }) => id)).toEqual(['shown'])
+    warn.mockRestore()
+  })
+
+  it('keeps a checked list saved by a language change while an unchecked load was still looking for a saved list', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    let finishRead: () => void = () => {}
+    mockedReadSaved.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishRead = () => resolve({ kind: 'absent' })
+        })
+    )
+    let templatesReadable = false
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (isTemplateIndexRequest(url)) {
+        if (!templatesReadable) throw new Error('HTTP 503')
+        return templateIndex([
+          UPSCALE_TEMPLATE,
+          { name: 'video_ltx_i2v', title: 'LTX: Image to Video', requiresCustomNodes: ['kjnodes'] }
+        ])
+      }
+      return {
+        items: [
+          catalogItem({ uid: 'native' }),
+          catalogItem({
+            uid: 'needs-nodes',
+            data: { title: 'LTX: Image to Video', template_name: 'video_ltx_i2v' }
+          })
+        ]
+      }
+    })
+
+    const englishLoad = listCatalogWorkflows('en')
+    await vi.waitFor(() => expect(mockedReadSaved).toHaveBeenCalledOnce())
+    templatesReadable = true
+    expect((await listCatalogWorkflows('zh-CN')).map(({ id }) => id)).toEqual(['native'])
+    await vi.waitFor(() => expect(mockedWriteSaved).toHaveBeenCalledOnce())
+
+    finishRead()
+    expect((await englishLoad).map(({ id }) => id)).toEqual(['native', 'needs-nodes'])
+    await new Promise((resolve) => setImmediate(resolve))
+
+    expect(mockedWriteSaved).toHaveBeenCalledOnce()
+    const saved = (await savedItems()) as { items: { uid: string }[] }
+    expect(saved.items.map(({ uid }) => uid)).toEqual(['native'])
+    expect((await savedCatalogWorkflows('en'))?.map(({ id }) => id)).toEqual(['native'])
     warn.mockRestore()
   })
 
@@ -872,11 +1468,36 @@ describe('the workflow catalog saved on disk', () => {
     expect(hubUrlForListedWorkflow('off-site')).toBeNull()
   })
 
+  it('reads the category back from the saved list, and drops one that is not a title', async () => {
+    serveSavedFile(
+      savedFile({
+        items: [
+          catalogItem({
+            uid: 'saved-product',
+            data: { template_index: { collection: { title: 'Product & Ads', useCase: true } } }
+          }),
+          catalogItem({
+            uid: 'saved-odd',
+            data: { template_index: { collection: { title: 42, useCase: true } } }
+          })
+        ]
+      })
+    )
+
+    const saved = await savedCatalogWorkflows('en')
+
+    expect(saved?.map(({ id, collection }) => [id, collection])).toEqual([
+      ['saved-product', { title: 'Product & Ads', useCase: true }],
+      ['saved-odd', undefined]
+    ])
+  })
+
   it.each([
     ['another cloud', savedFile({ issuer: 'https://staging.example.com' })],
-    ['an older format', savedFile({ version: 0 })],
+    ['an older format', savedFile({ version: 1 })],
+    ['the format from before categories', savedFile({ version: 2 })],
     ['no items list', savedFile({ items: 'nope' })],
-    ['a damaged file', '{"version":1,'],
+    ['a damaged file', '{"version":2,'],
     ['no usable workflows', savedFile({ items: [{ uid: 'broken' }] })]
   ])('has no saved list when the file holds %s', async (_case, data) => {
     serveSavedFile(data)
@@ -889,7 +1510,7 @@ describe('the workflow catalog saved on disk', () => {
   })
 
   it('hands back the list already loaded this session without reading the disk', async () => {
-    mockedFetchJSON.mockResolvedValue({ items: [catalogItem({ uid: 'loaded' })] })
+    serveCatalog({ desktop: [catalogItem({ uid: 'loaded' })], everything: [], templates: [] })
     await listCatalogWorkflows('en')
 
     expect((await savedCatalogWorkflows('en'))?.map(({ id }) => id)).toEqual(['loaded'])
@@ -897,7 +1518,7 @@ describe('the workflow catalog saved on disk', () => {
   })
 
   it('reads back a list it saved this session in another language', async () => {
-    mockedFetchJSON.mockResolvedValue({ items: [catalogItem({ uid: 'loaded' })] })
+    serveCatalog({ desktop: [catalogItem({ uid: 'loaded' })], everything: [], templates: [] })
     await listCatalogWorkflows('en')
 
     expect((await savedCatalogWorkflows('zh-CN'))?.[0]?.title).toBe('放大图像并修复细节')
@@ -912,9 +1533,29 @@ describe('the workflow catalog saved on disk', () => {
     expect(hubUrlForListedWorkflow('saved')).toBe('https://comfy.org/hub/workflows/saved')
   })
 
+  it('falls back to the saved list when the catalog fails after answering with no workflows', async () => {
+    serveSavedFile(savedFile())
+    mockedFetchJSON.mockResolvedValue({ items: [] })
+    expect(await listCatalogWorkflows('en')).toEqual([])
+
+    mockedFetchJSON.mockRejectedValue(new Error('HTTP 503'))
+
+    expect((await listCatalogWorkflows('en')).map(({ id }) => id)).toEqual(['saved'])
+  })
+
+  it('reports a failure when the catalog fails after answering with no workflows and the saved list has none', async () => {
+    serveSavedFile(savedFile({ items: [] }))
+    mockedFetchJSON.mockResolvedValue({ items: [] })
+    expect(await listCatalogWorkflows('en')).toEqual([])
+
+    mockedFetchJSON.mockRejectedValue(new Error('HTTP 503'))
+
+    await expect(listCatalogWorkflows('en')).rejects.toThrow('HTTP 503')
+  })
+
   it('tries the catalog again on the next visit after falling back to the saved list', async () => {
     serveSavedFile(savedFile())
-    mockedFetchJSON.mockRejectedValueOnce(new Error('offline'))
+    mockedFetchJSON.mockRejectedValue(new Error('offline'))
     await listCatalogWorkflows('en')
 
     mockedFetchJSON.mockResolvedValue({ items: [catalogItem({ uid: 'back-online' })] })

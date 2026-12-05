@@ -1,6 +1,6 @@
 import * as settings from '../settings'
 import * as telemetry from './telemetry'
-import { buildErrorFields } from '../../shared/errorEvent'
+import { buildErrorFields } from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
 import { ensureManagerConfig, isManagerSecurityLevel, isManagerNetworkMode } from './managerConfig'
 
 export type ManagerReconcileResult = { ok: true } | { ok: false; error: unknown }

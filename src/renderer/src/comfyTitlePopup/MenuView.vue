@@ -3,7 +3,10 @@ import { computed, onMounted, onUnmounted, reactive, useTemplateRef, watch } fro
 import type { Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { AppWindow, ChartColumn, Gauge, LoaderCircle } from '@lucide/vue'
-import type { TitlePopupMenuIcon, TitlePopupMenuItem as MenuItem } from '../../../types/ipc'
+import type {
+  TitlePopupMenuIcon,
+  TitlePopupMenuItem as MenuItem
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 const MENU_ICONS: Record<TitlePopupMenuIcon, Component> = {
   'performance-test': Gauge,

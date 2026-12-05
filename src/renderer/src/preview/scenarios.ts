@@ -1,4 +1,4 @@
-import { catalogWorkflowsEnabled } from '../../../shared/catalogWorkflows'
+import { catalogWorkflowsEnabled } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflows'
 import type { BridgeSeed, FakeBridge } from './fakeBridge'
 import {
   EXPLORE_WORKFLOWS,
@@ -144,6 +144,47 @@ async function openCloudStorageTab(stage: PreviewStage): Promise<void> {
   await stage.click('[data-testid="settings-tab-config"]')
 }
 
+const REMOTE_BUILD_ID = 'inst-remote-studio'
+
+function remoteBuild() {
+  return cloudBuild({
+    id: REMOTE_BUILD_ID,
+    name: 'Studio server',
+    sourceId: 'remote',
+    sourceLabel: 'Remote server',
+    sourceCategory: 'remote',
+    listPreview: 'http://192.168.1.20:8188/'
+  })
+}
+
+function remoteStorageSeed(machine: PreviewMachine): BridgeSeed {
+  return { installations: [...everydayBuilds(machine), remoteBuild()] }
+}
+
+async function openRemoteStorageTab(stage: PreviewStage): Promise<void> {
+  const { bridge } = stage
+  const sharedOutputDir = bridge.settings.outputDir
+  bridge.reply({
+    getDetailSections: async (installationId) => {
+      const build = bridge.installations.find((inst) => inst.id === installationId)
+      return build?.id === REMOTE_BUILD_ID ? cloudDetailSections(build, sharedOutputDir) : []
+    },
+    getBuildStorageSnapshot: async () => ({
+      sharedDirectoriesFields: [
+        { id: 'inputDir', label: 'Shared input', value: bridge.settings.inputDir },
+        { id: 'outputDir', label: 'Shared output', value: sharedOutputDir }
+      ],
+      modelsDirs: bridge.settings.modelsDirs.map((path, index) => ({
+        path,
+        isPrimary: index === 0
+      })),
+      modelsSystemDefault: bridge.settings.modelsDirs[0] ?? ''
+    })
+  })
+  await stage.click(`[data-testid="app-sidebar-build-${REMOTE_BUILD_ID}"]`)
+  await stage.click('[data-testid="settings-tab-config"]')
+}
+
 function runningBuildUpdateSeed(machine: PreviewMachine): BridgeSeed {
   const { installation, sections } = buildWithUpdate(machine, standaloneUpdateConfirm())
   return {
@@ -263,6 +304,30 @@ const ALL_SCENARIOS: PreviewScenario[] = [
     }
   },
   {
+    id: 'installing-builds',
+    title: 'First build installing, on Builds',
+    ready: '.chooser-view [data-testid^="chooser-tile-progress-"]',
+    seed: () => FIRST_USE,
+    arrange: async (stage) => {
+      stage.bridge.reply({ installInstance: installThatKeepsRunning(stage.bridge) })
+      await acceptTermsAndInstall(stage)
+      await stage.see('[data-testid="home-build-progress"]')
+      await stage.click('[data-testid="app-sidebar-chooser"]')
+    }
+  },
+  {
+    id: 'installing-build-page',
+    title: 'First build installing, its build page',
+    ready: '.build-details-meta',
+    seed: () => FIRST_USE,
+    arrange: async (stage) => {
+      stage.bridge.reply({ installInstance: installThatKeepsRunning(stage.bridge) })
+      await acceptTermsAndInstall(stage)
+      await stage.see('[data-testid="home-build-progress"]')
+      await stage.click('[data-testid="app-sidebar-build-inst-1"]')
+    }
+  },
+  {
     id: 'install-failed',
     title: 'Install failed, with its logs',
     ready: '[data-testid="build-progress-failure-reason"]',
@@ -363,12 +428,16 @@ const ALL_SCENARIOS: PreviewScenario[] = [
   {
     id: 'explore-workflow-filters',
     needsCatalogWorkflows: true,
-    title: 'Workflows, filters open',
-    ready: '[data-testid="explore-filter-useCase"]',
+    title: 'Workflows, Video that runs on this computer',
+    ready: '[data-testid="workflow-filter-runsOn-local"][aria-checked="true"]',
     seed: exploreSeed,
     arrange: async (stage) => {
       await openExploreWorkflows(stage)
-      await stage.press('[data-testid="explore-filters"]', 'Enter')
+      await stage.click('[data-testid="explore-filters"]')
+      await stage.click('[data-testid="explore-filter-useCase"]')
+      await stage.click('[data-testid="workflow-browse-video"]')
+      await stage.click('[data-testid="explore-filter-runsOn"]')
+      await stage.click('[data-testid="workflow-filter-runsOn-local"]')
     }
   },
   {
@@ -394,13 +463,12 @@ const ALL_SCENARIOS: PreviewScenario[] = [
     id: 'workflow-page-download',
     needsCatalogWorkflows: true,
     title: 'Workflow page: models to download',
-    ready: '[data-testid="catalog-workflow-note"]',
+    ready: '[data-testid="catalog-workflow-open-without-files"]',
     seed: exploreSeed,
     arrange: async (stage) => {
       await openWorkflowPage(stage)
       await stage.press('[data-testid="catalog-workflow-target"]', 'Enter')
       await stage.click('[data-testid="catalog-workflow-target-local:inst-video-experiments"]')
-      await stage.click('[data-testid="workflow-needs"]')
     }
   },
   {
@@ -472,6 +540,13 @@ const ALL_SCENARIOS: PreviewScenario[] = [
     ready: '[data-testid="cloud-storage-outputs-stay"]',
     seed: (machine) => cloudStorageSeed(machine, false),
     arrange: openCloudStorageTab
+  },
+  {
+    id: 'remote-storage',
+    title: 'Remote build, Folders tab',
+    ready: '[data-testid="cloud-storage-output-dir"]',
+    seed: remoteStorageSeed,
+    arrange: openRemoteStorageTab
   },
   {
     id: 'signed-in',

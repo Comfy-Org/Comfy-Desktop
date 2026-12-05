@@ -3,7 +3,7 @@ import { useI18n } from 'vue-i18n'
 import { useModal } from './useModal'
 import { useProgressStore } from '../stores/progressStore'
 import { useInstallationStore } from '../stores/installationStore'
-import { TID } from '../../../shared/testIds'
+import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 import type { ActionResult, PortConflictInfo, ShowProgressOpts } from '../types/ipc'
 
 type Relaunch = (opts: ShowProgressOpts) => unknown

@@ -6,11 +6,12 @@ import type {
   DraftClosingStop,
   AppPageStatus,
   AppRun,
+  CatalogWorkflow,
   ElectronApi,
   HomeTourReplayState,
   ResolvedTheme,
   AdoptPromptRequest
-} from '../types/ipc'
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 export function buildElectronApi(): ElectronApi {
   return {
@@ -22,6 +23,7 @@ export function buildElectronApi(): ElectronApi {
     buildInstallation: (sourceId, selections) =>
       ipcRenderer.invoke('build-installation', sourceId, selections),
     getDefaultInstallDir: () => ipcRenderer.invoke('get-default-install-dir'),
+    searchCustomNodes: (query) => ipcRenderer.invoke('search-custom-nodes', query),
     detectGPU: () => ipcRenderer.invoke('detect-gpu'),
     validateHardware: () => ipcRenderer.invoke('validate-hardware'),
     checkNvidiaDriver: () => ipcRenderer.invoke('check-nvidia-driver'),
@@ -132,6 +134,11 @@ export function buildElectronApi(): ElectronApi {
     listHomeWorkflows: () => ipcRenderer.invoke('catalog:list-home-workflows'),
     listCatalogWorkflows: () => ipcRenderer.invoke('catalog:list-workflows'),
     savedCatalogWorkflows: () => ipcRenderer.invoke('catalog:saved-workflows'),
+    onCatalogWorkflowsArriving: (callback) => {
+      const handler = (_event: IpcRendererEvent, cards: CatalogWorkflow[]): void => callback(cards)
+      ipcRenderer.on('catalog:workflows-arriving', handler)
+      return () => ipcRenderer.removeListener('catalog:workflows-arriving', handler)
+    },
     openCatalogWorkflow: (id) => ipcRenderer.invoke('catalog:open-workflow', id),
     catalogLocalBuildVersions: () => ipcRenderer.invoke('catalog:local-build-versions'),
     catalogWorkflowNeeds: (id) => ipcRenderer.invoke('catalog:workflow-needs', id),

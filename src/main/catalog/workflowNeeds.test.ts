@@ -129,6 +129,7 @@ describe('what a catalog workflow needs', () => {
         { filename: 'ltx_fp8.safetensors', directory: 'diffusion_models', sizeBytes: 33700000000 }
       ],
       inputs: [],
+      inputs3d: 0,
       missingByBuild: {
         lab: [],
         sandbox: ['vae/ltx_vae.safetensors', 'diffusion_models/ltx_fp8.safetensors']
@@ -167,14 +168,40 @@ describe('what a catalog workflow needs', () => {
     const needs = await catalogWorkflowNeeds('ltx')
 
     expect(needs?.inputs).toEqual([
-      { filename: 'leather_sofa.png', sizeBytes: 812345 },
-      { filename: 'texture_fur.png', sizeBytes: null }
+      { filename: 'leather_sofa.png', mediaType: 'image', sizeBytes: 812345 },
+      { filename: 'texture_fur.png', mediaType: 'image', sizeBytes: null }
     ])
     expect(needs?.missingInputsByBuild).toEqual({ lab: [], sandbox: ['texture_fur.png'] })
     expect(
       mocks.missingInputs.mock.calls[0]?.[1].map(({ filename }: { filename: string }) => filename),
       'a bypassed or muted Load node never runs, so its file is not needed'
     ).toEqual(['leather_sofa.png', 'texture_fur.png'])
+  })
+
+  it('counts the 3D models the active Load 3D nodes read, each file once', async () => {
+    mocks.fetch.mockImplementation(async () =>
+      Response.json({
+        nodes: [
+          {
+            id: 1,
+            type: 'Load3D',
+            mode: 0,
+            widgets_values: ['toy.glb', 'upload3dmodel', '', 1024]
+          },
+          { id: 2, type: 'Load3DAdvanced', mode: 0, widgets_values: ['sir_frog.obj', '', 1024] },
+          {
+            id: 3,
+            type: 'Load3D',
+            mode: 0,
+            widgets_values: ['toy.glb', 'upload3dmodel', '', 1024]
+          },
+          { id: 4, type: 'Load3D', mode: 4, widgets_values: ['bypassed.glb', 'upload3dmodel'] }
+        ],
+        links: []
+      })
+    )
+
+    expect((await catalogWorkflowNeeds('ltx'))?.inputs3d).toBe(2)
   })
 
   it('leaves out a build whose input folder could not be read, so it is not counted as having every file', async () => {
@@ -305,6 +332,7 @@ describe('what a catalog workflow needs', () => {
       graph: null,
       models: [],
       inputs: [],
+      inputs3d: 0,
       missingByBuild: {},
       missingInputsByBuild: {}
     })

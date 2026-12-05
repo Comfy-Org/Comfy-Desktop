@@ -1,5 +1,5 @@
 import type { RumBeforeSend, RumErrorEvent } from '@datadog/browser-rum'
-import { scrubPII } from '../../../shared/piiScrub'
+import { scrubPII } from '@comfyorg/desktop-host-contract/src/shared/piiScrub'
 
 export const DATADOG_BUNDLE_BASE_URL = 'app://app'
 

@@ -29,9 +29,9 @@ import { provideLocalDeviceKind } from '../composables/useLocalDeviceKind'
 import { useSessionStore } from '../stores/sessionStore'
 import { useInstallationStore } from '../stores/installationStore'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
-import { isInstallationInWorkspace } from '../../../shared/workspaces'
-import { isShownDashboardPage } from '../../../shared/dashboardPages'
-import { catalogWorkflowsEnabled } from '../../../shared/catalogWorkflows'
+import { isInstallationInWorkspace } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
+import { isShownDashboardPage } from '@comfyorg/desktop-host-contract/src/shared/dashboardPages'
+import { catalogWorkflowsEnabled } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflows'
 import { seedLauncherPrefsFromUrl, useLauncherPrefs } from '../composables/useLauncherPrefs'
 import { useModal } from '../composables/useModal'
 import { useAdoptPromptBridge } from '../composables/useAdoptPromptBridge'
@@ -848,7 +848,7 @@ onUnmounted(() => {
             <StaffAppsView
               v-else-if="dashboardHomePage === 'staff-apps' && staffApps.shown.value"
               :apps="staffApps.apps.value"
-              @open-app="openAppFromHome"
+              @open-app="openAppFromHome($event, 'staff-apps')"
               @open-draft="openStaffDraft"
               @open-hub-page="openStaffHubPage"
             />

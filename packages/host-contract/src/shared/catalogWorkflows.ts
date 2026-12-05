@@ -1,3 +1,3 @@
 export function catalogWorkflowsEnabled(): boolean {
-  return false
+  return true
 }
