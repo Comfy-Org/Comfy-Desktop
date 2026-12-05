@@ -66,10 +66,14 @@ export interface ActionTools {
 }
 
 export interface PostInstallTools {
-  sendProgress: (step: string, data: { percent: number; status: string }) => void
+  sendProgress: (step: string, data: { percent: number; status: string; error?: boolean }) => void
   sendOutput: (text: string) => void
   update: (data: Record<string, unknown>) => Promise<void>
   signal?: AbortSignal
+}
+
+export interface PostInstallResult {
+  warnings?: string[]
 }
 
 export interface ActionResult {
@@ -127,7 +131,10 @@ export interface SourcePlugin {
   getListActions?(installation: InstallationRecord): Record<string, unknown>[]
   getDetailSections(installation: InstallationRecord): Record<string, unknown>[]
   install?(installation: InstallationRecord, tools: InstallTools): Promise<void>
-  postInstall?(installation: InstallationRecord, tools: PostInstallTools): Promise<void>
+  postInstall?(
+    installation: InstallationRecord,
+    tools: PostInstallTools
+  ): Promise<PostInstallResult | void>
   probeInstallation(
     dirPath: string
   ): Record<string, unknown> | null | Promise<Record<string, unknown> | null>

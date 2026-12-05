@@ -125,7 +125,8 @@ describe('Set up manually', () => {
   it('surfaces a draft creation failure', async () => {
     apiMock.comfybuilder.promoteLocalInstance.mockResolvedValue({
       ok: false,
-      message: 'Snapshot upload failed.'
+      message: 'Snapshot upload failed.',
+      reason: 'builder'
     })
     const { deploy } = mountDeploy()
 
@@ -181,13 +182,15 @@ describe('Use your agent', () => {
   it('opens no agent app when Desktop could not get the build ready', async () => {
     apiMock.comfybuilder.prepareDeployHandoff.mockResolvedValue({
       ok: false,
-      message: 'Sign in to Comfy Cloud first.'
+      message: 'Sign in to Comfy Cloud first.',
+      reason: 'auth'
     })
     const { deploy } = mountDeploy()
 
     await expect(deploy.openAgent('claude', makeInstall())).resolves.toEqual({
       kind: 'not-prepared',
-      message: 'Sign in to Comfy Cloud first.'
+      message: 'Sign in to Comfy Cloud first.',
+      reason: 'auth'
     })
     expect(apiMock.comfybuilder.openAgentApp).not.toHaveBeenCalled()
   })
@@ -199,7 +202,8 @@ describe('Use your agent', () => {
 
     await expect(deploy.copyPrompt(makeInstall())).resolves.toEqual({
       kind: 'not-prepared',
-      message: 'IPC gone'
+      message: 'IPC gone',
+      reason: 'other'
     })
     expect(writeText).not.toHaveBeenCalled()
   })
@@ -275,21 +279,32 @@ describe('Deploy to Cloud telemetry', () => {
     expect(events('comfy.desktop.deploy_to_cloud.dismissed')).toEqual([])
   })
 
-  it.each([
-    ['No active workspace.', 'workspace'],
-    ['The active workspace changed. Try again.', 'workspace'],
-    ['Not signed in.', 'auth'],
-    ['ENOENT: no such file /Users/me/projects/ComfyUI', 'path'],
-    ['ENOENT: no such file /Users/me/workspace/ComfyUI', 'path'],
-    ['Comfy Developer Platform created the draft in a different workspace.', 'workspace'],
-    ['The instance changed. Try again.', 'instance_changed'],
-    [
-      '/builds/from-snapshot failed: HTTP 409: workspace holds 10 builds against its build limit of 10',
-      'build_limit'
-    ],
-    ['ENOSPC: no space left on device', 'disk']
-  ])('buckets "%s" as %s', async (message, bucket) => {
-    apiMock.comfybuilder.promoteLocalInstance.mockResolvedValue({ ok: false, message })
+  it.each(['workspace', 'auth', 'build_limit', 'disk', 'permissions', 'path'] as const)(
+    'reports the %s reason main gave, whatever the message says',
+    async (reason) => {
+      apiMock.comfybuilder.promoteLocalInstance.mockResolvedValue({
+        ok: false,
+        message: 'EACCES: permission denied /Users/me/Build limit/workspace',
+        reason
+      })
+      const inst = makeInstall()
+      const { deploy } = mountDeploy()
+      openDeployToCloud(inst)
+
+      await deploy.setUpManually(inst)
+
+      expect(events('comfy.desktop.deploy_to_cloud.finished')[0]).toMatchObject({
+        error_bucket: reason
+      })
+    }
+  )
+
+  it('reports a reason main does not list as other', async () => {
+    apiMock.comfybuilder.promoteLocalInstance.mockResolvedValue({
+      ok: false,
+      message: 'Build limit reached',
+      reason: 'quota'
+    })
     const inst = makeInstall()
     const { deploy } = mountDeploy()
     openDeployToCloud(inst)
@@ -297,7 +312,20 @@ describe('Deploy to Cloud telemetry', () => {
     await deploy.setUpManually(inst)
 
     expect(events('comfy.desktop.deploy_to_cloud.finished')[0]).toMatchObject({
-      error_bucket: bucket
+      error_bucket: 'other'
+    })
+  })
+
+  it('reports a set up the bridge rejected as other', async () => {
+    apiMock.comfybuilder.promoteLocalInstance.mockRejectedValue(new Error('ENOSPC: no space'))
+    const inst = makeInstall()
+    const { deploy } = mountDeploy()
+    openDeployToCloud(inst)
+
+    await deploy.setUpManually(inst)
+
+    expect(events('comfy.desktop.deploy_to_cloud.finished')[0]).toMatchObject({
+      error_bucket: 'other'
     })
   })
 
@@ -356,7 +384,8 @@ describe('Deploy to Cloud telemetry', () => {
   it('reports a failed manual set up as an error bucket, never its message', async () => {
     apiMock.comfybuilder.promoteLocalInstance.mockResolvedValue({
       ok: false,
-      message: 'ENOENT: no such file /Users/me/ComfyUI-Installs/My Flux build'
+      message: 'ENOENT: no such file /Users/me/ComfyUI-Installs/My Flux build',
+      reason: 'path'
     })
     const inst = makeInstall()
     const { deploy } = mountDeploy()
@@ -388,7 +417,8 @@ describe('Deploy to Cloud telemetry', () => {
   it('reports a build Desktop could not get ready', async () => {
     apiMock.comfybuilder.prepareDeployHandoff.mockResolvedValue({
       ok: false,
-      message: 'Not signed in.'
+      message: 'Not signed in.',
+      reason: 'auth'
     })
     const inst = makeInstall()
     const { deploy } = mountDeploy()
@@ -400,7 +430,7 @@ describe('Deploy to Cloud telemetry', () => {
       expect.objectContaining({
         path: 'claude',
         outcome: 'not_prepared',
-        error_bucket: expect.any(String)
+        error_bucket: 'auth'
       })
     ])
   })

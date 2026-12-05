@@ -24,7 +24,7 @@ import { focusRunningBuild } from '../lib/focusRunningBuild'
 import { PAGE_SPOTLIGHT_CLASS } from '../lib/pageSpotlight'
 import type { FilterKey } from '../composables/useInstallList'
 import type { CloudUserTier, Installation } from '../types/ipc'
-import { isInstallationInWorkspace } from '../../../shared/workspaces'
+import { isInstallationInWorkspace } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 
 const props = withDefaults(
   defineProps<{

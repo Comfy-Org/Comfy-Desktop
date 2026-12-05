@@ -1,6 +1,9 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { IpcRendererEvent } from 'electron'
-import type { ComfyDesktop2TerminalBridge, TerminalRestore } from '../types/comfyDesktopBridge'
+import type {
+  ComfyDesktop2TerminalBridge,
+  TerminalRestore
+} from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 
 const Terminal: ComfyDesktop2TerminalBridge = {
   subscribe: (): Promise<TerminalRestore> => ipcRenderer.invoke('terminal-subscribe', null),

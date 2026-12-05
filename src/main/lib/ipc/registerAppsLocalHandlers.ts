@@ -23,8 +23,8 @@ import type {
   ComfyDesktopLocalUpdate,
   ComfyDesktopMachine,
   ComfyDesktopOpenInComfy
-} from '../../../types/comfyDesktopBridge'
-import { DASHBOARD_WORKSPACE_SETTING } from '../../../shared/workspaces'
+} from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
+import { DASHBOARD_WORKSPACE_SETTING } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { globalSettingsEvents } from '../globalSettingsEvents'
 import * as i18n from '../i18n'
 

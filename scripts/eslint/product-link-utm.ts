@@ -49,7 +49,7 @@ export default {
     },
     schema: [],
     messages: {
-      untagged: `Wrap this comfy.org link in ${HELPER}(url, 'place_in_app') from src/shared/productLink.ts so it carries UTM parameters. See ${CONVENTION_URL}`,
+      untagged: `Wrap this comfy.org link in ${HELPER}(url, 'place_in_app') from packages/host-contract/src/shared/productLink.ts so it carries UTM parameters. See ${CONVENTION_URL}`,
       campaign: `The ${HELPER} campaign '{{campaign}}' must be snake_case and name the place in the app. See ${CONVENTION_URL}`
     }
   },

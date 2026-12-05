@@ -11,7 +11,7 @@ import { expectedPartitionFor } from '../host/partition'
 import { TEMP_DIR_NAME } from './models'
 import { _broadcastToRenderer } from './ipc/shared'
 import { ALLOWED_EXTENSIONS, stripQueryParams } from './downloadFilename'
-import type { ComfyTemplateInputReference } from '../../types/comfyDesktopBridge'
+import type { ComfyTemplateInputReference } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import {
   buildExistenceCandidates,
   collectModelScanRoots,

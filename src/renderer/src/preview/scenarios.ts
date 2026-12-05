@@ -1,4 +1,4 @@
-import { catalogWorkflowsEnabled } from '../../../shared/catalogWorkflows'
+import { catalogWorkflowsEnabled } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflows'
 import type { BridgeSeed, FakeBridge } from './fakeBridge'
 import {
   EXPLORE_WORKFLOWS,
@@ -463,13 +463,12 @@ const ALL_SCENARIOS: PreviewScenario[] = [
     id: 'workflow-page-download',
     needsCatalogWorkflows: true,
     title: 'Workflow page: models to download',
-    ready: '[data-testid="catalog-workflow-note"]',
+    ready: '[data-testid="catalog-workflow-open-without-files"]',
     seed: exploreSeed,
     arrange: async (stage) => {
       await openWorkflowPage(stage)
       await stage.press('[data-testid="catalog-workflow-target"]', 'Enter')
       await stage.click('[data-testid="catalog-workflow-target-local:inst-video-experiments"]')
-      await stage.click('[data-testid="workflow-needs"]')
     }
   },
   {

@@ -1,6 +1,9 @@
 import { execFile } from 'child_process'
 import fs from 'fs'
-import type { HardwareValidation, NvidiaDriverCheck } from '../../types/ipc'
+import type {
+  HardwareValidation,
+  NvidiaDriverCheck
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 type GpuId = 'nvidia' | 'amd' | 'intel' | 'mps'
 
@@ -68,36 +71,58 @@ async function detectGPUCached(): Promise<GpuInfo | null> {
 }
 
 async function detectWindowsGPU(): Promise<GpuId | null> {
-  const wmiResult = await queryWmiVendorIds()
+  const controllers = await queryVideoControllers()
+  if (controllers.length > 0) cachedControllers = Promise.resolve(controllers)
+  const vendors = new Set(controllers.map((c) => vendorOfPnpId(c.pnpDeviceId)))
+  const wmiResult = pickGPU(vendors.has('nvidia'), vendors.has('amd'), vendors.has('intel'))
   if (wmiResult) return wmiResult
   if (await hasNvidiaSmi()) return 'nvidia'
   return null
 }
 
-async function queryWmiVendorIds(): Promise<GpuId | null> {
-  const stdout = await runPowershellJson(
-    'Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty PNPDeviceID | ConvertTo-Json -Compress'
-  )
-  if (stdout === null) return null
+export interface VideoController {
+  name: string
+  pnpDeviceId: string
+}
+
+export function parseVideoControllers(stdout: string): VideoController[] {
   try {
-    const ids: unknown = JSON.parse(stdout)
-    const list: unknown[] = Array.isArray(ids) ? ids : [ids]
-    let hasNvidia = false,
-      hasAmd = false,
-      hasIntel = false
-    for (const id of list) {
-      if (typeof id !== 'string') continue
-      const match = id.match(/ven_([0-9a-f]{4})/i)
-      if (!match || !match[1]) continue
-      const vendor = match[1].toUpperCase()
-      if (vendor === NVIDIA_VENDOR_ID) hasNvidia = true
-      else if (vendor === AMD_VENDOR_ID) hasAmd = true
-      else if (vendor === INTEL_VENDOR_ID) hasIntel = true
-    }
-    return pickGPU(hasNvidia, hasAmd, hasIntel)
+    const parsed: unknown = JSON.parse(stdout)
+    return (Array.isArray(parsed) ? parsed : [parsed]).flatMap((entry: unknown) => {
+      const rec = (entry ?? {}) as Record<string, unknown>
+      return typeof rec.PNPDeviceID === 'string'
+        ? [{ name: typeof rec.Name === 'string' ? rec.Name : '', pnpDeviceId: rec.PNPDeviceID }]
+        : []
+    })
   } catch {
-    return null
+    return []
   }
+}
+
+async function queryVideoControllers(): Promise<VideoController[]> {
+  const stdout = await runPowershellJson(
+    'Get-CimInstance Win32_VideoController | Select-Object Name, PNPDeviceID | ConvertTo-Json -Compress'
+  )
+  return stdout === null ? [] : parseVideoControllers(stdout)
+}
+
+let cachedControllers: Promise<VideoController[]> | null = null
+
+export function listWindowsVideoControllers(): Promise<VideoController[]> {
+  if (process.platform !== 'win32') return Promise.resolve([])
+  cachedControllers ??= queryVideoControllers().then((controllers) => {
+    if (controllers.length === 0) cachedControllers = null
+    return controllers
+  })
+  return cachedControllers
+}
+
+export function vendorOfPnpId(pnpDeviceId: string): GpuId | null {
+  const vendor = pnpDeviceId.match(/ven_([0-9a-f]{4})/i)?.[1]?.toUpperCase()
+  if (vendor === NVIDIA_VENDOR_ID) return 'nvidia'
+  if (vendor === AMD_VENDOR_ID) return 'amd'
+  if (vendor === INTEL_VENDOR_ID) return 'intel'
+  return null
 }
 
 export function parseWmiDriverVersions(stdout: string): Map<string, string> {
@@ -265,7 +290,9 @@ export async function detectNvidiaDriverVersion(): Promise<string | undefined> {
   )
 }
 
-async function checkNvidiaDriver(): Promise<NvidiaDriverCheck | null> {
+async function checkNvidiaDriver(
+  minimumVersion = NVIDIA_DRIVER_MIN_VERSION
+): Promise<NvidiaDriverCheck | null> {
   if (process.platform === 'darwin') return null
 
   const driverVersion = await detectNvidiaDriverVersion()
@@ -273,8 +300,8 @@ async function checkNvidiaDriver(): Promise<NvidiaDriverCheck | null> {
 
   return {
     driverVersion,
-    minimumVersion: NVIDIA_DRIVER_MIN_VERSION,
-    supported: compareVersions(driverVersion, NVIDIA_DRIVER_MIN_VERSION) >= 0
+    minimumVersion,
+    supported: compareVersions(driverVersion, minimumVersion) >= 0
   }
 }
 

@@ -9,7 +9,7 @@ import { sharedFolder } from '../startupArgFolders'
 import { _runningSessions } from './runningSessions'
 import { classifyPaths, type DriveInfo } from '../storageInfo'
 import { sourceMap } from './shared'
-import { scrubAll } from '../../../shared/piiScrub'
+import { scrubAll } from '@comfyorg/desktop-host-contract/src/shared/piiScrub'
 
 const MAX_MODEL_DIRS = 16
 
