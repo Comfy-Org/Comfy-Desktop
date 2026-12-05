@@ -353,14 +353,18 @@ async function reserveDiskFor(
     (space) => space.free,
     () => Number.POSITIVE_INFINITY
   )
+  const joined = diskReservations.get(key)
+  if (joined) {
+    joined.holders.add(taskId)
+    reservationOfTask.set(taskId, key)
+    return true
+  }
   let reserved = 0
   for (const other of diskReservations.values()) {
     if (other.baseDir === baseDir) reserved += other.bytesLeft
   }
   if (free - reserved < bytes * DISK_HEADROOM) return false
-  const joined = diskReservations.get(key)
-  if (joined) joined.holders.add(taskId)
-  else diskReservations.set(key, { baseDir, bytesLeft: bytes, holders: new Set([taskId]) })
+  diskReservations.set(key, { baseDir, bytesLeft: bytes, holders: new Set([taskId]) })
   reservationOfTask.set(taskId, key)
   return true
 }
