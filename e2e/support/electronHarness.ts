@@ -24,10 +24,10 @@ export interface LauncherAppHandle {
 }
 
 export interface SeedOptions {
+  posthogPort?: number
   installations?: SeedInstallation[]
   settings?: Record<string, unknown>
   usePersistedSettings?: boolean
-  posthogPort?: number
   onSetup?: (paths: { homeDir: string; appDataDir: string }) => Promise<void>
   opsFlags?: Record<string, unknown>
   profileDir?: string

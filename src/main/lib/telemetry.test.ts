@@ -298,6 +298,8 @@ interface SetupTelemetryOptions {
 }
 
 type PostHogEnvName =
+  | 'E2E'
+  | 'E2E_POSTHOG_PORT'
   | 'POSTHOG_API_KEY'
   | 'POSTHOG_HOST'
   | 'POSTHOG_ENABLED'
@@ -308,6 +310,8 @@ type PostHogEnvName =
   | 'POSTHOG_EXCEPTIONS'
 
 const postHogEnvNames: PostHogEnvName[] = [
+  'E2E',
+  'E2E_POSTHOG_PORT',
   'POSTHOG_API_KEY',
   'POSTHOG_HOST',
   'POSTHOG_ENABLED',
@@ -732,6 +736,57 @@ describe('telemetry PostHog client options', () => {
     expect(posthogConstructorCalls[0]).toMatchObject({
       apiKey: 'scoped-key',
       options: { host: 'https://scoped-posthog.example' }
+    })
+  })
+
+  it('routes unpackaged E2E telemetry to the dedicated loopback collector', () => {
+    setupTelemetry({
+      isPackaged: false,
+      env: {
+        E2E: '1',
+        E2E_POSTHOG_PORT: '4321',
+        COMFY_DESKTOP_POSTHOG_HOST: 'https://configured-posthog.example'
+      }
+    })
+
+    telemetry.capture('comfy.desktop.sidebar.page_opened', { from_page: 'home', page: 'apps' })
+
+    expect(posthogConstructorCalls[0]).toMatchObject({
+      apiKey: 'phc_desktop_e2e',
+      options: { host: 'http://127.0.0.1:4321' }
+    })
+    expect(captured.some((call) => call.event === 'comfy.desktop.sidebar.page_opened')).toBe(true)
+  })
+
+  it.each([
+    ['without a dedicated port', '1', undefined],
+    ['outside E2E', undefined, '4321'],
+    ['when E2E is not exactly 1', 'true', '4321'],
+    ['with a URL in the port field', '1', 'http://127.0.0.1:4321'],
+    ['with a fractional port', '1', '4321.5'],
+    ['with port zero', '1', '0'],
+    ['with a port above 65535', '1', '65536']
+  ])('suppresses unpackaged emission %s', (_title, e2e, port) => {
+    setupTelemetry({
+      isPackaged: false,
+      env: {
+        E2E: e2e,
+        E2E_POSTHOG_PORT: port,
+        COMFY_DESKTOP_POSTHOG_HOST: 'http://127.0.0.1:4321'
+      }
+    })
+
+    telemetry.capture('comfy.desktop.sidebar.page_opened', { from_page: 'home', page: 'apps' })
+
+    expect(captured.some((call) => call.event === 'comfy.desktop.sidebar.page_opened')).toBe(false)
+  })
+
+  it('ignores the E2E collector port in packaged builds', () => {
+    setupTelemetry({ env: { E2E: '1', E2E_POSTHOG_PORT: '4321' } })
+
+    expect(posthogConstructorCalls[0]).toMatchObject({
+      apiKey: 'test-key',
+      options: { host: DEFAULT_POSTHOG_HOST }
     })
   })
 

@@ -5,6 +5,7 @@ app.on('session-created', (session) => {
     {
       urls: [
         '*://*.datadoghq.com/*',
+        '*://browser-intake-us5-datadoghq.com/*',
         '*://*.datadoghq.eu/*',
         '*://*.datad0g.com/*',
         '*://*.ddog-gov.com/*',

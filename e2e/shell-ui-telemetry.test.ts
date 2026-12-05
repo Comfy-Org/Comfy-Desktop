@@ -150,7 +150,7 @@ test('shell-ui actions stay private when Desktop starts with telemetry denied @w
     } finally {
       await ctx.cleanup()
     }
-    expect(productEvents(collector.events)).toEqual([])
+    expect(collector.events.map(({ event }) => event)).toEqual([CONSENT_DECISION])
     expect(collector.errors).toEqual([])
   } finally {
     await collector.close()
