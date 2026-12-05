@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { mount, type VueWrapper } from '@vue/test-utils'
 
@@ -469,6 +469,24 @@ describe('HomeRow mouse wheel', () => {
 
     expect(ticks.every((tick) => tick.defaultPrevented)).toBe(true)
     await expect.poll(() => Math.round(row.scrollLeft)).toBe(second)
+  })
+
+  it('keeps every quick wheel tick in the row with reduced motion, while more cards are left', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(prefers-reduced-motion: reduce)',
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {}
+    }))
+    const wrapper = mountRow(EIGHT_CARDS)
+    const row = track(wrapper)
+    const [, second] = cardStarts(wrapper)
+
+    const ticks = [wheel(row, { deltaY: 100 }), wheel(row, { deltaY: 100 })]
+
+    expect(ticks.map((tick) => tick.defaultPrevented)).toEqual([true, true])
+    await expect.poll(() => Math.round(row.scrollLeft)).toBeGreaterThanOrEqual(second)
+    vi.unstubAllGlobals()
   })
 
   it('reads a wheel that counts in lines', async () => {
