@@ -2141,7 +2141,7 @@ describe('ChooserView managed builds', () => {
     }
   })
 
-  it('marks a Cloud deployment with the workspace avatar', async () => {
+  it('keeps the workspace avatar off Cloud deployment cards', async () => {
     installManagedApi(true, [hunyuanOnCloud])
     const wrapper = mountChooser()
     await flushPromises()
@@ -2149,9 +2149,9 @@ describe('ChooserView managed builds', () => {
     expect(
       wrapper
         .get('[data-testid="managed-build-cloud-d1"]')
-        .find('[data-testid="managed-build-cloud-workspace-badge"]')
+        .findComponent({ name: 'WorkspaceAvatar' })
         .exists()
-    ).toBe(true)
+    ).toBe(false)
   })
 
   it('names the deployment on every Cloud card under the build name', async () => {

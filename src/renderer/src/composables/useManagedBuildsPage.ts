@@ -417,8 +417,7 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
             inst.status === 'installed',
           installsHere: (buildId) =>
             authStore.builds.some((build) => build.id === buildId && build.state === 'installable'),
-          startsDeployments: startsDeployments.value,
-          workspaceBadge: workspaceBadge.value
+          startsDeployments: startsDeployments.value
         }
       : undefined
   )
