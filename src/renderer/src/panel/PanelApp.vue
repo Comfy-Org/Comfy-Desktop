@@ -15,6 +15,7 @@ import ComfyLifecycleView from './ComfyLifecycleView.vue'
 import AssetsView from './AssetsView.vue'
 import AppsView from './AppsView.vue'
 import CatalogWorkflowDialog from './CatalogWorkflowDialog.vue'
+import type { TemplatePage } from './exploreWorkflows'
 import StaffAppsView from './StaffAppsView.vue'
 import ChooserView from '../views/ChooserView.vue'
 import PerformanceTestView from '../views/PerformanceTestView.vue'
@@ -317,6 +318,7 @@ const appIsOpen = ref(false)
 const assetsFocusName = ref<string | null>(null)
 const appPickedOnHome = ref<AppCard | null>(null)
 const selectedWorkflow = ref<CatalogWorkflow | null>(null)
+const templateFromPage = ref<TemplatePage>('home')
 const appInProgress = ref<AppCard | null>(null)
 const listedApps = ref<AppCard[] | null>(null)
 let stayOnAppsAfterClose = false
@@ -462,6 +464,7 @@ async function answerDraftApp(
 }
 
 const SIDEBAR_PAGE_OPENED_EVENT = 'comfy.desktop.sidebar.page_opened'
+const TEMPLATE_VIEW_EVENT = 'comfy.desktop.templates.view'
 
 function handleSidebarClick(page: DashboardPage): void {
   const fromPage = sidebarPage.value
@@ -469,6 +472,16 @@ function handleSidebarClick(page: DashboardPage): void {
     emitTelemetryAction(SIDEBAR_PAGE_OPENED_EVENT, { page, from_page: fromPage })
   }
   handleSidebarNavigate(page)
+}
+
+function viewTemplate(workflow: CatalogWorkflow, fromPage: TemplatePage, position: number): void {
+  emitTelemetryAction(TEMPLATE_VIEW_EVENT, {
+    template_id: workflow.id,
+    from_page: fromPage,
+    position
+  })
+  templateFromPage.value = fromPage
+  selectedWorkflow.value = workflow
 }
 
 function viewInAssets(name: string): void {
@@ -829,7 +842,7 @@ onUnmounted(() => {
               @show-builds="dashboardHomePage = 'chooser'"
               @show-apps="handleSidebarNavigate('apps')"
               @show-workflows="handleSidebarNavigate('workflows')"
-              @open-workflow="selectedWorkflow = $event"
+              @open-workflow="(workflow, position) => viewTemplate(workflow, 'home', position)"
               @new-build="handleChooserShowNewInstall"
             />
             <AppsView
@@ -841,7 +854,7 @@ onUnmounted(() => {
               @current-app="noteCurrentApp"
               @apps-loaded="listedApps = $event"
               @view-in-assets="viewInAssets"
-              @open-workflow="selectedWorkflow = $event"
+              @open-workflow="(workflow, position) => viewTemplate(workflow, 'templates', position)"
             />
             <StaffAppsView
               v-else-if="dashboardHomePage === 'staff-apps' && staffApps.shown.value"
@@ -889,6 +902,7 @@ onUnmounted(() => {
       v-if="selectedWorkflow"
       :key="selectedWorkflow.id"
       :workflow="selectedWorkflow"
+      :from-page="templateFromPage"
       :installations="workspaceInstallations"
       :workspace-id="dashboardScope.selectedWorkspaceId"
       @close="selectedWorkflow = null"

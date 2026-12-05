@@ -80,7 +80,7 @@ const {
 }>()
 
 const emit = defineEmits<{
-  'open-workflow': [workflow: CatalogWorkflow]
+  'open-workflow': [workflow: CatalogWorkflow, position: number]
   'clear-search': []
   'clear-filters': []
   loaded: [workflows: CatalogWorkflow[]]
@@ -397,7 +397,7 @@ onBeforeUnmount(() => stopArrivingPages?.())
             class="group relative block aspect-[505/316] w-full cursor-pointer overflow-hidden rounded-card border-0 bg-[rgb(235_235_235/0.05)] p-0 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
             :aria-describedby="badgesDescribing(workflow, badges)"
             :data-testid="`workflow-card-${workflow.id}`"
-            @click="emit('open-workflow', workflow)"
+            @click="emit('open-workflow', workflow, (page - 1) * pageSize + card.index)"
             @focus="noteCardFocus(workflow, $event)"
             @blur="keyboardFocusedId = null"
           >

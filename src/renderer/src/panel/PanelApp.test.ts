@@ -91,7 +91,7 @@ vi.mock('./AssetsView.vue', () => ({
 vi.mock('./CatalogWorkflowDialog.vue', () => ({
   default: {
     name: 'CatalogWorkflowDialog',
-    props: ['workflow', 'installations', 'workspaceId'],
+    props: ['workflow', 'installations', 'workspaceId', 'fromPage'],
     emits: ['close'],
     template: '<div data-testid="workflow-dialog">{{ workflow.title }}</div>'
   }
@@ -3167,11 +3167,13 @@ describe('PanelApp', () => {
     vi.mocked(window.api.listCatalogWorkflows).mockResolvedValue([workflow])
     const wrapper = mountPanel()
     await flushPromises()
+    const events = captureTelemetry()
 
     await wrapper
       .get('[data-testid="home-workflows"] [data-testid="home-row-card"]')
       .trigger('click')
     expect(wrapper.get('[data-testid="workflow-dialog"]').text()).toBe(workflow.title)
+    expect(wrapper.findComponent({ name: 'CatalogWorkflowDialog' }).props('fromPage')).toBe('home')
     wrapper.findComponent({ name: 'CatalogWorkflowDialog' }).vm.$emit('close')
     await flushPromises()
 
@@ -3191,6 +3193,19 @@ describe('PanelApp', () => {
     const dialog = wrapper.findComponent({ name: 'CatalogWorkflowDialog' })
     expect(dialog.props('installations')).toEqual([SAMPLE_INSTALL])
     expect(dialog.props('workspaceId')).toBe('personal')
+    expect(dialog.props('fromPage')).toBe('templates')
+    expect(
+      events.filter(({ actionName }) => actionName === 'comfy.desktop.templates.view')
+    ).toEqual([
+      {
+        actionName: 'comfy.desktop.templates.view',
+        context: { template_id: 'upscale-detail', from_page: 'home', position: 0 }
+      },
+      {
+        actionName: 'comfy.desktop.templates.view',
+        context: { template_id: 'upscale-detail', from_page: 'templates', position: 0 }
+      }
+    ])
 
     useDashboardScopeStore().selectedWorkspaceId = 'another-workspace'
     await flushPromises()
