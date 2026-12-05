@@ -38,6 +38,7 @@ export type {
   CatalogWorkflowMedia,
   CatalogWorkflowModel,
   CatalogWorkflowNeeds,
+  CatalogWorkflowFile,
   CatalogWorkflowTarget,
   CloudAssetLookup,
   Unsubscribe,
