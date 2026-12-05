@@ -203,8 +203,8 @@ async function checkOptOut(
   await sendCheckpoint(ctx, events, checkpoint)
 }
 
-function isCheckpoint({ properties }: PostHogEvent): boolean {
-  return properties.e2e_checkpoint !== undefined
+function isCheckpoint({ event, properties }: PostHogEvent): boolean {
+  return event === CONSENT_DECISION && properties.e2e_checkpoint !== undefined
 }
 
 function eventsNamed(events: PostHogEvent[], ...names: string[]): PostHogEvent[] {
