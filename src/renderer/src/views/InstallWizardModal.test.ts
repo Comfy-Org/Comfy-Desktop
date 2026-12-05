@@ -241,7 +241,7 @@ beforeEach(() => {
     getSetting: vi.fn().mockResolvedValue(false),
     onSettingsChanged: vi.fn(() => () => {}),
     getInstallationsSummary: vi.fn().mockResolvedValue({ localCount: 0 }),
-    getUniqueName: vi.fn().mockResolvedValue('ComfyUI'),
+    getUniqueName: vi.fn(async (base: string) => base),
     getDiskSpace: vi.fn().mockResolvedValue(null),
     validateInstallPath: vi.fn().mockResolvedValue([]),
     buildInstallation: vi.fn().mockResolvedValue({ sourceId: 'standalone' }),
@@ -900,6 +900,98 @@ describe('InstallWizardModal heading', () => {
     })
     expect(window.api.comfybuilder.listBuilds).not.toHaveBeenCalled()
     modal.dismiss()
+  })
+})
+
+describe('InstallWizardModal build name already taken', () => {
+  const TAKEN_MESSAGE = 'A build named "ComfyUI" already exists. Please choose a different name.'
+
+  async function openSummaryWithExistingComfyUI() {
+    ;(window.api.getSources as ReturnType<typeof vi.fn>).mockResolvedValue([
+      {
+        id: 'standalone',
+        label: 'Standalone',
+        fields: [{ id: 'variant', label: 'Hardware', type: 'select', renderAs: 'cards' }]
+      }
+    ])
+    ;(window.api.getFieldOptions as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { value: 'cpu', label: 'CPU', recommended: true }
+    ])
+    window.api.getUniqueName = vi.fn(async (base: string) =>
+      base === 'ComfyUI' ? 'ComfyUI (1)' : base
+    )
+    const wrapper = mountModal()
+    await (wrapper.vm as unknown as { open: () => Promise<void> }).open()
+    await flushPromises()
+    return wrapper
+  }
+
+  it('warns and keeps Install disabled when the typed name already exists', async () => {
+    const wrapper = await openSummaryWithExistingComfyUI()
+
+    await wrapper.get('#inst-name-standalone').setValue('ComfyUI')
+    await flushPromises()
+
+    expect(wrapper.get('#inst-name-standalone-error').text()).toBe(TAKEN_MESSAGE)
+    expect(wrapper.get('.config-continue').attributes('disabled')).toBeDefined()
+
+    await wrapper.get('#inst-name-standalone').setValue('  Studio  ')
+    await flushPromises()
+    expect(wrapper.find('#inst-name-standalone-error').exists()).toBe(false)
+    await wrapper.get('.config-continue').trigger('click')
+    await flushPromises()
+    expect(window.api.addInstallation).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Studio' })
+    )
+  })
+
+  it('clears the warning once the build holding the name is renamed or removed elsewhere', async () => {
+    const installationsChanged: Array<() => void> = []
+    window.api.onInstallationsChanged = vi.fn((callback: () => void) => {
+      installationsChanged.push(callback)
+      return () => {}
+    })
+    const wrapper = await openSummaryWithExistingComfyUI()
+
+    await wrapper.get('#inst-name-standalone').setValue('ComfyUI')
+    await flushPromises()
+    expect(wrapper.get('#inst-name-standalone-error').text()).toBe(TAKEN_MESSAGE)
+
+    window.api.getUniqueName = vi.fn(async (base: string) => base)
+    for (const notify of installationsChanged) notify()
+    await flushPromises()
+
+    expect(window.api.getUniqueName).toHaveBeenCalledWith('ComfyUI')
+    expect(wrapper.find('#inst-name-standalone-error').exists()).toBe(false)
+    expect(wrapper.get('.config-continue').attributes('disabled')).toBeUndefined()
+  })
+
+  it('does not save the build under a numbered name when Install is clicked before the check answers', async () => {
+    const wrapper = await openSummaryWithExistingComfyUI()
+    const editTimeAnswer = Promise.withResolvers<string>()
+    const getUniqueName = window.api.getUniqueName as ReturnType<typeof vi.fn>
+    getUniqueName.mockClear()
+    getUniqueName.mockReturnValueOnce(editTimeAnswer.promise)
+
+    await wrapper.get('#inst-name-standalone').setValue('ComfyUI')
+    await flushPromises()
+
+    expect(getUniqueName).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('#inst-name-standalone-error').exists()).toBe(false)
+    expect(wrapper.get('.config-continue').attributes('disabled')).toBeUndefined()
+
+    await wrapper.get('.config-continue').trigger('click')
+    await flushPromises()
+
+    expect(getUniqueName).toHaveBeenCalledTimes(2)
+    expect(getUniqueName).toHaveBeenLastCalledWith('ComfyUI')
+    expect(window.api.addInstallation).not.toHaveBeenCalled()
+    expect(window.api.installInstance).not.toHaveBeenCalled()
+    expect(wrapper.get('#inst-name-standalone-error').text()).toBe(TAKEN_MESSAGE)
+
+    editTimeAnswer.resolve('ComfyUI')
+    await flushPromises()
+    expect(wrapper.get('#inst-name-standalone-error').text()).toBe(TAKEN_MESSAGE)
   })
 })
 
