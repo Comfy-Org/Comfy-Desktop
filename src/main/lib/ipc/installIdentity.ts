@@ -1,5 +1,5 @@
 import { allocateUniqueDir, findDuplicatePath, sanitizeDirName, uniqueName } from './shared'
-import type { AddFailureReason } from '../../../types/ipc'
+import type { AddFailureReason } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 export type InstallIdentity =
   | { ok: true; name: string; installPath?: string }

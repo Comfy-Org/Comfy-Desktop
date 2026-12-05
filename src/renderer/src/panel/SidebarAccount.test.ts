@@ -8,7 +8,7 @@ import { workspaceAvatarStyle } from '@comfyorg/design-system/workspaceAvatar'
 import SidebarAccount from './SidebarAccount.vue'
 import { useAuthStore } from '../stores/authStore'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
-import type { AuthStatus, Workspace } from '../../../types/ipc'
+import type { AuthStatus, Workspace } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 const SIGNED_OUT: AuthStatus = { signedIn: false }
 const SIGNED_IN: AuthStatus = {

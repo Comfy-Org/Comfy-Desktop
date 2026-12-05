@@ -127,6 +127,20 @@ describe('BuildDetailsView', () => {
     expect(wrapper.find('.build-details-status').exists()).toBe(false)
   })
 
+  it('names the ComfyUI version a first install is getting, not the bundled one', async () => {
+    const { wrapper } = await mountDetails({
+      ...INSTALL,
+      status: 'installing',
+      version: 'v0.42.1',
+      autoUpdateComfyUI: true,
+      comfyVersionTag: 'v0.46.3'
+    })
+
+    expect(wrapper.get('.build-details-meta').text()).toBe(
+      'This computer · Getting ComfyUI v0.46.3'
+    )
+  })
+
   it('still names the install type when it is not the usual one', async () => {
     const { wrapper } = await mountDetails({
       id: 'a',

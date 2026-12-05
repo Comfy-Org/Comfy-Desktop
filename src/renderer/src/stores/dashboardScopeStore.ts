@@ -5,7 +5,7 @@ import {
   PERSONAL_WORKSPACE_ID,
   isPersonalWorkspace,
   workspaceContextId
-} from '../../../shared/workspaces'
+} from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { useAuthStore } from './authStore'
 
 export const useDashboardScopeStore = defineStore('dashboardScope', () => {

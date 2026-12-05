@@ -14,7 +14,7 @@ const createFeedbackWidget = vi.hoisted(() =>
 vi.mock('@typeform/embed', () => ({ createWidget: createFeedbackWidget }))
 
 const catalogWorkflows = vi.hoisted(() => ({ enabled: true }))
-vi.mock('../../../shared/catalogWorkflows', () => ({
+vi.mock('@comfyorg/desktop-host-contract/src/shared/catalogWorkflows', () => ({
   catalogWorkflowsEnabled: () => catalogWorkflows.enabled
 }))
 beforeEach(() => {
@@ -183,7 +183,7 @@ import { __resetLauncherPrefsForTest } from '../composables/useLauncherPrefs'
 import { useOverlay } from '../composables/useOverlay'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
 import { useProgressStore } from '../stores/progressStore'
-import { PERSONAL_WORKSPACE_ID } from '../../../shared/workspaces'
+import { PERSONAL_WORKSPACE_ID } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { TELEMETRY_ACTION_EVENT_NAME, type TelemetryActionEventDetail } from '../lib/telemetry'
 import { closeDeployToCloud, openDeployToCloud } from '../composables/useDeployToCloud'
 import type { Installation } from '../types/ipc'
@@ -1340,7 +1340,7 @@ describe('PanelApp', () => {
     expect(wrapper.get('[data-testid="app-sidebar-home"]').attributes('aria-current')).toBe('page')
     expect(wrapper.find('[data-testid="app-sidebar-workflows"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="workflows-view"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="home-workflows-tab"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="home-workflows"]').exists()).toBe(false)
     expect(window.api.listHomeWorkflows).not.toHaveBeenCalled()
   })
 
@@ -1768,7 +1768,7 @@ describe('PanelApp', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="workflows-view"]').isVisible()).toBe(true)
-    expect(wrapper.get('h1').text()).toBe('Workflows')
+    expect(wrapper.get('h1').text()).toBe('Templates')
     expect(current()).toEqual(['app-sidebar-workflows'])
     expect(window.api.navigatePanel).toHaveBeenLastCalledWith('workflows')
 
@@ -1786,7 +1786,6 @@ describe('PanelApp', () => {
     const wrapper = mountPanel()
     await flushPromises()
 
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
     await wrapper.get('[data-testid="home-see-all-apps"]').trigger('click')
     await flushPromises()
 
@@ -1948,8 +1947,7 @@ describe('PanelApp', () => {
 
     await wrapper.get('[data-testid="app-sidebar-home"]').trigger('click')
     await flushPromises()
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
-    await wrapper.get('[data-testid="home-carousel-card"][aria-current="true"]').trigger('click')
+    await wrapper.get('[data-testid="home-apps"] [data-testid="home-row-card"]').trigger('click')
     await vi.waitFor(() => expect(dialogButton('base-alert-close-icon')).not.toBeNull())
     dialogButton('base-alert-close-icon')!.click()
     await flushPromises()
@@ -2282,10 +2280,8 @@ describe('PanelApp', () => {
     const wrapper = await openTheRelightDraftFromDevelopment()
     await wrapper.get('[data-testid="app-sidebar-home"]').trigger('click')
     await flushPromises()
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
-    await flushPromises()
 
-    await wrapper.get('[data-testid="home-carousel-card"][aria-current="true"]').trigger('click')
+    await wrapper.get('[data-testid="home-apps"] [data-testid="home-row-card"]').trigger('click')
     await vi.waitFor(() =>
       expect(wrapper.get('[data-testid="app-page-host"]').attributes('aria-label')).toBe('Relight')
     )
@@ -2956,14 +2952,13 @@ describe('PanelApp', () => {
     ])
     const wrapper = mountPanel()
     await flushPromises()
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
     expect(
       wrapper
-        .findAll('[data-testid="home-carousel-name"]')
-        .map((name) => name.text().replace('Enlarge a picture.', ''))
+        .findAll('[data-testid="home-apps"] [data-testid="home-row-title"]')
+        .map((title) => title.text())
     ).toEqual(['Upscale 4x', 'Remove Background'])
 
-    await wrapper.get('[data-testid="home-carousel-card"][aria-current="true"]').trigger('click')
+    await wrapper.get('[data-testid="home-apps"] [data-testid="home-row-card"]').trigger('click')
     await flushPromises()
 
     expect(wrapper.find('[data-testid="home-view"]').exists()).toBe(false)
@@ -2978,8 +2973,7 @@ describe('PanelApp', () => {
     ])
     const wrapper = mountPanel()
     await flushPromises()
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
-    await wrapper.get('[data-testid="home-carousel-card"][aria-current="true"]').trigger('click')
+    await wrapper.get('[data-testid="home-apps"] [data-testid="home-row-card"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="app-page-host"]').exists()).toBe(true)
 
@@ -3005,8 +2999,7 @@ describe('PanelApp', () => {
     ])
     const wrapper = mountPanel()
     await flushPromises()
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
-    await wrapper.get('[data-testid="home-carousel-card"][aria-current="true"]').trigger('click')
+    await wrapper.get('[data-testid="home-apps"] [data-testid="home-row-card"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="app-page-host"]').exists()).toBe(true)
     const appPageWentBackToAllApps = vi.mocked(window.api.onAppPageClosed).mock.calls.at(-1)![0]
@@ -3033,8 +3026,7 @@ describe('PanelApp', () => {
     ])
     const wrapper = mountPanel()
     await flushPromises()
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
-    await wrapper.get('[data-testid="home-carousel-card"][aria-current="true"]').trigger('click')
+    await wrapper.get('[data-testid="home-apps"] [data-testid="home-row-card"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="app-page-host"]').exists()).toBe(true)
 
@@ -3140,7 +3132,6 @@ describe('PanelApp', () => {
     await flushPromises()
     const events = captureTelemetry()
 
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
     await wrapper.get('[data-testid="home-see-all-apps"]').trigger('click')
     await flushPromises()
 
@@ -3177,7 +3168,9 @@ describe('PanelApp', () => {
     const wrapper = mountPanel()
     await flushPromises()
 
-    await wrapper.get('[data-testid="home-carousel-card"][aria-current="true"]').trigger('click')
+    await wrapper
+      .get('[data-testid="home-workflows"] [data-testid="home-row-card"]')
+      .trigger('click')
     expect(wrapper.get('[data-testid="workflow-dialog"]').text()).toBe(workflow.title)
     wrapper.findComponent({ name: 'CatalogWorkflowDialog' }).vm.$emit('close')
     await flushPromises()

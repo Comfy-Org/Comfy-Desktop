@@ -11,12 +11,7 @@ import {
 } from '../git'
 import { rewriteCloneUrl } from '../github-mirror'
 import { scanCustomNodes, nodeKey } from '../nodes'
-import {
-  pipFreeze,
-  runUvPip as sharedRunUvPip,
-  installFilteredRequirements,
-  type PipMirrorConfig
-} from '../pip'
+import { pipFreeze, runUvPip, installFilteredRequirements, type PipMirrorConfig } from '../pip'
 import { installCnrNode, switchCnrVersion, isSafePathComponent } from '../cnr'
 import { killProcTree } from '../process'
 import { formatComfyVersion } from '../version'
@@ -279,8 +274,6 @@ export function preexistingOnDisk(sitePackages: string, packageNames: string[]):
     return stems.some(({ stem, versioned }) => stemBelongsTo(stem, normalized, versioned))
   })
 }
-
-const runUvPip = sharedRunUvPip
 
 export async function restoreComfyUIVersion(
   installPath: string,
@@ -804,38 +797,81 @@ async function runPostInstallScripts(
     }
   }
 
+  await runNodeInstallScript(nodePath, pythonPath, sendOutput, signal)
+}
+
+interface InstallScriptExit {
+  code: number | null
+  spawnError?: string
+}
+
+function spawnInstallScript(
+  installScript: string,
+  nodePath: string,
+  pythonPath: string,
+  sendOutput: (text: string) => void,
+  signal?: AbortSignal
+): Promise<InstallScriptExit> {
+  return new Promise<InstallScriptExit>((resolve) => {
+    const proc = spawn(pythonPath, ['-s', installScript], {
+      cwd: nodePath,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true
+    })
+
+    const onAbort = () => {
+      killProcTree(proc)
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+    if (signal?.aborted) onAbort()
+
+    proc.stdout.on('data', (chunk: Buffer) => sendOutput(chunk.toString('utf-8')))
+    proc.stderr.on('data', (chunk: Buffer) => sendOutput(chunk.toString('utf-8')))
+    proc.on('error', (err) => {
+      signal?.removeEventListener('abort', onAbort)
+      sendOutput(`⚠ install.py error: ${err.message}\n`)
+      resolve({ code: null, spawnError: err.message })
+    })
+    proc.on('exit', (code) => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve({ code })
+    })
+  })
+}
+
+export async function runNodeInstallScript(
+  nodePath: string,
+  pythonPath: string,
+  sendOutput: (text: string) => void,
+  signal?: AbortSignal
+): Promise<void> {
   const installScript = path.join(nodePath, 'install.py')
   if (fs.existsSync(installScript)) {
     try {
-      await new Promise<void>((resolve) => {
-        const proc = spawn(pythonPath, ['-s', installScript], {
-          cwd: nodePath,
-          stdio: ['ignore', 'pipe', 'pipe'],
-          windowsHide: true
-        })
-
-        const onAbort = () => {
-          killProcTree(proc)
-        }
-        signal?.addEventListener('abort', onAbort, { once: true })
-        if (signal?.aborted) onAbort()
-
-        proc.stdout.on('data', (chunk: Buffer) => sendOutput(chunk.toString('utf-8')))
-        proc.stderr.on('data', (chunk: Buffer) => sendOutput(chunk.toString('utf-8')))
-        proc.on('error', (err) => {
-          signal?.removeEventListener('abort', onAbort)
-          sendOutput(`⚠ install.py error: ${err.message}\n`)
-          resolve()
-        })
-        proc.on('exit', () => {
-          signal?.removeEventListener('abort', onAbort)
-          resolve()
-        })
-      })
+      await spawnInstallScript(installScript, nodePath, pythonPath, sendOutput, signal)
     } catch (err) {
       sendOutput(`⚠ install.py failed for ${path.basename(nodePath)}: ${(err as Error).message}\n`)
     }
   }
+}
+
+export async function runRequiredNodeInstallScript(
+  nodePath: string,
+  pythonPath: string,
+  sendOutput: (text: string) => void,
+  signal?: AbortSignal
+): Promise<void> {
+  const installScript = path.join(nodePath, 'install.py')
+  if (!fs.existsSync(installScript)) return
+  const { code, spawnError } = await spawnInstallScript(
+    installScript,
+    nodePath,
+    pythonPath,
+    sendOutput,
+    signal
+  )
+  if (spawnError !== undefined) throw new Error(`install.py could not start: ${spawnError}`)
+  if (code !== 0) throw new Error(`install.py failed (exit ${code})`)
 }
 
 function gitFailureMessage(action: string, result: ProcessResult): string {

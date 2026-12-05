@@ -1,7 +1,8 @@
 import { isBuildInstall } from '../../devplatform/buildState'
 import { formatLastUsed } from '../../lib/datetime'
 import { progressOpKindForActionId } from '../../lib/progressOpKind'
-import { lastUsedAt } from '../../../../shared/lastUsed'
+import { lastUsedAt } from '@comfyorg/desktop-host-contract/src/shared/lastUsed'
+import { versionWhileInstalling } from '../../lib/installTarget'
 import type { LocalDeviceKind } from '../../composables/useLocalDeviceKind'
 import type { useSessionStore } from '../../stores/sessionStore'
 import type { Installation } from '../../types/ipc'
@@ -80,12 +81,14 @@ function hostOf(address: string): string {
 
 export function homeBuildDetail(
   build: Installation,
-  t: (key: string, params?: Record<string, unknown>) => string
+  t: (key: string, params?: Record<string, unknown>) => string,
+  installing = false
 ): string {
   if (build.sourceCategory === 'cloud' || build.sourceCategory === 'remote') {
     return build.listPreview ? hostOf(build.listPreview) : build.sourceLabel
   }
-  if (build.version) return build.version
+  const version = versionWhileInstalling(build, installing, t)
+  if (version) return version
   if (!isBuildInstall(build)) return build.sourceLabel
   return typeof build.distributionVersion === 'string' && build.distributionVersion
     ? t('devPlatform.build.version', { version: build.distributionVersion })

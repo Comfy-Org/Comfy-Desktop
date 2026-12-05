@@ -5,7 +5,7 @@ import { resetAppLocale, switchAppLocaleToChinese } from '../lib/switchAppLocale
 import type {
   PopupDownloadAction,
   PopupDownloadsState
-} from '../../../preload/comfyTitlePopupPreload'
+} from '@comfyorg/desktop-host-contract/src/types/comfyTitlePopup'
 
 let wrapper: VueWrapper | undefined
 const originalBridge = Object.getOwnPropertyDescriptor(window, '__comfyTitlePopup')

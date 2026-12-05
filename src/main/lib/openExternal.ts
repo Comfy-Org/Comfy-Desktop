@@ -1,6 +1,6 @@
 import { app, shell } from 'electron'
 import { recordShellOpenExternal } from './e2eOverrides'
-import type { AgentApp } from '../../types/ipc'
+import type { AgentApp } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 const OPENABLE_PROTOCOLS: ReadonlySet<string> = new Set(['http:', 'https:', 'mailto:'])
 

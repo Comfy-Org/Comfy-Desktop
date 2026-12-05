@@ -10,7 +10,7 @@ import HomeBuildCard from './home/HomeBuildCard.vue'
 import { homeBuildStatus } from './home/homeBuild'
 import { useRestartBuild } from './home/useBuildMenu'
 import { NO_BUILD_PAGE_REQUEST, type BuildPageRequest } from './buildPageRequest'
-import type { NavDecision } from '../../../shared/navigation/navDecision'
+import type { NavDecision } from '@comfyorg/desktop-host-contract/src/shared/navigation/navDecision'
 import type { StorageSnapshot } from '../views/comfyUISettings/StoragePane.vue'
 import {
   buildFailure,
@@ -22,6 +22,7 @@ import {
 } from '../composables/useBuildProgress'
 import { installTypeMetaForInstall } from '../lib/installTypeIcon'
 import { joinDistinctFacts } from '../lib/formatting'
+import { isFirstInstallRunning, versionWhileInstalling } from '../lib/installTarget'
 import { useProgressStore } from '../stores/progressStore'
 import { useSessionStore } from '../stores/sessionStore'
 import type { Installation, ShowProgressOpts } from '../types/ipc'
@@ -91,8 +92,11 @@ const whereLabel = computed(() => {
 const typeLabel = computed(() =>
   typeMeta.value.key === 'standalone' ? '' : t(typeMeta.value.labelKey)
 )
+const shownVersion = computed(() =>
+  versionWhileInstalling(installation, isFirstInstallRunning(installation, progress.value?.kind), t)
+)
 const metaLine = computed(() =>
-  joinDistinctFacts([whereLabel.value, typeLabel.value, installation.version])
+  joinDistinctFacts([whereLabel.value, typeLabel.value, shownVersion.value])
 )
 
 const failure = computed(() => buildFailure(installation, sessionStore, progressStore, t))

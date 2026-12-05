@@ -1,11 +1,11 @@
 import { EventEmitter } from 'events'
 import type { BrowserWindow, WebContents, WebContentsView } from 'electron'
-import { _runningSessions, _isStopping, noteStartWindowClosed } from '../lib/ipc/shared'
-import type { FirstUseMode } from '../../shared/firstUseMode'
-import type { NewWindowDashboardPage } from '../../shared/dashboardPages'
+import { _runningSessions, _isStopping, noteStartHadWindow } from '../lib/ipc/shared'
+import type { FirstUseMode } from '@comfyorg/desktop-host-contract/src/shared/firstUseMode'
+import type { NewWindowDashboardPage } from '@comfyorg/desktop-host-contract/src/shared/dashboardPages'
 import { isLocalInstall } from './localInstall'
-import { normaliseCategory, viewKindFor } from '../../shared/viewKind'
-import type { ViewKind } from '../../shared/viewKind'
+import { normaliseCategory, viewKindFor } from '@comfyorg/desktop-host-contract/src/shared/viewKind'
+import type { ViewKind } from '@comfyorg/desktop-host-contract/src/shared/viewKind'
 
 export const hostInstallEvents = new EventEmitter()
 
@@ -95,7 +95,7 @@ export function dropAttachClaimsForWindow(windowKey: number): void {
   for (const [installationId, claimedKey] of pendingAttachClaims) {
     if (claimedKey !== windowKey) continue
     pendingAttachClaims.delete(installationId)
-    noteStartWindowClosed(installationId)
+    noteStartHadWindow(installationId)
   }
 }
 
