@@ -2161,6 +2161,8 @@
     "cancelOperation": "Cancel operation",
     "buildStarting": "“{name}” is starting. Stop it to continue?",
     "buildBusy": "“{name}” is busy: {operation}. Stop it to continue?",
+    "buildStartingStopOnly": "“{name}” is starting. Stop it?",
+    "buildBusyStopOnly": "“{name}” is busy: {operation}. Stop it?",
     "stopAndContinue": "Stop and continue",
     "stopOperation": "Stop",
     "stopRequired": "This build is currently running and must be stopped first.",

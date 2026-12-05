@@ -2161,6 +2161,8 @@
     "cancelOperation": "取消操作",
     "buildStarting": "“{name}”正在启动。要停止它并继续吗？",
     "buildBusy": "“{name}”正在进行：{operation}。要停止它并继续吗？",
+    "buildStartingStopOnly": "“{name}”正在启动。要停止它吗？",
+    "buildBusyStopOnly": "“{name}”正在进行：{operation}。要停止它吗？",
     "stopAndContinue": "停止并继续",
     "stopOperation": "停止",
     "stopRequired": "此构建当前正在运行，必须先停止。",

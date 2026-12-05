@@ -154,6 +154,36 @@ describe('useActionGuard.checkBeforeAction', () => {
     expect(mockConfirm.mock.calls[0]![0].confirmLabel).toBe('Stop')
   })
 
+  it('asks only whether to stop a starting build when the caller will not continue the action', async () => {
+    sessionState.launching.add(INSTALL_ID)
+    mockConfirm.mockResolvedValue(false)
+
+    await useActionGuard().checkBeforeAction({ id: INSTALL_ID, name: 'Video Lab' }, 'Update', {
+      continues: false
+    })
+
+    expect(mockConfirm).toHaveBeenCalledWith({
+      title: 'Update',
+      message: '“Video Lab” is starting. Stop it?',
+      confirmLabel: 'Stop'
+    })
+  })
+
+  it('asks only whether to stop a busy build when the caller will not continue the action', async () => {
+    sessionState.activeSessions.set(INSTALL_ID, { label: 'Updating ComfyUI' })
+    mockConfirm.mockResolvedValue(false)
+
+    await useActionGuard().checkBeforeAction({ id: INSTALL_ID, name: 'Video Lab' }, 'Update', {
+      continues: false
+    })
+
+    expect(mockConfirm).toHaveBeenCalledWith({
+      title: 'Update',
+      message: '“Video Lab” is busy: Updating ComfyUI. Stop it?',
+      confirmLabel: 'Stop'
+    })
+  })
+
   it('names the build and the operation when something else is in progress', async () => {
     sessionState.activeSessions.set(INSTALL_ID, { label: 'Updating ComfyUI' })
     mockConfirm.mockResolvedValue(false)

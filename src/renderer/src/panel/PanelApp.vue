@@ -57,6 +57,7 @@ import { provideBuildLogs } from '../composables/useBuildProgress'
 import { useCloudGate } from '../composables/useCloudGate'
 import { progressTitle } from '../lib/progressTitle'
 import { provideBuildMenuHost } from './home/useBuildMenu'
+import type { BuildMenuHost } from './home/useBuildMenu'
 import HomeTour from './home/HomeTour.vue'
 import { useDialogs } from '../composables/useDialogs'
 import { provideAutoStartBuild } from '../composables/useAutoStartBuild'
@@ -569,8 +570,14 @@ const { handleChooserPick, handleChooserShowNewInstall } = chooserHandoff
 
 provideAutoStartBuild()
 const opensWhenReady = provideOpenWhenReady((build) => void handleChooserPick(build))
+
+const launchFromBuildMenu: BuildMenuHost['launch'] = (inst, launchOpts) => {
+  if (opensWhenReady.waiting.value?.id !== inst.id) opensWhenReady.forget()
+  return handleChooserPick(inst, launchOpts)
+}
+
 provideBuildMenuHost({
-  launch: (inst, launchOpts) => handleChooserPick(inst, launchOpts),
+  launch: launchFromBuildMenu,
   openDetails: openBuildFromSidebar,
   showProgress: handleShowProgress
 })

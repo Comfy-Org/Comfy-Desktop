@@ -1693,6 +1693,52 @@ describe('PanelApp', () => {
     expect(api.focusComfyWindow, 'the first build no longer takes focus').not.toHaveBeenCalled()
   })
 
+  it('drops a build waiting to start once another build is opened from its menu', async () => {
+    const cloud = {
+      ...SAMPLE_INSTALL,
+      id: 'cloud-id',
+      name: 'Comfy Cloud',
+      sourceId: 'cloud',
+      sourceCategory: 'cloud'
+    }
+    mockState.installations = [SAMPLE_INSTALL, cloud]
+    const api = vi.mocked(window.api)
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    const wrapper = mountPanel()
+    await flushPromises()
+    await showBuilds(wrapper)
+    api.onInstanceStarted.mock.calls.forEach(([listener]) =>
+      listener({ installationId: 'cloud-id', installationName: 'Comfy Cloud', mode: 'window' })
+    )
+    const launching = { installationId: 'test-id', installationName: 'Test Install' }
+    api.onInstanceLaunching.mock.calls.forEach(([listener]) => listener(launching))
+    await flushPromises()
+
+    wrapper.findComponent({ name: 'ChooserView' }).vm.$emit('open-details', SAMPLE_INSTALL)
+    await flushPromises()
+    wrapper.findComponent({ name: 'BuildDetailsView' }).vm.$emit('launch', SAMPLE_INSTALL)
+    await flushPromises()
+    await wrapper.get('[data-testid="app-sidebar-home"]').trigger('click')
+    await flushPromises()
+    await wrapper
+      .get('[data-testid="home-build"][data-build-id="cloud-id"] [data-testid="home-build-more"]')
+      .trigger('click')
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-testid="build-menu-launch"]')).not.toBeNull()
+    )
+    document.querySelector<HTMLElement>('[data-testid="build-menu-launch"]')!.click()
+    await flushPromises()
+    expect(api.focusComfyWindow).toHaveBeenCalledWith('cloud-id')
+    api.focusComfyWindow.mockClear()
+
+    api.onInstanceStarted.mock.calls.forEach(([listener]) =>
+      listener({ ...launching, mode: 'console' })
+    )
+    await flushPromises()
+
+    expect(api.focusComfyWindow, 'the first build no longer takes focus').not.toHaveBeenCalled()
+  })
+
   it('opens a build pressed on Home while it starts once it is ready, after the person moved on to Apps and Assets', async () => {
     mockState.installations = [SAMPLE_INSTALL]
     const api = (window as unknown as { api: Record<string, ReturnType<typeof vi.fn>> }).api
