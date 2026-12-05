@@ -49,7 +49,7 @@ const emit = defineEmits<{
   'open-workflow': [workflow: CatalogWorkflow]
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const state = ref<LoadState>('loading')
 const apps = ref<AppCard[]>([])
@@ -85,7 +85,8 @@ const facets = computed(() =>
   workflowFacets(
     inBrowse(listedWorkflows.value, workflowBrowse.value),
     filters.value,
-    listedWorkflows.value
+    listedWorkflows.value,
+    locale.value
   )
 )
 const workflowsFiltered = computed(

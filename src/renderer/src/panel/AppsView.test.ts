@@ -1252,6 +1252,47 @@ describe('Explore Workflows', () => {
     wrapper.unmount()
   })
 
+  it('lists the Category and Model choices A to Z by the names shown, whatever their size', async () => {
+    window.localStorage.clear()
+    const shelved = (id: string, collection: string, models: string[]) =>
+      catalogWorkflow({ id, title: id, models, collection: { title: collection, useCase: false } })
+    listCatalogWorkflows.mockResolvedValue([
+      shelved('video-1', 'Video', ['Wan2.2']),
+      shelved('video-2', 'Video', ['Wan2.2']),
+      shelved('video-3', 'Video', ['Wan2.2']),
+      shelved('upscale', 'Image Tools', ['SeedVR2']),
+      shelved('voice', 'Audio', ['ACE-Step']),
+      shelved('mesh', '3D Model', ['Hunyuan3D']),
+      shelved('hologram', 'Hologram', ['Kling', 'FLUX.1 Kontext']),
+      shelved('picture', 'Image', ['FLUX.1 Kontext'])
+    ])
+    const wrapper = await mountWorkflows()
+
+    await openFilter(wrapper, 'category')
+    expect(menuTexts('workflow-browse-')).toEqual([
+      '3D',
+      'Audio',
+      'Hologram',
+      'Image tools',
+      'Images',
+      'Video'
+    ])
+    await closeFilters()
+
+    await openFilter(wrapper, 'model')
+    expect(menuTexts('workflow-filter-model-')).toEqual([
+      'ACE',
+      'FLUX',
+      'Hunyuan',
+      'Kling',
+      'SeedVR',
+      'Wan'
+    ])
+    await closeFilters()
+    expect(await filterValue(wrapper, 'category')).toBe('All')
+    wrapper.unmount()
+  })
+
   it('offers no use cases in the Filters menu', async () => {
     window.localStorage.clear()
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])
