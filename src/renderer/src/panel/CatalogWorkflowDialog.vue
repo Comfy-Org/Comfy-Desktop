@@ -390,11 +390,12 @@ async function downloadFile(row: ModelRow): Promise<void> {
   }
   markDownloading(key, true)
   error.value = ''
+  const workspaceAtStart = workspaceChanges
   try {
     const result = await window.api
       .downloadCatalogWorkflowFile(props.workflow.id, choice.build.id, props.workspaceId, row.file)
       .catch(() => ({ downloaded: false as const, error: t('workflowLaunch.fileDownloadFailed') }))
-    if ('error' in result) {
+    if ('error' in result && workspaceChanges === workspaceAtStart) {
       error.value = t('workflowLaunch.needs.downloadFailedNamed', {
         name: row.filename,
         reason: result.error
@@ -412,8 +413,9 @@ async function downloadFile(row: ModelRow): Promise<void> {
 }
 
 function rowButton(kind: 'download' | 'cancel', row: ModelRow): HTMLElement | null {
+  const rowItem = needsList.value?.querySelector(`[data-row-key="${CSS.escape(row.key)}"]`)
   return (
-    needsList.value?.querySelector<HTMLElement>(
+    rowItem?.querySelector<HTMLElement>(
       `[data-testid="workflow-needs-${kind}-${CSS.escape(row.filename)}"]`
     ) ?? null
   )
@@ -1157,6 +1159,7 @@ onMounted(loadBuildDetails)
               <li
                 v-for="row in shownRows"
                 :key="row.key"
+                :data-row-key="row.key"
                 class="group/row flex h-8 items-center gap-3 text-sm"
               >
                 <span class="min-w-0 flex-1 truncate text-foreground" :title="row.key">

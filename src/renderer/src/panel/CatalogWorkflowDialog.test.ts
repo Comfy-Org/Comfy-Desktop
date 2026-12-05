@@ -1714,6 +1714,40 @@ describe('the workflow page', () => {
     )
   })
 
+  it('moves focus to the cancel button of the right row when two models share a file name', async () => {
+    catalogWorkflowNeeds.mockResolvedValue({
+      ...NEEDS,
+      models: [
+        { filename: 'shared.safetensors', directory: 'checkpoints', sizeBytes: 1_000 },
+        { filename: 'shared.safetensors', directory: 'loras', sizeBytes: 2_000 }
+      ],
+      missingByBuild: {
+        lab: [],
+        sandbox: ['checkpoints/shared.safetensors', 'loras/shared.safetensors'],
+        old: []
+      }
+    })
+    downloadCatalogWorkflowFile.mockReturnValue(new Promise(() => {}))
+    const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+    const rows = () => dialog.findAll('[data-testid="workflow-needs-list"] li')
+    await rows()[0]
+      .get('[data-testid="workflow-needs-download-shared.safetensors"]')
+      .trigger('click')
+    await flushPromises()
+
+    const secondDownload = rows()[1].get(
+      '[data-testid="workflow-needs-download-shared.safetensors"]'
+    )
+    ;(secondDownload.element as HTMLElement).focus()
+    await secondDownload.trigger('click')
+    await flushPromises()
+
+    expect(document.activeElement).toBe(
+      rows()[1].get('[data-testid="workflow-needs-cancel-shared.safetensors"]').element
+    )
+  })
+
   it('shows how far a downloading file has come in place of its size', async () => {
     downloadCatalogWorkflowFile.mockReturnValue(new Promise(() => {}))
     const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
@@ -2017,6 +2051,20 @@ describe('the workflow page', () => {
     expect(
       dialog.find('[data-testid="workflow-needs-download-ltx_vae.safetensors"]').exists()
     ).toBe(true)
+  })
+
+  it('shows no download failure that comes back after the workspace changed', async () => {
+    let finish: (value: { downloaded: false; error: string }) => void = () => {}
+    downloadCatalogWorkflowFile.mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+    await dialog.get('[data-testid="workflow-needs-download-ltx_fp8.safetensors"]').trigger('click')
+
+    await dialog.setProps({ workspaceId: 'team-workspace' })
+    finish({ downloaded: false, error: 'Disk is full' })
+    await flushPromises()
+
+    expect(dialog.text()).not.toContain("Couldn't download ltx_fp8.safetensors")
   })
 
   it('offers no single-file download when Comfy Cloud is picked', async () => {
