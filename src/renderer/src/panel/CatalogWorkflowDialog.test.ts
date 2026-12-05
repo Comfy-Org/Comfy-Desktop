@@ -100,11 +100,14 @@ const NEEDS: CatalogWorkflowNeeds = {
   missingInputsByBuild: { lab: [], sandbox: [], old: [] }
 }
 
+const PIXELS =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAEElEQVR4nGP4z8AAQQxwFgBB0gX7h/C5SAAAAABJRU5ErkJggg=='
+
 const MATERIAL_NEEDS: CatalogWorkflowNeeds = {
   ...NEEDS,
   inputs: [
-    { filename: 'leather_sofa.png', mediaType: 'image', sizeBytes: 800_000 },
-    { filename: 'texture_fur.png', mediaType: 'image', sizeBytes: 1_200_000 }
+    { filename: 'leather_sofa.png', mediaType: 'image', sizeBytes: 800_000, previewUrl: PIXELS },
+    { filename: 'texture_fur.png', mediaType: 'image', sizeBytes: 1_200_000, previewUrl: PIXELS }
   ],
   missingInputsByBuild: { lab: ['leather_sofa.png', 'texture_fur.png'], sandbox: [], old: [] }
 }
@@ -1356,13 +1359,18 @@ describe('when the page cannot say everything yet', () => {
       'true'
     )
     expect(dialog.get('[data-testid="workflow-inputs"] h3').text()).toBe('Inputs')
-    expect(dialog.get('[data-testid="workflow-input-image"]').text()).toBe('2 images')
+    const imageTiles = () => dialog.findAll('[data-testid="workflow-input-image"]')
+    expect(imageTiles()).toHaveLength(2)
+    expect(
+      imageTiles().every((tile) => tile.find('[data-slot="skeleton"]').exists()),
+      'image tiles wait for their pictures'
+    ).toBe(true)
 
     answer(MATERIAL_NEEDS)
     await flushPromises()
 
     expect(dialog.find('[data-testid="workflow-needs-loading"]').exists()).toBe(false)
-    expect(dialog.get('[data-testid="workflow-input-image"]').text()).toBe('2 images')
+    expect(imageTiles()).toHaveLength(2)
   })
 
   it('shows no Inputs section while the files are checked unless the template list names inputs', async () => {
@@ -2126,13 +2134,13 @@ describe('the workflow page', () => {
     expect(state().text()).toBe('Downloaded · 2 MB')
     expect(state().classes()).toContain('text-success')
   })
-  it('names the kinds of input a workflow takes, one chip per kind with its count', async () => {
+  it('shows one tile per input file, named by its kind when there is no picture, as for an image of unknown size', async () => {
     catalogWorkflowNeeds.mockResolvedValue({
       ...MATERIAL_NEEDS,
       inputs: [
-        { filename: 'leather_sofa.png', mediaType: 'image', sizeBytes: 800_000 },
-        { filename: 'texture_fur.png', mediaType: 'image', sizeBytes: 1_200_000 },
-        { filename: 'voice.wav', mediaType: 'audio', sizeBytes: 300_000 }
+        { filename: 'leather_sofa.png', mediaType: 'image', sizeBytes: null, previewUrl: PIXELS },
+        { filename: 'texture_fur.png', mediaType: 'image', sizeBytes: null, previewUrl: PIXELS },
+        { filename: 'voice.wav', mediaType: 'audio', sizeBytes: 300_000, previewUrl: PIXELS }
       ],
       inputs3d: 1
     })
@@ -2141,11 +2149,77 @@ describe('the workflow page', () => {
     const inputs = dialog.get('[data-testid="workflow-inputs"]')
     expect(inputs.get('h3').text()).toBe('Inputs')
     expect(inputs.get('.tabular-nums').text()).toBe('4')
-    expect(inputs.get('[data-testid="workflow-input-image"]').text()).toBe('2 images')
+    expect(
+      inputs.findAll('[data-testid="workflow-input-image"]').map((tile) => tile.text())
+    ).toEqual(['Image', 'Image'])
+    expect(inputs.find('[data-testid="workflow-input-preview"]').exists()).toBe(false)
     expect(inputs.get('[data-testid="workflow-input-audio"]').text()).toBe('Audio')
     expect(inputs.get('[data-testid="workflow-input-3d"]').text()).toBe('3D model')
     expect(inputs.find('[data-testid="workflow-input-video"]').exists()).toBe(false)
   })
+  it('shows a picture of each sample image, and its name, resolution and size on hover', async () => {
+    catalogWorkflowNeeds.mockResolvedValue({
+      ...MATERIAL_NEEDS,
+      inputs: [
+        {
+          filename: 'leather_sofa.png',
+          mediaType: 'image',
+          sizeBytes: 800_000,
+          previewUrl: PIXELS
+        },
+        { filename: 'voice.wav', mediaType: 'audio', sizeBytes: 300_000, previewUrl: PIXELS }
+      ]
+    })
+    const dialog = await mountDialog([LAB, CLOUD])
+    const tooltip = () => document.querySelector('.tooltip-bubble')?.textContent ?? ''
+
+    const image = dialog.get('[data-testid="workflow-input-image"]')
+    const preview = image.get<HTMLImageElement>('[data-testid="workflow-input-preview"]')
+    expect(preview.attributes('alt')).toBe('leather_sofa.png')
+    expect(image.text(), 'the picture says it is an image').toBe('')
+    await expect.poll(() => preview.element.complete && preview.element.naturalWidth).toBe(3)
+
+    await userEvent.hover(image.element)
+    await expect.poll(tooltip).toContain('leather_sofa.png · 3 × 2 · 800 KB')
+    await userEvent.unhover(image.element)
+    await expect.poll(tooltip).toBe('')
+
+    image.element.focus()
+    await expect
+      .poll(tooltip, { message: 'keyboard users get the same details' })
+      .toContain('leather_sofa.png · 3 × 2 · 800 KB')
+
+    const audio = dialog.get('[data-testid="workflow-input-audio"]')
+    expect(audio.find('img').exists(), 'only images get a picture').toBe(false)
+    expect(audio.text()).toBe('Audio')
+    dialog.unmount()
+  })
+
+  it('names the kind instead of a picture when the sample image is too big or does not load', async () => {
+    catalogWorkflowNeeds.mockResolvedValue({
+      ...MATERIAL_NEEDS,
+      inputs: [
+        {
+          filename: 'huge.png',
+          mediaType: 'image',
+          sizeBytes: 5 * 1024 * 1024,
+          previewUrl: PIXELS
+        },
+        {
+          filename: 'gone.png',
+          mediaType: 'image',
+          sizeBytes: 800_000,
+          previewUrl: 'data:image/png;base64,AAAA'
+        }
+      ]
+    })
+    const dialog = await mountDialog([LAB, CLOUD])
+    const tiles = () => dialog.findAll('[data-testid="workflow-input-image"]')
+
+    await expect.poll(() => tiles().map((tile) => tile.text())).toEqual(['Image', 'Image'])
+    expect(dialog.find('[data-testid="workflow-input-preview"]').exists()).toBe(false)
+  })
+
   it('leaves out the inputs section when the workflow takes no input files', async () => {
     catalogWorkflowNeeds.mockResolvedValue({ ...MATERIAL_NEEDS, inputs: [] })
     const dialog = await mountDialog([LAB, CLOUD])
