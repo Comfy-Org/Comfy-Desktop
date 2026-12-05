@@ -97,10 +97,17 @@ export function managedBuildIdOf(inst: Installation): string | null {
   return typeof inst.distributionId === 'string' && inst.distributionId ? inst.distributionId : null
 }
 
+function hasBuiltArtifact(build: DevPlatformBuild): boolean {
+  return (
+    build.state === 'installable' || build.runsOnCloud === true || (build.targetOs ?? []).length > 0
+  )
+}
+
 function isAvailableBuild(build: DevPlatformBuild): boolean {
   return (
     (build.state === 'installable' || build.state === 'platform-mismatch') &&
-    build.installedVersion === undefined
+    build.installedVersion === undefined &&
+    hasBuiltArtifact(build)
   )
 }
 

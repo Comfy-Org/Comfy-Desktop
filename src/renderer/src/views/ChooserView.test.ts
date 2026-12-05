@@ -1825,6 +1825,7 @@ describe('ChooserView managed builds', () => {
         id: 'b-elsewhere',
         name: 'Newer elsewhere',
         state: 'platform-mismatch',
+        targetOs: ['mac'],
         updatedAt: '2026-12-05T00:00:00Z'
       }),
       makeBuild({ id: 'b-here', name: 'Older here', updatedAt: '2026-12-01T00:00:00Z' })
@@ -2033,6 +2034,28 @@ describe('ChooserView managed builds', () => {
         .props('kind')
     expect(artOf('b-cloud-only')).toBe('cloud')
     expect(artOf('b-available')).not.toBe('cloud')
+  })
+
+  it('leaves out a build with no built artifact for any computer or for Cloud', async () => {
+    const api = installManagedApi(true)
+    api.comfybuilder.listBuilds.mockResolvedValue([
+      makeBuild({ id: 'b-available', name: 'Video upscale' }),
+      makeBuild({ id: 'b-never-built', name: 'Bad pin', state: 'platform-mismatch' }),
+      makeBuild({
+        id: 'b-mac-only',
+        name: 'Mac only',
+        state: 'platform-mismatch',
+        targetOs: ['mac']
+      })
+    ])
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="managed-build-available-b-never-built"]').exists()).toBe(
+      false
+    )
+    expect(wrapper.find('[data-testid="managed-build-available-b-mac-only"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="managed-build-available-b-available"]').exists()).toBe(true)
   })
 
   it('names the deployment on every Cloud card under the build name', async () => {
