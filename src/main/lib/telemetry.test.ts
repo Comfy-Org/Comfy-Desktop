@@ -790,6 +790,18 @@ describe('telemetry PostHog client options', () => {
     })
   })
 
+  it('reaches the E2E loopback collector even when PostHog is disabled for development', () => {
+    setupTelemetry({
+      isPackaged: false,
+      env: { E2E: '1', E2E_POSTHOG_PORT: '4321', COMFY_DESKTOP_POSTHOG_ENABLED: '0' }
+    })
+
+    expect(posthogConstructorCalls[0]).toMatchObject({
+      apiKey: 'phc_desktop_e2e',
+      options: { host: 'http://127.0.0.1:4321' }
+    })
+  })
+
   it('honors the product-scoped disable switch during unpackaged development', () => {
     setupTelemetry({ isPackaged: false, env: { COMFY_DESKTOP_POSTHOG_ENABLED: '0' } })
 

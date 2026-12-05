@@ -1,0 +1,436 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { buffer } from 'node:stream/consumers'
+import { gunzipSync } from 'node:zlib'
+import { expect, test } from '@playwright/test'
+import { launchApp, type AppContext } from './launchApp'
+import { closeTitlePopupIfOpen } from './support/cdpPages'
+import {
+  clickNewInstallTile,
+  expectNewBuildModalOpen,
+  openDesktopSettings,
+  showBuildsPage,
+  uninstallFromBuildsTileMenu
+} from './support/chooserHelpers'
+import { getIpcInvocations } from './support/devHooks'
+import { byTestId, TID } from './support/testIds'
+
+interface PostHogEvent {
+  uuid: string
+  event: string
+  distinct_id: string
+  properties: Record<string, unknown>
+}
+
+type ExpectedEvent = readonly [event: string, properties: Record<string, unknown>]
+
+const SESSION_STARTED = 'comfy.desktop.session.started'
+const SESSION_ENDED = 'comfy.desktop.session.ended'
+const INSTALLS_INVENTORY = 'comfy.desktop.session.installs_inventory'
+const SYSTEM_INFO = 'comfy.desktop.session.system_info'
+const SIDEBAR_OPENED = 'comfy.desktop.sidebar.page_opened'
+const SETTINGS_OPENED = 'comfy.desktop.sidebar.settings_opened'
+const FEEDBACK_OPENED = 'comfy.desktop.feedback.opened'
+const INSTALL_OPENED = 'comfy.desktop.install.flow.opened'
+const INSTALL_METHOD_SELECTED = 'comfy.desktop.install.method.selected'
+const INSTALL_NOT_STARTED = 'comfy.desktop.install.not_started'
+const OP_RESULT = 'comfy.desktop.op.result'
+const CONSENT_DECISION = 'comfy.desktop.first_use.consent_decision'
+const FIRST_USE_SETUP_ACTION = 'comfy.desktop.first_use.setup_action'
+const FIRST_USE_COMPLETED = 'comfy.desktop.first_use.completed'
+const FIRST_USE_STEP_VIEWED = 'comfy.desktop.first_use.step_viewed'
+
+const BUILD_ID = 'inst-telemetry-wire'
+const BUILD_MARKER = '.comfyui-desktop-2'
+const TELEMETRY_SWITCH = '[data-field-id="telemetryEnabled"] [role="switch"]'
+const FEEDBACK_WIDGET = '[data-testid="feedback-widget"]'
+const FEEDBACK_CLOSE = '.feedback-modal-panel [data-testid="base-modal-close"]'
+const SETUP_SCREEN = '[data-testid="setup-screen"]'
+const SETUP_TELEMETRY_CONSENT = '[data-testid="setup-consent-telemetry"] [role="checkbox"]'
+const SETUP_TOS_CONSENT = '[data-testid="setup-consent-tos"] [role="checkbox"]'
+
+const SHELL_ACTIONS: readonly ExpectedEvent[] = [
+  [SIDEBAR_OPENED, { from_page: 'home', page: 'apps' }],
+  [SIDEBAR_OPENED, { from_page: 'apps', page: 'workflows' }],
+  [SIDEBAR_OPENED, { from_page: 'workflows', page: 'home' }],
+  [FEEDBACK_OPENED, { source: 'titlebar' }],
+  [SIDEBAR_OPENED, { from_page: 'home', page: 'chooser' }],
+  [INSTALL_OPENED, { flow: 'new_install', entrypoint: 'chooser' }],
+  [INSTALL_NOT_STARTED, { entrypoint: 'chooser', reason: 'wizard_cancelled' }],
+  [SIDEBAR_OPENED, { from_page: 'chooser', page: 'home' }]
+]
+const BUILD_DELETION: readonly ExpectedEvent[] = [
+  [SIDEBAR_OPENED, { from_page: 'home', page: 'chooser' }],
+  [OP_RESULT, { action_id: 'delete', result: 'success', installation_id: BUILD_ID }],
+  [SIDEBAR_OPENED, { from_page: 'chooser', page: 'home' }]
+]
+const SETTINGS_VISIT: readonly ExpectedEvent[] = [[SETTINGS_OPENED, { from_page: 'home' }]]
+const FIRST_USE_FUNNEL: readonly ExpectedEvent[] = [
+  [CONSENT_DECISION, { decision: 'accept', telemetry_enabled: true }],
+  [FIRST_USE_SETUP_ACTION, { action: 'change' }],
+  [FIRST_USE_COMPLETED, { exit_path: 'local-configure' }],
+  [INSTALL_OPENED, { flow: 'new_install', entrypoint: 'first_use' }],
+  [INSTALL_NOT_STARTED, { entrypoint: 'first_use', reason: 'back_to_setup' }],
+  [FIRST_USE_STEP_VIEWED, { step: 'setup' }]
+]
+
+async function startPostHogCollector() {
+  const events: PostHogEvent[] = []
+  const payloads: string[] = []
+  const errors: unknown[] = []
+  const server = createServer(async (request, response) => {
+    response.setHeader('Content-Type', 'application/json')
+    try {
+      if (request.method === 'POST' && request.url === '/batch/') {
+        const body = await buffer(request)
+        const json = request.headers['content-encoding'] === 'gzip' ? gunzipSync(body) : body
+        const payload = json.toString()
+        const { api_key, batch } = JSON.parse(payload) as {
+          api_key: string
+          batch: PostHogEvent[]
+        }
+        expect(api_key).toBe('phc_desktop_e2e')
+        payloads.push(payload)
+        events.push(...batch)
+      }
+      response.end('{}')
+    } catch (error) {
+      errors.push(error)
+      response.writeHead(400).end('{}')
+    }
+  })
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject).listen(0, '127.0.0.1', resolve)
+  })
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('PostHog collector has no TCP port')
+  return {
+    port: address.port,
+    events,
+    payloads,
+    errors,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+}
+
+type Collector = Awaited<ReturnType<typeof startPostHogCollector>>
+
+async function launchWithCollector(settings: Parameters<typeof launchApp>[0]): Promise<AppContext> {
+  const ctx = await launchApp(settings, { stayOnHome: true })
+  await ctx.app
+    .context()
+    .route('https://form.typeform.com/**', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<html></html>' })
+    )
+  return ctx
+}
+
+function sidebarItem(page: string): string {
+  return `[data-testid="app-sidebar-${page}"]`
+}
+
+async function openPage(panel: AppContext['panel'], page: string): Promise<void> {
+  expect(await panel.click(sidebarItem(page))).toBe(true)
+  await panel.waitForVisible(`${sidebarItem(page)}[aria-current="page"]`)
+}
+
+async function exerciseShellActions({ panel, titleBar }: AppContext): Promise<void> {
+  await panel.waitForVisible(`${sidebarItem('home')}[aria-current="page"]`)
+  for (const page of ['apps', 'apps', 'workflows', 'home']) await openPage(panel, page)
+
+  await titleBar.evaluate('window.__comfyTitleBar.clickFeedback()')
+  await panel.waitForVisible(FEEDBACK_WIDGET)
+  expect(await panel.click(FEEDBACK_CLOSE)).toBe(true)
+  await expect.poll(() => panel.isVisible(FEEDBACK_WIDGET)).toBe(false)
+  await showBuildsPage(panel)
+  await clickNewInstallTile(panel)
+  await expectNewBuildModalOpen(panel)
+  const closeBuildSetup = '.setup-modal-close'
+  await panel.waitForVisible(closeBuildSetup)
+  expect(await panel.click(closeBuildSetup)).toBe(true)
+  await expect.poll(() => panel.isVisible('[data-testid="new-build-modal"]')).toBe(false)
+  await openPage(panel, 'home')
+}
+
+async function capturedInMain(ctx: AppContext, event: string): Promise<number> {
+  return (await getIpcInvocations(ctx.app, `telemetry:${event}`)).length
+}
+
+async function deleteSeededBuild(ctx: AppContext): Promise<void> {
+  await showBuildsPage(ctx.panel)
+  await uninstallFromBuildsTileMenu(ctx.panel, BUILD_ID)
+  await expect
+    .poll(() => ctx.panel.exists(byTestId(TID.dashboardTile(BUILD_ID))), { timeout: 30_000 })
+    .toBe(false)
+  await expect.poll(() => capturedInMain(ctx, OP_RESULT), { timeout: 30_000 }).toBe(1)
+  await openPage(ctx.panel, 'home')
+}
+
+async function sendCheckpoint(
+  ctx: AppContext,
+  events: PostHogEvent[],
+  checkpoint: string
+): Promise<void> {
+  await ctx.panel.evaluate(`(() => {
+    const properties = { e2e_checkpoint: ${JSON.stringify(checkpoint)} }
+    window.api.captureTelemetry(${JSON.stringify(SIDEBAR_OPENED)}, {
+      ...properties,
+      from_page: 'home',
+      page: 'apps'
+    })
+    window.api.captureTelemetry(${JSON.stringify(CONSENT_DECISION)}, properties)
+  })()`)
+  await expect
+    .poll(
+      () =>
+        events.filter(
+          ({ event, properties }) =>
+            event === CONSENT_DECISION && properties.e2e_checkpoint === checkpoint
+        ),
+      { timeout: 15_000 }
+    )
+    .toHaveLength(1)
+}
+
+async function checkOptOut(
+  ctx: AppContext,
+  events: PostHogEvent[],
+  checkpoint: string
+): Promise<void> {
+  await exerciseShellActions(ctx)
+  await sendCheckpoint(ctx, events, checkpoint)
+}
+
+function isCheckpoint({ properties }: PostHogEvent): boolean {
+  return properties.e2e_checkpoint !== undefined
+}
+
+function eventsNamed(events: PostHogEvent[], ...names: string[]): PostHogEvent[] {
+  return events.filter((event) => names.includes(event.event) && !isCheckpoint(event))
+}
+
+function onTheWire(expected: readonly ExpectedEvent[]): unknown[] {
+  return expected.map(([event, properties]) =>
+    expect.objectContaining({
+      event,
+      properties: expect.objectContaining(properties)
+    })
+  )
+}
+
+function expectWireInvariants(collector: Collector, localPaths: string[]): void {
+  expect(collector.errors).toEqual([])
+  const { events } = collector
+  expect(new Set(events.map(({ distinct_id }) => distinct_id)).size).toBe(1)
+  expect(events[0]?.distinct_id).toMatch(/.+/)
+  expect(new Set(events.map(({ uuid }) => uuid)).size).toBe(events.length)
+  for (const { event, properties } of events) {
+    expect(properties, `${event} carries the Desktop default properties`).toEqual(
+      expect.objectContaining({
+        client: 'desktop',
+        platform: process.platform,
+        arch: process.arch,
+        is_packaged: false,
+        app_version: expect.stringMatching(/.+/),
+        app_env: expect.stringMatching(/.+/)
+      })
+    )
+  }
+  const sent = collector.payloads.join('\n')
+  for (const localPath of localPaths) {
+    for (const spelling of [
+      JSON.stringify(localPath).slice(1, -1),
+      localPath.replaceAll('\\', '/')
+    ]) {
+      expect(sent.includes(spelling), `${spelling} stays off the wire`).toBe(false)
+    }
+  }
+}
+
+test('product actions stay off the PostHog wire when Desktop starts with telemetry denied @windows @macos @linux', async () => {
+  const collector = await startPostHogCollector()
+  try {
+    const ctx = await launchWithCollector({
+      posthogPort: collector.port,
+      settings: { firstUseCompleted: true, telemetryEnabled: false }
+    })
+    try {
+      await checkOptOut(ctx, collector.events, 'denied-at-startup')
+    } finally {
+      await ctx.cleanup()
+    }
+    expect(collector.events.map(({ event }) => event)).toEqual([CONSENT_DECISION])
+    expectWireInvariants(collector, [ctx.homeDir])
+  } finally {
+    await collector.close()
+  }
+})
+
+test('product actions reach PostHog exactly once and stop after withdrawal across a restart @windows @macos @linux', async () => {
+  test.setTimeout(120_000)
+  const profileDir = await mkdtemp(join(tmpdir(), 'comfy-telemetry-e2e-'))
+  const buildDir = await mkdtemp(join(tmpdir(), 'comfy-telemetry-build-'))
+  await writeFile(join(buildDir, BUILD_MARKER), BUILD_ID)
+  const collector = await startPostHogCollector()
+  const grantedActions = [...SHELL_ACTIONS, ...BUILD_DELETION, ...SETTINGS_VISIT]
+  const productEvents = () =>
+    eventsNamed(
+      collector.events,
+      SIDEBAR_OPENED,
+      SETTINGS_OPENED,
+      FEEDBACK_OPENED,
+      INSTALL_OPENED,
+      INSTALL_NOT_STARTED,
+      OP_RESULT
+    )
+  try {
+    const profileOptions = { profileDir, posthogPort: collector.port }
+    const first = await launchWithCollector({
+      ...profileOptions,
+      settings: { firstUseCompleted: true, telemetryEnabled: true },
+      installations: [
+        {
+          id: BUILD_ID,
+          name: 'Telemetry wire build',
+          installPath: buildDir,
+          sourceId: 'standalone',
+          status: 'installed'
+        }
+      ]
+    })
+    try {
+      await test.step('Real actions arrive in order, once each', async () => {
+        await exerciseShellActions(first)
+        await deleteSeededBuild(first)
+        await expect
+          .poll(() => productEvents(), { timeout: 15_000 })
+          .toEqual(onTheWire([...SHELL_ACTIONS, ...BUILD_DELETION]))
+      })
+
+      await test.step('The session, machine and build inventory arrive once', async () => {
+        for (const event of [INSTALLS_INVENTORY, SYSTEM_INFO, INSTALL_METHOD_SELECTED]) {
+          await expect
+            .poll(() => capturedInMain(first, event), {
+              timeout: 30_000,
+              message: `${event} reaches the main process`
+            })
+            .toBe(1)
+        }
+        await expect
+          .poll(
+            () =>
+              eventsNamed(
+                collector.events,
+                SESSION_STARTED,
+                INSTALLS_INVENTORY,
+                SYSTEM_INFO,
+                INSTALL_METHOD_SELECTED
+              )
+                .map(({ event }) => event)
+                .sort(),
+            { timeout: 15_000 }
+          )
+          .toEqual(
+            [INSTALL_METHOD_SELECTED, INSTALLS_INVENTORY, SESSION_STARTED, SYSTEM_INFO].sort()
+          )
+        expect(eventsNamed(collector.events, INSTALLS_INVENTORY)).toEqual(
+          onTheWire([
+            [
+              INSTALLS_INVENTORY,
+              { total_install_count: expect.any(Number), installs_json: expect.any(String) }
+            ]
+          ])
+        )
+        expect(eventsNamed(collector.events, SYSTEM_INFO)).toEqual(
+          onTheWire([[SYSTEM_INFO, { cpu_cores: expect.any(Number) }]])
+        )
+        expect(eventsNamed(collector.events, INSTALL_METHOD_SELECTED)).toEqual(
+          onTheWire([[INSTALL_METHOD_SELECTED, { source_id: 'standalone', flow: 'wizard' }]])
+        )
+      })
+
+      await test.step('Withdraw consent in Desktop Settings and flush the next action batch', async () => {
+        const settings = await openDesktopSettings(first.app, first.panel)
+        await settings.waitForVisible(`${TELEMETRY_SWITCH}[aria-checked="true"]`)
+        expect(await settings.click(TELEMETRY_SWITCH)).toBe(true)
+        await settings.waitForVisible(`${TELEMETRY_SWITCH}[aria-checked="false"]`)
+        await expect
+          .poll(() => first.panel.evaluate('window.api.getSetting("telemetryEnabled")'))
+          .toBe(false)
+        await closeTitlePopupIfOpen(first.app)
+
+        await checkOptOut(first, collector.events, 'after-withdrawal')
+        expect(productEvents()).toEqual(onTheWire(grantedActions))
+      })
+    } finally {
+      await first.cleanup()
+    }
+
+    await test.step('Relaunch with the saved consent and flush the same actions again', async () => {
+      const restarted = await launchWithCollector({ ...profileOptions, usePersistedSettings: true })
+      try {
+        const settings = await openDesktopSettings(restarted.app, restarted.panel)
+        await settings.waitForVisible(`${TELEMETRY_SWITCH}[aria-checked="false"]`)
+        await closeTitlePopupIfOpen(restarted.app)
+        await checkOptOut(restarted, collector.events, 'after-restart')
+      } finally {
+        await restarted.cleanup()
+      }
+    })
+    expect(productEvents()).toEqual(onTheWire(grantedActions))
+    expect(
+      eventsNamed(collector.events, SESSION_STARTED, SESSION_ENDED, INSTALLS_INVENTORY, SYSTEM_INFO)
+    ).toHaveLength(3)
+    expectWireInvariants(collector, [first.homeDir, buildDir])
+  } finally {
+    await collector.close()
+    await rm(profileDir, { recursive: true, force: true })
+    await rm(buildDir, { recursive: true, force: true })
+  }
+})
+
+test('first use sends nothing before consent, then the decision, the setup funnel and the session @windows @macos @linux', async () => {
+  test.setTimeout(75_000)
+  const collector = await startPostHogCollector()
+  try {
+    const ctx = await launchApp({
+      posthogPort: collector.port,
+      settings: { telemetryEnabled: undefined }
+    })
+    try {
+      await ctx.panel.waitForVisible(SETUP_SCREEN, { timeout: 15_000 })
+
+      await test.step('Only an allowlisted probe leaves before the person decides', async () => {
+        await sendCheckpoint(ctx, collector.events, 'before-consent')
+        expect(collector.events.map(({ event }) => event)).toEqual([CONSENT_DECISION])
+      })
+
+      await test.step('Accept usage data, open Change and go back to Set up', async () => {
+        await ctx.panel.waitForVisible(`${SETUP_TELEMETRY_CONSENT}[aria-checked="true"]`)
+        expect(await ctx.panel.click(SETUP_TOS_CONSENT)).toBe(true)
+        expect(await ctx.panel.click('[data-testid="setup-change"]')).toBe(true)
+        await ctx.panel.waitForVisible('[data-testid="config-change-form"]', { timeout: 10_000 })
+        expect(await ctx.panel.click('[data-testid="config-discard-changes"]')).toBe(true)
+        await ctx.panel.waitForVisible(SETUP_SCREEN, { timeout: 10_000 })
+        await expect
+          .poll(() => capturedInMain(ctx, FIRST_USE_STEP_VIEWED), { timeout: 15_000 })
+          .toBeGreaterThan(0)
+      })
+    } finally {
+      await ctx.cleanup()
+    }
+
+    await expect
+      .poll(() => eventsNamed(collector.events, SESSION_ENDED), { timeout: 5_000 })
+      .toEqual(onTheWire([[SESSION_ENDED, { reason: 'quit' }]]))
+    expect(eventsNamed(collector.events, ...FIRST_USE_FUNNEL.map(([event]) => event))).toEqual(
+      onTheWire(FIRST_USE_FUNNEL)
+    )
+    expect(eventsNamed(collector.events, SESSION_STARTED)).toHaveLength(1)
+    expectWireInvariants(collector, [ctx.homeDir])
+  } finally {
+    await collector.close()
+  }
+})
