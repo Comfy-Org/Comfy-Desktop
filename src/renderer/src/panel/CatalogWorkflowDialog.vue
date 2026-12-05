@@ -474,7 +474,7 @@ async function launch(
       rememberRunWhere(choice.where)
       emit('close')
     } else {
-      error.value = result.error || t('workflowLaunch.openFailed')
+      if (!('dismissed' in result)) error.value = result.error || t('workflowLaunch.openFailed')
       if (downloadMissing) void loadNeeds()
     }
   } catch {

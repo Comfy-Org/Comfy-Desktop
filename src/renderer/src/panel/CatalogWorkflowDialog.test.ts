@@ -1079,6 +1079,18 @@ describe('opening a catalog workflow', () => {
     expect(dialog.emitted('close')).toBeUndefined()
   })
 
+  it('stays open with no message when the person closed the window their build was starting in', async () => {
+    launchCatalogWorkflow.mockResolvedValueOnce({ opened: false, error: '', dismissed: true })
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+
+    expect(dialog.find('[role="alert"]').exists()).toBe(false)
+    expect(dialog.emitted('close')).toBeUndefined()
+    expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).not.toContain('Opening')
+  })
+
   it('remembers the place even when the dialog closes as soon as the launch opens', async () => {
     window.localStorage.removeItem('comfy.desktop.workflows.lastRunWhere')
     launchCatalogWorkflow.mockResolvedValueOnce({ opened: true })
