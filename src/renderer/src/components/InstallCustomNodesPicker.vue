@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Search } from '@lucide/vue'
 import { CURATED_CUSTOM_NODES } from '@comfyorg/desktop-host-contract/src/shared/customNodeChoices'
@@ -47,15 +47,21 @@ const popularRows = computed<RegistryRow[]>(() => {
   return [...curated, ...pickedFromSearch]
 })
 
-function updateChoices(next: CustomNodeChoice[]): void {
-  const received = new Map(results.value.map((result) => [result.id, result]))
-  const newDetails = next.flatMap((choice) => {
-    const result = choice.kind === 'registry' ? received.get(choice.id) : undefined
+function refreshDetails(choices: CustomNodeChoice[], received: CustomNodeSearchResult[]): void {
+  const byId = new Map(received.map((result) => [result.id, result]))
+  const freshDetails = choices.flatMap((choice) => {
+    const result = choice.kind === 'registry' ? byId.get(choice.id) : undefined
     return result ? [[result.id, { ...result }] as const] : []
   })
-  if (newDetails.length > 0) {
-    emit('update:details', { ...props.details, ...Object.fromEntries(newDetails) })
+  if (freshDetails.length > 0) {
+    emit('update:details', { ...props.details, ...Object.fromEntries(freshDetails) })
   }
+}
+
+watch(results, (received) => refreshDetails(props.modelValue, received))
+
+function updateChoices(next: CustomNodeChoice[]): void {
+  refreshDetails(next, results.value)
   emit('update:modelValue', next)
 }
 

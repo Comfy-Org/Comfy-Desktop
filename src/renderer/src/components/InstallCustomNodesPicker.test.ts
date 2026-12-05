@@ -193,6 +193,32 @@ describe('InstallCustomNodesPicker', () => {
     expect(flags.map((flag) => reopened.find(flag).exists())).toEqual([true, true])
   })
 
+  it('keeps the safety flag a search shows for a Popular pack picked before searching', async () => {
+    const w = mountPicker()
+    await toggleCurated(w, 'comfyui-impact-pack')
+    await search(w, 'impact')
+    await search(w, '')
+
+    expect(w.find('[data-testid="install-custom-node-flagged-comfyui-impact-pack"]').exists()).toBe(
+      true
+    )
+  })
+
+  it('drops a safety flag once a newer search no longer shows it', async () => {
+    const w = mountPicker()
+    await search(w, 'impact')
+    await toggleCurated(w, 'comfyui-impact-risky-fork')
+    searchCustomNodes.mockResolvedValueOnce(
+      IMPACT_RESULTS.map((result) => ({ ...result, flagged: false }))
+    )
+    await search(w, 'impact fork')
+    await search(w, '')
+
+    expect(
+      w.find('[data-testid="install-custom-node-flagged-comfyui-impact-risky-fork"]').exists()
+    ).toBe(false)
+  })
+
   it('says when nothing matches, and when the search could not run', async () => {
     const w = mountPicker()
     searchCustomNodes.mockResolvedValueOnce([])
