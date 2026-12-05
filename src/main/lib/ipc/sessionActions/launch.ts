@@ -1932,7 +1932,7 @@ async function runLaunch(
 
   const bootId = randomUUID()
   const settingsFile = comfySettingsFile(launchCmd)
-  void recordCompletedWorkflow(settingsFile)
+  await recordCompletedWorkflow(settingsFile)
 
   async function spawnComfy(): Promise<{
     proc: ChildProcess

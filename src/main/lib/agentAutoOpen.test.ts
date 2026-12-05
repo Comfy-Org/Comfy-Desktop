@@ -67,7 +67,10 @@ describe('shouldAutoOpenAgent decision', () => {
     ['flag off, workflow completed', OFF, true, false],
     ['flag off, no workflow completed', OFF, false, false],
     ['flag unreachable, workflow completed', UNREACHABLE, true, false],
-    ['flag missing, workflow completed', { kind: 'value', value: undefined }, true, false]
+    ['flag missing, workflow completed', { kind: 'value', value: undefined }, true, false],
+    ['flag variant "on", workflow completed', { kind: 'value', value: 'on' }, true, true],
+    ['flag variant "off", workflow completed', { kind: 'value', value: 'off' }, true, false],
+    ['flag variant "control", workflow completed', { kind: 'value', value: 'control' }, true, false]
   ])('%s', async (_label, flag, completed, expected) => {
     if (completed) await recordCompletedWorkflow(completedBuild())
 
@@ -77,7 +80,7 @@ describe('shouldAutoOpenAgent decision', () => {
     expect(getOpsFlagResult.mock.calls[0]?.[0]).toBe(AGENT_AUTO_OPEN_FLAG_KEY)
   })
 
-  it('says yes once per device: a reload, a second build and a later launch all get no', async () => {
+  it('says yes once per device: the next ask in this launch and a later launch both get no', async () => {
     await recordCompletedWorkflow(completedBuild())
     await launch(ON)
 
@@ -140,7 +143,7 @@ describe('shouldAutoOpenAgent decision', () => {
     expect(shouldAutoOpenAgent()).toBe(false)
   })
 
-  it('keeps "shown" when the state file is corrupted, reading it back from its backup', async () => {
+  it('does not say yes again after a corrupted state file is recovered from its backup', async () => {
     await recordCompletedWorkflow(completedBuild())
     await launch(ON)
     expect(shouldAutoOpenAgent()).toBe(true)
@@ -161,6 +164,17 @@ describe('shouldAutoOpenAgent decision', () => {
     expect(shouldAutoOpenAgent()).toBe(true)
   })
 
+  it('says no while "shown" cannot be written, and yes once it can', async () => {
+    await recordCompletedWorkflow(completedBuild())
+    fs.mkdirSync(`${stateFile()}.bak.tmp`)
+    await launch(ON)
+
+    expect(shouldAutoOpenAgent(), 'the write failed').toBe(false)
+
+    fs.rmSync(`${stateFile()}.bak.tmp`, { recursive: true })
+    expect(shouldAutoOpenAgent(), 'the write works again').toBe(true)
+  })
+
   it('says no, and writes nothing, when neither the state file nor its backup can be read', async () => {
     await recordCompletedWorkflow(completedBuild())
     fs.writeFileSync(stateFile(), '{not json')
@@ -169,6 +183,13 @@ describe('shouldAutoOpenAgent decision', () => {
 
     expect(shouldAutoOpenAgent()).toBe(false)
     expect(fs.readFileSync(stateFile(), 'utf-8')).toBe('{not json')
+  })
+})
+
+describe('agent auto-open names shared with other projects', () => {
+  it('uses the PostHog flag and the ComfyUI setting the frontend writes', () => {
+    expect(AGENT_AUTO_OPEN_FLAG_KEY).toBe('agent_auto_open')
+    expect(COMPLETED_WORKFLOW_SETTING).toBe('Comfy.Agent.CompletedWorkflow')
   })
 })
 
@@ -233,6 +254,37 @@ describe('comfySettingsFile', () => {
         args: ['-s', path.join('ComfyUI', 'main.py'), '--user-directory', userDir]
       })
     ).toBe(path.join(userDir, 'default', 'comfy.settings.json'))
+  })
+
+  it('follows the last --user-directory, as ComfyUI does', () => {
+    const adopted = path.resolve('/adopted')
+    const override = path.resolve('/data/override')
+
+    expect(
+      comfySettingsFile({
+        cwd: root,
+        args: [
+          '-s',
+          path.join('ComfyUI', 'main.py'),
+          '--base-directory',
+          adopted,
+          '--user-directory',
+          path.join(adopted, 'user'),
+          `--user-directory=${override}`
+        ]
+      })
+    ).toBe(path.join(override, 'default', 'comfy.settings.json'))
+  })
+
+  it('uses the user folder of a --base-directory, and resolves a relative path from the launch folder', () => {
+    const base = path.resolve('/data/base')
+
+    expect(comfySettingsFile({ cwd: root, args: ['--base-directory', base] })).toBe(
+      path.join(base, 'user', 'default', 'comfy.settings.json')
+    )
+    expect(comfySettingsFile({ cwd: root, args: ['--user-directory', 'my-user'] })).toBe(
+      path.join(root, 'my-user', 'default', 'comfy.settings.json')
+    )
   })
 
   it('has no answer for a launch without a working directory or arguments', () => {

@@ -367,6 +367,7 @@ describe('registerDownloadHandlers agent auto-open bridge', () => {
 
   it.each([
     ['a subframe', { frame: 'subframe' as FrameShape }],
+    ['a missing sender frame', { frame: 'missing' as FrameShape }],
     ['a page navigated off the installation', { url: 'https://example.com/' }]
   ])('answers no to %s of a local installation without spending the yes', (_label, opts) => {
     mocks.findEntryByComfySender.mockReturnValue({

@@ -21,7 +21,7 @@ export function isDbLockFailure(stderr: string | undefined): boolean {
 }
 
 function argValue(args: readonly string[], flag: string): string | null {
-  for (let i = 0; i < args.length; i++) {
+  for (let i = args.length - 1; i >= 0; i--) {
     const a = args[i]!
     if (a === flag) return args[i + 1] ?? null
     if (a.startsWith(`${flag}=`)) return a.slice(flag.length + 1)

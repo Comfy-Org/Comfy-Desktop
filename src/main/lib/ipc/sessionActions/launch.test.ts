@@ -6392,6 +6392,7 @@ describe('describeLockHolder', () => {
 describe('completed workflow record across a build launch and stop', () => {
   let installDir = ''
   let child: FakeChild | null = null
+  let recordedAtSpawn = false
 
   const settingsFile = (): string =>
     path.join(installDir, 'ComfyUI', 'user', 'default', 'comfy.settings.json')
@@ -6437,6 +6438,8 @@ describe('completed workflow record across a build launch and stop', () => {
       fs.rmSync(path.join(configDir(), file), { force: true })
     }
     child = null
+    ownership.prior = null
+    ownership.onResolve = null
     launchHarness.schemaThrows = false
     launchHarness.registryThrows = false
     launchHarness.betaEnabled = true
@@ -6455,6 +6458,7 @@ describe('completed workflow record across a build launch and stop', () => {
       proc.killed = false
       proc.kill = () => true
       child = proc
+      recordedAtSpawn = recorded()
       return proc
     }
     launchHarness.launchCommand = {
@@ -6491,7 +6495,7 @@ describe('completed workflow record across a build launch and stop', () => {
 
     await launchBuild('completed-before-launch')
 
-    await vi.waitFor(() => expect(recorded()).toBe(true))
+    expect(recordedAtSpawn, 'recorded before ComfyUI starts').toBe(true)
     await stopBuild('completed-before-launch')
   })
 })
