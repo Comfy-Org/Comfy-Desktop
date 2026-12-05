@@ -299,6 +299,8 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
         (authStore.loadingBuilds && !authStore.buildsLoaded))
   )
 
+  const awaitsWorkspaceBuilds = computed(() => authStore.loadingBuilds && !authStore.buildsLoaded)
+
   const hasManagedBuilds = computed(
     () => cloudBuilds.value.length > 0 || availableBuilds.value.length > 0 || showsLoadingTile.value
   )
@@ -402,6 +404,17 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
       ]
     }
     if (target.hiddenCount === 0) target.loadingTiles = tilesToFillRow(sectionSize(target))
+    const local = shown.find((section) => section.key === 'local')
+    const localSize = local ? sectionSize(local) : 0
+    if (
+      local &&
+      local !== target &&
+      local.hiddenCount === 0 &&
+      awaitsWorkspaceBuilds.value &&
+      localSize % GRID_COLUMNS !== 0
+    ) {
+      local.loadingTiles = tilesToFillRow(localSize)
+    }
     return shown
   })
 
@@ -510,6 +523,13 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
     )
   }
 
+  async function startCloudBuild(cloudBuild: DevPlatformCloudBuild): Promise<void> {
+    if (!startsDeployments.value || cloudBuild.status !== 'stopped') return
+    if (await changeCloudBuild(cloudBuild, 'start')) {
+      await store.fetchCloudBuilds({ keepOnFailure: true })
+    }
+  }
+
   async function runBuildOnCloud(buildId: string, entry: string): Promise<void> {
     const deployed = store.cloudBuilds.find(
       (build) => build.buildId === buildId && build.status !== 'failed'
@@ -547,7 +567,7 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
     action: CloudBuildMenuAction
   ): Promise<void> {
     emitTelemetryAction('comfy.desktop.managed_builds.cloud_action', { action })
-    if (action === 'start') return openCloudBuild(cloudBuild)
+    if (action === 'start') return startCloudBuild(cloudBuild)
     if (action === 'install') return installBuild(cloudBuild.buildId, 'cloud_build_menu')
     if (action === 'manage') {
       return window.api.comfybuilder.openOnPlatform({

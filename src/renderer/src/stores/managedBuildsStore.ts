@@ -4,6 +4,15 @@ import { useLocalStorage } from '@vueuse/core'
 
 import type { DevPlatformCloudBuild, DevPlatformCloudBuildStatus, ElectronApi } from '../types/ipc'
 
+export const TRANSITION_HOLD_MS = 5 * 60 * 1000
+
+type HeldStatus = 'starting' | 'stopping'
+
+const HELD_UNTIL_DONE: Record<HeldStatus, ReadonlySet<DevPlatformCloudBuildStatus>> = {
+  starting: new Set(['stopped', 'deploying', 'starting']),
+  stopping: new Set(['running', 'deploying', 'starting', 'stopping'])
+}
+
 export const useManagedBuildsStore = defineStore('managedBuilds', () => {
   const api = (window as Window & { api: ElectronApi }).api
   const enabled = ref(false)
@@ -17,6 +26,7 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
     'comfy.desktop.cloudDeploymentLastUsed',
     {}
   )
+  const heldStatuses = new Map<string, { status: HeldStatus; until: number }>()
   let enabledRequest: Promise<boolean> | undefined
   let fetchGeneration = 0
 
@@ -51,7 +61,7 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
       .catch(() => {})
     try {
       const next = await api.comfybuilder.listCloudBuilds()
-      if (generation === fetchGeneration) cloudBuilds.value = next
+      if (generation === fetchGeneration) cloudBuilds.value = next.map(holdTransition)
     } catch {
       if (generation === fetchGeneration && !opts.keepOnFailure) cloudBuilds.value = []
     } finally {
@@ -69,13 +79,29 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
 
   function clearCloudBuilds(): void {
     fetchGeneration += 1
+    heldStatuses.clear()
     cloudBuilds.value = []
     cloudBuildsLoading.value = false
     cloudBuildsLoaded.value = false
     workspaceHasBuilds.value = false
   }
 
+  function holdTransition(build: DevPlatformCloudBuild): DevPlatformCloudBuild {
+    const held = heldStatuses.get(build.deploymentId)
+    if (!held) return build
+    if (Date.now() < held.until && HELD_UNTIL_DONE[held.status].has(build.status)) {
+      return build.status === held.status ? build : { ...build, status: held.status }
+    }
+    heldStatuses.delete(build.deploymentId)
+    return build
+  }
+
   function markCloudBuildStatus(deploymentId: string, status: DevPlatformCloudBuildStatus): void {
+    if (status === 'starting' || status === 'stopping') {
+      heldStatuses.set(deploymentId, { status, until: Date.now() + TRANSITION_HOLD_MS })
+    } else {
+      heldStatuses.delete(deploymentId)
+    }
     cloudBuilds.value = cloudBuilds.value.map((build) =>
       build.deploymentId === deploymentId ? { ...build, status } : build
     )

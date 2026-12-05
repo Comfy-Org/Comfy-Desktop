@@ -1906,7 +1906,38 @@ describe('ChooserView managed builds', () => {
     expect(wrapper.find('[data-testid="managed-builds-show-less"]').exists()).toBe(false)
   })
 
-  it('starts a stopped Cloud build from its Start button and opens it once it is running', async () => {
+  it('starts a stopped Cloud build from its Start button without opening it, and never steps back to Deploying', async () => {
+    vi.useFakeTimers()
+    try {
+      const api = installManagedApi(true, [{ ...hunyuanOnCloud, status: 'stopped' }])
+      const wrapper = mountChooser()
+      await flushPromises()
+
+      api.comfybuilder.listCloudBuilds.mockResolvedValue([
+        { ...hunyuanOnCloud, status: 'deploying' }
+      ])
+      await wrapper
+        .get('[data-testid="managed-build-cloud-d1"] [data-testid="managed-build-cloud-start"]')
+        .trigger('click')
+      await flushPromises()
+
+      const status = () => wrapper.get('[data-testid="managed-build-cloud-status"]').text()
+      expect(api.comfybuilder.runCloudBuildAction).toHaveBeenCalledWith('d1', 'start')
+      expect(status()).toBe('Starting')
+
+      api.comfybuilder.listCloudBuilds.mockResolvedValue([hunyuanOnCloud])
+      await vi.advanceTimersByTimeAsync(10_000)
+      await flushPromises()
+
+      expect(status()).toBe('Running')
+      expect(api.comfybuilder.openCloudBuild).not.toHaveBeenCalled()
+      expect(mockModal.alert).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('starts a stopped Cloud build from a click on its card and opens it once it is running', async () => {
     vi.useFakeTimers()
     try {
       const api = installManagedApi(true, [{ ...hunyuanOnCloud, status: 'stopped' }])
@@ -1917,12 +1948,9 @@ describe('ChooserView managed builds', () => {
         { ...hunyuanOnCloud, status: 'starting' }
       ])
       await wrapper
-        .get('[data-testid="managed-build-cloud-d1"] [data-testid="managed-build-cloud-start"]')
+        .get('[data-testid="managed-build-cloud-d1"] [data-testid="managed-build-cloud-open"]')
         .trigger('click')
       await flushPromises()
-
-      expect(api.comfybuilder.runCloudBuildAction).toHaveBeenCalledWith('d1', 'start')
-      expect(wrapper.get('[data-testid="managed-build-cloud-status"]').text()).toBe('Starting')
       await vi.advanceTimersByTimeAsync(3000)
       await flushPromises()
       expect(api.comfybuilder.openCloudBuild).not.toHaveBeenCalled()
@@ -1932,7 +1960,6 @@ describe('ChooserView managed builds', () => {
       await flushPromises()
 
       expect(api.comfybuilder.openCloudBuild).toHaveBeenCalledWith('d1', 'Hunyuan video')
-      expect(mockModal.alert).not.toHaveBeenCalled()
     } finally {
       vi.useRealTimers()
     }
@@ -1949,7 +1976,7 @@ describe('ChooserView managed builds', () => {
         { ...hunyuanOnCloud, status: 'starting' }
       ])
       await wrapper
-        .get('[data-testid="managed-build-cloud-d1"] [data-testid="managed-build-cloud-start"]')
+        .get('[data-testid="managed-build-cloud-d1"] [data-testid="managed-build-cloud-open"]')
         .trigger('click')
       await flushPromises()
       await vi.advanceTimersByTimeAsync(5 * 60 * 1000)
