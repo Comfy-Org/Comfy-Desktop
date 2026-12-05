@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useEventListener, useOnline, useResizeObserver } from '@vueuse/core'
+import { useEventListener, useLocalStorage, useOnline, useResizeObserver } from '@vueuse/core'
 import {
   AudioLines,
   BookOpen,
@@ -50,10 +50,12 @@ import { useBuildMenuHost } from './home/useBuildMenu'
 import { formatBytes, useWorkflowLabels } from './useWorkflowLabels'
 import {
   bestChoice,
+  isRunWhere,
   knownBytes,
   missingFiles,
   modelKey,
   targetChoices,
+  type RunWhere,
   type TargetChoice
 } from './workflowTargets'
 
@@ -64,6 +66,7 @@ const ZOOM_OPTIONS: readonly Zoom[] = ['fit', 50, 100, 200]
 const CAPTION = 'm-0 text-xs font-medium tracking-[0.08em] text-subtle-foreground uppercase'
 const BOX = 'rounded-[10px] bg-card'
 const COMFY_AUTHOR = /^comfy(ui| org)?$/i
+const LAST_RUN_WHERE_KEY = 'comfy.desktop.workflows.lastRunWhere'
 
 const props = defineProps<{
   workflow: CatalogWorkflow
@@ -113,6 +116,7 @@ const error = ref('')
 const aboutOpen = ref(false)
 const pickerOpen = ref(false)
 const showAllFiles = ref(false)
+const lastRunWhere = useLocalStorage<string>(LAST_RUN_WHERE_KEY, '')
 
 const tabs = computed(() => [
   { value: 'result' as const, label: t('workflowLaunch.result'), testId: 'workflow-tab-result' },
@@ -161,7 +165,7 @@ const choices = computed(() =>
 const selected = computed<TargetChoice | null>(
   () =>
     choices.value.find((choice) => choice.key === pickedKey.value && !choice.disabled) ??
-    bestChoice(choices.value)
+    bestChoice(choices.value, isRunWhere(lastRunWhere.value) ? lastRunWhere.value : null)
 )
 
 const models = computed(() => needs.value?.models ?? [])
@@ -446,6 +450,12 @@ function loadBuildDetails(): void {
   void loadVersions()
 }
 
+function rememberRunWhere(where: RunWhere): void {
+  try {
+    window.localStorage.setItem(LAST_RUN_WHERE_KEY, where)
+  } catch {}
+}
+
 async function launch(
   choice: TargetChoice,
   downloadMissing = choice.state === 'missing'
@@ -466,8 +476,10 @@ async function launch(
       props.workspaceId,
       { downloadMissing }
     )
-    if (result.opened) emit('close')
-    else {
+    if (result.opened) {
+      rememberRunWhere(choice.where)
+      emit('close')
+    } else {
       error.value = result.error || t('workflowLaunch.openFailed')
       if (downloadMissing) void loadNeeds()
     }
