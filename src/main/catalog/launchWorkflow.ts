@@ -138,7 +138,7 @@ async function startMissingModels(
     { sendOutput: () => {}, models, skipInputAssets: true },
     graph
   )
-  const files = models.map(({ filename }) => filename)
+  const files = models.map(({ directory, filename }) => ({ directory, filename }))
   return new Promise((resolveStart) => {
     let started = false
     const stop = subscribeTemplateDownload(taskId, (summary) => {
@@ -312,18 +312,43 @@ const CANCELLED: FileDownload = { downloaded: false, cancelled: true }
 
 const fileCancels = new Map<string, Set<AbortController>>()
 
-const diskReservations = new Map<string, { baseDir: string; bytesLeft: number }>()
+const diskReservations = new Map<
+  string,
+  { baseDir: string; bytesLeft: number; holders: Set<string> }
+>()
+const reservationOfTask = new Map<string, string>()
+
+function reservationFor(taskId: string) {
+  const key = reservationOfTask.get(taskId)
+  return key === undefined ? undefined : diskReservations.get(key)
+}
+
+function releaseDiskFor(taskId: string): void {
+  const key = reservationOfTask.get(taskId)
+  if (key === undefined) return
+  reservationOfTask.delete(taskId)
+  const reservation = diskReservations.get(key)
+  reservation?.holders.delete(taskId)
+  if (reservation?.holders.size === 0) diskReservations.delete(key)
+}
 
 async function reserveDiskFor(
   installation: InstallationRecord,
   taskId: string,
   model: TemplateModelDownload
 ): Promise<boolean> {
-  if (diskReservations.has(taskId)) return true
-  const bytes = await knownDownloadBytes([model])
-  if (bytes <= 0) return true
+  if (reservationOfTask.has(taskId)) return true
   const context = await resolveDownloadContextById(installation.id)
   const baseDir = context ? context.downloadBaseDir : getModelsBaseDir()
+  const key = `${baseDir}\u0000${modelKey(model)}`
+  const shared = diskReservations.get(key)
+  if (shared) {
+    shared.holders.add(taskId)
+    reservationOfTask.set(taskId, key)
+    return true
+  }
+  const bytes = await knownDownloadBytes([model])
+  if (bytes <= 0) return true
   const free = await getDiskSpace(baseDir).then(
     (space) => space.free,
     () => Number.POSITIVE_INFINITY
@@ -333,7 +358,10 @@ async function reserveDiskFor(
     if (other.baseDir === baseDir) reserved += other.bytesLeft
   }
   if (free - reserved < bytes * DISK_HEADROOM) return false
-  diskReservations.set(taskId, { baseDir, bytesLeft: bytes })
+  const joined = diskReservations.get(key)
+  if (joined) joined.holders.add(taskId)
+  else diskReservations.set(key, { baseDir, bytesLeft: bytes, holders: new Set([taskId]) })
+  reservationOfTask.set(taskId, key)
   return true
 }
 
@@ -381,7 +409,7 @@ function downloadModel(
     let shownPercent = -1
     const onProgress = (receivedBytes: number, totalBytes: number): void => {
       if (totalBytes <= 0) return
-      const reservation = diskReservations.get(taskId)
+      const reservation = reservationFor(taskId)
       if (reservation) reservation.bytesLeft = Math.max(0, totalBytes - receivedBytes)
       const percent = Math.min(99, Math.floor((receivedBytes / totalBytes) * 100))
       if (percent === shownPercent) return
@@ -476,7 +504,7 @@ export async function downloadCatalogWorkflowFile(
     controllers.delete(controller)
     if (controllers.size === 0 && fileCancels.get(taskId) === controllers) {
       fileCancels.delete(taskId)
-      diskReservations.delete(taskId)
+      releaseDiskFor(taskId)
     }
   }
 }

@@ -1,29 +1,42 @@
 import { t } from '../lib/i18n'
 import type { RunGateState } from '../lib/comfyRunGateScript'
 
+interface GateFile {
+  directory: string
+  filename: string
+}
+
 interface GateDownload {
-  files: string[]
+  files: GateFile[]
   receivedBytes: number
   totalBytes: number
 }
 
 const downloadsByBuild = new Map<string, Map<string, GateDownload>>()
-const failedByBuild = new Map<string, Set<string>>()
-const cancelledByBuild = new Map<string, Set<string>>()
+const failedByBuild = new Map<string, Map<string, string>>()
+const cancelledByBuild = new Map<string, Map<string, string>>()
 
 export type GateOutcome = 'downloaded' | 'failed' | 'cancelled'
 
-function forget(build: string, files: string[]): void {
-  for (const name of files) {
-    failedByBuild.get(build)?.delete(name)
-    cancelledByBuild.get(build)?.delete(name)
+function fileKey({ directory, filename }: GateFile): string {
+  return `${directory}/${filename}`
+}
+
+function forget(build: string, files: GateFile[]): void {
+  for (const file of files) {
+    failedByBuild.get(build)?.delete(fileKey(file))
+    cancelledByBuild.get(build)?.delete(fileKey(file))
   }
 }
 
-function remember(byBuild: Map<string, Set<string>>, build: string, files: string[]): void {
-  const names = byBuild.get(build) ?? new Set<string>()
+function remember(
+  byBuild: Map<string, Map<string, string>>,
+  build: string,
+  files: GateFile[]
+): void {
+  const names = byBuild.get(build) ?? new Map<string, string>()
   byBuild.set(build, names)
-  for (const name of files) names.add(name)
+  for (const file of files) names.set(fileKey(file), file.filename)
 }
 
 export function noteGateDownload(
@@ -64,9 +77,11 @@ export function runGateState(build: string): RunGateState {
   const totalBytes = downloads.reduce((sum, { totalBytes }) => sum + totalBytes, 0)
   const percent = totalBytes > 0 ? Math.min(99, Math.floor((receivedBytes / totalBytes) * 100)) : 0
   return {
-    downloading: [...new Set(downloads.flatMap(({ files }) => files))],
-    failed: [...(failedByBuild.get(build) ?? [])],
-    cancelled: [...(cancelledByBuild.get(build) ?? [])],
+    downloading: [
+      ...new Set(downloads.flatMap(({ files }) => files.map(({ filename }) => filename)))
+    ],
+    failed: [...new Set(failedByBuild.get(build)?.values())],
+    cancelled: [...new Set(cancelledByBuild.get(build)?.values())],
     text: {
       waiting: t('runWhenReady.waiting'),
       waitingDetail: t('runWhenReady.waitingDetail', { percent }),

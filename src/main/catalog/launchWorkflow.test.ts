@@ -803,6 +803,32 @@ describe('downloading one file a catalog workflow needs', () => {
     expect(await first).toEqual({ downloaded: false, cancelled: true })
   })
 
+  it('lets a second workflow join a model that is already downloading without counting its space twice', async () => {
+    const listed = mocks.listed.getMockImplementation()
+    mocks.listed.mockImplementation((id) =>
+      id === 'other-id'
+        ? { ...listed?.('catalog-id'), card: { ...listed?.('catalog-id')?.card, id } }
+        : listed?.(id)
+    )
+    transfersModels('hangs')
+    mocks.diskSpace.mockResolvedValue({ free: MODEL_BYTES.length * 1.5, total: 1e15 })
+    const first = downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
+    await vi.waitFor(() => expect(mocks.transfer).toHaveBeenCalledOnce())
+
+    const second = downloadCatalogWorkflowFile('other-id', 'inst-local', 'personal', ONE_MODEL)
+    await vi.waitFor(() =>
+      expect(mocks.runGate).toHaveBeenLastCalledWith(
+        'inst-local',
+        expect.objectContaining({ downloading: [MODEL.filename] })
+      )
+    )
+    cancelCatalogWorkflowFile('other-id', 'inst-local', ONE_MODEL)
+    cancelCatalogWorkflowFile('catalog-id', 'inst-local', ONE_MODEL)
+
+    expect(await second).toEqual({ downloaded: false, cancelled: true })
+    expect(await first).toEqual({ downloaded: false, cancelled: true })
+  })
+
   it('starts the next model once the space the earlier one needed is free again', async () => {
     useTwoModelGraph()
     transfersModels('hangs')

@@ -12,6 +12,9 @@ vi.mock('../lib/i18n', () => ({
     params ? `${key} ${JSON.stringify(params)}` : key
 }))
 
+const A = { directory: 'checkpoints', filename: 'a.safetensors' }
+const B = { directory: 'checkpoints', filename: 'b.safetensors' }
+
 beforeEach(() => {
   _resetRunGatesForTest()
 })
@@ -19,12 +22,12 @@ beforeEach(() => {
 describe('run gate state for a build', () => {
   it('lists every file still downloading and the share of bytes received across launches', () => {
     noteGateDownload('lab', 'first', {
-      files: ['a.safetensors'],
+      files: [A],
       receivedBytes: 10,
       totalBytes: 100
     })
     const state = noteGateDownload('lab', 'second', {
-      files: ['a.safetensors', 'b.safetensors'],
+      files: [A, B],
       receivedBytes: 40,
       totalBytes: 100
     })
@@ -37,7 +40,7 @@ describe('run gate state for a build', () => {
 
   it('never says a download is complete while one is still running', () => {
     const state = noteGateDownload('lab', 'first', {
-      files: ['a.safetensors'],
+      files: [A],
       receivedBytes: 999,
       totalBytes: 1000
     })
@@ -46,8 +49,8 @@ describe('run gate state for a build', () => {
   })
 
   it('keeps a file listed while another launch still downloads it', () => {
-    noteGateDownload('lab', 'first', { files: ['a.safetensors'], receivedBytes: 1, totalBytes: 2 })
-    noteGateDownload('lab', 'second', { files: ['a.safetensors'], receivedBytes: 1, totalBytes: 2 })
+    noteGateDownload('lab', 'first', { files: [A], receivedBytes: 1, totalBytes: 2 })
+    noteGateDownload('lab', 'second', { files: [A], receivedBytes: 1, totalBytes: 2 })
 
     expect(endGateDownload('lab', 'first', 'downloaded')?.downloading).toEqual(['a.safetensors'])
     expect(endGateDownload('lab', 'second', 'downloaded')?.downloading).toEqual([])
@@ -55,12 +58,12 @@ describe('run gate state for a build', () => {
   })
 
   it('names the files of a download that stopped, until a new download of them starts', () => {
-    noteGateDownload('lab', 'first', { files: ['a.safetensors'], receivedBytes: 1, totalBytes: 2 })
+    noteGateDownload('lab', 'first', { files: [A], receivedBytes: 1, totalBytes: 2 })
 
     expect(endGateDownload('lab', 'first', 'failed')?.failed).toEqual(['a.safetensors'])
 
     const retried = noteGateDownload('lab', 'again', {
-      files: ['a.safetensors'],
+      files: [A],
       receivedBytes: 0,
       totalBytes: 2
     })
@@ -68,14 +71,14 @@ describe('run gate state for a build', () => {
   })
 
   it('names the files of a cancelled download apart from failed ones, until they download again', () => {
-    noteGateDownload('lab', 'first', { files: ['a.safetensors'], receivedBytes: 1, totalBytes: 2 })
+    noteGateDownload('lab', 'first', { files: [A], receivedBytes: 1, totalBytes: 2 })
 
     const cancelled = endGateDownload('lab', 'first', 'cancelled')
     expect(cancelled?.cancelled).toEqual(['a.safetensors'])
     expect(cancelled?.failed).toEqual([])
 
     const retried = noteGateDownload('lab', 'again', {
-      files: ['a.safetensors'],
+      files: [A],
       receivedBytes: 0,
       totalBytes: 2
     })
@@ -83,14 +86,25 @@ describe('run gate state for a build', () => {
   })
 
   it('clears a cancelled or failed mark when another download of the same file finishes', () => {
-    noteGateDownload('lab', 'row', { files: ['a.safetensors'], receivedBytes: 1, totalBytes: 2 })
-    noteGateDownload('lab', 'open', { files: ['a.safetensors'], receivedBytes: 1, totalBytes: 2 })
+    noteGateDownload('lab', 'row', { files: [A], receivedBytes: 1, totalBytes: 2 })
+    noteGateDownload('lab', 'open', { files: [A], receivedBytes: 1, totalBytes: 2 })
     endGateDownload('lab', 'row', 'cancelled')
 
     const finished = endGateDownload('lab', 'open', 'downloaded')
 
     expect(finished?.cancelled).toEqual([])
     expect(finished?.failed).toEqual([])
+  })
+
+  it('keeps a failed model marked when a different model with the same file name finishes', () => {
+    const lora = { directory: 'loras', filename: 'a.safetensors' }
+    noteGateDownload('lab', 'checkpoint', { files: [A], receivedBytes: 1, totalBytes: 2 })
+    noteGateDownload('lab', 'lora', { files: [lora], receivedBytes: 1, totalBytes: 2 })
+    endGateDownload('lab', 'checkpoint', 'failed')
+
+    const finished = endGateDownload('lab', 'lora', 'downloaded')
+
+    expect(finished?.failed).toEqual(['a.safetensors'])
   })
 
   it('has nothing to tell the window about a download it never tracked', () => {
