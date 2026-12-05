@@ -447,7 +447,7 @@ import {
 } from '../../agentRequirementsLaunch'
 import type { PrefetchRequest } from '../../agentRequirementsLaunch'
 import { getLogDir } from '../../logRotation'
-import en from '@comfyorg/shell-ui/locales/en.json'
+import en from '../../../../../locales/en.json'
 
 const switchAgent = (enabled: boolean): void => {
   settingsModule.set('agentEnabled', enabled)

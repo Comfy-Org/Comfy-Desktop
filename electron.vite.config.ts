@@ -1,11 +1,7 @@
 import { createRequire } from 'module'
-import { dirname, resolve } from 'path'
-import { readFileSync } from 'node:fs'
-import { normalizePath } from 'vite'
-import type { Plugin } from 'vite'
+import { resolve } from 'path'
 import { defineConfig } from 'electron-vite'
 import vue from '@vitejs/plugin-vue'
-import { desktopFont } from './scripts/desktop-font.mjs'
 import tailwindcss from '@tailwindcss/vite'
 
 const require = createRequire(import.meta.url)
@@ -13,54 +9,7 @@ const { resolveDatadogReleaseVersion } = require('./scripts/datadog-release-vers
   resolveDatadogReleaseVersion: (env?: NodeJS.ProcessEnv) => string
 }
 
-const rendererRoot = dirname(require.resolve('@comfyorg/shell-ui/renderer/panel.html'))
-const localesRoot = dirname(require.resolve('@comfyorg/shell-ui/locales/en.json'))
-const desktopRendererRoot = resolve(__dirname, 'src/renderer')
-const sharedEntries = new Map(
-  ['panel.html', 'comfySystemModal.html'].map((name) => [
-    normalizePath(resolve(desktopRendererRoot, name)),
-    resolve(rendererRoot, name)
-  ])
-)
 const HOST_CONTRACT = '@comfyorg/desktop-host-contract'
-
-function sharedRendererHtml(): Plugin {
-  const readEntry = (file: string) =>
-    readFileSync(file, 'utf8').replace('src="/src/', 'src="/@shell-src/')
-
-  return {
-    name: 'shared-renderer-html',
-    enforce: 'pre',
-    resolveId(id) {
-      if (sharedEntries.has(normalizePath(id))) return id
-    },
-    load(id) {
-      const source = sharedEntries.get(normalizePath(id))
-      if (source) {
-        this.addWatchFile(source)
-        return readEntry(source)
-      }
-    },
-    configureServer(server) {
-      server.middlewares.use(async (request, response, next) => {
-        const url = request.url
-        if (!url) return next()
-        const pathname = new URL(url, 'http://localhost').pathname
-        const source = sharedEntries.get(
-          normalizePath(resolve(desktopRendererRoot, '.' + pathname))
-        )
-        if (!source) return next()
-        try {
-          const html = await server.transformIndexHtml(url, readEntry(source))
-          response.setHeader('Content-Type', 'text/html; charset=utf-8')
-          response.end(html)
-        } catch (error) {
-          next(error)
-        }
-      })
-    }
-  }
-}
 
 process.env.VITE_DATADOG_RUM_VERSION = resolveDatadogReleaseVersion(process.env)
 
@@ -94,29 +43,24 @@ export default defineConfig({
     }
   },
   renderer: {
-    root: desktopRendererRoot,
-    publicDir: resolve(rendererRoot, 'public'),
-    server: { fs: { allow: [rendererRoot, resolve(rendererRoot, '..'), __dirname] } },
-    optimizeDeps: { exclude: ['@comfyorg/shell-ui'] },
     build: {
       sourcemap: 'hidden',
       rollupOptions: {
         input: {
-          panel: resolve(desktopRendererRoot, 'panel.html'),
-          comfyTitleBar: resolve(desktopRendererRoot, 'comfyTitleBar.html'),
-          comfyTitlePopup: resolve(desktopRendererRoot, 'comfyTitlePopup.html'),
-          comfyTitleTooltip: resolve(desktopRendererRoot, 'comfyTitleTooltip.html'),
-          comfySystemModal: resolve(desktopRendererRoot, 'comfySystemModal.html')
+          panel: resolve(__dirname, 'src/renderer/panel.html'),
+          comfyTitleBar: resolve(__dirname, 'src/renderer/comfyTitleBar.html'),
+          comfyTitlePopup: resolve(__dirname, 'src/renderer/comfyTitlePopup.html'),
+          comfyTitleTooltip: resolve(__dirname, 'src/renderer/comfyTitleTooltip.html'),
+          comfySystemModal: resolve(__dirname, 'src/renderer/comfySystemModal.html')
         }
       }
     },
     resolve: {
       alias: {
-        '@renderer': resolve(rendererRoot, 'src'),
-        '/@shell-src': resolve(rendererRoot, 'src'),
-        '@locales': localesRoot
+        '@renderer': resolve('src/renderer/src'),
+        '@locales': resolve('locales')
       }
     },
-    plugins: [sharedRendererHtml(), vue(), tailwindcss(), desktopFont()]
+    plugins: [vue(), tailwindcss()]
   }
 })

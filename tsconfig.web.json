@@ -16,19 +16,18 @@
     "noUncheckedIndexedAccess": true,
     "jsx": "preserve",
     "paths": {
-      "@renderer/*": ["./node_modules/@comfyorg/shell-ui/renderer/src/*"],
-      "@locales/*": ["./node_modules/@comfyorg/shell-ui/locales/*"]
+      "@renderer/*": ["./src/renderer/src/*"],
+      "@locales/*": ["./locales/*"]
     }
   },
   "include": [
+    "src/renderer/src/env.d.ts",
     "src/renderer/src/**/*",
-    "node_modules/@comfyorg/shell-ui/renderer/src/env.d.ts",
-    "node_modules/@comfyorg/shell-ui/renderer/src/**/*",
-    "node_modules/@comfyorg/shell-ui/renderer/src/**/*.vue",
+    "src/renderer/src/**/*.vue",
     "src/preload/*.d.ts",
     "packages/host-contract/src/types/**/*",
     "packages/host-contract/src/shared/**/*",
-    "node_modules/@comfyorg/shell-ui/locales/*.json"
+    "locales/*.json"
   ],
-  "exclude": ["src/**/*.test.ts", "packages/**/*.test.ts", "node_modules/**/*.test.ts"]
+  "exclude": ["src/**/*.test.ts", "packages/**/*.test.ts"]
 }

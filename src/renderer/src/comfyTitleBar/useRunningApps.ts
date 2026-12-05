@@ -2,7 +2,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import type { Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import type { TitleBarApps } from '@renderer/types/ipc'
+import type { TitleBarApps } from '../types/ipc'
 
 interface MenuAnchor {
   x: number

@@ -353,6 +353,9 @@ export interface CatalogWorkflowNeeds {
 
 export type CatalogWorkflowTarget = { where: 'cloud' } | { where: 'local'; build: string }
 
+export type CatalogWorkflowLaunch =
+  ComfyDesktopOpenInComfy | { opened: false; error: ''; dismissed: true }
+
 export type AssetKind = 'image' | 'video' | 'audio' | '3d'
 
 export type CloudAssetLookup =
@@ -1478,7 +1481,7 @@ export interface ElectronApi {
     target: CatalogWorkflowTarget,
     workspaceId: string,
     options?: { downloadMissing?: boolean }
-  ): Promise<ComfyDesktopOpenInComfy>
+  ): Promise<CatalogWorkflowLaunch>
   listApps(): Promise<AppCard[]>
   listHiddenApps(): Promise<HiddenAppsList>
   openHiddenAppDraft(appId: string): Promise<DraftAppRequest | null>

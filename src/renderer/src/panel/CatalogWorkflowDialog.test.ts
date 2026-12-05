@@ -1,0 +1,1381 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { defineComponent, h, type PropType } from 'vue'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { userEvent } from 'vitest/browser'
+import type {
+  ActionResult,
+  ElectronApi,
+  ShowProgressOpts
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
+import { useAuthStore } from '../stores/authStore'
+import { useProgressStore } from '../stores/progressStore'
+import { useSessionStore } from '../stores/sessionStore'
+import type { CatalogWorkflow, CatalogWorkflowNeeds, Installation } from '../types/ipc'
+import '../assets/main.css'
+import { useDialogs } from '../composables/useDialogs'
+import { useModal } from '../composables/useModal'
+import CatalogWorkflowDialog from './CatalogWorkflowDialog.vue'
+import { provideBuildMenuHost } from './home/useBuildMenu'
+
+const launchCatalogWorkflow = vi.fn<ElectronApi['launchCatalogWorkflow']>()
+const openCatalogWorkflow = vi.fn<ElectronApi['openCatalogWorkflow']>()
+const catalogLocalBuildVersions = vi.fn<ElectronApi['catalogLocalBuildVersions']>()
+const catalogWorkflowNeeds = vi.fn<ElectronApi['catalogWorkflowNeeds']>()
+const signIn = vi.fn()
+const openExternal = vi.fn<ElectronApi['openExternal']>()
+const getDetailSections = vi.fn<ElectronApi['getDetailSections']>()
+const showProgress = vi.fn<(opts: ShowProgressOpts) => void>()
+
+const WORKFLOW: CatalogWorkflow = {
+  id: 'ltx',
+  title: 'LTX-2.3: Image to Video',
+  description: 'Upload an image to generate a video.',
+  thumbnailUrl: null,
+  canOpenLocal: true,
+  canOpenCloud: true,
+  minComfyUIVersion: '0.16.0',
+  hubUrl: 'https://comfy.org/hub/workflows/ltx',
+  longDescription: null,
+  author: 'ComfyUI',
+  generationType: 'animate-images',
+  useCases: ['generate-video'],
+  models: ['LTX'],
+  uses: 17826,
+  license: 'open-source',
+  publishedAt: null,
+  media: [],
+  tutorialUrl: null
+}
+
+function localBuild(id: string, name: string, lastLaunchedAt: number): Installation {
+  return {
+    id,
+    name,
+    sourceId: 'standalone',
+    sourceLabel: 'Local',
+    sourceCategory: 'local',
+    status: 'installed',
+    lastLaunchedAt
+  }
+}
+
+const LAB = localBuild('lab', 'Video Lab', 3)
+const SANDBOX = localBuild('sandbox', 'Flux Sandbox', 2)
+const OLD = localBuild('old', 'Old', 1)
+const TEAM = localBuild('team', 'Team Studio', 4)
+const CLOUD: Installation = {
+  id: 'shared-cloud',
+  name: 'Comfy Cloud',
+  sourceId: 'cloud',
+  sourceLabel: 'Comfy Cloud',
+  sourceCategory: 'cloud',
+  status: 'installed'
+}
+
+const NEEDS: CatalogWorkflowNeeds = {
+  graph: {
+    nodes: [
+      { id: 1, type: 'UNETLoader', pos: [0, 0], size: [200, 60], outputs: [] },
+      { id: 2, type: 'SaveVideo', pos: [300, 0], size: [200, 60], inputs: [] }
+    ],
+    links: []
+  },
+  models: [
+    { filename: 'ltx_fp8.safetensors', directory: 'diffusion_models', sizeBytes: 33_700_000_000 },
+    { filename: 'ltx_vae.safetensors', directory: 'vae', sizeBytes: 300_000_000 }
+  ],
+  inputs: [],
+  inputs3d: 0,
+  missingByBuild: {
+    lab: [],
+    sandbox: ['diffusion_models/ltx_fp8.safetensors', 'vae/ltx_vae.safetensors'],
+    old: []
+  },
+  missingInputsByBuild: { lab: [], sandbox: [], old: [] }
+}
+
+const MATERIAL_NEEDS: CatalogWorkflowNeeds = {
+  ...NEEDS,
+  inputs: [
+    { filename: 'leather_sofa.png', mediaType: 'image', sizeBytes: 800_000 },
+    { filename: 'texture_fur.png', mediaType: 'image', sizeBytes: 1_200_000 }
+  ],
+  missingInputsByBuild: { lab: ['leather_sofa.png', 'texture_fur.png'], sandbox: [], old: [] }
+}
+
+function bridge(known: Record<string, unknown>): Record<string, unknown> {
+  return new Proxy(known, {
+    get: (target, key: string) =>
+      key in target
+        ? target[key]
+        : key.startsWith('on')
+          ? () => () => {}
+          : () => Promise.resolve(undefined)
+  })
+}
+
+async function mountDialog(installations: Installation[], workflow = WORKFLOW) {
+  const dialog = mount(CatalogWorkflowDialog, {
+    props: { workflow, installations, workspaceId: 'selected-workspace' },
+    attachTo: document.body,
+    global: { stubs: { DesktopDialogSurface: { template: '<section><slot /></section>' } } }
+  })
+  await flushPromises()
+  return dialog
+}
+
+const UPDATE_SECTIONS = [
+  {
+    title: 'Update',
+    actions: [
+      { id: 'update-comfyui', label: 'Update ComfyUI', showProgress: true, cancellable: true }
+    ]
+  }
+]
+
+function withUpdate(build: Installation, version: string): Installation {
+  return { ...build, statusTag: { style: 'update', label: `Update to ${version}`, version } }
+}
+
+async function mountInPanel(installations: Installation[]) {
+  const Panel = defineComponent({
+    props: {
+      installations: { type: Array as PropType<Installation[]>, required: true },
+      workspaceId: { type: String, required: true }
+    },
+    setup(props) {
+      provideBuildMenuHost({ launch: () => {}, openDetails: () => {}, showProgress })
+      return () =>
+        h(CatalogWorkflowDialog, {
+          workflow: WORKFLOW,
+          installations: props.installations,
+          workspaceId: props.workspaceId
+        })
+    }
+  })
+  const panel = mount(Panel, {
+    props: { installations, workspaceId: 'selected-workspace' },
+    attachTo: document.body,
+    global: { stubs: { DesktopDialogSurface: { template: '<section><slot /></section>' } } }
+  })
+  await flushPromises()
+  return panel
+}
+
+async function openPicker(dialog: { get: (selector: string) => { element: Element } }) {
+  dialog
+    .get('[data-testid="catalog-workflow-target"]')
+    .element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  await flushPromises()
+}
+
+function onPage(testId: string): HTMLElement {
+  const found = document.body.querySelector<HTMLElement>(`[data-testid="${testId}"]`)
+  if (!found) throw new Error(`${testId} is not on the page`)
+  return found
+}
+
+async function pickTarget(dialog: Awaited<ReturnType<typeof mountDialog>>, key: string) {
+  dialog
+    .get('[data-testid="catalog-workflow-target"]')
+    .element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  await flushPromises()
+  onPage(`catalog-workflow-target-${key}`).click()
+  await flushPromises()
+}
+
+beforeEach(() => {
+  launchCatalogWorkflow.mockReset().mockResolvedValue({ opened: true })
+  openCatalogWorkflow.mockReset().mockResolvedValue(true)
+  catalogLocalBuildVersions
+    .mockReset()
+    .mockResolvedValue({ lab: '0.16.0', sandbox: '0.17.0', old: '0.15.0' })
+  catalogWorkflowNeeds.mockReset().mockResolvedValue(NEEDS)
+  signIn.mockReset().mockResolvedValue({ signedIn: true })
+  openExternal.mockReset().mockResolvedValue()
+  getDetailSections.mockReset().mockResolvedValue(UPDATE_SECTIONS)
+  showProgress.mockReset()
+  vi.stubGlobal(
+    'api',
+    bridge({
+      launchCatalogWorkflow,
+      openCatalogWorkflow,
+      catalogLocalBuildVersions,
+      catalogWorkflowNeeds,
+      openExternal,
+      getDetailSections,
+      getRunningInstances: async () => [],
+      comfybuilder: bridge({ signIn, getAuthStatus: async () => ({ signedIn: true }) })
+    })
+  )
+  setActivePinia(createPinia())
+  useAuthStore().status = { signedIn: true }
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  document.body.innerHTML = ''
+})
+
+describe('opening a catalog workflow', () => {
+  it('offers the build that already has every model and opens the workflow there', async () => {
+    useSessionStore().runningInstances.set(LAB.id, {
+      installationId: LAB.id,
+      installationName: LAB.name,
+      mode: 'window'
+    })
+    const dialog = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
+
+    expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Video Lab')
+    expect(dialog.get('[data-testid="catalog-workflow-target-status"]').text()).toBe(
+      'Running · every file here'
+    )
+    expect(dialog.get('[data-testid="workflow-needs"] h3').text()).toBe('Models')
+    expect(dialog.get('[data-testid="workflow-needs-count"]').text()).toBe('2')
+    expect(dialog.get('[data-testid="workflow-needs-state"]').text()).toBe('Downloaded · 34.0 GB')
+    expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).not.toContain('Video Lab')
+    expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain('Open')
+
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+
+    expect(launchCatalogWorkflow).toHaveBeenCalledWith(
+      'ltx',
+      { where: 'local', build: 'lab' },
+      'selected-workspace',
+      { downloadMissing: false }
+    )
+    expect(dialog.emitted('close')).toEqual([[]])
+  })
+
+  it('asks before Enter starts a big download, and launches only once confirmed', async () => {
+    const dialogs = useDialogs()
+    const dialog = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+    const pressEnter = () =>
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+
+    pressEnter()
+    await flushPromises()
+    expect(launchCatalogWorkflow).not.toHaveBeenCalled()
+    expect(dialogs.state.kind).toBe('confirm')
+    expect(dialogs.state.confirm.title).toBe('Download 34.0 GB?')
+    pressEnter()
+    dialogs.cancel()
+    await flushPromises()
+    expect(launchCatalogWorkflow).not.toHaveBeenCalled()
+
+    pressEnter()
+    await flushPromises()
+    dialogs.confirmPrimary()
+    await flushPromises()
+    expect(launchCatalogWorkflow).toHaveBeenCalledTimes(1)
+    dialog.unmount()
+  })
+
+  it('starts a big download straight away when the button is clicked', async () => {
+    const dialogs = useDialogs()
+    const dialog = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+
+    expect(dialogs.state.kind).toBe('none')
+    expect(launchCatalogWorkflow).toHaveBeenCalledTimes(1)
+    dialog.unmount()
+  })
+
+  it('asks for the missing models and closes as soon as the workflow opens', async () => {
+    let finish: (value: { opened: boolean }) => void = () => {}
+    launchCatalogWorkflow.mockImplementation(() => new Promise((resolve) => (finish = resolve)))
+    const dialog = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
+
+    await pickTarget(dialog, 'local:sandbox')
+
+    expect(dialog.get('[data-testid="catalog-workflow-target-status"]').text()).toBe(
+      'Stopped · 2 files missing'
+    )
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+
+    expect(launchCatalogWorkflow).toHaveBeenCalledWith(
+      'ltx',
+      { where: 'local', build: 'sandbox' },
+      'selected-workspace',
+      { downloadMissing: true }
+    )
+    expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain('Opening')
+
+    finish({ opened: true })
+    await flushPromises()
+    expect(dialog.emitted('close')).toEqual([[]])
+  })
+
+  it('counts the input files a build lacks as missing, and shows Opening while they download', async () => {
+    let finish: (result: { opened: true }) => void = () => {}
+    launchCatalogWorkflow.mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    catalogWorkflowNeeds.mockResolvedValue(MATERIAL_NEEDS)
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Video Lab')
+    expect(dialog.get('[data-testid="catalog-workflow-target-status"]').text()).toBe(
+      'Stopped · 2 files missing'
+    )
+    expect(dialog.get('[data-testid="workflow-needs"] h3').text()).toBe('Models')
+    expect(dialog.get('[data-testid="workflow-needs-count"]').text()).toBe('2')
+    expect(
+      dialog.get('[data-testid="workflow-needs-state"]').text(),
+      'the Models header counts only models, which this build has'
+    ).toBe('Downloaded · 34.0 GB')
+    expect(dialog.find('[data-testid="catalog-workflow-note"]').exists()).toBe(false)
+    expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain(
+      'Download and open'
+    )
+
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+
+    expect(launchCatalogWorkflow).toHaveBeenCalledWith(
+      'ltx',
+      { where: 'local', build: 'lab' },
+      'selected-workspace',
+      { downloadMissing: true }
+    )
+    const action = dialog.get('[data-testid="catalog-workflow-action"]')
+    expect(action.text()).toContain('Opening')
+    expect(action.attributes('disabled')).toBeDefined()
+
+    finish({ opened: true })
+    await flushPromises()
+    expect(dialog.emitted('close')).toEqual([[]])
+  })
+
+  it('opens a build that lacks files without downloading them, from the button above Download and open', async () => {
+    let finish: (value: { opened: boolean }) => void = () => {}
+    launchCatalogWorkflow.mockImplementation(() => new Promise((resolve) => (finish = resolve)))
+    const dialog = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+
+    const skip = dialog.get('[data-testid="catalog-workflow-open-without-files"]')
+    expect(skip.text()).toBe('Open without downloading')
+    await skip.trigger('click')
+    await flushPromises()
+
+    expect(launchCatalogWorkflow).toHaveBeenCalledWith(
+      'ltx',
+      { where: 'local', build: 'sandbox' },
+      'selected-workspace',
+      { downloadMissing: false }
+    )
+    expect(skip.text()).toBe('Opening…')
+    const action = dialog.get('[data-testid="catalog-workflow-action"]')
+    expect(action.text()).toContain('Download and open')
+    expect(action.attributes('disabled')).toBeDefined()
+
+    finish({ opened: true })
+    await flushPromises()
+    expect(dialog.emitted('close')).toEqual([[]])
+  })
+
+  it('says on hover that a workflow opened without its files cannot run, and how much the other button downloads and where', async () => {
+    const dialog = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+    const tooltip = () => document.querySelector('.tooltip-bubble')?.textContent ?? ''
+
+    await userEvent.hover(dialog.get('[data-testid="catalog-workflow-open-without-files"]').element)
+    await expect
+      .poll(tooltip)
+      .toContain("It won't run without its files. To run it, use Download and open.")
+
+    await userEvent.hover(dialog.get('[data-testid="catalog-workflow-action"]').element)
+    await expect.poll(tooltip).toContain('Opens in Flux Sandbox and downloads 34.0\u00a0GB.')
+    dialog.unmount()
+  })
+
+  it('offers opening without downloading only when the chosen build lacks files', async () => {
+    const dialog = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
+    const skip = '[data-testid="catalog-workflow-open-without-files"]'
+
+    expect(dialog.find(skip).exists()).toBe(false)
+    await pickTarget(dialog, 'local:sandbox')
+    expect(dialog.find(skip).exists()).toBe(true)
+    await pickTarget(dialog, 'cloud')
+    expect(dialog.find(skip).exists()).toBe(false)
+  })
+
+  it('stays open with the reason when the models cannot start downloading', async () => {
+    launchCatalogWorkflow.mockResolvedValue({
+      opened: false,
+      error: "There is not enough disk space for this workflow's models."
+    })
+    const dialog = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+
+    expect(dialog.get('[data-testid="catalog-workflow-error"]').text()).toBe(
+      "There is not enough disk space for this workflow's models."
+    )
+    expect(catalogWorkflowNeeds, 'the models are checked again').toHaveBeenCalledTimes(2)
+    expect(dialog.emitted('close')).toBeUndefined()
+  })
+
+  it('shows the Comfy logo for workflows by ComfyUI, and an initial for other authors', async () => {
+    const byComfy = await mountDialog([LAB, CLOUD], { ...WORKFLOW, author: 'ComfyUI' })
+    const comfyAvatar = byComfy.get('[data-testid="catalog-workflow-author-avatar"]')
+    expect(comfyAvatar.find('svg').exists()).toBe(true)
+    expect(comfyAvatar.text()).toBe('')
+    byComfy.unmount()
+
+    const byRob = await mountDialog([LAB, CLOUD], { ...WORKFLOW, author: 'Rob' })
+    const robAvatar = byRob.get('[data-testid="catalog-workflow-author-avatar"]')
+    expect(robAvatar.find('svg').exists()).toBe(false)
+    expect(robAvatar.text()).toBe('R')
+    byRob.unmount()
+  })
+
+  it('names the close button in the reader’s language', async () => {
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    expect(dialog.get('[data-testid="catalog-workflow-close"]').attributes('aria-label')).toBe(
+      'Close'
+    )
+  })
+
+  it('judges a local build by the ComfyUI version Desktop launches, not the tag it recorded', async () => {
+    const taggedOlder: Installation = {
+      ...LAB,
+      version: '0.15.0',
+      comfyVersion: { baseTag: 'v0.15.0', baseTagVerified: true }
+    }
+    const dialog = await mountDialog([taggedOlder, OLD])
+
+    dialog
+      .get('[data-testid="catalog-workflow-target"]')
+      .element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flushPromises()
+
+    expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Video Lab')
+    expect(onPage('catalog-workflow-target-local:old').getAttribute('data-disabled')).toBe('')
+    expect(onPage('catalog-workflow-target-local:old').textContent).toContain(
+      'Needs ComfyUI 0.16.0 or newer'
+    )
+  })
+
+  it('offers Update on a build too old for the workflow when its update is new enough', async () => {
+    const dialog = await mountInPanel([withUpdate(OLD, 'v0.16.2'), LAB])
+    await openPicker(dialog)
+
+    const old = onPage('catalog-workflow-target-local:old')
+    expect(old.hasAttribute('data-disabled')).toBe(false)
+    expect(old.textContent).toContain('Needs ComfyUI 0.16.0 or newer')
+    expect(onPage('catalog-workflow-update-old').textContent?.trim()).toBe('Update')
+    expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Video Lab')
+  })
+
+  it('offers no Update when the build’s update is still too old for the workflow', async () => {
+    const dialog = await mountInPanel([withUpdate(OLD, 'v0.15.9'), LAB])
+    await openPicker(dialog)
+
+    expect(onPage('catalog-workflow-target-local:old').getAttribute('data-disabled')).toBe('')
+    expect(document.body.querySelector('[data-testid="catalog-workflow-update-old"]')).toBeNull()
+  })
+
+  it('updates the build from the picker, shows its progress, then picks it to open the workflow', async () => {
+    let finishUpdate: (result: ActionResult) => void = () => {}
+    showProgress.mockImplementation((opts) =>
+      useProgressStore().startOperation({
+        ...opts,
+        apiCall: () => new Promise<ActionResult>((resolve) => (finishUpdate = resolve))
+      })
+    )
+    const dialog = await mountInPanel([withUpdate(OLD, 'v0.16.2')])
+    await openPicker(dialog)
+
+    onPage('catalog-workflow-target-local:old').click()
+    await flushPromises()
+
+    expect(getDetailSections).toHaveBeenCalledWith('old')
+    expect(showProgress).toHaveBeenCalledWith(
+      expect.objectContaining({ installationId: 'old', opKind: 'update' })
+    )
+    expect(launchCatalogWorkflow).not.toHaveBeenCalled()
+    expect(dialog.get('[data-testid="catalog-workflow-target-status"]').text()).toContain(
+      'Updating'
+    )
+    expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain(
+      'View on Comfy Hub'
+    )
+
+    catalogLocalBuildVersions.mockResolvedValue({ old: '0.16.2' })
+    finishUpdate({ ok: true })
+    await flushPromises()
+
+    expect(dialog.get('[data-testid="catalog-workflow-target-status"]').text()).toBe(
+      'Stopped · every file here'
+    )
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+    expect(launchCatalogWorkflow).toHaveBeenCalledWith(
+      'ltx',
+      { where: 'local', build: 'old' },
+      'selected-workspace',
+      { downloadMissing: false }
+    )
+  })
+
+  function updateThatWaits(): { finish: (result: ActionResult) => void } {
+    const update = { finish: (_result: ActionResult) => {} }
+    showProgress.mockImplementation((opts) =>
+      useProgressStore().startOperation({
+        ...opts,
+        apiCall: () => new Promise<ActionResult>((resolve) => (update.finish = resolve))
+      })
+    )
+    return update
+  }
+
+  function preflightThatWaits(): () => void {
+    let answer = () => {}
+    getDetailSections.mockReturnValueOnce(
+      new Promise((resolve) => (answer = () => resolve(UPDATE_SECTIONS)))
+    )
+    return () => answer()
+  }
+
+  async function startUpdate(installations: Installation[]) {
+    const dialog = await mountInPanel(installations)
+    await openPicker(dialog)
+    onPage('catalog-workflow-target-local:old').click()
+    await flushPromises()
+    return dialog
+  }
+
+  it('shows the running update on the Open in box, keeping the picked target', async () => {
+    updateThatWaits()
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2'), LAB])
+    useProgressStore().operations.get('old')!.flatPercent = 42
+    await flushPromises()
+
+    const target = dialog.get('[data-testid="catalog-workflow-target"]')
+    const progress = target.get('[data-testid="catalog-workflow-target-progress"]')
+    expect(progress.text()).toContain('Old')
+    expect(progress.get('[data-testid="catalog-workflow-target-progress-amount"]').text()).toBe(
+      '· 42%'
+    )
+    expect(target.text()).toContain('Video Lab')
+    expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain('Open')
+    const announcement = dialog.get('[data-testid="catalog-workflow-update-announcement"]')
+    expect(announcement.attributes('role')).toBe('status')
+    expect(announcement.text()).toBe('Updating Old')
+  })
+
+  it('keeps the progress and Stop in view when build names are long', async () => {
+    updateThatWaits()
+    const longName = (name: string) => `${name} with a very long name that cannot fit on one line`
+    const dialog = await startUpdate([
+      withUpdate({ ...OLD, name: longName('Old') }, 'v0.16.2'),
+      { ...LAB, name: longName('Video Lab') }
+    ])
+    useProgressStore().operations.get('old')!.flatPercent = 42
+    await flushPromises()
+
+    const fitsInside = (inner: Element, outer: Element) => {
+      const a = inner.getBoundingClientRect()
+      const b = outer.getBoundingClientRect()
+      return a.width > 0 && a.left >= b.left && a.right <= b.right
+    }
+    const target = dialog.get('[data-testid="catalog-workflow-target"]').element
+    const progress = dialog.get('[data-testid="catalog-workflow-target-progress"]').element
+    const amount = dialog.get('[data-testid="catalog-workflow-target-progress-amount"]').element
+    expect(amount.textContent?.trim()).toBe('· 42%')
+    expect(fitsInside(amount, progress)).toBe(true)
+    expect(fitsInside(progress, target)).toBe(true)
+    const pickedName = dialog.get('[data-testid="catalog-workflow-target"] .truncate').element
+    expect(pickedName.getBoundingClientRect().width).toBeGreaterThan(0)
+    expect(pickedName.scrollWidth).toBeGreaterThan(pickedName.clientWidth)
+    expect(target.scrollWidth).toBeLessThanOrEqual(target.clientWidth)
+
+    await openPicker(dialog)
+    const row = onPage('catalog-workflow-target-local:old')
+    expect(fitsInside(onPage('catalog-workflow-stop-old'), row)).toBe(true)
+    expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
+  })
+
+  it('stops the update from the updating build in the picker, after asking', async () => {
+    updateThatWaits()
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2'), LAB])
+
+    await openPicker(dialog)
+    expect(onPage('catalog-workflow-stop-old').textContent?.trim()).toBe('Stop')
+    onPage('catalog-workflow-target-local:old').click()
+    await flushPromises()
+
+    expect(useModal().state.title).toBe('Stop updating?')
+  })
+
+  it('says so when the update fails, and offers Update again', async () => {
+    const update = updateThatWaits()
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2')])
+
+    update.finish({ ok: false, message: 'No network' })
+    await flushPromises()
+
+    expect(dialog.get('[data-testid="catalog-workflow-error"]').text()).toBe(
+      "Couldn't update Old. Try again."
+    )
+    expect(dialog.find('[data-testid="catalog-workflow-target-progress"]').exists()).toBe(false)
+    await openPicker(dialog)
+    expect(onPage('catalog-workflow-update-old').textContent?.trim()).toBe('Update')
+  })
+
+  it('says so when the update finishes but the build is still too old', async () => {
+    const update = updateThatWaits()
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2')])
+
+    catalogLocalBuildVersions.mockResolvedValue({ old: '0.15.5' })
+    update.finish({ ok: true })
+    await flushPromises()
+
+    expect(dialog.get('[data-testid="catalog-workflow-error"]').text()).toBe(
+      'Old updated, but this workflow needs ComfyUI 0.16.0 or newer.'
+    )
+  })
+
+  it('says nothing when the update is stopped', async () => {
+    const update = updateThatWaits()
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2')])
+
+    update.finish({ ok: false, cancelled: true })
+    await flushPromises()
+
+    expect(dialog.find('[data-testid="catalog-workflow-error"]').exists()).toBe(false)
+  })
+
+  it('keeps a target picked during the update instead of switching to the updated build', async () => {
+    const update = updateThatWaits()
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2'), LAB, CLOUD])
+
+    await pickTarget(dialog, 'cloud')
+    catalogLocalBuildVersions.mockResolvedValue({ lab: '0.16.0', old: '0.16.2' })
+    update.finish({ ok: true })
+    await flushPromises()
+
+    expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Comfy Cloud')
+  })
+
+  it('says the version could not be checked, not that the build is still too old, when that check fails after the update', async () => {
+    const update = updateThatWaits()
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2')])
+
+    catalogLocalBuildVersions.mockRejectedValue(new Error('read failed'))
+    update.finish({ ok: true })
+    await flushPromises()
+
+    expect(dialog.get('[data-testid="catalog-workflow-error"]').text()).toBe(
+      "Old updated, but Desktop couldn't check its version. Close this page and come back to check again."
+    )
+  })
+
+  it('says the version could not be checked when the updated build reports no version', async () => {
+    const update = updateThatWaits()
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2')])
+
+    catalogLocalBuildVersions.mockResolvedValue({ old: null })
+    update.finish({ ok: true })
+    await flushPromises()
+
+    expect(dialog.get('[data-testid="catalog-workflow-error"]').text()).toBe(
+      "Old updated, but Desktop couldn't check its version. Close this page and come back to check again."
+    )
+  })
+
+  it('says so when the update cannot start', async () => {
+    showProgress.mockImplementation(() => {
+      throw new Error('progress view failed')
+    })
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2')])
+
+    expect(dialog.get('[data-testid="catalog-workflow-error"]').text()).toBe(
+      "Couldn't update Old. Try again."
+    )
+  })
+
+  it('keeps a target picked again during the update, even when it is the one picked before', async () => {
+    const update = updateThatWaits()
+    const dialog = await mountInPanel([withUpdate(OLD, 'v0.16.2'), LAB, CLOUD])
+    await pickTarget(dialog, 'local:lab')
+    await openPicker(dialog)
+    onPage('catalog-workflow-target-local:old').click()
+    await flushPromises()
+
+    await pickTarget(dialog, 'cloud')
+    await pickTarget(dialog, 'local:lab')
+    catalogLocalBuildVersions.mockResolvedValue({ lab: '0.16.0', old: '0.16.2' })
+    update.finish({ ok: true })
+    await flushPromises()
+
+    expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Video Lab')
+  })
+
+  it('says nothing in a workspace another window switches to while an update still runs', async () => {
+    updateThatWaits()
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2'), LAB])
+    catalogLocalBuildVersions.mockResolvedValue({ team: '0.17.0' })
+
+    await dialog.setProps({ workspaceId: 'team-workspace', installations: [TEAM, CLOUD] })
+    await flushPromises()
+
+    expect(dialog.find('[data-testid="catalog-workflow-error"]').exists()).toBe(false)
+    expect(dialog.find('[data-testid="catalog-workflow-target-progress"]').exists()).toBe(false)
+  })
+
+  it('keeps a target picked while the update gets ready instead of switching to the updated build', async () => {
+    const update = updateThatWaits()
+    const preflight = preflightThatWaits()
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2'), LAB, CLOUD])
+
+    await pickTarget(dialog, 'cloud')
+    preflight()
+    await flushPromises()
+    catalogLocalBuildVersions.mockResolvedValue({ lab: '0.16.0', old: '0.16.2' })
+    update.finish({ ok: true })
+    await flushPromises()
+
+    expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Comfy Cloud')
+  })
+
+  it('says nothing in a workspace another window switches to while the update gets ready and then cannot start', async () => {
+    showProgress.mockImplementation(() => {
+      throw new Error('progress view failed')
+    })
+    const preflight = preflightThatWaits()
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2'), LAB])
+
+    await dialog.setProps({ workspaceId: 'team-workspace' })
+    await flushPromises()
+    preflight()
+    await flushPromises()
+
+    expect(dialog.find('[data-testid="catalog-workflow-error"]').exists()).toBe(false)
+  })
+
+  it('leaves off the Open in box an update that starts after another window switches the workspace', async () => {
+    updateThatWaits()
+    const preflight = preflightThatWaits()
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2'), LAB])
+
+    await dialog.setProps({ workspaceId: 'team-workspace' })
+    await flushPromises()
+    preflight()
+    await flushPromises()
+
+    expect(useProgressStore().operations.has('old')).toBe(true)
+    expect(dialog.find('[data-testid="catalog-workflow-target-progress"]').exists()).toBe(false)
+  })
+
+  it('keeps the progress and Stop of a second update while the first one settles, then judges it when it finishes', async () => {
+    const finishes = new Map<string, (result: ActionResult) => void>()
+    showProgress.mockImplementation((opts) =>
+      useProgressStore().startOperation({
+        ...opts,
+        apiCall: () =>
+          new Promise<ActionResult>((resolve) => finishes.set(opts.installationId, resolve))
+      })
+    )
+    const OLDER = localBuild('older', 'Older', 0)
+    catalogLocalBuildVersions.mockResolvedValue({ old: '0.15.0', older: '0.15.0' })
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2'), withUpdate(OLDER, 'v0.16.2')])
+    await openPicker(dialog)
+    onPage('catalog-workflow-target-local:older').click()
+    await flushPromises()
+
+    catalogLocalBuildVersions.mockResolvedValue({ old: '0.16.2' })
+    finishes.get('old')!({ ok: true })
+    await flushPromises()
+
+    expect(dialog.find('[data-testid="catalog-workflow-error"]').exists()).toBe(false)
+    await openPicker(dialog)
+    expect(onPage('catalog-workflow-stop-older').textContent).toBe('Stop')
+
+    catalogLocalBuildVersions.mockResolvedValue({ old: '0.16.2', older: '0.15.5' })
+    finishes.get('older')!({ ok: true })
+    await flushPromises()
+
+    expect(dialog.get('[data-testid="catalog-workflow-error"]').text()).toBe(
+      'Older updated, but this workflow needs ComfyUI 0.16.0 or newer.'
+    )
+  })
+
+  it('waits for the update itself to finish when its build drops out of the list for a moment', async () => {
+    const update = updateThatWaits()
+    const updating = withUpdate(OLD, 'v0.16.2')
+    const dialog = await startUpdate([updating, LAB])
+
+    await dialog.setProps({ installations: [LAB] })
+    await flushPromises()
+    expect(dialog.find('[data-testid="catalog-workflow-error"]').exists()).toBe(false)
+
+    await dialog.setProps({ installations: [updating, LAB] })
+    catalogLocalBuildVersions.mockResolvedValue({ lab: '0.16.0', old: '0.16.2' })
+    update.finish({ ok: true })
+    await flushPromises()
+
+    expect(dialog.find('[data-testid="catalog-workflow-error"]').exists()).toBe(false)
+    expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Old')
+  })
+
+  it('checks the files of the updated build again when the first check left it out', async () => {
+    const update = updateThatWaits()
+    const needsWithoutOld = {
+      ...NEEDS,
+      missingByBuild: { lab: [] },
+      missingInputsByBuild: { lab: [] }
+    }
+    catalogWorkflowNeeds.mockResolvedValueOnce(needsWithoutOld)
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2')])
+
+    catalogLocalBuildVersions.mockResolvedValue({ old: '0.16.2' })
+    update.finish({ ok: true })
+    await flushPromises()
+
+    expect(catalogWorkflowNeeds).toHaveBeenCalledTimes(2)
+    expect(dialog.get('[data-testid="catalog-workflow-target-status"]').text()).toBe(
+      'Stopped · every file here'
+    )
+  })
+
+  it('says nothing when the update is stopped while its script runs and it reports a failure', async () => {
+    const update = updateThatWaits()
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2')])
+
+    useProgressStore().operations.get('old')!.cancelRequested = true
+    update.finish({ ok: false, message: 'Cancelled' })
+    await flushPromises()
+
+    expect(dialog.find('[data-testid="catalog-workflow-error"]').exists()).toBe(false)
+  })
+
+  it('offers the builds of the workspace another window switches to while an update settles, never the late answer from before', async () => {
+    const update = updateThatWaits()
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2'), LAB])
+    let answerBeforeSwitch: (versions: Record<string, string | null>) => void = () => {}
+    catalogLocalBuildVersions
+      .mockReturnValueOnce(new Promise((resolve) => (answerBeforeSwitch = resolve)))
+      .mockResolvedValueOnce({ team: '0.17.0' })
+    const teamNeeds = { ...NEEDS, missingByBuild: { team: [] }, missingInputsByBuild: { team: [] } }
+    catalogWorkflowNeeds.mockResolvedValueOnce(teamNeeds)
+
+    update.finish({ ok: true })
+    await flushPromises()
+    await dialog.setProps({ workspaceId: 'team-workspace', installations: [TEAM, CLOUD] })
+    await flushPromises()
+    answerBeforeSwitch({ old: '0.16.2' })
+    await flushPromises()
+
+    expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Team Studio')
+    expect(dialog.get('[data-testid="catalog-workflow-target-status"]').text()).toBe(
+      'Stopped · every file here'
+    )
+    expect(dialog.find('[data-testid="catalog-workflow-error"]').exists()).toBe(false)
+  })
+
+  it('waits for the newest version read before judging a finished update', async () => {
+    const update = updateThatWaits()
+    const dialog = await startUpdate([withUpdate(OLD, 'v0.16.2'), LAB])
+    let finishOtherUpdate: (result: ActionResult) => void = () => {}
+    useProgressStore().startOperation({
+      installationId: 'lab',
+      title: 'Update',
+      opKind: 'update',
+      apiCall: () => new Promise<ActionResult>((resolve) => (finishOtherUpdate = resolve))
+    })
+    await flushPromises()
+    let answerFirstRead: (versions: Record<string, string | null>) => void = () => {}
+    let answerNewestRead: (versions: Record<string, string | null>) => void = () => {}
+    catalogLocalBuildVersions
+      .mockReturnValueOnce(new Promise((resolve) => (answerFirstRead = resolve)))
+      .mockReturnValueOnce(new Promise((resolve) => (answerNewestRead = resolve)))
+
+    update.finish({ ok: true })
+    await flushPromises()
+    finishOtherUpdate({ ok: true })
+    await flushPromises()
+    answerFirstRead({ lab: '0.16.0', old: '0.16.2' })
+    await flushPromises()
+    answerNewestRead({ lab: '0.16.0', old: '0.16.2' })
+    await flushPromises()
+
+    expect(dialog.find('[data-testid="catalog-workflow-error"]').exists()).toBe(false)
+    expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Old')
+  })
+
+  it('opens the picker on the picked target, not on the first build that can update', async () => {
+    const dialog = await mountInPanel([withUpdate({ ...OLD, lastLaunchedAt: 9 }, 'v0.16.2'), LAB])
+    await openPicker(dialog)
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+
+    expect(
+      document.body.querySelectorAll('[data-testid^="catalog-workflow-target-local"]')[0]
+    ).toBe(onPage('catalog-workflow-target-local:old'))
+
+    expect(document.activeElement).toBe(onPage('catalog-workflow-target-local:lab'))
+  })
+
+  it('retries the target it launched even when local builds turn up while it opens', async () => {
+    let answerVersions: (versions: Record<string, string | null>) => void = () => {}
+    catalogLocalBuildVersions.mockReturnValue(new Promise((resolve) => (answerVersions = resolve)))
+    launchCatalogWorkflow.mockResolvedValue({ opened: false, error: 'Cloud is busy.' })
+    const dialog = await mountDialog([LAB, CLOUD])
+    expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Comfy Cloud')
+
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    answerVersions({ lab: '0.16.0' })
+    await flushPromises()
+
+    expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Comfy Cloud')
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+    expect(launchCatalogWorkflow).toHaveBeenLastCalledWith(
+      'ltx',
+      { where: 'cloud' },
+      'selected-workspace',
+      { downloadMissing: false }
+    )
+  })
+
+  it('offers the builds of the workspace another window switches to, never the old workspace’s late answer', async () => {
+    let answerOldWorkspace: (versions: Record<string, string | null>) => void = () => {}
+    catalogLocalBuildVersions
+      .mockReturnValueOnce(new Promise((resolve) => (answerOldWorkspace = resolve)))
+      .mockResolvedValueOnce({ team: '0.17.0' })
+    const teamNeeds = { ...NEEDS, missingByBuild: { team: [] }, missingInputsByBuild: { team: [] } }
+    catalogWorkflowNeeds.mockResolvedValueOnce(NEEDS).mockResolvedValueOnce(teamNeeds)
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    await dialog.setProps({ workspaceId: 'team-workspace', installations: [TEAM, CLOUD] })
+    answerOldWorkspace({ lab: '0.16.0' })
+    await flushPromises()
+
+    expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Team Studio')
+    expect(dialog.get('[data-testid="catalog-workflow-target-status"]').text()).toBe(
+      'Stopped · every file here'
+    )
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+    expect(launchCatalogWorkflow).toHaveBeenCalledWith(
+      'ltx',
+      { where: 'local', build: 'team' },
+      'team-workspace',
+      { downloadMissing: false }
+    )
+  })
+
+  it('keeps the dialog open with the reason when the launch fails', async () => {
+    launchCatalogWorkflow.mockResolvedValueOnce({
+      opened: false,
+      error: 'Could not start Video Lab.'
+    })
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+
+    expect(dialog.get('[role="alert"]').text()).toBe('Could not start Video Lab.')
+    expect(dialog.emitted('close')).toBeUndefined()
+  })
+
+  it('can be closed while the launch is still opening the build', async () => {
+    launchCatalogWorkflow.mockReturnValue(new Promise(() => {}))
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+    expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain('Opening')
+
+    const close = dialog.get<HTMLButtonElement>('[data-testid="catalog-workflow-close"]')
+    expect(close.element.disabled).toBe(false)
+    await close.trigger('click')
+    expect(dialog.emitted('close')).toEqual([[]])
+  })
+})
+
+describe('a workflow that only runs on Comfy Cloud', () => {
+  const PARTNER = { ...WORKFLOW, canOpenLocal: false, license: 'partner' as const }
+
+  it('keeps the inputs the template list names when the workflow has no graph to read', async () => {
+    catalogWorkflowNeeds.mockResolvedValue({
+      graph: null,
+      models: [],
+      inputs: [],
+      inputs3d: 0,
+      missingByBuild: {},
+      missingInputsByBuild: {}
+    })
+    const dialog = await mountDialog([LAB, CLOUD], { ...PARTNER, inputKinds: { image: 1 } })
+
+    expect(dialog.get('[data-testid="workflow-input-image"]').text()).toBe('Image')
+  })
+
+  it('runs it on Comfy Cloud and says why', async () => {
+    catalogWorkflowNeeds.mockResolvedValue({
+      graph: null,
+      models: [],
+      inputs: [],
+      missingByBuild: {},
+      missingInputsByBuild: {}
+    })
+    const dialog = await mountDialog([LAB, CLOUD], PARTNER)
+
+    expect(dialog.text()).toContain('Uses a partner model that only runs on Comfy Cloud.')
+    expect(dialog.get('[data-testid="workflow-needs-summary"]').text()).toBe(
+      'Partner API on Comfy Cloud'
+    )
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+
+    expect(launchCatalogWorkflow).toHaveBeenCalledWith(
+      'ltx',
+      { where: 'cloud' },
+      'selected-workspace',
+      { downloadMissing: false }
+    )
+  })
+
+  it('stays open after signing in moves Desktop to another workspace, and offers Comfy Cloud there', async () => {
+    useAuthStore().status = { signedIn: false }
+    const dialog = await mountDialog([CLOUD], PARTNER)
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+
+    useAuthStore().status = { signedIn: true }
+    await dialog.setProps({ workspaceId: 'team-workspace' })
+    await flushPromises()
+
+    const action = dialog.get('[data-testid="catalog-workflow-action"]')
+    expect(action.text()).toContain('Open in Comfy Cloud')
+    await action.trigger('click')
+    await flushPromises()
+    expect(launchCatalogWorkflow).toHaveBeenCalledWith(
+      'ltx',
+      { where: 'cloud' },
+      'team-workspace',
+      { downloadMissing: false }
+    )
+  })
+
+  it('asks a signed-out person to log in first', async () => {
+    useAuthStore().status = { signedIn: false }
+    const dialog = await mountDialog([CLOUD], PARTNER)
+
+    expect(dialog.get('[data-testid="catalog-workflow-target-status"]').text()).toBe(
+      'Needs a Comfy account'
+    )
+    const action = dialog.get('[data-testid="catalog-workflow-action"]')
+    expect(action.text()).toContain('Log in to Comfy Cloud')
+    await action.trigger('click')
+
+    expect(signIn).toHaveBeenCalledOnce()
+    expect(launchCatalogWorkflow).not.toHaveBeenCalled()
+  })
+
+  it('offers Comfy Hub when no build can open it', async () => {
+    const dialog = await mountDialog([LAB], PARTNER)
+
+    expect(dialog.find('[data-testid="catalog-workflow-target"]').exists()).toBe(false)
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+
+    expect(openCatalogWorkflow).toHaveBeenCalledWith('ltx')
+    expect(dialog.emitted('close')).toEqual([[]])
+  })
+})
+
+describe('when the page cannot say everything yet', () => {
+  it('shows the Models section and the inputs the template list names at once, while the files are checked', async () => {
+    let answer: (needs: CatalogWorkflowNeeds) => void = () => {}
+    catalogWorkflowNeeds.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    const dialog = await mountDialog([LAB, CLOUD], { ...WORKFLOW, inputKinds: { image: 2 } })
+
+    expect(dialog.get('[data-testid="workflow-needs"] h3').text()).toBe('Models')
+    expect(dialog.get('[data-testid="workflow-needs-loading"]').attributes('aria-busy')).toBe(
+      'true'
+    )
+    expect(dialog.get('[data-testid="workflow-inputs"] h3').text()).toBe('Inputs')
+    expect(dialog.get('[data-testid="workflow-input-image"]').text()).toBe('2 images')
+
+    answer(MATERIAL_NEEDS)
+    await flushPromises()
+
+    expect(dialog.find('[data-testid="workflow-needs-loading"]').exists()).toBe(false)
+    expect(dialog.get('[data-testid="workflow-input-image"]').text()).toBe('2 images')
+  })
+
+  it('shows no Inputs section while the files are checked unless the template list names inputs', async () => {
+    let answer: (needs: CatalogWorkflowNeeds) => void = () => {}
+    catalogWorkflowNeeds.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    const dialog = await mountDialog([LAB, CLOUD], { ...WORKFLOW, inputKinds: {} })
+
+    expect(dialog.find('[data-testid="workflow-inputs"]').exists()).toBe(false)
+
+    answer(NEEDS)
+    await flushPromises()
+
+    expect(dialog.find('[data-testid="workflow-inputs"]').exists()).toBe(false)
+  })
+
+  it('trusts the workflow itself over the template list once its files are checked', async () => {
+    const dialog = await mountDialog([LAB, CLOUD], { ...WORKFLOW, inputKinds: { video: 1 } })
+
+    expect(dialog.find('[data-testid="workflow-input-video"]').exists()).toBe(false)
+    expect(dialog.find('[data-testid="workflow-inputs"]').exists()).toBe(false)
+  })
+
+  it('says the model check failed, never that nothing is needed, and checks again on request', async () => {
+    catalogWorkflowNeeds.mockRejectedValueOnce(new Error('offline'))
+    const dialog = await mountDialog([LAB])
+
+    expect(dialog.get('[data-testid="workflow-needs-summary"]').text()).toBe(
+      "Couldn't check the files"
+    )
+    expect(dialog.get('[data-testid="catalog-workflow-target-status"]').text()).toBe(
+      'Stopped · files not checked'
+    )
+    const action = dialog.get('[data-testid="catalog-workflow-action"]')
+    expect(action.attributes('disabled')).toBeDefined()
+    await action.trigger('click')
+    expect(launchCatalogWorkflow).not.toHaveBeenCalled()
+    await dialog.get('[data-testid="workflow-needs-retry"]').trigger('click')
+    await flushPromises()
+
+    expect(
+      dialog.get('[data-testid="catalog-workflow-action"]').attributes('disabled')
+    ).toBeUndefined()
+
+    expect(catalogWorkflowNeeds).toHaveBeenCalledTimes(2)
+    expect(dialog.find('[data-testid="workflow-needs-summary"]').exists()).toBe(false)
+    expect(dialog.get('[data-testid="workflow-needs-count"]').text()).toBe('2')
+  })
+
+  it('shows why the only build cannot open it, and offers Comfy Hub instead', async () => {
+    const dialog = await mountDialog([OLD])
+
+    expect(dialog.get('[data-testid="catalog-workflow-target"]').text()).toContain('Old')
+    expect(dialog.get('[data-testid="catalog-workflow-target-status"]').text()).toBe(
+      'Needs ComfyUI 0.16.0 or newer'
+    )
+    expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain(
+      'View on Comfy Hub'
+    )
+  })
+
+  it('keeps partner wording for partner workflows only', async () => {
+    const cloudOnlyOpenSource = {
+      ...WORKFLOW,
+      canOpenLocal: false,
+      license: 'open-source' as const
+    }
+    const dialog = await mountDialog([LAB, CLOUD], cloudOnlyOpenSource)
+
+    expect(dialog.text()).not.toContain('partner model')
+    expect(dialog.find('[data-testid="workflow-needs-summary"]').exists()).toBe(false)
+    expect(dialog.get('[data-testid="workflow-needs-count"]').text()).toBe('2')
+  })
+
+  it('lets a short description over several lines be read in full', async () => {
+    const steps = { ...WORKFLOW, longDescription: 'One.\nTwo.\nThree.\nFour.\nFive.\nSix.' }
+    const dialog = await mountDialog([LAB, CLOUD], steps)
+    await vi.waitFor(() =>
+      expect(dialog.find('[data-testid="workflow-about-more"]').exists()).toBe(true)
+    )
+
+    await dialog.get('[data-testid="workflow-about-more"]').trigger('click')
+
+    expect(dialog.get('[data-testid="workflow-about"]').classes()).not.toContain('line-clamp-4')
+  })
+})
+
+describe('the workflow page', () => {
+  it('draws the workflow’s graph and lists its details', async () => {
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    await dialog.get('[data-testid="workflow-tab-graph"]').trigger('click')
+    await flushPromises()
+
+    expect(
+      dialog.findAll('[data-testid="workflow-graph-node"]').map((node) => node.text())
+    ).toEqual(['UNETLoader', 'SaveVideo'])
+    const details = dialog.get('[data-testid="workflow-details"]').text()
+    expect(details).toContain('ComfyUI')
+    expect(details).toContain('17,826')
+    expect(details).toContain('Open source')
+  })
+
+  it('lists each file with its size when the picked build lacks files', async () => {
+    const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+
+    const list = dialog.get('[data-testid="workflow-needs-list"]').text()
+    expect(list).toContain('ltx_fp8.safetensors')
+    expect(list).toContain('33.7 GB')
+  })
+
+  it('lists the files even when the build has every file', async () => {
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    expect(dialog.get('[data-testid="workflow-needs-list"]').text()).toContain(
+      'ltx_fp8.safetensors'
+    )
+  })
+
+  it('shows the first six files of a long list, then all of them on request', async () => {
+    const many = Array.from({ length: 9 }, (_, index) => ({
+      filename: `lora_${index}.safetensors`,
+      directory: 'loras',
+      sizeBytes: 100_000_000
+    }))
+    catalogWorkflowNeeds.mockResolvedValue({
+      ...NEEDS,
+      models: many,
+      missingByBuild: { lab: many.map(({ filename }) => `loras/${filename}`) }
+    })
+    const dialog = await mountDialog([LAB, CLOUD])
+    await pickTarget(dialog, 'local:lab')
+    const rows = () => dialog.findAll('[data-testid="workflow-needs-list"] li')
+
+    expect(rows().map((row) => row.text())).toHaveLength(7)
+    expect(dialog.get('[data-testid="workflow-needs-show-all"]').text()).toBe('Show all 9 models')
+
+    await dialog.get('[data-testid="workflow-needs-show-all"]').trigger('click')
+
+    expect(rows()).toHaveLength(9)
+    expect(dialog.find('[data-testid="workflow-needs-show-all"]').exists()).toBe(false)
+    expect(document.activeElement, 'focus stays in the list once it grows').toBe(
+      dialog.get('[data-testid="workflow-needs-list"]').element
+    )
+  })
+
+  it('lists only the models, not the example input files that download with them', async () => {
+    catalogWorkflowNeeds.mockResolvedValue({
+      ...MATERIAL_NEEDS,
+      missingInputsByBuild: { lab: ['texture_fur.png'], sandbox: [], old: [] }
+    })
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    const list = dialog.get('[data-testid="workflow-needs-list"]').text()
+    expect(list).toContain('ltx_fp8.safetensors')
+    expect(list).not.toContain('leather_sofa.png')
+    expect(list).not.toContain('texture_fur.png')
+    expect(dialog.get('[data-testid="workflow-needs-state"]').text()).toBe('Downloaded · 34.0 GB')
+  })
+  it('sizes the models still to download, leaving out the example input files', async () => {
+    catalogWorkflowNeeds.mockResolvedValue({
+      ...MATERIAL_NEEDS,
+      missingByBuild: { lab: [], sandbox: ['vae/ltx_vae.safetensors'], old: [] },
+      missingInputsByBuild: { lab: [], sandbox: ['texture_fur.png'], old: [] }
+    })
+    const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+
+    expect(dialog.get('[data-testid="workflow-needs-state"]').text()).toBe(
+      'Needs download · 300 MB'
+    )
+  })
+  it('says no models are needed, not that nothing downloads, when only input files are needed', async () => {
+    catalogWorkflowNeeds.mockResolvedValue({ ...MATERIAL_NEEDS, models: [] })
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    expect(dialog.get('[data-testid="workflow-needs-summary"]').text()).toBe('No models needed')
+    expect(dialog.find('[data-testid="workflow-needs-state"]').exists()).toBe(false)
+  })
+  it('says whether the example input files are downloaded, apart from the models', async () => {
+    catalogWorkflowNeeds.mockResolvedValue({
+      ...MATERIAL_NEEDS,
+      missingInputsByBuild: { lab: ['texture_fur.png'], sandbox: [], old: [] }
+    })
+    const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
+    await pickTarget(dialog, 'local:lab')
+
+    const state = () => dialog.get('[data-testid="workflow-inputs-state"]')
+    expect(state().text()).toBe('Needs download · 1 MB')
+    expect(dialog.get('[data-testid="workflow-needs-state"]').text()).toBe('Downloaded · 34.0 GB')
+
+    await pickTarget(dialog, 'local:sandbox')
+
+    expect(state().text()).toBe('Downloaded · 2 MB')
+    expect(state().classes()).toContain('text-success')
+  })
+  it('names the kinds of input a workflow takes, one chip per kind with its count', async () => {
+    catalogWorkflowNeeds.mockResolvedValue({
+      ...MATERIAL_NEEDS,
+      inputs: [
+        { filename: 'leather_sofa.png', mediaType: 'image', sizeBytes: 800_000 },
+        { filename: 'texture_fur.png', mediaType: 'image', sizeBytes: 1_200_000 },
+        { filename: 'voice.wav', mediaType: 'audio', sizeBytes: 300_000 }
+      ],
+      inputs3d: 1
+    })
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    const inputs = dialog.get('[data-testid="workflow-inputs"]')
+    expect(inputs.get('h3').text()).toBe('Inputs')
+    expect(inputs.get('.tabular-nums').text()).toBe('4')
+    expect(inputs.get('[data-testid="workflow-input-image"]').text()).toBe('2 images')
+    expect(inputs.get('[data-testid="workflow-input-audio"]').text()).toBe('Audio')
+    expect(inputs.get('[data-testid="workflow-input-3d"]').text()).toBe('3D model')
+    expect(inputs.find('[data-testid="workflow-input-video"]').exists()).toBe(false)
+  })
+  it('leaves out the inputs section when the workflow takes no input files', async () => {
+    catalogWorkflowNeeds.mockResolvedValue({ ...MATERIAL_NEEDS, inputs: [] })
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    expect(dialog.find('[data-testid="workflow-inputs"]').exists()).toBe(false)
+  })
+  it('lists the files a build lacks first, so a long list never hides one behind the cut', async () => {
+    const many = Array.from({ length: 8 }, (_, index) => ({
+      filename: `lora_${index}.safetensors`,
+      directory: 'loras',
+      sizeBytes: 100_000_000
+    }))
+    catalogWorkflowNeeds.mockResolvedValue({
+      ...MATERIAL_NEEDS,
+      models: many,
+      missingByBuild: { lab: ['loras/lora_7.safetensors'] },
+      missingInputsByBuild: { lab: ['texture_fur.png'] }
+    })
+    const dialog = await mountDialog([LAB, CLOUD])
+    await pickTarget(dialog, 'local:lab')
+
+    const names = dialog
+      .findAll('[data-testid="workflow-needs-list"] li span[title]')
+      .map((name) => name.text())
+    expect(names[0], 'missing models lead, before any model in place').toBe('lora_7.safetensors')
+    expect(names).toHaveLength(6)
+  })
+
+  it('marks no file as present when the build could not be checked', async () => {
+    catalogWorkflowNeeds.mockResolvedValue({ ...MATERIAL_NEEDS, missingInputsByBuild: {} })
+    const dialog = await mountDialog([LAB])
+
+    const list = dialog.get('[data-testid="workflow-needs-list"]')
+    expect(list.text()).toContain('ltx_fp8.safetensors')
+    expect(list.find('svg[class*="lucide-check"]').exists()).toBe(false)
+  })
+
+  it('opens the tutorial in the browser, not in a window of its own', async () => {
+    const tutorialUrl = 'https://docs.comfy.org/tutorials/video/ltx'
+    const dialog = await mountDialog([LAB, CLOUD], { ...WORKFLOW, tutorialUrl })
+    const link = dialog.get('[data-testid="workflow-tutorial"]')
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true })
+
+    link.element.dispatchEvent(click)
+
+    expect(link.attributes('target')).toBeUndefined()
+    expect(click.defaultPrevented).toBe(true)
+    expect(openExternal).toHaveBeenCalledExactlyOnceWith(
+      `${tutorialUrl}?utm_source=comfy_desktop&utm_medium=product&utm_campaign=workflow_dialog_tutorial`
+    )
+  })
+})
