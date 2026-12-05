@@ -16,6 +16,8 @@ interface OperationInstance {
   sessionId?: string
 }
 
+const LOOKUPS_THAT_LEAVE_THE_INSTALL_ALONE: ReadonlySet<string> = new Set(['check-update'])
+
 function operationInstanceOf(op: OperationInstance): OperationInstance {
   return op.sessionId
     ? { actionId: op.actionId, sessionId: op.sessionId }
@@ -62,6 +64,11 @@ export const useSessionStore = defineStore('session', () => {
 
   function isStopping(installationId: string): boolean {
     return stoppingInstances.has(installationId)
+  }
+
+  function isOccupiedByOperation(installationId: string): boolean {
+    const operation = operationInstances.get(installationId)
+    return operation !== undefined && !LOOKUPS_THAT_LEAVE_THE_INSTALL_ALONE.has(operation.actionId)
   }
 
   function clearStoppingState(installationId: string): void {
@@ -268,6 +275,7 @@ export const useSessionStore = defineStore('session', () => {
     isLaunching,
     stoppingInstances,
     isStopping,
+    isOccupiedByOperation,
     setActiveSession,
     clearActiveSession,
     clearErrorInstance,

@@ -170,6 +170,24 @@ it('turns Forget off while a task runs on the build', () => {
   expect(findItem(menu.ctxMenuItems.value, 'untrack')).toMatchObject({ disabled: true })
 })
 
+it('turns Forget off while the host reports an update on the build', () => {
+  const inst = makeInstall()
+  const { menu } = mountHarness(inst, ({ session }) => {
+    session.operationInstances.set(inst.id, { actionId: 'update-comfyui' })
+  })
+
+  expect(findItem(menu.ctxMenuItems.value, 'untrack')).toMatchObject({ disabled: true })
+})
+
+it('keeps Forget on while the host only checks the build for updates', () => {
+  const inst = makeInstall()
+  const { menu } = mountHarness(inst, ({ session }) => {
+    session.operationInstances.set(inst.id, { actionId: 'check-update' })
+  })
+
+  expect(findItem(menu.ctxMenuItems.value, 'untrack')).toMatchObject({ disabled: false })
+})
+
 describe('useInstallContextMenu - gated REQUIRES_STOPPED items', () => {
   it.each(['failed', 'partial-delete'])(
     'offers Uninstall for a managed Build in the %s state',

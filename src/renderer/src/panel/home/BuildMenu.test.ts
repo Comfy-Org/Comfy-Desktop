@@ -569,16 +569,20 @@ describe('Build menu', () => {
     }
   )
 
-  it("opens the build popup's own Uninstall for a running build", async () => {
+  it("opens the build page's own Uninstall for a running build", async () => {
+    const openInstancePicker = vi.fn()
+    Object.assign(window.api, { openInstancePicker })
     const tile = await mountTile('running')
     await tile.get('[data-testid="home-build-more"]').trigger('click')
     await shownMenu()
     document.querySelector<HTMLElement>('[data-testid="build-menu-delete"]')!.click()
     await flushPromises()
 
-    expect(window.api.openInstancePicker).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ installationId: BUILD.id, autoAction: 'delete' })
+    expect(host.openDetails).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: BUILD.id }),
+      { autoAction: 'delete' }
     )
+    expect(openInstancePicker, 'no build popup').not.toHaveBeenCalled()
     expect(host.showProgress).not.toHaveBeenCalled()
   })
 

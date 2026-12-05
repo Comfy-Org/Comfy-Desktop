@@ -193,6 +193,11 @@ const {
   onDismissPreview: () => emit('request-dismiss')
 })
 
+const sessionStore = useSessionStore()
+function isForgetBlocked(installId: string): boolean {
+  return props.activeOperation?.done === false || sessionStore.isOccupiedByOperation(installId)
+}
+
 const autoActionKey = computed<string | null>(() =>
   props.autoAction ? `${props.autoAction}#${props.autoActionNonce ?? 0}` : null
 )
@@ -218,7 +223,7 @@ watch(
 
     const action = findActionById(sections.value, autoAction, currentChannelValue(sections.value))
     if (!action) return
-    if (autoAction === 'remove' && props.activeOperation?.done === false) return
+    if (autoAction === 'remove' && isForgetBlocked(installId)) return
 
     consumedAutoActionKey.value = key
     emit('auto-action-started', installId, props.autoActionNonce)
@@ -559,7 +564,6 @@ const isRunningInThisWindow = installCta.runningInThisWindow
 
 const primaryDecision = computed<NavDecision>(() => decideNavigation(navState.navInput()))
 
-const sessionStore = useSessionStore()
 const restartsFromPage = computed(
   () =>
     isPage.value &&
