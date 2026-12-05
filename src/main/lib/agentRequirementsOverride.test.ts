@@ -25,7 +25,8 @@ import {
   reportAgentCoreFailure,
   reportCacheRescued,
   reportOverrideDecision,
-  resolveOverride
+  resolveOverride,
+  withAgentGoExtra
 } from './agentRequirementsOverride'
 import type { AgentStartOutcome, OverridePins } from './agentRequirementsOverride'
 import type { InstallationRecord } from '../installations'
@@ -469,6 +470,38 @@ describe('compareVersions', () => {
     expect(compareVersions('1!0.1.dev1', '0!9.9')).toBe(1)
     expect(compareVersions('0!1.0', '1.0')).toBe(0)
     expect(compareVersions('1!1.0', '1!1.0.1')).toBe(-1)
+  })
+})
+
+describe('withAgentGoExtra', () => {
+  it.each([
+    ['comfy-agent\n', 'comfy-agent[go-nonfree]\n'],
+    ['comfy-agent==0.1.7\n', 'comfy-agent[go-nonfree]==0.1.7\n'],
+    [
+      'comfy-agent >= 0.1\ncomfy-cli==1.21.0\n',
+      'comfy-agent[go-nonfree] >= 0.1\ncomfy-cli==1.21.0\n'
+    ],
+    ['Comfy_Agent==0.1.7\n', 'Comfy_Agent[go-nonfree]==0.1.7\n'],
+    ['comfy-agent[extra]==0.1.7\n', 'comfy-agent[extra,go-nonfree]==0.1.7\n'],
+    [
+      'comfy-agent; sys_platform != "win32"\n',
+      'comfy-agent[go-nonfree]; sys_platform != "win32"\n'
+    ],
+    ['comfy-agent\r\ncomfy-cli\r\n', 'comfy-agent[go-nonfree]\r\ncomfy-cli\r\n']
+  ])("asks for the Go agent with ComfyUI's agent line %j", (coreText, expected) => {
+    expect(withAgentGoExtra(coreText)).toBe(expected)
+  })
+
+  it.each([
+    'comfy-agent[go-nonfree]\n',
+    'comfy-agent[Go_NonFree]==0.1.7\n',
+    'comfy-agent\ncomfy-agent-go==0.1.7\n',
+    'comfy-agent-node==22.23.2\n',
+    'comfyui-agent==1.0.0\n',
+    '# comfy-agent\n',
+    ''
+  ])('leaves %j as ComfyUI wrote it', (coreText) => {
+    expect(withAgentGoExtra(coreText)).toBe(coreText)
   })
 })
 
