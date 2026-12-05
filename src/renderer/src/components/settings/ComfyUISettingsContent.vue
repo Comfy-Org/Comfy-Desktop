@@ -44,6 +44,10 @@ import {
   findActionById
 } from '@comfyorg/desktop-host-contract/src/shared/findAction'
 import MoreMenu, { type MenuAction } from '../../views/comfyUISettings/MoreMenu.vue'
+import {
+  pickedPlatformMenuItem,
+  withPlatformMenuItem
+} from '../../panel/__explore__/platform-link/variant'
 import ArgsBuilderPage from '../../views/comfyUISettings/ArgsBuilderPage.vue'
 import SnapshotsView from '../../views/comfyUISettings/SnapshotsView.vue'
 import StatusFactPanel from '../../views/comfyUISettings/StatusFactPanel.vue'
@@ -461,6 +465,7 @@ const renameHandler = computed(() => {
 })
 const titleEdit = useTemplateRef<InstanceType<typeof InlineNameEdit>>('titleEdit')
 function handleMorePick(action: ActionDef): void {
+  if (pickedPlatformMenuItem(action.id)) return
   if (action.id === 'rename' && titleEdit.value) {
     titleEdit.value.focus()
     return
@@ -815,7 +820,7 @@ const pageMenuActions = computed<MenuAction[]>(() => {
 })
 
 const moreMenuActions = computed<MenuAction[]>(() =>
-  isPage.value ? pageMenuActions.value : pinBottomMenuActions.value
+  isPage.value ? withPlatformMenuItem(pageMenuActions.value) : pinBottomMenuActions.value
 )
 
 const pinBottomMenuActions = computed<MenuAction[]>(() => {

@@ -19,6 +19,8 @@ import BaseSelect from '../components/ui/BaseSelect.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import SplitButton from '../components/ui/SplitButton.vue'
+import PlatformLinkExplore from '../panel/__explore__/platform-link/PlatformLinkExplore.vue'
+import { onDesktop } from '../panel/__explore__/platform-link/surface'
 import ChooserFamilyGrid from './chooser/ChooserFamilyGrid.vue'
 import { focusRunningBuild } from '../lib/focusRunningBuild'
 import { useOpenWhenReady } from '../panel/home/useOpenWhenReady'
@@ -126,9 +128,9 @@ const whereOptions = computed(() => {
   const has = (category: string): boolean =>
     scopedInstalls.value.some((inst) => inst.sourceCategory === category)
   const options: { value: FilterKey; label: string }[] = [
-    { value: 'all', label: t('chooser.filterAll') },
-    { value: 'local', label: t('chooser.filterThisComputer') }
+    { value: 'all', label: t('chooser.filterAll') }
   ]
+  if (onDesktop.value) options.push({ value: 'local', label: t('chooser.filterThisComputer') })
   if (has('cloud')) options.push({ value: 'cloud', label: t('chooser.filterCloud') })
   if (has('remote')) options.push({ value: 'remote', label: t('chooser.filterRemote') })
   return options
@@ -241,6 +243,7 @@ const gridHandlers = {
         <h1 class="m-0 text-display font-semibold tracking-[-0.055em] text-foreground">
           {{ t('chooser.buildsTitle') }}
         </h1>
+        <PlatformLinkExplore place="builds" />
         <SplitButton
           v-model:open="buildMenuOpen"
           class="shrink-0"
@@ -253,7 +256,7 @@ const gridHandlers = {
             <Plus :size="14" aria-hidden="true" />
             {{ t('chooser.newBuild') }}
           </span>
-          <template #menu>
+          <template v-if="onDesktop" #menu>
             <MenuItem
               as="button"
               type="button"
@@ -276,7 +279,7 @@ const gridHandlers = {
 
       <div class="chooser-toolbar mb-5 flex min-h-8 flex-wrap items-center gap-2">
         <SegmentedControl
-          v-if="!hasNoBuilds"
+          v-if="!hasNoBuilds && onDesktop"
           v-model="activeFilter"
           :options="whereOptions"
           :label="t('chooser.whereLabel')"

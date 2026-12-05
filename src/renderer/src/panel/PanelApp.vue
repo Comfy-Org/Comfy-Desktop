@@ -17,6 +17,7 @@ import AppsView from './AppsView.vue'
 import CatalogWorkflowDialog from './CatalogWorkflowDialog.vue'
 import StaffAppsView from './StaffAppsView.vue'
 import ChooserView from '../views/ChooserView.vue'
+import PlatformLinkExplore from './__explore__/platform-link/PlatformLinkExplore.vue'
 import PerformanceTestView from '../views/PerformanceTestView.vue'
 import BenchmarksView from '../views/BenchmarksView.vue'
 import InstallWizardModal from '../views/InstallWizardModal.vue'
@@ -978,6 +979,7 @@ onUnmounted(() => {
       @close="closeFeedback"
     />
     <HomeTour :active="homeTourCanShow" :interrupted="homeTourInterrupted" />
+    <PlatformLinkExplore place="overlays" />
 
     <DeployToCloudDialog />
     <ModalDialog />
