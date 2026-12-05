@@ -55,7 +55,7 @@ export function useListAction(uiSurface: string, callbacks: ListActionCallbacks)
       REQUIRES_STOPPED.has(action.id) && action.id !== 'migrate-to-standalone'
     const wasRunning = sessionStore.isRunning(inst.id)
 
-    if (!(await actionGuard.checkBeforeAction(inst.id, action.label))) return
+    if (!(await actionGuard.checkBeforeAction(inst, action.label))) return
 
     if (action.confirm || (requiresStoppedGuard && wasRunning)) {
       const willStopMsg =
@@ -181,7 +181,7 @@ export function useListAction(uiSurface: string, callbacks: ListActionCallbacks)
       }
       const result = await runAction()
       if (result.running) {
-        await actionGuard.checkBeforeAction(inst.id, action.label)
+        await actionGuard.checkBeforeAction(inst, action.label, { continues: false })
         return
       }
       if (wantsRelaunch && result?.ok !== false) {

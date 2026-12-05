@@ -53,7 +53,7 @@ const SKELETON_DELAY_MS = 300
 const THUMBNAIL_RETRY_MS = 1500
 const PAGE_SIZES = [50, 100, 200] as const
 const DEFAULT_PAGE_SIZE = 100
-const WIDE_CONTAINER_PX = 560
+const WIDE_CONTAINER_PX = 880
 const WIDER_CONTAINER_PX = 1000
 const LANES: Record<CardSize, LanesByWidth> = {
   small: { narrow: 2, wide: 4, wider: 5 },

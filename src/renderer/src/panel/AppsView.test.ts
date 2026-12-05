@@ -551,11 +551,11 @@ describe('AppsView', () => {
     wrapper.unmount()
   })
 
-  it('fills the free space beside the last row of cards, or takes a full row under a full one', async () => {
+  it('fills the rest of the last row of cards at their height, or takes a full row under a full one', async () => {
     const pool = [CUTOUT, HDR, GENJUTSU]
     for (const width of [WIDE_PAGE_WIDTH, MEDIUM_PAGE_WIDTH, NARROW_PAGE_WIDTH]) {
       page.style.width = `${width}px`
-      for (let count = 1; count <= 8; count++) {
+      for (let count = 1; count <= 14; count++) {
         const list = Array.from({ length: count }, (_, index) => ({
           ...pool[index % pool.length]!,
           id: `card-${index}`
@@ -576,8 +576,8 @@ describe('AppsView', () => {
         if (grid.right - last.right - gap >= smallest - 1) {
           expect(band.top, label).toBeCloseTo(last.top, 0)
           expect(band.left, label).toBeCloseTo(last.right + gap, 0)
-          expect(band.width, label).toBeLessThanOrEqual(smallest + 0.5)
-          expect(band.height, label).toBeCloseTo(band.width, 0)
+          expect(band.right, label).toBeCloseTo(grid.right, 0)
+          expect(band.height, label).toBeCloseTo(last.height, 0)
           const bandMiddle = band.left + band.width / 2
           for (const part of ['app-request-thumbs', 'app-request-label']) {
             const box = wrapper.get(`[data-testid="${part}"]`).element.getBoundingClientRect()
@@ -1621,6 +1621,31 @@ describe('Explore Workflows', () => {
 
     expect(cardWidthOf(kept)).toBe(defaultWidth)
     kept.unmount()
+  })
+
+  it('keeps two columns of cards on a medium window, so the titles fit', async () => {
+    window.localStorage.clear()
+    listCatalogWorkflows.mockResolvedValue(
+      Array.from({ length: 6 }, (_, index) =>
+        catalogWorkflow({ id: `workflow-${index}`, title: `Workflow ${index}` })
+      )
+    )
+    const cardsInFirstRow = (wrapper: Awaited<ReturnType<typeof mountWorkflows>>) => {
+      const tops = wrapper
+        .findAll('[data-testid="workflows-grid"] > li')
+        .map((card) => Math.round(card.element.getBoundingClientRect().top))
+      return tops.filter((top) => top === Math.min(...tops)).length
+    }
+
+    page.style.width = `${MEDIUM_PAGE_WIDTH}px`
+    const medium = await mountWorkflows()
+    await expect.poll(() => cardsInFirstRow(medium)).toBe(2)
+    medium.unmount()
+
+    page.style.width = `${WIDE_PAGE_WIDTH}px`
+    const wide = await mountWorkflows()
+    await expect.poll(() => cardsInFirstRow(wide)).toBeGreaterThan(2)
+    wide.unmount()
   })
 
   it('shows the sort as its own button in the toolbar, one click from the choices, and Popular puts the most used first', async () => {

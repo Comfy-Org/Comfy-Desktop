@@ -14,6 +14,7 @@ const PROBE = { sourceId: 'portable', sourceLabel: 'Portable', installPath: '/ho
 function stubApi(trackResult: Record<string, unknown>): void {
   window.api = {
     getUniqueName: vi.fn().mockResolvedValue('ComfyUI'),
+    onInstallationsChanged: vi.fn(() => () => {}),
     browseFolder: vi
       .fn()
       .mockResolvedValueOnce('/home/user/Old')
