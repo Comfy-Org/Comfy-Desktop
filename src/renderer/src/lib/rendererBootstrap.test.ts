@@ -25,6 +25,13 @@ beforeAll(async () => {
       hasLaunchedCloud: false,
       hasLegacyDesktop: false
     }),
+    getDeviceId: vi.fn().mockResolvedValue('test-device'),
+    getSystemInfo: vi.fn().mockResolvedValue({
+      gpus: [],
+      installations: [],
+      platform: 'linux',
+      arch: 'x64'
+    }),
     registerTelemetryProperties: registerProperties,
     captureTelemetry: vi.fn(),
     captureExceptionTelemetry: captureException,
