@@ -130,6 +130,40 @@ describe('InstallCustomNodesPicker', () => {
     expect(w.find('[data-testid="install-custom-node-comfyui-impact-subpack"]').exists()).toBe(true)
   })
 
+  it('does not show a late answer for the previous query as the result of the new one', async () => {
+    let answerFirst: (found: CustomNodeSearchResult[]) => void = () => {}
+    searchCustomNodes.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answerFirst = resolve
+        })
+    )
+    const w = mountPicker()
+    await search(w, 'zzzz')
+    expect(searchCustomNodes).toHaveBeenCalledWith('zzzz')
+
+    await w.get('[data-testid="install-custom-node-search"] input').setValue('impact')
+    answerFirst([])
+    await flushPromises()
+
+    expect(w.get('[data-testid="install-custom-node-search-status"]').text()).toBe('Searching…')
+    await vi.advanceTimersByTimeAsync(300)
+    await flushPromises()
+    expect(searchCustomNodes).toHaveBeenLastCalledWith('impact')
+    expect(w.find('[data-testid="install-custom-node-comfyui-impact-pack"]').exists()).toBe(true)
+  })
+
+  it('hides the previous results while the next query waits to be searched', async () => {
+    const w = mountPicker()
+    await search(w, 'impact')
+    expect(w.find('[data-testid="install-custom-node-comfyui-impact-pack"]').exists()).toBe(true)
+
+    await w.get('[data-testid="install-custom-node-search"] input').setValue('video')
+
+    expect(w.find('[data-testid="install-custom-node-comfyui-impact-pack"]').exists()).toBe(false)
+    expect(w.get('[data-testid="install-custom-node-search-status"]').text()).toBe('Searching…')
+  })
+
   it('says when nothing matches, and when the search could not run', async () => {
     const w = mountPicker()
     searchCustomNodes.mockResolvedValueOnce([])

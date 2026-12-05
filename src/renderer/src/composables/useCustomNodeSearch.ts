@@ -1,6 +1,6 @@
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { Ref } from 'vue'
-import { watchDebounced } from '@vueuse/core'
+import { useDebounceFn } from '@vueuse/core'
 import {
   CUSTOM_NODE_QUERY_MAX_CHARS,
   CUSTOM_NODE_SEARCH_MIN_CHARS
@@ -31,23 +31,25 @@ export function useCustomNodeSearch(query: Ref<string>) {
     state.value = next
   }
 
-  watchDebounced(
-    trimmedQuery,
-    async (value) => {
-      const thisRun = ++run
-      if (value.length < CUSTOM_NODE_SEARCH_MIN_CHARS) {
-        settle(thisRun, [], 'idle')
-        return
-      }
-      state.value = 'searching'
-      try {
-        settle(thisRun, await askHost(value), 'done')
-      } catch {
-        settle(thisRun, [], 'failed')
-      }
-    },
-    { debounce: SEARCH_DEBOUNCE_MS }
-  )
+  const searchHost = useDebounceFn(async (value: string, thisRun: number) => {
+    if (thisRun !== run) return
+    try {
+      settle(thisRun, await askHost(value), 'done')
+    } catch {
+      settle(thisRun, [], 'failed')
+    }
+  }, SEARCH_DEBOUNCE_MS)
+
+  watch(trimmedQuery, (value) => {
+    const thisRun = ++run
+    results.value = []
+    if (value.length < CUSTOM_NODE_SEARCH_MIN_CHARS) {
+      state.value = 'idle'
+      return
+    }
+    state.value = 'searching'
+    void searchHost(value, thisRun)
+  })
 
   return { results, state, trimmedQuery, active }
 }
