@@ -207,7 +207,7 @@ function show(m: Made): void {
 
       <section class="hsp-sec">
         <h2 class="hsp-sec-title">Generated</h2>
-        <p v-if="!rest.length && !pinned.length" class="m-0 text-sm text-subtle-foreground">
+        <p v-if="!rest.length && !pinned.length" class="m-0 px-2 text-sm text-subtle-foreground">
           Pictures and videos from this chat show up here.
         </p>
         <template v-for="g in groups" :key="g.label">
