@@ -1,14 +1,15 @@
-import type { KnownSettings } from '../../../main/settings'
+import type { KnownSettings } from '@comfyorg/desktop-host-contract/src/types/settings'
 import type {
   AuthStatus,
   ElectronApi,
   Installation,
   Unsubscribe,
   Workspace
-} from '../../../types/ipc'
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { en } from '../lib/i18nMessages'
 import {
   APP_CARDS,
+  BUNDLED_COMFY_TAG,
   HOME_WORKFLOWS,
   SOURCES,
   fieldOptionsFor,
@@ -16,7 +17,7 @@ import {
   type PreviewMachine,
   type PreviewPlatform
 } from './fixtures'
-import type { CustomNodeSearchResult } from '../../../shared/customNodeSearch'
+import type { CustomNodeSearchResult } from '@comfyorg/desktop-host-contract/src/shared/customNodeSearch'
 
 const PREVIEW_CUSTOM_NODES: CustomNodeSearchResult[] = [
   {
@@ -180,8 +181,10 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
       sourceId,
       sourceLabel: SOURCES.find((source) => source.id === sourceId)?.label ?? sourceId,
       sourceCategory: SOURCES.find((source) => source.id === sourceId)?.category ?? 'local',
-      version: selections.comfyVersion?.value,
-      variant: selections.variant?.value
+      version: BUNDLED_COMFY_TAG,
+      variant: selections.variant?.value,
+      autoUpdateComfyUI: true,
+      ...(selections.comfyVersion?.value ? { comfyVersionTag: selections.comfyVersion.value } : {})
     }),
     getDefaultInstallDir: async () => machine.installRoot,
     searchCustomNodes: async (query) => searchPreviewCustomNodes(query),
@@ -504,9 +507,17 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     openBuildsPage: async () => {},
     openSettingsPage: async () => {},
     installBuild: async () => ({ ok: false }),
-    promoteLocalInstance: async () => ({ ok: false }),
+    promoteLocalInstance: async () => ({
+      ok: false,
+      message: 'Not available in the preview.',
+      reason: 'other'
+    }),
     openAgentApp: async () => false,
-    prepareDeployHandoff: async () => ({ ok: false, message: 'Not available in the preview.' }),
+    prepareDeployHandoff: async () => ({
+      ok: false,
+      message: 'Not available in the preview.',
+      reason: 'other'
+    }),
     ...seed.cloud
   }
 

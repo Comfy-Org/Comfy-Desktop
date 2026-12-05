@@ -34,9 +34,15 @@ import type { Component } from 'vue'
 import { useComfyUISettings } from '../../composables/useComfyUISettings'
 import { useSessionStore } from '../../stores/sessionStore'
 import { useInstanceNavState } from '../../composables/useInstanceNavState'
-import { decideNavigation, type NavDecision } from '../../../../shared/navigation/navDecision'
-import type { Category, ViewKind } from '../../../../shared/viewKind'
-import { currentChannelValue, findActionById } from '../../lib/findAction'
+import {
+  decideNavigation,
+  type NavDecision
+} from '@comfyorg/desktop-host-contract/src/shared/navigation/navDecision'
+import type { Category, ViewKind } from '@comfyorg/desktop-host-contract/src/shared/viewKind'
+import {
+  currentChannelValue,
+  findActionById
+} from '@comfyorg/desktop-host-contract/src/shared/findAction'
 import MoreMenu, { type MenuAction } from '../../views/comfyUISettings/MoreMenu.vue'
 import ArgsBuilderPage from '../../views/comfyUISettings/ArgsBuilderPage.vue'
 import SnapshotsView from '../../views/comfyUISettings/SnapshotsView.vue'
@@ -60,7 +66,7 @@ import {
   operationSuccessLabel
 } from '../../lib/progressStatusLabel'
 import type { ActionDef, DetailField, Installation, ShowProgressOpts } from '../../types/ipc'
-import { TID } from '../../../../shared/testIds'
+import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 import { useBuildMenu, type BuildMenuEntry } from '../../panel/home/useBuildMenu'
 
 export type ComfyUISettingsTab = PickerTab

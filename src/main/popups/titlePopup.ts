@@ -6,7 +6,7 @@ import {
   PICKER_SETTINGS_CHANNELS,
   POPUP_KIND,
   RUNNING_APP_ITEM
-} from '../../types/ipc'
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type {
   PopupTheme,
   RunningApp,
@@ -14,7 +14,7 @@ import type {
   TitlePopupKind,
   TitlePopupMenuApp,
   TitlePopupMenuItem
-} from '../../types/ipc'
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { TITLEBAR_HEIGHT } from '../lib/titleBarOverlay'
 import { blurContentsBehindBackdrop, type BlurrableContents } from './backdropBlur'
 import {
@@ -66,15 +66,15 @@ import {
 } from '../host/registry'
 import { isLocalInstall } from '../host/localInstall'
 import type { ComfyPanelKey, ComfyWindowEntry } from '../host/registry'
-import { normaliseCategory, viewKindFor } from '../../shared/viewKind'
+import { normaliseCategory, viewKindFor } from '@comfyorg/desktop-host-contract/src/shared/viewKind'
 import {
   DASHBOARD_WORKSPACE_SETTING,
   PERSONAL_WORKSPACE_ID,
   installationWorkspaceId,
   isInstallationInWorkspace
-} from '../../shared/workspaces'
-import type { Category, ViewKind } from '../../shared/viewKind'
-import { lastUsedAt } from '../../shared/lastUsed'
+} from '@comfyorg/desktop-host-contract/src/shared/workspaces'
+import type { Category, ViewKind } from '@comfyorg/desktop-host-contract/src/shared/viewKind'
+import { lastUsedAt } from '@comfyorg/desktop-host-contract/src/shared/lastUsed'
 import { getTitleTooltipForParent, hideTitleTooltipPopup } from './titleTooltip'
 import { EmbeddedPopupView } from './embeddedPopupView'
 import { recordIpcInvocation } from '../lib/e2eOverrides'
@@ -116,6 +116,7 @@ export interface InstancePickerSnapshot {
   runningInstallationIds: string[]
   runningSessionStartedAt: Record<string, number>
   launchingInstallationIds: string[]
+  launchingSessionStartedAt: Record<string, number>
   unhostedLaunchingInstallationIds: string[]
   selectedInstallationId: string | null
   pickerSelectionEpoch: number
@@ -180,6 +181,7 @@ interface BuildInstancePickerSnapshotArgs {
   runningInstallationIds: string[]
   runningSessionStartedAt?: Record<string, number>
   launchingInstallationIds: string[]
+  launchingSessionStartedAt?: Record<string, number>
   unhostedLaunchingInstallationIds?: string[]
   selectedInstallationId?: string | null
   pickerSelectionEpoch?: number
@@ -287,6 +289,7 @@ export function buildInstancePickerSnapshot(
     runningInstallationIds: args.runningInstallationIds,
     runningSessionStartedAt: args.runningSessionStartedAt ?? {},
     launchingInstallationIds: args.launchingInstallationIds,
+    launchingSessionStartedAt: args.launchingSessionStartedAt ?? {},
     unhostedLaunchingInstallationIds: args.unhostedLaunchingInstallationIds ?? [],
     selectedInstallationId: args.selectedInstallationId ?? null,
     pickerSelectionEpoch: args.pickerSelectionEpoch ?? 0,
@@ -598,6 +601,7 @@ async function broadcastInstancePickerSnapshotToTitlePopups(
   const runningInstallationIds = bindings.getRunningInstallationIds()
   const runningSessionStartedAt = bindings.getRunningSessionStartedAt?.() ?? {}
   const launchingInstallationIds = bindings.getLaunchingInstallationIds()
+  const launchingSessionStartedAt = bindings.getLaunchingSessionStartedAt?.() ?? {}
   for (const entry of titlePopupsByParent.values()) {
     if (entry.kind !== 'instance-picker') continue
     if (!entry.view.isOpen && entry.view.pendingShowTimer === null) continue
@@ -631,6 +635,7 @@ async function broadcastInstancePickerSnapshotToTitlePopups(
       runningInstallationIds,
       runningSessionStartedAt,
       launchingInstallationIds,
+      launchingSessionStartedAt,
       unhostedLaunchingInstallationIds: unhostedLaunches(launchingInstallationIds),
       selectedInstallationId: selectedId,
       pickerSelectionEpoch: entry.pickerSelectionEpoch,
@@ -1145,6 +1150,7 @@ export interface TitlePopupHostBindings {
   getRunningInstallationIds: () => string[]
   getRunningSessionStartedAt?: () => Record<string, number>
   getLaunchingInstallationIds: () => string[]
+  getLaunchingSessionStartedAt?: () => Record<string, number>
   pickInstallFromPicker: (
     installationId: string,
     parentEntryId: number,
@@ -1289,6 +1295,7 @@ function showInstancePickerForHost(
   const runningInstallationIds = bindings.getRunningInstallationIds()
   const runningSessionStartedAt = bindings.getRunningSessionStartedAt?.() ?? {}
   const launchingInstallationIds = bindings.getLaunchingInstallationIds()
+  const launchingSessionStartedAt = bindings.getLaunchingSessionStartedAt?.() ?? {}
   const effectiveHostInstallationId =
     parentEntry.installationId ?? parentEntry.previewInstallationId ?? null
   const {
@@ -1324,6 +1331,7 @@ function showInstancePickerForHost(
     runningInstallationIds,
     runningSessionStartedAt,
     launchingInstallationIds,
+    launchingSessionStartedAt,
     unhostedLaunchingInstallationIds: unhostedLaunches(launchingInstallationIds),
     selectedInstallationId: initialSelectedId,
     pickerSelectionEpoch,

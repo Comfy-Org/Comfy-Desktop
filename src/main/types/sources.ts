@@ -72,6 +72,10 @@ export interface PostInstallTools {
   signal?: AbortSignal
 }
 
+export interface PostInstallResult {
+  warnings?: string[]
+}
+
 export interface ActionResult {
   ok: boolean
   navigate?: string
@@ -127,7 +131,10 @@ export interface SourcePlugin {
   getListActions?(installation: InstallationRecord): Record<string, unknown>[]
   getDetailSections(installation: InstallationRecord): Record<string, unknown>[]
   install?(installation: InstallationRecord, tools: InstallTools): Promise<void>
-  postInstall?(installation: InstallationRecord, tools: PostInstallTools): Promise<void>
+  postInstall?(
+    installation: InstallationRecord,
+    tools: PostInstallTools
+  ): Promise<PostInstallResult | void>
   probeInstallation(
     dirPath: string
   ): Record<string, unknown> | null | Promise<Record<string, unknown> | null>

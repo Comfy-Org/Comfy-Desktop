@@ -28,13 +28,13 @@ vi.mock('../../lib/pip', () => ({
 vi.mock('../../lib/snapshots/restore', () => ({
   buildProtectedConstraints: (freeze: Record<string, string>) =>
     'torch' in freeze ? [`torch==${freeze.torch}`] : [],
-  runNodeInstallScript: vi.fn(async () => {})
+  runRequiredNodeInstallScript: vi.fn(async () => {})
 }))
 
 import { installCnrNode } from '../../lib/cnr'
 import { gitClone, isGitAvailable } from '../../lib/git'
 import { installFilteredRequirements } from '../../lib/pip'
-import { runNodeInstallScript } from '../../lib/snapshots/restore'
+import { runRequiredNodeInstallScript } from '../../lib/snapshots/restore'
 import { customNodeInstallSteps, installChosenCustomNodes } from './customNodes'
 import type { InstallationRecord } from '../../installations'
 import type { PostInstallTools } from '../../types/sources'
@@ -129,14 +129,15 @@ describe('custom nodes chosen at install', () => {
       'comfyui-kjnodes',
       undefined,
       customNodesDir,
-      expect.any(Function)
+      expect.any(Function),
+      undefined
     )
     const [reqPath, , , installPath, , , , , extraArgs] = vi.mocked(installFilteredRequirements)
       .mock.calls[0]!
     expect(reqPath).toBe(path.join(customNodesDir, 'comfyui-kjnodes', 'requirements.txt'))
     expect(installPath).toBe(root)
     expect(extraArgs).toEqual(['--constraint', path.join(root, '.custom-node-constraints.txt')])
-    expect(runNodeInstallScript).toHaveBeenCalledWith(
+    expect(runRequiredNodeInstallScript).toHaveBeenCalledWith(
       path.join(customNodesDir, 'comfyui-kjnodes'),
       expect.stringContaining('python'),
       expect.any(Function),
@@ -201,6 +202,26 @@ describe('custom nodes chosen at install', () => {
       error: 'Installing its requirements failed (exit 1)'
     })
     expect(fs.existsSync(path.join(customNodesDir, 'comfyui-kjnodes'))).toBe(true)
+  })
+
+  it('fails a node whose install.py fails', async () => {
+    vi.mocked(runRequiredNodeInstallScript).mockRejectedValueOnce(
+      new Error('install.py failed (exit 2)')
+    )
+    const [outcome] = await installChosenCustomNodes(makeInstallation([KJ]), tools())
+    expect(outcome).toMatchObject({ ok: false, error: 'install.py failed (exit 2)' })
+  })
+
+  it('passes the cancel signal to a registry download', async () => {
+    const abort = new AbortController()
+    await installChosenCustomNodes(makeInstallation([KJ]), tools(abort.signal))
+    expect(installCnrNode).toHaveBeenCalledWith(
+      'comfyui-kjnodes',
+      undefined,
+      customNodesDir,
+      expect.any(Function),
+      abort.signal
+    )
   })
 
   it('removes a half-downloaded registry node when the registry install throws', async () => {

@@ -3,10 +3,10 @@ import { flushPromises, mount } from '@vue/test-utils'
 import InstallCustomNodesPicker from './InstallCustomNodesPicker.vue'
 import {
   CURATED_CUSTOM_NODES,
-  MAX_CUSTOM_NODE_CHOICES,
-  type CustomNodeChoice
-} from '../../../shared/customNodeChoices'
-import type { CustomNodeSearchResult } from '../../../shared/customNodeSearch'
+  MAX_CUSTOM_NODE_CHOICES
+} from '@comfyorg/desktop-host-contract/src/shared/customNodeChoices'
+import type { CustomNodeChoice } from '@comfyorg/desktop-host-contract/src/shared/customNodeChoices'
+import type { CustomNodeSearchResult } from '@comfyorg/desktop-host-contract/src/shared/customNodeSearch'
 
 const searchCustomNodes = vi.fn<(query: string) => Promise<CustomNodeSearchResult[]>>()
 
@@ -111,6 +111,25 @@ describe('InstallCustomNodesPicker', () => {
     expect(row.get('[role="checkbox"]').attributes('data-state')).toBe('checked')
   })
 
+  it('shows only the answer to the latest search when an earlier one comes back late', async () => {
+    let answerFirst: (found: CustomNodeSearchResult[]) => void = () => {}
+    searchCustomNodes.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answerFirst = resolve
+        })
+    )
+    const w = mountPicker()
+    await search(w, 'impact')
+    searchCustomNodes.mockResolvedValueOnce([IMPACT_RESULTS[1]!])
+    await search(w, 'subpack')
+    answerFirst(IMPACT_RESULTS)
+    await flushPromises()
+
+    expect(w.find('[data-testid="install-custom-node-comfyui-impact-pack"]').exists()).toBe(false)
+    expect(w.find('[data-testid="install-custom-node-comfyui-impact-subpack"]').exists()).toBe(true)
+  })
+
   it('says when nothing matches, and when the search could not run', async () => {
     const w = mountPicker()
     searchCustomNodes.mockResolvedValueOnce([])
@@ -126,13 +145,19 @@ describe('InstallCustomNodesPicker', () => {
     )
   })
 
-  it('lists the curated nodes, none ticked, and says ComfyUI-Manager is already there', () => {
+  it('lists the four Popular packs, none ticked, and says ComfyUI-Manager is already there', () => {
     const w = mountPicker()
-    const names = CURATED_CUSTOM_NODES.map((node) =>
-      w.get(`[data-testid="install-custom-node-${node.id}"]`).text()
+    const rows = w.findAll('[data-testid^="install-custom-node-comfyui"]')
+    expect(rows.map((row) => row.attributes('data-testid'))).toEqual(
+      CURATED_CUSTOM_NODES.map((node) => `install-custom-node-${node.id}`)
     )
-    expect(names[0]).toContain('KJNodes')
-    expect(names.every((text) => text.length > 0)).toBe(true)
+    expect(rows.map((row) => row.find('span span').text())).toEqual([
+      'KJNodes',
+      'Video Helper Suite',
+      'Impact Pack',
+      'ControlNet Auxiliary Preprocessors'
+    ])
+    expect(w.text()).not.toContain('rgthree')
     expect(w.findAll('[role="checkbox"][data-state="checked"]')).toHaveLength(0)
     expect(w.text()).toContain('ComfyUI-Manager is already included')
   })
@@ -197,6 +222,49 @@ describe('InstallCustomNodesPicker', () => {
     )
   })
 
+  it('refuses a fork whose repository name would install into the same folder as a link already picked', async () => {
+    const w = mountPicker()
+    await addLink(w, 'https://github.com/alice/nodes')
+    await addLink(w, 'https://github.com/bob/Nodes')
+
+    expect(picked(w)).toEqual([
+      { kind: 'git', url: 'https://github.com/alice/nodes', name: 'nodes' }
+    ])
+    expect(w.findAll('[data-testid="install-custom-node-linked"]')).toHaveLength(1)
+    expect(w.get('[data-testid="install-custom-node-link-error"]').text()).toBe(
+      'It would install into the same folder as nodes, which is already on the list.'
+    )
+  })
+
+  it('refuses a GitHub link that would install into the same folder as a ticked registry pack', async () => {
+    const w = mountPicker()
+    await toggleCurated(w, 'comfyui-kjnodes')
+    await addLink(w, 'https://github.com/someone/ComfyUI-KJNodes')
+
+    expect(picked(w)).toEqual([{ kind: 'registry', id: 'comfyui-kjnodes', name: 'KJNodes' }])
+    expect(w.get('[data-testid="install-custom-node-link-error"]').text()).toBe(
+      'It would install into the same folder as KJNodes, which is already on the list.'
+    )
+  })
+
+  it('refuses to tick a registry pack that would install into the same folder as a GitHub link', async () => {
+    const w = mountPicker()
+    await addLink(w, 'https://github.com/someone/ComfyUI-KJNodes')
+    await toggleCurated(w, 'comfyui-kjnodes')
+
+    expect(picked(w)).toEqual([
+      { kind: 'git', url: 'https://github.com/someone/ComfyUI-KJNodes', name: 'ComfyUI-KJNodes' }
+    ])
+    expect(
+      w
+        .get('[data-testid="install-custom-node-comfyui-kjnodes"] [role="checkbox"]')
+        .attributes('data-state')
+    ).not.toBe('checked')
+    expect(w.get('[data-testid="install-custom-node-folder-taken-comfyui-kjnodes"]').text()).toBe(
+      'It would install into the same folder as ComfyUI-KJNodes, which is already on the list.'
+    )
+  })
+
   it(`stops at ${MAX_CUSTOM_NODE_CHOICES} nodes`, async () => {
     const full: CustomNodeChoice[] = Array.from({ length: MAX_CUSTOM_NODE_CHOICES }, (_, i) => ({
       kind: 'git',
@@ -215,5 +283,7 @@ describe('InstallCustomNodesPicker', () => {
         .get('[data-testid="install-custom-node-comfyui-impact-pack"] [role="checkbox"]')
         .attributes('disabled')
     ).toBeDefined()
+    await toggleCurated(w, 'comfyui-impact-pack')
+    expect(picked(w)).toHaveLength(MAX_CUSTOM_NODE_CHOICES)
   })
 })

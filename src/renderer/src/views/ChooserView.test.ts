@@ -4,6 +4,7 @@ import { defineComponent, h } from 'vue'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
+import { provideOpenWhenReady, type OpenWhenReady } from '../panel/home/useOpenWhenReady'
 import ChooserView from './ChooserView.vue'
 import BaseSelect from '../components/ui/BaseSelect.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
@@ -13,8 +14,8 @@ import { closeDeployToCloud } from '../composables/useDeployToCloud'
 import { useSessionStore } from '../stores/sessionStore'
 import { useAuthStore } from '../stores/authStore'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
-import { PERSONAL_WORKSPACE_ID } from '../../../shared/workspaces'
-import { TID } from '../../../shared/testIds'
+import { PERSONAL_WORKSPACE_ID } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
+import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 import { provideBuildMenuHost, type BuildMenuHost } from '../panel/home/useBuildMenu'
 import type { DevPlatformBuild, Installation } from '../types/ipc'
 
@@ -156,18 +157,23 @@ function mountChooser() {
 
 type SpyHost = { [K in 'launch' | 'openDetails' | 'showProgress']: ReturnType<typeof vi.fn> }
 
-function mountChooserInPanel() {
-  const host: SpyHost = { launch: vi.fn(), openDetails: vi.fn(), showProgress: vi.fn() }
+function mountChooserUnder(provideFromHost: () => void) {
   const root = mount(
     defineComponent({
       setup() {
-        provideBuildMenuHost(host as unknown as BuildMenuHost)
+        provideFromHost()
         return () => h(ChooserView)
       }
     }),
     { attachTo: document.body, global: { plugins: [createPinia()] } }
   )
   mountedRoots.add(root)
+  return root
+}
+
+function mountChooserInPanel() {
+  const host: SpyHost = { launch: vi.fn(), openDetails: vi.fn(), showProgress: vi.fn() }
+  const root = mountChooserUnder(() => provideBuildMenuHost(host as unknown as BuildMenuHost))
   return { wrapper: root.findComponent(ChooserView), host }
 }
 
@@ -367,6 +373,29 @@ describe('ChooserView', () => {
     expect(wrapper.emitted('pick')).toBeUndefined()
   })
 
+  it('drops a build waiting to start when another build is picked, and keeps it when the same one is', async () => {
+    installMockApi([makeInstall({ id: 'a', name: 'Alpha' })])
+    let opensWhenReady: OpenWhenReady | undefined
+    const root = mountChooserUnder(() => {
+      opensWhenReady = provideOpenWhenReady(() => {})
+    })
+    await flushPromises()
+    const sessions = useSessionStore()
+    sessions.launchingInstances.set('a', { installationName: 'Alpha' })
+    sessions.launchingInstances.set('w', { installationName: 'Waiting' })
+    const openAlpha = () => root.get('[data-testid="chooser-tile-open"]').trigger('click')
+
+    opensWhenReady!.waiting.value = makeInstall({ id: 'a', name: 'Alpha' })
+    await openAlpha()
+    await flushPromises()
+    expect(opensWhenReady!.waiting.value?.id, 'picking the same build keeps it waiting').toBe('a')
+
+    opensWhenReady!.waiting.value = makeInstall({ id: 'w', name: 'Waiting' })
+    await openAlpha()
+    await flushPromises()
+    expect(opensWhenReady!.waiting.value, 'picking another build drops the waiting one').toBeNull()
+  })
+
   it.each(['{Enter}', ' '])('starts an idle build from its card with %j', async (key) => {
     installMockApi([makeInstall({ id: 'a', name: 'Alpha' })])
     const wrapper = mountChooser()
@@ -440,6 +469,25 @@ describe('ChooserView', () => {
 
     expect(autoStartWrites()).toEqual(['b', 'none'])
     expect(startsWithDesktop('b')).toBe(false)
+  })
+
+  it('names the ComfyUI version a first install is getting, not the bundled one', async () => {
+    installMockApi([
+      makeInstall({
+        id: 'a',
+        name: 'Alpha',
+        status: 'installing',
+        version: 'v0.42.1',
+        autoUpdateComfyUI: true,
+        comfyVersionTag: 'v0.46.3'
+      })
+    ])
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    expect(wrapper.get('.chooser-tile-meta-line').text()).toBe(
+      'Standalone · Getting ComfyUI v0.46.3'
+    )
   })
 
   it('names the update briefly in the meta line, keeps the last-used line on top and Launch first in its menu', async () => {

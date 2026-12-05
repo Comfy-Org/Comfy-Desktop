@@ -3,11 +3,11 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
 import HomeView from './HomeView.vue'
-import { __resetHomeTourForTest, useHomeTour } from './home/useHomeTour'
+import { __resetHomeTourForTest } from './home/useHomeTour'
 import type { AppCard, AppCover, CatalogWorkflow } from '../types/ipc'
 
 const catalogWorkflows = vi.hoisted(() => ({ enabled: true }))
-vi.mock('../../../shared/catalogWorkflows', () => ({
+vi.mock('@comfyorg/desktop-host-contract/src/shared/catalogWorkflows', () => ({
   catalogWorkflowsEnabled: () => catalogWorkflows.enabled
 }))
 
@@ -101,299 +101,225 @@ async function openHome() {
   return wrapper
 }
 
-async function openAppsTab() {
-  const wrapper = await openHome()
-  await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
-  await flushPromises()
+function rowTitles(wrapper: VueWrapper, kind: 'workflows' | 'apps'): string[] {
   return wrapper
+    .findAll(`[data-testid="home-${kind}"] [data-testid="home-row-title"]`)
+    .map((title) => title.text())
 }
 
-function arc(wrapper: VueWrapper): string[] {
+function appCard(wrapper: VueWrapper, index: number) {
+  return wrapper.findAll('[data-testid="home-apps"] [data-testid="home-row-card"]')[index]!
+}
+
+function sectionOrder(wrapper: VueWrapper): string[] {
   return wrapper
-    .findAll('[data-testid="home-carousel-card"]:not([aria-hidden="true"])')
-    .map((card) => ({
-      offset: Number(card.attributes('data-arc-offset')),
-      text: card.get('[data-testid="home-carousel-name"]').text()
-    }))
-    .sort((left, right) => left.offset - right.offset)
-    .map((card) => `${card.offset}:${card.text}`)
-}
-
-function cardAt(wrapper: VueWrapper, offset: number) {
-  return wrapper.get(`[data-testid="home-carousel-card"][data-arc-offset="${offset}"]`)
-}
-
-function tabs(wrapper: VueWrapper) {
-  return wrapper.findAll('[role="group"][aria-label="Browse featured content"] button')
-}
-
-describe('Home carousel tabs', () => {
-  it('shows one carousel under a Workflows | Apps switch, with Workflows picked', async () => {
-    const wrapper = await openHome()
-
-    expect(wrapper.findAll('[data-testid="home-carousel"]')).toHaveLength(1)
-    expect(wrapper.find('[data-testid="home-workflows"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="home-apps"]').exists()).toBe(false)
-    expect(tabs(wrapper).map((tab) => tab.text())).toEqual(['Workflows', 'Apps'])
-    expect(tabs(wrapper).map((tab) => tab.attributes('data-testid'))).toEqual([
-      'home-workflows-tab',
-      'home-apps-tab'
-    ])
-    expect(tabs(wrapper).map((tab) => tab.attributes('aria-pressed'))).toEqual(['true', 'false'])
-    expect(arc(wrapper)).toEqual(['0:Upscale and restore detail'])
-    expect(wrapper.get('[data-testid="home-featured"]').attributes('aria-label')).toBe(
-      'Example workflows'
+    .findAll(
+      '[data-testid="home-workflows"], [data-testid="home-apps"], [data-testid="home-builds"]'
     )
-  })
+    .map((section) => section.attributes('data-testid')!)
+}
 
-  it('names the content under the switch after the picked tab and announces it when the tab changes', async () => {
-    const wrapper = await openHome()
-    const panel = () => wrapper.get('[data-testid="home-featured-panel"]')
-
-    expect(panel().attributes('role')).toBe('region')
-    expect(panel().attributes('aria-live')).toBe('polite')
-    expect(panel().attributes('aria-label')).toBe('Example workflows')
-
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
-
-    expect(panel().attributes('aria-label')).toBe('Apps')
-  })
-
-  it('opens on Apps while the Home tour runs, so its New: Apps step points at apps, and goes back to Workflows when it ends', async () => {
-    const settings: Record<string, unknown> = { homeTourAudience: 'new', homeTourDone: false }
-    const api = window.api as unknown as Record<string, unknown>
-    api.getSetting = vi.fn((key: string) => Promise.resolve(settings[key]))
-    api.getHomeTourReplay = vi.fn().mockResolvedValue({ id: 0, pending: false })
-    api.onHomeTourReplayChanged = vi.fn(() => () => {})
-    api.finishHomeTour = vi.fn().mockResolvedValue(undefined)
-    const tour = useHomeTour()
-    await flushPromises()
-    expect(tour.done.value).toBe(false)
-
+describe('Home rows', () => {
+  it('shows a Workflows row and then an Apps row, with no switch between them', async () => {
     const wrapper = await openHome()
 
-    expect(tabs(wrapper).map((tab) => tab.attributes('aria-pressed'))).toEqual(['false', 'true'])
-    expect(cardAt(wrapper, 0).text()).toContain('Genjutsu')
-
-    await tour.finish()
-    await flushPromises()
-
-    expect(tabs(wrapper).map((tab) => tab.attributes('aria-pressed'))).toEqual(['true', 'false'])
-    expect(arc(wrapper)).toEqual(['0:Upscale and restore detail'])
+    expect(sectionOrder(wrapper).slice(0, 2)).toEqual(['home-workflows', 'home-apps'])
+    expect(wrapper.find('[role="group"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="home-workflows-tab"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="home-apps-tab"]').exists()).toBe(false)
+    expect(rowTitles(wrapper, 'workflows')).toEqual(['Upscale and restore detail'])
+    expect(rowTitles(wrapper, 'apps')).toEqual([
+      'Genjutsu',
+      'Product Ads',
+      'SDR to HDR',
+      'Remove Background',
+      'Extend the Picture'
+    ])
   })
 
-  it('loads both lists when Home opens, so switching tabs shows the apps at once', async () => {
+  it('heads each row with its name, which also names the section for screen readers', async () => {
     const wrapper = await openHome()
-    expect(listHomeWorkflows).toHaveBeenCalledOnce()
-    expect(listApps).toHaveBeenCalledOnce()
 
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
+    for (const [kind, name] of [
+      ['workflows', 'Templates'],
+      ['apps', 'Apps']
+    ] as const) {
+      const section = wrapper.get(`[data-testid="home-${kind}"]`)
+      const heading = section.get('h2')
+      expect(heading.text()).toBe(name)
+      expect(section.attributes('aria-labelledby')).toBe(heading.attributes('id'))
+    }
+  })
 
-    expect(tabs(wrapper).map((tab) => tab.attributes('aria-pressed'))).toEqual(['false', 'true'])
-    expect(wrapper.findAll('[data-testid="home-carousel"]')).toHaveLength(1)
-    expect(cardAt(wrapper, 0).text()).toContain('Genjutsu')
-    expect(wrapper.find('[data-testid="home-apps-loading"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="home-featured"]').attributes('aria-label')).toBe('Apps')
+  it('loads both lists once when Home opens', async () => {
+    await openHome()
 
-    await wrapper.get('[data-testid="home-workflows-tab"]').trigger('click')
-
-    expect(arc(wrapper)).toEqual(['0:Upscale and restore detail'])
     expect(listHomeWorkflows).toHaveBeenCalledOnce()
     expect(listApps).toHaveBeenCalledOnce()
   })
 
-  it('puts one See all link under the carousel that follows the picked tab', async () => {
+  it('puts a See all link on each row that opens the full list it belongs to', async () => {
     const wrapper = await openHome()
-    const seeAll = () => wrapper.findAll('[data-testid^="home-see-all-"]')
+    const workflowsLink = wrapper.get(
+      '[data-testid="home-workflows"] [data-testid="home-see-all-workflows"]'
+    )
+    const appsLink = wrapper.get('[data-testid="home-apps"] [data-testid="home-see-all-apps"]')
 
-    expect(seeAll().map((link) => link.text())).toEqual(['See all workflows'])
-    await seeAll()[0]!.trigger('click')
+    expect([workflowsLink.text(), appsLink.text()]).toEqual(['See all', 'See all'])
+    expect(workflowsLink.attributes('aria-label')).toBe('See all templates')
+    expect(appsLink.attributes('aria-label')).toBe('See all apps')
+
+    await workflowsLink.trigger('click')
     expect(wrapper.emitted('show-workflows')).toEqual([[]])
+    expect(wrapper.emitted('show-apps')).toBeUndefined()
 
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
-
-    expect(seeAll().map((link) => link.text())).toEqual(['See all apps'])
-    expect(seeAll()[0]!.attributes('data-testid')).toBe('home-see-all-apps')
-    await seeAll()[0]!.trigger('click')
+    await appsLink.trigger('click')
     expect(wrapper.emitted('show-apps')).toEqual([[]])
-    expect(wrapper.emitted('show-workflows')).toEqual([[]])
   })
 
-  it('opens a workflow from its card on the Workflows tab', async () => {
+  it('opens a workflow from its card', async () => {
     const wrapper = await openHome()
 
-    await cardAt(wrapper, 0).trigger('click')
+    await wrapper
+      .get('[data-testid="home-workflows"] [data-testid="home-row-card"]')
+      .trigger('click')
 
     expect(wrapper.emitted('open-workflow')).toEqual([[UPSCALE_WORKFLOW]])
     expect(wrapper.emitted('open-app')).toBeUndefined()
   })
 
-  it('marks the apps carousel for the Home tour only once apps are showing, so the step skips loading, errors and Workflows', async () => {
+  it('shows the download size of a workflow that has one, and none on one without', async () => {
+    listHomeWorkflows.mockResolvedValue([
+      { ...UPSCALE_WORKFLOW, downloadBytes: 22_200_000_000 },
+      { ...UPSCALE_WORKFLOW, id: 'cloud-only', title: 'Cloud only' }
+    ])
     const wrapper = await openHome()
-    const anchor = () => wrapper.findAll('[data-home-tour="apps-carousel"]')
 
-    expect(anchor()).toHaveLength(0)
-
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
-
-    expect(anchor()).toHaveLength(1)
-    expect(anchor()[0]!.attributes('data-testid')).toBe('home-carousel')
+    const sizes = wrapper
+      .findAll('[data-testid="home-workflows"] [data-testid="home-row-card"]')
+      .map((card) => card.find('[data-testid="home-row-size"]'))
+    expect(sizes.map((size) => (size.exists() ? size.text() : null))).toEqual(['22.2 GB', null])
   })
 
-  it('leaves the Home tour nothing to point at while the apps failed to load', async () => {
-    listApps.mockRejectedValue(new Error('offline'))
-    const wrapper = await openAppsTab()
+  it('marks the Apps row for the Home tour once apps are showing', async () => {
+    const wrapper = await openHome()
+    const anchor = wrapper.findAll('[data-home-tour="apps-row"]')
 
-    expect(wrapper.find('[data-testid="home-apps-failed"]').exists()).toBe(true)
-    expect(wrapper.findAll('[data-home-tour="apps-carousel"]')).toHaveLength(0)
+    expect(anchor).toHaveLength(1)
+    expect(anchor[0]!.attributes('data-testid')).toBe('home-row')
+    expect(anchor[0]!.attributes('data-row-kind')).toBe('apps')
+  })
+
+  it('leaves the Home tour nothing to point at while the apps load or failed to load', async () => {
+    listApps.mockReturnValue(new Promise(() => {}))
+    const loading = await openHome()
+    expect(loading.findAll('[data-home-tour="apps-row"]')).toHaveLength(0)
+
+    listApps.mockRejectedValue(new Error('offline'))
+    const failed = await openHome()
+    expect(failed.find('[data-testid="home-apps-failed"]').exists()).toBe(true)
+    expect(failed.findAll('[data-home-tour="apps-row"]')).toHaveLength(0)
   })
 })
 
-describe('Home on the Apps tab', () => {
-  it("shows the apps the Apps page lists, in the website's order, starting with the first", async () => {
-    const wrapper = await openAppsTab()
+describe('Home Apps row', () => {
+  it("shows the apps the Apps page lists, in the website's order, with their covers", async () => {
+    const wrapper = await openHome()
 
-    expect(arc(wrapper)).toEqual([
-      '-2:Remove Background',
-      '-1:Extend the Picture',
-      '0:GenjutsuPut someone else in a short clip.',
-      '1:Product Ads',
-      '2:SDR to HDR'
-    ])
-    expect(cardAt(wrapper, 0).get('img').attributes('src')).toBe(GENJUTSU.covers[0]!.url)
-    expect(wrapper.get('[data-testid="home-see-all-apps"]').text()).toBe('See all apps')
+    expect(rowTitles(wrapper, 'apps')[0]).toBe('Genjutsu')
+    expect(appCard(wrapper, 0).get('img').attributes('src')).toBe(GENJUTSU.covers[0]!.url)
     expect(listApps).toHaveBeenCalledOnce()
-  })
-
-  it('plays the covers of each app, the next loading behind the one shown once it has loaded', async () => {
-    const covers = ['red', 'green', 'blue'].map((fill) => ({ url: picture(fill), stillUrl: null }))
-    listApps.mockResolvedValue([{ ...GENJUTSU, covers }, PRODUCT_ADS])
-    const wrapper = await openAppsTab()
-    const front = cardAt(wrapper, 0)
-    const urls = covers.map((cover) => cover.url)
-
-    expect(urls).toContain(front.get('img[data-cover="shown"]').attributes('src'))
-    await expect.poll(() => front.find('img[data-cover="upcoming"]').exists()).toBe(true)
-    expect(urls).toContain(front.get('img[data-cover="upcoming"]').attributes('src'))
   })
 
   it('follows the website when the list of apps changes', async () => {
     listApps.mockResolvedValue([CUTOUT, HDR])
-    const wrapper = await openAppsTab()
+    const wrapper = await openHome()
 
-    expect(arc(wrapper)).toEqual(['0:Remove Background', '1:SDR to HDR'])
+    expect(rowTitles(wrapper, 'apps')).toEqual(['Remove Background', 'SDR to HDR'])
   })
 
-  it('opens the app in front inside Desktop', async () => {
-    const wrapper = await openAppsTab()
+  it('opens any app in the row with one click, inside Desktop', async () => {
+    const wrapper = await openHome()
 
-    await cardAt(wrapper, 0).trigger('click')
+    await appCard(wrapper, 1).trigger('click')
 
-    expect(wrapper.emitted('open-app')).toEqual([[GENJUTSU]])
+    expect(wrapper.emitted('open-app')).toEqual([[PRODUCT_ADS]])
     expect(wrapper.emitted('open-workflow')).toBeUndefined()
   })
 
-  it('brings an app at the side to the front first, and opens it on the next click', async () => {
-    const wrapper = await openAppsTab()
+  it("draws an app's badges and none on an app without badges", async () => {
+    const wrapper = await openHome()
 
-    await cardAt(wrapper, 1).trigger('click')
-
-    expect(cardAt(wrapper, 0).text()).toContain('Product Ads')
-    expect(wrapper.emitted('open-app')).toBeUndefined()
-
-    await cardAt(wrapper, 0).trigger('click')
-
-    expect(wrapper.emitted('open-app')).toEqual([[PRODUCT_ADS]])
+    expect(appCard(wrapper, 0).find('[data-testid="app-badge-uses-credits"]').exists()).toBe(true)
+    expect(appCard(wrapper, 2).find('[data-testid="app-badges"]').exists()).toBe(false)
   })
 
-  it("draws an app's badges in the carousel and none on an app without badges", async () => {
-    const wrapper = await openAppsTab()
+  it('names the row and its cards as apps for screen readers', async () => {
+    const wrapper = await openHome()
 
-    expect(cardAt(wrapper, 0).find('[data-testid="app-badge-uses-credits"]').exists()).toBe(true)
-    expect(cardAt(wrapper, 2).find('[data-testid="app-badges"]').exists()).toBe(false)
+    expect(
+      wrapper.get('[data-testid="home-apps"] [data-testid="home-row"]').attributes('aria-label')
+    ).toBe('Apps')
+    expect(appCard(wrapper, 0).attributes('aria-label')).toBe('Open Genjutsu')
   })
 
-  it('names the cards and arrows as apps for screen readers', async () => {
-    const wrapper = await openAppsTab()
-
-    expect(wrapper.get('[data-testid="home-featured"]').attributes('aria-label')).toBe('Apps')
-    expect(cardAt(wrapper, 0).attributes('aria-label')).toBe('Open Genjutsu')
-    expect(cardAt(wrapper, 1).attributes('aria-label')).toBe('Show Product Ads')
-    expect(wrapper.get('[data-testid="home-carousel-next"]').attributes('aria-label')).toBe(
-      'Next app'
-    )
-    expect(wrapper.get('[data-testid="home-carousel-previous"]').attributes('aria-label')).toBe(
-      'Previous app'
-    )
-  })
-
-  it('shows placeholders until the apps have loaded, while the Workflows tab already shows its cards', async () => {
+  it('shows placeholders until the apps have loaded, while the Workflows row already shows its cards', async () => {
     let publish: (apps: AppCard[]) => void = () => {}
     listApps.mockReturnValue(new Promise((resolve) => (publish = resolve)))
     const wrapper = await openHome()
 
-    expect(arc(wrapper)).toEqual(['0:Upscale and restore detail'])
-    expect(wrapper.find('[data-testid="home-apps-loading"]').exists()).toBe(false)
-
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
-
+    expect(rowTitles(wrapper, 'workflows')).toEqual(['Upscale and restore detail'])
     expect(wrapper.get('[data-testid="home-apps-loading"]').attributes('aria-busy')).toBe('true')
-    expect(wrapper.find('[data-testid="home-carousel-card"]').exists()).toBe(false)
+    expect(rowTitles(wrapper, 'apps')).toEqual([])
 
     publish([CUTOUT])
     await flushPromises()
 
     expect(wrapper.find('[data-testid="home-apps-loading"]').exists()).toBe(false)
-    expect(arc(wrapper)).toEqual(['0:Remove Background'])
+    expect(rowTitles(wrapper, 'apps')).toEqual(['Remove Background'])
   })
 
-  it('says the apps did not load, and shows them after Try again', async () => {
+  it('says the apps did not load, and shows them after Try again, leaving the Workflows row alone', async () => {
     listApps.mockRejectedValueOnce(new Error('offline'))
     const wrapper = await openHome()
-    expect(wrapper.find('[data-testid="home-apps-failed"]').exists()).toBe(false)
-    expect(arc(wrapper)).toEqual(['0:Upscale and restore detail'])
 
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
-
-    const failed = wrapper.get('[data-testid="home-apps-failed"]')
+    const failed = wrapper.get('[data-testid="home-apps"] [data-testid="home-apps-failed"]')
     expect(failed.text()).toContain("Apps couldn't be loaded")
-    expect(wrapper.find('[data-testid="home-carousel-card"]').exists()).toBe(false)
+    expect(rowTitles(wrapper, 'apps')).toEqual([])
+    expect(rowTitles(wrapper, 'workflows')).toEqual(['Upscale and restore detail'])
+    expect(wrapper.find('[data-testid="home-see-all-apps"]').exists()).toBe(true)
 
     await failed.get('button').trigger('click')
     await flushPromises()
 
     expect(wrapper.find('[data-testid="home-apps-failed"]').exists()).toBe(false)
-    expect(cardAt(wrapper, 0).text()).toContain('Genjutsu')
-    expect(wrapper.find('[data-testid="home-see-all-apps"]').exists()).toBe(true)
+    expect(rowTitles(wrapper, 'apps')[0]).toBe('Genjutsu')
   })
 
   it('says there are no apps yet when the website lists none', async () => {
     listApps.mockResolvedValue([])
     const wrapper = await openHome()
-    expect(wrapper.find('[data-testid="home-apps-empty"]').exists()).toBe(false)
 
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
-
-    expect(wrapper.get('[data-testid="home-apps-empty"]').text()).toContain('No apps yet')
-    expect(wrapper.find('[data-testid="home-carousel-card"]').exists()).toBe(false)
+    expect(
+      wrapper.get('[data-testid="home-apps"] [data-testid="home-apps-empty"]').text()
+    ).toContain('No apps yet')
+    expect(rowTitles(wrapper, 'apps')).toEqual([])
     expect(wrapper.find('[data-testid="home-apps-failed"]').exists()).toBe(false)
   })
 })
 
-describe('Home on the Workflows tab', () => {
-  it('shows placeholders while the catalog is loading, and the apps once Apps is picked', async () => {
+describe('Home Workflows row', () => {
+  it('shows placeholders while the catalog is loading, while the Apps row already shows its cards', async () => {
     listHomeWorkflows.mockReturnValue(new Promise(() => {}))
     const wrapper = await openHome()
 
-    expect(wrapper.get('[data-testid="home-workflows-loading"]').attributes('aria-busy')).toBe(
-      'true'
-    )
-    expect(wrapper.find('[data-testid="home-carousel-card"]').exists()).toBe(false)
-
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
-
-    expect(wrapper.find('[data-testid="home-workflows-loading"]').exists()).toBe(false)
-    expect(cardAt(wrapper, 0).text()).toContain('Genjutsu')
+    expect(
+      wrapper
+        .get('[data-testid="home-workflows"] [data-testid="home-workflows-loading"]')
+        .attributes('aria-busy')
+    ).toBe('true')
+    expect(rowTitles(wrapper, 'workflows')).toEqual([])
+    expect(rowTitles(wrapper, 'apps')[0]).toBe('Genjutsu')
   })
 
   it('says the workflows could not be loaded and loads them when asked to try again', async () => {
@@ -401,36 +327,27 @@ describe('Home on the Workflows tab', () => {
     const wrapper = await openHome()
 
     const unavailable = wrapper.get('[data-testid="home-workflows-unavailable"]')
-    expect(unavailable.text()).toContain("Example workflows couldn't be loaded")
+    expect(unavailable.text()).toContain("Templates couldn't be loaded")
     expect(wrapper.find('[data-testid="home-workflows-empty"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="home-see-all-workflows"]').text()).toBe('See all workflows')
+    expect(wrapper.find('[data-testid="home-see-all-workflows"]').exists()).toBe(true)
+    expect(rowTitles(wrapper, 'apps')[0]).toBe('Genjutsu')
 
     listHomeWorkflows.mockResolvedValue([UPSCALE_WORKFLOW])
     await unavailable.get('button').trigger('click')
     await flushPromises()
 
     expect(wrapper.find('[data-testid="home-workflows-unavailable"]').exists()).toBe(false)
-    expect(arc(wrapper)).toEqual(['0:Upscale and restore detail'])
+    expect(rowTitles(wrapper, 'workflows')).toEqual(['Upscale and restore detail'])
   })
 
   it('says there are no workflows yet when the catalog lists none, without blaming the connection', async () => {
     listHomeWorkflows.mockResolvedValue([])
     const wrapper = await openHome()
 
-    expect(wrapper.get('[data-testid="home-workflows-empty"]').text()).toContain('No workflows yet')
+    expect(wrapper.get('[data-testid="home-workflows-empty"]').text()).toContain('No templates yet')
     expect(wrapper.find('[data-testid="home-workflows-unavailable"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('Check your connection')
-    expect(wrapper.find('[data-testid="home-carousel-card"]').exists()).toBe(false)
-  })
-
-  it('keeps the workflows message to its own tab', async () => {
-    listHomeWorkflows.mockRejectedValueOnce(new Error('offline'))
-    const wrapper = await openHome()
-
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
-
-    expect(wrapper.find('[data-testid="home-workflows-unavailable"]').exists()).toBe(false)
-    expect(cardAt(wrapper, 0).text()).toContain('Genjutsu')
+    expect(rowTitles(wrapper, 'workflows')).toEqual([])
   })
 })
 
@@ -439,43 +356,22 @@ describe('Home with catalog workflows turned off', () => {
     catalogWorkflows.enabled = false
   })
 
-  it('shows the apps carousel with no Workflows | Apps switch and never asks for workflows', async () => {
+  it('shows only the Apps row and never asks for workflows', async () => {
     const wrapper = await openHome()
 
-    expect(tabs(wrapper)).toHaveLength(0)
-    expect(wrapper.find('[data-testid="home-workflows-tab"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="home-featured"]').attributes('aria-label')).toBe('Apps')
-    expect(cardAt(wrapper, 0).text()).toContain('Genjutsu')
+    expect(wrapper.find('[data-testid="home-workflows"]').exists()).toBe(false)
+    expect(rowTitles(wrapper, 'apps')[0]).toBe('Genjutsu')
     expect(listApps).toHaveBeenCalledOnce()
     expect(listHomeWorkflows).not.toHaveBeenCalled()
   })
 
-  it('sends See all to Apps', async () => {
+  it('has only the See all link for Apps', async () => {
     const wrapper = await openHome()
     const seeAll = wrapper.findAll('[data-testid^="home-see-all-"]')
 
-    expect(seeAll.map((link) => link.text())).toEqual(['See all apps'])
+    expect(seeAll.map((link) => link.attributes('data-testid'))).toEqual(['home-see-all-apps'])
     await seeAll[0]!.trigger('click')
     expect(wrapper.emitted('show-apps')).toEqual([[]])
     expect(wrapper.emitted('show-workflows')).toBeUndefined()
-  })
-
-  it('stays on Apps when the Home tour ends', async () => {
-    const settings: Record<string, unknown> = { homeTourAudience: 'new', homeTourDone: false }
-    const api = window.api as unknown as Record<string, unknown>
-    api.getSetting = vi.fn((key: string) => Promise.resolve(settings[key]))
-    api.getHomeTourReplay = vi.fn().mockResolvedValue({ id: 0, pending: false })
-    api.onHomeTourReplayChanged = vi.fn(() => () => {})
-    api.finishHomeTour = vi.fn().mockResolvedValue(undefined)
-    const tour = useHomeTour()
-    await flushPromises()
-
-    const wrapper = await openHome()
-    await tour.finish()
-    await flushPromises()
-
-    expect(tabs(wrapper)).toHaveLength(0)
-    expect(cardAt(wrapper, 0).text()).toContain('Genjutsu')
-    expect(listHomeWorkflows).not.toHaveBeenCalled()
   })
 })

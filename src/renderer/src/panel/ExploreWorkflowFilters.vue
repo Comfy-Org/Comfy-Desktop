@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { SECTION_TITLE_CLASS } from '../lib/sectionTitle'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Check, ChevronDown, ListFilter } from '@lucide/vue'
-import { DropdownMenuCheckboxItem, DropdownMenuItemIndicator, DropdownMenuLabel } from 'reka-ui'
+import { DropdownMenuCheckboxItem, DropdownMenuItemIndicator } from 'reka-ui'
 import Button from '@comfyorg/design-system/button/Button'
 import Menu from '@comfyorg/design-system/menu/Menu'
 import MenuItem from '@comfyorg/design-system/menu/MenuItem'
@@ -13,7 +14,6 @@ import MenuSubTrigger from '@comfyorg/design-system/menu/MenuSubTrigger'
 import {
   activeFilterCount,
   toggleFilter,
-  type BrowseKind,
   type BrowseOption,
   type FilterGroup,
   type WorkflowFacets,
@@ -21,14 +21,7 @@ import {
 } from './exploreWorkflows'
 import { useWorkflowLabels } from './useWorkflowLabels'
 
-interface BrowseSection {
-  kind: BrowseKind
-  caption: string | null
-  options: BrowseOption[]
-}
-
-const CAPTION = 'text-[11px] font-medium tracking-[0.08em] text-subtle-foreground uppercase'
-const SECTION_CAPTION = `px-3 pt-1.5 pb-1 ${CAPTION}`
+const CAPTION = SECTION_TITLE_CLASS
 const ITEM_CLASS =
   'flex min-h-8 cursor-default items-center gap-2 rounded-md px-3 py-1.5 text-sm outline-none data-disabled:opacity-50 data-highlighted:bg-accent'
 const SUB_CONTENT_CLASS = 'z-30 max-h-80 w-60 overflow-y-auto'
@@ -44,18 +37,10 @@ const labels = useWorkflowLabels()
 
 const count = computed(() => activeFilterCount(filters.value) + browse.value.length)
 
-const sections = computed<BrowseSection[]>(() => {
-  const ofKind = (kind: BrowseKind) => options.filter((option) => option.kind === kind)
-  const listed: BrowseSection[] = [
-    { kind: 'useCase', caption: t('workflows.browse.useCases'), options: ofKind('useCase') },
-    {
-      kind: 'media',
-      caption: t('workflows.browse.categories'),
-      options: [...ofKind('media'), ...ofKind('collection')]
-    }
-  ]
-  return listed.filter((section) => section.options.length > 0)
-})
+const categories = computed(() => [
+  ...options.filter((option) => option.kind === 'media'),
+  ...options.filter((option) => option.kind === 'collection')
+])
 
 const browseValue = computed(() => pickedLabel(browse.value.length))
 
@@ -124,39 +109,33 @@ function testIdOf(value: string): string {
       </Button>
     </template>
 
-    <MenuSub v-if="sections.length > 0">
-      <MenuSubTrigger class="h-[34px] w-full gap-3" data-testid="explore-filter-useCase">
-        <span :class="['flex-1 text-left', CAPTION]">{{ t('workflows.filters.useCase') }}</span>
+    <MenuSub v-if="categories.length > 0">
+      <MenuSubTrigger class="h-[34px] w-full gap-3" data-testid="explore-filter-category">
+        <span :class="['flex-1 text-left', CAPTION]">{{ t('workflows.filters.category') }}</span>
         <span
           class="max-w-28 truncate text-[13px] text-muted-foreground"
-          data-testid="explore-filter-value-useCase"
+          data-testid="explore-filter-value-category"
         >
           {{ browseValue }}
         </span>
       </MenuSubTrigger>
       <MenuSubContent :side-offset="6" :class="SUB_CONTENT_CLASS">
-        <template v-for="(section, index) in sections" :key="section.kind">
-          <MenuSeparator v-if="index > 0" />
-          <DropdownMenuLabel v-if="section.caption" :class="SECTION_CAPTION">
-            {{ section.caption }}
-          </DropdownMenuLabel>
-          <DropdownMenuCheckboxItem
-            v-for="option in section.options"
-            :key="option.value"
-            :model-value="browse.includes(option.value)"
-            :class="ITEM_CLASS"
-            :data-testid="`workflow-browse-${testIdOf(option.value)}`"
-            @update:model-value="toggleBrowse(option.value)"
-            @select="(event: Event) => event.preventDefault()"
-          >
-            <span class="min-w-0 flex-1 truncate text-left">{{ labels.browseOption(option) }}</span>
-            <span class="grid size-[15px] shrink-0 place-items-center">
-              <DropdownMenuItemIndicator>
-                <Check :size="15" aria-hidden="true" />
-              </DropdownMenuItemIndicator>
-            </span>
-          </DropdownMenuCheckboxItem>
-        </template>
+        <DropdownMenuCheckboxItem
+          v-for="option in categories"
+          :key="option.value"
+          :model-value="browse.includes(option.value)"
+          :class="ITEM_CLASS"
+          :data-testid="`workflow-browse-${testIdOf(option.value)}`"
+          @update:model-value="toggleBrowse(option.value)"
+          @select="(event: Event) => event.preventDefault()"
+        >
+          <span class="min-w-0 flex-1 truncate text-left">{{ labels.browseOption(option) }}</span>
+          <span class="grid size-[15px] shrink-0 place-items-center">
+            <DropdownMenuItemIndicator>
+              <Check :size="15" aria-hidden="true" />
+            </DropdownMenuItemIndicator>
+          </span>
+        </DropdownMenuCheckboxItem>
       </MenuSubContent>
     </MenuSub>
 

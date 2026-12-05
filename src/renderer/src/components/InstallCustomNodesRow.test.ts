@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import InstallCustomNodesRow from './InstallCustomNodesRow.vue'
-import type { CustomNodeChoice } from '../../../shared/customNodeChoices'
+import type { CustomNodeChoice } from '@comfyorg/desktop-host-contract/src/shared/customNodeChoices'
 
 function mountRow(choices: CustomNodeChoice[]) {
   return mount(InstallCustomNodesRow, { props: { choices } })

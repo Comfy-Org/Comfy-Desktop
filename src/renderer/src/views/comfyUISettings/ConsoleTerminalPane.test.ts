@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 
-import { TID } from '../../../../shared/testIds'
+import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 import type { TerminalRestore } from '../../types/ipc'
 import ConsoleTerminalPane from './ConsoleTerminalPane.vue'
 

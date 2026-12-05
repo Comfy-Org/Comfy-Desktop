@@ -47,6 +47,10 @@ export function provideBuildMenuHost(host: BuildMenuHost): void {
   provide(BUILD_MENU_HOST, host)
 }
 
+export function useBuildMenuHost(): BuildMenuHost {
+  return inject(BUILD_MENU_HOST, NO_HOST)
+}
+
 function withoutPageItems(items: BuildMenuEntry[]): BuildMenuEntry[] {
   const kept: BuildMenuEntry[] = []
   let pendingSeparator = false
@@ -69,7 +73,7 @@ export function isRestartingOtherThan(installationId: string): boolean {
 
 export function useRestartBuild(): (inst: Installation) => Promise<void> {
   const { t } = useI18n()
-  const host = inject(BUILD_MENU_HOST, NO_HOST)
+  const host = useBuildMenuHost()
   const modal = useModal()
   const sessionStore = useSessionStore()
 
@@ -122,7 +126,7 @@ export function useBuildMenu(
   opts: { whyCloud?: () => boolean; onPage?: boolean } = {}
 ) {
   const { t } = useI18n()
-  const host = inject(BUILD_MENU_HOST, NO_HOST)
+  const host = useBuildMenuHost()
   const restart = useRestartBuild()
   const sessionStore = useSessionStore()
   const progressStore = useProgressStore()

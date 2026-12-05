@@ -75,6 +75,52 @@ describe('where a catalog workflow can open', () => {
     expect(choices[2]!.disabled).toBe(true)
   })
 
+  it('offers to update a build that is too old only when its update reaches the workflow’s minimum', () => {
+    const withUpdate = (id: string, version: string): Installation => ({
+      ...local(id),
+      statusTag: { style: 'update', label: `Update to ${version}`, version }
+    })
+    const choices = targetChoices(
+      context({
+        installations: [withUpdate('old', 'v0.3.66'), withUpdate('older', 'v0.3.65'), local('lab')],
+        versions: { old: '0.3.60', older: '0.3.50', lab: '0.3.60' }
+      })
+    )
+
+    expect(
+      choices.map(({ key, state, disabled, updateTo }) => [key, state, disabled, updateTo])
+    ).toEqual([
+      ['local:old', 'outdated', true, 'v0.3.66'],
+      ['local:older', 'outdated', true, null],
+      ['local:lab', 'outdated', true, null]
+    ])
+    expect(bestChoice(choices)).toBeNull()
+  })
+
+  it('offers no update when the update tag is not a ComfyUI version', () => {
+    const tagged = (id: string, sourceId: string, version: string): Installation => ({
+      ...local(id),
+      sourceId,
+      statusTag: { style: 'update', label: `Update to ${version}`, version }
+    })
+    const choices = targetChoices(
+      context({
+        installations: [
+          tagged('platform', 'comfybuilder', 'v7'),
+          tagged('latest', 'standalone', 'abc1234'),
+          tagged('dev', 'standalone', 'v0.3.70 (abc123d)')
+        ],
+        versions: { platform: '0.3.60', latest: '0.3.60', dev: '0.3.60' }
+      })
+    )
+
+    expect(choices.map(({ key, updateTo }) => [key, updateTo])).toEqual([
+      ['local:platform', null],
+      ['local:latest', null],
+      ['local:dev', null]
+    ])
+  })
+
   it('tells apart two models that share a filename in different folders', () => {
     const shared = 'diffusion_pytorch_model.safetensors'
     const [sandbox] = targetChoices(
@@ -103,8 +149,8 @@ describe('where a catalog workflow can open', () => {
         needs: {
           ...NEEDS,
           inputs: [
-            { filename: 'leather_sofa.png', sizeBytes: 800_000 },
-            { filename: 'texture_fur.png', sizeBytes: 1_200_000 }
+            { filename: 'leather_sofa.png', mediaType: 'image', sizeBytes: 800_000 },
+            { filename: 'texture_fur.png', mediaType: 'image', sizeBytes: 1_200_000 }
           ],
           missingInputsByBuild: {
             lab: ['leather_sofa.png', 'texture_fur.png'],
@@ -191,7 +237,7 @@ describe('where a catalog workflow can open', () => {
       context({
         needs: {
           ...NEEDS,
-          inputs: [{ filename: 'leather_sofa.png', sizeBytes: 800_000 }],
+          inputs: [{ filename: 'leather_sofa.png', mediaType: 'image', sizeBytes: 800_000 }],
           missingInputsByBuild: { sandbox: [], old: [] }
         }
       })
@@ -200,6 +246,54 @@ describe('where a catalog workflow can open', () => {
 
     expect(lab.state).toBe('unchecked')
     expect(bestChoice(choices)?.key).not.toBe('local:lab')
+    expect(bestChoice(choices, 'local')?.key).not.toBe('local:lab')
+  })
+
+  it('picks the place the person ran on last, Comfy Cloud or this computer', () => {
+    const choices = targetChoices(context())
+
+    expect(bestChoice(choices, 'cloud')?.key).toBe('cloud')
+    expect(bestChoice(choices, 'local')?.key).toBe('local:lab')
+    expect(bestChoice(choices, null)?.key).toBe('local:lab')
+  })
+
+  it('picks the best build on this computer when it ran there last, even one that lacks models', () => {
+    const lacking = targetChoices(
+      context({
+        needs: {
+          ...NEEDS,
+          missingByBuild: {
+            lab: ['vae/ltx_vae.safetensors'],
+            sandbox: ['diffusion_models/ltx_fp8.safetensors', 'vae/ltx_vae.safetensors'],
+            old: []
+          }
+        }
+      })
+    )
+
+    expect(bestChoice(lacking)?.key).toBe('cloud')
+    expect(bestChoice(lacking, 'local')?.key).toBe('local:lab')
+  })
+
+  it('falls back to the usual pick when the last place cannot run it now', () => {
+    expect(
+      bestChoice(targetChoices(context({ signedIn: false })), 'cloud')?.key,
+      'signed out of Comfy Cloud'
+    ).toBe('local:lab')
+    expect(bestChoice(targetChoices(context({ online: false })), 'cloud')?.key, 'offline').toBe(
+      'local:lab'
+    )
+    expect(
+      bestChoice(
+        targetChoices(context({ workflow: { ...WORKFLOW, canOpenCloud: false } })),
+        'cloud'
+      )?.key,
+      'not on Comfy Cloud'
+    ).toBe('local:lab')
+    expect(
+      bestChoice(targetChoices(context({ installations: [local('old', 1), CLOUD] })), 'local')?.key,
+      'no build on this computer can open it'
+    ).toBe('cloud')
   })
 
   it('waits for the model check before saying a build is ready', () => {

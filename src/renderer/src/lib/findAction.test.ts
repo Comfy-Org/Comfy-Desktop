@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findActionById } from './findAction'
+import { findActionById } from '@comfyorg/desktop-host-contract/src/shared/findAction'
 import type { ActionDef, DetailSection } from '../types/ipc'
 
 function action(id: string, label = id): ActionDef {

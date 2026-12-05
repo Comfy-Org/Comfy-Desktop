@@ -21,10 +21,11 @@ import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import SplitButton from '../components/ui/SplitButton.vue'
 import ChooserFamilyGrid from './chooser/ChooserFamilyGrid.vue'
 import { focusRunningBuild } from '../lib/focusRunningBuild'
+import { useOpenWhenReady } from '../panel/home/useOpenWhenReady'
 import { PAGE_SPOTLIGHT_CLASS } from '../lib/pageSpotlight'
 import type { FilterKey } from '../composables/useInstallList'
 import type { CloudUserTier, Installation } from '../types/ipc'
-import { isInstallationInWorkspace } from '../../../shared/workspaces'
+import { isInstallationInWorkspace } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 
 const props = withDefaults(
   defineProps<{
@@ -163,7 +164,10 @@ async function refreshWorkspace(): Promise<void> {
   await Promise.all([authStore.fetchWorkspaces(), authStore.fetchBuilds()])
 }
 
+const opensWhenReady = useOpenWhenReady((build) => emit('pick', build))
+
 async function pickInstall(inst: Installation): Promise<void> {
+  if (opensWhenReady.waiting.value?.id !== inst.id) opensWhenReady.forget()
   if (await focusRunningBuild(inst)) return
   emit('pick', inst)
 }

@@ -32,6 +32,7 @@ function installApi(): void {
     setSetting: vi.fn().mockResolvedValue(undefined),
     getSetting: vi.fn().mockResolvedValue(undefined),
     getLocale: vi.fn().mockResolvedValue('en'),
+    searchCustomNodes: vi.fn().mockResolvedValue([]),
     setFirstUseMode: vi.fn(),
     getSystemInfo: vi.fn().mockResolvedValue({
       gpu_label: 'Apple M3 Max',

@@ -1,6 +1,6 @@
 import { ipcMain } from 'electron'
 import { getCrash, getAllCrashes } from '../crashBuffer'
-import type { ComfyExitedData } from '../../../types/ipc'
+import type { ComfyExitedData } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 export function registerCrashHandlers(): void {
   ipcMain.handle(

@@ -2,7 +2,10 @@ import { useI18n } from 'vue-i18n'
 import { useSessionStore } from '../stores/sessionStore'
 import { useInstallationStore } from '../stores/installationStore'
 import { useDialogs } from './useDialogs'
-import { installationIdOf, sessionKindOf } from '../../../shared/performanceTestSession'
+import {
+  installationIdOf,
+  sessionKindOf
+} from '@comfyorg/desktop-host-contract/src/shared/performanceTestSession'
 
 export function useLocalInstanceGuard() {
   const { t } = useI18n()

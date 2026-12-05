@@ -1,5 +1,6 @@
-import { catalogWorkflowsEnabled } from '../../../shared/catalogWorkflows'
-import { customNodeStepPhase, normalizeCustomNodeChoices } from '../../../shared/customNodeChoices'
+import { catalogWorkflowsEnabled } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflows'
+import { customNodeStepPhase } from '@comfyorg/desktop-host-contract/src/shared/customNodeChoices'
+import type { CustomNodeChoice } from '@comfyorg/desktop-host-contract/src/shared/customNodeChoices'
 import type { BridgeSeed, FakeBridge } from './fakeBridge'
 import {
   EXPLORE_WORKFLOWS,
@@ -212,57 +213,116 @@ async function confirmUpdateFromBuildPage({ click }: PreviewStage): Promise<void
   await click('[data-testid="update-action-update-comfyui"]')
 }
 
+const CUSTOM_NODE_CLONE_FAILURE = 'git clone failed (exit 128)'
+
+interface NodeOutcome {
+  percent: number
+  status: string
+  error?: boolean
+}
+
+const NODE_INSTALLED: NodeOutcome = { percent: 100, status: 'Installed' }
+const NODE_FAILED: NodeOutcome = {
+  percent: 100,
+  status: `Couldn't install: ${CUSTOM_NODE_CLONE_FAILURE}`,
+  error: true
+}
+const NODES_MIDWAY: NodeOutcome[] = [
+  NODE_INSTALLED,
+  NODE_FAILED,
+  { percent: -1, status: 'Installing its Python packages…' }
+]
+const NODES_FINISHED = [NODE_INSTALLED, NODE_FAILED, NODE_INSTALLED]
+const FINISH_AFTER_MS = 1500
+
+function customNodesFailedResult(failed: CustomNodeChoice[]): { ok: false; message: string } {
+  const nodes = failed.map((choice) => `• ${choice.name}: ${CUSTOM_NODE_CLONE_FAILURE}`)
+  return {
+    ok: false,
+    message: `ComfyUI is installed, but these custom nodes couldn't be installed:\n${nodes.join('\n')}`
+  }
+}
+
+function chosenCustomNodes(build: unknown): CustomNodeChoice[] {
+  const value = (build as { customNodes?: unknown } | undefined)?.customNodes
+  return Array.isArray(value) ? (value as CustomNodeChoice[]) : []
+}
+
 function installThatReachesCustomNodes(
-  bridge: FakeBridge
+  bridge: FakeBridge,
+  outcomes: NodeOutcome[],
+  finish: boolean
 ): (installationId: string) => Promise<void> {
   return (installationId) => {
     const build = bridge.installations.find((inst) => inst.id === installationId)
-    const nodes = normalizeCustomNodeChoices(build?.customNodes)
+    const nodes = chosenCustomNodes(build)
     const nodeSteps = nodes.map((choice) => ({
       phase: customNodeStepPhase(choice),
       label: `Install ${choice.name}`
     }))
-    const send = (phase: string, percent: number, status: string, error?: boolean): void =>
-      bridge.emit('onInstallProgress', {
-        installationId,
-        phase,
-        percent,
-        status,
-        ...(error ? { error } : {})
-      })
     bridge.emit('onInstallProgress', {
       installationId,
       phase: 'steps',
       steps: [...INSTALL_STEPS, ...nodeSteps]
     })
-    for (const step of INSTALL_STEPS) send(step.phase, 100, 'Done')
-    const [first, failing, current] = nodeSteps
-    if (first) send(first.phase, 100, 'Installed')
-    if (failing) {
-      send(failing.phase, 100, "Couldn't install: git clone failed (exit 128)", true)
-      bridge.emit('onComfyOutput', {
+    for (const step of INSTALL_STEPS) {
+      bridge.emit('onInstallProgress', {
         installationId,
-        text: `[custom-nodes] Could not install ${nodes[1]!.name}: git clone failed (exit 128): fatal: repository not found\n`
+        phase: step.phase,
+        percent: 100,
+        status: 'Done'
       })
     }
-    if (current) send(current.phase, -1, 'Installing its Python packages…')
-    return NEVER_SETTLES
+    outcomes.slice(0, nodes.length).forEach((outcome, index) => {
+      const choice = nodes[index]
+      if (!choice) return
+      bridge.emit('onInstallProgress', {
+        installationId,
+        phase: customNodeStepPhase(choice),
+        ...outcome
+      })
+      if (!outcome.error) return
+      bridge.emit('onComfyOutput', {
+        installationId,
+        text: `[custom-nodes] Could not install ${choice.name}: ${CUSTOM_NODE_CLONE_FAILURE}: fatal: repository not found\n`
+      })
+    })
+    if (!finish) return NEVER_SETTLES
+    const failed = nodes.filter((_, index) => outcomes[index]?.error === true)
+    return new Promise((resolve) => {
+      setTimeout(() => resolve(customNodesFailedResult(failed) as never), FINISH_AFTER_MS)
+    })
   }
 }
 
-async function pickCustomNodes({ click, see, bridge }: PreviewStage): Promise<void> {
+async function pickCustomNodes(stage: PreviewStage, finish = false): Promise<void> {
+  const { click, see, bridge } = stage
   await click('[data-testid="app-sidebar-new-build"]')
   await click('[data-testid="install-custom-nodes-toggle"]')
   await click('[data-testid="install-custom-node-comfyui-kjnodes"] [role="checkbox"]')
   await click('[data-testid="install-custom-node-comfyui-videohelpersuite"] [role="checkbox"]')
-  const link = (await see('[data-testid="install-custom-node-link"]')) as HTMLInputElement
-  link.value = 'https://github.com/someone/ComfyUI-My-Nodes'
-  link.dispatchEvent(new Event('input', { bubbles: true }))
+  await typeInto(
+    stage,
+    '[data-testid="install-custom-node-link"]',
+    'https://github.com/someone/ComfyUI-My-Nodes'
+  )
   await click('[data-testid="install-custom-node-add"]')
   await see('[data-testid="install-custom-node-linked"]')
   await click('[data-testid="custom-nodes-save"]')
   await see('[data-testid="install-custom-nodes-toggle"]')
-  bridge.reply({ installInstance: installThatReachesCustomNodes(bridge) })
+  bridge.reply({
+    installInstance: installThatReachesCustomNodes(
+      bridge,
+      finish ? NODES_FINISHED : NODES_MIDWAY,
+      finish
+    )
+  })
+}
+
+async function typeInto(stage: PreviewStage, selector: string, value: string): Promise<void> {
+  const input = (await stage.see(selector)) as HTMLInputElement
+  input.value = value
+  input.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
 const MANY_CUSTOM_NODE_LINKS = [
@@ -276,13 +336,15 @@ const MANY_CUSTOM_NODE_LINKS = [
   'ComfyUI-Frame-Interpolation'
 ]
 
-async function addManyCustomNodeLinks({ click, see }: PreviewStage): Promise<void> {
-  await click('[data-testid="install-custom-node-link-open"]')
+async function addManyCustomNodeLinks(stage: PreviewStage): Promise<void> {
+  await stage.click('[data-testid="install-custom-node-link-open"]')
   for (const repo of MANY_CUSTOM_NODE_LINKS) {
-    const link = (await see('[data-testid="install-custom-node-link"]')) as HTMLInputElement
-    link.value = `https://github.com/someone/${repo}`
-    link.dispatchEvent(new Event('input', { bubbles: true }))
-    await click('[data-testid="install-custom-node-add"]')
+    await typeInto(
+      stage,
+      '[data-testid="install-custom-node-link"]',
+      `https://github.com/someone/${repo}`
+    )
+    await stage.click('[data-testid="install-custom-node-add"]')
   }
 }
 
@@ -338,6 +400,20 @@ function launchLikeDesktop(bridge: FakeBridge): void {
   })
 }
 
+function launchThatKeepsStarting(bridge: FakeBridge): void {
+  bridge.reply({
+    launchCatalogWorkflow: async (_id, target) => {
+      if (target.where === 'local') {
+        bridge.emit('onInstanceLaunching', {
+          installationId: target.build,
+          installationName: 'ComfyUI'
+        })
+      }
+      return new Promise<never>(() => {})
+    }
+  })
+}
+
 async function openExploreWorkflows({ bridge, click, see }: PreviewStage): Promise<void> {
   launchLikeDesktop(bridge)
   await click('[data-testid="app-sidebar-workflows"]')
@@ -376,6 +452,30 @@ const ALL_SCENARIOS: PreviewScenario[] = [
       stage.bridge.reply({ installInstance: installThatKeepsRunning(stage.bridge) })
       await acceptTermsAndInstall(stage)
       await stage.click('[data-testid="home-build-open"]')
+    }
+  },
+  {
+    id: 'installing-builds',
+    title: 'First build installing, on Builds',
+    ready: '.chooser-view [data-testid^="chooser-tile-progress-"]',
+    seed: () => FIRST_USE,
+    arrange: async (stage) => {
+      stage.bridge.reply({ installInstance: installThatKeepsRunning(stage.bridge) })
+      await acceptTermsAndInstall(stage)
+      await stage.see('[data-testid="home-build-progress"]')
+      await stage.click('[data-testid="app-sidebar-chooser"]')
+    }
+  },
+  {
+    id: 'installing-build-page',
+    title: 'First build installing, its build page',
+    ready: '.build-details-meta',
+    seed: () => FIRST_USE,
+    arrange: async (stage) => {
+      stage.bridge.reply({ installInstance: installThatKeepsRunning(stage.bridge) })
+      await acceptTermsAndInstall(stage)
+      await stage.see('[data-testid="home-build-progress"]')
+      await stage.click('[data-testid="app-sidebar-build-inst-1"]')
     }
   },
   {
@@ -478,7 +578,7 @@ const ALL_SCENARIOS: PreviewScenario[] = [
   },
   {
     id: 'new-build-custom-nodes-page',
-    title: 'New build, Custom nodes page',
+    title: 'New build, Custom nodes page with a GitHub link',
     ready: '[data-testid="install-custom-node-linked"]',
     seed: (machine) => ({ installations: everydayBuilds(machine) }),
     arrange: async (stage) => {
@@ -498,12 +598,44 @@ const ALL_SCENARIOS: PreviewScenario[] = [
     }
   },
   {
+    id: 'new-build-custom-nodes-search',
+    title: 'New build, Custom nodes search results',
+    ready: '[data-testid="install-custom-node-comfyui-impact-subpack"]',
+    seed: (machine) => ({ installations: everydayBuilds(machine) }),
+    arrange: async (stage) => {
+      await stage.click('[data-testid="app-sidebar-new-build"]')
+      await stage.click('[data-testid="install-custom-nodes-toggle"]')
+      await typeInto(stage, '[data-testid="install-custom-node-search"] input', 'impact')
+    }
+  },
+  {
+    id: 'new-build-custom-nodes-older-desktop',
+    title: 'New build on a Desktop without custom node install',
+    ready: '[data-testid="config-summary"]',
+    seed: (machine) => ({ installations: everydayBuilds(machine) }),
+    arrange: async ({ click, bridge }) => {
+      delete bridge.api.searchCustomNodes
+      await click('[data-testid="app-sidebar-new-build"]')
+    }
+  },
+  {
     id: 'install-steps-custom-nodes',
     title: 'Install steps with custom nodes, one failed',
-    ready: '[data-testid="build-progress-step"][data-state="failed"]',
+    ready: '[data-testid="build-progress-step"][data-state="warning"]',
     seed: (machine) => ({ installations: everydayBuilds(machine) }),
     arrange: async (stage) => {
       await pickCustomNodes(stage)
+      await stage.click('.config-continue')
+      await stage.click('[data-testid="home-build-open"][aria-label*="ComfyUI 2"]')
+    }
+  },
+  {
+    id: 'install-finished-custom-node-failed',
+    title: 'Install finished, one custom node failed',
+    ready: '[data-testid="build-progress-warnings"]',
+    seed: (machine) => ({ installations: everydayBuilds(machine) }),
+    arrange: async (stage) => {
+      await pickCustomNodes(stage, true)
       await stage.click('.config-continue')
       await stage.click('[data-testid="home-build-open"][aria-label*="ComfyUI 2"]')
     }
@@ -534,7 +666,7 @@ const ALL_SCENARIOS: PreviewScenario[] = [
     arrange: async (stage) => {
       await openExploreWorkflows(stage)
       await stage.click('[data-testid="explore-filters"]')
-      await stage.click('[data-testid="explore-filter-useCase"]')
+      await stage.click('[data-testid="explore-filter-category"]')
       await stage.click('[data-testid="workflow-browse-video"]')
       await stage.click('[data-testid="explore-filter-runsOn"]')
       await stage.click('[data-testid="workflow-filter-runsOn-local"]')
@@ -549,27 +681,43 @@ const ALL_SCENARIOS: PreviewScenario[] = [
     arrange: openWorkflowPage
   },
   {
-    id: 'workflow-page-graph',
-    needsCatalogWorkflows: true,
-    title: 'Workflow page: graph',
-    ready: '[data-testid="workflow-graph-node"]',
-    seed: exploreSeed,
-    arrange: async (stage) => {
-      await openWorkflowPage(stage)
-      await stage.click('[data-testid="workflow-tab-graph"]')
-    }
-  },
-  {
     id: 'workflow-page-download',
     needsCatalogWorkflows: true,
     title: 'Workflow page: models to download',
-    ready: '[data-testid="catalog-workflow-note"]',
+    ready: '[data-testid="catalog-workflow-open-without-files"]',
     seed: exploreSeed,
     arrange: async (stage) => {
       await openWorkflowPage(stage)
       await stage.press('[data-testid="catalog-workflow-target"]', 'Enter')
       await stage.click('[data-testid="catalog-workflow-target-local:inst-video-experiments"]')
-      await stage.click('[data-testid="workflow-needs"]')
+    }
+  },
+  {
+    id: 'workflow-page-starting',
+    needsCatalogWorkflows: true,
+    title: 'Workflow page: opening on a build that is still starting',
+    ready: '[data-testid="catalog-workflow-note"]',
+    seed: exploreSeed,
+    arrange: async (stage) => {
+      await openWorkflowPage(stage)
+      launchThatKeepsStarting(stage.bridge)
+      await stage.click('[data-testid="catalog-workflow-action"]')
+    }
+  },
+  {
+    id: 'workflow-page-after-cloud-run',
+    needsCatalogWorkflows: true,
+    title: 'Workflow page: opened again after a run on Comfy Cloud',
+    ready: '[data-testid="catalog-workflow-action"]',
+    seed: exploreSeed,
+    arrange: async (stage) => {
+      await openWorkflowPage(stage)
+      await stage.press('[data-testid="catalog-workflow-target"]', 'Enter')
+      await stage.click('[data-testid="catalog-workflow-target-cloud"]')
+      await stage.click('[data-testid="catalog-workflow-action"]')
+      await pause(OPEN_MS * 2)
+      await stage.click(`[data-testid="workflow-card-${LTX_WORKFLOW_ID}"]`)
+      await stage.see('[data-testid="workflow-needs-state"]')
     }
   },
   {

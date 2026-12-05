@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, toRaw, watch, type Component } from 'vue'
+import { ref, computed, onMounted, toRaw, type Component } from 'vue'
 import { Box, GitBranch, GitFork, Package, ScanSearch, Tag } from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
-import { TID } from '../../../shared/testIds'
+import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 import { useModal } from '../composables/useModal'
+import { useBuildNameCheck } from '../composables/useBuildNameCheck'
 import SetupFormRow from './SetupFormRow.vue'
 import InstallLocationRow from './InstallLocationRow.vue'
 import InstallNameInput from './InstallNameInput.vue'
-import { DEFAULT_INSTALL_NAME } from '../../../shared/defaultInstallName'
+import { DEFAULT_INSTALL_NAME } from '@comfyorg/desktop-host-contract/src/shared/defaultInstallName'
 import { BaseSelect, type BaseSelectOption } from './ui'
 
 import type { ProbeResult } from '../types/ipc'
@@ -28,33 +29,10 @@ const selectedProbe = ref<ProbeResult | null>(null)
 const venvOverride = ref<string | null>(null)
 const probing = ref(false)
 const saving = ref(false)
-const nameTaken = ref(false)
-
-const nameError = computed(() => {
-  if (name.value.length > 0 && name.value.trim().length === 0) return t('newInstall.nameWhitespace')
-  if (nameTaken.value) return t('errors.duplicateName', { name: name.value.trim() })
-  return ''
-})
+const { nameError, flagNameTaken } = useBuildNameCheck(name)
 
 const canSave = computed(
   () => !!trackPath.value && !!selectedProbe.value && !saving.value && !nameError.value
-)
-
-let nameCheck = 0
-watch(
-  () => name.value.trim(),
-  (typed) => {
-    const check = ++nameCheck
-    nameTaken.value = false
-    if (!typed) return
-    void window.api
-      .getUniqueName(typed)
-      .then((unique) => {
-        if (check === nameCheck) nameTaken.value = unique !== typed
-      })
-      .catch(() => {})
-  },
-  { immediate: true }
 )
 
 let probeGeneration = 0
@@ -194,10 +172,7 @@ async function trackProbedInstall(probed: ProbeResult): Promise<void> {
     })
   if (finalName === null) return
   if (typedName && finalName !== typedName) {
-    if (name.value.trim() === typedName) {
-      nameCheck++
-      nameTaken.value = true
-    }
+    flagNameTaken(typedName)
     return
   }
 

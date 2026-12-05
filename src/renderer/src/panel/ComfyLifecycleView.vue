@@ -12,7 +12,7 @@ import {
 } from '../composables/useReturnToDashboardConfirm'
 import { emitTelemetryAction } from '../lib/telemetry'
 import BrandFinishedSurface from '../components/BrandFinishedSurface.vue'
-import { TID } from '../../../shared/testIds'
+import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 import type { Installation, ShowProgressOpts } from '../types/ipc'
 import { progressTitle } from '../lib/progressTitle'
 

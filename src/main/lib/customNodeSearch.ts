@@ -1,21 +1,26 @@
 import { net } from 'electron'
-import { isRegistryNodeId } from '../../shared/customNodeChoices'
+import { isRegistryNodeId } from '@comfyorg/desktop-host-contract/src/shared/customNodeChoices'
 import {
   CUSTOM_NODE_QUERY_MAX_CHARS,
   CUSTOM_NODE_SEARCH_LIMIT,
   CUSTOM_NODE_SEARCH_MIN_CHARS,
   type CustomNodeSearchResult
-} from '../../shared/customNodeSearch'
+} from '@comfyorg/desktop-host-contract/src/shared/customNodeSearch'
+import { packSearchFallbacks } from './customNodeSearchFallbacks'
 
 export interface AlgoliaConfig {
   appId: string
   apiKey: string
 }
 
+type JsonRecord = Record<string, unknown>
+
 const SEARCH_TIMEOUT_MS = 8000
-const REGISTRY_CANDIDATES = 50
+const MANAGER_PAGE_SIZE = 64
 const FLAGGED_STATUS = 'NodeVersionStatusFlagged'
+const ALGOLIA_INDEX = 'nodes_index'
 const ALGOLIA_ATTRIBUTES = ['id', 'name', 'description', 'total_install', 'latest_version_status']
+const PACK_SEARCHABLE_ATTRIBUTES = ['name', 'description']
 
 export function algoliaConfigFromBuild(): AlgoliaConfig | null {
   const appId = import.meta.env.MAIN_VITE_ALGOLIA_APP_ID
@@ -50,23 +55,22 @@ function toResult(
   }
 }
 
-function records(value: unknown, key: string): Record<string, unknown>[] {
+function records(value: unknown, key: string): JsonRecord[] {
   if (!value || typeof value !== 'object') return []
-  const list = (value as Record<string, unknown>)[key]
+  const list = (value as JsonRecord)[key]
   return Array.isArray(list)
-    ? list.filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
+    ? list.filter((item): item is JsonRecord => !!item && typeof item === 'object')
     : []
 }
 
-function unique(results: (CustomNodeSearchResult | null)[]): CustomNodeSearchResult[] {
-  const seen = new Set<string>()
-  const kept: CustomNodeSearchResult[] = []
+function mostDownloadedFirst(results: (CustomNodeSearchResult | null)[]): CustomNodeSearchResult[] {
+  const byId = new Map<string, CustomNodeSearchResult>()
   for (const result of results) {
-    if (!result || seen.has(result.id)) continue
-    seen.add(result.id)
-    kept.push(result)
+    if (result && !byId.has(result.id)) byId.set(result.id, result)
   }
-  return kept.slice(0, CUSTOM_NODE_SEARCH_LIMIT)
+  return [...byId.values()]
+    .sort((a, b) => b.downloads - a.downloads)
+    .slice(0, CUSTOM_NODE_SEARCH_LIMIT)
 }
 
 async function readJson(response: Response): Promise<unknown> {
@@ -74,34 +78,54 @@ async function readJson(response: Response): Promise<unknown> {
   return response.json()
 }
 
+function packSearchRequest(query: string): JsonRecord {
+  return {
+    indexName: ALGOLIA_INDEX,
+    query,
+    attributesToRetrieve: ALGOLIA_ATTRIBUTES,
+    restrictSearchableAttributes: PACK_SEARCHABLE_ATTRIBUTES,
+    hitsPerPage: MANAGER_PAGE_SIZE,
+    page: 0
+  }
+}
+
+async function queryAlgolia(queries: string[], config: AlgoliaConfig): Promise<JsonRecord[]> {
+  const response = await net.fetch(`https://${config.appId}-dsn.algolia.net/1/indexes/*/queries`, {
+    method: 'POST',
+    credentials: 'omit',
+    redirect: 'error',
+    signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Algolia-Application-Id': config.appId,
+      'X-Algolia-API-Key': config.apiKey
+    },
+    body: JSON.stringify({ requests: queries.map(packSearchRequest), strategy: 'none' })
+  })
+  return records(await readJson(response), 'results').flatMap((result) => records(result, 'hits'))
+}
+
+async function algoliaHits(query: string, config: AlgoliaConfig): Promise<JsonRecord[]> {
+  const hits = await queryAlgolia([query], config)
+  const fallbacks = packSearchFallbacks(query)
+  if (hits.length > 0 || fallbacks.length === 0) return hits
+  return queryAlgolia(fallbacks, config)
+}
+
 async function searchAlgolia(
   query: string,
   config: AlgoliaConfig
 ): Promise<CustomNodeSearchResult[]> {
-  const response = await net.fetch(
-    `https://${config.appId}-dsn.algolia.net/1/indexes/nodes_index/query`,
-    {
-      method: 'POST',
-      credentials: 'omit',
-      redirect: 'error',
-      signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Algolia-Application-Id': config.appId,
-        'X-Algolia-API-Key': config.apiKey
-      },
-      body: JSON.stringify({
-        query,
-        hitsPerPage: CUSTOM_NODE_SEARCH_LIMIT,
-        attributesToRetrieve: ALGOLIA_ATTRIBUTES,
-        restrictSearchableAttributes: ['name', 'description']
-      })
-    }
-  )
-  const hits = records(await readJson(response), 'hits')
-  return unique(
+  const hits = await algoliaHits(query, config)
+  return mostDownloadedFirst(
     hits.map((hit) =>
-      toResult(hit.id, hit.name, hit.description, hit.total_install, hit.latest_version_status)
+      toResult(
+        hit.id ?? hit.objectID,
+        hit.name,
+        hit.description,
+        hit.total_install,
+        hit.latest_version_status
+      )
     )
   )
 }
@@ -109,21 +133,19 @@ async function searchAlgolia(
 async function searchRegistry(query: string): Promise<CustomNodeSearchResult[]> {
   const url = new URL('https://api.comfy.org/nodes/search')
   url.searchParams.set('search', query)
-  url.searchParams.set('limit', String(REGISTRY_CANDIDATES))
+  url.searchParams.set('limit', String(MANAGER_PAGE_SIZE))
+  url.searchParams.set('page', '1')
   const response = await net.fetch(url.toString(), {
     credentials: 'omit',
     redirect: 'error',
     signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS)
   })
   const nodes = records(await readJson(response), 'nodes')
-  const results = nodes.map((node) => {
-    const latest = node.latest_version as Record<string, unknown> | undefined
-    return toResult(node.id, node.name, node.description, node.downloads, latest?.status)
-  })
-  return unique(
-    results
-      .filter((result): result is CustomNodeSearchResult => result !== null)
-      .sort((a, b) => b.downloads - a.downloads)
+  return mostDownloadedFirst(
+    nodes.map((node) => {
+      const latest = node.latest_version as JsonRecord | undefined
+      return toResult(node.id, node.name, node.description, node.downloads, latest?.status)
+    })
   )
 }
 

@@ -42,16 +42,20 @@ describe('searchCustomNodes', () => {
   it('asks Algolia the way the Manager does and maps its hits', async () => {
     fetchMock.mockResolvedValueOnce(
       json({
-        hits: [
+        results: [
           {
-            id: 'comfyui-impact-pack',
-            name: 'ComfyUI Impact Pack',
-            description: 'Detailers',
-            total_install: 3_700_000,
-            latest_version_status: 'NodeVersionStatusFlagged'
-          },
-          { id: '../escape', name: 'Bad' },
-          { id: 'comfyui-impact-pack', name: 'Duplicate' }
+            hits: [
+              {
+                id: 'comfyui-impact-pack',
+                name: 'ComfyUI Impact Pack',
+                description: 'Detailers',
+                total_install: 3_700_000,
+                latest_version_status: 'NodeVersionStatusFlagged'
+              },
+              { id: '../escape', name: 'Bad' },
+              { id: 'comfyui-impact-pack', name: 'Duplicate' }
+            ]
+          }
         ]
       })
     )
@@ -68,13 +72,89 @@ describe('searchCustomNodes', () => {
       }
     ])
     const [url, init] = fetchCall(0)
-    expect(url).toBe('https://APP123-dsn.algolia.net/1/indexes/nodes_index/query')
+    expect(url).toBe('https://APP123-dsn.algolia.net/1/indexes/*/queries')
     expect(init?.method).toBe('POST')
     expect(init?.headers).toMatchObject({
       'X-Algolia-Application-Id': 'APP123',
       'X-Algolia-API-Key': 'search-key'
     })
-    expect(JSON.parse(String(init?.body))).toMatchObject({ query: 'impact', hitsPerPage: 20 })
+    expect(JSON.parse(String(init?.body))).toEqual({
+      strategy: 'none',
+      requests: [
+        {
+          indexName: 'nodes_index',
+          query: 'impact',
+          attributesToRetrieve: [
+            'id',
+            'name',
+            'description',
+            'total_install',
+            'latest_version_status'
+          ],
+          restrictSearchableAttributes: ['name', 'description'],
+          hitsPerPage: 64,
+          page: 0
+        }
+      ]
+    })
+  })
+
+  it('ranks the Manager page by downloads, like the Manager, and keeps the top 20', async () => {
+    const hits = Array.from({ length: 64 }, (_, i) => ({
+      objectID: `pack-${i}`,
+      name: `Pack ${i}`,
+      total_install: i * 10
+    }))
+    fetchMock.mockResolvedValueOnce(json({ results: [{ hits }] }))
+
+    const results = await searchCustomNodes('pack', ALGOLIA)
+
+    expect(results).toHaveLength(20)
+    expect(results[0]?.id).toBe('pack-63')
+    expect(results.at(-1)?.id).toBe('pack-44')
+  })
+
+  it('retries a GitHub link as its repository name when it finds nothing, like the Manager', async () => {
+    fetchMock.mockResolvedValueOnce(json({ results: [{ hits: [] }] })).mockResolvedValueOnce(
+      json({
+        results: [
+          { hits: [{ id: 'comfyui-kjnodes', name: 'ComfyUI-KJNodes', total_install: 4 }] },
+          { hits: [{ id: 'comfyui-kjnodes', name: 'ComfyUI-KJNodes', total_install: 4 }] }
+        ]
+      })
+    )
+
+    const results = await searchCustomNodes('https://github.com/kijai/ComfyUI-KJNodes.git', ALGOLIA)
+
+    expect(results.map((result) => result.id)).toEqual(['comfyui-kjnodes'])
+    const retried = JSON.parse(String(fetchCall(1)[1]?.body)) as {
+      requests: Array<{ query: string }>
+    }
+    expect(retried.requests.map((request) => request.query)).toEqual([
+      'ComfyUI-KJNodes',
+      'ComfyUI KJNodes'
+    ])
+  })
+
+  it('falls back to the registry when the repository-name retry fails', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json({ results: [{ hits: [] }] }))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(json({ nodes: [registryNode('comfyui-kjnodes', 4)] }))
+
+    const results = await searchCustomNodes('kijai/ComfyUI-KJNodes', ALGOLIA)
+
+    expect(results.map((result) => result.id)).toEqual(['comfyui-kjnodes'])
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(new URL(fetchCall(2)[0]).pathname).toBe('/nodes/search')
+  })
+
+  it('keeps an empty answer when the repository-name retry finds nothing', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json({ results: [{ hits: [] }] }))
+      .mockResolvedValueOnce(json({ results: [{ hits: [] }, { hits: [] }] }))
+    expect(await searchCustomNodes('kijai/ComfyUI-KJNodes', ALGOLIA)).toEqual([])
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
   it('falls back to the registry, most downloaded first, when Algolia fails', async () => {
@@ -95,6 +175,7 @@ describe('searchCustomNodes', () => {
     const registryUrl = new URL(fetchCall(1)[0])
     expect(registryUrl.origin + registryUrl.pathname).toBe('https://api.comfy.org/nodes/search')
     expect(registryUrl.searchParams.get('search')).toBe('pack')
+    expect(registryUrl.searchParams.get('limit')).toBe('64')
   })
 
   it('goes straight to the registry when the build has no Algolia keys', async () => {

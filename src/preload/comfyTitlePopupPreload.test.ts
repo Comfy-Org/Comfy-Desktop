@@ -20,7 +20,7 @@ vi.mock('electron', () => ({
 
 import './comfyTitlePopupPreload'
 import type { ComfyTitlePopupBridge, PopupGlobalSettingsSnapshot } from './comfyTitlePopupPreload'
-import { PICKER_SETTINGS_CHANNELS } from '../types/ipc'
+import { PICKER_SETTINGS_CHANNELS } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 const GLOBAL_SETTINGS_CHANNEL = 'comfy-titlepopup:global-settings-changed'
 

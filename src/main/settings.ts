@@ -1,4 +1,5 @@
 import path from 'path'
+import type { KnownSettings } from '@comfyorg/desktop-host-contract/src/types/settings'
 import fs from 'fs'
 import { app } from 'electron'
 import {
@@ -14,7 +15,7 @@ import {
   isNewWindowDashboardPage,
   isShownDashboardPage,
   type NewWindowDashboardPage
-} from '../shared/dashboardPages'
+} from '@comfyorg/desktop-host-contract/src/shared/dashboardPages'
 import {
   readFileSafe,
   readFileSafeAsync,
@@ -22,53 +23,7 @@ import {
   type SafeReadOutcome
 } from './lib/safe-file'
 
-export interface KnownSettings {
-  cacheDir: string
-  maxCachedDownloads: number
-  onAppClose: 'tray' | 'quit'
-  modelsDirs: string[]
-  inputDir: string
-  outputDir: string
-  installDir: string
-  language?: string
-  theme?: string
-  autoUpdate?: boolean
-  autoInstallUpdates?: boolean
-  autoLaunchOnStartup?: string
-  autoStartAwaitingFirstStart?: string
-  confirmBeforeClosingWindow?: boolean
-  openComfyInNewWindow?: boolean
-  startPage?: NewWindowDashboardPage
-  keepComfyRunningWhenWindowCloses?: boolean
-  warnBeforeRunningMultipleInstances?: boolean
-  hardwareAcceleration?: boolean
-  pypiMirror?: string
-  useChineseMirrors?: boolean
-  chineseMirrorsPrompted?: boolean
-  telemetryEnabled?: boolean
-  betaFeaturesEnabled?: boolean
-  firstUseCompleted?: boolean
-  minimaxAnnouncementSeen?: boolean
-  cloudNodesAnnouncementSeen?: boolean
-  comfyRouterAnnouncementSeen?: boolean
-  hasSeenCentralPillHint?: boolean
-  homeTourAudience?: 'new' | 'updated'
-  homeTourDone?: boolean
-  betaNoticeAnnouncedArgs?: string[]
-  hideCloudFromPicker?: boolean
-  oemManagedModelDirs?: string[]
-  oemWorkflowImportVersion?: number
-  lastSaveDialogDir?: string
-  dashboardWorkspaceId?: string
-  pendingDownloadedUpdateVersion?: string
-  lastStartupUpdateAttemptVersion?: string
-  startupInstallNotReadyVersion?: string
-  startupInstallNotReadyCount?: number
-  pendingDesktopUpdateAttemptId?: string
-  pendingDesktopUpdateAttemptVersion?: string
-  installUpdatesOnStartup?: boolean
-  showInstallerUI?: boolean
-}
+export type { KnownSettings }
 
 export type Settings = KnownSettings & Record<string, unknown>
 

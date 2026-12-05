@@ -255,6 +255,14 @@ export interface ComfyDesktopLocalModel {
    */
   run?: string
 }
+export type ComfyDesktopLocalUpdate =
+  | {
+      state: 'done' | 'cancelled'
+    }
+  | {
+      state: 'failed'
+      error: string
+    }
 export interface ComfyDesktopLocalDownload {
   state: 'done' | 'failed' | 'cancelled'
   error?: string
@@ -352,6 +360,8 @@ export interface ComfyDesktopLocalBuild {
   name: string
   /** Its ComfyUI version, such as `0.42.1`, when Desktop knows it. Absent on Desktop builds that predate it. */
   version?: string
+  /** The available update label from Desktop’s cached check for this build, when known. It may name a distribution version or a commit. */
+  updateVersion?: string
   /** True when it is running now. Absent on Desktop builds that predate it. */
   running?: boolean
   /**
@@ -405,6 +415,15 @@ export interface ComfyDesktopHostedLocalBridge {
   getLocal(want?: ComfyDesktopLocalRequirements): Promise<ComfyDesktopLocalComfy>
   /** Starts the ComfyUI if it is stopped, after its install finishes if it is installing, and resolves once it answers, or with the state and `error` if it could not start. */
   startLocal(want?: ComfyDesktopLocalRequirements): Promise<ComfyDesktopLocalComfy>
+  /**
+   * Asks for native confirmation and updates the named build using its configured
+   * source. The build must be stopped. If it is running, Desktop asks the person
+   * to stop it in Manage and offers to restart it when they retry the update.
+   * With a minimum, resolves as done once the installed
+   * ComfyUI satisfies it. Without one, requests the available update.
+   * Absent on Desktop builds that predate it.
+   */
+  updateLocal?(request: { build: string; minVersion?: string }): Promise<ComfyDesktopLocalUpdate>
   /** Rejects when no ComfyUI is running to forward to. */
   localFetch(request: ComfyDesktopLocalRequest): Promise<ComfyDesktopLocalAnswer>
   /** Downloads into the models folder of the build `getLocal` named, running, stopped or still installing, and resolves when the file is there. A build that keeps its models inside its own folder gets them once its install finishes. */
@@ -548,7 +567,18 @@ export interface ComfyDesktopHostedRunsBridge {
  * `run_finished` (how a run on this computer ended, as `outcome`: `success`,
  * `failed`, `cancelled`, or `refused` when a partner API refused the run's
  * content) and `setup` (Desktop installing or starting the ComfyUI an app runs
- * on); it refuses `error` too.
+ * on); it refuses `error` too. One exception: a page reports how a run it
+ * sent to Comfy Cloud ended, which Desktop cannot see, as `run_finished` with
+ * `where: 'cloud'` and an `outcome` from the same list. Desktop keeps only
+ * those two properties, sends at most 20 such events a minute from all pages,
+ * and refuses any other `run_finished` from a page. Older Desktop builds drop
+ * it without telling the page. Desktop sends one `run_finished` for each
+ * prompt a page sends to this computer. When one request of the person takes
+ * several prompts, the page puts `continues: true` in `extra_data.comfy_app`
+ * of each prompt the request goes on from when it succeeds; Desktop then sends
+ * that prompt's `run_finished` only when it does not succeed. A request that
+ * stops after such a prompt succeeds, because the page rejects its result or
+ * ComfyUI refuses the next prompt, gets no `run_finished` for how it ended.
  * Desktop sends at most 60 events a minute for one app and 1,000 page events
  * a session, and drops the rest. Desktop keeps at most 16
  * properties, each named `^[a-z][a-z0-9_]{0,31}$` with a boolean, a finite

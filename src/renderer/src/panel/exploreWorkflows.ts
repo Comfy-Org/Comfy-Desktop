@@ -7,7 +7,6 @@ export type FilterGroup = 'runsOn' | 'model'
 export type MediaShelf = 'images' | 'imageTools' | 'video' | 'videoTools' | 'audio' | '3d' | 'text'
 export type BrowseKind = 'all' | 'useCase' | 'media' | 'collection'
 
-export const CARD_SIZES: readonly CardSize[] = ['small', 'medium', 'large']
 export const WORKFLOW_SORTS: readonly WorkflowSort[] = [
   'recommended',
   'popular',
@@ -207,9 +206,7 @@ export function workflowFacets(
 export function browseValueOf(workflow: CatalogWorkflow): string | null {
   const collection = workflow.collection
   if (!collection) return null
-  const shelf = collection.useCase
-    ? undefined
-    : SHELF_BY_COLLECTION.get(collection.title.toLocaleLowerCase())
+  const shelf = SHELF_BY_COLLECTION.get(collection.title.toLocaleLowerCase())
   return shelf ?? `${COLLECTION_PREFIX}${collection.title}`
 }
 

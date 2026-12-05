@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { CoachmarkBeakPayload } from '../../../types/ipc'
+import type { CoachmarkBeakPayload } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 
 interface TooltipConfig {

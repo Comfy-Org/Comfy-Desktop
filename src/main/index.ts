@@ -13,8 +13,8 @@ import {
 import type { MessageBoxOptions, Tray, WebContentsView } from 'electron'
 import path from 'path'
 import fs from 'fs'
-import { normaliseFirstUseMode } from '../shared/firstUseMode'
-import { isShownDashboardPage } from '../shared/dashboardPages'
+import { normaliseFirstUseMode } from '@comfyorg/desktop-host-contract/src/shared/firstUseMode'
+import { isShownDashboardPage } from '@comfyorg/desktop-host-contract/src/shared/dashboardPages'
 import { execFile } from 'child_process'
 import type { ChildProcess } from 'child_process'
 import todesktop from '@todesktop/runtime'
@@ -96,6 +96,7 @@ import {
   _operationAborts,
   _activeOperationStatus,
   _getLaunchingInstallationIds,
+  _getLaunchingSessionStartedAt,
   _setActiveLaunchPickerWorkspace,
   launchHadWindow,
   stopRunning,
@@ -185,8 +186,8 @@ import {
 import { attachInstall, setAttachFactories, type ZoomResetSource } from './host/attach'
 import { navigatorFor } from './host/buildNavigator'
 import { resetCanvasRendered } from './lib/canvasEntry'
-import { IN_PLACE_RELAUNCH, REQUIRES_STOPPED } from '../types/ipc'
-import type { CloseComfyWindowOptions } from '../types/ipc'
+import { IN_PLACE_RELAUNCH, REQUIRES_STOPPED } from '@comfyorg/desktop-host-contract/src/types/ipc'
+import type { CloseComfyWindowOptions } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { dispatchSessionAction, handleLaunch } from './lib/ipc/sessionActions'
 import { applyAttachHostPreview, clearAttachHostPreview } from './host/attachHostPreview'
 import { takePriorSessionUnclean } from './lib/comfyProcessRecord'
@@ -360,6 +361,15 @@ async function onModelFolderRelaunch({
   await navigatorFor(entry).showSplash(theme)
 }
 
+function dropRelaunchState(entry: ComfyWindowEntry, installationId: string): void {
+  const state = relaunchStates.get(installationId)
+  if (!state) return
+  relaunchStates.delete(installationId)
+  if (!entry.comfyView.webContents.isDestroyed()) {
+    entry.comfyView.webContents.off('will-navigate', state.navBlocker)
+  }
+}
+
 function onComfyRestarted({
   installationId,
   process: _proc
@@ -459,6 +469,7 @@ function onLaunch({
   const existing = getEntryByInstallationId(installationId)
   if (existing && !existing.window.isDestroyed()) {
     consumeAttachClaim(installationId)
+    const openedWhileStarting = existing.comfyUrl === ''
     existing.comfyUrl = comfyUrl
 
     const revealReusedComfy = (): void => {
@@ -469,7 +480,13 @@ function onLaunch({
       refreshComfyTabBody(installationId)
     }
 
-    if (!existing.comfyView.webContents.isDestroyed()) {
+    if (openedWhileStarting) {
+      dropRelaunchState(existing, installationId)
+      revealReusedComfy()
+      if (!existing.comfyView.webContents.isDestroyed()) {
+        navigatorFor(existing).startOpening(comfyUrl)
+      }
+    } else if (!existing.comfyView.webContents.isDestroyed()) {
       existing.comfyView.setBackgroundColor(SPLASH_DARK.bg)
       void navigatorFor(existing).reopenBehindSplash({
         url: comfyUrl,
@@ -517,6 +534,23 @@ function onLaunch({
 
   if (launchHadWindow(installationId)) return
 
+  if (!openInstallWindow(installation, comfyUrl, !url)) return
+
+  if (proc) {
+    proc.on('exit', () => {})
+  }
+}
+
+function onBuildStarting(installation: InstallationRecord): void {
+  openInstallWindow(installation, '', true)
+}
+
+function openInstallWindow(
+  installation: InstallationRecord,
+  comfyUrl: string,
+  isLocal: boolean
+): boolean {
+  const installationId = installation.id
   const initialSourceCategory = sourceMap[installation.sourceId]?.category ?? null
 
   const { entry } = createHostWindow({
@@ -539,17 +573,14 @@ function onLaunch({
     initialSourceCategory
   })
 
-  const attached = attachInstall(entry, { installation, comfyUrl, isLocal: !url })
+  const attached = attachInstall(entry, { installation, comfyUrl, isLocal })
   if (!attached) {
     entry.window.destroy()
-    return
+    return false
   }
 
   prewarmAttachedPanel(entry)
-
-  if (proc) {
-    proc.on('exit', () => {})
-  }
+  return true
 }
 
 ipcMain.handle('quit-app', () => quitApp())
@@ -1110,6 +1141,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     const sacState = await sacStateRead
     console.info('[sac-state] init: state=', sacState)
     mainTelemetry.setSmartAppControlState(sacState)
+    mainTelemetry.setFlagEvaluationBetaFeatures(settings.peekBetaFeaturesEnabled())
     const anonymousDistinctId = recoverPendingIdentityRotation(
       getInitialAnonymousDistinctId(existingInstallation)
     )
@@ -1497,6 +1529,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       getRunningSessionStartedAt: () =>
         Object.fromEntries(Array.from(_runningSessions, ([id, s]) => [id, s.startedAt])),
       getLaunchingInstallationIds: () => _getLaunchingInstallationIds(),
+      getLaunchingSessionStartedAt: () => _getLaunchingSessionStartedAt(),
       getPickerDetailsForInstall: async (installationId) => {
         const inst = await getInstallation(installationId)
         if (!inst) return { settings: null, snapshots: null }
@@ -1640,6 +1673,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     cleanupTempDownloads()
     await ipc.register({
       onLaunch,
+      onBuildStarting,
       onStop,
       onComfyExited,
       onInstanceStarted: (info) => {

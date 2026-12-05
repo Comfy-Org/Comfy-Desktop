@@ -5,7 +5,7 @@ import { Blocks } from '@lucide/vue'
 import Button from '@comfyorg/design-system/button/Button'
 import SetupSummaryRow from './SetupSummaryRow.vue'
 import { SUMMARY_META_CLASS } from '../lib/setupSummary'
-import type { CustomNodeChoice } from '../../../shared/customNodeChoices'
+import type { CustomNodeChoice } from '@comfyorg/desktop-host-contract/src/shared/customNodeChoices'
 
 const props = defineProps<{ choices: CustomNodeChoice[] }>()
 
