@@ -26,7 +26,7 @@ function send(): void {
 </script>
 
 <template>
-  <aside class="hsp" data-testid="sub-panel" :aria-label="`${sub.name} · ${sub.task}`">
+  <aside class="hsp" data-testid="sub-panel" :aria-label="sub.task">
     <header class="hsp-head">
       <Tooltip :content="`Started by ${subagents.title}`" side="bottom">
         <Button
@@ -40,7 +40,7 @@ function send(): void {
         </Button>
       </Tooltip>
       <span class="hsp-dot" :style="{ '--h': String(sub.hue) }" aria-hidden="true" />
-      <span class="min-w-0 flex-1 truncate font-semibold">{{ sub.name }} · {{ sub.task }}</span>
+      <span class="min-w-0 flex-1 truncate font-semibold">{{ sub.task }}</span>
       <HomeSubStatus :status="sub.status" :hue="sub.hue" />
       <Button variant="ghost" size="icon-sm" aria-label="Close agent" @click="emit('close')">
         <X :size="15" />
@@ -53,7 +53,7 @@ function send(): void {
       <CreateComposer
         v-model="text"
         mode="agent"
-        :placeholder="`Message ${sub.name}…`"
+        :placeholder="`Message ${sub.task}…`"
         send
         external
         @ask="send()"

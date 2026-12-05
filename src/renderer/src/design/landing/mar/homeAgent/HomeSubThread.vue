@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ArrowLeft, ChevronDown } from 'lucide-vue-next'
+import { ChevronDown, CornerLeftUp } from 'lucide-vue-next'
 import { ComfyWorkflow } from '../icons/comfyIcons'
 import MarItemMenu from '../pages/MarItemMenu.vue'
 import type { MenuLine } from '../pages/menu'
@@ -15,6 +15,7 @@ import HomeSubStatus from './HomeSubStatus.vue'
 import HomeChatHeader from './HomeChatHeader.vue'
 import { comfyArrow, homeAgent } from './homeAgent'
 import HomeSubBody from './HomeSubBody.vue'
+import HomeSubResult from './HomeSubResult.vue'
 import {
   paneWorkflow,
   replyToSub,
@@ -52,7 +53,7 @@ const STATUS: Record<string, string> = {
 const workflowLines = computed<MenuLine[]>(() =>
   sortedSubs.value.map((x) => ({
     label: x.task,
-    hint: `${x.name} · ${STATUS[x.status]}`,
+    hint: STATUS[x.status],
     checked: homeAgent.canvas ? paneWorkflow.value === x.workflow : sub.value?.id === x.id,
     run: () => (homeAgent.canvas ? showWorkflow(x.workflow) : selectSubChat(x.id))
   }))
@@ -85,22 +86,26 @@ function send(): void {
 <template>
   <div class="hst" data-testid="sub-thread">
     <HomeChatHeader
-      :title="sub ? `${sub.name} · ${sub.task}` : subagents.title"
+      :title="sub ? sub.task : subagents.title"
       :build="subBuild"
       locked
       :renamable="!sub"
       @rename="(t) => (subagents.title = t)"
     >
       <template #lead>
-        <Button
-          v-if="sub"
-          variant="ghost"
-          size="icon-sm"
-          :aria-label="`Back to ${subagents.title}`"
-          @click="selectSubChat('lead')"
-        >
-          <ArrowLeft :size="15" />
-        </Button>
+        <template v-if="sub">
+          <Button
+            variant="ghost"
+            size="sm"
+            class="hst-crumb"
+            :aria-label="`Back to ${subagents.title}`"
+            data-testid="sub-crumb"
+            @click="selectSubChat('lead')"
+          >
+            <CornerLeftUp :size="14" /><span class="max-w-48 truncate">{{ subagents.title }}</span>
+          </Button>
+          <span class="text-subtle-foreground" aria-hidden="true">/</span>
+        </template>
         <span v-if="sub" class="hst-dot" :style="{ '--h': String(sub.hue) }" aria-hidden="true" />
       </template>
       <HomeSubStatus v-if="sub" :status="sub.status" :hue="sub.hue" />
@@ -127,6 +132,17 @@ function send(): void {
                   <span class="mar-avatar"><AgentChat :size="14" /></span>
                   <p class="m-0 pt-1 text-sm leading-relaxed">{{ l.text }}</p>
                 </div>
+                <div
+                  v-else-if="l.kind === 'done' && nameOf(l.sub)"
+                  class="flex gap-3"
+                  data-testid="lead-done"
+                >
+                  <span class="mar-avatar"><AgentChat :size="14" /></span>
+                  <div class="flex min-w-0 flex-1 flex-col gap-2 pt-1 text-sm">
+                    <p class="m-0">{{ nameOf(l.sub)!.task }} is ready.</p>
+                    <HomeSubResult lead :sub="nameOf(l.sub)!" />
+                  </div>
+                </div>
                 <button
                   v-else-if="nameOf(l.sub)"
                   type="button"
@@ -136,7 +152,9 @@ function send(): void {
                 >
                   <span class="hst-dot" :style="{ '--h': String(nameOf(l.sub)!.hue) }" />
                   <span class="text-subtle-foreground">Started</span>
-                  <span class="min-w-0 truncate text-base-foreground">{{ l.text }}</span>
+                  <span class="min-w-0 truncate text-base-foreground">{{
+                    nameOf(l.sub)!.task
+                  }}</span>
                   <HomeSubStatus
                     class="ml-auto"
                     :status="nameOf(l.sub)!.status"
@@ -159,7 +177,7 @@ function send(): void {
             @click="selectSubChat(w.id)"
           >
             <span class="hst-dot" :style="{ '--h': String(w.hue) }" />
-            <span class="shrink-0 text-base-foreground">{{ w.name }}</span>
+            <span class="shrink-0 text-base-foreground">{{ w.task }}</span>
             <span class="min-w-0 truncate text-subtle-foreground">{{ w.question?.text }}</span>
             <span class="ml-auto shrink-0 text-base-foreground">Answer</span>
           </button>
@@ -168,7 +186,7 @@ function send(): void {
             v-model="text"
             class="v15-composer"
             mode="agent"
-            :placeholder="sub ? `Message ${sub.name}…` : 'Ask for a change…'"
+            :placeholder="sub ? `Message ${sub.task}…` : 'Ask for a change…'"
             send
             external
             @ask="send()"
@@ -193,6 +211,10 @@ function send(): void {
 
 <style scoped src="../agent/agentThread.css"></style>
 <style scoped>
+.hst-crumb {
+  margin-left: -8px;
+  color: var(--color-muted-foreground);
+}
 .hst {
   display: flex;
   height: 100%;

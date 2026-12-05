@@ -2,6 +2,7 @@ import { computed, reactive } from 'vue'
 import { createNode, type Link } from '../graph/canvasData'
 import { activeInstance, closeTab, go, hostActions, instances, proto, toast } from '../../useProto'
 import { thumb } from '../../mock'
+import { mock } from '../assets/mock'
 
 /**
  * Homepage Agent (DES-1328) · M3 with subagents (Alex 12-04): a lead chat
@@ -23,11 +24,19 @@ export interface SubChoice {
   note?: string
   cost?: number
 }
+/** What a workflow chat made: its picture or video (mock). Generic chats
+ *  take a picture for their prompt (HomeSubResult). */
+export interface SubOutput {
+  video?: boolean
+  src?: string
+  meta: string
+}
 export interface SubAgent {
   id: string
-  name: string
-  /** The agent's hue (Mar's oklch(… var(--h)) pattern). */
+  /** The agent's hue (Mar's oklch(… var(--h)) pattern): no names (Alex
+   *  12-04), the colour keeps two at work apart. */
   hue: number
+  /** The chat's title: its workflow's topic ("Product shot"). */
   task: string
   workflow: string
   /** The node group it works on. */
@@ -46,9 +55,11 @@ export interface SubAgent {
   replies: { from: 'you' | 'agent'; text: string; startedSub?: string }[]
   /** Context you added to its brief. */
   extra: string[]
+  output?: SubOutput
 }
 export interface LeadLine {
-  kind: 'you' | 'agent' | 'started' | 'summary'
+  /** done: a workflow chat finished; the main chat shows its cards. */
+  kind: 'you' | 'agent' | 'started' | 'done' | 'summary'
   text: string
   sub?: string
 }
@@ -67,7 +78,8 @@ interface Scenario {
   /** The workflows the pane can show, in switcher order. */
   workflows: string[]
   subs: Script[]
-  /** One workflow: no plan line; its workflow chat opens, nested. */
+  /** One workflow: a short reply and its Started line; you stay in the
+   *  orchestrator (Alex 12-04), and open the workflow chat by choice. */
   oneShot?: boolean
   /** Scripted: you ask a workflow chat for something else. */
   flowUp?: { sub: string; at: number; text: string }
@@ -84,7 +96,6 @@ export const SCENARIOS: Record<Exclude<SubScenario, 'off' | 'custom'>, Scenario>
     subs: [
       {
         id: 'ada',
-        name: 'Ada',
         hue: 245,
         task: 'Product shot',
         workflow: 'Product shot',
@@ -93,11 +104,11 @@ export const SCENARIOS: Record<Exclude<SubScenario, 'off' | 'custom'>, Scenario>
         after: [],
         result: 'Sneaker on marble, 4:5 · 2 nodes added',
         brief: 'Make a clean product shot of the sneaker on a marble pedestal, soft daylight.',
+        output: { src: thumb('template_product_placement'), meta: '4:5 · just now' },
         doneAt: 6000
       },
       {
         id: 'milo',
-        name: 'Milo',
         hue: 305,
         task: 'Matching video',
         workflow: 'Product video',
@@ -114,6 +125,11 @@ export const SCENARIOS: Record<Exclude<SubScenario, 'off' | 'custom'>, Scenario>
         },
         result: '5 s video, 16:9, matches the shot',
         brief: 'Make a 5 s video that matches the product shot: same sneaker, same light.',
+        output: {
+          video: true,
+          src: thumb('template_product_placement'),
+          meta: 'Video · 5 s · 16:9'
+        },
         asksAt: 2600,
         doneAt: 2500
       }
@@ -128,22 +144,21 @@ export const SCENARIOS: Record<Exclude<SubScenario, 'off' | 'custom'>, Scenario>
     subs: [
       {
         id: 'ada',
-        name: 'Ada',
         hue: 245,
-        task: 'Fix the faces',
+        task: 'Face fix',
         workflow: 'Portrait fix',
         nodes: ['pf-face'],
         steps: ['Finding the faces…', 'Adding a face detailer…', 'Matching skin tones…'],
         after: [],
         result: 'Face detailer added · 2 faces fixed',
         brief: 'Fix the faces in the generated portrait. Keep the pose and the light.',
+        output: { src: mock('flux-portrait-00004'), meta: '2 faces fixed · just now' },
         doneAt: 6000
       },
       {
         id: 'milo',
-        name: 'Milo',
         hue: 305,
-        task: 'Upscale the result',
+        task: 'Upscale',
         workflow: 'Portrait fix',
         nodes: ['pf-up', 'pf-out'],
         steps: ['Checking the output size…'],
@@ -158,6 +173,7 @@ export const SCENARIOS: Record<Exclude<SubScenario, 'off' | 'custom'>, Scenario>
         },
         result: 'Upscaled 4× with 4x-UltraSharp',
         brief: 'Upscale the fixed portrait. Ask me before picking a model.',
+        output: { src: mock('flux-portrait-00004'), meta: '4× · 4096 × 5120' },
         asksAt: 2400,
         doneAt: 2500
       }
@@ -168,7 +184,7 @@ SCENARIOS.flowsUp = {
   prompt: 'Make a product shot of the sneaker on marble',
   title: 'Sneaker product shot',
   plan: '',
-  summary: 'Both are ready: the product shot, and the video Ada asked for.',
+  summary: 'Both are ready: the product shot, and the matching video you asked for.',
   workflows: ['Product shot', 'Product video'],
   subs: [SCENARIOS.twoWorkflows.subs[0]!],
   oneShot: true,
@@ -209,9 +225,9 @@ const scripts = new Map<string, Script>()
 export const subBuild = computed(
   () => instances.value.find((i) => i.id === subagents.buildId) ?? activeInstance.value
 )
-/** Opens the pane's workflow as a tab in the run's build's ComfyUI. */
-export function openSubWorkflow(): void {
-  hostActions.launch(subBuild.value, paneWorkflow.value)
+/** Opens a workflow (the pane's) as a tab in the run's build's ComfyUI. */
+export function openSubWorkflow(workflow = paneWorkflow.value): void {
+  hostActions.launch(subBuild.value, workflow)
 }
 export const selectedSub = computed(() => subagents.subs.find((s) => s.id === subagents.selected))
 /** The workflow in the pane. */
@@ -256,6 +272,11 @@ function finish(sub: SubAgent): void {
   if (sub.status !== 'working') return
   sub.status = 'done'
   sub.step = ''
+  if (sub.task === VAGUE) {
+    sub.task = 'Text to image'
+    sub.result = sub.result.replace(VAGUE, sub.task)
+  }
+  subagents.lead.push({ kind: 'done', text: sub.task, sub: sub.id })
   if (subagents.subs.every((s) => s.status === 'done') && subScenario.value?.summary)
     subagents.lead.push({ kind: 'summary', text: subScenario.value.summary })
 }
@@ -272,7 +293,7 @@ function launch(script: Script): void {
     extra: []
   })
   const live = subagents.subs[subagents.subs.length - 1]!
-  subagents.lead.push({ kind: 'started', text: `${script.name}: ${script.task}`, sub: script.id })
+  subagents.lead.push({ kind: 'started', text: script.task, sub: script.id })
   if (script.asksAt !== undefined) {
     walk(live, script.steps, Math.max(800, script.asksAt / Math.max(1, script.steps.length)))
     later(script.asksAt, () => {
@@ -314,8 +335,8 @@ export function startSubScenario(id: SubScenario): void {
   proto.mode = 'agent'
   go('agent')
   if (s.oneShot) {
+    subagents.lead.push({ kind: 'agent', text: "On it. I've started a workflow chat for this." })
     launch(s.subs[0]!)
-    subagents.selected = s.subs[0]!.id
   } else {
     later(700, () => subagents.lead.push({ kind: 'agent', text: s.plan }))
     s.subs.forEach((script, i) => later(1100 + i * 300, () => launch(script)))
@@ -325,19 +346,19 @@ export function startSubScenario(id: SubScenario): void {
 }
 
 /** M2/M3: a prompt to the orchestrator. A scripted request runs its
- *  scenario; anything else starts one workflow chat and opens it. */
+ *  scenario; anything else starts one workflow chat, and you stay here. */
 export function orchestrate(prompt: string): void {
   const known = scenarioFor(prompt)
   if (known !== 'off') return startSubScenario(known)
   const title = taskTitle(prompt)
   subagents.custom = {
     prompt,
-    title,
+    title: title === VAGUE ? 'New chat' : title,
     plan: '',
     summary: '',
     workflows: [title],
     oneShot: true,
-    subs: [genericScript('ada', 'Ada', 245, title, prompt)]
+    subs: [genericScript('ada', 245, title, prompt)]
   }
   startSubScenario('custom')
 }
@@ -353,18 +374,21 @@ function taskTitle(prompt: string): string {
     .filter(Boolean)
     .slice(0, 6)
     .join(' ')
-  return t ? t.charAt(0).toUpperCase() + t.slice(1) : 'New workflow'
+  return t && !WEAK.test(t) ? t.charAt(0).toUpperCase() + t.slice(1) : VAGUE
 }
+/** Too vague to name ("build workflow"): New workflow, retitled once the
+ *  agent knows what it made. */
+const VAGUE = 'New workflow'
+const WEAK = /^(a |an |the )?(new )?(workflow|something|it|this|that|image|picture|one)s?$/i
 
-const NAMES = [
-  ['milo', 'Milo', 305],
-  ['juno', 'Juno', 20],
-  ['rex', 'Rex', 160]
+const SLOTS = [
+  ['milo', 305],
+  ['juno', 20],
+  ['rex', 160]
 ] as const
-function genericScript(id: string, name: string, hue: number, task: string, brief: string): Script {
+function genericScript(id: string, hue: number, task: string, brief: string): Script {
   return {
     id,
-    name,
     hue,
     task,
     workflow: task,
@@ -384,17 +408,11 @@ function flowUp(from: SubAgent, text: string): void {
   const known = SCENARIOS.twoWorkflows.subs.find(
     (x) => x.id !== from.id && /video/i.test(text) && /video/i.test(x.task)
   )
-  const pick = NAMES.find(([id]) => !scripts.has(id))
+  const pick = SLOTS.find(([id]) => !scripts.has(id))
   const script =
     known && !scripts.has(known.id)
       ? known
-      : genericScript(
-          pick?.[0] ?? `w${scripts.size}`,
-          pick?.[1] ?? 'Ivy',
-          pick?.[2] ?? 90,
-          task,
-          text
-        )
+      : genericScript(pick?.[0] ?? `w${scripts.size}`, pick?.[1] ?? 90, task, text)
   later(700, () => {
     from.replies.push({
       from: 'agent',
@@ -430,7 +448,7 @@ export function undoSub(id: string): void {
   const sub = subagents.subs.find((s) => s.id === id)
   if (!sub) return
   sub.undone = true
-  toast(`Undid ${sub.name}'s change`)
+  toast(`Undid the change in ${sub.task}`)
 }
 
 /** A message typed into a subchat: noted, and folded into its work. */

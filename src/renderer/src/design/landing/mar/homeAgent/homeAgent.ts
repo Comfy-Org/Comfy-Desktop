@@ -1558,6 +1558,9 @@ function lookFor(prompt: string): { ref: string; pool: string[] } {
   return { ref: mock(hit?.ref ?? 'packshot-clean'), pool: pool.map(mock) }
 }
 
+/** A workflow chat's picture for its prompt (mock, the same pool). */
+export const pictureFor = (prompt: string): string => lookFor(prompt).pool[0]!
+
 function firstPicture(subject = homeAgent.subject, prompt = homeAgent.prompt): string {
   return subject === 'tree' ? treeSrc : lookFor(prompt).pool[0]!
 }

@@ -4,13 +4,13 @@ import { ArrowUpRight, Check, Coins, LoaderCircle, Plus } from 'lucide-vue-next'
 import { AgentChat } from '../icons/agentChat'
 import Button from '../../ui/Button.vue'
 import Input from '../../ui/Input.vue'
+import HomeSubResult from './HomeSubResult.vue'
 import {
   addBriefContext,
   answerSub,
   selectSubChat,
   subagents,
   subScenario,
-  undoSub,
   type SubAgent
 } from './subagents'
 
@@ -98,12 +98,12 @@ const nameOf = (id?: string): SubAgent | undefined => subagents.subs.find((s) =>
             >
           </button>
         </div>
-        <p v-if="sub.status === 'done'" class="m-0 flex items-center gap-2 text-base-foreground">
-          <Check :size="14" class="text-status-running" />{{ sub.undone ? 'Undone' : sub.result }}
-          <Button v-if="!sub.undone" variant="ghost" size="sm" class="ml-1" @click="undoSub(sub.id)"
-            >Undo</Button
-          >
-        </p>
+        <template v-if="sub.status === 'done'">
+          <p class="m-0 flex items-center gap-2 text-base-foreground">
+            <Check :size="14" class="text-status-running" />{{ sub.result }}
+          </p>
+          <HomeSubResult :sub />
+        </template>
       </div>
     </div>
 

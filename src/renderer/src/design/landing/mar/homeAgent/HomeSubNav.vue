@@ -39,8 +39,7 @@ import { rollUp, selectSubChat, sortedSubs, subagents, subScenario } from './sub
     >
       <HomeSubStatus :status="s.status" :hue="s.hue" />
       <span class="min-w-0 truncate">
-        <span class="text-base-foreground">{{ s.name }}</span>
-        <span class="text-subtle-foreground"> · {{ s.task }}</span>
+        <span class="text-base-foreground">{{ s.task }}</span>
       </span>
     </button>
   </div>

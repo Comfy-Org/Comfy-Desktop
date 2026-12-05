@@ -97,14 +97,14 @@ function toThread(s: SubAgent): void {
               type="button"
               class="hsa-tag"
               :aria-expanded="open === s.id"
-              :aria-label="`${s.name}, ${s.status === 'needs' ? 'needs you' : s.status}`"
+              :aria-label="`${s.task}, ${s.status === 'needs' ? 'needs you' : s.status}`"
               @click="open = open === s.id ? '' : s.id"
             >
               <span v-if="s.status === 'needs'" class="hsa-mark" aria-hidden="true">?</span>
               <span v-else-if="s.status === 'failed'" class="hsa-mark is-failed" aria-hidden="true"
                 >!</span
               >
-              {{ s.name }}
+              {{ s.task }}
             </button>
             <span class="hsa-step" :style="{ maxWidth: `${stepW(s.id)}px` }">
               {{ s.step }}
@@ -116,11 +116,12 @@ function toThread(s: SubAgent): void {
             <button type="button" class="hsa-link" @click="undoSub(s.id)">Undo</button>
           </div>
 
-          <div v-if="open === s.id" class="hsa-pop" role="dialog" :aria-label="s.name">
+          <div v-if="open === s.id" class="hsa-pop" role="dialog" :aria-label="s.task">
             <div class="flex items-center gap-2">
               <span class="hsa-dot" aria-hidden="true" />
-              <span class="font-medium text-base-foreground">{{ s.name }}</span>
-              <span class="min-w-0 flex-1 truncate text-subtle-foreground">{{ s.task }}</span>
+              <span class="min-w-0 flex-1 truncate font-medium text-base-foreground">{{
+                s.task
+              }}</span>
               <Button variant="ghost" size="icon-sm" aria-label="Close" @click="open = ''">
                 <X :size="14" />
               </Button>
