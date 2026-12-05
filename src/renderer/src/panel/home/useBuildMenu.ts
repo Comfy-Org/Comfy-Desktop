@@ -8,7 +8,8 @@ import { useCanPromoteToWorkspace } from '../../composables/useCanPromoteToWorks
 import {
   isPromotingToWorkspace,
   useInstallContextMenu,
-  type InstallActionOptions
+  type InstallActionOptions,
+  type ManageOpenOptions
 } from '../../composables/useInstallContextMenu'
 import { useModal } from '../../composables/useModal'
 import { useQuickUpdate } from '../../composables/useQuickUpdate'
@@ -20,7 +21,7 @@ import { homeBuildStatus, isBuildOpenBlocked } from './homeBuild'
 
 export interface BuildMenuHost {
   launch: (build: Installation, opts?: { isRestart?: boolean }) => void | Promise<void>
-  openDetails: (build: Installation) => void | Promise<void>
+  openDetails: (build: Installation, opts?: ManageOpenOptions) => void | Promise<void>
   showProgress: (opts: ShowProgressOpts) => void | Promise<void>
 }
 
@@ -38,7 +39,9 @@ export interface BuildMenuEntry {
 const BUILD_MENU_HOST: InjectionKey<BuildMenuHost> = Symbol('buildMenuHost')
 const NO_HOST: BuildMenuHost = {
   launch: () => {},
-  openDetails: () => {},
+  openDetails: (build, opts) => {
+    if (opts) openInstallManager(build, opts)
+  },
   showProgress: () => {}
 }
 const STOP_WAIT_MS = 15_000
@@ -133,11 +136,10 @@ export function useBuildMenu(
   const install = useBuildProgress(build)
   const { runQuickUpdate } = useQuickUpdate({
     onShowProgress: (opts) => void host.showProgress(opts),
-    onUnavailable: (inst) => openInstallManager(inst, { initialTab: 'update' })
+    onUnavailable: (inst) => void host.openDetails(inst, { initialTab: 'update' })
   })
   const installMenu = useInstallContextMenu({
-    onManage: (inst, options) =>
-      options ? openInstallManager(inst, options) : void host.openDetails(inst),
+    onManage: (inst, options) => void host.openDetails(inst, options),
     onShowProgress: (opts) => void host.showProgress(opts),
     onUpdate: runQuickUpdate,
     canPromoteToWorkspace: useCanPromoteToWorkspace(),

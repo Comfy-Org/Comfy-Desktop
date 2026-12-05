@@ -99,7 +99,7 @@ vi.mock('./CatalogWorkflowDialog.vue', () => ({
 vi.mock('./BuildDetailsView.vue', () => ({
   default: {
     name: 'BuildDetailsView',
-    props: ['installation'],
+    props: ['installation', 'request'],
     emits: ['back', 'launch', 'show-progress'],
     template: '<div data-testid="build-details">{{ installation.name }}</div>'
   }
@@ -3354,6 +3354,43 @@ describe('PanelApp', () => {
 
     expect(wrapper.find('[data-testid="build-details"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="chooser-view"]').attributes('data-visible')).toBe('true')
+  })
+
+  it('runs a build action on its page instead of the old build popup in the main window', async () => {
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    const wrapper = mountPanel()
+    await flushPromises()
+    const api = (window as unknown as { api: { openInstancePicker: ReturnType<typeof vi.fn> } }).api
+
+    mockState.panelTriggerOverlayCallbacks.forEach((cb) =>
+      cb({ kind: 'picker-install-action', installationId: 'test-id', actionId: 'restore-snapshot' })
+    )
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="build-details"]').text()).toBe(SAMPLE_INSTALL.name)
+    expect(wrapper.findComponent({ name: 'BuildDetailsView' }).props('request')).toMatchObject({
+      initialTab: 'snapshots',
+      autoAction: null
+    })
+    expect(api.openInstancePicker).not.toHaveBeenCalled()
+  })
+
+  it('keeps the build popup for build actions in a ComfyUI window, which has no build page', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+    const api = (window as unknown as { api: { openInstancePicker: ReturnType<typeof vi.fn> } }).api
+
+    mockState.panelTriggerOverlayCallbacks.forEach((cb) =>
+      cb({ kind: 'picker-install-action', installationId: 'test-id', actionId: 'rename' })
+    )
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="build-details"]').exists()).toBe(false)
+    expect(api.openInstancePicker).toHaveBeenCalledExactlyOnceWith({
+      installationId: 'test-id',
+      initialTab: 'config',
+      autoAction: 'rename'
+    })
   })
 
   it("leaves a build's details when the window switches screens", async () => {

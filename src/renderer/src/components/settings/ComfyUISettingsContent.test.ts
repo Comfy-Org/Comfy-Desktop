@@ -1633,6 +1633,7 @@ describe('ComfyUISettingsContent', () => {
       await flushPromises()
 
       expect(document.activeElement).toBe(target.querySelector('.build-details-title-name'))
+      expect(w.emitted('auto-action-started')).toEqual([[RUNNING_INSTALL.id, 1]])
 
       w.unmount()
       target.remove()
@@ -1676,6 +1677,7 @@ describe('ComfyUISettingsContent', () => {
       expect(useComfyUISettingsState.runActionStub).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'remove' })
       )
+      expect(w.emitted('auto-action-started')).toEqual([[RUNNING_INSTALL.id, 1]])
 
       w.unmount()
       target.remove()
@@ -1708,6 +1710,92 @@ describe('ComfyUISettingsContent', () => {
       await flushPromises()
 
       expect(useComfyUISettingsState.runActionStub).not.toHaveBeenCalled()
+      expect(
+        w.emitted('auto-action-started'),
+        'Forget waits for the operation, so the request stays pending'
+      ).toBeUndefined()
+
+      w.unmount()
+      target.remove()
+    })
+
+    it('does not forget a build from the sidebar while the host reports an update on it', async () => {
+      useComfyUISettingsState.runActionStub.mockClear()
+      const sectionsBefore = useComfyUISettingsState.sections.value
+      useComfyUISettingsState.sections.value = [
+        ...sectionsBefore,
+        { pinBottom: true, actions: [{ id: 'remove', label: 'Forget' }] }
+      ]
+      onTestFinished(() => {
+        useComfyUISettingsState.sections.value = sectionsBefore
+      })
+      useSessionStore().operationInstances.set(RUNNING_INSTALL.id, { actionId: 'update-comfyui' })
+      const { w, target } = await mountRunningPage({ autoAction: 'remove', autoActionNonce: 1 })
+      await flushPromises()
+
+      expect(useComfyUISettingsState.runActionStub).not.toHaveBeenCalled()
+      expect(w.emitted('auto-action-started')).toBeUndefined()
+
+      w.unmount()
+      target.remove()
+    })
+
+    it('forgets a build once the host update that held a sidebar Forget ends', async () => {
+      useComfyUISettingsState.runActionStub.mockClear()
+      const sectionsBefore = useComfyUISettingsState.sections.value
+      useComfyUISettingsState.sections.value = [
+        ...sectionsBefore,
+        { pinBottom: true, actions: [{ id: 'remove', label: 'Forget' }] }
+      ]
+      onTestFinished(() => {
+        useComfyUISettingsState.sections.value = sectionsBefore
+      })
+      const sessionStore = useSessionStore()
+      sessionStore.operationInstances.set(RUNNING_INSTALL.id, { actionId: 'update-comfyui' })
+      const { w, target } = await mountRunningPage({ autoAction: 'remove', autoActionNonce: 1 })
+      await flushPromises()
+      expect(useComfyUISettingsState.runActionStub).not.toHaveBeenCalled()
+
+      sessionStore.operationInstances.delete(RUNNING_INSTALL.id)
+      await flushPromises()
+      sessionStore.operationInstances.set(RUNNING_INSTALL.id, { actionId: 'check-update' })
+      await flushPromises()
+      sessionStore.operationInstances.delete(RUNNING_INSTALL.id)
+      await flushPromises()
+
+      expect(useComfyUISettingsState.runActionStub).toHaveBeenCalledTimes(1)
+      expect(useComfyUISettingsState.runActionStub).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'remove' })
+      )
+      expect(w.emitted('auto-action-started')).toEqual([[RUNNING_INSTALL.id, 1]])
+
+      w.unmount()
+      target.remove()
+    })
+
+    it('turns Forget off in the page menu while the host updates the build', async () => {
+      const sessionStore = useSessionStore()
+      sessionStore.operationInstances.set(RUNNING_INSTALL.id, { actionId: 'update-comfyui' })
+      const { w, target } = await mountRunningPage()
+      useComfyUISettingsState.runActionStub.mockClear()
+
+      const actions = pageMenu(w).props('actions') as { id: string; enabled?: boolean }[]
+      expect(actions.find((action) => action.id === 'remove')?.enabled).toBe(false)
+
+      pageMenu(w).vm.$emit('pick', { id: 'remove', label: 'Forget' })
+      await flushPromises()
+      expect(useComfyUISettingsState.runActionStub).not.toHaveBeenCalled()
+
+      sessionStore.operationInstances.set(RUNNING_INSTALL.id, { actionId: 'check-update' })
+      await flushPromises()
+      const whileChecking = pageMenu(w).props('actions') as { id: string; enabled?: boolean }[]
+      expect(whileChecking.find((action) => action.id === 'remove')?.enabled).not.toBe(false)
+
+      pageMenu(w).vm.$emit('pick', { id: 'remove', label: 'Forget' })
+      await flushPromises()
+      expect(useComfyUISettingsState.runActionStub).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'remove' })
+      )
 
       w.unmount()
       target.remove()
