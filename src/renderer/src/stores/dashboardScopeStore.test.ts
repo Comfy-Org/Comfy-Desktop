@@ -2,7 +2,7 @@ import { createPinia, disposePinia, setActivePinia } from 'pinia'
 import { stubWindowApi } from '../lib/stubWindowApi'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
-import type { AuthStatus, Workspace } from '../../../types/ipc'
+import type { AuthStatus, Workspace } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { useAuthStore } from './authStore'
 import { useDashboardScopeStore } from './dashboardScopeStore'
 

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import MenuView from './MenuView.vue'
-import type { TitlePopupMenuItem } from '../../../types/ipc'
+import type { TitlePopupMenuItem } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 const items: TitlePopupMenuItem[] = [
   { id: 'performance-test', label: 'Performance tests' },

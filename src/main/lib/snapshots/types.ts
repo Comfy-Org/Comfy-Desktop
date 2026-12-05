@@ -7,7 +7,7 @@ export type {
   SnapshotDiffData,
   SnapshotDiffSummary,
   SnapshotSummary
-} from '../../../types/ipc'
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 export type RestoreMode = 'exact' | 'compatible'
 

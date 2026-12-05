@@ -1,6 +1,6 @@
 import { formatTime } from '../../lib/util'
 import { t } from '../../lib/i18n'
-import type { TemplateDownloadStatus } from '../../../types/ipc'
+import type { TemplateDownloadStatus } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 export interface FileProgress {
   name: string

@@ -7,7 +7,7 @@ const mockSettingsSet = vi.fn((key: string, value: unknown) => {
 
 const mockBeta = { resolved: false }
 const catalogWorkflows = vi.hoisted(() => ({ enabled: true }))
-vi.mock('../../../shared/catalogWorkflows', () => ({
+vi.mock('@comfyorg/desktop-host-contract/src/shared/catalogWorkflows', () => ({
   catalogWorkflowsEnabled: () => catalogWorkflows.enabled
 }))
 const mockConsent: { withheld: boolean } = { withheld: false }
@@ -24,7 +24,11 @@ vi.mock('./shared', async () => {
       telemetryConsent: () => (mockConsent.withheld ? undefined : mockSettings.telemetryEnabled),
       set: (key: string, value: unknown) => mockSettingsSet(key, value),
       getTrackedSettingsTelemetryProperties: () => ({}),
-      resolveBetaFeaturesEnabled: () => mockBeta.resolved
+      resolveBetaFeaturesEnabled: () => mockBeta.resolved,
+      peekBetaFeaturesEnabled: () =>
+        typeof mockSettings.betaFeaturesEnabled === 'boolean'
+          ? mockSettings.betaFeaturesEnabled
+          : mockSettings.telemetryEnabled === true
     },
     i18n: {
       t: (key: string) => lookupEnMessage(key),
@@ -41,7 +45,8 @@ vi.mock('./shared', async () => {
 vi.mock('../titleBarOverlay', () => ({ updateTitleBarOverlay: vi.fn() }))
 vi.mock('../telemetry', () => ({
   setConsentState: vi.fn(),
-  registerPersonProperties: vi.fn()
+  registerPersonProperties: vi.fn(),
+  setFlagEvaluationBetaFeatures: vi.fn()
 }))
 vi.mock('../firstUseDetection', () => ({ detectFirstUseState: vi.fn() }))
 vi.mock('../updater', () => ({ notifyAutoUpdateChanged: vi.fn() }))
@@ -49,9 +54,12 @@ vi.mock('../globalSettingsEvents', () => ({
   globalSettingsEvents: { on: vi.fn(), emit: vi.fn() }
 }))
 vi.mock('../e2eOverrides', () => ({ recordIpcInvocation: vi.fn() }))
+vi.mock('../coreBetaCampaignFlags', () => ({ refreshCoreBetaFlags: vi.fn() }))
 vi.mock('../../settings', () => ({}))
 
 import { globalSettingsEvents } from '../globalSettingsEvents'
+import { setFlagEvaluationBetaFeatures } from '../telemetry'
+import { refreshCoreBetaFlags } from '../coreBetaCampaignFlags'
 import { ipcMain } from './shared'
 import {
   applySettingSet,
@@ -208,7 +216,61 @@ describe('buildSettingsSections', () => {
 })
 
 describe('applySettingSet beta enrolment consent', () => {
-  beforeEach(resetMockSettings)
+  beforeEach(() => {
+    resetMockSettings()
+    vi.mocked(setFlagEvaluationBetaFeatures).mockClear()
+    vi.mocked(refreshCoreBetaFlags).mockClear()
+  })
+
+  it.each([true, false])(
+    'sends the saved beta setting %s to flag evaluation, then re-evaluates the campaign flags',
+    (enabled) => {
+      mockSettings.betaFeaturesEnabled = !enabled
+      mockSettings.telemetryEnabled = true
+
+      applySettingSet('betaFeaturesEnabled', enabled)
+
+      expect(setFlagEvaluationBetaFeatures).toHaveBeenCalledExactlyOnceWith(enabled)
+      expect(refreshCoreBetaFlags).toHaveBeenCalledOnce()
+      expect(
+        vi.mocked(setFlagEvaluationBetaFeatures).mock.invocationCallOrder[0],
+        'the property is set before the refresh reads it'
+      ).toBeLessThan(vi.mocked(refreshCoreBetaFlags).mock.invocationCallOrder[0]!)
+    }
+  )
+
+  it.each([
+    ['unset beta follows the new consent', undefined, true, true],
+    ['unset beta drops with revoked consent', undefined, false, false],
+    ['beta explicitly off stays off', false, true, false]
+  ])(
+    'sends the effective beta setting when telemetry consent changes: %s',
+    (_label, beta, consent, effective) => {
+      mockSettings.betaFeaturesEnabled = beta
+
+      applySettingSet('telemetryEnabled', consent)
+
+      expect(setFlagEvaluationBetaFeatures).toHaveBeenCalledExactlyOnceWith(effective)
+      expect(refreshCoreBetaFlags).toHaveBeenCalledOnce()
+    }
+  )
+
+  it('leaves flag evaluation alone for an unrelated setting', () => {
+    applySettingSet('theme', 'dark')
+
+    expect(setFlagEvaluationBetaFeatures).not.toHaveBeenCalled()
+    expect(refreshCoreBetaFlags).not.toHaveBeenCalled()
+  })
+
+  it('keeps flag evaluation unchanged when a beta enrolment is refused', () => {
+    mockSettings.betaFeaturesEnabled = false
+    mockSettings.telemetryEnabled = false
+
+    applySettingSet('betaFeaturesEnabled', true)
+
+    expect(setFlagEvaluationBetaFeatures).not.toHaveBeenCalled()
+    expect(refreshCoreBetaFlags).not.toHaveBeenCalled()
+  })
 
   it.each([
     [false, false],

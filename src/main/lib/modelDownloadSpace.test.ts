@@ -2,7 +2,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { bucketError } from '../../shared/errorBucket'
+import { bucketError } from '@comfyorg/desktop-host-contract/src/shared/errorBucket'
 import { DISK_SPACE_RESERVE_BYTES, diskSpaceShortfall } from './modelDownloadSpace'
 
 let tmpDir: string

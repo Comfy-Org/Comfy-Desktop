@@ -4,7 +4,10 @@ import os from 'os'
 import path from 'path'
 import { EventEmitter } from 'events'
 import type { TelemetryValue } from './telemetry'
-import { DEFAULT_POSTHOG_API_KEY, DEFAULT_POSTHOG_HOST } from '../../shared/posthogConfig'
+import {
+  DEFAULT_POSTHOG_API_KEY,
+  DEFAULT_POSTHOG_HOST
+} from '@comfyorg/desktop-host-contract/src/shared/posthogConfig'
 import { installationSampleBucket } from './telemetryVolumePolicy'
 
 vi.mock('electron', () => ({
@@ -965,6 +968,34 @@ describe('ops-flag person targeting', () => {
       expect(lastPersonProperties()).toEqual({ ...BASE_PROPS, sac_state: 'on' })
     }
   )
+
+  it.each([
+    [true, 'on'],
+    [false, 'off']
+  ] as const)(
+    'sends beta_features with beta %s, with or without consent',
+    async (enabled, value) => {
+      for (const consent of ['granted', 'denied', null] as const) {
+        setupTelemetry({ consent })
+        telemetry.setFlagEvaluationBetaFeatures(enabled)
+
+        await evaluate()
+
+        expect(lastPersonProperties(), `consent ${consent}`).toEqual({
+          ...BASE_PROPS,
+          beta_features: value
+        })
+      }
+    }
+  )
+
+  it('sends no beta_features before the setting has been read', async () => {
+    setupTelemetry({ consent: 'granted' })
+
+    await evaluate()
+
+    expect(lastPersonProperties()).not.toHaveProperty('beta_features')
+  })
 
   it('sends no sac_state before it has been read', async () => {
     setupTelemetry({ consent: 'granted' })

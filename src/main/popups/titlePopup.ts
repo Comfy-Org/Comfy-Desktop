@@ -6,7 +6,7 @@ import {
   PICKER_SETTINGS_CHANNELS,
   POPUP_KIND,
   RUNNING_APP_ITEM
-} from '../../types/ipc'
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type {
   PopupTheme,
   RunningApp,
@@ -14,7 +14,7 @@ import type {
   TitlePopupKind,
   TitlePopupMenuApp,
   TitlePopupMenuItem
-} from '../../types/ipc'
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { TITLEBAR_HEIGHT } from '../lib/titleBarOverlay'
 import { blurContentsBehindBackdrop, type BlurrableContents } from './backdropBlur'
 import {
@@ -66,15 +66,15 @@ import {
 } from '../host/registry'
 import { isLocalInstall } from '../host/localInstall'
 import type { ComfyPanelKey, ComfyWindowEntry } from '../host/registry'
-import { normaliseCategory, viewKindFor } from '../../shared/viewKind'
+import { normaliseCategory, viewKindFor } from '@comfyorg/desktop-host-contract/src/shared/viewKind'
 import {
   DASHBOARD_WORKSPACE_SETTING,
   PERSONAL_WORKSPACE_ID,
   installationWorkspaceId,
   isInstallationInWorkspace
-} from '../../shared/workspaces'
-import type { Category, ViewKind } from '../../shared/viewKind'
-import { lastUsedAt } from '../../shared/lastUsed'
+} from '@comfyorg/desktop-host-contract/src/shared/workspaces'
+import type { Category, ViewKind } from '@comfyorg/desktop-host-contract/src/shared/viewKind'
+import { lastUsedAt } from '@comfyorg/desktop-host-contract/src/shared/lastUsed'
 import { getTitleTooltipForParent, hideTitleTooltipPopup } from './titleTooltip'
 import { EmbeddedPopupView } from './embeddedPopupView'
 import { recordIpcInvocation } from '../lib/e2eOverrides'

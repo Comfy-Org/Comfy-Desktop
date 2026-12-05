@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { SECTION_TITLE_CLASS } from '../lib/sectionTitle'
 import { useI18n } from 'vue-i18n'
 import { Check, LayoutGrid } from '@lucide/vue'
 import { DropdownMenuRadioGroup } from 'reka-ui'
@@ -14,7 +15,7 @@ const sort = defineModel<WorkflowSort>('sort', { required: true })
 
 const { t } = useI18n()
 
-const CAPTION = 'text-[11px] font-medium tracking-[0.08em] text-subtle-foreground uppercase'
+const CAPTION = SECTION_TITLE_CLASS
 </script>
 
 <template>

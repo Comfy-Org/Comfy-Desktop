@@ -1,9 +1,9 @@
-import type { ComfyDesktop2FirebaseAuthState } from '../types/comfyDesktopBridge'
+import type { ComfyDesktop2FirebaseAuthState } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import {
   FIREBASE_AUTH_KEY_PREFIX,
   FIREBASE_IDB_NAME,
   FIREBASE_IDB_STORE
-} from '../shared/firebaseAuthStorage'
+} from '@comfyorg/desktop-host-contract/src/shared/firebaseAuthStorage'
 
 const POLL_INTERVAL_MS = 1000
 

@@ -17,7 +17,7 @@ import type {
   ProgressStep,
   Source,
   SystemInfo
-} from '../../../types/ipc'
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 export const GB = 1024 ** 3
 
@@ -1042,7 +1042,8 @@ export const WORKFLOW_NEEDS: CatalogWorkflowNeeds = {
       sizeBytes: 9_447_702_218
     }
   ],
-  inputs: [{ filename: 'portrait.png', sizeBytes: 1_482_306 }],
+  inputs: [{ filename: 'portrait.png', mediaType: 'image', sizeBytes: 1_482_306 }],
+  inputs3d: 0,
   missingByBuild: {
     'inst-comfyui': [],
     'inst-video-experiments': [

@@ -41,6 +41,7 @@ vi.mock('../telemetry', () => ({
 import {
   PAGE_EVENTS_PER_MINUTE,
   PAGE_EVENTS_PER_SESSION,
+  PAGE_RUN_FINISHED_PER_MINUTE,
   _resetPageEventLimitsForTest,
   trackAppPageEvent
 } from '../../apps/appPageEvents'
@@ -144,7 +145,7 @@ describe('usage events from the hosted Apps page', () => {
     ['app_opened, which Desktop sends itself', { name: 'app_opened', props: {} }],
     ['app_page_failed, which Desktop sends itself', { name: 'app_page_failed', props: {} }],
     [
-      'run_finished, which Desktop sends itself',
+      'run_finished for a run on this computer, which Desktop sends itself',
       { name: 'run_finished', props: { where: 'local', outcome: 'success' } }
     ],
     ['setup, which Desktop sends itself', { name: 'setup', props: { stage: 'start' } }],
@@ -220,6 +221,26 @@ describe('how many page events Desktop sends', () => {
       vi.setSystemTime(new Date('2026-11-14T10:01:01Z'))
       expect(trackAppPageEvent('click', {}, 'genjutsu')).toBe(true)
       expect(sent()).toBe(PAGE_EVENTS_PER_MINUTE + 2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it(`sends at most ${PAGE_RUN_FINISHED_PER_MINUTE} Comfy Cloud run_finished a minute from all pages, so Desktop keeps room for its own`, () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-11-14T10:00:00Z'))
+      const cloudRunEnd = { where: 'cloud', outcome: 'success' }
+      for (let i = 0; i < PAGE_RUN_FINISHED_PER_MINUTE; i++) {
+        trackAppPageEvent('run_finished', cloudRunEnd, i % 2 ? 'genjutsu' : 'upscale')
+      }
+      expect(sent()).toBe(PAGE_RUN_FINISHED_PER_MINUTE)
+
+      expect(trackAppPageEvent('run_finished', cloudRunEnd, 'hdr')).toBe(false)
+      expect(trackAppPageEvent('click', {}, 'hdr')).toBe(true)
+
+      vi.setSystemTime(new Date('2026-11-14T10:01:01Z'))
+      expect(trackAppPageEvent('run_finished', cloudRunEnd, 'hdr')).toBe(true)
     } finally {
       vi.useRealTimers()
     }

@@ -11,11 +11,18 @@ import {
   DEFAULT_POSTHOG_HOST,
   isPostHogFlagDisabled as isFlagDisabled,
   isPostHogFlagEnabled as isFlagEnabled
-} from '../../shared/posthogConfig'
-import { isDatadogMirroredEvent } from '../../shared/datadogMirroredEvents'
-import { bucketError as sharedBucketError } from '../../shared/errorBucket'
-import { buildErrorFields, ERROR_MESSAGE_MAX, ERROR_STACK_MAX } from '../../shared/errorEvent'
-import { normalizeExceptionContext, scrubAll } from '../../shared/piiScrub'
+} from '@comfyorg/desktop-host-contract/src/shared/posthogConfig'
+import { isDatadogMirroredEvent } from '@comfyorg/desktop-host-contract/src/shared/datadogMirroredEvents'
+import { bucketError as sharedBucketError } from '@comfyorg/desktop-host-contract/src/shared/errorBucket'
+import {
+  buildErrorFields,
+  ERROR_MESSAGE_MAX,
+  ERROR_STACK_MAX
+} from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
+import {
+  normalizeExceptionContext,
+  scrubAll
+} from '@comfyorg/desktop-host-contract/src/shared/piiScrub'
 import {
   clearPersistedUnmergeableAnonymousEpoch,
   hasPersistedUnmergeableAnonymousEpoch,
@@ -24,7 +31,7 @@ import {
 } from './anonymousIdentity'
 import { normalizePostHogUserId } from './opaqueIdentifier'
 import { decideTelemetryVolume, TELEMETRY_SAMPLE_RATE_PROPERTY } from './telemetryVolumePolicy'
-import type { CloudUserTier } from '../../types/ipc'
+import type { CloudUserTier } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type { SmartAppControlState } from './smartAppControl'
 import { recordIpcInvocation } from './e2eOverrides'
 import {
@@ -65,6 +72,7 @@ export function _resetForTest(): void {
   flagEvaluationUserTier = null
   flagEvaluationSacState = null
   flagEvaluationAppVersion = null
+  flagEvaluationBetaFeatures = null
   pendingSessionStart = null
   pendingFirstLaunch = null
   pendingPersonSet = null
@@ -199,6 +207,12 @@ let flagEvaluationSacState: SmartAppControlState | null = null
 
 let flagEvaluationAppVersion: string | null = null
 
+let flagEvaluationBetaFeatures: boolean | null = null
+
+export function setFlagEvaluationBetaFeatures(enabled: boolean): void {
+  flagEvaluationBetaFeatures = enabled
+}
+
 export function setFlagEvaluationStaff(isStaff: boolean): void {
   flagEvaluationStaff = isStaff
 }
@@ -221,6 +235,9 @@ function opsFlagPersonProperties(): Record<string, string> {
   if (flagEvaluationAppVersion) properties['app_version'] = flagEvaluationAppVersion
   properties['platform'] = process.platform
   if (flagEvaluationSacState) properties['sac_state'] = flagEvaluationSacState
+  if (flagEvaluationBetaFeatures !== null) {
+    properties['beta_features'] = flagEvaluationBetaFeatures ? 'on' : 'off'
+  }
   if (sendsStaffProperty(flagEvaluationStaff)) properties['comfy_staff'] = 'true'
   if (consentState === 'granted' && flagEvaluationUserTier) {
     properties['user_tier'] = flagEvaluationUserTier

@@ -1,4 +1,4 @@
-import type { GpuTier } from '../../shared/gpuTier'
+import type { GpuTier } from '@comfyorg/desktop-host-contract/src/shared/gpuTier'
 import { deriveAppChannel } from './telemetry'
 
 export const AGENT_CLIENT_ENV_VARS = [
