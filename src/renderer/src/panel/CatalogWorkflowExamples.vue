@@ -41,7 +41,8 @@ watch(
   async () => {
     await nextTick()
     strip.value?.children[at]?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-  }
+  },
+  { immediate: true }
 )
 
 const stepClass =

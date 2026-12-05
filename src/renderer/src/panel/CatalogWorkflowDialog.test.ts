@@ -1255,6 +1255,19 @@ describe('the workflow page', () => {
       .findIndex((thumb) => thumb.attributes('aria-current') === 'true')
   }
 
+  it('scrolls the strip to the example the page opens on', async () => {
+    const scrolled = vi.spyOn(HTMLElement.prototype, 'scrollIntoView')
+    const last = EXAMPLES[EXAMPLES.length - 1]!
+    await mountDialog([LAB, CLOUD], { ...WORKFLOW, thumbnailUrl: last.url, media: EXAMPLES })
+    await flushPromises()
+
+    const targets = scrolled.mock.contexts.map((element) =>
+      (element as HTMLElement).getAttribute('data-testid')
+    )
+    expect(targets).toContain(`workflow-example-${EXAMPLES.length - 1}`)
+    scrolled.mockRestore()
+  })
+
   it('steps through the examples with the arrows and stops at each end', async () => {
     const dialog = await mountDialog([LAB, CLOUD], { ...WORKFLOW, media: EXAMPLES })
     const previous = dialog.get('[data-testid="workflow-example-previous"]')
