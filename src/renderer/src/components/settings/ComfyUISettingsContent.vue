@@ -197,6 +197,9 @@ const sessionStore = useSessionStore()
 function isForgetBlocked(installId: string): boolean {
   return props.activeOperation?.done === false || sessionStore.isOccupiedByOperation(installId)
 }
+const forgetBlocked = computed(() =>
+  props.installation ? isForgetBlocked(props.installation.id) : false
+)
 
 const autoActionKey = computed<string | null>(() =>
   props.autoAction ? `${props.autoAction}#${props.autoActionNonce ?? 0}` : null
@@ -206,7 +209,12 @@ watch(autoActionKey, (next, prev) => {
   if (next !== prev) consumedAutoActionKey.value = null
 })
 watch(
-  [() => autoActionKey.value, () => props.installation?.id ?? null, () => sectionsFresh.value],
+  [
+    () => autoActionKey.value,
+    () => props.installation?.id ?? null,
+    () => sectionsFresh.value,
+    () => forgetBlocked.value
+  ],
   async ([key, installId, isFresh]) => {
     if (!installId || !key || !isFresh) return
     if (consumedAutoActionKey.value === key) return
@@ -458,6 +466,7 @@ function handleMorePick(action: ActionDef): void {
     return
   }
   const pageAction = pageActionById.value.get(PAGE_ACTION_FOR_SHARED_ID[action.id] ?? action.id)
+  if ((pageAction ?? action).id === 'remove' && forgetBlocked.value) return
   if (sharedMenu && !pageAction) {
     void sharedMenu.run(action.id)
     return
@@ -727,6 +736,15 @@ function pageMenuAction(action: ActionDef): MenuAction {
   }
 }
 
+function forgetMenuAction(action: ActionDef): MenuAction {
+  if (!forgetBlocked.value) return pageMenuAction(action)
+  return {
+    ...pageMenuAction(action),
+    enabled: false,
+    disabledMessage: t('chooser.busyActionGatedReason')
+  }
+}
+
 function withoutIds(list: MenuAction[], ids: Set<string>): MenuAction[] {
   const kept: MenuAction[] = []
   let carriedSeparator = false
@@ -783,7 +801,12 @@ const pageMenuActions = computed<MenuAction[]>(() => {
     SOURCE_ACTIONS_GO_BEFORE,
     'ends-the-group-before'
   )
-  menu = insertBefore(menu, untrack ? [pageMenuAction(untrack)] : [], ['delete'], 'heads-the-group')
+  menu = insertBefore(
+    menu,
+    untrack ? [forgetMenuAction(untrack)] : [],
+    ['delete'],
+    'heads-the-group'
+  )
   const sourceUninstall = pageActions.get('delete')
   if (sourceUninstall && !menu.some((action) => action.id === 'delete')) {
     menu = [...menu, { ...pageMenuAction(sourceUninstall), separator: menu.length > 0 && !untrack }]
