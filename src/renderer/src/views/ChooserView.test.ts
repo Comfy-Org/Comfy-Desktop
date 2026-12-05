@@ -2016,7 +2016,7 @@ describe('ChooserView managed builds', () => {
         id: 'b-cloud-only',
         name: 'Flux pro',
         state: 'platform-mismatch',
-        targetOs: ['linux']
+        runsOnCloud: true
       })
     ])
     const wrapper = mountChooser()

@@ -68,6 +68,7 @@ export interface DevPlatformBuild {
   state: DevPlatformBuildState
   blockedReason?: string
   targetOs?: string[]
+  runsOnCloud?: boolean
   releaseTargets?: DevPlatformBuildTarget[]
   minDesktopVersion?: string
   installedVersion?: number

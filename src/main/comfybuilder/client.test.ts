@@ -186,7 +186,8 @@ describe('ComfyBuilderClient', () => {
           archiveRef: 'archives/one',
           archiveSha256: 'a'.repeat(64)
         }
-      ]
+      ],
+      hasCloudImage: true
     })
     await expect(client.fetchModelManifest('release/one')).resolves.toEqual({
       models: [],
