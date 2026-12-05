@@ -11,7 +11,7 @@ import type {
   HomeTourReplayState,
   ResolvedTheme,
   AdoptPromptRequest
-} from '../types/ipc'
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 export function buildElectronApi(): ElectronApi {
   return {
@@ -23,6 +23,7 @@ export function buildElectronApi(): ElectronApi {
     buildInstallation: (sourceId, selections) =>
       ipcRenderer.invoke('build-installation', sourceId, selections),
     getDefaultInstallDir: () => ipcRenderer.invoke('get-default-install-dir'),
+    searchCustomNodes: (query) => ipcRenderer.invoke('search-custom-nodes', query),
     detectGPU: () => ipcRenderer.invoke('detect-gpu'),
     validateHardware: () => ipcRenderer.invoke('validate-hardware'),
     checkNvidiaDriver: () => ipcRenderer.invoke('check-nvidia-driver'),

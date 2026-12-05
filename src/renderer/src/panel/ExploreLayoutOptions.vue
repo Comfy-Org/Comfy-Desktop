@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { SECTION_TITLE_CLASS } from '../lib/sectionTitle'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Check, LayoutGrid, Minus, Plus } from '@lucide/vue'
@@ -16,7 +17,7 @@ const sort = defineModel<WorkflowSort>('sort', { required: true })
 
 const { t } = useI18n()
 
-const CAPTION = 'text-[11px] font-medium tracking-[0.08em] text-subtle-foreground uppercase'
+const CAPTION = SECTION_TITLE_CLASS
 const STEP_CLASS =
   'grid size-6 place-items-center rounded-full border-0 bg-white/7 p-0 text-foreground outline-none hover:bg-white/12 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-35 disabled:hover:bg-white/7'
 

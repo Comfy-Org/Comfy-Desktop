@@ -1518,6 +1518,53 @@ describe('a ComfyUI that Desktop started for apps', () => {
   })
 })
 
+describe('restarting a build after an app update', () => {
+  it.each([false, true])(
+    'restores the background build and its keep-running setting (%s)',
+    async (keepRunning) => {
+      const inst = build() as unknown as InstallationRecord
+      startsWhenLaunched()
+      if (keepRunning) await local.startWithDesktop(inst)
+      else await startLocal(WANT)
+      const relaunch = local.captureRelaunchForUpdate(STUDIO, 'console')
+      mocks.sessions.delete(STUDIO)
+      sessionLifecycleEvents.emit('changed')
+
+      expect(await relaunch(inst)).toBe(true)
+      expect(launches[1]).toMatchObject({
+        installationId: STUDIO,
+        actionData: { launchModeOverride: 'console', autoPortOnConflict: true }
+      })
+      expect(local.isRunningForAppsOnly(STUDIO)).toBe(true)
+      await vi.advanceTimersByTimeAsync(LOCAL_IDLE_STOP_MS)
+      expect(stopped).toEqual(keepRunning ? [] : [STUDIO])
+    }
+  )
+
+  it('keeps a previously closed build window closed and available to reopen', async () => {
+    startsWhenLaunched()
+    mocks.sessions.set(STUDIO, { port: PORT, mode: 'window' })
+    const relaunch = local.captureRelaunchForUpdate(STUDIO, 'window')
+    mocks.sessions.delete(STUDIO)
+
+    expect(await relaunch(build() as unknown as InstallationRecord)).toBe(true)
+    expect(launches[0]).toMatchObject({ actionData: { launchModeOverride: 'console' } })
+    expect(local.runsWithItsWindowClosed(STUDIO)).toBe(true)
+  })
+
+  it('restores an open window for a build first launched in the background', async () => {
+    startsWhenLaunched()
+    await startLocal(WANT)
+    mocks.windows.set(STUDIO, { window: {} })
+    const relaunch = local.captureRelaunchForUpdate(STUDIO, 'console')
+    mocks.sessions.delete(STUDIO)
+    sessionLifecycleEvents.emit('changed')
+
+    expect(await relaunch(build() as unknown as InstallationRecord)).toBe(true)
+    expect(launches[1]).toMatchObject({ actionData: { launchModeOverride: 'window' } })
+  })
+})
+
 describe('the Auto start build, started when Desktop opens', () => {
   const startWithDesktop = () => local.startWithDesktop(build() as unknown as InstallationRecord)
 
@@ -1958,6 +2005,28 @@ describe('run_finished, for an app run on this computer', () => {
     expect(captured(RUN_FINISHED)).toEqual([expect.objectContaining({ app_id: APP, outcome })])
     expect(JSON.stringify(mocks.captured)).not.toContain('/home/someone')
   })
+
+  it('sends nothing when a step the page continues with another prompt succeeds, so one request ends once', async () => {
+    await runFromApp({ comfy_app: { name: 'Product Ads', continues: true } })
+    hear('execution_start', { timestamp: t0 })
+    hear('execution_success', { timestamp: t0 + 1_000 })
+
+    expect(captured(RUN_FINISHED)).toEqual([])
+  })
+
+  it.each([
+    ['execution_error', 'failed'],
+    ['execution_interrupted', 'cancelled']
+  ])(
+    'reports a continued step that ends with %s as %s, since the request ends there',
+    async (type, outcome) => {
+      await runFromApp({ comfy_app: { name: 'Product Ads', continues: true } })
+      hear('execution_start', { timestamp: t0 })
+      hear(type, { timestamp: t0 + 1_000 })
+
+      expect(captured(RUN_FINISHED)).toEqual([expect.objectContaining({ app_id: APP, outcome })])
+    }
+  )
 
   it('sends nothing for a graph ComfyUI refused, which never got a prompt id', async () => {
     comfy.promptAnswer = { status: 400, body: { error: { type: 'prompt_no_outputs' } } }

@@ -12,7 +12,9 @@ import type * as ReleasesModule from '../comfyui-releases'
 import type * as SnapshotsModule from '../snapshots'
 import type * as MigrationModule from '../standaloneMigration'
 import type * as AppLogModule from '../appLog'
+import type * as CnrModule from '../cnr'
 import type { DownloadProgress } from '../download'
+import { FAILED_THEN_INSTALLED_CUSTOM_NODES } from '../../sources/standalone/__fixtures__/failedThenInstalledCustomNodes'
 import type { ExtractProgress } from '../extract'
 import type { InstallationRecord } from '../../installations'
 
@@ -31,7 +33,20 @@ const h = vi.hoisted(() => ({
   updateScriptRuns: [] as string[][],
   restoredSnapshots: [] as string[],
   settings: new Map<string, unknown>(),
-  logDir: ''
+  logDir: '',
+  unreachableRegistryNodes: new Set<string>()
+}))
+
+vi.mock('../cnr', async (importOriginal) => ({
+  ...(await importOriginal<typeof CnrModule>()),
+  installCnrNode: vi.fn(async (nodeId: string, _version: unknown, customNodesDir: string) => {
+    if (h.unreachableRegistryNodes.has(nodeId)) {
+      throw new Error(`Failed to get install info for ${nodeId}@latest`)
+    }
+    fs.mkdirSync(path.join(customNodesDir, nodeId), { recursive: true })
+    fs.writeFileSync(path.join(customNodesDir, nodeId, '__init__.py'), '')
+    return ['__init__.py']
+  })
 }))
 
 vi.mock('../appLog', async (importOriginal) => ({
@@ -432,6 +447,7 @@ describe.skipIf(!gitAvailable())('installing a standalone build', () => {
     h.updateScriptRuns = []
     h.restoredSnapshots = []
     h.settings.clear()
+    h.unreachableRegistryNodes.clear()
     h.logDir = path.join(root, 'logs')
     buildBundle(root)
     clearVersionCache()
@@ -455,7 +471,9 @@ describe.skipIf(!gitAvailable())('installing a standalone build', () => {
     return standaloneRecord(installId, installPath, pick)
   }
 
-  async function install(record: Record<string, unknown>): Promise<{ ok: boolean }> {
+  async function install(
+    record: Record<string, unknown>
+  ): Promise<{ ok: boolean; message?: string }> {
     h.records.set(installId, record)
     const registered = h.handle.mock.calls.find(([channel]) => channel === 'install-instance')
     expect(registered, 'install-instance is registered').toBeDefined()
@@ -664,6 +682,57 @@ describe.skipIf(!gitAvailable())('installing a standalone build', () => {
       expect(result.ok).toBe(false)
       expect(record().status).toBe('failed')
       expect(readInstallFailure(installId)).not.toBeNull()
+    })
+  })
+
+  describe('installing the chosen custom nodes', () => {
+    const scenario = FAILED_THEN_INSTALLED_CUSTOM_NODES
+    const chosen = scenario.choices
+
+    function customNodeProgress(): Record<string, unknown>[] {
+      return progressEvents()
+        .filter((event) => event.phase.startsWith('custom-node:'))
+        .map(({ installationId: _id, ...event }) => event)
+    }
+
+    it('fails the install with every failed node, kept on the build, when one failed before one installed', async () => {
+      for (const nodeId of scenario.unreachableRegistryNodes) h.unreachableRegistryNodes.add(nodeId)
+
+      const result = await install({
+        ...picked({ release: 'stable', comfyVersion: NEWEST_STABLE_TAG }),
+        customNodes: chosen
+      })
+
+      expect(result, 'the progress screen only shows a message on a failed result').toEqual(
+        scenario.result
+      )
+      expect(stepList()).toEqual(expect.arrayContaining([...scenario.steps]))
+      expect(customNodeProgress()).toEqual(scenario.progress)
+      expect(
+        progressEvents().some((event) => event.phase === 'done'),
+        'the steps are not marked done'
+      ).toBe(false)
+      expect(record().status, 'ComfyUI itself stays usable').toBe('installed')
+      expect(fs.existsSync(path.join(installPath, 'ComfyUI', 'custom_nodes', 'good-pack'))).toBe(
+        true
+      )
+      expect(
+        h.settings.get('autoLaunchOnStartup') ?? 'none',
+        'the build does not start over the failure'
+      ).toBe('none')
+      expect(
+        getLogsBuffer(installId).join(''),
+        'the build’s saved log keeps the failure'
+      ).toContain(scenario.result.message)
+    })
+
+    it('finishes without a message when every chosen node installs', async () => {
+      const result = await install({
+        ...picked({ release: 'stable', comfyVersion: NEWEST_STABLE_TAG }),
+        customNodes: chosen
+      })
+
+      expect(result).toEqual({ ok: true })
     })
   })
 

@@ -127,7 +127,7 @@ vi.mock('../openExternal', () => ({ tryOpenExternalUrl: mocks.tryOpenExternalUrl
 
 import { cloudAuthEvents } from '../cloudAuthEvents'
 import { registerAppsHandlers } from './registerAppsHandlers'
-import { OPEN_RUNNING_APP_CHANNEL } from '../../../types/ipc'
+import { OPEN_RUNNING_APP_CHANNEL } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 const SURVEY_ID = '01a1f22e-d672-0000-a5ce-85d8a1d81406'
 const QUESTION_ID = '0f16a789-5c8e-4871-b44e-ec11c54b8c9b'

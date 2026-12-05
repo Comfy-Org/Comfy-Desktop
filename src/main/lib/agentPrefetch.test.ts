@@ -217,8 +217,21 @@ describe('prefetchEnrolledAgents', () => {
     harness.runs[0]!.finish(null)
     await done
 
-    expect(harness.campaignReads).toEqual([{ live: true }])
+    expect(harness.campaignReads).toEqual([{ live: true, betaEnabled: true }])
     expect(harness.runs[0]!.request).toMatchObject({ signature: 'comfy-agent==0.1.0rc3' })
+  })
+
+  it('downloads for an enrolled agent with beta features off, reading the beta-off scope', async () => {
+    harness.records = new Map([['a', { id: 'a', installPath: '/a' }]])
+    harness.answers = new Map([['agent', ENROL]])
+    harness.betaEnabled = false
+
+    const done = prefetchEnrolledAgents()
+    await vi.waitFor(() => expect(harness.runs).toHaveLength(1))
+    harness.runs[0]!.finish(null)
+    await done
+
+    expect(harness.campaignReads).toEqual([{ live: true, betaEnabled: false }])
   })
 
   it('downloads for every install that can take the agent, one install at a time', async () => {
@@ -371,13 +384,6 @@ describe('prefetchEnrolledAgents', () => {
       () => {
         harness.answers = new Map([['agent', ENROL]])
         harness.registry = [{ key: 'agent', args: ['--enable-assets'] }]
-      }
-    ],
-    [
-      'beta features are off',
-      () => {
-        harness.answers = new Map([['agent', ENROL]])
-        harness.betaEnabled = false
       }
     ]
   ])('downloads nothing when %s', async (_label, arrange) => {

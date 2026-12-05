@@ -5,7 +5,7 @@ import type {
   ComfyDesktopLocalComfy,
   ComfyDesktopLocalDownload,
   ComfyDesktopLocalEvent
-} from '../../types/comfyDesktopBridge'
+} from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import { getEntryByInstallationId } from '../host/registry'
 import * as installations from '../installations'
 import type { InstallationRecord } from '../installations'
@@ -413,12 +413,37 @@ async function launchWithoutWindow(
     throw err
   }
   endStartStep(step, result)
-  if (result.ok) {
-    startedHere.add(installationId)
-    if (keepRunning) keptRunning.add(installationId)
-    else keptRunning.delete(installationId)
-  }
+  if (result.ok) trackAppLaunch(installationId, keepRunning)
   return result
+}
+
+function trackAppLaunch(id: string, keepRunning: boolean): void {
+  startedHere.add(id)
+  if (keepRunning) keptRunning.add(id)
+  else keptRunning.delete(id)
+}
+
+export type RelaunchUpdatedBuild = (updated: InstallationRecord) => Promise<boolean>
+
+export function captureRelaunchForUpdate(id: string, mode: string): RelaunchUpdatedBuild {
+  const appStarted = startedHere.has(id)
+  const keepRunning = keptRunning.has(id)
+  const windowClosed = runsWithItsWindowClosed(id)
+  const launchMode = getEntryByInstallationId(id) ? 'window' : windowClosed ? 'console' : mode
+  return async (updated: InstallationRecord): Promise<boolean> => {
+    const result = await launchQuietly(updated, {
+      launchModeOverride: launchMode,
+      autoPortOnConflict: appStarted
+    })
+    if (!result.ok) return false
+    if (appStarted) {
+      trackAppLaunch(id, keepRunning)
+      noteUse()
+    }
+    const session = _runningSessions.get(id)
+    if (session && windowClosed) session.hadWindow = true
+    return true
+  }
 }
 
 export function isRunningForAppsOnly(installationId: string): boolean {
@@ -636,7 +661,9 @@ async function sendRun(
   if (isRecord(started) && typeof started['prompt_id'] === 'string') {
     rememberBounded(ownRuns, started['prompt_id'], buildId, MAX_RUNS_REMEMBERED)
     const queueNumber = typeof started['number'] === 'number' ? started['number'] : undefined
-    runAccepted(started['prompt_id'], buildId, appId, submittedAt, queueNumber, pageTest)
+    const tag = call.extraData['comfy_app']
+    const continues = isRecord(tag) && tag['continues'] === true
+    runAccepted(started['prompt_id'], buildId, appId, submittedAt, queueNumber, pageTest, continues)
   }
   return answer
 }

@@ -6,7 +6,7 @@ import {
   DASHBOARD_WORKSPACE_SETTING,
   PERSONAL_WORKSPACE_ID,
   isInstallationInWorkspace
-} from '../../shared/workspaces'
+} from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import * as installations from '../installations'
 import type { InstallationRecord } from '../installations'
 import { isInstallRunning } from '../lib/ipc/installationVisibility'
@@ -24,6 +24,7 @@ export interface LocalBuild {
   id: string
   name: string
   version: string | null
+  updateVersion?: string
   port: number | null
   starting: boolean
   lastLaunchedAt: number
@@ -48,14 +49,18 @@ export function pickedBuild(want: unknown): string | null {
   return typeof build === 'string' && build !== '' ? build : null
 }
 
-async function versionOnDisk(inst: InstallationRecord): Promise<string | null> {
+export async function versionOnDisk(inst: InstallationRecord): Promise<string | null> {
   const file = path.join(resolveComfyDir(inst.installPath), VERSION_FILE)
   const text = await fsp.readFile(file, 'utf8').catch(() => null)
   return text === null ? null : releaseVersion(VERSION_LINE.exec(text)?.[1])
 }
 
-async function installedVersion(inst: InstallationRecord): Promise<string | null> {
-  return (await versionOnDisk(inst)) ?? coreVerifiedSemver(inst) ?? coreSemver(inst)
+export function recordedVersion(inst: InstallationRecord): string | null {
+  return coreVerifiedSemver(inst) ?? coreSemver(inst)
+}
+
+export async function installedVersion(inst: InstallationRecord): Promise<string | null> {
+  return (await versionOnDisk(inst)) ?? recordedVersion(inst)
 }
 
 export function runningPortOf(installationId: string): number | null {
@@ -73,7 +78,7 @@ function isLocalBuild(inst: InstallationRecord): boolean {
   )
 }
 
-function runsOnThisComputer(inst: InstallationRecord): boolean {
+export function runsOnThisComputer(inst: InstallationRecord): boolean {
   return isLocalBuild(inst) && inst.status === 'installed'
 }
 
@@ -87,8 +92,10 @@ function isBeingChanged(installationId: string): boolean {
 }
 
 async function describeBuild(inst: InstallationRecord): Promise<LocalBuild> {
+  const tag = sourceMap[inst.sourceId]?.getStatusTag?.(inst)
   return {
     id: inst.id,
+    ...(tag?.style === 'update' && tag.version ? { updateVersion: tag.version } : {}),
     name: inst.name,
     version: await installedVersion(inst),
     port: runningPortOf(inst.id),

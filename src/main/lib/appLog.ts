@@ -3,7 +3,7 @@ import path from 'path'
 import { format } from 'node:util'
 import { app } from 'electron'
 import { stripAnsi } from './stderrTail'
-import { scrubAll } from '../../shared/piiScrub'
+import { scrubAll } from '@comfyorg/desktop-host-contract/src/shared/piiScrub'
 
 const BASE_NAME = 'app.log'
 const MAX_BYTES = 5 * 1024 * 1024
