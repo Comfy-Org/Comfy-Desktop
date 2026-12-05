@@ -554,6 +554,47 @@ export function localAssets(): AssetSummary[] {
   }))
 }
 
+const FOLDERED_FILES: { at: string[]; name: string; hue: number }[] = [
+  { at: [], name: 'forest-study.png', hue: 140 },
+  { at: [], name: 'quick-sketch.png', hue: 30 },
+  { at: ['2026-11'], name: 'harbor-at-dusk.png', hue: 210 },
+  { at: ['2026-11'], name: 'paper-crane.png', hue: 0 },
+  { at: ['2026-11', 'drafts'], name: 'draft-01.png', hue: 260 },
+  { at: ['2026-11', 'final'], name: 'hero-shot.png', hue: 45 },
+  { at: ['2026-11', 'final', 'print'], name: 'poster-a2.png', hue: 320 },
+  { at: ['client-acme'], name: 'logo-pass.png', hue: 180 },
+  { at: ['client-acme', 'campaign'], name: 'banner-wide.png', hue: 100 },
+  { at: ['portraits'], name: 'studio-portrait.png', hue: 15 }
+]
+
+function swatch(hue: number): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue} 55% 58%)"/><stop offset="1" stop-color="hsl(${(hue + 50) % 360} 45% 22%)"/></linearGradient></defs><rect width="512" height="512" fill="url(#g)"/><circle cx="360" cy="150" r="70" fill="hsl(${hue} 80% 85% / 0.55)"/></svg>`
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`
+}
+
+export function folderedOutputRoot(machine: PreviewMachine): string {
+  const separator = machine.platform === 'win32' ? '\\' : '/'
+  return [joinPath(machine, 'ComfyUI'), 'output'].join(separator)
+}
+
+export function folderedAssets(machine: PreviewMachine): AssetSummary[] {
+  const separator = machine.platform === 'win32' ? '\\' : '/'
+  return FOLDERED_FILES.map(({ at, name, hue }, index) => ({
+    id: [folderedOutputRoot(machine), ...at, name].join(separator),
+    name,
+    kind: 'image',
+    sizeBytes: (index + 2) * 1024 * 1024,
+    createdAt: `2026-11-${String(20 - index).padStart(2, '0')}T10:00:00.000Z`,
+    mimeType: 'image/png',
+    tags: [],
+    previewUrl: swatch(hue),
+    thumbnailUrl: swatch(hue),
+    width: 1024,
+    height: 1024,
+    durationSeconds: null
+  }))
+}
+
 export const UPDATE_FROM_TAG = 'v0.46.1'
 export const UPDATE_TO_TAG = 'v0.46.3'
 

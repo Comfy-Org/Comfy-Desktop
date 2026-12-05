@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
 import { flushPromises, mount } from '@vue/test-utils'
+import { userEvent } from 'vitest/browser'
 import { createPinia, setActivePinia } from 'pinia'
 
 import '../assets/main.css'
@@ -3457,5 +3458,248 @@ describe('AssetsView Comfy Cloud pages', () => {
     expect(shownText(wrapper.get('[data-testid="assets-pagination"]').element)).toContain(
       '1–200 of 500'
     )
+  })
+})
+
+describe('AssetsView folders', () => {
+  const ROOT = '/Volumes/Work/Video Lab/output'
+
+  function dated(path: string, name: string, day: string): AssetSummary {
+    return asset(path, name, 'image', { createdAt: `2026-11-${day}T00:00:00Z` })
+  }
+
+  const DEEP = [
+    dated(`${ROOT}/forest.png`, 'forest.png', '03'),
+    dated(`${ROOT}/2026-11/harbor.png`, 'harbor.png', '02'),
+    dated(`${ROOT}/2026-11/crane.png`, 'crane.png', '01'),
+    dated(`${ROOT}/2026-11/final/hero.png`, 'hero.png', '04'),
+    dated(`${ROOT}/2026-11/final/print/poster.png`, 'poster.png', '05'),
+    dated(`${ROOT}/2026-11/drafts/draft.png`, 'draft.png', '06'),
+    dated(`${ROOT}/client-acme/logo.png`, 'logo.png', '07')
+  ]
+
+  function folderRow(path: string): HTMLElement | null {
+    return document.querySelector<HTMLElement>(`[data-testid="assets-folder-${path}"]`)
+  }
+
+  function column(): HTMLElement | null {
+    return document.querySelector<HTMLElement>('[data-testid^="assets-folder-column-"]')
+  }
+
+  function rowsIn(within: ParentNode): string[] {
+    return [...within.querySelectorAll('[role="menuitem"]')].map((item) => shownText(item))
+  }
+
+  function pickerLabel(): string {
+    return shownText(document.querySelector('[data-testid="assets-folder-picker"]'))
+  }
+
+  async function openPicker(): Promise<HTMLElement> {
+    document.querySelector<HTMLElement>('[data-testid="assets-folder-picker"]')!.click()
+    await flushPromises()
+    return document.querySelector<HTMLElement>('[role="menu"]')!
+  }
+
+  async function pickFolder(path: string): Promise<void> {
+    await openPicker()
+    folderRow(path)!.click()
+    await flushPromises()
+  }
+
+  async function openColumn(path: string): Promise<HTMLElement> {
+    await userEvent.hover(folderRow(path)!)
+    await vi.waitFor(() => expect(column()).not.toBeNull())
+    return column()!
+  }
+
+  async function findFolder(query: string): Promise<void> {
+    const input = document.querySelector<HTMLInputElement>(
+      '[data-testid="assets-folder-search"] input'
+    )!
+    input.focus()
+    await userEvent.keyboard(query)
+    await flushPromises()
+  }
+
+  it('sets the place and folder apart from the filters with a line', async () => {
+    const wrapper = await mountAssets([
+      dated(`${ROOT}/forest.png`, 'forest.png', '03'),
+      dated(`${ROOT}/2026-11/crane.png`, 'crane.png', '01')
+    ])
+
+    const row = wrapper.get('[data-testid="assets-toolbar"] > div').element
+    const after = (one: string, two: string): boolean =>
+      !!(
+        row.querySelector(one)!.compareDocumentPosition(row.querySelector(two)!) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+      )
+
+    expect(
+      after('[data-testid="assets-folder-picker"]', '[data-testid="assets-toolbar-divider"]'),
+      'the line follows where you are looking'
+    ).toBe(true)
+    expect(
+      after('[data-testid="assets-toolbar-divider"]', '[data-testid="assets-kind-all"]'),
+      'and comes before what you filter'
+    ).toBe(true)
+  })
+
+  it("shows every file until a folder narrows the view to its own and its sub-folders'", async () => {
+    const wrapper = await mountAssets(DEEP)
+
+    expect(pickerLabel()).toBe('All files')
+    expect(
+      assetNames(wrapper),
+      'All files holds every file, whichever folder it was saved in'
+    ).toEqual([
+      'logo.png',
+      'draft.png',
+      'poster.png',
+      'hero.png',
+      'forest.png',
+      'harbor.png',
+      'crane.png'
+    ])
+
+    await pickFolder('client-acme')
+
+    expect(assetNames(wrapper)).toEqual(['logo.png'])
+    expect(pickerLabel()).toBe('client-acme')
+    expect(
+      document.querySelector('[role="menu"]'),
+      'a folder without sub-folders closes the menu'
+    ).toBeNull()
+    expect(
+      document.querySelector('[data-testid="assets-pagination"]'),
+      'paging the whole listing says nothing about a folder'
+    ).toBeNull()
+
+    await pickFolder('2026-11')
+
+    expect(
+      assetNames(wrapper),
+      'a folder holds its own files and those of its sub-folders'
+    ).toEqual(['draft.png', 'poster.png', 'hero.png', 'harbor.png', 'crane.png'])
+
+    await pickFolder('all')
+
+    expect(assetNames(wrapper)).toHaveLength(7)
+  })
+
+  it('lists only the top-level folders, by name, without counts', async () => {
+    await mountAssets(DEEP)
+
+    const menu = await openPicker()
+
+    expect(rowsIn(menu)).toEqual(['All files', '2026-11', 'client-acme'])
+    expect(
+      menu.querySelector('[data-testid="assets-folder-search"] input')?.getAttribute('placeholder')
+    ).toBe('Find a folder...')
+    expect(
+      folderRow('2026-11')!.getAttribute('aria-haspopup'),
+      'a folder with sub-folders opens a second column'
+    ).toBe('menu')
+    expect(folderRow('client-acme')!.hasAttribute('aria-haspopup')).toBe(false)
+  })
+
+  it("opens a folder's sub-folders one level deep beside the menu", async () => {
+    await mountAssets(DEEP)
+    await openPicker()
+
+    const children = await openColumn('2026-11')
+
+    expect(rowsIn(children), 'one level only, no back row at the top').toEqual(['drafts', 'final'])
+    expect(children.querySelector('[data-testid="assets-folder-back"]')).toBeNull()
+  })
+
+  it('picks a folder with sub-folders, keeps the menu open and shows its children', async () => {
+    const wrapper = await mountAssets(DEEP)
+    await openPicker()
+    await openColumn('2026-11')
+
+    folderRow('2026-11/final')!.click()
+    await flushPromises()
+
+    expect(assetNames(wrapper)).toEqual(['poster.png', 'hero.png'])
+    expect(pickerLabel(), 'the picker names the folder, not its path').toBe('final')
+    expect(
+      document.querySelector('[data-testid="assets-folder-picker"]')!.getAttribute('title')
+    ).toBe('2026-11/final')
+    expect(document.querySelector('[role="menu"]'), 'the menu stays open').not.toBeNull()
+    expect(rowsIn(column()!), 'the column moves into the folder, under a way back').toEqual([
+      'final',
+      'print'
+    ])
+    expect(document.querySelectorAll('[role="menu"]'), 'never more than two columns').toHaveLength(
+      2
+    )
+
+    folderRow('2026-11/final/print')!.click()
+    await flushPromises()
+
+    expect(assetNames(wrapper)).toEqual(['poster.png'])
+    expect(document.querySelector('[role="menu"]'), 'a leaf folder closes the menu').toBeNull()
+  })
+
+  it('goes back up a level from the back row', async () => {
+    const wrapper = await mountAssets(DEEP)
+    await openPicker()
+    await openColumn('2026-11')
+    folderRow('2026-11/final')!.click()
+    await flushPromises()
+
+    document.querySelector<HTMLElement>('[data-testid="assets-folder-back"]')!.click()
+    await flushPromises()
+
+    expect(rowsIn(column()!)).toEqual(['drafts', 'final'])
+    expect(pickerLabel()).toBe('2026-11')
+    expect(assetNames(wrapper)).toHaveLength(5)
+  })
+
+  it('marks the picked folder with a check only', async () => {
+    await mountAssets(DEEP)
+    await pickFolder('client-acme')
+    await openPicker()
+
+    expect(folderRow('client-acme')!.querySelector('svg')).not.toBeNull()
+    expect(document.querySelector('[data-testid="assets-folder-all"] svg')).toBeNull()
+  })
+
+  it('finds any folder by name and lists matches flat with their parent path', async () => {
+    const wrapper = await mountAssets(DEEP)
+    await openPicker()
+
+    await findFolder('final')
+
+    expect(rowsIn(document.querySelector('[role="menu"]')!)).toEqual([
+      'final 2026-11',
+      'print 2026-11/final'
+    ])
+
+    folderRow('2026-11/final/print')!.click()
+    await flushPromises()
+
+    expect(assetNames(wrapper)).toEqual(['poster.png'])
+
+    await openPicker()
+    await findFolder('nothing-here')
+
+    expect(shownText(document.querySelector('[data-testid="assets-folder-none"]'))).toBe(
+      'No matching folders'
+    )
+  })
+
+  it('lays every match out flat while a search is on', async () => {
+    const wrapper = await mountAssets([
+      dated(`${ROOT}/forest.png`, 'forest.png', '03'),
+      dated(`${ROOT}/2026-11/harbor.png`, 'harbor.png', '02')
+    ])
+
+    await wrapper.get('input').setValue('r')
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-testid="assets-folder-picker"]')).toBeNull()
+    )
+
+    expect(assetNames(wrapper)).toEqual(['forest.png', 'harbor.png'])
   })
 })
