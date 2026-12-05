@@ -1,27 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'fs'
-import { createRequire } from 'module'
 import path from 'path'
 
+const SHELL_UI = '@comfyorg/shell-ui'
+
 const repoRoot = path.resolve(__dirname, '../..')
-const require = createRequire(import.meta.url)
-
-function shellUiPackageDir(): string | null {
-  try {
-    return path.dirname(require.resolve('@comfyorg/shell-ui/package.json'))
-  } catch {
-    return null
-  }
-}
-
-const shellUiDir = shellUiPackageDir()
+const desktopPackage = JSON.parse(readRepoFile('package.json'))
+const dependsOnShellUi =
+  SHELL_UI in { ...desktopPackage.dependencies, ...desktopPackage.devDependencies }
+const shellUiDir = path.join(repoRoot, 'node_modules', SHELL_UI)
+const shellUiRendererDir = path.join(shellUiDir, 'renderer', 'src')
 const desktopRendererDir = path.resolve(__dirname, 'src')
-const rendererRoots = shellUiDir
-  ? [
-      ...(fs.existsSync(desktopRendererDir) ? [desktopRendererDir] : []),
-      path.join(shellUiDir, 'renderer', 'src')
-    ]
-  : [desktopRendererDir]
+const rendererRoots = [
+  desktopRendererDir,
+  ...(dependsOnShellUi ? [shellUiRendererDir] : [])
+].filter((dir) => fs.existsSync(dir))
 
 function isRendererSource(file: string): boolean {
   return /\.(ts|vue)$/.test(file) && !/\.(test|d)\.ts$/.test(file)
@@ -50,6 +43,10 @@ const source = rendererSource()
 const preloadApi = readRepoFile('src/preload/api.ts')
 
 describe('renderer telemetry contract', () => {
+  it('reads the shell-ui renderer whenever Desktop depends on shell-ui', () => {
+    expect(rendererRoots.includes(shellUiRendererDir)).toBe(dependsOnShellUi)
+  })
+
   it('keeps every PostHog event name the renderer sends', async () => {
     const rendererWithoutStorageKeys = source.replace(
       /\buseLocalStorage(?:<[^>\n]*>)?\(\s*(['"`]).*?\1/g,
@@ -103,10 +100,13 @@ describe('renderer telemetry contract', () => {
     expect(heardChannels.filter((channel) => !senders.includes(`'${channel}'`))).toEqual([])
   })
 
-  it.skipIf(!shellUiDir)('builds shell-ui against the host contract it was published for', () => {
-    const shellUi = JSON.parse(fs.readFileSync(path.join(shellUiDir!, 'package.json'), 'utf-8'))
-    const hostContract = JSON.parse(readRepoFile('packages/host-contract/package.json'))
+  it.runIf(dependsOnShellUi)(
+    'builds shell-ui against the host contract it was published for',
+    () => {
+      const shellUi = JSON.parse(fs.readFileSync(path.join(shellUiDir, 'package.json'), 'utf-8'))
+      const hostContract = JSON.parse(readRepoFile('packages/host-contract/package.json'))
 
-    expect(shellUi.peerDependencies['@comfyorg/desktop-host-contract']).toBe(hostContract.version)
-  })
+      expect(shellUi.peerDependencies['@comfyorg/desktop-host-contract']).toBe(hostContract.version)
+    }
+  )
 })
