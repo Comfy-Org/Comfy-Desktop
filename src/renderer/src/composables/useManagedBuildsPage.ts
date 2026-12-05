@@ -15,12 +15,18 @@ import type {
   CloudBuildAction,
   DevPlatformBuild,
   DevPlatformCloudBuild,
+  DevPlatformCloudBuildStatus,
   Installation
 } from '../types/ipc'
 
 const MANAGED_SOURCE_ID = 'comfybuilder'
 const MERGED_GRID_LIMIT = 2
 const SECTION_PREVIEW_LIMIT = 4
+const MEMBER_USABLE_STATUSES: ReadonlySet<DevPlatformCloudBuildStatus> = new Set([
+  'running',
+  'starting',
+  'deploying'
+])
 const GRID_COLUMNS = 2
 
 function tilesToFillRow(shownTiles: number): number {
@@ -141,19 +147,30 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
       )
   )
 
+  const startsDeployments = computed(() => canStartDeployments(authStore.status.role))
+
+  const usableCloudBuilds = computed(() =>
+    startsDeployments.value
+      ? store.cloudBuilds
+      : store.cloudBuilds.filter((build) => MEMBER_USABLE_STATUSES.has(build.status))
+  )
+
   const cloudBuilds = computed(() =>
     active.value
-      ? store.cloudBuilds.filter((build) => !installedBuildIds.value.has(build.buildId))
+      ? usableCloudBuilds.value.filter((build) => !installedBuildIds.value.has(build.buildId))
       : []
   )
 
-  const deployedBuildIds = computed(() => new Set(store.cloudBuilds.map((build) => build.buildId)))
+  const deployedBuildIds = computed(
+    () => new Set(usableCloudBuilds.value.map((build) => build.buildId))
+  )
 
   const availableBuilds = computed(() =>
     active.value
       ? authStore.builds.filter(
           (build) =>
             isAvailableBuild(build) &&
+            (startsDeployments.value || !isCloudOnlyBuild(build)) &&
             !installedBuildIds.value.has(build.id) &&
             !deployedBuildIds.value.has(build.id)
         )
@@ -399,8 +416,6 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
       : undefined
   })
 
-  const startsDeployments = computed(() => canStartDeployments(authStore.status.role))
-
   const gridContext = computed<ManagedBuildsGridContext | undefined>(() =>
     active.value
       ? {
@@ -411,7 +426,8 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
             inst.status === 'installed',
           installsHere: (buildId) =>
             authStore.builds.some((build) => build.id === buildId && build.state === 'installable'),
-          startsDeployments: startsDeployments.value
+          startsDeployments: startsDeployments.value,
+          workspaceBadge: workspaceBadge.value
         }
       : undefined
   )

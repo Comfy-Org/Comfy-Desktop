@@ -1980,30 +1980,52 @@ describe('ChooserView managed builds', () => {
     ).toBe(true)
   })
 
-  it('lets a member open only a running Cloud build', async () => {
+  it('shows a member only the Cloud deployments they can use', async () => {
     const api = installManagedApi(
       true,
       [
         { ...hunyuanOnCloud, status: 'stopped' },
-        { ...hunyuanOnCloud, deploymentId: 'd2', buildId: 'b2' }
+        { ...hunyuanOnCloud, deploymentId: 'd2', buildId: 'b2' },
+        { ...hunyuanOnCloud, deploymentId: 'd3', buildId: 'b3', status: 'deploying' },
+        { ...hunyuanOnCloud, deploymentId: 'd4', buildId: 'b4', status: 'failed' }
       ],
       'member'
     )
+    api.comfybuilder.listBuilds.mockResolvedValue([
+      makeBuild({ id: 'b-installed', name: 'Product shots', installedVersion: 3 }),
+      makeBuild({ id: 'b-deployed', name: 'Hunyuan video' }),
+      makeBuild({
+        id: 'b-cloud-only',
+        name: 'Flux pro',
+        state: 'platform-mismatch',
+        runsOnCloud: true
+      })
+    ])
     const wrapper = mountChooser()
     await flushPromises()
 
-    expect(
-      wrapper
-        .find('[data-testid="managed-build-cloud-d1"] [data-testid="managed-build-cloud-open"]')
-        .exists()
-    ).toBe(false)
+    const shown = (id: string) => wrapper.find(`[data-testid="${id}"]`).exists()
+    expect(shown('managed-build-cloud-d1')).toBe(false)
+    expect(shown('managed-build-cloud-d4')).toBe(false)
+    expect(shown('managed-build-cloud-d2')).toBe(true)
+    expect(shown('managed-build-cloud-d3')).toBe(true)
+    expect(shown('managed-build-available-b-cloud-only')).toBe(false)
+    expect(shown('managed-build-available-b-deployed')).toBe(true)
+
     await wrapper
       .get('[data-testid="managed-build-cloud-d2"] [data-testid="managed-build-cloud-open"]')
       .trigger('click')
     await flushPromises()
-
     expect(api.comfybuilder.runCloudBuildAction).not.toHaveBeenCalled()
     expect(api.comfybuilder.openCloudBuild).toHaveBeenCalledExactlyOnceWith('d2', 'Hunyuan video')
+  })
+
+  it('shows an owner every Cloud deployment, stopped ones too', async () => {
+    installManagedApi(true, [{ ...hunyuanOnCloud, status: 'stopped' }])
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="managed-build-cloud-d1"]').exists()).toBe(true)
   })
 
   it('sends the deployment name for the Cloud window title', async () => {
@@ -2117,6 +2139,19 @@ describe('ChooserView managed builds', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('marks a Cloud deployment with the workspace avatar', async () => {
+    installManagedApi(true, [hunyuanOnCloud])
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    expect(
+      wrapper
+        .get('[data-testid="managed-build-cloud-d1"]')
+        .find('[data-testid="managed-build-cloud-workspace-badge"]')
+        .exists()
+    ).toBe(true)
   })
 
   it('names the deployment on every Cloud card under the build name', async () => {

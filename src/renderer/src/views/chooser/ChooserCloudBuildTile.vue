@@ -7,6 +7,7 @@ import { computed, shallowRef, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { CircleStop, Download, Ellipsis, ExternalLink, Link, Play, Trash2 } from '@lucide/vue'
 import BuildDeviceArt from '../../panel/home/BuildDeviceArt.vue'
+import WorkspaceAvatar from '../../components/WorkspaceAvatar.vue'
 import TruncatedText from '../../components/TruncatedText.vue'
 import { HOME_BUILD_TONES } from '../../panel/home/homeBuild'
 import { DESTRUCTIVE_MENU_ITEM_CLASS } from '../../lib/destructiveStyles'
@@ -28,11 +29,13 @@ interface MenuEntry {
 const {
   cloudBuild,
   installsHere = false,
-  startsDeployments = true
+  startsDeployments = true,
+  workspaceBadge = undefined
 } = defineProps<{
   cloudBuild: DevPlatformCloudBuild
   installsHere?: boolean
   startsDeployments?: boolean
+  workspaceBadge?: { name: string; tier: string | null }
 }>()
 const emit = defineEmits<{
   open: [cloudBuild: DevPlatformCloudBuild]
@@ -144,11 +147,21 @@ function select(action: CloudBuildMenuAction): void {
       }"
       aria-hidden="true"
     />
-    <BuildDeviceArt
-      class="chooser-tile-icon pointer-events-none relative shrink-0"
-      kind="cloud"
-      :glow="isStopped ? STOPPED_GLOW : tone.glow"
-    />
+    <span class="pointer-events-none relative shrink-0">
+      <BuildDeviceArt
+        class="chooser-tile-icon pointer-events-none relative shrink-0"
+        kind="cloud"
+        :glow="isStopped ? STOPPED_GLOW : tone.glow"
+      />
+      <WorkspaceAvatar
+        v-if="workspaceBadge"
+        class="absolute -right-1 -bottom-1 ring-2 ring-card"
+        :workspace-name="workspaceBadge.name"
+        :subscription-tier="workspaceBadge.tier"
+        size="sm"
+        data-testid="managed-build-cloud-workspace-badge"
+      />
+    </span>
     <div
       class="chooser-tile-body pointer-events-none relative flex min-w-0 flex-1 flex-col"
       :class="
