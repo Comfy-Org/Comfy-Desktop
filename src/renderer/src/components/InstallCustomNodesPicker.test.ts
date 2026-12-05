@@ -24,6 +24,13 @@ const IMPACT_RESULTS: CustomNodeSearchResult[] = [
     description: 'Nodes that complement the Impact Pack.',
     downloads: 2_400_000,
     flagged: false
+  },
+  {
+    id: 'comfyui-impact-risky-fork',
+    name: 'Impact Risky Fork',
+    description: 'A fork the registry flagged.',
+    downloads: 1_000,
+    flagged: true
   }
 ]
 
@@ -31,7 +38,10 @@ function mountPicker(initial: CustomNodeChoice[] = []) {
   const wrapper = mount(InstallCustomNodesPicker, {
     props: {
       modelValue: initial,
-      'onUpdate:modelValue': (value: CustomNodeChoice[]) => wrapper.setProps({ modelValue: value })
+      'onUpdate:modelValue': (value: CustomNodeChoice[]) => wrapper.setProps({ modelValue: value }),
+      details: {},
+      'onUpdate:details': (value: Record<string, CustomNodeSearchResult>) =>
+        wrapper.setProps({ details: value })
     }
   })
   return wrapper
@@ -162,6 +172,25 @@ describe('InstallCustomNodesPicker', () => {
 
     expect(w.find('[data-testid="install-custom-node-comfyui-impact-pack"]').exists()).toBe(false)
     expect(w.get('[data-testid="install-custom-node-search-status"]').text()).toBe('Searching…')
+  })
+
+  it('keeps the safety flag on picked search results after the search is cleared and the picker reopens', async () => {
+    const w = mountPicker()
+    await search(w, 'impact')
+    await toggleCurated(w, 'comfyui-impact-pack')
+    await toggleCurated(w, 'comfyui-impact-risky-fork')
+    await search(w, '')
+
+    const flags = [
+      '[data-testid="install-custom-node-flagged-comfyui-impact-pack"]',
+      '[data-testid="install-custom-node-flagged-comfyui-impact-risky-fork"]'
+    ]
+    expect(flags.map((flag) => w.find(flag).exists())).toEqual([true, true])
+
+    const reopened = mount(InstallCustomNodesPicker, {
+      props: { modelValue: picked(w), details: w.props('details') }
+    })
+    expect(flags.map((flag) => reopened.find(flag).exists())).toEqual([true, true])
   })
 
   it('says when nothing matches, and when the search could not run', async () => {

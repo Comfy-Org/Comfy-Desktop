@@ -3626,6 +3626,35 @@ describe('InstallWizardModal custom nodes', () => {
     await opening
   })
 
+  it('still warns about a flagged pack picked from search when the Custom nodes page is reopened', async () => {
+    const searchFlagged = vi.fn(async () => [
+      {
+        id: 'comfyui-risky-pack',
+        name: 'Risky Pack',
+        description: 'Flagged by the registry.',
+        downloads: 1_000,
+        flagged: true
+      }
+    ])
+    const { wrapper, opening } = await openStandaloneSummary({ searchCustomNodes: searchFlagged })
+
+    await wrapper.get('[data-testid="install-custom-nodes-toggle"]').trigger('click')
+    await wrapper.get('[data-testid="install-custom-node-search"] input').setValue('risky')
+    await vi.waitFor(() => wrapper.get('[data-testid="install-custom-node-comfyui-risky-pack"]'))
+    await wrapper
+      .get('[data-testid="install-custom-node-comfyui-risky-pack"] [role="checkbox"]')
+      .trigger('click')
+    await wrapper.get('[data-testid="custom-nodes-save"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="install-custom-nodes-toggle"]').trigger('click')
+    await flushPromises()
+
+    expect(
+      wrapper.find('[data-testid="install-custom-node-flagged-comfyui-risky-pack"]').exists()
+    ).toBe(true)
+    await opening
+  })
+
   it('drops the packs ticked on the page when Discard is pressed', async () => {
     const { wrapper, opening } = await openStandaloneSummary({ searchCustomNodes })
 

@@ -14,10 +14,16 @@ import BaseInput from './ui/BaseInput.vue'
 type RegistryRow = Pick<CustomNodeSearchResult, 'id' | 'name' | 'description'> &
   Partial<Pick<CustomNodeSearchResult, 'downloads' | 'flagged'>>
 
-const props = defineProps<{ modelValue: CustomNodeChoice[] }>()
+type RegistryDetails = Record<string, CustomNodeSearchResult>
+
+const props = withDefaults(
+  defineProps<{ modelValue: CustomNodeChoice[]; details?: RegistryDetails }>(),
+  { details: () => ({}) }
+)
 
 const emit = defineEmits<{
   'update:modelValue': [value: CustomNodeChoice[]]
+  'update:details': [value: RegistryDetails]
 }>()
 
 const { t } = useI18n()
@@ -29,16 +35,29 @@ const popularRows = computed<RegistryRow[]>(() => {
   const curated: RegistryRow[] = CURATED_CUSTOM_NODES.map((node) => ({
     id: node.id,
     name: node.name,
-    description: t(node.descriptionKey)
+    description: t(node.descriptionKey),
+    flagged: props.details[node.id]?.flagged
   }))
   const curatedIds = new Set(curated.map((row) => row.id))
   const pickedFromSearch = props.modelValue.flatMap((choice): RegistryRow[] =>
     choice.kind === 'registry' && !curatedIds.has(choice.id)
-      ? [{ id: choice.id, name: choice.name, description: '' }]
+      ? [{ description: '', ...props.details[choice.id], id: choice.id, name: choice.name }]
       : []
   )
   return [...curated, ...pickedFromSearch]
 })
+
+function updateChoices(next: CustomNodeChoice[]): void {
+  const received = new Map(results.value.map((result) => [result.id, result]))
+  const newDetails = next.flatMap((choice) => {
+    const result = choice.kind === 'registry' ? received.get(choice.id) : undefined
+    return result ? [[result.id, { ...result }] as const] : []
+  })
+  if (newDetails.length > 0) {
+    emit('update:details', { ...props.details, ...Object.fromEntries(newDetails) })
+  }
+  emit('update:modelValue', next)
+}
 
 const rows = computed<RegistryRow[]>(() => (searching.value ? results.value : popularRows.value))
 
@@ -97,7 +116,7 @@ const searchStatus = computed(() => {
         :rows="rows"
         :choices="modelValue"
         labelled-by="install-custom-nodes-popular"
-        @update:choices="emit('update:modelValue', $event)"
+        @update:choices="updateChoices"
       />
 
       <InstallCustomNodesLinks

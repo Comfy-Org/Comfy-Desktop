@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
 import type { Ref } from 'vue'
 import type { CustomNodeChoice } from '@comfyorg/desktop-host-contract/src/shared/customNodeChoices'
+import type { CustomNodeSearchResult } from '@comfyorg/desktop-host-contract/src/shared/customNodeSearch'
 import { hostCustomNodeSearch } from '../lib/customNodeSearch'
 
 export type InstallWizardView = 'summary' | 'change' | 'customNodes'
@@ -14,6 +15,7 @@ function copyChoices(choices: CustomNodeChoice[]): CustomNodeChoice[] {
 export function useInstallCustomNodes(view: Ref<InstallWizardView>, offered: () => boolean) {
   const customNodeChoices = ref<CustomNodeChoice[]>([])
   const customNodeDraft = ref<CustomNodeChoice[]>([])
+  const customNodeDetails = ref<Record<string, CustomNodeSearchResult>>({})
   const customNodesHeight = ref<number | undefined>(undefined)
   const offersCustomNodes = computed(() => hostCustomNodeSearch() !== null && offered())
 
@@ -36,6 +38,7 @@ export function useInstallCustomNodes(view: Ref<InstallWizardView>, offered: () 
   function resetCustomNodes(): void {
     customNodeChoices.value = []
     customNodeDraft.value = []
+    customNodeDetails.value = {}
   }
 
   function customNodeInstallFields(): { customNodes?: CustomNodeChoice[] } {
@@ -46,6 +49,7 @@ export function useInstallCustomNodes(view: Ref<InstallWizardView>, offered: () 
   return {
     customNodeChoices,
     customNodeDraft,
+    customNodeDetails,
     customNodesHeight,
     offersCustomNodes,
     openCustomNodes,

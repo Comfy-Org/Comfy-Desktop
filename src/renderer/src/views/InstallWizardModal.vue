@@ -166,6 +166,7 @@ const managedBuildMode = computed(
 const {
   customNodeChoices,
   customNodeDraft,
+  customNodeDetails,
   customNodesHeight,
   offersCustomNodes,
   openCustomNodes,
@@ -2109,7 +2110,11 @@ defineExpose({ open })
       </div>
     </div>
 
-    <InstallCustomNodesPicker v-else-if="view === 'customNodes'" v-model="customNodeDraft" />
+    <InstallCustomNodesPicker
+      v-else-if="view === 'customNodes'"
+      v-model="customNodeDraft"
+      v-model:details="customNodeDetails"
+    />
 
     <div
       v-else
