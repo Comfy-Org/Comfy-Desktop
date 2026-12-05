@@ -523,6 +523,14 @@ function openSettings(): void {
                   >
                     <Server :size="15" class="shrink-0" aria-hidden="true" />
                     {{ t('sidebar.builds') }}
+                    <LoaderCircle
+                      v-if="cloudDeployments.loading.value"
+                      :size="13"
+                      class="shrink-0 animate-spin text-subtle-foreground [animation-duration:900ms] motion-reduce:animate-none"
+                      :aria-label="t('sidebar.loadingBuilds')"
+                      role="status"
+                      data-testid="app-sidebar-builds-loading"
+                    />
                   </Button>
                   <Button
                     variant="muted-textonly"

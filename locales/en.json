@@ -31,6 +31,7 @@
     "signInTitle": "Log in to Comfy",
     "signInBody": "Start on Comfy Cloud for free",
     "newBuild": "New build",
+    "loadingBuilds": "Loading builds",
     "crashed": "Crashed",
     "crashedWithCode": "Crashed (exit code {code})",
     "crashedWithSignal": "Crashed ({signal})",

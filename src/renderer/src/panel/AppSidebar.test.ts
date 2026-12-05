@@ -1715,5 +1715,25 @@ describe('AppSidebar Cloud deployments', () => {
     await flushPromises()
 
     expect(rows(wrapper)).toEqual([])
+    expect(wrapper.find('[data-testid="app-sidebar-builds-loading"]').exists()).toBe(false)
+  })
+
+  it('spins next to Builds until the workspace deployments arrive', async () => {
+    const comfybuilder = signInWithDeployments([])
+    let deliver: (deployments: unknown[]) => void = () => {}
+    comfybuilder.listCloudBuilds = vi.fn(
+      () => new Promise((resolve) => (deliver = resolve))
+    )
+    const wrapper = await mountSidebar('home', [CLOUD])
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="app-sidebar-builds-loading"]').exists()).toBe(true)
+    expect(rows(wrapper)).toEqual([])
+
+    deliver([deployment(1)])
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="app-sidebar-builds-loading"]').exists()).toBe(false)
+    expect(rows(wrapper)).toEqual(['Deployment 1'])
   })
 })
