@@ -20,7 +20,7 @@ import { rollUp, selectSubChat, sortedSubs, subagents, subScenario } from './sub
       @click="selectSubChat('lead')"
     >
       <MessageSquare :size="14" class="mt-0.5 shrink-0" />
-      <span class="flex min-w-0 flex-col">
+      <span class="flex min-w-0 flex-1 flex-col text-left">
         <span class="truncate">{{ subagents.title }}</span>
         <span v-if="rollUp" class="truncate text-xs leading-4 text-subtle-foreground">{{
           rollUp
@@ -48,6 +48,8 @@ import { rollUp, selectSubChat, sortedSubs, subagents, subScenario } from './sub
 <style scoped>
 :root .proto-ui.proto-ui.proto-ui .hsn-row {
   display: flex;
+  width: 100%;
+  min-width: 0;
   min-height: 32px;
   align-items: flex-start;
   gap: 10px;

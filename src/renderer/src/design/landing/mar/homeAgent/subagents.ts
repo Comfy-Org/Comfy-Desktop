@@ -289,6 +289,8 @@ function finish(sub: SubAgent): void {
   if (sub.task === VAGUE) {
     sub.task = 'Text to image'
     sub.result = sub.result.replace(VAGUE, sub.task)
+    if (subagents.title === VAGUE_LEAD)
+      subagents.title = `${VAGUE_LEAD} for ${sub.task.toLowerCase()}`
   }
   subagents.lead.push({ kind: 'done', text: sub.task, sub: sub.id })
   if (subagents.subs.every((s) => s.status === 'done') && subScenario.value?.summary)
@@ -370,7 +372,7 @@ export function orchestrate(prompt: string): void {
   const title = taskTitle(prompt)
   subagents.custom = {
     prompt,
-    title: title === VAGUE ? 'New chat' : title,
+    title: title === VAGUE ? VAGUE_LEAD : title,
     plan: '',
     summary: '',
     workflows: [title],
@@ -396,6 +398,9 @@ function taskTitle(prompt: string): string {
 /** Too vague to name ("build workflow"): New workflow, retitled once the
  *  agent knows what it made. */
 const VAGUE = 'New workflow'
+/** The orchestrator's title for a vague ask (Alex 12-04), completed with
+ *  what it made ("Create a workflow for text to image"). */
+const VAGUE_LEAD = 'Create a workflow'
 const WEAK = /^(a |an |the )?(new )?(workflow|something|it|this|that|image|picture|one)s?$/i
 
 const SLOTS = [
