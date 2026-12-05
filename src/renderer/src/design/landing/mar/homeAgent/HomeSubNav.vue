@@ -37,10 +37,8 @@ import { rollUp, selectSubChat, sortedSubs, subagents, subScenario } from './sub
       :data-sub="s.id"
       @click="selectSubChat(s.id)"
     >
-      <HomeSubStatus :status="s.status" :hue="s.hue" />
-      <span class="min-w-0 truncate">
-        <span class="text-base-foreground">{{ s.task }}</span>
-      </span>
+      <span class="min-w-0 flex-1 truncate text-left text-base-foreground">{{ s.task }}</span>
+      <HomeSubStatus class="shrink-0" :status="s.status" :hue="s.hue" />
     </button>
   </div>
 </template>
@@ -61,7 +59,7 @@ import { rollUp, selectSubChat, sortedSubs, subagents, subScenario } from './sub
 }
 :root .proto-ui.proto-ui.proto-ui .hsn-row.is-sub {
   align-items: center;
-  padding-left: 34px;
+  padding-left: 58px;
 }
 :root .proto-ui.proto-ui.proto-ui .hsn-row:hover,
 :root .proto-ui.proto-ui.proto-ui .hsn-row:focus-visible {
