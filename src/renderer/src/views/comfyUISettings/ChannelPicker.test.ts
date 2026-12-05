@@ -352,7 +352,7 @@ describe('ChannelPicker - change-pytorch footer action', () => {
   }
   const copyChangeAction = {
     id: 'copy-pytorch',
-    label: 'Copy & change PyTorch',
+    label: 'Duplicate & change PyTorch',
     style: 'default',
     enabled: true,
     data: { stackId: 's-cpu-2.11' }
@@ -412,7 +412,7 @@ describe('ChannelPicker - change-pytorch footer action', () => {
     const copyButton = wrapper.find('[data-testid="update-action-copy-pytorch"]')
     expect(copyButton.exists()).toBe(true)
     expect(copyButton.attributes('data-variant')).not.toBe('accent')
-    expect(copyButton.text()).toContain('Copy & change PyTorch')
+    expect(copyButton.text()).toContain('Duplicate & change PyTorch')
     const ids = wrapper
       .findAll('[data-testid^="update-action-"]')
       .map((b) => b.attributes('data-testid'))

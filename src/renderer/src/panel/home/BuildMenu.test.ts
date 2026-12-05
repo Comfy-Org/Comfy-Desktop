@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, nextTick } from 'vue'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { userEvent } from 'vitest/browser'
 import { createPinia, setActivePinia } from 'pinia'
@@ -569,16 +569,20 @@ describe('Build menu', () => {
     }
   )
 
-  it("opens the build popup's own Uninstall for a running build", async () => {
+  it("opens the build page's own Uninstall for a running build", async () => {
+    const openInstancePicker = vi.fn()
+    Object.assign(window.api, { openInstancePicker })
     const tile = await mountTile('running')
     await tile.get('[data-testid="home-build-more"]').trigger('click')
     await shownMenu()
     document.querySelector<HTMLElement>('[data-testid="build-menu-delete"]')!.click()
     await flushPromises()
 
-    expect(window.api.openInstancePicker).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ installationId: BUILD.id, autoAction: 'delete' })
+    expect(host.openDetails).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: BUILD.id }),
+      { autoAction: 'delete' }
     )
+    expect(openInstancePicker, 'no build popup').not.toHaveBeenCalled()
     expect(host.showProgress).not.toHaveBeenCalled()
   })
 
@@ -620,6 +624,28 @@ describe('Build menu', () => {
     await closeMenu()
 
     await vi.waitFor(() => expect(document.activeElement).toBe(row.element))
+  })
+
+  it('leaves focus on the name editor after Rename from the sidebar menu', async () => {
+    const editor = document.createElement('input')
+    editor.setAttribute('aria-label', 'Build name')
+    document.body.append(editor)
+    host.openDetails = vi.fn(() => {
+      void nextTick(() => editor.focus())
+    })
+    const sidebar = await mountSidebar('ready')
+    const row = sidebar.get<HTMLElement>(`[data-testid="app-sidebar-build-${BUILD.id}"]`)
+    row.element.focus()
+    await rightClick(row.element)
+    await shownMenu()
+
+    document.querySelector<HTMLElement>('[data-testid="build-menu-rename"]')!.click()
+    await flushPromises()
+
+    await vi.waitFor(() => expect(document.querySelector('[data-testid="build-menu"]')).toBeNull())
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(document.activeElement, 'focus stays on the name editor').toBe(editor)
+    editor.remove()
   })
 
   it('opens the logs when a starting build is clicked, and launches a ready one from the menu', async () => {
@@ -736,6 +762,28 @@ describe('Build menu', () => {
     expect(openLogsWindow).toHaveBeenCalledExactlyOnceWith(BUILD.id)
     expect(openInstancePicker).not.toHaveBeenCalled()
     expect(viewLogs).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['rename', { autoAction: 'rename' }],
+    ['copy-install', { autoAction: 'copy' }],
+    ['restore-snapshot', { initialTab: 'snapshots' }],
+    ['untrack', { autoAction: 'remove' }]
+  ])('runs %s on the build page instead of the old build popup', async (item, request) => {
+    const openInstancePicker = vi.fn()
+    Object.assign(window.api, { openInstancePicker })
+    const tile = await mountTile('ready')
+
+    await tile.get('[data-testid="home-build-more"]').trigger('click')
+    await shownMenu()
+    document.querySelector<HTMLElement>(`[data-testid="build-menu-${item}"]`)!.click()
+    await flushPromises()
+
+    expect(host.openDetails).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: BUILD.id }),
+      request
+    )
+    expect(openInstancePicker, 'no build popup').not.toHaveBeenCalled()
   })
 
   it('offers Cancel for a start left running by a window that went back to Home, and cancels it', async () => {

@@ -967,7 +967,7 @@ async function handleUpdateComfyUI(
       return {
         ok: false,
         message:
-          'Adopted Python not found at the recorded path. Re-run "Migrate to Standalone" to reconcile, or use "Copy & Update" to rebuild as a managed standalone.'
+          'Adopted Python not found at the recorded path. Re-run "Migrate to Standalone" to reconcile, or use "Duplicate & update" to rebuild as a managed standalone.'
       }
     }
   }

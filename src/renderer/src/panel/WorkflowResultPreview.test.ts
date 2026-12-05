@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import '../assets/main.css'
+import type { CatalogWorkflowMedia } from '../types/ipc'
 import WorkflowResultPreview from './WorkflowResultPreview.vue'
 
 function picture(fill: string, width: number, height: number): string {
@@ -12,7 +13,7 @@ function picture(fill: string, width: number, height: number): string {
 const CARD = picture('red', 40, 40)
 const EXAMPLE = { url: picture('blue', 192, 108), kind: 'image' as const, width: 192, height: 108 }
 
-function mountPreview(media = EXAMPLE) {
+function mountPreview(media: CatalogWorkflowMedia = EXAMPLE) {
   const host = document.createElement('div')
   host.style.cssText = 'width: 400px; height: 300px; display: flex'
   document.body.append(host)
@@ -38,18 +39,7 @@ describe('the result of a catalog workflow', () => {
     preview.unmount()
   })
 
-  it('keeps the card picture when the result cannot load', async () => {
-    const preview = mountPreview({ ...EXAMPLE, url: 'data:image/png;base64,broken' })
-
-    await vi.waitFor(() =>
-      expect(preview.find('[data-testid="workflow-result-media"]').exists()).toBe(false)
-    )
-    await flushPromises()
-    expect(preview.get('[data-testid="workflow-result-placeholder"]').attributes('src')).toBe(CARD)
-    preview.unmount()
-  })
-
-  it('fits a tall card picture inside the frame when the result cannot load', async () => {
+  it('says the example is unavailable instead of showing the card picture when it cannot load', async () => {
     const host = document.createElement('div')
     host.style.cssText = 'width: 400px; height: 300px; display: flex'
     document.body.append(host)
@@ -58,19 +48,118 @@ describe('the result of a catalog workflow', () => {
       props: {
         media: { ...EXAMPLE, url: 'data:image/png;base64,broken' },
         zoom: 'fit' as const,
-        poster: picture('green', 400, 800)
-      }
+        poster: CARD
+      },
+      slots: { unavailable: "This example couldn't load." }
     })
 
     await vi.waitFor(() =>
       expect(preview.find('[data-testid="workflow-result-media"]').exists()).toBe(false)
     )
+    await flushPromises()
+    expect(preview.find('[data-testid="workflow-result-placeholder"]').exists()).toBe(false)
+    expect(preview.get('[data-testid="workflow-result-unavailable"]').text()).toBe(
+      "This example couldn't load."
+    )
+    expect(preview.emitted('scale')?.at(-1)).toEqual([null])
+    preview.unmount()
+  })
+
+  it('keeps showing a newly picked example when the one picked before it fails to load late', async () => {
+    const preview = mountPreview({
+      url: 'data:video/mp4;base64,AAAA',
+      kind: 'video',
+      width: 64,
+      height: 64
+    })
+    const earlier = preview.get('video').element
+
+    await preview.setProps({ media: EXAMPLE })
+    expect(earlier.isConnected).toBe(false)
+    earlier.dispatchEvent(new Event('error'))
+    await flushPromises()
+
+    expect(preview.find('[data-testid="workflow-result-unavailable"]').exists()).toBe(false)
+    await vi.waitFor(() =>
+      expect(preview.get('[data-testid="workflow-result-media"]').classes()).toContain(
+        'opacity-100'
+      )
+    )
+    preview.unmount()
+  })
+
+  it('ignores a late error from the video picked before when the same video is picked again', async () => {
+    const video = {
+      url: 'data:video/mp4;base64,AAAA',
+      kind: 'video' as const,
+      width: 64,
+      height: 64
+    }
+    const preview = mountPreview(video)
+    const earlier = preview.get('video').element
+
+    await preview.setProps({ media: EXAMPLE })
+    await preview.setProps({ media: video })
+    expect(preview.get('video').element).not.toBe(earlier)
+    earlier.dispatchEvent(new Event('error'))
+    await flushPromises()
+
+    expect(preview.find('[data-testid="workflow-result-unavailable"]').exists()).toBe(false)
+    expect(preview.find('video').exists()).toBe(true)
+    preview.unmount()
+  })
+
+  it('fits a tall card picture inside the frame when there is no result to show', async () => {
+    const host = document.createElement('div')
+    host.style.cssText = 'width: 400px; height: 300px; display: flex'
+    document.body.append(host)
+    const preview = mount(WorkflowResultPreview, {
+      attachTo: host,
+      props: {
+        media: null,
+        zoom: 'fit' as const,
+        poster: picture('green', 400, 800)
+      }
+    })
+
     await vi.waitFor(() =>
       expect(
         preview.get('[data-testid="workflow-result-placeholder"]').element.getBoundingClientRect()
           .height
       ).toBeLessThanOrEqual(300)
     )
+    preview.unmount()
+  })
+
+  it('shows a small result at its own size instead of stretching it to the frame', async () => {
+    const preview = mountPreview()
+
+    const media = () => preview.get('[data-testid="workflow-result-media"]')
+    await vi.waitFor(() => expect(media().classes()).toContain('opacity-100'))
+    const shown = media().element.getBoundingClientRect()
+    expect(Math.round(shown.width)).toBe(192)
+    expect(Math.round(shown.height)).toBe(108)
+    expect(preview.emitted('scale')?.at(-1)).toEqual([100])
+    preview.unmount()
+  })
+
+  it('shows the card picture itself straight away, with nothing to swap in', () => {
+    const host = document.createElement('div')
+    host.style.cssText = 'width: 400px; height: 300px; display: flex'
+    document.body.append(host)
+    const preview = mount(WorkflowResultPreview, {
+      attachTo: host,
+      props: {
+        media: { url: CARD, kind: 'image' as const, width: null, height: null },
+        zoom: 'fit' as const,
+        poster: CARD
+      }
+    })
+
+    expect(preview.find('[data-testid="workflow-result-placeholder"]').exists()).toBe(false)
+    const media = preview.get('[data-testid="workflow-result-media"]')
+    expect(media.attributes('src')).toBe(CARD)
+    expect(media.classes()).toContain('opacity-100')
     preview.unmount()
   })
 })

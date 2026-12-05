@@ -9,6 +9,7 @@ import BuildUninstallFailed from './BuildUninstallFailed.vue'
 import HomeBuildCard from './home/HomeBuildCard.vue'
 import { homeBuildStatus } from './home/homeBuild'
 import { useRestartBuild } from './home/useBuildMenu'
+import { NO_BUILD_PAGE_REQUEST, type BuildPageRequest } from './buildPageRequest'
 import type { NavDecision } from '@comfyorg/desktop-host-contract/src/shared/navigation/navDecision'
 import type { StorageSnapshot } from '../views/comfyUISettings/StoragePane.vue'
 import {
@@ -29,8 +30,9 @@ import type { Installation, ShowProgressOpts } from '../types/ipc'
 const ACTIONS_ID = 'build-details-actions'
 const TITLE_ID = 'build-details-title'
 
-const { installation } = defineProps<{
+const { installation, request = NO_BUILD_PAGE_REQUEST } = defineProps<{
   installation: Installation
+  request?: BuildPageRequest
 }>()
 
 const emit = defineEmits<{
@@ -67,6 +69,17 @@ const failedTaskTitle = computed(() => {
 const settingsHidden = computed(
   () =>
     cardReplacesSettings.value || uninstallFailure.value !== null || operationFailure.value !== null
+)
+
+const startedRequest = ref<{ installationId: string; nonce: number } | null>(null)
+function acknowledgeStartedAction(installationId: string, nonce: number): void {
+  startedRequest.value = { installationId, nonce }
+}
+const pendingAction = computed(() =>
+  startedRequest.value?.installationId === installation.id &&
+  startedRequest.value.nonce === request.nonce
+    ? null
+    : request.autoAction
 )
 
 const typeMeta = computed(() => installTypeMetaForInstall(installation))
@@ -249,11 +262,16 @@ onUnmounted(() => unsubscribeSettings?.())
           :global-settings-snapshot="storage"
           :page-actions-target="`#${ACTIONS_ID}`"
           :page-title-target="`#${TITLE_ID}`"
+          :initial-tab="request.initialTab"
+          :open-epoch="request.tabNonce"
+          :auto-action="pendingAction"
+          :auto-action-nonce="request.nonce"
           class="min-h-0 flex-auto"
           @show-progress="emit('show-progress', $event)"
           @navigate-list="emit('back')"
           @request-close="emit('back')"
           @primary-action="handlePrimaryAction"
+          @auto-action-started="acknowledgeStartedAction"
         />
       </template>
     </div>

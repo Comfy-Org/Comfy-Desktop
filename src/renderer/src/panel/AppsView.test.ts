@@ -551,11 +551,11 @@ describe('AppsView', () => {
     wrapper.unmount()
   })
 
-  it('fills the free space beside the last row of cards, or takes a full row under a full one', async () => {
+  it('fills the rest of the last row of cards at their height, or takes a full row under a full one', async () => {
     const pool = [CUTOUT, HDR, GENJUTSU]
     for (const width of [WIDE_PAGE_WIDTH, MEDIUM_PAGE_WIDTH, NARROW_PAGE_WIDTH]) {
       page.style.width = `${width}px`
-      for (let count = 1; count <= 8; count++) {
+      for (let count = 1; count <= 14; count++) {
         const list = Array.from({ length: count }, (_, index) => ({
           ...pool[index % pool.length]!,
           id: `card-${index}`
@@ -576,8 +576,8 @@ describe('AppsView', () => {
         if (grid.right - last.right - gap >= smallest - 1) {
           expect(band.top, label).toBeCloseTo(last.top, 0)
           expect(band.left, label).toBeCloseTo(last.right + gap, 0)
-          expect(band.width, label).toBeLessThanOrEqual(smallest + 0.5)
-          expect(band.height, label).toBeCloseTo(band.width, 0)
+          expect(band.right, label).toBeCloseTo(grid.right, 0)
+          expect(band.height, label).toBeCloseTo(last.height, 0)
           const bandMiddle = band.left + band.width / 2
           for (const part of ['app-request-thumbs', 'app-request-label']) {
             const box = wrapper.get(`[data-testid="${part}"]`).element.getBoundingClientRect()
@@ -1082,7 +1082,7 @@ describe('Explore Workflows', () => {
     return words.join(' ').replace(/\s+/g, ' ')
   }
 
-  type FilterMenu = 'useCase' | 'runsOn' | 'model'
+  type FilterMenu = 'category' | 'runsOn' | 'model'
 
   async function closeFilters(): Promise<void> {
     for (let tries = 0; tries < 3 && document.querySelector('[role="menu"]'); tries++) {
@@ -1224,7 +1224,7 @@ describe('Explore Workflows', () => {
     wrapper.unmount()
   })
 
-  it('keeps the filters in one Filters menu above the cards: Use case, Model and Runs on', async () => {
+  it('keeps the filters in one Filters menu above the cards: Category, Model and Runs on', async () => {
     window.localStorage.clear()
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])
     const wrapper = await mountWorkflows()
@@ -1232,10 +1232,11 @@ describe('Explore Workflows', () => {
     const bar = wrapper.get('[data-testid="explore-filters"]').element.getBoundingClientRect()
     const firstCard = wrapper.get('[data-testid="workflows-grid"] > li').element
     expect(bar.bottom).toBeLessThanOrEqual(firstCard.getBoundingClientRect().top)
-    expect(await filterValue(wrapper, 'useCase')).toBe('All')
+    expect(await filterValue(wrapper, 'category')).toBe('All')
 
-    await openFilter(wrapper, 'useCase')
-    expect(menuTexts('workflow-browse-')).toEqual(['Product & Ads', 'Image tools', 'Video'])
+    await openFilter(wrapper, 'category')
+    expect(onMenu('explore-filter-category').textContent).toContain('Category')
+    expect(menuTexts('workflow-browse-')).toEqual(['Image tools', 'Video'])
     await closeFilters()
 
     await openFilter(wrapper, 'runsOn')
@@ -1251,35 +1252,125 @@ describe('Explore Workflows', () => {
     wrapper.unmount()
   })
 
-  it('picks several use cases, counts them on the Use case row, and keeps them for next time', async () => {
+  it('lists the Category and Model choices A to Z by the names shown, whatever their size', async () => {
+    window.localStorage.clear()
+    const shelved = (id: string, collection: string, models: string[]) =>
+      catalogWorkflow({ id, title: id, models, collection: { title: collection, useCase: false } })
+    listCatalogWorkflows.mockResolvedValue([
+      shelved('video-1', 'Video', ['Wan2.2']),
+      shelved('video-2', 'Video', ['Wan2.2']),
+      shelved('video-3', 'Video', ['Wan2.2']),
+      shelved('upscale', 'Image Tools', ['SeedVR2']),
+      shelved('voice', 'Audio', ['ACE-Step']),
+      shelved('mesh', '3D Model', ['Hunyuan3D']),
+      shelved('hologram', 'Hologram', ['Kling', 'FLUX.1 Kontext']),
+      shelved('picture', 'Image', ['FLUX.1 Kontext'])
+    ])
+    const wrapper = await mountWorkflows()
+
+    await openFilter(wrapper, 'category')
+    expect(menuTexts('workflow-browse-')).toEqual([
+      '3D',
+      'Audio',
+      'Hologram',
+      'Image tools',
+      'Images',
+      'Video'
+    ])
+    await closeFilters()
+
+    await openFilter(wrapper, 'model')
+    expect(menuTexts('workflow-filter-model-')).toEqual([
+      'ACE',
+      'FLUX',
+      'Hunyuan',
+      'Kling',
+      'SeedVR',
+      'Wan'
+    ])
+    await closeFilters()
+    expect(await filterValue(wrapper, 'category')).toBe('All')
+    wrapper.unmount()
+  })
+
+  it('offers no use cases in the Filters menu', async () => {
     window.localStorage.clear()
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])
     const wrapper = await mountWorkflows()
 
-    await openFilter(wrapper, 'useCase')
-    await pickOnMenu('workflow-browse-collection-product-ads')
-    expect(cardIds(wrapper)).toEqual(['kling-video'])
-    expect(onMenu('workflow-browse-collection-product-ads').getAttribute('aria-checked')).toBe(
-      'true'
-    )
+    await openFilters(wrapper)
+    expect(document.body.querySelector('[data-testid="explore-filter-useCase"]')).toBeNull()
+    expect(document.body.textContent).not.toContain('Use case')
+    await openFilter(wrapper, 'category')
+    expect(
+      document.body.querySelector('[data-testid="workflow-browse-collection-product-ads"]')
+    ).toBeNull()
+    await closeFilters()
+    wrapper.unmount()
+  })
+
+  it('keeps Image tools and Video tools in the Category menu when the catalog marks them as getting started', async () => {
+    window.localStorage.clear()
+    listCatalogWorkflows.mockResolvedValue([
+      { ...UPSCALE_WORKFLOW, collection: { title: 'Image Tools', useCase: true } },
+      {
+        ...VIDEO_WORKFLOW,
+        id: 'video-upscale',
+        collection: { title: 'Video Tools', useCase: true }
+      },
+      PARTNER_WORKFLOW
+    ])
+    const wrapper = await mountWorkflows()
+
+    await openFilter(wrapper, 'category')
+    expect(menuTexts('workflow-browse-')).toEqual(['Image tools', 'Video tools'])
+    await pickOnMenu('workflow-browse-videotools')
+    await closeFilters()
+    expect(cardIds(wrapper)).toEqual(['video-upscale'])
+    wrapper.unmount()
+  })
+
+  it('picks several categories, counts them on the Category row, and keeps them for next time', async () => {
+    window.localStorage.clear()
+    listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])
+    const wrapper = await mountWorkflows()
+
+    await openFilter(wrapper, 'category')
     await pickOnMenu('workflow-browse-video')
+    expect(cardIds(wrapper)).toEqual(['ltx-video'])
+    expect(onMenu('workflow-browse-video').getAttribute('aria-checked')).toBe('true')
+    await pickOnMenu('workflow-browse-imagetools')
     await closeFilters()
 
-    expect(cardIds(wrapper)).toEqual(['kling-video', 'ltx-video'])
-    expect(await filterValue(wrapper, 'useCase')).toBe('2')
+    expect(cardIds(wrapper)).toEqual(['upscale-workflow', 'ltx-video'])
+    expect(await filterValue(wrapper, 'category')).toBe('2')
     expect(filterCount(wrapper)).toBe('2')
     await openFilter(wrapper, 'model')
-    expect(menuTexts('workflow-filter-model-')).toEqual(['Kling', 'LTX'])
+    expect(menuTexts('workflow-filter-model-')).toEqual(['LTX', 'SeedVR'])
     await closeFilters()
     wrapper.unmount()
 
     const again = await mountWorkflows()
-    expect(cardIds(again)).toEqual(['kling-video', 'ltx-video'])
-    expect(await filterValue(again, 'useCase')).toBe('2')
+    expect(cardIds(again)).toEqual(['upscale-workflow', 'ltx-video'])
+    expect(await filterValue(again, 'category')).toBe('2')
     again.unmount()
   })
 
-  it('goes back to All when the kept use case is no longer in the list', async () => {
+  it('stops filtering by a use case picked before use cases left the Filters menu', async () => {
+    window.localStorage.setItem(
+      'comfy.desktop.explore.workflowBrowsePicks',
+      JSON.stringify(['collection:Product & Ads'])
+    )
+    listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])
+    const wrapper = await mountWorkflows()
+
+    expect(cardIds(wrapper)).toEqual(['upscale-workflow', 'kling-video', 'ltx-video'])
+    expect(await filterValue(wrapper, 'category')).toBe('All')
+    expect(filterCount(wrapper)).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('goes back to All when the kept category is no longer in the list', async () => {
     window.localStorage.setItem(
       'comfy.desktop.explore.workflowBrowsePicks',
       JSON.stringify(['collection:Gone'])
@@ -1288,7 +1379,7 @@ describe('Explore Workflows', () => {
     const wrapper = await mountWorkflows()
 
     expect(cardIds(wrapper)).toEqual(['upscale-workflow', 'ltx-video'])
-    expect(await filterValue(wrapper, 'useCase')).toBe('All')
+    expect(await filterValue(wrapper, 'category')).toBe('All')
     wrapper.unmount()
   })
 
@@ -1319,16 +1410,16 @@ describe('Explore Workflows', () => {
     wrapper.unmount()
   })
 
-  it('clears a picked use case along with the filters', async () => {
+  it('clears a picked category along with the filters', async () => {
     window.localStorage.clear()
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])
     const wrapper = await mountWorkflows()
-    await openFilter(wrapper, 'useCase')
+    await openFilter(wrapper, 'category')
     await pickOnMenu('workflow-browse-video')
 
     await clearFromMenu(wrapper)
 
-    expect(await filterValue(wrapper, 'useCase')).toBe('All')
+    expect(await filterValue(wrapper, 'category')).toBe('All')
     expect(cardIds(wrapper)).toEqual(['upscale-workflow', 'kling-video', 'ltx-video'])
     wrapper.unmount()
   })
@@ -1418,7 +1509,7 @@ describe('Explore Workflows', () => {
     wrapper.unmount()
   })
 
-  it('keeps the line under a card’s title readable over a white picture, on the card’s dark fade', async () => {
+  it('keeps the line above a card’s title readable over a white picture, on the card’s dark fade', async () => {
     listCatalogWorkflows.mockResolvedValue([
       { ...UPSCALE_WORKFLOW, thumbnailUrl: picture('white') }
     ])
@@ -1442,7 +1533,18 @@ describe('Explore Workflows', () => {
     wrapper.unmount()
   })
 
-  it('keeps the line under the title while the mouse is over a card, with no description', async () => {
+  it('puts the kind and model line above the card’s title', async () => {
+    listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW])
+    const wrapper = await mountWorkflows()
+    const card = wrapper.get('[data-testid="workflow-card-upscale-workflow"]')
+    const line = card.get('[data-testid="workflow-tile-pills"]').element.getBoundingClientRect()
+    const title = card.get('[data-testid="workflow-tile-title"]').element.getBoundingClientRect()
+
+    expect(line.bottom).toBeLessThanOrEqual(title.top)
+    wrapper.unmount()
+  })
+
+  it('keeps the line above the title while the mouse is over a card, with no description', async () => {
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW])
     const wrapper = await mountWorkflows()
     const card = wrapper.get('[data-testid="workflow-card-upscale-workflow"]')
@@ -1529,22 +1631,16 @@ describe('Explore Workflows', () => {
     wrapper.unmount()
   })
 
-  it('sorts newest first and keeps the chosen card size for next time', async () => {
+  it('sorts newest first and keeps the chosen sort for next time', async () => {
     window.localStorage.clear()
     listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW])
     const wrapper = await mountWorkflows()
-    const cardWidth = () =>
-      wrapper.get('[data-testid="workflows-grid"] > li').element.getBoundingClientRect().width
-    const mediumWidth = cardWidth()
 
-    await userEvent.click(wrapper.get('[data-testid="explore-layout"]').element)
-    await userEvent.click(onMenu('explore-size-large'))
-    await userEvent.click(onMenu('explore-sort'))
+    await userEvent.click(wrapper.get('[data-testid="explore-sort"]').element)
     onMenu('explore-sort-newest').click()
     await flushPromises()
 
     expect(cardIds(wrapper)).toEqual(['ltx-video', 'upscale-workflow'])
-    await expect.poll(cardWidth).toBeGreaterThan(mediumWidth)
     wrapper.unmount()
 
     const again = await mountWorkflows()
@@ -1552,7 +1648,48 @@ describe('Explore Workflows', () => {
     again.unmount()
   })
 
-  it('keeps the sort with card size in the layout menu, and Popular puts the most used first', async () => {
+  it('shows the cards at one size whatever card size was kept before', async () => {
+    window.localStorage.clear()
+    listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW])
+    const cardWidthOf = (wrapper: Awaited<ReturnType<typeof mountWorkflows>>) =>
+      wrapper.get('[data-testid="workflows-grid"] > li').element.getBoundingClientRect().width
+    const plain = await mountWorkflows()
+    const defaultWidth = cardWidthOf(plain)
+    plain.unmount()
+
+    window.localStorage.setItem('comfy.desktop.explore.workflowSize', 'large')
+    const kept = await mountWorkflows()
+
+    expect(cardWidthOf(kept)).toBe(defaultWidth)
+    kept.unmount()
+  })
+
+  it('keeps two columns of cards on a medium window, so the titles fit', async () => {
+    window.localStorage.clear()
+    listCatalogWorkflows.mockResolvedValue(
+      Array.from({ length: 6 }, (_, index) =>
+        catalogWorkflow({ id: `workflow-${index}`, title: `Workflow ${index}` })
+      )
+    )
+    const cardsInFirstRow = (wrapper: Awaited<ReturnType<typeof mountWorkflows>>) => {
+      const tops = wrapper
+        .findAll('[data-testid="workflows-grid"] > li')
+        .map((card) => Math.round(card.element.getBoundingClientRect().top))
+      return tops.filter((top) => top === Math.min(...tops)).length
+    }
+
+    page.style.width = `${MEDIUM_PAGE_WIDTH}px`
+    const medium = await mountWorkflows()
+    await expect.poll(() => cardsInFirstRow(medium)).toBe(2)
+    medium.unmount()
+
+    page.style.width = `${WIDE_PAGE_WIDTH}px`
+    const wide = await mountWorkflows()
+    await expect.poll(() => cardsInFirstRow(wide)).toBeGreaterThan(2)
+    wide.unmount()
+  })
+
+  it('shows the sort as its own button in the toolbar, one click from the choices, and Popular puts the most used first', async () => {
     window.localStorage.clear()
     const staffPick = catalogWorkflow({
       id: 'staff-pick',
@@ -1569,11 +1706,13 @@ describe('Explore Workflows', () => {
     listCatalogWorkflows.mockResolvedValue([mostUsed, staffPick])
     const wrapper = await mountWorkflows()
     expect(cardIds(wrapper)).toEqual(['staff-pick', 'most-used'])
+    expect(wrapper.find('[data-testid="explore-layout"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="explore-sort"]').attributes('aria-label')).toBe(
+      'Sort by: Recommended'
+    )
 
-    await userEvent.click(wrapper.get('[data-testid="explore-layout"]').element)
-    expect(onMenu('explore-size').textContent).toContain('Size')
-    expect(onMenu('explore-sort-value').textContent?.trim()).toBe('Recommended')
-    await userEvent.click(onMenu('explore-sort'))
+    await userEvent.click(wrapper.get('[data-testid="explore-sort"]').element)
+    expect(document.body.querySelector('[data-testid^="explore-size"]')).toBeNull()
     expect(
       [
         ...document.body.querySelectorAll('[data-testid^="explore-sort-"][role="menuitemradio"]')
@@ -1590,9 +1729,9 @@ describe('Explore Workflows', () => {
     await flushPromises()
 
     expect(cardIds(wrapper)).toEqual(['most-used', 'staff-pick'])
-    await closeFilters()
-    await userEvent.click(wrapper.get('[data-testid="explore-layout"]').element)
-    expect(onMenu('explore-sort-value').textContent?.trim()).toBe('Popular')
+    expect(wrapper.get('[data-testid="explore-sort"]').attributes('aria-label')).toBe(
+      'Sort by: Popular'
+    )
     wrapper.unmount()
   })
 

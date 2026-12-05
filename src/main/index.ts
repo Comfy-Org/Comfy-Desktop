@@ -96,6 +96,7 @@ import {
   _operationAborts,
   _activeOperationStatus,
   _getLaunchingInstallationIds,
+  _getLaunchingSessionStartedAt,
   _setActiveLaunchPickerWorkspace,
   launchHadWindow,
   stopRunning,
@@ -1528,6 +1529,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       getRunningSessionStartedAt: () =>
         Object.fromEntries(Array.from(_runningSessions, ([id, s]) => [id, s.startedAt])),
       getLaunchingInstallationIds: () => _getLaunchingInstallationIds(),
+      getLaunchingSessionStartedAt: () => _getLaunchingSessionStartedAt(),
       getPickerDetailsForInstall: async (installationId) => {
         const inst = await getInstallation(installationId)
         if (!inst) return { settings: null, snapshots: null }

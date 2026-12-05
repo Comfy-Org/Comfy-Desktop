@@ -16,6 +16,7 @@ const {
 const emit = defineEmits<{ scale: [percent: number | null] }>()
 
 const frame = ref<HTMLElement | null>(null)
+const mediaElement = ref<HTMLImageElement | HTMLVideoElement | null>(null)
 const { width: frameWidth, height: frameHeight } = useElementSize(frame)
 const natural = ref<{ width: number; height: number } | null>(null)
 const broken = ref(false)
@@ -34,10 +35,15 @@ watch(
 
 const fitScale = computed(() => {
   if (!natural.value || frameWidth.value === 0 || frameHeight.value === 0) return 1
-  return Math.min(frameWidth.value / natural.value.width, frameHeight.value / natural.value.height)
+  return Math.min(
+    1,
+    frameWidth.value / natural.value.width,
+    frameHeight.value / natural.value.height
+  )
 })
 const scale = computed(() => (zoom === 'fit' ? fitScale.value : zoom / 100))
 const placeholderSide = computed(() => Math.min(frameWidth.value, frameHeight.value))
+const showsCard = computed(() => Boolean(media && media.url === poster))
 const boxSize = computed(() => {
   if (natural.value) {
     return {
@@ -45,7 +51,7 @@ const boxSize = computed(() => {
       height: `${natural.value.height * scale.value}px`
     }
   }
-  if (poster && placeholderSide.value > 0) {
+  if (poster && !showsCard.value && placeholderSide.value > 0) {
     return { width: `${placeholderSide.value}px`, height: `${placeholderSide.value}px` }
   }
   return { maxWidth: '100%', maxHeight: '100%' }
@@ -61,16 +67,27 @@ watch(
   { immediate: true }
 )
 
+function isCurrent(event: Event): boolean {
+  const element = event.target as Element
+  return element === mediaElement.value && element.getAttribute('src') === media?.url
+}
+
 function arrive(event: Event): void {
+  if (!isCurrent(event)) return
   measure(event)
   loaded.value = true
 }
 
 function measure(event: Event): void {
+  if (!isCurrent(event)) return
   const element = event.target as HTMLImageElement | HTMLVideoElement
   const width = 'naturalWidth' in element ? element.naturalWidth : element.videoWidth
   const height = 'naturalHeight' in element ? element.naturalHeight : element.videoHeight
   if (width > 0 && height > 0) natural.value = { width, height }
+}
+
+function fail(event: Event): void {
+  if (isCurrent(event)) broken.value = true
 }
 </script>
 
@@ -88,7 +105,7 @@ function measure(event: Event): void {
         :style="boxSize"
       >
         <img
-          v-if="poster && !loaded"
+          v-if="poster && !loaded && !showsCard"
           :src="poster"
           alt=""
           class="absolute inset-0 size-full object-cover"
@@ -96,28 +113,38 @@ function measure(event: Event): void {
         />
         <video
           v-if="media.kind === 'video'"
+          ref="mediaElement"
           :src="media.url"
           :poster="poster ?? undefined"
           class="relative block size-full object-contain transition-opacity duration-300 motion-reduce:transition-none"
-          :class="loaded ? 'opacity-100' : 'opacity-0'"
+          :class="loaded || showsCard ? 'opacity-100' : 'opacity-0'"
           autoplay
           muted
           loop
           playsinline
           @loadedmetadata="measure"
           @loadeddata="arrive"
-          @error="broken = true"
+          @error="fail"
         />
         <img
           v-else
+          ref="mediaElement"
           :src="media.url"
           alt=""
           class="relative block size-full object-contain transition-opacity duration-300 motion-reduce:transition-none"
-          :class="loaded ? 'opacity-100' : 'opacity-0'"
+          :class="loaded || showsCard ? 'opacity-100' : 'opacity-0'"
           data-testid="workflow-result-media"
           @load="arrive"
-          @error="broken = true"
+          @error="fail"
         />
+      </div>
+      <div
+        v-else-if="broken"
+        class="m-auto flex items-center justify-center rounded-[10px] bg-secondary p-4 text-center"
+        :style="boxSize"
+        data-testid="workflow-result-unavailable"
+      >
+        <slot name="unavailable" />
       </div>
       <img
         v-else-if="poster"
