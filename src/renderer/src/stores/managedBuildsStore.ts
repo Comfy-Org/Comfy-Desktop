@@ -11,6 +11,7 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
   const cloudBuildsLoaded = ref(false)
   const workspaceHasBuilds = ref(false)
   const pendingInstallBuildId = ref<string | null>(null)
+  const knownCloudBuildCounts = ref<Record<string, number>>({})
   let enabledRequest: Promise<boolean> | undefined
   let fetchGeneration = 0
 
@@ -96,6 +97,7 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
     clearCloudBuilds,
     forgetCloudBuild,
     markCloudBuildStatus,
+    knownCloudBuildCounts,
     requestInstall,
     takePendingInstall
   }

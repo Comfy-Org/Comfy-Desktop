@@ -24,14 +24,9 @@ interface MenuEntry {
   danger?: boolean
 }
 
-const {
-  cloudBuild,
-  installsHere = false,
-  showDeploymentName = false
-} = defineProps<{
+const { cloudBuild, installsHere = false } = defineProps<{
   cloudBuild: DevPlatformCloudBuild
   installsHere?: boolean
-  showDeploymentName?: boolean
 }>()
 const emit = defineEmits<{
   open: [cloudBuild: DevPlatformCloudBuild]
@@ -57,7 +52,7 @@ const metaLine = computed(() =>
     cloudBuild.version !== undefined
       ? t('devPlatform.build.version', { version: cloudBuild.version })
       : '',
-    showDeploymentName ? cloudBuild.deploymentName : ''
+    cloudBuild.deploymentName ?? ''
   ])
 )
 

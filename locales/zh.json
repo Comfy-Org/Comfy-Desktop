@@ -2049,7 +2049,7 @@
       }
     },
     "build": {
-      "version": "构建 v{version}",
+      "version": "版本 {version}",
       "loadError": "无法加载构建，请重试"
     },
     "deployToCloud": {
@@ -2079,6 +2079,7 @@
       "pause": "暂停"
     },
     "managedBuilds": {
+      "startTimedOut": "未能启动。请重试，或在 Platform 上查看。",
       "showLess": "收起",
       "showAll": "显示全部 {count} 个",
       "notInstalled": "未安装",

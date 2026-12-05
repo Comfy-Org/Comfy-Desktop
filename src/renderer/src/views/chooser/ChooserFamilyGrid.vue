@@ -11,7 +11,6 @@ export interface ManagedBuildsGridContext {
   badgeFor: (installation: Installation) => { name: string; tier: string | null } | undefined
   runsOnCloud: (installation: Installation) => boolean
   installsHere: (buildId: string) => boolean
-  showsDeploymentName: (cloudBuild: DevPlatformCloudBuild) => boolean
 }
 
 const props = withDefaults(
@@ -134,7 +133,6 @@ function unlockTileSize(el: Element): void {
         :key="`cloud-build:${cloudBuild.deploymentId}`"
         :cloud-build="cloudBuild"
         :installs-here="props.managed?.installsHere(cloudBuild.buildId) ?? false"
-        :show-deployment-name="props.managed?.showsDeploymentName(cloudBuild) ?? false"
         @open="emit('open-cloud-build', $event)"
         @action="(target, action) => emit('cloud-build-action', target, action)"
       />

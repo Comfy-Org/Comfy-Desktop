@@ -13,6 +13,7 @@ import { closeDeployToCloud } from '../composables/useDeployToCloud'
 import { useSessionStore } from '../stores/sessionStore'
 import { useAuthStore } from '../stores/authStore'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
+import { useManagedBuildsStore } from '../stores/managedBuildsStore'
 import { PERSONAL_WORKSPACE_ID } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 import { provideBuildMenuHost, type BuildMenuHost } from '../panel/home/useBuildMenu'
@@ -991,7 +992,7 @@ describe('ChooserView', () => {
     const tile = wrapper.findAll('.chooser-tile').find((t) => t.text().includes('BuiltThing'))!
     const meta = tile.find('.chooser-tile-meta-line').text()
     expect(meta).toContain('v0.28.2')
-    expect(meta).toContain('Build v7')
+    expect(meta).toContain('Version 7')
     expect(meta).not.toContain('Standalone')
   })
 
@@ -1893,18 +1894,114 @@ describe('ChooserView managed builds', () => {
     expect(wrapper.find('[data-testid="managed-builds-show-less"]').exists()).toBe(false)
   })
 
-  it('starts a stopped Cloud build from its Start button, then opens it', async () => {
-    const api = installManagedApi(true, [{ ...hunyuanOnCloud, status: 'stopped' }])
+  it('starts a stopped Cloud build from its Start button and opens it once it is running', async () => {
+    vi.useFakeTimers()
+    try {
+      const api = installManagedApi(true, [{ ...hunyuanOnCloud, status: 'stopped' }])
+      const wrapper = mountChooser()
+      await flushPromises()
+
+      api.comfybuilder.listCloudBuilds.mockResolvedValue([
+        { ...hunyuanOnCloud, status: 'starting' }
+      ])
+      await wrapper
+        .get('[data-testid="managed-build-cloud-d1"] [data-testid="managed-build-cloud-start"]')
+        .trigger('click')
+      await flushPromises()
+
+      expect(api.comfybuilder.runCloudBuildAction).toHaveBeenCalledWith('d1', 'start')
+      expect(wrapper.get('[data-testid="managed-build-cloud-status"]').text()).toBe('Starting')
+      await vi.advanceTimersByTimeAsync(3000)
+      await flushPromises()
+      expect(api.comfybuilder.openCloudBuild).not.toHaveBeenCalled()
+
+      api.comfybuilder.listCloudBuilds.mockResolvedValue([hunyuanOnCloud])
+      await vi.advanceTimersByTimeAsync(3000)
+      await flushPromises()
+
+      expect(api.comfybuilder.openCloudBuild).toHaveBeenCalledWith('d1')
+      expect(mockModal.alert).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('says it did not start, and opens nothing, when a started Cloud build never runs', async () => {
+    vi.useFakeTimers()
+    try {
+      const api = installManagedApi(true, [{ ...hunyuanOnCloud, status: 'stopped' }])
+      const wrapper = mountChooser()
+      await flushPromises()
+
+      api.comfybuilder.listCloudBuilds.mockResolvedValue([
+        { ...hunyuanOnCloud, status: 'starting' }
+      ])
+      await wrapper
+        .get('[data-testid="managed-build-cloud-d1"] [data-testid="managed-build-cloud-start"]')
+        .trigger('click')
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(5 * 60 * 1000)
+      await flushPromises()
+
+      expect(api.comfybuilder.openCloudBuild).not.toHaveBeenCalled()
+      expect(mockModal.alert).toHaveBeenCalledWith({
+        title: expect.stringContaining('Hunyuan video'),
+        message: "It didn't start. Try again, or check it on Platform."
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('names the deployment on every Cloud card under the build name', async () => {
+    installManagedApi(true, [{ ...hunyuanOnCloud, deploymentName: 'hunyuan-prod' }])
     const wrapper = mountChooser()
     await flushPromises()
 
-    await wrapper
-      .get('[data-testid="managed-build-cloud-d1"] [data-testid="managed-build-cloud-start"]')
-      .trigger('click')
+    const card = wrapper.get('[data-testid="managed-build-cloud-d1"]')
+    expect(card.get('.chooser-tile-name').text()).toBe('Hunyuan video')
+    expect(card.get('.chooser-tile-meta-line').text()).toContain('hunyuan-prod')
+  })
+
+  it('keeps one Builds grid while loading a workspace it has not seen yet', async () => {
+    const api = installManagedApi(true)
+    api.comfybuilder.listCloudBuilds.mockReturnValue(new Promise(() => {}))
+    const wrapper = mountChooser()
     await flushPromises()
 
-    expect(api.comfybuilder.runCloudBuildAction).toHaveBeenCalledWith('d1', 'start')
-    expect(api.comfybuilder.openCloudBuild).toHaveBeenCalledWith('d1')
+    expect(wrapper.find('[data-testid="managed-builds-section-builds"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="managed-builds-section-cloud"]').exists()).toBe(false)
+  })
+
+  it('splits Local and Cloud while loading a workspace it knows has several Cloud builds', async () => {
+    const cloudBuilds = Array.from({ length: 3 }, (_, index) => ({
+      ...hunyuanOnCloud,
+      deploymentId: `d${index}`,
+      buildId: `cloud-only-${index}`
+    }))
+    const api = installManagedApi(true, cloudBuilds)
+    const pinia = createPinia()
+    const mountWithSharedStores = () => {
+      const wrapper = mount(ChooserView, { attachTo: document.body, global: { plugins: [pinia] } })
+      mountedRoots.add(wrapper)
+      return wrapper
+    }
+    const first = mountWithSharedStores()
+    await flushPromises()
+    expect(first.find('[data-testid="managed-builds-section-cloud"]').exists()).toBe(true)
+    first.unmount()
+
+    useManagedBuildsStore(pinia).clearCloudBuilds()
+    api.comfybuilder.listCloudBuilds.mockReturnValue(new Promise(() => {}))
+    const wrapper = mountWithSharedStores()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="managed-builds-section-local"]').exists()).toBe(true)
+    expect(
+      wrapper
+        .find('[data-testid="managed-builds-section-cloud"] [data-testid="managed-build-loading"]')
+        .exists()
+    ).toBe(true)
   })
 
   it.each(['stopping', 'starting'])('shows the amber dot on a %s Cloud build', async (status) => {

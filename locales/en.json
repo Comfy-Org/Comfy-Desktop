@@ -2049,7 +2049,7 @@
       }
     },
     "build": {
-      "version": "Build v{version}",
+      "version": "Version {version}",
       "loadError": "Couldn't load builds. Retry"
     },
     "deployToCloud": {
@@ -2079,6 +2079,7 @@
       "pause": "Pause"
     },
     "managedBuilds": {
+      "startTimedOut": "It didn't start. Try again, or check it on Platform.",
       "showLess": "Show less",
       "showAll": "Show all {count}",
       "notInstalled": "Not installed",

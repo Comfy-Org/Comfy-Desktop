@@ -76,6 +76,8 @@ function byRunningThenNewestStop(a: DevPlatformCloudBuild, b: DevPlatformCloudBu
 }
 
 export const CHANGING_DEPLOYMENT_POLL_MS = 5000
+export const START_CHECK_MS = 3000
+export const START_WAIT_LIMIT_MS = 5 * 60 * 1000
 export const CHANGING_DEPLOYMENT_POLL_LIMIT = 60
 
 interface ManagedBuildsPageOptions {
@@ -236,11 +238,38 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
       shownAvailableBuilds.value.length === 0
   )
 
+  watch(
+    () =>
+      [
+        store.cloudBuildsLoaded,
+        cloudBuilds.value.length,
+        active.value,
+        opts.selectedManagedWorkspaceId.value
+      ] as const,
+    ([loaded, count, isActive, workspaceId]) => {
+      if (loaded && isActive && workspaceId) store.knownCloudBuildCounts[workspaceId] = count
+    },
+    { immediate: true }
+  )
+
+  const cloudCountForLayout = computed(() => {
+    if (store.cloudBuildsLoaded || opts.activeFilter.value === 'local') {
+      return shownCloudBuilds.value.length
+    }
+    const workspaceId = opts.selectedManagedWorkspaceId.value
+    return (workspaceId && store.knownCloudBuildCounts[workspaceId]) || 0
+  })
+
+  function awaitsCloudBuilds(section: SectionContent): boolean {
+    return section.key === 'cloud' && sectionSize(section) === 0 && showsLoadingTile.value
+  }
+
   const sections = computed<ManagedBuildsSection[]>(() => {
     const installs = opts.scopedVisibleInstalls.value
     const cloud = shownCloudBuilds.value
+    const cloudCount = cloudCountForLayout.value
     const sections: SectionContent[] = []
-    if (cloud.length === 0 || installs.length + cloud.length <= MERGED_GRID_LIMIT) {
+    if (cloudCount === 0 || installs.length + cloudCount <= MERGED_GRID_LIMIT) {
       sections.push({
         key: 'builds',
         installations: installs,
@@ -272,7 +301,7 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
     const listsEverything =
       opts.activeFilter.value !== 'all' || opts.searchQuery.value.trim() !== ''
     const shown: ManagedBuildsSection[] = sections
-      .filter((section) => sectionSize(section) > 0)
+      .filter((section) => sectionSize(section) > 0 || awaitsCloudBuilds(section))
       .map((section) =>
         listsEverything
           ? { ...section, hiddenCount: 0, collapsible: false, loadingTiles: 0 }
@@ -286,6 +315,11 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
             : previewOf(section)
       )
     if (!showsLoadingTile.value) return shown
+    const emptyCloud = shown.find(awaitsCloudBuilds)
+    if (emptyCloud) {
+      emptyCloud.loadingTiles = 1
+      return shown
+    }
     const last = shown.at(-1)
     if (!last) {
       return [
@@ -327,23 +361,13 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
       : undefined
   })
 
-  const deploymentCounts = computed(() => {
-    const counts = new Map<string, number>()
-    for (const build of store.cloudBuilds) {
-      counts.set(build.buildId, (counts.get(build.buildId) ?? 0) + 1)
-    }
-    return counts
-  })
-
   const gridContext = computed<ManagedBuildsGridContext | undefined>(() =>
     active.value
       ? {
           badgeFor: (inst) => (managedBuildIdOf(inst) ? workspaceBadge.value : undefined),
           runsOnCloud: (inst) => managedBuildIdOf(inst) !== null && inst.status === 'installed',
           installsHere: (buildId) =>
-            authStore.builds.some((build) => build.id === buildId && build.state === 'installable'),
-          showsDeploymentName: (cloudBuild) =>
-            (deploymentCounts.value.get(cloudBuild.buildId) ?? 0) > 1
+            authStore.builds.some((build) => build.id === buildId && build.state === 'installable')
         }
       : undefined
   )
@@ -394,10 +418,30 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
     return false
   }
 
+  function statusOf(deploymentId: string): DevPlatformCloudBuild['status'] | undefined {
+    return store.cloudBuilds.find((build) => build.deploymentId === deploymentId)?.status
+  }
+
+  async function waitUntilRunning(deploymentId: string): Promise<boolean> {
+    const giveUpAt = Date.now() + START_WAIT_LIMIT_MS
+    while (Date.now() < giveUpAt) {
+      await new Promise((resolve) => setTimeout(resolve, START_CHECK_MS))
+      await store.fetchCloudBuilds({ keepOnFailure: true })
+      const status = statusOf(deploymentId)
+      if (status === 'running') return true
+      if (status !== 'starting') return false
+    }
+    return false
+  }
+
   async function openCloudBuild(cloudBuild: DevPlatformCloudBuild): Promise<void> {
     if (cloudBuild.status === 'stopped' && !(await changeCloudBuild(cloudBuild, 'start'))) return
+    const needsStart = cloudBuild.status === 'stopped' || cloudBuild.status === 'starting'
+    if (needsStart && !(await waitUntilRunning(cloudBuild.deploymentId))) {
+      await alertFailure(cloudBuild.name, t('devPlatform.managedBuilds.startTimedOut'))
+      return
+    }
     await window.api.comfybuilder.openCloudBuild(cloudBuild.deploymentId)
-    if (cloudBuild.status === 'stopped') void store.fetchCloudBuilds()
   }
 
   async function runBuildOnCloud(buildId: string, entry: string): Promise<void> {
