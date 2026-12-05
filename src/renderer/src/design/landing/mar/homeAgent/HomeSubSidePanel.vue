@@ -12,6 +12,7 @@ import { comfyArrow, pictureFor } from './homeAgent'
 import { whenBuildReady } from './homeAsk'
 import HomeSubStatus from './HomeSubStatus.vue'
 import {
+  madeMedia,
   openSubWorkflow,
   selectedSub,
   selectSubChat,
@@ -64,7 +65,7 @@ interface Made {
   at: number
 }
 const made = (s: SubAgent): Made | undefined =>
-  s.status === 'done' && !s.undone
+  s.status === 'done' && !s.undone && madeMedia(s)
     ? {
         sub: s,
         src: s.output?.src ?? pictureFor(s.brief),

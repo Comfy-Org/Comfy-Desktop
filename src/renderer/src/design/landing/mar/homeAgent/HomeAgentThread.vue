@@ -8,7 +8,13 @@ import CreateComposer from '../create/looks/CreateComposer.vue'
 import HomeChatHeader from './HomeChatHeader.vue'
 import { chatMenuLines, renameOpenChat as renameOpen } from './recentChats'
 import HomeStartLine from './HomeStartLine.vue'
-import { homeStart, startInBackground, startsSubagents, whenBuildReady } from './homeAsk'
+import {
+  askFromHome,
+  homeStart,
+  startInBackground,
+  startsSubagents,
+  whenBuildReady
+} from './homeAsk'
 import { m4HomeBox } from './palette'
 import LocationIcon from '../../ui/LocationIcon.vue'
 import HomeAgentGraph from './HomeAgentGraph.vue'
@@ -117,12 +123,16 @@ function dragLeave(e: DragEvent, box = false): void {
   if (box) overBox.value = false
   else dropping.value = false
 }
+/** M1 (Alex 12-04: "Send to ComfyUI"): the agent lives in ComfyUI, so a
+ *  new chat here opens there as Home's ask does, and a follow-up continues
+ *  the chat in ComfyUI's Agent panel. */
 function start(): void {
   if (!text.value.trim()) return
   const prompt = text.value
   const picked = refs.value
   text.value = ''
   refs.value = []
+  if (homeAgent.m4Handoff) return askFromHome(prompt)
   whenBuildReady(prompt, () => startsSubagents(prompt) || startHomeAgent(prompt, false, picked), {
     keepStart: true
   })
@@ -150,10 +160,17 @@ function send(): void {
   text.value = ''
   refs.value = []
   if (appBuilding.value) return flowSend(said)
-  whenBuildReady(said, () => replyHomeAgent(said, picked), {
-    build: thisBuild.value,
-    keepStart: true
-  })
+  whenBuildReady(
+    said,
+    () => {
+      if (homeAgent.m4Handoff) continueInComfy()
+      replyHomeAgent(said, picked)
+    },
+    {
+      build: thisBuild.value,
+      keepStart: true
+    }
+  )
 }
 
 watch(

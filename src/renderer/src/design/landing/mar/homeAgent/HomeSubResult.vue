@@ -14,6 +14,7 @@ import {
   openSubWorkflow,
   selectSubChat,
   subBuild,
+  madeMedia,
   subCanvas,
   subagents,
   undoSub,
@@ -100,7 +101,7 @@ function openMedia(): void {
     </template>
     <template v-else>
       <div class="hsr-cards">
-        <div class="hsr-media">
+        <div v-if="madeMedia(sub)" class="hsr-media">
           <MarItem
             layout="grid"
             :name="sub.task"

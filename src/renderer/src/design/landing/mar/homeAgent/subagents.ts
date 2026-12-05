@@ -489,6 +489,12 @@ export function subOfWorkflow(workflow: string): SubAgent | undefined {
   return on.find((s) => s.id === subagents.selected) ?? on[0]
 }
 
+/** A picture or video to show: a scripted output, or an ask for one.
+ *  A workflow ask ("build / generate a workflow") shows only its workflow
+ *  card (Alex 12-04). */
+export const madeMedia = (s: SubAgent): boolean =>
+  !!s.output || !/\b(build|workflow|pipeline)\b/i.test(s.brief)
+
 /** Done or needs-you so far: the panel toggle counts what's new. */
 export const arrivals = computed(
   () => subagents.subs.filter((s) => s.status === 'done' || s.status === 'needs').length
