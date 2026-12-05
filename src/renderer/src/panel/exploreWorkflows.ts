@@ -140,12 +140,25 @@ function modelFacet(workflows: readonly CatalogWorkflow[]): FacetOption[] {
       counts.set(key, (counts.get(key) ?? 0) + 1)
     }
   }
-  return [...counts]
-    .map(([value, count]) => {
-      const named = [...(spellings.get(value) ?? [])].sort((a, b) => b[1] - a[1])
-      return { value, label: named[0]?.[0] ?? value, count }
-    })
-    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+  return [...counts].map(([value, count]) => {
+    const named = [...(spellings.get(value) ?? [])].sort((a, b) => b[1] - a[1])
+    return { value, label: named[0]?.[0] ?? value, count }
+  })
+}
+
+export function alphabetical<T extends FacetOption & { kind?: BrowseKind }>(
+  options: readonly T[],
+  labelOf: (option: T) => string,
+  locale?: string
+): T[] {
+  const collator = new Intl.Collator(locale, { sensitivity: 'base', numeric: true })
+  const isAll = (option: T): boolean => option.kind === 'all'
+  return [
+    ...options.filter(isAll),
+    ...options
+      .filter((option) => !isAll(option))
+      .sort((a, b) => collator.compare(labelOf(a), labelOf(b)))
+  ]
 }
 
 function withPicked(
@@ -182,7 +195,8 @@ function countedFor(
 export function workflowFacets(
   workflows: readonly CatalogWorkflow[],
   filters: WorkflowFilters = noWorkflowFilters(),
-  everything: readonly CatalogWorkflow[] = workflows
+  everything: readonly CatalogWorkflow[] = workflows,
+  locale?: string
 ): WorkflowFacets {
   let allModels: FacetOption[] | null = null
   const modelLabel = (value: string): string => {
@@ -195,10 +209,10 @@ export function workflowFacets(
       filters.runsOn,
       (value) => value
     ),
-    model: withPicked(
-      modelFacet(countedFor(workflows, filters, 'model')),
-      filters.model,
-      modelLabel
+    model: alphabetical(
+      withPicked(modelFacet(countedFor(workflows, filters, 'model')), filters.model, modelLabel),
+      ({ label }) => label,
+      locale
     )
   }
 }

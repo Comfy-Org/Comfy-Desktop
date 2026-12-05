@@ -13,6 +13,7 @@ import MenuSubContent from '@comfyorg/design-system/menu/MenuSubContent'
 import MenuSubTrigger from '@comfyorg/design-system/menu/MenuSubTrigger'
 import {
   activeFilterCount,
+  alphabetical,
   toggleFilter,
   type BrowseOption,
   type FilterGroup,
@@ -32,15 +33,18 @@ const browse = defineModel<string[]>('browse', { required: true })
 const filters = defineModel<WorkflowFilters>('filters', { required: true })
 const emit = defineEmits<{ clear: [] }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const labels = useWorkflowLabels()
 
 const count = computed(() => activeFilterCount(filters.value) + browse.value.length)
 
-const categories = computed(() => [
-  ...options.filter((option) => option.kind === 'media'),
-  ...options.filter((option) => option.kind === 'collection')
-])
+const categories = computed(() =>
+  alphabetical(
+    options.filter((option) => option.kind === 'media' || option.kind === 'collection'),
+    labels.browseOption,
+    locale.value
+  )
+)
 
 const browseValue = computed(() => pickedLabel(browse.value.length))
 

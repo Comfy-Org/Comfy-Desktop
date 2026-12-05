@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { CatalogWorkflow } from '../types/ipc'
 import {
   activeFilterCount,
+  alphabetical,
   browseOptions,
   browseValueOf,
   filterWorkflows,
@@ -12,7 +13,9 @@ import {
   recommendedScore,
   sortWorkflows,
   toggleFilter,
-  workflowFacets
+  workflowFacets,
+  type BrowseKind,
+  type BrowseOption
 } from './exploreWorkflows'
 
 const NOW = Date.parse('2026-12-01T00:00:00Z')
@@ -108,18 +111,68 @@ describe('Workflow model families', () => {
 })
 
 describe('Workflow filters', () => {
-  it('offers where each workflow runs and its model family, with counts', () => {
+  it('offers where each workflow runs and its model family A to Z, with counts', () => {
     expect(workflowFacets(ALL)).toEqual({
       runsOn: [
         { value: 'local', label: 'local', count: 2 },
         { value: 'credits', label: 'credits', count: 2 }
       ],
       model: [
-        { value: 'nano banana', label: 'Nano Banana', count: 2 },
         { value: 'ltx', label: 'LTX', count: 1 },
+        { value: 'nano banana', label: 'Nano Banana', count: 2 },
         { value: 'seedvr', label: 'SeedVR', count: 1 }
       ]
     })
+  })
+
+  it('lists model families A to Z whatever their counts, ignoring case', () => {
+    const many = (id: string, model: string, copies: number) =>
+      Array.from({ length: copies }, (_, index) =>
+        workflow({ id: `${id}-${index}`, models: [model] })
+      )
+    const workflows = [
+      ...many('wan', 'Wan2.2', 5),
+      ...many('flux', 'FLUX.1 Kontext', 3),
+      ...many('ace', 'ace-step', 1),
+      ...many('kling', 'Kling', 4)
+    ]
+
+    expect(workflowFacets(workflows).model.map(({ label }) => label)).toEqual([
+      'ace',
+      'FLUX',
+      'Kling',
+      'Wan'
+    ])
+  })
+
+  it('puts a kept model pick with nothing left in its A to Z place', () => {
+    const acePick = toggleFilter(noWorkflowFilters(), 'model', 'ace')
+    const ace = workflow({ id: 'ace', models: ['ace-step'] })
+
+    expect(workflowFacets([LTX, UPSCALE], acePick, [ace, LTX, UPSCALE]).model).toEqual([
+      { value: 'ace', label: 'ace', count: 0 },
+      { value: 'ltx', label: 'LTX', count: 1 },
+      { value: 'seedvr', label: 'SeedVR', count: 1 }
+    ])
+  })
+
+  it('sorts model families in the language of the app', () => {
+    const workflows = [
+      workflow({ id: 'zeta', models: ['Zeta'] }),
+      workflow({ id: 'aeta', models: ['Ääkkönen'] }),
+      workflow({ id: 'beta', models: ['Beta'] })
+    ]
+
+    expect(
+      workflowFacets(workflows, noWorkflowFilters(), workflows, 'en').model.map(
+        ({ label }) => label
+      )
+    ).toEqual(['Ääkkönen', 'Beta', 'Zeta'])
+    expect(
+      workflowFacets(workflows, noWorkflowFilters(), workflows, 'sv').model.map(
+        ({ label }) => label
+      )
+    ).toEqual(['Beta', 'Zeta', 'Ääkkönen'])
   })
 
   it('counts each filter with the picks of the other filters, not its own', () => {
@@ -264,6 +317,46 @@ describe('Browsing workflows', () => {
     const local = toggleFilter(noWorkflowFilters(), 'runsOn', 'local')
     expect(ids(filterWorkflows(ALL, local, '', 'imageTools'))).toEqual(['upscale'])
     expect(filterWorkflows(ALL, local, '', 'collection:Product & Ads')).toEqual([])
+  })
+})
+
+describe('Listing options A to Z', () => {
+  const option = (value: string, label: string, kind: BrowseKind = 'media'): BrowseOption => ({
+    value,
+    label,
+    kind,
+    count: 1
+  })
+
+  it('orders by the shown label, keeps All first, and reads numbers as numbers', () => {
+    const options = [
+      option('video', 'Video'),
+      option('all', 'All templates', 'all'),
+      option('3d', '3D'),
+      option('collection:Wan10', 'Wan10', 'collection'),
+      option('audio', 'audio'),
+      option('collection:Wan2', 'Wan2', 'collection'),
+      option('images', 'Images')
+    ]
+
+    expect(alphabetical(options, ({ label }) => label, 'en').map(({ value }) => value)).toEqual([
+      'all',
+      '3d',
+      'audio',
+      'images',
+      'video',
+      'collection:Wan2',
+      'collection:Wan10'
+    ])
+  })
+
+  it('sorts by the label it is given, in that language', () => {
+    const shown: Record<string, string> = { video: 'Vidéo', images: 'Écran', audio: 'Audio' }
+    const options = [option('video', 'video'), option('images', 'images'), option('audio', 'audio')]
+
+    expect(
+      alphabetical(options, ({ value }) => shown[value]!, 'fr').map(({ value }) => value)
+    ).toEqual(['audio', 'images', 'video'])
   })
 })
 
