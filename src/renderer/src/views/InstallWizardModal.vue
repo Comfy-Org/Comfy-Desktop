@@ -31,6 +31,7 @@ import {
 } from '@lucide/vue'
 import Button from '@comfyorg/design-system/button/Button'
 import { useModal } from '../composables/useModal'
+import { useBuildNameCheck } from '../composables/useBuildNameCheck'
 import { useAuthStore } from '../stores/authStore'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
 
@@ -420,11 +421,7 @@ let modeGeneration = 0
 let changeSetupSession = 0
 let setupInstallRoot = ''
 
-const nameError = computed(() =>
-  instName.value.length > 0 && instName.value.trim().length === 0
-    ? t('newInstall.nameWhitespace')
-    : ''
-)
+const { nameError, flagNameTaken } = useBuildNameCheck(instName)
 
 function isValidConnectionUrl(raw: string): boolean {
   const trimmed = raw.trim()
@@ -1084,7 +1081,10 @@ async function handOffInstall(result: InstallBuildResult, failureTitle: string):
 
 async function handleWorkspaceBuildSave(): Promise<void> {
   const build = selectedBuild.value
-  if (!build || !(await validateSelectedInstallRoot())) return
+  const submittedName = instName.value.trim()
+  const nameUnchanged = () => instName.value.trim() === submittedName
+  if (!build || (await freeBuildName()) === null || !nameUnchanged()) return
+  if (!(await validateSelectedInstallRoot())) return
 
   if (instPath.value && estimatedInstallSize.value > 0) {
     try {
@@ -1101,6 +1101,7 @@ async function handleWorkspaceBuildSave(): Promise<void> {
       }
     } catch {}
   }
+  if (!nameUnchanged()) return
 
   const result = await window.api.comfybuilder
     .installBuild({
@@ -1111,7 +1112,7 @@ async function handleWorkspaceBuildSave(): Promise<void> {
             releaseVersion: selectedBuildTarget.value.releaseVersion
           }
         : {}),
-      ...(instName.value.trim() ? { name: instName.value.trim() } : {}),
+      ...(submittedName ? { name: submittedName } : {}),
       ...(instPath.value.trim() ? { installRoot: instPath.value.trim() } : {})
     })
     .catch((error: unknown) => ({
@@ -1137,6 +1138,14 @@ function commitTextFields(source: Source): void {
   }
 }
 
+async function freeBuildName(): Promise<string | null> {
+  const typedName = instName.value.trim()
+  const name = await window.api.getUniqueName(typedName || DEFAULT_INSTALL_NAME)
+  if (!typedName || name === typedName) return name
+  flagNameTaken(typedName)
+  return null
+}
+
 async function handleSave(): Promise<void> {
   if (managedBuildMode.value) {
     await handleWorkspaceBuildSave()
@@ -1147,8 +1156,8 @@ async function handleSave(): Promise<void> {
   commitTextFields(source)
 
   const instData = await window.api.buildInstallation(source.id, rawSelections())
-  const baseName = instName.value.trim() || DEFAULT_INSTALL_NAME
-  const name = await window.api.getUniqueName(baseName)
+  const name = await freeBuildName()
+  if (name === null) return
 
   if (source.skipInstall) {
     const result = await window.api.addInstallation({
@@ -1375,8 +1384,11 @@ function setupFingerprint(): string {
 async function checkedSetupPlan(): Promise<SetupPlan | null> {
   if (!canProceed.value) return null
   const checked = setupFingerprint()
-  const unchanged = () => canProceed.value && setupFingerprint() === checked
+  const submittedName = instName.value.trim()
+  const unchanged = () =>
+    canProceed.value && setupFingerprint() === checked && instName.value.trim() === submittedName
   if (!(await validateSelectedInstallRoot()) || !unchanged()) return null
+  if ((await freeBuildName()) === null || !unchanged()) return null
   if (managedBuildMode.value) {
     return selectedBuild.value ? workspaceBuildPlan(selectedBuild.value) : null
   }

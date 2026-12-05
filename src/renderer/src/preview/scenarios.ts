@@ -263,6 +263,20 @@ function launchLikeDesktop(bridge: FakeBridge): void {
   })
 }
 
+function launchThatKeepsStarting(bridge: FakeBridge): void {
+  bridge.reply({
+    launchCatalogWorkflow: async (_id, target) => {
+      if (target.where === 'local') {
+        bridge.emit('onInstanceLaunching', {
+          installationId: target.build,
+          installationName: 'ComfyUI'
+        })
+      }
+      return new Promise<never>(() => {})
+    }
+  })
+}
+
 async function openExploreWorkflows({ bridge, click, see }: PreviewStage): Promise<void> {
   launchLikeDesktop(bridge)
   await click('[data-testid="app-sidebar-workflows"]')
@@ -434,7 +448,7 @@ const ALL_SCENARIOS: PreviewScenario[] = [
     arrange: async (stage) => {
       await openExploreWorkflows(stage)
       await stage.click('[data-testid="explore-filters"]')
-      await stage.click('[data-testid="explore-filter-useCase"]')
+      await stage.click('[data-testid="explore-filter-category"]')
       await stage.click('[data-testid="workflow-browse-video"]')
       await stage.click('[data-testid="explore-filter-runsOn"]')
       await stage.click('[data-testid="workflow-filter-runsOn-local"]')
@@ -449,17 +463,6 @@ const ALL_SCENARIOS: PreviewScenario[] = [
     arrange: openWorkflowPage
   },
   {
-    id: 'workflow-page-graph',
-    needsCatalogWorkflows: true,
-    title: 'Workflow page: graph',
-    ready: '[data-testid="workflow-graph-node"]',
-    seed: exploreSeed,
-    arrange: async (stage) => {
-      await openWorkflowPage(stage)
-      await stage.click('[data-testid="workflow-tab-graph"]')
-    }
-  },
-  {
     id: 'workflow-page-download',
     needsCatalogWorkflows: true,
     title: 'Workflow page: models to download',
@@ -469,6 +472,34 @@ const ALL_SCENARIOS: PreviewScenario[] = [
       await openWorkflowPage(stage)
       await stage.press('[data-testid="catalog-workflow-target"]', 'Enter')
       await stage.click('[data-testid="catalog-workflow-target-local:inst-video-experiments"]')
+    }
+  },
+  {
+    id: 'workflow-page-starting',
+    needsCatalogWorkflows: true,
+    title: 'Workflow page: opening on a build that is still starting',
+    ready: '[data-testid="catalog-workflow-note"]',
+    seed: exploreSeed,
+    arrange: async (stage) => {
+      await openWorkflowPage(stage)
+      launchThatKeepsStarting(stage.bridge)
+      await stage.click('[data-testid="catalog-workflow-action"]')
+    }
+  },
+  {
+    id: 'workflow-page-after-cloud-run',
+    needsCatalogWorkflows: true,
+    title: 'Workflow page: opened again after a run on Comfy Cloud',
+    ready: '[data-testid="catalog-workflow-action"]',
+    seed: exploreSeed,
+    arrange: async (stage) => {
+      await openWorkflowPage(stage)
+      await stage.press('[data-testid="catalog-workflow-target"]', 'Enter')
+      await stage.click('[data-testid="catalog-workflow-target-cloud"]')
+      await stage.click('[data-testid="catalog-workflow-action"]')
+      await pause(OPEN_MS * 2)
+      await stage.click(`[data-testid="workflow-card-${LTX_WORKFLOW_ID}"]`)
+      await stage.see('[data-testid="workflow-needs-state"]')
     }
   },
   {

@@ -129,6 +129,10 @@ export function useInstallContextMenu(
     return inst.sourceId === 'standalone' || inst.sourceId === 'portable' || isBuildInstall(inst)
   }
 
+  function isForgetGated(inst: Installation): boolean {
+    return hasTaskRunning(inst) || sessionStore.isOccupiedByOperation(inst.id)
+  }
+
   function isBusyActionGated(inst: Installation): boolean {
     return sessionStore.isStopping(inst.id) || progressStore.getProgressInfo(inst.id) !== null
   }
@@ -259,13 +263,13 @@ export function useInstallContextMenu(
       cluster.push({ id: 'stop', label: t('actions.stop'), icon: CircleStop })
     }
     if (opts.onManage && isLocalLikeInstall(inst) && !isAdopted(inst)) {
-      const taskRunning = hasTaskRunning(inst)
+      const forgetGated = isForgetGated(inst)
       cluster.push({
         id: 'untrack',
         label: t('actions.untrack'),
         icon: EyeOff,
-        disabled: taskRunning,
-        title: taskRunning ? t('chooser.busyActionGatedReason') : undefined
+        disabled: forgetGated,
+        title: forgetGated ? t('chooser.busyActionGatedReason') : undefined
       })
     }
     if (isLocalLikeInstall(inst) && (isInstalled(inst) || isBuildInstall(inst))) {
@@ -386,7 +390,7 @@ export function useInstallContextMenu(
     } else if (id === 'rename') {
       opts.onManage?.(inst, { autoAction: 'rename' })
     } else if (id === 'untrack') {
-      if (hasTaskRunning(inst)) return
+      if (isForgetGated(inst)) return
       opts.onManage?.(inst, { autoAction: 'remove' })
     } else if (id === 'delete') {
       if (sessionStore.isRunning(inst.id)) {

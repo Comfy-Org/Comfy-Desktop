@@ -16,6 +16,8 @@ import '../assets/main.css'
 import { useDialogs } from '../composables/useDialogs'
 import { useModal } from '../composables/useModal'
 import CatalogWorkflowDialog from './CatalogWorkflowDialog.vue'
+import CatalogWorkflowExamples from './CatalogWorkflowExamples.vue'
+import WorkflowResultPreview from './WorkflowResultPreview.vue'
 import { provideBuildMenuHost } from './home/useBuildMenu'
 
 const launchCatalogWorkflow = vi.fn<ElectronApi['launchCatalogWorkflow']>()
@@ -311,6 +313,95 @@ describe('opening a catalog workflow', () => {
     finish({ opened: true })
     await flushPromises()
     expect(dialog.emitted('close')).toEqual([[]])
+  })
+
+  it('says the build is starting while it boots, then Opening while the workflow loads', async () => {
+    let finish: (result: { opened: true }) => void = () => {}
+    launchCatalogWorkflow.mockImplementation(() => new Promise((resolve) => (finish = resolve)))
+    const sessions = useSessionStore()
+    const dialog = await mountDialog([LAB, CLOUD])
+    const action = () => dialog.get('[data-testid="catalog-workflow-action"]')
+    const note = () => dialog.find('[data-testid="catalog-workflow-note"]')
+
+    await action().trigger('click')
+    await flushPromises()
+    expect(action().text(), 'before Desktop starts the build').toBe('Opening…')
+    expect(action().find('svg.animate-spin').exists()).toBe(true)
+    expect(note().exists()).toBe(false)
+
+    sessions.launchingInstances.set(LAB.id, { installationName: LAB.name })
+    await flushPromises()
+    expect(action().text()).toBe('Starting Video Lab…')
+    expect(action().find('svg.animate-spin').exists()).toBe(true)
+    expect(action().attributes('disabled')).toBeDefined()
+    expect(note().text()).toBe(
+      "ComfyUI can take a minute to start. The workflow opens when it's ready."
+    )
+
+    sessions.launchingInstances.delete(LAB.id)
+    sessions.runningInstances.set(LAB.id, {
+      installationId: LAB.id,
+      installationName: LAB.name,
+      mode: 'window'
+    })
+    await flushPromises()
+    expect(action().text(), 'once the build runs').toBe('Opening…')
+    expect(note().exists()).toBe(false)
+
+    finish({ opened: true })
+    await flushPromises()
+    expect(dialog.emitted('close')).toEqual([[]])
+  })
+
+  it('keeps a status region in the footer that reads the starting note out once it appears', async () => {
+    launchCatalogWorkflow.mockImplementation(() => new Promise(() => {}))
+    const sessions = useSessionStore()
+    const dialog = await mountDialog([LAB, CLOUD])
+    const status = () => dialog.get('[data-testid="catalog-workflow-note-status"]')
+
+    expect(status().attributes('role')).toBe('status')
+    expect(status().text()).toBe('')
+
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    sessions.launchingInstances.set(LAB.id, { installationName: LAB.name })
+    await flushPromises()
+
+    expect(status().text()).toBe(
+      "ComfyUI can take a minute to start. The workflow opens when it's ready."
+    )
+  })
+
+  it('says the build is starting on the button that opens it without downloading', async () => {
+    launchCatalogWorkflow.mockReturnValue(new Promise(() => {}))
+    const dialog = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+
+    const skip = dialog.get('[data-testid="catalog-workflow-open-without-files"]')
+    await skip.trigger('click')
+    await flushPromises()
+    useSessionStore().launchingInstances.set(SANDBOX.id, { installationName: SANDBOX.name })
+    await flushPromises()
+
+    expect(skip.text()).toBe('Starting Flux Sandbox…')
+    expect(skip.find('svg.animate-spin').exists()).toBe(true)
+    expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toContain(
+      'Download and open'
+    )
+    dialog.unmount()
+  })
+
+  it('says nothing about starting for a build that another launch is starting while Comfy Cloud opens', async () => {
+    launchCatalogWorkflow.mockReturnValue(new Promise(() => {}))
+    useSessionStore().launchingInstances.set(LAB.id, { installationName: LAB.name })
+    const dialog = await mountDialog([LAB, CLOUD])
+    await pickTarget(dialog, 'cloud')
+
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+
+    expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).toBe('Opening…')
+    expect(dialog.find('[data-testid="catalog-workflow-note"]').exists()).toBe(false)
+    dialog.unmount()
   })
 
   it('counts the input files a build lacks as missing, and shows Opening while they download', async () => {
@@ -1000,6 +1091,69 @@ describe('opening a catalog workflow', () => {
     expect(dialog.get('[data-testid="catalog-workflow-action"]').text()).not.toContain('Opening')
   })
 
+  it('remembers the place even when the dialog closes as soon as the launch opens', async () => {
+    window.localStorage.removeItem('comfy.desktop.workflows.lastRunWhere')
+    launchCatalogWorkflow.mockResolvedValueOnce({ opened: true })
+    const dialog = mount(CatalogWorkflowDialog, {
+      props: {
+        workflow: WORKFLOW,
+        installations: [LAB, CLOUD],
+        workspaceId: 'selected-workspace',
+        onClose: () => dialog.unmount()
+      },
+      attachTo: document.body,
+      global: { stubs: { DesktopDialogSurface: { template: '<section><slot /></section>' } } }
+    })
+    await flushPromises()
+
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+
+    expect(window.localStorage.getItem('comfy.desktop.workflows.lastRunWhere')).toBe('local')
+  })
+
+  it('remembers the place when the launch opens after the dialog was closed', async () => {
+    window.localStorage.removeItem('comfy.desktop.workflows.lastRunWhere')
+    let answerLaunch: (result: { opened: boolean }) => void = () => {}
+    launchCatalogWorkflow.mockReturnValueOnce(new Promise((resolve) => (answerLaunch = resolve)))
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    dialog.unmount()
+    answerLaunch({ opened: true })
+    await flushPromises()
+
+    expect(window.localStorage.getItem('comfy.desktop.workflows.lastRunWhere')).toBe('local')
+  })
+
+  it('closes after a launch opens even when the place cannot be saved', async () => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('Storage is full')
+    })
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+    setItem.mockRestore()
+
+    expect(dialog.emitted('close')).toHaveLength(1)
+    expect(dialog.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('does not remember the place when the launch fails', async () => {
+    window.localStorage.removeItem('comfy.desktop.workflows.lastRunWhere')
+    launchCatalogWorkflow.mockResolvedValueOnce({
+      opened: false,
+      error: 'Could not start Video Lab.'
+    })
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+
+    expect(window.localStorage.getItem('comfy.desktop.workflows.lastRunWhere') ?? '').toBe('')
+  })
+
   it('can be closed while the launch is still opening the build', async () => {
     launchCatalogWorkflow.mockReturnValue(new Promise(() => {}))
     const dialog = await mountDialog([LAB, CLOUD])
@@ -1012,6 +1166,64 @@ describe('opening a catalog workflow', () => {
     expect(close.element.disabled).toBe(false)
     await close.trigger('click')
     expect(dialog.emitted('close')).toEqual([[]])
+  })
+
+  it('offers Comfy Cloud next time after a run there, though a build has every model', async () => {
+    const first = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
+    expect(first.get('[data-testid="catalog-workflow-target"]').text()).toContain('Video Lab')
+    await pickTarget(first, 'cloud')
+    await first.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+    first.unmount()
+
+    const next = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
+
+    expect(next.get('[data-testid="catalog-workflow-target"]').text()).toContain('Comfy Cloud')
+    expect(next.get('[data-testid="catalog-workflow-action"]').text()).toContain(
+      'Open in Comfy Cloud'
+    )
+    next.unmount()
+  })
+
+  it('offers this computer next time after a run there, though the build lacks models', async () => {
+    catalogWorkflowNeeds.mockResolvedValue({
+      ...NEEDS,
+      missingByBuild: {
+        lab: ['vae/ltx_vae.safetensors'],
+        sandbox: ['diffusion_models/ltx_fp8.safetensors', 'vae/ltx_vae.safetensors'],
+        old: []
+      }
+    })
+    const first = await mountDialog([LAB, CLOUD])
+    expect(first.get('[data-testid="catalog-workflow-action"]').text()).toContain(
+      'Open in Comfy Cloud'
+    )
+    await pickTarget(first, 'local:lab')
+    await first.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+    first.unmount()
+
+    const next = await mountDialog([LAB, CLOUD])
+
+    expect(next.get('[data-testid="catalog-workflow-target"]').text()).toContain('Video Lab')
+    expect(next.get('[data-testid="catalog-workflow-action"]').text()).toContain(
+      'Download and open'
+    )
+    next.unmount()
+  })
+
+  it('offers a build after a run on Comfy Cloud once the person is signed out', async () => {
+    const first = await mountDialog([LAB, CLOUD])
+    await pickTarget(first, 'cloud')
+    await first.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+    first.unmount()
+    useAuthStore().status = { signedIn: false }
+
+    const next = await mountDialog([LAB, CLOUD])
+
+    expect(next.get('[data-testid="catalog-workflow-target"]').text()).toContain('Video Lab')
+    next.unmount()
   })
 })
 
@@ -1210,19 +1422,181 @@ describe('when the page cannot say everything yet', () => {
 })
 
 describe('the workflow page', () => {
-  it('draws the workflow’s graph and lists its details', async () => {
+  it('lists the workflow’s details and shows no graph', async () => {
     const dialog = await mountDialog([LAB, CLOUD])
-
-    await dialog.get('[data-testid="workflow-tab-graph"]').trigger('click')
     await flushPromises()
 
-    expect(
-      dialog.findAll('[data-testid="workflow-graph-node"]').map((node) => node.text())
-    ).toEqual(['UNETLoader', 'SaveVideo'])
+    expect(dialog.find('[data-testid="workflow-tab-graph"]').exists()).toBe(false)
     const details = dialog.get('[data-testid="workflow-details"]').text()
     expect(details).toContain('ComfyUI')
     expect(details).toContain('17,826')
     expect(details).toContain('Open source')
+  })
+
+  it('opens on the picture its card shows, not another example', async () => {
+    const card = 'https://comfy.org/workflows/media/card.webp'
+    const other = 'https://comfy.org/workflows/media/other.mp4'
+    const withExamples = {
+      ...WORKFLOW,
+      thumbnailUrl: card,
+      media: [
+        { url: other, kind: 'video' as const, width: 1280, height: 720 },
+        { url: card, kind: 'image' as const, width: 512, height: 512 }
+      ]
+    }
+    const dialog = await mountDialog([LAB, CLOUD], withExamples)
+
+    const shown = dialog.get('[data-testid="workflow-result-media"]')
+    expect(shown.element.tagName).toBe('IMG')
+    expect(shown.attributes('src')).toBe(card)
+  })
+
+  const EXAMPLES = [
+    {
+      url: 'https://comfy.org/workflows/media/one.webp',
+      kind: 'image' as const,
+      width: 64,
+      height: 64
+    },
+    {
+      url: 'https://comfy.org/workflows/media/two.webp',
+      kind: 'image' as const,
+      width: 64,
+      height: 64
+    },
+    {
+      url: 'https://comfy.org/workflows/media/three.webp',
+      kind: 'image' as const,
+      width: 64,
+      height: 64
+    }
+  ]
+
+  function pickedExample(dialog: Awaited<ReturnType<typeof mountDialog>>): number {
+    return dialog
+      .findAll('[data-testid^="workflow-example-"][aria-current]')
+      .findIndex((thumb) => thumb.attributes('aria-current') === 'true')
+  }
+
+  it('scrolls the strip to the example the page opens on', async () => {
+    const scrolled = vi.spyOn(HTMLElement.prototype, 'scrollIntoView')
+    const last = EXAMPLES[EXAMPLES.length - 1]!
+    await mountDialog([LAB, CLOUD], { ...WORKFLOW, thumbnailUrl: last.url, media: EXAMPLES })
+    await flushPromises()
+
+    const targets = scrolled.mock.contexts.map((element) =>
+      (element as HTMLElement).getAttribute('data-testid')
+    )
+    expect(targets).toContain(`workflow-example-${EXAMPLES.length - 1}`)
+    scrolled.mockRestore()
+  })
+
+  it('scrolls the picked example back into view when the strip narrows', async () => {
+    const host = document.createElement('div')
+    host.style.cssText = 'width: 400px'
+    document.body.append(host)
+    const strip = mount(CatalogWorkflowExamples, {
+      attachTo: host,
+      props: { examples: EXAMPLES, at: EXAMPLES.length - 1 }
+    })
+    await flushPromises()
+    const nav = strip.get('nav').element
+    const picked = strip.get(`[data-testid="workflow-example-${EXAMPLES.length - 1}"]`).element
+
+    host.style.width = '120px'
+
+    await vi.waitFor(() =>
+      expect(picked.getBoundingClientRect().right).toBeLessThanOrEqual(
+        nav.getBoundingClientRect().right
+      )
+    )
+    strip.unmount()
+    host.remove()
+  })
+
+  it('steps through the examples with the arrows and stops at each end', async () => {
+    const dialog = await mountDialog([LAB, CLOUD], { ...WORKFLOW, media: EXAMPLES })
+    const previous = dialog.get('[data-testid="workflow-example-previous"]')
+    const next = dialog.get('[data-testid="workflow-example-next"]')
+
+    expect(pickedExample(dialog)).toBe(0)
+    expect(previous.attributes('disabled')).toBeDefined()
+    expect(dialog.get('[data-testid="workflow-example-count"]').text()).toBe('1 of 3')
+
+    await next.trigger('click')
+    await next.trigger('click')
+
+    expect(pickedExample(dialog)).toBe(2)
+    expect(next.attributes('disabled')).toBeDefined()
+    expect(dialog.get('[data-testid="workflow-example-count"]').text()).toBe('3 of 3')
+
+    await previous.trigger('click')
+    expect(pickedExample(dialog)).toBe(1)
+    expect(dialog.findComponent(WorkflowResultPreview).props('media')?.url).toBe(EXAMPLES[1]?.url)
+  })
+
+  it('jumps to an example picked from the strip', async () => {
+    const dialog = await mountDialog([LAB, CLOUD], { ...WORKFLOW, media: EXAMPLES })
+
+    await dialog.get('[data-testid="workflow-example-2"]').trigger('click')
+
+    expect(pickedExample(dialog)).toBe(2)
+    expect(dialog.get('[data-testid="workflow-example-2"]').attributes('aria-current')).toBe('true')
+  })
+
+  it('moves between examples with the left and right arrow keys', async () => {
+    const dialog = await mountDialog([LAB, CLOUD], { ...WORKFLOW, media: EXAMPLES })
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', cancelable: true }))
+    await flushPromises()
+    expect(pickedExample(dialog)).toBe(1)
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', cancelable: true }))
+    await flushPromises()
+    expect(pickedExample(dialog)).toBe(0)
+  })
+
+  it('leaves the arrow keys to a text field that has focus', async () => {
+    const dialog = await mountDialog([LAB, CLOUD], { ...WORKFLOW, media: EXAMPLES })
+    const field = document.createElement('input')
+    document.body.append(field)
+
+    field.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true })
+    )
+    await flushPromises()
+
+    expect(pickedExample(dialog)).toBe(0)
+    field.remove()
+  })
+
+  it('says a picked example could not load instead of showing the card picture in its place', async () => {
+    const card = `data:image/svg+xml,${encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="red"/></svg>'
+    )}`
+    const dialog = await mountDialog([LAB, CLOUD], {
+      ...WORKFLOW,
+      thumbnailUrl: card,
+      media: [
+        { url: 'data:image/png;base64,broken', kind: 'image' as const, width: 64, height: 64 }
+      ]
+    })
+
+    await dialog.get('[data-testid="workflow-example-1"]').trigger('click')
+
+    await vi.waitFor(() =>
+      expect(dialog.get('[data-testid="workflow-result-unavailable"]').text()).toBe(
+        "This example couldn't load."
+      )
+    )
+    expect(pickedExample(dialog)).toBe(1)
+    expect(dialog.find('[data-testid="workflow-result-placeholder"]').exists()).toBe(false)
+  })
+
+  it('shows no example controls when there is only one picture', async () => {
+    const dialog = await mountDialog([LAB, CLOUD], { ...WORKFLOW, media: EXAMPLES.slice(0, 1) })
+
+    expect(dialog.find('[data-testid="workflow-examples"]').exists()).toBe(false)
   })
 
   it('lists each file with its size when the picked build lacks files', async () => {
