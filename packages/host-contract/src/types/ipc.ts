@@ -74,7 +74,8 @@ export interface DevPlatformBuild {
   installedVersion?: number
 }
 
-export type DevPlatformCloudBuildStatus = 'running' | 'starting' | 'stopping' | 'stopped' | 'failed'
+export type DevPlatformCloudBuildStatus =
+  'running' | 'deploying' | 'starting' | 'stopping' | 'stopped' | 'failed'
 
 export interface DevPlatformCloudBuild {
   deploymentId: string

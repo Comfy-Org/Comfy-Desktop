@@ -12,6 +12,7 @@ import { HOME_BUILD_TONES } from '../../panel/home/homeBuild'
 import { DESTRUCTIVE_MENU_ITEM_CLASS } from '../../lib/destructiveStyles'
 import { joinDistinctFacts } from '../../lib/formatting'
 import type { DevPlatformCloudBuild } from '../../types/ipc'
+import { isChangingStatus } from '../../lib/cloudBuildStatus'
 
 export type CloudBuildMenuAction = 'start' | 'stop' | 'install' | 'manage' | 'copy-link' | 'delete'
 
@@ -44,9 +45,7 @@ const tone = HOME_BUILD_TONES.tide
 const statusLabel = computed(() => t(`devPlatform.managedBuilds.status.${cloudBuild.status}`))
 const isRunning = computed(() => cloudBuild.status === 'running')
 const isStopped = computed(() => cloudBuild.status === 'stopped')
-const isChanging = computed(
-  () => cloudBuild.status === 'starting' || cloudBuild.status === 'stopping'
-)
+const isChanging = computed(() => isChangingStatus(cloudBuild.status))
 const STOPPED_GLOW = '#6b6b6b'
 const canStart = computed(() => cloudBuild.status === 'stopped' && startsDeployments)
 const canStop = computed(() => cloudBuild.status !== 'stopped' && cloudBuild.status !== 'stopping')

@@ -8,8 +8,8 @@ function build(id: string, name: string): Build {
 
 describe('cloudBuildStatus', () => {
   it.each([
-    ['queued', 'starting'],
-    ['provisioning', 'starting'],
+    ['queued', 'deploying'],
+    ['provisioning', 'deploying'],
     ['starting', 'starting'],
     ['ready', 'running'],
     ['unhealthy', 'failed'],

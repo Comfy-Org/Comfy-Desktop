@@ -2090,6 +2090,7 @@
       "sizeGb": "{size} GB",
       "status": {
         "running": "Running",
+        "deploying": "Deploying",
         "starting": "Starting",
         "stopping": "Stopping",
         "stopped": "Stopped",

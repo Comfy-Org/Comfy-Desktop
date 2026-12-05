@@ -2058,6 +2058,55 @@ describe('ChooserView managed builds', () => {
     expect(wrapper.find('[data-testid="managed-build-available-b-available"]').exists()).toBe(true)
   })
 
+  it('shows Deploying with the amber dot while a new deployment is being set up', async () => {
+    installManagedApi(true, [{ ...hunyuanOnCloud, status: 'deploying' }])
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="managed-build-cloud-status"]').text()).toBe('Deploying')
+    expect(wrapper.find('[data-testid="managed-build-cloud-changing"]').exists()).toBe(true)
+  })
+
+  it('checks Cloud again when Desktop comes back into focus', async () => {
+    const api = installManagedApi(true)
+    mountChooser()
+    await flushPromises()
+    const fetchesBefore = api.comfybuilder.listCloudBuilds.mock.calls.length
+
+    api.comfybuilder.listCloudBuilds.mockResolvedValue([{ ...hunyuanOnCloud, status: 'deploying' }])
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+
+    expect(api.comfybuilder.listCloudBuilds).toHaveBeenCalledTimes(fetchesBefore + 1)
+  })
+
+  it('looks for the new deployment after sending a build to Platform to run on Cloud', async () => {
+    vi.useFakeTimers()
+    try {
+      const api = installManagedApi(true)
+      const wrapper = mountChooser()
+      await flushPromises()
+
+      await wrapper
+        .get('[data-testid="managed-build-available-b-available"]')
+        .get('[data-testid="managed-build-run-on-cloud"]')
+        .trigger('click')
+      await flushPromises()
+      const fetchesBefore = api.comfybuilder.listCloudBuilds.mock.calls.length
+
+      api.comfybuilder.listCloudBuilds.mockResolvedValue([
+        { ...hunyuanOnCloud, buildId: 'b-available', status: 'deploying' }
+      ])
+      await vi.advanceTimersByTimeAsync(10_000)
+      await flushPromises()
+
+      expect(api.comfybuilder.listCloudBuilds).toHaveBeenCalledTimes(fetchesBefore + 1)
+      expect(wrapper.get('[data-testid="managed-build-cloud-status"]').text()).toBe('Deploying')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('names the deployment on every Cloud card under the build name', async () => {
     installManagedApi(true, [{ ...hunyuanOnCloud, deploymentName: 'hunyuan-prod' }])
     const wrapper = mountChooser()

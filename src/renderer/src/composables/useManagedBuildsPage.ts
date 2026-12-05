@@ -5,6 +5,7 @@ import { useManagedBuildsStore } from '../stores/managedBuildsStore'
 import { useModal } from './useModal'
 import { emitTelemetryAction } from '../lib/telemetry'
 import { isCloudOnlyBuild } from '../lib/cloudOnlyBuild'
+import { isChangingStatus } from '../lib/cloudBuildStatus'
 import { canStartDeployments } from '@comfyorg/desktop-host-contract/src/shared/workspaceRoles'
 import { PERSONAL_WORKSPACE_ID } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import type { FilterKey } from './useInstallList'
@@ -80,6 +81,9 @@ function byRunningThenNewestStop(a: DevPlatformCloudBuild, b: DevPlatformCloudBu
 export const CHANGING_DEPLOYMENT_POLL_MS = 5000
 export const START_CHECK_MS = 3000
 export const START_WAIT_LIMIT_MS = 5 * 60 * 1000
+export const RETURN_REFRESH_GAP_MS = 5000
+export const DEPLOYMENT_WATCH_MS = 10_000
+export const DEPLOYMENT_WATCH_LIMIT_MS = 10 * 60 * 1000
 export const CHANGING_DEPLOYMENT_POLL_LIMIT = 60
 
 interface ManagedBuildsPageOptions {
@@ -177,7 +181,7 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
   )
 
   const hasChangingDeployment = computed(() =>
-    cloudBuilds.value.some((build) => build.status === 'starting' || build.status === 'stopping')
+    cloudBuilds.value.some((build) => isChangingStatus(build.status))
   )
 
   let changingPoll: ReturnType<typeof setTimeout> | undefined
@@ -211,6 +215,42 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
     { immediate: true }
   )
   onScopeDispose(stopChangingPoll)
+
+  let deploymentWatch: ReturnType<typeof setTimeout> | undefined
+  function stopDeploymentWatch(): void {
+    clearTimeout(deploymentWatch)
+    deploymentWatch = undefined
+  }
+  function watchForDeployment(buildId: string): void {
+    stopDeploymentWatch()
+    const giveUpAt = Date.now() + DEPLOYMENT_WATCH_LIMIT_MS
+    const check = (): void => {
+      deploymentWatch = setTimeout(() => {
+        void store.fetchCloudBuilds({ keepOnFailure: true }).finally(() => {
+          const appeared = store.cloudBuilds.some((build) => build.buildId === buildId)
+          if (appeared || !active.value || Date.now() >= giveUpAt) stopDeploymentWatch()
+          else check()
+        })
+      }, DEPLOYMENT_WATCH_MS)
+    }
+    check()
+  }
+  onScopeDispose(stopDeploymentWatch)
+
+  let lastReturnFetch = 0
+  function refreshOnReturn(): void {
+    if (!active.value || document.visibilityState === 'hidden') return
+    const now = Date.now()
+    if (now - lastReturnFetch < RETURN_REFRESH_GAP_MS) return
+    lastReturnFetch = now
+    void store.fetchCloudBuilds({ keepOnFailure: true })
+  }
+  window.addEventListener('focus', refreshOnReturn)
+  document.addEventListener('visibilitychange', refreshOnReturn)
+  onScopeDispose(() => {
+    window.removeEventListener('focus', refreshOnReturn)
+    document.removeEventListener('visibilitychange', refreshOnReturn)
+  })
 
   const expandedSections = ref(new Set<ManagedBuildsSection['key']>())
 
@@ -428,7 +468,7 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
       await store.fetchCloudBuilds({ keepOnFailure: true })
       const status = statusOf(deploymentId)
       if (status === 'running') return true
-      if (status !== 'starting') return false
+      if (status !== 'starting' && status !== 'deploying') return false
     }
     return false
   }
@@ -443,7 +483,10 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
       return
     }
     const needsStart =
-      startsHere && (cloudBuild.status === 'stopped' || cloudBuild.status === 'starting')
+      startsHere &&
+      (cloudBuild.status === 'stopped' ||
+        cloudBuild.status === 'starting' ||
+        cloudBuild.status === 'deploying')
     if (needsStart && !(await waitUntilRunning(cloudBuild.deploymentId))) {
       await alertFailure(cloudBuild.name, t('devPlatform.managedBuilds.startTimedOut'))
       return
@@ -462,8 +505,9 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
       entry,
       target: deployed ? 'cloud' : 'platform'
     })
-    if (deployed) await openCloudBuild(deployed)
-    else await window.api.comfybuilder.openOnPlatform({ kind: 'build', buildId })
+    if (deployed) return openCloudBuild(deployed)
+    await window.api.comfybuilder.openOnPlatform({ kind: 'build', buildId })
+    watchForDeployment(buildId)
   }
 
   function installBuild(buildId: string, entry: string): void {

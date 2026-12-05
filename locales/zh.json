@@ -2090,6 +2090,7 @@
       "sizeGb": "{size} GB",
       "status": {
         "running": "运行中",
+        "deploying": "正在部署",
         "starting": "正在启动",
         "stopping": "正在停止",
         "stopped": "已停止",

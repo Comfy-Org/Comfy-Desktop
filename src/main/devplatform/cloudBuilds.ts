@@ -10,8 +10,8 @@ import type {
 const BUILD_CONCURRENCY = 6
 
 const STATUS_BY_DEPLOYMENT: Record<DeploymentStatus, DevPlatformCloudBuildStatus> = {
-  queued: 'starting',
-  provisioning: 'starting',
+  queued: 'deploying',
+  provisioning: 'deploying',
   starting: 'starting',
   ready: 'running',
   unhealthy: 'failed',
