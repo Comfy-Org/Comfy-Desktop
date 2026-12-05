@@ -141,8 +141,6 @@
     "browse": {
       "label": "浏览模板",
       "all": "全部模板",
-      "useCases": "用途",
-      "categories": "类别",
       "images": "图片",
       "imageTools": "图片工具",
       "video": "视频",
@@ -153,7 +151,7 @@
     },
     "filters": {
       "label": "筛选",
-      "useCase": "用途",
+      "category": "分类",
       "runsOn": "运行位置",
       "model": "模型",
       "all": "全部",
@@ -185,15 +183,7 @@
       "newDescription": "最近 30 天内添加"
     },
     "layout": {
-      "label": "布局",
-      "size": "大小",
-      "smaller": "缩小卡片",
-      "larger": "放大卡片",
-      "sizes": {
-        "small": "小",
-        "medium": "中",
-        "large": "大"
-      }
+      "label": "布局"
     },
     "useCase": {
       "edit-images": "图像编辑",

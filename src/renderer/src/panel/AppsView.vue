@@ -16,13 +16,11 @@ import ExploreWorkflowFilters from './ExploreWorkflowFilters.vue'
 import {
   activeFilterCount,
   browseOptions,
-  CARD_SIZES,
   filterWorkflows,
   inBrowse,
   noWorkflowFilters,
   WORKFLOW_SORTS,
   workflowFacets,
-  type CardSize,
   type WorkflowFilters,
   type WorkflowSort
 } from './exploreWorkflows'
@@ -65,11 +63,13 @@ const query = computed({
 const workflowsVisited = ref(false)
 const listedWorkflows = ref<CatalogWorkflow[]>([])
 const filters = ref<WorkflowFilters>(noWorkflowFilters())
-const storedSize = useLocalStorage<string>('comfy.desktop.explore.workflowSize', 'medium')
 const storedSort = useLocalStorage<string>('comfy.desktop.explore.workflowOrder', 'recommended')
 const storedBrowse = useLocalStorage<string[]>('comfy.desktop.explore.workflowBrowsePicks', [])
 const browseList = computed(() =>
-  browseOptions(listedWorkflows.value, filterWorkflows(listedWorkflows.value, filters.value, ''))
+  browseOptions(
+    listedWorkflows.value,
+    filterWorkflows(listedWorkflows.value, filters.value, '')
+  ).filter((option) => option.kind !== 'useCase')
 )
 const workflowBrowse = computed<string[]>({
   get: () => {
@@ -96,13 +96,6 @@ function clearWorkflowFilters(): void {
   filters.value = noWorkflowFilters()
   workflowBrowse.value = []
 }
-const cardSize = computed<CardSize>({
-  get: () =>
-    CARD_SIZES.includes(storedSize.value as CardSize) ? (storedSize.value as CardSize) : 'medium',
-  set: (value) => {
-    storedSize.value = value
-  }
-})
 const workflowSort = computed<WorkflowSort>({
   get: () =>
     WORKFLOW_SORTS.includes(storedSort.value as WorkflowSort)
@@ -414,11 +407,7 @@ onBeforeUnmount(() => {
               </template>
             </BaseInput>
           </div>
-          <ExploreLayoutOptions
-            v-if="tab === 'workflows'"
-            v-model:size="cardSize"
-            v-model:sort="workflowSort"
-          />
+          <ExploreLayoutOptions v-if="tab === 'workflows'" v-model:sort="workflowSort" />
         </div>
       </div>
 
@@ -433,7 +422,6 @@ onBeforeUnmount(() => {
           :filters="filters"
           :browse="workflowBrowse"
           :sort="workflowSort"
-          :size="cardSize"
           :scroll-element="scroller"
           @loaded="listedWorkflows = $event"
           @clear-filters="clearWorkflowFilters"
