@@ -28,6 +28,7 @@ import { useProgressStore } from '../stores/progressStore'
 import { useInstallationStore } from '../stores/installationStore'
 import { MODAL_TITLE_CLASS } from '../lib/modalTitle'
 import { installFailureReasonKey } from '../lib/installFailureReason'
+import { reportsOnlyCustomNodeFailures } from '../lib/customNodeFailure'
 import type { InstallFailure } from '../types/ipc'
 import type { Operation } from '../stores/progressStore'
 
@@ -114,9 +115,7 @@ const confirmStopTask = useConfirmStopTask()
 const op = computed(() => progressStore.operations.get(installationId) ?? null)
 
 function reportsOnlyNodeFailures(message: string): boolean {
-  const lead = (locale?: string): string =>
-    t('standalone.customNodesFailedAfterInstall', { nodes: '' }, locale ? { locale } : {})
-  return [lead(), lead('en')].some((prefix) => message.startsWith(prefix))
+  return reportsOnlyCustomNodeFailures(message, t)
 }
 const build = computed(() => installationStore.getById(installationId) ?? null)
 const logsRef = ref<HTMLElement | null>(null)
