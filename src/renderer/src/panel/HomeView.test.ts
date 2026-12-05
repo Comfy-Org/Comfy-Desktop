@@ -242,6 +242,19 @@ describe('Home builds', () => {
     expect(wrapper.find('[data-testid="home-new-build"]').exists()).toBe(false)
   })
 
+  it('keeps New build ahead of a Cloud deployment when Comfy Cloud is the only build', async () => {
+    const { wrapper } = await openHomeWithDeployments([CLOUD], [deployment('a'), deployment('b')])
+
+    const row = wrapper
+      .findAll('[data-testid="home-builds"] li')
+      .map((item) =>
+        item.find('[data-testid="home-new-build"]').exists()
+          ? 'new-build'
+          : (item.attributes('data-testid') ?? 'build')
+      )
+    expect(row).toEqual(['build', 'new-build', 'home-cloud-deployment'])
+  })
+
   it('shows no Cloud deployment when installed builds fill the row', async () => {
     const { wrapper } = await openHomeWithDeployments([OLDEST, NEWEST, RUNNING], [deployment('a')])
 

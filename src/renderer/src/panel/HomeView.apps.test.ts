@@ -365,11 +365,14 @@ describe('Home with catalog workflows turned off', () => {
     expect(listHomeWorkflows).not.toHaveBeenCalled()
   })
 
-  it('has only the See all link for Apps', async () => {
+  it('has the See all link for Apps, and none for templates', async () => {
     const wrapper = await openHome()
     const seeAll = wrapper.findAll('[data-testid^="home-see-all-"]')
 
-    expect(seeAll.map((link) => link.attributes('data-testid'))).toEqual(['home-see-all-apps'])
+    expect(seeAll.map((link) => link.attributes('data-testid'))).toEqual([
+      'home-see-all-apps',
+      'home-see-all-builds'
+    ])
     await seeAll[0]!.trigger('click')
     expect(wrapper.emitted('show-apps')).toEqual([[]])
     expect(wrapper.emitted('show-workflows')).toBeUndefined()

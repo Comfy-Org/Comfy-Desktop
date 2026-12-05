@@ -400,6 +400,13 @@ onMounted(() => {
             />
           </li>
           <li
+            v-if="showNewBuildSlot"
+            class="min-w-0"
+            :class="!newBuildTileFitsNarrow && '@max-[56rem]/home-builds:hidden'"
+          >
+            <HomeNewBuildTile @open="emit('new-build')" />
+          </li>
+          <li
             v-for="(deployment, index) in deployments"
             :key="`deployment:${deployment.deploymentId}`"
             class="min-w-0"
@@ -415,13 +422,6 @@ onMounted(() => {
               @open="managedBuilds.handlers['open-cloud-build']"
               @action="managedBuilds.handlers['cloud-build-action']"
             />
-          </li>
-          <li
-            v-if="showNewBuildSlot"
-            class="min-w-0"
-            :class="!newBuildTileFitsNarrow && '@max-[56rem]/home-builds:hidden'"
-          >
-            <HomeNewBuildTile @open="emit('new-build')" />
           </li>
         </ul>
         <div class="mt-4 flex justify-center">
