@@ -51,15 +51,19 @@ const canOpen = computed(() => startsDeployments || cloudBuild.status === 'runni
 const canStart = computed(() => cloudBuild.status === 'stopped' && startsDeployments)
 const canStop = computed(() => cloudBuild.status !== 'stopped' && cloudBuild.status !== 'stopping')
 
-const metaLine = computed(() =>
-  joinDistinctFacts([
-    t('devPlatform.managedBuilds.comfyCloud'),
-    cloudBuild.version !== undefined
-      ? t('devPlatform.build.version', { version: cloudBuild.version })
-      : '',
-    cloudBuild.deploymentName ?? ''
-  ])
-)
+const metaFacts = computed(() => [
+  t('devPlatform.managedBuilds.comfyCloud'),
+  cloudBuild.version !== undefined
+    ? t('devPlatform.build.version', { version: cloudBuild.version })
+    : ''
+])
+const metaPrefix = computed(() => joinDistinctFacts(metaFacts.value))
+const metaName = computed(() => {
+  const name = cloudBuild.deploymentName?.trim() ?? ''
+  const lower = name.toLocaleLowerCase()
+  return metaFacts.value.some((fact) => fact.toLocaleLowerCase() === lower) ? '' : name
+})
+const metaLine = computed(() => joinDistinctFacts([...metaFacts.value, metaName.value]))
 
 const startEntries = computed<MenuEntry[]>(() =>
   startsDeployments
@@ -74,14 +78,36 @@ const startEntries = computed<MenuEntry[]>(() =>
     : []
 )
 
+const stopEntries = computed<MenuEntry[]>(() =>
+  startsDeployments
+    ? [
+        {
+          id: 'stop',
+          label: t('devPlatform.managedBuilds.menu.stop'),
+          icon: CircleStop,
+          disabled: !canStop.value
+        }
+      ]
+    : []
+)
+
+const deleteEntries = computed<MenuEntry[]>(() =>
+  startsDeployments
+    ? [
+        {
+          id: 'delete',
+          label: t('devPlatform.managedBuilds.menu.delete'),
+          icon: Trash2,
+          danger: true,
+          separator: true
+        }
+      ]
+    : []
+)
+
 const menuItems = computed<MenuEntry[]>(() => [
   ...startEntries.value,
-  {
-    id: 'stop',
-    label: t('devPlatform.managedBuilds.menu.stop'),
-    icon: CircleStop,
-    disabled: !canStop.value
-  },
+  ...stopEntries.value,
   {
     id: 'install',
     label: t('devPlatform.managedBuilds.menu.installHere'),
@@ -95,13 +121,7 @@ const menuItems = computed<MenuEntry[]>(() => [
     icon: ExternalLink
   },
   { id: 'copy-link', label: t('devPlatform.managedBuilds.menu.copyLink'), icon: Link },
-  {
-    id: 'delete',
-    label: t('devPlatform.managedBuilds.menu.delete'),
-    icon: Trash2,
-    danger: true,
-    separator: true
-  }
+  ...deleteEntries.value
 ])
 
 const menuOpen = shallowRef(false)
@@ -114,6 +134,27 @@ const menuAnchor = computed(() => {
 function openMenu(event: MouseEvent): void {
   moreButton.value = event.currentTarget as HTMLElement
   menuOpen.value = !menuOpen.value
+}
+
+function focusMoreButton(): void {
+  const button = moreButton.value
+  if (button?.isConnected) button.focus({ preventScroll: true })
+}
+
+function onCloseAutoFocus(event: Event): void {
+  if (!moreButton.value?.isConnected) return
+  event.preventDefault()
+  const active = document.activeElement
+  if (active instanceof HTMLElement && active.closest('[role="dialog"], [role="alertdialog"]')) {
+    return
+  }
+  focusMoreButton()
+}
+
+function onMenuKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Escape') return
+  event.stopPropagation()
+  menuOpen.value = false
 }
 
 function select(action: CloudBuildMenuAction): void {
@@ -177,9 +218,16 @@ function select(action: CloudBuildMenuAction): void {
           :text="cloudBuild.name"
         />
       </div>
-      <span class="chooser-tile-meta-line mt-0.5 truncate text-xs/[17px] text-subtle-foreground">{{
-        metaLine
-      }}</span>
+      <span
+        class="chooser-tile-meta-line mt-0.5 flex min-w-0 text-xs/[17px] text-subtle-foreground"
+        :title="metaLine"
+        data-testid="managed-build-cloud-meta"
+      >
+        <span class="min-w-0 truncate">{{ metaPrefix }}</span>
+        <span v-if="metaName" class="max-w-full min-w-0 shrink-0 truncate"
+          ><span v-if="metaPrefix" aria-hidden="true">&nbsp;·&nbsp;</span>{{ metaName }}</span
+        >
+      </span>
     </div>
     <Button
       v-if="isStopped && startsDeployments"
@@ -217,6 +265,8 @@ function select(action: CloudBuildMenuAction): void {
       :side-offset="4"
       class="z-[10000] w-[232px]"
       data-testid="cloud-build-menu"
+      @keydown.capture="onMenuKeydown"
+      @close-auto-focus="onCloseAutoFocus"
     >
       <template #trigger><span hidden aria-hidden="true" /></template>
       <template v-for="item in menuItems" :key="item.id">

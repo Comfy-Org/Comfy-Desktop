@@ -112,16 +112,17 @@ describe('registerManagedBuildsHandlers', () => {
   })
 
   it.each(['member', undefined])(
-    'refuses to start a deployment for a %s, but still stops one',
+    'refuses to start, stop or delete a deployment for a %s',
     async (role) => {
       mocks.role = role
-      await expect(
-        call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', 'start')
-      ).resolves.toMatchObject({ ok: false })
+      for (const action of ['start', 'stop', 'delete']) {
+        await expect(
+          call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', action)
+        ).resolves.toMatchObject({ ok: false })
+      }
       expect(mocks.startDeployment).not.toHaveBeenCalled()
-      await expect(
-        call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', 'stop')
-      ).resolves.toEqual({ ok: true })
+      expect(mocks.stopDeployment).not.toHaveBeenCalled()
+      expect(mocks.deleteDeployment).not.toHaveBeenCalled()
     }
   )
 

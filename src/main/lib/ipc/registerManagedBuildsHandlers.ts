@@ -119,8 +119,8 @@ export function registerManagedBuildsHandlers(): void {
         return { ok: false, message: 'Unknown Cloud build.' }
       }
       if (!signedInWorkspaceId()) return { ok: false, message: 'Not signed in.' }
-      if (action === 'start' && !canStartDeployments(getCloudSession().status().role)) {
-        return { ok: false, message: 'Only workspace owners and admins can start deployments.' }
+      if (!canStartDeployments(getCloudSession().status().role)) {
+        return { ok: false, message: 'Only workspace owners and admins can manage deployments.' }
       }
       try {
         await runAction(deploymentId, action as CloudBuildAction)
