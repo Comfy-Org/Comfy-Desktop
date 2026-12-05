@@ -72,7 +72,9 @@ for (const consent of [true, false]) {
       } finally {
         await ctx.cleanup()
       }
-      const actions = events.filter((e) => [navigation, feedback, install].includes(e.event))
+      const actions = events.filter((e) =>
+        consent ? [navigation, feedback, install].includes(e.event) : e.event !== decision
+      )
       const expected = [
         [navigation, { from_page: 'home', page: 'apps' }],
         [navigation, { from_page: 'apps', page: 'workflows' }],
