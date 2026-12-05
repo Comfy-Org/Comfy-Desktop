@@ -1108,7 +1108,7 @@ defineExpose({
                 :name="tabTransition"
                 mode="out-in"
                 :enter-active-class="`${tabTransition}-enter-active ${subpageTransitionActiveClass}`"
-                :leave-active-class="`${tabTransition}-leave-active ${subpageTransitionActiveClass}`"
+                :leave-active-class="`${tabTransition}-leave-active pointer-events-none ${subpageTransitionActiveClass}`"
                 :enter-from-class="subpageTransitionClasses[tabTransition].enter"
                 :leave-to-class="subpageTransitionClasses[tabTransition].leave"
               >
