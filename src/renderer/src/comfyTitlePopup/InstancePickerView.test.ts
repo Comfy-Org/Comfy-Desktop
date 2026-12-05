@@ -354,6 +354,24 @@ describe('comfyTitlePopup/InstancePickerView', () => {
       expect(store.sessionEpoch('a')).not.toBe(watchedLaunch)
     })
 
+    it('keeps the launch session when it opens again while the same launch is still going', async () => {
+      const pinia = createPinia()
+      const launchingSnapshot = {
+        installs: [makeInstall({ id: 'a', name: 'Alpha' })],
+        activeInstallationId: null,
+        runningInstallationIds: [],
+        launchingInstallationIds: ['a']
+      }
+      const watching = await mountPicker(launchingSnapshot, pinia)
+      const store = useSessionStore()
+      const watchedLaunch = store.sessionEpoch('a')
+      watching.unmount()
+
+      await mountPicker(launchingSnapshot, pinia)
+      expect(store.sessionEpoch('a')).toBe(watchedLaunch)
+      expect(store.isLaunching('a')).toBe(true)
+    })
+
     it('selects a row on click without launching', async () => {
       const wrapper = await mountPicker({
         installs: [

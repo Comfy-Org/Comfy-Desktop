@@ -95,7 +95,9 @@ provide(
 
 const sessionStore = useSessionStore()
 function retireUnwatchedLaunches(): void {
+  const stillLaunching = new Set(props.snapshot.launchingInstallationIds ?? [])
   for (const id of Array.from(sessionStore.launchingInstances.keys())) {
+    if (stillLaunching.has(id)) continue
     sessionStore.launchingInstances.delete(id)
     sessionStore.beginSession(id)
   }
