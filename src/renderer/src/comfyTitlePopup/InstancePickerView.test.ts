@@ -66,6 +66,7 @@ interface MockSnapshot {
   runningInstallationIds: string[]
   runningSessionStartedAt?: Record<string, number>
   launchingInstallationIds?: string[]
+  launchingSessionStartedAt?: Record<string, number>
   unhostedLaunchingInstallationIds?: string[]
   selectedInstallationId?: string | null
   pickerSelectionEpoch?: number
@@ -352,6 +353,56 @@ describe('comfyTitlePopup/InstancePickerView', () => {
         pinia
       )
       expect(store.sessionEpoch('a')).not.toBe(watchedLaunch)
+    })
+
+    it('keeps the launch session when it opens again while the same launch is still going', async () => {
+      const pinia = createPinia()
+      const launchingSnapshot = {
+        installs: [makeInstall({ id: 'a', name: 'Alpha' })],
+        activeInstallationId: null,
+        runningInstallationIds: [],
+        launchingInstallationIds: ['a'],
+        launchingSessionStartedAt: { a: 100 }
+      }
+      const watching = await mountPicker(launchingSnapshot, pinia)
+      const store = useSessionStore()
+      const watchedLaunch = store.sessionEpoch('a')
+      watching.unmount()
+
+      await mountPicker(launchingSnapshot, pinia)
+      expect(store.sessionEpoch('a')).toBe(watchedLaunch)
+      expect(store.isLaunching('a')).toBe(true)
+    })
+
+    it('gives a retried launch its own session when it opens again after the first launch failed while closed', async () => {
+      const pinia = createPinia()
+      const installs = [makeInstall({ id: 'a', name: 'Alpha' })]
+      const watching = await mountPicker(
+        {
+          installs,
+          activeInstallationId: null,
+          runningInstallationIds: [],
+          launchingInstallationIds: ['a'],
+          launchingSessionStartedAt: { a: 100 }
+        },
+        pinia
+      )
+      const store = useSessionStore()
+      const failedLaunch = store.sessionEpoch('a')
+      watching.unmount()
+
+      await mountPicker(
+        {
+          installs,
+          activeInstallationId: null,
+          runningInstallationIds: [],
+          launchingInstallationIds: ['a'],
+          launchingSessionStartedAt: { a: 200 }
+        },
+        pinia
+      )
+      expect(store.sessionEpoch('a')).not.toBe(failedLaunch)
+      expect(store.isLaunching('a')).toBe(true)
     })
 
     it('selects a row on click without launching', async () => {
