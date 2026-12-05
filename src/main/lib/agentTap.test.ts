@@ -1237,6 +1237,23 @@ describe('agentTap Local authoring events', () => {
     })
   })
 
+  it('forwards the record that closes an offer at turn end', () => {
+    ingest(
+      relayed(
+        AUTHORING_CONSENT.replace(' reason=route_changed', '')
+          .replace('stage=mutation', 'stage=terminal turn_outcome=cancelled duration_ms=1500')
+          .replace('outcome=refused', 'outcome=allowed')
+      )
+    )
+
+    expect(captured[0]?.ctx).toMatchObject({
+      stage: 'terminal',
+      outcome: 'allowed',
+      turn_outcome: 'cancelled',
+      duration_ms: 1500
+    })
+  })
+
   it('forwards a consent refusal that names no offer, without either key', () => {
     ingest(
       relayed(

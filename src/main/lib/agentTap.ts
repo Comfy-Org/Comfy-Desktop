@@ -395,14 +395,16 @@ export const AUTHORING_EVENTS: ReadonlyMap<string, ProductEvent> = new Map([
     authoringEvent(
       {
         ...AUTHORING_COMMON,
-        stage: strictOneOf('offer accept skill_load mutation'),
+        stage: strictOneOf('offer accept skill_load mutation terminal'),
         outcome: strictOneOf('shown accepted declined unanswered allowed refused consumed'),
         route: strictOneOf('capability_gap requested_code'),
         reason: strictOneOf(
           'not_local no_card no_offer not_accepted expired target_changed route_changed consumed in_flight'
         ),
         offer_key: hex64,
-        pack_session_key: hex64
+        pack_session_key: hex64,
+        turn_outcome: strictOneOf('completed error cancelled'),
+        duration_ms: count
       },
       'event_schema_version occurred_at stage outcome',
       TURNS_PER_HOUR * 5
