@@ -56,6 +56,9 @@ export interface SubAgent {
   /** Context you added to its brief. */
   extra: string[]
   output?: SubOutput
+  /** When it started and finished (ms), for the side panel's times. */
+  startedAt: number
+  finishedAt?: number
 }
 export interface LeadLine {
   /** done: a workflow chat finished; the main chat shows its cards. */
@@ -64,7 +67,10 @@ export interface LeadLine {
   sub?: string
 }
 
-type Script = Omit<SubAgent, 'status' | 'step' | 'log' | 'replies' | 'extra'> & {
+type Script = Omit<
+  SubAgent,
+  'status' | 'step' | 'log' | 'replies' | 'extra' | 'startedAt' | 'finishedAt'
+> & {
   /** When it asks (ms after it starts), if it asks. */
   asksAt?: number
   /** When it finishes (ms after it starts, or after your answer). */
@@ -205,6 +211,13 @@ export const subagents = reactive({
   leadWorkflow: '',
   /** Workflows ⌄ picked one: the pane shows it, whichever chat is open. */
   paneOverride: '',
+  /** The side panel (Workflows and Generated), closed by default. */
+  panel: false,
+  /** Arrivals (done or needs-you) when the panel last closed, for its
+   *  count of what's new. */
+  panelSeen: 0,
+  /** Show in chat: the workflow chat whose result flashes. */
+  flash: '',
   /** The lead chat's name (its header's Rename changes it). */
   title: '',
   /** The build the whole run stays on (Alex 12-04: one chat, one build):
@@ -272,6 +285,7 @@ function finish(sub: SubAgent): void {
   if (sub.status !== 'working') return
   sub.status = 'done'
   sub.step = ''
+  sub.finishedAt = Date.now()
   if (sub.task === VAGUE) {
     sub.task = 'Text to image'
     sub.result = sub.result.replace(VAGUE, sub.task)
@@ -290,7 +304,8 @@ function launch(script: Script): void {
     step: script.steps[0] ?? '',
     log: [],
     replies: [],
-    extra: []
+    extra: [],
+    startedAt: Date.now()
   })
   const live = subagents.subs[subagents.subs.length - 1]!
   subagents.lead.push({ kind: 'started', text: script.task, sub: script.id })
@@ -326,6 +341,8 @@ export function startSubScenario(id: SubScenario): void {
   subagents.selected = 'lead'
   subagents.shown = true
   subagents.paneOverride = ''
+  subagents.panelSeen = 0
+  subagents.flash = ''
   const s = subScenario.value
   if (!s) return
   subagents.leadWorkflow = s.workflows[0] ?? ''
@@ -470,6 +487,21 @@ export function addBriefContext(id: string, text: string): void {
 export function subOfWorkflow(workflow: string): SubAgent | undefined {
   const on = subagents.subs.filter((s) => s.workflow === workflow)
   return on.find((s) => s.id === subagents.selected) ?? on[0]
+}
+
+/** Done or needs-you so far: the panel toggle counts what's new. */
+export const arrivals = computed(
+  () => subagents.subs.filter((s) => s.status === 'done' || s.status === 'needs').length
+)
+export function togglePanel(open = !subagents.panel): void {
+  subagents.panel = open
+  subagents.panelSeen = arrivals.value
+}
+/** Lightbox › Show in chat: that workflow chat, its result flashed. */
+export function showInChat(id: string): void {
+  selectSubChat(id)
+  subagents.flash = ''
+  void Promise.resolve().then(() => (subagents.flash = id))
 }
 
 export function stopSubScenario(): void {

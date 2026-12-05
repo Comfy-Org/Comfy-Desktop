@@ -1,9 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ChevronDown, CornerLeftUp } from 'lucide-vue-next'
-import { ComfyWorkflow } from '../icons/comfyIcons'
-import MarItemMenu from '../pages/MarItemMenu.vue'
-import type { MenuLine } from '../pages/menu'
+import { CornerLeftUp, PanelRight } from 'lucide-vue-next'
 import HomeStartLine from './HomeStartLine.vue'
 import { homeStart, whenBuildReady } from './homeAsk'
 import { AgentChat } from '../icons/agentChat'
@@ -16,6 +13,7 @@ import HomeChatHeader from './HomeChatHeader.vue'
 import { comfyArrow, homeAgent } from './homeAgent'
 import HomeSubBody from './HomeSubBody.vue'
 import HomeSubResult from './HomeSubResult.vue'
+import HomeSubSidePanel from './HomeSubSidePanel.vue'
 import {
   paneWorkflow,
   replyToSub,
@@ -23,8 +21,8 @@ import {
   selectedSub,
   subagents,
   runWorkflows,
-  sortedSubs,
-  showWorkflow,
+  arrivals,
+  togglePanel,
   subBuild,
   openSubWorkflow
 } from './subagents'
@@ -41,23 +39,9 @@ const text = ref('')
 const sub = computed(() => selectedSub.value)
 const waiting = computed(() => subagents.subs.filter((s) => s.status === 'needs'))
 const nameOf = (id?: string) => subagents.subs.find((s) => s.id === id)
+/** What arrived (done or needs-you) since the panel was last open. */
+const fresh = computed(() => (subagents.panel ? 0 : arrivals.value - subagents.panelSeen))
 
-const STATUS: Record<string, string> = {
-  needs: 'Needs you',
-  working: 'Working',
-  done: 'Done',
-  failed: 'Failed'
-}
-/** Workflows ⌄: the orchestrator's workflow chats, needs-you first. M2
- *  opens the chat; M3 shows its workflow in the canvas pane. */
-const workflowLines = computed<MenuLine[]>(() =>
-  sortedSubs.value.map((x) => ({
-    label: x.task,
-    hint: STATUS[x.status],
-    checked: homeAgent.canvas ? paneWorkflow.value === x.workflow : sub.value?.id === x.id,
-    run: () => (homeAgent.canvas ? showWorkflow(x.workflow) : selectSubChat(x.id))
-  }))
-)
 /** One workflow: Continue in ComfyUI; several: it names the current one. */
 const continueLabel = computed(() =>
   runWorkflows.value.length > 1 ? `Open ${paneWorkflow.value} in ComfyUI` : 'Continue in ComfyUI'
@@ -109,16 +93,20 @@ function send(): void {
         <span v-if="sub" class="hst-dot" :style="{ '--h': String(sub.hue) }" aria-hidden="true" />
       </template>
       <HomeSubStatus v-if="sub" :status="sub.status" :hue="sub.hue" />
-      <MarItemMenu :lines="workflowLines" label="Workflows" align="end">
-        <template #trigger>
-          <Button variant="ghost" size="sm" class="gap-1.5" data-testid="workflows-menu">
-            <ComfyWorkflow :size="14" />Workflows · {{ subagents.subs.length
-            }}<ChevronDown :size="13" />
-          </Button>
-        </template>
-      </MarItemMenu>
       <Button variant="secondary" size="sm" @click="continueWhenReady()">
         {{ continueLabel }}<component :is="comfyArrow" :size="13" />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        class="hst-panel-btn"
+        :aria-label="subagents.panel ? 'Hide side panel' : 'Show side panel'"
+        :aria-pressed="subagents.panel"
+        data-testid="panel-toggle"
+        @click="togglePanel()"
+      >
+        <PanelRight :size="16" />
+        <span v-if="fresh" class="hst-count" :aria-label="`${fresh} new`">{{ fresh }}</span>
       </Button>
     </HomeChatHeader>
     <div class="hst-body">
@@ -205,12 +193,30 @@ function send(): void {
           <HomeSubActors :key="paneWorkflow" :workflow="paneWorkflow" />
         </div>
       </section>
+      <HomeSubSidePanel v-if="subagents.panel" />
     </div>
   </div>
 </template>
 
 <style scoped src="../agent/agentThread.css"></style>
 <style scoped>
+.hst-panel-btn {
+  position: relative;
+}
+.hst-count {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--color-base-foreground);
+  color: var(--color-base-background);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 15px;
+}
 .hst-crumb {
   margin-left: -8px;
   color: var(--color-muted-foreground);

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { Workflow } from 'lucide-vue-next'
 import MarItem from '../pages/MarItem.vue'
 import type { MenuLine } from '../pages/menu'
@@ -15,6 +15,7 @@ import {
   selectSubChat,
   subBuild,
   subCanvas,
+  subagents,
   undoSub,
   type SubAgent
 } from './subagents'
@@ -64,6 +65,23 @@ const asset = computed<MarAsset>(() => ({
   when: 'Just now',
   envId: subBuild.value.id
 }))
+/** Lightbox › Show in chat: this result scrolls into view and flashes. */
+const root = ref<HTMLElement>()
+const flashing = ref(false)
+watch(
+  () => subagents.flash,
+  async (id) => {
+    if (lead || id !== sub.id) return
+    await nextTick()
+    root.value?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    flashing.value = true
+    setTimeout(() => {
+      flashing.value = false
+      if (subagents.flash === sub.id) subagents.flash = ''
+    }, 1600)
+  },
+  { immediate: true }
+)
 function openMedia(): void {
   if (lead) return selectSubChat(sub.id)
   viewing.value = true
@@ -71,7 +89,12 @@ function openMedia(): void {
 </script>
 
 <template>
-  <div class="hsr" :class="[lead && 'is-lead', asRow && 'is-row']" data-testid="sub-result">
+  <div
+    ref="root"
+    class="hsr"
+    :class="[lead && 'is-lead', asRow && 'is-row', flashing && 'is-flash']"
+    data-testid="sub-result"
+  >
     <template v-if="sub.undone">
       <p class="m-0 text-sm text-muted-foreground">{{ sub.task }} · undone</p>
     </template>
@@ -171,6 +194,14 @@ function openMedia(): void {
 .is-row .hsr-flow :deep(.mar-item.is-list:hover),
 .is-row .hsr-flow :deep(.mar-item.is-list.is-menu) {
   background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
+}
+.hsr.is-flash {
+  border-radius: 14px;
+  box-shadow: 0 0 0 6px color-mix(in oklch, var(--color-base-foreground) 10%, transparent);
+  background: color-mix(in oklch, var(--color-base-foreground) 10%, transparent);
+  transition:
+    box-shadow 300ms ease,
+    background 300ms ease;
 }
 .hsr-actions {
   display: flex;
