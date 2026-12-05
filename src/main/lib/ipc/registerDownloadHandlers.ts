@@ -14,6 +14,7 @@ import {
   startModelDownload,
   subscribeToInstallationModelJobs
 } from '../comfyDownloadManager'
+import { shouldAutoOpenAgent } from '../agentAutoOpen'
 import { getDeviceId, getIdClass } from '../deviceId'
 import { isSecurePublicDownloadUrl } from '../downloadUrlPolicy'
 import { openModelAccessPageWindow } from '../modelAccessPage'
@@ -63,6 +64,10 @@ export function registerDownloadHandlers(): void {
   ipcMain.on('desktop2-get-install-id', (event) => {
     event.returnValue =
       isTrustedCloudSender(event) && getIdClass() === 'machine_derived' ? getDeviceId() : undefined
+  })
+
+  ipcMain.on('desktop2-should-auto-open-agent', (event) => {
+    event.returnValue = isInstallationPageSender(event) && shouldAutoOpenAgent(event.sender.id)
   })
 
   ipcMain.handle('desktop2-open-model-access-page', (event, payload?: { url?: unknown }) =>
