@@ -1339,6 +1339,13 @@ function captureNewInstallSetup(): NewInstallSetup {
   }
 }
 
+const closable = computed(() => view.value === 'summary' && !props.hideBackToDashboard)
+
+function dismiss(): void {
+  if (view.value === 'change') void discardChangeSetup()
+  else if (closable.value) emit('close')
+}
+
 function openChangeSetup(): void {
   changeSetupDraft = { ...captureNewInstallSetup(), instName: instName.value }
   view.value = 'change'
@@ -1852,6 +1859,9 @@ async function useExistingComfy(): Promise<void> {
   }
 }
 
+const changesRequestedBuildOnly = computed(
+  () => installsRequestedBuild.value && managedBuildMode.value
+)
 const useTakeoverHost = computed(() => props.hideBackToDashboard)
 const requestedBuildTitle = computed(() =>
   view.value !== 'change' &&
@@ -1906,9 +1916,10 @@ defineExpose({ open })
     :lead="modalLead"
     :anchor-top="view === 'change'"
     :brand-backdrop="useTakeoverHost"
-    :closable="view === 'summary' && !hideBackToDashboard"
+    :closable="closable"
+    dismiss-on-escape
     data-testid="new-build-modal"
-    @close="emit('close')"
+    @close="dismiss"
   >
     <div
       v-if="authorizingWorkspace"
@@ -2117,7 +2128,7 @@ defineExpose({ open })
       data-testid="config-change-form"
     >
       <SetupFormRow
-        v-if="existingCards.length > 0"
+        v-if="existingCards.length > 0 && !changesRequestedBuildOnly"
         class="config-start-from"
         :label="$t('newInstall.startFrom')"
         :icon="Split"
@@ -2135,7 +2146,11 @@ defineExpose({ open })
       </SetupFormRow>
 
       <SetupFormRow
-        v-if="!buildImportChoice && (cameFromSetup || startFrom === 'existing')"
+        v-if="
+          !buildImportChoice &&
+          !changesRequestedBuildOnly &&
+          (cameFromSetup || startFrom === 'existing')
+        "
         class="config-name-row"
         :label="$t('common.name')"
         label-for="inst-name-standalone"
@@ -2158,7 +2173,7 @@ defineExpose({ open })
       </div>
 
       <SetupFormRow
-        v-if="startFrom === 'new' && sources.length > 0"
+        v-if="startFrom === 'new' && sources.length > 0 && !changesRequestedBuildOnly"
         :label="$t('newInstall.getComfyFrom')"
         :icon="Download"
       >
@@ -2208,6 +2223,7 @@ defineExpose({ open })
       <template v-if="!buildImportChoice">
         <template v-if="managedBuildMode">
           <SetupFormRow
+            v-if="!changesRequestedBuildOnly"
             :label="$t('newInstall.workspaceBuildLabel')"
             :icon="Users"
             data-testid="workspace-build-field"

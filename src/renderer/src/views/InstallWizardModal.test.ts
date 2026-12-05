@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
 import InstallWizardModal from './InstallWizardModal.vue'
+import SetupModal from '../components/SetupModal.vue'
 import BaseSelect, { type BaseSelectOption } from '../components/ui/BaseSelect.vue'
 import PathDiskInfo from '../components/PathDiskInfo.vue'
 import { useModal } from '../composables/useModal'
@@ -1039,11 +1040,34 @@ describe('InstallWizardModal workspace Builds', () => {
     expect(sourceChecked(wrapper, 'install-source-standalone')).toBe('true')
   })
 
-  it('picks the build whose Install was clicked while managed builds are on', async () => {
+  it('picks the build whose Install was clicked, and Change setup offers only where and on what', async () => {
     const wrapper = await openWithManagedBuilds('second')
 
-    expect(sourceChecked(wrapper, 'workspace-install-source-managed')).toBe('true')
-    expect(workspaceBuildSelect(wrapper).props('modelValue')).toBe('second')
+    const form = wrapper.get('[data-testid="config-change-form"]')
+    expect(form.find('[data-testid="install-source-tabs"]').exists()).toBe(false)
+    expect(form.find('[data-testid="workspace-build-field"]').exists()).toBe(false)
+    expect(form.find('[data-testid="config-start-from"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="config-discard-changes"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="config-summary"]').text()).toContain('Second Build')
+  })
+
+  it('closes Change setup on Esc, then the Install dialog on a second Esc', async () => {
+    const wrapper = await openWithManagedBuilds('second')
+    const setupModal = wrapper.findComponent(SetupModal)
+    expect(setupModal.props('dismissOnEscape')).toBe(true)
+    const pressEscape = async () => {
+      setupModal.vm.$emit('close')
+      await flushPromises()
+    }
+
+    await pressEscape()
+    expect(wrapper.find('[data-testid="config-change-form"]').exists()).toBe(false)
+    expect(wrapper.emitted('close')).toBeUndefined()
+
+    await pressEscape()
+    expect(wrapper.emitted('close')).toHaveLength(1)
   })
 
   it('shows the build whose Install was clicked at once, while the builds refresh behind it', async () => {
