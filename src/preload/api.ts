@@ -23,6 +23,7 @@ export function buildElectronApi(): ElectronApi {
     buildInstallation: (sourceId, selections) =>
       ipcRenderer.invoke('build-installation', sourceId, selections),
     getDefaultInstallDir: () => ipcRenderer.invoke('get-default-install-dir'),
+    searchCustomNodes: (query) => ipcRenderer.invoke('search-custom-nodes', query),
     detectGPU: () => ipcRenderer.invoke('detect-gpu'),
     validateHardware: () => ipcRenderer.invoke('validate-hardware'),
     checkNvidiaDriver: () => ipcRenderer.invoke('check-nvidia-driver'),
@@ -108,6 +109,7 @@ export function buildElectronApi(): ElectronApi {
     closeHostWindow: () => ipcRenderer.invoke('close-host-window'),
     returnToDashboard: () => ipcRenderer.invoke('return-to-dashboard'),
     closeCurrentPanel: () => ipcRenderer.send('comfy-window:close-current-panel'),
+    setNativeDialogOpen: (open) => ipcRenderer.send('comfy-window:native-dialog', open),
     signalOverlayReady: () => ipcRenderer.send('comfy-window:overlay-ready'),
     navigatePanel: (page) => ipcRenderer.send('comfy-window:navigate-panel', page),
     openPageInNewWindow: (page) => ipcRenderer.send('comfy-window:open-page-in-new-window', page),

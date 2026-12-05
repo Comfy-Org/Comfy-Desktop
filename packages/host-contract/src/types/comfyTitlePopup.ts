@@ -188,7 +188,6 @@ export interface ComfyTitlePopupBridge {
   globalSettingsOpenLogsFolder(): void
   globalSettingsRevealPath(path: string): void
   globalSettingsOpenExternal(url: string): void
-  globalSettingsRuntimeVersion?(): Promise<string>
   globalSettingsCheckForUpdate(): Promise<{ available: boolean; version?: string; error?: string }>
   globalSettingsDownloadUpdate(): Promise<void>
   globalSettingsInstallUpdate(): void

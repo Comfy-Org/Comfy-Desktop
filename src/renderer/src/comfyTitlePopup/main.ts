@@ -1,10 +1,10 @@
-import '@renderer/assets/main.css'
-import { loadProprietaryFonts } from '@renderer/assets/proprietaryFonts'
+import '../assets/main.css'
+import { loadProprietaryFonts } from '../assets/proprietaryFonts'
 
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import TitlePopupApp from './TitlePopupApp.vue'
-import { createChromeI18n } from '../chromeI18n'
+import { createAppI18n } from '../lib/i18nFactory'
 import { installPickerSettingsApiShim } from './pickerSettingsApiShim'
 
 document.documentElement.setAttribute('data-theme', 'dark')
@@ -15,4 +15,4 @@ const pinia = createPinia()
 
 loadProprietaryFonts()
 
-createApp(TitlePopupApp).use(pinia).use(createChromeI18n()).mount('#app')
+createApp(TitlePopupApp).use(pinia).use(createAppI18n()).mount('#app')

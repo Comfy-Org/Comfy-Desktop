@@ -510,7 +510,7 @@ describe('TitlePopupApp', { timeout: 20_000 }, () => {
   })
 
   it('cancels any open useModal entry when main fires dismiss-modals', async () => {
-    const { useModal } = await import('@renderer/composables/useModal')
+    const { useModal } = await import('../composables/useModal')
     const { default: TitlePopupApp } = await import('./TitlePopupApp.vue')
     mount(TitlePopupApp, { attachTo: document.body })
     await flushPromises()
@@ -524,7 +524,7 @@ describe('TitlePopupApp', { timeout: 20_000 }, () => {
   })
 
   it('does NOT dismiss an open modal on will-show for the instance-picker', async () => {
-    const { useModal } = await import('@renderer/composables/useModal')
+    const { useModal } = await import('../composables/useModal')
     const { default: TitlePopupApp } = await import('./TitlePopupApp.vue')
     mount(TitlePopupApp, { attachTo: document.body })
     await flushPromises()
@@ -539,7 +539,7 @@ describe('TitlePopupApp', { timeout: 20_000 }, () => {
   })
 
   it('still dismisses an open modal on will-show for non-picker kinds', async () => {
-    const { useModal } = await import('@renderer/composables/useModal')
+    const { useModal } = await import('../composables/useModal')
     const { default: TitlePopupApp } = await import('./TitlePopupApp.vue')
     mount(TitlePopupApp, { attachTo: document.body })
     await flushPromises()

@@ -128,9 +128,13 @@ test('the hosted workspace admits only its configured origin and reveals on read
         (await stat(path.join(partitionPath, 'Partitions', 'pre-comfyui'))).isDirectory()
       ).toBe(true)
 
+      expect(await native.click('[data-testid="home-all-builds"]')).toBe(true)
+      await native.waitForVisible('.chooser-view')
+      await page.evaluate('window.comfyDesktopHost.panelReady()')
+      expect(await visiblePanel(application)).toContain('panel.html')
+
       await native.click('[data-testid="app-sidebar-assets"]')
       await native.waitForVisible('[data-testid="assets-view"]')
-      await page.evaluate('window.comfyDesktopHost.panelReady()')
       expect(await visiblePanel(application)).toContain('panel.html')
       await native.click('[data-testid="app-sidebar-home"]')
       await expect.poll(() => visiblePanel(application)).toBe(url)

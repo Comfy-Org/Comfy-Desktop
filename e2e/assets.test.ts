@@ -6,12 +6,8 @@ import { launchApp, type AppContext } from './launchApp'
 
 const SIDEBAR_ASSETS = '[data-testid="app-sidebar-assets"]'
 const ASSETS_GRID = '[data-testid="assets-grid"]'
-const SAMPLE_IMAGE = path.resolve(
-  'node_modules/@comfyorg/shell-ui/renderer/src/assets/sidebar/hills-sunset.jpg'
-)
-const SAMPLE_VIDEO = path.resolve(
-  'node_modules/@comfyorg/shell-ui/renderer/public/install-showcase-scene/Assets/earpods.webm'
-)
+const SAMPLE_IMAGE = path.resolve('src/renderer/src/assets/sidebar/hills-sunset.jpg')
+const SAMPLE_VIDEO = path.resolve('src/renderer/public/install-showcase-scene/Assets/earpods.webm')
 const SAMPLE_VIDEO_SHAPE = 714 / 530
 
 let ctx: AppContext

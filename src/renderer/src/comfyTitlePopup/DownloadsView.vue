@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { SECTION_TITLE_CLASS } from '@renderer/lib/sectionTitle'
+import { SECTION_TITLE_CLASS } from '../lib/sectionTitle'
 import Button from '@comfyorg/design-system/button/Button'
 import { computed, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -15,9 +15,9 @@ import {
   RotateCcw,
   X
 } from '@lucide/vue'
-import { fileLabel, statusKindClass, statusLine } from './downloadFormatters'
-import { revealInFolderKey } from '@renderer/composables/usePlatform'
-import DownloadThumbnail from './DownloadThumbnail.vue'
+import { fileLabel, statusKindClass, statusLine } from '../lib/downloadFormatters'
+import { revealInFolderKey } from '../composables/usePlatform'
+import DownloadThumbnail from '../components/DownloadThumbnail.vue'
 
 const { t } = useI18n()
 

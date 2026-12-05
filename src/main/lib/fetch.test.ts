@@ -150,6 +150,52 @@ describe('fetchJSON — mirror fallback semantics', () => {
   })
 })
 
+describe('fetchJSON — cancelling', () => {
+  beforeEach(() => {
+    requests.length = 0
+    _resetCacheForTest()
+  })
+
+  it('aborts the request and rejects as cancelled, without trying the mirror', async () => {
+    const abort = new AbortController()
+    const p = fetchJSON(PRIMARY, { signal: abort.signal })
+    abort.abort()
+    await expect(p).rejects.toThrow('Cancelled')
+    expect(requests[0]!.abort).toHaveBeenCalled()
+    await new Promise((r) => setImmediate(r))
+    expect(requests).toHaveLength(1)
+  })
+
+  it('does not answer from the cache once cancelled', async () => {
+    const first = fetchJSON(PRIMARY)
+    requests[0]!.emit('response', makeResponse(200, '{"cached":true}', { etag: '"v1"' }))
+    await first
+
+    const abort = new AbortController()
+    const p = fetchJSON(PRIMARY, { signal: abort.signal })
+    abort.abort()
+    await expect(p).rejects.toThrow('Cancelled')
+  })
+
+  it('sends no request when the signal is already aborted', async () => {
+    const abort = new AbortController()
+    abort.abort()
+    await expect(fetchJSON(PRIMARY, { signal: abort.signal })).rejects.toThrow('Cancelled')
+    expect(requests).toHaveLength(0)
+  })
+
+  it('stops a mirror retry that is cancelled', async () => {
+    const abort = new AbortController()
+    const p = fetchJSON(PRIMARY, { signal: abort.signal })
+    requests[0]!.emit('error', new Error('ECONNRESET'))
+    await new Promise((r) => setImmediate(r))
+    expect(requests[1]?.__url).toBe(MIRROR)
+    abort.abort()
+    await expect(p).rejects.toThrow('Cancelled')
+    expect(requests[1]!.abort).toHaveBeenCalled()
+  })
+})
+
 describe('fetchJSON — mirror is not allowed to poison the cache', () => {
   beforeEach(() => {
     requests.length = 0

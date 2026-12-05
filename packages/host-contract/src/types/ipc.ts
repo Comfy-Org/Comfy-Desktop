@@ -1,5 +1,6 @@
 /// <reference types="node" />
 import type { FirstUseMode } from '../shared/firstUseMode'
+import type { CustomNodeSearchResult } from '../shared/customNodeSearch'
 import type { GpuTier } from '../shared/gpuTier'
 import type { AppTags } from '../shared/appTags'
 import type { NewWindowDashboardPage } from '../shared/dashboardPages'
@@ -351,6 +352,9 @@ export interface CatalogWorkflowNeeds {
 }
 
 export type CatalogWorkflowTarget = { where: 'cloud' } | { where: 'local'; build: string }
+
+export type CatalogWorkflowLaunch =
+  ComfyDesktopOpenInComfy | { opened: false; error: ''; dismissed: true }
 
 export type AssetKind = 'image' | 'video' | 'audio' | '3d'
 
@@ -1340,6 +1344,7 @@ export interface ElectronApi {
     selections: Record<string, FieldOption>
   ): Promise<Record<string, unknown>>
   getDefaultInstallDir(): Promise<string>
+  searchCustomNodes?(query: string): Promise<CustomNodeSearchResult[]>
   detectGPU(): Promise<GPUInfo | null>
   validateHardware(): Promise<HardwareValidation>
   checkNvidiaDriver(): Promise<NvidiaDriverCheck | null>
@@ -1443,6 +1448,7 @@ export interface ElectronApi {
   closeHostWindow(): Promise<boolean>
   returnToDashboard(): Promise<boolean>
   closeCurrentPanel(): void
+  setNativeDialogOpen(open: boolean): void
   signalOverlayReady(): void
   navigatePanel(page: DashboardPage): void
   openPageInNewWindow(page: NewWindowDashboardPage): void
@@ -1476,7 +1482,7 @@ export interface ElectronApi {
     target: CatalogWorkflowTarget,
     workspaceId: string,
     options?: { downloadMissing?: boolean }
-  ): Promise<ComfyDesktopOpenInComfy>
+  ): Promise<CatalogWorkflowLaunch>
   listApps(): Promise<AppCard[]>
   listHiddenApps(): Promise<HiddenAppsList>
   openHiddenAppDraft(appId: string): Promise<DraftAppRequest | null>
