@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { PanelRight } from 'lucide-vue-next'
 import HomeStartLine from './HomeStartLine.vue'
 import { homeStart, whenBuildReady } from './homeAsk'
@@ -42,6 +42,22 @@ const waiting = computed(() => subagents.subs.filter((s) => s.status === 'needs'
 const nameOf = (id?: string) => subagents.subs.find((s) => s.id === id)
 /** What arrived (done or needs-you) since the panel was last open. */
 const fresh = computed(() => (subagents.panel ? 0 : arrivals.value - subagents.panelSeen))
+
+/** Narrow windows (Alex 12-04): when chat, canvas and panel can't all fit
+ *  at their minimum widths, the panel floats over the right of the canvas
+ *  (or the chat, in M2) instead of squeezing them. */
+const MIN = { chat: 420, canvas: 480, panel: 340, gap: 16 }
+const body = ref<HTMLElement>()
+const bodyW = ref(Infinity)
+let watcher: ResizeObserver | undefined
+onMounted(() => {
+  watcher = new ResizeObserver(([e]) => (bodyW.value = e?.contentRect.width ?? Infinity))
+  if (body.value) watcher.observe(body.value)
+})
+onBeforeUnmount(() => watcher?.disconnect())
+const floating = computed(
+  () => bodyW.value < MIN.chat + MIN.panel + MIN.gap + (homeAgent.canvas ? MIN.canvas + MIN.gap : 0)
+)
 
 /** One workflow: Continue in ComfyUI; several: it names the current one. */
 const continueLabel = computed(() =>
@@ -92,7 +108,7 @@ function send(): void {
         <span v-if="fresh" class="hst-count" :aria-label="`${fresh} new`">{{ fresh }}</span>
       </Button>
     </HomeChatHeader>
-    <div class="hst-body">
+    <div ref="body" class="hst-body">
       <section class="hst-chat" :class="!homeAgent.canvas && 'is-wide'">
         <div class="hst-scroll">
           <div class="flex w-full flex-col gap-4 pb-6">
@@ -176,7 +192,7 @@ function send(): void {
           <HomeSubActors :key="paneWorkflow" :workflow="paneWorkflow" />
         </div>
       </section>
-      <HomeSubSidePanel v-if="subagents.panel" />
+      <HomeSubSidePanel v-if="subagents.panel" :floating />
     </div>
   </div>
 </template>

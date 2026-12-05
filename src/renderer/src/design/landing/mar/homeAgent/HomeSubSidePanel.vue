@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { AppWindow, Download, MessageSquare, Pencil, X } from 'lucide-vue-next'
 import { ComfyWorkflow } from '../icons/comfyIcons'
 import MarItemMenu from '../pages/MarItemMenu.vue'
@@ -32,9 +32,23 @@ import {
  * lightbox (Show in chat, Open workflow, Download). In a workflow chat, its
  * own row and pictures are pinned at the top.
  */
+const { floating = false } = defineProps<{
+  /** Over the canvas (or chat) when the columns can't all fit. */
+  floating?: boolean
+}>()
 const now = ref(Date.now())
 const tick = setInterval(() => (now.value = Date.now()), 30_000)
-onBeforeUnmount(() => clearInterval(tick))
+/** Esc closes the lightbox first, then the panel. */
+function onKey(e: KeyboardEvent): void {
+  if (e.key !== 'Escape') return
+  if (viewing.value) viewing.value = undefined
+  else togglePanel(false)
+}
+onMounted(() => window.addEventListener('keydown', onKey))
+onBeforeUnmount(() => {
+  clearInterval(tick)
+  window.removeEventListener('keydown', onKey)
+})
 
 const STATUS: Record<SubAgent['status'], string> = {
   working: 'Working',
@@ -135,7 +149,12 @@ function show(m: Made): void {
 </script>
 
 <template>
-  <aside class="hsp-side" aria-label="Workflows and generated" data-testid="side-panel">
+  <aside
+    class="hsp-side"
+    :class="floating && 'is-floating'"
+    aria-label="Workflows and generated"
+    data-testid="side-panel"
+  >
     <header class="hsp-side-head">
       <span class="font-medium text-base-foreground">{{ subagents.title }}</span>
       <Button variant="ghost" size="icon-sm" aria-label="Close panel" @click="togglePanel(false)">
@@ -280,6 +299,17 @@ function show(m: Made): void {
   border-radius: var(--radius-panel, 16px);
   background: color-mix(in oklch, var(--color-base-foreground) 4%, transparent);
   animation: hsp-in 180ms ease-out;
+}
+.hsp-side.is-floating {
+  position: absolute;
+  top: 10px;
+  right: var(--mar-page-x, 44px);
+  bottom: 16px;
+  z-index: 20;
+  background: var(--color-card-background);
+  box-shadow:
+    0 0 0 1px var(--color-border-default),
+    var(--shadow-popover, 0 18px 48px -20px rgb(0 0 0 / 0.5));
 }
 @keyframes hsp-in {
   from {
