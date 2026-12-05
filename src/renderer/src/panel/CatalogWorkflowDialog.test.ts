@@ -351,6 +351,24 @@ describe('opening a catalog workflow', () => {
     expect(dialog.emitted('close')).toEqual([[]])
   })
 
+  it('keeps a status region in the footer that reads the starting note out once it appears', async () => {
+    launchCatalogWorkflow.mockImplementation(() => new Promise(() => {}))
+    const sessions = useSessionStore()
+    const dialog = await mountDialog([LAB, CLOUD])
+    const status = () => dialog.get('[data-testid="catalog-workflow-note-status"]')
+
+    expect(status().attributes('role')).toBe('status')
+    expect(status().text()).toBe('')
+
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    sessions.launchingInstances.set(LAB.id, { installationName: LAB.name })
+    await flushPromises()
+
+    expect(status().text()).toBe(
+      "ComfyUI can take a minute to start. The workflow opens when it's ready."
+    )
+  })
+
   it('says the build is starting on the button that opens it without downloading', async () => {
     launchCatalogWorkflow.mockReturnValue(new Promise(() => {}))
     const dialog = await mountDialog([SANDBOX, LAB, OLD, CLOUD])

@@ -1183,7 +1183,10 @@ onMounted(loadBuildDetails)
           </section>
         </div>
 
-        <footer class="flex flex-col gap-2 px-5 pt-2 pb-4">
+        <footer class="relative flex flex-col gap-2 px-5 pt-2 pb-4">
+          <p role="status" class="sr-only" data-testid="catalog-workflow-note-status">
+            {{ error ? '' : note }}
+          </p>
           <p
             v-if="error"
             role="alert"
@@ -1194,6 +1197,7 @@ onMounted(loadBuildDetails)
           </p>
           <p
             v-else-if="note"
+            aria-hidden="true"
             class="m-0 text-[12px]/[17px] text-muted-foreground"
             data-testid="catalog-workflow-note"
           >
