@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   sessions: new Map<string, Record<string, unknown>>(),
   windows: new Map<string, unknown>(),
   launchesUnderWay: new Set<string>(),
+  hostedElsewhere: new Set<string>(),
   pageBuild: null as string | null,
   launchOnce: vi.fn(),
   launchQuietly: vi.fn(),
@@ -39,7 +40,9 @@ vi.mock('../lib/cloudWorkspace', () => ({
 vi.mock('../host/panelView', () => ({ setActivePanel: mocks.setActivePanel }))
 vi.mock('../host/registry', () => ({
   getEntryByInstallationId: (id: string) => mocks.windows.get(id),
-  maximizeIfPendingReveal: mocks.maximizeIfPendingReveal
+  maximizeIfPendingReveal: mocks.maximizeIfPendingReveal,
+  unhostedLaunches: (ids: readonly string[]) =>
+    ids.filter((id) => !mocks.windows.has(id) && !mocks.hostedElsewhere.has(id))
 }))
 vi.mock('../installations', () => ({
   CLOUD_SOURCE_ID: 'cloud',
@@ -229,6 +232,7 @@ beforeEach(() => {
   mocks.sessions.clear()
   mocks.windows.clear()
   mocks.launchesUnderWay.clear()
+  mocks.hostedElsewhere.clear()
   mocks.starting.clear()
   mocks.lifecycleListeners.clear()
   mocks.pageBuild = STUDIO.id
@@ -850,7 +854,7 @@ describe('opening a catalog graph in a workspace build', () => {
     mocks.windows.delete(STUDIO.id)
     build.start()
 
-    expect(await opening).toEqual({ opened: false, dismissed: true })
+    expect(await opening).toEqual({ opened: false, error: '', dismissed: true })
     expect(mocks.onLaunch, 'no window comes back').not.toHaveBeenCalled()
     expect(mocks.windows.has(STUDIO.id)).toBe(false)
   })
@@ -865,7 +869,7 @@ describe('opening a catalog graph in a workspace build', () => {
     mocks.windows.delete(STUDIO.id)
     build.fail()
 
-    expect(await opening).toEqual({ opened: false, dismissed: true })
+    expect(await opening).toEqual({ opened: false, error: '', dismissed: true })
   })
 
   it('still opens the workflow when the early window could not be made', async () => {
@@ -894,6 +898,21 @@ describe('opening a catalog graph in a workspace build', () => {
     expect(mocks.onBuildStarting).not.toHaveBeenCalled()
     expect(mocks.noteStartHadWindow).not.toHaveBeenCalled()
     expect(mocks.lifecycleListeners.size).toBe(0)
+  })
+
+  it('opens no early window when another window already holds or previews the build', async () => {
+    const build = stoppedBuildThatStartsOnCue()
+    mocks.hostedElsewhere.add(STUDIO.id)
+
+    const opening = openCatalogInComfy(PAGE, inStudio, scope)
+    await vi.waitFor(() => expect(mocks.lifecycleListeners.size).toBe(1))
+    markStarting(STUDIO.id)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    build.start()
+
+    expect(await opening).toEqual({ opened: true })
+    expect(mocks.onBuildStarting).not.toHaveBeenCalled()
+    expect(mocks.noteStartHadWindow).not.toHaveBeenCalled()
   })
 
   it('opens no early window once the workflow page has moved on', async () => {

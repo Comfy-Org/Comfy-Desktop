@@ -1140,6 +1140,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     const sacState = await sacStateRead
     console.info('[sac-state] init: state=', sacState)
     mainTelemetry.setSmartAppControlState(sacState)
+    mainTelemetry.setFlagEvaluationBetaFeatures(settings.peekBetaFeaturesEnabled())
     const anonymousDistinctId = recoverPendingIdentityRotation(
       getInitialAnonymousDistinctId(existingInstallation)
     )

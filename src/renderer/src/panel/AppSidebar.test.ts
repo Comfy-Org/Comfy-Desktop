@@ -745,13 +745,14 @@ describe('AppSidebar', () => {
 
     await wrapper.get('[data-testid="app-sidebar-toggle"]').trigger('click')
     await flushPromises()
-    await new Promise((resolve) => setTimeout(resolve, 400))
 
+    await expect.poll(creditsHeight, { message: 'credits row folded' }).toBe(44)
     expect([leftOf(coin), leftOf(avatar)], 'coin and avatar folded').toEqual(open)
-    expect(creditsHeight(), 'credits row folded').toBe(44)
     const short = wrapper.get('[data-testid="app-sidebar-credits-short"]').element
     expect(short.textContent?.trim()).toBe('211')
-    expect(getComputedStyle(short).opacity, 'short count visible').toBe('1')
+    await expect
+      .poll(() => getComputedStyle(short).opacity, { message: 'short count visible' })
+      .toBe('1')
     const shortBox = short.getBoundingClientRect()
     const creditsBox = wrapper
       .get('[data-testid="app-sidebar-credits"]')

@@ -989,7 +989,7 @@ describe('opening a catalog workflow', () => {
   })
 
   it('stays open with no message when the person closed the window their build was starting in', async () => {
-    launchCatalogWorkflow.mockResolvedValueOnce({ opened: false, dismissed: true })
+    launchCatalogWorkflow.mockResolvedValueOnce({ opened: false, error: '', dismissed: true })
     const dialog = await mountDialog([LAB, CLOUD])
 
     await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')

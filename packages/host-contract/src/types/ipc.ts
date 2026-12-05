@@ -1,5 +1,6 @@
 /// <reference types="node" />
 import type { FirstUseMode } from '../shared/firstUseMode'
+import type { CustomNodeSearchResult } from '../shared/customNodeSearch'
 import type { GpuTier } from '../shared/gpuTier'
 import type { AppTags } from '../shared/appTags'
 import type { NewWindowDashboardPage } from '../shared/dashboardPages'
@@ -352,7 +353,8 @@ export interface CatalogWorkflowNeeds {
 
 export type CatalogWorkflowTarget = { where: 'cloud' } | { where: 'local'; build: string }
 
-export type CatalogWorkflowLaunch = ComfyDesktopOpenInComfy | { opened: false; dismissed: true }
+export type CatalogWorkflowLaunch =
+  ComfyDesktopOpenInComfy | { opened: false; error: ''; dismissed: true }
 
 export type AssetKind = 'image' | 'video' | 'audio' | '3d'
 
@@ -1342,6 +1344,7 @@ export interface ElectronApi {
     selections: Record<string, FieldOption>
   ): Promise<Record<string, unknown>>
   getDefaultInstallDir(): Promise<string>
+  searchCustomNodes?(query: string): Promise<CustomNodeSearchResult[]>
   detectGPU(): Promise<GPUInfo | null>
   validateHardware(): Promise<HardwareValidation>
   checkNvidiaDriver(): Promise<NvidiaDriverCheck | null>
