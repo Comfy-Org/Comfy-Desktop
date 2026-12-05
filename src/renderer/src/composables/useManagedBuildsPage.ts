@@ -3,11 +3,11 @@ import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '../stores/authStore'
 import { useManagedBuildsStore } from '../stores/managedBuildsStore'
 import { useModal } from './useModal'
+import { useWorkspaceBadge } from './useWorkspaceBadge'
 import { emitTelemetryAction } from '../lib/telemetry'
 import { isCloudOnlyBuild } from '../lib/cloudOnlyBuild'
 import { isChangingStatus } from '../lib/cloudBuildStatus'
 import { canStartDeployments } from '@comfyorg/desktop-host-contract/src/shared/workspaceRoles'
-import { PERSONAL_WORKSPACE_ID } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import type { FilterKey } from './useInstallList'
 import type { ManagedBuildsGridContext } from '../views/chooser/ChooserFamilyGrid.vue'
 import type { CloudBuildMenuAction } from '../views/chooser/ChooserCloudBuildTile.vue'
@@ -405,16 +405,7 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
     return shown
   })
 
-  const workspaceBadge = computed(() => {
-    const id = opts.selectedWorkspaceId.value
-    const workspace =
-      id === PERSONAL_WORKSPACE_ID
-        ? authStore.personalWorkspace
-        : authStore.workspaces.find((candidate) => candidate.id === id)
-    return workspace
-      ? { name: workspace.name, tier: workspace.subscriptionTier ?? null }
-      : undefined
-  })
+  const workspaceBadge = useWorkspaceBadge(opts.selectedWorkspaceId)
 
   const gridContext = computed<ManagedBuildsGridContext | undefined>(() =>
     active.value

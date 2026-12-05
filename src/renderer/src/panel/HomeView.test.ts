@@ -199,6 +199,32 @@ describe('Home Apps row', () => {
 })
 
 describe('Home builds', () => {
+  it('marks a team build with the workspace avatar, and not Comfy Cloud', async () => {
+    getAuthStatus.mockResolvedValue({ signedIn: true })
+    Object.assign(window.api, { getManagedBuildsEnabled: vi.fn().mockResolvedValue(true) })
+    const team = build({
+      id: 'team',
+      name: 'Product shots',
+      sourceId: 'comfybuilder',
+      distributionId: 'b1',
+      lastLaunchedAt: NOW - MINUTE_MS
+    })
+    getInstallations.mockResolvedValue([team, CLOUD])
+    useAuthStore().workspaces = [
+      { id: 'personal', name: 'Silverside', type: 'personal', role: 'owner' }
+    ]
+    const wrapper = await openHome()
+
+    const badgeOn = (name: string) =>
+      wrapper
+        .findAll('[data-testid="home-build"]')
+        .find((card) => card.text().includes(name))!
+        .find('[data-testid="home-build-workspace-badge"]')
+        .exists()
+    expect(badgeOn('Product shots')).toBe(true)
+    expect(badgeOn('Comfy Cloud')).toBe(false)
+  })
+
   it('lists the three most recently used builds with what each is doing', async () => {
     getAuthStatus.mockResolvedValue({ signedIn: true })
     getInstallations.mockResolvedValue([OLDEST, CLOUD, RUNNING, NEWEST])

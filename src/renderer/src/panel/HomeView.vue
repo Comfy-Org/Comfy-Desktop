@@ -25,6 +25,9 @@ import { useAuthStore } from '../stores/authStore'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
 import { useInstallationStore } from '../stores/installationStore'
 import { useSessionStore } from '../stores/sessionStore'
+import { useManagedBuildsStore } from '../stores/managedBuildsStore'
+import { managedBuildIdOf } from '../composables/useManagedBuildsPage'
+import { useWorkspaceBadge, type WorkspaceBadge } from '../composables/useWorkspaceBadge'
 import type { AppCard, AppCover, CatalogWorkflow, Installation } from '../types/ipc'
 import { SECTION_TITLE_CLASS } from '../lib/sectionTitle'
 import { workflowBadges } from './workflowBadges'
@@ -63,6 +66,12 @@ const sessionStore = useSessionStore()
 const dashboardScope = useDashboardScopeStore()
 const authStore = useAuthStore()
 void dashboardScope.initialize()
+const managedBuildsStore = useManagedBuildsStore()
+void managedBuildsStore.resolveEnabled()
+const workspaceBadge = useWorkspaceBadge(computed(() => dashboardScope.selectedWorkspaceId))
+function workspaceBadgeFor(build: Installation): WorkspaceBadge | undefined {
+  return managedBuildsStore.enabled && managedBuildIdOf(build) ? workspaceBadge.value : undefined
+}
 const {
   workspaceBuilds,
   statusOf: buildStatus,
@@ -358,6 +367,7 @@ onMounted(() => {
               :status="buildStatus(build)"
               :auto-start="autoStart.startsOnOpen(build.id)"
               :logged-out="authStore.isSignedOut"
+              :workspace-badge="workspaceBadgeFor(build)"
               @open="openBuild(build)"
               @open-update="emit('open-build', build)"
             />
