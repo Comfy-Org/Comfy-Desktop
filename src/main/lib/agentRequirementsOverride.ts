@@ -73,6 +73,30 @@ export function normalizePackageName(name: string): string {
   return name.toLowerCase().replace(/[-_.]+/g, '-')
 }
 
+export const AGENT_GO_EXTRA = 'go-nonfree'
+
+const AGENT_NAME_AND_EXTRAS =
+  /^(\s*)([A-Za-z0-9][A-Za-z0-9._-]*?)(?:\s*\[([^\]]*)\])?(?=\s*(?:[=<>!~;@#]|$))/
+
+export function withAgentGoExtra(coreText: string): string {
+  const lines = coreText.split('\n')
+  const named = lines.map((line) => line.match(LEADING_NAME)?.[1]).filter((name) => !!name)
+  if (named.some((name) => normalizePackageName(name!) === AGENT_GO)) return coreText
+  return lines
+    .map((line) => {
+      const match = line.match(AGENT_NAME_AND_EXTRAS)
+      if (!match || normalizePackageName(match[2]!) !== AGENT_KEY) return line
+      const extras = (match[3] ?? '')
+        .split(',')
+        .map((extra) => extra.trim())
+        .filter((extra) => extra !== '')
+      if (extras.some((extra) => normalizePackageName(extra) === AGENT_GO_EXTRA)) return line
+      const withGo = [...extras, AGENT_GO_EXTRA].join(',')
+      return `${match[1]}${match[2]}[${withGo}]${line.slice(match[0].length)}`
+    })
+    .join('\n')
+}
+
 export function parseAgentRequirementsOverride(raw: unknown): ParsedOverride {
   if (raw === undefined || raw === null) return { kind: 'none' }
   if (typeof raw !== 'object' || Array.isArray(raw))
