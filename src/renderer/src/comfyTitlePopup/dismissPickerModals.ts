@@ -1,5 +1,5 @@
-import { useDialogs } from '@renderer/composables/useDialogs'
-import { useModal } from '@renderer/composables/useModal'
+import { useDialogs } from '../composables/useDialogs'
+import { useModal } from '../composables/useModal'
 
 export function dismissPickerModals(): void {
   const modal = useModal()

@@ -1,5 +1,5 @@
 import { ref, type Ref, type ShallowRef } from 'vue'
-import type { BetaActivationNotice } from '@renderer/types/ipc'
+import type { BetaActivationNotice } from '../types/ipc'
 
 export const BETA_FEATURES_FIELD_ID = 'betaFeaturesEnabled'
 
