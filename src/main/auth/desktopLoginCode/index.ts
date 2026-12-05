@@ -27,7 +27,8 @@ import {
   emitSignInFailure,
   type HandleFirebasePopupOpts,
   isOnOrigin,
-  originOf
+  originOf,
+  signsInWithoutReload
 } from '../firebaseBridge/flowShared'
 import {
   beginFirebaseSessionInjection,
@@ -180,7 +181,8 @@ export async function signInViaDesktopLoginCode(
       sessionInjection,
       sessionTargetOrigin,
       user,
-      firebaseConfig.apiKey
+      firebaseConfig.apiKey,
+      { signInWithoutReload: signsInWithoutReload(sessionTargetOrigin) }
     )
     if (injected !== 'injected') return 'handled'
     if (controller.signal.aborted) return 'handled'

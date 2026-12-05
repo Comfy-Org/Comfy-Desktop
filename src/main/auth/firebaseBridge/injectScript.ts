@@ -65,6 +65,29 @@ function signedInSessionGuardSource(): string {
 export interface InjectWriteOptions {
   onlyIfSignedOut?: boolean
   marker?: { key: string; value: string }
+  signInWithoutReload?: boolean
+}
+
+function signInLiveSource(): string {
+  return `try {
+    const serializedUser = JSON.stringify(userValue);
+    const previousUser = localStorage.getItem(storageKey);
+    localStorage.setItem(storageKey, serializedUser);
+    window.dispatchEvent(new StorageEvent('storage', {
+      key: storageKey,
+      oldValue: previousUser,
+      newValue: serializedUser,
+      storageArea: localStorage,
+      url: location.href
+    }));
+  } catch (_) {}
+  return true;`
+}
+
+function reloadSource(): string {
+  return `try { sessionStorage.setItem('__comfyDesktopPostSignin', '1'); } catch (_) {}
+  location.reload();
+  return true;`
 }
 
 export function buildIndexedDbInjectScript(
@@ -193,8 +216,6 @@ export function buildIndexedDbInjectScript(
     } catch (_) {}
     if (!isCurrent()) return false;
   }
-  try { sessionStorage.setItem('__comfyDesktopPostSignin', '1'); } catch (_) {}
-  location.reload();
-  return true;
+  ${options.signInWithoutReload === true ? signInLiveSource() : reloadSource()}
 })()`
 }

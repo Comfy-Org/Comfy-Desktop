@@ -270,6 +270,30 @@ describe('handleFirebasePopup legacy flow', () => {
     expect(h.restoreParentWindow).toHaveBeenCalledOnce()
   })
 
+  it.each([
+    ['a local ComfyUI view without reloading it', 'http://127.0.0.1:8188/', true],
+    ['a Cloud view with a reload', 'https://cloud.comfy.org/', false]
+  ])('signs %s', async (_label, url, signInWithoutReload) => {
+    const user = { uid: 'user-1' }
+    h.startBridgeServer.mockResolvedValue({
+      url: 'http://localhost:9876/',
+      signInPromise: Promise.resolve({ user, apiKey: 'api-key' }),
+      close: vi.fn()
+    })
+
+    const flow = handleFirebasePopup(AUTH_URL, fakeContents(url))
+    await vi.runAllTimersAsync()
+    await flow
+
+    expect(h.injectSession).toHaveBeenCalledWith(
+      expect.anything(),
+      new URL(url).origin,
+      user,
+      'api-key',
+      { signInWithoutReload }
+    )
+  })
+
   it('does not bind when legacy session injection fails', async () => {
     const contents = fakeContents()
     h.injectSession.mockResolvedValueOnce('kept')
