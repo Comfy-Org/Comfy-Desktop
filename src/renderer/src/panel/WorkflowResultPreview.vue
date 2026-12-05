@@ -16,6 +16,7 @@ const {
 const emit = defineEmits<{ scale: [percent: number | null] }>()
 
 const frame = ref<HTMLElement | null>(null)
+const mediaElement = ref<HTMLImageElement | HTMLVideoElement | null>(null)
 const { width: frameWidth, height: frameHeight } = useElementSize(frame)
 const natural = ref<{ width: number; height: number } | null>(null)
 const broken = ref(false)
@@ -67,7 +68,8 @@ watch(
 )
 
 function isCurrent(event: Event): boolean {
-  return (event.target as Element).getAttribute('src') === media?.url
+  const element = event.target as Element
+  return element === mediaElement.value && element.getAttribute('src') === media?.url
 }
 
 function arrive(event: Event): void {
@@ -111,6 +113,7 @@ function fail(event: Event): void {
         />
         <video
           v-if="media.kind === 'video'"
+          ref="mediaElement"
           :src="media.url"
           :poster="poster ?? undefined"
           class="relative block size-full object-contain transition-opacity duration-300 motion-reduce:transition-none"
@@ -125,6 +128,7 @@ function fail(event: Event): void {
         />
         <img
           v-else
+          ref="mediaElement"
           :src="media.url"
           alt=""
           class="relative block size-full object-contain transition-opacity duration-300 motion-reduce:transition-none"

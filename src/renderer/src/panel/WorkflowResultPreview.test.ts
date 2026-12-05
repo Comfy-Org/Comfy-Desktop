@@ -88,6 +88,27 @@ describe('the result of a catalog workflow', () => {
     preview.unmount()
   })
 
+  it('ignores a late error from the video picked before when the same video is picked again', async () => {
+    const video = {
+      url: 'data:video/mp4;base64,AAAA',
+      kind: 'video' as const,
+      width: 64,
+      height: 64
+    }
+    const preview = mountPreview(video)
+    const earlier = preview.get('video').element
+
+    await preview.setProps({ media: EXAMPLE })
+    await preview.setProps({ media: video })
+    expect(preview.get('video').element).not.toBe(earlier)
+    earlier.dispatchEvent(new Event('error'))
+    await flushPromises()
+
+    expect(preview.find('[data-testid="workflow-result-unavailable"]').exists()).toBe(false)
+    expect(preview.find('video').exists()).toBe(true)
+    preview.unmount()
+  })
+
   it('fits a tall card picture inside the frame when there is no result to show', async () => {
     const host = document.createElement('div')
     host.style.cssText = 'width: 400px; height: 300px; display: flex'
