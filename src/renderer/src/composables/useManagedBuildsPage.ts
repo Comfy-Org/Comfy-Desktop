@@ -587,6 +587,7 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
   return {
     active,
     hasCloudBuilds: computed(() => cloudBuilds.value.length > 0),
+    shownCloudBuilds,
     hasManagedBuilds,
     showsNothing,
     sections,
