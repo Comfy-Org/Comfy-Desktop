@@ -1642,3 +1642,78 @@ describe('AppSidebar', () => {
     })
   })
 })
+
+describe('AppSidebar Cloud deployments', () => {
+  function deployment(index: number, status = 'running') {
+    return {
+      deploymentId: `d${index}`,
+      buildId: `b${index}`,
+      name: `Deployment ${index}`,
+      status,
+      updatedAt: `2026-12-0${index}T00:00:00Z`
+    }
+  }
+
+  function signInWithDeployments(deployments: unknown[]) {
+    const api = (window as unknown as { api: Record<string, unknown> }).api
+    const comfybuilder = api.comfybuilder as Record<string, unknown>
+    comfybuilder.getAuthStatus = vi.fn().mockResolvedValue({
+      signedIn: true,
+      workspaceId: 'ws-me',
+      workspaceType: 'personal',
+      role: 'owner'
+    })
+    comfybuilder.listCloudBuilds = vi.fn().mockResolvedValue(deployments)
+    comfybuilder.hasWorkspaceBuilds = vi.fn().mockResolvedValue(true)
+    comfybuilder.openCloudBuild = vi.fn().mockResolvedValue(undefined)
+    comfybuilder.listWorkspaces = vi.fn().mockResolvedValue([])
+    api.getManagedBuildsEnabled = vi.fn().mockResolvedValue(true)
+    return comfybuilder
+  }
+
+  const rows = (wrapper: Awaited<ReturnType<typeof mountSidebar>>) =>
+    wrapper.findAll('[data-testid^="app-sidebar-deployment-"]').map((row) => row.text())
+
+  it('lists the three most recent running deployments under Comfy Cloud, then Show all', async () => {
+    signInWithDeployments([
+      deployment(1),
+      deployment(2),
+      deployment(3, 'stopped'),
+      deployment(4),
+      deployment(5),
+      deployment(6, 'starting')
+    ])
+    const wrapper = await mountSidebar('home', [CLOUD])
+    await flushPromises()
+
+    expect(rows(wrapper)).toEqual(['Deployment 5', 'Deployment 4', 'Deployment 2'])
+    const toggle = wrapper.get('[data-testid="app-sidebar-deployments-toggle"]')
+    expect(toggle.text()).toBe('Show all 4')
+
+    await toggle.trigger('click')
+    expect(rows(wrapper)).toEqual(['Deployment 5', 'Deployment 4', 'Deployment 2', 'Deployment 1'])
+    expect(wrapper.get('[data-testid="app-sidebar-deployments-toggle"]').text()).toBe('Show less')
+  })
+
+  it('puts the deployment opened last first, and opens it in Cloud', async () => {
+    const comfybuilder = signInWithDeployments([deployment(1), deployment(2)])
+    const wrapper = await mountSidebar('home', [CLOUD])
+    await flushPromises()
+
+    await wrapper.get('[data-testid="app-sidebar-deployment-d1"]').trigger('click')
+    await flushPromises()
+
+    expect(comfybuilder.openCloudBuild).toHaveBeenCalledWith('d1', 'Deployment 1')
+    expect(rows(wrapper)).toEqual(['Deployment 1', 'Deployment 2'])
+  })
+
+  it('lists no deployments while managed builds are off', async () => {
+    signInWithDeployments([deployment(1)])
+    const api = (window as unknown as { api: Record<string, unknown> }).api
+    api.getManagedBuildsEnabled = vi.fn().mockResolvedValue(false)
+    const wrapper = await mountSidebar('home', [CLOUD])
+    await flushPromises()
+
+    expect(rows(wrapper)).toEqual([])
+  })
+})

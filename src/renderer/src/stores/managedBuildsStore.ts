@@ -1,5 +1,6 @@
 import { ref } from 'vue'
 import { defineStore } from 'pinia'
+import { useLocalStorage } from '@vueuse/core'
 
 import type { DevPlatformCloudBuild, DevPlatformCloudBuildStatus, ElectronApi } from '../types/ipc'
 
@@ -12,6 +13,10 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
   const workspaceHasBuilds = ref(false)
   const pendingInstallBuildId = ref<string | null>(null)
   const knownCloudBuildCounts = ref<Record<string, number>>({})
+  const cloudBuildLastUsed = useLocalStorage<Record<string, number>>(
+    'comfy.desktop.cloudDeploymentLastUsed',
+    {}
+  )
   let enabledRequest: Promise<boolean> | undefined
   let fetchGeneration = 0
 
@@ -58,6 +63,10 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
     return cloudBuilds.value
   }
 
+  function recordCloudBuildUse(deploymentId: string): void {
+    cloudBuildLastUsed.value = { ...cloudBuildLastUsed.value, [deploymentId]: Date.now() }
+  }
+
   function clearCloudBuilds(): void {
     fetchGeneration += 1
     cloudBuilds.value = []
@@ -98,6 +107,8 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
     forgetCloudBuild,
     markCloudBuildStatus,
     knownCloudBuildCounts,
+    cloudBuildLastUsed,
+    recordCloudBuildUse,
     requestInstall,
     takePendingInstall
   }

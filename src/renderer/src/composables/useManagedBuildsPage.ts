@@ -503,6 +503,7 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
       await alertFailure(cloudBuild.name, t('devPlatform.managedBuilds.startTimedOut'))
       return
     }
+    store.recordCloudBuildUse(cloudBuild.deploymentId)
     await window.api.comfybuilder.openCloudBuild(
       cloudBuild.deploymentId,
       cloudBuild.deploymentName ?? cloudBuild.name

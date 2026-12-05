@@ -3,6 +3,8 @@ import { computed, nextTick, onBeforeUnmount, provide, ref, shallowRef, toRef, w
 import { useI18n } from 'vue-i18n'
 import { useLocalStorage } from '@vueuse/core'
 import {
+  ChevronDown,
+  ChevronUp,
   Cloud,
   FlaskConical,
   House,
@@ -32,6 +34,7 @@ import SidebarDesktopUpdate from './SidebarDesktopUpdate.vue'
 import SidebarToggleIcon from './SidebarToggleIcon.vue'
 import { homeBuildStatus, isCloudBuild } from './home/homeBuild'
 import { useHomeTour } from './home/useHomeTour'
+import { useSidebarCloudDeployments } from './useSidebarCloudDeployments'
 import { useInstallList } from '../composables/useInstallList'
 import { buildFailure, buildProgressOf, type BuildProgress } from '../composables/useBuildProgress'
 import { useProgressStore } from '../stores/progressStore'
@@ -167,6 +170,7 @@ const railBuildsRow = computed(
 )
 
 const installationStore = useInstallationStore()
+const cloudDeployments = useSidebarCloudDeployments()
 const sessionStore = useSessionStore()
 const progressStore = useProgressStore()
 const dashboardScope = useDashboardScopeStore()
@@ -540,80 +544,128 @@ function openSettings(): void {
                   </Button>
                 </div>
                 <template v-if="buildRowsMounted">
-                  <Button
+                  <template
                     v-for="{ build, install, starting, failure, live } in buildRows"
                     :key="build.id"
-                    variant="muted-textonly"
-                    size="unset"
-                    class="h-7 w-full shrink-0 justify-start gap-2.5 rounded-lg px-3 text-[12.5px]/5 font-normal text-subtle-foreground hover:bg-secondary hover:text-foreground"
-                    :class="
-                      build.id === activeBuildId && 'bg-accent text-foreground hover:bg-accent'
-                    "
-                    :aria-current="build.id === activeBuildId ? 'page' : undefined"
-                    :data-testid="`app-sidebar-build-${build.id}`"
-                    @click="emit('open-build', build)"
-                    @contextmenu.prevent="openBuildMenu($event, build)"
                   >
-                    <LoaderCircle
-                      v-if="install"
-                      :size="16"
-                      class="shrink-0 animate-spin [animation-duration:900ms] motion-reduce:animate-none"
-                      aria-hidden="true"
-                      data-testid="app-sidebar-build-installing"
-                    />
-                    <span v-else class="relative flex shrink-0">
-                      <component
-                        :is="isCloudBuild(build) ? Cloud : Laptop"
+                    <Button
+                      variant="muted-textonly"
+                      size="unset"
+                      class="h-7 w-full shrink-0 justify-start gap-2.5 rounded-lg px-3 text-[12.5px]/5 font-normal text-subtle-foreground hover:bg-secondary hover:text-foreground"
+                      :class="
+                        build.id === activeBuildId && 'bg-accent text-foreground hover:bg-accent'
+                      "
+                      :aria-current="build.id === activeBuildId ? 'page' : undefined"
+                      :data-testid="`app-sidebar-build-${build.id}`"
+                      @click="emit('open-build', build)"
+                      @contextmenu.prevent="openBuildMenu($event, build)"
+                    >
+                      <LoaderCircle
+                        v-if="install"
                         :size="16"
+                        class="shrink-0 animate-spin [animation-duration:900ms] motion-reduce:animate-none"
                         aria-hidden="true"
+                        data-testid="app-sidebar-build-installing"
                       />
-                      <span
-                        v-if="starting"
-                        class="absolute -right-0.5 -bottom-0.5 size-2 animate-status-starting rounded-full bg-status-starting ring-2 motion-reduce:animate-none"
-                        :class="
-                          build.id === activeBuildId
-                            ? 'ring-[oklch(0.27_0_0)]'
-                            : 'ring-sidebar-background'
-                        "
-                        data-testid="app-sidebar-dot-starting"
-                        aria-hidden="true"
-                      />
-                      <span
-                        v-else-if="failure || live"
-                        class="absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2"
-                        :class="[
-                          failure ? 'bg-destructive' : 'bg-success',
-                          build.id === activeBuildId
-                            ? 'ring-[oklch(0.27_0_0)]'
-                            : 'ring-sidebar-background'
-                        ]"
-                        :data-testid="failure ? 'app-sidebar-dot-failed' : 'app-sidebar-dot-live'"
-                        aria-hidden="true"
-                      />
-                    </span>
-                    <Tooltip
-                      :text="failure ? `${build.name} · ${failure}` : build.name"
-                      :should-open="() => !!failure || buildNameClipped(build.id)"
-                      side="right"
-                      class="min-w-0 flex-1 items-center self-stretch"
-                    >
-                      <span
-                        :ref="(el) => rememberBuildName(build.id, el)"
-                        class="min-w-0 truncate text-left"
-                        >{{ build.name }}</span
+                      <span v-else class="relative flex shrink-0">
+                        <component
+                          :is="isCloudBuild(build) ? Cloud : Laptop"
+                          :size="16"
+                          aria-hidden="true"
+                        />
+                        <span
+                          v-if="starting"
+                          class="absolute -right-0.5 -bottom-0.5 size-2 animate-status-starting rounded-full bg-status-starting ring-2 motion-reduce:animate-none"
+                          :class="
+                            build.id === activeBuildId
+                              ? 'ring-[oklch(0.27_0_0)]'
+                              : 'ring-sidebar-background'
+                          "
+                          data-testid="app-sidebar-dot-starting"
+                          aria-hidden="true"
+                        />
+                        <span
+                          v-else-if="failure || live"
+                          class="absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2"
+                          :class="[
+                            failure ? 'bg-destructive' : 'bg-success',
+                            build.id === activeBuildId
+                              ? 'ring-[oklch(0.27_0_0)]'
+                              : 'ring-sidebar-background'
+                          ]"
+                          :data-testid="failure ? 'app-sidebar-dot-failed' : 'app-sidebar-dot-live'"
+                          aria-hidden="true"
+                        />
+                      </span>
+                      <Tooltip
+                        :text="failure ? `${build.name} · ${failure}` : build.name"
+                        :should-open="() => !!failure || buildNameClipped(build.id)"
+                        side="right"
+                        class="min-w-0 flex-1 items-center self-stretch"
                       >
-                      <span v-if="failure" class="sr-only">· {{ failure }}</span>
-                    </Tooltip>
-                    <span v-if="starting" class="sr-only" role="status" aria-live="polite"
-                      >· {{ t('home.buildStarting') }}</span
-                    >
-                    <span
-                      v-else-if="install && install.percent !== null"
-                      class="shrink-0 text-xs/5 text-subtle-foreground tabular-nums"
-                      data-testid="app-sidebar-build-percent"
-                      >{{ t('installProgress.percent', { percent: install.percent }) }}</span
-                    >
-                  </Button>
+                        <span
+                          :ref="(el) => rememberBuildName(build.id, el)"
+                          class="min-w-0 truncate text-left"
+                          >{{ build.name }}</span
+                        >
+                        <span v-if="failure" class="sr-only">· {{ failure }}</span>
+                      </Tooltip>
+                      <span v-if="starting" class="sr-only" role="status" aria-live="polite"
+                        >· {{ t('home.buildStarting') }}</span
+                      >
+                      <span
+                        v-else-if="install && install.percent !== null"
+                        class="shrink-0 text-xs/5 text-subtle-foreground tabular-nums"
+                        data-testid="app-sidebar-build-percent"
+                        >{{ t('installProgress.percent', { percent: install.percent }) }}</span
+                      >
+                    </Button>
+                    <template v-if="isCloudBuild(build)">
+                      <Button
+                        v-for="deployment in cloudDeployments.shown.value"
+                        :key="`deployment:${deployment.deploymentId}`"
+                        variant="muted-textonly"
+                        size="unset"
+                        class="h-7 w-full shrink-0 justify-start gap-2.5 rounded-lg pr-3 pl-[30px] text-[12.5px]/5 font-normal text-subtle-foreground hover:bg-secondary hover:text-foreground"
+                        :data-testid="`app-sidebar-deployment-${deployment.deploymentId}`"
+                        @click="void cloudDeployments.open(deployment)"
+                      >
+                        <span
+                          class="size-1.5 shrink-0 rounded-full bg-success"
+                          aria-hidden="true"
+                        />
+                        <span class="min-w-0 truncate text-left">{{ deployment.name }}</span>
+                      </Button>
+                      <Button
+                        v-if="
+                          cloudDeployments.hiddenCount.value > 0 ||
+                          cloudDeployments.collapsible.value
+                        "
+                        variant="muted-textonly"
+                        size="unset"
+                        class="h-7 w-full shrink-0 justify-start gap-1.5 rounded-lg pr-3 pl-[30px] text-[12.5px]/5 font-normal text-subtle-foreground hover:bg-secondary hover:text-foreground"
+                        data-testid="app-sidebar-deployments-toggle"
+                        @click="
+                          cloudDeployments.hiddenCount.value > 0
+                            ? cloudDeployments.showAll()
+                            : cloudDeployments.showLess()
+                        "
+                      >
+                        {{
+                          cloudDeployments.hiddenCount.value > 0
+                            ? t('devPlatform.managedBuilds.showAll', {
+                                count: cloudDeployments.total.value
+                              })
+                            : t('devPlatform.managedBuilds.showLess')
+                        }}
+                        <component
+                          :is="cloudDeployments.hiddenCount.value > 0 ? ChevronDown : ChevronUp"
+                          :size="13"
+                          aria-hidden="true"
+                        />
+                      </Button>
+                    </template>
+                  </template>
                 </template>
               </div>
             </div>
