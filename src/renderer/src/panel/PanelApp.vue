@@ -220,6 +220,10 @@ const dashboardHomePage = ref<DashboardHomePage>(
   isShownDashboardPage(urlDashboardPage) ? urlDashboardPage : 'home'
 )
 
+watch(dashboardHomePage, (page) => {
+  if (activePanel.value === 'chooser') window.api.navigatePanel(page)
+})
+
 const sidebarPage = computed<DashboardPage | null>(() => {
   const panel = activePanel.value
   if (panel === 'chooser') {
@@ -554,6 +558,11 @@ const showPanelBody = computed(() => {
 const showSidebar = computed(() => showPanelBody.value && sidebarPage.value !== null)
 
 const deployToCloudOpen = computed(() => deployToCloudTarget.value !== null)
+
+watch(
+  () => modal.state.visible || dialogs.state.open,
+  (open) => window.api.setNativeDialogOpen(open)
+)
 
 const homeTourInterrupted = computed(
   () => feedbackOpen.value || modal.state.visible || dialogs.state.open || deployToCloudOpen.value

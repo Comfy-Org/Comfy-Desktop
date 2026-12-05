@@ -433,6 +433,7 @@ function installMockApi(initial?: {
     closeHostWindow: vi.fn(async () => {}),
     focusComfyWindow: vi.fn(async () => {}),
     navigatePanel: vi.fn(),
+    setNativeDialogOpen: vi.fn(),
     listHomeWorkflows: vi.fn(async () => []),
     listCatalogWorkflows: vi.fn(async () => []),
     savedCatalogWorkflows: vi.fn(async () => null),

@@ -253,6 +253,7 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     closeHostWindow: async () => true,
     returnToDashboard: async () => true,
     closeCurrentPanel: () => {},
+    setNativeDialogOpen: () => {},
     signalOverlayReady: () => {},
     navigatePanel: () => {},
     openPageInNewWindow: () => {},
