@@ -94,6 +94,27 @@ provide(
 )
 
 const sessionStore = useSessionStore()
+function retireUnwatchedLaunches(): void {
+  for (const id of Array.from(sessionStore.launchingInstances.keys())) {
+    sessionStore.launchingInstances.delete(id)
+    sessionStore.beginSession(id)
+  }
+}
+retireUnwatchedLaunches()
+
+function hydrateLaunchingSessions(): void {
+  const nextLaunching = new Set(props.snapshot.launchingInstallationIds ?? [])
+  for (const id of Array.from(sessionStore.launchingInstances.keys())) {
+    if (!nextLaunching.has(id)) sessionStore.launchingInstances.delete(id)
+  }
+  for (const id of nextLaunching) {
+    if (!sessionStore.launchingInstances.has(id)) {
+      sessionStore.beginSession(id)
+      sessionStore.launchingInstances.set(id, { installationName: '' })
+    }
+  }
+}
+
 function hydrateSessionStoreFromSnapshot(): void {
   const next = new Set(props.snapshot.runningInstallationIds)
   for (const id of Array.from(sessionStore.runningInstances.keys())) {
@@ -113,16 +134,9 @@ function hydrateSessionStoreFromSnapshot(): void {
     } else if (startedAt[id] !== undefined && current.startedAt !== startedAt[id]) {
       sessionStore.runningInstances.set(id, { ...current, startedAt: startedAt[id] })
     }
+    sessionStore.observeSessionStart(id, startedAt[id])
   }
-  const nextLaunching = new Set(props.snapshot.launchingInstallationIds ?? [])
-  for (const id of Array.from(sessionStore.launchingInstances.keys())) {
-    if (!nextLaunching.has(id)) sessionStore.launchingInstances.delete(id)
-  }
-  for (const id of nextLaunching) {
-    if (!sessionStore.launchingInstances.has(id)) {
-      sessionStore.launchingInstances.set(id, { installationName: '' })
-    }
-  }
+  hydrateLaunchingSessions()
 }
 
 interface PickerBridge {
