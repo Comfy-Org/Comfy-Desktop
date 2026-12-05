@@ -71,6 +71,7 @@ interface PickerSnapshot {
   runningInstallationIds: string[]
   runningSessionStartedAt?: Record<string, number>
   launchingInstallationIds: string[]
+  launchingSessionStartedAt?: Record<string, number>
   unhostedLaunchingInstallationIds?: string[]
   selectedInstallationId: string | null
   pickerSelectionEpoch?: number
@@ -94,10 +95,15 @@ provide(
 )
 
 const sessionStore = useSessionStore()
+function isSameLaunchStillGoing(id: string): boolean {
+  if (!(props.snapshot.launchingInstallationIds ?? []).includes(id)) return false
+  const launchStartedAt = props.snapshot.launchingSessionStartedAt?.[id]
+  return sessionStore.launchingInstances.get(id)?.startedAt === launchStartedAt
+}
+
 function retireUnwatchedLaunches(): void {
-  const stillLaunching = new Set(props.snapshot.launchingInstallationIds ?? [])
   for (const id of Array.from(sessionStore.launchingInstances.keys())) {
-    if (stillLaunching.has(id)) continue
+    if (isSameLaunchStillGoing(id)) continue
     sessionStore.launchingInstances.delete(id)
     sessionStore.beginSession(id)
   }
@@ -112,7 +118,10 @@ function hydrateLaunchingSessions(): void {
   for (const id of nextLaunching) {
     if (!sessionStore.launchingInstances.has(id)) {
       sessionStore.beginSession(id)
-      sessionStore.launchingInstances.set(id, { installationName: '' })
+      sessionStore.launchingInstances.set(id, {
+        installationName: '',
+        startedAt: props.snapshot.launchingSessionStartedAt?.[id]
+      })
     }
   }
 }

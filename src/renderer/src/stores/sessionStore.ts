@@ -42,7 +42,9 @@ interface SessionIdentity {
 
 export const useSessionStore = defineStore('session', () => {
   const runningInstances = reactive(new Map<string, RunningInstance>())
-  const launchingInstances = reactive(new Map<string, { installationName: string }>())
+  const launchingInstances = reactive(
+    new Map<string, { installationName: string; startedAt?: number }>()
+  )
   const activeSessions = reactive(new Map<string, ActiveSession>())
   const errorInstances = reactive(new Map<string, ErrorInstance>())
   const stoppingInstances = reactive(new Set<string>())

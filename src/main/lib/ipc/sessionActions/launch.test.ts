@@ -412,6 +412,8 @@ import {
   COMFY_BOOT_TIMEOUT_MS,
   makeSendOutput,
   _getLaunchingInstallationIds,
+  _getLaunchingSessionStartedAt,
+  _clearLaunchingFailed,
   _markLaunching,
   _operationAborts,
   _pendingPorts,
@@ -628,6 +630,30 @@ describe('onProcessTerminated', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('launching session start', () => {
+  const INSTALL = 'launch-attempt-under-test'
+
+  afterEach(() => {
+    _clearLaunchingFailed(INSTALL)
+    vi.useRealTimers()
+  })
+
+  it('keeps the start of a launch marked again and gives a retry after a failure its own start', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(100)
+    _markLaunching(INSTALL, 'Attempt Test')
+    vi.setSystemTime(150)
+    _markLaunching(INSTALL, 'Attempt Test')
+    expect(_getLaunchingSessionStartedAt()[INSTALL]).toBe(100)
+
+    _clearLaunchingFailed(INSTALL)
+    expect(_getLaunchingSessionStartedAt()).not.toHaveProperty(INSTALL)
+    vi.setSystemTime(200)
+    _markLaunching(INSTALL, 'Attempt Test')
+    expect(_getLaunchingSessionStartedAt()[INSTALL]).toBe(200)
   })
 })
 
