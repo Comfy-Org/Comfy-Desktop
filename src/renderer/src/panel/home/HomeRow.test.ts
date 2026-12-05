@@ -460,6 +460,17 @@ describe('HomeRow mouse wheel', () => {
     await expect.poll(() => Math.round(row.scrollLeft)).toBe(starts[3])
   })
 
+  it('adds up small trackpad ticks at a card start until they reach the next card, and keeps the page still', async () => {
+    const wrapper = mountRow(EIGHT_CARDS)
+    const row = track(wrapper)
+    const [, second] = cardStarts(wrapper)
+
+    const ticks = Array.from({ length: 20 }, () => wheel(row, { deltaY: 1 }))
+
+    expect(ticks.every((tick) => tick.defaultPrevented)).toBe(true)
+    await expect.poll(() => Math.round(row.scrollLeft)).toBe(second)
+  })
+
   it('reads a wheel that counts in lines', async () => {
     const wrapper = mountRow(EIGHT_CARDS)
     const row = track(wrapper)

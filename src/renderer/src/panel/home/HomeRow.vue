@@ -91,6 +91,8 @@ function focusNeighbour(event: KeyboardEvent, direction: 1 | -1): void {
   const target = buttons[Math.min(Math.max(from + direction, 0), buttons.length - 1)]
   if (!target || target === event.target) return
   event.preventDefault()
+  scrollGoal = null
+  wheelRaw = null
   target.focus({ preventScroll: true })
   target.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest', inline: 'nearest' })
 }
@@ -216,7 +218,11 @@ function scrollWithWheel(event: WheelEvent): void {
   const target = delta > 0 ? firstStartFrom(el, raw) : lastStartUpTo(el, raw)
   const settled =
     scrollGoal === null || Math.abs(scrollGoal - el.scrollLeft) <= EDGE_TOLERANCE_PIXELS
-  if (settled && Math.abs(target - el.scrollLeft) <= EDGE_TOLERANCE_PIXELS) {
+  const atEndInWheelDirection =
+    delta > 0
+      ? el.scrollLeft >= furthest - EDGE_TOLERANCE_PIXELS
+      : el.scrollLeft <= EDGE_TOLERANCE_PIXELS
+  if (settled && atEndInWheelDirection) {
     wheelRaw = null
     return
   }
