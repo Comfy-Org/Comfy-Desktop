@@ -740,7 +740,23 @@ describe('telemetry PostHog client options', () => {
   it.each([
     ['emits in E2E with a loopback host', '1', 'http://127.0.0.1:4321', 1],
     ['suppresses E2E events with the default host', '1', undefined, 0],
-    ['suppresses loopback events outside E2E', undefined, 'http://127.0.0.1:4321', 0]
+    ['suppresses loopback events outside E2E', undefined, 'http://127.0.0.1:4321', 0],
+    ['suppresses loopback events when E2E is not exactly 1', 'true', 'http://127.0.0.1:4321', 0],
+    ['suppresses E2E events with an https loopback host', '1', 'https://127.0.0.1:4321', 0],
+    ['suppresses E2E events with a remote host', '1', 'http://example.com:4321', 0],
+    ['suppresses E2E events with a portless loopback host', '1', 'http://127.0.0.1', 0],
+    [
+      'suppresses E2E events with loopback as remote credentials',
+      '1',
+      'http://127.0.0.1:4321@example.com',
+      0
+    ],
+    [
+      'suppresses E2E events with loopback inside a remote URL',
+      '1',
+      'https://example.com/?http://127.0.0.1:4321',
+      0
+    ]
   ])('%s in an unpackaged build', (_title, e2e, host, expectedCount) => {
     setupTelemetry({
       isPackaged: false,
