@@ -41,6 +41,7 @@ import { useProgressStore } from '../stores/progressStore'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
 import { useInstallationStore } from '../stores/installationStore'
 import { useSessionStore } from '../stores/sessionStore'
+import { useManagedBuildsStore } from '../stores/managedBuildsStore'
 import { emitTelemetryAction } from '../lib/telemetry'
 import { isInstallationInWorkspace } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { isNewWindowDashboardPage } from '@comfyorg/desktop-host-contract/src/shared/dashboardPages'
@@ -220,21 +221,33 @@ function failureText(build: Installation): string | null {
   return failure.label
 }
 
+const managedBuildsStore = useManagedBuildsStore()
+
+function cloudLast(builds: Installation[]): Installation[] {
+  if (!managedBuildsStore.enabled) return builds
+  return [
+    ...builds.filter((build) => !isCloudBuild(build)),
+    ...builds.filter((build) => isCloudBuild(build))
+  ]
+}
+
 const buildRows = computed(() =>
-  visibleInstalls.value
-    .filter((build) => isInstallationInWorkspace(build, dashboardScope.selectedWorkspaceId))
-    .map((build) => {
-      const progress = buildProgressOf(progressStore, build.id)
-      const starting = isStarting(build, progress)
-      const install = starting ? null : progress
-      return {
-        build,
-        install,
-        starting,
-        failure: progress ? null : failureText(build),
-        live: !progress && isLive(build)
-      }
-    })
+  cloudLast(
+    visibleInstalls.value.filter((build) =>
+      isInstallationInWorkspace(build, dashboardScope.selectedWorkspaceId)
+    )
+  ).map((build) => {
+    const progress = buildProgressOf(progressStore, build.id)
+    const starting = isStarting(build, progress)
+    const install = starting ? null : progress
+    return {
+      build,
+      install,
+      starting,
+      failure: progress ? null : failureText(build),
+      live: !progress && isLive(build)
+    }
+  })
 )
 
 const anyBuildStarting = computed(() => buildRows.value.some((row) => row.starting))

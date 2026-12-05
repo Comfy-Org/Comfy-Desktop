@@ -1718,6 +1718,22 @@ describe('AppSidebar Cloud deployments', () => {
     expect(wrapper.find('[data-testid="app-sidebar-builds-loading"]').exists()).toBe(false)
   })
 
+  it('lists Comfy Cloud and its deployments after the local builds', async () => {
+    signInWithDeployments([deployment(1)])
+    const wrapper = await mountSidebar('home', [{ ...CLOUD, lastLaunchedAt: 900 }, NEW, OLD])
+    await flushPromises()
+
+    const order = wrapper
+      .findAll('[data-testid^="app-sidebar-build-"], [data-testid^="app-sidebar-deployment-"]')
+      .map((row) => row.attributes('data-testid'))
+    expect(order).toEqual([
+      'app-sidebar-build-new',
+      'app-sidebar-build-old',
+      `app-sidebar-build-${CLOUD.id}`,
+      'app-sidebar-deployment-d1'
+    ])
+  })
+
   it('spins next to Builds until the workspace deployments arrive', async () => {
     const comfybuilder = signInWithDeployments([])
     let deliver: (deployments: unknown[]) => void = () => {}
