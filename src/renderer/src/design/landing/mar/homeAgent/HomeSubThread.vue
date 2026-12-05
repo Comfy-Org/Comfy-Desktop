@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { CornerLeftUp, PanelRight } from 'lucide-vue-next'
+import { PanelRight } from 'lucide-vue-next'
 import HomeStartLine from './HomeStartLine.vue'
 import { homeStart, whenBuildReady } from './homeAsk'
 import { AgentChat } from '../icons/agentChat'
@@ -73,23 +73,9 @@ function send(): void {
       :title="sub ? sub.task : subagents.title"
       :build="subBuild"
       locked
-      :renamable="!sub"
-      @rename="(t) => (subagents.title = t)"
+      @rename="(t) => (sub ? (sub.task = t) : (subagents.title = t))"
     >
       <template #lead>
-        <template v-if="sub">
-          <Button
-            variant="ghost"
-            size="sm"
-            class="hst-crumb"
-            :aria-label="`Back to ${subagents.title}`"
-            data-testid="sub-crumb"
-            @click="selectSubChat('lead')"
-          >
-            <CornerLeftUp :size="14" /><span class="max-w-48 truncate">{{ subagents.title }}</span>
-          </Button>
-          <span class="text-subtle-foreground" aria-hidden="true">/</span>
-        </template>
         <span v-if="sub" class="hst-dot" :style="{ '--h': String(sub.hue) }" aria-hidden="true" />
       </template>
       <HomeSubStatus v-if="sub" :status="sub.status" :hue="sub.hue" />
@@ -217,10 +203,6 @@ function send(): void {
   font-weight: 600;
   line-height: 15px;
 }
-.hst-crumb {
-  margin-left: -8px;
-  color: var(--color-muted-foreground);
-}
 .hst {
   display: flex;
   height: 100%;
@@ -235,12 +217,12 @@ function send(): void {
 }
 .hst-chat {
   display: flex;
-  width: 52%;
   min-width: 0;
+  flex: 52 1 0;
   flex-direction: column;
 }
 .hst-chat.is-wide {
-  width: 100%;
+  flex: 1 1 0;
 }
 .hst-scroll {
   flex: 1;
@@ -275,12 +257,11 @@ function send(): void {
   background: color-mix(in oklch, var(--color-base-foreground) 8%, transparent);
 }
 .hst-pane {
-  position: absolute;
-  top: 0;
-  right: 16px;
-  bottom: 16px;
-  left: 54%;
+  position: relative;
   display: flex;
+  min-width: 0;
+  flex: 46 1 0;
+  margin: 0 16px 16px 2%;
   flex-direction: column;
   overflow: hidden;
   border-radius: var(--radius-panel, 16px);

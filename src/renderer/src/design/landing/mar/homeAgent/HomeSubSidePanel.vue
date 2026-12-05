@@ -57,6 +57,10 @@ const rows = computed(() =>
 )
 const current = computed(() => selectedSub.value)
 const others = computed(() => rows.value.filter((s) => s.id !== current.value?.id))
+/** This workflow first (in a workflow chat), then the rest if any. */
+const blocks = computed(() =>
+  current.value ? (others.value.length ? ['this', 'rest'] : ['this']) : ['rest']
+)
 
 interface Made {
   sub: SubAgent
@@ -139,7 +143,7 @@ function show(m: Made): void {
       </Button>
     </header>
     <div class="hsp-side-scroll">
-      <template v-for="block in current ? ['this', 'rest'] : ['rest']" :key="block">
+      <template v-for="block in blocks" :key="block">
         <section class="hsp-sec">
           <h2 class="hsp-sec-title">
             {{ block === 'this' ? 'This workflow' : current ? 'Other workflows' : 'Workflows' }}
@@ -205,8 +209,8 @@ function show(m: Made): void {
         </section>
       </template>
 
-      <section class="hsp-sec">
-        <h2 class="hsp-sec-title">Generated</h2>
+      <section v-if="rest.length || !pinned.length" class="hsp-sec">
+        <h2 class="hsp-sec-title">{{ pinned.length ? 'Other generated' : 'Generated' }}</h2>
         <p v-if="!rest.length && !pinned.length" class="m-0 px-2 text-sm text-subtle-foreground">
           Pictures and videos from this chat show up here.
         </p>
