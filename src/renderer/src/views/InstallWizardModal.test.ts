@@ -3543,7 +3543,8 @@ describe('InstallWizardModal custom nodes', () => {
         id: 'standalone',
         label: 'Standalone',
         fields: [{ id: 'variant', label: 'Hardware', type: 'select' }]
-      }
+      },
+      { id: 'git', label: 'Git', fields: [] }
     ])
     ;(window.api.getFieldOptions as ReturnType<typeof vi.fn>).mockResolvedValue([
       { value: 'cpu', label: 'CPU' }
@@ -3652,6 +3653,38 @@ describe('InstallWizardModal custom nodes', () => {
     expect(
       wrapper.find('[data-testid="install-custom-node-flagged-comfyui-risky-pack"]').exists()
     ).toBe(true)
+    await opening
+  })
+
+  it('installs the saved custom nodes even if the source changes while the install is being prepared', async () => {
+    const { wrapper, opening } = await openStandaloneSummary({ searchCustomNodes })
+    await wrapper.get('[data-testid="install-custom-nodes-toggle"]').trigger('click')
+    await wrapper
+      .get('[data-testid="install-custom-node-comfyui-kjnodes"] [role="checkbox"]')
+      .trigger('click')
+    await wrapper.get('[data-testid="custom-nodes-save"]').trigger('click')
+    await flushPromises()
+    let finishBuild: (data: Record<string, unknown>) => void = () => {}
+    vi.mocked(window.api.buildInstallation).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishBuild = resolve as (data: Record<string, unknown>) => void
+        })
+    )
+
+    await wrapper.get('.config-continue').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="config-change-setup"]').trigger('click')
+    await flushPromises()
+    await pickSource(wrapper, 'install-source-git')
+    expect(sourceChecked(wrapper, 'install-source-git')).toBe('true')
+    finishBuild({ sourceId: 'standalone' })
+    await flushPromises()
+
+    expect(installedWith()).toMatchObject({
+      sourceId: 'standalone',
+      customNodes: [{ kind: 'registry', id: 'comfyui-kjnodes', name: 'KJNodes' }]
+    })
     await opening
   })
 

@@ -1172,7 +1172,9 @@ async function handleSave(): Promise<void> {
     return
   }
   const source = currentSource.value
-  if (!source || !(await confirmNvidiaDriver(source))) return
+  if (!source) return
+  const customNodes = customNodeInstallFields()
+  if (!(await confirmNvidiaDriver(source))) return
   commitTextFields(source)
 
   const instData = await window.api.buildInstallation(source.id, rawSelections())
@@ -1229,7 +1231,7 @@ async function handleSave(): Promise<void> {
     name,
     installPath: instPath.value,
     ...instData,
-    ...customNodeInstallFields(),
+    ...customNodes,
     status: 'installing',
     ...(workspaceId.value ? { workspaceId: workspaceId.value } : {})
   })
