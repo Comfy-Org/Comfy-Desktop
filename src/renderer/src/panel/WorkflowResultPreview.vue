@@ -66,16 +66,26 @@ watch(
   { immediate: true }
 )
 
+function isCurrent(event: Event): boolean {
+  return (event.target as Element).getAttribute('src') === media?.url
+}
+
 function arrive(event: Event): void {
+  if (!isCurrent(event)) return
   measure(event)
   loaded.value = true
 }
 
 function measure(event: Event): void {
+  if (!isCurrent(event)) return
   const element = event.target as HTMLImageElement | HTMLVideoElement
   const width = 'naturalWidth' in element ? element.naturalWidth : element.videoWidth
   const height = 'naturalHeight' in element ? element.naturalHeight : element.videoHeight
   if (width > 0 && height > 0) natural.value = { width, height }
+}
+
+function fail(event: Event): void {
+  if (isCurrent(event)) broken.value = true
 }
 </script>
 
@@ -111,7 +121,7 @@ function measure(event: Event): void {
           playsinline
           @loadedmetadata="measure"
           @loadeddata="arrive"
-          @error="broken = true"
+          @error="fail"
         />
         <img
           v-else
@@ -121,7 +131,7 @@ function measure(event: Event): void {
           :class="loaded || showsCard ? 'opacity-100' : 'opacity-0'"
           data-testid="workflow-result-media"
           @load="arrive"
-          @error="broken = true"
+          @error="fail"
         />
       </div>
       <div

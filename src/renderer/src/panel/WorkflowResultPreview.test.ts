@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import '../assets/main.css'
+import type { CatalogWorkflowMedia } from '../types/ipc'
 import WorkflowResultPreview from './WorkflowResultPreview.vue'
 
 function picture(fill: string, width: number, height: number): string {
@@ -12,7 +13,7 @@ function picture(fill: string, width: number, height: number): string {
 const CARD = picture('red', 40, 40)
 const EXAMPLE = { url: picture('blue', 192, 108), kind: 'image' as const, width: 192, height: 108 }
 
-function mountPreview(media = EXAMPLE) {
+function mountPreview(media: CatalogWorkflowMedia = EXAMPLE) {
   const host = document.createElement('div')
   host.style.cssText = 'width: 400px; height: 300px; display: flex'
   document.body.append(host)
@@ -61,6 +62,29 @@ describe('the result of a catalog workflow', () => {
       "This example couldn't load."
     )
     expect(preview.emitted('scale')?.at(-1)).toEqual([null])
+    preview.unmount()
+  })
+
+  it('keeps showing a newly picked example when the one picked before it fails to load late', async () => {
+    const preview = mountPreview({
+      url: 'data:video/mp4;base64,AAAA',
+      kind: 'video',
+      width: 64,
+      height: 64
+    })
+    const earlier = preview.get('video').element
+
+    await preview.setProps({ media: EXAMPLE })
+    expect(earlier.isConnected).toBe(false)
+    earlier.dispatchEvent(new Event('error'))
+    await flushPromises()
+
+    expect(preview.find('[data-testid="workflow-result-unavailable"]').exists()).toBe(false)
+    await vi.waitFor(() =>
+      expect(preview.get('[data-testid="workflow-result-media"]').classes()).toContain(
+        'opacity-100'
+      )
+    )
     preview.unmount()
   })
 
