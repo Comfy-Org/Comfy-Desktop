@@ -990,6 +990,69 @@ describe('opening a catalog workflow', () => {
     expect(dialog.emitted('close')).toBeUndefined()
   })
 
+  it('remembers the place even when the dialog closes as soon as the launch opens', async () => {
+    window.localStorage.removeItem('comfy.desktop.workflows.lastRunWhere')
+    launchCatalogWorkflow.mockResolvedValueOnce({ opened: true })
+    const dialog = mount(CatalogWorkflowDialog, {
+      props: {
+        workflow: WORKFLOW,
+        installations: [LAB, CLOUD],
+        workspaceId: 'selected-workspace',
+        onClose: () => dialog.unmount()
+      },
+      attachTo: document.body,
+      global: { stubs: { DesktopDialogSurface: { template: '<section><slot /></section>' } } }
+    })
+    await flushPromises()
+
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+
+    expect(window.localStorage.getItem('comfy.desktop.workflows.lastRunWhere')).toBe('local')
+  })
+
+  it('remembers the place when the launch opens after the dialog was closed', async () => {
+    window.localStorage.removeItem('comfy.desktop.workflows.lastRunWhere')
+    let answerLaunch: (result: { opened: boolean }) => void = () => {}
+    launchCatalogWorkflow.mockReturnValueOnce(new Promise((resolve) => (answerLaunch = resolve)))
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    dialog.unmount()
+    answerLaunch({ opened: true })
+    await flushPromises()
+
+    expect(window.localStorage.getItem('comfy.desktop.workflows.lastRunWhere')).toBe('local')
+  })
+
+  it('closes after a launch opens even when the place cannot be saved', async () => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('Storage is full')
+    })
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+    setItem.mockRestore()
+
+    expect(dialog.emitted('close')).toHaveLength(1)
+    expect(dialog.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('does not remember the place when the launch fails', async () => {
+    window.localStorage.removeItem('comfy.desktop.workflows.lastRunWhere')
+    launchCatalogWorkflow.mockResolvedValueOnce({
+      opened: false,
+      error: 'Could not start Video Lab.'
+    })
+    const dialog = await mountDialog([LAB, CLOUD])
+
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+
+    expect(window.localStorage.getItem('comfy.desktop.workflows.lastRunWhere') ?? '').toBe('')
+  })
+
   it('can be closed while the launch is still opening the build', async () => {
     launchCatalogWorkflow.mockReturnValue(new Promise(() => {}))
     const dialog = await mountDialog([LAB, CLOUD])
@@ -1002,6 +1065,64 @@ describe('opening a catalog workflow', () => {
     expect(close.element.disabled).toBe(false)
     await close.trigger('click')
     expect(dialog.emitted('close')).toEqual([[]])
+  })
+
+  it('offers Comfy Cloud next time after a run there, though a build has every model', async () => {
+    const first = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
+    expect(first.get('[data-testid="catalog-workflow-target"]').text()).toContain('Video Lab')
+    await pickTarget(first, 'cloud')
+    await first.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+    first.unmount()
+
+    const next = await mountDialog([SANDBOX, LAB, OLD, CLOUD])
+
+    expect(next.get('[data-testid="catalog-workflow-target"]').text()).toContain('Comfy Cloud')
+    expect(next.get('[data-testid="catalog-workflow-action"]').text()).toContain(
+      'Open in Comfy Cloud'
+    )
+    next.unmount()
+  })
+
+  it('offers this computer next time after a run there, though the build lacks models', async () => {
+    catalogWorkflowNeeds.mockResolvedValue({
+      ...NEEDS,
+      missingByBuild: {
+        lab: ['vae/ltx_vae.safetensors'],
+        sandbox: ['diffusion_models/ltx_fp8.safetensors', 'vae/ltx_vae.safetensors'],
+        old: []
+      }
+    })
+    const first = await mountDialog([LAB, CLOUD])
+    expect(first.get('[data-testid="catalog-workflow-action"]').text()).toContain(
+      'Open in Comfy Cloud'
+    )
+    await pickTarget(first, 'local:lab')
+    await first.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+    first.unmount()
+
+    const next = await mountDialog([LAB, CLOUD])
+
+    expect(next.get('[data-testid="catalog-workflow-target"]').text()).toContain('Video Lab')
+    expect(next.get('[data-testid="catalog-workflow-action"]').text()).toContain(
+      'Download and open'
+    )
+    next.unmount()
+  })
+
+  it('offers a build after a run on Comfy Cloud once the person is signed out', async () => {
+    const first = await mountDialog([LAB, CLOUD])
+    await pickTarget(first, 'cloud')
+    await first.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+    first.unmount()
+    useAuthStore().status = { signedIn: false }
+
+    const next = await mountDialog([LAB, CLOUD])
+
+    expect(next.get('[data-testid="catalog-workflow-target"]').text()).toContain('Video Lab')
+    next.unmount()
   })
 })
 

@@ -70,7 +70,7 @@ export function useMigrateAction(opts?: { surface?: 'modal' | 'takeover' }) {
       return { enablePipSync: false }
     }
 
-    if (!(await actionGuard.checkBeforeAction(installation.id, t('migrate.migrateToStandalone')))) {
+    if (!(await actionGuard.checkBeforeAction(installation, t('migrate.migrateToStandalone')))) {
       return null
     }
 

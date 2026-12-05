@@ -16,13 +16,11 @@ import ExploreWorkflowFilters from './ExploreWorkflowFilters.vue'
 import {
   activeFilterCount,
   browseOptions,
-  CARD_SIZES,
   filterWorkflows,
   inBrowse,
   noWorkflowFilters,
   WORKFLOW_SORTS,
   workflowFacets,
-  type CardSize,
   type WorkflowFilters,
   type WorkflowSort
 } from './exploreWorkflows'
@@ -65,11 +63,13 @@ const query = computed({
 const workflowsVisited = ref(false)
 const listedWorkflows = ref<CatalogWorkflow[]>([])
 const filters = ref<WorkflowFilters>(noWorkflowFilters())
-const storedSize = useLocalStorage<string>('comfy.desktop.explore.workflowSize', 'medium')
 const storedSort = useLocalStorage<string>('comfy.desktop.explore.workflowOrder', 'recommended')
 const storedBrowse = useLocalStorage<string[]>('comfy.desktop.explore.workflowBrowsePicks', [])
 const browseList = computed(() =>
-  browseOptions(listedWorkflows.value, filterWorkflows(listedWorkflows.value, filters.value, ''))
+  browseOptions(
+    listedWorkflows.value,
+    filterWorkflows(listedWorkflows.value, filters.value, '')
+  ).filter((option) => option.kind !== 'useCase')
 )
 const workflowBrowse = computed<string[]>({
   get: () => {
@@ -96,13 +96,6 @@ function clearWorkflowFilters(): void {
   filters.value = noWorkflowFilters()
   workflowBrowse.value = []
 }
-const cardSize = computed<CardSize>({
-  get: () =>
-    CARD_SIZES.includes(storedSize.value as CardSize) ? (storedSize.value as CardSize) : 'medium',
-  set: (value) => {
-    storedSize.value = value
-  }
-})
 const workflowSort = computed<WorkflowSort>({
   get: () =>
     WORKFLOW_SORTS.includes(storedSort.value as WorkflowSort)
@@ -213,7 +206,7 @@ function requestSpan(cardCount: number, tier: RhythmTier): { span: number; besid
   }
   const free = column === 0 ? 0 : tier.columns - column
   return free >= tier.smallestCard
-    ? { span: tier.smallestCard, beside: true }
+    ? { span: free, beside: true }
     : { span: tier.columns, beside: false }
 }
 
@@ -230,14 +223,14 @@ const requestLayout = computed(() => {
     },
     class: [
       narrow.beside
-        ? 'aspect-square flex-col items-center justify-center gap-4 text-center'
+        ? 'h-full flex-col items-center justify-center gap-4 text-center'
         : 'flex-row items-center gap-3 text-left',
       medium.beside
-        ? '@3xl:aspect-square @3xl:flex-col @3xl:items-center @3xl:justify-center @3xl:gap-5 @3xl:text-center'
-        : '@3xl:aspect-auto @3xl:flex-row @3xl:items-center @3xl:justify-start @3xl:gap-3 @3xl:text-left',
+        ? '@3xl:h-full @3xl:flex-col @3xl:items-center @3xl:justify-center @3xl:gap-5 @3xl:text-center'
+        : '@3xl:h-auto @3xl:flex-row @3xl:items-center @3xl:justify-start @3xl:gap-3 @3xl:text-left',
       wide.beside
-        ? '@5xl:aspect-square @5xl:flex-col @5xl:items-center @5xl:justify-center @5xl:gap-5 @5xl:text-center'
-        : '@5xl:aspect-auto @5xl:flex-row @5xl:items-center @5xl:justify-start @5xl:gap-3 @5xl:text-left'
+        ? '@5xl:h-full @5xl:flex-col @5xl:items-center @5xl:justify-center @5xl:gap-5 @5xl:text-center'
+        : '@5xl:h-auto @5xl:flex-row @5xl:items-center @5xl:justify-start @5xl:gap-3 @5xl:text-left'
     ],
     thumbClass: [
       narrow.beside ? 'size-10 not-first:-ml-2.5' : 'size-8 not-first:-ml-2',
@@ -414,11 +407,7 @@ onBeforeUnmount(() => {
               </template>
             </BaseInput>
           </div>
-          <ExploreLayoutOptions
-            v-if="tab === 'workflows'"
-            v-model:size="cardSize"
-            v-model:sort="workflowSort"
-          />
+          <ExploreLayoutOptions v-if="tab === 'workflows'" v-model:sort="workflowSort" />
         </div>
       </div>
 
@@ -433,7 +422,6 @@ onBeforeUnmount(() => {
           :filters="filters"
           :browse="workflowBrowse"
           :sort="workflowSort"
-          :size="cardSize"
           :scroll-element="scroller"
           @loaded="listedWorkflows = $event"
           @clear-filters="clearWorkflowFilters"

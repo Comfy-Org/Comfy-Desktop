@@ -217,10 +217,12 @@ describe('Browsing workflows', () => {
     expect(browseValueOf(workflow({ id: 'x', collection: { title, useCase: false } }))).toBe(value)
   })
 
-  it('keeps a use-case collection under its own title, even one named like a media category', () => {
-    const named = workflow({ id: 'x', collection: { title: 'Video', useCase: true } })
+  it('shelves a media category the catalog marks as getting started under its media shelf', () => {
+    const tools = workflow({ id: 'x', collection: { title: 'Video Tools', useCase: true } })
+    const product = workflow({ id: 'z', collection: { title: 'Product & Ads', useCase: true } })
 
-    expect(browseValueOf(named)).toBe('collection:Video')
+    expect(browseValueOf(tools)).toBe('videoTools')
+    expect(browseValueOf(product)).toBe('collection:Product & Ads')
     expect(browseValueOf(workflow({ id: 'y' }))).toBeNull()
   })
 
