@@ -384,7 +384,9 @@ function reportRendererError(payload: {
         type: context['type'],
         error_type: context['error_type'],
         code: context['code'],
-        outcome: context['outcome']
+        outcome: context['outcome'],
+        credential_rail: context['credential_rail'],
+        failure_code: context['failure_code']
       })
     } catch {}
   }
