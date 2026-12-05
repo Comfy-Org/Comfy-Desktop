@@ -1081,7 +1081,9 @@ async function handOffInstall(result: InstallBuildResult, failureTitle: string):
 
 async function handleWorkspaceBuildSave(): Promise<void> {
   const build = selectedBuild.value
-  if (!build || (await freeBuildName()) === null) return
+  const submittedName = instName.value.trim()
+  const nameUnchanged = () => instName.value.trim() === submittedName
+  if (!build || (await freeBuildName()) === null || !nameUnchanged()) return
   if (!(await validateSelectedInstallRoot())) return
 
   if (instPath.value && estimatedInstallSize.value > 0) {
@@ -1099,6 +1101,7 @@ async function handleWorkspaceBuildSave(): Promise<void> {
       }
     } catch {}
   }
+  if (!nameUnchanged()) return
 
   const result = await window.api.comfybuilder
     .installBuild({
@@ -1109,7 +1112,7 @@ async function handleWorkspaceBuildSave(): Promise<void> {
             releaseVersion: selectedBuildTarget.value.releaseVersion
           }
         : {}),
-      ...(instName.value.trim() ? { name: instName.value.trim() } : {}),
+      ...(submittedName ? { name: submittedName } : {}),
       ...(instPath.value.trim() ? { installRoot: instPath.value.trim() } : {})
     })
     .catch((error: unknown) => ({
@@ -1381,8 +1384,11 @@ function setupFingerprint(): string {
 async function checkedSetupPlan(): Promise<SetupPlan | null> {
   if (!canProceed.value) return null
   const checked = setupFingerprint()
-  const unchanged = () => canProceed.value && setupFingerprint() === checked
+  const submittedName = instName.value.trim()
+  const unchanged = () =>
+    canProceed.value && setupFingerprint() === checked && instName.value.trim() === submittedName
   if (!(await validateSelectedInstallRoot()) || !unchanged()) return null
+  if ((await freeBuildName()) === null || !unchanged()) return null
   if (managedBuildMode.value) {
     return selectedBuild.value ? workspaceBuildPlan(selectedBuild.value) : null
   }

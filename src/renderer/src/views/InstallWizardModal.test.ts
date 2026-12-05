@@ -993,6 +993,81 @@ describe('InstallWizardModal build name already taken', () => {
     await flushPromises()
     expect(wrapper.get('#inst-name-standalone-error').text()).toBe(TAKEN_MESSAGE)
   })
+  it('does not save a first-use setup under a taken name when Save changes is clicked before the check answers', async () => {
+    ;(window.api.getSources as ReturnType<typeof vi.fn>).mockResolvedValue([
+      {
+        id: 'standalone',
+        label: 'Standalone',
+        fields: [{ id: 'variant', label: 'Hardware', type: 'select', renderAs: 'cards' }]
+      }
+    ])
+    ;(window.api.getFieldOptions as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { value: 'cpu', label: 'CPU', recommended: true }
+    ])
+    window.api.getUniqueName = vi.fn(async (base: string) =>
+      base === 'ComfyUI' ? 'ComfyUI (1)' : base
+    )
+    const wrapper = mountModal({ hideBackToDashboard: true })
+    await wrapper.vm.open({ cameFromSetup: true, entrypoint: 'first_use' })
+    await flushPromises()
+    const editTimeAnswer = Promise.withResolvers<string>()
+    const getUniqueName = window.api.getUniqueName as ReturnType<typeof vi.fn>
+    getUniqueName.mockReturnValueOnce(editTimeAnswer.promise)
+
+    await wrapper.get('#inst-name-standalone').setValue('ComfyUI')
+    await flushPromises()
+    expect(wrapper.find('#inst-name-standalone-error').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="config-save-changes"]').trigger('click')
+    await flushPromises()
+
+    expect(getUniqueName).toHaveBeenLastCalledWith('ComfyUI')
+    expect(savedSetups(wrapper)).toEqual([])
+    expect(wrapper.get('#inst-name-standalone-error').text()).toBe(TAKEN_MESSAGE)
+
+    editTimeAnswer.resolve('ComfyUI')
+    await flushPromises()
+    expect(wrapper.get('#inst-name-standalone-error').text()).toBe(TAKEN_MESSAGE)
+    wrapper.unmount()
+  })
+
+  it('does not save a first-use setup when Name changes to a taken one while the name check is pending', async () => {
+    ;(window.api.getSources as ReturnType<typeof vi.fn>).mockResolvedValue([
+      {
+        id: 'standalone',
+        label: 'Standalone',
+        fields: [{ id: 'variant', label: 'Hardware', type: 'select', renderAs: 'cards' }]
+      }
+    ])
+    ;(window.api.getFieldOptions as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { value: 'cpu', label: 'CPU', recommended: true }
+    ])
+    window.api.getUniqueName = vi.fn(async (base: string) =>
+      base === 'ComfyUI' ? 'ComfyUI (1)' : base
+    )
+    const wrapper = mountModal({ hideBackToDashboard: true })
+    await wrapper.vm.open({ cameFromSetup: true, entrypoint: 'first_use' })
+    await flushPromises()
+    await wrapper.get('#inst-name-standalone').setValue('Fresh')
+    await flushPromises()
+
+    const submitAnswer = Promise.withResolvers<string>()
+    const editTimeAnswer = Promise.withResolvers<string>()
+    ;(window.api.getUniqueName as ReturnType<typeof vi.fn>)
+      .mockReturnValueOnce(submitAnswer.promise)
+      .mockReturnValueOnce(editTimeAnswer.promise)
+    await wrapper.get('[data-testid="config-save-changes"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('#inst-name-standalone').setValue('ComfyUI')
+    submitAnswer.resolve('Fresh')
+    await flushPromises()
+
+    expect(savedSetups(wrapper)).toEqual([])
+    editTimeAnswer.resolve('ComfyUI (1)')
+    await flushPromises()
+    expect(wrapper.get('#inst-name-standalone-error').text()).toBe(TAKEN_MESSAGE)
+    wrapper.unmount()
+  })
 })
 
 describe('InstallWizardModal install-location field', () => {
@@ -1530,6 +1605,33 @@ describe('InstallWizardModal workspace Builds', () => {
     await flushPromises()
 
     expect(window.api.getUniqueName).toHaveBeenLastCalledWith('ComfyUI')
+    expect(window.api.comfybuilder.installBuild).not.toHaveBeenCalled()
+    expect(wrapper.get('#inst-name-standalone-error').text()).toBe(
+      'A build named "ComfyUI" already exists. Please choose a different name.'
+    )
+  })
+
+  it('does not install the team build when Name changes to a taken one while the name check is pending', async () => {
+    signInToWorkspace([{ id: 'ready', name: 'Ready Build', state: 'installable' }])
+    const wrapper = await openWorkspaceModal()
+    await wrapper.get('[data-testid="config-save-changes"]').trigger('click')
+    await flushPromises()
+    window.api.getUniqueName = vi.fn(async (base: string) =>
+      base === 'ComfyUI' ? 'ComfyUI (1)' : base
+    )
+    await wrapper.get('#inst-name-standalone').setValue('Fresh')
+    await flushPromises()
+
+    const submitAnswer = Promise.withResolvers<string>()
+    ;(window.api.getUniqueName as ReturnType<typeof vi.fn>).mockReturnValueOnce(
+      submitAnswer.promise
+    )
+    await wrapper.get('.config-continue').trigger('click')
+    await flushPromises()
+    await wrapper.get('#inst-name-standalone').setValue('ComfyUI')
+    submitAnswer.resolve('Fresh')
+    await flushPromises()
+
     expect(window.api.comfybuilder.installBuild).not.toHaveBeenCalled()
     expect(wrapper.get('#inst-name-standalone-error').text()).toBe(
       'A build named "ComfyUI" already exists. Please choose a different name.'
