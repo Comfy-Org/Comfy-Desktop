@@ -80,10 +80,10 @@ const {
 }>()
 
 const emit = defineEmits<{
-  'open-workflow': [workflow: CatalogWorkflow]
+  'open-workflow': [workflow: CatalogWorkflow, position: number]
   'clear-search': []
   'clear-filters': []
-  loaded: [workflows: CatalogWorkflow[]]
+  loaded: [workflows: CatalogWorkflow[], complete: boolean]
 }>()
 
 const { t, locale } = useI18n()
@@ -216,26 +216,31 @@ function showArrivingPages(list: CatalogWorkflow[]): void {
   showingArrivingPages = true
   workflows.value = list
   state.value = 'ready'
-  emit('loaded', list)
+  emit('loaded', list, false)
 }
 
-function showWorkflows(list: CatalogWorkflow[], shownIn: string): void {
+function showWorkflows(list: CatalogWorkflow[], shownIn: string, fresh: boolean): void {
   if (shownIn !== locale.value) return
   showingArrivingPages = false
   partialListFailed.value = false
   rememberShownCatalogWorkflows(shownIn, list)
-  if (state.value === 'ready' && sameCatalogWorkflows(workflows.value, list)) return
+  if (state.value === 'ready' && sameCatalogWorkflows(workflows.value, list)) {
+    if (fresh) emit('loaded', list, true)
+    return
+  }
   workflows.value = list
   state.value = 'ready'
   if (page.value > lastPage.value) page.value = lastPage.value
-  emit('loaded', list)
+  emit('loaded', list, fresh)
 }
 
 async function showSavedWorkflows(): Promise<void> {
   const shownIn = locale.value
   try {
     const saved = await window.api.savedCatalogWorkflows()
-    if (saved && (state.value !== 'ready' || showingArrivingPages)) showWorkflows(saved, shownIn)
+    if (saved && (state.value !== 'ready' || showingArrivingPages)) {
+      showWorkflows(saved, shownIn, !loading)
+    }
   } catch {}
 }
 
@@ -250,11 +255,12 @@ async function loadWorkflows(): Promise<void> {
     void showSavedWorkflows()
   }
   try {
-    showWorkflows(await window.api.listCatalogWorkflows(), shownIn)
+    showWorkflows(await window.api.listCatalogWorkflows(), shownIn, true)
   } catch {
     if (shownIn !== locale.value) return
     if (state.value !== 'ready') state.value = 'failed'
     else if (showingArrivingPages) partialListFailed.value = true
+    else emit('loaded', workflows.value, true)
   } finally {
     if (shownIn === locale.value) loading = false
   }
@@ -263,7 +269,7 @@ async function loadWorkflows(): Promise<void> {
 watch(locale, () => void loadWorkflows())
 
 onMounted(() => {
-  if (shownBefore) emit('loaded', shownBefore)
+  if (shownBefore) emit('loaded', shownBefore, false)
   stopArrivingPages = window.api.onCatalogWorkflowsArriving(showArrivingPages)
   void loadWorkflows()
 })
@@ -397,7 +403,7 @@ onBeforeUnmount(() => stopArrivingPages?.())
             class="group relative block aspect-[505/316] w-full cursor-pointer overflow-hidden rounded-card border-0 bg-[rgb(235_235_235/0.05)] p-0 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
             :aria-describedby="badgesDescribing(workflow, badges)"
             :data-testid="`workflow-card-${workflow.id}`"
-            @click="emit('open-workflow', workflow)"
+            @click="emit('open-workflow', workflow, (page - 1) * pageSize + card.index)"
             @focus="noteCardFocus(workflow, $event)"
             @blur="keyboardFocusedId = null"
           >

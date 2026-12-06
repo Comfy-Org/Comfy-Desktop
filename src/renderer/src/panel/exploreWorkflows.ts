@@ -6,6 +6,7 @@ export type CardSize = 'small' | 'medium' | 'large'
 export type FilterGroup = 'runsOn' | 'model'
 export type MediaShelf = 'images' | 'imageTools' | 'video' | 'videoTools' | 'audio' | '3d' | 'text'
 export type BrowseKind = 'all' | 'useCase' | 'media' | 'collection'
+export type TemplatePage = 'home' | 'templates'
 
 export const WORKFLOW_SORTS: readonly WorkflowSort[] = [
   'recommended',

@@ -7,6 +7,7 @@ import { h } from 'vue'
 import Menu from '@comfyorg/design-system/menu/Menu'
 import MenuItem from '@comfyorg/design-system/menu/MenuItem'
 import { useDialogs } from '../composables/useDialogs'
+import { TELEMETRY_ACTION_EVENT_NAME, type TelemetryActionEventDetail } from '../lib/telemetry'
 
 import '../assets/main.css'
 import AppsView from './AppsView.vue'
@@ -1127,6 +1128,19 @@ describe('Explore Workflows', () => {
     return value
   }
 
+  function captureSearches(): TelemetryActionEventDetail['context'][] {
+    const searches: TelemetryActionEventDetail['context'][] = []
+    const listen: EventListener = (event) => {
+      const detail = (event as CustomEvent<TelemetryActionEventDetail>).detail
+      if (detail.actionName === 'comfy.desktop.templates.search') searches.push(detail.context)
+    }
+    window.addEventListener(TELEMETRY_ACTION_EVENT_NAME, listen)
+    onTestFinished(() => window.removeEventListener(TELEMETRY_ACTION_EVENT_NAME, listen))
+    return searches
+  }
+
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 1500))
+
   async function clearFromMenu(wrapper: Awaited<ReturnType<typeof mountApps>>): Promise<void> {
     await openFilters(wrapper)
     await pickOnMenu('explore-filters-clear')
@@ -1421,6 +1435,170 @@ describe('Explore Workflows', () => {
 
     expect(await filterValue(wrapper, 'category')).toBe('All')
     expect(cardIds(wrapper)).toEqual(['upscale-workflow', 'kling-video', 'ltx-video'])
+    wrapper.unmount()
+  })
+
+  it('reports a search once it settles, with its query, filters, sort and matches, and nothing for clearing it', async () => {
+    window.localStorage.clear()
+    listCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])
+    const wrapper = await mountWorkflows()
+    const searches = captureSearches()
+
+    await wrapper.get('input').setValue('  Video ')
+    await openFilter(wrapper, 'model')
+    await pickOnMenu('workflow-filter-model-ltx')
+    await pickOnMenu('workflow-filter-model-kling')
+    await closeFilters()
+    await settled()
+    const search = {
+      query: 'video',
+      filter_runs_on: [],
+      filter_model: ['kling', 'ltx'],
+      filter_category: [],
+      sort: 'recommended',
+      active_filters: 2,
+      result_count: 2
+    }
+    expect(searches).toEqual([search])
+
+    await userEvent.click(wrapper.get('[data-testid="explore-sort"]').element)
+    onMenu('explore-sort-newest').click()
+    await flushPromises()
+    await settled()
+    const sorted = { ...search, sort: 'newest' }
+    expect(searches).toEqual([search, sorted])
+
+    await openFilter(wrapper, 'category')
+    await pickOnMenu('workflow-browse-video')
+    await closeFilters()
+    await settled()
+    expect(searches.at(-1), 'a category pick').toEqual({
+      ...sorted,
+      filter_category: ['video'],
+      active_filters: 3,
+      result_count: 1
+    })
+
+    await clearFromMenu(wrapper)
+    await wrapper.get('input').setValue('')
+    await settled()
+    expect(searches, 'clearing the search').toHaveLength(3)
+    wrapper.unmount()
+  })
+
+  it('reports a search made while the catalog loads only once it arrives, with its real matches', async () => {
+    window.localStorage.clear()
+    let answer: (workflows: CatalogWorkflow[]) => void = () => {}
+    listCatalogWorkflows.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    const wrapper = await mountWorkflows()
+    const searches = captureSearches()
+
+    await wrapper.get('input').setValue('video')
+    await settled()
+    expect(searches, 'while the catalog loads').toEqual([])
+
+    catalogPagesArrived([UPSCALE_WORKFLOW])
+    await flushPromises()
+    await settled()
+    expect(searches, 'after a first page with no match').toEqual([])
+
+    answer([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])
+    await flushPromises()
+    await settled()
+    expect(searches).toEqual([
+      {
+        query: 'video',
+        filter_runs_on: [],
+        filter_model: [],
+        filter_category: [],
+        sort: 'recommended',
+        active_filters: 0,
+        result_count: 2
+      }
+    ])
+    wrapper.unmount()
+  })
+
+  it('sends nothing for a saved category while the catalog arrives page by page', async () => {
+    window.localStorage.clear()
+    window.localStorage.setItem('comfy.desktop.explore.workflowBrowsePicks', '["video"]')
+    let answer: (workflows: CatalogWorkflow[]) => void = () => {}
+    listCatalogWorkflows.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    const wrapper = await mountWorkflows()
+    const searches = captureSearches()
+
+    catalogPagesArrived([UPSCALE_WORKFLOW])
+    await flushPromises()
+    await settled()
+    answer([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])
+    await flushPromises()
+    await settled()
+
+    expect(searches).toEqual([])
+    wrapper.unmount()
+  })
+
+  it('reports a search over a saved catalog only once the fresh catalog answers', async () => {
+    window.localStorage.clear()
+    window.localStorage.setItem('comfy.desktop.explore.workflowBrowsePicks', '["video"]')
+    savedCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW])
+    let answer: (workflows: CatalogWorkflow[]) => void = () => {}
+    listCatalogWorkflows.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    const wrapper = await mountWorkflows()
+    const searches = captureSearches()
+
+    await wrapper.get('input').setValue('ltx')
+    await settled()
+    expect(searches, 'while only the saved catalog shows').toEqual([])
+
+    answer([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])
+    await flushPromises()
+    await settled()
+    expect(searches).toEqual([
+      expect.objectContaining({ query: 'ltx', filter_category: ['video'], result_count: 1 })
+    ])
+    wrapper.unmount()
+  })
+
+  it('reports a search over the saved catalog when the fresh catalog fails', async () => {
+    window.localStorage.clear()
+    savedCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW])
+    let fail: (error: Error) => void = () => {}
+    listCatalogWorkflows.mockReturnValue(new Promise((_resolve, reject) => (fail = reject)))
+    const wrapper = await mountWorkflows()
+    const searches = captureSearches()
+
+    await wrapper.get('input').setValue('ltx')
+    await flushPromises()
+    fail(new Error('offline'))
+    await flushPromises()
+    await settled()
+
+    expect(searches).toEqual([expect.objectContaining({ query: 'ltx', result_count: 1 })])
+    wrapper.unmount()
+  })
+
+  it('reports a search with no matches when the catalog loads empty', async () => {
+    window.localStorage.clear()
+    window.localStorage.setItem('comfy.desktop.explore.workflowBrowsePicks', '["video"]')
+    listCatalogWorkflows.mockResolvedValue([])
+    const wrapper = await mountWorkflows()
+    const searches = captureSearches()
+
+    await wrapper.get('input').setValue('video')
+    await settled()
+
+    expect(searches).toEqual([
+      {
+        query: 'video',
+        filter_runs_on: [],
+        filter_model: [],
+        filter_category: [],
+        sort: 'recommended',
+        active_filters: 0,
+        result_count: 0
+      }
+    ])
     wrapper.unmount()
   })
 
@@ -1749,7 +1927,7 @@ describe('Explore Workflows', () => {
     expect(workflow.get('img').attributes('src')).toBe(COVER)
     expect(workflow.text()).toContain(UPSCALE_WORKFLOW.title)
     await workflow.trigger('click')
-    expect(wrapper.emitted('open-workflow')).toEqual([[UPSCALE_WORKFLOW]])
+    expect(wrapper.emitted('open-workflow')).toEqual([[UPSCALE_WORKFLOW, 0]])
     expect(showAppPage).not.toHaveBeenCalled()
 
     await wrapper.get('input').setValue('video')
@@ -1914,6 +2092,13 @@ describe('Explore Workflows', () => {
       await expect.poll(() => cardIds(wrapper)[0]).toBe('workflow-100')
       expect(view.scrollTop).toBe(0)
       expect(pagerText(wrapper)).toContain('101–200 of 250')
+
+      await wrapper.get('[data-testid="workflow-card-workflow-101"]').trigger('click')
+      expect(
+        wrapper
+          .emitted('open-workflow')
+          ?.map(([workflow, position]) => [(workflow as CatalogWorkflow).id, position])
+      ).toEqual([['workflow-101', 101]])
       wrapper.unmount()
     })
 
