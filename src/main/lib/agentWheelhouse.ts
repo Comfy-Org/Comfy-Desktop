@@ -52,6 +52,20 @@ export function stagedWheels(installPath: string): string[] {
   }
 }
 
+export function stagedPins(installPath: string): Set<string> {
+  const pins = new Set<string>()
+  for (const name of stagedWheels(installPath)) {
+    const [dist, version] = name.split('-')
+    if (dist && version) pins.add(`${normalizeProjectName(dist)}==${version}`)
+  }
+  return pins
+}
+
+export function isStagedPin(staged: Set<string>, pin: string): boolean {
+  const at = pin.indexOf('==')
+  return at > 0 && staged.has(`${normalizeProjectName(pin.slice(0, at))}==${pin.slice(at + 2)}`)
+}
+
 export function findLinksArgs(installPath: string): string[] {
   return stagedWheels(installPath).length ? ['--find-links', AGENT_WHEELHOUSE] : []
 }
@@ -166,7 +180,14 @@ export async function stageWheels(
       staged.push(wheel.filename)
       continue
     }
-    const link = await locate(wheel, indexUrls, deps, signal)
+    const lookup = new AbortController()
+    const stopLookup = (): void => lookup.abort()
+    signal.addEventListener('abort', stopLookup, { once: true })
+    const lookupTimer = setTimeout(stopLookup, Math.max(0, deadline - Date.now()))
+    const link = await locate(wheel, indexUrls, deps, lookup.signal).finally(() => {
+      clearTimeout(lookupTimer)
+      signal.removeEventListener('abort', stopLookup)
+    })
     if (!link) {
       failed.push(wheel.filename)
       continue

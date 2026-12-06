@@ -20,8 +20,10 @@ import {
   clearWheelhouse,
   findLinksArgs,
   indexUrlsFromArgs,
+  isStagedPin,
   parseSelectedWheels,
-  stageWheels
+  stageWheels,
+  stagedPins
 } from './agentWheelhouse'
 import type { StageResult } from './agentWheelhouse'
 import {
@@ -650,7 +652,38 @@ async function checkCache(
   const check = await runBoundedInstall(plan, reqPath, tempName, timeoutMs, output, signal, {
     extraArgs: [OFFLINE, '--dry-run', ...extraArgs]
   })
-  return { ...check, ok: check.ok && !WOULD_DOWNLOAD.test(check.output) }
+  if (!check.ok || !WOULD_DOWNLOAD.test(check.output)) return check
+  const staged = stagedPins(plan.installPath)
+  const planned = check.output
+    .split(/\r?\n/)
+    .flatMap((line) => line.match(DRY_RUN_ADDED)?.[1] ?? [])
+  const remote = planned.filter((pin) => !isStagedPin(staged, pin))
+  if (remote.length === planned.length) return { ...check, ok: false }
+  if (remote.length === 0) return check
+  const restName = `${tempName}-unstaged.txt`
+  const restPath = path.join(plan.installPath, restName)
+  await fs.promises.writeFile(restPath, remote.join('\n') + '\n', 'utf-8')
+  try {
+    const rest = await runBoundedInstall(
+      plan,
+      restPath,
+      `${tempName}-unstaged-filtered.txt`,
+      timeoutMs,
+      () => {},
+      signal,
+      {
+        extraArgs: [
+          OFFLINE,
+          '--dry-run',
+          ...(extraArgs.includes('--no-deps') ? [] : ['--no-deps']),
+          ...extraArgs
+        ]
+      }
+    )
+    return { ...check, ok: rest.ok && !WOULD_DOWNLOAD.test(rest.output) }
+  } finally {
+    await fs.promises.unlink(restPath).catch(() => {})
+  }
 }
 
 async function tryOverride(

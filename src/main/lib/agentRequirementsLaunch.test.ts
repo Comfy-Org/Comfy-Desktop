@@ -4448,6 +4448,38 @@ describe('prefetchAgentRequirements', () => {
       ).not.toContain(false)
     })
 
+    it('counts wheels staged on disk as cached even though uv would still unpack them', async () => {
+      fs.mkdirSync(path.join(dir, '.agent-wheels'))
+      fs.writeFileSync(path.join(dir, '.agent-wheels', 'comfy_agent-0.1.0rc3-py3-none-any.whl'), '')
+      fs.writeFileSync(
+        path.join(dir, '.agent-wheels', 'comfy_agent_go-0.1.0rc3-py3-none-any.whl'),
+        ''
+      )
+      cacheCheckAnswer = {
+        code: 0,
+        output:
+          'Would download 2 packages\nWould install 2 packages\n + comfy-agent==0.1.0rc3\n + comfy-agent-go==0.1.0rc3\n'
+      }
+
+      expect(await finish(eager())).toBeNull()
+      expect(calls.filter((call) => !call.extraArgs.includes('--offline'))).toHaveLength(1)
+    })
+
+    it('still fetches when a wheel that is not staged would be downloaded', async () => {
+      fs.mkdirSync(path.join(dir, '.agent-wheels'))
+      fs.writeFileSync(path.join(dir, '.agent-wheels', 'comfy_agent-0.1.0rc3-py3-none-any.whl'), '')
+      cacheCheckAnswer = {
+        code: 0,
+        output:
+          'Would download 2 packages\nWould install 2 packages\n + comfy-agent==0.1.0rc3\n + comfy-agent-go==0.1.0rc3\n'
+      }
+
+      expect(await finish(eager())).toMatchObject({ outcome: 'completed' })
+      const unstaged = calls.find((call) => call.content === 'comfy-agent-go==0.1.0rc3\n')
+      expect(unstaged?.extraArgs).toEqual(expect.arrayContaining(['--offline', '--dry-run']))
+      expect(unstaged?.extraArgs.filter((arg) => arg === '--no-deps')).toHaveLength(1)
+    })
+
     it('fetches when the check of the cached wheels fails', async () => {
       cacheCheckAnswer = { code: 2, output: 'error: Failed to read the cache\n' }
 
