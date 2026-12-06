@@ -208,11 +208,15 @@ export function modelKey({ directory, filename }: { directory: string; filename:
   return `${directory}/${filename}`
 }
 
+function looksUpModel(url: string, index: number): boolean {
+  return index < MAX_SIZE_LOOKUPS || isTrustedHuggingFaceUrl(url)
+}
+
 async function describeModel(
   { filename, directory, url }: TemplateModelDownload,
   index: number
 ): Promise<CatalogWorkflowModel> {
-  if (index >= MAX_SIZE_LOOKUPS) return { filename, directory, sizeBytes: null }
+  if (!looksUpModel(url, index)) return { filename, directory, sizeBytes: null }
   const { sizeBytes, gatedRepoUrl: gated } = await lookUp(url)
   return { filename, directory, sizeBytes, ...(gated === null ? {} : { gatedRepoUrl: gated }) }
 }

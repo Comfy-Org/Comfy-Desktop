@@ -466,10 +466,13 @@ describe('what a catalog workflow needs', () => {
     expect(mocks.fetch).not.toHaveBeenCalled()
   })
 
-  it('keeps every model the graph needs even past the size lookups it makes', async () => {
+  it('keeps every model the graph needs, and past the first 24 asks only Hugging Face', async () => {
     const many = Array.from({ length: 30 }, (_, index) => ({
       name: `model-${index}.safetensors`,
-      url: `https://huggingface.co/Comfy-Org/repo/resolve/main/model-${index}.safetensors`,
+      url:
+        index < 28
+          ? `https://civitai.com/models/model-${index}.safetensors`
+          : `https://huggingface.co/Comfy-Org/repo-${index}/resolve/main/model-${index}.safetensors`,
       directory: 'checkpoints'
     }))
     const big = {
@@ -490,6 +493,41 @@ describe('what a catalog workflow needs', () => {
 
     expect(needs?.models).toHaveLength(30)
     expect(needs?.missingByBuild.sandbox).toHaveLength(30)
-    expect(mocks.request).toHaveBeenCalledTimes(24)
+    expect(mocks.request).toHaveBeenCalledTimes(26)
+    const askedUrls = mocks.request.mock.calls.map(([{ url }]) => url)
+    expect(askedUrls, 'other hosts past the first 24 are not asked').not.toContain(many[24]!.url)
+  })
+
+  it('marks a gated Hugging Face model past the first 24 so Get access is offered for it', async () => {
+    const many = Array.from({ length: 30 }, (_, index) => ({
+      name: `model-${index}.safetensors`,
+      url: `https://huggingface.co/Comfy-Org/repo-${index}/resolve/main/model-${index}.safetensors`,
+      directory: 'checkpoints'
+    }))
+    const big = {
+      nodes: [
+        {
+          id: 1,
+          type: 'Loader',
+          widgets_values: many.map(({ name }) => name),
+          properties: { models: many }
+        }
+      ],
+      links: []
+    }
+    mocks.fetch.mockImplementation(async () => Response.json(big))
+    answers = { [many[27]!.url]: GATED }
+
+    const needs = await catalogWorkflowNeeds('ltx')
+
+    expect(needs?.models[27]).toMatchObject({
+      filename: 'model-27.safetensors',
+      gatedRepoUrl: 'https://huggingface.co/Comfy-Org/repo-27'
+    })
+    expect(needs?.models.filter((model) => model.gatedRepoUrl)).toHaveLength(1)
+    expect(
+      (await gatedModels(many)).map(({ name }) => name),
+      'launch refuses the same model the page offers Get access for'
+    ).toEqual(['model-27.safetensors'])
   })
 })
