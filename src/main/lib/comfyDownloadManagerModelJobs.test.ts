@@ -4,6 +4,7 @@ import os from 'os'
 import path from 'path'
 
 const netState = vi.hoisted(() => ({ online: true }))
+const partitionSessions = vi.hoisted(() => new Map<string, { partition: string }>())
 
 vi.mock('electron', () => ({
   app: {
@@ -22,7 +23,14 @@ vi.mock('electron', () => ({
   shell: {},
   nativeImage: {},
   net: { isOnline: () => netState.online },
-  session: { defaultSession: {}, fromPartition: vi.fn(() => ({})) }
+  session: {
+    defaultSession: {},
+    fromPartition: vi.fn((partition: string) => {
+      const known = partitionSessions.get(partition) ?? { partition }
+      partitionSessions.set(partition, known)
+      return known
+    })
+  }
 }))
 
 interface FakeTransfer {
@@ -33,6 +41,7 @@ interface FakeTransfer {
     directory: string
     filename: string
     session?: unknown
+    sessionName?: string
     sha256?: string
     validateUrl?: (url: string) => boolean
     onProgress?: (p: { receivedBytes: number; totalBytes: number }) => void
@@ -143,6 +152,7 @@ import type * as InstallationsModule from '../installations'
 import type * as RegistryModule from '../host/registry'
 import type * as ModelDownloadPathsModule from './modelDownloadPaths'
 import { getModelsBaseDir } from './modelDownloadPaths'
+import { huggingFaceSession } from './huggingFaceSession'
 import { _registerExtraBroadcastTarget, _unregisterExtraBroadcastTarget } from './ipc/broadcast'
 
 let mod: typeof ComfyDownloadManager
@@ -2897,6 +2907,128 @@ describe('sha-256 expectations and install-local roots', () => {
       fs.rmSync(installRoot, { recursive: true, force: true })
     }
   })
+
+  it('saves the Hugging Face session name with a job started in that session', async () => {
+    const name = uniqueName()
+    const before = transfers.length
+    const placeholdersBefore = ensureStagedPlaceholder.mock.calls.length
+    const h = await mod.startManagedModelJob({
+      url: `https://huggingface.co/owner/repo/resolve/main/${name}`,
+      filename: name,
+      directory: 'checkpoints',
+      session: huggingFaceSession()
+    })
+    await waitForTransfers(before + 1)
+    const placeholder = ensureStagedPlaceholder.mock.calls
+      .slice(placeholdersBefore)
+      .find(([finalPath]) => finalPath === h.savePath)
+    expect(placeholder?.[1]).toMatchObject({ sessionName: 'huggingface' })
+    expect(transfers[before]!.opts.session).toBe(huggingFaceSession())
+    expect(transfers[before]!.opts.sessionName).toBe('huggingface')
+
+    expect(mod.cancelModelDownload(h.id)).toBe(true)
+    await expect(h.completion).resolves.toEqual({ status: 'cancelled' })
+    await flush()
+  })
+
+  it('resumes and retries a restored Hugging Face download in the Hugging Face session', async () => {
+    mod._test_resetModelDownloadsInit()
+    const { installRoot, modelsRoot } = installLocalRoot('cdm-hydrated-hf-')
+    const dest = path.join(modelsRoot, 'diffusion_models', 'gated.safetensors')
+    const url = 'https://huggingface.co/owner/gated/resolve/main/gated.safetensors'
+    scanForStagedDownloads.mockResolvedValueOnce({
+      unsafeFinalPaths: [],
+      downloads: [
+        {
+          meta: {
+            version: 2,
+            url,
+            expectedSize: 1000,
+            directory: 'diffusion_models',
+            filename: 'gated.safetensors',
+            installationId: 'restored-hf-install',
+            sessionName: 'huggingface'
+          },
+          finalPath: dest,
+          stagedBytes: 100
+        }
+      ]
+    })
+    overrides.installationsGet = async (id: string) => ({ id, browserPartition: 'unique' })
+    try {
+      await mod.initializeModelDownloads()
+      const row = activeRows().find((r) => r.filename === 'gated.safetensors')!
+      let before = transfers.length
+      expect(mod.resumeModelDownload(row.id!)).toBe(true)
+      await waitForTransfers(before + 1)
+      expect(transfers[before]!.opts.finalPath).toBe(dest)
+      expect(transfers[before]!.opts.session).toBe(huggingFaceSession())
+      expect(transfers[before]!.opts.sessionName).toBe('huggingface')
+      transfers[before]!.resolve({ outcome: 'error', error: 'network gone' })
+      await flush()
+
+      before = transfers.length
+      expect(mod.retryDownload(row.id!)).toBe(true)
+      await waitForTransfers(before + 1)
+      expect(transfers[before]!.opts.session).toBe(huggingFaceSession())
+      expect(transfers[before]!.opts.sessionName).toBe('huggingface')
+
+      expect(mod.cancelModelDownload(transfers[before]!.opts.jobId as string)).toBe(true)
+      await flush()
+    } finally {
+      overrides.installationsGet = null
+      fs.rmSync(installRoot, { recursive: true, force: true })
+    }
+  })
+
+  it.each([
+    ['without a session name', {}],
+    ['with a session name it does not know', { sessionName: 'persist:shared' }]
+  ])(
+    'resumes a restored download saved %s in its installation session',
+    async (_label, sessionField) => {
+      mod._test_resetModelDownloadsInit()
+      const { installRoot, modelsRoot } = installLocalRoot('cdm-hydrated-install-')
+      const filename = `older-${uniqueName()}`
+      const dest = path.join(modelsRoot, 'checkpoints', filename)
+      scanForStagedDownloads.mockResolvedValueOnce({
+        unsafeFinalPaths: [],
+        downloads: [
+          {
+            meta: {
+              version: 2,
+              url: `https://huggingface.co/owner/open/resolve/main/${filename}`,
+              expectedSize: 1000,
+              directory: 'checkpoints',
+              filename,
+              installationId: 'restored-older-install',
+              ...sessionField
+            },
+            finalPath: dest,
+            stagedBytes: 100
+          }
+        ]
+      })
+      overrides.installationsGet = async (id: string) => ({ id, browserPartition: 'unique' })
+      try {
+        await mod.initializeModelDownloads()
+        const row = activeRows().find((r) => r.filename === filename)!
+        const before = transfers.length
+        expect(mod.resumeModelDownload(row.id!)).toBe(true)
+        await waitForTransfers(before + 1)
+        expect(transfers[before]!.opts.session).toEqual({
+          partition: 'persist:restored-older-install'
+        })
+        expect(transfers[before]!.opts.sessionName).toBeUndefined()
+
+        expect(mod.cancelModelDownload(transfers[before]!.opts.jobId as string)).toBe(true)
+        await flush()
+      } finally {
+        overrides.installationsGet = null
+        fs.rmSync(installRoot, { recursive: true, force: true })
+      }
+    }
+  )
 })
 
 describe('model download speed', () => {

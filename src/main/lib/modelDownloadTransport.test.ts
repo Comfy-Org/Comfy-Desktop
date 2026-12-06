@@ -281,6 +281,18 @@ describe('network failure', () => {
     expect(readStagedMeta(stagingMetaPathFor(finalPath))).not.toBeNull()
   })
 
+  it('keeps the Hugging Face session name in the staged metadata so a restart resumes in it', async () => {
+    const handle = startModelTransfer(baseOpts({ sessionName: 'huggingface' }))
+    expect(readStagedMeta(stagingMetaPathFor(finalPath))?.sessionName).toBe('huggingface')
+    const req = requests[0]!
+    const res = makeResponse(200, { 'content-length': '10', etag: '"v1"' })
+    req.emit('response', res)
+    res.emit('data', Buffer.from('0123456'))
+    res.emit('error', new Error('ECONNRESET'))
+    await handle.done
+    expect(readStagedMeta(stagingMetaPathFor(finalPath))?.sessionName).toBe('huggingface')
+  })
+
   it('fails on a pre-response connection error', async () => {
     const handle = startModelTransfer(baseOpts())
     requests[0]!.emit('error', new Error('ENOTFOUND'))
