@@ -1497,6 +1497,11 @@ describe('Explore Workflows', () => {
     await settled()
     expect(searches, 'while the catalog loads').toEqual([])
 
+    catalogPagesArrived([UPSCALE_WORKFLOW])
+    await flushPromises()
+    await settled()
+    expect(searches, 'after a first page with no match').toEqual([])
+
     answer([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])
     await flushPromises()
     await settled()
@@ -1514,8 +1519,28 @@ describe('Explore Workflows', () => {
     wrapper.unmount()
   })
 
+  it('sends nothing for a saved category while the catalog arrives page by page', async () => {
+    window.localStorage.clear()
+    window.localStorage.setItem('comfy.desktop.explore.workflowBrowsePicks', '["video"]')
+    let answer: (workflows: CatalogWorkflow[]) => void = () => {}
+    listCatalogWorkflows.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    const wrapper = await mountWorkflows()
+    const searches = captureSearches()
+
+    catalogPagesArrived([UPSCALE_WORKFLOW])
+    await flushPromises()
+    await settled()
+    answer([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])
+    await flushPromises()
+    await settled()
+
+    expect(searches).toEqual([])
+    wrapper.unmount()
+  })
+
   it('reports a search with no matches when the catalog loads empty', async () => {
     window.localStorage.clear()
+    window.localStorage.setItem('comfy.desktop.explore.workflowBrowsePicks', '["video"]')
     listCatalogWorkflows.mockResolvedValue([])
     const wrapper = await mountWorkflows()
     const searches = captureSearches()

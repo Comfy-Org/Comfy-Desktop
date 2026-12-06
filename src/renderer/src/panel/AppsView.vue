@@ -67,9 +67,13 @@ const query = computed({
 })
 const workflowsVisited = ref(false)
 const listedWorkflows = ref<CatalogWorkflow[]>([])
+const catalogLoaded = ref(false)
 const filters = ref<WorkflowFilters>(noWorkflowFilters())
 const storedSort = useLocalStorage<string>('comfy.desktop.explore.workflowOrder', 'recommended')
 const storedBrowse = useLocalStorage<string[]>('comfy.desktop.explore.workflowBrowsePicks', [])
+const storedBrowsePicks = computed(() =>
+  Array.isArray(storedBrowse.value) ? storedBrowse.value : []
+)
 const browseList = computed(() =>
   browseOptions(
     listedWorkflows.value,
@@ -78,8 +82,8 @@ const browseList = computed(() =>
 )
 const workflowBrowse = computed<string[]>({
   get: () => {
-    const picks = Array.isArray(storedBrowse.value) ? storedBrowse.value : []
-    if (listedWorkflows.value.length === 0) return picks
+    const picks = storedBrowsePicks.value
+    if (listedWorkflows.value.length === 0 && !catalogLoaded.value) return picks
     return picks.filter((pick) => browseList.value.some((option) => option.value === pick))
   },
   set: (value) => {
@@ -114,27 +118,35 @@ const workflowSort = computed<WorkflowSort>({
 const workflowSortOptions = computed(() =>
   WORKFLOW_SORTS.map((value) => ({ value, label: t(`workflows.sort.${value}`) }))
 )
+const searchedCategories = computed(() =>
+  catalogLoaded.value ? workflowBrowse.value : storedBrowsePicks.value
+)
 const templateSearch = computed(() => ({
-  query: queries.workflows.trim().toLocaleLowerCase().slice(0, MAX_QUERY_LENGTH),
+  query: queries.workflows.trim().toLocaleLowerCase(),
   ...Object.fromEntries(
     FILTER_GROUPS.map((group) => [
       `filter_${group.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)}`,
       [...filters.value[group]].sort()
     ])
   ),
-  filter_category: [...workflowBrowse.value].sort(),
+  filter_category: [...searchedCategories.value].sort(),
   sort: workflowSort.value,
-  active_filters: activeFilterCount(filters.value) + workflowBrowse.value.length
+  active_filters: activeFilterCount(filters.value) + searchedCategories.value.length
 }))
 let lastTemplateSearch = templateSearch.value
-const catalogLoaded = ref(false)
 
-function showCatalog(workflows: CatalogWorkflow[]): void {
+function showCatalog(workflows: CatalogWorkflow[], complete: boolean): void {
   listedWorkflows.value = workflows
-  if (catalogLoaded.value) return
+  if (!complete || catalogLoaded.value) return
   catalogLoaded.value = true
-  const { filter_category, active_filters } = templateSearch.value
-  lastTemplateSearch = { ...lastTemplateSearch, filter_category, active_filters }
+  const opened = lastTemplateSearch
+  const offered = new Set(browseList.value.map((option) => option.value))
+  const kept = opened.filter_category.filter((pick) => offered.has(pick))
+  lastTemplateSearch = {
+    ...opened,
+    filter_category: kept,
+    active_filters: opened.active_filters - opened.filter_category.length + kept.length
+  }
 }
 
 watchDebounced(
@@ -148,6 +160,7 @@ watchDebounced(
     if (cleared && search.sort === previous.sort) return
     emitTelemetryAction(TEMPLATE_SEARCH_EVENT, {
       ...search,
+      query: search.query.slice(0, MAX_QUERY_LENGTH),
       result_count: filterWorkflows(
         listedWorkflows.value,
         filters.value,

@@ -83,7 +83,7 @@ const emit = defineEmits<{
   'open-workflow': [workflow: CatalogWorkflow, position: number]
   'clear-search': []
   'clear-filters': []
-  loaded: [workflows: CatalogWorkflow[]]
+  loaded: [workflows: CatalogWorkflow[], complete: boolean]
 }>()
 
 const { t, locale } = useI18n()
@@ -216,19 +216,23 @@ function showArrivingPages(list: CatalogWorkflow[]): void {
   showingArrivingPages = true
   workflows.value = list
   state.value = 'ready'
-  emit('loaded', list)
+  emit('loaded', list, false)
 }
 
 function showWorkflows(list: CatalogWorkflow[], shownIn: string): void {
   if (shownIn !== locale.value) return
+  const finishesArrivingPages = showingArrivingPages
   showingArrivingPages = false
   partialListFailed.value = false
   rememberShownCatalogWorkflows(shownIn, list)
-  if (state.value === 'ready' && sameCatalogWorkflows(workflows.value, list)) return
+  if (state.value === 'ready' && sameCatalogWorkflows(workflows.value, list)) {
+    if (finishesArrivingPages) emit('loaded', list, true)
+    return
+  }
   workflows.value = list
   state.value = 'ready'
   if (page.value > lastPage.value) page.value = lastPage.value
-  emit('loaded', list)
+  emit('loaded', list, true)
 }
 
 async function showSavedWorkflows(): Promise<void> {
@@ -263,7 +267,7 @@ async function loadWorkflows(): Promise<void> {
 watch(locale, () => void loadWorkflows())
 
 onMounted(() => {
-  if (shownBefore) emit('loaded', shownBefore)
+  if (shownBefore) emit('loaded', shownBefore, true)
   stopArrivingPages = window.api.onCatalogWorkflowsArriving(showArrivingPages)
   void loadWorkflows()
 })
