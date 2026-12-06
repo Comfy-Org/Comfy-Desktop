@@ -50,7 +50,7 @@ function pageUrl(error: WebError): string | null {
 }
 
 function errorText(error: Error): string {
-  return error.stack ?? `${error.name}: ${error.message}`
+  return error.stack || `${error.name}: ${error.message}`
 }
 
 export function guardRendererErrors(
