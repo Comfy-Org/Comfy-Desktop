@@ -1164,6 +1164,30 @@ const [AUTHORING_INSTALL, AUTHORING_LIFECYCLE, AUTHORING_CONSENT] = AUTHORING_FI
   string
 ]
 const AUTHORING_KEY = '3f7a9c1e5b2d8f4a6c0e9b7d1a3f5c8e2b4d6f8a0c1e3b5d7f9a2c4e6b8d0f1a'
+const AUTHORING_ROUTEGUARD_INSTALL = `[agent-event] agent_authoring_install agent_version=1.2.3 attempt_key=${AUTHORING_KEY} cloud_check=routeguard cloud_compatibility=failed compatibility_schema=envelope/1 duration_ms=12 event_schema_version=1 local_validation=passed occurred_at=2026-10-09T12:00:00Z outcome=installed pack_session_key=${AUTHORING_KEY}`
+const PRODUCER_AUTHORING_LINES = [
+  `[agent-event] agent_authoring_install agent_version=1.2.3 attempt_key=${AUTHORING_KEY} cloud_compatibility=unknown duration_ms=12 event_schema_version=1 failure_class=validation_failed local_validation=failed occurred_at=2026-10-09T12:00:00Z outcome=failed pack_session_key=${AUTHORING_KEY}`,
+  AUTHORING_ROUTEGUARD_INSTALL,
+  `[agent-event] agent_authoring_install agent_version=1.2.3 attempt_key=${AUTHORING_KEY} cloud_check=routeguard cloud_compatibility=passed compatibility_schema=envelope/1 duration_ms=0 event_schema_version=1 local_validation=passed occurred_at=2026-10-09T12:00:00.123456789Z outcome=replaced pack_session_key=${AUTHORING_KEY}`,
+  `[agent-event] agent_authoring_install agent_version=1.0.0 attempt_key=${AUTHORING_KEY} cloud_compatibility=unknown duration_ms=3 event_schema_version=1 failure_class=node_id_conflict local_validation=unknown occurred_at=2026-10-09T12:00:00.5Z outcome=failed pack_session_key=${AUTHORING_KEY}`,
+  `[agent-event] agent_authoring_lifecycle agent_version=1.2.3 event_schema_version=1 failure_class=execution_error occurred_at=2026-10-09T12:00:00Z outcome=failed pack_session_key=${AUTHORING_KEY} stage=invoked`,
+  `[agent-event] agent_authoring_consent agent_version=1.2.3 event_schema_version=1 occurred_at=2026-10-09T12:00:00Z offer_key=${AUTHORING_KEY} outcome=refused reason=route_changed route=capability_gap stage=mutation`,
+  `[agent-event] agent_authoring_consent agent_version=1.2.3 duration_ms=1500 event_schema_version=1 occurred_at=2026-10-09T12:00:00Z offer_key=${AUTHORING_KEY} outcome=allowed pack_session_key=${AUTHORING_KEY} route=capability_gap stage=terminal turn_outcome=cancelled`
+]
+
+function hostRelayed(producerLine: string): string {
+  return relayed(producerLine.replace(/ agent_version=[^ ]+/, ''))
+}
+
+function producerFields(producerLine: string): Record<string, string | number> {
+  const [, , ...pairs] = producerLine.replace(/ agent_version=[^ ]+/, '').split(' ')
+  return Object.fromEntries(
+    pairs.map((pair) => {
+      const [key = '', value = ''] = pair.split('=')
+      return [key, key === 'duration_ms' ? Number(value) : value]
+    })
+  )
+}
 
 describe('agentTap Local authoring events', () => {
   let captured: Array<{ event: string; ctx: Record<string, unknown> }>
@@ -1235,6 +1259,47 @@ describe('agentTap Local authoring events', () => {
       stage: 'mutation',
       ...context
     })
+  })
+
+  it.each(PRODUCER_AUTHORING_LINES)('forwards the producer line %s', (line) => {
+    ingest(hostRelayed(line))
+    expect(captured.map((c) => c.event)).toEqual([line.split(' ')[1]])
+    expect(captured[0]?.ctx).toEqual({
+      ...producerFields(line),
+      agent_version: '0.0.1',
+      ...context
+    })
+  })
+
+  it.each(['passed', 'failed', 'unknown'])(
+    'forwards an install whose Cloud compatibility verdict is %s',
+    (verdict) => {
+      ingest(
+        hostRelayed(
+          AUTHORING_ROUTEGUARD_INSTALL.replace(
+            'cloud_compatibility=failed',
+            `cloud_compatibility=${verdict}`
+          )
+        )
+      )
+      expect(captured[0]?.ctx).toMatchObject({
+        cloud_compatibility: verdict,
+        cloud_check: 'routeguard',
+        compatibility_schema: 'envelope/1'
+      })
+    }
+  )
+
+  it('forwards an install refused for reusing an installed node id', () => {
+    ingest(
+      relayed(
+        AUTHORING_INSTALL.replace(
+          'failure_class=validation_failed',
+          'failure_class=node_id_conflict'
+        )
+      )
+    )
+    expect(captured[0]?.ctx).toMatchObject({ outcome: 'failed', failure_class: 'node_id_conflict' })
   })
 
   it('forwards the record that closes an offer at turn end', () => {
@@ -1317,8 +1382,20 @@ describe('agentTap Local authoring events', () => {
   it.each([
     [AUTHORING_INSTALL, 'outcome=failed', 'outcome=ok'],
     [AUTHORING_INSTALL, 'local_validation=failed', 'local_validation=maybe'],
-    [AUTHORING_INSTALL, 'cloud_compatibility=unknown', 'cloud_compatibility=passed'],
+    [
+      AUTHORING_INSTALL,
+      'cloud_compatibility=unknown',
+      'cloud_compatibility=diagnostic-that-must-not-be-relayed'
+    ],
     [AUTHORING_INSTALL, 'failure_class=validation_failed', 'failure_class=execution_error'],
+    [AUTHORING_INSTALL, 'failure_class=validation_failed', 'failure_class=node_conflict'],
+    [AUTHORING_ROUTEGUARD_INSTALL, 'cloud_check=routeguard', 'cloud_check=other'],
+    [
+      AUTHORING_ROUTEGUARD_INSTALL,
+      'compatibility_schema=envelope/1',
+      'compatibility_schema=envelope/2'
+    ],
+    [AUTHORING_ROUTEGUARD_INSTALL, 'cloud_compatibility=failed', 'cloud_compatibility=maybe'],
     [AUTHORING_INSTALL, 'duration_ms=12', 'duration_ms=-1'],
     [AUTHORING_INSTALL, 'event_schema_version=1', 'event_schema_version=2'],
     [AUTHORING_INSTALL, 'occurred_at=2026-10-09T12:00:00Z', 'occurred_at=yesterday'],
@@ -1328,7 +1405,7 @@ describe('agentTap Local authoring events', () => {
     [AUTHORING_CONSENT, 'reason=route_changed', 'reason=unknown'],
     [AUTHORING_CONSENT, 'route=capability_gap', 'route=other']
   ])('drops a record with an invalid verdict: %#', (line, from, to) => {
-    ingest(relayed(line.replace(from, to)))
+    ingest(hostRelayed(line.replace(from, to)))
     expect(captured).toEqual([])
   })
 

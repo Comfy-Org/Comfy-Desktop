@@ -327,7 +327,7 @@ export const PRODUCT_EVENTS: ReadonlyMap<string, ProductEvent> = new Map([
 ])
 
 export const AUTHORING_PRODUCER_SCHEMA =
-  'Comfy-Org/cloud@a46d8bd8682171226bb34001ca1f593f49bf634d:services/agent/internal/productevents/stdout.go'
+  'Comfy-Org/cloud@5101c7f874d0581437a1f7147dc526b3992f924c:services/agent/internal/productevents/stdout.go'
 
 const strictOneOf = (values: string): FieldValue => {
   const allowed = new Set(values.split(' '))
@@ -366,10 +366,12 @@ export const AUTHORING_EVENTS: ReadonlyMap<string, ProductEvent> = new Map([
         attempt_key: hex64,
         outcome: strictOneOf('installed replaced failed'),
         local_validation: strictOneOf('passed failed unknown'),
-        cloud_compatibility: strictOneOf('unknown'),
+        cloud_compatibility: strictOneOf('passed failed unknown'),
+        cloud_check: strictOneOf('routeguard'),
+        compatibility_schema: strictOneOf('envelope/1'),
         duration_ms: count,
         failure_class: strictOneOf(
-          'pack_exists install_failed path_denied launch_failed exec validation_failed'
+          'pack_exists install_failed path_denied node_id_conflict launch_failed exec validation_failed'
         )
       },
       'event_schema_version agent_version occurred_at pack_session_key attempt_key outcome local_validation cloud_compatibility duration_ms',
