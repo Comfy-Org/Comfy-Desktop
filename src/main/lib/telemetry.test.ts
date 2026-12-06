@@ -448,6 +448,17 @@ describe('telemetry.bucketError', () => {
     expect(telemetry.bucketError(named)).toBe('cancelled')
   })
 
+  it('buckets denied access as permissions', () => {
+    expect(
+      telemetry.bucketError(
+        "UnauthorizedAccessException: Access to the path 'C:\\ComfyUI' is denied."
+      )
+    ).toBe('permissions')
+    expect(telemetry.bucketError({ code: 'ERR_ACCESS_DENIED', message: 'blocked' })).toBe(
+      'permissions'
+    )
+  })
+
   it('uses messages from serialized error objects', () => {
     expect(telemetry.bucketError({ message: 'ECONNRESET' })).toBe('network')
   })

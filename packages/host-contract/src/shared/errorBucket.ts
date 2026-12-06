@@ -110,7 +110,8 @@ export function bucketError(input: unknown): ErrorBucket {
     return 'disk'
   if (
     message.includes('permission') ||
-    /\b(?:access (?:is )?denied|denied access)\b/.test(message) ||
+    /\baccess\b.*\bdenied\b|\bdenied access\b/.test(message) ||
+    message.includes('err_access_denied') ||
     /\b(?:eacces|eperm|erofs)\b/.test(message)
   )
     return 'permissions'
