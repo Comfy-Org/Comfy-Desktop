@@ -327,7 +327,7 @@ export const PRODUCT_EVENTS: ReadonlyMap<string, ProductEvent> = new Map([
 ])
 
 export const AUTHORING_PRODUCER_SCHEMA =
-  'Comfy-Org/cloud@5101c7f874d0581437a1f7147dc526b3992f924c:services/agent/internal/productevents/stdout.go'
+  'Comfy-Org/cloud@16930008deec1940d76c5e0b14b6fa8f7e2bed1c:services/agent/internal/productevents/stdout.go'
 
 const strictOneOf = (values: string): FieldValue => {
   const allowed = new Set(values.split(' '))
