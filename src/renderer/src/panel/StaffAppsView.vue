@@ -63,10 +63,15 @@ const searchAsIcon = ref(false)
 const toolbarRow = useTemplateRef<HTMLElement>('toolbarRow')
 
 let fitRun = 0
+let refitWhenSearchCloses = false
 async function fitToolbar(): Promise<void> {
   const row = toolbarRow.value
   const run = ++fitRun
-  if (!row || searchOpen.value) return
+  if (!row) return
+  if (searchOpen.value) {
+    refitWhenSearchCloses = true
+    return
+  }
   searchAsIcon.value = false
   await nextTick()
   if (run !== fitRun) return
@@ -167,7 +172,16 @@ function openPicked(app: HiddenAppCard): void {
   else if (app.opens === 'draft') emit('open-draft', app)
   else if (app.opens === 'hub') emit('open-hub-page', app)
 }
-watch([filtered, searchOpen], () => void fitToolbar(), { flush: 'post' })
+watch(filtered, () => void fitToolbar(), { flush: 'post' })
+watch(
+  searchOpen,
+  (open) => {
+    if (open || !refitWhenSearchCloses) return
+    refitWhenSearchCloses = false
+    void fitToolbar()
+  },
+  { flush: 'post' }
+)
 </script>
 
 <template>

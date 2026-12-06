@@ -391,6 +391,43 @@ describe('StaffAppsView', () => {
     }
   )
 
+  it.each(['Enter', 'Escape'])(
+    'gives focus back to the search icon when %s closes the compact search',
+    async (key) => {
+      const panel = document.createElement('div')
+      panel.style.width = '532px'
+      document.body.append(panel)
+      const wrapper = mount(StaffAppsView, {
+        props: { apps: [...EVERY_STAGE, RESHOOT] },
+        attachTo: panel
+      })
+      const toggleSelector = '[data-testid="staff-apps-search-toggle"]'
+      await vi.waitFor(() => expect(document.querySelector(toggleSelector)).not.toBeNull())
+      const toggle = document.querySelector<HTMLElement>(toggleSelector)!
+      toggle.focus()
+      toggle.click()
+      const input = await vi.waitFor(() => {
+        const found = document.querySelector<HTMLInputElement>(
+          '[data-testid="staff-apps-search-compact"] input, input[data-testid="staff-apps-search-compact"]'
+        )
+        expect(found).not.toBeNull()
+        return found!
+      })
+      input.focus()
+      input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+
+      await vi.waitFor(() =>
+        expect(document.querySelector('[data-testid="staff-apps-search-compact"]')).toBeNull()
+      )
+      await vi.waitFor(() => {
+        expect(document.querySelector(toggleSelector), 'the same icon stays').toBe(toggle)
+        expect(document.activeElement).toBe(toggle)
+      })
+      wrapper.unmount()
+      panel.remove()
+    }
+  )
+
   it('says nothing matches the filters, and clears them from there', async () => {
     const wrapper = mountPage(EVERY_STAGE)
 
