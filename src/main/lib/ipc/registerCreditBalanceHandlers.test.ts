@@ -66,6 +66,47 @@ describe('credit balance handlers', () => {
     expect(fetchMock).toHaveBeenCalledOnce()
   })
 
+  it('still reads the balance a minute after a run starts when it was read under 30 seconds before', async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response(JSON.stringify({ amount_micros: 100 })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ amount_micros: 85 })))
+
+    handlers.refreshCreditBalanceAfterRun()
+    await vi.advanceTimersByTimeAsync(handlers.AFTER_RUN_REFRESH_DELAY_MS - 10_000)
+    await mocks.handlers.get('credit-balance:refresh')?.()
+    expect(fetchMock).toHaveBeenCalledOnce()
+
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    await vi.waitFor(() =>
+      expect(mocks.broadcast).toHaveBeenLastCalledWith('credit-balance:changed', {
+        status: 'ready',
+        cents: 85
+      })
+    )
+  })
+
+  it('still reads the balance a minute after a run starts when a focus refresh ran under 30 seconds before', async () => {
+    handlers.refreshCreditBalanceAfterRun()
+    await vi.advanceTimersByTimeAsync(handlers.AFTER_RUN_REFRESH_DELAY_MS - 10_000)
+    handlers.refreshCreditBalance()
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce())
+
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps normal refresh calls within 30 seconds cached', async () => {
+    await mocks.handlers.get('credit-balance:refresh')?.()
+    await vi.advanceTimersByTimeAsync(10_000)
+    handlers.refreshCreditBalance()
+    await mocks.handlers.get('credit-balance:refresh')?.()
+
+    expect(fetchMock).toHaveBeenCalledOnce()
+  })
+
   it('hands a refused token to the session so a revoked workspace token is dropped', async () => {
     fetchMock.mockResolvedValueOnce(new Response('{}', { status: 401 }))
 
