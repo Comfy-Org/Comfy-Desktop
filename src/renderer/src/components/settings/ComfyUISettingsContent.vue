@@ -99,6 +99,7 @@ interface Props {
   pageActionsTarget?: string
   actionsTarget?: HTMLElement | null
   pageTitleTarget?: string | HTMLElement | null
+  offersOperationLogs?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -108,6 +109,7 @@ const props = withDefaults(defineProps<Props>(), {
   autoAction: null,
   autoActionNonce: 0,
   activeOperation: null,
+  offersOperationLogs: false,
   activeInstallationId: null,
   currentView: 'dashboard',
   currentCategory: null,
@@ -131,6 +133,7 @@ const emit = defineEmits<{
   'op-cancel': []
   'op-retry': []
   'op-dismiss': []
+  'op-view-logs': []
   'auto-action-started': [installationId: string, nonce: number]
 }>()
 
@@ -1258,16 +1261,32 @@ defineExpose({
                           </div>
                         </div>
 
-                        <Button
-                          v-if="activeOperation?.cancellable"
-                          variant="outline"
-                          size="sm"
-                          type="button"
-                          class="op-ghost-btn"
-                          @click="emit('op-cancel')"
+                        <div
+                          v-if="activeOperation?.cancellable || offersOperationLogs"
+                          class="flex items-center gap-2"
                         >
-                          {{ t('instancePicker.progressCancel') }}
-                        </Button>
+                          <Button
+                            v-if="offersOperationLogs"
+                            variant="outline"
+                            size="sm"
+                            type="button"
+                            class="op-ghost-btn"
+                            data-testid="op-view-logs"
+                            @click="emit('op-view-logs')"
+                          >
+                            {{ t('installProgress.viewLogs') }}
+                          </Button>
+                          <Button
+                            v-if="activeOperation?.cancellable"
+                            variant="outline"
+                            size="sm"
+                            type="button"
+                            class="op-ghost-btn"
+                            @click="emit('op-cancel')"
+                          >
+                            {{ t('instancePicker.progressCancel') }}
+                          </Button>
+                        </div>
                       </template>
 
                       <template v-else-if="opSuccess">

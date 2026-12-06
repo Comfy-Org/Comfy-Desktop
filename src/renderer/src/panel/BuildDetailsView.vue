@@ -68,11 +68,11 @@ const updateInPlace = computed(() => {
   const op = progressStore.operations.get(installation.id)
   return {
     percent: current.percent ?? -1,
-    status: current.phase,
+    status: current.cancelling ? t('installProgress.cancelling') : current.phase,
     done: false,
     ok: null,
     error: null,
-    cancellable: current.cancellable,
+    cancellable: current.cancellable && !current.cancelling,
     title: op?.title ?? '',
     actionId: op?.actionId ?? 'update-comfyui'
   }
@@ -284,6 +284,7 @@ onUnmounted(() => unsubscribeSettings?.())
           :auto-action="pendingAction"
           :auto-action-nonce="request.nonce"
           :active-operation="updateInPlace"
+          offers-operation-logs
           class="min-h-0 flex-auto"
           @show-progress="emit('show-progress', $event)"
           @navigate-list="emit('back')"
@@ -291,6 +292,7 @@ onUnmounted(() => unsubscribeSettings?.())
           @primary-action="handlePrimaryAction"
           @auto-action-started="acknowledgeStartedAction"
           @op-cancel="confirmStopTask(installation.id, installation.name)"
+          @op-view-logs="viewLogs"
         />
       </template>
     </div>

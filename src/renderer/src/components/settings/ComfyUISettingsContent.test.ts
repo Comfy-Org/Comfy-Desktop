@@ -342,6 +342,27 @@ describe('ComfyUISettingsContent', () => {
   })
 
   describe('overlay routing', () => {
+    it('offers View logs on an operation in flight when the page has logs to show', async () => {
+      const w = await mountContent({
+        offersOperationLogs: true,
+        activeOperation: {
+          actionId: 'update-comfyui',
+          actionData: {},
+          done: false,
+          ok: null,
+          error: null,
+          percent: 40,
+          status: 'Cancelling…',
+          cancellable: false,
+          title: ''
+        }
+      })
+      const viewLogs = w.find('[data-testid="op-view-logs"]')
+      expect(viewLogs.exists()).toBe(true)
+      await viewLogs.trigger('click')
+      expect(w.emitted('op-view-logs')).toHaveLength(1)
+    })
+
     it('does NOT render the overlay for snapshot-restore on the snapshots tab', async () => {
       const w = await mountContent({
         initialTab: 'snapshots',
