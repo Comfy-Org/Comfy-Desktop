@@ -384,7 +384,8 @@ function reportRendererError(payload: {
         type: context['type'],
         error_type: context['error_type'],
         code: context['code'],
-        outcome: context['outcome']
+        outcome: context['outcome'],
+        mismatch_kind: context['mismatch_kind']
       })
     } catch {}
   }
