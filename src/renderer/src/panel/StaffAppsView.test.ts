@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount, type DOMWrapper } from '@vue/test-utils'
+import { mount, type DOMWrapper } from '@vue/test-utils'
 
 import '../assets/main.css'
 import StaffAppsView from './StaffAppsView.vue'
@@ -352,22 +352,44 @@ describe('StaffAppsView', () => {
     wrapper.unmount()
   })
 
-  it('folds the search into an icon when the stage chips leave it no room on the line', async () => {
-    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(900)
-    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(500)
-    const wrapper = mountPage([...EVERY_STAGE, RESHOOT])
+  it.each([
+    { width: 532, search: 'icon', shown: 'an icon' },
+    { width: 900, search: 'field', shown: 'a field' }
+  ])(
+    'keeps the stage chips and search on one line in a $width px panel, with the search as $shown',
+    async ({ width, search }) => {
+      const panel = document.createElement('div')
+      panel.style.width = `${width}px`
+      document.body.append(panel)
+      const wrapper = mount(StaffAppsView, {
+        props: { apps: [...EVERY_STAGE, RESHOOT] },
+        attachTo: panel
+      })
 
-    await wrapper.get('[data-testid="staff-apps-stage-off"]').trigger('click')
-    await flushPromises()
-
-    const toolbar = wrapper.get('[data-testid="staff-apps-toolbar"]')
-    expect(toolbar.find('input').exists()).toBe(false)
-    expect(toolbar.get('[data-testid="staff-apps-search-toggle"]').attributes('aria-label')).toBe(
-      'Search development apps'
-    )
-    wrapper.unmount()
-    vi.restoreAllMocks()
-  })
+      const toolbar = wrapper.get('[data-testid="staff-apps-toolbar"]')
+      await vi.waitFor(() =>
+        expect(toolbar.find('[data-testid="staff-apps-search-toggle"]').exists()).toBe(
+          search === 'icon'
+        )
+      )
+      expect(toolbar.find('input').exists()).toBe(search === 'field')
+      expect(toolbar.element.scrollWidth, 'nothing spills past the panel').toBeLessThanOrEqual(
+        toolbar.element.clientWidth
+      )
+      const top = toolbar
+        .get('[data-testid="staff-apps-stages"]')
+        .element.getBoundingClientRect().top
+      const searchControl = toolbar.get(
+        search === 'icon' ? '[data-testid="staff-apps-search-toggle"]' : 'input'
+      ).element
+      expect(
+        Math.abs(searchControl.getBoundingClientRect().top - top),
+        'the search sits on the chips line'
+      ).toBeLessThan(8)
+      wrapper.unmount()
+      panel.remove()
+    }
+  )
 
   it('says nothing matches the filters, and clears them from there', async () => {
     const wrapper = mountPage(EVERY_STAGE)
