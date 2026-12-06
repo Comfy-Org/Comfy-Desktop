@@ -326,6 +326,7 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     launchCatalogWorkflow: async () => ({ opened: true }),
     downloadCatalogWorkflowFile: async () => ({ downloaded: true }),
     cancelCatalogWorkflowFile: async () => {},
+    openCatalogModelAccess: async () => true,
     listApps: async () => APP_CARDS,
     listHiddenApps: async () => ({ apps: [] }),
     openHiddenAppDraft: async () => null,

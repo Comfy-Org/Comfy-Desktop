@@ -6,6 +6,7 @@ import {
   type ModelJobReleaseIntent
 } from '../../lib/comfyDownloadManager'
 import { isSecurePublicDownloadUrl } from '../../lib/downloadUrlPolicy'
+import { isGatedDownloadError } from '../../lib/huggingFaceGate'
 import {
   areModelsPresent,
   getModelsBaseDir,
@@ -69,6 +70,7 @@ interface StartOpts {
   sendOutput: (text: string) => void
   models?: TemplateModelDownload[]
   skipInputAssets?: boolean
+  session?: Electron.Session
 }
 
 export function startTemplateDownloadTask(
@@ -102,7 +104,8 @@ export function startTemplateDownloadTask(
   const taskOpts: StartOpts = {
     sendOutput: log,
     models: opts.models,
-    skipInputAssets: opts.skipInputAssets
+    skipInputAssets: opts.skipInputAssets,
+    session: opts.session
   }
 
   log(
@@ -205,7 +208,7 @@ async function runTask(
   templateId: string,
   state: TemplateDownloadState,
   signal: AbortSignal,
-  { sendOutput, models: chosenModels, skipInputAssets }: StartOpts,
+  { sendOutput, models: chosenModels, skipInputAssets, session }: StartOpts,
   workflowJson: unknown
 ): Promise<void> {
   if (!skipInputAssets) {
@@ -319,6 +322,7 @@ async function runTask(
               directory: f.directory,
               installationId: installation.id,
               source: 'template',
+              ...(session ? { session } : {}),
               validateUrl: isSecurePublicDownloadUrl,
               isRetry: attemptCount++ > 0,
               onProgress: (receivedBytes, totalBytes) => {
@@ -378,6 +382,7 @@ async function runTask(
           f.cancelled = true
           sendOutput(`[templates] ${f.name} was cancelled in Downloads.\n`)
         } else {
+          f.gated = isGatedDownloadError((err as Error).message)
           sendOutput(describeDownloadFailure(f.name, (err as Error).message))
         }
       }

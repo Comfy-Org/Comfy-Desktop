@@ -4,6 +4,7 @@ import path from 'path'
 import * as settings from '../settings'
 import { r2MirrorUrl } from './r2Mirror'
 import { diskSpaceShortfall } from './modelDownloadSpace'
+import { refusedDownloadMessage } from './huggingFaceGate'
 import {
   DEFAULT_SEGMENT_TUNING,
   planSegments,
@@ -688,7 +689,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
         const isResumed = status === 206 && resumeFrom > 0
         if (!isResumed && status !== 200) {
           clearIdle()
-          const message = `Download failed: HTTP ${status}`
+          const message = refusedDownloadMessage(currentUrl, status)
           if (resumeFrom === 0 && maybeTryMirror()) {
             try {
               request.abort()

@@ -133,6 +133,18 @@ describe('summarizeTemplateState', () => {
     ).toBe(false)
   })
 
+  it('says Hugging Face refused a file as gated when any file failed that way', () => {
+    const gated = file({ failed: true, gated: true })
+    const failed = file({ failed: true })
+    const done = file({ done: true })
+
+    const withGated = summarizeTemplateState(state({ status: 'error', files: [done, gated] }))
+    const withoutGated = summarizeTemplateState(state({ status: 'error', files: [done, failed] }))
+
+    expect(withGated.gated).toBe(true)
+    expect(withoutGated.gated).toBe(false)
+  })
+
   it('skipped-on-disk files contribute their bytes', () => {
     const s = summarizeTemplateState(
       state({
