@@ -291,6 +291,10 @@ export const useProgressStore = defineStore('progress', () => {
       } else if (!result.portConflict) {
         rop.error = result.message || t('progress.unknownError')
         if (reportsOnlyCustomNodeFailures(rop.error, t)) {
+          sessionStore.warningInstances.set(installationId, {
+            installationName: rop.title,
+            message: rop.error
+          })
           emitOpResult(rop, installationId, 'success')
         } else {
           sessionStore.errorInstances.set(installationId, {

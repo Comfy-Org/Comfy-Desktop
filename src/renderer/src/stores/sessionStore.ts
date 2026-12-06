@@ -37,6 +37,11 @@ export interface ErrorInstance {
   startFailed?: boolean
 }
 
+export interface WarningInstance {
+  installationName: string
+  message: string
+}
+
 interface SessionIdentity {
   epoch: number
   startedAt?: number
@@ -49,6 +54,7 @@ export const useSessionStore = defineStore('session', () => {
   )
   const activeSessions = reactive(new Map<string, ActiveSession>())
   const errorInstances = reactive(new Map<string, ErrorInstance>())
+  const warningInstances = reactive(new Map<string, WarningInstance>())
   const stoppingInstances = reactive(new Set<string>())
   const operationInstances = reactive(new Map<string, OperationInstance>())
   const sessionIdentities = reactive(new Map<string, SessionIdentity>())
@@ -117,6 +123,7 @@ export const useSessionStore = defineStore('session', () => {
   function setActiveSession(installationId: string, label: string): void {
     activeSessions.set(installationId, { label: label || '' })
     errorInstances.delete(installationId)
+    warningInstances.delete(installationId)
   }
 
   function clearActiveSession(installationId?: string): void {
@@ -129,6 +136,7 @@ export const useSessionStore = defineStore('session', () => {
 
   function clearErrorInstance(installationId: string): void {
     errorInstances.delete(installationId)
+    warningInstances.delete(installationId)
     sessions.delete(installationId)
   }
 
@@ -175,6 +183,7 @@ export const useSessionStore = defineStore('session', () => {
           if (!launchingInstances.has(data.installationId)) beginSession(data.installationId)
           launchingInstances.set(data.installationId, { installationName: data.installationName })
           errorInstances.delete(data.installationId)
+          warningInstances.delete(data.installationId)
         }
       ),
       window.api.onInstanceLaunchFailed((data: { installationId: string }) => {
@@ -188,6 +197,7 @@ export const useSessionStore = defineStore('session', () => {
         runningInstances.set(data.installationId, data)
         observeSessionStart(data.installationId, data.startedAt)
         errorInstances.delete(data.installationId)
+        warningInstances.delete(data.installationId)
       }),
       window.api.onInstanceStopped((data: { installationId: string }) => {
         runningInstances.delete(data.installationId)
@@ -296,6 +306,7 @@ export const useSessionStore = defineStore('session', () => {
     launchingInstances,
     activeSessions,
     errorInstances,
+    warningInstances,
     operationInstances,
     sessions,
     ready,

@@ -245,6 +245,7 @@ describe('useProgressStore', () => {
 
       expect(store.operations.get('inst-1')!.error).toBe(message)
       expect(sessionStore.errorInstances.has('inst-1')).toBe(false)
+      expect(sessionStore.warningInstances.get('inst-1')?.message).toBe(message)
       expect(emitTelemetryAction).toHaveBeenCalledWith(
         'comfy.desktop.op.result',
         expect.objectContaining({ installation_id: 'inst-1', result: 'success' })

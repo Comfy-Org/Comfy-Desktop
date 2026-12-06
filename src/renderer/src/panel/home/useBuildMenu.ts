@@ -1,5 +1,14 @@
 import { computed, inject, provide, type Component, type InjectionKey } from 'vue'
-import { CircleStop, Info, OctagonAlert, Play, RotateCw, ScrollText, X } from '@lucide/vue'
+import {
+  CircleStop,
+  Info,
+  OctagonAlert,
+  Play,
+  RotateCw,
+  ScrollText,
+  TriangleAlert,
+  X
+} from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import { until } from '@vueuse/core'
 import { useAutoStartBuild } from '../../composables/useAutoStartBuild'
@@ -129,6 +138,7 @@ export function useBuildMenu(
   opts: { whyCloud?: () => boolean; onPage?: boolean } = {}
 ) {
   const { t } = useI18n()
+  const modal = useModal()
   const host = useBuildMenuHost()
   const restart = useRestartBuild()
   const sessionStore = useSessionStore()
@@ -163,6 +173,15 @@ export function useBuildMenu(
     return sessionStore.errorInstances.has(inst.id) || inst.statusTag?.style === 'danger'
   }
 
+  function viewWarnings(inst: Installation): void {
+    const warning = sessionStore.warningInstances.get(inst.id)
+    if (!warning) return
+    void modal.alert({
+      title: t('installProgress.installedWithWarningsTitle'),
+      message: warning.message
+    })
+  }
+
   function viewError(inst: Installation): void {
     if (!sessionStore.errorInstances.has(inst.id)) return installMenu.viewDanger(inst)
     if (launchFailed(progressStore, inst.id)) return install.viewLogs()
@@ -186,6 +205,8 @@ export function useBuildMenu(
     const now: BuildMenuEntry[] = []
     if (!progress && hasError(inst)) {
       now.push({ id: 'view-error', label: t('chooser.menuViewError'), icon: OctagonAlert })
+    } else if (!progress && sessionStore.warningInstances.has(inst.id)) {
+      now.push({ id: 'view-warnings', label: t('chooser.menuViewWarnings'), icon: TriangleAlert })
     }
     if (progress) {
       if (progress.kind !== 'uninstall') {
@@ -266,6 +287,8 @@ export function useBuildMenu(
         return install.progress.value ? install.cancel() : cancelLeftStart(inst)
       case 'view-error':
         return viewError(inst)
+      case 'view-warnings':
+        return viewWarnings(inst)
       case 'restart':
         if (canLaunch.value) return restart(inst)
         return

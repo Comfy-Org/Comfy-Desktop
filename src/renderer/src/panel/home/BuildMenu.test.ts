@@ -285,6 +285,27 @@ describe('Build menu', () => {
     expect(await shownMenu()).toEqual(expected)
   })
 
+  it('offers View warnings, not View error, for a build whose custom nodes failed in the background', async () => {
+    useModal().dismiss()
+    useSessionStore().warningInstances.set(BUILD.id, {
+      installationName: BUILD.name,
+      message: "ComfyUI is installed, but these custom nodes couldn't be installed:\n• Broken Pack"
+    })
+    const tile = await mountTile('ready')
+    await tile.get('[data-testid="home-build-more"]').trigger('click')
+
+    expect(await shownMenu()).toEqual(['view-warnings', ...EXPECTED.ready])
+    await press(document.querySelector('[data-testid="build-menu-view-warnings"]')!)
+    mounted.push(mount(ModalDialog, { attachTo: document.body }))
+    await vi.waitFor(() => expect(document.querySelector('[role="alertdialog"]')).not.toBeNull())
+    const alert = document.querySelector<HTMLElement>('[role="alertdialog"]')!
+    expect(alert.querySelector('.base-alert-title')!.textContent?.trim()).toBe(
+      'ComfyUI is installed'
+    )
+    expect(alert.textContent).toContain('Broken Pack')
+    useModal().dismiss()
+  })
+
   it('offers Why try Cloud from the Builds cloud tile menu and passes the pick up', async () => {
     const cloud: Installation = {
       ...BUILD,
