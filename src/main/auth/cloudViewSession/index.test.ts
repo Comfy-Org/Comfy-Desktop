@@ -705,6 +705,38 @@ describe('reconcileCloudViewSession', () => {
     expect(outcomes()).toEqual([{ outcome: 'signed_out' }, { outcome: 'signed_in' }])
   })
 
+  it('signs the replacement in only once a whole second has passed since the old web session ended', async () => {
+    vi.useFakeTimers()
+    h.session.fam = 'fam-2'
+    const view = removingView({
+      uid: 'desktop-uid',
+      marker: serializeMarker(marker()),
+      tokenFam: 'fam-1'
+    })
+    await reconcileCloudViewSession(view.contents)
+    expect(removals(view)).toHaveLength(1)
+
+    const run = reconcileCloudViewSession(view.contents)
+    await vi.advanceTimersByTimeAsync(999)
+    expect(h.requestWebSessionToken).toHaveBeenCalledTimes(1)
+    expect(h.signInWithCustomToken).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(1)
+    await run
+
+    expect(h.signInWithCustomToken).toHaveBeenCalledTimes(1)
+    expect(outcomes()).toEqual([{ outcome: 'signed_out' }, { outcome: 'signed_in' }])
+  })
+
+  it('signs a view in straight away when its partition ended no web session', async () => {
+    vi.useFakeTimers()
+    const run = reconcileCloudViewSession(fakeView({ uid: null, marker: null }).contents)
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(h.signInWithCustomToken).toHaveBeenCalledTimes(1)
+    await run
+  })
+
   it("keeps the view signed out when the person swaps Desktop's account for their own and then signs out", async () => {
     const state: PageState = { uid: 'person', marker: serializeMarker(marker()) }
     const view = fakeView(state)

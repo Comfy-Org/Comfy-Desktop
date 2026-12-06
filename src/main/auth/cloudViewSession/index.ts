@@ -48,6 +48,7 @@ const MAX_SUPERSEDED_RETRIES = 3
 const DECLINE_RETRY_MS = 5 * 60_000
 const LASTING_DECLINE_RETRY_MS = 60 * 60_000
 const ENDPOINT_MISSING_STATUS = 404
+const SIGN_IN_AFTER_SIGN_OUT_MS = 1000
 
 const LASTING_DECLINE_CODES: ReadonlySet<string> = new Set([
   'desktop_web_session_disabled',
@@ -187,6 +188,15 @@ function isWaitingOutDecline(sub: string, fam: string | null): boolean {
   return (declinedGrantRetryAt.get(grantKey(sub, fam)) ?? 0) > Date.now()
 }
 
+const signedOutAt = new WeakMap<object, number>()
+
+function waitForSignOutToAge(contents: WebContents): Promise<void> {
+  const endedAt = signedOutAt.get(contents.session)
+  const wait = endedAt === undefined ? 0 : endedAt + SIGN_IN_AFTER_SIGN_OUT_MS - Date.now()
+  if (wait <= 0) return Promise.resolve()
+  return new Promise((resolve) => setTimeout(resolve, Math.min(wait, SIGN_IN_AFTER_SIGN_OUT_MS)))
+}
+
 const UNSETTLED = Symbol('unsettled')
 
 function settledWithin<T>(work: Promise<T>, timeoutMs: number): Promise<T | typeof UNSETTLED> {
@@ -297,6 +307,7 @@ async function signInClaimedView(target: ViewTarget): Promise<void> {
   }
   if (!unchanged()) return
 
+  await waitForSignOutToAge(contents)
   const config = getFirebaseConfig(env)
   const signIn = await signInWithCustomToken(config.apiKey, minted.customToken)
   const account = await lookupAccount(config.apiKey, signIn.idToken)
@@ -337,6 +348,7 @@ async function removeDesktopSession(
       contents,
       buildRemoveDesktopSessionScript(apiKey, origin, uid, marker, token)
     )) as RemoveDesktopSessionOutcome | null
+    if (outcome !== 'kept') signedOutAt.set(contents.session, Date.now())
     if (outcome === 'signed_out') report('signed_out')
     return outcome === 'superseded' ? 'superseded' : 'done'
   } finally {
