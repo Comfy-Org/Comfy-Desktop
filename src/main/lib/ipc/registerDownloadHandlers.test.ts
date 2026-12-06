@@ -11,7 +11,8 @@ const mocks = vi.hoisted(() => ({
   showItemInFolder: vi.fn(),
   getDeviceId: vi.fn(),
   getIdClass: vi.fn(),
-  startModelDownload: vi.fn()
+  startModelDownload: vi.fn(),
+  shouldAutoOpenAgent: vi.fn()
 }))
 
 vi.mock('electron', () => ({
@@ -45,6 +46,10 @@ vi.mock('../modelAccessPage', () => ({
 vi.mock('../deviceId', () => ({
   getDeviceId: mocks.getDeviceId,
   getIdClass: mocks.getIdClass
+}))
+
+vi.mock('../agentAutoOpen', () => ({
+  shouldAutoOpenAgent: mocks.shouldAutoOpenAgent
 }))
 
 import { registerDownloadHandlers } from './registerDownloadHandlers'
@@ -306,5 +311,72 @@ describe('desktop2-download-model URL validation', () => {
   ])('refuses a non-string %s', async (_field, payload) => {
     await expect(download(payload)).resolves.toBe(false)
     expect(mocks.startModelDownload).not.toHaveBeenCalled()
+  })
+})
+
+describe('registerDownloadHandlers agent auto-open bridge', () => {
+  const LOCAL_URL = 'http://127.0.0.1:8188'
+
+  function askAutoOpen({ url = `${LOCAL_URL}/`, frame = 'main' as FrameShape } = {}): unknown {
+    const mainFrame = { processId: 3, routingId: 1, url }
+    const senderFrames = {
+      main: { processId: 3, routingId: 1, url },
+      subframe: { processId: 3, routingId: 2, url },
+      missing: null
+    }
+    const event: SyncIpcEvent = {
+      sender: { id: 7, mainFrame },
+      senderFrame: senderFrames[frame]
+    }
+    onHandler('desktop2-should-auto-open-agent')(event)
+    return event.returnValue
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    registerDownloadHandlers()
+    mocks.shouldAutoOpenAgent.mockReturnValue(true)
+  })
+
+  it("passes on Desktop's answer to a local installation page", () => {
+    mocks.findEntryByComfySender.mockReturnValue({
+      installationId: 'inst-1',
+      sourceCategory: 'local',
+      comfyUrl: LOCAL_URL
+    })
+
+    expect(askAutoOpen()).toBe(true)
+    mocks.shouldAutoOpenAgent.mockReturnValue(false)
+    expect(askAutoOpen()).toBe(false)
+  })
+
+  it.each([
+    ['a cloud page', { installationId: 'inst-1', sourceCategory: 'cloud', comfyUrl: LOCAL_URL }],
+    ['a remote page', { installationId: 'inst-1', sourceCategory: 'remote', comfyUrl: LOCAL_URL }],
+    [
+      'a page with no installation',
+      { installationId: null, sourceCategory: 'local', comfyUrl: LOCAL_URL }
+    ],
+    ['an unknown sender', null]
+  ])('answers no to %s without spending the yes', (_label, entry) => {
+    mocks.findEntryByComfySender.mockReturnValue(entry)
+
+    expect(askAutoOpen()).toBe(false)
+    expect(mocks.shouldAutoOpenAgent).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a subframe', { frame: 'subframe' as FrameShape }],
+    ['a missing sender frame', { frame: 'missing' as FrameShape }],
+    ['a page navigated off the installation', { url: 'https://example.com/' }]
+  ])('answers no to %s of a local installation without spending the yes', (_label, opts) => {
+    mocks.findEntryByComfySender.mockReturnValue({
+      installationId: 'inst-1',
+      sourceCategory: 'local',
+      comfyUrl: LOCAL_URL
+    })
+
+    expect(askAutoOpen(opts)).toBe(false)
+    expect(mocks.shouldAutoOpenAgent).not.toHaveBeenCalled()
   })
 })

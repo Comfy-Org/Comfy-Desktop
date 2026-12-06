@@ -1,7 +1,9 @@
 import { BrowserWindow, ipcMain, shell } from 'electron'
 import type { IpcMainEvent, IpcMainInvokeEvent } from 'electron'
 import path from 'path'
+import { isLocalInstall } from '../../host/localInstall'
 import { findEntryByComfySender, findInstallationIdByComfySender } from '../../host/registry'
+import { shouldAutoOpenAgent } from '../agentAutoOpen'
 import {
   cancelModelDownload,
   clearFinishedDownloads,
@@ -63,6 +65,13 @@ export function registerDownloadHandlers(): void {
   ipcMain.on('desktop2-get-install-id', (event) => {
     event.returnValue =
       isTrustedCloudSender(event) && getIdClass() === 'machine_derived' ? getDeviceId() : undefined
+  })
+
+  ipcMain.on('desktop2-should-auto-open-agent', (event) => {
+    event.returnValue =
+      isLocalInstall(findEntryByComfySender(event.sender)) &&
+      isInstallationPageSender(event) &&
+      shouldAutoOpenAgent()
   })
 
   ipcMain.handle('desktop2-open-model-access-page', (event, payload?: { url?: unknown }) =>
