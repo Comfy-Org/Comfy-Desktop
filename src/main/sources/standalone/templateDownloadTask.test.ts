@@ -181,6 +181,59 @@ describe('template model download task', () => {
     forgetTemplateDownload('policy-1')
   })
 
+  it('starts model jobs with the session it was given, and with none when it was given none', async () => {
+    const huggingFace = { partition: 'persist:huggingface' } as unknown as Electron.Session
+    startTemplateDownloadTask(
+      'session-1',
+      { id: 'install-1' } as unknown as InstallationRecord,
+      'example',
+      0,
+      { sendOutput, session: huggingFace },
+      WORKFLOW
+    )
+    start('session-2')
+    await vi.waitFor(() => expect(startManagedModelJob).toHaveBeenCalledTimes(2))
+
+    const sessions = startManagedModelJob.mock.calls.map(
+      ([opts]) => (opts as { session?: unknown }).session
+    )
+    expect(sessions).toEqual([huggingFace, undefined])
+    forgetTemplateDownload('session-1')
+    forgetTemplateDownload('session-2')
+  })
+
+  it('marks a file Hugging Face refused as gated', async () => {
+    startManagedModelJob.mockImplementation(async () => ({
+      id: 'id-gated',
+      url: 'u',
+      savePath: '/tmp/models/checkpoints/m.safetensors',
+      completion: Promise.resolve({
+        status: 'error',
+        error:
+          'Download failed: this model is gated on Hugging Face (HTTP 403). Sign in to Hugging Face and accept its license, then try again.'
+      }),
+      release: vi.fn()
+    }))
+    start('gated-1')
+    await vi.waitFor(() => expect(latest('gated-1')?.status).toBe('error'))
+
+    expect(latest('gated-1')?.gated).toBe(true)
+  })
+
+  it('does not mark a file gated when it failed for another reason', async () => {
+    startManagedModelJob.mockImplementation(async () => ({
+      id: 'id-503',
+      url: 'u',
+      savePath: '/tmp/models/checkpoints/m.safetensors',
+      completion: Promise.resolve({ status: 'error', error: 'Download failed: HTTP 503' }),
+      release: vi.fn()
+    }))
+    start('failed-1')
+    await vi.waitFor(() => expect(latest('failed-1')?.status).toBe('error'))
+
+    expect(latest('failed-1')?.gated).toBe(false)
+  })
+
   it('forgetTemplateDownload aborts an in-flight task, releases its model jobs and drops its state', async () => {
     start('forget-1')
     await vi.waitFor(() => expect(startManagedModelJob).toHaveBeenCalled())

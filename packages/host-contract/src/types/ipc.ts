@@ -355,6 +355,7 @@ export interface CatalogWorkflowModel {
   filename: string
   directory: string
   sizeBytes: number | null
+  gatedRepoUrl?: string
 }
 
 export interface CatalogWorkflowInput {
@@ -1548,6 +1549,7 @@ export interface ElectronApi {
     file: CatalogWorkflowFile
   ): Promise<CatalogWorkflowFileDownload>
   cancelCatalogWorkflowFile(id: string, build: string, file: CatalogWorkflowFile): Promise<void>
+  openCatalogModelAccess(url: string): Promise<boolean>
   onCatalogWorkflowFileProgress(
     callback: (progress: CatalogWorkflowFileProgress) => void
   ): () => void

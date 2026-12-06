@@ -307,6 +307,7 @@ interface RetryParams {
   filename: string
   window?: BrowserWindow
   senderContents?: Electron.WebContents
+  session?: Electron.Session
   directory?: string
   outputDir?: string
   authToken?: string
@@ -1069,6 +1070,7 @@ export async function startManagedModelJob(opts: ModelJobOptions): Promise<Model
     directory,
     window: opts.window,
     senderContents: opts.senderContents,
+    session: opts.session,
     installationId: resolvedInstallId,
     savePath,
     sha256,
@@ -2115,6 +2117,7 @@ export function retryDownload(ref: string): boolean {
       directory: params.directory ?? '',
       window: win ?? undefined,
       senderContents: sender,
+      session: params.session,
       installationId: params.installationId,
       sha256: params.sha256,
       validateUrl: params.validateUrl,

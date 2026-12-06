@@ -19,12 +19,17 @@ const mocks = vi.hoisted(() => ({
   localBuilds: vi.fn(),
   transfer: vi.fn(),
   diskSpace: vi.fn(),
-  download: vi.fn()
+  download: vi.fn(),
+  huggingFace: { partition: 'persist:huggingface' }
 }))
 
 vi.mock('electron', () => ({
   app: { getPath: () => '/nonexistent' },
-  net: { fetch: mocks.fetch, request: mocks.request }
+  net: { fetch: mocks.fetch, request: mocks.request },
+  session: {
+    fromPartition: (partition: string) =>
+      partition === 'persist:huggingface' ? mocks.huggingFace : { partition }
+  }
 }))
 vi.mock('../apps/openInComfy', () => ({
   openCatalogInComfy: mocks.open,
@@ -81,6 +86,8 @@ const PROMPT = { '1': { class_type: 'SaveImage', inputs: {} } }
 const MODEL_URL = 'https://huggingface.co/Comfy-Org/repo/resolve/main/model.safetensors'
 const MODEL = { filename: 'model.safetensors', directory: 'checkpoints' }
 const MODEL_BYTES = Buffer.alloc(2048, 7)
+const GATED_DOWNLOAD_ERROR =
+  'Download failed: this model is gated on Hugging Face (HTTP 403). Sign in to Hugging Face and accept its license, then try again.'
 const GRAPH = {
   nodes: [
     {
@@ -130,6 +137,7 @@ type Transfer =
   | 'failsLater'
   | 'failsAfterBytes'
   | 'cancelledInDownloads'
+  | 'refusedAsGated'
   | 'hangs'
 
 interface TransferRequest {
@@ -153,6 +161,12 @@ function transfersModels(how: Transfer): void {
     }
     if (how === 'fails') {
       return { ...handle, completion: Promise.resolve({ status: 'error', error: 'HTTP 503' }) }
+    }
+    if (how === 'refusedAsGated') {
+      return {
+        ...handle,
+        completion: Promise.resolve({ status: 'error', error: GATED_DOWNLOAD_ERROR })
+      }
     }
     if (how === 'completesLater') {
       job.onProgress(MODEL_BYTES.length / 4, MODEL_BYTES.length)
@@ -193,16 +207,13 @@ function transfersModels(how: Transfer): void {
   })
 }
 
-function answersModelSizes(): void {
-  mocks.request.mockImplementation(() => {
+function answersModelSizes(gatedUrls: readonly string[] = []): void {
+  mocks.request.mockImplementation(({ url }: { url: string }) => {
+    const answer = gatedUrls.includes(url)
+      ? { statusCode: 403, headers: { 'x-error-code': ['GatedRepo'] } }
+      : { statusCode: 200, headers: { 'content-length': [String(MODEL_BYTES.length)] } }
     const request = Object.assign(new EventEmitter(), {
-      end: () =>
-        queueMicrotask(() =>
-          request.emit('response', {
-            statusCode: 200,
-            headers: { 'content-length': [String(MODEL_BYTES.length)] }
-          })
-        ),
+      end: () => queueMicrotask(() => request.emit('response', answer)),
       abort: vi.fn(),
       followRedirect: vi.fn()
     })
@@ -560,6 +571,67 @@ describe('launching workflows from the published catalog', () => {
     ])
   })
 
+  it('starts no download and opens nothing while a missing model is gated, and points to Get access', async () => {
+    mocks.fetch.mockImplementation(async () => Response.json(WITH_INPUTS))
+    answersModelSizes([MODEL_URL])
+
+    expect(
+      await launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal', { downloadMissing: true })
+    ).toEqual({ opened: false, error: 'workflowLaunch.gatedModel' })
+
+    expect(mocks.transfer, 'no model download that would fail is started').not.toHaveBeenCalled()
+    expect(
+      mocks.download,
+      'no input file is fetched for a workflow that cannot run'
+    ).not.toHaveBeenCalled()
+    expect(mocks.open).not.toHaveBeenCalled()
+    expect(mocks.runGate).not.toHaveBeenCalled()
+    expect(hasActiveTemplateDownloads()).toBe(false)
+  })
+
+  it('asks Hugging Face afresh at Download and open, so access granted since the page opened counts', async () => {
+    answersModelSizes([MODEL_URL])
+    expect(
+      await launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal', { downloadMissing: true })
+    ).toEqual({ opened: false, error: 'workflowLaunch.gatedModel' })
+
+    answersModelSizes()
+
+    expect(
+      await launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal', { downloadMissing: true })
+    ).toEqual({ opened: true })
+    expect(mocks.transfer).toHaveBeenCalledOnce()
+  })
+
+  it('opens a gated workflow without downloading when that is what was asked for', async () => {
+    answersModelSizes([MODEL_URL])
+
+    expect(await launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal')).toEqual({
+      opened: true
+    })
+    expect(mocks.transfer).not.toHaveBeenCalled()
+  })
+
+  it('downloads the missing models with the shared Hugging Face sign-in', async () => {
+    expect(
+      await launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal', { downloadMissing: true })
+    ).toEqual({ opened: true })
+
+    expect(mocks.transfer).toHaveBeenCalledWith(
+      expect.objectContaining({ url: MODEL_URL, session: mocks.huggingFace })
+    )
+  })
+
+  it('says the model is gated when Hugging Face still refuses the download', async () => {
+    transfersModels('refusedAsGated')
+
+    expect(
+      await launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal', { downloadMissing: true })
+    ).toEqual({ opened: false, error: 'workflowLaunch.gatedDownloadFailed' })
+
+    expect(mocks.open).not.toHaveBeenCalled()
+  })
+
   it('says the disk is full when the models do not fit, before transferring anything', async () => {
     mocks.diskSpace.mockResolvedValue({ free: MODEL_BYTES.length, total: 1e15 })
 
@@ -914,6 +986,34 @@ describe('downloading one file a catalog workflow needs', () => {
     ).toEqual({ downloaded: true })
 
     expect(mocks.transfer).not.toHaveBeenCalled()
+  })
+
+  it('starts nothing for a gated model and says how to get access', async () => {
+    answersModelSizes([MODEL_URL])
+
+    expect(
+      await downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
+    ).toEqual({ downloaded: false, error: 'workflowLaunch.gatedFile' })
+
+    expect(mocks.transfer).not.toHaveBeenCalled()
+  })
+
+  it('downloads the asked model with the shared Hugging Face sign-in', async () => {
+    expect(
+      await downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
+    ).toEqual({ downloaded: true })
+
+    expect(mocks.transfer).toHaveBeenCalledWith(
+      expect.objectContaining({ url: MODEL_URL, session: mocks.huggingFace })
+    )
+  })
+
+  it('says the model is gated when Hugging Face refuses the file download', async () => {
+    transfersModels('refusedAsGated')
+
+    expect(
+      await downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
+    ).toEqual({ downloaded: false, error: 'workflowLaunch.gatedDownloadFailed' })
   })
 
   it('says the download failed when the model does not arrive', async () => {

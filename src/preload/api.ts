@@ -154,6 +154,7 @@ export function buildElectronApi(): ElectronApi {
       ipcRenderer.invoke('catalog:download-workflow-file', id, build, workspaceId, file),
     cancelCatalogWorkflowFile: (id, build, file) =>
       ipcRenderer.invoke('catalog:cancel-workflow-file', id, build, file),
+    openCatalogModelAccess: (url) => ipcRenderer.invoke('catalog:open-model-access', url),
     onCatalogWorkflowFileProgress: (callback) => {
       const handler = (_event: IpcRendererEvent, progress: CatalogWorkflowFileProgress): void =>
         callback(progress)

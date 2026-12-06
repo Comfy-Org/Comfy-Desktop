@@ -5,6 +5,8 @@ import type {
   CatalogWorkflowNeeds
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { usableLocalBuilds } from '../apps/localBuild'
+import { gatedRepoUrl, isTrustedHuggingFaceUrl } from '../lib/huggingFaceGate'
+import { huggingFaceSession } from '../lib/huggingFaceSession'
 import { missingModelFiles } from '../lib/modelDownloadPaths'
 import {
   resolveTemplateModelsFromJson,
@@ -25,7 +27,13 @@ const MAX_SIZE_HOPS = 3
 const LINKED_SIZE = 'x-linked-size'
 const FAILED_SIZE_RETRY_MS = 5 * 60_000
 
-const sizes = new Map<string, Promise<number | null>>()
+interface FileLookup {
+  sizeBytes: number | null
+  gatedRepoUrl: string | null
+}
+
+const lookups = new Map<string, Promise<FileLookup>>()
+const gatedUrls = new Set<string>()
 
 function byteCount(value: string | undefined): number | null {
   if (value === undefined || !/^\d{1,15}$/.test(value)) return null
@@ -47,30 +55,44 @@ function staysOnHost(from: string, to: string): boolean {
   }
 }
 
-function lookUpSize(url: string): Promise<number | null> {
+function lookUpCredentials(
+  url: string
+): { session: Electron.Session; useSessionCookies: true } | { credentials: 'omit' } {
+  return isTrustedHuggingFaceUrl(url)
+    ? { session: huggingFaceSession(), useSessionCookies: true }
+    : { credentials: 'omit' }
+}
+
+function lookUpFile(url: string): Promise<FileLookup> {
   return new Promise((resolve) => {
     let request: Electron.ClientRequest | null = null
     let hopsLeft = MAX_SIZE_HOPS
-    const answer = (bytes: number | null): void => {
+    let answeringUrl = url
+    const answer = (sizeBytes: number | null, gated: string | null = null): void => {
       clearTimeout(timer)
-      resolve(bytes)
+      resolve({ sizeBytes, gatedRepoUrl: gated })
       request?.abort()
     }
     const timer = setTimeout(() => answer(null), SIZE_TIMEOUT_MS)
     try {
-      request = net.request({ url, method: 'HEAD', credentials: 'omit', redirect: 'manual' })
+      request = net.request({ url, method: 'HEAD', redirect: 'manual', ...lookUpCredentials(url) })
       const asked = request
       asked.on('redirect', (_status, _method, redirectUrl, headers) => {
         const linked = byteCount(header(headers, LINKED_SIZE))
         hopsLeft -= 1
-        if (linked !== null || hopsLeft < 0 || !staysOnHost(url, redirectUrl)) answer(linked)
-        else asked.followRedirect()
+        if (linked !== null || hopsLeft < 0 || !staysOnHost(url, redirectUrl)) {
+          answer(linked)
+          return
+        }
+        answeringUrl = redirectUrl
+        asked.followRedirect()
       })
       asked.on('response', (response) => {
         const ok = response.statusCode >= 200 && response.statusCode < 300
         answer(
           byteCount(header(response.headers, LINKED_SIZE)) ??
-            (ok ? byteCount(header(response.headers, 'content-length')) : null)
+            (ok ? byteCount(header(response.headers, 'content-length')) : null),
+          gatedRepoUrl(answeringUrl, response.statusCode, header(response.headers, 'x-error-code'))
         )
       })
       asked.on('error', () => answer(null))
@@ -81,19 +103,40 @@ function lookUpSize(url: string): Promise<number | null> {
   })
 }
 
-function sizeOf(url: string): Promise<number | null> {
-  const known = sizes.get(url)
+function lookUp(url: string): Promise<FileLookup> {
+  const known = lookups.get(url)
   if (known) return known
-  const size = lookUpSize(url)
-  sizes.set(url, size)
-  void size.then((bytes) => {
-    if (bytes !== null) return
+  const lookup = lookUpFile(url)
+  lookups.set(url, lookup)
+  void lookup.then(({ sizeBytes, gatedRepoUrl: gated }) => {
+    if (lookups.get(url) !== lookup) return
+    if (gated !== null) gatedUrls.add(url)
+    if (sizeBytes !== null) return
     const forget = setTimeout(() => {
-      if (sizes.get(url) === size) sizes.delete(url)
+      if (lookups.get(url) !== lookup) return
+      lookups.delete(url)
+      gatedUrls.delete(url)
     }, FAILED_SIZE_RETRY_MS)
     forget.unref?.()
   })
-  return size
+  return lookup
+}
+
+async function sizeOf(url: string): Promise<number | null> {
+  return (await lookUp(url)).sizeBytes
+}
+
+export function forgetGatedLookups(urls?: readonly string[]): void {
+  for (const url of urls ?? [...gatedUrls]) {
+    if (!gatedUrls.delete(url)) continue
+    lookups.delete(url)
+  }
+}
+
+export async function gatedModels<T extends { url: string }>(models: readonly T[]): Promise<T[]> {
+  forgetGatedLookups(models.map(({ url }) => url))
+  const answers = await Promise.all(models.map(({ url }) => lookUp(url)))
+  return models.filter((_, index) => Boolean(answers[index]?.gatedRepoUrl))
 }
 
 type JsonRecord = Record<string, unknown>
@@ -165,14 +208,17 @@ export function modelKey({ directory, filename }: { directory: string; filename:
   return `${directory}/${filename}`
 }
 
+async function describeModel(
+  { filename, directory, url }: TemplateModelDownload,
+  index: number
+): Promise<CatalogWorkflowModel> {
+  if (index >= MAX_SIZE_LOOKUPS) return { filename, directory, sizeBytes: null }
+  const { sizeBytes, gatedRepoUrl: gated } = await lookUp(url)
+  return { filename, directory, sizeBytes, ...(gated === null ? {} : { gatedRepoUrl: gated }) }
+}
+
 async function describeModels(models: TemplateModelDownload[]): Promise<CatalogWorkflowModel[]> {
-  return Promise.all(
-    models.map(async ({ filename, directory, url }, index) => ({
-      filename,
-      directory,
-      sizeBytes: index < MAX_SIZE_LOOKUPS ? await sizeOf(url) : null
-    }))
-  )
+  return Promise.all(models.map(describeModel))
 }
 
 async function describeInputs(inputs: TemplateInputAsset[]): Promise<CatalogWorkflowInput[]> {
@@ -249,5 +295,6 @@ export async function catalogWorkflowNeeds(id: unknown): Promise<CatalogWorkflow
 }
 
 export function _forgetModelSizesForTest(): void {
-  sizes.clear()
+  lookups.clear()
+  gatedUrls.clear()
 }

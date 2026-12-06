@@ -339,6 +339,10 @@
     "fileDownloadFailed": "请检查下载列表后重试。",
     "inputDownloadFailed": "无法下载 {name}，请重试。",
     "noDiskSpace": "磁盘空间不足，无法下载此工作流所需的模型。请释放空间后重试。",
+    "gatedModel": "此处有一个模型受访问限制。请使用“获取访问权限”登录 Hugging Face 并接受其许可协议，然后重试。",
+    "gatedModels": "此处有 {count} 个模型受访问限制。请使用“获取访问权限”登录 Hugging Face 并接受其许可协议，然后重试。",
+    "gatedFile": "要下载此受限模型，请登录 Hugging Face 并接受其许可协议。",
+    "gatedDownloadFailed": "该模型受访问限制。请登录 Hugging Face 并接受其许可协议，然后重试。",
     "update": {
       "running": "正在更新 {name}",
       "amount": "· {amount}",
@@ -388,7 +392,14 @@
       "downloadingCount": "{count} 个正在下载",
       "downloadAll": "全部下载",
       "percent": "{percent}%",
-      "downloadFailedNamed": "无法下载 {name}。{reason}"
+      "downloadFailedNamed": "无法下载 {name}。{reason}",
+      "gated": "受限",
+      "gatedHintLabel": "注意：",
+      "gatedHint": "{count} 个模型受访问限制。要下载它，请登录 Hugging Face 并接受其许可协议。|{count} 个模型受访问限制。要下载它们，请登录 Hugging Face 并接受其许可协议。",
+      "gatedTooltip": "该模型为受限模型，需要您登录 Hugging Face 并同意其许可协议。",
+      "gatedDownloadTooltip": "下载前可能需要先登录 Hugging Face。",
+      "getAccess": "获取访问权限",
+      "getAccessNamed": "在 Hugging Face 上获取 {name} 的访问权限"
     },
     "action": {
       "logIn": "登录 Comfy Cloud",

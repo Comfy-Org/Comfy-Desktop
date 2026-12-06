@@ -454,6 +454,32 @@ describe('managed model-job identity (issue #1322)', () => {
     await flush()
   })
 
+  it('retries a job started with its own session in that same session', async () => {
+    const name = uniqueName()
+    const url = `https://host.example/${name}`
+    const signedIn = { partition: 'persist:huggingface' } as unknown as Electron.Session
+    const before = transfers.length
+    const h = await mod.startManagedModelJob({
+      url,
+      filename: name,
+      directory: 'checkpoints',
+      session: signedIn
+    })
+    await waitForTransfers(before + 1)
+    expect(transfers[before]!.opts.session).toBe(signedIn)
+    transfers[before]!.resolve({ outcome: 'error', error: 'network gone' })
+    await expect(h.completion).resolves.toEqual({ status: 'error', error: 'network gone' })
+    await flush()
+
+    expect(mod.retryDownload(h.id)).toBe(true)
+    await waitForTransfers(before + 2)
+
+    expect(transfers[before + 1]!.opts.session).toBe(signedIn)
+    const fresh = activeRows().find((r) => r.url === url)
+    expect(mod.cancelModelDownload(fresh!.id!)).toBe(true)
+    await flush()
+  })
+
   it('parks active jobs on system sleep and auto-resumes them on wake', async () => {
     const nameActive = uniqueName()
     const nameUserPaused = uniqueName()

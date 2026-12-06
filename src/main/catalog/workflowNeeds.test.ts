@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   fetch: vi.fn(),
   request: vi.fn(),
+  huggingFace: { partition: 'persist:huggingface' },
   listed: vi.fn(),
   builds: vi.fn(),
   missing: vi.fn(),
@@ -13,7 +14,11 @@ const mocks = vi.hoisted(() => ({
 vi.mock('electron', () => ({
   app: { getPath: () => '/nonexistent' },
   ipcMain: { handle: vi.fn() },
-  net: { fetch: mocks.fetch, request: mocks.request }
+  net: { fetch: mocks.fetch, request: mocks.request },
+  session: {
+    fromPartition: (partition: string) =>
+      partition === 'persist:huggingface' ? mocks.huggingFace : { partition }
+  }
 }))
 vi.mock('../settings', () => ({ get: () => undefined, defaults: { modelsDirs: [] } }))
 vi.mock('../lib/pythonEnv', () => ({ getActiveVenvDir: () => null }))
@@ -35,13 +40,19 @@ vi.mock('../sources/standalone/templateInputAssets', async (importOriginal) => (
 }))
 
 import { _forgetEditorGraphsForTest } from './editorGraph'
-import { _forgetModelSizesForTest, catalogWorkflowNeeds } from './workflowNeeds'
+import {
+  _forgetModelSizesForTest,
+  catalogWorkflowNeeds,
+  forgetGatedLookups,
+  gatedModels
+} from './workflowNeeds'
 
 const GRAPH_URL = 'https://cloud.comfy.org/api/v1/catalog/media/graph/version'
 const VAE = 'https://huggingface.co/Comfy-Org/repo/resolve/main/vae/ltx_vae.safetensors'
 const UNET = 'https://huggingface.co/Comfy-Org/repo/resolve/main/unet/ltx_fp8.safetensors'
 const RENAMED = 'https://huggingface.co/Comfy-Org/renamed/resolve/main/unet/ltx_fp8.safetensors'
 const CDN = 'https://cdn.example.test/ltx_fp8.safetensors'
+const GATED = { status: 403, headers: { 'X-Error-Code': ['GatedRepo'] } }
 const SOFA = 'https://raw.example.test/input/leather_sofa.png'
 const FUR = 'https://raw.example.test/input/texture_fur.png'
 
@@ -311,6 +322,123 @@ describe('what a catalog workflow needs', () => {
     expect((await catalogWorkflowNeeds('ltx'))?.models.map(({ sizeBytes }) => sizeBytes)).toEqual([
       1200, 33700000000
     ])
+  })
+
+  it('marks a model whose Hugging Face repository is gated, with the repository page to get access', async () => {
+    answers[UNET] = GATED
+
+    const needs = await catalogWorkflowNeeds('ltx')
+
+    expect(needs?.models).toEqual([
+      { filename: 'ltx_vae.safetensors', directory: 'vae', sizeBytes: null },
+      {
+        filename: 'ltx_fp8.safetensors',
+        directory: 'diffusion_models',
+        sizeBytes: null,
+        gatedRepoUrl: 'https://huggingface.co/Comfy-Org/repo'
+      }
+    ])
+  })
+
+  it.each([401, 451])('reads HTTP %i with the gated error code as gated too', async (status) => {
+    answers[UNET] = { status, headers: { 'x-error-code': ['GatedRepo'] } }
+
+    expect((await catalogWorkflowNeeds('ltx'))?.models[1]?.gatedRepoUrl).toBe(
+      'https://huggingface.co/Comfy-Org/repo'
+    )
+  })
+
+  it('does not call a refusal gated without Hugging Face’s gated error code', async () => {
+    answers[UNET] = { status: 401, headers: { 'x-error-code': ['RepoNotFound'] } }
+
+    expect((await catalogWorkflowNeeds('ltx'))?.models[1]).not.toHaveProperty('gatedRepoUrl')
+  })
+
+  it('does not call a file gated when it is not on huggingface.co', async () => {
+    const lookalike =
+      'https://huggingface.co.example.test/Comfy-Org/repo/resolve/main/x.safetensors'
+    mocks.fetch.mockImplementation(async () =>
+      Response.json({
+        nodes: [
+          {
+            id: 1,
+            type: 'VAELoader',
+            widgets_values: ['x.safetensors'],
+            properties: { models: [{ name: 'x.safetensors', url: lookalike, directory: 'vae' }] }
+          }
+        ],
+        links: []
+      })
+    )
+    answers = { [lookalike]: GATED }
+
+    expect((await catalogWorkflowNeeds('ltx'))?.models[0]).not.toHaveProperty('gatedRepoUrl')
+  })
+
+  it('asks Hugging Face with the shared Hugging Face sign-in, and other hosts with no cookies', async () => {
+    const material = {
+      nodes: [
+        { id: 1, type: 'LoadImage', mode: 0, widgets_values: ['leather_sofa.png', 'image'] },
+        ...GRAPH.nodes
+      ],
+      links: []
+    }
+    mocks.fetch.mockImplementation(async () => Response.json(material))
+
+    await catalogWorkflowNeeds('ltx')
+
+    const optionsFor = (wanted: string) =>
+      mocks.request.mock.calls.find(([{ url }]) => url === wanted)?.[0]
+    expect(optionsFor(UNET)).toEqual(
+      expect.objectContaining({ session: mocks.huggingFace, useSessionCookies: true })
+    )
+    expect(optionsFor(UNET)).not.toHaveProperty('credentials')
+    expect(optionsFor(SOFA)).toEqual(expect.objectContaining({ credentials: 'omit' }))
+    expect(optionsFor(SOFA)).not.toHaveProperty('session')
+  })
+
+  it('asks again about a gated model once its access window closes, and drops the mark when access is granted', async () => {
+    answers[UNET] = GATED
+    expect((await catalogWorkflowNeeds('ltx'))?.models[1]?.gatedRepoUrl).toBeDefined()
+
+    answers[UNET] = { status: 302, to: CDN, headers: { 'x-linked-size': ['33700000000'] } }
+    expect(
+      (await catalogWorkflowNeeds('ltx'))?.models[1]?.gatedRepoUrl,
+      'the gated answer is kept until something can have changed it'
+    ).toBeDefined()
+
+    forgetGatedLookups()
+
+    expect((await catalogWorkflowNeeds('ltx'))?.models[1]).toEqual({
+      filename: 'ltx_fp8.safetensors',
+      directory: 'diffusion_models',
+      sizeBytes: 33700000000
+    })
+  })
+
+  it('keeps the sizes it knows when it forgets the gated answers', async () => {
+    answers[UNET] = GATED
+    await catalogWorkflowNeeds('ltx')
+    const lookups = (url: string): number =>
+      mocks.request.mock.calls.filter(([options]) => options.url === url).length
+
+    forgetGatedLookups()
+    await catalogWorkflowNeeds('ltx')
+
+    expect(lookups(UNET)).toBe(2)
+    expect(lookups(VAE)).toBe(1)
+  })
+
+  it('checks the gate afresh for each model it is asked about, and answers the ones still gated', async () => {
+    answers[UNET] = GATED
+    await catalogWorkflowNeeds('ltx')
+    const vae = { filename: 'ltx_vae.safetensors', directory: 'vae', url: VAE }
+    const unet = { filename: 'ltx_fp8.safetensors', directory: 'diffusion_models', url: UNET }
+
+    expect(await gatedModels([vae, unet])).toEqual([unet])
+
+    answers[UNET] = { status: 302, to: CDN, headers: { 'x-linked-size': ['33700000000'] } }
+    expect(await gatedModels([vae, unet]), 'the access was granted somewhere else').toEqual([])
   })
 
   it('answers nothing for a workflow Explore is not showing', async () => {
