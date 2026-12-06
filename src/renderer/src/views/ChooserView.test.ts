@@ -6,7 +6,7 @@ import { createPinia, setActivePinia } from 'pinia'
 
 import { provideOpenWhenReady, type OpenWhenReady } from '../panel/home/useOpenWhenReady'
 import ChooserView from './ChooserView.vue'
-import BaseSelect from '../components/ui/BaseSelect.vue'
+import SortMenu from '../panel/SortMenu.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import WhyTryCloudModal from '../components/WhyTryCloudModal.vue'
 import DeployToCloudDialog from '../components/deployToCloud/DeployToCloudDialog.vue'
@@ -245,7 +245,7 @@ describe('ChooserView', () => {
     const toolbar = wrapper.get('.chooser-toolbar')
     expect(toolbar.find('.chooser-search').exists()).toBe(false)
     expect(toolbar.find('[role="radiogroup"], [role="tablist"]').exists()).toBe(false)
-    expect(toolbar.findComponent({ name: 'BaseSelect' }).exists()).toBe(false)
+    expect(toolbar.find('[data-testid="chooser-sort"]').exists()).toBe(false)
     expect(wrapper.find('.chooser-no-builds').exists()).toBe(true)
   })
 
@@ -323,6 +323,16 @@ describe('ChooserView', () => {
     ])
   })
 
+  it('sorts with the same icon button as Workflows and Assets, labelled with the current order', async () => {
+    installMockApi([makeInstall({ id: 'a', name: 'Alpha' })])
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    const sort = wrapper.get('.chooser-toolbar [data-testid="chooser-sort"]')
+    expect(sort.text()).toBe('')
+    expect(sort.attributes('aria-label')).toBe('Sort by: Last used')
+  })
+
   it('sorts by name on request', async () => {
     const newest = { lastLaunchedAt: 2000 }
     const oldest = { lastLaunchedAt: 1000 }
@@ -335,7 +345,7 @@ describe('ChooserView', () => {
     const names = (): string[] => wrapper.findAll('.chooser-tile-name').map((name) => name.text())
     expect(names()).toEqual(['Zeta', 'Alpha'])
 
-    wrapper.findComponent(BaseSelect).vm.$emit('update:modelValue', 'name')
+    wrapper.findComponent(SortMenu).vm.$emit('update:modelValue', 'name')
     await flushPromises()
 
     expect(names()).toEqual(['Alpha', 'Zeta'])
