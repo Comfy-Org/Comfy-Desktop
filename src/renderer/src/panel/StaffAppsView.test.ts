@@ -428,6 +428,43 @@ describe('StaffAppsView', () => {
     }
   )
 
+  it.each(['staging', 'test', 'production', 'off'])(
+    'keeps the toolbar on one line in a 532 px panel with the %s stage picked, and still clears it',
+    async (stage) => {
+      const panel = document.createElement('div')
+      panel.style.width = '532px'
+      document.body.append(panel)
+      const wrapper = mount(StaffAppsView, {
+        props: { apps: [...EVERY_STAGE, RESHOOT] },
+        attachTo: panel
+      })
+      const toolbar = wrapper.get('[data-testid="staff-apps-toolbar"]')
+      await wrapper.get(`[data-testid="staff-apps-stage-${stage}"]`).trigger('click')
+
+      const clear = await vi.waitFor(() => {
+        expect(toolbar.element.scrollWidth, 'nothing spills past the panel').toBeLessThanOrEqual(
+          toolbar.element.clientWidth
+        )
+        return toolbar.get('[data-testid="staff-apps-clear-filters"]')
+      })
+      expect(clear.attributes('aria-label')).toBe('Clear filters')
+      const top = toolbar
+        .get('[data-testid="staff-apps-stages"]')
+        .element.getBoundingClientRect().top
+      expect(
+        Math.abs(clear.element.getBoundingClientRect().top - top),
+        'Clear filters sits on the chips line'
+      ).toBeLessThan(8)
+
+      await clear.trigger('click')
+      expect(wrapper.get('[data-testid="staff-apps-stage-all"]').attributes('aria-pressed')).toBe(
+        'true'
+      )
+      wrapper.unmount()
+      panel.remove()
+    }
+  )
+
   it('says nothing matches the filters, and clears them from there', async () => {
     const wrapper = mountPage(EVERY_STAGE)
 

@@ -4,7 +4,7 @@ import { computed, nextTick, ref, useId, useTemplateRef, watch } from 'vue'
 import { useResizeObserver } from '@vueuse/core'
 import { PopoverRoot, PopoverTrigger } from 'reka-ui'
 import { useI18n } from 'vue-i18n'
-import { AppWindow, Search } from '@lucide/vue'
+import { AppWindow, Search, X } from '@lucide/vue'
 import Button from '@comfyorg/design-system/button/Button'
 import PopoverContent from '@comfyorg/design-system/popover/PopoverContent'
 import AppCardTile from './AppCardTile.vue'
@@ -172,7 +172,7 @@ function openPicked(app: HiddenAppCard): void {
   else if (app.opens === 'draft') emit('open-draft', app)
   else if (app.opens === 'hub') emit('open-hub-page', app)
 }
-watch(filtered, () => void fitToolbar(), { flush: 'post' })
+watch([filtered, stageChoices], () => void fitToolbar(), { flush: 'post' })
 watch(
   searchOpen,
   (open) => {
@@ -222,10 +222,23 @@ watch(
         </button>
       </div>
       <div class="ml-auto flex min-w-fit items-center justify-end gap-2">
+        <Button
+          v-if="filtered && searchAsIcon"
+          type="button"
+          variant="muted-textonly"
+          size="icon"
+          :aria-label="t('common.clearFilters')"
+          :title="t('common.clearFilters')"
+          data-testid="staff-apps-clear-filters"
+          @click="clearFilters"
+        >
+          <X :size="15" aria-hidden="true" />
+        </Button>
         <button
-          v-if="filtered"
+          v-else-if="filtered"
           type="button"
           :class="chipClass(false)"
+          :aria-label="t('common.clearFilters')"
           data-testid="staff-apps-clear-filters"
           @click="clearFilters"
         >
