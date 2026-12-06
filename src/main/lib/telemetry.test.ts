@@ -2950,6 +2950,43 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     })
   })
 
+  it('forwards the frontend surface and frontend_version and drops malformed ones', () => {
+    const target = makeStubWebContents()
+    telemetry.registerTelemetryRelayTarget(target.wc)
+
+    telemetry.forwardExceptionToRenderer(
+      {
+        origin: 'renderer',
+        error_type: 'agent_crdt_widget_owner_unresolved',
+        surface: 'agent',
+        frontend_version: '1.61.13+abc123'
+      },
+      new Error('widget owner unresolved')
+    )
+    telemetry.forwardExceptionToRenderer({
+      origin: 'renderer',
+      surface: 'Agent Panel',
+      frontend_version: '1.61.13 (local build)'
+    })
+
+    expect(target.sends[0]).toMatchObject({
+      channel: 'dd-error',
+      data: {
+        context: {
+          error_type: 'agent_crdt_widget_owner_unresolved',
+          surface: 'agent',
+          frontend_version: '1.61.13+abc123'
+        }
+      }
+    })
+    const rejected = (target.sends[1]!.data as Record<string, unknown>)['context'] as Record<
+      string,
+      unknown
+    >
+    expect(rejected).not.toHaveProperty('surface')
+    expect(rejected).not.toHaveProperty('frontend_version')
+  })
+
   it('forwards the frontend graph mismatch_kind token and drops a non-token one', () => {
     const target = makeStubWebContents()
     telemetry.registerTelemetryRelayTarget(target.wc)
