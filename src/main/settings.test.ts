@@ -872,6 +872,20 @@ describe('resolveBetaFeaturesEnabled', () => {
     expect(readPersistedSettings()).toEqual({ telemetryEnabled: false })
   })
 
+  it('does not infer a telemetry or beta opt-in from the backup when the primary is malformed', () => {
+    fs.mkdirSync(path.dirname(settingsPath), { recursive: true })
+    fs.writeFileSync(settingsPath, '{ not json')
+    fs.writeFileSync(
+      settingsPath + '.bak',
+      JSON.stringify({ telemetryEnabled: true, betaFeaturesEnabled: true })
+    )
+
+    expect(settings.telemetryConsent(), 'consent is withheld').toBeUndefined()
+    expect(settings.peekBetaFeaturesEnabled(), 'peek').toBe(false)
+    expect(settings.resolveBetaFeaturesEnabled(), 'resolve').toBe(false)
+    expect(fs.readFileSync(settingsPath, 'utf-8')).toBe('{ not json')
+  })
+
   it('returns a stored true without consulting telemetry consent', () => {
     settings.set('betaFeaturesEnabled', true)
     settings.set('telemetryEnabled', false)
@@ -1155,5 +1169,65 @@ describe('telemetryConsent', () => {
     fs.writeFileSync(settingsPath, JSON.stringify({ telemetryEnabled: 'true' }))
 
     expect(settings.telemetryConsent()).toBeUndefined()
+  })
+})
+
+describe('malformed settings.json with a valid .bak (issue #2601)', () => {
+  const validBackup = {
+    language: 'fr',
+    firstUseCompleted: true,
+    telemetryEnabled: false,
+    autoLaunchOnStartup: 'last'
+  }
+
+  function writeFiles(primary: string, backup: string): void {
+    fs.mkdirSync(path.dirname(settingsPath), { recursive: true })
+    fs.writeFileSync(settingsPath, primary)
+    fs.writeFileSync(settingsPath + '.bak', backup)
+  }
+
+  it('recovers preferences from the backup and keeps the backup valid when one setting changes', () => {
+    const backupBytes = JSON.stringify(validBackup)
+    writeFiles('{broken-json', backupBytes)
+
+    expect(settings.get('language')).toBe('fr')
+    settings.set('theme', 'dark')
+
+    expect(readPersistedSettings()).toMatchObject({ ...validBackup, theme: 'dark' })
+    expect(fs.readFileSync(settingsPath + '.bak', 'utf-8')).toBe(backupBytes)
+    expect(settings.telemetryConsent()).toBe(false)
+  })
+
+  it('does not persist an opt-in from the backup when a setter writes over the malformed primary', () => {
+    writeFiles(
+      '{broken-json',
+      JSON.stringify({ telemetryEnabled: true, betaFeaturesEnabled: true })
+    )
+
+    settings.set('theme', 'dark')
+
+    const persisted = readPersistedSettings()
+    expect(persisted['telemetryEnabled']).not.toBe(true)
+    expect(persisted['betaFeaturesEnabled']).not.toBe(true)
+    expect(settings.telemetryConsent()).toBeUndefined()
+    expect(settings.resolveBetaFeaturesEnabled()).toBe(false)
+  })
+
+  it('does not erase either file when primary and backup are both malformed', () => {
+    writeFiles('{broken-json', '{also-broken')
+
+    settings.set('theme', 'dark')
+
+    expect(fs.readFileSync(settingsPath, 'utf-8')).toBe('{broken-json')
+    expect(fs.readFileSync(settingsPath + '.bak', 'utf-8')).toBe('{also-broken')
+  })
+
+  it('still rotates a valid primary into the backup on a normal write', () => {
+    writeFiles(JSON.stringify({ language: 'de' }), JSON.stringify(validBackup))
+
+    settings.set('theme', 'dark')
+
+    expect(JSON.parse(fs.readFileSync(settingsPath + '.bak', 'utf-8'))).toEqual({ language: 'de' })
+    expect(readPersistedSettings()).toMatchObject({ language: 'de', theme: 'dark' })
   })
 })
