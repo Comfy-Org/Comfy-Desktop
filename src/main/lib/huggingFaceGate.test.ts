@@ -68,9 +68,9 @@ describe('gatedRepoUrl', () => {
 
 describe('refusedDownloadMessage', () => {
   it.each([401, 403])(
-    'says a Hugging Face model is gated and how to get it for HTTP %i',
+    'says a Hugging Face model is gated and how to get it for HTTP %i with GatedRepo',
     (status) => {
-      const message = refusedDownloadMessage(KLEIN, status)
+      const message = refusedDownloadMessage(KLEIN, status, 'GatedRepo')
       expect(message).toBe(
         `Download failed: this model is gated on Hugging Face (HTTP ${status}). Sign in to Hugging Face and accept its license, then try again.`
       )
@@ -78,10 +78,24 @@ describe('refusedDownloadMessage', () => {
     }
   )
 
+  it.each([
+    [401, 'RepoNotFound'],
+    [403, 'RepoNotFound'],
+    [401, undefined],
+    [403, undefined]
+  ])(
+    'keeps the plain HTTP failure for a Hugging Face HTTP %i refusal with error code %s',
+    (status, errorCode) => {
+      const message = refusedDownloadMessage(KLEIN, status, errorCode)
+      expect(message).toBe(`Download failed: HTTP ${status}`)
+      expect(isGatedDownloadError(message)).toBe(false)
+    }
+  )
+
   it('keeps the plain HTTP failure for other statuses and other hosts', () => {
     const elsewhere = 'https://example.com/o/r/resolve/main/m.safetensors'
-    expect(refusedDownloadMessage(KLEIN, 503)).toBe('Download failed: HTTP 503')
-    expect(refusedDownloadMessage(elsewhere, 401)).toBe('Download failed: HTTP 401')
+    expect(refusedDownloadMessage(KLEIN, 503, 'GatedRepo')).toBe('Download failed: HTTP 503')
+    expect(refusedDownloadMessage(elsewhere, 401, 'GatedRepo')).toBe('Download failed: HTTP 401')
     expect(isGatedDownloadError('Download failed: HTTP 401')).toBe(false)
   })
 })
