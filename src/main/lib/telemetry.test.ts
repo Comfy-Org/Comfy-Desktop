@@ -418,6 +418,10 @@ describe('telemetry.bucketError', () => {
       'source_missing'
     ],
     ['source_missing', 'source_missing'],
+    ['Access is denied', 'permissions'],
+    ['workspace not found', 'other'],
+    ['Access token expired', 'other'],
+    ['prefetch skipped for filepath', 'other'],
     ['something blew up', 'other'],
     ['this is just a sentence', 'other'],
     ['', 'unknown']
