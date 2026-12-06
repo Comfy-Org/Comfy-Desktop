@@ -2950,6 +2950,41 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     })
   })
 
+  it('forwards the frontend graph mismatch_kind token and drops a non-token one', () => {
+    const target = makeStubWebContents()
+    telemetry.registerTelemetryRelayTarget(target.wc)
+
+    telemetry.forwardExceptionToRenderer(
+      {
+        origin: 'renderer',
+        error_type: 'graph_serialization_state_mismatch',
+        outcome: 'degraded',
+        mismatch_kind: 'stored_without_live_adapter'
+      },
+      new Error('Graph serialization state mismatch')
+    )
+    telemetry.forwardExceptionToRenderer({
+      origin: 'renderer',
+      mismatch_kind: 'stored node 12 has no live adapter'
+    })
+
+    expect(target.sends[0]).toMatchObject({
+      channel: 'dd-error',
+      data: {
+        context: {
+          error_type: 'graph_serialization_state_mismatch',
+          outcome: 'degraded',
+          mismatch_kind: 'stored_without_live_adapter'
+        }
+      }
+    })
+    const rejected = (target.sends[1]!.data as Record<string, unknown>)['context'] as Record<
+      string,
+      unknown
+    >
+    expect(rejected).not.toHaveProperty('mismatch_kind')
+  })
+
   it('drops a credential_rail or failure_code that is not a short snake_case token', () => {
     const target = makeStubWebContents()
     telemetry.registerTelemetryRelayTarget(target.wc)

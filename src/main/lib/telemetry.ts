@@ -1256,7 +1256,13 @@ export function forwardToRenderer(event: string, context: TelemetryContext = {})
   }
 }
 
-const FORWARDED_TOKEN_KEYS = ['code', 'outcome', 'credential_rail', 'failure_code'] as const
+const FORWARDED_TOKEN_KEYS = [
+  'code',
+  'outcome',
+  'credential_rail',
+  'failure_code',
+  'mismatch_kind'
+] as const
 const FORWARDED_TOKEN = /^[a-z0-9_]{1,64}$/
 
 export function forwardExceptionToRenderer(context: TelemetryContext = {}, error?: Error): void {
