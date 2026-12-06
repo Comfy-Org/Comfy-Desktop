@@ -251,6 +251,18 @@ describe('installedConstraints', () => {
     expect(installedConstraints(after)).toBe('requests>=2.32.0\n')
   })
 
+  it("never floors the agent's runtime package, so an older pinned agent still resolves", () => {
+    const list = JSON.stringify([
+      { name: 'comfy-agent', version: '0.1.10' },
+      { name: 'comfy_agent_node', version: '22.23.2.post2' },
+      { name: 'requests', version: '2.32.0' }
+    ])
+    expect(
+      installedConstraints(list, pins({ 'comfy-agent': '0.1.7' }), 'comfy-agent\n'),
+      'comfy-agent 0.1.7 needs comfy-agent-node<=22.23.2.post1'
+    ).toBe('requests>=2.32.0\n')
+  })
+
   it('cannot be read from anything but a list of named, versioned packages', () => {
     expect(installedConstraints('error: no virtual environment found')).toBeNull()
     expect(installedConstraints('[{"name": "requests"}]')).toBeNull()

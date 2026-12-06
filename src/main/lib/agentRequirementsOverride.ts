@@ -15,6 +15,8 @@ const OVERRIDABLE = new Set([
   AGENT_GO
 ])
 
+const AGENT_PINNED_RUNTIME = new Set(['comfy-agent-node'])
+
 const EXACT_VERSION =
   /^(?:\d{1,6}!)?\d{1,6}(?:\.\d{1,6}){0,3}(?:(?:a|b|rc)\d{1,6})?(?:\.post\d{1,6})?(?:\.dev\d{1,6})?$/
 
@@ -262,7 +264,9 @@ export function installedConstraints(
   if (!installed) return null
   const agent = agentPackage(coreText)
   const free = (name: string): boolean =>
-    name === FRONTEND_PACKAGE ? pins.has(name) : OVERRIDABLE.has(name) || name === agent
+    name === FRONTEND_PACKAGE
+      ? pins.has(name)
+      : OVERRIDABLE.has(name) || AGENT_PINNED_RUNTIME.has(name) || name === agent
   const lines = installed
     .filter(({ name }) => !free(normalizePackageName(name)))
     .map(({ name, version }) => `${name}${version.includes('+') ? '==' : '>='}${version}`)
