@@ -172,8 +172,9 @@ export function buildRemoveDesktopSessionScript(
       sessionEnded = response.ok;
     } catch (_) {}
   }
+  const sessionLeft = sessionUid === undefined || (sessionUid === expectedUid && !sessionEnded);
   let superseded = false;
-  const dbExists = await firebaseDbExists();
+  const dbExists = sessionLeft ? false : await firebaseDbExists();
   const dbResult = dbExists === false ? 'kept' : dbExists === undefined ? 'failed' : await new Promise((resolve) => {
     const req = indexedDB.open('firebaseLocalStorageDb');
     req.onerror = () => resolve('failed');
@@ -199,7 +200,7 @@ export function buildRemoveDesktopSessionScript(
   let storedRemoved = false;
   let storedLeft = false;
   for (const storageName of ['localStorage', 'sessionStorage']) {
-    if (superseded) break;
+    if (superseded || sessionLeft) break;
     try {
       const storage = globalThis[storageName];
       const raw = storage.getItem(storageKey);
@@ -215,7 +216,6 @@ export function buildRemoveDesktopSessionScript(
       storedLeft = true;
     }
   }
-  const sessionLeft = sessionUid === undefined || (sessionUid === expectedUid && !sessionEnded);
   const desktopSessionLeft = superseded || dbResult === 'failed' || storedLeft || sessionLeft;
   if (!desktopSessionLeft && stillOwned()) {
     try { localStorage.removeItem(markerKey); } catch (_) {}

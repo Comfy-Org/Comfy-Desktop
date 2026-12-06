@@ -432,6 +432,34 @@ describe('buildRemoveDesktopSessionScript', () => {
     expect(localStorage.getItem(DESKTOP_SESSION_MARKER_KEY)).toBe(serializeMarker(MARKER))
   })
 
+  it.each([
+    ['could not be ended', { deleteStatus: 503 }],
+    ['could not be read', { readStatus: 503 }]
+  ])(
+    "keeps Desktop's stored user while its web session %s, so the next pass still sees the old grant",
+    async (_name, statuses) => {
+      const user = userWithToken('desktop-uid', 'fam-0')
+      await withStore('readwrite', (store) => store.put({ fbase_key: STORAGE_KEY, value: user }))
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(user))
+      holdMarker()
+      let reloads = (): number => 0
+      await expect(
+        run(removeScript(), webSession('desktop-uid', statuses), (win) => {
+          reloads = countReloads(win)
+        })
+      ).resolves.toBe('kept')
+
+      await expect(storedUid()).resolves.toBe('desktop-uid')
+      expect(localStorage.getItem(STORAGE_KEY)).toBe(JSON.stringify(user))
+      expect(localStorage.getItem(DESKTOP_SESSION_MARKER_KEY)).toBe(serializeMarker(MARKER))
+      await reloadsSettled()
+      expect(reloads()).toBe(0)
+      await expect(
+        run(buildReadStateScript(API_KEY, ORIGIN), webSession('desktop-uid'))
+      ).resolves.toMatchObject({ uid: 'desktop-uid', tokenFam: 'fam-0' })
+    }
+  )
+
   it("reloads the view once Desktop's session is gone", async () => {
     await seedUser('desktop-uid')
     holdMarker()

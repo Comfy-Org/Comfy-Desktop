@@ -728,6 +728,37 @@ describe('reconcileCloudViewSession', () => {
     expect(outcomes()).toEqual([{ outcome: 'signed_out' }, { outcome: 'signed_in' }])
   })
 
+  it('waits a whole second after the latest web session another view on the partition ended', async () => {
+    vi.useFakeTimers()
+    h.session.fam = 'fam-2'
+    const partition = {}
+    const endingView = (): FakeView =>
+      fakeView(
+        { uid: 'desktop-uid', marker: serializeMarker(marker()), tokenFam: 'fam-1' },
+        { partition }
+      )
+    await reconcileCloudViewSession(endingView().contents)
+
+    const signingIn = fakeView({ uid: null, marker: null }, { partition })
+    const run = reconcileCloudViewSession(signingIn.contents)
+    await vi.advanceTimersByTimeAsync(500)
+    expect(h.requestWebSessionToken).toHaveBeenCalledTimes(1)
+
+    await reconcileCloudViewSession(endingView().contents)
+    await vi.advanceTimersByTimeAsync(999)
+    expect(h.signInWithCustomToken).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(1)
+    await run
+
+    expect(h.signInWithCustomToken).toHaveBeenCalledTimes(1)
+    expect(outcomes()).toEqual([
+      { outcome: 'signed_out' },
+      { outcome: 'signed_out' },
+      { outcome: 'signed_in' }
+    ])
+  })
+
   it('signs a view in straight away when its partition ended no web session', async () => {
     vi.useFakeTimers()
     const run = reconcileCloudViewSession(fakeView({ uid: null, marker: null }).contents)

@@ -190,11 +190,16 @@ function isWaitingOutDecline(sub: string, fam: string | null): boolean {
 
 const signedOutAt = new WeakMap<object, number>()
 
-function waitForSignOutToAge(contents: WebContents): Promise<void> {
-  const endedAt = signedOutAt.get(contents.session)
-  const wait = endedAt === undefined ? 0 : endedAt + SIGN_IN_AFTER_SIGN_OUT_MS - Date.now()
-  if (wait <= 0) return Promise.resolve()
-  return new Promise((resolve) => setTimeout(resolve, Math.min(wait, SIGN_IN_AFTER_SIGN_OUT_MS)))
+async function waitForSignOutToAge(contents: WebContents): Promise<void> {
+  let waitedFor: number | undefined
+  for (;;) {
+    const endedAt = signedOutAt.get(contents.session)
+    if (endedAt === undefined || endedAt === waitedFor) return
+    const wait = endedAt + SIGN_IN_AFTER_SIGN_OUT_MS - Date.now()
+    if (wait <= 0) return
+    waitedFor = endedAt
+    await new Promise((resolve) => setTimeout(resolve, Math.min(wait, SIGN_IN_AFTER_SIGN_OUT_MS)))
+  }
 }
 
 const UNSETTLED = Symbol('unsettled')
