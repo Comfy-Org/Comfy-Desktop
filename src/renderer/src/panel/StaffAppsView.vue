@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { SECTION_TITLE_CLASS } from '../lib/sectionTitle'
-import { computed, ref, useId } from 'vue'
+import { computed, nextTick, ref, useId, useTemplateRef, watch } from 'vue'
+import { useResizeObserver } from '@vueuse/core'
+import { PopoverRoot, PopoverTrigger } from 'reka-ui'
 import { useI18n } from 'vue-i18n'
 import { AppWindow, Search } from '@lucide/vue'
 import Button from '@comfyorg/design-system/button/Button'
+import PopoverContent from '@comfyorg/design-system/popover/PopoverContent'
 import AppCardTile from './AppCardTile.vue'
 import BaseInput from '../components/ui/BaseInput.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
@@ -55,6 +58,22 @@ const CAPTION = SECTION_TITLE_CLASS
 const GRID_CLASS = 'm-0 grid list-none grid-cols-2 gap-3.5 p-0 @3xl:grid-cols-3 @5xl:grid-cols-4'
 
 const query = ref('')
+const searchOpen = ref(false)
+const searchAsIcon = ref(false)
+const toolbarRow = useTemplateRef<HTMLElement>('toolbarRow')
+
+let fitRun = 0
+async function fitToolbar(): Promise<void> {
+  const row = toolbarRow.value
+  const run = ++fitRun
+  if (!row || searchOpen.value) return
+  searchAsIcon.value = false
+  await nextTick()
+  if (run !== fitRun) return
+  searchAsIcon.value = row.scrollWidth > row.clientWidth
+}
+
+useResizeObserver(toolbarRow, () => void fitToolbar())
 const filters = ref<StaffAppFilters>(noStaffAppFilters())
 const keyboardFocusedId = ref<string | null>(null)
 const hoveredId = ref<string | null>(null)
@@ -148,6 +167,7 @@ function openPicked(app: HiddenAppCard): void {
   else if (app.opens === 'draft') emit('open-draft', app)
   else if (app.opens === 'hub') emit('open-hub-page', app)
 }
+watch([filtered, searchOpen], () => void fitToolbar(), { flush: 'post' })
 </script>
 
 <template>
@@ -164,10 +184,12 @@ function openPicked(app: HiddenAppCard): void {
     </header>
 
     <div
-      class="mx-auto flex min-h-8 w-full max-w-300 shrink-0 flex-wrap items-center gap-2 px-10 py-3"
+      ref="toolbarRow"
+      class="mx-auto flex min-h-8 w-full max-w-300 shrink-0 items-center gap-2 px-10 py-3"
+      data-testid="staff-apps-toolbar"
     >
       <div
-        class="flex flex-wrap items-center gap-1.5"
+        class="flex shrink-0 items-center gap-1.5"
         role="group"
         :aria-label="t('staffApps.filters.stage')"
         data-testid="staff-apps-stages"
@@ -185,7 +207,7 @@ function openPicked(app: HiddenAppCard): void {
           <span class="tabular-nums opacity-60">{{ choice.count }}</span>
         </button>
       </div>
-      <div class="ml-auto flex min-w-0 items-center gap-2">
+      <div class="ml-auto flex min-w-fit items-center justify-end gap-2">
         <button
           v-if="filtered"
           type="button"
@@ -195,7 +217,7 @@ function openPicked(app: HiddenAppCard): void {
         >
           {{ t('common.clearFilters') }}
         </button>
-        <div class="w-[220px] min-w-0">
+        <div v-if="!searchAsIcon" class="w-[220px] min-w-[150px] shrink">
           <BaseInput
             v-model="query"
             class="h-8 [&_input]:text-ui"
@@ -205,6 +227,32 @@ function openPicked(app: HiddenAppCard): void {
             <template #leading><Search :size="14" /></template>
           </BaseInput>
         </div>
+        <PopoverRoot v-else v-model:open="searchOpen">
+          <PopoverTrigger as-child>
+            <Button
+              type="button"
+              :variant="query ? 'secondary' : 'muted-textonly'"
+              size="icon"
+              :aria-label="t('staffApps.search')"
+              :title="t('staffApps.search')"
+              data-testid="staff-apps-search-toggle"
+            >
+              <Search :size="15" aria-hidden="true" />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="end" :side-offset="6" class="w-64 p-1.5">
+            <BaseInput
+              v-model="query"
+              class="h-8 [&_input]:text-ui"
+              :placeholder="t('staffApps.search')"
+              :aria-label="t('staffApps.search')"
+              data-testid="staff-apps-search-compact"
+              @keydown.enter="searchOpen = false"
+            >
+              <template #leading><Search :size="14" /></template>
+            </BaseInput>
+          </PopoverContent>
+        </PopoverRoot>
       </div>
     </div>
 

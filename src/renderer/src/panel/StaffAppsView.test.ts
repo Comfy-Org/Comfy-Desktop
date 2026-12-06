@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { mount, type DOMWrapper } from '@vue/test-utils'
+import { describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount, type DOMWrapper } from '@vue/test-utils'
 
 import '../assets/main.css'
 import StaffAppsView from './StaffAppsView.vue'
@@ -350,6 +350,23 @@ describe('StaffAppsView', () => {
 
     expect(cardIds(wrapper)).toHaveLength(2)
     wrapper.unmount()
+  })
+
+  it('folds the search into an icon when the stage chips leave it no room on the line', async () => {
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(900)
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(500)
+    const wrapper = mountPage([...EVERY_STAGE, RESHOOT])
+
+    await wrapper.get('[data-testid="staff-apps-stage-off"]').trigger('click')
+    await flushPromises()
+
+    const toolbar = wrapper.get('[data-testid="staff-apps-toolbar"]')
+    expect(toolbar.find('input').exists()).toBe(false)
+    expect(toolbar.get('[data-testid="staff-apps-search-toggle"]').attributes('aria-label')).toBe(
+      'Search development apps'
+    )
+    wrapper.unmount()
+    vi.restoreAllMocks()
   })
 
   it('says nothing matches the filters, and clears them from there', async () => {
