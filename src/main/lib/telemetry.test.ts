@@ -454,6 +454,7 @@ describe('telemetry.bucketError', () => {
         "UnauthorizedAccessException: Access to the path 'C:\\ComfyUI' is denied."
       )
     ).toBe('permissions')
+    expect(telemetry.bucketError('Access\nis denied')).toBe('permissions')
     expect(telemetry.bucketError({ code: 'ERR_ACCESS_DENIED', message: 'blocked' })).toBe(
       'permissions'
     )

@@ -17,6 +17,12 @@ export type ErrorBucket =
   | 'other'
   | 'unknown'
 
+function deniesAccess(message: string): boolean {
+  const accessAt = message.search(/\baccess\b/)
+  if (accessAt < 0) return false
+  return /\bdenied\b/.test(message.slice(accessAt)) || /\bdenied access\b/.test(message)
+}
+
 export function bucketError(input: unknown): ErrorBucket {
   const record = input && typeof input === 'object' ? (input as Record<string, unknown>) : null
   const cause =
@@ -110,7 +116,7 @@ export function bucketError(input: unknown): ErrorBucket {
     return 'disk'
   if (
     message.includes('permission') ||
-    /\baccess\b.*\bdenied\b|\bdenied access\b/.test(message) ||
+    deniesAccess(message) ||
     message.includes('err_access_denied') ||
     /\b(?:eacces|eperm|erofs)\b/.test(message)
   )
