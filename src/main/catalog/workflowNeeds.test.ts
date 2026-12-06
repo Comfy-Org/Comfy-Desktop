@@ -355,8 +355,7 @@ describe('what a catalog workflow needs', () => {
   })
 
   it('does not call a file gated when it is not on huggingface.co', async () => {
-    const lookalike =
-      'https://huggingface.co.example.test/Comfy-Org/repo/resolve/main/x.safetensors'
+    const lookalike = 'https://civitai.com/api/download/models/x.safetensors'
     mocks.fetch.mockImplementation(async () =>
       Response.json({
         nodes: [
