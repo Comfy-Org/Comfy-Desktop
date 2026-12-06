@@ -582,7 +582,7 @@
     "addExistingBuild": "添加现有构建",
     "filterThisComputer": "此电脑",
     "whereLabel": "运行位置",
-    "sortLabel": "排序",
+    "sortLabel": "排序方式",
     "sortLastUsed": "最近使用",
     "sortName": "名称",
     "searchBuilds": "搜索构建",

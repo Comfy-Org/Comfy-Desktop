@@ -582,7 +582,7 @@
     "addExistingBuild": "Add existing build",
     "filterThisComputer": "This computer",
     "whereLabel": "Where it runs",
-    "sortLabel": "Sort",
+    "sortLabel": "Sort by",
     "sortLastUsed": "Last used",
     "sortName": "Name",
     "searchBuilds": "Search builds",

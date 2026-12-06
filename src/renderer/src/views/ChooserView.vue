@@ -15,7 +15,7 @@ import { emitTelemetryAction } from '../lib/telemetry'
 import { Plus, RefreshCw, Search, Server } from '@lucide/vue'
 import WhyTryCloudModal from '../components/WhyTryCloudModal.vue'
 import BaseInput from '../components/ui/BaseInput.vue'
-import BaseSelect from '../components/ui/BaseSelect.vue'
+import SortMenu from '../panel/SortMenu.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import SplitButton from '../components/ui/SplitButton.vue'
@@ -104,8 +104,9 @@ function installationIsInSelectedScope(inst: Installation): boolean {
   return isInstallationInWorkspace(inst, dashboardScope.selectedWorkspaceId)
 }
 
-const sortOrder = ref<'used' | 'name'>('used')
-const sortOptions = computed(() => [
+type SortOrder = 'used' | 'name'
+const sortOrder = ref<SortOrder>('used')
+const sortOptions = computed((): { value: SortOrder; label: string }[] => [
   { value: 'used', label: t('chooser.sortLastUsed') },
   { value: 'name', label: t('chooser.sortName') }
 ])
@@ -280,8 +281,9 @@ const gridHandlers = {
           v-model="activeFilter"
           :options="whereOptions"
           :label="t('chooser.whereLabel')"
+          class="shrink-0"
         />
-        <div class="ml-auto flex items-center gap-2">
+        <div class="ml-auto flex min-w-0 flex-1 basis-0 items-center justify-end gap-2">
           <Button
             v-if="authStore.isSignedIn"
             variant="muted-textonly"
@@ -302,15 +304,14 @@ const gridHandlers = {
               }"
             />
           </Button>
-          <div v-if="!hasNoBuilds" class="w-38">
-            <BaseSelect
-              v-model="sortOrder"
-              :options="sortOptions"
-              :aria-label="t('chooser.sortLabel')"
-              compact
-            />
-          </div>
-          <div v-if="!hasNoBuilds" class="chooser-search w-[220px]">
+          <SortMenu
+            v-if="!hasNoBuilds"
+            v-model="sortOrder"
+            :label="t('chooser.sortLabel')"
+            :options="sortOptions"
+            test-id="chooser-sort"
+          />
+          <div v-if="!hasNoBuilds" class="chooser-search min-w-24 flex-1 basis-0 max-w-[220px]">
             <BaseInput
               v-model="searchQuery"
               class="h-8 [&_input]:text-[13px]"
