@@ -2464,6 +2464,9 @@ describe('a workflow with a gated Hugging Face model', () => {
     const dialogs = useDialogs()
     const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
     await pickTarget(dialog, 'local:sandbox')
+    await vi.waitFor(() =>
+      expect(document.activeElement?.getAttribute('data-testid')).toBe('catalog-workflow-target')
+    )
 
     await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
     await flushPromises()
