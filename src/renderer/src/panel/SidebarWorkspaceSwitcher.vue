@@ -9,6 +9,7 @@ import PopoverContent from '@comfyorg/design-system/popover/PopoverContent'
 import SearchInput from '@comfyorg/design-system/search-input/SearchInput'
 import Skeleton from '@comfyorg/design-system/skeleton/Skeleton'
 import WorkspaceAvatar from '../components/WorkspaceAvatar.vue'
+import PlatformLinkExplore from './__explore__/platform-link/PlatformLinkExplore.vue'
 import { useAuthStore } from '../stores/authStore'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
 import { useSelectedWorkspace } from '../composables/useSelectedWorkspace'
@@ -301,6 +302,7 @@ async function signOut(): Promise<void> {
                   t('devPlatform.workspaceMenu.managePlanAndCredits')
                 }}</span>
               </Button>
+              <PlatformLinkExplore place="account" />
             </section>
 
             <div class="flex flex-col py-2">
