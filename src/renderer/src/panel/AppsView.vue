@@ -122,11 +122,20 @@ const templateSearch = computed(() => ({
       [...filters.value[group]].sort()
     ])
   ),
+  filter_category: [...workflowBrowse.value].sort(),
   sort: workflowSort.value,
-  active_filters: activeFilterCount(filters.value)
+  active_filters: activeFilterCount(filters.value) + workflowBrowse.value.length
 }))
 let lastTemplateSearch = templateSearch.value
-const catalogLoaded = computed(() => listedWorkflows.value.length > 0)
+const catalogLoaded = ref(false)
+
+function showCatalog(workflows: CatalogWorkflow[]): void {
+  listedWorkflows.value = workflows
+  if (catalogLoaded.value) return
+  catalogLoaded.value = true
+  const { filter_category, active_filters } = templateSearch.value
+  lastTemplateSearch = { ...lastTemplateSearch, filter_category, active_filters }
+}
 
 watchDebounced(
   [templateSearch, catalogLoaded],
@@ -473,7 +482,7 @@ onBeforeUnmount(() => {
           :browse="workflowBrowse"
           :sort="workflowSort"
           :scroll-element="scroller"
-          @loaded="listedWorkflows = $event"
+          @loaded="showCatalog"
           @clear-filters="clearWorkflowFilters"
           @open-workflow="(workflow, position) => emit('open-workflow', workflow, position)"
           @clear-search="queries.workflows = ''"

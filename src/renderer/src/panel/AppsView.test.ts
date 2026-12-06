@@ -1454,6 +1454,7 @@ describe('Explore Workflows', () => {
       query: 'video',
       filter_runs_on: [],
       filter_model: ['kling', 'ltx'],
+      filter_category: [],
       sort: 'recommended',
       active_filters: 2,
       result_count: 2
@@ -1464,12 +1465,24 @@ describe('Explore Workflows', () => {
     onMenu('explore-sort-newest').click()
     await flushPromises()
     await settled()
-    expect(searches).toEqual([search, { ...search, sort: 'newest' }])
+    const sorted = { ...search, sort: 'newest' }
+    expect(searches).toEqual([search, sorted])
+
+    await openFilter(wrapper, 'category')
+    await pickOnMenu('workflow-browse-video')
+    await closeFilters()
+    await settled()
+    expect(searches.at(-1), 'a category pick').toEqual({
+      ...sorted,
+      filter_category: ['video'],
+      active_filters: 3,
+      result_count: 1
+    })
 
     await clearFromMenu(wrapper)
     await wrapper.get('input').setValue('')
     await settled()
-    expect(searches, 'clearing the search').toHaveLength(2)
+    expect(searches, 'clearing the search').toHaveLength(3)
     wrapper.unmount()
   })
 
@@ -1492,9 +1505,33 @@ describe('Explore Workflows', () => {
         query: 'video',
         filter_runs_on: [],
         filter_model: [],
+        filter_category: [],
         sort: 'recommended',
         active_filters: 0,
         result_count: 2
+      }
+    ])
+    wrapper.unmount()
+  })
+
+  it('reports a search with no matches when the catalog loads empty', async () => {
+    window.localStorage.clear()
+    listCatalogWorkflows.mockResolvedValue([])
+    const wrapper = await mountWorkflows()
+    const searches = captureSearches()
+
+    await wrapper.get('input').setValue('video')
+    await settled()
+
+    expect(searches).toEqual([
+      {
+        query: 'video',
+        filter_runs_on: [],
+        filter_model: [],
+        filter_category: [],
+        sort: 'recommended',
+        active_filters: 0,
+        result_count: 0
       }
     ])
     wrapper.unmount()
