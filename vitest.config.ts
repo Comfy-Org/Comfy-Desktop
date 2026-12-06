@@ -6,6 +6,7 @@ import tailwindcss from '@tailwindcss/vite'
 
 const RENDERER_TESTS_THAT_READ_FILES = [
   'src/renderer/csp.test.ts',
+  'src/renderer/telemetryContract.test.ts',
   'src/renderer/src/lib/localeCoverage.test.ts'
 ]
 const INJECTED_PAGE_SCRIPT_TESTS = [
