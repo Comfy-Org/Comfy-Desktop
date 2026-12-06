@@ -422,6 +422,7 @@ describe('telemetry.bucketError', () => {
     ['workspace not found', 'other'],
     ['Access token expired', 'other'],
     ['prefetch skipped for filepath', 'other'],
+    ['Aborted (core dumped)', 'other'],
     ['something blew up', 'other'],
     ['this is just a sentence', 'other'],
     ['', 'unknown']
@@ -431,6 +432,14 @@ describe('telemetry.bucketError', () => {
 
   it('accepts Error instances', () => {
     expect(telemetry.bucketError(new Error('connection timeout'))).toBe('timeout')
+  })
+
+  it('buckets aborted operations as cancelled', () => {
+    const controller = new AbortController()
+    controller.abort()
+    const named = Object.assign(new Error('Flow stopped'), { name: 'AbortError' })
+    expect(telemetry.bucketError(controller.signal.reason)).toBe('cancelled')
+    expect(telemetry.bucketError(named)).toBe('cancelled')
   })
 
   it('uses messages from serialized error objects', () => {

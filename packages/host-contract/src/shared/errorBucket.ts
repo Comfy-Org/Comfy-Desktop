@@ -42,7 +42,7 @@ export function bucketError(input: unknown): ErrorBucket {
   const raw = [code, name, detail].filter(Boolean).join(' ')
   if (!raw) return 'unknown'
   const message = raw.toLowerCase()
-  if (/\bcancel/.test(message)) return 'cancelled'
+  if (/\bcancel/.test(message) || name === 'AbortError' || code === 'ABORT_ERR') return 'cancelled'
   if (/\btimeout/.test(message)) return 'timeout'
   if (
     message.includes('out of memory') ||
