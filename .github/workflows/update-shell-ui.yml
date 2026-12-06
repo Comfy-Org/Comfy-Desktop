@@ -1,0 +1,77 @@
+name: Update shell-ui dependency
+
+on:
+  schedule:
+    - cron: '23,53 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-shell-ui-dependency
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    if: github.repository == 'Comfy-Org/Comfy-Desktop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Check npm for a newer stable release
+        id: version
+        run: |
+          current=$(node -p "require('./package.json').dependencies['@comfyorg/shell-ui']")
+          latest=$(npm view @comfyorg/shell-ui@latest version --registry=https://registry.npmjs.org)
+          stable='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          if [[ ! "$current" =~ $stable || ! "$latest" =~ $stable ]]; then
+            echo "::error::Expected exact stable shell-ui versions (pinned: $current, latest: $latest)."
+            exit 1
+          fi
+          newer=$(printf '%s\n' "$current" "$latest" | sort -V | tail -n 1)
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+          if [[ "$newer" != "$current" ]]; then
+            echo 'update=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Update package and lockfile
+        if: steps.version.outputs.update == 'true'
+        env:
+          SHELL_UI_VERSION: ${{ steps.version.outputs.latest }}
+        run: pnpm add "@comfyorg/shell-ui@$SHELL_UI_VERSION" --save-exact --lockfile-only --ignore-scripts
+
+      - name: Mint bot app token
+        id: app
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.CLOUD_CODE_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Open or update shell-ui dependency PR
+        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1
+        with:
+          token: ${{ steps.app.outputs.token }}
+          base: main
+          branch: bot/update-shell-ui
+          reviewers: huang47
+          delete-branch: true
+          add-paths: |
+            package.json
+            pnpm-lock.yaml
+          commit-message: 'chore(deps): bump @comfyorg/shell-ui to ${{ steps.version.outputs.latest }}'
+          title: 'chore(deps): bump @comfyorg/shell-ui to ${{ steps.version.outputs.latest }}'
+          body: |
+            Updates Desktop's exact shell-ui dependency and pnpm lockfile to the npm latest release.
