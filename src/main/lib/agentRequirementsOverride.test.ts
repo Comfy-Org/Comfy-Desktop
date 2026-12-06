@@ -665,8 +665,29 @@ describe('placeholderAgentFloor', () => {
     )
   })
 
+  it('floors an installed pre-release at its own release', () => {
+    expect(placeholderAgentFloor('comfy-agent\n', listed('0.1.0rc3'))).toEqual({
+      coreText: 'comfy-agent\n',
+      placeholder: 'comfy-agent==0.1.0rc3',
+      prerelease: true,
+      constraints: 'comfy-agent>=0.1.0\n',
+      agentFloor: 'comfy-agent>=0.1.0\n'
+    })
+  })
+
+  it.each([
+    ['0.2.0rc3', 'comfy-agent>=0.2.0\n'],
+    ['0.1.1.dev4', 'comfy-agent>=0.1.1\n'],
+    ['0.3.0b1.dev2', 'comfy-agent>=0.3.0\n'],
+    ['1!2.0a1', 'comfy-agent>=1!2.0\n']
+  ])('floors the installed pre-release %s at %s', (version, agentFloor) => {
+    expect(placeholderAgentFloor('comfy-agent\n', listed(version))?.agentFloor).toBe(agentFloor)
+  })
+
   it.each([
     ['a released agent is installed', 'comfy-agent\n', listed('0.1.0')],
+    ['a post-release agent is installed', 'comfy-agent\n', listed('0.1.0.post1')],
+    ["core's file pins a pre-release", 'comfy-agent==0.1.0rc3\n', listed('0.1.0rc3')],
     [
       'a 0.0.0 post-release already above the floor is installed',
       'comfy-agent\n',
