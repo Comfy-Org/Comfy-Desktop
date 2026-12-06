@@ -134,7 +134,11 @@ export function forgetGatedLookups(urls?: readonly string[]): void {
 }
 
 export async function gatedModels<T extends { url: string }>(models: readonly T[]): Promise<T[]> {
-  forgetGatedLookups(models.map(({ url }) => url))
+  for (const { url } of models) {
+    if (!isTrustedHuggingFaceUrl(url)) continue
+    lookups.delete(url)
+    gatedUrls.delete(url)
+  }
   const answers = await Promise.all(models.map(({ url }) => lookUp(url)))
   return models.filter((_, index) => Boolean(answers[index]?.gatedRepoUrl))
 }

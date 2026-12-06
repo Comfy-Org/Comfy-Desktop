@@ -484,6 +484,7 @@ async function pointToGetAccess(): Promise<void> {
   error.value = gatedRefusal(gatedRows.value.length)
   const first = gatedRows.value[0]
   if (!first) return
+  if (!shownRows.value.includes(first)) showAllFiles.value = true
   await nextTick()
   rowButton('get-access', first)?.focus()
 }

@@ -2604,6 +2604,35 @@ describe('a workflow with a gated Hugging Face model', () => {
     expect(launchCatalogWorkflow).not.toHaveBeenCalled()
   })
 
+  it('opens the full list when the gated file is past the first rows, and points to its Get access', async () => {
+    const open = Array.from({ length: 6 }, (_, index) => ({
+      filename: `open-${index}.safetensors`,
+      directory: 'checkpoints',
+      sizeBytes: 1_000_000
+    }))
+    catalogWorkflowNeeds.mockResolvedValue({
+      ...GATED_NEEDS,
+      models: [...open, GATED_NEEDS.models[0]!, GATED_NEEDS.models[1]!]
+    })
+    const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+    await vi.waitFor(() =>
+      expect(document.activeElement?.getAttribute('data-testid')).toBe('catalog-workflow-target')
+    )
+    expect(
+      dialog.find('[data-testid="workflow-needs-get-access-ltx_fp8.safetensors"]').exists(),
+      'the gated file starts below the cut'
+    ).toBe(false)
+
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+
+    expect(launchCatalogWorkflow).not.toHaveBeenCalled()
+    expect(document.activeElement?.getAttribute('data-testid')).toBe(
+      'workflow-needs-get-access-ltx_fp8.safetensors'
+    )
+  })
+
   it('counts every gated file in the message', async () => {
     catalogWorkflowNeeds.mockResolvedValue({
       ...GATED_NEEDS,

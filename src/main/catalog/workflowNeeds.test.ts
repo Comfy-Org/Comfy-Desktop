@@ -440,6 +440,15 @@ describe('what a catalog workflow needs', () => {
     expect(await gatedModels([vae, unet]), 'the access was granted somewhere else').toEqual([])
   })
 
+  it('checks the gate afresh for a model it last saw as open, and answers it once it is gated', async () => {
+    await catalogWorkflowNeeds('ltx')
+    const vae = { filename: 'ltx_vae.safetensors', directory: 'vae', url: VAE }
+    expect(await gatedModels([vae])).toEqual([])
+
+    answers[VAE] = GATED
+    expect(await gatedModels([vae]), 'the access was taken away').toEqual([vae])
+  })
+
   it('answers nothing for a workflow Explore is not showing', async () => {
     expect(await catalogWorkflowNeeds('https://example.com')).toBeNull()
     expect(mocks.fetch).not.toHaveBeenCalled()
