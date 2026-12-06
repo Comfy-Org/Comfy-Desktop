@@ -13,16 +13,18 @@ import type { Installation } from '../types/ipc'
 vi.mock('../components/settings/ComfyUISettingsContent.vue', () => ({
   default: {
     name: 'ComfyUISettingsContent',
-    props: [
-      'installation',
-      'globalSettingsSnapshot',
-      'pageActionsTarget',
-      'pageTitleTarget',
-      'initialTab',
-      'openEpoch',
-      'autoAction',
-      'autoActionNonce'
-    ],
+    props: {
+      installation: Object,
+      globalSettingsSnapshot: Object,
+      pageActionsTarget: String,
+      pageTitleTarget: String,
+      initialTab: String,
+      openEpoch: Number,
+      autoAction: String,
+      autoActionNonce: Number,
+      activeOperation: Object,
+      offersOperationLogs: Boolean
+    },
     emits: [
       'show-progress',
       'navigate-list',
@@ -429,6 +431,63 @@ describe('BuildDetailsView', () => {
 
       expect(currentContent().exists()).toBe(true)
       expect(currentContent().props('autoAction'), 'Copy does not ask for a name again').toBeNull()
+    })
+
+    it('keeps the build page and shows the update on it while ComfyUI updates', async () => {
+      const { wrapper, currentContent } = await mountDetails(INSTALL, NO_BUILD_PAGE_REQUEST)
+
+      setOperation('a', {
+        opKind: 'update',
+        actionId: 'update-comfyui',
+        title: 'Update ComfyUI',
+        flatStatus: 'Downloading…',
+        flatPercent: 40,
+        activePercent: 40
+      })
+      await flushPromises()
+
+      expect(currentContent().exists(), 'the settings stay on the page').toBe(true)
+      expect(wrapper.find('[data-testid="home-build-updating"]').exists()).toBe(false)
+      expect(currentContent().props('activeOperation')).toMatchObject({
+        done: false,
+        actionId: 'update-comfyui',
+        title: 'Update ComfyUI',
+        cancellable: true
+      })
+
+      useProgressStore().operations.delete('a')
+      await flushPromises()
+
+      expect(currentContent().props('activeOperation')).toBeNull()
+    })
+
+    it('says Cancelling and offers no second Cancel once the update is being cancelled', async () => {
+      const { currentContent } = await mountDetails(INSTALL, NO_BUILD_PAGE_REQUEST)
+
+      setOperation('a', {
+        opKind: 'update',
+        actionId: 'update-comfyui',
+        title: 'Update ComfyUI',
+        flatStatus: 'Downloading…',
+        cancelRequested: true
+      })
+      await flushPromises()
+
+      expect(currentContent().props('activeOperation')).toMatchObject({
+        status: 'Cancelling…',
+        cancellable: false
+      })
+    })
+
+    it('opens the build logs from the update on the build page', async () => {
+      const { currentContent } = await mountDetails(INSTALL, NO_BUILD_PAGE_REQUEST)
+      setOperation('a', { opKind: 'update', actionId: 'update-comfyui', title: 'Update ComfyUI' })
+      await flushPromises()
+
+      expect(currentContent().props('offersOperationLogs')).toBe(true)
+      currentContent().vm.$emit('op-view-logs')
+
+      expect(viewBuildLogs).toHaveBeenCalledWith('a')
     })
 
     it('does not ask for the Copy name again after the name prompt was cancelled', async () => {
