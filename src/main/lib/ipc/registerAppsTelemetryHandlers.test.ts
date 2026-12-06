@@ -195,6 +195,18 @@ describe('the credit balance after a run', () => {
     expect(mocks.refreshCreditBalanceAfterRun).toHaveBeenCalledOnce()
   })
 
+  it.fails(
+    'known gap: asks for a refetch when a Comfy Cloud run finishes, so a run longer than a minute shows its charge',
+    async () => {
+      await trackFromAppsPage(EVENT, {
+        name: 'run_finished',
+        props: { where: 'cloud', outcome: 'success' }
+      })
+
+      expect(mocks.refreshCreditBalanceAfterRun).toHaveBeenCalledOnce()
+    }
+  )
+
   it('asks for no refetch for a run event Desktop refused', async () => {
     mocks.isAppsPage = false
 

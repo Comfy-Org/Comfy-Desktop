@@ -48,6 +48,8 @@ export default defineConfig({
             'scripts/eslint/**/*.test.ts',
             'e2e/support/videoRecording.test.ts',
             'e2e/support/appShutdown.test.ts',
+            'e2e/support/spendCap.test.ts',
+            'e2e/support/realSummary.test.ts',
             'scripts/preview/**/*.test.mjs',
             'scripts/dev-app/**/*.test.mjs',
             ...RENDERER_TESTS_THAT_READ_FILES
