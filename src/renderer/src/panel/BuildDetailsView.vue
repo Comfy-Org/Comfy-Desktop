@@ -18,7 +18,8 @@ import {
   operationFailureOf,
   operationTask,
   uninstallFailureOf,
-  useBuildProgress
+  useBuildProgress,
+  useConfirmStopTask
 } from '../composables/useBuildProgress'
 import { installTypeMetaForInstall } from '../lib/installTypeIcon'
 import { joinDistinctFacts } from '../lib/formatting'
@@ -59,7 +60,23 @@ const { progress, viewLogs } = useBuildProgress(() => installation)
 const uninstalling = computed(() => progress.value?.kind === 'uninstall')
 const updating = computed(() => progress.value?.kind === 'update')
 const working = computed(() => progress.value?.kind === 'working')
-const cardReplacesSettings = computed(() => uninstalling.value || updating.value || working.value)
+const cardReplacesSettings = computed(() => uninstalling.value || working.value)
+const confirmStopTask = useConfirmStopTask()
+const updateInPlace = computed(() => {
+  const current = progress.value
+  if (current?.kind !== 'update') return null
+  const op = progressStore.operations.get(installation.id)
+  return {
+    percent: current.percent ?? -1,
+    status: current.phase,
+    done: false,
+    ok: null,
+    error: null,
+    cancellable: current.cancellable,
+    title: op?.title ?? '',
+    actionId: op?.actionId ?? 'update-comfyui'
+  }
+})
 const uninstallFailure = computed(() => uninstallFailureOf(progressStore, installation.id))
 const operationFailure = computed(() => operationFailureOf(progressStore, installation.id))
 const failedTaskTitle = computed(() => {
@@ -266,12 +283,14 @@ onUnmounted(() => unsubscribeSettings?.())
           :open-epoch="request.tabNonce"
           :auto-action="pendingAction"
           :auto-action-nonce="request.nonce"
+          :active-operation="updateInPlace"
           class="min-h-0 flex-auto"
           @show-progress="emit('show-progress', $event)"
           @navigate-list="emit('back')"
           @request-close="emit('back')"
           @primary-action="handlePrimaryAction"
           @auto-action-started="acknowledgeStartedAction"
+          @op-cancel="confirmStopTask(installation.id, installation.name)"
         />
       </template>
     </div>

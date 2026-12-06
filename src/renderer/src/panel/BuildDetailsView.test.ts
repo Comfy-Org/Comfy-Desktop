@@ -21,7 +21,8 @@ vi.mock('../components/settings/ComfyUISettingsContent.vue', () => ({
       'initialTab',
       'openEpoch',
       'autoAction',
-      'autoActionNonce'
+      'autoActionNonce',
+      'activeOperation'
     ],
     emits: [
       'show-progress',
@@ -429,6 +430,34 @@ describe('BuildDetailsView', () => {
 
       expect(currentContent().exists()).toBe(true)
       expect(currentContent().props('autoAction'), 'Copy does not ask for a name again').toBeNull()
+    })
+
+    it('keeps the build page and shows the update on it while ComfyUI updates', async () => {
+      const { wrapper, currentContent } = await mountDetails(INSTALL, NO_BUILD_PAGE_REQUEST)
+
+      setOperation('a', {
+        opKind: 'update',
+        actionId: 'update-comfyui',
+        title: 'Update ComfyUI',
+        flatStatus: 'Downloading…',
+        flatPercent: 40,
+        activePercent: 40
+      })
+      await flushPromises()
+
+      expect(currentContent().exists(), 'the settings stay on the page').toBe(true)
+      expect(wrapper.find('[data-testid="home-build-updating"]').exists()).toBe(false)
+      expect(currentContent().props('activeOperation')).toMatchObject({
+        done: false,
+        actionId: 'update-comfyui',
+        title: 'Update ComfyUI',
+        cancellable: true
+      })
+
+      useProgressStore().operations.delete('a')
+      await flushPromises()
+
+      expect(currentContent().props('activeOperation')).toBeNull()
     })
 
     it('does not ask for the Copy name again after the name prompt was cancelled', async () => {
