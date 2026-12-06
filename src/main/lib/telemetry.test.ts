@@ -419,6 +419,12 @@ describe('telemetry.bucketError', () => {
     ],
     ['source_missing', 'source_missing'],
     ['Access is denied', 'permissions'],
+    [
+      'macOS denied access to "/Users/example/ComfyUI". Please grant access, then retry.',
+      'permissions'
+    ],
+    ['PollingTimeoutError: Polling aborted due to error: Polling timed out', 'timeout'],
+    ['requests.exceptions.ReadTimeout: read timed out', 'timeout'],
     ['workspace not found', 'other'],
     ['Access token expired', 'other'],
     ['prefetch skipped for filepath', 'other'],

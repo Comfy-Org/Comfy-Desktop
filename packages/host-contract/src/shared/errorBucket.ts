@@ -42,8 +42,9 @@ export function bucketError(input: unknown): ErrorBucket {
   const raw = [code, name, detail].filter(Boolean).join(' ')
   if (!raw) return 'unknown'
   const message = raw.toLowerCase()
-  if (/\bcancel/.test(message) || name === 'AbortError' || code === 'ABORT_ERR') return 'cancelled'
-  if (/\btimeout/.test(message)) return 'timeout'
+  if (message.includes('cancel') || name === 'AbortError' || code === 'ABORT_ERR')
+    return 'cancelled'
+  if (message.includes('timeout')) return 'timeout'
   if (
     message.includes('out of memory') ||
     message.includes('outofmemoryerror') ||
@@ -101,15 +102,15 @@ export function bucketError(input: unknown): ErrorBucket {
   if (
     /\b(?:econnrefused|econnreset|enotfound|eai_again|enetunreach|etimedout)\b/.test(message) ||
     /net::err_[a-z0-9_]+/.test(message) ||
-    /\bnetwork/.test(message) ||
+    message.includes('network') ||
     /\bfetch\b/.test(message)
   )
     return 'network'
-  if (/\bdisk/.test(message) || /\bspace\b/.test(message) || /\benospc\b/.test(message))
+  if (message.includes('disk') || /\bspace\b/.test(message) || message.includes('enospc'))
     return 'disk'
   if (
-    /\bpermission/.test(message) ||
-    /\baccess (?:is )?denied\b/.test(message) ||
+    message.includes('permission') ||
+    /\b(?:access (?:is )?denied|denied access)\b/.test(message) ||
     /\b(?:eacces|eperm|erofs)\b/.test(message)
   )
     return 'permissions'
