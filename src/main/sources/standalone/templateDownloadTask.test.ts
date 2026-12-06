@@ -181,24 +181,47 @@ describe('template model download task', () => {
     forgetTemplateDownload('policy-1')
   })
 
-  it('starts model jobs with the session it was given, and with none when it was given none', async () => {
+  it('starts only huggingface.co model jobs in the Hugging Face session', async () => {
     const huggingFace = { partition: 'persist:huggingface' } as unknown as Electron.Session
+    const hfUrl = 'https://huggingface.co/o/r/resolve/main/a.safetensors'
+    const civitaiUrl = 'https://civitai.com/api/download/models/1'
+    resolveTemplateModelsFromJson.mockReturnValue([
+      { filename: 'a.safetensors', directory: 'checkpoints', url: hfUrl },
+      { filename: 'b.safetensors', directory: 'loras', url: civitaiUrl }
+    ])
     startTemplateDownloadTask(
       'session-1',
       { id: 'install-1' } as unknown as InstallationRecord,
       'example',
       0,
-      { sendOutput, session: huggingFace },
+      { sendOutput, huggingFaceSession: huggingFace },
       WORKFLOW
     )
-    start('session-2')
     await vi.waitFor(() => expect(startManagedModelJob).toHaveBeenCalledTimes(2))
 
-    const sessions = startManagedModelJob.mock.calls.map(
-      ([opts]) => (opts as { session?: unknown }).session
+    const sessions = Object.fromEntries(
+      startManagedModelJob.mock.calls.map(([opts]) => {
+        const { url, session } = opts as { url: string; session?: unknown }
+        return [url, session]
+      })
     )
-    expect(sessions).toEqual([huggingFace, undefined])
+    expect(sessions).toEqual({ [hfUrl]: huggingFace, [civitaiUrl]: undefined })
     forgetTemplateDownload('session-1')
+  })
+
+  it('starts model jobs with no session when it was given none', async () => {
+    resolveTemplateModelsFromJson.mockReturnValue([
+      {
+        filename: 'a.safetensors',
+        directory: 'checkpoints',
+        url: 'https://huggingface.co/o/r/resolve/main/a.safetensors'
+      }
+    ])
+    start('session-2')
+    await vi.waitFor(() => expect(startManagedModelJob).toHaveBeenCalled())
+
+    const opts = startManagedModelJob.mock.calls[0]![0] as { session?: unknown }
+    expect(opts.session).toBeUndefined()
     forgetTemplateDownload('session-2')
   })
 

@@ -142,7 +142,12 @@ async function startMissingModels(
     installation,
     id,
     totalBytes,
-    { sendOutput: () => {}, models, skipInputAssets: true, session: huggingFaceSession() },
+    {
+      sendOutput: () => {},
+      models,
+      skipInputAssets: true,
+      huggingFaceSession: huggingFaceSession()
+    },
     graph
   )
   const files = models.map(({ directory, filename }) => ({ directory, filename }))

@@ -6,7 +6,7 @@ import {
   type ModelJobReleaseIntent
 } from '../../lib/comfyDownloadManager'
 import { isSecurePublicDownloadUrl } from '../../lib/downloadUrlPolicy'
-import { isGatedDownloadError } from '../../lib/huggingFaceGate'
+import { isGatedDownloadError, isTrustedHuggingFaceUrl } from '../../lib/huggingFaceGate'
 import {
   areModelsPresent,
   getModelsBaseDir,
@@ -70,7 +70,7 @@ interface StartOpts {
   sendOutput: (text: string) => void
   models?: TemplateModelDownload[]
   skipInputAssets?: boolean
-  session?: Electron.Session
+  huggingFaceSession?: Electron.Session
 }
 
 export function startTemplateDownloadTask(
@@ -105,7 +105,7 @@ export function startTemplateDownloadTask(
     sendOutput: log,
     models: opts.models,
     skipInputAssets: opts.skipInputAssets,
-    session: opts.session
+    huggingFaceSession: opts.huggingFaceSession
   }
 
   log(
@@ -208,7 +208,7 @@ async function runTask(
   templateId: string,
   state: TemplateDownloadState,
   signal: AbortSignal,
-  { sendOutput, models: chosenModels, skipInputAssets, session }: StartOpts,
+  { sendOutput, models: chosenModels, skipInputAssets, huggingFaceSession }: StartOpts,
   workflowJson: unknown
 ): Promise<void> {
   if (!skipInputAssets) {
@@ -322,7 +322,9 @@ async function runTask(
               directory: f.directory,
               installationId: installation.id,
               source: 'template',
-              ...(session ? { session } : {}),
+              ...(huggingFaceSession && isTrustedHuggingFaceUrl(model.url)
+                ? { session: huggingFaceSession }
+                : {}),
               validateUrl: isSecurePublicDownloadUrl,
               isRetry: attemptCount++ > 0,
               onProgress: (receivedBytes, totalBytes) => {
