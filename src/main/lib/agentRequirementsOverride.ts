@@ -625,6 +625,8 @@ export interface PrefetchReport {
   fetchMs: number
   errorTail: string | null
   uvVersion: string | null
+  wheelsStaged: number
+  wheelsNotStaged: number
 }
 
 export function reportAgentPrefetch(
@@ -647,7 +649,9 @@ export function reportAgentPrefetch(
       fetch_ms: r.fetchMs,
       error_tail: r.errorTail,
       index,
-      uv_version: r.uvVersion
+      uv_version: r.uvVersion,
+      wheels_staged: r.wheelsStaged,
+      wheels_not_staged: r.wheelsNotStaged
     })
   } catch {}
 }

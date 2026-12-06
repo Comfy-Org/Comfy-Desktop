@@ -1,3 +1,4 @@
+import crypto from 'crypto'
 import { EventEmitter } from 'events'
 import fs from 'fs'
 import os from 'os'
@@ -15,6 +16,7 @@ import type * as pip from './pip'
 vi.mock('./pip', async (importOriginal) => ({
   VALID_PIP_NAME: (await importOriginal<typeof pip>()).VALID_PIP_NAME,
   PYPI_INDEX_URL: (await importOriginal<typeof pip>()).PYPI_INDEX_URL,
+  getPipIndexArgs: (await importOriginal<typeof pip>()).getPipIndexArgs,
   installFilteredRequirementsDetailed: vi.fn(async () => ({ code: 0, output: '' })),
   runUvPipDetailed: vi.fn(async () => ({ code: 0, output: '[]' }))
 }))
@@ -59,6 +61,7 @@ import {
 } from './agentRequirementsLaunch'
 import type { PrefetchRequest } from './agentRequirementsLaunch'
 import type { PrefetchReport } from './agentRequirementsOverride'
+import { _setStageDepsForTest } from './agentWheelhouse'
 import { installFilteredRequirementsDetailed, runUvPipDetailed, PYPI_INDEX_URL } from './pip'
 import { spawn } from 'child_process'
 import { getUvPath, getVenvDir, getVenvPythonPath, getLegacyVenvUvPath } from './pythonEnv'
@@ -3517,6 +3520,8 @@ describe('prefetchAgentRequirements', () => {
   let cacheCheckAnswer: { code: number; output: string } = { code: 0, output: '' }
   let fetchAnswer: { code: number; output: string } = { code: 0, output: '' }
   let installedAnswer: { code: number; output: string }
+  let stagePlans: Call[] = []
+  let stagePlanAnswer: { code: number; output: string } = { code: 0, output: '' }
 
   const INSTALLED = JSON.stringify([
     { name: 'comfy-agent', version: '0.0.0.dev0' },
@@ -3533,6 +3538,8 @@ describe('prefetchAgentRequirements', () => {
     vi.clearAllMocks()
     calls = []
     probes = []
+    stagePlans = []
+    stagePlanAnswer = { code: 0, output: '' }
     probeAnswer = { code: 0, output: '' }
     unserved = new Set()
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-prefetch-'))
@@ -3584,6 +3591,10 @@ describe('prefetchAgentRequirements', () => {
               output: `error: No solution found when resolving dependencies\n  cause: Because there is no version of ${asked}\n`
             }
           : probeAnswer
+      }
+      if (extraArgs.includes('--dry-run') && extraArgs.includes('-v')) {
+        stagePlans.push(call)
+        return stagePlanAnswer
       }
       calls.push(call)
       if (call.subcommand === 'compile') {
@@ -3651,6 +3662,96 @@ describe('prefetchAgentRequirements', () => {
       downloadedBytes: Math.round(98.7 * 1024 ** 2),
       errorTail: null,
       uvVersion: '0.13.4'
+    })
+  })
+
+  describe('wheels Desktop downloads itself', () => {
+    const WHEEL = 'comfy_agent-0.1.0rc3-py3-none-any.whl'
+    const BODY = Buffer.from('agent-wheel')
+    const SHA = crypto.createHash('sha256').update(BODY).digest('hex')
+    const selecting = `DEBUG Selecting: comfy-agent==0.1.0rc3 [compatible] (${WHEEL})\n`
+    let fetchedPages: string[] = []
+    let downloads: string[] = []
+
+    beforeEach(() => {
+      fetchedPages = []
+      downloads = []
+      _setStageDepsForTest({
+        fetchText: async (url) => {
+          fetchedPages.push(url)
+          return url === 'https://mirror.example/simple/comfy-agent/'
+            ? `<a href="../../packages/${WHEEL}#sha256=${SHA}">${WHEEL}</a>`
+            : null
+        },
+        downloadFile: async (url, dest) => {
+          downloads.push(url)
+          fs.writeFileSync(dest, BODY)
+        },
+        sleep: async () => {}
+      })
+    })
+
+    afterEach(() => {
+      _setStageDepsForTest(null)
+    })
+
+    it('asks uv which wheels it would fetch, downloads them resumably, then has uv read them', async () => {
+      stagePlanAnswer = { code: 0, output: selecting }
+
+      const report = await finish(request())
+
+      expect(stagePlans).toHaveLength(1)
+      expect(stagePlans[0]!.content).toBe('comfy-agent==0.1.0rc3\ncomfy-agent-go==0.1.0rc3\n')
+      expect(stagePlans[0]!.extraArgs.slice(0, 4)).toEqual([
+        '--no-deps',
+        '--dry-run',
+        '-v',
+        '--target'
+      ])
+      expect(fetchedPages[0], 'the index uv is pointed at first').toBe(
+        'https://mirror.example/simple/comfy-agent/'
+      )
+      expect(downloads).toEqual([`https://mirror.example/packages/${WHEEL}`])
+      expect(fs.readFileSync(path.join(dir, '.agent-wheels', WHEEL))).toEqual(BODY)
+      const fetched = calls.at(-1)!
+      expect(fetched.extraArgs.slice(0, 2)).toEqual(['--no-deps', '--target'])
+      expect(fetched.extraArgs.slice(-2)).toEqual(['--find-links', '.agent-wheels'])
+      expect(report).toMatchObject({ outcome: 'completed', wheelsStaged: 1, wheelsNotStaged: 0 })
+    })
+
+    it('leaves the download to uv when uv cannot plan it', async () => {
+      stagePlanAnswer = { code: 1, output: 'error: Failed to fetch\n' }
+
+      await finish(request())
+
+      expect(downloads).toEqual([])
+      expect(calls.at(-1)!.extraArgs).not.toContain('--find-links')
+    })
+
+    it('points every uv run at wheels staged by an earlier run', async () => {
+      fs.mkdirSync(path.join(dir, '.agent-wheels'))
+      fs.writeFileSync(path.join(dir, '.agent-wheels', WHEEL), BODY)
+
+      await finish(request())
+
+      expect(calls.map((c) => c.extraArgs.slice(-2))).toEqual([
+        ['--find-links', '.agent-wheels'],
+        ['--find-links', '.agent-wheels']
+      ])
+    })
+
+    it('removes the staged wheels once everything is installed', async () => {
+      fs.mkdirSync(path.join(dir, '.agent-wheels'))
+      fs.writeFileSync(path.join(dir, '.agent-wheels', WHEEL), BODY)
+      compileAnswer = {
+        code: 0,
+        output: '',
+        compiled: 'comfy-agent==0.0.0.dev0\nrequests==2.32.0\n'
+      }
+
+      await finish(request())
+
+      expect(fs.existsSync(path.join(dir, '.agent-wheels'))).toBe(false)
     })
   })
 
@@ -4390,6 +4491,7 @@ describe('prefetchAgentRequirements', () => {
         mockInstall.mockImplementation(async (_file, ...rest) => {
           const extraArgs = rest[7] as string[]
           const signal = rest[5] as AbortSignal
+          if (extraArgs.includes('-v')) return { code: 0, output: '' }
           if (extraArgs.includes('--target')) {
             return new Promise((resolve) =>
               setTimeout(() => resolve({ code: 0, output: '' }), 10 * 60_000)

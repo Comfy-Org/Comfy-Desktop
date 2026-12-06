@@ -5,12 +5,25 @@ import { execFile } from 'child_process'
 import type { ChildProcess } from 'child_process'
 import * as settings from '../settings'
 import * as telemetry from './telemetry'
-import { VALID_PIP_NAME, installFilteredRequirementsDetailed, runUvPipDetailed } from './pip'
+import {
+  VALID_PIP_NAME,
+  getPipIndexArgs,
+  installFilteredRequirementsDetailed,
+  runUvPipDetailed
+} from './pip'
 import type { UvPipResult } from './pip'
 import { getActivePythonPath, getActiveUvPath } from './pythonEnv'
 import { findSitePackages } from '../sources/standalone/envPaths'
 import type { InstallationRecord } from '../installations'
 import { stripAnsi } from './stderrTail'
+import {
+  clearWheelhouse,
+  findLinksArgs,
+  indexUrlsFromArgs,
+  parseSelectedWheels,
+  stageWheels
+} from './agentWheelhouse'
+import type { StageResult } from './agentWheelhouse'
 import {
   FRONTEND_PACKAGE,
   agentGoBehindAgent,
@@ -285,7 +298,7 @@ async function runBoundedInstall(
     sendOutput,
     uvAbort.signal,
     settings.getMirrorConfig(),
-    extraArgs,
+    [...(extraArgs ?? []), ...findLinksArgs(plan.installPath)],
     (proc) => {
       uvProc = proc
       recordUv(proc, plan.installPath)
@@ -1075,6 +1088,8 @@ async function runPrefetch(
   const { plan } = request
   const startedAt = Date.now()
   let uvVersion: string | null = null
+  let wheelsStaged = 0
+  let wheelsNotStaged = 0
   const fetches: BoundedResult[] = []
   const lines = (pattern: RegExp): number =>
     fetches.flatMap((run) => run.output.split(/\r?\n/)).filter((line) => pattern.test(line)).length
@@ -1087,20 +1102,30 @@ async function runPrefetch(
     downloadedBytes: fetches.reduce((sum, run) => sum + downloadingBytes(run.output), 0),
     fetchMs: fetches.reduce((sum, run) => sum + run.report.elapsedMs, 0),
     errorTail: run?.report.errorTail ?? null,
-    uvVersion
+    uvVersion,
+    wheelsStaged,
+    wheelsNotStaged
   })
   try {
     uvVersion = await readUvVersion(plan, signal)
     await removePrefetchFiles(plan.installPath)
     let cachedSteps = 0
     let declined = false
+    let pinned = 0
     for (const [index, step] of request.steps.entries()) {
       const left = (): number => Math.max(0, PREFETCH_TIMEOUT_MS - (Date.now() - startedAt))
       const fetched = await fetchStep(plan, step, `${PREFETCH_PREFIX}${attemptTag()}-${index}`, {
         eager: request.eager === true,
         signal,
         left,
-        mode: 'prefetch'
+        mode: 'prefetch',
+        onPins: (count) => {
+          pinned += count
+        },
+        onStaged: ({ staged, failed }) => {
+          wheelsStaged += staged.length
+          wheelsNotStaged += failed.length
+        }
       })
       if (fetched.kind === 'unlisted') return done(signal.aborted ? 'cancelled' : 'list_failed')
       if (fetched.kind === 'cached') cachedSteps++
@@ -1113,6 +1138,7 @@ async function runPrefetch(
         return done(outcome === 'exited' ? exited : outcome, fetched.run)
       }
     }
+    if (pinned === 0) await clearWheelhouse(plan.installPath)
     if (cachedSteps === request.steps.length) return null
     const nothing = declined ? 'not_served' : 'nothing_missing'
     return done(fetches.length ? 'completed' : nothing, fetches.at(-1))
@@ -1149,13 +1175,17 @@ async function fetchStep(
     signal,
     left,
     mode,
-    output = () => {}
+    output = () => {},
+    onPins,
+    onStaged
   }: {
     eager: boolean
     signal: AbortSignal
     left: () => number
     mode: 'launch' | 'prefetch'
     output?: (text: string) => void
+    onPins?: (count: number) => void
+    onStaged?: (result: StageResult) => void
   }
 ): Promise<StepResult> {
   const srcPath = path.join(plan.installPath, `${tag}-src.txt`)
@@ -1242,6 +1272,7 @@ async function fetchStep(
     const unreachable = eager && !NO_SOLUTION.test(error) && DOWNLOAD_FAILED.test(error)
     return { kind: 'failed', stage: unreachable ? 'unreachable' : 'resolve', run: resolved }
   }
+  onPins?.(pins.length)
   if (pins.length === 0) return { kind: eager ? 'cached' : 'nothing' }
   await fs.promises.writeFile(pinsPath, pins.join('\n') + '\n', 'utf-8')
   if (eager) {
@@ -1255,6 +1286,10 @@ async function fetchStep(
       ['--no-deps', '--target', tag]
     )
     if (check.ok) return { kind: 'cached' }
+  }
+  if (mode === 'prefetch') {
+    const staged = await stageForPrefetch(plan, pinsPath, tag, left, signal)
+    if (staged) onStaged?.(staged)
   }
   const fetched = await runBoundedInstall(
     plan,
@@ -1274,6 +1309,44 @@ async function fetchStep(
 }
 
 const PIP_VERSION = /^[A-Za-z0-9][A-Za-z0-9.+!_-]*$/
+
+const STAGE_PLAN_TIMEOUT_MS = 2 * 60_000
+
+const UV_RESERVE_MS = 3 * 60_000
+
+async function stageForPrefetch(
+  plan: AgentRequirementsInstall,
+  pinsPath: string,
+  tag: string,
+  left: () => number,
+  signal: AbortSignal
+): Promise<StageResult | null> {
+  try {
+    const budget = left() - UV_RESERVE_MS
+    if (budget <= 0 || signal.aborted) return null
+    const planned = await runBoundedInstall(
+      plan,
+      pinsPath,
+      `${tag}-pins-plan.txt`,
+      Math.min(budget, STAGE_PLAN_TIMEOUT_MS),
+      () => {},
+      signal,
+      { extraArgs: ['--no-deps', '--dry-run', '-v', '--target', tag] }
+    )
+    if (!planned.ok) return null
+    const wheels = parseSelectedWheels(stripAnsi(planned.output))
+    if (wheels.length === 0) return null
+    const { pypiMirror, useChineseMirrors } = settings.getMirrorConfig()
+    const indexUrls = indexUrlsFromArgs(getPipIndexArgs(pypiMirror, useChineseMirrors))
+    return await stageWheels(plan.installPath, wheels, indexUrls, {
+      signal,
+      deadline: Date.now() + Math.max(0, left() - UV_RESERVE_MS)
+    })
+  } catch (err) {
+    console.warn('agent requirements: could not stage agent wheels:', err)
+    return null
+  }
+}
 
 async function fetchForLaunch(
   plan: AgentRequirementsInstall,
