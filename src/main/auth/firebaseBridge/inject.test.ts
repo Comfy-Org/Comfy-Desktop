@@ -9,9 +9,11 @@ import {
   releaseFirebaseSessionInjection,
   WEB_SESSION_CREATE_TIMEOUT_MS
 } from './inject'
+import { INJECTION_OWNER_KEY } from './injectScript'
 import { runOnPartition, trackPartitionCleanup } from './partitionCoordinator'
 
 const ORIGIN = 'https://cloud.comfy.org'
+const LOCAL_ORIGIN = 'http://127.0.0.1:8188'
 const OWNER = 'owner-token'
 const SAMPLE_USER = {
   uid: 'abc123',
@@ -102,6 +104,159 @@ describe('buildIndexedDbInjectScript', () => {
       value: { uid: 'new-user' },
       [FIREBASE_SESSION_INJECTION_OWNER_FIELD]: replacementOwner
     })
+  })
+})
+
+interface PageRun {
+  result: unknown
+  reloads: number
+  idbRecords: Map<string, Record<string, unknown>>
+  localStorage: Map<string, string>
+  storageEvents: Array<{ key: string | null; newValue: string | null; storageArea: unknown }>
+}
+
+function fakeStorage(entries: Map<string, string>) {
+  return {
+    getItem: (key: string) => entries.get(key) ?? null,
+    setItem: (key: string, value: string) => void entries.set(key, String(value)),
+    removeItem: (key: string) => void entries.delete(key)
+  }
+}
+
+function fakeIndexedDb(records: Map<string, Record<string, unknown>>) {
+  const later = (fn: () => void) => queueMicrotask(fn)
+  const db = {
+    objectStoreNames: { contains: () => true },
+    close: () => {},
+    transaction: () => {
+      const tx: Record<string, (() => void) | unknown> & {
+        oncomplete?: () => void
+        onabort?: () => void
+      } = {}
+      tx.abort = () => later(() => tx.onabort?.())
+      tx.objectStore = () => ({
+        put: (record: Record<string, unknown>) => {
+          records.set(record.fbase_key as string, record)
+          later(() => tx.oncomplete?.())
+        },
+        get: (key: string) => {
+          const request: { result?: unknown; onsuccess?: () => void } = {}
+          later(() => {
+            request.result = records.get(key)
+            request.onsuccess?.()
+          })
+          return request
+        },
+        delete: (key: string) => void records.delete(key)
+      })
+      return tx
+    }
+  }
+  return {
+    open: () => {
+      const request: { result?: unknown; onsuccess?: () => void } = {}
+      later(() => {
+        request.result = db
+        request.onsuccess?.()
+      })
+      return request
+    }
+  }
+}
+
+async function runInPage(script: string, origin = ORIGIN): Promise<PageRun> {
+  const run: PageRun = {
+    result: undefined,
+    reloads: 0,
+    idbRecords: new Map(),
+    localStorage: new Map(),
+    storageEvents: []
+  }
+  const pageGlobal: Record<string, unknown> = { [INJECTION_OWNER_KEY]: OWNER }
+  const localStorage = fakeStorage(run.localStorage)
+  const window = {
+    dispatchEvent: (event: PageRun['storageEvents'][number]) => {
+      run.storageEvents.push(event)
+      return true
+    }
+  }
+  class StorageEvent {
+    readonly key: string | null
+    readonly newValue: string | null
+    readonly storageArea: unknown
+    constructor(
+      readonly type: string,
+      init: { key?: string | null; newValue?: string | null; storageArea?: unknown }
+    ) {
+      this.key = init.key ?? null
+      this.newValue = init.newValue ?? null
+      this.storageArea = init.storageArea ?? null
+    }
+  }
+  const page = new Function(
+    'indexedDB',
+    'localStorage',
+    'sessionStorage',
+    'location',
+    'fetch',
+    'globalThis',
+    'window',
+    'StorageEvent',
+    `return ${script}`
+  ) as (...args: unknown[]) => Promise<unknown>
+  run.result = await page(
+    fakeIndexedDb(run.idbRecords),
+    localStorage,
+    fakeStorage(new Map()),
+    { origin, href: `${origin}/`, reload: () => void run.reloads++ },
+    () => Promise.resolve({ ok: true }),
+    pageGlobal,
+    window,
+    StorageEvent
+  )
+  return run
+}
+
+describe('signing a page in', () => {
+  const storageKey = 'firebase:authUser:AIzaTEST:[DEFAULT]'
+
+  it('reloads a page that is not signed in live', async () => {
+    const run = await runInPage(buildIndexedDbInjectScript(SAMPLE_USER, 'AIzaTEST', ORIGIN, OWNER))
+
+    expect(run.result).toBe(true)
+    expect(run.reloads).toBe(1)
+    expect(run.idbRecords.get(storageKey)).toMatchObject({ value: SAMPLE_USER })
+  })
+
+  it('signs a live page in without reloading it, so in-memory state such as previews stays', async () => {
+    const run = await runInPage(
+      buildIndexedDbInjectScript(SAMPLE_USER, 'AIzaTEST', LOCAL_ORIGIN, OWNER, {
+        signInWithoutReload: true
+      }),
+      LOCAL_ORIGIN
+    )
+
+    expect(run.result).toBe(true)
+    expect(run.reloads).toBe(0)
+    expect(run.idbRecords.get(storageKey)).toMatchObject({ value: SAMPLE_USER })
+    expect(JSON.parse(run.localStorage.get(storageKey) ?? 'null')).toEqual(SAMPLE_USER)
+    expect(run.storageEvents).toHaveLength(1)
+    expect(run.storageEvents[0]).toMatchObject({
+      type: 'storage',
+      key: storageKey,
+      newValue: JSON.stringify(SAMPLE_USER)
+    })
+  })
+
+  it('does not touch a live page that a newer flow owns', async () => {
+    const script = buildIndexedDbInjectScript(SAMPLE_USER, 'AIzaTEST', LOCAL_ORIGIN, 'stale', {
+      signInWithoutReload: true
+    })
+    const run = await runInPage(script, LOCAL_ORIGIN)
+
+    expect(run.result).toBe(false)
+    expect(run.localStorage.size).toBe(0)
+    expect(run.storageEvents).toHaveLength(0)
   })
 })
 
