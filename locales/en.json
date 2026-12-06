@@ -570,6 +570,7 @@
     "statusError": "Error",
     "viewErrorTooltip": "View error details",
     "menuViewError": "View error",
+    "menuViewWarnings": "View warnings",
     "menuWhyTryCloud": "Why try Cloud",
     "errorTitle": "Error",
     "searchPlaceholder": "Search builds",

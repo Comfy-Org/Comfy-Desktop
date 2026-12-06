@@ -39,6 +39,29 @@ describe('searchCustomNodes', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('flags an Algolia hit that uses the registry spelling of flagged', async () => {
+    fetchMock.mockResolvedValueOnce(
+      json({
+        results: [
+          {
+            hits: [
+              {
+                id: 'comfyui-impact-pack',
+                name: 'ComfyUI Impact Pack',
+                total_install: 10,
+                latest_version_status: 'NodeVersionStatusFlagged'
+              }
+            ]
+          }
+        ]
+      })
+    )
+
+    const [result] = await searchCustomNodes('impact', ALGOLIA)
+
+    expect(result?.flagged).toBe(true)
+  })
+
   it('asks Algolia the way the Manager does and maps its hits', async () => {
     fetchMock.mockResolvedValueOnce(
       json({
