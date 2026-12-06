@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useEventListener, useLocalStorage, useOnline, useResizeObserver } from '@vueuse/core'
+import {
+  useEventListener,
+  useLocalStorage,
+  useMutationObserver,
+  useOnline,
+  useResizeObserver
+} from '@vueuse/core'
 import {
   AudioLines,
   BookOpen,
@@ -24,7 +30,6 @@ import Menu from '@comfyorg/design-system/menu/Menu'
 import Spinner from '@comfyorg/design-system/spinner/Spinner'
 import MenuItem from '@comfyorg/design-system/menu/MenuItem'
 import Skeleton from '@comfyorg/design-system/skeleton/Skeleton'
-import ComfyCLogo from '../components/icons/ComfyCLogo.vue'
 import DesktopDialogSurface from '../components/ui/DesktopDialogSurface.vue'
 import Tooltip from '../components/ui/Tooltip.vue'
 import type { LocalBuildVersions } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowCompatibility'
@@ -59,7 +64,6 @@ import {
 
 const CAPTION = 'm-0 text-xs font-medium tracking-[0.08em] text-subtle-foreground uppercase'
 const BOX = 'rounded-[10px] bg-card'
-const COMFY_AUTHOR = /^comfy(ui| org)?$/i
 const LAST_RUN_WHERE_KEY = 'comfy.desktop.workflows.lastRunWhere'
 
 const props = defineProps<{
@@ -110,7 +114,6 @@ const pickerOpen = ref(false)
 const showAllFiles = ref(false)
 const lastRunWhere = useLocalStorage<string>(LAST_RUN_WHERE_KEY, '')
 
-const authorIsComfy = computed(() => COMFY_AUTHOR.test(props.workflow.author?.trim() ?? ''))
 const tutorialHost = computed(() =>
   props.workflow.tutorialUrl ? new URL(props.workflow.tutorialUrl).hostname : ''
 )
@@ -123,6 +126,20 @@ const about = computed(() => props.workflow.longDescription ?? props.workflow.de
 const partnerOnly = computed(
   () => props.workflow.license === 'partner' && !props.workflow.canOpenLocal
 )
+const pageContent = ref<HTMLElement | null>(null)
+const contentBelow = ref(false)
+function measureContentBelow(): void {
+  const element = pageContent.value
+  contentBelow.value =
+    !!element && element.scrollHeight - element.scrollTop - element.clientHeight > 1
+}
+useEventListener(pageContent, 'scroll', measureContentBelow, { passive: true })
+useResizeObserver(pageContent, measureContentBelow)
+useMutationObserver(pageContent, measureContentBelow, {
+  childList: true,
+  subtree: true,
+  characterData: true
+})
 const aboutText = ref<HTMLElement | null>(null)
 const aboutOverflows = ref(false)
 useResizeObserver(aboutText, () => {
@@ -859,7 +876,11 @@ onMounted(loadBuildDetails)
       <aside
         class="m-2 ml-0 flex w-[clamp(280px,30%,380px)] shrink-0 flex-col overflow-hidden rounded-shell bg-sidebar-background"
       >
-        <div class="min-h-0 flex-1 overflow-y-auto">
+        <div
+          ref="pageContent"
+          class="min-h-0 flex-1 overflow-y-auto"
+          data-testid="catalog-workflow-content"
+        >
           <header
             class="sticky top-0 z-1 flex items-start gap-2 bg-sidebar-background px-5 pt-[19px] pb-1.5"
           >
@@ -871,26 +892,11 @@ onMounted(loadBuildDetails)
                 {{ workflow.title }}
               </h2>
               <p
-                class="m-0 mt-1.5 flex min-w-0 items-center gap-1.5 text-[12px]/[18px] text-muted-foreground"
+                v-if="workflow.generationType"
+                class="m-0 mt-1.5 truncate text-xs/4.5 text-muted-foreground"
+                data-testid="workflow-subtitle"
               >
-                <span
-                  v-if="workflow.author"
-                  class="grid size-[18px] shrink-0 place-items-center rounded-full bg-white/10 text-[10px] font-semibold text-foreground uppercase"
-                  aria-hidden="true"
-                  data-testid="catalog-workflow-author-avatar"
-                >
-                  <ComfyCLogo v-if="authorIsComfy" :size="10" />
-                  <template v-else>{{ workflow.author.slice(0, 1) }}</template>
-                </span>
-                <span v-if="workflow.author" class="truncate">{{ workflow.author }}</span>
-                <span
-                  v-if="workflow.author && workflow.generationType"
-                  class="size-[3px] shrink-0 rounded-full bg-current"
-                  aria-hidden="true"
-                />
-                <span v-if="workflow.generationType" class="truncate">{{
-                  labels.generation(workflow.generationType)
-                }}</span>
+                {{ labels.generation(workflow.generationType) }}
               </p>
             </div>
             <button
@@ -904,7 +910,7 @@ onMounted(loadBuildDetails)
             </button>
           </header>
 
-          <section v-if="about" class="px-5 pt-3 pb-2.5">
+          <section v-if="about" class="px-5 pt-3 pb-3">
             <div class="text-[13px]/5 text-muted-foreground">
               <p
                 ref="aboutText"
@@ -926,154 +932,7 @@ onMounted(loadBuildDetails)
             </div>
           </section>
 
-          <section class="px-5 py-2.5">
-            <h3 :class="CAPTION">{{ t('workflowLaunch.openIn') }}</h3>
-            <Menu
-              v-if="choices.length > 0"
-              v-model:open="pickerOpen"
-              :modal="false"
-              align="start"
-              :side-offset="6"
-              class="z-[60] w-[340px]"
-              :aria-label="t('workflowLaunch.openIn')"
-            >
-              <template #trigger>
-                <button
-                  type="button"
-                  class="mt-2.5 flex h-[51px] w-full items-center gap-2.5 border-0 pr-5 pl-2 text-left outline-none hover:bg-card-hover focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-                  :class="BOX"
-                  :disabled="pending"
-                  data-testid="catalog-workflow-target"
-                >
-                  <span
-                    class="relative grid size-8 shrink-0 place-items-center rounded-lg bg-accent"
-                  >
-                    <component
-                      :is="shown?.where === 'cloud' ? Cloud : Laptop"
-                      :size="18"
-                      aria-hidden="true"
-                    />
-                    <span
-                      v-if="shown?.running"
-                      class="absolute -right-1 -bottom-1 size-[9px] rounded-full bg-[rgb(89_211_140)] ring-2 ring-card"
-                      aria-hidden="true"
-                    />
-                  </span>
-                  <span class="flex min-w-0 flex-1 flex-col">
-                    <span class="truncate text-[13px]/[18px] text-foreground">{{
-                      shown?.build.name
-                    }}</span>
-                    <span
-                      class="truncate text-[12px]/4 text-muted-foreground"
-                      data-testid="catalog-workflow-target-status"
-                      >{{ shown ? choiceStatus(shown) : '' }}</span
-                    >
-                  </span>
-                  <span
-                    v-if="panelUpdate"
-                    class="flex max-w-[40%] min-w-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums"
-                    data-testid="catalog-workflow-target-progress"
-                  >
-                    <Spinner
-                      class="size-3 shrink-0 motion-reduce:animate-none"
-                      aria-hidden="true"
-                    />
-                    <span class="flex min-w-0 gap-1">
-                      <span class="truncate">{{ panelUpdate.choice.build.name }}</span>
-                      <span
-                        class="shrink-0"
-                        data-testid="catalog-workflow-target-progress-amount"
-                        >{{ panelUpdateAmount }}</span
-                      >
-                    </span>
-                  </span>
-                  <span
-                    v-else-if="shown && choiceSize(shown)"
-                    class="text-[12px] text-muted-foreground tabular-nums"
-                  >
-                    {{ choiceSize(shown) }}
-                  </span>
-                  <ChevronDown
-                    :size="14"
-                    class="shrink-0 text-muted-foreground"
-                    aria-hidden="true"
-                  />
-                </button>
-              </template>
-              <MenuItem
-                v-for="choice in choices"
-                :key="choice.key"
-                class="h-auto items-center gap-2.5 py-1.5"
-                :class="choice.key === selected?.key && 'bg-muted data-highlighted:bg-muted'"
-                :disabled="choice.disabled && !canUpdate(choice) && !canStop(choice)"
-                :data-testid="`catalog-workflow-target-${choice.key}`"
-                @select="selectChoice(choice)"
-              >
-                <component
-                  :is="choice.where === 'cloud' ? Cloud : Laptop"
-                  :size="15"
-                  class="shrink-0"
-                  aria-hidden="true"
-                />
-                <span class="flex min-w-0 flex-1 flex-col text-left">
-                  <span class="truncate">{{ choice.build.name }}</span>
-                  <span class="truncate text-[12px]/4 text-muted-foreground">{{
-                    choiceStatus(choice)
-                  }}</span>
-                </span>
-                <span
-                  v-if="choiceSize(choice)"
-                  class="text-[12px] text-muted-foreground tabular-nums"
-                >
-                  {{ choiceSize(choice) }}
-                </span>
-                <Button
-                  v-if="canStop(choice)"
-                  as="span"
-                  variant="secondary"
-                  size="sm"
-                  :data-testid="`catalog-workflow-stop-${choice.build.id}`"
-                >
-                  {{ t('workflowLaunch.update.stop') }}
-                </Button>
-                <Button
-                  v-else-if="canUpdate(choice)"
-                  as="span"
-                  variant="secondary"
-                  size="sm"
-                  :data-testid="`catalog-workflow-update-${choice.build.id}`"
-                >
-                  {{ t('workflowLaunch.action.update') }}
-                </Button>
-              </MenuItem>
-            </Menu>
-            <p
-              v-else
-              class="m-0 mt-2.5 text-[12px]/[19px] text-muted-foreground"
-              data-testid="catalog-workflow-no-target"
-            >
-              {{ t('workflowLaunch.noLocalBuild') }}
-            </p>
-            <span
-              role="status"
-              class="sr-only"
-              data-testid="catalog-workflow-update-announcement"
-              >{{
-                panelUpdate
-                  ? t('workflowLaunch.update.running', { name: panelUpdate.choice.build.name })
-                  : ''
-              }}</span
-            >
-            <p
-              v-if="partnerOnly"
-              class="m-0 mt-2 flex items-center gap-1.5 text-[12px]/4 text-muted-foreground"
-            >
-              <CircleCheck :size="13" class="shrink-0 text-[rgb(89_211_140)]" aria-hidden="true" />
-              {{ t('workflowLaunch.partnerOnly') }}
-            </p>
-          </section>
-
-          <section class="px-5 py-2.5" data-testid="workflow-needs">
+          <section class="px-5 py-3" data-testid="workflow-needs">
             <div class="flex h-5 items-center gap-2">
               <h3 :class="CAPTION">{{ t('workflowLaunch.needs.title.models') }}</h3>
               <Badge
@@ -1231,7 +1090,7 @@ onMounted(loadBuildDetails)
             </ul>
           </section>
 
-          <section v-if="inputChips.length > 0" class="px-5 py-2.5" data-testid="workflow-inputs">
+          <section v-if="inputChips.length > 0" class="px-5 py-3" data-testid="workflow-inputs">
             <div class="flex h-5 items-center gap-2">
               <h3 :class="CAPTION">{{ t('workflowLaunch.needs.title.inputs') }}</h3>
               <Badge variant="badge" severity="secondary" class="tabular-nums">
@@ -1257,7 +1116,7 @@ onMounted(loadBuildDetails)
             </ul>
           </section>
 
-          <section class="px-5 pt-2.5 pb-4">
+          <section class="px-5 pt-3 pb-4">
             <h3 :class="CAPTION">{{ t('workflowLaunch.details') }}</h3>
             <dl
               class="m-0 mt-2.5 flex flex-col gap-1.5 text-[12px]/[17px]"
@@ -1301,6 +1160,156 @@ onMounted(loadBuildDetails)
         </div>
 
         <footer class="relative flex flex-col gap-2 px-5 pt-2 pb-4">
+          <div
+            v-if="contentBelow"
+            class="pointer-events-none absolute inset-x-0 -top-8 h-8 bg-linear-to-b from-transparent to-sidebar-background"
+            aria-hidden="true"
+            data-testid="catalog-workflow-content-fade"
+          />
+          <div data-testid="catalog-workflow-open-in">
+            <Menu
+              v-if="choices.length > 0"
+              v-model:open="pickerOpen"
+              :modal="false"
+              side="top"
+              align="start"
+              :side-offset="6"
+              class="z-[60] w-[340px]"
+              :aria-label="t('workflowLaunch.openIn')"
+            >
+              <template #trigger>
+                <button
+                  type="button"
+                  class="flex h-[51px] w-full items-center gap-2.5 border-0 pr-5 pl-2 text-left outline-none hover:bg-card-hover focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                  :class="BOX"
+                  :disabled="pending"
+                  data-testid="catalog-workflow-target"
+                >
+                  <span class="sr-only">{{ t('workflowLaunch.openIn') }}</span>
+                  <span
+                    class="relative grid size-8 shrink-0 place-items-center rounded-lg bg-accent"
+                  >
+                    <component
+                      :is="shown?.where === 'cloud' ? Cloud : Laptop"
+                      :size="18"
+                      aria-hidden="true"
+                    />
+                    <span
+                      v-if="shown?.running"
+                      class="absolute -right-1 -bottom-1 size-[9px] rounded-full bg-[rgb(89_211_140)] ring-2 ring-card"
+                      aria-hidden="true"
+                    />
+                  </span>
+                  <span class="flex min-w-0 flex-1 flex-col">
+                    <span class="truncate text-[13px]/[18px] text-foreground">{{
+                      shown?.build.name
+                    }}</span>
+                    <span
+                      class="truncate text-xs/4 text-muted-foreground"
+                      data-testid="catalog-workflow-target-status"
+                      >{{ shown ? choiceStatus(shown) : '' }}</span
+                    >
+                  </span>
+                  <span
+                    v-if="panelUpdate"
+                    class="flex max-w-[40%] min-w-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums"
+                    data-testid="catalog-workflow-target-progress"
+                  >
+                    <Spinner
+                      class="size-3 shrink-0 motion-reduce:animate-none"
+                      aria-hidden="true"
+                    />
+                    <span class="flex min-w-0 gap-1">
+                      <span class="truncate">{{ panelUpdate.choice.build.name }}</span>
+                      <span
+                        class="shrink-0"
+                        data-testid="catalog-workflow-target-progress-amount"
+                        >{{ panelUpdateAmount }}</span
+                      >
+                    </span>
+                  </span>
+                  <span
+                    v-else-if="shown && choiceSize(shown)"
+                    class="text-xs text-muted-foreground tabular-nums"
+                  >
+                    {{ choiceSize(shown) }}
+                  </span>
+                  <ChevronDown
+                    :size="14"
+                    class="shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                </button>
+              </template>
+              <MenuItem
+                v-for="choice in choices"
+                :key="choice.key"
+                class="h-auto items-center gap-2.5 py-1.5"
+                :class="choice.key === selected?.key && 'bg-muted data-highlighted:bg-muted'"
+                :disabled="choice.disabled && !canUpdate(choice) && !canStop(choice)"
+                :data-testid="`catalog-workflow-target-${choice.key}`"
+                @select="selectChoice(choice)"
+              >
+                <component
+                  :is="choice.where === 'cloud' ? Cloud : Laptop"
+                  :size="15"
+                  class="shrink-0"
+                  aria-hidden="true"
+                />
+                <span class="flex min-w-0 flex-1 flex-col text-left">
+                  <span class="truncate">{{ choice.build.name }}</span>
+                  <span class="truncate text-xs/4 text-muted-foreground">{{
+                    choiceStatus(choice)
+                  }}</span>
+                </span>
+                <span v-if="choiceSize(choice)" class="text-xs text-muted-foreground tabular-nums">
+                  {{ choiceSize(choice) }}
+                </span>
+                <Button
+                  v-if="canStop(choice)"
+                  as="span"
+                  variant="secondary"
+                  size="sm"
+                  :data-testid="`catalog-workflow-stop-${choice.build.id}`"
+                >
+                  {{ t('workflowLaunch.update.stop') }}
+                </Button>
+                <Button
+                  v-else-if="canUpdate(choice)"
+                  as="span"
+                  variant="secondary"
+                  size="sm"
+                  :data-testid="`catalog-workflow-update-${choice.build.id}`"
+                >
+                  {{ t('workflowLaunch.action.update') }}
+                </Button>
+              </MenuItem>
+            </Menu>
+            <p
+              v-else
+              class="m-0 text-xs/5 text-muted-foreground"
+              data-testid="catalog-workflow-no-target"
+            >
+              {{ t('workflowLaunch.noLocalBuild') }}
+            </p>
+            <span
+              role="status"
+              class="sr-only"
+              data-testid="catalog-workflow-update-announcement"
+              >{{
+                panelUpdate
+                  ? t('workflowLaunch.update.running', { name: panelUpdate.choice.build.name })
+                  : ''
+              }}</span
+            >
+            <p
+              v-if="partnerOnly"
+              class="m-0 mt-2 flex items-center gap-1.5 text-xs/4 text-muted-foreground"
+            >
+              <CircleCheck :size="13" class="shrink-0 text-[rgb(89_211_140)]" aria-hidden="true" />
+              {{ t('workflowLaunch.partnerOnly') }}
+            </p>
+          </div>
           <p role="status" class="sr-only" data-testid="catalog-workflow-note-status">
             {{ error ? '' : note }}
           </p>
