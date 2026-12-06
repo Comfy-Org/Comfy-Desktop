@@ -649,7 +649,7 @@ export function registerInstallationHandlers(): void {
       },
       record: (id) => installations.get(id),
       launchCommand: (inst) => sourceMap[inst.sourceId]?.getLaunchCommand(inst) ?? null
-    })
+    }).finally(() => recordIpcInvocation('get-core-beta-args:answered', installationId))
   })
 
   ipcMain.handle(
