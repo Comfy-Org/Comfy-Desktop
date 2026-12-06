@@ -9,6 +9,7 @@ export interface FileProgress {
   total: number
   done: boolean
   failed: boolean
+  cancelled?: boolean
 }
 
 export type { TemplateDownloadStatus }
@@ -33,6 +34,7 @@ export interface TemplateDownloadSummary {
   speedMBs: number
   etaSecs: number
   percent: number
+  cancelledInDownloads: boolean
   error?: string
 }
 
@@ -142,6 +144,8 @@ export function summarizeTemplateState(state: TemplateDownloadState): TemplateDo
     speedMBs: state.speedMBs,
     etaSecs: state.etaSecs,
     percent,
+    cancelledInDownloads:
+      state.files.some((f) => f.cancelled) && state.files.every((f) => f.done || f.cancelled),
     error: state.error
   }
 }
