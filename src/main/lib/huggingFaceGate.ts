@@ -19,17 +19,25 @@ export function huggingFaceRepoUrl(fileUrl: string): string | null {
   return `${HUGGING_FACE_ORIGIN}/${owner}/${repository}`
 }
 
+function isGatedRefusal(status: number, errorCode: string | undefined): boolean {
+  return GATED_STATUS_CODES.has(status) && errorCode === GATED_ERROR_CODE
+}
+
 export function gatedRepoUrl(
   fileUrl: string,
   status: number,
   errorCode: string | undefined
 ): string | null {
-  if (!GATED_STATUS_CODES.has(status) || errorCode !== GATED_ERROR_CODE) return null
+  if (!isGatedRefusal(status, errorCode)) return null
   return huggingFaceRepoUrl(fileUrl)
 }
 
-export function refusedDownloadMessage(url: string, status: number): string {
-  if ((status === 401 || status === 403) && isTrustedHuggingFaceUrl(url)) {
+export function refusedDownloadMessage(
+  url: string,
+  status: number,
+  errorCode: string | undefined
+): string {
+  if (isGatedRefusal(status, errorCode) && isTrustedHuggingFaceUrl(url)) {
     return `${GATED_DOWNLOAD_ERROR} (HTTP ${status}). Sign in to Hugging Face and accept its license, then try again.`
   }
   return `Download failed: HTTP ${status}`

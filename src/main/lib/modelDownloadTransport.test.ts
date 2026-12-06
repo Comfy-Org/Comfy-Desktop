@@ -314,6 +314,25 @@ describe('network failure', () => {
     }
   )
 
+  it.each([
+    [401, 'RepoNotFound'],
+    [403, 'RepoNotFound'],
+    [401, undefined]
+  ])(
+    'keeps the plain HTTP failure when Hugging Face refuses with HTTP %i and error code %s',
+    async (status, errorCode) => {
+      const refusedUrl =
+        'https://huggingface.co/black-forest-labs/flux-missing/resolve/main/model.safetensors'
+      const handle = startModelTransfer(baseOpts({ url: refusedUrl }))
+      requests[0]!.emit(
+        'response',
+        makeResponse(status, errorCode ? { 'x-error-code': errorCode } : {})
+      )
+      const outcome = await handle.done
+      expect(outcome).toEqual({ outcome: 'error', error: `Download failed: HTTP ${status}` })
+    }
+  )
+
   it('keeps the plain HTTP failure for a refusal from a host that is not Hugging Face', async () => {
     const handle = startModelTransfer(baseOpts())
     requests[0]!.emit('response', makeResponse(401))

@@ -689,7 +689,11 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
         const isResumed = status === 206 && resumeFrom > 0
         if (!isResumed && status !== 200) {
           clearIdle()
-          const message = refusedDownloadMessage(currentUrl, status)
+          const message = refusedDownloadMessage(
+            currentUrl,
+            status,
+            headerString(response.headers['x-error-code'])
+          )
           if (resumeFrom === 0 && maybeTryMirror()) {
             try {
               request.abort()
