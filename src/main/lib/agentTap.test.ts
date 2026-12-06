@@ -44,6 +44,8 @@ const {
   STARTUP_FILES,
   PRODUCT_EVENTS,
   PRODUCT_FIELDS,
+  AUTHORING_EVENTS,
+  AUTHORING_PRODUCER_SCHEMA,
   _resetProductEventBudgetForTest
 } = await import('./agentTap')
 const telemetry = await import('./telemetry')
@@ -1149,6 +1151,355 @@ describe('agentTap consent gating', () => {
     expect(agentCaptures(), 'the denied case is only meaningful if this arrives').toEqual([
       'comfy.desktop.comfyui.agent.unknown_events_dropped'
     ])
+  })
+})
+
+const AUTHORING_FIXTURE = fs
+  .readFileSync(path.join(__dirname, 'fixtures', 'agent-authoring-events.txt'), 'utf8')
+  .trimEnd()
+  .split('\n')
+const [AUTHORING_INSTALL, AUTHORING_LIFECYCLE, AUTHORING_CONSENT] = AUTHORING_FIXTURE as [
+  string,
+  string,
+  string
+]
+const AUTHORING_KEY = '3f7a9c1e5b2d8f4a6c0e9b7d1a3f5c8e2b4d6f8a0c1e3b5d7f9a2c4e6b8d0f1a'
+const AUTHORING_ROUTEGUARD_INSTALL = `[agent-event] agent_authoring_install agent_version=1.2.3 attempt_key=${AUTHORING_KEY} cloud_check=routeguard cloud_compatibility=failed compatibility_schema=envelope/1 duration_ms=12 event_schema_version=1 local_validation=passed occurred_at=2026-10-09T12:00:00Z outcome=installed pack_session_key=${AUTHORING_KEY}`
+const PRODUCER_AUTHORING_LINES = [
+  `[agent-event] agent_authoring_install agent_version=1.2.3 attempt_key=${AUTHORING_KEY} cloud_compatibility=unknown duration_ms=12 event_schema_version=1 failure_class=validation_failed local_validation=failed occurred_at=2026-10-09T12:00:00Z outcome=failed pack_session_key=${AUTHORING_KEY}`,
+  AUTHORING_ROUTEGUARD_INSTALL,
+  `[agent-event] agent_authoring_install agent_version=1.2.3 attempt_key=${AUTHORING_KEY} cloud_check=routeguard cloud_compatibility=passed compatibility_schema=envelope/1 duration_ms=0 event_schema_version=1 local_validation=passed occurred_at=2026-10-09T12:00:00.123456789Z outcome=replaced pack_session_key=${AUTHORING_KEY}`,
+  `[agent-event] agent_authoring_install agent_version=1.0.0 attempt_key=${AUTHORING_KEY} cloud_compatibility=unknown duration_ms=3 event_schema_version=1 failure_class=node_id_conflict local_validation=unknown occurred_at=2026-10-09T12:00:00.5Z outcome=failed pack_session_key=${AUTHORING_KEY}`,
+  `[agent-event] agent_authoring_lifecycle agent_version=1.2.3 event_schema_version=1 failure_class=execution_error occurred_at=2026-10-09T12:00:00Z outcome=failed pack_session_key=${AUTHORING_KEY} stage=invoked`,
+  `[agent-event] agent_authoring_consent agent_version=1.2.3 event_schema_version=1 occurred_at=2026-10-09T12:00:00Z offer_key=${AUTHORING_KEY} outcome=refused reason=route_changed route=capability_gap stage=mutation`,
+  `[agent-event] agent_authoring_consent agent_version=1.2.3 duration_ms=1500 event_schema_version=1 occurred_at=2026-10-09T12:00:00Z offer_key=${AUTHORING_KEY} outcome=allowed pack_session_key=${AUTHORING_KEY} route=capability_gap stage=terminal turn_outcome=cancelled`
+]
+
+function hostRelayed(producerLine: string): string {
+  return relayed(producerLine.replace(/ agent_version=[^ ]+/, ''))
+}
+
+function producerFields(producerLine: string): Record<string, string | number> {
+  const [, , ...pairs] = producerLine.replace(/ agent_version=[^ ]+/, '').split(' ')
+  return Object.fromEntries(
+    pairs.map((pair) => {
+      const [key = '', value = ''] = pair.split('=')
+      return [key, key === 'duration_ms' ? Number(value) : value]
+    })
+  )
+}
+
+describe('agentTap Local authoring events', () => {
+  let captured: Array<{ event: string; ctx: Record<string, unknown> }>
+  const context = {
+    installation_id: 'inst-1',
+    variant: 'desktop',
+    release: '1.0.47',
+    core_beta_flags: [],
+    distribution: 'local',
+    deployment: 'local'
+  }
+
+  beforeEach(() => {
+    captured = []
+    _resetProductEventBudgetForTest()
+    vi.spyOn(telemetry, 'capture').mockImplementation((event, ctx) => {
+      captured.push({ event, ctx: ctx as Record<string, unknown> })
+      return true
+    })
+    vi.spyOn(telemetry, 'emit').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  function ingest(text: string): void {
+    createAgentTap({ installationId: 'inst-1', variant: 'desktop', release: '1.0.47' }).ingest(
+      text,
+      'stderr'
+    )
+  }
+
+  it('forwards the three producer records with exactly their schema fields', () => {
+    ingest(AUTHORING_FIXTURE.map(relayed).join(''))
+    expect(captured.map((c) => c.event)).toEqual([...AUTHORING_EVENTS.keys()])
+    expect(captured[0]?.ctx).toEqual({
+      agent_version: '0.0.1',
+      attempt_key: AUTHORING_KEY,
+      cloud_compatibility: 'unknown',
+      duration_ms: 12,
+      event_schema_version: '1',
+      failure_class: 'validation_failed',
+      local_validation: 'failed',
+      occurred_at: '2026-10-09T12:00:00Z',
+      outcome: 'failed',
+      pack_session_key: AUTHORING_KEY,
+      ...context
+    })
+    expect(captured[1]?.ctx).toEqual({
+      agent_version: '0.0.1',
+      event_schema_version: '1',
+      failure_class: 'execution_error',
+      occurred_at: '2026-10-09T12:00:00Z',
+      outcome: 'failed',
+      pack_session_key: AUTHORING_KEY,
+      stage: 'invoked',
+      ...context
+    })
+    expect(captured[2]?.ctx).toEqual({
+      agent_version: '0.0.1',
+      event_schema_version: '1',
+      occurred_at: '2026-10-09T12:00:00Z',
+      offer_key: AUTHORING_KEY,
+      outcome: 'refused',
+      pack_session_key: AUTHORING_KEY,
+      reason: 'route_changed',
+      route: 'capability_gap',
+      stage: 'mutation',
+      ...context
+    })
+  })
+
+  it.each(PRODUCER_AUTHORING_LINES)('forwards the producer line %s', (line) => {
+    ingest(hostRelayed(line))
+    expect(captured.map((c) => c.event)).toEqual([line.split(' ')[1]])
+    expect(captured[0]?.ctx).toEqual({
+      ...producerFields(line),
+      agent_version: '0.0.1',
+      ...context
+    })
+  })
+
+  it.each(['passed', 'failed', 'unknown'])(
+    'forwards an install whose Cloud compatibility verdict is %s',
+    (verdict) => {
+      ingest(
+        hostRelayed(
+          AUTHORING_ROUTEGUARD_INSTALL.replace(
+            'cloud_compatibility=failed',
+            `cloud_compatibility=${verdict}`
+          )
+        )
+      )
+      expect(captured[0]?.ctx).toMatchObject({
+        cloud_compatibility: verdict,
+        cloud_check: 'routeguard',
+        compatibility_schema: 'envelope/1'
+      })
+    }
+  )
+
+  it('forwards an install refused for reusing an installed node id', () => {
+    ingest(
+      relayed(
+        AUTHORING_INSTALL.replace(
+          'failure_class=validation_failed',
+          'failure_class=node_id_conflict'
+        )
+      )
+    )
+    expect(captured[0]?.ctx).toMatchObject({ outcome: 'failed', failure_class: 'node_id_conflict' })
+  })
+
+  it('forwards the record that closes an offer at turn end', () => {
+    ingest(
+      relayed(
+        AUTHORING_CONSENT.replace(' reason=route_changed', '')
+          .replace('stage=mutation', 'stage=terminal turn_outcome=cancelled duration_ms=1500')
+          .replace('outcome=refused', 'outcome=allowed')
+      )
+    )
+
+    expect(captured[0]?.ctx).toMatchObject({
+      stage: 'terminal',
+      outcome: 'allowed',
+      turn_outcome: 'cancelled',
+      duration_ms: 1500
+    })
+  })
+
+  it('forwards a consent refusal that names no offer, without either key', () => {
+    ingest(
+      relayed(
+        AUTHORING_CONSENT.replace(` offer_key=${AUTHORING_KEY}`, '')
+          .replace(` pack_session_key=${AUTHORING_KEY}`, '')
+          .replace('reason=route_changed', 'reason=no_offer')
+      )
+    )
+    expect(captured.map((c) => c.event)).toEqual(['agent_authoring_consent'])
+    expect(captured[0]?.ctx).toMatchObject({ reason: 'no_offer', stage: 'mutation' })
+    expect(captured[0]?.ctx).not.toHaveProperty('offer_key')
+    expect(captured[0]?.ctx).not.toHaveProperty('pack_session_key')
+  })
+
+  it.each([
+    ['pack_session_key', THREAD],
+    ['pack_session_key', AUTHORING_KEY.toUpperCase()],
+    ['pack_session_key', AUTHORING_KEY.slice(1)],
+    ['offer_key', 'g'.repeat(64)]
+  ])('drops a consent record whose %s is %s', (key, value) => {
+    ingest(relayed(AUTHORING_CONSENT.replace(`${key}=${AUTHORING_KEY}`, `${key}=${value}`)))
+    expect(captured).toEqual([])
+  })
+
+  it('forwards a successful install without the optional failure class', () => {
+    ingest(
+      relayed(
+        AUTHORING_INSTALL.replace(' failure_class=validation_failed', '')
+          .replace('outcome=failed', 'outcome=installed')
+          .replace('local_validation=failed', 'local_validation=passed')
+      )
+    )
+    expect(captured[0]?.ctx).toMatchObject({ outcome: 'installed', local_validation: 'passed' })
+    expect(captured[0]?.ctx).not.toHaveProperty('failure_class')
+  })
+
+  it.each([
+    ['prompt', 'private'],
+    ['path', 'private'],
+    ['source', 'private'],
+    ['raw_arguments', 'private'],
+    ['user_id', 'private'],
+    ['thread_id', THREAD],
+    ['pack', 'private_pack']
+  ])('rejects a well-formed record carrying an extra %s field', (key, value) => {
+    for (const line of AUTHORING_FIXTURE) ingest(relayed(`${line} ${key}=${value}`))
+    expect(captured).toEqual([])
+  })
+
+  it.each([
+    ['attempt_key', AUTHORING_KEY.toUpperCase()],
+    ['attempt_key', AUTHORING_KEY.slice(1)],
+    ['attempt_key', `${AUTHORING_KEY}0`],
+    ['pack_session_key', THREAD],
+    ['pack_session_key', 'g'.repeat(64)]
+  ])('drops an install record whose %s is %s', (key, value) => {
+    ingest(relayed(AUTHORING_INSTALL.replace(`${key}=${AUTHORING_KEY}`, `${key}=${value}`)))
+    expect(captured).toEqual([])
+  })
+
+  it.each([
+    [AUTHORING_INSTALL, 'outcome=failed', 'outcome=ok'],
+    [AUTHORING_INSTALL, 'local_validation=failed', 'local_validation=maybe'],
+    [
+      AUTHORING_INSTALL,
+      'cloud_compatibility=unknown',
+      'cloud_compatibility=diagnostic-that-must-not-be-relayed'
+    ],
+    [AUTHORING_INSTALL, 'failure_class=validation_failed', 'failure_class=execution_error'],
+    [AUTHORING_INSTALL, 'failure_class=validation_failed', 'failure_class=node_conflict'],
+    [AUTHORING_ROUTEGUARD_INSTALL, 'cloud_check=routeguard', 'cloud_check=other'],
+    [
+      AUTHORING_ROUTEGUARD_INSTALL,
+      'compatibility_schema=envelope/1',
+      'compatibility_schema=envelope/2'
+    ],
+    [AUTHORING_ROUTEGUARD_INSTALL, 'cloud_compatibility=failed', 'cloud_compatibility=maybe'],
+    [AUTHORING_INSTALL, 'duration_ms=12', 'duration_ms=-1'],
+    [AUTHORING_INSTALL, 'event_schema_version=1', 'event_schema_version=2'],
+    [AUTHORING_INSTALL, 'occurred_at=2026-10-09T12:00:00Z', 'occurred_at=yesterday'],
+    [AUTHORING_LIFECYCLE, 'stage=invoked', 'stage=raw_stage'],
+    [AUTHORING_LIFECYCLE, 'outcome=failed', 'outcome=installed'],
+    [AUTHORING_CONSENT, 'stage=mutation', 'stage=authoring_skill_loaded_somehow'],
+    [AUTHORING_CONSENT, 'reason=route_changed', 'reason=unknown'],
+    [AUTHORING_CONSENT, 'route=capability_gap', 'route=other']
+  ])('drops a record with an invalid verdict: %#', (line, from, to) => {
+    ingest(hostRelayed(line.replace(from, to)))
+    expect(captured).toEqual([])
+  })
+
+  it.each([
+    [AUTHORING_INSTALL, 'attempt_key'],
+    [AUTHORING_INSTALL, 'pack_session_key'],
+    [AUTHORING_INSTALL, 'duration_ms'],
+    [AUTHORING_INSTALL, 'cloud_compatibility'],
+    [AUTHORING_INSTALL, 'occurred_at'],
+    [AUTHORING_LIFECYCLE, 'stage'],
+    [AUTHORING_CONSENT, 'outcome']
+  ])('drops a record missing a required field: %#', (line, key) => {
+    ingest(relayed(line.replace(new RegExp(` ${key}=[^ ]+`), '')))
+    expect(captured).toEqual([])
+  })
+
+  it('requires the host version stamp on install and lifecycle records, not consent', () => {
+    for (const line of AUTHORING_FIXTURE) ingest(`[INFO] ${line}\n`)
+    expect(captured.map((c) => c.event)).toEqual(['agent_authoring_consent'])
+  })
+
+  it('never reads an authoring record inside the agent’s relayed output', () => {
+    ingest(`[INFO] [comfy-agent] ${relayed(AUTHORING_INSTALL)}`)
+    expect(captured).toEqual([])
+    expect(parseAgentEventLine(relayed(AUTHORING_INSTALL).trimEnd())).toBeNull()
+  })
+
+  it('caps install records at 120 and the other authoring records at 600 per hour', () => {
+    const tap = createAgentTap({ installationId: 'inst-1' })
+    tap.ingest(relayed(AUTHORING_INSTALL).repeat(121), 'stderr')
+    tap.ingest(relayed(AUTHORING_CONSENT).repeat(601), 'stderr')
+    expect(captured.filter((c) => c.event === 'agent_authoring_install')).toHaveLength(120)
+    expect(captured.filter((c) => c.event === 'agent_authoring_consent')).toHaveLength(600)
+  })
+
+  it('pins the producer schema to an exact Cloud commit', () => {
+    expect(AUTHORING_PRODUCER_SCHEMA).toMatch(
+      /^Comfy-Org\/cloud@[0-9a-f]{40}:services\/agent\/internal\/productevents\/stdout\.go$/
+    )
+  })
+
+  it('keeps authoring events out of the lifecycle vocabulary', () => {
+    for (const name of AUTHORING_EVENTS.keys()) {
+      expect(ALLOWED_EVENTS.has(name), name).toBe(false)
+      expect(PRODUCT_EVENTS.has(name), name).toBe(false)
+    }
+  })
+})
+
+describe('agentTap Local authoring events through telemetry', () => {
+  beforeEach(() => {
+    process.env['POSTHOG_API_KEY'] = 'test-key'
+    process.env['POSTHOG_ENABLED'] = '1'
+    telemetry._resetForTest()
+    telemetry.initTelemetry({ appVersion: '0.0.0', appEnv: 'test', isPackaged: true })
+    _resetProductEventBudgetForTest()
+  })
+
+  afterEach(() => {
+    telemetry._resetForTest()
+    sdkCaptures.length = 0
+    delete process.env['POSTHOG_API_KEY']
+    delete process.env['POSTHOG_ENABLED']
+  })
+
+  const deliveredInstalls = () =>
+    (sdkCaptures as Array<{ event: string; properties?: Record<string, unknown> }>).filter(
+      (c) => c.event === 'agent_authoring_install'
+    )
+
+  it('delivers a host-relayed install record to the collector once consent is granted', () => {
+    telemetry.setConsentState('granted')
+    telemetry.bindAnonymousId('anon-1', 'anon-1', {})
+    createAgentTap({ installationId: 'inst-1' }).ingest(relayed(AUTHORING_INSTALL), 'stderr')
+    const [delivered] = deliveredInstalls()
+    expect(delivered?.properties).toMatchObject({
+      attempt_key: AUTHORING_KEY,
+      outcome: 'failed',
+      local_validation: 'failed',
+      cloud_compatibility: 'unknown',
+      deployment: 'local'
+    })
+    for (const key of ['prompt', 'path', 'source', 'thread_id', 'user_id'])
+      expect(delivered?.properties, key).not.toHaveProperty(key)
+  })
+
+  it.each(['denied', 'undecided'] as const)('delivers nothing while consent is %s', (state) => {
+    telemetry.setConsentState(state)
+    telemetry.bindAnonymousId('anon-1', 'anon-1', {})
+    createAgentTap({ installationId: 'inst-1' }).ingest(
+      AUTHORING_FIXTURE.map(relayed).join(''),
+      'stderr'
+    )
+    expect(sdkCaptures.filter((c) => c.event.startsWith('agent_authoring_'))).toEqual([])
   })
 })
 
