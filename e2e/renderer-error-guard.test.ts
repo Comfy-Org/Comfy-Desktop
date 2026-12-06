@@ -44,7 +44,6 @@ test.describe('Renderer error guard', () => {
   })
 
   test('fails the test when the panel breaks @macos @windows @linux', async () => {
-    test.fail(true, 'the guard fails this test at cleanup: the panel throws and misses a module')
     const handle = await launchLauncherApp()
     try {
       await breakThePanel(handle)
@@ -52,5 +51,9 @@ test.describe('Renderer error guard', () => {
     } finally {
       await handle.cleanup()
     }
+    expect(test.info().errors.map(({ message }) => message)).toEqual([
+      expect.stringContaining("The app's renderer broke during this test (2)")
+    ])
+    test.fail(true, 'the guard reported both renderer errors at cleanup')
   })
 })
