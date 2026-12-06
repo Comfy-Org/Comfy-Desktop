@@ -1762,6 +1762,41 @@ describe('ChooserView managed builds', () => {
     updatedAt: '2026-12-01T00:00:00Z'
   }
 
+  it('shows a card for each deployment of a build installed here, beside its installed card', async () => {
+    const onCloud = (deploymentId: string, status: string) => ({
+      deploymentId,
+      buildId: 'b-installed',
+      name: 'Product shots',
+      deploymentName: deploymentId,
+      version: 3,
+      status,
+      updatedAt: '2026-12-01T00:00:00Z'
+    })
+    installManagedApi(true, [onCloud('default', 'running'), onCloud('staging', 'stopped')])
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="managed-build-cloud-default"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="managed-build-cloud-staging"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Product shots')
+  })
+
+  it('shows a member only the running deployment of a build installed here', async () => {
+    installManagedApi(
+      true,
+      [
+        { ...hunyuanOnCloud, deploymentId: 'default', buildId: 'b-installed', status: 'running' },
+        { ...hunyuanOnCloud, deploymentId: 'staging', buildId: 'b-installed', status: 'stopped' }
+      ],
+      'member'
+    )
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="managed-build-cloud-default"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="managed-build-cloud-staging"]').exists()).toBe(false)
+  })
+
   it('keeps today’s Builds page while the flag is off', async () => {
     const api = installManagedApi(false, [hunyuanOnCloud])
     const wrapper = mountChooser()

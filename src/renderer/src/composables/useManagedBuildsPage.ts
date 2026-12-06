@@ -155,11 +155,7 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
       : store.cloudBuilds.filter((build) => MEMBER_USABLE_STATUSES.has(build.status))
   )
 
-  const cloudBuilds = computed(() =>
-    active.value
-      ? usableCloudBuilds.value.filter((build) => !installedBuildIds.value.has(build.buildId))
-      : []
-  )
+  const cloudBuilds = computed(() => (active.value ? usableCloudBuilds.value : []))
 
   const deployedBuildIds = computed(
     () => new Set(usableCloudBuilds.value.map((build) => build.buildId))
