@@ -1056,6 +1056,31 @@ describe('AppSidebar', () => {
       )
     })
 
+    it('says nothing failed when the only failures of a finished install were custom nodes', async () => {
+      Object.assign(window.api, {
+        onInstallProgress: vi.fn(() => () => {}),
+        onComfyOutput: vi.fn(() => () => {})
+      })
+      const wrapper = await mountSidebar('home', [OLD])
+      useProgressStore().startOperation({
+        installationId: OLD.id,
+        title: OLD.name,
+        opKind: 'install',
+        apiCall: () =>
+          Promise.resolve({
+            ok: false,
+            message:
+              "ComfyUI is installed, but these custom nodes couldn't be installed:\n• comfyui-impact-pack"
+          })
+      })
+      await flushPromises()
+      expect(useProgressStore().operations.get(OLD.id)?.finished).toBe(true)
+
+      const row = wrapper.get('[data-testid="app-sidebar-build-old"]')
+      expect(row.find('[data-testid="app-sidebar-dot-failed"]').exists()).toBe(false)
+      expect(tooltipOf(wrapper, 'app-sidebar-build-old')).toBe('Flux Sandbox')
+    })
+
     it('says a build crashed, with its exit code, rather than that it failed to start', async () => {
       useSessionStore().errorInstances.set(OLD.id, {
         installationName: OLD.name,

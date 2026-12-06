@@ -382,9 +382,10 @@ export function initTelemetry(opts: InitOptions): void {
     client: 'desktop'
   }
 
-  suppressEmit = !opts.isPackaged
-
   const cfg = readPostHogConfig(opts.isPackaged)
+  const localTestTransport =
+    process.env['E2E'] === '1' && /^http:\/\/127\.0\.0\.1:\d+$/.test(cfg.host)
+  suppressEmit = !opts.isPackaged && !localTestTransport
   if (!cfg.enabled) return
 
   try {
@@ -1255,8 +1256,17 @@ export function forwardToRenderer(event: string, context: TelemetryContext = {})
   }
 }
 
-const FORWARDED_TOKEN_KEYS = ['code', 'outcome'] as const
+const FORWARDED_TOKEN_KEYS = [
+  'code',
+  'outcome',
+  'credential_rail',
+  'failure_code',
+  'mismatch_kind',
+  'surface'
+] as const
 const FORWARDED_TOKEN = /^[a-z0-9_]{1,64}$/
+const FORWARDED_VERSION_KEYS = ['frontend_version'] as const
+const FORWARDED_VERSION = /^[0-9A-Za-z.+-]{1,64}$/
 
 export function forwardExceptionToRenderer(context: TelemetryContext = {}, error?: Error): void {
   const allowedKeys = [
@@ -1278,6 +1288,10 @@ export function forwardExceptionToRenderer(context: TelemetryContext = {}, error
   for (const key of FORWARDED_TOKEN_KEYS) {
     const value = context[key]
     if (typeof value === 'string' && FORWARDED_TOKEN.test(value)) safeContext[key] = value
+  }
+  for (const key of FORWARDED_VERSION_KEYS) {
+    const value = context[key]
+    if (typeof value === 'string' && FORWARDED_VERSION.test(value)) safeContext[key] = value
   }
   const payload = {
     source: String(

@@ -385,6 +385,9 @@ function reportRendererError(payload: {
         error_type: context['error_type'],
         code: context['code'],
         outcome: context['outcome'],
+        mismatch_kind: context['mismatch_kind'],
+        surface: context['surface'],
+        frontend_version: context['frontend_version'],
         credential_rail: context['credential_rail'],
         failure_code: context['failure_code']
       })

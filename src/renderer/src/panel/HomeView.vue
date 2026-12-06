@@ -47,7 +47,7 @@ const SKELETON_CARDS = 6
 
 const emit = defineEmits<{
   'open-app': [app: AppCard]
-  'open-workflow': [workflow: CatalogWorkflow]
+  'open-workflow': [workflow: CatalogWorkflow, position: number]
   pick: [installation: Installation]
   'open-build': [installation: Installation]
   'show-builds': []
@@ -129,7 +129,8 @@ const workflowCards = computed(() => {
 })
 
 function openWorkflow(card: CatalogWorkflow): void {
-  emit('open-workflow', workflows.value.find(({ id }) => id === card.id) ?? card)
+  const position = workflows.value.findIndex(({ id }) => id === card.id)
+  emit('open-workflow', workflows.value[position] ?? card, Math.max(position, 0))
 }
 const workflowsLoading = computed(
   () => workflowState.value === 'idle' || workflowState.value === 'loading'

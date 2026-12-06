@@ -150,6 +150,104 @@ describe('BuildProgressDialog', () => {
     expect(stepStates(w)).toEqual(['done', 'done', 'active'])
   })
 
+  it('keeps a custom node that failed as a warning while the install goes on to the next one', async () => {
+    const w = await openDialog()
+    progress({
+      phase: 'steps',
+      steps: [
+        ...STEPS,
+        { phase: 'custom-node:comfyui-kjnodes', label: 'Install KJNodes' },
+        { phase: 'custom-node:ComfyUI-Linked', label: 'Install ComfyUI-Linked' },
+        { phase: 'custom-node:comfyui-impact-pack', label: 'Install Impact Pack' }
+      ]
+    })
+    progress({ phase: 'setup', percent: 100, status: 'Done' })
+    progress({ phase: 'custom-node:comfyui-kjnodes', percent: 100, status: 'Installed' })
+    progress({
+      phase: 'custom-node:ComfyUI-Linked',
+      percent: 100,
+      status: "Couldn't install: git clone failed (exit 128)",
+      error: true
+    })
+    progress({ phase: 'custom-node:comfyui-impact-pack', percent: -1, status: 'Downloading…' })
+    await flushPromises()
+
+    expect(stepStates(w)).toEqual(['done', 'done', 'done', 'done', 'warning', 'active'])
+    const steps = w.findAll('[data-testid="build-progress-step"]')
+    expect(steps[4]!.get('[data-testid="build-progress-step-detail"]').text()).toBe(
+      "Couldn't install: git clone failed (exit 128)"
+    )
+    expect(steps[5]!.text()).toContain('Downloading…')
+    expect(w.find('[role="dialog"]').attributes('aria-label')).toBe('Installing ComfyUI')
+
+    settle({ ok: true })
+    await flushPromises()
+    expect(w.emitted('close'), 'the build still finishes').toHaveLength(1)
+  })
+
+  it('stays open after the install when a custom node failed, naming it, with the other node done', async () => {
+    const w = await openDialog()
+    const message =
+      "ComfyUI is installed, but these custom nodes couldn't be installed:\n• Broken Pack: Failed to get install info for broken-pack@latest"
+    progress({
+      phase: 'steps',
+      steps: [
+        ...STEPS,
+        { phase: 'custom-node:broken-pack', label: 'Install Broken Pack' },
+        { phase: 'custom-node:good-pack', label: 'Install Good Pack' }
+      ]
+    })
+    progress({ phase: 'setup', percent: 100, status: 'Done' })
+    progress({
+      phase: 'custom-node:broken-pack',
+      percent: 100,
+      status: "Couldn't install: Failed to get install info for broken-pack@latest",
+      error: true
+    })
+    progress({ phase: 'custom-node:good-pack', percent: 100, status: 'Installed' })
+    settle({ ok: false, message })
+    await flushPromises()
+
+    expect(w.emitted('close'), 'the screen stays open').toBeUndefined()
+    expect(stepStates(w)).toEqual(['done', 'done', 'done', 'warning', 'done'])
+    expect(w.find('[role="dialog"]').attributes('aria-label')).toBe('ComfyUI is installed')
+    expect(w.get('[data-testid="build-progress-warnings"]').text()).toBe(message)
+    expect(w.find('[data-testid="build-progress-reinstall"]').exists()).toBe(false)
+    expect(w.find('[data-testid="build-progress-failure-reason"]').exists()).toBe(false)
+    await w.get('[data-testid="build-progress-close-failed"]').trigger('click')
+    expect(w.emitted('close')).toHaveLength(1)
+  })
+
+  it('keeps a failed install on the failure path when a custom node failed and the host then failed for another reason', async () => {
+    const w = await openDialog()
+    const writeError = "EACCES: permission denied, open 'installations.json'"
+    progress({
+      phase: 'steps',
+      steps: [
+        ...STEPS,
+        { phase: 'custom-node:broken-pack', label: 'Install Broken Pack' },
+        { phase: 'custom-node:good-pack', label: 'Install Good Pack' }
+      ]
+    })
+    progress({ phase: 'setup', percent: 100, status: 'Done' })
+    progress({
+      phase: 'custom-node:broken-pack',
+      percent: 100,
+      status: "Couldn't install: Failed to get install info for broken-pack@latest",
+      error: true
+    })
+    progress({ phase: 'custom-node:good-pack', percent: 100, status: 'Installed' })
+    settle({ ok: false, message: writeError })
+    await flushPromises()
+
+    expect(w.emitted('close'), 'the screen stays open').toBeUndefined()
+    expect(w.find('[role="dialog"]').attributes('aria-label')).toBe("ComfyUI didn't install")
+    expect(w.find('[data-testid="build-progress-warnings"]').exists()).toBe(false)
+    expect(stepStates(w)).toEqual(['done', 'done', 'done', 'warning', 'failed'])
+    expect(w.find('[data-testid="build-progress-back"]').exists()).toBe(true)
+    expect(w.find('[data-testid="build-progress-reinstall"]').exists()).toBe(true)
+  })
+
   it('names the failed step and its error, and offers Back instead of Cancel', async () => {
     const w = await openDialog()
     progress({ phase: 'extract', percent: 0 })

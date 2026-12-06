@@ -251,6 +251,18 @@ describe('installedConstraints', () => {
     expect(installedConstraints(after)).toBe('requests>=2.32.0\n')
   })
 
+  it("never floors the agent's runtime package, so an older pinned agent still resolves", () => {
+    const list = JSON.stringify([
+      { name: 'comfy-agent', version: '0.1.10' },
+      { name: 'comfy_agent_node', version: '22.23.2.post2' },
+      { name: 'requests', version: '2.32.0' }
+    ])
+    expect(
+      installedConstraints(list, pins({ 'comfy-agent': '0.1.7' }), 'comfy-agent\n'),
+      'comfy-agent 0.1.7 needs comfy-agent-node<=22.23.2.post1'
+    ).toBe('requests>=2.32.0\n')
+  })
+
   it('cannot be read from anything but a list of named, versioned packages', () => {
     expect(installedConstraints('error: no virtual environment found')).toBeNull()
     expect(installedConstraints('[{"name": "requests"}]')).toBeNull()
@@ -653,8 +665,29 @@ describe('placeholderAgentFloor', () => {
     )
   })
 
+  it('floors an installed pre-release at its own release', () => {
+    expect(placeholderAgentFloor('comfy-agent\n', listed('0.1.0rc3'))).toEqual({
+      coreText: 'comfy-agent\n',
+      placeholder: 'comfy-agent==0.1.0rc3',
+      prerelease: true,
+      constraints: 'comfy-agent>=0.1.0\n',
+      agentFloor: 'comfy-agent>=0.1.0\n'
+    })
+  })
+
+  it.each([
+    ['0.2.0rc3', 'comfy-agent>=0.2.0\n'],
+    ['0.1.1.dev4', 'comfy-agent>=0.1.1\n'],
+    ['0.3.0b1.dev2', 'comfy-agent>=0.3.0\n'],
+    ['1!2.0a1', 'comfy-agent>=1!2.0\n']
+  ])('floors the installed pre-release %s at %s', (version, agentFloor) => {
+    expect(placeholderAgentFloor('comfy-agent\n', listed(version))?.agentFloor).toBe(agentFloor)
+  })
+
   it.each([
     ['a released agent is installed', 'comfy-agent\n', listed('0.1.0')],
+    ['a post-release agent is installed', 'comfy-agent\n', listed('0.1.0.post1')],
+    ["core's file pins a pre-release", 'comfy-agent==0.1.0rc3\n', listed('0.1.0rc3')],
     [
       'a 0.0.0 post-release already above the floor is installed',
       'comfy-agent\n',

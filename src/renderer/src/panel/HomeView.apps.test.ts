@@ -177,14 +177,16 @@ describe('Home rows', () => {
     expect(wrapper.emitted('show-apps')).toEqual([[]])
   })
 
-  it('opens a workflow from its card', async () => {
+  it("opens a workflow from its card, with the card's place in the row", async () => {
+    const second = { ...UPSCALE_WORKFLOW, id: 'second-workflow', title: 'Second workflow' }
+    listHomeWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, second])
     const wrapper = await openHome()
 
     await wrapper
-      .get('[data-testid="home-workflows"] [data-testid="home-row-card"]')
+      .findAll('[data-testid="home-workflows"] [data-testid="home-row-card"]')[1]
       .trigger('click')
 
-    expect(wrapper.emitted('open-workflow')).toEqual([[UPSCALE_WORKFLOW]])
+    expect(wrapper.emitted('open-workflow')).toEqual([[second, 1]])
     expect(wrapper.emitted('open-app')).toBeUndefined()
   })
 

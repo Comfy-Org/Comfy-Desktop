@@ -39,6 +39,29 @@ describe('searchCustomNodes', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('flags an Algolia hit that uses the registry spelling of flagged', async () => {
+    fetchMock.mockResolvedValueOnce(
+      json({
+        results: [
+          {
+            hits: [
+              {
+                id: 'comfyui-impact-pack',
+                name: 'ComfyUI Impact Pack',
+                total_install: 10,
+                latest_version_status: 'NodeVersionStatusFlagged'
+              }
+            ]
+          }
+        ]
+      })
+    )
+
+    const [result] = await searchCustomNodes('impact', ALGOLIA)
+
+    expect(result?.flagged).toBe(true)
+  })
+
   it('asks Algolia the way the Manager does and maps its hits', async () => {
     fetchMock.mockResolvedValueOnce(
       json({
@@ -50,7 +73,14 @@ describe('searchCustomNodes', () => {
                 name: 'ComfyUI Impact Pack',
                 description: 'Detailers',
                 total_install: 3_700_000,
-                latest_version_status: 'NodeVersionStatusFlagged'
+                latest_version_status: 'flagged'
+              },
+              {
+                id: 'comfyui-impact-subpack',
+                name: 'ComfyUI Impact Subpack',
+                description: 'Detectors',
+                total_install: 2_400_000,
+                latest_version_status: 'active'
               },
               { id: '../escape', name: 'Bad' },
               { id: 'comfyui-impact-pack', name: 'Duplicate' }
@@ -69,6 +99,13 @@ describe('searchCustomNodes', () => {
         description: 'Detailers',
         downloads: 3_700_000,
         flagged: true
+      },
+      {
+        id: 'comfyui-impact-subpack',
+        name: 'ComfyUI Impact Subpack',
+        description: 'Detectors',
+        downloads: 2_400_000,
+        flagged: false
       }
     ])
     const [url, init] = fetchCall(0)

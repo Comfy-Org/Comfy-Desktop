@@ -24,6 +24,7 @@ export interface LauncherAppHandle {
 }
 
 export interface SeedOptions {
+  posthogPort?: number
   installations?: SeedInstallation[]
   settings?: Record<string, unknown>
   onSetup?: (paths: { homeDir: string; appDataDir: string }) => Promise<void>
@@ -248,6 +249,9 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
   }
 
   const args = ['.']
+  if (options?.posthogPort !== undefined) {
+    args.unshift('-r', path.resolve('e2e/support/blockExternalTelemetry.cjs'))
+  }
   if (isBackgroundRun() && !FOREGROUND_PROJECTS.includes(test.info().project.name)) {
     args.unshift(
       '-r',
@@ -283,6 +287,12 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
     { ...persistedSettings, ...(options?.settings ?? {}) },
     options?.opsFlags
   )
+  if (options?.posthogPort) {
+    env['COMFY_DESKTOP_POSTHOG_HOST'] = `http://127.0.0.1:${options.posthogPort}`
+    env['COMFY_DESKTOP_POSTHOG_API_KEY'] = 'phc_desktop_e2e'
+    env['COMFY_DESKTOP_POSTHOG_ENABLED'] = '1'
+    env['POSTHOG_ENABLED'] = '1'
+  }
   if (seedRecords.length > 0) {
     env['E2E_INSTALLATIONS_SEED'] = JSON.stringify(seedRecords)
   }

@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { AppWindow, Plus, Search } from '@lucide/vue'
-import { useEventListener, useLocalStorage } from '@vueuse/core'
+import { useEventListener, useLocalStorage, watchDebounced } from '@vueuse/core'
 import { stillsOf } from '@comfyorg/desktop-host-contract/src/shared/appStills'
 import Button from '@comfyorg/design-system/button/Button'
 import Skeleton from '@comfyorg/design-system/skeleton/Skeleton'
@@ -16,6 +16,7 @@ import SortMenu from './SortMenu.vue'
 import {
   activeFilterCount,
   browseOptions,
+  FILTER_GROUPS,
   filterWorkflows,
   inBrowse,
   noWorkflowFilters,
@@ -25,6 +26,7 @@ import {
   type WorkflowSort
 } from './exploreWorkflows'
 import EmptyState from '../components/ui/EmptyState.vue'
+import { emitTelemetryAction } from '../lib/telemetry'
 import { PAGE_SPOTLIGHT_CLASS } from '../lib/pageSpotlight'
 import { shortcutBelongsToOverlay } from '../lib/pageShortcuts'
 import { badgeDescriptionIds } from './appCardBadges'
@@ -36,6 +38,9 @@ type LoadState = 'loading' | 'ready' | 'failed'
 type ExploreTab = 'apps' | 'workflows'
 
 const SKELETON_CARD_COUNT = 7
+const TEMPLATE_SEARCH_EVENT = 'comfy.desktop.templates.search'
+const SEARCH_SETTLE_MS = 1000
+const MAX_QUERY_LENGTH = 100
 
 const { revisit = 0, tab = 'apps' } = defineProps<{ revisit?: number; tab?: ExploreTab }>()
 
@@ -46,7 +51,7 @@ const emit = defineEmits<{
   'current-app': [app: AppCard | null]
   'apps-loaded': [apps: AppCard[]]
   'view-in-assets': [name: string]
-  'open-workflow': [workflow: CatalogWorkflow]
+  'open-workflow': [workflow: CatalogWorkflow, position: number]
 }>()
 
 const { t, locale } = useI18n()
@@ -62,9 +67,13 @@ const query = computed({
 })
 const workflowsVisited = ref(false)
 const listedWorkflows = ref<CatalogWorkflow[]>([])
+const catalogLoaded = ref(false)
 const filters = ref<WorkflowFilters>(noWorkflowFilters())
 const storedSort = useLocalStorage<string>('comfy.desktop.explore.workflowOrder', 'recommended')
 const storedBrowse = useLocalStorage<string[]>('comfy.desktop.explore.workflowBrowsePicks', [])
+const storedBrowsePicks = computed(() =>
+  Array.isArray(storedBrowse.value) ? storedBrowse.value : []
+)
 const browseList = computed(() =>
   browseOptions(
     listedWorkflows.value,
@@ -73,8 +82,8 @@ const browseList = computed(() =>
 )
 const workflowBrowse = computed<string[]>({
   get: () => {
-    const picks = Array.isArray(storedBrowse.value) ? storedBrowse.value : []
-    if (listedWorkflows.value.length === 0) return picks
+    const picks = storedBrowsePicks.value
+    if (listedWorkflows.value.length === 0 && !catalogLoaded.value) return picks
     return picks.filter((pick) => browseList.value.some((option) => option.value === pick))
   },
   set: (value) => {
@@ -108,6 +117,59 @@ const workflowSort = computed<WorkflowSort>({
 })
 const workflowSortOptions = computed(() =>
   WORKFLOW_SORTS.map((value) => ({ value, label: t(`workflows.sort.${value}`) }))
+)
+const searchedCategories = computed(() =>
+  catalogLoaded.value ? workflowBrowse.value : storedBrowsePicks.value
+)
+const templateSearch = computed(() => ({
+  query: queries.workflows.trim().toLocaleLowerCase(),
+  ...Object.fromEntries(
+    FILTER_GROUPS.map((group) => [
+      `filter_${group.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)}`,
+      [...filters.value[group]].sort()
+    ])
+  ),
+  filter_category: [...searchedCategories.value].sort(),
+  sort: workflowSort.value,
+  active_filters: activeFilterCount(filters.value) + searchedCategories.value.length
+}))
+let lastTemplateSearch = templateSearch.value
+
+function showCatalog(workflows: CatalogWorkflow[], complete: boolean): void {
+  listedWorkflows.value = workflows
+  if (!complete || catalogLoaded.value) return
+  catalogLoaded.value = true
+  const opened = lastTemplateSearch
+  const offered = new Set(browseList.value.map((option) => option.value))
+  const kept = opened.filter_category.filter((pick) => offered.has(pick))
+  lastTemplateSearch = {
+    ...opened,
+    filter_category: kept,
+    active_filters: opened.active_filters - opened.filter_category.length + kept.length
+  }
+}
+
+watchDebounced(
+  [templateSearch, catalogLoaded],
+  ([search, loaded]) => {
+    if (!loaded) return
+    const previous = lastTemplateSearch
+    lastTemplateSearch = search
+    if (JSON.stringify(search) === JSON.stringify(previous)) return
+    const cleared = search.query === '' && search.active_filters === 0
+    if (cleared && search.sort === previous.sort) return
+    emitTelemetryAction(TEMPLATE_SEARCH_EVENT, {
+      ...search,
+      query: search.query.slice(0, MAX_QUERY_LENGTH),
+      result_count: filterWorkflows(
+        listedWorkflows.value,
+        filters.value,
+        queries.workflows,
+        workflowBrowse.value
+      ).length
+    })
+  },
+  { debounce: SEARCH_SETTLE_MS }
 )
 const searchField = ref<HTMLElement | null>(null)
 const scroller = ref<HTMLElement | null>(null)
@@ -433,9 +495,9 @@ onBeforeUnmount(() => {
           :browse="workflowBrowse"
           :sort="workflowSort"
           :scroll-element="scroller"
-          @loaded="listedWorkflows = $event"
+          @loaded="showCatalog"
           @clear-filters="clearWorkflowFilters"
-          @open-workflow="emit('open-workflow', $event)"
+          @open-workflow="(workflow, position) => emit('open-workflow', workflow, position)"
           @clear-search="queries.workflows = ''"
         />
       </div>

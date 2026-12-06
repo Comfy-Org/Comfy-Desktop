@@ -244,6 +244,7 @@ describe('performance test example workflows', () => {
       currentFile: '',
       speedMBs: 0,
       etaSecs: -1,
+      cancelledInDownloads: false,
       ...patch
     })
 

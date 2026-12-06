@@ -14,6 +14,7 @@ import type {
   Unsubscribe
 } from '../types/ipc'
 import { progressActionName } from '../lib/progressTitle'
+import { reportsOnlyCustomNodeFailures } from '../lib/customNodeFailure'
 
 export interface Operation {
   title: string
@@ -289,11 +290,19 @@ export const useProgressStore = defineStore('progress', () => {
         emitOpResult(rop, installationId, 'cancelled_user')
       } else if (!result.portConflict) {
         rop.error = result.message || t('progress.unknownError')
-        sessionStore.errorInstances.set(installationId, {
-          installationName: rop.title,
-          message: rop.error
-        })
-        emitOpResult(rop, installationId, 'failed')
+        if (reportsOnlyCustomNodeFailures(rop.error, t)) {
+          sessionStore.warningInstances.set(installationId, {
+            installationName: rop.title,
+            message: rop.error
+          })
+          emitOpResult(rop, installationId, 'success')
+        } else {
+          sessionStore.errorInstances.set(installationId, {
+            installationName: rop.title,
+            message: rop.error
+          })
+          emitOpResult(rop, installationId, 'failed')
+        }
       }
       settle()
     }).catch((err: Error) => {

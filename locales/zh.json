@@ -95,7 +95,7 @@
       "updateInvalid": "请选择本地构建和有效的 ComfyUI 版本。",
       "updateConfirm": "更新{name}？",
       "updateDetail": "Desktop 将通过此构建配置的来源安装更新。",
-      "updateRequiresStop": "请等待 {name} 的任务完成，在“管理”中停止此构建，然后回到这里重试更新。",
+      "updateRequiresStop": "等 {name} 的任务完成后，在“管理”中选择“更多 (…)”→“停止”。然后回到这里，选择“更新”以更新并重启此构建。",
       "updateRestart": "更新并重启",
       "updateRestartDetail": "更新完成后，Desktop 将重新启动你停止的构建。",
       "updateOfferChanged": "可用更新已更改。请再次选择更新以查看详情。",
@@ -340,6 +340,7 @@
     "partnerOnly": "使用仅在 Comfy Cloud 上运行的合作伙伴模型。",
     "noTarget": "添加一个构建来打开此工作流，或在 Comfy Hub 上查看。",
     "downloadFailed": "部分模型未能下载。请检查下载列表后重试。",
+    "fileDownloadFailed": "请检查下载列表后重试。",
     "inputDownloadFailed": "无法下载 {name}，请重试。",
     "noDiskSpace": "磁盘空间不足，无法下载此工作流所需的模型。请释放空间后重试。",
     "update": {
@@ -373,10 +374,10 @@
         "inputs": "输入"
       },
       "input": {
-        "image": "图片 | {count} 张图片",
-        "video": "视频 | {count} 个视频",
-        "audio": "音频 | {count} 个音频",
-        "3d": "3D 模型 | {count} 个 3D 模型"
+        "image": "图片",
+        "video": "视频",
+        "audio": "音频",
+        "3d": "3D 模型"
       },
       "state": {
         "installed": "已下载",
@@ -385,7 +386,13 @@
       },
       "failed": "无法检查文件",
       "retry": "重试",
-      "showAll": "显示全部 {count} 个模型"
+      "showAll": "显示全部 {count} 个模型",
+      "downloadNamed": "下载 {name}",
+      "cancelNamed": "取消下载 {name}",
+      "downloadingCount": "{count} 个正在下载",
+      "downloadAll": "全部下载",
+      "percent": "{percent}%",
+      "downloadFailedNamed": "无法下载 {name}。{reason}"
     },
     "action": {
       "logIn": "登录 Comfy Cloud",
@@ -427,7 +434,9 @@
     "ready": "模型已下载",
     "readyDetail": "点击运行以运行工作流。",
     "failed": "无法下载模型",
-    "failedDetail": "工作流未运行。请查看下载，然后重试。"
+    "failedDetail": "工作流未运行。请查看下载，然后重试。",
+    "cancelled": "下载已取消",
+    "cancelledDetail": "工作流未运行。"
   },
   "home": {
     "title": "欢迎。开始创作吧！",
@@ -561,6 +570,7 @@
     "statusError": "错误",
     "viewErrorTooltip": "查看错误详情",
     "menuViewError": "查看错误",
+    "menuViewWarnings": "查看警告",
     "menuWhyTryCloud": "为什么试用云端",
     "errorTitle": "错误",
     "searchPlaceholder": "搜索构建",
@@ -572,7 +582,7 @@
     "addExistingBuild": "添加现有构建",
     "filterThisComputer": "此电脑",
     "whereLabel": "运行位置",
-    "sortLabel": "排序",
+    "sortLabel": "排序方式",
     "sortLastUsed": "最近使用",
     "sortName": "名称",
     "searchBuilds": "搜索构建",
@@ -994,7 +1004,38 @@
     "discardChanges": "放弃",
     "requiredSpace": "约需 {size}",
     "oldNvidiaDriverCpu": "你的 NVIDIA 驱动（{driverVersion}）版本过旧，无法使用 GPU 加速，因此推荐使用 CPU 版本。请将驱动更新到 {minimumVersion} 或更高版本以使用 GPU。",
-    "legacyGpuCpu": "{model} 不支持 GPU 加速，因此推荐使用 CPU 版本。"
+    "legacyGpuCpu": "{model} 不支持 GPU 加速，因此推荐使用 CPU 版本。",
+    "customNodes": {
+      "addFromLink": "通过链接添加",
+      "fromGithub": "来自 GitHub",
+      "popular": "热门",
+      "title": "自定义节点",
+      "none": "无",
+      "edit": "编辑",
+      "more": "另 {count} 个",
+      "lead": "在 ComfyUI 安装完成后立即安装到此构建中。某个节点安装失败不会中断构建。",
+      "linkLabel": "或通过 GitHub 链接添加",
+      "add": "添加",
+      "remove": "移除 {name}",
+      "linkInvalid": "请粘贴仓库的 https 链接，例如 https://github.com/owner/repo。",
+      "linkDuplicate": "该节点已在列表中。",
+      "folderTaken": "它会安装到与列表中已有的 {name} 相同的文件夹。",
+      "limit": "此处最多可选择 {count} 个自定义节点。",
+      "managerNote": "已包含 ComfyUI-Manager，之后可以继续添加更多节点。",
+      "curated": {
+        "kjnodes": "用于遮罩、图像、批次和模型的常用工具节点。",
+        "videoHelperSuite": "加载和保存视频，并将帧合成为视频。",
+        "impactPack": "检测、分割并修复面部和细节。",
+        "controlnetAux": "ControlNet 预处理器：深度、姿态、边缘等。"
+      },
+      "searchPlaceholder": "搜索自定义节点",
+      "results": "结果",
+      "searching": "正在搜索…",
+      "searchFailed": "暂时无法搜索。请检查网络连接，或通过 GitHub 链接添加。",
+      "noResults": "没有与“{query}”匹配的自定义节点。",
+      "flagged": "已被注册表的安全扫描标记。安装前请先检查此节点包。",
+      "downloads": "{count} 次下载"
+    }
   },
   "templateQuit": {
     "title": "模板模型仍在下载",
@@ -1179,6 +1220,8 @@
     "hardwareAccelerationDescription": "使用 GPU 渲染 Comfy Desktop. 更改将在重启 Comfy Desktop 后生效.",
     "hideCloudFromPicker": "在构建选择器中隐藏云端",
     "hideCloudFromPickerDescription": "面向仅使用本地的用户——从仪表板隐藏云端卡片（以及试用云端 CTA）。云端功能仍完全可用；你可以随时重新启用。",
+    "agentEnabled": "Comfy Agent",
+    "agentEnabledDescription": "在 Comfy Agent 可用时，启动 ComfyUI 时一并启用它。下次启动 ComfyUI 时生效。",
     "checkForUpdates": "检查更新",
     "checkingForUpdates": "正在检查…",
     "telemetry": "遥测",
@@ -1375,6 +1418,7 @@
   },
   "installProgress": {
     "detail": "{phase} · {percent}%",
+    "installedWithWarningsTitle": "ComfyUI 已安装",
     "starting": "正在开始…",
     "cancelling": "正在取消…",
     "percent": "{percent}%",
@@ -1967,8 +2011,6 @@
     "connecting": "正在连接到 {url}",
     "connectingTime": "正在连接到 {url}…（{secs}s）",
     "starting": "正在启动 ComfyUI 进程…",
-    "waiting": "正在等待 ComfyUI 准备就绪…",
-    "waitingTime": "正在等待 ComfyUI 准备就绪…（{secs}s）",
     "portBusyUsing": "端口 {old} 被占用——改用端口 {new}…",
     "checkingPriorProcess": "正在检查此构建之前的 ComfyUI…",
     "instanceRunningTitle": "已有构建正在运行",
@@ -2077,7 +2119,6 @@
   },
   "errors": {
     "invalidUrl": "请输入有效 URL（例如 http://localhost:8188）。",
-    "noLaunchSupport": "此来源尚不支持启动。",
     "noEnvFound": "无法启动：未找到 Python 环境。请先创建一个。",
     "managerConfigWriteFailed": "无法启动：无法将此构建的管理器安全设置写入其配置文件。已停止启动，以避免 ComfyUI-Manager 使用过期的安全设置运行。请检查安装文件夹是否可写后重试。",
     "settingsUnreadable": "无法启动：无法读取 Desktop 的设置文件（settings.json），可能是其他程序（如杀毒软件或同步工具）正在占用它。已停止启动，以避免 ComfyUI 在没有您的模型、输入和输出文件夹的情况下运行。请稍后重试。如果问题持续出现，settings.json 可能需要修复，请联系支持人员获取帮助。",
@@ -2108,7 +2149,6 @@
     "locationCheckFailed": "无法检查此文件夹。请重试，或选择其他位置。",
     "dirNotExist": "目录不存在：{path}",
     "cannotOpenDir": "无法打开目录：{error}",
-    "launchCancelled": "启动已取消。",
     "cannotConnect": "无法连接到 {url}。请确认 ComfyUI 正在该地址运行。",
     "portConflictLauncher": "端口 {port} 已被另一个 Comfy Desktop 构建启动的“{name}”占用。你可以使用下一个可用端口、先停止它，或在启动参数中更改端口。",
     "portConflictComfy": "端口 {port} 已被 {process} 占用，它看起来是一个 ComfyUI 构建。你可以使用下一个可用端口、停止该进程，或在启动参数中更改端口。",
@@ -2119,7 +2159,6 @@
     "portConflictKillConfirmTitle": "停止现有进程",
     "portConflictKillConfirmMessage": "这将强制停止当前使用此端口的进程。该 ComfyUI 构建中任何未保存的工作都会丢失。",
     "unknownProcess": "未知进程",
-    "portConflictKilling": "正在停止…",
     "portConflictKillFailed": "无法释放端口 {port}。可能需要手动终止该进程。",
     "portConflictSameInstall": "端口 {port} 已被运行此构建的另一个 ComfyUI（{process}）占用。在其他端口再启动一个副本会失败，因为两者会使用同一个数据库。请先停止另一个副本，或关闭启动它的应用。",
     "priorProcessBusyTitle": "ComfyUI 仍在运行提示词",
@@ -2148,7 +2187,6 @@
     "nameRequired": "请输入名称。",
     "unknownSource": "此构建的来源类型无法识别。它可能由其他版本创建。请删除并重新安装。",
     "operationInProgress": "此构建的“{operation}”正在进行。要取消吗？",
-    "operationInProgressGeneric": "此构建当前有另一个操作正在进行。要取消吗？",
     "cancelOperation": "取消操作",
     "buildStarting": "“{name}”正在启动。要停止它并继续吗？",
     "buildBusy": "“{name}”正在进行：{operation}。要停止它并继续吗？",
