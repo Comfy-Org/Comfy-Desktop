@@ -1483,6 +1483,7 @@ export interface ElectronApi {
   closeHostWindow(): Promise<boolean>
   returnToDashboard(): Promise<boolean>
   closeCurrentPanel(): void
+  setNativeDialogOpen(open: boolean): void
   signalOverlayReady(): void
   navigatePanel(page: DashboardPage): void
   openPageInNewWindow(page: NewWindowDashboardPage): void
