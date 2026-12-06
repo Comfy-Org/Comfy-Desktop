@@ -995,7 +995,9 @@ watch(opSuccess, (yes) => {
 })
 
 watch(opInflight, (yes) => {
-  if (yes && moreMenuOpen.value) closeMoreMenu()
+  if (!yes) return
+  if (moreMenuOpen.value) closeMoreMenu()
+  if (subPage.value !== null) closeSubPage()
 })
 
 onUnmounted(clearCountdown)

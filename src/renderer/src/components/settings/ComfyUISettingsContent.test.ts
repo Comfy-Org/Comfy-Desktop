@@ -342,6 +342,29 @@ describe('ComfyUISettingsContent', () => {
   })
 
   describe('overlay routing', () => {
+    it('leaves the launch arguments page to show an operation that starts while it is open', async () => {
+      const w = await mountContent({ initialTab: 'settings' })
+      w.findComponent({ name: 'SettingsSectionList' }).vm.$emit('open-args-page')
+      await flushPromises()
+      expect(w.find('[data-testid="settings-section-list-stub"]').exists()).toBe(false)
+
+      await w.setProps({
+        activeOperation: {
+          actionId: 'update-comfyui',
+          actionData: {},
+          done: false,
+          ok: null,
+          error: null,
+          percent: 20,
+          status: 'Downloading',
+          cancellable: true,
+          title: ''
+        }
+      })
+      await flushPromises()
+      expect(w.find('.op-overlay').exists()).toBe(true)
+    })
+
     it('offers View logs on an operation in flight when the page has logs to show', async () => {
       const w = await mountContent({
         offersOperationLogs: true,

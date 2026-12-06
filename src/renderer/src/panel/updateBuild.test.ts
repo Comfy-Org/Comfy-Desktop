@@ -311,6 +311,10 @@ describe('updating a build', () => {
     expect(buildPage()!.querySelector('.build-details-status')!.textContent).toContain('Updating')
     await vi.waitFor(() => expect(onPage(TID.pickerMoreTrigger)).not.toBeNull())
     expect(buildPage()!.querySelector('.op-overlay .op-title')!.textContent).toContain('Updating')
+    const overlayButtons = [...buildPage()!.querySelectorAll('.op-overlay button')].map((b) =>
+      b.textContent!.trim()
+    )
+    expect(overlayButtons).toEqual(['View logs', 'Cancel'])
 
     desktop.updates[0]!.finish({ ok: true })
     await flushPromises()
