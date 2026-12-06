@@ -18,6 +18,7 @@ import {
 } from '@comfyorg/desktop-host-contract/src/shared/dashboardPages'
 import {
   readFileSafe,
+  readFileWithRetrySync,
   readFileSafeAsync,
   writeFileSafe,
   type SafeReadOutcome
@@ -310,14 +311,23 @@ function load(): Settings {
   return loadOutcome().settings
 }
 
+function parseSettingsObject(data: string): Record<string, unknown> | null {
+  const obj: unknown = JSON.parse(data)
+  return obj && typeof obj === 'object' && !Array.isArray(obj)
+    ? (obj as Record<string, unknown>)
+    : null
+}
+
 function loadOutcome(preRead?: SafeReadOutcome): {
   settings: Settings
   unreadable: boolean
   defaultsOnly?: true
+  primaryMalformed?: true
 } {
   maybeSeedFromEnv()
   let parsed: Record<string, unknown> | null = null
   let unreadable = false
+  let primaryMalformed = false
   const read = preRead ?? readFileSafe(dataPath)
   if (read.kind === 'unreadable') {
     return { settings: { ...defaults }, unreadable: true, defaultsOnly: true }
@@ -325,11 +335,22 @@ function loadOutcome(preRead?: SafeReadOutcome): {
   if (read.kind === 'data') {
     unreadable = read.primaryUnreadable === true
     try {
-      const obj: unknown = JSON.parse(read.data)
-      if (obj && typeof obj === 'object' && !Array.isArray(obj))
-        parsed = obj as Record<string, unknown>
+      parsed = parseSettingsObject(read.data)
     } catch (err) {
       console.warn('Settings: failed to parse settings JSON:', (err as Error).message)
+    }
+    if (!parsed && !read.primaryUnreadable && !preRead) {
+      const bak = readFileWithRetrySync(dataPath + '.bak')
+      if (bak.kind === 'data') {
+        try {
+          parsed = parseSettingsObject(bak.data)
+        } catch {}
+        if (parsed) {
+          primaryMalformed = true
+          if (parsed.telemetryEnabled === true) delete parsed.telemetryEnabled
+          if (parsed.betaFeaturesEnabled === true) delete parsed.betaFeaturesEnabled
+        } else return { settings: { ...defaults }, unreadable: true, defaultsOnly: true }
+      }
     }
   }
   if (parsed) {
@@ -458,12 +479,14 @@ function loadOutcome(preRead?: SafeReadOutcome): {
       changed = true
     }
   }
-  if (changed && !unreadable && !preRead) save(result)
-  return { settings: result, unreadable }
+  if (changed && !unreadable && !preRead) save(result, !primaryMalformed)
+  return primaryMalformed
+    ? { settings: result, unreadable, primaryMalformed: true }
+    : { settings: result, unreadable }
 }
 
-function save(settings: Settings): void {
-  writeFileSafe(dataPath, JSON.stringify(settings, null, 2), { backup: true })
+function save(settings: Settings, backup = true): void {
+  writeFileSafe(dataPath, JSON.stringify(settings, null, 2), { backup })
 }
 
 export const AUTO_LAUNCH_NONE = 'none'
@@ -497,7 +520,7 @@ export function set<K extends string>(
   key: K,
   value: K extends KnownSettingKey ? KnownSettings[K] | undefined : unknown
 ): void {
-  const { settings, unreadable } = loadOutcome()
+  const { settings, unreadable, primaryMalformed } = loadOutcome()
   if (unreadable) {
     console.warn(`Settings: not persisting '${key}' - settings.json is currently unreadable`)
     return
@@ -509,11 +532,11 @@ export function set<K extends string>(
     (DEFAULT_VALUE_MEANS_UNSET.has(key) && value === DEFAULT_VALUE_MEANS_UNSET.get(key))
   ) {
     delete settings[key]
-    save(settings)
+    save(settings, !primaryMalformed)
     return
   }
   settings[key] = value
-  save(settings)
+  save(settings, !primaryMalformed)
 }
 
 export function getAll(): Settings {
@@ -544,8 +567,8 @@ export async function readSettled(signal?: AbortSignal): Promise<Settings | null
 }
 
 export function telemetryConsent(): boolean | undefined {
-  const { settings, unreadable } = loadOutcome()
-  return consentIn(settings, unreadable)
+  const { settings, unreadable, primaryMalformed } = loadOutcome()
+  return consentIn(settings, unreadable || primaryMalformed === true)
 }
 
 function consentIn(settings: Partial<Settings>, unreadable: boolean): boolean | undefined {
@@ -555,11 +578,12 @@ function consentIn(settings: Partial<Settings>, unreadable: boolean): boolean | 
 }
 
 export function resolveBetaFeaturesEnabled(): boolean {
-  const { settings, unreadable } = loadOutcome()
-  const enabled = betaFeaturesEnabledIn(settings, unreadable)
-  if (typeof settings.betaFeaturesEnabled === 'boolean' || unreadable) return enabled
+  const { settings, unreadable, primaryMalformed } = loadOutcome()
+  const untrusted = unreadable || primaryMalformed === true
+  const enabled = betaFeaturesEnabledIn(settings, untrusted)
+  if (typeof settings.betaFeaturesEnabled === 'boolean' || untrusted) return enabled
   settings.betaFeaturesEnabled = enabled
-  save(settings)
+  save(settings, !primaryMalformed)
   return enabled
 }
 
@@ -568,13 +592,24 @@ function peekStoredSettings(): { stored: Partial<Settings>; primaryUnreadable: b
   const read = readFileSafe(dataPath, { restore: false })
   if (read.kind === 'unreadable') return null
   let stored: Partial<Settings> = {}
+  let untrusted = read.kind === 'data' && read.primaryUnreadable === true
   if (read.kind === 'data') {
+    let parsed: Record<string, unknown> | null = null
     try {
-      const obj: unknown = JSON.parse(read.data)
-      if (obj && typeof obj === 'object' && !Array.isArray(obj)) stored = obj as Partial<Settings>
+      parsed = parseSettingsObject(read.data)
     } catch {}
+    if (!parsed && !untrusted) {
+      const bak = readFileWithRetrySync(dataPath + '.bak')
+      if (bak.kind === 'data') {
+        try {
+          parsed = parseSettingsObject(bak.data)
+        } catch {}
+        if (parsed) untrusted = true
+      }
+    }
+    if (parsed) stored = parsed as Partial<Settings>
   }
-  return { stored, primaryUnreadable: read.kind === 'data' && read.primaryUnreadable === true }
+  return { stored, primaryUnreadable: untrusted }
 }
 
 export function peekBetaFeaturesEnabled(): boolean {
