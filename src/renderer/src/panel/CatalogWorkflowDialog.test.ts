@@ -2612,7 +2612,15 @@ describe('a workflow with a gated Hugging Face model', () => {
     }))
     catalogWorkflowNeeds.mockResolvedValue({
       ...GATED_NEEDS,
-      models: [...open, GATED_NEEDS.models[0]!, GATED_NEEDS.models[1]!]
+      models: [...open, GATED_NEEDS.models[0]!, GATED_NEEDS.models[1]!],
+      missingByBuild: {
+        ...GATED_NEEDS.missingByBuild,
+        sandbox: [
+          ...open.map(({ directory, filename }) => `${directory}/${filename}`),
+          'diffusion_models/ltx_fp8.safetensors',
+          'vae/ltx_vae.safetensors'
+        ]
+      }
     })
     const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
     await pickTarget(dialog, 'local:sandbox')
