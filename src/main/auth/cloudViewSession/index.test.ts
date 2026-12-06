@@ -103,6 +103,7 @@ interface FakeView {
 interface PageState {
   uid: string | null
   marker: string | null
+  tokenFam?: string | null
 }
 
 function runMarkerWrite(script: string, state: PageState, url: string): unknown {
@@ -268,10 +269,22 @@ describe('decideCloudViewSession', () => {
       { kind: 'sign_out', uid: 'desktop-uid' }
     ],
     [
-      'keeps the session it added under a new Desktop sign-in to the same account',
+      'removes the session it added under an earlier Desktop sign-in to the same account',
       { uid: 'desktop-uid', marker: marker() },
       { signedIn: true, sub: 'desktop-sub', fam: 'fam-2' },
-      { kind: 'write_marker', marker: marker({ fam: 'fam-2' }) }
+      { kind: 'sign_out', uid: 'desktop-uid' }
+    ],
+    [
+      'removes the session whose stored token belongs to an earlier Desktop sign-in, even when the marker names the current one',
+      { uid: 'desktop-uid', marker: marker(), tokenFam: 'fam-0' },
+      signedIn,
+      { kind: 'sign_out', uid: 'desktop-uid' }
+    ],
+    [
+      "keeps the session whose stored token is on Desktop's current sign-in",
+      { uid: 'desktop-uid', marker: marker(), tokenFam: 'fam-1' },
+      signedIn,
+      { kind: 'none' }
     ],
     [
       "remembers that the person swapped Desktop's account for their own",
@@ -614,21 +627,82 @@ describe('reconcileCloudViewSession', () => {
     expect(outcomes()).toEqual([{ outcome: 'signed_in' }])
   })
 
-  it('keeps the view signed out when the person signs out after Desktop signed out and back in while the view was closed', async () => {
+  function removingView(state: PageState): FakeView {
+    return fakeView(state, {
+      remove: (script) => {
+        if (!script.includes(`"${state.uid}"`)) return Promise.resolve('kept')
+        state.uid = null
+        state.marker = null
+        state.tokenFam = null
+        return Promise.resolve('signed_out')
+      }
+    })
+  }
+
+  function signedInMarker(): string | undefined {
+    const calls = h.injectFirebaseSession.mock.calls
+    const [, , , , options] = calls[calls.length - 1] as unknown[]
+    return (options as { marker?: { value: string } }).marker?.value
+  }
+
+  it('replaces the session it added once Desktop signed out and back in while the view was closed', async () => {
     h.session.fam = 'fam-2'
-    const state: PageState = { uid: 'desktop-uid', marker: serializeMarker(marker()) }
-    const view = fakeView(state)
+    const state: PageState = {
+      uid: 'desktop-uid',
+      marker: serializeMarker(marker()),
+      tokenFam: 'fam-1'
+    }
+    const view = removingView(state)
+    await reconcileCloudViewSession(view.contents)
+    expect(removals(view)).toHaveLength(1)
+    expect(outcomes()).toEqual([{ outcome: 'signed_out' }])
+
     await reconcileCloudViewSession(view.contents)
 
-    state.uid = null
-    await reconcileCloudViewSession(view.contents)
+    expect(h.requestWebSessionToken).toHaveBeenCalledTimes(1)
+    expect(signedInMarker()).toBe(serializeMarker(marker({ fam: 'fam-2' })))
+    expect(outcomes()).toEqual([{ outcome: 'signed_out' }, { outcome: 'signed_in' }])
+  })
 
+  it('replaces the session in an open view when Desktop signs in again', async () => {
+    const state: PageState = {
+      uid: 'desktop-uid',
+      marker: serializeMarker(marker()),
+      tokenFam: 'fam-1'
+    }
+    const view = removingView(state)
+    await reconcileCloudViewSession(view.contents)
+    expect(removals(view)).toHaveLength(0)
     expect(h.requestWebSessionToken).not.toHaveBeenCalled()
-    expect(h.injectFirebaseSession).not.toHaveBeenCalled()
-    expect(view.markers()).toEqual([
-      serializeMarker(marker({ fam: 'fam-2' })),
-      serializeMarker(marker({ fam: 'fam-2', state: 'declined' }))
-    ])
+
+    h.session.fam = 'fam-2'
+    h.session.generation = 2
+    await reconcileCloudViewSession(view.contents)
+    expect(removals(view)).toHaveLength(1)
+
+    await reconcileCloudViewSession(view.contents)
+
+    expect(h.requestWebSessionToken).toHaveBeenCalledTimes(1)
+    expect(signedInMarker()).toBe(serializeMarker(marker({ fam: 'fam-2' })))
+    expect(outcomes()).toEqual([{ outcome: 'signed_out' }, { outcome: 'signed_in' }])
+  })
+
+  it('replaces a session left on an ended sign-in whose marker an earlier Desktop already rewrote', async () => {
+    const state: PageState = {
+      uid: 'desktop-uid',
+      marker: serializeMarker(marker()),
+      tokenFam: 'fam-0'
+    }
+    const view = removingView(state)
+    await reconcileCloudViewSession(view.contents)
+    expect(removals(view)).toHaveLength(1)
+    expect(outcomes()).toEqual([{ outcome: 'signed_out' }])
+
+    await reconcileCloudViewSession(view.contents)
+
+    expect(h.requestWebSessionToken).toHaveBeenCalledTimes(1)
+    expect(signedInMarker()).toBe(serializeMarker(marker()))
+    expect(outcomes()).toEqual([{ outcome: 'signed_out' }, { outcome: 'signed_in' }])
   })
 
   it("keeps the view signed out when the person swaps Desktop's account for their own and then signs out", async () => {

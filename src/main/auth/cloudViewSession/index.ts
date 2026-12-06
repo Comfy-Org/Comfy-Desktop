@@ -89,10 +89,11 @@ export function decideCloudViewSession(
 ): CloudViewDecision {
   const { uid, marker } = state
   if (uid && marker?.state === 'active' && marker.uid === uid) {
-    if (!desktop.signedIn || desktop.sub !== marker.sub) return { kind: 'sign_out', uid }
-    return desktop.fam === marker.fam
+    const tokenOnCurrentGrant =
+      !state.tokenFam || (desktop.signedIn && state.tokenFam === desktop.fam)
+    return sameGrant(desktop, marker) && tokenOnCurrentGrant
       ? { kind: 'none' }
-      : { kind: 'write_marker', marker: { ...marker, fam: desktop.fam } }
+      : { kind: 'sign_out', uid }
   }
 
   if (marker && sameGrant(desktop, marker)) {
@@ -139,9 +140,17 @@ function desktopIdentity(): DesktopIdentity {
 
 function parseState(raw: unknown): CloudViewAuthState | null {
   if (!raw || typeof raw !== 'object') return null
-  const { uid, marker } = raw as { uid?: unknown; marker?: unknown }
+  const { uid, marker, tokenFam } = raw as {
+    uid?: unknown
+    marker?: unknown
+    tokenFam?: unknown
+  }
   if (uid !== null && (typeof uid !== 'string' || uid === '')) return null
-  return { uid, marker: parseMarker(marker) }
+  return {
+    uid,
+    marker: parseMarker(marker),
+    tokenFam: typeof tokenFam === 'string' && tokenFam ? tokenFam : null
+  }
 }
 
 function report(outcome: string, extra: mainTelemetry.TelemetryContext = {}): void {
