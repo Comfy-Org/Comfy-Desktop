@@ -219,27 +219,28 @@ function showArrivingPages(list: CatalogWorkflow[]): void {
   emit('loaded', list, false)
 }
 
-function showWorkflows(list: CatalogWorkflow[], shownIn: string): void {
+function showWorkflows(list: CatalogWorkflow[], shownIn: string, fresh: boolean): void {
   if (shownIn !== locale.value) return
-  const finishesArrivingPages = showingArrivingPages
   showingArrivingPages = false
   partialListFailed.value = false
   rememberShownCatalogWorkflows(shownIn, list)
   if (state.value === 'ready' && sameCatalogWorkflows(workflows.value, list)) {
-    if (finishesArrivingPages) emit('loaded', list, true)
+    if (fresh) emit('loaded', list, true)
     return
   }
   workflows.value = list
   state.value = 'ready'
   if (page.value > lastPage.value) page.value = lastPage.value
-  emit('loaded', list, true)
+  emit('loaded', list, fresh)
 }
 
 async function showSavedWorkflows(): Promise<void> {
   const shownIn = locale.value
   try {
     const saved = await window.api.savedCatalogWorkflows()
-    if (saved && (state.value !== 'ready' || showingArrivingPages)) showWorkflows(saved, shownIn)
+    if (saved && (state.value !== 'ready' || showingArrivingPages)) {
+      showWorkflows(saved, shownIn, !loading)
+    }
   } catch {}
 }
 
@@ -254,11 +255,12 @@ async function loadWorkflows(): Promise<void> {
     void showSavedWorkflows()
   }
   try {
-    showWorkflows(await window.api.listCatalogWorkflows(), shownIn)
+    showWorkflows(await window.api.listCatalogWorkflows(), shownIn, true)
   } catch {
     if (shownIn !== locale.value) return
     if (state.value !== 'ready') state.value = 'failed'
     else if (showingArrivingPages) partialListFailed.value = true
+    else emit('loaded', workflows.value, true)
   } finally {
     if (shownIn === locale.value) loading = false
   }
@@ -267,7 +269,7 @@ async function loadWorkflows(): Promise<void> {
 watch(locale, () => void loadWorkflows())
 
 onMounted(() => {
-  if (shownBefore) emit('loaded', shownBefore, true)
+  if (shownBefore) emit('loaded', shownBefore, false)
   stopArrivingPages = window.api.onCatalogWorkflowsArriving(showArrivingPages)
   void loadWorkflows()
 })

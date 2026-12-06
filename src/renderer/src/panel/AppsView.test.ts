@@ -1538,6 +1538,46 @@ describe('Explore Workflows', () => {
     wrapper.unmount()
   })
 
+  it('reports a search over a saved catalog only once the fresh catalog answers', async () => {
+    window.localStorage.clear()
+    window.localStorage.setItem('comfy.desktop.explore.workflowBrowsePicks', '["video"]')
+    savedCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW])
+    let answer: (workflows: CatalogWorkflow[]) => void = () => {}
+    listCatalogWorkflows.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    const wrapper = await mountWorkflows()
+    const searches = captureSearches()
+
+    await wrapper.get('input').setValue('ltx')
+    await settled()
+    expect(searches, 'while only the saved catalog shows').toEqual([])
+
+    answer([UPSCALE_WORKFLOW, VIDEO_WORKFLOW, PARTNER_WORKFLOW])
+    await flushPromises()
+    await settled()
+    expect(searches).toEqual([
+      expect.objectContaining({ query: 'ltx', filter_category: ['video'], result_count: 1 })
+    ])
+    wrapper.unmount()
+  })
+
+  it('reports a search over the saved catalog when the fresh catalog fails', async () => {
+    window.localStorage.clear()
+    savedCatalogWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, VIDEO_WORKFLOW])
+    let fail: (error: Error) => void = () => {}
+    listCatalogWorkflows.mockReturnValue(new Promise((_resolve, reject) => (fail = reject)))
+    const wrapper = await mountWorkflows()
+    const searches = captureSearches()
+
+    await wrapper.get('input').setValue('ltx')
+    await flushPromises()
+    fail(new Error('offline'))
+    await flushPromises()
+    await settled()
+
+    expect(searches).toEqual([expect.objectContaining({ query: 'ltx', result_count: 1 })])
+    wrapper.unmount()
+  })
+
   it('reports a search with no matches when the catalog loads empty', async () => {
     window.localStorage.clear()
     window.localStorage.setItem('comfy.desktop.explore.workflowBrowsePicks', '["video"]')
