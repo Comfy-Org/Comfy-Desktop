@@ -28,8 +28,8 @@ export function bootInLinkWorkspace(pageUrl: string, storage: Storage): boolean 
   if (!workspaceId || !params.get('deployment')) return false
   try {
     if (tabWorkspaceId(storage) === workspaceId) return false
-    for (const key of TAB_WORKSPACE_SESSION_KEYS) storage.removeItem(key)
     storage.setItem(SWITCH_TARGET_KEY, workspaceId)
+    for (const key of TAB_WORKSPACE_SESSION_KEYS) storage.removeItem(key)
     return true
   } catch {
     return false
