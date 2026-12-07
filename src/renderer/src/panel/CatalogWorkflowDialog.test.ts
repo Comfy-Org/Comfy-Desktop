@@ -1524,8 +1524,10 @@ describe('the workflow page', () => {
     expect(dialog.find('[data-testid="workflow-tab-graph"]').exists()).toBe(false)
     const details = dialog.get('[data-testid="workflow-details"]').text()
     expect(details).toContain('ComfyUI')
-    expect(details).toContain('17,826')
-    expect(details).toContain('Open source')
+    expect(details, 'the catalog usage count is not shown').not.toContain('17,826')
+    expect(details, 'one license for the whole workflow is not shown').not.toContain('Open source')
+    expect(details).not.toContain('Uses')
+    expect(details).not.toContain('License')
   })
 
   it('opens on the picture its card shows, not another example', async () => {

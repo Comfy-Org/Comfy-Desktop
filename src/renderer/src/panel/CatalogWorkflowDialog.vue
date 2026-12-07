@@ -1202,14 +1202,6 @@ onMounted(loadBuildDetails)
                 <dt class="text-muted-foreground">{{ t('workflowLaunch.detail.model') }}</dt>
                 <dd class="m-0 truncate">{{ workflow.models.join(', ') }}</dd>
               </div>
-              <div v-if="workflow.uses !== null" class="flex justify-between gap-4">
-                <dt class="text-muted-foreground">{{ t('workflowLaunch.detail.uses') }}</dt>
-                <dd class="m-0 tabular-nums">{{ labels.count(workflow.uses) }}</dd>
-              </div>
-              <div v-if="workflow.license" class="flex justify-between gap-4">
-                <dt class="text-muted-foreground">{{ t('workflowLaunch.detail.license') }}</dt>
-                <dd class="m-0">{{ labels.license(workflow.license) }}</dd>
-              </div>
               <div v-if="workflow.minComfyUIVersion" class="flex justify-between gap-4">
                 <dt class="text-muted-foreground">{{ t('workflowLaunch.detail.comfyui') }}</dt>
                 <dd class="m-0 tabular-nums">{{ workflow.minComfyUIVersion }}+</dd>
