@@ -17,6 +17,16 @@ vi.mock('../stores/sessionStore', () => ({
   useSessionStore: () => sessionState
 }))
 
+const installationCategories = vi.hoisted(() => new Map<string, string>())
+vi.mock('../stores/installationStore', () => ({
+  useInstallationStore: () => ({
+    getById: (id: string) => {
+      const sourceCategory = installationCategories.get(id)
+      return sourceCategory ? { id, sourceCategory } : undefined
+    }
+  })
+}))
+
 const mockInstallUpdate = vi.hoisted(() => vi.fn())
 ;(window as unknown as { api: { installUpdate: typeof mockInstallUpdate } }).api = {
   installUpdate: mockInstallUpdate
@@ -36,6 +46,7 @@ describe('useAppUpdatePrompts ready prompt', () => {
   beforeEach(() => {
     sessionState.runningInstances.clear()
     sessionState.launchingInstances.clear()
+    installationCategories.clear()
     mockConfirm.mockReset().mockResolvedValue(false)
     mockInstallUpdate.mockReset()
   })
@@ -55,8 +66,25 @@ describe('useAppUpdatePrompts ready prompt', () => {
   it.each([
     ['running', 'runningInstances'],
     ['starting', 'launchingInstances']
-  ] as const)('warns that builds stop while a build is %s', async (_state, store) => {
+  ] as const)('warns that builds stop while a local build is %s', async (_state, store) => {
+    installationCategories.set('build-1', 'local')
     sessionState[store].set('build-1', {})
+
+    expect(await readyPrompt('1.2.5')).toMatchObject({ message: BUILDS_STOP })
+  })
+
+  it('does not warn when only a remote ComfyUI is connected', async () => {
+    installationCategories.set('server-1', 'remote')
+    sessionState.runningInstances.set('server-1', {})
+
+    expect(await readyPrompt('1.2.5')).toMatchObject({ message: CLOSES_AND_OPENS })
+  })
+
+  it('warns when a remote ComfyUI and a local build are both running', async () => {
+    installationCategories.set('server-1', 'remote')
+    installationCategories.set('build-1', 'local')
+    sessionState.runningInstances.set('server-1', {})
+    sessionState.runningInstances.set('build-1', {})
 
     expect(await readyPrompt('1.2.5')).toMatchObject({ message: BUILDS_STOP })
   })

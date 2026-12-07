@@ -1,6 +1,7 @@
 import { useI18n } from 'vue-i18n'
 import { useModal } from './useModal'
 import { useSessionStore } from '../stores/sessionStore'
+import { useInstallationStore } from '../stores/installationStore'
 
 export function useAppUpdatePrompts(): {
   showAppUpdateRestartPrompt: (version: string | null) => Promise<void>
@@ -9,13 +10,23 @@ export function useAppUpdatePrompts(): {
   const { t } = useI18n()
   const modal = useModal()
   const sessionStore = useSessionStore()
+  const installationStore = useInstallationStore()
 
   function versionLabel(version: string | null): string {
     return version ? `v${version}` : t('appUpdate.fallbackVersion')
   }
 
+  function stopsWithDesktop(installationId: string): boolean {
+    const category = installationStore.getById(installationId)?.sourceCategory
+    return category !== 'remote' && category !== 'cloud'
+  }
+
   function buildsWillStop(): boolean {
-    return sessionStore.runningInstances.size > 0 || sessionStore.launchingInstances.size > 0
+    const activeIds = [
+      ...sessionStore.runningInstances.keys(),
+      ...sessionStore.launchingInstances.keys()
+    ]
+    return activeIds.some(stopsWithDesktop)
   }
 
   async function showAppUpdateRestartPrompt(version: string | null): Promise<void> {

@@ -5,7 +5,11 @@ vi.mock('./i18n', () => ({
     params ? `${key} ${JSON.stringify(params)}` : key
 }))
 
-import { appUpdateReadyMessage, appUpdateReadyTitle } from './appUpdateReadyCopy'
+import {
+  appUpdateReadyMessage,
+  appUpdateReadyTitle,
+  localBuildsWillStop
+} from './appUpdateReadyCopy'
 
 describe('Desktop update ready copy', () => {
   it('names the version in the title', () => {
@@ -22,5 +26,23 @@ describe('Desktop update ready copy', () => {
 
   it('warns that running builds stop', () => {
     expect(appUpdateReadyMessage(true)).toBe('appUpdate.readyMessageStopsBuilds')
+  })
+})
+
+describe('localBuildsWillStop', () => {
+  it('is true for a running build with its own process', () => {
+    expect(localBuildsWillStop([{ proc: {} }], [])).toBe(true)
+  })
+
+  it('is false for a remote ComfyUI connection, which has no process', () => {
+    expect(localBuildsWillStop([{ proc: null }], [])).toBe(false)
+  })
+
+  it('is true while a local build is starting', () => {
+    expect(localBuildsWillStop([], ['remote', 'local'])).toBe(true)
+  })
+
+  it('is false while only a remote ComfyUI is connecting', () => {
+    expect(localBuildsWillStop([], ['remote', undefined])).toBe(false)
   })
 })

@@ -11,3 +11,13 @@ export function appUpdateReadyMessage(buildsWillStop: boolean): string {
     ? i18n.t('appUpdate.readyMessageStopsBuilds')
     : i18n.t('appUpdate.readyMessage')
 }
+
+export function localBuildsWillStop(
+  runningSessions: Iterable<{ proc: unknown }>,
+  launchingCategories: readonly (string | undefined)[]
+): boolean {
+  for (const session of runningSessions) {
+    if (session.proc) return true
+  }
+  return launchingCategories.includes('local')
+}
