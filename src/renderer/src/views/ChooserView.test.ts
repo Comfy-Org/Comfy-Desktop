@@ -2123,6 +2123,8 @@ describe('ChooserView managed builds', () => {
     const cloud = wrapper.get('[data-testid="managed-builds-section-cloud"]')
     expect(local.find('[data-testid="managed-build-available-b-available"]').exists()).toBe(true)
     expect(cloud.find('[data-testid="managed-build-available-b-cloud-only"]').exists()).toBe(true)
+    expect(local.get('[data-testid="managed-builds-section-title"]').text()).toBe('Local')
+    expect(cloud.get('[data-testid="managed-builds-section-title"]').text()).toBe('Cloud')
     const artOf = (id: string) =>
       wrapper
         .get(`[data-testid="managed-build-available-${id}"]`)
@@ -2233,6 +2235,7 @@ describe('ChooserView managed builds', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-testid="managed-builds-section-builds"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="managed-builds-section-title"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="managed-builds-section-cloud"]').exists()).toBe(false)
   })
 

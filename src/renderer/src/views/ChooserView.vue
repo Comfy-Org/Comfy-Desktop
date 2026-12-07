@@ -27,6 +27,7 @@ import SplitButton from '../components/ui/SplitButton.vue'
 import ChooserFamilyGrid from './chooser/ChooserFamilyGrid.vue'
 import { focusRunningBuild } from '../lib/focusRunningBuild'
 import { PAGE_SPOTLIGHT_CLASS } from '../lib/pageSpotlight'
+import { SECTION_TITLE_CLASS } from '../lib/sectionTitle'
 import type { FilterKey } from '../composables/useInstallList'
 import type { CloudUserTier, Installation } from '../types/ipc'
 import { isInstallationInWorkspace } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
@@ -404,6 +405,13 @@ const gridHandlers = {
           class="flex flex-col items-center gap-3"
           :data-testid="`managed-builds-section-${section.key}`"
         >
+          <h2
+            v-if="section.key !== 'builds'"
+            :class="['m-0 self-stretch', SECTION_TITLE_CLASS]"
+            data-testid="managed-builds-section-title"
+          >
+            {{ t(`devPlatform.managedBuilds.sections.${section.key}`) }}
+          </h2>
           <ChooserFamilyGrid
             :installations="section.installations"
             :cloud-builds="section.cloudBuilds"

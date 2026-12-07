@@ -1707,6 +1707,23 @@ describe('AppSidebar Cloud deployments', () => {
     expect(comfybuilder.openCloudBuild).not.toHaveBeenCalled()
   })
 
+  it('shows each deployment level with the builds, as a Cloud with a live dot', async () => {
+    signInWithDeployments([deployment(1)])
+    const wrapper = await mountSidebar('home', [CLOUD])
+    await flushPromises()
+
+    const row = wrapper.get('[data-testid="app-sidebar-deployment-d1"]')
+    const build = wrapper.get('[data-testid="app-sidebar-build-cloud"]')
+    expect(row.find('svg.lucide-cloud').exists()).toBe(true)
+    expect(row.get('[data-testid="app-sidebar-live-dot"]').classes()).toContain('bg-success')
+    expect(row.element.getBoundingClientRect().left).toBe(
+      build.element.getBoundingClientRect().left
+    )
+    expect(getComputedStyle(row.element).paddingLeft).toBe(
+      getComputedStyle(build.element).paddingLeft
+    )
+  })
+
   it('marks the deployment whose page is open', async () => {
     signInWithDeployments([deployment(1), deployment(2)])
     const wrapper = await mountSidebar('home', [CLOUD])

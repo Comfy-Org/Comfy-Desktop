@@ -2114,6 +2114,10 @@
         "models": "{count} model | {count} models",
         "nodes": "{count} node | {count} nodes",
         "unknown": "—"
+      },
+      "sections": {
+        "local": "Local",
+        "cloud": "Cloud"
       }
     }
   },

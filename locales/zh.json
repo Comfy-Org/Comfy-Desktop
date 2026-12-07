@@ -2114,6 +2114,10 @@
         "models": "{count} 个模型 | {count} 个模型",
         "nodes": "{count} 个节点 | {count} 个节点",
         "unknown": "—"
+      },
+      "sections": {
+        "local": "本地",
+        "cloud": "云端"
       }
     }
   },

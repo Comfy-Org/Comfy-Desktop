@@ -652,7 +652,7 @@ function openSettings(): void {
                         :key="`deployment:${deployment.deploymentId}`"
                         variant="muted-textonly"
                         size="unset"
-                        class="h-7 w-full shrink-0 justify-start gap-2.5 rounded-lg pr-3 pl-[30px] text-[12.5px]/5 font-normal text-subtle-foreground hover:bg-secondary hover:text-foreground"
+                        class="h-7 w-full shrink-0 justify-start gap-2.5 rounded-lg px-3 text-[12.5px]/5 font-normal text-subtle-foreground hover:bg-secondary hover:text-foreground"
                         :class="
                           deployment.deploymentId === activeDeploymentId &&
                           'bg-accent text-foreground hover:bg-accent'
@@ -663,10 +663,19 @@ function openSettings(): void {
                         :data-testid="`app-sidebar-deployment-${deployment.deploymentId}`"
                         @click="emit('open-deployment', deployment.deploymentId)"
                       >
-                        <span
-                          class="size-1.5 shrink-0 rounded-full bg-success"
-                          aria-hidden="true"
-                        />
+                        <span class="relative flex shrink-0">
+                          <Cloud :size="16" aria-hidden="true" />
+                          <span
+                            class="absolute -right-0.5 -bottom-0.5 size-2 rounded-full bg-success ring-2"
+                            :class="
+                              deployment.deploymentId === activeDeploymentId
+                                ? 'ring-[oklch(0.27_0_0)]'
+                                : 'ring-sidebar-background'
+                            "
+                            data-testid="app-sidebar-live-dot"
+                            aria-hidden="true"
+                          />
+                        </span>
                         <span class="min-w-0 truncate text-left">{{ deployment.name }}</span>
                       </Button>
                       <Button
@@ -676,7 +685,7 @@ function openSettings(): void {
                         "
                         variant="muted-textonly"
                         size="unset"
-                        class="h-7 w-full shrink-0 justify-start gap-1.5 rounded-lg pr-3 pl-[30px] text-[12.5px]/5 font-normal text-subtle-foreground hover:bg-secondary hover:text-foreground"
+                        class="h-7 w-full shrink-0 justify-start gap-1.5 rounded-lg pr-3 pl-[38px] text-[12.5px]/5 font-normal text-subtle-foreground hover:bg-secondary hover:text-foreground"
                         data-testid="app-sidebar-deployments-toggle"
                         @click="
                           cloudDeployments.hiddenCount.value > 0
