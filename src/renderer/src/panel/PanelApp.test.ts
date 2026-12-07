@@ -374,6 +374,8 @@ function installMockApi(initial?: {
       return () => {}
     }),
     getAppUpdateState: vi.fn().mockResolvedValue({ kind: null, version: null, autoUpdate: true }),
+    isInstallRunning: vi.fn().mockResolvedValue(false),
+    getActiveOperations: vi.fn().mockResolvedValue([]),
     onAppUpdateStateChanged: vi.fn(() => () => {}),
     installUpdate: state.installUpdate,
     downloadUpdate: state.downloadUpdate,
