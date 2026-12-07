@@ -1302,7 +1302,7 @@
     "fallbackVersion": "此更新",
     "readyTitle": "桌面端更新已就绪",
     "readyMessage": "桌面端更新（{version}）已下载。是否立即重启以应用？",
-    "restartNow": "重启并更新",
+    "restartNow": "更新并重启",
     "availableTitle": "有可用的桌面端更新",
     "availableMessage": "有可用的桌面端更新（{version}）。是否立即下载？下载完成后会提示你重启。",
     "download": "下载",
