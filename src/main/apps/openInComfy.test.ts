@@ -874,6 +874,19 @@ describe('opening a catalog graph in a workspace build', () => {
     expect(await opening).toEqual({ opened: false, error: '', dismissed: true })
   })
 
+  it('closes a recent workflow quietly when the person closed the window its build was starting in', async () => {
+    const build = stoppedBuildThatStartsOnCue()
+
+    const opening = openSavedWorkflow({ where: 'local', build: STUDIO.id }, 'portrait.json', scope)
+    await vi.waitFor(() => expect(mocks.lifecycleListeners.size).toBe(1))
+    markStarting(STUDIO.id)
+    await vi.waitFor(() => expect(mocks.onBuildStarting).toHaveBeenCalled())
+    mocks.windows.delete(STUDIO.id)
+    build.start()
+
+    expect(await opening).toEqual({ opened: false, error: '', dismissed: true })
+  })
+
   it('still opens the workflow when the early window could not be made', async () => {
     const build = stoppedBuildThatStartsOnCue()
     mocks.onBuildStarting.mockImplementation(() => {

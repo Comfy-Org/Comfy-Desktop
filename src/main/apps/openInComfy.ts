@@ -445,15 +445,13 @@ export async function openSavedWorkflow(
   place: WorkflowPlace,
   savedPath: string,
   scope: CatalogWorkflowScope
-): Promise<ComfyDesktopOpenInComfy> {
+): Promise<CatalogWorkflowLaunch> {
   try {
     const target =
       place.where === 'local'
         ? await localTarget(null, place.build, scope)
         : await cloudTarget(scope)
-    if ('startWindowClosed' in target) {
-      return { opened: false, error: i18n.t('apps.local.openNotTaken') }
-    }
+    if ('startWindowClosed' in target) return { opened: false, error: '', dismissed: true }
     return await openScriptIn(target, openPersistedWorkflowScript(savedPath), {
       scope,
       where: place.where

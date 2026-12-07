@@ -94,7 +94,7 @@ async function open(workflow: RecentWorkflow): Promise<void> {
     })
     .catch(() => ({ opened: false, error: undefined }))
   opening.value = null
-  if (result.opened) return
+  if (result.opened || 'dismissed' in result) return
   await modal.alert({
     title: t('home.recentWorkflowOpenFailed'),
     message: result.error ?? t('assets.detail.openWorkflowNoReason')

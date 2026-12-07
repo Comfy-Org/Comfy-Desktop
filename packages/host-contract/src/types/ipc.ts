@@ -1527,7 +1527,7 @@ export interface ElectronApi {
   onCatalogWorkflowsArriving(callback: (cards: CatalogWorkflow[]) => void): () => void
   openCatalogWorkflow(id: string): Promise<boolean>
   listRecentWorkflows(buildIds: string[], workspaceId: string): Promise<RecentWorkflow[]>
-  openRecentWorkflow(workflow: RecentWorkflowOpen): Promise<ComfyDesktopOpenInComfy>
+  openRecentWorkflow(workflow: RecentWorkflowOpen): Promise<CatalogWorkflowLaunch>
   catalogLocalBuildVersions(): Promise<Record<string, string | null>>
   catalogWorkflowNeeds(id: string): Promise<CatalogWorkflowNeeds | null>
   launchCatalogWorkflow(

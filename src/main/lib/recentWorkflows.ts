@@ -13,6 +13,7 @@ import * as installations from '../installations'
 import type { InstallationRecord } from '../installations'
 import type { ComfyDesktopOpenInComfy } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import type {
+  CatalogWorkflowLaunch,
   RecentWorkflow,
   RecentWorkflowOpen
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
@@ -337,7 +338,7 @@ function changedUnderneath(): ComfyDesktopOpenInComfy {
   return { opened: false, error: i18n.t('workflowLaunch.openFailed') }
 }
 
-export async function openRecentWorkflow(raw: unknown): Promise<ComfyDesktopOpenInComfy> {
+export async function openRecentWorkflow(raw: unknown): Promise<CatalogWorkflowLaunch> {
   const request = readRecentOpen(raw)
   if (!request) return { opened: false, error: i18n.t('apps.local.openNotTaken') }
   const { installationId, path: savedPath, workspaceId } = request
