@@ -1530,6 +1530,21 @@ describe('the workflow page', () => {
     expect(details).not.toContain('License')
   })
 
+  it('hides Details when the workflow has no detail to list', async () => {
+    const bare = {
+      ...WORKFLOW,
+      author: null,
+      models: [],
+      minComfyUIVersion: null,
+      tutorialUrl: null
+    }
+    const dialog = await mountDialog([LAB, CLOUD], bare)
+    await flushPromises()
+
+    expect(dialog.find('[data-testid="workflow-details"]').exists()).toBe(false)
+    expect(dialog.text()).not.toContain('Details')
+  })
+
   it('opens on the picture its card shows, not another example', async () => {
     const card = 'https://comfy.org/workflows/media/card.webp'
     const other = 'https://comfy.org/workflows/media/other.mp4'
