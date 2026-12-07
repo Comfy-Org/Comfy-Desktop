@@ -59,6 +59,7 @@ import {
   knownBytes,
   missingFiles,
   modelKey,
+  prefersCloud,
   targetChoices,
   type RunWhere,
   type TargetChoice
@@ -102,6 +103,7 @@ const online = useOnline()
 
 const versions = ref<LocalBuildVersions>({})
 const needs = ref<CatalogWorkflowNeeds | null | undefined>(undefined)
+const cloudFirst = ref(false)
 const pickedKey = ref<string | null>(null)
 
 function pick(key: string | null): void {
@@ -166,7 +168,11 @@ const choices = computed(() =>
 const selected = computed<TargetChoice | null>(
   () =>
     choices.value.find((choice) => choice.key === pickedKey.value && !choice.disabled) ??
-    bestChoice(choices.value, isRunWhere(lastRunWhere.value) ? lastRunWhere.value : null)
+    bestChoice(
+      choices.value,
+      isRunWhere(lastRunWhere.value) ? lastRunWhere.value : null,
+      cloudFirst.value
+    )
 )
 
 const models = computed(() => needs.value?.models ?? [])
@@ -648,9 +654,17 @@ async function newestVersions(read: Promise<VersionsRead>): Promise<VersionsRead
   return result
 }
 
+async function loadMachine(): Promise<void> {
+  const machine = await Promise.resolve()
+    .then(() => window.api.catalogMachine())
+    .catch(() => null)
+  cloudFirst.value = prefersCloud(machine)
+}
+
 function loadBuildDetails(): void {
   void loadNeeds()
   void loadVersions()
+  void loadMachine()
 }
 
 function rememberRunWhere(where: RunWhere): void {

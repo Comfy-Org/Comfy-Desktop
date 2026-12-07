@@ -4,6 +4,7 @@ import {
   meetsCatalogWorkflowMinimum,
   type LocalBuildVersions
 } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowCompatibility'
+import type { ComfyDesktopMachine } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import type {
   CatalogWorkflow,
   CatalogWorkflowInput,
@@ -144,8 +145,13 @@ function lacksOnlyInputs(choice: TargetChoice): boolean {
   return choice.state === 'missing' && choice.missing.length === 0
 }
 
-function preference(choice: TargetChoice): number {
+export function prefersCloud(machine: ComfyDesktopMachine | null | undefined): boolean {
+  return machine?.platform === 'darwin' || machine?.noGpu === true
+}
+
+function preference(choice: TargetChoice, cloudFirst: boolean): number {
   if (choice.disabled) return 99
+  if (choice.where === 'cloud' && cloudFirst) return -1
   if (choice.where === 'local' && choice.state === 'ready') return choice.running ? 0 : 1
   if (choice.where === 'local' && lacksOnlyInputs(choice)) return choice.running ? 2 : 3
   if (choice.where === 'local' && choice.state === 'checking') return choice.running ? 4 : 5
@@ -154,8 +160,8 @@ function preference(choice: TargetChoice): number {
   return choice.running ? 8 : 9
 }
 
-function isPreferredOver(choice: TargetChoice, other: TargetChoice): boolean {
-  const byPreference = preference(choice) - preference(other)
+function isPreferredOver(choice: TargetChoice, other: TargetChoice, cloudFirst: boolean): boolean {
+  const byPreference = preference(choice, cloudFirst) - preference(other, cloudFirst)
   if (byPreference !== 0) return byPreference < 0
   if (lacksOnlyInputs(choice)) return false
   return missingFiles(choice).length < missingFiles(other).length
@@ -173,21 +179,22 @@ function canRunAt(choice: TargetChoice, where: RunWhere): boolean {
   return choice.state !== 'unchecked'
 }
 
-function preferred(choices: readonly TargetChoice[]): TargetChoice | null {
+function preferred(choices: readonly TargetChoice[], cloudFirst: boolean): TargetChoice | null {
   let best: TargetChoice | null = null
   for (const choice of choices) {
     if (choice.disabled) continue
-    if (!best || isPreferredOver(choice, best)) best = choice
+    if (!best || isPreferredOver(choice, best, cloudFirst)) best = choice
   }
   return best
 }
 
 export function bestChoice(
   choices: readonly TargetChoice[],
-  lastWhere: RunWhere | null = null
+  lastWhere: RunWhere | null = null,
+  cloudFirst = false
 ): TargetChoice | null {
   const atLastWhere = lastWhere ? choices.filter((choice) => canRunAt(choice, lastWhere)) : []
-  return preferred(atLastWhere.length > 0 ? atLastWhere : choices)
+  return preferred(atLastWhere.length > 0 ? atLastWhere : choices, cloudFirst)
 }
 
 export function missingFiles(

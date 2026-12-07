@@ -28,7 +28,11 @@ import type { BetaActivationNotice } from './betaActivationNotice'
 export type { BetaActivationNotice }
 
 import type { KnownSettingKey, KnownSettings } from './settings'
-import type { ComfyDesktopOpenInComfy, ComfyDesktopRun } from './comfyDesktopBridge'
+import type {
+  ComfyDesktopMachine,
+  ComfyDesktopOpenInComfy,
+  ComfyDesktopRun
+} from './comfyDesktopBridge'
 
 export interface CoachmarkBeakPayload {
   beakFraction: number
@@ -1511,6 +1515,7 @@ export interface ElectronApi {
   openCatalogWorkflow(id: string): Promise<boolean>
   catalogLocalBuildVersions(): Promise<Record<string, string | null>>
   catalogWorkflowNeeds(id: string): Promise<CatalogWorkflowNeeds | null>
+  catalogMachine(): Promise<ComfyDesktopMachine>
   launchCatalogWorkflow(
     id: string,
     target: CatalogWorkflowTarget,

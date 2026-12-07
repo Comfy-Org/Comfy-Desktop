@@ -20,6 +20,7 @@ vi.mock('electron', () => ({
   }
 }))
 vi.mock('../../apps/localBuild', () => ({ usableLocalBuilds: async () => [] }))
+vi.mock('../../apps/machine', () => ({ machine: async () => ({ platform: 'darwin' }) }))
 vi.mock('../../catalog/launchWorkflow', () => ({ launchCatalogWorkflow: vi.fn() }))
 vi.mock('../../catalog/workflowNeeds', () => ({ catalogWorkflowNeeds: vi.fn() }))
 vi.mock('../../catalog/workflows', () => ({
@@ -143,5 +144,14 @@ describe('loading the workflow lists', () => {
     for (const listener of mocks.arrivingListeners) listener('en', [{ id: 'first' }])
 
     expect(page.send).not.toHaveBeenCalled()
+  })
+})
+
+describe('catalog:machine', () => {
+  it('tells the workflow page about this computer', async () => {
+    registerCatalogHandlers()
+    const handler = mocks.handlers.get('catalog:machine')
+
+    await expect(Promise.resolve(handler?.({}))).resolves.toEqual({ platform: 'darwin' })
   })
 })

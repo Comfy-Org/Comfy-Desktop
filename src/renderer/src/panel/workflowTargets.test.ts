@@ -4,6 +4,7 @@ import {
   bestChoice,
   knownBytes,
   missingFiles,
+  prefersCloud,
   targetChoices,
   type TargetContext
 } from './workflowTargets'
@@ -255,6 +256,33 @@ describe('where a catalog workflow can open', () => {
       'local:sandbox'
     )
     expect(bestChoice(targetChoices(context(fresh)))?.key).toBe('local:sandbox')
+  })
+
+  it('prefers Comfy Cloud on a Mac and on a computer with no graphics card', () => {
+    expect(prefersCloud({ platform: 'darwin' }), 'a Mac').toBe(true)
+    expect(prefersCloud({ platform: 'win32', noGpu: true }), 'no graphics card').toBe(true)
+    expect(prefersCloud({ platform: 'win32', gpuMemoryGb: 4 }), 'a small card').toBe(false)
+    expect(prefersCloud({ platform: 'linux' }), 'card memory unknown').toBe(false)
+    expect(prefersCloud(null), 'Desktop could not tell').toBe(false)
+  })
+
+  it('picks Comfy Cloud first when it prefers Cloud, unless the person ran here last', () => {
+    const choices = targetChoices(context())
+
+    expect(bestChoice(choices, null, true)?.key, 'over a build with every model').toBe('cloud')
+    expect(
+      bestChoice(targetChoices(context({ signedIn: false })), null, true)?.key,
+      'signed out'
+    ).toBe('cloud')
+    expect(bestChoice(choices, 'local', true)?.key, 'ran on this computer last').toBe('local:lab')
+    expect(
+      bestChoice(
+        targetChoices(context({ workflow: { ...WORKFLOW, canOpenCloud: false } })),
+        null,
+        true
+      )?.key,
+      'not on Comfy Cloud'
+    ).toBe('local:lab')
   })
 
   it('picks Comfy Cloud only when no build on this computer can open it', () => {

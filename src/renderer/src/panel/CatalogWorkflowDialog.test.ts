@@ -26,6 +26,7 @@ const launchCatalogWorkflow = vi.fn<ElectronApi['launchCatalogWorkflow']>()
 const openCatalogWorkflow = vi.fn<ElectronApi['openCatalogWorkflow']>()
 const catalogLocalBuildVersions = vi.fn<ElectronApi['catalogLocalBuildVersions']>()
 const catalogWorkflowNeeds = vi.fn<ElectronApi['catalogWorkflowNeeds']>()
+const catalogMachine = vi.fn<ElectronApi['catalogMachine']>()
 const downloadCatalogWorkflowFile = vi.fn<ElectronApi['downloadCatalogWorkflowFile']>()
 const cancelCatalogWorkflowFile = vi.fn<ElectronApi['cancelCatalogWorkflowFile']>()
 let fileProgress: Parameters<ElectronApi['onCatalogWorkflowFileProgress']>[0] = () => {}
@@ -230,6 +231,7 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue({ lab: '0.16.0', sandbox: '0.17.0', old: '0.15.0' })
   catalogWorkflowNeeds.mockReset().mockResolvedValue(NEEDS)
+  catalogMachine.mockReset().mockResolvedValue({ platform: 'win32', gpuMemoryGb: 12 })
   downloadCatalogWorkflowFile.mockReset().mockResolvedValue({ downloaded: true })
   cancelCatalogWorkflowFile.mockReset().mockResolvedValue()
   signIn.mockReset().mockResolvedValue({ signedIn: true })
@@ -243,6 +245,7 @@ beforeEach(() => {
       openCatalogWorkflow,
       catalogLocalBuildVersions,
       catalogWorkflowNeeds,
+      catalogMachine,
       downloadCatalogWorkflowFile,
       cancelCatalogWorkflowFile,
       onCatalogWorkflowFileProgress: (
@@ -1260,6 +1263,20 @@ describe('opening a catalog workflow', () => {
       'Open in Comfy Cloud'
     )
     next.unmount()
+  })
+
+  it.each([
+    ['a Mac', { platform: 'darwin' as const }],
+    ['a computer with no graphics card', { platform: 'win32' as const, noGpu: true as const }]
+  ])('offers Comfy Cloud first on %s', async (_computer, machine) => {
+    catalogMachine.mockResolvedValue(machine)
+
+    const wrapper = await mountDialog([LAB, CLOUD])
+
+    expect(wrapper.get('[data-testid="catalog-workflow-action"]').text()).toContain(
+      'Open in Comfy Cloud'
+    )
+    wrapper.unmount()
   })
 
   it('offers this computer first, though the build lacks models', async () => {
