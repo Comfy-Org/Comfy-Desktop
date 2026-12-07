@@ -55,8 +55,8 @@ import { useAppUpdatePrompts } from './useAppUpdatePrompts'
 
 const CLOSES_AND_OPENS = 'Comfy Desktop closes and opens again to finish the update.'
 const BUILDS_STOP = `${CLOSES_AND_OPENS} Running builds will stop.`
-const INSTALLS_STOP = `${CLOSES_AND_OPENS} Installs in progress will stop.`
-const BUILDS_AND_INSTALLS_STOP = `${CLOSES_AND_OPENS} Running builds and installs will stop.`
+const INSTALLS_STOP = `${CLOSES_AND_OPENS} Changes to your builds will stop.`
+const BUILDS_AND_INSTALLS_STOP = `${CLOSES_AND_OPENS} Running builds and changes to your builds will stop.`
 
 async function readyPrompt(version: string | null): Promise<Record<string, unknown>> {
   await useAppUpdatePrompts().showAppUpdateRestartPrompt(version)
