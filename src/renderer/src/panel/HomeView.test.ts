@@ -215,7 +215,10 @@ describe('Home Apps row', () => {
 })
 
 describe('Home builds', () => {
-  function deployment(id: string, status = 'running') {
+  function deployment(
+    id: string,
+    status: DevPlatformCloudBuild['status'] = 'running'
+  ): DevPlatformCloudBuild {
     return {
       deploymentId: id,
       buildId: `build-${id}`,
@@ -226,7 +229,10 @@ describe('Home builds', () => {
     }
   }
 
-  async function openHomeWithDeployments(installs: Installation[], deployments: unknown[]) {
+  async function openHomeWithDeployments(
+    installs: Installation[],
+    deployments: DevPlatformCloudBuild[]
+  ) {
     getAuthStatus.mockResolvedValue({
       signedIn: true,
       workspaceId: 'ws-me',
@@ -238,7 +244,7 @@ describe('Home builds', () => {
     Object.assign(window.api.comfybuilder, { openCloudBuild })
     getInstallations.mockResolvedValue(installs)
     const wrapper = await openHome()
-    useManagedBuildsStore().cloudBuilds = deployments as DevPlatformCloudBuild[]
+    useManagedBuildsStore().cloudBuilds = deployments
     await flushPromises()
     return { wrapper, openCloudBuild }
   }
@@ -288,8 +294,39 @@ describe('Home builds', () => {
     expect(openCloudBuild).toHaveBeenCalledWith('a', 'deploy-a')
   })
 
+  it('opens a Cloud deployment once when its card is clicked twice', async () => {
+    const { wrapper, openCloudBuild } = await openHomeWithDeployments(
+      [NEWEST, CLOUD],
+      [deployment('a')]
+    )
+    openCloudBuild.mockReturnValue(new Promise(() => {}))
+
+    const open = wrapper.get('[data-testid="managed-build-cloud-open"]')
+    await open.trigger('click')
+    await open.trigger('click')
+    await flushPromises()
+
+    expect(openCloudBuild).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves checking Cloud on focus to the Builds page', async () => {
+    const listCloudBuilds = vi.fn().mockResolvedValue([])
+    Object.assign(window.api.comfybuilder, { listCloudBuilds })
+    await openHomeWithDeployments([NEWEST, CLOUD], [deployment('a', 'starting')])
+
+    window.dispatchEvent(new Event('focus'))
+    await flushPromises()
+
+    expect(listCloudBuilds).not.toHaveBeenCalled()
+  })
+
   it('marks a team build with the workspace avatar, and not Comfy Cloud', async () => {
-    getAuthStatus.mockResolvedValue({ signedIn: true })
+    getAuthStatus.mockResolvedValue({
+      signedIn: true,
+      workspaceId: 'personal',
+      workspaceType: 'personal',
+      role: 'owner'
+    } as { signedIn: boolean })
     Object.assign(window.api, { getManagedBuildsEnabled: vi.fn().mockResolvedValue(true) })
     const team = build({
       id: 'team',

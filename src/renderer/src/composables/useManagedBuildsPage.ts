@@ -123,6 +123,7 @@ interface ManagedBuildsPageOptions {
   selectedWorkspaceId: Ref<string>
   selectedManagedWorkspaceId: Ref<string | null>
   requestInstall: () => void
+  keepsFresh?: boolean
 }
 
 export function managedBuildIdOf(inst: Installation): string | null {
@@ -247,10 +248,12 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
     }, delay)
   }
 
+  const keepsFresh = opts.keepsFresh !== false
+
   watch(
     [active, hasChangingDeployment, opts.selectedWorkspaceId],
     ([isActive, changing]) => {
-      if (!isActive || !changing) {
+      if (!keepsFresh || !isActive || !changing) {
         stopChangingPoll()
         changingPolls = 0
         return
@@ -294,12 +297,14 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
     lastReturnFetch = now
     void store.fetchCloudBuilds({ keepOnFailure: true })
   }
-  window.addEventListener('focus', refreshOnReturn)
-  document.addEventListener('visibilitychange', refreshOnReturn)
-  onScopeDispose(() => {
-    window.removeEventListener('focus', refreshOnReturn)
-    document.removeEventListener('visibilitychange', refreshOnReturn)
-  })
+  if (keepsFresh) {
+    window.addEventListener('focus', refreshOnReturn)
+    document.addEventListener('visibilitychange', refreshOnReturn)
+    onScopeDispose(() => {
+      window.removeEventListener('focus', refreshOnReturn)
+      document.removeEventListener('visibilitychange', refreshOnReturn)
+    })
+  }
 
   const expandedSections = ref(new Set<ManagedBuildsSection['key']>())
 
@@ -531,7 +536,19 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
     return 'failed'
   }
 
+  const openingDeployments = new Set<string>()
+
   async function openCloudBuild(cloudBuild: DevPlatformCloudBuild): Promise<void> {
+    if (openingDeployments.has(cloudBuild.deploymentId)) return
+    openingDeployments.add(cloudBuild.deploymentId)
+    try {
+      await openCloudBuildOnce(cloudBuild)
+    } finally {
+      openingDeployments.delete(cloudBuild.deploymentId)
+    }
+  }
+
+  async function openCloudBuildOnce(cloudBuild: DevPlatformCloudBuild): Promise<void> {
     const startsHere = startsDeployments.value
     if (!startsHere && cloudBuild.status !== 'running') return
     if (cloudBuild.status === 'stopping') return
