@@ -6,6 +6,8 @@ import { Ellipsis, LoaderCircle, OctagonAlert, Power } from '@lucide/vue'
 import Button from '@comfyorg/design-system/button/Button'
 import { usePointMenu } from '@comfyorg/design-system/lib/menu/usePointMenu'
 import BuildDeviceArt from './BuildDeviceArt.vue'
+import WorkspaceAvatar from '../../components/WorkspaceAvatar.vue'
+import type { WorkspaceBadge } from '../../composables/useWorkspaceBadge'
 import BuildMenu, { type BuildMenuAnchor } from './BuildMenu.vue'
 import BuildMetaLine from './BuildMetaLine.vue'
 import BuildProgressBar from './BuildProgressBar.vue'
@@ -37,12 +39,14 @@ const {
   build,
   status,
   autoStart = false,
-  loggedOut = false
+  loggedOut = false,
+  workspaceBadge = undefined
 } = defineProps<{
   build: Installation
   status: HomeBuildStatus
   autoStart?: boolean
   loggedOut?: boolean
+  workspaceBadge?: WorkspaceBadge
 }>()
 
 const emit = defineEmits<{ open: []; 'open-update': [] }>()
@@ -225,11 +229,21 @@ function openContextMenu(event: MouseEvent): void {
       data-testid="home-build-glow"
       aria-hidden="true"
     />
-    <BuildDeviceArt
-      class="pointer-events-none relative shrink-0"
-      :kind="buildDeviceKind(build, localDeviceKind)"
-      :glow="toneStyle.glow"
-    />
+    <span class="pointer-events-none relative shrink-0">
+      <BuildDeviceArt
+        class="pointer-events-none relative shrink-0"
+        :kind="buildDeviceKind(build, localDeviceKind)"
+        :glow="toneStyle.glow"
+      />
+      <WorkspaceAvatar
+        v-if="workspaceBadge"
+        class="absolute -right-1 -bottom-1 ring-2 ring-card"
+        :workspace-name="workspaceBadge.name"
+        :subscription-tier="workspaceBadge.tier"
+        size="sm"
+        data-testid="home-build-workspace-badge"
+      />
+    </span>
     <span
       class="pointer-events-none relative flex min-w-0 flex-1 flex-col group-hover:pr-10 group-has-[:focus-visible]:pr-10"
       :class="menuOpen && 'pr-10'"

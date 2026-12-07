@@ -11,7 +11,14 @@ import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
 import { useProgressStore } from '../stores/progressStore'
 import { useAuthStore } from '../stores/authStore'
 import { useSessionStore } from '../stores/sessionStore'
-import type { AppCard, Installation, RecentWorkflow, RecentWorkflowOpen } from '../types/ipc'
+import { useManagedBuildsStore } from '../stores/managedBuildsStore'
+import type {
+  AppCard,
+  DevPlatformCloudBuild,
+  Installation,
+  RecentWorkflow,
+  RecentWorkflowOpen
+} from '../types/ipc'
 
 vi.mock('@comfyorg/desktop-host-contract/src/shared/catalogWorkflows', () => ({
   catalogWorkflowsEnabled: () => true
@@ -208,6 +215,105 @@ describe('Home Apps row', () => {
 })
 
 describe('Home builds', () => {
+  function deployment(id: string, status = 'running') {
+    return {
+      deploymentId: id,
+      buildId: `build-${id}`,
+      name: `Build ${id}`,
+      deploymentName: `deploy-${id}`,
+      status,
+      updatedAt: '2026-12-01T00:00:00Z'
+    }
+  }
+
+  async function openHomeWithDeployments(installs: Installation[], deployments: unknown[]) {
+    getAuthStatus.mockResolvedValue({
+      signedIn: true,
+      workspaceId: 'ws-me',
+      workspaceType: 'personal',
+      role: 'owner'
+    } as { signedIn: boolean })
+    const openCloudBuild = vi.fn().mockResolvedValue(undefined)
+    Object.assign(window.api, { getManagedBuildsEnabled: vi.fn().mockResolvedValue(true) })
+    Object.assign(window.api.comfybuilder, { openCloudBuild })
+    getInstallations.mockResolvedValue(installs)
+    const wrapper = await openHome()
+    useManagedBuildsStore().cloudBuilds = deployments as DevPlatformCloudBuild[]
+    await flushPromises()
+    return { wrapper, openCloudBuild }
+  }
+
+  const deploymentNames = (wrapper: VueWrapper) =>
+    wrapper.findAll('[data-testid="home-cloud-deployment"]').map((card) => card.text())
+
+  it('fills a free slot with a Cloud deployment after the installed builds', async () => {
+    const { wrapper } = await openHomeWithDeployments(
+      [NEWEST, CLOUD],
+      [deployment('a'), deployment('b')]
+    )
+
+    expect(deploymentNames(wrapper)).toHaveLength(1)
+    expect(deploymentNames(wrapper)[0]).toContain('Build a')
+    expect(wrapper.find('[data-testid="home-new-build"]').exists()).toBe(false)
+  })
+
+  it('keeps New build ahead of a Cloud deployment when Comfy Cloud is the only build', async () => {
+    const { wrapper } = await openHomeWithDeployments([CLOUD], [deployment('a'), deployment('b')])
+
+    const row = wrapper
+      .findAll('[data-testid="home-builds"] li')
+      .map((item) =>
+        item.find('[data-testid="home-new-build"]').exists()
+          ? 'new-build'
+          : (item.attributes('data-testid') ?? 'build')
+      )
+    expect(row).toEqual(['build', 'new-build', 'home-cloud-deployment'])
+  })
+
+  it('shows no Cloud deployment when installed builds fill the row', async () => {
+    const { wrapper } = await openHomeWithDeployments([OLDEST, NEWEST, RUNNING], [deployment('a')])
+
+    expect(deploymentNames(wrapper)).toEqual([])
+  })
+
+  it('opens a running Cloud deployment from Home', async () => {
+    const { wrapper, openCloudBuild } = await openHomeWithDeployments(
+      [NEWEST, CLOUD],
+      [deployment('a')]
+    )
+
+    await wrapper.get('[data-testid="managed-build-cloud-open"]').trigger('click')
+    await flushPromises()
+
+    expect(openCloudBuild).toHaveBeenCalledWith('a', 'deploy-a')
+  })
+
+  it('marks a team build with the workspace avatar, and not Comfy Cloud', async () => {
+    getAuthStatus.mockResolvedValue({ signedIn: true })
+    Object.assign(window.api, { getManagedBuildsEnabled: vi.fn().mockResolvedValue(true) })
+    const team = build({
+      id: 'team',
+      name: 'Product shots',
+      sourceId: 'comfybuilder',
+      distributionId: 'b1',
+      lastLaunchedAt: NOW - MINUTE_MS
+    })
+    getInstallations.mockResolvedValue([team, CLOUD])
+    useAuthStore().workspaces = [
+      { id: 'personal', name: 'Silverside', type: 'personal', role: 'owner' }
+    ]
+    const wrapper = await openHome()
+
+    const badgeOn = (name: string) =>
+      wrapper
+        .findAll('[data-testid="home-build"]')
+        .find((card) => card.text().includes(name))!
+        .find('[data-testid="home-build-workspace-badge"]')
+        .exists()
+    expect(badgeOn('Product shots')).toBe(true)
+    expect(badgeOn('Comfy Cloud')).toBe(false)
+  })
+
   it('lists the three most recently used builds with what each is doing', async () => {
     getAuthStatus.mockResolvedValue({ signedIn: true })
     getInstallations.mockResolvedValue([OLDEST, CLOUD, RUNNING, NEWEST])
@@ -608,6 +714,17 @@ describe('Home builds', () => {
     const wrapper = await openHome()
 
     await wrapper.get('[data-testid="home-all-builds"]').trigger('click')
+
+    expect(wrapper.emitted('show-builds')).toHaveLength(1)
+  })
+
+  it('goes to the full list from See all builds under the builds row', async () => {
+    getInstallations.mockResolvedValue([NEWEST])
+    const wrapper = await openHome()
+
+    const seeAll = wrapper.get('[data-testid="home-see-all-builds"]')
+    expect(seeAll.text()).toBe('See all builds')
+    await seeAll.trigger('click')
 
     expect(wrapper.emitted('show-builds')).toHaveLength(1)
   })

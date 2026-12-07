@@ -471,6 +471,7 @@
     "seeAll": "See all",
     "seeAllApps": "See all apps",
     "seeAllWorkflows": "See all templates",
+    "seeAllBuilds": "See all builds",
     "openWorkflow": "Open {title}",
     "workflowsUnavailable": "Templates couldn't be loaded. Check your connection and try again.",
     "appsUnavailable": "Apps couldn't be loaded. Check your connection and try again.",

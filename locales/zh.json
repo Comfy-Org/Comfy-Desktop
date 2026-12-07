@@ -487,6 +487,7 @@
     "nextWorkflows": "下一组工作流",
     "seeAllApps": "查看全部应用",
     "seeAllWorkflows": "查看全部模板",
+    "seeAllBuilds": "查看全部构建",
     "openWorkflow": "打开 {title}",
     "workflowsUnavailable": "无法加载模板。请检查网络连接后重试。",
     "appsUnavailable": "无法加载应用。请检查网络连接后重试。",

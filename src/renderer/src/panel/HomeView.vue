@@ -26,6 +26,11 @@ import { useAuthStore } from '../stores/authStore'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
 import { useInstallationStore } from '../stores/installationStore'
 import { useSessionStore } from '../stores/sessionStore'
+import { useManagedBuildsStore } from '../stores/managedBuildsStore'
+import { managedBuildIdOf, useManagedBuildsPage } from '../composables/useManagedBuildsPage'
+import type { FilterKey } from '../composables/useInstallList'
+import ChooserCloudBuildTile from '../views/chooser/ChooserCloudBuildTile.vue'
+import { useWorkspaceBadge, type WorkspaceBadge } from '../composables/useWorkspaceBadge'
 import type { AppCard, AppCover, CatalogWorkflow, Installation } from '../types/ipc'
 import { SECTION_TITLE_CLASS } from '../lib/sectionTitle'
 import { workflowBadges } from './workflowBadges'
@@ -64,6 +69,12 @@ const sessionStore = useSessionStore()
 const dashboardScope = useDashboardScopeStore()
 const authStore = useAuthStore()
 void dashboardScope.initialize()
+const managedBuildsStore = useManagedBuildsStore()
+void managedBuildsStore.resolveEnabled()
+const workspaceBadge = useWorkspaceBadge(computed(() => dashboardScope.selectedWorkspaceId))
+function workspaceBadgeFor(build: Installation): WorkspaceBadge | undefined {
+  return managedBuildsStore.enabled && managedBuildIdOf(build) ? workspaceBadge.value : undefined
+}
 const {
   workspaceBuilds,
   statusOf: buildStatus,
@@ -95,14 +106,39 @@ const builds = computed(() => {
   )
   return [...installing, ...settled].filter((build) => shown.has(build.id))
 })
+const managedBuilds = useManagedBuildsPage({
+  searchQuery: ref(''),
+  activeFilter: ref<FilterKey>('all'),
+  scopedInstalls: workspaceBuilds,
+  scopedVisibleInstalls: workspaceBuilds,
+  selectedWorkspaceId: computed(() => dashboardScope.selectedWorkspaceId),
+  selectedManagedWorkspaceId: computed(() =>
+    authStore.sessionWorkspaceFor(dashboardScope.selectedWorkspaceId)
+  ),
+  requestInstall: () => emit('new-build')
+})
+const newBuildTileReserved = computed(() => builds.value.every((build) => isCloudBuild(build)))
+const deployments = computed(() => {
+  if (installationStore.loading) return []
+  const free = HOME_BUILD_LIMIT - builds.value.length - (newBuildTileReserved.value ? 1 : 0)
+  return free > 0 ? managedBuilds.shownCloudBuilds.value.slice(0, free) : []
+})
 const showNewBuildSlot = computed(
   () =>
     !installationStore.loading &&
-    (builds.value.length < HOME_BUILD_LIMIT || builds.value.every((build) => isCloudBuild(build)))
+    (builds.value.length + deployments.value.length < HOME_BUILD_LIMIT ||
+      newBuildTileReserved.value)
 )
 const NARROW_BUILD_LIMIT = 2
 const newBuildTileFitsNarrow = computed(() => builds.value.length < NARROW_BUILD_LIMIT)
-const buildRowSize = computed(() => builds.value.length + (showNewBuildSlot.value ? 1 : 0))
+const buildRowSize = computed(
+  () => builds.value.length + deployments.value.length + (showNewBuildSlot.value ? 1 : 0)
+)
+const narrowDeploymentCount = computed(() => {
+  const narrowBuilds = Math.min(builds.value.length, NARROW_BUILD_LIMIT)
+  const narrowTile = showNewBuildSlot.value && newBuildTileFitsNarrow.value ? 1 : 0
+  return Math.max(0, NARROW_BUILD_LIMIT - narrowBuilds - narrowTile)
+})
 const narrowBuildIds = computed(() => {
   const [latest, ...rest] = builds.value
   if (!latest) return new Set<string>()
@@ -363,6 +399,7 @@ onMounted(() => {
               :status="buildStatus(build)"
               :auto-start="autoStart.startsOnOpen(build.id)"
               :logged-out="authStore.isSignedOut"
+              :workspace-badge="workspaceBadgeFor(build)"
               @open="openBuild(build)"
               @open-update="emit('open-build', build)"
             />
@@ -374,7 +411,36 @@ onMounted(() => {
           >
             <HomeNewBuildTile @open="emit('new-build')" />
           </li>
+          <li
+            v-for="(deployment, index) in deployments"
+            :key="`deployment:${deployment.deploymentId}`"
+            class="min-w-0"
+            :class="index >= narrowDeploymentCount && '@max-[56rem]/home-builds:hidden'"
+            data-testid="home-cloud-deployment"
+          >
+            <ChooserCloudBuildTile
+              :cloud-build="deployment"
+              :installs-here="
+                managedBuilds.gridContext.value?.installsHere(deployment.buildId) ?? false
+              "
+              :starts-deployments="managedBuilds.gridContext.value?.startsDeployments ?? false"
+              @open="managedBuilds.handlers['open-cloud-build']"
+              @action="managedBuilds.handlers['cloud-build-action']"
+            />
+          </li>
         </ul>
+        <div class="mt-4 flex justify-center">
+          <Button
+            type="button"
+            variant="secondary"
+            size="md"
+            class="px-3 text-[13px]/5"
+            data-testid="home-see-all-builds"
+            @click="emit('show-builds')"
+          >
+            {{ t('home.seeAllBuilds') }}
+          </Button>
+        </div>
       </section>
     </div>
   </div>
