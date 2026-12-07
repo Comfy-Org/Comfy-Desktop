@@ -188,4 +188,30 @@ describe('the result of a catalog workflow', () => {
       preview.unmount()
     }
   })
+
+  it('tries a new card picture after the one before it failed, even for the same example', async () => {
+    const host = document.createElement('div')
+    host.style.cssText = 'width: 400px; height: 300px; display: flex'
+    document.body.append(host)
+    const media = { ...EXAMPLE, url: 'data:image/png;base64,broken' }
+    const preview = mount(WorkflowResultPreview, {
+      attachTo: host,
+      props: {
+        media,
+        zoom: 'fit' as const,
+        poster: 'data:image/png;base64,alsobroken',
+        posterWhenBroken: true
+      },
+      slots: { unavailable: "This example couldn't load." }
+    })
+    await vi.waitFor(() =>
+      expect(preview.find('[data-testid="workflow-result-unavailable"]').exists()).toBe(true)
+    )
+
+    await preview.setProps({ poster: CARD })
+
+    expect(preview.find('[data-testid="workflow-result-unavailable"]').exists()).toBe(false)
+    expect(preview.get('[data-testid="workflow-result-placeholder"]').attributes('src')).toBe(CARD)
+    preview.unmount()
+  })
 })

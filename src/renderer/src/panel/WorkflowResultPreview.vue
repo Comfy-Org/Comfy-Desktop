@@ -36,6 +36,12 @@ watch(
   },
   { immediate: true }
 )
+watch(
+  () => poster,
+  () => {
+    posterBroken.value = false
+  }
+)
 
 const fitScale = computed(() => {
   if (!natural.value || frameWidth.value === 0 || frameHeight.value === 0) return 1
