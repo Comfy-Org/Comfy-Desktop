@@ -183,6 +183,7 @@ import { __resetLauncherPrefsForTest } from '../composables/useLauncherPrefs'
 import { useOverlay } from '../composables/useOverlay'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
 import { useProgressStore } from '../stores/progressStore'
+import { useManagedBuildsStore } from '../stores/managedBuildsStore'
 import { PERSONAL_WORKSPACE_ID } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { TELEMETRY_ACTION_EVENT_NAME, type TelemetryActionEventDetail } from '../lib/telemetry'
 import { closeDeployToCloud, openDeployToCloud } from '../composables/useDeployToCloud'
@@ -1345,6 +1346,35 @@ describe('PanelApp', () => {
     expect(wrapper.find('[data-testid="home-workflows"]').exists()).toBe(false)
     expect(window.api.listHomeWorkflows).not.toHaveBeenCalled()
   })
+
+  it.each([
+    [true, 'chooser'],
+    [false, 'home']
+  ] as const)(
+    'with managed builds %s, a build started from New build on Builds lands on %s',
+    async (managedBuildsEnabled, landing) => {
+      window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+      const wrapper = mountPanel()
+      await flushPromises()
+      useManagedBuildsStore(wrapper.vm.$pinia).enabled = managedBuildsEnabled
+      vi.spyOn(useProgressStore(wrapper.vm.$pinia), 'startOperation').mockImplementation(() => {})
+      await showBuilds(wrapper)
+      await wrapper.get('[data-testid="chooser-new-install"]').trigger('click')
+      await flushPromises()
+
+      await wrapper.findComponent({ name: 'InstallWizardModal' }).vm.$emit('show-progress', {
+        installationId: 'new-build',
+        title: 'Install',
+        opKind: 'install',
+        apiCall: () => Promise.resolve()
+      })
+      await flushPromises()
+
+      expect(wrapper.get(`[data-testid="app-sidebar-${landing}"]`).attributes('aria-current')).toBe(
+        'page'
+      )
+    }
+  )
 
   it('opens the new-install takeover above the chooser body when show-new-install fires', async () => {
     window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')

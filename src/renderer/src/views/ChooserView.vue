@@ -11,8 +11,13 @@ import { useInstallList } from '../composables/useInstallList'
 import { useInstallingBuilds } from '../composables/useBuildProgress'
 import { useModal } from '../composables/useModal'
 import { useCloudGate } from '../composables/useCloudGate'
+import {
+  useManagedBuildsPage,
+  type ManagedBuildsSection
+} from '../composables/useManagedBuildsPage'
+import { useManagedBuildsStore } from '../stores/managedBuildsStore'
 import { emitTelemetryAction } from '../lib/telemetry'
-import { Plus, RefreshCw, Search, Server } from '@lucide/vue'
+import { ChevronDown, ChevronUp, Plus, RefreshCw, Search, Server } from '@lucide/vue'
 import WhyTryCloudModal from '../components/WhyTryCloudModal.vue'
 import BaseInput from '../components/ui/BaseInput.vue'
 import SortMenu from '../panel/SortMenu.vue'
@@ -23,6 +28,7 @@ import ChooserFamilyGrid from './chooser/ChooserFamilyGrid.vue'
 import { focusRunningBuild } from '../lib/focusRunningBuild'
 import { useOpenWhenReady } from '../panel/home/useOpenWhenReady'
 import { PAGE_SPOTLIGHT_CLASS } from '../lib/pageSpotlight'
+import { SECTION_TITLE_CLASS } from '../lib/sectionTitle'
 import type { FilterKey } from '../composables/useInstallList'
 import type { CloudUserTier, Installation } from '../types/ipc'
 import { isInstallationInWorkspace } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
@@ -59,6 +65,8 @@ const authStore = useAuthStore()
 const modal = useModal()
 const dashboardScope = useDashboardScopeStore()
 void dashboardScope.initialize()
+const managedBuildsStore = useManagedBuildsStore()
+void managedBuildsStore.resolveEnabled()
 
 onMounted(() => {
   if (installationStore.installations.length === 0) {
@@ -76,29 +84,7 @@ defineExpose({ activeFilter })
 const selectedManagedWorkspaceId = computed(() =>
   authStore.sessionWorkspaceFor(dashboardScope.selectedWorkspaceId)
 )
-
-let buildPrefetchGeneration = 0
-watch(
-  [() => authStore.isSignedIn, selectedManagedWorkspaceId],
-  async ([signedIn, workspaceId]) => {
-    const generation = ++buildPrefetchGeneration
-    if (!signedIn || !workspaceId) return
-    const intent = dashboardScope.takeChosenSelection() ? 'chosen' : 'restored'
-    try {
-      if (authStore.status.workspaceId !== workspaceId) {
-        await authStore.switchWorkspace(workspaceId, intent)
-      }
-      if (
-        generation !== buildPrefetchGeneration ||
-        selectedManagedWorkspaceId.value !== workspaceId ||
-        authStore.status.workspaceId !== workspaceId
-      )
-        return
-      await authStore.fetchBuilds()
-    } catch {}
-  },
-  { immediate: true }
-)
+const selectedWorkspaceId = computed(() => dashboardScope.selectedWorkspaceId)
 
 function installationIsInSelectedScope(inst: Installation): boolean {
   return isInstallationInWorkspace(inst, dashboardScope.selectedWorkspaceId)
@@ -123,6 +109,44 @@ const scopedVisibleInstalls = computed(() => {
 })
 const scopedInstalls = computed(() => effectiveInstalls.value.filter(installationIsInSelectedScope))
 
+const managedBuilds = useManagedBuildsPage({
+  searchQuery,
+  activeFilter,
+  scopedInstalls,
+  scopedVisibleInstalls,
+  selectedWorkspaceId,
+  selectedManagedWorkspaceId,
+  requestInstall: () => emit('show-new-install')
+})
+
+function sectionShownCount(section: ManagedBuildsSection): number {
+  return section.installations.length + section.cloudBuilds.length + section.availableBuilds.length
+}
+
+let buildPrefetchGeneration = 0
+watch(
+  [() => authStore.isSignedIn, selectedManagedWorkspaceId],
+  async ([signedIn, workspaceId]) => {
+    const generation = ++buildPrefetchGeneration
+    managedBuildsStore.clearCloudBuilds()
+    if (!signedIn || !workspaceId) return
+    const intent = dashboardScope.takeChosenSelection() ? 'chosen' : 'restored'
+    try {
+      if (authStore.status.workspaceId !== workspaceId) {
+        await authStore.switchWorkspace(workspaceId, intent)
+      }
+      if (
+        generation !== buildPrefetchGeneration ||
+        selectedManagedWorkspaceId.value !== workspaceId ||
+        authStore.status.workspaceId !== workspaceId
+      )
+        return
+      await Promise.all([authStore.fetchBuilds(), managedBuilds.refresh()])
+    } catch {}
+  },
+  { immediate: true }
+)
+
 const whereOptions = computed(() => {
   const has = (category: string): boolean =>
     scopedInstalls.value.some((inst) => inst.sourceCategory === category)
@@ -130,7 +154,8 @@ const whereOptions = computed(() => {
     { value: 'all', label: t('chooser.filterAll') },
     { value: 'local', label: t('chooser.filterThisComputer') }
   ]
-  if (has('cloud')) options.push({ value: 'cloud', label: t('chooser.filterCloud') })
+  if (has('cloud') || managedBuilds.hasCloudBuilds.value)
+    options.push({ value: 'cloud', label: t('chooser.filterCloud') })
   if (has('remote')) options.push({ value: 'remote', label: t('chooser.filterRemote') })
   return options
 })
@@ -141,12 +166,14 @@ watch(whereOptions, (options) => {
 const hasFilters = computed(
   () => searchQuery.value.trim().length > 0 || activeFilter.value !== 'all'
 )
-const hasNoBuilds = computed(() => scopedInstalls.value.length === 0)
+const hasNoBuilds = computed(
+  () => scopedInstalls.value.length === 0 && !managedBuilds.hasManagedBuilds.value
+)
 const showNoMatches = computed(
-  () => !hasNoBuilds.value && scopedVisibleInstalls.value.length === 0 && hasFilters.value
+  () => !hasNoBuilds.value && managedBuilds.showsNothing.value && hasFilters.value
 )
 const showNoBuilds = computed(
-  () => hasNoBuilds.value || (scopedVisibleInstalls.value.length === 0 && !hasFilters.value)
+  () => hasNoBuilds.value || (managedBuilds.showsNothing.value && !hasFilters.value)
 )
 
 function clearFilters(): void {
@@ -162,7 +189,7 @@ async function refreshWorkspace(): Promise<void> {
   if (selected && authStore.status.workspaceId !== selected) {
     await authStore.switchWorkspace(selected).catch(() => {})
   }
-  await Promise.all([authStore.fetchWorkspaces(), authStore.fetchBuilds()])
+  await Promise.all([authStore.fetchWorkspaces(), authStore.fetchBuilds(), managedBuilds.refresh()])
 }
 
 const opensWhenReady = useOpenWhenReady((build) => emit('pick', build))
@@ -371,6 +398,66 @@ const gridHandlers = {
         :title="t('chooser.noBuildsTitle')"
         :text="t('chooser.noBuildsBody')"
       />
+
+      <div
+        v-else-if="managedBuilds.active.value"
+        class="flex flex-col gap-10"
+        data-testid="managed-builds-sections"
+      >
+        <div
+          v-for="section in managedBuilds.sections.value"
+          :key="section.key"
+          class="flex flex-col items-center gap-3"
+          :data-testid="`managed-builds-section-${section.key}`"
+        >
+          <h2
+            v-if="section.key !== 'builds'"
+            :class="['m-0 self-stretch', SECTION_TITLE_CLASS]"
+            data-testid="managed-builds-section-title"
+          >
+            {{ t(`devPlatform.managedBuilds.sections.${section.key}`) }}
+          </h2>
+          <ChooserFamilyGrid
+            :installations="section.installations"
+            :cloud-builds="section.cloudBuilds"
+            :available-builds="section.availableBuilds"
+            :loading-tiles="section.loadingTiles"
+            :managed="managedBuilds.gridContext.value"
+            :show-free-runs-pill="showCloudFreeRunsPill"
+            :show-why-cloud="showWhyCloud"
+            :logged-out="authStore.isSignedOut"
+            v-on="{ ...gridHandlers, ...managedBuilds.handlers }"
+          />
+          <Button
+            v-if="section.hiddenCount > 0"
+            type="button"
+            variant="secondary"
+            size="md"
+            class="gap-1.5 px-3 text-[13px]/5"
+            data-testid="managed-builds-show-all"
+            @click="managedBuilds.showAll(section.key)"
+          >
+            {{
+              t('devPlatform.managedBuilds.showAll', {
+                count: section.hiddenCount + sectionShownCount(section)
+              })
+            }}
+            <ChevronDown :size="14" aria-hidden="true" />
+          </Button>
+          <Button
+            v-else-if="section.collapsible"
+            type="button"
+            variant="secondary"
+            size="md"
+            class="gap-1.5 px-3 text-[13px]/5"
+            data-testid="managed-builds-show-less"
+            @click="managedBuilds.showLess(section.key)"
+          >
+            {{ t('devPlatform.managedBuilds.showLess') }}
+            <ChevronUp :size="14" aria-hidden="true" />
+          </Button>
+        </div>
+      </div>
 
       <ChooserFamilyGrid
         v-else

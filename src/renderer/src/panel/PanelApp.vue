@@ -30,6 +30,7 @@ import { provideLocalDeviceKind } from '../composables/useLocalDeviceKind'
 import { useSessionStore } from '../stores/sessionStore'
 import { useInstallationStore } from '../stores/installationStore'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
+import { useManagedBuildsStore } from '../stores/managedBuildsStore'
 import { isInstallationInWorkspace } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { isShownDashboardPage } from '@comfyorg/desktop-host-contract/src/shared/dashboardPages'
 import { catalogWorkflowsEnabled } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflows'
@@ -176,7 +177,7 @@ overlays = usePanelOverlays({
   firstUseRef,
   prepareChooserHostHandoff: (id) => chooserHandoff.prepareChooserHostHandoff(id),
   firstUseChain: firstUseChain.hooks,
-  onBackgroundInstall: () => void showHome(),
+  onBackgroundInstall: () => void showHomeUnlessOnBuilds(),
   onBuildCreated: (id) => landOnNewBuild(id),
   launchesInPlace: (id) => chooserHandoff.launchesInPlace(id)
 })
@@ -317,6 +318,14 @@ function landOnNewBuild(id: string): void {
     stop()
     console.warn('[builds] the copied build could not be listed, so its page was not opened', id)
   })()
+}
+
+const managedBuildsStore = useManagedBuildsStore()
+
+function showHomeUnlessOnBuilds(): Promise<void> {
+  const onBuildsPage = activePanel.value === 'chooser' && dashboardHomePage.value === 'chooser'
+  if (managedBuildsStore.enabled && onBuildsPage) return Promise.resolve()
+  return showHome()
 }
 
 async function showHome(): Promise<void> {

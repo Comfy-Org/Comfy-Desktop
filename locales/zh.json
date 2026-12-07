@@ -2106,7 +2106,7 @@
       }
     },
     "build": {
-      "version": "构建 v{version}",
+      "version": "版本 {version}",
       "loadError": "无法加载构建，请重试"
     },
     "deployToCloud": {
@@ -2134,6 +2134,46 @@
       "preparing": "正在创建快照…",
       "play": "播放",
       "pause": "暂停"
+    },
+    "managedBuilds": {
+      "startTimedOut": "未能启动。请重试，或在 Platform 上查看。",
+      "showLess": "收起",
+      "showAll": "显示全部 {count} 个",
+      "notInstalled": "未安装",
+      "notAvailableHere": "此电脑不可用",
+      "install": "安装",
+      "runOnCloud": "在云端运行",
+      "comfyCloud": "Comfy Cloud",
+      "sizeGb": "{size} GB",
+      "status": {
+        "running": "运行中",
+        "deploying": "正在部署",
+        "starting": "正在启动",
+        "stopping": "正在停止",
+        "stopped": "已停止",
+        "failed": "需要处理"
+      },
+      "menu": {
+        "start": "启动",
+        "stop": "停止",
+        "installHere": "安装到此电脑",
+        "manageOnPlatform": "在 Platform 上管理",
+        "copyLink": "复制链接",
+        "delete": "删除"
+      },
+      "deleteTitle": "删除 Comfy Cloud 上的 {name}？",
+      "deleteMessage": "它的云端服务器和占用的模型会被释放。构建仍保留在你的工作区中，你可以再次在云端运行它。",
+      "deleteConfirm": "删除",
+      "actionFailedTitle": "无法更改 Comfy Cloud 上的 {name}",
+      "contents": {
+        "models": "{count} 个模型 | {count} 个模型",
+        "nodes": "{count} 个节点 | {count} 个节点",
+        "unknown": "—"
+      },
+      "sections": {
+        "local": "本地",
+        "cloud": "云端"
+      }
     }
   },
   "errors": {
