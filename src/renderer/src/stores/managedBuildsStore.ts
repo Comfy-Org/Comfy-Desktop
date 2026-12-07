@@ -45,8 +45,9 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
   }
 
   async function fetchCloudBuilds(
-    opts: { keepOnFailure?: boolean } = {}
+    opts: { keepOnFailure?: boolean; releaseHold?: string } = {}
   ): Promise<DevPlatformCloudBuild[]> {
+    if (opts.releaseHold) heldStatuses.delete(opts.releaseHold)
     const generation = ++fetchGeneration
     if (!(await resolveEnabled())) {
       cloudBuilds.value = []
@@ -61,14 +62,14 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
       .catch(() => {})
     try {
       const next = await api.comfybuilder.listCloudBuilds()
-      if (generation === fetchGeneration) cloudBuilds.value = next.map(holdTransition)
+      if (generation === fetchGeneration) {
+        cloudBuilds.value = next.map(holdTransition)
+        cloudBuildsLoaded.value = true
+      }
     } catch {
       if (generation === fetchGeneration && !opts.keepOnFailure) cloudBuilds.value = []
     } finally {
-      if (generation === fetchGeneration) {
-        cloudBuildsLoading.value = false
-        cloudBuildsLoaded.value = true
-      }
+      if (generation === fetchGeneration) cloudBuildsLoading.value = false
     }
     return cloudBuilds.value
   }
