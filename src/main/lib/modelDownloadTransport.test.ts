@@ -52,6 +52,7 @@ vi.mock('electron', () => ({
 }))
 
 import { startModelTransfer, type ModelTransferOptions } from './modelDownloadTransport'
+import { isGatedDownloadError } from './huggingFaceGate'
 import { DEFAULT_SEGMENT_TUNING, planSegments, type SegmentTuning } from './modelDownloadSegments'
 import { DISK_SPACE_RESERVE_BYTES } from './modelDownloadSpace'
 import { isSecurePublicDownloadUrl } from './downloadUrlPolicy'
@@ -280,6 +281,18 @@ describe('network failure', () => {
     expect(readStagedMeta(stagingMetaPathFor(finalPath))).not.toBeNull()
   })
 
+  it('keeps the Hugging Face session name in the staged metadata so a restart resumes in it', async () => {
+    const handle = startModelTransfer(baseOpts({ sessionName: 'huggingface' }))
+    expect(readStagedMeta(stagingMetaPathFor(finalPath))?.sessionName).toBe('huggingface')
+    const req = requests[0]!
+    const res = makeResponse(200, { 'content-length': '10', etag: '"v1"' })
+    req.emit('response', res)
+    res.emit('data', Buffer.from('0123456'))
+    res.emit('error', new Error('ECONNRESET'))
+    await handle.done
+    expect(readStagedMeta(stagingMetaPathFor(finalPath))?.sessionName).toBe('huggingface')
+  })
+
   it('fails on a pre-response connection error', async () => {
     const handle = startModelTransfer(baseOpts())
     requests[0]!.emit('error', new Error('ENOTFOUND'))
@@ -292,6 +305,52 @@ describe('network failure', () => {
     requests[0]!.emit('response', makeResponse(503))
     const outcome = await handle.done
     expect(outcome).toEqual({ outcome: 'error', error: 'Download failed: HTTP 503' })
+  })
+
+  it.each([401, 403])(
+    'says a Hugging Face model is gated, and how to get it, when Hugging Face answers HTTP %i',
+    async (status) => {
+      const gatedUrl =
+        'https://huggingface.co/black-forest-labs/flux-gated/resolve/main/model.safetensors'
+      const handle = startModelTransfer(baseOpts({ url: gatedUrl }))
+      requests[0]!.emit('response', makeResponse(status, { 'x-error-code': 'GatedRepo' }))
+      const outcome = await handle.done
+      expect(outcome).toEqual({
+        outcome: 'error',
+        error: `Download failed: this model is gated on Hugging Face (HTTP ${status}). Sign in to Hugging Face and accept its license, then try again.`
+      })
+      expect(
+        outcome.outcome === 'error' && isGatedDownloadError(outcome.error),
+        'the gated failure can be told apart from other failures'
+      ).toBe(true)
+    }
+  )
+
+  it.each([
+    [401, 'RepoNotFound'],
+    [403, 'RepoNotFound'],
+    [401, undefined]
+  ])(
+    'keeps the plain HTTP failure when Hugging Face refuses with HTTP %i and error code %s',
+    async (status, errorCode) => {
+      const refusedUrl =
+        'https://huggingface.co/black-forest-labs/flux-missing/resolve/main/model.safetensors'
+      const handle = startModelTransfer(baseOpts({ url: refusedUrl }))
+      requests[0]!.emit(
+        'response',
+        makeResponse(status, errorCode ? { 'x-error-code': errorCode } : {})
+      )
+      const outcome = await handle.done
+      expect(outcome).toEqual({ outcome: 'error', error: `Download failed: HTTP ${status}` })
+    }
+  )
+
+  it('keeps the plain HTTP failure for a refusal from a host that is not Hugging Face', async () => {
+    const handle = startModelTransfer(baseOpts())
+    requests[0]!.emit('response', makeResponse(401))
+    const outcome = await handle.done
+    expect(outcome).toEqual({ outcome: 'error', error: 'Download failed: HTTP 401' })
+    expect(isGatedDownloadError('Download failed: HTTP 401')).toBe(false)
   })
 
   it('aborts a stalled transfer and keeps staged bytes', async () => {

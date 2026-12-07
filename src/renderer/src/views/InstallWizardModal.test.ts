@@ -241,7 +241,7 @@ beforeEach(() => {
     getSetting: vi.fn().mockResolvedValue(false),
     onSettingsChanged: vi.fn(() => () => {}),
     getInstallationsSummary: vi.fn().mockResolvedValue({ localCount: 0 }),
-    getUniqueName: vi.fn().mockResolvedValue('ComfyUI'),
+    getUniqueName: vi.fn(async (base: string) => base),
     getDiskSpace: vi.fn().mockResolvedValue(null),
     validateInstallPath: vi.fn().mockResolvedValue([]),
     buildInstallation: vi.fn().mockResolvedValue({ sourceId: 'standalone' }),
@@ -903,6 +903,173 @@ describe('InstallWizardModal heading', () => {
   })
 })
 
+describe('InstallWizardModal build name already taken', () => {
+  const TAKEN_MESSAGE = 'A build named "ComfyUI" already exists. Please choose a different name.'
+
+  async function openSummaryWithExistingComfyUI() {
+    ;(window.api.getSources as ReturnType<typeof vi.fn>).mockResolvedValue([
+      {
+        id: 'standalone',
+        label: 'Standalone',
+        fields: [{ id: 'variant', label: 'Hardware', type: 'select', renderAs: 'cards' }]
+      }
+    ])
+    ;(window.api.getFieldOptions as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { value: 'cpu', label: 'CPU', recommended: true }
+    ])
+    window.api.getUniqueName = vi.fn(async (base: string) =>
+      base === 'ComfyUI' ? 'ComfyUI (1)' : base
+    )
+    const wrapper = mountModal()
+    await (wrapper.vm as unknown as { open: () => Promise<void> }).open()
+    await flushPromises()
+    return wrapper
+  }
+
+  it('warns and keeps Install disabled when the typed name already exists', async () => {
+    const wrapper = await openSummaryWithExistingComfyUI()
+
+    await wrapper.get('#inst-name-standalone').setValue('ComfyUI')
+    await flushPromises()
+
+    expect(wrapper.get('#inst-name-standalone-error').text()).toBe(TAKEN_MESSAGE)
+    expect(wrapper.get('.config-continue').attributes('disabled')).toBeDefined()
+
+    await wrapper.get('#inst-name-standalone').setValue('  Studio  ')
+    await flushPromises()
+    expect(wrapper.find('#inst-name-standalone-error').exists()).toBe(false)
+    await wrapper.get('.config-continue').trigger('click')
+    await flushPromises()
+    expect(window.api.addInstallation).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Studio' })
+    )
+  })
+
+  it('clears the warning once the build holding the name is renamed or removed elsewhere', async () => {
+    const installationsChanged: Array<() => void> = []
+    window.api.onInstallationsChanged = vi.fn((callback: () => void) => {
+      installationsChanged.push(callback)
+      return () => {}
+    })
+    const wrapper = await openSummaryWithExistingComfyUI()
+
+    await wrapper.get('#inst-name-standalone').setValue('ComfyUI')
+    await flushPromises()
+    expect(wrapper.get('#inst-name-standalone-error').text()).toBe(TAKEN_MESSAGE)
+
+    window.api.getUniqueName = vi.fn(async (base: string) => base)
+    for (const notify of installationsChanged) notify()
+    await flushPromises()
+
+    expect(window.api.getUniqueName).toHaveBeenCalledWith('ComfyUI')
+    expect(wrapper.find('#inst-name-standalone-error').exists()).toBe(false)
+    expect(wrapper.get('.config-continue').attributes('disabled')).toBeUndefined()
+  })
+
+  it('does not save the build under a numbered name when Install is clicked before the check answers', async () => {
+    const wrapper = await openSummaryWithExistingComfyUI()
+    const editTimeAnswer = Promise.withResolvers<string>()
+    const getUniqueName = window.api.getUniqueName as ReturnType<typeof vi.fn>
+    getUniqueName.mockClear()
+    getUniqueName.mockReturnValueOnce(editTimeAnswer.promise)
+
+    await wrapper.get('#inst-name-standalone').setValue('ComfyUI')
+    await flushPromises()
+
+    expect(getUniqueName).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('#inst-name-standalone-error').exists()).toBe(false)
+    expect(wrapper.get('.config-continue').attributes('disabled')).toBeUndefined()
+
+    await wrapper.get('.config-continue').trigger('click')
+    await flushPromises()
+
+    expect(getUniqueName).toHaveBeenCalledTimes(2)
+    expect(getUniqueName).toHaveBeenLastCalledWith('ComfyUI')
+    expect(window.api.addInstallation).not.toHaveBeenCalled()
+    expect(window.api.installInstance).not.toHaveBeenCalled()
+    expect(wrapper.get('#inst-name-standalone-error').text()).toBe(TAKEN_MESSAGE)
+
+    editTimeAnswer.resolve('ComfyUI')
+    await flushPromises()
+    expect(wrapper.get('#inst-name-standalone-error').text()).toBe(TAKEN_MESSAGE)
+  })
+  it('does not save a first-use setup under a taken name when Save changes is clicked before the check answers', async () => {
+    ;(window.api.getSources as ReturnType<typeof vi.fn>).mockResolvedValue([
+      {
+        id: 'standalone',
+        label: 'Standalone',
+        fields: [{ id: 'variant', label: 'Hardware', type: 'select', renderAs: 'cards' }]
+      }
+    ])
+    ;(window.api.getFieldOptions as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { value: 'cpu', label: 'CPU', recommended: true }
+    ])
+    window.api.getUniqueName = vi.fn(async (base: string) =>
+      base === 'ComfyUI' ? 'ComfyUI (1)' : base
+    )
+    const wrapper = mountModal({ hideBackToDashboard: true })
+    await wrapper.vm.open({ cameFromSetup: true, entrypoint: 'first_use' })
+    await flushPromises()
+    const editTimeAnswer = Promise.withResolvers<string>()
+    const getUniqueName = window.api.getUniqueName as ReturnType<typeof vi.fn>
+    getUniqueName.mockReturnValueOnce(editTimeAnswer.promise)
+
+    await wrapper.get('#inst-name-standalone').setValue('ComfyUI')
+    await flushPromises()
+    expect(wrapper.find('#inst-name-standalone-error').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="config-save-changes"]').trigger('click')
+    await flushPromises()
+
+    expect(getUniqueName).toHaveBeenLastCalledWith('ComfyUI')
+    expect(savedSetups(wrapper)).toEqual([])
+    expect(wrapper.get('#inst-name-standalone-error').text()).toBe(TAKEN_MESSAGE)
+
+    editTimeAnswer.resolve('ComfyUI')
+    await flushPromises()
+    expect(wrapper.get('#inst-name-standalone-error').text()).toBe(TAKEN_MESSAGE)
+    wrapper.unmount()
+  })
+
+  it('does not save a first-use setup when Name changes to a taken one while the name check is pending', async () => {
+    ;(window.api.getSources as ReturnType<typeof vi.fn>).mockResolvedValue([
+      {
+        id: 'standalone',
+        label: 'Standalone',
+        fields: [{ id: 'variant', label: 'Hardware', type: 'select', renderAs: 'cards' }]
+      }
+    ])
+    ;(window.api.getFieldOptions as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { value: 'cpu', label: 'CPU', recommended: true }
+    ])
+    window.api.getUniqueName = vi.fn(async (base: string) =>
+      base === 'ComfyUI' ? 'ComfyUI (1)' : base
+    )
+    const wrapper = mountModal({ hideBackToDashboard: true })
+    await wrapper.vm.open({ cameFromSetup: true, entrypoint: 'first_use' })
+    await flushPromises()
+    await wrapper.get('#inst-name-standalone').setValue('Fresh')
+    await flushPromises()
+
+    const submitAnswer = Promise.withResolvers<string>()
+    const editTimeAnswer = Promise.withResolvers<string>()
+    ;(window.api.getUniqueName as ReturnType<typeof vi.fn>)
+      .mockReturnValueOnce(submitAnswer.promise)
+      .mockReturnValueOnce(editTimeAnswer.promise)
+    await wrapper.get('[data-testid="config-save-changes"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('#inst-name-standalone').setValue('ComfyUI')
+    submitAnswer.resolve('Fresh')
+    await flushPromises()
+
+    expect(savedSetups(wrapper)).toEqual([])
+    editTimeAnswer.resolve('ComfyUI (1)')
+    await flushPromises()
+    expect(wrapper.get('#inst-name-standalone-error').text()).toBe(TAKEN_MESSAGE)
+    wrapper.unmount()
+  })
+})
+
 describe('InstallWizardModal install-location field', () => {
   it('renders the default install location as plain path text with a reveal button that opens the folder', async () => {
     const wrapper = mountModal()
@@ -1410,6 +1577,65 @@ describe('InstallWizardModal workspace Builds', () => {
 
     expect(window.api.comfybuilder.installBuild).toHaveBeenCalledOnce()
     expect(window.api.buildInstallation).not.toHaveBeenCalled()
+  })
+
+  it('does not install the team build under a numbered name when Install is clicked before the name check answers', async () => {
+    signInToWorkspace([{ id: 'ready', name: 'Ready Build', state: 'installable' }])
+    ;(window.api.comfybuilder.installBuild as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: true,
+      entry: { id: 'managed-1', name: 'ComfyUI (1)' }
+    })
+    const wrapper = await openWorkspaceModal()
+    await wrapper.get('[data-testid="config-save-changes"]').trigger('click')
+    await flushPromises()
+
+    const editTimeAnswer = Promise.withResolvers<string>()
+    window.api.getUniqueName = vi.fn(async (base: string) =>
+      base === 'ComfyUI' ? 'ComfyUI (1)' : base
+    )
+    ;(window.api.getUniqueName as ReturnType<typeof vi.fn>).mockReturnValueOnce(
+      editTimeAnswer.promise
+    )
+
+    await wrapper.get('#inst-name-standalone').setValue('ComfyUI')
+    await flushPromises()
+    expect(wrapper.find('#inst-name-standalone-error').exists()).toBe(false)
+
+    await wrapper.get('.config-continue').trigger('click')
+    await flushPromises()
+
+    expect(window.api.getUniqueName).toHaveBeenLastCalledWith('ComfyUI')
+    expect(window.api.comfybuilder.installBuild).not.toHaveBeenCalled()
+    expect(wrapper.get('#inst-name-standalone-error').text()).toBe(
+      'A build named "ComfyUI" already exists. Please choose a different name.'
+    )
+  })
+
+  it('does not install the team build when Name changes to a taken one while the name check is pending', async () => {
+    signInToWorkspace([{ id: 'ready', name: 'Ready Build', state: 'installable' }])
+    const wrapper = await openWorkspaceModal()
+    await wrapper.get('[data-testid="config-save-changes"]').trigger('click')
+    await flushPromises()
+    window.api.getUniqueName = vi.fn(async (base: string) =>
+      base === 'ComfyUI' ? 'ComfyUI (1)' : base
+    )
+    await wrapper.get('#inst-name-standalone').setValue('Fresh')
+    await flushPromises()
+
+    const submitAnswer = Promise.withResolvers<string>()
+    ;(window.api.getUniqueName as ReturnType<typeof vi.fn>).mockReturnValueOnce(
+      submitAnswer.promise
+    )
+    await wrapper.get('.config-continue').trigger('click')
+    await flushPromises()
+    await wrapper.get('#inst-name-standalone').setValue('ComfyUI')
+    submitAnswer.resolve('Fresh')
+    await flushPromises()
+
+    expect(window.api.comfybuilder.installBuild).not.toHaveBeenCalled()
+    expect(wrapper.get('#inst-name-standalone-error').text()).toBe(
+      'A build named "ComfyUI" already exists. Please choose a different name.'
+    )
   })
 
   it('saves a team build picked in first-use Change back to Set up without installing it', async () => {
@@ -3296,5 +3522,185 @@ describe('InstallWizardModal Change setup', () => {
       expect.objectContaining({ sourceId: 'remote', status: 'installed', installPath: '' })
     )
     expect(wrapper.emitted('navigate-list')).toHaveLength(1)
+  })
+})
+
+describe('InstallWizardModal custom nodes', () => {
+  const searchCustomNodes = vi.fn(async () => [
+    {
+      id: 'comfyui-impact-subpack',
+      name: 'ComfyUI Impact Subpack',
+      description: 'Extra detector nodes.',
+      downloads: 2_400_000,
+      flagged: false
+    }
+  ])
+
+  async function openStandaloneSummary(host: { searchCustomNodes?: typeof searchCustomNodes }) {
+    Object.assign(window.api, host)
+    ;(window.api.getSources as ReturnType<typeof vi.fn>).mockResolvedValue([
+      {
+        id: 'standalone',
+        label: 'Standalone',
+        fields: [{ id: 'variant', label: 'Hardware', type: 'select' }]
+      },
+      { id: 'git', label: 'Git', fields: [] }
+    ])
+    ;(window.api.getFieldOptions as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { value: 'cpu', label: 'CPU' }
+    ])
+    const wrapper = mountModal()
+    const opening = (wrapper.vm as unknown as { open: () => Promise<void> }).open()
+    await flushPromises()
+    return { wrapper, opening }
+  }
+
+  async function install(wrapper: ReturnType<typeof mountModal>): Promise<void> {
+    await wrapper.get('.config-continue').trigger('click')
+    await flushPromises()
+  }
+
+  function installedWith(): Record<string, unknown> {
+    expect(window.api.addInstallation).toHaveBeenCalledTimes(1)
+    return vi.mocked(window.api.addInstallation).mock.calls[0]![0] as Record<string, unknown>
+  }
+
+  it('hides the Custom nodes row on a Desktop that cannot install custom nodes, and sends none', async () => {
+    const { wrapper, opening } = await openStandaloneSummary({})
+
+    const labels = wrapper.findAll('.config-summary-row').map((row) => row.get('span').text())
+    expect(labels).toEqual(['Hardware', 'Version', 'Location'])
+    expect(wrapper.find('[data-testid="install-custom-nodes"]').exists()).toBe(false)
+
+    await install(wrapper)
+    expect(installedWith()).not.toHaveProperty('customNodes')
+    await opening
+  })
+
+  it('adds a Custom nodes row after Location when the Desktop can install custom nodes', async () => {
+    const { wrapper, opening } = await openStandaloneSummary({ searchCustomNodes })
+
+    const labels = wrapper.findAll('.config-summary-row').map((row) => row.get('span').text())
+    expect(labels).toEqual(['Hardware', 'Version', 'Location', 'Custom nodes'])
+    expect(wrapper.get('[data-testid="install-custom-nodes-summary"]').text()).toBe('None')
+    await opening
+  })
+
+  it('installs the Popular packs, search results and GitHub links picked on the Custom nodes page', async () => {
+    const { wrapper, opening } = await openStandaloneSummary({ searchCustomNodes })
+
+    await wrapper.get('[data-testid="install-custom-nodes-toggle"]').trigger('click')
+    expect(
+      wrapper.find('[data-testid="config-summary"]').exists(),
+      'the page replaces the summary, like Change'
+    ).toBe(false)
+    await wrapper
+      .get('[data-testid="install-custom-node-comfyui-kjnodes"] [role="checkbox"]')
+      .trigger('click')
+    await wrapper
+      .get('[data-testid="install-custom-node-link"]')
+      .setValue('https://github.com/someone/ComfyUI-Linked.git')
+    await wrapper.get('[data-testid="install-custom-nodes-body"] form').trigger('submit')
+    await wrapper.get('[data-testid="install-custom-node-search"] input').setValue('impact')
+    await vi.waitFor(() =>
+      wrapper.get('[data-testid="install-custom-node-comfyui-impact-subpack"]')
+    )
+    expect(searchCustomNodes).toHaveBeenCalledWith('impact')
+    await wrapper
+      .get('[data-testid="install-custom-node-comfyui-impact-subpack"] [role="checkbox"]')
+      .trigger('click')
+    await wrapper.get('[data-testid="custom-nodes-save"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="install-custom-nodes-summary"]').text()).toBe(
+      'KJNodes, ComfyUI-Linked +1 more'
+    )
+    await install(wrapper)
+    expect(installedWith()).toMatchObject({
+      sourceId: 'standalone',
+      customNodes: [
+        { kind: 'registry', id: 'comfyui-kjnodes', name: 'KJNodes' },
+        { kind: 'git', url: 'https://github.com/someone/ComfyUI-Linked', name: 'ComfyUI-Linked' },
+        { kind: 'registry', id: 'comfyui-impact-subpack', name: 'ComfyUI Impact Subpack' }
+      ]
+    })
+    await opening
+  })
+
+  it('still warns about a flagged pack picked from search when the Custom nodes page is reopened', async () => {
+    const searchFlagged = vi.fn(async () => [
+      {
+        id: 'comfyui-risky-pack',
+        name: 'Risky Pack',
+        description: 'Flagged by the registry.',
+        downloads: 1_000,
+        flagged: true
+      }
+    ])
+    const { wrapper, opening } = await openStandaloneSummary({ searchCustomNodes: searchFlagged })
+
+    await wrapper.get('[data-testid="install-custom-nodes-toggle"]').trigger('click')
+    await wrapper.get('[data-testid="install-custom-node-search"] input').setValue('risky')
+    await vi.waitFor(() => wrapper.get('[data-testid="install-custom-node-comfyui-risky-pack"]'))
+    await wrapper
+      .get('[data-testid="install-custom-node-comfyui-risky-pack"] [role="checkbox"]')
+      .trigger('click')
+    await wrapper.get('[data-testid="custom-nodes-save"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="install-custom-nodes-toggle"]').trigger('click')
+    await flushPromises()
+
+    expect(
+      wrapper.find('[data-testid="install-custom-node-flagged-comfyui-risky-pack"]').exists()
+    ).toBe(true)
+    await opening
+  })
+
+  it('installs the saved custom nodes even if the source changes while the install is being prepared', async () => {
+    const { wrapper, opening } = await openStandaloneSummary({ searchCustomNodes })
+    await wrapper.get('[data-testid="install-custom-nodes-toggle"]').trigger('click')
+    await wrapper
+      .get('[data-testid="install-custom-node-comfyui-kjnodes"] [role="checkbox"]')
+      .trigger('click')
+    await wrapper.get('[data-testid="custom-nodes-save"]').trigger('click')
+    await flushPromises()
+    let finishBuild: (data: Record<string, unknown>) => void = () => {}
+    vi.mocked(window.api.buildInstallation).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishBuild = resolve as (data: Record<string, unknown>) => void
+        })
+    )
+
+    await wrapper.get('.config-continue').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="config-change-setup"]').trigger('click')
+    await flushPromises()
+    await pickSource(wrapper, 'install-source-git')
+    expect(sourceChecked(wrapper, 'install-source-git')).toBe('true')
+    finishBuild({ sourceId: 'standalone' })
+    await flushPromises()
+
+    expect(installedWith()).toMatchObject({
+      sourceId: 'standalone',
+      customNodes: [{ kind: 'registry', id: 'comfyui-kjnodes', name: 'KJNodes' }]
+    })
+    await opening
+  })
+
+  it('drops the packs ticked on the page when Discard is pressed', async () => {
+    const { wrapper, opening } = await openStandaloneSummary({ searchCustomNodes })
+
+    await wrapper.get('[data-testid="install-custom-nodes-toggle"]').trigger('click')
+    await wrapper
+      .get('[data-testid="install-custom-node-comfyui-kjnodes"] [role="checkbox"]')
+      .trigger('click')
+    await wrapper.get('[data-testid="custom-nodes-discard"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="install-custom-nodes-summary"]').text()).toBe('None')
+    await install(wrapper)
+    expect(installedWith()).not.toHaveProperty('customNodes')
+    await opening
   })
 })

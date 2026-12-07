@@ -47,6 +47,7 @@ import TruncatedText from '../components/TruncatedText.vue'
 import Tooltip from '../components/ui/Tooltip.vue'
 import BasePagination from '../components/ui/BasePagination.vue'
 import OutputDetailDialog from './OutputDetailDialog.vue'
+import SortMenu from './SortMenu.vue'
 import type { OutputDetailItem } from './OutputDetailDialog.vue'
 import { useModal } from '../composables/useModal'
 import { revealInFolderKey } from '../composables/usePlatform'
@@ -1512,6 +1513,12 @@ function extensionOf(name: string): string {
               </PopoverContent>
             </PopoverRoot>
           </div>
+          <SortMenu
+            v-model="sortOrder"
+            :label="t('assets.sortLabel')"
+            :options="sortOptions"
+            test-id="assets-sort"
+          />
           <Menu
             :modal="false"
             align="end"
@@ -1547,24 +1554,6 @@ function extensionOf(name: string): string {
                 <component :is="option.icon" :size="15" aria-hidden="true" />
                 <span class="flex-1 text-left">{{ option.label }}</span>
                 <Check v-if="layout === option.value" :size="15" aria-hidden="true" />
-              </MenuRadioItem>
-            </DropdownMenuRadioGroup>
-            <MenuSeparator />
-            <div class="px-3 pt-2 pb-1 text-ui text-subtle-foreground">
-              {{ t('assets.sortLabel') }}
-            </div>
-            <DropdownMenuRadioGroup :model-value="sortOrder">
-              <MenuRadioItem
-                v-for="option in sortOptions"
-                :key="option.value"
-                as="button"
-                type="button"
-                :value="option.value"
-                class="w-full"
-                @select.prevent="sortOrder = option.value"
-              >
-                <span class="flex-1 text-left">{{ option.label }}</span>
-                <Check v-if="sortOrder === option.value" :size="15" aria-hidden="true" />
               </MenuRadioItem>
             </DropdownMenuRadioGroup>
             <MenuSeparator />

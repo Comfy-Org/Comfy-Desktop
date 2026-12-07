@@ -96,6 +96,24 @@ describe('locale coverage', () => {
     expect(orphans, `zh.json has orphan keys not in en:\n${orphans.join('\n')}`).toEqual([])
   })
 
+  it('zh asks for the Hugging Face sign-in and the license agreement wherever en does', () => {
+    const asksForBoth = [...enKeys]
+      .filter(
+        ([, value]) => /sign in to Hugging Face/i.test(value) && /license agreement/.test(value)
+      )
+      .map(([key]) => key)
+    const short = asksForBoth.filter((key) => {
+      const zhVal = zhKeys.get(key) ?? ''
+      return !zhVal.includes('登录 Hugging Face') || !zhVal.includes('许可协议')
+    })
+
+    expect(asksForBoth).toContain('workflowLaunch.needs.gatedDownloadTooltip')
+    expect(
+      short,
+      `zh leaves out the sign-in or the license agreement in:\n${short.join('\n')}`
+    ).toEqual([])
+  })
+
   it('zh preserves every {placeholder} from the en string', () => {
     const placeholders = (s: string): string[] => (s.match(/\{(\w+)\}/g) ?? []).sort()
     const mismatches: string[] = []

@@ -81,8 +81,12 @@ describe('the install progress screen after chosen custom nodes install', () => 
     expect(shown).toContain("ComfyUI is installed, but these custom nodes couldn't be installed:")
     expect(shown).toContain('Broken Pack: Failed to get install info for broken-pack@latest')
     expect(
-      useSessionStore().errorInstances.get(ID)?.message,
-      'the build keeps the message after the screen closes'
+      useSessionStore().errorInstances.has(ID),
+      'the build is not marked as Error after the screen closes'
+    ).toBe(false)
+    expect(
+      useSessionStore().warningInstances.get(ID)?.message,
+      'the build keeps the warning after the screen closes'
     ).toBe(scenario.result.message)
   })
 

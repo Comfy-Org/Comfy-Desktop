@@ -25,6 +25,7 @@ export interface KnownSettings {
   chineseMirrorsPrompted?: boolean
   telemetryEnabled?: boolean
   betaFeaturesEnabled?: boolean
+  agentEnabled?: boolean
   firstUseCompleted?: boolean
   minimaxAnnouncementSeen?: boolean
   cloudNodesAnnouncementSeen?: boolean

@@ -17,7 +17,8 @@ type JsonRecord = Record<string, unknown>
 
 const SEARCH_TIMEOUT_MS = 8000
 const MANAGER_PAGE_SIZE = 64
-const FLAGGED_STATUS = 'NodeVersionStatusFlagged'
+const REGISTRY_FLAGGED_STATUS = 'NodeVersionStatusFlagged'
+const ALGOLIA_FLAGGED_STATUSES: ReadonlySet<unknown> = new Set(['flagged', REGISTRY_FLAGGED_STATUS])
 const ALGOLIA_INDEX = 'nodes_index'
 const ALGOLIA_ATTRIBUTES = ['id', 'name', 'description', 'total_install', 'latest_version_status']
 const PACK_SEARCHABLE_ATTRIBUTES = ['name', 'description']
@@ -43,7 +44,7 @@ function toResult(
   name: unknown,
   description: unknown,
   downloads: unknown,
-  status: unknown
+  flagged: boolean
 ): CustomNodeSearchResult | null {
   if (typeof id !== 'string' || !isRegistryNodeId(id)) return null
   return {
@@ -51,7 +52,7 @@ function toResult(
     name: text(name) || id,
     description: text(description),
     downloads: count(downloads),
-    flagged: status === FLAGGED_STATUS
+    flagged
   }
 }
 
@@ -124,7 +125,7 @@ async function searchAlgolia(
         hit.name,
         hit.description,
         hit.total_install,
-        hit.latest_version_status
+        ALGOLIA_FLAGGED_STATUSES.has(hit.latest_version_status)
       )
     )
   )
@@ -144,7 +145,13 @@ async function searchRegistry(query: string): Promise<CustomNodeSearchResult[]> 
   return mostDownloadedFirst(
     nodes.map((node) => {
       const latest = node.latest_version as JsonRecord | undefined
-      return toResult(node.id, node.name, node.description, node.downloads, latest?.status)
+      return toResult(
+        node.id,
+        node.name,
+        node.description,
+        node.downloads,
+        latest?.status === REGISTRY_FLAGGED_STATUS
+      )
     })
   )
 }

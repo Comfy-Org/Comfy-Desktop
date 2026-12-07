@@ -7,8 +7,10 @@ import path from 'node:path'
 import { expect, test } from '@playwright/test'
 import { launchApp, type AppContext } from './launchApp'
 import {
+  closeTitlePopupIfOpen,
   isPopupVisible,
   systemModalPage,
+  titlePopupPage,
   waitForWebContents,
   WebContentsPage
 } from './support/cdpPages'
@@ -370,7 +372,7 @@ test('The page updates the selected build even when an unrelated server uses its
   ])
   expect(refused).toMatchObject({
     state: 'failed',
-    error: expect.stringContaining('stop the build in Manage')
+    error: expect.stringContaining('More (…) → Stop in Manage')
   })
   expect(submitted.prompt_id).toBeTruthy()
   await expect
@@ -383,7 +385,16 @@ test('The page updates the selected build even when an unrelated server uses its
   expect(await getRunningSessionSnapshot(ctx.app, UPDATE_ID)).toEqual(before)
   expect(await versions()).toEqual({ [BUILD_ID]: '0.42.1', [UPDATE_ID]: '0.40.1' })
 
-  await ctx.panel.evaluate(`window.api.stopComfyUI(${JSON.stringify(UPDATE_ID)})`)
+  const manage = titlePopupPage(ctx.app)
+  await expect.poll(() => isPopupVisible(ctx.app, 'comfyTitlePopup.html')).toBe(true)
+  await expect.poll(() => manage.textOf('.picker-detail-header h2')).toContain('Update Test Build')
+  await expect.poll(() => manage.click('[data-testid="picker-more-trigger"]')).toBe(true)
+  await expect.poll(() => manage.click('[data-testid="pin-bottom-action-stop"]')).toBe(true)
+  await expect.poll(() => manage.textOf('[role="alertdialog"]')).toContain('Stop ComfyUI')
+  expect(await getRunningSessionSnapshot(ctx.app, UPDATE_ID)).toEqual(before)
+  expect(await manage.click('[data-testid="base-alert-action"]')).toBe(true)
+  await expect.poll(() => getRunningSessionSnapshot(ctx.app, UPDATE_ID)).toBeNull()
+  await closeTitlePopupIfOpen(ctx.app)
   expect(await respondToUpdate('0.40.2', confirm, 'Update and restart')).toEqual({ state: 'done' })
   expect(await versions()).toEqual({ [BUILD_ID]: '0.42.1', [UPDATE_ID]: '0.40.2' })
   const after = await getRunningSessionSnapshot(ctx.app, UPDATE_ID)

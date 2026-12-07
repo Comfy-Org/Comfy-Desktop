@@ -9,11 +9,11 @@ import type { BuildOverviewModel, OverviewChannel } from './overviewModel'
 import type { ActionDef, Installation } from '../../types/ipc'
 
 const updateNow: ActionDef = { id: 'update-comfyui', label: 'Update now', style: 'primary' }
-const copyUpdate: ActionDef = { id: 'copy-update', label: 'Copy & update' }
+const copyUpdate: ActionDef = { id: 'copy-update', label: 'Duplicate & update' }
 const switchChannel: ActionDef = { id: 'switch-channel', label: 'Switch channel' }
 const checkUpdate: ActionDef = { id: 'check-update', label: 'Check for updates' }
 const changeTorch: ActionDef = { id: 'change-pytorch', label: 'Change PyTorch' }
-const copyTorch: ActionDef = { id: 'copy-pytorch', label: 'Copy & change PyTorch' }
+const copyTorch: ActionDef = { id: 'copy-pytorch', label: 'Duplicate & change PyTorch' }
 
 const INSTALL = {
   id: 'inst-1',
@@ -177,7 +177,7 @@ describe('BuildOverview — ComfyUI card', () => {
     expect(button.find('.animate-spin').exists()).toBe(true)
   })
 
-  it('offers the update with its snapshot note, and Copy & Update in the split menu', async () => {
+  it('offers the update with its snapshot note, and Duplicate & update in the split menu', async () => {
     const w = mountOverview({
       model: model({
         channels: [

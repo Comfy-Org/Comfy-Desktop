@@ -4,8 +4,9 @@ import { defineComponent, h } from 'vue'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
+import { provideOpenWhenReady, type OpenWhenReady } from '../panel/home/useOpenWhenReady'
 import ChooserView from './ChooserView.vue'
-import BaseSelect from '../components/ui/BaseSelect.vue'
+import SortMenu from '../panel/SortMenu.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import WhyTryCloudModal from '../components/WhyTryCloudModal.vue'
 import DeployToCloudDialog from '../components/deployToCloud/DeployToCloudDialog.vue'
@@ -156,18 +157,23 @@ function mountChooser() {
 
 type SpyHost = { [K in 'launch' | 'openDetails' | 'showProgress']: ReturnType<typeof vi.fn> }
 
-function mountChooserInPanel() {
-  const host: SpyHost = { launch: vi.fn(), openDetails: vi.fn(), showProgress: vi.fn() }
+function mountChooserUnder(provideFromHost: () => void) {
   const root = mount(
     defineComponent({
       setup() {
-        provideBuildMenuHost(host as unknown as BuildMenuHost)
+        provideFromHost()
         return () => h(ChooserView)
       }
     }),
     { attachTo: document.body, global: { plugins: [createPinia()] } }
   )
   mountedRoots.add(root)
+  return root
+}
+
+function mountChooserInPanel() {
+  const host: SpyHost = { launch: vi.fn(), openDetails: vi.fn(), showProgress: vi.fn() }
+  const root = mountChooserUnder(() => provideBuildMenuHost(host as unknown as BuildMenuHost))
   return { wrapper: root.findComponent(ChooserView), host }
 }
 
@@ -239,7 +245,7 @@ describe('ChooserView', () => {
     const toolbar = wrapper.get('.chooser-toolbar')
     expect(toolbar.find('.chooser-search').exists()).toBe(false)
     expect(toolbar.find('[role="radiogroup"], [role="tablist"]').exists()).toBe(false)
-    expect(toolbar.findComponent({ name: 'BaseSelect' }).exists()).toBe(false)
+    expect(toolbar.find('[data-testid="chooser-sort"]').exists()).toBe(false)
     expect(wrapper.find('.chooser-no-builds').exists()).toBe(true)
   })
 
@@ -317,6 +323,16 @@ describe('ChooserView', () => {
     ])
   })
 
+  it('sorts with the same icon button as Workflows and Assets, labelled with the current order', async () => {
+    installMockApi([makeInstall({ id: 'a', name: 'Alpha' })])
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    const sort = wrapper.get('.chooser-toolbar [data-testid="chooser-sort"]')
+    expect(sort.text()).toBe('')
+    expect(sort.attributes('aria-label')).toBe('Sort by: Last used')
+  })
+
   it('sorts by name on request', async () => {
     const newest = { lastLaunchedAt: 2000 }
     const oldest = { lastLaunchedAt: 1000 }
@@ -329,7 +345,7 @@ describe('ChooserView', () => {
     const names = (): string[] => wrapper.findAll('.chooser-tile-name').map((name) => name.text())
     expect(names()).toEqual(['Zeta', 'Alpha'])
 
-    wrapper.findComponent(BaseSelect).vm.$emit('update:modelValue', 'name')
+    wrapper.findComponent(SortMenu).vm.$emit('update:modelValue', 'name')
     await flushPromises()
 
     expect(names()).toEqual(['Alpha', 'Zeta'])
@@ -365,6 +381,29 @@ describe('ChooserView', () => {
 
     expect(wrapper.emitted('open-details')?.[0]?.[0]).toMatchObject({ id: 'a' })
     expect(wrapper.emitted('pick')).toBeUndefined()
+  })
+
+  it('drops a build waiting to start when another build is picked, and keeps it when the same one is', async () => {
+    installMockApi([makeInstall({ id: 'a', name: 'Alpha' })])
+    let opensWhenReady: OpenWhenReady | undefined
+    const root = mountChooserUnder(() => {
+      opensWhenReady = provideOpenWhenReady(() => {})
+    })
+    await flushPromises()
+    const sessions = useSessionStore()
+    sessions.launchingInstances.set('a', { installationName: 'Alpha' })
+    sessions.launchingInstances.set('w', { installationName: 'Waiting' })
+    const openAlpha = () => root.get('[data-testid="chooser-tile-open"]').trigger('click')
+
+    opensWhenReady!.waiting.value = makeInstall({ id: 'a', name: 'Alpha' })
+    await openAlpha()
+    await flushPromises()
+    expect(opensWhenReady!.waiting.value?.id, 'picking the same build keeps it waiting').toBe('a')
+
+    opensWhenReady!.waiting.value = makeInstall({ id: 'w', name: 'Waiting' })
+    await openAlpha()
+    await flushPromises()
+    expect(opensWhenReady!.waiting.value, 'picking another build drops the waiting one').toBeNull()
   })
 
   it.each(['{Enter}', ' '])('starts an idle build from its card with %j', async (key) => {

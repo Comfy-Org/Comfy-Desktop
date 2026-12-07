@@ -163,7 +163,13 @@ import { armBetaActivationNotice, clearBetaActivationClaim } from '../../betaAct
 import type { CoreBetaGrant, CoreCommitState } from '../../coreBetaGrants'
 import { coreSemver, formatComfyVersion } from '../../version'
 import type { CoreCheckout } from '../../version'
-import { coreVersionState, resolveCoreCheckout, splitLaunchCommand } from '../../coreBetaInputs'
+import {
+  AGENT_OFF_ARG,
+  coreVersionState,
+  plannedUserArgs,
+  resolveCoreCheckout,
+  splitLaunchCommand
+} from '../../coreBetaInputs'
 import { resolveCoreCommitState } from '../../coreBetaAncestry'
 import {
   appliedPassThrough,
@@ -1323,7 +1329,10 @@ async function runLaunch(
     return { ok: false, message: i18n.t('errors.noEnvFound') }
   }
   const launchCmd = launchCmdRaw
-  const storageSettings =
+  const storageSettings: Pick<
+    settings.Settings,
+    'modelsDirs' | 'inputDir' | 'outputDir' | 'agentEnabled'
+  > | null =
     !launchCmd.skipSharedPaths && launchCmd.args
       ? await settings.readSettled(abort.signal)
       : settings.defaults
@@ -1333,7 +1342,8 @@ async function runLaunch(
   if (launchCmd.cmd && launchCmd.args && launchCmd.cwd) {
     const split = splitLaunchCommand(launchCmd)
     if (split) {
-      const { prefixArgs, userArgs, mainPyAbs, comfyuiDir } = split
+      const { prefixArgs, mainPyAbs, comfyuiDir } = split
+      const userArgs = plannedUserArgs(split.userArgs, storageSettings.agentEnabled !== false)
       const revision = inst.comfyVersion?.commit ?? (inst.version as string | undefined)
       const checkout = resolveCoreCheckout(comfyuiDir)
       coreCommit = launchedCoreCommit(inst, checkout)
@@ -1415,8 +1425,8 @@ async function runLaunch(
           !!campaigns &&
           heldArgUnanswered(built.beta.campaign.misses, campaigns, '--enable-agent') &&
           !built.args.includes('--enable-agent') &&
-          !built.args.includes('--disable-agent') &&
-          !userArgs.includes('--disable-agent') &&
+          !built.args.includes(AGENT_OFF_ARG) &&
+          !userArgs.includes(AGENT_OFF_ARG) &&
           filterUnsupportedArgs(['--enable-agent'], schema).length > 0
         desktopAddedAssets =
           built.args.includes('--enable-assets') && !userArgs.includes('--enable-assets')
@@ -2217,8 +2227,13 @@ async function runLaunch(
       })
     }
     const driverHint = await nvidiaDriverTooOldHint(launchResult.stderr, inst)
-    const message = driverHint ? `${driverHint}\n\n${launchResult.message}` : launchResult.message
-    return { ok: false, message: assetsFailure?.message || message }
+    if (assetsFailure?.message) return { ok: false, message: assetsFailure.message }
+    if (!driverHint) return { ok: false, message: launchResult.message }
+    return {
+      ok: false,
+      message: `${driverHint.message}\n\n${launchResult.message}`,
+      nvidiaDriverHint: driverHint
+    }
   }
   clearBootPhases(sessionId)
   let { proc } = launchResult

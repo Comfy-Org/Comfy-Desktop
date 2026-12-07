@@ -1,7 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useEventListener, useOnline, useResizeObserver } from '@vueuse/core'
+import {
+  useEventListener,
+  useLocalStorage,
+  useMutationObserver,
+  useOnline,
+  useResizeObserver
+} from '@vueuse/core'
 import {
   AudioLines,
   BookOpen,
@@ -13,21 +19,17 @@ import {
   Download,
   Image,
   Laptop,
+  LoaderCircle,
   Video,
   X
 } from '@lucide/vue'
-import { DropdownMenuRadioGroup } from 'reka-ui'
 import Badge from '@comfyorg/design-system/badge/Badge'
 import Button from '@comfyorg/design-system/button/Button'
-import Tag from '@comfyorg/design-system/chip/Tag'
 import Menu from '@comfyorg/design-system/menu/Menu'
 import Spinner from '@comfyorg/design-system/spinner/Spinner'
 import MenuItem from '@comfyorg/design-system/menu/MenuItem'
-import MenuRadioItem from '@comfyorg/design-system/menu/MenuRadioItem'
 import Skeleton from '@comfyorg/design-system/skeleton/Skeleton'
-import ComfyCLogo from '../components/icons/ComfyCLogo.vue'
 import DesktopDialogSurface from '../components/ui/DesktopDialogSurface.vue'
-import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import Tooltip from '../components/ui/Tooltip.vue'
 import type { LocalBuildVersions } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowCompatibility'
 import { productLink } from '@comfyorg/desktop-host-contract/src/shared/productLink'
@@ -35,40 +37,43 @@ import { buildProgressOf, useConfirmStopTask } from '../composables/useBuildProg
 import { useDialogs } from '../composables/useDialogs'
 import { useQuickUpdate } from '../composables/useQuickUpdate'
 import { openInstallManager } from '../lib/openInstallManager'
+import { emitTelemetryAction } from '../lib/telemetry'
 import { useAuthStore } from '../stores/authStore'
 import { useProgressStore } from '../stores/progressStore'
 import { useSessionStore } from '../stores/sessionStore'
 import type {
   CatalogWorkflow,
+  CatalogWorkflowFile,
+  CatalogWorkflowInput,
   CatalogWorkflowModel,
   CatalogWorkflowNeeds,
   Installation
 } from '../types/ipc'
-import WorkflowGraphPreview from './WorkflowGraphPreview.vue'
-import WorkflowResultPreview from './WorkflowResultPreview.vue'
+import type { TemplatePage } from './exploreWorkflows'
+import CatalogWorkflowPreview from './CatalogWorkflowPreview.vue'
 import { useBuildMenuHost } from './home/useBuildMenu'
 import { formatBytes, useWorkflowLabels } from './useWorkflowLabels'
 import {
   bestChoice,
+  isRunWhere,
   knownBytes,
   missingFiles,
   modelKey,
+  prefersCloud,
   targetChoices,
+  type RunWhere,
   type TargetChoice
 } from './workflowTargets'
 
-type PreviewTab = 'result' | 'graph'
-type Zoom = 'fit' | number
-
-const ZOOM_OPTIONS: readonly Zoom[] = ['fit', 50, 100, 200]
 const CAPTION = 'm-0 text-xs font-medium tracking-[0.08em] text-subtle-foreground uppercase'
 const BOX = 'rounded-[10px] bg-card'
-const COMFY_AUTHOR = /^comfy(ui| org)?$/i
+const LAST_RUN_WHERE_KEY = 'comfy.desktop.workflows.lastRunWhere'
 
 const props = defineProps<{
   workflow: CatalogWorkflow
   installations: Installation[]
   workspaceId: string
+  fromPage: TemplatePage
 }>()
 
 const emit = defineEmits<{ close: [] }>()
@@ -96,11 +101,9 @@ const { runQuickUpdate } = useQuickUpdate({
 const confirmStopTask = useConfirmStopTask()
 const online = useOnline()
 
-const tab = ref<PreviewTab>('result')
-const zoom = ref<Zoom>('fit')
-const shownPercent = ref<number | null>(null)
 const versions = ref<LocalBuildVersions>({})
-const needs = ref<CatalogWorkflowNeeds | null | undefined>(undefined)
+const loadedNeeds = ref<CatalogWorkflowNeeds | null | undefined>(undefined)
+const cloudFirst = ref<boolean | undefined>(window.api.platform === 'darwin' ? true : undefined)
 const pickedKey = ref<string | null>(null)
 
 function pick(key: string | null): void {
@@ -109,23 +112,13 @@ function pick(key: string | null): void {
 }
 const pending = ref(false)
 const openingWithoutFiles = ref(false)
+const launchedBuild = ref<Installation | null>(null)
 const error = ref('')
 const aboutOpen = ref(false)
 const pickerOpen = ref(false)
 const showAllFiles = ref(false)
+const lastRunWhere = useLocalStorage<string>(LAST_RUN_WHERE_KEY, '')
 
-const tabs = computed(() => [
-  { value: 'result' as const, label: t('workflowLaunch.result'), testId: 'workflow-tab-result' },
-  { value: 'graph' as const, label: t('workflowLaunch.graph'), testId: 'workflow-tab-graph' }
-])
-
-const authorIsComfy = computed(() => COMFY_AUTHOR.test(props.workflow.author?.trim() ?? ''))
-const media = computed(() => props.workflow.media[0] ?? null)
-const fallbackMedia = computed(() =>
-  props.workflow.thumbnailUrl
-    ? { url: props.workflow.thumbnailUrl, kind: 'image' as const, width: null, height: null }
-    : null
-)
 const tutorialHost = computed(() =>
   props.workflow.tutorialUrl ? new URL(props.workflow.tutorialUrl).hostname : ''
 )
@@ -134,10 +127,32 @@ const tutorialLink = computed(() =>
     ? productLink(props.workflow.tutorialUrl, 'workflow_dialog_tutorial')
     : null
 )
+
+const hasDetails = computed(
+  () =>
+    Boolean(props.workflow.author) ||
+    props.workflow.models.length > 0 ||
+    Boolean(props.workflow.minComfyUIVersion) ||
+    tutorialLink.value !== null
+)
 const about = computed(() => props.workflow.longDescription ?? props.workflow.description)
 const partnerOnly = computed(
   () => props.workflow.license === 'partner' && !props.workflow.canOpenLocal
 )
+const pageContent = ref<HTMLElement | null>(null)
+const contentBelow = ref(false)
+function measureContentBelow(): void {
+  const element = pageContent.value
+  contentBelow.value =
+    !!element && element.scrollHeight - element.scrollTop - element.clientHeight > 1
+}
+useEventListener(pageContent, 'scroll', measureContentBelow, { passive: true })
+useResizeObserver(pageContent, measureContentBelow)
+useMutationObserver(pageContent, measureContentBelow, {
+  childList: true,
+  subtree: true,
+  characterData: true
+})
 const aboutText = ref<HTMLElement | null>(null)
 const aboutOverflows = ref(false)
 useResizeObserver(aboutText, () => {
@@ -147,21 +162,29 @@ useResizeObserver(aboutText, () => {
   }
 })
 
-const choices = computed(() =>
-  targetChoices({
+function choicesWith(knownNeeds: CatalogWorkflowNeeds | null | undefined): TargetChoice[] {
+  return targetChoices({
     workflow: props.workflow,
     installations: props.installations,
     versions: versions.value,
-    needs: needs.value,
+    needs: knownNeeds,
     isRunning: (id) => sessionStore.isRunning(id),
     signedIn: authStore.isSignedIn,
     online: online.value
   })
-)
+}
+const lastWhere = computed(() => (isRunWhere(lastRunWhere.value) ? lastRunWhere.value : null))
+const waitingForMachine = computed(() => {
+  if (cloudFirst.value !== undefined || pickedKey.value !== null) return false
+  const all = choicesWith(loadedNeeds.value)
+  return bestChoice(all, lastWhere.value, true)?.key !== bestChoice(all, lastWhere.value)?.key
+})
+const needs = computed(() => (waitingForMachine.value ? undefined : loadedNeeds.value))
+const choices = computed(() => choicesWith(needs.value))
 const selected = computed<TargetChoice | null>(
   () =>
     choices.value.find((choice) => choice.key === pickedKey.value && !choice.disabled) ??
-    bestChoice(choices.value)
+    bestChoice(choices.value, lastWhere.value, cloudFirst.value === true)
 )
 
 const models = computed(() => needs.value?.models ?? [])
@@ -192,15 +215,58 @@ const inputCounts = computed<Record<(typeof INPUT_KINDS)[number]['mediaType'], n
 const inputCount = computed(() =>
   Object.values(inputCounts.value).reduce((total, count) => total + count, 0)
 )
-const inputChips = computed(() =>
+const MAX_PREVIEW_BYTES = 4 * 1024 * 1024
+const failedPreviews = ref<ReadonlySet<string>>(new Set())
+const previewResolutions = ref<Readonly<Record<string, string>>>({})
+const inputTiles = computed(() =>
   INPUT_KINDS.flatMap(({ mediaType, icon }) => {
-    const count = inputCounts.value[mediaType]
-    return count > 0
-      ? [{ mediaType, icon, label: t(`workflowLaunch.needs.input.${mediaType}`, count) }]
-      : []
+    const files = inputs.value.filter((input) => input.mediaType === mediaType)
+    return Array.from({ length: inputCounts.value[mediaType] }, (_, index) => {
+      const file = files[index] ?? null
+      return {
+        key: file?.filename ?? `${mediaType}-${index}`,
+        mediaType,
+        icon,
+        label: t(`workflowLaunch.needs.input.${mediaType}`),
+        filename: file?.filename ?? null,
+        loading: mediaType === 'image' && needsLoading.value,
+        previewUrl: file ? previewUrlOf(file) : null,
+        details: file ? inputDetails(file) : undefined
+      }
+    })
   })
 )
-const shown = computed(() => selected.value ?? choices.value[0] ?? null)
+
+function previewUrlOf(file: CatalogWorkflowInput): string | null {
+  const small = file.sizeBytes !== null && file.sizeBytes <= MAX_PREVIEW_BYTES
+  return file.mediaType === 'image' && small && !failedPreviews.value.has(file.filename)
+    ? file.previewUrl
+    : null
+}
+
+function inputDetails(file: CatalogWorkflowInput): string {
+  const size = file.sizeBytes === null ? null : formatBytes(file.sizeBytes)
+  return [file.filename, previewResolutions.value[file.filename], size]
+    .filter((part) => !!part)
+    .join(' · ')
+}
+
+function rememberResolution(filename: string | null, event: Event): void {
+  const image = event.currentTarget
+  if (!filename || !(image instanceof HTMLImageElement)) return
+  previewResolutions.value = {
+    ...previewResolutions.value,
+    [filename]: `${image.naturalWidth} × ${image.naturalHeight}`
+  }
+}
+
+function dropPreview(filename: string | null): void {
+  if (filename) failedPreviews.value = new Set([...failedPreviews.value, filename])
+}
+const placeKnown = computed(() => !waitingForMachine.value)
+const shown = computed(() =>
+  placeKnown.value ? (selected.value ?? choices.value[0] ?? null) : null
+)
 const missingBytes = computed(() =>
   selected.value ? knownBytes(missingFiles(selected.value)) : null
 )
@@ -310,20 +376,215 @@ function modelMissing(wanted: CatalogWorkflowModel): boolean {
 
 interface ModelRow {
   key: string
+  file: CatalogWorkflowFile
   filename: string
   sizeBytes: number | null
   missing: boolean
+  gatedRepoUrl: string | null
 }
 
+const frozenOrders = ref<ReadonlyMap<string, readonly string[]>>(new Map())
+
 const modelRows = computed<ModelRow[]>(() => {
-  const rows = models.value.map((model) => ({
-    key: modelKey(model),
-    filename: model.filename,
-    sizeBytes: model.sizeBytes,
-    missing: modelMissing(model)
-  }))
+  const rows = models.value.map((model) => {
+    const missing = modelMissing(model)
+    return {
+      key: modelKey(model),
+      file: { directory: model.directory, filename: model.filename },
+      filename: model.filename,
+      sizeBytes: model.sizeBytes,
+      missing,
+      gatedRepoUrl: missing ? (model.gatedRepoUrl ?? null) : null
+    }
+  })
+  const order = selected.value ? frozenOrders.value.get(selected.value.key) : undefined
+  if (order) return rows.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))
   return [...rows.filter((row) => row.missing), ...rows.filter((row) => !row.missing)]
 })
+
+const downloads = ref<ReadonlySet<string>>(new Set())
+const percents = ref<ReadonlyMap<string, number>>(new Map())
+
+function downloadKey(build: string, row: ModelRow): string {
+  return `${build}\u0000${row.key}`
+}
+
+function markDownloading(key: string, downloading: boolean): void {
+  const next = new Set(downloads.value)
+  if (downloading) next.add(key)
+  else next.delete(key)
+  downloads.value = next
+  if (!downloading) notePercent(key, null)
+}
+
+function notePercent(key: string, percent: number | null): void {
+  const next = new Map(percents.value)
+  if (percent === null) next.delete(key)
+  else next.set(key, percent)
+  percents.value = next
+}
+
+function rowProgress(row: ModelRow): number | null {
+  const choice = selected.value
+  if (choice?.where !== 'local' || !isDownloading(row)) return null
+  return percents.value.get(downloadKey(choice.build.id, row)) ?? null
+}
+
+const stopProgress = window.api.onCatalogWorkflowFileProgress((progress) => {
+  if (progress.id !== props.workflow.id) return
+  const key = `${progress.build}\u0000${modelKey(progress)}`
+  if (downloads.value.has(key)) notePercent(key, progress.percent)
+})
+onBeforeUnmount(stopProgress)
+
+watch(
+  () => selected.value?.key,
+  () => {
+    if (downloads.value.size === 0) frozenOrders.value = new Map()
+  }
+)
+
+function isDownloading(row: ModelRow): boolean {
+  const choice = selected.value
+  return choice?.where === 'local' && downloads.value.has(downloadKey(choice.build.id, row))
+}
+
+const downloadingRows = computed(() => modelRows.value.filter(isDownloading))
+
+function isGated(row: ModelRow): boolean {
+  return row.gatedRepoUrl !== null && !isDownloading(row)
+}
+
+const gatedRows = computed(() =>
+  selected.value?.where === 'local' ? modelRows.value.filter(isGated) : []
+)
+
+const downloadableRows = computed(() =>
+  selected.value?.where === 'local'
+    ? modelRows.value.filter((row) => row.missing && !isDownloading(row) && !isGated(row))
+    : []
+)
+
+async function getAccess(row: ModelRow): Promise<void> {
+  if (!row.gatedRepoUrl) return
+  error.value = ''
+  const opened = await window.api.openCatalogModelAccess(row.gatedRepoUrl).catch(() => false)
+  if (!opened) {
+    error.value = t('workflowLaunch.needs.accessFailed')
+    return
+  }
+  const focused = document.activeElement
+  await refreshNeeds()
+  await nextTick()
+  if (focused instanceof HTMLElement && !focused.isConnected) {
+    ;(rowButton('download', row) ?? needsList.value)?.focus()
+  }
+}
+
+function gatedRefusal(count: number): string {
+  return count === 1 ? t('workflowLaunch.gatedModel') : t('workflowLaunch.gatedModels', { count })
+}
+
+const gatedHint = computed(() =>
+  t('workflowLaunch.needs.gatedHint', { count: gatedRows.value.length }, gatedRows.value.length)
+)
+
+async function pointToGetAccess(): Promise<void> {
+  error.value = gatedRefusal(gatedRows.value.length)
+  const first = gatedRows.value[0]
+  if (!first) return
+  if (!shownRows.value.includes(first)) showAllFiles.value = true
+  await nextTick()
+  rowButton('get-access', first)?.focus()
+}
+
+async function refreshNeeds(): Promise<void> {
+  const request = ++needsRequest
+  const fresh = await window.api.catalogWorkflowNeeds(props.workflow.id).catch(() => null)
+  if (request !== needsRequest) return
+  if (fresh || loadedNeeds.value === undefined) loadedNeeds.value = fresh
+}
+
+async function downloadFile(row: ModelRow): Promise<void> {
+  const choice = selected.value
+  if (choice?.where !== 'local' || isDownloading(row)) return
+  const key = downloadKey(choice.build.id, row)
+  if (!frozenOrders.value.has(choice.key)) {
+    frozenOrders.value = new Map(frozenOrders.value).set(
+      choice.key,
+      modelRows.value.map(({ key: rowKey }) => rowKey)
+    )
+  }
+  markDownloading(key, true)
+  error.value = ''
+  const workspaceAtStart = workspaceChanges
+  try {
+    const result = await window.api
+      .downloadCatalogWorkflowFile(props.workflow.id, choice.build.id, props.workspaceId, row.file)
+      .catch(() => ({ downloaded: false as const, error: t('workflowLaunch.fileDownloadFailed') }))
+    if ('error' in result && workspaceChanges === workspaceAtStart) {
+      error.value = t('workflowLaunch.needs.downloadFailedNamed', {
+        name: row.filename,
+        reason: result.error
+      })
+    }
+    await refreshNeeds()
+  } finally {
+    const focused = document.activeElement
+    markDownloading(key, false)
+    await nextTick()
+    if (focused instanceof HTMLElement && !focused.isConnected) {
+      ;(rowButton('download', row) ?? needsList.value)?.focus()
+    }
+  }
+}
+
+function rowButton(kind: 'download' | 'cancel' | 'get-access', row: ModelRow): HTMLElement | null {
+  const rowItem = needsList.value?.querySelector(`[data-row-key="${CSS.escape(row.key)}"]`)
+  return (
+    rowItem?.querySelector<HTMLElement>(
+      `[data-testid="workflow-needs-${kind}-${CSS.escape(row.filename)}"]`
+    ) ?? null
+  )
+}
+
+const downloadingStatus = ref<HTMLElement | null>(null)
+
+async function downloadFromRow(row: ModelRow): Promise<void> {
+  const download = downloadFile(row)
+  await nextTick()
+  rowButton('cancel', row)?.focus()
+  await download
+}
+
+async function downloadAllFiles(): Promise<void> {
+  const started = downloadableRows.value.map(downloadFile)
+  await nextTick()
+  downloadingStatus.value?.focus()
+  await Promise.all(started)
+}
+
+function cancelFileDownload(row: ModelRow): void {
+  const choice = selected.value
+  if (choice?.where !== 'local') return
+  void window.api.cancelCatalogWorkflowFile(props.workflow.id, choice.build.id, row.file)
+}
+
+function withSize(label: string, rows: readonly ModelRow[]): string {
+  const bytes = knownBytes(rows)
+  return bytes === null ? label : `${label} · ${formatBytes(bytes)}`
+}
+
+const downloadAllLabel = computed(() =>
+  withSize(t('workflowLaunch.needs.downloadAll'), downloadableRows.value)
+)
+
+const downloadingLine = computed(() =>
+  withSize(
+    t('workflowLaunch.needs.downloadingCount', { count: downloadingRows.value.length }),
+    downloadingRows.value
+  )
+)
 
 const needsList = ref<HTMLElement | null>(null)
 
@@ -342,6 +603,7 @@ const shownRows = computed(() =>
 
 const action = computed<{ label: string; disabled: boolean; run: () => void }>(() => {
   const choice = selected.value
+  if (!placeKnown.value) return { label: t('common.loading'), disabled: true, run: () => {} }
   if (!choice) return { label: t('workflowLaunch.openHub'), disabled: false, run: openOnHub }
   if (choice.where === 'cloud') {
     if (choice.state === 'signed-out') {
@@ -356,8 +618,8 @@ const action = computed<{ label: string; disabled: boolean; run: () => void }>((
   if (choice.state === 'missing') {
     return {
       label: t('workflowLaunch.action.downloadAndOpen'),
-      disabled: false,
-      run: () => void launch(choice)
+      disabled: downloadingRows.value.length > 0,
+      run: () => void (gatedRows.value.length > 0 ? pointToGetAccess() : launch(choice))
     }
   }
   return {
@@ -384,7 +646,20 @@ const downloadTooltip = computed(() => {
       })
 })
 
+const startingBuildName = computed(() => {
+  const build = launchedBuild.value
+  if (!build || sessionStore.isRunning(build.id) || !sessionStore.isLaunching(build.id)) return null
+  return build.name
+})
+
+const pendingLabel = computed(() =>
+  startingBuildName.value === null
+    ? t('workflowLaunch.opening')
+    : t('workflowLaunch.startingBuild', { name: startingBuildName.value })
+)
+
 const note = computed(() => {
+  if (startingBuildName.value !== null) return t('workflowLaunch.note.opensWhenReady')
   const choice = selected.value
   if (!choice) return t('workflowLaunch.noTarget')
   if (choice.state === 'signed-out') return t('workflowLaunch.note.freeCredits')
@@ -397,9 +672,9 @@ let versionsRequest = 0
 
 async function loadNeeds(): Promise<void> {
   const request = ++needsRequest
-  needs.value = undefined
+  loadedNeeds.value = undefined
   const loaded = await window.api.catalogWorkflowNeeds(props.workflow.id).catch(() => null)
-  if (request === needsRequest) needs.value = loaded
+  if (request === needsRequest) loadedNeeds.value = loaded
 }
 
 type VersionsRead = 'loaded' | 'failed' | 'superseded'
@@ -441,9 +716,24 @@ async function newestVersions(read: Promise<VersionsRead>): Promise<VersionsRead
   return result
 }
 
+async function loadMachine(): Promise<void> {
+  if (cloudFirst.value !== undefined) return
+  const machine = await Promise.resolve()
+    .then(() => window.api.catalogMachine())
+    .catch(() => null)
+  cloudFirst.value = prefersCloud(machine)
+}
+
 function loadBuildDetails(): void {
   void loadNeeds()
   void loadVersions()
+  void loadMachine()
+}
+
+function rememberRunWhere(where: RunWhere): void {
+  try {
+    window.localStorage.setItem(LAST_RUN_WHERE_KEY, where)
+  } catch {}
 }
 
 async function launch(
@@ -451,9 +741,17 @@ async function launch(
   downloadMissing = choice.state === 'missing'
 ): Promise<void> {
   if (pending.value) return
+  emitTelemetryAction('comfy.desktop.templates.open', {
+    template_id: props.workflow.id,
+    from_page: props.fromPage,
+    where: choice.where,
+    download: downloadMissing,
+    missing_files: choice.where === 'local' ? missingFiles(choice).length : 0
+  })
   pick(choice.key)
   pending.value = true
   openingWithoutFiles.value = !downloadMissing && choice.state === 'missing'
+  launchedBuild.value = choice.where === 'local' ? choice.build : null
   error.value = ''
   try {
     const target =
@@ -466,9 +764,11 @@ async function launch(
       props.workspaceId,
       { downloadMissing }
     )
-    if (result.opened) emit('close')
-    else {
-      error.value = result.error || t('workflowLaunch.openFailed')
+    if (result.opened) {
+      rememberRunWhere(choice.where)
+      emit('close')
+    } else {
+      if (!('dismissed' in result)) error.value = result.error || t('workflowLaunch.openFailed')
       if (downloadMissing) void loadNeeds()
     }
   } catch {
@@ -476,6 +776,7 @@ async function launch(
   } finally {
     pending.value = false
     openingWithoutFiles.value = false
+    launchedBuild.value = null
   }
 }
 
@@ -569,7 +870,7 @@ async function judgeUpdate(id: string): Promise<void> {
     })
     return
   }
-  if (needs.value === undefined || updated.state === 'unchecked') void loadNeeds()
+  if (loadedNeeds.value === undefined || updated.state === 'unchecked') void loadNeeds()
   if (picks === picksAtRequest) pickedKey.value = updated.key
 }
 
@@ -623,10 +924,6 @@ async function openOnHub(): Promise<void> {
   }
 }
 
-function zoomLabel(value: Zoom): string {
-  return value === 'fit' ? t('workflowLaunch.zoomFit') : `${value}%`
-}
-
 watch(
   () => props.workspaceId,
   () => {
@@ -639,10 +936,6 @@ watch(
   }
 )
 
-watch(tab, () => {
-  zoom.value = 'fit'
-})
-
 const dialogs = useDialogs()
 const CONFIRM_DOWNLOAD_ABOVE_BYTES = 1024 ** 3
 const confirmingDownload = ref(false)
@@ -650,6 +943,7 @@ const confirmingDownload = ref(false)
 function downloadNeedsConfirm(): boolean {
   const choice = selected.value
   if (choice?.where !== 'local' || choice.state !== 'missing') return false
+  if (gatedRows.value.length > 0) return false
   return missingBytes.value === null || missingBytes.value > CONFIRM_DOWNLOAD_ABOVE_BYTES
 }
 
@@ -705,80 +999,16 @@ onMounted(loadBuildDetails)
     @close="emit('close')"
   >
     <div class="relative flex size-full">
-      <section class="relative flex min-w-0 flex-1 flex-col px-8 pt-[18px] pb-5">
-        <header class="flex h-8 items-center">
-          <SegmentedControl v-model="tab" :options="tabs" :label="t('workflowLaunch.preview')" />
-        </header>
-        <div class="mt-3.5 min-h-0 flex-1">
-          <WorkflowResultPreview
-            v-if="tab === 'result'"
-            :media="media ?? fallbackMedia"
-            :poster="workflow.thumbnailUrl"
-            :zoom="zoom"
-            @scale="shownPercent = $event"
-          >
-            <p class="m-0 text-ui text-muted-foreground">{{ t('workflowLaunch.noPreview') }}</p>
-          </WorkflowResultPreview>
-          <WorkflowGraphPreview
-            v-else
-            :graph="needs?.graph ?? null"
-            :zoom="zoom"
-            @scale="shownPercent = $event"
-          >
-            <div class="grid size-full place-items-center">
-              <Skeleton v-if="needs === undefined" class="h-60 w-96 rounded-[10px]" />
-              <p
-                v-else
-                class="m-0 text-ui text-muted-foreground"
-                data-testid="workflow-graph-empty"
-              >
-                {{ t('workflowLaunch.noGraph') }}
-              </p>
-            </div>
-          </WorkflowGraphPreview>
-        </div>
-        <div class="mt-2 flex h-[34px] justify-end">
-          <Menu
-            v-if="shownPercent !== null"
-            :modal="false"
-            align="end"
-            side="top"
-            :side-offset="6"
-            class="z-[60] w-32"
-            :aria-label="t('workflowLaunch.zoom')"
-          >
-            <template #trigger>
-              <button
-                type="button"
-                class="flex h-[34px] items-center gap-1.5 rounded-[10px] border-0 bg-secondary px-3 text-[13px] text-foreground tabular-nums outline-none hover:bg-white/8 focus-visible:ring-2 focus-visible:ring-ring"
-                data-testid="workflow-zoom"
-              >
-                {{ shownPercent }}%
-                <ChevronDown :size="13" class="text-muted-foreground" aria-hidden="true" />
-              </button>
-            </template>
-            <DropdownMenuRadioGroup
-              :model-value="String(zoom)"
-              class="flex flex-col gap-0.5"
-              @update:model-value="zoom = $event === 'fit' ? 'fit' : Number($event)"
-            >
-              <MenuRadioItem
-                v-for="value in ZOOM_OPTIONS"
-                :key="value"
-                :value="String(value)"
-                :data-testid="`workflow-zoom-${value}`"
-              >
-                {{ zoomLabel(value) }}
-              </MenuRadioItem>
-            </DropdownMenuRadioGroup>
-          </Menu>
-        </div>
-      </section>
+      <CatalogWorkflowPreview :workflow="workflow" />
 
       <aside
         class="m-2 ml-0 flex w-[clamp(280px,30%,380px)] shrink-0 flex-col overflow-hidden rounded-shell bg-sidebar-background"
       >
-        <div class="min-h-0 flex-1 overflow-y-auto">
+        <div
+          ref="pageContent"
+          class="min-h-0 flex-1 overflow-y-auto"
+          data-testid="catalog-workflow-content"
+        >
           <header
             class="sticky top-0 z-1 flex items-start gap-2 bg-sidebar-background px-5 pt-[19px] pb-1.5"
           >
@@ -790,26 +1020,11 @@ onMounted(loadBuildDetails)
                 {{ workflow.title }}
               </h2>
               <p
-                class="m-0 mt-1.5 flex min-w-0 items-center gap-1.5 text-[12px]/[18px] text-muted-foreground"
+                v-if="workflow.generationType"
+                class="m-0 mt-1.5 truncate text-xs/4.5 text-muted-foreground"
+                data-testid="workflow-subtitle"
               >
-                <span
-                  v-if="workflow.author"
-                  class="grid size-[18px] shrink-0 place-items-center rounded-full bg-white/10 text-[10px] font-semibold text-foreground uppercase"
-                  aria-hidden="true"
-                  data-testid="catalog-workflow-author-avatar"
-                >
-                  <ComfyCLogo v-if="authorIsComfy" :size="10" />
-                  <template v-else>{{ workflow.author.slice(0, 1) }}</template>
-                </span>
-                <span v-if="workflow.author" class="truncate">{{ workflow.author }}</span>
-                <span
-                  v-if="workflow.author && workflow.generationType"
-                  class="size-[3px] shrink-0 rounded-full bg-current"
-                  aria-hidden="true"
-                />
-                <span v-if="workflow.generationType" class="truncate">{{
-                  labels.generation(workflow.generationType)
-                }}</span>
+                {{ labels.generation(workflow.generationType) }}
               </p>
             </div>
             <button
@@ -823,7 +1038,7 @@ onMounted(loadBuildDetails)
             </button>
           </header>
 
-          <section v-if="about" class="px-5 pt-3 pb-2.5">
+          <section v-if="about" class="px-5 pt-3 pb-3">
             <div class="text-[13px]/5 text-muted-foreground">
               <p
                 ref="aboutText"
@@ -845,154 +1060,7 @@ onMounted(loadBuildDetails)
             </div>
           </section>
 
-          <section class="px-5 py-2.5">
-            <h3 :class="CAPTION">{{ t('workflowLaunch.openIn') }}</h3>
-            <Menu
-              v-if="choices.length > 0"
-              v-model:open="pickerOpen"
-              :modal="false"
-              align="start"
-              :side-offset="6"
-              class="z-[60] w-[340px]"
-              :aria-label="t('workflowLaunch.openIn')"
-            >
-              <template #trigger>
-                <button
-                  type="button"
-                  class="mt-2.5 flex h-[51px] w-full items-center gap-2.5 border-0 pr-5 pl-2 text-left outline-none hover:bg-card-hover focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-                  :class="BOX"
-                  :disabled="pending"
-                  data-testid="catalog-workflow-target"
-                >
-                  <span
-                    class="relative grid size-8 shrink-0 place-items-center rounded-lg bg-accent"
-                  >
-                    <component
-                      :is="shown?.where === 'cloud' ? Cloud : Laptop"
-                      :size="18"
-                      aria-hidden="true"
-                    />
-                    <span
-                      v-if="shown?.running"
-                      class="absolute -right-1 -bottom-1 size-[9px] rounded-full bg-[rgb(89_211_140)] ring-2 ring-card"
-                      aria-hidden="true"
-                    />
-                  </span>
-                  <span class="flex min-w-0 flex-1 flex-col">
-                    <span class="truncate text-[13px]/[18px] text-foreground">{{
-                      shown?.build.name
-                    }}</span>
-                    <span
-                      class="truncate text-[12px]/4 text-muted-foreground"
-                      data-testid="catalog-workflow-target-status"
-                      >{{ shown ? choiceStatus(shown) : '' }}</span
-                    >
-                  </span>
-                  <span
-                    v-if="panelUpdate"
-                    class="flex max-w-[40%] min-w-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums"
-                    data-testid="catalog-workflow-target-progress"
-                  >
-                    <Spinner
-                      class="size-3 shrink-0 motion-reduce:animate-none"
-                      aria-hidden="true"
-                    />
-                    <span class="flex min-w-0 gap-1">
-                      <span class="truncate">{{ panelUpdate.choice.build.name }}</span>
-                      <span
-                        class="shrink-0"
-                        data-testid="catalog-workflow-target-progress-amount"
-                        >{{ panelUpdateAmount }}</span
-                      >
-                    </span>
-                  </span>
-                  <span
-                    v-else-if="shown && choiceSize(shown)"
-                    class="text-[12px] text-muted-foreground tabular-nums"
-                  >
-                    {{ choiceSize(shown) }}
-                  </span>
-                  <ChevronDown
-                    :size="14"
-                    class="shrink-0 text-muted-foreground"
-                    aria-hidden="true"
-                  />
-                </button>
-              </template>
-              <MenuItem
-                v-for="choice in choices"
-                :key="choice.key"
-                class="h-auto items-center gap-2.5 py-1.5"
-                :class="choice.key === selected?.key && 'bg-muted data-highlighted:bg-muted'"
-                :disabled="choice.disabled && !canUpdate(choice) && !canStop(choice)"
-                :data-testid="`catalog-workflow-target-${choice.key}`"
-                @select="selectChoice(choice)"
-              >
-                <component
-                  :is="choice.where === 'cloud' ? Cloud : Laptop"
-                  :size="15"
-                  class="shrink-0"
-                  aria-hidden="true"
-                />
-                <span class="flex min-w-0 flex-1 flex-col text-left">
-                  <span class="truncate">{{ choice.build.name }}</span>
-                  <span class="truncate text-[12px]/4 text-muted-foreground">{{
-                    choiceStatus(choice)
-                  }}</span>
-                </span>
-                <span
-                  v-if="choiceSize(choice)"
-                  class="text-[12px] text-muted-foreground tabular-nums"
-                >
-                  {{ choiceSize(choice) }}
-                </span>
-                <Button
-                  v-if="canStop(choice)"
-                  as="span"
-                  variant="secondary"
-                  size="sm"
-                  :data-testid="`catalog-workflow-stop-${choice.build.id}`"
-                >
-                  {{ t('workflowLaunch.update.stop') }}
-                </Button>
-                <Button
-                  v-else-if="canUpdate(choice)"
-                  as="span"
-                  variant="secondary"
-                  size="sm"
-                  :data-testid="`catalog-workflow-update-${choice.build.id}`"
-                >
-                  {{ t('workflowLaunch.action.update') }}
-                </Button>
-              </MenuItem>
-            </Menu>
-            <p
-              v-else
-              class="m-0 mt-2.5 text-[12px]/[19px] text-muted-foreground"
-              data-testid="catalog-workflow-no-target"
-            >
-              {{ t('workflowLaunch.noLocalBuild') }}
-            </p>
-            <span
-              role="status"
-              class="sr-only"
-              data-testid="catalog-workflow-update-announcement"
-              >{{
-                panelUpdate
-                  ? t('workflowLaunch.update.running', { name: panelUpdate.choice.build.name })
-                  : ''
-              }}</span
-            >
-            <p
-              v-if="partnerOnly"
-              class="m-0 mt-2 flex items-center gap-1.5 text-[12px]/4 text-muted-foreground"
-            >
-              <CircleCheck :size="13" class="shrink-0 text-[rgb(89_211_140)]" aria-hidden="true" />
-              {{ t('workflowLaunch.partnerOnly') }}
-            </p>
-          </section>
-
-          <section class="px-5 py-2.5" data-testid="workflow-needs">
+          <section class="px-5 py-3" data-testid="workflow-needs">
             <div class="flex h-5 items-center gap-2">
               <h3 :class="CAPTION">{{ t('workflowLaunch.needs.title.models') }}</h3>
               <Badge
@@ -1005,7 +1073,27 @@ onMounted(loadBuildDetails)
                 {{ fileCount }}
               </Badge>
               <span
-                v-if="needsStateLine"
+                v-if="downloadingRows.length > 0"
+                ref="downloadingStatus"
+                tabindex="-1"
+                class="ml-auto truncate rounded-sm text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                data-testid="workflow-needs-state"
+              >
+                {{ downloadingLine }}
+              </span>
+              <Button
+                v-else-if="downloadableRows.length > 0"
+                variant="link"
+                size="link"
+                class="ml-auto h-5 truncate py-0 text-xs/4 text-foreground underline underline-offset-2"
+                :disabled="pending"
+                data-testid="workflow-needs-download-all"
+                @click="downloadAllFiles"
+              >
+                {{ downloadAllLabel }}
+              </Button>
+              <span
+                v-else-if="needsStateLine"
                 class="ml-auto truncate text-xs"
                 :class="needsState === 'installed' ? 'text-success' : 'text-muted-foreground'"
                 data-testid="workflow-needs-state"
@@ -1029,6 +1117,16 @@ onMounted(loadBuildDetails)
               >
                 {{ t('workflowLaunch.needs.retry') }}
               </button>
+            </p>
+            <p
+              v-if="gatedRows.length > 0"
+              class="m-0 mt-2 text-xs/4.5 text-muted-foreground"
+              data-testid="workflow-needs-gated-hint"
+            >
+              <span class="font-medium text-warning">
+                {{ t('workflowLaunch.needs.gatedHintLabel') }}
+              </span>
+              {{ gatedHint }}
             </p>
             <ul
               v-if="needsLoading"
@@ -1058,24 +1156,89 @@ onMounted(loadBuildDetails)
               <li
                 v-for="row in shownRows"
                 :key="row.key"
-                class="flex h-8 items-center gap-3 text-sm"
+                :data-row-key="row.key"
+                class="group/row flex h-8 items-center gap-3 text-sm"
               >
                 <span class="min-w-0 flex-1 truncate text-foreground" :title="row.key">
                   {{ row.filename }}
                 </span>
+                <Tooltip
+                  v-if="isGated(row)"
+                  class="shrink-0"
+                  :text="t('workflowLaunch.needs.gatedTooltip')"
+                  :delay-ms="0"
+                >
+                  <span
+                    tabindex="0"
+                    class="shrink-0 rounded-sm text-xs text-warning outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    :data-testid="`workflow-needs-gated-${row.filename}`"
+                  >
+                    {{ t('workflowLaunch.needs.gated') }}
+                  </span>
+                </Tooltip>
                 <span
-                  v-if="row.sizeBytes !== null"
-                  class="text-xs text-muted-foreground tabular-nums"
+                  v-if="rowProgress(row) !== null"
+                  class="w-14 shrink-0 text-right text-xs text-muted-foreground tabular-nums"
+                  :data-testid="`workflow-needs-percent-${row.filename}`"
+                >
+                  {{ t('workflowLaunch.needs.percent', { percent: rowProgress(row) }) }}
+                </span>
+                <span
+                  v-else-if="row.sizeBytes !== null"
+                  class="w-14 shrink-0 text-right text-xs text-muted-foreground tabular-nums"
                 >
                   {{ formatBytes(row.sizeBytes) }}
                 </span>
-                <span class="grid size-4 shrink-0 place-items-center">
-                  <Download
-                    v-if="selected?.where === 'local' && row.missing"
-                    :size="16"
-                    class="text-muted-foreground"
-                    :aria-label="t('workflowLaunch.needs.state.downloads')"
-                  />
+                <Tooltip
+                  v-if="isGated(row)"
+                  class="shrink-0"
+                  side="left"
+                  :delay-ms="0"
+                  :text="t('workflowLaunch.needs.gatedDownloadTooltip')"
+                >
+                  <Button
+                    variant="link"
+                    size="link"
+                    class="h-5 shrink-0 py-0 text-xs/4 text-foreground underline underline-offset-2"
+                    :aria-label="t('workflowLaunch.needs.getAccessNamed', { name: row.filename })"
+                    :data-testid="`workflow-needs-get-access-${row.filename}`"
+                    @click="getAccess(row)"
+                  >
+                    {{ t('workflowLaunch.needs.getAccess') }}
+                  </Button>
+                </Tooltip>
+                <span v-else class="flex size-4 shrink-0 items-center justify-center">
+                  <Button
+                    v-if="isDownloading(row)"
+                    variant="muted-textonly"
+                    size="icon-sm"
+                    class="group/cancel hover:text-foreground"
+                    :aria-label="t('workflowLaunch.needs.cancelNamed', { name: row.filename })"
+                    :data-testid="`workflow-needs-cancel-${row.filename}`"
+                    @click="cancelFileDownload(row)"
+                  >
+                    <Spinner
+                      class="size-4 group-hover/row:hidden group-focus-visible/cancel:hidden"
+                      aria-hidden="true"
+                    />
+                    <X
+                      :size="16"
+                      class="hidden group-hover/row:block group-focus-visible/cancel:block"
+                      aria-hidden="true"
+                    />
+                  </Button>
+                  <Button
+                    v-else-if="selected?.where === 'local' && row.missing"
+                    variant="muted-textonly"
+                    size="icon-sm"
+                    class="hover:text-foreground"
+                    :disabled="pending"
+                    :aria-label="t('workflowLaunch.needs.downloadNamed', { name: row.filename })"
+                    :data-testid="`workflow-needs-download-${row.filename}`"
+                    @click="downloadFromRow(row)"
+                  >
+                    <Download :size="16" aria-hidden="true" />
+                  </Button>
                   <Check
                     v-else-if="selected?.state !== 'unchecked'"
                     :size="16"
@@ -1097,7 +1260,7 @@ onMounted(loadBuildDetails)
             </ul>
           </section>
 
-          <section v-if="inputChips.length > 0" class="px-5 py-2.5" data-testid="workflow-inputs">
+          <section v-if="inputTiles.length > 0" class="px-5 py-3" data-testid="workflow-inputs">
             <div class="flex h-5 items-center gap-2">
               <h3 :class="CAPTION">{{ t('workflowLaunch.needs.title.inputs') }}</h3>
               <Badge variant="badge" severity="secondary" class="tabular-nums">
@@ -1113,17 +1276,39 @@ onMounted(loadBuildDetails)
               </span>
             </div>
             <ul class="m-0 mt-2.5 flex list-none flex-wrap gap-2 p-0">
-              <li v-for="chip in inputChips" :key="chip.mediaType" class="flex">
-                <Tag :label="chip.label" :data-testid="`workflow-input-${chip.mediaType}`">
-                  <template #icon>
-                    <component :is="chip.icon" :size="14" aria-hidden="true" />
-                  </template>
-                </Tag>
+              <li v-for="tile in inputTiles" :key="tile.key" class="flex">
+                <Tooltip :text="tile.details" align="start" :delay-ms="0">
+                  <span
+                    class="grid size-18 overflow-hidden rounded-lg bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    :tabindex="tile.details ? 0 : undefined"
+                    :data-testid="`workflow-input-${tile.mediaType}`"
+                  >
+                    <Skeleton v-if="tile.loading" class="size-full rounded-lg" />
+                    <img
+                      v-else-if="tile.previewUrl"
+                      :src="tile.previewUrl"
+                      :alt="tile.filename ?? tile.label"
+                      loading="lazy"
+                      decoding="async"
+                      class="size-full object-cover"
+                      data-testid="workflow-input-preview"
+                      @load="rememberResolution(tile.filename, $event)"
+                      @error="dropPreview(tile.filename)"
+                    />
+                    <span
+                      v-else
+                      class="flex flex-col items-center justify-center gap-1 text-xs text-muted-foreground"
+                    >
+                      <component :is="tile.icon" :size="18" aria-hidden="true" />
+                      {{ tile.label }}
+                    </span>
+                  </span>
+                </Tooltip>
               </li>
             </ul>
           </section>
 
-          <section class="px-5 pt-2.5 pb-4">
+          <section v-if="hasDetails" class="px-5 pt-3 pb-4">
             <h3 :class="CAPTION">{{ t('workflowLaunch.details') }}</h3>
             <dl
               class="m-0 mt-2.5 flex flex-col gap-1.5 text-[12px]/[17px]"
@@ -1136,14 +1321,6 @@ onMounted(loadBuildDetails)
               <div v-if="workflow.models.length" class="flex justify-between gap-4">
                 <dt class="text-muted-foreground">{{ t('workflowLaunch.detail.model') }}</dt>
                 <dd class="m-0 truncate">{{ workflow.models.join(', ') }}</dd>
-              </div>
-              <div v-if="workflow.uses !== null" class="flex justify-between gap-4">
-                <dt class="text-muted-foreground">{{ t('workflowLaunch.detail.uses') }}</dt>
-                <dd class="m-0 tabular-nums">{{ labels.count(workflow.uses) }}</dd>
-              </div>
-              <div v-if="workflow.license" class="flex justify-between gap-4">
-                <dt class="text-muted-foreground">{{ t('workflowLaunch.detail.license') }}</dt>
-                <dd class="m-0">{{ labels.license(workflow.license) }}</dd>
               </div>
               <div v-if="workflow.minComfyUIVersion" class="flex justify-between gap-4">
                 <dt class="text-muted-foreground">{{ t('workflowLaunch.detail.comfyui') }}</dt>
@@ -1166,7 +1343,166 @@ onMounted(loadBuildDetails)
           </section>
         </div>
 
-        <footer class="flex flex-col gap-2 px-5 pt-2 pb-4">
+        <footer class="relative flex flex-col gap-2 px-5 pt-2 pb-4">
+          <div
+            v-if="contentBelow"
+            class="pointer-events-none absolute inset-x-0 -top-8 h-8 bg-linear-to-b from-transparent to-sidebar-background"
+            aria-hidden="true"
+            data-testid="catalog-workflow-content-fade"
+          />
+          <div data-testid="catalog-workflow-open-in">
+            <Menu
+              v-if="choices.length > 0"
+              v-model:open="pickerOpen"
+              :modal="false"
+              side="top"
+              align="start"
+              :side-offset="6"
+              class="z-[60] w-[340px]"
+              :aria-label="t('workflowLaunch.openIn')"
+            >
+              <template #trigger>
+                <button
+                  type="button"
+                  class="flex h-[51px] w-full items-center gap-2.5 border-0 pr-5 pl-2 text-left outline-none hover:bg-card-hover focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                  :class="BOX"
+                  :disabled="pending"
+                  data-testid="catalog-workflow-target"
+                >
+                  <span class="sr-only">{{ t('workflowLaunch.openIn') }}</span>
+                  <span
+                    class="relative grid size-8 shrink-0 place-items-center rounded-lg bg-accent"
+                  >
+                    <Spinner
+                      v-if="!placeKnown"
+                      class="size-4 motion-reduce:animate-none"
+                      aria-hidden="true"
+                    />
+                    <component
+                      :is="shown?.where === 'cloud' ? Cloud : Laptop"
+                      v-else
+                      :size="18"
+                      aria-hidden="true"
+                    />
+                    <span
+                      v-if="shown?.running"
+                      class="absolute -right-1 -bottom-1 size-[9px] rounded-full bg-[rgb(89_211_140)] ring-2 ring-card"
+                      aria-hidden="true"
+                    />
+                  </span>
+                  <span class="flex min-w-0 flex-1 flex-col">
+                    <span class="truncate text-[13px]/[18px] text-foreground">{{
+                      placeKnown ? shown?.build.name : t('workflowLaunch.needs.checking')
+                    }}</span>
+                    <span
+                      class="truncate text-xs/4 text-muted-foreground"
+                      data-testid="catalog-workflow-target-status"
+                      >{{ shown ? choiceStatus(shown) : '' }}</span
+                    >
+                  </span>
+                  <span
+                    v-if="panelUpdate"
+                    class="flex max-w-[40%] min-w-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums"
+                    data-testid="catalog-workflow-target-progress"
+                  >
+                    <Spinner
+                      class="size-3 shrink-0 motion-reduce:animate-none"
+                      aria-hidden="true"
+                    />
+                    <span class="flex min-w-0 gap-1">
+                      <span class="truncate">{{ panelUpdate.choice.build.name }}</span>
+                      <span
+                        class="shrink-0"
+                        data-testid="catalog-workflow-target-progress-amount"
+                        >{{ panelUpdateAmount }}</span
+                      >
+                    </span>
+                  </span>
+                  <span
+                    v-else-if="shown && choiceSize(shown)"
+                    class="text-xs text-muted-foreground tabular-nums"
+                  >
+                    {{ choiceSize(shown) }}
+                  </span>
+                  <ChevronDown
+                    :size="14"
+                    class="shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                </button>
+              </template>
+              <MenuItem
+                v-for="choice in choices"
+                :key="choice.key"
+                class="h-auto items-center gap-2.5 py-1.5"
+                :class="choice.key === selected?.key && 'bg-muted data-highlighted:bg-muted'"
+                :disabled="choice.disabled && !canUpdate(choice) && !canStop(choice)"
+                :data-testid="`catalog-workflow-target-${choice.key}`"
+                @select="selectChoice(choice)"
+              >
+                <component
+                  :is="choice.where === 'cloud' ? Cloud : Laptop"
+                  :size="15"
+                  class="shrink-0"
+                  aria-hidden="true"
+                />
+                <span class="flex min-w-0 flex-1 flex-col text-left">
+                  <span class="truncate">{{ choice.build.name }}</span>
+                  <span class="truncate text-xs/4 text-muted-foreground">{{
+                    choiceStatus(choice)
+                  }}</span>
+                </span>
+                <span v-if="choiceSize(choice)" class="text-xs text-muted-foreground tabular-nums">
+                  {{ choiceSize(choice) }}
+                </span>
+                <Button
+                  v-if="canStop(choice)"
+                  as="span"
+                  variant="secondary"
+                  size="sm"
+                  :data-testid="`catalog-workflow-stop-${choice.build.id}`"
+                >
+                  {{ t('workflowLaunch.update.stop') }}
+                </Button>
+                <Button
+                  v-else-if="canUpdate(choice)"
+                  as="span"
+                  variant="secondary"
+                  size="sm"
+                  :data-testid="`catalog-workflow-update-${choice.build.id}`"
+                >
+                  {{ t('workflowLaunch.action.update') }}
+                </Button>
+              </MenuItem>
+            </Menu>
+            <p
+              v-else
+              class="m-0 text-xs/5 text-muted-foreground"
+              data-testid="catalog-workflow-no-target"
+            >
+              {{ t('workflowLaunch.noLocalBuild') }}
+            </p>
+            <span
+              role="status"
+              class="sr-only"
+              data-testid="catalog-workflow-update-announcement"
+              >{{
+                panelUpdate
+                  ? t('workflowLaunch.update.running', { name: panelUpdate.choice.build.name })
+                  : ''
+              }}</span
+            >
+            <p
+              v-if="partnerOnly"
+              class="m-0 mt-2 flex items-center gap-1.5 text-xs/4 text-muted-foreground"
+            >
+              <CircleCheck :size="13" class="shrink-0 text-[rgb(89_211_140)]" aria-hidden="true" />
+              {{ t('workflowLaunch.partnerOnly') }}
+            </p>
+          </div>
+          <p role="status" class="sr-only" data-testid="catalog-workflow-note-status">
+            {{ error ? '' : note }}
+          </p>
           <p
             v-if="error"
             role="alert"
@@ -1177,6 +1513,7 @@ onMounted(loadBuildDetails)
           </p>
           <p
             v-else-if="note"
+            aria-hidden="true"
             class="m-0 text-[12px]/[17px] text-muted-foreground"
             data-testid="catalog-workflow-note"
           >
@@ -1197,11 +1534,13 @@ onMounted(loadBuildDetails)
               data-testid="catalog-workflow-open-without-files"
               @click="launch(skipDownloadChoice, false)"
             >
-              {{
-                openingWithoutFiles
-                  ? t('workflowLaunch.opening')
-                  : t('workflowLaunch.action.openWithoutFiles')
-              }}
+              <LoaderCircle
+                v-if="openingWithoutFiles"
+                :size="15"
+                class="animate-spin [animation-duration:900ms] motion-reduce:animate-none"
+                aria-hidden="true"
+              />
+              {{ openingWithoutFiles ? pendingLabel : t('workflowLaunch.action.openWithoutFiles') }}
             </Button>
           </Tooltip>
           <Tooltip class="w-full" side="left" :delay-ms="0" :text="downloadTooltip">
@@ -1213,7 +1552,13 @@ onMounted(loadBuildDetails)
               data-testid="catalog-workflow-action"
               @click="action.run()"
             >
-              {{ pending && !openingWithoutFiles ? t('workflowLaunch.opening') : action.label }}
+              <LoaderCircle
+                v-if="pending && !openingWithoutFiles"
+                :size="15"
+                class="animate-spin [animation-duration:900ms] motion-reduce:animate-none"
+                aria-hidden="true"
+              />
+              {{ pending && !openingWithoutFiles ? pendingLabel : action.label }}
               <kbd
                 v-if="!pending && !action.disabled"
                 class="rounded-[5px] bg-background/15 px-1 font-[inherit] text-[11px]/4 text-background/70"

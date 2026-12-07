@@ -3,11 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { DetailSection } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type { InstallationRecord } from '../installations'
+import type { openInstancePickerForHost } from '../popups/titlePopup'
 
 const mocks = vi.hoisted(() => ({
   records: new Map<string, InstallationRecord>(),
   get: vi.fn<(id: string) => Promise<InstallationRecord | null>>(),
   visibleHost: vi.fn(),
+  openManage: vi.fn<typeof openInstancePickerForHost>(),
   confirm: vi.fn(),
   sections: vi.fn<() => DetailSection[]>(),
   dispatch: vi.fn(),
@@ -26,6 +28,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('../popups/systemModal', () => ({ openSystemModalAsync: mocks.confirm }))
+vi.mock('../popups/titlePopup', () => ({ openInstancePickerForHost: mocks.openManage }))
 vi.mock('../installations', () => ({ get: mocks.get }))
 vi.mock('../lib/i18n', () => ({ t: (key: string) => key }))
 vi.mock('./appPageView', () => ({ visibleAppHost: mocks.visibleHost, loadedAppPage: () => 'page' }))
@@ -234,12 +237,20 @@ describe('updating an installation from an app', () => {
   })
 
   it.each(['console', 'window'])(
-    'requires the user to stop a running %s build even when its queue is empty',
+    'opens Manage for the selected running %s build and leaves its jobs running',
     async (mode) => {
       const session = { ...active, mode }
       mocks.running.set('lab', session)
       expect(await update()).toEqual({ state: 'failed', error: 'apps.local.updateRequiresStop' })
       expect(mocks.running.get('lab')).toBe(session)
+      expect(mocks.openManage).toHaveBeenCalledExactlyOnceWith(host, 'lab', 'update', {
+        canShow: expect.any(Function)
+      })
+      const canShow = mocks.openManage.mock.calls[0]?.[3]?.canShow
+      expect(canShow?.('lab')).toBe(true)
+      expect(canShow?.('studio')).toBe(false)
+      mocks.visibleHost.mockReturnValue(null)
+      expect(canShow?.('lab')).toBe(false)
       expect(mocks.confirm).not.toHaveBeenCalled()
       expect(mocks.stop).not.toHaveBeenCalled()
       expect(mocks.dispatch.mock.calls.map(([, action]) => action)).toEqual(['check-update'])

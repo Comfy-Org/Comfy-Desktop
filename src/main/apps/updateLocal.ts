@@ -17,6 +17,7 @@ import { t } from '../lib/i18n'
 import { findPidsByPort } from '../lib/process'
 import { isPidAlive } from '../lib/processIdentity'
 import { openSystemModalAsync } from '../popups/systemModal'
+import { openInstancePickerForHost } from '../popups/titlePopup'
 import { dispatchSessionAction } from '../lib/ipc/sessionActions'
 import {
   _hasActiveLaunch,
@@ -212,6 +213,10 @@ async function requestUpdate(
         port: session.port,
         relaunch: captureRelaunchForUpdate(id, session.mode)
       })
+    await openInstancePickerForHost(host, id, 'update', {
+      canShow: (selected) =>
+        selected === id && stillVisible() && _runningSessions.get(id) === session
+    })
     return failed('apps.local.updateRequiresStop', { name: chosen.name })
   }
   const confirm = action.confirm

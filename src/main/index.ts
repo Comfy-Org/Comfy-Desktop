@@ -29,6 +29,15 @@ import * as updater from './lib/updater'
 import * as settings from './settings'
 import { installAppMenu } from './menu'
 import * as i18n from './lib/i18n'
+import {
+  appUpdateReadyMessage,
+  appUpdateReadyTitle,
+  appUpdateVersionLabel,
+  installsWillStop,
+  localBuildsWillStop
+} from './lib/appUpdateReadyCopy'
+import { hasRunningInstall } from './lib/ipc/installationVisibility'
+import { installationIdOf } from '@comfyorg/desktop-host-contract/src/shared/performanceTestSession'
 import { migrateXdgPaths, persistWinDataRootChoice } from './lib/paths'
 import { relaunchIntoUninstallCleanup } from './lib/uninstallCleanup'
 import { flushWindowStateSync, saveWindowBounds } from './lib/windowState'
@@ -96,6 +105,7 @@ import {
   _operationAborts,
   _activeOperationStatus,
   _getLaunchingInstallationIds,
+  _getLaunchingSessionStartedAt,
   _setActiveLaunchPickerWorkspace,
   launchHadWindow,
   stopRunning,
@@ -126,7 +136,6 @@ import { initExperiments } from './lib/experiments'
 import { initCloudFreeRuns } from './lib/cloudFreeRuns'
 import { initAgentAutoOpen } from './lib/agentAutoOpen'
 import { initCoreBetaFlags, refreshCoreBetaFlags } from './lib/coreBetaCampaignFlags'
-import { initEmbeddedSessionFlag } from './lib/embeddedSessionFlag'
 import { runningAppCount, runningApps } from './apps/appPageView'
 import { appsQuitPrompt, QUIT_BUTTON } from './apps/appsQuitPrompt'
 import { releaseWindowWorkspaceClaim } from './apps/workspaceClaims'
@@ -188,7 +197,7 @@ import { navigatorFor } from './host/buildNavigator'
 import { resetCanvasRendered } from './lib/canvasEntry'
 import { IN_PLACE_RELAUNCH, REQUIRES_STOPPED } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type { CloseComfyWindowOptions } from '@comfyorg/desktop-host-contract/src/types/ipc'
-import { dispatchSessionAction, handleLaunch } from './lib/ipc/sessionActions'
+import { _getActiveOperations, dispatchSessionAction, handleLaunch } from './lib/ipc/sessionActions'
 import { applyAttachHostPreview, clearAttachHostPreview } from './host/attachHostPreview'
 import { takePriorSessionUnclean } from './lib/comfyProcessRecord'
 import {
@@ -682,11 +691,35 @@ ipcMain.on('comfy-window:click-app-update-pill', (event) => {
     })
     return
   }
+  void openAppUpdateModal(entry, state)
+})
+
+async function launchingSourceCategories(): Promise<(string | undefined)[]> {
+  const installations = await Promise.all(
+    _getLaunchingInstallationIds().map((sessionId) => getInstallation(installationIdOf(sessionId)))
+  )
+  return installations.map((installation) =>
+    installation ? sourceMap[installation.sourceId]?.category : undefined
+  )
+}
+
+async function openAppUpdateModal(
+  entry: ComfyWindowEntry,
+  state: ReturnType<typeof updater.getCurrentUpdateState>
+): Promise<void> {
   const isReady = state.kind === 'ready'
-  const version = state.version ?? i18n.t('appUpdate.fallbackVersion')
-  const title = isReady ? i18n.t('appUpdate.readyTitle') : i18n.t('appUpdate.availableTitle')
+  const version = state.version
+    ? appUpdateVersionLabel(state.version)
+    : i18n.t('appUpdate.fallbackVersion')
+  const stopped = {
+    builds:
+      isReady && localBuildsWillStop(_runningSessions.values(), await launchingSourceCategories()),
+    installs: isReady && installsWillStop(_getActiveOperations(), hasRunningInstall())
+  }
+  if (entry.window.isDestroyed()) return
+  const title = isReady ? appUpdateReadyTitle(state.version) : i18n.t('appUpdate.availableTitle')
   const message = isReady
-    ? i18n.t('appUpdate.readyMessage', { version })
+    ? appUpdateReadyMessage(stopped)
     : i18n.t('appUpdate.availableMessage', { version })
   const confirmLabel = isReady ? i18n.t('appUpdate.restartNow') : i18n.t('appUpdate.download')
   const cancelLabel = i18n.t('appUpdate.later')
@@ -711,7 +744,7 @@ ipcMain.on('comfy-window:click-app-update-pill', (event) => {
       }
     }
   })
-})
+}
 
 ipcMain.on('comfy-window:click-install-update-pill', (event) => {
   const found = findEntryByTitleBarSender(event.sender)
@@ -1181,8 +1214,6 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       betaEnabled: settings.peekBetaFeaturesEnabled()
     }).then(prefetchEnrolledAgents)
 
-    void initEmbeddedSessionFlag({ distinctId: installationId })
-
     void initAgentAutoOpen({ distinctId: installationId })
 
     void initWorkspaceMintSwitchFlag({ distinctId: installationId })
@@ -1531,6 +1562,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       getRunningSessionStartedAt: () =>
         Object.fromEntries(Array.from(_runningSessions, ([id, s]) => [id, s.startedAt])),
       getLaunchingInstallationIds: () => _getLaunchingInstallationIds(),
+      getLaunchingSessionStartedAt: () => _getLaunchingSessionStartedAt(),
       getPickerDetailsForInstall: async (installationId) => {
         const inst = await getInstallation(installationId)
         if (!inst) return { settings: null, snapshots: null }

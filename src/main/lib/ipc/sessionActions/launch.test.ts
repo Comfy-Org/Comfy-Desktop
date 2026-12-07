@@ -412,6 +412,8 @@ import {
   COMFY_BOOT_TIMEOUT_MS,
   makeSendOutput,
   _getLaunchingInstallationIds,
+  _getLaunchingSessionStartedAt,
+  _clearLaunchingFailed,
   _markLaunching,
   _operationAborts,
   _pendingPorts,
@@ -448,6 +450,11 @@ import {
 import type { PrefetchRequest } from '../../agentRequirementsLaunch'
 import { getLogDir } from '../../logRotation'
 import en from '../../../../../locales/en.json'
+
+const switchAgent = (enabled: boolean): void => {
+  settingsModule.set('agentEnabled', enabled)
+  onTestFinished(() => settingsModule.set('agentEnabled', undefined))
+}
 
 const installOf = (sourceId: string) => ({ sourceId }) as InstallationRecord
 
@@ -628,6 +635,30 @@ describe('onProcessTerminated', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('launching session start', () => {
+  const INSTALL = 'launch-attempt-under-test'
+
+  afterEach(() => {
+    _clearLaunchingFailed(INSTALL)
+    vi.useRealTimers()
+  })
+
+  it('keeps the start of a launch marked again and gives a retry after a failure its own start', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(100)
+    _markLaunching(INSTALL, 'Attempt Test')
+    vi.setSystemTime(150)
+    _markLaunching(INSTALL, 'Attempt Test')
+    expect(_getLaunchingSessionStartedAt()[INSTALL]).toBe(100)
+
+    _clearLaunchingFailed(INSTALL)
+    expect(_getLaunchingSessionStartedAt()).not.toHaveProperty(INSTALL)
+    vi.setSystemTime(200)
+    _markLaunching(INSTALL, 'Attempt Test')
+    expect(_getLaunchingSessionStartedAt()[INSTALL]).toBe(200)
   })
 })
 
@@ -1942,6 +1973,62 @@ describe('core beta report placement', () => {
       expect(missedEvent()).toEqual({
         idle: [`${KEY}:--enable-agent:no_answer`],
         enrol_refused: []
+      })
+    })
+
+    describe('with the Comfy Agent setting off', () => {
+      it.each([
+        ['on', true],
+        ['off', false]
+      ])(
+        'leaves an enrolled member without the agent with beta %s, then gives it back once switched on',
+        async (label, beta) => {
+          launchHarness.betaEnabled = beta
+          serveCampaign('hold')
+          launchHarness.campaignRecords = {
+            [KEY]: { '--enable-agent': { epoch: 1, enrolledAt: 1 } }
+          }
+          switchAgent(false)
+
+          expect((await handleLaunch(ctxFor(`campaign-switched-off-${label}`))).ok).toBe(true)
+          expect(spawnArgs).not.toContain('--enable-agent')
+          expect(spawnArgs, 'core has no such flag').not.toContain('--disable-agent')
+          expect(missedEvent()).toEqual({
+            idle: [`${KEY}:--enable-agent:present`],
+            enrol_refused: []
+          })
+
+          switchAgent(true)
+          await handleLaunch(ctxFor(`campaign-switched-on-${label}`))
+          expect(spawnArgs, 'the saved membership still applies').toContain('--enable-agent')
+          expect(launchHarness.recordWrites).toEqual([])
+        }
+      )
+
+      it.each([
+        ['on', true],
+        ['off', false]
+      ])('never enrols a machine on an enrol draw with beta %s', async (label, beta) => {
+        launchHarness.betaEnabled = beta
+        serveCampaign('enrol')
+        switchAgent(false)
+
+        expect((await handleLaunch(ctxFor(`campaign-switched-off-enrol-${label}`))).ok).toBe(true)
+
+        expect(spawnArgs).not.toContain('--enable-agent')
+        expect(launchHarness.recordWrites).toEqual([])
+        expect(reportedEvents()).not.toContain('comfy.desktop.core_beta.enrolled')
+      })
+
+      it('withholds the agent the beta flag grants, until switched back on', async () => {
+        launchHarness.grants = [{ arg: '--enable-agent', minCoreVersion: '0.3.60' }]
+        switchAgent(false)
+        expect((await handleLaunch(ctxFor('beta-agent-switched-off'))).ok).toBe(true)
+        expect(spawnArgs).not.toContain('--enable-agent')
+
+        switchAgent(true)
+        await handleLaunch(ctxFor('beta-agent-switched-on'))
+        expect(spawnArgs).toContain('--enable-agent')
       })
     })
 
@@ -4156,6 +4243,7 @@ describe('agent requirements at launch', () => {
     const KEY = 'desktop_core_beta_agent'
     const ID = 'agent-override-inst'
     const CORE_FILE = 'comfy-agent==0.2.0\ncomfy-cli==1.21.0\n'
+    const CORE_WITH_GO = 'comfy-agent[go-nonfree]==0.2.0\ncomfy-cli==1.21.0\n'
     const OVERRIDDEN = 'comfy-agent==0.2.3\ncomfy-cli==1.21.0\n'
     let proc: FakeChild | null = null
     let spawnCount = 0
@@ -4288,13 +4376,33 @@ describe('agent requirements at launch', () => {
       }
     )
 
+    it('installs nothing for the agent when the switch is off', async () => {
+      serveCampaign({ 'comfy-agent': '0.2.3' })
+      switchAgent(false)
+
+      await launchAndPrint()
+
+      expect(spawnArgs).not.toContain('--enable-agent')
+      expect(installed).toEqual([])
+      expect(overrideEvents()).toEqual([])
+    })
+
+    it('keeps an --enable-agent the user typed into the launch args, with the switch off', async () => {
+      serveCampaign({ 'comfy-agent': '0.2.3' })
+      switchAgent(false)
+
+      await launchAndPrint({ handTyped: true })
+
+      expect(spawnArgs).toContain('--enable-agent')
+    })
+
     it("defers to core file on a fresh install, then applies once core's packages are in", async () => {
       serveCampaign({ 'comfy-agent': '0.2.3' })
       pipHarness.installed = JSON.stringify([{ name: 'requests', version: '2.32.0' }])
 
       await launchAndPrint({ lines: ['[agent-event] agent_started duration_ms=1'] })
 
-      expect(installed).toEqual([CORE_FILE])
+      expect(installed).toEqual([CORE_WITH_GO])
       expect(overrideEvents()).toEqual([
         expect.objectContaining({ decision: 'refused', reason: 'core_first' })
       ])
@@ -4306,7 +4414,7 @@ describe('agent requirements at launch', () => {
       ])
       await launchAndPrint({ lines: ['[agent-event] agent_started duration_ms=1'] })
 
-      expect(installed).toEqual([CORE_FILE, OVERRIDDEN])
+      expect(installed).toEqual([CORE_WITH_GO, OVERRIDDEN])
       expect(overrideEvents().at(-1)).toEqual(
         expect.objectContaining({ decision: 'applied', pins: 'comfy-agent==0.2.3' })
       )
@@ -4329,7 +4437,7 @@ describe('agent requirements at launch', () => {
 
       await launchAndPrint()
 
-      expect(installed).toEqual([CORE_FILE])
+      expect(installed).toEqual([CORE_WITH_GO])
       expect(overrideEvents()).toEqual([])
     })
 
@@ -4339,7 +4447,7 @@ describe('agent requirements at launch', () => {
       await launchAndPrint({ handTyped: true })
 
       expect(spawnArgs).toContain('--enable-agent')
-      expect(installed).toEqual([CORE_FILE])
+      expect(installed).toEqual([CORE_WITH_GO])
       expect(overrideEvents()).toEqual([])
     })
 
@@ -4348,7 +4456,7 @@ describe('agent requirements at launch', () => {
 
       await launchAndPrint()
 
-      expect(installed).toEqual([CORE_FILE])
+      expect(installed).toEqual([CORE_WITH_GO])
       expect(overrideEvents()).toEqual([
         expect.objectContaining({ decision: 'refused', reason: 'bad_version' })
       ])
@@ -4371,7 +4479,7 @@ describe('agent requirements at launch', () => {
 
       installed = []
       await launchAndPrint()
-      expect(installed).toEqual([CORE_FILE])
+      expect(installed).toEqual([CORE_WITH_GO])
     })
 
     it('goes back to core file through the standalone launch path too', async () => {
@@ -4537,7 +4645,7 @@ describe('agent requirements at launch', () => {
       expect(
         installed,
         "not latched, so it is tried again: the cache check, the network, then core file's check and install"
-      ).toEqual([OVERRIDDEN, OVERRIDDEN, CORE_FILE, CORE_FILE])
+      ).toEqual([OVERRIDDEN, OVERRIDDEN, CORE_WITH_GO, CORE_WITH_GO])
       expect(overrideState()).toBeUndefined()
       expect(prefetchHarness.requests.map((r) => r.request)).toEqual(
         Array(3).fill(
@@ -5174,6 +5282,15 @@ describe('agent requirements at launch', () => {
         skipPortWait: true
       }
       await handleLaunch(ctxFor('agent-no-answer-opted-out'))
+
+      expect(spawnArgs).not.toContain('--enable-agent')
+      expect(keptEvents()).toEqual([])
+    })
+
+    it('leaves the agent off when the Comfy Agent setting is off', async () => {
+      switchAgent(false)
+
+      expect((await handleLaunch(ctxFor('agent-no-answer-switched-off'))).ok).toBe(true)
 
       expect(spawnArgs).not.toContain('--enable-agent')
       expect(keptEvents()).toEqual([])

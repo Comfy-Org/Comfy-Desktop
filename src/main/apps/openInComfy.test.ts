@@ -94,6 +94,7 @@ import {
   openCatalogInComfy,
   openEmbeddedWorkflow,
   openInComfy,
+  openSavedWorkflow,
   refreshModelListsIn,
   WINDOW_TIMEOUT_MS
 } from './openInComfy'
@@ -101,6 +102,7 @@ import { _resetForTest as forgetRuns, finishRun, runAccepted } from './localAppE
 import {
   COMFY_STATE_SCRIPT,
   MARK_PAGE_STALE_SCRIPT,
+  openPersistedWorkflowScript,
   REFRESH_MODEL_LISTS_SCRIPT
 } from './openRequest'
 import type { ComfyPageState } from './openRequest'
@@ -872,6 +874,19 @@ describe('opening a catalog graph in a workspace build', () => {
     expect(await opening).toEqual({ opened: false, error: '', dismissed: true })
   })
 
+  it('closes a recent workflow quietly when the person closed the window its build was starting in', async () => {
+    const build = stoppedBuildThatStartsOnCue()
+
+    const opening = openSavedWorkflow({ where: 'local', build: STUDIO.id }, 'portrait.json', scope)
+    await vi.waitFor(() => expect(mocks.lifecycleListeners.size).toBe(1))
+    markStarting(STUDIO.id)
+    await vi.waitFor(() => expect(mocks.onBuildStarting).toHaveBeenCalled())
+    mocks.windows.delete(STUDIO.id)
+    build.start()
+
+    expect(await opening).toEqual({ opened: false, error: '', dismissed: true })
+  })
+
   it('still opens the workflow when the early window could not be made', async () => {
     const build = stoppedBuildThatStartsOnCue()
     mocks.onBuildStarting.mockImplementation(() => {
@@ -1045,6 +1060,67 @@ describe('who owns a Comfy Cloud window while a catalog graph waits to load', ()
     expect(await first).toEqual({ opened: false, error: 'workflowLaunch.openFailed' })
     expect(await second).toEqual({ opened: true })
     expect(entry.loadedGraphs()).toHaveLength(1)
+  })
+})
+
+describe('reopening a workflow saved in a build', () => {
+  const scope = { workspaceId: 'team-a', minComfyUIVersion: null, isCurrent: () => true }
+
+  it('asks the editor to open the stored file by its path, under no new name', async () => {
+    const build = { ...LAB, workspaceId: 'team-a' }
+    mocks.builds = [build]
+    mocks.records = [build]
+    runLocal(build.id, 8191, 'window')
+    const lab = windowFor(build.id, 'http://127.0.0.1:8191/')
+
+    expect(
+      await openSavedWorkflow({ where: 'local', build: build.id }, 'portrait.json', scope)
+    ).toEqual({ opened: true })
+
+    expect(lab.scripts).toContain(openPersistedWorkflowScript('portrait.json'))
+    expect(lab.scripts.join('\n')).not.toContain('(2)')
+    expect(lab.loadedGraphs()).toEqual([])
+  })
+
+  it('refuses a local build that belongs to another workspace', async () => {
+    runLocal(LAB.id, 8191, 'window')
+    const lab = windowFor(LAB.id, 'http://127.0.0.1:8191/')
+
+    expect(await openSavedWorkflow({ where: 'local', build: LAB.id }, 'a.json', scope)).toEqual({
+      opened: false,
+      error: 'apps.local.openUnknownBuild'
+    })
+    expect(lab.scripts).toEqual([])
+  })
+
+  it('moves the Cloud window to the listed workspace before the editor opens the file', async () => {
+    const entry = new FakeWindow(CLOUD_URL)
+    mocks.records.push(CLOUD)
+    mocks.windows.set(CLOUD.id, entry)
+    runCloud(CLOUD.id)
+    mocks.syncCloudWindowWorkspace.mockResolvedValue(true)
+
+    expect(await openSavedWorkflow({ where: 'cloud' }, 'upscale.json', scope)).toEqual({
+      opened: true
+    })
+    expect(mocks.syncCloudWindowWorkspace).toHaveBeenCalledWith(entry, {
+      pickerWorkspaceId: 'team-a'
+    })
+    expect(entry.scripts).toContain(openPersistedWorkflowScript('upscale.json'))
+  })
+
+  it('opens nothing in a Cloud window that could not be moved to the listed workspace', async () => {
+    const entry = new FakeWindow(CLOUD_URL)
+    mocks.records.push(CLOUD)
+    mocks.windows.set(CLOUD.id, entry)
+    runCloud(CLOUD.id)
+    mocks.syncCloudWindowWorkspace.mockResolvedValue(false)
+
+    expect(await openSavedWorkflow({ where: 'cloud' }, 'upscale.json', scope)).toEqual({
+      opened: false,
+      error: 'workflowLaunch.openFailed'
+    })
+    expect(entry.scripts).not.toContain(openPersistedWorkflowScript('upscale.json'))
   })
 })
 

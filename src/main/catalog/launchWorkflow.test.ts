@@ -19,12 +19,17 @@ const mocks = vi.hoisted(() => ({
   localBuilds: vi.fn(),
   transfer: vi.fn(),
   diskSpace: vi.fn(),
-  download: vi.fn()
+  download: vi.fn(),
+  huggingFace: { partition: 'persist:huggingface' }
 }))
 
 vi.mock('electron', () => ({
   app: { getPath: () => '/nonexistent' },
-  net: { fetch: mocks.fetch, request: mocks.request }
+  net: { fetch: mocks.fetch, request: mocks.request },
+  session: {
+    fromPartition: (partition: string) =>
+      partition === 'persist:huggingface' ? mocks.huggingFace : { partition }
+  }
 }))
 vi.mock('../apps/openInComfy', () => ({
   openCatalogInComfy: mocks.open,
@@ -61,7 +66,11 @@ vi.mock('../lib/download', async (importOriginal) => ({
 }))
 
 import { _forgetEditorGraphsForTest } from './editorGraph'
-import { launchCatalogWorkflow } from './launchWorkflow'
+import {
+  cancelCatalogWorkflowFile,
+  downloadCatalogWorkflowFile,
+  launchCatalogWorkflow
+} from './launchWorkflow'
 import { _resetRunGatesForTest } from './runGate'
 import { _forgetModelSizesForTest } from './workflowNeeds'
 import { missingModelFiles, resolveDownloadContextById } from '../lib/modelDownloadPaths'
@@ -77,6 +86,8 @@ const PROMPT = { '1': { class_type: 'SaveImage', inputs: {} } }
 const MODEL_URL = 'https://huggingface.co/Comfy-Org/repo/resolve/main/model.safetensors'
 const MODEL = { filename: 'model.safetensors', directory: 'checkpoints' }
 const MODEL_BYTES = Buffer.alloc(2048, 7)
+const GATED_DOWNLOAD_ERROR =
+  'Download failed: this model is gated on Hugging Face (HTTP 403). Sign in to Hugging Face and accept its license, then try again.'
 const GRAPH = {
   nodes: [
     {
@@ -120,7 +131,14 @@ const WITH_INPUTS = {
 let buildDir = ''
 
 type Transfer =
-  'completes' | 'completesLater' | 'fails' | 'failsLater' | 'failsAfterBytes' | 'hangs'
+  | 'completes'
+  | 'completesLater'
+  | 'fails'
+  | 'failsLater'
+  | 'failsAfterBytes'
+  | 'cancelledInDownloads'
+  | 'refusedAsGated'
+  | 'hangs'
 
 interface TransferRequest {
   url: string
@@ -144,6 +162,12 @@ function transfersModels(how: Transfer): void {
     if (how === 'fails') {
       return { ...handle, completion: Promise.resolve({ status: 'error', error: 'HTTP 503' }) }
     }
+    if (how === 'refusedAsGated') {
+      return {
+        ...handle,
+        completion: Promise.resolve({ status: 'error', error: GATED_DOWNLOAD_ERROR })
+      }
+    }
     if (how === 'completesLater') {
       job.onProgress(MODEL_BYTES.length / 4, MODEL_BYTES.length)
       const completion = new Promise((resolve) =>
@@ -163,6 +187,13 @@ function transfersModels(how: Transfer): void {
       )
       return { ...handle, completion }
     }
+    if (how === 'cancelledInDownloads') {
+      job.onProgress(MODEL_BYTES.length / 4, MODEL_BYTES.length)
+      const completion = new Promise((resolve) =>
+        setTimeout(() => resolve({ status: 'cancelled' }), 700)
+      )
+      return { ...handle, completion }
+    }
     if (how === 'failsLater') {
       const completion = new Promise((resolve) =>
         setTimeout(() => resolve({ status: 'error', error: 'HTTP 401' }), 700)
@@ -176,16 +207,13 @@ function transfersModels(how: Transfer): void {
   })
 }
 
-function answersModelSizes(): void {
-  mocks.request.mockImplementation(() => {
+function answersModelSizes(gatedUrls: readonly string[] = []): void {
+  mocks.request.mockImplementation(({ url }: { url: string }) => {
+    const answer = gatedUrls.includes(url)
+      ? { statusCode: 403, headers: { 'x-error-code': ['GatedRepo'] } }
+      : { statusCode: 200, headers: { 'content-length': [String(MODEL_BYTES.length)] } }
     const request = Object.assign(new EventEmitter(), {
-      end: () =>
-        queueMicrotask(() =>
-          request.emit('response', {
-            statusCode: 200,
-            headers: { 'content-length': [String(MODEL_BYTES.length)] }
-          })
-        ),
+      end: () => queueMicrotask(() => request.emit('response', answer)),
       abort: vi.fn(),
       followRedirect: vi.fn()
     })
@@ -430,6 +458,23 @@ describe('launching workflows from the published catalog', () => {
     expect(mocks.refresh).not.toHaveBeenCalled()
   })
 
+  it('tells the ComfyUI window a model was cancelled when it is cancelled in Downloads', async () => {
+    transfersModels('cancelledInDownloads')
+
+    expect(
+      await launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal', { downloadMissing: true })
+    ).toEqual({ opened: true })
+
+    await vi.waitFor(
+      () =>
+        expect(mocks.runGate).toHaveBeenLastCalledWith(
+          'inst-local',
+          expect.objectContaining({ downloading: [], failed: [], cancelled: [MODEL.filename] })
+        ),
+      { timeout: 5000 }
+    )
+  })
+
   it('does not wait for a running download before opening the graph', async () => {
     transfersModels('hangs')
 
@@ -524,6 +569,67 @@ describe('launching workflows from the published catalog', () => {
     expect(mocks.transfer.mock.calls.map(([job]) => (job as TransferRequest).filename)).toEqual([
       MODEL.filename
     ])
+  })
+
+  it('starts no download and opens nothing while a missing model is gated, and points to Get access', async () => {
+    mocks.fetch.mockImplementation(async () => Response.json(WITH_INPUTS))
+    answersModelSizes([MODEL_URL])
+
+    expect(
+      await launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal', { downloadMissing: true })
+    ).toEqual({ opened: false, error: 'workflowLaunch.gatedModel' })
+
+    expect(mocks.transfer, 'no model download that would fail is started').not.toHaveBeenCalled()
+    expect(
+      mocks.download,
+      'no input file is fetched for a workflow that cannot run'
+    ).not.toHaveBeenCalled()
+    expect(mocks.open).not.toHaveBeenCalled()
+    expect(mocks.runGate).not.toHaveBeenCalled()
+    expect(hasActiveTemplateDownloads()).toBe(false)
+  })
+
+  it('asks Hugging Face afresh at Download and open, so access granted since the page opened counts', async () => {
+    answersModelSizes([MODEL_URL])
+    expect(
+      await launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal', { downloadMissing: true })
+    ).toEqual({ opened: false, error: 'workflowLaunch.gatedModel' })
+
+    answersModelSizes()
+
+    expect(
+      await launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal', { downloadMissing: true })
+    ).toEqual({ opened: true })
+    expect(mocks.transfer).toHaveBeenCalledOnce()
+  })
+
+  it('opens a gated workflow without downloading when that is what was asked for', async () => {
+    answersModelSizes([MODEL_URL])
+
+    expect(await launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal')).toEqual({
+      opened: true
+    })
+    expect(mocks.transfer).not.toHaveBeenCalled()
+  })
+
+  it('downloads the missing models with the shared Hugging Face sign-in', async () => {
+    expect(
+      await launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal', { downloadMissing: true })
+    ).toEqual({ opened: true })
+
+    expect(mocks.transfer).toHaveBeenCalledWith(
+      expect.objectContaining({ url: MODEL_URL, session: mocks.huggingFace })
+    )
+  })
+
+  it('says the model is gated when Hugging Face still refuses the download', async () => {
+    transfersModels('refusedAsGated')
+
+    expect(
+      await launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal', { downloadMissing: true })
+    ).toEqual({ opened: false, error: 'workflowLaunch.gatedDownloadFailed' })
+
+    expect(mocks.open).not.toHaveBeenCalled()
   })
 
   it('says the disk is full when the models do not fit, before transferring anything', async () => {
@@ -657,5 +763,304 @@ describe('launching workflows from the published catalog', () => {
 
     expect(mocks.transfer).not.toHaveBeenCalled()
     expect(mocks.open).not.toHaveBeenCalled()
+  })
+})
+
+describe('downloading one file a catalog workflow needs', () => {
+  const ONE_MODEL = { directory: MODEL.directory, filename: MODEL.filename }
+  const SECOND_MODEL = { directory: 'loras', filename: 'second.safetensors' }
+
+  function useTwoModelGraph(): void {
+    const second = {
+      id: 6,
+      type: 'LoraLoader',
+      widgets_values: [SECOND_MODEL.filename, 1, 1],
+      properties: {
+        models: [
+          {
+            name: SECOND_MODEL.filename,
+            url: 'https://huggingface.co/Comfy-Org/repo/resolve/main/second.safetensors',
+            directory: SECOND_MODEL.directory
+          }
+        ]
+      }
+    }
+    mocks.fetch.mockImplementation(async () =>
+      Response.json({ ...GRAPH, nodes: [...GRAPH.nodes, second] })
+    )
+  }
+
+  it('downloads only the asked model into the build, answers once it is in place, and refreshes the lists', async () => {
+    transfersModels('completesLater')
+    expect(await buildIsMissing()).toEqual([MODEL.filename])
+
+    expect(
+      await downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
+    ).toEqual({ downloaded: true })
+
+    expect(await buildIsMissing()).toEqual([])
+    expect(mocks.transfer.mock.calls.map(([job]) => (job as TransferRequest).filename)).toEqual([
+      MODEL.filename
+    ])
+    expect(mocks.refresh).toHaveBeenCalledExactlyOnceWith('inst-local')
+    expect(mocks.open, 'downloading a file opens nothing').not.toHaveBeenCalled()
+    expect(hasActiveTemplateDownloads()).toBe(false)
+  })
+
+  it('stops a model download on cancel and answers that it was cancelled, not failed', async () => {
+    transfersModels('hangs')
+    const download = downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
+    await vi.waitFor(() => expect(mocks.transfer).toHaveBeenCalled())
+
+    await vi.waitFor(() =>
+      expect(mocks.runGate).toHaveBeenLastCalledWith(
+        'inst-local',
+        expect.objectContaining({ downloading: [MODEL.filename] })
+      )
+    )
+    cancelCatalogWorkflowFile('catalog-id', 'inst-local', ONE_MODEL)
+
+    expect(await download).toEqual({ downloaded: false, cancelled: true })
+    expect(hasActiveTemplateDownloads()).toBe(false)
+    expect(mocks.refresh).not.toHaveBeenCalled()
+    expect(
+      mocks.runGate,
+      'a run waiting on the model hears it was cancelled, not that it failed'
+    ).toHaveBeenLastCalledWith(
+      'inst-local',
+      expect.objectContaining({ downloading: [], failed: [], cancelled: [MODEL.filename] })
+    )
+  })
+
+  it('answers every request for the same model when it is cancelled', async () => {
+    transfersModels('hangs')
+    const first = downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
+    await vi.waitFor(() => expect(mocks.transfer).toHaveBeenCalled())
+    const second = downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
+
+    cancelCatalogWorkflowFile('catalog-id', 'inst-local', ONE_MODEL)
+
+    expect(await Promise.all([first, second])).toEqual([
+      { downloaded: false, cancelled: true },
+      { downloaded: false, cancelled: true }
+    ])
+    expect(hasActiveTemplateDownloads()).toBe(false)
+  })
+
+  it('answers cancelled, not failed, when the model is cancelled in Downloads', async () => {
+    transfersModels('cancelledInDownloads')
+
+    expect(
+      await downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
+    ).toEqual({ downloaded: false, cancelled: true })
+  })
+
+  it('says the disk is full instead of starting a model that does not fit next to the ones still downloading', async () => {
+    useTwoModelGraph()
+    transfersModels('hangs')
+    mocks.diskSpace.mockResolvedValue({ free: MODEL_BYTES.length * 1.5, total: 1e15 })
+    const first = downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
+    await vi.waitFor(() => expect(mocks.transfer).toHaveBeenCalledOnce())
+
+    const second = await downloadCatalogWorkflowFile(
+      'catalog-id',
+      'inst-local',
+      'personal',
+      SECOND_MODEL
+    )
+    cancelCatalogWorkflowFile('catalog-id', 'inst-local', ONE_MODEL)
+
+    expect(second).toEqual({ downloaded: false, error: 'workflowLaunch.noDiskSpace' })
+    expect(mocks.transfer).toHaveBeenCalledOnce()
+    expect(await first).toEqual({ downloaded: false, cancelled: true })
+  })
+
+  it('lets a second workflow join a model that is already downloading without counting its space twice', async () => {
+    const listed = mocks.listed.getMockImplementation()
+    mocks.listed.mockImplementation((id) =>
+      id === 'other-id'
+        ? { ...listed?.('catalog-id'), card: { ...listed?.('catalog-id')?.card, id } }
+        : listed?.(id)
+    )
+    transfersModels('hangs')
+    mocks.diskSpace.mockResolvedValue({ free: MODEL_BYTES.length * 1.5, total: 1e15 })
+    const first = downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
+    await vi.waitFor(() => expect(mocks.transfer).toHaveBeenCalledOnce())
+
+    const second = downloadCatalogWorkflowFile('other-id', 'inst-local', 'personal', ONE_MODEL)
+    await vi.waitFor(() =>
+      expect(mocks.runGate).toHaveBeenLastCalledWith(
+        'inst-local',
+        expect.objectContaining({ downloading: [MODEL.filename] })
+      )
+    )
+    cancelCatalogWorkflowFile('other-id', 'inst-local', ONE_MODEL)
+    cancelCatalogWorkflowFile('catalog-id', 'inst-local', ONE_MODEL)
+
+    expect(await second).toEqual({ downloaded: false, cancelled: true })
+    expect(await first).toEqual({ downloaded: false, cancelled: true })
+  })
+
+  it('lets two workflows that ask for the same model at the same moment share one reservation', async () => {
+    const listed = mocks.listed.getMockImplementation()
+    mocks.listed.mockImplementation((id) =>
+      id === 'other-id'
+        ? { ...listed?.('catalog-id'), card: { ...listed?.('catalog-id')?.card, id } }
+        : listed?.(id)
+    )
+    transfersModels('hangs')
+    const probes: Array<() => void> = []
+    mocks.diskSpace.mockImplementation(
+      () =>
+        new Promise((resolve) =>
+          probes.push(() => resolve({ free: MODEL_BYTES.length * 1.5, total: 1e15 }))
+        )
+    )
+    const first = downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
+    const second = downloadCatalogWorkflowFile('other-id', 'inst-local', 'personal', ONE_MODEL)
+    await vi.waitFor(() => expect(probes).toHaveLength(2))
+
+    mocks.diskSpace.mockResolvedValue({ free: MODEL_BYTES.length * 1.5, total: 1e15 })
+    for (const probe of probes) probe()
+    await vi.waitFor(() =>
+      expect(mocks.runGate).toHaveBeenLastCalledWith(
+        'inst-local',
+        expect.objectContaining({ downloading: [MODEL.filename] })
+      )
+    )
+    cancelCatalogWorkflowFile('other-id', 'inst-local', ONE_MODEL)
+    cancelCatalogWorkflowFile('catalog-id', 'inst-local', ONE_MODEL)
+
+    expect(await second).toEqual({ downloaded: false, cancelled: true })
+    expect(await first).toEqual({ downloaded: false, cancelled: true })
+  })
+
+  it('starts the next model once the space the earlier one needed is free again', async () => {
+    useTwoModelGraph()
+    transfersModels('hangs')
+    mocks.diskSpace.mockResolvedValue({ free: MODEL_BYTES.length * 1.5, total: 1e15 })
+    const first = downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
+    await vi.waitFor(() => expect(mocks.transfer).toHaveBeenCalledOnce())
+    cancelCatalogWorkflowFile('catalog-id', 'inst-local', ONE_MODEL)
+    await first
+
+    const second = downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', SECOND_MODEL)
+    await vi.waitFor(() => expect(mocks.transfer).toHaveBeenCalledTimes(2))
+    cancelCatalogWorkflowFile('catalog-id', 'inst-local', SECOND_MODEL)
+
+    expect(await second).toEqual({ downloaded: false, cancelled: true })
+  })
+
+  it('reports how far the model has come, with the build and file it belongs to', async () => {
+    transfersModels('hangs')
+    const progress = vi.fn()
+    void downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL, progress)
+
+    await vi.waitFor(() => expect(progress).toHaveBeenCalled())
+
+    expect(progress).toHaveBeenCalledExactlyOnceWith({
+      id: 'catalog-id',
+      build: 'inst-local',
+      ...ONE_MODEL,
+      percent: 25
+    })
+    cancelCatalogWorkflowFile('catalog-id', 'inst-local', ONE_MODEL)
+  })
+
+  it('starts nothing when the cancel comes before the download has started', async () => {
+    transfersModels('hangs')
+    const download = downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
+
+    cancelCatalogWorkflowFile('catalog-id', 'inst-local', ONE_MODEL)
+
+    expect(await download).toEqual({ downloaded: false, cancelled: true })
+    expect(mocks.transfer).not.toHaveBeenCalled()
+    expect(hasActiveTemplateDownloads()).toBe(false)
+  })
+
+  it('downloads nothing when the build already has the model', async () => {
+    await putModelInBuild()
+
+    expect(
+      await downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
+    ).toEqual({ downloaded: true })
+
+    expect(mocks.transfer).not.toHaveBeenCalled()
+  })
+
+  it('starts nothing for a gated model and says how to get access', async () => {
+    answersModelSizes([MODEL_URL])
+
+    expect(
+      await downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
+    ).toEqual({ downloaded: false, error: 'workflowLaunch.gatedFile' })
+
+    expect(mocks.transfer).not.toHaveBeenCalled()
+  })
+
+  it('downloads the asked model with the shared Hugging Face sign-in', async () => {
+    expect(
+      await downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
+    ).toEqual({ downloaded: true })
+
+    expect(mocks.transfer).toHaveBeenCalledWith(
+      expect.objectContaining({ url: MODEL_URL, session: mocks.huggingFace })
+    )
+  })
+
+  it('says the model is gated when Hugging Face refuses the file download', async () => {
+    transfersModels('refusedAsGated')
+
+    expect(
+      await downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
+    ).toEqual({ downloaded: false, error: 'workflowLaunch.gatedDownloadFailed' })
+  })
+
+  it('says the download failed when the model does not arrive', async () => {
+    transfersModels('failsAfterBytes')
+
+    expect(
+      await downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
+    ).toEqual({ downloaded: false, error: 'workflowLaunch.fileDownloadFailed' })
+
+    expect(await buildIsMissing()).toEqual([MODEL.filename])
+    expect(mocks.refresh).not.toHaveBeenCalled()
+  })
+
+  it('downloads nothing the workflow does not use, or for a bad build, workflow or file', async () => {
+    mocks.fetch.mockImplementation(async () => Response.json(WITH_INPUTS))
+    for (const [id, build, file] of [
+      ['catalog-id', 'inst-local', { directory: 'input', filename: SOFA }],
+      [
+        'catalog-id',
+        'inst-local',
+        { directory: 'diffusion_models', filename: 'z_image_bf16.safetensors' }
+      ],
+      ['catalog-id', '../build', ONE_MODEL],
+      ['other-id', 'inst-local', ONE_MODEL],
+      ['catalog-id', 'inst-local', { filename: MODEL.filename }],
+      ['catalog-id', 'inst-local', { directory: MODEL.directory, filename: '' }]
+    ] as const) {
+      expect(
+        await downloadCatalogWorkflowFile(id, build, 'personal', file),
+        JSON.stringify([id, build, file])
+      ).toEqual({ downloaded: false, error: 'workflowLaunch.unavailable' })
+    }
+    expect(mocks.transfer).not.toHaveBeenCalled()
+    expect(mocks.download).not.toHaveBeenCalled()
+  })
+
+  it('downloads nothing into a build from another workspace', async () => {
+    mocks.installation.mockResolvedValueOnce({
+      id: 'inst-local',
+      installPath: buildDir,
+      workspaceId: 'team-b'
+    })
+
+    expect(
+      await downloadCatalogWorkflowFile('catalog-id', 'inst-local', 'personal', ONE_MODEL)
+    ).toEqual({ downloaded: false, error: 'apps.local.openUnknownBuild' })
+
+    expect(mocks.transfer).not.toHaveBeenCalled()
   })
 })

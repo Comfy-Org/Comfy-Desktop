@@ -11,6 +11,7 @@ const BLOCKED_BRANCH = 'ExecutionBlocked'
 
 const MAX_RUNS = 200
 const MAX_EARLY_RUNS = 50
+const MAX_CONTINUED_RUNS = 50
 const CLASS_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
 const DOTTED_NAME = /^[A-Za-z_][A-Za-z0-9_.]{0,255}$/
 const RUN_ENDS: Readonly<Record<string, RunOutcome>> = {
@@ -42,7 +43,10 @@ interface Run {
   queueNumber?: number
   startedAt?: number
   heardEnd?: RunEnd
+  pageEnd?: RunOutcome
 }
+
+type RunLabels = Pick<Run, 'appId' | 'pageTest'>
 
 interface EarlyRun {
   startedAt?: number
@@ -51,6 +55,7 @@ interface EarlyRun {
 
 const runs = new Map<string, Run>()
 const earlyRuns = new Map<string, EarlyRun>()
+const continuedRuns = new Map<string, RunLabels>()
 const runWatchers = new Set<() => void>()
 let runLost: (promptId: string, reason: LostRunReason) => void = () => {}
 
@@ -122,24 +127,50 @@ function timesOf(run: Run, end: RunEnd): TelemetryContext {
   }
 }
 
-function sendRunFinished(run: Run, end: RunEnd): void {
-  if (run.continues && end.outcome === 'success') return
+function captureRunFinished(properties: TelemetryContext): boolean {
   try {
-    mainTelemetry.capture(RUN_FINISHED_EVENT, {
-      ...appIdOf(run.appId, run.pageTest),
-      where: 'local',
-      outcome: end.outcome,
-      ...timesOf(run, end),
-      ...(end.errorClass ? { error_class: end.errorClass } : {})
-    })
-  } catch {}
+    return mainTelemetry.capture(RUN_FINISHED_EVENT, properties)
+  } catch {
+    return false
+  }
+}
+
+function sendPageEnd(run: RunLabels, outcome: RunOutcome): boolean {
+  return captureRunFinished({ ...appIdOf(run.appId, run.pageTest), where: 'local', outcome })
+}
+
+function sendRunFinished(promptId: string, run: Run, end: RunEnd): void {
+  if (run.continues && end.outcome === 'success') {
+    if (run.pageEnd) sendPageEnd(run, run.pageEnd)
+    else keepNewest(continuedRuns, promptId, run, MAX_CONTINUED_RUNS)
+    return
+  }
+  captureRunFinished({
+    ...appIdOf(run.appId, run.pageTest),
+    where: 'local',
+    outcome: end.outcome,
+    ...timesOf(run, end),
+    ...(end.errorClass ? { error_class: end.errorClass } : {})
+  })
+}
+
+export function pageEndedRun(promptId: string, appId: string, outcome: RunOutcome): boolean {
+  const run = runs.get(promptId)
+  if (run?.continues && run.appId === appId && !run.pageEnd) {
+    run.pageEnd = outcome
+    return true
+  }
+  const continued = continuedRuns.get(promptId)
+  if (continued?.appId !== appId) return false
+  continuedRuns.delete(promptId)
+  return sendPageEnd(continued, outcome)
 }
 
 export function finishRun(promptId: string, end: RunEnd): void {
   const run = runs.get(promptId)
   if (!run) return
   runs.delete(promptId)
-  sendRunFinished(run, end)
+  sendRunFinished(promptId, run, end)
   if (end.lost) runLost(promptId, end.lost)
   runsChanged()
 }
@@ -332,4 +363,5 @@ export function _resetForTest(): void {
   runLost = () => {}
   runs.clear()
   earlyRuns.clear()
+  continuedRuns.clear()
 }
