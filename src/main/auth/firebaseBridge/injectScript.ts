@@ -80,7 +80,9 @@ function signInLiveSource(): string {
       storageArea: localStorage,
       url: location.href
     }));
-  } catch (_) {}
+  } catch (_) {
+    return 'session_unsaved';
+  }
   return true;`
 }
 

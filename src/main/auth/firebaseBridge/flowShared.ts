@@ -90,3 +90,10 @@ export interface HandleFirebasePopupOpts {
 }
 
 export const POST_SIGNIN_HOLD_MS = 3000
+
+export class SessionUnsavedError extends Error {
+  constructor() {
+    super('the page could not save the signed-in session')
+    this.name = 'SessionUnsavedError'
+  }
+}

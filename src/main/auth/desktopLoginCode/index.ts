@@ -28,6 +28,7 @@ import {
   type HandleFirebasePopupOpts,
   isOnOrigin,
   originOf,
+  SessionUnsavedError,
   signsInWithoutReload
 } from '../firebaseBridge/flowShared'
 import {
@@ -184,6 +185,7 @@ export async function signInViaDesktopLoginCode(
       firebaseConfig.apiKey,
       { signInWithoutReload: signsInWithoutReload(sessionTargetOrigin) }
     )
+    if (injected === 'session_unsaved') throw new SessionUnsavedError()
     if (injected !== 'injected') return 'handled'
     if (controller.signal.aborted) return 'handled'
     bindSignedInUser(user, comfyContents, { via: 'desktop_login_code' })

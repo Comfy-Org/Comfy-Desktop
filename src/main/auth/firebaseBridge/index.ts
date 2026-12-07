@@ -17,6 +17,7 @@ import {
   isOnOrigin,
   originOf,
   POST_SIGNIN_HOLD_MS,
+  SessionUnsavedError,
   signsInWithoutReload
 } from './flowShared'
 import {
@@ -97,6 +98,7 @@ export async function handleFirebasePopup(
       }),
       signal
     )
+    if (injected === 'session_unsaved') throw new SessionUnsavedError()
     if (injected !== 'injected') return
     if (signal.aborted || !isActiveBridgeFlow(flow)) return
     bindSignedInUser(user, comfyContents)
