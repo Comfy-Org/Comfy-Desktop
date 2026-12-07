@@ -115,10 +115,13 @@ interface PageRun {
   storageEvents: Array<{ key: string | null; newValue: string | null; storageArea: unknown }>
 }
 
-function fakeStorage(entries: Map<string, string>) {
+function fakeStorage(entries: Map<string, string>, { full = false } = {}) {
   return {
     getItem: (key: string) => entries.get(key) ?? null,
-    setItem: (key: string, value: string) => void entries.set(key, String(value)),
+    setItem: (key: string, value: string) => {
+      if (full) throw new Error('QuotaExceededError')
+      entries.set(key, String(value))
+    },
     removeItem: (key: string) => void entries.delete(key)
   }
 }
@@ -166,12 +169,13 @@ function fakeIndexedDb(records: Map<string, Record<string, unknown>>) {
 
 interface PageHooks {
   duringSessionCreate?: (pageGlobal: Record<string, unknown>) => void
+  localStorageFull?: boolean
 }
 
 async function runInPage(
   script: string,
   origin = ORIGIN,
-  { duringSessionCreate }: PageHooks = {}
+  { duringSessionCreate, localStorageFull = false }: PageHooks = {}
 ): Promise<PageRun> {
   const run: PageRun = {
     result: undefined,
@@ -181,7 +185,7 @@ async function runInPage(
     storageEvents: []
   }
   const pageGlobal: Record<string, unknown> = { [INJECTION_OWNER_KEY]: OWNER }
-  const localStorage = fakeStorage(run.localStorage)
+  const localStorage = fakeStorage(run.localStorage, { full: localStorageFull })
   const window = {
     dispatchEvent: (event: PageRun['storageEvents'][number]) => {
       run.storageEvents.push(event)
@@ -294,6 +298,20 @@ describe('signing a page in', () => {
     expect(run.reloads).toBe(0)
   })
 
+  it('reports a live sign-in that could not be saved in the page instead of counting it', async () => {
+    const run = await runInPage(
+      buildIndexedDbInjectScript(SAMPLE_USER, 'AIzaTEST', LOCAL_ORIGIN, OWNER, {
+        signInWithoutReload: true
+      }),
+      LOCAL_ORIGIN,
+      { localStorageFull: true }
+    )
+
+    expect(run.result).toBe('session_unsaved')
+    expect(run.storageEvents).toHaveLength(0)
+    expect(run.reloads).toBe(0)
+  })
+
   it('does not touch a live page that a newer flow owns', async () => {
     const script = buildIndexedDbInjectScript(SAMPLE_USER, 'AIzaTEST', LOCAL_ORIGIN, 'stale', {
       signInWithoutReload: true
@@ -356,6 +374,22 @@ describe('injectFirebaseSession', () => {
     await expect(
       injectFirebaseSession(injection, ORIGIN, SAMPLE_USER, 'AIzaTEST', { onlyIfSignedOut: true })
     ).resolves.toBe('marker_unsaved')
+
+    releaseFirebaseSessionInjection(injection)
+  })
+
+  it('reports a session the page could not save', async () => {
+    const { frame, electron } = fakeContents()
+    frame.executeJavaScript.mockImplementation((script: string) =>
+      Promise.resolve(script.includes('firebaseLocalStorageDb') ? 'session_unsaved' : undefined)
+    )
+    const injection = beginFirebaseSessionInjection(electron)
+
+    await expect(
+      injectFirebaseSession(injection, ORIGIN, SAMPLE_USER, 'AIzaTEST', {
+        signInWithoutReload: true
+      })
+    ).resolves.toBe('session_unsaved')
 
     releaseFirebaseSessionInjection(injection)
   })

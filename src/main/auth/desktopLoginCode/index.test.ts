@@ -355,6 +355,32 @@ describe('signInViaDesktopLoginCode', () => {
     expect(h.bindSignedInUser).toHaveBeenCalled()
   })
 
+  it('reports a failed sign-in when the local page could not save the session', async () => {
+    h.createDesktopLoginCode.mockResolvedValue(GRANT)
+    h.exchangeDesktopLoginCode.mockResolvedValue({
+      status: 'complete',
+      custom_token: 'custom-token-value'
+    })
+    mockSignInChain({ uid: 'uid-1' })
+    const mod = await loadOrchestrator()
+    const contents = fakeContents('http://127.0.0.1:8188/')
+    contents.mainFrame.executeJavaScript.mockImplementation((script: string) =>
+      Promise.resolve(script.includes('firebaseLocalStorageDb') ? 'session_unsaved' : undefined)
+    )
+    const onError = vi.fn()
+
+    const promise = mod.signInViaDesktopLoginCode(AUTH_URL, contents, { onError })
+    await vi.runAllTimersAsync()
+
+    expect(await promise).toBe('handled')
+    expect(h.bindSignedInUser).not.toHaveBeenCalled()
+    expect(h.emit).toHaveBeenCalledWith(
+      'comfy.desktop.auth.sign_in_failed',
+      expect.objectContaining({ flow: 'desktop_login_code' })
+    )
+    expect(onError).toHaveBeenCalledOnce()
+  })
+
   it('omits installation_id when telemetry consent is off or undecided', async () => {
     for (const consent of [false, undefined]) {
       h.telemetryConsent.mockReturnValue(consent)
