@@ -5292,7 +5292,7 @@ describe('PanelApp', () => {
     expect(mockModal.confirm).toHaveBeenCalledTimes(1)
     expect(mockModal.confirm.mock.calls[0]?.[0]).toMatchObject({
       title: 'Desktop update ready',
-      confirmLabel: 'Restart & update'
+      confirmLabel: 'Update & restart'
     })
     expect(mockState.installUpdate).toHaveBeenCalledTimes(1)
   })
