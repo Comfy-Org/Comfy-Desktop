@@ -3,11 +3,13 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
 import InstallWizardModal from './InstallWizardModal.vue'
+import SetupModal from '../components/SetupModal.vue'
 import BaseSelect, { type BaseSelectOption } from '../components/ui/BaseSelect.vue'
 import PathDiskInfo from '../components/PathDiskInfo.vue'
 import { useModal } from '../composables/useModal'
 import { useAuthStore } from '../stores/authStore'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
+import { useManagedBuildsStore } from '../stores/managedBuildsStore'
 import type { SavedSetup } from '../lib/setupPlan'
 
 function mountModal(
@@ -1176,6 +1178,139 @@ describe('InstallWizardModal workspace Builds', () => {
     await showChangeSetup(wrapper)
     return wrapper
   }
+
+  async function openWithManagedBuilds(requestedBuildId?: string) {
+    ;(window.api.getSources as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: 'standalone', label: 'Standalone', fields: [] }
+    ])
+    signInToWorkspace([
+      { id: 'first', name: 'First Build', state: 'installable' },
+      { id: 'second', name: 'Second Build', state: 'installable' }
+    ])
+    const wrapper = mountModal()
+    await flushPromises()
+    const managedBuilds = useManagedBuildsStore()
+    managedBuilds.enabled = true
+    if (requestedBuildId) managedBuilds.requestInstall(requestedBuildId)
+    await (
+      wrapper.vm as unknown as { open: (opts: { workspaceId: string }) => Promise<void> }
+    ).open({ workspaceId: 'w1' })
+    await flushPromises()
+    await showChangeSetup(wrapper)
+    return wrapper
+  }
+
+  it('starts a plain ComfyUI install in a team workspace while managed builds are on', async () => {
+    const wrapper = await openWithManagedBuilds()
+
+    expect(sourceChecked(wrapper, 'workspace-install-source-managed')).toBe('false')
+    expect(sourceChecked(wrapper, 'install-source-standalone')).toBe('true')
+  })
+
+  it('picks the build whose Install was clicked, and Change setup offers only where and on what', async () => {
+    const wrapper = await openWithManagedBuilds('second')
+
+    const form = wrapper.get('[data-testid="config-change-form"]')
+    expect(form.find('[data-testid="install-source-tabs"]').exists()).toBe(false)
+    expect(form.find('[data-testid="workspace-build-field"]').exists()).toBe(false)
+    expect(form.find('[data-testid="config-start-from"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="config-discard-changes"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="config-summary"]').text()).toContain('Second Build')
+  })
+
+  it('closes Change setup on Esc, then the Install dialog on a second Esc', async () => {
+    const wrapper = await openWithManagedBuilds('second')
+    const setupModal = wrapper.findComponent(SetupModal)
+    expect(setupModal.props('dismissOnEscape')).toBe(true)
+    const pressEscape = async () => {
+      setupModal.vm.$emit('close')
+      await flushPromises()
+    }
+
+    await pressEscape()
+    expect(wrapper.find('[data-testid="config-change-form"]').exists()).toBe(false)
+    expect(wrapper.emitted('close')).toBeUndefined()
+
+    await pressEscape()
+    expect(wrapper.emitted('close')).toHaveLength(1)
+  })
+
+  it('shows the build whose Install was clicked at once, while the builds refresh behind it', async () => {
+    ;(window.api.getSources as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: 'standalone', label: 'Standalone', fields: [] }
+    ])
+    signInToWorkspace([
+      { id: 'first', name: 'First Build', state: 'installable' },
+      { id: 'second', name: 'Second Build', state: 'installable' }
+    ])
+    const wrapper = mountModal()
+    await flushPromises()
+    await useAuthStore().fetchBuilds()
+    ;(window.api.comfybuilder.listBuilds as ReturnType<typeof vi.fn>).mockReturnValue(
+      new Promise(() => {})
+    )
+    const managedBuilds = useManagedBuildsStore()
+    managedBuilds.enabled = true
+    managedBuilds.requestInstall('second')
+    void (wrapper.vm as unknown as { open: (opts: { workspaceId: string }) => Promise<void> }).open(
+      { workspaceId: 'w1' }
+    )
+    await flushPromises()
+
+    const summary = wrapper.get('[data-testid="config-summary"]').text()
+    expect(summary).toContain('Second Build')
+    expect(summary).not.toContain('Select a build')
+    expect(
+      wrapper.get('[data-testid="config-change-setup"]').attributes('disabled')
+    ).toBeUndefined()
+  })
+
+  it('keeps the build description out of the Release summary', async () => {
+    ;(window.api.getSources as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: 'standalone', label: 'Standalone', fields: [] }
+    ])
+    signInToWorkspace([
+      {
+        id: 'second',
+        name: 'Second Build',
+        state: 'installable',
+        description: 'Ping someone at their inbox',
+        version: 2
+      }
+    ])
+    const wrapper = mountModal()
+    await flushPromises()
+    const managedBuilds = useManagedBuildsStore()
+    managedBuilds.enabled = true
+    managedBuilds.requestInstall('second')
+    await (
+      wrapper.vm as unknown as { open: (opts: { workspaceId: string }) => Promise<void> }
+    ).open({ workspaceId: 'w1' })
+    await flushPromises()
+
+    const summary = wrapper.get('[data-testid="config-summary"]').text()
+    expect(summary).toContain('Second Build')
+    expect(summary).not.toContain('Ping someone')
+  })
+
+  it('names the build in the title, with no lead, when its Install was clicked', async () => {
+    const wrapper = await openWithManagedBuilds('second')
+    await wrapper.get('[data-testid="config-discard-changes"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('.setup-modal-title').text()).toBe('Install Second Build')
+    expect(wrapper.find('.setup-modal-lead').exists()).toBe(false)
+  })
+
+  it('keeps the New build title for a plain install while managed builds are on', async () => {
+    const wrapper = await openWithManagedBuilds()
+    await wrapper.get('[data-testid="config-discard-changes"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('.setup-modal-title').text()).toBe('New build')
+  })
 
   it('shows compatible Builds even when their releases are already installed', async () => {
     ;(window.api.getSources as ReturnType<typeof vi.fn>).mockResolvedValue([

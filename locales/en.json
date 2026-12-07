@@ -992,6 +992,7 @@
     "buildSize": "Size",
     "buildTarget": "Hardware",
     "newBuildTitle": "New build",
+    "installBuildTitle": "Install {name}",
     "changeSetupTitle": "Change setup",
     "changeSetupLead": "Everything here is already set to what fits this computer.",
     "change": "Change",
