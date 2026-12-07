@@ -6,7 +6,8 @@ describe('isBenignBrowserErrorMessage', () => {
   it.each([
     'ResizeObserver loop completed with undelivered notifications.',
     'ResizeObserver loop limit exceeded',
-    'Uncaught ResizeObserver loop completed with undelivered notifications.'
+    'Uncaught ResizeObserver loop completed with undelivered notifications.',
+    'Uncaught "ResizeObserver loop completed with undelivered notifications."'
   ])('treats %s as benign', (message) => {
     expect(isBenignBrowserErrorMessage(message)).toBe(true)
   })

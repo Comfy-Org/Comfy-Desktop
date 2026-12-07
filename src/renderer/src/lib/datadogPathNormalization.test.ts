@@ -129,6 +129,15 @@ describe('rumBeforeSend', () => {
     expect(send(event)).toBe(false)
   })
 
+  it.each([
+    'Uncaught "ResizeObserver loop completed with undelivered notifications."',
+    'ResizeObserver loop limit exceeded'
+  ])('drops the benign browser warning %s that the SDK catches itself', (message) => {
+    const event = { type: 'error', error: { message, source: 'source', causes: [] } }
+
+    expect(send(event)).toBe(false)
+  })
+
   it('scrubs and keeps an error event without causes', () => {
     const event = {
       type: 'error',

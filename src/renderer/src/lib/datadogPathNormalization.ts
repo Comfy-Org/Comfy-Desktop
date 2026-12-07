@@ -1,5 +1,6 @@
 import type { RumBeforeSend, RumErrorEvent } from '@datadog/browser-rum'
 import { scrubPII } from '../../../shared/piiScrub'
+import { isBenignBrowserErrorMessage } from '../../../shared/benignBrowserErrors'
 
 export const DATADOG_BUNDLE_BASE_URL = 'app://app'
 
@@ -47,6 +48,7 @@ export function normalizeRumErrorEvent(event: RumErrorEvent): void {
 export const rumBeforeSend: RumBeforeSend = (event) => {
   if (event.type !== 'error') return true
   if (event.error.causes?.length) return false
+  if (isBenignBrowserErrorMessage(event.error.message)) return false
   normalizeRumErrorEvent(event)
   return true
 }
