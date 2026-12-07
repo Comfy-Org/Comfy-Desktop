@@ -67,6 +67,7 @@ import type { LaunchCommand } from '../../../types/sources'
 import { randomUUID } from 'node:crypto'
 import { displayLaunchUrl } from '../../cloudUrl'
 import { cloudWorkspaceUrl } from '../../cloudWorkspace'
+import { presetCloudDeploymentPick } from '../../../cloud/deploymentPick'
 import type { ModelPathsOptions } from '../../models'
 import type { ActionContext, ActionResult } from './types'
 import { lastNLines, stripAnsi } from '../../stderrTail'
@@ -1594,6 +1595,15 @@ async function runLaunch(
     if (abort.signal.aborted) return { ok: false, cancelled: true }
 
     if (_operationAborts.get(sessionId) === abort) _operationAborts.delete(sessionId)
+    const cloudDeploymentId = actionData?.cloudDeploymentId
+    if (
+      launchCmd.url &&
+      pickerWorkspaceId &&
+      typeof cloudDeploymentId === 'string' &&
+      cloudDeploymentId
+    ) {
+      await presetCloudDeploymentPick(inst, launchCmd.url, pickerWorkspaceId, cloudDeploymentId)
+    }
     const mode = _resolveLaunchMode(inst, actionData)
     _addSession(
       sessionId,

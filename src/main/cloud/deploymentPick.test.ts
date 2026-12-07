@@ -1,0 +1,74 @@
+// @vitest-environment node
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const mocks = vi.hoisted(() => ({
+  setCookie: vi.fn(async (_cookie: Record<string, unknown>) => undefined),
+  fromPartition: vi.fn()
+}))
+
+vi.mock('electron', () => ({
+  session: {
+    fromPartition: (partition: string) => {
+      mocks.fromPartition(partition)
+      return { cookies: { set: mocks.setCookie } }
+    }
+  }
+}))
+
+import { presetCloudDeploymentPick } from './deploymentPick'
+import type { InstallationRecord } from '../installations'
+
+const CLOUD = {
+  id: 'cloud-1',
+  name: 'Comfy Cloud',
+  sourceId: 'cloud'
+} as unknown as InstallationRecord
+
+beforeEach(() => {
+  vi.clearAllMocks()
+})
+
+describe('picking a deployment for the Comfy Cloud page', () => {
+  it('sets the workspace pick cookie in the Cloud window session', async () => {
+    expect(
+      await presetCloudDeploymentPick(CLOUD, 'https://cloud.comfy.org/?workspace=w-1', 'w-1', 'd-2')
+    ).toBe(true)
+
+    expect(mocks.fromPartition).toHaveBeenCalledWith('persist:shared')
+    expect(mocks.setCookie).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        url: 'https://cloud.comfy.org',
+        name: 'comfy_deployment_w-1',
+        value: 'w-1|d-2',
+        path: '/',
+        secure: true,
+        httpOnly: true,
+        sameSite: 'strict'
+      })
+    )
+  })
+
+  it('leaves the pick alone for ids that are not plain', async () => {
+    expect(await presetCloudDeploymentPick(CLOUD, 'https://cloud.comfy.org/', 'w-1', 'd;2')).toBe(
+      false
+    )
+    expect(await presetCloudDeploymentPick(CLOUD, 'https://cloud.comfy.org/', 'w|1', 'd-2')).toBe(
+      false
+    )
+    expect(mocks.setCookie).not.toHaveBeenCalled()
+  })
+
+  it('leaves the pick alone for a page that is not https', async () => {
+    expect(await presetCloudDeploymentPick(CLOUD, 'http://127.0.0.1:8188/', 'w-1', 'd-2')).toBe(
+      false
+    )
+    expect(mocks.setCookie).not.toHaveBeenCalled()
+  })
+
+  it('says no when the session refuses the cookie', async () => {
+    mocks.setCookie.mockRejectedValueOnce(new Error('refused'))
+    expect(await presetCloudDeploymentPick(CLOUD, 'https://cloud.comfy.org/', 'w-1', 'd-2')).toBe(
+      false
+    )
+  })
+})

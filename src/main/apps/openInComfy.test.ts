@@ -27,7 +27,9 @@ const mocks = vi.hoisted(() => ({
   setActivePanel: vi.fn(),
   syncCloudWindowWorkspace: vi.fn(),
   maximizeIfPendingReveal: vi.fn(),
-  navigatorOpen: vi.fn(async (_url: string) => 'loaded')
+  navigatorOpen: vi.fn(async (_url: string) => 'loaded'),
+  presetPick: vi.fn(async () => true),
+  steps: [] as string[]
 }))
 
 vi.mock('../host/buildNavigator', () => ({
@@ -36,6 +38,9 @@ vi.mock('../host/buildNavigator', () => ({
 
 vi.mock('../lib/cloudWorkspace', () => ({
   syncCloudWindowWorkspace: mocks.syncCloudWindowWorkspace
+}))
+vi.mock('../cloud/deploymentPick', () => ({
+  presetCloudDeploymentPick: mocks.presetPick
 }))
 vi.mock('../host/panelView', () => ({ setActivePanel: mocks.setActivePanel }))
 vi.mock('../host/registry', () => ({
@@ -215,6 +220,7 @@ function openWindowsOnLaunch(): void {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.steps = []
   _resetForTest()
   forgetRuns()
   mocks.records = [
@@ -955,8 +961,28 @@ describe('opening a Cloud deployment in the Comfy Cloud window', () => {
       cloudDeploymentId: 'd1'
     })
     expect(mocks.navigatorOpen).not.toHaveBeenCalled()
+    expect(mocks.presetPick).not.toHaveBeenCalled()
     expect((mocks.windows.get(CLOUD.id) as FakeWindow).comfyUrl).toBe(CLOUD_URL)
     expect((mocks.windows.get(CLOUD.id) as FakeWindow).shown).toBe(true)
+  })
+
+  it('picks the deployment for the Cloud page before an open window loads it', async () => {
+    mocks.records.push(CLOUD)
+    runCloud(CLOUD.id)
+    windowFor(CLOUD.id, CLOUD_URL)
+    mocks.presetPick.mockImplementationOnce(async () => {
+      mocks.steps.push('pick')
+      return true
+    })
+    mocks.navigatorOpen.mockImplementationOnce(async () => {
+      mocks.steps.push('load')
+      return 'loaded'
+    })
+
+    expect(await openCloudDeployment('ws-2', 'd1')).toBe(true)
+
+    expect(mocks.presetPick).toHaveBeenCalledExactlyOnceWith(CLOUD, CLOUD_URL, 'ws-2', 'd1')
+    expect(mocks.steps).toEqual(['pick', 'load'])
   })
 
   it('moves an open Comfy Cloud window to the deployment in one load', async () => {
@@ -979,6 +1005,7 @@ describe('opening a Cloud deployment in the Comfy Cloud window', () => {
 
     expect(await openCloudDeployment('ws-1', 'd2')).toBe(true)
 
+    expect(mocks.presetPick).toHaveBeenCalledExactlyOnceWith(CLOUD, CLOUD_URL, 'ws-1', 'd2')
     expect(mocks.onLaunch).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ url: `${CLOUD_URL}?workspace=ws-1&deployment=d2` })
     )

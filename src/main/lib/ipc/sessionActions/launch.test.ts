@@ -116,6 +116,10 @@ vi.mock('../../deviceId', async (importOriginal) => ({
 }))
 
 const sessionPaths = vi.hoisted(() => ({ made: 0 }))
+const deploymentPick = vi.hoisted(() => ({ preset: vi.fn(async () => true) }))
+vi.mock('../../../cloud/deploymentPick', () => ({
+  presetCloudDeploymentPick: deploymentPick.preset
+}))
 
 vi.mock('../shared', async (importOriginal) => {
   const actual = await importOriginal<typeof SharedModule>()
@@ -2078,6 +2082,33 @@ describe('core beta report placement', () => {
 
       expect(result.ok).toBe(true)
       expect(localWhileConnecting).toBe(false)
+    })
+
+    it('picks the deployment for the Cloud page before it opens there', async () => {
+      const installationId = 'harness-cloud-deployment'
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      launchHarness.waitForUrl = async () => {}
+      const inst = {
+        ...ctx.inst,
+        id: installationId,
+        sourceId: 'cloud',
+        remoteUrl: 'https://cloud.comfy.org/'
+      }
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst,
+        actionData: { pickerWorkspaceId: 'team-a', cloudDeploymentId: 'd1' }
+      })
+
+      expect(result.ok).toBe(true)
+      expect(deploymentPick.preset).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ id: installationId }),
+        result.url,
+        'team-a',
+        'd1'
+      )
     })
 
     it('opens Cloud in the latest picker workspace requested while it connects', async () => {

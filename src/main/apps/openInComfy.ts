@@ -8,6 +8,7 @@ import { isInstallationInWorkspace } from '@comfyorg/desktop-host-contract/src/s
 import { syncCloudWindowWorkspace } from '../lib/cloudWorkspace'
 import { navigatorFor } from '../host/buildNavigator'
 import { isTrustedCloudUrl } from '../lib/trustedCloudUrl'
+import { presetCloudDeploymentPick } from '../cloud/deploymentPick'
 import { setActivePanel } from '../host/panelView'
 import { getEntryByInstallationId, maximizeIfPendingReveal } from '../host/registry'
 import type { ComfyWindowEntry } from '../host/registry'
@@ -462,6 +463,8 @@ export async function openCloudDeployment(
     const launchUrl = session?.url
     if (!launchUrl || !isTrustedCloudUrl(launchUrl)) return false
     const deploymentUrl = deploymentPageUrl(launchUrl, workspaceId, deploymentId)
+    if (!launchedAtDeployment)
+      await presetCloudDeploymentPick(inst, launchUrl, workspaceId, deploymentId)
     const windowWasOpen = liveEntry(inst.id) !== null
     const entry = await windowFor(inst.id, deploymentUrl)
     if (!entry) return false
