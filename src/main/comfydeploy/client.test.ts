@@ -73,15 +73,34 @@ describe('ComfyDeployClient', () => {
     ])
   })
 
-  it('stops paging when the cursor repeats and drops duplicate deployments', async () => {
+  it('refuses a list whose paging stops early, rather than returning part of it', async () => {
     const page = { deployments: [deployment('d1')], hasMore: true, nextCursor: 'same' }
-    const f = vi.fn(async () => jsonResponse(200, page))
-    vi.stubGlobal('fetch', f)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse(200, page))
+    )
 
-    const live = await client().listLiveDeployments('build-1')
+    await expect(client().listLiveDeployments('build-1')).rejects.toMatchObject({ kind: 'server' })
+  })
 
-    expect(live.map((d) => d.id)).toEqual(['d1'])
-    expect(f).toHaveBeenCalledTimes(2)
+  it('refuses a list that says it has more but gives no cursor', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse(200, { deployments: [deployment('d1')], hasMore: true }))
+    )
+
+    await expect(client().listLiveDeployments('build-1')).rejects.toMatchObject({ kind: 'server' })
+  })
+
+  it('ignores an oversized error body', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse(500, { message: 'x'.repeat(20_000) }))
+    )
+
+    await expect(client().stopDeployment('d1')).rejects.toMatchObject({
+      message: expect.stringContaining('HTTP 500')
+    })
   })
 
   it('surfaces the server reason instead of the API path when an action fails', async () => {
@@ -104,7 +123,8 @@ describe('ComfyDeployClient', () => {
     const onUnauthorized = vi.fn()
 
     await expect(client(onUnauthorized).stopDeployment('d1')).rejects.toMatchObject({
-      kind: 'unauthorized'
+      kind: 'unauthorized',
+      message: expect.not.stringContaining('/v1/')
     })
     expect(onUnauthorized).toHaveBeenCalledWith('tok')
   })

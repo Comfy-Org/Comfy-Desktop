@@ -9,6 +9,7 @@ import { CLOUD_WEB_BASE_URL, PLATFORM_WEB_BASE_URL } from '../../devplatform/con
 import { getBuilderClient, getCloudSession, getDeployClient } from '../../devplatform/session'
 import { canStartDeployments } from '@comfyorg/desktop-host-contract/src/shared/workspaceRoles'
 import { listCloudBuilds } from '../../devplatform/cloudBuilds'
+import { ComfyBuilderApiError } from '../../comfybuilder/client'
 import { productLink } from '@comfyorg/desktop-host-contract/src/shared/productLink'
 import type {
   CloudBuildAction,
@@ -80,6 +81,15 @@ function parsePlatformTarget(value: unknown): PlatformPageTarget | null {
   return null
 }
 
+const NETWORK_FAILURE_MESSAGE = 'Couldn’t reach Comfy Cloud. Check your connection and try again.'
+const UNKNOWN_FAILURE_MESSAGE = 'Comfy Cloud couldn’t complete this. Try again.'
+
+function actionFailureMessage(err: unknown): string {
+  if (!(err instanceof ComfyBuilderApiError)) return UNKNOWN_FAILURE_MESSAGE
+  if (err.kind === 'network') return NETWORK_FAILURE_MESSAGE
+  return err.message || UNKNOWN_FAILURE_MESSAGE
+}
+
 async function runAction(deploymentId: string, action: CloudBuildAction): Promise<void> {
   const deploy = getDeployClient()
   if (action === 'start') await deploy.startDeployment(deploymentId)
@@ -93,9 +103,15 @@ export function registerManagedBuildsHandlers(): void {
     async (event): Promise<DevPlatformCloudBuild[]> => {
       if (!isTopFramePanel(event)) return []
       if (!(await isManagedBuildsEnabled())) return []
-      if (!signedInWorkspaceId()) return []
-      const builder = getBuilderClient()
-      return listCloudBuilds(builder, getDeployClient(), await builder.listBuilds())
+      const workspaceId = signedInWorkspaceId()
+      if (!workspaceId) return []
+      try {
+        const builder = getBuilderClient()
+        const rows = await listCloudBuilds(builder, getDeployClient(), await builder.listBuilds())
+        return signedInWorkspaceId() === workspaceId ? rows : []
+      } catch {
+        return []
+      }
     }
   )
 
@@ -126,7 +142,7 @@ export function registerManagedBuildsHandlers(): void {
         await runAction(deploymentId, action as CloudBuildAction)
         return { ok: true }
       } catch (err) {
-        return { ok: false, message: (err as Error)?.message || String(err) }
+        return { ok: false, message: actionFailureMessage(err) }
       }
     }
   )
