@@ -25,9 +25,9 @@
     "src/renderer/src/**/*",
     "src/renderer/src/**/*.vue",
     "src/preload/*.d.ts",
-    "src/types/**/*",
-    "src/shared/**/*",
+    "packages/host-contract/src/types/**/*",
+    "packages/host-contract/src/shared/**/*",
     "locales/*.json"
   ],
-  "exclude": ["src/**/*.test.ts"]
+  "exclude": ["src/**/*.test.ts", "packages/**/*.test.ts"]
 }

@@ -35,13 +35,22 @@ function focusTrigger(): void {
   if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true })
 }
 
+const FOCUS_MOVES_ON = new Set(['rename'])
+let focusMovesOn = false
+
 function select(id: string): void {
   if (id === 'why-cloud') return emit('why-cloud')
   if (id === 'delete') focusTrigger()
+  focusMovesOn = FOCUS_MOVES_ON.has(id)
   void run(id)
 }
 
 function onCloseAutoFocus(event: Event): void {
+  if (focusMovesOn) {
+    focusMovesOn = false
+    event.preventDefault()
+    return
+  }
   if (!returnFocus?.isConnected) return
   event.preventDefault()
   const active = document.activeElement

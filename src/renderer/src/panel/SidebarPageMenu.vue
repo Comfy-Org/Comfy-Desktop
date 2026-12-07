@@ -5,7 +5,7 @@ import { ExternalLink } from '@lucide/vue'
 import Menu from '@comfyorg/design-system/menu/Menu'
 import MenuItem from '@comfyorg/design-system/menu/MenuItem'
 import type { BuildMenuAnchor } from './home/BuildMenu.vue'
-import type { NewWindowDashboardPage } from '../../../shared/dashboardPages'
+import type { NewWindowDashboardPage } from '@comfyorg/desktop-host-contract/src/shared/dashboardPages'
 
 const {
   page,

@@ -13,7 +13,7 @@ import { emitTelemetryAction } from '../lib/telemetry'
 import { usePortConflictPrompt } from '../composables/usePortConflictPrompt'
 import { stopsWithItsWindow, useConfirmStopTask } from '../composables/useBuildProgress'
 import type { ActionResult, ShowProgressOpts } from '../types/ipc'
-import type { FirstUseMode } from '../../../shared/firstUseMode'
+import type { FirstUseMode } from '@comfyorg/desktop-host-contract/src/shared/firstUseMode'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
 import { progressActionName } from '../lib/progressTitle'
 

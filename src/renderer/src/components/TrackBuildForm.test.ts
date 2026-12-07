@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import TrackBuildForm from './TrackBuildForm.vue'
 import { useModal } from '../composables/useModal'
-import { TID } from '../../../shared/testIds'
+import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 
 vi.mock('../lib/telemetry', () => ({
   emitTelemetryAction: vi.fn(),
@@ -14,6 +14,7 @@ const PROBE = { sourceId: 'portable', sourceLabel: 'Portable', installPath: '/ho
 function stubApi(trackResult: Record<string, unknown>): void {
   window.api = {
     getUniqueName: vi.fn().mockResolvedValue('ComfyUI'),
+    onInstallationsChanged: vi.fn(() => () => {}),
     browseFolder: vi
       .fn()
       .mockResolvedValueOnce('/home/user/Old')

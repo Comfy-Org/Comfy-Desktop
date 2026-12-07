@@ -67,11 +67,11 @@ export function operationInflightLabel(op: OperationLabelDescriptor, t: TLike): 
     case 'release-update':
       return tt('instancePicker.progressUpdating', 'Updating…')
     case 'copy':
-      return tt('instancePicker.progressCopying', 'Copying…')
+      return tt('instancePicker.progressCopying', 'Duplicating…')
     case 'copy-update':
-      return tt('instancePicker.progressCopyingUpdating', 'Copying & updating…')
+      return tt('instancePicker.progressCopyingUpdating', 'Duplicating & updating…')
     case 'copy-pytorch':
-      return tt('instancePicker.progressCopyingChangingPytorch', 'Copying & changing PyTorch…')
+      return tt('instancePicker.progressCopyingChangingPytorch', 'Duplicating & changing PyTorch…')
     case 'delete':
       return tt('instancePicker.progressDeleting', 'Deleting…')
     case 'snapshot-restore':
@@ -97,11 +97,11 @@ export function operationSuccessLabel(op: OperationLabelDescriptor, t: TLike): s
     case 'release-update':
       return tt('instancePicker.progressSuccessStopped', 'Update complete')
     case 'copy':
-      return tt('instancePicker.progressCopied', 'Copy complete')
+      return tt('instancePicker.progressCopied', 'Duplicate complete')
     case 'copy-update':
-      return tt('instancePicker.progressCopiedUpdated', 'Copy complete')
+      return tt('instancePicker.progressCopiedUpdated', 'Duplicate complete')
     case 'copy-pytorch':
-      return tt('instancePicker.progressCopiedPytorch', 'Copy complete')
+      return tt('instancePicker.progressCopiedPytorch', 'Duplicate complete')
     case 'delete':
       return tt('instancePicker.progressDeleted', 'Deleted')
     case 'snapshot-restore':

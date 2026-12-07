@@ -93,6 +93,8 @@ jobs:
       - name: Build app
         env:
           VITE_DATADOG_RUM_VERSION: ${{ steps.datadog.outputs.release_version }}
+          MAIN_VITE_ALGOLIA_APP_ID: ${{ secrets.ALGOLIA_APP_ID }}
+          MAIN_VITE_ALGOLIA_API_KEY: ${{ secrets.ALGOLIA_API_KEY }}
         run: pnpm run build
 
       - name: Ensure tag matches package.json version

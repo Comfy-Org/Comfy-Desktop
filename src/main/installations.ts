@@ -5,7 +5,7 @@ import { app } from 'electron'
 import { dataDir } from './lib/paths'
 import { readFileSafeAsync, writeFileSafe, writeFileSafeAsync } from './lib/safe-file'
 import type { ComfyVersion } from './lib/version'
-import { lastUsedAt } from '../shared/lastUsed'
+import { lastUsedAt } from '@comfyorg/desktop-host-contract/src/shared/lastUsed'
 import { clearInstallFailure } from './lib/installFailureRecord'
 
 export const installationEvents = new EventEmitter()

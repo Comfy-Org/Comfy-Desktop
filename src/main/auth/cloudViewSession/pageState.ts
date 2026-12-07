@@ -19,7 +19,10 @@ export interface DesktopSessionMarker {
 export interface CloudViewAuthState {
   uid: string | null
   marker: DesktopSessionMarker | null
+  tokenFam?: string | null
 }
+
+export const WEB_SESSION_FAMILY_CLAIM = 'comfy_desktop_web_session_family'
 
 export function parseMarker(raw: unknown): DesktopSessionMarker | null {
   if (typeof raw !== 'string') return null
@@ -46,6 +49,33 @@ function storageKeyFor(apiKey: string): string {
   return `firebase:authUser:${apiKey}:[DEFAULT]`
 }
 
+function tokenFamilyReaderSource(): string {
+  return `const familyOf = (user) => {
+    try {
+      const token = user && user.stsTokenManager && user.stsTokenManager.accessToken;
+      if (typeof token !== 'string') return null;
+      const payload = token.split('.')[1];
+      if (!payload) return null;
+      const claims = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/')));
+      const fam = claims && claims[${JSON.stringify(WEB_SESSION_FAMILY_CLAIM)}];
+      return typeof fam === 'string' && fam ? fam : null;
+    } catch (_) {
+      return null;
+    }
+  };
+  const readStoredUser = () => {
+    try {
+      for (const storage of [localStorage, sessionStorage]) {
+        const raw = storage.getItem(storageKey);
+        if (!raw) continue;
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed.uid === 'string' && parsed.uid) return parsed;
+      }
+    } catch (_) {}
+    return null;
+  };`
+}
+
 function firebaseDbExistsSource(): string {
   return `const firebaseDbExists = async () => {
     const names = typeof indexedDB.databases === 'function' ? await indexedDB.databases() : null;
@@ -64,11 +94,12 @@ export function buildReadStateScript(apiKey: string, expectedOrigin: string): st
   ${storedFirebaseUidReaderSource()}
   ${webSessionUidReaderSource()}
   ${firebaseDbExistsSource()}
+  ${tokenFamilyReaderSource()}
   const sessionUid = await readSessionUid();
   if (sessionUid === undefined || location.origin !== expectedOrigin) return null;
   const dbExists = await firebaseDbExists();
   if (dbExists === undefined) return null;
-  const dbUid = !dbExists ? null : await new Promise((resolve) => {
+  const dbUser = !dbExists ? null : await new Promise((resolve) => {
     const req = indexedDB.open('firebaseLocalStorageDb');
     req.onerror = () => resolve(undefined);
     req.onsuccess = () => {
@@ -80,13 +111,15 @@ export function buildReadStateScript(apiKey: string, expectedOrigin: string): st
       get.onsuccess = () => {
         db.close();
         const value = get.result && get.result.value;
-        resolve(value && typeof value.uid === 'string' && value.uid ? value.uid : null);
+        resolve(value && typeof value.uid === 'string' && value.uid ? value : null);
       };
     };
   });
   const storedUid = readStoredUid();
-  if (dbUid === undefined || storedUid === undefined || location.origin !== expectedOrigin) return null;
-  return { uid: dbUid || storedUid || sessionUid, marker };
+  if (dbUser === undefined || storedUid === undefined || location.origin !== expectedOrigin) return null;
+  const dbUid = dbUser ? dbUser.uid : null;
+  const tokenFam = dbUid ? familyOf(dbUser) : storedUid ? familyOf(readStoredUser()) : null;
+  return { uid: dbUid || storedUid || sessionUid, marker, tokenFam };
 })()`
 }
 
@@ -139,8 +172,9 @@ export function buildRemoveDesktopSessionScript(
       sessionEnded = response.ok;
     } catch (_) {}
   }
+  const sessionLeft = sessionUid === undefined || (sessionUid === expectedUid && !sessionEnded);
   let superseded = false;
-  const dbExists = await firebaseDbExists();
+  const dbExists = sessionLeft ? false : await firebaseDbExists();
   const dbResult = dbExists === false ? 'kept' : dbExists === undefined ? 'failed' : await new Promise((resolve) => {
     const req = indexedDB.open('firebaseLocalStorageDb');
     req.onerror = () => resolve('failed');
@@ -166,7 +200,7 @@ export function buildRemoveDesktopSessionScript(
   let storedRemoved = false;
   let storedLeft = false;
   for (const storageName of ['localStorage', 'sessionStorage']) {
-    if (superseded) break;
+    if (superseded || sessionLeft) break;
     try {
       const storage = globalThis[storageName];
       const raw = storage.getItem(storageKey);
@@ -182,7 +216,6 @@ export function buildRemoveDesktopSessionScript(
       storedLeft = true;
     }
   }
-  const sessionLeft = sessionUid === undefined || (sessionUid === expectedUid && !sessionEnded);
   const desktopSessionLeft = superseded || dbResult === 'failed' || storedLeft || sessionLeft;
   if (!desktopSessionLeft && stillOwned()) {
     try { localStorage.removeItem(markerKey); } catch (_) {}

@@ -29,6 +29,36 @@ import { sleepRemainder } from '../lib/uiTiming'
 import type { SectionTab } from '../lib/pickerTabs'
 import { useDetailActionPreflight } from './useDetailActionPreflight'
 
+interface PendingRestart {
+  session: string
+  baselines: Map<string, unknown>
+}
+
+const pendingRestarts = ref<Map<string, PendingRestart>>(new Map())
+interface FieldSaves {
+  savedValue: unknown
+  inFlight: number
+}
+
+const fieldSaves = new Map<string, FieldSaves>()
+
+function beginFieldSave(saveKey: string, currentValue: unknown): FieldSaves {
+  const saves = fieldSaves.get(saveKey) ?? { savedValue: currentValue, inFlight: 0 }
+  saves.inFlight++
+  fieldSaves.set(saveKey, saves)
+  return saves
+}
+
+function endFieldSave(saveKey: string, saves: FieldSaves): void {
+  saves.inFlight--
+  if (saves.inFlight === 0 && fieldSaves.get(saveKey) === saves) fieldSaves.delete(saveKey)
+}
+
+export function __resetPendingRestartsForTest(): void {
+  pendingRestarts.value = new Map()
+  fieldSaves.clear()
+}
+
 export interface UseComfyUISettingsOpts {
   installation: MaybeRefOrGetter<Installation | null>
   onShowProgress: (opts: ShowProgressOpts) => void
@@ -114,7 +144,25 @@ export function useComfyUISettings(opts: UseComfyUISettingsOpts): UseComfyUISett
     }, NOTICE_TTL_MS)
   }
   const runningActionIds = ref<Set<string>>(new Set())
-  const restartBaselines = ref<Map<string, Map<string, unknown>>>(new Map())
+  function sessionOf(installId: string): string {
+    return String(sessionStore.sessionEpoch(installId))
+  }
+
+  function restartBaselinesOf(installId: string): Map<string, unknown> | undefined {
+    const pending = pendingRestarts.value.get(installId)
+    const buildIsUp = sessionStore.isRunning(installId) || sessionStore.isLaunching(installId)
+    return buildIsUp && pending && pending.session === sessionOf(installId)
+      ? pending.baselines
+      : undefined
+  }
+
+  function storeRestartBaselines(installId: string, baselines: Map<string, unknown>): void {
+    const next = new Map(pendingRestarts.value)
+    if (baselines.size === 0) next.delete(installId)
+    else next.set(installId, { session: sessionOf(installId), baselines })
+    pendingRestarts.value = next
+  }
+
   const errorMessages = ref<Map<string, Map<string, string>>>(new Map())
   const errorClearTimers = new Map<string, ReturnType<typeof setTimeout>>()
   const UPDATE_TIMEOUT_MS = 5000
@@ -238,22 +286,17 @@ export function useComfyUISettings(opts: UseComfyUISettingsOpts): UseComfyUISett
   }
 
   function setRestartDirty(installId: string, fieldId: string, baseline: unknown): void {
-    const next = new Map(restartBaselines.value)
-    const inner = new Map(next.get(installId) ?? new Map())
+    const inner = new Map(restartBaselinesOf(installId) ?? new Map())
     if (!inner.has(fieldId)) inner.set(fieldId, baseline)
-    next.set(installId, inner)
-    restartBaselines.value = next
+    storeRestartBaselines(installId, inner)
   }
 
   function clearRestartDirty(installId: string, fieldId: string): void {
-    const inner = restartBaselines.value.get(installId)
+    const inner = restartBaselinesOf(installId)
     if (!inner || !inner.has(fieldId)) return
-    const next = new Map(restartBaselines.value)
     const nextInner = new Map(inner)
     nextInner.delete(fieldId)
-    if (nextInner.size === 0) next.delete(installId)
-    else next.set(installId, nextInner)
-    restartBaselines.value = next
+    storeRestartBaselines(installId, nextInner)
   }
 
   function setFieldError(installId: string, fieldId: string, message: string): void {
@@ -290,6 +333,17 @@ export function useComfyUISettings(opts: UseComfyUISettingsOpts): UseComfyUISett
     errorMessages.value = next
   }
 
+  function settleRestartAfterFailedSave(
+    installId: string,
+    fieldId: string,
+    savedValue: unknown
+  ): void {
+    const baselines = restartBaselinesOf(installId)
+    if (!baselines || !baselines.has(fieldId)) return
+    if (restartFieldsEqual(savedValue, baselines.get(fieldId)))
+      clearRestartDirty(installId, fieldId)
+  }
+
   async function updateField(field: DetailField, value: unknown): Promise<void> {
     const inst = toValue(opts.installation)
     if (!inst) return
@@ -300,6 +354,8 @@ export function useComfyUISettings(opts: UseComfyUISettingsOpts): UseComfyUISett
     if (liveField) liveField.value = value as DetailField['value']
 
     clearFieldError(installId, field.id)
+    const saveKey = `${installId}:${field.id}`
+    const saves = beginFieldSave(saveKey, priorValue)
 
     try {
       await withTimeout(
@@ -309,7 +365,8 @@ export function useComfyUISettings(opts: UseComfyUISettingsOpts): UseComfyUISett
     } catch (err: unknown) {
       const live = findFieldInSections(field.id)
       if (live) live.value = priorValue as DetailField['value']
-      clearRestartDirty(installId, field.id)
+      endFieldSave(saveKey, saves)
+      settleRestartAfterFailedSave(installId, field.id, saves.savedValue)
       const isTimeout = (err as { isTimeout?: boolean })?.isTimeout === true
       const message = isTimeout
         ? t('comfyUISettings.updateFieldTimeout')
@@ -319,11 +376,14 @@ export function useComfyUISettings(opts: UseComfyUISettingsOpts): UseComfyUISett
       setFieldError(installId, field.id, message)
       return
     }
+    const savedBefore = saves.savedValue
+    saves.savedValue = value
+    endFieldSave(saveKey, saves)
     if (
       field.requiresRestart &&
       (sessionStore.isRunning(installId) || sessionStore.isLaunching(installId))
     ) {
-      const baseline = restartBaselines.value.get(installId)?.get(field.id) ?? priorValue
+      const baseline = restartBaselinesOf(installId)?.get(field.id) ?? savedBefore
       if (restartFieldsEqual(value, baseline)) {
         clearRestartDirty(installId, field.id)
       } else {
@@ -414,7 +474,7 @@ export function useComfyUISettings(opts: UseComfyUISettingsOpts): UseComfyUISett
       }
       const result = await window.api.runAction(inst.id, mutableAction.id, mutableAction.data)
       if (result.running) {
-        await actionGuard.checkBeforeAction(inst.id, mutableAction.label)
+        await actionGuard.checkBeforeAction(inst, mutableAction.label, { continues: false })
         return
       }
       const resultValue = result.cancelled ? 'cancelled' : result.ok === false ? 'failed' : 'ok'
@@ -490,7 +550,7 @@ export function useComfyUISettings(opts: UseComfyUISettingsOpts): UseComfyUISett
   const pendingRestartFieldIds = computed<Set<string>>(() => {
     const inst = toValue(opts.installation)
     if (!inst) return new Set()
-    const inner = restartBaselines.value.get(inst.id)
+    const inner = restartBaselinesOf(inst.id)
     return inner ? new Set(inner.keys()) : new Set()
   })
 
@@ -531,10 +591,10 @@ export function useComfyUISettings(opts: UseComfyUISettingsOpts): UseComfyUISett
   )
 
   function clearRestartAndErrors(installId: string): void {
-    if (restartBaselines.value.has(installId)) {
-      const next = new Map(restartBaselines.value)
+    if (pendingRestarts.value.has(installId)) {
+      const next = new Map(pendingRestarts.value)
       next.delete(installId)
-      restartBaselines.value = next
+      pendingRestarts.value = next
     }
     if (errorMessages.value.has(installId)) {
       const next = new Map(errorMessages.value)

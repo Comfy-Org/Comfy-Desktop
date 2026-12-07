@@ -1,7 +1,10 @@
 import { app } from 'electron'
 import type { BrowserWindow, WebContents } from 'electron'
 
-import type { DraftAppPasteAnswer, DraftAppRequest } from '../../types/ipc'
+import type {
+  DraftAppPasteAnswer,
+  DraftAppRequest
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { identityOf, signInProviderOf } from '../cloud/claims'
 import { getCloudSession } from '../devplatform/session'
 import { sendToPanelDeferred } from '../host/panelView'

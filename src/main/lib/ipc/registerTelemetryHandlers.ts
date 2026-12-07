@@ -6,10 +6,10 @@ import {
   recordExposure,
   type ExperimentExposureSource
 } from '../experiments'
-import { normalizeExceptionContext } from '../../../shared/piiScrub'
-import { isBenignBrowserErrorMessage } from '../../../shared/benignBrowserErrors'
+import { normalizeExceptionContext } from '@comfyorg/desktop-host-contract/src/shared/piiScrub'
+import { isBenignBrowserErrorMessage } from '@comfyorg/desktop-host-contract/src/shared/benignBrowserErrors'
 import { reportFirebaseAuthState } from '../firebaseAuthIdentity'
-import type { ComfyDesktop2FirebaseAuthState } from '../../../types/comfyDesktopBridge'
+import type { ComfyDesktop2FirebaseAuthState } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import { normalizePostHogUserId } from '../opaqueIdentifier'
 
 interface CapturePayload {

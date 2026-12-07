@@ -5,15 +5,21 @@ import {
   type TelemetryActionEventDetail,
   type TelemetryContext
 } from './telemetry'
-import { normalizeExceptionContext, scrubAll } from '../../../shared/piiScrub'
-import { ERROR_MESSAGE_MAX, ERROR_STACK_MAX } from '../../../shared/errorEvent'
-import { isBenignBrowserErrorMessage } from '../../../shared/benignBrowserErrors'
-import { sessionKindOf } from '../../../shared/performanceTestSession'
+import {
+  normalizeExceptionContext,
+  scrubAll
+} from '@comfyorg/desktop-host-contract/src/shared/piiScrub'
+import {
+  ERROR_MESSAGE_MAX,
+  ERROR_STACK_MAX
+} from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
+import { isBenignBrowserErrorMessage } from '@comfyorg/desktop-host-contract/src/shared/benignBrowserErrors'
+import { sessionKindOf } from '@comfyorg/desktop-host-contract/src/shared/performanceTestSession'
 import {
   isDatadogMirroredEvent,
   stripDatadogDroppedKeys,
   type RendererCohortContextKey
-} from '../../../shared/datadogMirroredEvents'
+} from '@comfyorg/desktop-host-contract/src/shared/datadogMirroredEvents'
 
 function serializeUnknownError(error: unknown): { message: string; stack?: string } {
   if (error instanceof Error) {
@@ -379,7 +385,10 @@ function reportRendererError(payload: {
         type: context['type'],
         error_type: context['error_type'],
         code: context['code'],
-        outcome: context['outcome']
+        outcome: context['outcome'],
+        mismatch_kind: context['mismatch_kind'],
+        surface: context['surface'],
+        frontend_version: context['frontend_version']
       })
     } catch {}
   }

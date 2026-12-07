@@ -34,9 +34,15 @@ import type { Component } from 'vue'
 import { useComfyUISettings } from '../../composables/useComfyUISettings'
 import { useSessionStore } from '../../stores/sessionStore'
 import { useInstanceNavState } from '../../composables/useInstanceNavState'
-import { decideNavigation, type NavDecision } from '../../../../shared/navigation/navDecision'
-import type { Category, ViewKind } from '../../../../shared/viewKind'
-import { currentChannelValue, findActionById } from '../../lib/findAction'
+import {
+  decideNavigation,
+  type NavDecision
+} from '@comfyorg/desktop-host-contract/src/shared/navigation/navDecision'
+import type { Category, ViewKind } from '@comfyorg/desktop-host-contract/src/shared/viewKind'
+import {
+  currentChannelValue,
+  findActionById
+} from '@comfyorg/desktop-host-contract/src/shared/findAction'
 import MoreMenu, { type MenuAction } from '../../views/comfyUISettings/MoreMenu.vue'
 import ArgsBuilderPage from '../../views/comfyUISettings/ArgsBuilderPage.vue'
 import SnapshotsView from '../../views/comfyUISettings/SnapshotsView.vue'
@@ -60,7 +66,7 @@ import {
   operationSuccessLabel
 } from '../../lib/progressStatusLabel'
 import type { ActionDef, DetailField, Installation, ShowProgressOpts } from '../../types/ipc'
-import { TID } from '../../../../shared/testIds'
+import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 import { useBuildMenu, type BuildMenuEntry } from '../../panel/home/useBuildMenu'
 
 export type ComfyUISettingsTab = PickerTab
@@ -93,6 +99,7 @@ interface Props {
   pageActionsTarget?: string
   actionsTarget?: HTMLElement | null
   pageTitleTarget?: string | HTMLElement | null
+  offersOperationLogs?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -102,6 +109,7 @@ const props = withDefaults(defineProps<Props>(), {
   autoAction: null,
   autoActionNonce: 0,
   activeOperation: null,
+  offersOperationLogs: false,
   activeInstallationId: null,
   currentView: 'dashboard',
   currentCategory: null,
@@ -125,6 +133,8 @@ const emit = defineEmits<{
   'op-cancel': []
   'op-retry': []
   'op-dismiss': []
+  'op-view-logs': []
+  'auto-action-started': [installationId: string, nonce: number]
 }>()
 
 const { t } = useI18n()
@@ -186,6 +196,14 @@ const {
   onDismissPreview: () => emit('request-dismiss')
 })
 
+const sessionStore = useSessionStore()
+function isForgetBlocked(installId: string): boolean {
+  return props.activeOperation?.done === false || sessionStore.isOccupiedByOperation(installId)
+}
+const forgetBlocked = computed(() =>
+  props.installation ? isForgetBlocked(props.installation.id) : false
+)
+
 const autoActionKey = computed<string | null>(() =>
   props.autoAction ? `${props.autoAction}#${props.autoActionNonce ?? 0}` : null
 )
@@ -194,7 +212,12 @@ watch(autoActionKey, (next, prev) => {
   if (next !== prev) consumedAutoActionKey.value = null
 })
 watch(
-  [() => autoActionKey.value, () => props.installation?.id ?? null, () => sectionsFresh.value],
+  [
+    () => autoActionKey.value,
+    () => props.installation?.id ?? null,
+    () => sectionsFresh.value,
+    () => forgetBlocked.value
+  ],
   async ([key, installId, isFresh]) => {
     if (!installId || !key || !isFresh) return
     if (consumedAutoActionKey.value === key) return
@@ -203,6 +226,7 @@ watch(
 
     if (autoAction === 'rename') {
       consumedAutoActionKey.value = key
+      emit('auto-action-started', installId, props.autoActionNonce)
       await nextTick()
       if (props.installation?.id === installId && canRename.value) titleEdit.value?.focus()
       return
@@ -210,9 +234,10 @@ watch(
 
     const action = findActionById(sections.value, autoAction, currentChannelValue(sections.value))
     if (!action) return
-    if (autoAction === 'remove' && props.activeOperation?.done === false) return
+    if (autoAction === 'remove' && isForgetBlocked(installId)) return
 
     consumedAutoActionKey.value = key
+    emit('auto-action-started', installId, props.autoActionNonce)
     await nextTick()
 
     if (props.installation?.id !== installId) return
@@ -444,6 +469,7 @@ function handleMorePick(action: ActionDef): void {
     return
   }
   const pageAction = pageActionById.value.get(PAGE_ACTION_FOR_SHARED_ID[action.id] ?? action.id)
+  if ((pageAction ?? action).id === 'remove' && forgetBlocked.value) return
   if (sharedMenu && !pageAction) {
     void sharedMenu.run(action.id)
     return
@@ -550,7 +576,6 @@ const isRunningInThisWindow = installCta.runningInThisWindow
 
 const primaryDecision = computed<NavDecision>(() => decideNavigation(navState.navInput()))
 
-const sessionStore = useSessionStore()
 const restartsFromPage = computed(
   () =>
     isPage.value &&
@@ -714,6 +739,15 @@ function pageMenuAction(action: ActionDef): MenuAction {
   }
 }
 
+function forgetMenuAction(action: ActionDef): MenuAction {
+  if (!forgetBlocked.value) return pageMenuAction(action)
+  return {
+    ...pageMenuAction(action),
+    enabled: false,
+    disabledMessage: t('chooser.busyActionGatedReason')
+  }
+}
+
 function withoutIds(list: MenuAction[], ids: Set<string>): MenuAction[] {
   const kept: MenuAction[] = []
   let carriedSeparator = false
@@ -770,7 +804,12 @@ const pageMenuActions = computed<MenuAction[]>(() => {
     SOURCE_ACTIONS_GO_BEFORE,
     'ends-the-group-before'
   )
-  menu = insertBefore(menu, untrack ? [pageMenuAction(untrack)] : [], ['delete'], 'heads-the-group')
+  menu = insertBefore(
+    menu,
+    untrack ? [forgetMenuAction(untrack)] : [],
+    ['delete'],
+    'heads-the-group'
+  )
   const sourceUninstall = pageActions.get('delete')
   if (sourceUninstall && !menu.some((action) => action.id === 'delete')) {
     menu = [...menu, { ...pageMenuAction(sourceUninstall), separator: menu.length > 0 && !untrack }]
@@ -956,7 +995,9 @@ watch(opSuccess, (yes) => {
 })
 
 watch(opInflight, (yes) => {
-  if (yes && moreMenuOpen.value) closeMoreMenu()
+  if (!yes) return
+  if (moreMenuOpen.value) closeMoreMenu()
+  if (subPage.value !== null) closeSubPage()
 })
 
 onUnmounted(clearCountdown)
@@ -1222,16 +1263,32 @@ defineExpose({
                           </div>
                         </div>
 
-                        <Button
-                          v-if="activeOperation?.cancellable"
-                          variant="outline"
-                          size="sm"
-                          type="button"
-                          class="op-ghost-btn"
-                          @click="emit('op-cancel')"
+                        <div
+                          v-if="activeOperation?.cancellable || offersOperationLogs"
+                          class="flex items-center gap-2"
                         >
-                          {{ t('instancePicker.progressCancel') }}
-                        </Button>
+                          <Button
+                            v-if="offersOperationLogs"
+                            variant="outline"
+                            size="sm"
+                            type="button"
+                            class="op-ghost-btn"
+                            data-testid="op-view-logs"
+                            @click="emit('op-view-logs')"
+                          >
+                            {{ t('installProgress.viewLogs') }}
+                          </Button>
+                          <Button
+                            v-if="activeOperation?.cancellable"
+                            variant="outline"
+                            size="sm"
+                            type="button"
+                            class="op-ghost-btn"
+                            @click="emit('op-cancel')"
+                          >
+                            {{ t('instancePicker.progressCancel') }}
+                          </Button>
+                        </div>
                       </template>
 
                       <template v-else-if="opSuccess">

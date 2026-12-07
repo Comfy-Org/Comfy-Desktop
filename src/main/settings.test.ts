@@ -25,7 +25,7 @@ fs.mkdirSync(xdgConfigHome, { recursive: true })
 fs.mkdirSync(xdgCacheHome, { recursive: true })
 
 const catalogWorkflows = vi.hoisted(() => ({ enabled: true }))
-vi.mock('../shared/catalogWorkflows', () => ({
+vi.mock('@comfyorg/desktop-host-contract/src/shared/catalogWorkflows', () => ({
   catalogWorkflowsEnabled: () => catalogWorkflows.enabled
 }))
 
@@ -37,6 +37,7 @@ let settings: {
   resolveBetaFeaturesEnabled: () => boolean
   readSettled: (signal?: AbortSignal) => Promise<Record<string, unknown> | null>
   peekBetaFeaturesEnabled: () => boolean
+  peekAgentEnabled: () => boolean
   startPage: () => string
   telemetryConsent: () => boolean | undefined
   getTrackedSettingsTelemetryProperties: (
@@ -608,6 +609,16 @@ describe('getTrackedSettingsTelemetryProperties (telemetry policy)', () => {
     })
   })
 
+  it('agentEnabled: unset reports on and explicit false reports off', () => {
+    expect(settings.getTrackedSettingsTelemetryProperties(['agentEnabled'])).toEqual({
+      setting_agent_enabled: true
+    })
+    settings.set('agentEnabled', false)
+    expect(settings.getTrackedSettingsTelemetryProperties(['agentEnabled'])).toEqual({
+      setting_agent_enabled: false
+    })
+  })
+
   it('Windows-only installUpdatesOnStartup: default-on true on win32, false when opted out', () => {
     withPlatform('win32', () => {
       expect(settings.getTrackedSettingsTelemetryProperties(['installUpdatesOnStartup'])).toEqual({
@@ -755,6 +766,30 @@ describe('locked settings.json served from .bak (issue #1367)', () => {
 
     vi.restoreAllMocks()
     expect(readPersistedSettings()).toEqual({ pypiMirror: 'https://newer.example' })
+  })
+})
+
+describe('peekAgentEnabled', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('is on until the user turns it off', () => {
+    expect(settings.peekAgentEnabled()).toBe(true)
+    settings.set('agentEnabled', false)
+    expect(settings.peekAgentEnabled()).toBe(false)
+  })
+
+  it('answers off only when settings say off, even with settings.json unreadable', () => {
+    fs.mkdirSync(path.dirname(settingsPath), { recursive: true })
+    fs.writeFileSync(settingsPath, JSON.stringify({}))
+    fs.writeFileSync(settingsPath + '.bak', JSON.stringify({ agentEnabled: false }))
+    failReads(settingsPath)
+    expect(settings.peekAgentEnabled(), 'the backup says off').toBe(false)
+
+    vi.restoreAllMocks()
+    failReads(settingsPath, settingsPath + '.bak')
+    expect(settings.peekAgentEnabled(), 'nothing readable says off').toBe(true)
   })
 })
 

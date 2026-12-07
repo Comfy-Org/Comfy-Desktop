@@ -4,7 +4,7 @@ import { execFile } from 'child_process'
 import { downloadAndExtract, downloadAndExtractMulti, stepLog } from '../../lib/installer'
 import type { InstallPhaseName, InstallPhaseStatus } from '../../lib/installer'
 import * as mainTelemetry from '../../lib/telemetry'
-import { buildErrorFields } from '../../../shared/errorEvent'
+import { buildErrorFields } from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
 import { copyDirWithProgress } from '../../lib/copy'
 import {
   readGitHead,
@@ -20,6 +20,13 @@ import * as snapshots from '../../lib/snapshots'
 import { fetchLatestRelease } from '../../lib/comfyui-releases'
 import { repairMacBinaries, codesignBinaries } from './macRepair'
 import { runComfyUIUpdate } from './updateOrchestrator'
+import { torchStackForNvidiaDriver } from './gpuFallback'
+import {
+  applyTorchStackTransaction,
+  preflightDiskSpace,
+  preparePipStack
+} from './torchStackTransaction'
+import type { TorchStackEntry } from './torchStackCatalog'
 import {
   MANIFEST_FILE,
   DEFAULT_LAUNCH_ARGS,
@@ -32,16 +39,27 @@ import {
 import type { InstallationRecord } from '../../installations'
 import { formatComfyVersion, tagsEqual, type ComfyVersion } from '../../lib/version'
 import { resolveNestedComfyUIParent } from '../common/nestedRoot'
-import type { InstallStep, InstallTools, PostInstallTools } from '../../types/sources'
+import type {
+  InstallStep,
+  InstallTools,
+  PostInstallResult,
+  PostInstallTools
+} from '../../types/sources'
+import {
+  customNodeInstallSteps,
+  installChosenCustomNodes,
+  type CustomNodeOutcome
+} from './customNodes'
 
 const BULKY_PREFIXES = ['torch', 'nvidia', 'triton', 'cuda']
 
-type InstallPhase = InstallPhaseName | 'env_create' | 'package_copy' | 'torch_deps_sync'
+type InstallPhase =
+  InstallPhaseName | 'env_create' | 'package_copy' | 'torch_deps_sync' | 'torch_driver_fallback'
 
 function emitInstallPhase(
   installation: InstallationRecord,
   phase: InstallPhase,
-  status: InstallPhaseStatus | 'update_aborted',
+  status: InstallPhaseStatus | 'update_aborted' | 'cancelled',
   info: { durationMs?: number; error?: unknown } = {}
 ): void {
   try {
@@ -64,18 +82,63 @@ function emitInstallPhase(
 async function withPostInstallPhase<T>(
   installation: InstallationRecord,
   phase: InstallPhase,
-  fn: () => Promise<T>
+  fn: () => Promise<T>,
+  signal?: AbortSignal
 ): Promise<T> {
   emitInstallPhase(installation, phase, 'start')
   const t0 = Date.now()
   try {
     const result = await fn()
-    emitInstallPhase(installation, phase, 'end', { durationMs: Date.now() - t0 })
+    const status = signal?.aborted ? 'cancelled' : 'end'
+    emitInstallPhase(installation, phase, status, { durationMs: Date.now() - t0 })
     return result
   } catch (err) {
-    emitInstallPhase(installation, phase, 'error', { durationMs: Date.now() - t0, error: err })
+    const status = signal?.aborted ? 'cancelled' : 'error'
+    emitInstallPhase(installation, phase, status, { durationMs: Date.now() - t0, error: err })
     throw err
   }
+}
+
+async function installTorchForNvidiaDriver(
+  installation: InstallationRecord,
+  tools: PostInstallTools
+): Promise<TorchStackEntry | null> {
+  const needed = await torchStackForNvidiaDriver(installation)
+  if (!needed) return null
+  const logSetup = stepLog(tools.sendOutput, 'setup')
+  const { entry, mismatch } = needed
+  if (!entry) {
+    logSetup(
+      `Keeping the bundled PyTorch: it needs NVIDIA driver ${mismatch.required} (found ${mismatch.detected}), and no CUDA 12 PyTorch fits this GPU`
+    )
+    return null
+  }
+  const status = t('standalone.setupTorchForDriver', { version: entry.packages.torch })
+  logSetup(status)
+  tools.sendProgress('setup', { percent: -1, status })
+  const result = await withPostInstallPhase(
+    installation,
+    'torch_driver_fallback',
+    async () => {
+      await preflightDiskSpace(installation, null, tools.signal, { pipSource: entry.source })
+      const switched = await applyTorchStackTransaction(
+        installation,
+        preparePipStack(entry.packages, entry),
+        {
+          ...tools,
+          sendProgress: (_phase, data) =>
+            tools.sendProgress('setup', data as { percent: number; status: string })
+        }
+      )
+      if (!switched.ok && !tools.signal?.aborted) {
+        throw new Error(t('standalone.setupTorchForDriverFailed', { message: switched.message }))
+      }
+      return switched
+    },
+    tools.signal
+  )
+  if (!result.ok || tools.signal?.aborted) throw new Error('Cancelled')
+  return entry
 }
 
 async function stripMasterPackages(installPath: string): Promise<void> {
@@ -199,11 +262,27 @@ export function installSteps(installation: InstallationRecord): InstallStep[] {
     { phase: 'setup', label: t('standalone.setupEnv') },
     ...(installation.autoUpdateComfyUI
       ? [{ phase: 'update', label: versionStepLabel(installation) }]
-      : [])
+      : []),
+    ...customNodeInstallSteps(installation)
   ]
 }
 
 export async function postInstall(
+  installation: InstallationRecord,
+  tools: PostInstallTools
+): Promise<PostInstallResult> {
+  await setUpEnvironmentAndComfy(installation, tools)
+  const outcomes = await installChosenCustomNodes(installation, tools)
+  return { warnings: failedCustomNodeWarnings(outcomes) }
+}
+
+function failedCustomNodeWarnings(outcomes: CustomNodeOutcome[]): string[] {
+  return outcomes
+    .filter((outcome) => !outcome.ok)
+    .map((outcome) => (outcome.error ? `${outcome.name}: ${outcome.error}` : outcome.name))
+}
+
+async function setUpEnvironmentAndComfy(
   installation: InstallationRecord,
   { sendProgress, sendOutput, update, signal }: PostInstallTools
 ): Promise<void> {
@@ -254,6 +333,15 @@ export async function postInstall(
   logSetup('Removing duplicate copies of the large packages')
   sendProgress('setup', { percent: -1, status: t('standalone.setupRemovingDuplicates') })
   await stripMasterPackages(installation.installPath)
+  const torchForDriver = await installTorchForNvidiaDriver(installation, {
+    sendProgress,
+    sendOutput,
+    update,
+    signal
+  })
+  if (torchForDriver) {
+    installation = { ...installation, lastVerifiedTorchStack: torchForDriver } as InstallationRecord
+  }
 
   if (!isPygit2Configured() && !(await isGitAvailable())) {
     logSetup('Git is not installed, so setting up the bundled pygit2 instead')

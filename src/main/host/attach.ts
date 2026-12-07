@@ -319,7 +319,10 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
   const navigator = navigatorFor(entry)
   navigator.attach({
     reloadUrl: () => cloudReloadUrl(entry.comfyUrl || comfyUrl, comfyContents.getURL()),
-    mayReload: () => entry.installationId !== null && !fx.relaunchStates.has(entry.installationId)
+    mayReload: () =>
+      entry.installationId !== null &&
+      entry.comfyUrl !== '' &&
+      !fx.relaunchStates.has(entry.installationId)
   })
   const onBeforeInputEvent = (e: Electron.Event, input: Electron.Input): void => {
     if (input.type !== 'keyDown') return
@@ -420,7 +423,7 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
 
   attachSessionDownloadHandler(comfyContents.session)
 
-  navigator.startOpening(comfyUrl)
+  if (comfyUrl) navigator.startOpening(comfyUrl)
 
   entry._installCleanup = (): void => {
     if (entry._installCleanup === null) return
