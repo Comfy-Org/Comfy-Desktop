@@ -18,7 +18,8 @@ const comfybuilder = {
   cloudBuildLink: vi
     .fn()
     .mockResolvedValue('https://cloud.comfy.org/?workspace=ws-me&deployment=d1'),
-  runCloudBuildAction: vi.fn().mockResolvedValue({ ok: true })
+  runCloudBuildAction: vi.fn().mockResolvedValue({ ok: true }),
+  listBuilds: vi.fn().mockResolvedValue([])
 }
 
 function deployment(status = 'running') {
@@ -52,6 +53,7 @@ async function mountPage(status = 'running', role = 'owner') {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  comfybuilder.listBuilds.mockResolvedValue([])
   ;(window as unknown as { api: unknown }).api = {
     getManagedBuildsEnabled: vi.fn().mockResolvedValue(true),
     getSetting: vi.fn().mockResolvedValue(undefined),
@@ -78,6 +80,41 @@ describe('a Cloud deployment page', () => {
     expect(wrapper.get('[data-testid="cloud-deployment-details-link-value"]').text()).toBe(
       'https://cloud.comfy.org/?workspace=ws-me&deployment=d1'
     )
+  })
+
+  it("sums up the build's contents the way Platform does", async () => {
+    comfybuilder.listBuilds.mockResolvedValue([
+      {
+        id: 'b1',
+        name: 'Face Swap',
+        state: 'installable',
+        numModels: 124,
+        numCustomNodes: 2,
+        sizeBytes: 443e9
+      }
+    ])
+    const wrapper = await mountPage()
+
+    expect(wrapper.get('[data-testid="cloud-deployment-details-contents"]').text()).toBe(
+      '124 models · 2 nodes · 443.0 GB'
+    )
+  })
+
+  it('says one model and a dash for what the build did not report', async () => {
+    comfybuilder.listBuilds.mockResolvedValue([
+      { id: 'b1', name: 'Face Swap', state: 'installable', numModels: 1 }
+    ])
+    const wrapper = await mountPage()
+
+    expect(wrapper.get('[data-testid="cloud-deployment-details-contents"]').text()).toBe(
+      '1 model · — · —'
+    )
+  })
+
+  it('leaves the contents out when its build is not listed', async () => {
+    const wrapper = await mountPage()
+
+    expect(wrapper.find('[data-testid="cloud-deployment-details-contents"]').exists()).toBe(false)
   })
 
   it('opens the deployment in Comfy Cloud', async () => {

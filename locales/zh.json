@@ -2109,7 +2109,12 @@
       "deleteTitle": "删除 Comfy Cloud 上的 {name}？",
       "deleteMessage": "它的云端服务器和占用的模型会被释放。构建仍保留在你的工作区中，你可以再次在云端运行它。",
       "deleteConfirm": "删除",
-      "actionFailedTitle": "无法更改 Comfy Cloud 上的 {name}"
+      "actionFailedTitle": "无法更改 Comfy Cloud 上的 {name}",
+      "contents": {
+        "models": "{count} 个模型 | {count} 个模型",
+        "nodes": "{count} 个节点 | {count} 个节点",
+        "unknown": "—"
+      }
     }
   },
   "errors": {

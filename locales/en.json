@@ -2109,7 +2109,12 @@
       "deleteTitle": "Delete {name} on Comfy Cloud?",
       "deleteMessage": "Its Cloud server and the models it holds are released. The build stays in your workspace, so you can run it on Cloud again.",
       "deleteConfirm": "Delete",
-      "actionFailedTitle": "Couldn't change {name} on Comfy Cloud"
+      "actionFailedTitle": "Couldn't change {name} on Comfy Cloud",
+      "contents": {
+        "models": "{count} model | {count} models",
+        "nodes": "{count} node | {count} nodes",
+        "unknown": "—"
+      }
     }
   },
   "errors": {
