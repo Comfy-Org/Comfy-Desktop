@@ -149,9 +149,15 @@ function preference(choice: TargetChoice): number {
   if (choice.where === 'local' && choice.state === 'ready') return choice.running ? 0 : 1
   if (choice.where === 'local' && lacksOnlyInputs(choice)) return choice.running ? 2 : 3
   if (choice.where === 'local' && choice.state === 'checking') return choice.running ? 4 : 5
-  if (choice.where === 'cloud') return 6
-  if (choice.state === 'unchecked') return choice.running ? 7 : 8
-  return 9 + missingFiles(choice).length
+  if (choice.where === 'local' && choice.state === 'missing') return 6
+  if (choice.where === 'cloud') return 7
+  return choice.running ? 8 : 9
+}
+
+function isPreferredOver(choice: TargetChoice, other: TargetChoice): boolean {
+  const byPreference = preference(choice) - preference(other)
+  if (byPreference !== 0) return byPreference < 0
+  return missingFiles(choice).length < missingFiles(other).length
 }
 
 export type RunWhere = TargetChoice['where']
@@ -170,7 +176,7 @@ function preferred(choices: readonly TargetChoice[]): TargetChoice | null {
   let best: TargetChoice | null = null
   for (const choice of choices) {
     if (choice.disabled) continue
-    if (!best || preference(choice) < preference(best)) best = choice
+    if (!best || isPreferredOver(choice, best)) best = choice
   }
   return best
 }

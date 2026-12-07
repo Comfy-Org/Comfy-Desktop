@@ -1262,7 +1262,7 @@ describe('opening a catalog workflow', () => {
     next.unmount()
   })
 
-  it('offers this computer next time after a run there, though the build lacks models', async () => {
+  it('offers this computer first, though the build lacks models', async () => {
     catalogWorkflowNeeds.mockResolvedValue({
       ...NEEDS,
       missingByBuild: {
@@ -1271,22 +1271,14 @@ describe('opening a catalog workflow', () => {
         old: []
       }
     })
-    const first = await mountDialog([LAB, CLOUD])
-    expect(first.get('[data-testid="catalog-workflow-action"]').text()).toContain(
-      'Open in Comfy Cloud'
-    )
-    await pickTarget(first, 'local:lab')
-    await first.get('[data-testid="catalog-workflow-action"]').trigger('click')
-    await flushPromises()
-    first.unmount()
 
-    const next = await mountDialog([LAB, CLOUD])
+    const wrapper = await mountDialog([LAB, CLOUD])
 
-    expect(next.get('[data-testid="catalog-workflow-target"]').text()).toContain('Video Lab')
-    expect(next.get('[data-testid="catalog-workflow-action"]').text()).toContain(
+    expect(wrapper.get('[data-testid="catalog-workflow-target"]').text()).toContain('Video Lab')
+    expect(wrapper.get('[data-testid="catalog-workflow-action"]').text()).toContain(
       'Download and open'
     )
-    next.unmount()
+    wrapper.unmount()
   })
 
   it('offers a build after a run on Comfy Cloud once the person is signed out', async () => {

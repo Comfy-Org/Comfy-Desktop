@@ -187,26 +187,51 @@ describe('where a catalog workflow can open', () => {
     ).toBe('local:lab')
   })
 
-  it('picks a running build with every model, then one with every model, then Cloud', () => {
+  it('picks a running build with every model, then one with every model', () => {
     expect(bestChoice(targetChoices(context()))?.key).toBe('local:lab')
     expect(bestChoice(targetChoices(context({ isRunning: (id) => id === 'sandbox' })))?.key).toBe(
       'local:lab'
     )
-    expect(
-      bestChoice(
-        targetChoices(
-          context({
-            needs: {
-              ...NEEDS,
-              missingByBuild: {
-                lab: ['vae/ltx_vae.safetensors'],
-                sandbox: ['vae/ltx_vae.safetensors'],
-                old: []
-              }
+  })
+
+  it('picks a build on this computer that lacks models before Comfy Cloud', () => {
+    const lacking = (over: Partial<TargetContext> = {}) =>
+      targetChoices(
+        context({
+          needs: {
+            ...NEEDS,
+            missingByBuild: {
+              lab: ['vae/ltx_vae.safetensors'],
+              sandbox: ['diffusion_models/ltx_fp8.safetensors', 'vae/ltx_vae.safetensors'],
+              old: []
             }
-          })
-        )
-      )?.key
+          },
+          ...over
+        })
+      )
+
+    expect(bestChoice(lacking())?.key, 'the build that lacks the fewest files').toBe('local:lab')
+    expect(bestChoice(lacking({ signedIn: false }))?.key, 'signed out').toBe('local:lab')
+    expect(bestChoice(lacking({ online: false }))?.key, 'offline').toBe('local:lab')
+    expect(bestChoice(lacking(), 'cloud')?.key, 'ran on Comfy Cloud last').toBe('cloud')
+  })
+
+  it('keeps the build on this computer picked after the model check finds missing files', () => {
+    const fresh = { installations: [local('sandbox', 3), CLOUD], signedIn: false }
+
+    expect(bestChoice(targetChoices(context({ ...fresh, needs: undefined })))?.key).toBe(
+      'local:sandbox'
+    )
+    expect(bestChoice(targetChoices(context(fresh)))?.key).toBe('local:sandbox')
+  })
+
+  it('picks Comfy Cloud only when no build on this computer can open it', () => {
+    expect(bestChoice(targetChoices(context({ installations: [CLOUD] })))?.key, 'no build').toBe(
+      'cloud'
+    )
+    expect(
+      bestChoice(targetChoices(context({ installations: [local('old', 1), CLOUD] })))?.key,
+      'only a build too old to open it'
     ).toBe('cloud')
   })
 
@@ -272,24 +297,6 @@ describe('where a catalog workflow can open', () => {
     expect(bestChoice(choices, 'cloud')?.key).toBe('cloud')
     expect(bestChoice(choices, 'local')?.key).toBe('local:lab')
     expect(bestChoice(choices, null)?.key).toBe('local:lab')
-  })
-
-  it('picks the best build on this computer when it ran there last, even one that lacks models', () => {
-    const lacking = targetChoices(
-      context({
-        needs: {
-          ...NEEDS,
-          missingByBuild: {
-            lab: ['vae/ltx_vae.safetensors'],
-            sandbox: ['diffusion_models/ltx_fp8.safetensors', 'vae/ltx_vae.safetensors'],
-            old: []
-          }
-        }
-      })
-    )
-
-    expect(bestChoice(lacking)?.key).toBe('cloud')
-    expect(bestChoice(lacking, 'local')?.key).toBe('local:lab')
   })
 
   it('falls back to the usual pick when the last place cannot run it now', () => {
