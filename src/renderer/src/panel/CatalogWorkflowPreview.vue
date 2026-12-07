@@ -44,6 +44,7 @@ function zoomLabel(value: Zoom): string {
       <WorkflowResultPreview
         :media="media"
         :poster="workflow.thumbnailUrl"
+        :poster-when-broken="at === 0"
         :zoom="zoom"
         @scale="shownPercent = $event"
       >

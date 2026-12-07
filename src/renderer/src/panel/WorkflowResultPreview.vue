@@ -6,11 +6,13 @@ import type { CatalogWorkflowMedia } from '../types/ipc'
 const {
   media,
   zoom,
-  poster = null
+  poster = null,
+  posterWhenBroken = false
 } = defineProps<{
   media: CatalogWorkflowMedia | null
   zoom: 'fit' | number
   poster?: string | null
+  posterWhenBroken?: boolean
 }>()
 
 const emit = defineEmits<{ scale: [percent: number | null] }>()
@@ -139,7 +141,7 @@ function fail(event: Event): void {
         />
       </div>
       <div
-        v-else-if="broken"
+        v-else-if="broken && !(posterWhenBroken && poster)"
         class="m-auto flex items-center justify-center rounded-[10px] bg-secondary p-4 text-center"
         :style="boxSize"
         data-testid="workflow-result-unavailable"

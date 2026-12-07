@@ -1676,6 +1676,25 @@ describe('the workflow page', () => {
     field.remove()
   })
 
+  it('shows the card picture when the example the page opens on cannot load', async () => {
+    const card = `data:image/svg+xml,${encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="red"/></svg>'
+    )}`
+    const dialog = await mountDialog([LAB, CLOUD], {
+      ...WORKFLOW,
+      thumbnailUrl: card,
+      media: [
+        { url: 'data:image/png;base64,broken', kind: 'image' as const, width: 64, height: 64 },
+        EXAMPLES[0]!
+      ]
+    })
+
+    await vi.waitFor(() =>
+      expect(dialog.get('[data-testid="workflow-result-placeholder"]').attributes('src')).toBe(card)
+    )
+    expect(dialog.find('[data-testid="workflow-result-unavailable"]').exists()).toBe(false)
+  })
+
   it('says a picked example could not load instead of showing the card picture in its place', async () => {
     const card = `data:image/svg+xml,${encodeURIComponent(
       '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="red"/></svg>'
