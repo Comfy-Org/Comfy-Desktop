@@ -397,7 +397,7 @@
       "gatedHintLabel": "注意：",
       "gatedHint": "{count} 个模型受访问限制。要下载它，请登录 Hugging Face 并接受其许可协议。|{count} 个模型受访问限制。要下载它们，请登录 Hugging Face 并接受其许可协议。",
       "gatedTooltip": "该模型为受限模型，需要您登录 Hugging Face 并同意其许可协议。",
-      "gatedDownloadTooltip": "下载前可能需要先登录 Hugging Face。",
+      "gatedDownloadTooltip": "要下载此受限模型，请登录 Hugging Face 并接受其许可协议。",
       "getAccess": "获取访问权限",
       "getAccessNamed": "在 Hugging Face 上获取 {name} 的访问权限"
     },
