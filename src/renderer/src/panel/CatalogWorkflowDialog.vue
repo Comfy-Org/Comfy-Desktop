@@ -104,7 +104,6 @@ const online = useOnline()
 const versions = ref<LocalBuildVersions>({})
 const loadedNeeds = ref<CatalogWorkflowNeeds | null | undefined>(undefined)
 const cloudFirst = ref<boolean | undefined>(window.api.platform === 'darwin' ? true : undefined)
-const needs = computed(() => (cloudFirst.value === undefined ? undefined : loadedNeeds.value))
 const pickedKey = ref<string | null>(null)
 
 function pick(key: string | null): void {
@@ -155,25 +154,29 @@ useResizeObserver(aboutText, () => {
   }
 })
 
-const choices = computed(() =>
-  targetChoices({
+function choicesWith(knownNeeds: CatalogWorkflowNeeds | null | undefined): TargetChoice[] {
+  return targetChoices({
     workflow: props.workflow,
     installations: props.installations,
     versions: versions.value,
-    needs: needs.value,
+    needs: knownNeeds,
     isRunning: (id) => sessionStore.isRunning(id),
     signedIn: authStore.isSignedIn,
     online: online.value
   })
-)
+}
+const lastWhere = computed(() => (isRunWhere(lastRunWhere.value) ? lastRunWhere.value : null))
+const waitingForMachine = computed(() => {
+  if (cloudFirst.value !== undefined || pickedKey.value !== null) return false
+  const all = choicesWith(loadedNeeds.value)
+  return bestChoice(all, lastWhere.value, true)?.key !== bestChoice(all, lastWhere.value)?.key
+})
+const needs = computed(() => (waitingForMachine.value ? undefined : loadedNeeds.value))
+const choices = computed(() => choicesWith(needs.value))
 const selected = computed<TargetChoice | null>(
   () =>
     choices.value.find((choice) => choice.key === pickedKey.value && !choice.disabled) ??
-    bestChoice(
-      choices.value,
-      isRunWhere(lastRunWhere.value) ? lastRunWhere.value : null,
-      cloudFirst.value === true
-    )
+    bestChoice(choices.value, lastWhere.value, cloudFirst.value === true)
 )
 
 const models = computed(() => needs.value?.models ?? [])
@@ -252,7 +255,7 @@ function rememberResolution(filename: string | null, event: Event): void {
 function dropPreview(filename: string | null): void {
   if (filename) failedPreviews.value = new Set([...failedPreviews.value, filename])
 }
-const placeKnown = computed(() => cloudFirst.value !== undefined || pickedKey.value !== null)
+const placeKnown = computed(() => !waitingForMachine.value)
 const shown = computed(() =>
   placeKnown.value ? (selected.value ?? choices.value[0] ?? null) : null
 )
@@ -546,6 +549,7 @@ const shownRows = computed(() =>
 
 const action = computed<{ label: string; disabled: boolean; run: () => void }>(() => {
   const choice = selected.value
+  if (!placeKnown.value) return { label: t('common.loading'), disabled: true, run: () => {} }
   if (!choice) return { label: t('workflowLaunch.openHub'), disabled: false, run: openOnHub }
   if (choice.where === 'cloud') {
     if (choice.state === 'signed-out') {
