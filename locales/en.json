@@ -339,6 +339,10 @@
     "fileDownloadFailed": "Check Downloads, then try again.",
     "inputDownloadFailed": "Couldn't download {name}. Try again.",
     "noDiskSpace": "There is not enough disk space for this workflow's models. Free up space, then try again.",
+    "gatedModel": "A model here is gated. Use Get access to sign in to Hugging Face and accept its license agreement, then try again.",
+    "gatedModels": "{count} models here are gated. Use Get access to sign in to Hugging Face and accept their license agreements, then try again.",
+    "gatedFile": "To download this gated model, sign in to Hugging Face and accept its license agreement.",
+    "gatedDownloadFailed": "This model is gated. Sign in to Hugging Face and accept its license agreement, then try again.",
     "update": {
       "running": "Updating {name}",
       "amount": "· {amount}",
@@ -388,7 +392,15 @@
       "downloadingCount": "{count} downloading",
       "downloadAll": "Download all",
       "percent": "{percent}%",
-      "downloadFailedNamed": "Couldn't download {name}. {reason}"
+      "downloadFailedNamed": "Couldn't download {name}. {reason}",
+      "gated": "Gated",
+      "gatedHintLabel": "Note:",
+      "gatedHint": "{count} model is gated. To download it, sign in to Hugging Face and accept its license agreement. | {count} models are gated. To download them, sign in to Hugging Face and accept their license agreements.",
+      "gatedTooltip": "This model is gated. Sign in to Hugging Face and accept its license agreement to access it.",
+      "gatedDownloadTooltip": "To download this gated model, sign in to Hugging Face and accept its license agreement.",
+      "getAccess": "Get access",
+      "getAccessNamed": "Get access to {name} on Hugging Face",
+      "accessFailed": "Couldn't open the Hugging Face page"
     },
     "action": {
       "logIn": "Log in to Comfy Cloud",

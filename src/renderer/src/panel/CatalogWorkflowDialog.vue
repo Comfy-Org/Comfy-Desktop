@@ -380,18 +380,23 @@ interface ModelRow {
   filename: string
   sizeBytes: number | null
   missing: boolean
+  gatedRepoUrl: string | null
 }
 
 const frozenOrders = ref<ReadonlyMap<string, readonly string[]>>(new Map())
 
 const modelRows = computed<ModelRow[]>(() => {
-  const rows = models.value.map((model) => ({
-    key: modelKey(model),
-    file: { directory: model.directory, filename: model.filename },
-    filename: model.filename,
-    sizeBytes: model.sizeBytes,
-    missing: modelMissing(model)
-  }))
+  const rows = models.value.map((model) => {
+    const missing = modelMissing(model)
+    return {
+      key: modelKey(model),
+      file: { directory: model.directory, filename: model.filename },
+      filename: model.filename,
+      sizeBytes: model.sizeBytes,
+      missing,
+      gatedRepoUrl: missing ? (model.gatedRepoUrl ?? null) : null
+    }
+  })
   const order = selected.value ? frozenOrders.value.get(selected.value.key) : undefined
   if (order) return rows.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))
   return [...rows.filter((row) => row.missing), ...rows.filter((row) => !row.missing)]
@@ -446,11 +451,52 @@ function isDownloading(row: ModelRow): boolean {
 
 const downloadingRows = computed(() => modelRows.value.filter(isDownloading))
 
+function isGated(row: ModelRow): boolean {
+  return row.gatedRepoUrl !== null && !isDownloading(row)
+}
+
+const gatedRows = computed(() =>
+  selected.value?.where === 'local' ? modelRows.value.filter(isGated) : []
+)
+
 const downloadableRows = computed(() =>
   selected.value?.where === 'local'
-    ? modelRows.value.filter((row) => row.missing && !isDownloading(row))
+    ? modelRows.value.filter((row) => row.missing && !isDownloading(row) && !isGated(row))
     : []
 )
+
+async function getAccess(row: ModelRow): Promise<void> {
+  if (!row.gatedRepoUrl) return
+  error.value = ''
+  const opened = await window.api.openCatalogModelAccess(row.gatedRepoUrl).catch(() => false)
+  if (!opened) {
+    error.value = t('workflowLaunch.needs.accessFailed')
+    return
+  }
+  const focused = document.activeElement
+  await refreshNeeds()
+  await nextTick()
+  if (focused instanceof HTMLElement && !focused.isConnected) {
+    ;(rowButton('download', row) ?? needsList.value)?.focus()
+  }
+}
+
+function gatedRefusal(count: number): string {
+  return count === 1 ? t('workflowLaunch.gatedModel') : t('workflowLaunch.gatedModels', { count })
+}
+
+const gatedHint = computed(() =>
+  t('workflowLaunch.needs.gatedHint', { count: gatedRows.value.length }, gatedRows.value.length)
+)
+
+async function pointToGetAccess(): Promise<void> {
+  error.value = gatedRefusal(gatedRows.value.length)
+  const first = gatedRows.value[0]
+  if (!first) return
+  if (!shownRows.value.includes(first)) showAllFiles.value = true
+  await nextTick()
+  rowButton('get-access', first)?.focus()
+}
 
 async function refreshNeeds(): Promise<void> {
   const request = ++needsRequest
@@ -493,7 +539,7 @@ async function downloadFile(row: ModelRow): Promise<void> {
   }
 }
 
-function rowButton(kind: 'download' | 'cancel', row: ModelRow): HTMLElement | null {
+function rowButton(kind: 'download' | 'cancel' | 'get-access', row: ModelRow): HTMLElement | null {
   const rowItem = needsList.value?.querySelector(`[data-row-key="${CSS.escape(row.key)}"]`)
   return (
     rowItem?.querySelector<HTMLElement>(
@@ -573,7 +619,7 @@ const action = computed<{ label: string; disabled: boolean; run: () => void }>((
     return {
       label: t('workflowLaunch.action.downloadAndOpen'),
       disabled: downloadingRows.value.length > 0,
-      run: () => void launch(choice)
+      run: () => void (gatedRows.value.length > 0 ? pointToGetAccess() : launch(choice))
     }
   }
   return {
@@ -897,6 +943,7 @@ const confirmingDownload = ref(false)
 function downloadNeedsConfirm(): boolean {
   const choice = selected.value
   if (choice?.where !== 'local' || choice.state !== 'missing') return false
+  if (gatedRows.value.length > 0) return false
   return missingBytes.value === null || missingBytes.value > CONFIRM_DOWNLOAD_ABOVE_BYTES
 }
 
@@ -1071,6 +1118,16 @@ onMounted(loadBuildDetails)
                 {{ t('workflowLaunch.needs.retry') }}
               </button>
             </p>
+            <p
+              v-if="gatedRows.length > 0"
+              class="m-0 mt-2 text-xs/4.5 text-muted-foreground"
+              data-testid="workflow-needs-gated-hint"
+            >
+              <span class="font-medium text-warning">
+                {{ t('workflowLaunch.needs.gatedHintLabel') }}
+              </span>
+              {{ gatedHint }}
+            </p>
             <ul
               v-if="needsLoading"
               class="m-0 mt-1.5 list-none p-0"
@@ -1105,6 +1162,20 @@ onMounted(loadBuildDetails)
                 <span class="min-w-0 flex-1 truncate text-foreground" :title="row.key">
                   {{ row.filename }}
                 </span>
+                <Tooltip
+                  v-if="isGated(row)"
+                  class="shrink-0"
+                  :text="t('workflowLaunch.needs.gatedTooltip')"
+                  :delay-ms="0"
+                >
+                  <span
+                    tabindex="0"
+                    class="shrink-0 rounded-sm text-xs text-warning outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    :data-testid="`workflow-needs-gated-${row.filename}`"
+                  >
+                    {{ t('workflowLaunch.needs.gated') }}
+                  </span>
+                </Tooltip>
                 <span
                   v-if="rowProgress(row) !== null"
                   class="w-14 shrink-0 text-right text-xs text-muted-foreground tabular-nums"
@@ -1118,7 +1189,25 @@ onMounted(loadBuildDetails)
                 >
                   {{ formatBytes(row.sizeBytes) }}
                 </span>
-                <span class="flex size-4 shrink-0 items-center justify-center">
+                <Tooltip
+                  v-if="isGated(row)"
+                  class="shrink-0"
+                  side="left"
+                  :delay-ms="0"
+                  :text="t('workflowLaunch.needs.gatedDownloadTooltip')"
+                >
+                  <Button
+                    variant="link"
+                    size="link"
+                    class="h-5 shrink-0 py-0 text-xs/4 text-foreground underline underline-offset-2"
+                    :aria-label="t('workflowLaunch.needs.getAccessNamed', { name: row.filename })"
+                    :data-testid="`workflow-needs-get-access-${row.filename}`"
+                    @click="getAccess(row)"
+                  >
+                    {{ t('workflowLaunch.needs.getAccess') }}
+                  </Button>
+                </Tooltip>
+                <span v-else class="flex size-4 shrink-0 items-center justify-center">
                   <Button
                     v-if="isDownloading(row)"
                     variant="muted-textonly"

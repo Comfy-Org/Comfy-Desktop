@@ -11,7 +11,9 @@ const mocks = vi.hoisted(() => ({
   listHomeWorkflows: vi.fn<(locale: string) => Promise<unknown[]>>(),
   listCatalogWorkflows: vi.fn<(locale: string) => Promise<unknown[]>>(),
   warmCatalogWorkflows: vi.fn<(locale: string) => void>(),
-  arrivingListeners: new Set<(locale: string, cards: unknown[]) => void>()
+  arrivingListeners: new Set<(locale: string, cards: unknown[]) => void>(),
+  openWorkflowModelAccessWindow: vi.fn<(sender: unknown, url: unknown) => Promise<boolean>>(),
+  forgetGatedLookups: vi.fn()
 }))
 
 vi.mock('electron', () => ({
@@ -22,7 +24,10 @@ vi.mock('electron', () => ({
 vi.mock('../../apps/localBuild', () => ({ usableLocalBuilds: async () => [] }))
 vi.mock('../../apps/machine', () => ({ machine: async () => ({ platform: 'darwin' }) }))
 vi.mock('../../catalog/launchWorkflow', () => ({ launchCatalogWorkflow: vi.fn() }))
-vi.mock('../../catalog/workflowNeeds', () => ({ catalogWorkflowNeeds: vi.fn() }))
+vi.mock('../../catalog/workflowNeeds', () => ({
+  catalogWorkflowNeeds: vi.fn(),
+  forgetGatedLookups: mocks.forgetGatedLookups
+}))
 vi.mock('../../catalog/workflows', () => ({
   hubUrlForListedWorkflow: mocks.hubUrlForListedWorkflow,
   listCatalogWorkflows: mocks.listCatalogWorkflows,
@@ -35,6 +40,9 @@ vi.mock('../../catalog/workflows', () => ({
 }))
 vi.mock('../i18n', () => ({ getLocale: () => 'en' }))
 vi.mock('../openExternal', () => ({ tryOpenExternalUrl: mocks.tryOpenExternalUrl }))
+vi.mock('../modelAccessPage', () => ({
+  openWorkflowModelAccessWindow: mocks.openWorkflowModelAccessWindow
+}))
 
 const { registerCatalogHandlers } = await import('./registerCatalogHandlers')
 
@@ -153,5 +161,47 @@ describe('catalog:machine', () => {
     const handler = mocks.handlers.get('catalog:machine')
 
     await expect(Promise.resolve(handler?.({}))).resolves.toEqual({ platform: 'darwin' })
+  })
+})
+
+describe('catalog:open-model-access', () => {
+  const sender = { id: 'panel' }
+  const url = 'https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy'
+
+  function openModelAccess(asked: unknown) {
+    const handler = mocks.handlers.get('catalog:open-model-access')
+    if (!handler) throw new Error('catalog:open-model-access is not registered')
+    return Promise.resolve(handler({ sender }, asked))
+  }
+
+  beforeEach(() => {
+    mocks.handlers.clear()
+    mocks.openWorkflowModelAccessWindow.mockReset()
+    mocks.forgetGatedLookups.mockReset()
+    registerCatalogHandlers()
+  })
+
+  it('opens the access window for the asking page, then forgets the gated answers once it closes', async () => {
+    let closeWindow!: (opened: boolean) => void
+    mocks.openWorkflowModelAccessWindow.mockReturnValue(
+      new Promise<boolean>((resolve) => (closeWindow = resolve))
+    )
+
+    const answer = openModelAccess(url)
+    expect(mocks.openWorkflowModelAccessWindow).toHaveBeenCalledExactlyOnceWith(sender, url)
+    expect(mocks.forgetGatedLookups, 'the window is still open').not.toHaveBeenCalled()
+
+    closeWindow(true)
+
+    await expect(answer).resolves.toBe(true)
+    expect(mocks.forgetGatedLookups).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the gated answers when no window opened', async () => {
+    mocks.openWorkflowModelAccessWindow.mockResolvedValue(false)
+
+    await expect(openModelAccess('https://example.com/model')).resolves.toBe(false)
+
+    expect(mocks.forgetGatedLookups).not.toHaveBeenCalled()
   })
 })

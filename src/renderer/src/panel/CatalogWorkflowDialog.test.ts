@@ -29,6 +29,7 @@ const catalogWorkflowNeeds = vi.fn<ElectronApi['catalogWorkflowNeeds']>()
 const catalogMachine = vi.fn<ElectronApi['catalogMachine']>()
 const downloadCatalogWorkflowFile = vi.fn<ElectronApi['downloadCatalogWorkflowFile']>()
 const cancelCatalogWorkflowFile = vi.fn<ElectronApi['cancelCatalogWorkflowFile']>()
+const openCatalogModelAccess = vi.fn<ElectronApi['openCatalogModelAccess']>()
 let fileProgress: Parameters<ElectronApi['onCatalogWorkflowFileProgress']>[0] = () => {}
 const signIn = vi.fn()
 const openExternal = vi.fn<ElectronApi['openExternal']>()
@@ -234,6 +235,7 @@ beforeEach(() => {
   catalogMachine.mockReset().mockResolvedValue({ platform: 'win32', gpuMemoryGb: 12 })
   downloadCatalogWorkflowFile.mockReset().mockResolvedValue({ downloaded: true })
   cancelCatalogWorkflowFile.mockReset().mockResolvedValue()
+  openCatalogModelAccess.mockReset().mockResolvedValue(true)
   signIn.mockReset().mockResolvedValue({ signedIn: true })
   openExternal.mockReset().mockResolvedValue()
   getDetailSections.mockReset().mockResolvedValue(UPDATE_SECTIONS)
@@ -248,6 +250,7 @@ beforeEach(() => {
       catalogMachine,
       downloadCatalogWorkflowFile,
       cancelCatalogWorkflowFile,
+      openCatalogModelAccess,
       onCatalogWorkflowFileProgress: (
         listener: Parameters<ElectronApi['onCatalogWorkflowFileProgress']>[0]
       ) => {
@@ -2479,6 +2482,249 @@ describe('the workflow page', () => {
     expect(click.defaultPrevented).toBe(true)
     expect(openExternal).toHaveBeenCalledExactlyOnceWith(
       `${tutorialUrl}?utm_source=comfy_desktop&utm_medium=product&utm_campaign=workflow_dialog_tutorial`
+    )
+  })
+})
+
+describe('a workflow with a gated Hugging Face model', () => {
+  const REPO = 'https://huggingface.co/Lightricks/LTX-2.3'
+  const GATED_NEEDS: CatalogWorkflowNeeds = {
+    ...NEEDS,
+    models: [
+      {
+        filename: 'ltx_fp8.safetensors',
+        directory: 'diffusion_models',
+        sizeBytes: null,
+        gatedRepoUrl: REPO
+      },
+      { filename: 'ltx_vae.safetensors', directory: 'vae', sizeBytes: 300_000_000 }
+    ]
+  }
+  const HINT =
+    'Note: 1 model is gated. To download it, sign in to Hugging Face and accept its license agreement.'
+
+  function words(text: string): string {
+    return text.replace(/\s+/g, ' ').trim()
+  }
+
+  beforeEach(() => {
+    catalogWorkflowNeeds.mockResolvedValue(GATED_NEEDS)
+  })
+
+  it('marks the gated file, says what to do above the list, and leaves it out of Download all', async () => {
+    const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+
+    expect(words(dialog.get('[data-testid="workflow-needs-gated-hint"]').text())).toBe(HINT)
+    expect(dialog.get('[data-testid="workflow-needs-gated-ltx_fp8.safetensors"]').text()).toBe(
+      'Gated'
+    )
+    expect(dialog.find('[data-testid="workflow-needs-gated-ltx_vae.safetensors"]').exists()).toBe(
+      false
+    )
+    const getAccess = dialog.get('[data-testid="workflow-needs-get-access-ltx_fp8.safetensors"]')
+    expect(getAccess.text()).toBe('Get access')
+    expect(getAccess.attributes('aria-label')).toBe(
+      'Get access to ltx_fp8.safetensors on Hugging Face'
+    )
+    expect(
+      dialog.find('[data-testid="workflow-needs-download-ltx_fp8.safetensors"]').exists(),
+      'a gated file has no download button that would only fail'
+    ).toBe(false)
+    expect(
+      dialog.find('[data-testid="workflow-needs-download-ltx_vae.safetensors"]').exists()
+    ).toBe(true)
+    expect(dialog.get('[data-testid="workflow-needs-download-all"]').text()).toBe(
+      'Download all · 300 MB'
+    )
+  })
+
+  it('says nothing about the gate for a build that already has the file', async () => {
+    const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
+    await pickTarget(dialog, 'local:lab')
+
+    expect(dialog.find('[data-testid="workflow-needs-gated-hint"]').exists()).toBe(false)
+    expect(
+      dialog.find('[data-testid="workflow-needs-get-access-ltx_fp8.safetensors"]').exists()
+    ).toBe(false)
+  })
+
+  it('opens Hugging Face from Get access, and checks the files again once that window closes', async () => {
+    let closeWindow!: (opened: boolean) => void
+    openCatalogModelAccess.mockReturnValue(
+      new Promise<boolean>((resolve) => (closeWindow = resolve))
+    )
+    const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+    const checks = catalogWorkflowNeeds.mock.calls.length
+
+    await dialog
+      .get('[data-testid="workflow-needs-get-access-ltx_fp8.safetensors"]')
+      .trigger('click')
+    expect(openCatalogModelAccess).toHaveBeenCalledExactlyOnceWith(REPO)
+    expect(catalogWorkflowNeeds, 'the window is still open').toHaveBeenCalledTimes(checks)
+
+    catalogWorkflowNeeds.mockResolvedValue(NEEDS)
+    closeWindow(true)
+    await flushPromises()
+
+    expect(catalogWorkflowNeeds).toHaveBeenCalledTimes(checks + 1)
+    expect(dialog.find('[data-testid="workflow-needs-gated-hint"]').exists()).toBe(false)
+    expect(
+      dialog.find('[data-testid="workflow-needs-download-ltx_fp8.safetensors"]').exists(),
+      'with access granted the file downloads like any other'
+    ).toBe(true)
+  })
+
+  it.each([
+    {
+      how: 'answers that no window opened',
+      setUp: () => openCatalogModelAccess.mockResolvedValue(false)
+    },
+    {
+      how: 'fails',
+      setUp: () => openCatalogModelAccess.mockRejectedValue(new Error('no host window'))
+    }
+  ])('says the Hugging Face page did not open when the bridge $how', async ({ setUp }) => {
+    setUp()
+    const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+    const checks = catalogWorkflowNeeds.mock.calls.length
+
+    await dialog
+      .get('[data-testid="workflow-needs-get-access-ltx_fp8.safetensors"]')
+      .trigger('click')
+    await flushPromises()
+
+    expect(dialog.get('[data-testid="catalog-workflow-error"]').text()).toBe(
+      "Couldn't open the Hugging Face page"
+    )
+    expect(catalogWorkflowNeeds, 'nothing changed without the window').toHaveBeenCalledTimes(checks)
+  })
+
+  it('moves focus to the file’s download button once access is granted and Get access goes away', async () => {
+    let closeWindow!: (opened: boolean) => void
+    openCatalogModelAccess.mockReturnValue(
+      new Promise<boolean>((resolve) => (closeWindow = resolve))
+    )
+    const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+    await pressWithKeyboard(dialog, 'workflow-needs-get-access-ltx_fp8.safetensors')
+
+    catalogWorkflowNeeds.mockResolvedValue(NEEDS)
+    closeWindow(true)
+    await flushPromises()
+
+    expect(document.activeElement).toBe(
+      dialog.get('[data-testid="workflow-needs-download-ltx_fp8.safetensors"]').element
+    )
+  })
+
+  it('moves focus to the file list once access is granted and the file needs no download', async () => {
+    let closeWindow!: (opened: boolean) => void
+    openCatalogModelAccess.mockReturnValue(
+      new Promise<boolean>((resolve) => (closeWindow = resolve))
+    )
+    const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+    await pressWithKeyboard(dialog, 'workflow-needs-get-access-ltx_fp8.safetensors')
+
+    catalogWorkflowNeeds.mockResolvedValue({
+      ...NEEDS,
+      missingByBuild: { ...NEEDS.missingByBuild, sandbox: ['vae/ltx_vae.safetensors'] }
+    })
+    closeWindow(true)
+    await flushPromises()
+
+    expect(
+      dialog.find('[data-testid="workflow-needs-download-ltx_fp8.safetensors"]').exists()
+    ).toBe(false)
+    expect(document.activeElement).toBe(dialog.get('[data-testid="workflow-needs-list"]').element)
+  })
+
+  it('starts nothing from Download and open while a file is gated, and points to Get access', async () => {
+    const dialogs = useDialogs()
+    const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+    await vi.waitFor(() =>
+      expect(document.activeElement?.getAttribute('data-testid')).toBe('catalog-workflow-target')
+    )
+
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+
+    expect(launchCatalogWorkflow).not.toHaveBeenCalled()
+    expect(downloadCatalogWorkflowFile).not.toHaveBeenCalled()
+    expect(dialog.get('[data-testid="catalog-workflow-error"]').text()).toBe(
+      'A model here is gated. Use Get access to sign in to Hugging Face and accept its license agreement, then try again.'
+    )
+    expect(document.activeElement?.getAttribute('data-testid')).toBe(
+      'workflow-needs-get-access-ltx_fp8.safetensors'
+    )
+
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await flushPromises()
+    expect(dialogs.state.kind, 'no download to confirm when nothing would download').not.toBe(
+      'confirm'
+    )
+    expect(launchCatalogWorkflow).not.toHaveBeenCalled()
+  })
+
+  it('opens the full list when the gated file is past the first rows, and points to its Get access', async () => {
+    const open = Array.from({ length: 6 }, (_, index) => ({
+      filename: `open-${index}.safetensors`,
+      directory: 'checkpoints',
+      sizeBytes: 1_000_000
+    }))
+    catalogWorkflowNeeds.mockResolvedValue({
+      ...GATED_NEEDS,
+      models: [...open, GATED_NEEDS.models[0]!, GATED_NEEDS.models[1]!],
+      missingByBuild: {
+        ...GATED_NEEDS.missingByBuild,
+        sandbox: [
+          ...open.map(({ directory, filename }) => `${directory}/${filename}`),
+          'diffusion_models/ltx_fp8.safetensors',
+          'vae/ltx_vae.safetensors'
+        ]
+      }
+    })
+    const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+    await vi.waitFor(() =>
+      expect(document.activeElement?.getAttribute('data-testid')).toBe('catalog-workflow-target')
+    )
+    expect(
+      dialog.find('[data-testid="workflow-needs-get-access-ltx_fp8.safetensors"]').exists(),
+      'the gated file starts below the cut'
+    ).toBe(false)
+
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+
+    expect(launchCatalogWorkflow).not.toHaveBeenCalled()
+    expect(document.activeElement?.getAttribute('data-testid')).toBe(
+      'workflow-needs-get-access-ltx_fp8.safetensors'
+    )
+  })
+
+  it('counts every gated file in the message', async () => {
+    catalogWorkflowNeeds.mockResolvedValue({
+      ...GATED_NEEDS,
+      models: GATED_NEEDS.models.map((model) => ({ ...model, gatedRepoUrl: REPO }))
+    })
+    const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+
+    expect(words(dialog.get('[data-testid="workflow-needs-gated-hint"]').text())).toBe(
+      'Note: 2 models are gated. To download them, sign in to Hugging Face and accept their license agreements.'
+    )
+    expect(dialog.find('[data-testid="workflow-needs-download-all"]').exists()).toBe(false)
+
+    await dialog.get('[data-testid="catalog-workflow-action"]').trigger('click')
+    await flushPromises()
+
+    expect(dialog.get('[data-testid="catalog-workflow-error"]').text()).toBe(
+      '2 models here are gated. Use Get access to sign in to Hugging Face and accept their license agreements, then try again.'
     )
   })
 })
