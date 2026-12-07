@@ -1,15 +1,27 @@
 import * as i18n from './i18n'
 
+export interface WorkStoppedByUpdate {
+  builds: boolean
+  installs: boolean
+}
+
+export function appUpdateVersionLabel(version: string): string {
+  return version.startsWith('v') ? version : `v${version}`
+}
+
 export function appUpdateReadyTitle(version: string | null): string {
   return version
-    ? i18n.t('appUpdate.readyTitle', { version })
+    ? i18n.t('appUpdate.readyTitle', { version: appUpdateVersionLabel(version) })
     : i18n.t('appUpdate.readyTitleNoVersion')
 }
 
-export function appUpdateReadyMessage(buildsWillStop: boolean): string {
-  return buildsWillStop
-    ? i18n.t('appUpdate.readyMessageStopsBuilds')
-    : i18n.t('appUpdate.readyMessage')
+export function appUpdateReadyMessage(stopped: WorkStoppedByUpdate): string {
+  if (stopped.builds && stopped.installs) {
+    return i18n.t('appUpdate.readyMessageStopsBuildsAndInstalls')
+  }
+  if (stopped.builds) return i18n.t('appUpdate.readyMessageStopsBuilds')
+  if (stopped.installs) return i18n.t('appUpdate.readyMessageStopsInstalls')
+  return i18n.t('appUpdate.readyMessage')
 }
 
 export function localBuildsWillStop(
@@ -20,4 +32,17 @@ export function localBuildsWillStop(
     if (session.proc) return true
   }
   return launchingCategories.includes('local')
+}
+
+export function installsWillStop(
+  operationIds: Iterable<string>,
+  sessionIds: Iterable<string>,
+  installRunning: boolean
+): boolean {
+  if (installRunning) return true
+  const sessions = new Set(sessionIds)
+  for (const id of operationIds) {
+    if (!sessions.has(id)) return true
+  }
+  return false
 }

@@ -8,24 +8,34 @@ vi.mock('./i18n', () => ({
 import {
   appUpdateReadyMessage,
   appUpdateReadyTitle,
+  appUpdateVersionLabel,
+  installsWillStop,
   localBuildsWillStop
 } from './appUpdateReadyCopy'
 
 describe('Desktop update ready copy', () => {
   it('names the version in the title', () => {
-    expect(appUpdateReadyTitle('1.2.5')).toBe('appUpdate.readyTitle {"version":"1.2.5"}')
+    expect(appUpdateReadyTitle('1.2.5')).toBe('appUpdate.readyTitle {"version":"v1.2.5"}')
   })
 
   it('falls back to a title without a version', () => {
     expect(appUpdateReadyTitle(null)).toBe('appUpdate.readyTitleNoVersion')
   })
 
-  it('says Desktop closes and opens again when no build is running', () => {
-    expect(appUpdateReadyMessage(false)).toBe('appUpdate.readyMessage')
+  it.each([
+    ['1.2.5', 'v1.2.5'],
+    ['v1.2.5', 'v1.2.5']
+  ])('labels version %s as %s', (version, label) => {
+    expect(appUpdateVersionLabel(version)).toBe(label)
   })
 
-  it('warns that running builds stop', () => {
-    expect(appUpdateReadyMessage(true)).toBe('appUpdate.readyMessageStopsBuilds')
+  it.each([
+    [{ builds: false, installs: false }, 'appUpdate.readyMessage'],
+    [{ builds: true, installs: false }, 'appUpdate.readyMessageStopsBuilds'],
+    [{ builds: false, installs: true }, 'appUpdate.readyMessageStopsInstalls'],
+    [{ builds: true, installs: true }, 'appUpdate.readyMessageStopsBuildsAndInstalls']
+  ])('picks the message for %o', (stopped, key) => {
+    expect(appUpdateReadyMessage(stopped)).toBe(key)
   })
 })
 
@@ -44,5 +54,29 @@ describe('localBuildsWillStop', () => {
 
   it('is false while only a remote ComfyUI is connecting', () => {
     expect(localBuildsWillStop([], ['remote', undefined])).toBe(false)
+  })
+})
+
+describe('installsWillStop', () => {
+  it('is true while an install runs', () => {
+    expect(installsWillStop([], [], true)).toBe(true)
+  })
+
+  it('is true for an operation that is not a session', () => {
+    expect(installsWillStop(['build-1'], ['build-2'], false)).toBe(true)
+  })
+
+  it('ignores operations that belong to a starting or running session', () => {
+    expect(
+      installsWillStop(
+        ['build-1', 'performance-test:build-2'],
+        ['build-1', 'performance-test:build-2'],
+        false
+      )
+    ).toBe(false)
+  })
+
+  it('is false when nothing is in progress', () => {
+    expect(installsWillStop([], [], false)).toBe(false)
   })
 })

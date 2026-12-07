@@ -5291,7 +5291,7 @@ describe('PanelApp', () => {
 
     expect(mockModal.confirm).toHaveBeenCalledTimes(1)
     expect(mockModal.confirm.mock.calls[0]?.[0]).toMatchObject({
-      title: 'Comfy Desktop 1.2.3 is ready',
+      title: 'Comfy Desktop v1.2.3 is ready',
       confirmLabel: 'Update & restart'
     })
     expect(mockState.installUpdate).toHaveBeenCalledTimes(1)
@@ -5339,7 +5339,7 @@ describe('PanelApp', () => {
 
     expect(mockModal.confirm).toHaveBeenCalledTimes(1)
     expect(mockModal.confirm.mock.calls[0]?.[0]).toMatchObject({
-      title: 'Comfy Desktop 1.2.3 is ready'
+      title: 'Comfy Desktop v1.2.3 is ready'
     })
     expect(mockState.installUpdate).toHaveBeenCalledTimes(1)
   })
