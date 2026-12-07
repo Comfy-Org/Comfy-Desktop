@@ -31,11 +31,21 @@ const mocks = vi.hoisted(() => ({
   lifecycleListeners: new Set<() => void>(),
   setActivePanel: vi.fn(),
   syncCloudWindowWorkspace: vi.fn(),
-  maximizeIfPendingReveal: vi.fn()
+  maximizeIfPendingReveal: vi.fn(),
+  navigatorOpen: vi.fn(async (_url: string) => 'loaded'),
+  presetPick: vi.fn(async () => true),
+  steps: [] as string[]
+}))
+
+vi.mock('../host/buildNavigator', () => ({
+  navigatorFor: () => ({ open: mocks.navigatorOpen })
 }))
 
 vi.mock('../lib/cloudWorkspace', () => ({
   syncCloudWindowWorkspace: mocks.syncCloudWindowWorkspace
+}))
+vi.mock('../cloud/deploymentPick', () => ({
+  presetCloudDeploymentPick: mocks.presetPick
 }))
 vi.mock('../host/panelView', () => ({ setActivePanel: mocks.setActivePanel }))
 vi.mock('../host/registry', () => ({
@@ -92,6 +102,7 @@ import {
   localBuildsForEach,
   NO_WORKFLOW_GRACE_MS,
   openCatalogInComfy,
+  openCloudDeployment,
   openEmbeddedWorkflow,
   openInComfy,
   openSavedWorkflow,
@@ -131,6 +142,8 @@ class FakeWindow {
   windowKey = 7
   activePanel = 'comfy'
   page: Record<string, unknown> | null = null
+  titleBarText = 'Comfy Cloud'
+  titleBarView = { webContents: { isDestroyed: () => false, send: vi.fn() } }
 
   constructor(comfyUrl: string) {
     this.comfyUrl = comfyUrl
@@ -223,6 +236,7 @@ function openWindowsOnLaunch(): void {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.steps = []
   _resetForTest()
   forgetRuns()
   mocks.records = [
@@ -1174,5 +1188,93 @@ describe('opening the workflow saved in a file', () => {
         'x'
       )
     ).toEqual({ opened: false, error: 'apps.local.openUnknownBuild' })
+  })
+})
+
+describe('opening a Cloud deployment in the Comfy Cloud window', () => {
+  it('starts Comfy Cloud straight at the deployment, then keeps plain Cloud as its address', async () => {
+    mocks.records.push(CLOUD)
+    mocks.launchQuietly.mockImplementation(async (inst: { id: string }) => {
+      runCloud(inst.id)
+      windowFor(inst.id, `${CLOUD_URL}?workspace=ws-1&deployment=d1`)
+      return { ok: true }
+    })
+
+    expect(await openCloudDeployment('ws-1', 'd1')).toBe(true)
+
+    expect(mocks.launchQuietly).toHaveBeenCalledWith(CLOUD, {
+      pickerWorkspaceId: 'ws-1',
+      cloudDeploymentId: 'd1'
+    })
+    expect(mocks.navigatorOpen).not.toHaveBeenCalled()
+    expect(mocks.presetPick).not.toHaveBeenCalled()
+    expect((mocks.windows.get(CLOUD.id) as FakeWindow).comfyUrl).toBe(CLOUD_URL)
+    expect((mocks.windows.get(CLOUD.id) as FakeWindow).shown).toBe(true)
+  })
+
+  it('picks the deployment for the Cloud page before an open window loads it', async () => {
+    mocks.records.push(CLOUD)
+    runCloud(CLOUD.id)
+    windowFor(CLOUD.id, CLOUD_URL)
+    mocks.presetPick.mockImplementationOnce(async () => {
+      mocks.steps.push('pick')
+      return true
+    })
+    mocks.navigatorOpen.mockImplementationOnce(async () => {
+      mocks.steps.push('load')
+      return 'loaded'
+    })
+
+    expect(await openCloudDeployment('ws-2', 'd1')).toBe(true)
+
+    expect(mocks.presetPick).toHaveBeenCalledExactlyOnceWith(CLOUD, CLOUD_URL, 'ws-2', 'd1')
+    expect(mocks.steps).toEqual(['pick', 'load'])
+  })
+
+  it('moves an open Comfy Cloud window to the deployment in one load', async () => {
+    mocks.records.push(CLOUD)
+    runCloud(CLOUD.id)
+    windowFor(CLOUD.id, CLOUD_URL)
+
+    expect(await openCloudDeployment('ws-2', 'd1')).toBe(true)
+
+    expect(mocks.launchQuietly).not.toHaveBeenCalled()
+    expect(mocks.syncCloudWindowWorkspace).not.toHaveBeenCalled()
+    expect(mocks.navigatorOpen).toHaveBeenCalledExactlyOnceWith(
+      `${CLOUD_URL}?workspace=ws-2&deployment=d1`
+    )
+  })
+
+  it('reopens a closed Comfy Cloud window straight at the deployment while Cloud still runs', async () => {
+    mocks.records.push(CLOUD)
+    runCloud(CLOUD.id)
+
+    expect(await openCloudDeployment('ws-1', 'd2')).toBe(true)
+
+    expect(mocks.presetPick).toHaveBeenCalledExactlyOnceWith(CLOUD, CLOUD_URL, 'ws-1', 'd2')
+    expect(mocks.onLaunch).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ url: `${CLOUD_URL}?workspace=ws-1&deployment=d2` })
+    )
+    expect(mocks.navigatorOpen).not.toHaveBeenCalled()
+    expect((mocks.windows.get(CLOUD.id) as FakeWindow).comfyUrl).toBe(CLOUD_URL)
+  })
+
+  it('shows the deployment name in the Comfy Cloud title bar', async () => {
+    mocks.records.push(CLOUD)
+    runCloud(CLOUD.id)
+    const cloudWindow = windowFor(CLOUD.id, CLOUD_URL)
+
+    expect(await openCloudDeployment('ws-1', 'd1', 'hunyuan-prod')).toBe(true)
+
+    expect(cloudWindow.titleBarText).toBe('hunyuan-prod')
+    expect(cloudWindow.titleBarView.webContents.send).toHaveBeenCalledWith(
+      'comfy-titlebar:title-changed',
+      'hunyuan-prod'
+    )
+  })
+
+  it('says no when there is no Comfy Cloud to open it in', async () => {
+    expect(await openCloudDeployment('ws-1', 'd1')).toBe(false)
+    expect(mocks.launchQuietly).not.toHaveBeenCalled()
   })
 })

@@ -67,6 +67,7 @@ import type { LaunchCommand } from '../../../types/sources'
 import { randomUUID } from 'node:crypto'
 import { displayLaunchUrl } from '../../cloudUrl'
 import { cloudWorkspaceUrl } from '../../cloudWorkspace'
+import { presetCloudDeploymentPick } from '../../../cloud/deploymentPick'
 import type { ModelPathsOptions } from '../../models'
 import type { ActionContext, ActionResult } from './types'
 import { lastNLines, stripAnsi } from '../../stderrTail'
@@ -196,6 +197,13 @@ import {
   type ComfyFolderKind
 } from '../../startupArgFolders'
 import type { ComfyArgsSchema } from '../../comfy-args'
+
+function withCloudDeployment(url: string | undefined, deploymentId: unknown): string | undefined {
+  if (!url || typeof deploymentId !== 'string' || !deploymentId) return url
+  const withDeployment = new URL(url)
+  withDeployment.searchParams.set('deployment', deploymentId)
+  return withDeployment.href
+}
 
 export function desktopFeatureFlags(inst: InstallationRecord): Record<string, string> {
   const flags: Record<string, string> = {
@@ -1605,6 +1613,15 @@ async function runLaunch(
     if (abort.signal.aborted) return { ok: false, cancelled: true }
 
     if (_operationAborts.get(sessionId) === abort) _operationAborts.delete(sessionId)
+    const cloudDeploymentId = actionData?.cloudDeploymentId
+    if (
+      launchCmd.url &&
+      pickerWorkspaceId &&
+      typeof cloudDeploymentId === 'string' &&
+      cloudDeploymentId
+    ) {
+      await presetCloudDeploymentPick(inst, launchCmd.url, pickerWorkspaceId, cloudDeploymentId)
+    }
     const mode = _resolveLaunchMode(inst, actionData)
     _addSession(
       sessionId,
@@ -1616,7 +1633,7 @@ async function runLaunch(
     if (_onLaunch) {
       _onLaunch({
         port: launchCmd.port!,
-        url: launchCmd.url,
+        url: withCloudDeployment(launchCmd.url, actionData?.cloudDeploymentId),
         process: null,
         installation: inst,
         mode
