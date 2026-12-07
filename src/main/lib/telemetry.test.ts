@@ -455,6 +455,8 @@ describe('telemetry.bucketError', () => {
       )
     ).toBe('permissions')
     expect(telemetry.bucketError('Access\nis denied')).toBe('permissions')
+    expect(telemetry.bucketError("Denied\naccess to '/models'")).toBe('permissions')
+    expect(telemetry.bucketError('Denied: access to the model folder')).toBe('permissions')
     expect(telemetry.bucketError({ code: 'ERR_ACCESS_DENIED', message: 'blocked' })).toBe(
       'permissions'
     )
