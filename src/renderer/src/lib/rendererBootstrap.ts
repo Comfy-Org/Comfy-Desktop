@@ -160,7 +160,7 @@ function trackTelemetryAction(
   const scrubbed = scrubTelemetryContext(context)
   if (!options.skipPostHog) {
     try {
-      window.api.captureTelemetry(actionName, scrubbed)
+      window.api.captureTelemetry(actionName, { ...scrubbed, origin_role: rendererRole })
     } catch {}
     return
   }
@@ -287,7 +287,8 @@ async function initializeProviders(): Promise<void> {
             included_install_count: inventory.included_install_count,
             truncated: inventory.truncated,
             installs_json: installsJson.json,
-            installs_json_truncated: installsJson.truncated
+            installs_json_truncated: installsJson.truncated,
+            origin_role: rendererRole
           })
         } catch {}
       })

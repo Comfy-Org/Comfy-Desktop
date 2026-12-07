@@ -3121,6 +3121,23 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     })
   })
 
+  it('keeps the attribution on a PostHog exception that fills the property cap', () => {
+    const crowded: Record<string, string> = {}
+    for (let i = 0; i < 80; i++) crowded[`key_${i}`] = 'v'
+
+    telemetry.captureExceptionAndForward(new Error('panel broke'), {
+      ...crowded,
+      telemetry_origin: 'desktop_renderer',
+      origin_role: 'panel'
+    })
+
+    expect(exceptions[0]!.properties).toMatchObject({
+      telemetry_origin: 'desktop_renderer',
+      origin_role: 'panel'
+    })
+    expect(Object.keys(exceptions[0]!.properties ?? {})).toHaveLength(64)
+  })
+
   it('attributes events main captures to desktop_main in PostHog and on the Datadog copy', () => {
     const a = makeStubWebContents()
     telemetry.registerTelemetryRelayTarget(a.wc)

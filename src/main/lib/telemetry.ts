@@ -14,10 +14,8 @@ import {
 } from '@comfyorg/desktop-host-contract/src/shared/posthogConfig'
 import { isDatadogMirroredEvent } from '@comfyorg/desktop-host-contract/src/shared/datadogMirroredEvents'
 import {
-  asDesktopRendererRole,
-  asTelemetryOrigin,
-  ORIGIN_ROLE_KEY,
   TELEMETRY_ORIGIN_KEY,
+  telemetryAttributionOf,
   withDefaultTelemetryOrigin
 } from '@comfyorg/desktop-host-contract/src/shared/telemetryOrigin'
 import { bucketError as sharedBucketError } from '@comfyorg/desktop-host-contract/src/shared/errorBucket'
@@ -1091,7 +1089,11 @@ function deliverException(error: unknown, properties: TelemetryContext, forward:
         safeError,
         distinctId!,
         normalizeExceptionContext(
-          enforcePersonProcessingPolicy({ ...defaultEventProperties, ...properties })
+          enforcePersonProcessingPolicy({
+            ...telemetryAttributionOf(properties),
+            ...defaultEventProperties,
+            ...properties
+          })
         ) as TelemetryContext
       )
     }
@@ -1304,11 +1306,7 @@ export function forwardExceptionToRenderer(context: TelemetryContext = {}, error
     const value = context[key]
     if (typeof value === 'string' && FORWARDED_VERSION.test(value)) safeContext[key] = value
   }
-  const origin = asTelemetryOrigin(context[TELEMETRY_ORIGIN_KEY])
-  if (origin) safeContext[TELEMETRY_ORIGIN_KEY] = origin
-  const role =
-    origin === 'desktop_renderer' ? asDesktopRendererRole(context[ORIGIN_ROLE_KEY]) : null
-  if (role) safeContext[ORIGIN_ROLE_KEY] = role
+  Object.assign(safeContext, telemetryAttributionOf(context))
   const payload = {
     source: String(
       safeContext['source'] ?? safeContext['forwarded_source'] ?? 'captured-exception'

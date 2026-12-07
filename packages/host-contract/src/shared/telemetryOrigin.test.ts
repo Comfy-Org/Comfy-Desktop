@@ -1,11 +1,41 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, expectTypeOf, it } from 'vitest'
 
 import {
   asDesktopRendererRole,
   asTelemetryOrigin,
+  telemetryAttributionOf,
   withDefaultTelemetryOrigin,
-  withTelemetryOrigin
+  withTelemetryOrigin,
+  type DesktopRendererRole,
+  type TelemetryOrigin
 } from './telemetryOrigin'
+
+describe('telemetryAttributionOf', () => {
+  it('returns only the validated origin and Desktop window role', () => {
+    expect(
+      telemetryAttributionOf({ telemetry_origin: 'desktop_renderer', origin_role: 'panel', a: 1 })
+    ).toEqual({ telemetry_origin: 'desktop_renderer', origin_role: 'panel' })
+  })
+
+  it('drops the role for origins other than a Desktop window, and everything for unknown ones', () => {
+    expect(
+      telemetryAttributionOf({ telemetry_origin: 'hosted_frontend', origin_role: 'panel' })
+    ).toEqual({ telemetry_origin: 'hosted_frontend' })
+    expect(telemetryAttributionOf({ telemetry_origin: 'web', origin_role: 'panel' })).toEqual({})
+  })
+})
+
+describe('attribution result types', () => {
+  it('types the origin and role by what the helpers write, not what the input claimed', () => {
+    const replaced = withTelemetryOrigin({ origin_role: 'anything', a: 1 }, 'hosted_frontend')
+    expectTypeOf(replaced.telemetry_origin).toEqualTypeOf<TelemetryOrigin>()
+    expectTypeOf(replaced.origin_role).toEqualTypeOf<DesktopRendererRole | undefined>()
+    expectTypeOf(replaced.a).toEqualTypeOf<number>()
+
+    const defaulted = withDefaultTelemetryOrigin({ origin_role: 'anything' }, 'desktop_main')
+    expectTypeOf(defaulted.origin_role).toEqualTypeOf<string | DesktopRendererRole | undefined>()
+  })
+})
 
 describe('asTelemetryOrigin', () => {
   it('accepts each known origin', () => {

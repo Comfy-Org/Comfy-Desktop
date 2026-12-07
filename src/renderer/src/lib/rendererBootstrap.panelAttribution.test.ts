@@ -43,6 +43,17 @@ describe('panel Datadog attribution', () => {
     await vi.waitFor(() => expect(api['registerTelemetryProperties']).toHaveBeenCalled())
   })
 
+  it('sends a panel action to main with the panel role', async () => {
+    const { emitTelemetryAction } = await import('./telemetry')
+
+    emitTelemetryAction('comfy.desktop.install.not_started', { reason: 'dismissed' })
+
+    expect(api['captureTelemetry']).toHaveBeenCalledWith('comfy.desktop.install.not_started', {
+      reason: 'dismissed',
+      origin_role: 'panel'
+    })
+  })
+
   it('reports an uncaught panel error to main with the panel role', () => {
     window.dispatchEvent(new ErrorEvent('error', { message: 'boom', error: new Error('boom') }))
 

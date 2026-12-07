@@ -26,22 +26,39 @@ export function asDesktopRendererRole(value: unknown): DesktopRendererRole | nul
     : null
 }
 
+export interface TelemetryAttribution {
+  telemetry_origin: TelemetryOrigin
+  origin_role?: DesktopRendererRole
+}
+
+export type Attributed<T> = Omit<T, keyof TelemetryAttribution> & TelemetryAttribution
+
+export function telemetryAttributionOf(
+  properties: Record<string, unknown>
+): Partial<TelemetryAttribution> {
+  const origin = asTelemetryOrigin(properties[TELEMETRY_ORIGIN_KEY])
+  if (origin === null) return {}
+  const role =
+    origin === 'desktop_renderer' ? asDesktopRendererRole(properties[ORIGIN_ROLE_KEY]) : null
+  return role ? { telemetry_origin: origin, origin_role: role } : { telemetry_origin: origin }
+}
+
 export function withTelemetryOrigin<T extends Record<string, unknown>>(
   properties: T,
   origin: TelemetryOrigin,
   role: unknown = null
-): T {
+): Attributed<T> {
   const out: Record<string, unknown> = { ...properties, [TELEMETRY_ORIGIN_KEY]: origin }
   const desktopRole = origin === 'desktop_renderer' ? asDesktopRendererRole(role) : null
   if (desktopRole) out[ORIGIN_ROLE_KEY] = desktopRole
   else delete out[ORIGIN_ROLE_KEY]
-  return out as T
+  return out as Attributed<T>
 }
 
 export function withDefaultTelemetryOrigin<T extends Record<string, unknown>>(
   properties: T,
   origin: TelemetryOrigin
-): T {
+): T | Attributed<T> {
   if (asTelemetryOrigin(properties[TELEMETRY_ORIGIN_KEY]) !== null) return properties
   return withTelemetryOrigin(properties, origin, properties[ORIGIN_ROLE_KEY])
 }
