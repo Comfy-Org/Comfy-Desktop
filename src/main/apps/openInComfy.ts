@@ -47,6 +47,7 @@ import {
   isComfyPage,
   MARK_PAGE_STALE_SCRIPT,
   openGraphScript,
+  openPersistedWorkflowScript,
   openWorkflowScript,
   readOpenRequest,
   REFRESH_MODEL_LISTS_SCRIPT,
@@ -172,7 +173,7 @@ async function missingBuildText(build: string | undefined): Promise<string> {
 
 async function localTarget(page: WebContents | null, build?: string): Promise<Target>
 async function localTarget(
-  page: WebContents,
+  page: WebContents | null,
   build: string | undefined,
   scope: CatalogWorkflowScope
 ): Promise<Target | StartWindowClosed>
@@ -438,6 +439,26 @@ async function openGraphIn(
   const target =
     place.where === 'local' ? await localTarget(null, place.build) : await cloudTarget()
   return openScriptIn(target, openGraphScript(graph, workflowName(name)))
+}
+
+export async function openSavedWorkflow(
+  place: WorkflowPlace,
+  savedPath: string,
+  scope: CatalogWorkflowScope
+): Promise<CatalogWorkflowLaunch> {
+  try {
+    const target =
+      place.where === 'local'
+        ? await localTarget(null, place.build, scope)
+        : await cloudTarget(scope)
+    if ('startWindowClosed' in target) return { opened: false, error: '', dismissed: true }
+    return await openScriptIn(target, openPersistedWorkflowScript(savedPath), {
+      scope,
+      where: place.where
+    })
+  } catch {
+    return { opened: false, error: i18n.t('apps.local.openNotTaken') }
+  }
 }
 
 export async function openEmbeddedWorkflow(

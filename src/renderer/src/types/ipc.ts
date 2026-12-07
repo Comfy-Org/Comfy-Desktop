@@ -31,6 +31,8 @@ export type {
   LocalAssetPageRequest,
   OutputFolderPaths,
   CatalogWorkflow,
+  RecentWorkflow,
+  RecentWorkflowOpen,
   CatalogWorkflowCollection,
   CatalogWorkflowInput,
   CatalogWorkflowLicense,

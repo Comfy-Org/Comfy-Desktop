@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import zh from '@locales/zh.json'
 
-import { formatLastUsed, formatRelativeFromMs, relativeTime } from './datetime'
+import { formatLastUsed, formatRelativeFromMs, formatShortAge, relativeTime } from './datetime'
 import { appI18nOptions } from './i18nOptions'
 
 const MINUTE_MS = 60_000
@@ -99,5 +99,28 @@ describe('formatRelativeFromMs', () => {
     expect(formatRelativeFromMs(NOW - 5 * MINUTE_MS, english, NOW)).toBe('5m ago')
     expect(formatRelativeFromMs(NOW - 2 * HOUR_MS, english, NOW)).toBe('2h ago')
     expect(formatRelativeFromMs(at(16, 19), english, NOW)).toBe('2d ago')
+  })
+})
+
+describe('formatShortAge', () => {
+  it.each([
+    [NOW - 30_000, 'Now'],
+    [NOW - 12 * MINUTE_MS, '12m'],
+    [NOW - HOUR_MS, '1h'],
+    [at(17, 9), '1d'],
+    [NOW + MINUTE_MS, 'Now']
+  ])('labels %s with the short age %s', (then, label) => {
+    expect(formatShortAge(then, english, NOW)).toBe(label)
+  })
+
+  it('names the day for anything older than a month, and says nothing for no date', () => {
+    expect(formatShortAge(NOW - 40 * DAY_MS, english, NOW)).toBe(
+      new Date(NOW - 40 * DAY_MS).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+    )
+    expect(formatShortAge(Number.NaN, english, NOW)).toBe('')
+  })
+
+  it('speaks Chinese in Chinese', () => {
+    expect(formatShortAge(NOW - 3 * HOUR_MS, chinese, NOW)).toBe('3 小时')
   })
 })
