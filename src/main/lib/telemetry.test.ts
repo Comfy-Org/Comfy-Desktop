@@ -3007,6 +3007,64 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     expect(captured.map((call) => call.event)).toContain('comfy.desktop.telemetry.relay_dropped')
   })
 
+  it('never lets a new signal overtake older held ones after a failed send', () => {
+    const target = makeStubWebContents()
+    registerReadyRelayTarget(target.wc)
+    const realSend = target.wc.send.bind(target.wc)
+    let failNext = true
+    target.wc.send = ((channel: string, data: unknown) => {
+      if (failNext) {
+        failNext = false
+        throw new Error('ipc closed')
+      }
+      realSend(channel, data)
+    }) as typeof target.wc.send
+
+    telemetry.forwardToRenderer('comfy.desktop.execution.error', { i: 1 })
+    expect(target.sends).toHaveLength(0)
+    expect(telemetry._relayBufferLength()).toBe(1)
+
+    telemetry.forwardToRenderer('comfy.desktop.execution.error', { i: 2 })
+
+    expect(target.sends.map((send) => (send.data as { context: { i: number } }).context.i)).toEqual(
+      [1, 2]
+    )
+    expect(telemetry._relayBufferLength()).toBe(0)
+  })
+
+  it('keeps the drop count while the warning cannot be admitted, then reports it once', () => {
+    telemetry.applyFirebaseUserConsensus('user-123')
+    for (let i = 0; i < telemetry.RELAY_BUFFER_CAP + 3; i++) {
+      telemetry.forwardExceptionToRenderer({ origin: 'main-process' }, new Error(`e${i}`))
+    }
+    telemetry.applyFirebasePendingConsensus()
+    captured.length = 0
+
+    const target = makeStubWebContents()
+    registerReadyRelayTarget(target.wc)
+    const droppedSends = (): { channel: string; data: unknown }[] =>
+      target.sends.filter(
+        (send) =>
+          (send.data as { event?: string }).event === 'comfy.desktop.telemetry.relay_dropped'
+      )
+    expect(droppedSends()).toHaveLength(0)
+    expect(captured.map((call) => call.event)).not.toContain(
+      'comfy.desktop.telemetry.relay_dropped'
+    )
+
+    telemetry.releaseFirebasePendingConsensus()
+    telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+    telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+
+    expect(droppedSends()).toHaveLength(1)
+    expect(droppedSends()[0]!.data).toMatchObject({
+      context: { dropped_count: 3, buffer_cap: telemetry.RELAY_BUFFER_CAP }
+    })
+    expect(
+      captured.filter((call) => call.event === 'comfy.desktop.telemetry.relay_dropped')
+    ).toHaveLength(1)
+  })
+
   it('discards held signals when consent is denied', () => {
     telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
     expect(telemetry._relayBufferLength()).toBe(1)

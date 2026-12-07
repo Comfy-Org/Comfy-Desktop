@@ -413,6 +413,7 @@ function bindUpdaterEvents(): void {
     })
     _activeUpdateOperation = null
     clearQuitReason()
+    if (operation === 'apply_restart') resumeRun()
     _autoDownloadTriggeredFor = null
     _userInitiatedDownload = false
     if (_appUpdateState.kind === 'downloading') {

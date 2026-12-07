@@ -261,7 +261,7 @@ async function initializeProviders(): Promise<void> {
     } catch {}
   }
 
-  if (rendererRole === 'title-bar') {
+  if (rendererRole === 'title-bar' && isDatadogInitialized) {
     try {
       window.api.telemetryRelayReady()
     } catch {}

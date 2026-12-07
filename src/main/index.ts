@@ -46,7 +46,7 @@ import { registerProcessErrorHandlers } from './lib/processErrorHandlers'
 import { registerOutputFilesScheme, registerOutputFolderHandlers } from './lib/outputFolders'
 import { initAppLog, flushOperationOutput } from './lib/appLog'
 import { pruneCrashDumps } from './lib/crashDumps'
-import { beginRun, endRunCleanly, previousRunEvents } from './lib/runMarker'
+import { beginRun, endRunCleanly, previousRunEvents, resumeRun } from './lib/runMarker'
 import { createStartupReentryGate } from './lib/startupReentryGate'
 import { registerTitleTooltipIpc } from './popups/titleTooltip'
 import { registerTitleCoachmarkIpc } from './popups/titleCoachmark'
@@ -1770,6 +1770,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
         if (updateInstallQuitStarted) return
         app.removeListener('before-quit', onUpdateInstallQuit)
         clearQuitReason()
+        resumeRun()
         updater.recordStartupInstallBackstopRecovered()
         void openSurfaceAndDismissSplash().then(() => {
           hostReentryGate.open()

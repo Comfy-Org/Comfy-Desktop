@@ -58,6 +58,7 @@ const _telemetryRelayTargets = new Set<Electron.WebContents>()
 const _readyTelemetryRelayTargets = new Set<Electron.WebContents>()
 let _relayBuffer: RelayMessage[] = []
 let _relayDroppedCount = 0
+let _reportingRelayDrops = false
 
 function removeRelayTarget(wc: Electron.WebContents): void {
   _telemetryRelayTargets.delete(wc)
@@ -85,6 +86,7 @@ export function _resetTelemetryRelayTargets(): void {
   _readyTelemetryRelayTargets.clear()
   _relayBuffer = []
   _relayDroppedCount = 0
+  _reportingRelayDrops = false
 }
 
 export function _relayBufferLength(): number {
@@ -118,18 +120,35 @@ function sendRelayMessage(message: RelayMessage): boolean {
 }
 
 function relayToDatadog(message: RelayMessage): void {
-  if (!sendRelayMessage(message)) bufferRelayMessage(message)
+  bufferRelayMessage(message)
+  flushRelayBuffer()
+}
+
+function drainRelayBuffer(): boolean {
+  while (_relayBuffer.length > 0) {
+    if (!sendRelayMessage(_relayBuffer[0]!)) return false
+    _relayBuffer.shift()
+  }
+  return true
 }
 
 function flushRelayBuffer(): void {
-  while (_relayBuffer.length > 0) {
-    if (!sendRelayMessage(_relayBuffer[0]!)) return
-    _relayBuffer.shift()
+  if (drainRelayBuffer()) reportRelayDrops()
+}
+
+function reportRelayDrops(): void {
+  if (_relayDroppedCount === 0 || _reportingRelayDrops) return
+  _reportingRelayDrops = true
+  try {
+    const dropped = _relayDroppedCount
+    if (
+      _emitWarning(RELAY_DROPPED_EVENT, { dropped_count: dropped, buffer_cap: RELAY_BUFFER_CAP })
+    ) {
+      _relayDroppedCount -= dropped
+    }
+  } finally {
+    _reportingRelayDrops = false
   }
-  if (_relayDroppedCount === 0) return
-  const dropped = _relayDroppedCount
-  _relayDroppedCount = 0
-  _emitWarning(RELAY_DROPPED_EVENT, { dropped_count: dropped, buffer_cap: RELAY_BUFFER_CAP })
 }
 
 function discardRelayBuffer(): void {
@@ -351,8 +370,9 @@ function enforcePersonProcessingPolicy(properties: TelemetryContext): TelemetryC
   return { ...properties, $process_person_profile: false }
 }
 
-function _emitWarning(event: string, properties: TelemetryContext): void {
-  if (!canEmit() || !distinctId || !isAllowedToFire(event) || firebaseWritesQuarantined()) return
+function _emitWarning(event: string, properties: TelemetryContext): boolean {
+  if (!canEmit() || !distinctId || !isAllowedToFire(event) || firebaseWritesQuarantined())
+    return false
   try {
     client!.capture({
       distinctId,
@@ -360,7 +380,10 @@ function _emitWarning(event: string, properties: TelemetryContext): void {
       properties: enforcePersonProcessingPolicy({ ...defaultEventProperties, ...properties })
     })
     forwardToRenderer(event, properties)
-  } catch {}
+    return true
+  } catch {
+    return false
+  }
 }
 
 function _checkRateLimit(event: string): boolean {
