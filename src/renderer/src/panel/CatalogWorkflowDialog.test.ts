@@ -1524,8 +1524,25 @@ describe('the workflow page', () => {
     expect(dialog.find('[data-testid="workflow-tab-graph"]').exists()).toBe(false)
     const details = dialog.get('[data-testid="workflow-details"]').text()
     expect(details).toContain('ComfyUI')
-    expect(details).toContain('17,826')
-    expect(details).toContain('Open source')
+    expect(details, 'the catalog usage count is not shown').not.toContain('17,826')
+    expect(details, 'one license for the whole workflow is not shown').not.toContain('Open source')
+    expect(details).not.toContain('Uses')
+    expect(details).not.toContain('License')
+  })
+
+  it('hides Details when the workflow has no detail to list', async () => {
+    const bare = {
+      ...WORKFLOW,
+      author: null,
+      models: [],
+      minComfyUIVersion: null,
+      tutorialUrl: null
+    }
+    const dialog = await mountDialog([LAB, CLOUD], bare)
+    await flushPromises()
+
+    expect(dialog.find('[data-testid="workflow-details"]').exists()).toBe(false)
+    expect(dialog.text()).not.toContain('Details')
   })
 
   it('opens on the first example, even when a later one is the card picture', async () => {

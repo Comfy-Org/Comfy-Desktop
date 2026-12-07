@@ -1,5 +1,4 @@
 import { useI18n } from 'vue-i18n'
-import type { CatalogWorkflowLicense } from '../types/ipc'
 import {
   humanizeSlug,
   type BrowseOption,
@@ -34,7 +33,6 @@ export function useWorkflowLabels() {
   return {
     useCase: (slug: string): string => known(`workflows.useCase.${slug}`, slug),
     generation: (slug: string): string => known(`workflows.generation.${slug}`, slug),
-    license: (license: CatalogWorkflowLicense): string => t(`workflows.license.${license}`),
     count: (value: number): string => n(value),
     filterOption,
     browseOption,

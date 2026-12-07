@@ -125,6 +125,14 @@ const tutorialLink = computed(() =>
     ? productLink(props.workflow.tutorialUrl, 'workflow_dialog_tutorial')
     : null
 )
+
+const hasDetails = computed(
+  () =>
+    Boolean(props.workflow.author) ||
+    props.workflow.models.length > 0 ||
+    Boolean(props.workflow.minComfyUIVersion) ||
+    tutorialLink.value !== null
+)
 const about = computed(() => props.workflow.longDescription ?? props.workflow.description)
 const partnerOnly = computed(
   () => props.workflow.license === 'partner' && !props.workflow.canOpenLocal
@@ -1188,7 +1196,7 @@ onMounted(loadBuildDetails)
             </ul>
           </section>
 
-          <section class="px-5 pt-3 pb-4">
+          <section v-if="hasDetails" class="px-5 pt-3 pb-4">
             <h3 :class="CAPTION">{{ t('workflowLaunch.details') }}</h3>
             <dl
               class="m-0 mt-2.5 flex flex-col gap-1.5 text-[12px]/[17px]"
@@ -1201,14 +1209,6 @@ onMounted(loadBuildDetails)
               <div v-if="workflow.models.length" class="flex justify-between gap-4">
                 <dt class="text-muted-foreground">{{ t('workflowLaunch.detail.model') }}</dt>
                 <dd class="m-0 truncate">{{ workflow.models.join(', ') }}</dd>
-              </div>
-              <div v-if="workflow.uses !== null" class="flex justify-between gap-4">
-                <dt class="text-muted-foreground">{{ t('workflowLaunch.detail.uses') }}</dt>
-                <dd class="m-0 tabular-nums">{{ labels.count(workflow.uses) }}</dd>
-              </div>
-              <div v-if="workflow.license" class="flex justify-between gap-4">
-                <dt class="text-muted-foreground">{{ t('workflowLaunch.detail.license') }}</dt>
-                <dd class="m-0">{{ labels.license(workflow.license) }}</dd>
               </div>
               <div v-if="workflow.minComfyUIVersion" class="flex justify-between gap-4">
                 <dt class="text-muted-foreground">{{ t('workflowLaunch.detail.comfyui') }}</dt>

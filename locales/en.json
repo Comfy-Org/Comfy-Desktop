@@ -209,10 +209,6 @@
       "video": "Video",
       "audio": "Audio"
     },
-    "license": {
-      "open-source": "Open source",
-      "partner": "Partner API"
-    },
     "perPage": "Templates per page"
   },
   "assets": {
@@ -421,8 +417,6 @@
     "detail": {
       "author": "Author",
       "model": "Model",
-      "uses": "Uses",
-      "license": "License",
       "comfyui": "ComfyUI",
       "tutorial": "Tutorial"
     }

@@ -209,10 +209,6 @@
       "video": "视频",
       "audio": "音频"
     },
-    "license": {
-      "open-source": "开源",
-      "partner": "合作伙伴 API"
-    },
     "perPage": "每页模板数"
   },
   "assets": {
@@ -421,8 +417,6 @@
     "detail": {
       "author": "作者",
       "model": "模型",
-      "uses": "使用次数",
-      "license": "许可",
       "comfyui": "ComfyUI",
       "tutorial": "教程"
     }
