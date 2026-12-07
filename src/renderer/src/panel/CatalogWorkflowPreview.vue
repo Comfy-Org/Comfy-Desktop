@@ -22,17 +22,11 @@ const examples = computed<readonly CatalogWorkflowMedia[]>(() => {
   if (workflow.media.length > 0 || !card) return workflow.media
   return [{ url: card, kind: 'image', width: null, height: null }]
 })
-function cardIndex(): number {
-  return Math.max(
-    0,
-    examples.value.findIndex((item) => item.url === workflow.thumbnailUrl)
-  )
-}
-const at = ref(cardIndex())
+const at = ref(0)
 watch(
   () => workflow,
   () => {
-    at.value = cardIndex()
+    at.value = 0
   }
 )
 watch(at, () => {
