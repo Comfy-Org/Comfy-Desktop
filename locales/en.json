@@ -399,7 +399,8 @@
       "gatedTooltip": "This model is gated. Sign in to Hugging Face and accept its license agreement to access it.",
       "gatedDownloadTooltip": "To download this gated model, sign in to Hugging Face and accept its license agreement.",
       "getAccess": "Get access",
-      "getAccessNamed": "Get access to {name} on Hugging Face"
+      "getAccessNamed": "Get access to {name} on Hugging Face",
+      "accessFailed": "Couldn't open the Hugging Face page"
     },
     "action": {
       "logIn": "Log in to Comfy Cloud",

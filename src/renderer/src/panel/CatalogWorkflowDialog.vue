@@ -468,8 +468,17 @@ const downloadableRows = computed(() =>
 async function getAccess(row: ModelRow): Promise<void> {
   if (!row.gatedRepoUrl) return
   error.value = ''
-  await window.api.openCatalogModelAccess(row.gatedRepoUrl).catch(() => false)
+  const opened = await window.api.openCatalogModelAccess(row.gatedRepoUrl).catch(() => false)
+  if (!opened) {
+    error.value = t('workflowLaunch.needs.accessFailed')
+    return
+  }
+  const focused = document.activeElement
   await refreshNeeds()
+  await nextTick()
+  if (focused instanceof HTMLElement && !focused.isConnected) {
+    ;(rowButton('download', row) ?? needsList.value)?.focus()
+  }
 }
 
 function gatedRefusal(count: number): string {

@@ -2576,6 +2576,72 @@ describe('a workflow with a gated Hugging Face model', () => {
     ).toBe(true)
   })
 
+  it.each([
+    {
+      how: 'answers that no window opened',
+      setUp: () => openCatalogModelAccess.mockResolvedValue(false)
+    },
+    {
+      how: 'fails',
+      setUp: () => openCatalogModelAccess.mockRejectedValue(new Error('no host window'))
+    }
+  ])('says the Hugging Face page did not open when the bridge $how', async ({ setUp }) => {
+    setUp()
+    const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+    const checks = catalogWorkflowNeeds.mock.calls.length
+
+    await dialog
+      .get('[data-testid="workflow-needs-get-access-ltx_fp8.safetensors"]')
+      .trigger('click')
+    await flushPromises()
+
+    expect(dialog.get('[data-testid="catalog-workflow-error"]').text()).toBe(
+      "Couldn't open the Hugging Face page"
+    )
+    expect(catalogWorkflowNeeds, 'nothing changed without the window').toHaveBeenCalledTimes(checks)
+  })
+
+  it('moves focus to the file’s download button once access is granted and Get access goes away', async () => {
+    let closeWindow!: (opened: boolean) => void
+    openCatalogModelAccess.mockReturnValue(
+      new Promise<boolean>((resolve) => (closeWindow = resolve))
+    )
+    const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+    await pressWithKeyboard(dialog, 'workflow-needs-get-access-ltx_fp8.safetensors')
+
+    catalogWorkflowNeeds.mockResolvedValue(NEEDS)
+    closeWindow(true)
+    await flushPromises()
+
+    expect(document.activeElement).toBe(
+      dialog.get('[data-testid="workflow-needs-download-ltx_fp8.safetensors"]').element
+    )
+  })
+
+  it('moves focus to the file list once access is granted and the file needs no download', async () => {
+    let closeWindow!: (opened: boolean) => void
+    openCatalogModelAccess.mockReturnValue(
+      new Promise<boolean>((resolve) => (closeWindow = resolve))
+    )
+    const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
+    await pickTarget(dialog, 'local:sandbox')
+    await pressWithKeyboard(dialog, 'workflow-needs-get-access-ltx_fp8.safetensors')
+
+    catalogWorkflowNeeds.mockResolvedValue({
+      ...NEEDS,
+      missingByBuild: { ...NEEDS.missingByBuild, sandbox: ['vae/ltx_vae.safetensors'] }
+    })
+    closeWindow(true)
+    await flushPromises()
+
+    expect(
+      dialog.find('[data-testid="workflow-needs-download-ltx_fp8.safetensors"]').exists()
+    ).toBe(false)
+    expect(document.activeElement).toBe(dialog.get('[data-testid="workflow-needs-list"]').element)
+  })
+
   it('starts nothing from Download and open while a file is gated, and points to Get access', async () => {
     const dialogs = useDialogs()
     const dialog = await mountDialog([SANDBOX, LAB, CLOUD])
