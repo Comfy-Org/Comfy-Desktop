@@ -162,4 +162,56 @@ describe('the result of a catalog workflow', () => {
     expect(media.classes()).toContain('opacity-100')
     preview.unmount()
   })
+
+  it('still says the example is unavailable when the card picture standing in for it cannot load either', async () => {
+    const broken = 'data:image/png;base64,broken'
+    for (const poster of [broken, 'data:image/png;base64,alsobroken']) {
+      const host = document.createElement('div')
+      host.style.cssText = 'width: 400px; height: 300px; display: flex'
+      document.body.append(host)
+      const preview = mount(WorkflowResultPreview, {
+        attachTo: host,
+        props: {
+          media: { ...EXAMPLE, url: broken },
+          zoom: 'fit' as const,
+          poster,
+          posterWhenBroken: true
+        },
+        slots: { unavailable: "This example couldn't load." }
+      })
+
+      await vi.waitFor(() =>
+        expect(preview.get('[data-testid="workflow-result-unavailable"]').text()).toBe(
+          "This example couldn't load."
+        )
+      )
+      preview.unmount()
+    }
+  })
+
+  it('tries a new card picture after the one before it failed, even for the same example', async () => {
+    const host = document.createElement('div')
+    host.style.cssText = 'width: 400px; height: 300px; display: flex'
+    document.body.append(host)
+    const media = { ...EXAMPLE, url: 'data:image/png;base64,broken' }
+    const preview = mount(WorkflowResultPreview, {
+      attachTo: host,
+      props: {
+        media,
+        zoom: 'fit' as const,
+        poster: 'data:image/png;base64,alsobroken',
+        posterWhenBroken: true
+      },
+      slots: { unavailable: "This example couldn't load." }
+    })
+    await vi.waitFor(() =>
+      expect(preview.find('[data-testid="workflow-result-unavailable"]').exists()).toBe(true)
+    )
+
+    await preview.setProps({ poster: CARD })
+
+    expect(preview.find('[data-testid="workflow-result-unavailable"]').exists()).toBe(false)
+    expect(preview.get('[data-testid="workflow-result-placeholder"]').attributes('src')).toBe(CARD)
+    preview.unmount()
+  })
 })

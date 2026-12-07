@@ -1528,7 +1528,7 @@ describe('the workflow page', () => {
     expect(details).toContain('Open source')
   })
 
-  it('opens on the picture its card shows, not another example', async () => {
+  it('opens on the first example, even when a later one is the card picture', async () => {
     const card = 'https://comfy.org/workflows/media/card.webp'
     const other = 'https://comfy.org/workflows/media/other.mp4'
     const withExamples = {
@@ -1541,9 +1541,7 @@ describe('the workflow page', () => {
     }
     const dialog = await mountDialog([LAB, CLOUD], withExamples)
 
-    const shown = dialog.get('[data-testid="workflow-result-media"]')
-    expect(shown.element.tagName).toBe('IMG')
-    expect(shown.attributes('src')).toBe(card)
+    expect(dialog.findComponent(WorkflowResultPreview).props('media')?.url).toBe(other)
   })
 
   const EXAMPLES = [
@@ -1573,7 +1571,19 @@ describe('the workflow page', () => {
       .findIndex((thumb) => thumb.attributes('aria-current') === 'true')
   }
 
-  it('scrolls the strip to the example the page opens on', async () => {
+  it('does not put the card picture in front of the examples', async () => {
+    const card = 'https://comfy.org/workflows/media/card.webp'
+    const dialog = await mountDialog([LAB, CLOUD], {
+      ...WORKFLOW,
+      thumbnailUrl: card,
+      media: EXAMPLES
+    })
+
+    expect(dialog.get('[data-testid="workflow-example-count"]').text()).toBe('1 of 3')
+    expect(dialog.findComponent(WorkflowResultPreview).props('media')?.url).toBe(EXAMPLES[0]?.url)
+  })
+
+  it('scrolls the strip to the first example when the page opens', async () => {
     const scrolled = vi.spyOn(HTMLElement.prototype, 'scrollIntoView')
     const last = EXAMPLES[EXAMPLES.length - 1]!
     await mountDialog([LAB, CLOUD], { ...WORKFLOW, thumbnailUrl: last.url, media: EXAMPLES })
@@ -1582,7 +1592,8 @@ describe('the workflow page', () => {
     const targets = scrolled.mock.contexts.map((element) =>
       (element as HTMLElement).getAttribute('data-testid')
     )
-    expect(targets).toContain(`workflow-example-${EXAMPLES.length - 1}`)
+    expect(targets).toContain('workflow-example-0')
+    expect(targets).not.toContain(`workflow-example-${EXAMPLES.length - 1}`)
     scrolled.mockRestore()
   })
 
@@ -1665,6 +1676,27 @@ describe('the workflow page', () => {
     field.remove()
   })
 
+  it('shows the card picture when the example the page opens on cannot load', async () => {
+    const card = `data:image/svg+xml,${encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="red"/></svg>'
+    )}`
+    const dialog = await mountDialog([LAB, CLOUD], {
+      ...WORKFLOW,
+      thumbnailUrl: card,
+      media: [
+        { url: 'data:image/png;base64,broken', kind: 'image' as const, width: 64, height: 64 },
+        EXAMPLES[0]!
+      ]
+    })
+
+    await vi.waitFor(() =>
+      expect(dialog.find('[data-testid="workflow-result-media"]').exists()).toBe(false)
+    )
+    await flushPromises()
+    expect(dialog.get('[data-testid="workflow-result-placeholder"]').attributes('src')).toBe(card)
+    expect(dialog.find('[data-testid="workflow-result-unavailable"]').exists()).toBe(false)
+  })
+
   it('says a picked example could not load instead of showing the card picture in its place', async () => {
     const card = `data:image/svg+xml,${encodeURIComponent(
       '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="red"/></svg>'
@@ -1673,6 +1705,7 @@ describe('the workflow page', () => {
       ...WORKFLOW,
       thumbnailUrl: card,
       media: [
+        EXAMPLES[0]!,
         { url: 'data:image/png;base64,broken', kind: 'image' as const, width: 64, height: 64 }
       ]
     })
