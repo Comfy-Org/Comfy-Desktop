@@ -7,7 +7,7 @@ import { __resetHomeTourForTest } from './home/useHomeTour'
 import type { AppCard, AppCover, CatalogWorkflow } from '../types/ipc'
 
 const catalogWorkflows = vi.hoisted(() => ({ enabled: true }))
-vi.mock('../../../shared/catalogWorkflows', () => ({
+vi.mock('@comfyorg/desktop-host-contract/src/shared/catalogWorkflows', () => ({
   catalogWorkflowsEnabled: () => catalogWorkflows.enabled
 }))
 
@@ -141,7 +141,7 @@ describe('Home rows', () => {
     const wrapper = await openHome()
 
     for (const [kind, name] of [
-      ['workflows', 'Workflows'],
+      ['workflows', 'Templates'],
       ['apps', 'Apps']
     ] as const) {
       const section = wrapper.get(`[data-testid="home-${kind}"]`)
@@ -166,7 +166,7 @@ describe('Home rows', () => {
     const appsLink = wrapper.get('[data-testid="home-apps"] [data-testid="home-see-all-apps"]')
 
     expect([workflowsLink.text(), appsLink.text()]).toEqual(['See all', 'See all'])
-    expect(workflowsLink.attributes('aria-label')).toBe('See all workflows')
+    expect(workflowsLink.attributes('aria-label')).toBe('See all templates')
     expect(appsLink.attributes('aria-label')).toBe('See all apps')
 
     await workflowsLink.trigger('click')
@@ -177,14 +177,16 @@ describe('Home rows', () => {
     expect(wrapper.emitted('show-apps')).toEqual([[]])
   })
 
-  it('opens a workflow from its card', async () => {
+  it("opens a workflow from its card, with the card's place in the row", async () => {
+    const second = { ...UPSCALE_WORKFLOW, id: 'second-workflow', title: 'Second workflow' }
+    listHomeWorkflows.mockResolvedValue([UPSCALE_WORKFLOW, second])
     const wrapper = await openHome()
 
     await wrapper
-      .get('[data-testid="home-workflows"] [data-testid="home-row-card"]')
+      .findAll('[data-testid="home-workflows"] [data-testid="home-row-card"]')[1]
       .trigger('click')
 
-    expect(wrapper.emitted('open-workflow')).toEqual([[UPSCALE_WORKFLOW]])
+    expect(wrapper.emitted('open-workflow')).toEqual([[second, 1]])
     expect(wrapper.emitted('open-app')).toBeUndefined()
   })
 
@@ -327,7 +329,7 @@ describe('Home Workflows row', () => {
     const wrapper = await openHome()
 
     const unavailable = wrapper.get('[data-testid="home-workflows-unavailable"]')
-    expect(unavailable.text()).toContain("Example workflows couldn't be loaded")
+    expect(unavailable.text()).toContain("Templates couldn't be loaded")
     expect(wrapper.find('[data-testid="home-workflows-empty"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="home-see-all-workflows"]').exists()).toBe(true)
     expect(rowTitles(wrapper, 'apps')[0]).toBe('Genjutsu')
@@ -344,7 +346,7 @@ describe('Home Workflows row', () => {
     listHomeWorkflows.mockResolvedValue([])
     const wrapper = await openHome()
 
-    expect(wrapper.get('[data-testid="home-workflows-empty"]').text()).toContain('No workflows yet')
+    expect(wrapper.get('[data-testid="home-workflows-empty"]').text()).toContain('No templates yet')
     expect(wrapper.find('[data-testid="home-workflows-unavailable"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('Check your connection')
     expect(rowTitles(wrapper, 'workflows')).toEqual([])

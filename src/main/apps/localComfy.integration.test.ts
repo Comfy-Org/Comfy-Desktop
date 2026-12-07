@@ -9,7 +9,7 @@ import type { WebContents } from 'electron'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import {
-  FAKE_COMFY_API_SERVER,
+  fakeComfyApiServer,
   FAKE_OUTPUT_TEXT,
   SOMEONE_ELSES_RUN
 } from './__fixtures__/fakeComfyApi'
@@ -52,6 +52,7 @@ vi.mock('../lib/ipc/shared', async () => {
 })
 vi.mock('../lib/models', () => ({ resolveComfyDir: (installPath: string) => installPath }))
 vi.mock('../lib/process', () => ({ COMFY_BOOT_TIMEOUT_MS: 300_000 }))
+vi.mock('../settings', () => ({ get: () => undefined }))
 vi.mock('./appsPages', () => ({
   appsPageAdmits: async () => true,
   liveAppsPages: () => mocks.pages
@@ -91,7 +92,7 @@ beforeAll(async () => {
   port = await freePort()
   scriptDir = mkdtempSync(path.join(os.tmpdir(), 'comfy-apps-local-'))
   const script = path.join(scriptDir, 'fake-comfy.cjs')
-  writeFileSync(script, FAKE_COMFY_API_SERVER)
+  writeFileSync(script, fakeComfyApiServer(SOMEONE_ELSES_RUN))
   comfy = spawn(process.execPath, [script, '--port', String(port)], {
     stdio: ['ignore', 'pipe', 'inherit']
   })

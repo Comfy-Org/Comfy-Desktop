@@ -24,7 +24,7 @@ import BrandProgressView from '../components/BrandProgressView.vue'
 import InstallShowcase from '../components/InstallShowcase.vue'
 import { useCloudGate } from '../composables/useCloudGate'
 import type { ProgressStepVM } from '../lib/progressViewModel'
-import { TID } from '../../../shared/testIds'
+import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 
 const footerButtonClass =
   'brand-progress__footer-btn static inline-flex min-w-auto appearance-auto items-center justify-center gap-1.5 rounded-md border border-solid px-3.5 py-[7px] font-sans text-[13px] leading-[inherit] font-medium whitespace-nowrap touch-auto transition-[background,border-color,color] duration-120 ease-[ease] [&]:[appearance:button] focus-visible:ring-0 focus-visible:outline-2 focus-visible:[outline-style:solid] focus-visible:outline-[var(--focus-ring)] focus-visible:outline-offset-2 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:opacity-55 [@media(max-width:720px)]:px-2.5 [@media(max-width:720px)]:py-1.5 [@media(max-width:720px)]:text-[12px]'

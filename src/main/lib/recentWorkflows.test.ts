@@ -53,7 +53,7 @@ import {
   registerRecentWorkflowHandlers,
   userDirOf
 } from './recentWorkflows'
-import type { RecentWorkflow } from '../../types/ipc'
+import type { RecentWorkflow } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 const GRAPH = { nodes: [{ id: 1, type: 'SaveImage' }], links: [] }
 const EVENT = { sender: {} }

@@ -38,11 +38,13 @@ import {
   APP_PAGE_EVENT_PREFIX,
   DESKTOP_APP_EVENTS,
   MAX_PAGE_EVENT_PROPERTIES,
+  PAGE_RUN_FINISHED_PER_MINUTE,
   UNLIMITED_EVENT_NAMES,
   _resetPageEventLimitsForTest,
   checkAppPageEvent,
   trackAppPageEvent
 } from './appPageEvents'
+import { _resetForTest as _resetRunsForTest, noteRunMessage, runAccepted } from './localAppEvents'
 import type { PageTestGroup } from './pageTest'
 
 const APP = 'remove-background'
@@ -82,16 +84,67 @@ describe('checkAppPageEvent', () => {
     expect(checkAppPageEvent(name, {}, APP)).toBeNull()
   })
 
-  it.each([...DESKTOP_APP_EVENTS])('refuses %s, which only Desktop sends', (name) => {
-    expect(['app_opened', 'app_page_failed', 'run_finished', 'setup']).toContain(name)
-    expect(checkAppPageEvent(name, {}, APP)).toBeNull()
-  })
+  it.each([...DESKTOP_APP_EVENTS])(
+    'refuses %s with no Comfy Cloud run end, as Desktop sends it itself',
+    (name) => {
+      expect(['app_opened', 'app_page_failed', 'run_finished', 'setup']).toContain(name)
+      expect(checkAppPageEvent(name, {}, APP)).toBeNull()
+    }
+  )
 
   it.each(['run_finished', 'setup'])(
     'refuses %s from a page, so a page cannot forge how a run or setup ended',
     (name) => {
       expect(DESKTOP_APP_EVENTS.has(name)).toBe(true)
       expect(checkAppPageEvent(name, { where: 'local', outcome: 'success' }, APP)).toBeNull()
+    }
+  )
+
+  it('takes run_finished for a Comfy Cloud run with only where and outcome, dropping what Desktop measures itself', () => {
+    expect(
+      checkAppPageEvent(
+        'run_finished',
+        {
+          where: 'cloud',
+          outcome: 'cancelled',
+          run_seconds: 5,
+          queue_seconds: 2,
+          error_class: 'comfyui_exited',
+          model: 'h3'
+        },
+        APP
+      )
+    ).toEqual({
+      event: 'comfy.desktop.apps.run_finished',
+      properties: { where: 'cloud', outcome: 'cancelled', app_id: APP }
+    })
+  })
+
+  it('keeps where on a Comfy Cloud run_finished that names more properties than Desktop keeps', () => {
+    const many = Object.fromEntries(
+      Array.from({ length: MAX_PAGE_EVENT_PROPERTIES }, (_, i) => [`p${i}`, i])
+    )
+    expect(
+      checkAppPageEvent('run_finished', { ...many, where: 'cloud', outcome: 'success' }, APP)
+        ?.properties
+    ).toEqual({ where: 'cloud', outcome: 'success', app_id: APP })
+  })
+
+  it.each([
+    ['no where', { outcome: 'success' }],
+    ['where in capitals', { where: 'Cloud', outcome: 'success' }],
+    ['no outcome', { where: 'cloud' }],
+    ['an outcome Desktop does not send', { where: 'cloud', outcome: 'done' }],
+    ['an outcome that is not text', { where: 'cloud', outcome: 1 }],
+    ['no properties', undefined]
+  ])('refuses run_finished from a page with %s', (_why, props) => {
+    expect(checkAppPageEvent('run_finished', props, APP)).toBeNull()
+  })
+
+  it.each(['app_opened', 'app_page_failed', 'setup'])(
+    'refuses %s with where cloud, which lets only run_finished through',
+    (name) => {
+      expect(checkAppPageEvent(name, { where: 'cloud', outcome: 'success' }, APP)).toBeNull()
     }
   )
 
@@ -235,6 +288,51 @@ describe('trackAppPageEvent through Desktop telemetry', () => {
     expect(trackAppPageEvent('click', {}, null)).toBe(false)
 
     expect(appCaptures()).toEqual([])
+  })
+
+  it('sends once how a request ended after a step it continued from succeeded, and keeps the prompt id off the wire', () => {
+    telemetry.setConsentState('granted')
+    telemetry.bindAnonymousId('anon-1', 'anon-1', {})
+    _resetRunsForTest()
+    const promptId = '0b1c2d3e-aaaa-bbbb-cccc-0123456789ab'
+    runAccepted(promptId, 'studio', APP, 1_000, undefined, null, true)
+    noteRunMessage({ type: 'execution_start', data: { prompt_id: promptId, timestamp: 2_000 } })
+    noteRunMessage({ type: 'execution_success', data: { prompt_id: promptId, timestamp: 3_000 } })
+    const end = { where: 'local', outcome: 'failed', prompt_id: promptId }
+
+    expect(trackAppPageEvent('run_finished', end, APP)).toBe(true)
+    expect(trackAppPageEvent('run_finished', end, APP)).toBe(false)
+    expect(trackAppPageEvent('run_finished', end, 'product-ads')).toBe(false)
+
+    expect(appCaptures().map((c) => c.properties)).toEqual([
+      expect.objectContaining({ app_id: APP, where: 'local', outcome: 'failed' })
+    ])
+    expect(JSON.stringify(sdkCaptures)).not.toContain(promptId)
+    _resetRunsForTest()
+  })
+
+  it('counts a local request end against the page run_finished budget, and refuses it once that is spent', () => {
+    telemetry.setConsentState('granted')
+    telemetry.bindAnonymousId('anon-1', 'anon-1', {})
+    _resetRunsForTest()
+    const promptId = '0b1c2d3e-aaaa-bbbb-cccc-0123456789ab'
+    runAccepted(promptId, 'studio', APP, 1_000, undefined, null, true)
+    noteRunMessage({ type: 'execution_start', data: { prompt_id: promptId, timestamp: 2_000 } })
+    noteRunMessage({ type: 'execution_success', data: { prompt_id: promptId, timestamp: 3_000 } })
+    for (let i = 0; i < PAGE_RUN_FINISHED_PER_MINUTE; i++) {
+      trackAppPageEvent('run_finished', { where: 'cloud', outcome: 'success' }, APP)
+    }
+    const before = appCaptures().length
+
+    expect(
+      trackAppPageEvent(
+        'run_finished',
+        { where: 'local', outcome: 'failed', prompt_id: promptId },
+        APP
+      )
+    ).toBe(false)
+    expect(appCaptures()).toHaveLength(before)
+    _resetRunsForTest()
   })
 })
 

@@ -1,5 +1,14 @@
 import { computed, inject, provide, type Component, type InjectionKey } from 'vue'
-import { CircleStop, Info, OctagonAlert, Play, RotateCw, ScrollText, X } from '@lucide/vue'
+import {
+  CircleStop,
+  Info,
+  OctagonAlert,
+  Play,
+  RotateCw,
+  ScrollText,
+  TriangleAlert,
+  X
+} from '@lucide/vue'
 import { useI18n } from 'vue-i18n'
 import { until } from '@vueuse/core'
 import { useAutoStartBuild } from '../../composables/useAutoStartBuild'
@@ -7,7 +16,9 @@ import { buildProgressOf, launchFailed, useBuildProgress } from '../../composabl
 import { useCanPromoteToWorkspace } from '../../composables/useCanPromoteToWorkspace'
 import {
   isPromotingToWorkspace,
-  useInstallContextMenu
+  useInstallContextMenu,
+  type InstallActionOptions,
+  type ManageOpenOptions
 } from '../../composables/useInstallContextMenu'
 import { useModal } from '../../composables/useModal'
 import { useQuickUpdate } from '../../composables/useQuickUpdate'
@@ -19,7 +30,7 @@ import { homeBuildStatus, isBuildOpenBlocked } from './homeBuild'
 
 export interface BuildMenuHost {
   launch: (build: Installation, opts?: { isRestart?: boolean }) => void | Promise<void>
-  openDetails: (build: Installation) => void | Promise<void>
+  openDetails: (build: Installation, opts?: ManageOpenOptions) => void | Promise<void>
   showProgress: (opts: ShowProgressOpts) => void | Promise<void>
 }
 
@@ -37,13 +48,19 @@ export interface BuildMenuEntry {
 const BUILD_MENU_HOST: InjectionKey<BuildMenuHost> = Symbol('buildMenuHost')
 const NO_HOST: BuildMenuHost = {
   launch: () => {},
-  openDetails: () => {},
+  openDetails: (build, opts) => {
+    if (opts) openInstallManager(build, opts)
+  },
   showProgress: () => {}
 }
 const STOP_WAIT_MS = 15_000
 
 export function provideBuildMenuHost(host: BuildMenuHost): void {
   provide(BUILD_MENU_HOST, host)
+}
+
+export function useBuildMenuHost(): BuildMenuHost {
+  return inject(BUILD_MENU_HOST, NO_HOST)
 }
 
 function withoutPageItems(items: BuildMenuEntry[]): BuildMenuEntry[] {
@@ -68,7 +85,7 @@ export function isRestartingOtherThan(installationId: string): boolean {
 
 export function useRestartBuild(): (inst: Installation) => Promise<void> {
   const { t } = useI18n()
-  const host = inject(BUILD_MENU_HOST, NO_HOST)
+  const host = useBuildMenuHost()
   const modal = useModal()
   const sessionStore = useSessionStore()
 
@@ -121,18 +138,18 @@ export function useBuildMenu(
   opts: { whyCloud?: () => boolean; onPage?: boolean } = {}
 ) {
   const { t } = useI18n()
-  const host = inject(BUILD_MENU_HOST, NO_HOST)
+  const modal = useModal()
+  const host = useBuildMenuHost()
   const restart = useRestartBuild()
   const sessionStore = useSessionStore()
   const progressStore = useProgressStore()
   const install = useBuildProgress(build)
   const { runQuickUpdate } = useQuickUpdate({
     onShowProgress: (opts) => void host.showProgress(opts),
-    onUnavailable: (inst) => openInstallManager(inst, { initialTab: 'update' })
+    onUnavailable: (inst) => void host.openDetails(inst, { initialTab: 'update' })
   })
   const installMenu = useInstallContextMenu({
-    onManage: (inst, options) =>
-      options ? openInstallManager(inst, options) : void host.openDetails(inst),
+    onManage: (inst, options) => void host.openDetails(inst, options),
     onShowProgress: (opts) => void host.showProgress(opts),
     onUpdate: runQuickUpdate,
     canPromoteToWorkspace: useCanPromoteToWorkspace(),
@@ -154,6 +171,15 @@ export function useBuildMenu(
 
   function hasError(inst: Installation): boolean {
     return sessionStore.errorInstances.has(inst.id) || inst.statusTag?.style === 'danger'
+  }
+
+  function viewWarnings(inst: Installation): void {
+    const warning = sessionStore.warningInstances.get(inst.id)
+    if (!warning) return
+    void modal.alert({
+      title: t('installProgress.installedWithWarningsTitle'),
+      message: warning.message
+    })
   }
 
   function viewError(inst: Installation): void {
@@ -179,6 +205,8 @@ export function useBuildMenu(
     const now: BuildMenuEntry[] = []
     if (!progress && hasError(inst)) {
       now.push({ id: 'view-error', label: t('chooser.menuViewError'), icon: OctagonAlert })
+    } else if (!progress && sessionStore.warningInstances.has(inst.id)) {
+      now.push({ id: 'view-warnings', label: t('chooser.menuViewWarnings'), icon: TriangleAlert })
     }
     if (progress) {
       if (progress.kind !== 'uninstall') {
@@ -245,7 +273,7 @@ export function useBuildMenu(
     await window.api.stopComfyUI(inst.id)
   }
 
-  async function run(id: string, opts: { confirmed?: boolean } = {}): Promise<void> {
+  async function run(id: string, opts: InstallActionOptions = {}): Promise<void> {
     const inst = build()
     switch (id) {
       case 'launch':
@@ -259,6 +287,8 @@ export function useBuildMenu(
         return install.progress.value ? install.cancel() : cancelLeftStart(inst)
       case 'view-error':
         return viewError(inst)
+      case 'view-warnings':
+        return viewWarnings(inst)
       case 'restart':
         if (canLaunch.value) return restart(inst)
         return

@@ -3,7 +3,7 @@ import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
 
-import { TID } from '../../../../shared/testIds'
+import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 import SnapshotsView from './SnapshotsView.vue'
 import { DESTRUCTIVE_MENU_ITEM_CLASS } from '../../lib/destructiveStyles'
 import type { SnapshotSummary, SnapshotListData, CopyEvent } from '../../types/ipc'
@@ -721,7 +721,7 @@ describe('comfyUISettings/SnapshotsView', () => {
     it('keeps the Latest badge on the newest snapshot when an incoming copy event sorts first', async () => {
       const w = await mountWithCopyEvent(makeCopyEvent({ direction: 'in' }))
 
-      expect(w.text()).toContain('Copied from Copy of A')
+      expect(w.text()).toContain('Duplicated from Copy of A')
 
       const badges = w.findAll('.snapshot-row-latest')
       expect(badges).toHaveLength(1)
@@ -736,7 +736,7 @@ describe('comfyUISettings/SnapshotsView', () => {
     it('keeps the Latest badge on the newest snapshot for an outgoing copy event', async () => {
       const w = await mountWithCopyEvent(makeCopyEvent({ direction: 'out' }))
 
-      expect(w.text()).toContain('Copied to Copy of A')
+      expect(w.text()).toContain('Duplicated to Copy of A')
       expect(w.findAll('.snapshot-row-latest')).toHaveLength(1)
       expect(w.find(`[data-testid="${TID.snapshotRowRestore('snap-newest.json')}"]`).exists()).toBe(
         false

@@ -6,8 +6,8 @@ export type CardSize = 'small' | 'medium' | 'large'
 export type FilterGroup = 'runsOn' | 'model'
 export type MediaShelf = 'images' | 'imageTools' | 'video' | 'videoTools' | 'audio' | '3d' | 'text'
 export type BrowseKind = 'all' | 'useCase' | 'media' | 'collection'
+export type TemplatePage = 'home' | 'templates'
 
-export const CARD_SIZES: readonly CardSize[] = ['small', 'medium', 'large']
 export const WORKFLOW_SORTS: readonly WorkflowSort[] = [
   'recommended',
   'popular',
@@ -141,12 +141,25 @@ function modelFacet(workflows: readonly CatalogWorkflow[]): FacetOption[] {
       counts.set(key, (counts.get(key) ?? 0) + 1)
     }
   }
-  return [...counts]
-    .map(([value, count]) => {
-      const named = [...(spellings.get(value) ?? [])].sort((a, b) => b[1] - a[1])
-      return { value, label: named[0]?.[0] ?? value, count }
-    })
-    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+  return [...counts].map(([value, count]) => {
+    const named = [...(spellings.get(value) ?? [])].sort((a, b) => b[1] - a[1])
+    return { value, label: named[0]?.[0] ?? value, count }
+  })
+}
+
+export function alphabetical<T extends FacetOption & { kind?: BrowseKind }>(
+  options: readonly T[],
+  labelOf: (option: T) => string,
+  locale?: string
+): T[] {
+  const collator = new Intl.Collator(locale, { sensitivity: 'base', numeric: true })
+  const isAll = (option: T): boolean => option.kind === 'all'
+  return [
+    ...options.filter(isAll),
+    ...options
+      .filter((option) => !isAll(option))
+      .sort((a, b) => collator.compare(labelOf(a), labelOf(b)))
+  ]
 }
 
 function withPicked(
@@ -183,7 +196,8 @@ function countedFor(
 export function workflowFacets(
   workflows: readonly CatalogWorkflow[],
   filters: WorkflowFilters = noWorkflowFilters(),
-  everything: readonly CatalogWorkflow[] = workflows
+  everything: readonly CatalogWorkflow[] = workflows,
+  locale?: string
 ): WorkflowFacets {
   let allModels: FacetOption[] | null = null
   const modelLabel = (value: string): string => {
@@ -196,10 +210,10 @@ export function workflowFacets(
       filters.runsOn,
       (value) => value
     ),
-    model: withPicked(
-      modelFacet(countedFor(workflows, filters, 'model')),
-      filters.model,
-      modelLabel
+    model: alphabetical(
+      withPicked(modelFacet(countedFor(workflows, filters, 'model')), filters.model, modelLabel),
+      ({ label }) => label,
+      locale
     )
   }
 }
@@ -207,15 +221,27 @@ export function workflowFacets(
 export function browseValueOf(workflow: CatalogWorkflow): string | null {
   const collection = workflow.collection
   if (!collection) return null
-  const shelf = collection.useCase
-    ? undefined
-    : SHELF_BY_COLLECTION.get(collection.title.toLocaleLowerCase())
+  const shelf = SHELF_BY_COLLECTION.get(collection.title.toLocaleLowerCase())
   return shelf ?? `${COLLECTION_PREFIX}${collection.title}`
 }
 
-export function inBrowse(workflows: readonly CatalogWorkflow[], browse: string): CatalogWorkflow[] {
-  if (browse === ALL_WORKFLOWS) return [...workflows]
-  return workflows.filter((workflow) => browseValueOf(workflow) === browse)
+export type BrowsePick = string | readonly string[]
+
+function browsePicks(browse: BrowsePick): string[] {
+  const picks = typeof browse === 'string' ? [browse] : [...browse]
+  return picks.filter((pick) => pick !== ALL_WORKFLOWS)
+}
+
+export function inBrowse(
+  workflows: readonly CatalogWorkflow[],
+  browse: BrowsePick
+): CatalogWorkflow[] {
+  const picks = browsePicks(browse)
+  if (picks.length === 0) return [...workflows]
+  return workflows.filter((workflow) => {
+    const value = browseValueOf(workflow)
+    return value !== null && picks.includes(value)
+  })
 }
 
 function byCountThenLabel(a: BrowseOption, b: BrowseOption): number {
@@ -280,7 +306,7 @@ export function filterWorkflows(
   workflows: readonly CatalogWorkflow[],
   filters: WorkflowFilters,
   query: string,
-  browse: string = ALL_WORKFLOWS
+  browse: BrowsePick = ALL_WORKFLOWS
 ): CatalogWorkflow[] {
   const needle = normalizedQuery(query)
   return inBrowse(workflows, browse).filter(

@@ -11,6 +11,7 @@ interface MockApi {
   probeInstallation: ReturnType<typeof vi.fn>
   trackInstallation: ReturnType<typeof vi.fn>
   openPath: ReturnType<typeof vi.fn>
+  onInstallationsChanged: ReturnType<typeof vi.fn>
 }
 
 const gitProbe: ProbeResult = {
@@ -29,6 +30,7 @@ function installMockApi(overrides: Partial<MockApi> = {}): MockApi {
     probeInstallation: vi.fn().mockResolvedValue([gitProbe]),
     trackInstallation: vi.fn().mockResolvedValue({ ok: true }),
     openPath: vi.fn().mockResolvedValue(undefined),
+    onInstallationsChanged: vi.fn(() => () => {}),
     ...overrides
   }
   ;(window as unknown as { api: MockApi }).api = api
@@ -410,6 +412,24 @@ describe('TrackModal — build name', () => {
     await flushPromises()
     const data = api.trackInstallation.mock.calls[0]![0] as Record<string, unknown>
     expect(data.name).toBe('Old portable')
+  })
+
+  it('clears the warning once the build holding the name is renamed or removed elsewhere', async () => {
+    const { api, wrapper } = await openWithFolder()
+    await wrapper.get('#track-name').setValue('ComfyUI')
+    await flushPromises()
+    expect(wrapper.find('#track-name-error').exists()).toBe(true)
+
+    takenNames.delete('ComfyUI')
+    try {
+      for (const [notify] of api.onInstallationsChanged.mock.calls as Array<[() => void]>) notify()
+      await flushPromises()
+
+      expect(wrapper.find('#track-name-error').exists()).toBe(false)
+      expect(trackButton(wrapper).attributes('disabled')).toBeUndefined()
+    } finally {
+      takenNames.add('ComfyUI')
+    }
   })
 
   it('shows the error and does not add the build when the name check fails on Add build', async () => {

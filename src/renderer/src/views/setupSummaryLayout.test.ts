@@ -32,6 +32,7 @@ function installApi(): void {
     setSetting: vi.fn().mockResolvedValue(undefined),
     getSetting: vi.fn().mockResolvedValue(undefined),
     getLocale: vi.fn().mockResolvedValue('en'),
+    searchCustomNodes: vi.fn().mockResolvedValue([]),
     setFirstUseMode: vi.fn(),
     getSystemInfo: vi.fn().mockResolvedValue({
       gpu_label: 'Apple M3 Max',
@@ -182,7 +183,7 @@ async function newBuildSummary(): Promise<{ metrics: SummaryMetrics; box: HTMLEl
   await settle()
   const box = document.querySelector<HTMLElement>('.config-summary-list')!
   const rows = [...box.querySelectorAll<HTMLElement>('.config-summary-row')]
-  expect(rows).toHaveLength(3)
+  expect(rows).toHaveLength(4)
   return { metrics: measure(box, rows), box }
 }
 
@@ -362,7 +363,12 @@ describe.each([
     const { box } = await newBuildSummary()
     const newBuildLines = lines([...box.querySelectorAll<HTMLElement>('.config-summary-row')])
 
-    expect(newBuildLines.map(([label]) => label)).toEqual(['Hardware', 'Version', 'Location'])
+    expect(newBuildLines.map(([label]) => label)).toEqual([
+      'Hardware',
+      'Version',
+      'Location',
+      'Custom nodes'
+    ])
     expect(newBuildLines[0]).toEqual(firstRunLines[0])
     expect(newBuildLines[1]).toEqual(firstRunLines[1])
     expect(newBuildLines[0]).toEqual(['Hardware', 'Apple Silicon (MPS)', 'Detected'])

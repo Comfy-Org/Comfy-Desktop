@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { mount, type DOMWrapper } from '@vue/test-utils'
 
 import '../assets/main.css'
@@ -351,6 +351,119 @@ describe('StaffAppsView', () => {
     expect(cardIds(wrapper)).toHaveLength(2)
     wrapper.unmount()
   })
+
+  it.each([
+    { width: 532, search: 'icon', shown: 'an icon' },
+    { width: 900, search: 'field', shown: 'a field' }
+  ])(
+    'keeps the stage chips and search on one line in a $width px panel, with the search as $shown',
+    async ({ width, search }) => {
+      const panel = document.createElement('div')
+      panel.style.width = `${width}px`
+      document.body.append(panel)
+      const wrapper = mount(StaffAppsView, {
+        props: { apps: [...EVERY_STAGE, RESHOOT] },
+        attachTo: panel
+      })
+
+      const toolbar = wrapper.get('[data-testid="staff-apps-toolbar"]')
+      await vi.waitFor(() =>
+        expect(toolbar.find('[data-testid="staff-apps-search-toggle"]').exists()).toBe(
+          search === 'icon'
+        )
+      )
+      expect(toolbar.find('input').exists()).toBe(search === 'field')
+      expect(toolbar.element.scrollWidth, 'nothing spills past the panel').toBeLessThanOrEqual(
+        toolbar.element.clientWidth
+      )
+      const top = toolbar
+        .get('[data-testid="staff-apps-stages"]')
+        .element.getBoundingClientRect().top
+      const searchControl = toolbar.get(
+        search === 'icon' ? '[data-testid="staff-apps-search-toggle"]' : 'input'
+      ).element
+      expect(
+        Math.abs(searchControl.getBoundingClientRect().top - top),
+        'the search sits on the chips line'
+      ).toBeLessThan(8)
+      wrapper.unmount()
+      panel.remove()
+    }
+  )
+
+  it.each(['Enter', 'Escape'])(
+    'gives focus back to the search icon when %s closes the compact search',
+    async (key) => {
+      const panel = document.createElement('div')
+      panel.style.width = '532px'
+      document.body.append(panel)
+      const wrapper = mount(StaffAppsView, {
+        props: { apps: [...EVERY_STAGE, RESHOOT] },
+        attachTo: panel
+      })
+      const toggleSelector = '[data-testid="staff-apps-search-toggle"]'
+      await vi.waitFor(() => expect(document.querySelector(toggleSelector)).not.toBeNull())
+      const toggle = document.querySelector<HTMLElement>(toggleSelector)!
+      toggle.focus()
+      toggle.click()
+      const input = await vi.waitFor(() => {
+        const found = document.querySelector<HTMLInputElement>(
+          '[data-testid="staff-apps-search-compact"] input, input[data-testid="staff-apps-search-compact"]'
+        )
+        expect(found).not.toBeNull()
+        return found!
+      })
+      input.focus()
+      input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+
+      await vi.waitFor(() =>
+        expect(document.querySelector('[data-testid="staff-apps-search-compact"]')).toBeNull()
+      )
+      await vi.waitFor(() => {
+        expect(document.querySelector(toggleSelector), 'the same icon stays').toBe(toggle)
+        expect(document.activeElement).toBe(toggle)
+      })
+      wrapper.unmount()
+      panel.remove()
+    }
+  )
+
+  it.each(['staging', 'test', 'production', 'off'])(
+    'keeps the toolbar on one line in a 532 px panel with the %s stage picked, and still clears it',
+    async (stage) => {
+      const panel = document.createElement('div')
+      panel.style.width = '532px'
+      document.body.append(panel)
+      const wrapper = mount(StaffAppsView, {
+        props: { apps: [...EVERY_STAGE, RESHOOT] },
+        attachTo: panel
+      })
+      const toolbar = wrapper.get('[data-testid="staff-apps-toolbar"]')
+      await wrapper.get(`[data-testid="staff-apps-stage-${stage}"]`).trigger('click')
+
+      const clear = await vi.waitFor(() => {
+        expect(toolbar.element.scrollWidth, 'nothing spills past the panel').toBeLessThanOrEqual(
+          toolbar.element.clientWidth
+        )
+        return toolbar.get('[data-testid="staff-apps-clear-filters"]')
+      })
+      expect(clear.attributes('aria-label')).toBe('Clear filters')
+      const top = toolbar
+        .get('[data-testid="staff-apps-stages"]')
+        .element.getBoundingClientRect().top
+      expect(
+        Math.abs(clear.element.getBoundingClientRect().top - top),
+        'Clear filters sits on the chips line'
+      ).toBeLessThan(8)
+
+      await clear.trigger('click')
+      expect(wrapper.get('[data-testid="staff-apps-stage-all"]').attributes('aria-pressed')).toBe(
+        'true'
+      )
+      wrapper.unmount()
+      panel.remove()
+    }
+  )
 
   it('says nothing matches the filters, and clears them from there', async () => {
     const wrapper = mountPage(EVERY_STAGE)

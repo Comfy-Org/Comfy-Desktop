@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { AppWindow, ListFilter, Plus, Search } from '@lucide/vue'
-import { useElementSize, useEventListener, useLocalStorage } from '@vueuse/core'
-import { stillsOf } from '../../../shared/appStills'
+import { AppWindow, Plus, Search } from '@lucide/vue'
+import { useEventListener, useLocalStorage, watchDebounced } from '@vueuse/core'
+import { stillsOf } from '@comfyorg/desktop-host-contract/src/shared/appStills'
 import Button from '@comfyorg/design-system/button/Button'
 import Skeleton from '@comfyorg/design-system/skeleton/Skeleton'
 import AppPageHost from './AppPageHost.vue'
@@ -11,25 +11,22 @@ import AppCardTile from './AppCardTile.vue'
 import AppRequestModal from '../components/AppRequestModal.vue'
 import BaseInput from '../components/ui/BaseInput.vue'
 import CatalogWorkflowsGallery from './CatalogWorkflowsGallery.vue'
-import ExploreLayoutOptions from './ExploreLayoutOptions.vue'
-import WorkflowBrowseColumn from './WorkflowBrowseColumn.vue'
-import WorkflowSortMenu from './WorkflowSortMenu.vue'
+import ExploreWorkflowFilters from './ExploreWorkflowFilters.vue'
+import SortMenu from './SortMenu.vue'
 import {
   activeFilterCount,
-  ALL_WORKFLOWS,
   browseOptions,
-  CARD_SIZES,
+  FILTER_GROUPS,
   filterWorkflows,
   inBrowse,
   noWorkflowFilters,
   WORKFLOW_SORTS,
   workflowFacets,
-  type CardSize,
   type WorkflowFilters,
   type WorkflowSort
 } from './exploreWorkflows'
-import { useWorkflowLabels } from './useWorkflowLabels'
 import EmptyState from '../components/ui/EmptyState.vue'
+import { emitTelemetryAction } from '../lib/telemetry'
 import { PAGE_SPOTLIGHT_CLASS } from '../lib/pageSpotlight'
 import { shortcutBelongsToOverlay } from '../lib/pageShortcuts'
 import { badgeDescriptionIds } from './appCardBadges'
@@ -41,6 +38,9 @@ type LoadState = 'loading' | 'ready' | 'failed'
 type ExploreTab = 'apps' | 'workflows'
 
 const SKELETON_CARD_COUNT = 7
+const TEMPLATE_SEARCH_EVENT = 'comfy.desktop.templates.search'
+const SEARCH_SETTLE_MS = 1000
+const MAX_QUERY_LENGTH = 100
 
 const { revisit = 0, tab = 'apps' } = defineProps<{ revisit?: number; tab?: ExploreTab }>()
 
@@ -51,11 +51,10 @@ const emit = defineEmits<{
   'current-app': [app: AppCard | null]
   'apps-loaded': [apps: AppCard[]]
   'view-in-assets': [name: string]
-  'open-workflow': [workflow: CatalogWorkflow]
+  'open-workflow': [workflow: CatalogWorkflow, position: number]
 }>()
 
-const { t } = useI18n()
-const workflowLabels = useWorkflowLabels()
+const { t, locale } = useI18n()
 
 const state = ref<LoadState>('loading')
 const apps = ref<AppCard[]>([])
@@ -68,21 +67,25 @@ const query = computed({
 })
 const workflowsVisited = ref(false)
 const listedWorkflows = ref<CatalogWorkflow[]>([])
+const catalogLoaded = ref(false)
 const filters = ref<WorkflowFilters>(noWorkflowFilters())
-const workflowsFiltered = computed(() => activeFilterCount(filters.value) > 0)
-const browseOpen = ref(false)
-const storedSize = useLocalStorage<string>('comfy.desktop.explore.workflowSize', 'medium')
 const storedSort = useLocalStorage<string>('comfy.desktop.explore.workflowOrder', 'recommended')
-const storedBrowse = useLocalStorage<string>('comfy.desktop.explore.workflowBrowse', ALL_WORKFLOWS)
-const browseList = computed(() =>
-  browseOptions(listedWorkflows.value, filterWorkflows(listedWorkflows.value, filters.value, ''))
+const storedBrowse = useLocalStorage<string[]>('comfy.desktop.explore.workflowBrowsePicks', [])
+const storedBrowsePicks = computed(() =>
+  Array.isArray(storedBrowse.value) ? storedBrowse.value : []
 )
-const workflowBrowse = computed<string>({
-  get: () =>
-    listedWorkflows.value.length === 0 ||
-    browseList.value.some((option) => option.value === storedBrowse.value)
-      ? storedBrowse.value
-      : ALL_WORKFLOWS,
+const browseList = computed(() =>
+  browseOptions(
+    listedWorkflows.value,
+    filterWorkflows(listedWorkflows.value, filters.value, '')
+  ).filter((option) => option.kind !== 'useCase')
+)
+const workflowBrowse = computed<string[]>({
+  get: () => {
+    const picks = storedBrowsePicks.value
+    if (listedWorkflows.value.length === 0 && !catalogLoaded.value) return picks
+    return picks.filter((pick) => browseList.value.some((option) => option.value === pick))
+  },
   set: (value) => {
     storedBrowse.value = value
   }
@@ -91,25 +94,18 @@ const facets = computed(() =>
   workflowFacets(
     inBrowse(listedWorkflows.value, workflowBrowse.value),
     filters.value,
-    listedWorkflows.value
+    listedWorkflows.value,
+    locale.value
   )
 )
-const browseHeading = computed(() => {
-  const picked = browseList.value.find((option) => option.value === workflowBrowse.value)
-  return picked ? workflowLabels.browseOption(picked) : t('workflows.browse.all')
-})
-const shownWorkflowCount = computed(
-  () =>
-    filterWorkflows(listedWorkflows.value, filters.value, queries.workflows, workflowBrowse.value)
-      .length
+const workflowsFiltered = computed(
+  () => activeFilterCount(filters.value) > 0 || workflowBrowse.value.length > 0
 )
-const cardSize = computed<CardSize>({
-  get: () =>
-    CARD_SIZES.includes(storedSize.value as CardSize) ? (storedSize.value as CardSize) : 'medium',
-  set: (value) => {
-    storedSize.value = value
-  }
-})
+
+function clearWorkflowFilters(): void {
+  filters.value = noWorkflowFilters()
+  workflowBrowse.value = []
+}
 const workflowSort = computed<WorkflowSort>({
   get: () =>
     WORKFLOW_SORTS.includes(storedSort.value as WorkflowSort)
@@ -119,12 +115,64 @@ const workflowSort = computed<WorkflowSort>({
     storedSort.value = value
   }
 })
+const workflowSortOptions = computed(() =>
+  WORKFLOW_SORTS.map((value) => ({ value, label: t(`workflows.sort.${value}`) }))
+)
+const searchedCategories = computed(() =>
+  catalogLoaded.value ? workflowBrowse.value : storedBrowsePicks.value
+)
+const templateSearch = computed(() => ({
+  query: queries.workflows.trim().toLocaleLowerCase(),
+  ...Object.fromEntries(
+    FILTER_GROUPS.map((group) => [
+      `filter_${group.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)}`,
+      [...filters.value[group]].sort()
+    ])
+  ),
+  filter_category: [...searchedCategories.value].sort(),
+  sort: workflowSort.value,
+  active_filters: activeFilterCount(filters.value) + searchedCategories.value.length
+}))
+let lastTemplateSearch = templateSearch.value
+
+function showCatalog(workflows: CatalogWorkflow[], complete: boolean): void {
+  listedWorkflows.value = workflows
+  if (!complete || catalogLoaded.value) return
+  catalogLoaded.value = true
+  const opened = lastTemplateSearch
+  const offered = new Set(browseList.value.map((option) => option.value))
+  const kept = opened.filter_category.filter((pick) => offered.has(pick))
+  lastTemplateSearch = {
+    ...opened,
+    filter_category: kept,
+    active_filters: opened.active_filters - opened.filter_category.length + kept.length
+  }
+}
+
+watchDebounced(
+  [templateSearch, catalogLoaded],
+  ([search, loaded]) => {
+    if (!loaded) return
+    const previous = lastTemplateSearch
+    lastTemplateSearch = search
+    if (JSON.stringify(search) === JSON.stringify(previous)) return
+    const cleared = search.query === '' && search.active_filters === 0
+    if (cleared && search.sort === previous.sort) return
+    emitTelemetryAction(TEMPLATE_SEARCH_EVENT, {
+      ...search,
+      query: search.query.slice(0, MAX_QUERY_LENGTH),
+      result_count: filterWorkflows(
+        listedWorkflows.value,
+        filters.value,
+        queries.workflows,
+        workflowBrowse.value
+      ).length
+    })
+  },
+  { debounce: SEARCH_SETTLE_MS }
+)
 const searchField = ref<HTMLElement | null>(null)
 const scroller = ref<HTMLElement | null>(null)
-const { height: scrollerHeight } = useElementSize(scroller)
-const browseColumnStyle = computed(() => ({
-  '--browse-column-height': `${Math.max(0, scrollerHeight.value)}px`
-}))
 const searchShortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ /' : 'Ctrl /'
 
 useEventListener(window, 'keydown', (event: KeyboardEvent) => {
@@ -143,7 +191,7 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
   if (tab !== 'workflows' || openApp.value || !workflowsFiltered.value) return
   if (isTyping(event.target) || shortcutBelongsToOverlay(event)) return
   event.preventDefault()
-  filters.value = noWorkflowFilters()
+  clearWorkflowFilters()
 })
 const showsSearch = computed(
   () =>
@@ -224,7 +272,7 @@ function requestSpan(cardCount: number, tier: RhythmTier): { span: number; besid
   }
   const free = column === 0 ? 0 : tier.columns - column
   return free >= tier.smallestCard
-    ? { span: tier.smallestCard, beside: true }
+    ? { span: free, beside: true }
     : { span: tier.columns, beside: false }
 }
 
@@ -241,14 +289,14 @@ const requestLayout = computed(() => {
     },
     class: [
       narrow.beside
-        ? 'aspect-square flex-col items-center justify-center gap-4 text-center'
+        ? 'h-full flex-col items-center justify-center gap-4 text-center'
         : 'flex-row items-center gap-3 text-left',
       medium.beside
-        ? '@3xl:aspect-square @3xl:flex-col @3xl:items-center @3xl:justify-center @3xl:gap-5 @3xl:text-center'
-        : '@3xl:aspect-auto @3xl:flex-row @3xl:items-center @3xl:justify-start @3xl:gap-3 @3xl:text-left',
+        ? '@3xl:h-full @3xl:flex-col @3xl:items-center @3xl:justify-center @3xl:gap-5 @3xl:text-center'
+        : '@3xl:h-auto @3xl:flex-row @3xl:items-center @3xl:justify-start @3xl:gap-3 @3xl:text-left',
       wide.beside
-        ? '@5xl:aspect-square @5xl:flex-col @5xl:items-center @5xl:justify-center @5xl:gap-5 @5xl:text-center'
-        : '@5xl:aspect-auto @5xl:flex-row @5xl:items-center @5xl:justify-start @5xl:gap-3 @5xl:text-left'
+        ? '@5xl:h-full @5xl:flex-col @5xl:items-center @5xl:justify-center @5xl:gap-5 @5xl:text-center'
+        : '@5xl:h-auto @5xl:flex-row @5xl:items-center @5xl:justify-start @5xl:gap-3 @5xl:text-left'
     ],
     thumbClass: [
       narrow.beside ? 'size-10 not-first:-ml-2.5' : 'size-8 not-first:-ml-2',
@@ -399,37 +447,15 @@ onBeforeUnmount(() => {
       <div
         class="mx-auto flex min-h-8 w-full max-w-300 shrink-0 flex-wrap items-center gap-2 px-10 py-3"
       >
-        <Button
-          v-if="tab === 'workflows' && listedWorkflows.length > 0"
-          type="button"
-          variant="secondary"
-          size="unset"
-          class="h-[34px] gap-1.5 rounded-[10px] px-3 text-[13px] font-normal @4xl/apps:hidden"
-          :class="browseOpen && 'bg-accent'"
-          :aria-expanded="browseOpen"
-          data-testid="workflow-browse-toggle"
-          @click="browseOpen = !browseOpen"
-        >
-          <ListFilter :size="14" aria-hidden="true" />
-          {{ t('workflows.filters.toggle') }}
-          <span
-            v-if="workflowsFiltered"
-            class="rounded-full bg-foreground px-1.5 text-[11px]/4 text-background tabular-nums"
-            >{{ activeFilterCount(filters) }}</span
-          >
-        </Button>
         <div class="ml-auto flex min-w-0 items-center gap-2">
-          <Button
-            v-if="tab === 'workflows' && workflowsFiltered"
-            type="button"
-            variant="secondary"
-            size="unset"
-            class="h-[34px] rounded-[10px] px-3 text-[13px] font-normal"
-            data-testid="explore-clear-filters"
-            @click="filters = noWorkflowFilters()"
-          >
-            {{ t('workflows.filters.clear') }}
-          </Button>
+          <ExploreWorkflowFilters
+            v-if="tab === 'workflows' && listedWorkflows.length > 0"
+            v-model:browse="workflowBrowse"
+            v-model:filters="filters"
+            :options="browseList"
+            :facets="facets"
+            @clear="clearWorkflowFilters"
+          />
           <div v-if="showsSearch" ref="searchField" class="w-[220px] min-w-0">
             <BaseInput
               v-model="query"
@@ -447,56 +473,33 @@ onBeforeUnmount(() => {
               </template>
             </BaseInput>
           </div>
-          <ExploreLayoutOptions v-if="tab === 'workflows'" v-model:size="cardSize" />
+          <SortMenu
+            v-if="tab === 'workflows'"
+            v-model="workflowSort"
+            :label="t('workflows.sort.label')"
+            :options="workflowSortOptions"
+            test-id="explore-sort"
+          />
         </div>
       </div>
 
       <div
         v-if="workflowsVisited"
         v-show="tab === 'workflows'"
-        class="mx-auto flex w-full max-w-300 shrink-0 flex-col gap-6 px-10 pb-10 @4xl/apps:flex-row @4xl/apps:items-start"
-        :style="browseColumnStyle"
+        class="mx-auto w-full max-w-300 shrink-0 px-10 pb-10"
+        data-testid="workflows-main"
       >
-        <WorkflowBrowseColumn
-          v-if="listedWorkflows.length > 0"
-          v-model:browse="workflowBrowse"
-          v-model:filters="filters"
-          :options="browseList"
-          :facets="facets"
-          class="w-full shrink-0 @4xl/apps:sticky @4xl/apps:top-0 @4xl/apps:flex @4xl/apps:max-h-(--browse-column-height) @4xl/apps:w-52 @4xl/apps:overflow-y-auto @4xl/apps:pb-6"
-          :class="browseOpen ? 'flex' : 'hidden'"
+        <CatalogWorkflowsGallery
+          :query="queries.workflows"
+          :filters="filters"
+          :browse="workflowBrowse"
+          :sort="workflowSort"
+          :scroll-element="scroller"
+          @loaded="showCatalog"
+          @clear-filters="clearWorkflowFilters"
+          @open-workflow="(workflow, position) => emit('open-workflow', workflow, position)"
+          @clear-search="queries.workflows = ''"
         />
-        <div class="min-w-0 flex-1" data-testid="workflows-main">
-          <div
-            v-if="listedWorkflows.length > 0"
-            class="flex min-h-[34px] items-center gap-3 pb-3"
-            data-testid="workflows-heading"
-          >
-            <h2 class="m-0 min-w-0 truncate text-[15px] font-semibold text-foreground">
-              {{ browseHeading }}
-            </h2>
-            <span
-              class="text-[13px] text-subtle-foreground tabular-nums"
-              data-testid="workflows-shown-count"
-              >{{ workflowLabels.count(shownWorkflowCount) }}</span
-            >
-            <div class="ml-auto shrink-0">
-              <WorkflowSortMenu v-model:sort="workflowSort" />
-            </div>
-          </div>
-          <CatalogWorkflowsGallery
-            :query="queries.workflows"
-            :filters="filters"
-            :browse="workflowBrowse"
-            :sort="workflowSort"
-            :size="cardSize"
-            :scroll-element="scroller"
-            @loaded="listedWorkflows = $event"
-            @clear-filters="filters = noWorkflowFilters()"
-            @open-workflow="emit('open-workflow', $event)"
-            @clear-search="queries.workflows = ''"
-          />
-        </div>
       </div>
 
       <div v-show="tab === 'apps'" class="mx-auto w-full max-w-300 shrink-0 px-10 pb-10">

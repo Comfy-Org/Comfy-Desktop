@@ -31,6 +31,7 @@ import {
 } from '@lucide/vue'
 import Button from '@comfyorg/design-system/button/Button'
 import { useModal } from '../composables/useModal'
+import { useBuildNameCheck } from '../composables/useBuildNameCheck'
 import { useAuthStore } from '../stores/authStore'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
 
@@ -58,8 +59,11 @@ import {
   type SavedSetup,
   type SetupPlan
 } from '../lib/setupPlan'
-import { DEFAULT_INSTALL_NAME } from '../../../shared/defaultInstallName'
-import { PERSONAL_WORKSPACE_ID, workspaceContextId } from '../../../shared/workspaces'
+import { DEFAULT_INSTALL_NAME } from '@comfyorg/desktop-host-contract/src/shared/defaultInstallName'
+import {
+  PERSONAL_WORKSPACE_ID,
+  workspaceContextId
+} from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { emitTelemetryAction, toVariantBucket, toErrorBucket } from '../lib/telemetry'
 import {
   trackGuardrailBlocked,
@@ -83,6 +87,10 @@ import {
   toOptionCards
 } from '../lib/setupOptionCards'
 import InstallLocationRow from '../components/InstallLocationRow.vue'
+import InstallCustomNodesPicker from '../components/InstallCustomNodesPicker.vue'
+import InstallCustomNodesRow from '../components/InstallCustomNodesRow.vue'
+import { useInstallCustomNodes } from '../composables/useInstallCustomNodes'
+import type { InstallWizardView } from '../composables/useInstallCustomNodes'
 import SetupFormRow from '../components/SetupFormRow.vue'
 import SetupSummaryRow from '../components/SetupSummaryRow.vue'
 import { SUMMARY_BOX_CLASS, SUMMARY_GRID_CLASS, SUMMARY_META_CLASS } from '../lib/setupSummary'
@@ -131,7 +139,7 @@ const gpuName = ref('')
 const systemInfo = ref<SystemInfo | null>(null)
 const machineUnsupported = ref(false)
 const unsupportedReason = ref('')
-const view = ref<'summary' | 'change'>('summary')
+const view = ref<InstallWizardView>('summary')
 const localDeviceKind = useLocalDeviceKind()
 const hardwareWarning = ref('')
 const hardwarePickedByHand = ref(false)
@@ -154,6 +162,21 @@ const managedWorkspaceId = computed(() => {
 const workspaceInstallMode = ref<'managed' | 'public'>('managed')
 const managedBuildMode = computed(
   () => managedWorkspaceId.value !== null && workspaceInstallMode.value === 'managed'
+)
+const {
+  customNodeChoices,
+  customNodeDraft,
+  customNodeDetails,
+  customNodesHeight,
+  offersCustomNodes,
+  openCustomNodes,
+  saveCustomNodes,
+  discardCustomNodes,
+  resetCustomNodes,
+  customNodeInstallFields
+} = useInstallCustomNodes(
+  view,
+  () => !managedBuildMode.value && currentSource.value?.id === 'standalone'
 )
 const localInstallMode = computed(() => !managedBuildMode.value)
 const setupPicked = computed(
@@ -417,11 +440,7 @@ let modeGeneration = 0
 let changeSetupSession = 0
 let setupInstallRoot = ''
 
-const nameError = computed(() =>
-  instName.value.length > 0 && instName.value.trim().length === 0
-    ? t('newInstall.nameWhitespace')
-    : ''
-)
+const { nameError, flagNameTaken } = useBuildNameCheck(instName)
 
 function isValidConnectionUrl(raw: string): boolean {
   const trimmed = raw.trim()
@@ -580,6 +599,7 @@ async function open(opts: OpenOpts = {}): Promise<void> {
   machineUnsupported.value = false
   unsupportedReason.value = ''
   view.value = cameFromSetup.value ? 'change' : 'summary'
+  resetCustomNodes()
   changeSetupDraft = null
   hardwareValidation = null
   hardwareWarning.value = ''
@@ -1081,7 +1101,10 @@ async function handOffInstall(result: InstallBuildResult, failureTitle: string):
 
 async function handleWorkspaceBuildSave(): Promise<void> {
   const build = selectedBuild.value
-  if (!build || !(await validateSelectedInstallRoot())) return
+  const submittedName = instName.value.trim()
+  const nameUnchanged = () => instName.value.trim() === submittedName
+  if (!build || (await freeBuildName()) === null || !nameUnchanged()) return
+  if (!(await validateSelectedInstallRoot())) return
 
   if (instPath.value && estimatedInstallSize.value > 0) {
     try {
@@ -1098,6 +1121,7 @@ async function handleWorkspaceBuildSave(): Promise<void> {
       }
     } catch {}
   }
+  if (!nameUnchanged()) return
 
   const result = await window.api.comfybuilder
     .installBuild({
@@ -1108,7 +1132,7 @@ async function handleWorkspaceBuildSave(): Promise<void> {
             releaseVersion: selectedBuildTarget.value.releaseVersion
           }
         : {}),
-      ...(instName.value.trim() ? { name: instName.value.trim() } : {}),
+      ...(submittedName ? { name: submittedName } : {}),
       ...(instPath.value.trim() ? { installRoot: instPath.value.trim() } : {})
     })
     .catch((error: unknown) => ({
@@ -1134,18 +1158,28 @@ function commitTextFields(source: Source): void {
   }
 }
 
+async function freeBuildName(): Promise<string | null> {
+  const typedName = instName.value.trim()
+  const name = await window.api.getUniqueName(typedName || DEFAULT_INSTALL_NAME)
+  if (!typedName || name === typedName) return name
+  flagNameTaken(typedName)
+  return null
+}
+
 async function handleSave(): Promise<void> {
   if (managedBuildMode.value) {
     await handleWorkspaceBuildSave()
     return
   }
   const source = currentSource.value
-  if (!source || !(await confirmNvidiaDriver(source))) return
+  if (!source) return
+  const customNodes = customNodeInstallFields()
+  if (!(await confirmNvidiaDriver(source))) return
   commitTextFields(source)
 
   const instData = await window.api.buildInstallation(source.id, rawSelections())
-  const baseName = instName.value.trim() || DEFAULT_INSTALL_NAME
-  const name = await window.api.getUniqueName(baseName)
+  const name = await freeBuildName()
+  if (name === null) return
 
   if (source.skipInstall) {
     const result = await window.api.addInstallation({
@@ -1197,6 +1231,7 @@ async function handleSave(): Promise<void> {
     name,
     installPath: instPath.value,
     ...instData,
+    ...customNodes,
     status: 'installing',
     ...(workspaceId.value ? { workspaceId: workspaceId.value } : {})
   })
@@ -1372,8 +1407,11 @@ function setupFingerprint(): string {
 async function checkedSetupPlan(): Promise<SetupPlan | null> {
   if (!canProceed.value) return null
   const checked = setupFingerprint()
-  const unchanged = () => canProceed.value && setupFingerprint() === checked
+  const submittedName = instName.value.trim()
+  const unchanged = () =>
+    canProceed.value && setupFingerprint() === checked && instName.value.trim() === submittedName
   if (!(await validateSelectedInstallRoot()) || !unchanged()) return null
+  if ((await freeBuildName()) === null || !unchanged()) return null
   if (managedBuildMode.value) {
     return selectedBuild.value ? workspaceBuildPlan(selectedBuild.value) : null
   }
@@ -1819,10 +1857,12 @@ async function useExistingComfy(): Promise<void> {
 }
 
 const useTakeoverHost = computed(() => props.hideBackToDashboard)
-const modalTitle = computed(() =>
-  t(view.value === 'change' ? 'newInstall.changeSetupTitle' : 'newInstall.newBuildTitle')
-)
+const modalTitle = computed(() => {
+  if (view.value === 'customNodes') return t('newInstall.customNodes.title')
+  return t(view.value === 'change' ? 'newInstall.changeSetupTitle' : 'newInstall.newBuildTitle')
+})
 const modalLead = computed(() => {
+  if (view.value === 'customNodes') return t('newInstall.customNodes.lead')
   if (view.value !== 'change') return t('chooser.newInstallDesc')
   return t(
     startFrom.value === 'existing' ? 'newInstall.existingComfyLead' : 'newInstall.changeSetupLead'
@@ -1860,6 +1900,7 @@ defineExpose({ open })
     :title="modalTitle"
     :lead="modalLead"
     :anchor-top="view === 'change'"
+    :locked-height="view === 'customNodes' ? customNodesHeight : undefined"
     :brand-backdrop="useTakeoverHost"
     :closable="view === 'summary' && !hideBackToDashboard"
     data-testid="new-build-modal"
@@ -2047,6 +2088,11 @@ defineExpose({ open })
             >
           </SetupSummaryRow>
         </template>
+        <InstallCustomNodesRow
+          v-if="offersCustomNodes && summaryRows.length > 0"
+          :choices="customNodeChoices"
+          @edit="openCustomNodes"
+        />
         <div
           v-if="initializing && fieldSummaryRows.length === 0"
           class="config-loading h-4 text-[13px]/4 text-subtle-foreground"
@@ -2065,6 +2111,12 @@ defineExpose({ open })
         />
       </div>
     </div>
+
+    <InstallCustomNodesPicker
+      v-else-if="view === 'customNodes'"
+      v-model="customNodeDraft"
+      v-model:details="customNodeDetails"
+    />
 
     <div
       v-else
@@ -2418,7 +2470,29 @@ defineExpose({ open })
     </div>
 
     <template #footer>
-      <template v-if="view === 'change'">
+      <template v-if="view === 'customNodes'">
+        <span class="flex-1" />
+        <Button
+          size="lg"
+          variant="secondary"
+          type="button"
+          data-testid="custom-nodes-discard"
+          @click="discardCustomNodes"
+        >
+          {{ $t('newInstall.discardChanges') }}
+        </Button>
+        <Button
+          type="button"
+          size="lg"
+          variant="inverted"
+          class="min-w-[104px]"
+          data-testid="custom-nodes-save"
+          @click="saveCustomNodes"
+        >
+          {{ $t('newInstall.saveChanges') }}
+        </Button>
+      </template>
+      <template v-else-if="view === 'change'">
         <TermsConsentRow
           v-if="needsConsent && startFrom === 'existing'"
           class="config-consent mr-2 min-w-0"

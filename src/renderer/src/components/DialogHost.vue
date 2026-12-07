@@ -7,7 +7,7 @@ import BaseActionSheet from './ui/BaseActionSheet.vue'
 import BaseAlert from './ui/BaseAlert.vue'
 import SnapshotDiffView from './SnapshotDiffView.vue'
 import { useDialogs } from '../composables/useDialogs'
-import { TID } from '../../../shared/testIds'
+import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 
 const {
   state,

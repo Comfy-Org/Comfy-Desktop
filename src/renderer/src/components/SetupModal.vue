@@ -19,6 +19,7 @@ const props = withDefaults(
     closable?: boolean
     closeTitle?: string
     dismissOnEscape?: boolean
+    lockedHeight?: number
   }>(),
   {
     title: '',
@@ -28,7 +29,8 @@ const props = withDefaults(
     brandBackdrop: false,
     closable: true,
     closeTitle: undefined,
-    dismissOnEscape: false
+    dismissOnEscape: false,
+    lockedHeight: undefined
   }
 )
 
@@ -79,6 +81,7 @@ const hostProps = computed(() =>
             ? 'setup-modal-panel--anchored max-h-[calc(100vh-var(--setup-chrome))]'
             : 'max-h-[calc(100vh-48px)]'
         ]"
+        :style="lockedHeight ? { height: `${lockedHeight}px` } : undefined"
       >
         <Button
           v-if="closable"

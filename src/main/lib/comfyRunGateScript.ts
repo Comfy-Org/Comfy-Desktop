@@ -6,11 +6,14 @@ export interface RunGateText {
   readyDetail: string
   failed: string
   failedDetail: string
+  cancelled: string
+  cancelledDetail: string
 }
 
 export interface RunGateState {
   downloading: string[]
   failed: string[]
+  cancelled: string[]
   text: RunGateText
 }
 
@@ -77,6 +80,10 @@ const RUN_GATE_JS =
   `    toast.dismiss(TOAST_ID);\n` +
   `    if (held.files.some(function (name) { return state.failed.indexOf(name) !== -1; })) {\n` +
   `      toast.error(state.text.failed, { description: state.text.failedDetail });\n` +
+  `      return;\n` +
+  `    }\n` +
+  `    if (held.files.some(function (name) { return state.cancelled.indexOf(name) !== -1; })) {\n` +
+  `      toast.info(state.text.cancelled, { description: state.text.cancelledDetail });\n` +
   `      return;\n` +
   `    }\n` +
   `    if (activeWorkflow(app) !== held.workflow) {\n` +

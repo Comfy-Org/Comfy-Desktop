@@ -6,7 +6,7 @@ import PanelApp from './PanelApp.vue'
 import { __resetLauncherPrefsForTest } from '../composables/useLauncherPrefs'
 import { useOverlay } from '../composables/useOverlay'
 import { en } from '../lib/i18nMessages'
-import { TID } from '../../../shared/testIds'
+import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 import type { ActionResult, DetailSection, Installation, ProgressData } from '../types/ipc'
 
 const BUILD: Installation = {
@@ -298,7 +298,7 @@ describe('updating a build', () => {
     expect(fullScreenProgress()).toBeNull()
   })
 
-  it('shows the update on the build page in place of its settings', async () => {
+  it('shows the update on the build page itself, with its tabs and menu still there', async () => {
     await openBuildsList()
     await chooseOnTileMenu('update')
     await vi.waitFor(() => expect(desktop.updates).toHaveLength(1))
@@ -306,16 +306,21 @@ describe('updating a build', () => {
     await chooseOnTileMenu('manage')
     await vi.waitFor(() => expect(buildPage()).not.toBeNull())
 
-    expect(onPage('home-build-updating')).not.toBeNull()
+    expect(onPage('home-build-updating'), 'no separate update card').toBeNull()
     expect(buildPage()!.querySelector('h1')!.textContent).toContain('Video Lab')
     expect(buildPage()!.querySelector('.build-details-status')!.textContent).toContain('Updating')
-    expect(onPage(TID.pickerMoreTrigger)).toBeNull()
+    await vi.waitFor(() => expect(onPage(TID.pickerMoreTrigger)).not.toBeNull())
+    expect(buildPage()!.querySelector('.op-overlay .op-title')!.textContent).toContain('Updating')
+    const overlayButtons = [...buildPage()!.querySelectorAll('.op-overlay button')].map((b) =>
+      b.textContent!.trim()
+    )
+    expect(overlayButtons).toEqual(['View logs', 'Cancel'])
 
     desktop.updates[0]!.finish({ ok: true })
     await flushPromises()
 
-    expect(onPage('home-build-updating')).toBeNull()
-    await vi.waitFor(() => expect(onPage(TID.pickerMoreTrigger)).not.toBeNull())
+    expect(buildPage()!.querySelector('.op-overlay')).toBeNull()
+    expect(onPage(TID.pickerMoreTrigger)).not.toBeNull()
     expect(fullScreenProgress()).toBeNull()
   })
 

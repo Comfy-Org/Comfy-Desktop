@@ -10,10 +10,11 @@ import { isTrustedCloudUrl } from '../lib/trustedCloudUrl'
 import type {
   CatalogWorkflow,
   CatalogWorkflowCollection,
+  CatalogWorkflowInputKind,
   CatalogWorkflowLicense,
   CatalogWorkflowMakes,
   CatalogWorkflowMedia
-} from '../../types/ipc'
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { badgesFrom } from './badges'
 
 // eslint-disable-next-line desktop/product-link-utm
@@ -149,6 +150,30 @@ function makesOf(template: JsonRecord, categoryType: unknown): CatalogWorkflowMa
   return RICHEST_MAKES_FIRST.find((makes) => kinds.has(makes))
 }
 
+const INPUT_KINDS: ReadonlySet<string> = new Set<CatalogWorkflowInputKind>([
+  'image',
+  'video',
+  'audio',
+  '3d'
+])
+
+function inputKindsOf(template: JsonRecord): JsonRecord | undefined {
+  const io = asRecord(template.io)
+  if (!io) return undefined
+  const files = new Set<string>()
+  const kinds: Record<string, number> = {}
+  for (const listed of Array.isArray(io.inputs) ? io.inputs : []) {
+    const input = asRecord(listed)
+    const kind = text(input?.mediaType)
+    if (!kind || !INPUT_KINDS.has(kind)) continue
+    const key = `${kind}\u0000${text(input?.file) ?? files.size}`
+    if (files.has(key)) continue
+    files.add(key)
+    kinds[kind] = (kinds[kind] ?? 0) + 1
+  }
+  return kinds
+}
+
 function collectionOf(category: JsonRecord | null): CatalogWorkflowCollection | undefined {
   const title = text(category?.title)
   return title ? { title, useCase: category?.isEssential === true } : undefined
@@ -157,9 +182,11 @@ function collectionOf(category: JsonRecord | null): CatalogWorkflowCollection | 
 function factsOf(template: JsonRecord, category: JsonRecord | null): JsonRecord {
   const makes = makesOf(template, category?.type)
   const collection = collectionOf(category)
+  const inputKinds = inputKindsOf(template)
   return {
     ...picked(template, TEMPLATE_FACT_KEYS),
     ...(makes && { makes }),
+    ...(inputKinds && { inputKinds }),
     ...(collection && { collection })
   }
 }
@@ -294,6 +321,7 @@ function mediaFor(data: JsonRecord): CatalogWorkflowMedia[] {
     .sort((a, b) => Number(/\d+/.exec(a)?.[0]) - Number(/\d+/.exec(b)?.[0]))
   const found: CatalogWorkflowMedia[] = []
   for (const key of [...exampleKeys, '$.hero']) {
+    if (key === '$.hero' && found.length > 0) break
     const url = catalogMediaUrl(media[key])
     const type = mediaTypes?.[key]
     if (!url || typeof type !== 'string') continue
@@ -302,7 +330,7 @@ function mediaFor(data: JsonRecord): CatalogWorkflowMedia[] {
       : type.startsWith(VIDEO_TYPE_PREFIX)
         ? 'video'
         : null
-    if (!kind) continue
+    if (!kind || found.some((item) => item.url === url)) continue
     const [width, height] = mediaSize(sizes?.[key])
     found.push({ url, kind, width, height })
     if (found.length >= MAX_MEDIA) break
@@ -354,6 +382,17 @@ function rankFor(value: unknown): number | null {
 function makesFor(value: unknown): CatalogWorkflowMakes | null {
   const makes = text(value)
   return [...MAKES_BY_MEDIA_TYPE.values()].find((known) => known === makes) ?? null
+}
+
+function inputKindsFor(value: unknown): CatalogWorkflow['inputKinds'] | null {
+  const record = asRecord(value)
+  if (!record) return null
+  return Object.fromEntries(
+    Object.entries(record).filter(
+      ([kind, count]) =>
+        INPUT_KINDS.has(kind) && typeof count === 'number' && Number.isInteger(count) && count > 0
+    )
+  )
 }
 
 function collectionFor(value: unknown): CatalogWorkflowCollection | null {
@@ -424,6 +463,7 @@ export function toCatalogWorkflow(item: unknown, locale: string): ResolvedWorkfl
   const badges = badgesFrom(asRecord(data.configuration)?.badges)
   const facts = asRecord(data.template_index)
   const makes = makesFor(facts?.makes)
+  const inputKinds = inputKindsFor(facts?.inputKinds)
   const downloadBytes = bytesFor(facts?.size) ?? bytesFor(data.size)
   const curatorRank = rankFor(facts?.searchRank)
   const collection = collectionFor(facts?.collection)
@@ -458,6 +498,7 @@ export function toCatalogWorkflow(item: unknown, locale: string): ResolvedWorkfl
             hasCloudShare(data.cloud_share_url)),
       ...(badges && { badges }),
       ...(makes && { makes }),
+      ...(inputKinds && { inputKinds }),
       ...(downloadBytes !== null && { downloadBytes }),
       ...(curatorRank !== null && { curatorRank }),
       ...(collection && { collection })

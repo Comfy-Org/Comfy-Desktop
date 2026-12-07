@@ -1,8 +1,11 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { IpcRendererEvent } from 'electron'
-import type { RunningApp, TitleBarApps } from '../types/ipc'
+import type { RunningApp, TitleBarApps } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { buildElectronApi } from './api'
-import { normaliseFirstUseMode, type FirstUseMode } from '../shared/firstUseMode'
+import {
+  normaliseFirstUseMode,
+  type FirstUseMode
+} from '@comfyorg/desktop-host-contract/src/shared/firstUseMode'
 
 export type ComfyPanelKey =
   'comfy' | 'performance-test' | 'benchmarks' | 'new-install' | 'track' | 'load-snapshot'

@@ -26,6 +26,7 @@ import {
   launchFailed,
   useBuildProgress
 } from '../../composables/useBuildProgress'
+import { isFirstInstallRunning } from '../../lib/installTarget'
 import { isPromotingToWorkspace } from '../../composables/useInstallContextMenu'
 import { useLocalDeviceKind } from '../../composables/useLocalDeviceKind'
 import { useProgressStore } from '../../stores/progressStore'
@@ -121,7 +122,9 @@ const statusTone = computed(() => {
   return canOpen.value && !busy.value && broken.value ? 'text-destructive' : 'text-muted-foreground'
 })
 const detail = computed(() =>
-  isCloudBuild(build) ? t('home.cloudHardware') : homeBuildDetail(build, t)
+  isCloudBuild(build)
+    ? t('home.cloudHardware')
+    : homeBuildDetail(build, t, isFirstInstallRunning(build, install.progress.value?.kind))
 )
 const isRunning = computed(() => status === 'running')
 const resting = computed(() => status === 'ready' || status === 'update')

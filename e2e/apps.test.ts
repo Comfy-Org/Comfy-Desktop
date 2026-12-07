@@ -7,7 +7,7 @@ import { expect, test, type ElectronApplication } from '@playwright/test'
 import { launchApp, type AppContext } from './launchApp'
 import { WebContentsPage } from './support/cdpPages'
 import { getShellOpenExternalCalls } from './support/devHooks'
-import { catalogWorkflowsEnabled } from '../src/shared/catalogWorkflows'
+import { catalogWorkflowsEnabled } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflows'
 import { claimsOf, FakeCloud, reply, type BearerClaims } from './support/fakeCloud'
 
 const SIDEBAR_APPS = '[data-testid="app-sidebar-apps"]'
@@ -418,7 +418,7 @@ test("Home shows the website's apps in their own row, and an app opens inside De
   expect(await ctx.panel.click(SIDEBAR_HOME)).toBe(true)
   await ctx.panel.waitForVisible(HOME_VIEW)
   if (catalogWorkflowsEnabled()) {
-    expect(await ctx.panel.allText(HOME_ROW_HEADINGS)).toEqual(['Workflows', 'Apps'])
+    expect(await ctx.panel.allText(HOME_ROW_HEADINGS)).toEqual(['Templates', 'Apps'])
   } else {
     expect(await ctx.panel.exists(HOME_WORKFLOWS_ROW)).toBe(false)
     expect(await ctx.panel.exists('[data-testid="app-sidebar-workflows"]')).toBe(false)
@@ -487,7 +487,7 @@ test('Signed out, See all workflows on Home opens the full catalog, and a workfl
   const action = '[data-testid="catalog-workflow-action"]'
   await expect.poll(() => ctx.panel.textOf(action), LONG_WAIT).toContain('Log in to Comfy Cloud')
   expect(await ctx.panel.click(action)).toBe(true)
-  await expect.poll(() => ctx.panel.textOf(action), LONG_WAIT).toContain('Run on Comfy Cloud')
+  await expect.poll(() => ctx.panel.textOf(action), LONG_WAIT).toContain('Open in Comfy Cloud')
   expect(await ctx.panel.click(action)).toBe(true)
 
   const editor = new WebContentsPage(ctx.app, CLOUD_EDITOR_PATH)

@@ -11,9 +11,15 @@ import { getCloudSession } from '../devplatform/session'
 import { isPanelSender } from '../host/registry'
 import * as installations from '../installations'
 import type { InstallationRecord } from '../installations'
-import type { ComfyDesktopOpenInComfy } from '../../types/comfyDesktopBridge'
-import type { RecentWorkflow, RecentWorkflowOpen } from '../../types/ipc'
-import { isInstallationInWorkspace, workspaceContextId } from '../../shared/workspaces'
+import type { ComfyDesktopOpenInComfy } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
+import type {
+  RecentWorkflow,
+  RecentWorkflowOpen
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
+import {
+  isInstallationInWorkspace,
+  workspaceContextId
+} from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { launchUserDirectory } from './comfyDbLock'
 import { isSavedGraphWorkflow } from './embeddedWorkflow'
 import * as i18n from './i18n'

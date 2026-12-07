@@ -47,7 +47,7 @@ vi.mock('../lib/telemetry', () => ({
   toErrorBucket: () => 'other'
 }))
 
-import { useComfyUISettings } from './useComfyUISettings'
+import { __resetPendingRestartsForTest, useComfyUISettings } from './useComfyUISettings'
 import { useSessionStore } from '../stores/sessionStore'
 import type {
   ActionDef,
@@ -101,6 +101,10 @@ function installMockApi(overrides: Partial<MockApi> = {}): MockApi {
   ;(window as unknown as { api: MockApi }).api = api
   return api
 }
+
+beforeEach(() => {
+  __resetPendingRestartsForTest()
+})
 
 describe('useComfyUISettings — switch staleness behaviour (#782 / #582)', () => {
   beforeEach(() => {
@@ -691,9 +695,9 @@ describe('useComfyUISettings.runAction — stop-warning augment + self-stopping 
 
     await composable.runAction({
       id: 'copy-update',
-      label: 'Copy & update',
+      label: 'Duplicate & update',
       showProgress: true,
-      confirm: { message: 'Copy & update?' }
+      confirm: { message: 'Duplicate & update?' }
     } as ActionDef)
 
     const opts = onShowProgress.mock.calls[0]?.[0] as ShowProgressOpts
@@ -720,14 +724,14 @@ describe('useComfyUISettings.runAction — stop-warning augment + self-stopping 
 
     await composable.runAction({
       id: 'copy-pytorch',
-      label: 'Copy & change PyTorch',
+      label: 'Duplicate & change PyTorch',
       showProgress: true,
       data: { stackId: 'pytorch-index:cu126:2.11.0' },
-      prompt: { title: 'Copy & change PyTorch', message: 'Name the copy.', field: 'name' }
+      prompt: { title: 'Duplicate & change PyTorch', message: 'Name the duplicate.', field: 'name' }
     } as ActionDef)
 
     const promptArg = dialogsSpies.prompt.mock.calls[0]![0] as { message: string }
-    expect(promptArg.message).toBe('A is running and will be stopped first.\n\nName the copy.')
+    expect(promptArg.message).toBe('A is running and will be stopped first.\n\nName the duplicate.')
 
     const opts = onShowProgress.mock.calls[0]?.[0] as ShowProgressOpts
     expect(opts.triggersInstanceStart).toBe(false)
@@ -987,6 +991,91 @@ describe('useComfyUISettings.updateField — optimistic write + restart-required
     scope.stop()
   })
 
+  it('keeps Restart to apply after leaving the build page and coming back, until the build restarts', async () => {
+    const store = useSessionStore()
+    store.beginSession('a')
+    markRunning('a')
+    const first = await mountWithField('a', 'window')
+    await first.composable.updateField(makeRestartField('launchMode', 'window'), 'console')
+    expect(first.composable.pendingRestartFieldIds.value.has('launchMode')).toBe(true)
+    first.scope.stop()
+
+    const back = await mountWithField('a', 'console')
+    expect(back.composable.pendingRestartFieldIds.value.has('launchMode')).toBe(true)
+    back.scope.stop()
+
+    store.beginSession('a')
+    markRunning('a')
+    const afterRestart = await mountWithField('a', 'console')
+    expect(afterRestart.composable.pendingRestartFieldIds.value.size).toBe(0)
+    afterRestart.scope.stop()
+  })
+
+  it('drops Restart to apply when the build stopped while the page was closed', async () => {
+    const store = useSessionStore()
+    store.beginSession('a')
+    markRunning('a')
+    const first = await mountWithField('a', 'window')
+    await first.composable.updateField(makeRestartField('launchMode', 'window'), 'console')
+    expect(first.composable.pendingRestartFieldIds.value.has('launchMode')).toBe(true)
+    first.scope.stop()
+
+    store.runningInstances.delete('a')
+    const stopped = await mountWithField('a', 'console')
+    expect(stopped.composable.pendingRestartFieldIds.value.size).toBe(0)
+    stopped.scope.stop()
+  })
+
+  it('keeps Restart to apply for a save that finishes after the build began launching', async () => {
+    const store = useSessionStore()
+    store.beginSession('a')
+    markRunning('a')
+    let finishSave!: () => void
+    const { composable, scope } = await mountWithField('a', 'window', {
+      updateInstallation: vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            finishSave = resolve
+          })
+      )
+    })
+    const saving = composable.updateField(makeRestartField('launchMode', 'window'), 'console')
+    store.runningInstances.delete('a')
+    store.beginSession('a')
+    store.launchingInstances.set('a', { installationName: 'A' })
+    await nextTick()
+    finishSave()
+    await saving
+    expect(composable.pendingRestartFieldIds.value.has('launchMode')).toBe(true)
+    scope.stop()
+  })
+
+  it('drops a pending restart when a snapshot shows the build restarted while the page was closed, and a later revert still needs a restart', async () => {
+    const store = useSessionStore()
+    function hydrateRunning(startedAt: number): void {
+      store.runningInstances.set('a', {
+        installationId: 'a',
+        installationName: 'A',
+        mode: '',
+        startedAt
+      })
+      store.observeSessionStart('a', startedAt)
+    }
+    hydrateRunning(100)
+    const first = await mountWithField('a', 'window')
+    await first.composable.updateField(makeRestartField('launchMode', 'window'), 'console')
+    expect(first.composable.pendingRestartFieldIds.value.has('launchMode')).toBe(true)
+    first.scope.stop()
+
+    hydrateRunning(200)
+    const back = await mountWithField('a', 'console')
+    expect(back.composable.pendingRestartFieldIds.value.size).toBe(0)
+
+    await back.composable.updateField(makeRestartField('launchMode', 'console'), 'window')
+    expect(back.composable.pendingRestartFieldIds.value.has('launchMode')).toBe(true)
+    back.scope.stop()
+  })
+
   it('marks the field dirty when running, clears it when reverted to baseline', async () => {
     const { composable, scope } = await mountWithField('a', 'window')
     markRunning('a')
@@ -1188,6 +1277,61 @@ describe('useComfyUISettings.updateField — optimistic write + restart-required
       const timeoutField = composable.sections.value[0]!.fields![0]!
       expect(timeoutField.value).toBe('window')
       expect(composable.pendingRestartFieldIds.value.size).toBe(0)
+      expect(composable.fieldErrorMessages.value.get('launchMode')).toBe(
+        "Couldn't reach app. Try again"
+      )
+      scope.stop()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("keeps a newer page's Restart to apply when a closed page's save of the same field times out", async () => {
+    vi.useFakeTimers()
+    try {
+      const store = useSessionStore()
+      store.beginSession('a')
+      markRunning('a')
+      const closed = await mountWithField('a', 'window', {
+        updateInstallation: vi.fn().mockReturnValue(new Promise<void>(() => {}))
+      })
+      const stalled = closed.composable.updateField(
+        makeRestartField('launchMode', 'window'),
+        'console'
+      )
+      closed.scope.stop()
+
+      const newer = await mountWithField('a', 'window')
+      await newer.composable.updateField(makeRestartField('launchMode', 'window'), 'console')
+      expect(newer.composable.pendingRestartFieldIds.value.has('launchMode')).toBe(true)
+
+      await vi.advanceTimersByTimeAsync(5_001)
+      await stalled
+      expect(newer.composable.pendingRestartFieldIds.value.has('launchMode')).toBe(true)
+      newer.scope.stop()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('shows no Restart to apply when a change is reverted while its save stalls and then times out', async () => {
+    vi.useFakeTimers()
+    try {
+      const updateInstallation = vi
+        .fn()
+        .mockReturnValueOnce(new Promise<void>(() => {}))
+        .mockResolvedValue(undefined)
+      const { composable, scope } = await mountWithField('a', 'window', { updateInstallation })
+      useSessionStore().beginSession('a')
+      markRunning('a')
+
+      const stalled = composable.updateField(makeRestartField('launchMode', 'window'), 'console')
+      await composable.updateField(makeRestartField('launchMode', 'console'), 'window')
+      expect(composable.pendingRestartFieldIds.value.has('launchMode')).toBe(false)
+
+      await vi.advanceTimersByTimeAsync(5_001)
+      await stalled
+      expect(composable.pendingRestartFieldIds.value.has('launchMode')).toBe(false)
       expect(composable.fieldErrorMessages.value.get('launchMode')).toBe(
         "Couldn't reach app. Try again"
       )

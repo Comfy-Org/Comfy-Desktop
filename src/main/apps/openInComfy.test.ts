@@ -8,20 +8,27 @@ interface FakeBuild {
   name: string
   port: number | null
   version?: string | null
+  updateVersion?: string
   lastLaunchedAt?: number
 }
 
 const mocks = vi.hoisted(() => ({
   records: [] as Record<string, unknown>[],
   builds: [] as FakeBuild[],
+  buildsInOtherWorkspaces: [] as FakeBuild[],
   sessions: new Map<string, Record<string, unknown>>(),
   windows: new Map<string, unknown>(),
   launchesUnderWay: new Set<string>(),
+  hostedElsewhere: new Set<string>(),
   pageBuild: null as string | null,
   launchOnce: vi.fn(),
   launchQuietly: vi.fn(),
   otherLaunchSettled: vi.fn(),
   onLaunch: vi.fn(),
+  onBuildStarting: vi.fn(),
+  noteStartHadWindow: vi.fn(),
+  starting: new Set<string>(),
+  lifecycleListeners: new Set<() => void>(),
   setActivePanel: vi.fn(),
   syncCloudWindowWorkspace: vi.fn(),
   maximizeIfPendingReveal: vi.fn()
@@ -33,7 +40,9 @@ vi.mock('../lib/cloudWorkspace', () => ({
 vi.mock('../host/panelView', () => ({ setActivePanel: mocks.setActivePanel }))
 vi.mock('../host/registry', () => ({
   getEntryByInstallationId: (id: string) => mocks.windows.get(id),
-  maximizeIfPendingReveal: mocks.maximizeIfPendingReveal
+  maximizeIfPendingReveal: mocks.maximizeIfPendingReveal,
+  unhostedLaunches: (ids: readonly string[]) =>
+    ids.filter((id) => !mocks.windows.has(id) && !mocks.hostedElsewhere.has(id))
 }))
 vi.mock('../installations', () => ({
   CLOUD_SOURCE_ID: 'cloud',
@@ -46,6 +55,13 @@ vi.mock('../lib/i18n', () => ({
 }))
 vi.mock('../lib/ipc/shared', () => ({
   _onLaunch: (info: unknown) => mocks.onLaunch(info),
+  _onBuildStarting: (installation: unknown) => mocks.onBuildStarting(installation),
+  noteStartHadWindow: (id: string) => mocks.noteStartHadWindow(id),
+  _getLaunchingInstallationIds: () => [...mocks.starting],
+  sessionLifecycleEvents: {
+    on: (_event: string, listener: () => void) => mocks.lifecycleListeners.add(listener),
+    off: (_event: string, listener: () => void) => mocks.lifecycleListeners.delete(listener)
+  },
   _hasActiveLaunch: (id: string) => mocks.launchesUnderWay.has(id),
   _runningSessions: mocks.sessions
 }))
@@ -54,6 +70,7 @@ vi.mock('./appsCatalog', () => ({
 }))
 vi.mock('./localBuild', () => ({
   usableLocalBuilds: async () => mocks.builds,
+  usableLocalBuildsInAnyWorkspace: async () => [...mocks.builds, ...mocks.buildsInOtherWorkspaces],
   runningPortOf: (id: string) => (mocks.sessions.get(id)?.['port'] as number | undefined) ?? null,
   chooseLocalBuild: (builds: FakeBuild[]) => {
     const build = builds.find((one) => one.port !== null) ?? builds[0]
@@ -213,9 +230,13 @@ beforeEach(() => {
     { id: LAB.id, name: LAB.name, sourceId: 'standalone', status: 'installed' }
   ]
   mocks.builds = [{ ...STUDIO }, { ...LAB }]
+  mocks.buildsInOtherWorkspaces = []
   mocks.sessions.clear()
   mocks.windows.clear()
   mocks.launchesUnderWay.clear()
+  mocks.hostedElsewhere.clear()
+  mocks.starting.clear()
+  mocks.lifecycleListeners.clear()
   mocks.pageBuild = STUDIO.id
   mocks.launchOnce.mockResolvedValue({ ok: false })
   mocks.launchQuietly.mockResolvedValue({ ok: false })
@@ -308,6 +329,10 @@ describe('opening a run workflow in the ComfyUI on this computer', () => {
 
     expect(mocks.launchOnce).toHaveBeenCalledWith(STUDIO.id)
     expect(mocks.onLaunch).toHaveBeenCalledWith(expect.objectContaining({ mode: 'window' }))
+    expect(
+      mocks.onBuildStarting,
+      'only the workflow page opens a window early'
+    ).not.toHaveBeenCalled()
   })
 
   it('reloads a window left open since the build last stopped, then loads into the fresh page', async () => {
@@ -430,6 +455,42 @@ describe('opening a run workflow in the ComfyUI on this computer', () => {
     expect(await openInComfy(PAGE, ON_THIS_COMPUTER)).toEqual({
       opened: false,
       error: 'apps.local.noBuilds'
+    })
+  })
+
+  it('opens in the build the page runs on after the sidebar moves to another workspace', async () => {
+    mocks.builds = [{ ...LAB }]
+    mocks.buildsInOtherWorkspaces = [{ ...STUDIO }]
+    runLocal(STUDIO.id, 8190, 'window')
+    runLocal(LAB.id, 8191, 'window')
+    const studio = windowFor(STUDIO.id, 'http://127.0.0.1:8190/')
+    const lab = windowFor(LAB.id, 'http://127.0.0.1:8191/')
+
+    expect(await openInComfy(PAGE, ON_THIS_COMPUTER)).toEqual({ opened: true })
+
+    expect(studio.loaded()).toHaveLength(1)
+    expect(lab.loaded()).toHaveLength(0)
+  })
+
+  it('says to switch workspaces for a named build that is in another workspace', async () => {
+    mocks.builds = [{ ...LAB }]
+    mocks.buildsInOtherWorkspaces = [{ ...STUDIO }]
+
+    expect(await openInComfy(PAGE, { ...ON_THIS_COMPUTER, build: STUDIO.id })).toEqual({
+      opened: false,
+      error: 'apps.local.buildInOtherWorkspace'
+    })
+    expect(mocks.launchOnce).not.toHaveBeenCalled()
+  })
+
+  it('says to switch workspaces when every build on this computer is in another workspace', async () => {
+    mocks.pageBuild = null
+    mocks.builds = []
+    mocks.buildsInOtherWorkspaces = [{ ...STUDIO }]
+
+    expect(await openInComfy(PAGE, ON_THIS_COMPUTER)).toEqual({
+      opened: false,
+      error: 'apps.local.noBuildsInWorkspace'
     })
   })
 
@@ -628,6 +689,14 @@ describe('the builds a page can pick from', () => {
     ])
   })
 
+  it('includes only available update labels known to Desktop', async () => {
+    mocks.builds = [{ ...STUDIO, updateVersion: 'v0.43.0' }, LAB]
+    expect((await localBuilds()).map((build) => build.updateVersion)).toEqual([
+      'v0.43.0',
+      undefined
+    ])
+  })
+
   it('name the app a build is busy with, so the page can mark it Busy', async () => {
     runAccepted('run-1', STUDIO.id, 'remove-background', 1)
 
@@ -710,6 +779,155 @@ describe('opening a catalog graph in a workspace build', () => {
       )
     ).toEqual({ opened: true })
     expect(entry.loadedGraphs()).toHaveLength(1)
+  })
+
+  function markStarting(id: string): void {
+    mocks.starting.add(id)
+    for (const listener of [...mocks.lifecycleListeners]) listener()
+  }
+
+  function stoppedBuildThatStartsOnCue(): { start: () => void; fail: () => void } {
+    const build = { ...STUDIO, version: '0.3.66', workspaceId: 'team' }
+    mocks.builds = [build]
+    mocks.records = [build]
+    let settle: (result: { ok: boolean; message?: string }) => void = () => {}
+    mocks.launchOnce.mockImplementation(() => new Promise((resolve) => (settle = resolve)))
+    mocks.onBuildStarting.mockImplementation((installation: { id: string }) => {
+      windowFor(installation.id, '')
+    })
+    return {
+      start: () => {
+        mocks.starting.delete(build.id)
+        runLocal(build.id, 8190)
+        settle({ ok: true })
+      },
+      fail: () => {
+        mocks.starting.delete(build.id)
+        settle({ ok: false, message: 'Port 8190 is in use' })
+      }
+    }
+  }
+
+  const inStudio = { graph, where: 'local', build: STUDIO.id, name: 'Example' } as const
+
+  it('opens the build window as soon as a stopped build starts, then loads the graph once it runs', async () => {
+    const build = stoppedBuildThatStartsOnCue()
+
+    const opening = openCatalogInComfy(PAGE, inStudio, scope)
+    await vi.waitFor(() => expect(mocks.lifecycleListeners.size).toBe(1))
+    expect(mocks.onBuildStarting, 'no window before the start begins').not.toHaveBeenCalled()
+    markStarting(STUDIO.id)
+    await vi.waitFor(() =>
+      expect(mocks.onBuildStarting).toHaveBeenCalledWith(expect.objectContaining({ id: STUDIO.id }))
+    )
+    const early = mocks.windows.get(STUDIO.id) as FakeWindow
+    build.start()
+
+    expect(await opening).toEqual({ opened: true })
+    expect(mocks.windows.get(STUDIO.id), 'the early window is the one that loads').toBe(early)
+    expect(early.reloads).toEqual(['http://127.0.0.1:8190/'])
+    expect(early.scripts, 'an empty window has no earlier page to mark').not.toContain(
+      MARK_PAGE_STALE_SCRIPT
+    )
+    expect(early.loadedGraphs()).toHaveLength(1)
+    expect(mocks.lifecycleListeners.size, 'stops listening once the window is open').toBe(0)
+  })
+
+  it('tells a start that fails after its early window opened to show why in that window', async () => {
+    const build = stoppedBuildThatStartsOnCue()
+
+    const opening = openCatalogInComfy(PAGE, inStudio, scope)
+    await vi.waitFor(() => expect(mocks.lifecycleListeners.size).toBe(1))
+    markStarting(STUDIO.id)
+    await vi.waitFor(() => expect(mocks.onBuildStarting).toHaveBeenCalled())
+    build.fail()
+
+    expect(await opening).toEqual({ opened: false, error: 'Port 8190 is in use' })
+    expect(mocks.noteStartHadWindow).toHaveBeenCalledWith(STUDIO.id)
+  })
+
+  it('leaves a window the person closed while the build started closed, opens nothing, and reports no error', async () => {
+    const build = stoppedBuildThatStartsOnCue()
+
+    const opening = openCatalogInComfy(PAGE, inStudio, scope)
+    await vi.waitFor(() => expect(mocks.lifecycleListeners.size).toBe(1))
+    markStarting(STUDIO.id)
+    await vi.waitFor(() => expect(mocks.onBuildStarting).toHaveBeenCalled())
+    mocks.windows.delete(STUDIO.id)
+    build.start()
+
+    expect(await opening).toEqual({ opened: false, error: '', dismissed: true })
+    expect(mocks.onLaunch, 'no window comes back').not.toHaveBeenCalled()
+    expect(mocks.windows.has(STUDIO.id)).toBe(false)
+  })
+
+  it('reports no error when the build stops because the person closed the window it was starting in', async () => {
+    const build = stoppedBuildThatStartsOnCue()
+
+    const opening = openCatalogInComfy(PAGE, inStudio, scope)
+    await vi.waitFor(() => expect(mocks.lifecycleListeners.size).toBe(1))
+    markStarting(STUDIO.id)
+    await vi.waitFor(() => expect(mocks.onBuildStarting).toHaveBeenCalled())
+    mocks.windows.delete(STUDIO.id)
+    build.fail()
+
+    expect(await opening).toEqual({ opened: false, error: '', dismissed: true })
+  })
+
+  it('still opens the workflow when the early window could not be made', async () => {
+    const build = stoppedBuildThatStartsOnCue()
+    mocks.onBuildStarting.mockImplementation(() => {
+      throw new Error('no window')
+    })
+
+    const opening = openCatalogInComfy(PAGE, inStudio, scope)
+    await vi.waitFor(() => expect(mocks.lifecycleListeners.size).toBe(1))
+    markStarting(STUDIO.id)
+    await vi.waitFor(() => expect(mocks.onBuildStarting).toHaveBeenCalled())
+    build.start()
+
+    expect(await opening).toEqual({ opened: true })
+  })
+
+  it('opens no early window when the build fails before it starts, and says why', async () => {
+    const build = stoppedBuildThatStartsOnCue()
+
+    const opening = openCatalogInComfy(PAGE, inStudio, scope)
+    await vi.waitFor(() => expect(mocks.lifecycleListeners.size).toBe(1))
+    build.fail()
+
+    expect(await opening).toEqual({ opened: false, error: 'Port 8190 is in use' })
+    expect(mocks.onBuildStarting).not.toHaveBeenCalled()
+    expect(mocks.noteStartHadWindow).not.toHaveBeenCalled()
+    expect(mocks.lifecycleListeners.size).toBe(0)
+  })
+
+  it('opens no early window when another window already holds or previews the build', async () => {
+    const build = stoppedBuildThatStartsOnCue()
+    mocks.hostedElsewhere.add(STUDIO.id)
+
+    const opening = openCatalogInComfy(PAGE, inStudio, scope)
+    await vi.waitFor(() => expect(mocks.lifecycleListeners.size).toBe(1))
+    markStarting(STUDIO.id)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    build.start()
+
+    expect(await opening).toEqual({ opened: true })
+    expect(mocks.onBuildStarting).not.toHaveBeenCalled()
+    expect(mocks.noteStartHadWindow).not.toHaveBeenCalled()
+  })
+
+  it('opens no early window once the workflow page has moved on', async () => {
+    stoppedBuildThatStartsOnCue()
+    let current = true
+
+    void openCatalogInComfy(PAGE, inStudio, { ...scope, isCurrent: () => current })
+    await vi.waitFor(() => expect(mocks.lifecycleListeners.size).toBe(1))
+    current = false
+    markStarting(STUDIO.id)
+
+    await vi.waitFor(() => expect(mocks.lifecycleListeners.size).toBe(0))
+    expect(mocks.onBuildStarting).not.toHaveBeenCalled()
   })
 
   it('refuses to open a build in a different workspace or below the catalog minimum', async () => {

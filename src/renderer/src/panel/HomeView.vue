@@ -11,7 +11,7 @@ import HomeNewBuildTile from './home/HomeNewBuildTile.vue'
 import HomeRow from './home/HomeRow.vue'
 import HomeRecentWorkflows from './home/HomeRecentWorkflows.vue'
 import { isCloudBuild } from './home/homeBuild'
-import { catalogWorkflowsEnabled } from '../../../shared/catalogWorkflows'
+import { catalogWorkflowsEnabled } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflows'
 import { useHomeApps } from './home/useHomeApps'
 import { useOpenComfyUI } from './home/useOpenComfyUI'
 import { useAutoStartBuild } from '../composables/useAutoStartBuild'
@@ -35,7 +35,7 @@ type WorkflowState = 'idle' | 'loading' | 'ready' | 'empty' | 'unavailable'
 
 const HOME_BUILD_LIMIT = 3
 const BRIGHTEN_ON_HOVER_CLASS =
-  'text-muted-foreground hover:bg-transparent hover:text-foreground focus-visible:text-foreground'
+  'text-subtle-foreground hover:bg-transparent hover:text-foreground focus-visible:text-foreground'
 const BUILDS_TITLE_LINK_CLASS = '-my-1 h-8 gap-1'
 const ROW_HEADER_CLASS = 'mb-2.5 flex h-6 items-center justify-between gap-3'
 const SEE_ALL_CLASS =
@@ -48,7 +48,7 @@ const SKELETON_CARDS = 6
 
 const emit = defineEmits<{
   'open-app': [app: AppCard]
-  'open-workflow': [workflow: CatalogWorkflow]
+  'open-workflow': [workflow: CatalogWorkflow, position: number]
   pick: [installation: Installation]
   'open-build': [installation: Installation]
   'show-builds': []
@@ -131,7 +131,8 @@ const workflowCards = computed(() => {
 })
 
 function openWorkflow(card: CatalogWorkflow): void {
-  emit('open-workflow', workflows.value.find(({ id }) => id === card.id) ?? card)
+  const position = workflows.value.findIndex(({ id }) => id === card.id)
+  emit('open-workflow', workflows.value[position] ?? card, Math.max(position, 0))
 }
 const workflowsLoading = computed(
   () => workflowState.value === 'idle' || workflowState.value === 'loading'

@@ -14,6 +14,9 @@ importers:
       7zip-bin:
         specifier: ^5.2.0
         version: 5.2.0
+      '@comfyorg/desktop-host-contract':
+        specifier: workspace:*
+        version: link:packages/host-contract
       '@datadog/browser-rum':
         specifier: 7.17.1
         version: 7.17.1
@@ -186,6 +189,21 @@ importers:
       vue-tsc:
         specifier: ^3.3.14
         version: 3.3.14(typescript@6.0.3)
+
+  packages/comfyui-desktop-bridge-types: {}
+
+  packages/host-contract:
+    dependencies:
+      '@types/semver':
+        specifier: ^7.8.0
+        version: 7.8.0
+      semver:
+        specifier: ^7.8.6
+        version: 7.8.6
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.2
 
 packages:
 

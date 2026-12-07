@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { SECTION_TITLE_CLASS } from '../lib/sectionTitle'
 import { computed, nextTick, onBeforeUnmount, reactive, ref, useTemplateRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -46,6 +47,7 @@ import TruncatedText from '../components/TruncatedText.vue'
 import Tooltip from '../components/ui/Tooltip.vue'
 import BasePagination from '../components/ui/BasePagination.vue'
 import OutputDetailDialog from './OutputDetailDialog.vue'
+import SortMenu from './SortMenu.vue'
 import type { OutputDetailItem } from './OutputDetailDialog.vue'
 import { useModal } from '../composables/useModal'
 import { revealInFolderKey } from '../composables/usePlatform'
@@ -55,7 +57,10 @@ import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
 import { useInstallationStore } from '../stores/installationStore'
 import { useSessionStore } from '../stores/sessionStore'
 import { isCloudBuild } from './home/homeBuild'
-import { installationWorkspaceId, isInstallationInWorkspace } from '../../../shared/workspaces'
+import {
+  installationWorkspaceId,
+  isInstallationInWorkspace
+} from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { useVirtualMasonry } from '../composables/useVirtualMasonry'
 import { formatBytes } from '../lib/downloadFormatters'
 import { formatPlaybackTime, formatRelativeFromMs } from '../lib/datetime'
@@ -1312,7 +1317,8 @@ function extensionOf(name: string): string {
           >
             <template v-for="group in placeGroups" :key="group.id">
               <div
-                class="px-[9px] pt-[12.5px] pb-[8.6px] text-[11px]/[15.4px] font-medium tracking-[0.88px] text-subtle-foreground uppercase"
+                class="px-[9px] pt-[12.5px] pb-[8.6px]"
+                :class="SECTION_TITLE_CLASS"
                 :data-testid="`assets-place-group-${group.id}`"
               >
                 {{ group.label }}
@@ -1507,6 +1513,12 @@ function extensionOf(name: string): string {
               </PopoverContent>
             </PopoverRoot>
           </div>
+          <SortMenu
+            v-model="sortOrder"
+            :label="t('assets.sortLabel')"
+            :options="sortOptions"
+            test-id="assets-sort"
+          />
           <Menu
             :modal="false"
             align="end"
@@ -1542,24 +1554,6 @@ function extensionOf(name: string): string {
                 <component :is="option.icon" :size="15" aria-hidden="true" />
                 <span class="flex-1 text-left">{{ option.label }}</span>
                 <Check v-if="layout === option.value" :size="15" aria-hidden="true" />
-              </MenuRadioItem>
-            </DropdownMenuRadioGroup>
-            <MenuSeparator />
-            <div class="px-3 pt-2 pb-1 text-ui text-subtle-foreground">
-              {{ t('assets.sortLabel') }}
-            </div>
-            <DropdownMenuRadioGroup :model-value="sortOrder">
-              <MenuRadioItem
-                v-for="option in sortOptions"
-                :key="option.value"
-                as="button"
-                type="button"
-                :value="option.value"
-                class="w-full"
-                @select.prevent="sortOrder = option.value"
-              >
-                <span class="flex-1 text-left">{{ option.label }}</span>
-                <Check v-if="sortOrder === option.value" :size="15" aria-hidden="true" />
               </MenuRadioItem>
             </DropdownMenuRadioGroup>
             <MenuSeparator />

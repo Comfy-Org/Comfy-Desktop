@@ -39,10 +39,10 @@ import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
 import { useInstallationStore } from '../stores/installationStore'
 import { useSessionStore } from '../stores/sessionStore'
 import { emitTelemetryAction } from '../lib/telemetry'
-import { isInstallationInWorkspace } from '../../../shared/workspaces'
-import { isNewWindowDashboardPage } from '../../../shared/dashboardPages'
-import { catalogWorkflowsEnabled } from '../../../shared/catalogWorkflows'
-import type { NewWindowDashboardPage } from '../../../shared/dashboardPages'
+import { isInstallationInWorkspace } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
+import { isNewWindowDashboardPage } from '@comfyorg/desktop-host-contract/src/shared/dashboardPages'
+import { catalogWorkflowsEnabled } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflows'
+import type { NewWindowDashboardPage } from '@comfyorg/desktop-host-contract/src/shared/dashboardPages'
 import type { DashboardPage, Installation } from '../types/ipc'
 
 const {
@@ -153,7 +153,12 @@ const mainRows = computed<SidebarRow[]>(() => [
 const groups = computed<{ key: string; title?: string; rows: SidebarRow[] }[]>(() => [
   {
     key: 'main',
-    rows: mainRows.value.filter((row) => row.page !== 'chooser')
+    rows: mainRows.value.filter((row) => row.page !== 'chooser' && row.page !== 'assets')
+  },
+  {
+    key: 'my-work',
+    title: t('sidebar.myWork'),
+    rows: mainRows.value.filter((row) => row.page === 'assets')
   }
 ])
 
@@ -364,16 +369,37 @@ function openSettings(): void {
     <nav
       class="flex min-h-0 w-full flex-1 scrollbar-hide flex-col gap-1 overflow-x-hidden overflow-y-auto"
     >
-      <template v-for="group in groups" :key="group.key">
-        <template v-if="group.title">
-          <div v-if="collapsed" class="mx-2.5 my-3 h-px shrink-0 bg-accent" role="separator" />
-          <div
-            v-else
-            class="mt-5.5 flex h-6.5 shrink-0 items-center px-3 text-[13px]/5 font-medium tracking-[0.65px] text-subtle-foreground uppercase"
-          >
-            {{ group.title }}
-          </div>
-        </template>
+      <div
+        v-for="group in groups"
+        :key="group.key"
+        class="flex shrink-0 flex-col gap-1"
+        :role="group.title ? 'group' : undefined"
+        :aria-label="group.title"
+        :data-testid="`app-sidebar-group-${group.key}`"
+      >
+        <div
+          v-if="group.title"
+          class="relative h-12 shrink-0"
+          :data-testid="`app-sidebar-group-${group.key}-heading`"
+        >
+          <Transition v-bind="labelTransition">
+            <div
+              v-if="!collapsed"
+              class="absolute inset-x-0 bottom-0 flex h-6.5 items-center px-3 text-[13px]/5 font-medium tracking-[0.65px] text-nowrap text-subtle-foreground uppercase"
+              aria-hidden="true"
+            >
+              {{ group.title }}
+            </div>
+          </Transition>
+          <Transition v-bind="labelTransition">
+            <div
+              v-if="collapsed"
+              class="absolute inset-x-3 top-1/2 h-px bg-white/8"
+              role="separator"
+              :data-testid="`app-sidebar-group-${group.key}-divider`"
+            />
+          </Transition>
+        </div>
         <template v-for="row in group.rows" :key="row.page">
           <Tooltip
             :text="collapsed ? row.label : undefined"
@@ -413,12 +439,7 @@ function openSettings(): void {
             </Button>
           </Tooltip>
         </template>
-        <div v-if="group.key === 'main'" class="flex shrink-0 flex-col">
-          <div
-            class="mx-3 my-3 h-px shrink-0 bg-white/8"
-            role="separator"
-            data-testid="app-sidebar-builds-divider"
-          />
+        <div v-if="group.key === 'my-work'" class="flex shrink-0 flex-col">
           <div class="grid shrink-0">
             <Transition v-bind="labelTransition">
               <div
@@ -598,7 +619,7 @@ function openSettings(): void {
             </div>
           </div>
         </div>
-      </template>
+      </div>
     </nav>
 
     <div class="mt-2 flex w-full shrink-0 flex-col gap-1">
