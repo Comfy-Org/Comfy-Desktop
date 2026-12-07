@@ -1690,8 +1690,10 @@ describe('the workflow page', () => {
     })
 
     await vi.waitFor(() =>
-      expect(dialog.get('[data-testid="workflow-result-placeholder"]').attributes('src')).toBe(card)
+      expect(dialog.find('[data-testid="workflow-result-media"]').exists()).toBe(false)
     )
+    await flushPromises()
+    expect(dialog.get('[data-testid="workflow-result-placeholder"]').attributes('src')).toBe(card)
     expect(dialog.find('[data-testid="workflow-result-unavailable"]').exists()).toBe(false)
   })
 

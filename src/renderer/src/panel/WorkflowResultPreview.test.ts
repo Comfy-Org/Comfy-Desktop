@@ -162,4 +162,30 @@ describe('the result of a catalog workflow', () => {
     expect(media.classes()).toContain('opacity-100')
     preview.unmount()
   })
+
+  it('still says the example is unavailable when the card picture standing in for it cannot load either', async () => {
+    const broken = 'data:image/png;base64,broken'
+    for (const poster of [broken, 'data:image/png;base64,alsobroken']) {
+      const host = document.createElement('div')
+      host.style.cssText = 'width: 400px; height: 300px; display: flex'
+      document.body.append(host)
+      const preview = mount(WorkflowResultPreview, {
+        attachTo: host,
+        props: {
+          media: { ...EXAMPLE, url: broken },
+          zoom: 'fit' as const,
+          poster,
+          posterWhenBroken: true
+        },
+        slots: { unavailable: "This example couldn't load." }
+      })
+
+      await vi.waitFor(() =>
+        expect(preview.get('[data-testid="workflow-result-unavailable"]').text()).toBe(
+          "This example couldn't load."
+        )
+      )
+      preview.unmount()
+    }
+  })
 })

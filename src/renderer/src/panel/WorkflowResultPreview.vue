@@ -22,6 +22,7 @@ const mediaElement = ref<HTMLImageElement | HTMLVideoElement | null>(null)
 const { width: frameWidth, height: frameHeight } = useElementSize(frame)
 const natural = ref<{ width: number; height: number } | null>(null)
 const broken = ref(false)
+const posterBroken = ref(false)
 const loaded = ref(false)
 
 watch(
@@ -30,6 +31,7 @@ watch(
     natural.value =
       media?.width && media.height ? { width: media.width, height: media.height } : null
     broken.value = false
+    posterBroken.value = false
     loaded.value = false
   },
   { immediate: true }
@@ -46,6 +48,9 @@ const fitScale = computed(() => {
 const scale = computed(() => (zoom === 'fit' ? fitScale.value : zoom / 100))
 const placeholderSide = computed(() => Math.min(frameWidth.value, frameHeight.value))
 const showsCard = computed(() => Boolean(media && media.url === poster))
+const posterInstead = computed(
+  () => posterWhenBroken && Boolean(poster) && !showsCard.value && !posterBroken.value
+)
 const boxSize = computed(() => {
   if (natural.value) {
     return {
@@ -141,7 +146,7 @@ function fail(event: Event): void {
         />
       </div>
       <div
-        v-else-if="broken && !(posterWhenBroken && poster)"
+        v-else-if="broken && !posterInstead"
         class="m-auto flex items-center justify-center rounded-[10px] bg-secondary p-4 text-center"
         :style="boxSize"
         data-testid="workflow-result-unavailable"
@@ -155,6 +160,7 @@ function fail(event: Event): void {
         class="m-auto block max-w-full rounded-[10px] object-contain"
         :style="{ maxHeight: `${frameHeight}px` }"
         data-testid="workflow-result-placeholder"
+        @error="posterBroken = true"
       />
       <div v-else class="m-auto"><slot /></div>
     </div>
