@@ -15,6 +15,7 @@ import { stopsWithItsWindow, useConfirmStopTask } from '../composables/useBuildP
 import type { ActionResult, ShowProgressOpts } from '../types/ipc'
 import type { FirstUseMode } from '@comfyorg/desktop-host-contract/src/shared/firstUseMode'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
+import { useManagedBuildsStore } from '../stores/managedBuildsStore'
 import { progressActionName } from '../lib/progressTitle'
 
 export type PanelKey =
@@ -316,7 +317,10 @@ export function usePanelOverlays(opts: UsePanelOverlaysOpts): UsePanelOverlaysAp
 
   async function openFlowTakeover(component: FlowComponent, entrypoint: string): Promise<void> {
     const ok = await openOverlay({ kind: 'takeover', component, cancelCopyKey: 'discard-setup' })
-    if (!ok) return
+    const dropPendingInstall = (): void => {
+      if (component === 'new-install') useManagedBuildsStore().takePendingInstall()
+    }
+    if (!ok) return dropPendingInstall()
     const openedOverlay = currentOverlay.value
     emitTelemetryAction('comfy.desktop.install.flow.opened', {
       flow: FLOW_TELEMETRY_NAMES[component],
@@ -326,7 +330,7 @@ export function usePanelOverlays(opts: UsePanelOverlaysOpts): UsePanelOverlaysAp
     if (component === 'new-install') {
       const setupHandoff = opts.firstUseChain?.consumeSetupHandoff() ?? null
       await dashboardScope.initialize()
-      if (currentOverlay.value !== openedOverlay) return
+      if (currentOverlay.value !== openedOverlay) return dropPendingInstall()
       await newInstallRef.value?.open({
         entrypoint,
         workspaceId: dashboardScope.selectedWorkspaceId,

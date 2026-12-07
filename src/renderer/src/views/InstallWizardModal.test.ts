@@ -1189,6 +1189,9 @@ describe('InstallWizardModal workspace Builds', () => {
     ])
     const wrapper = mountModal()
     await flushPromises()
+    ;(window.api as unknown as Record<string, unknown>).getManagedBuildsEnabled = vi
+      .fn()
+      .mockResolvedValue(true)
     const managedBuilds = useManagedBuildsStore()
     managedBuilds.enabled = true
     if (requestedBuildId) managedBuilds.requestInstall(requestedBuildId)

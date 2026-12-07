@@ -73,7 +73,7 @@ const managedBuildsStore = useManagedBuildsStore()
 void managedBuildsStore.resolveEnabled()
 const workspaceBadge = useWorkspaceBadge(computed(() => dashboardScope.selectedWorkspaceId))
 function workspaceBadgeFor(build: Installation): WorkspaceBadge | undefined {
-  return managedBuildsStore.enabled && managedBuildIdOf(build) ? workspaceBadge.value : undefined
+  return managedBuilds.active.value && managedBuildIdOf(build) ? workspaceBadge.value : undefined
 }
 const {
   workspaceBuilds,
@@ -115,7 +115,8 @@ const managedBuilds = useManagedBuildsPage({
   selectedManagedWorkspaceId: computed(() =>
     authStore.sessionWorkspaceFor(dashboardScope.selectedWorkspaceId)
   ),
-  requestInstall: () => emit('new-build')
+  requestInstall: () => emit('new-build'),
+  keepsFresh: false
 })
 const newBuildTileReserved = computed(() => builds.value.every((build) => isCloudBuild(build)))
 const deployments = computed(() => {
