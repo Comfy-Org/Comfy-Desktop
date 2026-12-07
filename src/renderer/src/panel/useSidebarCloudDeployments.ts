@@ -106,14 +106,6 @@ export function useSidebarCloudDeployments() {
     () => expanded.value && running.value.length > SIDEBAR_DEPLOYMENT_PREVIEW
   )
 
-  async function open(build: DevPlatformCloudBuild): Promise<void> {
-    store.recordCloudBuildUse(build.deploymentId)
-    await window.api.comfybuilder.openCloudBuild(
-      build.deploymentId,
-      build.deploymentName ?? build.name
-    )
-  }
-
   return {
     shown,
     loading,
@@ -121,7 +113,6 @@ export function useSidebarCloudDeployments() {
     hiddenCount,
     collapsible,
     showAll: () => (expanded.value = true),
-    showLess: () => (expanded.value = false),
-    open
+    showLess: () => (expanded.value = false)
   }
 }

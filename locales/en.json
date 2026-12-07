@@ -2698,5 +2698,11 @@
       "hubOnly": "Not listed for Desktop",
       "unpublished": "Has saved edits that are not published"
     }
+  },
+  "cloudDeploymentDetails": {
+    "build": "Build",
+    "status": "Status",
+    "changed": "Changed {when}",
+    "link": "Link"
   }
 }

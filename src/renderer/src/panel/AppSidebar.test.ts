@@ -1695,7 +1695,7 @@ describe('AppSidebar Cloud deployments', () => {
     expect(wrapper.get('[data-testid="app-sidebar-deployments-toggle"]').text()).toBe('Show less')
   })
 
-  it('puts the deployment opened last first, and opens it in Cloud', async () => {
+  it('opens a deployment page from its row without opening Cloud', async () => {
     const comfybuilder = signInWithDeployments([deployment(1), deployment(2)])
     const wrapper = await mountSidebar('home', [CLOUD])
     await flushPromises()
@@ -1703,8 +1703,22 @@ describe('AppSidebar Cloud deployments', () => {
     await wrapper.get('[data-testid="app-sidebar-deployment-d1"]').trigger('click')
     await flushPromises()
 
-    expect(comfybuilder.openCloudBuild).toHaveBeenCalledWith('d1', 'Deployment 1')
-    expect(rows(wrapper)).toEqual(['Deployment 1', 'Deployment 2'])
+    expect(wrapper.emitted('open-deployment')).toEqual([['d1']])
+    expect(comfybuilder.openCloudBuild).not.toHaveBeenCalled()
+  })
+
+  it('marks the deployment whose page is open', async () => {
+    signInWithDeployments([deployment(1), deployment(2)])
+    const wrapper = await mountSidebar('home', [CLOUD])
+    await wrapper.setProps({ activeDeploymentId: 'd1' })
+    await flushPromises()
+
+    expect(
+      wrapper.get('[data-testid="app-sidebar-deployment-d1"]').attributes('aria-current')
+    ).toBe('page')
+    expect(
+      wrapper.get('[data-testid="app-sidebar-deployment-d2"]').attributes('aria-current')
+    ).toBeUndefined()
   })
 
   it('lists no deployments while managed builds are off', async () => {
@@ -1737,9 +1751,7 @@ describe('AppSidebar Cloud deployments', () => {
   it('spins next to Builds until the workspace deployments arrive', async () => {
     const comfybuilder = signInWithDeployments([])
     let deliver: (deployments: unknown[]) => void = () => {}
-    comfybuilder.listCloudBuilds = vi.fn(
-      () => new Promise((resolve) => (deliver = resolve))
-    )
+    comfybuilder.listCloudBuilds = vi.fn(() => new Promise((resolve) => (deliver = resolve)))
     const wrapper = await mountSidebar('home', [CLOUD])
     await flushPromises()
 

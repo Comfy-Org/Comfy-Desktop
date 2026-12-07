@@ -2698,5 +2698,11 @@
       "hubOnly": "未在 Desktop 中列出",
       "unpublished": "有已保存但未发布的修改"
     }
+  },
+  "cloudDeploymentDetails": {
+    "build": "构建",
+    "status": "状态",
+    "changed": "{when}更新",
+    "link": "链接"
   }
 }

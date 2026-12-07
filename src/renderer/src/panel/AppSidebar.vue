@@ -52,11 +52,13 @@ import type { DashboardPage, Installation } from '../types/ipc'
 const {
   activePage,
   activeBuildId = null,
+  activeDeploymentId = null,
   makeRoom = false,
   showStaffApps = false
 } = defineProps<{
   activePage: DashboardPage
   activeBuildId?: string | null
+  activeDeploymentId?: string | null
   makeRoom?: boolean
   showStaffApps?: boolean
 }>()
@@ -64,6 +66,7 @@ const {
 const emit = defineEmits<{
   navigate: [page: DashboardPage]
   'open-build': [installation: Installation]
+  'open-deployment': [deploymentId: string]
   create: [installation: Installation]
   'new-build': []
 }>()
@@ -180,7 +183,9 @@ void dashboardScope.initialize()
 const { visibleInstalls } = useInstallList({
   installations: toRef(installationStore, 'installations')
 })
-const buildsPageActive = computed(() => activePage === 'chooser' && !activeBuildId)
+const buildsPageActive = computed(
+  () => activePage === 'chooser' && !activeBuildId && !activeDeploymentId
+)
 const { done: homeTourDone } = useHomeTour()
 const newBuildAlwaysShown = computed(() => buildsPageActive.value || !homeTourDone.value)
 
@@ -648,8 +653,15 @@ function openSettings(): void {
                         variant="muted-textonly"
                         size="unset"
                         class="h-7 w-full shrink-0 justify-start gap-2.5 rounded-lg pr-3 pl-[30px] text-[12.5px]/5 font-normal text-subtle-foreground hover:bg-secondary hover:text-foreground"
+                        :class="
+                          deployment.deploymentId === activeDeploymentId &&
+                          'bg-accent text-foreground hover:bg-accent'
+                        "
+                        :aria-current="
+                          deployment.deploymentId === activeDeploymentId ? 'page' : undefined
+                        "
                         :data-testid="`app-sidebar-deployment-${deployment.deploymentId}`"
-                        @click="void cloudDeployments.open(deployment)"
+                        @click="emit('open-deployment', deployment.deploymentId)"
                       >
                         <span
                           class="size-1.5 shrink-0 rounded-full bg-success"
