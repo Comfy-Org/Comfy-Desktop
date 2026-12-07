@@ -455,6 +455,7 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     refreshCreditBalance: async () =>
       auth.signedIn ? { status: 'ready', cents: 2_000 } : { status: 'signed_out' },
     getCloudFreeRunsEnabled: async () => false,
+    getManagedBuildsEnabled: async () => false,
     quitApp: async () => {},
     relaunchApp: async () => {},
     resetZoom: async () => {},
@@ -526,6 +527,12 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
       message: 'Not available in the preview.',
       reason: 'other'
     }),
+    listCloudBuilds: async () => [],
+    runCloudBuildAction: async () => ({ ok: true }),
+    openOnPlatform: async () => {},
+    openCloudBuild: async () => {},
+    cloudBuildLink: async () => null,
+    hasWorkspaceBuilds: async () => false,
     ...seed.cloud
   }
 

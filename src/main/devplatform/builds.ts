@@ -26,6 +26,7 @@ export interface BuildRow {
   installedVersion?: number
   blockedReason?: string
   targetOs?: string[]
+  runsOnCloud?: boolean
   releaseTargets?: Array<{
     artifactId: string
     releaseVersion: number
@@ -100,7 +101,7 @@ async function buildRow(
     ...(installedVersion !== undefined ? { installedVersion } : {})
   }
 
-  const { artifacts } = await client.getVersion(latest.id)
+  const { artifacts, hasCloudImage } = await client.getVersion(latest.id)
   try {
     setCachedVersions(
       build.id,
@@ -118,6 +119,7 @@ async function buildRow(
     )
   ].sort()
   if (targetOs.length) withVersion.targetOs = targetOs
+  if (hasCloudImage) withVersion.runsOnCloud = true
   const compatibleArtifacts = compatibleArtifactsForHost(artifacts, host)
   const artifact = compatibleArtifacts[0]
   if (!artifact) {

@@ -1,0 +1,156 @@
+import { ipcMain } from 'electron'
+import type { IpcMainInvokeEvent } from 'electron'
+
+import { isPanelSender } from '../../host/registry'
+import { openExternalUrl } from '../openExternal'
+import { isManagedBuildsEnabled } from '../managedBuildsFlag'
+import { CLOUD_WEB_BASE_URL, PLATFORM_WEB_BASE_URL } from '../../devplatform/config'
+import { getBuilderClient, getCloudSession, getDeployClient } from '../../devplatform/session'
+import { canStartDeployments } from '@comfyorg/desktop-host-contract/src/shared/workspaceRoles'
+import { listCloudBuilds } from '../../devplatform/cloudBuilds'
+import { productLink } from '@comfyorg/desktop-host-contract/src/shared/productLink'
+import type {
+  CloudBuildAction,
+  CloudBuildActionResult,
+  DevPlatformCloudBuild,
+  PlatformPageTarget
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
+
+export const MANAGED_BUILDS_CHANNELS = {
+  listCloudBuilds: 'comfybuilder:listCloudBuilds',
+  hasWorkspaceBuilds: 'comfybuilder:hasWorkspaceBuilds',
+  runCloudBuildAction: 'comfybuilder:runCloudBuildAction',
+  openOnPlatform: 'comfybuilder:openOnPlatform',
+  openCloudBuild: 'comfybuilder:openCloudBuild',
+  cloudBuildLink: 'comfybuilder:cloudBuildLink'
+} as const
+
+const LINK_CAMPAIGN = 'desktop_managed_builds'
+const CLOUD_BUILD_ACTIONS: ReadonlySet<CloudBuildAction> = new Set(['start', 'stop', 'delete'])
+
+function isOpaqueId(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0 && value.length <= 500
+}
+
+function isTopFramePanel(event: IpcMainInvokeEvent): boolean {
+  return isPanelSender(event.sender) && event.senderFrame === event.sender.mainFrame
+}
+
+function signedInWorkspaceId(): string | null {
+  const session = getCloudSession()
+  if (!session.isSignedIn()) return null
+  return session.status().workspaceId ?? null
+}
+
+export function cloudBuildUrl(workspaceId: string, deploymentId: string): string {
+  const url = new URL('/', CLOUD_WEB_BASE_URL)
+  url.searchParams.set('workspace', workspaceId)
+  url.searchParams.set('deployment', deploymentId)
+  return url.toString()
+}
+
+export function platformPageUrl(workspaceId: string, target: PlatformPageTarget): string {
+  const path =
+    target.kind === 'build'
+      ? `/profile/builds/${encodeURIComponent(target.buildId)}`
+      : `/profile/deployments/${encodeURIComponent(target.deploymentId)}`
+  const url = new URL(path, PLATFORM_WEB_BASE_URL)
+  url.searchParams.set('workspace', workspaceId)
+  return url.toString()
+}
+
+function parsePlatformTarget(value: unknown): PlatformPageTarget | null {
+  if (!value || typeof value !== 'object') return null
+  const target = value as Partial<{ kind: string; buildId: unknown; deploymentId: unknown }>
+  if (target.kind === 'build' && isOpaqueId(target.buildId)) {
+    return { kind: 'build', buildId: target.buildId }
+  }
+  if (target.kind === 'deployment' && isOpaqueId(target.deploymentId)) {
+    return { kind: 'deployment', deploymentId: target.deploymentId }
+  }
+  return null
+}
+
+async function runAction(deploymentId: string, action: CloudBuildAction): Promise<void> {
+  const deploy = getDeployClient()
+  if (action === 'start') await deploy.startDeployment(deploymentId)
+  else if (action === 'stop') await deploy.stopDeployment(deploymentId)
+  else if (action === 'delete') await deploy.deleteDeployment(deploymentId)
+}
+
+export function registerManagedBuildsHandlers(): void {
+  ipcMain.handle(
+    MANAGED_BUILDS_CHANNELS.listCloudBuilds,
+    async (event): Promise<DevPlatformCloudBuild[]> => {
+      if (!isTopFramePanel(event)) return []
+      if (!(await isManagedBuildsEnabled())) return []
+      if (!signedInWorkspaceId()) return []
+      const builder = getBuilderClient()
+      return listCloudBuilds(builder, getDeployClient(), await builder.listBuilds())
+    }
+  )
+
+  ipcMain.handle(MANAGED_BUILDS_CHANNELS.hasWorkspaceBuilds, async (event): Promise<boolean> => {
+    if (!isTopFramePanel(event)) return false
+    if (!(await isManagedBuildsEnabled())) return false
+    if (!signedInWorkspaceId()) return false
+    try {
+      return (await getBuilderClient().listBuilds()).length > 0
+    } catch {
+      return false
+    }
+  })
+
+  ipcMain.handle(
+    MANAGED_BUILDS_CHANNELS.runCloudBuildAction,
+    async (event, deploymentId: unknown, action: unknown): Promise<CloudBuildActionResult> => {
+      if (!isTopFramePanel(event)) return { ok: false, message: 'Not allowed.' }
+      if (!(await isManagedBuildsEnabled())) return { ok: false, message: 'Not available.' }
+      if (!isOpaqueId(deploymentId) || !CLOUD_BUILD_ACTIONS.has(action as CloudBuildAction)) {
+        return { ok: false, message: 'Unknown Cloud build.' }
+      }
+      if (!signedInWorkspaceId()) return { ok: false, message: 'Not signed in.' }
+      if (!canStartDeployments(getCloudSession().status().role)) {
+        return { ok: false, message: 'Only workspace owners and admins can manage deployments.' }
+      }
+      try {
+        await runAction(deploymentId, action as CloudBuildAction)
+        return { ok: true }
+      } catch (err) {
+        return { ok: false, message: (err as Error)?.message || String(err) }
+      }
+    }
+  )
+
+  ipcMain.handle(
+    MANAGED_BUILDS_CHANNELS.openOnPlatform,
+    async (event, target: unknown): Promise<void> => {
+      if (!isTopFramePanel(event) || !(await isManagedBuildsEnabled())) return
+      const parsed = parsePlatformTarget(target)
+      const workspaceId = signedInWorkspaceId()
+      if (!parsed || !workspaceId) return
+      await openExternalUrl(productLink(platformPageUrl(workspaceId, parsed), LINK_CAMPAIGN))
+    }
+  )
+
+  ipcMain.handle(
+    MANAGED_BUILDS_CHANNELS.openCloudBuild,
+    async (event, deploymentId: unknown): Promise<void> => {
+      if (!isTopFramePanel(event) || !isOpaqueId(deploymentId)) return
+      if (!(await isManagedBuildsEnabled())) return
+      const workspaceId = signedInWorkspaceId()
+      if (!workspaceId) return
+      await openExternalUrl(productLink(cloudBuildUrl(workspaceId, deploymentId), LINK_CAMPAIGN))
+    }
+  )
+
+  ipcMain.handle(
+    MANAGED_BUILDS_CHANNELS.cloudBuildLink,
+    async (event, deploymentId: unknown): Promise<string | null> => {
+      if (!isTopFramePanel(event) || !isOpaqueId(deploymentId)) return null
+      if (!(await isManagedBuildsEnabled())) return null
+      const workspaceId = signedInWorkspaceId()
+      return workspaceId ? cloudBuildUrl(workspaceId, deploymentId) : null
+    }
+  )
+}
