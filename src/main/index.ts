@@ -29,6 +29,11 @@ import * as updater from './lib/updater'
 import * as settings from './settings'
 import { installAppMenu } from './menu'
 import * as i18n from './lib/i18n'
+import {
+  appUpdateReadyMessage,
+  appUpdateReadyTitle,
+  localBuildsWillStop
+} from './lib/appUpdateReadyCopy'
 import { migrateXdgPaths, persistWinDataRootChoice } from './lib/paths'
 import { relaunchIntoUninstallCleanup } from './lib/uninstallCleanup'
 import { flushWindowStateSync, saveWindowBounds } from './lib/windowState'
@@ -682,11 +687,28 @@ ipcMain.on('comfy-window:click-app-update-pill', (event) => {
     })
     return
   }
+  void openAppUpdateModal(entry, state)
+})
+
+async function launchingSourceCategories(): Promise<(string | undefined)[]> {
+  const installations = await Promise.all(_getLaunchingInstallationIds().map(getInstallation))
+  return installations.map((installation) =>
+    installation ? sourceMap[installation.sourceId]?.category : undefined
+  )
+}
+
+async function openAppUpdateModal(
+  entry: ComfyWindowEntry,
+  state: ReturnType<typeof updater.getCurrentUpdateState>
+): Promise<void> {
   const isReady = state.kind === 'ready'
   const version = state.version ?? i18n.t('appUpdate.fallbackVersion')
-  const title = isReady ? i18n.t('appUpdate.readyTitle') : i18n.t('appUpdate.availableTitle')
+  const buildsWillStop =
+    isReady && localBuildsWillStop(_runningSessions.values(), await launchingSourceCategories())
+  if (entry.window.isDestroyed()) return
+  const title = isReady ? appUpdateReadyTitle(state.version) : i18n.t('appUpdate.availableTitle')
   const message = isReady
-    ? i18n.t('appUpdate.readyMessage', { version })
+    ? appUpdateReadyMessage(buildsWillStop)
     : i18n.t('appUpdate.availableMessage', { version })
   const confirmLabel = isReady ? i18n.t('appUpdate.restartNow') : i18n.t('appUpdate.download')
   const cancelLabel = i18n.t('appUpdate.later')
@@ -711,7 +733,7 @@ ipcMain.on('comfy-window:click-app-update-pill', (event) => {
       }
     }
   })
-})
+}
 
 ipcMain.on('comfy-window:click-install-update-pill', (event) => {
   const found = findEntryByTitleBarSender(event.sender)
