@@ -8,6 +8,7 @@ import type * as TelemetryModule from '../lib/telemetry'
 import { useProgressStore } from './progressStore'
 import { useSessionStore } from './sessionStore'
 import { launchFailed } from '../composables/useBuildProgress'
+import { emitTelemetryAction } from '../lib/telemetry'
 
 vi.mock('vue-i18n', async (importOriginal) =>
   (await import('../lib/vueI18nWithAppMessages')).vueI18nWithAppMessages(importOriginal)
@@ -230,6 +231,42 @@ describe('useProgressStore', () => {
       const op = store.operations.get('inst-1')!
       expect(op.error).toBe('Bad config')
       expect(sessionStore.errorInstances.has('inst-1')).toBe(true)
+    })
+
+    it('keeps the message but marks no Error when only custom nodes failed', async () => {
+      const message =
+        "ComfyUI is installed, but these custom nodes couldn't be installed:\n• comfyui-impact-pack"
+      const apiCall = vi.fn().mockResolvedValue({ ok: false, message } as ActionResult)
+      store.startOperation({ installationId: 'inst-1', title: 'Install', apiCall })
+
+      await vi.waitFor(() => {
+        expect(store.operations.get('inst-1')?.finished).toBe(true)
+      })
+
+      expect(store.operations.get('inst-1')!.error).toBe(message)
+      expect(sessionStore.errorInstances.has('inst-1')).toBe(false)
+      expect(sessionStore.warningInstances.get('inst-1')?.message).toBe(message)
+      expect(emitTelemetryAction).toHaveBeenCalledWith(
+        'comfy.desktop.op.result',
+        expect.objectContaining({ installation_id: 'inst-1', result: 'success' })
+      )
+    })
+
+    it('still marks Error when the failure only mentions custom nodes later on', async () => {
+      const message =
+        "Couldn't restore the snapshot. ComfyUI is installed, but these custom nodes couldn't be installed:\n• a"
+      const apiCall = vi.fn().mockResolvedValue({ ok: false, message } as ActionResult)
+      store.startOperation({ installationId: 'inst-1', title: 'Install', apiCall })
+
+      await vi.waitFor(() => {
+        expect(store.operations.get('inst-1')?.finished).toBe(true)
+      })
+
+      expect(sessionStore.errorInstances.has('inst-1')).toBe(true)
+      expect(emitTelemetryAction).toHaveBeenCalledWith(
+        'comfy.desktop.op.result',
+        expect.objectContaining({ installation_id: 'inst-1', result: 'failed' })
+      )
     })
 
     it('does not set error on cancelled result', async () => {

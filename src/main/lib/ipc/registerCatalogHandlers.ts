@@ -1,6 +1,10 @@
 import { ipcMain } from 'electron'
 import { usableLocalBuilds } from '../../apps/localBuild'
-import { launchCatalogWorkflow } from '../../catalog/launchWorkflow'
+import {
+  cancelCatalogWorkflowFile,
+  downloadCatalogWorkflowFile,
+  launchCatalogWorkflow
+} from '../../catalog/launchWorkflow'
 import { catalogWorkflowNeeds } from '../../catalog/workflowNeeds'
 import {
   hubUrlForListedWorkflow,
@@ -10,7 +14,7 @@ import {
   savedCatalogWorkflows,
   warmCatalogWorkflows
 } from '../../catalog/workflows'
-import { productLink } from '../../../shared/productLink'
+import { productLink } from '@comfyorg/desktop-host-contract/src/shared/productLink'
 import { getLocale } from '../i18n'
 import { tryOpenExternalUrl } from '../openExternal'
 
@@ -39,6 +43,21 @@ export function registerCatalogHandlers(): void {
     'catalog:launch-workflow',
     (event, id: unknown, target: unknown, workspaceId: unknown, options: unknown) =>
       launchCatalogWorkflow(event.sender, id, target, workspaceId, options)
+  )
+
+  ipcMain.handle(
+    'catalog:download-workflow-file',
+    (event, id: unknown, build: unknown, workspaceId: unknown, file: unknown) =>
+      downloadCatalogWorkflowFile(id, build, workspaceId, file, (progress) => {
+        if (!event.sender.isDestroyed())
+          event.sender.send('catalog:workflow-file-progress', progress)
+      })
+  )
+
+  ipcMain.handle(
+    'catalog:cancel-workflow-file',
+    (_event, id: unknown, build: unknown, file: unknown) =>
+      cancelCatalogWorkflowFile(id, build, file)
   )
 
   ipcMain.handle('catalog:workflow-needs', (_event, id: unknown) => catalogWorkflowNeeds(id))

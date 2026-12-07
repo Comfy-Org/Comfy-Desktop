@@ -15,7 +15,7 @@ import type {
   ComfyTemplateInputAsset,
   ComfyTemplateInputAssetDownload,
   ComfyTemplateInputAssetDownloadResult
-} from '../../../types/comfyDesktopBridge'
+} from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import { isSecurePublicDownloadUrl } from '../downloadUrlPolicy'
 
 interface TemplateInputAssetHandlerOptions {

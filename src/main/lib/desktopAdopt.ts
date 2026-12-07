@@ -27,7 +27,7 @@ import type { InstallationRecord } from '../installations'
 import * as settings from '../settings'
 import * as telemetry from './telemetry'
 import { startFirstBuildWithDesktop } from './firstBuildAutoStart'
-import { DEFAULT_INSTALL_NAME } from '../../shared/defaultInstallName'
+import { DEFAULT_INSTALL_NAME } from '@comfyorg/desktop-host-contract/src/shared/defaultInstallName'
 import * as i18n from './i18n'
 import {
   KNOWN_MODEL_FOLDERS,
@@ -503,7 +503,7 @@ async function installAdoptedRequirements(
     tools.sendOutput(
       `Warning: pygit2 install exited with code ${pygit2Code}. Manager will fall back ` +
         `to GitPython (requires system git) and in-place ComfyUI updates will be unavailable ` +
-        `until pygit2 is installed manually or via "Copy & Update".\n`
+        `until pygit2 is installed manually or via "Duplicate & update".\n`
     )
   }
 

@@ -204,6 +204,11 @@ describe('performance test example workflows', () => {
       reason: 'offline'
     })
 
+    artifactError = new Error('net::ERR_CONTENT_DECODING_FAILED')
+    const decodingFailure = loadPerformanceTestExampleArtifacts(SAMPLE_ID)
+    await expect(decodingFailure).rejects.toThrow('net::ERR_CONTENT_DECODING_FAILED')
+    await expect(decodingFailure).rejects.not.toBeInstanceOf(ExampleWorkflowFetchError)
+
     artifactError = new Error('HTTP 404')
     await expect(loadPerformanceTestExampleArtifacts(SAMPLE_ID)).rejects.toMatchObject({
       name: 'ExampleWorkflowFetchError',
@@ -239,6 +244,7 @@ describe('performance test example workflows', () => {
       currentFile: '',
       speedMBs: 0,
       etaSecs: -1,
+      cancelledInDownloads: false,
       ...patch
     })
 

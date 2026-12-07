@@ -79,6 +79,11 @@ function githubTokenFor(url: string): string | undefined {
 interface HopState {
   redirectsLeft: number
   allowCredentials: boolean
+  signal?: AbortSignal
+}
+
+function cancelledError(): Error {
+  return new Error('Cancelled')
 }
 
 function fetchJSONOnce(
@@ -87,12 +92,30 @@ function fetchJSONOnce(
   cacheKey: string | undefined,
   hop: HopState = { redirectsLeft: MAX_REDIRECTS, allowCredentials: true }
 ): Promise<unknown> {
-  return new Promise((resolve, reject) => {
+  return new Promise((settleResolve, settleReject) => {
+    const signal = hop.signal
+    if (signal?.aborted) {
+      settleReject(cancelledError())
+      return
+    }
     if (!isPermittedDownloadUrl(url)) {
-      reject(new Error('Request URL is not allowed'))
+      settleReject(new Error('Request URL is not allowed'))
       return
     }
     const request = net.request({ url, cache: 'no-cache', redirect: 'manual' })
+    const onAbort = (): void => {
+      request.abort()
+      settleReject(cancelledError())
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+    const resolve = (value: unknown): void => {
+      signal?.removeEventListener('abort', onAbort)
+      settleResolve(value)
+    }
+    const reject = (err: unknown): void => {
+      signal?.removeEventListener('abort', onAbort)
+      settleReject(err)
+    }
     request.setHeader('User-Agent', 'ComfyUI-Desktop-2')
 
     const ghToken = hop.allowCredentials ? githubTokenFor(url) : undefined
@@ -118,10 +141,12 @@ function fetchJSONOnce(
       }
       if (ghToken && !isSameOrigin(currentUrl, redirectUrl)) {
         request.abort()
+        signal?.removeEventListener('abort', onAbort)
         fetchJSONOnce(redirectUrl, cached, cacheKey, {
           redirectsLeft,
-          allowCredentials: false
-        }).then(resolve, reject)
+          allowCredentials: false,
+          signal
+        }).then(settleResolve, settleReject)
         return
       }
       currentUrl = redirectUrl
@@ -130,6 +155,7 @@ function fetchJSONOnce(
 
     let data = ''
     request.on('response', (response) => {
+      response.on('error', reject)
       response.on('data', (chunk) => (data += chunk.toString()))
       response.on('end', () => {
         if (response.statusCode === 304 && cached) {
@@ -192,19 +218,28 @@ export function _resetCacheForTest(): void {
 
 export async function fetchJSON(
   url: string,
-  opts?: { refresh?: boolean; remember?: boolean }
+  opts?: { refresh?: boolean; remember?: boolean; signal?: AbortSignal }
 ): Promise<unknown> {
   _ensureLoaded()
   const cached = opts?.refresh ? undefined : _cache.get(url)
+  const signal = opts?.signal
+  const firstHop = (): HopState => ({
+    redirectsLeft: MAX_REDIRECTS,
+    allowCredentials: true,
+    signal
+  })
 
   try {
-    return await fetchJSONOnce(url, cached, opts?.remember === false ? undefined : url)
+    return await fetchJSONOnce(url, cached, opts?.remember === false ? undefined : url, firstHop())
   } catch (primaryErr) {
+    if (signal?.aborted) throw primaryErr
     const mirror = r2MirrorUrl(url)
     if (mirror && mirror !== url) {
       try {
-        return await fetchJSONOnce(mirror, undefined, undefined)
-      } catch {}
+        return await fetchJSONOnce(mirror, undefined, undefined, firstHop())
+      } catch {
+        if (signal?.aborted) throw cancelledError()
+      }
     }
     if (cached) return structuredClone(cached.data)
     throw primaryErr

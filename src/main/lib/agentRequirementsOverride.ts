@@ -15,6 +15,8 @@ const OVERRIDABLE = new Set([
   AGENT_GO
 ])
 
+const AGENT_PINNED_RUNTIME = new Set(['comfy-agent-node', 'comfy-cli-slim'])
+
 const EXACT_VERSION =
   /^(?:\d{1,6}!)?\d{1,6}(?:\.\d{1,6}){0,3}(?:(?:a|b|rc)\d{1,6})?(?:\.post\d{1,6})?(?:\.dev\d{1,6})?$/
 
@@ -71,6 +73,30 @@ export type ParsedOverride =
 
 export function normalizePackageName(name: string): string {
   return name.toLowerCase().replace(/[-_.]+/g, '-')
+}
+
+export const AGENT_GO_EXTRA = 'go-nonfree'
+
+const AGENT_NAME_AND_EXTRAS =
+  /^(\s*)([A-Za-z0-9][A-Za-z0-9._-]*?)(?:\s*\[([^\]]*)\])?(?=\s*(?:[=<>!~;@#]|$))/
+
+export function withAgentGoExtra(coreText: string): string {
+  const lines = coreText.split('\n')
+  const named = lines.map((line) => line.match(LEADING_NAME)?.[1]).filter((name) => !!name)
+  if (named.some((name) => normalizePackageName(name!) === AGENT_GO)) return coreText
+  return lines
+    .map((line) => {
+      const match = line.match(AGENT_NAME_AND_EXTRAS)
+      if (!match || normalizePackageName(match[2]!) !== AGENT_KEY) return line
+      const extras = (match[3] ?? '')
+        .split(',')
+        .map((extra) => extra.trim())
+        .filter((extra) => extra !== '')
+      if (extras.some((extra) => normalizePackageName(extra) === AGENT_GO_EXTRA)) return line
+      const withGo = [...extras, AGENT_GO_EXTRA].join(',')
+      return `${match[1]}${match[2]}[${withGo}]${line.slice(match[0].length)}`
+    })
+    .join('\n')
 }
 
 export function parseAgentRequirementsOverride(raw: unknown): ParsedOverride {
@@ -238,7 +264,9 @@ export function installedConstraints(
   if (!installed) return null
   const agent = agentPackage(coreText)
   const free = (name: string): boolean =>
-    name === FRONTEND_PACKAGE ? pins.has(name) : OVERRIDABLE.has(name) || name === agent
+    name === FRONTEND_PACKAGE
+      ? pins.has(name)
+      : OVERRIDABLE.has(name) || AGENT_PINNED_RUNTIME.has(name) || name === agent
   const lines = installed
     .filter(({ name }) => !free(normalizePackageName(name)))
     .map(({ name, version }) => `${name}${version.includes('+') ? '==' : '>='}${version}`)
@@ -376,9 +404,18 @@ export function coreLeavesAgentUnpinned(coreText: string): boolean {
   return agentLines.length > 0 && agentLines.every((line) => UNPINNED_LINE.test(line))
 }
 
+const PRE_RELEASE = /^((?:\d+!)?\d+(?:\.\d+)*)(?:(?:a|b|rc)\d+(?:\.dev\d+)?|\.dev\d+)$/
+
+function agentFloorFor(version: string): string | null {
+  if (BELOW_FLOOR.test(version)) return '>0.0.0'
+  const release = version.match(PRE_RELEASE)?.[1]
+  return release === undefined ? null : `>=${release}`
+}
+
 export interface PlaceholderFloor {
   coreText: string
   placeholder: string
+  prerelease?: true
   constraints: string
   agentFloor: string
 }
@@ -392,13 +429,16 @@ export function placeholderAgentFloor(
   const version = parseInstalled(pipListOutput)?.find(
     (p) => normalizePackageName(p.name) === name
   )?.version
-  if (version === undefined || !BELOW_FLOOR.test(version)) return null
+  if (version === undefined) return null
+  const floor = agentFloorFor(version)
+  if (floor === null) return null
   const held = installedConstraints(pipListOutput, new Map(), coreText) ?? ''
   return {
     coreText,
     placeholder: `${name}==${version}`,
-    constraints: `${held.trim() ? held : ''}${name}>0.0.0\n`,
-    agentFloor: `${name}>0.0.0\n`
+    ...(BELOW_FLOOR.test(version) ? {} : { prerelease: true as const }),
+    constraints: `${held.trim() ? held : ''}${name}${floor}\n`,
+    agentFloor: `${name}${floor}\n`
   }
 }
 

@@ -64,7 +64,7 @@ export function useDetailActionPreflight() {
     const requiresStoppedGuard = REQUIRES_STOPPED.has(action.id)
     const wasRunning = sessionStore.isRunning(inst.id)
     if (requiresStoppedGuard && !ownsPreflight) {
-      const proceed = await actionGuard.checkBeforeAction(inst.id, action.label)
+      const proceed = await actionGuard.checkBeforeAction(inst, action.label)
       if (!proceed) return null
     }
 

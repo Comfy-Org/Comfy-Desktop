@@ -180,10 +180,61 @@ describe('Home example workflows from the Comfy content catalog', () => {
           kind: 'video',
           width: null,
           height: null
-        },
-        { url: 'https://comfy.org/catalog-media/ltx/hero', kind: 'image', width: 400, height: 400 }
+        }
       ]
     })
+  })
+
+  it('shows each example once, and the cover only when there is no example', async () => {
+    serveCatalog({
+      desktop: [
+        catalogItem({
+          uid: 'moss',
+          data: {
+            website_media: {
+              '$.examples[0].media': '/catalog-media/moss/street',
+              '$.examples[1].media': '/catalog-media/moss/marquee',
+              '$.examples[2].media': '/catalog-media/moss/street',
+              '$.hero': '/catalog-media/moss/hero',
+              '$.static_thumb': '/catalog-media/moss/thumb'
+            },
+            website_media_types: {
+              '$.examples[0].media': 'image/webp',
+              '$.examples[1].media': 'image/webp',
+              '$.examples[2].media': 'image/webp',
+              '$.hero': 'image/webp',
+              '$.static_thumb': 'image/webp'
+            }
+          }
+        }),
+        catalogItem({
+          uid: 'cover-only',
+          data: {
+            website_media: {
+              '$.hero': '/catalog-media/cover-only/hero',
+              '$.static_thumb': '/catalog-media/cover-only/thumb'
+            },
+            website_media_types: { '$.hero': 'video/mp4', '$.static_thumb': 'image/webp' }
+          }
+        })
+      ],
+      everything: []
+    })
+
+    const [moss, coverOnly] = await listHomeWorkflows('en')
+
+    expect(moss?.media.map((item) => item.url)).toEqual([
+      'https://comfy.org/catalog-media/moss/street',
+      'https://comfy.org/catalog-media/moss/marquee'
+    ])
+    expect(coverOnly?.media).toEqual([
+      {
+        url: 'https://comfy.org/catalog-media/cover-only/hero',
+        kind: 'video',
+        width: null,
+        height: null
+      }
+    ])
   })
 
   it('leaves out tutorial links that leave Comfy and media that is not a picture or video', async () => {
@@ -754,6 +805,53 @@ describe('the dedicated workflow catalog', () => {
       ['no-outputs', 'picture'],
       ['image-to-3d', '3d']
     ])
+  })
+
+  it('counts the input files each kind of the template list names, once per file', async () => {
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (isTemplateIndexRequest(url)) {
+        return [
+          {
+            title: 'Video',
+            type: 'video',
+            templates: [
+              {
+                name: 'swap',
+                title: 'Swap',
+                io: {
+                  inputs: [
+                    { nodeId: 1, nodeType: 'LoadImage', file: 'face.png', mediaType: 'image' },
+                    { nodeId: 2, nodeType: 'LoadImage', file: 'face.png', mediaType: 'image' },
+                    { nodeId: 3, nodeType: 'LoadImage', file: 'body.png', mediaType: 'image' },
+                    { nodeId: 4, nodeType: 'LoadVideo', file: 'clip.mp4', mediaType: 'video' },
+                    { nodeId: 5, nodeType: 'Load3D', file: 'chair.glb', mediaType: '3d' },
+                    { nodeId: 6, nodeType: 'Odd', file: 'x.bin', mediaType: 'hologram' }
+                  ]
+                }
+              },
+              { name: 'prompt_only', title: 'Prompt only', io: { outputs: [] } },
+              { name: 'no_io', title: 'No io' }
+            ]
+          }
+        ]
+      }
+      return {
+        items: [
+          catalogItem({ uid: 'swap', data: { title: 'Swap', template_name: 'swap' } }),
+          catalogItem({
+            uid: 'prompt-only',
+            data: { title: 'Prompt only', template_name: 'prompt_only' }
+          }),
+          catalogItem({ uid: 'no-io', data: { title: 'No io', template_name: 'no_io' } })
+        ]
+      }
+    })
+
+    const [swap, promptOnly, noIo] = await listCatalogWorkflows('en')
+
+    expect(swap?.inputKinds).toEqual({ image: 2, video: 1, '3d': 1 })
+    expect(promptOnly?.inputKinds, 'the template list says it takes no files').toEqual({})
+    expect(noIo, 'the template list does not say').not.toHaveProperty('inputKinds')
   })
 
   it('files each workflow under the template list category it sits in, and marks the use-case ones', async () => {

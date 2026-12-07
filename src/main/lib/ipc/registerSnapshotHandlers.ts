@@ -33,9 +33,9 @@ import {
   allocateUniqueDir
 } from './shared'
 import type { LatestTagOverride, SnapshotExportEnvelope, FieldOption, Snapshot } from './shared'
-import type { CopyEvent } from '../../../types/ipc'
+import type { CopyEvent } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import * as telemetry from '../telemetry'
-import { DEFAULT_INSTALL_NAME } from '../../../shared/defaultInstallName'
+import { DEFAULT_INSTALL_NAME } from '@comfyorg/desktop-host-contract/src/shared/defaultInstallName'
 import { resolveSnapshotManagedTarget } from '../../sources/standalone/torchStackCatalog'
 import { torchTupleMatches } from '../../sources/standalone/torchStackTypes'
 import {

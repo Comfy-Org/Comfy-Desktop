@@ -6,8 +6,13 @@ import { stubWindowApi } from '../../lib/stubWindowApi'
 
 const modalMock = vi.hoisted(() => ({ alert: vi.fn() }))
 vi.mock('../../composables/useModal', () => ({ useModal: () => modalMock }))
+vi.mock(import('../../lib/telemetry'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  emitTelemetryAction: vi.fn()
+}))
 
 import DeployToCloudDialog from './DeployToCloudDialog.vue'
+import { emitTelemetryAction } from '../../lib/telemetry'
 import {
   closeDeployToCloud,
   deployToCloudTarget,
@@ -222,7 +227,8 @@ describe('Deploy to Cloud dialog', () => {
   it('stays open and says why when Desktop could not get the build ready', async () => {
     apiMock.comfybuilder.prepareDeployHandoff.mockResolvedValue({
       ok: false,
-      message: 'Sign in to Comfy Cloud first.'
+      message: 'Sign in to Comfy Cloud first.',
+      reason: 'auth'
     })
     mountDialog()
     openDeployToCloud(BUILD)
@@ -317,5 +323,29 @@ describe('Deploy to Cloud dialog', () => {
     expect(deployToCloudTarget.value).toBeNull()
     expect(apiMock.comfybuilder.promoteLocalInstance).not.toHaveBeenCalled()
     expect(apiMock.comfybuilder.openAgentApp).not.toHaveBeenCalled()
+  })
+
+  it('reports closing from the close button as a dismissal', async () => {
+    mountDialog()
+    openDeployToCloud(BUILD)
+
+    ;(await shown('deploy-to-cloud-close')).click()
+    await flushPromises()
+
+    expect(emitTelemetryAction).toHaveBeenCalledWith('comfy.desktop.deploy_to_cloud.dismissed', {
+      deploy_session_id: expect.any(String)
+    })
+  })
+
+  it('reports Set up manually as the path taken, not a dismissal', async () => {
+    mountDialog()
+    openDeployToCloud(BUILD)
+
+    ;(await shown('deploy-to-cloud-manual')).click()
+    await flushPromises()
+
+    const names = vi.mocked(emitTelemetryAction).mock.calls.map(([name]) => name)
+    expect(names).toContain('comfy.desktop.deploy_to_cloud.path_chosen')
+    expect(names).not.toContain('comfy.desktop.deploy_to_cloud.dismissed')
   })
 })

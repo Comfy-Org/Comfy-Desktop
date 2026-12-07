@@ -13,7 +13,7 @@ import productLinkUtm from './scripts/eslint/product-link-utm'
 
 const extraFileExtensions = ['.vue']
 
-const publishedApiSpecs = ['./src/types/comfyDesktopBridge.ts']
+const publishedApiSpecs = ['./packages/host-contract/src/types/comfyDesktopBridge.ts']
 
 const useOpenExternalHelper =
   'Use openExternalUrl or tryOpenExternalUrl from src/main/lib/openExternal.ts. They hand the OS only http, https and mailto links.'
@@ -106,8 +106,13 @@ export default defineConfig([
     }
   },
   {
-    files: ['./src/**/*.{ts,vue}'],
-    ignores: ['./src/**/*.test.ts', './src/**/tests/**', './src/renderer/src/preview/fixtures.ts'],
+    files: ['./src/**/*.{ts,vue}', './packages/host-contract/src/**/*.ts'],
+    ignores: [
+      './src/**/*.test.ts',
+      './packages/**/*.test.ts',
+      './src/**/tests/**',
+      './src/renderer/src/preview/fixtures.ts'
+    ],
     rules: { 'desktop/product-link-utm': 'error' }
   },
   {
@@ -151,8 +156,8 @@ export default defineConfig([
     }
   },
   {
-    files: ['./src/{main,preload,shared}/**/*.ts'],
-    ignores: ['./src/main/lib/openExternal.ts', './src/**/*.test.ts'],
+    files: ['./src/{main,preload}/**/*.ts', './packages/host-contract/src/shared/**/*.ts'],
+    ignores: ['./src/main/lib/openExternal.ts', './src/**/*.test.ts', './packages/**/*.test.ts'],
     rules: {
       'no-restricted-properties': [
         'error',

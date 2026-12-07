@@ -4,7 +4,7 @@ import Menu from '@comfyorg/design-system/menu/Menu'
 import MenuItem from '@comfyorg/design-system/menu/MenuItem'
 import MenuSeparator from '@comfyorg/design-system/menu/MenuSeparator'
 import { DESTRUCTIVE_MENU_ITEM_CLASS } from '../../lib/destructiveStyles'
-import { TID } from '../../../../shared/testIds'
+import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 import type { ActionDef } from '../../types/ipc'
 
 export type MenuAction = ActionDef & { icon?: Component; separator?: boolean }

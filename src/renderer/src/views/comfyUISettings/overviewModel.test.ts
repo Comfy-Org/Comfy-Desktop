@@ -3,10 +3,10 @@ import type { DetailSection } from '../../types/ipc'
 import { buildOverviewModel, channelAction, splitVersion } from './overviewModel'
 
 const updateAction = { id: 'update-comfyui', label: 'Update now', style: 'primary' as const }
-const copyUpdate = { id: 'copy-update', label: 'Copy & update' }
+const copyUpdate = { id: 'copy-update', label: 'Duplicate & update' }
 const checkUpdate = { id: 'check-update', label: 'Check for updates' }
 const changeTorch = { id: 'change-pytorch', label: 'Change PyTorch' }
-const copyTorch = { id: 'copy-pytorch', label: 'Copy & change PyTorch' }
+const copyTorch = { id: 'copy-pytorch', label: 'Duplicate & change PyTorch' }
 
 function updateSections(): DetailSection[] {
   return [
@@ -85,7 +85,7 @@ function statusSections(): DetailSection[] {
         { key: 'python', label: 'Python', value: '3.12.9' },
         { key: 'pytorch', label: 'PyTorch', value: '2.8.0+cu128' },
         { key: 'location', label: 'Location', value: '/builds/flux' },
-        { key: 'lineage', label: 'Copied From', value: '—' }
+        { key: 'lineage', label: 'Duplicated From', value: '—' }
       ]
     },
     { tab: 'status', fields: [{ key: 'active-port', label: 'Port', value: '8188' }] }

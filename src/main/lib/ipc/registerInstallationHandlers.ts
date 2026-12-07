@@ -29,7 +29,7 @@ import {
   sanitizeEnvVars,
   getComfyArgsSchema,
   COMFYUI_REPO,
-  snapshotRestoreFailureResult,
+  finishedInstallResult,
   makeSendOutput
 } from './shared'
 import type { ComfyVersion, ComfyArgDef, InstallationRecord } from './shared'
@@ -42,11 +42,11 @@ import { effectiveFolder, hasOutputFolder } from '../outputFolders'
 import { parseUrl } from '../util'
 import { restoreSnapshotIntoInstallation } from '../standaloneMigration'
 import * as mainTelemetry from '../telemetry'
-import { buildErrorFields } from '../../../shared/errorEvent'
+import { buildErrorFields } from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
 import { invalidateModelDownloadStartupPass } from '../comfyDownloadManager'
 import { abortModelStaging } from '../../sources/comfybuilder/modelStagingTask'
 import { recordIpcInvocation } from '../e2eOverrides'
-import { DEFAULT_INSTALL_NAME } from '../../../shared/defaultInstallName'
+import { DEFAULT_INSTALL_NAME } from '@comfyorg/desktop-host-contract/src/shared/defaultInstallName'
 import {
   isInstallationVisibleToRenderer,
   markInstallRunning,
@@ -386,6 +386,7 @@ export function registerInstallationHandlers(): void {
       invalidateModelDownloadStartupPass()
 
       let snapshotRestoreError: string | null = null
+      let installWarnings: string[] = []
 
       const cache = createCache(
         settings.get('cacheDir') as string,
@@ -405,7 +406,13 @@ export function registerInstallationHandlers(): void {
         if (source.postInstall) {
           const update = (data: Record<string, unknown>): Promise<void> =>
             installations.update(installationId, data).then(() => {})
-          await source.postInstall(inst, { sendProgress, sendOutput, update, signal: abort.signal })
+          const postInstallResult = await source.postInstall(inst, {
+            sendProgress,
+            sendOutput,
+            update,
+            signal: abort.signal
+          })
+          installWarnings = postInstallResult?.warnings ?? []
         }
         if (!isComfyUpdate) await seedNewInstallComfySettings(inst)
 
@@ -430,7 +437,9 @@ export function registerInstallationHandlers(): void {
           }
         }
 
-        if (!snapshotRestoreError) sendProgress('done', { percent: 100, status: 'Complete' })
+        if (!snapshotRestoreError && installWarnings.length === 0) {
+          sendProgress('done', { percent: 100, status: 'Complete' })
+        }
       } catch (err) {
         _operationAborts.delete(installationId)
         abortModelStaging(installationId)
@@ -525,12 +534,11 @@ export function registerInstallationHandlers(): void {
           method: express ? 'express' : 'manual',
           express: !!express
         })
-        if (!snapshotRestoreError) await startFirstBuildWithDesktop(installationId)
+        if (!snapshotRestoreError && installWarnings.length === 0) {
+          await startFirstBuildWithDesktop(installationId)
+        }
       }
-      if (snapshotRestoreError) {
-        return snapshotRestoreFailureResult(installationId, snapshotRestoreError)
-      }
-      return { ok: true }
+      return finishedInstallResult(installationId, snapshotRestoreError, installWarnings)
     }
 
     await installations.update(installationId, { status: 'failed' })

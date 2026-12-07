@@ -30,7 +30,7 @@ import {
 import type { InstallationRecord } from '../../installations'
 
 const MODEL_POOL_CONCURRENCY = 3
-const DISK_HEADROOM = 1.05
+export const DISK_HEADROOM = 1.05
 const MODEL_DOWNLOAD_RETRIES = 2
 
 const _templateDownloads = new Map<string, TemplateDownloadState>()
@@ -375,6 +375,7 @@ async function runTask(
         if (signal.aborted) return
         f.failed = true
         if (err instanceof ModelJobCancelledError) {
+          f.cancelled = true
           sendOutput(`[templates] ${f.name} was cancelled in Downloads.\n`)
         } else {
           sendOutput(describeDownloadFailure(f.name, (err as Error).message))

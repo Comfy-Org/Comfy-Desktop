@@ -1,20 +1,18 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { AppWindow, ArrowRight, ChevronRight, Plus, Workflow } from '@lucide/vue'
+import { AppWindow, ChevronRight, Plus, Workflow } from '@lucide/vue'
 import Button from '@comfyorg/design-system/button/Button'
 import EmptyState from '../components/ui/EmptyState.vue'
 import Tooltip from '../components/ui/Tooltip.vue'
 import Skeleton from '@comfyorg/design-system/skeleton/Skeleton'
 import HomeBuildCard from './home/HomeBuildCard.vue'
 import HomeNewBuildTile from './home/HomeNewBuildTile.vue'
-import HomeCarousel from './home/HomeCarousel.vue'
-import SegmentedControl from '../components/ui/SegmentedControl.vue'
+import HomeRow from './home/HomeRow.vue'
 import { isCloudBuild } from './home/homeBuild'
-import { catalogWorkflowsEnabled } from '../../../shared/catalogWorkflows'
+import { catalogWorkflowsEnabled } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflows'
 import { useHomeApps } from './home/useHomeApps'
 import { useOpenComfyUI } from './home/useOpenComfyUI'
-import { useHomeTour } from './home/useHomeTour'
 import { useAutoStartBuild } from '../composables/useAutoStartBuild'
 import {
   launchFailed,
@@ -30,19 +28,26 @@ import { useSessionStore } from '../stores/sessionStore'
 import type { AppCard, AppCover, CatalogWorkflow, Installation } from '../types/ipc'
 import { SECTION_TITLE_CLASS } from '../lib/sectionTitle'
 import { workflowBadges } from './workflowBadges'
+import { formatBytes } from './useWorkflowLabels'
 
 type WorkflowState = 'idle' | 'loading' | 'ready' | 'empty' | 'unavailable'
-type HomeTab = 'workflows' | 'apps'
 
 const HOME_BUILD_LIMIT = 3
 const BRIGHTEN_ON_HOVER_CLASS =
-  'text-muted-foreground hover:bg-transparent hover:text-foreground focus-visible:text-foreground'
+  'text-subtle-foreground hover:bg-transparent hover:text-foreground focus-visible:text-foreground'
 const BUILDS_TITLE_LINK_CLASS = '-my-1 h-8 gap-1'
-const TEXT_LINK_CLASS = '-my-1 h-8 gap-1.5 rounded-lg px-3 text-[13px]/5 font-medium'
+const ROW_HEADER_CLASS = 'mb-2.5 flex h-6 items-center justify-between gap-3'
+const SEE_ALL_CLASS =
+  '-my-1 -mr-1.5 h-8 shrink-0 gap-1 rounded-lg pr-1.5 pl-2.5 text-xs font-normal text-subtle-foreground hover:bg-transparent hover:text-muted-foreground focus-visible:text-muted-foreground'
+const ROW_HEIGHT_CLASS = 'h-[clamp(220px,28vh,260px)]'
+const ROW_SKELETON_CLASS = `flex gap-2.5 overflow-hidden ${ROW_HEIGHT_CLASS}`
+const SKELETON_CARD_CLASS = 'aspect-[4/5] h-full shrink-0 rounded-card'
+const ROW_MESSAGE_CLASS = `flex flex-col items-center justify-center gap-3 ${ROW_HEIGHT_CLASS}`
+const SKELETON_CARDS = 6
 
 const emit = defineEmits<{
   'open-app': [app: AppCard]
-  'open-workflow': [workflow: CatalogWorkflow]
+  'open-workflow': [workflow: CatalogWorkflow, position: number]
   pick: [installation: Installation]
   'open-build': [installation: Installation]
   'show-builds': []
@@ -113,18 +118,6 @@ function openBuild(build: Installation): void {
 }
 
 const { state: appsState, apps, loadApps } = useHomeApps()
-const { done: homeTourDone } = useHomeTour()
-const tabDuringTour = (tourDone: boolean): HomeTab =>
-  tourDone && catalogWorkflowsEnabled() ? 'workflows' : 'apps'
-const tab = ref<HomeTab>(tabDuringTour(homeTourDone.value))
-watch(homeTourDone, (tourDone) => {
-  tab.value = tabDuringTour(tourDone)
-})
-const tabs = computed(() => [
-  { value: 'workflows' as const, label: t('sidebar.workflows'), testId: 'home-workflows-tab' },
-  { value: 'apps' as const, label: t('sidebar.apps'), testId: 'home-apps-tab' }
-])
-const showWorkflows = computed(() => tab.value === 'workflows')
 const workflowState = ref<WorkflowState>('idle')
 const workflows = ref<CatalogWorkflow[]>([])
 const workflowCards = computed(() => {
@@ -136,7 +129,8 @@ const workflowCards = computed(() => {
 })
 
 function openWorkflow(card: CatalogWorkflow): void {
-  emit('open-workflow', workflows.value.find(({ id }) => id === card.id) ?? card)
+  const position = workflows.value.findIndex(({ id }) => id === card.id)
+  emit('open-workflow', workflows.value[position] ?? card, Math.max(position, 0))
 }
 const workflowsLoading = computed(
   () => workflowState.value === 'idle' || workflowState.value === 'loading'
@@ -144,6 +138,10 @@ const workflowsLoading = computed(
 
 function coversOf(app: AppCard): readonly AppCover[] {
   return app.covers
+}
+
+function downloadSizeOf(workflow: CatalogWorkflow): string | null {
+  return workflow.downloadBytes ? formatBytes(workflow.downloadBytes) : null
 }
 
 function thumbnailOf(workflow: CatalogWorkflow): readonly AppCover[] {
@@ -183,111 +181,122 @@ onMounted(() => {
       </h1>
 
       <section
+        v-if="catalogWorkflowsEnabled()"
         class="mt-[74px]"
-        :aria-label="showWorkflows ? t('home.exampleWorkflows') : t('sidebar.apps')"
-        data-testid="home-featured"
+        aria-labelledby="home-workflows-title"
+        data-testid="home-workflows"
       >
-        <div v-if="catalogWorkflowsEnabled()" class="mb-5 flex justify-center">
-          <SegmentedControl v-model="tab" :options="tabs" :label="t('home.carouselTabs')" />
-        </div>
-        <div
-          role="region"
-          :aria-label="showWorkflows ? t('home.exampleWorkflows') : t('sidebar.apps')"
-          aria-live="polite"
-          data-testid="home-featured-panel"
-        >
-          <template v-if="showWorkflows">
-            <div
-              v-if="workflowsLoading"
-              class="flex h-75 items-center justify-center gap-2.5"
-              aria-busy="true"
-              data-testid="home-workflows-loading"
-            >
-              <Skeleton class="h-[290px] w-[205px] rounded-[18px] opacity-60" />
-              <Skeleton class="h-75 w-64 rounded-[18px]" />
-              <Skeleton class="h-[290px] w-[205px] rounded-[18px] opacity-60" />
-            </div>
-            <HomeCarousel
-              v-else-if="workflowState === 'ready'"
-              kind="workflows"
-              :cards="workflowCards"
-              :pictures-of="thumbnailOf"
-              @open="openWorkflow"
-            />
-            <EmptyState
-              v-else-if="workflowState === 'empty'"
-              class="h-75 justify-center"
-              data-testid="home-workflows-empty"
-              :icon="Workflow"
-              :title="t('workflows.emptyTitle')"
-              :text="t('workflows.emptyBody')"
-            />
-            <div
-              v-else
-              class="flex h-75 flex-col items-center justify-center gap-3"
-              data-testid="home-workflows-unavailable"
-            >
-              <p class="m-0 text-[13px]/5 text-muted-foreground">
-                {{ t('home.workflowsUnavailable') }}
-              </p>
-              <Button type="button" variant="secondary" size="md" @click="loadWorkflows">
-                {{ t('home.retry') }}
-              </Button>
-            </div>
-          </template>
-          <template v-else>
-            <div
-              v-if="appsState === 'loading'"
-              class="flex h-75 items-center justify-center gap-2.5"
-              aria-busy="true"
-              data-testid="home-apps-loading"
-            >
-              <Skeleton class="h-[290px] w-[205px] rounded-[18px] opacity-60" />
-              <Skeleton class="h-75 w-64 rounded-[18px]" />
-              <Skeleton class="h-[290px] w-[205px] rounded-[18px] opacity-60" />
-            </div>
-            <HomeCarousel
-              v-else-if="appsState === 'ready'"
-              kind="apps"
-              :cards="apps"
-              :pictures-of="coversOf"
-              @open="emit('open-app', $event)"
-            />
-            <div
-              v-else-if="appsState === 'failed'"
-              class="flex h-75 flex-col items-center justify-center gap-3"
-              data-testid="home-apps-failed"
-            >
-              <p class="m-0 text-[13px]/5 text-muted-foreground">
-                {{ t('home.appsUnavailable') }}
-              </p>
-              <Button type="button" variant="secondary" size="md" @click="loadApps">
-                {{ t('home.retry') }}
-              </Button>
-            </div>
-            <EmptyState
-              v-else
-              class="h-75 justify-center"
-              data-testid="home-apps-empty"
-              :icon="AppWindow"
-              :title="t('apps.emptyTitle')"
-              :text="t('apps.emptyBody')"
-            />
-          </template>
-        </div>
-        <div class="mt-[30px] flex justify-center">
+        <div :class="ROW_HEADER_CLASS">
+          <h2 id="home-workflows-title" :class="['m-0', SECTION_TITLE_CLASS]">
+            {{ t('sidebar.workflows') }}
+          </h2>
           <Button
             type="button"
             variant="muted-textonly"
             size="unset"
-            :class="[TEXT_LINK_CLASS, BRIGHTEN_ON_HOVER_CLASS]"
-            :data-testid="showWorkflows ? 'home-see-all-workflows' : 'home-see-all-apps'"
-            @click="showWorkflows ? emit('show-workflows') : emit('show-apps')"
+            :class="SEE_ALL_CLASS"
+            :aria-label="t('home.seeAllWorkflows')"
+            data-testid="home-see-all-workflows"
+            @click="emit('show-workflows')"
           >
-            {{ showWorkflows ? t('home.seeAllWorkflows') : t('home.seeAllApps') }}
-            <ArrowRight :size="14" aria-hidden="true" />
+            {{ t('home.seeAll') }}
+            <ChevronRight :size="13" aria-hidden="true" />
           </Button>
         </div>
+        <div
+          v-if="workflowsLoading"
+          :class="ROW_SKELETON_CLASS"
+          aria-busy="true"
+          data-testid="home-workflows-loading"
+        >
+          <Skeleton v-for="slot in SKELETON_CARDS" :key="slot" :class="SKELETON_CARD_CLASS" />
+        </div>
+        <HomeRow
+          v-else-if="workflowState === 'ready'"
+          kind="workflows"
+          :label="t('home.exampleWorkflows')"
+          :cards="workflowCards"
+          :pictures-of="thumbnailOf"
+          :size-of="downloadSizeOf"
+          @open="openWorkflow"
+        />
+        <EmptyState
+          v-else-if="workflowState === 'empty'"
+          :class="['justify-center', ROW_HEIGHT_CLASS]"
+          data-testid="home-workflows-empty"
+          :icon="Workflow"
+          :title="t('workflows.emptyTitle')"
+          :text="t('workflows.emptyBody')"
+        />
+        <div v-else :class="ROW_MESSAGE_CLASS" data-testid="home-workflows-unavailable">
+          <p class="m-0 text-[13px]/5 text-muted-foreground">
+            {{ t('home.workflowsUnavailable') }}
+          </p>
+          <Button type="button" variant="secondary" size="md" @click="loadWorkflows">
+            {{ t('home.retry') }}
+          </Button>
+        </div>
+      </section>
+
+      <section
+        :class="catalogWorkflowsEnabled() ? 'mt-10' : 'mt-[74px]'"
+        aria-labelledby="home-apps-title"
+        data-testid="home-apps"
+      >
+        <div :class="ROW_HEADER_CLASS">
+          <h2 id="home-apps-title" :class="['m-0', SECTION_TITLE_CLASS]">
+            {{ t('sidebar.apps') }}
+          </h2>
+          <Button
+            type="button"
+            variant="muted-textonly"
+            size="unset"
+            :class="SEE_ALL_CLASS"
+            :aria-label="t('home.seeAllApps')"
+            data-testid="home-see-all-apps"
+            @click="emit('show-apps')"
+          >
+            {{ t('home.seeAll') }}
+            <ChevronRight :size="13" aria-hidden="true" />
+          </Button>
+        </div>
+        <div
+          v-if="appsState === 'loading'"
+          :class="ROW_SKELETON_CLASS"
+          aria-busy="true"
+          data-testid="home-apps-loading"
+        >
+          <Skeleton v-for="slot in SKELETON_CARDS" :key="slot" :class="SKELETON_CARD_CLASS" />
+        </div>
+        <HomeRow
+          v-else-if="appsState === 'ready'"
+          kind="apps"
+          :label="t('sidebar.apps')"
+          :cards="apps"
+          :pictures-of="coversOf"
+          data-home-tour="apps-row"
+          @open="emit('open-app', $event)"
+        />
+        <div
+          v-else-if="appsState === 'failed'"
+          :class="ROW_MESSAGE_CLASS"
+          data-testid="home-apps-failed"
+        >
+          <p class="m-0 text-[13px]/5 text-muted-foreground">
+            {{ t('home.appsUnavailable') }}
+          </p>
+          <Button type="button" variant="secondary" size="md" @click="loadApps">
+            {{ t('home.retry') }}
+          </Button>
+        </div>
+        <EmptyState
+          v-else
+          :class="['justify-center', ROW_HEIGHT_CLASS]"
+          data-testid="home-apps-empty"
+          :icon="AppWindow"
+          :title="t('apps.emptyTitle')"
+          :text="t('apps.emptyBody')"
+        />
       </section>
 
       <section

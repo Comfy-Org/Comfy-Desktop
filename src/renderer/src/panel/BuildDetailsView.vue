@@ -9,7 +9,8 @@ import BuildUninstallFailed from './BuildUninstallFailed.vue'
 import HomeBuildCard from './home/HomeBuildCard.vue'
 import { homeBuildStatus } from './home/homeBuild'
 import { useRestartBuild } from './home/useBuildMenu'
-import type { NavDecision } from '../../../shared/navigation/navDecision'
+import { NO_BUILD_PAGE_REQUEST, type BuildPageRequest } from './buildPageRequest'
+import type { NavDecision } from '@comfyorg/desktop-host-contract/src/shared/navigation/navDecision'
 import type { StorageSnapshot } from '../views/comfyUISettings/StoragePane.vue'
 import {
   buildFailure,
@@ -17,10 +18,12 @@ import {
   operationFailureOf,
   operationTask,
   uninstallFailureOf,
-  useBuildProgress
+  useBuildProgress,
+  useConfirmStopTask
 } from '../composables/useBuildProgress'
 import { installTypeMetaForInstall } from '../lib/installTypeIcon'
 import { joinDistinctFacts } from '../lib/formatting'
+import { isFirstInstallRunning, versionWhileInstalling } from '../lib/installTarget'
 import { useProgressStore } from '../stores/progressStore'
 import { useSessionStore } from '../stores/sessionStore'
 import type { Installation, ShowProgressOpts } from '../types/ipc'
@@ -28,8 +31,9 @@ import type { Installation, ShowProgressOpts } from '../types/ipc'
 const ACTIONS_ID = 'build-details-actions'
 const TITLE_ID = 'build-details-title'
 
-const { installation } = defineProps<{
+const { installation, request = NO_BUILD_PAGE_REQUEST } = defineProps<{
   installation: Installation
+  request?: BuildPageRequest
 }>()
 
 const emit = defineEmits<{
@@ -56,7 +60,23 @@ const { progress, viewLogs } = useBuildProgress(() => installation)
 const uninstalling = computed(() => progress.value?.kind === 'uninstall')
 const updating = computed(() => progress.value?.kind === 'update')
 const working = computed(() => progress.value?.kind === 'working')
-const cardReplacesSettings = computed(() => uninstalling.value || updating.value || working.value)
+const cardReplacesSettings = computed(() => uninstalling.value || working.value)
+const confirmStopTask = useConfirmStopTask()
+const updateInPlace = computed(() => {
+  const current = progress.value
+  if (current?.kind !== 'update') return null
+  const op = progressStore.operations.get(installation.id)
+  return {
+    percent: current.percent ?? -1,
+    status: current.cancelling ? t('installProgress.cancelling') : current.phase,
+    done: false,
+    ok: null,
+    error: null,
+    cancellable: current.cancellable && !current.cancelling,
+    title: op?.title ?? '',
+    actionId: op?.actionId ?? 'update-comfyui'
+  }
+})
 const uninstallFailure = computed(() => uninstallFailureOf(progressStore, installation.id))
 const operationFailure = computed(() => operationFailureOf(progressStore, installation.id))
 const failedTaskTitle = computed(() => {
@@ -66,6 +86,17 @@ const failedTaskTitle = computed(() => {
 const settingsHidden = computed(
   () =>
     cardReplacesSettings.value || uninstallFailure.value !== null || operationFailure.value !== null
+)
+
+const startedRequest = ref<{ installationId: string; nonce: number } | null>(null)
+function acknowledgeStartedAction(installationId: string, nonce: number): void {
+  startedRequest.value = { installationId, nonce }
+}
+const pendingAction = computed(() =>
+  startedRequest.value?.installationId === installation.id &&
+  startedRequest.value.nonce === request.nonce
+    ? null
+    : request.autoAction
 )
 
 const typeMeta = computed(() => installTypeMetaForInstall(installation))
@@ -78,8 +109,11 @@ const whereLabel = computed(() => {
 const typeLabel = computed(() =>
   typeMeta.value.key === 'standalone' ? '' : t(typeMeta.value.labelKey)
 )
+const shownVersion = computed(() =>
+  versionWhileInstalling(installation, isFirstInstallRunning(installation, progress.value?.kind), t)
+)
 const metaLine = computed(() =>
-  joinDistinctFacts([whereLabel.value, typeLabel.value, installation.version])
+  joinDistinctFacts([whereLabel.value, typeLabel.value, shownVersion.value])
 )
 
 const failure = computed(() => buildFailure(installation, sessionStore, progressStore, t))
@@ -245,11 +279,20 @@ onUnmounted(() => unsubscribeSettings?.())
           :global-settings-snapshot="storage"
           :page-actions-target="`#${ACTIONS_ID}`"
           :page-title-target="`#${TITLE_ID}`"
+          :initial-tab="request.initialTab"
+          :open-epoch="request.tabNonce"
+          :auto-action="pendingAction"
+          :auto-action-nonce="request.nonce"
+          :active-operation="updateInPlace"
+          offers-operation-logs
           class="min-h-0 flex-auto"
           @show-progress="emit('show-progress', $event)"
           @navigate-list="emit('back')"
           @request-close="emit('back')"
           @primary-action="handlePrimaryAction"
+          @auto-action-started="acknowledgeStartedAction"
+          @op-cancel="confirmStopTask(installation.id, installation.name)"
+          @op-view-logs="viewLogs"
         />
       </template>
     </div>

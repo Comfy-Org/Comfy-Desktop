@@ -16,6 +16,8 @@ interface OperationInstance {
   sessionId?: string
 }
 
+const LOOKUPS_THAT_LEAVE_THE_INSTALL_ALONE: ReadonlySet<string> = new Set(['check-update'])
+
 function operationInstanceOf(op: OperationInstance): OperationInstance {
   return op.sessionId
     ? { actionId: op.actionId, sessionId: op.sessionId }
@@ -35,13 +37,27 @@ export interface ErrorInstance {
   startFailed?: boolean
 }
 
+export interface WarningInstance {
+  installationName: string
+  message: string
+}
+
+interface SessionIdentity {
+  epoch: number
+  startedAt?: number
+}
+
 export const useSessionStore = defineStore('session', () => {
   const runningInstances = reactive(new Map<string, RunningInstance>())
-  const launchingInstances = reactive(new Map<string, { installationName: string }>())
+  const launchingInstances = reactive(
+    new Map<string, { installationName: string; startedAt?: number }>()
+  )
   const activeSessions = reactive(new Map<string, ActiveSession>())
   const errorInstances = reactive(new Map<string, ErrorInstance>())
+  const warningInstances = reactive(new Map<string, WarningInstance>())
   const stoppingInstances = reactive(new Set<string>())
   const operationInstances = reactive(new Map<string, OperationInstance>())
+  const sessionIdentities = reactive(new Map<string, SessionIdentity>())
   const stoppingTimeouts = new Map<string, ReturnType<typeof setTimeout>>()
   const sessions = reactive(new Map<string, SessionBuffer>())
 
@@ -56,12 +72,33 @@ export const useSessionStore = defineStore('session', () => {
     return runningInstances.has(installationId)
   }
 
+  function sessionEpoch(installationId: string): number {
+    return sessionIdentities.get(installationId)?.epoch ?? 0
+  }
+
+  function beginSession(installationId: string): void {
+    sessionIdentities.set(installationId, { epoch: sessionEpoch(installationId) + 1 })
+  }
+
+  function observeSessionStart(installationId: string, startedAt: number | undefined): void {
+    if (startedAt === undefined) return
+    const known = sessionIdentities.get(installationId)
+    if (known?.startedAt === startedAt) return
+    const epoch = known?.startedAt === undefined ? sessionEpoch(installationId) : known.epoch + 1
+    sessionIdentities.set(installationId, { epoch, startedAt })
+  }
+
   function isLaunching(installationId: string): boolean {
     return launchingInstances.has(installationId)
   }
 
   function isStopping(installationId: string): boolean {
     return stoppingInstances.has(installationId)
+  }
+
+  function isOccupiedByOperation(installationId: string): boolean {
+    const operation = operationInstances.get(installationId)
+    return operation !== undefined && !LOOKUPS_THAT_LEAVE_THE_INSTALL_ALONE.has(operation.actionId)
   }
 
   function clearStoppingState(installationId: string): void {
@@ -86,6 +123,7 @@ export const useSessionStore = defineStore('session', () => {
   function setActiveSession(installationId: string, label: string): void {
     activeSessions.set(installationId, { label: label || '' })
     errorInstances.delete(installationId)
+    warningInstances.delete(installationId)
   }
 
   function clearActiveSession(installationId?: string): void {
@@ -98,6 +136,7 @@ export const useSessionStore = defineStore('session', () => {
 
   function clearErrorInstance(installationId: string): void {
     errorInstances.delete(installationId)
+    warningInstances.delete(installationId)
     sessions.delete(installationId)
   }
 
@@ -141,17 +180,24 @@ export const useSessionStore = defineStore('session', () => {
     cleanups.push(
       window.api.onInstanceLaunching(
         (data: { installationId: string; installationName: string }) => {
+          if (!launchingInstances.has(data.installationId)) beginSession(data.installationId)
           launchingInstances.set(data.installationId, { installationName: data.installationName })
           errorInstances.delete(data.installationId)
+          warningInstances.delete(data.installationId)
         }
       ),
       window.api.onInstanceLaunchFailed((data: { installationId: string }) => {
         launchingInstances.delete(data.installationId)
       }),
       window.api.onInstanceStarted((data: RunningInstance) => {
+        const startedUnannounced =
+          !launchingInstances.has(data.installationId) && !runningInstances.has(data.installationId)
+        if (startedUnannounced) beginSession(data.installationId)
         launchingInstances.delete(data.installationId)
         runningInstances.set(data.installationId, data)
+        observeSessionStart(data.installationId, data.startedAt)
         errorInstances.delete(data.installationId)
+        warningInstances.delete(data.installationId)
       }),
       window.api.onInstanceStopped((data: { installationId: string }) => {
         runningInstances.delete(data.installationId)
@@ -208,6 +254,7 @@ export const useSessionStore = defineStore('session', () => {
     const instances = await window.api.getRunningInstances()
     for (const inst of instances) {
       runningInstances.set(inst.installationId, inst)
+      observeSessionStart(inst.installationId, inst.startedAt)
     }
 
     const launching = (await window.api.getLaunchingInstances?.()) ?? []
@@ -259,6 +306,7 @@ export const useSessionStore = defineStore('session', () => {
     launchingInstances,
     activeSessions,
     errorInstances,
+    warningInstances,
     operationInstances,
     sessions,
     ready,
@@ -266,8 +314,12 @@ export const useSessionStore = defineStore('session', () => {
     hasErrors,
     isRunning,
     isLaunching,
+    sessionEpoch,
+    beginSession,
+    observeSessionStart,
     stoppingInstances,
     isStopping,
+    isOccupiedByOperation,
     setActiveSession,
     clearActiveSession,
     clearErrorInstance,

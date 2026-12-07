@@ -232,7 +232,7 @@ describe('installAgentRequirements', () => {
       "a check takes no lock on a wheel another install's download is fetching"
     ).toEqual(['--offline', '--dry-run'])
     expect(mockInstall).toHaveBeenLastCalledWith(
-      plan.reqPath,
+      expect.stringMatching(/\.launch-agent-reqs-[\w-]+-core\.txt$/),
       plan.uvPath,
       plan.pythonPath,
       plan.installPath,
@@ -247,6 +247,34 @@ describe('installAgentRequirements', () => {
     )
     expect(mockInstall, 'a cache hit downloads nothing').toHaveBeenCalledTimes(2)
     expect(sendOutput.mock.calls.join('')).toContain('Installing agent requirements')
+  })
+
+  it("installs ComfyUI's agent line with the Go agent, so comfy-cli comes with it", async () => {
+    fs.writeFileSync(plan.reqPath, 'comfy-agent\n')
+    const installed: string[] = []
+    mockInstall.mockImplementation(async (file) => {
+      installed.push(fs.readFileSync(file, 'utf-8'))
+      return { code: 0, output: '' }
+    })
+
+    await installAgentRequirements(plan, vi.fn())
+
+    expect(installed).toEqual(['comfy-agent[go-nonfree]\n', 'comfy-agent[go-nonfree]\n'])
+    expect(fs.readFileSync(plan.reqPath, 'utf-8'), "ComfyUI's own file is not changed").toBe(
+      'comfy-agent\n'
+    )
+    expect(
+      fs.readdirSync(dir).filter((name) => name.endsWith('-core.txt')),
+      'the copy is removed after the install'
+    ).toEqual([])
+  })
+
+  it("installs ComfyUI's file itself when it already names the Go agent", async () => {
+    fs.writeFileSync(plan.reqPath, 'comfy-agent\ncomfy-agent-go\n')
+
+    await installAgentRequirements(plan, vi.fn())
+
+    expect(mockInstall.mock.calls.map((args) => args[0])).toEqual([plan.reqPath, plan.reqPath])
   })
 
   it('downloads the missing wheels in parallel into a scratch target, with the mirrors, when the cache misses', async () => {
@@ -585,7 +613,7 @@ describe('installAgentRequirements handing over to the background download', () 
     await installAgentRequirements(plan, sendOutput, undefined, undefined, null, onDeferred)
 
     expect(onDeferred).toHaveBeenCalledWith(
-      { plan, steps: [{ text: 'comfy-agent==0.2.0\n' }], signature: 'core' },
+      { plan, steps: [{ text: 'comfy-agent[go-nonfree]==0.2.0\n' }], signature: 'core' },
       'agent'
     )
     expect(sendOutput.mock.calls.join('')).toContain(
@@ -878,6 +906,7 @@ describe("core file's temporary copy", () => {
 
 describe('installAgentRequirements with a version override', () => {
   const CORE_FILE = 'comfy-agent==0.2.0\ncomfy-cli==1.21.0\n'
+  const CORE_WITH_GO = 'comfy-agent[go-nonfree]==0.2.0\ncomfy-cli==1.21.0\n'
   const INSTALLED = JSON.stringify([
     { name: 'comfy-agent', version: '0.2.0' },
     { name: 'comfy-cli', version: '1.21.0' },
@@ -1058,7 +1087,7 @@ describe('installAgentRequirements with a version override', () => {
       reason: 'previously_failed',
       pins: new Map([['comfy-agent', '0.2.3']])
     })
-    expect(calls).toEqual([{ content: CORE_FILE, constraints: null }])
+    expect(calls).toEqual([{ content: CORE_WITH_GO, constraints: null }])
     expect(mockUvPip, 'the latch is read before listing what is installed').not.toHaveBeenCalled()
   })
 
@@ -1172,7 +1201,7 @@ describe('installAgentRequirements with a version override', () => {
       pins: new Map([['comfy-agent-go', '0.1.9']])
     })
     expect(calls).toEqual([
-      { content: CORE_FILE, constraints: null },
+      { content: CORE_WITH_GO, constraints: null },
       {
         content: 'comfy-cli==1.21.0\ncomfy-agent-go==0.1.9\n',
         constraints: 'requests>=2.32.0\n'
@@ -1191,7 +1220,10 @@ describe('installAgentRequirements with a version override', () => {
     const decision = await installAgentRequirements(plan, sendOutput, undefined, old)
 
     expect(decision).toMatchObject({ decision: 'deferred', reason: 'not_cached' })
-    expect(calls.at(-1), "core's file follows").toEqual({ content: CORE_FILE, constraints: null })
+    expect(calls.at(-1), "core's file follows").toEqual({
+      content: CORE_WITH_GO,
+      constraints: null
+    })
     expect(sendOutput.mock.calls.join('')).not.toContain('bundled agent')
   })
 
@@ -1255,7 +1287,7 @@ describe('installAgentRequirements with a version override', () => {
       reason: 'core_first',
       pins: new Map([['comfy-agent', '0.2.3']])
     })
-    expect(calls, 'only core file runs').toEqual([{ content: CORE_FILE, constraints: null }])
+    expect(calls, 'only core file runs').toEqual([{ content: CORE_WITH_GO, constraints: null }])
     expect(sendOutput.mock.calls.join('')).toContain(
       "refused (core_first); using ComfyUI's versions"
     )
@@ -1276,7 +1308,7 @@ describe('installAgentRequirements with a version override', () => {
       pins: new Map([['comfy-agent', '0.2.3']])
     })
     expect(calls, "core's file, then the override constrained by what it installed").toEqual([
-      { content: CORE_FILE, constraints: null },
+      { content: CORE_WITH_GO, constraints: null },
       { content: 'comfy-agent==0.2.3\ncomfy-cli==1.21.0\n', constraints: 'requests>=2.32.0\n' }
     ])
   })
@@ -1312,7 +1344,7 @@ describe('installAgentRequirements with a version override', () => {
       decision: 'refused',
       reason: 'core_first'
     })
-    expect(calls).toEqual([{ content: CORE_FILE, constraints: null }])
+    expect(calls).toEqual([{ content: CORE_WITH_GO, constraints: null }])
   })
 
   it('falls back to core file when the override files cannot be written', async () => {
@@ -1351,7 +1383,7 @@ describe('installAgentRequirements with a version override', () => {
     read.mockRestore()
 
     expect(decision).toMatchObject({ decision: 'refused', reason: 'check_failed' })
-    expect(calls).toEqual([{ content: CORE_FILE, constraints: null }])
+    expect(calls).toEqual([{ content: CORE_WITH_GO, constraints: null }])
   })
 
   it('gives each attempt its own files, so two sessions of one install cannot collide', async () => {
@@ -1427,7 +1459,7 @@ describe('installAgentRequirements with a version override', () => {
     const decision = await installAgentRequirements(plan, vi.fn())
 
     expect(decision).toBeUndefined()
-    expect(calls).toEqual([{ content: CORE_FILE, constraints: null }])
+    expect(calls).toEqual([{ content: CORE_WITH_GO, constraints: null }])
     expect(mockUvPip).not.toHaveBeenCalled()
   })
 
@@ -1437,7 +1469,7 @@ describe('installAgentRequirements with a version override', () => {
     })
 
     expect(decision).toEqual({ decision: 'refused', reason: 'bad_version' })
-    expect(calls).toEqual([{ content: CORE_FILE, constraints: null }])
+    expect(calls).toEqual([{ content: CORE_WITH_GO, constraints: null }])
   })
 
   it('refuses an override of a package core pins by a range', async () => {
@@ -1446,7 +1478,9 @@ describe('installAgentRequirements with a version override', () => {
     const decision = await installAgentRequirements(plan, vi.fn(), undefined, OVERRIDE)
 
     expect(decision).toMatchObject({ decision: 'refused', reason: 'unsupported_line' })
-    expect(calls.map((c) => c.content)).toEqual(['comfy-agent>=0.1\ncomfy-cli==1.21.0\n'])
+    expect(calls.map((c) => c.content)).toEqual([
+      'comfy-agent[go-nonfree]>=0.1\ncomfy-cli==1.21.0\n'
+    ])
   })
 
   it('installs the pin in place of a line core left unpinned', async () => {
@@ -1481,7 +1515,7 @@ describe('installAgentRequirements with a version override', () => {
     const decision = await installAgentRequirements(plan, vi.fn(), undefined, OVERRIDE)
 
     expect(decision).toMatchObject({ decision: 'refused', reason: 'core_first' })
-    expect(calls.map((c) => c.content)).toEqual(['comfy-agent\ncomfy-cli==1.21.0\n'])
+    expect(calls.map((c) => c.content)).toEqual(['comfy-agent[go-nonfree]\ncomfy-cli==1.21.0\n'])
   })
 
   it('refuses when the installed packages cannot be listed', async () => {
@@ -1496,7 +1530,7 @@ describe('installAgentRequirements with a version override', () => {
       const decision = await installAgentRequirements(plan, vi.fn(), undefined, OVERRIDE)
 
       expect(decision).toMatchObject({ decision: 'refused', reason: 'check_failed' })
-      expect(calls).toEqual([{ content: CORE_FILE, constraints: null }])
+      expect(calls).toEqual([{ content: CORE_WITH_GO, constraints: null }])
     }
   })
 
@@ -1514,7 +1548,7 @@ describe('installAgentRequirements with a version override', () => {
     })
     expect(calls.map((c) => c.content)).toEqual([
       'comfy-agent==1!0.2.3\ncomfy-cli==1.21.0\n',
-      CORE_FILE
+      CORE_WITH_GO
     ])
   })
 
@@ -1533,7 +1567,7 @@ describe('installAgentRequirements with a version override', () => {
 
     expect(decision).toMatchObject({ decision: 'deferred', reason: 'not_cached' })
     expect(calls.map((c) => c.constraints === null)).toEqual([false, true])
-    expect(calls[1]!.content).toBe(CORE_FILE)
+    expect(calls[1]!.content).toBe(CORE_WITH_GO)
     expect(
       sendOutput.mock.calls
         .join('')
@@ -1548,7 +1582,7 @@ describe('installAgentRequirements with a version override', () => {
     const decision = await installAgentRequirements(plan, vi.fn(), undefined, OVERRIDE, state)
 
     expect(decision).toMatchObject({ decision: 'reverted', reason: 'previously_failed' })
-    expect(calls).toEqual([{ content: CORE_FILE, constraints: null }])
+    expect(calls).toEqual([{ content: CORE_WITH_GO, constraints: null }])
   })
 
   it("says ComfyUI's versions follow a reverted override of pinned lines", async () => {
@@ -1599,7 +1633,7 @@ describe('installAgentRequirements with a version override', () => {
       reason: 'previously_failed',
       pins: new Map([['comfy-agent', '0.2.3']])
     })
-    expect(calls).toEqual([{ content: CORE_FILE, constraints: null }])
+    expect(calls).toEqual([{ content: CORE_WITH_GO, constraints: null }])
   })
 
   it('tries a new version even after an earlier one was reverted', async () => {
@@ -1663,7 +1697,7 @@ describe('installAgentRequirements with a version override', () => {
         {
           plan,
           steps: [
-            { text: CORE_FILE },
+            { text: CORE_WITH_GO },
             { text: 'comfy-agent==0.2.3\ncomfy-cli==1.21.0\n', constraints: 'requests>=2.32.0\n' }
           ],
           signature: 'comfy-agent==0.2.3'
@@ -1711,7 +1745,7 @@ describe('installAgentRequirements with a version override', () => {
       await installAgentRequirements(plan, vi.fn(), undefined, undefined, null, onDeferred)
 
       expect(onDeferred).toHaveBeenCalledWith(
-        { plan, steps: [{ text: CORE_FILE }], signature: 'core' },
+        { plan, steps: [{ text: CORE_WITH_GO }], signature: 'core' },
         'agent'
       )
     })
@@ -2655,6 +2689,7 @@ describe('installAgentRequirements with a version override', () => {
   })
   describe("keeping a working agent over core's placeholder", () => {
     const PLACEHOLDER_FILE = 'comfy-agent==0.0.0.dev0\ncomfy-cli==1.21.0\n'
+    const PLACEHOLDER_WITH_GO = 'comfy-agent[go-nonfree]==0.0.0.dev0\ncomfy-cli==1.21.0\n'
     const KEPT = 'comfy-agent==0.1.0rc5'
     const installedAgent = (version: string): void => {
       mockUvPip.mockResolvedValue({
@@ -2670,7 +2705,7 @@ describe('installAgentRequirements with a version override', () => {
       return ({ constraints }) => (constraints ? { code: 1, output } : { code: 0, output: '' })
     }
     const placeholderRuns = (): number =>
-      calls.filter((call) => call.content === PLACEHOLDER_FILE).length
+      calls.filter((call) => call.content === PLACEHOLDER_WITH_GO).length
 
     beforeEach(() => {
       fs.writeFileSync(plan.reqPath, PLACEHOLDER_FILE)
@@ -2865,7 +2900,7 @@ describe('installAgentRequirements with a version override', () => {
       })
 
       expect(decision).toEqual({ decision: 'refused', reason: 'bad_version' })
-      expect(calls).toEqual([{ content: PLACEHOLDER_FILE, constraints: null }])
+      expect(calls).toEqual([{ content: PLACEHOLDER_WITH_GO, constraints: null }])
     })
 
     it("falls back to core when core's file pins a real release", async () => {
@@ -2876,19 +2911,20 @@ describe('installAgentRequirements with a version override', () => {
       })
 
       expect(decision).toEqual({ decision: 'refused', reason: 'bad_version' })
-      expect(calls).toEqual([{ content: CORE_FILE, constraints: null }])
+      expect(calls).toEqual([{ content: CORE_WITH_GO, constraints: null }])
     })
 
     it("follows core's file when a valid answer carries no override (a dropped override)", async () => {
       const decision = await installAgentRequirements(plan, vi.fn(), undefined, undefined)
 
       expect(decision).toBeUndefined()
-      expect(calls).toEqual([{ content: PLACEHOLDER_FILE, constraints: null }])
+      expect(calls).toEqual([{ content: PLACEHOLDER_WITH_GO, constraints: null }])
     })
   })
 
   describe("replacing the placeholder under core's unpinned agent line", () => {
     const UNPINNED_FILE = 'comfy-agent\ncomfy-cli==1.21.0\n'
+    const UNPINNED_WITH_GO = 'comfy-agent[go-nonfree]\ncomfy-cli==1.21.0\n'
     const FLOOR = 'comfy-agent>0.0.0\n'
     const installedAgent = (version: string): void => {
       mockUvPip.mockResolvedValue({
@@ -2913,7 +2949,7 @@ describe('installAgentRequirements with a version override', () => {
       expect(decision).toBeUndefined()
       expect(calls.length, "core's file ran").toBeGreaterThan(0)
       expect(
-        calls.every((call) => call.content === UNPINNED_FILE && call.constraints === FLOOR)
+        calls.every((call) => call.content === UNPINNED_WITH_GO && call.constraints === FLOOR)
       ).toBe(true)
       expect(sendOutput.mock.calls.join('')).toContain(
         'Replacing the placeholder comfy-agent==0.0.0.dev0'
@@ -2929,12 +2965,28 @@ describe('installAgentRequirements with a version override', () => {
       expect(calls[0]).toEqual({ content: withExtras, constraints: FLOOR })
     })
 
+    it('moves an installed pre-release up to its release when no campaign answers', async () => {
+      installedAgent('0.1.0rc3')
+      const sendOutput = vi.fn()
+
+      const decision = await installAgentRequirements(plan, sendOutput, undefined, undefined)
+
+      expect(decision).toBeUndefined()
+      expect(calls[0]).toEqual({
+        content: UNPINNED_WITH_GO,
+        constraints: 'comfy-agent>=0.1.0\n'
+      })
+      expect(sendOutput.mock.calls.join('')).toContain(
+        'Replacing the pre-release comfy-agent==0.1.0rc3 with a released agent'
+      )
+    })
+
     it('leaves a released agent where it is', async () => {
       installedAgent('0.1.0')
 
       await installAgentRequirements(plan, vi.fn(), undefined, undefined)
 
-      expect(calls).toEqual([{ content: UNPINNED_FILE, constraints: null }])
+      expect(calls).toEqual([{ content: UNPINNED_WITH_GO, constraints: null }])
     })
 
     it("leaves core's own placeholder pin to the existing keep step", async () => {
@@ -2942,7 +2994,9 @@ describe('installAgentRequirements with a version override', () => {
 
       await installAgentRequirements(plan, vi.fn(), undefined, undefined)
 
-      expect(calls).toEqual([{ content: 'comfy-agent==0.0.0.dev0\n', constraints: null }])
+      expect(calls).toEqual([
+        { content: 'comfy-agent[go-nonfree]==0.0.0.dev0\n', constraints: null }
+      ])
     })
 
     it('leaves a campaign decision to the campaign', async () => {
@@ -2951,7 +3005,7 @@ describe('installAgentRequirements with a version override', () => {
       })
 
       expect(decision).toEqual({ decision: 'refused', reason: 'bad_version' })
-      expect(calls).toEqual([{ content: UNPINNED_FILE, constraints: null }])
+      expect(calls).toEqual([{ content: UNPINNED_WITH_GO, constraints: null }])
     })
 
     it("installs core's file as listed when no released agent can be resolved", async () => {
@@ -2991,7 +3045,7 @@ describe('installAgentRequirements with a version override', () => {
 
       expect(calls.map((call) => call.constraints)).toEqual([FLOOR, null])
       expect(onDeferred).toHaveBeenCalledWith(
-        { plan, steps: [{ text: UNPINNED_FILE }], signature: 'core' },
+        { plan, steps: [{ text: UNPINNED_WITH_GO }], signature: 'core' },
         'agent'
       )
     })
@@ -3032,7 +3086,7 @@ describe('installAgentRequirements with a version override', () => {
       await installAgentRequirements(plan, sendOutput, abort.signal, undefined)
 
       expect(abort.signal.aborted).toBe(true)
-      expect(calls).toEqual([{ content: UNPINNED_FILE, constraints: FLOOR }])
+      expect(calls).toEqual([{ content: UNPINNED_WITH_GO, constraints: FLOOR }])
       expect(sendOutput.mock.calls.join('')).not.toContain("Couldn't install a released agent")
     })
 
@@ -3046,7 +3100,7 @@ describe('installAgentRequirements with a version override', () => {
 
       expect(offlineTries).toBe(1)
       expect(onDeferred).toHaveBeenCalledWith(
-        { plan, steps: [{ text: UNPINNED_FILE, constraints: FLOOR }], signature: 'core' },
+        { plan, steps: [{ text: UNPINNED_WITH_GO, constraints: FLOOR }], signature: 'core' },
         'agent'
       )
     })
@@ -3058,7 +3112,7 @@ describe('installAgentRequirements with a version override', () => {
       await installAgentRequirements(plan, vi.fn(), undefined, undefined, null, onDeferred)
 
       expect(onDeferred).toHaveBeenCalledWith(
-        { plan, steps: [{ text: UNPINNED_FILE, constraints: FLOOR }], signature: 'core' },
+        { plan, steps: [{ text: UNPINNED_WITH_GO, constraints: FLOOR }], signature: 'core' },
         'agent'
       )
     })
@@ -4465,7 +4519,10 @@ describe('prepareAgentPrefetch', () => {
     })
 
     expect(await prepareAgentPrefetch(plan, { 'comfy-agent': '0.1.0rc3' }, null)).toMatchObject({
-      steps: [{ text: 'comfy-agent==0.0.0.dev0\n' }, { text: 'comfy-agent==0.1.0rc3\n' }]
+      steps: [
+        { text: 'comfy-agent[go-nonfree]==0.0.0.dev0\n' },
+        { text: 'comfy-agent==0.1.0rc3\n' }
+      ]
     })
   })
 
@@ -4474,7 +4531,7 @@ describe('prepareAgentPrefetch', () => {
 
     expect(await prepareAgentPrefetch(plan, { 'comfy-agent': '0.1.0rc3' }, state)).toEqual({
       plan,
-      steps: [{ text: 'comfy-agent==0.0.0.dev0\n' }],
+      steps: [{ text: 'comfy-agent[go-nonfree]==0.0.0.dev0\n' }],
       signature: 'core',
       eager: true
     })

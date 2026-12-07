@@ -1,26 +1,10 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { IpcRendererEvent } from 'electron'
 
-export type SystemModalConfirmStyle = 'primary' | 'danger'
-export type SystemModalSecondaryStyle = 'primary' | 'danger' | 'default'
-
-export interface SystemModalDetailGroup {
-  label: string
-  items: string[]
-}
-
-export interface SystemModalSpec {
-  id: string
-  title: string
-  message: string
-  details?: SystemModalDetailGroup[]
-  confirmLabel: string
-  cancelLabel: string
-  confirmStyle?: SystemModalConfirmStyle
-  secondaryLabel?: string
-  secondaryStyle?: SystemModalSecondaryStyle
-  theme: { bg: string; text: string }
-}
+import type {
+  ModalDetailGroup,
+  SystemModalSpec
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 export type SystemModalAction = 'confirm' | 'cancel' | 'secondary'
 
@@ -37,7 +21,7 @@ export interface ComfySystemModalBridge {
   onModal(cb: (spec: SystemModalSpec) => void): () => void
 }
 
-function isDetailGroup(value: unknown): value is SystemModalDetailGroup {
+function isDetailGroup(value: unknown): value is ModalDetailGroup {
   if (!value || typeof value !== 'object') return false
   const g = value as { label?: unknown; items?: unknown }
   if (typeof g.label !== 'string') return false
@@ -50,6 +34,8 @@ function isModalSpec(value: unknown): value is SystemModalSpec {
   const v = value as {
     id?: unknown
     title?: unknown
+    hint?: unknown
+    note?: unknown
     message?: unknown
     details?: unknown
     confirmLabel?: unknown
@@ -59,6 +45,8 @@ function isModalSpec(value: unknown): value is SystemModalSpec {
   if (typeof v.id !== 'string' || v.id.length === 0) return false
   if (typeof v.title !== 'string') return false
   if (typeof v.message !== 'string') return false
+  if (v.hint !== undefined && typeof v.hint !== 'string') return false
+  if (v.note !== undefined && typeof v.note !== 'string') return false
   if (typeof v.confirmLabel !== 'string') return false
   if (typeof v.cancelLabel !== 'string') return false
   if (v.details !== undefined) {
@@ -101,8 +89,11 @@ const bridge: ComfySystemModalBridge = {
   }
 }
 
+const links = { openExternal: (url: string) => ipcRenderer.invoke('open-external', url) }
+
 if (process.contextIsolated) {
   contextBridge.exposeInMainWorld('__comfySystemModal', bridge)
+  contextBridge.exposeInMainWorld('api', links)
 } else {
-  ;(globalThis as Record<string, unknown>).__comfySystemModal = bridge
+  Object.assign(globalThis, { __comfySystemModal: bridge, api: links })
 }
