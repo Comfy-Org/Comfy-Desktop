@@ -31,6 +31,9 @@
     "signInTitle": "登录 Comfy",
     "signInBody": "免费开始使用 Comfy Cloud",
     "newBuild": "新建构建",
+    "loadingBuilds": "正在加载构建",
+    "thisComputer": "此电脑",
+    "cloud": "云端",
     "crashed": "已崩溃",
     "crashedWithCode": "已崩溃（退出代码 {code}）",
     "crashedWithSignal": "已崩溃（{signal}）",
@@ -2766,5 +2769,11 @@
       "hubOnly": "未在 Desktop 中列出",
       "unpublished": "有已保存但未发布的修改"
     }
+  },
+  "cloudDeploymentDetails": {
+    "build": "构建",
+    "status": "状态",
+    "changed": "{when}更新",
+    "link": "链接"
   }
 }

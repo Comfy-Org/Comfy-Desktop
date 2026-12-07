@@ -1668,3 +1668,229 @@ describe('AppSidebar', () => {
     })
   })
 })
+
+describe('AppSidebar Cloud deployments', () => {
+  function deployment(index: number, status = 'running') {
+    return {
+      deploymentId: `d${index}`,
+      buildId: `b${index}`,
+      name: `Deployment ${index}`,
+      status,
+      updatedAt: `2026-12-0${index}T00:00:00Z`
+    }
+  }
+
+  function signInWithDeployments(deployments: unknown[]) {
+    const api = (window as unknown as { api: Record<string, unknown> }).api
+    const comfybuilder = api.comfybuilder as Record<string, unknown>
+    comfybuilder.getAuthStatus = vi.fn().mockResolvedValue({
+      signedIn: true,
+      workspaceId: 'ws-me',
+      workspaceType: 'personal',
+      role: 'owner'
+    })
+    comfybuilder.listCloudBuilds = vi.fn().mockResolvedValue(deployments)
+    comfybuilder.hasWorkspaceBuilds = vi.fn().mockResolvedValue(true)
+    comfybuilder.openCloudBuild = vi.fn().mockResolvedValue(undefined)
+    comfybuilder.listWorkspaces = vi.fn().mockResolvedValue([])
+    api.getManagedBuildsEnabled = vi.fn().mockResolvedValue(true)
+    return comfybuilder
+  }
+
+  const rows = (wrapper: Awaited<ReturnType<typeof mountSidebar>>) =>
+    wrapper.findAll('[data-testid^="app-sidebar-deployment-"]').map((row) => row.text())
+
+  it('lists the three most recent running deployments under Cloud, then Show all', async () => {
+    signInWithDeployments([
+      deployment(1),
+      deployment(2),
+      deployment(3, 'stopped'),
+      deployment(4),
+      deployment(5),
+      deployment(6, 'starting')
+    ])
+    const wrapper = await mountSidebar('home', [CLOUD])
+    await flushPromises()
+
+    expect(rows(wrapper)).toEqual(['Deployment 5', 'Deployment 4', 'Deployment 2'])
+    const toggle = wrapper.get('[data-testid="app-sidebar-deployments-toggle"]')
+    expect(toggle.text()).toBe('Show all 5')
+
+    await toggle.trigger('click')
+    expect(rows(wrapper)).toEqual(['Deployment 5', 'Deployment 4', 'Deployment 2', 'Deployment 1'])
+    expect(wrapper.get('[data-testid="app-sidebar-deployments-toggle"]').text()).toBe('Show less')
+  })
+
+  it('opens a deployment page from its row without opening Cloud', async () => {
+    const comfybuilder = signInWithDeployments([deployment(1), deployment(2)])
+    const wrapper = await mountSidebar('home', [CLOUD])
+    await flushPromises()
+
+    await wrapper.get('[data-testid="app-sidebar-deployment-d1"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.emitted('open-deployment')).toEqual([['d1']])
+    expect(comfybuilder.openCloudBuild).not.toHaveBeenCalled()
+  })
+
+  it('nests Comfy Cloud and each deployment under Cloud, a deployment ending in a live dot', async () => {
+    signInWithDeployments([deployment(1)])
+    const wrapper = await mountSidebar('home', [CLOUD])
+    await flushPromises()
+
+    const group = wrapper.get('[data-testid="app-sidebar-builds-group-cloud"]')
+    const row = wrapper.get('[data-testid="app-sidebar-deployment-d1"]')
+    const build = wrapper.get('[data-testid="app-sidebar-build-cloud"]')
+    expect(group.text()).toBe('Cloud')
+    expect(row.find('svg').exists()).toBe(false)
+    expect(build.find('svg').exists()).toBe(false)
+    expect(row.element.lastElementChild?.getAttribute('data-testid')).toBe('app-sidebar-live-dot')
+    expect(row.get('[data-testid="app-sidebar-live-dot"]').classes()).toContain('bg-success')
+    expect(row.element.getBoundingClientRect().left).toBe(
+      build.element.getBoundingClientRect().left
+    )
+  })
+
+  it('lines the group rows up with Builds and the rows under them with the group label', async () => {
+    signInWithDeployments([deployment(1)])
+    const wrapper = await mountSidebar('home', [NEW, CLOUD])
+    await flushPromises()
+
+    const builds = wrapper.get('[data-testid="app-sidebar-chooser"]').element
+    const group = wrapper.get('[data-testid="app-sidebar-builds-group-local"]').element
+    const groupLabel = group.querySelector('span')!
+    const child = wrapper.get(`[data-testid="app-sidebar-build-${NEW.id}"]`).element
+    const childLabel = child.querySelector('.truncate')!
+    expect(group.querySelector('svg')!.getBoundingClientRect().left).toBe(
+      builds.querySelector('svg')!.getBoundingClientRect().left
+    )
+    expect(childLabel.getBoundingClientRect().left).toBe(groupLabel.getBoundingClientRect().left)
+  })
+
+  it('lists three local builds under This computer, then Show all', async () => {
+    signInWithDeployments([])
+    const locals = [1, 2, 3, 4, 5].map((index) =>
+      build({ id: `local-${index}`, name: `Local ${index}`, lastLaunchedAt: 1000 - index })
+    )
+    const wrapper = await mountSidebar('home', locals)
+    await flushPromises()
+
+    const names = () =>
+      wrapper.findAll('[data-testid^="app-sidebar-build-local-"]').map((row) => row.text())
+    expect(wrapper.get('[data-testid="app-sidebar-builds-group-local"]').text()).toBe(
+      'This computer'
+    )
+    expect(names()).toEqual(['Local 1', 'Local 2', 'Local 3'])
+    const toggle = wrapper.get('[data-testid="app-sidebar-local-toggle"]')
+    expect(toggle.text()).toBe('Show all 5')
+
+    await toggle.trigger('click')
+    expect(names()).toEqual(['Local 1', 'Local 2', 'Local 3', 'Local 4', 'Local 5'])
+    expect(wrapper.get('[data-testid="app-sidebar-local-toggle"]').text()).toBe('Show less')
+  })
+
+  it('keeps the open build and the open deployment in view past the first three', async () => {
+    signInWithDeployments([1, 2, 3, 4, 5].map((index) => deployment(index)))
+    const locals = [1, 2, 3, 4, 5].map((index) =>
+      build({ id: `local-${index}`, name: `Local ${index}`, lastLaunchedAt: 1000 - index })
+    )
+    const wrapper = await mountSidebar('home', [...locals, CLOUD], 'local-5')
+    await wrapper.setProps({ activeDeploymentId: 'd1' })
+    await flushPromises()
+
+    expect(
+      wrapper.get('[data-testid="app-sidebar-build-local-5"]').attributes('aria-current')
+    ).toBe('page')
+    expect(rows(wrapper)).toEqual(['Deployment 5', 'Deployment 4', 'Deployment 3', 'Deployment 1'])
+  })
+
+  it('folds and unfolds a group from its row', async () => {
+    signInWithDeployments([deployment(1)])
+    const wrapper = await mountSidebar('home', [NEW, CLOUD])
+    await flushPromises()
+
+    const cloudGroup = wrapper.get('[data-testid="app-sidebar-builds-group-cloud"]')
+    expect(cloudGroup.attributes('aria-expanded')).toBe('true')
+
+    await cloudGroup.trigger('click')
+    expect(cloudGroup.attributes('aria-expanded')).toBe('false')
+    expect(rows(wrapper)).toEqual([])
+    expect(wrapper.find('[data-testid="app-sidebar-build-cloud"]').exists()).toBe(false)
+    expect(wrapper.find(`[data-testid="app-sidebar-build-${NEW.id}"]`).exists()).toBe(true)
+
+    await cloudGroup.trigger('click')
+    expect(rows(wrapper)).toEqual(['Deployment 1'])
+  })
+
+  it("puts a running local build's live dot at the end of its row", async () => {
+    signInWithDeployments([])
+    useSessionStore().runningInstances.set(NEW.id, {
+      installationId: NEW.id,
+      installationName: NEW.name,
+      mode: 'window'
+    })
+    const wrapper = await mountSidebar('home', [NEW])
+    await flushPromises()
+
+    const row = wrapper.get(`[data-testid="app-sidebar-build-${NEW.id}"]`)
+    expect(row.element.lastElementChild?.getAttribute('data-testid')).toBe('app-sidebar-dot-live')
+  })
+
+  it('marks the deployment whose page is open', async () => {
+    signInWithDeployments([deployment(1), deployment(2)])
+    const wrapper = await mountSidebar('home', [CLOUD])
+    await wrapper.setProps({ activeDeploymentId: 'd1' })
+    await flushPromises()
+
+    expect(
+      wrapper.get('[data-testid="app-sidebar-deployment-d1"]').attributes('aria-current')
+    ).toBe('page')
+    expect(
+      wrapper.get('[data-testid="app-sidebar-deployment-d2"]').attributes('aria-current')
+    ).toBeUndefined()
+  })
+
+  it('lists no deployments while managed builds are off', async () => {
+    signInWithDeployments([deployment(1)])
+    const api = (window as unknown as { api: Record<string, unknown> }).api
+    api.getManagedBuildsEnabled = vi.fn().mockResolvedValue(false)
+    const wrapper = await mountSidebar('home', [CLOUD])
+    await flushPromises()
+
+    expect(rows(wrapper)).toEqual([])
+    expect(wrapper.find('[data-testid="app-sidebar-builds-loading"]').exists()).toBe(false)
+  })
+
+  it('lists Comfy Cloud and its deployments after the local builds', async () => {
+    signInWithDeployments([deployment(1)])
+    const wrapper = await mountSidebar('home', [{ ...CLOUD, lastLaunchedAt: 900 }, NEW, OLD])
+    await flushPromises()
+
+    const order = wrapper
+      .findAll('[data-testid^="app-sidebar-build-"], [data-testid^="app-sidebar-deployment-"]')
+      .map((row) => row.attributes('data-testid'))
+    expect(order).toEqual([
+      'app-sidebar-build-new',
+      'app-sidebar-build-old',
+      `app-sidebar-build-${CLOUD.id}`,
+      'app-sidebar-deployment-d1'
+    ])
+  })
+
+  it('spins next to Builds until the workspace deployments arrive', async () => {
+    const comfybuilder = signInWithDeployments([])
+    let deliver: (deployments: unknown[]) => void = () => {}
+    comfybuilder.listCloudBuilds = vi.fn(() => new Promise((resolve) => (deliver = resolve)))
+    const wrapper = await mountSidebar('home', [CLOUD])
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="app-sidebar-builds-loading"]').exists()).toBe(true)
+    expect(rows(wrapper)).toEqual([])
+
+    deliver([deployment(1)])
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="app-sidebar-builds-loading"]').exists()).toBe(false)
+    expect(rows(wrapper)).toEqual(['Deployment 1'])
+  })
+})

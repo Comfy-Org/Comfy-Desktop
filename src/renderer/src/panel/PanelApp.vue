@@ -10,6 +10,7 @@ import FeedbackModal from '../components/FeedbackModal.vue'
 import AppSidebar from './AppSidebar.vue'
 import BuildProgressDialog from './BuildProgressDialog.vue'
 import BuildDetailsView from './BuildDetailsView.vue'
+import CloudDeploymentDetailsView from './CloudDeploymentDetailsView.vue'
 import HomeView from './HomeView.vue'
 import ComfyLifecycleView from './ComfyLifecycleView.vue'
 import AssetsView from './AssetsView.vue'
@@ -233,6 +234,7 @@ const sidebarPage = computed<DashboardPage | null>(() => {
 })
 
 const buildDetailsId = ref<string | null>(null)
+const deploymentDetailsId = ref<string | null>(null)
 const dashboardScope = useDashboardScopeStore()
 const workspaceInstallations = computed(() =>
   installationStore.installations.filter((inst) =>
@@ -248,17 +250,19 @@ const buildDetailsRequest = ref<BuildPageRequest>(NO_BUILD_PAGE_REQUEST)
 
 function openBuildDetails(inst: Installation, opts: ManageOpenOptions = {}): void {
   const samePage = buildDetailsInstall.value?.id === inst.id
+  deploymentDetailsId.value = null
   buildDetailsId.value = inst.id
   buildDetailsRequest.value = nextBuildPageRequest(buildDetailsRequest.value, { ...opts, samePage })
 }
 
 function closeBuildDetails(): void {
   buildDetailsId.value = null
+  deploymentDetailsId.value = null
 }
 
 watch(activePanel, closeBuildDetails)
 watch(buildDetailsInstall, (inst) => {
-  if (!inst) closeBuildDetails()
+  if (!inst) buildDetailsId.value = null
 })
 
 const sidebarBuildId = computed(() =>
@@ -267,17 +271,33 @@ const sidebarBuildId = computed(() =>
     : null
 )
 
-async function openBuildFromSidebar(
-  inst: Installation,
-  opts: ManageOpenOptions = {}
-): Promise<void> {
+const sidebarDeploymentId = computed(() =>
+  activePanel.value === 'chooser' && dashboardHomePage.value === 'chooser'
+    ? deploymentDetailsId.value
+    : null
+)
+
+async function showBuildsPanel(): Promise<void> {
   dashboardHomePage.value = 'chooser'
   if (activePanel.value !== 'chooser') {
     window.api.navigatePanel('chooser')
     await switchPanel('chooser', 'sidebar')
     await nextTick()
   }
+}
+
+async function openBuildFromSidebar(
+  inst: Installation,
+  opts: ManageOpenOptions = {}
+): Promise<void> {
+  await showBuildsPanel()
   openBuildDetails(inst, opts)
+}
+
+async function openDeploymentFromSidebar(deploymentId: string): Promise<void> {
+  await showBuildsPanel()
+  buildDetailsId.value = null
+  deploymentDetailsId.value = deploymentId
 }
 
 const NEW_BUILD_REFRESH_DELAYS_MS = [0, 1000, 3000]
@@ -841,10 +861,12 @@ onUnmounted(() => {
         v-if="showSidebar && sidebarPage"
         :active-page="sidebarPage"
         :active-build-id="sidebarBuildId"
+        :active-deployment-id="sidebarDeploymentId"
         :make-room="appIsOpen"
         :show-staff-apps="staffApps.shown.value"
         @navigate="handleSidebarClick"
         @open-build="openBuildFromSidebar"
+        @open-deployment="openDeploymentFromSidebar"
         @create="handleChooserPick"
         @new-build="handleChooserShowNewInstall"
       />
@@ -912,8 +934,16 @@ onUnmounted(() => {
               @show-progress="handleShowProgress"
               @view-error="viewBuildError"
             />
+            <CloudDeploymentDetailsView
+              v-else-if="deploymentDetailsId"
+              :key="deploymentDetailsId"
+              :deployment-id="deploymentDetailsId"
+              @back="closeBuildDetails"
+            />
             <ChooserView
-              :visible="dashboardHomePage === 'chooser' && !buildDetailsInstall"
+              :visible="
+                dashboardHomePage === 'chooser' && !buildDetailsInstall && !deploymentDetailsId
+              "
               @pick="handleChooserPick"
               @open-details="openBuildDetails"
               @show-new-install="handleChooserShowNewInstall"

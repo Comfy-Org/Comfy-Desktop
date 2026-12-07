@@ -31,6 +31,9 @@
     "signInTitle": "Log in to Comfy",
     "signInBody": "Start on Comfy Cloud for free",
     "newBuild": "New build",
+    "loadingBuilds": "Loading builds",
+    "thisComputer": "This computer",
+    "cloud": "Cloud",
     "crashed": "Crashed",
     "crashedWithCode": "Crashed (exit code {code})",
     "crashedWithSignal": "Crashed ({signal})",
@@ -2766,5 +2769,11 @@
       "hubOnly": "Not listed for Desktop",
       "unpublished": "Has saved edits that are not published"
     }
+  },
+  "cloudDeploymentDetails": {
+    "build": "Build",
+    "status": "Status",
+    "changed": "Changed {when}",
+    "link": "Link"
   }
 }
