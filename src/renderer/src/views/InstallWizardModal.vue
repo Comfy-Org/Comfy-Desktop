@@ -592,7 +592,7 @@ async function open(opts: OpenOpts = {}): Promise<void> {
   selectedBuildId.value = ''
   selectedBuildTargetId.value = ''
   requestedBuildId = managedBuildsStore.takePendingInstall()
-  installsRequestedBuild.value = requestedBuildId !== null
+  installsRequestedBuild.value = Boolean(requestedBuildId)
   cameFromSetup.value = opts.cameFromSetup === true
   needsConsent.value = cameFromSetup.value && opts.needsConsent === true
   consentAccepted.value = false
@@ -633,7 +633,7 @@ async function open(opts: OpenOpts = {}): Promise<void> {
     await authStore.fetchStatus().catch(() => authStore.status)
     if (!authStore.isSignedIn) {
       workspaceId.value = PERSONAL_WORKSPACE_ID
-    } else if (!managedBuildsStore.enabled || requestedBuildId) {
+    } else if (!(await managedBuildsStore.resolveEnabled()) || requestedBuildId) {
       workspaceInstallMode.value = 'managed'
     }
     if (
@@ -716,12 +716,12 @@ async function initializeManagedBuilds(gen: number, refreshBuilds: boolean): Pro
     }
     if (refreshBuilds || !authStore.buildsLoaded) await authStore.fetchBuilds()
     if (gen !== modeGeneration || !managedBuildMode.value) return
-    const stillListed = workspaceBuilds.value.some((build) => build.id === selectedBuildId.value)
-    if (knownRequestedBuild && stillListed) return
-    selectedBuildId.value =
-      workspaceBuilds.value.find((build) => build.id === requestedBuildId)?.id ??
-      workspaceBuilds.value[0]?.id ??
-      ''
+    const requestedBuild = workspaceBuilds.value.find((build) => build.id === requestedBuildId)
+    if (requestedBuildId && !requestedBuild) {
+      requestedBuildId = null
+      installsRequestedBuild.value = false
+    }
+    selectedBuildId.value = requestedBuild?.id ?? workspaceBuilds.value[0]?.id ?? ''
     suggestManagedBuildName(selectedBuild.value)
   } catch {
     if (gen === modeGeneration && managedBuildMode.value) emit('close')
@@ -1374,7 +1374,7 @@ function captureNewInstallSetup(): NewInstallSetup {
 const closable = computed(() => view.value === 'summary' && !props.hideBackToDashboard)
 
 function dismiss(): void {
-  if (view.value === 'change') void discardChangeSetup()
+  if (view.value === 'change') discardChanges()
   else if (closable.value) emit('close')
 }
 
@@ -1895,7 +1895,10 @@ async function useExistingComfy(): Promise<void> {
 }
 
 const changesRequestedBuildOnly = computed(
-  () => installsRequestedBuild.value && managedBuildMode.value
+  () =>
+    installsRequestedBuild.value &&
+    managedBuildMode.value &&
+    selectedBuildId.value === requestedBuildId
 )
 const useTakeoverHost = computed(() => props.hideBackToDashboard)
 const requestedBuildTitle = computed(() =>
@@ -1954,7 +1957,7 @@ defineExpose({ open })
     :locked-height="view === 'customNodes' ? customNodesHeight : undefined"
     :brand-backdrop="useTakeoverHost"
     :closable="closable"
-    dismiss-on-escape
+    :dismiss-on-escape="!hideBackToDashboard || view === 'change'"
     data-testid="new-build-modal"
     @close="dismiss"
   >
