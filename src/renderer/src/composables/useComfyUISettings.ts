@@ -54,9 +54,45 @@ function endFieldSave(saveKey: string, saves: FieldSaves): void {
   if (saves.inFlight === 0 && fieldSaves.get(saveKey) === saves) fieldSaves.delete(saveKey)
 }
 
+interface TimedOutSave {
+  page: symbol
+  installId: string
+  saveKey: string
+  saves: FieldSaves
+  settled: boolean
+}
+
+const timedOutSaves = new Set<TimedOutSave>()
+
+function takeTimedOutSave(save: TimedOutSave): boolean {
+  if (save.settled) return false
+  save.settled = true
+  timedOutSaves.delete(save)
+  return true
+}
+
+function abandonTimedOutSave(save: TimedOutSave): void {
+  if (takeTimedOutSave(save)) endFieldSave(save.saveKey, save.saves)
+}
+
+function abandonTimedOutSavesOf(installId: string): void {
+  for (const save of [...timedOutSaves]) {
+    if (save.installId === installId) abandonTimedOutSave(save)
+  }
+}
+
+export function __trackedFieldSavesForTest(): number {
+  return fieldSaves.size
+}
+
+export function __timedOutSavesForTest(): number {
+  return timedOutSaves.size
+}
+
 export function __resetPendingRestartsForTest(): void {
   pendingRestarts.value = new Map()
   fieldSaves.clear()
+  timedOutSaves.clear()
 }
 
 export interface UseComfyUISettingsOpts {
@@ -144,6 +180,8 @@ export function useComfyUISettings(opts: UseComfyUISettingsOpts): UseComfyUISett
     }, NOTICE_TTL_MS)
   }
   const runningActionIds = ref<Set<string>>(new Set())
+  const page = Symbol('settings page')
+  let pageClosed = false
   function sessionOf(installId: string): string {
     return String(sessionStore.sessionEpoch(installId))
   }
@@ -344,6 +382,96 @@ export function useComfyUISettings(opts: UseComfyUISettingsOpts): UseComfyUISett
       clearRestartDirty(installId, fieldId)
   }
 
+  function isTimeoutError(error: unknown): boolean {
+    return (error as { isTimeout?: boolean })?.isTimeout === true
+  }
+
+  function fieldUpdateErrorMessage(error: unknown): string {
+    if (isTimeoutError(error)) return t('comfyUISettings.updateFieldTimeout')
+    return error instanceof Error ? error.message : String(error)
+  }
+
+  function rememberRestartChange(
+    installId: string,
+    field: DetailField,
+    value: unknown,
+    priorValue: unknown
+  ): void {
+    if (!field.requiresRestart) return
+    if (!sessionStore.isRunning(installId) && !sessionStore.isLaunching(installId)) return
+    const baselines = restartBaselinesOf(installId)
+    const baseline = baselines?.has(field.id) ? baselines.get(field.id) : priorValue
+    if (restartFieldsEqual(value, baseline)) clearRestartDirty(installId, field.id)
+    else setRestartDirty(installId, field.id, baseline)
+  }
+
+  function recordCommittedSave(
+    installId: string,
+    field: DetailField,
+    value: unknown,
+    saves: FieldSaves
+  ): void {
+    const savedBefore = saves.savedValue
+    saves.savedValue = value
+    endFieldSave(`${installId}:${field.id}`, saves)
+    rememberRestartChange(installId, field, value, savedBefore)
+  }
+
+  function trackTimedOutSave(
+    request: Promise<unknown>,
+    installId: string,
+    field: DetailField,
+    value: unknown,
+    saves: FieldSaves
+  ): void {
+    const save: TimedOutSave = {
+      page,
+      installId,
+      saveKey: `${installId}:${field.id}`,
+      saves,
+      settled: false
+    }
+    const buildIsUp = sessionStore.isRunning(installId) || sessionStore.isLaunching(installId)
+    if (pageClosed || !buildIsUp) {
+      abandonTimedOutSave(save)
+      return
+    }
+    timedOutSaves.add(save)
+    void settleTimedOutSave(request, save, field, value)
+  }
+
+  async function settleTimedOutSave(
+    request: Promise<unknown>,
+    save: TimedOutSave,
+    field: DetailField,
+    value: unknown
+  ): Promise<void> {
+    const committed = await request.then(
+      () => true,
+      () => false
+    )
+    if (!takeTimedOutSave(save)) return
+    if (!committed) {
+      endFieldSave(save.saveKey, save.saves)
+      settleRestartAfterFailedSave(save.installId, field.id, save.saves.savedValue)
+      return
+    }
+    recordCommittedSave(save.installId, field, value, save.saves)
+    if (toValue(opts.installation)?.id === save.installId) await reload()
+  }
+
+  async function releaseRemovedInstallations(): Promise<void> {
+    if (timedOutSaves.size === 0) return
+    const present = await window.api.getInstallations().then(
+      (installations) => new Set(installations.map((inst) => inst.id)),
+      () => null
+    )
+    if (!present) return
+    for (const save of [...timedOutSaves]) {
+      if (!present.has(save.installId)) clearRestartAndErrors(save.installId)
+    }
+  }
+
   async function updateField(field: DetailField, value: unknown): Promise<void> {
     const inst = toValue(opts.installation)
     if (!inst) return
@@ -357,39 +485,21 @@ export function useComfyUISettings(opts: UseComfyUISettingsOpts): UseComfyUISett
     const saveKey = `${installId}:${field.id}`
     const saves = beginFieldSave(saveKey, priorValue)
 
+    const request = new Promise<unknown>((resolve) =>
+      resolve(window.api.updateInstallation(installId, { [field.id]: value }))
+    )
     try {
-      await withTimeout(
-        window.api.updateInstallation(installId, { [field.id]: value }),
-        UPDATE_TIMEOUT_MS
-      )
+      await withTimeout(request, UPDATE_TIMEOUT_MS)
     } catch (err: unknown) {
       const live = findFieldInSections(field.id)
       if (live) live.value = priorValue as DetailField['value']
-      endFieldSave(saveKey, saves)
+      if (isTimeoutError(err)) trackTimedOutSave(request, installId, field, value, saves)
+      else endFieldSave(saveKey, saves)
       settleRestartAfterFailedSave(installId, field.id, saves.savedValue)
-      const isTimeout = (err as { isTimeout?: boolean })?.isTimeout === true
-      const message = isTimeout
-        ? t('comfyUISettings.updateFieldTimeout')
-        : err instanceof Error
-          ? err.message
-          : String(err)
-      setFieldError(installId, field.id, message)
+      setFieldError(installId, field.id, fieldUpdateErrorMessage(err))
       return
     }
-    const savedBefore = saves.savedValue
-    saves.savedValue = value
-    endFieldSave(saveKey, saves)
-    if (
-      field.requiresRestart &&
-      (sessionStore.isRunning(installId) || sessionStore.isLaunching(installId))
-    ) {
-      const baseline = restartBaselinesOf(installId)?.get(field.id) ?? savedBefore
-      if (restartFieldsEqual(value, baseline)) {
-        clearRestartDirty(installId, field.id)
-      } else {
-        setRestartDirty(installId, field.id, baseline)
-      }
-    }
+    recordCommittedSave(installId, field, value, saves)
     emitTelemetryAction('comfy.desktop.settings.changed', {
       setting_key: field.id,
       value_kind: field.editType || 'text',
@@ -574,9 +684,17 @@ export function useComfyUISettings(opts: UseComfyUISettingsOpts): UseComfyUISett
   const offLocaleChanged = window.api.onLocaleChanged?.(() => {
     if (toValue(opts.installation)) void reload()
   })
+  const offInstallationsChanged = window.api.onInstallationsChanged?.(() => {
+    void releaseRemovedInstallations()
+  })
   onScopeDispose(() => {
+    pageClosed = true
+    for (const save of [...timedOutSaves]) {
+      if (save.page === page) abandonTimedOutSave(save)
+    }
     offReleaseEnriched?.()
     offLocaleChanged?.()
+    offInstallationsChanged?.()
     if (noticeTimer) clearTimeout(noticeTimer)
   })
 
@@ -591,6 +709,7 @@ export function useComfyUISettings(opts: UseComfyUISettingsOpts): UseComfyUISett
   )
 
   function clearRestartAndErrors(installId: string): void {
+    abandonTimedOutSavesOf(installId)
     if (pendingRestarts.value.has(installId)) {
       const next = new Map(pendingRestarts.value)
       next.delete(installId)

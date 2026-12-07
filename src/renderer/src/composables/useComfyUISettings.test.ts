@@ -47,7 +47,12 @@ vi.mock('../lib/telemetry', () => ({
   toErrorBucket: () => 'other'
 }))
 
-import { __resetPendingRestartsForTest, useComfyUISettings } from './useComfyUISettings'
+import {
+  __resetPendingRestartsForTest,
+  __timedOutSavesForTest,
+  __trackedFieldSavesForTest,
+  useComfyUISettings
+} from './useComfyUISettings'
 import { useSessionStore } from '../stores/sessionStore'
 import type {
   ActionDef,
@@ -85,6 +90,8 @@ interface MockApi {
   closeComfyWindow: ReturnType<typeof vi.fn>
   runAction: ReturnType<typeof vi.fn>
   updateInstallation: ReturnType<typeof vi.fn>
+  getInstallations?: ReturnType<typeof vi.fn>
+  onInstallationsChanged?: ReturnType<typeof vi.fn>
 }
 
 function installMockApi(overrides: Partial<MockApi> = {}): MockApi {
@@ -1339,6 +1346,221 @@ describe('useComfyUISettings.updateField — optimistic write + restart-required
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('shows Restart to apply when a reverted change whose save timed out is committed late', async () => {
+    vi.useFakeTimers()
+    try {
+      let commitStalled!: () => void
+      const updateInstallation = vi
+        .fn()
+        .mockReturnValueOnce(
+          new Promise<void>((resolve) => {
+            commitStalled = resolve
+          })
+        )
+        .mockResolvedValue(undefined)
+      const { composable, scope } = await mountWithField('a', 'window', {
+        updateInstallation
+      })
+      useSessionStore().beginSession('a')
+      markRunning('a')
+
+      const stalled = composable.updateField(makeRestartField('launchMode', 'window'), 'console')
+      await composable.updateField(makeRestartField('launchMode', 'console'), 'window')
+      await vi.advanceTimersByTimeAsync(5_001)
+      await stalled
+      expect(composable.pendingRestartFieldIds.value.has('launchMode')).toBe(false)
+
+      commitStalled()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(composable.pendingRestartFieldIds.value.has('launchMode')).toBe(true)
+      scope.stop()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('shows no Restart to apply when a reverted change whose save timed out fails late without committing', async () => {
+    vi.useFakeTimers()
+    try {
+      let failStalled!: (error: Error) => void
+      const updateInstallation = vi
+        .fn()
+        .mockReturnValueOnce(
+          new Promise<void>((_, reject) => {
+            failStalled = reject
+          })
+        )
+        .mockResolvedValue(undefined)
+      const { composable, scope } = await mountWithField('a', 'window', {
+        updateInstallation
+      })
+      useSessionStore().beginSession('a')
+      markRunning('a')
+
+      const stalled = composable.updateField(makeRestartField('launchMode', 'window'), 'console')
+      await composable.updateField(makeRestartField('launchMode', 'console'), 'window')
+      await vi.advanceTimersByTimeAsync(5_001)
+      await stalled
+
+      failStalled(new Error('boom'))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(composable.pendingRestartFieldIds.value.has('launchMode')).toBe(false)
+      scope.stop()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('forgets a save that never answered once the build stops, so the next run compares against its own value', async () => {
+    vi.useFakeTimers()
+    try {
+      const updateInstallation = vi
+        .fn()
+        .mockReturnValueOnce(new Promise<void>(() => {}))
+        .mockResolvedValue(undefined)
+      const { composable, api, scope } = await mountWithField('a', 'window', {
+        updateInstallation
+      })
+      const store = useSessionStore()
+      store.beginSession('a')
+      markRunning('a')
+
+      const stalled = composable.updateField(makeRestartField('launchMode', 'window'), 'console')
+      await vi.advanceTimersByTimeAsync(5_001)
+      await stalled
+
+      store.runningInstances.delete('a')
+      await nextTick()
+      api.getDetailSections.mockResolvedValue([
+        makeSectionWithField(makeRestartField('launchMode', 'console'))
+      ])
+      store.beginSession('a')
+      markRunning('a')
+      await vi.advanceTimersByTimeAsync(0)
+
+      await composable.updateField(makeRestartField('launchMode', 'console'), 'window')
+      expect(composable.pendingRestartFieldIds.value.has('launchMode')).toBe(true)
+      scope.stop()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps no record of unanswered saves from stopped builds while settings stays open', async () => {
+    vi.useFakeTimers()
+    try {
+      const updateInstallation = vi.fn().mockReturnValue(new Promise<void>(() => {}))
+      const { composable, scope } = await mountWithField('a', 'window', { updateInstallation })
+      const store = useSessionStore()
+
+      for (const value of ['console', 'window', 'console']) {
+        store.beginSession('a')
+        markRunning('a')
+        const stalled = composable.updateField(makeRestartField('launchMode', 'window'), value)
+        await vi.advanceTimersByTimeAsync(5_001)
+        await stalled
+        expect(__timedOutSavesForTest()).toBe(1)
+
+        store.runningInstances.delete('a')
+        await nextTick()
+        expect(__timedOutSavesForTest()).toBe(0)
+        expect(__trackedFieldSavesForTest()).toBe(0)
+      }
+      scope.stop()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('releases a save that never answered when its settings page closes', async () => {
+    vi.useFakeTimers()
+    try {
+      const updateInstallation = vi.fn().mockReturnValue(new Promise<void>(() => {}))
+      const { composable, scope } = await mountWithField('a', 'window', { updateInstallation })
+      useSessionStore().beginSession('a')
+      markRunning('a')
+
+      const stalled = composable.updateField(makeRestartField('launchMode', 'window'), 'console')
+      await vi.advanceTimersByTimeAsync(5_001)
+      await stalled
+      expect(__trackedFieldSavesForTest()).toBe(1)
+      expect(__timedOutSavesForTest()).toBe(1)
+
+      scope.stop()
+      expect(__trackedFieldSavesForTest()).toBe(0)
+      expect(__timedOutSavesForTest()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('releases a save that never answered and drops Restart to apply when its installation is removed', async () => {
+    vi.useFakeTimers()
+    try {
+      let installationsChanged!: () => void
+      const updateInstallation = vi
+        .fn()
+        .mockResolvedValueOnce(undefined)
+        .mockReturnValue(new Promise<void>(() => {}))
+      const { composable, scope } = await mountWithField('a', 'window', {
+        updateInstallation,
+        getInstallations: vi.fn().mockResolvedValue([makeInstall('b', 'B')]),
+        onInstallationsChanged: vi.fn((callback: () => void) => {
+          installationsChanged = callback
+          return () => {}
+        })
+      })
+      useSessionStore().beginSession('a')
+      markRunning('a')
+
+      await composable.updateField(makeRestartField('launchMode', 'window'), 'console')
+      const stalled = composable.updateField(makeRestartField('launchMode', 'console'), 'window')
+      await vi.advanceTimersByTimeAsync(5_001)
+      await stalled
+      expect(composable.pendingRestartFieldIds.value.has('launchMode')).toBe(true)
+      expect(__trackedFieldSavesForTest()).toBe(1)
+
+      installationsChanged()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(__trackedFieldSavesForTest()).toBe(0)
+      expect(__timedOutSavesForTest()).toBe(0)
+      expect(composable.pendingRestartFieldIds.value.size).toBe(0)
+      scope.stop()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps Restart to apply when a setting that was empty at launch goes back to its saved value while another save is pending', async () => {
+    let failSecond!: (error: Error) => void
+    const updateInstallation = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockReturnValueOnce(
+        new Promise<void>((_, reject) => {
+          failSecond = reject
+        })
+      )
+      .mockResolvedValue(undefined)
+    const { composable, scope } = await mountWithField('a', 'window', {
+      updateInstallation
+    })
+    useSessionStore().beginSession('a')
+    markRunning('a')
+
+    await composable.updateField(makeRestartField('modelDirsPrimary', null), '/first')
+    expect(composable.pendingRestartFieldIds.value.has('modelDirsPrimary')).toBe(true)
+
+    const second = composable.updateField(makeRestartField('modelDirsPrimary', '/first'), '/second')
+    await composable.updateField(makeRestartField('modelDirsPrimary', '/second'), '/first')
+    expect(composable.pendingRestartFieldIds.value.has('modelDirsPrimary')).toBe(true)
+
+    failSecond(new Error('boom'))
+    await second
+    expect(composable.pendingRestartFieldIds.value.has('modelDirsPrimary')).toBe(true)
+    scope.stop()
   })
 
   it('clears the per-install dirty + error entries when the install transitions to not-running', async () => {
