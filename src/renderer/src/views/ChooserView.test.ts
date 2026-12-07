@@ -2066,6 +2066,66 @@ describe('ChooserView managed builds', () => {
     }
   })
 
+  it('opens nothing after the page closes while a started Cloud build is still starting', async () => {
+    vi.useFakeTimers()
+    try {
+      const api = installManagedApi(true, [{ ...hunyuanOnCloud, status: 'stopped' }])
+      const wrapper = mountChooser()
+      await flushPromises()
+
+      api.comfybuilder.listCloudBuilds.mockResolvedValue([
+        { ...hunyuanOnCloud, status: 'starting' }
+      ])
+      await wrapper
+        .get('[data-testid="managed-build-cloud-d1"] [data-testid="managed-build-cloud-open"]')
+        .trigger('click')
+      await flushPromises()
+      wrapper.unmount()
+      api.comfybuilder.listCloudBuilds.mockClear()
+      api.comfybuilder.listCloudBuilds.mockResolvedValue([hunyuanOnCloud])
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000)
+      await flushPromises()
+
+      expect(api.comfybuilder.openCloudBuild).not.toHaveBeenCalled()
+      expect(mockModal.alert).not.toHaveBeenCalled()
+      expect(api.comfybuilder.listCloudBuilds).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('shows the real status again when a start is refused', async () => {
+    const api = installManagedApi(true, [{ ...hunyuanOnCloud, status: 'stopped' }])
+    api.comfybuilder.runCloudBuildAction.mockResolvedValue({ ok: false, message: 'No credits' })
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    await wrapper
+      .get('[data-testid="managed-build-cloud-d1"] [data-testid="managed-build-cloud-open"]')
+      .trigger('click')
+    await flushPromises()
+
+    expect(api.comfybuilder.openCloudBuild).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="managed-build-cloud-d1"]').text()).not.toContain('Starting')
+  })
+
+  it('opens a deployment that needs attention on Platform, not in Cloud', async () => {
+    const api = installManagedApi(true, [{ ...hunyuanOnCloud, status: 'failed' }])
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    await wrapper
+      .get('[data-testid="managed-build-cloud-d1"] [data-testid="managed-build-cloud-open"]')
+      .trigger('click')
+    await flushPromises()
+
+    expect(api.comfybuilder.openCloudBuild).not.toHaveBeenCalled()
+    expect(api.comfybuilder.openOnPlatform).toHaveBeenCalledWith({
+      kind: 'deployment',
+      deploymentId: 'd1'
+    })
+  })
+
   it('hides Start and Run on Cloud for a workspace member, and keeps Install', async () => {
     installManagedApi(true, [{ ...hunyuanOnCloud, status: 'stopped' }], 'member')
     const wrapper = mountChooser()
