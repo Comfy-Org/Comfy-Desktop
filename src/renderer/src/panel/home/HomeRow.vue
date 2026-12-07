@@ -192,11 +192,9 @@ function lastStartUpTo(el: HTMLElement, position: number): number {
 }
 
 function scrollRowTo(el: HTMLElement, left: number): void {
-  if (Math.abs(left - el.scrollLeft) <= EDGE_TOLERANCE_PIXELS) {
-    scrollGoal = null
-    return
-  }
-  scrollGoal = left
+  const alreadyThere = Math.abs(left - el.scrollLeft) <= EDGE_TOLERANCE_PIXELS
+  if (alreadyThere && scrollGoal === null) return
+  scrollGoal = alreadyThere ? null : left
   el.scrollTo({ left, behavior: scrollBehavior() })
 }
 
