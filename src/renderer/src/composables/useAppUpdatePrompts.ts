@@ -33,16 +33,24 @@ export function useAppUpdatePrompts(): {
     return activeIds.some(stopsWithDesktop)
   }
 
-  function installsWillStop(): boolean {
+  function installRunsInThisWindow(): boolean {
     for (const operation of progressStore.operations.values()) {
       if (!operation.finished && operation.opKind !== 'launch') return true
     }
     return false
   }
 
-  function readyMessage(): string {
+  async function installsWillStop(): Promise<boolean> {
+    if (installRunsInThisWindow()) return true
+    const operations = (await window.api.getActiveOperations?.()) ?? []
+    return operations.some(
+      (operation) => operation.actionId !== 'launch' && operation.actionId !== 'check-update'
+    )
+  }
+
+  async function readyMessage(): Promise<string> {
     const builds = buildsWillStop()
-    const installs = installsWillStop()
+    const installs = await installsWillStop()
     if (builds && installs) return t('appUpdate.readyMessageStopsBuildsAndInstalls')
     if (builds) return t('appUpdate.readyMessageStopsBuilds')
     if (installs) return t('appUpdate.readyMessageStopsInstalls')
@@ -54,7 +62,7 @@ export function useAppUpdatePrompts(): {
       title: version
         ? t('appUpdate.readyTitle', { version: versionLabel(version) })
         : t('appUpdate.readyTitleNoVersion'),
-      message: readyMessage(),
+      message: await readyMessage(),
       confirmLabel: t('appUpdate.restartNow'),
       confirmStyle: 'primary'
     })

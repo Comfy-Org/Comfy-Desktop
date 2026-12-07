@@ -1,4 +1,5 @@
 import * as i18n from './i18n'
+import { occupiesInstall } from './ipc/sessionActions/occupiesInstall'
 
 export interface WorkStoppedByUpdate {
   builds: boolean
@@ -35,14 +36,12 @@ export function localBuildsWillStop(
 }
 
 export function installsWillStop(
-  operationIds: Iterable<string>,
-  sessionIds: Iterable<string>,
+  activeOperations: Iterable<{ actionId: string }>,
   installRunning: boolean
 ): boolean {
   if (installRunning) return true
-  const sessions = new Set(sessionIds)
-  for (const id of operationIds) {
-    if (!sessions.has(id)) return true
+  for (const operation of activeOperations) {
+    if (operation.actionId !== 'launch' && occupiesInstall(operation.actionId)) return true
   }
   return false
 }

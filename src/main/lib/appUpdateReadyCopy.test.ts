@@ -59,24 +59,22 @@ describe('localBuildsWillStop', () => {
 
 describe('installsWillStop', () => {
   it('is true while an install runs', () => {
-    expect(installsWillStop([], [], true)).toBe(true)
+    expect(installsWillStop([], true)).toBe(true)
   })
 
-  it('is true for an operation that is not a session', () => {
-    expect(installsWillStop(['build-1'], ['build-2'], false)).toBe(true)
+  it('is true while a build updates', () => {
+    expect(installsWillStop([{ actionId: 'update-comfyui' }], false)).toBe(true)
   })
 
-  it('ignores operations that belong to a starting or running session', () => {
-    expect(
-      installsWillStop(
-        ['build-1', 'performance-test:build-2'],
-        ['build-1', 'performance-test:build-2'],
-        false
-      )
-    ).toBe(false)
+  it('ignores launches and remote connection attempts', () => {
+    expect(installsWillStop([{ actionId: 'launch' }], false)).toBe(false)
+  })
+
+  it('ignores update checks, which leave the build alone', () => {
+    expect(installsWillStop([{ actionId: 'check-update' }], false)).toBe(false)
   })
 
   it('is false when nothing is in progress', () => {
-    expect(installsWillStop([], [], false)).toBe(false)
+    expect(installsWillStop([], false)).toBe(false)
   })
 })

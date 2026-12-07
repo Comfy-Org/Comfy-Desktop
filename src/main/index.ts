@@ -197,7 +197,7 @@ import { navigatorFor } from './host/buildNavigator'
 import { resetCanvasRendered } from './lib/canvasEntry'
 import { IN_PLACE_RELAUNCH, REQUIRES_STOPPED } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type { CloseComfyWindowOptions } from '@comfyorg/desktop-host-contract/src/types/ipc'
-import { dispatchSessionAction, handleLaunch } from './lib/ipc/sessionActions'
+import { _getActiveOperations, dispatchSessionAction, handleLaunch } from './lib/ipc/sessionActions'
 import { applyAttachHostPreview, clearAttachHostPreview } from './host/attachHostPreview'
 import { takePriorSessionUnclean } from './lib/comfyProcessRecord'
 import {
@@ -714,13 +714,7 @@ async function openAppUpdateModal(
   const stopped = {
     builds:
       isReady && localBuildsWillStop(_runningSessions.values(), await launchingSourceCategories()),
-    installs:
-      isReady &&
-      installsWillStop(
-        _operationAborts.keys(),
-        [..._getLaunchingInstallationIds(), ..._runningSessions.keys()],
-        hasRunningInstall()
-      )
+    installs: isReady && installsWillStop(_getActiveOperations(), hasRunningInstall())
   }
   if (entry.window.isDestroyed()) return
   const title = isReady ? appUpdateReadyTitle(state.version) : i18n.t('appUpdate.availableTitle')
