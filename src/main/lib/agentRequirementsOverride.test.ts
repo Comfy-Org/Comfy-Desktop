@@ -263,6 +263,22 @@ describe('installedConstraints', () => {
     ).toBe('requests>=2.32.0\n')
   })
 
+  it('lets the pinned agent select an older comfy-cli-slim without accepting direct slim pins', () => {
+    const list = JSON.stringify([
+      { name: 'comfy-agent', version: '0.2.0' },
+      { name: 'comfy_cli_slim', version: '1.29.0.post6' },
+      { name: 'requests', version: '2.32.0' }
+    ])
+    expect(
+      installedConstraints(list, pins({ 'comfy-agent': '0.1.7' }), 'comfy-agent\n'),
+      'comfy-agent-go 0.1.7 needs comfy-cli-slim<=1.27.0.post2'
+    ).toBe('requests>=2.32.0\n')
+    expect(parseAgentRequirementsOverride({ 'comfy-cli-slim': '1.27.0.post2' })).toEqual({
+      kind: 'refused',
+      reason: 'unknown_package'
+    })
+  })
+
   it('cannot be read from anything but a list of named, versioned packages', () => {
     expect(installedConstraints('error: no virtual environment found')).toBeNull()
     expect(installedConstraints('[{"name": "requests"}]')).toBeNull()

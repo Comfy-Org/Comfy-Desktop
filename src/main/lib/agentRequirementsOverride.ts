@@ -15,7 +15,7 @@ const OVERRIDABLE = new Set([
   AGENT_GO
 ])
 
-const AGENT_PINNED_RUNTIME = new Set(['comfy-agent-node'])
+const AGENT_PINNED_RUNTIME = new Set(['comfy-agent-node', 'comfy-cli-slim'])
 
 const EXACT_VERSION =
   /^(?:\d{1,6}!)?\d{1,6}(?:\.\d{1,6}){0,3}(?:(?:a|b|rc)\d{1,6})?(?:\.post\d{1,6})?(?:\.dev\d{1,6})?$/
