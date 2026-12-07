@@ -39,6 +39,7 @@ export function forwardDatadogError(payload: DatadogForwardedError): void {
     mainTelemetry.captureExceptionAndForward(err, {
       ...(scrubbed.context || {}),
       origin: 'main-process',
+      telemetry_origin: 'desktop_main',
       source: scrubbed.source,
       level: scrubbed.level ?? null
     })

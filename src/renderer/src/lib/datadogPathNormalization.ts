@@ -1,5 +1,11 @@
 import type { RumBeforeSend, RumErrorEvent } from '@datadog/browser-rum'
 import { scrubPII } from '@comfyorg/desktop-host-contract/src/shared/piiScrub'
+import {
+  asTelemetryOrigin,
+  TELEMETRY_ORIGIN_KEY,
+  withTelemetryOrigin,
+  type DesktopRendererRole
+} from '@comfyorg/desktop-host-contract/src/shared/telemetryOrigin'
 
 export const DATADOG_BUNDLE_BASE_URL = 'app://app'
 
@@ -49,4 +55,18 @@ export const rumBeforeSend: RumBeforeSend = (event) => {
   if (event.error.causes?.length) return false
   normalizeRumErrorEvent(event)
   return true
+}
+
+export function attributeRumErrorEvent(event: RumErrorEvent, role: DesktopRendererRole): void {
+  const context = event.context ?? {}
+  if (asTelemetryOrigin(context[TELEMETRY_ORIGIN_KEY]) !== null) return
+  event.context = withTelemetryOrigin(context, 'desktop_renderer', role)
+}
+
+export function createRumBeforeSend(role: DesktopRendererRole): RumBeforeSend {
+  return (event, domainContext) => {
+    if (!rumBeforeSend(event, domainContext)) return false
+    if (event.type === 'error') attributeRumErrorEvent(event, role)
+    return true
+  }
 }

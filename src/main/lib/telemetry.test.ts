@@ -3074,6 +3074,87 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     })
   })
 
+  it('attributes an exception main raises to desktop_main on its way to Datadog', () => {
+    const target = makeStubWebContents()
+    telemetry.registerTelemetryRelayTarget(target.wc)
+
+    telemetry.captureExceptionAndForward(new Error('boom'), { source: 'main-uncaught-exception' })
+
+    expect(target.sends[0]).toMatchObject({
+      channel: 'dd-error',
+      data: { context: { telemetry_origin: 'desktop_main' } }
+    })
+  })
+
+  it('keeps the origin and Desktop window role an IPC sender was given', () => {
+    const target = makeStubWebContents()
+    telemetry.registerTelemetryRelayTarget(target.wc)
+
+    telemetry.captureExceptionAndForward(new Error('panel broke'), {
+      telemetry_origin: 'desktop_renderer',
+      origin_role: 'panel'
+    })
+    telemetry.captureExceptionAndForward(new Error('graph broke'), {
+      telemetry_origin: 'hosted_frontend',
+      origin_role: 'panel'
+    })
+
+    expect(target.sends[0]).toMatchObject({
+      data: { context: { telemetry_origin: 'desktop_renderer', origin_role: 'panel' } }
+    })
+    const hosted = (target.sends[1]!.data as Record<string, unknown>)['context'] as Record<
+      string,
+      unknown
+    >
+    expect(hosted.telemetry_origin).toBe('hosted_frontend')
+    expect(hosted).not.toHaveProperty('origin_role')
+  })
+
+  it('replaces an unknown origin with desktop_main rather than forwarding it', () => {
+    const target = makeStubWebContents()
+    telemetry.registerTelemetryRelayTarget(target.wc)
+
+    telemetry.captureExceptionAndForward(new Error('boom'), { telemetry_origin: 'web' })
+
+    expect(target.sends[0]).toMatchObject({
+      data: { context: { telemetry_origin: 'desktop_main' } }
+    })
+  })
+
+  it('keeps the attribution on a PostHog exception that fills the property cap', () => {
+    const crowded: Record<string, string> = {}
+    for (let i = 0; i < 80; i++) crowded[`key_${i}`] = 'v'
+
+    telemetry.captureExceptionAndForward(new Error('panel broke'), {
+      ...crowded,
+      telemetry_origin: 'desktop_renderer',
+      origin_role: 'panel'
+    })
+
+    expect(exceptions[0]!.properties).toMatchObject({
+      telemetry_origin: 'desktop_renderer',
+      origin_role: 'panel'
+    })
+    expect(Object.keys(exceptions[0]!.properties ?? {})).toHaveLength(64)
+  })
+
+  it('attributes events main captures to desktop_main in PostHog and on the Datadog copy', () => {
+    const a = makeStubWebContents()
+    telemetry.registerTelemetryRelayTarget(a.wc)
+
+    telemetry.emit('comfy.desktop.comfyui.boot_failed', { error_class: 'ImportError' })
+    telemetry.emit('comfy.desktop.execution.error', { telemetry_origin: 'hosted_frontend' })
+
+    expect(captured[0]!.properties).toMatchObject({ telemetry_origin: 'desktop_main' })
+    expect(captured[1]!.properties).toMatchObject({ telemetry_origin: 'hosted_frontend' })
+    expect(a.sends[0]).toMatchObject({
+      data: { context: { error_class: 'ImportError', telemetry_origin: 'desktop_main' } }
+    })
+    expect(a.sends[1]).toMatchObject({
+      data: { context: { telemetry_origin: 'hosted_frontend' } }
+    })
+  })
+
   it('emit() captures via PostHog Node AND forwards to relay targets', () => {
     const a = makeStubWebContents()
     telemetry.registerTelemetryRelayTarget(a.wc)

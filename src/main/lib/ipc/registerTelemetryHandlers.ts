@@ -7,6 +7,10 @@ import {
   type ExperimentExposureSource
 } from '../experiments'
 import { normalizeExceptionContext } from '@comfyorg/desktop-host-contract/src/shared/piiScrub'
+import {
+  ORIGIN_ROLE_KEY,
+  withTelemetryOrigin
+} from '@comfyorg/desktop-host-contract/src/shared/telemetryOrigin'
 import { reportFirebaseAuthState } from '../firebaseAuthIdentity'
 import type { ComfyDesktop2FirebaseAuthState } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import { normalizePostHogUserId } from '../opaqueIdentifier'
@@ -138,22 +142,21 @@ function asPersonProps(value: unknown): Record<string, mainTelemetry.TelemetryVa
   return asTelemetryObject(value, false, false)
 }
 
-function deploymentForSender(sender: WebContents | undefined): mainTelemetry.Deployment | null {
-  if (!sender) return null
-  return mainTelemetry.asDeployment(findEntryByComfySender(sender)?.sourceCategory)
-}
-
 function withPlatformAxes(
   properties: mainTelemetry.TelemetryContext,
   sender: WebContents | undefined
 ): mainTelemetry.TelemetryContext {
   delete properties['client']
-  const deployment = deploymentForSender(sender)
-  if (deployment !== null) return { ...properties, deployment }
-  if (mainTelemetry.asDeployment(properties['deployment']) === null) {
-    delete properties['deployment']
+  const comfyEntry = sender ? findEntryByComfySender(sender) : null
+  const attributed = comfyEntry
+    ? withTelemetryOrigin(properties, 'hosted_frontend')
+    : withTelemetryOrigin(properties, 'desktop_renderer', properties[ORIGIN_ROLE_KEY])
+  const deployment = mainTelemetry.asDeployment(comfyEntry?.sourceCategory)
+  if (deployment !== null) return { ...attributed, deployment }
+  if (mainTelemetry.asDeployment(attributed['deployment']) === null) {
+    delete attributed['deployment']
   }
-  return properties
+  return attributed
 }
 
 export function registerTelemetryHandlers(): void {
