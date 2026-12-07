@@ -24,8 +24,8 @@ const { t } = useI18n()
 
 const stringValue = computed(() => (props.field.value == null ? '' : String(props.field.value)))
 const localValue = ref(stringValue.value)
-watch(stringValue, (v) => {
-  if (v !== localValue.value) localValue.value = v
+watch(stringValue, (v, previous) => {
+  if (localValue.value === previous) localValue.value = v
 })
 
 const schema = ref<ComfyArgDef[]>([])

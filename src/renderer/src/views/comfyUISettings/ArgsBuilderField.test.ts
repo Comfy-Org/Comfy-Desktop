@@ -85,6 +85,32 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+describe('ArgsBuilderField — saved value and typed draft', () => {
+  it('keeps what the person is typing when an earlier save lands late', async () => {
+    const wrapper = await mountField({ field: { ...FIELD, value: '--port 8189' } })
+    const input = wrapper.get<HTMLInputElement>('input')
+
+    await wrapper.setProps({ field: { ...FIELD, value: '' } })
+    expect(input.element.value, 'the timed-out save shows the old value').toBe('')
+
+    await input.trigger('focusin')
+    await input.setValue('--port 8190')
+    await wrapper.setProps({ field: { ...FIELD, value: '--port 8189' } })
+    await flushPromises()
+
+    expect(input.element.value).toBe('--port 8190')
+  })
+
+  it('shows a new saved value when nothing was typed since the last one', async () => {
+    const wrapper = await mountField({ field: { ...FIELD, value: '--port 8189' } })
+
+    await wrapper.setProps({ field: { ...FIELD, value: '--port 8190' } })
+    await flushPromises()
+
+    expect(wrapper.get<HTMLInputElement>('input').element.value).toBe('--port 8190')
+  })
+})
+
 describe('ArgsBuilderField — inline autocomplete', () => {
   it('does not render the popover when the input is empty', async () => {
     const wrapper = await mountField()
