@@ -83,7 +83,7 @@
     "@xterm/xterm": "^5.5.0",
     "electron-updater": "^6.8.11",
     "image-size": "^2.1.0",
-    "music-metadata": "^12.5.0",
+    "music-metadata": "^13.0.5",
     "node-pty": "^1.1.0",
     "posthog-node": "^5.73.1",
     "semver": "^7.8.6",
