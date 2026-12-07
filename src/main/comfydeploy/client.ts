@@ -42,11 +42,14 @@ export interface ComfyDeployClientOptions {
 
 type Method = 'GET' | 'POST' | 'DELETE'
 
+const ERROR_BODY_LIMIT = 16_384
 const REASON_LIMIT = 300
 
 async function serverReason(res: Response): Promise<string | undefined> {
   try {
-    const body = JSON.parse(await res.text()) as { message?: unknown; error?: unknown }
+    const text = await res.text()
+    if (!text || text.length > ERROR_BODY_LIMIT) return undefined
+    const body = JSON.parse(text) as { message?: unknown; error?: unknown }
     const reason =
       typeof body.message === 'string'
         ? body.message
@@ -74,8 +77,12 @@ export class ComfyDeployClient {
     const token = await this.accessToken()
     const live: DeploymentSummary[] = []
     const seen = new Set<string>()
+    const seenCursors = new Set<string>()
     let cursor: string | undefined
-    for (let page = 0; page < MAX_PAGES; page++) {
+    for (let page = 0; ; page++) {
+      if (page === MAX_PAGES) {
+        throw new ComfyBuilderApiError('server', 'Deployment list has more pages than expected')
+      }
       const query = new URLSearchParams({ buildId, limit: String(PAGE_LIMIT) })
       if (cursor) query.set('after', cursor)
       const body = await this.request<DeploymentListResponse>(
@@ -89,8 +96,12 @@ export class ComfyDeployClient {
           live.push(deployment)
         }
       }
-      const next = body.hasMore ? body.nextCursor || undefined : undefined
-      if (!next || next === cursor) break
+      if (!body.hasMore) break
+      const next = body.nextCursor || undefined
+      if (!next || seenCursors.has(next)) {
+        throw new ComfyBuilderApiError('server', 'Deployment list paging stopped early')
+      }
+      seenCursors.add(next)
       cursor = next
     }
     return live
@@ -134,7 +145,11 @@ export class ComfyDeployClient {
         try {
           this.auth.onUnauthorized?.(token)
         } catch {}
-        throw new ComfyBuilderApiError('unauthorized', `Not authorized for ${path}`, 401)
+        throw new ComfyBuilderApiError(
+          'unauthorized',
+          reason ?? 'Sign in to Comfy Cloud again to change this deployment.',
+          401
+        )
       }
       if (res.status === 403) {
         throw new ComfyBuilderApiError(

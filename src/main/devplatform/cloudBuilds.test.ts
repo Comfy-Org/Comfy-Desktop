@@ -17,7 +17,9 @@ describe('cloudBuildStatus', () => {
     ['stop_failed', 'failed'],
     ['stopped', 'stopped'],
     ['failed', 'failed'],
-    ['something-new', 'failed']
+    ['something-new', 'failed'],
+    ['constructor', 'failed'],
+    ['toString', 'failed']
   ])('maps %s to %s', (status, expected) => {
     expect(cloudBuildStatus(status)).toBe(expected)
   })
