@@ -19,8 +19,8 @@ const zoom = ref<Zoom>('fit')
 const shownPercent = ref<number | null>(null)
 const examples = computed<readonly CatalogWorkflowMedia[]>(() => {
   const card = workflow.thumbnailUrl
-  if (!card || workflow.media.some((item) => item.url === card)) return workflow.media
-  return [{ url: card, kind: 'image', width: null, height: null }, ...workflow.media]
+  if (workflow.media.length > 0 || !card) return workflow.media
+  return [{ url: card, kind: 'image', width: null, height: null }]
 })
 function cardIndex(): number {
   return Math.max(

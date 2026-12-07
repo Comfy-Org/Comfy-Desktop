@@ -1573,6 +1573,18 @@ describe('the workflow page', () => {
       .findIndex((thumb) => thumb.attributes('aria-current') === 'true')
   }
 
+  it('does not add the card picture to the examples it already stands for', async () => {
+    const card = 'https://comfy.org/workflows/media/card.webp'
+    const dialog = await mountDialog([LAB, CLOUD], {
+      ...WORKFLOW,
+      thumbnailUrl: card,
+      media: EXAMPLES
+    })
+
+    expect(dialog.get('[data-testid="workflow-example-count"]').text()).toBe('1 of 3')
+    expect(dialog.findComponent(WorkflowResultPreview).props('media')?.url).toBe(EXAMPLES[0]?.url)
+  })
+
   it('scrolls the strip to the example the page opens on', async () => {
     const scrolled = vi.spyOn(HTMLElement.prototype, 'scrollIntoView')
     const last = EXAMPLES[EXAMPLES.length - 1]!
@@ -1673,6 +1685,7 @@ describe('the workflow page', () => {
       ...WORKFLOW,
       thumbnailUrl: card,
       media: [
+        { url: card, kind: 'image' as const, width: 40, height: 40 },
         { url: 'data:image/png;base64,broken', kind: 'image' as const, width: 64, height: 64 }
       ]
     })
