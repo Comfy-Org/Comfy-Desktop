@@ -9,7 +9,7 @@ import type { BuildOverviewModel, OverviewChannel } from './overviewModel'
 import type { ActionDef, Installation } from '../../types/ipc'
 
 const updateNow: ActionDef = { id: 'update-comfyui', label: 'Update now', style: 'primary' }
-const copyUpdate: ActionDef = { id: 'copy-update', label: 'Copy & update' }
+const copyUpdate: ActionDef = { id: 'copy-update', label: 'Duplicate & update' }
 const checkUpdate: ActionDef = { id: 'check-update', label: 'Check for updates' }
 const changeTorch: ActionDef = { id: 'change-pytorch', label: 'Change PyTorch' }
 

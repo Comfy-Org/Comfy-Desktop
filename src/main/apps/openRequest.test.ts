@@ -10,6 +10,7 @@ import {
   isComfyPage,
   MARK_PAGE_STALE_SCRIPT,
   openGraphScript,
+  openPersistedWorkflowScript,
   REFRESH_MODEL_LISTS_SCRIPT,
   openWorkflowScript,
   readOpenRequest,
@@ -17,10 +18,17 @@ import {
   workflowNameFromTitle
 } from './openRequest'
 import type { OpenRequest } from './openRequest'
+import { OUTPUTS_WAIT_MS } from './workflowLayout'
+import type { WorkflowLayout } from './workflowLayout'
 
 const PROMPT = {
   pos: { class_type: 'CLIPTextEncode', inputs: { text: 'a fox', clip: ['clip', 0] } },
   save: { class_type: 'SaveImage', inputs: { images: ['decode', 0] } }
+}
+
+const LAYOUT = {
+  nodes: { save: { pos: [800, -40], size: [320, 400] } },
+  groups: [{ title: '2. Result', box: [780, -100, 360, 480], color: '#3f789e' }]
 }
 
 function accepted(raw: unknown): OpenRequest {
@@ -163,6 +171,30 @@ describe('a request to open a workflow in ComfyUI', () => {
       expect(readOpenRequest({ prompt: withKey, where: 'cloud' })).toBe('carries-keys')
     }
   )
+
+  it("takes the app author's layout and the run's prompt id with the graph", () => {
+    expect(
+      accepted({ prompt: PROMPT, where: 'local', name: 'x', layout: LAYOUT, promptId: 'run-1' })
+    ).toEqual({
+      prompt: PROMPT,
+      where: 'local',
+      name: 'x',
+      layout: { ...LAYOUT, notes: [] },
+      promptId: 'run-1'
+    })
+  })
+
+  it('opens the graph as before when the layout or the prompt id is wrong', () => {
+    const request = accepted({
+      prompt: PROMPT,
+      where: 'cloud',
+      name: 'x',
+      layout: { nodes: { save: { pos: ['far', 0] } } },
+      promptId: '../history'
+    })
+
+    expect(request).toEqual({ prompt: PROMPT, where: 'cloud', name: 'x' })
+  })
 })
 
 describe('the script that tells whether ComfyUI has finished starting', () => {
@@ -301,6 +333,429 @@ describe('the script that loads the workflow into the ComfyUI page', () => {
   })
 })
 
+interface FakeNode {
+  id: string
+  type: string
+  pos: number[]
+  size: number[]
+  widgets: { value: unknown }[]
+}
+
+class FakeGroup {
+  pos = [0, 0]
+  size = [140, 80]
+  color = '#3f789e'
+  constructor(public title: string) {}
+}
+
+function comfyWithNodes(ids: string[], api: Record<string, unknown> = {}) {
+  const nodes: FakeNode[] = ids.map((id) => ({
+    id,
+    type: 'X',
+    pos: [0, 0],
+    size: [100, 50],
+    widgets: []
+  }))
+  const groups: FakeGroup[] = []
+  const fitted: number[][] = []
+  const graph = {
+    _nodes: nodes,
+    _groups: groups,
+    getNodeById: (id: unknown) => nodes.find((node) => node.id === String(id)) ?? null,
+    add: (item: FakeNode | FakeGroup) => {
+      if (item instanceof FakeGroup) groups.push(item)
+      else nodes.push(item)
+    },
+    serialize: () => ({
+      nodes: nodes.map((one) => ({ id: one.id, pos: [...one.pos], size: [...one.size] })),
+      groups: groups.map((one) => ({ title: one.title, bounding: [...one.pos, ...one.size] }))
+    })
+  }
+  const workflows = { activeWorkflow: { path: 'workflows/x.json' } as object }
+  const app: Record<string, unknown> = {
+    graph,
+    canvas: { ds: { fitToBounds: (bounds: number[]) => fitted.push(bounds) }, setDirty: vi.fn() },
+    api,
+    nodeOutputs: {},
+    extensionManager: { workflow: workflows },
+    loadApiJson: () => undefined
+  }
+  const timers: { run: () => void; ms: number }[] = []
+  const LiteGraph = {
+    NODE_TITLE_HEIGHT: 30,
+    registered_node_types: { MarkdownNote: {}, Note: {} },
+    createNode: (type: string): FakeNode => ({
+      id: `note-${nodes.length}`,
+      type,
+      pos: [0, 0],
+      size: [100, 50],
+      widgets: [{ value: '' }]
+    })
+  }
+  const context = {
+    ...page(app),
+    setTimeout: (run: () => void, ms: number) => timers.push({ run, ms }),
+    window: { app, LiteGraph, LGraphGroup: FakeGroup }
+  }
+  const node = (id: string) => nodes.find((one) => one.id === id)
+  const replaceNodes = () => {
+    nodes.splice(0, nodes.length, ...nodes.map((one) => ({ ...one })))
+  }
+  const switchWorkflow = () => {
+    replaceNodes()
+    workflows.activeWorkflow = { path: 'workflows/other.json' }
+    app['nodeOutputs'] = {}
+  }
+  const passTime = (ms: number) => {
+    timers.filter((timer) => timer.ms <= ms).forEach((timer) => timer.run())
+  }
+  return {
+    context,
+    app,
+    workflows,
+    nodes,
+    groups,
+    fitted,
+    node,
+    replaceNodes,
+    switchWorkflow,
+    passTime
+  }
+}
+
+function settled(): Promise<void> {
+  return new Promise((done) => setImmediate(done))
+}
+
+function deferred<T>() {
+  let resolve: (value: T) => void = () => undefined
+  const promise = new Promise<T>((done) => {
+    resolve = done
+  })
+  return { promise, resolve }
+}
+
+describe('the script that opens a run laid out the way the app author arranged it', () => {
+  const placed: WorkflowLayout = {
+    nodes: { save: { pos: [800, -40], size: [320, 400] } },
+    groups: [{ title: '2. Result', box: [780, -100, 360, 480] }],
+    notes: []
+  }
+  const view = (extra: Partial<OpenRequest>): OpenRequest => ({
+    ...accepted({ prompt: PROMPT, where: 'local', name: 'x' }),
+    ...extra
+  })
+
+  it('is the plain load when the request has no layout and no prompt id', () => {
+    const plain = accepted({ prompt: PROMPT, where: 'local', name: 'x' })
+
+    expect(openWorkflowScript(plain)).not.toContain('placeNodes')
+  })
+
+  it('moves the nodes the layout names and leaves the others where ComfyUI put them', async () => {
+    const comfy = comfyWithNodes(['pos', 'save'])
+    const layout: WorkflowLayout = {
+      nodes: { save: { pos: [800, -40], size: [320, 400] } },
+      groups: [],
+      notes: []
+    }
+
+    expect(await runInNewContext(openWorkflowScript(view({ layout })), comfy.context)).toBe(true)
+    expect(comfy.node('save')).toMatchObject({ pos: [800, -40], size: [320, 400] })
+    expect(comfy.node('pos')).toMatchObject({ pos: [0, 0], size: [100, 50] })
+  })
+
+  it('finds a node whose prompt id ComfyUI wrote with _ in place of :', async () => {
+    const comfy = comfyWithNodes(['12_5', '12_5_'])
+    const prompt = {
+      '12:5': { class_type: 'X', inputs: {} },
+      '12_5': { class_type: 'X', inputs: {} }
+    }
+    const layout: WorkflowLayout = {
+      nodes: { '12:5': { pos: [10, 20] }, '12_5': { pos: [30, 40] } },
+      groups: [],
+      notes: []
+    }
+    const request = { ...accepted({ prompt, where: 'local', name: 'x' }), layout }
+
+    expect(await runInNewContext(openWorkflowScript(request), comfy.context)).toBe(true)
+    expect(comfy.node('12_5_')?.pos).toEqual([10, 20])
+    expect(comfy.node('12_5')?.pos).toEqual([30, 40])
+  })
+
+  it('finds a node whose prompt id ComfyUI read as a number, as 01 for node 1', async () => {
+    const comfy = comfyWithNodes(['1', 'fox'])
+    const prompt = {
+      '01': { class_type: 'X', inputs: {} },
+      fox: { class_type: 'X', inputs: {} }
+    }
+    const layout: WorkflowLayout = {
+      nodes: { '01': { pos: [10, 20] }, fox: { pos: [30, 40] } },
+      groups: [],
+      notes: []
+    }
+    const request = { ...accepted({ prompt, where: 'local', name: 'x' }), layout }
+
+    expect(await runInNewContext(openWorkflowScript(request), comfy.context)).toBe(true)
+    expect(comfy.node('1')?.pos).toEqual([10, 20])
+    expect(comfy.node('fox')?.pos).toEqual([30, 40])
+  })
+
+  it('adds the groups and notes, then fits the view on all of it', async () => {
+    const comfy = comfyWithNodes(['pos', 'save'])
+    const layout: WorkflowLayout = {
+      nodes: { save: { pos: [400, 0], size: [200, 100] } },
+      groups: [{ title: '2. Result', box: [380, -60, 240, 180], color: '#335' }],
+      notes: [{ text: 'Your cut-out picture.', box: [-300, 200, 200, 80] }]
+    }
+
+    expect(await runInNewContext(openWorkflowScript(view({ layout })), comfy.context)).toBe(true)
+    expect(comfy.groups).toEqual([
+      expect.objectContaining({
+        title: '2. Result',
+        pos: [380, -60],
+        size: [240, 180],
+        color: '#335'
+      })
+    ])
+    expect(comfy.nodes.find((node) => node.type === 'MarkdownNote')).toMatchObject({
+      pos: [-300, 200],
+      size: [200, 80],
+      widgets: [{ value: 'Your cut-out picture.' }]
+    })
+    expect(comfy.fitted).toEqual([[-300, -60, 920, 340]])
+  })
+
+  it('starts the undo history from the laid-out graph, so the tab opens unchanged', async () => {
+    const comfy = comfyWithNodes(['pos', 'save'])
+    const reset = vi.fn()
+    comfy.workflows.activeWorkflow = { path: 'workflows/x.json', changeTracker: { reset } }
+
+    expect(await runInNewContext(openWorkflowScript(view({ layout: placed })), comfy.context)).toBe(
+      true
+    )
+    expect(reset).toHaveBeenCalledTimes(1)
+    expect(reset).toHaveBeenCalledWith({
+      nodes: [
+        { id: 'pos', pos: [0, 0], size: [100, 50] },
+        { id: 'save', pos: [800, -40], size: [320, 400] }
+      ],
+      groups: [{ title: '2. Result', bounding: [780, -100, 360, 480] }]
+    })
+  })
+
+  it('saves the laid-out graph as the draft ComfyUI restores on reload, and leaves the tab unchanged', async () => {
+    const comfy = comfyWithNodes(['pos', 'save'])
+    const graph = comfy.app['graph'] as { serialize: () => unknown }
+    const drafts: Record<string, unknown> = { 'workflows/x.json': graph.serialize() }
+    const workflow = {
+      path: 'workflows/x.json',
+      isModified: false,
+      changeTracker: {
+        initialState: graph.serialize(),
+        activeState: graph.serialize(),
+        undoQueue: [] as unknown[],
+        reset(state: unknown) {
+          this.activeState = state
+          this.initialState = state
+        },
+        updateModified() {
+          workflow.isModified =
+            JSON.stringify(this.initialState) !== JSON.stringify(this.activeState)
+          drafts[workflow.path] = graph.serialize()
+        }
+      }
+    }
+    comfy.workflows.activeWorkflow = workflow
+
+    expect(await runInNewContext(openWorkflowScript(view({ layout: placed })), comfy.context)).toBe(
+      true
+    )
+    expect(drafts['workflows/x.json']).toEqual({
+      nodes: [
+        { id: 'pos', pos: [0, 0], size: [100, 50] },
+        { id: 'save', pos: [800, -40], size: [320, 400] }
+      ],
+      groups: [{ title: '2. Result', bounding: [780, -100, 360, 480] }]
+    })
+    expect(workflow.isModified).toBe(false)
+    expect(workflow.changeTracker.undoQueue).toEqual([])
+  })
+
+  it('lays the graph out on a ComfyUI whose workflow has no change tracker', async () => {
+    const comfy = comfyWithNodes(['save'])
+    comfy.workflows.activeWorkflow = { path: 'workflows/x.json', changeTracker: null }
+
+    expect(await runInNewContext(openWorkflowScript(view({ layout: placed })), comfy.context)).toBe(
+      true
+    )
+    expect(comfy.node('save')).toMatchObject({ pos: [800, -40], size: [320, 400] })
+    expect(comfy.fitted).toHaveLength(1)
+  })
+
+  it('shows the outputs of the run on its output nodes', async () => {
+    const outputs = {
+      save: { images: [{ filename: 'cut.png', subfolder: 'apps', type: 'output' }] }
+    }
+    const getJobDetail = vi.fn(async () => ({ outputs }))
+    const comfy = comfyWithNodes(['pos', 'save'], { getJobDetail, fetchApi: vi.fn() })
+
+    expect(
+      await runInNewContext(openWorkflowScript(view({ promptId: 'run-1' })), comfy.context)
+    ).toBe(true)
+    await settled()
+    expect(getJobDetail).toHaveBeenCalledWith('run-1')
+    expect(comfy.app['nodeOutputs']).toEqual(outputs)
+  })
+
+  it('reads the outputs from the history on a ComfyUI that has no job details', async () => {
+    const outputs = {
+      save: { images: [{ filename: 'cut.webm', type: 'output' }], animated: [true] }
+    }
+    const fetchApi = vi.fn(async () => ({ ok: true, json: async () => ({ 'run-1': { outputs } }) }))
+    const comfy = comfyWithNodes(['save'], { fetchApi })
+
+    expect(
+      await runInNewContext(openWorkflowScript(view({ promptId: 'run-1' })), comfy.context)
+    ).toBe(true)
+    await settled()
+    expect(fetchApi).toHaveBeenCalledWith('/history/run-1')
+    expect(comfy.app['nodeOutputs']).toEqual(outputs)
+  })
+
+  it('still says it opened when the run has no outputs to show or the layout cannot be placed', async () => {
+    const comfy = comfyWithNodes(['save'], {
+      getJobDetail: () => Promise.reject(new Error('gone')),
+      fetchApi: async () => ({ ok: false })
+    })
+    comfy.context.window.LiteGraph.createNode = () => {
+      throw new Error('no notes here')
+    }
+    const layout: WorkflowLayout = {
+      nodes: {},
+      groups: [],
+      notes: [{ text: 'x', box: [0, 0, 10, 10] }]
+    }
+
+    expect(
+      await runInNewContext(openWorkflowScript(view({ layout, promptId: 'run-1' })), comfy.context)
+    ).toBe(true)
+    await settled()
+    expect(comfy.app['nodeOutputs']).toEqual({})
+  })
+
+  it("says it opened as soon as the graph loads, with the run's outputs still on the way", async () => {
+    const comfy = comfyWithNodes(['save'], {
+      getJobDetail: () => new Promise(() => undefined),
+      fetchApi: vi.fn()
+    })
+
+    expect(
+      await runInNewContext(openWorkflowScript(view({ promptId: 'run-1' })), comfy.context)
+    ).toBe(true)
+  })
+
+  it('leaves the outputs off a workflow the person switched to before they came', async () => {
+    const outputs = { save: { images: [{ filename: 'cut.png', type: 'output' }] } }
+    const detail = deferred<{ outputs: typeof outputs }>()
+    const comfy = comfyWithNodes(['save'], {
+      getJobDetail: () => detail.promise,
+      fetchApi: vi.fn()
+    })
+
+    expect(
+      await runInNewContext(openWorkflowScript(view({ promptId: 'run-1' })), comfy.context)
+    ).toBe(true)
+    comfy.switchWorkflow()
+    detail.resolve({ outputs })
+    await settled()
+
+    expect(comfy.app['nodeOutputs']).toEqual({})
+  })
+
+  it('leaves the outputs off the nodes of a workflow ComfyUI put in before making it the active one', async () => {
+    const outputs = { save: { images: [{ filename: 'cut.png', type: 'output' }] } }
+    const detail = deferred<{ outputs: typeof outputs }>()
+    const comfy = comfyWithNodes(['save'], {
+      getJobDetail: () => detail.promise,
+      fetchApi: vi.fn()
+    })
+
+    expect(
+      await runInNewContext(openWorkflowScript(view({ promptId: 'run-1' })), comfy.context)
+    ).toBe(true)
+    comfy.replaceNodes()
+    detail.resolve({ outputs })
+    await settled()
+
+    expect(comfy.app['nodeOutputs']).toEqual({})
+  })
+
+  it('leaves the outputs off a workflow switched to after the five-second wait for them', async () => {
+    const outputs = { save: { images: [{ filename: 'cut.png', type: 'output' }] } }
+    const detail = deferred<{ outputs: typeof outputs }>()
+    const comfy = comfyWithNodes(['save'], {
+      getJobDetail: () => detail.promise,
+      fetchApi: vi.fn()
+    })
+
+    expect(
+      await runInNewContext(openWorkflowScript(view({ promptId: 'run-1' })), comfy.context)
+    ).toBe(true)
+    comfy.passTime(OUTPUTS_WAIT_MS)
+    comfy.switchWorkflow()
+    detail.resolve({ outputs })
+    await settled()
+
+    expect(comfy.app['nodeOutputs']).toEqual({})
+  })
+
+  it('leaves the outputs off once the five-second wait for them is over', async () => {
+    const outputs = { save: { images: [{ filename: 'cut.png', type: 'output' }] } }
+    const detail = deferred<{ outputs: typeof outputs }>()
+    const comfy = comfyWithNodes(['save'], {
+      getJobDetail: () => detail.promise,
+      fetchApi: vi.fn()
+    })
+
+    expect(
+      await runInNewContext(openWorkflowScript(view({ promptId: 'run-1' })), comfy.context)
+    ).toBe(true)
+    comfy.passTime(OUTPUTS_WAIT_MS)
+    detail.resolve({ outputs })
+    await settled()
+
+    expect(comfy.app['nodeOutputs']).toEqual({})
+  })
+
+  it('shows outputs that come before the five-second wait is over', async () => {
+    const outputs = { save: { images: [{ filename: 'cut.png', type: 'output' }] } }
+    const detail = deferred<{ outputs: typeof outputs }>()
+    const comfy = comfyWithNodes(['save'], {
+      getJobDetail: () => detail.promise,
+      fetchApi: vi.fn()
+    })
+
+    expect(
+      await runInNewContext(openWorkflowScript(view({ promptId: 'run-1' })), comfy.context)
+    ).toBe(true)
+    comfy.passTime(OUTPUTS_WAIT_MS - 1)
+    detail.resolve({ outputs })
+    await settled()
+
+    expect(comfy.app['nodeOutputs']).toEqual(outputs)
+  })
+
+  it('places nothing when ComfyUI did not take the graph', async () => {
+    const comfy = comfyWithNodes(['save'])
+    comfy.app['loadApiJson'] = () => false
+    const layout: WorkflowLayout = { nodes: { save: { pos: [5, 5] } }, groups: [], notes: [] }
+
+    expect(await runInNewContext(openWorkflowScript(view({ layout })), comfy.context)).toBe(false)
+    expect(comfy.node('save')?.pos).toEqual([0, 0])
+  })
+})
+
 describe('the ComfyUI page a workflow loads into', () => {
   it.each([
     ['http://127.0.0.1:8188/?x=1', 'http://127.0.0.1:8188', true],
@@ -370,6 +825,113 @@ describe('the script that loads a saved graph into the ComfyUI page', () => {
     const context = page({ graph: {}, canvas: {}, loadApiJson: () => undefined })
 
     expect(await runInNewContext(openGraphScript(graph, 'fox'), context)).toBe(false)
+  })
+})
+
+describe('the script that opens a saved workflow from the editor’s own workflow list', () => {
+  const state = { nodes: [], links: [] }
+
+  function savedWorkflow(path: string) {
+    const workflow = {
+      path,
+      isLoaded: false,
+      activeState: null as unknown,
+      initialState: null as unknown,
+      load: vi.fn(async () => {
+        workflow.isLoaded = true
+        workflow.initialState = state
+      })
+    }
+    return workflow
+  }
+
+  function editor(workflows: Record<string, unknown>) {
+    const calls: unknown[][] = []
+    const store = {
+      activeWorkflow: null as { path: string } | null,
+      getWorkflowByPath: (path: string) => workflows[path] ?? null,
+      syncWorkflows: vi.fn(async () => {})
+    }
+    const context = page({
+      graph: {},
+      canvas: {},
+      loadApiJson: () => undefined,
+      loadGraphData: (...args: unknown[]) => {
+        calls.push(args)
+      },
+      extensionManager: { workflow: store }
+    })
+    return { calls, store, context }
+  }
+
+  it('loads the stored workflow itself, so Save updates that file instead of asking for a new name', async () => {
+    const portrait = savedWorkflow('workflows/portrait.json')
+    const { calls, context } = editor({ 'workflows/portrait.json': portrait })
+
+    expect(await runInNewContext(openPersistedWorkflowScript('portrait.json'), context)).toBe(true)
+
+    expect(portrait.load).toHaveBeenCalledOnce()
+    expect(calls).toHaveLength(1)
+    expect(calls[0]!.slice(0, 3)).toEqual([state, true, true])
+    expect(calls[0]![3]).toBe(portrait)
+  })
+
+  it('refreshes the editor’s workflow list when the file was saved after the page loaded', async () => {
+    const workflows: Record<string, unknown> = {}
+    const { calls, store, context } = editor(workflows)
+    store.syncWorkflows.mockImplementation(async () => {
+      workflows['workflows/video/new.json'] = savedWorkflow('workflows/video/new.json')
+    })
+
+    expect(await runInNewContext(openPersistedWorkflowScript('video/new.json'), context)).toBe(true)
+    expect(store.syncWorkflows).toHaveBeenCalledOnce()
+    expect(calls).toHaveLength(1)
+  })
+
+  it('only brings forward a workflow that is already the open tab', async () => {
+    const portrait = savedWorkflow('workflows/portrait.json')
+    const { calls, store, context } = editor({ 'workflows/portrait.json': portrait })
+    store.activeWorkflow = { path: 'workflows/portrait.json' }
+
+    expect(await runInNewContext(openPersistedWorkflowScript('portrait.json'), context)).toBe(true)
+    expect(calls).toEqual([])
+  })
+
+  it('says it did not open a file the editor does not know, or an editor with no workflow list', async () => {
+    const { calls, context } = editor({})
+    const older = page({
+      graph: {},
+      canvas: {},
+      loadApiJson: () => undefined,
+      loadGraphData: vi.fn()
+    })
+
+    expect(await runInNewContext(openPersistedWorkflowScript('gone.json'), context)).toBe(false)
+    expect(await runInNewContext(openPersistedWorkflowScript('gone.json'), older)).toBe(false)
+    expect(calls).toEqual([])
+  })
+
+  it('hands the saved path to the editor as data, never as code', async () => {
+    const tricky = `a"),globalThis.hacked=1,("b.json`
+    const looked: string[] = []
+    const context = page({
+      graph: {},
+      canvas: {},
+      loadApiJson: () => undefined,
+      loadGraphData: () => undefined,
+      extensionManager: {
+        workflow: {
+          getWorkflowByPath: (path: string) => {
+            looked.push(path)
+            return null
+          }
+        }
+      }
+    })
+
+    expect(await runInNewContext(openPersistedWorkflowScript(tricky), context)).toBe(false)
+    expect(looked[0]).toBe(`workflows/${tricky}`)
+    expect(context['hacked']).toBeUndefined()
   })
 })
 

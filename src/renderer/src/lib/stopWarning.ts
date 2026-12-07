@@ -1,4 +1,4 @@
-export { IN_PLACE_RELAUNCH } from '../../../types/ipc'
+export { IN_PLACE_RELAUNCH } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 export function augmentMessageWithStopWarning(
   existing: string | undefined,

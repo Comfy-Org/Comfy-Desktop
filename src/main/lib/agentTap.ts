@@ -252,7 +252,12 @@ export const PRODUCT_FIELDS: ReadonlyMap<string, FieldValue> = new Map([
   )
 ])
 
-type ProductEvent = { required: readonly string[]; optional: readonly string[]; hourlyCap: number }
+type ProductEvent = {
+  required: readonly string[]
+  optional: readonly string[]
+  hourlyCap: number
+  fields?: ReadonlyMap<string, FieldValue>
+}
 
 const TURNS_PER_HOUR = 120
 
@@ -321,6 +326,94 @@ export const PRODUCT_EVENTS: ReadonlyMap<string, ProductEvent> = new Map([
   ]
 ])
 
+export const AUTHORING_PRODUCER_SCHEMA =
+  'Comfy-Org/cloud@16930008deec1940d76c5e0b14b6fa8f7e2bed1c:services/agent/internal/productevents/stdout.go'
+
+const strictOneOf = (values: string): FieldValue => {
+  const allowed = new Set(values.split(' '))
+  return (raw) => (allowed.has(raw) ? raw : undefined)
+}
+const hex64 = matching(HEX64)
+
+const authoringEvent = (
+  fields: Record<string, FieldValue>,
+  required: string,
+  hourlyCap: number
+): ProductEvent => {
+  const names = Object.keys(fields)
+  const requiredNames = required.split(' ')
+  return {
+    required: requiredNames,
+    optional: names.filter((name) => !requiredNames.includes(name)),
+    hourlyCap,
+    fields: new Map(Object.entries(fields))
+  }
+}
+
+const AUTHORING_COMMON = {
+  event_schema_version: strictOneOf('1'),
+  agent_version: matching(VERSION),
+  occurred_at: timestamp
+}
+
+export const AUTHORING_EVENTS: ReadonlyMap<string, ProductEvent> = new Map([
+  [
+    'agent_authoring_install',
+    authoringEvent(
+      {
+        ...AUTHORING_COMMON,
+        pack_session_key: hex64,
+        attempt_key: hex64,
+        outcome: strictOneOf('installed replaced failed'),
+        local_validation: strictOneOf('passed failed unknown'),
+        cloud_compatibility: strictOneOf('passed failed unknown'),
+        cloud_check: strictOneOf('routeguard'),
+        compatibility_schema: strictOneOf('envelope/1'),
+        duration_ms: count,
+        failure_class: strictOneOf(
+          'pack_exists install_failed path_denied node_id_conflict launch_failed exec validation_failed'
+        )
+      },
+      'event_schema_version agent_version occurred_at pack_session_key attempt_key outcome local_validation cloud_compatibility duration_ms',
+      TURNS_PER_HOUR
+    )
+  ],
+  [
+    'agent_authoring_lifecycle',
+    authoringEvent(
+      {
+        ...AUTHORING_COMMON,
+        pack_session_key: hex64,
+        stage: strictOneOf('staged installed discovered invoked revised'),
+        outcome: strictOneOf('confirmed succeeded failed cancelled'),
+        failure_class: strictOneOf('execution_error execution_interrupted')
+      },
+      'event_schema_version agent_version occurred_at pack_session_key stage outcome',
+      TURNS_PER_HOUR * 5
+    )
+  ],
+  [
+    'agent_authoring_consent',
+    authoringEvent(
+      {
+        ...AUTHORING_COMMON,
+        stage: strictOneOf('offer accept skill_load mutation terminal'),
+        outcome: strictOneOf('shown accepted declined unanswered allowed refused consumed'),
+        route: strictOneOf('capability_gap requested_code'),
+        reason: strictOneOf(
+          'not_local no_card no_offer not_accepted expired target_changed route_changed consumed in_flight'
+        ),
+        offer_key: hex64,
+        pack_session_key: hex64,
+        turn_outcome: strictOneOf('completed error cancelled'),
+        duration_ms: count
+      },
+      'event_schema_version occurred_at stage outcome',
+      TURNS_PER_HOUR * 5
+    )
+  ]
+])
+
 const PRODUCT_EVENTS_PER_PROCESS = 1500
 let productEventsThisProcess = 0
 
@@ -376,6 +469,7 @@ function parseProductFields(
 ): Record<string, TelemetryValue> | null {
   const names = new Set([...event.required, ...event.optional])
   const fields = parseFields(tail, (key, rawValue) => {
+    if (event.fields) return event.fields.get(key)?.(rawValue)
     const value = names.has(key) ? PRODUCT_FIELDS.get(key) : undefined
     if (!value) return null
     const parsed = value(rawValue)
@@ -405,7 +499,7 @@ function parseLine(line: string): ParsedLine | typeof UNKNOWN_EVENT | null {
   if (!match) return null
   const [, event, tail] = match
   if (!event || tail === undefined) return null
-  const product = PRODUCT_EVENTS.get(event)
+  const product = PRODUCT_EVENTS.get(event) ?? AUTHORING_EVENTS.get(event)
   if (product) {
     const fields = parseProductFields(product, tail)
     return fields ? { event, fields, product } : null

@@ -94,8 +94,17 @@ jobs:
           set -euo pipefail
           PACKAGE_JSON=packages/comfyui-desktop-bridge-types/package.json
           MERGE_BASE=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
-          if git diff --quiet "$MERGE_BASE" "$HEAD_SHA" -- \
-            src/types/comfyDesktopBridge.ts \
+          source_entry() {
+            local entry
+            entry=$(git ls-tree --format='%(objectmode) %(objectname)' "$1" -- \
+              src/types/comfyDesktopBridge.ts packages/host-contract/src/types/comfyDesktopBridge.ts)
+            [[ -n "$entry" && "$entry" != *$'\n'* ]] || return 1
+            printf '%s' "$entry"
+          }
+          if BASE_SOURCE=$(source_entry "$MERGE_BASE") &&
+            HEAD_SOURCE=$(source_entry "$HEAD_SHA") &&
+            [[ "$BASE_SOURCE" == "$HEAD_SOURCE" ]] &&
+            git diff --quiet "$MERGE_BASE" "$HEAD_SHA" -- \
             'packages/comfyui-desktop-bridge-types/*.d.ts' \
             packages/comfyui-desktop-bridge-types/index.js \
             packages/comfyui-desktop-bridge-types/package.json \

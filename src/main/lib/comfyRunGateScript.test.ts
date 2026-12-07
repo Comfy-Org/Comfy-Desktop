@@ -8,11 +8,17 @@ const TEXT = {
   ready: 'Models downloaded',
   readyDetail: 'Press Run to run the workflow.',
   failed: "Couldn't download the models",
-  failedDetail: "The workflow didn't run."
+  failedDetail: "The workflow didn't run.",
+  cancelled: 'Download cancelled',
+  cancelledDetail: "The workflow didn't run."
 }
 
-function gate(downloading: string[], failed: string[] = []): RunGateState {
-  return { downloading, failed, text: TEXT }
+function gate(
+  downloading: string[],
+  failed: string[] = [],
+  cancelled: string[] = []
+): RunGateState {
+  return { downloading, failed, cancelled, text: TEXT }
 }
 
 const LORA_PROMPT = {
@@ -141,6 +147,20 @@ describe('runGateScript', () => {
 
     expect(comfy.queued).not.toHaveBeenCalled()
     expect(comfy.toast.error).toHaveBeenCalledWith(TEXT.failed, { description: TEXT.failedDetail })
+  })
+
+  it('says the download was cancelled and runs nothing when the person cancels it', async () => {
+    const comfy = comfyWindow()
+    push(gate(['lora.safetensors']))
+    await comfy.app.queuePrompt(0, 1)
+
+    push(gate([], [], ['lora.safetensors']))
+
+    expect(comfy.queued).not.toHaveBeenCalled()
+    expect(comfy.toast.error).not.toHaveBeenCalled()
+    expect(comfy.toast.info).toHaveBeenCalledWith(TEXT.cancelled, {
+      description: TEXT.cancelledDetail
+    })
   })
 
   it('drops the held run on Cancel, so the finished download runs nothing', async () => {

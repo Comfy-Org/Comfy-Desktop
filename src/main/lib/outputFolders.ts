@@ -30,7 +30,7 @@ import type {
   LocalAssetListing,
   LocalAssetPageRequest,
   OutputFolderPaths
-} from '../../types/ipc'
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 export const OUTPUT_FILES_SCHEME = 'comfy-output'
 

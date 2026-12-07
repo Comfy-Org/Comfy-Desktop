@@ -5,7 +5,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import '../../assets/main.css'
 import SettingsSectionList from './SettingsSectionList.vue'
 import type { ActionDef, DetailFieldOption, DetailSection } from '../../types/ipc'
-import { TID } from '../../../../shared/testIds'
+import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 
 interface Box {
   what: string
@@ -41,12 +41,12 @@ const FIVE_MINUTES_AGO = Date.now() - 5 * 60 * 1000
 
 const UPDATE_ACTIONS: ActionDef[] = [
   { id: 'update-comfyui', label: 'Update now', style: 'primary', enabled: true },
-  { id: 'copy-update', label: 'Copy & update', enabled: true }
+  { id: 'copy-update', label: 'Duplicate & update', enabled: true }
 ]
 
 const PYTORCH_ACTIONS: ActionDef[] = [
   { id: 'change-pytorch', label: 'Change PyTorch', style: 'primary', enabled: true },
-  { id: 'copy-pytorch', label: 'Copy & change PyTorch', enabled: true }
+  { id: 'copy-pytorch', label: 'Duplicate & change PyTorch', enabled: true }
 ]
 
 function updatesSection(latest: { commitsAheadKnown: boolean }): DetailSection {
@@ -276,7 +276,7 @@ describe.each(PANES)('the Update tab in $where ($width px)', ({ width }) => {
     expect(only('.channel-picker-enriching').textContent).toContain('Computing commits ahead')
     expect(fromTheCardDownToTheDropdowns('updateChannel')).toEqual(settled)
     expect(statusCard('updateChannel').contains(only('.channel-picker-enriching'))).toBe(true)
-    expect(actionButtons('updateChannel')).toEqual(['Copy & update', 'Update now'])
+    expect(actionButtons('updateChannel')).toEqual(['Duplicate & update', 'Update now'])
     expect(
       only(`[data-testid="${TID.updateActionButton('update-comfyui')}"]`).getBoundingClientRect()
         .top
@@ -303,7 +303,7 @@ describe.each(PANES)('the Update tab in $where ($width px)', ({ width }) => {
 
     await pick('Backend', 'CUDA 12.8 (cu128)')
     expect(headline('pytorchStack')).toBe('PyTorch v2.11.0+cu128')
-    expect(actionButtons('pytorchStack')).toEqual(['Copy & change PyTorch', 'Change PyTorch'])
+    expect(actionButtons('pytorchStack')).toEqual(['Duplicate & change PyTorch', 'Change PyTorch'])
     expect(fromTheCardDownToTheDropdowns('pytorchStack')).toEqual(settled)
 
     await pick('Backend', 'CPU')

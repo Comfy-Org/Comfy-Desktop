@@ -1,6 +1,6 @@
-import { DEFAULT_INSTALL_NAME } from '../../../shared/defaultInstallName'
+import { DEFAULT_INSTALL_NAME } from '@comfyorg/desktop-host-contract/src/shared/defaultInstallName'
 import type { FieldOption, Source } from '../types/ipc'
-import type { SystemInfo } from '../../../types/ipc'
+import type { SystemInfo } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 export const INSTALL_SPACE_FACTOR = 2.25
 

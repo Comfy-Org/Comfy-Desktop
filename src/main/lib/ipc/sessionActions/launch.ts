@@ -26,6 +26,7 @@ import {
   _onComfyRestarted,
   _onModelFolderRelaunch,
   _operationAborts,
+  _hasActiveLaunch,
   _runningSessions,
   _pendingPorts,
   _reservePort,
@@ -76,22 +77,29 @@ import { createAssetsTap } from '../../assetsTap'
 import { createAgentTap } from '../../agentTap'
 import { createExecutionTap } from '../../executionTap'
 import { createHardwareTap } from '../../hardwareTap'
-import { createLaunchProgressTracker } from '../../launchProgress'
+import { createLaunchProgressTracker } from '@comfyorg/desktop-host-contract/src/shared/launchProgress'
 import {
   buildLaunchPhases,
   AGENT_REQUIREMENTS_PHASE,
   FRONTEND_RESTORE_PHASE
-} from '../../launchPhases'
+} from '@comfyorg/desktop-host-contract/src/shared/launchPhases'
 import { restageBuildModelsIfNeeded } from '../../../sources/comfybuilder/modelStagingTask'
 import { initializeModelDownloads } from '../../comfyDownloadManager'
-import type { PreLaunchPhase } from '../../launchPhases'
+import type { PreLaunchPhase } from '@comfyorg/desktop-host-contract/src/shared/launchPhases'
 import { scanCustomNodes } from '../../nodes'
-import type { LaunchProgressTracker } from '../../launchProgress'
+import type { LaunchProgressTracker } from '@comfyorg/desktop-host-contract/src/shared/launchProgress'
 import { clearCrash, recordCrash } from '../../crashBuffer'
 import { settleAutoStartOnFirstStart } from '../../firstBuildAutoStart'
-import type { BlockingSession, ComfyExitedData } from '../../../../types/ipc'
+import type {
+  BlockingSession,
+  ComfyExitedData
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 import * as telemetry from '../../telemetry'
-import { buildErrorFields, errorTail, findExceptionLine } from '../../../../shared/errorEvent'
+import {
+  buildErrorFields,
+  errorTail,
+  findExceptionLine
+} from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
 import {
   startBootPhases,
   recordBootPhase,
@@ -137,9 +145,10 @@ import {
   installationIdOf,
   sessionKindOf,
   type SessionKind
-} from '../../../../shared/performanceTestSession'
+} from '@comfyorg/desktop-host-contract/src/shared/performanceTestSession'
 import { migrateEnvLayout } from '../../../sources/standalone/install'
 import { writeComfyEnvironment } from '../../../sources/standalone/envPaths'
+import { nvidiaDriverTooOldHint } from '../../../sources/standalone/nvidiaDriverHint'
 import type { PersistedTorchStack } from '../../../sources/standalone/torchStackTypes'
 import type { WriteStream } from 'fs'
 import {
@@ -154,7 +163,13 @@ import { armBetaActivationNotice, clearBetaActivationClaim } from '../../betaAct
 import type { CoreBetaGrant, CoreCommitState } from '../../coreBetaGrants'
 import { coreSemver, formatComfyVersion } from '../../version'
 import type { CoreCheckout } from '../../version'
-import { coreVersionState, resolveCoreCheckout, splitLaunchCommand } from '../../coreBetaInputs'
+import {
+  AGENT_OFF_ARG,
+  coreVersionState,
+  plannedUserArgs,
+  resolveCoreCheckout,
+  splitLaunchCommand
+} from '../../coreBetaInputs'
 import { resolveCoreCommitState } from '../../coreBetaAncestry'
 import {
   appliedPassThrough,
@@ -244,12 +259,18 @@ function noCoreBeta(optedIn: boolean): CoreBetaLaunch {
 function coreBetaLogRecord(
   grant: CoreBetaGrant,
   coreVersion: string | null,
-  coreHead: string | null
+  coreHead: string | null,
+  optedIn: boolean
 ): string {
+  const [tag, consent] = optedIn ? ['[core-beta]', ', opted in'] : ['[core-campaign]', '']
   if (isCommitGrant(grant)) {
-    return `[core-beta] ${grant.arg} (core ${coreHead?.slice(0, 12)} in a granted commit range, opted in)\n`
+    return `${tag} ${grant.arg} (core ${coreHead?.slice(0, 12)} in a granted commit range${consent})\n`
   }
-  return `[core-beta] ${grant.arg} (core ${coreVersion} >= ${grant.minCoreVersion}, opted in)\n`
+  return `${tag} ${grant.arg} (core ${coreVersion} >= ${grant.minCoreVersion}${consent})\n`
+}
+
+function betaLabelledGrants(beta: CoreBetaLaunch): readonly CoreBetaGrant[] {
+  return beta.optedIn ? beta.applied : []
 }
 
 export function buildLaunchArgs(input: {
@@ -317,7 +338,9 @@ export function buildLaunchArgs(input: {
       droppedUnsupported: plan.droppedUnsupported,
       logRecords: [
         `${plan.assetsRecord}\n`,
-        ...applied.map((grant) => coreBetaLogRecord(grant, coreVersion, input.coreCommits.head)),
+        ...applied.map((grant) =>
+          coreBetaLogRecord(grant, coreVersion, input.coreCommits.head, input.betaEnabled)
+        ),
         ...plan.withheld.map((line) => `${line}\n`),
         ...plan.droppedUnsupported.map(
           (arg) => `[core-beta] ${arg} withheld: not supported by this core\n`
@@ -329,7 +352,7 @@ export function buildLaunchArgs(input: {
   }
 }
 
-async function loadCampaignInputs(): Promise<
+async function loadCampaignInputs(betaEnabled: boolean): Promise<
   | (Awaited<ReturnType<typeof getCoreBetaCampaigns>> & {
       records: CampaignRecords
       grants: CoreBetaGrant[]
@@ -337,7 +360,7 @@ async function loadCampaignInputs(): Promise<
   | null
 > {
   try {
-    const campaigns = await getCoreBetaCampaigns()
+    const campaigns = await getCoreBetaCampaigns({ betaEnabled })
     const records = readCampaignRecords()
     const grants = campaignCandidateGrants(
       campaigns.registry,
@@ -748,7 +771,8 @@ export function _resolveLaunchMode(
   inst: InstallationRecord,
   actionData?: Record<string, unknown>
 ): string {
-  if (actionData?.launchModeOverride === 'console') return 'console'
+  const override = actionData?.launchModeOverride
+  if (override === 'console' || override === 'window') return override
   return (inst.launchMode as string | undefined) || 'window'
 }
 
@@ -959,7 +983,9 @@ export async function handleLaunch(ctx: ActionContext): Promise<ActionResult> {
   if (_runningSessions.has(sessionId)) {
     return { ok: false, message: i18n.t('errors.alreadyRunning') }
   }
-  if (_operationAborts.has(sessionId)) {
+  const sourceUnderMaintenance =
+    _operationAborts.has(installationId) && !_hasActiveLaunch(installationId)
+  if (_operationAborts.has(sessionId) || sourceUnderMaintenance) {
     return { ok: false, message: 'Another operation is already running for this installation.' }
   }
   const launch = _beginLaunch(sessionId, { local: isLocalSource(ctx.inst.sourceId) })
@@ -1168,7 +1194,7 @@ async function runLaunch(
     if (coreBetaReported) return
     coreBetaReported = true
     coreBeta = { ...coreBeta, campaign: recordCampaignEnrolments(coreBeta.campaign) }
-    armBetaActivationNotice(installationId, coreBeta.applied)
+    armBetaActivationNotice(installationId, betaLabelledGrants(coreBeta))
     try {
       emitCoreBetaTelemetry({
         appliedArgs: coreBeta.applied.map((grant) => grant.arg),
@@ -1303,7 +1329,10 @@ async function runLaunch(
     return { ok: false, message: i18n.t('errors.noEnvFound') }
   }
   const launchCmd = launchCmdRaw
-  const storageSettings =
+  const storageSettings: Pick<
+    settings.Settings,
+    'modelsDirs' | 'inputDir' | 'outputDir' | 'agentEnabled'
+  > | null =
     !launchCmd.skipSharedPaths && launchCmd.args
       ? await settings.readSettled(abort.signal)
       : settings.defaults
@@ -1313,7 +1342,8 @@ async function runLaunch(
   if (launchCmd.cmd && launchCmd.args && launchCmd.cwd) {
     const split = splitLaunchCommand(launchCmd)
     if (split) {
-      const { prefixArgs, userArgs, mainPyAbs, comfyuiDir } = split
+      const { prefixArgs, mainPyAbs, comfyuiDir } = split
+      const userArgs = plannedUserArgs(split.userArgs, storageSettings.agentEnabled !== false)
       const revision = inst.comfyVersion?.commit ?? (inst.version as string | undefined)
       const checkout = resolveCoreCheckout(comfyuiDir)
       coreCommit = launchedCoreCommit(inst, checkout)
@@ -1345,7 +1375,7 @@ async function runLaunch(
 
         const [betaFlags, campaigns] = await Promise.all([
           getCoreBetaGrantsAsync(),
-          betaEnabled ? loadCampaignInputs() : null
+          loadCampaignInputs(betaEnabled)
         ])
         const campaignGrants = campaigns?.grants ?? []
         const core = coreVersionState(inst, checkout)
@@ -1359,7 +1389,7 @@ async function runLaunch(
           resolveCoreCommitState(
             comfyuiDir,
             checkout,
-            betaEnabled ? commitGrantShas([...betaFlags, ...campaignGrants], userArgs) : [],
+            commitGrantShas([...(betaEnabled ? betaFlags : []), ...campaignGrants], userArgs),
             abort.signal
           )
         ])
@@ -1395,8 +1425,8 @@ async function runLaunch(
           !!campaigns &&
           heldArgUnanswered(built.beta.campaign.misses, campaigns, '--enable-agent') &&
           !built.args.includes('--enable-agent') &&
-          !built.args.includes('--disable-agent') &&
-          !userArgs.includes('--disable-agent') &&
+          !built.args.includes(AGENT_OFF_ARG) &&
+          !userArgs.includes(AGENT_OFF_ARG) &&
           filterUnsupportedArgs(['--enable-agent'], schema).length > 0
         desktopAddedAssets =
           built.args.includes('--enable-assets') && !userArgs.includes('--enable-assets')
@@ -1660,7 +1690,7 @@ async function runLaunch(
         port: 0,
         mode,
         installationName: inst.name,
-        coreBetaArgs: coreBeta.applied.map(toBetaArgView),
+        coreBetaArgs: betaLabelledGrants(coreBeta).map(toBetaArgView),
         launchFolders: launchFoldersOf(inst, launchCmd),
         getAcceleratorInfo: () => hwTap.getAcceleratorInfo(),
         flushTelemetry: () => {
@@ -2196,7 +2226,14 @@ async function runLaunch(
         nextPort: await nextUnclaimedPort(lostPort)
       })
     }
-    return { ok: false, message: assetsFailure?.message || launchResult.message }
+    const driverHint = await nvidiaDriverTooOldHint(launchResult.stderr, inst)
+    if (assetsFailure?.message) return { ok: false, message: assetsFailure.message }
+    if (!driverHint) return { ok: false, message: launchResult.message }
+    return {
+      ok: false,
+      message: `${driverHint.message}\n\n${launchResult.message}`,
+      nvidiaDriverHint: driverHint
+    }
   }
   clearBootPhases(sessionId)
   let { proc } = launchResult
@@ -2212,7 +2249,7 @@ async function runLaunch(
       port: launchCmd.port!,
       mode,
       installationName: inst.name,
-      coreBetaArgs: coreBeta.applied.map(toBetaArgView),
+      coreBetaArgs: betaLabelledGrants(coreBeta).map(toBetaArgView),
       launchFolders: launchFoldersOf(inst, launchCmd),
       getAcceleratorInfo: () => hwTap.getAcceleratorInfo(),
       flushTelemetry: () => {

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 
 import ContextMenu from './ContextMenu.vue'
-import { TID } from '../../../shared/testIds'
+import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 import { DESTRUCTIVE_MENU_ITEM_CLASS } from '../lib/destructiveStyles'
 
 let wrapper: VueWrapper | undefined

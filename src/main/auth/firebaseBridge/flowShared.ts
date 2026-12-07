@@ -3,7 +3,7 @@ import type { BrowserWindow, WebContents } from 'electron'
 import { bindMainVerifiedFirebaseUser } from '../../lib/firebaseAuthIdentity'
 import { isTrustedCloudUrl } from '../../lib/trustedCloudUrl'
 import * as mainTelemetry from '../../lib/telemetry'
-import { extractErrorClass } from '../../../shared/errorEvent'
+import { extractErrorClass } from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
 
 export type FirebaseAuthFlow = 'desktop_login_code' | 'loopback_bridge'
 

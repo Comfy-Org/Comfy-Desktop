@@ -9,11 +9,11 @@ import type { BuildOverviewModel, OverviewChannel } from './overviewModel'
 import type { ActionDef, Installation } from '../../types/ipc'
 
 const updateNow: ActionDef = { id: 'update-comfyui', label: 'Update now', style: 'primary' }
-const copyUpdate: ActionDef = { id: 'copy-update', label: 'Copy & update' }
+const copyUpdate: ActionDef = { id: 'copy-update', label: 'Duplicate & update' }
 const switchChannel: ActionDef = { id: 'switch-channel', label: 'Switch channel' }
 const checkUpdate: ActionDef = { id: 'check-update', label: 'Check for updates' }
 const changeTorch: ActionDef = { id: 'change-pytorch', label: 'Change PyTorch' }
-const copyTorch: ActionDef = { id: 'copy-pytorch', label: 'Copy & change PyTorch' }
+const copyTorch: ActionDef = { id: 'copy-pytorch', label: 'Duplicate & change PyTorch' }
 
 const INSTALL = {
   id: 'inst-1',
@@ -177,7 +177,7 @@ describe('BuildOverview — ComfyUI card', () => {
     expect(button.find('.animate-spin').exists()).toBe(true)
   })
 
-  it('offers the update with its snapshot note, and Copy & Update in the split menu', async () => {
+  it('offers the update with its snapshot note, and Duplicate & update in the split menu', async () => {
     const w = mountOverview({
       model: model({
         channels: [
@@ -225,6 +225,37 @@ describe('BuildOverview — ComfyUI card', () => {
     expect(w.get('[data-testid="build-overview-update"]').text()).toContain('Switch to Latest')
     await w.get('[data-testid="update-action-switch-channel"]').trigger('click')
     expect(w.emitted('action')).toEqual([[switchChannel]])
+  })
+
+  it('names the ComfyUI version a first install is getting, not the bundled one', () => {
+    const w = mountOverview({
+      installation: {
+        ...INSTALL,
+        status: 'installing',
+        autoUpdateComfyUI: true,
+        comfyVersionTag: 'v0.46.3'
+      },
+      model: model({ channels: [channel({ installedVersion: 'v0.42.1' })] })
+    })
+    expect(w.get('[data-testid="build-overview-comfyui-version"]').text()).toBe('v0.46.3')
+  })
+
+  it('says it is getting the latest ComfyUI while a first install cannot name the version yet', () => {
+    const w = mountOverview({
+      installation: { ...INSTALL, status: 'installing', autoUpdateComfyUI: true },
+      model: model({ channels: [channel({ installedVersion: 'v0.42.1' })] })
+    })
+    expect(w.get('[data-testid="build-overview-comfyui-version"]').text()).toBe(
+      'Getting the latest ComfyUI'
+    )
+  })
+
+  it('shows the installed version once the first install is done', () => {
+    const w = mountOverview({
+      installation: { ...INSTALL, autoUpdateComfyUI: true, comfyVersionTag: 'v0.46.3' },
+      model: model({ channels: [channel({ installedVersion: 'v0.46.3 (abc1234)' })] })
+    })
+    expect(w.get('[data-testid="build-overview-comfyui-version"]').text()).toBe('v0.46.3')
   })
 
   it('keeps saying Installing… when another channel is picked during an install, with its switch still there', async () => {

@@ -3,13 +3,7 @@ import path from 'path'
 import { execFile } from 'child_process'
 import { fetchJSON } from '../lib/fetch'
 import { runLoggedProcess, formatProcessError } from '../lib/logged-process'
-import {
-  untrackAction,
-  launchAction,
-  openFolderAction,
-  migrateToStandaloneAction,
-  renameAction
-} from '../lib/actions'
+import { untrackAction, launchAction, openFolderAction, renameAction } from '../lib/actions'
 import { resolveGitDir, readGitHead, readGitRemoteUrl } from '../lib/git'
 import { parseArgs, extractPort } from '../lib/util'
 import { t } from '../lib/i18n'
@@ -21,7 +15,6 @@ import type {
   ActionResult,
   ActionTools,
   LaunchCommand,
-  StatusTag,
   TerminalEnv
 } from '../types/sources'
 
@@ -194,13 +187,6 @@ export const gitSource: SourcePlugin = {
     return [launchAction(canLaunch, disabledMsg)]
   },
 
-  getStatusTag(installation: InstallationRecord): StatusTag | undefined {
-    if (installation.status === 'installed') {
-      return { label: t('migrate.migrateToStandalonePill'), style: 'migrate' }
-    }
-    return undefined
-  },
-
   getDetailSections(installation: InstallationRecord): Record<string, unknown>[] {
     const installed = installation.status === 'installed'
     const hasVenv = !!resolveVenvPython(installation)
@@ -282,7 +268,6 @@ export const gitSource: SourcePlugin = {
             showProgress: true,
             progressTitle: t('git.gitPulling')
           },
-          migrateToStandaloneAction(installed),
           untrackAction()
         ]
       }

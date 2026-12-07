@@ -6,8 +6,8 @@ import { Search, X } from '@lucide/vue'
 import { useInstallList } from '../composables/useInstallList'
 import { useDialogs } from '../composables/useDialogs'
 import { useInstanceActions } from '../composables/useInstanceActions'
-import type { NavDecision } from '../../../shared/navigation/navDecision'
-import type { Category, ViewKind } from '../../../shared/viewKind'
+import type { NavDecision } from '@comfyorg/desktop-host-contract/src/shared/navigation/navDecision'
+import type { Category, ViewKind } from '@comfyorg/desktop-host-contract/src/shared/viewKind'
 import { useSessionStore } from '../stores/sessionStore'
 import ComfyUISettingsContent from '../components/settings/ComfyUISettingsContent.vue'
 import { SETTINGS_REOPEN_EPOCH } from '../views/comfyUISettings/settingsReopenEpoch'
@@ -24,7 +24,7 @@ import type {
   SnapshotListData
 } from '../types/ipc'
 import { SECTION_TITLE_CLASS } from '../lib/sectionTitle'
-import { lastUsedAt } from '../../../shared/lastUsed'
+import { lastUsedAt } from '@comfyorg/desktop-host-contract/src/shared/lastUsed'
 
 interface PickerInstall {
   id: string
@@ -71,6 +71,7 @@ interface PickerSnapshot {
   runningInstallationIds: string[]
   runningSessionStartedAt?: Record<string, number>
   launchingInstallationIds: string[]
+  launchingSessionStartedAt?: Record<string, number>
   unhostedLaunchingInstallationIds?: string[]
   selectedInstallationId: string | null
   pickerSelectionEpoch?: number
@@ -94,6 +95,37 @@ provide(
 )
 
 const sessionStore = useSessionStore()
+function isSameLaunchStillGoing(id: string): boolean {
+  if (!(props.snapshot.launchingInstallationIds ?? []).includes(id)) return false
+  const launchStartedAt = props.snapshot.launchingSessionStartedAt?.[id]
+  return sessionStore.launchingInstances.get(id)?.startedAt === launchStartedAt
+}
+
+function retireUnwatchedLaunches(): void {
+  for (const id of Array.from(sessionStore.launchingInstances.keys())) {
+    if (isSameLaunchStillGoing(id)) continue
+    sessionStore.launchingInstances.delete(id)
+    sessionStore.beginSession(id)
+  }
+}
+retireUnwatchedLaunches()
+
+function hydrateLaunchingSessions(): void {
+  const nextLaunching = new Set(props.snapshot.launchingInstallationIds ?? [])
+  for (const id of Array.from(sessionStore.launchingInstances.keys())) {
+    if (!nextLaunching.has(id)) sessionStore.launchingInstances.delete(id)
+  }
+  for (const id of nextLaunching) {
+    if (!sessionStore.launchingInstances.has(id)) {
+      sessionStore.beginSession(id)
+      sessionStore.launchingInstances.set(id, {
+        installationName: '',
+        startedAt: props.snapshot.launchingSessionStartedAt?.[id]
+      })
+    }
+  }
+}
+
 function hydrateSessionStoreFromSnapshot(): void {
   const next = new Set(props.snapshot.runningInstallationIds)
   for (const id of Array.from(sessionStore.runningInstances.keys())) {
@@ -113,16 +145,9 @@ function hydrateSessionStoreFromSnapshot(): void {
     } else if (startedAt[id] !== undefined && current.startedAt !== startedAt[id]) {
       sessionStore.runningInstances.set(id, { ...current, startedAt: startedAt[id] })
     }
+    sessionStore.observeSessionStart(id, startedAt[id])
   }
-  const nextLaunching = new Set(props.snapshot.launchingInstallationIds ?? [])
-  for (const id of Array.from(sessionStore.launchingInstances.keys())) {
-    if (!nextLaunching.has(id)) sessionStore.launchingInstances.delete(id)
-  }
-  for (const id of nextLaunching) {
-    if (!sessionStore.launchingInstances.has(id)) {
-      sessionStore.launchingInstances.set(id, { installationName: '' })
-    }
-  }
+  hydrateLaunchingSessions()
 }
 
 interface PickerBridge {

@@ -115,6 +115,24 @@ describe('summarizeTemplateState', () => {
     expect(s.currentFile).toBe('b')
   })
 
+  it('says the download was cancelled in Downloads only when every unfinished file was cancelled there', () => {
+    const cancelled = file({ failed: true, cancelled: true })
+    const failed = file({ failed: true })
+    const done = file({ done: true })
+
+    expect(
+      summarizeTemplateState(state({ status: 'error', files: [done, cancelled] }))
+        .cancelledInDownloads
+    ).toBe(true)
+    expect(
+      summarizeTemplateState(state({ status: 'error', files: [cancelled, failed] }))
+        .cancelledInDownloads
+    ).toBe(false)
+    expect(
+      summarizeTemplateState(state({ status: 'done', files: [done] })).cancelledInDownloads
+    ).toBe(false)
+  })
+
   it('skipped-on-disk files contribute their bytes', () => {
     const s = summarizeTemplateState(
       state({

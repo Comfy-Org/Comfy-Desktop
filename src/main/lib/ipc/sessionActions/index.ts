@@ -6,7 +6,7 @@ import { handleCopy, handleCopyUpdate, handleCopyChangePytorch, handleReleaseUpd
 import { handleMigrateToStandalone } from './migrate'
 import { handleLaunch } from './launch'
 import { handleDelegateToSource } from './delegate'
-import { occupiesInstall } from './occupiesInstall'
+import { occupiesInstall } from '@comfyorg/desktop-host-contract/src/shared/occupiesInstall'
 
 export type { ActionContext, ActionResult } from './types'
 export { handleRemove, handleOpenFolder, handleRename } from './basic'

@@ -23,7 +23,7 @@ export function useAdoptAction(opts?: { surface?: 'modal' | 'takeover' }) {
     installation: Installation,
     confirm?: AdoptConfirmOptions
   ): Promise<boolean | null> {
-    if (!(await actionGuard.checkBeforeAction(installation.id, t('migrate.migrateToStandalone')))) {
+    if (!(await actionGuard.checkBeforeAction(installation, t('migrate.migrateToStandalone')))) {
       return null
     }
 

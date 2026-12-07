@@ -31,11 +31,16 @@ export type {
   LocalAssetPageRequest,
   OutputFolderPaths,
   CatalogWorkflow,
+  RecentWorkflow,
+  RecentWorkflowOpen,
+  CatalogWorkflowCollection,
   CatalogWorkflowInput,
   CatalogWorkflowLicense,
+  CatalogWorkflowMakes,
   CatalogWorkflowMedia,
   CatalogWorkflowModel,
   CatalogWorkflowNeeds,
+  CatalogWorkflowFile,
   CatalogWorkflowTarget,
   CloudAssetLookup,
   Unsubscribe,
@@ -123,5 +128,9 @@ export type {
   CreditBalanceState,
   InstallBuildResult,
   ElectronApi
-} from '../../../types/ipc'
-export { LOCAL_ASSETS_SOURCE, REQUIRES_STOPPED, RUNNING_APP_ITEM } from '../../../types/ipc'
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
+export {
+  LOCAL_ASSETS_SOURCE,
+  REQUIRES_STOPPED,
+  RUNNING_APP_ITEM
+} from '@comfyorg/desktop-host-contract/src/types/ipc'

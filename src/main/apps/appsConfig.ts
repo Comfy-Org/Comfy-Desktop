@@ -1,7 +1,7 @@
 import { app } from 'electron'
 
-import { resolveAppsLocation } from '../../shared/appsLocation'
-import type { AppsLocation } from '../../shared/appsLocation'
+import { resolveAppsLocation } from '@comfyorg/desktop-host-contract/src/shared/appsLocation'
+import type { AppsLocation } from '@comfyorg/desktop-host-contract/src/shared/appsLocation'
 
 function developerAppsUrl(): string | null {
   if (app.isPackaged) return null

@@ -1,79 +1,87 @@
 <script setup lang="ts">
+import { SECTION_TITLE_CLASS } from '../lib/sectionTitle'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useEventListener } from '@vueuse/core'
-import { ChevronDown, ListFilter } from '@lucide/vue'
-import { DropdownMenuRadioGroup } from 'reka-ui'
+import { Check, ChevronDown, ListFilter } from '@lucide/vue'
+import { DropdownMenuCheckboxItem, DropdownMenuItemIndicator } from 'reka-ui'
 import Button from '@comfyorg/design-system/button/Button'
 import Menu from '@comfyorg/design-system/menu/Menu'
 import MenuItem from '@comfyorg/design-system/menu/MenuItem'
-import MenuRadioItem from '@comfyorg/design-system/menu/MenuRadioItem'
 import MenuSeparator from '@comfyorg/design-system/menu/MenuSeparator'
 import MenuSub from '@comfyorg/design-system/menu/MenuSub'
 import MenuSubContent from '@comfyorg/design-system/menu/MenuSubContent'
 import MenuSubTrigger from '@comfyorg/design-system/menu/MenuSubTrigger'
-import { shortcutBelongsToOverlay } from '../lib/pageShortcuts'
 import {
   activeFilterCount,
-  NO_FILTERS,
-  RUNS_ON,
-  type FacetOption,
+  alphabetical,
+  toggleFilter,
+  type BrowseOption,
+  type FilterGroup,
   type WorkflowFacets,
   type WorkflowFilters
 } from './exploreWorkflows'
 import { useWorkflowLabels } from './useWorkflowLabels'
 
-type GroupKey = keyof WorkflowFilters
-
-const { facets } = defineProps<{ facets: WorkflowFacets }>()
-const filters = defineModel<WorkflowFilters>({ required: true })
-
-const { t } = useI18n()
-const labels = useWorkflowLabels()
-
-const ALL = '__all__'
-const CAPTION = 'text-[11px] font-medium tracking-[0.08em] text-subtle-foreground uppercase'
+const CAPTION = SECTION_TITLE_CLASS
+const ITEM_CLASS =
+  'flex min-h-8 cursor-default items-center gap-2 rounded-md px-3 py-1.5 text-sm outline-none data-disabled:opacity-50 data-highlighted:bg-accent'
+const SUB_CONTENT_CLASS = 'z-30 max-h-80 w-60 overflow-y-auto'
 const clearShortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘⌫' : 'Ctrl+⌫'
 
-const count = computed(() => activeFilterCount(filters.value))
+const { options, facets } = defineProps<{ options: BrowseOption[]; facets: WorkflowFacets }>()
+const browse = defineModel<string[]>('browse', { required: true })
+const filters = defineModel<WorkflowFilters>('filters', { required: true })
+const emit = defineEmits<{ clear: [] }>()
 
-const groups = computed<{ key: GroupKey; title: string; options: FacetOption[] }[]>(() => [
-  { key: 'useCase', title: t('workflows.filters.useCase'), options: facets.useCases },
-  { key: 'model', title: t('workflows.filters.model'), options: facets.models },
-  {
-    key: 'runsOn',
-    title: t('workflows.filters.runsOn'),
-    options: RUNS_ON.map((value) => ({ value, count: 0 }))
-  }
-])
+const { t, locale } = useI18n()
+const labels = useWorkflowLabels()
 
-function optionLabel(key: GroupKey, value: string): string {
-  if (key === 'useCase') return labels.useCase(value)
-  if (key === 'runsOn') return t(`workflows.filters.runsOnOption.${value}`)
+const count = computed(() => activeFilterCount(filters.value) + browse.value.length)
+
+const categories = computed(() =>
+  alphabetical(
+    options.filter((option) => option.kind === 'media' || option.kind === 'collection'),
+    labels.browseOption,
+    locale.value
+  )
+)
+
+const browseValue = computed(() => pickedLabel(browse.value.length))
+
+function toggleBrowse(value: string): void {
+  browse.value = browse.value.includes(value)
+    ? browse.value.filter((each) => each !== value)
+    : [...browse.value, value]
+}
+
+const groups = computed(() =>
+  (['model', 'runsOn'] as const)
+    .map((group) => ({ group, options: facets[group] }))
+    .filter((entry) => entry.options.length > 0)
+)
+
+function pickedLabel(picks: number): string {
+  return picks === 0 ? t('workflows.filters.all') : labels.count(picks)
+}
+
+function groupValue(group: FilterGroup): string {
+  return pickedLabel(filters.value[group].length)
+}
+
+function picked(group: FilterGroup, value: string): boolean {
+  return filters.value[group].includes(value)
+}
+
+function pick(group: FilterGroup, value: string): void {
+  filters.value = toggleFilter(filters.value, group, value)
+}
+
+function testIdOf(value: string): string {
   return value
+    .toLocaleLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
 }
-
-function valueLabel(key: GroupKey): string {
-  const value = filters.value[key]
-  return value === null ? t('workflows.filters.all') : optionLabel(key, value)
-}
-
-function pick(key: GroupKey, value: string): void {
-  filters.value = { ...filters.value, [key]: value === ALL ? null : value }
-}
-
-function clear(): void {
-  filters.value = { ...NO_FILTERS }
-}
-
-useEventListener(window, 'keydown', (event: KeyboardEvent) => {
-  if (event.key !== 'Backspace' || !(event.metaKey || event.ctrlKey) || count.value === 0) return
-  const target = event.target as HTMLElement | null
-  if (target && (target.tagName === 'INPUT' || target.isContentEditable)) return
-  if (shortcutBelongsToOverlay(event)) return
-  event.preventDefault()
-  clear()
-})
 </script>
 
 <template>
@@ -105,44 +113,67 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
       </Button>
     </template>
 
-    <MenuSub v-for="group in groups" :key="group.key">
-      <MenuSubTrigger class="h-[34px] w-full gap-3" :data-testid="`explore-filter-${group.key}`">
-        <span :class="['flex-1 text-left', CAPTION]">{{ group.title }}</span>
+    <MenuSub v-if="categories.length > 0">
+      <MenuSubTrigger class="h-[34px] w-full gap-3" data-testid="explore-filter-category">
+        <span :class="['flex-1 text-left', CAPTION]">{{ t('workflows.filters.category') }}</span>
         <span
           class="max-w-28 truncate text-[13px] text-muted-foreground"
-          :data-testid="`explore-filter-value-${group.key}`"
+          data-testid="explore-filter-value-category"
         >
-          {{ valueLabel(group.key) }}
+          {{ browseValue }}
         </span>
       </MenuSubTrigger>
-      <MenuSubContent :side-offset="6" class="z-30 max-h-80 w-56 overflow-y-auto">
-        <DropdownMenuRadioGroup
-          :model-value="filters[group.key] ?? ALL"
-          class="flex flex-col gap-0.5"
-          @update:model-value="pick(group.key, String($event))"
+      <MenuSubContent :side-offset="6" :class="SUB_CONTENT_CLASS">
+        <DropdownMenuCheckboxItem
+          v-for="option in categories"
+          :key="option.value"
+          :model-value="browse.includes(option.value)"
+          :class="ITEM_CLASS"
+          :data-testid="`workflow-browse-${testIdOf(option.value)}`"
+          @update:model-value="toggleBrowse(option.value)"
+          @select="(event: Event) => event.preventDefault()"
         >
-          <MenuRadioItem
-            :value="ALL"
-            :data-testid="`explore-filter-${group.key}-all`"
-            @select.prevent
-          >
-            {{ t('workflows.filters.all') }}
-          </MenuRadioItem>
-          <MenuRadioItem
-            v-for="option in group.options"
-            :key="option.value"
-            :value="option.value"
-            :data-testid="`explore-filter-${group.key}-${option.value}`"
-            @select.prevent
-          >
-            <span class="min-w-0 flex-1 truncate text-left">
-              {{ optionLabel(group.key, option.value) }}
-            </span>
-            <span v-if="option.count > 0" class="text-subtle-foreground tabular-nums">
-              {{ option.count }}
-            </span>
-          </MenuRadioItem>
-        </DropdownMenuRadioGroup>
+          <span class="min-w-0 flex-1 truncate text-left">{{ labels.browseOption(option) }}</span>
+          <span class="grid size-[15px] shrink-0 place-items-center">
+            <DropdownMenuItemIndicator>
+              <Check :size="15" aria-hidden="true" />
+            </DropdownMenuItemIndicator>
+          </span>
+        </DropdownMenuCheckboxItem>
+      </MenuSubContent>
+    </MenuSub>
+
+    <MenuSub v-for="entry in groups" :key="entry.group">
+      <MenuSubTrigger class="h-[34px] w-full gap-3" :data-testid="`explore-filter-${entry.group}`">
+        <span :class="['flex-1 text-left', CAPTION]">{{
+          t(`workflows.filters.${entry.group}`)
+        }}</span>
+        <span
+          class="max-w-28 truncate text-[13px] text-muted-foreground"
+          :data-testid="`explore-filter-value-${entry.group}`"
+        >
+          {{ groupValue(entry.group) }}
+        </span>
+      </MenuSubTrigger>
+      <MenuSubContent :side-offset="6" :class="SUB_CONTENT_CLASS">
+        <DropdownMenuCheckboxItem
+          v-for="option in entry.options"
+          :key="option.value"
+          :model-value="picked(entry.group, option.value)"
+          :class="ITEM_CLASS"
+          :data-testid="`workflow-filter-${entry.group}-${option.value}`"
+          @update:model-value="pick(entry.group, option.value)"
+          @select="(event: Event) => event.preventDefault()"
+        >
+          <span class="min-w-0 flex-1 truncate text-left">{{
+            labels.filterOption(entry.group, option)
+          }}</span>
+          <span class="grid size-[15px] shrink-0 place-items-center">
+            <DropdownMenuItemIndicator>
+              <Check :size="15" aria-hidden="true" />
+            </DropdownMenuItemIndicator>
+          </span>
+        </DropdownMenuCheckboxItem>
       </MenuSubContent>
     </MenuSub>
 
@@ -151,7 +182,7 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
       class="h-[34px] w-full"
       :disabled="count === 0"
       data-testid="explore-filters-clear"
-      @select="clear"
+      @select="emit('clear')"
     >
       <span class="flex-1 text-left">{{ t('workflows.filters.clear') }}</span>
       <kbd class="font-[inherit] text-[11px] text-subtle-foreground">{{ clearShortcut }}</kbd>

@@ -210,6 +210,53 @@ describe('useSessionStore', () => {
       expect(store.launchingInstances.get('inst-1')?.installationName).toBe('My Install')
     })
 
+    it('begins one session per launch, even when the launching event repeats', () => {
+      const launching = { installationId: 'inst-1', installationName: 'My Install' }
+      handlers['instance-launching']!(launching)
+      handlers['instance-launching']!(launching)
+      handlers['instance-started']!({ ...launching, port: 8188, mode: 'window' })
+      expect(store.sessionEpoch('inst-1')).toBe(1)
+
+      handlers['instance-launching']!(launching)
+      expect(store.sessionEpoch('inst-1')).toBe(2)
+    })
+
+    it('adopts the first start time it sees for a session and begins a new session when it changes', () => {
+      store.observeSessionStart('inst-1', 100)
+      expect(store.sessionEpoch('inst-1')).toBe(0)
+      store.observeSessionStart('inst-1', 100)
+      store.observeSessionStart('inst-1', undefined)
+      expect(store.sessionEpoch('inst-1')).toBe(0)
+
+      store.observeSessionStart('inst-1', 200)
+      expect(store.sessionEpoch('inst-1')).toBe(1)
+    })
+
+    it('counts a launch followed by its start time as one session', () => {
+      const launching = { installationId: 'inst-1', installationName: 'My Install' }
+      store.observeSessionStart('inst-1', 100)
+      handlers['instance-launching']!(launching)
+      handlers['instance-started']!({ ...launching, port: 8188, mode: 'window', startedAt: 200 })
+      expect(store.sessionEpoch('inst-1')).toBe(1)
+    })
+
+    it('begins a new session for a start that came without a launching event', () => {
+      const remote = {
+        installationId: 'inst-1',
+        installationName: 'Remote',
+        port: 0,
+        mode: 'remote'
+      }
+      handlers['instance-started']!(remote)
+      const connected = store.sessionEpoch('inst-1')
+      handlers['instance-started']!(remote)
+      expect(store.sessionEpoch('inst-1')).toBe(connected)
+
+      handlers['instance-stopped']!({ installationId: 'inst-1' })
+      handlers['instance-started']!(remote)
+      expect(store.sessionEpoch('inst-1')).toBe(connected + 1)
+    })
+
     it('clears launching on instance-launch-failed event', () => {
       handlers['instance-launching']!({ installationId: 'inst-1', installationName: 'My Install' })
       handlers['instance-launch-failed']!({ installationId: 'inst-1' })

@@ -1,21 +1,62 @@
-import type { KnownSettings } from '../../../main/settings'
+import type { KnownSettings } from '@comfyorg/desktop-host-contract/src/types/settings'
 import type {
   AuthStatus,
   ElectronApi,
   Installation,
   Unsubscribe,
   Workspace
-} from '../../../types/ipc'
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { en } from '../lib/i18nMessages'
 import {
   APP_CARDS,
+  BUNDLED_COMFY_TAG,
   HOME_WORKFLOWS,
   SOURCES,
+  homeRecentWorkflows,
   fieldOptionsFor,
   previewMachine,
   type PreviewMachine,
   type PreviewPlatform
 } from './fixtures'
+import type { CustomNodeSearchResult } from '@comfyorg/desktop-host-contract/src/shared/customNodeSearch'
+
+const PREVIEW_CUSTOM_NODES: CustomNodeSearchResult[] = [
+  {
+    id: 'comfyui-impact-pack',
+    name: 'ComfyUI Impact Pack',
+    description: 'Detector, detailer, upscaler and pipe nodes.',
+    downloads: 3_700_000,
+    flagged: true
+  },
+  {
+    id: 'comfyui-impact-subpack',
+    name: 'ComfyUI Impact Subpack',
+    description: 'Extra detector nodes that complement the Impact Pack.',
+    downloads: 2_400_000,
+    flagged: false
+  },
+  {
+    id: 'comfyui-videohelpersuite',
+    name: 'ComfyUI-VideoHelperSuite',
+    description: 'Nodes for loading, combining and saving video.',
+    downloads: 2_900_000,
+    flagged: false
+  },
+  {
+    id: 'comfyui_ipadapter_plus',
+    name: 'ComfyUI_IPAdapter_plus',
+    description: 'IPAdapter models for image prompting.',
+    downloads: 1_800_000,
+    flagged: false
+  }
+]
+
+function searchPreviewCustomNodes(query: string): CustomNodeSearchResult[] {
+  const needle = query.trim().toLowerCase()
+  return PREVIEW_CUSTOM_NODES.filter((node) =>
+    `${node.name} ${node.description}`.toLowerCase().includes(needle)
+  )
+}
 
 type CloudApi = ElectronApi['comfybuilder']
 
@@ -141,10 +182,13 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
       sourceId,
       sourceLabel: SOURCES.find((source) => source.id === sourceId)?.label ?? sourceId,
       sourceCategory: SOURCES.find((source) => source.id === sourceId)?.category ?? 'local',
-      version: selections.comfyVersion?.value,
-      variant: selections.variant?.value
+      version: BUNDLED_COMFY_TAG,
+      variant: selections.variant?.value,
+      autoUpdateComfyUI: true,
+      ...(selections.comfyVersion?.value ? { comfyVersionTag: selections.comfyVersion.value } : {})
     }),
     getDefaultInstallDir: async () => machine.installRoot,
+    searchCustomNodes: async (query) => searchPreviewCustomNodes(query),
     detectGPU: async () => machine.gpu,
     validateHardware: async () => ({ supported: true }),
     checkNvidiaDriver: async () => null,
@@ -278,9 +322,13 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     listCatalogWorkflows: async () => HOME_WORKFLOWS,
     savedCatalogWorkflows: async () => null,
     openCatalogWorkflow: async () => true,
+    listRecentWorkflows: async () => homeRecentWorkflows(),
+    openRecentWorkflow: async () => ({ opened: true }),
     catalogLocalBuildVersions: async () => ({}),
     catalogWorkflowNeeds: async () => null,
     launchCatalogWorkflow: async () => ({ opened: true }),
+    downloadCatalogWorkflowFile: async () => ({ downloaded: true }),
+    cancelCatalogWorkflowFile: async () => {},
     listApps: async () => APP_CARDS,
     listHiddenApps: async () => ({ apps: [] }),
     openHiddenAppDraft: async () => null,
@@ -313,6 +361,7 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     getLaunchingInstances: async () => [],
     getStoppingInstances: async () => [],
     getActiveOperations: async () => [],
+    isInstallRunning: async () => false,
     getLastCrashError: async () => null,
     getCrashInstances: async () => [],
     cancelLaunch: async () => {},
@@ -464,9 +513,17 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     openBuildsPage: async () => {},
     openSettingsPage: async () => {},
     installBuild: async () => ({ ok: false }),
-    promoteLocalInstance: async () => ({ ok: false }),
+    promoteLocalInstance: async () => ({
+      ok: false,
+      message: 'Not available in the preview.',
+      reason: 'other'
+    }),
     openAgentApp: async () => false,
-    prepareDeployHandoff: async () => ({ ok: false, message: 'Not available in the preview.' }),
+    prepareDeployHandoff: async () => ({
+      ok: false,
+      message: 'Not available in the preview.',
+      reason: 'other'
+    }),
     ...seed.cloud
   }
 
@@ -480,6 +537,8 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     onAppPageClosed: listen('onAppPageClosed'),
     onAppBackToListAsked: listen('onAppBackToListAsked'),
     onAppsListChanged: listen('onAppsListChanged'),
+    onCatalogWorkflowsArriving: listen('onCatalogWorkflowsArriving'),
+    onCatalogWorkflowFileProgress: listen('onCatalogWorkflowFileProgress'),
     onOpenDraftApp: listen('onOpenDraftApp'),
     onAppRunsChanged: listen('onAppRunsChanged'),
     onOpenRunningApp: listen('onOpenRunningApp'),

@@ -32,7 +32,7 @@ async function expectSidebarUpdate(kind: NonNullable<AppUpdateStateLike['kind']>
 }
 
 const QUESTION_ACTION = '[data-testid="base-alert-action"]'
-const QUESTION_CANCEL = '[data-testid="base-alert-cancel"]'
+const QUESTION_CANCEL = '[data-testid="base-alert-close-icon"]'
 
 async function expectUpdateQuestion(actionLabel: string): Promise<void> {
   await ctx.panel.waitForVisible(QUESTION_ACTION, { timeout: 5_000 })
@@ -97,6 +97,6 @@ test('clicking the ready sidebar desktop update asks to restart in the panel @wi
     true
   )
 
-  await expectUpdateQuestion('Restart & update')
+  await expectUpdateQuestion('Update & restart')
   await closeUpdateQuestionIfOpen()
 })

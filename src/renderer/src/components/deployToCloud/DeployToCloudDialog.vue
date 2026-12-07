@@ -22,7 +22,7 @@ import { MODAL_TITLE_CLASS } from '../../lib/modalTitle'
 import { useDeployToCloud, type HandoffOutcome } from '../../composables/useDeployToCloud'
 import { useModal } from '../../composables/useModal'
 import type { AgentApp, Installation } from '../../types/ipc'
-import { productLink } from '../../../../shared/productLink'
+import { productLink } from '@comfyorg/desktop-host-contract/src/shared/productLink'
 
 const MEDIA_BASE = 'https://media.comfy.org/website/cloud-deploy'
 const VIDEO_SOURCES = [
@@ -38,7 +38,7 @@ const COPIED_FOR_MS = 2000
 
 const { t, tm } = useI18n()
 const modal = useModal()
-const { target, close, setUpManually, openAgent, copyPrompt } = useDeployToCloud()
+const { target, close, dismiss, setUpManually, openAgent, copyPrompt } = useDeployToCloud()
 
 const points = computed<string[]>(() => {
   const raw = tm('devPlatform.deployToCloud.points')
@@ -78,8 +78,9 @@ function openDocs(): void {
 function pickSetUpManually(): void {
   const inst = target.value
   if (!inst || preparing.value) return
+  const promotion = setUpManually(inst)
   close()
-  void setUpManually(inst)
+  void promotion
 }
 
 async function runHandoff(
@@ -136,7 +137,7 @@ async function pickCopyPrompt(): Promise<void> {
     data-testid="deploy-to-cloud-dialog"
     overlay-class="deploy-to-cloud-overlay fixed inset-0 z-[1000] grid place-items-center bg-[var(--overlay-bg-heavy)] px-[clamp(16px,4vw,48px)] py-[clamp(32px,6vh,72px)]"
     content-class="deploy-to-cloud-panel relative flex w-[min(600px,100%)] max-h-full min-w-80 flex-col overflow-visible rounded-panel border border-solid border-border bg-[var(--modal-surface-bg)] px-5 pt-5 pb-4 text-foreground shadow-[var(--modal-surface-shadow)]"
-    @close="close"
+    @close="dismiss"
   >
     <Button
       type="button"
@@ -145,7 +146,7 @@ async function pickCopyPrompt(): Promise<void> {
       class="deploy-to-cloud-close absolute top-0 -right-12 z-2 size-9 rounded-full modal-close-fill [--modal-close-card:var(--modal-surface-bg)] text-foreground hover:text-foreground max-[860px]:top-3 max-[860px]:right-3"
       :aria-label="t('common.close')"
       data-testid="deploy-to-cloud-close"
-      @click="close"
+      @click="dismiss"
     >
       <X :size="18" />
     </Button>

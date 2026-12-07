@@ -14,7 +14,7 @@ const createFeedbackWidget = vi.hoisted(() =>
 vi.mock('@typeform/embed', () => ({ createWidget: createFeedbackWidget }))
 
 const catalogWorkflows = vi.hoisted(() => ({ enabled: true }))
-vi.mock('../../../shared/catalogWorkflows', () => ({
+vi.mock('@comfyorg/desktop-host-contract/src/shared/catalogWorkflows', () => ({
   catalogWorkflowsEnabled: () => catalogWorkflows.enabled
 }))
 beforeEach(() => {
@@ -91,7 +91,7 @@ vi.mock('./AssetsView.vue', () => ({
 vi.mock('./CatalogWorkflowDialog.vue', () => ({
   default: {
     name: 'CatalogWorkflowDialog',
-    props: ['workflow', 'installations', 'workspaceId'],
+    props: ['workflow', 'installations', 'workspaceId', 'fromPage'],
     emits: ['close'],
     template: '<div data-testid="workflow-dialog">{{ workflow.title }}</div>'
   }
@@ -99,7 +99,7 @@ vi.mock('./CatalogWorkflowDialog.vue', () => ({
 vi.mock('./BuildDetailsView.vue', () => ({
   default: {
     name: 'BuildDetailsView',
-    props: ['installation'],
+    props: ['installation', 'request'],
     emits: ['back', 'launch', 'show-progress'],
     template: '<div data-testid="build-details">{{ installation.name }}</div>'
   }
@@ -183,7 +183,7 @@ import { __resetLauncherPrefsForTest } from '../composables/useLauncherPrefs'
 import { useOverlay } from '../composables/useOverlay'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
 import { useProgressStore } from '../stores/progressStore'
-import { PERSONAL_WORKSPACE_ID } from '../../../shared/workspaces'
+import { PERSONAL_WORKSPACE_ID } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { TELEMETRY_ACTION_EVENT_NAME, type TelemetryActionEventDetail } from '../lib/telemetry'
 import { closeDeployToCloud, openDeployToCloud } from '../composables/useDeployToCloud'
 import type { Installation } from '../types/ipc'
@@ -374,6 +374,8 @@ function installMockApi(initial?: {
       return () => {}
     }),
     getAppUpdateState: vi.fn().mockResolvedValue({ kind: null, version: null, autoUpdate: true }),
+    isInstallRunning: vi.fn().mockResolvedValue(false),
+    getActiveOperations: vi.fn().mockResolvedValue([]),
     onAppUpdateStateChanged: vi.fn(() => () => {}),
     installUpdate: state.installUpdate,
     downloadUpdate: state.downloadUpdate,
@@ -436,6 +438,7 @@ function installMockApi(initial?: {
     listHomeWorkflows: vi.fn(async () => []),
     listCatalogWorkflows: vi.fn(async () => []),
     savedCatalogWorkflows: vi.fn(async () => null),
+    onCatalogWorkflowsArriving: vi.fn(() => () => {}),
     openCatalogWorkflow: vi.fn(async () => true),
     listApps: vi.fn(async () => []),
     listHiddenApps: vi.fn(async () => ({ apps: [] })),
@@ -1339,7 +1342,7 @@ describe('PanelApp', () => {
     expect(wrapper.get('[data-testid="app-sidebar-home"]').attributes('aria-current')).toBe('page')
     expect(wrapper.find('[data-testid="app-sidebar-workflows"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="workflows-view"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="home-workflows-tab"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="home-workflows"]').exists()).toBe(false)
     expect(window.api.listHomeWorkflows).not.toHaveBeenCalled()
   })
 
@@ -1630,6 +1633,114 @@ describe('PanelApp', () => {
     expect(wrapper.get('[data-testid="sidebar-create"]').attributes('aria-current')).toBeUndefined()
   })
 
+  it('opens a build pressed on its build page while it starts once it is ready, without a second start', async () => {
+    mockState.installations = [SAMPLE_INSTALL]
+    const api = (window as unknown as { api: Record<string, ReturnType<typeof vi.fn>> }).api
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    const wrapper = mountPanel()
+    await flushPromises()
+    await showBuilds(wrapper)
+    wrapper.findComponent({ name: 'ChooserView' }).vm.$emit('open-details', SAMPLE_INSTALL)
+    await flushPromises()
+    const launching = { installationId: 'test-id', installationName: 'Test Install' }
+    api.onInstanceLaunching.mock.calls.forEach(([listener]) => listener(launching))
+    await flushPromises()
+
+    wrapper.findComponent({ name: 'BuildDetailsView' }).vm.$emit('launch', SAMPLE_INSTALL)
+    await flushPromises()
+    expect(api.runAction).not.toHaveBeenCalled()
+    expect(api.focusComfyWindow).not.toHaveBeenCalled()
+
+    api.onInstanceStarted.mock.calls.forEach(([listener]) =>
+      listener({ ...launching, mode: 'console' })
+    )
+    await flushPromises()
+
+    expect(api.focusComfyWindow).toHaveBeenCalledTimes(1)
+    expect(api.focusComfyWindow).toHaveBeenCalledWith('test-id')
+    expect(api.runAction).not.toHaveBeenCalled()
+  })
+
+  it('drops a build waiting to start once another build is opened from its build page', async () => {
+    const other = { ...SAMPLE_INSTALL, id: 'other-id', name: 'Image Lab' }
+    mockState.installations = [SAMPLE_INSTALL, other]
+    const api = (window as unknown as { api: Record<string, ReturnType<typeof vi.fn>> }).api
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    const wrapper = mountPanel()
+    await flushPromises()
+    await showBuilds(wrapper)
+    const otherRunning = { installationId: 'other-id', installationName: 'Image Lab' }
+    api.onInstanceStarted.mock.calls.forEach(([listener]) =>
+      listener({ ...otherRunning, mode: 'console' })
+    )
+    const launching = { installationId: 'test-id', installationName: 'Test Install' }
+    api.onInstanceLaunching.mock.calls.forEach(([listener]) => listener(launching))
+    await flushPromises()
+
+    wrapper.findComponent({ name: 'ChooserView' }).vm.$emit('open-details', SAMPLE_INSTALL)
+    await flushPromises()
+    wrapper.findComponent({ name: 'BuildDetailsView' }).vm.$emit('launch', SAMPLE_INSTALL)
+    await flushPromises()
+    wrapper.findComponent({ name: 'ChooserView' }).vm.$emit('open-details', other)
+    await flushPromises()
+    wrapper.findComponent({ name: 'BuildDetailsView' }).vm.$emit('launch', other)
+    await flushPromises()
+    api.focusComfyWindow.mockClear()
+
+    api.onInstanceStarted.mock.calls.forEach(([listener]) =>
+      listener({ ...launching, mode: 'console' })
+    )
+    await flushPromises()
+
+    expect(api.focusComfyWindow, 'the first build no longer takes focus').not.toHaveBeenCalled()
+  })
+
+  it('drops a build waiting to start once another build is opened from its menu', async () => {
+    const cloud = {
+      ...SAMPLE_INSTALL,
+      id: 'cloud-id',
+      name: 'Comfy Cloud',
+      sourceId: 'cloud',
+      sourceCategory: 'cloud'
+    }
+    mockState.installations = [SAMPLE_INSTALL, cloud]
+    const api = vi.mocked(window.api)
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    const wrapper = mountPanel()
+    await flushPromises()
+    await showBuilds(wrapper)
+    api.onInstanceStarted.mock.calls.forEach(([listener]) =>
+      listener({ installationId: 'cloud-id', installationName: 'Comfy Cloud', mode: 'window' })
+    )
+    const launching = { installationId: 'test-id', installationName: 'Test Install' }
+    api.onInstanceLaunching.mock.calls.forEach(([listener]) => listener(launching))
+    await flushPromises()
+
+    wrapper.findComponent({ name: 'ChooserView' }).vm.$emit('open-details', SAMPLE_INSTALL)
+    await flushPromises()
+    wrapper.findComponent({ name: 'BuildDetailsView' }).vm.$emit('launch', SAMPLE_INSTALL)
+    await flushPromises()
+    await wrapper.get('[data-testid="app-sidebar-home"]').trigger('click')
+    await flushPromises()
+    await wrapper
+      .get('[data-testid="home-build"][data-build-id="cloud-id"] [data-testid="home-build-more"]')
+      .trigger('click')
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-testid="build-menu-launch"]')).not.toBeNull()
+    )
+    document.querySelector<HTMLElement>('[data-testid="build-menu-launch"]')!.click()
+    await flushPromises()
+    expect(api.focusComfyWindow).toHaveBeenCalledWith('cloud-id')
+    api.focusComfyWindow.mockClear()
+
+    api.onInstanceStarted.mock.calls.forEach(([listener]) =>
+      listener({ ...launching, mode: 'console' })
+    )
+    await flushPromises()
+
+    expect(api.focusComfyWindow, 'the first build no longer takes focus').not.toHaveBeenCalled()
+  })
+
   it('opens a build pressed on Home while it starts once it is ready, after the person moved on to Apps and Assets', async () => {
     mockState.installations = [SAMPLE_INSTALL]
     const api = (window as unknown as { api: Record<string, ReturnType<typeof vi.fn>> }).api
@@ -1767,7 +1878,7 @@ describe('PanelApp', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="workflows-view"]').isVisible()).toBe(true)
-    expect(wrapper.get('h1').text()).toBe('Workflows')
+    expect(wrapper.get('h1').text()).toBe('Templates')
     expect(current()).toEqual(['app-sidebar-workflows'])
     expect(window.api.navigatePanel).toHaveBeenLastCalledWith('workflows')
 
@@ -1785,7 +1896,6 @@ describe('PanelApp', () => {
     const wrapper = mountPanel()
     await flushPromises()
 
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
     await wrapper.get('[data-testid="home-see-all-apps"]').trigger('click')
     await flushPromises()
 
@@ -1902,10 +2012,10 @@ describe('PanelApp', () => {
       'Upscale 4x is still making something. 3 other apps are already running, so switching stops it.'
     )
     expect(dialogButton('base-alert-action')!.textContent?.trim()).toBe('Switch')
-    expect(dialogButton('base-alert-cancel')!.textContent?.trim()).toBe('Stay')
+    expect(dialogButton('base-alert-cancel')).toBeNull()
     expect(wrapper.get('[data-testid="app-page-host"]').attributes('aria-label')).toBe('Upscale 4x')
 
-    dialogButton('base-alert-cancel')!.click()
+    dialogButton('base-alert-close-icon')!.click()
     await vi.waitFor(() => expect(dialogButton('base-alert-action')).toBeNull())
     expect(wrapper.get('[data-testid="app-page-host"]').attributes('aria-label')).toBe('Upscale 4x')
 
@@ -1939,18 +2049,17 @@ describe('PanelApp', () => {
     await wrapper.get('[data-testid="app-sidebar-apps"]').trigger('click')
     await flushPromises()
     await wrapper.get('[data-testid="app-card-cutout"]').trigger('click')
-    await vi.waitFor(() => expect(dialogButton('base-alert-cancel')).not.toBeNull())
+    await vi.waitFor(() => expect(dialogButton('base-alert-close-icon')).not.toBeNull())
     expect(window.api.appSwitchStopsRun).toHaveBeenLastCalledWith('cutout')
-    dialogButton('base-alert-cancel')!.click()
+    dialogButton('base-alert-close-icon')!.click()
     await flushPromises()
     expect(wrapper.find('[data-testid="app-page-host"]').exists()).toBe(false)
 
     await wrapper.get('[data-testid="app-sidebar-home"]').trigger('click')
     await flushPromises()
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
-    await wrapper.get('[data-testid="home-carousel-card"][aria-current="true"]').trigger('click')
-    await vi.waitFor(() => expect(dialogButton('base-alert-cancel')).not.toBeNull())
-    dialogButton('base-alert-cancel')!.click()
+    await wrapper.get('[data-testid="home-apps"] [data-testid="home-row-card"]').trigger('click')
+    await vi.waitFor(() => expect(dialogButton('base-alert-close-icon')).not.toBeNull())
+    dialogButton('base-alert-close-icon')!.click()
     await flushPromises()
     expect(wrapper.find('[data-testid="app-page-host"]').exists()).toBe(false)
   })
@@ -1998,9 +2107,9 @@ describe('PanelApp', () => {
       document.querySelector<HTMLElement>(`[data-testid="${testId}"]`)
 
     mockState.openRunningAppCallbacks.forEach((cb) => cb('cutout'))
-    await vi.waitFor(() => expect(dialogButton('base-alert-cancel')).not.toBeNull())
+    await vi.waitFor(() => expect(dialogButton('base-alert-close-icon')).not.toBeNull())
     expect(wrapper.find('.panel-comfy-lifecycle').exists()).toBe(true)
-    dialogButton('base-alert-cancel')!.click()
+    dialogButton('base-alert-close-icon')!.click()
     await flushPromises()
 
     expect(wrapper.find('.panel-comfy-lifecycle').exists()).toBe(true)
@@ -2281,10 +2390,8 @@ describe('PanelApp', () => {
     const wrapper = await openTheRelightDraftFromDevelopment()
     await wrapper.get('[data-testid="app-sidebar-home"]').trigger('click')
     await flushPromises()
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
-    await flushPromises()
 
-    await wrapper.get('[data-testid="home-carousel-card"][aria-current="true"]').trigger('click')
+    await wrapper.get('[data-testid="home-apps"] [data-testid="home-row-card"]').trigger('click')
     await vi.waitFor(() =>
       expect(wrapper.get('[data-testid="app-page-host"]').attributes('aria-label')).toBe('Relight')
     )
@@ -2955,14 +3062,13 @@ describe('PanelApp', () => {
     ])
     const wrapper = mountPanel()
     await flushPromises()
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
     expect(
       wrapper
-        .findAll('[data-testid="home-carousel-name"]')
-        .map((name) => name.text().replace('Enlarge a picture.', ''))
+        .findAll('[data-testid="home-apps"] [data-testid="home-row-title"]')
+        .map((title) => title.text())
     ).toEqual(['Upscale 4x', 'Remove Background'])
 
-    await wrapper.get('[data-testid="home-carousel-card"][aria-current="true"]').trigger('click')
+    await wrapper.get('[data-testid="home-apps"] [data-testid="home-row-card"]').trigger('click')
     await flushPromises()
 
     expect(wrapper.find('[data-testid="home-view"]').exists()).toBe(false)
@@ -2977,8 +3083,7 @@ describe('PanelApp', () => {
     ])
     const wrapper = mountPanel()
     await flushPromises()
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
-    await wrapper.get('[data-testid="home-carousel-card"][aria-current="true"]').trigger('click')
+    await wrapper.get('[data-testid="home-apps"] [data-testid="home-row-card"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="app-page-host"]').exists()).toBe(true)
 
@@ -3004,8 +3109,7 @@ describe('PanelApp', () => {
     ])
     const wrapper = mountPanel()
     await flushPromises()
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
-    await wrapper.get('[data-testid="home-carousel-card"][aria-current="true"]').trigger('click')
+    await wrapper.get('[data-testid="home-apps"] [data-testid="home-row-card"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="app-page-host"]').exists()).toBe(true)
     const appPageWentBackToAllApps = vi.mocked(window.api.onAppPageClosed).mock.calls.at(-1)![0]
@@ -3032,8 +3136,7 @@ describe('PanelApp', () => {
     ])
     const wrapper = mountPanel()
     await flushPromises()
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
-    await wrapper.get('[data-testid="home-carousel-card"][aria-current="true"]').trigger('click')
+    await wrapper.get('[data-testid="home-apps"] [data-testid="home-row-card"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="app-page-host"]').exists()).toBe(true)
 
@@ -3139,7 +3242,6 @@ describe('PanelApp', () => {
     await flushPromises()
     const events = captureTelemetry()
 
-    await wrapper.get('[data-testid="home-apps-tab"]').trigger('click')
     await wrapper.get('[data-testid="home-see-all-apps"]').trigger('click')
     await flushPromises()
 
@@ -3175,9 +3277,13 @@ describe('PanelApp', () => {
     vi.mocked(window.api.listCatalogWorkflows).mockResolvedValue([workflow])
     const wrapper = mountPanel()
     await flushPromises()
+    const events = captureTelemetry()
 
-    await wrapper.get('[data-testid="home-carousel-card"][aria-current="true"]').trigger('click')
+    await wrapper
+      .get('[data-testid="home-workflows"] [data-testid="home-row-card"]')
+      .trigger('click')
     expect(wrapper.get('[data-testid="workflow-dialog"]').text()).toBe(workflow.title)
+    expect(wrapper.findComponent({ name: 'CatalogWorkflowDialog' }).props('fromPage')).toBe('home')
     wrapper.findComponent({ name: 'CatalogWorkflowDialog' }).vm.$emit('close')
     await flushPromises()
 
@@ -3197,6 +3303,19 @@ describe('PanelApp', () => {
     const dialog = wrapper.findComponent({ name: 'CatalogWorkflowDialog' })
     expect(dialog.props('installations')).toEqual([SAMPLE_INSTALL])
     expect(dialog.props('workspaceId')).toBe('personal')
+    expect(dialog.props('fromPage')).toBe('templates')
+    expect(
+      events.filter(({ actionName }) => actionName === 'comfy.desktop.templates.view')
+    ).toEqual([
+      {
+        actionName: 'comfy.desktop.templates.view',
+        context: { template_id: 'upscale-detail', from_page: 'home', position: 0 }
+      },
+      {
+        actionName: 'comfy.desktop.templates.view',
+        context: { template_id: 'upscale-detail', from_page: 'templates', position: 0 }
+      }
+    ])
 
     useDashboardScopeStore().selectedWorkspaceId = 'another-workspace'
     await flushPromises()
@@ -3252,6 +3371,43 @@ describe('PanelApp', () => {
 
     expect(wrapper.find('[data-testid="build-details"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="chooser-view"]').attributes('data-visible')).toBe('true')
+  })
+
+  it('runs a build action on its page instead of the old build popup in the main window', async () => {
+    window.history.replaceState({}, '', '/?panel=chooser&firstUseCompleted=true')
+    const wrapper = mountPanel()
+    await flushPromises()
+    const api = (window as unknown as { api: { openInstancePicker: ReturnType<typeof vi.fn> } }).api
+
+    mockState.panelTriggerOverlayCallbacks.forEach((cb) =>
+      cb({ kind: 'picker-install-action', installationId: 'test-id', actionId: 'restore-snapshot' })
+    )
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="build-details"]').text()).toBe(SAMPLE_INSTALL.name)
+    expect(wrapper.findComponent({ name: 'BuildDetailsView' }).props('request')).toMatchObject({
+      initialTab: 'snapshots',
+      autoAction: null
+    })
+    expect(api.openInstancePicker).not.toHaveBeenCalled()
+  })
+
+  it('keeps the build popup for build actions in a ComfyUI window, which has no build page', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+    const api = (window as unknown as { api: { openInstancePicker: ReturnType<typeof vi.fn> } }).api
+
+    mockState.panelTriggerOverlayCallbacks.forEach((cb) =>
+      cb({ kind: 'picker-install-action', installationId: 'test-id', actionId: 'rename' })
+    )
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="build-details"]').exists()).toBe(false)
+    expect(api.openInstancePicker).toHaveBeenCalledExactlyOnceWith({
+      installationId: 'test-id',
+      initialTab: 'config',
+      autoAction: 'rename'
+    })
   })
 
   it("leaves a build's details when the window switches screens", async () => {
@@ -5137,8 +5293,8 @@ describe('PanelApp', () => {
 
     expect(mockModal.confirm).toHaveBeenCalledTimes(1)
     expect(mockModal.confirm.mock.calls[0]?.[0]).toMatchObject({
-      title: 'Desktop update ready',
-      confirmLabel: 'Restart & update'
+      title: 'Comfy Desktop v1.2.3 is ready',
+      confirmLabel: 'Update & restart'
     })
     expect(mockState.installUpdate).toHaveBeenCalledTimes(1)
   })
@@ -5185,7 +5341,7 @@ describe('PanelApp', () => {
 
     expect(mockModal.confirm).toHaveBeenCalledTimes(1)
     expect(mockModal.confirm.mock.calls[0]?.[0]).toMatchObject({
-      title: 'Desktop update ready'
+      title: 'Comfy Desktop v1.2.3 is ready'
     })
     expect(mockState.installUpdate).toHaveBeenCalledTimes(1)
   })
@@ -5379,7 +5535,7 @@ describe('PanelApp', () => {
       expect(document.body.textContent).toContain('Close anyway?')
       expect(document.body.textContent).toContain('Remove Background is still making something.')
       expect(dialogButton('base-alert-action')!.textContent?.trim()).toBe('Close')
-      dialogButton('base-alert-cancel')!.click()
+      dialogButton('base-alert-close-icon')!.click()
       await flushPromises()
 
       expect(window.api.respondCloseRequest).toHaveBeenCalledWith({

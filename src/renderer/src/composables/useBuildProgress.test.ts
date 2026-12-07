@@ -5,8 +5,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import { stubWindowApi } from '../lib/stubWindowApi'
 import { useProgressStore } from '../stores/progressStore'
 import type { ActionResult, Installation, ProgressData } from '../types/ipc'
-import { buildLaunchPhases } from '../../../main/lib/launchPhases'
-import { createLaunchProgressTracker } from '../../../main/lib/launchProgress'
+import { buildLaunchPhases } from '@comfyorg/desktop-host-contract/src/shared/launchPhases'
+import { createLaunchProgressTracker } from '@comfyorg/desktop-host-contract/src/shared/launchProgress'
 import { useBuildProgress } from './useBuildProgress'
 
 vi.mock('../lib/telemetry', () => ({

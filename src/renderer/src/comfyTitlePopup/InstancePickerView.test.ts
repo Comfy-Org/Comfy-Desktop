@@ -3,7 +3,10 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useSessionStore } from '../stores/sessionStore'
 
-import { NAV_LABEL, type NavDecision } from '../../../shared/navigation/navDecision'
+import {
+  NAV_LABEL,
+  type NavDecision
+} from '@comfyorg/desktop-host-contract/src/shared/navigation/navDecision'
 import '../assets/main.css'
 import InstancePickerView from './InstancePickerView.vue'
 
@@ -63,6 +66,7 @@ interface MockSnapshot {
   runningInstallationIds: string[]
   runningSessionStartedAt?: Record<string, number>
   launchingInstallationIds?: string[]
+  launchingSessionStartedAt?: Record<string, number>
   unhostedLaunchingInstallationIds?: string[]
   selectedInstallationId?: string | null
   pickerSelectionEpoch?: number
@@ -143,8 +147,7 @@ function fewBuilds(count: number): MockInstall[] {
   )
 }
 
-async function mountPicker(snapshot: MockSnapshot) {
-  const pinia = createPinia()
+async function mountPicker(snapshot: MockSnapshot, pinia = createPinia()) {
   const enriched = {
     selectedInstallationId: snapshot.activeInstallationId,
     selectedSettings: null,
@@ -271,6 +274,135 @@ describe('comfyTitlePopup/InstancePickerView', () => {
         }
       })
       expect(store.runningInstances.get('a')?.startedAt).toBe(200)
+    })
+
+    it('begins a new build session when a snapshot shows the build restarted', async () => {
+      const snapshot = {
+        installs: [makeInstall({ id: 'a', name: 'Alpha' })],
+        activeInstallationId: null,
+        runningInstallationIds: ['a'],
+        runningSessionStartedAt: { a: 100 }
+      }
+      const wrapper = await mountPicker(snapshot)
+      const store = useSessionStore()
+      const before = store.sessionEpoch('a')
+
+      await wrapper.setProps({
+        snapshot: { ...wrapper.props('snapshot'), runningSessionStartedAt: { a: 100 } }
+      })
+      expect(store.sessionEpoch('a')).toBe(before)
+
+      await wrapper.setProps({
+        snapshot: { ...wrapper.props('snapshot'), runningSessionStartedAt: { a: 200 } }
+      })
+      expect(store.sessionEpoch('a')).toBe(before + 1)
+    })
+
+    it('counts a restart seen as launching and then running as one build session', async () => {
+      const wrapper = await mountPicker({
+        installs: [makeInstall({ id: 'a', name: 'Alpha' })],
+        activeInstallationId: null,
+        runningInstallationIds: ['a'],
+        runningSessionStartedAt: { a: 100 }
+      })
+      const store = useSessionStore()
+      const before = store.sessionEpoch('a')
+
+      await wrapper.setProps({
+        snapshot: {
+          ...wrapper.props('snapshot'),
+          runningInstallationIds: [],
+          launchingInstallationIds: ['a'],
+          runningSessionStartedAt: {}
+        }
+      })
+      await wrapper.setProps({
+        snapshot: {
+          ...wrapper.props('snapshot'),
+          runningInstallationIds: ['a'],
+          launchingInstallationIds: [],
+          runningSessionStartedAt: { a: 200 }
+        }
+      })
+      expect(store.sessionEpoch('a')).toBe(before + 1)
+    })
+
+    it('does not count a launch it stopped watching as the build it finds running when it opens again', async () => {
+      const pinia = createPinia()
+      const installs = [makeInstall({ id: 'a', name: 'Alpha' })]
+      const watching = await mountPicker(
+        {
+          installs,
+          activeInstallationId: null,
+          runningInstallationIds: [],
+          launchingInstallationIds: ['a']
+        },
+        pinia
+      )
+      const store = useSessionStore()
+      const watchedLaunch = store.sessionEpoch('a')
+      watching.unmount()
+
+      await mountPicker(
+        {
+          installs,
+          activeInstallationId: null,
+          runningInstallationIds: ['a'],
+          runningSessionStartedAt: { a: 200 }
+        },
+        pinia
+      )
+      expect(store.sessionEpoch('a')).not.toBe(watchedLaunch)
+    })
+
+    it('keeps the launch session when it opens again while the same launch is still going', async () => {
+      const pinia = createPinia()
+      const launchingSnapshot = {
+        installs: [makeInstall({ id: 'a', name: 'Alpha' })],
+        activeInstallationId: null,
+        runningInstallationIds: [],
+        launchingInstallationIds: ['a'],
+        launchingSessionStartedAt: { a: 100 }
+      }
+      const watching = await mountPicker(launchingSnapshot, pinia)
+      const store = useSessionStore()
+      const watchedLaunch = store.sessionEpoch('a')
+      watching.unmount()
+
+      await mountPicker(launchingSnapshot, pinia)
+      expect(store.sessionEpoch('a')).toBe(watchedLaunch)
+      expect(store.isLaunching('a')).toBe(true)
+    })
+
+    it('gives a retried launch its own session when it opens again after the first launch failed while closed', async () => {
+      const pinia = createPinia()
+      const installs = [makeInstall({ id: 'a', name: 'Alpha' })]
+      const watching = await mountPicker(
+        {
+          installs,
+          activeInstallationId: null,
+          runningInstallationIds: [],
+          launchingInstallationIds: ['a'],
+          launchingSessionStartedAt: { a: 100 }
+        },
+        pinia
+      )
+      const store = useSessionStore()
+      const failedLaunch = store.sessionEpoch('a')
+      watching.unmount()
+
+      await mountPicker(
+        {
+          installs,
+          activeInstallationId: null,
+          runningInstallationIds: [],
+          launchingInstallationIds: ['a'],
+          launchingSessionStartedAt: { a: 200 }
+        },
+        pinia
+      )
+      expect(store.sessionEpoch('a')).not.toBe(failedLaunch)
+      expect(store.isLaunching('a')).toBe(true)
     })
 
     it('selects a row on click without launching', async () => {

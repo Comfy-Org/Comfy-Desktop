@@ -21,5 +21,10 @@
     },
     "types": ["vitest/globals"]
   },
-  "include": ["src/**/*.test.ts", "locales/*.json", "src/types/css.d.ts"]
+  "include": [
+    "src/**/*.test.ts",
+    "packages/host-contract/src/**/*.test.ts",
+    "locales/*.json",
+    "packages/host-contract/src/types/css.d.ts"
+  ]
 }

@@ -6,11 +6,13 @@ import type {
   DraftClosingStop,
   AppPageStatus,
   AppRun,
+  CatalogWorkflow,
+  CatalogWorkflowFileProgress,
   ElectronApi,
   HomeTourReplayState,
   ResolvedTheme,
   AdoptPromptRequest
-} from '../types/ipc'
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 export function buildElectronApi(): ElectronApi {
   return {
@@ -22,6 +24,7 @@ export function buildElectronApi(): ElectronApi {
     buildInstallation: (sourceId, selections) =>
       ipcRenderer.invoke('build-installation', sourceId, selections),
     getDefaultInstallDir: () => ipcRenderer.invoke('get-default-install-dir'),
+    searchCustomNodes: (query) => ipcRenderer.invoke('search-custom-nodes', query),
     detectGPU: () => ipcRenderer.invoke('detect-gpu'),
     validateHardware: () => ipcRenderer.invoke('validate-hardware'),
     checkNvidiaDriver: () => ipcRenderer.invoke('check-nvidia-driver'),
@@ -132,11 +135,30 @@ export function buildElectronApi(): ElectronApi {
     listHomeWorkflows: () => ipcRenderer.invoke('catalog:list-home-workflows'),
     listCatalogWorkflows: () => ipcRenderer.invoke('catalog:list-workflows'),
     savedCatalogWorkflows: () => ipcRenderer.invoke('catalog:saved-workflows'),
+    onCatalogWorkflowsArriving: (callback) => {
+      const handler = (_event: IpcRendererEvent, cards: CatalogWorkflow[]): void => callback(cards)
+      ipcRenderer.on('catalog:workflows-arriving', handler)
+      return () => ipcRenderer.removeListener('catalog:workflows-arriving', handler)
+    },
     openCatalogWorkflow: (id) => ipcRenderer.invoke('catalog:open-workflow', id),
+    listRecentWorkflows: (buildIds, workspaceId) =>
+      ipcRenderer.invoke('workflows:list-recent', buildIds, workspaceId),
+    openRecentWorkflow: ({ installationId, path, workspaceId, account }) =>
+      ipcRenderer.invoke('workflows:open-recent', { installationId, path, workspaceId, account }),
     catalogLocalBuildVersions: () => ipcRenderer.invoke('catalog:local-build-versions'),
     catalogWorkflowNeeds: (id) => ipcRenderer.invoke('catalog:workflow-needs', id),
     launchCatalogWorkflow: (id, target, workspaceId, options) =>
       ipcRenderer.invoke('catalog:launch-workflow', id, target, workspaceId, options),
+    downloadCatalogWorkflowFile: (id, build, workspaceId, file) =>
+      ipcRenderer.invoke('catalog:download-workflow-file', id, build, workspaceId, file),
+    cancelCatalogWorkflowFile: (id, build, file) =>
+      ipcRenderer.invoke('catalog:cancel-workflow-file', id, build, file),
+    onCatalogWorkflowFileProgress: (callback) => {
+      const handler = (_event: IpcRendererEvent, progress: CatalogWorkflowFileProgress): void =>
+        callback(progress)
+      ipcRenderer.on('catalog:workflow-file-progress', handler)
+      return () => ipcRenderer.removeListener('catalog:workflow-file-progress', handler)
+    },
     listApps: () => ipcRenderer.invoke('apps:list'),
     listHiddenApps: () => ipcRenderer.invoke('apps:list-hidden'),
     openHiddenAppDraft: (appId) => ipcRenderer.invoke('apps:open-hidden-draft', appId),
@@ -250,6 +272,7 @@ export function buildElectronApi(): ElectronApi {
     getLaunchingInstances: () => ipcRenderer.invoke('get-launching-instances'),
     getStoppingInstances: () => ipcRenderer.invoke('get-stopping-instances'),
     getActiveOperations: () => ipcRenderer.invoke('get-active-operations'),
+    isInstallRunning: () => ipcRenderer.invoke('is-install-running'),
     getLastCrashError: (installationId: string) =>
       ipcRenderer.invoke('get-last-crash-error', installationId),
     getCrashInstances: () => ipcRenderer.invoke('get-crash-instances'),
