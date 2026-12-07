@@ -274,6 +274,10 @@ describe('where a catalog workflow can open', () => {
       bestChoice(targetChoices(context({ signedIn: false })), null, true)?.key,
       'signed out'
     ).toBe('cloud')
+    expect(
+      bestChoice(targetChoices(context({ online: false })), null, true)?.key,
+      'offline, so Comfy Cloud cannot open it now'
+    ).toBe('local:lab')
     expect(bestChoice(choices, 'local', true)?.key, 'ran on this computer last').toBe('local:lab')
     expect(
       bestChoice(

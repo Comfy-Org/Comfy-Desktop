@@ -1265,17 +1265,35 @@ describe('opening a catalog workflow', () => {
     next.unmount()
   })
 
-  it.each([
-    ['a Mac', { platform: 'darwin' as const }],
-    ['a computer with no graphics card', { platform: 'win32' as const, noGpu: true as const }]
-  ])('offers Comfy Cloud first on %s', async (_computer, machine) => {
-    catalogMachine.mockResolvedValue(machine)
+  it('offers Comfy Cloud first on a Mac from the first frame', async () => {
+    window.api.platform = 'darwin'
+    catalogMachine.mockReturnValue(new Promise(() => {}))
 
     const wrapper = await mountDialog([LAB, CLOUD])
 
     expect(wrapper.get('[data-testid="catalog-workflow-action"]').text()).toContain(
       'Open in Comfy Cloud'
     )
+    expect(catalogMachine, 'a Mac needs no graphics card check').not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('waits for the graphics card check before offering this computer', async () => {
+    let answer: (machine: Awaited<ReturnType<ElectronApi['catalogMachine']>>) => void = () => {}
+    catalogMachine.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+
+    const wrapper = await mountDialog([LAB, CLOUD])
+    const action = wrapper.get('[data-testid="catalog-workflow-action"]')
+
+    expect(wrapper.get('[data-testid="catalog-workflow-target-status"]').text()).toContain(
+      'checking files'
+    )
+    expect(action.attributes('disabled'), 'no download starts before the answer').toBeDefined()
+
+    answer({ platform: 'win32', noGpu: true })
+    await flushPromises()
+
+    expect(action.text()).toContain('Open in Comfy Cloud')
     wrapper.unmount()
   })
 

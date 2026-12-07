@@ -103,7 +103,7 @@ const online = useOnline()
 
 const versions = ref<LocalBuildVersions>({})
 const needs = ref<CatalogWorkflowNeeds | null | undefined>(undefined)
-const cloudFirst = ref(false)
+const cloudFirst = ref<boolean | undefined>(window.api.platform === 'darwin' ? true : undefined)
 const pickedKey = ref<string | null>(null)
 
 function pick(key: string | null): void {
@@ -159,7 +159,7 @@ const choices = computed(() =>
     workflow: props.workflow,
     installations: props.installations,
     versions: versions.value,
-    needs: needs.value,
+    needs: cloudFirst.value === undefined ? undefined : needs.value,
     isRunning: (id) => sessionStore.isRunning(id),
     signedIn: authStore.isSignedIn,
     online: online.value
@@ -171,7 +171,7 @@ const selected = computed<TargetChoice | null>(
     bestChoice(
       choices.value,
       isRunWhere(lastRunWhere.value) ? lastRunWhere.value : null,
-      cloudFirst.value
+      cloudFirst.value === true
     )
 )
 
@@ -655,6 +655,7 @@ async function newestVersions(read: Promise<VersionsRead>): Promise<VersionsRead
 }
 
 async function loadMachine(): Promise<void> {
+  if (cloudFirst.value !== undefined) return
   const machine = await Promise.resolve()
     .then(() => window.api.catalogMachine())
     .catch(() => null)

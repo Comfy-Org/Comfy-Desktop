@@ -151,7 +151,7 @@ export function prefersCloud(machine: ComfyDesktopMachine | null | undefined): b
 
 function preference(choice: TargetChoice, cloudFirst: boolean): number {
   if (choice.disabled) return 99
-  if (choice.where === 'cloud' && cloudFirst) return -1
+  if (choice.where === 'cloud' && cloudFirst && choice.state !== 'offline') return -1
   if (choice.where === 'local' && choice.state === 'ready') return choice.running ? 0 : 1
   if (choice.where === 'local' && lacksOnlyInputs(choice)) return choice.running ? 2 : 3
   if (choice.where === 'local' && choice.state === 'checking') return choice.running ? 4 : 5
