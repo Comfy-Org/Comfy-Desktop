@@ -1284,16 +1284,23 @@ describe('opening a catalog workflow', () => {
 
     const wrapper = await mountDialog([LAB, CLOUD])
     const action = wrapper.get('[data-testid="catalog-workflow-action"]')
+    const target = wrapper.get('[data-testid="catalog-workflow-target"]')
 
-    expect(wrapper.get('[data-testid="catalog-workflow-target-status"]').text()).toContain(
-      'checking files'
-    )
+    expect(target.text(), 'no place is named yet').toContain('Checking files…')
+    expect(target.text()).not.toContain('Video Lab')
     expect(action.attributes('disabled'), 'no download starts before the answer').toBeDefined()
+    expect(
+      wrapper.find('[data-testid="workflow-needs-loading"]').exists(),
+      'the models show as loading, not downloaded'
+    ).toBe(true)
+    expect(wrapper.find('[data-testid="workflow-needs-list"]').exists()).toBe(false)
 
     answer({ platform: 'win32', noGpu: true })
     await flushPromises()
 
+    expect(target.text()).toContain('Comfy Cloud')
     expect(action.text()).toContain('Open in Comfy Cloud')
+    expect(wrapper.find('[data-testid="workflow-needs-list"]').exists()).toBe(true)
     wrapper.unmount()
   })
 

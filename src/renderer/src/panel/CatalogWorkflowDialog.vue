@@ -102,8 +102,9 @@ const confirmStopTask = useConfirmStopTask()
 const online = useOnline()
 
 const versions = ref<LocalBuildVersions>({})
-const needs = ref<CatalogWorkflowNeeds | null | undefined>(undefined)
+const loadedNeeds = ref<CatalogWorkflowNeeds | null | undefined>(undefined)
 const cloudFirst = ref<boolean | undefined>(window.api.platform === 'darwin' ? true : undefined)
+const needs = computed(() => (cloudFirst.value === undefined ? undefined : loadedNeeds.value))
 const pickedKey = ref<string | null>(null)
 
 function pick(key: string | null): void {
@@ -159,7 +160,7 @@ const choices = computed(() =>
     workflow: props.workflow,
     installations: props.installations,
     versions: versions.value,
-    needs: cloudFirst.value === undefined ? undefined : needs.value,
+    needs: needs.value,
     isRunning: (id) => sessionStore.isRunning(id),
     signedIn: authStore.isSignedIn,
     online: online.value
@@ -251,7 +252,10 @@ function rememberResolution(filename: string | null, event: Event): void {
 function dropPreview(filename: string | null): void {
   if (filename) failedPreviews.value = new Set([...failedPreviews.value, filename])
 }
-const shown = computed(() => selected.value ?? choices.value[0] ?? null)
+const placeKnown = computed(() => cloudFirst.value !== undefined || pickedKey.value !== null)
+const shown = computed(() =>
+  placeKnown.value ? (selected.value ?? choices.value[0] ?? null) : null
+)
 const missingBytes = computed(() =>
   selected.value ? knownBytes(missingFiles(selected.value)) : null
 )
@@ -441,7 +445,7 @@ async function refreshNeeds(): Promise<void> {
   const request = ++needsRequest
   const fresh = await window.api.catalogWorkflowNeeds(props.workflow.id).catch(() => null)
   if (request !== needsRequest) return
-  if (fresh || needs.value === undefined) needs.value = fresh
+  if (fresh || loadedNeeds.value === undefined) loadedNeeds.value = fresh
 }
 
 async function downloadFile(row: ModelRow): Promise<void> {
@@ -610,9 +614,9 @@ let versionsRequest = 0
 
 async function loadNeeds(): Promise<void> {
   const request = ++needsRequest
-  needs.value = undefined
+  loadedNeeds.value = undefined
   const loaded = await window.api.catalogWorkflowNeeds(props.workflow.id).catch(() => null)
-  if (request === needsRequest) needs.value = loaded
+  if (request === needsRequest) loadedNeeds.value = loaded
 }
 
 type VersionsRead = 'loaded' | 'failed' | 'superseded'
@@ -808,7 +812,7 @@ async function judgeUpdate(id: string): Promise<void> {
     })
     return
   }
-  if (needs.value === undefined || updated.state === 'unchecked') void loadNeeds()
+  if (loadedNeeds.value === undefined || updated.state === 'unchecked') void loadNeeds()
   if (picks === picksAtRequest) pickedKey.value = updated.key
 }
 
@@ -1276,8 +1280,14 @@ onMounted(loadBuildDetails)
                   <span
                     class="relative grid size-8 shrink-0 place-items-center rounded-lg bg-accent"
                   >
+                    <Spinner
+                      v-if="!placeKnown"
+                      class="size-4 motion-reduce:animate-none"
+                      aria-hidden="true"
+                    />
                     <component
                       :is="shown?.where === 'cloud' ? Cloud : Laptop"
+                      v-else
                       :size="18"
                       aria-hidden="true"
                     />
@@ -1289,7 +1299,7 @@ onMounted(loadBuildDetails)
                   </span>
                   <span class="flex min-w-0 flex-1 flex-col">
                     <span class="truncate text-[13px]/[18px] text-foreground">{{
-                      shown?.build.name
+                      placeKnown ? shown?.build.name : t('workflowLaunch.needs.checking')
                     }}</span>
                     <span
                       class="truncate text-xs/4 text-muted-foreground"
