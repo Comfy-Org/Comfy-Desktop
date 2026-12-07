@@ -463,17 +463,32 @@ describe('reading saved workflows', () => {
     expect(userDirOf({ ...base, launchArgs: '--user-directory /data/me' } as never)).toBe(
       path.resolve('/builds/a', '/data/me')
     )
-    expect(userDirOf({ ...base, adoptedBaseDir: '/old' } as never)).toBe(path.join('/old', 'user'))
+    expect(userDirOf({ ...base, adoptedBaseDir: '/old' } as never)).toBe(
+      path.resolve('/old', 'user')
+    )
     expect(userDirOf(base as never)).toBe(path.join('/builds/a', 'ComfyUI', 'user'))
   })
 
-  it('takes --user-directory over --base-directory, and either over an adopted folder', () => {
-    const base = { id: 'a', installPath: '/builds/a', adoptedBaseDir: '/old' }
+  it('takes --user-directory over --base-directory', () => {
+    const base = { id: 'a', installPath: '/builds/a' }
     expect(userDirOf({ ...base, launchArgs: '--base-directory /data/project' } as never)).toBe(
       path.resolve('/data/project', 'user')
     )
     expect(userDirOf({ ...base, launchArgs: '--base-directory=relative' } as never)).toBe(
       path.resolve('/builds/a', 'relative', 'user')
+    )
+    expect(
+      userDirOf({
+        ...base,
+        launchArgs: '--base-directory /data/project --user-directory /data/me'
+      } as never)
+    ).toBe(path.resolve('/data/me'))
+  })
+
+  it('keeps an adopted build in the user folder its editor opens', () => {
+    const base = { id: 'a', installPath: '/builds/a', adoptedBaseDir: '/old' }
+    expect(userDirOf({ ...base, launchArgs: '--base-directory /data/project' } as never)).toBe(
+      path.resolve('/old', 'user')
     )
     expect(
       userDirOf({

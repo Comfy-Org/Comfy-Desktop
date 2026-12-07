@@ -65,14 +65,19 @@ function sessionWorkspaceId(session: CloudSession): string | null {
   return status.signedIn ? workspaceContextId(status) : null
 }
 
+function adoptedUserDirectoryArgs(inst: InstallationRecord): string[] {
+  const adoptedBaseDir = inst.adoptedBaseDir
+  if (typeof adoptedBaseDir !== 'string' || adoptedBaseDir === '') return []
+  return ['--user-directory', path.join(adoptedBaseDir, 'user')]
+}
+
 export function userDirOf(inst: InstallationRecord): string {
   const launchArgs = typeof inst.launchArgs === 'string' ? parseArgs(inst.launchArgs) : []
-  const chosen = launchUserDirectory(inst.installPath, launchArgs)
+  const chosen = launchUserDirectory(inst.installPath, [
+    ...launchArgs,
+    ...adoptedUserDirectoryArgs(inst)
+  ])
   if (chosen) return chosen
-  const adoptedBaseDir = inst.adoptedBaseDir
-  if (typeof adoptedBaseDir === 'string' && adoptedBaseDir !== '') {
-    return path.join(adoptedBaseDir, 'user')
-  }
   const comfyDir = findComfyUIDir(inst.installPath) ?? path.join(inst.installPath, 'ComfyUI')
   return path.join(comfyDir, 'user')
 }
