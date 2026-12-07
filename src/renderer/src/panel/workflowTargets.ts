@@ -157,6 +157,7 @@ function preference(choice: TargetChoice): number {
 function isPreferredOver(choice: TargetChoice, other: TargetChoice): boolean {
   const byPreference = preference(choice) - preference(other)
   if (byPreference !== 0) return byPreference < 0
+  if (lacksOnlyInputs(choice)) return false
   return missingFiles(choice).length < missingFiles(other).length
 }
 

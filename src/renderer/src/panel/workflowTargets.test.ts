@@ -212,8 +212,40 @@ describe('where a catalog workflow can open', () => {
 
     expect(bestChoice(lacking())?.key, 'the build that lacks the fewest files').toBe('local:lab')
     expect(bestChoice(lacking({ signedIn: false }))?.key, 'signed out').toBe('local:lab')
-    expect(bestChoice(lacking({ online: false }))?.key, 'offline').toBe('local:lab')
+    expect(
+      bestChoice(lacking({ online: false }))?.key,
+      'offline after the file check finished'
+    ).toBe('local:lab')
+    expect(
+      bestChoice(lacking({ online: false, needs: null }))?.key,
+      'offline on first open, so the file check failed'
+    ).toBe('cloud')
     expect(bestChoice(lacking(), 'cloud')?.key, 'ran on Comfy Cloud last').toBe('cloud')
+  })
+
+  it('picks the most recently used build when every build here lacks only input files', () => {
+    const image = (filename: string) => ({
+      filename,
+      mediaType: 'image' as const,
+      previewUrl: `https://raw.example.test/input/${filename}`,
+      sizeBytes: 800_000
+    })
+    const choices = targetChoices(
+      context({
+        needs: {
+          ...NEEDS,
+          missingByBuild: { lab: [], sandbox: [], old: [] },
+          inputs: [image('leather_sofa.png'), image('texture_fur.png')],
+          missingInputsByBuild: {
+            lab: ['texture_fur.png'],
+            sandbox: ['leather_sofa.png', 'texture_fur.png'],
+            old: []
+          }
+        }
+      })
+    )
+
+    expect(bestChoice(choices)?.key).toBe('local:sandbox')
   })
 
   it('keeps the build on this computer picked after the model check finds missing files', () => {
