@@ -1,0 +1,72 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('vue-i18n', async (importOriginal) =>
+  (await import('../lib/vueI18nWithAppMessages')).vueI18nWithAppMessages(importOriginal)
+)
+
+const mockConfirm = vi.hoisted(() => vi.fn())
+vi.mock('./useModal', () => ({
+  useModal: () => ({ confirm: mockConfirm })
+}))
+
+const sessionState = vi.hoisted(() => ({
+  runningInstances: new Map<string, unknown>(),
+  launchingInstances: new Map<string, unknown>()
+}))
+vi.mock('../stores/sessionStore', () => ({
+  useSessionStore: () => sessionState
+}))
+
+const mockInstallUpdate = vi.hoisted(() => vi.fn())
+;(window as unknown as { api: { installUpdate: typeof mockInstallUpdate } }).api = {
+  installUpdate: mockInstallUpdate
+}
+
+import { useAppUpdatePrompts } from './useAppUpdatePrompts'
+
+const CLOSES_AND_OPENS = 'Comfy Desktop closes and opens again to finish the update.'
+const BUILDS_STOP = `${CLOSES_AND_OPENS} Running builds will stop.`
+
+async function readyPrompt(version: string | null): Promise<Record<string, unknown>> {
+  await useAppUpdatePrompts().showAppUpdateRestartPrompt(version)
+  return mockConfirm.mock.calls[0]?.[0] as Record<string, unknown>
+}
+
+describe('useAppUpdatePrompts ready prompt', () => {
+  beforeEach(() => {
+    sessionState.runningInstances.clear()
+    sessionState.launchingInstances.clear()
+    mockConfirm.mockReset().mockResolvedValue(false)
+    mockInstallUpdate.mockReset()
+  })
+
+  it('names the version and says Desktop closes and opens again', async () => {
+    expect(await readyPrompt('1.2.5')).toMatchObject({
+      title: 'Comfy Desktop 1.2.5 is ready',
+      message: CLOSES_AND_OPENS,
+      confirmLabel: 'Update & restart'
+    })
+  })
+
+  it('falls back to a title without a version', async () => {
+    expect(await readyPrompt(null)).toMatchObject({ title: 'A Comfy Desktop update is ready' })
+  })
+
+  it.each([
+    ['running', 'runningInstances'],
+    ['starting', 'launchingInstances']
+  ] as const)('warns that builds stop while a build is %s', async (_state, store) => {
+    sessionState[store].set('build-1', {})
+
+    expect(await readyPrompt('1.2.5')).toMatchObject({ message: BUILDS_STOP })
+  })
+
+  it('installs only after the person confirms', async () => {
+    await readyPrompt('1.2.5')
+    expect(mockInstallUpdate).not.toHaveBeenCalled()
+
+    mockConfirm.mockResolvedValueOnce(true)
+    await useAppUpdatePrompts().showAppUpdateRestartPrompt('1.2.5')
+    expect(mockInstallUpdate).toHaveBeenCalledOnce()
+  })
+})
