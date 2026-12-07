@@ -147,6 +147,7 @@ export function buildElectronApi(): ElectronApi {
       ipcRenderer.invoke('workflows:open-recent', { installationId, path, workspaceId, account }),
     catalogLocalBuildVersions: () => ipcRenderer.invoke('catalog:local-build-versions'),
     catalogWorkflowNeeds: (id) => ipcRenderer.invoke('catalog:workflow-needs', id),
+    catalogMachine: () => ipcRenderer.invoke('catalog:machine'),
     launchCatalogWorkflow: (id, target, workspaceId, options) =>
       ipcRenderer.invoke('catalog:launch-workflow', id, target, workspaceId, options),
     downloadCatalogWorkflowFile: (id, build, workspaceId, file) =>

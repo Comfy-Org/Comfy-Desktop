@@ -1,5 +1,6 @@
 import { ipcMain } from 'electron'
 import { usableLocalBuilds } from '../../apps/localBuild'
+import { machine } from '../../apps/machine'
 import {
   cancelCatalogWorkflowFile,
   downloadCatalogWorkflowFile,
@@ -61,6 +62,7 @@ export function registerCatalogHandlers(): void {
   )
 
   ipcMain.handle('catalog:workflow-needs', (_event, id: unknown) => catalogWorkflowNeeds(id))
+  ipcMain.handle('catalog:machine', () => machine())
 
   ipcMain.handle('catalog:open-workflow', (_event, id: unknown) => {
     const hubUrl = typeof id === 'string' ? hubUrlForListedWorkflow(id) : null

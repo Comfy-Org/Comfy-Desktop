@@ -26,6 +26,7 @@ const launchCatalogWorkflow = vi.fn<ElectronApi['launchCatalogWorkflow']>()
 const openCatalogWorkflow = vi.fn<ElectronApi['openCatalogWorkflow']>()
 const catalogLocalBuildVersions = vi.fn<ElectronApi['catalogLocalBuildVersions']>()
 const catalogWorkflowNeeds = vi.fn<ElectronApi['catalogWorkflowNeeds']>()
+const catalogMachine = vi.fn<ElectronApi['catalogMachine']>()
 const downloadCatalogWorkflowFile = vi.fn<ElectronApi['downloadCatalogWorkflowFile']>()
 const cancelCatalogWorkflowFile = vi.fn<ElectronApi['cancelCatalogWorkflowFile']>()
 let fileProgress: Parameters<ElectronApi['onCatalogWorkflowFileProgress']>[0] = () => {}
@@ -230,6 +231,7 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue({ lab: '0.16.0', sandbox: '0.17.0', old: '0.15.0' })
   catalogWorkflowNeeds.mockReset().mockResolvedValue(NEEDS)
+  catalogMachine.mockReset().mockResolvedValue({ platform: 'win32', gpuMemoryGb: 12 })
   downloadCatalogWorkflowFile.mockReset().mockResolvedValue({ downloaded: true })
   cancelCatalogWorkflowFile.mockReset().mockResolvedValue()
   signIn.mockReset().mockResolvedValue({ signedIn: true })
@@ -243,6 +245,7 @@ beforeEach(() => {
       openCatalogWorkflow,
       catalogLocalBuildVersions,
       catalogWorkflowNeeds,
+      catalogMachine,
       downloadCatalogWorkflowFile,
       cancelCatalogWorkflowFile,
       onCatalogWorkflowFileProgress: (
@@ -1262,7 +1265,78 @@ describe('opening a catalog workflow', () => {
     next.unmount()
   })
 
-  it('offers this computer next time after a run there, though the build lacks models', async () => {
+  it('offers Comfy Cloud first on a Mac from the first frame', async () => {
+    window.api.platform = 'darwin'
+    catalogMachine.mockReturnValue(new Promise(() => {}))
+
+    const wrapper = await mountDialog([LAB, CLOUD])
+
+    expect(wrapper.get('[data-testid="catalog-workflow-action"]').text()).toContain(
+      'Open in Comfy Cloud'
+    )
+    expect(catalogMachine, 'a Mac needs no graphics card check').not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('waits for the graphics card check before offering this computer', async () => {
+    window.localStorage.removeItem('comfy.desktop.workflows.lastRunWhere')
+    let answer: (machine: Awaited<ReturnType<ElectronApi['catalogMachine']>>) => void = () => {}
+    catalogMachine.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+
+    const wrapper = await mountDialog([LAB, CLOUD])
+    const action = wrapper.get('[data-testid="catalog-workflow-action"]')
+    const target = wrapper.get('[data-testid="catalog-workflow-target"]')
+
+    expect(target.text(), 'no place is named yet').toContain('Checking files…')
+    expect(target.text()).not.toContain('Video Lab')
+    expect(action.attributes('disabled'), 'no download starts before the answer').toBeDefined()
+    expect(action.text()).toContain('Loading…')
+    expect(
+      wrapper.find('[data-testid="workflow-needs-loading"]').exists(),
+      'the models show as loading, not downloaded'
+    ).toBe(true)
+    expect(wrapper.find('[data-testid="workflow-needs-list"]').exists()).toBe(false)
+
+    answer({ platform: 'win32', noGpu: true })
+    await flushPromises()
+
+    expect(target.text()).toContain('Comfy Cloud')
+    expect(action.text()).toContain('Open in Comfy Cloud')
+    expect(wrapper.find('[data-testid="workflow-needs-list"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['runs only on Comfy Cloud', { ...WORKFLOW, canOpenLocal: false }, 'Open in Comfy Cloud'],
+    ['is not on Comfy Cloud', { ...WORKFLOW, canOpenCloud: false }, 'Open']
+  ])(
+    'shows the page at once when the workflow %s, before the graphics card check',
+    async (_case, workflow, label) => {
+      window.localStorage.removeItem('comfy.desktop.workflows.lastRunWhere')
+      catalogMachine.mockReturnValue(new Promise(() => {}))
+
+      const wrapper = await mountDialog([LAB, CLOUD], workflow)
+      const action = wrapper.get('[data-testid="catalog-workflow-action"]')
+
+      expect(action.text()).toContain(label)
+      expect(action.attributes('disabled')).toBeUndefined()
+      wrapper.unmount()
+    }
+  )
+
+  it('shows the page at once when the person ran on this computer last', async () => {
+    window.localStorage.setItem('comfy.desktop.workflows.lastRunWhere', 'local')
+    catalogMachine.mockReturnValue(new Promise(() => {}))
+
+    const wrapper = await mountDialog([LAB, CLOUD])
+
+    expect(wrapper.get('[data-testid="catalog-workflow-target"]').text()).toContain('Video Lab')
+    expect(wrapper.find('[data-testid="workflow-needs-list"]').exists()).toBe(true)
+    window.localStorage.removeItem('comfy.desktop.workflows.lastRunWhere')
+    wrapper.unmount()
+  })
+
+  it('offers this computer first, though the build lacks models', async () => {
     catalogWorkflowNeeds.mockResolvedValue({
       ...NEEDS,
       missingByBuild: {
@@ -1271,22 +1345,14 @@ describe('opening a catalog workflow', () => {
         old: []
       }
     })
-    const first = await mountDialog([LAB, CLOUD])
-    expect(first.get('[data-testid="catalog-workflow-action"]').text()).toContain(
-      'Open in Comfy Cloud'
-    )
-    await pickTarget(first, 'local:lab')
-    await first.get('[data-testid="catalog-workflow-action"]').trigger('click')
-    await flushPromises()
-    first.unmount()
 
-    const next = await mountDialog([LAB, CLOUD])
+    const wrapper = await mountDialog([LAB, CLOUD])
 
-    expect(next.get('[data-testid="catalog-workflow-target"]').text()).toContain('Video Lab')
-    expect(next.get('[data-testid="catalog-workflow-action"]').text()).toContain(
+    expect(wrapper.get('[data-testid="catalog-workflow-target"]').text()).toContain('Video Lab')
+    expect(wrapper.get('[data-testid="catalog-workflow-action"]').text()).toContain(
       'Download and open'
     )
-    next.unmount()
+    wrapper.unmount()
   })
 
   it('offers a build after a run on Comfy Cloud once the person is signed out', async () => {

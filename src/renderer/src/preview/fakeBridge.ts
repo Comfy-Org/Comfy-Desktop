@@ -326,6 +326,7 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     openRecentWorkflow: async () => ({ opened: true }),
     catalogLocalBuildVersions: async () => ({}),
     catalogWorkflowNeeds: async () => null,
+    catalogMachine: async () => ({ platform: machine.platform }),
     launchCatalogWorkflow: async () => ({ opened: true }),
     downloadCatalogWorkflowFile: async () => ({ downloaded: true }),
     cancelCatalogWorkflowFile: async () => {},

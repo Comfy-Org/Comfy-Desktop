@@ -59,6 +59,7 @@ import {
   knownBytes,
   missingFiles,
   modelKey,
+  prefersCloud,
   targetChoices,
   type RunWhere,
   type TargetChoice
@@ -101,7 +102,8 @@ const confirmStopTask = useConfirmStopTask()
 const online = useOnline()
 
 const versions = ref<LocalBuildVersions>({})
-const needs = ref<CatalogWorkflowNeeds | null | undefined>(undefined)
+const loadedNeeds = ref<CatalogWorkflowNeeds | null | undefined>(undefined)
+const cloudFirst = ref<boolean | undefined>(window.api.platform === 'darwin' ? true : undefined)
 const pickedKey = ref<string | null>(null)
 
 function pick(key: string | null): void {
@@ -160,21 +162,29 @@ useResizeObserver(aboutText, () => {
   }
 })
 
-const choices = computed(() =>
-  targetChoices({
+function choicesWith(knownNeeds: CatalogWorkflowNeeds | null | undefined): TargetChoice[] {
+  return targetChoices({
     workflow: props.workflow,
     installations: props.installations,
     versions: versions.value,
-    needs: needs.value,
+    needs: knownNeeds,
     isRunning: (id) => sessionStore.isRunning(id),
     signedIn: authStore.isSignedIn,
     online: online.value
   })
-)
+}
+const lastWhere = computed(() => (isRunWhere(lastRunWhere.value) ? lastRunWhere.value : null))
+const waitingForMachine = computed(() => {
+  if (cloudFirst.value !== undefined || pickedKey.value !== null) return false
+  const all = choicesWith(loadedNeeds.value)
+  return bestChoice(all, lastWhere.value, true)?.key !== bestChoice(all, lastWhere.value)?.key
+})
+const needs = computed(() => (waitingForMachine.value ? undefined : loadedNeeds.value))
+const choices = computed(() => choicesWith(needs.value))
 const selected = computed<TargetChoice | null>(
   () =>
     choices.value.find((choice) => choice.key === pickedKey.value && !choice.disabled) ??
-    bestChoice(choices.value, isRunWhere(lastRunWhere.value) ? lastRunWhere.value : null)
+    bestChoice(choices.value, lastWhere.value, cloudFirst.value === true)
 )
 
 const models = computed(() => needs.value?.models ?? [])
@@ -253,7 +263,10 @@ function rememberResolution(filename: string | null, event: Event): void {
 function dropPreview(filename: string | null): void {
   if (filename) failedPreviews.value = new Set([...failedPreviews.value, filename])
 }
-const shown = computed(() => selected.value ?? choices.value[0] ?? null)
+const placeKnown = computed(() => !waitingForMachine.value)
+const shown = computed(() =>
+  placeKnown.value ? (selected.value ?? choices.value[0] ?? null) : null
+)
 const missingBytes = computed(() =>
   selected.value ? knownBytes(missingFiles(selected.value)) : null
 )
@@ -443,7 +456,7 @@ async function refreshNeeds(): Promise<void> {
   const request = ++needsRequest
   const fresh = await window.api.catalogWorkflowNeeds(props.workflow.id).catch(() => null)
   if (request !== needsRequest) return
-  if (fresh || needs.value === undefined) needs.value = fresh
+  if (fresh || loadedNeeds.value === undefined) loadedNeeds.value = fresh
 }
 
 async function downloadFile(row: ModelRow): Promise<void> {
@@ -544,6 +557,7 @@ const shownRows = computed(() =>
 
 const action = computed<{ label: string; disabled: boolean; run: () => void }>(() => {
   const choice = selected.value
+  if (!placeKnown.value) return { label: t('common.loading'), disabled: true, run: () => {} }
   if (!choice) return { label: t('workflowLaunch.openHub'), disabled: false, run: openOnHub }
   if (choice.where === 'cloud') {
     if (choice.state === 'signed-out') {
@@ -612,9 +626,9 @@ let versionsRequest = 0
 
 async function loadNeeds(): Promise<void> {
   const request = ++needsRequest
-  needs.value = undefined
+  loadedNeeds.value = undefined
   const loaded = await window.api.catalogWorkflowNeeds(props.workflow.id).catch(() => null)
-  if (request === needsRequest) needs.value = loaded
+  if (request === needsRequest) loadedNeeds.value = loaded
 }
 
 type VersionsRead = 'loaded' | 'failed' | 'superseded'
@@ -656,9 +670,18 @@ async function newestVersions(read: Promise<VersionsRead>): Promise<VersionsRead
   return result
 }
 
+async function loadMachine(): Promise<void> {
+  if (cloudFirst.value !== undefined) return
+  const machine = await Promise.resolve()
+    .then(() => window.api.catalogMachine())
+    .catch(() => null)
+  cloudFirst.value = prefersCloud(machine)
+}
+
 function loadBuildDetails(): void {
   void loadNeeds()
   void loadVersions()
+  void loadMachine()
 }
 
 function rememberRunWhere(where: RunWhere): void {
@@ -801,7 +824,7 @@ async function judgeUpdate(id: string): Promise<void> {
     })
     return
   }
-  if (needs.value === undefined || updated.state === 'unchecked') void loadNeeds()
+  if (loadedNeeds.value === undefined || updated.state === 'unchecked') void loadNeeds()
   if (picks === picksAtRequest) pickedKey.value = updated.key
 }
 
@@ -1261,8 +1284,14 @@ onMounted(loadBuildDetails)
                   <span
                     class="relative grid size-8 shrink-0 place-items-center rounded-lg bg-accent"
                   >
+                    <Spinner
+                      v-if="!placeKnown"
+                      class="size-4 motion-reduce:animate-none"
+                      aria-hidden="true"
+                    />
                     <component
                       :is="shown?.where === 'cloud' ? Cloud : Laptop"
+                      v-else
                       :size="18"
                       aria-hidden="true"
                     />
@@ -1274,7 +1303,7 @@ onMounted(loadBuildDetails)
                   </span>
                   <span class="flex min-w-0 flex-1 flex-col">
                     <span class="truncate text-[13px]/[18px] text-foreground">{{
-                      shown?.build.name
+                      placeKnown ? shown?.build.name : t('workflowLaunch.needs.checking')
                     }}</span>
                     <span
                       class="truncate text-xs/4 text-muted-foreground"

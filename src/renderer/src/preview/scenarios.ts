@@ -701,6 +701,8 @@ const ALL_SCENARIOS: PreviewScenario[] = [
     arrange: async (stage) => {
       await openWorkflowPage(stage)
       launchThatKeepsStarting(stage.bridge)
+      await stage.press('[data-testid="catalog-workflow-target"]', 'Enter')
+      await stage.click('[data-testid="catalog-workflow-target-local:inst-comfyui"]')
       await stage.click('[data-testid="catalog-workflow-action"]')
     }
   },
