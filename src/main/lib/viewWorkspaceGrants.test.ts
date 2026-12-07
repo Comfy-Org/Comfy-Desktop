@@ -73,8 +73,7 @@ function signInAt(workspaceId: string | null): void {
 }
 
 function grantSession(
-  getGrantAccessToken: () => Promise<string | null>,
-  heldWorkspaceToken: (workspaceId: string) => string | null = () => null
+  getGrantAccessToken: () => Promise<string | null>
 ): ConstructorParameters<typeof ViewWorkspaceGrants>[0] {
   return {
     currentWorkspaceId: () => current,
@@ -82,7 +81,6 @@ function grantSession(
     currentGrantFamily: () => null,
     currentAuthGeneration: () => generation,
     getGrantAccessToken,
-    heldWorkspaceToken,
     isWorkspaceMintAllowed: async () => true,
     endGrantFamily: () => {}
   }
@@ -424,13 +422,9 @@ describe('ViewWorkspaceGrants', () => {
     expect(mint).not.toHaveBeenCalled()
   })
 
-  it('never hands out a held token when the grant lacks the mint scope', async () => {
-    const held = accessToken('ws-1', 'comfy-cloud:user:read')
+  it('never hands out a token when the grant lacks the mint scope even for another workspace', async () => {
     grants = new ViewWorkspaceGrants(
-      grantSession(
-        async () => accessToken('ws-2', 'comfy-cloud:user:read'),
-        () => held
-      ),
+      grantSession(async () => accessToken('ws-2', 'comfy-cloud:user:read')),
       mint
     )
 

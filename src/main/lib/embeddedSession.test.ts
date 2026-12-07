@@ -10,20 +10,22 @@ const mocks = vi.hoisted(() => ({
   current: 'ws-1' as string | null,
   entries: [] as unknown[],
   appsPages: [] as unknown[],
-  refusedAppsPages: [] as unknown[]
+  refusedAppsPages: [] as unknown[],
+  appsAdmitGate: null as Promise<void> | null
 }))
 
 vi.mock('./telemetry', () => ({ emit: vi.fn() }))
 vi.mock('../apps/appsPages', () => ({
-  appsPageAdmits: async (page: unknown) =>
-    mocks.appsPages.includes(page) && !mocks.refusedAppsPages.includes(page),
+  appsPageAdmits: async (page: unknown) => {
+    if (mocks.appsAdmitGate) await mocks.appsAdmitGate
+    return mocks.appsPages.includes(page) && !mocks.refusedAppsPages.includes(page)
+  },
   isAppsPageSender: (sender: unknown) => mocks.appsPages.includes(sender),
   liveAppsPages: () => mocks.appsPages
 }))
 vi.mock('../devplatform/session', () => ({
   getCloudSession: () => ({
     getGrantAccessToken: mocks.getGrantAccessToken,
-    heldWorkspaceToken: () => null,
     currentWorkspaceId: () => mocks.current,
     currentSubject: () => (mocks.current ? 'user-1' : null),
     currentGrantFamily: () => null,
@@ -126,6 +128,7 @@ beforeEach(() => {
   mocks.entries = []
   mocks.appsPages = []
   mocks.refusedAppsPages = []
+  mocks.appsAdmitGate = null
   mocks.getGrantAccessToken.mockReset().mockResolvedValue(ACCESS)
   mocks.mint.mockReset().mockImplementation(async (_grant: string, workspaceId: string) => ({
     kind: 'minted',
@@ -357,6 +360,47 @@ describe('embeddedSession', () => {
     await broadcastEmbeddedSessionChanged()
 
     expect(mocks.getGrantAccessToken).not.toHaveBeenCalled()
+  })
+
+  it('reads no session when only ineligible views are registered', async () => {
+    view('http://192.168.1.20:8188')
+    view('http://localhost:8188', { sourceCategory: 'remote' })
+
+    await broadcastEmbeddedSessionChanged()
+
+    expect(mocks.getGrantAccessToken).not.toHaveBeenCalled()
+  })
+
+  it('uses the current local views after the session read completes', async () => {
+    let finishRead: (token: string | null) => void = () => {}
+    mocks.getGrantAccessToken.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishRead = resolve
+      })
+    )
+    const navigated = view('http://127.0.0.1:8000')
+    const destroyed = view('http://127.0.0.1:8001')
+    const unregistered = view('http://127.0.0.1:8002')
+
+    const pending = broadcastEmbeddedSessionChanged()
+
+    navigated.webContents.getURL = () => 'https://example.com'
+    destroyed.webContents.isDestroyed = () => true
+    mocks.entries.splice(2, 1)
+    const newlyOpened = view('http://127.0.0.1:8003')
+
+    finishRead(ACCESS)
+    await pending
+
+    expect(navigated.webContents.send).not.toHaveBeenCalled()
+    expect(destroyed.webContents.send).not.toHaveBeenCalled()
+    expect(unregistered.webContents.send).not.toHaveBeenCalled()
+    expect(newlyOpened.webContents.send).toHaveBeenCalledWith(EMBEDDED_SESSION_CHANNELS.changed, {
+      status: 'signed_in',
+      userId: 'user-1',
+      email: 'a@example.com',
+      workspaceId: 'ws-1'
+    })
   })
 
   it('drops an older broadcast that finishes after a newer one', async () => {
@@ -655,6 +699,20 @@ describe('billingHandoffForSender', () => {
     await expect(issue()).resolves.toEqual({ status: 'disabled' })
     expect(fetch).toHaveBeenCalledOnce()
   })
+
+  it('still issues a billing handoff when the grant has billing scope without workspace-mint scope', async () => {
+    respond(201, { entry_url: ENTRY_URL })
+    mocks.getGrantAccessToken.mockResolvedValue(
+      jwt({
+        sub: 'user-1',
+        workspace_id: 'ws-1',
+        scope: 'comfy-cloud:user:read comfy-cloud:billing:write'
+      })
+    )
+
+    await expect(issue()).resolves.toEqual({ status: 'issued', entryUrl: ENTRY_URL })
+    expect(fetch).toHaveBeenCalledOnce()
+  })
 })
 
 describe('the hosted Apps page', () => {
@@ -701,12 +759,13 @@ describe('the hosted Apps page', () => {
     vi.unstubAllGlobals()
   })
 
-  it('hears about a sign-in or sign-out alongside local views', async () => {
+  it('hears about a sign-in alongside local views with a single grant read', async () => {
     const page = appsPage()
     const local = view('http://127.0.0.1:8000')
 
     await broadcastEmbeddedSessionChanged()
 
+    expect(mocks.getGrantAccessToken).toHaveBeenCalledOnce()
     expect(page.webContents.send).toHaveBeenCalledWith(EMBEDDED_SESSION_CHANNELS.changed, SIGNED_IN)
     expect(local.webContents.send).toHaveBeenCalledWith(
       EMBEDDED_SESSION_CHANNELS.changed,
@@ -740,16 +799,31 @@ describe('the hosted Apps page', () => {
     expect(refused.webContents.send).not.toHaveBeenCalled()
   })
 
-  it('hears the same sign-in a local view hears', async () => {
+  it('hears about sign-out when no local views are open', async () => {
+    mocks.getGrantAccessToken.mockResolvedValue(null)
     const page = appsPage()
-    const local = view('http://127.0.0.1:8000')
 
     await broadcastEmbeddedSessionChanged()
 
-    expect(page.webContents.send).toHaveBeenCalledWith(EMBEDDED_SESSION_CHANNELS.changed, SIGNED_IN)
-    expect(local.webContents.send).toHaveBeenCalledWith(
-      EMBEDDED_SESSION_CHANNELS.changed,
-      SIGNED_IN
-    )
+    expect(page.webContents.send).toHaveBeenCalledWith(EMBEDDED_SESSION_CHANNELS.changed, {
+      status: 'signed_out'
+    })
+  })
+
+  it('drops an Apps broadcast superseded during admission, even when the newer call has no targets', async () => {
+    let releaseAdmit: () => void = () => {}
+    mocks.appsAdmitGate = new Promise<void>((resolve) => {
+      releaseAdmit = resolve
+    })
+    const page = appsPage()
+
+    const older = broadcastEmbeddedSessionChanged()
+    await vi.waitFor(() => expect(mocks.getGrantAccessToken).toHaveBeenCalledOnce())
+    mocks.appsPages = []
+    await broadcastEmbeddedSessionChanged()
+    releaseAdmit()
+    await older
+
+    expect(page.webContents.send).not.toHaveBeenCalled()
   })
 })

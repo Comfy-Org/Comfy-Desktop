@@ -216,30 +216,31 @@ export async function billingHandoffForSender(
   return grants.mayHold(event.sender, workspaceId) ? handoff : { status: 'disabled' }
 }
 
-function servedLocalEntries(): ComfyWindowEntry[] {
-  const targets: ComfyWindowEntry[] = []
+function servesLiveEntry(entry: ComfyWindowEntry): boolean {
+  const contents = entry.comfyView.webContents
+  if (contents.isDestroyed()) return false
+  if (!isLocalInstall(entry) || !isLoopbackComfyUrl(entry.comfyUrl)) return false
+  return servesEntry(entry, contents.getURL())
+}
+
+function hasServedLocalEntry(): boolean {
   for (const entry of comfyWindows.values()) {
-    const contents = entry.comfyView.webContents
-    if (!contents.isDestroyed() && servesEntry(entry, contents.getURL())) targets.push(entry)
+    if (servesLiveEntry(entry)) return true
   }
-  return targets
+  return false
 }
 
 let broadcastGeneration = 0
 
 export async function broadcastEmbeddedSessionChanged(): Promise<void> {
   const generation = ++broadcastGeneration
-  const localEntries = servedLocalEntries()
-  const appsPages = liveAppsPages()
-  if (localEntries.length === 0 && appsPages.length === 0) return
+  if (!hasServedLocalEntry() && liveAppsPages().length === 0) return
   const state = await sessionState()
   if (generation !== broadcastGeneration) return
-  for (const entry of localEntries) {
-    const contents = entry.comfyView.webContents
-    if (contents.isDestroyed() || !servesEntry(entry, contents.getURL())) continue
-    contents.send(EMBEDDED_SESSION_CHANNELS.changed, state)
+  for (const entry of comfyWindows.values()) {
+    if (!servesLiveEntry(entry)) continue
+    entry.comfyView.webContents.send(EMBEDDED_SESSION_CHANNELS.changed, state)
   }
-  if (appsPages.length === 0) return
   await Promise.all(
     liveAppsPages().map((contents) => sendWhenAdmitted(contents, state, generation))
   )

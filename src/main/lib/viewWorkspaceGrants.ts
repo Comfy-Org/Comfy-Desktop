@@ -79,7 +79,6 @@ export interface GrantSession {
   currentGrantFamily(): string | null
   currentAuthGeneration(): number
   getGrantAccessToken(): Promise<string | null>
-  heldWorkspaceToken(workspaceId: string): string | null
   isWorkspaceMintAllowed(workspaceId: string): Promise<boolean>
   endGrantFamily(accessToken: string): void
 }
