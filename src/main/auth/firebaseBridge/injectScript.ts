@@ -99,6 +99,7 @@ export function buildIndexedDbInjectScript(
 ): string {
   const onlyIfSignedOutJson = JSON.stringify(options.onlyIfSignedOut === true)
   const markerJson = JSON.stringify(options.marker ?? null)
+  const writesIndexedDbJson = JSON.stringify(options.signInWithoutReload !== true)
   const userJson = JSON.stringify(user)
   const apiKeyJson = JSON.stringify(apiKey)
   const expectedOriginJson = JSON.stringify(expectedOrigin)
@@ -113,6 +114,7 @@ export function buildIndexedDbInjectScript(
   const recordOwnerKey = ${recordOwnerKeyJson};
   const onlyIfSignedOut = ${onlyIfSignedOutJson};
   const marker = ${markerJson};
+  const writesIndexedDb = ${writesIndexedDbJson};
   const isCurrent = () =>
     location.origin === expectedOrigin && globalThis[ownerKey] === ownerToken;
   if (!isCurrent()) return false;
@@ -143,7 +145,7 @@ export function buildIndexedDbInjectScript(
       else localStorage.setItem(marker.key, previousMarker);
     } catch (_) {}
   };
-  const committed = await new Promise((resolve, reject) => {
+  const committed = !writesIndexedDb || await new Promise((resolve, reject) => {
     const req = indexedDB.open('firebaseLocalStorageDb', 1);
     req.onupgradeneeded = (e) => {
       const db = e.target.result;
