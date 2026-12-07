@@ -261,6 +261,12 @@ async function initializeProviders(): Promise<void> {
     } catch {}
   }
 
+  if (rendererRole === 'title-bar') {
+    try {
+      window.api.telemetryRelayReady()
+    } catch {}
+  }
+
   void registerCohortContext({ appVersion, telemetryEnabled: consent })
   window.api
     .getDeviceId()

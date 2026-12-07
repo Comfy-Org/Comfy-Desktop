@@ -601,6 +601,11 @@ export function buildElectronApi(): ElectronApi {
         ipcRenderer.send('telemetry:registerProperties', properties)
       } catch {}
     },
+    telemetryRelayReady: () => {
+      try {
+        ipcRenderer.send('telemetry:relayReady')
+      } catch {}
+    },
     telemetryGetExperimentFlag: (key) => ipcRenderer.invoke('telemetry:getExperimentFlag', key),
     telemetryRecordExposure: (payload) => {
       try {

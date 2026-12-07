@@ -493,6 +493,7 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     captureTelemetry: () => {},
     captureExceptionTelemetry: () => {},
     registerTelemetryProperties: () => {},
+    telemetryRelayReady: () => {},
     telemetryGetExperimentFlag: async () => null,
     telemetryRecordExposure: () => {}
   }
