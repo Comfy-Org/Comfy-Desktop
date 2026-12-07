@@ -1,5 +1,5 @@
 import * as i18n from './i18n'
-import { occupiesInstall } from './ipc/sessionActions/occupiesInstall'
+import { occupiesInstall } from '@comfyorg/desktop-host-contract/src/shared/occupiesInstall'
 
 export interface WorkStoppedByUpdate {
   builds: boolean

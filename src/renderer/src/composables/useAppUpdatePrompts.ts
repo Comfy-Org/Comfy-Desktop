@@ -4,6 +4,7 @@ import { useSessionStore } from '../stores/sessionStore'
 import { useInstallationStore } from '../stores/installationStore'
 import { useProgressStore } from '../stores/progressStore'
 import { installationIdOf } from '@comfyorg/desktop-host-contract/src/shared/performanceTestSession'
+import { occupiesInstall } from '@comfyorg/desktop-host-contract/src/shared/occupiesInstall'
 
 export function useAppUpdatePrompts(): {
   showAppUpdateRestartPrompt: (version: string | null) => Promise<void>
@@ -42,9 +43,13 @@ export function useAppUpdatePrompts(): {
 
   async function installsWillStop(): Promise<boolean> {
     if (installRunsInThisWindow()) return true
-    const operations = (await window.api.getActiveOperations?.()) ?? []
+    const [installRunning, operations] = await Promise.all([
+      window.api.isInstallRunning(),
+      window.api.getActiveOperations()
+    ])
+    if (installRunning) return true
     return operations.some(
-      (operation) => operation.actionId !== 'launch' && operation.actionId !== 'check-update'
+      (operation) => operation.actionId !== 'launch' && occupiesInstall(operation.actionId)
     )
   }
 

@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { reactive, computed, ref } from 'vue'
+import { occupiesInstall } from '@comfyorg/desktop-host-contract/src/shared/occupiesInstall'
 import type { RunningInstance, ComfyOutputData, ComfyExitedData, CrashKind } from '../types/ipc'
 
 interface SessionBuffer {
@@ -15,8 +16,6 @@ interface OperationInstance {
   actionId: string
   sessionId?: string
 }
-
-const LOOKUPS_THAT_LEAVE_THE_INSTALL_ALONE: ReadonlySet<string> = new Set(['check-update'])
 
 function operationInstanceOf(op: OperationInstance): OperationInstance {
   return op.sessionId
@@ -98,7 +97,7 @@ export const useSessionStore = defineStore('session', () => {
 
   function isOccupiedByOperation(installationId: string): boolean {
     const operation = operationInstances.get(installationId)
-    return operation !== undefined && !LOOKUPS_THAT_LEAVE_THE_INSTALL_ALONE.has(operation.actionId)
+    return operation !== undefined && occupiesInstall(operation.actionId)
   }
 
   function clearStoppingState(installationId: string): void {

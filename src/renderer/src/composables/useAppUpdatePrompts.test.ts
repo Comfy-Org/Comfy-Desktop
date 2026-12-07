@@ -36,16 +36,19 @@ vi.mock('../stores/progressStore', () => ({
 
 const mockInstallUpdate = vi.hoisted(() => vi.fn())
 const mockGetActiveOperations = vi.hoisted(() => vi.fn())
+const mockIsInstallRunning = vi.hoisted(() => vi.fn())
 ;(
   window as unknown as {
     api: {
       installUpdate: typeof mockInstallUpdate
       getActiveOperations: typeof mockGetActiveOperations
+      isInstallRunning: typeof mockIsInstallRunning
     }
   }
 ).api = {
   installUpdate: mockInstallUpdate,
-  getActiveOperations: mockGetActiveOperations
+  getActiveOperations: mockGetActiveOperations,
+  isInstallRunning: mockIsInstallRunning
 }
 
 import { useAppUpdatePrompts } from './useAppUpdatePrompts'
@@ -69,6 +72,7 @@ describe('useAppUpdatePrompts ready prompt', () => {
     mockConfirm.mockReset().mockResolvedValue(false)
     mockInstallUpdate.mockReset()
     mockGetActiveOperations.mockReset().mockResolvedValue([])
+    mockIsInstallRunning.mockReset().mockResolvedValue(false)
   })
 
   it('names the version and says Desktop closes and opens again', async () => {
@@ -134,6 +138,12 @@ describe('useAppUpdatePrompts ready prompt', () => {
     mockGetActiveOperations.mockResolvedValue([
       { installationId: 'build-2', actionId: 'update-comfyui' }
     ])
+
+    expect(await readyPrompt('1.2.5')).toMatchObject({ message: INSTALLS_STOP })
+  })
+
+  it('warns about a first install that another window started', async () => {
+    mockIsInstallRunning.mockResolvedValue(true)
 
     expect(await readyPrompt('1.2.5')).toMatchObject({ message: INSTALLS_STOP })
   })
