@@ -1,6 +1,6 @@
 import type { WebContents } from 'electron'
 
-import { canMintWorkspaceTokens, grantFamilyOf, subjectOf, workspaceIdOf } from '../cloud/claims'
+import { canMintWorkspaceTokens, grantFamilyOf, subjectOf } from '../cloud/claims'
 import {
   classifyMint,
   mintedTokenProblem,
@@ -245,21 +245,12 @@ export class ViewWorkspaceGrants {
     )
   }
 
-  private unmintable(grant: string, workspaceId: string, subject: string): HeldToken | null {
-    const token =
-      workspaceIdOf(grant) === workspaceId ? grant : this.session.heldWorkspaceToken(workspaceId)
-    if (!token || canMintWorkspaceTokens(token)) return null
-    if (workspaceIdOf(token) !== workspaceId || subjectOf(token) !== subject) return null
-    return { token, subject }
-  }
-
   private async workspaceToken(workspaceId: string, fence: MintFence): Promise<HeldToken | null> {
     const accessToken = await this.session.getGrantAccessToken()
     if (!this.isCurrent(fence) || !accessToken) return null
     const subject = subjectOf(accessToken)
     if (!subject) return null
-    if (!canMintWorkspaceTokens(accessToken))
-      return this.unmintable(accessToken, workspaceId, subject)
+    if (!canMintWorkspaceTokens(accessToken)) return null
     const key = mintKey(subject, workspaceId)
     const cached = this.minted.get(key)
     if (cached && cached.expiresAt - MINT_REFRESH_SKEW_MS > Date.now())

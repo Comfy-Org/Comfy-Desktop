@@ -135,7 +135,6 @@ import { recoverPendingIdentityRotation } from './lib/pendingIdentityMerge'
 import { initExperiments } from './lib/experiments'
 import { initCloudFreeRuns } from './lib/cloudFreeRuns'
 import { initCoreBetaFlags, refreshCoreBetaFlags } from './lib/coreBetaCampaignFlags'
-import { initEmbeddedSessionFlag } from './lib/embeddedSessionFlag'
 import { runningAppCount, runningApps } from './apps/appPageView'
 import { appsQuitPrompt, QUIT_BUTTON } from './apps/appsQuitPrompt'
 import { releaseWindowWorkspaceClaim } from './apps/workspaceClaims'
@@ -1213,8 +1212,6 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       distinctId: installationId,
       betaEnabled: settings.peekBetaFeaturesEnabled()
     }).then(prefetchEnrolledAgents)
-
-    void initEmbeddedSessionFlag({ distinctId: installationId })
 
     void initWorkspaceMintSwitchFlag({ distinctId: installationId })
 

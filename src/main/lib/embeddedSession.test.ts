@@ -3,9 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as WorkspaceTokenModule from '../cloud/workspaceToken'
 
 const mocks = vi.hoisted(() => ({
-  enabled: true,
   generation: 0,
-  flagRead: null as Promise<boolean> | null,
   getGrantAccessToken: vi.fn<() => Promise<string | null>>(),
   mint: vi.fn(),
   partnerMint: vi.fn(),
@@ -16,9 +14,6 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('./telemetry', () => ({ emit: vi.fn() }))
-vi.mock('./embeddedSessionFlag', () => ({
-  isEmbeddedSessionEnabled: async () => (mocks.flagRead ? mocks.flagRead : mocks.enabled)
-}))
 vi.mock('../apps/appsPages', () => ({
   appsPageAdmits: async (page: unknown) =>
     mocks.appsPages.includes(page) && !mocks.refusedAppsPages.includes(page),
@@ -58,8 +53,6 @@ import {
   billingHandoffForSender,
   cloudOriginForSender,
   EMBEDDED_SESSION_CHANNELS,
-  EMBEDDED_SESSION_DISABLED_EVENT,
-  _resetForTest as resetEmbeddedSession,
   partnerNodeTokenForSender,
   workspaceTokenForSender,
   broadcastEmbeddedSessionChanged,
@@ -129,9 +122,7 @@ function appsPage() {
 }
 
 beforeEach(() => {
-  mocks.enabled = true
   mocks.generation = 0
-  mocks.flagRead = null
   mocks.entries = []
   mocks.appsPages = []
   mocks.refusedAppsPages = []
@@ -148,16 +139,9 @@ beforeEach(() => {
   }))
   mocks.current = 'ws-1'
   resetViewGrants()
-  resetEmbeddedSession()
   vi.mocked(mainTelemetry.emit).mockClear()
   vi.mocked(rejectAccessToken).mockClear()
 })
-
-function disabledEvents(): unknown[] {
-  return vi
-    .mocked(mainTelemetry.emit)
-    .mock.calls.filter(([event]) => event === EMBEDDED_SESSION_DISABLED_EVENT)
-}
 
 describe('embeddedSession', () => {
   it.each([
@@ -209,23 +193,6 @@ describe('embeddedSession', () => {
       await expect(partnerNodeTokenForSender(event, workspaceId)).resolves.toBe(expected)
     }
   )
-
-  it.each([
-    ['workspace', workspaceTokenForSender],
-    ['partner-node', partnerNodeTokenForSender]
-  ])('drops a %s token request whose flag read spans a sign-in', async (_name, tokenForSender) => {
-    let release: (enabled: boolean) => void = () => {}
-    mocks.flagRead = new Promise((resolve) => {
-      release = resolve
-    })
-    const { event } = view('http://127.0.0.1:8000')
-    const pending = tokenForSender(event, 'ws-1')
-    mocks.generation += 1
-    release(true)
-
-    await expect(pending).resolves.toBeNull()
-    expect(mocks.getGrantAccessToken).not.toHaveBeenCalled()
-  })
 
   it('T-V6: hands a view switched to B a partner-node token for B, and a bystander none', async () => {
     const switcher = view('http://127.0.0.1:8000')
@@ -330,17 +297,6 @@ describe('embeddedSession', () => {
     expect(switchWorkspace).not.toHaveBeenCalled()
   })
 
-  it('does not switch while the ops flag is off', async () => {
-    mocks.enabled = false
-    const { event } = view('http://127.0.0.1:8000')
-    const switchWorkspace = vi.fn(async () => ({ status: { signedIn: true }, reached: true }))
-
-    await expect(switchWorkspaceForSender(event, 'ws-2', switchWorkspace)).resolves.toEqual({
-      status: 'disabled'
-    })
-    expect(switchWorkspace).not.toHaveBeenCalled()
-  })
-
   it('refuses an unregistered sender', async () => {
     const event = {
       sender: { mainFrame: { processId: 1, routingId: 1 } },
@@ -351,66 +307,13 @@ describe('embeddedSession', () => {
     await expect(workspaceTokenForSender(event, 'ws-1')).resolves.toBeNull()
   })
 
-  it('stays disabled while the ops flag is off', async () => {
-    mocks.enabled = false
-    const { event } = view('http://127.0.0.1:8000')
-
-    await expect(stateForSender(event)).resolves.toEqual({ status: 'disabled' })
-    await expect(workspaceTokenForSender(event, 'ws-1')).resolves.toBeNull()
-    await expect(partnerNodeTokenForSender(event, 'ws-1')).resolves.toBeNull()
-    expect(mocks.getGrantAccessToken).not.toHaveBeenCalled()
-  })
-
-  it('reports once per process that the ops flag left a local view without the session', async () => {
-    mocks.enabled = false
-    const first = view('http://127.0.0.1:8000')
-    const second = view('http://localhost:8188')
-
-    await stateForSender(first.event)
-    await stateForSender(second.event)
-    await workspaceTokenForSender(second.event, 'ws-1')
-
-    expect(disabledEvents()).toEqual([[EMBEDDED_SESSION_DISABLED_EVENT]])
-  })
-
-  it.each<[string, (event: EmbeddedSessionSender) => Promise<unknown>]>([
-    ['a workspace token', (event) => workspaceTokenForSender(event, 'ws-1')],
-    ['a partner-node token', (event) => partnerNodeTokenForSender(event, 'ws-1')]
-  ])('reports a local view that only asks for %s while the ops flag is off', async (_name, ask) => {
-    mocks.enabled = false
-    const { event } = view('http://127.0.0.1:8000')
-
-    await expect(ask(event)).resolves.toBeNull()
-
-    expect(disabledEvents()).toEqual([[EMBEDDED_SESSION_DISABLED_EVENT]])
-  })
-
-  it('reports nothing for a change announced while the ops flag is off and no view asked', async () => {
-    mocks.enabled = false
-    view('http://127.0.0.1:8000')
-
-    await broadcastEmbeddedSessionChanged()
-
-    expect(disabledEvents()).toEqual([])
-  })
-
-  it('reports nothing while the ops flag is on, or for a view it does not trust', async () => {
-    const local = view('http://127.0.0.1:8000')
-    const remote = view('http://192.168.1.20:8188')
-
-    await stateForSender(local.event)
-    await expect(stateForSender(remote.event)).resolves.toEqual({ status: 'disabled' })
-
-    expect(disabledEvents()).toEqual([])
-  })
-
-  it('keeps a view signed in on the grant itself when Cloud did not grant the mint scope', async () => {
+  it('hands out no workspace token when Cloud did not grant the mint scope', async () => {
     const grant = jwt({ sub: 'user-1', workspace_id: 'ws-1', scope: 'comfy-cloud:user:read' })
     mocks.getGrantAccessToken.mockResolvedValue(grant)
     const { event } = view('http://127.0.0.1:8000')
 
     await expect(stateForSender(event)).resolves.toMatchObject({ status: 'signed_in' })
-    await expect(workspaceTokenForSender(event, 'ws-1')).resolves.toBe(grant)
+    await expect(workspaceTokenForSender(event, 'ws-1')).resolves.toBeNull()
     expect(mocks.mint).not.toHaveBeenCalled()
   })
 
@@ -450,18 +353,7 @@ describe('embeddedSession', () => {
     expect(loopbackRemote.webContents.send).not.toHaveBeenCalled()
   })
 
-  it('broadcasts nothing while the ops flag is off', async () => {
-    mocks.enabled = false
-    const local = view('http://127.0.0.1:8000')
-
-    await broadcastEmbeddedSessionChanged()
-
-    expect(local.webContents.send).not.toHaveBeenCalled()
-  })
-
   it('reads no session for a change no local view or Apps page will hear', async () => {
-    mocks.enabled = false
-
     await broadcastEmbeddedSessionChanged()
 
     expect(mocks.getGrantAccessToken).not.toHaveBeenCalled()
@@ -763,14 +655,6 @@ describe('billingHandoffForSender', () => {
     await expect(issue()).resolves.toEqual({ status: 'disabled' })
     expect(fetch).toHaveBeenCalledOnce()
   })
-
-  it('is disabled while the embedded session is off', async () => {
-    respond(201, { entry_url: ENTRY_URL })
-    mocks.enabled = false
-
-    await expect(issue()).resolves.toEqual({ status: 'disabled' })
-    expect(fetch).not.toHaveBeenCalled()
-  })
 })
 
 describe('the hosted Apps page', () => {
@@ -781,14 +665,12 @@ describe('the hosted Apps page', () => {
     workspaceId: 'ws-1'
   }
 
-  it('gets the session whatever the local-view flag says', async () => {
-    mocks.enabled = false
+  it('gets the session and minted tokens', async () => {
     const { event } = appsPage()
 
     await expect(stateForSender(event)).resolves.toEqual(SIGNED_IN)
     await expect(workspaceTokenForSender(event, 'ws-1')).resolves.toBe(MINTED)
     await expect(partnerNodeTokenForSender(event, 'ws-1')).resolves.toBe(partnerNodeFor('ws-1'))
-    expect(disabledEvents()).toEqual([])
   })
 
   it('gets no token for a workspace Desktop is not in', async () => {
@@ -819,15 +701,17 @@ describe('the hosted Apps page', () => {
     vi.unstubAllGlobals()
   })
 
-  it('hears about a sign-in or sign-out, also while local views are left out', async () => {
-    mocks.enabled = false
+  it('hears about a sign-in or sign-out alongside local views', async () => {
     const page = appsPage()
     const local = view('http://127.0.0.1:8000')
 
     await broadcastEmbeddedSessionChanged()
 
     expect(page.webContents.send).toHaveBeenCalledWith(EMBEDDED_SESSION_CHANNELS.changed, SIGNED_IN)
-    expect(local.webContents.send).not.toHaveBeenCalled()
+    expect(local.webContents.send).toHaveBeenCalledWith(
+      EMBEDDED_SESSION_CHANNELS.changed,
+      SIGNED_IN
+    )
   })
 
   it('gets nothing once its draft app is no longer allowed', async () => {
