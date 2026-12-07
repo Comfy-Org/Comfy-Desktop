@@ -432,6 +432,21 @@ describe('HomeRow mouse wheel', () => {
     return event
   }
 
+  function nextFrame(): Promise<number> {
+    return new Promise((resolve) => requestAnimationFrame(resolve))
+  }
+
+  async function settledScrollLeft(el: HTMLElement, stillFrames = 20): Promise<number> {
+    let last = el.scrollLeft
+    let still = 0
+    while (still < stillFrames) {
+      await nextFrame()
+      still = el.scrollLeft === last ? still + 1 : 0
+      last = el.scrollLeft
+    }
+    return last
+  }
+
   function cardStarts(wrapper: VueWrapper): number[] {
     const origin = track(wrapper).getBoundingClientRect().left
     return cardsOf(wrapper).map((card) =>
@@ -487,6 +502,18 @@ describe('HomeRow mouse wheel', () => {
     expect(ticks.map((tick) => tick.defaultPrevented)).toEqual([true, true])
     await expect.poll(() => Math.round(row.scrollLeft)).toBeGreaterThanOrEqual(second)
     vi.unstubAllGlobals()
+  })
+
+  it('stays put when the wheel turns back before the row has moved', async () => {
+    const wrapper = mountRow(EIGHT_CARDS)
+    const row = track(wrapper)
+    const [, second] = cardStarts(wrapper)
+
+    wheel(row, { deltaY: 100 })
+    wheel(row, { deltaY: -100 })
+
+    expect(second, 'a second card to scroll to').toBeGreaterThan(0)
+    expect(Math.round(await settledScrollLeft(row))).toBe(0)
   })
 
   it('reads a wheel that counts in lines', async () => {
