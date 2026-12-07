@@ -428,6 +428,42 @@ describe('what a catalog workflow needs', () => {
     expect(lookups(VAE)).toBe(1)
   })
 
+  it('asks again about a model still being checked when its access window closes, and keeps no late gated answer', async () => {
+    answers[UNET] = GATED
+    const answerAtOnce = mocks.request.getMockImplementation()!
+    let answerHeldCheck: () => void = () => {}
+    let holding = true
+    mocks.request.mockImplementation((options: { url: string }) => {
+      const request = answerAtOnce(options)
+      if (options.url === UNET && holding) {
+        holding = false
+        const answer = request.end
+        request.end = () => {
+          answerHeldCheck = answer
+        }
+      }
+      return request
+    })
+
+    const checking = catalogWorkflowNeeds('ltx')
+    await vi.waitFor(() =>
+      expect(mocks.request).toHaveBeenCalledWith(expect.objectContaining({ url: UNET }))
+    )
+    forgetGatedLookups()
+    answerHeldCheck()
+    expect(
+      (await checking)?.models[1]?.gatedRepoUrl,
+      'the check that started before access was granted'
+    ).toBeDefined()
+
+    answers[UNET] = { status: 302, to: CDN, headers: { 'x-linked-size': ['33700000000'] } }
+    expect((await catalogWorkflowNeeds('ltx'))?.models[1]).toEqual({
+      filename: 'ltx_fp8.safetensors',
+      directory: 'diffusion_models',
+      sizeBytes: 33700000000
+    })
+  })
+
   it('checks the gate afresh for each model it is asked about, and answers the ones still gated', async () => {
     answers[UNET] = GATED
     await catalogWorkflowNeeds('ltx')

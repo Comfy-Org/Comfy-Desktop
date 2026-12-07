@@ -33,6 +33,7 @@ interface FileLookup {
 }
 
 const lookups = new Map<string, Promise<FileLookup>>()
+const settledLookups = new WeakSet<Promise<FileLookup>>()
 const gatedUrls = new Set<string>()
 
 function byteCount(value: string | undefined): number | null {
@@ -109,6 +110,7 @@ function lookUp(url: string): Promise<FileLookup> {
   const lookup = lookUpFile(url)
   lookups.set(url, lookup)
   void lookup.then(({ sizeBytes, gatedRepoUrl: gated }) => {
+    settledLookups.add(lookup)
     if (lookups.get(url) !== lookup) return
     if (gated !== null) gatedUrls.add(url)
     if (sizeBytes !== null) return
@@ -126,7 +128,14 @@ async function sizeOf(url: string): Promise<number | null> {
   return (await lookUp(url)).sizeBytes
 }
 
+function forgetPendingHuggingFaceLookups(): void {
+  for (const [url, lookup] of lookups) {
+    if (isTrustedHuggingFaceUrl(url) && !settledLookups.has(lookup)) lookups.delete(url)
+  }
+}
+
 export function forgetGatedLookups(urls?: readonly string[]): void {
+  if (urls === undefined) forgetPendingHuggingFaceLookups()
   for (const url of urls ?? [...gatedUrls]) {
     if (!gatedUrls.delete(url)) continue
     lookups.delete(url)
