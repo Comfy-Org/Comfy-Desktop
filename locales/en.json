@@ -32,6 +32,8 @@
     "signInBody": "Start on Comfy Cloud for free",
     "newBuild": "New build",
     "loadingBuilds": "Loading builds",
+    "thisComputer": "This computer",
+    "cloud": "Cloud",
     "crashed": "Crashed",
     "crashedWithCode": "Crashed (exit code {code})",
     "crashedWithSignal": "Crashed ({signal})",

@@ -32,6 +32,8 @@
     "signInBody": "免费开始使用 Comfy Cloud",
     "newBuild": "新建构建",
     "loadingBuilds": "正在加载构建",
+    "thisComputer": "此电脑",
+    "cloud": "云端",
     "crashed": "已崩溃",
     "crashedWithCode": "已崩溃（退出代码 {code}）",
     "crashedWithSignal": "已崩溃（{signal}）",

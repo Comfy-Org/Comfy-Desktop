@@ -34,7 +34,10 @@ import SidebarDesktopUpdate from './SidebarDesktopUpdate.vue'
 import SidebarToggleIcon from './SidebarToggleIcon.vue'
 import { homeBuildStatus, isCloudBuild } from './home/homeBuild'
 import { useHomeTour } from './home/useHomeTour'
-import { useSidebarCloudDeployments } from './useSidebarCloudDeployments'
+import {
+  SIDEBAR_DEPLOYMENT_PREVIEW,
+  useSidebarCloudDeployments
+} from './useSidebarCloudDeployments'
 import { useInstallList } from '../composables/useInstallList'
 import { buildFailure, buildProgressOf, type BuildProgress } from '../composables/useBuildProgress'
 import { useProgressStore } from '../stores/progressStore'
@@ -47,7 +50,7 @@ import { isInstallationInWorkspace } from '@comfyorg/desktop-host-contract/src/s
 import { isNewWindowDashboardPage } from '@comfyorg/desktop-host-contract/src/shared/dashboardPages'
 import { catalogWorkflowsEnabled } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflows'
 import type { NewWindowDashboardPage } from '@comfyorg/desktop-host-contract/src/shared/dashboardPages'
-import type { DashboardPage, Installation } from '../types/ipc'
+import type { DashboardPage, DevPlatformCloudBuild, Installation } from '../types/ipc'
 
 const {
   activePage,
@@ -256,6 +259,87 @@ const buildRows = computed(() =>
 )
 
 const anyBuildStarting = computed(() => buildRows.value.some((row) => row.starting))
+
+type BuildRowState = (typeof buildRows.value)[number]
+type BuildGroupKey = 'local' | 'cloud'
+type GroupedBuildItem =
+  | { kind: 'group'; key: BuildGroupKey; folded: boolean }
+  | { kind: 'build'; key: string; row: BuildRowState }
+  | { kind: 'deployment'; key: string; deployment: DevPlatformCloudBuild }
+  | { kind: 'toggle'; key: BuildGroupKey; expanded: boolean; count: number }
+
+const groupedBuilds = computed(() => managedBuildsStore.enabled)
+const foldedGroups = ref<Record<BuildGroupKey, boolean>>({ local: false, cloud: false })
+const localExpanded = ref(false)
+
+function toggleGroup(key: BuildGroupKey): void {
+  foldedGroups.value = { ...foldedGroups.value, [key]: !foldedGroups.value[key] }
+}
+
+function toggleLocal(): void {
+  localExpanded.value = !localExpanded.value
+}
+
+function toggleDeployments(): void {
+  if (cloudDeployments.expanded.value) cloudDeployments.showLess()
+  else cloudDeployments.showAll()
+}
+
+function previewOf<T>(rows: T[], expanded: boolean, isActive: (row: T) => boolean): T[] {
+  if (expanded || rows.length <= SIDEBAR_DEPLOYMENT_PREVIEW) return rows
+  const preview = rows.slice(0, SIDEBAR_DEPLOYMENT_PREVIEW)
+  const activeBeyond = rows.slice(SIDEBAR_DEPLOYMENT_PREVIEW).find(isActive)
+  return activeBeyond ? [...preview, activeBeyond] : preview
+}
+
+const groupedItems = computed<GroupedBuildItem[]>(() => {
+  const localRows = buildRows.value.filter((row) => !isCloudBuild(row.build))
+  const cloudRows = buildRows.value.filter((row) => isCloudBuild(row.build))
+  const deployments = cloudDeployments.running.value
+  const items: GroupedBuildItem[] = []
+
+  if (localRows.length > 0) {
+    items.push({ kind: 'group', key: 'local', folded: foldedGroups.value.local })
+    if (!foldedGroups.value.local) {
+      previewOf(localRows, localExpanded.value, (row) => row.build.id === activeBuildId).forEach(
+        (row) => items.push({ kind: 'build', key: row.build.id, row })
+      )
+      if (localRows.length > SIDEBAR_DEPLOYMENT_PREVIEW)
+        items.push({
+          kind: 'toggle',
+          key: 'local',
+          expanded: localExpanded.value,
+          count: localRows.length
+        })
+    }
+  }
+
+  if (cloudRows.length > 0 || deployments.length > 0) {
+    items.push({ kind: 'group', key: 'cloud', folded: foldedGroups.value.cloud })
+    if (!foldedGroups.value.cloud) {
+      cloudRows.forEach((row) => items.push({ kind: 'build', key: row.build.id, row }))
+      previewOf(
+        deployments,
+        cloudDeployments.expanded.value,
+        (deployment) => deployment.deploymentId === activeDeploymentId
+      ).forEach((deployment) =>
+        items.push({ kind: 'deployment', key: deployment.deploymentId, deployment })
+      )
+      if (deployments.length > SIDEBAR_DEPLOYMENT_PREVIEW)
+        items.push({
+          kind: 'toggle',
+          key: 'cloud',
+          expanded: cloudDeployments.expanded.value,
+          count: cloudRows.length + deployments.length
+        })
+    }
+  }
+  return items
+})
+
+function groupedItemKey(item: GroupedBuildItem): string {
+  return `${item.kind}:${item.key}`
+}
 
 function navigate(page: DashboardPage): void {
   emit('navigate', page)
@@ -569,7 +653,164 @@ function openSettings(): void {
                     </Tooltip>
                   </Button>
                 </div>
-                <template v-if="buildRowsMounted">
+                <template v-if="buildRowsMounted && groupedBuilds">
+                  <template v-for="item in groupedItems" :key="groupedItemKey(item)">
+                    <Button
+                      v-if="item.kind === 'group'"
+                      variant="muted-textonly"
+                      size="unset"
+                      class="h-7 w-full shrink-0 justify-start gap-2.5 rounded-lg px-3 text-[12.5px]/5 font-normal text-subtle-foreground hover:bg-secondary hover:text-foreground"
+                      :aria-expanded="!item.folded"
+                      :data-testid="`app-sidebar-builds-group-${item.key}`"
+                      @click="toggleGroup(item.key)"
+                    >
+                      <component
+                        :is="item.key === 'local' ? Laptop : Cloud"
+                        :size="15"
+                        class="shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span class="min-w-0 flex-1 truncate text-left">{{
+                        item.key === 'local' ? t('sidebar.thisComputer') : t('sidebar.cloud')
+                      }}</span>
+                      <ChevronDown
+                        :size="13"
+                        class="shrink-0 transition-transform duration-150 motion-reduce:transition-none"
+                        :class="item.folded && '-rotate-90'"
+                        aria-hidden="true"
+                      />
+                    </Button>
+                    <div v-else class="relative shrink-0 pl-5">
+                      <span
+                        class="pointer-events-none absolute -top-0.5 -bottom-0.5 left-[19px] w-px bg-white/8"
+                        aria-hidden="true"
+                        data-testid="app-sidebar-builds-guide"
+                      />
+                      <Button
+                        v-if="item.kind === 'build'"
+                        variant="muted-textonly"
+                        size="unset"
+                        class="h-7 w-full shrink-0 justify-start gap-2 rounded-lg pr-3 pl-[17px] text-[12.5px]/5 font-normal text-subtle-foreground hover:bg-secondary hover:text-foreground"
+                        :class="
+                          item.row.build.id === activeBuildId &&
+                          'bg-accent text-foreground hover:bg-accent'
+                        "
+                        :aria-current="item.row.build.id === activeBuildId ? 'page' : undefined"
+                        :data-testid="`app-sidebar-build-${item.row.build.id}`"
+                        @click="emit('open-build', item.row.build)"
+                        @contextmenu.prevent="openBuildMenu($event, item.row.build)"
+                      >
+                        <Tooltip
+                          :text="
+                            item.row.failure
+                              ? `${item.row.build.name} · ${item.row.failure}`
+                              : item.row.build.name
+                          "
+                          :should-open="
+                            () => !!item.row.failure || buildNameClipped(item.row.build.id)
+                          "
+                          side="right"
+                          class="min-w-0 flex-1 items-center self-stretch"
+                        >
+                          <span
+                            :ref="(el) => rememberBuildName(item.row.build.id, el)"
+                            class="min-w-0 truncate text-left"
+                            >{{ item.row.build.name }}</span
+                          >
+                          <span v-if="item.row.failure" class="sr-only"
+                            >· {{ item.row.failure }}</span
+                          >
+                        </Tooltip>
+                        <template v-if="item.row.install">
+                          <span
+                            v-if="item.row.install.percent !== null"
+                            class="shrink-0 text-xs/5 text-subtle-foreground tabular-nums"
+                            data-testid="app-sidebar-build-percent"
+                            >{{
+                              t('installProgress.percent', { percent: item.row.install.percent })
+                            }}</span
+                          >
+                          <LoaderCircle
+                            :size="13"
+                            class="shrink-0 animate-spin [animation-duration:900ms] motion-reduce:animate-none"
+                            aria-hidden="true"
+                            data-testid="app-sidebar-build-installing"
+                          />
+                        </template>
+                        <span
+                          v-else-if="item.row.starting"
+                          class="mr-0.5 size-1.5 shrink-0 animate-status-starting rounded-full bg-status-starting motion-reduce:animate-none"
+                          data-testid="app-sidebar-dot-starting"
+                          aria-hidden="true"
+                        />
+                        <span
+                          v-else-if="item.row.failure || item.row.live"
+                          class="mr-0.5 size-1.5 shrink-0 rounded-full"
+                          :class="item.row.failure ? 'bg-destructive' : 'bg-success'"
+                          :data-testid="
+                            item.row.failure ? 'app-sidebar-dot-failed' : 'app-sidebar-dot-live'
+                          "
+                          aria-hidden="true"
+                        />
+                        <span
+                          v-if="item.row.starting"
+                          class="sr-only"
+                          role="status"
+                          aria-live="polite"
+                          >· {{ t('home.buildStarting') }}</span
+                        >
+                      </Button>
+                      <Button
+                        v-else-if="item.kind === 'deployment'"
+                        variant="muted-textonly"
+                        size="unset"
+                        class="h-7 w-full shrink-0 justify-start gap-2 rounded-lg pr-3 pl-[17px] text-[12.5px]/5 font-normal text-subtle-foreground hover:bg-secondary hover:text-foreground"
+                        :class="
+                          item.deployment.deploymentId === activeDeploymentId &&
+                          'bg-accent text-foreground hover:bg-accent'
+                        "
+                        :aria-current="
+                          item.deployment.deploymentId === activeDeploymentId ? 'page' : undefined
+                        "
+                        :data-testid="`app-sidebar-deployment-${item.deployment.deploymentId}`"
+                        @click="emit('open-deployment', item.deployment.deploymentId)"
+                      >
+                        <span class="min-w-0 flex-1 truncate text-left">{{
+                          item.deployment.name
+                        }}</span>
+                        <span
+                          class="mr-0.5 size-1.5 shrink-0 rounded-full bg-success"
+                          data-testid="app-sidebar-live-dot"
+                          aria-hidden="true"
+                        />
+                      </Button>
+                      <Button
+                        v-else
+                        variant="muted-textonly"
+                        size="unset"
+                        class="h-7 w-full shrink-0 justify-start gap-1.5 rounded-lg pr-3 pl-[17px] text-[12.5px]/5 font-normal text-subtle-foreground hover:bg-secondary hover:text-foreground"
+                        :data-testid="
+                          item.key === 'local'
+                            ? 'app-sidebar-local-toggle'
+                            : 'app-sidebar-deployments-toggle'
+                        "
+                        @click="item.key === 'local' ? toggleLocal() : toggleDeployments()"
+                      >
+                        {{
+                          item.expanded
+                            ? t('devPlatform.managedBuilds.showLess')
+                            : t('devPlatform.managedBuilds.showAll', { count: item.count })
+                        }}
+                        <component
+                          :is="item.expanded ? ChevronUp : ChevronDown"
+                          :size="13"
+                          aria-hidden="true"
+                        />
+                      </Button>
+                    </div>
+                  </template>
+                </template>
+                <template v-else-if="buildRowsMounted">
                   <template
                     v-for="{ build, install, starting, failure, live } in buildRows"
                     :key="build.id"

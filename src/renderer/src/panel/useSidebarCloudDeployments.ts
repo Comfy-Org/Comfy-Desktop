@@ -107,6 +107,8 @@ export function useSidebarCloudDeployments() {
   )
 
   return {
+    running,
+    expanded: computed(() => expanded.value),
     shown,
     loading,
     total: computed(() => running.value.length),
