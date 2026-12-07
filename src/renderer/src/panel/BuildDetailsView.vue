@@ -6,6 +6,7 @@ import ComfyUISettingsContent from '../components/settings/ComfyUISettingsConten
 import StatusChip from '../components/ui/StatusChip.vue'
 import Tooltip from '../components/ui/Tooltip.vue'
 import BuildUninstallFailed from './BuildUninstallFailed.vue'
+import PlatformLinkExplore from './__explore__/platform-link/PlatformLinkExplore.vue'
 import HomeBuildCard from './home/HomeBuildCard.vue'
 import { homeBuildStatus } from './home/homeBuild'
 import { useRestartBuild } from './home/useBuildMenu'
@@ -229,12 +230,15 @@ onUnmounted(() => unsubscribeSettings?.())
               {{ 'text' in status ? status.text : t(status.label) }}
             </StatusChip>
           </div>
-          <p
-            class="build-details-meta m-0 mt-1.5 flex min-w-0 items-center gap-1.5 text-[13px]/5 text-muted-foreground"
-          >
-            <component :is="typeMeta.icon" :size="14" class="shrink-0" aria-hidden="true" />
-            <span class="truncate">{{ metaLine }}</span>
-          </p>
+          <div class="flex min-w-0 items-end gap-1.5 text-[13px]/5 text-muted-foreground">
+            <p
+              class="build-details-meta m-0 mt-1.5 flex min-w-0 items-center gap-1.5 text-[13px]/5 text-muted-foreground"
+            >
+              <component :is="typeMeta.icon" :size="14" class="shrink-0" aria-hidden="true" />
+              <span class="truncate">{{ metaLine }}</span>
+            </p>
+            <PlatformLinkExplore place="build-meta" />
+          </div>
         </div>
         <div :id="ACTIONS_ID" class="flex shrink-0 items-center gap-2" />
       </header>
