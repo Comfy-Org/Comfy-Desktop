@@ -335,4 +335,16 @@ describe('registerTelemetryHandlers', () => {
     expect(sent.detail).toBe('password=[REDACTED]')
     expect(sent.nested).toBeUndefined()
   })
+
+  it('drops the benign ResizeObserver loop warning instead of reporting it', () => {
+    listener('telemetry:captureException')(
+      { sender: { id: 8 } },
+      {
+        message: 'ResizeObserver loop completed with undelivered notifications.',
+        properties: { forwarded_source: 'renderer-window-error' }
+      }
+    )
+
+    expect(mocks.captureExceptionAndForward).not.toHaveBeenCalled()
+  })
 })

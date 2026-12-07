@@ -13,6 +13,7 @@ import {
   ERROR_MESSAGE_MAX,
   ERROR_STACK_MAX
 } from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
+import { isBenignBrowserErrorMessage } from '@comfyorg/desktop-host-contract/src/shared/benignBrowserErrors'
 import { sessionKindOf } from '@comfyorg/desktop-host-contract/src/shared/performanceTestSession'
 import {
   isDatadogMirroredEvent,
@@ -416,6 +417,7 @@ export function initializeRendererBootstrap(role: RendererRole = 'panel'): void 
   void initializeProviders()
 
   window.addEventListener('error', (event) => {
+    if (isBenignBrowserErrorMessage(event.message)) return
     const serialized = serializeUnknownError(event.error || event.message)
     reportRendererError({
       source: 'renderer-window-error',
