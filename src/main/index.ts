@@ -32,8 +32,12 @@ import * as i18n from './lib/i18n'
 import {
   appUpdateReadyMessage,
   appUpdateReadyTitle,
+  appUpdateVersionLabel,
+  installsWillStop,
   localBuildsWillStop
 } from './lib/appUpdateReadyCopy'
+import { hasRunningInstall } from './lib/ipc/installationVisibility'
+import { installationIdOf } from '@comfyorg/desktop-host-contract/src/shared/performanceTestSession'
 import { migrateXdgPaths, persistWinDataRootChoice } from './lib/paths'
 import { relaunchIntoUninstallCleanup } from './lib/uninstallCleanup'
 import { flushWindowStateSync, saveWindowBounds } from './lib/windowState'
@@ -193,7 +197,7 @@ import { navigatorFor } from './host/buildNavigator'
 import { resetCanvasRendered } from './lib/canvasEntry'
 import { IN_PLACE_RELAUNCH, REQUIRES_STOPPED } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type { CloseComfyWindowOptions } from '@comfyorg/desktop-host-contract/src/types/ipc'
-import { dispatchSessionAction, handleLaunch } from './lib/ipc/sessionActions'
+import { _getActiveOperations, dispatchSessionAction, handleLaunch } from './lib/ipc/sessionActions'
 import { applyAttachHostPreview, clearAttachHostPreview } from './host/attachHostPreview'
 import { takePriorSessionUnclean } from './lib/comfyProcessRecord'
 import {
@@ -691,7 +695,9 @@ ipcMain.on('comfy-window:click-app-update-pill', (event) => {
 })
 
 async function launchingSourceCategories(): Promise<(string | undefined)[]> {
-  const installations = await Promise.all(_getLaunchingInstallationIds().map(getInstallation))
+  const installations = await Promise.all(
+    _getLaunchingInstallationIds().map((sessionId) => getInstallation(installationIdOf(sessionId)))
+  )
   return installations.map((installation) =>
     installation ? sourceMap[installation.sourceId]?.category : undefined
   )
@@ -702,13 +708,18 @@ async function openAppUpdateModal(
   state: ReturnType<typeof updater.getCurrentUpdateState>
 ): Promise<void> {
   const isReady = state.kind === 'ready'
-  const version = state.version ?? i18n.t('appUpdate.fallbackVersion')
-  const buildsWillStop =
-    isReady && localBuildsWillStop(_runningSessions.values(), await launchingSourceCategories())
+  const version = state.version
+    ? appUpdateVersionLabel(state.version)
+    : i18n.t('appUpdate.fallbackVersion')
+  const stopped = {
+    builds:
+      isReady && localBuildsWillStop(_runningSessions.values(), await launchingSourceCategories()),
+    installs: isReady && installsWillStop(_getActiveOperations(), hasRunningInstall())
+  }
   if (entry.window.isDestroyed()) return
   const title = isReady ? appUpdateReadyTitle(state.version) : i18n.t('appUpdate.availableTitle')
   const message = isReady
-    ? appUpdateReadyMessage(buildsWillStop)
+    ? appUpdateReadyMessage(stopped)
     : i18n.t('appUpdate.availableMessage', { version })
   const confirmLabel = isReady ? i18n.t('appUpdate.restartNow') : i18n.t('appUpdate.download')
   const cancelLabel = i18n.t('appUpdate.later')

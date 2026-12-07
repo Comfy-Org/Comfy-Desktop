@@ -358,6 +358,7 @@ export function createFakeBridge(seed: BridgeSeed = {}): FakeBridge {
     getLaunchingInstances: async () => [],
     getStoppingInstances: async () => [],
     getActiveOperations: async () => [],
+    isInstallRunning: async () => false,
     getLastCrashError: async () => null,
     getCrashInstances: async () => [],
     cancelLaunch: async () => {},

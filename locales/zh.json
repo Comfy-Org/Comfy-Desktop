@@ -1304,6 +1304,8 @@
     "readyTitleNoVersion": "Comfy Desktop 更新已就绪",
     "readyMessage": "Comfy Desktop 将关闭并重新打开以完成更新。",
     "readyMessageStopsBuilds": "Comfy Desktop 将关闭并重新打开以完成更新。正在运行的构建将会停止。",
+    "readyMessageStopsInstalls": "Comfy Desktop 将关闭并重新打开以完成更新。正在进行的构建更改将会停止。",
+    "readyMessageStopsBuildsAndInstalls": "Comfy Desktop 将关闭并重新打开以完成更新。正在运行的构建和进行中的更改将会停止。",
     "restartNow": "更新并重启",
     "availableTitle": "有可用的桌面端更新",
     "availableMessage": "有可用的桌面端更新（{version}）。是否立即下载？下载完成后会提示你重启。",
