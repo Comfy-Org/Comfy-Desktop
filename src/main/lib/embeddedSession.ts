@@ -218,9 +218,7 @@ export async function billingHandoffForSender(
 
 function servesLiveEntry(entry: ComfyWindowEntry): boolean {
   const contents = entry.comfyView.webContents
-  if (contents.isDestroyed()) return false
-  if (!isLocalInstall(entry) || !isLoopbackComfyUrl(entry.comfyUrl)) return false
-  return servesEntry(entry, contents.getURL())
+  return !contents.isDestroyed() && servesEntry(entry, contents.getURL())
 }
 
 function hasServedLocalEntry(): boolean {
