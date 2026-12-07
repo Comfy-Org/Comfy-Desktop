@@ -269,8 +269,8 @@ function select(action: CloudBuildMenuAction): void {
       @close-auto-focus="onCloseAutoFocus"
     >
       <template #trigger><span hidden aria-hidden="true" /></template>
-      <template v-for="item in menuItems" :key="item.id">
-        <MenuSeparator v-if="item.separator" />
+      <template v-for="(item, index) in menuItems" :key="item.id">
+        <MenuSeparator v-if="item.separator && index > 0" />
         <MenuItem
           :class="item.danger && DESTRUCTIVE_MENU_ITEM_CLASS"
           :disabled="item.disabled"

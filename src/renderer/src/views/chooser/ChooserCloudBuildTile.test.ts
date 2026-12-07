@@ -51,6 +51,13 @@ describe('ChooserCloudBuildTile', () => {
     ])
   })
 
+  it('opens a member menu on its first item, with no rule above it', async () => {
+    await openMenu(false)
+
+    const menu = document.querySelector('[data-testid="cloud-build-menu"]')
+    expect(menu?.firstElementChild?.getAttribute('data-testid')).toBe('cloud-build-menu-install')
+  })
+
   it('keeps the deployment name whole in the meta line, after Comfy Cloud and the version', () => {
     const wrapper = mount(ChooserCloudBuildTile, { props: { cloudBuild: RUNNING } })
     mounted.push(wrapper)

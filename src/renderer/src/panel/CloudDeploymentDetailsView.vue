@@ -268,8 +268,8 @@ function act(action: CloudBuildMenuAction): void {
                 <Ellipsis :size="16" aria-hidden="true" />
               </Button>
             </template>
-            <template v-for="item in menuItems" :key="item.id">
-              <MenuSeparator v-if="item.separator" />
+            <template v-for="(item, index) in menuItems" :key="item.id">
+              <MenuSeparator v-if="item.separator && index > 0" />
               <MenuItem
                 :class="item.danger && DESTRUCTIVE_MENU_ITEM_CLASS"
                 :disabled="item.disabled"
