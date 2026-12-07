@@ -164,7 +164,15 @@ function fakeIndexedDb(records: Map<string, Record<string, unknown>>) {
   }
 }
 
-async function runInPage(script: string, origin = ORIGIN): Promise<PageRun> {
+interface PageHooks {
+  duringSessionCreate?: (pageGlobal: Record<string, unknown>) => void
+}
+
+async function runInPage(
+  script: string,
+  origin = ORIGIN,
+  { duringSessionCreate }: PageHooks = {}
+): Promise<PageRun> {
   const run: PageRun = {
     result: undefined,
     reloads: 0,
@@ -209,7 +217,10 @@ async function runInPage(script: string, origin = ORIGIN): Promise<PageRun> {
     localStorage,
     fakeStorage(new Map()),
     { origin, href: `${origin}/`, reload: () => void run.reloads++ },
-    () => Promise.resolve({ ok: true }),
+    () => {
+      duringSessionCreate?.(pageGlobal)
+      return Promise.resolve({ ok: true })
+    },
     pageGlobal,
     window,
     StorageEvent
@@ -238,7 +249,6 @@ describe('signing a page in', () => {
 
     expect(run.result).toBe(true)
     expect(run.reloads).toBe(0)
-    expect(run.idbRecords.get(storageKey)).toMatchObject({ value: SAMPLE_USER })
     expect(JSON.parse(run.localStorage.get(storageKey) ?? 'null')).toEqual(SAMPLE_USER)
     expect(run.storageEvents).toHaveLength(1)
     expect(run.storageEvents[0]).toMatchObject({
@@ -246,6 +256,42 @@ describe('signing a page in', () => {
       key: storageKey,
       newValue: JSON.stringify(SAMPLE_USER)
     })
+  })
+
+  it('leaves no user to restore on reload after the person signs out of a live page', async () => {
+    const run = await runInPage(
+      buildIndexedDbInjectScript(SAMPLE_USER, 'AIzaTEST', LOCAL_ORIGIN, OWNER, {
+        signInWithoutReload: true
+      }),
+      LOCAL_ORIGIN
+    )
+    expect(run.result).toBe(true)
+
+    run.localStorage.delete(storageKey)
+
+    expect(
+      run.idbRecords.has(storageKey),
+      'a user left in IndexedDB signs the person back in on the next reload'
+    ).toBe(false)
+  })
+
+  it('does not sign a live page in when a newer flow takes over while the web session is created', async () => {
+    const run = await runInPage(
+      buildIndexedDbInjectScript(SAMPLE_USER, 'AIzaTEST', LOCAL_ORIGIN, OWNER, {
+        signInWithoutReload: true
+      }),
+      LOCAL_ORIGIN,
+      {
+        duringSessionCreate: (pageGlobal) => {
+          pageGlobal[INJECTION_OWNER_KEY] = 'newer-flow'
+        }
+      }
+    )
+
+    expect(run.result).toBe(false)
+    expect(run.localStorage.has(storageKey)).toBe(false)
+    expect(run.storageEvents).toHaveLength(0)
+    expect(run.reloads).toBe(0)
   })
 
   it('does not touch a live page that a newer flow owns', async () => {
