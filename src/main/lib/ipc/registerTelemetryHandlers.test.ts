@@ -82,7 +82,9 @@ describe('registerTelemetryHandlers', () => {
     listener('telemetry:capture')(null, { event: 'comfy.desktop.test', properties })
 
     const sent = mocks.capture.mock.calls[0]![1] as Record<string, unknown>
-    expect(Object.keys(sent)).toHaveLength(128)
+    const { telemetry_origin: origin, ...payloadKeys } = sent
+    expect(Object.keys(payloadKeys)).toHaveLength(128)
+    expect(origin).toBe('desktop_renderer')
     expect(sent.long).toBe('x'.repeat(2048))
     expect(sent.key_125).toBe(125)
     expect(sent.key_126).toBeUndefined()
@@ -239,37 +241,37 @@ describe('registerTelemetryHandlers', () => {
       'tags relayed events with the deployment of the sender comfyView install',
       { sourceCategory: 'cloud' },
       { a: 1 },
-      { deployment: 'cloud', a: 1 }
+      { deployment: 'cloud', a: 1, telemetry_origin: 'hosted_frontend' }
     ],
     [
-      'leaves events untagged when the sender is not an attached comfyView',
+      'leaves events without a deployment when the sender is not an attached comfyView',
       null,
       { a: 1 },
-      { a: 1 }
+      { a: 1, telemetry_origin: 'desktop_renderer' }
     ],
     [
       'overwrites a payload deployment with the sender-derived value',
       { sourceCategory: 'local' },
       { deployment: 'cloud' },
-      { deployment: 'local' }
+      { deployment: 'local', telemetry_origin: 'hosted_frontend' }
     ],
     [
       'keeps a payload deployment when the sender is not an attached comfyView',
       null,
       { deployment: 'local' },
-      { deployment: 'local' }
+      { deployment: 'local', telemetry_origin: 'desktop_renderer' }
     ],
     [
       'ignores unknown source categories rather than emitting a junk tag',
       { sourceCategory: null },
       {},
-      {}
+      { telemetry_origin: 'hosted_frontend' }
     ],
     [
       'strips an invalid payload deployment even from non-comfyView senders',
       null,
       { deployment: 'banana' },
-      {}
+      { telemetry_origin: 'desktop_renderer' }
     ]
   ])('%s', (_case, entry, properties, expectedSent) => {
     const sender = { id: 1 }
@@ -319,6 +321,64 @@ describe('registerTelemetryHandlers', () => {
     expect(sent.error_type).toBe('workspace_auth_gate_initialization_failure')
     expect(sent.deployment).toBe('local')
     expect(sent.client).toBeUndefined()
+  })
+
+  describe('telemetry origin', () => {
+    function sentException(): Record<string, unknown> {
+      return mocks.captureExceptionAndForward.mock.calls[0]![1] as Record<string, unknown>
+    }
+
+    it('tags an exception from a Comfy window as the hosted frontend, whatever it claims', () => {
+      mocks.findEntryByComfySender.mockReturnValue({ sourceCategory: 'local' })
+
+      listener('telemetry:captureException')(
+        { sender: { id: 2 } },
+        {
+          message: 'graph broke',
+          properties: { telemetry_origin: 'desktop_main', origin_role: 'panel' }
+        }
+      )
+
+      expect(sentException().telemetry_origin).toBe('hosted_frontend')
+      expect(sentException()).not.toHaveProperty('origin_role')
+    })
+
+    it('tags an exception from a Desktop window with that window role', () => {
+      mocks.findEntryByComfySender.mockReturnValue(null)
+
+      listener('telemetry:captureException')(
+        { sender: { id: 3 } },
+        { message: 'panel broke', properties: { origin_role: 'panel' } }
+      )
+
+      expect(sentException()).toMatchObject({
+        telemetry_origin: 'desktop_renderer',
+        origin_role: 'panel'
+      })
+    })
+
+    it('drops a window role Desktop does not have', () => {
+      mocks.findEntryByComfySender.mockReturnValue(null)
+
+      listener('telemetry:captureException')(
+        { sender: { id: 4 } },
+        { message: 'boom', properties: { origin_role: 'comfy-view' } }
+      )
+
+      expect(sentException().telemetry_origin).toBe('desktop_renderer')
+      expect(sentException()).not.toHaveProperty('origin_role')
+    })
+
+    it('tags events from a Comfy window as the hosted frontend', () => {
+      mocks.findEntryByComfySender.mockReturnValue({ sourceCategory: 'cloud' })
+
+      listener('telemetry:capture')(
+        { sender: { id: 5 } },
+        { event: 'comfy.desktop.execution.error', properties: { telemetry_origin: 'app_page' } }
+      )
+
+      expect(mocks.capture.mock.calls[0]![1]).toMatchObject({ telemetry_origin: 'hosted_frontend' })
+    })
   })
 
   it('scrubs exception properties before applying string limits', () => {

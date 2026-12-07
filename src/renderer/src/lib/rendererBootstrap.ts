@@ -1,5 +1,5 @@
 import { datadogRum } from '@datadog/browser-rum'
-import { rumBeforeSend } from './datadogPathNormalization'
+import { createRumBeforeSend } from './datadogPathNormalization'
 import {
   TELEMETRY_ACTION_EVENT_NAME,
   type TelemetryActionEventDetail,
@@ -19,6 +19,7 @@ import {
   stripDatadogDroppedKeys,
   type RendererCohortContextKey
 } from '@comfyorg/desktop-host-contract/src/shared/datadogMirroredEvents'
+import type { DesktopRendererRole } from '@comfyorg/desktop-host-contract/src/shared/telemetryOrigin'
 
 function serializeUnknownError(error: unknown): { message: string; stack?: string } {
   if (error instanceof Error) {
@@ -95,7 +96,7 @@ function setDatadogTrackingConsent(consent: DatadogTrackingConsent): void {
   } catch {}
 }
 
-export type RendererRole = 'title-bar' | 'title-menu' | 'panel'
+export type RendererRole = DesktopRendererRole
 
 let rendererRole: RendererRole = 'panel'
 
@@ -244,7 +245,7 @@ async function initializeProviders(): Promise<void> {
         env: datadogEnv,
         version: datadogVersion || undefined,
         trackingConsent: toDatadogTrackingConsent(telemetryEnabled),
-        beforeSend: rumBeforeSend,
+        beforeSend: createRumBeforeSend(rendererRole),
         sessionSampleRate: parseSampleRate(
           import.meta.env.VITE_DATADOG_RUM_SESSION_SAMPLE_RATE,
           100
@@ -356,6 +357,7 @@ function reportRendererError(payload: {
   }
   const context = normalizeExceptionContext({
     origin: 'renderer',
+    ...(payload.skipPostHog ? {} : { origin_role: rendererRole }),
     forwarded_source: payload.source,
     ...(payload.context || {})
   }) as TelemetryContext
@@ -374,6 +376,8 @@ function reportRendererError(payload: {
     try {
       error.name = 'DesktopTelemetryError'
       datadogRum.addError(error, {
+        telemetry_origin: context['telemetry_origin'],
+        origin_role: context['origin_role'],
         origin: context['origin'],
         source: context['source'],
         forwarded_source: context['forwarded_source'],

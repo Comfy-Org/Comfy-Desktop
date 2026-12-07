@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { RumErrorEvent } from '@datadog/browser-rum'
 import {
+  createRumBeforeSend,
   normalizeDatadogBundlePaths,
   normalizeRumErrorEvent,
   rumBeforeSend,
@@ -144,5 +145,51 @@ describe('rumBeforeSend', () => {
 
     expect(send(event)).toBe(true)
     expect(event.view.url).toBe('app://app/index.html')
+  })
+})
+
+describe('createRumBeforeSend', () => {
+  const sendAs = (role: 'panel' | 'title-bar', event: unknown): boolean | undefined =>
+    createRumBeforeSend(role)(event as Parameters<typeof rumBeforeSend>[0], {} as never) as
+      boolean | undefined
+
+  it('attributes an error the SDK caught in a Desktop window to that window', () => {
+    const event: { type: string; error: object; context?: Record<string, unknown> } = {
+      type: 'error',
+      error: { message: 'Uncaught TypeError', source: 'source' }
+    }
+
+    expect(sendAs('panel', event)).toBe(true)
+    expect(event.context).toEqual({ telemetry_origin: 'desktop_renderer', origin_role: 'panel' })
+  })
+
+  it('keeps the origin main relayed with an error, and its other context', () => {
+    const event = {
+      type: 'error',
+      error: { message: 'graph broke', source: 'custom' },
+      context: { telemetry_origin: 'hosted_frontend', error_type: 'graph_mismatch' }
+    }
+
+    expect(sendAs('title-bar', event)).toBe(true)
+    expect(event.context).toEqual({
+      telemetry_origin: 'hosted_frontend',
+      error_type: 'graph_mismatch'
+    })
+  })
+
+  it('still drops an error that carries causes', () => {
+    const event = {
+      type: 'error',
+      error: { message: 'wrapped', source: 'custom', causes: [{ message: 'inner' }] }
+    }
+
+    expect(sendAs('panel', event)).toBe(false)
+  })
+
+  it('leaves events other than errors unattributed', () => {
+    const event: { type: string; context?: unknown } = { type: 'action' }
+
+    expect(sendAs('panel', event)).toBe(true)
+    expect(event.context).toBeUndefined()
   })
 })

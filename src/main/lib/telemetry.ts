@@ -13,6 +13,13 @@ import {
   isPostHogFlagEnabled as isFlagEnabled
 } from '@comfyorg/desktop-host-contract/src/shared/posthogConfig'
 import { isDatadogMirroredEvent } from '@comfyorg/desktop-host-contract/src/shared/datadogMirroredEvents'
+import {
+  asDesktopRendererRole,
+  asTelemetryOrigin,
+  ORIGIN_ROLE_KEY,
+  TELEMETRY_ORIGIN_KEY,
+  withDefaultTelemetryOrigin
+} from '@comfyorg/desktop-host-contract/src/shared/telemetryOrigin'
 import { bucketError as sharedBucketError } from '@comfyorg/desktop-host-contract/src/shared/errorBucket'
 import {
   buildErrorFields,
@@ -176,7 +183,8 @@ export const DEFAULT_EVENT_PROPERTY_NAMES: ReadonlySet<string> = new Set([
   'arch',
   'client',
   'installation_id',
-  'sac_state'
+  'sac_state',
+  TELEMETRY_ORIGIN_KEY
 ])
 
 export type Deployment = 'local' | 'cloud' | 'remote'
@@ -272,8 +280,9 @@ function enforcePersonProcessingPolicy(properties: TelemetryContext): TelemetryC
   return { ...properties, $process_person_profile: false }
 }
 
-function _emitWarning(event: string, properties: TelemetryContext): void {
+function _emitWarning(event: string, warning: TelemetryContext): void {
   if (!canEmit() || !distinctId || !isAllowedToFire(event) || firebaseWritesQuarantined()) return
+  const properties = withDefaultTelemetryOrigin(warning, 'desktop_main')
   try {
     client!.capture({
       distinctId,
@@ -863,10 +872,11 @@ function captureEvent(event: string, context: TelemetryContext, forward: boolean
   if (!isAllowedToFire(event)) return false
   const volume = decideTelemetryVolume(event, installationIdProperty)
   if (!volume.send) return false
+  const attributed = withDefaultTelemetryOrigin(context, 'desktop_main')
   const properties =
     volume.sampleRate === null
-      ? context
-      : { ...context, [TELEMETRY_SAMPLE_RATE_PROPERTY]: volume.sampleRate }
+      ? attributed
+      : { ...attributed, [TELEMETRY_SAMPLE_RATE_PROPERTY]: volume.sampleRate }
   if (!_checkRateLimit(event)) return false
   if (firebaseWritesQuarantined()) {
     if (
@@ -1034,9 +1044,10 @@ export function captureExceptionAndForward(
 
 function captureExceptionWrite(
   error: unknown,
-  properties: TelemetryContext,
+  context: TelemetryContext,
   forward: boolean
 ): boolean {
+  const properties = withDefaultTelemetryOrigin(context, 'desktop_main')
   if (!canEmit() || !distinctId) return false
   if (consentState !== 'granted') return false
   if (!_checkRateLimit('comfy.desktop.exception.error')) return false
@@ -1293,6 +1304,11 @@ export function forwardExceptionToRenderer(context: TelemetryContext = {}, error
     const value = context[key]
     if (typeof value === 'string' && FORWARDED_VERSION.test(value)) safeContext[key] = value
   }
+  const origin = asTelemetryOrigin(context[TELEMETRY_ORIGIN_KEY])
+  if (origin) safeContext[TELEMETRY_ORIGIN_KEY] = origin
+  const role =
+    origin === 'desktop_renderer' ? asDesktopRendererRole(context[ORIGIN_ROLE_KEY]) : null
+  if (role) safeContext[ORIGIN_ROLE_KEY] = role
   const payload = {
     source: String(
       safeContext['source'] ?? safeContext['forwarded_source'] ?? 'captured-exception'
