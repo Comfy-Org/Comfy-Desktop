@@ -623,6 +623,8 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
     store.forgetCloudBuild(cloudBuild.deploymentId)
     const outcome = await waitUntilDeleted(cloudBuild.deploymentId)
     if (outcome === 'failed' || outcome === 'timed-out') {
+      await whenModalFree()
+      if (disposed) return
       await alertFailure(
         cloudBuild.name,
         t(
@@ -631,6 +633,22 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
             : 'devPlatform.managedBuilds.deleteTimedOut'
         )
       )
+    }
+  }
+
+  async function whenModalFree(): Promise<void> {
+    while (modal.state.visible) {
+      await new Promise<void>((resolve) => {
+        const stop = watch(
+          () => modal.state.visible,
+          (visible) => {
+            if (visible) return
+            stop()
+            resolve()
+          }
+        )
+      })
+      await new Promise((resolve) => setTimeout(resolve, 0))
     }
   }
 

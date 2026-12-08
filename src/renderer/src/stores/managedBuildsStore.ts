@@ -116,15 +116,16 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
 
   function withoutDeleted(next: DevPlatformCloudBuild[]): DevPlatformCloudBuild[] {
     const listed = new Map(next.map((build) => [build.deploymentId, build]))
-    for (const [deploymentId, { until, failedBefore }] of deletedUntil) {
+    for (const [deploymentId, deletion] of deletedUntil) {
       const build = listed.get(deploymentId)
+      if (build && build.status !== 'failed') deletion.failedBefore = false
       if (!build) {
         deletedUntil.delete(deploymentId)
         deletionOutcomes.set(deploymentId, 'deleted')
-      } else if (build.status === 'failed' && !failedBefore) {
+      } else if (build.status === 'failed' && !deletion.failedBefore) {
         deletedUntil.delete(deploymentId)
         deletionOutcomes.set(deploymentId, 'failed')
-      } else if (Date.now() >= until) {
+      } else if (Date.now() >= deletion.until) {
         deletedUntil.delete(deploymentId)
         deletionOutcomes.set(deploymentId, 'timed-out')
       }
