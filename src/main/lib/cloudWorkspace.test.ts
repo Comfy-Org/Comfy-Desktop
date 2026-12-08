@@ -195,6 +195,23 @@ describe('reopening a Cloud window', () => {
     expect(loadURL).toHaveBeenCalledTimes(3)
   })
 
+  it("drops a deployment's name from the title bar when the window moves to another workspace", async () => {
+    const { entry } = openWindow()
+    const send = vi.fn()
+    Object.assign(entry, {
+      titleBarOverride: 'hunyuan-prod',
+      titleBarText: 'hunyuan-prod',
+      titleBarView: { webContents: { isDestroyed: () => false, send } }
+    })
+
+    state.selected = 'team-a'
+    await syncCloudWindowWorkspace(entry)
+
+    expect(entry.titleBarOverride).toBeNull()
+    expect(entry.titleBarText).toBe(CLOUD.name)
+    expect(send).toHaveBeenCalledWith('comfy-titlebar:title-changed', CLOUD.name)
+  })
+
   function retryPendingAfterFailedLoad(entry: ComfyWindowEntry) {
     vi.useFakeTimers()
     const navigator = navigatorFor(entry)

@@ -34,6 +34,8 @@ const mocks = vi.hoisted(() => ({
   maximizeIfPendingReveal: vi.fn(),
   navigatorOpen: vi.fn(async (_url: string) => 'loaded'),
   presetPick: vi.fn(async () => true),
+  savedPick: vi.fn(async (): Promise<string | null> => 'ws-2|d-old'),
+  restorePick: vi.fn(async () => {}),
   steps: [] as string[]
 }))
 
@@ -45,7 +47,9 @@ vi.mock('../lib/cloudWorkspace', () => ({
   syncCloudWindowWorkspace: mocks.syncCloudWindowWorkspace
 }))
 vi.mock('../cloud/deploymentPick', () => ({
-  presetCloudDeploymentPick: mocks.presetPick
+  presetCloudDeploymentPick: mocks.presetPick,
+  savedCloudDeploymentPick: mocks.savedPick,
+  restoreCloudDeploymentPick: mocks.restorePick
 }))
 vi.mock('../host/panelView', () => ({ setActivePanel: mocks.setActivePanel }))
 vi.mock('../host/registry', () => ({
@@ -1271,6 +1275,45 @@ describe('opening a Cloud deployment in the Comfy Cloud window', () => {
       'comfy-titlebar:title-changed',
       'hunyuan-prod'
     )
+  })
+
+  it('leaves an open Comfy Cloud window, its pick and its title alone when the person stays on unsaved work', async () => {
+    mocks.records.push(CLOUD)
+    runCloud(CLOUD.id)
+    const cloudWindow = windowFor(CLOUD.id, `${CLOUD_URL}?workspace=ws-1`)
+    mocks.navigatorOpen.mockImplementationOnce(async () => {
+      ;(cloudWindow as unknown as { leaveConsent: string }).leaveConsent = 'refused'
+      throw new Error('ERR_ABORTED')
+    })
+
+    expect(await openCloudDeployment('ws-2', 'd1', 'hunyuan-prod')).toBe(true)
+
+    expect(mocks.restorePick).toHaveBeenCalledExactlyOnceWith(
+      CLOUD,
+      CLOUD_URL,
+      'ws-2',
+      'ws-2|d-old'
+    )
+    expect(cloudWindow.titleBarText).toBe('Comfy Cloud')
+    expect(cloudWindow.comfyUrl).toBe(`${CLOUD_URL}?workspace=ws-1`)
+    expect((cloudWindow as unknown as { leaveConsent: unknown }).leaveConsent).toBeNull()
+  })
+
+  it('asks before leaving unsaved work, then retries a failed load in the deployment workspace', async () => {
+    mocks.records.push(CLOUD)
+    runCloud(CLOUD.id)
+    const cloudWindow = windowFor(CLOUD.id, `${CLOUD_URL}?workspace=ws-1`)
+    let consentWhileLoading: unknown
+    mocks.navigatorOpen.mockImplementationOnce(async () => {
+      consentWhileLoading = (cloudWindow as unknown as { leaveConsent: unknown }).leaveConsent
+      return 'loaded'
+    })
+
+    expect(await openCloudDeployment('ws-2', 'd1')).toBe(true)
+
+    expect(consentWhileLoading).toBe('ask')
+    expect(mocks.restorePick).not.toHaveBeenCalled()
+    expect(cloudWindow.comfyUrl).toBe(`${CLOUD_URL}?workspace=ws-2`)
   })
 
   it('says no when there is no Comfy Cloud to open it in', async () => {

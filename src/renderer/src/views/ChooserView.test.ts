@@ -7,6 +7,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { provideOpenWhenReady, type OpenWhenReady } from '../panel/home/useOpenWhenReady'
 import ChooserView from './ChooserView.vue'
 import SortMenu from '../panel/SortMenu.vue'
+import ChooserCloudBuildTile from './chooser/ChooserCloudBuildTile.vue'
 import SegmentedControl from '../components/ui/SegmentedControl.vue'
 import WhyTryCloudModal from '../components/WhyTryCloudModal.vue'
 import BuildDeviceArt from '../panel/home/BuildDeviceArt.vue'
@@ -2037,6 +2038,68 @@ describe('ChooserView managed builds', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('keeps waiting through a failed refresh and opens a started Cloud build once it runs', async () => {
+    vi.useFakeTimers()
+    try {
+      const api = installManagedApi(true, [{ ...hunyuanOnCloud, status: 'stopped' }])
+      const wrapper = mountChooser()
+      await flushPromises()
+
+      api.comfybuilder.listCloudBuilds.mockRejectedValue(
+        new Error('Could not list Comfy Cloud deployments')
+      )
+      await wrapper
+        .get('[data-testid="managed-build-cloud-d1"] [data-testid="managed-build-cloud-open"]')
+        .trigger('click')
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(3000)
+      await flushPromises()
+      expect(wrapper.get('[data-testid="managed-build-cloud-status"]').text()).toBe('Starting')
+
+      api.comfybuilder.listCloudBuilds.mockResolvedValue([hunyuanOnCloud])
+      await vi.advanceTimersByTimeAsync(3000)
+      await flushPromises()
+
+      expect(api.comfybuilder.openCloudBuild).toHaveBeenCalledWith('d1', 'Hunyuan video')
+      expect(mockModal.alert).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps a deleted Cloud build gone while Cloud still lists it during teardown', async () => {
+    const api = installManagedApi(true, [hunyuanOnCloud])
+    const wrapper = mountChooser()
+    await flushPromises()
+
+    wrapper.findComponent(ChooserCloudBuildTile).vm.$emit('action', hunyuanOnCloud, 'delete')
+    await flushPromises()
+
+    expect(api.comfybuilder.runCloudBuildAction).toHaveBeenCalledWith('d1', 'delete')
+    expect(wrapper.find('[data-testid="managed-build-cloud-d1"]').exists()).toBe(false)
+
+    await useManagedBuildsStore().fetchCloudBuilds()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="managed-build-cloud-d1"]').exists()).toBe(false)
+  })
+
+  it('sorts Cloud cards and available builds by name on request', async () => {
+    installManagedApi(true, [
+      { ...hunyuanOnCloud, deploymentId: 'd1', name: 'Zebra stills', status: 'running' },
+      { ...hunyuanOnCloud, deploymentId: 'd2', name: 'Anime loop', status: 'stopped' }
+    ])
+    const wrapper = mountChooser()
+    await flushPromises()
+    const cloudNames = () =>
+      wrapper.findAllComponents(ChooserCloudBuildTile).map((tile) => tile.props('cloudBuild').name)
+    expect(cloudNames()).toEqual(['Zebra stills', 'Anime loop'])
+
+    wrapper.findComponent(SortMenu).vm.$emit('update:modelValue', 'name')
+    await flushPromises()
+
+    expect(cloudNames()).toEqual(['Anime loop', 'Zebra stills'])
   })
 
   it('says it did not start, and opens nothing, when a started Cloud build never runs', async () => {

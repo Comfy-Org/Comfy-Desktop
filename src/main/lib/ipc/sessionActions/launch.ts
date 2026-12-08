@@ -1616,7 +1616,6 @@ async function runLaunch(
     } while (getPickerWorkspaceId() !== pickerWorkspaceId)
     if (abort.signal.aborted) return { ok: false, cancelled: true }
 
-    if (_operationAborts.get(sessionId) === abort) _operationAborts.delete(sessionId)
     const cloudDeploymentId = actionData?.cloudDeploymentId
     if (
       launchCmd.url &&
@@ -1626,6 +1625,8 @@ async function runLaunch(
     ) {
       await presetCloudDeploymentPick(inst, launchCmd.url, pickerWorkspaceId, cloudDeploymentId)
     }
+    if (_operationAborts.get(sessionId) === abort) _operationAborts.delete(sessionId)
+    if (abort.signal.aborted) return { ok: false, cancelled: true }
     const mode = _resolveLaunchMode(inst, actionData)
     _addSession(
       sessionId,

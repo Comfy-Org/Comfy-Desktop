@@ -2337,6 +2337,31 @@ describe('core beta report placement', () => {
       )
     })
 
+    it('stays cancelled when Cancel lands while the deployment is being picked', async () => {
+      const installationId = 'harness-cloud-deployment-cancel'
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      launchHarness.waitForUrl = async () => {}
+      deploymentPick.preset.mockImplementationOnce(async () => {
+        _operationAborts.get(installationId)?.abort()
+        return true
+      })
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst: {
+          ...ctx.inst,
+          id: installationId,
+          sourceId: 'cloud',
+          remoteUrl: 'https://cloud.comfy.org/'
+        },
+        actionData: { pickerWorkspaceId: 'team-a', cloudDeploymentId: 'd1' }
+      })
+
+      expect(result).toEqual({ ok: false, cancelled: true })
+      expect(_runningSessions.has(installationId)).toBe(false)
+    })
+
     it('opens Cloud in the latest picker workspace requested while it connects', async () => {
       const installationId = 'harness-cloud-picker'
       const ctx = ctxFor(installationId)
