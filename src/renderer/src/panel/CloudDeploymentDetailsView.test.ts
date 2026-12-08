@@ -148,6 +148,41 @@ describe('a Cloud deployment page', () => {
     ).toBeUndefined()
   })
 
+  it('asks for the Install dialog from Install on this computer', async () => {
+    const wrapper = await mountPage()
+    useAuthStore().builds = [{ id: 'b1', name: 'Face Swap', state: 'installable' } as never]
+    await flushPromises()
+
+    wrapper.findComponent({ name: 'Menu' }).vm.$emit('update:open', true)
+    await flushPromises()
+    const install = document.querySelector<HTMLElement>(
+      '[data-testid="cloud-deployment-details-menu-install"]'
+    )
+    expect(install).not.toBeNull()
+    install!.click()
+    await flushPromises()
+
+    expect(wrapper.emitted('install')).toHaveLength(1)
+    expect(useManagedBuildsStore().takePendingInstall()).toBe('b1')
+    wrapper.unmount()
+  })
+
+  it('stays when the list could not be fetched', async () => {
+    const wrapper = await mountPage()
+    comfybuilder.listCloudBuilds.mockRejectedValue(new Error('offline'))
+    await useManagedBuildsStore().fetchCloudBuilds()
+    await flushPromises()
+
+    expect(wrapper.emitted('back')).toBeUndefined()
+  })
+
+  it('shows a dash when the link cannot be read', async () => {
+    comfybuilder.cloudBuildLink.mockRejectedValueOnce(new Error('ipc'))
+    const wrapper = await mountPage()
+
+    expect(wrapper.get('[data-testid="cloud-deployment-details-link-value"]').text()).toBe('—')
+  })
+
   it('goes back when the deployment is gone', async () => {
     comfybuilder.getAuthStatus.mockResolvedValue({
       signedIn: true,

@@ -4,6 +4,8 @@ import { cdp, userEvent } from 'vitest/browser'
 import { createPinia, setActivePinia } from 'pinia'
 
 import '../assets/main.css'
+import { useAuthStore } from '../stores/authStore'
+import { useManagedBuildsStore } from '../stores/managedBuildsStore'
 import AppSidebar from './AppSidebar.vue'
 import Tooltip from '../components/ui/Tooltip.vue'
 import { appPageShown, sidebarFocused, sidebarHovered } from './appPageCover'
@@ -1875,6 +1877,56 @@ describe('AppSidebar Cloud deployments', () => {
       `app-sidebar-build-${CLOUD.id}`,
       'app-sidebar-deployment-d1'
     ])
+  })
+
+  it('offers no Show all when the open deployment already shows the fourth and last row', async () => {
+    signInWithDeployments([1, 2, 3, 4].map((index) => deployment(index)))
+    const wrapper = await mountSidebar('home', [CLOUD])
+    await wrapper.setProps({ activeDeploymentId: 'd1' })
+    await flushPromises()
+
+    expect(rows(wrapper)).toHaveLength(4)
+    expect(wrapper.find('[data-testid="app-sidebar-deployments-toggle"]').exists()).toBe(false)
+  })
+
+  it('names deployments of the same build by their deployment names', async () => {
+    signInWithDeployments([
+      { ...deployment(1), name: 'Face Swap', deploymentName: 'face-swap-a' },
+      { ...deployment(2), name: 'Face Swap', deploymentName: 'face-swap-b' },
+      { ...deployment(3), name: 'Upscale', deploymentName: 'upscale-a' }
+    ])
+    const wrapper = await mountSidebar('home', [CLOUD])
+    await flushPromises()
+
+    expect(rows(wrapper)).toEqual(['Upscale', 'face-swap-b', 'face-swap-a'])
+  })
+
+  it('fetches again for a workspace switch that lands while another fetch is running', async () => {
+    const comfybuilder = signInWithDeployments([])
+    let deliver: (deployments: unknown[]) => void = () => {}
+    comfybuilder.listCloudBuilds = vi.fn(() => new Promise((resolve) => (deliver = resolve)))
+    const wrapper = await mountSidebar('home', [CLOUD])
+    await flushPromises()
+    deliver([])
+    await flushPromises()
+    const callsBefore = (comfybuilder.listCloudBuilds as ReturnType<typeof vi.fn>).mock.calls.length
+    const inFlight = useManagedBuildsStore().fetchCloudBuilds()
+    await flushPromises()
+
+    comfybuilder.getAuthStatus = vi.fn().mockResolvedValue({
+      signedIn: true,
+      workspaceId: 'ws-team',
+      workspaceType: 'team',
+      role: 'owner'
+    })
+    await useAuthStore().fetchStatus()
+    await flushPromises()
+    deliver([])
+    await inFlight
+    await flushPromises()
+
+    expect(comfybuilder.listCloudBuilds).toHaveBeenCalledTimes(callsBefore + 2)
+    wrapper.unmount()
   })
 
   it('spins next to Builds until the workspace deployments arrive', async () => {

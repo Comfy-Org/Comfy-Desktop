@@ -301,10 +301,16 @@ const groupedItems = computed<GroupedBuildItem[]>(() => {
   if (localRows.length > 0) {
     items.push({ kind: 'group', key: 'local', folded: foldedGroups.value.local })
     if (!foldedGroups.value.local) {
-      previewOf(localRows, localExpanded.value, (row) => row.build.id === activeBuildId).forEach(
-        (row) => items.push({ kind: 'build', key: row.build.id, row })
+      const shownLocal = previewOf(
+        localRows,
+        localExpanded.value,
+        (row) => row.build.id === activeBuildId
       )
-      if (localRows.length > SIDEBAR_DEPLOYMENT_PREVIEW)
+      shownLocal.forEach((row) => items.push({ kind: 'build', key: row.build.id, row }))
+      if (
+        shownLocal.length < localRows.length ||
+        (localExpanded.value && localRows.length > SIDEBAR_DEPLOYMENT_PREVIEW)
+      )
         items.push({
           kind: 'toggle',
           key: 'local',
@@ -318,14 +324,18 @@ const groupedItems = computed<GroupedBuildItem[]>(() => {
     items.push({ kind: 'group', key: 'cloud', folded: foldedGroups.value.cloud })
     if (!foldedGroups.value.cloud) {
       cloudRows.forEach((row) => items.push({ kind: 'build', key: row.build.id, row }))
-      previewOf(
+      const shownDeployments = previewOf(
         deployments,
         cloudDeployments.expanded.value,
         (deployment) => deployment.deploymentId === activeDeploymentId
-      ).forEach((deployment) =>
+      )
+      shownDeployments.forEach((deployment) =>
         items.push({ kind: 'deployment', key: deployment.deploymentId, deployment })
       )
-      if (deployments.length > SIDEBAR_DEPLOYMENT_PREVIEW)
+      if (
+        shownDeployments.length < deployments.length ||
+        (cloudDeployments.expanded.value && deployments.length > SIDEBAR_DEPLOYMENT_PREVIEW)
+      )
         items.push({
           kind: 'toggle',
           key: 'cloud',
@@ -776,7 +786,7 @@ function openSettings(): void {
                         @click="emit('open-deployment', item.deployment.deploymentId)"
                       >
                         <span class="min-w-0 flex-1 truncate text-left">{{
-                          item.deployment.name
+                          cloudDeployments.labelOf(item.deployment)
                         }}</span>
                         <span
                           class="mr-0.5 size-1.5 shrink-0 rounded-full bg-success"
@@ -917,7 +927,9 @@ function openSettings(): void {
                             aria-hidden="true"
                           />
                         </span>
-                        <span class="min-w-0 truncate text-left">{{ deployment.name }}</span>
+                        <span class="min-w-0 truncate text-left">{{
+                          cloudDeployments.labelOf(deployment)
+                        }}</span>
                       </Button>
                       <Button
                         v-if="

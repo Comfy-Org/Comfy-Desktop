@@ -939,6 +939,7 @@ onUnmounted(() => {
               :key="deploymentDetailsId"
               :deployment-id="deploymentDetailsId"
               @back="closeBuildDetails"
+              @install="handleChooserShowNewInstall"
             />
             <ChooserView
               :visible="

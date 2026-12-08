@@ -19,23 +19,12 @@ export function useSidebarCloudDeployments() {
   const selectedSessionWorkspace = computed(() =>
     authStore.sessionWorkspaceFor(dashboardScope.selectedWorkspaceId)
   )
-  const loadedWorkspace = ref<string | null>(null)
-  let loadingWorkspace: string | null = null
-
-  watch(
-    () => store.cloudBuildsLoading,
-    (loading) => {
-      if (loading) loadingWorkspace = sessionWorkspace.value
-      else if (store.cloudBuildsLoaded && loadingWorkspace === sessionWorkspace.value)
-        loadedWorkspace.value = loadingWorkspace
-    }
-  )
-
   const ready = computed(
     () =>
+      authStore.isSignedIn &&
       !!selectedSessionWorkspace.value &&
       sessionWorkspace.value === selectedSessionWorkspace.value &&
-      loadedWorkspace.value === selectedSessionWorkspace.value
+      store.loadedWorkspaceId === selectedSessionWorkspace.value
   )
 
   const waiting = computed(
@@ -57,8 +46,13 @@ export function useSidebarCloudDeployments() {
   const loading = computed(() => waiting.value && !waitedTooLong.value)
 
   let lastFetch = 0
+  let refreshQueued = false
   function refresh(): void {
-    if (!authStore.isSignedIn || store.cloudBuildsLoading) return
+    if (!authStore.isSignedIn) return
+    if (store.cloudBuildsLoading) {
+      refreshQueued = true
+      return
+    }
     const now = Date.now()
     if (now - lastFetch < REFRESH_GAP_MS) return
     lastFetch = now
@@ -66,13 +60,25 @@ export function useSidebarCloudDeployments() {
   }
 
   watch(
-    () => [authStore.isSignedIn, authStore.status.workspaceId] as const,
+    () => store.cloudBuildsLoading,
+    (loading) => {
+      if (loading || !refreshQueued) return
+      refreshQueued = false
+      if (!ready.value) lastFetch = 0
+      refresh()
+    }
+  )
+
+  watch(
+    () =>
+      [
+        authStore.isSignedIn,
+        authStore.status.workspaceId,
+        dashboardScope.selectedWorkspaceId
+      ] as const,
     ([signedIn]) => {
       expanded.value = false
-      if (!signedIn) {
-        loadedWorkspace.value = null
-        return
-      }
+      if (!signedIn) return
       lastFetch = 0
       refresh()
     },
@@ -88,6 +94,17 @@ export function useSidebarCloudDeployments() {
   function updatedOf(build: DevPlatformCloudBuild): number {
     const time = Date.parse(build.updatedAt)
     return Number.isNaN(time) ? 0 : time
+  }
+
+  const nameCounts = computed(() => {
+    const counts = new Map<string, number>()
+    for (const build of running.value) counts.set(build.name, (counts.get(build.name) ?? 0) + 1)
+    return counts
+  })
+
+  function labelOf(build: DevPlatformCloudBuild): string {
+    const sharesName = (nameCounts.value.get(build.name) ?? 0) > 1
+    return (sharesName && build.deploymentName?.trim()) || build.name
   }
 
   const running = computed(() =>
@@ -114,6 +131,7 @@ export function useSidebarCloudDeployments() {
     total: computed(() => running.value.length),
     hiddenCount,
     collapsible,
+    labelOf,
     showAll: () => (expanded.value = true),
     showLess: () => (expanded.value = false)
   }

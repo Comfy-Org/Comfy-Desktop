@@ -40,7 +40,7 @@ interface MenuEntry {
 }
 
 const { deploymentId } = defineProps<{ deploymentId: string }>()
-const emit = defineEmits<{ back: [] }>()
+const emit = defineEmits<{ back: []; install: [] }>()
 
 const { t } = useI18n()
 const store = useManagedBuildsStore()
@@ -56,7 +56,8 @@ const managedBuilds = useManagedBuildsPage({
   selectedManagedWorkspaceId: computed(() =>
     authStore.sessionWorkspaceFor(dashboardScope.selectedWorkspaceId)
   ),
-  requestInstall: () => {}
+  requestInstall: () => emit('install'),
+  keepsFresh: false
 })
 
 const deployment = computed(
@@ -86,12 +87,22 @@ const contents = computed(() => {
   ].join(' · ')
 })
 
+const listedWorkspace = computed(
+  () =>
+    store.loadedWorkspaceId !== null &&
+    store.loadedWorkspaceId === authStore.status.workspaceId &&
+    store.loadedWorkspaceId === authStore.sessionWorkspaceFor(dashboardScope.selectedWorkspaceId)
+)
 watch(
-  () => store.cloudBuildsLoaded && !store.cloudBuildsLoading && deployment.value === null,
+  () => listedWorkspace.value && !store.cloudBuildsLoading && deployment.value === null,
   (gone) => {
     if (gone) emit('back')
   },
   { immediate: true }
+)
+watch(
+  () => dashboardScope.selectedWorkspaceId,
+  () => emit('back')
 )
 
 const startsDeployments = computed(
@@ -179,7 +190,7 @@ watch(
   async (id) => {
     link.value = null
     if (!id) return
-    const next = await window.api.comfybuilder.cloudBuildLink(id)
+    const next = await window.api.comfybuilder.cloudBuildLink(id).catch(() => null)
     if (deployment.value?.deploymentId === id) link.value = next
   },
   { immediate: true }

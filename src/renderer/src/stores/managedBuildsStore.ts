@@ -2,6 +2,7 @@ import { ref } from 'vue'
 import { defineStore } from 'pinia'
 import { useLocalStorage } from '@vueuse/core'
 
+import { useAuthStore } from './authStore'
 import type { DevPlatformCloudBuild, DevPlatformCloudBuildStatus, ElectronApi } from '../types/ipc'
 
 export const TRANSITION_HOLD_MS = 5 * 60 * 1000
@@ -19,6 +20,7 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
   const cloudBuilds = ref<DevPlatformCloudBuild[]>([])
   const cloudBuildsLoading = ref(false)
   const cloudBuildsLoaded = ref(false)
+  const loadedWorkspaceId = ref<string | null>(null)
   const workspaceHasBuilds = ref(false)
   const pendingInstallBuildId = ref<string | null>(null)
   const knownCloudBuildCounts = ref<Record<string, number>>({})
@@ -60,14 +62,20 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
         if (generation === fetchGeneration) workspaceHasBuilds.value = hasBuilds
       })
       .catch(() => {})
+    const workspaceId = useAuthStore().status.workspaceId ?? null
     try {
       const next = await api.comfybuilder.listCloudBuilds()
       if (generation === fetchGeneration) {
         cloudBuilds.value = next.map(holdTransition)
         cloudBuildsLoaded.value = true
+        loadedWorkspaceId.value = workspaceId
       }
     } catch {
-      if (generation === fetchGeneration && !opts.keepOnFailure) cloudBuilds.value = []
+      if (generation === fetchGeneration && !opts.keepOnFailure) {
+        cloudBuilds.value = []
+        cloudBuildsLoaded.value = false
+        loadedWorkspaceId.value = null
+      }
     } finally {
       if (generation === fetchGeneration) cloudBuildsLoading.value = false
     }
@@ -84,6 +92,7 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
     cloudBuilds.value = []
     cloudBuildsLoading.value = false
     cloudBuildsLoaded.value = false
+    loadedWorkspaceId.value = null
     workspaceHasBuilds.value = false
   }
 
@@ -127,6 +136,7 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
     cloudBuilds,
     cloudBuildsLoading,
     cloudBuildsLoaded,
+    loadedWorkspaceId,
     workspaceHasBuilds,
     resolveEnabled,
     fetchCloudBuilds,
