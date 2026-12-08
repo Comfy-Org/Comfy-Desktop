@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   stopDeployment: vi.fn(async (_id: string) => {}),
   deleteDeployment: vi.fn(async (_id: string) => {}),
   listBuilds: vi.fn(async () => [{ id: 'b1', name: 'Build' }]),
+  listLiveDeployments: vi.fn(async (): Promise<unknown[]> => []),
   listCloudBuilds: vi.fn(async (): Promise<unknown[]> => [{ deploymentId: 'd1' }])
 }))
 
@@ -38,7 +39,8 @@ vi.mock('../../devplatform/session', () => ({
   getDeployClient: () => ({
     startDeployment: mocks.startDeployment,
     stopDeployment: mocks.stopDeployment,
-    deleteDeployment: mocks.deleteDeployment
+    deleteDeployment: mocks.deleteDeployment,
+    listLiveDeployments: mocks.listLiveDeployments
   }),
   getCloudSession: () => ({
     isSignedIn: () => mocks.signedIn,
@@ -206,9 +208,21 @@ describe('registerManagedBuildsHandlers', () => {
     expect(result).toEqual({ ok: false, message: expect.not.stringContaining('/v1/') })
   })
 
-  it('lists nothing, without rejecting, when the builds list fails', async () => {
+  it('fails the listing, rather than answering an empty one, when Cloud cannot be read', async () => {
     mocks.listBuilds.mockRejectedValueOnce(new ComfyBuilderApiError('server', 'down', 503))
-    await expect(call(MANAGED_BUILDS_CHANNELS.listCloudBuilds)).resolves.toEqual([])
+    await expect(call(MANAGED_BUILDS_CHANNELS.listCloudBuilds)).rejects.toThrow(
+      'Could not list Comfy Cloud deployments'
+    )
+    mocks.listCloudBuilds.mockRejectedValueOnce(new Error('release lookup failed'))
+    await expect(call(MANAGED_BUILDS_CHANNELS.listCloudBuilds)).rejects.toThrow(
+      'Could not list Comfy Cloud deployments'
+    )
+  })
+
+  it('counts a teammate deployment as a workspace build when the user authored none', async () => {
+    mocks.listBuilds.mockResolvedValueOnce([])
+    mocks.listLiveDeployments.mockResolvedValueOnce([{ id: 'd9' }])
+    await expect(call(MANAGED_BUILDS_CHANNELS.hasWorkspaceBuilds)).resolves.toBe(true)
   })
 
   it('tells whether the workspace has any builds, quietly false on failure', async () => {
