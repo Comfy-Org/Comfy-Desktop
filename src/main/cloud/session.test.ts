@@ -66,6 +66,7 @@ import {
   _resetForTest,
   clearTokens,
   loadPendingRevocations,
+  loadWorkspaceToken,
   saveGrant,
   saveWorkspaceToken
 } from './tokenStore'
@@ -1724,24 +1725,6 @@ describe('CloudSession regressions', () => {
   })
 })
 
-describe('CloudSession.heldWorkspaceToken', () => {
-  it('reads a held token without minting, refreshing or moving Desktop', async () => {
-    saveGrant(grantOn('w1', { scope: READ_ONLY_SCOPE }))
-    saveWorkspaceToken('w2', { accessToken: mintedJwt('w2'), expiresAt: FUTURE })
-    saveWorkspaceToken('w3', { accessToken: mintedJwt('w3'), expiresAt: PAST })
-    const session = new CloudSession()
-    await session.switchWorkspace('w3', 'restored')
-    const active = session.currentWorkspaceId()
-
-    expect(session.heldWorkspaceToken('w2')).toBe(mintedJwt('w2'))
-    expect(session.heldWorkspaceToken('w3')).toBeNull()
-
-    expect(session.currentWorkspaceId()).toBe(active)
-    expect(mintRequests).toEqual([])
-    expect(signIn).not.toHaveBeenCalled()
-  })
-})
-
 describe('CloudSession switches a local ComfyUI view requests', () => {
   const member = (id: string) => ({ id, name: id, type: 'team', role: 'member' })
 
@@ -2701,7 +2684,7 @@ describe('CloudSession workspace mint telemetry', () => {
       ])
 
       expect(switches[0]).toMatchObject({ workspaceId: 'w1', workspaceSwitchFailure: 'retryable' })
-      expect(session.heldWorkspaceToken('w2')).toBeNull()
+      expect(loadWorkspaceToken('w2')).toBeNull()
       expect(eventsNamed(WORKSPACE_TOKEN_MINT_FAILED_EVENT)).toEqual([
         { reason: 'unusable_token', problem }
       ])

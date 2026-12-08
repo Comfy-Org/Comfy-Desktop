@@ -141,14 +141,20 @@ export function buildElectronApi(): ElectronApi {
       return () => ipcRenderer.removeListener('catalog:workflows-arriving', handler)
     },
     openCatalogWorkflow: (id) => ipcRenderer.invoke('catalog:open-workflow', id),
+    listRecentWorkflows: (buildIds, workspaceId) =>
+      ipcRenderer.invoke('workflows:list-recent', buildIds, workspaceId),
+    openRecentWorkflow: ({ installationId, path, workspaceId, account }) =>
+      ipcRenderer.invoke('workflows:open-recent', { installationId, path, workspaceId, account }),
     catalogLocalBuildVersions: () => ipcRenderer.invoke('catalog:local-build-versions'),
     catalogWorkflowNeeds: (id) => ipcRenderer.invoke('catalog:workflow-needs', id),
+    catalogMachine: () => ipcRenderer.invoke('catalog:machine'),
     launchCatalogWorkflow: (id, target, workspaceId, options) =>
       ipcRenderer.invoke('catalog:launch-workflow', id, target, workspaceId, options),
     downloadCatalogWorkflowFile: (id, build, workspaceId, file) =>
       ipcRenderer.invoke('catalog:download-workflow-file', id, build, workspaceId, file),
     cancelCatalogWorkflowFile: (id, build, file) =>
       ipcRenderer.invoke('catalog:cancel-workflow-file', id, build, file),
+    openCatalogModelAccess: (url) => ipcRenderer.invoke('catalog:open-model-access', url),
     onCatalogWorkflowFileProgress: (callback) => {
       const handler = (_event: IpcRendererEvent, progress: CatalogWorkflowFileProgress): void =>
         callback(progress)
@@ -268,6 +274,7 @@ export function buildElectronApi(): ElectronApi {
     getLaunchingInstances: () => ipcRenderer.invoke('get-launching-instances'),
     getStoppingInstances: () => ipcRenderer.invoke('get-stopping-instances'),
     getActiveOperations: () => ipcRenderer.invoke('get-active-operations'),
+    isInstallRunning: () => ipcRenderer.invoke('is-install-running'),
     getLastCrashError: (installationId: string) =>
       ipcRenderer.invoke('get-last-crash-error', installationId),
     getCrashInstances: () => ipcRenderer.invoke('get-crash-instances'),

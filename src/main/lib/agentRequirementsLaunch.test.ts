@@ -2968,6 +2968,22 @@ describe('installAgentRequirements with a version override', () => {
       expect(calls[0]).toEqual({ content: withExtras, constraints: FLOOR })
     })
 
+    it('moves an installed pre-release up to its release when no campaign answers', async () => {
+      installedAgent('0.1.0rc3')
+      const sendOutput = vi.fn()
+
+      const decision = await installAgentRequirements(plan, sendOutput, undefined, undefined)
+
+      expect(decision).toBeUndefined()
+      expect(calls[0]).toEqual({
+        content: UNPINNED_WITH_GO,
+        constraints: 'comfy-agent>=0.1.0\n'
+      })
+      expect(sendOutput.mock.calls.join('')).toContain(
+        'Replacing the pre-release comfy-agent==0.1.0rc3 with a released agent'
+      )
+    })
+
     it('leaves a released agent where it is', async () => {
       installedAgent('0.1.0')
 

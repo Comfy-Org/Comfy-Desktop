@@ -593,7 +593,7 @@ async function runCore(
   try {
     await fs.promises.writeFile(at, floor.constraints, { encoding: 'utf-8', flag: 'wx' })
     sendOutput(
-      `Replacing the placeholder ${floor.placeholder} with a released agent: ComfyUI's agent requirements name the agent without a version\n`
+      `Replacing the ${floorKind(floor)} ${floor.placeholder} with a released agent: ComfyUI's agent requirements name the agent without a version\n`
     )
     floored = await run(plan.reqPath, tempName, { name, text: floor.constraints })
   } catch {
@@ -608,6 +608,10 @@ async function runCore(
     `Couldn't install a released agent over ${floor.placeholder}; installing ComfyUI's agent requirements as listed\n`
   )
   return { result: await asListed(), floor: floorFailure(floored) }
+}
+
+function floorKind(floor: PlaceholderFloor): string {
+  return floor.prerelease ? 'pre-release' : 'placeholder'
 }
 
 function floorFailure(floored: CachedResult): FloorOutcome {

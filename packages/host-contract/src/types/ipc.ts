@@ -28,7 +28,11 @@ import type { BetaActivationNotice } from './betaActivationNotice'
 export type { BetaActivationNotice }
 
 import type { KnownSettingKey, KnownSettings } from './settings'
-import type { ComfyDesktopOpenInComfy, ComfyDesktopRun } from './comfyDesktopBridge'
+import type {
+  ComfyDesktopMachine,
+  ComfyDesktopOpenInComfy,
+  ComfyDesktopRun
+} from './comfyDesktopBridge'
 
 export interface CoachmarkBeakPayload {
   beakFraction: number
@@ -330,10 +334,28 @@ export interface CatalogWorkflow {
   collection?: CatalogWorkflowCollection
 }
 
+export interface RecentWorkflow {
+  id: string
+  title: string
+  path: string
+  installationId: string
+  buildName: string
+  where: 'local' | 'cloud'
+  modifiedAt: number
+  workspaceId: string
+  account: string
+}
+
+export type RecentWorkflowOpen = Pick<
+  RecentWorkflow,
+  'installationId' | 'path' | 'workspaceId' | 'account'
+>
+
 export interface CatalogWorkflowModel {
   filename: string
   directory: string
   sizeBytes: number | null
+  gatedRepoUrl?: string
 }
 
 export interface CatalogWorkflowInput {
@@ -1509,8 +1531,11 @@ export interface ElectronApi {
   savedCatalogWorkflows(): Promise<CatalogWorkflow[] | null>
   onCatalogWorkflowsArriving(callback: (cards: CatalogWorkflow[]) => void): () => void
   openCatalogWorkflow(id: string): Promise<boolean>
+  listRecentWorkflows(buildIds: string[], workspaceId: string): Promise<RecentWorkflow[]>
+  openRecentWorkflow(workflow: RecentWorkflowOpen): Promise<CatalogWorkflowLaunch>
   catalogLocalBuildVersions(): Promise<Record<string, string | null>>
   catalogWorkflowNeeds(id: string): Promise<CatalogWorkflowNeeds | null>
+  catalogMachine(): Promise<ComfyDesktopMachine>
   launchCatalogWorkflow(
     id: string,
     target: CatalogWorkflowTarget,
@@ -1524,6 +1549,7 @@ export interface ElectronApi {
     file: CatalogWorkflowFile
   ): Promise<CatalogWorkflowFileDownload>
   cancelCatalogWorkflowFile(id: string, build: string, file: CatalogWorkflowFile): Promise<void>
+  openCatalogModelAccess(url: string): Promise<boolean>
   onCatalogWorkflowFileProgress(
     callback: (progress: CatalogWorkflowFileProgress) => void
   ): () => void
@@ -1578,6 +1604,7 @@ export interface ElectronApi {
   getLaunchingInstances(): Promise<{ installationId: string; installationName: string }[]>
   getStoppingInstances(): Promise<string[]>
   getActiveOperations(): Promise<{ installationId: string; actionId: string; sessionId?: string }[]>
+  isInstallRunning(): Promise<boolean>
   getLastCrashError(installationId: string): Promise<ComfyExitedData | null>
   getCrashInstances(): Promise<ComfyExitedData[]>
   cancelLaunch(): Promise<void>

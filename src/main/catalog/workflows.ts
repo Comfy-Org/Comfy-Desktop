@@ -321,6 +321,7 @@ function mediaFor(data: JsonRecord): CatalogWorkflowMedia[] {
     .sort((a, b) => Number(/\d+/.exec(a)?.[0]) - Number(/\d+/.exec(b)?.[0]))
   const found: CatalogWorkflowMedia[] = []
   for (const key of [...exampleKeys, '$.hero']) {
+    if (key === '$.hero' && found.length > 0) break
     const url = catalogMediaUrl(media[key])
     const type = mediaTypes?.[key]
     if (!url || typeof type !== 'string') continue
@@ -329,7 +330,7 @@ function mediaFor(data: JsonRecord): CatalogWorkflowMedia[] {
       : type.startsWith(VIDEO_TYPE_PREFIX)
         ? 'video'
         : null
-    if (!kind) continue
+    if (!kind || found.some((item) => item.url === url)) continue
     const [width, height] = mediaSize(sizes?.[key])
     found.push({ url, kind, width, height })
     if (found.length >= MAX_MEDIA) break
