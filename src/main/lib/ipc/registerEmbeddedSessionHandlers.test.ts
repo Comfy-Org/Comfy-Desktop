@@ -98,6 +98,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
   vi.spyOn(console, 'info').mockImplementation(() => undefined)
   mocks.handle.mockReset()
+  mocks.signInResult.mockReset()
   registerEmbeddedSessionHandlers()
 })
 
@@ -270,8 +271,9 @@ describe('desktop2-auth:request-sign-in telemetry', () => {
   })
 
   it('resolves a sign-in a sign-out overtook without an error as plain signed-out', async () => {
-    mocks.stateForSender.mockResolvedValueOnce(SIGNED_OUT).mockResolvedValue(SIGNED_OUT)
+    mocks.stateForSender.mockResolvedValue(SIGNED_OUT)
     mocks.signInToCloud.mockResolvedValue(undefined)
+    mocks.signInResult.mockResolvedValue(SUPERSEDED)
 
     await expect(requestSignIn()({})).resolves.toStrictEqual({ status: 'signed_out' })
   })
