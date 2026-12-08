@@ -65,6 +65,13 @@ describe('picking a deployment for the Comfy Cloud page', () => {
     expect(mocks.setCookie).not.toHaveBeenCalled()
   })
 
+  it('leaves the pick alone on an https page that is not Comfy Cloud', async () => {
+    expect(await presetCloudDeploymentPick(CLOUD, 'https://comfy.example.com/', 'w-1', 'd-2')).toBe(
+      false
+    )
+    expect(mocks.setCookie).not.toHaveBeenCalled()
+  })
+
   it('says no when the session refuses the cookie', async () => {
     mocks.setCookie.mockRejectedValueOnce(new Error('refused'))
     expect(await presetCloudDeploymentPick(CLOUD, 'https://cloud.comfy.org/', 'w-1', 'd-2')).toBe(

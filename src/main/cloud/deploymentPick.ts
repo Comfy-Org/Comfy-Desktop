@@ -2,6 +2,7 @@ import { session } from 'electron'
 
 import { expectedPartitionFor } from '../host/partition'
 import type { InstallationRecord } from '../installations'
+import { isTrustedCloudUrl } from '../lib/trustedCloudUrl'
 
 const PICK_COOKIE_PREFIX = 'comfy_deployment_'
 const PICK_COOKIE_MAX_AGE_SECONDS = 400 * 24 * 60 * 60
@@ -18,6 +19,7 @@ export async function presetCloudDeploymentPick(
   deploymentId: string
 ): Promise<boolean> {
   if (!PLAIN_ID.test(workspaceId) || !PLAIN_ID.test(deploymentId)) return false
+  if (!isTrustedCloudUrl(pageUrl)) return false
   try {
     const page = new URL(pageUrl)
     if (page.protocol !== 'https:') return false
