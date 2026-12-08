@@ -2428,6 +2428,32 @@ describe('core beta report placement', () => {
       )
     })
 
+    it('opens the new picker workspace without the deployment when it changes before the pick', async () => {
+      const installationId = 'harness-cloud-deployment-moved-early'
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      deploymentPick.preset.mockClear()
+      launchHarness.waitForUrl = async () => {
+        _setActiveLaunchPickerWorkspace(installationId, 'team-b')
+      }
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst: {
+          ...ctx.inst,
+          id: installationId,
+          sourceId: 'cloud',
+          remoteUrl: 'https://cloud.comfy.org/'
+        },
+        actionData: { pickerWorkspaceId: 'team-a', cloudDeploymentId: 'd1' }
+      })
+
+      expect(result.ok).toBe(true)
+      expect(new URL(result.url!).searchParams.get('workspace')).toBe('team-b')
+      expect(result.cloudDeploymentId).toBeUndefined()
+      expect(deploymentPick.preset).not.toHaveBeenCalled()
+    })
+
     it('opens Cloud in the latest picker workspace requested while it connects', async () => {
       const installationId = 'harness-cloud-picker'
       const ctx = ctxFor(installationId)

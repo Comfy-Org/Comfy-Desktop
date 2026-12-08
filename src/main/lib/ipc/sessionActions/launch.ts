@@ -1624,6 +1624,7 @@ async function runLaunch(
     if (
       launchCmd.url &&
       pickerWorkspaceId &&
+      pickerWorkspaceId === initialPickerWorkspaceId &&
       typeof requestedDeploymentId === 'string' &&
       requestedDeploymentId
     ) {
