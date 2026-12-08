@@ -15,7 +15,8 @@ vi.mock('electron', () => ({
   nativeTheme: { on: vi.fn(), shouldUseDarkColors: false }
 }))
 
-import { ipcMain } from 'electron'
+import { ipcMain, type WebContentsView } from 'electron'
+import * as hostedWorkspace from './hostedWorkspace'
 import { _runningSessions } from '../lib/ipc/shared'
 import {
   comfyWindows,
@@ -76,13 +77,14 @@ function makeEntry(
     installationId?: string | null
     activePanel?: ComfyWindowEntry['activePanel']
     destroyed?: boolean
+    focused?: boolean
   } = {}
 ): {
   entry: ComfyWindowEntry
   titleBarWc: FakeWebContents
   layoutCalls: number
 } {
-  const window = makeWindow({ destroyed: opts.destroyed })
+  const window = makeWindow({ destroyed: opts.destroyed, focused: opts.focused })
   const titleBarWc = makeWc()
   const counters = { layout: 0 }
   const entry: ComfyWindowEntry = {
@@ -229,6 +231,58 @@ describe('comfy-window:navigate-panel', () => {
 
     expect(entry.activePanel).toBe(panel)
     expect(panelWc.sent.at(-1)?.channel).toBe('panel-switch')
+  })
+
+  it('moves focus to the native panel when hosted Home becomes hidden', () => {
+    const { entry, panelWc } = makeWindowWithPanel({ activePanel: 'comfy', focused: true })
+    const selectHome = vi.spyOn(hostedWorkspace, 'selectHostedWorkspaceHome').mockReturnValue(true)
+    const focus = vi.spyOn(panelWc, 'focus')
+
+    try {
+      navigate(panelWc, 'apps')
+
+      expect(selectHome).toHaveBeenCalledWith(entry, false)
+      expect(focus).toHaveBeenCalledOnce()
+    } finally {
+      selectHome.mockRestore()
+    }
+  })
+
+  it('focuses the native dialog on reveal and hosted Home on dismissal', () => {
+    const { entry, panelWc } = makeWindowWithPanel({ focused: true })
+    const hostedWc = makeWc()
+    const setNativeDialog = vi
+      .spyOn(hostedWorkspace, 'setHostedWorkspaceNativeDialog')
+      .mockReturnValue(true)
+    const visibleHosted = vi
+      .spyOn(hostedWorkspace, 'visibleHostedWorkspace')
+      .mockReturnValueOnce(undefined)
+      .mockReturnValueOnce({
+        webContents: hostedWc
+      } as unknown as WebContentsView)
+    const nativeFocus = vi.spyOn(panelWc, 'focus')
+    const hostedFocus = vi.spyOn(hostedWc, 'focus')
+
+    try {
+      registerPanelViewIpc()
+      const registered = vi
+        .mocked(ipcMain.on)
+        .mock.calls.find(([channel]) => channel === 'comfy-window:native-dialog')
+      const listener = registered?.[1] as (event: { sender: unknown }, open: boolean) => void
+
+      listener({ sender: panelWc }, true)
+      expect(setNativeDialog).toHaveBeenLastCalledWith(entry, true)
+      expect(nativeFocus).toHaveBeenCalledOnce()
+      expect(hostedFocus).not.toHaveBeenCalled()
+
+      listener({ sender: panelWc }, false)
+      expect(setNativeDialog).toHaveBeenLastCalledWith(entry, false)
+      expect(hostedFocus).toHaveBeenCalledOnce()
+      expect(nativeFocus).toHaveBeenCalledOnce()
+    } finally {
+      setNativeDialog.mockRestore()
+      visibleHosted.mockRestore()
+    }
   })
 
   it('leaves an install-backed window on its current panel', () => {
