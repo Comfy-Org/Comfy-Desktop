@@ -1,4 +1,4 @@
-import type { ComfyBuilderApiError, ComfyBuilderClient } from '../comfybuilder/client'
+import type { ComfyBuilderClient } from '../comfybuilder/client'
 import type { Build } from '../comfybuilder/types'
 import type { ComfyDeployClient, DeploymentStatus } from '../comfydeploy/client'
 import { runPool } from '../sources/standalone/templateDownloadCore'
@@ -7,7 +7,7 @@ import type {
   DevPlatformCloudBuildStatus
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
-const BUILD_CONCURRENCY = 6
+const LOOKUP_CONCURRENCY = 6
 
 const STATUS_BY_DEPLOYMENT: Record<DeploymentStatus, DevPlatformCloudBuildStatus> = {
   queued: 'deploying',
@@ -32,46 +32,46 @@ export function cloudBuildStatus(status: string): DevPlatformCloudBuildStatus {
     : 'failed'
 }
 
-async function cloudBuildsOf(
-  builder: Pick<ComfyBuilderClient, 'listVersions'>,
-  deploy: Pick<ComfyDeployClient, 'listLiveDeployments'>,
-  build: Build
-): Promise<DevPlatformCloudBuild[]> {
-  const deployments = await deploy.listLiveDeployments(build.id)
-  if (deployments.length === 0) return []
-  const versions = await builder.listVersions(build.id).catch(() => [])
-  const versionOf = new Map(versions.map((version) => [version.id, version.version]))
-  return deployments.map((deployment) => {
-    const version = versionOf.get(deployment.releaseId)
-    return {
-      deploymentId: deployment.id,
-      buildId: build.id,
-      name: build.name,
-      ...(deployment.name ? { deploymentName: deployment.name } : {}),
-      ...(version !== undefined ? { version } : {}),
-      status: cloudBuildStatus(deployment.status),
-      updatedAt: deployment.updatedAt
-    }
+async function lookupAll<T>(
+  ids: readonly string[],
+  lookup: (id: string) => Promise<T>
+): Promise<Map<string, T>> {
+  const found = new Map<string, T>()
+  await runPool(ids, LOOKUP_CONCURRENCY, async (id) => {
+    found.set(id, await lookup(id))
   })
+  return found
 }
 
 export async function listCloudBuilds(
-  builder: Pick<ComfyBuilderClient, 'listVersions'>,
+  builder: Pick<ComfyBuilderClient, 'getReleaseOwner' | 'getBuild'>,
   deploy: Pick<ComfyDeployClient, 'listLiveDeployments'>,
-  builds: readonly Build[]
+  knownBuilds: readonly Build[]
 ): Promise<DevPlatformCloudBuild[]> {
-  const perBuild: DevPlatformCloudBuild[][] = new Array(builds.length).fill([])
-  await runPool(builds, BUILD_CONCURRENCY, async (build, index) => {
-    try {
-      perBuild[index] = await cloudBuildsOf(builder, deploy, build)
-    } catch (err) {
-      const failure = err as Partial<ComfyBuilderApiError>
-      console.warn('[dev-platform] Could not list Cloud deployments of a build:', {
-        kind: failure?.kind,
-        status: failure?.status,
-        message: failure?.message
-      })
-    }
-  })
-  return perBuild.flat().sort((a, b) => timeOf(b.updatedAt) - timeOf(a.updatedAt))
+  const deployments = await deploy.listLiveDeployments()
+  if (deployments.length === 0) return []
+  const releases = await lookupAll(
+    [...new Set(deployments.map((deployment) => deployment.releaseId))],
+    (releaseId) => builder.getReleaseOwner(releaseId)
+  )
+  const buildNames = new Map(knownBuilds.map((build) => [build.id, build.name]))
+  const unknownBuildIds = [
+    ...new Set([...releases.values()].map((release) => release.buildId))
+  ].filter((buildId) => !buildNames.has(buildId))
+  const fetched = await lookupAll(unknownBuildIds, (buildId) => builder.getBuild(buildId))
+  for (const [buildId, build] of fetched) buildNames.set(buildId, build.name)
+  return deployments
+    .map((deployment): DevPlatformCloudBuild => {
+      const release = releases.get(deployment.releaseId)!
+      return {
+        deploymentId: deployment.id,
+        buildId: release.buildId,
+        name: buildNames.get(release.buildId) ?? '',
+        ...(deployment.name ? { deploymentName: deployment.name } : {}),
+        ...(release.version !== undefined ? { version: release.version } : {}),
+        status: cloudBuildStatus(deployment.status),
+        updatedAt: deployment.updatedAt
+      }
+    })
+    .sort((a, b) => timeOf(b.updatedAt) - timeOf(a.updatedAt))
 }

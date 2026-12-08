@@ -57,6 +57,18 @@ describe('ComfyDeployClient', () => {
     )
   })
 
+  it('lists the whole workspace when no build is named', async () => {
+    const f = vi.fn().mockResolvedValue(jsonResponse(200, { deployments: [deployment('d1')] }))
+    vi.stubGlobal('fetch', f)
+
+    await client().listLiveDeployments()
+
+    expect(f).toHaveBeenCalledWith(
+      'https://deploy.test/v1/deployments?limit=100',
+      expect.anything()
+    )
+  })
+
   it('sends start, stop and delete to the deployment', async () => {
     const f = vi.fn(async (_url: string, _init: RequestInit) => new Response(null, { status: 202 }))
     vi.stubGlobal('fetch', f)
