@@ -3,6 +3,7 @@ import { get as getInstallation, type InstallationRecord } from '../installation
 import { getCloudSession } from '../devplatform/session'
 import { navigatorFor, type NavigationResult } from '../host/buildNavigator'
 import type { ComfyWindowEntry } from '../host/registry'
+import { setTitleOverride } from '../host/titleOverride'
 import * as settings from '../settings'
 import {
   DASHBOARD_WORKSPACE_SETTING,
@@ -142,6 +143,7 @@ async function navigateToSelectedWorkspace(
 
   failedWorkspaceLoads.delete(contents)
   entry.comfyUrl = nextUrl
+  if (!sameLaunchUrl && entry.titleBarOverride) setTitleOverride(entry, null, installation.name)
   return true
 }
 
