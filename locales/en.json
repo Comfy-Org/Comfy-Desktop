@@ -2680,6 +2680,12 @@
     "cloudFailedTitle": "Couldn't open Comfy Cloud",
     "cloudFailedMessage": "Check your connection and try again from Home."
   },
+  "leavePage": {
+    "message": "Leave this workflow?",
+    "detail": "Opening this deployment reloads Comfy Cloud. Changes you haven't saved will be lost.",
+    "leave": "Leave",
+    "stay": "Stay"
+  },
   "appsQuit": {
     "message": "Quit anyway?",
     "detailOne": "{app} is still making something. Quitting stops it.",

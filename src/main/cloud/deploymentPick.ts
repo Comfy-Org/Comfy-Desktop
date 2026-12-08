@@ -38,3 +38,41 @@ export async function presetCloudDeploymentPick(
     return false
   }
 }
+
+export async function savedCloudDeploymentPick(
+  installation: InstallationRecord,
+  pageUrl: string,
+  workspaceId: string
+): Promise<string | null> {
+  if (!PLAIN_ID.test(workspaceId) || !isTrustedCloudUrl(pageUrl)) return null
+  try {
+    const [cookie] = await session.fromPartition(expectedPartitionFor(installation)).cookies.get({
+      url: new URL(pageUrl).origin,
+      name: deploymentPickCookieName(workspaceId)
+    })
+    return cookie?.value ?? null
+  } catch {
+    return null
+  }
+}
+
+export async function restoreCloudDeploymentPick(
+  installation: InstallationRecord,
+  pageUrl: string,
+  workspaceId: string,
+  saved: string | null
+): Promise<void> {
+  if (!PLAIN_ID.test(workspaceId) || !isTrustedCloudUrl(pageUrl)) return
+  try {
+    const origin = new URL(pageUrl).origin
+    const cookies = session.fromPartition(expectedPartitionFor(installation)).cookies
+    const [, deploymentId] = saved?.split('|') ?? []
+    if (deploymentId) {
+      await presetCloudDeploymentPick(installation, pageUrl, workspaceId, deploymentId)
+      return
+    }
+    await cookies.remove(origin, deploymentPickCookieName(workspaceId))
+  } catch {
+    return
+  }
+}
