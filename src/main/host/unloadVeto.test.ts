@@ -7,7 +7,7 @@ const contents = {} as WebContents
 
 describe('unloadVeto', () => {
   it('leaves when the page lets it go', async () => {
-    await expect(tryToLeave(contents, async () => true)).resolves.toBe('left')
+    await expect(tryToLeave(contents, async () => {})).resolves.toBe('left')
   })
 
   it('reports a veto the page raises while leaving, even if the navigation never settles', async () => {
@@ -19,12 +19,8 @@ describe('unloadVeto', () => {
     await expect(leaving).resolves.toBe('vetoed')
   })
 
-  it('reports a leave that something else interrupted, so nobody reads it as the page letting go', async () => {
-    await expect(tryToLeave(contents, async () => false)).resolves.toBe('interrupted')
-  })
-
   it('leaves a veto raised outside an attempt to Desktop, which overrides it', async () => {
-    await tryToLeave(contents, async () => true)
+    await tryToLeave(contents, async () => {})
 
     expect(takeUnloadVeto(contents)).toBe(false)
   })
@@ -34,7 +30,6 @@ describe('unloadVeto', () => {
     let otherVeto: boolean | undefined
     const leaving = tryToLeave(contents, async () => {
       otherVeto = takeUnloadVeto(other)
-      return true
     })
 
     await expect(leaving).resolves.toBe('left')

@@ -11,11 +11,11 @@ export function takeUnloadVeto(contents: WebContents): boolean {
   return true
 }
 
-export type LeaveOutcome = 'left' | 'vetoed' | 'interrupted' | 'unanswered'
+export type LeaveOutcome = 'left' | 'vetoed' | 'unanswered'
 
 export async function tryToLeave(
   contents: WebContents,
-  leave: () => Promise<boolean>,
+  leave: () => Promise<void>,
   answerTimeoutMs = PAGE_ANSWER_TIMEOUT_MS
 ): Promise<LeaveOutcome> {
   let vetoed!: () => void
@@ -25,11 +25,7 @@ export async function tryToLeave(
   )
   vetoListeners.set(contents, vetoed)
   try {
-    return await Promise.race([
-      veto,
-      unanswered,
-      leave().then((left) => (left ? 'left' : 'interrupted'))
-    ])
+    return await Promise.race([veto, unanswered, leave().then((): LeaveOutcome => 'left')])
   } finally {
     vetoListeners.delete(contents)
   }

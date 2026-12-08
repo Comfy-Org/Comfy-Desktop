@@ -158,7 +158,7 @@ async function askToLeave(entry: ComfyWindowEntry): Promise<boolean> {
   const contents = entry.comfyView.webContents
   if (contents.isDestroyed()) return true
   const outcome = await tryToLeave(contents, () => navigatorFor(entry).blank())
-  if (outcome !== 'vetoed') return outcome !== 'interrupted'
+  if (outcome !== 'vetoed') return true
   if (entry.window.isDestroyed()) return false
   return openSystemModalAsync({
     parent: entry.window,

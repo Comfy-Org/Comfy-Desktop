@@ -117,8 +117,6 @@ function makeWindow(opts: { destroyed?: boolean } = {}): FakeWindow {
 function makeComfyContents(): ComfyWindowEntry['comfyView']['webContents'] {
   const contents = {
     isDestroyed: () => false,
-    isLoading: () => false,
-    getURL: () => 'http://127.0.0.1:8188/',
     loadURL: vi.fn(async () => {
       if (mocks.pageVetoesLeaving && takeUnloadVeto(contents as never)) await new Promise(() => {})
       if (mocks.leaveInterrupted) throw new Error('ERR_ABORTED')
@@ -613,14 +611,14 @@ describe('returning to the dashboard from a running ComfyUI', () => {
     expect(entry.detachInstall).toHaveBeenCalledTimes(1)
   })
 
-  it('neither asks nor returns when something interrupts the check on the page', async () => {
+  it('returns without asking when something else interrupts the check on the page', async () => {
     mocks.leaveInterrupted = true
     const entry = openRunningComfy()
 
-    await expect(returnPanelHostToDashboard(entry)).resolves.toBe(false)
+    await expect(returnPanelHostToDashboard(entry)).resolves.toBe(true)
 
     expect(mocks.asked).toEqual([])
-    expect(entry.detachInstall).not.toHaveBeenCalled()
+    expect(entry.detachInstall).toHaveBeenCalledTimes(1)
   })
 
   it('returns without asking once a frozen page has not answered in time', async () => {

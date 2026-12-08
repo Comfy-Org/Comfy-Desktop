@@ -30,7 +30,7 @@ export interface BuildNavigator {
   showSplash(theme: SplashTheme): Promise<void>
   reopenBehindSplash(reopen: SplashReopen): Promise<void>
   keepCurrentPage(): void
-  blank(): Promise<boolean>
+  blank(): Promise<void>
 }
 
 function createBuildNavigator(entry: ComfyWindowEntry): BuildNavigator {
@@ -124,19 +124,11 @@ function createBuildNavigator(entry: ComfyWindowEntry): BuildNavigator {
 
     blank() {
       supersedeEarlierNavigations()
-      const view = contents()
-      return view.loadURL('about:blank').then(
-        () => true,
-        () => endsOnBlankPage(view)
-      )
+      return contents()
+        .loadURL('about:blank')
+        .catch(() => {})
     }
   }
-}
-
-function endsOnBlankPage(view: WebContents): Promise<boolean> {
-  const onBlankPage = (): boolean => !view.isDestroyed() && view.getURL() === 'about:blank'
-  if (view.isDestroyed() || !view.isLoading()) return Promise.resolve(onBlankPage())
-  return new Promise((resolve) => view.once('did-stop-loading', () => resolve(onBlankPage())))
 }
 
 const navigators = new WeakMap<ComfyWindowEntry, BuildNavigator>()
