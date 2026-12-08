@@ -12,6 +12,37 @@ export function deploymentPickCookieName(workspaceId: string): string {
   return `${PICK_COOKIE_PREFIX}${workspaceId}`
 }
 
+export interface SavedDeploymentPick {
+  value: string
+  expirationDate?: number
+}
+
+function pickCookie(pageUrl: string, workspaceId: string, value: string, expirationDate: number) {
+  return {
+    url: new URL(pageUrl).origin,
+    name: deploymentPickCookieName(workspaceId),
+    value,
+    path: '/',
+    secure: true,
+    httpOnly: true,
+    sameSite: 'strict' as const,
+    expirationDate
+  }
+}
+
+function isPickPage(pageUrl: string): boolean {
+  if (!isTrustedCloudUrl(pageUrl)) return false
+  try {
+    return new URL(pageUrl).protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+function freshExpiry(): number {
+  return Math.floor(Date.now() / 1000) + PICK_COOKIE_MAX_AGE_SECONDS
+}
+
 export async function presetCloudDeploymentPick(
   installation: InstallationRecord,
   pageUrl: string,
@@ -19,20 +50,13 @@ export async function presetCloudDeploymentPick(
   deploymentId: string
 ): Promise<boolean> {
   if (!PLAIN_ID.test(workspaceId) || !PLAIN_ID.test(deploymentId)) return false
-  if (!isTrustedCloudUrl(pageUrl)) return false
+  if (!isPickPage(pageUrl)) return false
   try {
-    const page = new URL(pageUrl)
-    if (page.protocol !== 'https:') return false
-    await session.fromPartition(expectedPartitionFor(installation)).cookies.set({
-      url: page.origin,
-      name: deploymentPickCookieName(workspaceId),
-      value: `${workspaceId}|${deploymentId}`,
-      path: '/',
-      secure: true,
-      httpOnly: true,
-      sameSite: 'strict',
-      expirationDate: Math.floor(Date.now() / 1000) + PICK_COOKIE_MAX_AGE_SECONDS
-    })
+    await session
+      .fromPartition(expectedPartitionFor(installation))
+      .cookies.set(
+        pickCookie(pageUrl, workspaceId, `${workspaceId}|${deploymentId}`, freshExpiry())
+      )
     return true
   } catch {
     return false
@@ -43,14 +67,17 @@ export async function savedCloudDeploymentPick(
   installation: InstallationRecord,
   pageUrl: string,
   workspaceId: string
-): Promise<string | null> {
-  if (!PLAIN_ID.test(workspaceId) || !isTrustedCloudUrl(pageUrl)) return null
+): Promise<SavedDeploymentPick | null> {
+  if (!PLAIN_ID.test(workspaceId) || !isPickPage(pageUrl)) return null
   try {
     const [cookie] = await session.fromPartition(expectedPartitionFor(installation)).cookies.get({
       url: new URL(pageUrl).origin,
       name: deploymentPickCookieName(workspaceId)
     })
-    return cookie?.value ?? null
+    if (!cookie) return null
+    return cookie.expirationDate === undefined
+      ? { value: cookie.value }
+      : { value: cookie.value, expirationDate: cookie.expirationDate }
   } catch {
     return null
   }
@@ -60,18 +87,18 @@ export async function restoreCloudDeploymentPick(
   installation: InstallationRecord,
   pageUrl: string,
   workspaceId: string,
-  saved: string | null
+  saved: SavedDeploymentPick | null
 ): Promise<void> {
-  if (!PLAIN_ID.test(workspaceId) || !isTrustedCloudUrl(pageUrl)) return
+  if (!PLAIN_ID.test(workspaceId) || !isPickPage(pageUrl)) return
   try {
-    const origin = new URL(pageUrl).origin
     const cookies = session.fromPartition(expectedPartitionFor(installation)).cookies
-    const [, deploymentId] = saved?.split('|') ?? []
-    if (deploymentId) {
-      await presetCloudDeploymentPick(installation, pageUrl, workspaceId, deploymentId)
+    if (saved) {
+      await cookies.set(
+        pickCookie(pageUrl, workspaceId, saved.value, saved.expirationDate ?? freshExpiry())
+      )
       return
     }
-    await cookies.remove(origin, deploymentPickCookieName(workspaceId))
+    await cookies.remove(new URL(pageUrl).origin, deploymentPickCookieName(workspaceId))
   } catch {
     return
   }
