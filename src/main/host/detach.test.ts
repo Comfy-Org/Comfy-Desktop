@@ -117,6 +117,8 @@ function makeWindow(opts: { destroyed?: boolean } = {}): FakeWindow {
 function makeComfyContents(): ComfyWindowEntry['comfyView']['webContents'] {
   const contents = {
     isDestroyed: () => false,
+    isLoading: () => false,
+    getURL: () => 'http://127.0.0.1:8188/',
     loadURL: vi.fn(async () => {
       if (mocks.pageVetoesLeaving && takeUnloadVeto(contents as never)) await new Promise(() => {})
       if (mocks.leaveInterrupted) throw new Error('ERR_ABORTED')

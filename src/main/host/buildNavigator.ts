@@ -124,14 +124,19 @@ function createBuildNavigator(entry: ComfyWindowEntry): BuildNavigator {
 
     blank() {
       supersedeEarlierNavigations()
-      return contents()
-        .loadURL('about:blank')
-        .then(
-          () => true,
-          () => false
-        )
+      const view = contents()
+      return view.loadURL('about:blank').then(
+        () => true,
+        () => endsOnBlankPage(view)
+      )
     }
   }
+}
+
+function endsOnBlankPage(view: WebContents): Promise<boolean> {
+  const onBlankPage = (): boolean => !view.isDestroyed() && view.getURL() === 'about:blank'
+  if (view.isDestroyed() || !view.isLoading()) return Promise.resolve(onBlankPage())
+  return new Promise((resolve) => view.once('did-stop-loading', () => resolve(onBlankPage())))
 }
 
 const navigators = new WeakMap<ComfyWindowEntry, BuildNavigator>()

@@ -15,11 +15,16 @@ test.describe.configure({ mode: 'serial' })
 let ctx: AppContext
 let server: http.Server
 let remoteUrl: string
+let imageHoldsPageLoading = false
 
 test.beforeAll(async () => {
-  server = http.createServer((_req, res) => {
+  server = http.createServer((req, res) => {
+    if (req.url === '/image') {
+      setTimeout(() => res.end(), imageHoldsPageLoading ? 5_000 : 0)
+      return
+    }
     res.writeHead(200, { 'content-type': 'text/html' })
-    res.end('<!doctype html><title>remote</title><body>remote</body>')
+    res.end('<!doctype html><title>remote</title><body>remote<img src="/image"></body>')
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   remoteUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`
@@ -209,6 +214,48 @@ test('a page with nothing unsaved returns to the dashboard without asking @linux
     .poll(pageUrl, { message: 'the page stayed loaded after return to dashboard' })
     .toBe('about:blank')
   expect(await lastAskedModal(), 'Desktop asked about a page with nothing unsaved').toBeNull()
+})
+
+test('returning while a refresh is still loading reaches the dashboard @linux', async () => {
+  test.setTimeout(60_000)
+  await clickInstallTile(ctx.panel, REMOTE_NAME)
+  pageId = await waitForWebContents(ctx.app, remoteUrl, 30_000)
+  await expect
+    .poll(() =>
+      ctx.app.evaluate(({ webContents }, wcId) => {
+        const wc = webContents.fromId(wcId)
+        return !!wc && !wc.isLoading() && wc.getURL().startsWith('http')
+      }, pageId)
+    )
+    .toBe(true)
+  imageHoldsPageLoading = true
+  try {
+    await ctx.app.evaluate(({ webContents }, wcId) => {
+      const wc = webContents.fromId(wcId)!
+      const flags = globalThis as unknown as { refreshCommitted?: boolean }
+      flags.refreshCommitted = false
+      wc.once('did-navigate', () => (flags.refreshCommitted = true))
+      wc.sendInputEvent({ type: 'keyDown', keyCode: 'F5' })
+    }, pageId)
+    await expect
+      .poll(
+        () =>
+          ctx.app.evaluate(({ webContents }, wcId) => {
+            const flags = globalThis as unknown as { refreshCommitted?: boolean }
+            return !!flags.refreshCommitted && webContents.fromId(wcId)!.isLoading()
+          }, pageId),
+        { message: 'the refresh never committed a page that is still loading' }
+      )
+      .toBe(true)
+
+    expect(await returnFirstInstallHostToDashboard(ctx.app)).toEqual(expect.any(Number))
+    expect(
+      await returnFirstInstallHostToDashboard(ctx.app),
+      'the window was left on an empty page instead of the dashboard'
+    ).toBeNull()
+  } finally {
+    imageHoldsPageLoading = false
+  }
 })
 
 test('a frozen page with unsaved changes still returns to the dashboard, without asking @linux', async () => {

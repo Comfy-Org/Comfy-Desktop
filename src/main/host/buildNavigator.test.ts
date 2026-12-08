@@ -24,10 +24,27 @@ function openBuildWindow() {
     return load.promise
   })
   const stop = vi.fn()
-  const state = { windowDestroyed: false, held: false, reloadUrl: BUILD_URL }
+  const state = {
+    windowDestroyed: false,
+    held: false,
+    reloadUrl: BUILD_URL,
+    shownUrl: BUILD_URL,
+    loading: false
+  }
+  const stoppedLoading = new Set<() => void>()
+  const webContents = {
+    loadURL,
+    stop,
+    isDestroyed: () => state.windowDestroyed,
+    isLoading: () => state.loading,
+    getURL: () => state.shownUrl,
+    once: (event: string, listener: () => void) => {
+      if (event === 'did-stop-loading') stoppedLoading.add(listener)
+    }
+  }
   const entry = {
     window: { isDestroyed: () => state.windowDestroyed },
-    comfyView: { webContents: { loadURL, stop, isDestroyed: () => state.windowDestroyed } }
+    comfyView: { webContents }
   } as unknown as ComfyWindowEntry
   const navigator = navigatorFor(entry)
   navigator.attach({ reloadUrl: () => state.reloadUrl, mayReload: () => !state.held })
@@ -38,6 +55,12 @@ function openBuildWindow() {
     state,
     finish: (url: string) => pending.get(url)!.resolve(),
     fail: (url: string, error: Error) => pending.get(url)!.reject(error),
+    stopLoadingOn: (url: string) => {
+      state.loading = false
+      state.shownUrl = url
+      for (const listener of stoppedLoading) listener()
+      stoppedLoading.clear()
+    },
     loaded: () => loadURL.mock.calls.map(([url]) => url)
   }
 }
@@ -465,6 +488,50 @@ describe('emptying a window whose build left', () => {
 
     await expect(opened).resolves.toBe('superseded')
     expect(loaded()).toEqual([BUILD_URL, 'about:blank'])
+  })
+})
+
+describe('telling whether the window reached a blank page', () => {
+  it('reports the blank page once it loads', async () => {
+    const { navigator, finish } = openBuildWindow()
+
+    const blanking = navigator.blank()
+    finish('about:blank')
+
+    await expect(blanking).resolves.toBe(true)
+  })
+
+  it('reports the blank page when an aborted earlier load rejects the blank load that still arrives', async () => {
+    const { navigator, state, fail, stopLoadingOn } = openBuildWindow()
+
+    const blanking = navigator.blank()
+    state.loading = true
+    fail('about:blank', ABORTED)
+    await Promise.resolve()
+    stopLoadingOn('about:blank')
+
+    await expect(blanking).resolves.toBe(true)
+  })
+
+  it('reports no blank page when another page replaces the blank load', async () => {
+    const { navigator, state, fail, stopLoadingOn } = openBuildWindow()
+
+    const blanking = navigator.blank()
+    state.loading = true
+    fail('about:blank', ABORTED)
+    await Promise.resolve()
+    stopLoadingOn(BUILD_URL)
+
+    await expect(blanking).resolves.toBe(false)
+  })
+
+  it('reports no blank page when the blank load fails and nothing is loading', async () => {
+    const { navigator, fail } = openBuildWindow()
+
+    const blanking = navigator.blank()
+    fail('about:blank', ABORTED)
+
+    await expect(blanking).resolves.toBe(false)
   })
 })
 
