@@ -15,12 +15,20 @@ test.describe.configure({ mode: 'serial' })
 let ctx: AppContext
 let server: http.Server
 let remoteUrl: string
-let imageHoldsPageLoading = false
+const heldImages = new Set<http.ServerResponse>()
+let holdImages = false
+
+function releaseHeldImages(): void {
+  holdImages = false
+  for (const res of heldImages) res.end()
+  heldImages.clear()
+}
 
 test.beforeAll(async () => {
   server = http.createServer((req, res) => {
     if (req.url === '/image') {
-      setTimeout(() => res.end(), imageHoldsPageLoading ? 5_000 : 0)
+      if (holdImages) heldImages.add(res)
+      else res.end()
       return
     }
     res.writeHead(200, { 'content-type': 'text/html' })
@@ -49,6 +57,7 @@ test.beforeAll(async () => {
 })
 
 test.afterAll(async () => {
+  releaseHeldImages()
   await ctx?.cleanup()
   await new Promise<void>((resolve) => server?.close(() => resolve()))
 })
@@ -228,7 +237,7 @@ test('returning while a refresh is still loading reaches the dashboard @linux', 
       }, pageId)
     )
     .toBe(true)
-  imageHoldsPageLoading = true
+  holdImages = true
   try {
     await ctx.app.evaluate(({ webContents }, wcId) => {
       const wc = webContents.fromId(wcId)!
@@ -254,7 +263,7 @@ test('returning while a refresh is still loading reaches the dashboard @linux', 
       'the window was left on an empty page instead of the dashboard'
     ).toBeNull()
   } finally {
-    imageHoldsPageLoading = false
+    releaseHeldImages()
   }
 })
 
@@ -278,6 +287,23 @@ test('a frozen page with unsaved changes still returns to the dashboard, without
     )
     void wc.executeJavaScript('setTimeout(() => { for (;;) {} }, 0); true')
   }, pageId)
+  await expect
+    .poll(
+      () =>
+        ctx.app.evaluate(
+          ({ webContents }, wcId) =>
+            Promise.race([
+              webContents
+                .fromId(wcId)!
+                .executeJavaScript('true')
+                .then(() => 'answering'),
+              new Promise((resolve) => setTimeout(() => resolve('frozen'), 1_000))
+            ]),
+          pageId
+        ),
+      { message: 'the page never froze' }
+    )
+    .toBe('frozen')
 
   const returning = returnFirstInstallHostToDashboard(ctx.app)
   const gaveUp = new Promise<string>((resolve) =>
