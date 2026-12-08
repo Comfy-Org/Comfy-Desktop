@@ -2169,7 +2169,7 @@
       "deleteTitle": "Delete {name} on Comfy Cloud?",
       "deleteMessage": "Its Cloud server and the models it holds are released. The build stays in your workspace, so you can run it on Cloud again.",
       "deleteFailed": "Its Cloud server couldn't be shut down. Try again, or check it on Platform.",
-      "deleteTimedOut": "It's still being deleted. Check it on Platform.",
+      "deleteTimedOut": "We couldn't confirm it was deleted. Check it on Platform.",
       "deleteConfirm": "Delete",
       "actionFailedTitle": "Couldn't change {name} on Comfy Cloud",
       "contents": {
