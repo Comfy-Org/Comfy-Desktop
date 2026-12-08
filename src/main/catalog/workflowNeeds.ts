@@ -5,7 +5,11 @@ import type {
   CatalogWorkflowNeeds
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { usableLocalBuilds } from '../apps/localBuild'
-import { gatedRepoUrl, isTrustedHuggingFaceUrl } from '../lib/huggingFaceGate'
+import {
+  gatedRepoUrl,
+  huggingFaceFileListing,
+  isTrustedHuggingFaceUrl
+} from '../lib/huggingFaceGate'
 import { huggingFaceSession } from '../lib/huggingFaceSession'
 import { missingModelFiles } from '../lib/modelDownloadPaths'
 import {
@@ -64,7 +68,7 @@ function lookUpCredentials(
     : { credentials: 'omit' }
 }
 
-function lookUpFile(url: string): Promise<FileLookup> {
+function askAboutFile(url: string): Promise<FileLookup> {
   return new Promise((resolve) => {
     let request: Electron.ClientRequest | null = null
     let hopsLeft = MAX_SIZE_HOPS
@@ -104,6 +108,33 @@ function lookUpFile(url: string): Promise<FileLookup> {
   })
 }
 
+function listedSize(entries: unknown, path: string): number | null {
+  if (!Array.isArray(entries)) return null
+  const entry: unknown = entries.find((item) => isRecord(item) && item.path === path)
+  const size = isRecord(entry) ? entry.size : undefined
+  return typeof size === 'number' && Number.isSafeInteger(size) && size > 0 ? size : null
+}
+
+async function gatedFileSize(url: string): Promise<number | null> {
+  const listing = huggingFaceFileListing(url)
+  if (!listing) return null
+  try {
+    const response = await net.fetch(listing.url, {
+      credentials: 'omit',
+      signal: AbortSignal.timeout(SIZE_TIMEOUT_MS)
+    })
+    return response.ok ? listedSize(await response.json(), listing.path) : null
+  } catch {
+    return null
+  }
+}
+
+async function lookUpFile(url: string): Promise<FileLookup> {
+  const found = await askAboutFile(url)
+  if (found.gatedRepoUrl === null || found.sizeBytes !== null) return found
+  return { ...found, sizeBytes: await gatedFileSize(url) }
+}
+
 function lookUp(url: string): Promise<FileLookup> {
   const known = lookups.get(url)
   if (known) return known
@@ -113,7 +144,7 @@ function lookUp(url: string): Promise<FileLookup> {
     settledLookups.add(lookup)
     if (lookups.get(url) !== lookup) return
     if (gated !== null) gatedUrls.add(url)
-    if (sizeBytes !== null) return
+    if (sizeBytes !== null && gated === null) return
     const forget = setTimeout(() => {
       if (lookups.get(url) !== lookup) return
       lookups.delete(url)
