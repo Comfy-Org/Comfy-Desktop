@@ -109,17 +109,20 @@ export async function restoreCloudDeploymentPick(
   }
 }
 
+export type LaunchPick = 'picked' | 'unreadable' | 'abandoned'
+
 export async function pickDeploymentForLaunch(
   installation: InstallationRecord,
   pageUrl: string,
   workspaceId: string,
   deploymentId: string,
   stillWanted: () => boolean
-): Promise<boolean> {
+): Promise<LaunchPick> {
   const earlier = await savedCloudDeploymentPick(installation, pageUrl, workspaceId)
-  if (earlier === UNREADABLE_PICK || !stillWanted()) return false
+  if (earlier === UNREADABLE_PICK) return 'unreadable'
+  if (!stillWanted()) return 'abandoned'
   await presetCloudDeploymentPick(installation, pageUrl, workspaceId, deploymentId)
-  if (stillWanted()) return true
+  if (stillWanted()) return 'picked'
   await restoreCloudDeploymentPick(installation, pageUrl, workspaceId, earlier)
-  return false
+  return 'abandoned'
 }

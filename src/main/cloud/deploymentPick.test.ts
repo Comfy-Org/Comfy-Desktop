@@ -164,7 +164,7 @@ describe('picking a deployment for a Cloud launch', () => {
   const PAGE = 'https://cloud.comfy.org/?workspace=w-1'
 
   it('keeps the new pick while the launch still wants it', async () => {
-    expect(await pickDeploymentForLaunch(CLOUD, PAGE, 'w-1', 'd-new', () => true)).toBe(true)
+    expect(await pickDeploymentForLaunch(CLOUD, PAGE, 'w-1', 'd-new', () => true)).toBe('picked')
 
     expect(mocks.setCookie).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ value: 'w-1|d-new' })
@@ -179,7 +179,9 @@ describe('picking a deployment for a Cloud launch', () => {
       return undefined
     })
 
-    expect(await pickDeploymentForLaunch(CLOUD, PAGE, 'w-1', 'd-new', () => wanted)).toBe(false)
+    expect(await pickDeploymentForLaunch(CLOUD, PAGE, 'w-1', 'd-new', () => wanted)).toBe(
+      'abandoned'
+    )
 
     expect(mocks.setCookie).toHaveBeenLastCalledWith(
       expect.objectContaining({ value: 'w-1|d-old', expirationDate: 1900000000 })
@@ -189,7 +191,9 @@ describe('picking a deployment for a Cloud launch', () => {
   it('does not pick when the earlier pick cannot be read', async () => {
     mocks.getCookies.mockRejectedValueOnce(new Error('session gone'))
 
-    expect(await pickDeploymentForLaunch(CLOUD, PAGE, 'w-1', 'd-new', () => true)).toBe(false)
+    expect(await pickDeploymentForLaunch(CLOUD, PAGE, 'w-1', 'd-new', () => true)).toBe(
+      'unreadable'
+    )
 
     expect(mocks.setCookie).not.toHaveBeenCalled()
   })

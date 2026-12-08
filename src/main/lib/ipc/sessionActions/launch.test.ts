@@ -132,9 +132,9 @@ vi.mock('../../../cloud/deploymentPick', () => ({
     stillWanted: () => boolean
   ) => {
     await deploymentPick.preset(inst, pageUrl, workspaceId, deploymentId)
-    if (stillWanted()) return true
+    if (stillWanted()) return 'picked'
     await deploymentPick.restore(inst, pageUrl, workspaceId)
-    return false
+    return 'abandoned'
   }
 }))
 
@@ -2425,6 +2425,42 @@ describe('core beta report placement', () => {
         expect.anything(),
         expect.any(String),
         'team-a'
+      )
+    })
+
+    it('picks the deployment again when the picker comes back while the earlier pick is restored', async () => {
+      const installationId = 'harness-cloud-deployment-back'
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      launchHarness.waitForUrl = async () => {}
+      deploymentPick.preset.mockClear()
+      deploymentPick.preset.mockImplementationOnce(async () => {
+        _setActiveLaunchPickerWorkspace(installationId, 'team-b')
+        return true
+      })
+      deploymentPick.restore.mockImplementationOnce(async () => {
+        _setActiveLaunchPickerWorkspace(installationId, 'team-a')
+      })
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst: {
+          ...ctx.inst,
+          id: installationId,
+          sourceId: 'cloud',
+          remoteUrl: 'https://cloud.comfy.org/'
+        },
+        actionData: { pickerWorkspaceId: 'team-a', cloudDeploymentId: 'd1' }
+      })
+
+      expect(result.ok).toBe(true)
+      expect(result.cloudDeploymentId).toBe('d1')
+      expect(deploymentPick.preset).toHaveBeenCalledTimes(2)
+      expect(deploymentPick.preset).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.any(String),
+        'team-a',
+        'd1'
       )
     })
 

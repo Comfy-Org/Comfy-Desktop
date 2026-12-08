@@ -1629,14 +1629,25 @@ async function runLaunch(
       requestedDeploymentId
     ) {
       const pickedWorkspaceId = pickerWorkspaceId
-      await pickDeploymentForLaunch(
+      const pickUrl = launchCmd.url
+      const stillPicked = (): boolean =>
+        !abort.signal.aborted && getPickerWorkspaceId() === pickedWorkspaceId
+      let pick = await pickDeploymentForLaunch(
         inst,
-        launchCmd.url,
+        pickUrl,
         pickedWorkspaceId,
         requestedDeploymentId,
-        () => !abort.signal.aborted && getPickerWorkspaceId() === pickedWorkspaceId
+        stillPicked
       )
-      if (getPickerWorkspaceId() === pickedWorkspaceId) launchDeploymentId = requestedDeploymentId
+      while (pick === 'abandoned' && stillPicked())
+        pick = await pickDeploymentForLaunch(
+          inst,
+          pickUrl,
+          pickedWorkspaceId,
+          requestedDeploymentId,
+          stillPicked
+        )
+      if (pick !== 'abandoned' && stillPicked()) launchDeploymentId = requestedDeploymentId
       else await resolvePickerUrl()
     }
     if (_operationAborts.get(sessionId) === abort) _operationAborts.delete(sessionId)
