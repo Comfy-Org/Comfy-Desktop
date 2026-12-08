@@ -1707,7 +1707,7 @@ export interface ElectronApi {
   refreshCreditBalance(): Promise<CreditBalanceState>
   onCreditBalanceChanged(callback: (state: CreditBalanceState) => void): Unsubscribe
   getCloudFreeRunsEnabled(): Promise<boolean>
-  getManagedBuildsEnabled(): Promise<boolean>
+  getManagedBuildsEnabled?(): Promise<boolean>
   quitApp(): Promise<void>
   relaunchApp(): Promise<void>
   resetZoom(): Promise<void>
@@ -1734,15 +1734,15 @@ export interface ElectronApi {
     promoteLocalInstance(installationId: string): Promise<PromoteLocalInstanceResult>
     openAgentApp(app: AgentApp, prompt: string): Promise<boolean>
     prepareDeployHandoff(installationId: string): Promise<DeployHandoffResult>
-    listCloudBuilds(): Promise<DevPlatformCloudBuild[]>
-    runCloudBuildAction(
+    listCloudBuilds?(): Promise<DevPlatformCloudBuild[]>
+    runCloudBuildAction?(
       deploymentId: string,
       action: CloudBuildAction
     ): Promise<CloudBuildActionResult>
-    openOnPlatform(target: PlatformPageTarget): Promise<void>
-    openCloudBuild(deploymentId: string, title?: string): Promise<void>
-    cloudBuildLink(deploymentId: string): Promise<string | null>
-    hasWorkspaceBuilds(): Promise<boolean>
+    openOnPlatform?(target: PlatformPageTarget): Promise<void>
+    openCloudBuild?(deploymentId: string, title?: string): Promise<void>
+    cloudBuildLink?(deploymentId: string): Promise<string | null>
+    hasWorkspaceBuilds?(): Promise<boolean>
   }
 
   checkForUpdate(): Promise<{ available: boolean; version?: string; error?: string }>
