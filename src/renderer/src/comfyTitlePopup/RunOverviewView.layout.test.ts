@@ -1,11 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
-import { createI18n } from 'vue-i18n'
+import { createChromeTestI18n } from '../chromeTestLocale'
 
-import '../assets/main.css'
-import en from '@locales/en.json'
+import '@renderer/assets/main.css'
 import RunOverviewView from './RunOverviewView.vue'
-import type { TitleBarRun } from '../types/ipc'
+import type { TitleBarRun } from '@renderer/types/ipc'
 
 const CLOUD = { where: 'cloud' as const, buildId: null, buildName: null }
 const SWAP = { lifeId: 1, appId: 'character-swap', appTitle: 'Character Swap', picture: null }
@@ -43,7 +42,7 @@ function nextFrames(): Promise<void> {
 
 describe('RunOverviewView layout', () => {
   it('scrolls the finished runs into view when the pop-up is already at its full height', async () => {
-    const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
+    const i18n = createChromeTestI18n('en')
     wrapper = mount(RunOverviewView, {
       props: { overview: { runs, apps: [] } },
       attachTo: document.body,
@@ -63,7 +62,7 @@ describe('RunOverviewView layout', () => {
   })
 
   it('lines up the time of a Cloud run with Stop and a run on this computer without it', () => {
-    const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
+    const i18n = createChromeTestI18n('en')
     wrapper = mount(RunOverviewView, {
       props: {
         overview: {
@@ -86,7 +85,7 @@ describe('RunOverviewView layout', () => {
   })
 
   function mountStoppable(): VueWrapper {
-    const i18n = createI18n({ legacy: false, locale: 'en', messages: { en } })
+    const i18n = createChromeTestI18n('en')
     wrapper = mount(RunOverviewView, {
       props: {
         overview: {

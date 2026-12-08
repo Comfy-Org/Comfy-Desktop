@@ -453,10 +453,10 @@ describe('listModelsInSearch', () => {
 
   it('counts the name limit in characters, not bytes or UTF-16 units', async () => {
     const root = path.join(tmp, 'models')
-    const nameOf = (character: string): string =>
-      [...Array(3).fill(character.repeat(60)), `${character.repeat(60)}.safetensors`].join('/')
-    const wide = nameOf('名')
-    const astral = nameOf('🎨')
+    const nameOf = (segment: string): string =>
+      [...Array(3).fill(segment), `${segment}.safetensors`].join('/')
+    const wide = nameOf('名'.repeat(60))
+    const astral = nameOf('🎨a'.repeat(30))
     writeFile(path.join(root, 'loras', ...wide.split('/')))
     writeFile(path.join(root, 'loras', ...astral.split('/')))
     writeFile(path.join(root, 'loras', ...`x${wide}`.split('/')))
@@ -464,6 +464,9 @@ describe('listModelsInSearch', () => {
     const { models } = await listModelsInSearch(search({ modelRoots: [root] }))
 
     expect([...wide]).toHaveLength(MAX_MODEL_NAME_LENGTH)
+    expect([...astral]).toHaveLength(MAX_MODEL_NAME_LENGTH)
+    expect(Buffer.byteLength(wide)).toBeGreaterThan(MAX_MODEL_NAME_LENGTH)
+    expect(astral.length).toBeGreaterThan(MAX_MODEL_NAME_LENGTH)
     expect(models.map((model) => model.name).sort()).toEqual([wide, astral].sort())
   })
 
