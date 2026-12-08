@@ -228,7 +228,7 @@ describe('desktop2-auth:request-sign-in telemetry', () => {
 
   it.for<{ name: string; after: ComfyDesktop2AuthState }>([
     { name: 'still signed in', after: SIGNED_IN },
-    { name: 'refused because sharing was turned off', after: { status: 'disabled', reason: 'off' } }
+    { name: 'refused because the page is no longer allowed', after: { status: 'disabled', reason: 'off' } }
   ])('resolves a cancel with the view $name when that is its state by then', async ({ after }) => {
     mocks.stateForSender.mockResolvedValueOnce(SIGNED_IN).mockResolvedValue(after)
     mocks.signInToCloud.mockRejectedValue(new SignInFailure('access_denied', 'cancelled'))
