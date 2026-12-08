@@ -2164,7 +2164,7 @@
       "deleteTitle": "删除 Comfy Cloud 上的 {name}？",
       "deleteMessage": "它的云端服务器和占用的模型会被释放。构建仍保留在你的工作区中，你可以再次在云端运行它。",
       "deleteFailed": "无法关闭它的云端服务器。请重试，或在 Platform 上查看。",
-      "deleteTimedOut": "仍在删除中。请在 Platform 上查看。",
+      "deleteTimedOut": "无法确认它已被删除。请在 Platform 上查看。",
       "deleteConfirm": "删除",
       "actionFailedTitle": "无法更改 Comfy Cloud 上的 {name}",
       "contents": {

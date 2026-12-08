@@ -31,6 +31,7 @@ vi.mock('../components/ContextMenu.vue', () => ({
 }))
 
 const mockModal = {
+  state: { visible: false },
   alert: vi.fn().mockResolvedValue(undefined),
   confirm: vi.fn().mockResolvedValue(true),
   close: vi.fn()
@@ -2125,6 +2126,41 @@ describe('ChooserView managed builds', () => {
     }
   })
 
+  it('shows a failed Cloud build again when its retried delete moves on and then fails', async () => {
+    vi.useFakeTimers()
+    try {
+      const failed = { ...hunyuanOnCloud, status: 'failed' as const }
+      const api = installManagedApi(true, [failed])
+      const wrapper = mountChooser()
+      await flushPromises()
+
+      api.comfybuilder.listCloudBuilds.mockResolvedValue([failed])
+      wrapper.findComponent(ChooserCloudBuildTile).vm.$emit('action', failed, 'delete')
+      await flushPromises()
+      expect(wrapper.find('[data-testid="managed-build-cloud-d1"]').exists()).toBe(false)
+
+      api.comfybuilder.listCloudBuilds.mockResolvedValue([
+        { ...hunyuanOnCloud, status: 'stopping' }
+      ])
+      await vi.advanceTimersByTimeAsync(3000)
+      await flushPromises()
+      expect(wrapper.find('[data-testid="managed-build-cloud-d1"]').exists()).toBe(false)
+
+      api.comfybuilder.listCloudBuilds.mockResolvedValue([failed])
+      await vi.advanceTimersByTimeAsync(3000)
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="managed-build-cloud-d1"]').exists()).toBe(true)
+      expect(mockModal.alert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: "Its Cloud server couldn't be shut down. Try again, or check it on Platform."
+        })
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('shows a deleted Cloud build again and says so when Cloud still lists it at the deadline', async () => {
     vi.useFakeTimers()
     try {
@@ -2143,7 +2179,9 @@ describe('ChooserView managed builds', () => {
 
       expect(wrapper.find('[data-testid="managed-build-cloud-d1"]').exists()).toBe(true)
       expect(mockModal.alert).toHaveBeenCalledWith(
-        expect.objectContaining({ message: "It's still being deleted. Check it on Platform." })
+        expect.objectContaining({
+          message: "We couldn't confirm it was deleted. Check it on Platform."
+        })
       )
     } finally {
       vi.useRealTimers()
