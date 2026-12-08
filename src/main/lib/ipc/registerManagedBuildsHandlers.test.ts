@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { ComfyBuilderApiError } from '../../comfybuilder/client'
+
 type Handler = (event: unknown, ...args: unknown[]) => Promise<unknown> | unknown
 
 const mocks = vi.hoisted(() => ({
@@ -150,7 +152,9 @@ describe('registerManagedBuildsHandlers', () => {
   })
 
   it('returns the API error message when an action fails', async () => {
-    mocks.stopDeployment.mockRejectedValueOnce(new Error('Deployment is busy'))
+    mocks.stopDeployment.mockRejectedValueOnce(
+      new ComfyBuilderApiError('server', 'Deployment is busy', 409)
+    )
     await expect(call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', 'stop')).resolves.toEqual({
       ok: false,
       message: 'Deployment is busy'
@@ -190,6 +194,19 @@ describe('registerManagedBuildsHandlers', () => {
     await expect(call(MANAGED_BUILDS_CHANNELS.cloudBuildLink, 'd1')).resolves.toBeNull()
     expect(mocks.listCloudBuilds).not.toHaveBeenCalled()
     expect(mocks.openExternalUrl).not.toHaveBeenCalled()
+  })
+
+  it('says the connection failed without the API path when Cloud cannot be reached', async () => {
+    mocks.stopDeployment.mockRejectedValueOnce(
+      new ComfyBuilderApiError('network', 'Request to /v1/deployments/d1/stop failed: ECONNRESET')
+    )
+    const result = await call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', 'stop')
+    expect(result).toEqual({ ok: false, message: expect.not.stringContaining('/v1/') })
+  })
+
+  it('lists nothing, without rejecting, when the builds list fails', async () => {
+    mocks.listBuilds.mockRejectedValueOnce(new ComfyBuilderApiError('server', 'down', 503))
+    await expect(call(MANAGED_BUILDS_CHANNELS.listCloudBuilds)).resolves.toEqual([])
   })
 
   it('tells whether the workspace has any builds, quietly false on failure', async () => {
