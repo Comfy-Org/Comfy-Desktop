@@ -29,8 +29,10 @@ async function serve(
   }
 }
 
-async function launchHostedWorkspace(url: string) {
+async function launchHostedWorkspace(url: string, enabled = true) {
   const previous = process.env['COMFY_WORKSPACE_URL']
+  const previousOptIn = process.env['COMFY_HOSTED_WORKSPACE']
+  process.env['COMFY_HOSTED_WORKSPACE'] = enabled ? '1' : '0'
   process.env['COMFY_WORKSPACE_URL'] = url
   try {
     return await launchLauncherApp({
@@ -41,6 +43,8 @@ async function launchHostedWorkspace(url: string) {
       ]
     })
   } finally {
+    if (previousOptIn === undefined) delete process.env['COMFY_HOSTED_WORKSPACE']
+    else process.env['COMFY_HOSTED_WORKSPACE'] = previousOptIn
     if (previous === undefined) delete process.env['COMFY_WORKSPACE_URL']
     else process.env['COMFY_WORKSPACE_URL'] = previous
   }
@@ -64,6 +68,32 @@ function visiblePanel(app: ElectronApplication, hostedUrl: string): Promise<stri
     )
   )
 }
+
+test('Home stays bundled and makes no Workspace request when disabled @macos @windows', async () => {
+  let requests = 0
+  const server = await serve((_req, res) => {
+    requests++
+    res.end()
+  })
+  try {
+    const url = server.origin + '/'
+    const { application, cleanup } = await launchHostedWorkspace(url, false)
+    try {
+      const native = new WebContentsPage(application, 'panel.html')
+      await native.waitForVisible('[data-testid="home-view"]')
+      await native.click('[data-testid="home-all-builds"]')
+      await native.waitForVisible('.chooser-view')
+      await native.click('[data-testid="app-sidebar-home"]')
+      await native.waitForVisible('[data-testid="home-view"]')
+      expect(await visiblePanel(application, url)).toContain('panel.html')
+      expect(requests).toBe(0)
+    } finally {
+      await cleanup()
+    }
+  } finally {
+    await server.close()
+  }
+})
 
 test('the hosted workspace admits only its configured origin and reveals on readiness @macos @windows', async () => {
   const refused = await serve((_req, res) => {

@@ -3,6 +3,7 @@ import type { IpcMainInvokeEvent, Rectangle, WebContentsView } from 'electron'
 import path from 'path'
 import { list as listInstallations } from '../installations'
 import sources from '../sources'
+import { getFlag } from '../lib/experiments'
 import { tryOpenExternalUrl } from '../lib/openExternal'
 import { createWebContentsView } from '../lib/webContentsViewLifetime'
 import { HOSTED_WORKSPACE_CHANNELS as channels } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopHost'
@@ -28,7 +29,7 @@ interface HostedWorkspace {
 const workspaces = new Map<ComfyWindowEntry, HostedWorkspace>()
 
 export function attachHostedWorkspace(entry: ComfyWindowEntry): void {
-  const url = hostedWorkspaceUrl(process.env, app.isPackaged)
+  const url = hostedWorkspaceUrl(process.env, app.isPackaged, getFlag('desktop_hosted_workspace'))
   if (!url || workspaces.has(entry)) return
 
   const hostedSession = session.fromPartition(PARTITION)

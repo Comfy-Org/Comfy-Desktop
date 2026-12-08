@@ -1,3 +1,5 @@
+import type { FeatureFlagValue } from '../lib/telemetry'
+
 const DEFAULT_WORKSPACE_URL = 'https://app.comfy.org/'
 const APPROVED_HOSTS = new Set([
   'app.comfy.org',
@@ -7,11 +9,17 @@ const APPROVED_HOSTS = new Set([
 ])
 const PLATFORM_PREVIEW_HOST = /^platform-[a-z0-9-]+-comfyui\.vercel\.app$/
 
-export function hostedWorkspaceUrl(env: NodeJS.ProcessEnv, isPackaged: boolean): URL | null {
-  const override = env['COMFY_WORKSPACE_URL']
-  if (override === undefined && env['COMFY_HOSTED_WORKSPACE'] !== '1') return null
+export function hostedWorkspaceUrl(
+  env: NodeJS.ProcessEnv,
+  isPackaged: boolean,
+  rollout: FeatureFlagValue | undefined
+): URL | null {
+  const enabled = isPackaged ? rollout === true : env['COMFY_HOSTED_WORKSPACE'] === '1'
+  if (!enabled) return null
 
-  const url = URL.parse(override ?? DEFAULT_WORKSPACE_URL)
+  const url = URL.parse(
+    isPackaged ? DEFAULT_WORKSPACE_URL : (env['COMFY_WORKSPACE_URL'] ?? DEFAULT_WORKSPACE_URL)
+  )
   if (!url || url.pathname !== '/' || url.username || url.password || url.search || url.hash) {
     return null
   }

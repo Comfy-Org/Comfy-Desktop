@@ -3,17 +3,27 @@ import { hostedWorkspaceUrl, isHostedWorkspaceOrigin } from './hostedWorkspacePo
 
 describe('hosted workspace URL', () => {
   it('uses the canonical workspace URL when enabled', () => {
-    expect(hostedWorkspaceUrl({}, true)).toBeNull()
-    expect(hostedWorkspaceUrl({ COMFY_HOSTED_WORKSPACE: '1' }, true)?.href).toBe(
-      'https://app.comfy.org/'
-    )
+    expect(hostedWorkspaceUrl({}, true, undefined)).toBeNull()
+    expect(hostedWorkspaceUrl({ COMFY_HOSTED_WORKSPACE: '1' }, true, false)).toBeNull()
+    expect(
+      hostedWorkspaceUrl({ COMFY_WORKSPACE_URL: 'https://app.comfy.org/' }, true, false)
+    ).toBeNull()
+    expect(hostedWorkspaceUrl({}, true, 'enabled')).toBeNull()
+    expect(hostedWorkspaceUrl({}, true, true)?.href).toBe('https://app.comfy.org/')
   })
 
   it.each([
     'https://stagingplatform.comfy.org/',
     'https://platform-branch-example-comfyui.vercel.app/'
-  ])('accepts the configured workspace from %s', (url) => {
-    expect(hostedWorkspaceUrl({ COMFY_WORKSPACE_URL: url }, true)?.href).toBe(url)
+  ])('accepts the configured development workspace at %s only with explicit opt-in', (url) => {
+    expect(hostedWorkspaceUrl({ COMFY_WORKSPACE_URL: url }, true, true)?.href).toBe(
+      'https://app.comfy.org/'
+    )
+    expect(hostedWorkspaceUrl({ COMFY_WORKSPACE_URL: url }, false, false)).toBeNull()
+    expect(
+      hostedWorkspaceUrl({ COMFY_WORKSPACE_URL: url, COMFY_HOSTED_WORKSPACE: '1' }, false, false)
+        ?.href
+    ).toBe(url)
   })
 
   it.each([
@@ -28,15 +38,29 @@ describe('hosted workspace URL', () => {
     'https://example.vercel.app/'
   ])('rejects %s', (url) => {
     expect(
-      hostedWorkspaceUrl({ COMFY_HOSTED_WORKSPACE: '1', COMFY_WORKSPACE_URL: url }, true)
+      hostedWorkspaceUrl({ COMFY_HOSTED_WORKSPACE: '1', COMFY_WORKSPACE_URL: url }, false, false)
     ).toBeNull()
   })
 
   it('limits the loopback override to unpackaged E2E', () => {
     const url = 'http://127.0.0.1:4321/'
-    expect(hostedWorkspaceUrl({ COMFY_WORKSPACE_URL: url }, false)).toBeNull()
-    expect(hostedWorkspaceUrl({ COMFY_WORKSPACE_URL: url, E2E: '1' }, true)).toBeNull()
-    expect(hostedWorkspaceUrl({ COMFY_WORKSPACE_URL: url, E2E: '1' }, false)?.href).toBe(url)
+    expect(
+      hostedWorkspaceUrl({ COMFY_WORKSPACE_URL: url, COMFY_HOSTED_WORKSPACE: '1' }, false, false)
+    ).toBeNull()
+    expect(
+      hostedWorkspaceUrl(
+        { COMFY_WORKSPACE_URL: url, E2E: '1', COMFY_HOSTED_WORKSPACE: '1' },
+        true,
+        false
+      )
+    ).toBeNull()
+    expect(
+      hostedWorkspaceUrl(
+        { COMFY_WORKSPACE_URL: url, E2E: '1', COMFY_HOSTED_WORKSPACE: '1' },
+        false,
+        false
+      )?.href
+    ).toBe(url)
   })
 })
 
