@@ -56,7 +56,7 @@ export function useSidebarCloudDeployments() {
     const now = Date.now()
     if (now - lastFetch < REFRESH_GAP_MS) return
     lastFetch = now
-    void store.fetchCloudBuilds({ keepOnFailure: true })
+    void store.fetchCloudBuilds()
   }
 
   watch(
