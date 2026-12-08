@@ -364,6 +364,41 @@ describe('what a catalog workflow needs', () => {
     )
   })
 
+  it('reads further pages of a long file list to find a gated model’s size', async () => {
+    const listing = 'https://huggingface.co/api/models/Comfy-Org/repo/tree/main/unet'
+    const second = `${listing}?cursor=abc`
+    answers[UNET] = GATED
+    mocks.fetch.mockImplementation(async (url: string) => {
+      if (url === listing) {
+        return Response.json([{ type: 'file', path: 'unet/first.safetensors', size: 5 }], {
+          headers: { Link: `<${second}>; rel="next"` }
+        })
+      }
+      if (url === second) {
+        return Response.json([
+          { type: 'file', path: 'unet/ltx_fp8.safetensors', size: 33700000000 }
+        ])
+      }
+      return Response.json(GRAPH)
+    })
+
+    expect((await catalogWorkflowNeeds('ltx'))?.models[1]?.sizeBytes).toBe(33700000000)
+  })
+
+  it('never follows a file list page off huggingface.co', async () => {
+    const listing = 'https://huggingface.co/api/models/Comfy-Org/repo/tree/main/unet'
+    const elsewhere = 'https://example.test/page-2'
+    answers[UNET] = GATED
+    mocks.fetch.mockImplementation(async (url: string) =>
+      url === listing
+        ? Response.json([], { headers: { Link: `<${elsewhere}>; rel="next"` } })
+        : Response.json(GRAPH)
+    )
+
+    expect((await catalogWorkflowNeeds('ltx'))?.models[1]?.sizeBytes).toBeNull()
+    expect(mocks.fetch).not.toHaveBeenCalledWith(elsewhere, expect.anything())
+  })
+
   it('leaves a gated model’s size empty when the file list does not answer', async () => {
     answers[UNET] = GATED
     mocks.fetch.mockImplementation(async (url: string) =>

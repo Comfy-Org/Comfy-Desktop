@@ -108,25 +108,44 @@ function askAboutFile(url: string): Promise<FileLookup> {
   })
 }
 
-function listedSize(entries: unknown, path: string): number | null {
-  if (!Array.isArray(entries)) return null
-  const entry: unknown = entries.find((item) => isRecord(item) && item.path === path)
+const MAX_LISTING_PAGES = 10
+
+function listedSize(entry: unknown): number | null {
   const size = isRecord(entry) ? entry.size : undefined
   return typeof size === 'number' && Number.isSafeInteger(size) && size > 0 ? size : null
+}
+
+function nextListingPage(link: string | null, page: string): string | null {
+  const next = link?.split(',').find((part) => /;\s*rel="?next"?/.test(part))
+  const target = next?.match(/<([^>]+)>/)?.[1]
+  if (target === undefined) return null
+  try {
+    const url = new URL(target, page).href
+    return isTrustedHuggingFaceUrl(url) ? url : null
+  } catch {
+    return null
+  }
 }
 
 async function gatedFileSize(url: string): Promise<number | null> {
   const listing = huggingFaceFileListing(url)
   if (!listing) return null
+  const signal = AbortSignal.timeout(SIZE_TIMEOUT_MS)
+  let page: string | null = listing.url
   try {
-    const response = await net.fetch(listing.url, {
-      credentials: 'omit',
-      signal: AbortSignal.timeout(SIZE_TIMEOUT_MS)
-    })
-    return response.ok ? listedSize(await response.json(), listing.path) : null
+    for (let asked = 0; page !== null && asked < MAX_LISTING_PAGES; asked += 1) {
+      const response = await net.fetch(page, { credentials: 'omit', signal })
+      if (!response.ok) return null
+      const entries: unknown = await response.json()
+      if (!Array.isArray(entries)) return null
+      const entry: unknown = entries.find((item) => isRecord(item) && item.path === listing.path)
+      if (entry !== undefined) return listedSize(entry)
+      page = nextListingPage(response.headers.get('link'), page)
+    }
   } catch {
     return null
   }
+  return null
 }
 
 async function lookUpFile(url: string): Promise<FileLookup> {
