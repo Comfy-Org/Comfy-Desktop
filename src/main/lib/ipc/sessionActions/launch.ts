@@ -1657,7 +1657,13 @@ async function runLaunch(
         mode
       })
     }
-    return { ok: true, mode, port: launchCmd.port, url: launchCmd.url }
+    return {
+      ok: true,
+      mode,
+      port: launchCmd.port,
+      url: launchCmd.url,
+      ...(launchDeploymentId ? { cloudDeploymentId: launchDeploymentId } : {})
+    }
   }
 
   if (!fs.existsSync(launchCmd.cmd!)) {

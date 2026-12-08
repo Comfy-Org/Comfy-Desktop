@@ -2347,6 +2347,7 @@ describe('core beta report placement', () => {
       })
 
       expect(result.ok).toBe(true)
+      expect(result.cloudDeploymentId).toBe('d1')
       expect(deploymentPick.preset).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ id: installationId }),
         result.url,
@@ -2416,6 +2417,7 @@ describe('core beta report placement', () => {
 
       expect(result.ok).toBe(true)
       expect(new URL(result.url!).searchParams.get('workspace')).toBe('team-c')
+      expect(result.cloudDeploymentId).toBeUndefined()
       expect(launched).toHaveLength(1)
       expect(new URL(launched[0]!).searchParams.get('workspace')).toBe('team-c')
       expect(new URL(launched[0]!).searchParams.has('deployment')).toBe(false)

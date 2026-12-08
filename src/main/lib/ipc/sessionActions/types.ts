@@ -21,6 +21,7 @@ export interface ActionResult {
   mode?: string
   port?: number
   url?: string
+  cloudDeploymentId?: string
   portConflict?: Record<string, unknown>
   newInstallationId?: string
   blockingSessions?: BlockingSession[]

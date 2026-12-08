@@ -1204,7 +1204,7 @@ describe('opening a Cloud deployment in the Comfy Cloud window', () => {
     mocks.launchQuietly.mockImplementation(async (inst: { id: string }) => {
       runCloud(inst.id)
       windowFor(inst.id, `${CLOUD_URL}?workspace=ws-1&deployment=d1`)
-      return { ok: true }
+      return { ok: true, cloudDeploymentId: 'd1' }
     })
 
     expect(await openCloudDeployment('ws-1', 'd1')).toBe(true)
@@ -1274,6 +1274,23 @@ describe('opening a Cloud deployment in the Comfy Cloud window', () => {
     expect(await openCloudDeployment('ws-1', 'd2')).toBe(true)
 
     expect(mocks.presetPick).not.toHaveBeenCalled()
+  })
+
+  it('keeps the new workspace and leaves the deployment title off when the picker moves during the start', async () => {
+    mocks.records.push(CLOUD)
+    let cloudWindow: FakeWindow | undefined
+    mocks.launchQuietly.mockImplementation(async (inst: { id: string }) => {
+      runCloud(inst.id)
+      cloudWindow = windowFor(inst.id, `${CLOUD_URL}?workspace=ws-2`)
+      return { ok: true }
+    })
+
+    expect(await openCloudDeployment('ws-1', 'd1', 'hunyuan-prod')).toBe(true)
+
+    expect(mocks.navigatorOpen).not.toHaveBeenCalled()
+    expect(cloudWindow?.shown).toBe(true)
+    expect(cloudWindow?.titleBarText).not.toBe('hunyuan-prod')
+    expect(cloudWindow?.comfyUrl).toBe(`${CLOUD_URL}?workspace=ws-2`)
   })
 
   it('does nothing more when the Cloud start is cancelled', async () => {

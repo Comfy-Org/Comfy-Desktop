@@ -526,7 +526,7 @@ async function cloudInstallation(workspaceId: string): Promise<InstallationRecor
   )
 }
 
-type DeploymentLaunch = 'launched' | 'already-running' | 'cancelled'
+type DeploymentLaunch = 'launched' | 'already-running' | 'cancelled' | 'superseded'
 
 const deploymentLaunches = new Map<string, Promise<DeploymentLaunch>>()
 
@@ -542,7 +542,8 @@ async function launchCloudAtOnce(
     cloudDeploymentId: deploymentId
   })
   if (result.cancelled) return 'cancelled'
-  return _runningSessions.has(inst.id) ? 'launched' : 'already-running'
+  if (!_runningSessions.has(inst.id)) return 'already-running'
+  return result.ok && result.cloudDeploymentId !== deploymentId ? 'superseded' : 'launched'
 }
 
 async function launchCloudAt(
@@ -684,6 +685,11 @@ async function openCloudDeploymentNow(
     if (!inst) return false
     const launch = await launchCloudAt(inst, workspaceId, deploymentId)
     if (launch === 'cancelled') return true
+    if (launch === 'superseded') {
+      const entry = liveEntry(inst.id)
+      if (entry) bringForward(entry)
+      return true
+    }
     const launchedAtDeployment = launch === 'launched'
     const session = _runningSessions.get(inst.id)
     const launchUrl = session?.url
