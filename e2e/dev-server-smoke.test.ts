@@ -29,6 +29,11 @@ test.describe('Renderer from the electron-vite dev server', () => {
   test('the app renders and navigates when the renderer comes from the dev server @dev-server', async () => {
     const server = await startRendererDevServer()
     try {
+      await test.step('the dev server disables editor launching', async () => {
+        const response = await fetch(new URL('/__open-in-editor', server.url))
+        expect(response.status).toBe(404)
+      })
+
       const handle = await launchLauncherApp({
         rendererUrl: server.url,
         settings: { firstUseCompleted: true }
