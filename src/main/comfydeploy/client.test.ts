@@ -69,6 +69,28 @@ describe('ComfyDeployClient', () => {
     )
   })
 
+  it('pages past a long history of deleted deployments to the live ones', async () => {
+    const deletedPage = (index: number) =>
+      jsonResponse(200, {
+        deployments: Array.from({ length: 100 }, (_, row) =>
+          deployment(`gone-${index}-${row}`, { deletedAt: '2026-12-02T00:00:00Z' })
+        ),
+        hasMore: true,
+        nextCursor: `c${index}`
+      })
+    const f = vi.fn()
+    for (let index = 0; index < 25; index++) f.mockResolvedValueOnce(deletedPage(index))
+    f.mockResolvedValueOnce(
+      jsonResponse(200, { deployments: [deployment('live')], hasMore: false })
+    )
+    vi.stubGlobal('fetch', f)
+
+    const live = await client().listLiveDeployments()
+
+    expect(live.map((d) => d.id)).toEqual(['live'])
+    expect(f).toHaveBeenCalledTimes(26)
+  })
+
   it('sends start, stop and delete to the deployment', async () => {
     const f = vi.fn(async (_url: string, _init: RequestInit) => new Response(null, { status: 202 }))
     vi.stubGlobal('fetch', f)
