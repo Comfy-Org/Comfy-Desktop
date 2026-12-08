@@ -100,6 +100,24 @@ describe('executionTap', () => {
     expect(err!.ctx).toMatchObject({ error_class: 'validation_failed', node_id: '9' })
   })
 
+  it('stops reporting a repeating error after 10, but still counts it and reports new ones', () => {
+    const tap = createExecutionTap({ installationId: 'inst-1' })
+    const raise = (line: string) =>
+      tap.ingest(`Traceback (most recent call last):\n${line}\n\n`, 'stderr')
+    for (let i = 0; i < 25; i++) raise('RuntimeError: boom')
+    raise('KeyError: other')
+    tap.flushSummary()
+
+    const errors = captured.filter((c) => c.event === 'comfy.desktop.execution.error')
+    expect(errors.map((c) => c.ctx.error_class)).toEqual([
+      ...Array<string>(10).fill('RuntimeError'),
+      'KeyError'
+    ])
+    expect(errors.at(-1)!.ctx.error_count).toBe(26)
+    const summary = captured.find((c) => c.event === 'comfy.desktop.execution.session_summary')
+    expect(summary!.ctx).toMatchObject({ error_count: 26, suppressed_error_count: 15 })
+  })
+
   it('captures Python tracebacks from stderr and emits a single error', () => {
     const tap = createExecutionTap({ installationId: 'inst-1' })
     tap.ingest(

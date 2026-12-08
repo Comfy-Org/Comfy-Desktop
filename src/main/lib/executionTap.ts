@@ -45,6 +45,7 @@ function isTracebackHeaderOrPrefix(line: string): boolean {
 }
 
 const MAX_PENDING_PROMPTS = 256
+const MAX_REPORTS_PER_SIGNATURE = 10
 const MAX_TRACEBACK_LINES = 200
 const MAX_TRACEBACK_CHARS = 16 * 1024
 const MAX_VALIDATION_LINES = 30
@@ -102,6 +103,23 @@ export function createExecutionTap(opts: {
     return ts === undefined ? null : Date.now() - ts
   }
 
+  const reportsBySignature = new Map<unknown, number>()
+  let suppressedErrorCount = 0
+
+  function emitError(fields: ReturnType<typeof buildErrorFields> & Record<string, unknown>): void {
+    const reports = reportsBySignature.get(fields.error_signature) ?? 0
+    if (reports >= MAX_REPORTS_PER_SIGNATURE) {
+      suppressedErrorCount++
+      return
+    }
+    reportsBySignature.set(fields.error_signature, reports + 1)
+    telemetry.emit('comfy.desktop.execution.error', {
+      ...baseContext,
+      ...fields,
+      error_count: state.errorCount
+    })
+  }
+
   function emitFirstCompletedIfNeeded(): void {
     if (state.completedCount !== 1) return
     void (async () => {
@@ -134,11 +152,9 @@ export function createExecutionTap(opts: {
     }
     state.errorCount++
     const wallMs = consumePromptStart()
-    telemetry.emit('comfy.desktop.execution.error', {
-      ...baseContext,
+    emitError({
       ...buildErrorFields(exceptionLine),
       error_traceback: scrubAll(state.tracebackBuffer.join('\n')).slice(-MAX_TRACEBACK_CHARS),
-      error_count: state.errorCount,
       wall_clock_ms: wallMs
     })
     state.tracebackPhase = 'none'
@@ -155,11 +171,9 @@ export function createExecutionTap(opts: {
     state.validationNodeId = null
     state.errorCount++
     const wallMs = consumePromptStart()
-    telemetry.emit('comfy.desktop.execution.error', {
-      ...baseContext,
+    emitError({
       ...buildErrorFields(block, { errorClass: 'validation_failed' }),
       error_bucket: 'validation',
-      error_count: state.errorCount,
       node_id: nodeId,
       wall_clock_ms: wallMs
     })
@@ -300,7 +314,8 @@ export function createExecutionTap(opts: {
         ...baseContext,
         started_count: state.startedCount,
         completed_count: state.completedCount,
-        error_count: state.errorCount
+        error_count: state.errorCount,
+        suppressed_error_count: suppressedErrorCount
       })
     }
   }
