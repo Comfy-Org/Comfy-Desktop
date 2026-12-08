@@ -6,6 +6,7 @@ type Handler = (event: unknown, ...args: unknown[]) => Promise<unknown> | unknow
 
 const mocks = vi.hoisted(() => ({
   workspaceId: 'ws-1',
+  authGeneration: 1,
   handlers: new Map<string, Handler>(),
   isPanel: true,
   enabled: true,
@@ -44,6 +45,7 @@ vi.mock('../../devplatform/session', () => ({
   }),
   getCloudSession: () => ({
     isSignedIn: () => mocks.signedIn,
+    currentAuthGeneration: () => mocks.authGeneration,
     status: () => ({ workspaceId: mocks.workspaceId, role: mocks.role })
   })
 }))
@@ -70,6 +72,7 @@ beforeEach(() => {
   mocks.handlers.clear()
   mocks.isPanel = true
   mocks.workspaceId = 'ws-1'
+  mocks.authGeneration = 1
   mocks.enabled = true
   mocks.signedIn = true
   mocks.role = 'owner'
@@ -241,6 +244,17 @@ describe('registerManagedBuildsHandlers', () => {
       return [{ id: 'b1', name: 'Build' }]
     })
     await expect(call(MANAGED_BUILDS_CHANNELS.hasWorkspaceBuilds)).resolves.toBe(false)
+  })
+
+  it('drops results when the workspace switched away and back while listing', async () => {
+    const switchAwayAndBack = async () => {
+      mocks.authGeneration += 2
+      return [{ id: 'b1', name: 'Build' }]
+    }
+    mocks.listBuilds.mockImplementationOnce(switchAwayAndBack)
+    await expect(call(MANAGED_BUILDS_CHANNELS.hasWorkspaceBuilds)).resolves.toBe(false)
+    mocks.listBuilds.mockImplementationOnce(switchAwayAndBack)
+    await expect(call(MANAGED_BUILDS_CHANNELS.listCloudBuilds)).resolves.toEqual([])
   })
 
   it('ignores a malformed Platform target', async () => {
