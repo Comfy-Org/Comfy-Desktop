@@ -103,6 +103,32 @@ describe('ComfyDeployClient', () => {
     })
   })
 
+  it('ignores an error body over the limit in UTF-8 bytes', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse(500, { message: '界'.repeat(6000) }))
+    )
+
+    await expect(client().stopDeployment('d1')).rejects.toMatchObject({
+      message: expect.stringContaining('HTTP 500')
+    })
+  })
+
+  it('leaves the API path out of a network failure', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('ECONNRESET')
+      })
+    )
+
+    const failure = client().stopDeployment('d1')
+    await expect(failure).rejects.toMatchObject({ kind: 'network' })
+    await expect(failure).rejects.toMatchObject({
+      message: expect.not.stringContaining('/v1/')
+    })
+  })
+
   it('surfaces the server reason instead of the API path when an action fails', async () => {
     vi.stubGlobal(
       'fetch',
