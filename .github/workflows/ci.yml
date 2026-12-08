@@ -46,6 +46,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Exercise release branch shell-ui pin against a fixture registry
+        if: matrix.name == 'Test'
+        run: python3 scripts/test-desktop-shell-cut.py
+
       - name: Install Chromium for browser tests
         if: matrix.needs_browser
         run: pnpm exec playwright install --with-deps --only-shell chromium

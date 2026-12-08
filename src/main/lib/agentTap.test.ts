@@ -648,9 +648,32 @@ describe('agentTap product events', () => {
     expect(captured[5]?.ctx).toMatchObject({
       error_class: 'internal',
       retryable: true,
-      duration_ms: 800
+      duration_ms: 800,
+      billed_units: 912,
+      input_tokens: 40,
+      output_tokens: 7,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 12,
+      priced_rounds: 1,
+      unpriced_rounds: 0
     })
+    expect(captured[5]?.ctx, 'charge_micro_usd duplicates billed_units').not.toHaveProperty(
+      'charge_micro_usd'
+    )
     expect(captured[6]?.ctx).toEqual({
+      event_schema_version: '1',
+      llm_alias_set: 'none',
+      llm_effort: 'high',
+      llm_slug: 'claude-sonnet-5-5.v1',
+      llm_thinking: 'adaptive',
+      occurred_at: '2026-10-09T12:00:02Z',
+      thread_id: THREAD,
+      turn_id: TURN,
+      workflow_id: WORKFLOW,
+      agent_version: '0.0.1',
+      ...context
+    })
+    expect(captured[7]?.ctx).toEqual({
       api_node_class_count: 1,
       api_node_count: 2,
       approval: 'approved',
@@ -669,7 +692,7 @@ describe('agentTap product events', () => {
       agent_version: '0.0.1',
       ...context
     })
-    expect(captured[7]?.ctx).toEqual({
+    expect(captured[8]?.ctx).toEqual({
       duration_ms: 1500,
       event_schema_version: '1',
       job_id: JOB,
@@ -1053,11 +1076,29 @@ describe('agentTap product events', () => {
       const tap = createAgentTap(baseOpts)
       for (const line of PRODUCT_FIXTURE) tap.ingest(relayed(line).repeat(100), 'stderr')
     }
-    expect(captured).toHaveLength(1500)
+    expect(captured.filter((c) => c.event !== 'agent_model_round')).toHaveLength(1500)
+    expect(
+      captured.filter((c) => c.event === 'agent_model_round'),
+      'served-model rounds count against their own budget, not the shared one'
+    ).toHaveLength(300)
     ingest('[INFO] [agent-event] agent_started\n')
     expect(emitted, 'lifecycle events keep their own budget').toEqual([
       'comfy.desktop.comfyui.agent.agent_started'
     ])
+  })
+
+  it('gives served-model rounds their own budget so they never starve turn events', () => {
+    const round = PRODUCT_FIXTURE.find((line) => line.includes('agent_model_round'))!
+    const failed = PRODUCT_FIXTURE.find((line) => line.includes('agent_turn_failed'))!
+    const tap = createAgentTap(baseOpts)
+    tap.ingest(relayed(round).repeat(120), 'stderr')
+    vi.useFakeTimers({ now: Date.now() + 60 * 60_000 })
+    tap.ingest(relayed(round).repeat(120), 'stderr')
+    vi.setSystemTime(Date.now() + 2 * 60 * 60_000)
+    tap.ingest(relayed(round).repeat(120), 'stderr')
+    expect(captured.filter((c) => c.event === 'agent_model_round')).toHaveLength(300)
+    tap.ingest(relayed(failed), 'stderr')
+    expect(captured.filter((c) => c.event === 'agent_turn_failed')).toHaveLength(1)
   })
 
   it('names no product field that telemetry or the tap sets itself', () => {

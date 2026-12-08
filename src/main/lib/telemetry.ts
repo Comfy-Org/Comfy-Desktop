@@ -1262,11 +1262,19 @@ const FORWARDED_TOKEN_KEYS = [
   'credential_rail',
   'failure_code',
   'mismatch_kind',
-  'surface'
+  'surface',
+  'upload_failure_cause'
 ] as const
 const FORWARDED_TOKEN = /^[a-z0-9_]{1,64}$/
 const FORWARDED_VERSION_KEYS = ['frontend_version'] as const
 const FORWARDED_VERSION = /^[0-9A-Za-z.+-]{1,64}$/
+const FORWARDED_MIME_TYPE_KEYS = ['file_type'] as const
+const FORWARDED_MIME_TYPE = /^[a-z0-9][a-z0-9.+-]{0,63}\/[a-z0-9][a-z0-9.+-]{0,63}$/
+const FORWARDED_BYTE_COUNT_KEYS = ['file_size_bytes'] as const
+
+function isForwardedByteCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= -1
+}
 
 export function forwardExceptionToRenderer(context: TelemetryContext = {}, error?: Error): void {
   const allowedKeys = [
@@ -1292,6 +1300,14 @@ export function forwardExceptionToRenderer(context: TelemetryContext = {}, error
   for (const key of FORWARDED_VERSION_KEYS) {
     const value = context[key]
     if (typeof value === 'string' && FORWARDED_VERSION.test(value)) safeContext[key] = value
+  }
+  for (const key of FORWARDED_MIME_TYPE_KEYS) {
+    const value = context[key]
+    if (typeof value === 'string' && FORWARDED_MIME_TYPE.test(value)) safeContext[key] = value
+  }
+  for (const key of FORWARDED_BYTE_COUNT_KEYS) {
+    const value = context[key]
+    if (isForwardedByteCount(value)) safeContext[key] = value
   }
   const payload = {
     source: String(
