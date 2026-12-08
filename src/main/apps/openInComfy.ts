@@ -597,48 +597,30 @@ async function leaveForDeployment(
   }
 }
 
-interface DeploymentOpen {
-  workspaceId: string
-  savedPick: SavedDeploymentPick | null
-}
+let deploymentOpenQueue: Promise<unknown> = Promise.resolve()
 
-const deploymentOpens = new Map<string, DeploymentOpen>()
-
-async function claimDeploymentOpen(
-  inst: InstallationRecord,
-  launchUrl: string,
-  workspaceId: string
-): Promise<DeploymentOpen> {
-  const earlier = deploymentOpens.get(inst.id)
-  const savedPick =
-    earlier?.workspaceId === workspaceId
-      ? earlier.savedPick
-      : await savedCloudDeploymentPick(inst, launchUrl, workspaceId)
-  const claim = { workspaceId, savedPick }
-  deploymentOpens.set(inst.id, claim)
-  return claim
-}
-
-function releaseDeploymentOpen(installationId: string, claim: DeploymentOpen): void {
-  if (deploymentOpens.get(installationId) === claim) deploymentOpens.delete(installationId)
+function oneOpenAtATime<T>(task: () => Promise<T>): Promise<T> {
+  const next = deploymentOpenQueue.then(task, task)
+  deploymentOpenQueue = next.catch(() => undefined)
+  return next
 }
 
 async function moveOpenWindowToDeployment(
   inst: InstallationRecord,
   entry: ComfyWindowEntry,
-  claim: DeploymentOpen,
   launchUrl: string,
+  workspaceId: string,
   deploymentId: string,
-  deploymentTitle: string | null
+  deploymentTitle: string | null,
+  savedPick: SavedDeploymentPick | null
 ): Promise<void> {
-  const { workspaceId } = claim
   const outcome = await leaveForDeployment(
     entry,
     deploymentPageUrl(launchUrl, workspaceId, deploymentId)
   )
-  if (deploymentOpens.get(inst.id) !== claim || outcome === 'superseded') return
+  if (outcome === 'superseded') return
   if (outcome === 'stayed') {
-    await restoreCloudDeploymentPick(inst, launchUrl, workspaceId, claim.savedPick)
+    await restoreCloudDeploymentPick(inst, launchUrl, workspaceId, savedPick)
     return
   }
   entry.comfyUrl = workspaceLaunchUrl(launchUrl, workspaceId)
@@ -652,30 +634,41 @@ async function openDeploymentInCloudWindow(
   deploymentId: string,
   deploymentTitle: string | null
 ): Promise<boolean> {
-  const claim = await claimDeploymentOpen(inst, launchUrl, workspaceId)
-  try {
-    await presetCloudDeploymentPick(inst, launchUrl, workspaceId, deploymentId)
-    if (deploymentOpens.get(inst.id) !== claim) return true
-    const windowWasOpen = liveEntry(inst.id) !== null
-    const entry = await windowFor(inst.id, deploymentPageUrl(launchUrl, workspaceId, deploymentId))
-    if (!entry) return false
-    bringForward(entry)
-    if (windowWasOpen) {
-      await moveOpenWindowToDeployment(inst, entry, claim, launchUrl, deploymentId, deploymentTitle)
-      return true
-    }
-    entry.comfyUrl = launchUrl
-    setTitleOverride(entry, deploymentTitle, inst.name)
+  const savedPick = await savedCloudDeploymentPick(inst, launchUrl, workspaceId)
+  await presetCloudDeploymentPick(inst, launchUrl, workspaceId, deploymentId)
+  const windowWasOpen = liveEntry(inst.id) !== null
+  const entry = await windowFor(inst.id, deploymentPageUrl(launchUrl, workspaceId, deploymentId))
+  if (!entry) return false
+  bringForward(entry)
+  if (windowWasOpen) {
+    await moveOpenWindowToDeployment(
+      inst,
+      entry,
+      launchUrl,
+      workspaceId,
+      deploymentId,
+      deploymentTitle,
+      savedPick
+    )
     return true
-  } finally {
-    releaseDeploymentOpen(inst.id, claim)
   }
+  entry.comfyUrl = launchUrl
+  setTitleOverride(entry, deploymentTitle, inst.name)
+  return true
 }
 
-export async function openCloudDeployment(
+export function openCloudDeployment(
   workspaceId: string,
   deploymentId: string,
   deploymentTitle: string | null = null
+): Promise<boolean> {
+  return oneOpenAtATime(() => openCloudDeploymentNow(workspaceId, deploymentId, deploymentTitle))
+}
+
+async function openCloudDeploymentNow(
+  workspaceId: string,
+  deploymentId: string,
+  deploymentTitle: string | null
 ): Promise<boolean> {
   try {
     const inst = await cloudInstallation(workspaceId)
