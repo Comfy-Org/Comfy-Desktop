@@ -94,7 +94,15 @@ export const STARTUP_OPERATIONS: ReadonlySet<string> = new Set([
   'accept',
   'bind',
   'connect',
-  'socket'
+  'socket',
+  'status_404',
+  'status_auth',
+  'status_4xx',
+  'status_5xx',
+  'status_other',
+  'redirect',
+  'oversize',
+  'invalid_body'
 ])
 
 export const STARTUP_FILES: ReadonlySet<string> = new Set([
