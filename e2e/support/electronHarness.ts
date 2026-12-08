@@ -273,8 +273,8 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
   }
   if (options?.userDataDir) {
     args.push(`--user-data-dir=${options.userDataDir}`)
-    if (process.platform === 'darwin') args.push('--use-mock-keychain')
   }
+  if (process.platform === 'darwin') args.push('--use-mock-keychain')
   if (process.platform === 'linux') {
     args.push('--no-sandbox')
     const ozone = process.env['E2E_OZONE_PLATFORM']
