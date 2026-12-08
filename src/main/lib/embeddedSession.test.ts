@@ -4,6 +4,7 @@ import type * as WorkspaceTokenModule from '../cloud/workspaceToken'
 
 const mocks = vi.hoisted(() => ({
   generation: 0,
+  family: null as string | null,
   getGrantAccessToken: vi.fn<() => Promise<string | null>>(),
   mint: vi.fn(),
   partnerMint: vi.fn(),
@@ -28,7 +29,7 @@ vi.mock('../devplatform/session', () => ({
     getGrantAccessToken: mocks.getGrantAccessToken,
     currentWorkspaceId: () => mocks.current,
     currentSubject: () => (mocks.current ? 'user-1' : null),
-    currentGrantFamily: () => null,
+    currentGrantFamily: () => mocks.family,
     currentAuthGeneration: () => mocks.generation,
     isWorkspaceMintAllowed: async () => true,
     endGrantFamily: () => {}
@@ -57,6 +58,7 @@ import {
   cloudOriginForSender,
   EMBEDDED_SESSION_CHANNELS,
   partnerNodeTokenForSender,
+  signInForSender,
   workspaceTokenForSender,
   broadcastEmbeddedSessionChanged,
   stateForSender,
@@ -127,6 +129,7 @@ function appsPage() {
 
 beforeEach(() => {
   mocks.generation = 0
+  mocks.family = null
   mocks.entries = []
   mocks.appsPages = []
   mocks.refusedAppsPages = []
@@ -409,6 +412,30 @@ describe('embeddedSession', () => {
         workspaceId: 'ws-1'
       })
       await expect(workspaceTokenForSender(event, 'ws-1')).resolves.toBe(MINTED)
+    })
+
+    it('blames the missing scope when the sign-in stored a new grant without it', async () => {
+      const { event } = view('http://127.0.0.1:8000')
+      mocks.family = 'fam-old'
+
+      await expect(
+        signInForSender(event, async () => {
+          mocks.family = 'fam-new'
+        })
+      ).resolves.toEqual({
+        state: { status: 'signed_out' },
+        notSignedInReason: 'mint_scope_missing'
+      })
+    })
+
+    it('calls a sign-in that stored no new grant superseded, not a missing scope', async () => {
+      const { event } = view('http://127.0.0.1:8000')
+      mocks.family = 'fam-old'
+
+      await expect(signInForSender(event, async () => undefined)).resolves.toEqual({
+        state: { status: 'signed_out' },
+        notSignedInReason: 'superseded'
+      })
     })
 
     it('does not switch the workspace for a view it reads as signed out', async () => {

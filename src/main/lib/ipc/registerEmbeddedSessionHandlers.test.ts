@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ComfyDesktop2AuthState } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import { SignInFailure } from '../../cloud/signInFailure'
+import type { HostSignInResult } from '../hostSignInTelemetry'
 
 const mocks = vi.hoisted(() => ({
   emit: vi.fn(),
@@ -12,7 +13,7 @@ const mocks = vi.hoisted(() => ({
   stateForSender: vi.fn(),
   switchWorkspaceForSender: vi.fn(),
   switchCloudWorkspace: vi.fn(),
-  signedOutForMintScope: { status: 'signed_out' } as const
+  signInResult: vi.fn()
 }))
 
 vi.mock('electron', () => ({
@@ -37,9 +38,12 @@ vi.mock('../embeddedSession', () => ({
   },
   billingHandoffForSender: vi.fn(),
   cloudOriginForSender: vi.fn(),
-  isSignedOutForMissingMintScope: (state: unknown) => state === mocks.signedOutForMintScope,
   isTrustedSender: mocks.isTrustedSender,
   partnerNodeTokenForSender: vi.fn(),
+  signInForSender: async (_event: unknown, signIn: () => Promise<unknown>) => {
+    await signIn()
+    return mocks.signInResult()
+  },
   stateForSender: mocks.stateForSender,
   switchWorkspaceForSender: mocks.switchWorkspaceForSender,
   workspaceTokenForSender: vi.fn()
@@ -61,6 +65,13 @@ const SIGNED_IN: ComfyDesktop2AuthState = {
   workspaceId: 'ws-1'
 }
 const SIGNED_OUT: ComfyDesktop2AuthState = { status: 'signed_out' }
+
+const COMPLETED: HostSignInResult = { state: SIGNED_IN, notSignedInReason: 'superseded' }
+const SUPERSEDED: HostSignInResult = { state: SIGNED_OUT, notSignedInReason: 'superseded' }
+const ISSUED_WITHOUT_MINT_SCOPE: HostSignInResult = {
+  state: SIGNED_OUT,
+  notSignedInReason: 'mint_scope_missing'
+}
 
 type RequestSignIn = (event: unknown) => Promise<ComfyDesktop2AuthState>
 
@@ -89,25 +100,25 @@ describe('desktop2-auth:request-sign-in telemetry', () => {
   it.for<{
     name: string
     signIn: () => Promise<unknown>
-    after: ComfyDesktop2AuthState
+    after: HostSignInResult
     outcome: Record<string, unknown>
   }>([
     {
       name: 'a completed sign-in',
       signIn: async () => undefined,
-      after: SIGNED_IN,
+      after: COMPLETED,
       outcome: { stage: 'completed', host: 'desktop' }
     },
     {
       name: 'a sign-in replaced by a sign-out',
       signIn: async () => undefined,
-      after: SIGNED_OUT,
+      after: SUPERSEDED,
       outcome: { stage: 'failed', host: 'desktop', reason: 'superseded' }
     },
     {
       name: 'a sign-in Cloud granted without the workspace-mint scope',
       signIn: async () => undefined,
-      after: mocks.signedOutForMintScope,
+      after: ISSUED_WITHOUT_MINT_SCOPE,
       outcome: { stage: 'failed', host: 'desktop', reason: 'mint_scope_missing' }
     },
     {
@@ -115,7 +126,7 @@ describe('desktop2-auth:request-sign-in telemetry', () => {
       signIn: async () => {
         throw new SignInFailure('access_denied', 'cancelled')
       },
-      after: SIGNED_OUT,
+      after: SUPERSEDED,
       outcome: { stage: 'failed', host: 'desktop', reason: 'cancelled' }
     },
     {
@@ -125,7 +136,7 @@ describe('desktop2-auth:request-sign-in telemetry', () => {
           httpStatus: 503
         })
       },
-      after: SIGNED_OUT,
+      after: SUPERSEDED,
       outcome: { stage: 'failed', host: 'desktop', reason: 'server_error', http_status: 503 }
     },
     {
@@ -133,13 +144,14 @@ describe('desktop2-auth:request-sign-in telemetry', () => {
       signIn: async () => {
         throw new Error('person@example.com broke it')
       },
-      after: SIGNED_OUT,
+      after: SUPERSEDED,
       outcome: { stage: 'failed', host: 'desktop', reason: 'unknown' }
     }
   ])(
     'reports the request and $name, and nothing that identifies the person',
     async ({ signIn, after, outcome }) => {
-      mocks.stateForSender.mockResolvedValueOnce(SIGNED_OUT).mockResolvedValue(after)
+      mocks.stateForSender.mockResolvedValue(SIGNED_OUT)
+      mocks.signInResult.mockResolvedValue(after)
       mocks.signInToCloud.mockImplementation(signIn)
 
       await requestSignIn()({}).catch(() => undefined)
@@ -169,10 +181,8 @@ describe('desktop2-auth:request-sign-in telemetry', () => {
     let finish!: () => void
     const pending = new Promise<void>((resolve) => (finish = resolve))
     mocks.signInToCloud.mockReturnValue(pending)
-    mocks.stateForSender
-      .mockResolvedValueOnce(SIGNED_OUT)
-      .mockResolvedValueOnce(SIGNED_OUT)
-      .mockResolvedValue(SIGNED_IN)
+    mocks.stateForSender.mockResolvedValue(SIGNED_OUT)
+    mocks.signInResult.mockResolvedValue(COMPLETED)
 
     const first = requestSignIn()({})
     await vi.waitFor(() => expect(mocks.signInToCloud).toHaveBeenCalledTimes(1))

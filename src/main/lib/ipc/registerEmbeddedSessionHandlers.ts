@@ -6,9 +6,9 @@ import {
   billingHandoffForSender,
   cloudOriginForSender,
   EMBEDDED_SESSION_CHANNELS,
-  isSignedOutForMissingMintScope,
   isTrustedSender,
   partnerNodeTokenForSender,
+  signInForSender,
   stateForSender,
   switchWorkspaceForSender,
   workspaceTokenForSender
@@ -33,13 +33,7 @@ export function registerEmbeddedSessionHandlers(): void {
     EMBEDDED_SESSION_CHANNELS.requestSignIn,
     async (event): Promise<ComfyDesktop2AuthState> => {
       if ((await stateForSender(event)).status === 'disabled') return { status: 'disabled' }
-      return reportHostSignIn(
-        async () => {
-          await signInToCloud()
-          return stateForSender(event)
-        },
-        (state) => (isSignedOutForMissingMintScope(state) ? 'mint_scope_missing' : 'superseded')
-      )
+      return reportHostSignIn(() => signInForSender(event, signInToCloud))
     }
   )
 

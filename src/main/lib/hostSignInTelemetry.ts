@@ -8,9 +8,10 @@ export const HOST_SIGN_IN_EVENT = 'comfy.desktop.auth.host_sign_in'
 export type HostSignInFailureReason =
   SignInFailureReason | 'superseded' | 'mint_scope_missing' | 'unknown'
 
-type NotSignedInReason = (state: ComfyDesktop2AuthState) => HostSignInFailureReason
-
-const SUPERSEDED: NotSignedInReason = () => 'superseded'
+export interface HostSignInResult {
+  state: ComfyDesktop2AuthState
+  notSignedInReason: Extract<HostSignInFailureReason, 'superseded' | 'mint_scope_missing'>
+}
 
 type HostSignInOutcome =
   | { stage: 'requested' | 'completed' }
@@ -33,18 +34,17 @@ function failureOf(error: unknown): HostSignInOutcome {
 let attemptInFlight = false
 
 export async function reportHostSignIn(
-  signIn: () => Promise<ComfyDesktop2AuthState>,
-  notSignedInReason: NotSignedInReason = SUPERSEDED
+  signIn: () => Promise<HostSignInResult>
 ): Promise<ComfyDesktop2AuthState> {
-  if (attemptInFlight) return signIn()
+  if (attemptInFlight) return (await signIn()).state
   attemptInFlight = true
   report({ stage: 'requested' })
   try {
-    const state = await signIn()
+    const { state, notSignedInReason } = await signIn()
     report(
       state.status === 'signed_in'
         ? { stage: 'completed' }
-        : { stage: 'failed', reason: notSignedInReason(state) }
+        : { stage: 'failed', reason: notSignedInReason }
     )
     return state
   } catch (error) {
