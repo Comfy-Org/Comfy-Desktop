@@ -1,7 +1,11 @@
 import { computed, onScopeDispose, ref, watch, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '../stores/authStore'
-import { useManagedBuildsStore } from '../stores/managedBuildsStore'
+import {
+  type DeletionOutcome,
+  TRANSITION_HOLD_MS,
+  useManagedBuildsStore
+} from '../stores/managedBuildsStore'
 import { useModal } from './useModal'
 import { useWorkspaceBadge } from './useWorkspaceBadge'
 import { emitTelemetryAction } from '../lib/telemetry'
@@ -256,7 +260,7 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
         : CHANGING_DEPLOYMENT_POLL_MS
     changingPoll = setTimeout(() => {
       changingPolls += 1
-      void store.fetchCloudBuilds({ keepOnFailure: true }).finally(scheduleChangingPoll)
+      void store.fetchCloudBuilds().finally(scheduleChangingPoll)
     }, delay)
   }
 
@@ -287,7 +291,7 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
     const giveUpAt = Date.now() + DEPLOYMENT_WATCH_LIMIT_MS
     const check = (): void => {
       deploymentWatch = setTimeout(() => {
-        void store.fetchCloudBuilds({ keepOnFailure: true }).finally(() => {
+        void store.fetchCloudBuilds().finally(() => {
           if (disposed || generation !== deploymentWatchGeneration) return
           const appeared = store.cloudBuilds.some((build) => build.buildId === buildId)
           if (appeared || !active.value || Date.now() >= giveUpAt) stopDeploymentWatch()
@@ -305,7 +309,7 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
     const now = Date.now()
     if (now - lastReturnFetch < RETURN_REFRESH_GAP_MS) return
     lastReturnFetch = now
-    void store.fetchCloudBuilds({ keepOnFailure: true })
+    void store.fetchCloudBuilds()
   }
   window.addEventListener('focus', refreshOnReturn)
   document.addEventListener('visibilitychange', refreshOnReturn)
@@ -517,7 +521,7 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
       action === 'start' ? 'starting' : 'stopping'
     )
     if (await runCloudAction(cloudBuild, action)) return true
-    void store.fetchCloudBuilds({ keepOnFailure: true, releaseHold: cloudBuild.deploymentId })
+    void store.fetchCloudBuilds({ releaseHold: cloudBuild.deploymentId })
     return false
   }
 
@@ -535,11 +539,11 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
     while (Date.now() < giveUpAt) {
       await new Promise((resolve) => setTimeout(resolve, START_CHECK_MS))
       if (abandoned()) return 'abandoned'
-      await store.fetchCloudBuilds({ keepOnFailure: true })
+      await store.fetchCloudBuilds()
       if (abandoned()) return 'abandoned'
       const status = statusOf(deploymentId)
       if (status === 'running') return 'running'
-      if (status !== 'starting' && status !== 'deploying') return 'failed'
+      if (status !== undefined && status !== 'starting' && status !== 'deploying') return 'failed'
     }
     return 'failed'
   }
@@ -584,7 +588,7 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
   async function startCloudBuild(cloudBuild: DevPlatformCloudBuild): Promise<void> {
     if (!startsDeployments.value || cloudBuild.status !== 'stopped') return
     if (await changeCloudBuild(cloudBuild, 'start')) {
-      await store.fetchCloudBuilds({ keepOnFailure: true })
+      await store.fetchCloudBuilds()
     }
   }
 
@@ -617,7 +621,32 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
     if (!confirmed) return
     if (!(await runCloudAction(cloudBuild, 'delete'))) return
     store.forgetCloudBuild(cloudBuild.deploymentId)
-    void store.fetchCloudBuilds({ keepOnFailure: true })
+    const outcome = await waitUntilDeleted(cloudBuild.deploymentId)
+    if (outcome === 'failed' || outcome === 'timed-out') {
+      await alertFailure(
+        cloudBuild.name,
+        t(
+          outcome === 'failed'
+            ? 'devPlatform.managedBuilds.deleteFailed'
+            : 'devPlatform.managedBuilds.deleteTimedOut'
+        )
+      )
+    }
+  }
+
+  async function waitUntilDeleted(deploymentId: string): Promise<DeletionOutcome | 'abandoned'> {
+    const workspaceId = opts.selectedWorkspaceId.value
+    const abandoned = () => disposed || opts.selectedWorkspaceId.value !== workspaceId
+    const giveUpAt = Date.now() + TRANSITION_HOLD_MS + START_CHECK_MS
+    for (;;) {
+      await store.fetchCloudBuilds()
+      if (abandoned()) return 'abandoned'
+      const outcome = store.deletionOutcome(deploymentId)
+      if (outcome !== 'pending') return outcome
+      if (Date.now() >= giveUpAt) return 'timed-out'
+      await new Promise((resolve) => setTimeout(resolve, START_CHECK_MS))
+      if (abandoned()) return 'abandoned'
+    }
   }
 
   async function onCloudBuildAction(
@@ -640,7 +669,7 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
     }
     if (action === 'delete') return deleteCloudBuild(cloudBuild)
     if (action === 'stop' && (await changeCloudBuild(cloudBuild, 'stop'))) {
-      void store.fetchCloudBuilds({ keepOnFailure: true })
+      void store.fetchCloudBuilds()
     }
   }
 
