@@ -2679,6 +2679,12 @@
     "cloudFailedTitle": "无法打开 Comfy Cloud",
     "cloudFailedMessage": "请检查网络连接，然后从主面板重试。"
   },
+  "leavePage": {
+    "message": "要离开此工作流吗？",
+    "detail": "打开此部署会重新加载 Comfy Cloud。未保存的更改将会丢失。",
+    "leave": "离开",
+    "stay": "留下"
+  },
   "appsQuit": {
     "message": "仍要退出？",
     "detailOne": "{app}仍在生成。退出会停止它。",

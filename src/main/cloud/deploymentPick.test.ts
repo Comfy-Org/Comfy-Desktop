@@ -3,6 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   setCookie: vi.fn(async (_cookie: Record<string, unknown>) => undefined),
+  getCookies: vi.fn(
+    async (_filter: Record<string, unknown>): Promise<Array<{ value: string }>> => []
+  ),
+  removeCookie: vi.fn(async (_url: string, _name: string) => undefined),
   fromPartition: vi.fn()
 }))
 
@@ -10,12 +14,18 @@ vi.mock('electron', () => ({
   session: {
     fromPartition: (partition: string) => {
       mocks.fromPartition(partition)
-      return { cookies: { set: mocks.setCookie } }
+      return {
+        cookies: { set: mocks.setCookie, get: mocks.getCookies, remove: mocks.removeCookie }
+      }
     }
   }
 }))
 
-import { presetCloudDeploymentPick } from './deploymentPick'
+import {
+  presetCloudDeploymentPick,
+  restoreCloudDeploymentPick,
+  savedCloudDeploymentPick
+} from './deploymentPick'
 import type { InstallationRecord } from '../installations'
 
 const CLOUD = {
@@ -77,5 +87,38 @@ describe('picking a deployment for the Comfy Cloud page', () => {
     expect(await presetCloudDeploymentPick(CLOUD, 'https://cloud.comfy.org/', 'w-1', 'd-2')).toBe(
       false
     )
+  })
+})
+
+describe('putting back the pick when the person stays on their work', () => {
+  const PAGE = 'https://cloud.comfy.org/?workspace=w-1'
+
+  it('reads the pick the workspace had before', async () => {
+    mocks.getCookies.mockResolvedValueOnce([{ value: 'w-1|d-old' }])
+
+    expect(await savedCloudDeploymentPick(CLOUD, PAGE, 'w-1')).toBe('w-1|d-old')
+    expect(mocks.getCookies).toHaveBeenCalledWith({
+      url: 'https://cloud.comfy.org',
+      name: 'comfy_deployment_w-1'
+    })
+  })
+
+  it('restores the earlier pick', async () => {
+    await restoreCloudDeploymentPick(CLOUD, PAGE, 'w-1', 'w-1|d-old')
+
+    expect(mocks.setCookie).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ name: 'comfy_deployment_w-1', value: 'w-1|d-old' })
+    )
+    expect(mocks.removeCookie).not.toHaveBeenCalled()
+  })
+
+  it('removes the pick when the workspace had none', async () => {
+    await restoreCloudDeploymentPick(CLOUD, PAGE, 'w-1', null)
+
+    expect(mocks.removeCookie).toHaveBeenCalledExactlyOnceWith(
+      'https://cloud.comfy.org',
+      'comfy_deployment_w-1'
+    )
+    expect(mocks.setCookie).not.toHaveBeenCalled()
   })
 })
