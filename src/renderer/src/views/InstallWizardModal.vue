@@ -335,8 +335,11 @@ function suggestManagedBuildName(build: Build | null): void {
     .catch(() => {})
 }
 
-watch(selectedBuild, (build) => {
+watch(selectedBuild, (build, previous) => {
   const targets = build?.releaseTargets ?? []
+  const sameBuild = !!build && build.id === previous?.id
+  if (sameBuild && targets.some((target) => target.artifactId === selectedBuildTargetId.value))
+    return
   selectedBuildTargetId.value =
     targets.find((target) => target.recommended)?.artifactId ?? targets[0]?.artifactId ?? ''
   suggestManagedBuildName(build)

@@ -1270,6 +1270,58 @@ describe('InstallWizardModal workspace Builds', () => {
     ).toBeUndefined()
   })
 
+  it('keeps the hardware saved in Change setup when the build refreshes afterwards', async () => {
+    const targets = [
+      {
+        artifactId: 'cuda',
+        releaseVersion: 3,
+        os: 'windows',
+        gpu: 'nvidia',
+        accelVariant: 'cu128',
+        recommended: true
+      },
+      { artifactId: 'cpu', releaseVersion: 3, os: 'windows', gpu: 'cpu' }
+    ]
+    ;(window.api.getSources as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: 'standalone', label: 'Standalone', fields: [] }
+    ])
+    signInToWorkspace([
+      { id: 'second', name: 'Second Build', state: 'installable', releaseTargets: targets }
+    ])
+    const wrapper = mountModal()
+    await flushPromises()
+    await useAuthStore().fetchBuilds()
+    let finishRefresh: (builds: unknown[]) => void = () => {}
+    ;(window.api.comfybuilder.listBuilds as ReturnType<typeof vi.fn>).mockReturnValue(
+      new Promise((resolve) => {
+        finishRefresh = resolve
+      })
+    )
+    const managedBuilds = useManagedBuildsStore()
+    managedBuilds.enabled = true
+    managedBuilds.requestInstall('second')
+    void (wrapper.vm as unknown as { open: (opts: { workspaceId: string }) => Promise<void> }).open(
+      { workspaceId: 'w1' }
+    )
+    await flushPromises()
+    await showChangeSetup(wrapper)
+
+    const targetSelect = () =>
+      wrapper.get('[data-testid="workspace-build-targets"]').getComponent(BaseSelect)
+    targetSelect().vm.$emit('update:modelValue', 'cpu')
+    await flushPromises()
+    await wrapper.get('[data-testid="config-save-changes"]').trigger('click')
+    await flushPromises()
+
+    finishRefresh([
+      { id: 'second', name: 'Second Build', state: 'installable', releaseTargets: targets }
+    ])
+    await flushPromises()
+    await showChangeSetup(wrapper)
+
+    expect(targetSelect().props('modelValue')).toBe('cpu')
+  })
+
   it('keeps the build description out of the Release summary', async () => {
     ;(window.api.getSources as ReturnType<typeof vi.fn>).mockResolvedValue([
       { id: 'standalone', label: 'Standalone', fields: [] }
