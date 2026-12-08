@@ -40,4 +40,23 @@ describe('unloadVeto', () => {
     await expect(leaving).resolves.toBe('left')
     expect(otherVeto).toBe(false)
   })
+
+  it('gives up on a page that never answers, so a frozen page can still be left', async () => {
+    await expect(tryToLeave(contents, () => new Promise(() => {}), 1)).resolves.toBe('unanswered')
+  })
+
+  it('leaves a veto raised after giving up to Desktop, which overrides it', async () => {
+    await tryToLeave(contents, () => new Promise(() => {}), 1)
+
+    expect(takeUnloadVeto(contents)).toBe(false)
+  })
+
+  it('keeps a later attempt listening when an earlier one on the same page gives up', async () => {
+    const earlier = tryToLeave(contents, () => new Promise(() => {}), 1)
+    const later = tryToLeave(contents, () => new Promise(() => {}), 60_000)
+
+    await expect(earlier).resolves.toBe('unanswered')
+    expect(takeUnloadVeto(contents)).toBe(true)
+    await expect(later).resolves.toBe('vetoed')
+  })
 })

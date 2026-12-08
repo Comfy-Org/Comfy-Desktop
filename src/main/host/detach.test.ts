@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   keepComfyRunning: undefined as boolean | undefined,
   pageVetoesLeaving: false,
   leaveInterrupted: false,
+  pageFrozen: false,
   answers: [] as boolean[],
   pendingAnswer: undefined as Promise<boolean> | undefined
 }))
@@ -83,7 +84,7 @@ import {
   nextWindowKey,
   type ComfyWindowEntry
 } from './registry'
-import { takeUnloadVeto } from './unloadVeto'
+import { PAGE_ANSWER_TIMEOUT_MS, takeUnloadVeto } from './unloadVeto'
 import {
   closeAllHostWindows,
   confirmAndCloseAllHostWindows,
@@ -119,6 +120,7 @@ function makeComfyContents(): ComfyWindowEntry['comfyView']['webContents'] {
     loadURL: vi.fn(async () => {
       if (mocks.pageVetoesLeaving && takeUnloadVeto(contents as never)) await new Promise(() => {})
       if (mocks.leaveInterrupted) throw new Error('ERR_ABORTED')
+      if (mocks.pageFrozen) await new Promise(() => {})
     })
   }
   return contents as unknown as ComfyWindowEntry['comfyView']['webContents']
@@ -159,6 +161,7 @@ afterEach(() => {
   mocks.pageVetoesLeaving = false
   mocks.pendingAnswer = undefined
   mocks.leaveInterrupted = false
+  mocks.pageFrozen = false
   mocks.answers = []
 })
 
@@ -616,6 +619,22 @@ describe('returning to the dashboard from a running ComfyUI', () => {
 
     expect(mocks.asked).toEqual([])
     expect(entry.detachInstall).not.toHaveBeenCalled()
+  })
+
+  it('returns without asking once a frozen page has not answered in time', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    mocks.pageFrozen = true
+    const entry = openRunningComfy()
+
+    const returning = returnPanelHostToDashboard(entry)
+    await vi.advanceTimersByTimeAsync(PAGE_ANSWER_TIMEOUT_MS)
+
+    await expect(returning).resolves.toBe(true)
+    expect(mocks.asked).toEqual([])
+    expect(entry.detachInstall).toHaveBeenCalledTimes(1)
   })
 
   describe('when the page has unsaved changes and asks to stay', () => {

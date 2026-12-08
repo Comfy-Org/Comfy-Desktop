@@ -210,3 +210,22 @@ test('a page with nothing unsaved returns to the dashboard without asking @linux
     .toBe('about:blank')
   expect(await lastAskedModal(), 'Desktop asked about a page with nothing unsaved').toBeNull()
 })
+
+test('a frozen page still returns to the dashboard, without asking @linux', async () => {
+  test.setTimeout(60_000)
+  await ctx.app.evaluate(({ webContents }, wcId) => {
+    void webContents.fromId(wcId)!.executeJavaScript('setTimeout(() => { for (;;) {} }, 0); true')
+  }, pageId)
+
+  const returning = returnFirstInstallHostToDashboard(ctx.app).then(() => 'returned')
+  const gaveUp = new Promise((resolve) =>
+    setTimeout(() => resolve('still waiting on the page'), 20_000)
+  )
+
+  expect(await Promise.race([returning, gaveUp])).toBe('returned')
+  expect(
+    await returnFirstInstallHostToDashboard(ctx.app),
+    'the window still hosts the frozen page'
+  ).toBeNull()
+  expect(await lastAskedModal(), 'Desktop asked about a frozen page').toBeNull()
+})

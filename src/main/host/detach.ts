@@ -158,7 +158,7 @@ async function askToLeave(entry: ComfyWindowEntry): Promise<boolean> {
   const contents = entry.comfyView.webContents
   if (contents.isDestroyed()) return true
   const outcome = await tryToLeave(contents, () => navigatorFor(entry).blank())
-  if (outcome !== 'vetoed') return outcome === 'left'
+  if (outcome !== 'vetoed') return outcome !== 'interrupted'
   if (entry.window.isDestroyed()) return false
   return openSystemModalAsync({
     parent: entry.window,
@@ -323,7 +323,7 @@ export function _detachInstallImpl(entry: ComfyWindowEntry): void {
   entry._installCleanup?.()
 
   if (!entry.comfyView.webContents.isDestroyed()) {
-    navigatorFor(entry).blank()
+    void navigatorFor(entry).blank()
     entry.comfyView.setBackgroundColor(COMFY_BG)
   }
 

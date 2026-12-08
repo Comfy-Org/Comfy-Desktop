@@ -1,5 +1,7 @@
 import type { WebContents } from 'electron'
 
+export const PAGE_ANSWER_TIMEOUT_MS = 5_000
+
 const vetoListeners = new Map<WebContents, () => void>()
 
 export function takeUnloadVeto(contents: WebContents): boolean {
@@ -9,18 +11,26 @@ export function takeUnloadVeto(contents: WebContents): boolean {
   return true
 }
 
-export type LeaveOutcome = 'left' | 'vetoed' | 'interrupted'
+export type LeaveOutcome = 'left' | 'vetoed' | 'interrupted' | 'unanswered'
 
 export async function tryToLeave(
   contents: WebContents,
-  leave: () => Promise<boolean>
+  leave: () => Promise<boolean>,
+  answerTimeoutMs = PAGE_ANSWER_TIMEOUT_MS
 ): Promise<LeaveOutcome> {
   let vetoed!: () => void
   const veto = new Promise<LeaveOutcome>((resolve) => (vetoed = () => resolve('vetoed')))
+  const unanswered = new Promise<LeaveOutcome>((resolve) =>
+    setTimeout(() => resolve('unanswered'), answerTimeoutMs)
+  )
   vetoListeners.set(contents, vetoed)
   try {
-    return await Promise.race([veto, leave().then((left) => (left ? 'left' : 'interrupted'))])
+    return await Promise.race([
+      veto,
+      unanswered,
+      leave().then((left) => (left ? 'left' : 'interrupted'))
+    ])
   } finally {
-    vetoListeners.delete(contents)
+    if (vetoListeners.get(contents) === vetoed) vetoListeners.delete(contents)
   }
 }
