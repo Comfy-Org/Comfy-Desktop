@@ -28,7 +28,7 @@ import { useAuthStore } from '../stores/authStore'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
 import { useManagedBuildsStore } from '../stores/managedBuildsStore'
 import type { CloudBuildMenuAction } from '../views/chooser/ChooserCloudBuildTile.vue'
-import type { Installation } from '../types/ipc'
+import type { DevPlatformCloudBuild, Installation } from '../types/ipc'
 
 interface MenuEntry {
   id: CloudBuildMenuAction
@@ -60,8 +60,16 @@ const managedBuilds = useManagedBuildsPage({
   keepsFresh: false
 })
 
-const deployment = computed(
+const listed = computed(
   () => store.cloudBuilds.find((build) => build.deploymentId === deploymentId) ?? null
+)
+const lastListed = shallowRef<DevPlatformCloudBuild | null>(null)
+watch(
+  listed,
+  (build) => {
+    if (build) lastListed.value = build
+  },
+  { immediate: true }
 )
 
 if (!authStore.buildsLoaded && !authStore.loadingBuilds) void authStore.fetchBuilds()
@@ -72,6 +80,7 @@ const listedWorkspace = computed(
     store.loadedWorkspaceId === authStore.status.workspaceId &&
     store.loadedWorkspaceId === authStore.sessionWorkspaceFor(dashboardScope.selectedWorkspaceId)
 )
+const deployment = computed(() => listed.value ?? (listedWorkspace.value ? null : lastListed.value))
 watch(
   () => listedWorkspace.value && !store.cloudBuildsLoading && deployment.value === null,
   (gone) => {

@@ -93,6 +93,28 @@ describe('a Cloud deployment page', () => {
     )
   })
 
+  it('stays on the deployment when a refresh fails, and leaves once a listing no longer has it', async () => {
+    const wrapper = await mountPage()
+    const store = useManagedBuildsStore()
+
+    comfybuilder.listCloudBuilds.mockRejectedValue(
+      new Error('Could not list Comfy Cloud deployments')
+    )
+    await store.fetchCloudBuilds()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="cloud-deployment-details-title"]').text()).toBe(
+      'face-replacement-test-2'
+    )
+    expect(wrapper.emitted('back')).toBeUndefined()
+
+    comfybuilder.listCloudBuilds.mockResolvedValue([])
+    await store.fetchCloudBuilds()
+    await flushPromises()
+
+    expect(wrapper.emitted('back')).toHaveLength(1)
+  })
+
   it('goes back when the person signs out', async () => {
     const wrapper = await mountPage()
 
