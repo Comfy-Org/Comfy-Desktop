@@ -146,6 +146,21 @@ describe('a Cloud deployment page', () => {
     expect(stopped.find('[data-testid="cloud-deployment-details-stop"]').exists()).toBe(false)
   })
 
+  it('shows Stopping after a Stop, even when the refreshes around it fail', async () => {
+    const wrapper = await mountPage('running')
+    comfybuilder.listCloudBuilds.mockRejectedValue(
+      new Error('Could not list Comfy Cloud deployments')
+    )
+    await useManagedBuildsStore().fetchCloudBuilds()
+    await flushPromises()
+
+    await wrapper.get('[data-testid="cloud-deployment-details-stop"]').trigger('click')
+    await flushPromises()
+
+    expect(comfybuilder.runCloudBuildAction).toHaveBeenCalledWith('d1', 'stop')
+    expect(wrapper.get('[data-testid="cloud-deployment-details-status"]').text()).toBe('Stopping')
+  })
+
   it('gives members no Start or Stop', async () => {
     const wrapper = await mountPage('running', 'member')
 

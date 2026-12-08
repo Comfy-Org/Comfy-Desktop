@@ -72,7 +72,9 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
         loadedWorkspaceId.value = workspaceId
       }
     } catch {
-      if (generation === fetchGeneration && !opts.keepOnFailure) {
+      const keepsLastList =
+        opts.keepOnFailure || (workspaceId !== null && loadedWorkspaceId.value === workspaceId)
+      if (generation === fetchGeneration && !keepsLastList) {
         cloudBuilds.value = []
         cloudBuildsLoaded.value = false
         loadedWorkspaceId.value = null
