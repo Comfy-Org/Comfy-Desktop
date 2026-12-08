@@ -211,18 +211,36 @@ test('a page with nothing unsaved returns to the dashboard without asking @linux
   expect(await lastAskedModal(), 'Desktop asked about a page with nothing unsaved').toBeNull()
 })
 
-test('a frozen page still returns to the dashboard, without asking @linux', async () => {
+test('a frozen page with unsaved changes still returns to the dashboard, without asking @linux', async () => {
   test.setTimeout(60_000)
-  await ctx.app.evaluate(({ webContents }, wcId) => {
-    void webContents.fromId(wcId)!.executeJavaScript('setTimeout(() => { for (;;) {} }, 0); true')
+  await clickInstallTile(ctx.panel, REMOTE_NAME)
+  pageId = await waitForWebContents(ctx.app, remoteUrl, 30_000)
+  await expect
+    .poll(() =>
+      ctx.app.evaluate(({ webContents }, wcId) => {
+        const wc = webContents.fromId(wcId)
+        return !!wc && !wc.isLoading() && wc.getURL().startsWith('http')
+      }, pageId)
+    )
+    .toBe(true)
+  await ctx.app.evaluate(async ({ webContents }, wcId) => {
+    const wc = webContents.fromId(wcId)!
+    await wc.executeJavaScript(
+      `window.addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = '' }); true`,
+      true
+    )
+    void wc.executeJavaScript('setTimeout(() => { for (;;) {} }, 0); true')
   }, pageId)
 
-  const returning = returnFirstInstallHostToDashboard(ctx.app).then(() => 'returned')
-  const gaveUp = new Promise((resolve) =>
+  const returning = returnFirstInstallHostToDashboard(ctx.app)
+  const gaveUp = new Promise<string>((resolve) =>
     setTimeout(() => resolve('still waiting on the page'), 20_000)
   )
 
-  expect(await Promise.race([returning, gaveUp])).toBe('returned')
+  expect(
+    await Promise.race([returning, gaveUp]),
+    'Return to Dashboard did not reach the window hosting the page'
+  ).toEqual(expect.any(Number))
   expect(
     await returnFirstInstallHostToDashboard(ctx.app),
     'the window still hosts the frozen page'
