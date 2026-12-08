@@ -2,6 +2,8 @@ import { createHash } from 'crypto'
 import fs from 'fs'
 import path from 'path'
 import { ALLOWED_EXTENSIONS } from './downloadFilename'
+import type { DownloadUrlPolicyName } from './downloadUrlPolicy'
+import type { DownloadSessionName } from './huggingFaceSession'
 
 export const STAGING_SUFFIX = '.part'
 export const STAGING_META_SUFFIX = '.part.dl-meta'
@@ -27,6 +29,8 @@ export interface StagedDownloadMeta {
   sha256?: string
   segments?: StagedSegment[]
   segmentsFromMirror?: boolean
+  urlPolicy?: DownloadUrlPolicyName
+  sessionName?: DownloadSessionName
 }
 
 export function stagingPathFor(finalPath: string): string {
@@ -292,8 +296,17 @@ export function ensureStagedPlaceholder(finalPath: string, meta: StagedDownloadM
   const stagingPath = stagingPathFor(finalPath)
   const existing = readStagedMeta(metaPath)
   if (existing !== null) {
-    if (meta.sha256 && existing.sha256 !== meta.sha256) {
-      if (!writeStagedMeta(metaPath, { ...existing, sha256: meta.sha256 })) return false
+    const sha256Changed = !!meta.sha256 && existing.sha256 !== meta.sha256
+    const policyChanged = !!meta.urlPolicy && existing.urlPolicy !== meta.urlPolicy
+    const sessionChanged = !!meta.sessionName && existing.sessionName !== meta.sessionName
+    if (sha256Changed || policyChanged || sessionChanged) {
+      const updated = {
+        ...existing,
+        ...(sha256Changed ? { sha256: meta.sha256 } : {}),
+        ...(policyChanged ? { urlPolicy: meta.urlPolicy } : {}),
+        ...(sessionChanged ? { sessionName: meta.sessionName } : {})
+      }
+      if (!writeStagedMeta(metaPath, updated)) return false
     }
     if (fs.existsSync(stagingPath)) return true
     try {

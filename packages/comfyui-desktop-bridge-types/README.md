@@ -48,6 +48,16 @@ account session, `window.comfyDesktopLocal`, a ComfyUI on this computer,
 `window.comfyDesktopOutputs`, Desktop's output dialog,
 `window.comfyDesktopAssets`, the person's pictures for the page's inputs, and
 `window.comfyDesktopRuns`, where the page says when a run starts and ends.
+`reportRun({ running, runs })` can also list the page's runs, with where each
+runs, its state and its step, for Desktop's run overview. Desktop builds
+before the run overview ignore `runs`.
+A run reported with `canStop: true` gets a Stop button there, and
+`onStopRequested(callback)` tells the page which run to stop. Desktop shows
+the run as stopping until it ends or leaves the list. Once the stop is under
+way, report that run without `canStop`, and once it has ended, with
+`state: 'stopped'`. If it still has `canStop` 5 seconds
+after the press, or gets it back later, Desktop says it did not stop and
+offers Stop again.
 
 ```ts
 import type {
@@ -92,7 +102,20 @@ history.
 Hugging Face into that build's models folder. While the person's first build
 is still installing, `getLocal()` answers `installing`: `localDownload()`
 works already, and `startLocal()` waits for the install, then starts the
-build.
+build. A page can name the run that asks with the model's optional `run` key;
+`cancelLocalDownload(model)` then gives up that run's `localDownload()` of the
+model. Desktop pauses the download, keeping the part already saved, unless
+another run or window still waits for the file.
+
+A build from `localBuilds()` may include an `updateVersion` label from Desktop's
+last update check. When the person chooses to update that build, call
+`updateLocal({ build: id })`. Pass `minVersion` to update only when the installed
+ComfyUI needs a newer version. Desktop asks for confirmation before updating.
+For a running build, Desktop opens Manage for that instance. The person can
+let jobs finish, then choose More (…) → Stop. Retrying the update in the app
+offers to restart the build afterward. The result has state `done`, `cancelled` or `failed`, with an
+`error` message on failure. Check for the method before offering an update on
+older Desktop versions, and refresh `localBuilds()` afterwards.
 
 `machine()` gives the operating system, and the memory of the graphics card or
 that there is no GPU when Desktop can read it. Desktop waits at most 5 seconds
@@ -109,6 +132,17 @@ the workflow, or `{ opened: false, error }` with the reason in words. Both
 members are absent on Desktop builds that predate them, so a page checks for
 them and keeps its file download as the fallback.
 
+The request can also carry `layout` and `promptId`. `layout` is the app
+author's arrangement of the run's nodes, keyed by the prompt's node ids: a spot
+and size for each node, groups with a title and a box, and notes with text and a
+box. After ComfyUI loads the workflow, Desktop moves the named nodes, adds the
+groups and notes, and fits the view. A node the layout does not name stays where
+ComfyUI put it. `promptId` is the id ComfyUI or Comfy Cloud gave the run;
+Desktop reads that run's outputs and shows them on the output nodes. Desktop
+drops a layout that breaks the limits in the type, and a `promptId` that is not
+1 to 64 letters, digits and hyphens, and opens the workflow without it. Desktop
+builds that predate them ignore both.
+
 `track(name, props)` reports what the person does on the page, such as
 `track('click', { target: 'run' })`. Desktop sends it as
 `comfy.desktop.apps.<name>` only when the person allows telemetry, and adds
@@ -118,7 +152,31 @@ sends while the view loads another app is dropped.
 - A name starts with a lowercase letter, then lowercase letters, digits and
   `_`, up to 48 characters in all (`^[a-z][a-z0-9_]{0,47}$`), so `2_click` is
   dropped. `app_opened`, `app_page_failed`, `run_finished` and `setup` are
-  Desktop's own and are refused, and so is `error`.
+  Desktop's own and are refused, and so is `error`. One exception: a page
+  reports how a run it sent to Comfy Cloud ended, which Desktop cannot see, as
+  `run_finished` with `where: 'cloud'` and an `outcome` of `success`,
+  `failed`, `cancelled` or `refused`. Desktop keeps only those two
+  properties, takes at most 20 page `run_finished` a minute from all pages,
+  Cloud and This computer together, and refuses any other `run_finished` from
+  a page but the one below. Older Desktop builds drop it without telling the
+  page.
+- Desktop sends one `run_finished` for each prompt a page sends to this
+  computer. When one request of the person takes several prompts, the page
+  puts `continues: true` in `extra_data.comfy_app` of each prompt the request
+  goes on from when it succeeds. Desktop then sends that prompt's
+  `run_finished` only when it does not succeed.
+- When such a request ends with no later prompt, because the page rejects a
+  result or ComfyUI refuses the next prompt, the page sends `run_finished`
+  with `where: 'local'`, an `outcome` and the `prompt_id` of the last
+  continued prompt. Desktop sends that `outcome` once, with only `where` and
+  `outcome`, when that prompt of this app succeeds or has already succeeded,
+  and drops it when that prompt fails or is cancelled, since Desktop reports
+  that end itself. Desktop keeps the 50 most recent such prompts that
+  succeeded with no report yet, and drops the page's report for an older one,
+  which then gets no `run_finished`. It counts the report against the page
+  limits when it takes it, so one that waits for its prompt is sent later
+  than it is counted. Older Desktop builds drop it, and the request gets no
+  `run_finished` for how it ended.
 - Desktop keeps up to 16 properties. A key starts with a lowercase letter,
   then lowercase letters, digits and `_`, up to 32 characters in all
   (`^[a-z][a-z0-9_]{0,31}$`), so `{ Run: true }` is dropped. A value is a
@@ -130,7 +188,9 @@ sends while the view loads another app is dropped.
   `platform`, `arch`, `client`, `installation_id` and `sac_state`.
 - Desktop sends at most 60 events a minute for one app and 1,000 page events a
   session. Events telemetry did not send, as while consent is off, do not
-  count.
+  count, except a This computer `run_finished` that waits for its prompt:
+  Desktop counts it when it takes it, even if telemetry later does not send
+  it.
 - Desktop's telemetry also sends at most 60 of one event name a minute, shared
   by every app. If one app sends 60 `click` events in a minute, a `click` from
   another app in that minute is dropped too.
@@ -156,7 +216,7 @@ its own way to reach a local ComfyUI as the fallback, and sends no events.
 
 ## Provenance
 
-Generated from `src/types/comfyDesktopBridge.ts` in
+Generated from `packages/host-contract/src/types/comfyDesktopBridge.ts` in
 [Comfy-Org/Comfy-Desktop](https://github.com/Comfy-Org/Comfy-Desktop), which is
 the same file the preload implements. Edit that file, run
 `pnpm run bridge-types:gen`, and bump the version in this package's

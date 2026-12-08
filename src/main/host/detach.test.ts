@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 
 import type * as SystemModalModule from '../popups/systemModal'
 import type * as SettingsModule from '../settings'
-import zh from '../../../locales/zh.json'
+import zh from '@comfyorg/shell-ui/locales/zh.json'
+import desktopZh from '../../renderer/src/locales/zh.json'
 
 const mocks = vi.hoisted(() => ({
   confirmBeforeClosing: false,
@@ -619,9 +620,9 @@ describe('returning to the dashboard from a running ComfyUI', () => {
       await returnToDashboard(entry.windowKey)
 
       expect(mocks.asked[0]?.spec).toMatchObject({
-        title: zh.dashboard.discardUnsaved.title,
-        message: zh.dashboard.discardUnsaved.message,
-        confirmLabel: zh.dashboard.discardUnsaved.confirmLabel,
+        title: desktopZh.dashboard.discardUnsaved.title,
+        message: desktopZh.dashboard.discardUnsaved.message,
+        confirmLabel: desktopZh.dashboard.discardUnsaved.confirmLabel,
         cancelLabel: zh.common.cancel
       })
     })

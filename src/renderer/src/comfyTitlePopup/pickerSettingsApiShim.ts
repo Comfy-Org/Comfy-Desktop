@@ -1,5 +1,5 @@
-import type { ComfyTitlePopupBridge } from '../../../preload/comfyTitlePopupPreload'
-import type { LocaleSource } from '../lib/useAppLocale'
+import type { ComfyTitlePopupBridge } from '@comfyorg/desktop-host-contract/src/types/comfyTitlePopup'
+import type { LocaleSource } from '@renderer/lib/useAppLocale'
 
 const API_MAP = {
   getDetailSections: 'pickerSettingsGetDetailSections',

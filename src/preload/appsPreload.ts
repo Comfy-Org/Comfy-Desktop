@@ -12,7 +12,7 @@ import type {
   ComfyDesktopLocalBuild,
   ComfyDesktopLocalEvent,
   ComfyDesktopOutputAction
-} from '../types/comfyDesktopBridge'
+} from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import { createRunReporter } from './appRunWatcher'
 
 const auth: Required<ComfyDesktopHostedAuthBridge> = {
@@ -34,8 +34,10 @@ const auth: Required<ComfyDesktopHostedAuthBridge> = {
 const local: ComfyDesktopHostedLocalBridge = {
   getLocal: (want) => ipcRenderer.invoke('apps-local:get', want),
   startLocal: (want) => ipcRenderer.invoke('apps-local:start', want),
+  updateLocal: (request) => ipcRenderer.invoke('apps-local:update', request),
   localFetch: (request) => ipcRenderer.invoke('apps-local:fetch', request),
   localDownload: (model) => ipcRenderer.invoke('apps-local:download', model),
+  cancelLocalDownload: (model) => ipcRenderer.invoke('apps-local:cancel-download', model),
   openInComfy: (request) => ipcRenderer.invoke('apps-local:open-in-comfy', request),
   localBuilds: () => ipcRenderer.invoke('apps-local:builds'),
   machine: () => ipcRenderer.invoke('apps-local:machine'),
@@ -93,12 +95,21 @@ contextBridge.exposeInMainWorld('comfyDesktopTelemetry', telemetry)
 contextBridge.exposeInMainWorld('comfyDesktopOutputs', outputs)
 contextBridge.exposeInMainWorld('comfyDesktopAssets', assets)
 
-const runReporter = createRunReporter(document, (running) =>
-  ipcRenderer.send('apps-page:running', running)
+const runReporter = createRunReporter(
+  document,
+  (running) => ipcRenderer.send('apps-page:running', running),
+  (reported) => ipcRenderer.send('apps-page:runs', reported)
 )
 
 const runs: ComfyDesktopHostedRunsBridge = {
-  reportRun: (state) => runReporter.reportRun(state)
+  reportRun: (state) => runReporter.reportRun(state),
+  onStopRequested: (callback) => {
+    const handler = (_event: IpcRendererEvent, runId: unknown): void => {
+      if (typeof runId === 'string') callback(runId)
+    }
+    ipcRenderer.on('apps-page:stop-run', handler)
+    return () => ipcRenderer.removeListener('apps-page:stop-run', handler)
+  }
 }
 
 contextBridge.exposeInMainWorld('comfyDesktopRuns', runs)

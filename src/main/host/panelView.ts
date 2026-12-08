@@ -21,10 +21,11 @@ import {
   VALID_PANELS
 } from './registry'
 import type { BodyMode, ComfyPanelKey, ComfyWindowEntry } from './registry'
-import type { NewWindowDashboardPage } from '../../shared/dashboardPages'
+import type { NewWindowDashboardPage } from '@comfyorg/desktop-host-contract/src/shared/dashboardPages'
 
 const DASHBOARD_PAGE_PANELS: ReadonlyMap<unknown, ComfyPanelKey> = new Map([
   ['home', 'comfy'],
+  ['workflows', 'comfy'],
   ['apps', 'comfy'],
   ['assets', 'comfy'],
   ['chooser', 'comfy'],

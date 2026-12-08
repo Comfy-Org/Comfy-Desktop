@@ -14,14 +14,15 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noUncheckedIndexedAccess": true,
-    "types": ["electron-vite/node"]
+    "types": ["electron-vite/node", "vite/client"]
   },
   "include": [
     "scripts/eslint/**/*.ts",
+    "scripts/desktop-font.d.mts",
     "electron.vite.config.*",
     "src/main/**/*",
     "src/preload/**/*",
-    "src/types/**/*",
-    "src/shared/**/*"
+    "packages/host-contract/src/types/**/*",
+    "packages/host-contract/src/shared/**/*"
   ]
 }

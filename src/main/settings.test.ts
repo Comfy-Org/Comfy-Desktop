@@ -24,6 +24,11 @@ fs.mkdirSync(adminUserDataPath, { recursive: true })
 fs.mkdirSync(xdgConfigHome, { recursive: true })
 fs.mkdirSync(xdgCacheHome, { recursive: true })
 
+const catalogWorkflows = vi.hoisted(() => ({ enabled: true }))
+vi.mock('@comfyorg/desktop-host-contract/src/shared/catalogWorkflows', () => ({
+  catalogWorkflowsEnabled: () => catalogWorkflows.enabled
+}))
+
 let settings: {
   set: (key: string, value: unknown) => void
   get: (key: string) => unknown
@@ -32,6 +37,7 @@ let settings: {
   resolveBetaFeaturesEnabled: () => boolean
   readSettled: (signal?: AbortSignal) => Promise<Record<string, unknown> | null>
   peekBetaFeaturesEnabled: () => boolean
+  peekAgentEnabled: () => boolean
   startPage: () => string
   telemetryConsent: () => boolean | undefined
   getTrackedSettingsTelemetryProperties: (
@@ -566,6 +572,10 @@ describe('getTrackedSettingsTelemetryProperties (telemetry policy)', () => {
     expect(settings.getTrackedSettingsTelemetryProperties(['startPage'])).toEqual({
       setting_start_page: 'assets'
     })
+    settings.set('startPage', 'workflows')
+    expect(settings.getTrackedSettingsTelemetryProperties(['startPage'])).toEqual({
+      setting_start_page: 'workflows'
+    })
     fs.writeFileSync(settingsPath, JSON.stringify({ startPage: '/Users/me/secret' }), 'utf-8')
     expect(settings.getTrackedSettingsTelemetryProperties(['startPage'])).toEqual({
       setting_start_page: null
@@ -596,6 +606,16 @@ describe('getTrackedSettingsTelemetryProperties (telemetry policy)', () => {
     settings.set('hardwareAcceleration', false)
     expect(settings.getTrackedSettingsTelemetryProperties(['hardwareAcceleration'])).toEqual({
       setting_hardware_acceleration: false
+    })
+  })
+
+  it('agentEnabled: unset reports on and explicit false reports off', () => {
+    expect(settings.getTrackedSettingsTelemetryProperties(['agentEnabled'])).toEqual({
+      setting_agent_enabled: true
+    })
+    settings.set('agentEnabled', false)
+    expect(settings.getTrackedSettingsTelemetryProperties(['agentEnabled'])).toEqual({
+      setting_agent_enabled: false
     })
   })
 
@@ -677,6 +697,10 @@ describe('getTrackedSettingsTelemetryProperties (telemetry policy)', () => {
 })
 
 describe('startPage', () => {
+  beforeEach(() => {
+    catalogWorkflows.enabled = true
+  })
+
   it('opens on Home when the setting is unset', () => {
     expect(settings.startPage()).toBe('home')
   })
@@ -692,6 +716,18 @@ describe('startPage', () => {
     settings.set('startPage', 'apps')
     fs.writeFileSync(settingsPath, JSON.stringify({ startPage: 'library' }), 'utf-8')
     expect(settings.startPage()).toBe('home')
+  })
+
+  it('opens on Workflows when it was picked', () => {
+    settings.set('startPage', 'workflows')
+    expect(settings.startPage()).toBe('workflows')
+  })
+
+  it('opens on Home while catalog workflows are turned off, and keeps Workflows saved', () => {
+    catalogWorkflows.enabled = false
+    settings.set('startPage', 'workflows')
+    expect(settings.startPage()).toBe('home')
+    expect(settings.get('startPage')).toBe('workflows')
   })
 
   it('stores nothing when Home is picked again', () => {
@@ -730,6 +766,30 @@ describe('locked settings.json served from .bak (issue #1367)', () => {
 
     vi.restoreAllMocks()
     expect(readPersistedSettings()).toEqual({ pypiMirror: 'https://newer.example' })
+  })
+})
+
+describe('peekAgentEnabled', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('is on until the user turns it off', () => {
+    expect(settings.peekAgentEnabled()).toBe(true)
+    settings.set('agentEnabled', false)
+    expect(settings.peekAgentEnabled()).toBe(false)
+  })
+
+  it('answers off only when settings say off, even with settings.json unreadable', () => {
+    fs.mkdirSync(path.dirname(settingsPath), { recursive: true })
+    fs.writeFileSync(settingsPath, JSON.stringify({}))
+    fs.writeFileSync(settingsPath + '.bak', JSON.stringify({ agentEnabled: false }))
+    failReads(settingsPath)
+    expect(settings.peekAgentEnabled(), 'the backup says off').toBe(false)
+
+    vi.restoreAllMocks()
+    failReads(settingsPath, settingsPath + '.bak')
+    expect(settings.peekAgentEnabled(), 'nothing readable says off').toBe(true)
   })
 })
 

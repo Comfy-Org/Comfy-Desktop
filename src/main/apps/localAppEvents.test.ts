@@ -34,6 +34,7 @@ vi.mock('posthog-node', () => ({
 }))
 
 import * as telemetry from '../lib/telemetry'
+import type { PageTestGroup } from './pageTest'
 import {
   _resetForTest,
   buildsWithRuns,
@@ -45,6 +46,7 @@ import {
   noteRunMessage,
   onRunLost,
   onRunsChanged,
+  pageEndedRun,
   RUN_FINISHED_EVENT,
   runAccepted,
   runEndFromHistory,
@@ -140,6 +142,61 @@ describe('errorClassOf', () => {
 
 describe('run_finished', () => {
   beforeEach(allowTelemetry)
+
+  function continuedRun(): void {
+    runAccepted(RUN, BUILD, APP, T0, undefined, null, true)
+    noteRunMessage(message('execution_start', { timestamp: T0 }))
+  }
+
+  it('sends the page’s outcome once when a continued step succeeds after the page said the request ended', () => {
+    continuedRun()
+
+    expect(pageEndedRun(RUN, APP, 'failed')).toBe(true)
+    expect(sent(RUN_FINISHED_EVENT)).toEqual([])
+    noteRunMessage(message('execution_success', { timestamp: T0 + 1_000 }))
+
+    expect(sent(RUN_FINISHED_EVENT)).toEqual([
+      expect.objectContaining({ app_id: APP, where: 'local', outcome: 'failed' })
+    ])
+    expect(sent(RUN_FINISHED_EVENT)[0]).not.toHaveProperty('run_seconds')
+    expect(pageEndedRun(RUN, APP, 'failed')).toBe(false)
+  })
+
+  it('keeps its own outcome, and only that, when a continued step fails after the page said the request ended', () => {
+    continuedRun()
+    pageEndedRun(RUN, APP, 'cancelled')
+    noteRunMessage(message('execution_error', { timestamp: T0 + 1_000 }))
+
+    expect(sent(RUN_FINISHED_EVENT)).toEqual([
+      expect.objectContaining({ app_id: APP, outcome: 'failed', run_seconds: 1 })
+    ])
+  })
+
+  it('refuses the page’s outcome for another app’s continued step that is still running', () => {
+    runAccepted(RUN, BUILD, 'remove-background', T0, undefined, null, true)
+    noteRunMessage(message('execution_start', { timestamp: T0 }))
+
+    expect(pageEndedRun(RUN, APP, 'failed')).toBe(false)
+    noteRunMessage(message('execution_success', { timestamp: T0 + 1_000 }))
+    expect(sent(RUN_FINISHED_EVENT)).toEqual([])
+  })
+
+  it.each([
+    ['a step that was not continued', () => runAccepted(RUN, BUILD, APP, T0)],
+    [
+      'a step of another app',
+      () => runAccepted(RUN, BUILD, 'remove-background', T0, undefined, null, true)
+    ],
+    ['a prompt Desktop does not know', () => {}]
+  ])('refuses the page’s outcome for %s', (_what, accept) => {
+    accept()
+    noteRunMessage(message('execution_start', { timestamp: T0 }))
+    noteRunMessage(message('execution_success', { timestamp: T0 + 1_000 }))
+    const before = sent(RUN_FINISHED_EVENT).length
+
+    expect(pageEndedRun(RUN, APP, 'failed')).toBe(false)
+    expect(sent(RUN_FINISHED_EVENT)).toHaveLength(before)
+  })
 
   it('sends how a run ended, with its run and queue time in whole seconds', () => {
     runAccepted(RUN, BUILD, APP, T0)
@@ -924,5 +981,95 @@ describe('which app a build is busy with', () => {
     stop()
     runAccepted('run-2', 'inst-1', 'remove-background', 3)
     expect(watcher).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('run_finished and setup for an app with a page_test', () => {
+  const KEY = 't2i-2026-12'
+  const IN_VARIANT: PageTestGroup = {
+    key: KEY,
+    variant: 'comfy',
+    pageUrl: 'https://comfy.org/apps/x/'
+  }
+  const IN_CONTROL: PageTestGroup = { key: KEY, variant: 'control', pageUrl: null }
+
+  beforeEach(allowTelemetry)
+
+  function acceptRun(promptId: string, pageTest: PageTestGroup | null, appId = APP): void {
+    runAccepted(promptId, BUILD, appId, T0, undefined, pageTest)
+    noteRunMessage(message('execution_start', { timestamp: T0 }, promptId))
+  }
+
+  function endRun(promptId: string): void {
+    noteRunMessage(message('execution_success', { timestamp: T0 + 1_000 }, promptId))
+  }
+
+  it("carry the card's id with the page_test key and the variant shown", () => {
+    acceptRun(RUN, IN_VARIANT)
+    endRun(RUN)
+    setupStarted('start', APP, IN_VARIANT).finished()
+
+    const tags = { app_id: APP, page_test_key: KEY, page_test_variant: 'comfy' }
+    expect(sent(RUN_FINISHED_EVENT)).toEqual([expect.objectContaining(tags)])
+    expect(sent(SETUP_EVENT)).toEqual([
+      expect.objectContaining({ ...tags, outcome: 'started' }),
+      expect.objectContaining({ ...tags, outcome: 'finished' })
+    ])
+  })
+
+  it("carry control for an install on the card's own page", () => {
+    acceptRun(RUN, IN_CONTROL)
+    endRun(RUN)
+
+    expect(sent(RUN_FINISHED_EVENT)).toEqual([
+      expect.objectContaining({ app_id: APP, page_test_key: KEY, page_test_variant: 'control' })
+    ])
+  })
+
+  it('carry no page_test properties for an app with no page_test, or a run no app asked for', () => {
+    acceptRun(RUN, null)
+    endRun(RUN)
+    setupStarted('start', null, IN_VARIANT).finished()
+
+    for (const event of [...sent(RUN_FINISHED_EVENT), ...sent(SETUP_EVENT)]) {
+      expect(event).not.toHaveProperty('page_test_key')
+      expect(event).not.toHaveProperty('page_test_variant')
+    }
+  })
+
+  it('give each run of the same app the labels of the page that sent it, whatever finishes first', () => {
+    acceptRun(RUN, IN_CONTROL)
+    acceptRun(OTHER_RUN, IN_VARIANT)
+
+    endRun(OTHER_RUN)
+    endRun(RUN)
+
+    expect(
+      sent(RUN_FINISHED_EVENT).map((event) => [event['app_id'], event['page_test_variant']])
+    ).toEqual([
+      [APP, 'comfy'],
+      [APP, 'control']
+    ])
+  })
+
+  it('end a setup attempt with the labels it started with, while another page of the app starts its own', () => {
+    const fromControl = setupStarted('install', APP, IN_CONTROL)
+    const fromVariant = setupStarted('start', APP, IN_VARIANT)
+
+    fromVariant.finished()
+    fromControl.failed('install_failed')
+
+    expect(
+      sent(SETUP_EVENT).map((event) => [
+        event['stage'],
+        event['outcome'],
+        event['page_test_variant']
+      ])
+    ).toEqual([
+      ['install', 'started', 'control'],
+      ['start', 'started', 'comfy'],
+      ['start', 'finished', 'comfy'],
+      ['install', 'failed', 'control']
+    ])
   })
 })

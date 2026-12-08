@@ -89,7 +89,7 @@ function fakeContents(url = 'https://cloud.comfy.org/'): WebContents & {
 } {
   const mainFrame = {
     executeJavaScript: vi.fn((script: string) =>
-      Promise.resolve(script.includes('location.reload()') ? true : undefined)
+      Promise.resolve(script.includes('firebaseLocalStorageDb') ? true : undefined)
     ),
     isDestroyed: vi.fn(() => false)
   }
@@ -97,12 +97,21 @@ function fakeContents(url = 'https://cloud.comfy.org/'): WebContents & {
     isDestroyed: vi.fn(() => false),
     getURL: vi.fn(() => url),
     executeJavaScript: vi.fn(() => Promise.resolve()),
+    session: {},
     mainFrame
   } as unknown as WebContents & {
     executeJavaScript: ReturnType<typeof vi.fn>
     getURL: ReturnType<typeof vi.fn>
     mainFrame: typeof mainFrame
   }
+}
+
+function injectedSessionScript(contents: ReturnType<typeof fakeContents>): string {
+  const script = contents.mainFrame.executeJavaScript.mock.calls
+    .map(([source]) => source as string)
+    .find((source) => source.includes('firebaseLocalStorageDb'))
+  expect(script, 'the session must be written to the page').toBeDefined()
+  return script!
 }
 
 async function loadOrchestrator(): Promise<typeof OrchestratorModule> {
@@ -235,10 +244,7 @@ describe('signInViaDesktopLoginCode', () => {
     expect(h.bindSignedInUser.mock.invocationCallOrder[0]).toBeGreaterThan(
       contents.mainFrame.executeJavaScript.mock.invocationCallOrder[1]!
     )
-    expect(contents.mainFrame.executeJavaScript).toHaveBeenCalledWith(
-      expect.stringContaining('location.reload()'),
-      true
-    )
+    expect(injectedSessionScript(contents)).toContain('location.reload()')
     expect(parentWindow.restore).toHaveBeenCalled()
     expect(parentWindow.show).toHaveBeenCalled()
     expect(parentWindow.focus).toHaveBeenCalled()
@@ -323,7 +329,7 @@ describe('signInViaDesktopLoginCode', () => {
     })
   })
 
-  it('uses production Cloud for a prod sign-in opened from a local ComfyUI view', async () => {
+  it('signs a local ComfyUI view in without reloading it, so node previews stay', async () => {
     h.createDesktopLoginCode.mockResolvedValue(GRANT)
     h.exchangeDesktopLoginCode.mockResolvedValue({
       status: 'complete',
@@ -343,10 +349,36 @@ describe('signInViaDesktopLoginCode', () => {
       expect.anything()
     )
     expect(h.openExternal.mock.calls[0]![0]).toMatch(/^https:\/\/cloud\.comfy\.org\/cloud\/login/)
-    expect(contents.mainFrame.executeJavaScript).toHaveBeenCalledWith(
-      expect.stringContaining('location.reload()'),
-      true
+    const injectScript = injectedSessionScript(contents)
+    expect(injectScript).not.toContain('location.reload()')
+    expect(injectScript).toContain("new StorageEvent('storage'")
+    expect(h.bindSignedInUser).toHaveBeenCalled()
+  })
+
+  it('reports a failed sign-in when the local page could not save the session', async () => {
+    h.createDesktopLoginCode.mockResolvedValue(GRANT)
+    h.exchangeDesktopLoginCode.mockResolvedValue({
+      status: 'complete',
+      custom_token: 'custom-token-value'
+    })
+    mockSignInChain({ uid: 'uid-1' })
+    const mod = await loadOrchestrator()
+    const contents = fakeContents('http://127.0.0.1:8188/')
+    contents.mainFrame.executeJavaScript.mockImplementation((script: string) =>
+      Promise.resolve(script.includes('firebaseLocalStorageDb') ? 'session_unsaved' : undefined)
     )
+    const onError = vi.fn()
+
+    const promise = mod.signInViaDesktopLoginCode(AUTH_URL, contents, { onError })
+    await vi.runAllTimersAsync()
+
+    expect(await promise).toBe('handled')
+    expect(h.bindSignedInUser).not.toHaveBeenCalled()
+    expect(h.emit).toHaveBeenCalledWith(
+      'comfy.desktop.auth.sign_in_failed',
+      expect.objectContaining({ flow: 'desktop_login_code' })
+    )
+    expect(onError).toHaveBeenCalledOnce()
   })
 
   it('omits installation_id when telemetry consent is off or undecided', async () => {
@@ -410,7 +442,7 @@ describe('signInViaDesktopLoginCode', () => {
     expect(await promise).toBe('handled')
     expect(h.buildPersistedUserFromCustomToken).toHaveBeenCalled()
     expect(contents.mainFrame.executeJavaScript).not.toHaveBeenCalledWith(
-      expect.stringContaining('location.reload()'),
+      expect.stringContaining('firebaseLocalStorageDb'),
       true
     )
     expect(h.bindSignedInUser).not.toHaveBeenCalled()

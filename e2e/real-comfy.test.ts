@@ -21,7 +21,8 @@ import {
   pickFromSetupDropdown,
   pickFromSetupDropdownByText,
   WHERE_IT_IS_DROPDOWN,
-  setupDropdownValue
+  setupDropdownValue,
+  showBuildsPage
 } from './support/chooserHelpers'
 import {
   armLaunchReadyHold,
@@ -383,8 +384,8 @@ test('installs on the Home build card, then starts it there and turns on Auto st
 
   await ctx.panel.waitForVisible('[data-testid="home-build-installing"]', { timeout: 15_000 })
   expect(
-    await ctx.panel.exists('[data-testid="home-open-comfyui"]'),
-    'Open ComfyUI stays hidden while the only local build installs'
+    await ctx.panel.exists('[data-testid="sidebar-create"]'),
+    'Create stays hidden while the only local build installs'
   ).toBe(false)
   await expect
     .poll(() => ctx.panel.exists('[data-testid="home-build-installing"]'), {
@@ -1221,11 +1222,27 @@ function findStackSnapshot(
   )
 }
 
+async function waitForLiveSnapshotsPane(popup: WebContentsPage, filename: string): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        popup.evaluate<boolean>(`(() => {
+          const panes = document.querySelectorAll('.settings-v2-tab-pane')
+          return panes.length === 1 &&
+            !/-(enter|leave)-(active|from|to)/.test(panes[0].className) &&
+            !!panes[0].querySelector(${JSON.stringify(byTestId(TID.snapshotRow(filename)))})
+        })()`),
+      { timeout: 15_000, intervals: [50, 100, 250] }
+    )
+    .toBe(true)
+}
+
 async function restoreSnapshotViaPicker(filename: string): Promise<void> {
   await waitForOperationDrain(_updateInstallId)
   const beforeSession = await getRunningSessionSnapshot(ctx.app, _updateInstallId)
   const popup = await openPickerInWindow(ctx.app, ctx.titleBar, 'snapshots')
   await popup.waitForSelector(byTestId(TID.snapshotRow(filename)), { timeout: 30_000 })
+  await waitForLiveSnapshotsPane(popup, filename)
   await popup.clickUntilVisible(
     byTestId(TID.snapshotRow(filename)),
     byTestId(TID.snapshotRowRestore(filename)),
@@ -1457,7 +1474,12 @@ test('per-install Manager security level + network mode land in Manager config.i
     ).toBe(false)
     const res = await fetch(
       `${await comfyOrigin()}/api/v2/snapshot/remove?target=${encodeURIComponent(probeTarget)}`,
-      { method: 'POST', signal: AbortSignal.timeout(15_000) }
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+        signal: AbortSignal.timeout(15_000)
+      }
     )
     if (res.status !== 403) {
       expect(res.status, `unexpected snapshot/remove probe status ${res.status}`).toBe(200)
@@ -2326,12 +2348,12 @@ test('dashboard kebab "Copy Installation" creates a real ~500MB copy @sec-copy @
 
   await pickFromBuildsTileMenu(ctx.panel, _updateInstallId, 'copy-install')
 
-  await waitForWebContents(ctx.app, 'comfyTitlePopup.html')
-  const popup = titlePopupPage(ctx.app)
   const newName = `ComfyUI Kebab Copy E2E ${randomUUID().slice(0, 8)}`
-  await submitCopyNamePrompt(popup, newName)
-
-  await waitForProgressTakeoverAfterPopupClose()
+  await submitCopyNamePrompt(ctx.panel, newName)
+  expect(
+    await isPopupVisible(ctx.app, 'comfyTitlePopup.html'),
+    'Copy asks for the name on the build page, not in the build popup'
+  ).toBe(false)
 
   const copyRecord = await waitForCopyRegistered(newName)
   _kebabCopyInstallId = copyRecord.id
@@ -2364,10 +2386,11 @@ test('dashboard kebab "Copy Installation" creates a real ~500MB copy @sec-copy @
   const copyDispatches = runActions.filter((c) => c.actionId === 'copy')
   expect(
     copyDispatches.length,
-    'kebab dispatch must route copy through the picker, not call runAction directly'
+    'kebab Copy must dispatch the copy action at most once'
   ).toBeLessThanOrEqual(1)
 
   await closeTitlePopupIfOpen(ctx.app)
+  await showBuildsPage(ctx.panel)
 })
 
 test('Manage drawer "Untrack" removes the install from the registry without touching disk @sec-copy @real-comfy', async () => {

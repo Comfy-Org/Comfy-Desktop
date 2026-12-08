@@ -3,23 +3,42 @@ import type { WebContents } from 'electron'
 import type {
   ComfyDesktopLocalBuild,
   ComfyDesktopOpenInComfy
-} from '../../types/comfyDesktopBridge'
-import { isInstallationInWorkspace } from '../../shared/workspaces'
+} from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
+import type { CatalogWorkflowLaunch } from '@comfyorg/desktop-host-contract/src/types/ipc'
+import { isInstallationInWorkspace } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { syncCloudWindowWorkspace } from '../lib/cloudWorkspace'
 import { setActivePanel } from '../host/panelView'
-import { getEntryByInstallationId, maximizeIfPendingReveal } from '../host/registry'
+import {
+  getEntryByInstallationId,
+  maximizeIfPendingReveal,
+  unhostedLaunches
+} from '../host/registry'
 import type { ComfyWindowEntry } from '../host/registry'
 import * as installations from '../installations'
 import type { InstallationRecord } from '../installations'
 import * as i18n from '../lib/i18n'
+import { runGateScript, type RunGateState } from '../lib/comfyRunGateScript'
 import type { ActionResult } from '../lib/ipc/sessionActions/types'
-import { _hasActiveLaunch, _onLaunch, _runningSessions } from '../lib/ipc/shared'
+import {
+  _getLaunchingInstallationIds,
+  _hasActiveLaunch,
+  _onBuildStarting,
+  noteStartHadWindow,
+  _onLaunch,
+  _runningSessions,
+  sessionLifecycleEvents
+} from '../lib/ipc/shared'
 import type { SessionInfo } from '../lib/ipc/shared'
 import { titleForListedApp } from './appsCatalog'
 import { busyAppOn } from './localAppEvents'
 import { catalogBuildRefusal, type CatalogBuildRules } from './catalogBuild'
 import { _resetWorkspaceClaimsForTest, claimWindowForWorkspace } from './workspaceClaims'
-import { chooseLocalBuild, runningPortOf, usableLocalBuilds } from './localBuild'
+import {
+  chooseLocalBuild,
+  runningPortOf,
+  usableLocalBuilds,
+  usableLocalBuildsInAnyWorkspace
+} from './localBuild'
 import type { LocalBuild } from './localBuild'
 import { launchOnce, launchQuietly, otherLaunchSettled, pageBuildId } from './localComfy'
 import type { EmbeddedWorkflow } from '../lib/embeddedWorkflow'
@@ -28,8 +47,10 @@ import {
   isComfyPage,
   MARK_PAGE_STALE_SCRIPT,
   openGraphScript,
+  openPersistedWorkflowScript,
   openWorkflowScript,
   readOpenRequest,
+  REFRESH_MODEL_LISTS_SCRIPT,
   workflowName
 } from './openRequest'
 import type { ComfyPageState, OpenRefusal, OpenRequest, WorkflowRequest } from './openRequest'
@@ -44,6 +65,7 @@ const READY_POLL_MS = 500
 const WINDOWLESS_MODES: ReadonlySet<string> = new Set(['console', 'external'])
 
 type Target = { id: string } | { error: string }
+type StartWindowClosed = { startWindowClosed: true }
 
 export interface CatalogWorkflowScope extends CatalogBuildRules {
   isCurrent: () => boolean
@@ -90,6 +112,7 @@ function describeBuilds(
       id: build.id,
       name: build.name,
       ...(build.version === null ? {} : { version: build.version }),
+      ...(build.updateVersion ? { updateVersion: build.updateVersion } : {}),
       running: build.port !== null,
       ...busyWithOf(build.id, askingAppId)
     }))
@@ -125,28 +148,98 @@ function pickLocal(builds: LocalBuild[], wanted: string | null): LocalBuild | nu
   return choice.kind === 'build' ? choice.build : null
 }
 
+async function pageBuild(
+  page: WebContents | null,
+  builds: LocalBuild[]
+): Promise<LocalBuild | null> {
+  const id = page ? pageBuildId(page) : null
+  if (id === null) return null
+  const here = builds.find((build) => build.id === id)
+  if (here) return here
+  return (await usableLocalBuildsInAnyWorkspace()).find((build) => build.id === id) ?? null
+}
+
+async function missingBuildText(build: string | undefined): Promise<string> {
+  const everywhere = await usableLocalBuildsInAnyWorkspace()
+  if (build === undefined) {
+    return i18n.t(everywhere.length > 0 ? 'apps.local.noBuildsInWorkspace' : 'apps.local.noBuilds')
+  }
+  return i18n.t(
+    everywhere.some((one) => one.id === build)
+      ? 'apps.local.buildInOtherWorkspace'
+      : 'apps.local.openUnknownBuild'
+  )
+}
+
+async function localTarget(page: WebContents | null, build?: string): Promise<Target>
+async function localTarget(
+  page: WebContents | null,
+  build: string | undefined,
+  scope: CatalogWorkflowScope
+): Promise<Target | StartWindowClosed>
 async function localTarget(
   page: WebContents | null,
   build?: string,
   scope?: CatalogWorkflowScope
-): Promise<Target> {
+): Promise<Target | StartWindowClosed> {
   const builds = await usableLocalBuilds()
-  const picked = pickLocal(builds, build ?? (page ? pageBuildId(page) : null))
-  if (build !== undefined && picked?.id !== build) {
-    return { error: i18n.t('apps.local.openUnknownBuild') }
-  }
-  if (!picked) return { error: i18n.t('apps.local.noBuilds') }
+  const remembered = build === undefined ? await pageBuild(page, builds) : null
+  const picked = remembered ?? pickLocal(builds, build ?? null)
+  if (build !== undefined && picked?.id !== build) return { error: await missingBuildText(build) }
+  if (!picked) return { error: await missingBuildText(undefined) }
   if (scope) {
     const refusal = await catalogBuildRefusal(picked, scope)
     if (refusal) return { error: refusal }
     if (!scope.isCurrent()) return { error: i18n.t('workflowLaunch.openFailed') }
   }
   if (runningPortOf(picked.id) !== null) return { id: picked.id }
-  const launched = await launchOnce(picked.id)
+  const launching = launchOnce(picked.id)
+  const shownWhileStarting = scope
+    ? showWindowWhileStarting(picked.id, launching, scope).catch(() => false)
+    : Promise.resolve(false)
+  const launched = await launching
+  if ((await shownWhileStarting) && !liveEntry(picked.id)) return { startWindowClosed: true }
   if (runningPortOf(picked.id) !== null) return { id: picked.id }
   return {
     error: launched.message || i18n.t('apps.local.couldNotStart', { name: picked.name })
   }
+}
+
+function isMarkedStarting(installationId: string): boolean {
+  return _getLaunchingInstallationIds().includes(installationId)
+}
+
+function startsOrSettles(installationId: string, launch: Promise<unknown>): Promise<boolean> {
+  return new Promise((resolve) => {
+    const check = (): void => {
+      if (isMarkedStarting(installationId)) finish(true)
+    }
+    const finish = (starting: boolean): void => {
+      sessionLifecycleEvents.off('changed', check)
+      resolve(starting)
+    }
+    sessionLifecycleEvents.on('changed', check)
+    launch.then(
+      () => finish(false),
+      () => finish(false)
+    )
+    check()
+  })
+}
+
+async function showWindowWhileStarting(
+  installationId: string,
+  launch: Promise<unknown>,
+  scope: CatalogWorkflowScope
+): Promise<boolean> {
+  if (!(await startsOrSettles(installationId, launch))) return false
+  const installation = await installations.get(installationId)
+  if (!installation || !scope.isCurrent() || !isMarkedStarting(installationId)) return false
+  if (!_onBuildStarting || !unhostedLaunches([installationId]).includes(installationId))
+    return false
+  _onBuildStarting(installation)
+  noteStartHadWindow(installationId)
+  return true
 }
 
 function isUsableCloud(inst: InstallationRecord): boolean {
@@ -216,7 +309,7 @@ async function showWindow(installationId: string): Promise<boolean> {
   if (open && showsSession(installationId, session)) return true
   const installation = await installations.get(installationId)
   if (!installation || !_onLaunch) return false
-  if (open) await markPageStale(open)
+  if (open?.comfyUrl) await markPageStale(open)
   _onLaunch({
     port: session.port,
     url: session.url,
@@ -348,6 +441,26 @@ async function openGraphIn(
   return openScriptIn(target, openGraphScript(graph, workflowName(name)))
 }
 
+export async function openSavedWorkflow(
+  place: WorkflowPlace,
+  savedPath: string,
+  scope: CatalogWorkflowScope
+): Promise<CatalogWorkflowLaunch> {
+  try {
+    const target =
+      place.where === 'local'
+        ? await localTarget(null, place.build, scope)
+        : await cloudTarget(scope)
+    if ('startWindowClosed' in target) return { opened: false, error: '', dismissed: true }
+    return await openScriptIn(target, openPersistedWorkflowScript(savedPath), {
+      scope,
+      where: place.where
+    })
+  } catch {
+    return { opened: false, error: i18n.t('apps.local.openNotTaken') }
+  }
+}
+
 export async function openEmbeddedWorkflow(
   place: WorkflowPlace,
   workflow: EmbeddedWorkflow,
@@ -365,7 +478,7 @@ export async function openEmbeddedWorkflow(
 
 function catalogScript(request: WorkflowRequest): string {
   return 'graph' in request
-    ? openGraphScript(request.graph, request.name, { refreshModels: request.refreshModels })
+    ? openGraphScript(request.graph, request.name)
     : openWorkflowScript(request)
 }
 
@@ -373,16 +486,38 @@ export async function openCatalogInComfy(
   page: WebContents,
   request: WorkflowRequest,
   scope: CatalogWorkflowScope
-): Promise<ComfyDesktopOpenInComfy> {
+): Promise<CatalogWorkflowLaunch> {
   try {
     const target =
       request.where === 'local'
         ? await localTarget(page, request.build, scope)
         : await cloudTarget(scope)
+    if ('startWindowClosed' in target) return { opened: false, error: '', dismissed: true }
     return await openScriptIn(target, catalogScript(request), { scope, where: request.where })
   } catch {
     return { opened: false, error: i18n.t('workflowLaunch.openFailed') }
   }
+}
+
+export async function refreshModelListsIn(installationId: string): Promise<boolean> {
+  const entry = liveEntry(installationId)
+  if (!entry) return false
+  const contents = entry.comfyView.webContents
+  if (contents.isDestroyed() || !isComfyPage(contents.getURL(), entry.comfyUrl)) return false
+  const refreshed: unknown = await settledWithin<unknown>(
+    contents.executeJavaScript(REFRESH_MODEL_LISTS_SCRIPT, true),
+    LOAD_TIMEOUT_MS,
+    false
+  )
+  return refreshed === true
+}
+
+export function updateRunGateIn(installationId: string, state: RunGateState): void {
+  const entry = liveEntry(installationId)
+  if (!entry) return
+  const contents = entry.comfyView.webContents
+  if (contents.isDestroyed() || !isComfyPage(contents.getURL(), entry.comfyUrl)) return
+  contents.executeJavaScript(runGateScript(state)).catch(() => {})
 }
 
 export async function openInComfy(

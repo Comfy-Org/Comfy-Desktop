@@ -11,11 +11,18 @@ import {
   DEFAULT_POSTHOG_HOST,
   isPostHogFlagDisabled as isFlagDisabled,
   isPostHogFlagEnabled as isFlagEnabled
-} from '../../shared/posthogConfig'
-import { isDatadogMirroredEvent } from '../../shared/datadogMirroredEvents'
-import { bucketError as sharedBucketError } from '../../shared/errorBucket'
-import { buildErrorFields, ERROR_MESSAGE_MAX, ERROR_STACK_MAX } from '../../shared/errorEvent'
-import { normalizeExceptionContext, scrubAll } from '../../shared/piiScrub'
+} from '@comfyorg/desktop-host-contract/src/shared/posthogConfig'
+import { isDatadogMirroredEvent } from '@comfyorg/desktop-host-contract/src/shared/datadogMirroredEvents'
+import { bucketError as sharedBucketError } from '@comfyorg/desktop-host-contract/src/shared/errorBucket'
+import {
+  buildErrorFields,
+  ERROR_MESSAGE_MAX,
+  ERROR_STACK_MAX
+} from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
+import {
+  normalizeExceptionContext,
+  scrubAll
+} from '@comfyorg/desktop-host-contract/src/shared/piiScrub'
 import {
   clearPersistedUnmergeableAnonymousEpoch,
   hasPersistedUnmergeableAnonymousEpoch,
@@ -23,7 +30,8 @@ import {
   rotatePersistedAnonymousDistinctId
 } from './anonymousIdentity'
 import { normalizePostHogUserId } from './opaqueIdentifier'
-import type { CloudUserTier } from '../../types/ipc'
+import { decideTelemetryVolume, TELEMETRY_SAMPLE_RATE_PROPERTY } from './telemetryVolumePolicy'
+import type { CloudUserTier } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type { SmartAppControlState } from './smartAppControl'
 import { recordIpcInvocation } from './e2eOverrides'
 import {
@@ -64,6 +72,7 @@ export function _resetForTest(): void {
   flagEvaluationUserTier = null
   flagEvaluationSacState = null
   flagEvaluationAppVersion = null
+  flagEvaluationBetaFeatures = null
   pendingSessionStart = null
   pendingFirstLaunch = null
   pendingPersonSet = null
@@ -198,6 +207,12 @@ let flagEvaluationSacState: SmartAppControlState | null = null
 
 let flagEvaluationAppVersion: string | null = null
 
+let flagEvaluationBetaFeatures: boolean | null = null
+
+export function setFlagEvaluationBetaFeatures(enabled: boolean): void {
+  flagEvaluationBetaFeatures = enabled
+}
+
 export function setFlagEvaluationStaff(isStaff: boolean): void {
   flagEvaluationStaff = isStaff
 }
@@ -220,6 +235,9 @@ function opsFlagPersonProperties(): Record<string, string> {
   if (flagEvaluationAppVersion) properties['app_version'] = flagEvaluationAppVersion
   properties['platform'] = process.platform
   if (flagEvaluationSacState) properties['sac_state'] = flagEvaluationSacState
+  if (flagEvaluationBetaFeatures !== null) {
+    properties['beta_features'] = flagEvaluationBetaFeatures ? 'on' : 'off'
+  }
   if (sendsStaffProperty(flagEvaluationStaff)) properties['comfy_staff'] = 'true'
   if (consentState === 'granted' && flagEvaluationUserTier) {
     properties['user_tier'] = flagEvaluationUserTier
@@ -364,9 +382,10 @@ export function initTelemetry(opts: InitOptions): void {
     client: 'desktop'
   }
 
-  suppressEmit = !opts.isPackaged
-
   const cfg = readPostHogConfig(opts.isPackaged)
+  const localTestTransport =
+    process.env['E2E'] === '1' && /^http:\/\/127\.0\.0\.1:\d+$/.test(cfg.host)
+  suppressEmit = !opts.isPackaged && !localTestTransport
   if (!cfg.enabled) return
 
   try {
@@ -838,10 +857,16 @@ export function capture(event: string, properties: TelemetryContext = {}): boole
   return captureEvent(event, properties, false)
 }
 
-function captureEvent(event: string, properties: TelemetryContext, forward: boolean): boolean {
-  recordIpcInvocation(`telemetry:${event}`, properties)
+function captureEvent(event: string, context: TelemetryContext, forward: boolean): boolean {
+  recordIpcInvocation(`telemetry:${event}`, context)
   if (!canEmit() || !distinctId) return false
   if (!isAllowedToFire(event)) return false
+  const volume = decideTelemetryVolume(event, installationIdProperty)
+  if (!volume.send) return false
+  const properties =
+    volume.sampleRate === null
+      ? context
+      : { ...context, [TELEMETRY_SAMPLE_RATE_PROPERTY]: volume.sampleRate }
   if (!_checkRateLimit(event)) return false
   if (firebaseWritesQuarantined()) {
     if (
@@ -1231,6 +1256,18 @@ export function forwardToRenderer(event: string, context: TelemetryContext = {})
   }
 }
 
+const FORWARDED_TOKEN_KEYS = [
+  'code',
+  'outcome',
+  'credential_rail',
+  'failure_code',
+  'mismatch_kind',
+  'surface'
+] as const
+const FORWARDED_TOKEN = /^[a-z0-9_]{1,64}$/
+const FORWARDED_VERSION_KEYS = ['frontend_version'] as const
+const FORWARDED_VERSION = /^[0-9A-Za-z.+-]{1,64}$/
+
 export function forwardExceptionToRenderer(context: TelemetryContext = {}, error?: Error): void {
   const allowedKeys = [
     'origin',
@@ -1247,6 +1284,14 @@ export function forwardExceptionToRenderer(context: TelemetryContext = {}, error
   for (const key of allowedKeys) {
     const value = context[key]
     if (!Array.isArray(value)) safeContext[key] = value
+  }
+  for (const key of FORWARDED_TOKEN_KEYS) {
+    const value = context[key]
+    if (typeof value === 'string' && FORWARDED_TOKEN.test(value)) safeContext[key] = value
+  }
+  for (const key of FORWARDED_VERSION_KEYS) {
+    const value = context[key]
+    if (typeof value === 'string' && FORWARDED_VERSION.test(value)) safeContext[key] = value
   }
   const payload = {
     source: String(

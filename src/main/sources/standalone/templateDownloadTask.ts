@@ -5,6 +5,8 @@ import {
   type ModelJobOutcome,
   type ModelJobReleaseIntent
 } from '../../lib/comfyDownloadManager'
+import { isSecurePublicDownloadUrl } from '../../lib/downloadUrlPolicy'
+import { isGatedDownloadError, isTrustedHuggingFaceUrl } from '../../lib/huggingFaceGate'
 import {
   areModelsPresent,
   getModelsBaseDir,
@@ -29,7 +31,7 @@ import {
 import type { InstallationRecord } from '../../installations'
 
 const MODEL_POOL_CONCURRENCY = 3
-const DISK_HEADROOM = 1.05
+export const DISK_HEADROOM = 1.05
 const MODEL_DOWNLOAD_RETRIES = 2
 
 const _templateDownloads = new Map<string, TemplateDownloadState>()
@@ -68,6 +70,7 @@ interface StartOpts {
   sendOutput: (text: string) => void
   models?: TemplateModelDownload[]
   skipInputAssets?: boolean
+  huggingFaceSession?: Electron.Session
 }
 
 export function startTemplateDownloadTask(
@@ -101,7 +104,8 @@ export function startTemplateDownloadTask(
   const taskOpts: StartOpts = {
     sendOutput: log,
     models: opts.models,
-    skipInputAssets: opts.skipInputAssets
+    skipInputAssets: opts.skipInputAssets,
+    huggingFaceSession: opts.huggingFaceSession
   }
 
   log(
@@ -204,7 +208,7 @@ async function runTask(
   templateId: string,
   state: TemplateDownloadState,
   signal: AbortSignal,
-  { sendOutput, models: chosenModels, skipInputAssets }: StartOpts,
+  { sendOutput, models: chosenModels, skipInputAssets, huggingFaceSession }: StartOpts,
   workflowJson: unknown
 ): Promise<void> {
   if (!skipInputAssets) {
@@ -318,6 +322,10 @@ async function runTask(
               directory: f.directory,
               installationId: installation.id,
               source: 'template',
+              ...(huggingFaceSession && isTrustedHuggingFaceUrl(model.url)
+                ? { session: huggingFaceSession }
+                : {}),
+              validateUrl: isSecurePublicDownloadUrl,
               isRetry: attemptCount++ > 0,
               onProgress: (receivedBytes, totalBytes) => {
                 f.received = receivedBytes
@@ -373,8 +381,10 @@ async function runTask(
         if (signal.aborted) return
         f.failed = true
         if (err instanceof ModelJobCancelledError) {
+          f.cancelled = true
           sendOutput(`[templates] ${f.name} was cancelled in Downloads.\n`)
         } else {
+          f.gated = isGatedDownloadError((err as Error).message)
           sendOutput(describeDownloadFailure(f.name, (err as Error).message))
         }
       }

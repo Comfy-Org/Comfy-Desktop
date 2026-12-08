@@ -3,6 +3,8 @@ import * as ipc from '../lib/ipc'
 import { getAppVersion } from '../lib/ipc'
 import { attachSessionDownloadHandler } from '../lib/comfyDownloadManager'
 import { getModelDownloadContentScript } from '../lib/comfyContentScript'
+import { runGateScript } from '../lib/comfyRunGateScript'
+import { hasRunGate, runGateState } from '../catalog/runGate'
 import { getComfyTerminalContentScript } from '../lib/comfyTerminalContentScript'
 import { closeInstallPopouts } from '../lib/popoutWindows'
 import {
@@ -37,6 +39,7 @@ import {
 import type { ComfyWindowEntry } from './registry'
 import { navigatorFor } from './buildNavigator'
 import { createUserAttention } from './userAttention'
+import { reconcileCloudViewSession } from '../auth/cloudViewSession'
 
 const APP_VERSION = getAppVersion()
 
@@ -295,6 +298,9 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
     if (comfyContents.getURL() === 'about:blank') return
     comfyContents.executeJavaScript(COMFY_THEME_OBSERVER_JS).catch(() => {})
     comfyContents.executeJavaScript(getModelDownloadContentScript()).catch(() => {})
+    if (isLocal && hasRunGate(installationId)) {
+      comfyContents.executeJavaScript(runGateScript(runGateState(installationId))).catch(() => {})
+    }
     if (isLocal && TERMINAL_INJECTION_SOURCE_IDS.has(installation.sourceId)) {
       comfyContents.executeJavaScript(getComfyTerminalContentScript()).catch(() => {})
     }
@@ -302,6 +308,7 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
 
     if (!isLocal) {
       comfyContents.executeJavaScript(COMFY_CLOUD_PATCHES_JS).catch(() => {})
+      void reconcileCloudViewSession(comfyContents)
       void refreshCloudUserTier(comfyContents)
       noteCloudEntered()
     } else {
@@ -313,7 +320,10 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
   const navigator = navigatorFor(entry)
   navigator.attach({
     reloadUrl: () => cloudReloadUrl(entry.comfyUrl || comfyUrl, comfyContents.getURL()),
-    mayReload: () => entry.installationId !== null && !fx.relaunchStates.has(entry.installationId)
+    mayReload: () =>
+      entry.installationId !== null &&
+      entry.comfyUrl !== '' &&
+      !fx.relaunchStates.has(entry.installationId)
   })
   const onBeforeInputEvent = (e: Electron.Event, input: Electron.Input): void => {
     if (input.type !== 'keyDown') return
@@ -414,7 +424,7 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
 
   attachSessionDownloadHandler(comfyContents.session)
 
-  navigator.startOpening(comfyUrl)
+  if (comfyUrl) navigator.startOpening(comfyUrl)
 
   entry._installCleanup = (): void => {
     if (entry._installCleanup === null) return

@@ -171,6 +171,92 @@ describe('template model download task', () => {
     forgetTemplateDownload('present-1')
   })
 
+  it('starts template model jobs under the HTTPS policy', async () => {
+    start('policy-1')
+    await vi.waitFor(() => expect(startManagedModelJob).toHaveBeenCalled())
+    const opts = startManagedModelJob.mock.calls[0]![0] as { validateUrl: (url: string) => boolean }
+    expect(opts.validateUrl('https://huggingface.co/o/r/resolve/main/m.safetensors')).toBe(true)
+    expect(opts.validateUrl('http://huggingface.co/o/r/resolve/main/m.safetensors')).toBe(false)
+    expect(opts.validateUrl('http://169.254.169.254/latest/meta-data/')).toBe(false)
+    forgetTemplateDownload('policy-1')
+  })
+
+  it('starts only huggingface.co model jobs in the Hugging Face session', async () => {
+    const huggingFace = { partition: 'persist:huggingface' } as unknown as Electron.Session
+    const hfUrl = 'https://huggingface.co/o/r/resolve/main/a.safetensors'
+    const civitaiUrl = 'https://civitai.com/api/download/models/1'
+    resolveTemplateModelsFromJson.mockReturnValue([
+      { filename: 'a.safetensors', directory: 'checkpoints', url: hfUrl },
+      { filename: 'b.safetensors', directory: 'loras', url: civitaiUrl }
+    ])
+    startTemplateDownloadTask(
+      'session-1',
+      { id: 'install-1' } as unknown as InstallationRecord,
+      'example',
+      0,
+      { sendOutput, huggingFaceSession: huggingFace },
+      WORKFLOW
+    )
+    await vi.waitFor(() => expect(startManagedModelJob).toHaveBeenCalledTimes(2))
+
+    const sessions = Object.fromEntries(
+      startManagedModelJob.mock.calls.map(([opts]) => {
+        const { url, session } = opts as { url: string; session?: unknown }
+        return [url, session]
+      })
+    )
+    expect(sessions).toEqual({ [hfUrl]: huggingFace, [civitaiUrl]: undefined })
+    forgetTemplateDownload('session-1')
+  })
+
+  it('starts model jobs with no session when it was given none', async () => {
+    resolveTemplateModelsFromJson.mockReturnValue([
+      {
+        filename: 'a.safetensors',
+        directory: 'checkpoints',
+        url: 'https://huggingface.co/o/r/resolve/main/a.safetensors'
+      }
+    ])
+    start('session-2')
+    await vi.waitFor(() => expect(startManagedModelJob).toHaveBeenCalled())
+
+    const opts = startManagedModelJob.mock.calls[0]![0] as { session?: unknown }
+    expect(opts.session).toBeUndefined()
+    forgetTemplateDownload('session-2')
+  })
+
+  it('marks a file Hugging Face refused as gated', async () => {
+    startManagedModelJob.mockImplementation(async () => ({
+      id: 'id-gated',
+      url: 'u',
+      savePath: '/tmp/models/checkpoints/m.safetensors',
+      completion: Promise.resolve({
+        status: 'error',
+        error:
+          'Download failed: this model is gated on Hugging Face (HTTP 403). Sign in to Hugging Face and accept its license, then try again.'
+      }),
+      release: vi.fn()
+    }))
+    start('gated-1')
+    await vi.waitFor(() => expect(latest('gated-1')?.status).toBe('error'))
+
+    expect(latest('gated-1')?.gated).toBe(true)
+  })
+
+  it('does not mark a file gated when it failed for another reason', async () => {
+    startManagedModelJob.mockImplementation(async () => ({
+      id: 'id-503',
+      url: 'u',
+      savePath: '/tmp/models/checkpoints/m.safetensors',
+      completion: Promise.resolve({ status: 'error', error: 'Download failed: HTTP 503' }),
+      release: vi.fn()
+    }))
+    start('failed-1')
+    await vi.waitFor(() => expect(latest('failed-1')?.status).toBe('error'))
+
+    expect(latest('failed-1')?.gated).toBe(false)
+  })
+
   it('forgetTemplateDownload aborts an in-flight task, releases its model jobs and drops its state', async () => {
     start('forget-1')
     await vi.waitFor(() => expect(startManagedModelJob).toHaveBeenCalled())

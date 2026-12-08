@@ -1,11 +1,12 @@
+import sharedZh from '@locales/zh.json'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import zh from '@locales/zh.json'
-import { resetAppLocale, switchAppLocaleToChinese } from '../lib/switchAppLocale'
+import { setChromeTestLocale } from '../chromeTestLocale'
+import chromeZh from '../locales/zh.json'
 import type {
   PopupDownloadAction,
   PopupDownloadsState
-} from '../../../preload/comfyTitlePopupPreload'
+} from '@comfyorg/desktop-host-contract/src/types/comfyTitlePopup'
 
 let wrapper: VueWrapper | undefined
 const originalBridge = Object.getOwnPropertyDescriptor(window, '__comfyTitlePopup')
@@ -129,7 +130,7 @@ describe('DownloadsFullView shared controls', () => {
 })
 
 describe('DownloadsFullView reveal action', () => {
-  afterEach(resetAppLocale)
+  afterEach(() => setChromeTestLocale('en'))
 
   const revealButton = (view: VueWrapper) =>
     view
@@ -143,17 +144,17 @@ describe('DownloadsFullView reveal action', () => {
   })
 
   it('translates the reveal action with the app locale', async () => {
-    switchAppLocaleToChinese()
+    setChromeTestLocale('zh')
     const view = await mountView()
-    expect(revealButton(view).text()).toBe(zh.assets.showInFinder)
+    expect(revealButton(view).text()).toBe(sharedZh.assets.showInFinder)
   })
 })
 
 describe('DownloadsFullView status lines', () => {
-  afterEach(resetAppLocale)
+  afterEach(() => setChromeTestLocale('en'))
 
   it('writes a paused download in the app language', async () => {
-    switchAppLocaleToChinese()
+    setChromeTestLocale('zh')
     const view = await mountView({
       active: [
         {
@@ -169,7 +170,7 @@ describe('DownloadsFullView status lines', () => {
 
     const row = view.findAll('.dlm-row').find((r) => r.text().includes('paused.bin'))!
     expect(row.get('.dlm-sub').text()).toBe(
-      zh.downloadsPopup.statusPaused.replace('{progress}', '25%')
+      chromeZh.downloadsPopup.statusPaused.replace('{progress}', '25%')
     )
   })
 
@@ -220,7 +221,7 @@ describe('DownloadsFullView status lines', () => {
   })
 
   it('writes time left and how long ago a download finished in the app language', async () => {
-    switchAppLocaleToChinese()
+    setChromeTestLocale('zh')
     const view = await mountView(timedState())
     expect(subtitles(view)).toEqual({
       secs: '50% · 剩余约 45 秒',

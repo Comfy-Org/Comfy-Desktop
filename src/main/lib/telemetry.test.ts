@@ -4,7 +4,11 @@ import os from 'os'
 import path from 'path'
 import { EventEmitter } from 'events'
 import type { TelemetryValue } from './telemetry'
-import { DEFAULT_POSTHOG_API_KEY, DEFAULT_POSTHOG_HOST } from '../../shared/posthogConfig'
+import {
+  DEFAULT_POSTHOG_API_KEY,
+  DEFAULT_POSTHOG_HOST
+} from '@comfyorg/desktop-host-contract/src/shared/posthogConfig'
+import { installationSampleBucket } from './telemetryVolumePolicy'
 
 vi.mock('electron', () => ({
   app: {
@@ -294,6 +298,7 @@ interface SetupTelemetryOptions {
 }
 
 type PostHogEnvName =
+  | 'E2E'
   | 'POSTHOG_API_KEY'
   | 'POSTHOG_HOST'
   | 'POSTHOG_ENABLED'
@@ -304,6 +309,7 @@ type PostHogEnvName =
   | 'POSTHOG_EXCEPTIONS'
 
 const postHogEnvNames: PostHogEnvName[] = [
+  'E2E',
   'POSTHOG_API_KEY',
   'POSTHOG_HOST',
   'POSTHOG_ENABLED',
@@ -572,6 +578,55 @@ describe('telemetry default event properties', () => {
   })
 })
 
+describe('telemetry volume policy', () => {
+  const SAMPLED_EVENT = 'comfy.desktop.comfyui.assets.seeder.scan_completed'
+  const candidates = Array.from({ length: 200 }, (_, index) => `volume-install-${index}`)
+  const sampledIn = candidates.find((id) => installationSampleBucket(id) < 0.025)!
+  const sampledOut = candidates.find((id) => installationSampleBucket(id) >= 0.025)!
+
+  it('never sends a dropped event', () => {
+    setupTelemetry({ bind: sampledIn })
+    captured.length = 0
+
+    expect(telemetry.capture('billing.capability_read.succeeded', {})).toBe(false)
+    telemetry.emit('app:named_values_shadow_diff_mismatch', {})
+
+    expect(captured).toEqual([])
+  })
+
+  it('sends a sampled event from a sampled-in installation with its sample rate', () => {
+    setupTelemetry({ bind: sampledIn })
+    captured.length = 0
+
+    expect(telemetry.capture(SAMPLED_EVENT, { elapsed_ms: 12 })).toBe(true)
+
+    expect(captured).toHaveLength(1)
+    expect(captured[0]!.properties).toMatchObject({
+      elapsed_ms: 12,
+      telemetry_sample_rate: 0.025,
+      installation_id: sampledIn
+    })
+  })
+
+  it('drops a sampled event from a sampled-out installation without spending its rate budget', () => {
+    setupTelemetry({ bind: sampledOut })
+    captured.length = 0
+
+    for (let i = 0; i < 100; i++) telemetry.capture(SAMPLED_EVENT, {})
+
+    expect(captured).toEqual([])
+  })
+
+  it('leaves events outside the policy without a sample rate', () => {
+    setupTelemetry({ bind: sampledOut })
+    captured.length = 0
+
+    telemetry.capture('comfy.desktop.test.event', {})
+
+    expect(captured[0]!.properties).not.toHaveProperty('telemetry_sample_rate')
+  })
+})
+
 describe('telemetry PostHog client options', () => {
   function constructorOptions(): Record<string, unknown> {
     expect(posthogConstructorCalls).toHaveLength(1)
@@ -680,6 +735,38 @@ describe('telemetry PostHog client options', () => {
       apiKey: 'scoped-key',
       options: { host: 'https://scoped-posthog.example' }
     })
+  })
+
+  it.each([
+    ['emits in E2E with a loopback host', '1', 'http://127.0.0.1:4321', 1],
+    ['suppresses E2E events with the default host', '1', undefined, 0],
+    ['suppresses loopback events outside E2E', undefined, 'http://127.0.0.1:4321', 0],
+    ['suppresses loopback events when E2E is not exactly 1', 'true', 'http://127.0.0.1:4321', 0],
+    ['suppresses E2E events with an https loopback host', '1', 'https://127.0.0.1:4321', 0],
+    ['suppresses E2E events with a remote host', '1', 'http://example.com:4321', 0],
+    ['suppresses E2E events with a portless loopback host', '1', 'http://127.0.0.1', 0],
+    [
+      'suppresses E2E events with loopback as remote credentials',
+      '1',
+      'http://127.0.0.1:4321@example.com',
+      0
+    ],
+    [
+      'suppresses E2E events with loopback inside a remote URL',
+      '1',
+      'https://example.com/?http://127.0.0.1:4321',
+      0
+    ]
+  ])('%s in an unpackaged build', (_title, e2e, host, expectedCount) => {
+    setupTelemetry({
+      isPackaged: false,
+      env: { E2E: e2e, COMFY_DESKTOP_POSTHOG_HOST: host }
+    })
+
+    const event = 'comfy.desktop.sidebar.page_opened'
+    telemetry.capture(event, { from_page: 'home', page: 'apps' })
+
+    expect(captured.filter((call) => call.event === event)).toHaveLength(expectedCount)
   })
 
   it('honors the product-scoped disable switch during unpackaged development', () => {
@@ -915,6 +1002,34 @@ describe('ops-flag person targeting', () => {
       expect(lastPersonProperties()).toEqual({ ...BASE_PROPS, sac_state: 'on' })
     }
   )
+
+  it.each([
+    [true, 'on'],
+    [false, 'off']
+  ] as const)(
+    'sends beta_features with beta %s, with or without consent',
+    async (enabled, value) => {
+      for (const consent of ['granted', 'denied', null] as const) {
+        setupTelemetry({ consent })
+        telemetry.setFlagEvaluationBetaFeatures(enabled)
+
+        await evaluate()
+
+        expect(lastPersonProperties(), `consent ${consent}`).toEqual({
+          ...BASE_PROPS,
+          beta_features: value
+        })
+      }
+    }
+  )
+
+  it('sends no beta_features before the setting has been read', async () => {
+    setupTelemetry({ consent: 'granted' })
+
+    await evaluate()
+
+    expect(lastPersonProperties()).not.toHaveProperty('beta_features')
+  })
 
   it('sends no sac_state before it has been read', async () => {
     setupTelemetry({ consent: 'granted' })
@@ -2781,6 +2896,165 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
       'context'
     ] as Record<string, unknown>
     expect(forwardedContext).not.toHaveProperty('error_message')
+  })
+
+  it('forwards short snake_case code and outcome tokens so rejected edits can be told apart', () => {
+    const target = makeStubWebContents()
+    telemetry.registerTelemetryRelayTarget(target.wc)
+
+    telemetry.forwardExceptionToRenderer(
+      {
+        origin: 'renderer',
+        error_type: 'error_applying_agent_widget_edit',
+        code: 'opaque_widgets',
+        outcome: 'host_rejected'
+      },
+      new Error('error_applying_agent_widget_edit')
+    )
+
+    expect(target.sends[0]).toMatchObject({
+      channel: 'dd-error',
+      data: {
+        context: {
+          error_type: 'error_applying_agent_widget_edit',
+          code: 'opaque_widgets',
+          outcome: 'host_rejected'
+        }
+      }
+    })
+  })
+
+  it('forwards the frontend credential_rail and failure_code tokens on a captured renderer exception', () => {
+    const target = makeStubWebContents()
+    telemetry.registerTelemetryRelayTarget(target.wc)
+
+    telemetry.forwardExceptionToRenderer(
+      {
+        origin: 'renderer',
+        error_type: 'agent_consent_setting_load_failure',
+        credential_rail: 'workspace_token',
+        failure_code: 'session_revoked'
+      },
+      new Error('Comfy account authentication is required')
+    )
+
+    expect(target.sends[0]).toMatchObject({
+      channel: 'dd-error',
+      data: {
+        context: {
+          error_type: 'agent_consent_setting_load_failure',
+          credential_rail: 'workspace_token',
+          failure_code: 'session_revoked'
+        }
+      }
+    })
+  })
+
+  it('forwards the frontend surface and frontend_version and drops malformed ones', () => {
+    const target = makeStubWebContents()
+    telemetry.registerTelemetryRelayTarget(target.wc)
+
+    telemetry.forwardExceptionToRenderer(
+      {
+        origin: 'renderer',
+        error_type: 'agent_crdt_widget_owner_unresolved',
+        surface: 'agent',
+        frontend_version: '1.61.13+abc123'
+      },
+      new Error('widget owner unresolved')
+    )
+    telemetry.forwardExceptionToRenderer({
+      origin: 'renderer',
+      surface: 'Agent Panel',
+      frontend_version: '1.61.13 (local build)'
+    })
+
+    expect(target.sends[0]).toMatchObject({
+      channel: 'dd-error',
+      data: {
+        context: {
+          error_type: 'agent_crdt_widget_owner_unresolved',
+          surface: 'agent',
+          frontend_version: '1.61.13+abc123'
+        }
+      }
+    })
+    const rejected = (target.sends[1]!.data as Record<string, unknown>)['context'] as Record<
+      string,
+      unknown
+    >
+    expect(rejected).not.toHaveProperty('surface')
+    expect(rejected).not.toHaveProperty('frontend_version')
+  })
+
+  it('forwards the frontend graph mismatch_kind token and drops a non-token one', () => {
+    const target = makeStubWebContents()
+    telemetry.registerTelemetryRelayTarget(target.wc)
+
+    telemetry.forwardExceptionToRenderer(
+      {
+        origin: 'renderer',
+        error_type: 'graph_serialization_state_mismatch',
+        outcome: 'degraded',
+        mismatch_kind: 'stored_without_live_adapter'
+      },
+      new Error('Graph serialization state mismatch')
+    )
+    telemetry.forwardExceptionToRenderer({
+      origin: 'renderer',
+      mismatch_kind: 'stored node 12 has no live adapter'
+    })
+
+    expect(target.sends[0]).toMatchObject({
+      channel: 'dd-error',
+      data: {
+        context: {
+          error_type: 'graph_serialization_state_mismatch',
+          outcome: 'degraded',
+          mismatch_kind: 'stored_without_live_adapter'
+        }
+      }
+    })
+    const rejected = (target.sends[1]!.data as Record<string, unknown>)['context'] as Record<
+      string,
+      unknown
+    >
+    expect(rejected).not.toHaveProperty('mismatch_kind')
+  })
+
+  it('drops a credential_rail or failure_code that is not a short snake_case token', () => {
+    const target = makeStubWebContents()
+    telemetry.registerTelemetryRelayTarget(target.wc)
+
+    telemetry.forwardExceptionToRenderer({
+      origin: 'renderer',
+      credential_rail: 'Bearer abc.def',
+      failure_code: '/home/someone/token.json'
+    })
+
+    const forwardedContext = (target.sends[0]!.data as Record<string, unknown>)[
+      'context'
+    ] as Record<string, unknown>
+    expect(forwardedContext).not.toHaveProperty('credential_rail')
+    expect(forwardedContext).not.toHaveProperty('failure_code')
+  })
+
+  it.each([
+    ['free text', 'Widget seed on node 12 was rejected'],
+    ['a path', '/home/someone/ComfyUI/models'],
+    ['an over-long token', 'a'.repeat(65)],
+    ['a number', 404]
+  ])('drops a code that is %s', (_label, code) => {
+    const target = makeStubWebContents()
+    telemetry.registerTelemetryRelayTarget(target.wc)
+
+    telemetry.forwardExceptionToRenderer({ origin: 'renderer', code, outcome: 'Host Rejected' })
+
+    const forwardedContext = (target.sends[0]!.data as Record<string, unknown>)[
+      'context'
+    ] as Record<string, unknown>
+    expect(forwardedContext).not.toHaveProperty('code')
+    expect(forwardedContext).not.toHaveProperty('outcome')
   })
 
   it('suppresses the PostHog exception copy unless the product-scoped flag opts in', () => {

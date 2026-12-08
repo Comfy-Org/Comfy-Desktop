@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto'
-import { bucketError } from '../../shared/errorBucket'
+import { bucketError } from '@comfyorg/desktop-host-contract/src/shared/errorBucket'
 import { ALLOWED_EXTENSIONS } from './downloadFilename'
 import { capture, type TelemetryContext } from './telemetry'
 

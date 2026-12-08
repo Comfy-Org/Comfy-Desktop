@@ -4,6 +4,8 @@ import path from 'path'
 import * as settings from '../settings'
 import { r2MirrorUrl } from './r2Mirror'
 import { diskSpaceShortfall } from './modelDownloadSpace'
+import { refusedDownloadMessage } from './huggingFaceGate'
+import type { DownloadSessionName } from './huggingFaceSession'
 import {
   DEFAULT_SEGMENT_TUNING,
   planSegments,
@@ -15,6 +17,12 @@ import {
   type SegmentTuning,
   type SegmentedRun
 } from './modelDownloadSegments'
+import {
+  downloadUrlPolicyName,
+  isPermittedDownloadUrl,
+  isPermittedRedirect,
+  type DownloadUrlCheck
+} from './downloadUrlPolicy'
 import {
   installStagedAtFinal,
   quarantineOrphanStagedBytes,
@@ -47,10 +55,12 @@ export interface ModelTransferOptions {
   filename: string
   installationId?: string | null
   session?: Electron.Session
+  sessionName?: DownloadSessionName
   expectedSize?: number
   sha256?: string
   idleTimeoutMs?: number
   segmentTuning?: Partial<SegmentTuning>
+  validateUrl?: DownloadUrlCheck
   onProgress?: (p: ModelTransferProgress) => void
 }
 
@@ -121,9 +131,11 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
     filename,
     installationId,
     session,
+    sessionName,
     expectedSize,
     sha256,
     idleTimeoutMs = DEFAULT_IDLE_TIMEOUT_MS,
+    validateUrl = isPermittedDownloadUrl,
     onProgress
   } = opts
   const tuning: SegmentTuning = { ...DEFAULT_SEGMENT_TUNING, ...opts.segmentTuning }
@@ -131,6 +143,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
 
   const stagingPath = stagingPathFor(finalPath)
   const metaPath = stagingMetaPathFor(finalPath)
+  const urlPolicy = downloadUrlPolicyName(validateUrl)
 
   let phase: 'active' | 'terminating' | 'settled' = 'active'
   const claim = (): boolean => {
@@ -248,9 +261,9 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
         } catch {}
       }
 
-      const send = (target: string, onPartSession: boolean): void => {
+      const send = (startUrl: string, onPartSession: boolean): void => {
         const request = net.request({
-          url: target,
+          url: startUrl,
           ...(onPartSession
             ? { session: partSessionFor(slot) }
             : session
@@ -263,6 +276,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
         request.setHeader('User-Agent', USER_AGENT)
         request.setHeader('Range', range)
         request.setHeader('If-Range', ifRange)
+        let target = startUrl
         request.on('redirect', (_status, _method, redirectUrl) => {
           if (!live()) return
           redirectsLeft--
@@ -272,6 +286,11 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
           }
           if (!redirectUrl) {
             handlers.onError(new Error('empty redirect location'))
+            return
+          }
+          if (!isPermittedRedirect(target, redirectUrl, validateUrl)) {
+            drop(request)
+            handlers.onError(new Error('redirected to a URL that is not allowed'))
             return
           }
           const nextOrigin = originOf(redirectUrl)
@@ -286,6 +305,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
             send(redirectUrl, true)
             return
           }
+          target = redirectUrl
           try {
             request.followRedirect()
           } catch (err) {
@@ -342,6 +362,13 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
     validator: { kind: 'etag' | 'last-modified'; value: string },
     sourceUrl: string
   ): void => {
+    if (!validateUrl(sourceUrl)) {
+      try {
+        fs.closeSync(fd)
+      } catch {}
+      failRetaining('Download failed: the download URL is not allowed')
+      return
+    }
     const run = startSegmentedRun({
       fd,
       totalBytes: meta.expectedSize,
@@ -418,6 +445,8 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
     filename,
     installationId: installationId ?? undefined,
     sha256: knownSha256 ?? base.sha256,
+    urlPolicy,
+    sessionName,
     segments,
     segmentsFromMirror: fromMirror ? true : undefined
   })
@@ -483,6 +512,11 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
     if (phase !== 'active') return
     const gen = ++attemptGen
     const stale = (): boolean => phase !== 'active' || gen !== attemptGen
+
+    if (!validateUrl(attemptUrl)) {
+      failRetaining('Download failed: the download URL is not allowed')
+      return
+    }
 
     let resumeFrom = 0
     let existingMeta: StagedDownloadMeta | null = readStagedMeta(metaPath)
@@ -560,7 +594,9 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
         directory,
         filename,
         installationId: installationId ?? undefined,
-        sha256: knownSha256 ?? undefined
+        sha256: knownSha256 ?? undefined,
+        urlPolicy,
+        sessionName
       })
       if (!durable) {
         failRetaining('Download failed: cannot write staging metadata')
@@ -569,6 +605,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
     }
 
     let redirectsLeft = MAX_REDIRECTS
+    let currentUrl = attemptUrl
     let request: Electron.ClientRequest
     try {
       request = net.request({
@@ -608,6 +645,11 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
           failRetaining('Download failed: empty redirect location')
           return
         }
+        if (!isPermittedRedirect(currentUrl, redirectUrl, validateUrl)) {
+          failRetaining('Download failed: redirected to a URL that is not allowed')
+          return
+        }
+        currentUrl = redirectUrl
         try {
           request.followRedirect()
         } catch (err) {
@@ -652,7 +694,11 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
         const isResumed = status === 206 && resumeFrom > 0
         if (!isResumed && status !== 200) {
           clearIdle()
-          const message = `Download failed: HTTP ${status}`
+          const message = refusedDownloadMessage(
+            currentUrl,
+            status,
+            headerString(response.headers['x-error-code'])
+          )
           if (resumeFrom === 0 && maybeTryMirror()) {
             try {
               request.abort()
@@ -787,7 +833,9 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
           directory,
           filename,
           installationId: installationId ?? undefined,
-          sha256: knownSha256 ?? existingMeta?.sha256
+          sha256: knownSha256 ?? existingMeta?.sha256,
+          urlPolicy,
+          sessionName
         }
         if (!writeStagedMeta(metaPath, meta)) {
           failRetaining('Download failed: cannot write staging metadata')

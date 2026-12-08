@@ -3,8 +3,8 @@ import type { WebContentsView } from 'electron'
 import path from 'path'
 import { titleBarApps, TITLE_BAR_APPS_CHANNEL } from '../apps/appPageView'
 import { createWebContentsView } from '../lib/webContentsViewLifetime'
-import type { DatadogForwardedError } from '../../types/ipc'
-import type { NewWindowDashboardPage } from '../../shared/dashboardPages'
+import type { DatadogForwardedError } from '@comfyorg/desktop-host-contract/src/types/ipc'
+import type { NewWindowDashboardPage } from '@comfyorg/desktop-host-contract/src/shared/dashboardPages'
 import type { InstallationRecord } from '../installations'
 import { getAppVersion } from '../lib/ipc'
 import { hasBuildsRunningForAppsOnly, stopEveryBuildRunningForAppsOnly } from '../apps/localComfy'
@@ -21,7 +21,12 @@ import {
   isFirebaseAuthHandlerUrl,
   type SignInFailureContext
 } from '../auth/firebaseBridge'
-import { isCheckoutUrl, isLikelyDownloadUrl, shouldOpenInPopup } from '../lib/allowedPopups'
+import {
+  isCheckoutUrl,
+  isLikelyDownloadUrl,
+  shouldOpenInPopup,
+  startPopupDownload
+} from '../lib/allowedPopups'
 import { COMFY_BG, TITLEBAR_BG } from '../lib/theme'
 import {
   TITLEBAR_HEIGHT,
@@ -743,7 +748,7 @@ export function buildComfyView(
       }
     }
     if (isLikelyDownloadUrl(childUrl)) {
-      comfyContents.session.downloadURL(childUrl)
+      startPopupDownload(comfyContents.session, childUrl)
       return { action: 'deny' }
     }
     void tryOpenExternalUrl(childUrl)

@@ -18,8 +18,11 @@ vi.mock('./draftLinks', () => ({ cloudIdentity: vi.fn(), signedInAccount: vi.fn(
 vi.mock('./appsCatalog', () => ({ listApps: vi.fn() }))
 
 import {
+  draftForHiddenApp,
   forgetHiddenApps,
   hiddenPageUrlOf,
+  hubPageForHiddenApp,
+  hubPageUrlOf,
   listHiddenApps,
   pageUrlForHiddenApp,
   pictureForHiddenApp,
@@ -37,6 +40,8 @@ const UID = '0b0e6b7a-6a43-4f43-9d8e-1f2a3b4c5d6e'
 const VERSION = '9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d'
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const MAX_STILL_BYTES = 2 * 1024 * 1024
+const MAX_APP_JSON_BYTES = 16 * 1024
+const NO_TAGS = { makes: [], industries: [], runsOn: [], paid: false }
 
 type PageAnswer = () => Response | Promise<Response>
 
@@ -47,6 +52,7 @@ let clock: number
 let catalogPages: Map<string, PageAnswer>
 let livePages: Set<string>
 let stills: Map<string, PageAnswer>
+let appJsons: Map<string, PageAnswer>
 
 const fetchMock = vi.fn(async (url: string, _init: RequestInit): Promise<Response> => {
   if (url.startsWith(`${CATALOG}/staff-apps?`)) {
@@ -56,6 +62,9 @@ const fetchMock = vi.fn(async (url: string, _init: RequestInit): Promise<Respons
   }
   if (url.startsWith(`${CATALOG}/staff-apps/`)) {
     return (await stills.get(url)?.()) ?? new Response(null, { status: 404 })
+  }
+  if (url.endsWith('/app.json')) {
+    return (await appJsons.get(url)?.()) ?? new Response(null, { status: 404 })
   }
   if (url.startsWith('https://comfy.org/')) {
     return new Response(null, { status: livePages.has(url) ? 200 : 404 })
@@ -110,6 +119,14 @@ function pageUrl(slug: string): string {
   return `https://comfy.org/apps/${slug}/desktop.html`
 }
 
+function appJsonUrl(slug: string, origin = 'https://comfy.org'): string {
+  return `${origin}/apps/${slug}/app.json`
+}
+
+function appJsonCalls(): string[] {
+  return fetchMock.mock.calls.map(([url]) => url).filter((url) => url.endsWith('/app.json'))
+}
+
 function catalogCalls(): string[] {
   return fetchMock.mock.calls
     .map(([url]) => url)
@@ -138,6 +155,7 @@ beforeEach(() => {
   catalogPages = new Map([['', pageOf([row('explore-worlds')])]])
   livePages = new Set()
   stills = new Map()
+  appJsons = new Map()
   mocks.appsLocation = {
     url: 'https://comfy.org/apps/',
     origin: 'https://comfy.org',
@@ -258,7 +276,7 @@ describe('who sees hidden apps', () => {
 })
 
 describe('the hidden apps listed', () => {
-  it('lists every app page that is not on the published list, once each', async () => {
+  it('lists every app page once, the ones on the Apps tab too', async () => {
     catalogPages.set(
       '',
       pageOf([
@@ -274,14 +292,16 @@ describe('the hidden apps listed', () => {
 
     const { apps } = await listHiddenApps(deps())
 
-    expect(apps.map((app) => app.id)).toEqual(['explore-worlds', 'relight'])
-    expect(apps[0]).toEqual({
+    expect(apps.map((app) => app.id)).toEqual(['remove-background', 'explore-worlds', 'relight'])
+    expect(apps[1]).toEqual({
       id: 'explore-worlds',
       title: 'Title of explore-worlds',
       description: 'About explore-worlds',
       covers: [],
       reasons: [],
-      page: 'missing'
+      page: 'missing',
+      stage: 'off',
+      tags: NO_TAGS
     })
   })
 
@@ -430,6 +450,14 @@ describe('the page a hidden app opens', () => {
     expect(pageUrlForHiddenApp('never-listed', deps())).toBeNull()
   })
 
+  it('opens the comfy.org page of an app on the Apps tab from the list', async () => {
+    catalogPages.set('', pageOf([row('remove-background')]))
+    livePages.add(pageUrl('remove-background'))
+    await listHiddenApps(deps())
+
+    expect(pageUrlForHiddenApp('remove-background', deps())).toBe(pageUrl('remove-background'))
+  })
+
   it('opens nothing once the page has left the apps scope Desktop uses', async () => {
     livePages.add(pageUrl('explore-worlds'))
     await listHiddenApps(deps())
@@ -465,6 +493,364 @@ describe('the page a hidden app opens', () => {
     expect(titleForHiddenApp('explore-worlds', deps())).toBe('Title of explore-worlds')
     expect(pictureForHiddenApp('explore-worlds', deps())).toMatch(/^data:image\/png;base64,/)
     expect(titleForHiddenApp('relight', deps())).toBeNull()
+  })
+})
+
+describe('a hidden app with no page on comfy.org', () => {
+  const DRAFT = 'https://comfy-website-preview-pr-445.vercel.app/apps/compose-scene/desktop.html'
+
+  function listedOpening(): Promise<[string, string, string | undefined][]> {
+    return listHiddenApps(deps()).then(({ apps }) =>
+      apps.map((app) => [app.id, app.page, app.opens])
+    )
+  }
+
+  it('opens its draft page on a comfy-website preview, and says so on the card', async () => {
+    catalogPages.set('', pageOf([row('compose-scene', { enabled: false, draft_page: DRAFT })]))
+
+    expect(await listedOpening()).toEqual([['compose-scene', 'missing', 'draft']])
+    expect(draftForHiddenApp('compose-scene', deps())).toEqual({
+      origin: 'https://comfy-website-preview-pr-445.vercel.app',
+      path: '/apps/compose-scene/desktop.html',
+      slug: 'compose-scene',
+      pr: 445,
+      mount: '/'
+    })
+    expect(pageUrlForHiddenApp('compose-scene', deps())).toBeNull()
+  })
+
+  it('opens its comfy.org page, not the draft, once comfy.org has one', async () => {
+    catalogPages.set('', pageOf([row('compose-scene', { draft_page: DRAFT })]))
+    livePages.add(pageUrl('compose-scene'))
+
+    expect(await listedOpening()).toEqual([['compose-scene', 'live', undefined]])
+    expect(draftForHiddenApp('compose-scene', deps())).toBeNull()
+    expect(pageUrlForHiddenApp('compose-scene', deps())).toBe(pageUrl('compose-scene'))
+  })
+
+  it('opens no draft while the comfy.org page could not be checked', async () => {
+    catalogPages.set('', pageOf([row('compose-scene', { draft_page: DRAFT })]))
+    const fetch = vi.fn(async (url: string, init: RequestInit) =>
+      url === pageUrl('compose-scene') ? new Response(null, { status: 503 }) : fetchMock(url, init)
+    )
+
+    const { apps } = await listHiddenApps(deps({ fetch }))
+
+    expect(apps.map((app) => [app.page, app.opens])).toEqual([['unchecked', undefined]])
+    expect(draftForHiddenApp('compose-scene', deps())).toBeNull()
+  })
+
+  it.each([
+    [
+      'for another app',
+      'https://comfy-website-preview-pr-445.vercel.app/apps/upscale/desktop.html'
+    ],
+    ['on another site', 'https://evil.example/apps/compose-scene/desktop.html'],
+    ['on comfy.org itself', 'https://comfy.org/apps/compose-scene/desktop.html'],
+    ['over plain http', 'http://comfy-website-preview-pr-445.vercel.app/apps/compose-scene/'],
+    ['with a sign-in', 'https://me:pw@comfy-website-preview-pr-445.vercel.app/apps/compose-scene/'],
+    ['that is not text', { href: DRAFT }]
+  ])('opens no draft page %s, and says there is no page', async (_label, draftPage) => {
+    catalogPages.set('', pageOf([row('compose-scene', { draft_page: draftPage })]))
+
+    expect(await listedOpening()).toEqual([['compose-scene', 'missing', undefined]])
+    expect(draftForHiddenApp('compose-scene', deps())).toBeNull()
+  })
+
+  it('opens the Hub page of a Hub-only app on comfy.org', async () => {
+    catalogPages.set(
+      '',
+      pageOf([row('reshoot', { on_desktop: false, hub_page: '/hub/apps/reshoot/' })])
+    )
+
+    expect(await listedOpening()).toEqual([['reshoot', 'missing', 'hub']])
+    expect(await hubPageForHiddenApp('reshoot', deps())).toBe('https://comfy.org/hub/apps/reshoot/')
+    expect(draftForHiddenApp('reshoot', deps())).toBeNull()
+  })
+
+  it('opens the draft page of a Hub-only app that has both', async () => {
+    catalogPages.set(
+      '',
+      pageOf([
+        row('compose-scene', { on_desktop: false, draft_page: DRAFT, hub_page: '/hub/apps/x/' })
+      ])
+    )
+
+    expect(await listedOpening()).toEqual([['compose-scene', 'missing', 'draft']])
+    expect(await hubPageForHiddenApp('compose-scene', deps())).toBeNull()
+  })
+
+  it('opens no Hub page for an app listed for Desktop', async () => {
+    catalogPages.set('', pageOf([row('reshoot', { hub_page: '/hub/apps/reshoot/' })]))
+
+    expect(await listedOpening()).toEqual([['reshoot', 'missing', undefined]])
+    expect(await hubPageForHiddenApp('reshoot', deps())).toBeNull()
+  })
+
+  it.each([
+    ['a full address', 'https://evil.example/hub/apps/reshoot/'],
+    ['an address on another host', '//evil.example/hub/apps/reshoot/'],
+    ['a path outside the Hub', '/apps/reshoot/desktop.html'],
+    ['a path that climbs out', '/hub/../admin'],
+    ['a query', '/hub/apps/reshoot/?next=https://evil.example'],
+    ['something that is not text', 42]
+  ])('opens no Hub page given %s', async (_label, hubPage) => {
+    catalogPages.set('', pageOf([row('reshoot', { on_desktop: false, hub_page: hubPage })]))
+
+    expect(await listedOpening()).toEqual([['reshoot', 'missing', undefined]])
+    expect(await hubPageForHiddenApp('reshoot', deps())).toBeNull()
+  })
+
+  it('builds the Hub address on comfy.org only from a plain Hub path', () => {
+    expect(hubPageUrlOf('/hub/apps/reshoot/')).toBe('https://comfy.org/hub/apps/reshoot/')
+    expect(hubPageUrlOf('/hub/apps/reshoot')).toBe('https://comfy.org/hub/apps/reshoot')
+    expect(hubPageUrlOf('/hub/')).toBeNull()
+    expect(hubPageUrlOf('/hub//evil.example')).toBeNull()
+    expect(hubPageUrlOf(`/hub/${'a'.repeat(300)}`)).toBeNull()
+  })
+
+  it('opens no Hub page for someone who is no longer staff, or another account', async () => {
+    catalogPages.set(
+      '',
+      pageOf([row('reshoot', { on_desktop: false, hub_page: '/hub/apps/reshoot/' })])
+    )
+    await listHiddenApps(deps())
+
+    account = { email: 'someone@gmail.com', signInProvider: 'google.com' }
+    expect(await hubPageForHiddenApp('reshoot', deps())).toBeNull()
+
+    account = STAFF
+    owner = OTHER_OWNER
+    expect(await hubPageForHiddenApp('reshoot', deps())).toBeNull()
+    expect(draftForHiddenApp('reshoot', deps())).toBeNull()
+  })
+
+  it('opens no Hub page when the account changes while Desktop checks it is staff', async () => {
+    catalogPages.set(
+      '',
+      pageOf([row('reshoot', { on_desktop: false, hub_page: '/hub/apps/reshoot/' })])
+    )
+    await listHiddenApps(deps())
+
+    const signedInAccount = vi.fn(async () => {
+      owner = OTHER_OWNER
+      return STAFF
+    })
+
+    expect(await hubPageForHiddenApp('reshoot', deps({ signedInAccount }))).toBeNull()
+  })
+
+  it('opens nothing for an id that is not text or not on the list', async () => {
+    catalogPages.set('', pageOf([row('compose-scene', { draft_page: DRAFT })]))
+    await listHiddenApps(deps())
+
+    expect(draftForHiddenApp(42, deps())).toBeNull()
+    expect(draftForHiddenApp('never-listed', deps())).toBeNull()
+    expect(await hubPageForHiddenApp(null, deps())).toBeNull()
+  })
+})
+
+describe('the stage of each app', () => {
+  const PREVIEW = 'https://comfy-website-preview-pr-445.vercel.app'
+  const DRAFT = `${PREVIEW}/apps/compose-scene/desktop.html`
+
+  function stages(): Promise<[string, string][]> {
+    return listHiddenApps(deps()).then(({ apps }) => apps.map((app) => [app.id, app.stage]))
+  }
+
+  it('puts an app on the Apps tab in Production, whatever its page or draft', async () => {
+    const draft = `${PREVIEW}/apps/remove-background/desktop.html`
+    catalogPages.set('', pageOf([row('remove-background', { draft_page: draft })]))
+
+    expect(await stages()).toEqual([['remove-background', 'production']])
+    livePages.add(pageUrl('remove-background'))
+    forgetHiddenApps()
+    expect(await stages()).toEqual([['remove-background', 'production']])
+  })
+
+  it('puts an app on the Apps tab by its catalog id, not its slug, in Production', async () => {
+    published = [UID]
+    catalogPages.set('', pageOf([row('story-maker')]))
+
+    expect(await stages()).toEqual([['story-maker', 'production']])
+  })
+
+  it('puts an app in Production only by its own catalog id', async () => {
+    published = ['7d1c2b3a-4e5f-4a6b-9c8d-0e1f2a3b4c5d']
+    catalogPages.set('', pageOf([row('relight', { enabled: false })]))
+
+    expect(await stages()).toEqual([['relight', 'off']])
+  })
+
+  it('puts an app with no comfy.org page and a preview in Test', async () => {
+    catalogPages.set('', pageOf([row('compose-scene', { enabled: false, draft_page: DRAFT })]))
+
+    expect(await stages()).toEqual([['compose-scene', 'test']])
+  })
+
+  it.each([
+    ['turned off', { enabled: false }],
+    ['never published', { status: 'not_live' }],
+    ['only on the Hub', { on_desktop: false }],
+    ['live in the catalog', {}]
+  ])(
+    'puts an app %s with a comfy.org page, not on the Apps tab, in Staging',
+    async (_label, fields) => {
+      catalogPages.set('', pageOf([row('compose-scene', { ...fields, draft_page: DRAFT })]))
+      livePages.add(pageUrl('compose-scene'))
+
+      expect(await stages()).toEqual([['compose-scene', 'staging']])
+    }
+  )
+
+  it('puts an app with no comfy.org page and no preview in Off', async () => {
+    catalogPages.set('', pageOf([row('relight', { enabled: false })]))
+
+    expect(await stages()).toEqual([['relight', 'off']])
+  })
+
+  it('puts an app whose comfy.org page could not be checked in Off', async () => {
+    catalogPages.set('', pageOf([row('compose-scene', { draft_page: DRAFT })]))
+    const fetch = vi.fn(async (url: string, init: RequestInit) =>
+      url === pageUrl('compose-scene') ? new Response(null, { status: 503 }) : fetchMock(url, init)
+    )
+
+    const { apps } = await listHiddenApps(deps({ fetch }))
+
+    expect(apps.map((app) => [app.page, app.stage])).toEqual([['unchecked', 'off']])
+  })
+})
+
+describe('the tags from app.json', () => {
+  const PREVIEW = 'https://comfy-website-preview-pr-445.vercel.app'
+  const DRAFT = `${PREVIEW}/apps/compose-scene/desktop.html`
+  const SAYS_TOO_BIG = { headers: { 'content-length': String(MAX_APP_JSON_BYTES + 1) } }
+  const TOO_MUCH = 'x'.repeat(MAX_APP_JSON_BYTES)
+
+  function appJson(body: unknown, init: ResponseInit = {}): PageAnswer {
+    return () => new Response(JSON.stringify(body), init)
+  }
+
+  async function tagsOf(slug: string): Promise<unknown> {
+    const { apps } = await listHiddenApps(deps())
+    return apps.find((app) => app.id === slug)?.tags
+  }
+
+  it('reads the tags of a Staging app from its comfy.org app.json, with no sign-in and no redirects', async () => {
+    livePages.add(pageUrl('explore-worlds'))
+    appJsons.set(
+      appJsonUrl('explore-worlds'),
+      appJson({ makes: ['video', 'picture'], industries: ['vfx'], runs_on: ['cloud'], paid: true })
+    )
+
+    expect(await tagsOf('explore-worlds')).toEqual({
+      makes: ['picture', 'video'],
+      industries: ['vfx'],
+      runsOn: ['cloud'],
+      paid: true
+    })
+    const asked = fetchMock.mock.calls.find(([url]) => url === appJsonUrl('explore-worlds'))
+    expect(asked?.[1].redirect).toBe('error')
+    expect(asked?.[1].headers).toBeUndefined()
+    expect(asked?.[1].signal).toBeInstanceOf(AbortSignal)
+  })
+
+  it('reads the tags of a Production app from its comfy.org app.json', async () => {
+    catalogPages.set('', pageOf([row('remove-background')]))
+    livePages.add(pageUrl('remove-background'))
+    appJsons.set(appJsonUrl('remove-background'), appJson({ makes: ['picture'] }))
+
+    expect(await tagsOf('remove-background')).toEqual({ ...NO_TAGS, makes: ['picture'] })
+  })
+
+  it('reads the tags of a Test app from its preview, not from comfy.org', async () => {
+    catalogPages.set('', pageOf([row('compose-scene', { enabled: false, draft_page: DRAFT })]))
+    appJsons.set(appJsonUrl('compose-scene', PREVIEW), appJson({ industries: ['architecture'] }))
+
+    expect(await tagsOf('compose-scene')).toEqual({ ...NO_TAGS, industries: ['architecture'] })
+    expect(appJsonCalls()).toEqual([appJsonUrl('compose-scene', PREVIEW)])
+  })
+
+  it('reads no app.json for an Off app', async () => {
+    catalogPages.set('', pageOf([row('relight', { enabled: false })]))
+
+    expect(await tagsOf('relight')).toEqual(NO_TAGS)
+    expect(appJsonCalls()).toEqual([])
+  })
+
+  it('reads no app.json from an apps site that is not https', async () => {
+    mocks.appsLocation = {
+      url: 'http://localhost:4321/apps/',
+      origin: 'http://localhost:4321',
+      scopePath: '/apps/'
+    }
+    const fetch = vi.fn(async (url: string, init: RequestInit) =>
+      url.startsWith('http://localhost:4321/apps/') && url.endsWith('desktop.html')
+        ? new Response(null, { status: 200 })
+        : fetchMock(url, init)
+    )
+
+    const { apps } = await listHiddenApps(deps({ fetch }))
+
+    expect(apps.map((app) => [app.stage, app.tags])).toEqual([['staging', NO_TAGS]])
+    expect(fetch.mock.calls.some(([url]) => url.endsWith('/app.json'))).toBe(false)
+  })
+
+  it('keeps only the values on the fixed lists, once each, in list order', async () => {
+    livePages.add(pageUrl('explore-worlds'))
+    appJsons.set(
+      appJsonUrl('explore-worlds'),
+      appJson({
+        makes: ['3d', 'music', 'picture', '3d', 7, null],
+        industries: ['social', 'gaming', 'VFX', 'photography'],
+        runs_on: ['local', 'phone'],
+        paid: 'yes',
+        title: 'Ignored'
+      })
+    )
+
+    expect(await tagsOf('explore-worlds')).toEqual({
+      makes: ['picture', '3d'],
+      industries: ['photography', 'social'],
+      runsOn: ['local'],
+      paid: false
+    })
+  })
+
+  it.each([
+    ['is missing', () => new Response(null, { status: 404 })],
+    ['fails on the server', () => new Response(null, { status: 500 })],
+    ['is not JSON', () => new Response('<html>not json</html>')],
+    ['is a list', appJson(['picture'])],
+    ['is null', appJson(null)],
+    ['has lists that are not lists', appJson({ makes: 'picture', industries: { vfx: true } })],
+    ['says it is too big', appJson({ makes: ['picture'] }, SAYS_TOO_BIG)],
+    ['turns out too big', appJson({ makes: ['picture'], filler: TOO_MUCH })],
+    ['is empty', () => new Response('')],
+    ['redirects', () => Promise.reject(new TypeError('fetch failed'))],
+    ['times out', () => Promise.reject(new DOMException('timed out', 'TimeoutError'))]
+  ])('shows the card with no tags when app.json %s', async (_label, answer) => {
+    livePages.add(pageUrl('explore-worlds'))
+    appJsons.set(appJsonUrl('explore-worlds'), answer)
+
+    const listed = await listHiddenApps(deps())
+
+    expect(listed).toEqual({
+      apps: [expect.objectContaining({ id: 'explore-worlds', stage: 'staging', tags: NO_TAGS })]
+    })
+  })
+
+  it('reads an app.json right at the size cap', async () => {
+    livePages.add(pageUrl('explore-worlds'))
+    const body = JSON.stringify({ makes: ['sound'], filler: '' })
+    const padded = JSON.stringify({
+      makes: ['sound'],
+      filler: 'x'.repeat(MAX_APP_JSON_BYTES - body.length)
+    })
+    expect(padded).toHaveLength(MAX_APP_JSON_BYTES)
+    appJsons.set(appJsonUrl('explore-worlds'), () => new Response(padded))
+
+    expect(await tagsOf('explore-worlds')).toEqual({ ...NO_TAGS, makes: ['sound'] })
   })
 })
 

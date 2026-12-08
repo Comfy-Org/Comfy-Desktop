@@ -22,16 +22,16 @@ import {
   revealOutputFile,
   trashOutputFile
 } from './outputFolders'
-import type { CloudAssetLookup } from '../../types/ipc'
+import type { CloudAssetLookup } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { runPool } from '../sources/standalone/templateDownloadCore'
 import { mediaFactsFromBytes } from './mediaFacts'
-import { LOCAL_ASSETS_SOURCE } from '../../types/ipc'
+import { LOCAL_ASSETS_SOURCE } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type {
   AssetKind,
   AssetSummary,
   CloudAssetPage,
   CloudAssetPageRequest
-} from '../../types/ipc'
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 const ASSETS_LIST_CHANNEL = 'assets:list'
 const ASSETS_DOWNLOAD_CHANNEL = 'assets:download'
@@ -256,6 +256,7 @@ async function addMediaFacts(summary: AssetSummary, deadline: AbortSignal): Prom
   try {
     const res = await fetch(summary.previewUrl, {
       headers: { Range: `bytes=0-${limit - 1}` },
+      redirect: 'error',
       signal: AbortSignal.any([AbortSignal.timeout(REQUEST_TIMEOUT_MS), deadline])
     })
     if (!res.ok) return

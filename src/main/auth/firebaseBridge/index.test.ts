@@ -14,7 +14,7 @@ const h = vi.hoisted(() => ({
   bindSignedInUser: vi.fn(),
   capture: vi.fn(),
   emit: vi.fn(),
-  injectSession: vi.fn(() => Promise.resolve(true)),
+  injectSession: vi.fn(() => Promise.resolve('injected')),
   openExternal: vi.fn(() => Promise.resolve()),
   releaseSessionInjection: vi.fn(),
   restoreParentWindow: vi.fn(),
@@ -270,9 +270,56 @@ describe('handleFirebasePopup legacy flow', () => {
     expect(h.restoreParentWindow).toHaveBeenCalledOnce()
   })
 
+  it.each([
+    ['a local ComfyUI view without reloading it', 'http://127.0.0.1:8188/', true],
+    ['a Cloud view with a reload', 'https://cloud.comfy.org/', false]
+  ])('signs %s', async (_label, url, signInWithoutReload) => {
+    const user = { uid: 'user-1' }
+    h.startBridgeServer.mockResolvedValue({
+      url: 'http://localhost:9876/',
+      signInPromise: Promise.resolve({ user, apiKey: 'api-key' }),
+      close: vi.fn()
+    })
+
+    const flow = handleFirebasePopup(AUTH_URL, fakeContents(url))
+    await vi.runAllTimersAsync()
+    await flow
+
+    expect(h.injectSession).toHaveBeenCalledWith(
+      expect.anything(),
+      new URL(url).origin,
+      user,
+      'api-key',
+      { signInWithoutReload }
+    )
+  })
+
+  it('reports a failed sign-in when the page could not save the session', async () => {
+    h.injectSession.mockResolvedValueOnce('session_unsaved')
+    h.startBridgeServer.mockResolvedValue({
+      url: 'http://localhost:9876/',
+      signInPromise: Promise.resolve({ user: { uid: 'user-1' }, apiKey: 'api-key' }),
+      close: vi.fn()
+    })
+    const onError = vi.fn()
+
+    const flow = handleFirebasePopup(AUTH_URL, fakeContents('http://127.0.0.1:8188/'), {
+      onError
+    })
+    await vi.runAllTimersAsync()
+    await flow
+
+    expect(h.bindSignedInUser).not.toHaveBeenCalled()
+    expect(h.emit).toHaveBeenCalledWith(
+      'comfy.desktop.auth.sign_in_failed',
+      expect.objectContaining({ flow: 'loopback_bridge' })
+    )
+    expect(onError).toHaveBeenCalledOnce()
+  })
+
   it('does not bind when legacy session injection fails', async () => {
     const contents = fakeContents()
-    h.injectSession.mockResolvedValueOnce(false)
+    h.injectSession.mockResolvedValueOnce('kept')
     h.startBridgeServer.mockResolvedValue({
       url: 'http://localhost:9876/',
       signInPromise: Promise.resolve({ user: { uid: 'user-1' }, apiKey: 'api-key' }),
