@@ -11,6 +11,7 @@ import {
   Images,
   Laptop,
   LoaderCircle,
+  Monitor,
   PanelsTopLeft,
   Plus,
   Server,
@@ -261,23 +262,45 @@ const buildRows = computed(() =>
 const anyBuildStarting = computed(() => buildRows.value.some((row) => row.starting))
 
 type BuildRowState = (typeof buildRows.value)[number]
-type BuildGroupKey = 'local' | 'cloud'
+type DeviceGroupKey = 'local' | 'remote'
+type BuildGroupKey = DeviceGroupKey | 'cloud'
 type GroupedBuildItem =
   | { kind: 'group'; key: BuildGroupKey; folded: boolean }
   | { kind: 'build'; key: string; row: BuildRowState }
   | { kind: 'deployment'; key: string; deployment: DevPlatformCloudBuild }
   | { kind: 'toggle'; key: BuildGroupKey; expanded: boolean; count: number }
 
+const BUILD_GROUP_ICONS: Record<BuildGroupKey, Component> = {
+  local: Laptop,
+  remote: Monitor,
+  cloud: Cloud
+}
+
 const groupedBuilds = computed(() => managedBuildsStore.enabled)
-const foldedGroups = ref<Record<BuildGroupKey, boolean>>({ local: false, cloud: false })
-const localExpanded = ref(false)
+const foldedGroups = ref<Record<BuildGroupKey, boolean>>({
+  local: false,
+  remote: false,
+  cloud: false
+})
+const expandedDeviceGroups = ref<Record<DeviceGroupKey, boolean>>({ local: false, remote: false })
+
+function groupLabel(key: BuildGroupKey): string {
+  if (key === 'local') return t('sidebar.thisComputer')
+  if (key === 'remote') return t('installType.remote')
+  return t('sidebar.cloud')
+}
 
 function toggleGroup(key: BuildGroupKey): void {
   foldedGroups.value = { ...foldedGroups.value, [key]: !foldedGroups.value[key] }
 }
 
-function toggleLocal(): void {
-  localExpanded.value = !localExpanded.value
+function toggleShowAll(key: BuildGroupKey): void {
+  if (key === 'cloud') toggleDeployments()
+  else
+    expandedDeviceGroups.value = {
+      ...expandedDeviceGroups.value,
+      [key]: !expandedDeviceGroups.value[key]
+    }
 }
 
 function toggleDeployments(): void {
@@ -292,32 +315,27 @@ function previewOf<T>(rows: T[], expanded: boolean, isActive: (row: T) => boolea
   return activeBeyond ? [...preview, activeBeyond] : preview
 }
 
+function deviceGroupOf(build: Installation): DeviceGroupKey {
+  return build.sourceCategory === 'remote' ? 'remote' : 'local'
+}
+
 const groupedItems = computed<GroupedBuildItem[]>(() => {
-  const localRows = buildRows.value.filter((row) => !isCloudBuild(row.build))
   const cloudRows = buildRows.value.filter((row) => isCloudBuild(row.build))
   const deployments = cloudDeployments.running.value
   const items: GroupedBuildItem[] = []
 
-  if (localRows.length > 0) {
-    items.push({ kind: 'group', key: 'local', folded: foldedGroups.value.local })
-    if (!foldedGroups.value.local) {
-      const shownLocal = previewOf(
-        localRows,
-        localExpanded.value,
-        (row) => row.build.id === activeBuildId
-      )
-      shownLocal.forEach((row) => items.push({ kind: 'build', key: row.build.id, row }))
-      if (
-        shownLocal.length < localRows.length ||
-        (localExpanded.value && localRows.length > SIDEBAR_DEPLOYMENT_PREVIEW)
-      )
-        items.push({
-          kind: 'toggle',
-          key: 'local',
-          expanded: localExpanded.value,
-          count: localRows.length
-        })
-    }
+  for (const key of ['local', 'remote'] as const) {
+    const rows = buildRows.value.filter(
+      (row) => !isCloudBuild(row.build) && deviceGroupOf(row.build) === key
+    )
+    if (rows.length === 0) continue
+    items.push({ kind: 'group', key, folded: foldedGroups.value[key] })
+    if (foldedGroups.value[key]) continue
+    const expanded = expandedDeviceGroups.value[key]
+    const shown = previewOf(rows, expanded, (row) => row.build.id === activeBuildId)
+    shown.forEach((row) => items.push({ kind: 'build', key: row.build.id, row }))
+    if (shown.length < rows.length || (expanded && rows.length > SIDEBAR_DEPLOYMENT_PREVIEW))
+      items.push({ kind: 'toggle', key, expanded, count: rows.length })
   }
 
   if (cloudRows.length > 0 || deployments.length > 0) {
@@ -675,13 +693,13 @@ function openSettings(): void {
                       @click="toggleGroup(item.key)"
                     >
                       <component
-                        :is="item.key === 'local' ? Laptop : Cloud"
+                        :is="BUILD_GROUP_ICONS[item.key]"
                         :size="15"
                         class="shrink-0"
                         aria-hidden="true"
                       />
                       <span class="min-w-0 flex-1 truncate text-left">{{
-                        item.key === 'local' ? t('sidebar.thisComputer') : t('sidebar.cloud')
+                        groupLabel(item.key)
                       }}</span>
                       <ChevronDown
                         :size="13"
@@ -800,11 +818,11 @@ function openSettings(): void {
                         size="unset"
                         class="h-7 w-full shrink-0 justify-start gap-1.5 rounded-lg pr-3 pl-[17px] text-[12.5px]/5 font-normal text-subtle-foreground hover:bg-secondary hover:text-foreground"
                         :data-testid="
-                          item.key === 'local'
-                            ? 'app-sidebar-local-toggle'
-                            : 'app-sidebar-deployments-toggle'
+                          item.key === 'cloud'
+                            ? 'app-sidebar-deployments-toggle'
+                            : `app-sidebar-${item.key}-toggle`
                         "
-                        @click="item.key === 'local' ? toggleLocal() : toggleDeployments()"
+                        @click="toggleShowAll(item.key)"
                       >
                         {{
                           item.expanded

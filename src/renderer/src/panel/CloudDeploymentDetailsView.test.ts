@@ -82,39 +82,25 @@ describe('a Cloud deployment page', () => {
     )
   })
 
-  it("sums up the build's contents the way Platform does", async () => {
+  it("leaves out the editable build's contents, which may not match the deployed version", async () => {
     comfybuilder.listBuilds.mockResolvedValue([
-      {
-        id: 'b1',
-        name: 'Face Swap',
-        state: 'installable',
-        numModels: 124,
-        numCustomNodes: 2,
-        sizeBytes: 443e9
-      }
+      { id: 'b1', name: 'Face Swap', state: 'installable', numModels: 124, numCustomNodes: 2 }
     ])
     const wrapper = await mountPage()
 
-    expect(wrapper.get('[data-testid="cloud-deployment-details-contents"]').text()).toBe(
-      '124 models · 2 nodes · 443.0 GB'
+    expect(wrapper.get('[data-testid="cloud-deployment-details-overview"]').text()).not.toContain(
+      'models'
     )
   })
 
-  it('says one model and a dash for what the build did not report', async () => {
-    comfybuilder.listBuilds.mockResolvedValue([
-      { id: 'b1', name: 'Face Swap', state: 'installable', numModels: 1 }
-    ])
+  it('goes back when the person signs out', async () => {
     const wrapper = await mountPage()
 
-    expect(wrapper.get('[data-testid="cloud-deployment-details-contents"]').text()).toBe(
-      '1 model · — · —'
-    )
-  })
+    comfybuilder.getAuthStatus.mockResolvedValue({ signedIn: false })
+    await useAuthStore().fetchStatus()
+    await flushPromises()
 
-  it('leaves the contents out when its build is not listed', async () => {
-    const wrapper = await mountPage()
-
-    expect(wrapper.find('[data-testid="cloud-deployment-details-contents"]').exists()).toBe(false)
+    expect(wrapper.emitted('back')).toHaveLength(1)
   })
 
   it('opens the deployment in Comfy Cloud', async () => {

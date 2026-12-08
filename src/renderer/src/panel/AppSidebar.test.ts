@@ -1769,6 +1769,33 @@ describe('AppSidebar Cloud deployments', () => {
     expect(childLabel.getBoundingClientRect().left).toBe(groupLabel.getBoundingClientRect().left)
   })
 
+  it('lists remote builds under their own Remote group, between This computer and Cloud', async () => {
+    signInWithDeployments([deployment(1)])
+    const remote = build({
+      id: 'remote-1',
+      name: 'Studio box',
+      sourceLabel: 'Remote',
+      sourceCategory: 'remote'
+    })
+    const wrapper = await mountSidebar('home', [NEW, remote, CLOUD])
+    await flushPromises()
+
+    const groups = wrapper
+      .findAll('[data-testid^="app-sidebar-builds-group-"]')
+      .map((group) => group.text())
+    expect(groups).toEqual(['This computer', 'Remote', 'Cloud'])
+    const order = wrapper
+      .findAll('[data-testid^="app-sidebar-builds-group-"], [data-testid^="app-sidebar-build-"]')
+      .map((row) => row.attributes('data-testid'))
+    expect(order.indexOf('app-sidebar-build-remote-1')).toBe(
+      order.indexOf('app-sidebar-builds-group-remote') + 1
+    )
+
+    await wrapper.get('[data-testid="app-sidebar-builds-group-remote"]').trigger('click')
+    expect(wrapper.find('[data-testid="app-sidebar-build-remote-1"]').exists()).toBe(false)
+    expect(wrapper.find(`[data-testid="app-sidebar-build-${NEW.id}"]`).exists()).toBe(true)
+  })
+
   it('lists three local builds under This computer, then Show all', async () => {
     signInWithDeployments([])
     const locals = [1, 2, 3, 4, 5].map((index) =>

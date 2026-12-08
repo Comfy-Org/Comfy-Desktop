@@ -66,27 +66,6 @@ const deployment = computed(
 
 if (!authStore.buildsLoaded && !authStore.loadingBuilds) void authStore.fetchBuilds()
 
-const BYTES_PER_GB = 1e9
-
-function countLabel(key: 'models' | 'nodes', count: number | undefined): string {
-  return count === undefined
-    ? t('devPlatform.managedBuilds.contents.unknown')
-    : t(`devPlatform.managedBuilds.contents.${key}`, { count }, count)
-}
-
-const contents = computed(() => {
-  const buildId = deployment.value?.buildId
-  const build = buildId ? authStore.builds.find((candidate) => candidate.id === buildId) : undefined
-  if (!build) return ''
-  return [
-    countLabel('models', build.numModels),
-    countLabel('nodes', build.numCustomNodes),
-    typeof build.sizeBytes === 'number' && build.sizeBytes > 0
-      ? t('devPlatform.managedBuilds.sizeGb', { size: (build.sizeBytes / BYTES_PER_GB).toFixed(1) })
-      : t('devPlatform.managedBuilds.contents.unknown')
-  ].join(' · ')
-})
-
 const listedWorkspace = computed(
   () =>
     store.loadedWorkspaceId !== null &&
@@ -103,6 +82,13 @@ watch(
 watch(
   () => dashboardScope.selectedWorkspaceId,
   () => emit('back')
+)
+watch(
+  () => authStore.isSignedOut,
+  (signedOut) => {
+    if (signedOut) emit('back')
+  },
+  { immediate: true }
 )
 
 const startsDeployments = computed(
@@ -337,13 +323,6 @@ function act(action: CloudBuildMenuAction): void {
             v-if="deployment.version !== undefined"
             class="text-[12px]/4 text-muted-foreground"
             >{{ t('devPlatform.build.version', { version: deployment.version }) }}</span
-          >
-          <span
-            v-if="contents"
-            class="truncate text-[12px]/4 text-muted-foreground"
-            :title="contents"
-            data-testid="cloud-deployment-details-contents"
-            >{{ contents }}</span
           >
         </section>
         <section
