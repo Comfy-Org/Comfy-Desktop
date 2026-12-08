@@ -46,6 +46,18 @@ describe('booting a Cloud deployment link in its workspace', () => {
     })
   })
 
+  it('keeps the tab workspace when the switch target cannot be written', () => {
+    const storage = fakeStorage(TAB_IN_COMFY)
+    storage.setItem = () => {
+      throw new Error('QuotaExceededError')
+    }
+
+    expect(
+      bootInLinkWorkspace('https://cloud.comfy.org/?workspace=ws-personal&deployment=d1', storage)
+    ).toBe(false)
+    expect(Object.fromEntries(storage.entries)).toEqual(TAB_IN_COMFY)
+  })
+
   it('sends a fresh tab to the link workspace', () => {
     const storage = fakeStorage()
 

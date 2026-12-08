@@ -1,4 +1,4 @@
-import type { ComfyBuilderClient } from '../comfybuilder/client'
+import type { ComfyBuilderApiError, ComfyBuilderClient } from '../comfybuilder/client'
 import type { Build } from '../comfybuilder/types'
 import type { ComfyDeployClient, DeploymentStatus } from '../comfydeploy/client'
 import { runPool } from '../sources/standalone/templateDownloadCore'
@@ -27,7 +27,9 @@ function timeOf(value: string): number {
 }
 
 export function cloudBuildStatus(status: string): DevPlatformCloudBuildStatus {
-  return STATUS_BY_DEPLOYMENT[status as DeploymentStatus] ?? 'failed'
+  return Object.hasOwn(STATUS_BY_DEPLOYMENT, status)
+    ? STATUS_BY_DEPLOYMENT[status as DeploymentStatus]
+    : 'failed'
 }
 
 async function cloudBuildsOf(
@@ -63,10 +65,12 @@ export async function listCloudBuilds(
     try {
       perBuild[index] = await cloudBuildsOf(builder, deploy, build)
     } catch (err) {
-      console.warn(
-        '[dev-platform] Could not list Cloud deployments of a build:',
-        (err as Error)?.name
-      )
+      const failure = err as Partial<ComfyBuilderApiError>
+      console.warn('[dev-platform] Could not list Cloud deployments of a build:', {
+        kind: failure?.kind,
+        status: failure?.status,
+        message: failure?.message
+      })
     }
   })
   return perBuild.flat().sort((a, b) => timeOf(b.updatedAt) - timeOf(a.updatedAt))
