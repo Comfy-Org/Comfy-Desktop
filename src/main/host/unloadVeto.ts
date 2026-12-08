@@ -31,6 +31,6 @@ export async function tryToLeave(
       leave().then((left) => (left ? 'left' : 'interrupted'))
     ])
   } finally {
-    if (vetoListeners.get(contents) === vetoed) vetoListeners.delete(contents)
+    vetoListeners.delete(contents)
   }
 }

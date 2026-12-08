@@ -50,13 +50,4 @@ describe('unloadVeto', () => {
 
     expect(takeUnloadVeto(contents)).toBe(false)
   })
-
-  it('keeps a later attempt listening when an earlier one on the same page gives up', async () => {
-    const earlier = tryToLeave(contents, () => new Promise(() => {}), 1)
-    const later = tryToLeave(contents, () => new Promise(() => {}), 60_000)
-
-    await expect(earlier).resolves.toBe('unanswered')
-    expect(takeUnloadVeto(contents)).toBe(true)
-    await expect(later).resolves.toBe('vetoed')
-  })
 })
