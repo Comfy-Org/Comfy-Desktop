@@ -4,7 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   setCookie: vi.fn(async (_cookie: Record<string, unknown>) => undefined),
   getCookies: vi.fn(
-    async (_filter: Record<string, unknown>): Promise<Array<{ value: string }>> => []
+    async (
+      _filter: Record<string, unknown>
+    ): Promise<Array<{ value: string; expirationDate?: number }>> => []
   ),
   removeCookie: vi.fn(async (_url: string, _name: string) => undefined),
   fromPartition: vi.fn()
@@ -94,9 +96,12 @@ describe('putting back the pick when the person stays on their work', () => {
   const PAGE = 'https://cloud.comfy.org/?workspace=w-1'
 
   it('reads the pick the workspace had before', async () => {
-    mocks.getCookies.mockResolvedValueOnce([{ value: 'w-1|d-old' }])
+    mocks.getCookies.mockResolvedValueOnce([{ value: 'w-1|d-old', expirationDate: 1900000000 }])
 
-    expect(await savedCloudDeploymentPick(CLOUD, PAGE, 'w-1')).toBe('w-1|d-old')
+    expect(await savedCloudDeploymentPick(CLOUD, PAGE, 'w-1')).toEqual({
+      value: 'w-1|d-old',
+      expirationDate: 1900000000
+    })
     expect(mocks.getCookies).toHaveBeenCalledWith({
       url: 'https://cloud.comfy.org',
       name: 'comfy_deployment_w-1'
@@ -104,10 +109,30 @@ describe('putting back the pick when the person stays on their work', () => {
   })
 
   it('restores the earlier pick', async () => {
-    await restoreCloudDeploymentPick(CLOUD, PAGE, 'w-1', 'w-1|d-old')
+    await restoreCloudDeploymentPick(CLOUD, PAGE, 'w-1', {
+      value: 'w-1|d-old',
+      expirationDate: 1900000000
+    })
 
     expect(mocks.setCookie).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ name: 'comfy_deployment_w-1', value: 'w-1|d-old' })
+      expect.objectContaining({
+        name: 'comfy_deployment_w-1',
+        value: 'w-1|d-old',
+        expirationDate: 1900000000
+      })
+    )
+    expect(mocks.removeCookie).not.toHaveBeenCalled()
+  })
+
+  it('restores an explicit Comfy Cloud pick exactly as it was', async () => {
+    mocks.getCookies.mockResolvedValueOnce([{ value: 'w-1|' }])
+    const saved = await savedCloudDeploymentPick(CLOUD, PAGE, 'w-1')
+
+    await restoreCloudDeploymentPick(CLOUD, PAGE, 'w-1', saved)
+
+    expect(saved).toEqual({ value: 'w-1|' })
+    expect(mocks.setCookie).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ name: 'comfy_deployment_w-1', value: 'w-1|' })
     )
     expect(mocks.removeCookie).not.toHaveBeenCalled()
   })
