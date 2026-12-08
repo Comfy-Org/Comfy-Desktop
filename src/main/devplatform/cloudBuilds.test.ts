@@ -26,105 +26,94 @@ describe('cloudBuildStatus', () => {
 })
 
 describe('listCloudBuilds', () => {
-  it('lists live deployments per build with their version, newest first', async () => {
+  function summary(id: string, releaseId: string, updatedAt: string, name?: string) {
+    return {
+      id,
+      ...(name ? { name } : {}),
+      status: 'ready' as const,
+      releaseId,
+      createdAt: '',
+      updatedAt
+    }
+  }
+
+  it('lists every live deployment of the workspace, a teammate build too, newest first', async () => {
     const deploy = {
-      listLiveDeployments: vi.fn(async (buildId: string) =>
-        buildId === 'b1'
-          ? [
-              {
-                id: 'd1',
-                name: 'default',
-                status: 'ready' as const,
-                releaseId: 'r2',
-                createdAt: '',
-                updatedAt: '2026-12-01T00:00:00Z'
-              }
-            ]
-          : buildId === 'b2'
-            ? [
-                {
-                  id: 'd2',
-                  status: 'stopped' as const,
-                  releaseId: 'unknown',
-                  createdAt: '',
-                  updatedAt: '2026-12-03T00:00:00Z'
-                }
-              ]
-            : []
-      )
+      listLiveDeployments: vi.fn(async () => [
+        summary('d1', 'r1', '2026-12-01T00:00:00Z', 'default'),
+        summary('d2', 'r2', '2026-12-03T00:00:00Z')
+      ])
     }
     const builder = {
-      listVersions: vi.fn(async () => [{ id: 'r2', version: 2, status: 'complete', createdAt: '' }])
+      getReleaseOwner: vi.fn(async (releaseId: string) =>
+        releaseId === 'r1' ? { buildId: 'mine', version: 2 } : { buildId: 'teammate', version: 5 }
+      ),
+      getBuild: vi.fn(async (buildId: string) => build(buildId, 'Teammate build'))
     }
 
-    const result = await listCloudBuilds(builder, deploy, [
-      build('b1', 'Hunyuan video'),
-      build('b2', 'Flux'),
-      build('b3', 'Never deployed')
-    ])
+    const result = await listCloudBuilds(builder, deploy, [build('mine', 'My build')])
 
+    expect(deploy.listLiveDeployments).toHaveBeenCalledWith()
+    expect(builder.getBuild).toHaveBeenCalledTimes(1)
+    expect(builder.getBuild).toHaveBeenCalledWith('teammate')
     expect(result).toEqual([
       {
         deploymentId: 'd2',
-        buildId: 'b2',
-        name: 'Flux',
-        status: 'stopped',
+        buildId: 'teammate',
+        name: 'Teammate build',
+        version: 5,
+        status: 'running',
         updatedAt: '2026-12-03T00:00:00Z'
       },
       {
         deploymentId: 'd1',
-        buildId: 'b1',
-        name: 'Hunyuan video',
+        buildId: 'mine',
+        name: 'My build',
         deploymentName: 'default',
         version: 2,
         status: 'running',
         updatedAt: '2026-12-01T00:00:00Z'
       }
     ])
-    expect(builder.listVersions).not.toHaveBeenCalledWith('b3')
   })
 
-  it('keeps deployments when their versions cannot be listed', async () => {
+  it('looks each release up once', async () => {
     const deploy = {
       listLiveDeployments: vi.fn(async () => [
-        {
-          id: 'd1',
-          status: 'ready' as const,
-          releaseId: 'r1',
-          createdAt: '',
-          updatedAt: 'not a date'
-        },
-        {
-          id: 'd2',
-          status: 'stopped' as const,
-          releaseId: 'r1',
-          createdAt: '',
-          updatedAt: '2026-12-03T00:00:00Z'
-        }
+        summary('d1', 'r1', '2026-12-01T00:00:00Z'),
+        summary('d2', 'r1', '2026-12-02T00:00:00Z')
       ])
     }
     const builder = {
-      listVersions: vi.fn(async () => {
-        throw new Error('timeout')
-      })
+      getReleaseOwner: vi.fn(async () => ({ buildId: 'b1' })),
+      getBuild: vi.fn()
     }
 
     const result = await listCloudBuilds(builder, deploy, [build('b1', 'A')])
 
-    expect(result.map((cloudBuild) => cloudBuild.deploymentId)).toEqual(['d2', 'd1'])
+    expect(builder.getReleaseOwner).toHaveBeenCalledTimes(1)
     expect(result.every((cloudBuild) => cloudBuild.version === undefined)).toBe(true)
   })
 
-  it('skips a build whose deployments cannot be listed', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  it('fails the whole listing when a deployment cannot be resolved', async () => {
     const deploy = {
-      listLiveDeployments: vi.fn(async () => {
-        throw new Error('boom')
-      })
+      listLiveDeployments: vi.fn(async () => [summary('d1', 'r1', '2026-12-01T00:00:00Z')])
     }
-    const builder = { listVersions: vi.fn(async () => []) }
+    const builder = {
+      getReleaseOwner: vi.fn(async () => {
+        throw new Error('timeout')
+      }),
+      getBuild: vi.fn()
+    }
 
-    await expect(listCloudBuilds(builder, deploy, [build('b1', 'A')])).resolves.toEqual([])
-    warn.mockRestore()
+    await expect(listCloudBuilds(builder, deploy, [])).rejects.toThrow('timeout')
+  })
+
+  it('asks Builder nothing when the workspace has no deployments', async () => {
+    const deploy = { listLiveDeployments: vi.fn(async () => []) }
+    const builder = { getReleaseOwner: vi.fn(), getBuild: vi.fn() }
+
+    await expect(listCloudBuilds(builder, deploy, [])).resolves.toEqual([])
+    expect(builder.getReleaseOwner).not.toHaveBeenCalled()
   })
 })
