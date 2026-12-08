@@ -338,6 +338,7 @@ export type RestartCallback = (info: RestartCallbackInfo) => void
 export type ModelFolderRelaunchCallback = (info: { installationId: string }) => void | Promise<void>
 export type LocaleCallback = () => void
 export type ThemeChangedCallback = () => void
+export type BuildStartingCallback = (installation: InstallationRecord) => void
 
 export interface RegisterCallbacks {
   onLaunch?: LaunchCallback
@@ -348,6 +349,7 @@ export interface RegisterCallbacks {
   onModelFolderRelaunch?: ModelFolderRelaunchCallback
   onLocaleChanged?: LocaleCallback
   onThemeChanged?: ThemeChangedCallback
+  onBuildStarting?: BuildStartingCallback
 }
 
 export type CopyReason = 'copy' | 'copy-update' | 'copy-pytorch'
@@ -364,13 +366,14 @@ export let _onComfyRestarted: RestartCallback | null = null
 export let _onModelFolderRelaunch: ModelFolderRelaunchCallback | null = null
 export let _onLocaleChanged: LocaleCallback | null = null
 export let _onThemeChanged: ThemeChangedCallback | null = null
+export let _onBuildStarting: BuildStartingCallback | null = null
 
 export const _operationAborts = new Map<string, AbortController>()
 export { _runningSessions }
 export type { SessionInfo }
 export const _pendingPorts = new Map<number, string>()
 
-const _launchingInstances = new Map<string, { installationName: string }>()
+const _launchingInstances = new Map<string, { installationName: string; startedAt: number }>()
 
 interface ActiveLaunch {
   abort: AbortController
@@ -427,21 +430,68 @@ export function _hasActiveLocalLaunch(): boolean {
 
 export const sessionLifecycleEvents = new EventEmitter()
 
-export function snapshotRestoreFailureResult(
-  installationId: string,
-  restoreError: string
-): { ok: false; message: string } {
-  const message = i18n.t('standalone.snapshotRestoreAfterInstallFailed', { message: restoreError })
+function appendInstallResultToLog(installationId: string, message: string): void {
   try {
     appendLog(installationId, `\n${message}\n`)
   } catch (err) {
-    console.warn('Failed to append snapshot restore failure to app log:', err)
+    console.warn('Failed to append the install result to the app log:', err)
   }
+}
+
+function customNodeWarningsMessage(warnings: readonly string[]): string {
+  return i18n.t('standalone.customNodesFailedAfterInstall', {
+    nodes: warnings.map((warning) => `• ${warning}`).join('\n')
+  })
+}
+
+export function snapshotRestoreFailureResult(
+  installationId: string,
+  restoreError: string,
+  warnings: readonly string[] = []
+): { ok: false; message: string } {
+  const restoreMessage = i18n.t('standalone.snapshotRestoreAfterInstallFailed', {
+    message: restoreError
+  })
+  const message =
+    warnings.length > 0
+      ? `${restoreMessage}\n\n${customNodeWarningsMessage(warnings)}`
+      : restoreMessage
+  appendInstallResultToLog(installationId, message)
   return { ok: false, message }
+}
+
+function customNodesFailedResult(
+  installationId: string,
+  warnings: readonly string[]
+): { ok: false; message: string } {
+  const message = customNodeWarningsMessage(warnings)
+  appendInstallResultToLog(installationId, message)
+  return { ok: false, message }
+}
+
+export function finishedInstallResult(
+  installationId: string,
+  snapshotRestoreError: string | null,
+  warnings: readonly string[]
+): { ok: boolean; message?: string } {
+  if (snapshotRestoreError) {
+    return snapshotRestoreFailureResult(installationId, snapshotRestoreError, warnings)
+  }
+  if (warnings.length > 0) return customNodesFailedResult(installationId, warnings)
+  return { ok: true }
 }
 
 export function _getLaunchingInstallationIds(): string[] {
   return Array.from(_launchingInstances.keys())
+}
+
+export function _getLaunchingSessionStartedAt(): Record<string, number> {
+  return Object.fromEntries(
+    Array.from(_launchingInstances, ([installationId, { startedAt }]) => [
+      installationId,
+      startedAt
+    ])
+  )
 }
 
 export function _getLaunchingInstances(): { installationId: string; installationName: string }[] {
@@ -454,8 +504,12 @@ export function _getLaunchingInstances(): { installationId: string; installation
 }
 
 export function _markLaunching(installationId: string, installationName: string): void {
-  const wasNew = !_launchingInstances.has(installationId)
-  _launchingInstances.set(installationId, { installationName })
+  const known = _launchingInstances.get(installationId)
+  const wasNew = known === undefined
+  _launchingInstances.set(installationId, {
+    installationName,
+    startedAt: known?.startedAt ?? Date.now()
+  })
   _broadcastToRenderer('instance-launching', { installationId, installationName })
   if (wasNew) sessionLifecycleEvents.emit('changed')
 }
@@ -500,6 +554,7 @@ export function setCallbacks(callbacks: RegisterCallbacks): void {
   _onModelFolderRelaunch = callbacks.onModelFolderRelaunch ?? null
   _onLocaleChanged = callbacks.onLocaleChanged ?? null
   _onThemeChanged = callbacks.onThemeChanged ?? null
+  _onBuildStarting = callbacks.onBuildStarting ?? null
 }
 
 export async function syncOemSeedBestEffort(): Promise<void> {
@@ -1496,10 +1551,10 @@ export function keepsComfyRunningWhenWindowCloses(): boolean {
 export function noteWindowClosed(installationId: string): void {
   const session = _runningSessions.get(installationId)
   if (session) session.hadWindow = true
-  noteStartWindowClosed(installationId)
+  noteStartHadWindow(installationId)
 }
 
-export function noteStartWindowClosed(installationId: string): void {
+export function noteStartHadWindow(installationId: string): void {
   const launch = _activeLaunches.get(installationId)
   if (launch) launch.hadWindow = true
 }

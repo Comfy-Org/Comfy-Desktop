@@ -14,8 +14,8 @@ import {
   Square
 } from '@lucide/vue'
 import RunOverviewRow from './RunOverviewRow.vue'
-import type { TitleBarRun, TitleBarRunOverview } from '../types/ipc'
-import { formatPlaybackTime, formatRelativeFromMs } from '../lib/datetime'
+import type { TitleBarRun, TitleBarRunOverview } from '@renderer/types/ipc'
+import { formatPlaybackTime, formatRelativeFromMs } from '@renderer/lib/datetime'
 import {
   didNotStop,
   followReportedRuns,

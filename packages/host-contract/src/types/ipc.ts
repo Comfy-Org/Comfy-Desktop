@@ -1,5 +1,6 @@
 /// <reference types="node" />
 import type { FirstUseMode } from '../shared/firstUseMode'
+import type { CustomNodeSearchResult } from '../shared/customNodeSearch'
 import type { GpuTier } from '../shared/gpuTier'
 import type { AppTags } from '../shared/appTags'
 import type { NewWindowDashboardPage } from '../shared/dashboardPages'
@@ -27,7 +28,11 @@ import type { BetaActivationNotice } from './betaActivationNotice'
 export type { BetaActivationNotice }
 
 import type { KnownSettingKey, KnownSettings } from './settings'
-import type { ComfyDesktopOpenInComfy, ComfyDesktopRun } from './comfyDesktopBridge'
+import type {
+  ComfyDesktopMachine,
+  ComfyDesktopOpenInComfy,
+  ComfyDesktopRun
+} from './comfyDesktopBridge'
 
 export interface CoachmarkBeakPayload {
   beakFraction: number
@@ -329,16 +334,35 @@ export interface CatalogWorkflow {
   collection?: CatalogWorkflowCollection
 }
 
+export interface RecentWorkflow {
+  id: string
+  title: string
+  path: string
+  installationId: string
+  buildName: string
+  where: 'local' | 'cloud'
+  modifiedAt: number
+  workspaceId: string
+  account: string
+}
+
+export type RecentWorkflowOpen = Pick<
+  RecentWorkflow,
+  'installationId' | 'path' | 'workspaceId' | 'account'
+>
+
 export interface CatalogWorkflowModel {
   filename: string
   directory: string
   sizeBytes: number | null
+  gatedRepoUrl?: string
 }
 
 export interface CatalogWorkflowInput {
   filename: string
   mediaType: 'image' | 'video' | 'audio'
   sizeBytes: number | null
+  previewUrl: string
 }
 
 export interface CatalogWorkflowNeeds {
@@ -351,6 +375,25 @@ export interface CatalogWorkflowNeeds {
 }
 
 export type CatalogWorkflowTarget = { where: 'cloud' } | { where: 'local'; build: string }
+
+export type CatalogWorkflowLaunch =
+  ComfyDesktopOpenInComfy | { opened: false; error: ''; dismissed: true }
+
+export interface CatalogWorkflowFile {
+  directory: string
+  filename: string
+}
+
+export type CatalogWorkflowFileDownload =
+  | { downloaded: true }
+  | { downloaded: false; error: string }
+  | { downloaded: false; cancelled: true }
+
+export interface CatalogWorkflowFileProgress extends CatalogWorkflowFile {
+  id: string
+  build: string
+  percent: number
+}
 
 export type AssetKind = 'image' | 'video' | 'audio' | '3d'
 
@@ -672,6 +715,7 @@ export interface ActionResult {
   running?: boolean
   newInstallationId?: string
   blockingSessions?: BlockingSession[]
+  nvidiaDriverHint?: NvidiaDriverLaunchHint
 }
 
 export interface BlockingSession {
@@ -848,10 +892,27 @@ export interface GPUInfo {
   model?: string | null
 }
 
+export type GpuFallback =
+  | { kind: 'old-nvidia-driver'; driverVersion: string; minimumVersion: string; gpuName?: string }
+  | { kind: 'legacy-gpu'; model: string }
+
 export interface HardwareValidation {
   supported: boolean
   error?: string
   warning?: string
+  gpuFallback?: GpuFallback
+}
+
+export interface NvidiaDriverTorchSwitch {
+  torch: string
+  series: string
+  label: string
+}
+
+export interface NvidiaDriverLaunchHint {
+  message: string
+  minimumDriverVersion?: string
+  torchSwitch?: NvidiaDriverTorchSwitch
 }
 
 export interface NvidiaDriverCheck {
@@ -1340,6 +1401,7 @@ export interface ElectronApi {
     selections: Record<string, FieldOption>
   ): Promise<Record<string, unknown>>
   getDefaultInstallDir(): Promise<string>
+  searchCustomNodes?(query: string): Promise<CustomNodeSearchResult[]>
   detectGPU(): Promise<GPUInfo | null>
   validateHardware(): Promise<HardwareValidation>
   checkNvidiaDriver(): Promise<NvidiaDriverCheck | null>
@@ -1469,14 +1531,28 @@ export interface ElectronApi {
   savedCatalogWorkflows(): Promise<CatalogWorkflow[] | null>
   onCatalogWorkflowsArriving(callback: (cards: CatalogWorkflow[]) => void): () => void
   openCatalogWorkflow(id: string): Promise<boolean>
+  listRecentWorkflows(buildIds: string[], workspaceId: string): Promise<RecentWorkflow[]>
+  openRecentWorkflow(workflow: RecentWorkflowOpen): Promise<CatalogWorkflowLaunch>
   catalogLocalBuildVersions(): Promise<Record<string, string | null>>
   catalogWorkflowNeeds(id: string): Promise<CatalogWorkflowNeeds | null>
+  catalogMachine(): Promise<ComfyDesktopMachine>
   launchCatalogWorkflow(
     id: string,
     target: CatalogWorkflowTarget,
     workspaceId: string,
     options?: { downloadMissing?: boolean }
-  ): Promise<ComfyDesktopOpenInComfy>
+  ): Promise<CatalogWorkflowLaunch>
+  downloadCatalogWorkflowFile(
+    id: string,
+    build: string,
+    workspaceId: string,
+    file: CatalogWorkflowFile
+  ): Promise<CatalogWorkflowFileDownload>
+  cancelCatalogWorkflowFile(id: string, build: string, file: CatalogWorkflowFile): Promise<void>
+  openCatalogModelAccess(url: string): Promise<boolean>
+  onCatalogWorkflowFileProgress(
+    callback: (progress: CatalogWorkflowFileProgress) => void
+  ): () => void
   listApps(): Promise<AppCard[]>
   listHiddenApps(): Promise<HiddenAppsList>
   openHiddenAppDraft(appId: string): Promise<DraftAppRequest | null>
@@ -1528,6 +1604,7 @@ export interface ElectronApi {
   getLaunchingInstances(): Promise<{ installationId: string; installationName: string }[]>
   getStoppingInstances(): Promise<string[]>
   getActiveOperations(): Promise<{ installationId: string; actionId: string; sessionId?: string }[]>
+  isInstallRunning(): Promise<boolean>
   getLastCrashError(installationId: string): Promise<ComfyExitedData | null>
   getCrashInstances(): Promise<ComfyExitedData[]>
   cancelLaunch(): Promise<void>

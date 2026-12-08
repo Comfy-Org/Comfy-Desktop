@@ -39,7 +39,17 @@ import {
 import type { InstallationRecord } from '../../installations'
 import { formatComfyVersion, tagsEqual, type ComfyVersion } from '../../lib/version'
 import { resolveNestedComfyUIParent } from '../common/nestedRoot'
-import type { InstallStep, InstallTools, PostInstallTools } from '../../types/sources'
+import type {
+  InstallStep,
+  InstallTools,
+  PostInstallResult,
+  PostInstallTools
+} from '../../types/sources'
+import {
+  customNodeInstallSteps,
+  installChosenCustomNodes,
+  type CustomNodeOutcome
+} from './customNodes'
 
 const BULKY_PREFIXES = ['torch', 'nvidia', 'triton', 'cuda']
 
@@ -252,11 +262,27 @@ export function installSteps(installation: InstallationRecord): InstallStep[] {
     { phase: 'setup', label: t('standalone.setupEnv') },
     ...(installation.autoUpdateComfyUI
       ? [{ phase: 'update', label: versionStepLabel(installation) }]
-      : [])
+      : []),
+    ...customNodeInstallSteps(installation)
   ]
 }
 
 export async function postInstall(
+  installation: InstallationRecord,
+  tools: PostInstallTools
+): Promise<PostInstallResult> {
+  await setUpEnvironmentAndComfy(installation, tools)
+  const outcomes = await installChosenCustomNodes(installation, tools)
+  return { warnings: failedCustomNodeWarnings(outcomes) }
+}
+
+function failedCustomNodeWarnings(outcomes: CustomNodeOutcome[]): string[] {
+  return outcomes
+    .filter((outcome) => !outcome.ok)
+    .map((outcome) => (outcome.error ? `${outcome.name}: ${outcome.error}` : outcome.name))
+}
+
+async function setUpEnvironmentAndComfy(
   installation: InstallationRecord,
   { sendProgress, sendOutput, update, signal }: PostInstallTools
 ): Promise<void> {

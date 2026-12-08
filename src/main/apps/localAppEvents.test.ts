@@ -46,6 +46,7 @@ import {
   noteRunMessage,
   onRunLost,
   onRunsChanged,
+  pageEndedRun,
   RUN_FINISHED_EVENT,
   runAccepted,
   runEndFromHistory,
@@ -141,6 +142,61 @@ describe('errorClassOf', () => {
 
 describe('run_finished', () => {
   beforeEach(allowTelemetry)
+
+  function continuedRun(): void {
+    runAccepted(RUN, BUILD, APP, T0, undefined, null, true)
+    noteRunMessage(message('execution_start', { timestamp: T0 }))
+  }
+
+  it('sends the page’s outcome once when a continued step succeeds after the page said the request ended', () => {
+    continuedRun()
+
+    expect(pageEndedRun(RUN, APP, 'failed')).toBe(true)
+    expect(sent(RUN_FINISHED_EVENT)).toEqual([])
+    noteRunMessage(message('execution_success', { timestamp: T0 + 1_000 }))
+
+    expect(sent(RUN_FINISHED_EVENT)).toEqual([
+      expect.objectContaining({ app_id: APP, where: 'local', outcome: 'failed' })
+    ])
+    expect(sent(RUN_FINISHED_EVENT)[0]).not.toHaveProperty('run_seconds')
+    expect(pageEndedRun(RUN, APP, 'failed')).toBe(false)
+  })
+
+  it('keeps its own outcome, and only that, when a continued step fails after the page said the request ended', () => {
+    continuedRun()
+    pageEndedRun(RUN, APP, 'cancelled')
+    noteRunMessage(message('execution_error', { timestamp: T0 + 1_000 }))
+
+    expect(sent(RUN_FINISHED_EVENT)).toEqual([
+      expect.objectContaining({ app_id: APP, outcome: 'failed', run_seconds: 1 })
+    ])
+  })
+
+  it('refuses the page’s outcome for another app’s continued step that is still running', () => {
+    runAccepted(RUN, BUILD, 'remove-background', T0, undefined, null, true)
+    noteRunMessage(message('execution_start', { timestamp: T0 }))
+
+    expect(pageEndedRun(RUN, APP, 'failed')).toBe(false)
+    noteRunMessage(message('execution_success', { timestamp: T0 + 1_000 }))
+    expect(sent(RUN_FINISHED_EVENT)).toEqual([])
+  })
+
+  it.each([
+    ['a step that was not continued', () => runAccepted(RUN, BUILD, APP, T0)],
+    [
+      'a step of another app',
+      () => runAccepted(RUN, BUILD, 'remove-background', T0, undefined, null, true)
+    ],
+    ['a prompt Desktop does not know', () => {}]
+  ])('refuses the page’s outcome for %s', (_what, accept) => {
+    accept()
+    noteRunMessage(message('execution_start', { timestamp: T0 }))
+    noteRunMessage(message('execution_success', { timestamp: T0 + 1_000 }))
+    const before = sent(RUN_FINISHED_EVENT).length
+
+    expect(pageEndedRun(RUN, APP, 'failed')).toBe(false)
+    expect(sent(RUN_FINISHED_EVENT)).toHaveLength(before)
+  })
 
   it('sends how a run ended, with its run and queue time in whole seconds', () => {
     runAccepted(RUN, BUILD, APP, T0)

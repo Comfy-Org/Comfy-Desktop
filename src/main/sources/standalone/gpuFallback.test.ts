@@ -68,7 +68,10 @@ import type { TorchIndexStackDef } from './torchIndexManifest'
 const AMD = 'PCI\\VEN_1002&DEV_73FF&SUBSYS_00000000&REV_C7\\4&1'
 const INTEL = 'PCI\\VEN_8086&DEV_3E92&SUBSYS_00000000&REV_00\\3&1'
 
+const NVIDIA = 'PCI\\VEN_10DE&DEV_2504&SUBSYS_00000000&REV_A1\\4&1'
+
 const amd = (name: string, pnpDeviceId = AMD): VideoController => ({ name, pnpDeviceId })
+const geforce = (name: string): VideoController => ({ name, pnpDeviceId: NVIDIA })
 const intel = (name: string): VideoController => ({ name, pnpDeviceId: INTEL })
 
 const realPlatform = process.platform
@@ -78,6 +81,7 @@ function setPlatform(platform: NodeJS.Platform): void {
 
 beforeEach(() => {
   setPlatform('win32')
+  _setComputeCapProbeForTest(async () => null)
   vi.mocked(entryPythonCompatible).mockReturnValue(true)
   vi.mocked(getTorchVersion).mockReturnValue('2.12.1+cu130')
 })
@@ -267,6 +271,33 @@ describe('detectGpuFallback', () => {
     })
   })
 
+  it('names the NVIDIA GPU whose driver is too old', async () => {
+    vi.mocked(detectGPUCached).mockResolvedValue(nvidia)
+    vi.mocked(listWindowsVideoControllers).mockResolvedValue([
+      intel('Intel(R) UHD Graphics 770'),
+      geforce('NVIDIA GeForce RTX 3060')
+    ])
+    _setComputeCapProbeForTest(async () => [8.6])
+    nvidiaSmi.driver = '512.15'
+    expect(await detectGpuFallback()).toEqual({
+      kind: 'old-nvidia-driver',
+      driverVersion: '512.15',
+      minimumVersion: '527.41',
+      gpuName: 'NVIDIA GeForce RTX 3060'
+    })
+  })
+
+  it('does not ask a GPU that no CUDA PyTorch runs on to update its driver', async () => {
+    vi.mocked(detectGPUCached).mockResolvedValue(nvidia)
+    vi.mocked(listWindowsVideoControllers).mockResolvedValue([geforce('NVIDIA GeForce GTX 780')])
+    _setComputeCapProbeForTest(async () => [3.5])
+    nvidiaSmi.driver = '512.15'
+    expect(await detectGpuFallback()).toEqual({
+      kind: 'legacy-gpu',
+      model: 'NVIDIA GeForce GTX 780'
+    })
+  })
+
   it.each(['527.41', '566.26', '581.57'])(
     'keeps the GPU build for NVIDIA driver %s, which a CUDA PyTorch supports',
     async (driver) => {
@@ -328,14 +359,17 @@ describe('withGpuFallbackWarning', () => {
     vi.mocked(listWindowsVideoControllers).mockResolvedValue([amd('Radeon RX 580 Series')])
     expect(await withGpuFallbackWarning({ supported: true })).toEqual({
       supported: true,
-      warning: 'newInstall.legacyGpuCpu {"model":"Radeon RX 580 Series"}'
+      warning: 'newInstall.legacyGpuCpu {"model":"Radeon RX 580 Series"}',
+      gpuFallback: { kind: 'legacy-gpu', model: 'Radeon RX 580 Series' }
     })
 
     vi.mocked(detectGPUCached).mockResolvedValue({ id: 'nvidia', label: 'NVIDIA', model: null })
     nvidiaSmi.driver = '512.15'
-    expect((await withGpuFallbackWarning({ supported: true })).warning).toBe(
-      'newInstall.oldNvidiaDriverCpu {"driverVersion":"512.15","minimumVersion":"527.41"}'
-    )
+    expect(await withGpuFallbackWarning({ supported: true })).toEqual({
+      supported: true,
+      warning: 'newInstall.oldNvidiaDriverCpu {"driverVersion":"512.15","minimumVersion":"527.41"}',
+      gpuFallback: { kind: 'old-nvidia-driver', driverVersion: '512.15', minimumVersion: '527.41' }
+    })
   })
 
   it("keeps the hardware check's own warning, and adds none without a fallback", async () => {

@@ -149,6 +149,16 @@ function withStore<T>(
   })
 }
 
+function base64Url(value: unknown): string {
+  return btoa(JSON.stringify(value)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+function userWithToken(uid: string, fam?: string): Record<string, unknown> {
+  const claims = fam ? { sub: uid, comfy_desktop_web_session_family: fam } : { sub: uid }
+  const accessToken = `${base64Url({ alg: 'RS256' })}.${base64Url(claims)}.sig`
+  return { uid, stsTokenManager: { accessToken } }
+}
+
 function persistUser(storage: Storage, uid: string): void {
   storage.setItem(STORAGE_KEY, JSON.stringify({ uid, stsTokenManager: {} }))
 }
@@ -188,7 +198,8 @@ describe('buildReadStateScript', () => {
   it('reports no user without creating the Firebase database', async () => {
     await expect(run(buildReadStateScript(API_KEY, ORIGIN))).resolves.toEqual({
       uid: null,
-      marker: null
+      marker: null,
+      tokenFam: null
     })
     await expect(firebaseDbExists()).resolves.toBe(false)
   })
@@ -198,7 +209,8 @@ describe('buildReadStateScript', () => {
     localStorage.setItem(DESKTOP_SESSION_MARKER_KEY, serializeMarker(MARKER))
     await expect(run(buildReadStateScript(API_KEY, ORIGIN))).resolves.toEqual({
       uid: 'person-uid',
-      marker: serializeMarker(MARKER)
+      marker: serializeMarker(MARKER),
+      tokenFam: null
     })
   })
 
@@ -209,14 +221,50 @@ describe('buildReadStateScript', () => {
     persistUser(storage(), 'person-uid')
     await expect(run(buildReadStateScript(API_KEY, ORIGIN))).resolves.toEqual({
       uid: 'person-uid',
-      marker: null
+      marker: null,
+      tokenFam: null
+    })
+  })
+
+  it('reports the grant family on the ID token of a user kept in IndexedDB', async () => {
+    await withStore('readwrite', (store) =>
+      store.put({ fbase_key: STORAGE_KEY, value: userWithToken('desktop-uid', 'fam-0') })
+    )
+    await expect(run(buildReadStateScript(API_KEY, ORIGIN))).resolves.toMatchObject({
+      uid: 'desktop-uid',
+      tokenFam: 'fam-0'
+    })
+  })
+
+  it.each([
+    ['localStorage', () => localStorage],
+    ['sessionStorage', () => sessionStorage]
+  ])('reports the grant family on the ID token of a user kept in %s', async (_name, storage) => {
+    storage().setItem(STORAGE_KEY, JSON.stringify(userWithToken('desktop-uid', 'fam-0')))
+    await expect(run(buildReadStateScript(API_KEY, ORIGIN))).resolves.toMatchObject({
+      uid: 'desktop-uid',
+      tokenFam: 'fam-0'
+    })
+  })
+
+  it('reports no grant family for a token without the claim or one it cannot read', async () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(userWithToken('person-uid')))
+    await expect(run(buildReadStateScript(API_KEY, ORIGIN))).resolves.toMatchObject({
+      tokenFam: null
+    })
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ uid: 'person-uid', stsTokenManager: { accessToken: 'not-a-jwt' } })
+    )
+    await expect(run(buildReadStateScript(API_KEY, ORIGIN))).resolves.toMatchObject({
+      tokenFam: null
     })
   })
 
   it('reports a person signed in only by the web session cookie', async () => {
     await expect(
       run(buildReadStateScript(API_KEY, ORIGIN), webSession('sso-person-uid'))
-    ).resolves.toEqual({ uid: 'sso-person-uid', marker: null })
+    ).resolves.toEqual({ uid: 'sso-person-uid', marker: null, tokenFam: null })
   })
 
   it('reads nothing when the web session cannot be read', async () => {
@@ -383,6 +431,34 @@ describe('buildRemoveDesktopSessionScript', () => {
     await expect(run(removeScript(), session)).resolves.toBe('kept')
     expect(localStorage.getItem(DESKTOP_SESSION_MARKER_KEY)).toBe(serializeMarker(MARKER))
   })
+
+  it.each([
+    ['could not be ended', { deleteStatus: 503 }],
+    ['could not be read', { readStatus: 503 }]
+  ])(
+    "keeps Desktop's stored user while its web session %s, so the next pass still sees the old grant",
+    async (_name, statuses) => {
+      const user = userWithToken('desktop-uid', 'fam-0')
+      await withStore('readwrite', (store) => store.put({ fbase_key: STORAGE_KEY, value: user }))
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(user))
+      holdMarker()
+      let reloads = (): number => 0
+      await expect(
+        run(removeScript(), webSession('desktop-uid', statuses), (win) => {
+          reloads = countReloads(win)
+        })
+      ).resolves.toBe('kept')
+
+      await expect(storedUid()).resolves.toBe('desktop-uid')
+      expect(localStorage.getItem(STORAGE_KEY)).toBe(JSON.stringify(user))
+      expect(localStorage.getItem(DESKTOP_SESSION_MARKER_KEY)).toBe(serializeMarker(MARKER))
+      await reloadsSettled()
+      expect(reloads()).toBe(0)
+      await expect(
+        run(buildReadStateScript(API_KEY, ORIGIN), webSession('desktop-uid'))
+      ).resolves.toMatchObject({ uid: 'desktop-uid', tokenFam: 'fam-0' })
+    }
+  )
 
   it("reloads the view once Desktop's session is gone", async () => {
     await seedUser('desktop-uid')
@@ -558,7 +634,8 @@ describe('buildIndexedDbInjectScript with onlyIfSignedOut', () => {
 
     await expect(run(buildReadStateScript(API_KEY, ORIGIN))).resolves.toEqual({
       uid: 'desktop-uid',
-      marker: serializeMarker({ ...MARKER, state: 'declined' })
+      marker: serializeMarker({ ...MARKER, state: 'declined' }),
+      tokenFam: null
     })
   })
 

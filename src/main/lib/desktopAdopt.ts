@@ -503,7 +503,7 @@ async function installAdoptedRequirements(
     tools.sendOutput(
       `Warning: pygit2 install exited with code ${pygit2Code}. Manager will fall back ` +
         `to GitPython (requires system git) and in-place ComfyUI updates will be unavailable ` +
-        `until pygit2 is installed manually or via "Copy & Update".\n`
+        `until pygit2 is installed manually or via "Duplicate & update".\n`
     )
   }
 

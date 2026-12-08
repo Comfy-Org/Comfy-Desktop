@@ -1,7 +1,12 @@
 import { ipcMain } from 'electron'
 import { usableLocalBuilds } from '../../apps/localBuild'
-import { launchCatalogWorkflow } from '../../catalog/launchWorkflow'
-import { catalogWorkflowNeeds } from '../../catalog/workflowNeeds'
+import { machine } from '../../apps/machine'
+import {
+  cancelCatalogWorkflowFile,
+  downloadCatalogWorkflowFile,
+  launchCatalogWorkflow
+} from '../../catalog/launchWorkflow'
+import { catalogWorkflowNeeds, forgetGatedLookups } from '../../catalog/workflowNeeds'
 import {
   hubUrlForListedWorkflow,
   listCatalogWorkflows,
@@ -12,6 +17,7 @@ import {
 } from '../../catalog/workflows'
 import { productLink } from '@comfyorg/desktop-host-contract/src/shared/productLink'
 import { getLocale } from '../i18n'
+import { openWorkflowModelAccessWindow } from '../modelAccessPage'
 import { tryOpenExternalUrl } from '../openExternal'
 
 export function registerCatalogHandlers(): void {
@@ -41,7 +47,29 @@ export function registerCatalogHandlers(): void {
       launchCatalogWorkflow(event.sender, id, target, workspaceId, options)
   )
 
+  ipcMain.handle(
+    'catalog:download-workflow-file',
+    (event, id: unknown, build: unknown, workspaceId: unknown, file: unknown) =>
+      downloadCatalogWorkflowFile(id, build, workspaceId, file, (progress) => {
+        if (!event.sender.isDestroyed())
+          event.sender.send('catalog:workflow-file-progress', progress)
+      })
+  )
+
+  ipcMain.handle(
+    'catalog:cancel-workflow-file',
+    (_event, id: unknown, build: unknown, file: unknown) =>
+      cancelCatalogWorkflowFile(id, build, file)
+  )
+
   ipcMain.handle('catalog:workflow-needs', (_event, id: unknown) => catalogWorkflowNeeds(id))
+  ipcMain.handle('catalog:machine', () => machine())
+
+  ipcMain.handle('catalog:open-model-access', async (event, url: unknown) => {
+    const opened = await openWorkflowModelAccessWindow(event.sender, url)
+    if (opened) forgetGatedLookups()
+    return opened
+  })
 
   ipcMain.handle('catalog:open-workflow', (_event, id: unknown) => {
     const hubUrl = typeof id === 'string' ? hubUrlForListedWorkflow(id) : null

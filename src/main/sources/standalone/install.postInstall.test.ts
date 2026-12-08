@@ -44,8 +44,13 @@ vi.mock('./torchStackTransaction', () => ({
   preparePipStack: vi.fn((packages: unknown, entry: unknown) => ({ kind: 'pip', packages, entry })),
   applyTorchStackTransaction: vi.fn(async () => ({ ok: true, message: '' }))
 }))
+vi.mock('./customNodes', () => ({
+  installChosenCustomNodes: vi.fn(async () => []),
+  customNodeInstallSteps: vi.fn(() => [{ phase: 'custom-node:x', label: 'Install x' }])
+}))
 
-import { postInstall } from './install'
+import { installSteps, postInstall } from './install'
+import { installChosenCustomNodes } from './customNodes'
 import { runComfyUIUpdate } from './updateOrchestrator'
 import { emit } from '../../lib/telemetry'
 import { saveSnapshot } from '../../lib/snapshots'
@@ -54,6 +59,7 @@ import { applyTorchStackTransaction, preflightDiskSpace } from './torchStackTran
 import { t } from '../../lib/i18n'
 import type { TorchStackEntry } from './torchStackCatalog'
 import type { InstallationRecord } from '../../installations'
+import type { PostInstallResult } from '../../types/sources'
 
 describe('standalone postInstall ComfyUI update', () => {
   let root: string
@@ -160,6 +166,67 @@ describe('standalone postInstall ComfyUI update', () => {
     expect(fs.existsSync(path.join(root, 'ComfyUI', 'user'))).toBe(false)
   })
 
+  it.each([
+    ['applies', { ok: true }],
+    ['fails', { ok: false, message: 'No solution found' }]
+  ])('installs the chosen custom nodes last, when the update %s', async (_case, result) => {
+    vi.mocked(runComfyUIUpdate).mockResolvedValue({ ...result, installation })
+
+    await run()
+
+    expect(installChosenCustomNodes).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(installChosenCustomNodes).mock.calls[0]![0]).toBe(installation)
+    expect(vi.mocked(runComfyUIUpdate).mock.invocationCallOrder[0]!).toBeLessThan(
+      vi.mocked(installChosenCustomNodes).mock.invocationCallOrder[0]!
+    )
+  })
+
+  it('returns the custom nodes that failed as warnings, keeping those after them that installed', async () => {
+    vi.mocked(runComfyUIUpdate).mockResolvedValue({ ok: true, installation })
+    vi.mocked(installChosenCustomNodes).mockResolvedValueOnce([
+      {
+        key: 'registry:broken',
+        name: 'Broken Pack',
+        ok: false,
+        error: 'install.py failed (exit 2)'
+      },
+      { key: 'registry:good', name: 'Good Pack', ok: true }
+    ])
+
+    const result = await postInstall(installation, {
+      sendProgress: () => {},
+      sendOutput: () => {},
+      update: async () => {}
+    })
+
+    expect(result).toEqual({ warnings: ['Broken Pack: install.py failed (exit 2)'] })
+  })
+
+  it('returns no warnings when every chosen custom node installs', async () => {
+    vi.mocked(runComfyUIUpdate).mockResolvedValue({ ok: true, installation })
+    vi.mocked(installChosenCustomNodes).mockResolvedValueOnce([
+      { key: 'registry:good', name: 'Good Pack', ok: true }
+    ])
+
+    const result = await postInstall(installation, {
+      sendProgress: () => {},
+      sendOutput: () => {},
+      update: async () => {}
+    })
+
+    expect(result).toEqual({ warnings: [] })
+  })
+
+  it('lists the custom node steps after the ComfyUI steps', () => {
+    expect(installSteps(installation).map((step) => step.phase)).toEqual([
+      'download',
+      'extract',
+      'setup',
+      'update',
+      'custom-node:x'
+    ])
+  })
+
   it('counts nothing when the update applies', async () => {
     vi.mocked(runComfyUIUpdate).mockResolvedValue({ ok: true, installation })
 
@@ -204,7 +271,7 @@ describe('standalone postInstall PyTorch for an older NVIDIA driver', () => {
 
   const progress: Array<[string, string]> = []
   let output = ''
-  const run = (signal?: AbortSignal): Promise<void> => {
+  const run = (signal?: AbortSignal): Promise<PostInstallResult> => {
     progress.length = 0
     output = ''
     return postInstall(installation, {
