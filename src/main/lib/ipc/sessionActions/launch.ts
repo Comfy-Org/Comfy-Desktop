@@ -200,9 +200,13 @@ import type { ComfyArgsSchema } from '../../comfy-args'
 
 function withCloudDeployment(url: string | undefined, deploymentId: unknown): string | undefined {
   if (!url || typeof deploymentId !== 'string' || !deploymentId) return url
-  const withDeployment = new URL(url)
-  withDeployment.searchParams.set('deployment', deploymentId)
-  return withDeployment.href
+  try {
+    const withDeployment = new URL(url)
+    withDeployment.searchParams.set('deployment', deploymentId)
+    return withDeployment.href
+  } catch {
+    return url
+  }
 }
 
 export function desktopFeatureFlags(inst: InstallationRecord): Record<string, string> {

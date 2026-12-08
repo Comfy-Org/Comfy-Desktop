@@ -512,11 +512,16 @@ function deploymentPageUrl(comfyUrl: string, workspaceId: string, deploymentId: 
   return url.href
 }
 
-async function cloudInstallation(): Promise<InstallationRecord | undefined> {
-  return (await installations.list()).find(isUsableCloud)
+async function cloudInstallation(workspaceId: string): Promise<InstallationRecord | undefined> {
+  return (await installations.list()).find(
+    (installation) =>
+      isUsableCloud(installation) && isInstallationInWorkspace(installation, workspaceId)
+  )
 }
 
-async function launchCloudAt(
+const deploymentLaunches = new Map<string, Promise<boolean>>()
+
+async function launchCloudAtOnce(
   inst: InstallationRecord,
   workspaceId: string,
   deploymentId: string
@@ -527,8 +532,26 @@ async function launchCloudAt(
   return _runningSessions.has(inst.id)
 }
 
-function showTitleIn(entry: ComfyWindowEntry, title: string): void {
+async function launchCloudAt(
+  inst: InstallationRecord,
+  workspaceId: string,
+  deploymentId: string
+): Promise<boolean> {
+  const pending = deploymentLaunches.get(inst.id)
+  if (pending) {
+    await pending
+    return false
+  }
+  const launch = launchCloudAtOnce(inst, workspaceId, deploymentId).finally(() =>
+    deploymentLaunches.delete(inst.id)
+  )
+  deploymentLaunches.set(inst.id, launch)
+  return launch
+}
+
+function showTitleIn(entry: ComfyWindowEntry, title: string | null): void {
   entry.titleBarOverride = title
+  if (title === null) return
   entry.titleBarText = title
   const titleBar = entry.titleBarView.webContents
   if (!titleBar.isDestroyed()) titleBar.send('comfy-titlebar:title-changed', title)
@@ -540,12 +563,13 @@ export async function openCloudDeployment(
   deploymentTitle: string | null = null
 ): Promise<boolean> {
   try {
-    const inst = await cloudInstallation()
+    const inst = await cloudInstallation(workspaceId)
     if (!inst) return false
     const launchedAtDeployment = await launchCloudAt(inst, workspaceId, deploymentId)
     const session = _runningSessions.get(inst.id)
     const launchUrl = session?.url
-    if (!launchUrl || !isTrustedCloudUrl(launchUrl)) return false
+    if (!launchUrl) return false
+    if (!isTrustedCloudUrl(launchUrl)) return launchedAtDeployment
     const deploymentUrl = deploymentPageUrl(launchUrl, workspaceId, deploymentId)
     if (!launchedAtDeployment)
       await presetCloudDeploymentPick(inst, launchUrl, workspaceId, deploymentId)
@@ -554,9 +578,12 @@ export async function openCloudDeployment(
     if (!entry) return false
     const openedAtDeployment = launchedAtDeployment || !windowWasOpen
     if (openedAtDeployment) entry.comfyUrl = launchUrl
-    if (deploymentTitle) showTitleIn(entry, deploymentTitle)
+    showTitleIn(entry, deploymentTitle)
     bringForward(entry)
-    if (!openedAtDeployment) await navigatorFor(entry).open(deploymentUrl)
+    if (!openedAtDeployment)
+      await navigatorFor(entry)
+        .open(deploymentUrl)
+        .catch(() => undefined)
     return true
   } catch {
     return false
@@ -600,5 +627,6 @@ export async function openInComfy(
 export function _resetForTest(): void {
   sessionShownInWindow.clear()
   cloudLaunches.clear()
+  deploymentLaunches.clear()
   _resetWorkspaceClaimsForTest()
 }
