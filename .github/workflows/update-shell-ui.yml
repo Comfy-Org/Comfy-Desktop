@@ -43,7 +43,7 @@ jobs:
           SHELL_UI_VERSION: ${{ steps.version.outputs.version }}
           SAVE_FLAG: ${{ steps.version.outputs.save-flag }}
         run: |
-          pnpm --registry=https://registry.npmjs.org add "@comfyorg/shell-ui@$SHELL_UI_VERSION" "$SAVE_FLAG" --save-exact --lockfile-only --ignore-scripts
+          pnpm --registry=https://registry.npmjs.org add --workspace-root "@comfyorg/shell-ui@$SHELL_UI_VERSION" "$SAVE_FLAG" --save-exact --lockfile-only --ignore-scripts
 
       - name: Mint bot app token
         id: app
