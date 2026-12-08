@@ -5,6 +5,7 @@ import { ComfyBuilderApiError } from '../../comfybuilder/client'
 type Handler = (event: unknown, ...args: unknown[]) => Promise<unknown> | unknown
 
 const mocks = vi.hoisted(() => ({
+  workspaceId: 'ws-1',
   handlers: new Map<string, Handler>(),
   isPanel: true,
   enabled: true,
@@ -41,7 +42,7 @@ vi.mock('../../devplatform/session', () => ({
   }),
   getCloudSession: () => ({
     isSignedIn: () => mocks.signedIn,
-    status: () => ({ workspaceId: 'ws-1', role: mocks.role })
+    status: () => ({ workspaceId: mocks.workspaceId, role: mocks.role })
   })
 }))
 vi.mock('../../devplatform/cloudBuilds', () => ({ listCloudBuilds: mocks.listCloudBuilds }))
@@ -66,6 +67,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocks.handlers.clear()
   mocks.isPanel = true
+  mocks.workspaceId = 'ws-1'
   mocks.enabled = true
   mocks.signedIn = true
   mocks.role = 'owner'
@@ -216,6 +218,14 @@ describe('registerManagedBuildsHandlers', () => {
     mocks.listBuilds.mockRejectedValueOnce(new Error('offline'))
     await expect(call(MANAGED_BUILDS_CHANNELS.hasWorkspaceBuilds)).resolves.toBe(false)
     mocks.enabled = false
+    await expect(call(MANAGED_BUILDS_CHANNELS.hasWorkspaceBuilds)).resolves.toBe(false)
+  })
+
+  it('says no builds when the workspace changed while checking', async () => {
+    mocks.listBuilds.mockImplementationOnce(async () => {
+      mocks.workspaceId = 'ws-2'
+      return [{ id: 'b1', name: 'Build' }]
+    })
     await expect(call(MANAGED_BUILDS_CHANNELS.hasWorkspaceBuilds)).resolves.toBe(false)
   })
 
