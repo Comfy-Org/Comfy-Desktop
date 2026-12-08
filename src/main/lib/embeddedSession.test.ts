@@ -366,6 +366,36 @@ describe('embeddedSession', () => {
       })
     })
 
+    it('reports nothing when a broadcast reaches no view', async () => {
+      const page = appsPage()
+      mocks.refusedAppsPages.push(page.webContents)
+
+      await broadcastEmbeddedSessionChanged()
+
+      expect(page.webContents.send).not.toHaveBeenCalled()
+      expect(mainTelemetry.emit).not.toHaveBeenCalled()
+    })
+
+    it('reports once a broadcast tells an Apps page', async () => {
+      const page = appsPage()
+
+      await broadcastEmbeddedSessionChanged()
+
+      expect(mainTelemetry.emit).toHaveBeenCalledExactlyOnceWith(VIEW_SIGN_IN_REQUIRED_EVENT, {
+        reason: 'mint_scope_missing'
+      })
+      expect(page.webContents.send).toHaveBeenCalledOnce()
+    })
+
+    it('gives no partner-node token to a local view or Apps page it reads as signed out', async () => {
+      const local = view('http://127.0.0.1:8000')
+      const page = appsPage()
+
+      await expect(partnerNodeTokenForSender(local.event, 'ws-1')).resolves.toBeNull()
+      await expect(partnerNodeTokenForSender(page.event, 'ws-1')).resolves.toBeNull()
+      expect(mocks.partnerMint).not.toHaveBeenCalled()
+    })
+
     it('reads signed_in with the workspace once a fresh sign-in grants the scope', async () => {
       const { event } = view('http://127.0.0.1:8000')
       await expect(stateForSender(event)).resolves.toEqual({ status: 'signed_out' })

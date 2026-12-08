@@ -5,7 +5,12 @@ import * as mainTelemetry from './telemetry'
 
 export const HOST_SIGN_IN_EVENT = 'comfy.desktop.auth.host_sign_in'
 
-export type HostSignInFailureReason = SignInFailureReason | 'superseded' | 'unknown'
+export type HostSignInFailureReason =
+  SignInFailureReason | 'superseded' | 'mint_scope_missing' | 'unknown'
+
+type NotSignedInReason = (state: ComfyDesktop2AuthState) => HostSignInFailureReason
+
+const SUPERSEDED: NotSignedInReason = () => 'superseded'
 
 type HostSignInOutcome =
   | { stage: 'requested' | 'completed' }
@@ -28,7 +33,8 @@ function failureOf(error: unknown): HostSignInOutcome {
 let attemptInFlight = false
 
 export async function reportHostSignIn(
-  signIn: () => Promise<ComfyDesktop2AuthState>
+  signIn: () => Promise<ComfyDesktop2AuthState>,
+  notSignedInReason: NotSignedInReason = SUPERSEDED
 ): Promise<ComfyDesktop2AuthState> {
   if (attemptInFlight) return signIn()
   attemptInFlight = true
@@ -38,7 +44,7 @@ export async function reportHostSignIn(
     report(
       state.status === 'signed_in'
         ? { stage: 'completed' }
-        : { stage: 'failed', reason: 'superseded' }
+        : { stage: 'failed', reason: notSignedInReason(state) }
     )
     return state
   } catch (error) {

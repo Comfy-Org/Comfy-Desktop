@@ -11,7 +11,8 @@ const mocks = vi.hoisted(() => ({
   isTrustedSender: vi.fn(),
   stateForSender: vi.fn(),
   switchWorkspaceForSender: vi.fn(),
-  switchCloudWorkspace: vi.fn()
+  switchCloudWorkspace: vi.fn(),
+  signedOutForMintScope: { status: 'signed_out' } as const
 }))
 
 vi.mock('electron', () => ({
@@ -36,6 +37,7 @@ vi.mock('../embeddedSession', () => ({
   },
   billingHandoffForSender: vi.fn(),
   cloudOriginForSender: vi.fn(),
+  isSignedOutForMissingMintScope: (state: unknown) => state === mocks.signedOutForMintScope,
   isTrustedSender: mocks.isTrustedSender,
   partnerNodeTokenForSender: vi.fn(),
   stateForSender: mocks.stateForSender,
@@ -101,6 +103,12 @@ describe('desktop2-auth:request-sign-in telemetry', () => {
       signIn: async () => undefined,
       after: SIGNED_OUT,
       outcome: { stage: 'failed', host: 'desktop', reason: 'superseded' }
+    },
+    {
+      name: 'a sign-in Cloud granted without the workspace-mint scope',
+      signIn: async () => undefined,
+      after: mocks.signedOutForMintScope,
+      outcome: { stage: 'failed', host: 'desktop', reason: 'mint_scope_missing' }
     },
     {
       name: 'a declined consent',

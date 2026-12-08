@@ -79,12 +79,20 @@ type SessionGate = () => Promise<boolean>
 
 const ALWAYS_ENABLED: SessionGate = async () => true
 
+const SIGNED_OUT_FOR_MINT_SCOPE: ComfyDesktop2AuthState = { status: 'signed_out' }
+
+export function isSignedOutForMissingMintScope(state: ComfyDesktop2AuthState): boolean {
+  return state === SIGNED_OUT_FOR_MINT_SCOPE
+}
+
 let signInRequiredReported = false
 
-function reportSignInRequiredOncePerProcess(): void {
-  if (signInRequiredReported) return
-  signInRequiredReported = true
-  mainTelemetry.emit(VIEW_SIGN_IN_REQUIRED_EVENT, { reason: 'mint_scope_missing' })
+function toldToView(state: ComfyDesktop2AuthState): ComfyDesktop2AuthState {
+  if (isSignedOutForMissingMintScope(state) && !signInRequiredReported) {
+    signInRequiredReported = true
+    mainTelemetry.emit(VIEW_SIGN_IN_REQUIRED_EVENT, { reason: 'mint_scope_missing' })
+  }
+  return state
 }
 
 async function sessionState(
@@ -95,10 +103,7 @@ async function sessionState(
   const grant = await session.getGrantAccessToken()
   const identity = grant ? identityOf(grant) : null
   if (!grant || !identity) return { status: 'signed_out' }
-  if (!canMintWorkspaceTokens(grant)) {
-    reportSignInRequiredOncePerProcess()
-    return { status: 'signed_out' }
-  }
+  if (!canMintWorkspaceTokens(grant)) return SIGNED_OUT_FOR_MINT_SCOPE
   const { userId, email } = identity
   const workspaceId = session.currentWorkspaceId()
   return {
@@ -123,7 +128,11 @@ export async function stateForSender(
   event: EmbeddedSessionSender
 ): Promise<ComfyDesktop2AuthState> {
   const gate = gateForSender(event)
-  return gate ? sessionState(gate) : DISABLED
+  return gate ? toldToView(await sessionState(gate)) : DISABLED
+}
+
+function signedInGate(gate: SessionGate): SessionGate {
+  return async () => (await sessionState(gate)).status === 'signed_in'
 }
 
 export async function cloudOriginForSender(event: EmbeddedSessionSender): Promise<string | null> {
@@ -149,7 +158,7 @@ export async function partnerNodeTokenForSender(
   if (typeof workspaceId !== 'string' || workspaceId === '') return null
   const gate = gateForSender(event)
   if (!gate) return null
-  return getViewWorkspaceGrants().partnerNodeTokenFor(event.sender, workspaceId, gate)
+  return getViewWorkspaceGrants().partnerNodeTokenFor(event.sender, workspaceId, signedInGate(gate))
 }
 
 export async function switchWorkspaceForSender(
@@ -252,7 +261,7 @@ export async function broadcastEmbeddedSessionChanged(): Promise<void> {
   if (generation !== broadcastGeneration) return
   for (const entry of comfyWindows.values()) {
     if (!servesLiveEntry(entry)) continue
-    entry.comfyView.webContents.send(EMBEDDED_SESSION_CHANNELS.changed, state)
+    entry.comfyView.webContents.send(EMBEDDED_SESSION_CHANNELS.changed, toldToView(state))
   }
   await Promise.all(
     liveAppsPages().map((contents) => sendWhenAdmitted(contents, state, generation))
@@ -266,7 +275,7 @@ async function sendWhenAdmitted(
 ): Promise<void> {
   const admitted = await appsPageAdmits(contents)
   if (!admitted || generation !== broadcastGeneration || contents.isDestroyed()) return
-  contents.send(EMBEDDED_SESSION_CHANNELS.changed, state)
+  contents.send(EMBEDDED_SESSION_CHANNELS.changed, toldToView(state))
 }
 
 export function _resetForTest(): void {
