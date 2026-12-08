@@ -118,9 +118,11 @@ export function registerManagedBuildsHandlers(): void {
   ipcMain.handle(MANAGED_BUILDS_CHANNELS.hasWorkspaceBuilds, async (event): Promise<boolean> => {
     if (!isTopFramePanel(event)) return false
     if (!(await isManagedBuildsEnabled())) return false
-    if (!signedInWorkspaceId()) return false
+    const workspaceId = signedInWorkspaceId()
+    if (!workspaceId) return false
     try {
-      return (await getBuilderClient().listBuilds()).length > 0
+      const hasBuilds = (await getBuilderClient().listBuilds()).length > 0
+      return hasBuilds && signedInWorkspaceId() === workspaceId
     } catch {
       return false
     }

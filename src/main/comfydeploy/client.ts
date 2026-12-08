@@ -48,7 +48,7 @@ const REASON_LIMIT = 300
 async function serverReason(res: Response): Promise<string | undefined> {
   try {
     const text = await res.text()
-    if (!text || text.length > ERROR_BODY_LIMIT) return undefined
+    if (!text || Buffer.byteLength(text, 'utf8') > ERROR_BODY_LIMIT) return undefined
     const body = JSON.parse(text) as { message?: unknown; error?: unknown }
     const reason =
       typeof body.message === 'string'
@@ -137,7 +137,7 @@ export class ComfyDeployClient {
     } catch (err) {
       const e = err as Error
       const detail = e.name === 'TimeoutError' ? `timed out after ${this.timeoutMs}ms` : e.message
-      throw new ComfyBuilderApiError('network', `Request to ${path} failed: ${detail}`)
+      throw new ComfyBuilderApiError('network', `Comfy Cloud request failed: ${detail}`)
     }
     if (!res.ok) {
       const reason = await serverReason(res)
