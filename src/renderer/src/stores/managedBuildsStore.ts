@@ -8,6 +8,8 @@ export const TRANSITION_HOLD_MS = 5 * 60 * 1000
 
 type HeldStatus = 'starting' | 'stopping'
 
+export type DeletionOutcome = 'pending' | 'deleted' | 'failed' | 'timed-out'
+
 const HELD_UNTIL_DONE: Record<HeldStatus, ReadonlySet<DevPlatformCloudBuildStatus>> = {
   starting: new Set(['stopped', 'deploying', 'starting']),
   stopping: new Set(['running', 'deploying', 'starting', 'stopping'])
@@ -27,7 +29,8 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
     {}
   )
   const heldStatuses = new Map<string, { status: HeldStatus; until: number }>()
-  const deletedUntil = new Map<string, number>()
+  const deletedUntil = new Map<string, { until: number; failedBefore: boolean }>()
+  const deletionOutcomes = new Map<string, Exclude<DeletionOutcome, 'pending'>>()
   let enabledRequest: Promise<boolean> | undefined
   let fetchGeneration = 0
 
@@ -46,7 +49,7 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
   }
 
   async function fetchCloudBuilds(
-    opts: { keepOnFailure?: boolean; releaseHold?: string } = {}
+    opts: { releaseHold?: string } = {}
   ): Promise<DevPlatformCloudBuild[]> {
     if (opts.releaseHold) heldStatuses.delete(opts.releaseHold)
     const generation = ++fetchGeneration
@@ -68,7 +71,7 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
         cloudBuildsLoaded.value = true
       }
     } catch {
-      if (generation === fetchGeneration && !opts.keepOnFailure) cloudBuilds.value = []
+      return cloudBuilds.value
     } finally {
       if (generation === fetchGeneration) cloudBuildsLoading.value = false
     }
@@ -83,6 +86,7 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
     fetchGeneration += 1
     heldStatuses.clear()
     deletedUntil.clear()
+    deletionOutcomes.clear()
     cloudBuilds.value = []
     cloudBuildsLoading.value = false
     cloudBuildsLoaded.value = false
@@ -111,16 +115,37 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
   }
 
   function withoutDeleted(next: DevPlatformCloudBuild[]): DevPlatformCloudBuild[] {
-    const listedIds = new Set(next.map((build) => build.deploymentId))
-    for (const [deploymentId, until] of deletedUntil) {
-      if (!listedIds.has(deploymentId) || Date.now() >= until) deletedUntil.delete(deploymentId)
+    const listed = new Map(next.map((build) => [build.deploymentId, build]))
+    for (const [deploymentId, { until, failedBefore }] of deletedUntil) {
+      const build = listed.get(deploymentId)
+      if (!build) {
+        deletedUntil.delete(deploymentId)
+        deletionOutcomes.set(deploymentId, 'deleted')
+      } else if (build.status === 'failed' && !failedBefore) {
+        deletedUntil.delete(deploymentId)
+        deletionOutcomes.set(deploymentId, 'failed')
+      } else if (Date.now() >= until) {
+        deletedUntil.delete(deploymentId)
+        deletionOutcomes.set(deploymentId, 'timed-out')
+      }
     }
     return next.filter((build) => !deletedUntil.has(build.deploymentId))
   }
 
+  function deletionOutcome(deploymentId: string): DeletionOutcome {
+    if (deletedUntil.has(deploymentId)) return 'pending'
+    return deletionOutcomes.get(deploymentId) ?? 'deleted'
+  }
+
   function forgetCloudBuild(deploymentId: string): void {
     heldStatuses.delete(deploymentId)
-    deletedUntil.set(deploymentId, Date.now() + TRANSITION_HOLD_MS)
+    deletionOutcomes.delete(deploymentId)
+    deletedUntil.set(deploymentId, {
+      until: Date.now() + TRANSITION_HOLD_MS,
+      failedBefore: cloudBuilds.value.some(
+        (build) => build.deploymentId === deploymentId && build.status === 'failed'
+      )
+    })
     cloudBuilds.value = cloudBuilds.value.filter((build) => build.deploymentId !== deploymentId)
   }
 
@@ -144,6 +169,7 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
     fetchCloudBuilds,
     clearCloudBuilds,
     forgetCloudBuild,
+    deletionOutcome,
     markCloudBuildStatus,
     knownCloudBuildCounts,
     cloudBuildLastUsed,
