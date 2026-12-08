@@ -45,6 +45,7 @@ describe('isDatadogMirroredEvent', () => {
     ['comfy.desktop.auth.stored_session_failed', true],
     ['comfy.desktop.auth.stored_session_restored', false],
     ['comfy.desktop.auth.view_token_refused', true],
+    ['comfy.desktop.auth.view_sign_in_required', true],
     ['comfy.desktop.auth.sign_in_started', false]
   ])('mirrors %s: %s', (name, mirrored) => {
     expect(isDatadogMirroredEvent(name)).toBe(mirrored)
