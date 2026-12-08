@@ -1604,42 +1604,39 @@ async function runLaunch(
       launch.pickerWorkspaceId ??
       (typeof initialPickerWorkspaceId === 'string' ? initialPickerWorkspaceId : undefined)
     let pickerWorkspaceId: string | undefined
-    do {
-      if (abort.signal.aborted) return { ok: false, cancelled: true }
-      pickerWorkspaceId = getPickerWorkspaceId()
-      try {
-        launchCmd.url = await cloudWorkspaceUrl(inst, rawUrl, pickerWorkspaceId)
-      } catch (error) {
-        if (abort.signal.aborted) return { ok: false, cancelled: true }
-        if (getPickerWorkspaceId() === pickerWorkspaceId) throw error
-      }
-    } while (getPickerWorkspaceId() !== pickerWorkspaceId)
-    if (abort.signal.aborted) return { ok: false, cancelled: true }
-
-    const cloudDeploymentId = actionData?.cloudDeploymentId
-    if (
-      launchCmd.url &&
-      pickerWorkspaceId &&
-      typeof cloudDeploymentId === 'string' &&
-      cloudDeploymentId
-    ) {
-      const pickedWorkspaceId = pickerWorkspaceId
-      const picked = await pickDeploymentForLaunch(
-        inst,
-        launchCmd.url,
-        pickedWorkspaceId,
-        cloudDeploymentId,
-        () => !abort.signal.aborted && getPickerWorkspaceId() === pickedWorkspaceId
-      )
-      if (!picked && !abort.signal.aborted && getPickerWorkspaceId() !== pickedWorkspaceId) {
+    const resolvePickerUrl = async (): Promise<void> => {
+      do {
+        if (abort.signal.aborted) return
         pickerWorkspaceId = getPickerWorkspaceId()
         try {
           launchCmd.url = await cloudWorkspaceUrl(inst, rawUrl, pickerWorkspaceId)
         } catch (error) {
-          if (abort.signal.aborted) return { ok: false, cancelled: true }
-          throw error
+          if (abort.signal.aborted) return
+          if (getPickerWorkspaceId() === pickerWorkspaceId) throw error
         }
-      }
+      } while (getPickerWorkspaceId() !== pickerWorkspaceId)
+    }
+    await resolvePickerUrl()
+    if (abort.signal.aborted) return { ok: false, cancelled: true }
+
+    const requestedDeploymentId = actionData?.cloudDeploymentId
+    let launchDeploymentId: string | undefined
+    if (
+      launchCmd.url &&
+      pickerWorkspaceId &&
+      typeof requestedDeploymentId === 'string' &&
+      requestedDeploymentId
+    ) {
+      const pickedWorkspaceId = pickerWorkspaceId
+      await pickDeploymentForLaunch(
+        inst,
+        launchCmd.url,
+        pickedWorkspaceId,
+        requestedDeploymentId,
+        () => !abort.signal.aborted && getPickerWorkspaceId() === pickedWorkspaceId
+      )
+      if (getPickerWorkspaceId() === pickedWorkspaceId) launchDeploymentId = requestedDeploymentId
+      else await resolvePickerUrl()
     }
     if (_operationAborts.get(sessionId) === abort) _operationAborts.delete(sessionId)
     if (abort.signal.aborted) return { ok: false, cancelled: true }
@@ -1654,7 +1651,7 @@ async function runLaunch(
     if (_onLaunch) {
       _onLaunch({
         port: launchCmd.port!,
-        url: withCloudDeployment(launchCmd.url, actionData?.cloudDeploymentId),
+        url: withCloudDeployment(launchCmd.url, launchDeploymentId),
         process: null,
         installation: inst,
         mode

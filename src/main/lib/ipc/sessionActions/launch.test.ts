@@ -57,6 +57,7 @@ vi.mock('../../comfyDownloadManager', async (importOriginal) => {
 })
 
 const launchHarness = vi.hoisted(() => ({
+  onLaunch: null as null | ((info: { url?: string }) => void),
   launchCommand: null as null | Record<string, unknown>,
   plans: [] as unknown[],
   schemaNames: ['enable-assets', 'listen', 'feature-flag'] as string[],
@@ -141,6 +142,9 @@ vi.mock('../shared', async (importOriginal) => {
   const actual = await importOriginal<typeof SharedModule>()
   return {
     ...actual,
+    get _onLaunch() {
+      return launchHarness.onLaunch ?? actual._onLaunch
+    },
     createSessionPath: () => `${actual.createSessionPath()}-${process.pid}-${++sessionPaths.made}`,
     sourceMap: {
       ...actual.sourceMap,
@@ -2378,14 +2382,25 @@ describe('core beta report placement', () => {
       expect(deploymentPick.restore).toHaveBeenCalledOnce()
     })
 
-    it('opens the newer picker workspace, without the deployment, when it changes during the pick', async () => {
+    it('opens the settled picker workspace, without the deployment, when it changes during the pick', async () => {
       const installationId = 'harness-cloud-deployment-moved'
       const ctx = ctxFor(installationId)
-      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      const session = getCloudSession()
+      vi.spyOn(session, 'status').mockReturnValue({ signedIn: true })
       launchHarness.waitForUrl = async () => {}
+      deploymentPick.restore.mockClear()
       deploymentPick.preset.mockImplementationOnce(async () => {
-        _setActiveLaunchPickerWorkspace(installationId, 'team-b')
+        _setActiveLaunchPickerWorkspace(installationId, 'personal')
+        vi.spyOn(session, 'listWorkspaces').mockImplementationOnce(async () => {
+          _setActiveLaunchPickerWorkspace(installationId, 'team-c')
+          throw new Error('Workspace list unavailable')
+        })
         return true
+      })
+      const launched: Array<string | undefined> = []
+      launchHarness.onLaunch = (info) => launched.push(info.url)
+      onTestFinished(() => {
+        launchHarness.onLaunch = null
       })
 
       const result = await handleLaunch({
@@ -2400,7 +2415,10 @@ describe('core beta report placement', () => {
       })
 
       expect(result.ok).toBe(true)
-      expect(new URL(result.url!).searchParams.get('workspace')).toBe('team-b')
+      expect(new URL(result.url!).searchParams.get('workspace')).toBe('team-c')
+      expect(launched).toHaveLength(1)
+      expect(new URL(launched[0]!).searchParams.get('workspace')).toBe('team-c')
+      expect(new URL(launched[0]!).searchParams.has('deployment')).toBe(false)
       expect(deploymentPick.restore).toHaveBeenCalledWith(
         expect.anything(),
         expect.any(String),
