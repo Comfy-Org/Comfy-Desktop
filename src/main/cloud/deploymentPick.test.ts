@@ -24,6 +24,7 @@ vi.mock('electron', () => ({
 }))
 
 import {
+  pickDeploymentForLaunch,
   presetCloudDeploymentPick,
   restoreCloudDeploymentPick,
   savedCloudDeploymentPick
@@ -144,6 +145,52 @@ describe('putting back the pick when the person stays on their work', () => {
       'https://cloud.comfy.org',
       'comfy_deployment_w-1'
     )
+    expect(mocks.setCookie).not.toHaveBeenCalled()
+  })
+
+  it('reports an unreadable pick, and then leaves the cookie alone', async () => {
+    mocks.getCookies.mockRejectedValueOnce(new Error('session gone'))
+
+    const earlier = await savedCloudDeploymentPick(CLOUD, PAGE, 'w-1')
+    await restoreCloudDeploymentPick(CLOUD, PAGE, 'w-1', earlier)
+
+    expect(earlier).toBe('unreadable')
+    expect(mocks.setCookie).not.toHaveBeenCalled()
+    expect(mocks.removeCookie).not.toHaveBeenCalled()
+  })
+})
+
+describe('picking a deployment for a Cloud launch', () => {
+  const PAGE = 'https://cloud.comfy.org/?workspace=w-1'
+
+  it('keeps the new pick while the launch still wants it', async () => {
+    expect(await pickDeploymentForLaunch(CLOUD, PAGE, 'w-1', 'd-new', () => true)).toBe(true)
+
+    expect(mocks.setCookie).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ value: 'w-1|d-new' })
+    )
+  })
+
+  it('puts the earlier pick back when the launch moved on during the write', async () => {
+    mocks.getCookies.mockResolvedValueOnce([{ value: 'w-1|d-old', expirationDate: 1900000000 }])
+    let wanted = true
+    mocks.setCookie.mockImplementationOnce(async () => {
+      wanted = false
+      return undefined
+    })
+
+    expect(await pickDeploymentForLaunch(CLOUD, PAGE, 'w-1', 'd-new', () => wanted)).toBe(false)
+
+    expect(mocks.setCookie).toHaveBeenLastCalledWith(
+      expect.objectContaining({ value: 'w-1|d-old', expirationDate: 1900000000 })
+    )
+  })
+
+  it('does not pick when the earlier pick cannot be read', async () => {
+    mocks.getCookies.mockRejectedValueOnce(new Error('session gone'))
+
+    expect(await pickDeploymentForLaunch(CLOUD, PAGE, 'w-1', 'd-new', () => true)).toBe(false)
+
     expect(mocks.setCookie).not.toHaveBeenCalled()
   })
 })

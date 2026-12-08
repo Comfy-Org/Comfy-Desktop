@@ -67,7 +67,7 @@ import type { LaunchCommand } from '../../../types/sources'
 import { randomUUID } from 'node:crypto'
 import { displayLaunchUrl } from '../../cloudUrl'
 import { cloudWorkspaceUrl } from '../../cloudWorkspace'
-import { presetCloudDeploymentPick } from '../../../cloud/deploymentPick'
+import { pickDeploymentForLaunch } from '../../../cloud/deploymentPick'
 import type { ModelPathsOptions } from '../../models'
 import type { ActionContext, ActionResult } from './types'
 import { lastNLines, stripAnsi } from '../../stderrTail'
@@ -1623,7 +1623,23 @@ async function runLaunch(
       typeof cloudDeploymentId === 'string' &&
       cloudDeploymentId
     ) {
-      await presetCloudDeploymentPick(inst, launchCmd.url, pickerWorkspaceId, cloudDeploymentId)
+      const pickedWorkspaceId = pickerWorkspaceId
+      const picked = await pickDeploymentForLaunch(
+        inst,
+        launchCmd.url,
+        pickedWorkspaceId,
+        cloudDeploymentId,
+        () => !abort.signal.aborted && getPickerWorkspaceId() === pickedWorkspaceId
+      )
+      if (!picked && !abort.signal.aborted && getPickerWorkspaceId() !== pickedWorkspaceId) {
+        pickerWorkspaceId = getPickerWorkspaceId()
+        try {
+          launchCmd.url = await cloudWorkspaceUrl(inst, rawUrl, pickerWorkspaceId)
+        } catch (error) {
+          if (abort.signal.aborted) return { ok: false, cancelled: true }
+          throw error
+        }
+      }
     }
     if (_operationAborts.get(sessionId) === abort) _operationAborts.delete(sessionId)
     if (abort.signal.aborted) return { ok: false, cancelled: true }

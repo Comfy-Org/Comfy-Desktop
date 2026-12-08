@@ -13,7 +13,8 @@ import {
   presetCloudDeploymentPick,
   restoreCloudDeploymentPick,
   savedCloudDeploymentPick,
-  type SavedDeploymentPick
+  UNREADABLE_PICK,
+  type EarlierDeploymentPick
 } from '../cloud/deploymentPick'
 import { setTitleOverride } from '../host/titleOverride'
 import { setActivePanel } from '../host/panelView'
@@ -525,28 +526,34 @@ async function cloudInstallation(workspaceId: string): Promise<InstallationRecor
   )
 }
 
-const deploymentLaunches = new Map<string, Promise<boolean>>()
+type DeploymentLaunch = 'launched' | 'already-running' | 'cancelled'
+
+const deploymentLaunches = new Map<string, Promise<DeploymentLaunch>>()
 
 async function launchCloudAtOnce(
   inst: InstallationRecord,
   workspaceId: string,
   deploymentId: string
-): Promise<boolean> {
+): Promise<DeploymentLaunch> {
   if (_hasActiveLaunch(inst.id)) await otherLaunchSettled(inst.id)
-  if (_runningSessions.has(inst.id)) return false
-  await launchQuietly(inst, { pickerWorkspaceId: workspaceId, cloudDeploymentId: deploymentId })
-  return _runningSessions.has(inst.id)
+  if (_runningSessions.has(inst.id)) return 'already-running'
+  const result = await launchQuietly(inst, {
+    pickerWorkspaceId: workspaceId,
+    cloudDeploymentId: deploymentId
+  })
+  if (result.cancelled) return 'cancelled'
+  return _runningSessions.has(inst.id) ? 'launched' : 'already-running'
 }
 
 async function launchCloudAt(
   inst: InstallationRecord,
   workspaceId: string,
   deploymentId: string
-): Promise<boolean> {
+): Promise<DeploymentLaunch> {
   const pending = deploymentLaunches.get(inst.id)
   if (pending) {
     await pending
-    return false
+    return 'already-running'
   }
   const launch = launchCloudAtOnce(inst, workspaceId, deploymentId).finally(() =>
     deploymentLaunches.delete(inst.id)
@@ -612,7 +619,7 @@ async function moveOpenWindowToDeployment(
   workspaceId: string,
   deploymentId: string,
   deploymentTitle: string | null,
-  savedPick: SavedDeploymentPick | null
+  savedPick: EarlierDeploymentPick
 ): Promise<void> {
   const outcome = await leaveForDeployment(
     entry,
@@ -635,7 +642,9 @@ async function openDeploymentInCloudWindow(
   deploymentTitle: string | null
 ): Promise<boolean> {
   const savedPick = await savedCloudDeploymentPick(inst, launchUrl, workspaceId)
-  await presetCloudDeploymentPick(inst, launchUrl, workspaceId, deploymentId)
+  if (savedPick !== UNREADABLE_PICK) {
+    await presetCloudDeploymentPick(inst, launchUrl, workspaceId, deploymentId)
+  }
   const windowWasOpen = liveEntry(inst.id) !== null
   const entry = await windowFor(inst.id, deploymentPageUrl(launchUrl, workspaceId, deploymentId))
   if (!entry) return false
@@ -652,7 +661,7 @@ async function openDeploymentInCloudWindow(
     )
     return true
   }
-  entry.comfyUrl = launchUrl
+  entry.comfyUrl = workspaceLaunchUrl(launchUrl, workspaceId)
   setTitleOverride(entry, deploymentTitle, inst.name)
   return true
 }
@@ -673,7 +682,9 @@ async function openCloudDeploymentNow(
   try {
     const inst = await cloudInstallation(workspaceId)
     if (!inst) return false
-    const launchedAtDeployment = await launchCloudAt(inst, workspaceId, deploymentId)
+    const launch = await launchCloudAt(inst, workspaceId, deploymentId)
+    if (launch === 'cancelled') return true
+    const launchedAtDeployment = launch === 'launched'
     const session = _runningSessions.get(inst.id)
     const launchUrl = session?.url
     if (!launchUrl) return false

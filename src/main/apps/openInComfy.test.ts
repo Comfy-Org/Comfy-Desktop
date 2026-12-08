@@ -34,7 +34,9 @@ const mocks = vi.hoisted(() => ({
   maximizeIfPendingReveal: vi.fn(),
   navigatorOpen: vi.fn(async (_url: string) => 'loaded'),
   presetPick: vi.fn(async () => true),
-  savedPick: vi.fn(async (): Promise<{ value: string } | null> => ({ value: 'ws-2|d-old' })),
+  savedPick: vi.fn(async (): Promise<{ value: string } | null | 'unreadable'> => ({
+    value: 'ws-2|d-old'
+  })),
   restorePick: vi.fn(async () => {}),
   steps: [] as string[]
 }))
@@ -49,7 +51,8 @@ vi.mock('../lib/cloudWorkspace', () => ({
 vi.mock('../cloud/deploymentPick', () => ({
   presetCloudDeploymentPick: mocks.presetPick,
   savedCloudDeploymentPick: mocks.savedPick,
-  restoreCloudDeploymentPick: mocks.restorePick
+  restoreCloudDeploymentPick: mocks.restorePick,
+  UNREADABLE_PICK: 'unreadable'
 }))
 vi.mock('../host/panelView', () => ({ setActivePanel: mocks.setActivePanel }))
 vi.mock('../host/registry', () => ({
@@ -1260,7 +1263,26 @@ describe('opening a Cloud deployment in the Comfy Cloud window', () => {
       expect.objectContaining({ url: `${CLOUD_URL}?workspace=ws-1&deployment=d2` })
     )
     expect(mocks.navigatorOpen).not.toHaveBeenCalled()
-    expect((mocks.windows.get(CLOUD.id) as FakeWindow).comfyUrl).toBe(CLOUD_URL)
+    expect((mocks.windows.get(CLOUD.id) as FakeWindow).comfyUrl).toBe(`${CLOUD_URL}?workspace=ws-1`)
+  })
+
+  it('leaves the pick alone when the earlier pick cannot be read', async () => {
+    mocks.records.push(CLOUD)
+    runCloud(CLOUD.id)
+    mocks.savedPick.mockResolvedValueOnce('unreadable')
+
+    expect(await openCloudDeployment('ws-1', 'd2')).toBe(true)
+
+    expect(mocks.presetPick).not.toHaveBeenCalled()
+  })
+
+  it('does nothing more when the Cloud start is cancelled', async () => {
+    mocks.records.push(CLOUD)
+    mocks.launchQuietly.mockResolvedValueOnce({ ok: false, cancelled: true })
+
+    expect(await openCloudDeployment('ws-1', 'd1')).toBe(true)
+
+    expect(mocks.windows.has(CLOUD.id)).toBe(false)
   })
 
   it('shows the deployment name in the Comfy Cloud title bar', async () => {

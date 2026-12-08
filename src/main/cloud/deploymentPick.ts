@@ -17,6 +17,10 @@ export interface SavedDeploymentPick {
   expirationDate?: number
 }
 
+export const UNREADABLE_PICK = 'unreadable'
+
+export type EarlierDeploymentPick = SavedDeploymentPick | null | typeof UNREADABLE_PICK
+
 function pickCookie(pageUrl: string, workspaceId: string, value: string, expirationDate: number) {
   return {
     url: new URL(pageUrl).origin,
@@ -67,7 +71,7 @@ export async function savedCloudDeploymentPick(
   installation: InstallationRecord,
   pageUrl: string,
   workspaceId: string
-): Promise<SavedDeploymentPick | null> {
+): Promise<EarlierDeploymentPick> {
   if (!PLAIN_ID.test(workspaceId) || !isPickPage(pageUrl)) return null
   try {
     const [cookie] = await session.fromPartition(expectedPartitionFor(installation)).cookies.get({
@@ -79,7 +83,7 @@ export async function savedCloudDeploymentPick(
       ? { value: cookie.value }
       : { value: cookie.value, expirationDate: cookie.expirationDate }
   } catch {
-    return null
+    return UNREADABLE_PICK
   }
 }
 
@@ -87,8 +91,9 @@ export async function restoreCloudDeploymentPick(
   installation: InstallationRecord,
   pageUrl: string,
   workspaceId: string,
-  saved: SavedDeploymentPick | null
+  saved: EarlierDeploymentPick
 ): Promise<void> {
+  if (saved === UNREADABLE_PICK) return
   if (!PLAIN_ID.test(workspaceId) || !isPickPage(pageUrl)) return
   try {
     const cookies = session.fromPartition(expectedPartitionFor(installation)).cookies
@@ -102,4 +107,19 @@ export async function restoreCloudDeploymentPick(
   } catch {
     return
   }
+}
+
+export async function pickDeploymentForLaunch(
+  installation: InstallationRecord,
+  pageUrl: string,
+  workspaceId: string,
+  deploymentId: string,
+  stillWanted: () => boolean
+): Promise<boolean> {
+  const earlier = await savedCloudDeploymentPick(installation, pageUrl, workspaceId)
+  if (earlier === UNREADABLE_PICK || !stillWanted()) return false
+  await presetCloudDeploymentPick(installation, pageUrl, workspaceId, deploymentId)
+  if (stillWanted()) return true
+  await restoreCloudDeploymentPick(installation, pageUrl, workspaceId, earlier)
+  return false
 }
