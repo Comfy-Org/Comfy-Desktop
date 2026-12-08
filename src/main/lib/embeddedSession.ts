@@ -1,6 +1,6 @@
 import type { WebContents, WebFrameMain } from 'electron'
 
-import { identityOf } from '../cloud/claims'
+import { canMintWorkspaceTokens, identityOf } from '../cloud/claims'
 import { CLOUD_CONFIG } from '../cloud/config'
 import { getCloudSession, rejectAccessToken } from '../devplatform/session'
 import { isLocalInstall } from '../host/localInstall'
@@ -15,7 +15,10 @@ import type {
   ComfyDesktop2BillingHandoffReceiver
 } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import { appsPageAdmits, isAppsPageSender, liveAppsPages } from '../apps/appsPages'
+import * as mainTelemetry from './telemetry'
 import { getViewWorkspaceGrants } from './viewWorkspaceGrants'
+
+export const VIEW_SIGN_IN_REQUIRED_EVENT = 'comfy.desktop.auth.view_sign_in_required'
 
 export const EMBEDDED_SESSION_CHANNELS = {
   getState: 'desktop2-auth:get-state',
@@ -76,6 +79,14 @@ type SessionGate = () => Promise<boolean>
 
 const ALWAYS_ENABLED: SessionGate = async () => true
 
+let signInRequiredReported = false
+
+function reportSignInRequiredOncePerProcess(): void {
+  if (signInRequiredReported) return
+  signInRequiredReported = true
+  mainTelemetry.emit(VIEW_SIGN_IN_REQUIRED_EVENT, { reason: 'mint_scope_missing' })
+}
+
 async function sessionState(
   enabled: SessionGate = ALWAYS_ENABLED
 ): Promise<ComfyDesktop2AuthState> {
@@ -83,7 +94,11 @@ async function sessionState(
   const session = getCloudSession()
   const grant = await session.getGrantAccessToken()
   const identity = grant ? identityOf(grant) : null
-  if (!identity) return { status: 'signed_out' }
+  if (!grant || !identity) return { status: 'signed_out' }
+  if (!canMintWorkspaceTokens(grant)) {
+    reportSignInRequiredOncePerProcess()
+    return { status: 'signed_out' }
+  }
   const { userId, email } = identity
   const workspaceId = session.currentWorkspaceId()
   return {
@@ -252,4 +267,8 @@ async function sendWhenAdmitted(
   const admitted = await appsPageAdmits(contents)
   if (!admitted || generation !== broadcastGeneration || contents.isDestroyed()) return
   contents.send(EMBEDDED_SESSION_CHANNELS.changed, state)
+}
+
+export function _resetForTest(): void {
+  signInRequiredReported = false
 }

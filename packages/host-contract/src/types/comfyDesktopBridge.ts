@@ -108,7 +108,9 @@ export type ComfyDesktop2FirebaseAuthState =
 /**
  * Desktop's own Comfy account session, as the hosted local ComfyUI view sees it.
  * `disabled` means Desktop does not share its session with this view (ops flag
- * off, or the view is not a trusted loopback ComfyUI).
+ * off, or the view is not a trusted loopback ComfyUI). `signed_out` also covers
+ * a Desktop account whose stored login predates workspace-token minting: the
+ * view gets no credential from it, and `requestSignIn` replaces it.
  */
 export type ComfyDesktop2AuthState =
   | { status: 'disabled' }
