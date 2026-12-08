@@ -116,7 +116,8 @@ const managedBuilds = useManagedBuildsPage({
   scopedVisibleInstalls,
   selectedWorkspaceId,
   selectedManagedWorkspaceId,
-  requestInstall: () => emit('show-new-install')
+  requestInstall: () => emit('show-new-install'),
+  sortOrder
 })
 
 function sectionShownCount(section: ManagedBuildsSection): number {
