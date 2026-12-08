@@ -2,7 +2,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 
-import '../assets/main.css'
+import '@renderer/assets/main.css'
 import DownloadsView from './DownloadsView.vue'
 import type { PopupDownloadsState } from '@comfyorg/desktop-host-contract/src/types/comfyTitlePopup'
 

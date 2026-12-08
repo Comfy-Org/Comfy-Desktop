@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import './titleBar.css'
 import { ref, computed, nextTick, onMounted, onUnmounted, useTemplateRef, watch } from 'vue'
 import { I18nT, useI18n } from 'vue-i18n'
 import {
@@ -16,9 +17,9 @@ import { useTitleBarIdentity } from './useTitleBarIdentity'
 import { useTitleBarHoverGate } from './useTitleBarHoverGate'
 import { useBetaActivationNotice } from './useBetaActivationNotice'
 import { useRunningApps } from './useRunningApps'
-import type { TitleBarApps } from '../types/ipc'
-import { useAppLocale, windowApiLocaleSource } from '../lib/useAppLocale'
-import ComfyCLogo from '../components/icons/ComfyCLogo.vue'
+import type { TitleBarApps } from '@renderer/types/ipc'
+import { useAppLocale, windowApiLocaleSource } from '@renderer/lib/useAppLocale'
+import ComfyCLogo from '@renderer/components/icons/ComfyCLogo.vue'
 
 const { t } = useI18n()
 const { syncLocale } = useAppLocale(windowApiLocaleSource())
