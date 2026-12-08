@@ -7,6 +7,7 @@ type Handler = (event: unknown, ...args: unknown[]) => Promise<unknown> | unknow
 const mocks = vi.hoisted(() => ({
   workspaceId: 'ws-1',
   authGeneration: 1,
+  subject: 'user-1',
   handlers: new Map<string, Handler>(),
   isPanel: true,
   enabled: true,
@@ -46,6 +47,7 @@ vi.mock('../../devplatform/session', () => ({
   getCloudSession: () => ({
     isSignedIn: () => mocks.signedIn,
     currentAuthGeneration: () => mocks.authGeneration,
+    currentSubject: () => mocks.subject,
     status: () => ({ workspaceId: mocks.workspaceId, role: mocks.role })
   })
 }))
@@ -73,6 +75,7 @@ beforeEach(() => {
   mocks.isPanel = true
   mocks.workspaceId = 'ws-1'
   mocks.authGeneration = 1
+  mocks.subject = 'user-1'
   mocks.enabled = true
   mocks.signedIn = true
   mocks.role = 'owner'
@@ -264,6 +267,18 @@ describe('registerManagedBuildsHandlers', () => {
       return [{ id: 'b1', name: 'Build' }]
     })
     await expect(call(MANAGED_BUILDS_CHANNELS.listCloudBuilds)).resolves.toEqual([])
+  })
+
+  it('drops a listing when another account signed in during it', async () => {
+    const signInAnotherAccount = async () => {
+      mocks.subject = 'user-2'
+      return [{ id: 'b1', name: 'Build' }]
+    }
+    mocks.listBuilds.mockImplementationOnce(signInAnotherAccount)
+    await expect(call(MANAGED_BUILDS_CHANNELS.listCloudBuilds)).resolves.toEqual([])
+    mocks.subject = 'user-1'
+    mocks.listBuilds.mockImplementationOnce(signInAnotherAccount)
+    await expect(call(MANAGED_BUILDS_CHANNELS.hasWorkspaceBuilds)).resolves.toBe(false)
   })
 
   it('ignores a malformed Platform target', async () => {
