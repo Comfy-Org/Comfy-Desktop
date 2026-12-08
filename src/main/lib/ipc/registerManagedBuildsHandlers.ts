@@ -100,10 +100,13 @@ async function runAction(deploymentId: string, action: CloudBuildAction): Promis
 function currentWorkspaceSession(): (() => boolean) | null {
   const workspaceId = signedInWorkspaceId()
   if (!workspaceId) return null
-  const generation = getCloudSession().currentAuthGeneration()
+  const session = getCloudSession()
+  const generation = session.currentAuthGeneration()
+  const subject = session.currentSubject()
   return () =>
     signedInWorkspaceId() === workspaceId &&
-    getCloudSession().currentAuthGeneration() === generation
+    getCloudSession().currentAuthGeneration() === generation &&
+    getCloudSession().currentSubject() === subject
 }
 
 export function registerManagedBuildsHandlers(): void {
