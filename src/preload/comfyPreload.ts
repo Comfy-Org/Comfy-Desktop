@@ -17,6 +17,7 @@ import type {
   TerminalRestore
 } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import { startLocalFirebaseAuthMonitor } from './localFirebaseAuthMonitor'
+import { bootInLinkWorkspace } from './cloudLinkWorkspace'
 
 export type LegacyTerminalBridge = ComfyDesktop2TerminalBridge & {
   restore(): Promise<TerminalRestore>
@@ -345,5 +346,9 @@ const bridge = {
   Telemetry,
   Auth
 } satisfies ComfyDesktop2BridgeImplementation
+
+try {
+  bootInLinkWorkspace(window.location.href, window.sessionStorage)
+} catch {}
 
 contextBridge.exposeInMainWorld('__comfyDesktop2', bridge)

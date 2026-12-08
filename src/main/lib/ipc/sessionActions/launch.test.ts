@@ -57,6 +57,7 @@ vi.mock('../../comfyDownloadManager', async (importOriginal) => {
 })
 
 const launchHarness = vi.hoisted(() => ({
+  onLaunch: null as null | ((info: { url?: string }) => void),
   launchCommand: null as null | Record<string, unknown>,
   plans: [] as unknown[],
   schemaNames: ['enable-assets', 'listen', 'feature-flag'] as string[],
@@ -118,11 +119,32 @@ vi.mock('../../deviceId', async (importOriginal) => ({
 }))
 
 const sessionPaths = vi.hoisted(() => ({ made: 0 }))
+const deploymentPick = vi.hoisted(() => ({
+  preset: vi.fn(async (..._args: unknown[]) => true),
+  restore: vi.fn(async (..._args: unknown[]) => {})
+}))
+vi.mock('../../../cloud/deploymentPick', () => ({
+  pickDeploymentForLaunch: async (
+    inst: unknown,
+    pageUrl: string,
+    workspaceId: string,
+    deploymentId: string,
+    stillWanted: () => boolean
+  ) => {
+    await deploymentPick.preset(inst, pageUrl, workspaceId, deploymentId)
+    if (stillWanted()) return 'picked'
+    await deploymentPick.restore(inst, pageUrl, workspaceId)
+    return 'abandoned'
+  }
+}))
 
 vi.mock('../shared', async (importOriginal) => {
   const actual = await importOriginal<typeof SharedModule>()
   return {
     ...actual,
+    get _onLaunch() {
+      return launchHarness.onLaunch ?? actual._onLaunch
+    },
     createSessionPath: () => `${actual.createSessionPath()}-${process.pid}-${++sessionPaths.made}`,
     sourceMap: {
       ...actual.sourceMap,
@@ -2304,6 +2326,168 @@ describe('core beta report placement', () => {
 
       expect(result.ok).toBe(true)
       expect(localWhileConnecting).toBe(false)
+    })
+
+    it('picks the deployment for the Cloud page before it opens there', async () => {
+      const installationId = 'harness-cloud-deployment'
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      launchHarness.waitForUrl = async () => {}
+      const inst = {
+        ...ctx.inst,
+        id: installationId,
+        sourceId: 'cloud',
+        remoteUrl: 'https://cloud.comfy.org/'
+      }
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst,
+        actionData: { pickerWorkspaceId: 'team-a', cloudDeploymentId: 'd1' }
+      })
+
+      expect(result.ok).toBe(true)
+      expect(result.cloudDeploymentId).toBe('d1')
+      expect(deploymentPick.preset).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ id: installationId }),
+        result.url,
+        'team-a',
+        'd1'
+      )
+    })
+
+    it('stays cancelled when Cancel lands while the deployment is being picked', async () => {
+      const installationId = 'harness-cloud-deployment-cancel'
+      deploymentPick.restore.mockClear()
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      launchHarness.waitForUrl = async () => {}
+      deploymentPick.preset.mockImplementationOnce(async () => {
+        _operationAborts.get(installationId)?.abort()
+        return true
+      })
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst: {
+          ...ctx.inst,
+          id: installationId,
+          sourceId: 'cloud',
+          remoteUrl: 'https://cloud.comfy.org/'
+        },
+        actionData: { pickerWorkspaceId: 'team-a', cloudDeploymentId: 'd1' }
+      })
+
+      expect(result).toEqual({ ok: false, cancelled: true })
+      expect(_runningSessions.has(installationId)).toBe(false)
+      expect(deploymentPick.restore).toHaveBeenCalledOnce()
+    })
+
+    it('opens the settled picker workspace, without the deployment, when it changes during the pick', async () => {
+      const installationId = 'harness-cloud-deployment-moved'
+      const ctx = ctxFor(installationId)
+      const session = getCloudSession()
+      vi.spyOn(session, 'status').mockReturnValue({ signedIn: true })
+      launchHarness.waitForUrl = async () => {}
+      deploymentPick.restore.mockClear()
+      deploymentPick.preset.mockImplementationOnce(async () => {
+        _setActiveLaunchPickerWorkspace(installationId, 'personal')
+        vi.spyOn(session, 'listWorkspaces').mockImplementationOnce(async () => {
+          _setActiveLaunchPickerWorkspace(installationId, 'team-c')
+          throw new Error('Workspace list unavailable')
+        })
+        return true
+      })
+      const launched: Array<string | undefined> = []
+      launchHarness.onLaunch = (info) => launched.push(info.url)
+      onTestFinished(() => {
+        launchHarness.onLaunch = null
+      })
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst: {
+          ...ctx.inst,
+          id: installationId,
+          sourceId: 'cloud',
+          remoteUrl: 'https://cloud.comfy.org/'
+        },
+        actionData: { pickerWorkspaceId: 'team-a', cloudDeploymentId: 'd1' }
+      })
+
+      expect(result.ok).toBe(true)
+      expect(new URL(result.url!).searchParams.get('workspace')).toBe('team-c')
+      expect(result.cloudDeploymentId).toBeUndefined()
+      expect(launched).toHaveLength(1)
+      expect(new URL(launched[0]!).searchParams.get('workspace')).toBe('team-c')
+      expect(new URL(launched[0]!).searchParams.has('deployment')).toBe(false)
+      expect(deploymentPick.restore).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.any(String),
+        'team-a'
+      )
+    })
+
+    it('picks the deployment again when the picker comes back while the earlier pick is restored', async () => {
+      const installationId = 'harness-cloud-deployment-back'
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      launchHarness.waitForUrl = async () => {}
+      deploymentPick.preset.mockClear()
+      deploymentPick.preset.mockImplementationOnce(async () => {
+        _setActiveLaunchPickerWorkspace(installationId, 'team-b')
+        return true
+      })
+      deploymentPick.restore.mockImplementationOnce(async () => {
+        _setActiveLaunchPickerWorkspace(installationId, 'team-a')
+      })
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst: {
+          ...ctx.inst,
+          id: installationId,
+          sourceId: 'cloud',
+          remoteUrl: 'https://cloud.comfy.org/'
+        },
+        actionData: { pickerWorkspaceId: 'team-a', cloudDeploymentId: 'd1' }
+      })
+
+      expect(result.ok).toBe(true)
+      expect(result.cloudDeploymentId).toBe('d1')
+      expect(deploymentPick.preset).toHaveBeenCalledTimes(2)
+      expect(deploymentPick.preset).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.any(String),
+        'team-a',
+        'd1'
+      )
+    })
+
+    it('opens the new picker workspace without the deployment when it changes before the pick', async () => {
+      const installationId = 'harness-cloud-deployment-moved-early'
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      deploymentPick.preset.mockClear()
+      launchHarness.waitForUrl = async () => {
+        _setActiveLaunchPickerWorkspace(installationId, 'team-b')
+      }
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst: {
+          ...ctx.inst,
+          id: installationId,
+          sourceId: 'cloud',
+          remoteUrl: 'https://cloud.comfy.org/'
+        },
+        actionData: { pickerWorkspaceId: 'team-a', cloudDeploymentId: 'd1' }
+      })
+
+      expect(result.ok).toBe(true)
+      expect(new URL(result.url!).searchParams.get('workspace')).toBe('team-b')
+      expect(result.cloudDeploymentId).toBeUndefined()
+      expect(deploymentPick.preset).not.toHaveBeenCalled()
     })
 
     it('opens Cloud in the latest picker workspace requested while it connects', async () => {
