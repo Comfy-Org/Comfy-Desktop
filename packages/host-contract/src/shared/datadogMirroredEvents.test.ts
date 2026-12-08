@@ -44,7 +44,6 @@ describe('isDatadogMirroredEvent', () => {
     ['comfy.desktop.auth.workspace_token_mint_failed', true],
     ['comfy.desktop.auth.stored_session_failed', true],
     ['comfy.desktop.auth.stored_session_restored', false],
-    ['comfy.desktop.auth.embedded_session_disabled', true],
     ['comfy.desktop.auth.view_token_refused', true],
     ['comfy.desktop.auth.sign_in_started', false]
   ])('mirrors %s: %s', (name, mirrored) => {

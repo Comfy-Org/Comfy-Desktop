@@ -6,6 +6,8 @@ type Listener = (...args: unknown[]) => void
 const mocks = vi.hoisted(() => ({
   createBrowserWindow: vi.fn(),
   findEntryByComfySender: vi.fn(),
+  findHostWindowByPanelSender: vi.fn(),
+  fromPartition: vi.fn(),
   openExternal: vi.fn(() => Promise.resolve())
 }))
 
@@ -15,14 +17,20 @@ vi.mock('electron', () => ({
       return mocks.createBrowserWindow(options)
     }
   },
-  shell: { openExternal: mocks.openExternal }
+  shell: { openExternal: mocks.openExternal },
+  session: { fromPartition: mocks.fromPartition }
 }))
 
 vi.mock('../host/registry', () => ({
-  findEntryByComfySender: mocks.findEntryByComfySender
+  findEntryByComfySender: mocks.findEntryByComfySender,
+  findHostWindowByPanelSender: mocks.findHostWindowByPanelSender
 }))
 
-import { isModelAccessPageUrl, openModelAccessPageWindow } from './modelAccessPage'
+import {
+  isModelAccessPageUrl,
+  openModelAccessPageWindow,
+  openWorkflowModelAccessWindow
+} from './modelAccessPage'
 
 function createSession(id = 'comfy-session') {
   return {
@@ -322,5 +330,134 @@ describe('openModelAccessPageWindow', () => {
     ).resolves.toBe(false)
 
     expect(mocks.createBrowserWindow).not.toHaveBeenCalled()
+  })
+})
+
+describe('openWorkflowModelAccessWindow', () => {
+  const url = 'https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy'
+  let closedListeners: Listener[]
+  let huggingFace: ReturnType<typeof createSession>
+  let panelSession: ReturnType<typeof createSession>
+  let sender: WebContents
+  let parent: {
+    isDestroyed: ReturnType<typeof vi.fn>
+    once: ReturnType<typeof vi.fn>
+    removeListener: ReturnType<typeof vi.fn>
+  }
+  let accessWindow: {
+    webContents: { on: ReturnType<typeof vi.fn>; setWindowOpenHandler: ReturnType<typeof vi.fn> }
+    once: ReturnType<typeof vi.fn>
+    loadURL: ReturnType<typeof vi.fn>
+    isDestroyed: ReturnType<typeof vi.fn>
+    show: ReturnType<typeof vi.fn>
+    focus: ReturnType<typeof vi.fn>
+    destroy: ReturnType<typeof vi.fn>
+  }
+
+  function closeAccessWindow(): void {
+    accessWindow.isDestroyed.mockReturnValue(true)
+    for (const listener of closedListeners) listener()
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    closedListeners = []
+    huggingFace = createSession('huggingface')
+    panelSession = createSession('panel')
+    sender = { session: panelSession } as unknown as WebContents
+    parent = { isDestroyed: vi.fn(() => false), once: vi.fn(), removeListener: vi.fn() }
+    accessWindow = {
+      webContents: { on: vi.fn(), setWindowOpenHandler: vi.fn() },
+      once: vi.fn((event: string, listener: Listener) => {
+        if (event === 'closed') closedListeners.push(listener)
+      }),
+      loadURL: vi.fn(() => Promise.resolve()),
+      isDestroyed: vi.fn(() => false),
+      show: vi.fn(),
+      focus: vi.fn(),
+      destroy: vi.fn()
+    }
+    mocks.findHostWindowByPanelSender.mockReturnValue(parent)
+    mocks.fromPartition.mockReturnValue(huggingFace)
+    mocks.createBrowserWindow.mockReturnValue(accessWindow)
+  })
+
+  it('opens the Hugging Face page over the Desktop window in the shared Hugging Face session', async () => {
+    void openWorkflowModelAccessWindow(sender, url)
+    await vi.waitFor(() => expect(accessWindow.loadURL).toHaveBeenCalledWith(url))
+
+    expect(mocks.fromPartition).toHaveBeenCalledWith('persist:huggingface')
+    expect(mocks.createBrowserWindow).toHaveBeenCalledWith(
+      expect.objectContaining({
+        parent,
+        show: false,
+        webPreferences: {
+          session: huggingFace,
+          preload: undefined,
+          nodeIntegration: false,
+          contextIsolation: true,
+          sandbox: true
+        }
+      })
+    )
+    expect(
+      huggingFace.setPermissionCheckHandler,
+      'the window keeps its locked-down session'
+    ).toHaveBeenCalled()
+    expect(accessWindow.webContents.setWindowOpenHandler).toHaveBeenCalled()
+  })
+
+  it('answers once the access window closes, so the page can check its models again', async () => {
+    let answered = false
+    const opened = openWorkflowModelAccessWindow(sender, url).then((result) => {
+      answered = true
+      return result
+    })
+    await vi.waitFor(() => expect(closedListeners).toHaveLength(2))
+    await Promise.resolve()
+    expect(answered, 'the window is still open').toBe(false)
+
+    closeAccessWindow()
+
+    await expect(opened).resolves.toBe(true)
+  })
+
+  it('focuses the access window already open for the same repository and waits for it to close', async () => {
+    const first = openWorkflowModelAccessWindow(sender, url)
+    await vi.waitFor(() => expect(accessWindow.loadURL).toHaveBeenCalled())
+    const second = openWorkflowModelAccessWindow(sender, url)
+    await vi.waitFor(() => expect(accessWindow.focus).toHaveBeenCalledOnce())
+
+    closeAccessWindow()
+
+    await expect(Promise.all([first, second])).resolves.toEqual([true, true])
+    expect(mocks.createBrowserWindow).toHaveBeenCalledOnce()
+  })
+
+  it('opens nothing for a page that is not a Hugging Face model repository', async () => {
+    for (const unsafe of [
+      'https://example.com/model',
+      'https://huggingface.co/settings/tokens',
+      'https://huggingface.co/o/r/resolve/main/m.safetensors'
+    ]) {
+      await expect(openWorkflowModelAccessWindow(sender, unsafe), unsafe).resolves.toBe(false)
+    }
+    expect(mocks.createBrowserWindow).not.toHaveBeenCalled()
+  })
+
+  it('opens nothing when asked by something other than the Desktop page', async () => {
+    mocks.findHostWindowByPanelSender.mockReturnValue(null)
+
+    await expect(openWorkflowModelAccessWindow(sender, url)).resolves.toBe(false)
+
+    expect(mocks.createBrowserWindow).not.toHaveBeenCalled()
+  })
+
+  it('answers false and closes the window when the page does not load', async () => {
+    accessWindow.loadURL.mockRejectedValueOnce(new Error('ERR_INTERNET_DISCONNECTED'))
+
+    await expect(openWorkflowModelAccessWindow(sender, url)).resolves.toBe(false)
+
+    expect(accessWindow.destroy).toHaveBeenCalledOnce()
   })
 })

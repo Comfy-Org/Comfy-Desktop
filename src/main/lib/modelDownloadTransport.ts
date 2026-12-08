@@ -4,6 +4,8 @@ import path from 'path'
 import * as settings from '../settings'
 import { r2MirrorUrl } from './r2Mirror'
 import { diskSpaceShortfall } from './modelDownloadSpace'
+import { refusedDownloadMessage } from './huggingFaceGate'
+import type { DownloadSessionName } from './huggingFaceSession'
 import {
   DEFAULT_SEGMENT_TUNING,
   planSegments,
@@ -53,6 +55,7 @@ export interface ModelTransferOptions {
   filename: string
   installationId?: string | null
   session?: Electron.Session
+  sessionName?: DownloadSessionName
   expectedSize?: number
   sha256?: string
   idleTimeoutMs?: number
@@ -128,6 +131,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
     filename,
     installationId,
     session,
+    sessionName,
     expectedSize,
     sha256,
     idleTimeoutMs = DEFAULT_IDLE_TIMEOUT_MS,
@@ -442,6 +446,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
     installationId: installationId ?? undefined,
     sha256: knownSha256 ?? base.sha256,
     urlPolicy,
+    sessionName,
     segments,
     segmentsFromMirror: fromMirror ? true : undefined
   })
@@ -590,7 +595,8 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
         filename,
         installationId: installationId ?? undefined,
         sha256: knownSha256 ?? undefined,
-        urlPolicy
+        urlPolicy,
+        sessionName
       })
       if (!durable) {
         failRetaining('Download failed: cannot write staging metadata')
@@ -688,7 +694,11 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
         const isResumed = status === 206 && resumeFrom > 0
         if (!isResumed && status !== 200) {
           clearIdle()
-          const message = `Download failed: HTTP ${status}`
+          const message = refusedDownloadMessage(
+            currentUrl,
+            status,
+            headerString(response.headers['x-error-code'])
+          )
           if (resumeFrom === 0 && maybeTryMirror()) {
             try {
               request.abort()
@@ -824,7 +834,8 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
           filename,
           installationId: installationId ?? undefined,
           sha256: knownSha256 ?? existingMeta?.sha256,
-          urlPolicy
+          urlPolicy,
+          sessionName
         }
         if (!writeStagedMeta(metaPath, meta)) {
           failRetaining('Download failed: cannot write staging metadata')

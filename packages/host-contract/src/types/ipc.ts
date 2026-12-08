@@ -28,7 +28,11 @@ import type { BetaActivationNotice } from './betaActivationNotice'
 export type { BetaActivationNotice }
 
 import type { KnownSettingKey, KnownSettings } from './settings'
-import type { ComfyDesktopOpenInComfy, ComfyDesktopRun } from './comfyDesktopBridge'
+import type {
+  ComfyDesktopMachine,
+  ComfyDesktopOpenInComfy,
+  ComfyDesktopRun
+} from './comfyDesktopBridge'
 
 export interface CoachmarkBeakPayload {
   beakFraction: number
@@ -351,6 +355,7 @@ export interface CatalogWorkflowModel {
   filename: string
   directory: string
   sizeBytes: number | null
+  gatedRepoUrl?: string
 }
 
 export interface CatalogWorkflowInput {
@@ -1530,6 +1535,7 @@ export interface ElectronApi {
   openRecentWorkflow(workflow: RecentWorkflowOpen): Promise<CatalogWorkflowLaunch>
   catalogLocalBuildVersions(): Promise<Record<string, string | null>>
   catalogWorkflowNeeds(id: string): Promise<CatalogWorkflowNeeds | null>
+  catalogMachine(): Promise<ComfyDesktopMachine>
   launchCatalogWorkflow(
     id: string,
     target: CatalogWorkflowTarget,
@@ -1543,6 +1549,7 @@ export interface ElectronApi {
     file: CatalogWorkflowFile
   ): Promise<CatalogWorkflowFileDownload>
   cancelCatalogWorkflowFile(id: string, build: string, file: CatalogWorkflowFile): Promise<void>
+  openCatalogModelAccess(url: string): Promise<boolean>
   onCatalogWorkflowFileProgress(
     callback: (progress: CatalogWorkflowFileProgress) => void
   ): () => void
