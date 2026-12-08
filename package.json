@@ -96,6 +96,7 @@
   },
   "devDependencies": {
     "@comfyorg/design-system": "1.3.0-alpha.1",
+    "@comfyorg/shell-ui": "0.1.8",
     "@datadog/datadog-ci": "^5.27.0",
     "@electron/rebuild": "^4.2.1",
     "@eslint/js": "^10.0.1",

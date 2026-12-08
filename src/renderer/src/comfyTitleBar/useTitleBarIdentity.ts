@@ -1,13 +1,13 @@
 import { computed, onMounted, onUnmounted, ref, type ComputedRef, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { installTypeMetaFor } from '../lib/installTypeIcon'
+import { installTypeMetaFor } from '@renderer/lib/installTypeIcon'
 import {
   isChromeLockedMode,
   isFirstUseLockdownMode,
   isLoadingLockdownMode,
   type FirstUseMode
 } from '@comfyorg/desktop-host-contract/src/shared/firstUseMode'
-import { isColorLight } from '../lib/colorScheme'
+import { isColorLight } from '@renderer/lib/colorScheme'
 
 interface InstallTypeMeta {
   icon: ReturnType<typeof installTypeMetaFor>['icon']
