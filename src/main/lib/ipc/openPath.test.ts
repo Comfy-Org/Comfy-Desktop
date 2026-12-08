@@ -1,4 +1,5 @@
 import { EventEmitter } from 'events'
+import type * as ChildProcessModule from 'child_process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const childProcess = vi.hoisted(() => ({
@@ -8,7 +9,7 @@ const childProcess = vi.hoisted(() => ({
 }))
 
 vi.mock('child_process', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('child_process')>()),
+  ...(await importOriginal<typeof ChildProcessModule>()),
   ...childProcess
 }))
 
