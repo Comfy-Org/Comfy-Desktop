@@ -16,7 +16,7 @@ import { closeDeployToCloud } from '../composables/useDeployToCloud'
 import { useSessionStore } from '../stores/sessionStore'
 import { useAuthStore } from '../stores/authStore'
 import { useDashboardScopeStore } from '../stores/dashboardScopeStore'
-import { useManagedBuildsStore } from '../stores/managedBuildsStore'
+import { TRANSITION_HOLD_MS, useManagedBuildsStore } from '../stores/managedBuildsStore'
 import { PERSONAL_WORKSPACE_ID } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { TID } from '@comfyorg/desktop-host-contract/src/shared/testIds'
 import { provideBuildMenuHost, type BuildMenuHost } from '../panel/home/useBuildMenu'
@@ -2070,19 +2070,98 @@ describe('ChooserView managed builds', () => {
   })
 
   it('keeps a deleted Cloud build gone while Cloud still lists it during teardown', async () => {
+    vi.useFakeTimers()
+    try {
+      const api = installManagedApi(true, [hunyuanOnCloud])
+      const wrapper = mountChooser()
+      await flushPromises()
+
+      api.comfybuilder.listCloudBuilds.mockResolvedValue([
+        { ...hunyuanOnCloud, status: 'stopping' }
+      ])
+      wrapper.findComponent(ChooserCloudBuildTile).vm.$emit('action', hunyuanOnCloud, 'delete')
+      await flushPromises()
+
+      expect(api.comfybuilder.runCloudBuildAction).toHaveBeenCalledWith('d1', 'delete')
+      expect(wrapper.find('[data-testid="managed-build-cloud-d1"]').exists()).toBe(false)
+
+      await vi.advanceTimersByTimeAsync(9000)
+      await flushPromises()
+      expect(wrapper.find('[data-testid="managed-build-cloud-d1"]').exists()).toBe(false)
+
+      api.comfybuilder.listCloudBuilds.mockResolvedValue([])
+      await vi.advanceTimersByTimeAsync(3000)
+      await flushPromises()
+      expect(mockModal.alert).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps checking a deleted Cloud build on its own and shows it again if teardown fails', async () => {
+    vi.useFakeTimers()
+    try {
+      const api = installManagedApi(true, [hunyuanOnCloud])
+      const wrapper = mountChooser()
+      await flushPromises()
+
+      api.comfybuilder.listCloudBuilds.mockResolvedValue([hunyuanOnCloud])
+      wrapper.findComponent(ChooserCloudBuildTile).vm.$emit('action', hunyuanOnCloud, 'delete')
+      await flushPromises()
+      expect(wrapper.find('[data-testid="managed-build-cloud-d1"]').exists()).toBe(false)
+
+      api.comfybuilder.listCloudBuilds.mockResolvedValue([{ ...hunyuanOnCloud, status: 'failed' }])
+      await vi.advanceTimersByTimeAsync(3000)
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="managed-build-cloud-d1"]').exists()).toBe(true)
+      expect(mockModal.alert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: "Its Cloud server couldn't be shut down. Try again, or check it on Platform."
+        })
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('shows a deleted Cloud build again and says so when Cloud still lists it at the deadline', async () => {
+    vi.useFakeTimers()
+    try {
+      const api = installManagedApi(true, [hunyuanOnCloud])
+      const wrapper = mountChooser()
+      await flushPromises()
+
+      api.comfybuilder.listCloudBuilds.mockResolvedValue([
+        { ...hunyuanOnCloud, status: 'stopping' }
+      ])
+      wrapper.findComponent(ChooserCloudBuildTile).vm.$emit('action', hunyuanOnCloud, 'delete')
+      await flushPromises()
+
+      await vi.advanceTimersByTimeAsync(TRANSITION_HOLD_MS + 6000)
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="managed-build-cloud-d1"]').exists()).toBe(true)
+      expect(mockModal.alert).toHaveBeenCalledWith(
+        expect.objectContaining({ message: "It's still being deleted. Check it on Platform." })
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps the Cloud cards when a refresh fails', async () => {
     const api = installManagedApi(true, [hunyuanOnCloud])
     const wrapper = mountChooser()
     await flushPromises()
 
-    wrapper.findComponent(ChooserCloudBuildTile).vm.$emit('action', hunyuanOnCloud, 'delete')
-    await flushPromises()
-
-    expect(api.comfybuilder.runCloudBuildAction).toHaveBeenCalledWith('d1', 'delete')
-    expect(wrapper.find('[data-testid="managed-build-cloud-d1"]').exists()).toBe(false)
-
+    api.comfybuilder.listCloudBuilds.mockRejectedValue(
+      new Error('Could not list Comfy Cloud deployments')
+    )
     await useManagedBuildsStore().fetchCloudBuilds()
     await flushPromises()
-    expect(wrapper.find('[data-testid="managed-build-cloud-d1"]').exists()).toBe(false)
+
+    expect(wrapper.find('[data-testid="managed-build-cloud-d1"]').exists()).toBe(true)
   })
 
   it('sorts Cloud cards and available builds by name on request', async () => {
