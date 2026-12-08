@@ -106,6 +106,10 @@ function byRunningThenNewestStop(a: DevPlatformCloudBuild, b: DevPlatformCloudBu
   return parked || deploymentTime(b) - deploymentTime(a)
 }
 
+function byName(a: { name: string }, b: { name: string }): number {
+  return a.name.localeCompare(b.name)
+}
+
 export const CHANGING_DEPLOYMENT_POLL_MS = 5000
 export const START_CHECK_MS = 3000
 export const START_WAIT_LIMIT_MS = 5 * 60 * 1000
@@ -123,6 +127,7 @@ interface ManagedBuildsPageOptions {
   selectedWorkspaceId: Ref<string>
   selectedManagedWorkspaceId: Ref<string | null>
   requestInstall: () => void
+  sortOrder?: Ref<'used' | 'name'>
 }
 
 export function managedBuildIdOf(inst: Installation): string | null {
@@ -191,6 +196,10 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
       : []
   )
 
+  function sortsByName(): boolean {
+    return opts.sortOrder?.value === 'name'
+  }
+
   function matchesSearch(name: string): boolean {
     const query = opts.searchQuery.value.trim().toLocaleLowerCase()
     return !query || name.toLocaleLowerCase().includes(query)
@@ -198,7 +207,9 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
 
   const shownCloudBuilds = computed(() =>
     opts.activeFilter.value === 'all' || opts.activeFilter.value === 'cloud'
-      ? cloudBuilds.value.filter((build) => matchesSearch(build.name)).sort(byRunningThenNewestStop)
+      ? cloudBuilds.value
+          .filter((build) => matchesSearch(build.name))
+          .sort(sortsByName() ? byName : byRunningThenNewestStop)
       : []
   )
 
@@ -211,9 +222,11 @@ export function useManagedBuildsPage(opts: ManagedBuildsPageOptions) {
         return (opts.activeFilter.value === 'cloud') === isCloudOnlyBuild(build)
       })
       .sort(
-        (a, b) =>
-          Number(a.state !== 'installable') - Number(b.state !== 'installable') ||
-          updatedTime(b) - updatedTime(a)
+        sortsByName()
+          ? byName
+          : (a, b) =>
+              Number(a.state !== 'installable') - Number(b.state !== 'installable') ||
+              updatedTime(b) - updatedTime(a)
       )
   )
 

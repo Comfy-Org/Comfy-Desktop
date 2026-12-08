@@ -27,6 +27,7 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
     {}
   )
   const heldStatuses = new Map<string, { status: HeldStatus; until: number }>()
+  const deletedUntil = new Map<string, number>()
   let enabledRequest: Promise<boolean> | undefined
   let fetchGeneration = 0
 
@@ -63,7 +64,7 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
     try {
       const next = await api.comfybuilder.listCloudBuilds()
       if (generation === fetchGeneration) {
-        cloudBuilds.value = next.map(holdTransition)
+        cloudBuilds.value = withoutDeleted(next).map(holdTransition)
         cloudBuildsLoaded.value = true
       }
     } catch {
@@ -81,6 +82,7 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
   function clearCloudBuilds(): void {
     fetchGeneration += 1
     heldStatuses.clear()
+    deletedUntil.clear()
     cloudBuilds.value = []
     cloudBuildsLoading.value = false
     cloudBuildsLoaded.value = false
@@ -108,7 +110,17 @@ export const useManagedBuildsStore = defineStore('managedBuilds', () => {
     )
   }
 
+  function withoutDeleted(next: DevPlatformCloudBuild[]): DevPlatformCloudBuild[] {
+    const listedIds = new Set(next.map((build) => build.deploymentId))
+    for (const [deploymentId, until] of deletedUntil) {
+      if (!listedIds.has(deploymentId) || Date.now() >= until) deletedUntil.delete(deploymentId)
+    }
+    return next.filter((build) => !deletedUntil.has(build.deploymentId))
+  }
+
   function forgetCloudBuild(deploymentId: string): void {
+    heldStatuses.delete(deploymentId)
+    deletedUntil.set(deploymentId, Date.now() + TRANSITION_HOLD_MS)
     cloudBuilds.value = cloudBuilds.value.filter((build) => build.deploymentId !== deploymentId)
   }
 
