@@ -97,14 +97,23 @@ async function runAction(deploymentId: string, action: CloudBuildAction): Promis
   else if (action === 'delete') await deploy.deleteDeployment(deploymentId)
 }
 
+function currentWorkspaceSession(): (() => boolean) | null {
+  const workspaceId = signedInWorkspaceId()
+  if (!workspaceId) return null
+  const generation = getCloudSession().currentAuthGeneration()
+  return () =>
+    signedInWorkspaceId() === workspaceId &&
+    getCloudSession().currentAuthGeneration() === generation
+}
+
 export function registerManagedBuildsHandlers(): void {
   ipcMain.handle(
     MANAGED_BUILDS_CHANNELS.listCloudBuilds,
     async (event): Promise<DevPlatformCloudBuild[]> => {
       if (!isTopFramePanel(event)) return []
       if (!(await isManagedBuildsEnabled())) return []
-      const workspaceId = signedInWorkspaceId()
-      if (!workspaceId) return []
+      const stillCurrent = currentWorkspaceSession()
+      if (!stillCurrent) return []
       let rows: DevPlatformCloudBuild[]
       try {
         const builder = getBuilderClient()
@@ -112,20 +121,20 @@ export function registerManagedBuildsHandlers(): void {
       } catch {
         throw new Error('Could not list Comfy Cloud deployments')
       }
-      return signedInWorkspaceId() === workspaceId ? rows : []
+      return stillCurrent() ? rows : []
     }
   )
 
   ipcMain.handle(MANAGED_BUILDS_CHANNELS.hasWorkspaceBuilds, async (event): Promise<boolean> => {
     if (!isTopFramePanel(event)) return false
     if (!(await isManagedBuildsEnabled())) return false
-    const workspaceId = signedInWorkspaceId()
-    if (!workspaceId) return false
+    const stillCurrent = currentWorkspaceSession()
+    if (!stillCurrent) return false
     try {
       const hasBuilds =
         (await getBuilderClient().listBuilds()).length > 0 ||
         (await getDeployClient().listLiveDeployments()).length > 0
-      return hasBuilds && signedInWorkspaceId() === workspaceId
+      return hasBuilds && stillCurrent()
     } catch {
       return false
     }
