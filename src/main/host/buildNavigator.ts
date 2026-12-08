@@ -30,7 +30,7 @@ export interface BuildNavigator {
   showSplash(theme: SplashTheme): Promise<void>
   reopenBehindSplash(reopen: SplashReopen): Promise<void>
   keepCurrentPage(): void
-  blank(): Promise<void>
+  blank(): Promise<boolean>
 }
 
 function createBuildNavigator(entry: ComfyWindowEntry): BuildNavigator {
@@ -126,7 +126,10 @@ function createBuildNavigator(entry: ComfyWindowEntry): BuildNavigator {
       supersedeEarlierNavigations()
       return contents()
         .loadURL('about:blank')
-        .catch(() => {})
+        .then(
+          () => true,
+          () => false
+        )
     }
   }
 }

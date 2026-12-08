@@ -9,15 +9,17 @@ export function takeUnloadVeto(contents: WebContents): boolean {
   return true
 }
 
-export async function leavesWithoutVeto(
+export type LeaveOutcome = 'left' | 'vetoed' | 'interrupted'
+
+export async function tryToLeave(
   contents: WebContents,
-  leave: () => Promise<unknown>
-): Promise<boolean> {
+  leave: () => Promise<boolean>
+): Promise<LeaveOutcome> {
   let vetoed!: () => void
-  const veto = new Promise<false>((resolve) => (vetoed = () => resolve(false)))
+  const veto = new Promise<LeaveOutcome>((resolve) => (vetoed = () => resolve('vetoed')))
   vetoListeners.set(contents, vetoed)
   try {
-    return await Promise.race([veto, leave().then(() => true)])
+    return await Promise.race([veto, leave().then((left) => (left ? 'left' : 'interrupted'))])
   } finally {
     vetoListeners.delete(contents)
   }

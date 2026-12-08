@@ -18,7 +18,7 @@ import {
 } from './registry'
 import type { ComfyWindowEntry } from './registry'
 import { navigatorFor } from './buildNavigator'
-import { leavesWithoutVeto } from './unloadVeto'
+import { tryToLeave } from './unloadVeto'
 import {
   applyChooserHostTheme,
   CHOOSER_HOST_TITLE_TEXT,
@@ -157,7 +157,8 @@ function leavesPageOrDiscardsUnsavedWork(entry: ComfyWindowEntry): Promise<boole
 async function askToLeave(entry: ComfyWindowEntry): Promise<boolean> {
   const contents = entry.comfyView.webContents
   if (contents.isDestroyed()) return true
-  if (await leavesWithoutVeto(contents, () => navigatorFor(entry).blank())) return true
+  const outcome = await tryToLeave(contents, () => navigatorFor(entry).blank())
+  if (outcome !== 'vetoed') return outcome === 'left'
   if (entry.window.isDestroyed()) return false
   return openSystemModalAsync({
     parent: entry.window,

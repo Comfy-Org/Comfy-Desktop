@@ -23,6 +23,8 @@ const mocks = vi.hoisted(() => ({
   stopAppsBuilds: vi.fn(async () => {}),
   keepComfyRunning: undefined as boolean | undefined,
   pageVetoesLeaving: false,
+  leaveInterrupted: false,
+  answers: [] as boolean[],
   pendingAnswer: undefined as Promise<boolean> | undefined
 }))
 
@@ -57,7 +59,7 @@ vi.mock('../popups/systemModal', async (importOriginal) => ({
   ...(await importOriginal<typeof SystemModalModule>()),
   openSystemModalAsync: async (options: (typeof mocks.asked)[number]) => {
     mocks.asked.push(options)
-    return mocks.pendingAnswer ?? mocks.agrees
+    return mocks.answers.shift() ?? mocks.pendingAnswer ?? mocks.agrees
   }
 }))
 vi.mock('../settings', async (importOriginal) => {
@@ -116,6 +118,7 @@ function makeComfyContents(): ComfyWindowEntry['comfyView']['webContents'] {
     isDestroyed: () => false,
     loadURL: vi.fn(async () => {
       if (mocks.pageVetoesLeaving && takeUnloadVeto(contents as never)) await new Promise(() => {})
+      if (mocks.leaveInterrupted) throw new Error('ERR_ABORTED')
     })
   }
   return contents as unknown as ComfyWindowEntry['comfyView']['webContents']
@@ -155,6 +158,8 @@ afterEach(() => {
   mocks.keepComfyRunning = undefined
   mocks.pageVetoesLeaving = false
   mocks.pendingAnswer = undefined
+  mocks.leaveInterrupted = false
+  mocks.answers = []
 })
 
 describe('closeAllHostWindows', () => {
@@ -603,6 +608,16 @@ describe('returning to the dashboard from a running ComfyUI', () => {
     expect(entry.detachInstall).toHaveBeenCalledTimes(1)
   })
 
+  it('neither asks nor returns when something interrupts the check on the page', async () => {
+    mocks.leaveInterrupted = true
+    const entry = openRunningComfy()
+
+    await expect(returnPanelHostToDashboard(entry)).resolves.toBe(false)
+
+    expect(mocks.asked).toEqual([])
+    expect(entry.detachInstall).not.toHaveBeenCalled()
+  })
+
   describe('when the page has unsaved changes and asks to stay', () => {
     const DISCARD = "This workflow has changes that haven't been saved. They will be lost."
 
@@ -660,6 +675,20 @@ describe('returning to the dashboard from a running ComfyUI', () => {
         DISCARD
       ])
       expect(entry.detachInstall).toHaveBeenCalledTimes(1)
+    })
+
+    it('keeps the page when the person agrees to stop ComfyUI but cancels discarding the changes', async () => {
+      mocks.keepComfyRunning = false
+      mocks.answers = [true, false]
+      const entry = openRunningComfy()
+
+      await returnToDashboard(entry.windowKey)
+
+      expect(mocks.asked.map((asked) => asked.spec.message)).toEqual([
+        'This will stop the current ComfyUI.',
+        DISCARD
+      ])
+      expect(entry.detachInstall).not.toHaveBeenCalled()
     })
 
     it('asks once for overlapping requests from the panel, and Cancel keeps the page for both', async () => {
