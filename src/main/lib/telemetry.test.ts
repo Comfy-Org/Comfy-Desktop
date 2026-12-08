@@ -3022,6 +3022,63 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     expect(rejected).not.toHaveProperty('mismatch_kind')
   })
 
+  it('forwards the agent attachment upload failure cause, file type and size', () => {
+    const target = makeStubWebContents()
+    telemetry.registerTelemetryRelayTarget(target.wc)
+
+    telemetry.forwardExceptionToRenderer(
+      {
+        origin: 'renderer',
+        error_type: 'agent_attachment_upload_failed',
+        surface: 'agent',
+        upload_failure_cause: 'http_400',
+        file_type: 'image/png',
+        file_size_bytes: 937412
+      },
+      new Error('Agent attachment upload failed')
+    )
+
+    expect(target.sends[0]).toMatchObject({
+      channel: 'dd-error',
+      data: {
+        context: {
+          error_type: 'agent_attachment_upload_failed',
+          surface: 'agent',
+          upload_failure_cause: 'http_400',
+          file_type: 'image/png',
+          file_size_bytes: 937412
+        }
+      }
+    })
+  })
+
+  it.each([
+    ['free text', 'Upload failed for cat.png', 'my picture', -2],
+    ['a path', '/home/someone/cat.png', '/home/someone/cat.png', 1.5],
+    ['an over-long value', 'a'.repeat(65), `image/${'a'.repeat(65)}`, Number.MAX_VALUE],
+    ['the wrong type', 400, 7, '937412']
+  ])(
+    'drops an upload failure cause, file type and size that are %s',
+    (_label, upload_failure_cause, file_type, file_size_bytes) => {
+      const target = makeStubWebContents()
+      telemetry.registerTelemetryRelayTarget(target.wc)
+
+      telemetry.forwardExceptionToRenderer({
+        origin: 'renderer',
+        upload_failure_cause,
+        file_type,
+        file_size_bytes
+      })
+
+      const forwardedContext = (target.sends[0]!.data as Record<string, unknown>)[
+        'context'
+      ] as Record<string, unknown>
+      expect(forwardedContext).not.toHaveProperty('upload_failure_cause')
+      expect(forwardedContext).not.toHaveProperty('file_type')
+      expect(forwardedContext).not.toHaveProperty('file_size_bytes')
+    }
+  )
+
   it('drops a credential_rail or failure_code that is not a short snake_case token', () => {
     const target = makeStubWebContents()
     telemetry.registerTelemetryRelayTarget(target.wc)
