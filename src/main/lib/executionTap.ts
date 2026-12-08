@@ -112,7 +112,9 @@ export function createExecutionTap(opts: {
       suppressedErrorCount++
       return
     }
-    reportsBySignature.set(fields.error_signature, reports + 1)
+    if (telemetry.getConsentState() === 'granted') {
+      reportsBySignature.set(fields.error_signature, reports + 1)
+    }
     telemetry.emit('comfy.desktop.execution.error', {
       ...baseContext,
       ...fields,
