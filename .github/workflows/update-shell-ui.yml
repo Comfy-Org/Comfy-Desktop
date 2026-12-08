@@ -1,0 +1,72 @@
+name: Update shell-ui dependency
+
+on:
+  schedule:
+    - cron: '23,53 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-shell-ui-dependency
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    if: github.repository == 'Comfy-Org/Comfy-Desktop' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Find a newer release with a verified public tarball
+        id: version
+        run: |
+          candidate=$(node .github/scripts/shell-ui-public.mjs next)
+          read -r version save_flag <<< "$candidate"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "save-flag=$save_flag" >> "$GITHUB_OUTPUT"
+
+      - name: Update package and lockfile
+        if: steps.version.outputs.version != ''
+        env:
+          SHELL_UI_VERSION: ${{ steps.version.outputs.version }}
+          SAVE_FLAG: ${{ steps.version.outputs.save-flag }}
+        run: |
+          pnpm --registry=https://registry.npmjs.org add "@comfyorg/shell-ui@$SHELL_UI_VERSION" "$SAVE_FLAG" --save-exact --lockfile-only --ignore-scripts
+
+      - name: Mint bot app token
+        id: app
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.CLOUD_CODE_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Open or update shell-ui dependency PR
+        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1
+        with:
+          token: ${{ steps.app.outputs.token }}
+          base: main
+          branch: bot/update-shell-ui
+          reviewers: huang47
+          delete-branch: true
+          add-paths: |
+            package.json
+            pnpm-lock.yaml
+          commit-message: 'chore(deps): bump @comfyorg/shell-ui to ${{ steps.version.outputs.version }}'
+          title: 'chore(deps): bump @comfyorg/shell-ui to ${{ steps.version.outputs.version }}'
+          body: |
+            Pins Desktop to [@comfyorg/shell-ui@${{ steps.version.outputs.version }} on public npm](https://www.npmjs.com/package/@comfyorg/shell-ui/v/${{ steps.version.outputs.version }}).
+            The required Format job checks the public tarball against the lockfile and runs a clean frozen install.
