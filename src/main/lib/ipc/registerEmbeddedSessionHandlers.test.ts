@@ -400,7 +400,7 @@ describe('desktop2-auth:sign-out', () => {
     expect(mocks.signOutOfCloud).not.toHaveBeenCalled()
   })
 
-  it('does nothing for a local view whose sharing is turned off', async () => {
+  it('keeps Desktop signed in when the view is refused the session, whatever its sender', async () => {
     mocks.isTrustedSender.mockReturnValue(true)
     mocks.stateForSender.mockResolvedValue({ status: 'disabled', reason: 'off' })
 
