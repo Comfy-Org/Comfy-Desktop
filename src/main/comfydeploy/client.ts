@@ -5,7 +5,6 @@ export const DEFAULT_DEPLOY_BASE_URL = 'https://platformapi.comfy.org/deploy'
 
 const DEFAULT_TIMEOUT_MS = 30_000
 const PAGE_LIMIT = 100
-const MAX_PAGES = 20
 
 export type DeploymentStatus =
   | 'queued'
@@ -79,10 +78,7 @@ export class ComfyDeployClient {
     const seen = new Set<string>()
     const seenCursors = new Set<string>()
     let cursor: string | undefined
-    for (let page = 0; ; page++) {
-      if (page === MAX_PAGES) {
-        throw new ComfyBuilderApiError('server', 'Deployment list has more pages than expected')
-      }
+    for (;;) {
       const query = new URLSearchParams(
         buildId ? { buildId, limit: String(PAGE_LIMIT) } : { limit: String(PAGE_LIMIT) }
       )

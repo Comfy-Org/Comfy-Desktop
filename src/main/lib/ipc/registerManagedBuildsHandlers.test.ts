@@ -257,6 +257,15 @@ describe('registerManagedBuildsHandlers', () => {
     await expect(call(MANAGED_BUILDS_CHANNELS.listCloudBuilds)).resolves.toEqual([])
   })
 
+  it('drops a listing when the workspace switched away during it', async () => {
+    mocks.listBuilds.mockImplementationOnce(async () => {
+      mocks.workspaceId = 'ws-2'
+      mocks.authGeneration += 1
+      return [{ id: 'b1', name: 'Build' }]
+    })
+    await expect(call(MANAGED_BUILDS_CHANNELS.listCloudBuilds)).resolves.toEqual([])
+  })
+
   it('ignores a malformed Platform target', async () => {
     await call(MANAGED_BUILDS_CHANNELS.openOnPlatform, { kind: 'build', buildId: '' })
     await call(MANAGED_BUILDS_CHANNELS.openOnPlatform, { kind: 'other' })
