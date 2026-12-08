@@ -105,13 +105,14 @@ export function registerManagedBuildsHandlers(): void {
       if (!(await isManagedBuildsEnabled())) return []
       const workspaceId = signedInWorkspaceId()
       if (!workspaceId) return []
+      let rows: DevPlatformCloudBuild[]
       try {
         const builder = getBuilderClient()
-        const rows = await listCloudBuilds(builder, getDeployClient(), await builder.listBuilds())
-        return signedInWorkspaceId() === workspaceId ? rows : []
+        rows = await listCloudBuilds(builder, getDeployClient(), await builder.listBuilds())
       } catch {
-        return []
+        throw new Error('Could not list Comfy Cloud deployments')
       }
+      return signedInWorkspaceId() === workspaceId ? rows : []
     }
   )
 
@@ -121,7 +122,9 @@ export function registerManagedBuildsHandlers(): void {
     const workspaceId = signedInWorkspaceId()
     if (!workspaceId) return false
     try {
-      const hasBuilds = (await getBuilderClient().listBuilds()).length > 0
+      const hasBuilds =
+        (await getBuilderClient().listBuilds()).length > 0 ||
+        (await getDeployClient().listLiveDeployments()).length > 0
       return hasBuilds && signedInWorkspaceId() === workspaceId
     } catch {
       return false
