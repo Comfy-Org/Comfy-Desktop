@@ -46,6 +46,9 @@
   "comfy.desktop.snapshot.flow",
   "comfy.desktop.telemetry.rate_limited",
   "comfy.desktop.telemetry.session_cap_hit",
+  "comfy.desktop.templates.open",
+  "comfy.desktop.templates.search",
+  "comfy.desktop.templates.view",
   "comfy.desktop.track_existing.saved",
   "comfy.desktop.view.opened",
   "comfy.desktop.workspace.refresh"

@@ -92,6 +92,13 @@ export function buildSettingsSections(): SettingsSection[] {
           value: s.hideCloudFromPicker === true,
           tooltip: i18n.t('settings.hideCloudFromPickerDescription')
         },
+        {
+          id: 'agentEnabled',
+          label: i18n.t('settings.agentEnabled'),
+          type: 'boolean',
+          value: s.agentEnabled !== false,
+          tooltip: i18n.t('settings.agentEnabledDescription')
+        },
 
         {
           id: 'autoInstallUpdates',

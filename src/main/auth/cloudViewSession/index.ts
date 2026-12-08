@@ -48,6 +48,7 @@ const MAX_SUPERSEDED_RETRIES = 3
 const DECLINE_RETRY_MS = 5 * 60_000
 const LASTING_DECLINE_RETRY_MS = 60 * 60_000
 const ENDPOINT_MISSING_STATUS = 404
+const SIGN_IN_AFTER_SIGN_OUT_MS = 1000
 
 const LASTING_DECLINE_CODES: ReadonlySet<string> = new Set([
   'desktop_web_session_disabled',
@@ -89,10 +90,11 @@ export function decideCloudViewSession(
 ): CloudViewDecision {
   const { uid, marker } = state
   if (uid && marker?.state === 'active' && marker.uid === uid) {
-    if (!desktop.signedIn || desktop.sub !== marker.sub) return { kind: 'sign_out', uid }
-    return desktop.fam === marker.fam
+    const tokenOnCurrentGrant =
+      !state.tokenFam || (desktop.signedIn && state.tokenFam === desktop.fam)
+    return sameGrant(desktop, marker) && tokenOnCurrentGrant
       ? { kind: 'none' }
-      : { kind: 'write_marker', marker: { ...marker, fam: desktop.fam } }
+      : { kind: 'sign_out', uid }
   }
 
   if (marker && sameGrant(desktop, marker)) {
@@ -139,9 +141,17 @@ function desktopIdentity(): DesktopIdentity {
 
 function parseState(raw: unknown): CloudViewAuthState | null {
   if (!raw || typeof raw !== 'object') return null
-  const { uid, marker } = raw as { uid?: unknown; marker?: unknown }
+  const { uid, marker, tokenFam } = raw as {
+    uid?: unknown
+    marker?: unknown
+    tokenFam?: unknown
+  }
   if (uid !== null && (typeof uid !== 'string' || uid === '')) return null
-  return { uid, marker: parseMarker(marker) }
+  return {
+    uid,
+    marker: parseMarker(marker),
+    tokenFam: typeof tokenFam === 'string' && tokenFam ? tokenFam : null
+  }
 }
 
 function report(outcome: string, extra: mainTelemetry.TelemetryContext = {}): void {
@@ -176,6 +186,20 @@ function declineRetryMs(status: number | null, code?: string): number {
 
 function isWaitingOutDecline(sub: string, fam: string | null): boolean {
   return (declinedGrantRetryAt.get(grantKey(sub, fam)) ?? 0) > Date.now()
+}
+
+const signedOutAt = new WeakMap<object, number>()
+
+async function waitForSignOutToAge(contents: WebContents): Promise<void> {
+  let waitedFor: number | undefined
+  for (;;) {
+    const endedAt = signedOutAt.get(contents.session)
+    if (endedAt === undefined || endedAt === waitedFor) return
+    const wait = endedAt + SIGN_IN_AFTER_SIGN_OUT_MS - Date.now()
+    if (wait <= 0) return
+    waitedFor = endedAt
+    await new Promise((resolve) => setTimeout(resolve, Math.min(wait, SIGN_IN_AFTER_SIGN_OUT_MS)))
+  }
 }
 
 const UNSETTLED = Symbol('unsettled')
@@ -288,6 +312,7 @@ async function signInClaimedView(target: ViewTarget): Promise<void> {
   }
   if (!unchanged()) return
 
+  await waitForSignOutToAge(contents)
   const config = getFirebaseConfig(env)
   const signIn = await signInWithCustomToken(config.apiKey, minted.customToken)
   const account = await lookupAccount(config.apiKey, signIn.idToken)
@@ -328,6 +353,7 @@ async function removeDesktopSession(
       contents,
       buildRemoveDesktopSessionScript(apiKey, origin, uid, marker, token)
     )) as RemoveDesktopSessionOutcome | null
+    if (outcome !== 'kept') signedOutAt.set(contents.session, Date.now())
     if (outcome === 'signed_out') report('signed_out')
     return outcome === 'superseded' ? 'superseded' : 'done'
   } finally {

@@ -199,15 +199,65 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  e2e-dev-server:
+    name: E2E dev server (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos
+            os: macos-latest
+          - platform: windows
+            os: windows-latest
+          - platform: linux
+            os: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Bundle main and preload
+        run: pnpm exec electron-vite build
+
+      - name: Run E2E against the renderer dev server
+        run: ${{ matrix.platform == 'linux' && 'xvfb-run --auto-servernum ' || '' }}pnpm run test:e2e:dev-server
+
+      - name: Upload Playwright failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-dev-server-${{ matrix.platform }}-failure
+          path: |
+            test-results/
+            playwright-report/
+          retention-days: 7
+          if-no-files-found: ignore
+
   e2e-result:
     name: E2E
-    needs: e2e
+    needs: [e2e, e2e-dev-server]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Require every E2E shard to pass
         env:
           RESULT: ${{ needs.e2e.result }}
+          DEV_SERVER_RESULT: ${{ needs.e2e-dev-server.result }}
         run: |
           echo "E2E shards: $RESULT"
+          echo "E2E dev server: $DEV_SERVER_RESULT"
           test "$RESULT" = success
+          test "$DEV_SERVER_RESULT" = success

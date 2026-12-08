@@ -15,11 +15,7 @@ import type {
   ComfyDesktop2BillingHandoffReceiver
 } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import { appsPageAdmits, isAppsPageSender, liveAppsPages } from '../apps/appsPages'
-import { isEmbeddedSessionEnabled } from './embeddedSessionFlag'
-import * as mainTelemetry from './telemetry'
 import { getViewWorkspaceGrants } from './viewWorkspaceGrants'
-
-export const EMBEDDED_SESSION_DISABLED_EVENT = 'comfy.desktop.auth.embedded_session_disabled'
 
 export const EMBEDDED_SESSION_CHANNELS = {
   getState: 'desktop2-auth:get-state',
@@ -76,22 +72,12 @@ export function isTrustedSender({ sender, senderFrame }: EmbeddedSessionSender):
   return servesEntry(entry, senderFrame.url)
 }
 
-let disabledReported = false
+type SessionGate = () => Promise<boolean>
 
-function reportDisabledOncePerProcess(): void {
-  if (disabledReported) return
-  disabledReported = true
-  mainTelemetry.emit(EMBEDDED_SESSION_DISABLED_EVENT)
-}
-
-async function enabledForLocalView(): Promise<boolean> {
-  const enabled = await isEmbeddedSessionEnabled()
-  if (!enabled) reportDisabledOncePerProcess()
-  return enabled
-}
+const ALWAYS_ENABLED: SessionGate = async () => true
 
 async function sessionState(
-  enabled: () => Promise<boolean> = isEmbeddedSessionEnabled
+  enabled: SessionGate = ALWAYS_ENABLED
 ): Promise<ComfyDesktop2AuthState> {
   if (!(await enabled())) return DISABLED
   const session = getCloudSession()
@@ -108,18 +94,12 @@ async function sessionState(
   }
 }
 
-type SessionGate = () => Promise<boolean>
-
-async function anyAppsPageOpen(): Promise<boolean> {
-  return liveAppsPages().length > 0
-}
-
 function appsPageGate(page: WebContents): SessionGate {
   return () => appsPageAdmits(page)
 }
 
 function gateForSender(event: EmbeddedSessionSender): SessionGate | null {
-  if (isTrustedSender(event)) return enabledForLocalView
+  if (isTrustedSender(event)) return ALWAYS_ENABLED
   if (isAppsPageSender(event.sender, event.senderFrame)) return appsPageGate(event.sender)
   return null
 }
@@ -219,8 +199,7 @@ export async function billingHandoffForSender(
     return { status: 'disabled' }
   if (!isTrustedSender(event)) return { status: 'disabled' }
   const grants = getViewWorkspaceGrants()
-  if (!grants.mayHold(event.sender, workspaceId) || !(await enabledForLocalView()))
-    return { status: 'disabled' }
+  if (!grants.mayHold(event.sender, workspaceId)) return { status: 'disabled' }
   const accessToken = await getCloudSession().getGrantAccessToken()
   if (!accessToken) return { status: 'sign_in_again' }
   const handoff = await issueBillingHandoff(accessToken, {
@@ -237,22 +216,31 @@ export async function billingHandoffForSender(
   return grants.mayHold(event.sender, workspaceId) ? handoff : { status: 'disabled' }
 }
 
+function servesLiveEntry(entry: ComfyWindowEntry): boolean {
+  const contents = entry.comfyView.webContents
+  return !contents.isDestroyed() && servesEntry(entry, contents.getURL())
+}
+
+function hasServedLocalEntry(): boolean {
+  for (const entry of comfyWindows.values()) {
+    if (servesLiveEntry(entry)) return true
+  }
+  return false
+}
+
 let broadcastGeneration = 0
 
 export async function broadcastEmbeddedSessionChanged(): Promise<void> {
   const generation = ++broadcastGeneration
-  const [localState, appsState] = await Promise.all([sessionState(), sessionState(anyAppsPageOpen)])
+  if (!hasServedLocalEntry() && liveAppsPages().length === 0) return
+  const state = await sessionState()
   if (generation !== broadcastGeneration) return
-  if (localState.status !== 'disabled') {
-    for (const entry of comfyWindows.values()) {
-      const contents = entry.comfyView.webContents
-      if (contents.isDestroyed() || !servesEntry(entry, contents.getURL())) continue
-      contents.send(EMBEDDED_SESSION_CHANNELS.changed, localState)
-    }
+  for (const entry of comfyWindows.values()) {
+    if (!servesLiveEntry(entry)) continue
+    entry.comfyView.webContents.send(EMBEDDED_SESSION_CHANNELS.changed, state)
   }
-  if (appsState.status === 'disabled') return
   await Promise.all(
-    liveAppsPages().map((contents) => sendWhenAdmitted(contents, appsState, generation))
+    liveAppsPages().map((contents) => sendWhenAdmitted(contents, state, generation))
   )
 }
 
@@ -264,8 +252,4 @@ async function sendWhenAdmitted(
   const admitted = await appsPageAdmits(contents)
   if (!admitted || generation !== broadcastGeneration || contents.isDestroyed()) return
   contents.send(EMBEDDED_SESSION_CHANNELS.changed, state)
-}
-
-export function _resetForTest(): void {
-  disabledReported = false
 }

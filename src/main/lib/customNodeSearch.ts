@@ -18,7 +18,7 @@ type JsonRecord = Record<string, unknown>
 const SEARCH_TIMEOUT_MS = 8000
 const MANAGER_PAGE_SIZE = 64
 const REGISTRY_FLAGGED_STATUS = 'NodeVersionStatusFlagged'
-const ALGOLIA_FLAGGED_STATUS = 'flagged'
+const ALGOLIA_FLAGGED_STATUSES: ReadonlySet<unknown> = new Set(['flagged', REGISTRY_FLAGGED_STATUS])
 const ALGOLIA_INDEX = 'nodes_index'
 const ALGOLIA_ATTRIBUTES = ['id', 'name', 'description', 'total_install', 'latest_version_status']
 const PACK_SEARCHABLE_ATTRIBUTES = ['name', 'description']
@@ -125,7 +125,7 @@ async function searchAlgolia(
         hit.name,
         hit.description,
         hit.total_install,
-        hit.latest_version_status === ALGOLIA_FLAGGED_STATUS
+        ALGOLIA_FLAGGED_STATUSES.has(hit.latest_version_status)
       )
     )
   )

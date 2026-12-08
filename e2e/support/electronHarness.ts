@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { test } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import { _electron as electron, type ElectronApplication } from 'playwright'
 
 import {
@@ -13,6 +13,12 @@ import {
 } from './appShutdown'
 import { evalWithRetry } from './evalRetry'
 import { FOREGROUND_PROJECTS, isBackgroundRun } from './focusMode'
+import {
+  guardRendererErrors,
+  rendererErrorSummary,
+  type RendererErrorExemption,
+  type RendererErrorRecord
+} from './rendererErrorGuard'
 import { recordVideoOptions } from './videoRecording'
 
 const HELPER_TRACKING_INTERVAL_MS = 5_000
@@ -20,6 +26,7 @@ const HELPER_TRACKING_INTERVAL_MS = 5_000
 export interface LauncherAppHandle {
   application: ElectronApplication
   homeDir: string
+  rendererErrors: () => RendererErrorRecord[]
   cleanup: () => Promise<void>
 }
 
@@ -32,6 +39,8 @@ export interface SeedOptions {
   opsFlags?: Record<string, unknown>
   profileDir?: string
   userDataDir?: string
+  rendererUrl?: string
+  rendererErrorExemptions?: RendererErrorExemption[]
 }
 
 export interface SeedInstallation {
@@ -90,6 +99,8 @@ function buildIsolatedEnv(
     XDG_STATE_HOME: path.join(homeDir, '.local', 'state'),
     E2E: '1'
   }
+
+  delete env['ELECTRON_RENDERER_URL']
 
   if (process.platform === 'win32') {
     env['APPDATA'] = path.join(homeDir, 'AppData', 'Roaming')
@@ -263,8 +274,8 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
   }
   if (options?.userDataDir) {
     args.push(`--user-data-dir=${options.userDataDir}`)
-    if (process.platform === 'darwin') args.push('--use-mock-keychain')
   }
+  if (process.platform === 'darwin') args.push('--use-mock-keychain')
   if (process.platform === 'linux') {
     args.push('--no-sandbox')
     const ozone = process.env['E2E_OZONE_PLATFORM']
@@ -294,12 +305,17 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
   if (seedRecords.length > 0) {
     env['E2E_INSTALLATIONS_SEED'] = JSON.stringify(seedRecords)
   }
+  if (options?.rendererUrl) env['ELECTRON_RENDERER_URL'] = options.rendererUrl
 
   const recordVideo = recordVideoOptions()
   const application = await electron.launch({
     args,
     env,
     ...(recordVideo ? { recordVideo } : {})
+  })
+  const rendererGuard = guardRendererErrors(application.context(), {
+    devServerOrigin: options?.rendererUrl ? new URL(options.rendererUrl).origin : undefined,
+    exemptions: options?.rendererErrorExemptions
   })
 
   let connectionClosed = false
@@ -327,6 +343,7 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
     const appPid = await evalWithRetry(() => application.evaluate(() => globalThis.process.pid))
     shutdownHandle = createShutdown(shutdownTarget(appPid, startTimeOrUnknown(appPid)))
   } catch (error) {
+    rendererGuard.stop()
     await createShutdown(shutdownTarget())
       .shutdown()
       .catch((stopError: unknown) => {
@@ -346,13 +363,16 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
 
   const cleanup = async (): Promise<void> => {
     clearInterval(helperWatch)
+    rendererGuard.stop()
     await shutdown()
     if (!reuseDir) {
       await rm(homeDir, { recursive: true, force: true })
     }
+    const unexpected = rendererGuard.unexpected()
+    expect.soft(unexpected, rendererErrorSummary(unexpected)).toEqual([])
   }
 
-  return { application, homeDir, cleanup }
+  return { application, homeDir, rendererErrors: rendererGuard.records, cleanup }
 }
 
 function startTimeOrUnknown(appPid: number): string | undefined {

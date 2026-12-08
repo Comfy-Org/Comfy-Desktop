@@ -2,7 +2,7 @@
 import Button from '@comfyorg/design-system/button/Button'
 import ToggleGroup from '@comfyorg/design-system/toggle-group/ToggleGroup'
 import ToggleGroupItem from '@comfyorg/design-system/toggle-group/ToggleGroupItem'
-import { vSlidingPill } from '../components/ui/vSlidingPill'
+import { vSlidingPill } from '@renderer/components/ui/vSlidingPill'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -17,10 +17,10 @@ import {
   Trash2,
   X
 } from '@lucide/vue'
-import DownloadThumbnail from '../components/DownloadThumbnail.vue'
-import EmptyState from '../components/ui/EmptyState.vue'
-import { fileLabel, modalSubtitle, statusKindClass } from '../lib/downloadFormatters'
-import { revealInFolderKey } from '../composables/usePlatform'
+import DownloadThumbnail from './DownloadThumbnail.vue'
+import EmptyState from '@renderer/components/ui/EmptyState.vue'
+import { fileLabel, modalSubtitle, statusKindClass } from './downloadFormatters'
+import { revealInFolderKey } from '@renderer/composables/usePlatform'
 import type {
   PopupDownloadAction,
   PopupDownloadEntry as DownloadEntry,

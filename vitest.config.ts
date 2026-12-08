@@ -5,9 +5,9 @@ import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
 
 const RENDERER_TESTS_THAT_READ_FILES = [
-  'src/renderer/csp.test.ts',
   'src/renderer/telemetryContract.test.ts',
-  'src/renderer/src/lib/localeCoverage.test.ts'
+  'node_modules/@comfyorg/shell-ui/renderer/csp.test.ts',
+  'node_modules/@comfyorg/shell-ui/renderer/src/lib/localeCoverage.test.ts'
 ]
 const INJECTED_PAGE_SCRIPT_TESTS = [
   'src/main/lib/comfyContentScript.test.ts',
@@ -25,12 +25,12 @@ export default defineConfig({
   plugins: [vue()],
   resolve: {
     alias: {
-      '@renderer': resolve(__dirname, 'src/renderer/src'),
-      '@locales': resolve(__dirname, 'locales')
+      '@renderer': resolve(__dirname, 'node_modules/@comfyorg/shell-ui/renderer/src'),
+      '@locales': resolve(__dirname, 'node_modules/@comfyorg/shell-ui/locales')
     }
   },
   test: {
-    sequence: { hooks: 'list' },
+    sequence: { hooks: 'list', setupFiles: 'list' },
     globals: true,
     clearMocks: false,
     maxWorkers: 8,
@@ -49,11 +49,13 @@ export default defineConfig({
             'scripts/eslint/**/*.test.ts',
             'e2e/support/videoRecording.test.ts',
             'e2e/support/appShutdown.test.ts',
+            'e2e/support/rendererErrorGuard.test.ts',
             'scripts/preview/**/*.test.mjs',
             'scripts/dev-app/**/*.test.mjs',
+            'src/renderer/csp.test.ts',
             ...RENDERER_TESTS_THAT_READ_FILES
           ],
-          exclude: ['node_modules', ...INJECTED_PAGE_SCRIPT_TESTS]
+          exclude: [...INJECTED_PAGE_SCRIPT_TESTS]
         }
       },
       {
@@ -63,6 +65,7 @@ export default defineConfig({
           alias: [{ find: /^vue$/, replacement: VUE_BUILD_THAT_COMPILES_TEMPLATE_STUBS }]
         },
         optimizeDeps: {
+          exclude: ['@renderer'],
           include: [
             'three',
             'three/examples/jsm/controls/OrbitControls.js',
@@ -77,9 +80,16 @@ export default defineConfig({
         test: {
           name: 'browser',
           sequence: { groupOrder: 1 },
-          include: ['src/renderer/**/*.test.ts', ...INJECTED_PAGE_SCRIPT_TESTS],
-          exclude: ['node_modules', ...RENDERER_TESTS_THAT_READ_FILES],
-          setupFiles: ['./vitest.setup.ts'],
+          include: [
+            'src/renderer/src/**/*.test.ts',
+            'node_modules/@comfyorg/shell-ui/renderer/**/*.test.ts',
+            ...INJECTED_PAGE_SCRIPT_TESTS
+          ],
+          exclude: [...RENDERER_TESTS_THAT_READ_FILES],
+          setupFiles: [
+            './node_modules/@comfyorg/shell-ui/vitest.setup.ts',
+            './src/renderer/src/vitest.setup.ts'
+          ],
           browser: {
             enabled: true,
             headless: true,
