@@ -82,6 +82,7 @@ interface ReleaseArtifact extends Omit<Artifact, 'accelVariant'> {
   imageDigest?: string
 }
 interface ReleaseDetailResponse {
+  buildId?: string
   version?: number
   artifacts?: ReleaseArtifact[]
 }
@@ -163,6 +164,26 @@ export class ComfyBuilderClient {
     const id = encodeURIComponent(buildId)
     const body = await this.get<ReleasesResponse>(`/v1/builds/${id}/releases`, token)
     return body.releases ?? []
+  }
+
+  async getBuild(buildId: string): Promise<Build> {
+    const body = await this.get<Partial<Build>>(`/v1/builds/${encodeURIComponent(buildId)}`)
+    if (!isOpaqueId(body.id) || typeof body.name !== 'string') {
+      throw new ComfyBuilderApiError('server', 'Builder returned an invalid Build')
+    }
+    return body as Build
+  }
+
+  async getReleaseOwner(releaseId: string): Promise<{ buildId: string; version?: number }> {
+    const body = await this.get<ReleaseDetailResponse>(
+      `/v1/releases/${encodeURIComponent(releaseId)}`
+    )
+    if (!isOpaqueId(body.buildId)) {
+      throw new ComfyBuilderApiError('server', 'Builder returned a release with no Build')
+    }
+    return typeof body.version === 'number'
+      ? { buildId: body.buildId, version: body.version }
+      : { buildId: body.buildId }
   }
 
   async getVersion(

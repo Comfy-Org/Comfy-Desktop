@@ -73,7 +73,7 @@ export class ComfyDeployClient {
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
   }
 
-  async listLiveDeployments(buildId: string): Promise<DeploymentSummary[]> {
+  async listLiveDeployments(buildId?: string): Promise<DeploymentSummary[]> {
     const token = await this.accessToken()
     const live: DeploymentSummary[] = []
     const seen = new Set<string>()
@@ -83,7 +83,9 @@ export class ComfyDeployClient {
       if (page === MAX_PAGES) {
         throw new ComfyBuilderApiError('server', 'Deployment list has more pages than expected')
       }
-      const query = new URLSearchParams({ buildId, limit: String(PAGE_LIMIT) })
+      const query = new URLSearchParams(
+        buildId ? { buildId, limit: String(PAGE_LIMIT) } : { limit: String(PAGE_LIMIT) }
+      )
       if (cursor) query.set('after', cursor)
       const body = await this.request<DeploymentListResponse>(
         'GET',
