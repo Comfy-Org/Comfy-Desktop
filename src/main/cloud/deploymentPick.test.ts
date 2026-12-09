@@ -471,6 +471,21 @@ describe('undoing the build pick Desktop made when plain Comfy Cloud opens', () 
     expect(desktopPicks()).toBeUndefined()
   })
 
+  it('keeps a Cloud pick made while the build record is saved on Stay', async () => {
+    mocks.jar.set(PICK, { value: 'w-1|d-old', expirationDate: 1900000000 })
+    await pickDeploymentForLaunch(CLOUD, PAGE, 'w-1', 'd-build', () => true)
+    const undone = await undoDesktopDeploymentPicks(CLOUD)
+    mocks.onRecordWrite = () => {
+      mocks.onRecordWrite = null
+      mocks.jar.set(PICK, { value: 'w-1|d-mine', expirationDate: 1900000000 })
+    }
+
+    await reapplyDesktopDeploymentPicks(CLOUD, undone)
+
+    expect(mocks.jar.get(PICK)?.value).toBe('w-1|d-mine')
+    expect(desktopPicks()).toBeUndefined()
+  })
+
   it('keeps a Cloud pick made while the build record fails to save on Stay', async () => {
     mocks.jar.set(PICK, { value: 'w-1|d-old', expirationDate: 1900000000 })
     await pickDeploymentForLaunch(CLOUD, PAGE, 'w-1', 'd-build', () => true)
