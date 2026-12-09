@@ -9,6 +9,7 @@ import {
   updateCloudBuild
 } from './cloudBuildDetails'
 import type { DeploymentDetail } from '../comfydeploy/client'
+import { ComfyBuilderApiError } from '../comfybuilder/client'
 
 function deployment(extra: Partial<DeploymentDetail> = {}): DeploymentDetail {
   return {
@@ -54,6 +55,7 @@ function builder() {
       customNodes: [
         { name: 'comfyui-kjnodes', version: '1.1.0' },
         { name: 'git-pack', commit: '0123456789abcdef0123456789abcdef01234567' },
+        { name: 'tag-pack', commit: 'release-2024' },
         { name: 'unpinned' }
       ]
     }))
@@ -117,7 +119,7 @@ describe('cloud build details', () => {
       deployment: {
         gpu: 'RTX 6000 Ada',
         region: 'US (Kansas)',
-        activeWorkers: 0,
+        minWorkers: 0,
         maxWorkers: 3,
         keepWarmSeconds: 180,
         startupArgs: ['--highvram'],
@@ -146,6 +148,7 @@ describe('cloud build details', () => {
       customNodes: [
         { name: 'comfyui-kjnodes', version: '1.1.0' },
         { name: 'git-pack', version: '0123456' },
+        { name: 'tag-pack', version: 'release-2024' },
         { name: 'unpinned' }
       ],
       models: [{ type: 'checkpoints', filename: 'model.safetensors' }]
@@ -158,10 +161,45 @@ describe('cloud build details', () => {
     expect(d.moveDeployment).toHaveBeenCalledWith('d1', 4, 'r3')
   })
 
-  it('refuses an older version or another build', async () => {
+  it('refuses an older version, another build or a version still building', async () => {
     const d = deploy()
     await expect(updateCloudBuild(builder(), d, 'd1', 'r1')).resolves.toBe('not-newer')
     await expect(updateCloudBuild(builder(), d, 'd1', 'other')).resolves.toBe('other-build')
+    await expect(updateCloudBuild(builder(), d, 'd1', 'r4')).resolves.toBe('not-deployable')
     expect(d.moveDeployment).not.toHaveBeenCalled()
+  })
+
+  it('refuses when the running version is unknown', async () => {
+    const d = deploy()
+    const b = builder()
+    b.getReleaseOwner.mockResolvedValueOnce({ buildId: 'b1' } as never)
+    await expect(updateCloudBuild(b, d, 'd1', 'r3')).resolves.toBe('not-newer')
+    expect(d.moveDeployment).not.toHaveBeenCalled()
+  })
+
+  it('refuses without the deployment revision', async () => {
+    const d = deploy()
+    d.getDeployment.mockResolvedValueOnce(deployment({ revision: null }))
+    await expect(updateCloudBuild(builder(), d, 'd1', 'r3')).resolves.toBe('unknown-state')
+    expect(d.moveDeployment).not.toHaveBeenCalled()
+  })
+
+  it('stops before moving when the workspace session changed', async () => {
+    const d = deploy()
+    await expect(updateCloudBuild(builder(), d, 'd1', 'r3', () => false)).resolves.toBe(
+      'stale-session'
+    )
+    expect(d.moveDeployment).not.toHaveBeenCalled()
+  })
+
+  it('hides Builder request detail from update failures', async () => {
+    const b = builder()
+    b.listVersions.mockRejectedValueOnce(
+      new ComfyBuilderApiError('server', '/v1/builds/b1/releases failed: HTTP 500', 500)
+    )
+    await expect(updateCloudBuild(b, deploy(), 'd1', 'r3')).rejects.toMatchObject({
+      kind: 'server',
+      message: ''
+    })
   })
 })

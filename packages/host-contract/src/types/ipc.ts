@@ -110,7 +110,7 @@ export interface DevPlatformCloudBuildContents {
 export interface DevPlatformCloudBuildDeploymentSettings {
   gpu?: string
   region?: string
-  activeWorkers?: number
+  minWorkers?: number
   maxWorkers?: number
   keepWarmSeconds?: number
   startupArgs?: string[]

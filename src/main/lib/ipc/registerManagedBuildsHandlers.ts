@@ -12,7 +12,8 @@ import { listCloudBuilds } from '../../devplatform/cloudBuilds'
 import {
   loadCloudBuildContents,
   loadCloudBuildDetails,
-  updateCloudBuild
+  updateCloudBuild,
+  type CloudBuildUpdateOutcome
 } from '../../devplatform/cloudBuildDetails'
 import { ComfyBuilderApiError } from '../../comfybuilder/client'
 import { productLink } from '@comfyorg/desktop-host-contract/src/shared/productLink'
@@ -94,6 +95,14 @@ function parsePlatformTarget(value: unknown): PlatformPageTarget | null {
 const NETWORK_FAILURE_MESSAGE = 'Couldn’t reach Comfy Cloud. Check your connection and try again.'
 const NOT_NEWER_MESSAGE = 'This deployment already runs that version or a newer one.'
 const UNKNOWN_FAILURE_MESSAGE = 'Comfy Cloud couldn’t complete this. Try again.'
+
+const UPDATE_OUTCOME_MESSAGES: Record<Exclude<CloudBuildUpdateOutcome, 'updated'>, string> = {
+  'not-newer': NOT_NEWER_MESSAGE,
+  'other-build': 'Unknown Cloud build.',
+  'not-deployable': 'That version isn’t ready to deploy yet.',
+  'unknown-state': UNKNOWN_FAILURE_MESSAGE,
+  'stale-session': 'Your workspace changed. Try again.'
+}
 
 function actionFailureMessage(err: unknown): string {
   if (!(err instanceof ComfyBuilderApiError)) return UNKNOWN_FAILURE_MESSAGE
@@ -256,20 +265,21 @@ export function registerManagedBuildsHandlers(): void {
       if (!isOpaqueId(deploymentId) || !isOpaqueId(releaseId)) {
         return { ok: false, message: 'Unknown Cloud build.' }
       }
-      if (!signedInWorkspaceId()) return { ok: false, message: 'Not signed in.' }
+      const stillCurrent = currentWorkspaceSession()
+      if (!stillCurrent) return { ok: false, message: 'Not signed in.' }
       if (!canStartDeployments(getCloudSession().status().role)) {
-        return { ok: false, message: 'Only workspace owners can update.' }
+        return { ok: false, message: 'Only workspace owners and admins can update.' }
       }
       try {
         const outcome = await updateCloudBuild(
           getBuilderClient(),
           getDeployClient(),
           deploymentId,
-          releaseId
+          releaseId,
+          stillCurrent
         )
         if (outcome === 'updated') return { ok: true }
-        if (outcome === 'not-newer') return { ok: false, message: NOT_NEWER_MESSAGE }
-        return { ok: false, message: 'Unknown Cloud build.' }
+        return { ok: false, message: UPDATE_OUTCOME_MESSAGES[outcome] }
       } catch (err) {
         return { ok: false, message: actionFailureMessage(err) }
       }

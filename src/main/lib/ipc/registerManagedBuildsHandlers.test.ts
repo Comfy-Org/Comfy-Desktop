@@ -331,12 +331,13 @@ describe('registerManagedBuildsHandlers', () => {
       expect.anything(),
       expect.anything(),
       'd1',
-      'r2'
+      'r2',
+      expect.any(Function)
     )
     mocks.role = 'member'
     await expect(call(MANAGED_BUILDS_CHANNELS.updateCloudBuild, 'd1', 'r2')).resolves.toEqual({
       ok: false,
-      message: 'Only workspace owners can update.'
+      message: 'Only workspace owners and admins can update.'
     })
     expect(mocks.updateCloudBuild).toHaveBeenCalledTimes(1)
   })
@@ -346,6 +347,11 @@ describe('registerManagedBuildsHandlers', () => {
     await expect(call(MANAGED_BUILDS_CHANNELS.updateCloudBuild, 'd1', 'r1')).resolves.toEqual({
       ok: false,
       message: 'This deployment already runs that version or a newer one.'
+    })
+    mocks.updateCloudBuild.mockResolvedValueOnce('not-deployable')
+    await expect(call(MANAGED_BUILDS_CHANNELS.updateCloudBuild, 'd1', 'r4')).resolves.toEqual({
+      ok: false,
+      message: 'That version isn’t ready to deploy yet.'
     })
     mocks.updateCloudBuild.mockRejectedValueOnce(
       new ComfyBuilderApiError('server', 'Another update is waiting.', 409)

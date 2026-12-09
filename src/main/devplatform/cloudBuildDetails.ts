@@ -1,4 +1,4 @@
-import type { ComfyBuilderClient } from '../comfybuilder/client'
+import { ComfyBuilderApiError, type ComfyBuilderClient } from '../comfybuilder/client'
 import type { BuildVersion } from '../comfybuilder/types'
 import type { ComfyDeployClient, ComputeCatalog, DeploymentDetail } from '../comfydeploy/client'
 import type {
@@ -61,7 +61,7 @@ export function deploymentSettings(
   return {
     ...(config.gpuClass ? { gpu: gpuLabel(catalog, config.gpuClass) } : {}),
     ...(config.region ? { region: regionLabel(catalog, config.region) } : {}),
-    ...(typeof config.min === 'number' ? { activeWorkers: config.min } : {}),
+    ...(typeof config.min === 'number' ? { minWorkers: config.min } : {}),
     ...(typeof config.max === 'number' ? { maxWorkers: config.max } : {}),
     ...(typeof config.keepWarmSeconds === 'number'
       ? { keepWarmSeconds: config.keepWarmSeconds }
@@ -130,33 +130,41 @@ export async function loadCloudBuildContents(
   const contents = await builder.getReleaseContents(deployment.releaseId)
   return {
     customNodes: contents.customNodes.map((node) => {
-      const version = node.version ?? node.commit?.slice(0, 7)
+      const version = node.version ?? comfyVersionLabel(node.commit)
       return version ? { name: node.name, version } : { name: node.name }
     }),
     models: contents.models
   }
 }
 
-export type CloudBuildUpdateOutcome = 'updated' | 'not-newer' | 'other-build'
+async function withoutBuilderDetail<T>(work: Promise<T>): Promise<T> {
+  try {
+    return await work
+  } catch (err) {
+    if (!(err instanceof ComfyBuilderApiError)) throw err
+    throw new ComfyBuilderApiError(err.kind === 'network' ? 'network' : 'server', '', err.status)
+  }
+}
+
+export type CloudBuildUpdateOutcome =
+  'updated' | 'not-newer' | 'other-build' | 'not-deployable' | 'unknown-state' | 'stale-session'
 
 export async function updateCloudBuild(
-  builder: Pick<ComfyBuilderClient, 'getReleaseOwner'>,
+  builder: Pick<ComfyBuilderClient, 'getReleaseOwner' | 'listVersions'>,
   deploy: Pick<ComfyDeployClient, 'getDeployment' | 'moveDeployment'>,
   deploymentId: string,
-  releaseId: string
+  releaseId: string,
+  stillCurrent: () => boolean = () => true
 ): Promise<CloudBuildUpdateOutcome> {
   const deployment = await deploy.getDeployment(deploymentId)
-  const [current, target] = await Promise.all([
-    builder.getReleaseOwner(deployment.releaseId),
-    builder.getReleaseOwner(releaseId)
-  ])
-  if (current.buildId !== target.buildId) return 'other-build'
-  if (
-    current.version !== undefined &&
-    (target.version === undefined || target.version <= current.version)
-  ) {
-    return 'not-newer'
-  }
-  await deploy.moveDeployment(deploymentId, deployment.revision ?? 0, releaseId)
+  if (typeof deployment.revision !== 'number') return 'unknown-state'
+  const current = await withoutBuilderDetail(builder.getReleaseOwner(deployment.releaseId))
+  const versions = await withoutBuilderDetail(builder.listVersions(current.buildId))
+  const target = versions.find((version) => version.id === releaseId)
+  if (!target) return 'other-build'
+  if (target.deployable !== true) return 'not-deployable'
+  if (current.version === undefined || target.version <= current.version) return 'not-newer'
+  if (!stillCurrent()) return 'stale-session'
+  await deploy.moveDeployment(deploymentId, deployment.revision, releaseId)
   return 'updated'
 }
