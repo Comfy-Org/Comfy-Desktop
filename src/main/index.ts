@@ -371,7 +371,7 @@ async function onModelFolderRelaunch({
   const token = ++relaunchTokenCounter
 
   relaunchStates.set(installationId, { originalUrl, theme, navBlocker: blockNav, token })
-  await navigatorFor(entry).showSplash(theme)
+  navigatorFor(entry).keepCurrentPage()
 }
 
 function dropRelaunchState(entry: ComfyWindowEntry, installationId: string): void {
