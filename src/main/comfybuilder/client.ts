@@ -1,9 +1,12 @@
 import type {
   Artifact,
+  BaseImage,
   Build,
+  BuildDefinitionFacts,
   BuildDraft,
   BuildVersion,
   ModelManifest,
+  ReleaseContents,
   TokenProvider
 } from './types'
 import type { SnapshotUploadEnvelope } from '../lib/snapshots/types'
@@ -97,6 +100,33 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+function textOf(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined
+}
+
+function contentsOf(body: Record<string, unknown>): ReleaseContents {
+  const models = Array.isArray(body.models) ? body.models : []
+  const nodes = Array.isArray(body.customNodes) ? body.customNodes : []
+  const comfyuiCommit = textOf(body.comfyuiCommit)
+  return {
+    ...(comfyuiCommit ? { comfyuiCommit } : {}),
+    models: models.flatMap((model: unknown) => {
+      if (!isRecord(model)) return []
+      const type = textOf(model.type)
+      const filename = textOf(model.filename)
+      return type && filename ? [{ type, filename }] : []
+    }),
+    customNodes: nodes.flatMap((node: unknown) => {
+      if (!isRecord(node)) return []
+      const name = textOf(node.name)
+      if (!name) return []
+      const version = textOf(node.version)
+      const commit = textOf(node.commit)
+      return [{ name, ...(version ? { version } : {}), ...(commit ? { commit } : {}) }]
+    })
+  }
+}
+
 function isOpaqueId(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= 500
 }
@@ -172,6 +202,45 @@ export class ComfyBuilderClient {
       throw new ComfyBuilderApiError('server', 'Builder returned an invalid Build')
     }
     return body as Build
+  }
+
+  async getBuildDefinition(buildId: string): Promise<BuildDefinitionFacts> {
+    const body = await this.get<Record<string, unknown>>(
+      `/v1/builds/${encodeURIComponent(buildId)}`
+    )
+    const definition = isRecord(body.definition) ? body.definition : {}
+    const baseImage = textOf(definition.baseImage)
+    const baseComfyVersion = textOf(definition.baseComfyVersion)
+    return {
+      ...(baseImage ? { baseImage } : {}),
+      ...(baseComfyVersion ? { baseComfyVersion } : {})
+    }
+  }
+
+  async listBaseImages(): Promise<BaseImage[]> {
+    const body = await this.get<{ baseImages?: unknown }>('/v1/base-images')
+    const images = Array.isArray(body.baseImages) ? body.baseImages : []
+    return images.flatMap((image: unknown) => {
+      if (!isRecord(image) || !isOpaqueId(image.id)) return []
+      const cuda = textOf(image.cuda)
+      const python = textOf(image.python)
+      const torch = textOf(image.torch)
+      return [
+        {
+          id: image.id,
+          ...(cuda ? { cuda } : {}),
+          ...(python ? { python } : {}),
+          ...(torch ? { torch } : {})
+        }
+      ]
+    })
+  }
+
+  async getReleaseContents(releaseId: string): Promise<ReleaseContents> {
+    const body = await this.get<Record<string, unknown>>(
+      `/v1/releases/${encodeURIComponent(releaseId)}/manifest`
+    )
+    return contentsOf(body)
   }
 
   async getReleaseOwner(releaseId: string): Promise<{ buildId: string; version?: number }> {

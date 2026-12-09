@@ -387,6 +387,12 @@ export function buildElectronApi(): ElectronApi {
         ipcRenderer.invoke('comfybuilder:openCloudBuild', deploymentId, title),
       cloudBuildLink: (deploymentId) =>
         ipcRenderer.invoke('comfybuilder:cloudBuildLink', deploymentId),
+      cloudBuildDetails: (deploymentId) =>
+        ipcRenderer.invoke('comfybuilder:cloudBuildDetails', deploymentId),
+      cloudBuildContents: (deploymentId) =>
+        ipcRenderer.invoke('comfybuilder:cloudBuildContents', deploymentId),
+      updateCloudBuild: (deploymentId, releaseId) =>
+        ipcRenderer.invoke('comfybuilder:updateCloudBuild', deploymentId, releaseId),
       hasWorkspaceBuilds: () => ipcRenderer.invoke('comfybuilder:hasWorkspaceBuilds')
     },
 

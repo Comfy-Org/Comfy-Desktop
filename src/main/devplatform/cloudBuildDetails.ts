@@ -1,0 +1,162 @@
+import type { ComfyBuilderClient } from '../comfybuilder/client'
+import type { BuildVersion } from '../comfybuilder/types'
+import type { ComfyDeployClient, ComputeCatalog, DeploymentDetail } from '../comfydeploy/client'
+import type {
+  DevPlatformCloudBuildContents,
+  DevPlatformCloudBuildDeploymentSettings,
+  DevPlatformCloudBuildDetails,
+  DevPlatformCloudBuildUpdate
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
+
+const CREDITS_PER_USD = 211
+const MICROS_PER_USD = 1_000_000
+const DAY_MS = 86_400_000
+const SPEND_DAYS = 7
+const FULL_SHA = /^[0-9a-f]{40}$/i
+
+type DetailsBuilder = Pick<
+  ComfyBuilderClient,
+  'getReleaseOwner' | 'getBuildDefinition' | 'listBaseImages' | 'listVersions'
+>
+type DetailsDeploy = Pick<
+  ComfyDeployClient,
+  'getDeployment' | 'getComputeCatalog' | 'deploymentChargedMicroUsd'
+>
+
+export function creditsFromMicroUsd(micros: number): number {
+  return Math.round((micros / MICROS_PER_USD) * CREDITS_PER_USD)
+}
+
+export function spendWindow(now: Date): { startingOn: string; endingBefore: string } {
+  const startOfToday = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
+  const endingBefore = startOfToday + DAY_MS
+  return {
+    startingOn: new Date(endingBefore - SPEND_DAYS * DAY_MS).toISOString(),
+    endingBefore: new Date(endingBefore).toISOString()
+  }
+}
+
+export function comfyVersionLabel(ref: string | undefined): string | undefined {
+  if (!ref) return undefined
+  return FULL_SHA.test(ref) ? ref.slice(0, 7) : ref
+}
+
+function gpuLabel(catalog: ComputeCatalog | null, gpuClass: string): string {
+  for (const region of catalog?.regions ?? []) {
+    const label = region.gpus?.find((gpu) => gpu.gpuClass === gpuClass)?.label
+    if (label) return label
+  }
+  return catalog?.requestable?.find((gpu) => gpu.gpuClass === gpuClass)?.label ?? gpuClass
+}
+
+function regionLabel(catalog: ComputeCatalog | null, region: string): string {
+  return catalog?.regions?.find((entry) => entry.region === region)?.label ?? region
+}
+
+export function deploymentSettings(
+  deployment: DeploymentDetail,
+  catalog: ComputeCatalog | null
+): DevPlatformCloudBuildDeploymentSettings {
+  const config = deployment.computeConfig ?? {}
+  return {
+    ...(config.gpuClass ? { gpu: gpuLabel(catalog, config.gpuClass) } : {}),
+    ...(config.region ? { region: regionLabel(catalog, config.region) } : {}),
+    ...(typeof config.min === 'number' ? { activeWorkers: config.min } : {}),
+    ...(typeof config.max === 'number' ? { maxWorkers: config.max } : {}),
+    ...(typeof config.keepWarmSeconds === 'number'
+      ? { keepWarmSeconds: config.keepWarmSeconds }
+      : {}),
+    ...(Array.isArray(config.startupArgs) ? { startupArgs: config.startupArgs } : {}),
+    ...(typeof deployment.editor === 'boolean' ? { editor: deployment.editor } : {})
+  }
+}
+
+export function newerVersion(
+  versions: readonly BuildVersion[],
+  current: number | undefined
+): DevPlatformCloudBuildUpdate | undefined {
+  if (current === undefined) return undefined
+  const newest = versions
+    .filter((version) => version.deployable === true && version.version > current)
+    .sort((a, b) => b.version - a.version)[0]
+  return newest ? { releaseId: newest.id, version: newest.version } : undefined
+}
+
+async function settled<T>(work: Promise<T>): Promise<T | null> {
+  try {
+    return await work
+  } catch {
+    return null
+  }
+}
+
+export async function loadCloudBuildDetails(
+  builder: DetailsBuilder,
+  deploy: DetailsDeploy,
+  deploymentId: string,
+  now: Date = new Date()
+): Promise<DevPlatformCloudBuildDetails> {
+  const deployment = await deploy.getDeployment(deploymentId)
+  const owner = await builder.getReleaseOwner(deployment.releaseId)
+  const [definition, baseImages, versions, catalog, spend] = await Promise.all([
+    settled(builder.getBuildDefinition(owner.buildId)),
+    settled(builder.listBaseImages()),
+    settled(builder.listVersions(owner.buildId)),
+    settled(deploy.getComputeCatalog()),
+    settled(deploy.deploymentChargedMicroUsd(deploymentId, spendWindow(now)))
+  ])
+  const image = definition?.baseImage
+    ? baseImages?.find((candidate) => candidate.id === definition.baseImage)
+    : undefined
+  const comfyuiVersion = comfyVersionLabel(definition?.baseComfyVersion)
+  const update = versions ? newerVersion(versions, owner.version) : undefined
+  return {
+    ...(comfyuiVersion ? { comfyuiVersion } : {}),
+    ...(image?.torch ? { torchVersion: image.torch } : {}),
+    ...(image?.cuda ? { cudaVersion: image.cuda } : {}),
+    ...(image?.python ? { pythonVersion: image.python } : {}),
+    ...(spend !== null ? { spendCredits7d: creditsFromMicroUsd(spend) } : {}),
+    deployment: deploymentSettings(deployment, catalog),
+    ...(update ? { update } : {})
+  }
+}
+
+export async function loadCloudBuildContents(
+  builder: Pick<ComfyBuilderClient, 'getReleaseContents'>,
+  deploy: Pick<ComfyDeployClient, 'getDeployment'>,
+  deploymentId: string
+): Promise<DevPlatformCloudBuildContents> {
+  const deployment = await deploy.getDeployment(deploymentId)
+  const contents = await builder.getReleaseContents(deployment.releaseId)
+  return {
+    customNodes: contents.customNodes.map((node) => {
+      const version = node.version ?? node.commit?.slice(0, 7)
+      return version ? { name: node.name, version } : { name: node.name }
+    }),
+    models: contents.models
+  }
+}
+
+export type CloudBuildUpdateOutcome = 'updated' | 'not-newer' | 'other-build'
+
+export async function updateCloudBuild(
+  builder: Pick<ComfyBuilderClient, 'getReleaseOwner'>,
+  deploy: Pick<ComfyDeployClient, 'getDeployment' | 'moveDeployment'>,
+  deploymentId: string,
+  releaseId: string
+): Promise<CloudBuildUpdateOutcome> {
+  const deployment = await deploy.getDeployment(deploymentId)
+  const [current, target] = await Promise.all([
+    builder.getReleaseOwner(deployment.releaseId),
+    builder.getReleaseOwner(releaseId)
+  ])
+  if (current.buildId !== target.buildId) return 'other-build'
+  if (
+    current.version !== undefined &&
+    (target.version === undefined || target.version <= current.version)
+  ) {
+    return 'not-newer'
+  }
+  await deploy.moveDeployment(deploymentId, deployment.revision ?? 0, releaseId)
+  return 'updated'
+}

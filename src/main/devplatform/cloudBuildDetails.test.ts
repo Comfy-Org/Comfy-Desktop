@@ -1,0 +1,167 @@
+import { describe, expect, it, vi } from 'vitest'
+import {
+  comfyVersionLabel,
+  creditsFromMicroUsd,
+  loadCloudBuildContents,
+  loadCloudBuildDetails,
+  newerVersion,
+  spendWindow,
+  updateCloudBuild
+} from './cloudBuildDetails'
+import type { DeploymentDetail } from '../comfydeploy/client'
+
+function deployment(extra: Partial<DeploymentDetail> = {}): DeploymentDetail {
+  return {
+    id: 'd1',
+    status: 'ready',
+    releaseId: 'r2',
+    createdAt: '',
+    updatedAt: '',
+    revision: 4,
+    editor: true,
+    computeConfig: {
+      gpuClass: 'rtx6000',
+      region: 'us-ks-2',
+      min: 0,
+      max: 3,
+      keepWarmSeconds: 180,
+      startupArgs: ['--highvram']
+    },
+    ...extra
+  }
+}
+
+function builder() {
+  return {
+    getReleaseOwner: vi.fn(async (releaseId: string) =>
+      releaseId === 'other'
+        ? { buildId: 'b2', version: 9 }
+        : { buildId: 'b1', version: Number(releaseId.slice(1)) }
+    ),
+    getBuildDefinition: vi.fn(async () => ({ baseImage: 'cu128', baseComfyVersion: 'v0.3.76' })),
+    listBaseImages: vi.fn(async () => [
+      { id: 'cu128', cuda: '12.8', python: '3.12', torch: '2.8.0' }
+    ]),
+    listVersions: vi.fn(async () => [
+      { id: 'r1', version: 1, status: 'ready', deployable: true },
+      { id: 'r2', version: 2, status: 'ready', deployable: true },
+      { id: 'r3', version: 3, status: 'ready', deployable: true },
+      { id: 'r4', version: 4, status: 'building', deployable: false }
+    ]),
+    getReleaseContents: vi.fn(async () => ({
+      comfyuiCommit: 'abc',
+      models: [{ type: 'checkpoints', filename: 'model.safetensors' }],
+      customNodes: [
+        { name: 'comfyui-kjnodes', version: '1.1.0' },
+        { name: 'git-pack', commit: '0123456789abcdef0123456789abcdef01234567' },
+        { name: 'unpinned' }
+      ]
+    }))
+  }
+}
+
+function deploy(detail = deployment()) {
+  return {
+    getDeployment: vi.fn(async () => detail),
+    getComputeCatalog: vi.fn(async () => ({
+      regions: [
+        {
+          region: 'us-ks-2',
+          label: 'US (Kansas)',
+          gpus: [{ gpuClass: 'rtx6000', label: 'RTX 6000 Ada' }]
+        }
+      ]
+    })),
+    deploymentChargedMicroUsd: vi.fn(async () => 5_876_777),
+    moveDeployment: vi.fn(async () => {})
+  }
+}
+
+describe('cloud build details', () => {
+  it('reads seven whole UTC days ending tonight', () => {
+    expect(spendWindow(new Date('2026-12-09T22:15:00Z'))).toEqual({
+      startingOn: '2026-12-03T00:00:00.000Z',
+      endingBefore: '2026-12-10T00:00:00.000Z'
+    })
+  })
+
+  it('turns charged micro-dollars into credits', () => {
+    expect(creditsFromMicroUsd(5_876_777)).toBe(1240)
+    expect(creditsFromMicroUsd(0)).toBe(0)
+  })
+
+  it('shortens a full commit and keeps a tag', () => {
+    expect(comfyVersionLabel('0123456789abcdef0123456789abcdef01234567')).toBe('0123456')
+    expect(comfyVersionLabel('v0.3.76')).toBe('v0.3.76')
+    expect(comfyVersionLabel(undefined)).toBeUndefined()
+  })
+
+  it('offers only the newest deployable version above the current one', () => {
+    const versions = [
+      { id: 'r3', version: 3, status: 'ready', deployable: true },
+      { id: 'r5', version: 5, status: 'building', deployable: false },
+      { id: 'r4', version: 4, status: 'ready', deployable: true }
+    ]
+    expect(newerVersion(versions, 2)).toEqual({ releaseId: 'r4', version: 4 })
+    expect(newerVersion(versions, 4)).toBeUndefined()
+    expect(newerVersion(versions, undefined)).toBeUndefined()
+  })
+
+  it('puts versions, spend, settings and the update together', async () => {
+    await expect(loadCloudBuildDetails(builder(), deploy(), 'd1')).resolves.toEqual({
+      comfyuiVersion: 'v0.3.76',
+      torchVersion: '2.8.0',
+      cudaVersion: '12.8',
+      pythonVersion: '3.12',
+      spendCredits7d: 1240,
+      deployment: {
+        gpu: 'RTX 6000 Ada',
+        region: 'US (Kansas)',
+        activeWorkers: 0,
+        maxWorkers: 3,
+        keepWarmSeconds: 180,
+        startupArgs: ['--highvram'],
+        editor: true
+      },
+      update: { releaseId: 'r3', version: 3 }
+    })
+  })
+
+  it('leaves out what it could not read instead of failing the page', async () => {
+    const b = builder()
+    const d = deploy()
+    b.getBuildDefinition.mockRejectedValueOnce(new Error('down'))
+    d.deploymentChargedMicroUsd.mockRejectedValueOnce(new Error('down'))
+    d.getComputeCatalog.mockRejectedValueOnce(new Error('down'))
+    const details = await loadCloudBuildDetails(b, d, 'd1')
+    expect(details.comfyuiVersion).toBeUndefined()
+    expect(details.torchVersion).toBeUndefined()
+    expect(details.spendCredits7d).toBeUndefined()
+    expect(details.deployment.gpu).toBe('rtx6000')
+    expect(details.deployment.region).toBe('us-ks-2')
+  })
+
+  it('names each pack by version, else by short commit', async () => {
+    await expect(loadCloudBuildContents(builder(), deploy(), 'd1')).resolves.toEqual({
+      customNodes: [
+        { name: 'comfyui-kjnodes', version: '1.1.0' },
+        { name: 'git-pack', version: '0123456' },
+        { name: 'unpinned' }
+      ],
+      models: [{ type: 'checkpoints', filename: 'model.safetensors' }]
+    })
+  })
+
+  it('moves the deployment to a newer version of the same build', async () => {
+    const d = deploy()
+    await expect(updateCloudBuild(builder(), d, 'd1', 'r3')).resolves.toBe('updated')
+    expect(d.moveDeployment).toHaveBeenCalledWith('d1', 4, 'r3')
+  })
+
+  it('refuses an older version or another build', async () => {
+    const d = deploy()
+    await expect(updateCloudBuild(builder(), d, 'd1', 'r1')).resolves.toBe('not-newer')
+    await expect(updateCloudBuild(builder(), d, 'd1', 'other')).resolves.toBe('other-build')
+    expect(d.moveDeployment).not.toHaveBeenCalled()
+  })
+})

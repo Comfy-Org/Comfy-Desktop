@@ -9,12 +9,19 @@ import { CLOUD_WEB_BASE_URL, PLATFORM_WEB_BASE_URL } from '../../devplatform/con
 import { getBuilderClient, getCloudSession, getDeployClient } from '../../devplatform/session'
 import { canStartDeployments } from '@comfyorg/desktop-host-contract/src/shared/workspaceRoles'
 import { listCloudBuilds } from '../../devplatform/cloudBuilds'
+import {
+  loadCloudBuildContents,
+  loadCloudBuildDetails,
+  updateCloudBuild
+} from '../../devplatform/cloudBuildDetails'
 import { ComfyBuilderApiError } from '../../comfybuilder/client'
 import { productLink } from '@comfyorg/desktop-host-contract/src/shared/productLink'
 import type {
   CloudBuildAction,
   CloudBuildActionResult,
   DevPlatformCloudBuild,
+  DevPlatformCloudBuildContents,
+  DevPlatformCloudBuildDetails,
   PlatformPageTarget
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
@@ -24,7 +31,10 @@ export const MANAGED_BUILDS_CHANNELS = {
   runCloudBuildAction: 'comfybuilder:runCloudBuildAction',
   openOnPlatform: 'comfybuilder:openOnPlatform',
   openCloudBuild: 'comfybuilder:openCloudBuild',
-  cloudBuildLink: 'comfybuilder:cloudBuildLink'
+  cloudBuildLink: 'comfybuilder:cloudBuildLink',
+  cloudBuildDetails: 'comfybuilder:cloudBuildDetails',
+  cloudBuildContents: 'comfybuilder:cloudBuildContents',
+  updateCloudBuild: 'comfybuilder:updateCloudBuild'
 } as const
 
 const LINK_CAMPAIGN = 'desktop_managed_builds'
@@ -82,6 +92,7 @@ function parsePlatformTarget(value: unknown): PlatformPageTarget | null {
 }
 
 const NETWORK_FAILURE_MESSAGE = 'Couldn’t reach Comfy Cloud. Check your connection and try again.'
+const NOT_NEWER_MESSAGE = 'This deployment already runs that version or a newer one.'
 const UNKNOWN_FAILURE_MESSAGE = 'Comfy Cloud couldn’t complete this. Try again.'
 
 function actionFailureMessage(err: unknown): string {
@@ -194,6 +205,74 @@ export function registerManagedBuildsHandlers(): void {
       if (!(await isManagedBuildsEnabled())) return null
       const workspaceId = signedInWorkspaceId()
       return workspaceId ? cloudBuildUrl(workspaceId, deploymentId) : null
+    }
+  )
+
+  ipcMain.handle(
+    MANAGED_BUILDS_CHANNELS.cloudBuildDetails,
+    async (event, deploymentId: unknown): Promise<DevPlatformCloudBuildDetails | null> => {
+      if (!isTopFramePanel(event) || !isOpaqueId(deploymentId)) return null
+      if (!(await isManagedBuildsEnabled())) return null
+      const stillCurrent = currentWorkspaceSession()
+      if (!stillCurrent) return null
+      try {
+        const details = await loadCloudBuildDetails(
+          getBuilderClient(),
+          getDeployClient(),
+          deploymentId
+        )
+        return stillCurrent() ? details : null
+      } catch {
+        return null
+      }
+    }
+  )
+
+  ipcMain.handle(
+    MANAGED_BUILDS_CHANNELS.cloudBuildContents,
+    async (event, deploymentId: unknown): Promise<DevPlatformCloudBuildContents | null> => {
+      if (!isTopFramePanel(event) || !isOpaqueId(deploymentId)) return null
+      if (!(await isManagedBuildsEnabled())) return null
+      const stillCurrent = currentWorkspaceSession()
+      if (!stillCurrent) return null
+      try {
+        const contents = await loadCloudBuildContents(
+          getBuilderClient(),
+          getDeployClient(),
+          deploymentId
+        )
+        return stillCurrent() ? contents : null
+      } catch {
+        return null
+      }
+    }
+  )
+
+  ipcMain.handle(
+    MANAGED_BUILDS_CHANNELS.updateCloudBuild,
+    async (event, deploymentId: unknown, releaseId: unknown): Promise<CloudBuildActionResult> => {
+      if (!isTopFramePanel(event)) return { ok: false, message: 'Not allowed.' }
+      if (!(await isManagedBuildsEnabled())) return { ok: false, message: 'Not available.' }
+      if (!isOpaqueId(deploymentId) || !isOpaqueId(releaseId)) {
+        return { ok: false, message: 'Unknown Cloud build.' }
+      }
+      if (!signedInWorkspaceId()) return { ok: false, message: 'Not signed in.' }
+      if (!canStartDeployments(getCloudSession().status().role)) {
+        return { ok: false, message: 'Only workspace owners can update.' }
+      }
+      try {
+        const outcome = await updateCloudBuild(
+          getBuilderClient(),
+          getDeployClient(),
+          deploymentId,
+          releaseId
+        )
+        if (outcome === 'updated') return { ok: true }
+        if (outcome === 'not-newer') return { ok: false, message: NOT_NEWER_MESSAGE }
+        return { ok: false, message: 'Unknown Cloud build.' }
+      } catch (err) {
+        return { ok: false, message: actionFailureMessage(err) }
+      }
     }
   )
 }

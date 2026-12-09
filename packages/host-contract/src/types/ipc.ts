@@ -92,6 +92,46 @@ export interface DevPlatformCloudBuild {
   updatedAt: string
 }
 
+export interface DevPlatformCloudBuildNode {
+  name: string
+  version?: string
+}
+
+export interface DevPlatformCloudBuildModel {
+  type: string
+  filename: string
+}
+
+export interface DevPlatformCloudBuildContents {
+  customNodes: DevPlatformCloudBuildNode[]
+  models: DevPlatformCloudBuildModel[]
+}
+
+export interface DevPlatformCloudBuildDeploymentSettings {
+  gpu?: string
+  region?: string
+  activeWorkers?: number
+  maxWorkers?: number
+  keepWarmSeconds?: number
+  startupArgs?: string[]
+  editor?: boolean
+}
+
+export interface DevPlatformCloudBuildUpdate {
+  releaseId: string
+  version: number
+}
+
+export interface DevPlatformCloudBuildDetails {
+  comfyuiVersion?: string
+  torchVersion?: string
+  cudaVersion?: string
+  pythonVersion?: string
+  spendCredits7d?: number
+  deployment: DevPlatformCloudBuildDeploymentSettings
+  update?: DevPlatformCloudBuildUpdate
+}
+
 export type CloudBuildAction = 'start' | 'stop' | 'delete'
 
 export type CloudBuildActionResult = { ok: true } | { ok: false; message: string }
@@ -1742,6 +1782,9 @@ export interface ElectronApi {
     openOnPlatform?(target: PlatformPageTarget): Promise<void>
     openCloudBuild?(deploymentId: string, title?: string): Promise<void>
     cloudBuildLink?(deploymentId: string): Promise<string | null>
+    cloudBuildDetails?(deploymentId: string): Promise<DevPlatformCloudBuildDetails | null>
+    cloudBuildContents?(deploymentId: string): Promise<DevPlatformCloudBuildContents | null>
+    updateCloudBuild?(deploymentId: string, releaseId: string): Promise<CloudBuildActionResult>
     hasWorkspaceBuilds?(): Promise<boolean>
   }
 
