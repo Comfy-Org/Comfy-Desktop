@@ -8,7 +8,7 @@ import type { CatalogWorkflowLaunch } from '@comfyorg/desktop-host-contract/src/
 import { isInstallationInWorkspace } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { syncCloudWindowWorkspace } from '../lib/cloudWorkspace'
 import { isTrustedCloudUrl } from '../lib/trustedCloudUrl'
-import { presetDeploymentPickInPartition } from '../cloud/deploymentPick'
+import { isPlainCloudId, presetDeploymentPickInPartition } from '../cloud/deploymentPick'
 import { setTitleOverride } from '../host/titleOverride'
 import { setActivePanel } from '../host/panelView'
 import {
@@ -522,7 +522,7 @@ async function cloudInstallation(workspaceId: string): Promise<InstallationRecor
 }
 
 function cloudDeploymentPartition(deploymentId: string): string {
-  return `persist:cloud-deployment-${deploymentId}`
+  return `cloud-deployment-${deploymentId}`
 }
 
 export interface CloudDeploymentWindowRequest {
@@ -574,17 +574,20 @@ async function openCloudDeploymentNow(
   deploymentTitle: string | null
 ): Promise<boolean> {
   try {
+    if (!isPlainCloudId(workspaceId) || !isPlainCloudId(deploymentId)) return false
     const inst = await cloudInstallation(workspaceId)
     if (!inst || !openDeploymentWindow) return false
     const open = findCloudDeploymentWindow(inst.id, deploymentId)
     if (open) {
+      if (deploymentTitle !== null) setTitleOverride(open, deploymentTitle, inst.name)
       bringForward(open)
       return true
     }
     const comfyUrl = cloudDeploymentUrl(inst, workspaceId, deploymentId)
     if (!comfyUrl) return false
     const partition = cloudDeploymentPartition(deploymentId)
-    await presetDeploymentPickInPartition(partition, comfyUrl, workspaceId, deploymentId)
+    if (!(await presetDeploymentPickInPartition(partition, comfyUrl, workspaceId, deploymentId)))
+      return false
     const entry = openDeploymentWindow({ installation: inst, comfyUrl, deploymentId, partition })
     if (!entry) return false
     setTitleOverride(entry, deploymentTitle, inst.name)

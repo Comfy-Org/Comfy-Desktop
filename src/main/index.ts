@@ -190,6 +190,7 @@ import {
   openChooserHostWindow,
   quitsOnceEveryWindowClosed,
   rebuildComfyViewIfNeeded,
+  CLOUD_DEPLOYMENT_BOUNDS_KEY,
   setHostWindowFactories
 } from './host/createHostWindow'
 import { attachInstall, setAttachFactories, type ZoomResetSource } from './host/attach'
@@ -599,7 +600,7 @@ function createInstallWindow({
 
   const { entry } = createHostWindow({
     windowTitle: `${installation.name} · Comfy Desktop v${APP_VERSION}`,
-    boundsKey: installationId,
+    boundsKey: cloudDeploymentId === undefined ? installationId : CLOUD_DEPLOYMENT_BOUNDS_KEY,
     initialTheme: { bg: COMFY_BG, text: '#dddddd' },
     titleBarOverlay:
       process.platform === 'darwin'
@@ -621,7 +622,7 @@ function createInstallWindow({
     installation,
     comfyUrl,
     isLocal,
-    ...(cloudDeploymentId ? { cloudDeploymentId } : {})
+    cloudDeploymentId
   })
   if (!attached) {
     entry.window.destroy()
@@ -1378,7 +1379,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       setActivePanel,
       triggerOpenFeedback,
       startHomeTour,
-      resetComfyZoom: (installationId) => comfyZoomResets.get(installationId)?.('menu'),
+      resetComfyZoom: (entry) => entry.resetZoom?.('menu'),
       sendToPanelDeferred,
       ensurePanelViewForEntry: (entry) =>
         entry.panelView ?? ensurePanelView(entry.windowKey, entry, computeBodyMode(entry)),

@@ -426,6 +426,12 @@ describe('canRestartFromPicker', () => {
     expect(canRestartFromPicker(previewing, 'inst-B', [])).toBe(true)
   })
 
+  it('refuses to restart Comfy Cloud from a Cloud deployment window, which other windows share', () => {
+    const deployment = makeEntry({ installationId: 'inst-cloud' })
+    deployment.cloudDeploymentId = 'd1'
+    expect(canRestartFromPicker(deployment, 'inst-cloud', [])).toBe(false)
+  })
+
   it('refuses to restart a different build from a window that hosts one', () => {
     const host = makeEntry({ installationId: 'inst-A' })
     expect(canRestartFromPicker(host, 'inst-B', ['inst-B'])).toBe(false)

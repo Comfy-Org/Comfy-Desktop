@@ -97,6 +97,7 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
   const fx = getFactories()
   const { installation, comfyUrl, isLocal } = opts
   const cloudDeploymentId = opts.cloudDeploymentId ?? null
+  const isDeploymentWindow = cloudDeploymentId !== null
   const installationId = installation.id
   const comfyContents = entry.comfyView.webContents
   const comfyWindow = entry.window
@@ -110,9 +111,9 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
   entry.sourceCategory = sourceMap[installation.sourceId]?.category ?? null
   entry.previewInstallationId = null
   entry.cloudDeploymentId = cloudDeploymentId
-  if (!cloudDeploymentId) indexInstallationId(installationId, entry.windowKey)
+  if (!isDeploymentWindow) indexInstallationId(installationId, entry.windowKey)
 
-  if (comfyWindow.isFocused()) {
+  if (comfyWindow.isFocused() && !isDeploymentWindow) {
     setLastFocusedInstallationId(installationId)
     recordInstanceSurface(installationId)
   }
@@ -389,7 +390,7 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
     emitZoomReset(source, previousLevel)
   }
   entry.resetZoom = resetZoom
-  if (!cloudDeploymentId) fx.comfyZoomResets.set(installationId, resetZoom)
+  if (!isDeploymentWindow) fx.comfyZoomResets.set(installationId, resetZoom)
   const onDidFailLoad = (
     _e: Electron.Event,
     code: number,
@@ -450,7 +451,7 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
     }
     const id = entry.installationId
     entry.resetZoom = undefined
-    if (id !== null && entry.cloudDeploymentId) {
+    if (id !== null && isDeploymentWindow) {
       entry.cloudDeploymentId = null
       entry.installationId = null
     } else if (id !== null) {

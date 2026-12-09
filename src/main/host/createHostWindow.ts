@@ -172,6 +172,7 @@ export const CHOOSER_HOST_TITLE_TEXT = 'Comfy Desktop'
 export const CHOOSER_HOST_WINDOW_TITLE = `${CHOOSER_HOST_TITLE_TEXT} · v${APP_VERSION}`
 
 const CHOOSER_HOST_BOUNDS_KEY = 'chooser'
+export const CLOUD_DEPLOYMENT_BOUNDS_KEY = 'cloud-deployment'
 
 export interface HostWindowFactories {
   consultPanelRendererClose: (
@@ -298,6 +299,7 @@ function liveHostOrigins(): { x: number; y: number }[] {
 }
 
 function liveBoundsKeyFor(entry: ComfyWindowEntry): string {
+  if (entry.cloudDeploymentId != null) return CLOUD_DEPLOYMENT_BOUNDS_KEY
   return entry.installationId ?? CHOOSER_HOST_BOUNDS_KEY
 }
 
@@ -542,7 +544,7 @@ export function createHostWindow(opts: CreateHostWindowOpts): CreateHostWindowRe
 
   comfyWindow.on('focus', () => {
     const entry = comfyWindows.get(windowKey)
-    if (entry?.installationId) {
+    if (entry?.installationId && entry.cloudDeploymentId == null) {
       setLastFocusedInstallationId(entry.installationId)
     }
     if (entry) {

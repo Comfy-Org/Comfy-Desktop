@@ -354,14 +354,14 @@ describe('activateTitlePopupMenuItem', () => {
     expect(bindings.startHomeTour).toHaveBeenCalledExactlyOnceWith(host.windowKey)
   })
 
-  it('routes Reset Zoom through resetComfyZoom with the host installation id', () => {
+  it('routes Reset Zoom through resetComfyZoom with the window it was picked in', () => {
     const host = makeEntry({ installationId: 'inst-1', zoomLevel: 3 })
     comfyWindows.set(host.windowKey, host)
     const bindings = { resetComfyZoom: vi.fn() } as unknown as TitlePopupHostBindings
 
     activateTitlePopupMenuItem(makePopupEntry(host.windowKey), 'reset-zoom', bindings)
 
-    expect(bindings.resetComfyZoom).toHaveBeenCalledExactlyOnceWith('inst-1')
+    expect(bindings.resetComfyZoom).toHaveBeenCalledExactlyOnceWith(host)
   })
 
   it('opens a running app picked from the title bar menu in the panel of its window', () => {

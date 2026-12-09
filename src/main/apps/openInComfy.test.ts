@@ -43,6 +43,7 @@ vi.mock('../lib/cloudWorkspace', () => ({
   syncCloudWindowWorkspace: mocks.syncCloudWindowWorkspace
 }))
 vi.mock('../cloud/deploymentPick', () => ({
+  isPlainCloudId: (id: string) => /^[A-Za-z0-9_-]{1,128}$/.test(id),
   presetDeploymentPickInPartition: mocks.presetPick
 }))
 vi.mock('../host/panelView', () => ({ setActivePanel: mocks.setActivePanel }))
@@ -1243,7 +1244,7 @@ describe('opening a Cloud deployment in its own window', () => {
 
     const pageUrl = `${CLOUD_URL}?workspace=ws-1&deployment=d1`
     expect(mocks.presetPick).toHaveBeenCalledExactlyOnceWith(
-      'persist:cloud-deployment-d1',
+      'cloud-deployment-d1',
       pageUrl,
       'ws-1',
       'd1'
@@ -1252,7 +1253,7 @@ describe('opening a Cloud deployment in its own window', () => {
       installation: CLOUD,
       comfyUrl: pageUrl,
       deploymentId: 'd1',
-      partition: 'persist:cloud-deployment-d1'
+      partition: 'cloud-deployment-d1'
     })
     expect(mocks.steps).toEqual(['pick', 'window d1'])
     const window = mocks.deploymentWindows[0] as FakeWindow
@@ -1284,7 +1285,7 @@ describe('opening a Cloud deployment in its own window', () => {
     expect(second?.titleBarText).toBe('Upscaler')
     expect(mocks.presetPick).toHaveBeenNthCalledWith(
       2,
-      'persist:cloud-deployment-d2',
+      'cloud-deployment-d2',
       `${CLOUD_URL}?workspace=ws-1&deployment=d2`,
       'ws-1',
       'd2'
@@ -1323,6 +1324,26 @@ describe('opening a Cloud deployment in its own window', () => {
     expect(await openCloudDeployment('ws-1', 'd1')).toBe(false)
     expect(mocks.presetPick).not.toHaveBeenCalled()
     expect(mocks.openDeploymentWindow).not.toHaveBeenCalled()
+  })
+
+  it('refuses a deployment id that is not a plain id, before it names a browser session after it', async () => {
+    expect(await openCloudDeployment('ws-1', '../d1')).toBe(false)
+    expect(mocks.presetPick).not.toHaveBeenCalled()
+    expect(mocks.openDeploymentWindow).not.toHaveBeenCalled()
+  })
+
+  it('opens no window when the deployment pick cannot be set in its browser session', async () => {
+    mocks.presetPick.mockResolvedValueOnce(false)
+
+    expect(await openCloudDeployment('ws-1', 'd1')).toBe(false)
+    expect(mocks.openDeploymentWindow).not.toHaveBeenCalled()
+  })
+
+  it('updates the title of an open deployment window it brings forward', async () => {
+    expect(await openCloudDeployment('ws-1', 'd1', 'Old name')).toBe(true)
+    expect(await openCloudDeployment('ws-1', 'd1', 'New name')).toBe(true)
+
+    expect((mocks.deploymentWindows[0] as FakeWindow).titleBarText).toBe('New name')
   })
 
   it('says it could not open when the window does not open', async () => {

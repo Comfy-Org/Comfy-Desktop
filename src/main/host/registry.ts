@@ -136,7 +136,7 @@ function isInstallationShownInWindow(installationId: string): boolean {
   if (pendingAttachClaims.has(installationId)) return true
   for (const entry of comfyWindows.values()) {
     if (entry.window.isDestroyed()) continue
-    if (entry.installationId === installationId && !entry.cloudDeploymentId) return true
+    if (entry.installationId === installationId && entry.cloudDeploymentId == null) return true
     if (entry.previewInstallationId === installationId) return true
   }
   return false
@@ -151,6 +151,7 @@ export function canRestartFromPicker(
   installationId: string,
   launchingInstallationIds: readonly string[]
 ): boolean {
+  if (parentEntry.cloudDeploymentId != null) return false
   const boundInstallationId = parentEntry.installationId ?? parentEntry.previewInstallationId
   if (boundInstallationId != null) return boundInstallationId === installationId
   return unhostedLaunches(launchingInstallationIds).includes(installationId)
@@ -214,7 +215,7 @@ export function computeBodyMode(entry: ComfyWindowEntry): BodyMode {
     return entry.activePanel === 'comfy' ? 'chooser' : entry.activePanel
   }
   if (entry.activePanel !== 'comfy') return entry.activePanel
-  if (entry.cloudDeploymentId) return 'comfy'
+  if (entry.cloudDeploymentId != null) return 'comfy'
   if (_isStopping(entry.installationId)) return 'comfy-lifecycle'
   return _runningSessions.has(entry.installationId) ? 'comfy' : 'comfy-lifecycle'
 }

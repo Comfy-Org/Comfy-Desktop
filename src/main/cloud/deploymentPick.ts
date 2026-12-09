@@ -8,6 +8,10 @@ const PICK_COOKIE_PREFIX = 'comfy_deployment_'
 const PICK_COOKIE_MAX_AGE_SECONDS = 400 * 24 * 60 * 60
 const PLAIN_ID = /^[A-Za-z0-9_-]{1,128}$/
 
+export function isPlainCloudId(id: string): boolean {
+  return PLAIN_ID.test(id)
+}
+
 export function deploymentPickCookieName(workspaceId: string): string {
   return `${PICK_COOKIE_PREFIX}${workspaceId}`
 }
