@@ -111,6 +111,8 @@ import {
   stopRunning,
   resolveTheme,
   MSG_CANCELLED,
+  BUILD_STOPPED,
+  sessionLifecycleEvents,
   type PickerOperationStatus
 } from './lib/ipc/shared'
 import { enrichInstallationsForRenderer } from './lib/ipc/registerInstallationHandlers'
@@ -195,7 +197,7 @@ import {
 } from './host/createHostWindow'
 import { attachInstall, setAttachFactories, type ZoomResetSource } from './host/attach'
 import { navigatorFor } from './host/buildNavigator'
-import { forgetStoppedBuildPage } from './host/stoppedBuildPage'
+import { forgetPagesOfStoppedBuilds, forgetStoppedBuildPage } from './host/stoppedBuildPage'
 import { resetCanvasRendered } from './lib/canvasEntry'
 import { IN_PLACE_RELAUNCH, REQUIRES_STOPPED } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type { CloseComfyWindowOptions } from '@comfyorg/desktop-host-contract/src/types/ipc'
@@ -1710,6 +1712,10 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       isLocalInstallation: (installation) => sourceMap[installation.sourceId]?.category === 'local'
     })
     cleanupTempDownloads()
+    forgetPagesOfStoppedBuilds(sessionLifecycleEvents, BUILD_STOPPED, (installationId) => {
+      const entry = getEntryByInstallationId(installationId)
+      return entry && isInstallHost(entry) ? entry : undefined
+    })
     await ipc.register({
       onLaunch,
       onBuildStarting,
