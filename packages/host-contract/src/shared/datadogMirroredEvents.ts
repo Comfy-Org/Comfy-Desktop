@@ -38,6 +38,7 @@ export const DATADOG_MIRRORED_EVENT_NAMES: ReadonlySet<string> = new Set([
   'comfy.desktop.auth.host_sign_in',
   'comfy.desktop.telemetry.rate_limited',
   'comfy.desktop.telemetry.session_cap_hit',
+  'comfy.desktop.telemetry.exception_repeats_capped',
   'comfy.desktop.pygit2.probe_failed',
   'comfy.desktop.pygit2.circuit_broken',
   'comfy.desktop.comfyui.assets.scanner.hash_failed',

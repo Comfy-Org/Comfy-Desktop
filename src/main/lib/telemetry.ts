@@ -258,8 +258,11 @@ function isAllowedToFire(event: string): boolean {
 const RATE_LIMIT_COUNT = 60
 const RATE_LIMIT_WINDOW_MS = 60_000
 const SESSION_EVENT_CAP = 5_000
+export const EXCEPTION_REPEAT_CAP = 5
 const _rateLimitStamps: Map<string, number[]> = new Map()
 const _rateLimitWarned: Set<string> = new Set()
+const _exceptionRepeatCounts: Map<string, number> = new Map()
+const _exceptionRepeatCapWarned: Set<string> = new Set()
 let _eventsCapturedThisProcess = 0
 let _sessionCapWarned = false
 
@@ -330,6 +333,8 @@ function _recordCapturedEvent(event: string): void {
 export function _test_resetVolumeGuards(): void {
   _rateLimitStamps.clear()
   _rateLimitWarned.clear()
+  _exceptionRepeatCounts.clear()
+  _exceptionRepeatCapWarned.clear()
   _eventsCapturedThisProcess = 0
   _sessionCapWarned = false
 }
@@ -1040,6 +1045,8 @@ function captureExceptionWrite(
   if (!canEmit() || !distinctId) return false
   if (consentState !== 'granted') return false
   if (!_checkRateLimit('comfy.desktop.exception.error')) return false
+  const repeatKey = exceptionRepeatKey(error)
+  if (!_checkExceptionRepeatCap(repeatKey, properties)) return false
   if (firebaseWritesQuarantined()) {
     if (
       !queueQuarantinedWrite({
@@ -1051,12 +1058,36 @@ function captureExceptionWrite(
       })
     )
       return false
-    _recordCapturedEvent('comfy.desktop.exception.error')
+    _recordCapturedException(repeatKey)
     return true
   }
   if (!deliverException(error, properties, forward)) return false
-  _recordCapturedEvent('comfy.desktop.exception.error')
+  _recordCapturedException(repeatKey)
   return true
+}
+
+function exceptionRepeatKey(error: unknown): string {
+  const source = error instanceof Error ? error : new Error(String(error))
+  const name = scrubAll(source.name || 'Error').slice(0, 128)
+  const message = scrubAll(source.message || source.name).slice(0, ERROR_MESSAGE_MAX)
+  return `${name}: ${message}`
+}
+
+function _checkExceptionRepeatCap(key: string, properties: TelemetryContext): boolean {
+  if ((_exceptionRepeatCounts.get(key) ?? 0) < EXCEPTION_REPEAT_CAP) return true
+  if (!_exceptionRepeatCapWarned.has(key)) {
+    _exceptionRepeatCapWarned.add(key)
+    _emitWarning('comfy.desktop.telemetry.exception_repeats_capped', {
+      cap: EXCEPTION_REPEAT_CAP,
+      source: typeof properties['source'] === 'string' ? properties['source'] : null
+    })
+  }
+  return false
+}
+
+function _recordCapturedException(key: string): void {
+  _recordCapturedEvent('comfy.desktop.exception.error')
+  _exceptionRepeatCounts.set(key, (_exceptionRepeatCounts.get(key) ?? 0) + 1)
 }
 
 function isPostHogExceptionCaptureEnabled(): boolean {
