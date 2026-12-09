@@ -189,6 +189,22 @@ describe('signInPartitionBeforeOpen', () => {
     expect(h.steps).toEqual([`load ${SIGN_IN_PAGE}`, 'restore', 'close'])
   })
 
+  it("keeps a reopened deployment's own session, even an account the person picked themselves", async () => {
+    holdSession('held-session')
+    jar('cloud-deployment-d1').set(SESSION, { name: SESSION, value: 'own-session' })
+    h.reconcile.mockReset().mockImplementation(async () => {
+      h.steps.push('sign in')
+    })
+    h.sessionUser = 'uid-other'
+
+    await signInPartitionBeforeOpen('cloud-deployment-d1', PAGE)
+
+    expect(h.restore).not.toHaveBeenCalled()
+    expect(jar('cloud-deployment-d1').get(SESSION)?.value).toBe('own-session')
+    expect(h.steps).toEqual([`load ${SIGN_IN_PAGE}`, 'sign in', 'close'])
+    expect(jar(HELD_WEB_SESSION_PARTITION).get(SESSION)?.value).toBe('held-session')
+  })
+
   it('signs in afresh and forgets the held session once Cloud says it has ended', async () => {
     holdSession('ended-session')
     h.sessionUser = null

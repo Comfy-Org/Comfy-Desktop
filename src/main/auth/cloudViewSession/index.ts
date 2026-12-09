@@ -274,11 +274,19 @@ async function injectIntoSignedOutView(
 
 type SignInStep = 'done' | 'busy'
 
+let injectionTurn: Promise<unknown> = Promise.resolve()
+
+function inInjectionTurn<T>(task: () => Promise<T>): Promise<T> {
+  const turn = settledWithin(injectionTurn, PARTITION_LOCK_TIMEOUT_MS).then(task, task)
+  injectionTurn = turn.catch(() => undefined)
+  return turn
+}
+
 async function signInView(target: ViewTarget): Promise<SignInStep> {
   const release = claimPartitionSignIn(target.contents)
   if (!release) return 'done'
   try {
-    return await signInClaimedView(target)
+    return await inInjectionTurn(() => signInClaimedView(target))
   } finally {
     release()
   }
@@ -513,7 +521,7 @@ export async function restoreDesktopSignInWithSession(
   const release = claimPartitionSignIn(contents)
   if (!release) return 'failed'
   try {
-    return await restoreClaimedView(target, sessionUid)
+    return await inInjectionTurn(() => restoreClaimedView(target, sessionUid))
   } finally {
     release()
   }
@@ -621,6 +629,7 @@ export async function reconcileCloudViewSession(contents: WebContents): Promise<
 }
 
 export function _resetForTest(): void {
+  injectionTurn = Promise.resolve()
   forgetHeldFirebaseSignIn()
   declinedGrantRetryAt.clear()
 }

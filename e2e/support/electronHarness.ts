@@ -40,6 +40,10 @@ export interface SeedOptions {
   userDataDir?: string
   rendererUrl?: string
   rendererErrorExemptions?: RendererErrorExemption[]
+  extraArgs?: string[]
+  extraEnv?: Record<string, string>
+  requires?: string[]
+  invisibleWindows?: boolean
 }
 
 export interface SeedInstallation {
@@ -260,6 +264,7 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
   }
 
   const args = ['.']
+  for (const required of options?.requires ?? []) args.unshift('-r', required)
   if (options?.posthogPort !== undefined) {
     args.unshift('-r', path.resolve('e2e/support/blockExternalTelemetry.cjs'))
   }
@@ -274,6 +279,7 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
   if (options?.userDataDir) {
     args.push(`--user-data-dir=${options.userDataDir}`)
   }
+  if (options?.extraArgs) args.push(...options.extraArgs)
   if (process.platform === 'darwin') args.push('--use-mock-keychain')
   if (process.platform === 'linux') {
     args.push('--no-sandbox')
@@ -308,6 +314,8 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
     env['E2E_INSTALLATIONS_SEED'] = JSON.stringify(seedRecords)
   }
   if (options?.rendererUrl) env['ELECTRON_RENDERER_URL'] = options.rendererUrl
+  if (options?.invisibleWindows) env['E2E_INVISIBLE_WINDOWS'] = '1'
+  Object.assign(env, options?.extraEnv ?? {})
 
   const recordVideo = recordVideoOptions()
   const application = await electron.launch({

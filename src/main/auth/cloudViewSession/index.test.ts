@@ -985,7 +985,8 @@ describe('reconcileCloudViewSession across views on one partition', () => {
       const firstRun = reconcileCloudViewSession(first.contents)
       await vi.waitFor(() => expect(h.injectFirebaseSession).toHaveBeenCalledTimes(1))
       const secondRun = reconcileCloudViewSession(second.contents)
-      await vi.waitFor(() => expect(h.whenNoFirebaseSessionInjection).toHaveBeenCalled())
+      await vi.waitFor(() => expect(reads(second)).toHaveLength(1))
+      await new Promise((resolve) => setTimeout(resolve, 20))
       expect(h.injectFirebaseSession).toHaveBeenCalledTimes(1)
 
       firstInjection.resolve('injected')
@@ -1024,6 +1025,34 @@ describe('reconcileCloudViewSession across views on one partition', () => {
     expect(h.requestWebSessionToken).toHaveBeenCalledTimes(1)
     expect(h.signInWithCustomToken).toHaveBeenCalledTimes(1)
     expect(h.injectFirebaseSession).toHaveBeenCalledTimes(2)
+  })
+
+  it('signs in every view waiting at once, one after another, when only one injection can run', async () => {
+    let active: object | null = null
+    h.beginFirebaseSessionInjection.mockImplementation(() => {
+      const injection = { token: `injection-${Math.random()}` }
+      active = injection
+      return injection
+    })
+    h.releaseFirebaseSessionInjection.mockImplementation((injection: object) => {
+      if (active === injection) active = null
+    })
+    h.hasActiveFirebaseSessionInjection.mockImplementation(() => active !== null)
+    h.injectFirebaseSession.mockImplementation(async (injection: object) => {
+      await Promise.resolve()
+      return active === injection ? 'injected' : 'kept'
+    })
+    try {
+      const views = Array.from({ length: 5 }, () => fakeView({ uid: null, marker: null }))
+      await Promise.all(views.map((view) => reconcileCloudViewSession(view.contents)))
+
+      expect(h.bindSignedInUser).toHaveBeenCalledTimes(5)
+      expect(h.requestWebSessionToken).toHaveBeenCalledTimes(1)
+      expect(outcomes()).toEqual(Array.from({ length: 5 }, () => ({ outcome: 'signed_in' })))
+    } finally {
+      h.beginFirebaseSessionInjection.mockImplementation(() => ({ token: 'injection' }))
+      h.releaseFirebaseSessionInjection.mockImplementation(() => {})
+    }
   })
 
   it('gives every view signing in at the same time the one refusal Cloud sent', async () => {

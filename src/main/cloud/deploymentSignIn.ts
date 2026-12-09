@@ -172,8 +172,14 @@ async function useHeldWebSession(
 async function signInOn(contents: WebContents, partition: string, origin: string): Promise<void> {
   const url = `${origin}${SIGN_IN_PAGE_PATH}`
   const owner = currentOwner()
+  const ownSession = await findCookie(
+    session.fromPartition(partition).cookies,
+    origin,
+    WEB_SESSION_COOKIE
+  ).catch(() => null)
   if (
     owner &&
+    !ownSession &&
     (await useHeldWebSession(contents, partition, origin, url, owner).catch(() => false))
   )
     return
