@@ -23,6 +23,10 @@ export const UNREADABLE_PICK = 'unreadable'
 
 export type EarlierDeploymentPick = SavedDeploymentPick | null | typeof UNREADABLE_PICK
 
+function pickValue(workspaceId: string, deploymentId: string): string {
+  return `${workspaceId}|${deploymentId}`
+}
+
 function pickCookie(pageUrl: string, workspaceId: string, value: string, expirationDate: number) {
   return {
     url: new URL(pageUrl).origin,
@@ -61,7 +65,7 @@ export async function presetCloudDeploymentPick(
     await session
       .fromPartition(expectedPartitionFor(installation))
       .cookies.set(
-        pickCookie(pageUrl, workspaceId, `${workspaceId}|${deploymentId}`, freshExpiry())
+        pickCookie(pageUrl, workspaceId, pickValue(workspaceId, deploymentId), freshExpiry())
       )
     return true
   } catch {
@@ -124,12 +128,15 @@ export async function pickDeploymentForLaunch(
   if (earlier === UNREADABLE_PICK) return 'unreadable'
   if (!stillWanted()) return 'abandoned'
   const preset = await presetCloudDeploymentPick(installation, pageUrl, workspaceId, deploymentId)
-  if (stillWanted()) {
-    if (preset)
-      await rememberDesktopDeploymentPick(installation, pageUrl, workspaceId, deploymentId, earlier)
-    return 'picked'
+  if (!stillWanted()) {
+    await restoreCloudDeploymentPick(installation, pageUrl, workspaceId, earlier)
+    return 'abandoned'
   }
+  if (!preset) return 'picked'
+  const change = await recordDesktopPick(installation, pageUrl, workspaceId, deploymentId, earlier)
+  if (stillWanted()) return 'picked'
   await restoreCloudDeploymentPick(installation, pageUrl, workspaceId, earlier)
+  if (change) await forgetDesktopPick(installation, workspaceId, deploymentId, change)
   return 'abandoned'
 }
 
@@ -139,7 +146,7 @@ interface DesktopDeploymentPick {
   earlier: SavedDeploymentPick | null
 }
 
-type DesktopDeploymentPicks = Record<string, DesktopDeploymentPick>
+export type DesktopDeploymentPicks = Record<string, DesktopDeploymentPick>
 
 function isSavedPick(value: unknown): value is SavedDeploymentPick {
   if (typeof value !== 'object' || value === null) return false
@@ -187,38 +194,74 @@ function oneAtATime<T>(otherwise: T, task: () => Promise<T>): Promise<T> {
   return next
 }
 
-export function rememberDesktopDeploymentPick(
+interface DesktopPickChange {
+  before: DesktopDeploymentPick | undefined
+}
+
+function changeDesktopPick(
+  installationId: string,
+  workspaceId: string,
+  next: (current: DesktopDeploymentPick | undefined) => DesktopDeploymentPick | undefined
+): Promise<DesktopPickChange | null> {
+  return oneAtATime<DesktopPickChange | null>(null, async () => {
+    const picks = desktopPicksOf(await installations.get(installationId))
+    const before = picks[workspaceId]
+    const others = Object.fromEntries(Object.entries(picks).filter(([id]) => id !== workspaceId))
+    const after = next(before)
+    await saveDesktopPicks(installationId, after ? { ...others, [workspaceId]: after } : others)
+    return { before }
+  })
+}
+
+function recordDesktopPick(
+  installation: InstallationRecord,
+  pageUrl: string,
+  workspaceId: string,
+  deploymentId: string,
+  earlier: EarlierDeploymentPick
+): Promise<DesktopPickChange | null> {
+  if (earlier === UNREADABLE_PICK || !PLAIN_ID.test(workspaceId) || !isPickPage(pageUrl)) {
+    return Promise.resolve(null)
+  }
+  const earlierPick: SavedDeploymentPick | null = earlier
+  return changeDesktopPick(installation.id, workspaceId, (before) => ({
+    origin: new URL(pageUrl).origin,
+    value: pickValue(workspaceId, deploymentId),
+    earlier: before && earlierPick?.value === before.value ? before.earlier : earlierPick
+  }))
+}
+
+function forgetDesktopPick(
+  installation: InstallationRecord,
+  workspaceId: string,
+  deploymentId: string,
+  recorded: DesktopPickChange
+): Promise<DesktopPickChange | null> {
+  const value = pickValue(workspaceId, deploymentId)
+  return changeDesktopPick(installation.id, workspaceId, (current) =>
+    current?.value === value ? recorded.before : current
+  )
+}
+
+export async function rememberDesktopDeploymentPick(
   installation: InstallationRecord,
   pageUrl: string,
   workspaceId: string,
   deploymentId: string,
   earlier: EarlierDeploymentPick
 ): Promise<void> {
-  if (earlier === UNREADABLE_PICK || !PLAIN_ID.test(workspaceId) || !isPickPage(pageUrl)) {
-    return Promise.resolve()
-  }
-  const earlierPick: SavedDeploymentPick | null = earlier
-  return oneAtATime<void>(undefined, async () => {
-    const picks = desktopPicksOf(await installations.get(installation.id))
-    const before = picks[workspaceId]
-    await saveDesktopPicks(installation.id, {
-      ...picks,
-      [workspaceId]: {
-        origin: new URL(pageUrl).origin,
-        value: `${workspaceId}|${deploymentId}`,
-        earlier: before && earlierPick?.value === before.value ? before.earlier : earlierPick
-      }
-    })
-  })
+  await recordDesktopPick(installation, pageUrl, workspaceId, deploymentId, earlier)
 }
 
-export function undoDesktopDeploymentPicks(installation: InstallationRecord): Promise<boolean> {
-  return oneAtATime(false, async () => {
+export function undoDesktopDeploymentPicks(
+  installation: InstallationRecord
+): Promise<DesktopDeploymentPicks> {
+  return oneAtATime<DesktopDeploymentPicks>({}, async () => {
     const stored = await installations.get(installation.id)
     const picks = desktopPicksOf(stored)
-    if (!stored || Object.keys(picks).length === 0) return false
+    if (!stored || Object.keys(picks).length === 0) return {}
     const unreadable: DesktopDeploymentPicks = {}
-    let undone = false
+    const undone: DesktopDeploymentPicks = {}
     for (const [workspaceId, pick] of Object.entries(picks)) {
       const current = await savedCloudDeploymentPick(stored, pick.origin, workspaceId)
       if (current === UNREADABLE_PICK) {
@@ -227,9 +270,31 @@ export function undoDesktopDeploymentPicks(installation: InstallationRecord): Pr
       }
       if (current?.value !== pick.value) continue
       await restoreCloudDeploymentPick(stored, pick.origin, workspaceId, pick.earlier)
-      undone = true
+      undone[workspaceId] = pick
     }
     await saveDesktopPicks(installation.id, unreadable)
     return undone
+  })
+}
+
+export function reapplyDesktopDeploymentPicks(
+  installation: InstallationRecord,
+  undone: DesktopDeploymentPicks
+): Promise<void> {
+  return oneAtATime<void>(undefined, async () => {
+    const stored = await installations.get(installation.id)
+    if (!stored) return
+    const picks = desktopPicksOf(stored)
+    const reapplied: DesktopDeploymentPicks = {}
+    for (const [workspaceId, pick] of Object.entries(undone)) {
+      if (picks[workspaceId]) continue
+      const current = await savedCloudDeploymentPick(stored, pick.origin, workspaceId)
+      if (current === UNREADABLE_PICK || current?.value !== pick.earlier?.value) continue
+      await restoreCloudDeploymentPick(stored, pick.origin, workspaceId, { value: pick.value })
+      reapplied[workspaceId] = pick
+    }
+    if (Object.keys(reapplied).length > 0) {
+      await saveDesktopPicks(installation.id, { ...picks, ...reapplied })
+    }
   })
 }

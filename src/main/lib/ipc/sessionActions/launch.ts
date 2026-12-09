@@ -1650,7 +1650,10 @@ async function runLaunch(
       if (pick !== 'abandoned' && stillPicked()) launchDeploymentId = requestedDeploymentId
       else await resolvePickerUrl()
     }
-    if (!launchDeploymentId && !abort.signal.aborted) await undoDesktopDeploymentPicks(inst)
+    if (!launchDeploymentId && !abort.signal.aborted) {
+      await undoDesktopDeploymentPicks(inst)
+      if (getPickerWorkspaceId() !== pickerWorkspaceId) await resolvePickerUrl()
+    }
     if (_operationAborts.get(sessionId) === abort) _operationAborts.delete(sessionId)
     if (abort.signal.aborted) return { ok: false, cancelled: true }
     const mode = _resolveLaunchMode(inst, actionData)

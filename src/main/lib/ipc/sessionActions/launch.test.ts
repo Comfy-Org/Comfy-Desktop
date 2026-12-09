@@ -122,7 +122,7 @@ const sessionPaths = vi.hoisted(() => ({ made: 0 }))
 const deploymentPick = vi.hoisted(() => ({
   preset: vi.fn(async (..._args: unknown[]) => true),
   restore: vi.fn(async (..._args: unknown[]) => {}),
-  undo: vi.fn(async (..._args: unknown[]) => false)
+  undo: vi.fn(async (..._args: unknown[]): Promise<Record<string, unknown>> => ({}))
 }))
 vi.mock('../../../cloud/deploymentPick', () => ({
   undoDesktopDeploymentPicks: (inst: unknown) => deploymentPick.undo(inst),
@@ -2367,7 +2367,7 @@ describe('core beta report placement', () => {
       deploymentPick.undo.mockClear()
       deploymentPick.undo.mockImplementationOnce(async () => {
         steps.push('undo')
-        return true
+        return {}
       })
       launchHarness.onLaunch = () => steps.push('open')
       onTestFinished(() => {
@@ -2390,6 +2390,40 @@ describe('core beta report placement', () => {
         expect.objectContaining({ id: installationId })
       )
       expect(steps).toEqual(['undo', 'open'])
+    })
+
+    it('opens the workspace picked while the build pick is being undone', async () => {
+      const installationId = 'harness-cloud-plain-undo-moved'
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      launchHarness.waitForUrl = async () => {}
+      deploymentPick.undo.mockClear()
+      deploymentPick.undo.mockImplementationOnce(async () => {
+        _setActiveLaunchPickerWorkspace(installationId, 'team-b')
+        return {}
+      })
+      const launched: Array<string | undefined> = []
+      launchHarness.onLaunch = (info) => launched.push(info.url)
+      onTestFinished(() => {
+        launchHarness.onLaunch = null
+      })
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst: {
+          ...ctx.inst,
+          id: installationId,
+          sourceId: 'cloud',
+          remoteUrl: 'https://cloud.comfy.org/'
+        },
+        actionData: { pickerWorkspaceId: 'team-a' }
+      })
+
+      expect(result.ok).toBe(true)
+      expect(deploymentPick.undo).toHaveBeenCalledOnce()
+      expect(new URL(result.url!).searchParams.get('workspace')).toBe('team-b')
+      expect(launched).toHaveLength(1)
+      expect(new URL(launched[0]!).searchParams.get('workspace')).toBe('team-b')
     })
 
     it('keeps the build pick when Comfy Cloud opens at a deployment', async () => {

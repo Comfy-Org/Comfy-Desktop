@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => {
   return {
     jar,
     records,
+    onRecordWrite: null as null | (() => void),
     setCookie: vi.fn(async (cookie: Record<string, unknown>) => {
       jar.set(cookie['name'] as string, {
         value: cookie['value'] as string,
@@ -42,6 +43,7 @@ vi.mock('electron', () => ({
 vi.mock('../installations', () => ({
   get: async (id: string) => mocks.records.get(id) ?? null,
   update: async (id: string, data: Record<string, unknown>) => {
+    mocks.onRecordWrite?.()
     const existing = mocks.records.get(id)
     if (!existing) return null
     const updated = { ...existing, ...data }
@@ -53,6 +55,7 @@ vi.mock('../installations', () => ({
 import {
   pickDeploymentForLaunch,
   presetCloudDeploymentPick,
+  reapplyDesktopDeploymentPicks,
   restoreCloudDeploymentPick,
   savedCloudDeploymentPick,
   undoDesktopDeploymentPicks
@@ -69,6 +72,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocks.jar.clear()
   mocks.records.clear()
+  mocks.onRecordWrite = null
   mocks.records.set(CLOUD.id, { ...CLOUD })
 })
 
@@ -242,7 +246,7 @@ describe('undoing the build pick Desktop made when plain Comfy Cloud opens', () 
     mocks.jar.set(PICK, { value: 'w-1|d-old', expirationDate: 1900000000 })
     await pickDeploymentForLaunch(CLOUD, PAGE, 'w-1', 'd-build', () => true)
 
-    expect(await undoDesktopDeploymentPicks(CLOUD)).toBe(true)
+    expect(Object.keys(await undoDesktopDeploymentPicks(CLOUD))).toEqual(['w-1'])
 
     expect(mocks.jar.get(PICK)).toEqual({ value: 'w-1|d-old', expirationDate: 1900000000 })
     expect(desktopPicks()).toBeUndefined()
@@ -251,7 +255,7 @@ describe('undoing the build pick Desktop made when plain Comfy Cloud opens', () 
   it('removes the pick when the workspace followed its default before the build opened', async () => {
     await pickDeploymentForLaunch(CLOUD, PAGE, 'w-1', 'd-build', () => true)
 
-    expect(await undoDesktopDeploymentPicks(CLOUD)).toBe(true)
+    expect(Object.keys(await undoDesktopDeploymentPicks(CLOUD))).toEqual(['w-1'])
 
     expect(mocks.removeCookie).toHaveBeenCalledExactlyOnceWith('https://cloud.comfy.org', PICK)
     expect(mocks.jar.has(PICK)).toBe(false)
@@ -271,7 +275,7 @@ describe('undoing the build pick Desktop made when plain Comfy Cloud opens', () 
     mocks.jar.set(PICK, { value: 'w-1|d-mine', expirationDate: 1900000000 })
     mocks.setCookie.mockClear()
 
-    expect(await undoDesktopDeploymentPicks(CLOUD)).toBe(false)
+    expect(await undoDesktopDeploymentPicks(CLOUD)).toEqual({})
 
     expect(mocks.jar.get(PICK)?.value).toBe('w-1|d-mine')
     expect(mocks.setCookie).not.toHaveBeenCalled()
@@ -288,7 +292,7 @@ describe('undoing the build pick Desktop made when plain Comfy Cloud opens', () 
     })
     mocks.jar.set(PICK, { value: 'w-1|d-build', expirationDate: 1900000000 })
 
-    expect(await undoDesktopDeploymentPicks(CLOUD)).toBe(true)
+    expect(Object.keys(await undoDesktopDeploymentPicks(CLOUD))).toEqual(['w-1'])
 
     expect(mocks.jar.has(PICK)).toBe(false)
   })
@@ -313,7 +317,7 @@ describe('undoing the build pick Desktop made when plain Comfy Cloud opens', () 
       () => true
     )
 
-    expect(await undoDesktopDeploymentPicks(CLOUD)).toBe(true)
+    expect(Object.keys(await undoDesktopDeploymentPicks(CLOUD))).toEqual(['w-1', 'w-2'])
 
     expect(mocks.jar.size).toBe(0)
   })
@@ -322,7 +326,7 @@ describe('undoing the build pick Desktop made when plain Comfy Cloud opens', () 
     await pickDeploymentForLaunch(CLOUD, PAGE, 'w-1', 'd-build', () => true)
     mocks.getCookies.mockRejectedValueOnce(new Error('session gone'))
 
-    expect(await undoDesktopDeploymentPicks(CLOUD)).toBe(false)
+    expect(await undoDesktopDeploymentPicks(CLOUD)).toEqual({})
 
     expect(mocks.jar.get(PICK)?.value).toBe('w-1|d-build')
     expect(desktopPicks()).toEqual({
@@ -341,6 +345,40 @@ describe('undoing the build pick Desktop made when plain Comfy Cloud opens', () 
     expect(desktopPicks()).toBeUndefined()
   })
 
+  it('rolls back pick and record when the launch is cancelled while recording', async () => {
+    mocks.jar.set(PICK, { value: 'w-1|d-old', expirationDate: 1900000000 })
+    let wanted = true
+    mocks.onRecordWrite = () => {
+      wanted = false
+    }
+
+    expect(await pickDeploymentForLaunch(CLOUD, PAGE, 'w-1', 'd-build', () => wanted)).toBe(
+      'abandoned'
+    )
+
+    expect(mocks.jar.get(PICK)).toEqual({ value: 'w-1|d-old', expirationDate: 1900000000 })
+    expect(desktopPicks()).toBeUndefined()
+  })
+
+  it("keeps the earlier build's record when cancelled while recording the next", async () => {
+    mocks.jar.set(PICK, { value: 'w-1|d-old', expirationDate: 1900000000 })
+    await pickDeploymentForLaunch(CLOUD, PAGE, 'w-1', 'd-first', () => true)
+    const firstRecord = desktopPicks()
+    let wanted = true
+    mocks.onRecordWrite = () => {
+      wanted = false
+    }
+
+    expect(await pickDeploymentForLaunch(CLOUD, PAGE, 'w-1', 'd-second', () => wanted)).toBe(
+      'abandoned'
+    )
+
+    expect(mocks.jar.get(PICK)?.value).toBe('w-1|d-first')
+    expect(desktopPicks()).toEqual(firstRecord)
+    await undoDesktopDeploymentPicks(CLOUD)
+    expect(mocks.jar.get(PICK)).toEqual({ value: 'w-1|d-old', expirationDate: 1900000000 })
+  })
+
   it('remembers nothing when the pick could not be written', async () => {
     mocks.setCookie.mockRejectedValueOnce(new Error('refused'))
 
@@ -349,8 +387,33 @@ describe('undoing the build pick Desktop made when plain Comfy Cloud opens', () 
     expect(desktopPicks()).toBeUndefined()
   })
 
+  it('puts the build pick and its record back when the person stays on the build', async () => {
+    mocks.jar.set(PICK, { value: 'w-1|d-old', expirationDate: 1900000000 })
+    await pickDeploymentForLaunch(CLOUD, PAGE, 'w-1', 'd-build', () => true)
+    const record = desktopPicks()
+    const undone = await undoDesktopDeploymentPicks(CLOUD)
+
+    await reapplyDesktopDeploymentPicks(CLOUD, undone)
+
+    expect(mocks.jar.get(PICK)?.value).toBe('w-1|d-build')
+    expect(desktopPicks()).toEqual(record)
+    expect(Object.keys(await undoDesktopDeploymentPicks(CLOUD))).toEqual(['w-1'])
+    expect(mocks.jar.get(PICK)).toEqual({ value: 'w-1|d-old', expirationDate: 1900000000 })
+  })
+
+  it('leaves a pick made after the undo when the person stays on the build', async () => {
+    await pickDeploymentForLaunch(CLOUD, PAGE, 'w-1', 'd-build', () => true)
+    const undone = await undoDesktopDeploymentPicks(CLOUD)
+    mocks.jar.set(PICK, { value: 'w-1|d-mine', expirationDate: 1900000000 })
+
+    await reapplyDesktopDeploymentPicks(CLOUD, undone)
+
+    expect(mocks.jar.get(PICK)?.value).toBe('w-1|d-mine')
+    expect(desktopPicks()).toBeUndefined()
+  })
+
   it('touches no cookie when Desktop picked nothing', async () => {
-    expect(await undoDesktopDeploymentPicks(CLOUD)).toBe(false)
+    expect(await undoDesktopDeploymentPicks(CLOUD)).toEqual({})
 
     expect(mocks.getCookies).not.toHaveBeenCalled()
   })
@@ -361,7 +424,7 @@ describe('undoing the build pick Desktop made when plain Comfy Cloud opens', () 
       desktopDeploymentPicks: { 'w-1': 'w-1|d-build', 'w|2': { value: 'w|2|d' } }
     })
 
-    expect(await undoDesktopDeploymentPicks(CLOUD)).toBe(false)
+    expect(await undoDesktopDeploymentPicks(CLOUD)).toEqual({})
 
     expect(mocks.getCookies).not.toHaveBeenCalled()
   })

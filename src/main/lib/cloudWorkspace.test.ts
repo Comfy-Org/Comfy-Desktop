@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AuthStatus, Workspace } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type { InstallationRecord } from '../installations'
 import type { ComfyWindowEntry } from '../host/registry'
+import type { DesktopDeploymentPicks } from '../cloud/deploymentPick'
 
 const state = vi.hoisted(() => ({
   status: { signedIn: true, workspaceId: 'personal-id', workspaceType: 'personal' } as AuthStatus,
@@ -10,7 +11,8 @@ const state = vi.hoisted(() => ({
   subject: 'user-1',
   listWorkspaces: vi.fn<() => Promise<Workspace[]>>(),
   getInstallation: vi.fn<() => Promise<InstallationRecord | null>>(),
-  undoDesktopPick: vi.fn<(installation: InstallationRecord) => Promise<boolean>>()
+  undoDesktopPick: vi.fn<(installation: InstallationRecord) => Promise<DesktopDeploymentPicks>>(),
+  reapplyDesktopPick: vi.fn<(...args: unknown[]) => Promise<void>>()
 }))
 
 vi.mock('../devplatform/session', () => ({
@@ -23,7 +25,8 @@ vi.mock('../devplatform/session', () => ({
 vi.mock('../settings', () => ({ get: () => state.selected }))
 vi.mock('../installations', () => ({ get: state.getInstallation }))
 vi.mock('../cloud/deploymentPick', () => ({
-  undoDesktopDeploymentPicks: state.undoDesktopPick
+  undoDesktopDeploymentPicks: state.undoDesktopPick,
+  reapplyDesktopDeploymentPicks: state.reapplyDesktopPick
 }))
 
 import { LOAD_RETRY_DELAY_MS, navigatorFor } from '../host/buildNavigator'
@@ -38,6 +41,13 @@ const CLOUD: InstallationRecord = {
   createdAt: '2026-01-01T00:00:00.000Z'
 }
 const CLOUD_URL = 'https://cloud.comfy.org/?utm_source=comfy.desktop&utm_medium=app_feature'
+const UNDONE: DesktopDeploymentPicks = {
+  'personal-id': {
+    origin: 'https://cloud.comfy.org',
+    value: 'personal-id|d-build',
+    earlier: null
+  }
+}
 
 afterEach(() => {
   vi.useRealTimers()
@@ -53,7 +63,8 @@ beforeEach(() => {
     { id: 'team-a', name: 'Team A', type: 'team', role: 'member' }
   ])
   state.getInstallation.mockResolvedValue(CLOUD)
-  state.undoDesktopPick.mockResolvedValue(false)
+  state.undoDesktopPick.mockResolvedValue({})
+  state.reapplyDesktopPick.mockResolvedValue(undefined)
 })
 
 describe('Cloud launch workspace', () => {
@@ -231,7 +242,7 @@ describe('reopening a Cloud window', () => {
     const { entry, loadURL } = openWindow()
     const send = showingDeployment(entry)
     const previousUrl = entry.comfyUrl
-    state.undoDesktopPick.mockResolvedValueOnce(true)
+    state.undoDesktopPick.mockResolvedValueOnce(UNDONE)
 
     expect(await syncCloudWindowWorkspace(entry)).toBe(true)
 
@@ -258,7 +269,7 @@ describe('reopening a Cloud window', () => {
     let newerOpen: Promise<boolean> | undefined
     state.undoDesktopPick.mockImplementationOnce(async () => {
       newerOpen = syncCloudWindowWorkspace(entry)
-      return true
+      return UNDONE
     })
 
     expect(await syncCloudWindowWorkspace(entry)).toBe(false)
@@ -266,6 +277,49 @@ describe('reopening a Cloud window', () => {
 
     expect(state.undoDesktopPick).toHaveBeenCalledTimes(2)
     expect(loadURL).toHaveBeenCalledExactlyOnceWith(entry.comfyUrl)
+  })
+
+  it('asks before leaving for the undone pick, and keeps the build on Stay', async () => {
+    const { entry, loadURL } = openWindow()
+    showingDeployment(entry)
+    const previousUrl = entry.comfyUrl
+    state.undoDesktopPick.mockResolvedValueOnce(UNDONE)
+    const consentWhileLeaving: unknown[] = []
+    loadURL.mockImplementationOnce(async () => {
+      consentWhileLeaving.push(entry.leaveConsent)
+      entry.leaveConsent = 'refused'
+      throw new Error('ERR_ABORTED')
+    })
+
+    expect(await syncCloudWindowWorkspace(entry)).toBe(false)
+
+    expect(consentWhileLeaving).toEqual(['ask'])
+    expect(entry.leaveConsent).toBeNull()
+    expect(state.reapplyDesktopPick).toHaveBeenCalledExactlyOnceWith(CLOUD, UNDONE)
+    expect(entry.comfyUrl).toBe(previousUrl)
+    expect(entry.titleBarOverride).toBe('hunyuan-prod')
+
+    expect(await syncCloudWindowWorkspace(entry)).toBe(true)
+
+    expect(loadURL).toHaveBeenCalledOnce()
+    expect(entry.titleBarOverride).toBe('hunyuan-prod')
+  })
+
+  it('leaves the page for the undone pick when the person agrees to leave', async () => {
+    const { entry, loadURL } = openWindow()
+    showingDeployment(entry)
+    state.undoDesktopPick.mockResolvedValueOnce(UNDONE)
+    const consentWhileLeaving: unknown[] = []
+    loadURL.mockImplementationOnce(async () => {
+      consentWhileLeaving.push(entry.leaveConsent)
+    })
+
+    expect(await syncCloudWindowWorkspace(entry)).toBe(true)
+
+    expect(consentWhileLeaving).toEqual(['ask'])
+    expect(entry.leaveConsent).toBeNull()
+    expect(state.reapplyDesktopPick).not.toHaveBeenCalled()
+    expect(entry.titleBarOverride).toBeNull()
   })
 
   function retryPendingAfterFailedLoad(entry: ComfyWindowEntry) {
