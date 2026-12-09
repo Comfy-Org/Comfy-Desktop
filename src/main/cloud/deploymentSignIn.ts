@@ -3,7 +3,9 @@ import { type Cookie, session, type WebContents } from 'electron'
 import { desktopIdentity, reconcileCloudViewSession } from '../auth/cloudViewSession'
 import {
   buildWriteMarkerScript,
-  type DesktopSessionMarker
+  DESKTOP_SESSION_MARKER_KEY,
+  type DesktopSessionMarker,
+  parseMarker
 } from '../auth/cloudViewSession/pageState'
 import { webSessionUidReaderSource } from '../auth/firebaseBridge/injectScript'
 import { isTrustedCloudUrl } from '../lib/trustedCloudUrl'
@@ -111,12 +113,39 @@ async function sessionUserOn(contents: WebContents): Promise<SessionUser> {
   return id === null ? 'none' : 'unknown'
 }
 
+const MARKER_SCRIPT = `(() => {
+  try {
+    return localStorage.getItem(${JSON.stringify(DESKTOP_SESSION_MARKER_KEY)});
+  } catch (_) {
+    return undefined;
+  }
+})()`
+
+type StoredMarker = DesktopSessionMarker | null | 'unreadable'
+
+async function markerOn(contents: WebContents): Promise<StoredMarker> {
+  const raw: unknown = await contents.executeJavaScript(MARKER_SCRIPT, true).catch(() => undefined)
+  if (raw === null) return null
+  return parseMarker(raw) ?? 'unreadable'
+}
+
+function isOwnedBy(marker: DesktopSessionMarker, uid: string, owner: Owner): boolean {
+  return (
+    marker.state === 'active' &&
+    marker.uid === uid &&
+    marker.sub === owner.sub &&
+    marker.fam === owner.fam
+  )
+}
+
 async function markSessionAsDesktops(
   contents: WebContents,
   origin: string,
   uid: string,
   owner: Owner
-): Promise<void> {
+): Promise<boolean> {
+  const existing = await markerOn(contents)
+  if (existing === 'unreadable') return false
   const marker: DesktopSessionMarker = {
     v: 1,
     uid,
@@ -124,9 +153,17 @@ async function markSessionAsDesktops(
     fam: owner.fam,
     state: 'active'
   }
-  await contents
-    .executeJavaScript(buildWriteMarkerScript(origin, marker, null), true)
-    .catch(() => {})
+  const written: unknown = await contents
+    .executeJavaScript(buildWriteMarkerScript(origin, marker, existing), true)
+    .catch(() => false)
+  return written === true
+}
+
+async function holdsDesktopSession(contents: WebContents, owner: Owner): Promise<boolean> {
+  const uid = await sessionUserOn(contents)
+  if (uid === 'none' || uid === 'unknown') return false
+  const marker = await markerOn(contents)
+  return marker !== null && marker !== 'unreadable' && isOwnedBy(marker, uid, owner)
 }
 
 async function useHeldWebSession(
@@ -139,8 +176,11 @@ async function useHeldWebSession(
   if (!(await copyHeldWebSession(partition, origin, owner))) return false
   await contents.loadURL(url)
   const uid = await sessionUserOn(contents)
-  if (uid !== 'none' && uid !== 'unknown') {
-    await markSessionAsDesktops(contents, origin, uid, owner)
+  if (
+    uid !== 'none' &&
+    uid !== 'unknown' &&
+    (await markSessionAsDesktops(contents, origin, uid, owner))
+  ) {
     return true
   }
   await session.fromPartition(partition).cookies.remove(origin, WEB_SESSION_COOKIE)
@@ -159,7 +199,8 @@ async function signInOn(contents: WebContents, partition: string, origin: string
   await contents.loadURL(url)
   await reconcileCloudViewSession(contents)
   const signedInAs = currentOwner()
-  if (signedInAs && owner && ownerValue(signedInAs) === ownerValue(owner)) {
+  if (!signedInAs || !owner || ownerValue(signedInAs) !== ownerValue(owner)) return
+  if (await holdsDesktopSession(contents, owner)) {
     await holdWebSessionFrom(partition, origin, owner).catch(() => {})
   }
 }

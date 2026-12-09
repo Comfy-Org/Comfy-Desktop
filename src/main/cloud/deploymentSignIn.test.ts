@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
     { signedIn: false } | { signedIn: true; sub: string; fam: string | null },
   sessionUser: 'uid-1' as unknown,
   markers: [] as string[],
+  pageMarker: null as string | null,
   loadURL: vi.fn(),
   reconcile: vi.fn(),
   destroyed: false
@@ -26,6 +27,34 @@ function jar(partition: string): Map<string, StoredCookie> {
     h.jars.set(partition, cookies)
   }
   return cookies
+}
+
+function runOnPage(script: string): unknown {
+  const localStorage = {
+    getItem: () => h.pageMarker,
+    setItem: (_key: string, value: string) => {
+      h.pageMarker = value
+    },
+    removeItem: () => {
+      h.pageMarker = null
+    }
+  }
+  const page = new Function('location', 'localStorage', `return ${script}`) as (
+    location: { origin: string },
+    storage: typeof localStorage
+  ) => unknown
+  return page({ origin: 'https://cloud.comfy.org' }, localStorage)
+}
+
+function marker(overrides: Record<string, unknown> = {}): string {
+  return JSON.stringify({
+    v: 1,
+    uid: 'uid-1',
+    sub: 'sub-1',
+    fam: 'fam-1',
+    state: 'active',
+    ...overrides
+  })
 }
 
 vi.mock('electron', () => ({
@@ -60,8 +89,8 @@ vi.mock('../lib/webContentsViewLifetime', () => ({
         isDestroyed: () => h.destroyed,
         executeJavaScript: async (script: string) => {
           if (script.includes('readSessionUid()')) return h.sessionUser
-          h.markers.push(script)
-          return true
+          if (script.includes('setItem')) h.markers.push(script)
+          return runOnPage(script)
         },
         close: () => {
           h.destroyed = true
@@ -96,6 +125,7 @@ beforeEach(() => {
   h.steps.length = 0
   h.options.length = 0
   h.markers.length = 0
+  h.pageMarker = null
   h.jars.clear()
   h.destroyed = false
   h.identity = { signedIn: true, sub: 'sub-1', fam: 'fam-1' }
@@ -105,6 +135,8 @@ beforeEach(() => {
   })
   h.reconcile.mockReset().mockImplementation(async () => {
     h.steps.push('sign in')
+    h.sessionUser = 'uid-1'
+    h.pageMarker = marker()
     jar('cloud-deployment-d1').set(SESSION, {
       name: SESSION,
       value: 'new-session',
@@ -147,9 +179,7 @@ describe('signInPartitionBeforeOpen', () => {
       value: 'held-session',
       expirationDate: 99
     })
-    expect(h.markers).toHaveLength(1)
-    expect(h.markers[0]).toContain('\\"uid\\":\\"uid-1\\"')
-    expect(h.markers[0]).toContain('\\"state\\":\\"active\\"')
+    expect(h.pageMarker).toBe(marker())
     expect(h.steps).toEqual([`load ${SIGN_IN_PAGE}`, 'close'])
   })
 
@@ -218,5 +248,48 @@ describe('signInPartitionBeforeOpen', () => {
     await run
 
     expect(h.steps.at(-1)).toBe('close')
+  })
+
+  it("replaces the marker an earlier Desktop sign-in left in the window's browser session", async () => {
+    holdSession('held-session')
+    h.pageMarker = marker({ fam: 'fam-0' })
+
+    await signInPartitionBeforeOpen('cloud-deployment-d1', PAGE)
+
+    expect(h.reconcile).not.toHaveBeenCalled()
+    expect(h.pageMarker).toBe(marker())
+  })
+
+  it('signs in as before when the stored marker cannot be read, and keeps the held session', async () => {
+    holdSession('held-session')
+    h.pageMarker = '{not json'
+
+    await signInPartitionBeforeOpen('cloud-deployment-d1', PAGE)
+
+    expect(h.reconcile).toHaveBeenCalledTimes(1)
+    expect(jar(HELD_WEB_SESSION_PARTITION).get(SESSION)?.value).toBe('new-session')
+  })
+
+  it('never holds a session the person signed in to themselves, which sign-in only declined', async () => {
+    h.reconcile.mockImplementation(async () => {
+      h.pageMarker = marker({ uid: 'someone-else', state: 'declined' })
+      jar('cloud-deployment-d1').set(SESSION, { name: SESSION, value: 'their-session' })
+    })
+    h.sessionUser = 'someone-else'
+
+    await signInPartitionBeforeOpen('cloud-deployment-d1', PAGE)
+
+    expect(jar(HELD_WEB_SESSION_PARTITION).has(SESSION)).toBe(false)
+  })
+
+  it('never holds a session marked for another Desktop sign-in', async () => {
+    h.reconcile.mockImplementation(async () => {
+      h.pageMarker = marker({ fam: 'fam-0' })
+      jar('cloud-deployment-d1').set(SESSION, { name: SESSION, value: 'old-session' })
+    })
+
+    await signInPartitionBeforeOpen('cloud-deployment-d1', PAGE)
+
+    expect(jar(HELD_WEB_SESSION_PARTITION).has(SESSION)).toBe(false)
   })
 })

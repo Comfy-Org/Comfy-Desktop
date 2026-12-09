@@ -1014,13 +1014,26 @@ describe('reconcileCloudViewSession across views on one partition', () => {
     expect(h.injectFirebaseSession).not.toHaveBeenCalled()
   })
 
-  it('signs in views on separate partitions independently', async () => {
+  it('asks Cloud once when views on separate partitions sign in at the same time', async () => {
     await Promise.all([
       reconcileCloudViewSession(fakeView({ uid: null, marker: null }).contents),
       reconcileCloudViewSession(fakeView({ uid: null, marker: null }).contents)
     ])
 
-    expect(h.requestWebSessionToken).toHaveBeenCalledTimes(2)
+    expect(h.requestWebSessionToken).toHaveBeenCalledTimes(1)
+    expect(h.signInWithCustomToken).toHaveBeenCalledTimes(1)
+    expect(h.injectFirebaseSession).toHaveBeenCalledTimes(2)
+  })
+
+  it('gives every view signing in at the same time the one refusal Cloud sent', async () => {
+    h.session.fam = 'fam-shared-decline'
+    h.requestWebSessionToken.mockResolvedValueOnce({ kind: 'declined', status: null })
+    await Promise.all([
+      reconcileCloudViewSession(fakeView({ uid: null, marker: null }).contents),
+      reconcileCloudViewSession(fakeView({ uid: null, marker: null }).contents)
+    ])
+    expect(h.requestWebSessionToken).toHaveBeenCalledTimes(1)
+    expect(h.injectFirebaseSession).not.toHaveBeenCalled()
   })
 })
 

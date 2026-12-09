@@ -359,6 +359,35 @@ async function mintFirebaseSignIn(
   }
 }
 
+interface MintInFlight {
+  startedAt: number
+  step: Promise<MintStep>
+}
+
+const mintsInFlight = new Map<string, MintInFlight>()
+
+function canJoin(running: MintInFlight, contents: WebContents): boolean {
+  const endedAt = signedOutAt.get(contents.session)
+  return endedAt === undefined || endedAt + SIGN_IN_AFTER_SIGN_OUT_MS <= running.startedAt
+}
+
+function sharedMint(
+  key: string,
+  contents: WebContents,
+  mint: () => Promise<MintStep>
+): Promise<MintStep> {
+  const running = mintsInFlight.get(key)
+  if (running && canJoin(running, contents)) return running.step
+  const started: MintInFlight = {
+    startedAt: Date.now(),
+    step: mint().finally(() => {
+      if (mintsInFlight.get(key) === started) mintsInFlight.delete(key)
+    })
+  }
+  mintsInFlight.set(key, started)
+  return started.step
+}
+
 async function signInClaimedView(target: ViewTarget): Promise<SignInStep> {
   const { contents, origin, env } = target
   const session = getCloudSession()
@@ -395,7 +424,9 @@ async function signInClaimedView(target: ViewTarget): Promise<SignInStep> {
   }
   if (!signedIn) {
     if (isWaitingOutDecline(sub, fam)) return 'done'
-    const minted = await mintFirebaseSignIn(target, accessToken, sub, fam, key, unchanged)
+    const minted = await sharedMint(key, contents, () =>
+      mintFirebaseSignIn(target, accessToken, sub, fam, key, unchanged)
+    )
     if (minted === 'stop') return 'done'
     signedIn = minted
   }
