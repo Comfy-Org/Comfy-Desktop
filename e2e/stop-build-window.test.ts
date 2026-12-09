@@ -5,13 +5,14 @@ import { test, expect } from '@playwright/test'
 import { launchApp, type AppContext } from './launchApp'
 import { reserveFreePort, writeFakeComfyInstall } from './support/fakeComfyInstall'
 import { evalWithRetry } from './support/evalRetry'
-import { titlePopupPage, waitForWebContents } from './support/cdpPages'
+import { titlePopupPage, waitForWebContents, WebContentsPage } from './support/cdpPages'
 import { openPickerInWindow } from './support/chooserHelpers'
 import { byTestId, TID } from './support/testIds'
 
 const STOPPED_ID = 'inst-stop-window'
 const RUNNING_ID = 'inst-keep-window'
 const HOME = '[data-testid="home-view"]'
+const DASHBOARD_PANEL = 'panel=chooser'
 
 let ctx: AppContext
 let fixturePath: string
@@ -213,9 +214,10 @@ test('Stop in the only Desktop window shows the dashboard there and keeps Deskto
     await expect
       .poll(windowState, { timeout: 30_000 })
       .toEqual({ total: 1, stoppedBuild: [], runningBuild: [] })
-    await waitForWebContents(ctx.app, 'panel.html')
-    await ctx.panel.waitFor(
-      async () => (await ctx.panel.isVisible(HOME)) || (await ctx.panel.isVisible('.chooser-view'))
+    await waitForWebContents(ctx.app, DASHBOARD_PANEL)
+    const dashboard = new WebContentsPage(ctx.app, DASHBOARD_PANEL)
+    await dashboard.waitFor(
+      async () => (await dashboard.isVisible(HOME)) || (await dashboard.isVisible('.chooser-view'))
     )
     const openWindowIds = await evalWithRetry(() =>
       ctx.app.evaluate(({ BrowserWindow }) =>
