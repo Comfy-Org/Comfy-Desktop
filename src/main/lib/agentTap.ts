@@ -233,7 +233,7 @@ export const PRODUCT_FIELDS: ReadonlyMap<string, FieldValue> = new Map([
     matching(TOKEN)
   ),
   ...fieldsOfType(
-    'is_resume retryable is_blank_canvas_start has_api_nodes repeat_guard_stopped',
+    'is_resume retryable is_blank_canvas_start has_api_nodes repeat_guard_stopped auth_credential_expired',
     bool
   ),
   ['entry_source', oneOf('new_tab existing_thread')],
@@ -261,7 +261,7 @@ export const PRODUCT_FIELDS: ReadonlyMap<string, FieldValue> = new Map([
     )
   ],
   ...fieldsOfType(
-    'time_to_first_response_ms op_count base_version result_version apply_duration_ms duration_ms mutation_count tool_call_count input_tokens output_tokens cache_creation_input_tokens cache_read_input_tokens billed_units priced_rounds unpriced_rounds canvas_node_count_before canvas_node_count_after api_node_count api_node_class_count tool_idle_stop_count',
+    'time_to_first_response_ms op_count base_version result_version apply_duration_ms duration_ms mutation_count tool_call_count input_tokens output_tokens cache_creation_input_tokens cache_read_input_tokens billed_units priced_rounds unpriced_rounds canvas_node_count_before canvas_node_count_after api_node_count api_node_class_count tool_idle_stop_count auth_credential_age_s',
     count
   )
 ])
@@ -325,7 +325,7 @@ export const PRODUCT_EVENTS: ReadonlyMap<string, ProductEvent> = new Map([
     'agent_turn_failed',
     productEvent(
       'thread_id turn_id workflow_id',
-      'error_class failure_stage retryable duration_ms input_tokens output_tokens cache_creation_input_tokens cache_read_input_tokens billed_units priced_rounds unpriced_rounds tool_idle_stop_count tool_idle_stop_tools repeat_guard_stopped repeat_guard_stop_tool'
+      'error_class failure_stage retryable duration_ms input_tokens output_tokens cache_creation_input_tokens cache_read_input_tokens billed_units priced_rounds unpriced_rounds tool_idle_stop_count tool_idle_stop_tools repeat_guard_stopped repeat_guard_stop_tool auth_credential_age_s auth_credential_expired'
     )
   ],
   [
