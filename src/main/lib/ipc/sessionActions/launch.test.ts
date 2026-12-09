@@ -126,6 +126,7 @@ const deploymentPick = vi.hoisted(() => ({
 }))
 vi.mock('../../../cloud/deploymentPick', () => ({
   undoDesktopDeploymentPicks: (inst: unknown) => deploymentPick.undo(inst),
+  reapplyDesktopDeploymentPicks: vi.fn(async () => {}),
   pickDeploymentForLaunch: async (
     inst: unknown,
     pageUrl: string,
