@@ -415,6 +415,20 @@ describe('installAgentRequirements', () => {
     expect(cacheCleans()).toHaveLength(1)
   })
 
+  it("gives up on a cache clean that waits on uv's lock, so the launch is not held", async () => {
+    mockInstall.mockResolvedValue({ code: 1, output: INVALID_WHEEL_OUTPUT })
+    let cleanSignal: AbortSignal | undefined
+    mockUvPip.mockImplementation(async (_uv, args, _cwd, _out, uvSignal) => {
+      if (args[0] === 'cache') cleanSignal = uvSignal
+      return { code: 0, output: '' }
+    })
+
+    await installAgentRequirements(plan, vi.fn())
+
+    expect(cleanSignal, 'the clean runs under a deadline').toBeInstanceOf(AbortSignal)
+    expect(cleanSignal!.aborted).toBe(false)
+  })
+
   it('leaves the cache alone when an install fails for any other reason', async () => {
     online(async () => ({ code: 2, output: 'error: Failed to download comfy-agent\n' }))
 

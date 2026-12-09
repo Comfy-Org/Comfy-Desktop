@@ -401,6 +401,8 @@ function cannotDownload(result: CachedResult): 'no_solution' | 'other' | false {
   return error !== null && !DOWNLOAD_FAILED.test(error) ? 'other' : false
 }
 
+const CACHE_PURGE_TIMEOUT_MS = 30_000
+
 const INVALID_WHEEL = /The wheel is invalid/
 
 const WHEEL_FILE = /(?:^|[\s`'"(/\\])([A-Za-z0-9][A-Za-z0-9._]*)-\d[^-\s]*-[^\s:()]+\.whl\b/
@@ -425,12 +427,13 @@ async function purgeCachedPackage(
   signal?: AbortSignal
 ): Promise<boolean> {
   sendOutput(`\nuv's cached copy of ${pkg} is damaged; removing it so it downloads again\n`)
+  const deadline = AbortSignal.timeout(CACHE_PURGE_TIMEOUT_MS)
   const cleaned = await runUvPipDetailed(
     plan.uvPath,
     ['cache', 'clean', pkg],
     plan.installPath,
     () => {},
-    signal
+    signal ? AbortSignal.any([signal, deadline]) : deadline
   ).then(
     ({ code }) => code === 0,
     () => false
