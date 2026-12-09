@@ -50,6 +50,7 @@ vi.mock('child_process', async (importOriginal) => {
 
 import {
   installAgentRequirements,
+  invalidCachedWheel,
   planAgentRequirementsInstall,
   prefetchAgentRequirements,
   prepareAgentPrefetch,
@@ -61,6 +62,7 @@ import {
 } from './agentRequirementsLaunch'
 import type { PrefetchRequest } from './agentRequirementsLaunch'
 import type { PrefetchReport } from './agentRequirementsOverride'
+import * as telemetry from './telemetry'
 import { _setStageDepsForTest } from './agentWheelhouse'
 import { installFilteredRequirementsDetailed, runUvPipDetailed, PYPI_INDEX_URL } from './pip'
 import { spawn } from 'child_process'
@@ -213,6 +215,8 @@ describe('installAgentRequirements', () => {
   afterEach(() => {
     mockInstall.mockReset()
     mockInstall.mockResolvedValue({ code: 0, output: '' })
+    mockUvPip.mockReset()
+    mockUvPip.mockResolvedValue({ code: 0, output: '[]' })
     fs.rmSync(dir, { recursive: true, force: true })
   })
 
@@ -365,6 +369,58 @@ describe('installAgentRequirements', () => {
     resolving[1]!.finish()
     await second
     expect(own(secondTag)).toEqual([])
+  })
+
+  const INVALID_WHEEL_OUTPUT =
+    'error: Failed to install: comfy_agent-0.2.0-py3-none-win_amd64.whl (comfy-agent==0.2.0)\n' +
+    '  Caused by: comfy_agent-0.2.0-py3-none-win_amd64.whl: The wheel is invalid: Metadata field Name not found\n'
+
+  const cacheCleans = (): string[][] =>
+    mockUvPip.mock.calls.map((args) => args[1]).filter((args) => args[0] === 'cache')
+
+  it("removes a damaged cached wheel from uv's cache once and installs again", async () => {
+    let damaged = true
+    mockInstall.mockImplementation(async () => {
+      if (damaged) return { code: 1, output: INVALID_WHEEL_OUTPUT }
+      return { code: 0, output: '' }
+    })
+    mockUvPip.mockImplementation(async (_uv, args) => {
+      if (args[0] === 'cache') damaged = false
+      return { code: 0, output: '' }
+    })
+    const emit = vi.spyOn(telemetry, 'emit')
+    const sendOutput = vi.fn()
+
+    await installAgentRequirements(plan, sendOutput)
+
+    expect(cacheCleans()).toEqual([['cache', 'clean', 'comfy-agent']])
+    expect(mockUvPip.mock.calls.find((args) => args[1][0] === 'cache')![2]).toBe(plan.installPath)
+    expect(mockInstall.mock.calls.at(-1)![8], 'installs from the fresh cache').toEqual([
+      '--offline'
+    ])
+    expect(emit).toHaveBeenCalledWith('comfy.desktop.agent_requirements_cache_purged', {
+      package: 'comfy-agent',
+      cleaned: true
+    })
+    expect(sendOutput.mock.calls.join('')).toContain("uv's cached copy of comfy-agent is damaged")
+    emit.mockRestore()
+  })
+
+  it('removes a damaged cached wheel at most once per launch, so a bad download cannot loop', async () => {
+    mockInstall.mockResolvedValue({ code: 1, output: INVALID_WHEEL_OUTPUT })
+    mockUvPip.mockResolvedValue({ code: 0, output: '' })
+
+    await installAgentRequirements(plan, vi.fn())
+
+    expect(cacheCleans()).toHaveLength(1)
+  })
+
+  it('leaves the cache alone when an install fails for any other reason', async () => {
+    online(async () => ({ code: 2, output: 'error: Failed to download comfy-agent\n' }))
+
+    await installAgentRequirements(plan, vi.fn())
+
+    expect(cacheCleans()).toEqual([])
   })
 
   it('reports a failed install and resolves so the launch continues', async () => {
@@ -577,6 +633,31 @@ describe('installAgentRequirements', () => {
     await installAgentRequirements(plan, sendOutput, abort.signal)
 
     expect(sendOutput.mock.calls.join('')).not.toContain('exited with code')
+  })
+})
+
+describe('invalidCachedWheel', () => {
+  it('names the package of the wheel uv calls invalid', () => {
+    expect(
+      invalidCachedWheel(
+        'comfy_agent-0.2.0-py3-none-win_amd64.whl: The wheel is invalid: Metadata field Name not found'
+      )
+    ).toBe('comfy-agent')
+  })
+
+  it('reads the wheel name out of a full Windows cache path', () => {
+    expect(
+      invalidCachedWheel(
+        '  Caused by: C:\\Users\\x\\AppData\\Local\\uv\\cache\\comfy_agent_go-0.2.0-py3-none-win_amd64.whl: The wheel is invalid: Metadata field Name not found'
+      )
+    ).toBe('comfy-agent-go')
+  })
+
+  it('names nothing for any other uv error', () => {
+    expect(invalidCachedWheel('error: No solution found when resolving dependencies')).toBeNull()
+    expect(
+      invalidCachedWheel('error: Failed to download comfy_agent-0.2.0-py3-none-any.whl')
+    ).toBeNull()
   })
 })
 

@@ -401,6 +401,37 @@ function cannotDownload(result: CachedResult): 'no_solution' | 'other' | false {
   return error !== null && !DOWNLOAD_FAILED.test(error) ? 'other' : false
 }
 
+const INVALID_WHEEL =
+  /(?:^|[\s`'"/\\])([A-Za-z0-9][A-Za-z0-9._]*)-\d[^-\s]*-[^\s:]+\.whl: The wheel is invalid/m
+
+export function invalidCachedWheel(output: string): string | null {
+  const name = stripAnsi(output).match(INVALID_WHEEL)?.[1]
+  if (name === undefined) return null
+  const pkg = normalizePackageName(name)
+  return VALID_PIP_NAME.test(pkg) ? pkg : null
+}
+
+async function purgeCachedPackage(
+  plan: AgentRequirementsInstall,
+  pkg: string,
+  sendOutput: (text: string) => void,
+  signal?: AbortSignal
+): Promise<boolean> {
+  sendOutput(`\nuv's cached copy of ${pkg} is damaged; removing it so it downloads again\n`)
+  const cleaned = await runUvPipDetailed(
+    plan.uvPath,
+    ['cache', 'clean', pkg],
+    plan.installPath,
+    () => {},
+    signal
+  ).then(
+    ({ code }) => code === 0,
+    () => false
+  )
+  telemetry.emit('comfy.desktop.agent_requirements_cache_purged', { package: pkg, cleaned })
+  return cleaned && !signal?.aborted
+}
+
 export type Deferral = 'agent' | 'update'
 
 export async function installAgentRequirements(
@@ -415,6 +446,14 @@ export async function installAgentRequirements(
 ): Promise<OverrideDecision | undefined> {
   sendOutput('\nInstalling agent requirements…\n')
   let onlineLeft = ONLINE_BUDGET_MS
+  let purged = false
+  const purgeOnce = async (output: string): Promise<boolean> => {
+    if (purged || signal?.aborted) return false
+    const pkg = invalidCachedWheel(output)
+    if (pkg === null) return false
+    purged = true
+    return purgeCachedPackage(plan, pkg, sendOutput, signal)
+  }
   const run: CachedRun = async (reqPath, tempName, constraints, network = true) => {
     const withGo = reqPath === plan.reqPath ? await writeCoreWithAgentGo(plan, tempName) : null
     try {
@@ -437,8 +476,12 @@ export async function installAgentRequirements(
       runBoundedInstall(plan, source, tempName, OFFLINE_TIMEOUT_MS, output, signal, {
         extraArgs: [OFFLINE, ...extraArgs]
       })
-    const checked = await cacheHoldsAll()
-    const cached = checked.ok ? await fromCache(() => {}) : checked
+    const fromCacheQuietly = async (): Promise<BoundedResult> => {
+      const checked = await cacheHoldsAll()
+      return checked.ok ? fromCache(() => {}) : checked
+    }
+    const first = await fromCacheQuietly()
+    const cached = !first.ok && (await purgeOnce(first.output)) ? await fromCacheQuietly() : first
     if (cached.ok || signal?.aborted || !network || onlineLeft <= 0) {
       return { ...cached, online: false }
     }
