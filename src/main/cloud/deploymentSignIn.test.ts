@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   pageMarker: null as string | null,
   loadURL: vi.fn(),
   reconcile: vi.fn(),
+  restore: vi.fn(),
   destroyed: false
 }))
 
@@ -103,6 +104,7 @@ vi.mock('../lib/webContentsViewLifetime', () => ({
 
 vi.mock('../auth/cloudViewSession', () => ({
   reconcileCloudViewSession: h.reconcile,
+  restoreDesktopSignInWithSession: h.restore,
   desktopIdentity: () => h.identity
 }))
 
@@ -132,6 +134,10 @@ beforeEach(() => {
   h.sessionUser = 'uid-1'
   h.loadURL.mockReset().mockImplementation(async (url: string) => {
     h.steps.push(`load ${url}`)
+  })
+  h.restore.mockReset().mockImplementation(async () => {
+    h.steps.push('restore')
+    return 'restored'
   })
   h.reconcile.mockReset().mockImplementation(async () => {
     h.steps.push('sign in')
@@ -179,8 +185,8 @@ describe('signInPartitionBeforeOpen', () => {
       value: 'held-session',
       expirationDate: 99
     })
-    expect(h.pageMarker).toBe(marker())
-    expect(h.steps).toEqual([`load ${SIGN_IN_PAGE}`, 'close'])
+    expect(h.restore).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'uid-1')
+    expect(h.steps).toEqual([`load ${SIGN_IN_PAGE}`, 'restore', 'close'])
   })
 
   it('signs in afresh and forgets the held session once Cloud says it has ended', async () => {
@@ -191,7 +197,7 @@ describe('signInPartitionBeforeOpen', () => {
 
     expect(h.reconcile).toHaveBeenCalledTimes(1)
     expect(jar(HELD_WEB_SESSION_PARTITION).get(SESSION)?.value).toBe('new-session')
-    expect(h.markers).toEqual([])
+    expect(h.restore).not.toHaveBeenCalled()
   })
 
   it('keeps the held session when Cloud could not say whether it is live', async () => {
@@ -239,35 +245,72 @@ describe('signInPartitionBeforeOpen', () => {
     expect(h.steps).toEqual(['close'])
   })
 
-  it('stops waiting for a sign-in that never finishes', async () => {
+  it('stops waiting after the time given, and keeps the page until the sign-in finishes', async () => {
     vi.useFakeTimers()
-    h.reconcile.mockImplementation(() => new Promise(() => {}))
+    let finish: () => void = () => {}
+    h.reconcile.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve
+        })
+    )
 
     const run = signInPartitionBeforeOpen('cloud-deployment-d1', PAGE, 1000)
     await vi.advanceTimersByTimeAsync(1000)
-    await run
+    const { finished } = await run
+    expect(h.steps).not.toContain('close')
+
+    finish()
+    await finished
+    expect(h.steps.at(-1)).toBe('close')
+  })
+
+  it('closes a page whose sign-in never finishes after two minutes', async () => {
+    vi.useFakeTimers()
+    h.reconcile.mockImplementation(() => new Promise(() => {}))
+
+    const { finished } = await (async () => {
+      const run = signInPartitionBeforeOpen('cloud-deployment-d1', PAGE, 1000)
+      await vi.advanceTimersByTimeAsync(1000)
+      return run
+    })()
+    await vi.advanceTimersByTimeAsync(120_000)
+    await finished
 
     expect(h.steps.at(-1)).toBe('close')
   })
 
-  it("replaces the marker an earlier Desktop sign-in left in the window's browser session", async () => {
-    holdSession('held-session')
-    h.pageMarker = marker({ fam: 'fam-0' })
+  it('signs a partition in once when two opens overlap', async () => {
+    const [first, second] = await Promise.all([
+      signInPartitionBeforeOpen('cloud-deployment-d1', PAGE),
+      signInPartitionBeforeOpen('cloud-deployment-d1', PAGE)
+    ])
 
-    await signInPartitionBeforeOpen('cloud-deployment-d1', PAGE)
-
-    expect(h.reconcile).not.toHaveBeenCalled()
-    expect(h.pageMarker).toBe(marker())
+    expect(first.finished).toBe(second.finished)
+    expect(h.options).toHaveLength(1)
+    expect(h.reconcile).toHaveBeenCalledTimes(1)
   })
 
-  it('signs in as before when the stored marker cannot be read, and keeps the held session', async () => {
-    holdSession('held-session')
-    h.pageMarker = '{not json'
+  it('forgets a held session Cloud says belongs to another account than Desktop', async () => {
+    holdSession('someone-elses-session')
+    h.restore.mockResolvedValueOnce('other_account')
 
     await signInPartitionBeforeOpen('cloud-deployment-d1', PAGE)
 
     expect(h.reconcile).toHaveBeenCalledTimes(1)
     expect(jar(HELD_WEB_SESSION_PARTITION).get(SESSION)?.value).toBe('new-session')
+  })
+
+  it("drops the copied session but keeps the held one when Desktop's sign-in could not be restored with it", async () => {
+    holdSession('held-session')
+    h.restore.mockResolvedValueOnce('failed')
+    h.reconcile.mockImplementation(async () => {})
+
+    await signInPartitionBeforeOpen('cloud-deployment-d1', PAGE)
+
+    expect(jar('cloud-deployment-d1').has(SESSION)).toBe(false)
+    expect(jar(HELD_WEB_SESSION_PARTITION).get(SESSION)?.value).toBe('held-session')
+    expect(h.reconcile).toHaveBeenCalledTimes(1)
   })
 
   it('never holds a session the person signed in to themselves, which sign-in only declined', async () => {

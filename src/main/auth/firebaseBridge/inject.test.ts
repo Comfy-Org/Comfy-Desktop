@@ -280,6 +280,23 @@ describe('signing a page in', () => {
     ).toBe(false)
   })
 
+  it('keeps the web session the page already has instead of creating one', async () => {
+    let sessionsCreated = 0
+    const run = await runInPage(
+      buildIndexedDbInjectScript(SAMPLE_USER, 'AIzaTEST', ORIGIN, OWNER, { keepWebSession: true }),
+      ORIGIN,
+      {
+        duringSessionCreate: () => {
+          sessionsCreated += 1
+        }
+      }
+    )
+
+    expect(run.result).toBe(true)
+    expect(sessionsCreated).toBe(0)
+    expect(run.idbRecords.get(storageKey)).toMatchObject({ value: SAMPLE_USER })
+  })
+
   it('does not sign a live page in when a newer flow takes over while the web session is created', async () => {
     const run = await runInPage(
       buildIndexedDbInjectScript(SAMPLE_USER, 'AIzaTEST', LOCAL_ORIGIN, OWNER, {

@@ -10,6 +10,7 @@ import { syncCloudWindowWorkspace } from '../lib/cloudWorkspace'
 import { isTrustedCloudUrl } from '../lib/trustedCloudUrl'
 import { isPlainCloudId, presetDeploymentPickInPartition } from '../cloud/deploymentPick'
 import { signInPartitionBeforeOpen } from '../cloud/deploymentSignIn'
+import { reconcileCloudViewSession } from '../auth/cloudViewSession'
 import { setTitleOverride } from '../host/titleOverride'
 import { setActivePanel } from '../host/panelView'
 import {
@@ -569,6 +570,11 @@ export function openCloudDeployment(
   return oneOpenAtATime(() => openCloudDeploymentNow(workspaceId, deploymentId, deploymentTitle))
 }
 
+function signInWindowAgain(entry: ComfyWindowEntry): void {
+  const contents = entry.comfyView.webContents
+  if (!contents.isDestroyed()) void reconcileCloudViewSession(contents)
+}
+
 async function openCloudDeploymentNow(
   workspaceId: string,
   deploymentId: string,
@@ -590,9 +596,10 @@ async function openCloudDeploymentNow(
     const partition = cloudDeploymentPartition(deploymentId)
     if (!(await presetDeploymentPickInPartition(partition, comfyUrl, workspaceId, deploymentId)))
       return false
-    await signInPartitionBeforeOpen(partition, comfyUrl)
+    const { finished } = await signInPartitionBeforeOpen(partition, comfyUrl)
     const entry = opener({ installation: inst, comfyUrl, deploymentId, partition })
     if (!entry) return false
+    void finished.then(() => signInWindowAgain(entry))
     try {
       setTitleOverride(entry, deploymentTitle, inst.name)
       bringForward(entry)

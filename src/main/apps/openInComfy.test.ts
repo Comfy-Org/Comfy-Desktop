@@ -33,7 +33,11 @@ const mocks = vi.hoisted(() => ({
   syncCloudWindowWorkspace: vi.fn(),
   maximizeIfPendingReveal: vi.fn(),
   presetPick: vi.fn(async () => true),
-  signInBeforeOpen: vi.fn(async () => {}),
+  signInBeforeOpen: vi.fn(
+    async (_partition: string, _pageUrl: string) =>
+      ({ finished: Promise.resolve() }) as { finished: Promise<void> }
+  ),
+  reconcileView: vi.fn(async (_contents: unknown) => {}),
   deploymentWindows: [] as unknown[],
   openDeploymentWindow: vi.fn(),
   launchUrl: 'https://cloud.comfy.org/' as string | null,
@@ -46,6 +50,9 @@ vi.mock('../lib/cloudWorkspace', () => ({
 vi.mock('../cloud/deploymentPick', () => ({
   isPlainCloudId: (id: string) => /^[A-Za-z0-9_-]{1,128}$/.test(id),
   presetDeploymentPickInPartition: mocks.presetPick
+}))
+vi.mock('../auth/cloudViewSession', () => ({
+  reconcileCloudViewSession: mocks.reconcileView
 }))
 vi.mock('../cloud/deploymentSignIn', () => ({
   signInPartitionBeforeOpen: mocks.signInBeforeOpen
@@ -1245,6 +1252,7 @@ describe('opening a Cloud deployment in its own window', () => {
     })
     mocks.signInBeforeOpen.mockImplementationOnce(async () => {
       mocks.steps.push('sign in')
+      return { finished: Promise.resolve() }
     })
 
     expect(await openCloudDeployment('ws-1', 'd1', 'Portrait studio')).toBe(true)
@@ -1267,6 +1275,24 @@ describe('opening a Cloud deployment in its own window', () => {
     const window = mocks.deploymentWindows[0] as FakeWindow
     expect(window.shown).toBe(true)
     expect(window.titleBarText).toBe('Portrait studio')
+  })
+
+  it("signs the window in again once a sign-in that outlasted the wait finishes, so it isn't left signed out", async () => {
+    let finish: () => void = () => {}
+    const finished = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    mocks.signInBeforeOpen.mockImplementationOnce(async () => ({ finished }))
+
+    expect(await openCloudDeployment('ws-1', 'd1', 'Portrait studio')).toBe(true)
+    expect(mocks.reconcileView).not.toHaveBeenCalled()
+
+    finish()
+    await finished
+    await Promise.resolve()
+
+    const window = mocks.deploymentWindows[0] as FakeWindow
+    expect(mocks.reconcileView).toHaveBeenCalledExactlyOnceWith(window.comfyView.webContents)
   })
 
   it('leaves the Comfy Cloud window and its session alone', async () => {

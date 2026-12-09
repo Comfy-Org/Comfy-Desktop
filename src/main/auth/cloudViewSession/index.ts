@@ -388,7 +388,15 @@ function sharedMint(
   return started.step
 }
 
-async function signInClaimedView(target: ViewTarget): Promise<SignInStep> {
+interface ObtainedSignIn {
+  user: Record<string, unknown>
+  marker: DesktopSessionMarker
+  unchanged: () => boolean
+}
+
+type ObtainStep = ObtainedSignIn | 'done' | 'busy'
+
+async function obtainFirebaseSignIn(target: ViewTarget): Promise<ObtainStep> {
   const { contents, origin, env } = target
   const session = getCloudSession()
   const generation = session.currentAuthGeneration()
@@ -430,11 +438,20 @@ async function signInClaimedView(target: ViewTarget): Promise<SignInStep> {
     if (minted === 'stop') return 'done'
     signedIn = minted
   }
-  const { user, uid } = signedIn
   if (!unchanged()) return 'done'
   if (hasActiveFirebaseSessionInjection()) return 'busy'
+  return {
+    user: signedIn.user,
+    marker: { v: 1, uid: signedIn.uid, sub, fam, state: 'active' },
+    unchanged
+  }
+}
 
-  const marker: DesktopSessionMarker = { v: 1, uid, sub, fam, state: 'active' }
+async function signInClaimedView(target: ViewTarget): Promise<SignInStep> {
+  const obtained = await obtainFirebaseSignIn(target)
+  if (obtained === 'done' || obtained === 'busy') return obtained
+  const { user, marker } = obtained
+  const { contents } = target
   const injected = await injectIntoSignedOutView(target, user, marker)
   if (injected === UNSETTLED) {
     reportPageScriptTimeout()
@@ -451,6 +468,55 @@ async function signInClaimedView(target: ViewTarget): Promise<SignInStep> {
   bindSignedInUser(user, contents, { via: 'desktop_web_session' })
   report('signed_in')
   return 'done'
+}
+
+export type SessionRestore = 'restored' | 'other_account' | 'failed'
+
+async function restoreClaimedView(target: ViewTarget, sessionUid: string): Promise<SessionRestore> {
+  for (let attempt = 0; attempt <= MAX_BUSY_RETRIES; attempt += 1) {
+    const obtained = await obtainFirebaseSignIn(target)
+    if (obtained === 'done') return 'failed'
+    if (obtained === 'busy') {
+      await settledWithin(whenNoFirebaseSessionInjection(), PARTITION_LOCK_TIMEOUT_MS)
+      continue
+    }
+    if (obtained.marker.uid !== sessionUid) return 'other_account'
+    const injection = beginFirebaseSessionInjection(target.contents)
+    try {
+      const injected = await settledWithin(
+        injectFirebaseSession(injection, target.origin, obtained.user, target.apiKey, {
+          marker: {
+            key: DESKTOP_SESSION_MARKER_KEY,
+            value: serializeMarker(obtained.marker)
+          },
+          keepWebSession: true
+        }),
+        PARTITION_LOCK_TIMEOUT_MS
+      )
+      if (injected !== 'injected' || !obtained.unchanged()) return 'failed'
+    } finally {
+      releaseFirebaseSessionInjection(injection)
+    }
+    bindSignedInUser(obtained.user, target.contents, { via: 'desktop_web_session' })
+    report('signed_in')
+    return 'restored'
+  }
+  return 'failed'
+}
+
+export async function restoreDesktopSignInWithSession(
+  contents: WebContents,
+  sessionUid: string
+): Promise<SessionRestore> {
+  const target = viewTargetFor(contents)
+  if (!target) return 'failed'
+  const release = claimPartitionSignIn(contents)
+  if (!release) return 'failed'
+  try {
+    return await restoreClaimedView(target, sessionUid)
+  } finally {
+    release()
+  }
 }
 
 type SettledStep = 'done' | 'sign_in' | 'superseded'
@@ -501,13 +567,18 @@ async function settleOnPartition(target: ViewTarget): Promise<SettledStep> {
   }
 }
 
-async function reconcileOnce(contents: WebContents): Promise<ReconcileStep> {
-  if (contents.isDestroyed() || !isTrustedCloudUrl(contents.getURL())) return 'done'
+function viewTargetFor(contents: WebContents): ViewTarget | null {
+  if (contents.isDestroyed() || !isTrustedCloudUrl(contents.getURL())) return null
   const expected = issuerOrigin()
   const origin = currentOrigin(contents)
-  if (!expected || origin !== expected) return 'done'
+  if (!expected || origin !== expected) return null
   const env = firebaseEnvForIssuer(expected)
-  const target: ViewTarget = { contents, origin, apiKey: getFirebaseConfig(env).apiKey, env }
+  return { contents, origin, apiKey: getFirebaseConfig(env).apiKey, env }
+}
+
+async function reconcileOnce(contents: WebContents): Promise<ReconcileStep> {
+  const target = viewTargetFor(contents)
+  if (!target) return 'done'
 
   const step = await runOnPartition(contents, () => settleOnPartition(target))
   if (step === 'sign_in' && (await signInView(target)) === 'busy') return 'busy'

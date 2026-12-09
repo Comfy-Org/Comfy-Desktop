@@ -72,7 +72,8 @@ const {
   _resetForTest,
   CLOUD_VIEW_SESSION_EVENT,
   decideCloudViewSession,
-  reconcileCloudViewSession
+  reconcileCloudViewSession,
+  restoreDesktopSignInWithSession
 } = await import('./index')
 const { PARTITION_LOCK_TIMEOUT_MS, preemptPartitionCleanup } =
   await import('../firebaseBridge/partitionCoordinator')
@@ -1098,5 +1099,67 @@ describe('reconcileCloudViewSession reusing the Firebase sign-in', () => {
 
     expect(h.refreshFirebaseIdToken).not.toHaveBeenCalled()
     expect(h.requestWebSessionToken).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('restoreDesktopSignInWithSession', () => {
+  it("puts Desktop's Firebase sign-in beside a web session the page already has, without creating another", async () => {
+    const view = fakeView({ uid: 'desktop-uid', marker: null })
+
+    expect(await restoreDesktopSignInWithSession(view.contents, 'desktop-uid')).toBe('restored')
+
+    const [, origin, user, , options] = h.injectFirebaseSession.mock.calls[0] as unknown[]
+    expect(origin).toBe('https://cloud.comfy.org')
+    expect(user).toEqual({ uid: 'desktop-uid' })
+    expect(options).toEqual({
+      marker: { key: '__comfyDesktopCloudViewSession', value: serializeMarker(marker()) },
+      keepWebSession: true
+    })
+    expect(h.bindSignedInUser).toHaveBeenCalledTimes(1)
+  })
+
+  it("refuses a web session that belongs to another Cloud account than Desktop's", async () => {
+    const view = fakeView({ uid: 'someone-else', marker: null })
+
+    expect(await restoreDesktopSignInWithSession(view.contents, 'someone-else')).toBe(
+      'other_account'
+    )
+    expect(h.injectFirebaseSession).not.toHaveBeenCalled()
+  })
+
+  it('restores nothing while Desktop is signed out', async () => {
+    h.session.signedIn = false
+
+    expect(
+      await restoreDesktopSignInWithSession(
+        fakeView({ uid: 'desktop-uid', marker: null }).contents,
+        'desktop-uid'
+      )
+    ).toBe('failed')
+    expect(h.injectFirebaseSession).not.toHaveBeenCalled()
+  })
+
+  it('reports a restore the page did not take', async () => {
+    h.injectFirebaseSession.mockResolvedValue('kept')
+
+    expect(
+      await restoreDesktopSignInWithSession(
+        fakeView({ uid: 'desktop-uid', marker: null }).contents,
+        'desktop-uid'
+      )
+    ).toBe('failed')
+    expect(h.bindSignedInUser).not.toHaveBeenCalled()
+  })
+
+  it("waits for another view's sign-in to finish before restoring", async () => {
+    h.hasActiveFirebaseSessionInjection.mockReturnValueOnce(true)
+
+    expect(
+      await restoreDesktopSignInWithSession(
+        fakeView({ uid: 'desktop-uid', marker: null }).contents,
+        'desktop-uid'
+      )
+    ).toBe('restored')
+    expect(h.whenNoFirebaseSessionInjection).toHaveBeenCalledTimes(1)
   })
 })

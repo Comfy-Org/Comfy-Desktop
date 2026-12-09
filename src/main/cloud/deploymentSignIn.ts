@@ -1,8 +1,11 @@
 import { type Cookie, session, type WebContents } from 'electron'
 
-import { desktopIdentity, reconcileCloudViewSession } from '../auth/cloudViewSession'
 import {
-  buildWriteMarkerScript,
+  desktopIdentity,
+  reconcileCloudViewSession,
+  restoreDesktopSignInWithSession
+} from '../auth/cloudViewSession'
+import {
   DESKTOP_SESSION_MARKER_KEY,
   type DesktopSessionMarker,
   parseMarker
@@ -13,6 +16,7 @@ import { createWebContentsView } from '../lib/webContentsViewLifetime'
 
 const SIGN_IN_PAGE_PATH = '/api/auth/session'
 const SIGN_IN_BEFORE_OPEN_TIMEOUT_MS = 20_000
+const PAGE_LIFETIME_MS = 120_000
 const WEB_SESSION_COOKIE = '__Host-comfy_session'
 const OWNER_COOKIE = 'comfy_desktop_session_owner'
 export const HELD_WEB_SESSION_PARTITION = 'persist:cloud-deployment-session'
@@ -138,27 +142,6 @@ function isOwnedBy(marker: DesktopSessionMarker, uid: string, owner: Owner): boo
   )
 }
 
-async function markSessionAsDesktops(
-  contents: WebContents,
-  origin: string,
-  uid: string,
-  owner: Owner
-): Promise<boolean> {
-  const existing = await markerOn(contents)
-  if (existing === 'unreadable') return false
-  const marker: DesktopSessionMarker = {
-    v: 1,
-    uid,
-    sub: owner.sub,
-    fam: owner.fam,
-    state: 'active'
-  }
-  const written: unknown = await contents
-    .executeJavaScript(buildWriteMarkerScript(origin, marker, existing), true)
-    .catch(() => false)
-  return written === true
-}
-
 async function holdsDesktopSession(contents: WebContents, owner: Owner): Promise<boolean> {
   const uid = await sessionUserOn(contents)
   if (uid === 'none' || uid === 'unknown') return false
@@ -176,15 +159,13 @@ async function useHeldWebSession(
   if (!(await copyHeldWebSession(partition, origin, owner))) return false
   await contents.loadURL(url)
   const uid = await sessionUserOn(contents)
-  if (
-    uid !== 'none' &&
-    uid !== 'unknown' &&
-    (await markSessionAsDesktops(contents, origin, uid, owner))
-  ) {
-    return true
-  }
+  const restored =
+    uid === 'none' || uid === 'unknown'
+      ? null
+      : await restoreDesktopSignInWithSession(contents, uid)
+  if (restored === 'restored') return true
   await session.fromPartition(partition).cookies.remove(origin, WEB_SESSION_COOKIE)
-  if (uid === 'none') await forgetHeldWebSession(origin)
+  if (uid === 'none' || restored === 'other_account') await forgetHeldWebSession(origin)
   return false
 }
 
@@ -205,36 +186,47 @@ async function signInOn(contents: WebContents, partition: string, origin: string
   }
 }
 
-function withinTimeout(work: Promise<void>, timeoutMs: number): Promise<void> {
+function settledOrAfter(work: Promise<void>, timeoutMs: number): Promise<void> {
   return new Promise((resolve) => {
     const timer = setTimeout(resolve, timeoutMs)
-    work.then(
-      () => {
-        clearTimeout(timer)
-        resolve()
-      },
-      () => {
-        clearTimeout(timer)
-        resolve()
-      }
-    )
+    const done = (): void => {
+      clearTimeout(timer)
+      resolve()
+    }
+    work.then(done, done)
   })
+}
+
+const partitionSignIns = new Map<string, Promise<void>>()
+
+function signInPartition(partition: string, origin: string): Promise<void> {
+  const running = partitionSignIns.get(partition)
+  if (running) return running
+  const view = createWebContentsView({
+    webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false }
+  })
+  const contents = view.webContents
+  const signedIn = settledOrAfter(signInOn(contents, partition, origin), PAGE_LIFETIME_MS).finally(
+    () => {
+      partitionSignIns.delete(partition)
+      if (!contents.isDestroyed()) contents.close()
+    }
+  )
+  partitionSignIns.set(partition, signedIn)
+  return signedIn
+}
+
+export interface PartitionSignIn {
+  finished: Promise<void>
 }
 
 export async function signInPartitionBeforeOpen(
   partition: string,
   pageUrl: string,
   timeoutMs: number = SIGN_IN_BEFORE_OPEN_TIMEOUT_MS
-): Promise<void> {
-  if (!isTrustedCloudUrl(pageUrl)) return
-  const origin = new URL(pageUrl).origin
-  const view = createWebContentsView({
-    webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false }
-  })
-  const contents = view.webContents
-  try {
-    await withinTimeout(signInOn(contents, partition, origin), timeoutMs)
-  } finally {
-    if (!contents.isDestroyed()) contents.close()
-  }
+): Promise<PartitionSignIn> {
+  if (!isTrustedCloudUrl(pageUrl)) return { finished: Promise.resolve() }
+  const finished = signInPartition(partition, new URL(pageUrl).origin)
+  await settledOrAfter(finished, timeoutMs)
+  return { finished }
 }

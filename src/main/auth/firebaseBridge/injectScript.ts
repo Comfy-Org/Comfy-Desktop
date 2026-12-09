@@ -66,6 +66,7 @@ export interface InjectWriteOptions {
   onlyIfSignedOut?: boolean
   marker?: { key: string; value: string }
   signInWithoutReload?: boolean
+  keepWebSession?: boolean
 }
 
 function signInLiveSource(): string {
@@ -209,7 +210,7 @@ export function buildIndexedDbInjectScript(
     } catch (_) {}
   }
   const idToken = userValue && userValue.stsTokenManager && userValue.stsTokenManager.accessToken;
-  if (idToken) {
+  if (idToken && ${JSON.stringify(options.keepWebSession !== true)}) {
     try {
       await fetch('/api/auth/session', {
         method: 'POST',
